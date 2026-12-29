@@ -1131,3 +1131,10 @@
   (setq *rec-pos* 0)
   (rec-emit-order (+ m 1))
   (format t "order ~D:~{ ~8,'0X~}~%" (+ m 1) (loop for p from 0 below *rec-pos* by 4 collect (ppcemit-word p))))
+
+;; several vector trap conditions or'ed for one check: the first is its own register, then VOR V3, V3, V4
+(let ((p *rec-pos*))
+  (unless (and (= (rec-vtrap-or +no-reg+ 3) 3) (= p *rec-pos*) (= (rec-vtrap-or 3 4) 3)
+               (= *rec-pos* (+ p 4)) (= (ppcemit-word p) #x10632484))
+    (error "rec-vtrap-or: ~8,'0X" (ppcemit-word p)))
+  (format t "vtrap-or v3 v4: ~8,'0X~%" (ppcemit-word p)))

@@ -1636,10 +1636,6 @@
     "exact byte count emitted by REC-FP-MODE-LOAD at C entry on A64 (3 words = 12 bytes)"
     12))
 
-(defmacro a64-vmov-word (dst src)
-  "128-bit V-register copy (ORR Vd.16B, Vn.16B, Vn.16B) from the derived orr-advsimd-reg/q1 tile"
-  (a64-form-word (isel::a64-tile-of "orr-advsimd-reg/q1") dst (list src src)))
-
 (defmacro a64-gpr-to-v128-word (dst src)
   "zero-extending 64-bit GPR -> Vd move from A64's proved :gpr-to-v128 glue plan (FMOV Dd, Xn)"
   (a64-form-word (a64-gpr-to-v128-tile) dst (list src)))
@@ -1694,7 +1690,7 @@
                (a64w str-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 2 :s 0)))
   nil)
 
-(define-rec-vec-host :a64 rec-a64-vctx (rec-a64 (a64-vmov-word dst src)))
+(define-rec-vec-host :a64 rec-a64-vctx (rec-a64 (a64w orr-advsimd-reg :q 1 :rm b :rn a :rd dst)))
 
 (defun rec-g2v (dst src)
   "zero-extending 64-bit GPR -> V-register move via proved :gpr-to-v128 glue (FMOV Dd, Xn)"

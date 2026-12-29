@@ -210,6 +210,8 @@
     (let* ((state (getf (guest-context guest) :state)) (defs nil) (cases nil) (names nil) (tests nil)
            (told nil) (core::*weakenings-noted* nil) (cold-cases nil) (mode-counts nil)
            (*rec-fit-tally* (list 0 0 0))
+           (*rec-gen-vknown* (some (lambda (x) (some (lambda (v) (and (consp v) (some #'register-test-p (third v)))) (rest x)))
+                                   plans))
            (contract-slots
              (let ((out nil))
                (dolist (x plans out)
@@ -245,14 +247,15 @@
           ;; one that isel covers and the map cannot hold, whole or in part, says so, with the numbers
           (when (rec-say-unfit (find-insn isa name) variants
                                (lambda (line) (push `(format t "~A~%" ,line) told)))
-            (let ((insn (find-insn isa name))
+            (let ((*rec-gen-raises* (some (lambda (v) (core:writes-exceptions-p (third v) isa)) variants))
+                  (insn (find-insn isa name))
                   (fn (rec-guest-name prefix (format nil "NATIVE/~A" (symbol-name name)))))
               (push (rec-guest-slots (gen-emitter fn insn variants) state) defs)
               (push `(,(insn-index insn) (,fn insn emit)) cases)
               (when (variants-have-cold-exact-p insn variants)
                 (let ((cfn (rec-guest-name prefix (format nil "COLD/~A" (symbol-name name)))))
                   (push (rec-guest-slots (gen-cold-emitter cfn insn variants) state) defs)
-                  (push `(,(insn-index insn) (,cfn insn)) cold-cases)))
+                  (push `(,(insn-index insn) (,cfn insn past)) cold-cases)))
               (when native-p
                 (let ((test (rec-guest-name prefix (format nil "NATIVE-P/~A" (symbol-name name)))))
                   (push (rec-guest-slots (gen-native-test test insn variants) state) defs)
@@ -291,39 +294,50 @@
   (defun rec-flush-tcold-defun (fn cold-exact ib)
     "shared generator for a guest's deferred cold trap stub flusher: tries COLD-EXACT when room permits,
      else falls back to the interpreter's step that the emitter queued, preserving per-instruction metadata around the
-     stubs"
+     stubs. A next case written here queues what it leaves behind the others (kind 3; with 4 in it, 7, where the case was
+     written with the block's vector aliases away: they are stored then, and loaded where the stub goes back to)"
     (let ((cword-form (if (eql ib 8) 'c-insn '(wrap 32 c-insn))))
       `(defun ,fn ()
          "emit this guest's deferred cold trap stubs (exact unconditional variant when available, else interpreter)"
          (when (> *rec-tcold-n* 0)
-           (let ((nc *rec-tcold-n*)
+           (let ((k 0)
                  (prev-on *rec-tcold-on*)
                  (saved-pc *rec-insn-pc*) (saved-idx *rec-insn-index*)
                  (saved-word *rec-insn-word*) (saved-nb *rec-native-before*))
-             (declare (type u32 nc saved-idx saved-nb) (type u8 prev-on) (type u64 saved-pc saved-word))
-             (setq *rec-tcold-n* 0 *rec-tcold-on* 0)
+             (declare (type u32 k saved-idx saved-nb) (type u8 prev-on) (type u64 saved-pc saved-word))
+             (setq *rec-tcold-on* 0)
              (rec-seed-clear)
-             (dotimes (k nc)
+             (loop
+               (when (>= k *rec-tcold-n*) (return))
                (rec-patch-rel32 (aref *rec-tcold-jmp* k))
                (setq *rec-dirty* (if (= *rec-blk-self-loop* 1)
                                      (logior (aref *rec-tcold-dirty* k) *rec-blk-loop-dirty*)
                                      (aref *rec-tcold-dirty* k))
-                     *rec-vdirty* (if (= *rec-blk-self-loop* 1)
-                                      (logior (aref *rec-tcold-vdirty* k) *rec-blk-loop-vdirty*)
-                                      (aref *rec-tcold-vdirty* k))
+                     *rec-vdirty* (cond ((logbitp 2 (aref *rec-tcold-kind* k)) 0)
+                                        ((= *rec-blk-self-loop* 1)
+                                         (logior (aref *rec-tcold-vdirty* k) *rec-blk-loop-vdirty*))
+                                        (t (aref *rec-tcold-vdirty* k)))
                      *rec-fp-cur-word* (aref *rec-tcold-pre-fp* k)
                      *rec-insn-pc* (aref *rec-tcold-pc* k)
                      *rec-insn-index* (aref *rec-tcold-idx* k)
                      *rec-native-before* (aref *rec-tcold-nbefore* k)
                      *rec-insn-word* (aref *rec-tcold-insn* k))
-               (let ((c-insn (aref *rec-tcold-insn* k)))
-                 (declare (type u64 c-insn))
-                 (if (and (= (aref *rec-tcold-kind* k) 1) (= *rec-cold-exact* 1)
-                          (rec-tcold-room-p (- nc k 1))
+               (let ((c-insn (aref *rec-tcold-insn* k)) (past (logand (ash (aref *rec-tcold-kind* k) -1) 1)))
+                 (declare (type u64 c-insn) (type u8 past))
+                 (if (and (logbitp 0 (aref *rec-tcold-kind* k))
+                          (rec-tcold-room-p (+ (- *rec-tcold-n* k 1) +rec-insn-tcolds+))
                           (with-rec-undo (progn)
-                            (or (,cold-exact ,cword-form)
-                                ;; a case that needs more vector registers than the block's aliases leave
-                                (with-rec-valiases-away (,cold-exact ,cword-form)))))
+                            (if (logbitp 2 (aref *rec-tcold-kind* k))
+                                (with-rec-valiases-away (,cold-exact ,cword-form past) 1)
+                                (or (,cold-exact ,cword-form past)
+                                    ;; a case that needs more vector registers than the block's aliases leave
+                                    (let ((queued *rec-tcold-n*) (written (with-rec-valiases-away (,cold-exact ,cword-form past))))
+                                      (declare (type u32 queued))
+                                      (loop
+                                        (when (>= queued *rec-tcold-n*) (return))
+                                        (setf (aref *rec-tcold-kind* queued) (logior (aref *rec-tcold-kind* queued) 4))
+                                        (setq queued (+ queued 1)))
+                                      written)))))
                      (progn
                        (rec-flush-dirty-mask (logand *rec-dirty* (lognot (aref *rec-tcold-post-dirty* k)))
                                              (logand *rec-vdirty* (lognot (aref *rec-tcold-post-vdirty* k))))
@@ -336,8 +350,9 @@
                            (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) c-insn
                                               (aref *rec-tcold-step* k))
                            (rec-fp-ensure (aref *rec-tcold-post-fp* k))
-                           (rec-emit-jmp (aref *rec-tcold-ret* k)))))))
-             (setq *rec-dirty* 0 *rec-vdirty* 0 *rec-tcold-on* prev-on
+                           (rec-emit-jmp (aref *rec-tcold-ret* k))))))
+               (setq k (+ k 1)))
+             (setq *rec-dirty* 0 *rec-vdirty* 0 *rec-tcold-n* 0 *rec-tcold-on* prev-on
                    *rec-insn-pc* saved-pc *rec-insn-index* saved-idx
                    *rec-insn-word* saved-word *rec-native-before* saved-nb)))
          nil))))
@@ -730,10 +745,11 @@
                (case (,decode insn)
                  ,@cases
                  (t nil)))
-             (defun ,(rec-guest-name prefix "COLD-EXACT") (insn)
-               "P-COLD-EXACT: emit INSN's unconditional fallback variant in the block's cold end -> t or nil"
-               (declare (type ,(rec-word-type guest (getf c :insn-bytes)) insn)
-                        ,@(unless cold-cases '((ignore insn))))
+             (defun ,(rec-guest-name prefix "COLD-EXACT") (insn past)
+               "P-COLD-EXACT: emit in the block's cold end INSN's variant for what another one leaves -> t or nil; PAST as
+                GEN-COLD-EMITTER's"
+               (declare (type ,(rec-word-type guest (getf c :insn-bytes)) insn) (type u8 past)
+                        ,@(unless cold-cases '((ignore insn past))))
                ,(if cold-cases
                     `(case (,decode insn)
                        ,@cold-cases
@@ -1424,7 +1440,7 @@
                     ;; an ahead-of-time block writes some instructions itself (rec-aot-own-p), through the fallback
                     (if (= tk 1)
                         ,(if local
-                             '(setq mask (logior mask (ash 1 i)))
+                             '(progn (rec-vknown-pass) (setq mask (logior mask (ash 1 i))))
                              '(setq bnat (+ bnat 1) mask (logior mask (ash 1 i))))
                         (if (and (not (and (= *rec-aot* 1) (rec-aot-own-p insn)))
                                  ,(if p-guarded

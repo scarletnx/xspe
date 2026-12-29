@@ -1706,7 +1706,7 @@
               (multiple-value-bind (canon base) (guest-address-map-sampling isa insn)
                 (let* ((*verify-base* (or base *verify-base*))
                        (eff-canon (if pred (guest-predicate-canon isa insn cval canon) canon)))
-                  (verify-plans insn (remove *guest-trap-place* writes :key #'car :test #'equal) samples
+                  (verify-plans insn (without-traps writes) samples
                                 :canon eff-canon
                                 :values (guest-branch-values isa insn field-assume (mapcar #'car writes)
                                                              :slots sl :files fl :extra-readers extra-readers
@@ -1717,22 +1717,17 @@
                                 :assume field-assume :host host :slots (append sl seed-slots) :files fl
                                 :statics (and carried (list (cons cname cval)))
                                 ;; a trap guest's (:trap) plan, as the recompiled code tests it (REC-TRAP-CHECK / REC-VTRAP-CHECK)
-                                :traps (let ((trap (cdr (assoc *guest-trap-place* writes :test #'equal))))
-                                         (and trap (list `(b2i (/= (wrap ,(if (and (consp trap) (eq (third trap) :v128)) 128 32)
-                                                                         ,(host-plan-expr trap host
-                                                                                          :uncovered '(throw 'uncovered :none)))
-                                                                   0)))))
+                                :traps (loop for (place . trap) in writes
+                                             when (and trap (trap-place-p place))
+                                               collect `(b2i (/= (wrap ,(trap-plan-width trap)
+                                                                       ,(host-plan-expr trap host :uncovered '(throw 'uncovered :none)))
+                                                                 0)))
                                 :slot-value (when (or seeds carried-active pass-slots)
                                               (lambda (slot v)
                                                 (carried-apply-slot isa (and carried-active cfields) cval pass-slots seeds slot v)))
                                 :file-value (when carried-active
                                               (lambda (file idx v)
                                                 (carried-apply-file cfields cval file idx v))))))))))))
-
-  (defun variant-all-writes (guards writes effects)
-    "WRITES of a variant with GUARDS, whole: one in a mode of the host's (HOST-MODE-SEARCH) does not name the places of
-     EFFECTS that it leaves as they are (KEPT-WRITES)"
-    (if (host-mode-guard-spec guards) (kept-writes writes effects) writes))
 
   (defun guest-proof-effects (isa insn guards writes assume &key host slots files extra-readers fpr-compat
                                                                  (carried 0) (write-contract (guest-write-contract isa)))
@@ -1766,7 +1761,7 @@
                        e :fail)))))
         (let* ((e (try loose))
                (targets (mapcar #'car (if (eq e :fail) writes (variant-all-writes guards writes e)))))
-          (if (and (not (eq e :fail)) (or (equal (mapcar #'car e) targets) (equal (mapcar #'car e) (remove *guest-trap-place* targets :test #'equal))))
+          (if (and (not (eq e :fail)) (same-places-p (mapcar #'car e) targets))
               (values e nil)
               (values (try assume) `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume))))))))
 
@@ -1803,12 +1798,8 @@
                                      :extra-readers extra-readers :fpr-compat fpr-compat :carried cval
                                      :write-contract write-contract)
               (let* ((writes (if (listp effects) (variant-all-writes (second variant) writes effects) writes))
-                     (eff-targets (and (listp effects) (mapcar #'car effects)))
-                     (wr-targets (mapcar #'car writes))
-                     (has-wr-trap (assoc *guest-trap-place* writes :test #'equal)))
-                (cond ((or (eq effects :fail)
-                           (not (or (equal eff-targets wr-targets)
-                                    (and has-wr-trap (equal eff-targets (remove *guest-trap-place* wr-targets :test #'equal))))))
+                     (has-wr-trap (find-if #'trap-place-p writes :key #'car)))
+                (cond ((or (eq effects :fail) (not (same-places-p (mapcar #'car effects) (mapcar #'car writes))))
                        (values (list :unsupported "symexec gives other writes") nil))
                       ;; trap conditions (guest or synthetic host guard): prove under trap == 0 (PROVE-TRAP-WRITES)
                       ((or (assoc *guest-trap-place* effects :test #'equal) has-wr-trap)
@@ -1837,27 +1828,33 @@
 
   (defun prove-trap-writes (effects writes host fields slots assume isa)
     "PROVE-WRITES of a variant with trap conditions, (:trap) among WRITES (guest trap or synthetic host guard):
-     when guest-trap is present, host-trap matches it; under trap == 0, no host tile traps and all other writes match"
+     when guest-trap is present, host-trap matches it; under trap == 0, no host tile traps and all other writes match.
+     The others take from a (:trap R) that R's lanes are known, and no more (KNOWN-LANES-PROOF)"
     (let* ((guest-trap (cdr (assoc *guest-trap-place* effects :test #'equal)))
            (plan-trap (cdr (assoc *guest-trap-place* writes :test #'equal)))
-           (trap-w (if (and (consp plan-trap) (eq (third plan-trap) :v128)) 128 32))
+           (trap-w (trap-plan-width plan-trap))
            (operand (host-entry host :operand))
            ;; one expression for equal plans: PROVE-WRITE's memory compares it in QUIET, its nodes' numbers too
            (trap-key (list :trap plan-trap (getf host :mode)))
            (host-trap (or (and *prove-write-memo* (gethash trap-key *prove-write-memo*))
                           (catch 'unprovable (host-plan-expr plan-trap host))))
            (keys (list :fields fields :slots slots :isa isa :reg-width (target-width isa '(:gpr nil))))
-           (others (remove *guest-trap-place* writes :key #'car :test #'equal)))
+           (others (without-traps writes)))
       (when (and (consp host-trap) (eq (car host-trap) :unsupported))
         (return-from prove-trap-writes host-trap))
       (when *prove-write-memo* (setf (gethash trap-key *prove-write-memo*) host-trap))
       (let* ((*prove-host-ieee-nan* (or *prove-host-ieee-nan* (fp-host-ieee-nan-p host)))
              (trap-val (if (= trap-w 128) host-trap (funcall operand :i64 host-trap)))
-             (quiet `(and ,assume (= ,(if guest-trap (if isa (join-view-unfold guest-trap isa) guest-trap) `(wrap ,trap-w ,(if isa (join-view-unfold trap-val isa) trap-val))) 0)))
+             (quiet `(and ,assume (= ,(if guest-trap (if isa (join-view-unfold guest-trap isa) guest-trap) `(wrap ,trap-w ,(if isa (join-view-unfold trap-val isa) trap-val))) 0)
+                          ,@(tested-lanes-known isa effects writes)))
              (r (if guest-trap
                     (apply #'prove-same `(b2i (/= ,(if isa (join-view-unfold guest-trap isa) guest-trap) 0)) `(b2i (/= (wrap ,trap-w ,(if isa (join-view-unfold trap-val isa) trap-val)) 0))
                            :assume assume keys)
                     (list :proved 0))))
+        (when (eq (car r) :proved)
+          (setq r (static-sides-proved r (known-lanes-proof isa effects writes assume
+                                                            (lambda (plan) (catch 'unprovable (host-plan-expr plan host)))
+                                                            (lambda (claim under) (apply #'prove-same `(b2i ,claim) 1 :assume under keys))))))
         (when (eq (car r) :proved) (setq r (static-sides-proved r (prove-no-host-traps others host quiet keys))))
         (if (eq (car r) :proved)
             (static-sides-proved r (prove-writes (remove *guest-trap-place* effects :key #'car :test #'equal) others

@@ -1765,7 +1765,7 @@
                        (ppcw stvx :vd r :ra c :rb +ppc-ip0+))))))
   nil)
 
-(define-rec-vec-host :ppc rec-ppc-vctx (rec-ppc (ppcw vor :vd dst :va src :vb src)))
+(define-rec-vec-host :ppc rec-ppc-vctx (rec-ppc (ppcw vor :vd dst :va a :vb b)))
 
 (defun rec-vctx-load-word0 (r off width)
   "load narrow WIDTH-bit (8/16/32) state slot at [context + OFF] into VMX word 0 (bits 96..127), other words 0"

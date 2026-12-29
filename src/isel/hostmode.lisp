@@ -66,8 +66,8 @@
 
   (defun host-mode-search (isa mode-host source items exact search)
     "the variants of ITEMS (MODE-ORDINARY-ITEMS) on MODE-HOST (GUEST-HOST-IN-MODE), whose tiles the pair can use
-     SOURCE gives, where they are cheaper than EXACT, the variants of every case; SEARCH (cases) -> variants"
+     SOURCE gives, where they are cheaper than EXACT, the variants of every case (LEAVING-VARIANTS); SEARCH (cases) -> variants"
     (with-isel-host (mode-host)
-      (let* ((cases (mode-ordinary-items items isa (guest-host-mode isa) (funcall source) #'simp))
-             (vs (and cases (funcall search cases))))
-        (and vs (< (caar vs) (caar exact)) vs)))))
+      (leaving-variants exact (lambda (plain)
+                                (let ((cases (mode-ordinary-items items isa (guest-host-mode isa) (funcall source) #'simp plain)))
+                                  (and cases (funcall search cases))))))))

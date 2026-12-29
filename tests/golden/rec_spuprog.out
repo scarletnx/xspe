@@ -10,7 +10,7 @@ program 7: 2576 bytes of code, blocks 11, instructions 37, quadwords of the stat
 program 8: 3600 bytes of code, blocks 13, instructions 48, quadwords of the state loaded 108 and stored 61, digest 70A0A6BA4D6197CD
 program 9: 3968 bytes of code, blocks 13, instructions 49, quadwords of the state loaded 112 and stored 58, digest 23E3460AB8441A16
 program 10: 3728 bytes of code, blocks 14, instructions 44, quadwords of the state loaded 101 and stored 58, digest B7F698E47DF581B7
-program 11: 3216 bytes of code, blocks 13, instructions 48, quadwords of the state loaded 89 and stored 52, digest F76F1BA1C181F98C
+program 11: 3216 bytes of code, blocks 13, instructions 48, quadwords of the state loaded 89 and stored 52, digest 95EA134502F9F98C
 program 0: 69 instructions, 11 of them the caller's steps, 7 of those on to a block's end; 53 written of 53 words; 11 runs, ended 2 times for too few left, 1 for the caller, 8 for no code; 1 pieces; 26.2 SPU instructions for each: right
 program 1: 3166 instructions, 660 of them the caller's steps, 639 of those on to a block's end; 271 written of 272 words; 659 runs, ended 18 times for too few left, 0 for the caller, 641 for no code; 2 pieces; 12.4 SPU instructions for each: right
 program 2: 82 instructions, 7 of them the caller's steps, 5 of those on to a block's end; 51 written of 49 words; 9 runs, ended 1 times for too few left, 1 for the caller, 7 for no code; 2 pieces; 18.8 SPU instructions for each: right

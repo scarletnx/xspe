@@ -860,6 +860,33 @@
           (isel::*prove-isa* (isel::write-kind target))
           (t (error "the kind of the value for ~S: no guest ISA is bound (isel::*prove-isa*)" target))))
 
+  (defun register-test-p (w)
+    "is W, of a variant's writes, the test of one register, isel's (:trap R)?"
+    (and (eq (caar w) :trap) (cdar w) t))
+
+  (defun writes-tests-first (writes)
+    "WRITES with the tests of single registers (REGISTER-TEST-P) before the others: one register holds what they find"
+    (if (some #'register-test-p writes)
+        (append (remove-if-not #'register-test-p writes) (remove-if #'register-test-p writes))
+        writes))
+
+  (defvar *rec-gen-vknown* nil
+    "true while the emitters written are of a guest with tests of single registers (vec.lisp, REC-VKNOWN-P)")
+  (defvar *rec-gen-raises* nil
+    "true while they are of an instruction that writes the exceptions' register (core:lanes-known-behind)")
+
+  (defun writes-keep-known-p (writes)
+    "do WRITES, a variant's, leave what the block knows of its vector registers' lanes true but for those it writes whole?"
+    (let ((slot (and isel::*prove-isa* (core:known-lanes-bit isel::*prove-isa*))))
+      (every (lambda (w)
+               (let ((target (car w)))
+                 (case (car target)
+                   (:gpr (eq (plan-kind target (cdr w)) :v128))
+                   ((:slot :field) (not (core::same-name-p (second target) slot)))
+                   ((:trap :store :keep :branch :goal) t)
+                   (t nil))))
+             writes)))
+
   (defun writes-temps (writes &optional (class :i64))
     "the most scratch registers of CLASS a variant's WRITES hold at once:
      each plan's result is held until the commits; a (:gpr-then ...)
@@ -872,9 +899,9 @@
            (has-cas (some (lambda (w) (core::atomic-mem-call-tag-p (second (car w)))) calls))
            (args (and calls (remove-if-not (lambda (w) (eq (caar w) :call-arg)) writes)))
            (rest (if calls (remove-if (lambda (w) (member (caar w) '(:call :call-arg))) writes) writes))
-           (need 0) (held 0)
+           (need 0) (held 0) (tested nil)
            (then (remove-if-not #'then-write-p rest))
-           (main (remove-if #'then-write-p rest)))
+           (main (writes-tests-first (remove-if #'then-write-p rest))))
       (when args
         (dolist (w args)
           (multiple-value-bind (n h) (plan-temps (cdr w) (plan-kind (car w) (cdr w)) class)
@@ -894,7 +921,9 @@
                          (remove-if-not (lambda (w) (eq (caar w) :store)) main)))
         (multiple-value-bind (ew kind) (write-effective w)
           (multiple-value-bind (n h) (plan-temps (cdr ew) kind class)
-            (setq need (max need (+ held n)) held (+ held h)))))
+            (setq need (max need (+ held n)))
+            ;; the tests of single registers go into one
+            (unless (and (register-test-p w) (shiftf tested t)) (setq held (+ held h))))))
       ;; the others' results stay taken (a temporary is dead at the
       ;; instruction's end only)
       (dolist (w then need)
@@ -3195,16 +3224,25 @@
            (main (remove-if #'then-write-p rest-writes))
            (single (and (not calls) (= (count :gpr main :key #'caar) 1) (null (remove :gpr main :key #'caar))
                         (member (plan-kind (car (first main)) (cdr (first main))) '(:i64 :v128))))
-           (order (append (remove :store main :key #'caar) (remove-if-not (lambda (w) (eq (caar w) :store)) main)
-                          (remove-if-not #'then-write-p rest-writes)))
+           (order (writes-tests-first
+                   (append (remove :store main :key #'caar) (remove-if-not (lambda (w) (eq (caar w) :store)) main)
+                           (remove-if-not #'then-write-p rest-writes))))
            (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
            (share (let ((plan (if (eq plan :compute) (writes-plan writes) plan))) (if (eq plan :none) nil (share-ensure-index plan writes))))
            ;; a trap condition (isel's (:trap) write): its value's register once its plan ran,
            ;; its register class (:i64 or :v128), and where its test's jump to the cold/interpreter way is
            (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-kind :i64) (trap-tested nil)
+           ;; what the tests of single registers (isel's (:trap R) writes) that were written here have found, or'ed
+           (tests-root (and (find-if #'register-test-p writes) (gensym "TESTS")))
+           (trap-check (lambda ()
+                         (cond ((not (eq trap-kind :v128)) `(rec-trap-check ,trap-root))
+                               (tests-root `(rec-vtrap-check (rec-vtrap-or ,tests-root ,trap-root)))
+                               (t `(rec-vtrap-check ,trap-root)))))
            (slow (and trap (gensym "SLOW")))
            (slow2 (and trap *rec-gen-store-watch* (find :store writes :key #'caar) (gensym "SLOW2")))
            (use-cold (and trap (gensym "TCOLD")))
+           ;; the queue's kind: the cold end's first case, those behind a next case, or the interpreter
+           (cold-kind (case cold-exact-p ((nil) 0) (:behind 3) (t 1)))
            (pre-dirty (and trap (gensym "PD")))
            (pre-vdirty (and trap (gensym "PVD")))
            (pre-fp (and trap (gensym "PFP")))
@@ -3243,7 +3281,9 @@
                         (kind (if w0-p :v128 (plan-kind target raw-plan)))
                         (effect (eq kind :effect))
                         (share (and (not (then-fresh-p w order)) share))
-                        (same (and (not effect) (not w0-p) (plan-same plan target))))
+                        ;; a register's test is left out where the block knows its lanes
+                        (test (register-test-p w))
+                        (same (if test `(rec-vknown-p ,(second target)) (and (not effect) (not w0-p) (plan-same plan target)))))
                    (unless (eq same t)
                      (multiple-value-bind (forms root vs)
                          (gen-plan plan kind
@@ -3279,10 +3319,14 @@
                              (setq forms (append forms `((setq ,sv (rec-temp)) (rec-mov ,sv ,root)))
                                    root sv
                                    staged (+ staged 1))))
-                         (let ((out (unless no-commit
+                         (when test
+                           (setq forms (append forms `((setq ,tests-root (rec-vtrap-or ,tests-root ,root))
+                                                       (rec-vknown-set ,(second target))))))
+                         (let ((out (unless (or no-commit test)
                                     (if (eq kind :v128)
                                         (case (car target)
-                                          (:gpr `((rec-vec-out ,(second target) ,root)))
+                                          (:gpr `((rec-vec-out ,(second target) ,root)
+                                                  ,@(and *rec-gen-vknown* `((rec-vknown-clear ,(second target))))))
                                           (:slot (if w0-p
                                                      `((rec-vslot-word0-out (rec-state-off ,(second target)) ,(third target) ,root))
                                                      `((rec-vslot-out (rec-state-off ,(second target)) ,root))))
@@ -3361,6 +3405,7 @@
                        root))))
                (emit-trap-first ()
                  "the trap conditions' value and its test, before what may not run where they hold"
+                 (when tests-root (error "~S: tests of single registers beside what may not run before its own" writes))
                  (emit-write (find :trap order :key #'caar))
                  (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
                  (push (if (eq trap-kind :v128) `(rec-vtemp-free ,trap-root 255) `(rec-temp-free ,trap-root 255)) emit)
@@ -3420,7 +3465,7 @@
             ;; the trap conditions are tested once every value is computed, before the first store; first,
             ;; where a host form would trap itself (EARLY), and their register is free again then
             (when (and trap (eq (caar w) :store) (not trap-tested))
-              (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
+              (push `(setq ,slow ,(funcall trap-check)) emit)
               (setq trap-tested t))
             (emit-write w))))
       (let* ((gpr-reads (remove-duplicates
@@ -3525,33 +3570,38 @@
                           :test #'equal)))
         ;; a variant with no store: the test after its last plan
         (when (and trap (not trap-tested))
-          (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit))
+          (push `(setq ,slow ,(funcall trap-check)) emit))
         (when trap
           (setq vars (append vars (list (cons slow 'u32) (cons use-cold 'u8)
                                         (cons pre-dirty 'u64) (cons pre-vdirty 'u32) (cons pre-fp 'u32))
+                             (and tests-root (list (cons tests-root 'u8)))
                              (and slow2 (list (cons slow2 'u32))))))
         (values (append (and trap
                              `((setq ,use-cold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0)
                                                         (<= (+ *rec-tcold-n* +rec-insn-tcolds+) +rec-tcold-max+))
                                                    1 0))
                                ,@(and slow2 `((setq ,slow2 0)))
+                               ,@(and tests-root `((setq ,tests-root +no-reg+)))
                                (when (= ,use-cold 0) (rec-trap-begin))
                                (setq ,pre-dirty *rec-dirty* ,pre-vdirty *rec-vdirty* ,pre-fp *rec-fp-cur-word*)))
                         (if share (share-settle share (nreverse emit)) (nreverse emit))
                         (let ((commit (fits-store-last (nreverse commit) writes)))
                           (if share (share-settle share commit) commit))
+                        ;; whether its tests held or a case behind it ran, what it read and wrote is known now
+                        (and *rec-gen-vknown* *rec-gen-raises*
+                             (mapcar (lambda (r) `(rec-vknown-set ,(second r))) (core:lanes-known-behind writes isel::*prove-isa*)))
                         (and calls '((rec-call-result-free)))
                         ;; the space's write hook, once the instruction's writes are in the state
                         (and (> stores 0) '((rec-space-store-check)))
                         ;; cold trap stub (deferred past exit, before pool) or inline fallback when full/AOT
                         (and trap
                              `((if (= ,use-cold 1)
-                                   (rec-trap-queue ,slow insn ,(gen-step) ,pre-dirty ,pre-vdirty ,pre-fp ,(if cold-exact-p 1 0))
+                                   (rec-trap-queue ,slow insn ,(gen-step) ,pre-dirty ,pre-vdirty ,pre-fp ,cold-kind)
                                    (rec-trap-join ,slow insn ,(gen-step)))
                                ,@(and slow2
                                       `((when (/= ,slow2 0)
                                           (if (= ,use-cold 1)
-                                              (rec-trap-queue ,slow2 insn ,(gen-step) ,pre-dirty ,pre-vdirty ,pre-fp ,(if cold-exact-p 1 0))
+                                              (rec-trap-queue ,slow2 insn ,(gen-step) ,pre-dirty ,pre-vdirty ,pre-fp ,cold-kind)
                                               (progn (rec-trap-begin) (rec-trap-join ,slow2 insn ,(gen-step))))))))))
                 `(,@(and trap '((setq *rec-two-ways* 1)))
                   ,@(and (some (lambda (w) (> (plan-count (cdr w) (lambda (p kind) (declare (ignore p)) (eq kind :v256))) 0)) writes)
@@ -3662,12 +3712,14 @@
     "WRITES as given, then with the writes other than the stores and the
      (:gpr-then n) ones in the reverse order: each write's plan runs before
      any commit, so their order changes what is held at once, not what they
-     compute. Variants with (:call ...) keep their pre/call/post order."
+     compute. Variants with (:call ...) keep their pre/call/post order; the
+     tests of single registers are first in each, as they are emitted."
     (if (find :call writes :key #'caar)
         (list writes)
         (flet ((last-p (w) (or (member (caar w) '(:store :sstore)) (then-write-p w))))
-          (let ((rev (append (reverse (remove-if #'last-p writes)) (remove-if-not #'last-p writes))))
-            (if (equal rev writes) (list writes) (list writes rev))))))
+          (let ((given (writes-tests-first writes))
+                (rev (writes-tests-first (append (reverse (remove-if #'last-p writes)) (remove-if-not #'last-p writes)))))
+            (if (equal rev given) (list given) (list given rev))))))
 
   (defvar *writes-pool-memo* nil
     "Optional EQ hash table (writes -> writes-pool-operands) memoizing WRITES-POOL-OPERANDS within REC-GUEST-EMITTERS.")
@@ -5512,7 +5564,7 @@
     "the variants of FIT, an instruction's in their order, of which the block's cold end emits the first whose
      VARIANT-COND-GUARDS hold for what V, a trapped one, leaves: the next case under V's guards alone, else those behind V
      that leave nothing, as far as one whose guards are among V's; nil: the interpreter"
-    (and (variant-traps-p v) (not (variant-next-case-p v fit))
+    (and (variant-traps-p v)
          (let* ((behind (remove-if-not (lambda (u) (variants-in-one-mode-p isel::*prove-isa* v u)) (cdr (member v fit))))
                 (next (find-if (lambda (u) (and (variant-traps-p u) (equal (second u) (second v)))) behind))
                 (free (remove-if #'variant-traps-p behind))
@@ -5524,6 +5576,16 @@
     (multiple-value-bind (emit count vars) (gen-variant (third v) nil t)
       (declare (ignore emit vars))
       (remove-if (lambda (f) (and (consp f) (member (car f) '(rec-need-temps rec-need-vtemps)))) count)))
+
+  (defun variant-cold-counts (v fit)
+    "the forms that count the guest registers of the cases of FIT that the block's cold end may emit for V: those for what V
+     leaves (VARIANT-COLD-CASES), and those for what the next case leaves"
+    (let* ((cases (variant-cold-cases v fit)) (counts (mapcar #'variant-cold-count cases)))
+      (append (if (rest cases)
+                  `((cond ,@(mapcar (lambda (u c) `((and ,@(variant-cond-guards u)) ,@c)) cases counts)))
+                  (first counts))
+              (and cases (null (rest cases)) (variant-next-case-p (first cases) fit)
+                   (variant-cold-counts (first cases) fit)))))
 
   (defun variants-have-cold-exact-p (insn variants)
     "true when VARIANTS has a fitting trapped variant followed by one that the cold end emits (VARIANT-COLD-CASES)"
@@ -5680,11 +5742,8 @@
                                               (second v) (third v)))
                                       (contract (some #'isel::contract-guard-p (second v)))
                                       (mode-pre (gen-variant-mode-prefix v))
-                                      ;; the registers of the case that the cold end will emit
-                                      (fb-counts (mapcar #'variant-cold-count fallback))
-                                      (fb-count (if (rest fallback)
-                                                    `((cond ,@(mapcar (lambda (u c) `((and ,@(variant-cond-guards u)) ,@c)) fallback fb-counts)))
-                                                    (first fb-counts)))
+                                      ;; the registers of the cases that the cold end will emit
+                                      (fb-count (variant-cold-counts v fit))
                                       (pure-v (and (null (first ordered)) (null (second ordered))
                                                    (null seeds) (not (variant-traps-p v))
                                                    (not (variant-vec-p v))))
@@ -5726,6 +5785,7 @@
                                          ,@(and (rec-heat-p) (integerp (first v))
                                                 `((setq *rec-heat-price* ,(+ 1 (min #xFFFFFFFE (max 0 (first v)))))))
                                          ,@(and (variant-vec-p v) '((rec-vec-begin)))
+                                         ,@(and *rec-gen-vknown* '((rec-vknown-begin)))
                                          ,@(if fold-rd
                                                `((if (and (= *rec-aot* 0) (rec-const-sure-p)
                                                           ,@(when fold-rz `((/= ,fold-rn ,fold-rz)))
@@ -5741,15 +5801,20 @@
                                                        (rec-note-const-gpr ,fold-rd folded ,zero-gpr))
                                                      (progn ,@body ,@post-const)))
                                                (append body post-const))
+                                         ,@(and *rec-gen-vknown*
+                                                (every (lambda (u) (writes-keep-known-p (third u)))
+                                                       (cons v (remove-if #'variant-traps-p fallback)))
+                                                '((rec-vknown-end)))
                                          ,@(second ordered))
                                        (progn ,@count ,@fb-count))
                                    t)))))
              (t nil))))))
 
   (defun gen-cold-emitter (fn insn variants)
-    "(FN insn) for INSN's variants emitted in the block's cold end (VARIANT-COLD-CASES) -> t, or nil. A next case tests
-     no seed, the variant that left for it did: so it is for that one's leaves alone, not for those of one that the
-     emitter chooses before it"
+    "(FN insn past) for INSN's variants emitted in the block's cold end (VARIANT-COLD-CASES) -> t, or nil. A next case
+     tests no seed, the variant that left for it did: so it is for that one's leaves alone, not for those of one that the
+     emitter chooses before it. What it leaves itself is queued for the cases behind it, written with PAST 1: those alone.
+     PAST 0: from the emitter's code"
     (let* ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
            (*rec-gen-cur-insn* insn)
            (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn))))
@@ -5761,16 +5826,18 @@
                                                when (variants-in-one-mode-p (insn-isa insn) e v) collect (variant-cond-guards e)))
                        unless (or (and (variant-traps-p v) (not (variant-next-case-p v fit)))
                                   (some (lambda (g) (subsetp g (variant-cond-guards v) :test #'equal)) before))
-                         collect (cons v (mapcar (lambda (g) `(not (and ,@g))) before)))))
-      `(defun ,fn (insn)
-         (declare (type ,*rec-gen-word-type* insn) (ignorable insn))
+                         collect (cons v (append (list (if (variant-traps-p v) '(/= past 1) '(= *rec-cold-exact* 1)))
+                                                 (mapcar (lambda (g) `(not (and ,@g))) before))))))
+      `(defun ,fn (insn past)
+         (declare (type ,*rec-gen-word-type* insn) (type u8 past) (ignorable insn past))
          (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
                ,@(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields))
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
              ,@(mode-clauses (insn-isa insn) (mapcar #'car cold) (loop for (v . others) in cold
-                     collect (multiple-value-bind (emit count vars) (gen-variant (third v))
+                     for behind = (and (variant-cold-cases v fit) t)
+                     collect (multiple-value-bind (emit count vars) (gen-variant (third v) (and behind :behind))
                                (let* ((t-form (find 'rec-need-temps count :key (lambda (x) (and (consp x) (car x)))))
                                       (vt-form (find 'rec-need-vtemps count :key (lambda (x) (and (consp x) (car x)))))
                                       (t-need (and t-form (second t-form)))
@@ -5798,7 +5865,9 @@
                                      (rec-begin-insn)
                                      ,@(first ordered)
                                      ,@(and (variant-vec-p v) '((rec-vec-begin)))
+                                     ,@(and behind '((when (= past 0) (setq *rec-tcold-on* 1))))
                                      ,@body
+                                     ,@(and behind '((setq *rec-tcold-on* 0)))
                                      ,@(second ordered))
                                    t)))))
              (t nil)))))))
@@ -5840,6 +5909,8 @@
   (*rec-tcold-n* u32) (*rec-fp-cur-word* u32)
   (*rec-aot-nrel* u32)
   (*rec-store-pending* u8)
+  ;; which instruction the known lanes are good for: not for the one behind this, which the glue interprets
+  (*rec-vknown-at* u32)
   ;; what the block's end reads of a branch
   (*rec-npc-set* u8) (*rec-writes-npc* u8) (*rec-no-sync* u8) (*rec-two-ways* u8)
   ;; the counts of what was written and Pass-2 constant-GPR fold TLS state

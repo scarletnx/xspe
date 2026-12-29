@@ -42,6 +42,12 @@
       (error "rec-vtrap-check return offset mismatch"))
     (a64fp-check "vtrap-check v3" p '(#x4E083C70 #x4E183C71 #xAA110210 #xB5000010))))
 
+;; and several conditions or'ed for one check: the first is its own register, then ORR V3.16B, V3.16B, V4.16B
+(let ((p *rec-pos*))
+  (unless (and (= (rec-vtrap-or +no-reg+ 3) 3) (= p *rec-pos*) (= (rec-vtrap-or 3 4) 3))
+    (error "rec-vtrap-or's register mismatch"))
+  (a64fp-check "vtrap-or v3 v4" p '(#x4EA41C63)))
+
 ;; 4. Prologue / epilogue / chain-entry offset delta with non-reset chain mode
 (setq *rec-pc-bytes* 4 *rec-pc-at* 2048 *rec-npc-at* 2052 *rec-chain* 1
       *rec-cell-now* 0 *rec-native-before* 1 *rec-chain-guard* -1 *rec-cell-per-inst* 0 *rec-exit* 0

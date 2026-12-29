@@ -69,6 +69,8 @@ every single's check fails, the same with no check: 12 of 12 end alike
 the singles whose failed check left no room for the exact plan, run by the interpreter: none
 the singles that leave the host's operation: ran 42 status 02 pc 000A8 same
   counted by reason: as this build has them
+a denormal operand's flag: ran 40 status 02 pc 000A0 same
+  a register that was read is tested again only once it was written: as this build keeps the flag
 each fallback in line, the same with no check: 24 of 24 end alike
 each fallback in line, every single's check fails, the same with no check: 12 of 12 end alike
 fractions rounded by a large constant, no check: ran 3145740 status 02 pc 000F0 same

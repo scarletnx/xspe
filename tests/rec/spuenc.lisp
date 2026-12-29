@@ -95,6 +95,9 @@
 ;; code before it ran in another
 (defvar *trap-forms* '(isa.x86::vptest.xmm.xmm/m128 isa.x86::ptest.xmm.xmm/m128 isa.x86::test.r/m32.r32 isa.x86::jne.rel32))
 (defvar *mode-forms* '(isa.x86::ldmxcsr.m32 isa.x86::vldmxcsr.m32))
+;; one with tests of single registers too (isel's (:trap R)): what each finds is or'ed to what those before it did, so the
+;; block's cold end is asked for once
+(defvar *or-forms* '(isa.x86::vpor.xmm.xmm.xmm/m128 isa.x86::vpord.xmm.xmm.xmm/m128 isa.x86::por.xmm.xmm/m128))
 
 ;; a seeded variant's way to the interpreter when its seed does not hold (the doubles' rounding modes: gen.lisp,
 ;; SEEDED-EMIT), after its plans
@@ -106,13 +109,15 @@
   "are FORMS NAME's plans' forms in order, with only moves between (some of
    them, with a static choice; a seeded variant: its seed's test and jump
    first, its interpreter's way after; one with a check: the check's test and
-   jump after them; one that the host's float mode bears on: the mode's load first)?"
+   jump after them, an or for each test of a single register; one that the host's float mode bears on: the mode's load
+   first)?"
   (let* ((want (mapcar #'word-name (plan-forms name)))
          (got (mapcar (lambda (f) (cons (word-name (first f)) (fourth f))) forms))
          (has-call (find :call (third (second (assoc name *tilings*))) :key #'caar))
          (static (some (lambda (w) (isel::mentions-p (cdr w) '(:static))) (third (second (assoc name *tilings*)))))
          (seeded (some #'isel::seed-guard-p (second (second (assoc name *tilings*)))))
          (trap (variant-traps-p (second (assoc name *tilings*))))
+         (ors (count-if #'register-test-p (third (second (assoc name *tilings*)))))
          (mode (or (variant-host-mode-spec (second (second (assoc name *tilings*))))
                    (variant-reads-host-mode-p (third (second (assoc name *tilings*)))))))
     (when (and mode (member (caar got) *mode-forms*)) (pop got))
@@ -124,6 +129,7 @@
     (loop for (g . mem) in got
           do (cond ((and want (or (eq g (car want)) (alt-form-p (car want) g mem))) (pop want))
                    ((member g *moves*))
+                   ((and (> ors 0) (member g *or-forms*)) (setq ors (- ors 1)))
                    ((and want (imm0-identity-i64-width (car want))
                          (let ((rest (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want)))
                            (and rest (loop for x on want until (eq x rest)
@@ -136,7 +142,7 @@
                    ((and seeded (null want) (member g *seed-forms*)))
                    ((and trap (null want) (member g *trap-forms*)))
                    (t (return-from check-plan nil))))
-    (or static (every #'imm0-identity-i64-width want))))
+    (and (= ors 0) (or static (every #'imm0-identity-i64-width want)))))
 
 (defun sample (name)
   ;; i8: a scale the manual defines for each conversion (cflts, cfltu: 173 - i8, up to 126; csflt, cuflt: 155 - i8)
@@ -413,5 +419,27 @@
                    (setq p (+ p (x86i-len x)))))
         (unless (and flush-at seed-at (< flush-at seed-at))
           (error "fscrwr+dfa: expected fpscr flush before seed test (flush=~S seed=~S)" flush-at seed-at))))))
+
+;; an emitter taken back for want of a register leaves nothing known of what it tested: the instruction behind it, which
+;; follows the interpreter's, tests its registers as the first of a block does
+(let ((fa (isa-encode 'spu 'isa.spu::fa :rt 4 :ra 1 :rb 2)))
+  (setq *rec-pos* 0 *rec-npool* 0 *rec-nfix* 0 *rec-insn-pc* #x340 *rec-insn-index* 0)
+  (rec-begin)
+  (rec-vbegin-block)
+  (rec-native fa nil)
+  (rec-choose-vhot)
+  (flet ((made (index held)
+           "the bytes of FA as the block's instruction INDEX, with HELD vector registers given away; 0: taken back"
+           (let ((start *rec-pos*))
+             (setq *rec-insn-index* index *rec-valias-slots* held)
+             (rec-begin-insn)
+             (with-rec-undo (progn) (rec-native fa t))
+             (- *rec-pos* start))))
+    (made 0 0)
+    (let* ((anew (made 2 0)) (again (made 3 0)) (back (made 4 (- (ash 1 +rec-nvscratch+) 1))) (behind (made 5 0)))
+      (unless (and (< again anew) (= back 0) (= behind anew))
+        (error "known lanes: ~D bytes with its tests, ~D behind itself, ~D with no register left, ~D behind that"
+               anew again back behind))
+      (format t "an instruction taken back leaves no register known: the next tests its own again~%"))))
 
 (format t "~D emitters, ~D mismatches~%" (1- (length *tilings*)) *fails*)

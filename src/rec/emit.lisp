@@ -2833,9 +2833,11 @@
     (defun rec-vslot-flush-range (off bytes) (declare (type u32 off bytes) (ignore off bytes)) nil)
     (defun rec-vdirty-read-first () 0)
     (defun rec-vtemps-fit-p (n) (declare (type u8 n)) (= n 0))
-    (defmacro with-rec-valiases-away (form) (declare (ignore form)) nil)
+    (defmacro with-rec-valiases-away (form &optional (stored 0)) (declare (ignore form stored)) nil)
     (defun rec-fp-mode-load (word) (declare (type u32 word) (ignore word)) nil)
+    (defun rec-vtrap-or (d r) (declare (type u8 d r) (ignore d)) r)
     (defun rec-vtrap-check (r) (declare (type u8 r) (ignore r)) 0)
+    (defun rec-vknown-pass () nil)
     (defun rec-pool-flush () nil)))
 
 (defmacro define-rec-link-helpers (&key (wrap 'progn) write-from-at)

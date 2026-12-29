@@ -3618,11 +3618,8 @@
          path where any lane is nonzero -> where the JNE rel32 ends"
         (declare (type u8 r) (ignorable r))
         (rec-host-case
-          :x86-64 ((let ((low r) (bounced 0))
-                     (declare (type u8 low bounced))
-                     (when (>= r 16)
-                       (setq low (rec-vtemp) bounced 1)
-                       (rec-vmov low r))
+          :x86-64 ((let ((low (rec-vlow r)))
+                     (declare (type u8 low))
                      (cond ((rec-x86-has-feature-p :avx)
                             (rec-x86 (rec-form vptest.xmm.xmm/m128) low low 0 0))
                            ((rec-x86-has-feature-p :sse4-1)
@@ -3633,7 +3630,7 @@
                               (rec-x86 (rec-form pmovmskb.reg.xmm) t1 low 0 0)
                               (rec-x86 (rec-form test.r/m32.r32) t1 t1 0 0)
                               (rec-temp-free t1 +no-reg+))))
-                     (when (= bounced 1) (rec-vtemp-free low 255))
+                     (rec-vtemp-free low r)
                      (rec-x86 (rec-form jne.rel32) 0 0 0 0)
                      *rec-pos*))
           :i386 (0))))))
@@ -3693,6 +3690,13 @@
   (unless (= dst src)
     (rec-x86 (rec-vmove-form :mov) dst src 0 0))
   nil)
+
+(defun rec-vor (d a b)
+  "128-bit D = A | B, and D is A: the form of SSE has two operands"
+  (declare (type u8 d a b))
+  (cond ((>= (max d b) 16) (rec-x86 (rec-vform vpord.xmm.xmm.xmm/m128) d a b 0))
+        ((rec-x86-has-feature-p :avx) (rec-x86 (rec-vform vpor.xmm.xmm.xmm/m128) d a b 0))
+        (t (rec-x86 (rec-vform por.xmm.xmm/m128) d b 0 0))))
 
 (defun rec-vlow-want (want)
   "where a form with no EVEX encoding may make the result REC-VDEST is asked to put in WANT: WANT when it

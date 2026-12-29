@@ -1083,8 +1083,9 @@
 
 ;;; ---- shared 128-bit vector host table and move/ctx glue --------------------------------------------
 
-(defmacro define-rec-vec-host (host-key vctx-fn vmov-form &key (pool-insn-loads 96) (prefer-extra t))
-  "define vec.lisp's host register-split hooks plus REC-VCTX-LOAD, REC-VCTX-STORE, and REC-VMOV"
+(defmacro define-rec-vec-host (host-key vctx-fn vor-form &key (pool-insn-loads 96) (prefer-extra t))
+  "define vec.lisp's host register-split hooks plus REC-VCTX-LOAD, REC-VCTX-STORE, REC-VOR (VOR-FORM writes the
+   128-bit DST = A | B) and REC-VMOV, the OR of a register with itself"
   `(progn
      (eval-when (:compile-toplevel :load-toplevel :execute)
        (defun rec-vec-host-tables ()
@@ -1107,9 +1108,14 @@
        (declare (type u8 r) (type u32 off))
        (,vctx-fn 0 r off))
 
+     (defun rec-vor (dst a b)
+       "128-bit vector register DST = A | B"
+       (declare (type u8 dst a b))
+       ,vor-form
+       nil)
+
      (defun rec-vmov (dst src)
        "128-bit vector register copy Vdst = Vsrc"
        (declare (type u8 dst src))
-       (unless (= dst src)
-         ,vmov-form)
+       (unless (= dst src) (rec-vor dst src src))
        nil)))

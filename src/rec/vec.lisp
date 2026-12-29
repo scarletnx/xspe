@@ -162,7 +162,7 @@
   "reset per-block GPR first-touch, 128-bit register, state-slot, and constant use counts and vector scratch peak"
   (dotimes (g *rec-gprs-held*) (setf (aref *rec-gpr-first* g) 0))
   (setq *rec-vtemps-max* 0 *rec-wide* 0 *rec-vcalls* 0 *rec-vloop-scale* 1 *rec-vrp-n* 0
-        *rec-vslot-n* 0 *rec-vban-n* 0 *rec-vconst-n* 0)
+        *rec-vslot-n* 0 *rec-vban-n* 0 *rec-vconst-n* 0 *rec-vknown-at* 0)
   (when (= *rec-gpr-bytes* 16)
     (dotimes (g (min *rec-vgprs* 128))
       (setf (aref *rec-vuses* g) 0
@@ -548,20 +548,21 @@
             (t (setf (aref *rec-vconst-reg* (aref *rec-valias-off* k)) r)))))
   nil)
 
-(defmacro with-rec-valiases-away (form)
+(defmacro with-rec-valiases-away (form &optional (stored 0))
   "FORM, an emitter's call in the block's cold end (true: its code is written), with the vector aliases stored before it and
-   loaded again behind it: in between their registers are scratch ones, all of the file is"
+   loaded again behind it: in between their registers are scratch ones, all of the file is. STORED 1: FORM's code is
+   entered from such a place and goes back there, so they are stored already, and loaded where it goes on"
   `(let ((slots *rec-valias-slots*) (mask *rec-valias-mask*) (vdirty *rec-vdirty*) (pos *rec-pos*) (written nil))
      (declare (type u32 slots vdirty pos) (type u64 mask))
      (when (/= slots 0)
-       (rec-vflush-dirty)
+       (when (= ,stored 0) (rec-vflush-dirty))
        (rec-valias-tables 0)
        (setq *rec-valias-slots* 0 *rec-valias-mask* 0)
        (setq written ,form)
        (setq *rec-valias-slots* slots *rec-valias-mask* mask)
        (rec-valias-tables 1)
        (if written
-           (rec-vload-hot)
+           (when (= ,stored 0) (rec-vload-hot))
            (setq *rec-pos* pos *rec-vdirty* vdirty)))
      written))
 
@@ -594,6 +595,12 @@
       (when (and (= (aref *rec-vscratch* i) r) (not (logbitp i *rec-valias-slots*)))
         (setq *rec-vfree* (logior *rec-vfree* (ash 1 i))))))
   nil)
+
+(defun rec-vtrap-or (d r)
+  "vector trap condition D (+NO-REG+: none yet) or R, in D's register, and R's is free -> the register"
+  (declare (type u8 d r))
+  (cond ((= d +no-reg+) r)
+        (t (rec-vor d d r) (rec-vtemp-free r d) d)))
 
 (defun rec-vpin (r)
   "as REC-PIN for a vector register"
@@ -690,6 +697,51 @@
         (progn (rec-vmov a r)
                (setq *rec-vdirty* (logior *rec-vdirty* (ash 1 (aref *rec-valias-slot* g)))))
         (rec-vstate-out (rec-gpr-off g) r)))
+  nil)
+
+;;; What the block knows of its 128-bit guest registers' lanes: a bit per register that a test here has read, isel's
+;;; (:trap R), or that holds the result of an instruction whose tests held. The test found nothing, or the case behind it
+;;; has run and raised what it found (KNOWN-LANES-PROOF), so no instruction after it asks again until the register is
+;;; written, or the register of the exceptions. The bits are good for the instruction right behind the one that left them:
+;;; each native one takes them over (REC-VKNOWN-BEGIN, -END), and any other way to write an instruction loses them.
+
+(declaim (type (simple-array u64 (2)) *rec-vknown*) (type u32 *rec-vknown-at*))
+(define-tls *rec-vknown* *rec-vknown-at*)
+(defparameter *rec-vknown* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-vknown-at* 0 "the index of the block's instruction that the bits are good for, plus 1; 0: none")
+
+(defun rec-vknown-begin ()
+  "a native instruction begins: the bits, or none where the one before it left none"
+  (when (/= *rec-vknown-at* (+ *rec-insn-index* 1))
+    (setf (aref *rec-vknown* 0) 0 (aref *rec-vknown* 1) 0))
+  (setq *rec-vknown-at* 0)
+  nil)
+
+(defun rec-vknown-end ()
+  "its code is written: the bits are good for the next"
+  (setq *rec-vknown-at* (+ *rec-insn-index* 2))
+  nil)
+
+(defun rec-vknown-pass ()
+  "an instruction with no code of its own: the bits stay"
+  (when (= *rec-vknown-at* (+ *rec-insn-index* 1)) (setq *rec-vknown-at* (+ *rec-insn-index* 2)))
+  nil)
+
+(defun rec-vknown-p (g)
+  "are the lanes of guest register G known?"
+  (declare (type u8 g))
+  (and (< g 128) (logbitp (logand g 63) (aref *rec-vknown* (ash g -6)))))
+
+(defun rec-vknown-set (g)
+  (declare (type u8 g))
+  (when (< g 128)
+    (setf (aref *rec-vknown* (ash g -6)) (logior (aref *rec-vknown* (ash g -6)) (ash 1 (logand g 63)))))
+  nil)
+
+(defun rec-vknown-clear (g)
+  (declare (type u8 g))
+  (when (< g 128)
+    (setf (aref *rec-vknown* (ash g -6)) (logand (aref *rec-vknown* (ash g -6)) (lognot (ash 1 (logand g 63))))))
   nil)
 
 (defun rec-vdest (want rwin o1 o2)
