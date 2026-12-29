@@ -5,4 +5,10 @@ loop, budget 7: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 91
 loop, budget 11: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 746, went on through a link 164, through the table 153 same
 to the routine: 4 run, 4 recompiled same
 to the join: 19 run, 19 recompiled same
+to the next page, from near its start: 2 run, 2 recompiled same
+  the next page written over and gone: x5 1 then 2
+to the next page, from far before it: 2 run, 2 recompiled same
+  the next page written over and gone: x5 1 then 2
+past a fork, by the jump: 7 run, 7 recompiled same
+past a fork, straight on: 8 run, 8 recompiled same
 g written over and gone: x4 800 then 1600, entered from the run loop 9, went on through a link 2, through the table 99

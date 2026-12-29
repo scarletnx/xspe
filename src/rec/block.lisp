@@ -840,7 +840,9 @@
     (declare (type u32 sp) (type u64 pg))
     (if (= sp 0)
         (and (> stop pc) (< stop end))
-        (and (/= stop pc) (>= stop (logior pg (logand sp #xFFF))) (< stop (+ pg (ash sp -12)))))))
+        (let ((off (logxor stop pg))) ; STOP's place in the page, 4096 or more for one outside it
+          (declare (type u64 off))
+          (and (/= stop pc) (>= off (logand sp #xFFF)) (< off (ash sp -12)))))))
 
 ;; A translation holds no lock while it reads the guest's code. It is entered here before (REC-MAKING), and a line
 ;; told of meanwhile marks those it reaches; with the lock, as the block is put in, one that was marked is done again
