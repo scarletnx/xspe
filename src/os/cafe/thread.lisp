@@ -25,6 +25,7 @@
 (defconstant +cafe-wait-cond+  7)
 (defconstant +cafe-wait-sleep+ 8)
 (defconstant +cafe-wait-rendez+ 9)
+(defconstant +cafe-wait-vsync+ 10)
 
 ;; Saved Espresso PPU state per Cafe OS thread slot (64 slots x 32 GPR/FPR/PS1 + SPRs)
 (declaim (type (simple-array (unsigned-byte 64) (2048)) *ct-gpr* *ct-fpr* *ct-ps1*)
@@ -409,6 +410,21 @@
   (declare (type u8 kind) (type u32 obj))
   (loop
     (when (= (cafe-sched-wake-one kind obj) 0) (return)))
+  nil)
+
+(defun cafe-sched-wait-vsync ()
+  "Block the current thread until the next 60 Hz VSync event (caller returns directly on wake)."
+  (let ((cur sched:*thr-current*)
+        (cobj (aref *ct-obj* sched:*thr-current*)))
+    (declare (type u32 cur cobj))
+    (when (/= cobj 0)
+      (cafe-hw-write8 (wrap 32 (+ cobj #x324)) 4)) ; OS_THREAD_STATE_WAITING
+    (sched:sched-block cur +cafe-wait-vsync+ 0 sched:no-deadline))
+  nil)
+
+(defun cafe-sched-wake-vsync ()
+  "Wake all Cafe OS threads waiting in GX2WaitForVsync."
+  (cafe-sched-wake-all +cafe-wait-vsync+ 0)
   nil)
 
 (defun cafe-sched-create (cpu thread entry argc argv stack stack-size prio attr)

@@ -744,8 +744,9 @@
 (defcafe gx2-flush 0)
 
 (defcafe gx2-wait-vsync
-  (cafe-hw-vsync)
-  (when (/= (cafe-other-ready-p) 0) (setq sched:*sched-switch* 1))
+  (if (/= (cafe-other-ready-p) 0)
+      (cafe-sched-wait-vsync)
+      (cafe-hw-vsync))
   0)
 
 (defcafe gx2-get-swap-status

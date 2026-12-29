@@ -4,32 +4,36 @@
 (in-package :sys.wiiu)
 
 (defconstant +exc-syscall-code+ 4)
-
-(declaim (type u64 *cafe-slice-start*))
-(defparameter *cafe-slice-start* 0)
+(defconstant +wiiu-default-quantum+ 9973)
 
 (defun vsync-event ()
-  "Periodic 60 Hz TV VSync event: updates VBL count, schedules next VSync and runs frame hook."
+  "Periodic 60 Hz TV VSync event: updates VBL count, wakes GX2WaitForVsync waiters, schedules next VSync and runs frame hook."
   (latte-raise-vsync)
+  (cafe-sched-wake-vsync)
   (sched-in ev-vsync +frame-cycles+)
   (setq *frames* (+ *frames* 1)
         *frame-done* 1)
   (wiiu-frame)
   nil)
 
+(defun wiiu-quantum-cycles ()
+  "Preemptive slice length in cycles: prime 9973 for the default quantum so spin loops never phase-lock."
+  (if (= sched:*sched-quantum* 10000) +wiiu-default-quantum+ sched:*sched-quantum*))
+
 (defun quantum-event ()
-  "Preemptive tri-core scheduler quantum tick for CPU-bound guest loops."
+  "Preemptive tri-core scheduler quantum tick for CPU-bound guest loops and timed sleepers."
   (cafe-sched-wake-due)
   (when (> (cafe-sched-ready-count) 1)
-    (setq sched:*sched-switch* 1)
-    (sched-in ev-quantum sched:*sched-quantum*))
+    (setq sched:*sched-switch* 1))
+  (when (> *cafe-threads-created* 0)
+    (sched-in ev-quantum (wiiu-quantum-cycles)))
   nil)
 
 (defun wiiu-arm-quantum ()
-  "Schedule ev-quantum when multiple Cafe OS threads are ready, else cancel it."
-  (if (> (cafe-sched-ready-count) 1)
+  "Schedule ev-quantum while worker threads exist, else cancel it."
+  (if (> *cafe-threads-created* 0)
       (when (= (aref *ev-at* ev-quantum) #xFFFFFFFFFFFFFFFF)
-        (sched-in ev-quantum sched:*sched-quantum*))
+        (sched-in ev-quantum (wiiu-quantum-cycles)))
       (when (/= (aref *ev-at* ev-quantum) #xFFFFFFFFFFFFFFFF)
         (sched-cancel ev-quantum)))
   nil)
@@ -44,8 +48,7 @@
 
 (defun wiiu-reset ()
   "Power-on reset of all three Espresso cores, Latte/Hollywood MMIO, bus, Cafe OS HLE and scheduler."
-  (setq *now* 0 *insns* 0 *frames* 0 *wiiu-stop* 0 *frame-done* 0 *exit-code* 0 *dec-pending* 0
-        *cafe-slice-start* 0)
+  (setq *now* 0 *insns* 0 *frames* 0 *wiiu-stop* 0 *frame-done* 0 *exit-code* 0 *dec-pending* 0)
   (sched-reset)
   (bus-reset)
   (latte-reset)
@@ -93,13 +96,9 @@
                    (ppu-pc cpu) (wrap 32 (+ pc 4))
                    (ppu-npc cpu) (wrap 32 (+ pc 4)))
              (cafe-dispatch cpu id)
-             (when (or (/= (cafe-sched-need-switch-p) 0)
-                       (>= (- *insns* *cafe-slice-start*) sched:*sched-quantum*))
+             (when (/= (cafe-sched-need-switch-p) 0)
                (cafe-sched-wake-due)
-               (when (or (/= (cafe-sched-need-switch-p) 0)
-                         (> (cafe-sched-ready-count) 1))
-                 (cafe-sched-switch cpu))
-               (setq *cafe-slice-start* *insns*))
+               (cafe-sched-switch cpu))
              (wiiu-arm-quantum)))
           ((and (= exc +exc-syscall-code+)
                 (= (wiiu-read32 #x00000C00) 0))
@@ -148,13 +147,8 @@
                     *now* (+ *now* cpi)))
           (when (and (= *wiiu-stop* 0) (>= *now* *next-event*))
             (run-events))
-          (when (and (= *wiiu-stop* 0)
-                     (or (/= (cafe-sched-need-switch-p) 0)
-                         (>= (- *insns* *cafe-slice-start*) sched:*sched-quantum*)))
+          (when (and (= *wiiu-stop* 0) (/= (cafe-sched-need-switch-p) 0))
             (cafe-sched-wake-due)
-            (when (or (/= (cafe-sched-need-switch-p) 0)
-                      (> (cafe-sched-ready-count) 1))
-              (cafe-sched-switch cpu))
-            (setq *cafe-slice-start* *insns*))
+            (cafe-sched-switch cpu))
           (wiiu-arm-quantum))))
   nil)

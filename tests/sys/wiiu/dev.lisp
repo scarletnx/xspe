@@ -1017,6 +1017,87 @@
   (chk "vpad-bad-chan-err" (wiiu-read32 #x10300100) #xFFFFFFFE)
   (chk "unmapped-zero" (wrap 32 *wiiu-unmapped*) 0)
 
+  ;; GX2WaitForVsync blocks caller until vsync-event when a peer thread is ready, and
+  ;; non-blocking syscalls (OSMemoryBarrier) inside a spinlock must not phase-lock preemption.
+  (wiiu-reset)
+  (let ((wthr #x10320100)
+        (lock-addr #x10320000)
+        (done-addr #x10320004)
+        (res-addr #x10320008)
+        (mb-addr (cafe-thunk-addr +cafe-dc-noop+))
+        (exit-addr (cafe-thunk-addr +cafe-exit+)))
+    ;; Worker at 02004000h: loop acquiring lock, calling OSMemoryBarrier, releasing lock until done /= 0
+    (wiiu-write32 #x02004000 #x3CE01032) ; lis r7, 0x1032
+    ;; 02004004: acquire lock at 0(r7)
+    (wiiu-write32 #x02004004 #x7CC03828) ; lwarx r6, 0, r7
+    (wiiu-write32 #x02004008 #x2C060000) ; cmpwi r6, 0
+    (wiiu-write32 #x0200400C #x4082FFF8) ; bne -8 (02004004)
+    (wiiu-write32 #x02004010 #x38C00001) ; li r6, 1
+    (wiiu-write32 #x02004014 #x7CC0392D) ; stwcx. r6, 0, r7
+    (wiiu-write32 #x02004018 #x4082FFEC) ; bne -20 (02004004)
+    ;; Call OSMemoryBarrier while holding lock
+    (wiiu-write32 #x0200401C (logior #x3D800000 (ldb (byte 16 16) mb-addr)))
+    (wiiu-write32 #x02004020 (logior #x618C0000 (ldb (byte 16 0) mb-addr)))
+    (wiiu-write32 #x02004024 #x7D8903A6) ; mtctr r12
+    (wiiu-write32 #x02004028 #x4E800421) ; bctrl
+    ;; Release lock and check done flag at 4(r7)
+    (wiiu-write32 #x0200402C #x38C00000) ; li r6, 0
+    (wiiu-write32 #x02004030 #x90C70000) ; stw r6, 0(r7)
+    (wiiu-write32 #x02004034 #x80C70004) ; lwz r6, 4(r7)
+    (wiiu-write32 #x02004038 #x2C060000) ; cmpwi r6, 0
+    (wiiu-write32 #x0200403C #x4182FFC8) ; beq -56 (02004004)
+    (wiiu-write32 #x02004040 #x38600000) ; li r3, 0
+    (wiiu-write32 #x02004044 #x4E800020) ; blr (returns to OSExitThread)
+    ;; Main at 02004100h: acquire lock, set done=1, write sentinel, release lock, exit(0)
+    (wiiu-write32 #x02004100 #x3CE01032) ; lis r7, 0x1032
+    (wiiu-write32 #x02004104 #x7CC03828) ; lwarx r6, 0, r7
+    (wiiu-write32 #x02004108 #x2C060000) ; cmpwi r6, 0
+    (wiiu-write32 #x0200410C #x4082FFF8) ; bne -8 (02004104)
+    (wiiu-write32 #x02004110 #x38C00001) ; li r6, 1
+    (wiiu-write32 #x02004114 #x7CC0392D) ; stwcx. r6, 0, r7
+    (wiiu-write32 #x02004118 #x4082FFEC) ; bne -20 (02004104)
+    (wiiu-write32 #x0200411C #x90C70004) ; stw r6, 4(r7)
+    (wiiu-write32 #x02004120 #x3D00CAFE) ; lis r8, 0xCAFE
+    (wiiu-write32 #x02004124 #x61081234) ; ori r8, r8, 0x1234
+    (wiiu-write32 #x02004128 #x91070008) ; stw r8, 8(r7)
+    (wiiu-write32 #x0200412C #x38C00000) ; li r6, 0
+    (wiiu-write32 #x02004130 #x90C70000) ; stw r6, 0(r7)
+    (wiiu-write32 #x02004134 #x38600000) ; li r3, 0
+    (wiiu-write32 #x02004138 (logior #x3D800000 (ldb (byte 16 16) exit-addr)))
+    (wiiu-write32 #x0200413C (logior #x618C0000 (ldb (byte 16 0) exit-addr)))
+    (wiiu-write32 #x02004140 #x7D8903A6) ; mtctr r12
+    (wiiu-write32 #x02004144 #x4E800420) ; bctr
+    (wiiu-write32 lock-addr 0)
+    (wiiu-write32 done-addr 0)
+    (wiiu-write32 res-addr 0)
+    ;; Create and resume worker on Core 0 (prio 16, attr=1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) #x02004000
+          (aref (ppu-gpr (cur-cpu)) 5) 0
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) #x10324000
+          (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 16
+          (aref (ppu-gpr (cur-cpu)) 10) 1)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    ;; First test GX2WaitForVsync blocking while worker is ready, then waking on vsync-event
+    (cafe-dispatch (cur-cpu) +cafe-gx2-wait-vsync+)
+    (chk "vsync-wait-blocked" (aref sched:*thr-state* 0) sched:thread-waiting)
+    (chk "vsync-wait-ready1" (cafe-sched-ready-count) 1)
+    (vsync-event)
+    (chk "vsync-wait-woken" (aref sched:*thr-state* 0) sched:thread-ready)
+    (chk "vsync-wait-ready2" (cafe-sched-ready-count) 2)
+    ;; Now run both threads with worker starting first on the spinlock loop
+    (setf (ppu-pc (cur-cpu)) #x02004100 (ppu-npc (cur-cpu)) #x02004100)
+    (cafe-sched-switch (cur-cpu))
+    (setq *wiiu-stop* 0 *frame-done* 0 *frame-limit* 0 *insn-limit* 200000)
+    (wiiu-run)
+    (chk "spinlock-exit" *wiiu-stop* 2)
+    (chk "spinlock-done" (wiiu-read32 done-addr) 1)
+    (chk "spinlock-res" (wiiu-read32 res-addr) #xCAFE1234))
+
   (format t "wiiu_dev: ~D failures~%" *fail*))
 
 (run-dev-tests)
