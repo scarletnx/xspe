@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""imagesize.py CTIL [NM]: ctil's containers are static arrays, and Windows starts no program whose image is 0x77000000 bytes
-or more ("Access is denied"). Measured on Windows Server 2025 with empty programs: a SizeOfImage of 1,995,517,952 runs, the
-next size tried does not. The image of an ELF or Mach-O ctil is held to the same size: the same sources make about the same
-one everywhere, so a host that is not Windows sees it first. ROOM is what the containers may still grow by before somebody
-has to look at them.
-
-How far the largest kit fills them, a whole Switch kit for x86-64-v3 written by one ctil (--gc-stats, 2026-12-23): conses 82 %,
-symbols 59 %, strings 53 %, floats 52 %, streams 50 %, closures 42 %, packed vectors 24 %, hash tables 19 %, the others under
-10 %. Integers: 67,507 with every search kept, 539,194 of 1 << 20 at a collection with the searches run. Measure that kit again
-before a container gives room: present_mx_kit writes one."""
+"""imagesize.py CTIL [NM]: ctil's large containers and engine stores live in lazy virtual-memory arenas
+(ctil_valloc) rather than static .bss, keeping ctil's image span tiny (~7.5 MiB) so Windows CreateProcess
+never charges hundreds of MiB of commit charge per parallel worker and never approaches the 0x77000000 PE
+SizeOfImage loader limit. Holding ELF, Mach-O and PE builds to LIMIT (64 MiB) catches any large static
+store that accidentally regresses back into .bss on any host."""
 import struct
 import subprocess
 import sys
 
-LIMIT = 0x77000000
-ROOM = 32 << 20
+LIMIT = 64 << 20
 
 
 def image_size(d):
@@ -58,9 +52,10 @@ def tables(program, nm):
 
 
 size = image_size(open(sys.argv[1], 'rb').read())
-if size > LIMIT - ROOM:
-    sys.exit('ctil\'s image takes %s bytes; Windows starts none of %s or more, and %s of room are to be left, so at most %s. '
-             'Its largest tables (the containers\' bounds: tools/btil/src/config.h, the engines\' DEFSTOREs):\n%s' %
-             (format(size, ','), format(LIMIT, ','), format(ROOM, ','), format(LIMIT - ROOM, ','),
+if size > LIMIT:
+    sys.exit('ctil\'s image takes %s bytes, exceeding the %s-byte static image ceiling (large stores belong in ctil_valloc, not static .bss). '
+             'Its largest static tables:\n%s' %
+             (format(size, ','), format(LIMIT, ','),
               '\n'.join(tables(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else 'nm'))))
-print('ctil\'s image: %s bytes, %s under the limit of Windows\' loader' % (format(size, ','), format(LIMIT - size, ',')))
+print('ctil\'s image: %s bytes, %s under the %s-byte ceiling' %
+      (format(size, ','), format(LIMIT - size, ','), format(LIMIT, ',')))

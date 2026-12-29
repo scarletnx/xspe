@@ -1120,6 +1120,7 @@ typedef struct gvar {
 	int is_tls;
 	int is_host_var;
 	int is_volatile;
+	int8_t in_engine_arena;
 	const char *host_cname;
 	struct gvar *next;
 } gvar;
@@ -11718,6 +11719,8 @@ static void indep_outline(fctx *c, L form, L lvar, L body, L capt, lt *it,
 	if (par_out) {
 		sb_add(par_out, sb.p);
 		sb_printf(par_out, "CTIL_HOT_SECTION static void %s(void *p_, uint32_t i_)\n{\n\tstruct %s *x_ = p_;\n", fname, sname);
+		if (lowering_engine)
+			sb_add(par_out, "\tCTIL_EA_BIND\n");
 		sb_add(par_out, fb.p ? fb.p : "");
 		sb_add(par_out, "\t(void)x_;\n}\n\n");
 	}
@@ -16172,53 +16175,52 @@ static void emit_gvars_block(FILE *out, sbuf *ginit, const char *storage, int em
 /* Engine globals that belong in a lazy virtual-memory arena (ctil_valloc): zero-initialised or
  * gzero-initialised aggregate globals outside *CTIL-STATE* and TLS. Keeping them out of static
  * .bss avoids upfront commit charges on Windows CreateProcess for unused engines and lets unused
- * pages stay uncommitted until touched. */
-static int gvar_engine_arena_ok(const gvar *g, L parts, L except, sbuf *z_out)
-{
-	if (g->is_tls || g->is_host_var)
-		return 0;
-	if (in_state(g->sym, parts) && !in_state(g->sym, except))
-		return 0;
-	if (g->t->k != LT_STRUCT && g->t->k != LT_ARRAY)
-		return 0;
-	if (value_zero(SYM_VALUE(g->sym), g->t))
-		return 1;
-	if (leaves_of(g->t, GZERO_MIN) >= GZERO_MIN) {
-		sbuf z = {0, 0, 0};
-		if (gzero_stores(&z, g->t->k == LT_ARRAY ? fmt("(%s)", g->cname) : g->cname, SYM_VALUE(g->sym),
-				 g->t, ABSENT, 0, g->sym) >= 0) {
-			if (z_out)
-				sb_add(z_out, z.p ? z.p : "");
-			free(z.p);
-			return 1;
-		}
-		free(z.p);
-	}
-	return 0;
-}
-
-static int engine_has_arena(void)
+ * pages stay uncommitted until touched. Classify once per engine emission, caching g->in_engine_arena
+ * and collecting gzero stores into z_out so gzero_stores() is walked at most once per global. */
+static int classify_engine_arena(sbuf *z_out)
 {
 	L st = sym_in("CORE", "*CTIL-STATE*"), ex = sym_in("CORE", "*CTIL-STATE-EXCEPT*");
 	L parts = st != ABSENT && (SYM_FLAGS(st) & SF_BOUND) ? SYM_VALUE(st) : NIL;
 	L except = ex != ABSENT && (SYM_FLAGS(ex) & SF_BOUND) ? SYM_VALUE(ex) : NIL;
 	gvar *g;
-	for (g = gvars; g; g = g->next)
-		if (gvar_engine_arena_ok(g, parts, except, NULL))
-			return 1;
-	return 0;
+	int any = 0;
+	for (g = gvars; g; g = g->next) {
+		g->in_engine_arena = 0;
+		if (g->is_tls || g->is_host_var)
+			continue;
+		if (in_state(g->sym, parts) && !in_state(g->sym, except))
+			continue;
+		if (g->t->k != LT_STRUCT && g->t->k != LT_ARRAY)
+			continue;
+		if (value_zero(SYM_VALUE(g->sym), g->t)) {
+			g->in_engine_arena = 1;
+			any = 1;
+			continue;
+		}
+		if (leaves_of(g->t, GZERO_MIN) >= GZERO_MIN) {
+			sbuf z = {0, 0, 0};
+			if (gzero_stores(&z, g->t->k == LT_ARRAY ? fmt("(%s)", g->cname) : g->cname, SYM_VALUE(g->sym),
+					 g->t, ABSENT, 0, g->sym) >= 0) {
+				if (z.p)
+					sb_add(z_out, z.p);
+				free(z.p);
+				g->in_engine_arena = 1;
+				any = 1;
+				continue;
+			}
+			free(z.p);
+		}
+	}
+	return any;
 }
 
 static int emit_engine_gvars_block(FILE *out, sbuf *ginit)
 {
-	L st = sym_in("CORE", "*CTIL-STATE*"), ex = sym_in("CORE", "*CTIL-STATE-EXCEPT*");
-	L parts = st != ABSENT && (SYM_FLAGS(st) & SF_BOUND) ? SYM_VALUE(st) : NIL;
-	L except = ex != ABSENT && (SYM_FLAGS(ex) & SF_BOUND) ? SYM_VALUE(ex) : NIL;
 	sbuf fields = {0, 0, 0}, defs = {0, 0, 0};
 	gvar *g;
 	unsigned idx = 0;
 	for (g = gvars; g; g = g->next) {
-		if (gvar_engine_arena_ok(g, parts, except, ginit)) {
+		if (g->in_engine_arena) {
 			uint32_t galign = 0;
 			char abuf[32];
 			const char *apfx = "";
@@ -16234,25 +16236,27 @@ static int emit_engine_gvars_block(FILE *out, sbuf *ginit)
 					  g->t->elem->k == LT_STRUCT ? fmt("struct %s", struct_cname(g->t->elem->sname))
 								     : lt_ctype(g->t->elem),
 					  idx, g->t->n);
-			sb_printf(&defs, "#define %s (ctil_engine_arena_p->m_%u)\n", g->cname, idx);
+			sb_printf(&defs, "#define %s (ctil_ea->m_%u)\n", g->cname, idx);
 			idx++;
 		}
 	}
 	if (idx == 0) {
 		free(fields.p);
 		free(defs.p);
+		fprintf(out, "#define CTIL_EA_BIND\n");
 		emit_gvars_block(out, ginit, "static ", 1);
 		return 0;
 	}
 	fprintf(out, "struct ctil_engine_arena {\n%s};\n", fields.p);
 	fprintf(out, "static struct ctil_engine_arena *ctil_engine_arena_p;\n");
+	fprintf(out, "#define CTIL_EA_BIND struct ctil_engine_arena *const ctil_ea = ctil_engine_arena_p; (void)ctil_ea;\n");
 	fputs(defs.p, out);
 	free(fields.p);
 	free(defs.p);
 	for (g = gvars; g; g = g->next) {
 		if (g->is_host_var && g->is_tls)
 			emit_host_tls_def(out, g);
-		else if (!g->is_tls && !gvar_engine_arena_ok(g, parts, except, NULL))
+		else if (!g->is_tls && !g->in_engine_arena)
 			emit_gvar_def(out, ginit, g, "static ");
 	}
 	if (gvar_has_tls()) {
@@ -16261,7 +16265,9 @@ static int emit_engine_gvars_block(FILE *out, sbuf *ginit)
 		emit_tls_var_def(out, "static ");
 	}
 	fprintf(out, "\nstatic void ctil_engine_arena_init(void)\n{\n"
-		     "\tctil_engine_arena_p = (struct ctil_engine_arena *)ctil_valloc(sizeof *ctil_engine_arena_p);\n");
+		     "\tstruct ctil_engine_arena *const ctil_ea = (struct ctil_engine_arena *)ctil_valloc(sizeof *ctil_ea);\n"
+		     "\tctil_engine_arena_p = ctil_ea;\n"
+		     "\t(void)ctil_ea;\n");
 	if (ginit->p) {
 		fputs(ginit->p, out);
 		free(ginit->p);
@@ -16446,7 +16452,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	if (ctil_opt.emit_host_h && !engine)
 		emit_host_header(ctil_opt.emit_host_h);
 	assign_spec_sections(esps, ecnames, nent);
-	int has_engine_arena = engine ? engine_has_arena() : 0;
+	int has_engine_arena = engine ? classify_engine_arena(&ginit) : 0;
 	for (k = 0; k < nent; k++) {
 		spec *sp = esps[k];
 		L cname = ecnames[k];
@@ -16688,7 +16694,8 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	for (s = specs; s; s = s->next) {
 		if (s->par)
 			fputs(s->par, out);
-		fprintf(out, "%s%s\n{\n%s}\n\n", spec_sec_attr(s), s->proto, s->code);
+		fprintf(out, "%s%s\n{\n%s%s}\n\n", spec_sec_attr(s), s->proto,
+			has_engine_arena ? "\tCTIL_EA_BIND\n" : "", s->code);
 	}
 	fputs(wrappers.p ? wrappers.p : "", out);
 	free(wrappers.p);
