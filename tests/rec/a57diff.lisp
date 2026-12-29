@@ -375,8 +375,12 @@
     (when (or (/= (a64-pc *b*) #x11004) (/= (aref (a64-x *b*) 0) 31)) (setq xright 0))
     (say "cross-page links chain, survive TTBR0 switch, and invalidate on code/TLB change:" xright))
 
-  ;; data abort on the LAST instruction of a block (k = len): rec-emit-fallback must exit early via *rec-exit*
-  ;; (never through the link cell, leaving *rec-pend-cell* = +code-full+), for both EL0->EL1 and EL1t->EL1h
+  ;; data abort and SP-align exception on the LAST instruction of a block (k = len):
+  ;; - data abort on unmapped #x17000 goes through a64-unless-plain -> rec-sys-undo (early exit, r = 1,
+  ;;   *a64-block-undone* = 1, *rec-pend-cell* = +code-full+, never chains); a64-step then takes the abort.
+  ;; - SP-alignment fault on LDR X2, [SP] takes the exception directly inside a57-step-body -> rec-emit-fallback
+  ;;   exits early via *rec-exit* (r = 2, PC = vector, *rec-pend-cell* = +code-full+, never chains).
+  ;; Tested for both EL0->EL1 and EL1t->EL1h (same EL=1, same regime ctx).
   (map-page #x11 #x11000 +priv+)
   (map-page #x12 #x12000 +user+)
   (host-wmem-write32 #x11000 #x91019000) ; EL1t sync vector: ADD X0, X0, #100
@@ -384,8 +388,11 @@
   (host-wmem-write32 #x11400 #x91064000) ; EL0->EL1 sync vector: ADD X0, X0, #400
   (host-wmem-write32 #x11404 #xD503201F) ; NOP
   (host-wmem-write32 #x12000 #x91000400) ; ADD X0, X0, #1
-  (host-wmem-write32 #x12004 #xF9400022) ; LDR X2, [X1] (last insn before NOP)
+  (host-wmem-write32 #x12004 #xF9400022) ; LDR X2, [X1] (last insn before NOP: data abort)
   (host-wmem-write32 #x12008 #xD503201F) ; NOP
+  (host-wmem-write32 #x12010 #x91000400) ; ADD X0, X0, #1
+  (host-wmem-write32 #x12014 #xF94003E2) ; LDR X2, [SP] (last insn before NOP: SP-align fault in a57-step-body)
+  (host-wmem-write32 #x12018 #xD503201F) ; NOP
   (rec-sys-page-gone #x11000) (rec-sys-page-gone #x12000)
   (let ((ok-el0 1) (ok-el1t 1) (lnk 0))
     (declare (type u32 ok-el0 ok-el1t) (type u64 lnk))
@@ -395,9 +402,22 @@
     (rec-a57-block *b* 100)
     (setf (a64-pc *b*) #x11000 (a64-npc *b*) #x11000 (aref (a64-x *b*) 0) 0)
     (rec-a57-block *b* 100)
-    ;; Case A: EL0 -> EL1 data abort on last instruction (#x12004)
+    ;; Case A1: EL0 -> EL1 data abort on last instruction (#x12004) -> undo + a64-step takes abort
     (setup *b* 1 0 #x12000 0)
     (setf (aref (a64-x *b*) 0) 0 (aref (a64-x *b*) 1) #x17000)
+    (setq lnk (rec-linked))
+    (let ((r (rec-a57-block *b* 100)))
+      (declare (type u32 r))
+      (when (or (/= r 1) (/= isa.a64::*a64-block-undone* 1) (/= (a64-pc *b*) #x12004)
+                (/= (isa.a64::a64-el *b*) 0) (/= (aref (a64-x *b*) 0) 1)
+                (/= (rec-linked) lnk) (/= *rec-pend-cell* +code-full+))
+        (setq ok-el0 0)))
+    (a64-step *b*)
+    (when (or (/= (a64-pc *b*) #x11400) (/= (isa.a64::a64-el *b*) 1))
+      (setq ok-el0 0))
+    ;; Case A2: EL0 -> EL1 direct exception (SP-align fault) inside a57-step-body on last insn (#x12014)
+    (setup *b* 1 0 #x12010 0)
+    (setf (aref (a64-x *b*) 0) 0 (aref (a64-x *b*) 31) #x13004)
     (setq lnk (rec-linked))
     (let ((r (rec-a57-block *b* 100)))
       (declare (type u32 r))
@@ -408,11 +428,27 @@
     ;; next entry at the EL1 vector runs with fresh EL1 context
     (when (or (/= (rec-a57-block *b* 100) 1) (/= (aref (a64-x *b*) 0) 401))
       (setq ok-el0 0))
-    ;; Case B: EL1t (SPSel=0) -> EL1h (SPSel=1) data abort on last instruction (same EL=1, same regime ctx)
+    ;; Case B1: EL1t -> EL1h data abort on last instruction (#x12004) -> undo + a64-step takes abort
     (setup *b* 1 1 #x12000 0)
     (isa.a64::a64-set-pstate *b* #x3C4) ; EL1t (EL=1, SP=0)
     (setf (aref (isa.a64::a64-sp *b*) 1) #x20100 (aref (a64-x *b*) 31) #x20200
           (aref (a64-x *b*) 0) 0 (aref (a64-x *b*) 1) #x17000)
+    (setq lnk (rec-linked))
+    (let ((r (rec-a57-block *b* 100)))
+      (declare (type u32 r))
+      (when (or (/= r 1) (/= isa.a64::*a64-block-undone* 1) (/= (a64-pc *b*) #x12004)
+                (/= (aref (a64-x *b*) 0) 1) (/= (rec-linked) lnk)
+                (/= *rec-pend-cell* +code-full+))
+        (setq ok-el1t 0)))
+    (a64-step *b*)
+    (when (or (/= (a64-pc *b*) #x11000) (/= (isa.a64::a64-el *b*) 1)
+              (/= (logand (isa.a64::a64-pstate *b*) 1) 1) (/= (aref (a64-x *b*) 31) #x20100))
+      (setq ok-el1t 0))
+    ;; Case B2: EL1t -> EL1h direct exception (SP-align fault) inside a57-step-body on last insn (#x12014)
+    (setup *b* 1 1 #x12010 0)
+    (isa.a64::a64-set-pstate *b* #x3C4) ; EL1t (EL=1, SP=0)
+    (setf (aref (isa.a64::a64-sp *b*) 1) #x20100 (aref (a64-x *b*) 31) #x20204
+          (aref (a64-x *b*) 0) 0)
     (setq lnk (rec-linked))
     (let ((r (rec-a57-block *b* 100)))
       (declare (type u32 r))
