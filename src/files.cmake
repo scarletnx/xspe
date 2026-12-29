@@ -197,6 +197,7 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/flagform.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/modekey.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/lanebits.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/bytecontrol.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/fpsingle.lisp)
 include(${CMAKE_CURRENT_LIST_DIR}/core/crypto/files.cmake)
 list(APPEND XSPE_LISP
