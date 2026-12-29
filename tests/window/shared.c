@@ -55,7 +55,7 @@ static void sizes(void)
 	for (r = 1; r <= ROUNDS && !lost; r++) {
 		uint32_t last = 0, at;
 		for (k = 0; k < 4; k++) {
-			last = (r & 0x3FFF) + 1 + k | (k + 1) << 16;
+			last = ((r & 0x3FFF) + 1 + k) | (k + 1) << 16;
 			CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, last);
 		}
 		/* two whole pumps after the last order it is done, or it was lost */
