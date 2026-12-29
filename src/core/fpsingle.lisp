@@ -114,6 +114,10 @@
         (ffma `(or (/= (logand ,(car (third args)) #x60000000) 0)
                    (and (or ,(zero (first args)) ,(zero (second args))) ,(zero (third args))))))))
 
+  (defun mode-denormal-test (x)
+    "the test that a lane X, a single, is a denormal"
+    `(and (/= (logand ,x #x7FFFFFFF) 0) (= (logand ,x #x7F800000) 0)))
+
   (defun mode-leave-tests (op args params r flags)
     "why a lane of OP of ARGS, singles of PARAMS, with the host's result R is not ordinary: ((REASON test ...) ...), one
      test true. :large, the result at the greatest single or past it, so an operand of the exponent 255 too (the host's
@@ -122,7 +126,7 @@
     (let ((mag `(logand ,r #x7FFFFFFF)))
       `((:large (<= #x7F7FFFFF ,mag))
         ,@(when flags
-            `((:denormal ,@(mapcar (lambda (p) `(and (/= (logand ,p #x7FFFFFFF) 0) (= (logand ,p #x7F800000) 0))) params))
+            `((:denormal ,@(mapcar #'mode-denormal-test params))
               (:small (and (= ,mag 0) (not ,(mode-exact-zero op args)))))))))
 
   (defun mode-lane-map (writes isa)
@@ -138,18 +142,6 @@
           (let ((core (mode-lane-core body params (float-mode-key isa :rounding))))
             (when (member (first core) '(fadd fsub fmul ffma))
               (list (car w) (first core) (rest core) params (cdddr x) (and flags t))))))))
-
-  (defun mode-plain-tests (r)
-    "the test that a lane of the host's result R, a single, is a zero or at the greatest single and past it, by one signed
-     compare: twice R drops the sign, and what is added puts a zero's double, 0, near the top of the order, the least other
-     one, 2, round to its bottom, and so the greatest single's and what is past it alone under the zero's"
-    (let* ((add #x7FFFFFFE) (under (- (wrap 32 (+ (* 2 #x7F7FFFFF) add)) 1)))
-      `(> (sext 32 (wrap 32 (+ (wrap 32 (+ ,r ,r)) ,add))) ,under)))
-
-  (defun mode-denormal-test (x)
-    "the test that a lane X, a single, is a denormal, as MODE-PLAIN-TESTS: twice X in 2 to twice #x7FFFFF"
-    (let ((c (- #x7FFFFFFF (* 2 #x7FFFFF))))
-      `(> (sext 32 (wrap 32 (+ (wrap 32 (+ ,x ,x)) ,c))) ,c)))
 
   (defun mode-lane-traps (place vecs params test)
     "the (:trap) write PLACE by lanes of VECS, all ones where TEST of PARAMS is true"
@@ -167,7 +159,7 @@
     "WRITES, an instruction's of singles (MODE-LANE-MAP), as they are where every lane is ordinary, on the host's
      operation of TILES, a mode's: that value, the exceptions' register left out (none is raised), and the (:trap)
      write, by lanes all ones where one is not ordinary (MODE-LEAVE-TESTS). PLAIN: where a lane that is a zero leaves
-     too, so the result alone says it (MODE-PLAIN-TESTS), and what a denormal operand raises is a write of its own for
+     too, so the result alone says it, and what a denormal operand raises is a write of its own for
      each register read, (:trap R): one test serves every instruction that reads the register after it
      (LANES-KNOWN-P), and it is for instructions that keep those flags. nil for other writes"
     (destructuring-bind (&optional place op args params vecs flags) (mode-lane-map writes isa)
@@ -177,10 +169,13 @@
           (let ((raw `(vmap 32 (lambda ,params ,value) ,@vecs)))
             (if plain
                 (when (and flags (known-lanes-bit isa) (every (lambda (v) (and (consp v) (eq (car v) :reg))) vecs))
-                  (list* (cons place raw)
-                         (mode-lane-traps '(:trap) (list raw) (list r) (mode-plain-tests r))
-                         (loop for v in (remove-duplicates vecs :test #'equal :from-end t)
-                               collect (mode-lane-traps (list :trap (second v)) (list v) (list r) (mode-denormal-test r)))))
+                  (let ((leaves (mode-leave-tests op args params r t)))
+                    (list* (cons place raw)
+                           (mode-lane-traps '(:trap) (list raw) (list r)
+                                            `(or (= (logand ,r #x7FFFFFFF) 0) ,@(rest (assoc :large leaves))))
+                           (loop for v in vecs for p in params for test in (rest (assoc :denormal leaves)) for k from 0
+                                 unless (find v vecs :test #'equal :end k)
+                                   collect (mode-lane-traps (list :trap (second v)) (list v) (list p) test)))))
                 (let* (;; a zero of either sign is the guest's one zero: the sum with +0, which the mode's rounding keeps +0
                        (sum (and (eq (float-mode-key isa :zero) :positive)
                                  (mode-lane-value 'fadd (list (list r) (list z)) tiles rm)))

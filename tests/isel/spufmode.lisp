@@ -155,8 +155,8 @@
       (none "no test of rb" (remove rb w :key #'car :test #'equal))
       (none "ra's test for rb's" (mapcar (lambda (x) (if (equal (car x) rb) (cons rb (cdr (assoc ra w :test #'equal))) x)) w))
       (none "the greatest denormal let through" (swap #x7F000001 #x7F000003 w))
-      (none "a zero let through" (swap #x7FFFFFFE #x80000000 w))
-      (none "the greatest single let through" (swap #x7EFFFFFB #x7EFFFFFD w)))))
+      (none "a zero let through" (swap #x7FFFFFFF #x80000001 w))
+      (none "the greatest single let through" (swap #x7EFFFFFC #x7EFFFFFD w)))))
 (let ((fs (mode-plan 'isa.spu::fs)))
   (mutant "the plan of fs" 'isa.spu::fa (second fs) (third fs)))
 
