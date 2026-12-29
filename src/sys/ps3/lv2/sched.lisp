@@ -430,7 +430,7 @@
   (host-write-string "sched: ")
   (host-write-udec *sched-ran*)
   (host-write-string " instructions, stop ")
-  (host-write-dec *sched-stop*)
+  (host-write-dec *sched-end*)
   (host-write-string ", clock ")
   (host-write-udec (clock-now))
   (host-write-string " us, threads created ")
@@ -445,7 +445,7 @@
   (host-write-hex (ppu-lr (sched-stop-cpu)) 8)
   (host-newline)
   ;; the threads, when the run ends for another reason than a missing function
-  (dotimes (i (if (or (< *sched-stop* sched-stop-hle-todo) (> *sched-stop* sched-stop-syscall-unknown))
+  (dotimes (i (if (or (< *sched-end* sched-stop-hle-todo) (> *sched-end* sched-stop-syscall-unknown))
                   ppu-thread-max
                   0))
     (unless (= (aref *thr-state* i) thread-free)

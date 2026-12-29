@@ -187,7 +187,7 @@ times out) is requeued on its mutex without a deadline and gets its count
 back with it. Priority inheritance is not modelled.
 
 **Scheduling** (`sched.lisp` on src/core/sched/run.lisp). `(sched-run boot max)` runs the process for
-at most MAX instructions in all; `*sched-stop*` says why it stopped (the
+at most MAX instructions in all; `*sched-end*` says why it ended (the
 loader's `run-` codes 0..6, plus 7 deadlock). The first call copies BOOT,
 the ppu the loader prepared, into slot 0. One slice runs one ready thread
 for up to `*sched-quantum*` (10000) instructions, and ends early when it

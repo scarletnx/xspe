@@ -55,7 +55,8 @@
 ;;;;     :batch N                                ; max items staged/popped per lock acquisition (default min(16, items))
 ;;;;     :arity K                                ; 1..4 u64 arguments per item (default 2)
 ;;;;     :apart FORM                             ; T when this run may offload onto a host thread (default T)
-;;;;     :worked FORM                            ; asked after an item or a batch: NIL when it only looked and found nothing to do.
+;;;;     :worked FORM                            ; asked once after an item, or after a batch of them: NIL when all of it only
+;;;;                                             ; looked and found nothing to do.
 ;;;;                                             ; Such a look is no measure of the unit's work (default T)
 ;;;;     :leaves ((NAME KIND ARGS FORM) ...))    ; deferred main-thread effects drained at NAME-SYNC
 ;;;;

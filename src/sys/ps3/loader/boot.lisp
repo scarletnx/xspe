@@ -284,7 +284,7 @@
    a copy of the registers of the thread whose own stop ended the run, else of the thread that ran last."
   (declare (type ppu cpu) (type u64 max))
   (let ((n (sched-run cpu max)))
-    (setq *run-stop* *sched-stop* *run-steps* n *run-insn* (sched-stop-insn))
+    (setq *run-stop* *sched-end* *run-steps* n *run-insn* (sched-stop-insn))
     (ppu-copy-state cpu (sched-stop-cpu))
     (let ((c cpu))
       (say-on 1 "run: " (udec *run-steps*) " instructions, stop " (dec *run-stop*) " at pc " (hex (ppu-pc c) 8) " ")
