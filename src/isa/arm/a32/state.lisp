@@ -239,6 +239,30 @@
 ;; InITBlock(): Thumb only (A32's ITSTATE is 0)
 (defmacro in-it-block () `(/= (logand (itstate) 15) 0))
 (defmacro last-in-it-block () `(= (logand (itstate) 15) 8))
+;; an instruction that writes the pc in an IT block but not as its last one is UNPREDICTABLE
+(defmacro it-not-last () '(and (in-it-block) (not (last-in-it-block))))
+
+;; AArch32_ITAdvance: ITSTATE after an instruction of an IT block (its
+;; ITSTATE IT, ITSTATE<3:0> not 0): the block ends after the last, else the
+;; mask moves up by one. The step, exception entry and the recompiler share it.
+(defun it-advance (it)
+  (declare (type (unsigned-byte 8) it))
+  (if (= (logand it 7) 0) 0 (logior (logand it #xE0) (logand (ash it 1) 31))))
+
+(defun arm-cpsr-advance-it (cpsr)
+  "CPSR with ITSTATE advanced one step when in Thumb state inside an IT block ([ARMARM7] B1.9.3)"
+  (declare (type (unsigned-byte 32) cpsr))
+  (if (logbitp 5 cpsr)
+      (let ((it (logior (ash (ldb (byte 6 10) cpsr) 2) (ldb (byte 2 25) cpsr))))
+        (declare (type (unsigned-byte 8) it))
+        (if (/= (logand it 15) 0)
+            (let ((nit (wrap 32 (it-advance it))))
+              (declare (type (unsigned-byte 32) nit))
+              (logior (logand cpsr #xF9FF03FF)
+                      (ash (ldb (byte 6 2) nit) 10)
+                      (ash (ldb (byte 2 0) nit) 25)))
+            cpsr))
+      cpsr))
 
 ;;; ---- the condition (Arm ARM F1.3, the Sail's ConditionHolds) ------------------------
 

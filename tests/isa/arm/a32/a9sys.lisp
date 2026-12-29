@@ -94,4 +94,256 @@
 (run-t '(#xF3DE #x8F00) 'sub-i-t5)
 (want "subs pc, lr, #0 in User: illegal" (exc) +exc-illegal+)
 
+;;; ---- ITSTATE across exceptions ([ARMARM7] B1.9, B9.3.13, B9.3.20) ----------------------------
+;; Verify CPSR.IT is cleared on every exception entry (so an ARM vector that enters Thumb via BLX
+;; runs its first Thumb instruction unconditionally), SPSR.IT keeps the un-advanced ITSTATE for
+;; IRQ/FIQ/Undef/PAbt/DAbt and advances it for SVC, LR_und is pc+2 for both 16-bit and 32-bit
+;; Thumb undefined instructions, and Thumb-2 exception returns as the last instruction of an IT
+;; block keep the restored SPSR.IT.
+(defun itbits ()
+  (let ((c (arm-cpsr *cpu*)))
+    (logior (ash (ldb (byte 6 10) c) 2) (ldb (byte 2 25) c))))
+(defun spsr-it ()
+  (let ((s (arm-spsr-of *cpu*)))
+    (logior (ash (ldb (byte 6 10) s) 2) (ldb (byte 2 25) s))))
+(defun load-t (addr halves)
+  (let ((a addr))
+    (dolist (h halves a)
+      (mem-write 16 a h :le)
+      (setq a (+ a 2)))))
+(defun arm-b (at target)
+  (logior #xEA000000 (logand (ash (- target (+ at 8)) -2) #xFFFFFF)))
+(defun arm-blx (at target)
+  (let ((d (- target (+ at 8))))
+    (logior #xFA000000 (ash (logand (ash d -1) 1) 24) (logand (ash d -2) #xFFFFFF))))
+
+;; Vectors at 0x0000: each ARM stub saves LR in r11 (ARM instructions do not advance ITSTATE),
+;; enters a Thumb helper via BLX (LDR r9, [r7]; STR r7, [r9]; BX lr), and returns.
+(setf (arm-vbase *cpu*) 0)
+(wmem #x0004 (arm-b #x0004 #x0100))
+(wmem #x0008 (arm-b #x0008 #x0120))
+(wmem #x000C (arm-b #x000C #x0140))
+(wmem #x0010 (arm-b #x0010 #x0160))
+(wmem #x0018 (arm-b #x0018 #x0180))
+(wmem #x001C (arm-b #x001C #x01A0))
+;; SVC handler at 0x0120: mov r11, lr; blx 0x2000; movs pc, r11
+(wmem #x0120 #xE1A0B00E) (wmem #x0124 (arm-blx #x0124 #x2000)) (wmem #x0128 #xE1B0F00B)
+;; Data Abort handler at 0x0160: mov r11, lr; blx 0x2020; subs pc, r11, #8
+(wmem #x0160 #xE1A0B00E) (wmem #x0164 (arm-blx #x0164 #x2020)) (wmem #x0168 #xE25BF008)
+;; IRQ handler at 0x0180: mov r11, lr; blx 0x2000; subs pc, r11, #4
+(wmem #x0180 #xE1A0B00E) (wmem #x0184 (arm-blx #x0184 #x2000)) (wmem #x0188 #xE25BF004)
+;; FIQ handler at 0x01A0: mov r11, lr; blx 0x2000; subs pc, r11, #4
+(wmem #x01A0 #xE1A0B00E) (wmem #x01A4 (arm-blx #x01A4 #x2000)) (wmem #x01A8 #xE25BF004)
+;; Thumb helper at 0x2000: ldr.w r9, [r7]; str.w r7, [r9]; bx lr
+(load-t #x2000 '(#xF8D7 #x9000 #xF8C9 #x7000 #x4770))
+;; Thumb Data Abort helper at 0x2020: ldr.w r9, [r7]; str.w r7, [r9]; bic.w r6, r6, #3; bx lr
+(load-t #x2020 '(#xF8D7 #x9000 #xF8C9 #x7000 #xF026 #x0603 #x4770))
+
+(defun prep-thumb (addr)
+  (wmem #x5000 #x5010)
+  (wmem #x5010 0)
+  (wmem #x5020 0)
+  ;; poison r9_fiq too so a skipped LDR in FIQ would write to 0x5020 instead of 0x5010
+  (arm-write-cpsr *cpu* #xD1)
+  (setr 9 #x5020)
+  ;; System mode, Thumb, Z=1 (EQ true, NE false), IRQ/FIQ unmasked, IT=0
+  (arm-write-cpsr *cpu* #x4000003F)
+  (dotimes (i 7) (setr i 0))
+  (setr 7 #x5000)
+  (setr 9 #x5020)
+  (setf (arm-irq-line *cpu*) 0 (arm-fiq-line *cpu*) 0 (arm-halted *cpu*) 0
+        (arm-exc *cpu*) 0 (arm-pc *cpu*) addr))
+
+(defun run-to (stop max)
+  (let ((n 0))
+    (loop while (and (/= (arm-pc *cpu*) stop) (= (exc) 0) (< n max))
+          do (arm-step *cpu*) (incf n))
+    n))
+
+;; Test IRQ at every position 0..(len-1) of IT blocks of lengths 1, 2, 3 and 4
+(defun check-irq-it (label halves pos want-spsr-it w0 w1 w2 w3)
+  (let ((end (load-t #x4000 halves)))
+    (prep-thumb #x4000)
+    ;; step past IT and POS instructions inside the IT block
+    (dotimes (k (+ 1 pos)) (declare (ignore k)) (arm-step *cpu*))
+    (let ((at (arm-pc *cpu*)))
+      (setf (arm-irq-line *cpu*) 1)
+      (arm-step *cpu*)
+      (setf (arm-irq-line *cpu*) 0)
+      (want (format nil "~A pos ~D: entry IT=0" label pos) (itbits) 0)
+      (want (format nil "~A pos ~D: SPSR.IT" label pos) (spsr-it) want-spsr-it)
+      (want (format nil "~A pos ~D: LR_irq" label pos) (rr 14) (+ at 4))
+      (run-to end 40)
+      (want (format nil "~A pos ~D: handler ran" label pos) (rmem #x5010) #x5000)
+      (want (format nil "~A pos ~D: no stale str" label pos) (rmem #x5020) 0)
+      (want (format nil "~A pos ~D: r0..r4+IT" label pos)
+            (logior (rr 0) (ash (rr 1) 4) (ash (rr 2) 8) (ash (rr 3) 12) (ash (rr 4) 16) (ash (itbits) 20))
+            (logior w0 (ash w1 4) (ash w2 8) (ash w3 12) (ash 1 16))))))
+
+;; 1-insn IT NE (Z=1: slot 0 NE skipped, post-block adds r4,#1 runs)
+(check-irq-it "irq it1" '(#xBF18 #x1C40 #x1C64) 0 #x18 0 0 0 0)
+;; 2-insn ITE EQ (Z=1: slot 0 EQ runs, slot 1 NE skipped)
+(check-irq-it "irq it2" '(#xBF0C #x1C40 #x1C49 #x1C64) 0 #x0C 1 0 0 0)
+(check-irq-it "irq it2" '(#xBF0C #x1C40 #x1C49 #x1C64) 1 #x18 1 0 0 0)
+;; 3-insn ITET NE (Z=1: NE skipped, EQ runs, NE skipped)
+(check-irq-it "irq it3" '(#xBF16 #x1C40 #x1C49 #x1C52 #x1C64) 0 #x16 0 1 0 0)
+(check-irq-it "irq it3" '(#xBF16 #x1C40 #x1C49 #x1C52 #x1C64) 1 #x0C 0 1 0 0)
+(check-irq-it "irq it3" '(#xBF16 #x1C40 #x1C49 #x1C52 #x1C64) 2 #x18 0 1 0 0)
+;; 4-insn ITETE EQ (Z=1: EQ runs, NE skipped, EQ runs, NE skipped)
+(check-irq-it "irq it4" '(#xBF0B #x1C40 #x1C49 #x1C52 #x1C5B #x1C64) 0 #x0B 1 0 1 0)
+(check-irq-it "irq it4" '(#xBF0B #x1C40 #x1C49 #x1C52 #x1C5B #x1C64) 1 #x16 1 0 1 0)
+(check-irq-it "irq it4" '(#xBF0B #x1C40 #x1C49 #x1C52 #x1C5B #x1C64) 2 #x0C 1 0 1 0)
+(check-irq-it "irq it4" '(#xBF0B #x1C40 #x1C49 #x1C52 #x1C5B #x1C64) 3 #x18 1 0 1 0)
+
+;; FIQ inside ITE NE at pos 0 (Z=1: slot 0 NE skipped, slot 1 EQ runs)
+(let ((end (load-t #x4000 '(#xBF14 #x1C40 #x1C49 #x1C64))))
+  (prep-thumb #x4000)
+  (arm-step *cpu*)
+  (setf (arm-fiq-line *cpu*) 1)
+  (arm-step *cpu*)
+  (setf (arm-fiq-line *cpu*) 0)
+  (want "fiq it2: mode FIQ" (mode) +mode-fiq+)
+  (want "fiq it2: entry IT=0" (itbits) 0)
+  (want "fiq it2: SPSR.IT" (spsr-it) #x14)
+  (want "fiq it2: LR_fiq" (rr 14) #x4006)
+  (run-to end 40)
+  (want "fiq it2: handler ran" (rmem #x5010) #x5000)
+  (want "fiq it2: no stale str" (rmem #x5020) 0)
+  (want "fiq it2: r0,r1,r4,IT"
+        (logior (rr 0) (ash (rr 1) 4) (ash (rr 4) 8) (ash (itbits) 12)) #x0110))
+
+;; SVC inside ITTEE EQ at slot 1 (Z=1: slot 0 EQ runs, slot 1 EQ SVC #7 runs, slots 2-3 NE skipped, post-block runs)
+(let ((end (load-t #x4000 '(#xBF07 #x1C40 #xDF07 #x1C52 #x1C5B #x1C64))))
+  (prep-thumb #x4000)
+  (run-to end 10)
+  (want "svc mid IT: raised syscall" (exc) +exc-syscall+)
+  (want "svc mid IT: taken" (arm-take-exception *cpu*) 1)
+  (want "svc mid IT: entry IT=0" (itbits) 0)
+  (want "svc mid IT: SPSR.IT advanced" (spsr-it) #x1C)
+  (want "svc mid IT: LR_svc = next insn" (rr 14) #x4006)
+  (run-to end 40)
+  (want "svc mid IT: handler ran" (rmem #x5010) #x5000)
+  (want "svc mid IT: no stale str" (rmem #x5020) 0)
+  (want "svc mid IT: r0=1,r2=0,r3=0,r4=1,IT=0"
+        (logior (rr 0) (ash (rr 2) 4) (ash (rr 3) 8) (ash (rr 4) 12) (ash (itbits) 16)) #x1001))
+
+;; SVC as last instruction of ITE NE (Z=1: slot 0 NE skipped, slot 1 EQ SVC #9 runs -> SPSR.IT = 0)
+(let ((end (load-t #x4000 '(#xBF14 #x1C40 #xDF09 #x1C64))))
+  (prep-thumb #x4000)
+  (run-to end 10)
+  (want "svc last IT: raised syscall" (exc) +exc-syscall+)
+  (arm-take-exception *cpu*)
+  (want "svc last IT: entry IT=0" (itbits) 0)
+  (want "svc last IT: SPSR.IT = 0" (spsr-it) 0)
+  (want "svc last IT: LR_svc = next insn" (rr 14) #x4006)
+  (run-to end 40)
+  (want "svc last IT: handler ran" (rmem #x5010) #x5000)
+  (want "svc last IT: r0=0,r4=1,IT=0" (logior (rr 0) (ash (rr 4) 4) (ash (itbits) 8)) #x010))
+
+;; SVC in IT NE whose condition is false (Z=1): skipped, no exception, IT advances to 0
+(let ((end (load-t #x4000 '(#xBF18 #xDF01 #x1C64))))
+  (prep-thumb #x4000)
+  (run-to end 10)
+  (want "svc false IT: no exc" (exc) 0)
+  (want "svc false IT: r4=1,IT=0" (logior (rr 4) (ash (itbits) 4)) 1))
+
+;; Data Abort inside ITTE EQ: slot 0 EQ add r5,#1, slot 1 EQ ldm.w r6,{r0,r1} (unaligned r6=0x3002),
+;; slot 2 NE add r2,#1, post-block adds r4,#1. Handler fixes r6 via Thumb BLX and retries via SUBS PC,R11,#8.
+(let ((end (load-t #x4000 '(#xBF06 #x1C6D #xE896 #x0003 #x1C52 #x1C64))))
+  (wmem #x3000 #x11223344) (wmem #x3004 #x55667788)
+  (prep-thumb #x4000)
+  (setr 6 #x3002)
+  (run-to end 10)
+  (want "dabt IT: raised alignment" (exc) +exc-alignment+)
+  (want "dabt IT: taken" (arm-take-exception *cpu*) 1)
+  (want "dabt IT: mode ABT" (mode) +mode-abt+)
+  (want "dabt IT: entry IT=0" (itbits) 0)
+  (want "dabt IT: SPSR.IT kept" (spsr-it) #x0C)
+  (want "dabt IT: LR_abt = pc+8" (rr 14) #x400C)
+  (run-to end 40)
+  (want "dabt IT: handler ran" (rmem #x5010) #x5000)
+  (want "dabt IT: no stale str" (rmem #x5020) 0)
+  (want "dabt IT: retried LDM loaded" (rr 0) #x11223344)
+  (want "dabt IT: r5=1,r2=0,r4=1,IT=0"
+        (logior (rr 5) (ash (rr 2) 4) (ash (rr 4) 8) (ash (itbits) 12)) #x0101))
+
+;; Undefined Instruction inside ITE EQ: 16-bit UDF and 32-bit UDF.W both set LR_und = pc+2 ([ARMARM7] B1.9.2)
+(load-t #x4000 '(#xBF0C #xDE00 #x1C49))
+(prep-thumb #x4000)
+(arm-step *cpu*) (arm-step *cpu*)
+(want "undef16 IT: raised illegal" (exc) +exc-illegal+)
+(arm-take-exception *cpu*)
+(want "undef16 IT: entry IT=0" (itbits) 0)
+(want "undef16 IT: SPSR.IT kept" (spsr-it) #x0C)
+(want "undef16 IT: LR_und = pc+2" (rr 14) #x4004)
+
+(load-t #x4000 '(#xBF0C #xF7F0 #xA000 #x1C49))
+(prep-thumb #x4000)
+(arm-step *cpu*) (arm-step *cpu*)
+(want "undef32 IT: raised illegal" (exc) +exc-illegal+)
+(arm-take-exception *cpu*)
+(want "undef32 IT: entry IT=0" (itbits) 0)
+(want "undef32 IT: SPSR.IT kept" (spsr-it) #x0C)
+(want "undef32 IT: LR_und = pc+2" (rr 14) #x4004)
+
+;; Prefetch Abort (BKPT) inside IT NE (unconditional even when condition fails): LR_abt = pc+4, SPSR.IT kept
+(load-t #x4000 '(#xBF18 #xBE00 #x1C64))
+(prep-thumb #x4000)
+(arm-step *cpu*) (arm-step *cpu*)
+(want "pabt bkpt IT: raised bkpt" (exc) +exc-breakpoint+)
+(arm-take-exception *cpu*)
+(want "pabt bkpt IT: entry IT=0" (itbits) 0)
+(want "pabt bkpt IT: SPSR.IT kept" (spsr-it) #x18)
+(want "pabt bkpt IT: LR_abt = pc+4" (rr 14) #x4006)
+
+;; Thumb-2 exception return (SUBS PC, LR, #4 and RFEIA SP!) as last insn of an IT block keeps restored SPSR.IT
+(load-t #x4100 '(#xBF08 #xF3DE #x8F04))
+(arm-write-cpsr *cpu* #x400000B2)       ; IRQ mode, Thumb, Z=1, I=1, IT=0
+(setr 14 #x4006)
+(arm-set-spsr-of *cpu* #x40000C3F)      ; System, Thumb, Z=1, IT=0x0C (it-hi=3 at 15:10, it-lo=0 at 26:25)
+(setf (arm-exc *cpu*) 0 (arm-pc *cpu*) #x4100)
+(arm-step *cpu*) (arm-step *cpu*)
+(want "it eq; subseq pc,lr,#4: pc" (arm-pc *cpu*) #x4002)
+(want "  mode System" (mode) +mode-sys+)
+(want "  restored SPSR.IT kept" (itbits) #x0C)
+
+(load-t #x4100 '(#xBF08 #xE9BD #xC000))
+(wmem #x2800 #x4003) (wmem #x2804 #x40000C3F)
+(arm-write-cpsr *cpu* #x400000B2)
+(setr 13 #x2800)
+(setf (arm-exc *cpu*) 0 (arm-pc *cpu*) #x4100)
+(arm-step *cpu*) (arm-step *cpu*)
+(want "it eq; rfeiaeq sp!: pc" (arm-pc *cpu*) #x4002)
+(want "  restored SPSR.IT kept" (itbits) #x0C)
+
+;; False-condition SUBS PC, LR, #4 in IT NE: skipped, handler stays in IRQ and IT advances to 0
+(load-t #x4100 '(#xBF18 #xF3DE #x8F04))
+(arm-write-cpsr *cpu* #x400000B2)
+(setr 14 #x4006)
+(arm-set-spsr-of *cpu* #x40000C3F)
+(setf (arm-exc *cpu*) 0 (arm-pc *cpu*) #x4100)
+(arm-step *cpu*) (arm-step *cpu*)
+(want "it ne; subsne pc,lr,#4: stayed IRQ" (mode) +mode-irq+)
+(want "  handler IT advanced to 0" (itbits) 0)
+
+;; Non-last SUBS PC, LR, #4 in ITE EQ: UNPREDICTABLE ([ARMARM7] B9.3.20)
+(load-t #x4100 '(#xBF0C #xF3DE #x8F04 #x1C40))
+(arm-write-cpsr *cpu* #x400000B2)
+(setr 14 #x4006)
+(arm-set-spsr-of *cpu* #x40000C3F)
+(setf (arm-exc *cpu*) 0 (arm-pc *cpu*) #x4100)
+(arm-step *cpu*) (arm-step *cpu*)
+(want "ite eq; subseq (not last): unpred" (exc) +exc-unpredictable+)
+
+;; arm-reset inside an IT block clears CPSR.IT and T
+(arm-write-cpsr *cpu* #x40000C3F)
+(arm-reset *cpu*)
+(want "reset from IT: mode SVC" (mode) +mode-svc+)
+(want "reset from IT: T=0, IT=0" (logior (tbit) (ash (itbits) 1)) 0)
+
+;; arm-cpsr-advance-it helper (used by SVC entry and HLE SVC dispatch)
+(want "cpsr-advance-it: 0x0E -> 0x1C" (arm-cpsr-advance-it #x44000C3F) #x40001C3F)
+(want "cpsr-advance-it: 0x08 -> 0x00" (arm-cpsr-advance-it #x4000083F) #x4000003F)
+(want "cpsr-advance-it: ARM unchanged" (arm-cpsr-advance-it #x40000C1F) #x40000C1F)
+
 (finish)
