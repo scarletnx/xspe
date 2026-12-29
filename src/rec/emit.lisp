@@ -1277,6 +1277,11 @@
     (rec-vflush-dirty-mask vdmask))
   nil)
 
+(defun rec-fp-chain-own-p ()
+  "does a block keep a float mode of its own from its entry to its exit (*REC-FP-CHAIN-WORD*)? Ahead of time none
+   does: its callers are in the host's reset mode, and nothing in it loads another"
+  (and (= *rec-aot* 0) (/= *rec-fp-chain-word* +rec-fp-reset+)))
+
 (defun rec-fp-ensure (word)
   "ensure host FP control mode is WORD (+REC-FP-RESET+ for reset mode), emitting REC-FP-MODE-LOAD only on change"
   (declare (type u32 word))

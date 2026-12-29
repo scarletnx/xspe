@@ -348,14 +348,14 @@
                     (rec-a64 (a64w ldr-64-uimm :rt +a64-ip0+ :rn +a64-zr+ :imm12 +a64-chain-slot-idx+))
                     (rec-a64 (a64w ldr-32-uimm :rt +a64-ip1+ :rn +a64-ip0+ :imm12 0))
                     (rec-a64 (a64w add-addsub-shift-32 :rd +a64-ret0+ :rn +a64-ret0+ :rm +a64-ip1+ :shift 0 :imm6 0)))
-  :fp-epilogue (when (and (= *rec-aot* 0) (/= *rec-fp-chain-word* +rec-fp-reset+))
+  :fp-epilogue (when (rec-fp-chain-own-p)
                  (rec-fp-mode-load (rec-fp-reset-word)))
   :ret-insn (rec-a64 (a64w ret :rn +a64-lr+))
   :save-frame (progn
                 (rec-a64 (a64w stp-64-pre :rt +a64-fp+ :rt2 +a64-lr+ :rn +a64-zr+ :imm7 (wrap 7 (- +a64-frame-slots+))))
                 (when (= *rec-chain* 1) (rec-a64 (a64w str-64-uimm :rt +a64-a2+ :rn +a64-zr+ :imm12 +a64-chain-slot-idx+)))
                 (rec-a64-emit-callee-saves t))
-  :after-save-k (when (and (= *rec-aot* 0) (/= *rec-fp-chain-word* +rec-fp-reset+))
+  :after-save-k (when (rec-fp-chain-own-p)
                   (rec-fp-mode-load *rec-fp-chain-word*)))
 
 (defmacro a64-skip () '(rec-a64 (a64w b-uncond :imm26 0)))
@@ -761,7 +761,7 @@
     :emit-hit (progn
                 (rec-a64 (a64-add-word 64 +a64-t1+ +a64-t1+
                                        (+ (rec-a64-chain-entry-off)
-                                          (if (/= *rec-fp-chain-word* +rec-fp-reset+) 12 0))))
+                                          (if (rec-fp-chain-own-p) 12 0))))
                 (rec-a64 (a64w br :rn +a64-t1+)))
     :advance-way1 (rec-a64 (a64-add-word 64 +a64-t0+ +a64-t0+ 32))
     :store-missed (rec-a64 (a64w str-64-uimm :rt +a64-t0+ :rn +a64-t6+ :imm12 1))

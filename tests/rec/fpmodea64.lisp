@@ -73,7 +73,16 @@
           (format t "a64 chain deltas: epilogue=+~D prologue=+~D chain_entry=+~D (~D->~D)~%"
                   epi-delta pro-delta (- imm1 imm0) imm0 imm1)
           (unless (and (= epi-delta 12) (= pro-delta 12) (= (- imm1 imm0) 12))
-            (error "A64 FP chain-mode byte deltas wrong")))))))
+            (error "A64 FP chain-mode byte deltas wrong")))
+        ;; ahead of time nothing in a block loads a mode: the entry and the exit are those of no mode
+        (setq *rec-aot* 1)
+        (let* ((e2 (rec-emit-prologue)) (pro2 (- *rec-pos* e2)))
+          (setq *rec-fp-chain-word* +rec-fp-reset+)
+          (let* ((e3 (rec-emit-prologue)) (pro3 (- *rec-pos* e3)))
+            (setq *rec-aot* 0)
+            (format t "a64 ahead of time: epilogue=+~D prologue=+~D~%" (- e2 e3) (- pro2 pro3))
+            (unless (and (= e2 e3) (= pro2 pro3))
+              (error "A64 ahead-of-time code has a float mode of its own"))))))))
 
 ;; 5. Mode state tracking: deduplication, C call reset/restore, and clobber reload
 (setq *rec-fp-chain-word* #x01C00000)
