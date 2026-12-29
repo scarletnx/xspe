@@ -826,7 +826,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     if(XSPE_DEV_FAST)
         list(APPEND _kit_c_opts -O1 -g0)
         if(CMAKE_C_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_C_COMPILER_ID STREQUAL "AppleClang" AND NOT XSPE_ON_WINDOWS
-                AND NOT XSPE_PLATFORM MATCHES "^(dos|lv2|android|horizon)$")
+                AND NOT kit_thinlto AND NOT XSPE_PLATFORM MATCHES "^(dos|lv2|android|horizon)$")
             get_filename_component(_xspe_cc_dir "${CMAKE_C_COMPILER}" DIRECTORY)
             find_program(XSPE_KIT_LLD NAMES ld.lld ld.lld-23 ld.lld-22 ld.lld-21 ld.lld-20 ld.lld-19
                 HINTS "${_xspe_cc_dir}")

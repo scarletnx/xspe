@@ -16559,6 +16559,8 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 			for (s = specs; s; s = s->next)
 				nall++;
 			all_sarr = malloc((nall ? nall : 1) * sizeof(spec *));
+			if (!all_sarr)
+				ctil_error(ABSENT, "no memory for the parts' functions");
 			for (i = 0, s = specs; s; s = s->next)
 				all_sarr[i++] = s;
 			if (nall > 1)
