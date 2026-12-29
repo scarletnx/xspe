@@ -4375,7 +4375,16 @@ struct TagA {};
 typedef ErrInfo<TagA, int> InfoA;
 template<class E, class Tag, class T> int set_info(const E &, const ErrInfo<Tag, T> &);
 template<class E> int set_info(const E &e, const InfoA &a) { return e.x + a.v; }
+template<class A, class B> struct NormIt { int v; };
+template<class T> int niter(T) { return 99; }
+template<class A, class B> int niter(NormIt<A, B> x) { return x.v; }
 struct Exc { int x; };
+struct Arr4 { int a[4]; };
+inline constexpr Arr4 g_arr = []() constexpr {
+    Arr4 r{};
+    r.a[0] = 1;
+    return r;
+}();
 }
 ]=])
         file(WRITE "${OUT}/cxx_batch33_tu2.cpp" [=[
@@ -4406,7 +4415,8 @@ int main() {
     B33Dev<B33Traits> dev;
     r += dev.walk(2, [](int a) { return a; }, [](int a) { return a + 1; }); // 3 + 2 + 3 = 8 -> 39
     b33_po::Exc ex{1};
-    r += b33_po::set_info(ex, b33_po::InfoA{2});   // 1 + 2 = 3 -> 42
+    r += b33_po::set_info(ex, b33_po::InfoA{1});   // 1 + 1 = 2 -> 41
+    r += b33_po::niter(b33_po::NormIt<int, int>{0}) + b33_po::g_arr.a[0]; // 0 + 1 = 1 -> 42
     return r;
 }
 ]=])
