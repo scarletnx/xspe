@@ -63,7 +63,7 @@
 (defun present-replay-viewport-params (g at)
   "write pass-normalised viewport scale and offset (8 f32 words) into the upload buffer at AT"
   (declare (type gfx g) (type u32 at))
-  (let ((pw (float (max 1 (gfx-ref g pass width)) 1.0)) (ph (float (max 1 (gfx-ref g pass height)) 1.0))
+  (let ((pw (float (max 1 (gfx-pass-right g)) 1.0)) (ph (float (max 1 (gfx-pass-bottom g)) 1.0))
         (x (gfx-ref g viewport 0 x)) (w (gfx-ref g viewport 0 width))
         (y (gfx-ref g viewport 0 y)) (h (gfx-ref g viewport 0 height)))
     (rh-put32 at (f32-bits (/ w pw))) (rh-put32 (+ at 4) (f32-bits (rh-clip-y (/ h ph))))

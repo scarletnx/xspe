@@ -1633,6 +1633,27 @@
     (declare (type double-float centre dsize) (type single-float edge) (type u32 bits))
     (if (< (* (float (bits-f32 bits) 1d0) dsize) centre) (+ bits 1) bits)))
 
+(declaim (inline gfx-pass-right gfx-pass-bottom))
+(defun gfx-pass-right (g)
+  "the columns that the surfaces of G's pass have from their address on: the pass's rectangle is the last of them"
+  (declare (type gfx g))
+  (wrap 32 (+ (max 0 (gfx-ref g pass x)) (gfx-ref g pass width))))
+(defun gfx-pass-bottom (g)
+  "the rows that the surfaces of G's pass have from their address on"
+  (declare (type gfx g))
+  (wrap 32 (+ (max 0 (gfx-ref g pass y)) (gfx-ref g pass height))))
+
+(defun gfx-clip-start (at from to)
+  "the first of the elements from AT on that lies in FROM .. TO - 1, TO if none does"
+  (declare (type s32 at) (type u32 from to))
+  (wrap 32 (min (max at from) to)))
+(defun gfx-clip-length (at size from to)
+  "how many of the SIZE elements from AT on lie in FROM .. TO - 1"
+  (declare (type s32 at) (type u32 size from to))
+  (let ((start (gfx-clip-start at from to)) (end (min (+ at size) to)))
+    (declare (type u32 start) (type (signed-byte 64) end))
+    (if (> end start) (wrap 32 (- end start)) 0)))
+
 (defun gfx-pass-targets-key (gfx target-count target-next)
   "64-bit FNV-1a key of GFX render target addresses, formats, dimensions, and target ring cursors."
   (declare (type gfx gfx) (type u32 target-count target-next))

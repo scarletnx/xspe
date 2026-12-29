@@ -902,7 +902,7 @@
          (aspects (logand (gfx-ref g clear aspects) (if (= smask 0) (lognot 4) #xFF)))
          (dmask (if (/= (gfx-ref g depth-target stencil-format) 0) 6 2))
          (att (gfx-ref g clear attachment))
-         (pw (max 1 (gfx-ref g pass width))) (ph (max 1 (gfx-ref g pass height)))
+         (pw (max 1 (gfx-pass-right g))) (ph (max 1 (gfx-pass-bottom g)))
          (cimg 0) (dimg 0))
     (declare (type u8 cmask smask aspects dmask) (type u32 att pw ph cimg dimg))
     (multiple-value-bind (x y w h)
@@ -1007,7 +1007,7 @@
    or (values WHY that image, 0 when not made yet), WHY 2 a format Direct3D 12 cannot render to, 6 a colour target
    or 3 the depth target that cannot be made"
   (declare (type present p) (type gfx g))
-  (let ((w (max 1 (gfx-ref g pass width))) (h (max 1 (gfx-ref g pass height)))
+  (let ((w (max 1 (gfx-pass-right g))) (h (max 1 (gfx-pass-bottom g)))
         (n (min 8 (gfx-ref g color-target count))) (first 0)
         (imgs *present-pass-imgs*) (addrs *present-pass-addrs*))
     (declare (type u32 w h n first))
