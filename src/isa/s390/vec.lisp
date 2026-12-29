@@ -3,7 +3,7 @@
 ;;;;
 ;;;; From [ZPOP] chapter 21 ("Vector Overview and Support Instructions") and
 ;;;; LOAD COUNT TO BLOCK BOUNDARY of chapter 7; QEMU's translate_vx.c.inc and
-;;;; vec_helper.c ([QEMU]) were read as the second source.
+;;;; vec_helper.c ([QEMUS390V]) were read as the second source.
 ;;;;
 ;;;; A vector register is 128 bits, big-endian: element 0 is the leftmost, so
 ;;;; every lane here is LANE-BE. The register fields are four bits wide; the

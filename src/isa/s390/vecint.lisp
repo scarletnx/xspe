@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From [ZPOP] chapter 22 ("Vector Integer Instructions"); QEMU's
-;;;; vec_int_helper.c and translate_vx.c.inc ([QEMU]) were read as the second
+;;;; vec_int_helper.c and translate_vx.c.inc ([QEMUS390V]) were read as the second
 ;;;; source. The operands, WITH-ES and the DEF-V forms are vec.lisp's. The
 ;;;; bit-by-bit shifts take each byte's own amount (vector-enhancements
 ;;;; facility 2), which is the older single amount when the bytes agree.

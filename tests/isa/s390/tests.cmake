@@ -20,4 +20,5 @@ set(XSPE_S390_BUS ON)
 xspe_s390_files(s390_bus_files "s370")
 set(XSPE_S390_BUS ${s390_bus_saved})
 xspe_eval_test(s390_bus370 ${XSPE_CORE} ${s390_bus_files} ${s390_t}/bus370.lisp)
+# the vector facility: values and condition codes from the rules of the Principles of Operation
 xspe_eval_test(s390_vec ${XSPE_CORE} ${XSPE_S390} ${s390_t}/vec.lisp)

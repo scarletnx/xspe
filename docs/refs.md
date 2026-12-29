@@ -3853,6 +3853,33 @@ they belong to.
   Instruction formats (RR, RX, RS, SI, SS, RRE, RRF, RI, RIL, RXY, RSY,
   SIY, SIL, RIE, RRS, RIS, RXE), condition codes, 24/31/64-bit addressing
   modes, IEEE 754 binary floating-point and packed BCD conversions.
+  The vector facility (`src/isa/s390/vec*.lisp`, `bfp128.lisp`) is from
+  chapters 21 to 26 of SA22-7832-14, fifteenth edition, April 2025
+  (https://www.ibm.com/docs/en/module_1678991624569/pdf/SA22-7832-14.pdf,
+  SHA-256 `df319a15b10d0f428077a6f56e4deac62608462a7ec01a89a47f82b5991b6eb4`),
+  to which its page and figure numbers belong; SA22-7832-13, fourteenth
+  edition, May 2022
+  (https://publibfi.dhe.ibm.com/epubs/pdf/a227832d.pdf, SHA-256
+  `87ca981964864012417fd6e259024f03bb3ba18b4d0309fdded7c74e6ded0d9a`) was
+  at hand beside it. Neither is in git.
+- **[QEMUS390V]** QEMU (`qemu` pinned at
+  `08c9bbb825148dec9669f5184ecf18823bb6d631`), `target/s390x/tcg`:
+  `translate_vx.c.inc`, `vec_helper.c`, `vec_int_helper.c`,
+  `vec_string_helper.c` and `vec_fpu_helper.c`, GPL-2.0-or-later. The
+  second source of the vector support, integer, string and floating-point
+  instructions, read for facts; no code is copied. It has no vector packed
+  decimal, no NNP conversion and none of the vector-enhancements facility 3.
+- **[DLFLOAT]** A. Agrawal, S. M. Mueller, B. Fleischer, J. Choi,
+  X. Sun, N. Wang, K. Gopalakrishnan. *DLFloat: A 16-b Floating Point
+  Format Designed for Deep Learning Training and Inference*, 26th IEEE
+  Symposium on Computer Arithmetic (ARITH), 2019,
+  https://ieeexplore.ieee.org/document/8877411/. The NNP-data-type 1 of
+  `src/isa/s390/vecnnp.lisp`: its fields, bias, zero and nonnumeric value.
+- **[ZDNN]** IBM. *zDNN*, https://github.com/IBM/zDNN, commit
+  `08bc8d52ce8de06aab9773a4795dbacfe8cf46f1`, Apache-2.0. Facts only: the
+  greatest number of NNP-data-type 1 (`zdnn/zdnn_private.h`), the type codes
+  of its conversions (`zdnn/convert_hw.c`), and that a far too small number
+  becomes a zero with underflow (`tests/testDriver_stickify.c`).
 - **[S370POP]** IBM. *IBM System/370 Principles of Operation*,
   GA22-7000-10, eleventh edition, September 1987 (the scan from
   bitsavers, `pdf/ibm/370/princOps/GA22-7000-10_370_Principles_of_Operation_Sep87.pdf`,

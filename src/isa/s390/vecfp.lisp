@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From [ZPOP] chapter 24 ("Vector Floating-Point Instructions"); QEMU's
-;;;; vec_fpu_helper.c ([QEMU]) was read as the second source. The arithmetic
+;;;; vec_fpu_helper.c ([QEMUS390V]) was read as the second source. The arithmetic
 ;;;; is bfp128.lisp's; here are the elements, the modifiers and the
 ;;;; exceptions.
 ;;;;

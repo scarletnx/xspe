@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From [ZPOP] chapter 23 ("Vector String Instructions"); QEMU's
-;;;; vec_string_helper.c ([QEMU]) was read as the second source.
+;;;; vec_string_helper.c ([QEMUS390V]) was read as the second source.
 ;;;;
 ;;;; The find instructions make two results of one indication for each element
 ;;;; of V2: the first says that the element matches, the second (with the

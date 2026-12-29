@@ -40,6 +40,13 @@
 (defun vx-poke (addr v) (dotimes (k 16) (s390-store 8 (+ addr k) (logand (ash v (- (* 8 (- 15 k)))) #xFF))))
 (defun vx-peek (addr) (let ((v 0)) (dotimes (k 16) (setq v (logior (ash v 8) (s390-load 8 (+ addr k))))) v))
 
+;;; ---- No vector encoding is left without a body -------------------------------------------
+(dolist (len '(4 6))
+  (dolist (i (isa-insn-list (s390-model-isa 'zarch len)))
+    (when (and (or (char= (char (symbol-name (insn-name i)) 0) #\V) (member (insn-name i) '(wfc wfk lcbb nnpa)))
+               (search "not described yet" (format nil "~A" (insn-doc i))))
+      (error "FAIL: ~A has no body" (insn-name i)))))
+
 ;;; ---- The registers: FPR N is the left half of VR N, V16-V31 stand alone --------------
 (let ((cpu (vx-cpu)))
   (set-s390-vr cpu 5 +vx-count+)
@@ -757,5 +764,43 @@
 (dx 'vcsph '(:m5 0) :v2 (ash 1 127) :want #xD)
 (dx 'vcsph '(:m5 0) :v2 #x47FFFFFF0000000039F0000000000000 :want #x268435440C)   ; the low fraction is far to the right
 (dx 'vcsph '(:m5 0) :v2 #x5E10000000000000500000000000000F :want #x6749736557242056487941267525376C)
+
+;;; ---- NNP data type --------------------------------------------------------------------------------------
+;; 1.0 is 3E00; the least number 0001 is 1 1/512 x 2^-31 = short 30004000; the greatest 7FFE is 8573157376 = 4FFF8000;
+;; 7FFF and FFFF are not numbers
+(fx 'vclfnh '(:m7 2) 0 :v2 #x3E00C00100018000000000007FFE0000 :want (vx4 +s1+ #xC0004000 #x30004000 #x80000000))
+(fx 'vclfnl '(:m7 2) 0 :v2 #x3E00C0010001800000007FFEFFFF3C00 :want (vx4 0 #x4FFF8000 +sqnan+ #x3F000000) :fpc #x800000)
+(fx 'vclfnl '(:m7 2) #x80000000 :v2 #xFFFF0000 :exc #x1B :fpc #x80006100)
+(fx 'vclfnh '(:m7 3) 0 :fpc #x80000)
+(fx 'vclfnh '(:m7 2 :m6 1) #x08000000 :exc #x1B :fpc #x08000500)
+;; 1 + 1/1024 is a tie, away from zero 3E01; just below it 3E00
+(fx 'vcrnf '(:m6 2) 0 :v2 (vx4 #x3F802000 #xBF802000 #x3F801FFF #x30004000) :v3 (vx4 0 #x80000000 #x4FFF8000 #x3F000000)
+    :want #x3E01BE013E000001000080007FFE3C00)
+;; past the greatest: 7FFF from its half-way up, overflow; an infinity or NaN: invalid; far below the least: a zero, underflow
+(fx 'vcrnf '(:m6 2) 0 :v2 (vx4 #x4FFF9FFF #xCFFFA000 0 0) :want (ash #x7FFEFFFF 96) :fpc #x200000)
+(fx 'vcrnf '(:m6 2) 0 :v3 (vx4 0 0 #xFF800000 +sqnan+) :want #xFFFF7FFF :fpc #x800000)
+(fx 'vcrnf '(:m6 2) 0 :v3 (vx4 0 0 0 #x80000FF0) :want #x8000 :fpc #x100000)
+(fx 'vcrnf '(:m6 2) #x10000000 :v3 (vx4 0 0 0 #x30003FFF) :exc #x1B :fpc #x10007400)
+(let ((cpu (vx-cpu)))                              ; between the half of the least number and the number: by name
+  (set-s390-vr cpu 2 (vx4 #x30003FFF 0 0 0))
+  (vx-is 'vcrnf-tiny (list (vx-go cpu '(vcrnf :r1 1 :r2 2 :r3 3 :m6 2)) (s390-refused cpu))
+         (list +exc-refused+ +refused-nnp-tiny+)))
+;; tiny: 1.0 is 3C00; 65504 = 7BFF is 4 x (1 + 1023/1024) x 2^13, a tie to 2^16: 5E00
+(fx 'vcnf '(:m6 1) 0 :v2 #x3C00BC00000180007BFF7C007E000000 :want #x3E00BE000E0080005E007FFF7FFF0000 :fpc #x800000)
+(fx 'vcfn '(:m7 1) 0 :v2 #x3E00BE000E0080007FFF000000000000 :want #x3C00BC00000180007E00000000000000 :fpc #x800000)
+(fx 'vcfn '(:m7 1) 0 :v2 #x5E00DE01000000000000000000000001 :want (ash #x7C00FC00 96) :fpc #x300000)
+(fx 'vcfn '(:m7 1) 1 :v2 #x5E00 :want #x7BFF :fpc #x200001)
+
+(let ((cpu (vx-cpu)))
+  (setf (aref (s390-g cpu) 1) #x2000)
+  (vx-poke #x20F0 +vx-ones+)
+  (flet ((nnpa (fc) (setf (aref (s390-g cpu) 0) fc (s390-exc cpu) 0 (s390-cc cpu) 3)
+           (zarch-execute32 cpu #xB93B0000) (s390-exc cpu)))
+    (vx-is 'nnpa-query (list (nnpa 0) (s390-cc cpu) (aref (s390-g cpu) 0)) '(0 0 0))
+    (vx-is 'nnpa-block (list (vx-peek #x2000) (vx-peek #x2040) (vx-peek #x20F0)) (list (ash 1 127) (ash #x6000 48) 0))
+    (vx-is 'nnpa-unassigned (list (nnpa 5) (s390-cc cpu) (aref (s390-g cpu) 0)) (list 0 1 (+ (ash 2 48) 5)))
+    (vx-is 'nnpa-add (list (nnpa 16) (s390-refused cpu)) (list +exc-refused+ +refused-nnpa+))
+    (setf (aref (s390-g cpu) 1) #x2004)
+    (vx-is 'nnpa-aligned (nnpa 0) 6)))
 
 (format t "PASS s390_vec~%")
