@@ -29,6 +29,7 @@ RESOLUTES = 'tools/ctil/resolute'
 
 LAYERS = {
     'src/hostisa/netbody.lisp': {'not': ()},
+    'src/hostisa/wait/wordbody.lisp': {'not': ('win32', 'dos', 'lv2', 'horizon', 'console')},
     'src/hostisa/gpu/none.lisp': {'not': ('vulkan', 'metal')},
     'src/hostisa/gpu/vkbody.lisp': {'not': ('metal', 'dx12')},
     'src/hostisa/gpu/dx12body.lisp': {'not': ('vulkan', 'metal')},

@@ -1,0 +1,8 @@
+two threads, 100000 turns: every wake came
+four threads, 100000 turns: every wake came
+2000 wakes of all four: every wake came
+2000 wakes of all four, on one who: every wake came
+four threads on one who, 50000 permits: every wake came
+50 deadlines of 2 ms: every wake came
+a deadline of 2^33 us, woken after 3 ms: every wake came
+four threads on one CPU, 100000 turns: every wake came

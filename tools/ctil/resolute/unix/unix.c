@@ -9011,6 +9011,9 @@ void CTIL_N(sched_thread)(uint32_t slot);
 #endif
 
 static pthread_mutex_t sched_lock = PTHREAD_MUTEX_INITIALIZER;
+/* the wait and the wakes below are here for a host with no sleep on a word: elsewhere src/hostisa/wait/wordbody.lisp has
+ * them, on words of its own */
+#ifndef CTIL_HOST_BODY_HOST_SCHED_WAIT
 static pthread_cond_t sched_cond[SCHED_WHO];
 #if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
 static uint32_t sched_ulock_seq[SCHED_WHO];
@@ -9059,6 +9062,7 @@ static void sched_init(void)
 		pthread_cond_init(&sched_cond[i], &a);
 	pthread_condattr_destroy(&a);
 }
+#endif /* CTIL_HOST_BODY_HOST_SCHED_WAIT */
 
 /* the who of this host thread: its slot, a unit's, or the run loop's (SCHED_SLOTS) for the binary's own thread */
 static __thread uint32_t sched_self_1; /* the who + 1, 0: the run loop */
@@ -9083,7 +9087,9 @@ int32_t CTIL_N(host_sched_start)(uint32_t slot)
 	/* a guest thread's slot, or a unit's (after the run loop's) */
 	if (slot == SCHED_SLOTS || slot >= SCHED_WHO || !CTIL_N(sched_thread))
 		return -1;
+#ifndef CTIL_HOST_BODY_HOST_SCHED_WAIT
 	pthread_once(&sched_once, sched_init);
+#endif
 	pthread_attr_init(&a);
 	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
 	pthread_attr_setstacksize(&a, (size_t)8 << 20);   /* the interpreter recurses little, the HLE some */
@@ -9191,7 +9197,9 @@ static __thread uint8_t sched_held;
 
 void CTIL_N(host_sched_lock)(void)
 {
+#ifndef CTIL_HOST_BODY_HOST_SCHED_WAIT
 	pthread_once(&sched_once, sched_init);
+#endif
 	pthread_mutex_lock(&sched_lock);
 	sched_held = 1;
 }
@@ -9222,6 +9230,7 @@ __attribute__((weak)) void CTIL_N(host_main_pump)(void)
 }
 #endif
 
+#ifndef CTIL_HOST_BODY_HOST_SCHED_WAIT
 void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 {
 #if !(defined(__APPLE__) && defined(CTIL_SYNC_ULOCK))
@@ -9293,6 +9302,12 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 #endif
 }
 
+#endif
+
+#ifdef CTIL_HOST_BODY_HOST_SCHED_SIGNAL
+void CTIL_N(host_sched_signal)(uint32_t who); /* for gpuown_mbox.h */
+#endif
+#ifndef CTIL_HOST_BODY_HOST_SCHED_SIGNAL
 void CTIL_N(host_sched_signal)(uint32_t who)
 {
 	if (who < SCHED_WHO) {
@@ -9307,8 +9322,11 @@ void CTIL_N(host_sched_signal)(uint32_t who)
 	}
 }
 
+#endif
+
 #include "../common/gpuown_mbox.h"
 
+#ifndef CTIL_HOST_BODY_HOST_SCHED_BROADCAST
 void CTIL_N(host_sched_broadcast)(void)
 {
 	unsigned w;
@@ -9329,6 +9347,7 @@ void CTIL_N(host_sched_broadcast)(void)
 		}
 	}
 }
+#endif
 
 uint64_t CTIL_N(host_sched_usec)(void)
 {

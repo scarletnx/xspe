@@ -1279,7 +1279,7 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 # RESOLUTES list: ctil's -R (unix,step), where the program needs more than the unix resolute
 function(xspe_lower_run test name)
-    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP;RESOLUTES" "ARGS;ECL_ARGS;RUN")
+    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART;HOST_H" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP;RESOLUTES" "ARGS;ECL_ARGS;RUN")
     xspe_dedup_inputs(run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
@@ -1303,6 +1303,10 @@ function(xspe_lower_run test name)
     if(run_PARTS)
         string(REPLACE ";" "," parts_csv "${run_PARTS}")
         list(APPEND keep "-DPARTS=${parts_csv}")
+    endif()
+    # HOST_H: the C sees what its Lisp shares and answers (ctil --emit-host-h), as a kit's does: for a host layer
+    if(run_HOST_H)
+        list(APPEND keep "-DHOST_H=ON")
     endif()
     # APART: the program runs in a temporary folder of its own, outside the build's (lowcmp.cmake)
     if(run_APART)
@@ -2095,6 +2099,19 @@ xspe_lower_test(sched_lock_perf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/h
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched_lock_perf.lisp)
 set_tests_properties(lower_sched_lock_perf PROPERTIES LABELS perf)
+# host threads that sleep and wake each other, no wake lost or found by its deadline alone: with the resolute's own
+# functions, and where the host has a sleep on a word with those of the layer (src/hostisa/wait/wordbody.lisp)
+set(xspe_wordwait ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp)
+xspe_lower_test(wordwait NO_ECL ${xspe_wordwait} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait.lisp)
+if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    include(${PROJECT_SOURCE_DIR}/cmake/hostos.cmake)
+    set(xspe_wordwait_hostos ${CMAKE_CURRENT_BINARY_DIR}/wordwait_hostos.lisp)
+    xspe_write_hostos(${xspe_wordwait_hostos} none)
+    xspe_lower_test(wordwait_word NO_ECL HOST_H ${xspe_wordwait} ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp
+        ${xspe_wordwait_hostos} ${XSPE_WORD_WAIT_LISP} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait.lisp)
+    set_tests_properties(lower_wordwait_word PROPERTIES RUN_SERIAL OFF TIMEOUT 300)
+endif()
 # Targeted stop/resume/world-stop wakeups (zero thundering-herd broadcast in sched-loop-host / sched-resume-world)
 xspe_lower_test(sched_targeted_wake ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}

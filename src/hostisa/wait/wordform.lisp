@@ -14,8 +14,8 @@
 ;;;;          :shared      sleepers of several words lie in one queue, so a wake of one may find another word's
 ;;;;   :ends               what ends the sleep: :wake (the wake call), :store (a write to the word), :time, :any (no reason)
 ;;;;
-;;;; WORD-WAIT-STEPS and WORD-WAKE-STEPS give the steps in order. A host's functions are to be made of these lists, and
-;;;; tests/core/waitmodel.lisp runs the same ones through every order of the threads: no wake may be lost.
+;;;; WORD-WAIT-STEPS and WORD-WAKE-STEPS give the steps in order. The kit's functions are made of them (wordbody.lisp), and
+;;;; tests/core/waitmodel.lisp runs the same lists through every order of the threads: no wake may be lost.
 
 (in-package :core)
 

@@ -5,6 +5,10 @@
 # target binaries; the wait's (src/hostisa/wait/futex.lisp, umtx.lisp) by cmake/hostos_waitprobe.c. Loaded only after plan searches (xspe_host_layers), so host OS facts never bust caches.
 
 set(_XSPE_HOSTOS_DIR "${CMAKE_CURRENT_LIST_DIR}")
+# the scheduler's host threads sleep on a word: the host layer's files, after hostisa/body.lisp and the facts written here
+get_filename_component(_xspe_wait_dir "${CMAKE_CURRENT_LIST_DIR}/../src/hostisa/wait" ABSOLUTE)
+set(XSPE_WORD_WAIT_LISP ${_xspe_wait_dir}/futex.lisp ${_xspe_wait_dir}/umtx.lisp ${_xspe_wait_dir}/wordform.lisp
+    ${_xspe_wait_dir}/wordbody.lisp)
 
 function(_xspe_hostos_parse_probe probe_obj out_var)
     file(STRINGS "${probe_obj}" _lines REGEX "@XABI:[a-z0-9-]+:[PM][0-9A-F]+!")
