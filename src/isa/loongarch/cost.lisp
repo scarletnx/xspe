@@ -145,5 +145,14 @@
    (:gcc-arch "la664" :features ("la64" "fp" "lsx" "lasx" "crc" "lamcas" "frecipe"))
    nil))
 
+;; core's kinds as LoongArch's classes: an instruction that writes a vector register (bodies write VR, and XRH
+;; for LASX) runs its integer kinds in the vector classes; the float classes are one for scalars and vectors
+(defcostkinds :loongarch
+  :widths ((:x 128 "lsx") (:y 256 "lasx"))
+  :vector-files (vr xrh)
+  :rows ((:alu :valu 8) (:setcc :vcmp 8) (:shift :vshift 8) (:mul :vmul 8) (:mulh :vmul 8)
+         (:bitcnt :vbitcnt 8) (:load :vload 8) (:store :vstore 8)
+         (:cvt-f2i :vcvt 32) (:cvt-i2f :vcvt 32) (:fcvt :vcvt 32)))
+
 (def-isa-cost-accessors loongarch :isas loongarch :default-model loongarch-la664-gcc)
 (def-isa-cost-accessors loongarch :isas loongarch :fn-prefix la :default-model loongarch-la664-gcc)

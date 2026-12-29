@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # LoongArch (src/isa/loongarch/README.md): all 1723 encodings generated from
-# QEMU's target/loongarch (gen/, tools/isagen/loongarch.lisp), full scalar
-# semantics across la64 (357 instructions) and la32 (183 instructions) models.
+# QEMU's target/loongarch (gen/, tools/isagen/loongarch.lisp), full
+# semantics across la64 (1,723 instructions: 357 scalar, 1,366 LSX/LASX) and
+# la32 (183 instructions) models.
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_la_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_la_models REPLACE "\\.lisp$" "")
@@ -24,6 +25,11 @@ function(xspe_loongarch_files var model)
         ${d}/flow.lisp
         ${d}/fpval.lisp
         ${d}/fpu.lisp
+        ${d}/vec.lisp
+        ${d}/vecint.lisp
+        ${d}/vecshf.lisp
+        ${d}/vecfp.lisp
+        ${d}/vecmem.lisp
         ${d}/sys.lisp
         ${d}/exec.lisp
         ${d}/enc.lisp

@@ -43,8 +43,8 @@
           ((eq fmt :f32) '(unsigned-byte 32))
           (t '(unsigned-byte 64)))))
 
-(defmacro la-fp (op fmt &rest args) `(,(la-fp-name op fmt nil) ,@args))
-(defmacro la-fpf (op fmt &rest args) `(,(la-fp-name op fmt t) ,@args))
+(defmacro la-fp (op fmt &rest args) `(,(la-fp-name op fmt nil) cpu ,@args))
+(defmacro la-fpf (op fmt &rest args) `(,(la-fp-name op fmt t) cpu ,@args))
 
 (defmacro def-la-fp (op args doc value flags)
   "The value and flags functions of OP in both formats; in their bodies FMT is the format, ONE is 1.0,
@@ -54,11 +54,10 @@
              for names = `((fmt . ,fmt)
                            (one . ,(if (eq fmt :f32) #x3F800000 #x3FF0000000000000))
                            (scale-limit . ,(if (eq fmt :f32) 2048 8192)))
-             for decl = `(declare ,@(loop for a in args collect `(type ,(la-fp-type a fmt) ,a))
-                                  (ignorable ,@args))
-             collect `(defun-in-place ,(la-fp-name op fmt nil) ,args ,doc ,decl ,(sublis names value))
-             collect `(defun-in-place ,(la-fp-name op fmt t) ,args
-                        ,(format nil "~A: the core float flags" doc) ,decl ,(sublis names flags)))))
+             for params = (loop for a in args collect (list a (la-fp-type a fmt)))
+             collect `(defsemantics loongarch ,(la-fp-name op fmt nil) ,params ,doc ,(sublis names value))
+             collect `(defsemantics loongarch ,(la-fp-name op fmt t) ,params
+                        ,(format nil "~A: the core float flags" doc) ,(sublis names flags)))))
 
 ;;; ---- NaN operands ---------------------------------------------------------
 

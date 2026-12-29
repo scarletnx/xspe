@@ -43,11 +43,18 @@
                      (member :lasx (third e))))
                (la-encodings)))
 
+  (defun la-vector-encodings ()
+    "All LSX and LASX encodings in gen/opcodes.lisp."
+    (remove-if-not (lambda (e)
+                     (or (member :lsx (third e))
+                         (member :lasx (third e))))
+                   (la-encodings)))
+
   (defun la-model-encodings ()
-    "All scalar encodings enabled by the active LoongArch model."
+    "All encodings enabled by the active LoongArch model."
     (let ((m (isa-model 'loongarch)))
       (remove-if-not (lambda (e) (model-has-all m (third e)))
-                     (la-scalar-encodings))))
+                     (la-encodings))))
 
   (defun la-imm-binding (spec)
     "Build a LET binding (NAME EXPR) for one :imm entry in gen/opcodes.lisp."

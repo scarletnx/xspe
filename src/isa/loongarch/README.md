@@ -16,12 +16,38 @@ regenerate, or run `ctest -R loongarch_regen` to verify byte-for-byte identity.
 
 Select the active model with `-DXSPE_LOONGARCH_MODEL=<name>` (default `la64`):
 
-- `la64` (`model/la64.lisp`): full 64-bit scalar ISA — all 357 scalar
-  instructions across `:base`, `:la64`, `:fp`, `:f`, `:d`, `:lam`, `:lam-bh`,
-  `:lamcas`, `:llacq`, `:crc`, `:iocsr`, `:frecipe` and `:lspw`.
+- `la64` (`model/la64.lisp`): full 64-bit ISA — all 1,723 instructions: 357
+  scalar ones across `:base`, `:la64`, `:fp`, `:f`, `:d`, `:lam`, `:lam-bh`,
+  `:lamcas`, `:llacq`, `:crc`, `:iocsr`, `:frecipe` and `:lspw`, and the 1,366
+  of `:lsx` and `:lasx`. None is refused.
 - `la32` (`model/la32.lisp`): 32-bit scalar ISA with single- and
   double-precision FPU — all 183 instructions across `:base`, `:fp`, `:f` and
   `:d`.
+
+## Vector extensions
+
+A family of LSX instructions is one `def-la-vec` or `def-la-vfp` form with a
+row for each element type. The form also defines the LASX twins, which do the
+same on each 128-bit half. The few LASX instructions that move elements across
+the halves are written one by one (`vecshf.lisp`, "Across the halves").
+
+- FPR n is bits 63:0 of VR n, and VR n is bits 127:0 of XR n (`fpr`, `vrh` and
+  `xrh` hold the parts, `vr` and `xr` join them).
+- Bits above the width an instruction writes are architecturally undefined.
+  Here an LSX instruction keeps bits 255:128, a scalar FP one bits 255:64.
+  Bits 63:32 after a single-precision result are `(undefined 32)`.
+- Division by zero gives 0, VFRECIPE and VFRSQRTE give the rounded quotient,
+  as in QEMU. The architecture leaves these to the implementation.
+- VLDI patterns 13 to 15 and the FP conditions with no name are illegal
+  instructions.
+- An FP exception that FCSR0.Enables traps raises `:fpe`. Cause is set, and
+  Flags and the destination stay.
+- EUEN's enable checks are not in the bodies.
+- Loads and stores of 256 bits are two of 128 bits, the low half first.
+
+`tests/isa/loongarch/vectab.lisp` has a table of the vector instructions
+(word, fields, registers read and written) and a runner, for a comparison with
+another implementation.
 
 ## Files
 
@@ -35,7 +61,13 @@ Select the active model with `-DXSPE_LOONGARCH_MODEL=<name>` (default `la64`):
 | `alu.lisp` | Integer arithmetic, logic, shifts, rotates, bit-fields and CRC32/CRC32C |
 | `mem.lisp` | Loads, stores, indexed/pointer/bounds-checked accesses, LL/SC, LAMCAS and LAM AMOs |
 | `flow.lisp` | Integer and FP condition-flag branches, `jirl`, `b`, `bl` |
+| `fpval.lisp` | FP results, flags and NaN rules, shared by scalar and vector instructions |
 | `fpu.lisp` | Single/double IEEE 754 FPU, FMA, `fscaleb`/`flogb`, `fcmp.cond`, conversions and moves |
+| `vec.lisp` | `def-la-vec`: an LSX family and its LASX twins from one body |
+| `vecint.lisp` | Vector integer arithmetic, logic, shifts, counts, comparisons, `vldi` |
+| `vecshf.lisp` | Vector moves, shuffles, permutes, and the LASX moves across the halves |
+| `vecfp.lisp` | Vector floating point |
+| `vecmem.lisp` | Vector loads and stores |
 | `sys.lisp` | `break`/`syscall`/`dbcl`, assertions, `rdtime*`, `cpucfg`, CSR/IOCSR, TLB, `ertn`, `idle` |
 | `exec.lisp` | Generated decoder, executor, single-step and run loop |
 | `enc.lisp` | Generated per-instruction encoders and little-endian emitter |

@@ -7047,7 +7047,11 @@ documents, read for facts.
 - **[QEMU]** (above) gives `target/loongarch/insns.decode` and
   `target/loongarch/tcg/insn_trans/*.c.inc` (GPL-2.0-or-later):
   `tools/isagen/loongarch.lisp` generates `src/isa/loongarch/gen/opcodes.lisp`
-  (1,723 encodings: 357 scalar + 1,366 LSX/LASX vector) from them.
+  (1,723 encodings: 357 scalar + 1,366 LSX/LASX vector) from them. The
+  meanings of the LSX and LASX instructions, which [LAREF] Volume 1 does not
+  hold, are those of its `tcg/vec_helper.c` and
+  `tcg/insn_trans/trans_vec.c.inc`; the FP NaN, Cause/Flags and trap rules
+  those of `tcg/fpu_helper.c` (all GPL-2.0-or-later).
 
 ### Tilera TILE-Gx / TILEPro (src/isa/tile, tools/isagen/tile.lisp)
 

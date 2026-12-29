@@ -8,12 +8,13 @@
            (unless (eql got want)
              (setq ok nil)
              (format t "FAIL ~A: got ~S want ~S~%" label got want))))
-    ;; 1. All 1,723 generated encodings present; all 357 scalar instructions defined on la64
+    ;; 1. All 1,723 generated encodings present and defined on la64: 357 scalar, 1,366 LSX and LASX
     (check "gen-total" (length (la-encodings)) 1723)
     (check "scalar-total" (length (la-scalar-encodings)) 357)
+    (check "vector-total" (length (la-vector-encodings)) 1366)
     (let ((want-names (mapcar #'first (la-model-encodings)))
           (got-names (mapcar #'insn-name (isa-insn-list 'loongarch))))
-      (check "la64-count" (length got-names) 357)
+      (check "la64-count" (length got-names) 1723)
       (dolist (n want-names)
         (unless (member n got-names)
           (check (format nil "missing/~A" n) nil t))))
@@ -36,7 +37,14 @@
     ;; csrxchg $r4, $r5, 6: 00000100 00000000000110 00101 00100 = #x040018A4
     (check "enc/csrxchg" (la-asm "csrxchg $r4, $r5, 6") #x040018A4)
 
-    ;; 3. Full 357-instruction encoder-to-decoder round-trip
+    ;; vector registers, from binutils' opcodes/loongarch-opc.c: vadd.b 0x700a0000, xvadd.b 0x740a0000, vld
+    ;; 0x2c000000, vstelm.d 0x31100000 (its offset in doublewords, bits 17:10; the element, bit 18)
+    (check "enc/vadd.b" (la-asm "vadd.b $vr1, $vr2, $vr3") #x700A0C41)
+    (check "enc/xvadd.b" (la-asm "xvadd.b $xr1, $xr2, $xr3") #x740A0C41)
+    (check "enc/vld" (la-asm "vld $vr1, $r5, -16") #x2C3FC0A1)
+    (check "enc/vstelm.d" (la-asm "vstelm.d $vr1, $r5, 8, 1") #x311404A1)
+
+    ;; 3. Full 1,723-instruction encoder-to-decoder round-trip
     (let ((rt-ok 0))
       (dolist (i (isa-insn-list 'loongarch))
         (let* ((name (insn-name i))
@@ -54,6 +62,6 @@
           (if (= idx (insn-index i))
               (incf rt-ok)
               (check (format nil "rt/~A" name) idx (insn-index i)))))
-      (check "roundtrip-all" rt-ok 357)))
-  (format t "~A (357/357 LoongArch64 scalar encodings verified)~%" (if ok "PASS" "FAIL"))
+      (check "roundtrip-all" rt-ok 1723)))
+  (format t "~A (1723/1723 LoongArch64 encodings verified)~%" (if ok "PASS" "FAIL"))
   (unless ok (error "loongarch_enc failed")))

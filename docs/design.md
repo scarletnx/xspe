@@ -734,6 +734,7 @@ src/isa/sparc     SPARC v7/v8/v9 (sparcv8 32-bit, sparcv9 64-bit): encodings gen
 src/isa/loongarch Loongson LoongArch32 and LoongArch64 (la64, la32): all 1,723 encodings
                   generated from QEMU target/loongarch (tools/isagen/loongarch.lisp),
                   full scalar integer, bit-field, CRC32, LAM/LAMCAS/LLACQ atomics,
+                  the LSX (128-bit) and LASX (256-bit) vector extensions,
                   CSR/IOCSR and IEEE 754 single/double FPU semantics ([LAREF], [QEMU])
 src/isa/msp430    Texas Instruments 16-bit MSP430 / 20-bit MSP430X (msp430x, msp430): encodings
                   generated from GNU binutils (tools/isagen/msp430.lisp), constant generators,

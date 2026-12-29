@@ -15,7 +15,7 @@
            #:la-decode #:la-exec #:la-exec-index
            #:la-emit32 #:la-disasm #:la-disasm-all #:la-asm #:la-asm-all
            #:la-encodings #:la-encoding #:la-features #:la-args #:la-imms
-           #:la-model-encodings #:la-scalar-encodings
+           #:la-model-encodings #:la-scalar-encodings #:la-vector-encodings
            #:la-csr-read #:la-csr-write #:la-fcsr-read #:la-fcsr-write
            #:la-crc32 #:la-crcc32
            #:loongarch-la464-gcc #:loongarch-la664-gcc

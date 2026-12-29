@@ -15,7 +15,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun la-parse-reg-or-int (tok)
     "Parse a LoongArch register ($rN, rN, $zero, $ra, $sp, $a0..$a7, $t0..$t8,
-     $s0..$s8, $fp, $fN, fN, $fccN, $fcsrN) or integer literal."
+     $s0..$s8, $fp, $fN, fN, $vrN, $xrN, $fccN, $fcsrN) or integer literal."
     (let* ((s (string-downcase (string-trim '(#\Space #\Tab #\, #\$) tok)))
            (abi '(("zero" . 0) ("ra" . 1) ("tp" . 2) ("sp" . 3)
                   ("a0" . 4) ("a1" . 5) ("a2" . 6) ("a3" . 7)
@@ -32,6 +32,8 @@
          (parse-integer s :start 4))
         ((and (>= (length s) 4) (string= (subseq s 0 3) "fcc"))
          (parse-integer s :start 3))
+        ((and (>= (length s) 3) (member (subseq s 0 2) '("vr" "xr") :test #'string=))
+         (parse-integer s :start 2))
         ((and (>= (length s) 2) (or (char= (char s 0) #\r) (char= (char s 0) #\f))
               (digit-char-p (char s 1)))
          (parse-integer s :start 1))
