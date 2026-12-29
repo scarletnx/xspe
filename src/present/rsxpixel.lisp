@@ -571,6 +571,7 @@
           (cond ((= rc 0)
                  (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1) shown 1)
                  (setf (pr-frames *present*) *sw-frames*)
+                 (present-frame-shown)
                  (maybe-prof-present 0))
                 (t (when (= *rsxp-unflipped* 0)
                      (host-write-string "present: rsx: the display did not take a picture as it is, code ") (host-write-dec rc)

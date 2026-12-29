@@ -163,6 +163,7 @@
   (declare (type u32 w h))
   (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1))
   (setf (pr-frames *present*) *sw-frames*)
+  (present-frame-shown)
   (when (= *sw-screen* 1)
     (maybe-prof-phase-void 2 (maybe-prof-finish-void 3 (host-scr-show w h))))
   (maybe-prof-present 0)
