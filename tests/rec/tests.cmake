@@ -336,7 +336,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # chain after it, and the run's end when the code region was emptied meanwhile
 xspe_lower_run(rec_waitcode rec_waitcode NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/waitcode.lisp)
 xspe_lower_run(rec_waitcode_drop rec_waitcode NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/waitcode.lisp ARGS drop)
-set_tests_properties(rec_waitcode_drop PROPERTIES PASS_REGULAR_EXPRESSION
+set_tests_properties(rec_waitcode_drop PROPERTIES DEPENDS rec_waitcode PASS_REGULAR_EXPRESSION # one program, one file
     "trap:[ \n]+the[ \n]+recompiled[ \n]+code[ \n]+was[ \n]+dropped[ \n]+while[ \n]+its[ \n]+block[ \n]+waited")
 # The PS2's VU1 recompiled onto x86-64 (src/rec/vu.lisp, derived regmap) against its interpreter
 # (vudiff.lisp): random micro programs, the state, data memory and the cycles after each, in lockstep too; its
@@ -1807,7 +1807,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_lower_run(rec_link rec_link ${rec_lisp_build} ${rec_t}/link.lisp)
     # a block entered in another mode than its key's: the run ends, with both named
     xspe_lower_run(rec_link_mode rec_link NO_ECL ${rec_lisp_build} ${rec_t}/link.lisp ARGS mode)
-    set_tests_properties(rec_link_mode PROPERTIES PASS_REGULAR_EXPRESSION
+    set_tests_properties(rec_link_mode PROPERTIES DEPENDS rec_link PASS_REGULAR_EXPRESSION # one program, one file
         "rec:[ \n]+the[ \n]+block[ \n]+at[ \n]+00010000[ \n]+was[ \n]+made[ \n]+for[ \n]+mode[ \n]+00000000[ \n]+and[ \n]+entered[ \n]+in[ \n]+mode[ \n]+00000001")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
