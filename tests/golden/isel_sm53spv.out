@@ -1009,8 +1009,8 @@ mufu: 1 plans, verified 8/8
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
-dadd-r: 19 plans, verified 152/152
-:spv-float proofs: proved 246, unsupported 0, not proved 0
+dadd-r: 20 plans, verified 160/160
+:spv-float proofs: proved 247, unsupported 0, not proved 0
 :spv-float no plan: ffma-r mufu
 == :spv-float-flush
 fadd-r: 19 plans, verified 152/152
@@ -1027,8 +1027,8 @@ mufu: 1 plans, verified 8/8
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
-dadd-r: 19 plans, verified 152/152
-:spv-float-flush proofs: proved 227, unsupported 0, not proved 0
+dadd-r: 20 plans, verified 160/160
+:spv-float-flush proofs: proved 228, unsupported 0, not proved 0
 :spv-float-flush no plan: ffma-r mufu
 == :spv-float-any
 fadd-r: 33 plans, verified 264/264
@@ -1045,8 +1045,8 @@ mufu: 9 plans, verified 65/72
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
-dadd-r: 19 plans, verified 151/152
-:spv-float-any proofs: proved 120, unsupported 8, not proved 134
+dadd-r: 20 plans, verified 159/160
+:spv-float-any proofs: proved 120, unsupported 8, not proved 135
 :spv-float-any no plan:
 fadd-r's plan: proved
 fadd-r's plan with rm for rp: not proved

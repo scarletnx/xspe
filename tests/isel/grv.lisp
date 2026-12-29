@@ -49,7 +49,7 @@
     (dotimes (k *grv-n*) (grv-write-node k))
     (host-write-string "a full arena: ")
     (grv-reset)
-    (dotimes (k 70000) (grv "const" :imm k))
+    (dotimes (k (+ +grv-nodes+ 1024)) (grv "const" :imm k))
     (host-write-udec *grv-full*)
     (host-newline)))
 

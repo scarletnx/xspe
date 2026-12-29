@@ -345,11 +345,11 @@ txq-u: 1 plans, verified 1/1
 wave2 textures proofs: proved 0, unsupported 4, not proved 0
 wave2 textures no plan:
 == wide int pairs
-imad-wide-rr: 7 plans, verified 56/56
+imad-wide-rr: 8 plans, verified 64/64
 imad-wide-rc: 6 plans, verified 48/48
-imad-wide-ir: 6 plans, verified 48/48
-imad-wide-cr: 7 plans, verified 56/56
-imad-wide-ur: 7 plans, verified 56/56
+imad-wide-ir: 7 plans, verified 56/56
+imad-wide-cr: 8 plans, verified 64/64
+imad-wide-ur: 8 plans, verified 64/64
 imad-wide-ru: 6 plans, verified 48/48
 <src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
 <src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown

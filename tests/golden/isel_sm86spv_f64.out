@@ -1,10 +1,10 @@
-dadd-rr on :spv-float-flush: 13 plans, verified 104/104
-dadd-ur on :spv-float-flush: 13 plans, verified 104/104
+dadd-rr on :spv-float-flush: 14 plans, verified 112/112
+dadd-ur on :spv-float-flush: 14 plans, verified 112/112
 dadd-ru on :spv-float-flush: 12 plans, verified 96/96
-dmul-rr on :spv-float-flush: 13 plans, verified 104/104
+dmul-rr on :spv-float-flush: 14 plans, verified 112/112
 dmul-ur on :spv-float-flush: 12 plans, verified 96/96
-dfma-rr on :spv-float-flush-any: 22 plans, verified 176/176
-dfma-rr on :spv-float-flush-fma: 22 plans, verified 176/176
+dfma-rr on :spv-float-flush-any: 25 plans, verified 200/200
+dfma-rr on :spv-float-flush-fma: 25 plans, verified 200/200
 f2f64-rr (3<-2) verified 8/8
 f2f64-rr (2<-3) verified 8/8
 sm86spv-w2: ok=yes why=0 floats=1 cap-f64=yes
