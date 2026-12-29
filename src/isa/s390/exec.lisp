@@ -118,6 +118,10 @@
                (s390-amode cpu) ,def-am
                (s390-pc cpu) (s390-mask-addr cpu pc)
                (s390-npc cpu) (s390-mask-addr cpu pc))
+         ;; a problem program of ESA/390 or z/Architecture has the 16 FPRs, BFP and DFP: the control program has set
+         ;; the AFP-register-control bit of CR0 (state.lisp's AFP-ON)
+         ,@(when (member (s390-model-prop m :arch) '(:esa390 :zarch))
+             '((setf (aref (s390-cr cpu) 0) (logior (aref (s390-cr cpu) 0) (ash 1 18)))))
          0))))
 
 (defmacro define-s390-cpus ()

@@ -235,24 +235,6 @@
 
 ;;; ---- Operands, register checks and delivery --------------------------------
 
-(defun hfp-afp-p (cpu)
-  "the AFP-register control, CR0 bit 45 (LSB-0 bit 18), of ESA/390 and z/Architecture *(unverified)*"
-  (declare (type s390 cpu))
-  (= (bit-at (aref (s390-cr cpu) 0) 18) 1))
-
-;; R must name FPR 0, 2, 4 or 6, or for an extended operand 0 or 4; else a
-;; specification exception, which suppresses [S370POP] 9-2. ESA/390 and
-;; z/Architecture allow all 16 FPRs (pairs R, R+2 with R bit 1 zero) when
-;; the AFP-register control is one *(unverified)*.
-(defmacro hfp-reg (r)
-  `(feature-case
-     (:esa390 (when (/= (logand ,r (if (hfp-afp-p cpu) 0 9)) 0) (raise :specification)))
-     (t (when (/= (logand ,r 9) 0) (raise :specification)))))
-(defmacro hfp-xreg (r)
-  `(feature-case
-     (:esa390 (when (/= (logand ,r (if (hfp-afp-p cpu) 2 11)) 0) (raise :specification)))
-     (t (when (/= (logand ,r 11) 0) (raise :specification)))))
-
 ;; The sign, characteristic and fraction of a W-bit image V
 (defmacro hfp-s (w v) `(bit-at ,v ,(- w 1)))
 (defmacro hfp-c (w v) `(bit-field ,v ,(- w 8) 7))

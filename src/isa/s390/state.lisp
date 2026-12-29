@@ -35,6 +35,7 @@
 ;;;;   dxc     the data-exception code of the last data exception (real location 147, [ZPOP] 6-17)
 ;;;;   gsd, gssm, gsepla  the guarded storage: its designation, section mask and event parameter list's address
 ;;;;           ([ZPOP] 4-66 to 4-71)
+;;;;   fev     the data-exception code of the IEEE trap that the instruction under way has found, 0 none (bfp.lisp)
 
 (in-package :isa.s390)
 
@@ -79,7 +80,8 @@
   (dxc 0 :type (unsigned-byte 8))
   (gsd 0 :type (unsigned-byte 64))
   (gssm 0 :type (unsigned-byte 64))
-  (gsepla 0 :type (unsigned-byte 64)))
+  (gsepla 0 :type (unsigned-byte 64))
+  (fev 0 :type (unsigned-byte 8)))
 
 ;;; Program interruption codes (Principles of Operation, ch. 6) and control codes
 (defconstant +exc-none+ 0)
@@ -339,36 +341,3 @@
      (set-cc c)
      (when (and (= c 3) (/= (logand (s390-pm cpu) 8) 0))
        (raise :overflow))))
-
-;;; ---- IEEE BFP rounding-mode helper ----------------------------------------
-
-(defun s390-bfp-rm (cpu m3)
-  "Map S/390 BFP rounding modifier M3 (0=FPC, 1=RNA, 4=RNE, 5=RTZ, 6=RUP, 7=RDN) to core's code."
-  (declare (type s390 cpu) (type (unsigned-byte 4) m3))
-  (let ((eff (if (= m3 0)
-                 (case (logand (s390-fpc cpu) 7)
-                   (0 4) (1 5) (2 6) (3 7) (t 4))
-                 m3)))
-    (case eff
-      (4 0) ; RNE
-      (1 1) ; RNA
-      (5 2) ; RTZ
-      (6 3) ; RUP
-      (7 4) ; RDN
-      (t 0))))
-
-(defun s390-bfp-cc32 (bits)
-  (declare (type (unsigned-byte 32) bits))
-  (let ((exp (bit-field bits 23 8)) (frac (bit-field bits 0 23)) (sgn (bit-at bits 31)))
-    (cond ((and (= exp #xFF) (/= frac 0)) 3) ; NaN
-          ((and (= exp 0) (= frac 0)) 0)     ; zero
-          ((= sgn 1) 1)
-          (t 2))))
-
-(defun s390-bfp-cc64 (bits)
-  (declare (type (unsigned-byte 64) bits))
-  (let ((exp (bit-field bits 52 11)) (frac (bit-field bits 0 52)) (sgn (bit-at bits 63)))
-    (cond ((and (= exp #x7FF) (/= frac 0)) 3)
-          ((and (= exp 0) (= frac 0)) 0)
-          ((= sgn 1) 1)
-          (t 2))))
