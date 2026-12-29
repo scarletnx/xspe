@@ -122,6 +122,7 @@
                        (0 "no fragment program, reason ") (1 "the pixels that it writes are ") (2 "it writes memory that stays on the card, ")
                        (3 "the pixel that it writes is not its own, component ") (4 "a number that no float is, reason ")
                        (5 "more constants than there is room for, words ") (6 "the graph is full, nodes ")
+                       (8 "a constant of it keeps more numbers at once than there is room for, ")
                        (t "it reads more words and texels than there is room for, ")))
   (host-write-udec (case *sxf-why* (0 isel::*grx-why*) (3 *sxf-why-kind*) (t *sxf-why-value*)))
   (when (or (= *sxf-why* 0) (= *sxf-why* 4))
@@ -187,7 +188,10 @@
           (aref *rsxp-aparts* p) *sxf-aparts*)
     (setq *sx-no-room* 0 *rsxp-n* (max *rsxp-n* (+ p 1)))
     ;; the vertex program is made in the same graph: after the last word of this one was taken
-    (if (= (rsxr-ensure-vp 1) 0) 0 (+ p 1))))
+    (when (= (rsxr-ensure-vp 1) 0)
+      (setf (aref *rsxp-bytes* p) 0 (aref *rsxp-npatch* p) 0 (aref *rsxp-ncode* p) 0) ; the number and the room are free again
+      (return-from present-raster-module-place 0))
+    (+ p 1)))
 
 (defun present-raster-no-room-say ()
   "why PRESENT-RASTER-MODULE-PLACE found no room, once nothing is left to drop"
