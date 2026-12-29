@@ -8183,6 +8183,12 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
   of the ACM on Programming Languages* 5(POPL):1–29, 2021.
   doi:10.1145/3434304. E-graphs and saturation (docs/meta.md); the flat
   e-graph's rebuild and extraction (src/isel/fegcore.lisp).
+- **[SLEG25]** R. Schneider, M. Rossel, A. Shaikhha, A. Goens, T. Koehler,
+  M. Steuwer. Slotted E-Graphs: First-Class Support for (Bound) Variables
+  in E-Graphs. *Proceedings of the ACM on Programming Languages*
+  9(PLDI):1888–1910, June 2025. doi:10.1145/3729326. Build-time slotted
+  e-graph core with binders, slot renamings, and Schreier-Sims symmetry
+  groups (src/core/sleg.lisp, tests/core/sleg.lisp).
 - **[TATE09]** R. Tate, M. Stepp, Z. Tatlock, S. Lerner. Equality
   saturation: a new approach to optimization. *Proc. 36th ACM
   SIGPLAN-SIGACT Symposium on Principles of Programming Languages (POPL '09)*,

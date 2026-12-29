@@ -1,8 +1,9 @@
 ;;;; sleg.lisp - build-time slotted e-graph core with binders and symmetry groups (#6028).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Host Common Lisp build-time slotted e-graph engine after Rudi Schneider et al.,
-;;;; "Slotted E-Graphs: First-Class Support for (Bound) Variables in E-Graphs" (PLDI 2025).
+;;;; Host Common Lisp build-time slotted e-graph engine after [SLEG25]
+;;;; (Rudi Schneider et al., "Slotted E-Graphs: First-Class Support for
+;;;; (Bound) Variables in E-Graphs", PLDI 2025).
 ;;;;
 ;;;; Key invariants:
 ;;;;   - E-classes are parameterized by their sorted public slot set S (free variables of
@@ -43,7 +44,18 @@
             sleg-canonicalize-node sleg-add-node sleg-add-expr
             sleg-find sleg-find-id sleg-equiv-p sleg-union sleg-rebuild
             sleg-stats sleg-ematch sleg-ematch-at sleg-slot-free-in-p
-            sleg-subst sleg-apply-rule sleg-saturate sleg-extract))
+            sleg-subst sleg-apply-rule sleg-saturate sleg-extract
+            *sleg-error-tag*))
+
+  (defvar *sleg-error-tag* nil
+    "When non-nil, SLEG-FAIL throws (:sleg-error msg) to this CATCH tag instead of signaling ERROR.")
+
+  (defun sleg-fail (fmt &rest args)
+    "Signal an explicit error, or THROW (:sleg-error msg) when *SLEG-ERROR-TAG* is bound."
+    (let ((msg (apply #'format nil fmt args)))
+      (if *sleg-error-tag*
+          (throw *sleg-error-tag* (list :sleg-error msg))
+          (error "~A" msg))))
 
   ;;; ==========================================================================
   ;;; 1. Slot sets and bijective slot renamings
@@ -405,11 +417,14 @@
     (uf nil)             ; eql hash-table: cid -> sleg-app
     (classes nil)        ; eql hash-table: cid -> sleg-class
     (hashcons nil)       ; equal hash-table: shape -> leader-cid
-    (dirty nil)          ; eql hash-table: cid -> t
+    (dirty nil)          ; eql hash-table: cid -> t (parents need repair)
+    (self-repair nil)    ; eql hash-table: cid -> t (class itself needs repair)
     (free-slots nil)     ; equal hash-table: symbol -> slot integer
     (slot-names nil)     ; eql hash-table: slot integer -> symbol
     (max-sym-enum 4096)  ; upper bound on child-symmetry cartesian enumeration during canonicalization
-    (max-group-enum 256)) ; upper bound on per-class symmetry enumeration during e-matching
+    (max-group-enum 256) ; upper bound on per-class symmetry enumeration during e-matching
+    (canon-truncations 0)  ; count of canonicalizations that exceeded max-sym-enum
+    (ematch-truncations 0)) ; count of e-match class enumerations that exceeded max-group-enum
 
   (defun make-sleg (&key (max-sym-enum 4096) (max-group-enum 256))
     "Create an empty build-time slotted e-graph."
@@ -420,10 +435,13 @@
      :classes (make-hash-table :test 'eql)
      :hashcons (make-hash-table :test 'equal)
      :dirty (make-hash-table :test 'eql)
+     :self-repair (make-hash-table :test 'eql)
      :free-slots (make-hash-table :test 'equal)
      :slot-names (make-hash-table :test 'eql)
      :max-sym-enum max-sym-enum
-     :max-group-enum max-group-enum))
+     :max-group-enum max-group-enum
+     :canon-truncations 0
+     :ematch-truncations 0))
 
   (defun sleg-fresh-slot (eg)
     "Allocate a fresh integer slot ID in EG."
@@ -739,15 +757,19 @@
         (labels ((consider (cur-args)
                    (multiple-value-bind (sh ren) (sleg-alpha-canon op cur-args bound)
                      (cond ((null best-shape)
-                            (setq best-shape sh best-ren ren extra-rens nil))
+                            (setq best-shape sh best-ren ren extra-rens nil)
+                            :better)
                            (t
                             (let ((cmp (sleg-node-cmp sh best-shape)))
                               (cond ((< cmp 0)
-                                     (setq best-shape sh best-ren ren extra-rens nil))
+                                     (setq best-shape sh best-ren ren extra-rens nil)
+                                     :better)
                                     ((= cmp 0)
                                      (unless (or (equal ren best-ren)
                                                  (member ren extra-rens :test #'equal))
-                                       (push ren extra-rens))))))))))
+                                       (push ren extra-rens))
+                                     :equal)
+                                    (t :worse))))))))
           (if (<= prod max-enum)
               ;; Exact brute-force over the full product of child symmetry groups
               (let ((child-elems (mapcar (lambda (sc)
@@ -769,22 +791,31 @@
                                          (list :app cid (sleg-map-compose base-m g)))
                                    (dfs (cdr rem)))))))
                   (dfs child-elems)))
-              ;; Bounded coordinate sweep when product exceeds max-sym-enum
-              (let ((budget max-enum))
-                (consider (coerce arg-vec 'list))
-                (decf budget)
-                (dolist (sc sym-children)
-                  (when (<= budget 0) (return))
-                  (let* ((pos (first sc))
-                         (cid (sleg-class-id (second sc)))
-                         (base-m (third sc))
-                         (elems (sleg-group-elements (sleg-class-group (second sc)) budget)))
-                    (dolist (g elems)
-                      (when (<= budget 0) (return))
-                      (setf (svref arg-vec pos) (list :app cid (sleg-map-compose base-m g)))
-                      (consider (coerce arg-vec 'list))
-                      (decf budget))
-                    (setf (svref arg-vec pos) (list :app cid base-m)))))))
+              ;; Bounded coordinate descent retaining winning permutations per child
+              (progn
+                (incf (sleg-canon-truncations eg))
+                (let ((budget max-enum))
+                  (consider (coerce arg-vec 'list))
+                  (decf budget)
+                  (loop while (> budget 0) do
+                    (let ((pass-improved nil))
+                      (dolist (sc sym-children)
+                        (when (<= budget 0) (return))
+                        (let* ((pos (first sc))
+                               (cid (sleg-class-id (second sc)))
+                               (base-m (third sc))
+                               (best-arg (svref arg-vec pos))
+                               (elems (sleg-group-elements (sleg-class-group (second sc)) budget)))
+                          (dolist (g elems)
+                            (when (<= budget 0) (return))
+                            (let ((cand (list :app cid (sleg-map-compose base-m g))))
+                              (setf (svref arg-vec pos) cand)
+                              (when (eq (consider (coerce arg-vec 'list)) :better)
+                                (setq best-arg cand
+                                      pass-improved t))
+                              (decf budget)))
+                          (setf (svref arg-vec pos) best-arg)))
+                      (unless pass-improved (return))))))))
         (values best-shape best-ren (nreverse extra-rens)))))
 
   ;;; ==========================================================================
@@ -793,6 +824,9 @@
 
   (defun sleg-mark-dirty (eg cid)
     (setf (gethash cid (sleg-dirty eg)) t))
+
+  (defun sleg-mark-self-repair (eg cid)
+    (setf (gethash cid (sleg-self-repair eg)) t))
 
   (defun sleg-register-parents (eg parent-cid shape)
     "Record PARENT-CID as a parent of every child leader referenced by SHAPE."
@@ -923,7 +957,8 @@
                      ;; Move e-nodes from c2 into c1, transporting renamings across bridge^-1
                      (let ((n1 (sleg-class-nodes c1))
                            (n2 (sleg-class-nodes c2))
-                           (hc (sleg-hashcons eg)))
+                           (hc (sleg-hashcons eg))
+                           (moved (> (hash-table-count (sleg-class-nodes c2)) 0)))
                        (maphash
                         (lambda (sh ren2)
                           ;; Transport ren2 : slots(sh) -> im(ren2) supseteq s2 into c1's slots
@@ -944,7 +979,9 @@
                                     (setf (gethash sh n1) ren1
                                           (gethash sh hc) id1))))))
                         n2)
-                       (clrhash n2))
+                       (clrhash n2)
+                       (when moved
+                         (sleg-mark-self-repair eg id1)))
                      ;; Merge parent sets
                      (let ((p1 (sleg-class-parents c1))
                            (p2 (sleg-class-parents c2)))
@@ -963,6 +1000,7 @@
   (defun sleg-repair-class (eg pid)
     "Repair all e-node shapes in leader class PID after child updates."
     (unless (sleg-leader-p eg pid)
+      (sleg-mark-self-repair eg (sleg-find-id eg pid))
       (return-from sleg-repair-class nil))
     (let* ((cls (gethash pid (sleg-classes eg)))
            (nodes (sleg-class-nodes cls))
@@ -970,8 +1008,10 @@
            (snapshot nil))
       (maphash (lambda (sh ren) (push (cons sh ren) snapshot)) nodes)
       (dolist (entry snapshot)
-        ;; Stop if a prior collision in this loop merged PID into another leader
+        ;; Stop if a prior collision in this loop merged PID into another leader;
+        ;; schedule the absorbing leader for self-repair so moved nodes are repaired.
         (unless (sleg-leader-p eg pid)
+          (sleg-mark-self-repair eg (sleg-find-id eg pid))
           (return-from sleg-repair-class nil))
         (let* ((old-sh (car entry))
                (old-ren (cdr entry)))
@@ -1041,41 +1081,48 @@
 
   (defun sleg-rebuild (eg)
     "Restore congruence, slot-shrinking, and symmetry invariants to a fixed point."
-    (loop while (> (hash-table-count (sleg-dirty eg)) 0) do
+    (loop while (or (> (hash-table-count (sleg-dirty eg)) 0)
+                    (> (hash-table-count (sleg-self-repair eg)) 0)) do
       (let ((batch nil)
-            (parent-set (make-hash-table :test 'eql)))
+            (repair-set (make-hash-table :test 'eql)))
         (maphash (lambda (cid v)
                    (declare (ignore v))
                    (push cid batch))
                  (sleg-dirty eg))
         (clrhash (sleg-dirty eg))
+        (maphash (lambda (cid v)
+                   (declare (ignore v))
+                   (setf (gethash (sleg-find-id eg cid) repair-set) t))
+                 (sleg-self-repair eg))
+        (clrhash (sleg-self-repair eg))
         (dolist (cid batch)
           (let* ((lead (sleg-find-id eg cid))
                  (cls (gethash lead (sleg-classes eg))))
             ;; Collect all parents of lead (and original cid if distinct)
             (maphash (lambda (pid v)
                        (declare (ignore v))
-                       (setf (gethash (sleg-find-id eg pid) parent-set) t))
+                       (setf (gethash (sleg-find-id eg pid) repair-set) t))
                      (sleg-class-parents cls))
             (when (/= lead cid)
               (let ((old-cls (gethash cid (sleg-classes eg))))
                 (when old-cls
                   (maphash (lambda (pid v)
                              (declare (ignore v))
-                             (setf (gethash (sleg-find-id eg pid) parent-set) t))
+                             (setf (gethash (sleg-find-id eg pid) repair-set) t))
                            (sleg-class-parents old-cls)))))))
         (let ((parents nil))
           (maphash (lambda (pid v)
                      (declare (ignore v))
                      (push pid parents))
-                   parent-set)
+                   repair-set)
           (setq parents (sort parents #'<))
           (dolist (pid parents)
             (sleg-repair-class eg pid)))))
     eg)
 
   (defun sleg-stats (eg)
-    "Return summary plist (:leaders L :classes C :nodes N :max-group-order G)."
+    "Return summary plist (:leaders L :classes C :nodes N :max-group-order G
+     :canon-truncations CT :ematch-truncations ET)."
     (let ((leaders 0)
           (total-classes (hash-table-count (sleg-classes eg)))
           (nodes 0)
@@ -1090,7 +1137,9 @@
       (list :leaders leaders
             :classes total-classes
             :nodes nodes
-            :max-group-order max-ord)))
+            :max-group-order max-ord
+            :canon-truncations (sleg-canon-truncations eg)
+            :ematch-truncations (sleg-ematch-truncations eg))))
 
   ;;; ==========================================================================
   ;;; 6. S-expression front-end (sleg-add-expr)
@@ -1241,7 +1290,7 @@
               (list :node 'theta (list (sleg-compile-pattern (second b))
                                        (list :pbind (first b))
                                        (sleg-compile-pattern (second args))))))
-           ((consp head)
+           ((or (consp head) (sleg-pvar-p head) (sleg-pslot-p head))
             (let ((cur (sleg-compile-pattern head)))
               (dolist (a args cur)
                 (setq cur (list :node 'app (list cur (sleg-compile-pattern a)))))))
@@ -1317,13 +1366,20 @@
                 (cid (sleg-app-id norm))
                 (m (sleg-app-map norm))
                 (cls (gethash cid (sleg-classes eg)))
-                (sym-elems (sleg-group-elements (sleg-class-group cls)
-                                                (sleg-max-group-enum eg)))
+                (grp (sleg-class-group cls))
+                (max-ge (sleg-max-group-enum eg))
+                (sym-elems nil)
+                (sym-ready nil)
                 (results nil))
            (maphash
             (lambda (shape ren-c)
               (when (and (sleg-ops-match-p (car shape) pat-op)
                          (= (length (cdr shape)) pat-arity))
+                (unless sym-ready
+                  (setq sym-ready t)
+                  (when (and max-ge (> (sleg-group-order grp) max-ge))
+                    (incf (sleg-ematch-truncations eg)))
+                  (setq sym-elems (sleg-group-elements grp max-ge)))
                 (dolist (g sym-elems)
                   (let* ((mg (sleg-map-compose m g))
                          (unpacked (sleg-unpack-node-for-match eg shape ren-c cls mg))
@@ -1466,8 +1522,12 @@
                              (progn (setq ready nil) (return))))))
                    (when ready
                      (let* ((c (funcall cost-fn (car shape) (cdr shape) (nreverse child-costs)))
-                            (old (gethash cid costs)))
-                       (when (or (null old) (< c old))
+                            (old (gethash cid costs))
+                            (old-pair (gethash cid best)))
+                       (when (or (null old)
+                                 (< c old)
+                                 (and (= c old)
+                                      (< (sleg-node-cmp shape (car old-pair)) 0)))
                          (setf (gethash cid costs) c
                                (gethash cid best) (cons shape ren))
                          (setq improved t))))))
@@ -1499,7 +1559,12 @@
       ;; General case: acyclic minimum-cost guided capture-avoiding substitution
       (multiple-value-bind (costs best) (sleg-compute-costs eg)
         (declare (ignore costs))
-        (let ((memo (make-hash-table :test 'equal)))
+        (let* ((v0-cls (gethash (sleg-app-id v0) (sleg-classes eg)))
+               (v0-slot (when (and v0-cls
+                                   (sleg-class-is-var-p v0-cls)
+                                   (= (length (sleg-app-map v0)) 1))
+                          (cdar (sleg-app-map v0))))
+               (memo (make-hash-table :test 'equal)))
           (labels ((rec (cur)
                      (let* ((c (sleg-find eg cur))
                             (cid (sleg-app-id c))
@@ -1513,36 +1578,49 @@
                            (when (sleg-class-is-var-p cls)
                              (setf (gethash key memo) v0)
                              (return-from rec v0))
-                           (let* ((pair (gethash cid best))
-                                  (shape (car pair))
-                                  (ren (cdr pair))
-                                  ;; Unpacking allocates fresh slots for all binders & redundant slots,
-                                  ;; guaranteeing zero variable capture of slots(v0) or slot!
-                                  (unpacked (sleg-unpack-node-for-match eg shape ren cls cm))
-                                  (new-args
-                                   (mapcar (lambda (arg)
-                                             (case (car arg)
-                                               (:app (sleg-app->arg
-                                                      (rec (make-sleg-app (second arg) (third arg)))))
-                                               (t arg)))
-                                           (cdr unpacked)))
-                                  (res (sleg-add-node eg (cons (car unpacked) new-args))))
-                             (setf (gethash key memo) res)
-                             res))))))
+                           (let ((pair (gethash cid best)))
+                             (unless pair
+                               (sleg-fail "sleg-subst: cannot substitute into purely cyclic e-class ~D" cid))
+                             (let* ((shape (car pair))
+                                    (ren (cdr pair))
+                                    ;; Unpacking allocates fresh slots for all binders & redundant slots,
+                                    ;; guaranteeing zero variable capture of slots(v0) or slot!
+                                    (unpacked (sleg-unpack-node-for-match eg shape ren cls cm))
+                                    (new-args
+                                     (mapcar (lambda (arg)
+                                               (case (car arg)
+                                                 (:app (sleg-app->arg
+                                                        (rec (make-sleg-app (second arg) (third arg)))))
+                                                 (:slot (if (= (second arg) slot)
+                                                            (if v0-slot
+                                                                (list :slot v0-slot)
+                                                                (sleg-fail "sleg-subst: cannot substitute non-variable ~S into direct slot arg of ~S"
+                                                                           v0 unpacked))
+                                                            arg))
+                                                 (t arg)))
+                                             (cdr unpacked)))
+                                    (res (sleg-add-node eg (cons (car unpacked) new-args))))
+                               (setf (gethash key memo) res)
+                               res)))))))
             (rec b0))))))
 
   (defparameter *sleg-binder-names*
     '(x y z u v w a b c d e f g h i j k l m n p q r s t0))
 
+  (defun sleg-name-used-p (name used-names)
+    (let ((s (if (symbolp name) (symbol-name name) name)))
+      (not (null (member s used-names :test #'string= :key #'symbol-name)))))
+
   (defun sleg-pick-fresh-name (used-names)
-    "Pick a clean readable symbol not present in USED-NAMES."
+    "Pick a clean readable symbol in *PACKAGE* whose name is not in USED-NAMES."
     (dolist (sym *sleg-binder-names*)
-      (unless (member sym used-names :test #'eq)
-        (return-from sleg-pick-fresh-name sym)))
+      (let ((nm (symbol-name sym)))
+        (unless (sleg-name-used-p nm used-names)
+          (return-from sleg-pick-fresh-name (intern nm *package*)))))
     (loop for i from 0 do
-      (let ((sym (intern (format nil "V~D" i) *package*)))
-        (unless (member sym used-names :test #'eq)
-          (return-from sleg-pick-fresh-name sym)))))
+      (let ((nm (format nil "V~D" i)))
+        (unless (sleg-name-used-p nm used-names)
+          (return-from sleg-pick-fresh-name (intern nm *package*))))))
 
   (defun sleg-extract (eg root-app &key (cost-fn #'sleg-default-cost))
     "Extract minimum-cost alpha-normal Lisp S-expression for ROOT-APP.
@@ -1551,13 +1629,15 @@
            (root-id (sleg-app-id root))
            (root-m (sleg-app-map root)))
       (multiple-value-bind (costs best) (sleg-compute-costs eg cost-fn)
+        (unless (gethash root-id best)
+          (sleg-fail "sleg-extract: e-class ~D has no finite acyclic term" root-id))
         (let ((slot->name nil)
               (used-names nil))
           ;; Bind free slots of root-app to their recorded original names (or fresh names)
           (dolist (p root-m)
             (let* ((s (cdr p))
                    (orig (gethash s (sleg-slot-names eg)))
-                   (nm (if (and orig (not (member orig used-names :test #'eq)))
+                   (nm (if (and orig (not (sleg-name-used-p orig used-names)))
                            orig
                            (sleg-pick-fresh-name used-names))))
               (push (cons s nm) slot->name)
@@ -1567,53 +1647,55 @@
                             (cid (sleg-app-id a))
                             (m (sleg-app-map a))
                             (cls (gethash cid (sleg-classes eg)))
-                            (pair (gethash cid best))
-                            (shape (car pair))
-                            (ren (cdr pair))
-                            (unpacked (sleg-unpack-node-for-match eg shape ren cls m))
-                            (op (car unpacked))
-                            (args (cdr unpacked))
-                            (cur-env env)
-                            (cur-used used))
-                       ;; Ensure every binder and any redundant slot gets a fresh non-capturing name
-                       (labels ((ensure-slot-name (s)
-                                  (let ((hit (assoc s cur-env :test #'eql)))
-                                    (if hit
-                                        (cdr hit)
-                                        (let ((nm (sleg-pick-fresh-name cur-used)))
-                                          (push (cons s nm) cur-env)
-                                          (push nm cur-used)
-                                          nm)))))
-                         (dolist (arg args)
-                           (when (eq (car arg) :bind)
-                             (ensure-slot-name (second arg))))
-                         (cond
-                           ((sleg-ops-match-p op 'var)
-                            (ensure-slot-name (second (first args))))
-                           ((sleg-ops-match-p op 'const)
-                            (second (first args)))
-                           ((sleg-ops-match-p op 'lam)
-                            (let ((bname (ensure-slot-name (second (first args))))
-                                  (body (rec (sleg-arg->app (second args)) cur-env cur-used)))
-                              (list 'lam bname body)))
-                           ((sleg-ops-match-p op 'let)
-                            (let ((rhs (rec (sleg-arg->app (first args)) env used))
-                                  (bname (ensure-slot-name (second (second args))))
-                                  (body (rec (sleg-arg->app (third args)) cur-env cur-used)))
-                              (list 'let (list bname rhs) body)))
-                           ((sleg-ops-match-p op 'theta)
-                            (let ((init (rec (sleg-arg->app (first args)) env used))
-                                  (bname (ensure-slot-name (second (second args))))
-                                  (body (rec (sleg-arg->app (third args)) cur-env cur-used)))
-                              (list 'theta (list bname init) body)))
-                           (t
-                            (cons op (mapcar (lambda (arg)
-                                               (case (car arg)
-                                                 (:app (rec (sleg-arg->app arg) cur-env cur-used))
-                                                 (:slot (ensure-slot-name (second arg)))
-                                                 (:const (second arg))
-                                                 (t arg)))
-                                             args))))))))
+                            (pair (gethash cid best)))
+                       (unless pair
+                         (sleg-fail "sleg-extract: e-class ~D has no finite acyclic term" cid))
+                       (let* ((shape (car pair))
+                              (ren (cdr pair))
+                              (unpacked (sleg-unpack-node-for-match eg shape ren cls m))
+                              (op (car unpacked))
+                              (args (cdr unpacked))
+                              (cur-env env)
+                              (cur-used used))
+                         ;; Ensure every binder and any redundant slot gets a fresh non-capturing name
+                         (labels ((ensure-slot-name (s)
+                                    (let ((hit (assoc s cur-env :test #'eql)))
+                                      (if hit
+                                          (cdr hit)
+                                          (let ((nm (sleg-pick-fresh-name cur-used)))
+                                            (push (cons s nm) cur-env)
+                                            (push nm cur-used)
+                                            nm)))))
+                           (dolist (arg args)
+                             (when (eq (car arg) :bind)
+                               (ensure-slot-name (second arg))))
+                           (cond
+                             ((sleg-ops-match-p op 'var)
+                              (ensure-slot-name (second (first args))))
+                             ((sleg-ops-match-p op 'const)
+                              (second (first args)))
+                             ((sleg-ops-match-p op 'lam)
+                              (let ((bname (ensure-slot-name (second (first args))))
+                                    (body (rec (sleg-arg->app (second args)) cur-env cur-used)))
+                                (list 'lam bname body)))
+                             ((sleg-ops-match-p op 'let)
+                              (let ((rhs (rec (sleg-arg->app (first args)) env used))
+                                    (bname (ensure-slot-name (second (second args))))
+                                    (body (rec (sleg-arg->app (third args)) cur-env cur-used)))
+                                (list 'let (list bname rhs) body)))
+                             ((sleg-ops-match-p op 'theta)
+                              (let ((init (rec (sleg-arg->app (first args)) env used))
+                                    (bname (ensure-slot-name (second (second args))))
+                                    (body (rec (sleg-arg->app (third args)) cur-env cur-used)))
+                                (list 'theta (list bname init) body)))
+                             (t
+                              (cons op (mapcar (lambda (arg)
+                                                 (case (car arg)
+                                                   (:app (rec (sleg-arg->app arg) cur-env cur-used))
+                                                   (:slot (ensure-slot-name (second arg)))
+                                                   (:const (second arg))
+                                                   (t arg)))
+                                               args)))))))))
             (values (rec root slot->name used-names)
                     (gethash root-id costs)))))))
 
@@ -1672,24 +1754,68 @@
                    (t (error "sleg-instantiate-rhs: unsupported pattern node ~S" p)))))
         (inst cpat))))
 
+  (defun sleg-rhs-free-slots (eg cpat subst slot-map)
+    "Compute sorted existing e-graph public slots occurring free in compiled RHS CPAT
+     under SUBST and SLOT-MAP without mutating EG."
+    (labels ((rec (p)
+               (case (car p)
+                 (:pvar
+                  (let ((hit (assoc (second p) subst :test #'eq)))
+                    (unless hit
+                      (error "sleg-rhs-free-slots: unbound pattern variable ~S" (second p)))
+                    (sleg-app-slots eg (cdr hit))))
+                 (:pconst nil)
+                 (:pslot
+                  (let ((hit (assoc (second p) slot-map :test #'eq)))
+                    (if hit (list (cdr hit)) nil)))
+                 (:pbind nil)
+                 (:subst
+                  (let* ((body-free (rec (second p)))
+                         (hit (assoc (third p) slot-map :test #'eq)))
+                    (if (and hit (member (cdr hit) body-free :test #'eql))
+                        (sleg-sort-slots
+                         (append (sleg-slot-set-diff body-free (list (cdr hit)))
+                                 (rec (fourth p))))
+                        body-free)))
+                 (:node
+                  (let ((bound nil)
+                        (used nil))
+                    (dolist (a (third p))
+                      (if (eq (car a) :pbind)
+                          (let ((hit (assoc (second a) slot-map :test #'eq)))
+                            (when hit (push (cdr hit) bound)))
+                          (dolist (s (rec a))
+                            (push s used))))
+                    (sleg-slot-set-diff (sleg-sort-slots used)
+                                        (sleg-sort-slots bound))))
+                 (t (error "sleg-rhs-free-slots: unsupported pattern node ~S" p)))))
+      (rec cpat)))
+
+  (defun sleg-rhs-escapes-p (eg rhs-c match)
+    "True iff any LHS-bound slot in MATCH would escape free in compiled RHS RHS-C."
+    (let ((b-slots (sleg-match-bound-slots match)))
+      (when b-slots
+        (let ((rhs-slots (sleg-rhs-free-slots eg rhs-c
+                                              (sleg-match-subst match)
+                                              (sleg-match-slot-map match))))
+          (some (lambda (bs) (member bs rhs-slots :test #'eql)) b-slots)))))
+
   (defun sleg-apply-rule (eg rule &key (rebuild t))
     "Apply RULE across EG. Returns number of changes (unions/shrinks/symmetry growths).
-     Rejects any match where an LHS-bound slot would escape free in the RHS."
+     Rejects any match where an LHS-bound slot would escape free in the RHS without
+     instantiating or polluting EG."
     (let* ((matches (sleg-ematch eg (sleg-rule-lhs-compiled rule)))
            (when-fn (sleg-rule-when rule))
            (rhs-c (sleg-rule-rhs-compiled rule))
            (changes 0))
       (dolist (m matches)
-        (when (or (null when-fn) (funcall when-fn eg m))
-          (let* ((rhs-app (sleg-instantiate-rhs eg rhs-c
-                                                (sleg-match-subst m)
-                                                (sleg-match-slot-map m)))
-                 (rhs-slots (sleg-app-slots eg rhs-app))
-                 (escaped (some (lambda (bs) (member bs rhs-slots :test #'eql))
-                                (sleg-match-bound-slots m))))
-            (unless escaped
-              (when (sleg-union eg (sleg-match-root m) rhs-app)
-                (incf changes))))))
+        (when (and (or (null when-fn) (funcall when-fn eg m))
+                   (not (sleg-rhs-escapes-p eg rhs-c m)))
+          (let ((rhs-app (sleg-instantiate-rhs eg rhs-c
+                                               (sleg-match-subst m)
+                                               (sleg-match-slot-map m))))
+            (when (sleg-union eg (sleg-match-root m) rhs-app)
+              (incf changes)))))
       (when (and rebuild (> changes 0))
         (sleg-rebuild eg))
       changes))
@@ -1716,15 +1842,13 @@
               (return))
             (let* ((rule (car item))
                    (m (cdr item))
-                   (rhs-app (sleg-instantiate-rhs eg (sleg-rule-rhs-compiled rule)
-                                                  (sleg-match-subst m)
-                                                  (sleg-match-slot-map m)))
-                   (rhs-slots (sleg-app-slots eg rhs-app))
-                   (escaped (some (lambda (bs) (member bs rhs-slots :test #'eql))
-                                  (sleg-match-bound-slots m))))
-              (unless escaped
-                (when (sleg-union eg (sleg-match-root m) rhs-app)
-                  (incf changes)))))
+                   (rhs-c (sleg-rule-rhs-compiled rule)))
+              (unless (sleg-rhs-escapes-p eg rhs-c m)
+                (let ((rhs-app (sleg-instantiate-rhs eg rhs-c
+                                                     (sleg-match-subst m)
+                                                     (sleg-match-slot-map m))))
+                  (when (sleg-union eg (sleg-match-root m) rhs-app)
+                    (incf changes))))))
           (sleg-rebuild eg)
           (when (= changes 0)
             (setq saturated t)

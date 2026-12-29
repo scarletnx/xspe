@@ -1,5 +1,7 @@
-;;;; sleg.lisp - unit tests for src/core/sleg.lisp (build-time slotted e-graph core, #6028).
+;;;; sleg.lisp - unit tests for src/core/sleg.lisp (build-time slotted e-graph core, [SLEG25], #6028).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(defpackage :sleg-test-pkg (:use :cl))
 
 (in-package :core)
 
@@ -65,7 +67,7 @@
         (check "beta-extract-roundtrip"
                (sleg-equiv-p eg term (sleg-add-expr eg ext)) ext)))
 
-    ;; Explicit let-based capture-avoiding substitution rules (Schneider et al. Listing 1)
+    ;; Explicit let-based capture-avoiding substitution rules ([SLEG25] Listing 1)
     (let* ((eg (make-sleg))
            (term (sleg-add-expr eg '((lam x (lam y (add x y))) y)))
            (rules
@@ -151,6 +153,44 @@
                            '(sum3 q r p) '(sum3 r p q) '(sum3 r q p))))
           (check "s3-all-6-perms-equiv"
                  (every (lambda (e) (sleg-equiv-p eg pqr (sleg-add-expr eg e))) perms)))))
+
+    ;; Schreier-Sims S_4 generation (4 slots): transposition (0 1) + 4-cycle (0 1 2 3) => order 24
+    (let* ((eg (make-sleg))
+           (abcd (sleg-add-expr eg '(sum4 a b c d)))
+           (bacd (sleg-add-expr eg '(sum4 b a c d)))
+           (bcda (sleg-add-expr eg '(sum4 b c d a))))
+      (sleg-union eg abcd bacd)
+      (sleg-union eg abcd bcda)
+      (sleg-rebuild eg)
+      (let* ((cls (sleg-class-of eg abcd))
+             (grp (sleg-class-group cls))
+             (elems (sleg-group-elements grp)))
+        (check "s4-group-order-24" (= (sleg-group-order grp) 24) (sleg-group-order grp))
+        (check "s4-elements-count-24" (= (length elems) 24) (length elems))
+        (check "s4-single-node" (= (hash-table-count (sleg-class-nodes cls)) 1))
+        (let ((pqrs (sleg-add-expr eg '(sum4 p q r s)))
+              (samples (list '(sum4 p q r s) '(sum4 s r q p) '(sum4 r p s q)
+                             '(sum4 q s p r) '(sum4 s q r p) '(sum4 p s q r))))
+          (check "s4-perms-equiv"
+                 (every (lambda (e) (sleg-equiv-p eg pqrs (sleg-add-expr eg e))) samples)))))
+
+    ;; Schreier-Sims D_4 generation (4 slots): 4-cycle + reflection => order 8 (strict subgroup of S_4)
+    (let* ((eg (make-sleg))
+           (abcd (sleg-add-expr eg '(quad a b c d)))
+           (bcda (sleg-add-expr eg '(quad b c d a)))
+           (dcba (sleg-add-expr eg '(quad d c b a))))
+      (sleg-union eg abcd bcda)
+      (sleg-union eg abcd dcba)
+      (sleg-rebuild eg)
+      (let* ((cls (sleg-class-of eg abcd))
+             (grp (sleg-class-group cls)))
+        (check "d4-group-order-8" (= (sleg-group-order grp) 8) (sleg-group-order grp))
+        (check "d4-single-node" (= (hash-table-count (sleg-class-nodes cls)) 1))
+        (let ((pqrs (sleg-add-expr eg '(quad p q r s))))
+          (check "d4-rot180-equiv" (sleg-equiv-p eg pqrs (sleg-add-expr eg '(quad r s p q))))
+          (check "d4-flip-equiv" (sleg-equiv-p eg pqrs (sleg-add-expr eg '(quad q p s r))))
+          (check "d4-odd-transp-not-equiv"
+                 (not (sleg-equiv-p eg pqrs (sleg-add-expr eg '(quad q p r s))))))))
     (format t "symmetry: ok~%")
 
     ;; ========================================================================
@@ -292,6 +332,262 @@
                                       (reduce #'+ ccs :initial-value 0))))
         (check "cost-prefers-mul" (and (equal e-mul '(mul x 2)) (= c-mul 3)) (list e-mul c-mul))))
     (format t "extract-cost: ok~%")
+
+    ;; ========================================================================
+    ;; 7. Congruence closure when repair merges into an already-repaired leader
+    ;; ========================================================================
+    ;; 7a. Counterexample: Q (3 nodes) < P (2 nodes) < R (1 node); union X = Y
+    (let* ((eg (make-sleg))
+           (y (sleg-add-expr eg '(ky)))
+           (x (sleg-add-expr eg '(kx)))
+           (w (sleg-add-expr eg '(kw)))
+           (fy (sleg-add-expr eg '(f (ky))))
+           (h1w (sleg-add-expr eg '(h1 (kw))))
+           (h2w (sleg-add-expr eg '(h2 (kw))))
+           (fx (sleg-add-expr eg '(f (kx))))
+           (gx (sleg-add-expr eg '(g (kx))))
+           (gy (sleg-add-expr eg '(g (ky)))))
+      (declare (ignore w))
+      ;; Build Q = {(f Y), (h1 W), (h2 W)}, P = {(f X), (g X)}, R = {(g Y)}
+      (sleg-union eg fy h1w)
+      (sleg-union eg fy h2w)
+      (sleg-union eg fx gx)
+      (sleg-rebuild eg)
+      (check "merge-repair-321-distinct-before" (not (sleg-equiv-p eg fy gy)))
+      ;; Union X = Y (making Y the leader) and rebuild -> P merges into Q, Q must self-repair (g X)
+      (sleg-union eg y x)
+      (sleg-rebuild eg)
+      (check "merge-repair-321-equiv" (sleg-equiv-p eg fy gy)))
+
+    ;; 7b. Hash-order-independent counterexample: Q (3 nodes) and R (3 nodes) both < P (2 nodes)
+    (let* ((eg (make-sleg))
+           (y (sleg-add-expr eg '(ky)))
+           (x (sleg-add-expr eg '(kx)))
+           (fy (sleg-add-expr eg '(f (ky))))
+           (h1w (sleg-add-expr eg '(h1 (kw))))
+           (h2w (sleg-add-expr eg '(h2 (kw))))
+           (gy (sleg-add-expr eg '(g (ky))))
+           (k1w (sleg-add-expr eg '(k1 (kw))))
+           (k2w (sleg-add-expr eg '(k2 (kw))))
+           (fx (sleg-add-expr eg '(f (kx))))
+           (gx (sleg-add-expr eg '(g (kx)))))
+      (sleg-union eg fy h1w)
+      (sleg-union eg fy h2w)
+      (sleg-union eg gy k1w)
+      (sleg-union eg gy k2w)
+      (sleg-union eg fx gx)
+      (sleg-rebuild eg)
+      (check "merge-repair-332-distinct-before" (not (sleg-equiv-p eg fy gy)))
+      (sleg-union eg y x)
+      (sleg-rebuild eg)
+      (check "merge-repair-332-equiv" (sleg-equiv-p eg fy gy))
+      ;; Verify no leader class retains any non-leader child id in its node shapes
+      (let ((stale nil))
+        (maphash (lambda (cid cls)
+                   (when (sleg-leader-p eg cid)
+                     (maphash (lambda (sh ren)
+                                (declare (ignore ren))
+                                (dolist (arg (cdr sh))
+                                  (when (and (eq (car arg) :app)
+                                             (not (sleg-leader-p eg (second arg))))
+                                    (push (list cid sh arg) stale))))
+                              (sleg-class-nodes cls))))
+                 (sleg-classes eg))
+        (check "merge-repair-332-no-stale-children" (null stale) stale)))
+    (format t "congruence-repair: ok~%")
+
+    ;; ========================================================================
+    ;; 8. Truncation caps, escaping RHS zero-pollution, call patterns, :slot subst
+    ;; ========================================================================
+    ;; 8a. Bounded canonicalization retains winning perms per child & records truncation count
+    (let* ((eg (make-sleg :max-sym-enum 16 :max-group-enum 2))
+           (abc (sleg-add-expr eg '(sum3 a b c)))
+           (bac (sleg-add-expr eg '(sum3 b a c)))
+           (bca (sleg-add-expr eg '(sum3 b c a))))
+      (sleg-union eg abc bac)
+      (sleg-union eg abc bca)
+      (sleg-rebuild eg)
+      (check "caps-zero-trunc-before"
+             (and (= (getf (sleg-stats eg) :canon-truncations) 0)
+                  (= (getf (sleg-stats eg) :ematch-truncations) 0))
+             (sleg-stats eg))
+      ;; Product of child symmetry orders = 6 * 6 = 36 > max-sym-enum (16):
+      ;; both children must retain their winning permutations to match canonical shape!
+      (let* ((e1 (sleg-add-expr eg '(t4 a b (sum3 c b a) (sum3 c b a))))
+             (e2 (sleg-add-expr eg '(t4 a b (sum3 a b c) (sum3 a b c))))
+             (st1 (sleg-stats eg)))
+        (check "caps-canon-winning-perm-retained" (sleg-equiv-p eg e1 e2) (list e1 e2))
+        (check "caps-canon-trunc-recorded" (> (getf st1 :canon-truncations) 0) st1))
+      ;; E-matching an S_3 class (order 6) with max-group-enum = 2 records truncation
+      (let ((ms (sleg-ematch eg '(sum3 ?u ?v ?w)))
+            (st2 (sleg-stats eg)))
+        (check "caps-ematch-found-some" (> (length ms) 0) (length ms))
+        (check "caps-ematch-trunc-recorded" (> (getf st2 :ematch-truncations) 0) st2)))
+
+    ;; 8b. Rejected compound escaping RHS does not pollute e-graph (zero new leaders/nodes)
+    (let* ((eg (make-sleg))
+           (l1 (sleg-add-expr eg '(lam x (add x 1))))
+           (l2 (sleg-add-expr eg '(lam x (f x))))
+           (st-before (sleg-stats eg))
+           (bogus-compound (make-sleg-rule 'bogus-compound
+                                           '(lam $x ?body)
+                                           '(pair (wrap ?body) (g $x)))))
+      (declare (ignore l1 l2))
+      (let ((ch1 (sleg-apply-rule eg bogus-compound))
+            (st-mid (sleg-stats eg)))
+        (check "escape-compound-apply-zero-changes" (= ch1 0) ch1)
+        (check "escape-compound-apply-no-pollution"
+               (and (= (getf st-mid :leaders) (getf st-before :leaders))
+                    (= (getf st-mid :classes) (getf st-before :classes))
+                    (= (getf st-mid :nodes) (getf st-before :nodes)))
+               (list st-before st-mid)))
+      (multiple-value-bind (sat iters st-after) (sleg-saturate eg (list bogus-compound) :max-iters 3)
+        (declare (ignore iters))
+        (check "escape-compound-sat-done" sat)
+        (check "escape-compound-sat-no-pollution"
+               (and (= (getf st-after :leaders) (getf st-before :leaders))
+                    (= (getf st-after :classes) (getf st-before :classes))
+                    (= (getf st-after :nodes) (getf st-before :nodes)))
+               (list st-before st-after))))
+
+    ;; 8c. Pattern compilation of (?f ?x) and ($f ?x) heads as curried APP
+    (let* ((eg (make-sleg))
+           (eta-good (sleg-add-expr eg '(lam x (app f x))))
+           (f-var (sleg-add-expr eg 'f))
+           (hof (sleg-add-expr eg '(lam f (f 42))))
+           (eta-rule (make-sleg-rule 'eta-call '(lam $x (?f $x)) '?f
+                                     :when (lambda (g m) (not (sleg-slot-free-in-p g m '$x '?f)))))
+           (call-matches (sleg-ematch eg '(lam $f ($f ?arg)))))
+      (declare (ignore hof))
+      (sleg-saturate eg (list eta-rule) :max-iters 5)
+      (check "pat-pvar-head-eta" (sleg-equiv-p eg eta-good f-var))
+      (check "pat-pslot-head-match" (= (length call-matches) 1) (length call-matches))
+      (when (= (length call-matches) 1)
+        (let ((arg-app (cdr (assoc '?arg (sleg-match-subst (first call-matches)) :test #'eq))))
+          (check "pat-pslot-head-arg"
+                 (sleg-equiv-p eg arg-app (sleg-add-expr eg 42))
+                 arg-app))))
+
+    ;; 8d. Direct (:slot s) argument substitution in sleg-subst
+    (let* ((eg (make-sleg))
+           (x-app (sleg-add-expr eg 'x))
+           (y-app (sleg-add-expr eg 'y))
+           (c42 (sleg-add-expr eg 42))
+           (sx (first (sleg-app-slots eg x-app)))
+           (sy (first (sleg-app-slots eg y-app)))
+           (node-x (sleg-add-node eg (list 'slotop (list :slot sx)
+                                           (sleg-app->arg (sleg-add-expr eg '(f x))))))
+           (node-y (sleg-add-node eg (list 'slotop (list :slot sy)
+                                           (sleg-app->arg (sleg-add-expr eg '(f y))))))
+           (sub-var (sleg-subst eg node-x sx y-app)))
+      (check "subst-direct-slot-var" (sleg-equiv-p eg sub-var node-y) (list sub-var node-y))
+      (let ((res (let ((*sleg-error-tag* 'sleg-err))
+                   (catch 'sleg-err (sleg-subst eg node-x sx c42)))))
+        (check "subst-direct-slot-nonvar-errors"
+               (and (consp res) (eq (car res) :sleg-error))
+               res)))
+    (format t "caps-and-patterns: ok~%")
+
+    ;; ========================================================================
+    ;; 9. Cross-package extraction, deterministic tie-breaking, cyclic classes
+    ;; ========================================================================
+    ;; 9a. Cross-package binder capture avoidance in sleg-extract
+    (let* ((pkg (find-package :sleg-test-pkg))
+           (px (intern "X" pkg))
+           (pa (intern "A" pkg))
+           (pb (intern "B" pkg))
+           (padd (intern "ADD" pkg))
+           (eg (make-sleg))
+           (term (sleg-add-expr eg (list (list 'lam pa (list 'lam pb (list padd pa pb))) px)))
+           (beta (make-sleg-rule 'beta '(app (lam $x ?body) ?e) '(:subst ?body $x ?e))))
+      (sleg-saturate eg (list beta) :max-iters 5)
+      ;; Extract while *package* is :sleg-test-pkg
+      (let ((*package* pkg))
+        (multiple-value-bind (ext cost) (sleg-extract eg term)
+          (declare (ignore cost))
+          (check "cross-pkg-no-capture-name"
+                 (and (consp ext) (sleg-sym-named-p (car ext) "LAM")
+                      (symbolp (second ext))
+                      (not (string= (symbol-name (second ext)) "X"))
+                      (eq (symbol-package (second ext)) pkg)
+                      (equal (third ext) (list padd px (second ext))))
+                 ext)
+          (check "cross-pkg-roundtrip"
+                 (sleg-equiv-p eg term (sleg-add-expr eg ext))
+                 ext)))
+      ;; Extract while *package* is :core: still must not pick core::x (collides by symbol-name)
+      (multiple-value-bind (ext2 cost2) (sleg-extract eg term)
+        (declare (ignore cost2))
+        (check "cross-pkg-core-no-capture-name"
+               (and (consp ext2) (sleg-sym-named-p (car ext2) "LAM")
+                    (not (string= (symbol-name (second ext2)) "X"))
+                    (equal (third ext2) (list padd px (second ext2))))
+               ext2)))
+
+    ;; 9b. Deterministic equal-cost tie-breaking regardless of insertion order
+    (let* ((eg1 (make-sleg))
+           (a1 (sleg-add-expr eg1 '(op1 x)))
+           (b1 (sleg-add-expr eg1 '(op2 x)))
+           (eg2 (make-sleg))
+           (b2 (sleg-add-expr eg2 '(op2 x)))
+           (a2 (sleg-add-expr eg2 '(op1 x))))
+      (sleg-union eg1 a1 b1)
+      (sleg-rebuild eg1)
+      (sleg-union eg2 b2 a2)
+      (sleg-rebuild eg2)
+      (multiple-value-bind (e1 c1) (sleg-extract eg1 a1)
+        (multiple-value-bind (e2 c2) (sleg-extract eg2 b2)
+          (check "tiebreak-deterministic"
+                 (and (equal e1 '(op1 x)) (equal e2 '(op1 x)) (= c1 2) (= c2 2))
+                 (list e1 c1 e2 c2)))))
+
+    ;; 9c. Cyclic e-classes: finite base extracts cleanly; purely cyclic errors cleanly
+    (let* ((eg (make-sleg))
+           (x (sleg-add-expr eg 'x))
+           (fx (sleg-add-expr eg '(f x))))
+      (sleg-union eg x fx)
+      (sleg-rebuild eg)
+      (multiple-value-bind (ext cost) (sleg-extract eg fx)
+        (check "cyclic-with-base-extracts" (and (eq ext 'x) (= cost 1)) (list ext cost))))
+
+    (let* ((eg (make-sleg))
+           (k (sleg-add-expr eg '(k)))
+           (ck (sleg-add-expr eg '(cyc (k)))))
+      (sleg-union eg k ck)
+      (sleg-rebuild eg)
+      ;; Remove base node (k) so the class becomes purely cyclic: (cyc cid) -> cid
+      (let* ((cls (sleg-class-of eg k))
+             (nodes (sleg-class-nodes cls)))
+        (remhash '(k) nodes))
+      (let ((res (let ((*sleg-error-tag* 'sleg-err))
+                   (catch 'sleg-err (sleg-extract eg k)))))
+        (check "purely-cyclic-extract-errors"
+               (and (consp res) (eq (car res) :sleg-error))
+               res)))
+
+    (let* ((eg (make-sleg))
+           (x (sleg-add-expr eg 'x))
+           (y (sleg-add-expr eg 'y))
+           (sx (first (sleg-app-slots eg x)))
+           (px (sleg-add-expr eg '(p x)))
+           (cpx (sleg-add-expr eg '(cyc2 (p x)))))
+      (sleg-union eg px cpx)
+      (sleg-rebuild eg)
+      ;; Remove acyclic node (p (:app var ...)) leaving only (cyc2 self)
+      (let* ((cls (sleg-class-of eg px))
+             (nodes (sleg-class-nodes cls))
+             (drop nil))
+        (maphash (lambda (sh ren)
+                   (declare (ignore ren))
+                   (when (eq (car sh) 'p) (push sh drop)))
+                 nodes)
+        (dolist (sh drop) (remhash sh nodes)))
+      (let ((res (let ((*sleg-error-tag* 'sleg-err))
+                   (catch 'sleg-err (sleg-subst eg px sx y)))))
+        (check "purely-cyclic-subst-errors"
+               (and (consp res) (eq (car res) :sleg-error))
+               res)))
+    (format t "extract-edge: ok~%")
 
     (format t "core_sleg failures: ~D~%" failures)
     (when (> failures 0)
