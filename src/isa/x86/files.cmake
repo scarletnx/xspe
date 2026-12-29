@@ -61,6 +61,7 @@ set(xspe_x86_shared
     ${CMAKE_CURRENT_LIST_DIR}/aes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/x87.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defx86.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/formval.lisp
     ${CMAKE_CURRENT_LIST_DIR}/x87stack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/x87forms.lisp
     ${CMAKE_CURRENT_LIST_DIR}/encfit.lisp)
@@ -184,7 +185,8 @@ if(NOT xspe_x86_need_ia32 OR XSPE_HOST STREQUAL "x86" OR XSPE_X86_SYSTEM)
             ${CMAKE_CURRENT_LIST_DIR}/fpmode.lisp
             ${CMAKE_CURRENT_LIST_DIR}/aes.lisp
             ${CMAKE_CURRENT_LIST_DIR}/pcmpstr-ops.lisp
-            ${CMAKE_CURRENT_LIST_DIR}/defx86.lisp)
+            ${CMAKE_CURRENT_LIST_DIR}/defx86.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/formval.lisp)
     else()
         list(APPEND XSPE_LISP
             ${CMAKE_CURRENT_LIST_DIR}/hostcpu.lisp
