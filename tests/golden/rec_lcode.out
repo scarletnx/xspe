@@ -27,4 +27,10 @@ a write to C's page: new epoch
 A, its page not written: instance 2 slot 60921 words 3, blocks 3 found 4 epochs 6 held 3
 C, its page written: instance 2 slot 25195 words 2, blocks 3 found 4 epochs 6 held 3
 C again: instance 2 slot 25195 words 2, blocks 3 found 4 epochs 6 held 3
-after rec-reset: instance 0 slot 60921 words 3, blocks 4 found 4 epochs 6 held 1
+B in SPU 3: 4 words, the memory's
+its third word changed, the block there: 2 words, the memory's
+B's place again: 4 words, the memory's
+the block at the third word again: 2 words, the memory's
+B's third word back, B's place: 4 words, the memory's
+the block at the third word: 2 words, the memory's
+after rec-reset: instance 0 slot 60921 words 3, blocks 7 found 6 epochs 8 held 1
