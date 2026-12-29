@@ -108,6 +108,61 @@
       (chk "cubearr-layers" (gfx-ref g texture 4 layers) 12)
 
       ;; 5. Non-zero mip GX2CopySurface returns 0 so caller falls back to guest RAM mip copy
-      (chk "copy-mip-refuse" (cafe-hw-gx2-copy-surface tex 1 0 tex 0 0) 0))
+      (chk "copy-mip-refuse" (cafe-hw-gx2-copy-surface tex 1 0 tex 0 0) 0)
+
+      ;; 6. Shader cache key stability: unbound/unused texture slots must not bust *wiiu-gpu-ps-key*
+      (let ((ps-va #x10304000)
+            (prog-va #x10304200)
+            (tex2 #x10302200))
+        (dotimes (i 64) (wiiu-write32 (+ ps-va (* i 4)) 0))
+        ;; Write a minimal PS that samples ONLY unit 0 (TEX at q2, EXPORT_DONE PIX0 at q1)
+        (multiple-value-bind (w0 w1) (isa.r700:r700-enc-cf 2 'cf_inst_tex :count 0)
+          (wiiu-write32 (+ prog-va 0) (logior (ash (logand w0 #xFF) 24) (ash (logand w0 #xFF00) 8)
+                                              (ash (logand w0 #xFF0000) -8) (ash w0 -24)))
+          (wiiu-write32 (+ prog-va 4) (logior (ash (logand w1 #xFF) 24) (ash (logand w1 #xFF00) 8)
+                                              (ash (logand w1 #xFF0000) -8) (ash w1 -24))))
+        (multiple-value-bind (w0 w1) (isa.r700:r700-enc-export 0 0 2 :cf-inst 'cf_inst_export_done :end-of-program 1)
+          (wiiu-write32 (+ prog-va 8) (logior (ash (logand w0 #xFF) 24) (ash (logand w0 #xFF00) 8)
+                                              (ash (logand w0 #xFF0000) -8) (ash w0 -24)))
+          (wiiu-write32 (+ prog-va 12) (logior (ash (logand w1 #xFF) 24) (ash (logand w1 #xFF00) 8)
+                                               (ash (logand w1 #xFF0000) -8) (ash w1 -24))))
+        (let ((tw0 (isa.r700:r700-word tex_word0 :tex_inst 16 :resource_id 0 :src_gpr 0))
+              (tw1 (isa.r700:r700-word tex_word1 :dst_gpr 2 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3))
+              (tw2 (isa.r700:r700-word tex_word2 :sampler_id 0 :src_sel_x 0 :src_sel_y 1 :src_sel_z 4 :src_sel_w 5)))
+          (wiiu-write32 (+ prog-va 16) (logior (ash (logand tw0 #xFF) 24) (ash (logand tw0 #xFF00) 8)
+                                               (ash (logand tw0 #xFF0000) -8) (ash tw0 -24)))
+          (wiiu-write32 (+ prog-va 20) (logior (ash (logand tw1 #xFF) 24) (ash (logand tw1 #xFF00) 8)
+                                               (ash (logand tw1 #xFF0000) -8) (ash tw1 -24)))
+          (wiiu-write32 (+ prog-va 24) (logior (ash (logand tw2 #xFF) 24) (ash (logand tw2 #xFF00) 8)
+                                               (ash (logand tw2 #xFF0000) -8) (ash tw2 -24)))
+          (wiiu-write32 (+ prog-va 28) 0))
+        (wiiu-write32 (+ ps-va #xA4) 32)
+        (wiiu-write32 (+ ps-va #xA8) prog-va)
+        (wiiu-write32 (+ tex #x00) 1)  ; unit 0 = 2D
+        (wiiu-write32 (+ tex2 #x00) 3) ; unused unit 5 = Cube
+        (setq *gx2-ps* ps-va)
+        (setf (aref *gx2-ps-tex* 0) tex
+              (aref *gx2-ps-tex* 5) 0)
+        (chk "ps-prep-1" (wiiu-prepare-ps) 1)
+        (let ((k1 *wiiu-gpu-ps-key*))
+          ;; Bind an unrelated texture on unused unit 5 -> key must stay identical
+          (setf (aref *gx2-ps-tex* 5) tex2)
+          (chk "ps-prep-2" (wiiu-prepare-ps) 1)
+          (chk "ps-key-stable-unused" (if (= *wiiu-gpu-ps-key* k1) 1 0) 1)
+          ;; Change dim on actually-sampled unit 0 -> key must change
+          (wiiu-write32 (+ tex #x00) 5)
+          (chk "ps-prep-3" (wiiu-prepare-ps) 1)
+          (chk "ps-key-changes-used" (if (/= *wiiu-gpu-ps-key* k1) 1 0) 1)))
+
+      ;; 7. Metadata hash table retains >128 shaders without eviction
+      (wiiu-gpu-reset)
+      (dotimes (i 256)
+        (wiiu-meta-store (+ #x100000 (* i 2654435761)) (logand i #xF) (logand (+ i 1) #xF) (logand (+ i 2) #xF)))
+      (let ((hits 0))
+        (dotimes (i 256)
+          (let ((mi (wiiu-meta-find (+ #x100000 (* i 2654435761)))))
+            (when (and (>= mi 0) (= (aref *wiiu-meta-vbuf* mi) (logand i #xF)))
+              (incf hits))))
+        (chk "meta-256-hits" hits 256)))
     (when (> bad 0) (error "wiiu_gpu: ~D failed" bad))
     (format t "wiiu_gpu: ~D checks ok~%" ok)))
