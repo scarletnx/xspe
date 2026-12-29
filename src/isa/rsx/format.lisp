@@ -56,7 +56,7 @@
   (#x92 rsx-tex-depth16 (d d d d) (16 (d 16 unorm)))
   (#x93 rsx-tex-depth16-float (d d d d) (16 (d 16 sfloat)))                  ; encoding unverified
   (#x94 rsx-tex-x16 (1 x 1 x) (16 (x 16 unorm)))
-  (#x95 rsx-tex-y16-x16 (x y x y) (32 (y 16 unorm) (x 16 unorm)))
+  (#x95 rsx-tex-y16-x16 (y x y x) (32 (y 16 unorm) (x 16 unorm)))   ; its R is the upper half, #x9F's the lower
   (#x97 rsx-tex-r5g5b5a1 (r g b a) (16 (r 5 unorm) (g 5 unorm) (b 5 unorm) (a 1 unorm)))
   (#x98 rsx-tex-hilo8 (h l h l) (16 (h 8 unorm) (l 8 unorm)))
   (#x99 rsx-tex-hilo-s8 (h l h l) (16 (h 8 snorm) (l 8 snorm)))
