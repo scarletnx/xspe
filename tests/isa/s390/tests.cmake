@@ -23,6 +23,6 @@ xspe_eval_test(s390_bus370 ${XSPE_CORE} ${s390_bus_files} ${s390_t}/bus370.lisp)
 # the vector facility: values and condition codes from the rules of the Principles of Operation
 xspe_eval_test(s390_vec ${XSPE_CORE} ${XSPE_S390} ${s390_t}/vec.lisp)
 # single instructions from a given state (one.lisp), group by group
-foreach(t genx str bfp hfpx decx dfp pfpo)
+foreach(t genx str bfp hfpx decx dfp pfpo cpacf)
     xspe_eval_test(s390_${t} ${XSPE_CORE} ${XSPE_S390} ${s390_t}/one.lisp ${s390_t}/${t}.lisp)
 endforeach()
