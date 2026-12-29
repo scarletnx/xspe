@@ -156,6 +156,9 @@
      of, so it answers :unknown, and after a second of a single-precision instruction's circuit. COSTS: the writes' own"
     (loop
       (let ((ids (plan-id-table (mapcar #'cdr writes))) (seen (make-hash-table :test 'eql))
+            ;; a slot that the variant writes may be one that its plans read, and none of the pair's own (FPSCR)
+            (slots (append (loop for ((kind name width)) in writes when (eq kind :slot) collect (cons name width))
+                           (port-active-slots)))
             (keys (make-hash-table :test 'equal)) (groups nil) (won nil) (tiles nil))
         (labels ((walk (p)
                    (unless (or (null p) (member (car p) '(:leaf :call)) (gethash (gethash p ids) seen))
@@ -183,7 +186,7 @@
                    (let ((h (catch 'unprovable (host-plan-expr old *isel-host*))))
                      (and (not (and (consp h) (eq (car h) :unsupported)))
                           (port-prove-plan h :i64 64 new :fields *field-widths* :reg-width 64
-                                                         :slots (port-active-slots) :isa *prove-isa*))))
+                                                         :slots slots :isa *prove-isa*))))
                  (tile-of (op)
                    (find op (or tiles (setq tiles (host-plan-tiles *isel-host*))) :key (lambda (x) (getf x :op)) :test #'equal))
                  (float-forms (op)

@@ -2411,6 +2411,12 @@
            (and p (not (member (package-name p) '("COMMON-LISP" "CORE" "ISEL") :test #'string=))))
          (pure-definition-p (car x))))
 
+  (defun has-pure-call-p (x)
+    "has X a call that ABSTRACT-PURE-CALLS puts a variable for? Each shared part is looked at once: that walk goes
+     through a plan's nodes at every use, 40 s for a form of 20 nodes"
+    (core:dag-walk (lambda (y) (if (pure-call-term-p y) (return-from has-pure-call-p t) (values nil nil))) x)
+    nil)
+
   (defun abstract-pure-calls (a b)
     "-> A and B with each distinct call of a pure function (PURE-CALL-TERM-P) — or (nth-value k ...) of one —
      a fresh variable of 64 bits, the variables ((name . 64) ...), and the test that two calls of one function
@@ -2583,7 +2589,7 @@
                 (attempt a b fields assume nil))))
         ;; unsupported, and a pure function the prover does not know is called: again, one variable per
         ;; distinct call (ABSTRACT-PURE-CALLS); a proof the calls themselves allow stays as it was
-        (when (eq (car r) :unsupported)
+        (when (and (eq (car r) :unsupported) (or (has-pure-call-p a) (has-pure-call-p b)))
           (multiple-value-bind (a2 b2 vars same) (abstract-pure-calls a b)
             (when vars
               (setq a a2 b b2 fields (append fields vars)
