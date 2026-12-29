@@ -36,11 +36,7 @@
     (eiointc-set-irq e 66 0)
     (check "eiointc: the input falls" (dev-irq e) 1)
     (eiointc-write e #x200 0 +w+)
-    (check "eiointc: disabled while up" (list (dev-irq e) (eiointc-read e #x400)) '(0 0))
-    (check "eiointc: the extension is configured, then locked"
-           (list (eiointc-virt-configure e 2) (eiointc-virt-config e) (eiointc-virt-configure e 8)
-                 (eiointc-virt-configure e 0) (eiointc-virt-config e))
-           '(1 2 0 1 0)))
+    (check "eiointc: disabled while up" (list (dev-irq e) (eiointc-read e #x400)) '(0 0)))
   nil)
 
 (defun test-pchpic ()

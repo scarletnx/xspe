@@ -15,15 +15,10 @@
 ;;;; input or by the write. An output line is up while a COREISR bit of a group that IPMAP sends to it is set (DEV-IRQ,
 ;;;; a bit a line). An input still up after the write is delivered again when its source raises it again, which the PCH-PIC
 ;;;; does when its mask is taken off.
-;;;;
-;;;; The hypervisor's extension ([QEMU]: EXTIOI_VIRT_*) is two words elsewhere in the IOCSR space: the features offered
-;;;; and the ones configured. The configuration is refused while the controller is enabled by it, but for 0.
 
 (in-package :dev.irq.eiointc)
 
 (defconstant +eiointc-irqs+ 256)
-(defconstant +virt-features+ #x0B)       ; 0 the extension, 1 enable option, 3 core encoding
-(defconstant +virt-enable+ 1)
 
 (defstruct (eiointc (:include dev) (:conc-name eio-))
   (nodetype (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
@@ -32,8 +27,7 @@
   (bounce (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
   (input (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))      ; the inputs' levels
   (coreisr (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
-  (coremap (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
-  (virt 0 :type u32))                    ; the extension's configuration
+  (coremap (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64))))
 
 (defun group-line (e g)
   "the output line of the inputs 32 G and up"
@@ -78,7 +72,6 @@
   (dev-reset e)
   (eiointc-registers-reset e)
   (dotimes (g 8) (setf (aref (eio-input e) g) 0))
-  (setf (eio-virt e) 0)
   nil)
 
 (defun eiointc-set-irq (e irq level)
@@ -94,13 +87,3 @@
                 (aref (eio-coreisr e) g) (logandc2 (aref (eio-coreisr e) g) bit)))
       (eiointc-update e)))
   nil)
-
-(defun eiointc-virt-features () "the extension's features" +virt-features+)
-(defun eiointc-virt-config (e) "the extension's configuration" (declare (type eiointc e)) (eio-virt e))
-
-(defun eiointc-virt-configure (e v)
-  "the extension's configuration written V -> 1, or 0 when it is refused"
-  (declare (type eiointc e) (type u32 v))
-  (if (and (logbitp +virt-enable+ (eio-virt e)) (/= v 0))
-      0
-      (progn (setf (eio-virt e) (logand v +virt-features+)) 1)))

@@ -203,7 +203,7 @@
         (la-csr crmd) 8                               ; DA
         (la-csr asid) (ash 10 16)                     ; ASIDBITS
         (la-csr prcfg1) #x72F8                        ; SAVENum 8, TimerBits 47, VSMax 7
-        (la-csr prcfg2) #x3FFFFF000                   ; pages of 2^12 to 2^33 bytes
+        (la-csr prcfg2) #x3FFFF000                    ; pages of 2^12 to 2^29 bytes
         (la-csr prcfg3) #x8073F2                     ; an MTLB of 64 and an STLB of 8 ways, 256 sets
         (la-csr stlbps) 12
         (la-csr pwcl) 12

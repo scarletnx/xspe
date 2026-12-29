@@ -13,7 +13,7 @@
            #:+exc-bce+ #:+exc-dbcl+ #:+exc-idle+ #:+exc-ale+ #:+exc-ipe+ #:+exc-fpe+
            ;; a system build's (csr.lisp, mmu.lisp, bus.lisp, exc.lisp)
            #:la-reset #:la-clock #:la-ticks-to-event #:la-set-irq #:la-irq-pending #:la-irq-p
-           #:la-translate #:la-iocsr-read #:la-iocsr-write
+           #:la-translate #:la-phys-error #:la-iocsr-read #:la-iocsr-write
            #:la-phys-read8 #:la-phys-read16 #:la-phys-read32 #:la-phys-read64
            #:la-phys-write8 #:la-phys-write16 #:la-phys-write32 #:la-phys-write64
            #:la-load #:la-store #:la-step #:la-run

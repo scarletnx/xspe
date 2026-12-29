@@ -165,6 +165,22 @@
 ;;; An unaligned access is allowed (CPUCFG word 1 UAL). One that crosses a page translates
 ;;; both pages before it touches either.
 
+;; a physical address that nothing answers: the machine's map calls LA-PHYS-ERROR, and the access that asked becomes ADEM,
+;; or ADEF for a fetch, with its virtual address in BADV ([QEMU]'s loongarch_cpu_do_transaction_failed)
+(defun la-phys-error (cpu)
+  "nothing answers the physical address of the access under way: the machine's map calls this from LA-PHYS-READ and -WRITE"
+  (declare (type loongarch cpu))
+  (setf (loongarch-exc cpu) +exc-adem+)
+  nil)
+
+(defun la-bus-check (cpu va exc)
+  "after the access of VA: a physical address that failed is exception EXC"
+  (declare (type loongarch cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) exc))
+  (when (/= (loongarch-exc cpu) +exc-none+)
+    (setf (loongarch-exc cpu) exc)
+    (when (= (la-csr-bits dbg 0 1) 0) (setf (la-csr badv) va)))
+  nil)
+
 (defun la-vread (cpu va n)
   "N bits (8-64) at the virtual address VA; a fault sets LOONGARCH-EXC and gives 0"
   (declare (type loongarch cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 32) n))
@@ -172,8 +188,11 @@
     (declare (type (unsigned-byte 32) bytes) (type (unsigned-byte 64) pa))
     (cond ((/= (loongarch-exc cpu) +exc-none+) 0)
           ((<= (+ (logand va 4095) bytes) 4096)
-           (case n (8 (la-phys-read 8 pa)) (16 (la-phys-read 16 pa)) (32 (la-phys-read 32 pa))
-             (t (la-phys-read 64 pa))))
+           (let ((v (case n (8 (la-phys-read 8 pa)) (16 (la-phys-read 16 pa)) (32 (la-phys-read 32 pa))
+                      (t (la-phys-read 64 pa)))))
+             (declare (type (unsigned-byte 64) v))
+             (la-bus-check cpu va +exc-adem+)
+             v))
           (t (let* ((next (wrap 64 (+ (logior va 4095) 1))) (first (- 4096 (wrap 32 (logand va 4095))))
                     (pb (la-translate cpu next +la-read+)) (v 0))
                (declare (type (unsigned-byte 64) next pb v) (type (unsigned-byte 32) first))
@@ -182,6 +201,7 @@
                  (let ((b (la-phys-read 8 (if (< i first) (+ pa i) (+ pb (- i first))))))
                    (declare (type (unsigned-byte 64) b))
                    (setq v (logior v (wrap 64 (ash b (* 8 i)))))))
+               (la-bus-check cpu va +exc-adem+)
                v)))))
 
 (defun la-vwrite (cpu va n v)
@@ -192,14 +212,16 @@
     (cond ((/= (loongarch-exc cpu) +exc-none+) nil)
           ((<= (+ (logand va 4095) bytes) 4096)
            (case n (8 (la-phys-write 8 pa v)) (16 (la-phys-write 16 pa v)) (32 (la-phys-write 32 pa v))
-             (t (la-phys-write 64 pa v))))
+             (t (la-phys-write 64 pa v)))
+           (la-bus-check cpu va +exc-adem+))
           (t (let* ((next (wrap 64 (+ (logior va 4095) 1))) (first (- 4096 (wrap 32 (logand va 4095))))
                     (pb (la-translate cpu next +la-store+)))
                (declare (type (unsigned-byte 64) next pb) (type (unsigned-byte 32) first))
                (when (= (loongarch-exc cpu) +exc-none+)
                  (dotimes (i bytes)
                    (la-phys-write 8 (if (< i first) (+ pa i) (+ pb (- i first)))
-                                  (logand (ash v (- (* 8 i))) 255))))))))
+                                  (logand (ash v (- (* 8 i))) 255)))
+                 (la-bus-check cpu va +exc-adem+))))))
   nil)
 
 (defun la-fetch (cpu pc)
@@ -208,7 +230,12 @@
   (if (/= (logand pc 3) 0)
       (progn (la-page-fault cpu pc +exc-adef+) 0)
       (let ((pa (la-translate cpu pc +la-fetch+)))
-        (if (= (loongarch-exc cpu) +exc-none+) (la-phys-read 32 pa) 0))))
+        (if (= (loongarch-exc cpu) +exc-none+)
+            (let ((word (la-phys-read 32 pa)))
+              (declare (type (unsigned-byte 32) word))
+              (la-bus-check cpu pc +exc-adef+)
+              word)
+            0))))
 
 ;;; ---- the TLB instructions ([LAREF] 4.2.4) -------------------------------------------------
 
