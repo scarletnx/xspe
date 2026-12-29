@@ -1845,6 +1845,54 @@
     (chk "vsync-ev-worker-res" (wiiu-read32 wres) 77)
     (chk "vsync-ev-deadlock-zero" os.cafe::*cafe-deadlock-said* 0))
 
+  ;; Bitmask-backed Cafe OS scheduler invariants: ready/other counts, sleep-deadline bitmask, dirty sync
+  (wiiu-reset)
+  (let ((t1 #x10310000) (t2 #x10311000)
+        (s1 #x10314000) (s2 #x10318000))
+    (chk "bits-init-ready" (cafe-sched-ready-count) 1)
+    (chk "bits-init-other" (os.cafe::cafe-other-ready-p) 0)
+    (chk "bits-init-sleep-mask" os.cafe::*ct-sleep-bits* 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) t1 (aref (ppu-gpr (cur-cpu)) 4) #x02006D00
+          (aref (ppu-gpr (cur-cpu)) 5) 0 (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) s1 (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 18 (aref (ppu-gpr (cur-cpu)) 10) 1)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) t2 (aref (ppu-gpr (cur-cpu)) 4) #x02006D00
+          (aref (ppu-gpr (cur-cpu)) 5) 0 (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) s2 (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 12 (aref (ppu-gpr (cur-cpu)) 10) 4)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    (chk "bits-created-still-1" (cafe-sched-ready-count) 1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) t1)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) t2)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    (chk "bits-resumed-3" (cafe-sched-ready-count) 3)
+    (chk "bits-resumed-other" (os.cafe::cafe-other-ready-p) 1)
+    ;; Dirty ready-bitmask resyncs transparently from *thr-state*
+    (setf (aref sched:*thr-ready-bits* 0) 0
+          sched:*thr-ready-dirty* 1)
+    (chk "bits-dirty-resync" (cafe-sched-ready-count) 3)
+    (chk "bits-dirty-cleared" sched:*thr-ready-dirty* 0)
+    ;; Sleep deadline sets *ct-sleep-bits*, reports earliest deadline, and clears on wake
+    (os.cafe::cafe-sched-sleep 500)
+    (chk "bits-sleep-set" (if (/= os.cafe::*ct-sleep-bits* 0) 1 0) 1)
+    (chk "bits-sleep-ready2" (cafe-sched-ready-count) 2)
+    (let ((dl (os.cafe::cafe-sched-next-deadline)))
+      (chk "bits-sleep-dl-nonzero" (if (> dl 0) 1 0) 1)
+      (setq *now* (+ (* dl +tb-ratio+) 1000))
+      (cafe-sched-wake-due)
+      (chk "bits-sleep-woke-ready3" (cafe-sched-ready-count) 3)
+      (chk "bits-sleep-mask-clear" os.cafe::*ct-sleep-bits* 0)
+      (chk "bits-sleep-dl-zero" (os.cafe::cafe-sched-next-deadline) 0))
+    ;; Suspend removes from ready bitmask
+    (setf (aref (ppu-gpr (cur-cpu)) 3) t1)
+    (cafe-dispatch (cur-cpu) +cafe-os-suspend-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) t2)
+    (cafe-dispatch (cur-cpu) +cafe-os-suspend-thread+)
+    (chk "bits-suspended-ready1" (cafe-sched-ready-count) 1)
+    (chk "bits-suspended-other0" (os.cafe::cafe-other-ready-p) 0))
+
   (format t "wiiu_dev: ~D failures~%" *fail*))
 
 (run-dev-tests)

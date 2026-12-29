@@ -109,7 +109,8 @@
              (setf (ppu-exc cpu) 0
                    (ppu-pc cpu) (wrap 32 (+ pc 4))
                    (ppu-npc cpu) (wrap 32 (+ pc 4)))
-             (cafe-dispatch cpu id)))
+             (cafe-dispatch cpu id)
+             (wiiu-arm-quantum)))
           ((and (/= exc 0) (= (wiiu-read32 #x00000700) 0))
            (say 0 "wiiu: unhandled exception " (udec exc) " at pc " (hex pc 8)
                 " insn " (hex (wiiu-peek32 pc) 8) " lr " (hex (wrap 32 (ppu-lr cpu)) 8))
@@ -181,6 +182,5 @@
                   (run-events))
                 (when (and (= *wiiu-stop* 0) (/= (cafe-sched-need-switch-p) 0))
                   (cafe-sched-wake-due)
-                  (cafe-sched-switch cpu))))
-          (wiiu-arm-quantum))))
+                  (cafe-sched-switch cpu)))))))
   nil)

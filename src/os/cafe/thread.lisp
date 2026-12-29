@@ -39,7 +39,8 @@
          (type (simple-array (unsigned-byte 8) (64)) *ct-detached* *ct-timed-out*)
          (type (simple-array (unsigned-byte 8) (256)) *ct-mtx-slot*)
          (type (simple-array (unsigned-byte 32) (256)) *ct-mtx-addr*)
-         (type u32 *cafe-threads-created* *cafe-context-switches* *cafe-last-core* *cafe-deadlock-said*))
+         (type u32 *cafe-threads-created* *cafe-context-switches* *cafe-last-core* *cafe-deadlock-said*)
+         (type u64 *ct-sleep-bits*))
 (defparameter *ct-gpr* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *ct-fpr* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *ct-ps1* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -72,6 +73,7 @@
 (defparameter *cafe-context-switches* 0)
 (defparameter *cafe-last-core* 1)
 (defparameter *cafe-deadlock-said* 0)
+(defparameter *ct-sleep-bits* 0)
 
 (defun cafe-thunk-addr (id)
   "Guest address of Cafe OS HLE thunk slot ID."
@@ -83,7 +85,8 @@
   (declare (type u32 main-thread-obj))
   (sched:sched-threads-reset)
   (sched:sched-reset)
-  (setq *cafe-threads-created* 0 *cafe-context-switches* 0 *cafe-last-core* 1 *cafe-deadlock-said* 0)
+  (setq *cafe-threads-created* 0 *cafe-context-switches* 0 *cafe-last-core* 1 *cafe-deadlock-said* 0
+        *ct-sleep-bits* 0)
   (dotimes (i +cafe-mtx-track-max+)
     (setf (aref *ct-mtx-slot* i) 255 (aref *ct-mtx-addr* i) 0))
   (dotimes (i +cafe-thread-max+)
@@ -222,21 +225,38 @@
   "Guest OSThread* of the currently running Cafe OS thread."
   (aref *ct-obj* sched:*thr-current*))
 
+(defun ct-sleep-set (slot due)
+  "Store timebase deadline DUE for thread SLOT and maintain *CT-SLEEP-BITS*."
+  (declare (type u32 slot) (type u64 due))
+  (setf (aref *ct-sleep-until* slot) due)
+  (let ((bit (wrap 64 (ash (the u64 1) (logand slot 63)))))
+    (declare (type u64 bit))
+    (if (/= due 0)
+        (setq *ct-sleep-bits* (logior *ct-sleep-bits* bit))
+        (setq *ct-sleep-bits* (logand *ct-sleep-bits* (lognot bit)))))
+  nil)
+
+(defun cafe-sched-ready-bits ()
+  "64-bit mask of ready Cafe OS thread slots (0..63), syncing *THR-READY-BITS* if dirty."
+  (when (/= sched:*thr-ready-dirty* 0)
+    (sched:sched-ready-bits-sync))
+  (aref sched:*thr-ready-bits* 0))
+
 (defun cafe-sched-ready-count ()
   "Number of Cafe OS threads currently in sched:thread-ready."
-  (let ((n 0))
-    (declare (type u32 n))
-    (dotimes (i +cafe-thread-max+ n)
-      (when (= (aref sched:*thr-state* i) sched:thread-ready)
-        (setq n (+ n 1))))))
+  (wrap 32 (popcnt 64 (cafe-sched-ready-bits))))
 
 (defun cafe-other-ready-p ()
   "1 when at least one Cafe OS thread other than *thr-current* is ready, else 0."
-  (let ((cur sched:*thr-current*))
-    (declare (type u32 cur))
-    (dotimes (i +cafe-thread-max+ 0)
-      (when (and (/= i cur) (= (aref sched:*thr-state* i) sched:thread-ready))
-        (return-from cafe-other-ready-p 1)))))
+  (let* ((cur sched:*thr-current*)
+         (bits (cafe-sched-ready-bits))
+         (other (if (< cur +cafe-thread-max+)
+                    (let ((bit (wrap 64 (ash (the u64 1) (logand cur 63)))))
+                      (declare (type u64 bit))
+                      (logand bits (lognot bit)))
+                    bits)))
+    (declare (type u32 cur) (type u64 bits other))
+    (if (/= other 0) 1 0)))
 
 (defun cafe-sched-need-switch-p ()
   "1 when the board run loop should invoke CAFE-SCHED-SWITCH, else 0."
@@ -247,42 +267,60 @@
 
 (defun cafe-sched-wake-due ()
   "Wake sleeping or timed-out Cafe OS threads whose timebase deadline has passed."
-  (let ((now (ppu-timebase)))
-    (declare (type u64 now))
-    (dotimes (i +cafe-thread-max+)
-      (when (= (aref sched:*thr-state* i) sched:thread-waiting)
-        (let ((due (aref *ct-sleep-until* i)))
-          (declare (type u64 due))
-          (when (and (> due 0) (>= now due))
-            (let ((sobj (aref *ct-obj* i)))
-              (declare (type u32 sobj))
-              (when (/= sobj 0)
-                (cafe-hw-write8 (wrap 32 (+ sobj #x324)) 1)) ; OS_THREAD_STATE_READY
-              (when (/= (aref sched:*thr-wait* i) +cafe-wait-sleep+)
-                (setf (aref *ct-timed-out* i) 1))
-              (setf (aref *ct-sleep-until* i) 0)
-              (sched:sched-wake i 0)))))))
+  (let ((bits (logand *ct-sleep-bits* (aref sched:*thr-waiting-bits* 0))))
+    (declare (type u64 bits))
+    (when (= bits 0) (return-from cafe-sched-wake-due nil))
+    (let ((now (ppu-timebase)))
+      (declare (type u64 now))
+      (loop while (/= bits 0) do
+        (let ((i (ctz 64 bits)))
+          (declare (type u32 i))
+          (setq bits (logand bits (- bits 1)))
+          (if (= (aref sched:*thr-state* i) sched:thread-waiting)
+              (let ((due (aref *ct-sleep-until* i)))
+                (declare (type u64 due))
+                (when (and (> due 0) (>= now due))
+                  (let ((sobj (aref *ct-obj* i)))
+                    (declare (type u32 sobj))
+                    (when (/= sobj 0)
+                      (cafe-hw-write8 (wrap 32 (+ sobj #x324)) 1)) ; OS_THREAD_STATE_READY
+                    (when (/= (aref sched:*thr-wait* i) +cafe-wait-sleep+)
+                      (setf (aref *ct-timed-out* i) 1))
+                    (ct-sleep-set i 0)
+                    (sched:sched-wake i 0))))
+              (sched:sched-wait-bit-clear i))))))
   nil)
 
 (defun cafe-sched-next-deadline ()
   "Earliest nonzero timebase deadline across waiting Cafe OS threads, or 0 if none have a deadline."
-  (let ((best #xFFFFFFFFFFFFFFFF)
+  (let ((bits (logand *ct-sleep-bits* (aref sched:*thr-waiting-bits* 0)))
+        (best #xFFFFFFFFFFFFFFFF)
         (found 0))
-    (declare (type u64 best) (type u8 found))
-    (dotimes (i +cafe-thread-max+)
-      (when (= (aref sched:*thr-state* i) sched:thread-waiting)
-        (let ((due (aref *ct-sleep-until* i)))
-          (declare (type u64 due))
-          (when (and (> due 0) (< due best))
-            (setq best due found 1)))))
+    (declare (type u64 bits best) (type u8 found))
+    (loop while (/= bits 0) do
+      (let ((i (ctz 64 bits)))
+        (declare (type u32 i))
+        (setq bits (logand bits (- bits 1)))
+        (if (= (aref sched:*thr-state* i) sched:thread-waiting)
+            (let ((due (aref *ct-sleep-until* i)))
+              (declare (type u64 due))
+              (when (and (> due 0) (< due best))
+                (setq best due found 1)))
+            (sched:sched-wait-bit-clear i))))
     (if (= found 1) best 0)))
 
 (defun cafe-sched-has-vsync-waiter-p ()
   "1 if any waiting Cafe OS thread is blocked on GX2WaitForVsync (+cafe-wait-vsync+), else 0."
-  (dotimes (i +cafe-thread-max+)
-    (when (and (= (aref sched:*thr-state* i) sched:thread-waiting)
-               (= (aref sched:*thr-wait* i) +cafe-wait-vsync+))
-      (return-from cafe-sched-has-vsync-waiter-p 1)))
+  (let ((bits (aref sched:*thr-waiting-bits* 0)))
+    (declare (type u64 bits))
+    (loop while (/= bits 0) do
+      (let ((i (ctz 64 bits)))
+        (declare (type u32 i))
+        (setq bits (logand bits (- bits 1)))
+        (if (= (aref sched:*thr-state* i) sched:thread-waiting)
+            (when (= (aref sched:*thr-wait* i) +cafe-wait-vsync+)
+              (return-from cafe-sched-has-vsync-waiter-p 1))
+            (sched:sched-wait-bit-clear i)))))
   0)
 
 (defun cafe-say-wait-kind (kind)
@@ -382,8 +420,8 @@
     (cond ((> ticks 0)
            (let ((due (wrap 64 (+ (ppu-timebase) ticks))))
              (declare (type u64 due))
-             (setf (aref *ct-sleep-until* cur) (if (= due 0) 1 due)
-                   (aref *ct-timed-out* cur) 0))
+             (ct-sleep-set cur (if (= due 0) 1 due))
+             (setf (aref *ct-timed-out* cur) 0))
            (when (/= cobj 0)
              (cafe-hw-write8 (wrap 32 (+ cobj #x324)) 4)) ; OS_THREAD_STATE_WAITING
            (sched:sched-block cur +cafe-wait-sleep+ 0 sched:no-deadline))
@@ -394,18 +432,27 @@
 (defun cafe-sched-pick-on-core (core excl)
   "Pick the highest-priority ready Cafe OS thread whose affinity mask includes CORE (0..2), excluding EXCL."
   (declare (type u32 core excl))
-  (let ((bit (ash 1 core))
-        (best +cafe-thread-max+))
-    (declare (type u64 bit) (type u32 best))
-    (dotimes (i +cafe-thread-max+ best)
-      (when (and (/= i excl)
-                 (= (aref sched:*thr-state* i) sched:thread-ready)
-                 (/= (logand (aref sched:*thr-mask* i) bit) 0))
-        (when (or (= best +cafe-thread-max+)
-                  (< (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
-                  (and (= (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
-                       (sched:sched-runs-before i best)))
-          (setq best i))))))
+  (let* ((bit (ash 1 core))
+         (raw (cafe-sched-ready-bits))
+         (bits (if (< excl +cafe-thread-max+)
+                   (let ((ebit (wrap 64 (ash (the u64 1) (logand excl 63)))))
+                     (declare (type u64 ebit))
+                     (logand raw (lognot ebit)))
+                   raw))
+         (best +cafe-thread-max+))
+    (declare (type u64 bit raw bits) (type u32 best))
+    (loop while (/= bits 0) do
+      (let ((i (ctz 64 bits)))
+        (declare (type u32 i))
+        (setq bits (logand bits (- bits 1)))
+        (when (and (= (aref sched:*thr-state* i) sched:thread-ready)
+                   (/= (logand (aref sched:*thr-mask* i) bit) 0))
+          (when (or (= best +cafe-thread-max+)
+                    (< (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
+                    (and (= (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
+                         (sched:sched-runs-before i best)))
+            (setq best i)))))
+    best))
 
 (defun cafe-sched-pick ()
   "Tri-core Espresso scheduler: advance across cores (0, 1, 2) without assigning the same ready thread to two cores."
@@ -439,15 +486,20 @@
           (setf (aref *ct-pir* cand) core)
           (return-from cafe-sched-pick cand)))))
   ;; Fallback if a ready thread has an empty affinity mask
-  (let ((best +cafe-thread-max+))
-    (declare (type u32 best))
-    (dotimes (i +cafe-thread-max+ best)
-      (when (= (aref sched:*thr-state* i) sched:thread-ready)
-        (when (or (= best +cafe-thread-max+)
-                  (< (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
-                  (and (= (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
-                       (sched:sched-runs-before i best)))
-          (setq best i))))))
+  (let ((bits (cafe-sched-ready-bits))
+        (best +cafe-thread-max+))
+    (declare (type u64 bits) (type u32 best))
+    (loop while (/= bits 0) do
+      (let ((i (ctz 64 bits)))
+        (declare (type u32 i))
+        (setq bits (logand bits (- bits 1)))
+        (when (= (aref sched:*thr-state* i) sched:thread-ready)
+          (when (or (= best +cafe-thread-max+)
+                    (< (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
+                    (and (= (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
+                         (sched:sched-runs-before i best)))
+            (setq best i)))))
+    best))
 
 (defun cafe-sched-switch (cpu)
   "Context-switch Espresso CPU to the next ready Cafe OS thread chosen by src/core/sched."
@@ -495,8 +547,8 @@
     (when (= (aref sched:*thr-state* slot) sched:thread-waiting)
       (sched:sched-wake slot 0))
     (cafe-sched-release-mutexes slot obj)
+    (ct-sleep-set slot 0)
     (setf (aref *ct-exit* slot) code
-          (aref *ct-sleep-until* slot) 0
           (aref *ct-timed-out* slot) 0)
     (when (/= obj 0)
       (cafe-hw-write32 (wrap 32 (+ obj #x334)) code)
@@ -525,8 +577,8 @@
       (declare (type u32 sc-pc))
       (setf (ppu-pc cpu) sc-pc
             (ppu-npc cpu) sc-pc))
-    (setf (aref *ct-sleep-until* cur) deadline
-          (aref *ct-timed-out* cur) 0)
+    (ct-sleep-set cur deadline)
+    (setf (aref *ct-timed-out* cur) 0)
     (when (/= cobj 0)
       (cafe-hw-write8 (wrap 32 (+ cobj #x324)) 4)) ; OS_THREAD_STATE_WAITING
     (sched:sched-block cur kind (the u64 obj) sched:no-deadline))
@@ -548,8 +600,8 @@
           (declare (type u32 sobj))
           (when (/= sobj 0)
             (cafe-hw-write8 (wrap 32 (+ sobj #x324)) 1)) ; OS_THREAD_STATE_READY
-          (setf (aref *ct-sleep-until* slot) 0
-                (aref *ct-timed-out* slot) 0)
+          (ct-sleep-set slot 0)
+          (setf (aref *ct-timed-out* slot) 0)
           (sched:sched-wake slot 0)
           1)
         0)))
@@ -593,6 +645,7 @@
            (p (sext 32 prio)))
       (declare (type u32 aff mask core) (type (signed-byte 32) p))
       (sched:sched-ready-bit-clear slot)
+      (ct-sleep-set slot 0)
       (setf (aref sched:*thr-state* slot) sched:thread-created
             (aref sched:*thr-fresh* slot) 1
             (aref sched:*thr-prio* slot) (if (and (>= p 0) (<= p 31)) p 16)
@@ -610,7 +663,6 @@
             (aref *ct-r13* slot) (wrap 32 (aref (ppu-gpr cpu) 13))
             (aref *ct-cond-count* slot) 0
             (aref *ct-tls-base* slot) 0
-            (aref *ct-sleep-until* slot) 0
             (aref *ct-timed-out* slot) 0
             (aref *ct-detached* slot) (if (/= (logand attr 8) 0) 1 0)
             *cafe-threads-created* (+ *cafe-threads-created* 1))
@@ -723,13 +775,13 @@
                  (/= (aref sched:*thr-state* slot) sched:thread-zombie)))
         0
         (progn
+          (ct-sleep-set slot 0)
           (setf (aref *ct-entry* slot) entry
                 (aref *ct-argc* slot) argc
                 (aref *ct-argv* slot) argv
                 (aref *ct-r2* slot) (wrap 32 (aref (ppu-gpr cpu) 2))
                 (aref *ct-r13* slot) (wrap 32 (aref (ppu-gpr cpu) 13))
                 (aref *ct-cond-count* slot) 0
-                (aref *ct-sleep-until* slot) 0
                 (aref *ct-timed-out* slot) 0
                 (aref *ct-suspend* slot) 0
                 (aref sched:*thr-fresh* slot) 1
