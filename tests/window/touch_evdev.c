@@ -69,7 +69,7 @@ int main(void)
 	send_ev(pfd[1], EV_ABS, ABS_MT_POSITION_Y, 0);
 	send_ev(pfd[1], EV_ABS, ABS_MT_TRACKING_ID, -1);
 	t_hidb_pump();
-	chk("evdev MT quick tap seen once", t_hidb_pointer(0, &x, &y) == 0 && x >= 32700 && x <= 32850 && y >= 32700 && y <= 32850);
+	chk("evdev MT quick tap seen once", t_hidb_pointer(0, &x, &y) == 1 && x >= 32700 && x <= 32850 && y >= 32700 && y <= 32850);
 	chk("evdev MT quick tap released on next poll", t_hidb_pointer(0, &x, &y) < 0);
 
 	/* 2. Two simultaneous MT Type-B fingers on slots 0 and 1 (panels 0 and 2) */
@@ -82,8 +82,8 @@ int main(void)
 	send_ev(pfd[1], EV_ABS, ABS_MT_POSITION_X, 16384);  /* ~0.75 -> ~49151 */
 	send_ev(pfd[1], EV_ABS, ABS_MT_POSITION_Y, 16384);
 	t_hidb_pump();
-	chk("evdev finger 0 at ~0.25", t_hidb_pointer(0, &x, &y) == 0 && x >= 16200 && x <= 16600 && y >= 16200 && y <= 16600);
-	chk("evdev finger 1 at ~0.75", t_hidb_pointer(2, &x, &y) == 0 && x >= 49000 && x <= 49300 && y >= 49000 && y <= 49300);
+	chk("evdev finger 0 at ~0.25", t_hidb_pointer(0, &x, &y) == 1 && x >= 16200 && x <= 16600 && y >= 16200 && y <= 16600);
+	chk("evdev finger 1 at ~0.75", t_hidb_pointer(2, &x, &y) == 1 && x >= 49000 && x <= 49300 && y >= 49000 && y <= 49300);
 
 	/* 3. DRM panel orientation rotation (Right Side Up: (x, y) -> (y, 65535 - x)) */
 	t_evdev_set_orient(1);
@@ -91,7 +91,7 @@ int main(void)
 	send_ev(pfd[1], EV_ABS, ABS_MT_POSITION_X, -32768); /* raw x=0 */
 	send_ev(pfd[1], EV_ABS, ABS_MT_POSITION_Y, 16384);  /* raw y=~49152 */
 	t_hidb_pump();
-	chk("evdev Right Side Up rotates (0, 49152) -> (49152, 65535)", t_hidb_pointer(0, &x, &y) == 0 && x >= 49000 && x <= 49300 && y >= 65400);
+	chk("evdev Right Side Up rotates (0, 49152) -> (49152, 65535)", t_hidb_pointer(0, &x, &y) == 1 && x >= 49000 && x <= 49300 && y >= 65400);
 
 	/* 4. A finger in a slot past the last panel changes none of the others */
 	t_evdev_set_orient(0);
@@ -100,7 +100,7 @@ int main(void)
 	send_ev(pfd[1], EV_ABS, ABS_MT_POSITION_X, 32767);
 	send_ev(pfd[1], EV_ABS, ABS_MT_TRACKING_ID, -1);
 	t_hidb_pump();
-	chk("evdev a fifth finger is not the first", t_hidb_pointer(0, &x, &y) == 0 && x <= 100);
+	chk("evdev a fifth finger is not the first", t_hidb_pointer(0, &x, &y) == 1 && x <= 100);
 
 	/* Release both fingers */
 	send_ev(pfd[1], EV_ABS, ABS_MT_SLOT, 0);
@@ -110,8 +110,16 @@ int main(void)
 	t_hidb_pump();
 	chk("evdev both fingers released", t_hidb_pointer(0, &x, &y) < 0 && t_hidb_pointer(2, &x, &y) < 0);
 
-	close(pfd[0]);
+	/* 5. The device goes with a finger down: the finger goes too, once it was read */
+	send_ev(pfd[1], EV_ABS, ABS_MT_SLOT, 0);
+	send_ev(pfd[1], EV_ABS, ABS_MT_TRACKING_ID, 200);
+	t_hidb_pump();
+	chk("evdev a finger before the device goes", t_hidb_pointer(0, &x, &y) == 1);
 	close(pfd[1]);
+	close(pfd[0]);
+	t_hidb_pump();
+	chk("evdev the device gone, no finger stays", t_hidb_pointer(0, &x, &y) < 0);
+
 	printf("window_touch_evdev: all passed\n");
 	return 0;
 }

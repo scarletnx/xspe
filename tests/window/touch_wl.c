@@ -38,15 +38,15 @@ int main(void)
 	/* 1. Quick tap between frames is latched once then released */
 	t_wlraw_input_touch_down(0, 1, 640, 400, 1000);
 	t_wlraw_input_touch_up(1, 2000);
-	chk("wl_touch quick tap seen on first poll", t_hidb_pointer(0, &x, &y) == 0 && x >= 32500 && x <= 33000 && y >= 32500 && y <= 33000);
+	chk("wl_touch quick tap seen on first poll", t_hidb_pointer(0, &x, &y) == 1 && x >= 32500 && x <= 33000 && y >= 32500 && y <= 33000);
 	chk("wl_touch quick tap released on second poll", t_hidb_pointer(0, &x, &y) < 0);
 
 	/* 2. Multi-touch + motion + cancel */
 	t_wlraw_input_touch_down(0, 5, 320, 220, 3000);
 	t_wlraw_input_touch_down(0, 6, 960, 580, 4000);
 	t_wlraw_input_touch_motion(5, 640, 400, 5000);
-	chk("wl_touch finger 0 moved to center", t_hidb_pointer(0, &x, &y) == 0 && x >= 32500 && x <= 33000);
-	chk("wl_touch finger 1 at (0.75, 0.75)", t_hidb_pointer(2, &x, &y) == 0 && x >= 48800 && x <= 49600 && y >= 48800 && y <= 49600);
+	chk("wl_touch finger 0 moved to center", t_hidb_pointer(0, &x, &y) == 1 && x >= 32500 && x <= 33000);
+	chk("wl_touch finger 1 at (0.75, 0.75)", t_hidb_pointer(2, &x, &y) == 1 && x >= 48800 && x <= 49600 && y >= 48800 && y <= 49600);
 	t_wlraw_input_touch_cancel(6000);
 	chk("wl_touch cancel clears all fingers", t_hidb_pointer(0, &x, &y) < 0 && t_hidb_pointer(2, &x, &y) < 0);
 

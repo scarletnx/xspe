@@ -111,10 +111,9 @@ static struct {
 	uint32_t key_q[256];
 	unsigned key_at, key_n;
 	int32_t tx, ty;
-	int touch_dev;
 	struct ctil_touch_state touch;
-	int mt_slot, mt_used;
-	int32_t mt_x[CTIL_TOUCH_MAX], mt_y[CTIL_TOUCH_MAX];
+	int mt_slot[EVDEV_MAX], mt_used[EVDEV_MAX];
+	int32_t mt_x[EVDEV_MAX][CTIL_TOUCH_MAX], mt_y[EVDEV_MAX][CTIL_TOUCH_MAX];
 	int panel_orient; /* 0 normal, 1 right-side-up (90 CW), 2 upside-down (180), 3 left-side-up (90 CCW) */
 #endif
 } ev;
@@ -127,6 +126,7 @@ static uint64_t evdev_clock(void)
 	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
 
+#ifdef __linux__
 static int evdev_orient_from_str(const char *s)
 {
 	if (!strncmp(s, "Right Side Up", 13))
@@ -137,6 +137,7 @@ static int evdev_orient_from_str(const char *s)
 		return 3;
 	return 0;
 }
+#endif
 
 /* Read Linux DRM connector panel_orientation from sysfs (no device-specific checks) */
 static int evdev_probe_orient(void)
@@ -261,7 +262,6 @@ static void evdev_open(void)
 	int i;
 	ev.opened = 1;
 #ifndef CTIL_EVDEV_PADS_ONLY
-	ev.touch_dev = -1;
 	ev.panel_orient = evdev_probe_orient();
 #endif
 	if (list && *list) {
@@ -303,6 +303,14 @@ static int16_t evdev_scale(int i, int a, int32_t v, int trigger)
 	return (int16_t)s;
 }
 
+#ifndef CTIL_EVDEV_PADS_ONLY
+/* the finger in slot SL of device I, a number of its own among all devices' */
+static uint32_t evdev_finger(int i, int sl)
+{
+	return (uint32_t)(i * CTIL_TOUCH_MAX + sl + 1);
+}
+#endif
+
 static void evdev_key(int i, unsigned code, int value, uint64_t ns)
 {
 	int s = ev.slot[i];
@@ -321,12 +329,11 @@ static void evdev_key(int i, unsigned code, int value, uint64_t ns)
 		}
 	}
 	if (code == BTN_TOUCH && (ev.kind[i] & EVDEV_TOUCH)) {
-		ev.touch_dev = i;
-		if (!ev.mt_used) {
+		if (!ev.mt_used[i]) {
 			if (value)
-				ctil_touch_down(&ev.touch, 1, 0, ev.tx, ev.ty);
+				ctil_touch_down(&ev.touch, evdev_finger(i, 0), 0, ev.tx, ev.ty);
 			else
-				ctil_touch_up(&ev.touch, 1);
+				ctil_touch_up(&ev.touch, evdev_finger(i, 0));
 		}
 	}
 #endif
@@ -348,46 +355,43 @@ static void evdev_abs(int i, unsigned code, int32_t value, uint64_t ns)
 #ifndef CTIL_EVDEV_PADS_ONLY
 	if (ev.kind[i] & EVDEV_TOUCH) {
 		if (code == ABS_MT_SLOT) {
-			ev.mt_slot = value;
+			ev.mt_slot[i] = value;
 			return;
 		}
 		if ((code == ABS_MT_TRACKING_ID || code == ABS_MT_POSITION_X || code == ABS_MT_POSITION_Y) &&
-		    (ev.mt_slot < 0 || ev.mt_slot >= CTIL_TOUCH_MAX))
+		    (ev.mt_slot[i] < 0 || ev.mt_slot[i] >= CTIL_TOUCH_MAX))
 			return;         /* a finger more than there are panels */
 		if (code == ABS_MT_TRACKING_ID) {
-			int sl = ev.mt_slot;
-			ev.mt_used = 1;
-			ev.touch_dev = i;
+			int sl = ev.mt_slot[i];
+			ev.mt_used[i] = 1;
 			if (value >= 0)
-				ctil_touch_down(&ev.touch, (uint32_t)(sl + 1), 0, ev.mt_x[sl], ev.mt_y[sl]);
+				ctil_touch_down(&ev.touch, evdev_finger(i, sl), 0, ev.mt_x[i][sl], ev.mt_y[i][sl]);
 			else
-				ctil_touch_up(&ev.touch, (uint32_t)(sl + 1));
+				ctil_touch_up(&ev.touch, evdev_finger(i, sl));
 			return;
 		}
 		if (code == ABS_MT_POSITION_X) {
-			int sl = ev.mt_slot;
-			ev.mt_x[sl] = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
-			ev.touch_dev = i;
-			ctil_touch_move(&ev.touch, (uint32_t)(sl + 1), ev.mt_x[sl], ev.mt_y[sl]);
+			int sl = ev.mt_slot[i];
+			ev.mt_x[i][sl] = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
+			ctil_touch_move(&ev.touch, evdev_finger(i, sl), ev.mt_x[i][sl], ev.mt_y[i][sl]);
 			return;
 		}
 		if (code == ABS_MT_POSITION_Y) {
-			int sl = ev.mt_slot;
-			ev.mt_y[sl] = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
-			ctil_touch_move(&ev.touch, (uint32_t)(sl + 1), ev.mt_x[sl], ev.mt_y[sl]);
+			int sl = ev.mt_slot[i];
+			ev.mt_y[i][sl] = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
+			ctil_touch_move(&ev.touch, evdev_finger(i, sl), ev.mt_x[i][sl], ev.mt_y[i][sl]);
 			return;
 		}
 		if (s < 0 && code == ABS_X) {
 			ev.tx = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
-			ev.touch_dev = i;
-			if (!ev.mt_used)
-				ctil_touch_move(&ev.touch, 1, ev.tx, ev.ty);
+			if (!ev.mt_used[i])
+				ctil_touch_move(&ev.touch, evdev_finger(i, 0), ev.tx, ev.ty);
 			return;
 		}
 		if (s < 0 && code == ABS_Y) {
 			ev.ty = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
-			if (!ev.mt_used)
-				ctil_touch_move(&ev.touch, 1, ev.tx, ev.ty);
+			if (!ev.mt_used[i])
+				ctil_touch_move(&ev.touch, evdev_finger(i, 0), ev.tx, ev.ty);
 			return;
 		}
 	}
@@ -438,6 +442,13 @@ static void evdev_pump_impl(void)
 			ev.fd[i] = -1;
 			if (ev.slot[i] >= 0)
 				ev.buttons[ev.slot[i]] = 0;
+#ifndef CTIL_EVDEV_PADS_ONLY
+			{
+				int sl;
+				for (sl = 0; sl < CTIL_TOUCH_MAX; sl++)
+					ctil_touch_up(&ev.touch, evdev_finger(i, sl));
+			}
+#endif
 		}
 	}
 }
@@ -526,7 +537,7 @@ int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 	*x = (uint32_t)(px < 0 ? 0 : px > 65535 ? 65535 : px);
 	*y = (uint32_t)(py < 0 ? 0 : py > 65535 ? 65535 : py);
 	evdev_orient_apply(ev.panel_orient, x, y);
-	return 0;
+	return 1;
 }
 
 uint64_t CTIL_N(hidb_now)(void)

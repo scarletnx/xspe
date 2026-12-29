@@ -282,6 +282,7 @@ static int connect_once(void)
 	has_present = ext && ext->present;
 #endif
 #if defined(CTIL_XCB_INPUT) && defined(CTIL_XCB_XI2)
+	xcb_xi_has_touch = 0;
 	/* XI2's raw events on the root: query version 2.2 so XI 2.2 touch is enabled only when supported */
 	ext = xcb_get_extension_data(conn, &xcb_input_id);
 	if (ext && ext->present) {

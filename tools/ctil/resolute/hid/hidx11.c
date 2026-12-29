@@ -39,6 +39,7 @@ static int x11_held;                     /* a key is down in x11_keys */
 static int32_t x11_px, x11_py;
 static uint32_t x11_pw;
 static uint32_t x11_buttons;
+static int x11_had_focus;                /* a window of ours had the focus at the last pump */
 static struct ctil_touch_state x11_touch;
 /* XI2's raw motion, summed (the device's own units, for a captured cursor) */
 static int64_t x11_rel_x __attribute__((unused)), x11_rel_y __attribute__((unused));
@@ -106,8 +107,16 @@ static void x11_touch_event(uint16_t ev, uint32_t tid, int w, int32_t ex, int32_
 
 void CTIL_N(hidb_pump)(void)
 {
+	int focus;
 	x11_input_pump();
-	if (x11_held && !x11_focused()) {
+	focus = x11_focused();
+	if (x11_had_focus && !focus) {
+		/* the buttons and fingers too, once: a window without the focus still takes a click of its own */
+		ctil_mouse_clear(&x11_touch, &x11_buttons);
+		ctil_touch_clear(&x11_touch);
+	}
+	x11_had_focus = focus;
+	if (x11_held && !focus) {
 		/* the focus gone: every key let go (no release comes to a window without it) */
 		uint32_t u;
 		uint64_t ns = CTIL_N(win_now_ns)();
@@ -115,8 +124,6 @@ void CTIL_N(hidb_pump)(void)
 			if (x11_keys[u])
 				x11_usage(u, 0, ns);
 		x11_held = 0;
-		x11_buttons = 0;
-		ctil_touch_clear(&x11_touch);
 	}
 #ifdef CTIL_EVDEV_PADS_ONLY
 	CTIL_N(evdev_pad_pump)();

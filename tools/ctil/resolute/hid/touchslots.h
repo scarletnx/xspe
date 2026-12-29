@@ -79,12 +79,12 @@ static inline void ctil_touch_down(struct ctil_touch_state *ts, uint32_t id, uin
 	ts->slot[free_i].seen = 0;
 }
 
-/* a finger keeps the window that it went down on */
+/* a finger keeps the window that it went down on; a tap that waits for its read keeps its place */
 static inline void ctil_touch_move(struct ctil_touch_state *ts, uint32_t id, int32_t x, int32_t y)
 {
 	int i;
 	for (i = 0; i < CTIL_TOUCH_MAX; i++) {
-		if ((ts->slot[i].active || ts->slot[i].latched) && ts->slot[i].id == id) {
+		if (ts->slot[i].active && ts->slot[i].id == id) {
 			ts->slot[i].x = x;
 			ts->slot[i].y = y;
 			return;
