@@ -510,16 +510,20 @@
                  (aref *lcode-image* (+ base p)) v)
            v))
 
-       (defun lcode-settle (mem inst p)
+       (defun lcode-settle (mem inst p create)
          "the image that page P of INST holds. After a write into its code: the
-          one of the page's images that MEM holds, else a new one"
-         (declare (type ,mem-type mem) (type u32 inst p))
+          one of the page's images that MEM holds, else a new one where CREATE
+          is 1 (the caller has code for it: LCODE-CHECKED), and where it is 0
+          none, 0, and the page stays one that was written. An image with no
+          code in it would be held by any memory and hide the page's others"
+         (declare (type ,mem-type mem) (type u32 inst p) (type u8 create))
          (let* ((base (* inst +lcode-names+)) (v (aref *lcode-image* (+ base p))) (before p))
            (declare (type u32 base v before))
            (unless (logbitp p (aref *lcode-pages* inst))
              (loop
                (when (or (= v 0) (lcode-image-holds-p mem inst p v)) (return))
                (setq before v v (aref *lcode-image* (+ base v))))
+             (when (and (= v 0) (= create 0)) (return-from lcode-settle 0))
              (cond ((= v 0) (setq v (lcode-image-new inst p)))
                    (t (host-rec-count-add +lcode-count-back+ 1)
                       (unless (= before p)
@@ -564,11 +568,11 @@
              (let* ((p (ash a (- +lcode-page-shift+)))
                     (w (logand (ash a (- +lcode-word-shift+)) (- +lcode-page-words+ 1)))
                     (n (min left (- +lcode-page-words+ w)))
-                    (v (lcode-settle mem inst p)))
+                    (v (lcode-settle mem inst p 1)))
                (declare (type u32 p w n v))
                (unless (lcode-image-code inst v w from n)
                  (lcode-bump-pages inst (wrap 64 (ash 1 p)))
-                 (setq v (lcode-settle mem inst p))
+                 (setq v (lcode-settle mem inst p 1))
                  (lcode-image-code inst v w from n))
                (setq names (logior (if first v (logand names #xFF)) (ash v 8))
                      first nil from (+ from n) left (- left n)
@@ -611,11 +615,12 @@
                       (p1 (ash (logand end +lcode-addr-mask+) (- +lcode-page-shift+)))
                       (names (aref *lcode-fnames* f)) (base (* inst +lcode-names+)) (held t))
                  (declare (type u32 end p0 p1 names base))
-                 (lcode-settle mem inst p0)
-                 (unless (= p1 p0) (lcode-settle mem inst p1))
-                 (unless (and (<= (aref *lcode-stamp* (+ base (logand names #xFF))) e)
-                              (<= (aref *lcode-stamp* (+ base (ash names -8))) e))
-                   (setq held nil))
+                 ;; an image that its page does not hold has a stamp later than any entry's
+                 (lcode-settle mem inst p0 0)
+                 (when (> (aref *lcode-stamp* (+ base (logand names #xFF))) e) (setq held nil))
+                 (when held
+                   (unless (= p1 p0) (lcode-settle mem inst p1 0))
+                   (when (> (aref *lcode-stamp* (+ base (ash names -8))) e) (setq held nil)))
                  ;; the pages between, where a page is shorter than a block may be: not written since
                  ,@(when (< page-words 255)
                      `((loop (when (or (= p0 p1) (not held)) (return))
