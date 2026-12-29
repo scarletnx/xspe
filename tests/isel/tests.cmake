@@ -23,6 +23,18 @@ add_test(NAME isel_ternlog_avx2
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_ternlog_avx2.rsp --eval ${xspe_ctil_cache_args}
         ${XSPE_CORE} ${isel_ternlog_zen3} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/ternlog.lisp)
 set_tests_properties(isel_ternlog_avx2 PROPERTIES PASS_REGULAR_EXPRESSION "ternlog: PASS, 0 forms")
+# host-neutral DEFINSN + SAT vector tile discovery and vector covers (core/veccover.lisp, isel/veccover.lisp):
+# x86-64 (full features and AVX2-only) + A64 NEON, mutant SAT refutations, and end-to-end SAT-proved covers
+add_test(NAME isel_veccover
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_veccover.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64}
+        ${CMAKE_CURRENT_LIST_DIR}/veccover.lisp)
+set_tests_properties(isel_veccover PROPERTIES PASS_REGULAR_EXPRESSION "veccover: PASS")
+add_test(NAME isel_veccover_avx2
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_veccover_avx2.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${isel_ternlog_zen3} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64}
+        ${CMAKE_CURRENT_LIST_DIR}/veccover.lisp)
+set_tests_properties(isel_veccover_avx2 PROPERTIES PASS_REGULAR_EXPRESSION "veccover: PASS")
 # a byte gather of two registers as one VPERMI2B, on the tiles of a cost model whose CPU has AVX512_VBMI, each plan proved
 add_test(NAME isel_permi2
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_permi2.rsp --eval ${xspe_ctil_cache_args}

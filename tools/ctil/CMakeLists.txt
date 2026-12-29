@@ -432,6 +432,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/intdiv.lisp
     ${PROJECT_SOURCE_DIR}/src/core/laneplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/truthtable.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/veccover.lisp
     ${PROJECT_SOURCE_DIR}/src/core/unalign.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/tile.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/ranged.lisp
@@ -460,6 +461,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/isel/holes.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/bytefn.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/gf2.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/veccover.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/stoke.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/verify.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/port.lisp

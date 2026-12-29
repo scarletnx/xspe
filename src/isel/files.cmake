@@ -85,6 +85,7 @@ set(XSPE_ISEL_CORE
     ${PROJECT_SOURCE_DIR}/src/core/intdiv.lisp
     ${PROJECT_SOURCE_DIR}/src/core/laneplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/truthtable.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/veccover.lisp
     ${PROJECT_SOURCE_DIR}/src/core/unalign.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ranged.lisp
@@ -113,6 +114,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/holes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bytefn.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gf2.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/veccover.lisp
     ${CMAKE_CURRENT_LIST_DIR}/stoke.lisp
     ${CMAKE_CURRENT_LIST_DIR}/verify.lisp
     ${CMAKE_CURRENT_LIST_DIR}/port.lisp
