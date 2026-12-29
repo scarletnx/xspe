@@ -1,0 +1,113 @@
+;;;; gpu.lisp - Wii U Latte GPU GX2 texture view, sampler and surface-copy derivation tests.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.wiiu)
+
+(let ((ok 0) (bad 0))
+  (labels ((chk (name got want)
+             (if (= got want)
+                 (incf ok)
+                 (progn
+                   (incf bad)
+                   (format t "FAIL ~A: got=~A want=~A~%" name got want))))
+           (chkf (name got want)
+             (if (< (abs (- got want)) 0.001)
+                 (incf ok)
+                 (progn
+                   (incf bad)
+                   (format t "FAIL ~A: got=~A want=~A~%" name got want)))))
+    (wiiu-reset)
+    (let ((g *wiiu-gfx*)
+          (tex #x10302000)
+          (smp #x10302100)
+          (img-va #x10400000)
+          (mip-va #x10440000))
+      ;; Populate a 256x128 RGBA8 (GX2 format #x1A) 2D texture with 4 mips and linear tileMode 1
+      (dotimes (i 40) (wiiu-write32 (+ tex (* i 4)) 0))
+      (wiiu-write32 (+ tex #x00) 1)          ; GX2_SURFACE_DIM_TEXTURE_2D
+      (wiiu-write32 (+ tex #x04) 256)        ; width
+      (wiiu-write32 (+ tex #x08) 128)        ; height
+      (wiiu-write32 (+ tex #x0C) 1)          ; depth
+      (wiiu-write32 (+ tex #x10) 4)          ; mipLevels
+      (wiiu-write32 (+ tex #x14) #x1A)       ; UNORM_R8_G8_B8_A8
+      (wiiu-write32 (+ tex #x24) img-va)     ; image
+      (wiiu-write32 (+ tex #x2C) mip-va)     ; mipmaps
+      (wiiu-write32 (+ tex #x30) 1)          ; linear
+      (wiiu-write32 (+ tex #x3C) 256)        ; pitch
+      (wiiu-write32 (+ tex #x44) 0)          ; mipLevelOffset[1]
+      (wiiu-write32 (+ tex #x48) #x8000)     ; mipLevelOffset[2]
+      (wiiu-write32 (+ tex #x4C) #xA000)     ; mipLevelOffset[3]
+      (wiiu-write32 (+ tex #x74) 0)          ; viewFirstMip = 0
+      (wiiu-write32 (+ tex #x78) 4)          ; viewNumMips = 4
+      (wiiu-write32 (+ tex #x7C) 0)          ; viewFirstSlice = 0
+      (wiiu-write32 (+ tex #x80) 1)          ; viewNumSlices = 1
+      (wiiu-write32 (+ tex #x84) #x00010203) ; compMap RGBA
+
+      ;; Sampler: repeat/mirror/clamp, linear mag/min, linear mip, maxAniso=3 (8x), compare=4,
+      ;; minLOD=1.0 (64), maxLOD=4.0 (256), lodBias=-0.5 (-32 = #xFE0 in 12-bit 6.6)
+      (wiiu-write32 (+ smp 0) (logior 0 (ash 1 3) (ash 2 6) (ash 1 9) (ash 1 12) (ash 2 17) (ash 3 19) (ash 4 22)))
+      (wiiu-write32 (+ smp 4) (logior 64 (ash 256 10) (ash #xFE0 20)))
+      (wiiu-write32 (+ smp 8) 0)
+
+      ;; 1. Base 2D mip-0 texture + sampler derivation
+      (chk "tex2d-ok" (wiiu-derive-texture g 0 tex smp) 1)
+      (chk "tex2d-kind" (gfx-ref g texture 0 kind) (gfx-code texture-kind d2))
+      (chk "tex2d-w" (gfx-ref g texture 0 width) 256)
+      (chk "tex2d-h" (gfx-ref g texture 0 height) 128)
+      (chk "tex2d-levels" (gfx-ref g texture 0 levels) 4)
+      (chk "tex2d-base-lvl" (gfx-ref g texture 0 base-level) 0)
+      (chk "tex2d-layers" (gfx-ref g texture 0 layers) 1)
+      (chk "tex2d-base-lyr" (gfx-ref g texture 0 base-layer) 0)
+      (chk "tex2d-addr" (gfx-ref g texture 0 address) (ram-backing-addr img-va))
+      (chkf "smp-min-lod" (gfx-ref g sampler 0 min-lod) 1.0)
+      (chkf "smp-max-lod" (gfx-ref g sampler 0 max-lod) 4.0)
+      (chkf "smp-lod-bias" (gfx-ref g sampler 0 lod-bias) -0.5)
+      (chkf "smp-aniso" (gfx-ref g sampler 0 anisotropy) 8.0)
+      (chk "smp-cmp-en" (gfx-ref g sampler 0 compare-enable) 1)
+      (chk "smp-cmp" (gfx-ref g sampler 0 compare) 4)
+
+      ;; 2. Mip-view starting at viewFirstMip=2, viewNumMips=2 -> 64x32 at mip-va + #x8000
+      (wiiu-write32 (+ tex #x74) 2)
+      (wiiu-write32 (+ tex #x78) 2)
+      (chk "mip2-ok" (wiiu-derive-texture g 1 tex smp) 1)
+      (chk "mip2-w" (gfx-ref g texture 1 width) 64)
+      (chk "mip2-h" (gfx-ref g texture 1 height) 32)
+      (chk "mip2-levels" (gfx-ref g texture 1 levels) 2)
+      (chk "mip2-base-lvl" (gfx-ref g texture 1 base-level) 2)
+      (chk "mip2-pitch" (gfx-ref g texture 1 pitch) 256)
+      (chk "mip2-addr" (gfx-ref g texture 1 address) (ram-backing-addr (+ mip-va #x8000)))
+
+      ;; 3. 2D-array slice view: dim=5, depth=8, viewFirstSlice=3, viewNumSlices=4 -> offset by 3 * (64*32*4)
+      (wiiu-write32 (+ tex #x00) 5)
+      (wiiu-write32 (+ tex #x04) 64)
+      (wiiu-write32 (+ tex #x08) 32)
+      (wiiu-write32 (+ tex #x0C) 8)
+      (wiiu-write32 (+ tex #x10) 1)
+      (wiiu-write32 (+ tex #x3C) 64)
+      (wiiu-write32 (+ tex #x74) 0)
+      (wiiu-write32 (+ tex #x78) 1)
+      (wiiu-write32 (+ tex #x7C) 3)
+      (wiiu-write32 (+ tex #x80) 4)
+      (chk "arr-ok" (wiiu-derive-texture g 2 tex smp) 1)
+      (chk "arr-kind" (gfx-ref g texture 2 kind) (gfx-code texture-kind d2-array))
+      (chk "arr-layers" (gfx-ref g texture 2 layers) 4)
+      (chk "arr-base-lyr" (gfx-ref g texture 2 base-layer) 3)
+      (chk "arr-addr" (gfx-ref g texture 2 address) (ram-backing-addr (+ img-va (* 3 64 32 4))))
+
+      ;; 4. Cubemap vs cubemap-array classification: dim=3, depth=12 -> 6=cube, 12=cube-array
+      (wiiu-write32 (+ tex #x00) 3)
+      (wiiu-write32 (+ tex #x0C) 12)
+      (wiiu-write32 (+ tex #x7C) 0)
+      (wiiu-write32 (+ tex #x80) 6)
+      (chk "cube-ok" (wiiu-derive-texture g 3 tex smp) 1)
+      (chk "cube-kind" (gfx-ref g texture 3 kind) (gfx-code texture-kind cube))
+      (chk "cube-layers" (gfx-ref g texture 3 layers) 6)
+      (wiiu-write32 (+ tex #x80) 12)
+      (chk "cubearr-ok" (wiiu-derive-texture g 4 tex smp) 1)
+      (chk "cubearr-kind" (gfx-ref g texture 4 kind) (gfx-code texture-kind cube-array))
+      (chk "cubearr-layers" (gfx-ref g texture 4 layers) 12)
+
+      ;; 5. Non-zero mip GX2CopySurface returns 0 so caller falls back to guest RAM mip copy
+      (chk "copy-mip-refuse" (cafe-hw-gx2-copy-surface tex 1 0 tex 0 0) 0))
+    (when (> bad 0) (error "wiiu_gpu: ~D failed" bad))
+    (format t "wiiu_gpu: ~D checks ok~%" ok)))

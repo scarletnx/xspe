@@ -24,6 +24,13 @@ if(XSPE_MACHINE STREQUAL "wiiu")
             ${PROJECT_SOURCE_DIR}/src/sys/wiiu/r700grv.lisp
             ${wiiu_t}/r700grv.lisp)
         set_tests_properties(wiiu_r700grv PROPERTIES FIXTURES_REQUIRED "grvspv_plans_fix;texdec_spv_fix")
+        xspe_eval_test(wiiu_gpu
+            ${wiiu_lisp} ${XSPE_R700} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT_VK} ${XSPE_ISEL_CORE}
+            ${XSPE_ISEL_SPV} ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/wiiu/r700grv.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/wiiu/gpu.lisp
+            ${wiiu_t}/gpu.lisp)
+        set_tests_properties(wiiu_gpu PROPERTIES FIXTURES_REQUIRED "grvspv_plans_fix;texdec_spv_fix")
     endif()
 endif()
 if(XSPE_MACHINE STREQUAL "wiiu" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
