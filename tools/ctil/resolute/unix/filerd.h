@@ -32,33 +32,30 @@ struct filerd_piece {
 	uint32_t len;
 };
 
-/* the pages of guest memory that are watched (page_watch.h). FILERD_LET: a system call is to write there, and fails where a
- * store would fault, so those pages are opened -> how many were shut. FILERD_MAPPED: other memory is mapped there now */
+/* guest memory whose writes are watched (page_watch.h): a system call that writes there fails where a store would fault, so it
+ * stands between FILERD_LET and FILERD_DONE of a FILERD_CALL. FILERD_MAPPED: other memory is mapped there now */
 #ifndef FILERD_LET
-#define FILERD_LET(dst, len) 0
+struct filerd_call { uint8_t *dst; };
+#define FILERD_CALL struct filerd_call
+#define FILERD_LET(call, at, len) ((void)((call)->dst = (at)))
+#define FILERD_DONE(call) ((void)(call))
 #define FILERD_MAPPED(dst, len) ((void)0)
 #endif
 
-#if !defined(CTIL_FILE_MMAP)
-/* the piece from its byte DONE on -> the bytes of it that are read, -1 when none is and the host refuses. A page that is
- * shut again between the opening and the read ends the read there, as the file's end does: then it is made again */
-static int64_t filerd_piece_read(int fd, const struct filerd_piece *p, uint32_t done)
+#define FILERD_HERE (-1) /* a read's offset: where the file stands */
+
+/* pread(2), or read(2) with FILERD_HERE, made again when a signal ends it */
+static inline ssize_t filerd_read(int fd, uint8_t *dst, size_t len, int64_t off)
 {
-	FILERD_LET(p->dst + done, p->len - done);
-	while (done < p->len) {
-		ssize_t k = pread(fd, p->dst + done, p->len - done, (off_t)(p->off + done));
-		if (k < 0 && errno == EINTR)
-			continue;
-		if (k < 0 && errno != EFAULT)
-			return done > 0 ? (int64_t)done : -1;
-		if (k > 0)
-			done += (uint32_t)k;
-		if (done < p->len && FILERD_LET(p->dst + done, p->len - done) == 0)
-			return k < 0 && done == 0 ? -1 : (int64_t)done;
-	}
-	return (int64_t)done;
+	FILERD_CALL call;
+	ssize_t k;
+	FILERD_LET(&call, dst, len);
+	do
+		k = off == FILERD_HERE ? read(fd, dst, len) : pread(fd, dst, len, (off_t)off);
+	while (k < 0 && errno == EINTR);
+	FILERD_DONE(&call);
+	return k;
 }
-#endif
 
 #if defined(CTIL_FILE_MMAP)
 #include <string.h>
@@ -162,7 +159,9 @@ static void filerd_forget(uint32_t h) { (void)h; }
 static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, unsigned count)
 {
 	int32_t res[FILERD_BATCH];
+	FILERD_CALL call[FILERD_BATCH];
 	unsigned queued = 0, seen = 0;
+	int refused = 0;
 	uint64_t done = 0;
 	(void)h;
 	if (fr_state == 0) {
@@ -186,28 +185,27 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 		e->len = p[i].len;
 		e->off = p[i].off;
 		e->user_data = i;
-		FILERD_LET(p[i].dst, p[i].len);
+		FILERD_LET(&call[i], p[i].dst, p[i].len);
 		res[i] = 0;
 		queued++;
 	}
 	/* a signal can end the wait early: wait again for the rest */
 	for (unsigned want = queued; seen < queued; want = queued - seen) {
 		int r = uring_submit(&fr_ring, want);
-		if (r < 0 && r != -EINTR)
-			return -1;
+		refused = r < 0 && r != -EINTR;
+		if (refused)
+			break;
 		URING_EACH_CQE(&fr_ring, data, rv, {
 			if (data < FILERD_BATCH)
 				res[data] = rv;
 			seen++;
 		});
 	}
+	for (unsigned i = 0; i < queued; i++)
+		FILERD_DONE(&call[i]);
+	if (refused)
+		return -1;
 	for (unsigned i = 0; i < queued; i++) {
-		if ((res[i] == -EFAULT || (res[i] >= 0 && (uint32_t)res[i] < p[i].len)) &&
-		    FILERD_LET(p[i].dst, p[i].len) > 0) {
-			int64_t all = filerd_piece_read(fd, &p[i], res[i] > 0 ? (uint32_t)res[i] : 0);
-			if (all >= 0)
-				res[i] = (int32_t)all;
-		}
 		if (res[i] < 0)
 			return done > 0 ? (int64_t)done : -1;
 		done += (uint32_t)res[i];
@@ -226,11 +224,11 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 	uint64_t done = 0;
 	(void)h;
 	for (unsigned i = 0; i < count; i++) {
-		int64_t k = filerd_piece_read(fd, &p[i], 0);
+		ssize_t k = filerd_read(fd, p[i].dst, p[i].len, (int64_t)p[i].off);
 		if (k < 0)
 			return -1;
 		done += (uint64_t)k;
-		if (k < (int64_t)p[i].len)
+		if ((uint32_t)k < p[i].len)
 			break;
 	}
 	return (int64_t)done;

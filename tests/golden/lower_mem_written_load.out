@@ -1,0 +1,17 @@
+-- the kernel is asked
+ok   saved
+ok   a store before the load is told
+ok   loaded
+ok   memory is the state's
+ok   the state's bytes are told
+ok   a store after the load is told
+ok   and the next
+-- a store's fault tells
+ok   saved
+ok   a store before the load is told
+ok   loaded
+ok   memory is the state's
+ok   the state's bytes are told
+ok   a store after the load is told
+ok   and the next
+wrong 0

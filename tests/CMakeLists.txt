@@ -1897,6 +1897,9 @@ xspe_lower_run(lower_mem_guard mem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOU
 xspe_lower_run(lower_mem_written mem_written NO_ECL STDERR_DROP "guest memory" ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/memwritten.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/mem_written.lisp
     ARGS ${CMAKE_CURRENT_SOURCE_DIR}/lower/mem_written.lisp --fs-root ${CMAKE_CURRENT_SOURCE_DIR}/lower)
+xspe_lower_run(lower_mem_written_load mem_written_load NO_ECL STDERR_DROP "guest memory" ${XSPE_CORE}
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/memwritten.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/mem_written_load.lisp
+    ARGS --load-state ${CMAKE_CURRENT_BINARY_DIR}/lower/mem_written_load.state)
 xspe_lower_run(lower_core_gfx_gpuown core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gfx_gpuown.lisp)
 xspe_lower_run(lower_core_gfx_gpuuma core_gfx_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/gfx_gpuuma.lisp)
 xspe_lower_run(lower_wmem_guard wmem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_guard.lisp)

@@ -68,8 +68,9 @@
            6)
     (check "and so are other indices, another restart index, none"
            (length (remove-duplicates (list v i (present-kept-indices 0 1 #xFFFF) (present-kept-indices 1 1 #xFFFFFFFE)
-                                            (present-kept-indices 1 0 0))))
-           5)
+                                            (present-kept-indices 1 0 0) (present-kept-indices 0 0 0)
+                                            (present-kept-indices 1 1 #xFFFF))))
+           7)
     (check "a restart index that is off is no difference" (present-kept-indices 1 0 5) (present-kept-indices 1 0 6))
     (check "what does not fit the word is not kept"
            (list (present-kept-vertices 16384 12 12 1) (present-kept-vertices 24 128 12 1) (present-kept-vertices 24 12 128 1))

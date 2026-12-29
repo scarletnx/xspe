@@ -1,0 +1,56 @@
+;;;; mem_written_load.lisp - HOST-MEM-WRITTEN after a state is loaded in the run that asked: guest memory is mapped anew then.
+;;;; With each of the two ways to tell; a host that has not the one named stays with what it has, and one that cannot tell
+;;;; takes all memory as written.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+(in-package :core)
+
+(define-state :packages (:core) :variables (*kept-in-state*))
+(define-host-setting "LOAD_STATE" "FILE" "the state's file, for this test's save and its load")
+(defhost host-state-save () s32 -1)
+(defhost host-state-load () s32 -1)
+
+(declaim (type u32 *kept-in-state* *known* *wrong*))
+(defvar *kept-in-state* 5)
+(defvar *known* 0)
+(defvar *wrong* 0)
+(defmacro now (ea) `(the u64 (host-mem-written ,ea 4 0)))
+(defmacro told-p (ea since) `(or (= *known* 0) (> (now ,ea) ,since)))
+(defmacro line (what ok)
+  `(let ((ok ,ok))
+     (unless ok (setq *wrong* (+ *wrong* 1)))
+     (host-write-string (if ok "ok   " "WRONG ")) (host-write-string ,what) (host-newline)))
+
+(defun checks ()
+  (let ((g 0) (s 0))
+    (declare (type u64 g) (type s32 s))
+    (mem-write 32 #x100000 1)
+    (mem-write 32 #x200000 1)
+    (setq g (now #x100000))
+    (setq s (host-state-save))
+    (line "saved" (= s 0))
+    (mem-write 32 #x100000 2)
+    (line "a store before the load is told" (told-p #x100000 g))
+    ;; 1. the page has 2, a copy of it is made and its generation kept; the state brings 1 back
+    (setq g (now #x100000))
+    (setq s (host-state-load))
+    (line "loaded" (= s 0))
+    (line "memory is the state's" (= (mem-read 32 #x100000) 1))
+    (line "the state's bytes are told" (told-p #x100000 g))
+    ;; 2. from here on, a store as before
+    (setq g (now #x100000))
+    (mem-write 32 #x100000 3)
+    (line "a store after the load is told" (told-p #x100000 g))
+    (setq g (now #x100000))
+    (mem-write 32 #x100000 4)
+    (line "and the next" (told-p #x100000 g))))
+
+(define-entry main "main" ()
+  (setq *known* (host-mem-written-known))
+  (host-write-string "-- the kernel is asked") (host-newline)
+  (host-mem-written-form 1)
+  (checks)
+  (host-write-string "-- a store's fault tells") (host-newline)
+  (host-mem-written-form 2)
+  (checks)
+  (host-write-string "wrong ") (host-write-udec *wrong*) (host-newline)
+  0)

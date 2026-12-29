@@ -3,20 +3,42 @@
  *
  * Both forms, the kernel asked and the fault: every kind of write that reaches guest memory is told, once, of its page and
  * of no other: a store of this thread and of another, a read() and a pread() into the page, memory mapped anew or given
- * back. Then three threads write while this one asks: no write is lost. Each form's control does it in the obvious way (asks
- * and protects in two steps; opens the page first and gives the generation after), and must lose one: the test can see a
- * loss. Last, which form is taken: the one that costs less for what is asked and written, by prices that the test sets.
+ * back. A system call that writes is never refused for a question or a store of another thread. Then three threads write
+ * while this one asks: no write is lost. Each form's control does it in the obvious way (asks and protects in two steps;
+ * opens the page first and gives the generation after), and must lose one: the test can see a loss. Last, which form is
+ * taken: the one that costs less for what is asked and written, by prices that the test sets.
  */
 #if defined(__FreeBSD__)
 #define __BSD_VISIBLE 1 /* _XOPEN_SOURCE alone hides MAP_ANON and madvise */
 #endif
 #define _DEFAULT_SOURCE
 #define _XOPEN_SOURCE 700
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+/* the watch's calls of the kernel go through here: at each, what the table says of OPENED's page then. After the call that
+ * opens a page other threads' stores land in it, and somebody who asks may see just this */
+static const uint64_t *volatile opened;
+static const uint8_t *volatile opened_shut;
+static volatile uint64_t opened_gen;
+static volatile int opened_was_shut;
+#if defined(__linux__) /* no other host has the calls */
+static int seen_ioctl(int fd, unsigned long req, void *arg)
+{
+	if (opened) {
+		opened_gen = __atomic_load_n(opened, __ATOMIC_ACQUIRE);
+		opened_was_shut = __atomic_load_n(opened_shut, __ATOMIC_ACQUIRE);
+	}
+	return ioctl(fd, req, arg);
+}
+#define ioctl seen_ioctl
+#endif
 #include "page_watch.h"
 
 enum { PAGES = 64, CELLS = 8 };
@@ -100,22 +122,21 @@ static void *store(void *at)
 	return NULL;
 }
 
-/* N bytes of FD into watched pages, as the host library reads: the pages are opened when the call fails or stops at one */
-static int refused;
-static int take(struct page_watch *w, int fd, uint8_t *at, size_t n)
+/* N bytes of FD into watched pages, as the host library reads; with ASKED another question comes before the call runs */
+static int take(struct page_watch *w, int fd, uint8_t *at, size_t n, int asked)
 {
-	while (n > 0) {
-		ssize_t k = read(fd, at, n);
-		if (k < 0 && errno == EFAULT && page_watch_let(w, at, n) > 0) {
-			refused++;
-			continue;
-		}
-		if (k <= 0)
-			return 0;
-		at += k;
-		n -= (size_t)k;
+	struct page_watch_call c;
+	uint64_t off = (uint64_t)(at - w->base), g = 0, h = 0;
+	ssize_t k;
+	page_watch_let(w, &c, at, n);
+	if (asked) {
+		g = page_watch_ask(w, off, n, 0);
+		h = page_watch_ask(w, off, n, 0);
 	}
-	return 1;
+	k = read(fd, at, n);
+	page_watch_done(&c);
+	want(!asked || w->form != PAGE_WATCH_FAULTS || (h > g && h != PAGE_WATCH_UNKNOWN), "while a call writes, each question is told of it");
+	return k == (ssize_t)n;
 }
 
 static void kinds(const char *name, uint8_t *m, int form)
@@ -151,13 +172,28 @@ static void kinds(const char *name, uint8_t *m, int form)
 	see(&w, gen, "asked again", "");
 	m[3 * page] = 8;
 	see(&w, gen, "a page written a second time", "3 ");
-	refused = 0;
-	want(lseek(fd, 0, SEEK_SET) == 0 && take(&w, fd, m + 11 * page + 100, 200) && m[11 * page + 100] == 5, "a file into a watched page");
-	want(refused == (form == PAGE_WATCH_FAULTS), "the system call is refused in the faulting form, and only there");
+	if (form == PAGE_WATCH_FAULTS) {
+		opened_shut = &w.shut[5];
+		opened = &w.gen[5];
+		store(m + 5 * page);
+		opened = NULL;
+		want(opened_gen > gen[5], "a page has its new generation before it is opened");
+		want(!opened_was_shut, "and is no longer told as shut");
+		see(&w, gen, "that store", "5 ");
+	}
+	want(lseek(fd, 0, SEEK_SET) == 0 && (read(fd, m + 11 * page + 100, 200) == 200) == (form == PAGE_WATCH_ASKS),
+		"a system call without a word is refused in the faulting form, and only there");
+	see(&w, gen, "it wrote nothing then", form == PAGE_WATCH_ASKS ? "11 " : "");
+	want(lseek(fd, 0, SEEK_SET) == 0 && take(&w, fd, m + 11 * page + 100, 200, 0) && m[11 * page + 100] == 5, "a file into a watched page");
 	see(&w, gen, "a file read into the page", "11 ");
-	m[12 * page + 1] = 3;                   /* open, the next one shut: the read stops between them */
-	want(write(p[1], b, 5000) == 5000 && take(&w, p[0], m + 13 * page - 1000, 1500) && m[13 * page + 499] == 5, "read() into watched pages");
+	m[12 * page + 1] = 3;                   /* open, the next one shut */
+	want(write(p[1], b, 5000) == 5000 && take(&w, p[0], m + 13 * page - 1000, 1500, 0) && m[13 * page + 499] == 5, "read() into watched pages");
 	see(&w, gen, "a read() across two pages", "12 13 ");
+	want(lseek(fd, 0, SEEK_SET) == 0 && take(&w, fd, m + 21 * page + 100, 200, 1) && m[21 * page + 100] == 5, "a page asked about before the call runs");
+	see(&w, gen, "it is told once more after the call", "21 ");
+	want(take(&w, p[0], m + 23 * page - 1000, 1500, 1) && m[23 * page + 499] == 5, "and two pages");
+	see(&w, gen, "both", "22 23 ");
+	see(&w, gen, "and then no more", "");
 	page_watch_note(&w, 17 * page + 5, page);
 	see(&w, gen, "a device's write, noted", "17 18 ");
 	want(mmap(m + 25 * page, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) != MAP_FAILED, "mmap");
@@ -289,6 +325,58 @@ static uint64_t race(uint64_t questions, int control, int form)
 	return lost;
 }
 
+static struct page_watch *asked;
+
+static void *asker(void *unused)
+{
+	(void)unused;
+	while (!__atomic_load_n(&stop, __ATOMIC_RELAXED))
+		page_watch_ask(asked, 0, page, 0);
+	return NULL;
+}
+
+static void *hammer(void *at)
+{
+	while (!__atomic_load_n(&stop, __ATOMIC_RELAXED))
+		*(volatile uint8_t *)at = 1;
+	return NULL;
+}
+
+/* one thread asks about a page, one stores to it, and this one has the system write there: no call is refused or cut short */
+static void calls(int form)
+{
+	struct page_watch w = { 0 };
+	pthread_t t[2];
+	int fd = open("/dev/zero", O_RDONLY), k, wrong = 0;
+	uint8_t *m = mmap(NULL, CELLS * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	memset(m, 1, CELLS * page);
+	if (fd < 0 || open_as(&w, m, CELLS * page, form) != 0) {
+		want(0, "no file or no watch for the calls");
+		return;
+	}
+	asked = &w;
+	__atomic_store_n(&stop, 0, __ATOMIC_RELAXED);
+	pthread_create(&t[0], NULL, asker, NULL);
+	pthread_create(&t[1], NULL, hammer, m);
+	for (k = 0; k < 50000; k++) {
+		struct page_watch_call c;
+		page_watch_let(&w, &c, m + 64, page - 64);
+		wrong += read(fd, m + 64, page - 64) != (ssize_t)(page - 64);
+		page_watch_done(&c);
+	}
+	__atomic_store_n(&stop, 1, __ATOMIC_RELAXED);
+	pthread_join(t[0], NULL);
+	pthread_join(t[1], NULL);
+	want(page_watch_calls == NULL, "no call is left in the list");
+	watch = NULL;
+	page_watch_close(&w);
+	munmap(m, CELLS * page);
+	close(fd);
+	printf("calls, %s: 50000 reads into a page that is asked about and stored to, refused or short %d\n",
+		form == PAGE_WATCH_FAULTS ? "a fault tells" : "the kernel is asked", wrong);
+	bad += wrong != 0;
+}
+
 /* the form follows what is asked and written: PER questions about a page that nobody writes, or one after each store */
 static void choice(uint8_t *m)
 {
@@ -366,6 +454,7 @@ int main(void)
 		kinds("shared memory", both, form[k]);
 		want(race(100000, 0, form[k]) == 0, "a write was lost");
 		want(race(UINT64_C(4000000), 1, form[k]) != 0, "the control lost no write: this test cannot see a loss");
+		calls(form[k]);
 	}
 	choice(m);
 	printf("page_watch: %s\n", bad ? "FAILED" : "ok");

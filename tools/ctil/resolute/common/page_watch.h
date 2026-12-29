@@ -16,8 +16,9 @@
  *                               handler (page_watch_fault, from the caller's SIGBUS handler) gives the page its new
  *                               generation, then lifts the protection. A question about pages that were not written reads
  *                               memory and no more; a write to a page that was asked about costs a fault. A system call
- *                               that writes into such a page fails with EFAULT: whoever makes one lifts the pages first and
- *                               again when it fails (page_watch_let)
+ *                               that writes into such a page fails with EFAULT: whoever makes one says so before it
+ *                               (page_watch_let) and after it (page_watch_done). Its pages stay open between the two, and a
+ *                               question about them is answered as if they were written just now
  *
  * Which one costs less depends on how often is asked and how much is written, so the watch counts both and changes over
  * when the other form would have saved more than the change costs (page_watch_weigh); what a question, a fault and a
@@ -28,8 +29,8 @@
  * into a page (O_DIRECT). Whoever starts one tells it when it is done (page_watch_note). Whoever maps memory anew inside
  * the mapping tells that too: the asking form sees it by itself, the faulting one does not.
  *
- * The caller holds a lock around each call but page_watch_fault, page_watch_let and page_watch_look, which any thread
- * makes at any time. Included by unix.c and by tests/hostisa/page_watch.c.
+ * The caller holds a lock around each call but page_watch_fault, page_watch_let, page_watch_done and page_watch_look, which
+ * any thread makes at any time. Included by unix.c and by tests/hostisa/page_watch.c.
  */
 #ifndef XSPE_RESOLUTE_COMMON_PAGE_WATCH_H
 #define XSPE_RESOLUTE_COMMON_PAGE_WATCH_H
@@ -74,6 +75,50 @@ static inline void page_watch_enter(struct page_watch *w)
 {
 	while (__atomic_exchange_n(&w->turn, 1, __ATOMIC_ACQUIRE))
 		sched_yield();
+}
+
+/* a system call that writes the bytes [AT, END), in its thread's stack while it runs. All of them are in one list, whatever
+ * they write and whether anything is watched yet: a watch may be opened while one runs */
+struct page_watch_call {
+	uintptr_t at, end;
+	struct page_watch_call *next, **prev;
+};
+static struct page_watch_call *page_watch_calls;
+static uint32_t page_watch_calls_turn;
+
+static inline void page_watch_calls_enter(void)
+{
+	while (__atomic_exchange_n(&page_watch_calls_turn, 1, __ATOMIC_ACQUIRE))
+		sched_yield();
+}
+
+static inline void page_watch_calls_leave(void)
+{
+	PAGE_WATCH_STORE(&page_watch_calls_turn, 0);
+}
+
+/* the system call C is about to write the BYTES at AT */
+static inline void page_watch_begun(struct page_watch_call *c, const void *at, uint64_t bytes)
+{
+	c->at = (uintptr_t)at;
+	c->end = c->at + (uintptr_t)bytes;
+	page_watch_calls_enter();
+	c->next = page_watch_calls;
+	c->prev = &page_watch_calls;
+	if (c->next)
+		c->next->prev = &c->next;
+	page_watch_calls = c;
+	page_watch_calls_leave();
+}
+
+/* the system call C is over. It may have written until now, so that its pages, which are open, are told once more */
+static inline void page_watch_done(struct page_watch_call *c)
+{
+	page_watch_calls_enter();
+	*c->prev = c->next;
+	if (c->next)
+		c->next->prev = c->prev;
+	page_watch_calls_leave();
 }
 
 static inline void page_watch_leave(struct page_watch *w)
@@ -258,10 +303,11 @@ static int page_watch_scan(struct page_watch *w, uint64_t first, uint64_t last)
 	return 0;
 }
 
-/* the shut pages of [first, last] can be written again, each with a new generation first -> how many. In turn */
+/* the shut pages of [first, last] can be written again -> how many. Each has a new generation and counts as open before it is:
+ * from then on other threads' stores land in it, and who asks without the turn must not find the page shut any more. In turn */
 static uint64_t page_watch_lift(struct page_watch *w, uint64_t first, uint64_t last)
 {
-	uint64_t p, q, n = 0;
+	uint64_t p, q, r, n = 0;
 	if (w->form != PAGE_WATCH_FAULTS)
 		return 0;
 	for (p = first; p <= last; p = q) {
@@ -269,8 +315,9 @@ static uint64_t page_watch_lift(struct page_watch *w, uint64_t first, uint64_t l
 			;
 		if (q > p) {
 			page_watch_written(w, p, q - 1, ++w->clock);
+			for (r = p; r < q; r++)
+				PAGE_WATCH_STORE(&w->shut[r], 0);
 			page_watch_shut(w, p, q - p, 0);
-			memset(w->shut + p, 0, (size_t)(q - p));
 			n += q - p;
 		} else {
 			q++;
@@ -304,17 +351,31 @@ static int page_watch_fault(struct page_watch *w, const void *at)
 	return again;
 }
 
-/* a system call is to write the BYTES at AT, or failed with EFAULT: its pages are opened -> how many were shut */
-static uint64_t page_watch_let(struct page_watch *w, const void *at, uint64_t bytes)
+/* the system call C is to write the BYTES at AT: its pages are opened, and none is shut until page_watch_done. In this order:
+ * who shuts a page looks into the list first, so he finds the call there, or the call finds the page shut */
+static void page_watch_let(struct page_watch *w, struct page_watch_call *c, const void *at, uint64_t bytes)
 {
-	uint64_t first, last, n = 0;
+	uint64_t first, last;
+	page_watch_begun(c, at, bytes);
 	if (PAGE_WATCH_LOAD(&w->form) == PAGE_WATCH_FAULTS && (uintptr_t)at >= (uintptr_t)w->base &&
 	    page_watch_span(w, (uint64_t)((uintptr_t)at - (uintptr_t)w->base), bytes, &first, &last)) {
 		page_watch_enter(w);
-		n = page_watch_lift(w, first, last);
+		page_watch_lift(w, first, last);
 		page_watch_leave(w);
 	}
-	return n;
+}
+
+/* the pages from P on, up to LAST, that no system call writes now -> how many, 0 when one writes P. In turn */
+static uint64_t page_watch_free(struct page_watch *w, uint64_t p, uint64_t last)
+{
+	const struct page_watch_call *c;
+	uintptr_t at = (uintptr_t)w->base + (uintptr_t)(p * w->page), end = (uintptr_t)w->base + (uintptr_t)((last + 1) * w->page);
+	page_watch_calls_enter();
+	for (c = page_watch_calls; c; c = c->next)
+		if (c->at < end && c->end > at)
+			end = c->at > at ? c->at : at;
+	page_watch_calls_leave();
+	return (uint64_t)(end - at) / w->page;
 }
 
 /* The two forms weighed: SPENT nanoseconds that this one took since the last time, and what the OTHER would have. What it
@@ -380,20 +441,28 @@ static uint64_t page_watch_look(struct page_watch *w, uint64_t first, uint64_t l
 			page_watch_leave(w);
 			return PAGE_WATCH_UNKNOWN;
 		}
-		for (p = first; p <= last; p = q + 1) {
-			for (q = p; q <= last && !w->shut[q]; q++)
-				;
-			if (q > p) {
-				if (page_watch_shut(w, p, q - p, 1) != 0) {
-					page_watch_shut(w, p, q - p, 0);
-					page_watch_leave(w);
-					return PAGE_WATCH_UNKNOWN;
-				}
-				page_watch_written(w, p, q - 1, ++w->clock);
-				for (; p < q; p++)
-					PAGE_WATCH_STORE(&w->shut[p], 1);
-				shuts++;
+		for (p = first; p <= last; p = q) {
+			q = p + 1;
+			if (w->shut[p])
+				continue;
+			while (q <= last && !w->shut[q])
+				q++;
+			/* up to the first page that a system call writes now: that one stays open, written at this moment */
+			q = p + page_watch_free(w, p, q - 1);
+			if (q == p) {
+				page_watch_written(w, p, p, ++w->clock);
+				q++;
+				continue;
 			}
+			if (page_watch_shut(w, p, q - p, 1) != 0) {
+				page_watch_shut(w, p, q - p, 0);
+				page_watch_leave(w);
+				return PAGE_WATCH_UNKNOWN;
+			}
+			page_watch_written(w, p, q - 1, ++w->clock);
+			for (; p < q; p++)
+				PAGE_WATCH_STORE(&w->shut[p], 1);
+			shuts++;
 		}
 		page_watch_weigh(w, w->looks * w->ns_look + shuts * w->ns_shut + w->lifts * w->ns_fault, w->looks * w->ns_ask);
 		w->looks = w->lifts = 0;
@@ -432,10 +501,10 @@ static uint64_t page_watch_lift(struct page_watch *w, uint64_t first, uint64_t l
 	return 0;
 }
 
-static uint64_t page_watch_let(struct page_watch *w, const void *at, uint64_t bytes)
+static void page_watch_let(struct page_watch *w, struct page_watch_call *c, const void *at, uint64_t bytes)
 {
-	(void)w, (void)at, (void)bytes;
-	return 0;
+	(void)w;
+	page_watch_begun(c, at, bytes);
 }
 
 static int page_watch_fault(struct page_watch *w, const void *at)

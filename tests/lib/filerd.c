@@ -5,8 +5,12 @@
  * Each check is a line, "ok" or "FAIL", and the program exits 1 when one failed. It checks a batch of one piece
  * and of many (a piece a page, as a guest memory mapped page by page gives them), a batch that the file ends in,
  * a piece past the end, the bytes of each, more than one handle, a file that grows after a read (its write drops a
- * map: filerd_forget), and an empty file. Its argument is a folder for its files.
+ * map: filerd_forget), and an empty file. Last, a destination that can be written only while a call says that it writes there
+ * (FILERD_LET to FILERD_DONE), as guest memory whose writes are watched. Its argument is a folder for its files.
  */
+#if defined(__FreeBSD__)
+#define __BSD_VISIBLE 1 /* _XOPEN_SOURCE alone hides MAP_ANON */
+#endif
 #define _XOPEN_SOURCE 700
 #define _DEFAULT_SOURCE
 #include <fcntl.h>
@@ -14,8 +18,34 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
+/* the pages at GUARDED can be written while a call is open that writes there */
+static uint8_t *guarded;
+static size_t guarded_bytes;
+static int calls_open;
+
+struct call { const uint8_t *at; uint64_t len; };
+
+static void let(struct call *c, const uint8_t *at, uint64_t len)
+{
+	c->at = at;
+	c->len = len;
+	if (guarded && at >= guarded && at + len <= guarded + guarded_bytes && calls_open++ == 0)
+		mprotect(guarded, guarded_bytes, PROT_READ | PROT_WRITE);
+}
+
+static void over(struct call *c)
+{
+	if (guarded && c->at >= guarded && c->at + c->len <= guarded + guarded_bytes && --calls_open == 0)
+		mprotect(guarded, guarded_bytes, PROT_READ);
+}
+
+#define FILERD_CALL struct call
+#define FILERD_LET(call, at, len) let((call), (at), (len))
+#define FILERD_DONE(call) over(call)
+#define FILERD_MAPPED(dst, len) ((void)0)
 #define HOST_FILE_MAX 4
 #include "filerd.h"
 
@@ -125,6 +155,27 @@ int main(int argc, char **argv)
 	/* an empty file */
 	p[0] = (struct filerd_piece){mem, 0, 4096};
 	check("an empty file", filerd_batch(2, e, p, 1), 0);
+
+	/* a destination that is shut but for the calls' time. (A map's bytes are stored by this thread, not by a system call.) */
+	guarded_bytes = (SIZE / (size_t)sysconf(_SC_PAGESIZE) + 2) * (size_t)sysconf(_SC_PAGESIZE);
+	guarded = mmap(NULL, guarded_bytes, PROT_READ, MAP_PRIVATE | MAP_ANON, -1, 0);
+	if (guarded == MAP_FAILED) {
+		perror("mmap");
+		return 2;
+	}
+	check("shut memory: a read without a word is refused", pread(a, guarded, 100, 0), -1);
+#if !defined(CTIL_FILE_MMAP)
+	p[0] = (struct filerd_piece){guarded, 0, 5000};
+	p[1] = (struct filerd_piece){guarded + 5000, 5000, 5000};
+	check("2 pieces of 5000 into it", filerd_batch(0, a, p, 2), 10000);
+	check("their bytes", differs(guarded, 0, 10000), -1);
+#endif
+	check("where the file stands: at 7", lseek(a, 7, SEEK_SET), 7);
+	check("200 bytes from there into it", filerd_read(a, guarded + 100, 200, FILERD_HERE), 200);
+	check("their bytes", differs(guarded + 100, 7, 200), -1);
+	check("calls that are still open", calls_open, 0);
+	munmap(guarded, guarded_bytes);
+	guarded = NULL;
 
 	filerd_forget(0);
 	filerd_forget(1);

@@ -392,9 +392,11 @@ static char last_opened[4096]; /* the host file opened last: the image a disc ke
 static int filerd_cow_ok(const void *dst, uint64_t len);
 #define FILERD_COW_OK(dst, len) filerd_cow_ok((dst), (len))
 #endif
-static uint64_t mem_watch_let(const void *at, uint64_t bytes);
+static void mem_watch_let(struct page_watch_call *c, const void *at, uint64_t bytes);
 static void mem_watch_mapped(const void *at, uint64_t bytes);
-#define FILERD_LET(dst, len) mem_watch_let((dst), (len))
+#define FILERD_CALL struct page_watch_call
+#define FILERD_LET(call, at, len) mem_watch_let((call), (at), (len))
+#define FILERD_DONE(call) page_watch_done(call)
 #define FILERD_MAPPED(dst, len) mem_watch_mapped((dst), (len))
 #include "filerd.h"             /* the reads' form (XSPE_FILE_HOST) */
 #include "filerd_xform.h"       /* lazy fault-handler page-transform & OS eviction */
@@ -3926,10 +3928,7 @@ int64_t CTIL_N(host_fs_read)(uint32_t h, uint32_t ea, uint64_t n)
 		} else
 #endif
 			dst = CTIL_MEM_PTR(at);
-		mem_watch_let(dst, step);
-		k = read(fd, dst, step);
-		if (k < 0 && errno == EFAULT && mem_watch_let(dst, step) > 0)
-			continue;               /* shut again meanwhile */
+		k = filerd_read(fd, dst, step, FILERD_HERE);
 		if (k < 0)
 			return FS_EIO;
 		if (k == 0)
@@ -7304,10 +7303,10 @@ static int mem_watch_table(void)
 #endif
 }
 
-/* a system call is to write the BYTES at AT, a place in guest memory or anywhere else -> how many pages were shut */
-static uint64_t mem_watch_let(const void *at, uint64_t bytes)
+/* the system call C is to write the BYTES at AT, a place in guest memory or anywhere else, until page_watch_done */
+static void mem_watch_let(struct page_watch_call *c, const void *at, uint64_t bytes)
 {
-	return page_watch_let(&mem_watch, at, bytes);
+	page_watch_let(&mem_watch, c, at, bytes);
 }
 
 /* other memory is mapped at AT now */
