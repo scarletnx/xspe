@@ -602,6 +602,17 @@
                    msr-off tlb-ea-off tlb-pa-off ram-lim lines-addr))
   nil)
 
+(declaim (notinline rec-emit-a57-load-p rec-emit-a57-load))
+(defun rec-emit-a57-load-p ()
+  "does this host layer write a load of the a57 model inline (REC-EMIT-A57-LOAD)?"
+  nil)
+
+(defun rec-emit-a57-load (at i insn step-addr width sign rn disp rm shift rt mpidr-off pstate-off tag-at pa-at)
+  (declare (type u64 at step-addr tag-at pa-at) (type u32 i insn width disp mpidr-off pstate-off)
+           (type u8 sign rn rm shift rt)
+           (ignore at i insn step-addr width sign rn disp rm shift rt mpidr-off pstate-off tag-at pa-at))
+  nil)
+
 (declaim (notinline rec-link-guard-regs rec-emit-link-guard rec-load-may-be-inflight-p rec-self-loop-guest-ok-p rec-emit-end-pc-keep rec-emit-br-keep))
 (defun rec-link-guard-regs ()
   "the host registers (a bit each) the guest's own test before a linked block's exit writes (rec-emit-link-guard;

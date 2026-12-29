@@ -86,7 +86,9 @@
       (claim 0 :type (unsigned-byte 8))
       (pmcnten 0 :type (unsigned-byte 32))
       (pmovs 0 :type (unsigned-byte 32))
-      (pmint 0 :type (unsigned-byte 32)))))
+      (pmint 0 :type (unsigned-byte 32))
+      ;; the recompiler's link-context tag (src/rec/sys.lisp, src/rec/a57.lisp)
+      (link-ctx 0 :type (unsigned-byte 64)))))
 
 ;; SVE's predicate registers (sve.lisp): P0-P15 and FFR, VL/8 bits each, one bit a vector byte (the
 ;; 128-bit vector length described is 16)
@@ -135,6 +137,7 @@
 (defconstant +exc-breakpoint+ 3)
 (defconstant +exc-sync+ 4)          ; a57: the exception the record slots describe (el.lisp)
 (defconstant +exc-refused+ 5)       ; a57: not described yet, A64-REFUSED says what; the step stops
+(defconstant +exc-step+ 6)          ; a57: in a recompiler's block alone, an access that only a step does (mmu.lisp)
 
 (defregs a64
   (gpr :count 32 :width 64 :role :gpr :slot a64-x)

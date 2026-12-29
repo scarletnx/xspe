@@ -359,10 +359,20 @@
   `(raise-sync +ec-sysreg+ (logior (ash 1 20) (ash op2 17) (ash op1 14) (ash crn 10) (ash rt 5) (ash crm 1)) :el ,el))
 (defmacro sys-el (n) `(when (< (a64-el cpu) ,n) (raise :illegal)))
 
-;; a cache maintenance by VA: translated as ACC at the current EL, a fault an abort
+;; a cache maintenance by VA: translated as ACC at the current EL, a fault an abort -> the PA
 (defmacro sys-va (acc)
-  `(progn (a64-pa-of cpu (xreg rt 64) (logior +acc-maint+ ,acc))
-          (when (/= (a64-exc cpu) 0) (return-from a64-sem 0))))
+  `(let ((pa (a64-pa-of cpu (xreg rt 64) (logior +acc-maint+ ,acc))))
+     (declare (type (unsigned-byte 64) pa))
+     (when (/= (a64-exc cpu) 0) (return-from a64-sem 0))
+     pa))
+
+;; the interpreter keeps nothing of the code it fetched; a recompiler (src/rec/a57.lisp) defines this again
+(declaim (notinline a64-code-changed))
+(defun a64-code-changed (pa)
+  "the instruction cache was invalidated: for the line at physical address PA, or whole (PA all ones). The code there
+   may be other code now"
+  (declare (type (unsigned-byte 64) pa) (ignorable pa))
+  nil)
 
 ;; the TLBI of OP1, CRM reaches the Inner Shareable domain: CRm 3 (and op1 4's CRm 0, IPAS2E1IS and
 ;; IPAS2LE1IS); at Non-secure EL1 with HCR_EL2.FB (bit 9) EL1's own forms (op1 0) do too
@@ -389,8 +399,10 @@
                 (case op1 (0 (if (< op2 2) 1 0)) (4 (case op2 ((0 1) 2) ((4 5) 1) (t 0))) (t 3))
                 (logand op2 1))
         (when (/= (a64-exc cpu) 0) (return-from a64-sem 0)))
-       ;; IC IALLUIS, IALLU: no instruction cache to invalidate
-       ((or (= k ,(logior (ash 7 7) (ash 1 3))) (= k ,(logior (ash 7 7) (ash 5 3)))) (sys-el 1))
+       ;; IC IALLUIS, IALLU: there is no instruction cache, but maybe a recompiler's blocks
+       ((or (= k ,(logior (ash 7 7) (ash 1 3))) (= k ,(logior (ash 7 7) (ash 5 3))))
+        (sys-el 1)
+        (a64-code-changed #xFFFFFFFFFFFFFFFF))
        ;; DC ISW, CSW, CISW: no cache
        ((member-of k ,(logior (ash 7 7) (ash 6 3) 2) ,(logior (ash 7 7) (ash 10 3) 2) ,(logior (ash 7 7) (ash 14 3) 2))
         (sys-el 1))
@@ -410,7 +422,7 @@
        ;; IC IVAU: no permission fault
        ((= k ,(logior (ash 3 11) (ash 7 7) (ash 5 3) 1))
         (when (and (= el 0) (= (bit-at (sreg sctlr-el1) 26) 0)) (sys-trap 0))
-        (sys-va +acc-noperm+))
+        (a64-code-changed (sys-va +acc-noperm+)))
        (t (raise :illegal)))))
 
 (defmacro member-of (x &rest values) `(or ,@(mapcar (lambda (v) `(= ,x ,v)) values))))

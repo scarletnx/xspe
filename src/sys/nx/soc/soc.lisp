@@ -2427,9 +2427,14 @@
   (#x7000E008 4 :until (* (+ (floor *soc-us* 1000000) 1) 1000000 +bpmp-insns-per-us+) :kind :timer)
   (#x50040048 4 :until #xFFFFFFFFFFFFFFFF))
 
-(declaim (notinline soc-ram-changed))
+(declaim (notinline soc-ram-changed soc-code-store))
 (defun soc-ram-changed ()
   "hook called when RAM access rules (MC carveouts, reset, state load) change; overridden by CCPLEX"
+  nil)
+
+(defun soc-code-store (pa)
+  "hook called when a bus/DMA/coprocessor write modifies non-device RAM at PA; overridden by CCPLEX"
+  (declare (type u64 pa) (ignore pa))
   nil)
 
 (defun soc-ram-fetch-direct-p (pa-page ns)
@@ -2490,7 +2495,8 @@
   (if (soc-device-p pa)
       (progn (soc-note pa v 1)
              (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
-      (soc-watch-store pa))
+      (progn (soc-watch-store pa)
+             (soc-code-store pa)))
   (soc-bus-write32 pa v mask)
   ;; a line that the write lowers is low at once: a driver that clears its device's status and waits again within
   ;; the microsecond would take the interrupt that it cleared a second time
@@ -2596,6 +2602,7 @@
           (when-guest-profile (guest-prof-note-ram-write))
           (when (= *wait-proving* 1) (setq *wait-broken* 1))
           (soc-watch-store pa)
+          (soc-code-store pa)
           (cond ((and (= ram 1) (soc-dram-refused-p pa)) nil)
                 ((and (= ram 3) (soc-tzram-denied-p)) (soc-tzram-deny) nil)
                 (t (wmem-write 64 pa v :le) nil)))))

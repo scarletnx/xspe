@@ -429,8 +429,9 @@
   nil)
 
 (defmacro a64-unless-plain (form)
-  "FORM, an access of CPU that is more than plain memory; while *A64-PLAIN* its instruction gives up instead"
-  `(if (/= *a64-plain* 0) (progn (setf (a64-exc cpu) +exc-sync+) 0) ,form))
+  "FORM, an access of CPU that is more than plain memory; while *A64-PLAIN* its instruction gives up instead
+   (*A64-PLAIN* = 1: A64-RUN-PLAIN -> +EXC-SYNC+; *A64-PLAIN* = 2: recompiler block -> +EXC-STEP+)"
+  `(if (/= *a64-plain* 0) (progn (setf (a64-exc cpu) (if (= *a64-plain* 2) +exc-step+ +exc-sync+)) 0) ,form))
 
 ;; the alignment check of SCTLR_ELx.A for the regime of the current EL
 (defmacro strict-align ()

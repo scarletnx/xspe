@@ -235,10 +235,16 @@
         (a64-excl-set c))))
   nil)
 
+(defun soc-code-store (pa)
+  "a bus/DMA/coprocessor write modified RAM at PA: invalidate its 4 KiB page in the A57 recompiler"
+  (declare (type u64 pa))
+  (a64-code-changed pa))
+
 (defun soc-ram-changed ()
   "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* on carveout, reset, or state change"
   (a64-fetch-flush-all)
   (a64-data-flush-all)
+  (a64-code-changed #xFFFFFFFFFFFFFFFF)
   (ccplex-sync-excl-mask))
 
 ;;; ---- reset and the step ----------------------------------------------------------------------------
@@ -249,6 +255,7 @@
         *ccplex-core-valid* 0 *ccplex-core-raised* 0)
   (a64-fetch-flush-all)
   (a64-data-flush-all)
+  (a64-code-changed #xFFFFFFFFFFFFFFFF)
   (setq *a64-excl-mask* 0)
   (dotimes (n +ccplex-cores+)
     (setf (aref *ccplex-insns* n) 0 (aref *ccplex-lines* n) 0
@@ -619,18 +626,30 @@
     (setf (a64-irq c) irq (a64-fiq c) fiq)
     (loop while (= on 1) do
       ;; what no other can see runs with nothing compared in between; the last step of a turn is always one below
-      (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
-      (setq el (a64-el c))
-      (a64-step c)
-      (setq ran (+ ran 1))
-      (unless (= *ccplex-watch-said* *a64-watch-n*)
-        (ccplex-say-watch n c))
-      (unless (= (a64-el c) el)
-        (ccplex-count-svc c el)
-        ;; what is said reads the core's memory: not without --log 2
-        (when (>= *fmt-verbose* 2)
-          (when (> (a64-el c) el) (ccplex-note-entry n c el))
-          (when (= (a64-el c) 0) (ccplex-note-return n c))))
+      (when (> (- most ran) 1)
+        (let* ((el0 (a64-el c))
+               (b (a64-block c (- most ran 1))))
+          (declare (type u32 el0 b))
+          (if (> b 0)
+              (progn
+                (when (> (a64-el c) el0)
+                  (ccplex-count-svc c el0)
+                  (when (>= *fmt-verbose* 2) (ccplex-note-entry n c el0)))
+                (setq ran (+ ran b)))
+              (setq ran (+ ran (a64-run-plain c (- most ran 1)))))))
+      ;; a block that ended in a refusal is not stepped on from
+      (when (= (a64-exc c) 0)
+        (setq el (a64-el c))
+        (a64-step c)
+        (setq ran (+ ran 1))
+        (unless (= *ccplex-watch-said* *a64-watch-n*)
+          (ccplex-say-watch n c))
+        (unless (= (a64-el c) el)
+          (ccplex-count-svc c el)
+          ;; what is said reads the core's memory: not without --log 2
+          (when (>= *fmt-verbose* 2)
+            (when (> (a64-el c) el) (ccplex-note-entry n c el))
+            (when (= (a64-el c) 0) (ccplex-note-return n c)))))
       (unless (and (< ran most) (= (a64-wait c) 0) (= (a64-exc c) 0)
                    (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)
                    (= (gic-irq-out *gic*) irqout) (= (gic-fiq-out *gic*) fiqout))

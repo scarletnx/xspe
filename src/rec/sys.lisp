@@ -449,6 +449,8 @@
   "Declare a cooperative system-level (LLE) guest on top of DEFINE-REC-GUEST, DEFINE-REC-SYS-TABLE,
    and DEFINE-REC-SYS-CTX."
   `(progn
+     (declaim (type u8 *rec-enabled*))
+     (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
      (defun rec-link-pc-only-p () nil)
      (defun rec-link-ctx-p () t)
      (define-rec-guest ,guest :isa ,isa :prefix ,prefix :decode ,decode :fetch ,fetch
