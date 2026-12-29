@@ -281,7 +281,7 @@
                      *rec-insn-word* (aref *rec-tcold-insn* k))
                (let ((c-insn (aref *rec-tcold-insn* k)))
                  (declare (type u64 c-insn))
-                 (if (and (logbitp 0 (aref *rec-tcold-kind* k)) (= *rec-cold-exact* 1)
+                 (if (and (logbitp 0 (aref *rec-tcold-kind* k))
                           (rec-tcold-room-p (+ (- *rec-tcold-n* k 1) +rec-insn-tcolds+))
                           (with-rec-undo (progn)
                             (or (,cold-exact ,cword-form (ash (aref *rec-tcold-kind* k) -1))

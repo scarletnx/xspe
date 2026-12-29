@@ -154,10 +154,9 @@
     (flet ((none (what writes) (mutant what name g writes p)))
       (none "no test of rb" (remove rb w :key #'car :test #'equal))
       (none "ra's test for rb's" (mapcar (lambda (x) (if (equal (car x) rb) (cons rb (cdr (assoc ra w :test #'equal))) x)) w))
-      (none "the least denormal let through" (swap #x7F000001 #x7F000003 w))
-      (none "the greatest denormal let through" (swap #x7F000001 #x7F000000 w))
-      (none "a zero let through" (swap #x81000002 #x81000001 w))
-      (none "the greatest single let through" (swap #x81000002 #x81000000 w)))))
+      (none "the greatest denormal let through" (swap #x7F000001 #x7F000003 w))
+      (none "a zero let through" (swap #x81000003 #x81000002 w))
+      (none "the greatest single let through" (swap #x81000002 #x81000001 (swap #x81000003 #x81000002 w))))))
 (let ((fs (mode-plan 'isa.spu::fs)))
   (mutant "the plan of fs" 'isa.spu::fa (second fs) (third fs)))
 

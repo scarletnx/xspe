@@ -486,6 +486,20 @@
   (fnms 55 2 2 3) (fnms 56 4 4 2) (fnms 57 2 2 5) (fnms 58 2 7 6) (fnms 59 4 2 4)
   (stop #x5A))
 
+;; a denormal operand raises its flag once and no more: in an operation behind the first that reads the register; behind a
+;; write of the flags, though the register is as it was; behind a write of the register, by a load and by an operation of the
+;; six too; and in the lane that has it alone
+(defprogram *known* 0
+  (ilhu 2 #x3F80) (ilhu 5 #x0040) (il 12 0) (ila 7 one) (lqd 8 0 7) (ori 9 2 0)
+  (fscrwr 12) (fa 30 2 2) (fa 31 5 2) (fscrrd 40) (fa 32 5 2) (fscrrd 41)
+  (fscrwr 12) (fa 33 5 2) (fscrrd 42) (nop 0) (lnop) (fm 34 5 5) (fscrrd 43)
+  (fscrwr 12) (fm 35 9 2) (lqd 9 0 7) (fm 36 9 2) (fscrrd 44) (fms 37 2 9 8) (fscrrd 45)
+  (fscrwr 12) (fnms 38 2 2 9) (fa 38 38 38) (fs 9 2 2) (fma 39 9 2 2) (fscrrd 46)
+  (fscrwr 12) (fma 5 5 2 2) (fa 5 5 5) (fscrrd 47) (fs 5 5 5) (fa 5 5 2) (fscrrd 48)
+  (stop #x5B)
+  (:align 16)
+  one (:quad #x3F8000003F800000000000013F800000))
+
 (defun leaves-counted ()
   "*LEAVES* run with the interpreter in the exact plan's place: is each reason counted as often as this build has it?"
   (rec-reset)
@@ -700,6 +714,7 @@
     (host-write-string "the singles whose failed check left no room for the exact plan, run by the interpreter: ")
     (host-write-string (if (= 0 (single-interp-runs)) "none" "some")) (host-newline)
     (leaves-counted)
+    (host-write-string "a denormal operand's flag:") (fresh 0) (program 0 *known*) (run-both 0 0 1000)
     ;; the same programs translated with the cold end off, as where it has no room: each fallback in line
     (rec-reset)
     (setq *rec-tcold-on* 0)

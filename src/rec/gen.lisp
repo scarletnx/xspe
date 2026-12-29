@@ -4148,7 +4148,7 @@
                                                when (variants-in-one-mode-p (insn-isa insn) e v) collect (variant-cond-guards e)))
                        unless (or (and (variant-traps-p v) (not (variant-next-case-p v fit)))
                                   (some (lambda (g) (subsetp g (variant-cond-guards v) :test #'equal)) before))
-                         collect (cons v (append (and (variant-traps-p v) '((/= past 1)))
+                         collect (cons v (append (list (if (variant-traps-p v) '(/= past 1) '(= *rec-cold-exact* 1)))
                                                  (mapcar (lambda (g) `(not (and ,@g))) before))))))
       `(defun ,fn (insn past)
          (declare (type ,*rec-gen-word-type* insn) (type u8 past) (ignorable insn past))
