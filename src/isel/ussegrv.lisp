@@ -254,7 +254,7 @@
           (if bs `(let* ,bs (declare (type u32 ,@(mapcar #'first bs))) ,res) res)))))
 
   (defun ussegrv-dispatch-kind (insn plan-entry)
-    "Classify USSE DEFINSN from its covered plan or semantic body -> dispatch kind 0..15."
+    "Classify USSE DEFINSN from its covered plan or semantic body -> dispatch kind 0..16."
     (let ((body (insn-body insn)))
       (cond ((third plan-entry) (case (second plan-entry) (:f32 1) (:u32 2) (:pred 4) (t 3)))
             ((null body) 5)
@@ -267,6 +267,7 @@
             ((mentions-p body '(isa.usse::usse-convert)) 13)
             ((mentions-p body '(isa.usse::dual-alu)) 14)
             ((mentions-p body '(isa.usse::sop2-pick)) 15)
+            ((mentions-p body '(isa.usse::ops-vldst)) 16)
             (t 0)))))
 
 (defmacro define-ussegrv-tables ()
@@ -432,7 +433,7 @@
          (type (simple-array u32 (1025)) *ug-blk-start* *ug-blk-end*)
          (type (simple-array u32 (4)) *ug-v0* *ug-v1* *ug-v2* *ug-v3*)
          (type u32 *ug-why* *ug-fail-pc* *ug-steps* *ug-fragment* *ug-has-depth* *ug-depth* *ug-killed*
-               *ug-st* *ug-act* *ug-pc* *ug-scan* *ug-in-loop* *ug-ndirty* *ug-pre-pc* *ug-pre-killed*
+               *ug-literal-sa* *ug-st* *ug-act* *ug-pc* *ug-scan* *ug-in-loop* *ug-ndirty* *ug-pre-pc* *ug-pre-killed*
                *ug-pre-depth* *ug-pre-st*)
          (type s32 *ug-fail-op*))
 
@@ -459,6 +460,7 @@
 (defparameter *ug-depth* 0)
 (defparameter *ug-killed* 0)
 (defparameter *ug-st* 0)
+(defparameter *ug-literal-sa* #xFFFFFFFF)
 (defparameter *ug-act* 0)
 (defparameter *ug-pc* 0)
 (defparameter *ug-scan* 0)
@@ -904,6 +906,7 @@
     (13 (ug-vpck))
     (14 (ug-vdual))
     (15 (ug-sop2))
+    (16 (ug-vldst insn))
     (otherwise (ug-fail +ug-why-refused+)))
   nil)
 
@@ -1090,7 +1093,7 @@
     (dotimes (i +ug-total-regs+) (setf (aref *ug-regs* i) z))
     (setq *ug-why* 0 *ug-fail-op* -1 *ug-fail-pc* 0 *ug-steps* 0
           *ug-fragment* (if (= stage (gfx-code shade-stage fragment)) 1 0)
-          *ug-has-depth* 0 *ug-depth* z *ug-killed* (ug-bconst 0)
+          *ug-literal-sa* #xFFFFFFFF *ug-has-depth* 0 *ug-depth* z *ug-killed* (ug-bconst 0)
           *ug-st* (grv "state0" :imm 0) *ug-act* (ug-bconst 1)
           *ug-scan* 0 *ug-in-loop* 0 *ug-ndirty* 0))
   (isa.usse:usse-reset *ug-cpu* *ug-fragment*)
@@ -1141,7 +1144,55 @@
         (declare (type u32 r))
         (ug-store-word isa.usse:+b-sa+ r
                        (grv "const" :imm (mem-read 32 (+ (isa.usse:gxp-literals g) (* 8 i) 4) :le))))))
+  (ug-buffer-pointers g)
   nil)
+
+(defun ug-buffer-pointers (g)
+  "each VLDST base register gets its buffer's byte offset in the data block"
+  (declare (type isa.usse:gxp g))
+  (dotimes (i (min (isa.usse:gxp-ubuf-count g) 16))
+    (let* ((e (+ (isa.usse:gxp-ubufs g) (* 8 i))) (buffer (mem-read 16 e :le))
+           (reg (+ (isa.usse:gxp-sa-base g) (mem-read 16 (+ e 2) :le))) (start (mem-read 32 (+ e 4) :le))
+           ;; 16 is the literal buffer, which the host uploads as unit 15
+           (unit (if (= buffer 16) 15 buffer)))
+      (declare (type u32 e buffer reg start unit))
+      (cond ((or (> buffer 16) (= buffer 15)) (ug-fail +ug-why-refused+))
+            (t
+             (when (= buffer 16) (setq *ug-literal-sa* reg))
+             (ug-store-word isa.usse:+b-sa+ reg
+                            (grv "add" (ug-shl-c (ug-data-const (+ (* 16 *ug-fragment*) unit)) 2)
+                                 (grv "const" :imm start)))))))
+  nil)
+
+(defun ug-vldst (insn)
+  (declare (type (unsigned-byte 64) insn))
+  (let* ((o (isa.usse:usse-ops *ug-cpu*))
+         (data-type (ldb (byte 2 36) insn))
+         (size (case data-type (0 4) (1 2) (otherwise 1)))
+         (words (floor (* size (+ (ldb (byte 4 44) insn) 1)) 4))
+         (dest (ldb (byte 7 21) insn))
+         (bank (cond ((= (isa.usse:uo-secondary o) 1) isa.usse:+b-sa+)
+                     ((= (ldb (byte 1 39) insn) 1) isa.usse:+b-pa+)
+                     (t isa.usse:+b-temp+))))
+    (declare (type u32 data-type size words dest bank))
+    ;; only loads, a shader has nowhere to store to
+    (if (or (/= (ldb (byte 2 59) insn) 1) (= data-type 3))
+        (ug-fail +ug-why-refused+)
+        (let* ((literal (and (= (aref (isa.usse:uo-bank o) 1) isa.usse:+b-sa+)
+                             (= (aref (isa.usse:uo-num o) 1) *ug-literal-sa*)))
+               (a (ug-load1 1 0 0))
+               (b (ug-load1 2 0 0))
+               (c (ug-load1 3 0 0)))
+          (declare (type u32 a b c))
+          (unless (= (aref (isa.usse:uo-bank o) 2) isa.usse:+b-imm+)
+            (setq b (grv "sub" b (grv "const" :imm #x10000))))
+          (when (and (not literal) (= (ldb (byte 1 53) insn) 0))
+            (setq b (grv "add" b (grv "const" :imm 4))))
+          (let ((index (ug-shr-c (grv "add" a (grv "add" b c)) 2)))
+            (declare (type u32 index))
+            (dotimes (i words)
+              (ug-store-word bank (+ dest i) (ug-data-word (grv "add" index (grv "const" :imm i))))))))
+    nil))
 
 (defun ug-read-input (dst slot)
   (declare (type (simple-array u32 (4)) dst) (type u32 slot))

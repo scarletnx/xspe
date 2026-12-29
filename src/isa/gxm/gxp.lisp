@@ -107,7 +107,12 @@
     (dotimes (i (min 1024 (gxp-param-count gxp)))
       (let ((q (gxp-param gxp i)))
         (when (and (= (gxp-param-category q) 1) (= (gxp-param-container q) c))
-          (setq end (max end (+ (gxp-param-resource q) (gxp-param-words q)))))))
+          (setq end (max end (+ (gxp-param-resource q) (gxp-param-words q)))))
+        ;; a buffer read by VLDST, sized in bytes. 1024 words means it may hold up to 2048
+        (when (and (= (gxp-param-category q) 4) (= (gxp-param-resource q) c))
+          (let ((words (floor (+ (gxp-param-array-size q) 3) 4)))
+            (declare (type u32 words))
+            (setq end (max end (if (= words 1024) 2048 words)))))))
     end))
 
 (defun gxm-gxp-container-words (gxp c)

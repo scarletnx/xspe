@@ -348,15 +348,25 @@
           (isel:usk-depth-form k) (if (= df 1) 1 0))
     (isel:ussegrv-key-hash k)))
 
+(defun gpu-literal-words (gxp)
+  (declare (type u32 gxp))
+  (min 4096 (floor (+ (isa.usse:gxp-literal-bytes (isa.usse:gxp-parse gxp)) 3) 4)))
+
+(defun gpu-literal-data (gxp)
+  (declare (type u32 gxp))
+  (isa.usse:gxp-literal-data (isa.usse:gxp-parse gxp)))
+
 (defun gpu-module (p gxp stage key)
   (declare (type present:present p) (type u32 gxp) (type u8 stage) (type u64 key))
   (when (= (gxp-p gxp) 0) (return-from gpu-module 0))
   (present:present-vkgfx-progs-module
-    (present:*vkgfx* p gxp (gxp-size gxp) stage key :nunits 15 :unit-var c
+    (present:*vkgfx* p gxp (gxp-size gxp) stage key :nunits 16 :unit-var c
      :translate (isel:ussegrv-translate-graph isel:*gs-iface* gxp
                                               (if (= stage 0) (gfx-code shade-stage vertex) (gfx-code shade-stage fragment))
                                               *gpu-key*)
-     :unit-words-form (min 4096 (gxm-gxp-container-words gxp c))
+     :unit-words-form (if (= c 15)
+                          (gpu-literal-words gxp)
+                          (min 4096 (gxm-gxp-container-words gxp c)))
      :on-fail (when (>= *fmt-verbose* 1)
                 (host-write-string "gxmvk: the program (stage ") (host-write-udec stage)
                 (host-write-string ") at ") (host-write-hex gxp 8) (host-write-string " is not translated (")
@@ -385,7 +395,9 @@
        (present:present-vkgfx-uniform-data
          (p vs fs s c (f32-bits (aref v 4)) (f32-bits (aref v 5)) (sgx-viewport-on g)
           (f32-bits (float (gfx-ref gfx pass width) 1.0)) (f32-bits (float (gfx-ref gfx pass height) 1.0)))
-         (aref (sgx-uniform g) (+ c (* 16 s))))
+         (if (= c 15)
+             (gpu-literal-data (if (= s 0) (sgx-vertex-gxp g) (sgx-fragment-gxp g)))
+             (aref (sgx-uniform g) (+ c (* 16 s)))))
        :index-bytes-form (* (sgx-count g) (if (= (sgx-index-format g) 0) 2 4))
        :index-addr-form (sgx-indices g) :index-u32-p (/= (sgx-index-format g) 0)
        :want-read-form (ldb (byte 1 32) (present:progs-extra (- fs 1)))

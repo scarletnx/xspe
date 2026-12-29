@@ -641,7 +641,7 @@
            (let ((,slot (- (if (= ,s-var 0) ,vsv ,fsv) 1)))
              (declare (type u32 ,slot))
              (dotimes (,c-var 16)
-               (let ((,words (if (< ,c-var 15) (progs-unit ,slot ,c-var) 0)) (,addr ,addr-form))
+               (let ((,words (progs-unit ,slot ,c-var)) (,addr ,addr-form))
                  (declare (type u32 ,words ,addr))
                  (if (or (= ,words 0) (= ,addr 0))
                      (host-vkp-put32 (+ ,at (* 4 (+ ,c-var (* 16 ,s-var)))) 0)

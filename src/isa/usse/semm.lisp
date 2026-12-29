@@ -102,7 +102,7 @@
 
 (defusse vldst "111 op:2 pred:3 skipinv:1 nosched:1 moe-expand:1 syncstart:1 cache-ext:1 src0-ext:1 src1-ext:1 src2-ext:1 mask-count:4 addr-mode:2 mode:2 primattr:1 range-enable:1 data-type:2 inc-or-dec:1 src0-bank:1 cache-bypass:1 drc-sel:1 src1-bank:2 src2-bank:2 dest-n:7 src0-n:7 src1-n:7 src2-n:7"
   (:doc "op 1: words from guest memory at src0 + src1 + src2 into registers from dest-n; op 2: src2's words to it")
-  (let* ((o (usse-ops cpu)) (size (ops-vldst o insn)))
+  (let* ((o (usse-ops cpu)) (size (ops-vldst (usse-ops cpu) insn)))
     (if (or (= op 0) (= op 3) (= data-type 3))
         (usse-unsupported cpu +why-encoding+)
         (let* ((a (lane 32 (usse-load cpu 1 1 0) 0))

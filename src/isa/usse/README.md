@@ -138,7 +138,8 @@ those derived helpers or refused:
 | VDUAL | two-destination driver over `ops-vdual` and SAT-proved `ug-dual-lane` + `ug-dot` |
 | SMP | texture sample driver over `ops-smp` and `grv-sample` |
 | KILL, DEPTHF, BR, SMLSI, SMBO, PHAS, NOP, SPEC | control, fragment kill/depth, repeat-increment state, no-ops |
-| SOP2M, SOP3, I8MAD, I8MAD2, VLDST | refused with a reason (the interpreter has them) |
+| VLDST | loads from the data block, where each buffer register holds its buffer's byte offset. Stores are refused |
+| SOP2M, SOP3, I8MAD, I8MAD2 | refused with a reason (the interpreter has them) |
 
 ## As a host (XSPE_GPU=sgx)
 
