@@ -11,12 +11,6 @@
 ;;; ---- Hand-built plans exercising every #3821 emitter feature (zero plan search) ----------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  ;; Register a compile-time host-mode-word resolver when isel has not installed one yet
-  (unless (fboundp 'isel::host-mode-word)
-    (defun isel::host-mode-word (spec)
-      (cond ((eq spec :rtz-ftz-daz) #xFFC0)
-            (t nil))))
-
   (defun fp-op (op &rest children)
     (let ((tile (or (isel::x86-tile-of op) (error "fpmode: no x86 tile ~S" op))))
       (list* :op op (getf tile :rkind) (getf tile :okinds) children)))
@@ -34,7 +28,7 @@
      ;;     (fires if any 32-bit lane of ra == rb), followed by unconditional reset-mode variant
      ;;     emitted in the block's cold end by rec-cold-exact
      (list 'isa.spu::fa
-           (list 1 '((host-mode :rtz-ftz-daz))
+           (list 1 '((host-mode (:rounding :rtz :flush t)))
                  (list (cons '(:trap :v128)
                              (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
