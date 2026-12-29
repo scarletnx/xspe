@@ -263,8 +263,11 @@
              ,@(loop for (nil nil sbuf stag sw) in still-plain
                      append `((defvar ,sbuf (make-array ,sw :element-type 'u32 :initial-element 0))
                               (defparameter ,stag #xFFFFFFFFFFFFFFFF)))
-             ,@(when (and still-plain (fboundp 'lib:define-run-variables))
-                 `((lib:define-run-variables ,@(loop for (nil nil sbuf stag) in still-plain append (list sbuf stag)))))
+             ;; the pipelines are this run's handles, and NAME's package may be in the machine's state: a state loaded in
+             ;; another run would give a pipeline that is not there
+             ,@(when (fboundp 'lib:define-run-variables)
+                 `((lib:define-run-variables ,*nodes* ,*words* ,*keys* ,*pipes* ,*of* ,*made* ,*said*
+                                             ,@(loop for (nil nil sbuf stag) in still-plain append (list sbuf stag)))))
              (defun ,make ()
                "the pipeline of the program in the words' array -> its handle, or 0 (said)"
                (sx-begin)
