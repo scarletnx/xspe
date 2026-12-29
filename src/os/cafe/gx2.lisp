@@ -54,6 +54,10 @@
 (defconstant +gx2-op-set-ps-smp-snap+ 38)
 (defconstant +gx2-op-clear-color-snap+ 39)
 (defconstant +gx2-op-clear-depth-snap+ 40)
+(defconstant +gx2-op-set-so-en+ 41)
+(defconstant +gx2-op-set-so-buf+ 42)
+(defconstant +gx2-op-set-so-ctx+ 43)
+(defconstant +gx2-op-save-so-ctx+ 44)
 
 (defconstant +gx2-surf-pool-cap+ 16384)
 (defconstant +gx2-surf-pool-mask+ 16383)
@@ -156,6 +160,17 @@
 (defparameter *gx2-clears* 0)
 (defparameter *gx2-dl-calls* 0)
 (defparameter *gx2-dl-overflow* 0)
+(defparameter *gx2-so-enable* 0)
+(defparameter *gx2-so-reload* 0)
+(defparameter *gx2-so-addr* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-so-size* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-so-stride* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-so-ctx* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-so-offset* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-so-filled* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (unsigned-byte 32) *gx2-so-enable* *gx2-so-reload*)
+         (type (simple-array (unsigned-byte 32) (4))
+               *gx2-so-addr* *gx2-so-size* *gx2-so-stride* *gx2-so-ctx* *gx2-so-offset* *gx2-so-filled*))
 
 (defun cafe-gx2-set-default-state ()
   "GX2SetDefaultState: restore default Latte raster/depth/blend/colour registers [WUT]."
@@ -199,7 +214,11 @@
         *gx2-vp-x* 0 *gx2-vp-y* 0 *gx2-vp-w* #x44A00000 *gx2-vp-h* #x44340000
         *gx2-vp-near* 0 *gx2-vp-far* #x3F800000
         *gx2-sc-x* 0 *gx2-sc-y* 0 *gx2-sc-w* 1280 *gx2-sc-h* 720
-        *gx2-draws* 0 *gx2-clears* 0 *gx2-dl-calls* 0 *gx2-dl-overflow* 0)
+        *gx2-draws* 0 *gx2-clears* 0 *gx2-dl-calls* 0 *gx2-dl-overflow* 0
+        *gx2-so-enable* 0 *gx2-so-reload* 0)
+  (dotimes (i 4)
+    (setf (aref *gx2-so-addr* i) 0 (aref *gx2-so-size* i) 0 (aref *gx2-so-stride* i) 0
+          (aref *gx2-so-ctx* i) 0 (aref *gx2-so-offset* i) 0 (aref *gx2-so-filled* i) 0))
   nil)
 
 (defun cafe-gx2-core (cpu)
@@ -1107,6 +1126,30 @@
   (cafe-hw-gx2-clear-depth db depth stencil flags)
   nil)
 
+(defun cafe-gx2-apply-so-ctx (index arg mode)
+  "Apply GX2SetStreamOutContext (mode 0=Append with context ptr ARG, 1=FromStart, 2=FromOffset ARG) [DECAF]."
+  (declare (type u32 index arg mode))
+  (when (< index 4)
+    (case mode
+      (1 (setf (aref *gx2-so-offset* index) 0
+               *gx2-so-reload* (logior *gx2-so-reload* (ash 1 index))))
+      (2 (setf (aref *gx2-so-offset* index) arg
+               *gx2-so-reload* (logior *gx2-so-reload* (ash 1 index))))
+      (0 (let* ((ctx (if (/= arg 0) arg (aref *gx2-so-ctx* index)))
+                (filled (if (/= ctx 0) (cafe-hw-read32 ctx) (aref *gx2-so-filled* index))))
+           (declare (type u32 ctx filled))
+           (setf (aref *gx2-so-offset* index) filled)
+           (when (/= ctx 0)
+             (setq *gx2-so-reload* (logior *gx2-so-reload* (ash 1 index))))))))
+  nil)
+
+(defun cafe-gx2-apply-save-so-ctx (index ctx)
+  "Write stream INDEX filled byte size into GX2StreamContext at CTX [DECAF]."
+  (declare (type u32 index ctx))
+  (when (and (< index 4) (/= ctx 0))
+    (cafe-hw-write32 ctx (aref *gx2-so-filled* index)))
+  nil)
+
 (defun cafe-gx2-apply-draw (mode count offset instances)
   (declare (type u32 mode count offset instances))
   (setq *gx2-draws* (wrap 32 (+ *gx2-draws* 1)))
@@ -1448,7 +1491,22 @@
                                (if (> sid 0) 1 0)
                                (cafe-hw-read32 (wrap 32 (+ base 4)))
                                (cafe-hw-read32 (wrap 32 (+ base 8)))
-                               (cafe-hw-read32 (wrap 32 (+ base 12))))))))))))
+                               (cafe-hw-read32 (wrap 32 (+ base 12))))))
+                        (41 (setq *gx2-so-enable* (if (/= (cafe-hw-read32 base) 0) 1 0)))
+                        (42 (let ((idx (cafe-hw-read32 base)))
+                              (declare (type u32 idx))
+                              (when (< idx 4)
+                                (setf (aref *gx2-so-addr* idx) (cafe-hw-read32 (wrap 32 (+ base 4)))
+                                      (aref *gx2-so-size* idx) (cafe-hw-read32 (wrap 32 (+ base 8)))
+                                      (aref *gx2-so-stride* idx) (cafe-hw-read32 (wrap 32 (+ base 12)))
+                                      (aref *gx2-so-ctx* idx) (cafe-hw-read32 (wrap 32 (+ base 16)))))))
+                        (43 (cafe-gx2-apply-so-ctx
+                             (cafe-hw-read32 base)
+                             (cafe-hw-read32 (wrap 32 (+ base 4)))
+                             (cafe-hw-read32 (wrap 32 (+ base 8)))))
+                        (44 (cafe-gx2-apply-save-so-ctx
+                             (cafe-hw-read32 base)
+                             (cafe-hw-read32 (wrap 32 (+ base 4)))))))))))
              (setq off (+ off pkt-bytes))))
           (t ; Type-0/1 or zero padding: advance one word
            (setq off (+ off 4)))))))
@@ -1943,4 +2001,58 @@
   (declare (type ppu cpu) (type u32 reg) (ignore reg))
   (when (/= (cafe-gx2-dl-active-p cpu) 0)
     (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
+  nil)
+
+(defun cafe-gx2-set-so-enable (cpu enable)
+  "GX2SetStreamOutEnable(enable): record in active DL or update *GX2-SO-ENABLE* [WUT]."
+  (declare (type ppu cpu) (type u32 enable))
+  (let ((v (if (/= enable 0) 1 0)))
+    (declare (type u32 v))
+    (if (/= (cafe-gx2-dl-active-p cpu) 0)
+        (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-so-en+ v)
+        (setq *gx2-so-enable* v)))
+  nil)
+
+(defun cafe-gx2-set-so-buf (cpu index stream)
+  "GX2SetStreamOutBuffer(index, stream): bind GX2OutputStream (0x20 B) [DECAF]."
+  (declare (type ppu cpu) (type u32 index stream))
+  (when (and (< index 4) (/= stream 0))
+    (let* ((sz0 (cafe-hw-read32 stream))
+           (buf0 (cafe-hw-read32 (wrap 32 (+ stream #x04))))
+           (stride (cafe-hw-read32 (wrap 32 (+ stream #x08))))
+           (es (cafe-hw-read32 (wrap 32 (+ stream #x10))))
+           (ec (cafe-hw-read32 (wrap 32 (+ stream #x14))))
+           (rbuf (cafe-hw-read32 (wrap 32 (+ stream #x18))))
+           (ctx (cafe-hw-read32 (wrap 32 (+ stream #x1C))))
+           (addr (if (/= buf0 0) buf0 rbuf))
+           (sz (if (/= buf0 0) sz0 (wrap 32 (* es ec)))))
+      (declare (type u32 sz0 buf0 stride es ec rbuf ctx addr sz))
+      (if (/= (cafe-gx2-dl-active-p cpu) 0)
+          (cafe-gx2-dl-emit-pkt5 cpu +gx2-op-set-so-buf+ index addr sz stride ctx)
+          (setf (aref *gx2-so-addr* index) addr
+                (aref *gx2-so-size* index) sz
+                (aref *gx2-so-stride* index) stride
+                (aref *gx2-so-ctx* index) ctx))))
+  nil)
+
+(defun cafe-gx2-set-so-ctx (cpu index stream mode)
+  "GX2SetStreamOutContext(index, stream, mode): record or update stream-out offset [DECAF]."
+  (declare (type ppu cpu) (type u32 index stream mode))
+  (let ((arg (cond ((= mode 2) stream)
+                   ((and (= mode 0) (/= stream 0)) (cafe-hw-read32 (wrap 32 (+ stream #x1C))))
+                   (t 0))))
+    (declare (type u32 arg))
+    (if (/= (cafe-gx2-dl-active-p cpu) 0)
+        (cafe-gx2-dl-emit-pkt3 cpu +gx2-op-set-so-ctx+ index arg mode)
+        (cafe-gx2-apply-so-ctx index arg mode)))
+  nil)
+
+(defun cafe-gx2-save-so-ctx (cpu index stream)
+  "GX2SaveStreamOutContext(index, stream): record or store filled stream-out size [DECAF]."
+  (declare (type ppu cpu) (type u32 index stream))
+  (let ((ctx (if (/= stream 0) (cafe-hw-read32 (wrap 32 (+ stream #x1C))) 0)))
+    (declare (type u32 ctx))
+    (if (/= (cafe-gx2-dl-active-p cpu) 0)
+        (cafe-gx2-dl-emit-pkt2 cpu +gx2-op-save-so-ctx+ index ctx)
+        (cafe-gx2-apply-save-so-ctx index ctx)))
   nil)

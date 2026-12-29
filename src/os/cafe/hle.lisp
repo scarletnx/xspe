@@ -1927,6 +1927,10 @@
 (defcafe gx2-init-alpha-test-reg (cafe-gx2-init-alpha-test-reg cpu reg enable func) nil)
 (defcafe gx2-init-stencil-mask-reg (cafe-gx2-init-stencil-mask-reg reg fm fwm fref bm bwm bref) nil)
 (defcafe gx2-set-depth-only (cafe-gx2-set-depth-ctl-word cpu (cafe-gx2-pack-depth-ctl z-en z-wr z-fn 0 0 0 0 0 0 0 0 0 0)) nil)
+(defcafe gx2-set-so-enable (cafe-gx2-set-so-enable cpu enable) nil)
+(defcafe gx2-set-so-buf (cafe-gx2-set-so-buf cpu index stream) nil)
+(defcafe gx2-set-so-ctx (cafe-gx2-set-so-ctx cpu index stream mode) nil)
+(defcafe gx2-save-so-ctx (cafe-gx2-save-so-ctx cpu index stream) nil)
 
 ;;; ---- Cafe OS guest thread lifecycle (src/os/cafe/thread.lisp on src/core/sched) [WUT] -------
 

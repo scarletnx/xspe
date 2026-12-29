@@ -581,6 +581,9 @@
 (defhost host-vkp-so-barrier ((cb u64) (buf u64)) nil
   (declare (ignore cb buf))
   nil)
+(defhost host-vkp-so-copy-to-upload ((cb u64) (buf u64) (src-off u64) (dst-off u32) (bytes u32)) u32
+  (declare (ignore cb buf src-off dst-off bytes))
+  0)
 
 ;; a front end's waits and occlusion queries, as neutral entries (src/sys/nx/gpudraw.lisp): over the calls above
 (defmacro present-gpu-wait ()

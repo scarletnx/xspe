@@ -116,6 +116,7 @@
     #:+cafe-gx2-init-poly-ctl-reg+ #:+cafe-gx2-init-blend-const-reg+
     #:+cafe-gx2-init-alpha-test-reg+ #:+cafe-gx2-init-stencil-mask-reg+ #:+cafe-gx2-set-depth-only+
     #:+cafe-os-wait-event-timeout+ #:+cafe-os-wait-rendezvous-timeout+
+    #:+cafe-gx2-set-so-enable+ #:+cafe-gx2-set-so-buf+ #:+cafe-gx2-set-so-ctx+ #:+cafe-gx2-save-so-ctx+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb
@@ -139,6 +140,8 @@
     #:*gx2-blend-r* #:*gx2-blend-g* #:*gx2-blend-b* #:*gx2-blend-a*
     #:*gx2-alpha-ctl* #:*gx2-alpha-ref* #:*gx2-stencil-mask* #:*gx2-stencil-mask-bf*
     #:*gx2-shader-mode* #:*gx2-prim-restart* #:*gx2-draws* #:*gx2-clears* #:*gx2-dl-calls* #:*gx2-dl-overflow*
+    #:*gx2-so-enable* #:*gx2-so-reload* #:*gx2-so-addr* #:*gx2-so-size* #:*gx2-so-stride*
+    #:*gx2-so-ctx* #:*gx2-so-offset* #:*gx2-so-filled*
     ;; what a board calls (hle.lisp, thread.lisp)
     #:cafe-reset #:cafe-set-tls-template #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
     #:cafe-thunk-addr #:cafe-dispatch #:cafe-sched-need-switch-p #:cafe-sched-switch

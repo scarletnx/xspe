@@ -8897,7 +8897,7 @@ uint64_t CTIL_N(host_vkp_so_buf_make)(uint64_t bytes)
 			VkCommandBuffer zcb;
 			if (make_buffer_in(sz,
 					   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
-					   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+					   VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 					   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
 					   &P.so_bufs[i].buf, &P.so_bufs[i].mem, NULL))
 				return 0;
@@ -8908,14 +8908,16 @@ uint64_t CTIL_N(host_vkp_so_buf_make)(uint64_t bytes)
 				vkCmdFillBuffer(zcb, P.so_bufs[i].buf, 0, sz, 0);
 				zbb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
 				zbb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-				zbb.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+				zbb.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT |
+						    VK_ACCESS_TRANSFER_READ_BIT;
 				zbb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 				zbb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 				zbb.buffer = P.so_bufs[i].buf;
 				zbb.offset = 0;
 				zbb.size = sz;
 				vkCmdPipelineBarrier(zcb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-						     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+						     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
+						     VK_PIPELINE_STAGE_TRANSFER_BIT,
 						     0, 0, NULL, 1, &zbb, 0, NULL);
 				one_shot_end(zcb);
 			}
@@ -9045,6 +9047,56 @@ void CTIL_N(host_vkp_so_barrier)(uint64_t cb_h, uint64_t buf_h)
 			     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
 			     VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
 			     0, 0, NULL, 1, &bb, 0, NULL);
+}
+
+uint32_t CTIL_N(host_vkp_so_copy_to_upload)(uint64_t cb_h, uint64_t buf_h, uint64_t src_off, uint32_t dst_off, uint32_t bytes)
+{
+	VkCommandBuffer cb = (VkCommandBuffer)(uintptr_t)cb_h;
+	VkBuffer src = (VkBuffer)(uintptr_t)buf_h;
+	VkBufferMemoryBarrier bb[2];
+	VkBufferCopy reg;
+	VkDeviceSize src_sz = 0;
+	uint32_t i, chunk, local;
+	if (!P.open || !cb || !src || bytes == 0 || !P.up_chunk)
+		return 0;
+	for (i = 0; i < 16; i++)
+		if (P.so_bufs[i].buf == src) {
+			src_sz = P.so_bufs[i].sz;
+			break;
+		}
+	if (src_sz == 0 || src_off > src_sz || bytes > src_sz - src_off)
+		return 0;
+	chunk = dst_off / P.up_chunk;
+	local = dst_off % P.up_chunk;
+	if (chunk >= P.up_n || (uint64_t)local + bytes > P.up_chunk)
+		return 0;
+	memset(bb, 0, sizeof bb);
+	bb[0].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+	bb[0].srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+	bb[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+	bb[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	bb[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	bb[0].buffer = src;
+	bb[0].offset = src_off;
+	bb[0].size = bytes;
+	vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			     0, 0, NULL, 1, &bb[0], 0, NULL);
+	reg.srcOffset = src_off;
+	reg.dstOffset = local;
+	reg.size = bytes;
+	vkCmdCopyBuffer(cb, src, P.up_buf[chunk], 1, &reg);
+	bb[1].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+	bb[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	bb[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	bb[1].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	bb[1].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	bb[1].buffer = P.up_buf[chunk];
+	bb[1].offset = local;
+	bb[1].size = bytes;
+	vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+			     0, 0, NULL, 1, &bb[1], 0, NULL);
+	return 1;
 }
 
 uint32_t CTIL_N(host_vkp_has_cond_render)(void)

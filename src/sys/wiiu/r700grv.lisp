@@ -26,6 +26,7 @@
     #:r7p-ps-cntl #:r7p-nps-in #:r7p-ps-in0 #:r7p-ps-in1 #:r7p-cb-mask
     #:r7p-be-ubo #:r7p-rect-p #:r7p-tex-dim #:r7p-loop-val
     #:r7p-vbuf-mask #:r7p-ubo-mask #:r7p-tex-mask #:r7p-uses-ureg
+    #:r7p-so-mask #:r7p-so-dwords #:r7p-so-slot-idx #:r7p-so-slot-comp
     #:r7p-why #:r7p-failed-op #:r7p-fail-pc
     #:*r700grv-iface* #:r700grv-reset-prog #:r700grv-translate
     #:r700grv-scan-tex-mask #:r700grv-say-why))
@@ -84,6 +85,14 @@
   (ubo-mask 0 :type u32)
   (tex-mask 0 :type u32)
   (uses-ureg 0 :type u8)
+  ;; Stream-out outputs discovered from CF_INST_MEM_STREAM0..3
+  (so-mask 0 :type u32)
+  (so-dwords (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+             :type (simple-array (unsigned-byte 32) (4)))
+  (so-slot-idx (make-array 512 :element-type '(unsigned-byte 8) :initial-element #xFF)
+               :type (simple-array (unsigned-byte 8) (512)))
+  (so-slot-comp (make-array 512 :element-type '(unsigned-byte 8) :initial-element #xFF)
+                :type (simple-array (unsigned-byte 8) (512)))
   ;; Refusal diagnostics
   (why 0 :type u32)
   (failed-op -1 :type s32)
@@ -167,7 +176,12 @@
         (r7p-ps-in0 p) 0 (r7p-ps-in1 p) 0 (r7p-cb-mask p) #xF
         (r7p-be-ubo p) 0 (r7p-rect-p p) 0
         (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0 (r7p-uses-ureg p) 0
+        (r7p-so-mask p) 0
         (r7p-why p) 0 (r7p-failed-op p) -1 (r7p-fail-pc p) 0)
+  (dotimes (i 4) (setf (aref (r7p-so-dwords p) i) 0))
+  (dotimes (i 512)
+    (setf (aref (r7p-so-slot-idx p) i) #xFF
+          (aref (r7p-so-slot-comp p) i) #xFF))
   (dotimes (i 32)
     (setf (aref (r7p-sem-map p) i) #xFF
           (aref (r7p-ps-cntl p) i) 0
@@ -1421,6 +1435,40 @@
                (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx))))))))))
   1)
 
+(defun r7g-lift-mem-stream (p stream w0 w1)
+  "Lift R700 CF_INST_MEM_STREAM0..3 into core:grv varying outputs for core:grv-lower-stream-out-graph [R700ISA] 9.2."
+  (declare (type r700-prog p) (type u32 stream w0 w1))
+  (let* ((etype (r700-field cf_alloc_export_word0 type w0))
+         (abase (r700-field cf_alloc_export_word0 array_base w0))
+         (rw-gpr (r700-field cf_alloc_export_word0 rw_gpr w0))
+         (rw-rel (r700-field cf_alloc_export_word0 rw_rel w0))
+         (esize (+ (r700-field cf_alloc_export_word0 elem_size w0) 1))
+         (cmask (r700-field cf_alloc_export_word1_buf comp_mask w1))
+         (burst (+ (r700-field cf_alloc_export_word1 burst_count w1) 1)))
+    (declare (type u32 etype abase rw-gpr rw-rel esize cmask burst))
+    (when (or (/= *r7g-stage* 0) (/= etype 0) (/= rw-rel 0) (>= stream 4))
+      (return-from r7g-lift-mem-stream 0))
+    (dotimes (b burst)
+      (let ((reg (logand (+ rw-gpr b) #x7F))
+            (base-dw (+ abase (* b esize))))
+        (declare (type u32 reg base-dw))
+        (dotimes (c 4)
+          (when (/= (logand cmask (ash 1 c)) 0)
+            (let ((dw (+ base-dw c)))
+              (declare (type u32 dw))
+              (when (< dw 128)
+                (let* ((vidx (+ 128 (* stream 32) (ash dw -2)))
+                       (vcomp (logand dw 3))
+                       (sl (r7g-alloc-output (gfx-code shade-slot varying) vidx))
+                       (si (+ (* stream 128) dw)))
+                  (declare (type u32 vidx vcomp sl si))
+                  (r7g-emit-output sl vcomp (r7g-gpr-get reg c))
+                  (setf (r7p-so-mask p) (logior (r7p-so-mask p) (ash 1 stream))
+                        (aref (r7p-so-dwords p) stream) (max (aref (r7p-so-dwords p) stream) (+ dw 1))
+                        (aref (r7p-so-slot-idx p) si) vidx
+                        (aref (r7p-so-slot-comp p) si) vcomp))))))))
+    1))
+
 ;;; ---- Control-flow program walk (CF_WORD / CF_ALU / CF_ALLOC_EXPORT + structured theta loops) --
 
 (defun r7g-mark-dirty (idx base nd)
@@ -1664,6 +1712,10 @@
              (setq eop (r700-field cf_alloc_export_word1 end_of_program w1))
              (cond ((or (= ci 39) (= ci 40)) ; EXPORT / EXPORT_DONE
                     (r7g-lift-export p w0 w1))
+                   ((and (>= ci 32) (<= ci 35)) ; MEM_STREAM0..3
+                    (when (= (r7g-lift-mem-stream p (- ci 32) w0 w1) 0)
+                      (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
+                      (return-from r7g-lift-cf-stream 0)))
                    (t
                     (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
                     (return-from r7g-lift-cf-stream 0)))
@@ -1890,7 +1942,12 @@
   "Lift R700-PROG P into the active core:grv RVSDG graph and *R700GRV-IFACE* -> 1 on ok, 0 on refusal."
   (declare (type r700-prog p))
   (setf (r7p-why p) 0 (r7p-failed-op p) -1 (r7p-fail-pc p) 0
-        (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0 (r7p-uses-ureg p) 0)
+        (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0 (r7p-uses-ureg p) 0
+        (r7p-so-mask p) 0)
+  (dotimes (i 4) (setf (aref (r7p-so-dwords p) i) 0))
+  (dotimes (i 512)
+    (setf (aref (r7p-so-slot-idx p) i) #xFF
+          (aref (r7p-so-slot-comp p) i) #xFF))
   (when (< (r7p-nwords p) 2)
     (setf (r7p-why p) +r7g-why-empty+)
     (return-from r700grv-translate 0))
@@ -1954,6 +2011,19 @@
             (when (or (= ok 0) (/= *grv-full* 0))
               (when (and (= ok 1) (/= *grv-full* 0)) (setf (r7p-why p) +r7g-why-full+))
               (return-from r700grv-translate 0))
+            (when (and (= (r7p-stage p) 0) (/= (r7p-so-mask p) 0))
+              (let ((has-pos 0))
+                (declare (type u8 has-pos))
+                (dotimes (i *r7g-out-count*)
+                  (when (= (aref (sif-out-kind *r700grv-iface*) i) (gfx-code shade-slot position))
+                    (setq has-pos 1)))
+                (when (= has-pos 0)
+                  (let ((sl (r7g-alloc-output (gfx-code shade-slot position) 0)))
+                    (declare (type u32 sl))
+                    (r7g-emit-output sl 0 (r7g-c 0))
+                    (r7g-emit-output sl 1 (r7g-c 0))
+                    (r7g-emit-output sl 2 (r7g-c 0))
+                    (r7g-emit-output sl 3 (r7g-c #x3F800000))))))
             (grv-root *r7g-out-st*)
             1)))))
 

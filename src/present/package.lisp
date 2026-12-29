@@ -245,7 +245,7 @@
     #:host-vkp-query-begin #:host-vkp-query-end #:host-vkp-query-room #:host-vkp-query-clear #:host-vkp-query-read
     #:host-vkp-query-mark #:host-vkp-query-mark-read #:host-vkp-query-marks-reset #:host-vkp-query-copy-mark
     #:host-vkp-has-cond-render #:host-vkp-cond-begin #:host-vkp-cond-end
-    #:host-vkp-so-buf-make #:host-vkp-so-buf-free #:host-vkp-so-bind #:host-vkp-so-barrier
+    #:host-vkp-so-buf-make #:host-vkp-so-buf-free #:host-vkp-so-bind #:host-vkp-so-barrier #:host-vkp-so-copy-to-upload
     #:*present-so-active* #:*present-so-param-off* #:*present-so-buf*
     #:host-vkp-raster-open #:host-vkp-recs-open #:host-vkp-recs-put32 #:host-vkp-recs-put-span #:host-vkp-raster-pipeline
     #:host-vkp-raster-barrier #:host-vkp-raster-dispatch #:host-vkp-raster-dispatch-recs #:host-vkp-raster-upload #:host-vkp-raster-read #:host-vkp-raster-read-runs #:host-vkp-raster-output

@@ -493,7 +493,59 @@
                                    core:+shade-sample-texels+) 0)
     (let ((nw (compile-to-spv (gfx-code shade-stage fragment))))
       (chk-true "cube-kcache-rel-spv-ok" (> nw 30))
-      (chk "cube-kcache-rel-spv-why" isel::*grvspv-why* 0)))
+      (chk "cube-kcache-rel-spv-why" isel::*grvspv-why* 0))
+
+    ;; 12. R700 CF_INST_MEM_STREAM0 (ci=32) vertex shader stream-out -> core:grv -> SPIR-V
+    ;;     (including dummy EXPORT_POS when VS has no position export, and refusal on rw_rel=1)
+    (r700grv-reset-prog p 0)
+    (let ((w (r7p-words p)))
+      ;; q0: CF_ALU(addr=2, cnt=1) -> R1.x = 1.0f, R1.y = 0.5f, R1.z = 0.0f
+      (multiple-value-bind (w0 w1) (r700-enc-cf-alu 2 1)
+        (put-qword w 0 w0 w1))
+      ;; q1: CF_INST_MEM_STREAM0 (ci=32), type=0, array_base=0, rw_gpr=1, elem_size=2 (3 dwords),
+      ;;     comp_mask=#x7 (XYZ), burst_count=0 (1 burst), EOP=1
+      (setf (aref w 2) (r700-word cf_alloc_export_word0 :array_base 0 :type 0 :rw_gpr 1 :rw_rel 0 :elem_size 2)
+            (aref w 3) (logior (r700-word cf_alloc_export_word1_buf :comp_mask #x7)
+                               (r700-word cf_alloc_export_word1 :burst_count 0 :end_of_program 1 :cf_inst 32)))
+      ;; q2..3: R1.x = MOV(1.0), R1.y = MOV(0.5), R1.z = MOV(0.0)
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mov 1 0 249 0 :last 0)
+        (put-qword w 2 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mov 1 1 252 0 :last 1)
+        (put-qword w 3 w0 w1))
+      (setf (r7p-nwords p) 8))
+    (chk "so-translate-ok" (r700grv-translate p) 1)
+    (chk "so-mask" (r7p-so-mask p) 1)
+    (chk "so-dwords0" (aref (r7p-so-dwords p) 0) 3)
+    (chk "so-slot0-idx" (aref (r7p-so-slot-idx p) 0) 128)
+    (chk "so-slot0-comp" (aref (r7p-so-slot-comp p) 0) 0)
+    (chk "so-slot2-idx" (aref (r7p-so-slot-idx p) 2) 128)
+    (chk "so-slot2-comp" (aref (r7p-so-slot-comp p) 2) 2)
+    ;; Dummy EXPORT_POS must be added when VS has stream-out and no explicit POS0 export
+    (let ((has-pos 0)
+          (used (core:sif-out-used *r700grv-iface*)))
+      (dotimes (i 32)
+        (when (and (/= (logand used (ash 1 i)) 0)
+                   (= (aref (core:sif-out-kind *r700grv-iface*) i) (gfx-code shade-slot position)))
+          (setq has-pos 1)))
+      (chk "so-dummy-pos" has-pos 1))
+    ;; Lower stream-out graph via core:grv-so-load-from-gfx and compile to SPIR-V
+    (let ((g (make-gfx)))
+      (setf (gfx-ref g stream-out enable) 1
+            (gfx-ref g stream-out-buffer 0 stride) 12
+            (gfx-ref g stream-out-buffer 0 comp-count) 3)
+      (dotimes (k 3)
+        (setf (gfx-ref g stream-out-slot k kind) (gfx-code shade-slot varying)
+              (gfx-ref g stream-out-slot k index) (aref (r7p-so-slot-idx p) k)
+              (gfx-ref g stream-out-slot k comp) (aref (r7p-so-slot-comp p) k)))
+      (core:grv-so-load-from-gfx g *r700grv-iface*)
+      (let ((nw (compile-to-spv (gfx-code shade-stage vertex))))
+        (core:grv-so-clear)
+        (chk-true "so-spv-ok" (> nw 30))
+        (chk "so-spv-why" isel::*grvspv-why* 0)))
+    ;; Refusal check: rw_rel=1 on CF_INST_MEM_STREAM0 must refuse explicitly
+    (setf (aref (r7p-words p) 2) (r700-word cf_alloc_export_word0 :array_base 0 :type 0 :rw_gpr 1 :rw_rel 1 :elem_size 2))
+    (chk "so-rel-refuse" (r700grv-translate p) 0)
+    (chk-true "so-rel-why" (> (r7p-why p) 0)))
 
   (format t "wiiu_r700grv: ~D failures~%" *fail*))
 

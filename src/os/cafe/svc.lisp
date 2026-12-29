@@ -582,6 +582,14 @@
 (defsvc-decl 331 ax-set-dev-comp "AXSetDeviceCompressor"
   :aliases ("AXSetDeviceLinearUpsampler")
   :ret :u32 :args ((dev :u32) (a :u32) (b :u32)))
+(defsvc-decl 332 gx2-set-so-enable "GX2SetStreamOutEnable"
+  :ret :void :args ((enable :u32)))
+(defsvc-decl 333 gx2-set-so-buf "GX2SetStreamOutBuffer"
+  :ret :void :args ((index :u32) (stream :addr)))
+(defsvc-decl 334 gx2-set-so-ctx "GX2SetStreamOutContext"
+  :ret :void :args ((index :u32) (stream :u32) (mode :u32)))
+(defsvc-decl 335 gx2-save-so-ctx "GX2SaveStreamOutContext"
+  :ret :void :args ((index :u32) (stream :addr)))
 
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"

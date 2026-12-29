@@ -339,6 +339,67 @@
         (multiple-value-bind (mc ly)
             (present::pair-prepare-rtt-array p g 0 1 1 37 (gfx-code texture-kind d2-array) 8192)
           (chk "rtt-arr-partial-reject" (logior mc ly) 0))
-        (setf (present::pr-target-count p) 0)))
+        (setf (present::pr-target-count p) 0))
+
+      ;; 11. GX2 stream-out state, DL recording/replay, discard-only VS pass, and core:gfx layout
+      (let ((cpu *core1*)
+            (dl-va #x10312000)
+            (so-va #x10307000)
+            (ctx-va #x10307100)
+            (vs-va #x10307200))
+        (dotimes (i 16) (wiiu-write32 (+ so-va (* i 4)) 0))
+        (dotimes (i 80) (wiiu-write32 (+ vs-va (* i 4)) 0))
+        (wiiu-write32 ctx-va 96)
+        ;; GX2OutputStream (0x20 B): size=4096, buffer=#x10400000, stride=32, context=ctx-va
+        (wiiu-write32 (+ so-va #x00) 4096)
+        (wiiu-write32 (+ so-va #x04) #x10400000)
+        (wiiu-write32 (+ so-va #x08) 32)
+        (wiiu-write32 (+ so-va #x1C) ctx-va)
+        (os.cafe::cafe-gx2-begin-dl cpu dl-va 4096)
+        (os.cafe::cafe-gx2-set-so-enable cpu 1)
+        (os.cafe::cafe-gx2-set-so-buf cpu 0 so-va)
+        (os.cafe::cafe-gx2-set-so-ctx cpu 0 64 2) ; FromOffset = 64
+        (os.cafe::cafe-gx2-set-so-ctx cpu 0 so-va 0) ; Append from ctx-va (= 96)
+        (let ((dl-bytes (os.cafe::cafe-gx2-end-dl cpu dl-va)))
+          (chk "so-dl-bytes" (if (> dl-bytes 0) 1 0) 1)
+          ;; Zero transient GX2OutputStream struct before DL replay
+          (dotimes (i 8) (wiiu-write32 (+ so-va (* i 4)) 0))
+          (setq *gx2-so-enable* 0 *gx2-so-reload* 0)
+          (setf (aref *gx2-so-addr* 0) 0 (aref *gx2-so-size* 0) 0 (aref *gx2-so-offset* 0) 0)
+          (os.cafe::cafe-gx2-call-dl cpu dl-va dl-bytes)
+          (chk "so-dl-en" *gx2-so-enable* 1)
+          (chk "so-dl-addr" (aref *gx2-so-addr* 0) #x10400000)
+          (chk "so-dl-size" (aref *gx2-so-size* 0) 4096)
+          (chk "so-dl-stride" (aref *gx2-so-stride* 0) 32)
+          (chk "so-dl-append-off" (aref *gx2-so-offset* 0) 96)
+          (chk "so-dl-reload-bit" (logand *gx2-so-reload* 1) 1))
+        ;; GX2SaveStreamOutContext writes *gx2-so-filled*[0] to ctx-va
+        (wiiu-write32 (+ so-va #x1C) ctx-va)
+        (setf (aref *gx2-so-filled* 0) 256)
+        (os.cafe::cafe-gx2-save-so-ctx cpu 0 so-va)
+        (chk "so-save-ctx" (wiiu-read32 ctx-va) 256)
+        ;; Stream-out draw with no targets and *gx2-ps*=0 sets raster discard=1 and dummy 1x1 pass
+        (wiiu-write32 (+ vs-va #x110) 1)
+        (wiiu-write32 (+ vs-va #x114) 24)
+        (dotimes (i 8) (os.cafe::cafe-gx2-set-color-buf cpu 0 i))
+        (os.cafe::cafe-gx2-set-depth-buf cpu 0)
+        (setq *gx2-vs* vs-va *gx2-ps* 0 *gx2-so-enable* 1)
+        (chk "so-discard-draw-ok" (wiiu-derive-draw-state g 4) 1)
+        (chk "so-discard-flag" (gfx-ref g raster discard) 1)
+        (chk "so-enable-flag" (gfx-ref g stream-out enable) 1)
+        ;; wiiu-fill-gfx-so-layout transfers R700 stream-out outputs to core:gfx
+        (let ((prog (r700grv:make-r700-prog :stage 0)))
+          (setf (aref *wiiu-vs-so-stride* 0) 24
+                (aref (r700grv:r7p-so-dwords prog) 0) 6
+                (aref (r700grv:r7p-so-slot-idx prog) 0) 128
+                (aref (r700grv:r7p-so-slot-comp prog) 0) 0
+                (aref (r700grv:r7p-so-slot-idx prog) 5) 129
+                (aref (r700grv:r7p-so-slot-comp prog) 5) 1)
+          (wiiu-fill-gfx-so-layout g prog)
+          (chk "so-gfx-stride" (gfx-ref g stream-out-buffer 0 stride) 24)
+          (chk "so-gfx-cc" (gfx-ref g stream-out-buffer 0 comp-count) 6)
+          (chk "so-gfx-slot0" (gfx-ref g stream-out-slot 0 index) 128)
+          (chk "so-gfx-slot5-idx" (gfx-ref g stream-out-slot 5 index) 129)
+          (chk "so-gfx-slot5-comp" (gfx-ref g stream-out-slot 5 comp) 1))))
     (when (> bad 0) (error "wiiu_gpu: ~D failed" bad))
     (format t "wiiu_gpu: ~D checks ok~%" ok)))
