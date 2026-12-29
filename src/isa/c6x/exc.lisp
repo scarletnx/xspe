@@ -21,6 +21,7 @@
     (set-reg a i 0)
     (set-reg b i 0)
     (set-reg cr i 0))
+  (set-reg cr +cr-gfpgfr+ #x0700001D) ; GF(2^8), polynomial 1Dh
   (setf (c6x-pc cpu) 0 (c6x-npc cpu) 0
         (c6x-ll-valid cpu) 0 (c6x-ll-addr cpu) 0
         (c6x-exc cpu) 0 (c6x-stop cpu) 0 (c6x-refused cpu) 0)
@@ -31,6 +32,7 @@
     (set-reg a i 0)
     (set-reg b i 0)
     (set-reg cr i 0))
+  (set-reg cr +cr-gfpgfr+ #x0700001D) ; GF(2^8), polynomial 1Dh
   (set-reg b 15 sp) ; B15 = stack pointer (SP)
   (setf (c6x-pc cpu) pc (c6x-npc cpu) pc
         (c6x-ll-valid cpu) 0 (c6x-ll-addr cpu) 0

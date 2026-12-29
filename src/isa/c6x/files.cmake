@@ -20,6 +20,7 @@ function(xspe_c6x_files var models)
         ${d}/alu.lisp
         ${d}/move.lisp
         ${d}/simd.lisp
+        ${d}/dsp.lisp
         ${d}/fpu.lisp
         ${d}/flow.lisp
         ${d}/exc.lisp

@@ -11,8 +11,9 @@
    #:+cr-amr+ #:+cr-csr+ #:+cr-ifr+ #:+cr-icr+ #:+cr-ier+ #:+cr-istp+
    #:+cr-irp+ #:+cr-nrp+ #:+cr-tscl+ #:+cr-tsch+ #:+cr-ilc+ #:+cr-rilc+
    #:+cr-rep+ #:+cr-fadcr+ #:+cr-faucr+ #:+cr-fmcr+ #:+cr-gfpgfr+ #:+cr-tsr+
+   #:+cr-ssr+ #:+cr-gplya+ #:+cr-gplyb+
    #:+exc-illegal+ #:+exc-misaligned+ #:+exc-swe+ #:+exc-swenr+ #:+exc-refused+
-   #:+refused-undescribed+
+   #:+refused-undescribed+ #:+refused-gf-size+
    ;; models
    #:c62x #:c64x #:c64xp #:c67x #:c674x
    #:c62x-step #:c62x-run #:c62x-reset #:c62x-start #:c62x-decode #:c62x-execute

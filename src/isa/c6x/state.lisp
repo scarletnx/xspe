@@ -30,6 +30,9 @@
 (defconstant +cr-fadcr+  #x12)
 (defconstant +cr-faucr+  #x13)
 (defconstant +cr-fmcr+   #x14)
+(defconstant +cr-ssr+    #x15)
+(defconstant +cr-gplya+  #x16)
+(defconstant +cr-gplyb+  #x17)
 (defconstant +cr-gfpgfr+ #x18)
 (defconstant +cr-tsr+    #x1a)
 (defconstant +cr-itsr+   #x1b)
@@ -42,6 +45,7 @@
 (defconstant +exc-refused+  255)
 
 (defconstant +refused-undescribed+ 1)
+(defconstant +refused-gf-size+     2)   ; GMPY4 with a field smaller than GF(2^8)
 
 (defstruct (c6x-cpu (:conc-name c6x-))
   (a        (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
