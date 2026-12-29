@@ -117,7 +117,7 @@
 (defc6x addah.d (:doc "addah.D b14/b15, ucst15, dst") (set-rf! s dst (wrap 32 (+ (dp-base) (ash offsetr 1)))))
 (defc6x addaw.d (:doc "addaw.D b14/b15, ucst15, dst") (set-rf! s dst (wrap 32 (+ (dp-base) (ash offsetr 2)))))
 
-;;; ---- Load-linked / store-linked / commit-linked (C64x+), [TIC6X-C64] chapters 3 and 9 ----
+;;; ---- Load-linked / store-linked / commit-linked (C64x+), [TIC6X-CPU] chapters 3 and 9 ----
 
 (defc6x ll.d (:doc "ll.D2 *src2, dst")
   (let ((ea (rf 1 src2)))

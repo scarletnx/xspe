@@ -1,7 +1,7 @@
 # TI TMS320C6000 (C6x)
 
 Declarative description of the **Texas Instruments TMS320C6000** 8-unit VLIW DSP family
-(`C62x`, `C64x`, `C64x+`, `C67x`, `C674x`) [TIC6X-CPU] [TIC6X-C67] [BINUTILS].
+(`C62x`, `C64x`, `C64x+`, `C67x`, `C674x`) [TIC6X-CPU] [TIC6X-C62] [TIC6X-C67] [BINUTILS].
 
 ## Models
 
@@ -22,32 +22,91 @@ Every model is instantiated at build time from the same description (`XSPE_C6X_M
 `include/opcode/tic6x-opcode-table.h`. To regenerate it, configure with `-DXSPE_REGEN=ON`
 and build the `c6x-regen` target (tested by `c6x_regen`).
 
-## Scope
+The generator drops the 16-bit formats. `compact.lisp` gives the 32-bit instruction of each
+compact one, from the figures of the manual's appendices C to H, and takes the words from
+`gen/opcodes.lisp`.
 
-- **Implemented:** Dual A/B register files with cross-path (`x`) and side (`s`) routing,
-  40-bit long and 64-bit doubleword register pairs, predication (`creg:3`, `z:1` testing
-  `B0..B2`/`A0..A2`), full C62x/C64x/C64x+ integer ALU, saturating arithmetic (`sadd`/`ssub`/`sat`/`smpy*`/`smpy32`),
-  logical, shifts, rotates, bitfields (`ext`/`extu`/`clr`/`set`/`lmbd`/`norm`), 16x16 and
-  32x32 multipliers, all 12 `.D` addressing modes plus `B14`/`B15` long-offset loads/stores
-  and non-aligned `ldnw`/`stnw`/`ldndw`/`stndw`, `ll`/`sl`/`cmtl`, `mvk`/`mvkh`/`dmv`/`addkpc`,
-  C64x/C64x+ packed SIMD (`add2`/`sub2`/`add4`/`sub4`/`dotp2`/`dotpu4`/`pack*`/`unpk*`/`max*`/`min*`/`avg*`/`bitc4`/`bitr`/`xpnd*`),
-  C67x/C674x IEEE 754 single/double floating-point arithmetic, comparisons and conversions
-  via `src/core/float.lisp`, and `b`/`bnop`/`bdec`/`bpos`/`callp`/`nop`/`idle`/`mvc`/`dint`/`rint`/`swe`.
-- **Execution model note:** Branches take effect cleanly without exposed pipeline delay
-  slots (architectural sequential semantics); `p`-bit parallel execute-packet bits are
-  decoded on every instruction.
-- **Refused (`+refused-undescribed+`):** C64x+ 16-bit compact fetch-packet headers,
-  `sploop`/`spkernel`/`spmask` hardware loop buffer, Galois-field `gmpy*`/`xormpy`,
-  complex multiply `cmpy*`/`ddotp*`, and `deal`/`shfl`/`shlmb`/`shrmb`/`sshvl`/`sshvr`.
+## Coverage
+
+Every encoding has a body in every model that has it:
+
+| Model | Encodings | With a body |
+| --- | --- | --- |
+| `c62x` | 158 | 158 |
+| `c64x` | 260 | 260 |
+| `c64xp` | 307 | 307 |
+| `c67x` | 197 | 197 |
+| `c674x` | 349 | 349 |
+
+Refused by name, because the manuals define no result:
+
+- `+refused-gf-size+`: `gmpy4` with `GFPGFR.SIZE` other than 7. The manual gives the
+  polynomial for smaller fields, but not the bits above the field.
+- `+refused-amr-mode+`: a load or store whose `AMR` field has the reserved mode 3.
+- `+refused-undescribed+`: a word that decodes and has no body. None is left.
+
+A refusal stops the machine (`stop` 3) with the program counter at the instruction.
+
+## Execution model
+
+One step is one cycle of the CPU, in which at most one execute packet starts.
+
+- **Packets.** The p-bits chain up to eight instructions. All read their operands before any
+  writes. Only from C64x on may a packet cross into the next fetch packet. Two instructions on
+  one functional unit are a resource conflict.
+- **Delay slots.** A result is a pending write with the cycle it is due: one delay slot for a
+  16x16 multiply, four for a load, five for a branch, and for each floating-point instruction
+  those of its table. Code that reads a register earlier sees the old value.
+- **`nop n`, `bnop`, `addkpc`, `callp`** use up their cycles, and a branch that takes effect
+  ends them. `idle` waits for an interrupt.
+- **Stores** are done at the end of the cycle of their packet, so a load in parallel reads the
+  old memory.
+- **Compact instructions.** A fetch packet whose last word starts with `1110` has a header. It
+  gives the layout, the register set, the data size, the saturation, the p-bits, and `PROT`,
+  which adds four cycles after each load. Branches in such a packet count halfwords. The header
+  is stepped over, and is illegal as a branch target.
+- **Loop buffer** (`loop.lisp`). `sploop`, `sploopd`, `sploopw`, `spkernel`, `spkernelr`,
+  `spmask` and `spmaskr` load, run, drain and reload the buffer cycle by cycle, with `ILC` and
+  `RILC`. An interrupt drains the loop and comes back to the `sploop`.
+- **Interrupts.** `INT4` to `INT15`, `NMI` and reset, by `ISTP`, `IER`, `IFR`, `CSR.GIE`,
+  `IRP` and `NRP`. None is taken in the delay slots of a branch.
+- **Exceptions** (C64x+ and C674x, once `TSR.GEE` is 1). Internal, external and software ones,
+  with `EFR`, `IERR`, `NTSR`, `ITSR` and `REP`. Without `GEE` the manual defines no result for
+  an illegal instruction or a resource conflict: the machine stops (`stop` 2, the cause in
+  `exc`).
+- **`SAT`, `SSR`, `AMR`.** Saturation sets its flags one cycle after the result. `AMR` gives
+  circular addressing to `A4`-`A7` and `B4`-`B7`.
+
+### Not modelled
+
+- Stalls: cross-path stalls, memory bank conflicts, cache misses and the `AMR` stall. `TSCL`
+  counts cycles without them. The missed-stall exception (`IERR.MSX`) is never raised.
+- The limit of 14 execute packets in the loop buffer, and the two cycles before an `sploop` in
+  which the CPU takes no interrupt.
+- Memory is little-endian only.
+- The C67x+ has no model of its own: its additions are in `c674x`.
+
+### Read from the manual, but not certain
+
+- The condition of `sploop` and `sploopw` is looked at as it was some cycles before. For the
+  cycles before the `sploop` itself its value at the `sploop` is taken.
+- An early exit from a loop that `spkernelr` reloads waits for the end of loading.
+- `sploop` while a loop runs raises the loop buffer exception (`IERR.LBX`).
+- `rcpsp`, `rcpdp`, `rsqrsp` and `rsqrdp`: the manual gives 8 correct bits and some examples.
+  The hardware's table is not published, so other values may differ from it in the low bits.
 
 ## Files
 
 | File | Role |
 | --- | --- |
 | `package.lisp`, `model.lisp`, `model/*.lisp` | Package, model family and per-CPU `defmodel`/`defisa` definitions |
-| `state.lisp` | `c6x-cpu` state (A/B files, 32 control registers, predication, little-endian memory) |
-| `defc6x.lisp` | `defc6xenc` registry and automatically predicated `defc6x` macro |
+| `state.lisp` | `c6x-cpu` state (A/B files, control registers, pending writes, loop buffer, memory) |
+| `defc6x.lisp` | `defc6xenc` registry and the predicated `defc6x` macro with its delay slots |
 | `gen/opcodes.lisp` | Generated encoding table from GNU binutils (`tools/isagen/c6x.lisp`) |
-| `alu.lisp`, `move.lisp`, `simd.lisp`, `fpu.lisp`, `flow.lisp` | Declarative instruction semantics |
-| `exc.lisp`, `exec.lisp` | Exception delivery (`ISTP`/`NRP`), reset, fetch, step, run |
+| `alu.lisp`, `simd.lisp`, `dsp.lisp`, `fpu.lisp`, `move.lisp` | Integer, packed, multiply and Galois, floating-point, load and store instructions |
+| `flow.lisp`, `ctl.lisp` | Branches and `nop`; `mvc` and the control registers |
+| `pipe.lisp`, `loop.lisp` | Fetch of a packet and the end of a cycle; the loop buffer |
+| `compact.lisp` | The 32-bit form of each 16-bit instruction |
+| `exc.lisp`, `exec.lisp` | Reset, interrupts and exceptions; packet, step and run |
 | `asm.lisp`, `enc.lisp` | Generic field-driven encoder and decoder helpers |
+| `abi.lisp`, `cabi.cmake` | The EABI and the COFF ABI |
