@@ -41,6 +41,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vkstate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/memwritten.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/statekey.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/pbufcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
@@ -112,6 +113,7 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/memwritten.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/statekey.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/pbufcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp
@@ -241,6 +243,7 @@ set(XSPE_PRESENT_MTL
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlstate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/memwritten.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/statekey.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/pbufcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlplan.lisp

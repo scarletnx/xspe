@@ -1902,6 +1902,8 @@ xspe_lower_run(lower_mem_written_load mem_written_load NO_ECL STDERR_DROP "guest
     ARGS --load-state ${CMAKE_CURRENT_BINARY_DIR}/lower/mem_written_load.state)
 xspe_lower_run(lower_core_gfx_gpuown core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gfx_gpuown.lisp)
 xspe_lower_run(lower_core_gfx_gpuuma core_gfx_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/gfx_gpuuma.lisp)
+# the copy and the key of a whole graphics state over each of its elements; natively, for it makes some 13,000 keys of 6,442 elements
+xspe_lower_run(lower_core_gfx_state core_gfx_state NO_ECL ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/statekey.lisp ${xspe_tests}/core/gfx_state.lisp)
 xspe_lower_run(lower_wmem_guard wmem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_guard.lisp)
 xspe_lower_run(lower_wmem_guard_mbox lower_wmem_guard_mbox NO_ECL ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp

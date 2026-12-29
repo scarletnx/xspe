@@ -107,33 +107,19 @@
        (declare (type gfx gfx) (type u8 u))
        (let ((h #xCBF29CE484222325))
          (declare (type (unsigned-byte 64) h))
-         ,@(mapcar (lambda (f)
-                     (let ((form `(aref (,(gfx-sym 'gfx (gff-slot f)) gfx) u)))
-                       `(setq h (present-mix h ,(if (eq (gfx-lisp-type (gff-type f)) 'single-float)
-                                                    `(f32-bits ,form) form)))))
-                   fields)
+         ,@(mapcar (lambda (f) `(setq h (present-mix h ,(gfx-field-bits f 'gfx 'u)))) fields)
          h))))
 
 (define-present-sampler-key present-sampler-key)
 
 (defmacro define-present-key-fn (name fields-fn)
-  "Define (NAME gfx) hashing the fields returned by FIELDS-FN with FNV-1a"
-  (flet ((value (f form) (if (eq (gfx-lisp-type (gff-type f)) 'single-float) `(f32-bits ,form) form)))
-    `(defun ,name (gfx)
-       "the hash of the fields of GFX a state object bakes"
-       (declare (type gfx gfx))
-       (let ((h #xCBF29CE484222325))
-         (declare (type (unsigned-byte 64) h))
-         ,@(mapcar (lambda (f)
-                     (let ((acc (gfx-sym 'gfx (gff-slot f))))
-                       (if (and (gff-index f) (not (gff-count f)))
-                           `(dotimes (i ,(gff-index f))
-                              (setq h (present-mix h ,(value f `(aref (,acc gfx) i)))))
-                           `(setq h (present-mix h ,(value f `(,acc gfx)))))))
-                   (funcall fields-fn))
-         h))))
+  "Define (NAME gfx): the key of the fields that FIELDS-FN returns, GFX-KEY-FORM's"
+  `(defun ,name (gfx)
+     "the hash of the fields of GFX a state object bakes"
+     (declare (type gfx gfx))
+     ,(gfx-key-form (funcall fields-fn) (lambda (f i) (gfx-field-bits f 'gfx i)))))
 
-(define-gfx-copy-fn present-copy-gfx :doc "every field of FROM into TO")
+(define-gfx-state-copy present-copy-gfx "every field of SRC into DST")
 
 (defmacro define-present-format-names ()
   "PRESENT-FORMAT-NAME, PRESENT-SURFACE-NAME, PRESENT-TEXTURE-NAME and PRESENT-SURFACE-DEPTH-P"

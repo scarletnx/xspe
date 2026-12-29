@@ -1917,7 +1917,11 @@
             (when (= (present::pr-pass-depth p) 0)
               (setf (gfx-ref pg depth-target format) 0 (gfx-ref pg depth-target stencil-format) 0 (gfx-ref pg stencil test) 0))
             (unless (= (present-draw-key p g #x111 #x222 #x333 #x444) (present-pipeline-key pg))
-              (error "present_pdraw: present-draw-key mismatch with present-pipeline-key for tessellation")))
+              (error "present_pdraw: present-draw-key mismatch with present-pipeline-key for tessellation"))
+            (setf (gfx-ref pg program (gfx-code shade-stage geometry) identity) #x555
+                  (gfx-ref pg program (gfx-code shade-stage geometry) prefix) 0)
+            (unless (= (present-draw-key p g #x111 #x222 #x333 #x444 #x555) (present-pipeline-key pg))
+              (error "present_pdraw: present-draw-key mismatch with present-pipeline-key for a geometry stage")))
           ;; Upload-derived VB cap: 2 MiB VB stages whole when upload chunk permits, and clamps cleanly when chunk is small.
           (let ((saved-ch (present::pr-upload-chunk p))
                 (saved-lim (present::pr-upload-limit p))
