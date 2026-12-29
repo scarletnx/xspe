@@ -34,7 +34,7 @@
             out))))
 
   (defun host-in-mode (host spec)
-    "HOST's (a table) table where its control register selects SPEC; nil where it has none"
+    "HOST's (a table) table where its control register selects SPEC, its :mode; nil where it has none"
     (let ((made (host-entry host :mode-tiles nil)) (reads-p (host-entry host :mode-op-p nil)))
       (when (and made reads-p (host-mode-word spec host))
         (flet ((in-mode (key)
@@ -42,7 +42,7 @@
                    (list key (and f (lambda () (host-mode-tiles (funcall f) spec made reads-p)))))))
           (append (in-mode :tiles) (and (getf host :search-tiles) (in-mode :search-tiles))
                   ;; tiles of other kinds that read the register, or may: none in a mode
-                  (list :narrow-tiles nil :wide-tiles (lambda () nil))
+                  (list :mode spec :narrow-tiles nil :wide-tiles (lambda () nil))
                   host)))))
 
   (defun variant-host (host guards)

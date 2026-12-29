@@ -1782,6 +1782,11 @@
                                               (lambda (file idx v)
                                                 (carried-apply-file cfields cval file idx v))))))))))))
 
+  (defun variant-all-writes (guards writes effects)
+    "WRITES of a variant with GUARDS, whole: one in a mode of the host's (HOST-MODE-SEARCH) does not name the places of
+     EFFECTS that it leaves as they are (KEPT-WRITES)"
+    (if (host-mode-guard-spec guards) (kept-writes writes effects) writes))
+
   (defun guest-proof-effects (isa insn guards writes assume &key host slots files extra-readers fpr-compat
                                                                  (carried 0) (write-contract (guest-write-contract isa)))
     "-> guest writes for SAT proof (memory-model = #'identity) and optional pin assumption; HOST's own trap
@@ -1795,7 +1800,6 @@
                                        ;; a field the variant is split on (GUEST-FRONT): its guard holds it so
                                        (member `(= ,(car a) ,(cdr a)) guards :test #'equal)))
                                  assume))
-           (targets (mapcar #'car writes))
            ;; a seeded variant's (SEARCH-VARIANTS): the effects under its seeds, as it was planned
            (seeds (mapcar #'cdr (remove-if-not #'seed-guard-p guards)))
            (guest-effects (if seeds
@@ -1813,7 +1817,8 @@
                    (if (and (not (eq e :fail))
                             (every (lambda (g) (guest-proof-guard-implied-p g plain-guards)) static))
                        e :fail)))))
-        (let ((e (try loose)))
+        (let* ((e (try loose))
+               (targets (mapcar #'car (if (eq e :fail) writes (variant-all-writes guards writes e)))))
           (if (and (not (eq e :fail)) (or (equal (mapcar #'car e) targets) (equal (mapcar #'car e) (remove *guest-trap-place* targets :test #'equal))))
               (values e nil)
               (values (try assume) `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume))))))))
@@ -1842,10 +1847,11 @@
           (multiple-value-bind (cname centry cval field-assume)
               (guest-carried-assume (find-predicate isa) #'guest-predicate-carried-sym assume)
             (multiple-value-bind (effects pin)
-                (guest-proof-effects isa insn guards writes field-assume :host host :slots sl :files fl
+                ;; the variant's guards whole: its (host-mode SPEC) says that WRITES may leave places out
+                (guest-proof-effects isa insn (second variant) writes field-assume :host host :slots sl :files fl
                                      :extra-readers extra-readers :fpr-compat fpr-compat :carried cval
                                      :write-contract write-contract)
-              (let* ((writes (if (host-mode-guard-spec (second variant)) (kept-writes writes effects) writes))
+              (let* ((writes (if (listp effects) (variant-all-writes (second variant) writes effects) writes))
                      (eff-targets (and (listp effects) (mapcar #'car effects)))
                      (wr-targets (mapcar #'car writes))
                      (has-wr-trap (assoc *guest-trap-place* writes :test #'equal)))

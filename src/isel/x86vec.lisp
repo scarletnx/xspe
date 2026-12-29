@@ -391,12 +391,17 @@
               (:i64 (append (cls-alternatives expr) (x86-scalar-round-alternatives expr)))
               (:v128 (vec-crypto-table-alternatives expr)))))
 
+  (defun x86-cover-tiles (&optional (key :tiles) (all #'x86-tiles))
+    "the tiles that a lane cover takes: ALL's, and on a host in a mode of MXCSR (HOST-IN-MODE) its table's own (KEY),
+     where no form reads the reset value"
+    (funcall (if (getf *isel-host* :mode) (host-entry *isel-host* key) all)))
+
   (defvar *x86-vec-tiles* nil "(x86 tiles . their lane tiles)")
 
   (defun x86-vec-tiles ()
-    "the lane views of the :v128 tiles (X86-TILES): one tile per lane body,
+    "the lane views of the :v128 tiles (X86-COVER-TILES): one tile per lane body,
      the same form, its result and operands lanes of that width"
-    (kept-for *x86-vec-tiles* ((tiles (x86-tiles)))
+    (kept-for *x86-vec-tiles* ((tiles (x86-cover-tiles)))
       (append
        (loop for tl in tiles
              append (loop for (w params body okinds) in (getf tl :lanes)
@@ -423,14 +428,14 @@
   (defvar *x86-vec-wide-tiles* nil "KEPT-FOR of X86-VEC-WIDE-TILES")
 
   (defun x86-tern-tiles ()
-    (kept-for *x86-tern-tiles* ((tiles (x86-tiles))) (tern-tiles tiles)))
+    (kept-for *x86-tern-tiles* ((tiles (x86-cover-tiles))) (tern-tiles tiles)))
 
   (defun x86-tern-held ()
     "those of X86-TERN-TILES whose form the search has (*TILE-SOURCE*): a host table of fewer tiles has none"
     (kept-for *x86-tern-held* ((tern (x86-tern-tiles)) (tiles (and tern (funcall *tile-source*)))) (tiles-held tern tiles)))
 
   (defun x86-vec-wide-tiles ()
-    (kept-for *x86-vec-wide-tiles* ((tiles (x86-ymm-tiles))) (tern-wide-tiles tiles)))
+    (kept-for *x86-vec-wide-tiles* ((tiles (x86-cover-tiles :wide-tiles #'x86-ymm-tiles))) (tern-wide-tiles tiles)))
 
   (defun x86-lane-in-p (x w)
     (or (x86-lane-fits-p x w) (let ((u (lane-uwidth x))) (and u (<= u w)))))
@@ -492,13 +497,13 @@
 
   (defun x86-byte-lookup-tile ()
     "The SAT-verified 16-byte lookup tile of the x86 tiles (VEX/EVEX before legacy SSE, then cheapest)."
-    (isel-vec-byte-lookup-tile (x86-tiles) :prefer-p #'x86-nondestructive-tile-p :cost-fn #'x86-cost))
+    (isel-vec-byte-lookup-tile (x86-cover-tiles) :prefer-p #'x86-nondestructive-tile-p :cost-fn #'x86-cost))
 
   (defun x86-vec-lane-cover (expr kind leaves memo)
     "-> cost and plan of EXPR as a :v128 value via host-neutral DEFINSN-derived vector covers
      (core/veccover.lisp + veccover.lisp); nil when uncovered."
     (let ((*x86-lane-norm-memos* (or *x86-lane-norm-memos* (list nil))))
-      (isel-vec-lane-cover (x86-tiles) #'x86-vec-width-tiles #'x86-vec-leaf-cost
+      (isel-vec-lane-cover (x86-cover-tiles) #'x86-vec-width-tiles #'x86-vec-leaf-cost
                            #'x86-lane-alternatives expr kind leaves memo
                            :wide-tiles-fn #'x86-vec-wide-tiles
                            :prefer-p #'x86-nondestructive-tile-p))))

@@ -1,7 +1,10 @@
-;; An SPU single-precision operation as the host's own in the guest's float mode (hostmode.lisp): the mode's word on
-;; the host, and its tiles; each operation's plan in that mode with its check, and the plan of every case behind it, both
-;; proved with the FPSCR's flags kept (no build model); the mode's plans run by the x86 model on edge operands against the
-;; interpreter; and plans the proof must not pass. isel_floatprove has the facts of the operations that the proofs stand on.
+;;;; spufmode.lisp - an SPU single-precision operation as the host's own in the guest's float mode (hostmode.lisp)
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The mode's word on the host, and its tiles; each operation's plan in that mode with its check, and the plan of every
+;;;; case behind it, both proved with the FPSCR's flags kept (no build model) and for any registers; the mode's plans run
+;;;; by the x86 model on edge operands against the interpreter; and plans the proof must not pass. isel_floatprove has the
+;;;; facts of the operations that the proofs stand on.
 (in-package :isel)
 
 (defparameter *spu* 'isa.spu::spu)
@@ -45,14 +48,22 @@
           (guest-search *spu* (isel-host :x86) :names *names* :strategy :best :seeds (guest-seeds *spu*) :budget nil)))
 (defun mode-plan (name) (find-if (lambda (v) (host-mode-guard-spec (second v))) (cdr (assoc name *variants*))))
 (defun exact-plan (name) (find-if-not (lambda (v) (host-mode-guard-spec (second v))) (cdr (assoc name *variants*))))
-(defun proof-of (name v) (car (prove-guest-variant *spu* (isel-host :x86) name v)))
+(defun proof-of (name v)
+  "-> the proof's answer, and whether it holds for the variant's own register numbers alone"
+  (multiple-value-bind (r pin) (prove-guest-variant *spu* (isel-host :x86) name v) (values (car r) (and pin t))))
+(defun show-proof (name what v)
+  "a line for each proof, as goldplan reads them: one that holds for the variant's own register numbers alone is none"
+  (multiple-value-bind (r pinned) (proof-of name v)
+    (format t "~(~A~) ~A: ~:[~(~A~)~;unknown, ~(~A~) under its own register numbers alone~]~%" name what pinned r)))
 (dolist (n *names*)
   (let ((m (mode-plan n)) (x (exact-plan n)))
-    (if (and m x)
-        (format t "~(~A~): ~D plans; the mode's first ~A, cheaper ~A, writes~{ ~(~S~)~}; proofs: ~(~A~), the exact one's ~(~A~)~%" n
-                (length (cdr (assoc n *variants*))) (eq m (second (assoc n *variants*))) (< (first m) (first x))
-                (mapcar #'car (third m)) (proof-of n m) (proof-of n x))
-        (format t "~(~A~): NO PLAN ~:[in the mode~;of every case~]~%" n m))))
+    (cond ((and m x)
+           (format t "~(~A~): ~D plans; the mode's first ~A, cheaper ~A, writes~{ ~(~S~)~}~%" n
+                   (length (cdr (assoc n *variants*))) (eq m (second (assoc n *variants*))) (< (first m) (first x))
+                   (mapcar #'car (third m)))
+           (show-proof n "in the mode" m)
+           (show-proof n "in every case" x))
+          (t (format t "~(~A~): NO PLAN ~:[in the mode~;of every case~]~%" n m)))))
 
 ;; 4. each lane of the mode's plan is the interpreter's or its check is set; the exact plan at MXCSR's reset value has
 ;;    the interpreter's in every lane, and its FPSCR
