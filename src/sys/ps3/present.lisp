@@ -37,8 +37,7 @@
 (declaim (type rsx-shaders *rsx-shaders*) (type u8 *present-write-back*) (type gfx *present-display-gfx*)
          (type u32 *rsx-zpass-slot-queries*) (type u1 *rsx-zpass-no-mark-said*)
          (type u32 *rsx-owed-given* *rsx-owed-unread* *rsx-owed-refused* *rsx-lines-taken* *rsx-lines-refused*
-              *rsx-begun*
-               *rsx-gives*)
+              *rsx-begun* *rsx-gives* *rsx-give-waits*)
          (type u64 *rsx-give-bytes* *rsx-give-ns* *rsx-tile-ns* *rsx-take-ns*))
 (defvar *rsx-shaders* (make-rsx-shaders))
 (defvar *present-write-back* 1 "1: display buffers are written back to guest memory at each flip")
@@ -56,6 +55,7 @@
 (defparameter *rsx-gives* 0 "write-backs of a target, whoever wanted it, and what they came to")
 (defparameter *rsx-give-bytes* 0)
 (defparameter *rsx-give-ns* 0)
+(defparameter *rsx-give-waits* 0 "how often the processors waited for them")
 (defparameter *rsx-tile-ns* 0 "of that, putting rows into the order of a tile region")
 (defparameter *rsx-take-ns* 0 "what putting the SPUs' lines into targets took")
 
@@ -863,10 +863,10 @@
                         (logxor whole 1)))))
   nil)
 
-(defun rsx-write-back-units (p rsx slot tile corner row rows)
-  "the ROWS rows of ROW bytes of target SLOT, which PRESENT-WRITEBACK-SLOT left in the write-back buffer, into region
-   TILE - 1, where they begin at CORNER (RSX-TILE-CORNER), one tile after another"
-  (declare (type present p) (type rsx rsx) (type u32 slot tile row rows) (type u64 corner))
+(defun rsx-write-back-units (p rsx slot tile corner row rows from)
+  "the ROWS rows of ROW bytes of target SLOT, at FROM in the write-back buffer, into region TILE - 1, where they begin
+   at CORNER (RSX-TILE-CORNER), one tile after another"
+  (declare (type present p) (type rsx rsx) (type u32 slot tile row rows from) (type u64 corner))
   (let* ((top (ldb (byte 32 0) corner)) (left (ldb (byte 32 32) corner))
          (end (+ top rows)) (right (+ left row)) (y top))
     (declare (type u32 top left end right y))
@@ -877,25 +877,23 @@
                      do (let ((k (min (- right x) (- 256 (logand x 255)))))
                           (declare (type u32 k))
                           (present-writeback-units
-                           p slot (+ (* (- y top) row) (- x left)) row (rsx-tile-first rsx tile y x) *rsx-tile-units*
-                           (logand x 255) (+ (logand x 255) k) (logand y 63) (+ (logand y 63) n))
+                           p slot (+ from (* (- y top) row) (- x left)) row (rsx-tile-first rsx tile y x)
+                           *rsx-tile-units* (logand x 255) (+ (logand x 255) k) (logand y 63) (+ (logand y 63) n))
                           (setq x (+ x k))))
                (setq y (+ y n)))))
   nil)
 
-(defun rsx-write-back-tiles (p rsx slot tile)
-  "colour target SLOT into the tile region TILE - 1 that it lies in, each piece of a row where the region has it -> the
-   bytes written, 0 when it cannot be"
-  (declare (type present p) (type rsx rsx) (type u32 slot tile))
-  (let* ((i (- slot 1)) (bytes (rsx-format-bytes (aref (pr-target-format p) i)))
-         (row (* (aref (pr-target-width p) i) bytes)) (pitch (max row (aref (pr-target-pitch p) i)))
-         (wrote (present-writeback-slot p slot bytes pitch 1)) (at 0) (start (host-dev-now-ns))
+(defun rsx-write-back-tiles (p rsx slot tile from)
+  "the rows of colour target SLOT, at FROM in the write-back buffer, into the tile region TILE - 1 that it lies in, each
+   piece of a row where the region has it"
+  (declare (type present p) (type rsx rsx) (type u32 slot tile from))
+  (let* ((i (- slot 1)) (row (* (aref (pr-target-width p) i) (rsx-format-bytes (aref (pr-target-format p) i))))
+         (pitch (max row (aref (pr-target-pitch p) i))) (at from) (start (host-dev-now-ns))
          (corner (rsx-tile-corner rsx tile (wrap 32 (aref (pr-target-address p) i)) row pitch
                                   (aref (pr-target-height p) i))))
-    (declare (type u32 i bytes row pitch wrote at) (type u64 start corner))
-    (when (= wrote 0) (return-from rsx-write-back-tiles 0))
+    (declare (type u32 i row pitch at) (type u64 start corner))
     (if (/= corner #xFFFFFFFFFFFFFFFF)
-        (rsx-write-back-units p rsx slot tile corner row (aref (pr-target-height p) i))
+        (rsx-write-back-units p rsx slot tile corner row (aref (pr-target-height p) i) from)
         (dotimes (y (aref (pr-target-height p) i)) ; in rows of another length than the region's, or past its end
           (let ((ea (wrap 32 (+ (aref (pr-target-address p) i) (* y pitch)))) (left row))
             (declare (type u32 ea left))
@@ -904,8 +902,8 @@
                        (declare (type u32 n))
                        (present-writeback-piece p slot at n (rsx-tile-ea rsx tile ea))
                        (setq ea (wrap 32 (+ ea n)) at (+ at n) left (- left n)))))))
-    (setq *rsx-tile-ns* (wrap 64 (+ *rsx-tile-ns* (- (host-dev-now-ns) start))))
-    wrote))
+    (setq *rsx-tile-ns* (wrap 64 (+ *rsx-tile-ns* (- (host-dev-now-ns) start)))))
+  nil)
 
 ;; two targets may lie over each other in memory, where the one that was drawn last is what the memory holds. So an
 ;; older one goes there first, and what a write-back stores is nobody else's: a newer one over it is still the newer
@@ -919,7 +917,13 @@
     `(progn
        (declaim (type (simple-array u8 (,n)) *rsx-over*))
        (defvar *rsx-over* (make-array ,n :element-type 'u8 :initial-element 0)
-         "1: a target that is newer than the one in hand, lies over it, and has the memory as when it was drawn"))))
+         "1: a target that is newer than the one in hand, lies over it, and has the memory as when it was drawn")
+       ;; the targets whose rows are on their way to the write-back buffer, and where each has its own there
+       (declaim (type (simple-array u32 (,n)) *rsx-asked* *rsx-asked-at*) (type u32 *rsx-asked-n* *rsx-asked-end*))
+       (defvar *rsx-asked* (make-array ,n :element-type 'u32 :initial-element 0) "their slots")
+       (defvar *rsx-asked-at* (make-array ,n :element-type 'u32 :initial-element 0))
+       (defvar *rsx-asked-n* 0)
+       (defvar *rsx-asked-end* 0 "the first free byte behind them"))))
 (define-rsx-over)
 
 (defun rsx-target-order (p i k)
@@ -939,37 +943,78 @@
           1
           2)))
 
-(defun rsx-write-back-slot (p rsx slot)
-  "the target SLOT - 1 into guest memory, its rows as far apart as the surface's that drew it, after each older one that
-   it lies over -> 1; 0 when it is there already, cannot be, or the memory was written since it was drawn"
-  (declare (type present p) (type rsx rsx) (type u32 slot))
-  (rsx-take-slot-lines p rsx slot)
-  (when (or (= (aref (pr-target-new p) (- slot 1)) 0)
-            (= (present-replay-target-current-p (aref (pr-target-address p) (- slot 1))) 0))
-    (return-from rsx-write-back-slot 0))
-  (dotimes (k (pr-target-count p))
-    (when (= (rsx-target-order p (- slot 1) k) 1) (rsx-write-back-slot p rsx (+ k 1))))
+(defun rsx-write-back-put (p rsx slot from)
+  "the target SLOT - 1, whose rows are at FROM in the write-back buffer, into guest memory, its rows as far apart as the
+   surface's that drew it"
+  (declare (type present p) (type rsx rsx) (type u32 slot from))
   (dotimes (k (pr-target-count p))
     (setf (aref *rsx-over* k)
           (if (= (rsx-target-order p (- slot 1) k) 2)
               (present-replay-target-current-p (aref (pr-target-address p) k))
               0)))
-  (let* ((i (- slot 1)) (code (aref (pr-target-format p) i))
-         (tile (rsx-target-tile p rsx slot)) (start (host-dev-now-ns))
-         (wrote (if (= tile 0)
-                    (present-writeback-slot p slot (rsx-format-bytes code) (aref (pr-target-pitch p) i))
-                    (rsx-write-back-tiles p rsx slot tile))))
-    (declare (type u32 i code tile wrote) (type u64 start))
-    (when (= wrote 0) (return-from rsx-write-back-slot 0))
-    (setq *rsx-gives* (wrap 32 (+ *rsx-gives* 1)) *rsx-give-bytes* (wrap 64 (+ *rsx-give-bytes* wrote))
-          *rsx-give-ns* (wrap 64 (+ *rsx-give-ns* (- (host-dev-now-ns) start))))
-    (rsx-display-wrote rsx (wrap 32 (aref (pr-target-address p) i)) wrote)
+  (let* ((i (- slot 1)) (bytes (rsx-format-bytes (aref (pr-target-format p) i))) (pitch (aref (pr-target-pitch p) i))
+         (tile (rsx-target-tile p rsx slot))
+         (extent (* (aref (pr-target-height p) i) (max pitch (* (aref (pr-target-width p) i) bytes)))))
+    (declare (type u32 i bytes pitch tile extent))
+    (if (= tile 0)
+        (present-writeback-put p slot bytes pitch from)
+        (rsx-write-back-tiles p rsx slot tile from))
+    (setq *rsx-gives* (wrap 32 (+ *rsx-gives* 1)) *rsx-give-bytes* (wrap 64 (+ *rsx-give-bytes* extent)))
+    (rsx-display-wrote rsx (wrap 32 (aref (pr-target-address p) i)) extent)
     (present-replay-mark-target p (aref (pr-target-address p) i) 0 0 0)
     (dotimes (k (pr-target-count p))
       (when (= (aref *rsx-over* k) 1) (present-replay-mark-target p (aref (pr-target-address p) k) 0 0 0)))
     (setf (aref (pr-target-new p) i) 0
-          (rsh-noted *rsx-shaders*) 0)       ; the next draw into it says so again, in the same run too
-    1))
+          (rsh-noted *rsx-shaders*) 0))      ; the next draw into it says so again, in the same run too
+  nil)
+
+(defun rsx-write-back-settle (p rsx)
+  "wait, once, for the rows of all targets that were asked for, and put each where it belongs"
+  (declare (type present p) (type rsx rsx))
+  (unless (= *rsx-asked-n* 0)
+    (let ((start (host-dev-now-ns)))
+      (declare (type u64 start))
+      (present-read-flush-wait p)
+      (setq *rsx-give-waits* (wrap 32 (+ *rsx-give-waits* 1)))
+      (dotimes (k *rsx-asked-n*) (rsx-write-back-put p rsx (aref *rsx-asked* k) (aref *rsx-asked-at* k)))
+      (setq *rsx-asked-n* 0 *rsx-asked-end* 0
+            *rsx-give-ns* (wrap 64 (+ *rsx-give-ns* (- (host-dev-now-ns) start))))))
+  nil)
+
+(defun rsx-write-back-ask (p rsx slot)
+  "ask for the rows of target SLOT - 1, which memory has not got, for RSX-WRITE-BACK-SETTLE to put them there -> 1; 0
+   when they are there already, cannot be, or the memory was written since they were drawn. One that meets another
+   target in memory, which that has not got either, goes after the older of them, with nothing else on its way"
+  (declare (type present p) (type rsx rsx) (type u32 slot))
+  (rsx-take-slot-lines p rsx slot)
+  (when (or (= (aref (pr-target-new p) (- slot 1)) 0)
+            (= (present-replay-target-current-p (aref (pr-target-address p) (- slot 1))) 0))
+    (return-from rsx-write-back-ask 0))
+  (let ((meets 0) (bytes (rsx-format-bytes (aref (pr-target-format p) (- slot 1)))) (n 0))
+    (declare (type u1 meets) (type u32 bytes n))
+    (dotimes (k (pr-target-count p))
+      (unless (= (rsx-target-order p (- slot 1) k) 0) (setq meets 1)))
+    (when (= meets 1)
+      (rsx-write-back-settle p rsx)
+      (dotimes (k (pr-target-count p))
+        (when (= (rsx-target-order p (- slot 1) k) 1) (rsx-write-back-slot p rsx (+ k 1)))))
+    (setq n (present-writeback-ask p slot bytes *rsx-asked-end*))
+    (when (and (= n 0) (/= *rsx-asked-n* 0)) ; no room behind the others
+      (rsx-write-back-settle p rsx)
+      (setq n (present-writeback-ask p slot bytes 0)))
+    (when (= n 0) (return-from rsx-write-back-ask 0))
+    (setf (aref *rsx-asked* *rsx-asked-n*) slot (aref *rsx-asked-at* *rsx-asked-n*) *rsx-asked-end*)
+    (setq *rsx-asked-n* (+ *rsx-asked-n* 1)
+          *rsx-asked-end* (logand (+ *rsx-asked-end* n +gfx-writeback-align+ -1) (- +gfx-writeback-align+)))
+    (when (= meets 1) (rsx-write-back-settle p rsx)))
+  1)
+
+(defun rsx-write-back-slot (p rsx slot)
+  "the target SLOT - 1 into guest memory, after each older one that it lies over -> 1, or 0 (RSX-WRITE-BACK-ASK)"
+  (declare (type present p) (type rsx rsx) (type u32 slot))
+  (let ((asked (rsx-write-back-ask p rsx slot)))
+    (rsx-write-back-settle p rsx)
+    asked))
 
 (defun rsx-sync-rect (p rsx partial-only)
   "write back every dirty target whose rows overlap the transfer rect in RSX; PARTIAL-ONLY 1 skips whole overwrites"
@@ -1024,7 +1069,7 @@
 (defun rsx-give-owed (p rsx)
   "before a notice of the RSX's: the colour targets that somebody else reads go to memory. That is each in main memory,
    which both processors read at full speed (an SPU's reads are seen, the PPU's are not), and in the RSX's own memory
-   each that an SPU has read before"
+   each that an SPU has read before. The processors wait once for all of them"
   (declare (type present p) (type rsx rsx))
   (let ((ps *rsx-shaders*))
     (when (or (= *present-write-back* 0) (and (= (rsh-owed ps) 0) (= (rsx-shared-news) 0)))
@@ -1038,11 +1083,12 @@
                  (read (rsx-shared-read-p (ldb (byte 32 0) span) (ldb (byte 32 32) span))))
             (declare (type u64 span) (type u8 read))
             (when (or (= read 1) (< address (rsx-local-base rsx)))
-              (cond ((= (rsx-write-back-slot p rsx (+ i 1)) 1)
+              (cond ((= (rsx-write-back-ask p rsx (+ i 1)) 1)
                      (setq *rsx-owed-given* (wrap 32 (+ *rsx-owed-given* 1)))
                      (when (= read 0) (setq *rsx-owed-unread* (wrap 32 (+ *rsx-owed-unread* 1)))))
                     ((and (/= (aref (pr-target-new p) i) 0) (= (present-replay-target-current-p address) 1))
-                     (setq *rsx-owed-refused* (wrap 32 (+ *rsx-owed-refused* 1)))))))))))
+                     (setq *rsx-owed-refused* (wrap 32 (+ *rsx-owed-refused* 1))))))))))
+    (rsx-write-back-settle p rsx))
   nil)
 
 (defun rsx-present-sync (p rsx)
@@ -1395,7 +1441,8 @@
            "; memory under surfaces " (udec *shared-count*)
            " pieces of 64 KiB, without a place " (udec *shared-full*))
       (lib:say 0 "run: write-backs of render targets " (udec *rsx-gives*) ", " (udec (ash *rsx-give-bytes* -20))
-           " MiB in " (udec (floor *rsx-give-ns* 1000000)) " ms, the tile regions' order "
+           " MiB in " (udec (floor *rsx-give-ns* 1000000)) " ms and " (udec *rsx-give-waits*)
+           " waits, the tile regions' order "
            (udec (floor *rsx-tile-ns* 1000000)) " ms of it; the SPUs' lines taken in "
            (udec (floor *rsx-take-ns* 1000000)) " ms")))
   nil)
