@@ -667,7 +667,7 @@
                     (declare (type (unsigned-byte 8) want))
                     (sched-lock-enter +sched-lc-unit-sync+)
                     (if (= want 1)
-                        (let ((w (sched-unit-assign-worker ,uid)))
+                        (let ((w (sched-unit-assign-worker ,uid ,*unit-slot-base*)))
                           (declare (type (unsigned-byte 32) w))
                           (setq *sched-stop* sched-stop-running)
                           (if (= (aref *unit-host* w) 1)
@@ -1158,7 +1158,7 @@
                   (sched-lock-enter +sched-lc-unit-sync+)
                   (setq ,thread 0)
                   (if (= want 1)
-                      (let ((w (sched-unit-assign-worker ,uid)))
+                      (let ((w (sched-unit-assign-worker ,uid ,*unit-slot-base*)))
                         (declare (type (unsigned-byte 32) w))
                         (setq *sched-stop* sched-stop-running)
                         (if (= (aref *unit-host* w) 1)
@@ -1196,7 +1196,7 @@
                   (sched-lock-enter +sched-lc-unit-sync+)
                   (if (= want 1)
                       (progn
-                        (sched-unit-assign-worker ,uid)
+                        (sched-unit-assign-worker ,uid ,*unit-slot-base*)
                         (setq ,thread 1))
                       (progn
                         (sched-unit-clear-worker ,uid)
