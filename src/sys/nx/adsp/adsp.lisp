@@ -60,11 +60,6 @@
 (defparameter *adsp-said* 0)       ; the exceptions said
 (defparameter *adsp-mmu-said* 0)
 (defparameter *adsp-rom-said* 0)
-(declaim (type (simple-array (unsigned-byte 32) (4096)) *adsp-tlb*))
-;; the section descriptor held for each MiB of virtual addresses, 0 none. A write of SCTLR, TTBR0, TTBR1 or TTBCR
-;; leaves it (the maintenance is the program's, [ARMARM7] *(unverified: from memory)*), and a save state has it: the
-;; firmware runs from a held section while the table under it is empty
-(defparameter *adsp-tlb* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *adsp-ptmr-div* 0)   ; the instructions since the private timer's last tick
 (defparameter *adsp-gtmr-div* 0)
 (defparameter *adsp-wdog-div* 0)   ; the instructions since the private watchdog's last tick
@@ -77,22 +72,6 @@
 (defparameter *adsp-look* 0)
 (defparameter *adsp-look-broken* 0)
 (defparameter *adsp-look-insn* 0)
-
-(defun adsp-tlb-drop-all ()
-  (dotimes (i 4096) (setf (aref *adsp-tlb* i) 0))
-  nil)
-
-(defun adsp-tlb-drop (va)
-  "the translation held for VA goes: a supersection's from each of its sixteen places, whichever of them were read"
-  (declare (type u32 va))
-  (let ((i (ldb (byte 12 20) va)))
-    (declare (type u32 i))
-    (setf (aref *adsp-tlb* i) 0)
-    (dotimes (k 16)
-      (let ((j (logior (logand i #xFF0) k)))
-        (declare (type u32 j))
-        (when (logbitp 18 (aref *adsp-tlb* j)) (setf (aref *adsp-tlb* j) 0)))))
-  nil)
 
 (defun adsp-reset ()
   "the A9 at its reset: Supervisor mode, ARM state, the vectors low; SCTLR its reset value ([A9TRM] 4.3.9),
@@ -280,87 +259,35 @@
       (soc-write (tmc-translate *mc* #xAB8 pa) size v))
   nil)
 
-(defun adsp-ap-allowed-p (ap2 ap10 afe write-p user-p)
-  "check ARMv7-A short-descriptor AP[2:0] permissions; returns (values allowed-p af-fault-p) (UNVERIFIED: AFE)"
-  (declare (type u32 ap2 ap10))
-  (if afe
-      (if (= (logand ap10 1) 0)
-          (values nil t)
-          (let ((allow-user (logbitp 1 ap10))
-                (allow-write (= ap2 0)))
-            (values (and (or (not user-p) allow-user) (or (not write-p) allow-write)) nil)))
-      (let ((ap (logior (ash ap2 2) ap10)))
-        (declare (type u32 ap))
-        (values (case ap
-                  (1 (not user-p))
-                  (2 (or (not user-p) (not write-p)))
-                  (3 t)
-                  (5 (and (not user-p) (not write-p)))
-                  ((6 7) (not write-p))
-                  (t nil))
-                nil))))
+(defun adsp-walk-read32 (a) (declare (type u32 a)) (adsp-phys-read a 4))
+(defun adsp-walk-root (va) (declare (type u64 va)) (arm-short-root *adsp* va))
+
+(declaim (type u32 *adsp-mmu-status*))
+(defparameter *adsp-mmu-status* 0)     ; the last translation's fault status, 0 none
+(defun adsp-mmu-stop (va access level reason)
+  (declare (type u64 va) (type u8 access level reason) (ignore va access))
+  (setq *adsp-mmu-status* (arm-short-status level reason))
+  0)
+
+;; The A9's tables (src/isa/arm/a32/short.lisp). *ADSP-TLB* has the section or supersection held for each MiB of
+;; virtual addresses, 0 none. A write of SCTLR, TTBR0, TTBR1 or TTBCR leaves it (the maintenance is the program's,
+;; [ARMARM7] *(unverified: from memory)*), and a save state has it: the firmware runs from a held section while the
+;; table under it is empty.
+(defpt adsp-mmu :format arm-short :storage (:bus adsp-walk 32) :form :fine :root (:by adsp-walk-root)
+  :env ((dacr (aref (arm-cp15 *adsp*) +cp15-dacr+)) (afe (ldb (byte 1 29) (aref (arm-cp15 *adsp*) +cp15-control+))))
+  :hold (*adsp-tlb* ng) :fault adsp-mmu-stop)
+
+(defun adsp-tlb-drop-all ()
+  (pt-invalidate adsp-mmu)
+  nil)
 
 (defun adsp-mmu-translate (va write-p user-p)
-  "translate ADSP virtual address VA via ARMv7-A short-descriptor tables -> (values pa fault-status)"
+  "the ADSP's address VA -> (values pa fault-status), the status 0 without a fault"
   (declare (type u32 va))
-  (let* ((cp (arm-cp15 *adsp*))
-         (sctlr (aref cp +cp15-control+))
-         (ttbcr (aref cp +cp15-ttbcr+))
-         (dacr (aref cp +cp15-dacr+))
-         (n (ldb (byte 3 0) ttbcr))
-         (afe (logbitp 29 sctlr))
-         (use-ttbr1 (and (> n 0) (/= (ldb (byte n (- 32 n)) va) 0))))
-    (declare (type u32 sctlr ttbcr dacr n))
-    (when (if use-ttbr1 (logbitp 5 ttbcr) (logbitp 4 ttbcr))
-      (return-from adsp-mmu-translate (values 0 5)))
-    (let* ((l1-base (if use-ttbr1
-                        (logand (aref cp +cp15-ttbr1+) #xFFFFC000)
-                        (logand (aref cp +cp15-ttbr0+) (logand #xFFFFFFFF (lognot (- (ash 1 (- 14 n)) 1))))))
-           (l1-idx (if use-ttbr1 (ldb (byte 12 20) va) (ldb (byte (- 12 n) 20) va)))
-           (held (aref *adsp-tlb* (ldb (byte 12 20) va)))
-           (desc (if (= held 0) (adsp-phys-read (wrap 32 (+ l1-base (* 4 l1-idx))) 4) held))
-           (kind (logand desc 3)))
-      (declare (type u32 l1-base l1-idx held desc kind))
-      (cond
-        ((= kind 2)
-         (let* ((super (logbitp 18 desc))
-                (dom (if super 0 (ldb (byte 4 5) desc)))
-                (dmode (ldb (byte 2 (* 2 dom)) dacr)))
-           (declare (type u32 dom dmode))
-           (when (or (= dmode 0) (= dmode 2))
-             (return-from adsp-mmu-translate (values 0 9)))
-           (when (= dmode 1)
-             (multiple-value-bind (ok af)
-                 (adsp-ap-allowed-p (ldb (byte 1 15) desc) (ldb (byte 2 10) desc) afe write-p user-p)
-               (unless ok
-                 (return-from adsp-mmu-translate (values 0 (if af 3 13))))))
-           (when (and (= held 0) (not (logbitp 17 desc)))        ; not nG; and nothing that faulted
-             (setf (aref *adsp-tlb* (ldb (byte 12 20) va)) desc))
-           (values (if super
-                       (logior (logand desc #xFF000000) (logand va #x00FFFFFF))
-                       (logior (logand desc #xFFF00000) (logand va #x000FFFFF)))
-                   0)))
-        ((= kind 1)
-         (let* ((dom (ldb (byte 4 5) desc))
-                (dmode (ldb (byte 2 (* 2 dom)) dacr)))
-           (declare (type u32 dom dmode))
-           (when (or (= dmode 0) (= dmode 2))
-             (return-from adsp-mmu-translate (values 0 11)))
-           (let* ((l2 (adsp-phys-read (wrap 32 (+ (logand desc #xFFFFFC00) (* 4 (ldb (byte 8 12) va)))) 4))
-                  (l2-kind (logand l2 3)))
-             (declare (type u32 l2 l2-kind))
-             (when (= l2-kind 0)
-               (return-from adsp-mmu-translate (values 0 7)))
-             (when (= dmode 1)
-               (multiple-value-bind (ok af)
-                   (adsp-ap-allowed-p (ldb (byte 1 9) l2) (ldb (byte 2 4) l2) afe write-p user-p)
-                 (unless ok
-                   (return-from adsp-mmu-translate (values 0 (if af 6 15))))))
-             (values (if (= l2-kind 1)
-                         (logior (logand l2 #xFFFF0000) (logand va #x0000FFFF))
-                         (logior (logand l2 #xFFFFF000) (logand va #x00000FFF)))
-                     0))))
-        (t (values 0 5))))))
+  (setq *adsp-mmu-status* 0)
+  (let ((pa (pt-translate adsp-mmu va (logior (if write-p +pt-write+ +pt-read+) (if user-p +pt-user+ 0)))))
+    (declare (type u64 pa))
+    (values (wrap 32 pa) *adsp-mmu-status*)))
 
 (defun adsp-mmu-fault (va write-p fs)
   "record a short-descriptor translation/domain/permission fault in DFSR and DFAR (UNVERIFIED)"
@@ -440,7 +367,7 @@
   (when (= (logand key #xFF00) #x0800)
     (case (logand key 7)
       (0 (adsp-tlb-drop-all))
-      ((1 3) (adsp-tlb-drop value))))         ; 2, by ASID: the held are global
+      ((1 3) (pt-invalidate adsp-mmu value))))         ; 2, by ASID: the held are global
   nil)
 
 ;;; ---- the step ------------------------------------------------------------------------------------------

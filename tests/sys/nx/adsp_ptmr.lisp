@@ -11,7 +11,14 @@
       (error "FAIL ~A: got ~S, want ~S" label got want)))
 
 (defun ap-pair (ap2 ap10 afe write-p user-p)
-  (multiple-value-list (sys.nx.adsp::adsp-ap-allowed-p ap2 ap10 afe write-p user-p)))
+  "(allowed access-flag-fault) of the descriptor bits AP2 and AP10 in the A9's table: a section held at 0"
+  (let ((cp (arm-cp15 *adsp*)))
+    (setf (aref cp +cp15-dacr+) 1
+          (aref cp +cp15-control+) (if afe (ash 1 29) 0)
+          (aref sys.nx.adsp::*adsp-tlb* 0) (logior 2 (ash ap10 10) (ash ap2 15)))
+    (let ((fs (nth-value 1 (sys.nx.adsp::adsp-mmu-translate 0 write-p user-p))))
+      (setf (aref sys.nx.adsp::*adsp-tlb* 0) 0 (aref cp +cp15-control+) 0)
+      (list (= fs 0) (= fs 3)))))
 
 (soc-reset)
 (adsp-power-reset)
@@ -123,7 +130,7 @@
              (sys.nx.adsp::pl310-read #x7FC))
        '(0 0 0 0))
 
-;; 4. MMU permission checks (adsp-ap-allowed-p and adsp-mmu-translate)
+;; 4. MMU permission checks (adsp-mmu-translate)
 (check "mmu ap: AFE=0 kernel and user permissions"
        (list (ap-pair 0 1 nil t nil)
              (ap-pair 0 1 nil nil t)
