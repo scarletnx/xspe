@@ -3,10 +3,11 @@
 ;;;;
 ;;;; The System/370's forms ([S370POP] chapter 10, "Control Instructions", and
 ;;;; chapter 7 for TEST AND SET, MONITOR CALL, STORE CLOCK and EXECUTE). Those that
-;;;; S/370-XA and later changed (their PSW, their 4K keys, their I/O) are kept to
-;;;; the S/360 and S/370 models with :until; the later forms are not written yet
-;;;; (refused when met, as before). Keys, translation and prefixing are dat.lisp's,
-;;;; the PSW and the interruptions psw.lisp's.
+;;;; S/370-XA and later changed (their PSW, their 4K keys, their addresses) are kept
+;;;; to the S/360 and S/370 models with :until, and ctlz.lisp has the later forms;
+;;;; those without it are the same at every level ([ESAPOP] and [ZPOP] chapter 10).
+;;;; Keys, translation and prefixing are dat.lisp's, the PSW and the interruptions
+;;;; psw.lisp's.
 ;;;;
 ;;;; This model is one CPU (no multiprocessing facility beyond its own address for
 ;;;; SIGNAL PROCESSOR), without dual-address space, extended real addressing, the
@@ -52,13 +53,13 @@
     (when (and (s370-ec-p cpu) (/= (logand n #xB8) 0)) (raise :specification))
     (setf (s390-psw-hi cpu) (logior (logand (s390-psw-hi cpu) #x00FFFFFFFFFFFFFF) (ash n 56)))))
 
-(defs390 spka (:since :s370) (:until :s370) (:doc "Set PSW Key From Address ([S370POP] 10-41)")
+(defs390 spka (:since :s370) (:doc "Set PSW Key From Address ([S370POP] 10-41)")
   (let ((k (bit-field (ea-bd b1 d1) 4 4)))
     ;; in the problem state the key's bit in the PSW-key mask (CR3 bits 0-15) must be one
     (when (and (= (psw-bit 15) 1) (= (bit-at (aref (s390-cr cpu) 3) (- 31 k)) 0)) (raise :privileged))
     (setf (s390-psw-hi cpu) (logior (logand (s390-psw-hi cpu) (lognot (ash 15 52))) (ash k 52)))))
 
-(defs390 ipk (:since :s370) (:until :s370) (:doc "Insert PSW Key ([S370POP] 10-8)")
+(defs390 ipk (:since :s370) (:doc "Insert PSW Key ([S370POP] 10-8)")
   ;; in the problem state it needs the extraction authority, CR0 bit 4 (5-17)
   (when (and (= (psw-bit 15) 1) (= (cr32-bit 0 4) 0)) (raise :privileged))
   (set-g32 2 (logior (logand (g32 2) #xFFFFFF00) (ash (s370-psw-key cpu) 4))))
@@ -130,7 +131,7 @@
                            ((= code +walk-page-invalid+) 2)
                            (t 3)))))))
 
-(defs390 ptlb (:since :s370) (:until :s370) (:doc "Purge TLB ([S370POP] 10-36): this model has no TLB")
+(defs390 ptlb (:since :s370) (:doc "Purge TLB ([S370POP] 10-36): this model has no TLB")
   (privileged))
 
 ;;; ---- the prefix ([S370POP] 10-40, 10-49) -----------------------------------------------------
@@ -151,13 +152,13 @@
 
 ;;; ---- the CPU's identity and signals ([S370POP] 10-46 to 10-48) ------------------------------
 
-(defs390 stidp (:since :s370) (:until :s370) (:doc "Store CPU ID")
+(defs390 stidp (:since :s370) (:doc "Store CPU ID")
   (privileged)
   (let ((a (ea-bd b1 d1)))
     (align-or-spec a 7)
     (set-mem 64 a (s390-cpuid cpu))))
 
-(defs390 stap (:since :s370) (:until :s370) (:doc "Store CPU Address")
+(defs390 stap (:since :s370) (:doc "Store CPU Address")
   (privileged)
   (let ((a (ea-bd b1 d1)))
     (align-or-spec a 1)
@@ -185,36 +186,36 @@
 
 ;;; ---- the clocks ([S370POP] 4-21 to 4-29, 7-35, 10-39, 10-40, 10-47, 10-49) ----------------
 
-(defs390 stck (:since :s370) (:until :s370) (:doc "Store Clock: the TOD clock is set and running, CC 0")
+(defs390 stck (:since :s370) (:doc "Store Clock: the TOD clock is set and running, CC 0")
   (set-mem 64 (ea-bd b1 d1) (s390-tod cpu))
   (set-cc 0))
 
-(defs390 sck (:since :s370) (:until :s370) (:doc "Set Clock: the TOD-clock sync control is not installed, CC 0")
+(defs390 sck (:since :s370) (:doc "Set Clock: the TOD-clock sync control is not installed, CC 0")
   (privileged)
   (let ((a (ea-bd b1 d1)))
     (align-or-spec a 7)
     (setf (s390-tod cpu) (mem 64 a))
     (set-cc 0)))
 
-(defs390 sckc (:since :s370) (:until :s370) (:doc "Set Clock Comparator")
+(defs390 sckc (:since :s370) (:doc "Set Clock Comparator")
   (privileged)
   (let ((a (ea-bd b1 d1)))
     (align-or-spec a 7)
     (setf (s390-ckc cpu) (mem 64 a))))
 
-(defs390 stckc (:since :s370) (:until :s370) (:doc "Store Clock Comparator")
+(defs390 stckc (:since :s370) (:doc "Store Clock Comparator")
   (privileged)
   (let ((a (ea-bd b1 d1)))
     (align-or-spec a 7)
     (set-mem 64 a (s390-ckc cpu))))
 
-(defs390 spt (:since :s370) (:until :s370) (:doc "Set CPU Timer")
+(defs390 spt (:since :s370) (:doc "Set CPU Timer")
   (privileged)
   (let ((a (ea-bd b1 d1)))
     (align-or-spec a 7)
     (setf (s390-cpt cpu) (mem 64 a))))
 
-(defs390 stpt (:since :s370) (:until :s370) (:doc "Store CPU Timer")
+(defs390 stpt (:since :s370) (:doc "Store CPU Timer")
   (privileged)
   (let ((a (ea-bd b1 d1)))
     (align-or-spec a 7)
@@ -237,7 +238,7 @@
       (s370-real-write cpu 156 32 (logand (ea-bd b1 d1) #xFFFFFF))
       (raise :monitor))))
 
-(defs390 diag (:since :s370) (:until :s370) (:doc "Diagnose ([S370POP] 10-5)")
+(defs390 diag (:since :s370) (:doc "Diagnose ([S370POP] 10-5)")
   ;; its functions are the model's; this model has none, and refuses each as a specification
   ;; exception, as a model without the function does
   (privileged)

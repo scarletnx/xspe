@@ -18,12 +18,14 @@
   (let ((v (logior (ash (s390-cc cpu) 28) (ash (s390-pm cpu) 24))))
     (set-g32 r1 (logior (logand (g32 r1) #x00FFFFFF) v))))
 
-(defs390 sam24 (:since :zarch) (:doc "Set Addressing Mode (24)")
-  (setf (s390-amode cpu) 24))
-(defs390 sam31 (:since :zarch) (:doc "Set Addressing Mode (31)")
-  (setf (s390-amode cpu) 31))
-(defs390 sam64 (:since :zarch) (:doc "Set Addressing Mode (64)")
-  (setf (s390-amode cpu) 64))
+;; the unupdated instruction address must be one of the new mode ([ZPOP] 7-436)
+(defmacro def-sam (name bits)
+  `(defs390 ,name (:since :zarch) (:doc ,(format nil "Set Addressing Mode (~D)" bits))
+     ,@(when (< bits 64) `((unless (= (ash (insn-pc) ,(- bits)) 0) (raise :specification))))
+     (setf (s390-amode cpu) ,bits)))
+(def-sam sam24 24)
+(def-sam sam31 31)
+(def-sam sam64 64)
 (defs390 tam (:since :zarch) (:doc "Test Addressing Mode")
   (let ((am (s390-amode cpu)))
     (set-cc (cond ((= am 24) 0) ((= am 31) 1) (t 3)))))
@@ -34,6 +36,8 @@
 (defs390 sar (:since :esa390) (:doc "Set Access")     (set-reg ar r1 (g32 r2)))
 
 (defs390 lam (:since :esa390) (:doc "Load Access Multiple")
+  (align-or-spec (ea-bd b1 d1) 3)
+  (probe-fetch (ea-bd b1 d1) (* 4 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-bd b1 d1)) (r r1))
     (loop
       (set-reg ar r (mem 32 addr))
@@ -42,6 +46,8 @@
       (setq r (logand (+ r 1) 15)))))
 
 (defs390 stam (:since :esa390) (:doc "Store Access Multiple")
+  (align-or-spec (ea-bd b1 d1) 3)
+  (probe-store (ea-bd b1 d1) (* 4 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-bd b1 d1)) (r r1))
     (loop
       (set-mem 32 addr (reg ar r))
@@ -51,6 +57,7 @@
 
 (defs390 lctl (:since :s370) (:doc "Load Control (32)")
   (privileged)
+  (align-or-spec (ea-bd b1 d1) 3)
   (probe-fetch (ea-bd b1 d1) (* 4 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-bd b1 d1)) (r r1))
     (loop
@@ -62,6 +69,7 @@
 
 (defs390 stctl (:since :s370) (:doc "Store Control (32)")
   (privileged)
+  (align-or-spec (ea-bd b1 d1) 3)
   (probe-store (ea-bd b1 d1) (* 4 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-bd b1 d1)) (r r1))
     (loop
@@ -71,6 +79,9 @@
       (setq r (logand (+ r 1) 15)))))
 
 (defs390 lctlg (:since :zarch) (:doc "Load Control (64)")
+  (privileged)
+  (align-or-spec (ea-by b1 dl dh) 7)
+  (probe-fetch (ea-by b1 dl dh) (* 8 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-by b1 dl dh)) (r r1))
     (loop
       (set-reg cr r (mem 64 addr))
@@ -79,37 +90,15 @@
       (setq r (logand (+ r 1) 15)))))
 
 (defs390 stctg (:since :zarch) (:doc "Store Control (64)")
+  (privileged)
+  (align-or-spec (ea-by b1 dl dh) 7)
+  (probe-store (ea-by b1 dl dh) (* 8 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-by b1 dl dh)) (r r1))
     (loop
       (set-mem 64 addr (reg cr r))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 8))))
       (when (= r r2) (return))
       (setq r (logand (+ r 1) 15)))))
-
-;;; ---- Load PSW (64-bit S/360..ESA/390 and 128-bit z/Architecture) -----------
-
-(defs390 lpsw (:since :s370xa) (:doc "Load PSW (64-bit, S/370-XA and ESA/390; the S/370's is in ctl370.lisp)")
-  (let* ((a (ea-bd b1 d1)) (hi (mem 32 a)) (lo (mem 32 (s390-mask-addr cpu (wrap 64 (+ a 4))))))
-    (setf (s390-psw-hi cpu) (logior (ash hi 32) lo))
-    (set-cc (bit-field hi 12 2))
-    (setf (s390-pm cpu) (bit-field hi 8 4))
-    (if (and (model-has :bimodal) (= (bit-at lo 31) 1))
-        (progn (setf (s390-amode cpu) 31) (branch-to (logand lo #x7FFFFFFF)))
-        (progn (setf (s390-amode cpu) 24) (branch-to (logand lo #x00FFFFFF))))))
-
-(defs390 lpswe (:since :zarch) (:doc "Load PSW Extended (128-bit)")
-  (let* ((a (ea-bd b1 d1))
-         (hi (mem 64 a))
-         (ia (mem 64 (s390-mask-addr cpu (wrap 64 (+ a 8))))))
-    (setf (s390-psw-hi cpu) hi)
-    ;; z/Architecture PSW: CC in bits 18..19 (LSB 44..45), PM in bits 20..23 (LSB 40..43),
-    ;; EA in bit 31 (LSB 32), BA in bit 32 (LSB 31)
-    (set-cc (bit-field hi 44 2))
-    (setf (s390-pm cpu) (bit-field hi 40 4))
-    (let ((ea (bit-at hi 32)) (ba (bit-at hi 31)))
-      (cond ((and (= ea 1) (= ba 1)) (setf (s390-amode cpu) 64) (branch-to ia))
-            ((= ba 1) (setf (s390-amode cpu) 31) (branch-to (logand ia #x7FFFFFFF)))
-            (t (setf (s390-amode cpu) 24) (branch-to (logand ia #x00FFFFFF)))))))
 
 ;;; ---- Convert to Binary / Convert to Decimal (Packed BCD <-> Binary) --------
 
@@ -141,14 +130,16 @@
 (defs390 cvb (:since :s360) (:doc "Convert to Binary (64-bit BCD -> 32s)")
   (multiple-value-bind (v ok) (s390-cvb-packed (mem 64 (ea-xbd x2 b1 d1)))
     (when (= ok 0) (raise :data))
-    (when (or (< v -2147483648) (> v 2147483647)) (raise :divide-error))
-    (set-g32 r1 (wrap 32 v))))
+    ;; a number of more than 32 bits: its rightmost 32 are placed, then the exception ([ZPOP] 7-266)
+    (set-g32 r1 (wrap 32 v))
+    (when (or (< v -2147483648) (> v 2147483647)) (raise :divide-error))))
 
 (defs390 cvby (:since :zarch) (:doc "Convert to Binary (long disp)")
   (multiple-value-bind (v ok) (s390-cvb-packed (mem 64 (ea-xby x2 b1 dl dh)))
     (when (= ok 0) (raise :data))
-    (when (or (< v -2147483648) (> v 2147483647)) (raise :divide-error))
-    (set-g32 r1 (wrap 32 v))))
+    ;; a number of more than 32 bits: its rightmost 32 are placed, then the exception ([ZPOP] 7-266)
+    (set-g32 r1 (wrap 32 v))
+    (when (or (< v -2147483648) (> v 2147483647)) (raise :divide-error))))
 
 (defs390 cvd (:since :s360) (:doc "Convert to Decimal (32s -> 64-bit BCD)")
   (set-mem 64 (ea-xbd x2 b1 d1) (s390-cvd-packed (g32s r1))))

@@ -4,7 +4,7 @@
 ;;;; (t1 NAME FORM STATE WANT &key model): FORM assembled at #x1000 (or a list of its halfwords, or its
 ;;;; word as an integer with :len), one step of the model from STATE, then each item of WANT compared.
 ;;;; Items of STATE and WANT: (:g R V) (:f R V) (:ar R V) (:cr R V) (:cc V) (:pm V) (:fpc V) (:am V)
-;;;; (:m BITS ADDRESS V) (:psw V), and in WANT also (:exc CODE) (:dxc V) (:pc V) (:stop V). With no :exc in WANT
+;;;; (:m BITS ADDRESS V) (:psw V) (:key ADDRESS V) (:px V) (:tod V) (:ext V) (:teid V), and in WANT also (:exc CODE) (:dxc V) (:pc V) (:stop V). With no :exc in WANT
 ;;;; the instruction must end without an exception.
 
 (in-package :isa.s390)
@@ -29,6 +29,12 @@
       (:dxc (s390-dxc cpu))
       (:pc (s390-pc cpu))
       (:stop (s390-stop cpu))
+      (:key (z-key (second item)))
+      (:px (s390-px cpu))
+      (:tod (s390-tod cpu))
+      (:ext (s390-extpend cpu))
+      (:teid (s390-teid cpu))
+      (:ilc (s390-ilc cpu))
       (:m (ecase (second item)
             (8 (s390-load 8 (third item))) (16 (s390-load 16 (third item)))
             (32 (s390-load 32 (third item))) (64 (s390-load 64 (third item)))
@@ -46,6 +52,10 @@
       (:fpc (setf (s390-fpc cpu) v))
       (:am (setf (s390-amode cpu) v))
       (:psw (setf (s390-psw-hi cpu) v))
+      (:key (z-set-key (second item) v))
+      (:px (setf (s390-px cpu) v))
+      (:tod (setf (s390-tod cpu) v))
+      (:ext (setf (s390-extpend cpu) v))
       (:m (ecase (second item)
             (8 (s390-store 8 (third item) v)) (16 (s390-store 16 (third item) v))
             (32 (s390-store 32 (third item) v)) (64 (s390-store 64 (third item) v))

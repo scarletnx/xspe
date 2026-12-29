@@ -3869,6 +3869,13 @@ they belong to.
   canonical 2-, 4- and 6-byte instruction encoding, operand field bit
   position, minimum CPU level and ESA/zArch mode in
   `src/isa/s390/gen/opcodes.lisp` (`tools/isagen/s390.lisp`).
+- **[ESAPOP]** IBM. *Enterprise Systems Architecture/390 Principles of
+  Operation*, SA22-7201-08, ninth edition, June 2003
+  (https://publibfp.dhe.ibm.com/epubs/pdf/dz9ar008.pdf, SHA-256
+  `18df4704ad91b7c46ccdeaf0515e6c7127ad6d945a3bf56f170d9ca231f6cfb0`).
+  The 31-bit segment and page tables, PSW, linkage stack and control
+  instructions of S/370-XA and ESA/390 (`src/isa/s390/zdat.lisp`,
+  `ctlz.lisp`).
 - **[ZPOP]** IBM. *z/Architecture Principles of Operation*, SA22-7832.
   Instruction formats (RR, RX, RS, SI, SS, RRE, RRF, RI, RIL, RXY, RSY,
   SIY, SIL, RIE, RRS, RIS, RXE), condition codes, 24/31/64-bit addressing

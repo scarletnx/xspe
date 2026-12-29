@@ -35,6 +35,10 @@
 ;;;;   dxc     the code of the last data or vector-processing exception (real location 147, [ZPOP] 6-17, 6-20)
 ;;;;   gsd, gssm, gsepla  the guarded storage: its designation, section mask and event parameter list's address
 ;;;;           ([ZPOP] 4-66 to 4-71)
+;;;;   teid, eaid  the translation-exception identification (real 168) and the exception access identification (real 160)
+;;;;           of the last DAT, ART or protection exception ([ZPOP] 3-77 to 3-80)
+;;;;   todpr   the TOD programmable register; toded the TOD epoch difference that PTFF sets (0 after a reset);
+;;;;           pgmpar the program parameter of LOAD PROGRAM PARAMETER
 ;;;;   fev     the data-exception code of the IEEE trap that the instruction under way has found, 0 none (bfp.lisp)
 
 (in-package :isa.s390)
@@ -81,7 +85,12 @@
   (gsd 0 :type (unsigned-byte 64))
   (gssm 0 :type (unsigned-byte 64))
   (gsepla 0 :type (unsigned-byte 64))
-  (fev 0 :type (unsigned-byte 8)))
+  (fev 0 :type (unsigned-byte 8))
+  (teid 0 :type (unsigned-byte 64))
+  (eaid 0 :type (unsigned-byte 8))
+  (todpr 0 :type (unsigned-byte 32))
+  (toded 0 :type (unsigned-byte 64))
+  (pgmpar 0 :type (unsigned-byte 64)))
 
 ;;; Program interruption codes (Principles of Operation, ch. 6) and control codes
 (defconstant +exc-none+ 0)
@@ -105,12 +114,42 @@
 (defconstant +exc-page+ #x11)                  ; page translation
 (defconstant +exc-xlate-spec+ #x12)            ; translation specification
 (defconstant +exc-special-op+ #x13)            ; special operation
+;; the exceptions of the address-space and linkage control ([ZPOP] 6-19 to 6-49)
+(defconstant +exc-operand+ #x15)
+(defconstant +exc-trace-table+ #x16)
+(defconstant +exc-constraint+ #x18)            ; transaction constraint
+(defconstant +exc-space-switch+ #x1C)          ; space-switch event
+(defconstant +exc-pc-spec+ #x1F)               ; PC-translation specification
+(defconstant +exc-afx+ #x20)
+(defconstant +exc-asx+ #x21)
+(defconstant +exc-lx+ #x22)
+(defconstant +exc-ex+ #x23)
+(defconstant +exc-primary-auth+ #x24)
+(defconstant +exc-secondary-auth+ #x25)
+(defconstant +exc-lfx+ #x26)
+(defconstant +exc-lsx+ #x27)
+(defconstant +exc-alet-spec+ #x28)
+(defconstant +exc-alen+ #x29)
+(defconstant +exc-ale-seq+ #x2A)
+(defconstant +exc-aste-valid+ #x2B)
+(defconstant +exc-aste-seq+ #x2C)
+(defconstant +exc-ext-auth+ #x2D)
+(defconstant +exc-lste-seq+ #x2E)
+(defconstant +exc-aste-inst+ #x2F)
+(defconstant +exc-stack-full+ #x30)
+(defconstant +exc-stack-empty+ #x31)
+(defconstant +exc-stack-spec+ #x32)
+(defconstant +exc-stack-type+ #x33)
+(defconstant +exc-stack-op+ #x34)
+(defconstant +exc-asce-type+ #x38)
+(defconstant +exc-region-first+ #x39)          ; #x3A the second, #x3B the third
 (defconstant +exc-vector+ #x1B)                ; vector processing ([ZPOP] 6-49)
 (defconstant +exc-fp-sqrt+ #x1D)               ; HFP square root ([ZPOP] 6-29)
 (defconstant +exc-monitor+ #x40)               ; monitor event (MONITOR CALL)
 (defconstant +exc-svc+ #x100)
 (defconstant +exc-refused+ #x200)
 (defconstant +refused-undescribed+ 1)
+(defconstant +stop-sigp+ 1)                    ; the STOP slot: the CPU stopped itself with SIGNAL PROCESSOR's stop order
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *s390-bus-on* nil "true when a machine's bus is loaded (bus.lisp, XSPE_S390_BUS)"))
@@ -153,6 +192,12 @@
           (:special-operation +exc-special-op+)
           (:vector-processing +exc-vector+)
           (:monitor +exc-monitor+)
+          (:operand +exc-operand+)
+          (:pc-translation-spec +exc-pc-spec+)
+          (:secondary-authority +exc-secondary-auth+)
+          (:primary-authority +exc-primary-auth+)
+          (:constraint +exc-constraint+)
+          (:space-switch +exc-space-switch+)
           (:syscall +exc-svc+)
           (:not-described +exc-refused+)))
 
