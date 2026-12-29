@@ -372,15 +372,15 @@
 ;;; ---- BFP and HFP ------------------------------------------------------------
 
 ;; CONVERT BFP TO HFP: to a long HFP number, truncated after its 56 bits; what is too large, an infinity and a NaN become
-;; the largest number (a NaN keeps its sign), too small a number a zero, and none of these is an exception: condition
-;; code 3 for the first, the sign's for the others ([ZPOP] 9-25)
+;; the largest number (with plus for a NaN), too small a number a zero, and none of these is an exception: condition
+;; code 3 for the first, the sign's for the others ([ZPOP] figure 9-18)
 (defmacro def-bfp-hfp (name f doc)
   `(defs390 ,name (:since :esa390) (:doc ,doc)
      (bfp-begin)
      (let* ((x (bf-reg ,f r2)) (s (bfp-sign ,f x)) (cc (if (= s 1) 1 2)) (r 0))
        (declare (type u64 r) (type u8 cc))
        (cond ((= (bfp-mag ,f x) 0) (setq cc 0))
-             ((>= (bfp-mag ,f x) (bfp-inf ,f)) (setq cc 3 r #x7FFFFFFFFFFFFFFF))
+             ((>= (bfp-mag ,f x) (bfp-inf ,f)) (setq s (if (= (bfp-mag ,f x) (bfp-inf ,f)) s 0) cc 3 r #x7FFFFFFFFFFFFFFF))
              (t ;; 16^c with the leading digit not zero: e + 1 = 4 c - n, n 0 to 3 zero bits before the leading one
               (let* ((sig (bfp-sig ,f x)) (e (+ (bfp-unit ,f x) (integer-length sig))) (c (ash (+ e 3) -2)) (n (- (* 4 c) e)))
                 (declare (type u128 sig) (type s32 e c n))

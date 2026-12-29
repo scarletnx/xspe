@@ -179,6 +179,8 @@
 ;; BFP and HFP: 1.0 is 4110...; -0.5 is C080...; 2^252 is the first too large
 (t1 'thder '(thder :r1 1 :r2 2) '((:f 2 #x3F80000000000000)) '((:f 1 #x4110000000000000) (:cc 2)))
 (t1 'thdr '(thdr :r1 1 :r2 2) '((:f 2 #xBFE0000000000000)) '((:f 1 #xC080000000000000) (:cc 1)))
+(t1 'thdr-nan '(thdr :r1 1 :r2 2) '((:f 2 #xFFF8000000000000)) '((:f 1 #x7FFFFFFFFFFFFFFF) (:cc 3)))
+(t1 'thdr-inf '(thdr :r1 1 :r2 2) '((:f 2 #xFFF0000000000000)) '((:f 1 #xFFFFFFFFFFFFFFFF) (:cc 3)))
 (t1 'thdr-big '(thdr :r1 1 :r2 2) '((:f 2 #x4FB0000000000000)) '((:f 1 #x7FFFFFFFFFFFFFFF) (:cc 3)))
 (t1 'tbdr '(tbdr :m3 5 :r1 1 :r2 2) '((:f 2 #x4110000000000000)) '((:f 1 #x3FF0000000000000) (:cc 2)))
 (t1 'tbedr-big '(tbedr :m3 5 :r1 1 :r2 2) '((:f 2 #x7F10000000000000)) '((:f 1 #x7F7FFFFF00000000) (:cc 3) (:fpc 0)))
