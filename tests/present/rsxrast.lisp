@@ -18,7 +18,7 @@
 (defvar *g* (make-gfx))
 (defparameter *bad* 0)
 (defparameter *quad* nil)
-(defparameter *fp-mode* 0 "0: pass-through varying 0, 1: sample tex0 * bank1[0..3]")
+(defparameter *fp-mode* 0 "0: pass-through varying 0, 1: sample tex0 * bank1[0..3], 2: as 0, another program")
 (defvar *mod-consts* (make-array 4 :element-type 'u32 :initial-element #x3F800000))
 
 ;;; ---- Machine pair hooks (PRESENT-SW-* + PRESENT-GRV-FP-*) -----------------------------------------
@@ -49,7 +49,7 @@
   1)
 
 (defun present-grv-fp-hash ()
-  (if (= *fp-mode* 1) #x2222222200000002 #x1111111100000001))
+  (case *fp-mode* (1 #x2222222200000002) (2 #x3333333300000003) (otherwise #x1111111100000001)))
 
 (defun present-grv-fp-input (input back)
   (declare (ignore back))
@@ -65,7 +65,7 @@
 (defun present-grv-fp-graph ()
   (grv-reset)
   (let ((st (grv "state0" :imm 0)))
-    (if (= *fp-mode* 0)
+    (if (/= *fp-mode* 1)
         ;; Pass guest input 0 (remapped to RSX TEX0 by rsxraster) straight to colour output 0
         (dotimes (c 4)
           (setq st (grv "output" st (grv "input" :imm c) :imm c)))
@@ -179,10 +179,23 @@
     (draw-quad 4 8 0.5 1.0 1.0 0.0 1.0)
     (check-picture "refused alpha-test fallback preserves left half" '(#xFF000080 #xFF00FFFF #xFF800000 #xFF00FFFF))
 
+    ;; 5. The third program is refused on purpose: the processor draws each of its batches over what the RSX drew, the
+    ;;    program before it is still the RSX's, and every batch is counted under its reason
+    (setf (gs alpha-test enable) 0)
+    (setq *rsxr-refuse-nth* 3 *fp-mode* 2)
+    (draw-quad 0 4 0.5 1.0 0.0 0.0 1.0)
+    (check-picture "third program refused on purpose" '(#xFF0000FF #xFF00FFFF #xFF0000FF #xFF00FFFF))
+    (setq *fp-mode* 0)
+    (draw-quad 4 8 0.5 0.0 1.0 0.0 1.0)
+    (setq *fp-mode* 2)
+    (draw-quad 0 4 0.5 0.0 0.0 1.0 1.0)
+    (check-picture "the RSX's batch between two of the processor's" '(#xFFFF0000 #xFF00FF00 #xFFFF0000 #xFF00FF00))
+
     (present-sw-gpu-summary)
-    (when (or (/= *bad* 0) (/= *rsxr-draws* 7) (/= *rsxr-clears* 3)
+    (when (or (/= *bad* 0) (/= *rsxr-draws* 8) (/= *rsxr-clears* 3)
               (/= *rsxr-fp-compiled* 2) (= *rsxr-fp-hits* 0)
-              (/= (aref *rsxr-refuse-n* +rsxr-r-state+) 1))
+              (/= (aref *rsxr-refuse-n* +rsxr-r-state+) 1)
+              (/= (aref *rsxr-refuse-n* +rsxr-r-prog+) 2) (/= (aref *rsxr-prog-n* +rsxr-rp-asked+) 2))
       (format t "FAILED bad=~D draws=~D clears=~D fp=~D fp-hits=~D ref-state=~D~%"
               *bad* *rsxr-draws* *rsxr-clears* *rsxr-fp-compiled* *rsxr-fp-hits*
               (aref *rsxr-refuse-n* +rsxr-r-state+))

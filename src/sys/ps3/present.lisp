@@ -29,7 +29,8 @@
   (fp-entry 0 :type u32) (fp-addr 0 :type u32) (fp-aref 0 :type u32) (fp-win 0 :type u32)
   (fp-run 0 :type u32) (fp-writes 0 :type u32) (fp-has-const 0 :type u32)
   (noted 0 :type u64)                   ; the targets, run and transfers of the last RSX-NOTE-TARGETS
-  (picture 0 :type u64))                ; the hash of the display buffer being shown, all of it
+  (picture 0 :type u64)                 ; the hash of the display buffer being shown, all of it
+  (refused (present::make-texrefusal) :type present::texrefusal)) ; the programs with no module, by their hash: each is said once
 
 (declaim (type rsx-shaders *rsx-shaders*) (type u8 *present-write-back*) (type gfx *present-display-gfx*)
          (type u32 *rsx-zpass-slot-queries*) (type u1 *rsx-zpass-no-mark-said*))
@@ -101,6 +102,23 @@
         (setq s (+ s 1 c)))))
   nil)
 
+(defun rsx-refuse-program (ps frag-p at n code)
+  "the program at AT (of N slots; a vertex program's first slot, N 0) has no module, whose hash is CODE: count it, and
+   say why once. What draws with it is skipped (the status line's \"programs\")"
+  (declare (type rsx-shaders ps) (type u1 frag-p) (type u32 at n) (type u64 code))
+  (let ((r (rsh-refused ps)))
+    (present-replay-inc-failed)
+    (setf (texrefusal-count r) (+ (texrefusal-count r) 1))
+    (when (= (present::texrefusal-record r (ldb (byte 32 0) (logxor code (ash code -32)))) 1)
+      (if (= frag-p 1)
+          (lib:say 0 "present: the RSX fragment program at " (hex at 8) ", " (udec n) " slots, is refused")
+          (lib:say 0 "present: the RSX vertex program from slot " (udec at) " is refused"))
+      (host-write-string "present: ") (isel:rsxgrv-why-say isel:*rsxgrv-why*)
+      (host-write-string "; what it would draw is skipped") (host-newline)
+      (when (= (texrefusal-said r) present::+texrefusal-codes+)
+        (lib:say 0 "present: more refused programs are counted in the status line alone"))))
+  nil)
+
 (defun rsx-vertex-module (p ps rsx)
   (declare (type present p) (type rsx-shaders ps) (type rsx rsx))
   (let* ((key (rsh-key ps)) (sc (present-replay-stage-cache 0)) (start (mreg NV4097_SET_TRANSFORM_PROGRAM_START))
@@ -126,7 +144,7 @@
       (let ((ok (isel:rsxgrv-vp-stage-graph (rsx-program rsx) start 65536 key isel:*gs-iface* 0)))
         (declare (type u32 ok))
         (present-replay-add-untranslated isel:*rsxgrv-untranslated*)
-        (when (= ok 0) (present-replay-inc-failed) (return-from rsx-vertex-module 0))
+        (when (= ok 0) (rsx-refuse-program ps 0 start 0 code-hash) (return-from rsx-vertex-module 0))
         (let ((slot1 (present-replay-compile-stage-cache p sc 0 h 0 1 state-hash code-hash 8704)))
           (when (= slot1 0) (return-from rsx-vertex-module 0))
           (setf (rsh-vs ps) (aref (sc-handle sc) (- slot1 1)) (rsh-vs-entry ps) (- slot1 1))
@@ -159,7 +177,9 @@
         (let ((nc (isel:rsxgrv-fp-stage-graph address key isel:*gs-iface* (rsh-const-slot ps))))
           (declare (type u32 nc))
           (present-replay-add-untranslated isel:*rsxgrv-untranslated*)
-          (when (= nc #xFFFFFFFF) (present-replay-inc-failed) (return-from rsx-fragment-module 0))
+          (when (= nc #xFFFFFFFF)
+            (rsx-refuse-program ps 1 address (ash fp-bytes -4) code-hash)
+            (return-from rsx-fragment-module 0))
           (let* ((n (min nc (rsx-fp-constants)))
                  (slot1 (present-replay-compile-stage-cache p sc 1 h n 1 state-hash code-hash fp-bytes)))
             (when (= slot1 0) (return-from rsx-fragment-module 0))

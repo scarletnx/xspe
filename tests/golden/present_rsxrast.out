@@ -4,7 +4,13 @@ ok    textured quad (mod 1.0): FF0000FF FF00FF00 FFFF0000 FFFFFFFF
 ok    textured quad (cached FP, mod 0.5): FF000080 FF008000 FF800000 FF808080
 present: rsx: unsupported raster state (stencil, alpha test, or logic op): CPU tiles draw it
 ok    refused alpha-test fallback preserves left half: FF000080 FF00FFFF FF800000 FF00FFFF
-present: rsx (reference): draws=7 clears=3 submits=4 fp=2 fp-hits=5 tex=1 tex-hits=1 readbacks=4 readback-bytes=1024
+present: rsx: fragment program refused, for the reason below: CPU tiles draw it
+present: rsx: a fragment program refused: asked for (--rsx-refuse-program)
+ok    third program refused on purpose: FF0000FF FF00FFFF FF0000FF FF00FFFF
+ok    the RSX's batch between two of the processor's: FFFF0000 FF00FF00 FFFF0000 FF00FF00
+present: rsx (reference): draws=8 clears=3 submits=5 fp=2 fp-hits=7 tex=1 tex-hits=1 readbacks=5 readback-bytes=1280
 present: rsx refused[4]=1
+present: rsx refused[7]=2
+present: rsx: batches the processor drew for their program: 2, asked for (--rsx-refuse-program)
 present_rsxrast: all checks passed
 [exit 0]

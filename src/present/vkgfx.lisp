@@ -193,6 +193,22 @@
         (host-newline)))
   nil)
 
+(declaim (type u8 *vkgfx-graph-refused*))
+(defparameter *vkgfx-graph-refused* 0 "the reasons of GRVSPV-COMPILE that were said, a bit each")
+
+(defun present-vkgfx-refuse-graph-say (why kind)
+  "a program's graph that GRVSPV-COMPILE made no module of, for WHY (*GRVSPV-WHY*), at the grv kind KIND: each reason once"
+  (declare (type u32 why kind))
+  (when (or (> why 7) (logbitp why *vkgfx-graph-refused*)) (return-from present-vkgfx-refuse-graph-say nil))
+  (setq *vkgfx-graph-refused* (logior *vkgfx-graph-refused* (ash 1 why)))
+  (host-write-string "present: a program's graph has no SPIR-V module: ")
+  (host-write-string (case why (1 "a kind with no plan") (2 "a kind that is not lowered") (3 "a binding past 15")
+                       (4 "more than the tables hold") (5 "an operand with no value written") (otherwise "unknown")))
+  (host-write-string " (grv kind ") (host-write-udec kind)
+  (host-write-string "); what it would draw is skipped")
+  (host-newline)
+  nil)
+
 (declaim (notinline present-vkgfx-refuse-say))
 (defun present-vkgfx-refuse-say (kind)
   "sink for PRESENT-VKGFX-TAKES refusal messages (a machine with a worker thread may defer this)"
@@ -1068,6 +1084,7 @@
     (declare (type u32 st nw) (type u64 handle))
     (when (= handle 0)
       (setf (vgx-failed ctx) (+ (vgx-failed ctx) 1))
+      (when (and (= nw 0) (/= isel:*grvspv-why* 0)) (present-vkgfx-refuse-graph-say isel:*grvspv-why* isel:*grvspv-why-kind*))
       (return-from present-vkgfx-compile-stage-cache 0))
     (let* ((inputs (if (= frag-p 1) 0 (sif-in-used isel:*gs-iface*)))
            (samplers (sif-sampler-used isel:*gs-iface*))

@@ -724,6 +724,7 @@ own are in its page ("Each machine's page").
 | `KIT_DXIL_DLL` | `--dxil-dll` | a build with the dx12 resolute: the `dxil.dll` that signs shaders (default: the newest under the Windows Kits' `bin`) |
 | `KIT_HSA_RUNTIME` | `--hsa-runtime` | a build with the hsa resolute: ROCm's HSA runtime library (default: `libhsa-runtime64.so.1`) |
 | `KIT_AMDGPU_DEVICE` | `--amdgpu-device` | a build with the amdgpu resolute: the amdgpu render node it opens (default: the first of `/dev/dri/renderD128` to `renderD191` whose driver is amdgpu); a node given is the only one tried: one that does not open, or is not an amdgpu node of the build's GPU family, is refused by name with the error |
+| `KIT_RSX_REFUSE_PROGRAM` | `--rsx-refuse-program` | a build that draws on the RSX: for a test, the place, from 1 on, of the fragment program that it refuses, whose batches the processor then draws (default: none) |
 | `KIT_D3DKMT_ADAPTER` | `--d3dkmt-adapter` | a build with the `d3dkmt` resolute: the matching WDDM adapter by index (default: the first matching vendor adapter found via `D3DKMTEnumAdapters2`) |
 | `KIT_STATS` | `--stats` | the frame statistics (submits, dispatches, uploads, waits) printed every N presents (default `0`: none) |
 | `KIT_STATS_TIME` | `--stats-time` | `1` prints one exclusive subsystem time-bucket summary line (`cpu`, `translate`, `step`, `dev-exit`, `draw`, `media`, `audio`, `present`, `wait`, `other`) with self-measured probe overhead at exit (default `0`: off, zero clock reads) |
