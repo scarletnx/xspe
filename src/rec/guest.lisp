@@ -564,7 +564,43 @@
                       (setq *rec-pred-uncond* 1)
                       ok)))))))))
 
-  (defmacro define-rec-emitters (guest &key isa prefix decode plans step native-p of mode)
+  (defun rec-guest-flag-track (isa state plans)
+    "the (slot-sym state-slot mask) of the flag register tracked across a DEFINE-REC-GUEST block, or nil.
+     Derived from (dead-fields SLOT MASK) contracts in PLANS first, else the ISA's pure condition-code
+     register (DEFREGS :role :flags :codes t, width 1..32, non-scratch single register)."
+    (let ((slot nil) (st-slot nil) (mask 0))
+      (dolist (x plans)
+        (dolist (v (cdr x))
+          (dolist (g (second v))
+            (when (and (isel::contract-guard-p g) (eq (car g) 'isel::dead-fields))
+              (cond ((null slot) (setq slot (second g) mask (third g)))
+                    ((eq slot (second g)) (setq mask (logior mask (third g)))))))))
+      (when slot
+        (let ((f (find (symbol-name slot) (find-regs isa nil)
+                       :key (lambda (r) (symbol-name (core::rf-name r))) :test #'string=)))
+          (setq st-slot (if (and f (core::rf-slot f))
+                            (state-slot state (core::rf-slot f))
+                            (intern (symbol-name slot) (symbol-package state))))))
+      (when (null slot)
+        (let* ((core::*isa-context* isa)
+               (f (find-if (lambda (r)
+                             (and (null (core::rf-count r))
+                                  (not (core::rf-scratch r))
+                                  (eq (core::rf-role r) :flags)
+                                  (eq (core::rf-codes r) t)
+                                  (let ((w (core::static-value (core::rf-width r) nil)))
+                                    (and (integerp w) (> w 0) (<= w 32)))))
+                           (find-regs isa nil))))
+          (when f
+            (let ((w (core::static-value (core::rf-width f) nil)))
+              (setq slot (isel::guest-slot-sym (core::rf-name f))
+                    st-slot (if (core::rf-slot f)
+                                (state-slot state (core::rf-slot f))
+                                (intern (symbol-name (core::rf-name f)) (symbol-package state)))
+                    mask (1- (ash 1 w)))))))
+      (and slot st-slot (/= mask 0) (list slot st-slot mask))))
+
+  (defmacro define-rec-emitters (guest &key isa prefix decode plans step native-p of mode note-slots)
     "GUEST's emitter context and emitters alone (P-begin, P-native,
      P-native/NAME, P-covered-names; the file's header): what a test that
      writes its blocks itself needs. With NATIVE-P, also P-native-p: (P-native-p
@@ -595,7 +631,7 @@
       (let ((*rec-statics* (if (and csym (not (assoc csym *rec-statics*)))
                                (cons (list csym pred-state) *rec-statics*)
                                *rec-statics*))
-            (*rec-note-slots* (union (getf of :note-slots) *rec-note-slots*)))
+            (*rec-note-slots* (union note-slots (union (getf of :note-slots) *rec-note-slots*))))
         (multiple-value-bind (defs cases names tests cold-cases chain-fp-word)
             (rec-guest-emitters guest isa prefix (if mode (eval plans) (start-mode-plans isa (eval plans))) native-p step)
           `(progn
@@ -888,7 +924,7 @@
 
   (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
-                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info mode mode-past)
+                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info mode mode-past flag-track)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -927,6 +963,12 @@
            (tr-fn (and trace-info (not explore) (not local) (first trace-info)))
            (tr-link (if (and trace-info (not explore) (not local)) (second trace-info) 255))
            (tr-wt (if (and trace-info (not explore) (not local)) (third trace-info) 'u32))
+           (fl-state (and flag-track (first flag-track)))
+           (fl-st-slot (and flag-track (second flag-track)))
+           (fl-mask (and flag-track (third flag-track)))
+           (fl-words (and flag-track (fourth flag-track)))
+           (fl-pcs (and flag-track (fifth flag-track)))
+           (fl-skip (and flag-track (sixth flag-track)))
            (flush-tcold (intern (format nil "~A-FLUSH-TCOLD" (symbol-name prefix)) :rec)))
       `(,@(when dv-exit
             `((defun ,dv-exit (target n cell)
@@ -1227,6 +1269,24 @@
                                                   ((logbitp g wf-pre) 2)
                                                   (t 1))))
                                     (rec-vmark-all-read)))))))))))
+            ,@(when flag-track
+                `((when (= *rec-aot* 0)
+                    (let ((fl-n (if (= reg-on 1) reg-br n)))
+                      (declare (type u32 fl-n))
+                      (setq *rec-track-off* (slot-offset ,fl-state ,fl-st-slot)
+                            *rec-track-mask* ,fl-mask
+                            *rec-dead-fields* 0)
+                      (dotimes (k fl-n)
+                        (let* ((kpc ,(if tr-fn `(if (= tr-on 1) (aref *rec-tr-pc* k) ,(funcall at 'k)) (funcall at 'k)))
+                               (kw ,(if tr-fn `(if (= tr-on 1) (the ,tr-wt (aref *rec-tr-word* k)) ,(funcall word 'kpc))
+                                        (funcall word 'kpc)))
+                               (ks ,(if tr-fn '(if (and (= tr-on 1) (= (aref *rec-tr-kind* k) 1)) 1 0) 0)))
+                          (declare (type u8 ks))
+                          (setf (aref ,fl-pcs k) kpc
+                                (aref ,fl-words k) kw
+                                (aref ,fl-skip k) ks)))
+                      (rec-fields-backward fl-n)
+                      (setq *rec-dead-fields* 0)))))
             (rec-choose-hot)
             ;; a block whose first pass ended at a branch may end in an exit with the table probe: room for its
             ;; call, and its stub written while *rec-code* is free
@@ -1244,61 +1304,83 @@
               (setq *rec-aot-block-n* n *rec-aot-fused* 0)
               (rec-aot-fp-reset-local))
             (setq *rec-blk-start-pc* ,(if local 'pc base-pc) *rec-loop-body* 0)
-            (let ((entry (rec-emit-prologue)) (mask 0) (i 0) (bnat 0) (bfall 0))
-              (declare (type u64 mask) (type u32 i bnat bfall))
-              ,@(when mode
-                  `((when (and (= *rec-mode-check* 1) (= *rec-aot* 0) (= (ash ,base-pc -32) 0))
-                      (rec-emit-fallback ,base-pc 0 (ash *rec-blk-key-hi* -32) (entry-address ,mode)))))
-              ,@(when id-emit `((when (and (= *rec-blk-trace* 0) (,id-emit ,(if mode base-pc 'pc) n))
-                                  (setq *rec-blk-idiom* 1))))
-              (let ((taken-jmp 0) (d0 0) (vd0 0) (fp0 0) (reg-ok 0) (end-limit (if (= reg-on 1) reg-br n)))
-                (declare (type u32 taken-jmp vd0 fp0 end-limit) (type u64 d0) (type u8 reg-ok)
+            (let ((entry 0) (mask 0) (i 0) (bnat 0) (bfall 0))
+              (declare (type u64 mask) (type u32 entry i bnat bfall))
+              (let ((taken-jmp 0) (d0 0) (vd0 0) (fp0 0) (reg-ok 0) (end-limit (if (= reg-on 1) reg-br n))
+                    ,@(when flag-track '((fl-try 0))))
+                (declare (type u32 taken-jmp vd0 fp0 end-limit) (type u64 d0) (type u8 reg-ok ,@(when flag-track '(fl-try)))
                          (ignorable taken-jmp d0 vd0 fp0 reg-ok))
               (loop
-                (when (or (>= i end-limit) (and (> i 0) (not (rec-room-p)))) (return))
-                (let* ((at ,(if tr-fn `(if (= tr-on 1) (aref *rec-tr-pc* i) ,(funcall at 'i)) (funcall at 'i)))
-                       (insn ,(if tr-fn `(if (= tr-on 1) (the ,tr-wt (aref *rec-tr-word* i)) ,(funcall word 'at)) (funcall word 'at)))
-                       (tk ,(if tr-fn '(if (= tr-on 1) (aref *rec-tr-kind* i) 0) 0)))
-                  (declare (type u8 tk) (ignorable tk))
-                  ,@(when explore '((rec-explore-mark i)))
-                  (rec-begin-insn)
-                  (setq *rec-insn-pc* at *rec-insn-index* i *rec-insn-word* insn)
-                  (rec-fm-mark i *rec-pos* at)
-                  (when (and (= *rec-aot* 1) (< i 64)) (setf (aref *rec-aot-ipos* i) *rec-pos*))
-                  (when (= *rec-aot* 1)
-                    (setq *rec-aot-fused* 0)
-                    (rec-aot-pre-insn insn))
-                  (setq *rec-native-before* (logcount mask))
-                  ;; block.lisp's counts are the address guest's (the PPU's
-                  ;; summary line); a local table counts its runs (lcode-count-run)
-                  ;; an ahead-of-time block writes some instructions itself (rec-aot-own-p), through the fallback
-                  (if (= tk 1)
-                      ,(if local
-                           '(setq mask (logior mask (ash 1 i)))
-                           '(setq bnat (+ bnat 1) mask (logior mask (ash 1 i))))
-                      (if (and (not (and (= *rec-aot* 1) (rec-aot-own-p insn)))
-                               ,(if p-guarded
-                                    `(,p-guarded at insn t)
-                                    (if emit-mem
-                                        `(or (,native insn t) (,emit-mem at i insn (,step-address insn) t))
-                                        `(,native insn t))))
+                (setq *rec-vdirty* 0 *rec-blk-idiom* 0
+                      entry (rec-emit-prologue) mask 0 i 0 bnat 0 bfall 0)
+                ,@(when mode
+                    `((when (and (= *rec-mode-check* 1) (= *rec-aot* 0) (= (ash ,base-pc -32) 0))
+                        (rec-emit-fallback ,base-pc 0 (ash *rec-blk-key-hi* -32) (entry-address ,mode)))))
+                ,@(when id-emit `((when (and (= *rec-blk-trace* 0) (,id-emit ,(if mode base-pc 'pc) n))
+                                    (setq *rec-blk-idiom* 1))))
+                (loop
+                  (when (or (>= i end-limit) (and (> i 0) (not (rec-room-p)))) (return))
+                  (let* ((at ,(if tr-fn `(if (= tr-on 1) (aref *rec-tr-pc* i) ,(funcall at 'i)) (funcall at 'i)))
+                         (insn ,(if tr-fn `(if (= tr-on 1) (the ,tr-wt (aref *rec-tr-word* i)) ,(funcall word 'at)) (funcall word 'at)))
+                         (tk ,(if tr-fn '(if (= tr-on 1) (aref *rec-tr-kind* i) 0) 0)))
+                    (declare (type u8 tk) (ignorable tk))
+                    ,@(when explore '((rec-explore-mark i)))
+                    (rec-begin-insn)
+                    (setq *rec-insn-pc* at *rec-insn-index* i *rec-insn-word* insn)
+                    (rec-fm-mark i *rec-pos* at)
+                    (when (and (= *rec-aot* 1) (< i 64)) (setf (aref *rec-aot-ipos* i) *rec-pos*))
+                    (when (= *rec-aot* 1)
+                      (setq *rec-aot-fused* 0)
+                      (rec-aot-pre-insn insn))
+                    (setq *rec-native-before* (logcount mask))
+                    ,@(when flag-track
+                        '((setq *rec-dead-fields* (if (and (= *rec-aot* 0) (< i +rec-max-insns+))
+                                                      (aref *rec-dead-fields-at* i)
+                                                      0))))
+                    ;; block.lisp's counts are the address guest's (the PPU's
+                    ;; summary line); a local table counts its runs (lcode-count-run)
+                    ;; an ahead-of-time block writes some instructions itself (rec-aot-own-p), through the fallback
+                    (if (= tk 1)
+                        ,(if local
+                             '(setq mask (logior mask (ash 1 i)))
+                             '(setq bnat (+ bnat 1) mask (logior mask (ash 1 i))))
+                        (if (and (not (and (= *rec-aot* 1) (rec-aot-own-p insn)))
+                                 ,(if p-guarded
+                                      `(,p-guarded at insn t)
+                                      (if emit-mem
+                                          `(or (,native insn t) (,emit-mem at i insn (,step-address insn) t))
+                                          `(,native insn t))))
+                            (progn
+                              ,(if local
+                                   '(setq mask (logior mask (ash 1 i)))
+                                   '(setq bnat (+ bnat 1) mask (logior mask (ash 1 i))))
+                              ,@(when tr-fn
+                                  '((when (= tk 2)
+                                      (setq *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
+                              ,@(when p-done `((,p-done insn 0))))
+                            (progn ,@(when flag-track '((setq *rec-dead-fields* 0)))
+                                   ,@(when p-sync `((,p-sync)))
+                                   (rec-emit-fallback at i insn (,step-address insn))
+                                   ,@(unless local '((setq bfall (+ bfall 1))))
+                                   ,@(when p-done `((,p-done insn 1))))))
+                    ,@(when flag-track '((setq *rec-dead-fields* 0)))
+                    (when (= *rec-aot* 1)
+                      (rec-aot-post-insn insn)
+                      (when (> *rec-aot-fused* 0)
+                        (setq i (+ i *rec-aot-fused*) *rec-aot-fused* 0))))
+                  (setq i (+ i 1)))
+                ,(if flag-track
+                     '(if (and (= fl-try 0) (= *rec-aot* 0) (< i end-limit)
+                               (let ((any 0))
+                                 (declare (type u8 any))
+                                 (dotimes (k i) (when (/= (aref *rec-dead-fields-at* k) 0) (setq any 1)))
+                                 (= any 1)))
+                          ;; Early buffer truncation: re-emit once with all tracked flags live so the truncated exit is exact
                           (progn
-                            ,(if local
-                                 '(setq mask (logior mask (ash 1 i)))
-                                 '(setq bnat (+ bnat 1) mask (logior mask (ash 1 i))))
-                            ,@(when tr-fn
-                                '((when (= tk 2)
-                                    (setq *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
-                            ,@(when p-done `((,p-done insn 0))))
-                          (progn ,@(when p-sync `((,p-sync)))
-                                 (rec-emit-fallback at i insn (,step-address insn))
-                                 ,@(unless local '((setq bfall (+ bfall 1))))
-                                 ,@(when p-done `((,p-done insn 1))))))
-                  (when (= *rec-aot* 1)
-                    (rec-aot-post-insn insn)
-                    (when (> *rec-aot-fused* 0)
-                      (setq i (+ i *rec-aot-fused*) *rec-aot-fused* 0))))
-                (setq i (+ i 1)))
+                            (dotimes (k end-limit) (setf (aref *rec-dead-fields-at* k) 0))
+                            (setq fl-try 1))
+                          (return))
+                     '(return)))
               (when (and (= *rec-aot* 1) (= *rec-aot-ended* 0))
                 (rec-aot-fp-flush-local))
               ,@(when (and chain (not local) (not explore) (not (rec-i386-p)) (not p-guarded) (not p-cwidth))
@@ -1363,6 +1445,7 @@
                           (rec-emit-end-exit ,(if tr-fn `(if (= tr-on 1) tr-end-pc ,(funcall at 'n)) (funcall at 'n)) n nil)
                           (,flush-tcold)
                           (rec-emit-end-tail)
+                          ,@(when flag-track '((setq *rec-dead-fields* 0 *rec-track-off* #xFFFFFFFF *rec-track-mask* 0)))
                           (rec-explore-block n entry mask npool)))
                       `((let ((need-cell ,(if chain
                                               (if local
@@ -1446,6 +1529,7 @@
                                           *rec-blk-direct-jmp* p-djmp *rec-blk-direct-miss* p-dmiss *rec-blk-direct-cmp* p-dcmp)))))
                           (,flush-tcold)
                           (rec-emit-end-tail)
+                          ,@(when flag-track '((setq *rec-dead-fields* 0 *rec-track-off* #xFFFFFFFF *rec-track-mask* 0)))
                           (setq *rec-blk-n* n *rec-blk-entry* entry *rec-blk-mask* mask
                                 *rec-comp-native* bnat *rec-comp-fallback* bfall)
                           nil))))))))
@@ -1727,18 +1811,26 @@
       (setq *rec-guest-mode* (acons guest mode-key *rec-guest-mode*)))
     (unless (integerp ib)
       (error "define-rec-guest: ~S's instructions have no fixed size (DEFCONTROL :insn-bytes ~S)" guest (getf c :insn-bytes)))
-    (let ((wt (rec-word-type guest ib))
-          (tr-kind (rec-guest-name prefix "TRACE-KIND"))
-          (tr-link 255)
-          (tr-cases nil))
+    (let* ((wt (rec-word-type guest ib))
+           (plans-val (eval plans))
+           (flag-raw (and (eq table :address) (null pred) (not *rec-prefix-declared*)
+                          (rec-guest-flag-track isa state plans-val)))
+           (fl-words (and flag-raw (intern (format nil "*~A-FL-WORDS*" (symbol-name prefix)) :rec)))
+           (fl-pcs (and flag-raw (intern (format nil "*~A-FL-PCS*" (symbol-name prefix)) :rec)))
+           (fl-skip (and flag-raw (intern (format nil "*~A-FL-SKIP*" (symbol-name prefix)) :rec)))
+           (flag-track (and flag-raw (list state (second flag-raw) (third flag-raw) fl-words fl-pcs fl-skip)))
+           (tr-kind (rec-guest-name prefix "TRACE-KIND"))
+           (tr-link 255)
+           (tr-cases nil))
       (when (and chain (eq table :address) (not (rec-i386-p)) (null pred)
                  (= (regmap-value :npc-step 0) 0))
         (multiple-value-setq (tr-link tr-cases)
           (rec-trace-classify-info isa state ib ends-block-p)))
     (flet ((step-name (i) (rec-guest-name prefix (format nil "STEP/~A" (symbol-name (insn-name i))))))
       `(progn
-         (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ,plans :mode ,(and mode-key t)
-           :step (,step-address insn))
+         (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ',plans-val :mode ,(and mode-key t)
+           :step (,step-address insn)
+           ,@(when flag-raw `(:note-slots (,(first flag-raw)))))
          ,@(when auto-fold
              `((define-rec-branch-fold ,auto-fold :isa ,isa :decode ,decode)))
          ,@(when tr-cases
@@ -1822,6 +1914,32 @@
            (case (,decode insn)
              ,@(loop for i in insns collect `(,(insn-index i) (entry-address ,(step-name i))))
              (t (entry-address ,step-default))))
+         ,@(when flag-track
+             `((declaim (type (simple-array ,wt (,+rec-max-insns+)) ,fl-words)
+                        (type (simple-array u64 (,+rec-max-insns+)) ,fl-pcs)
+                        (type (simple-array u8 (,+rec-max-insns+)) ,fl-skip))
+               (define-tls ,fl-words ,fl-pcs ,fl-skip)
+               (defparameter ,fl-words (make-array ,+rec-max-insns+ :element-type ',wt :initial-element 0)
+                 "instruction words of the block scanned for backward flag liveness")
+               (defparameter ,fl-pcs (make-array ,+rec-max-insns+ :element-type 'u64 :initial-element 0)
+                 "instruction PCs of the block scanned for backward flag liveness")
+               (defparameter ,fl-skip (make-array ,+rec-max-insns+ :element-type 'u8 :initial-element 0)
+                 "1 for trace-folded no-op instructions skipped by backward flag liveness")
+               (define-rec-fields-backward)
+               (defun rec-field-mask () ,(third flag-raw))
+               (defun rec-field-probe (i dead)
+                 (declare (type u32 i dead))
+                 (if (/= (aref ,fl-skip i) 0)
+                     (progn (setq *rec-noted-writes* 0 *rec-noted-read* 0) t)
+                     (progn
+                       (setq *rec-insn-pc* (aref ,fl-pcs i)
+                             *rec-noted-writes* 0 *rec-noted-read* 0 *rec-dead-fields* dead)
+                       (,native (aref ,fl-words i) nil))))
+               (defun rec-writes-sure-p () t)
+               (defun rec-predicate-reads () 0)
+               (defun rec-ends-interpreted-p (i)
+                 (declare (type u32 i))
+                 (and (= (aref ,fl-skip i) 0) (,ends (aref ,fl-words i))))))
          ,@(rec-guest-translator table chain prefix begin translate lookup fetch hook native ends step-address ib
                                  ;; a byte of the state that must be 0 for an exit to follow its link
                                  (if chain-guard `(slot-offset ,state ,chain-guard) -1)
@@ -1836,7 +1954,8 @@
                                  (if link-ctx `(slot-offset ,state ,link-ctx) -1)
                                  emit-mem no-probe-in-p prelink-attach
                                  (and tr-cases (list tr-kind tr-link wt)) mode-check
-                                 (and mode-check (> (or (getf (find-control state) :addr-width) 32) 32)))
+                                 (and mode-check (> (or (getf (find-control state) :addr-width) 32) 32))
+                                 flag-track)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

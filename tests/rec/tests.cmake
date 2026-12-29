@@ -949,7 +949,16 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
             "-DINPUT=${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubencha64.lisp"
             -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
         DEPENDS ctil USES_TERMINAL VERBATIM)
-    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr rec_a64codegone rec_a64hot rec_cpubench_a64_smoke INPUT ${rec_a64_x86_search_lisp})
+    # A64 backward flag liveness (NZCV): dead-flag elision, reader preservation, ADCS RMW, fallback fence, truncation retry (#1298)
+    add_test(NAME rec_a64flags
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64flags.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64flags.lisp" -DNAME=rec_a64flags
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64flags.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64flags PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64flags "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64flags.lisp")
+    xspe_ctil_opts(TESTS rec_a64flags OPTS --workers ${xspe_rec_workers})
+    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr rec_a64codegone rec_a64hot rec_a64flags rec_cpubench_a64_smoke INPUT ${rec_a64_x86_search_lisp})
     # what DMB, DSB and ISB order between two threads on two host threads: outcomes that may never come, counted (no
     # ECL: each thread waits for the other). rec_a64_x86's files in a build whose guest threads run at once, with the
     # plans of its own few instructions

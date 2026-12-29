@@ -2289,14 +2289,12 @@
          (loop
            (when (= i 0) (return))
            (setq i (- i 1))
-           (let* ((f0 *rec-blk-feats*)
-                  (dead (logand (rec-field-mask) (lognot live)))
+           (let* ((dead (logand (rec-field-mask) (lognot live)))
                   (native (progn
-                            (setq *rec-blk-feats* (logandc2 f0 (logior +rec-feat-load+ +rec-feat-store+)))
+                            (setq *rec-noted-mem* 0)
                             (rec-field-probe i dead)))
-                  (mem-op (/= (logand *rec-blk-feats* (logior +rec-feat-load+ +rec-feat-store+)) 0)))
-             (declare (type u32 f0 dead))
-             (setq *rec-blk-feats* (logior f0 *rec-blk-feats*))
+                  (mem-op (= *rec-noted-mem* 1)))
+             (declare (type u32 dead))
              (setf (aref *rec-dead-fields-at* i) dead)
              (cond ((and (not native) (< (+ i 1) end) (rec-ends-interpreted-p i))
                     ;; the block ends after it: the fields after it are live, and interpreted it reads them all

@@ -3093,15 +3093,28 @@
                                             (append out `((rec-temp-free ,root 255)))
                                             out)))
                                (push (if same `(unless ,same ,@forms ,@out) `(progn ,@forms ,@out)) commit))
-                             (let* ((dead (and (eq (car target) :field) (member (second target) *rec-note-slots*)
-                                               (null share)
-                                               `(rec-field-dead-p (rec-state-off ,(second target))
-                                                                  ,(ash (- (ash 1 (fourth target)) 1) (third target)))))
-                                    ;; a field whose commit is left out (emit.lisp) is not computed either, when no
-                                    ;; other write reads what its plan computes (the variant shares nothing)
+                             (let* ((slot-mask (and (eq kind :i64) (not w0-p)
+                                                    (member (second target) *rec-note-slots*)
+                                                    (case (car target)
+                                                      (:field (ash (- (ash 1 (fourth target)) 1) (third target)))
+                                                      (:slot (and (> (third target) 0) (<= (third target) 32)
+                                                                  (- (ash 1 (third target)) 1))))))
+                                    (dead (and slot-mask (null share) (null flag-vals)
+                                               `(rec-field-dead-p (rec-state-off ,(second target)) ,slot-mask)))
+                                    ;; a field or tracked slot whose commit is left out (emit.lisp) is not computed
+                                    ;; either, when no other write reads what its plan computes (the variant shares
+                                    ;; nothing and pairs no flag value)
                                     (skip (cond ((and same dead) `(or ,same ,dead)) (same same) (t dead))))
                                (push (if skip `(unless ,skip ,@forms) `(progn ,@forms)) emit)
-                               (when out (push (if same `(unless ,same ,@out) `(progn ,@out)) commit)))))
+                               (when out
+                                 (push (cond ((and dead (eq (car target) :slot))
+                                              (let ((body `(if ,dead
+                                                               (setq *rec-field-dead* (+ *rec-field-dead* 1))
+                                                               (progn ,@out))))
+                                                (if same `(unless ,same ,body) body)))
+                                             (same `(unless ,same ,@out))
+                                             (t `(progn ,@out)))
+                                       commit)))))
                        root)))))
         (when calls
           (let* ((arg-roots (mapcar (lambda (w) (emit-write w :no-commit t)) arg-writes))
@@ -3294,19 +3307,25 @@
                                           (string= (symbol-name (second (car w))) "NPC")
                                           (plan-npc-note-form (cdr w)))
                           when note collect note)
-                  ;; the fields it writes of a slot its guest's glue follows through a block, and whether it reads
-                  ;; that slot (*REC-NOTE-SLOTS*; emit.lisp, REC-NOTE-FIELD-WRITE)
+                  ;; the fields or whole tracked slots it writes of a slot its guest's glue follows through a block,
+                  ;; and whether it reads that slot (*REC-NOTE-SLOTS*; emit.lisp, REC-NOTE-FIELD-WRITE)
                   ,@(loop for w in writes
-                          when (and (eq (caar w) :field) (member (second (car w)) *rec-note-slots*))
+                          for m = (and (member (second (car w)) *rec-note-slots*)
+                                       (case (caar w)
+                                         (:field (ash (- (ash 1 (fourth (car w))) 1) (third (car w))))
+                                         (:slot (and (> (third (car w)) 0) (<= (third (car w)) 32)
+                                                     (- (ash 1 (third (car w))) 1)))))
+                          when m
                             collect (let ((same (plan-same (cdr w) (car w)))
-                                          (note `(rec-note-field-write (rec-state-off ,(second (car w)))
-                                                                       ,(ash (- (ash 1 (fourth (car w))) 1)
-                                                                             (third (car w))))))
+                                          (note `(rec-note-field-write (rec-state-off ,(second (car w))) ,m)))
                                       (cond ((eq same t) nil)
                                             (same `(unless ,same ,note))
                                             (t note))))
-                  ,@(mapcar (lambda (s) `(rec-note-slot-read (rec-state-off ,s)))
-                            (intersection (writes-slot-reads writes) *rec-note-slots*))
+                  ,@(if (or trap calls)
+                        ;; a trapped variant or defcall may leave the block to the interpreter: every tracked flag stays live
+                        (mapcar (lambda (s) `(rec-note-slot-read (rec-state-off ,s))) *rec-note-slots*)
+                        (mapcar (lambda (s) `(rec-note-slot-read (rec-state-off ,s)))
+                                (intersection (writes-slot-reads writes) *rec-note-slots*)))
                   (rec-need-temps ,(+ (store-watch-temps writes (if share (getf (cdr share) :temps) (writes-temps writes)))
                                       ;; a field's commit copies an alias to a temporary
                                       (if (find :field writes :key #'caar) 1 0)

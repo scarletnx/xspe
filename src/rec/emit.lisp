@@ -111,7 +111,7 @@
             *rec-native-before* *rec-prefix-exit* *rec-prefix-n*
             *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact* *rec-pc-preloaded* *rec-acc-insn-i*
             *rec-br-capture* *rec-br-kept*
-            *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-noted-read* *rec-dead-fields*
+            *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-noted-read* *rec-noted-mem* *rec-dead-fields*
             *rec-tfree* *rec-reserved* *rec-kept* *rec-loaded* *rec-pinned* *rec-vpinned*
             *rec-alias-scratch* *rec-call-hook* *rec-call-hook-on* *rec-insn-word*
             *rec-call-result* *rec-insn-bytes* *rec-counting* *rec-wide* *rec-held-host*
@@ -710,12 +710,14 @@
 ;; (gen.lisp, for the slots of *REC-NOTE-SLOTS*), and the glue gives the instruction it counts and emits the
 ;; fields no later instruction of the block reads before one writes them (*REC-DEAD-FIELDS*): their commits are
 ;; left out, and a variant made under the contract that they are dead (gen.lisp's GEN-GUARD) may be chosen.
-(declaim (type u32 *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-dead-fields*) (type u8 *rec-noted-read*)
+(declaim (type u32 *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-dead-fields*)
+         (type u8 *rec-noted-read* *rec-noted-mem*)
          (type u64 *rec-field-commits* *rec-field-dead* *rec-contract-natives*))
 (defparameter *rec-track-off* #xFFFFFFFF "the offset of the slot a guest's glue follows, #xFFFFFFFF: none")
 (defparameter *rec-track-mask* 0 "the bits of that slot it follows")
 (defparameter *rec-noted-writes* 0 "the followed bits of that slot the instruction counted last writes as fields")
 (defparameter *rec-noted-read* 0 "1: the instruction counted last reads that slot")
+(defparameter *rec-noted-mem* 0 "1: the instruction probed last performs a guest memory load or store")
 (defparameter *rec-dead-fields* 0 "the followed bits of that slot dead after the instruction counted or emitted")
 (defparameter *rec-field-commits* 0 "fields of that slot committed, in the blocks translated")
 (defparameter *rec-field-dead* 0 "fields of that slot whose commit was left out")
@@ -994,8 +996,10 @@
 (defparameter *rec-blk-start-pc* 0 "guest PC at the start of the block being translated")
 
 (defun rec-note-feat (bits)
-  "OR build-time semantic feature mask BITS into *REC-BLK-FEATS* during Pass 1"
+  "OR build-time semantic feature mask BITS into *REC-BLK-FEATS* during Pass 1; also note memory ops for flag-liveness probes"
   (declare (type u32 bits))
+  (when (/= (logand bits (logior +rec-feat-load+ +rec-feat-store+)) 0)
+    (setq *rec-noted-mem* 1))
   (when (= *rec-counting* 1)
     (setq *rec-blk-feats* (logior *rec-blk-feats* bits)))
   nil)
@@ -1591,23 +1595,28 @@
         r))
 
     (defun rec-state-out (off width r)
-      "store the low WIDTH bits with zeros above them in the slot"
+      "store the low WIDTH bits with zeros above them in the slot, unless all its tracked bits are dead"
       (declare (type u32 off) (type u8 width r))
-      ,(if narrow-mem
-           `(let ((store (rec-slot-bytes width)))
-              (declare (type u8 store))
-              (rec-ctx-access store 0 r off)
-              (when (< width (* 8 store))
-                (,narrow-mem store off (- (ash 1 width) 1)))
-              (when (and (= off *rec-br-capture*) (= width (* 8 store))) (rec-emit-br-keep r)))
-           `(let ((store (rec-slot-bytes width)) (v r))
-              (declare (type u8 store v))
-              (when (< width (* 8 store))
-                (,narrow ,scratch r width)
-                (setq v ,scratch))
-              (rec-ctx-access store 0 v off)
-              (when (= off *rec-br-capture*) (rec-emit-br-keep v))))
-      (when (= off (rec-npc-off)) (setq *rec-npc-set* 1))
+      (if (and (> width 0) (<= width 32)
+               (rec-field-dead-p off (if (= width 32) #xFFFFFFFF (wrap 32 (- (ash (the u64 1) width) 1)))))
+          (setq *rec-field-dead* (+ *rec-field-dead* 1))
+          (progn
+            (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
+            ,(if narrow-mem
+                 `(let ((store (rec-slot-bytes width)))
+                    (declare (type u8 store))
+                    (rec-ctx-access store 0 r off)
+                    (when (< width (* 8 store))
+                      (,narrow-mem store off (- (ash 1 width) 1)))
+                    (when (and (= off *rec-br-capture*) (= width (* 8 store))) (rec-emit-br-keep r)))
+                 `(let ((store (rec-slot-bytes width)) (v r))
+                    (declare (type u8 store v))
+                    (when (< width (* 8 store))
+                      (,narrow ,scratch r width)
+                      (setq v ,scratch))
+                    (rec-ctx-access store 0 v off)
+                    (when (= off *rec-br-capture*) (rec-emit-br-keep v))))
+            (when (= off (rec-npc-off)) (setq *rec-npc-set* 1))))
       nil)
 
     ,@(unless custom-field
