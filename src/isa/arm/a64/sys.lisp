@@ -176,10 +176,10 @@
       (:currentel '(logand (a64-pstate cpu) 12))
       (:nzcv '(ash (reg nzcv) 28))
       (:daif '(logand (a64-pstate cpu) #x3C0))
-      (:fpcr '(a64-fpcr cpu))
-      (:fpsr '(a64-fpsr cpu))
-      (:tpidr '(a64-tpidr cpu))
-      (:tpidrro '(a64-tpidrro cpu))
+      (:fpcr '(reg fpcr))
+      (:fpsr '(reg fpsr))
+      (:tpidr '(reg tpidr))
+      (:tpidrro '(reg tpidrro))
       (:rvbar '(a64-rvbar cpu))
       ;; ISR_EL1: A I F pending, the virtual ones where HCR_EL2 routes them at EL0 and EL1
       (:isr '(let* ((v (a64-virtual-pending cpu)) (h (hcr-bit 4)) (f (hcr-bit 3)) (a (hcr-bit 5))
@@ -223,10 +223,10 @@
       (:spsel '(a64-set-pstate cpu (logior (logand (a64-pstate cpu) #xFFFFFFFE) (logand v 1))))
       (:nzcv '(set-reg nzcv (bit-field v 28 4)))
       (:daif '(setf (a64-pstate cpu) (logior (logand (a64-pstate cpu) (wrap 32 (lognot #x3C0))) (logand v #x3C0))))
-      (:fpcr '(setf (a64-fpcr cpu) (logand (wrap 32 v) +a57-fpcr-mask+)))
-      (:fpsr '(setf (a64-fpsr cpu) (logand (wrap 32 v) +a57-fpsr-mask+)))
-      (:tpidr '(setf (a64-tpidr cpu) v))
-      (:tpidrro '(setf (a64-tpidrro cpu) v))
+      (:fpcr '(set-reg fpcr (logand (wrap 32 v) +a57-fpcr-mask+)))
+      (:fpsr '(set-reg fpsr (logand (wrap 32 v) +a57-fpsr-mask+)))
+      (:tpidr '(set-reg tpidr v))
+      (:tpidrro '(set-reg tpidrro v))
       ;; TVAL: CVAL := the count + TVAL as a signed 32-bit value
       (:tval-p '(progn (setf (sreg cntp-cval-el0) (wrap 64 (+ (timer-count nil) (sext 32 (wrap 32 v))))) (a64-timer-changed)))
       (:tval-v '(progn (setf (sreg cntv-cval-el0) (wrap 64 (+ (timer-count t) (sext 32 (wrap 32 v))))) (a64-timer-changed)))
@@ -286,15 +286,48 @@
     (t
      (let ((key (sysreg-key o0 op1 crn crm op2)))
        (cond ((= key (sysreg 3 4 2 0)) (set-x rt 64 (ash (reg nzcv) 28)))
-             ((= key (sysreg 3 4 4 0)) (set-x rt 64 (a64-fpcr cpu)))
-             ((= key (sysreg 3 4 4 1)) (set-x rt 64 (a64-fpsr cpu)))
-             ((= key (sysreg 3 13 0 2)) (set-x rt 64 (a64-tpidr cpu)))
-             ((= key (sysreg 3 13 0 3)) (set-x rt 64 (a64-tpidrro cpu)))
+             ((= key (sysreg 3 4 4 0)) (set-x rt 64 (reg fpcr)))
+             ((= key (sysreg 3 4 4 1)) (set-x rt 64 (reg fpsr)))
+             ((= key (sysreg 3 13 0 2)) (set-x rt 64 (reg tpidr)))
+             ((= key (sysreg 3 13 0 3)) (set-x rt 64 (reg tpidrro)))
              ((= key (sysreg 3 0 0 1)) (set-x rt 64 +a57-ctr+))
              ((= key (sysreg 3 0 0 7)) (set-x rt 64 +a57-dczid+))
              ((= key (sysreg 3 14 0 0)) (set-x rt 64 +a64-cntfrq+))
              ((or (= key (sysreg 3 14 0 1)) (= key (sysreg 3 14 0 2))) (set-x rt 64 (a64-counter cpu)))
              (t (raise :illegal)))))))
+
+;; Pure EL0 MRS splits: fixed sysreg encodings match before generic MRS (decode-tree orders by mask
+;; specificity) so the generalized solver lowers them natively to guest slot reads without calling
+;; the interpreter. Side-effecting / host-hooked sysregs (CNTVCT_EL0, CNTPCT_EL0) stay in generic MRS.
+(defa64x mrs-tpidrro-el0 mrs ((o0 1) (op1 3) (crn 13) (crm 0) (op2 3))
+  (:doc "mrs tpidrro_el0")
+  (set-x rt 64 (reg tpidrro)))
+
+(defa64x mrs-tpidr-el0 mrs ((o0 1) (op1 3) (crn 13) (crm 0) (op2 2))
+  (:doc "mrs tpidr_el0")
+  (set-x rt 64 (reg tpidr)))
+
+(defa64x mrs-nzcv mrs ((o0 1) (op1 3) (crn 4) (crm 2) (op2 0))
+  (:doc "mrs nzcv")
+  (set-x rt 64 (ash (reg nzcv) 28)))
+
+(defa64x mrs-fpcr mrs ((o0 1) (op1 3) (crn 4) (crm 4) (op2 0))
+  (:doc "mrs fpcr")
+  (feature-case (:el3 (progn (fp-access-check) (set-x rt 64 (reg fpcr))))
+                (t (set-x rt 64 (reg fpcr)))))
+
+(defa64x mrs-fpsr mrs ((o0 1) (op1 3) (crn 4) (crm 4) (op2 1))
+  (:doc "mrs fpsr")
+  (feature-case (:el3 (progn (fp-access-check) (set-x rt 64 (reg fpsr))))
+                (t (set-x rt 64 (reg fpsr)))))
+
+;; CNTFRQ_EL0 is a build constant at EL0 (in :el3 it is writable and gated by CNTKCTL_EL1).
+(defmacro when-a64-el0-only (&body forms)
+  (unless (a64-has :el3) `(progn ,@forms)))
+(when-a64-el0-only
+  (defa64x mrs-cntfrq-el0 mrs ((o0 1) (op1 3) (crn 14) (crm 0) (op2 0))
+    (:doc "mrs cntfrq_el0")
+    (set-x rt 64 +a64-cntfrq+)))
 
 (defa64 msr-reg (:doc "msr")
   (feature-case
@@ -303,12 +336,12 @@
      (let ((key (sysreg-key o0 op1 crn crm op2)) (v (xreg rt 64)))
        (cond ((= key (sysreg 3 4 2 0)) (set-reg nzcv (bit-field v 28 4)))
              ((= key (sysreg 3 4 4 0))
-              (setf (a64-fpcr cpu)
-                    (logand (wrap 32 v)
-                            (feature-case (:fp16 (logior +a57-fpcr-mask+ +fp16-fpcr-fz16+))
-                                          (t +a57-fpcr-mask+)))))
-             ((= key (sysreg 3 4 4 1)) (setf (a64-fpsr cpu) (logand (wrap 32 v) +a57-fpsr-mask+)))
-             ((= key (sysreg 3 13 0 2)) (setf (a64-tpidr cpu) v))
+              (set-reg fpcr
+                       (logand (wrap 32 v)
+                               (feature-case (:fp16 (logior +a57-fpcr-mask+ +fp16-fpcr-fz16+))
+                                             (t +a57-fpcr-mask+)))))
+             ((= key (sysreg 3 4 4 1)) (set-reg fpsr (logand (wrap 32 v) +a57-fpsr-mask+)))
+             ((= key (sysreg 3 13 0 2)) (set-reg tpidr v))
              (t (raise :illegal)))))))
 
 ;;; ---- MSR (immediate): PSTATE's SPSel, DAIFSet, DAIFClr (a57) --------------------------

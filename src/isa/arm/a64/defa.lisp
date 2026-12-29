@@ -22,14 +22,15 @@
 
   (defun a64-encodings () (reverse *a64-encodings*))
 
-  ;; NAME's encoding with the bits FIXES ((bit value) ...) fixed: a bit the
-  ;; clause leaves free ('.' or '-'), or a one-bit field (sz:1). The
-  ;; generated encodings leave a field the decode clause fixes in part
+  ;; NAME's encoding with the bits or named fields FIXES ((bit-or-field value) ...)
+  ;; fixed: a bit the clause leaves free ('.' or '-'), a one-bit field (sz:1), or
+  ;; a named field ((op1 3)). Every entry in FIXES must match exactly one token.
+  ;; The generated encodings leave a field the decode clause fixes in part
   ;; unnamed (size<0> of a load at 30, opc<0> of a signed one at 22, opc<1>
   ;; of a pair at 31); each value of it is an instruction of its own, so
   ;; that a body has one width (docs/a64-from-sail.md, "Mapping")
   (defun a64-encoding-with (name fixes)
-    (let ((pos 32) (out nil))
+    (let ((pos 32) (out nil) (used nil))
       (dolist (tok (let ((enc (a64-encoding name)) (toks nil) (start 0))
                      (loop for i from 0 to (length enc)
                            do (when (or (= i (length enc)) (char= (char enc i) #\Space))
@@ -38,11 +39,30 @@
                      (nreverse toks)))
         (let ((colon (position #\: tok)))
           (if colon
-              (let* ((width (parse-integer tok :start (+ colon 1) :end (position #\! tok)))
-                     (fix (assoc (- pos 1) fixes)))
+              (let* ((fname (subseq tok 0 colon))
+                     (width (parse-integer tok :start (+ colon 1) :end (position #\! tok)))
+                     (fix (assoc (- pos 1) fixes))
+                     (ffix (find-if (lambda (f) (and (symbolp (car f)) (string-equal (symbol-name (car f)) fname)))
+                                    fixes)))
                 (when (and fix (/= width 1))
                   (error "a64-encoding-with: bit ~D of ~S is in the field ~A" (car fix) name tok))
-                (push (if (and fix (= width 1)) (format nil "~D" (second fix)) tok) out)
+                (when (and fix ffix)
+                  (error "a64-encoding-with: ~S fixes field ~A by both bit ~D and name ~S"
+                         name tok (car fix) (car ffix)))
+                (cond (ffix
+                       (let ((val (second ffix))
+                             (bits (make-string width :initial-element #\0)))
+                         (unless (and (integerp val) (<= 0 val) (< val (ash 1 width)))
+                           (error "a64-encoding-with: value ~S out of range for ~A of ~S" val tok name))
+                         (dotimes (i width)
+                           (when (logbitp (- width 1 i) val)
+                             (setf (char bits i) #\1)))
+                         (push ffix used)
+                         (push bits out)))
+                      ((and fix (= width 1))
+                       (push fix used)
+                       (push (format nil "~D" (second fix)) out))
+                      (t (push tok out)))
                 (setq pos (- pos width)))
               (let ((chars (copy-seq tok)))
                 (dotimes (i (length chars))
@@ -50,10 +70,14 @@
                     (when fix
                       (unless (member (char chars i) '(#\. #\-))
                         (error "a64-encoding-with: bit ~D of ~S is fixed already" (car fix) name))
+                      (push fix used)
                       (setf (char chars i) (if (= (second fix) 1) #\1 #\0)))))
                 (push chars out)
                 (setq pos (- pos (length chars)))))))
       (unless (= pos 0) (error "a64-encoding-with: ~S is not 32 bits" name))
+      (dolist (f fixes)
+        (unless (member f used)
+          (error "a64-encoding-with: unmatched fix ~S for ~S" f name)))
       (format nil "~{~A~^ ~}" (nreverse out)))))
 
 (defmacro defa64enc (name encoding &key sail)
@@ -77,8 +101,8 @@
 (defmacro defa64 (name &rest options-and-body)
   `(definsn a64 ,name ,(a64-encoding name) ,@(a64-body options-and-body)))
 
-;; (defa64x name base ((bit value) ...) body...): NAME on BASE's encoding
-;; with those bits fixed (A64-ENCODING-WITH)
+;; (defa64x name base ((bit-or-field value) ...) body...): NAME on BASE's encoding
+;; with those bits or named fields fixed (A64-ENCODING-WITH)
 (defmacro defa64x (name base fixes &rest options-and-body)
   `(definsn a64 ,name ,(a64-encoding-with base fixes) ,@(a64-body options-and-body)))
 
