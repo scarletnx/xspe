@@ -1,0 +1,13 @@
+ok draw pipe cb after flush (8194)
+ok draw dyn cb after flush (8194)
+ok draw emit cb after flush (8194)
+ok draw count (1)
+ok draw desc-fail skips emit (0)
+ok draw desc-fail skip count (1)
+ok draw desc-fail skip why (5)
+ok draw-vb pipe cb after flush (16388)
+ok draw-vb dyn cb after flush (16388)
+ok draw-vb emit cb after flush (16388)
+ok draw-vb count (1)
+vkgfx_cb: 0 failures
+[exit 0]
