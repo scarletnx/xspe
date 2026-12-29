@@ -133,9 +133,9 @@
   nil)
 
 (defun sched-signal (slot)
-  "host mode: the host thread of SLOT looks at its state again"
+  "host mode: the host thread of SLOT looks at its state again; skip self-signal when already awake"
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
-  (when (sched-host-mode-p)
+  (when (and (sched-host-mode-p) (/= slot (host-sched-self)))
     (sched-lock-signal slot))
   nil)
 

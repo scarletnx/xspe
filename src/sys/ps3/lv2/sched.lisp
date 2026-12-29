@@ -58,10 +58,21 @@
 (defun os-timeout (w)
   "the deadline of waiting thread W has passed"
   (declare (type (unsigned-byte 32) w))
-  (when (and (sched-host-mode-p) (/= (aref *thr-deadline* w) no-deadline))
-    (setf (aref *thr-woke-deadline* w)
-          (logior (ash +thr-woke-insns+ 56) (logand (aref *thr-deadline* w) +thr-woke-deadline-mask+))))
-  (let ((kind (aref *thr-wait* w)))
+  (let ((dl (aref *thr-deadline* w))
+        (kind (aref *thr-wait* w)))
+    (declare (type (unsigned-byte 64) dl) (type (unsigned-byte 8) kind))
+    ;; Arm bounded vblank deferral (#3892) when woken by another thread (plat-vblank-defer-p /
+    ;; sched-expire), or on self-wake only when a vblank is scheduled within sched-host-tick of
+    ;; the expired deadline so repeated short polls away from vblank do not cap quantum or defer.
+    (when (and (sched-host-mode-p)
+               (/= dl no-deadline)
+               (or (/= w (host-sched-self))
+                   (let ((vb-dl (plat-next-deadline)))
+                     (declare (type (unsigned-byte 64) vb-dl))
+                     (and (< vb-dl no-deadline)
+                          (>= (+ dl sched-host-tick) vb-dl)))))
+      (setf (aref *thr-woke-deadline* w)
+            (logior (ash +thr-woke-insns+ 56) (logand dl +thr-woke-deadline-mask+))))
     (cond ((= kind wait-sleep) (sched-wake w cell_ok))
           ((= kind wait-retry) (sched-resume w))
           ((= kind wait-lwmutex) (lwmutex-timeout w))
@@ -158,12 +169,12 @@
     (or (>= (hle-trap-index insn) 0) (= (logand insn #xFC000002) #x44000002))))
 
 (defun os-host-quantum (slot default)
-  "cap SLOT's unlocked turn to its remaining deferral budget so the thread signals the run loop
-   as soon as its due-sleeper work completes (#4201)"
+  "cap SLOT's unlocked turn to its remaining deferral budget only while a vblank is actively
+   deferred so the thread signals the run loop as soon as its due-sleeper work completes (#4201)"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) default))
   (let ((w (aref *thr-woke-deadline* slot)))
     (declare (type (unsigned-byte 64) w))
-    (if (= w no-deadline)
+    (if (or (= w no-deadline) (= *plat-vb-deferred-until* 0))
         default
         (min default (max 1 (ash w -56))))))
 

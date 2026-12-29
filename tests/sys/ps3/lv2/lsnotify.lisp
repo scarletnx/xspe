@@ -236,3 +236,16 @@
                (logtest (isa.spu:spu-event-stat cpu) isa.spu:+spu-event-lr+)
                (> (aref *spu-lr-spin-hit-ns* slot) 0))
     (error "spu-lr-spin-wait did not resolve lost reservation lock-free")))
+
+;; os-host-quantum must not cap quantum to +thr-woke-insns+ unless a vblank is actively deferred.
+(let ((saved-wd (aref *thr-woke-deadline* 0))
+      (saved-def *plat-vb-deferred-until*))
+  (setf (aref *thr-woke-deadline* 0) (logior (ash +thr-woke-insns+ 56) 1000)
+        *plat-vb-deferred-until* 0)
+  (unless (= (os-host-quantum 0 100000) 100000)
+    (error "os-host-quantum capped quantum when no vblank was deferred"))
+  (setq *plat-vb-deferred-until* 3000)
+  (unless (= (os-host-quantum 0 100000) +thr-woke-insns+)
+    (error "os-host-quantum did not cap quantum while a vblank was deferred"))
+  (setf (aref *thr-woke-deadline* 0) saved-wd
+        *plat-vb-deferred-until* saved-def))
