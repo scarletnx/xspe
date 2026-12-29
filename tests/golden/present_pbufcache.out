@@ -1,0 +1,31 @@
+ok VB promoted to persistent handle
+ok pbufcache active = 1
+ok pbufcache live-bytes = 65536
+ok initial promote copied 64K once
+ok the cache survives ring wrap
+ok draw 2 reuses exact persistent handle
+ok draw 2 copied 0 bytes across ring wrap
+ok ring-survivals incremented
+ok draw 3 non-overlapping reused handle
+ok non-overlapping write did 0 copies
+ok non-overlapping write did 0 patches
+ok single-page dirty reused handle
+ok single-page dirty issued 1 patch
+ok single-page patch dst = #x4000
+ok single-page patch len = 4096
+ok single-page copied only 4096 bytes
+ok saved-bytes = 61440
+ok draw 5 multi-run dirty reused handle
+ok multi-run issued 2 coalesced patches
+ok multi-run copied 12288 bytes
+ok draw 6 promotes second 64K VB
+ok live-bytes = 131072 at cap
+ok draw 7 promotes third 64K VB via LRU evict
+ok LRU eviction count = 1
+ok LRU eviction freed 1 handle
+ok live-bytes stays within 128K budget
+ok surgical invalidate drops #x1100000
+ok wpg reset drops all persistent entries
+ok wpg reset live-bytes = 0
+pbufcache tests passed
+[exit 0]

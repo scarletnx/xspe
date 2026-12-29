@@ -116,6 +116,8 @@ xspe_eval_test(present_bufcache_draw ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSP
 # tokens (flatwatch.lisp), a texture's checksum (common.lisp)
 xspe_eval_test(present_flatwatch ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp
     ${present_t}/flatwatch.lisp)
+# host-neutral persistent dirty-page GPU buffer cache surviving upload-ring wrap (pbufcache.lisp)
+xspe_eval_test(present_pbufcache ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/pbufcache.lisp)
 # deferred LOAD_OP_CLEAR target visibility, pr-sampled reset, skip clearing, and present-pass fast-path count sync
 xspe_eval_test(present_deferclear ${XSPE_CORE} ${present_t}/deferclearfmt.lisp ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
     ${present_t}/deferclear.lisp)

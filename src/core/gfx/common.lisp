@@ -806,6 +806,7 @@
 (defconstant +present-wpg-slots+ 65536)
 (defconstant +present-wpg-mask+ 65535)
 (defconstant +present-wpg-max-pages+ 4096)
+(defconstant +present-wpg-dirty-runs-cap+ 64)
 
 (defstruct (present-wpg (:conc-name pwpg-))
   (tracked 0 :type (unsigned-byte 8))
@@ -821,8 +822,10 @@
 
 (declaim (notinline present-wpg-arm-guest present-wpg-guest-written-since-p
                     present-wpg-guest-dirty-span
+                    present-wpg-guest-dirty-runs
                     present-wpg-hw-clock present-wpg-hw-reset present-wpg-hw-note-write
-                    present-wpg-cbuf-invalidate))
+                    present-wpg-cbuf-invalidate
+                    present-pbufcache-invalidate-all present-pbufcache-invalidate-range))
 
 (defun present-wpg-arm-guest (address bytes)
   "Machine hook: arm the write-watch on guest [ADDRESS, ADDRESS + BYTES) -> 0 on failure, else the newest write in it
@@ -840,6 +843,23 @@
    -> (values dlo dhi dirty-pages total-pages), or (values 0 #xFFFFFFFFFFFFFFFF 0 0) when unsupported."
   (declare (type u64 address bytes wseen) (ignorable address bytes wseen))
   (values 0 #xFFFFFFFFFFFFFFFF 0 0))
+
+(defun present-wpg-guest-dirty-runs (address bytes wseen out-offs out-lens max-runs)
+  "Machine hook: coalesce 4 KiB pages written since WSEEN into (OUT-OFFS, OUT-LENS) -> (values nruns dirty-bytes)."
+  (declare (type u64 address bytes wseen)
+           (type (simple-array (unsigned-byte 32) (64)) out-offs out-lens)
+           (type u32 max-runs)
+           (ignorable address bytes wseen out-offs out-lens max-runs))
+  (values #xFFFFFFFF 0))
+
+(defun present-pbufcache-invalidate-all ()
+  "Persistent buffer cache hook: drop all persistent buffers (overridden by pbufcache.lisp)."
+  nil)
+
+(defun present-pbufcache-invalidate-range (address bytes)
+  "Persistent buffer cache hook: drop persistent buffers overlapping [ADDRESS, ADDRESS + BYTES)."
+  (declare (type u64 address bytes) (ignorable address bytes))
+  nil)
 
 (defun present-wpg-hw-clock ()
   "Machine hook: current monotonic hardware write-watch clock."
@@ -1066,6 +1086,80 @@
             (when (> (aref pages slot) seen-clock)
               (return-from present-wpg-written-since-p 1))))))))
 
+(defun present-wpg-dirty-runs (address bytes wseen out-offs out-lens max-runs)
+  "Coalesce 4 KiB guest pages overlapping [ADDRESS, ADDRESS + BYTES) written since WSEEN into
+   buffer-relative (OUT-OFFS, OUT-LENS) runs -> (values nruns dirty-bytes).
+   Collapses to a single full-range run (0, BYTES) on epoch mismatch, overflow, or > MAX-RUNS."
+  (declare (type u64 address bytes wseen)
+           (type (simple-array (unsigned-byte 32) (64)) out-offs out-lens)
+           (type u32 max-runs))
+  (let ((w *present-wpg*)
+        (cap (min max-runs +present-wpg-dirty-runs-cap+)))
+    (declare (type u32 cap))
+    (when (/= (pwpg-hw w) 0)
+      (return-from present-wpg-dirty-runs
+        (present-wpg-guest-dirty-runs address bytes wseen out-offs out-lens cap)))
+    (when (or (= bytes 0) (= cap 0))
+      (return-from present-wpg-dirty-runs (values 0 0)))
+    (let ((seen-epoch (wrap 32 (ash wseen -32)))
+          (seen-clock (wrap 32 (logand wseen #xFFFFFFFF)))
+          (bytes32 (the u32 (min bytes #xFFFFFFFF))))
+      (declare (type u32 seen-epoch seen-clock bytes32))
+      (when (or (/= seen-epoch (pwpg-epoch w))
+                (> seen-clock (pwpg-clock w))
+                (> (pwpg-all-gen w) seen-clock))
+        (setf (aref out-offs 0) 0 (aref out-lens 0) bytes32)
+        (return-from present-wpg-dirty-runs (values 1 bytes32)))
+      (when (= (pwpg-clock w) seen-clock)
+        (return-from present-wpg-dirty-runs (values 0 0)))
+      (let* ((p0 (ash address -12))
+             (end (if (> bytes (- #xFFFFFFFFFFFFFFFF address)) #xFFFFFFFFFFFFFFFF (+ address bytes -1)))
+             (p1 (ash end -12))
+             (np (+ (- p1 p0) 1))
+             (pages (pwpg-pages w)))
+        (declare (type u64 p0 end p1 np))
+        (when (> np +present-wpg-max-pages+)
+          (setf (aref out-offs 0) 0 (aref out-lens 0) bytes32)
+          (return-from present-wpg-dirty-runs (values 1 bytes32)))
+        (let ((nruns 0) (dbytes 0) (in-run 0) (rstart 0) (rend 0)
+              (page-off (the u32 (logand address #xFFF))))
+          (declare (type u32 nruns dbytes in-run rstart rend page-off))
+          (dotimes (k (wrap 32 np))
+            (let* ((pg (+ p0 (the u64 k)))
+                   (slot (logand (logxor (wrap 32 pg) (wrap 32 (ash pg -16))) +present-wpg-mask+)))
+              (declare (type u64 pg) (type u32 slot))
+              (when (> (aref pages slot) seen-clock)
+                (let* ((raw-a (* (the u64 k) #x1000))
+                       (raw-b (+ raw-a #x1000))
+                       (a (if (<= raw-a (the u64 page-off)) 0 (the u32 (- raw-a (the u64 page-off)))))
+                       (rel-b (if (<= raw-b (the u64 page-off)) 0 (- raw-b (the u64 page-off))))
+                       (b (if (>= rel-b (the u64 bytes32)) bytes32 (the u32 rel-b))))
+                  (declare (type u64 raw-a raw-b rel-b) (type u32 a b))
+                  (when (< a b)
+                    (if (and (= in-run 1) (= a rend))
+                        (setq rend b)
+                        (progn
+                          (when (= in-run 1)
+                            (when (>= nruns cap)
+                              (setf (aref out-offs 0) 0 (aref out-lens 0) bytes32)
+                              (return-from present-wpg-dirty-runs (values 1 bytes32)))
+                            (let ((rlen (- rend rstart)))
+                              (declare (type u32 rlen))
+                              (setf (aref out-offs nruns) rstart
+                                    (aref out-lens nruns) rlen)
+                              (setq dbytes (+ dbytes rlen) nruns (+ nruns 1))))
+                          (setq rstart a rend b in-run 1))))))))
+          (when (= in-run 1)
+            (when (>= nruns cap)
+              (setf (aref out-offs 0) 0 (aref out-lens 0) bytes32)
+              (return-from present-wpg-dirty-runs (values 1 bytes32)))
+            (let ((rlen (- rend rstart)))
+              (declare (type u32 rlen))
+              (setf (aref out-offs nruns) rstart
+                    (aref out-lens nruns) rlen)
+              (setq dbytes (+ dbytes rlen) nruns (+ nruns 1))))
+          (values nruns dbytes))))))
+
 (declaim (type u32 *present-input-hits*))
 (defparameter *present-input-hits* 0)   ; staged buffer cache hits (reused within upload epoch)
 
@@ -1119,8 +1213,9 @@
   nil)
 
 (defun present-stage-invalidate ()
-  "invalidate all cached staged-buffer entries in *PRESENT-BUFCACHE*, *PRESENT-VREPACK*, and *PRESENT-IBMAX*"
+  "invalidate all cached staged-buffer entries in *PRESENT-BUFCACHE*, *PRESENT-PBUFCACHE*, *PRESENT-VREPACK*, and *PRESENT-IBMAX*"
   (present-bufcache-reset-ring)
+  (present-pbufcache-invalidate-all)
   (present-ibmax-invalidate)
   nil)
 
@@ -1152,6 +1247,7 @@
         (when (= (pbc-active bc) 0)
           (present-pbm-clear (pbc-pbm bc))
           (setf (pbc-pbm-all bc) 0))))
+    (present-pbufcache-invalidate-range address bytes)
     (present-ro-ssbo-invalidate-range address bytes)
     (present-vrepack-invalidate-range address bytes)
     (present-ibmax-invalidate-range address bytes))
