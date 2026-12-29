@@ -778,6 +778,13 @@
   (defun seed-guard-p (g)
     (and (consp g) (eq (car g) 'seed)))
 
+  (defun seed-slots (seeds known all)
+    "the entries of ALL, ((slot . width) ...), that SEEDS name and KNOWN has not; a seed of none is an error"
+    (loop for seed in seeds
+          for s = (find (first seed) all :key #'car :test #'same-name-p)
+          unless s do (error "the seed ~S: ~A is no slot" seed (first seed))
+          unless (assoc (car s) known) collect s))
+
   (defun every-seed-value (front-at seeds slots)
     "FRONT-AT's front (SEEDS -> (insn -> ((assume effects guards seed-guards ...) ...))) at SEEDS, and behind its cases
      those at each other value of a seed of SLOTS that one of them reads, one seed changed at a time: a field a guest's

@@ -476,7 +476,8 @@
                (exprs (remove *guest-trap-place* all :key #'car :test #'equal)))
           (let* ((pred (find-predicate isa))
                  (cfields (and pred (getf (getf pred :carried) :fields)))
-                 (cact (and cfields (guest-predicate-carried-p isa insn))))
+                 (cact (and cfields (guest-predicate-carried-p isa insn)))
+                 (seeds (mapcar #'cdr (remove-if-not #'seed-guard-p guards))))
             (multiple-value-bind (cname centry cval field-assume)
                 (guest-carried-assume pred #'guest-predicate-carried-sym assume)
               (declare (ignore centry))
@@ -486,8 +487,9 @@
                                 :canon (if pred (guest-predicate-canon isa insn cval canon) canon)
                                 :traps (and trap (list `(b2i (/= (wrap ,limb-width ,trap) 0))))
                                 :guards (remove-if #'seed-guard-p guards) :assume field-assume :host host
-                                :slots sl :files fl :statics (and cname (list (cons cname cval)))
-                                :slot-value (when cact (lambda (slot v) (carried-apply-slot isa cfields cval nil nil slot v)))
+                                :slots (append sl (seed-slots seeds sl (guest-slots isa))) :files fl :statics (and cname (list (cons cname cval)))
+                                :slot-value (when (or seeds cact)
+                                              (lambda (slot v) (carried-apply-slot isa (and cact cfields) cval nil seeds slot v)))
                                 :file-value (when cact (lambda (file idx v) (carried-apply-file cfields cval file idx v)))
                                 :exprs exprs
                                 :values (guest-branch-values isa insn field-assume (mapcar #'car exprs)
