@@ -280,6 +280,21 @@
   (brnz 3 #x248)
   (stop #x15))
 
+;; a loop in one block, which stores its count to #x4100; and one whose store puts other words over its own
+(defprogram *spin* #x2100
+  (il 3 100) (il 4 0) (ila 5 #x4100)
+  spin
+  (ai 4 4 1) (stqd 4 0 5) (ai 3 3 -1) (brnz 3 spin)
+  (stop #x16))
+(defprogram *beside* #x4000 (il 1 1) (stop #x17))
+(defprogram *over* #x2130
+  (il 3 10) (il 4 0) (lqr 6 #x2160) (ila 7 #x2140)
+  over
+  (ai 4 4 1) (stqd 6 0 7) (ai 3 3 -1) (brnz 3 over)
+  (stop #x18))
+(defprogram *over-new* #x2160
+  (ai 4 4 10) (stqd 6 0 7) (ai 3 3 -1) (brnz 3 #x2160))
+
 (defmacro put-words (addr words)
   `(put-words-inst 0 *ref* *rec* ,addr ,words))
 
@@ -479,6 +494,20 @@
   (run-probe-case "probe page3 warm" #x240)
   (run-probe-case "probe page3 steady" #x240)
   (put-words #x3000 *third*)
-  (run-probe-case "probe page3 written, its words back" #x240))
+  (run-probe-case "probe page3 written, its words back" #x240)
+  ;; a block that is a loop stays in itself, its registers in the host's: with its store into a page with no code, into
+  ;; one with code beside the stored word (each store is looked at out of line, and the loop goes on), over itself
+  (put-words #x2100 *spin*)
+  (let ((loops *rec-self-loops*))
+    (declare (type u64 loops))
+    (run-case "loop warm" #x2100)
+    (host-write-string "blocks that loop in themselves ") (host-write-udec (- *rec-self-loops* loops)) (host-newline))
+  (run-case "loop steady" #x2100)
+  (put-words #x4000 *beside*)
+  (run-case "beside its word" #x4000)
+  (run-case "loop beside code" #x2100)
+  (put-words #x2130 *over*)
+  (put-words #x2160 *over-new*)
+  (run-case "loop over itself" #x2130))
 
 #-ctil (main)
