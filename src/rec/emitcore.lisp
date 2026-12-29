@@ -743,30 +743,41 @@
      ,store-pos
      nil))
 
-(defmacro define-rec-aot-hcall-fp (host-key &key fp-load-form fp-store-double-form fp-ret-single-form)
-  "derive REC-AOT-HCALL-FP-ARG and REC-AOT-HCALL-RET-FP from DEFABI :args :float and :results :float"
-  (let* ((a (abi-of-host host-key))
+(defmacro define-rec-aot-hcall-fp (&optional host-key &key abi fp-load-form fp-store-double-form fp-ret-single-form)
+  "derive REC-AOT-HCALL-FP-ARG and REC-AOT-HCALL-RET-FP from DEFABI :args :float and :results :float
+   (emits no-op stubs when the host ABI has no floating-point argument registers)"
+  (let* ((a (cond (abi (if (consp abi) (eval abi) abi))
+                  (host-key (abi-of-host host-key))
+                  (t (host-abi))))
          (fregs (mapcar #'abi-float-reg-number (abi-args a :float)))
          (ri (abi-reg-number a (first (abi-results a :int))))
-         (rf (abi-float-reg-number (first (abi-results a :float)))))
+         (rf (and (abi-results a :float) (abi-float-reg-number (first (abi-results a :float))))))
     (declare (ignorable ri rf))
-    `(progn
-       (defun rec-aot-hcall-fp-arg (double v g)
-         "load float (DOUBLE 0) or double (DOUBLE 1) argument V from guest register G's slot (DEFABI)"
-         (declare (type u8 double v) (type u16 g))
-         (let ((hw (case v
-                     ,@(loop for r in (butlast fregs) for i from 0 collect `(,i ,r))
-                     (t ,(car (last fregs))))))
-           (declare (type u8 hw))
-           ,fp-load-form))
+    (if (null fregs)
+        '(progn
+           (defun rec-aot-hcall-fp-arg (double v g)
+             (declare (type u8 double v) (type u16 g) (ignore double v g))
+             nil)
+           (defun rec-aot-hcall-ret-fp (double g)
+             (declare (type u8 double) (type u16 g) (ignore double g))
+             nil))
+        `(progn
+           (defun rec-aot-hcall-fp-arg (double v g)
+             "load float (DOUBLE 0) or double (DOUBLE 1) argument V from guest register G's slot (DEFABI)"
+             (declare (type u8 double v) (type u16 g))
+             (let ((hw (case v
+                         ,@(loop for r in (butlast fregs) for i from 0 collect `(,i ,r))
+                         (t ,(car (last fregs))))))
+               (declare (type u8 hw))
+               ,fp-load-form))
 
-       (defun rec-aot-hcall-ret-fp (double g)
-         "store float (DOUBLE 0) or double (DOUBLE 1) return value into guest register G (DEFABI)"
-         (declare (type u8 double) (type u16 g))
-         (if (= double 1)
-             ,(subst rf :rf fp-store-double-form)
-             ,(subst ri :ri (subst rf :rf fp-ret-single-form)))
-         nil))))
+           (defun rec-aot-hcall-ret-fp (double g)
+             "store float (DOUBLE 0) or double (DOUBLE 1) return value into guest register G (DEFABI)"
+             (declare (type u8 double) (type u16 g))
+             (if (= double 1)
+                 ,(subst rf :rf fp-store-double-form)
+                 ,(subst ri :ri (subst rf :rf fp-ret-single-form)))
+             nil)))))
 
 ;;; ---- shared cold AOT indirect-jump / miss / epilogue stubs -----------------------------------------
 
