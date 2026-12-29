@@ -16,6 +16,9 @@
 #define SPU_GRV_MAX_SPUS  6u
 #define SPU_GRV_MAX_PIPES 512u
 #define SPU_GRV_ARENA_BYTES (1024u * 1024u) /* 1 MiB dynamically allocated SPU kernel arena */
+#define SPU_GRV_MIN_TIMEOUT_MS 500u         /* floor for per-dispatch SPU wait timeout */
+#define SPU_GRV_MAX_TIMEOUT_MS 2000u        /* ceiling for adaptive per-dispatch SPU wait timeout */
+#define SPU_GRV_PROGRESS_SEC   5u           /* wall-clock interval for SPU dispatch progress lines */
 
 struct spu_grv_segment {
 	uint32_t type, ls, size, pad;
@@ -55,6 +58,8 @@ static uint32_t spu_grv_seq;
 static uint32_t spu_grv_gen;
 static uint64_t spu_grv_dispatches;
 static uint64_t spu_grv_ticks;
+static uint64_t spu_grv_max_ticks;
+static uint64_t spu_grv_last_log;
 
 static uint8_t *spu_grv_rt_buf;
 static struct spu_grv_slot *spu_grv_slots;
@@ -112,6 +117,8 @@ int32_t CTIL_N(host_spu_grv_open)(uint32_t *rt_code, uint32_t rt_words, uint32_t
 	spu_grv_gen = 0;
 	spu_grv_dispatches = 0;
 	spu_grv_ticks = 0;
+	spu_grv_max_ticks = 0;
+	spu_grv_last_log = lv2_ticks();
 	memcpy(spu_grv_rt_buf, rt_code, rt_words * 4u);
 
 	spu_grv_seg.type = 1u; /* SYS_SPU_SEGMENT_TYPE_COPY */
@@ -258,7 +265,7 @@ uint32_t CTIL_N(host_spu_grv_dispatch)(uint32_t *b0, uint32_t *b2, uint32_t *b3,
 	uint32_t b0_bytes, b2_off, b2_bytes, b3_bytes;
 	uint32_t b0_ea, b2_ea, b3_ea;
 	uint32_t use_n, i, seq, spins;
-	uint64_t t0;
+	uint64_t t0, t1, dt, min_lim, max_lim, lim;
 	const struct spu_grv_pipe *p;
 
 	if (spu_grv_n == 0 || !b0 || !b2 || !b3 || !meta)
@@ -288,6 +295,13 @@ uint32_t CTIL_N(host_spu_grv_dispatch)(uint32_t *b0, uint32_t *b2, uint32_t *b3,
 		return 0;
 
 	use_n = (multi && (w & 3u) == 0) ? (h < spu_grv_n ? h : spu_grv_n) : 1u;
+	min_lim = (lv2_tick_hz * SPU_GRV_MIN_TIMEOUT_MS) / 1000ull;
+	max_lim = (lv2_tick_hz * SPU_GRV_MAX_TIMEOUT_MS) / 1000ull;
+	lim = spu_grv_max_ticks * 16ull;
+	if (lim < min_lim)
+		lim = min_lim;
+	if (lim > max_lim)
+		lim = max_lim;
 	t0 = lv2_ticks();
 
 	spu_grv_seq++;
@@ -324,29 +338,66 @@ uint32_t CTIL_N(host_spu_grv_dispatch)(uint32_t *b0, uint32_t *b2, uint32_t *b3,
 		spu_grv_slots[i].job[0] = seq;
 	__asm__ __volatile__("sync" : : : "memory");
 
-	/* Wait for every active SPU's completion mark (busy-spin briefly for low-latency frames). */
+	/* Wait for every active SPU's completion mark with a bounded timeout.
+	 * Never call lv2_heartbeat() while stalled so the watchdog remains truthful. */
 	spins = 0;
 	for (;;) {
-		uint32_t done = 1u;
+		uint32_t stuck = use_n;
 		for (i = 0; i < use_n; i++) {
 			if (spu_grv_slots[i].mark[0] != seq) {
-				done = 0;
+				stuck = i;
 				break;
 			}
 		}
-		if (done)
+		if (stuck == use_n)
 			break;
 		if (lv2_stop)
 			return 0;
 		spins++;
-		if (spins > 8192u) {
-			lv2_heartbeat();
+		if (spins > 1024u) {
+			t1 = lv2_ticks();
+			dt = t1 - t0;
+			if ((lim > 0 && dt >= lim) || (lim == 0 && spins > 100000u)) {
+				uint32_t ms = lv2_tick_hz > 0 ? (uint32_t)((dt * 1000ull) / lv2_tick_hz) : 0u;
+				uint32_t lim_ms = lv2_tick_hz > 0 ? (uint32_t)((lim * 1000ull) / lv2_tick_hz) : 0u;
+				lv2_puts(CTIL_NAME ": Cell SPU grv timeout: spu ");
+				spu_grv_put_u32(stuck);
+				lv2_puts(" pipe ");
+				spu_grv_put_u32(handle);
+				lv2_puts(" (");
+				spu_grv_put_u32(w);
+				lv2_puts("x");
+				spu_grv_put_u32(h);
+				lv2_puts(", ");
+				spu_grv_put_u32(ms);
+				lv2_puts(" ms, limit ");
+				spu_grv_put_u32(lim_ms);
+				lv2_puts(" ms); closing SPU group for PPU fallback\n");
+				CTIL_N(host_spu_grv_close)();
+				return 0;
+			}
 			LV2_SC(sys_timer_usleep, 100u);
 		}
 	}
 	__asm__ __volatile__("sync" : : : "memory");
+	t1 = lv2_ticks();
+	dt = t1 - t0;
 	spu_grv_dispatches++;
-	spu_grv_ticks += lv2_ticks() - t0;
+	spu_grv_ticks += dt;
+	if (dt > spu_grv_max_ticks)
+		spu_grv_max_ticks = dt;
+	if (lv2_tick_hz > 0 && (t1 - spu_grv_last_log) >= lv2_tick_hz * SPU_GRV_PROGRESS_SEC) {
+		uint32_t total_ms = (uint32_t)((spu_grv_ticks * 1000ull) / lv2_tick_hz);
+		uint32_t max_ms = (uint32_t)((spu_grv_max_ticks * 1000ull) / lv2_tick_hz);
+		spu_grv_last_log = t1;
+		lv2_puts(CTIL_NAME ": Cell SPU grv progress: ");
+		spu_grv_put_u32((uint32_t)spu_grv_dispatches);
+		lv2_puts(" dispatches, ");
+		spu_grv_put_u32(total_ms);
+		lv2_puts(" ms SPU (max ");
+		spu_grv_put_u32(max_ms);
+		lv2_puts(" ms)\n");
+	}
 	lv2_heartbeat();
 	return 1u;
 }
