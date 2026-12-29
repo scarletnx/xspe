@@ -403,21 +403,40 @@
   0)
 
 (defconstant +vt-cls-cap+ 4096)
+(defconstant +vt-ht+ 4096)
 (defconstant +vt-fn-cap+ 32768)
 (defarray *vt-cls* +vt-cls-cap+)
 (defarray *vt-off* +vt-cls-cap+)
 (defarray *vt-len* +vt-cls-cap+)
+(defarray *vt-next* +vt-cls-cap+)
+(defarray *vt-head* +vt-ht+)
 (defarray *vt-fn* +vt-fn-cap+) ; entity id, bit 31 set for D0 deleting destructor slot
 (defvar *nvt-cls* 0 "registered polymorphic class vtables")
 (defvar *nvt-fn* 0 "allocated vtable function slots")
 (declaim (type (unsigned-byte 32) *nvt-cls* *nvt-fn*))
 
+(defun vt-register (c off len)
+  "register polymorphic class C's vtable slice (OFF, LEN) in *VT-* with O(1) hash index"
+  (declare (type (unsigned-byte 32) c off len))
+  (let ((i *nvt-cls*) (b (logand (wrap 32 (* c 2654435761)) (- +vt-ht+ 1))))
+    (declare (type (unsigned-byte 32) i b))
+    (setf (aref *vt-cls* i) c (aref *vt-off* i) off (aref *vt-len* i) len
+          (aref *vt-next* i) (aref *vt-head* b)
+          (aref *vt-head* b) (+ i 1)
+          *nvt-cls* (+ i 1)
+          *nvt-fn* (+ off len))))
+
 (defun class-vtable-index (c)
-  "1 + index in *VT-CLS* for polymorphic class C, or 0"
+  "1 + index in *VT-CLS* for polymorphic class C, or 0 (O(1))"
   (declare (type (unsigned-byte 32) c))
-  (dotimes (i *nvt-cls*)
-    (when (= (aref *vt-cls* i) c)
-      (return-from class-vtable-index (+ i 1))))
+  (let ((cur (aref *vt-head* (logand (wrap 32 (* c 2654435761)) (- +vt-ht+ 1)))))
+    (declare (type (unsigned-byte 32) cur))
+    (loop while (/= cur 0)
+          do (let ((i (- cur 1)))
+               (declare (type (unsigned-byte 32) i))
+               (when (= (aref *vt-cls* i) c)
+                 (return-from class-vtable-index cur))
+               (setq cur (aref *vt-next* i)))))
   0)
 
 (defconstant +ut-cap+ 4096)
@@ -457,7 +476,8 @@
 (defun scopes-reset ()
   (when (/= *scopes-dirty* 0)
     (dotimes (i +n2-cap+) (setf (aref *n2-scope* i) 0))
-    (dotimes (i +conv-ht+) (setf (aref *conv-head* i) 0)))
+    (dotimes (i +conv-ht+) (setf (aref *conv-head* i) 0))
+    (dotimes (i +vt-ht+) (setf (aref *vt-head* i) 0)))
   (setq *scopes-dirty* 1 *nsc2* 0 *n2-used* 0 *nud* 0 *nents* 0 *vis* #xFFFFFFFF
         *n2-undo-n* 0 *ephem-depth* 0 *ephem-tainted* 0 *ephem-sc0* 0 *nxb* 0 *nconv* 0 *nabitag* 0
         *nvt-cls* 0 *nvt-fn* 0 *nut-par* 0)

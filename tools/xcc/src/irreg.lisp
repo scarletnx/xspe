@@ -25,7 +25,7 @@
 (in-package :xcc)
 
 (defconstant +pre-cap+ (+ +calls-cap+ 1))
-(defconstant +ri-cap+ (cap "ranges" 4194304) "the live ranges of a function's object registers, with room to grow")
+(defconstant +ri-cap+ (cap "ranges" 262144) "the live ranges of a function's object registers, with room to grow")
 (defconstant +fregs-cap+ (+ +funcs-cap+ 2))
 (defconstant +kfirst-cap+ (* (+ +funcs-cap+ 1) (+ +nobj+ 1)))
 (defconstant +cs-slot+ (- +r-cs+ +r-obj+) "the first callee-saved register's place among the object registers")

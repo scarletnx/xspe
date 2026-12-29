@@ -1095,11 +1095,7 @@
               (when (and (< (+ j 1) len) (/= (logand (aref *vt-fn* (+ off j 1)) #x80000000) 0))
                 (setf (aref *vt-fn* (+ off j 1)) (logior dt #x80000000))))
             (return)))))
-    (setf (aref *vt-cls* *nvt-cls*) e
-          (aref *vt-off* *nvt-cls*) off
-          (aref *vt-len* *nvt-cls*) len
-          *nvt-cls* (+ *nvt-cls* 1)
-          *nvt-fn* (+ off len))
+    (vt-register e off len)
     ;; update +CF-ABSTRACT+ from final vtable slots
     (let ((has-pure 0))
       (declare (type (unsigned-byte 32) has-pure))
@@ -1224,7 +1220,7 @@
                        (scope-add s f 0)))
                   (when (/= f 0)
                     (when (/= *last-nxq* 0)
-                      (setf (aref *nxq-fn* (- *last-nxq* 1)) f)
+                      (nxq-bind-fn (- *last-nxq* 1) f)
                       (setq *last-nxq* 0))
                     (when (/= (logand flags +ds-virtual+) 0)
                       (set-eflag f +ef-virtual+)
@@ -1266,7 +1262,7 @@
                     (when (/= (logand flags (logior +ds-constexpr+ +ds-consteval+)) 0) (set-eflag f +ef-constexpr+))
                     (scope-add s f 0)
                     (when (/= *last-nxq* 0)
-                      (setf (aref *nxq-fn* (- *last-nxq* 1)) f)
+                      (nxq-bind-fn (- *last-nxq* 1) f)
                       (setq *last-nxq* 0))
                     (conv-add class f)
                     (when (/= body 0) (define-function f params body name))))))
@@ -1331,7 +1327,7 @@
          (set-cflag class +cf-user-ctor+)))
     (when (= *bad* 0)
       (when (and (/= f 0) (/= *last-nxq* 0))
-        (setf (aref *nxq-fn* (- *last-nxq* 1)) f)
+        (nxq-bind-fn (- *last-nxq* 1) f)
         (setq *last-nxq* 0))
       (when (/= (logand flags +ds-explicit+) 0)
         (when qualified (fail +r-spec+ d))

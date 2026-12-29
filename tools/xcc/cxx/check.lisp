@@ -205,6 +205,8 @@
         *in-op-rewrite* 0 *nnxq* 0 *last-nxq* 0 *cfail* 0 *lam-pos* 0
         *ce-sp* 0 *ce-asp* 0 *ce-base* 0 *ce-flow* 0 *ce-steps* 0 *ce-ret* 0)
   (dotimes (k +lam-cache+) (setf (aref *lam-node* k) 0 (aref *lam-cls* k) 0 (aref *lam-capx* k) 0))
+  (dotimes (k +fr-ht+) (setf (aref *fr-head* k) 0))
+  (dotimes (k +nxq-ht+) (setf (aref *nxq-cls-head* k) 0 (aref *nxq-fn-head* k) 0))
   (types-reset)
   (scopes-reset)
   (templates-reset)

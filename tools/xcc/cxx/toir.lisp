@@ -2540,7 +2540,7 @@
     (when (> (+ at 4 all) xcc::+sigs-cap+) (return-from cx-ft-sig 1))
     (when (> all xcc::+host-maxarg+) (return-from cx-ft-sig 2))
     (when (= rc 0) (return-from cx-ft-sig 3))
-    ;; when >8 args prevent using +r-res+ (r8) for a 1..8B scalar-register aggregate return,
+    ;; when >8 args prevent using the result register for a 1..8B scalar-register aggregate return,
     ;; lower the return through r0 ('i'/'f'/'d') and store it to dslot after the call
     (let ((sig-rc (cond ((= sret-arg 1) 118)
                         ((and (= export 0) (> all 8) (or (= rc 49) (= rc 50) (= rc 52) (= rc 56))) 105)

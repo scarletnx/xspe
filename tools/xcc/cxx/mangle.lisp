@@ -216,14 +216,15 @@
                (setq i (+ i 1) j (- j 1))))))
 
 (defun mg-find-spec (e)
-  "specialization index + 1 if E is a function template instance, else 0"
+  "specialization index + 1 if E is a function template instance, else 0 (O(1))"
   (declare (type (unsigned-byte 32) e))
-  (when (eflag e +ef-instance+)
-    (dotimes (i *nsp*)
-      (let ((tmpl (aref *sp-tmpl* i)))
+  (let ((sp1 (aref *en-spec* e)))
+    (declare (type (unsigned-byte 32) sp1))
+    (when (/= sp1 0)
+      (let ((tmpl (aref *sp-tmpl* (- sp1 1))))
         (declare (type (unsigned-byte 32) tmpl))
-        (when (and (/= tmpl 0) (= (ek tmpl) +e-ftmpl+) (= (aref *sp-ent* i) e))
-          (return-from mg-find-spec (+ i 1))))))
+        (when (and (/= tmpl 0) (= (ek tmpl) +e-ftmpl+))
+          (return-from mg-find-spec sp1)))))
   0)
 
 (defun mg-is-ctor (e)
@@ -1246,12 +1247,6 @@
         (declare (type (unsigned-byte 32) tmpl))
         (when (and (/= tmpl 0) (/= (ek tmpl) +e-atmpl+))
           (return-from mng-find-spec sp1)))))
-  (when (not (eflag e +ef-instance+)) (return-from mng-find-spec 0))
-  (dotimes (i *nsp*)
-    (let ((tmpl (aref *sp-tmpl* i)))
-      (declare (type (unsigned-byte 32) tmpl))
-      (when (and (/= tmpl 0) (/= (ek tmpl) +e-atmpl+) (= (aref *sp-ent* i) e))
-        (return-from mng-find-spec (+ i 1)))))
   0)
 
 (defun mng-is-plain-char-p (ty)

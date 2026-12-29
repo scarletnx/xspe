@@ -2619,16 +2619,30 @@
       ok)))
 
 (defconstant +nxq-cap+ 32768 "deferred class-member noexcept(expr) checks")
+(defconstant +nxq-ht+ 4096 "hash buckets for O(1) per-class and per-function deferred noexcept lookup")
 (defarray *nxq-class* +nxq-cap+)
 (defarray *nxq-node* +nxq-cap+)
 (defarray *nxq-scope* +nxq-cap+)
 (defarray *nxq-tscope* +nxq-cap+)
 (defarray *nxq-fn* +nxq-cap+)
 (defarray *nxq-inst* +nxq-cap+)         ; the *INSTANCE* of a member of a class specialization, else 0
+(defarray *nxq-cls-next* +nxq-cap+)
+(defarray *nxq-fn-next* +nxq-cap+)
+(defarray *nxq-cls-head* +nxq-ht+)
+(defarray *nxq-fn-head* +nxq-ht+)
 (defarray8 *nxq-in* +nxq-cap+)
 (defvar *nnxq* 0)
 (defvar *last-nxq* 0)
 (declaim (type (unsigned-byte 32) *nnxq* *last-nxq*))
+
+(defun nxq-bind-fn (idx f)
+  "associate queued noexcept entry IDX with function entity F and link into *NXQ-FN-HEAD*"
+  (declare (type (unsigned-byte 32) idx f))
+  (let ((b (logand (wrap 32 (* f 2654435761)) (- +nxq-ht+ 1))))
+    (declare (type (unsigned-byte 32) b))
+    (setf (aref *nxq-fn* idx) f
+          (aref *nxq-fn-next* idx) (aref *nxq-fn-head* b)
+          (aref *nxq-fn-head* b) (+ idx 1))))
 
 (defun with-fn-flag (ty flag)
   "the function type TY with additional +FN-...+ FLAG"
@@ -2642,11 +2656,15 @@
   (declare (type (unsigned-byte 32) cls c sc ts in))
   (if (>= *nnxq* +nxq-cap+)
       (fail +r-full+ c)
-      (progn
-        (setf (aref *nxq-class* *nnxq*) cls (aref *nxq-node* *nnxq*) c
-              (aref *nxq-scope* *nnxq*) sc (aref *nxq-tscope* *nnxq*) ts
-              (aref *nxq-fn* *nnxq*) 0 (aref *nxq-in* *nnxq*) in (aref *nxq-inst* *nnxq*) *instance*)
-        (setq *nnxq* (+ *nnxq* 1) *last-nxq* *nnxq*))))
+      (let ((i *nnxq*) (b (logand (wrap 32 (* cls 2654435761)) (- +nxq-ht+ 1))))
+        (declare (type (unsigned-byte 32) i b))
+        (setf (aref *nxq-class* i) cls (aref *nxq-node* i) c
+              (aref *nxq-scope* i) sc (aref *nxq-tscope* i) ts
+              (aref *nxq-fn* i) 0 (aref *nxq-in* i) in (aref *nxq-inst* i) *instance*
+              (aref *nxq-cls-next* i) (aref *nxq-cls-head* b)
+              (aref *nxq-cls-head* b) (+ i 1)
+              (aref *nxq-fn-next* i) 0)
+        (setq *nnxq* (+ i 1) *last-nxq* *nnxq*))))
 
 (defun check-queued-noexcept (i)
   "check the queued noexcept(expr) specifier I and set the flag of its function"
@@ -2676,24 +2694,33 @@
         0))))
 
 (defun check-deferred-noexcept (e)
-  "check deferred noexcept(expr) specifiers on members of class E now that E is complete; those of a
-   specialization's members wait for FORCE-NOEXCEPT, but for a destructor's or a virtual function's"
+  "check deferred noexcept(expr) specifiers on members of class E now that E is complete (O(1))"
   (declare (type (unsigned-byte 32) e))
-  (dotimes (i *nnxq*)
-    (when (and (= *bad* 0) (= (aref *nxq-class* i) e))
-      (let ((fn (aref *nxq-fn* i)))
-        (declare (type (unsigned-byte 32) fn))
-        (cond ((or (= (aref *nxq-inst* i) 0) (and (/= fn 0) (or (eflag fn +ef-virtual+) (eflag fn +ef-dtor+))))
-               (check-queued-noexcept i))
-              ;; a member that its requires-clause removed has no noexcept
-              ((= fn 0) (setf (aref *nxq-class* i) 0)))))))
+  (let ((cur (aref *nxq-cls-head* (logand (wrap 32 (* e 2654435761)) (- +nxq-ht+ 1)))))
+    (declare (type (unsigned-byte 32) cur))
+    (loop while (and (/= cur 0) (= *bad* 0))
+          do (let ((i (- cur 1)))
+               (declare (type (unsigned-byte 32) i))
+               (when (= (aref *nxq-class* i) e)
+                 (let ((fn (aref *nxq-fn* i)))
+                   (declare (type (unsigned-byte 32) fn))
+                   (cond ((or (= (aref *nxq-inst* i) 0) (and (/= fn 0) (or (eflag fn +ef-virtual+) (eflag fn +ef-dtor+))))
+                          (check-queued-noexcept i))
+                         ;; a member that its requires-clause removed has no noexcept
+                         ((= fn 0) (setf (aref *nxq-class* i) 0)))))
+               (setq cur (aref *nxq-cls-next* i))))))
 
 (defun force-noexcept (fn)
-  "the function FN's noexcept is needed: check its queued specifier, if it has one"
+  "the function FN's noexcept is needed: check its queued specifier, if it has one (O(1))"
   (declare (type (unsigned-byte 32) fn))
-  (dotimes (i *nnxq*)
-    (when (and (= *bad* 0) (= (aref *nxq-fn* i) fn) (/= (aref *nxq-class* i) 0))
-      (check-queued-noexcept i))))
+  (let ((cur (aref *nxq-fn-head* (logand (wrap 32 (* fn 2654435761)) (- +nxq-ht+ 1)))))
+    (declare (type (unsigned-byte 32) cur))
+    (loop while (and (/= cur 0) (= *bad* 0))
+          do (let ((i (- cur 1)))
+               (declare (type (unsigned-byte 32) i))
+               (when (and (= (aref *nxq-fn* i) fn) (/= (aref *nxq-class* i) 0))
+                 (check-queued-noexcept i))
+               (setq cur (aref *nxq-fn-next* i))))))
 
 (defun declare-function (name sym ty flags params n &optional (is-del 0))
   "declare the function NAME of type TY -> its entity (or 0 when superseded by an earlier constrained overload)"
@@ -2799,7 +2826,7 @@
         (when (and (/= *c-linkage* 0) (/= f 0) (not (eflag f +ef-cname+))) (fail-name +r-linkage+ n sym))
         (when (/= f 0)
           (when (/= *last-nxq* 0)
-            (setf (aref *nxq-fn* (- *last-nxq* 1)) f)
+            (nxq-bind-fn (- *last-nxq* 1) f)
             (setq *last-nxq* 0))
           (when (/= (logand flags +ds-virtual+) 0)
             (set-eflag f +ef-virtual+)
