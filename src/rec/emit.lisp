@@ -280,14 +280,19 @@
 
 (defconstant +no-reg+ 255)
 (defconstant +rec-max-insns+ 64)
+(defconstant +rec-insn-tcolds+ 3
+  "the most stubs that an instruction leaves in the cold end: its seeds' test, its trap conditions', a store's code watch")
+(defconstant +rec-tcold-max+ (* +rec-insn-tcolds+ +rec-max-insns+)
+  "the cold end's table: a block of floats that all leave must find a place for each, or the interpreter stands in line")
+(defconstant +rec-tcold-bytes+ 512 "the room kept for one of them that calls the interpreter")
 
 (declaim (type u8 *rec-chain* *rec-cell-per-inst* *rec-link-ways* *rec-space-cold-on* *rec-tcold-on*)
          (type u32 *rec-cell-now* *rec-scold-n* *rec-tcold-n* *rec-fp-chain-word* *rec-fp-cur-word*)
-         (type (simple-array u32 (64)) *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
+         (type (simple-array u32 (#.+rec-tcold-max+)) *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
                *rec-tcold-vdirty* *rec-tcold-post-vdirty* *rec-tcold-pre-fp* *rec-tcold-post-fp*)
-         (type (simple-array u64 (64)) *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-step* *rec-tcold-dirty*
+         (type (simple-array u64 (#.+rec-tcold-max+)) *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-step* *rec-tcold-dirty*
                *rec-tcold-post-dirty*)
-         (type (simple-array u8 (64)) *rec-tcold-kind*))
+         (type (simple-array u8 (#.+rec-tcold-max+)) *rec-tcold-kind*))
 (defconstant +rec-fp-reset+ #xFFFFFFFF "host reset FP control mode (no non-reset chain mode active)")
 (define-tls *rec-fp-chain-word* *rec-fp-cur-word* *rec-tcold-n* *rec-tcold-on*
             *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
@@ -304,21 +309,21 @@
 (defparameter *rec-tcold-on* 1
   "1: defer trap fallback stubs to the block's cold end (after exit, before pool); 0 in the thread that writes one")
 (defparameter *rec-tcold-n* 0 "pending cold trap stubs for the current block")
-(defparameter *rec-tcold-jmp* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *rec-tcold-ret* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *rec-tcold-idx* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *rec-tcold-nbefore* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *rec-tcold-vdirty* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *rec-tcold-post-vdirty* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *rec-tcold-pre-fp* (make-array 64 :element-type '(unsigned-byte 32) :initial-element +rec-fp-reset+))
-(defparameter *rec-tcold-post-fp* (make-array 64 :element-type '(unsigned-byte 32) :initial-element +rec-fp-reset+))
-(defparameter *rec-tcold-pc* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *rec-tcold-insn* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *rec-tcold-step* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+(defparameter *rec-tcold-jmp* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-ret* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-idx* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-nbefore* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-vdirty* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-post-vdirty* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-pre-fp* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element +rec-fp-reset+))
+(defparameter *rec-tcold-post-fp* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element +rec-fp-reset+))
+(defparameter *rec-tcold-pc* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tcold-insn* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tcold-step* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 64) :initial-element 0)
   "the entry of the guest's own interpreter for that instruction")
-(defparameter *rec-tcold-dirty* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *rec-tcold-post-dirty* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *rec-tcold-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *rec-tcold-dirty* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tcold-post-dirty* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tcold-kind* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 8) :initial-element 0))
 (declaim (notinline rec-space-flush-cold))
 (defun rec-space-flush-cold () (setq *rec-scold-n* 0) nil)
 (declaim (type (signed-byte 32) *rec-chain-guard* *rec-link-ctx-off*))
@@ -2536,6 +2541,7 @@
     (defun rec-vslot-flush-range (off bytes) (declare (type u32 off bytes) (ignore off bytes)) nil)
     (defun rec-vdirty-read-first () 0)
     (defun rec-vtemps-fit-p (n) (declare (type u8 n)) (= n 0))
+    (defmacro with-rec-valiases-away (form) (declare (ignore form)) nil)
     (defun rec-fp-mode-load (word) (declare (type u32 word) (ignore word)) nil)
     (defun rec-vtrap-check (r) (declare (type u8 r) (ignore r)) 0)
     (defun rec-pool-flush () nil)))

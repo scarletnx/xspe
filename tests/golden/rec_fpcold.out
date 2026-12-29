@@ -1,8 +1,9 @@
-fadd: 10584 runs, 273 exact zeros, 514 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
-fmul: 10584 runs, 636 exact zeros, 200 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
-fadds: 10584 runs, 160 exact zeros, 476 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
-fmuls: 10584 runs, 516 exact zeros, 178 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
-fnmsubs: 249048 runs, 2569 exact zeros, 7043 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
-frsp: 648 runs, 24 exact zeros, 22 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
-fcfid: 648 runs, 45 exact zeros, 51 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fadd: 10585 runs, 273 exact zeros, 514 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fmul: 10585 runs, 636 exact zeros, 200 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fadds: 10585 runs, 160 exact zeros, 476 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fmuls: 10585 runs, 516 exact zeros, 178 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fnmsubs: 249049 runs, 2569 exact zeros, 7043 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+frsp: 649 runs, 24 exact zeros, 22 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fcfid: 649 runs, 45 exact zeros, 51 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+vmaddfp: 6750 runs, 0 wrong, interpreted 0
 ok

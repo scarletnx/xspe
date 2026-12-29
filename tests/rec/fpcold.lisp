@@ -5,8 +5,11 @@
 ;;;; exact zeros (src/core/fmode.lisp, FP-ZERO-WRITES; src/rec/gen.lisp, GEN-COLD-EMITTER) or calls the interpreter. An
 ;;;; hle build computes no flags and has neither. Each instruction, plain and in its record form, runs over every
 ;;;; combination of values of all kinds and over FPSCRs that a plan's seeds hold and do not hold, in a block of its own and
-;;;; in a loop over memory whose registers are written before and after it. Exact zeros take no step of the
+;;;; in a loop over memory whose registers are written before and after it; a block as long as they get, all of the one
+;;;; float, runs over zeros, where each has its place in the cold end. Exact zeros take no step of the
 ;;;; interpreter where their case has a plan, and no more does an ordinary result that is exact or comes after an inexact one.
+;;;; A vector float's plan for what the first one leaves takes most of the host's vector registers: it runs in a block whose
+;;;; registers are all aliases.
 
 (in-package :rec)
 
@@ -156,11 +159,79 @@
             (when (and (>= cases 2) (> steps left)) (fc-wrong name 6 steps left c fpscr))))))
     nil))
 
+(defun fc-long-check (name index cases)
+  "the loaded block of nothing but the one float, on zeros: a zero each time, and no step of the interpreter"
+  (declare (type string name) (type u32 index) (type u8 cases))
+  (fc-init *fc-a* 0 0 0 0)
+  (fc-init *fc-b* 0 0 0 0)
+  (let* ((s0 (aref *rec-interp-counts* index)) (na (ppu-run *fc-a* +none+ 1000)) (nb (rec-run *fc-b* +none+ 1000))
+         (steps (- (aref *rec-interp-counts* index) s0)))
+    (declare (type u32 na nb) (type u64 s0 steps))
+    (setf (aref *fc-n* 0) (wrap 64 (+ (aref *fc-n* 0) 1)))
+    (unless (and (= na nb) (fc-same-p *fc-a* *fc-b*)) (fc-wrong name 3 0 0 0 0))
+    (when (and (>= cases 2) (> steps 0)) (fc-wrong name 6 steps 0 0 0)))
+  nil)
+
+(fc-table *fv-values* u32
+  0 #x80000000 #x3F800000 #xBF800000 #x3FC00000 #x3DCCCCCD 1 #x807FFFFF #x00800000 #x7F7FFFFF #xFF7FFFFF #x7F800000 #xFF800000
+  #x7FC00123 #xFF812345)
+
+(defun fv-vector (i)
+  "four of the values, from the I-th on"
+  (declare (type u32 i))
+  (let ((v 0) (n (length *fv-values*)))
+    (declare (type (unsigned-byte 128) v))
+    (dotimes (l 4) (setq v (logior (ldb (byte 128 0) (ash v 32)) (aref *fv-values* (mod (+ i (* l l)) n)))))
+    v))
+
+(defun fv-init (cpu vscr i j k)
+  (declare (type ppu cpu) (type u32 vscr i j k))
+  (fc-init cpu 0 0 0 0)
+  (dotimes (r 32) (setf (aref (ppu-vr cpu) r) 0))
+  (setf (ppu-vscr cpu) vscr (aref (ppu-vr cpu) 1) (fv-vector i) (aref (ppu-vr cpu) 2) (fv-vector j) (aref (ppu-vr cpu) 3) (fv-vector k))
+  nil)
+
+(defun fv-check (index whole)
+  "the loaded block of vmaddfps from every three values, both ways, in both of the VSCR's modes; WHOLE: the plans of the
+   flushing one leave nothing to the interpreter"
+  (declare (type u32 index) (type u8 whole))
+  (let ((n (length *fv-values*)) (runs 0) (wrong 0) (steps 0))
+    (declare (type u64 runs wrong steps))
+    (dotimes (nj 2)
+      (dotimes (i n)
+        (dotimes (j n)
+          (dotimes (k n)
+            (let ((vscr (* nj #x10000)))
+              (declare (type u32 vscr))
+              (fv-init *fc-a* vscr i j k)
+              (fv-init *fc-b* vscr i j k)
+              (let* ((s0 (aref *rec-interp-counts* index))
+                     (na (ppu-run *fc-a* +none+ 1000)) (nb (rec-run *fc-b* +none+ 1000)) (same (fc-same-p *fc-a* *fc-b*)))
+                (declare (type u32 na nb) (type u64 s0))
+                (dotimes (r 32) (unless (= (aref (ppu-vr *fc-a*) r) (aref (ppu-vr *fc-b*) r)) (setq same nil)))
+                (setq runs (+ runs 1))
+                (unless (and same (= na nb)) (setq wrong (+ wrong 1)))
+                (when (= nj 1) (setq steps (wrap 64 (+ steps (- (aref *rec-interp-counts* index) s0)))))))))))
+    (host-write-string "vmaddfp: ") (host-write-udec runs) (host-write-string " runs, ") (host-write-udec wrong)
+    (host-write-string " wrong, interpreted ") (host-write-udec (if (= whole 1) steps 0))
+    (host-newline)
+    (wrap 64 (+ wrong (if (= whole 1) steps 0)))))
+
 (defmacro fc-load (&rest program)
   (let ((words (append (ppu-assemble program +org+) '(0))))
     `(progn
        (rec-reset)
        ,@(loop for w in words for i from 0 collect `(mem-write 32 ,(+ +org+ (* 4 i)) ,w)))))
+
+(defmacro fv-all ()
+  "a block of vmaddfps whose registers are each read and written more than once -> what was wrong"
+  (let ((n 12))
+    `(progn
+       (fc-load ,@(loop for i below n collect `(vmaddfp ,(+ 4 i) ,(+ 1 (mod i 3)) ,(+ 1 (mod (+ i 1) 3)) ,(+ 1 (mod (+ i 2) 3))))
+                ,@(loop for i below n collect `(vmaddfp ,(+ 4 i) ,(+ 4 i) ,(+ 4 (mod (+ i 1) n)) ,(+ 1 (mod i 3)))))
+       (host-write-string ,(format nil "plans: vmaddfp's leave ~:[something~;nothing~]" (isel::fpcold-whole-p 'isa.ppc::vmaddfp)))
+       (host-newline)
+       (fv-check ,(insn-index (find-insn 'isa.ppc::ppu 'isa.ppc::vmaddfp)) ,(if (isel::fpcold-whole-p 'isa.ppc::vmaddfp) 1 0)))))
 
 (defmacro fc-all ()
   `(progn
@@ -179,6 +250,8 @@
                         (fc-load top (lfd 1 0 5) (lfd 2 8 5) (addi 5 5 16) (,insn 4 ,@args) (mffs 5) (stfd 4 0 6) (stfd 5 8 6)
                                  (addi 6 6 16) (bdnz top))
                         (dotimes (s (length *fc-fpscrs*)) (fc-loop-check ,name ,index ,cases (aref *fc-fpscrs* s)))
+                        (fc-load ,@(loop repeat (- +rec-max-insns+ 1) collect `(,insn 4 ,@args)))
+                        (fc-long-check ,name ,index ,cases)
                         (host-write-string ,(format nil "~A: " name))
                         (host-write-udec (aref *fc-n* 0)) (host-write-string " runs, ")
                         (host-write-udec (aref *fc-n* 1)) (host-write-string " exact zeros, ")
@@ -197,6 +270,7 @@
   (let ((wrong 0))
     (declare (type u64 wrong))
     (fc-all)
+    (setq wrong (wrap 64 (+ wrong (fv-all))))
     (host-write-string (if (= wrong 0) "ok" "FAIL"))
     (host-newline)
     (if (= wrong 0) 0 1)))
