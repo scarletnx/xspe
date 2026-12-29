@@ -623,7 +623,92 @@
             (r7p-nwords p) 8))
     (r700grv-scan-resources p)
     (chk "scan-tex-vtx-vbuf" (r7p-vbuf-mask p) 8)
-    (chk "scan-tex-vtx-nonvtx" r700grv:*r7g-vbuf-nonvtx* 8))
+    (chk "scan-tex-vtx-nonvtx" r700grv:*r7g-vbuf-nonvtx* 8)
+
+    ;; 14. Compacted EXPORT_PIXEL PIX0..7 remapping through CB_SHADER_MASK (sparse MRT slots)
+    (r700grv-reset-prog p 1)
+    (setf (r7p-cb-mask p) #x00F0F0FF ; enabled MRTs: 0, 1, 3, 5 (gaps at 2 and 4)
+          (r7p-nps-in p) 1
+          (aref (r7p-ps-cntl p) 0) 0)
+    (let ((w (r7p-words p)))
+      ;; q0: EXPORT_DONE PIX0 burst_count=3 (4 compacted exports R0..R3 -> MRT 0, 1, 3, 5)
+      (multiple-value-bind (w0 w1)
+          (r700-enc-export 0 0 0 :burst-count 3 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 0 w0 w1))
+      (setf (r7p-nwords p) 2))
+    (chk "cbm-sparse-xl" (r700grv-translate p) 1)
+    (let ((f r700grv:*r700grv-iface*))
+      (chk "cbm-sparse-nout" r700grv::*r7g-out-count* 4)
+      (chk "cbm-sparse-used" (core:sif-out-used f) #xF)
+      (chk "cbm-sparse-rt0" (aref (core:sif-out-index f) 0) 0)
+      (chk "cbm-sparse-rt1" (aref (core:sif-out-index f) 1) 1)
+      (chk "cbm-sparse-rt3" (aref (core:sif-out-index f) 2) 3)
+      (chk "cbm-sparse-rt5" (aref (core:sif-out-index f) 3) 5))
+    ;; Single high MRT (slot 5 only): PIX0 -> MRT 5
+    (r700grv-reset-prog p 1)
+    (setf (r7p-cb-mask p) #x00F00000
+          (r7p-nps-in p) 1
+          (aref (r7p-ps-cntl p) 0) 0)
+    (let ((w (r7p-words p)))
+      (multiple-value-bind (w0 w1)
+          (r700-enc-export 0 0 0 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 0 w0 w1))
+      (setf (r7p-nwords p) 2))
+    (chk "cbm-single5-xl" (r700grv-translate p) 1)
+    (chk "cbm-single5-rt" (aref (core:sif-out-index r700grv:*r700grv-iface*) 0) 5)
+
+    ;; 15. SAMPLE_C_L (25) non-array 2D reads Dref from Z and explicit LOD from W [R700ISA]
+    (r700grv-reset-prog p 1)
+    (setf (r7p-nps-in p) 1
+          (aref (r7p-ps-cntl p) 0) 0
+          (aref (r7p-tex-dim p) 0) 1) ; 2D non-array
+    (let ((w (r7p-words p)))
+      (multiple-value-bind (w0 w1) (r700-enc-cf 2 'cf_inst_tex :count 0)
+        (put-qword w 0 w0 w1))
+      (multiple-value-bind (w0 w1)
+          (r700-enc-export 0 0 1 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 1 w0 w1))
+      ;; q2..3: TEX_INST_SAMPLE_C_L(25) unit 0: src=(R0.x, R0.y, R0.z=Dref, R0.w=LOD) -> R1
+      (setf (aref w 4) (r700-word tex_word0 :tex_inst 25 :resource_id 0 :src_gpr 0)
+            (aref w 5) (r700-word tex_word1 :dst_gpr 1 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                  :coord_type_x 1 :coord_type_y 1 :coord_type_z 1 :coord_type_w 1)
+            (aref w 6) (r700-word tex_word2 :sampler_id 0 :src_sel_x 0 :src_sel_y 1 :src_sel_z 2 :src_sel_w 3)
+            (aref w 7) 0
+            (r7p-nwords p) 8))
+    (chk "sample-cl-xl" (r700grv-translate p) 1)
+    ;; Sample node operand 2 (Dref) and operand 4 (LOD) must be distinct (R0.z /= R0.w)
+    (let* ((r1x (aref r700grv::*r7g-gpr* 4))
+           (snode (core:grv-arg-of r1x 0))
+           (dref-id (core:grv-arg-of snode 2))
+           (lod-id (core:grv-arg-of snode 4)))
+      (chk "sample-cl-dref-is-z" dref-id (aref r700grv::*r7g-gpr* 2))
+      (chk "sample-cl-lod-is-w" lod-id (aref r700grv::*r7g-gpr* 3))
+      (chk-true "sample-cl-distinct" (/= dref-id lod-id)))
+    (let ((nw (compile-to-spv (gfx-code shade-stage fragment))))
+      (chk-true "sample-cl-spv-ok" (> nw 20))
+      (chk "sample-cl-spv-why" isel::*grvspv-why* 0))
+
+    ;; 16. FRONT_FACE_ENA with FRONT_FACE_ALL_BITS=0 (float) vs FRONT_FACE_ALL_BITS=1 (integer 1/0)
+    (r700grv-reset-prog p 1)
+    (setf (r7p-nps-in p) 0
+          (r7p-ps-in1 p) #x00000100) ; FRONT_FACE_ENA=1, CHAN=0, ALL_BITS=0, ADDR=0
+    (let ((w (r7p-words p)))
+      (multiple-value-bind (w0 w1)
+          (r700-enc-export 0 0 0 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 0 w0 w1))
+      (setf (r7p-nwords p) 2))
+    (chk "ff-float-xl" (r700grv-translate p) 1)
+    (chk "ff-float-kind" (aref core:*grv-kind* (aref r700grv::*r7g-gpr* 0)) (core:grv-kind "input"))
+    (r700grv-reset-prog p 1)
+    (setf (r7p-nps-in p) 0
+          (r7p-ps-in1 p) #x00000900) ; FRONT_FACE_ENA=1, CHAN=0, ALL_BITS=1, ADDR=0
+    (let ((w (r7p-words p)))
+      (multiple-value-bind (w0 w1)
+          (r700-enc-export 0 0 0 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 0 w0 w1))
+      (setf (r7p-nwords p) 2))
+    (chk "ff-int-xl" (r700grv-translate p) 1)
+    (chk "ff-int-kind" (aref core:*grv-kind* (aref r700grv::*r7g-gpr* 0)) (core:grv-kind "select")))
 
   (format t "wiiu_r700grv: ~D failures~%" *fail*))
 

@@ -1344,7 +1344,9 @@
                                        (t cw)))
                         (scx (if (/= is-ld 0) (grv "fadd" (grv "u2f" cx) (r7g-c #x3F000000)) cx))
                         (scy (if (/= is-ld 0) (grv "fadd" (grv "u2f" cy) (r7g-c #x3F000000)) cy))
-                        (scz (cond ((and (/= shadow 0) (= sdim (gfx-code shade-dim dim-2d)) (= aflag 0)) cw)
+                        (scz (cond ((and (/= shadow 0) (= sdim (gfx-code shade-dim dim-2d)) (= aflag 0)
+                                         (/= ti 25) (/= ti 26))
+                                    cw)
                                    ((/= is-ld 0) (grv "u2f" cz))
                                    (t cz)))
                         (scw (cond ((/= shadow 0) cw)
@@ -1402,6 +1404,17 @@
           (if (< sem 32) sem (logand param-idx 31)))
         (logand param-idx 31))))
 
+(defun r7g-cb-mask-rt (cbm idx)
+  "Map compacted R700 PIX export index IDX (0..7) to the IDX-th enabled MRT slot in CB_SHADER_MASK CBM [R700ISA][DECAF]."
+  (declare (type u32 cbm idx))
+  (let ((seen 0))
+    (declare (type u32 seen))
+    (dotimes (rt 8)
+      (when (/= (logand (ash cbm (* -4 rt)) #xF) 0)
+        (when (= seen idx) (return-from r7g-cb-mask-rt rt))
+        (setq seen (+ seen 1)))))
+  idx)
+
 (defun r7g-lift-export (p w0 w1)
   "Lift R700 CF_INST_EXPORT / CF_INST_EXPORT_DONE ([R700ISA] 3.7, 10.1)."
   (declare (type r700-prog p) (type u32 w0 w1))
@@ -1440,9 +1453,10 @@
                (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
                (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
                (when (/= sw 7) (r7g-emit-output sl 3 (chan-val sw)))))
-            ((and (= *r7g-stage* 1) (= etype 0) (< idx 8)) ; PS PIX0..7 -> shade-slot color
-             (let ((sl (r7g-alloc-output (gfx-code shade-slot color) (logand idx #xFF))))
-               (declare (type u32 sl))
+            ((and (= *r7g-stage* 1) (= etype 0) (< idx 8)) ; PS PIX0..7 -> shade-slot color (remapped via CB_SHADER_MASK)
+             (let* ((rt (r7g-cb-mask-rt (r7p-cb-mask p) idx))
+                    (sl (r7g-alloc-output (gfx-code shade-slot color) (logand rt #xFF))))
+               (declare (type u32 rt sl))
                (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx)))
                (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
                (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
@@ -2011,10 +2025,14 @@
         (when (/= (logand (ash in1 -8) 1) 0) ; FRONT_FACE_ENA
           (let* ((fa (logand (ash in1 -12) #x1F))
                  (fc (logand (ash in1 -9) 3))
+                 (all-bits (/= (logand (ash in1 -11) 1) 0))
                  (sl (r7g-alloc-input (gfx-code shade-slot front-facing) 0 0))
-                 (ff (r7g-input-node sl 0)))
-            (declare (type u32 fa fc sl ff))
-            (setf (aref *r7g-gpr* (+ (* fa 4) fc)) ff)))))
+                 (ff (r7g-input-node sl 0))
+                 (val (if all-bits
+                          (grv "select" (grv "flt" (r7g-c 0) ff) (r7g-c 1) (r7g-c 0))
+                          ff)))
+            (declare (type u32 fa fc sl ff val) (type boolean all-bits))
+            (setf (aref *r7g-gpr* (+ (* fa 4) fc)) val)))))
   nil)
 
 (defun r700grv-translate (p)
