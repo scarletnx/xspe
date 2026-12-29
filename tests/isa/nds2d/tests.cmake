@@ -37,3 +37,5 @@ set(nds2d_grv ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_ISEL
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
     ${XSPE_PIXEL_SEARCH} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${nds2d_t}/grv.lisp)
 xspe_lower_test(nds2d_grv ${nds2d_grv})
+# the same frames by the RSX's fragment programs, on the reference RSX: the same answers
+xspe_rsx_pixel_test(nds2d_grv_rsx ${XSPE_NDS2D} ${nds2d_before} ${nds2d_t}/grv.lisp)

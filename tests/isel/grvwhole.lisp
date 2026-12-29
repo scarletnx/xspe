@@ -8,6 +8,7 @@
 ;;;;    zero, constants and masks around 2^24, and -1 and 0 among the lanes.
 ;;;; 2. Cases at the limit of 2^24, on both sides of it, and each way of reading a sign.
 ;;;; 3. Floats and tests with whole numbers inside.
+;;;; 4. Words of 32 bits, which no float holds, that the host has in bytes or in halves (GRV-WHOLE-PARTS): random graphs and cases.
 
 (in-package :isel)
 
@@ -34,6 +35,12 @@
   "a new operand, LO to HI"
   (let* ((k (length *wleaves*)) (n (if (>= lo 0) (grv "and" (winput k) (wconst (1- (ash 1 (integer-length hi))))) (winput k))))
     (setq *wleaves* (append *wleaves* (list (list n lo hi))))
+    n))
+
+(defun wword (unit &optional (bits 32))
+  "a new operand of BITS bits that the host has in parts of UNIT bits: inputs 40 + 4 K and on, of 64"
+  (let ((n (winput (length *wleaves*))))
+    (setq *wleaves* (append *wleaves* (list (list n 0 (1- (ash 1 bits)) unit))))
     n))
 
 (defun wrandom (depth)
@@ -69,7 +76,11 @@
   (when (/= (aref *grv-type* x) +grv-bool+) (grv "i2f" x))      ; there before the bounds are taken
   (grv-p-bounds)
   (grv-whole-begin 16777216)
-  (loop for (n lo hi) in *wleaves* for k from 0 do (grv-whole-given n (winput (+ 32 k)) lo hi))
+  (loop for (n lo hi unit) in *wleaves* for k from 0
+        do (if unit
+               (flet ((part (i) (if (< (* i unit) 32) (winput (+ 40 (* 4 k) i)) 0)))
+                 (grv-whole-parts n (integer-length hi) unit (part 0) (part 1) (part 2) (part 3)))
+               (grv-whole-given n (winput (+ 32 k)) lo hi)))
   (let* ((test (= (aref *grv-type* x) +grv-bool+)) (y (if test (grv-whole-test x) (grv-whole-number x)))
          (more (if test nil (list (grv "i2f" x) (grv-whole-float (grv "i2f" x))))))
     (when (/= *grv-whole-why* 0)
@@ -82,11 +93,13 @@
     (grvrun-prepare)
     (loop for values = *wvalues* then (nthcdr 8 values)
      do
-    (loop for (nil lo hi) in *wleaves* for k from 0
+    (loop for (nil lo hi unit) in *wleaves* for k from 0
           do (dotimes (l 8)
                (let ((v (cond ((and values (= k 0)) (or (nth l values) lo)) ((= l 0) lo) ((= l 1) hi) ((and *wnear* (< l 4)) (max lo (min hi (- l 3))))
                              (t (+ lo (wany (1+ (- hi lo))))))))
-                 (setf (aref *wframe* (+ +gf-in+ (* 8 k) l)) (ldb (byte 32 0) v) (aref *wframe* (+ +gf-in+ (* 8 (+ 32 k)) l)) (wfloat v)))))
+                 (setf (aref *wframe* (+ +gf-in+ (* 8 k) l)) (ldb (byte 32 0) v) (aref *wframe* (+ +gf-in+ (* 8 (+ 32 k)) l)) (if unit 0 (wfloat v)))
+                 (when unit
+                   (dotimes (i (floor 32 unit)) (setf (aref *wframe* (+ +gf-in+ (* 8 (+ 40 (* 4 k) i)) l)) (wfloat (ldb (byte unit (* i unit)) v))))))))
     (grvrun-wave *wframe* *wbanks* 0 0 0 0)
     (dotimes (l 8)
       (let* ((want (aref *wframe* (+ +gf-out+ l))) (got (aref *wframe* (+ +gf-out+ 8 l))))
@@ -97,8 +110,8 @@
      while (nthcdr 8 values))
     :same))
 
-(defun wgraphs (name count bits)
-  "COUNT random graphs on operands of 1 to BITS bits"
+(defun wgraphs (name count bits &optional words)
+  "COUNT random graphs on operands of 1 to BITS bits, and with WORDS on two of 32 more"
   (let ((same 0) (different 0) (refused nil))
     (dotimes (i count)
       (grv-reset)
@@ -107,7 +120,11 @@
       (when *wnear*
         (let* ((least (- (ash 1 (1+ (wany 23))))) (n (grv "or" (grv "and" (winput 4) (wconst (- -1 least))) (wconst least))))
           (setq *wleaves* (append *wleaves* (list (list n least -1))))))
-      (let ((r (wcompare (if (= (wany 4) 0) (wtest 3) (wrandom 4)))))
+      (when words (wword 8) (wword 16))
+      (let ((r (wcompare (cond ((= (wany 4) 0) (wtest 3))
+                               ;; a field of a word that is made of them
+                               (words (wmake "and" (wmake "shr" (wrandom 4) (wconst (wany 32))) (wconst (1- (ash 1 (1+ (wany 24)))))))
+                               (t (wrandom 4))))))
         (cond ((eq r :same) (incf same))
               ((eq (first r) :different) (incf different) (when (< different 6) (format t "graph ~D: ~S~%" i r)))
               (t (let ((e (assoc (first r) refused))) (if e (incf (cdr e)) (push (cons (first r) 1) refused)))))))
@@ -119,6 +136,8 @@
                     (1 7 255 240 #xFFFFFFF0 #x7FF00000 #x800000 #xFF8000 #xFF00FF #xFFFFFF #x1000000 #xFF000000)
                     (1 6 255 256 #xF0F0F0 #x7FFFFF #x800000 #xFFFFFF #x1000000 #xFF000000 #xFF800000 #xFFFFFC00 #xFFFFFFFF))))
   (wgraphs "near the limit" 600 24))
+(let ((*wnumbers* '((0 1 2 7 255 #x10001 #xFFFFFF #x12345678 #x80000000 -1 -16) (1 255 #xFF00 #xFFFF #xFF0FF0 #x3FFFFFFF #xFFFF0000 #xFFFFFFF0) (1 255 #x8000 #xFFFF0000 #x80000001 #xFFFFFFFF))))
+  (wgraphs "on words of 32 bits" 600 16 t))
 
 (defmacro wcase (name leaves form)
   "FORM on LEAVES ((variable least greatest) ...)"
@@ -149,6 +168,9 @@
 (wcase "two words with four bits in common" ((a 0 63) (b 0 63)) (grv "or" a (grv "shl" b (wc 2))))
 (wcase "turned by a choice of constants" ((a 0 255) (b 0 1)) (grv "xor" a (grv "select" (grv "eq" b (wc 0)) (wc 3) (wc 0))))
 (wcase "a mask by a choice of constants" ((a -128 127) (b 0 1)) (grv "and" (grv "select" (grv "eq" b (wc 0)) (wc 15) (wc 240)) a))
+(wcase "what is left by a power of 2 that is moved up" ((a -5000 5000) (b 0 3)) (grv "and" a (grv "sub" (grv "shl" (wc 128) b) (wc 1))))
+(wcase "by a choice of two" ((a 0 16777215) (b 0 1)) (grv "and" (grv "sub" (grv "select" (grv "eq" b (wc 0)) (wc 512) (wc 1024)) (wc 1)) a))
+(wcase "by one that is none" ((a 0 4095) (b 0 3)) (grv "and" a (grv "sub" (grv "shl" (wc 3) b) (wc 1))))
 (wcase "a bit set above a number that never reaches it" ((a 0 200)) (grv "or" (grv "sub" (wc 200) a) (wc 256)))
 (wcase "two halves with no bit in common" ((a 0 255) (b 0 255)) (grv "or" a (grv "shl" b (wc 8))))
 ;; the number fits, a sum on the way to it would not: each step has to stay within the limit
@@ -162,6 +184,28 @@
 (wcase "0 times a number below zero, which as a float is +0" ((a 0 1)) (grv "mul" a (wc -3)))
 (wcase "the same of a number that has no bit left" ((a 0 255)) (wmake "mul" (wmake "and" a (wc 256)) (wc -3)))
 (wcase "a float's bits as a number" ((a 0 255)) (grv "add" (grv "fadd" (grv "u2f" a) (wc #x3F800000)) (wc 1)))
+
+;; words of 32 bits in bytes or halves: their fields through what they go through whole
+(defmacro wwords (name words leaves form)
+  "FORM on WORDS ((variable unit bits) ...) and LEAVES"
+  `(progn (grv-reset) (setq *wleaves* nil)
+          (let* (,@(loop for (v lo hi) in leaves collect `(,v (wleaf ,lo ,hi))) ,@(loop for (v unit bits) in words collect `(,v (wword ,unit ,(or bits 32)))))
+            (format t "~A: ~(~S~)~%" ,name (wcompare ,form)))))
+(wwords "a field of a word of 30 bits, masked whole and chosen" ((w 8 30)) ((a 0 3))
+        (grv "and" (grv "shr" (grv "select" (grv "eq" a (wc 0)) (grv "and" w (wc #x3FFFFFFF)) (wc #x2A5A5A5A)) (wc 13)) (wc 511)))
+(wwords "24 bits across all four bytes" ((w 8)) () (grv "and" (grv "shr" w (wc 5)) (wc #xFFFFFF)))
+(wwords "its highest 8 with their sign" ((w 8)) () (grv "asr" w (wc 24)))
+(wwords "a number of 28 bits with its sign and a product, 8 bits down" ((w 16 28)) ((a 0 239) (b -32768 32767))
+        (grv "asr" (grv "add" (grv "asr" (grv "shl" w (wc 4)) (wc 4)) (grv "mul" a b)) (wc 8)))
+(wwords "less a product" ((w 16)) ((a 0 239) (b -32768 32767)) (grv "and" (grv "shr" (grv "sub" w (grv "mul" a b)) (wc 11)) (wc #x1FFFFF)))
+(wwords "one of eight fields of 4 bits" ((w 8)) ((a 0 7)) (grv "and" (grv "shr" w (grv "shl" a (wc 2))) (wc 15)))
+(wwords "two halves put together, and one taken from there" ((w 8) (v 16)) () (grv "shr" (grv "or" (grv "shl" w (wc 16)) (grv "shr" v (wc 16))) (wc 12)))
+(wwords "what is left by a power of 2" ((w 8)) ((a 0 3)) (grv "and" w (grv "sub" (grv "shl" (wc 128) a) (wc 1))))
+(wwords "a word that is 0" ((w 8)) () (grv "eq" (grv "and" w (wc #x40010000)) (wc 0)))
+(wwords "two words, with a sign" ((w 8) (v 16)) () (grv "slt" w v))
+(wwords "and without" ((w 8) (v 16)) () (grv "ule" w v))
+(wwords "a product of 40 bits, of which 32 are grv's" () ((a 0 65535) (b 0 16777215)) (grv "shr" (grv "mul" a b) (wc 9)))
+(wwords "the word itself, which no float is" ((w 8)) () w)
 
 ;; divisions by a constant: each way that there is one, at the ends of the numbers and on both sides of multiples
 (let ((same 0) (tried 0))

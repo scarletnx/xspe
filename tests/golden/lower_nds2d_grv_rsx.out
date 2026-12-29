@@ -1,0 +1,6 @@
+passplan: gba-gpu=1 nds-gpu=1 nds-cap-ok=1 cpu-only=0
+gba-grv: 4 frames, cpu-diff=0 gpu-exact=4/4
+nds-grv: 4 frames, cpu-diff=0 gpu-exact=4/4
+unmap-vram: cpu-diff=0 gpu-exact=1
+midframe-map-vram: cpu-diff=0 gpu-exact=1
+midframe-reset: cpu-diff=0 ok=1

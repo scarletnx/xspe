@@ -148,6 +148,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/isa/i915/model.cmake)
 #   XSPE_GPU_HAS_VK     Vulkan presenter + isa.vk pairs are loaded
 #   XSPE_GPU_HAS_DX12   Direct3D 12 presenter + DXIL pairs are loaded
 #   XSPE_GPU_HAS_RASTER host provides the PRESENT-RASTER-* SX compute rasterizer surface (PS1, PS2)
+#   XSPE_GPU_HAS_PIXELS host makes a machine's pictures from its pixels' rules (src/present/pixelpicture.lisp): the hosts of
+#                       XSPE_GPU_HAS_RASTER, and the RSX, whose fragment programs do (src/present/rsxpixel.lisp)
 #   XSPE_GPU_DRAWS_GRV  the GPU draws a machine's triangles, its fragment programs compiled from grv graphs (am3d.lisp,
 #                       a8raster.lisp, the i915's of generation 9)
 if("vk" IN_LIST XSPE_GPU_ISAS)
@@ -165,6 +167,11 @@ if(XSPE_GPU MATCHES "^(vk|vk-cuda|cuda|vk-cuda-rop|vk-rocm|rocm|amdgpu|sw|adreno
     set(XSPE_GPU_HAS_RASTER ON)
 else()
     set(XSPE_GPU_HAS_RASTER OFF)
+endif()
+if(XSPE_GPU_HAS_RASTER OR XSPE_GPU STREQUAL "rsx")
+    set(XSPE_GPU_HAS_PIXELS ON)
+else()
+    set(XSPE_GPU_HAS_PIXELS OFF)
 endif()
 if(XSPE_GPU MATCHES "^(amdgpu|adreno|rsx)$" OR (XSPE_GPU STREQUAL "i915" AND XSPE_I915_GEN EQUAL 90))
     set(XSPE_GPU_DRAWS_GRV ON)
@@ -363,6 +370,8 @@ set(XSPE_MACHINE_MEM_PARTS)
 # set> of each (the ISA is one of XSPE_GUESTS), whose nodes' function core::<isa>-<set>-nodes the kit's build writes
 # (cmake/kit.cmake)
 set(XSPE_MACHINE_PIXELS)
+# OFF in a machine whose rules there are for primitives alone (DEFINE-PIXEL-DRAWS), with no picture among them
+set(XSPE_MACHINE_PICTURES ON)
 # the pixels that the machine's processor draws in lines: <isa>:<name>:<file>[:<dep-isa>...], the file, from the source's
 # root, with the (DEFINE-PIXEL-LOOPS isa.<isa>::<name> ...) form (src/core/pixelloops.lisp) and any prerequisite ISA areas
 # loaded before it, whose code the kit's build writes (cmake/kit.cmake)

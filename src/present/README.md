@@ -58,7 +58,10 @@ areas, before `src/isel` (whose pairs use it).
 | `pixelpicture.lisp` | `define-pixel-picture`: the picture of a machine that keeps what each line saw (`src/lib/picrows.lisp`), made from the machine's own rules (`core/grvpixel.lisp`) on every host that has `present-raster-*`: one draw for each run of lines with the same program (the CoCo, the MC-10, Midway's 8080 boards). Not for a machine that draws primitives into a picture that it reads again: the two below |
 | `pixeldraws.lisp` | `define-pixel-draws`: the primitives of a machine that draws into a memory which stays on the card and which it also reads (the PS1), from the machine's own rules: its pixel's program over the box that a primitive covers. A primitive that could read what it draws is left to the processor (`core/pixelreach.lisp`) |
 | `pixelbatch.lisp` | `define-pixel-batch`: the same for a machine that draws thousands of small primitives a frame, whose registers switch many stages (the PS2): one shader has every group of the machine's instructions behind a bit of the primitive's program, and draws a batch of them in the machine's order; its second shader draws one whose pixels see one another, tile by tile |
-| `nopixelpicture.lisp` | both for the hosts of `noraster.lisp`: the processor makes the picture and draws |
+| `nopixeldraws.lisp` | `define-pixel-draws` for a host without the compute rasterizer's calls: the processor draws |
+| `nopixelpicture.lisp` | `define-pixel-picture` for a host that makes no picture from a machine's rules: the processor makes it |
+| `sxfrag.lisp` | a pixel's graph (`sxgrv.lisp` with `*sx-fragment*`) as a fragment program in floats, each whole number exact (`core/grvwhole.lisp`), its memories textures; of no card. What a float cannot hold is refused with its reason |
+| `rsxpixel.lisp` | the `present-raster-*` calls that `pixelpicture.lisp` makes, on the RSX (`XSPE_GPU=rsx`): the upload chunk as textures, one rectangle a draw, constants patched into the program |
 | `noraster.lisp` | fallback `present-raster-*` surface (`present-raster-open` -> `-1`) for hosts without a compute rasterizer (`mtl`, `d3dkmt_nv`, `nvrm`, `dx12`, non-`cfl` `i915`) |
 
 | The RSX's pair (`src/isel`) | Role |
@@ -369,7 +372,8 @@ ends on raw GPU and CPU hosts). A primitive's comes from the GPU's own rules
 the PS2 GS. Declarative host capabilities (`XSPE_GPU_HAS_VK` and
 `XSPE_GPU_HAS_RASTER` in `src/files.cmake`) select these layers without
 per-backend name lists, and hosts without a compute rasterizer load
-`noraster.lisp`.
+`noraster.lisp`. The RSX has none, yet makes the pictures of
+`define-pixel-picture` (`XSPE_GPU_HAS_PIXELS`), as fragment programs.
 Their parameters are blocks of the upload buffer (`define-sx-params`
 names the words), bound at a dynamic offset. Bulk data (a transfer's words)
 follows its block in the same chunk (`present-raster-block-data`; a block

@@ -66,7 +66,9 @@
      (:vp-sca      (:x 4    0.125  1 "VP-S"  :nv47))
      (:vp-txl      (:x 24   0.5    1 "VP-T"  :est))
      ;; Fragment program units (24 FP units; FP16 half runs at 2x throughput on NV47)
-     (:fp-alu      (:x 4    0.042  1 "FP"    :nv47))
+     ;; a slot of a pixel: 1 to 4,000 of them on 240 x 160 pixels took 3.71 us each on a retail console (scarletnx/amberlith#283),
+     ;; 1.03e10 a second, 0.86 of what 24 units at 500 MHz would do; what is not the slots' is 33 us, :fifo-submit-ns and the fence
+     (:fp-alu      (:x 4    0.0483 1 "FP"    :measured))
      (:fp-half     (:x 4    0.021  1 "FP16"  :nv47))
      (:fp-tex      (:x 32   0.125  1 "TEX"   :est))
      (:fp-trans    (:x 8    0.084  1 "FP-SF" :est))

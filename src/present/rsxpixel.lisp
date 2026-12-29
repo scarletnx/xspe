@@ -16,15 +16,19 @@
 (in-package :present)
 
 (defconstant +rsxp-pipes+ 64 "the programs kept")
-(defconstant +rsxp-patches+ 4096 "the words of all of them that are constants of a draw")
+(defconstant +rsxp-store+ (* (ash +rsxp-pipes+ -1) 4 (isa.rsx::rsx-fp-words))
+  "the bytes of local memory for them: half of them as long as one can be, or all of half that length")
+(defconstant +rsxp-ends+ (+ +sxf-constants+ 1) "a program's part of *RSXP-CODE-AT*")
+(defconstant +rsxp-code+ 65536 "the words that say how the constants of all of them are worked out")
+(defconstant +rsxp-patches+ 16384 "the words of all of them that are constants of a draw")
 (defconstant +rsxp-block-words+ 8192 "of the blocks of one picture's draws, what the processor keeps")
 (defconstant +rsxp-fifo-room+ 2048 "the words of the FIFO that a draw may still take")
 
 (declaim (type u32 *rsxp-open* *rsxp-n* *rsxp-npatches* *rsxp-ncode* *rsxp-at* *rsxp-next* *rsxp-fifo* *rsxp-vertex* *rsxp-w* *rsxp-h* *rsxp-pitch*
                *rsxp-draws* *rsxp-submits* *rsxp-refused* *rsxp-texels* *rsxp-slots* *rsxp-shown* *rsxp-read*)
          (type (simple-array u32 (64)) *rsxp-off* *rsxp-registers* *rsxp-patch0* *rsxp-npatch* *rsxp-code0* *rsxp-in-batch*)
-         (type (simple-array u32 (2112)) *rsxp-code-at*) (type (simple-array u32 (16384)) *rsxp-code*)
-         (type (simple-array u32 (4096)) *rsxp-patch-at* *rsxp-patch-from* *rsxp-patch-now*)
+         (type (simple-array u32 (16448)) *rsxp-code-at*) (type (simple-array u32 (65536)) *rsxp-code*)
+         (type (simple-array u32 (16384)) *rsxp-patch-at* *rsxp-patch-from* *rsxp-patch-now*)
          (type (simple-array u32 (8192)) *rsxp-block*))
 (defparameter *rsxp-open* 0)
 (defparameter *rsxp-n* 0)
@@ -50,12 +54,16 @@
 (defvar *rsxp-npatch* (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *rsxp-code0* (make-array 64 :element-type 'u32 :initial-element 0) "where its constants' ways begin in *RSXP-CODE*")
 (defvar *rsxp-in-batch* (make-array 64 :element-type 'u32 :initial-element 0) "1: a draw that is not submitted yet reads it")
-(defvar *rsxp-code-at* (make-array 2112 :element-type 'u32 :initial-element 0) "33 a program: *SXF-CODE-AT*")
-(defvar *rsxp-code* (make-array 16384 :element-type 'u32 :initial-element 0) "*SXF-CODE* of all of them")
-(defvar *rsxp-patch-at* (make-array 4096 :element-type 'u32 :initial-element 0) "a word of the program")
-(defvar *rsxp-patch-from* (make-array 4096 :element-type 'u32 :initial-element 0) "the constant that it is")
-(defvar *rsxp-patch-now* (make-array 4096 :element-type 'u32 :initial-element 0) "what stands there")
+(defvar *rsxp-code-at* (make-array 16448 :element-type 'u32 :initial-element 0) "+RSXP-ENDS+ a program: *SXF-CODE-AT*")
+(defvar *rsxp-code* (make-array 65536 :element-type 'u32 :initial-element 0) "*SXF-CODE* of all of them")
+(defvar *rsxp-patch-at* (make-array 16384 :element-type 'u32 :initial-element 0) "a word of the program")
+(defvar *rsxp-patch-from* (make-array 16384 :element-type 'u32 :initial-element 0) "the constant that it is")
+(defvar *rsxp-patch-now* (make-array 16384 :element-type 'u32 :initial-element 0) "what stands there")
 (defvar *rsxp-block* (make-array 8192 :element-type 'u32 :initial-element 0))
+
+(defparameter *rsxp-fp-next* 0 "where the next program goes, 0 before the first picture was opened")
+(defparameter *rsxp-fp-limit* 0)
+(declaim (type u32 *rsxp-fp-next* *rsxp-fp-limit*))
 
 (defun rsxp-turned (v) "V with its lowest byte first" (declare (type u32 v)) (bswap 32 v))
 
@@ -64,6 +72,12 @@
    one is refused (sxfrag.lisp)"
   (declare (type u32 width height bits) (ignore width height bits))
   (when (= (rsxr-ensure-ready) 0) (return-from present-raster-memory -1))
+  ;; the end of the depth surfaces' part, which a picture has no use for and which stays that much smaller for who has
+  (when (= *rsxp-fp-next* 0)
+    (let ((bytes (min +rsxp-store+ (logand (ash (- *rsxr-df-limit* *rsxr-df-base*) -1) (lognot 63)))))
+      (declare (type u32 bytes))
+      (when (> (+ *rsxr-df-next* bytes) *rsxr-df-limit*) (setq bytes 0))
+      (setq *rsxp-fp-limit* *rsxr-df-limit* *rsxr-df-limit* (- *rsxr-df-limit* bytes) *rsxp-fp-next* *rsxr-df-limit*)))
   (setq *sx-fragment* 1 *rsxp-open* 1
         ;; as many rows as the arena has, a power of two that a texture's height can be
         *sxf-row-bytes* 4096
@@ -94,25 +108,27 @@
   "the graph since SX-BEGIN as a fragment program of the RSX -> its handle, or 0 (said)"
   (when (= *rsxp-open* 0) (return-from present-raster-module-pipeline 0))
   (when (= (sxf-fragment) 0) (return-from present-raster-module-pipeline (rsxp-say-why)))
-  (let* ((slots (isel::grvrsx-fp-compile 1)) (words (* 4 slots)) (bytes (rsxr-align64 (* 4 words))) (off *rsxr-fp-next*) (p *rsxp-n*)
+  (let* ((slots (isel::grvrsx-fp-compile 1)) (words (* 4 slots)) (bytes (rsxr-align64 (* 4 words))) (off *rsxp-fp-next*) (p *rsxp-n*)
          (np isel::*grx-npatches*) (code0 *rsxp-ncode*))
     (declare (type u32 slots words bytes off p np code0))
     (when (= slots 0) (return-from present-raster-module-pipeline (rsxp-say-why)))
-    (when (or (= p +rsxp-pipes+) (> (+ off bytes) +rsxr-fp-limit+) (> (+ *rsxp-npatches* np) +rsxp-patches+) (> (+ code0 *sxf-ncode*) 16384))
+    (when (or (= p +rsxp-pipes+) (> (+ off bytes) *rsxp-fp-limit*) (> (+ *rsxp-npatches* np) +rsxp-patches+) (> (+ code0 *sxf-ncode*) +rsxp-code+))
       (incf *rsxp-refused*)
       (host-write-string "present: rsx: no room for another program: programs ") (host-write-udec p) (host-write-string " of ") (host-write-udec +rsxp-pipes+)
-      (host-write-string ", bytes ") (host-write-udec (+ off bytes)) (host-write-string " of ") (host-write-udec +rsxr-fp-limit+) (host-newline)
+      (host-write-string ", bytes left ") (host-write-udec (- *rsxp-fp-limit* off)) (host-write-string " for ") (host-write-udec bytes)
+      (host-write-string ", words that a draw changes ") (host-write-udec (+ *rsxp-npatches* np)) (host-write-string " of ") (host-write-udec +rsxp-patches+)
+      (host-write-string ", words that say how ") (host-write-udec (+ code0 *sxf-ncode*)) (host-write-string " of ") (host-write-udec +rsxp-code+) (host-newline)
       (return-from present-raster-module-pipeline 0))
     (dotimes (i words) (rsxr-vram-write32 (+ off (* 4 i)) (isel::grvrsx-fp-memory-word i)))
     (dotimes (k np)
       (let ((at (aref isel::*grx-patch-at* k)) (q (+ *rsxp-npatches* k)))
         (declare (type u32 at q))
         (setf (aref *rsxp-patch-at* q) at (aref *rsxp-patch-from* q) (aref isel::*grx-patch-from* k) (aref *rsxp-patch-now* q) (isel::grvrsx-fp-memory-word at))))
-    (dotimes (i (+ *sxf-nconstants* 1)) (setf (aref *rsxp-code-at* (+ (* 33 p) i)) (aref *sxf-code-at* i)))
+    (dotimes (i (+ *sxf-nconstants* 1)) (setf (aref *rsxp-code-at* (+ (* +rsxp-ends+ p) i)) (aref *sxf-code-at* i)))
     (dotimes (i *sxf-ncode*) (setf (aref *rsxp-code* (+ code0 i)) (aref *sxf-code* i)))
     (setf (aref *rsxp-off* p) off (aref *rsxp-registers* p) (max 2 isel::*grx-registers*) (aref *rsxp-patch0* p) *rsxp-npatches*
           (aref *rsxp-npatch* p) np (aref *rsxp-code0* p) code0 (aref *rsxp-in-batch* p) 0)
-    (setq *rsxr-fp-next* (+ off bytes) *rsxp-npatches* (+ *rsxp-npatches* np) *rsxp-ncode* (+ code0 *sxf-ncode*) *rsxp-n* (+ p 1)
+    (setq *rsxp-fp-next* (+ off bytes) *rsxp-npatches* (+ *rsxp-npatches* np) *rsxp-ncode* (+ code0 *sxf-ncode*) *rsxp-n* (+ p 1)
           *rsxp-texels* (max *rsxp-texels* *sxf-samples*) *rsxp-slots* (max *rsxp-slots* slots))
     ;; the vertex program is made in the same graph: after the last word of this one was taken
     (if (= (rsxr-ensure-vp 1) 0) 0 (+ p 1))))
@@ -172,7 +188,7 @@
   (let ((code0 (aref *rsxp-code0* p)) (block (ash (- at *rsxp-at*) -2)))
     (declare (type u32 code0 block))
     (macrolet ((word (k) `(aref *rsxp-block* (logand (+ block ,k) (- +rsxp-block-words+ 1)))))
-      (sxf-constant *rsxp-code* (+ code0 (aref *rsxp-code-at* (+ (* 33 p) k))) (+ code0 (aref *rsxp-code-at* (+ (* 33 p) k 1))) word))))
+      (sxf-constant *rsxp-code* (+ code0 (aref *rsxp-code-at* (+ (* +rsxp-ends+ p) k))) (+ code0 (aref *rsxp-code-at* (+ (* +rsxp-ends+ p) k 1))) word))))
 
 (defun rsxp-patch (p at)
   "the program P's constants for the draw whose block begins at AT -> 0, or negative"
