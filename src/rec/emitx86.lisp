@@ -3567,6 +3567,20 @@
           :i386 (nil))
         nil)
 
+      (defun rec-vtrap-or (d r)
+        "vector trap condition D (+NO-REG+: none yet) or R, in D's register, and R's is free -> the register"
+        (declare (type u8 d r) (ignorable d r))
+        (rec-host-case
+          :x86-64 ((if (= d +no-reg+)
+                       r
+                       (progn
+                         (cond ((>= (max d r) 16) (rec-x86 (rec-form vpord.xmm.xmm.xmm/m128) d d r 0))
+                               ((rec-x86-has-feature-p :avx) (rec-x86 (rec-form vpor.xmm.xmm.xmm/m128) d d r 0))
+                               (t (rec-x86 (rec-form por.xmm.xmm/m128) d r 0 0)))
+                         (rec-vtemp-free r d)
+                         d)))
+          :i386 (r)))
+
       (defun rec-vtrap-check (r)
         "test 128-bit vector trap condition in XMM register R (each lane all-0s or all-1s): jump to the slow
          path where any lane is nonzero -> where the JNE rel32 ends"
