@@ -63,7 +63,9 @@
   (+cf-abstract+ "class has a pure virtual function")
   (+cf-user-dtor+ "a user-declared destructor exists")
   (+cf-expl-dtor-nx+ "destructor carries an explicit noexcept/throw specifier")
-  (+cf-dep-base+ "class has a dependent base class ([temp.dep.type]/8)"))
+  (+cf-dep-base+ "class has a dependent base class ([temp.dep.type]/8)")
+  (+cf-expl-spec+ "class is an explicit specialization (template<> class C<...>)")
+  (+cf-extern-tmpl+ "class has an extern template declaration ([temp.explicit]/12)"))
 
 (def-flag-ops *en-cflags* cflag set-cflag)
 

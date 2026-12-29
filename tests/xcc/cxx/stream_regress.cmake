@@ -4474,5 +4474,54 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch35 expected exit 42, got ${st}")
         endif()
+
+        # 51. Batch 36: explicit class specializations and extern template classes do not inherit primary out-of-line static data members
+        file(WRITE "${OUT}/cxx_batch36.h" [=[
+template<typename T>
+struct B36Facet {
+    static int id;
+};
+template<typename T>
+int B36Facet<T>::id = 99;
+
+template<>
+struct B36Facet<char> {
+    static int id;
+};
+
+extern template struct B36Facet<short>;
+]=])
+        file(WRITE "${OUT}/cxx_batch36_tu2.cpp" [=[
+template<typename T>
+struct B36Facet {
+    static int id;
+};
+template<typename T>
+int B36Facet<T>::id = 12;
+template<>
+struct B36Facet<char> {
+    static int id;
+};
+int B36Facet<char>::id = 20;
+template struct B36Facet<short>;
+]=])
+        file(WRITE "${OUT}/cxx_batch36_tu1.cpp" [=[
+#include "cxx_batch36.h"
+int main() {
+    // char: explicit spec -> TU2's 20; short: extern template -> TU2's 12; int: primary OOMV -> 99
+    if (B36Facet<int>::id != 99) return 1;
+    return B36Facet<char>::id + B36Facet<short>::id + 10; // 20 + 12 + 10 = 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch36_tu2.o"
+                        "${OUT}/cxx_batch36_tu2.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch36_tu1.o"
+                        "${OUT}/cxx_batch36_tu1.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch36_tu1.o" "${OUT}/cxx_batch36_tu2.o"
+                        -o "${OUT}/cxx_batch36" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch36" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch36 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
