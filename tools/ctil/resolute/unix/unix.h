@@ -303,7 +303,7 @@ static inline uint8_t CTIL_N(host_rec_one_thread)(void) { return 1; }
 #else
 static inline uint8_t CTIL_N(host_rec_one_thread)(void) { return 0; }
 #endif
-#if defined(CTIL_TLS_SHARED) || defined(CTIL_ONE_THREAD)
+#if (defined(CTIL_TLS_SHARED) && CTIL_TLS_SHARED) || defined(CTIL_ONE_THREAD)
 static inline uint8_t CTIL_N(host_rec_shared_tls)(void) { return 1; }
 #else
 static inline uint8_t CTIL_N(host_rec_shared_tls)(void) { return 0; }

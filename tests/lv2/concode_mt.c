@@ -4,6 +4,12 @@
  * lazy link-table allocation, CON_CODE_ISYNC cross-thread sync, and per-thread rec_counts folding on thread exit.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#endif
+#if defined(__FreeBSD__)
+#define __BSD_VISIBLE 1
+#endif
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 
