@@ -1421,7 +1421,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     # which cases there are follows the processor's plans, so those lines are in no golden file
     xspe_lower_run(rec_fpcold rec_fpcold NO_ECL DROP "^plans: " ${rec_fpcold_plans}
         ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
-        ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_core}/gen.lisp ${rec_core}/genx86.lisp
+        ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
         ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
         ${rec_core}/ppc.lisp ${rec_t}/fpcold.lisp)
