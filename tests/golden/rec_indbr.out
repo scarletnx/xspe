@@ -3,4 +3,6 @@ loop, budget 100000: 3604 run, x4 800 cases 50 50 50 50, entered from the run lo
 loop, budget 3: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 1201, went on through a link 0, through the table 0 same
 loop, budget 7: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 917, went on through a link 170, through the table 124 same
 loop, budget 11: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 746, went on through a link 164, through the table 153 same
+to the routine: 4 run, 4 recompiled same
+to the join: 19 run, 19 recompiled same
 g written over and gone: x4 800 then 1600, entered from the run loop 9, went on through a link 2, through the table 99

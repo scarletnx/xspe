@@ -831,6 +831,17 @@
 (defparameter *rec-lines-gone* 0 "lines of guest code whose blocks were dropped for new code")
 (defparameter *rec-told* 0 "how many times REC-CODE-LINE-GONE was told of a line, held by a block or not")
 
+(declaim (inline rec-block-passes-p))
+(defun rec-block-passes-p (slot pc end stop)
+  "does the block in SLOT, at PC and straight on to END, hold STOP past its first instruction? A traced one (*REC-TR-SPAN*)
+   may, where STOP is in its span: its page's bytes from its first instruction to its last"
+  (declare (type u32 slot) (type u64 pc end stop))
+  (let ((sp (aref *rec-tr-span* slot)) (pg (logand pc #xFFFFFFFFFFFFF000)))
+    (declare (type u32 sp) (type u64 pg))
+    (if (= sp 0)
+        (and (> stop pc) (< stop end))
+        (and (/= stop pc) (>= stop (logior pg (logand sp #xFFF))) (< stop (+ pg (ash sp -12)))))))
+
 ;; A translation holds no lock while it reads the guest's code. It is entered here before (REC-MAKING), and a line
 ;; told of meanwhile marks those it reaches; with the lock, as the block is put in, one that was marked is done again
 ;; (REC-MADE). One with no place left here is done again when any line was told of. A guest that names no lines

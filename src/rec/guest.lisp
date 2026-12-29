@@ -2301,7 +2301,7 @@
          ,@(when fm-on '((when (= *rec-fastmem-armed* 0) (setq *rec-fastmem-armed* 1) (host-code-fastmem-set 1))))
          (let* ((pc ,pc) (key ,key-expr) (slot (rec-lookup key)) (len (aref *rec-len* slot)))
            (rec-link-pending key slot)
-           (if (and (<= len max) (not (and (> stop pc) (< stop (+ pc (* ,ib len))))))
+           (if (and (<= len max) (not (rec-block-passes-p slot pc (+ pc (* ,ib len)) stop)))
                (let ((n (,run-chain (aref *rec-entry* slot) cpu (rec-chain-room stop max len))))
                  (declare (type u32 n))
                  ,@(when fm-on
@@ -2342,7 +2342,7 @@
                (rec-link-pending key slot)
                ,@(when (cdr hooked)
                    '((when (/= (aref *rec-hook* slot) 0) (return total))))
-               (let ((n (if (and (<= len rem) (not (and (> stop pc) (< stop (+ pc (* ,ib len))))))
+               (let ((n (if (and (<= len rem) (not (rec-block-passes-p slot pc (+ pc (* ,ib len)) stop)))
                             (let ((k (,run-chain (aref *rec-entry* slot) cpu (rec-chain-room stop rem len))))
                               (declare (type u32 k))
                               ,@(when fm-on
@@ -3383,7 +3383,7 @@
                                        (declare (type u64 key) (type u32 slot len))
                                        (rec-link-forget)
                                        (if (and (> len 0) (<= len rem)
-                                                (not (and (> stop pc) (< stop (+ (the u64 pc) (* ,max-unit len))))))
+                                                (not (rec-block-passes-p slot pc (+ (the u64 pc) (* ,max-unit len)) stop)))
                                            (setq total (+ total (rec-count-run slot (host-code-run-chain (aref *rec-entry* slot) cpu len))))
                                            (progn (,step cpu) (setq total (+ total 1))))))))))))))
              (defun rec-run-one (cpu max)

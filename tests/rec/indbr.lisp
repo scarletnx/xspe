@@ -14,6 +14,9 @@
 ;;;; routine's code is written over and said gone (Horizon's
 ;;;; OS-CODE-GONE): the next run's RET must reach the new routine, not a
 ;;;; block of the old one that a probe or a cell could still name.
+;;;; A block goes on past a B or a BL in its page, so it holds addresses
+;;;; outside its straight range: a run with one of those to stop at stops
+;;;; there, at the routine and at the loop's join.
 
 (in-package :rec)
 
@@ -133,6 +136,24 @@
       (host-newline)
       (if ok 0 1))))
 
+(defun stop-one (label word)
+  "the first run to WORD's address, interpreted and recompiled -> 0 when both stand there alike"
+  (declare (type u32 word))
+  (let ((stop (+ +org+ (* 4 word))) (na 0) (nb 0))
+    (declare (type u64 stop) (type u32 na nb))
+    (init *a*)
+    (setq na (a64-run *a* stop 100000))
+    (init *b*)
+    (loop
+      (when (or (= (isa.a64::a64-pc *b*) stop) (/= (isa.a64::a64-exc *b*) 0) (>= nb 100000)) (return))
+      (setq nb (+ nb (rec-run *b* stop (- 100000 nb)))))
+    (host-write-string label) (host-write-string ": ") (host-write-dec na) (host-write-string " run, ")
+    (host-write-dec nb) (host-write-string " recompiled")
+    (let ((ok (and (= na nb) (= (isa.a64::a64-pc *b*) stop) (same-p *a* *b*))))
+      (host-write-string (if ok " same" " DIFFER"))
+      (host-newline)
+      (if ok 0 1))))
+
 (defun gone-one ()
   "g written over and said gone between two runs of OS-RUN: the second's RET reaches the new g -> 0 when it does"
   (load-code (aref *loop-words* 20))
@@ -170,6 +191,8 @@
         (host-write-string " time(s), through the table ") (host-write-udec probed) (host-newline)
         (setq bad (+ bad 1))))
     (dotimes (k 3) (setq bad (+ bad (loop-one (+ 3 (* 4 k))))))
+    (setq bad (+ bad (stop-one "to the routine" 20)))
+    (setq bad (+ bad (stop-one "to the join" 17)))
     (setq bad (+ bad (gone-one)))
     (if (= bad 0) 0 1)))
 
