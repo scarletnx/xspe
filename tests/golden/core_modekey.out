@@ -1,0 +1,11 @@
+one register: (LOGAND (:SLOT A) 3), 10
+two, apart as they are: (LOGIOR (LOGAND (:SLOT A) 3) (LOGAND (:SLOT B) 16)), 30
+a start that is not 0: (LOGXOR (LOGIOR (LOGAND (:SLOT A) 3) (LOGAND (:SLOT B) 16)) 16), 40
+the same with an AND of a complement: (LOGIOR (LOGAND (:SLOT A) 3) (LOGAND (LOGNOT (:SLOT B)) 16)), 30
+all the rest 0: (:SLOT A), 0
+all the rest constant, one of them 1: (LOGXOR (:SLOT A) 32), 5
+some of the rest constant: (LOGAND (:SLOT A) 3), 10
+one place: (LOGIOR (LOGAND (:SLOT A) 3) (ASH (LOGAND (:SLOT B) 6) 1)), 40
+no room whole: (LOGIOR (LOGIOR (LOGAND (:SLOT A) 1) (ASH (LOGAND (:SLOT A) 32) -4)) (ASH (LOGAND (:SLOT B) 1) 2)), 70
+5 claims, each needed
+core_modekey ok
