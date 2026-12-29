@@ -61,7 +61,8 @@
     (say-on 1 ", devirt " (udec rec::*rec-devirt-exits*)))
   (when (> rec::*rec-modes-n* 1)    ; the first is the start's
     (say-on 1 ", modes beside the start's:")
-    (loop for i from 1 below rec::*rec-modes-n* do (say-on 1 " " (hex (aref rec::*rec-modes* i) 8))))
+    (loop for i from 1 below rec::*rec-modes-n*
+          do (say-on 1 " " (hex (aref rec::*rec-modes* i) 8) " in " (udec (aref rec::*rec-mode-blocks* i)))))
   (when (>= *fmt-verbose* 1) (host-newline))
   (say 1 "run: instructions in blocks " (udec (rec:rec-ran)) ", native " (udec (rec:rec-ran-native)))
   (ps3-rec-say-interp-top10)
