@@ -164,9 +164,15 @@
           (let* ((always-raises (and insn (a64-canon-always-raises-p insn)))
                  (names-npc (or (null insn) (rec-names-npc-p insn 'a64)))
                  (sys-change (and insn (a64-canon-sys-change-p insn)))
+                 (mem-p (and insn (a64-canon-mem-p insn)))
                  (unpriv-p (and insn (a64-canon-unpriv-p insn)))
-                 (leave-form (cond ((eq sys-change t) t)
-                                   (sys-change (rec-ends-guard-form insn sys-change))
+                 (sys-leave (cond ((eq sys-change t) t)
+                                  (sys-change (rec-ends-guard-form insn sys-change))
+                                  (t nil)))
+                 (leave-form (cond ((eq sys-leave t) t)
+                                   ((and sys-leave mem-p) `(or ,sys-leave (rec-a57-mem-leave-p cpu)))
+                                   (sys-leave sys-leave)
+                                   (mem-p '(rec-a57-mem-leave-p cpu))
                                    (t nil))))
             (cond
               (always-raises
@@ -178,7 +184,7 @@
               ((not names-npc)
                `(let ((fallthrough (wrap 64 (+ ,pc ,bytes))))
                   (setf ,npc fallthrough)
-                  ,@(when unpriv-p '((setf (isa.a64::a64-unpriv cpu) 0)))
+                  ,@(when (or unpriv-p mem-p) '((setf (isa.a64::a64-unpriv cpu) 0)))
                   (,fn cpu insn)
                   ,@(when unpriv-p '((setf (isa.a64::a64-unpriv cpu) 0)))
                   (if (/= ,exc 0)
@@ -237,35 +243,64 @@
 
 (defmacro define-a64-fetch-and-step ()
   (if (isa.a64::a64-has :el3)
-      '(progn
-         (declaim (type u64 *rec-a57-pa-page*) (type u8 *rec-a57-ns* *rec-a57-direct*))
-         (defparameter *rec-a57-pa-page* 0 "4 KiB physical page of the block currently being translated")
-         (defparameter *rec-a57-ns* 0 "security attribute (NS) of the page being translated")
-         (defparameter *rec-a57-direct* 0 "1 when the page being translated is direct wide-space RAM")
+      (let* ((cc-pkg (find-package :sys.nx.ccplex))
+             (touch (and cc-pkg (find-symbol "*SOC-TOUCH-GEN*" cc-pkg)))
+             (gic (and cc-pkg (find-symbol "*GIC*" cc-pkg)))
+             (gic-irq (and cc-pkg (find-symbol "GIC-IRQ-OUT" cc-pkg)))
+             (gic-fiq (and cc-pkg (find-symbol "GIC-FIQ-OUT" cc-pkg)))
+             (cc-ok (and touch gic gic-irq gic-fiq)))
+        `(progn
+           (declaim (type u64 *rec-a57-pa-page* *rec-a57-touch0* *rec-a57-watch0*)
+                    (type u32 *rec-a57-dirty-pgn* *rec-a57-irq0* *rec-a57-fiq0*)
+                    (type (simple-array u32 (512)) *rec-a57-dirty-pgs*)
+                    (type u8 *rec-a57-ns* *rec-a57-direct* *rec-a57-code-dirty* *rec-a57-dirty-all*))
+           (defparameter *rec-a57-pa-page* 0 "4 KiB physical page of the block currently being translated")
+           (defparameter *rec-a57-ns* 0 "security attribute (NS) of the page being translated")
+           (defparameter *rec-a57-direct* 0 "1 when the page being translated is direct wide-space RAM")
+           (defparameter *rec-a57-code-dirty* 0 "1 when a guest store or IC invalidated cached blocks")
+           (defparameter *rec-a57-dirty-all* 0 "1 when all cached blocks must be dropped")
+           (defparameter *rec-a57-dirty-pgn* 0 "queued dirty physical page buckets")
+           (defparameter *rec-a57-dirty-pgs* (make-array 512 :element-type 'u32 :initial-element 0))
+           (defparameter *rec-a57-touch0* 0)
+           (defparameter *rec-a57-watch0* 0)
+           (defparameter *rec-a57-irq0* 0)
+           (defparameter *rec-a57-fiq0* 0)
 
-         (defun rec-fetch (addr)
-           "instruction word at virtual ADDR on *REC-A57-PA-PAGE*"
-           (declare (type u64 addr))
-           (let ((pa (logior *rec-a57-pa-page* (logand addr #xFFC))))
-             (declare (type u64 pa))
-             (if (/= *rec-a57-direct* 0)
-                 (wmem-read 32 pa :le)
-                 (a64-bus-read32 pa *rec-a57-ns*))))
+           (defun rec-a57-mem-leave-p (cpu)
+             "true when a memory instruction inside an a57 block must leave the block immediately"
+             (declare (type a64 cpu))
+             (or (/= *rec-a57-code-dirty* 0)
+                 (/= (a64-interrupt-due-p cpu) 0)
+                 (/= *a64-watch-n* *rec-a57-watch0*)
+                 ,@(when cc-ok
+                     `((/= ,touch *rec-a57-touch0*)
+                       (/= (,gic-irq ,gic) *rec-a57-irq0*)
+                       (/= (,gic-fiq ,gic) *rec-a57-fiq0*)))))
 
-         (defun rec-stop-p (addr)
-           "end blocks at a 4 KiB page boundary so every instruction in a block shares one physical page"
-           (declare (type u64 addr))
-           (= (logand addr #xFFF) 0))
+           (defun rec-fetch (addr)
+             "instruction word at virtual ADDR on *REC-A57-PA-PAGE*"
+             (declare (type u64 addr))
+             (let ((pa (logior *rec-a57-pa-page* (logand addr #xFFC))))
+               (declare (type u64 pa))
+               (if (/= *rec-a57-direct* 0)
+                   (wmem-read 32 pa :le)
+                   (a64-bus-read32 pa *rec-a57-ns*))))
 
-         (define-entry rec-step "rec_step" (cpu insn pos)
-           (declare (type a64 cpu) (type u32 insn pos) (ignore insn pos))
-           (let ((pc (a64-pc cpu)) (pstate (isa.a64::a64-pstate cpu)))
-             (declare (type u64 pc) (type u32 pstate))
-             (a64-step cpu)
-             (or (/= (a64-exc cpu) 0)
-                 (/= (a64-pc cpu) (wrap 64 (+ pc 4)))
-                 (/= (isa.a64::a64-pstate cpu) pstate)
-                 (/= (a64-wait cpu) 0)))))
+           (defun rec-stop-p (addr)
+             "end blocks at a 4 KiB page boundary so every instruction in a block shares one physical page"
+             (declare (type u64 addr))
+             (= (logand addr #xFFF) 0))
+
+           (define-entry rec-step "rec_step" (cpu insn pos)
+             (declare (type a64 cpu) (type u32 insn pos) (ignore insn pos))
+             (let ((pc (a64-pc cpu)) (pstate (isa.a64::a64-pstate cpu)))
+               (declare (type u64 pc) (type u32 pstate))
+               (a64-step cpu)
+               (or (/= (a64-exc cpu) 0)
+                   (/= (a64-pc cpu) (wrap 64 (+ pc 4)))
+                   (/= (isa.a64::a64-pstate cpu) pstate)
+                   (/= (a64-wait cpu) 0)
+                   (rec-a57-mem-leave-p cpu))))))
       '(progn
          (defun rec-fetch (addr)
            "the instruction word at ADDR, as a64-step fetches it (the wide space, the address masked)"
@@ -323,11 +358,27 @@
 
 (defmacro define-a64-runtime ()
   (if (isa.a64::a64-has :el3)
-      (let ((n (ash 1 (rec-slot-bits)))
-            (chain-ok (not (rec-i386-p))))
+      (let* ((n (ash 1 (rec-slot-bits)))
+             (chain-ok (not (rec-i386-p)))
+             (fp-indices (loop for i in (isa-insn-list 'a64)
+                               when (a64-canon-uses-fp-p i)
+                                 collect (insn-index i)))
+             (cc-pkg (find-package :sys.nx.ccplex))
+             (touch (and cc-pkg (find-symbol "*SOC-TOUCH-GEN*" cc-pkg)))
+             (gic (and cc-pkg (find-symbol "*GIC*" cc-pkg)))
+             (gic-irq (and cc-pkg (find-symbol "GIC-IRQ-OUT" cc-pkg)))
+             (gic-fiq (and cc-pkg (find-symbol "GIC-FIQ-OUT" cc-pkg)))
+             (cc-ok (and touch gic gic-irq gic-fiq)))
         `(progn
            (declaim (type u8 *rec-enabled*))
            (defparameter *rec-enabled* 1 "0: interpret (--interp)")
+
+           (defun rec-a57-fp-insn-p (insn)
+             "1 when decoded INSN reads or writes VREG (derived from DEFINSN canonical semantics; no encoding masks)"
+             (declare (type u32 insn))
+             (case (a64-decode insn)
+               (,fp-indices 1)
+               (t 0)))
 
            (defhost host-code-run ((entry u32) (cpu a64)) u32
              (rec-a57-reference-run entry cpu))
@@ -336,6 +387,7 @@
 
            (declaim (type (simple-array u64 (,n)) *rec-a57-pc* *rec-a57-pa* *rec-a57-key*)
                     (type (simple-array u32 (,n)) *rec-a57-pg-next*)
+                    (type (simple-array u8 (,n)) *rec-a57-has-fp*)
                     (type (simple-array u32 (65536)) *rec-a57-pg-head*)
                     (type (simple-array u32 (16)) *rec-a57-pend-cell* *rec-a57-pend-gen*)
                     (type (simple-array u64 (16)) *rec-a57-pend-key* *rec-a57-ctx-tag* *rec-a57-ctx-val*)
@@ -343,6 +395,7 @@
            (defparameter *rec-a57-pc* (make-array ,n :element-type 'u64 :initial-element 0))
            (defparameter *rec-a57-pa* (make-array ,n :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
            (defparameter *rec-a57-key* (make-array ,n :element-type 'u64 :initial-element 0))
+           (defparameter *rec-a57-has-fp* (make-array ,n :element-type 'u8 :initial-element 0))
            (defparameter *rec-a57-pg-next* (make-array ,n :element-type 'u32 :initial-element 0))
            (defparameter *rec-a57-pg-head* (make-array 65536 :element-type 'u32 :initial-element 0))
            (defparameter *rec-a57-pend-cell* (make-array 16 :element-type 'u32 :initial-element +code-full+))
@@ -358,6 +411,68 @@
              (dotimes (k 16)
                (setf (aref *rec-a57-pend-cell* k) +code-full+
                      (aref *rec-a57-ctx-tag* k) #xFFFFFFFFFFFFFFFF))
+             (setq *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0)
+             nil)
+
+           (defun rec-a57-mark-page-dirty (pg)
+             "queue physical page bucket PG for block drop and unlinking"
+             (declare (type u32 pg))
+             (setq *rec-a57-code-dirty* 1)
+             (when (= *rec-a57-dirty-all* 0)
+               (let ((n *rec-a57-dirty-pgn*))
+                 (declare (type u32 n))
+                 (dotimes (i n)
+                   (when (= (aref *rec-a57-dirty-pgs* i) pg)
+                     (return-from rec-a57-mark-page-dirty nil)))
+                 (if (< n 512)
+                     (progn
+                       (setf (aref *rec-a57-dirty-pgs* n) pg)
+                       (setq *rec-a57-dirty-pgn* (+ n 1)))
+                     (setq *rec-a57-dirty-all* 1))))
+             nil)
+
+           (defun rec-a57-drain-dirty ()
+             "drop and unlink all blocks on dirty code pages (or reset all on IC IALLU / overflow)"
+             (unless (= *rec-a57-code-dirty* 0)
+               (rec-lock)
+               (if (/= *rec-a57-dirty-all* 0)
+                   (rec-reset)
+                   (progn
+                     (dotimes (i *rec-a57-dirty-pgn*)
+                       (let* ((pg (aref *rec-a57-dirty-pgs* i))
+                              (head (aref *rec-a57-pg-head* pg)))
+                         (declare (type u32 pg head))
+                         (setf (aref *rec-a57-pg-head* pg) 0)
+                         (loop
+                           (when (= head 0) (return))
+                           (let* ((s (- head 1))
+                                  (next (aref *rec-a57-pg-next* s)))
+                             (declare (type u32 s next))
+                             (setf (aref *rec-a57-pg-next* s) 0)
+                             (rec-drop (aref *rec-a57-key* s))
+                             (setq head next)))))
+                     (rec-unlink-dropped)
+                     (dotimes (k 16) (setf (aref *rec-a57-pend-cell* k) +code-full+))))
+               (setq *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0)
+               (host-rec-unlock))
+             nil)
+
+           (defun isa.a64::a64-code-written (pa)
+             (declare (type u64 pa))
+             (let ((pg (wrap 32 (logand (ash pa -12) #xFFFF))))
+               (declare (type u32 pg))
+               (unless (= (aref *rec-a57-pg-head* pg) 0)
+                 (rec-a57-mark-page-dirty pg)))
+             nil)
+
+           (defun isa.a64::a64-code-changed (pa)
+             (declare (type u64 pa))
+             (if (= pa #xFFFFFFFFFFFFFFFF)
+                 (setq *rec-a57-code-dirty* 1 *rec-a57-dirty-all* 1)
+                 (let ((pg (wrap 32 (logand (ash pa -12) #xFFFF))))
+                   (declare (type u32 pg))
+                   (unless (= (aref *rec-a57-pg-head* pg) 0)
+                     (rec-a57-mark-page-dirty pg))))
              nil)
 
            (defun rec-a57-key (pc tag-pa)
@@ -454,11 +569,19 @@
                             *rec-a57-direct* direct)
                       (rec-translate-compile pc)
                       (unless (rec-no-room-p *rec-pos* 0)
-                        (setf (aref *rec-a57-pc* s) pc
-                              (aref *rec-a57-pa* s) tag-pa
-                              (aref *rec-a57-key* s) key
-                              (aref *rec-a57-pg-next* s) (aref *rec-a57-pg-head* pg)
-                              (aref *rec-a57-pg-head* pg) (+ s 1)))
+                        (let ((has-fp 0))
+                          (declare (type u8 has-fp))
+                          (dotimes (i *rec-blk-n*)
+                            (when (= (rec-a57-fp-insn-p (rec-fetch (wrap 64 (+ pc (* 4 i))))) 1)
+                              (setq has-fp 1)
+                              (return)))
+                          (setf (aref *rec-a57-pc* s) pc
+                                (aref *rec-a57-pa* s) tag-pa
+                                (aref *rec-a57-key* s) key
+                                (aref *rec-a57-has-fp* s) has-fp
+                                (aref *rec-a57-pg-next* s) (aref *rec-a57-pg-head* pg)
+                                (aref *rec-a57-pg-head* pg) (+ s 1)
+                                *a64-code-watch* 1)))
                       (let ((r (rec-translate-commit key))
                             (gen *rec-gen*) (cause *rec-room-cause*))
                         (declare (type u32 r gen) (type u8 cause))
@@ -484,7 +607,8 @@
                  (when (>= n len) (return n))
                  (let ((leave (rec-step cpu 0 (+ *ref-chain-total* n))))
                    (setq n (+ n 1))
-                   (when (and leave (not (logbitp (- n 1) mask)))
+                   (when (or (/= *rec-a57-code-dirty* 0)
+                             (and leave (not (logbitp (- n 1) mask))))
                      (setq *ref-normal* 0)
                      (return n))))))
 
@@ -531,10 +655,12 @@
              "try to run a recompiled block (or chain within MAX, stopping before STOP) at CPU's PC ->
               instructions run, or 0 when the caller should step via A64-STEP"
              (declare (type a64 cpu) (type u64 stop) (type u32 max))
+             (when (/= *rec-a57-code-dirty* 0) (rec-a57-drain-dirty))
              (let ((k (isa.a64::a64-core-slot cpu)) (pc (a64-pc cpu)))
                (declare (type u32 k) (type u64 pc))
                (when (or (= *rec-enabled* 0) (= max 0)
                          (/= (a64-wait cpu) 0) (/= (a64-exc cpu) 0)
+                         (/= (a64-interrupt-due-p cpu) 0)
                          (/= (bit-at (isa.a64::a64-pstate cpu) 20) 0))
                  (setf (aref *rec-a57-pend-cell* k) +code-full+)
                  (return-from rec-a57-block 0))
@@ -548,16 +674,25 @@
                         (hi20 (ldb (byte 20 40) pc))
                         (ctx-ok (and (= stop #xFFFFFFFFFFFFFFFF)
                                      (or (= hi20 0) (= hi20 #xFFFFF))))
+                        (fp-trap (a64-fp-trap cpu))
                         (ctx ,(if chain-ok '(if ctx-ok (rec-a57-link-ctx cpu) 0) 0))
                         (slot (rec-a57-lookup pc tag-pa direct))
                         (len (aref *rec-len* slot)))
-                   (declare (type u64 tag-pa ctx) (type u8 direct) (type u32 hi20 slot len))
+                   (declare (type u64 tag-pa ctx) (type u8 direct) (type u32 hi20 fp-trap slot len))
+                   ;; Block-entry CPACR/CPTR FP trap check: if FP is trapped and this block uses VREG,
+                   ;; step via A64-STEP so instructions before the FP op execute and the exact FP op traps EC #x07
                    (when (or (= len 0) (> len max)
+                             (and (/= (aref *rec-a57-has-fp* slot) 0) (/= fp-trap 0))
                              (and (> stop pc) (< stop (wrap 64 (+ pc (* 4 len))))))
                      (setf (aref *rec-a57-pend-cell* k) +code-full+)
                      (return-from rec-a57-block 0))
+                   (setq *rec-a57-watch0* *a64-watch-n*
+                         ,@(when cc-ok
+                             `(*rec-a57-touch0* ,touch
+                               *rec-a57-irq0* (,gic-irq ,gic)
+                               *rec-a57-fiq0* (,gic-fiq ,gic))))
                    ,(if chain-ok
-                        '(let* ((lkey (logxor pc ctx))
+                        `(let* ((lkey (logxor pc ctx))
                                 (budget (if ctx-ok max len))
                                 (pcell (aref *rec-a57-pend-cell* k)))
                            (declare (type u64 lkey) (type u32 budget pcell))
@@ -569,8 +704,9 @@
                                  (a64-link-ctx cpu) ctx)
                            (let* ((el0 (a64-el cpu))
                                   (mg0 (a64-mmu-gen cpu))
+                                  (fp0 (if (= fp-trap 0) 1 0))
                                   (ran (host-code-run-chain (aref *rec-entry* slot) cpu budget)))
-                             (declare (type u32 el0 ran) (type u64 mg0))
+                             (declare (type u32 el0 fp0 ran) (type u64 mg0))
                              (host-rec-count-add +rec-count-entered+ 1)
                              (when (> ran len) (host-rec-count-add +rec-count-linked+ 1))
                              (host-rec-count-add +rec-count-ran+ ran)
@@ -582,7 +718,14 @@
                                (when (and ctx-ok (/= lcell +code-full+)
                                           (or (= nhi20 0) (= nhi20 #xFFFFF))
                                           (= (a64-exc cpu) 0) (= (a64-wait cpu) 0)
-                                          (= (a64-el cpu) el0) (= (a64-mmu-gen cpu) mg0))
+                                          (= *rec-a57-code-dirty* 0)
+                                          (= (a64-interrupt-due-p cpu) 0)
+                                          (= (a64-el cpu) el0) (= (a64-mmu-gen cpu) mg0)
+                                          (= (if (= (a64-fp-trap cpu) 0) 1 0) fp0)
+                                          ,@(when cc-ok
+                                              `((= ,touch *rec-a57-touch0*)
+                                                (= (,gic-irq ,gic) *rec-a57-irq0*)
+                                                (= (,gic-fiq ,gic) *rec-a57-fiq0*))))
                                  (setf (aref *rec-a57-pend-cell* k) lcell
                                        (aref *rec-a57-pend-key* k) (logxor npc ctx)
                                        (aref *rec-a57-pend-gen* k) *rec-gen*)))
@@ -592,6 +735,11 @@
                            (host-rec-count-add +rec-count-entered+ 1)
                            (host-rec-count-add +rec-count-ran+ ran)
                            ran))))))
+
+           (defun isa.a64::a64-rec-burst (cpu most)
+             "a57: run a recompiled burst of up to MOST instructions on CPU"
+             (declare (type a64 cpu) (type u32 most))
+             (rec-a57-block cpu #xFFFFFFFFFFFFFFFF most))
 
            (defun rec-run (cpu stop max)
              "drop-in for A64-RUN under a57: run until PC = STOP, refusal in A64-EXC, or MAX steps -> steps run"

@@ -103,6 +103,12 @@
          ran))
       (t 0))))
 
+(declaim (notinline a64-rec-burst))
+(defun a64-rec-burst (cpu most)
+  "a57: run a recompiled burst of up to MOST instructions on CPU (src/rec/a64.lisp), or 0 when interpreted"
+  (declare (type a64 cpu) (type (unsigned-byte 32) most) (ignore cpu most))
+  0)
+
 ;; step until pc = STOP, an exception (in a57: a refusal), or MAX steps; -> the steps run
 (defun a64-run (cpu stop max)
   (declare (type a64 cpu) (type (unsigned-byte 64) stop) (type (unsigned-byte 32) max))

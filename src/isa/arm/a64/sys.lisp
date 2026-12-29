@@ -388,6 +388,12 @@
 ;; the accesses that used the old entries, has nothing to wait for: a machine steps whole
 ;; instructions. IC IALLUIS, IC IVAU and DC by VA reach the other cores as well, and find no cache.
 (when-a64-has (:el3)
+(declaim (notinline a64-code-changed))
+(defun a64-code-changed (pa)
+  "a57: instruction cache maintenance invalidated PA (#xFFFFFFFFFFFFFFFF for all); redefined by src/rec/a64.lisp"
+  (declare (type (unsigned-byte 64) pa) (ignorable pa))
+  nil)
+
 (defmacro sys-trap (el)
   `(raise-sync +ec-sysreg+ (logior (ash 1 20) (ash op2 17) (ash op1 14) (ash crn 10) (ash rt 5) (ash crm 1)) :el ,el))
 (defmacro sys-el (n) `(when (< (a64-el cpu) ,n) (raise :illegal)))
@@ -422,8 +428,10 @@
                 (case op1 (0 (if (< op2 2) 1 0)) (4 (case op2 ((0 1) 2) ((4 5) 1) (t 0))) (t 3))
                 (logand op2 1))
         (when (/= (a64-exc cpu) 0) (return-from a64-sem 0)))
-       ;; IC IALLUIS, IALLU: no instruction cache to invalidate
-       ((or (= k ,(logior (ash 7 7) (ash 1 3))) (= k ,(logior (ash 7 7) (ash 5 3)))) (sys-el 1))
+       ;; IC IALLUIS, IALLU: notify recompiler that all cached code may have changed
+       ((or (= k ,(logior (ash 7 7) (ash 1 3))) (= k ,(logior (ash 7 7) (ash 5 3))))
+        (sys-el 1)
+        (a64-code-changed #xFFFFFFFFFFFFFFFF))
        ;; DC ISW, CSW, CISW: no cache
        ((member-of k ,(logior (ash 7 7) (ash 6 3) 2) ,(logior (ash 7 7) (ash 10 3) 2) ,(logior (ash 7 7) (ash 14 3) 2))
         (sys-el 1))
@@ -440,10 +448,12 @@
                    ,(logior (ash 3 11) (ash 7 7) (ash 14 3) 1))
         (when (and (= el 0) (= (bit-at (sreg sctlr-el1) 26) 0)) (sys-trap 0))
         (if (= el 0) (sys-va 0) (sys-va +acc-noperm+)))
-       ;; IC IVAU: no permission fault
+       ;; IC IVAU: no permission fault; notify recompiler of the invalidated physical address
        ((= k ,(logior (ash 3 11) (ash 7 7) (ash 5 3) 1))
         (when (and (= el 0) (= (bit-at (sreg sctlr-el1) 26) 0)) (sys-trap 0))
-        (sys-va +acc-noperm+))
+        (let ((pa (a64-pa-of cpu (xreg rt 64) (logior +acc-maint+ +acc-noperm+))))
+          (when (/= (a64-exc cpu) 0) (return-from a64-sem 0))
+          (a64-code-changed (logand pa #xFFFFFFFFFFFF))))
        (t (raise :illegal)))))
 
 (defmacro member-of (x &rest values) `(or ,@(mapcar (lambda (v) `(= ,x ,v)) values))))

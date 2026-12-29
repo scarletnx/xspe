@@ -330,7 +330,17 @@
                    ((/= (logand p 2) 0) (a64-take-physical cpu #x80 1 4) 1)
                    (t (a64-take-physical cpu #x180 3 5) 1)))))))
 
-(declaim (inline a64-take-interrupt))
+(declaim (inline a64-interrupt-due-p a64-take-interrupt))
+(defun a64-interrupt-due-p (cpu)
+  "1 when a virtual or physical interrupt is pending and unmasked (A64-TAKE-INTERRUPT would take it); else 0"
+  (declare (type a64 cpu))
+  (if (and (= (logior (a64-irq cpu) (a64-fiq cpu) (a64-serror cpu)) 0)
+           (= (logand (aref (a64-sr cpu) +sr-hcr-el2+) #x38) 0))
+      0
+      (let* ((vp (a64-virtual-pending cpu))
+             (v (if (/= vp 0) (logand vp (logxor (bit-field (a64-pstate cpu) 6 3) 7)) 0)))
+        (if (or (/= v 0) (/= (a64-physical-unmasked cpu) 0)) 1 0))))
+
 (defun a64-take-interrupt (cpu)
   "TakePendingInterrupts: the first of vFIQ, vIRQ, vSError, FIQ, IRQ, SError pending and
    unmasked, taken before the instruction at the pc -> 1; else 0"

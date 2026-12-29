@@ -236,9 +236,10 @@
   nil)
 
 (defun soc-ram-changed ()
-  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* on carveout, reset, or state change"
+  "invalidate all cores' L0 fetch and data caches, cached recompiled code, and resync *A64-EXCL-MASK* on carveout, reset, or state change"
   (a64-fetch-flush-all)
   (a64-data-flush-all)
+  (a64-code-changed #xFFFFFFFFFFFFFFFF)
   (ccplex-sync-excl-mask))
 
 ;;; ---- reset and the step ----------------------------------------------------------------------------
@@ -249,6 +250,7 @@
         *ccplex-core-valid* 0 *ccplex-core-raised* 0)
   (a64-fetch-flush-all)
   (a64-data-flush-all)
+  (a64-code-changed #xFFFFFFFFFFFFFFFF)
   (setq *a64-excl-mask* 0)
   (dotimes (n +ccplex-cores+)
     (setf (aref *ccplex-insns* n) 0 (aref *ccplex-lines* n) 0
@@ -618,11 +620,16 @@
     (setq *soc-cpu* n)
     (setf (a64-irq c) irq (a64-fiq c) fiq)
     (loop while (= on 1) do
-      ;; what no other can see runs with nothing compared in between; the last step of a turn is always one below
-      (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
       (setq el (a64-el c))
-      (a64-step c)
-      (setq ran (+ ran 1))
+      (let ((b (a64-rec-burst c (- most ran))))
+        (declare (type u32 b))
+        (if (> b 0)
+            (setq ran (+ ran b))
+            (progn
+              ;; what no other can see runs with nothing compared in between; the last step of a turn is always one below
+              (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
+              (a64-step c)
+              (setq ran (+ ran 1)))))
       (unless (= *ccplex-watch-said* *a64-watch-n*)
         (ccplex-say-watch n c))
       (unless (= (a64-el c) el)
