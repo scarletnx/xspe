@@ -495,17 +495,23 @@
                                   (lo (and yplan (cov `(vmap 16 (lambda (q) (logand q 3855)) ,y) (list (cons y yplan)))))
                                   (hi (and yplan (cov `(vmap 16 (lambda (q) (logand (ash q -4) 3855)) ,y) (list (cons y yplan)))))
                                   (okinds (getf look :okinds))
-                                  (plan (and lo hi
-                                             (cov `(vmap 8 (lambda (u v)
-                                                             ,(ecase op
-                                                                (:add '(wrap 8 (+ u v)))
-                                                                (:or '(logior u v))
-                                                                (:xor '(logxor u v))
-                                                                (:min '(min u v))
-                                                                (:max '(max u v))))
-                                                         ,a ,b)
-                                                  (list (cons a (list :op (getf look :op) :v128 okinds (list :leaf (bytes lt)) lo))
-                                                        (cons b (list :op (getf look :op) :v128 okinds (list :leaf (bytes ht)) hi)))))))
+                                  (low (and lo (list :op (getf look :op) :v128 okinds (list :leaf (bytes lt)) lo)))
+                                  (high (and hi (list :op (getf look :op) :v128 okinds (list :leaf (bytes ht)) hi)))
+                                  (none (and (member op '(:add :or :xor)) (cond ((every #'zerop lt) :low) ((every #'zerop ht) :high))))
+                                  (plan (case none
+                                          ;; the byte's other nibble says all of it: one lookup
+                                          (:low high)
+                                          (:high low)
+                                          (t (and lo hi
+                                                  (cov `(vmap 8 (lambda (u v)
+                                                                  ,(ecase op
+                                                                     (:add '(wrap 8 (+ u v)))
+                                                                     (:or '(logior u v))
+                                                                     (:xor '(logxor u v))
+                                                                     (:min '(min u v))
+                                                                     (:max '(max u v))))
+                                                              ,a ,b)
+                                                       (list (cons a low) (cons b high))))))))
                              (if plan
                                  (values (funcall (getf ops :shared-cost)
                                                   (list (cons '(:v128) plan))
@@ -581,8 +587,9 @@
               (let ((best-c c) (best-p p))
                 (when (and bc (or (null best-c) (< bc best-c)))
                   (setq best-c bc best-p bplan))
-                (unless best-c
-                  (multiple-value-bind (look oob) (funcall byte-lookup-fn)
-                    (multiple-value-setq (best-c best-p)
-                      (vec-nibble-cover ops look oob parts leaves memo))))
+                ;; a lookup, where the lanes' own forms cost more than the look alone
+                (multiple-value-bind (look oob) (and (= (first parts) 8) (funcall byte-lookup-fn))
+                  (when (and look (or (null best-c) (> best-c (funcall (getf ops :tile-cost) (getf look :op) :v128))))
+                    (multiple-value-bind (lc lp) (vec-nibble-cover ops look oob parts leaves memo)
+                      (when (and lc (or (null best-c) (< lc best-c))) (setq best-c lc best-p lp)))))
                 (if best-c (values best-c best-p) (values nil nil))))))))))
