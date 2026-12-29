@@ -54,8 +54,9 @@
   (panel-put #x41 #x1F)
   (panel-put #x32 #x20)
   (dev.soc.tegra::tdc-prepare *panel*)
-  (when (= (dev.soc.tegra::tdc-rows-latch *panel* *panel-mc*) 0) (host-write-string "tegradc: the rows do not hold a state that they should") (host-newline))
-  (setq *held* (+ *held* 1))
+  (if (= (dev.soc.tegra::tdc-rows-latch *panel* *panel-mc*) 1)
+      (setq *held* (+ *held* 1))
+      (progn (host-write-string "tegradc: the rows do not hold a state that they should") (host-newline)))
   (dev.soc.tegra::tdc-rows-finish)
   nil)
 
@@ -122,12 +123,13 @@
   :graph ((panel-graph))
   :without *panel-without*)
 
-(defun panel-held (register v)
-  "one plain window, REGISTER of it V: do the rows hold it?"
-  (declare (type u32 register v))
+(defun panel-held (register v active stride)
+  "one plain window of lines of STRIDE bytes, REGISTER of it V, on a panel of ACTIVE (0: as after a reset): do the rows hold it?"
+  (declare (type u32 register v active stride))
   (dev.soc.tegra::tdc-reset *panel*)
   (panel-put #x42 16)
-  (panel-put #x700 #x40000000) (panel-put #x703 #x0C) (panel-put #x705 (pair 64 48)) (panel-put #x70A 4096) (panel-put #x800 +surfaces+)
+  (panel-put #x700 #x40000000) (panel-put #x703 #x0C) (panel-put #x705 (pair 64 48)) (panel-put #x70A stride) (panel-put #x800 +surfaces+)
+  (unless (= active 0) (panel-put #x409 active))
   (panel-put register v)
   (panel-put #x41 #x1F)
   (panel-put #x32 #x20)
@@ -138,7 +140,7 @@
   "how many of these say what they should not"
   (let ((wrong 0))
     (declare (type u32 wrong))
-    (macrolet ((want (register v held) `(unless (= (panel-held ,register ,v) ,held)
+    (macrolet ((want (register v held &optional (active 0) (stride 4096)) `(unless (= (panel-held ,register ,v ,active ,stride) ,held)
                                           (setq wrong (+ wrong 1))
                                           (host-write-string "tegradc: rows: register ") (host-write-hex ,register 3) (host-write-string " = ")
                                           (host-write-hex ,v 8) (host-write-string ,(if (= held 1) " is not held" " is held")) (host-newline))))
@@ -147,7 +149,9 @@
       (want #x808 961 0)
       (want #x800 (+ +surfaces+ 4) 1) (want #x800 (+ +surfaces+ 2) 0)
       (want #x806 4 1) (want #x806 2 0) (want #x806 #x10000 0)
+      (want #x808 #x1FFF 1 0 256) (want #x808 #x2000 0 0 256)
       (want #x70A 4098 0)
+      (want #x705 (pair 2000 48) 1 (pair 64 48))  ; most of it lies below the panel
       (want #x705 (pair 1280 720) 0) (want #x705 (pair 1281 16) 0) (want #x705 (pair 16 721) 0))
     wrong))
 

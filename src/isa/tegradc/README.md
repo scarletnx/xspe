@@ -24,8 +24,9 @@ that the rows do not hold.
 
 ## Not described
 
-- A surface that needs more than 4 MiB from the page of its first byte, a panel of more than 720 x 1280, and a pixel that does
-  not lie at a multiple of its size: `tdc-rows-latch` gives 0.
+- A surface that needs more than 4 MiB from the page of its first byte, a panel of more than 720 x 1280, an offset of
+  more than 65535 bytes or 8191 lines, a start address that is no multiple of 4, and a pixel that does not lie at a multiple of its
+  size: `tdc-rows-latch` gives 0.
 - What `dc.lisp` does not model: the filters' taps, colour keys, YUV, the cursor.
 
 ## Tests

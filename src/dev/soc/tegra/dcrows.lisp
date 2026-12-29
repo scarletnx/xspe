@@ -26,7 +26,7 @@
 (define-run-variables *tdc-r-program* *tdc-r-pages* *tdc-r-need* *tdc-r-base* *tdc-r-wide* *tdc-r-high*)
 
 (defmacro define-tdc-rows ()
-  "the picture's rows: the registers of a window are the arrays of TDC-PREPARE's plan"
+  "the picture's rows: the registers of a window are the arrays of TDC-PREPARE's plan, whose places past *TDC-P-N* hold an older frame's"
   `(define-picture-rows tdc-rows
      :isa isa.tegradc:dcp :step isa.tegradc:dcp-step :state (isa.tegradc:make-dcp)
      :size (1280 720) :now (*tdc-r-wide* *tdc-r-high*)
@@ -40,7 +40,7 @@
                                      (isa.tegradc::hoff *tdc-p-hoff*) (isa.tegradc::voff *tdc-p-voff*)
                                      (isa.tegradc::stride *tdc-p-stride*) (isa.tegradc::base *tdc-r-base*)
                                      (isa.tegradc::k1 *tdc-p-k1*) (isa.tegradc::k2 *tdc-p-k2*))
-                      append (loop for n below 4 collect `((,r ,n) (aref ,a ,n)))))
+                      append (loop for n below 4 collect `((,r ,n) (if (< ,n *tdc-p-n*) (aref ,a ,n) 0)))))
      ;; taken once, as the picture begins: a surface that is shown is not drawn into
      :memories ((isa.tegradc::memory 4194304 i
                   (dev-dma-read32 (+ (aref *tdc-r-pages* (ash i -10)) (ash (logand i 1023) 2)))
@@ -52,13 +52,15 @@
   (declare (type u32 slot))
   (let* ((flags (aref *tdc-p-flags* slot)) (bpp (aref *tdc-p-bpp* slot)) (stride (aref *tdc-p-stride* slot))
          (hoff (aref *tdc-p-hoff* slot)) (voff (aref *tdc-p-voff* slot))
-         (wide (- (aref *tdc-p-px1* slot) (aref *tdc-p-px0* slot) 1)) (high (- (aref *tdc-p-py1* slot) (aref *tdc-p-py0* slot) 1))
+         ;; the part on the panel, whose lines are the picture's columns
+         (px0 (aref *tdc-p-px0* slot)) (wide (- (max (min (aref *tdc-p-px1* slot) *tdc-r-high*) (+ px0 1)) px0 1))
+         (py0 (aref *tdc-p-py0* slot)) (high (- (max (min (aref *tdc-p-py1* slot) *tdc-r-wide*) (+ py0 1)) py0 1))
          (plain (/= (logand flags +dc-pf-unscaled+) 0))
          (u (if plain wide (min (aref *tdc-p-srcw* slot) (ash (+ (aref *tdc-p-hinit* slot) (* wide (aref *tdc-p-hinc* slot))) -12))))
          (v (if plain high (min (aref *tdc-p-srch* slot) (ash (+ (aref *tdc-p-vinit* slot) (* high (aref *tdc-p-vinc* slot))) -12))))
          (turned (/= (logand flags +dc-pf-scan-col+) 0))
          (base (wrap 32 (logand (aref *tdc-p-addr* slot) 4095))))
-    (declare (type u32 flags bpp stride hoff voff wide high u v base))
+    (declare (type u32 flags bpp stride hoff voff px0 wide py0 high u v base))
     ;; a word of memory holds the pixel whole
     (when (or (/= (logand base 3) 0) (/= (logand hoff (- bpp 1)) 0) (> hoff #xFFFF) (> voff #x1FFF)
               (and (= (logand flags +dc-pf-block+) 0) (/= (logand stride (- bpp 1)) 0)))
