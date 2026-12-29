@@ -123,10 +123,10 @@
             (setq found 1)
             (setf (aref *q-busy* i) 1)
             (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
-                              *cur-node* *cfail* *in-template* *unevaluated*
+                              *cur-node* *cfail* *in-template* *unevaluated* *eval-ta-dep*
                               *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params*
                               *found-naming* *found-class* *no-user*)
-              (setq *cfail* 0 *in-template* 0 *unevaluated* 0 *no-user* 0)
+              (setq *cfail* 0 *in-template* 0 *unevaluated* 0 *eval-ta-dep* 0 *no-user* 0)
               (run-queued i 1)
               0)
             (setf (aref *q-busy* i) 0))))

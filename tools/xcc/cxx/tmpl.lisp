@@ -4869,7 +4869,10 @@
                               (cond
                                 ((and (array-p pbase) (= (ta pbase) +dep-bound+)
                                       (array-p a) (/= (ta a) +no-bound+) (/= (ta a) +dep-bound+))
-                                 (if (deduce-match (elem pbase) (elem a) 0)
+                                 (if (or (deduce-match (elem pbase) (elem a) 0)
+                                         (and (= (tparams-in (elem pbase) 0) 0)
+                                              (= (strip-cv (elem pbase)) (strip-cv (elem a)))
+                                              (= (logandc2 (cv-of (elem a)) (cv-of (elem pbase))) 0)))
                                      (let ((bsym (find-array-bound-sym c 0)))
                                        (declare (type (unsigned-byte 32) bsym))
                                        (when (/= bsym 0)

@@ -169,7 +169,7 @@
 
 (def-enum-consts 0 +prvalue+ +lvalue+ +xvalue+)
 
-(defconstant +x-cap+ (let ((s (build-setting "xcc-cxx-x"))) (if s (parse-integer s) 262144)))
+(defconstant +x-cap+ (let ((s (build-setting "xcc-cxx-x"))) (if s (parse-integer s) 524288)))
 (defarray8 *x-op* +x-cap+)
 (defarray *x-ty* +x-cap+)
 (defarray8 *x-cat* +x-cap+)
@@ -365,6 +365,12 @@
       ((= op +k-amp+) (logand x y))
       ((= op +k-pipe+) (logior x y))
       ((= op +k-caret+) (norm-val (logxor x y) a))
+      ((or (= op +k-shl+) (= op +k-shr+))
+       (cond ((>= y (a-bits a)) (cno +r-not-constant+))
+             ((= op +k-shl+) (norm-val (wrap 64 (ash x y)) a))
+             ((and s (neg-p x))
+              (wrap 64 (lognot (ash (logxor x #xFFFFFFFFFFFFFFFF) (- y)))))
+             (t (ash x (- y)))))
       (t (cno +r-const-form+)))))
 
 (defun ceval-compare (op x y a)
@@ -504,12 +510,12 @@
           ((= op +x-deref+) (ceval-null-addr (xk x 0) (+ d 1)))
           (t (cno +r-const-form+)))))
 
-(defconstant +ce-cap+ 512 "active constexpr local/param bindings")
+(defconstant +ce-cap+ 2048 "active constexpr local/param bindings")
 (defarray *ce-var* +ce-cap+)
 (defvar *ce-val* (make-array +ce-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
-(declaim (type (simple-array (unsigned-byte 64) (512)) *ce-val*))
+(declaim (type (simple-array (unsigned-byte 64) (2048)) *ce-val*))
 (defvar *ce-args* (make-array +ce-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
-(declaim (type (simple-array (unsigned-byte 64) (512)) *ce-args*))
+(declaim (type (simple-array (unsigned-byte 64) (2048)) *ce-args*))
 (defvar *ce-sp* 0)
 (defvar *ce-asp* 0)
 (defvar *ce-base* 0)
@@ -747,7 +753,7 @@
   "execute checked statement X inside a constexpr function evaluation"
   (declare (type (unsigned-byte 32) x depth))
   (setq *ce-steps* (+ *ce-steps* 1))
-  (when (or (/= *cfail* 0) (/= *ce-flow* 0) (> *ce-steps* 100000))
+  (when (or (/= *cfail* 0) (/= *ce-flow* 0) (> *ce-steps* 2000000))
     (when (> *ce-steps* 2000000) (cno +r-deep+))
     (return-from ceval-stmt nil))
   (let ((op (xop x)) (d (+ depth 1)))
@@ -1004,11 +1010,10 @@
                   (declare (type (unsigned-byte 32) slot))
                   (when (/= slot 0) (setf (aref *ce-val* (- slot 1)) new-this))))
               ;; Reclaim callee-allocated temporary ce-obj slots when returning a non-object scalar
-              (when (and (= *cfail* 0) (= has-obj 0) (= has-arr-arg 0) (= wrote-ref 0)
-                         (not (ce-obj-p res)) (not (ce-arr-p res)))
-                (setq *nce-obj* obj1))
-              (when (and (= *cfail* 0) (= has-obj 0) (= has-arr-arg 0) (= wrote-ref 0)
-                         (not (ce-obj-p res)) (not (ce-arr-p res)) (= obj1 obj0))
+              (when (and (= *cfail* 0) (= has-arr-arg 0) (= wrote-ref 0)
+                         (not (ce-obj-p res)) (not (ce-arr-p res))
+                         (or (= has-obj 0)
+                             (and (fn-flag (etype f) +fn-const+) (= new-this obj-val))))
                 (setq *nce-obj* obj0))
               res)))))))
 

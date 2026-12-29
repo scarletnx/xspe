@@ -3017,5 +3017,121 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch14 expected exit 42, got ${st}")
         endif()
+
+        # Batch 15: unnamed namespace reuse, constexpr shifts + const-method ce-obj reclaim,
+        # SFINAE *eval-ta-dep* isolation, brace-elided array pack expansion, const T(&)[N] deduction,
+        # derived-to-base user ctor over deleted copy ctor, scalar += class, scoped enum ADL +,
+        # explicit obj.operator= / Base::operator= on implicit operator=
+        file(WRITE "${OUT}/cxx_batch15.cpp" [=[
+// 1. Multiple unnamed namespace blocks in same enclosing namespace share one scope
+namespace B15Ns {
+namespace { int b15_anon_fn(int x); }
+namespace { int b15_anon_fn(int x) { return x + 3; } }
+int call_anon(int x) { return b15_anon_fn(x); }
+}
+
+// 2. Constexpr >>= and <<= compound shifts
+constexpr unsigned b15_shift(unsigned v) {
+  v <<= 2;
+  v >>= 1;
+  return v;
+}
+static_assert(b15_shift(5) == 10);
+
+// 3. Const-method ce-obj reclaim across many iterations
+struct B15Pair { int a; int b; };
+struct B15Less {
+  constexpr bool operator()(B15Pair x, B15Pair y) const { return x.a < y.a; }
+};
+constexpr int b15_cmp_many() {
+  B15Less cmp{};
+  int ok = 0;
+  for (int i = 0; i < 300; ++i) {
+    if (cmp(B15Pair{i, 1}, B15Pair{i + 1, 2})) ++ok;
+  }
+  return ok;
+}
+static_assert(b15_cmp_many() == 300);
+
+// 4. Brace-elided array pack expansion (std::array-like wrapper)
+template<class T, unsigned long N>
+struct B15Arr { T elems[N]; };
+template<class... As>
+B15Arr<int, 1 + sizeof...(As)> b15_pack_arr(int first, As... rest) {
+  B15Arr<int, 1 + sizeof...(As)> a = { first, (rest * 2)... };
+  return a;
+}
+
+// 5. const T (&)[N] array-reference template deduction from non-const T[N]
+template<unsigned long N>
+unsigned long b15_arr_len(const unsigned long (&)[N]) { return N; }
+
+// 6. Derived-class arg prefers declared base ctor over deleted copy ctor
+struct B15DerFut;
+struct B15BaseFut {
+  int v;
+  B15BaseFut(int x) : v(x) {}
+  B15BaseFut(const B15BaseFut&) = delete;
+  B15BaseFut(const B15DerFut& d);
+};
+struct B15DerFut : B15BaseFut {
+  B15DerFut(int x) : B15BaseFut(x) {}
+  B15DerFut(const B15DerFut& o) : B15BaseFut(o) {}
+};
+B15BaseFut::B15BaseFut(const B15DerFut& d) : v(d.v + 1) {}
+
+// 7. Scalar += class with scalar conversion operator
+struct B15Bf {
+  int raw;
+  operator int() const { return raw; }
+};
+
+// 8. Scoped enum ADL operator+ with non-exact integer conversion
+namespace B15EnumNs {
+enum class Attr : unsigned { Base = 10 };
+constexpr Attr operator+(Attr a, unsigned long d) {
+  return static_cast<Attr>(static_cast<unsigned long>(a) + d);
+}
+}
+
+// 9. Explicit obj.operator= and Base::operator= on classes with implicit operator=
+struct B15Empty { int x; };
+struct B15Wrap : B15Empty {
+  B15Wrap& operator=(const B15Wrap& o) {
+    B15Empty::operator=(static_cast<const B15Empty&>(o));
+    return *this;
+  }
+};
+
+int main() {
+  int s = B15Ns::call_anon(2); // 5
+  auto a = b15_pack_arr(1, 2, 3); // {1, 4, 6} -> sum = 11
+  unsigned long buf[4] = {0, 0, 0, 0};
+  int alen = (int)b15_arr_len(buf); // 4
+  B15DerFut d1(3);
+  B15DerFut d2(d1); // d2.v = 4
+  int w = 2;
+  B15Bf bf{3};
+  w += bf; // 5
+  unsigned j = 2;
+  auto ea = B15EnumNs::Attr::Base + (j * 1u); // 12
+  B15Empty e1{1}, e2{0};
+  e2.operator=(e1); // 1
+  if (e2.x != 1) return 1;
+  B15Wrap w1, w2;
+  w1.x = 7; w2.x = 0;
+  w2 = w1;
+  if (w2.x != 7) return 2;
+  return s + (a.elems[0] + a.elems[1] + a.elems[2]) + alen + d2.v + w + (int)ea + e2.x; // 5+11+4+4+5+12+1 = 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch15.o"
+                        "${OUT}/cxx_batch15.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch15.o"
+                        -o "${OUT}/cxx_batch15" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch15" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch15 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

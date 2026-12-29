@@ -907,8 +907,12 @@
     (declare (type (unsigned-byte 32) c))
     (cond
       ((not (ensure-complete-class c)) (fail +r-incomplete+ n) (xconst 0 (t-int)))
-      ;; the copy or move constructor, which is the implicit one: a declared one is refused
-      ((same-class-arg args nargs c)
+      ;; the copy or move constructor, which is the implicit one: a declared one is refused.
+      ;; When C has user-declared ctors and the argument is a derived class, overload resolution
+      ;; must consider declared ctors (e.g. __basic_future(const shared_future&)) before falling back.
+      ((and (same-class-arg args nargs c)
+            (or (not (cflag c +cf-user-ctor+))
+                (= (ta (unqual (xty (pl args 0)))) c)))
        (when (and (eflag c +ef-deleted+) (= (xcat (pl args 0)) +lvalue+)) (fail +r-deleted+ n))
        (convert-class (pl args 0) (unqual to)))
       ((not (cflag c +cf-user-ctor+))
@@ -930,17 +934,22 @@
            (setq *ncand* from *nics* ics-from)
            (cond
              ((= best +cand-cap+)
-              (if (and (= nargs 1) (class-p (unqual (xty (pl args 0)))))
-                  (let ((bad1 *bad*) (bt1 *bad-tok*) (bs1 *bad-sym*))
-                    (declare (type (unsigned-byte 32) bad1 bt1 bs1))
-                    (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0)
-                    (let ((cf (converting-fn (pl args 0) (unqual to) (if (= copy 0) 1 0))))
-                      (declare (type (unsigned-byte 32) cf))
-                      (if (/= cf 0)
-                          (apply-conv-fn cf (pl args 0))
-                          (progn (setq *bad* bad1 *bad-tok* bt1 *bad-sym* bs1)
-                                 (xconst 0 (t-int))))))
-                  (xconst 0 (t-int))))
+              (cond
+                ((same-class-arg args nargs c)
+                 (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0)
+                 (when (and (eflag c +ef-deleted+) (= (xcat (pl args 0)) +lvalue+)) (fail +r-deleted+ n))
+                 (convert-class (pl args 0) (unqual to)))
+                ((and (= nargs 1) (class-p (unqual (xty (pl args 0)))))
+                 (let ((bad1 *bad*) (bt1 *bad-tok*) (bs1 *bad-sym*))
+                   (declare (type (unsigned-byte 32) bad1 bt1 bs1))
+                   (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0)
+                   (let ((cf (converting-fn (pl args 0) (unqual to) (if (= copy 0) 1 0))))
+                     (declare (type (unsigned-byte 32) cf))
+                     (if (/= cf 0)
+                         (apply-conv-fn cf (pl args 0))
+                         (progn (setq *bad* bad1 *bad-tok* bt1 *bad-sym* bs1)
+                                (xconst 0 (t-int)))))))
+                (t (xconst 0 (t-int)))))
              (t
               (let ((f (aref *cd-fn* best)) (ty (aref *cd-type* best)) (ta (aref *cd-targs* best)))
                 (declare (type (unsigned-byte 32) f ty ta))

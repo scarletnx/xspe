@@ -1162,7 +1162,12 @@
                                (t +op-shleq+)))
                     (r (user-operator uop a b 2 n)))
                (declare (type (unsigned-byte 32) uop r))
-               (if (/= r 0) (return-from check-assign r) (fail +r-operator+ n))))
+               (cond ((/= r 0) (return-from check-assign r))
+                     ((and (not (class-or-enum-p a)) (class-p (xty b)))
+                      (let ((cb (converting-scalar b)))
+                        (declare (type (unsigned-byte 32) cb))
+                        (if (/= cb 0) (setq b cb) (fail +r-operator+ n))))
+                     (t (fail +r-operator+ n)))))
            (need-modifiable a n)
            (cond
              ((/= *bad* 0) a)
@@ -2172,7 +2177,28 @@
                 (t
                  (let ((adep (and (= *in-template* 1) (args-dep-p args nargs)))
                        (tdep (and (= *in-template* 1) (check-targs-dep (id-targs name)))))
-                   (member-lookup obj name)
+                   ;; [class.copy.assign]/1: explicit obj.operator=(arg) / obj.Base::operator=(arg) on implicit operator=
+                   (when (and (= sym (+ +sym-op+ +k-eq+)) (= nargs 1)
+                              (= (nn name) (if (= (id-targs name) 0) 1 2))
+                              (= (scope-first (aref *en-members* (ta (xty obj))) sym 0) 0))
+                     (return-from check-call (class-assign obj (pl args 0) n)))
+                   (let ((bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*))
+                     (declare (type (unsigned-byte 32) bad0 bt0 bs0))
+                     (member-lookup obj name)
+                     (when (and (= *bad* +r-no-member+) (= bad0 0) (= sym (+ +sym-op+ +k-eq+))
+                                (= nargs 1) (> (nn name) (if (= (id-targs name) 0) 1 2)))
+                       (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0)
+                       (let ((qs 0) (save *scope*) (oc (ta (xty obj))))
+                         (declare (type (unsigned-byte 32) qs save oc))
+                         (setq *scope* (aref *en-members* oc) qs (qid-qualifier name) *scope* save)
+                         (when (or (/= *bad* bad0) (= qs 0))
+                           (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0 qs (qid-qualifier name)))
+                         (if (and (= *bad* bad0) (/= qs 0) (= (sk qs) +s-class+)
+                                  (= (scope-first qs sym 0) 0)
+                                  (< (base-depth oc (aref *s2-entity* qs)) 100))
+                             (return-from check-call
+                               (class-assign (to-base obj (etype (aref *s2-entity* qs))) (pl args 0) n))
+                             (fail-name +r-no-member+ name sym)))))
                    (setq *cur-node* n)
                    (cond
                      ((/= *bad* 0) (bad-x))
@@ -2302,9 +2328,21 @@
             (let ((f (aref *cd-fn* best)) (exact 1))
               (declare (type (unsigned-byte 32) f exact))
               (unless has-class
-                ;; [over.match.oper]/3.3: built-in operators beat non-exact user operators for enum/arithmetic operands
-                (loop for i from (aref *cd-ics* best) below (+ (aref *cd-ics* best) (aref *cd-n* best))
-                      do (unless (= (aref *ic-rank* i) +rk-exact+) (setq exact 0))))
+                ;; [over.match.oper]/3.3: built-in operators beat non-exact user operators for
+                ;; unscoped enum/arithmetic operands; scoped enums have no built-in arithmetic/bitwise ops.
+                (let* ((ty-a (unqual (xty a)))
+                       (ty-b (if (= nargs 2) (unqual (xty b)) 0))
+                       (scoped-a (and (enum-p ty-a) (eflag (ta ty-a) +ef-explicit+)))
+                       (scoped-b (and (= nargs 2) (enum-p ty-b) (eflag (ta ty-b) +ef-explicit+)))
+                       (has-builtin
+                        (or (and (not scoped-a) (not scoped-b))
+                            (and (= nargs 2) (= ty-a ty-b)
+                                 (or (= op +k-eqeq+) (= op +k-ne+) (= op +k-lt+) (= op +k-le+)
+                                     (= op +k-gt+) (= op +k-ge+) (= op +k-spaceship+) (= op +k-eq+))))))
+                  (declare (type (unsigned-byte 32) ty-a ty-b))
+                  (when has-builtin
+                    (loop for i from (aref *cd-ics* best) below (+ (aref *cd-ics* best) (aref *cd-n* best))
+                          do (unless (= (aref *ic-rank* i) +rk-exact+) (setq exact 0))))))
               (when (= exact 1)
                 (if (eflag f +ef-member+)
                     (progn (setq *found-naming* (if (class-p (xty a)) (ta (xty a)) 0))
@@ -2393,9 +2431,12 @@
                      (setq result (check-binary op (literal-zero-x) rsp n)))))
              0)))))
     ;; [over.built]: implicit conversion function of class operand(s) to scalar for built-in operator
-    ;; (never for unary &, binary ,, =, [], ->)
+    ;; (never for unary &, binary ,, =, compound assignments, [], ->)
     (when (and (= result 0) has-class (/= op +k-eq+) (/= op +op-index+) (/= op +k-arrow+)
-               (/= op +k-comma+) (not (and (= nargs 1) (= op +k-amp+))))
+               (/= op +k-comma+) (not (and (= nargs 1) (= op +k-amp+)))
+               (/= op +k-andeq+) (/= op +k-oreq+) (/= op +k-xoreq+)
+               (/= op +op-pluseq+) (/= op +op-minuseq+) (/= op +op-stareq+) (/= op +op-slasheq+)
+               (/= op +op-percenteq+) (/= op +op-shleq+) (/= op +op-shreq+))
       (let* ((ca (if (class-p (xty a)) (converting-scalar a) a))
              (cb (if (= nargs 2) (if (class-p (xty b)) (converting-scalar b) b) 0)))
         (declare (type (unsigned-byte 32) ca cb))
