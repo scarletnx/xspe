@@ -2367,7 +2367,7 @@ int main(int argc, char **argv, char **envp)
 		exit_status = 0;
 	if (menu_again(menu)) {
 		lv2_puts(CTIL_NAME ": the run is over, status ");
-		CTIL_N(host_write_dec)(exit_status);
+		CTIL_N(host_write_host_string)(CTIL_DEC(exit_status));
 		lv2_putc('\n');
 		start_other(menu, 0); /* back here, the end is the system's menu */
 	}

@@ -17,6 +17,7 @@
  */
 #include <string.h>
 
+#include "../common/digits.h"
 #include "lv2.h"
 #include "lv2core.h"
 #include "lv2prx.h"
@@ -168,9 +169,9 @@ uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 		return 0;
 	if (c.channels != 2 || c.blocks != BLOCKS || !c.data || !c.index) {
 		lv2_puts("audio: a port of 2 channels and 16 blocks was asked for, and it has ");
-		CTIL_N(host_write_udec)(c.channels);
+		CTIL_N(host_write_host_string)(CTIL_UDEC(c.channels));
 		lv2_puts(" and ");
-		CTIL_N(host_write_udec)(c.blocks);
+		CTIL_N(host_write_host_string)(CTIL_UDEC(c.blocks));
 		lv2_puts(": no sound\n");
 		return 0;
 	}

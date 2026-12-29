@@ -258,22 +258,22 @@ static uint32_t wrong(uint32_t k)
 				continue;
 			if (!n++) {
 				lv2_puts("texture: OTHER, FIRST AT ");
-				CTIL_N(host_write_udec)(x);
+				CTIL_N(host_write_host_string)(CTIL_UDEC(x));
 				lv2_putc(' ');
-				CTIL_N(host_write_udec)(y);
+				CTIL_N(host_write_host_string)(CTIL_UDEC(y));
 				lv2_puts(", RIGHT IS ");
-				CTIL_N(host_write_hex)(w, 8);
+				CTIL_N(host_write_host_string)(CTIL_HEX(w, 8));
 				lv2_putc('\n');
 			}
 		}
 	lv2_puts("texture: hash ");
-	CTIL_N(host_write_hex)(hash, 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(hash, 8));
 	lv2_puts(", at most ");
-	CTIL_N(host_write_udec)(most);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(most));
 	lv2_puts(" away; row 20:");
 	for (x = 0; x < DRAW_SIZE; x++) {
 		lv2_puts(x % 8 ? " " : "\ntexture: ");
-		CTIL_N(host_write_hex)(copied[k][20 * DRAW_SIZE + x], 8);
+		CTIL_N(host_write_host_string)(CTIL_HEX(copied[k][20 * DRAW_SIZE + x], 8));
 	}
 	lv2_putc('\n');
 	return n;

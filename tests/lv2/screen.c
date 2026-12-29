@@ -137,13 +137,13 @@ static uint32_t differ(uint32_t pins, uint32_t base, uint32_t times)
 			if (p == want || n++)
 				continue;
 			lv2_puts("screen: OTHER, FIRST AT ");
-			CTIL_N(host_write_udec)(x);
+			CTIL_N(host_write_host_string)(CTIL_UDEC(x));
 			lv2_putc(' ');
-			CTIL_N(host_write_udec)(y);
+			CTIL_N(host_write_host_string)(CTIL_UDEC(y));
 			lv2_puts(": ");
-			CTIL_N(host_write_hex)(p, 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(p, 8));
 			lv2_puts(", RIGHT IS ");
-			CTIL_N(host_write_hex)(want, 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(want, 8));
 			lv2_putc('\n');
 		}
 	return n;

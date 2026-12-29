@@ -34,7 +34,7 @@ static int64_t submit_step(const uint32_t *words, uint32_t n, const struct rsx_i
 		lv2_puts(items[i].name);
 		for (k = 1; k < items[i].n && k < 5; k++) {
 			lv2_putc(' ');
-			CTIL_N(host_write_hex)(words[items[i].at + k], 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(words[items[i].at + k], 8));
 		}
 		lv2_putc('\n');
 		r = lv2rsx_host_submit(words + items[i].at, length);

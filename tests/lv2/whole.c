@@ -57,7 +57,7 @@ static int64_t draw(uint32_t k)
 	uint32_t i, words[sizeof draw_copy / 4];
 	int64_t r;
 	lv2_puts("whole: TRYING DRAW ");
-	CTIL_N(host_write_udec)(k);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(k));
 	lv2_putc('\n');
 	for (i = 0; i < DRAW_SIZE * DRAW_SIZE * 4; i++)
 		at_local(DRAW_SURFACE)[i] = UNTOUCHED;
@@ -100,21 +100,21 @@ static void answers(uint32_t k)
 		lv2_puts(wrong ? "whole: OTHER " : "whole: SAME  ");
 		lv2_puts(draws[k].text[c]);
 		lv2_puts(" = ");
-		CTIL_N(host_write_hex)(got, 8);
+		CTIL_N(host_write_host_string)(CTIL_HEX(got, 8));
 		if (wrong) {
 			lv2_puts(axis ? ", FIRST AT PIXEL " : ", RIGHT IS ");
 			if (axis)
-				CTIL_N(host_write_udec)(first);
+				CTIL_N(host_write_host_string)(CTIL_UDEC(first));
 			else
-				CTIL_N(host_write_hex)(draws[k].want[c], 8);
+				CTIL_N(host_write_host_string)(CTIL_HEX(draws[k].want[c], 8));
 			lv2_puts(", PIXELS ");
-			CTIL_N(host_write_udec)(wrong);
+			CTIL_N(host_write_host_string)(CTIL_UDEC(wrong));
 		}
 		lv2_putc('\n');
 		/* a row of it, or a column: what it is instead */
 		for (x = 0; wrong && axis && x < DRAW_SIZE; x++) {
 			lv2_puts(x % 8 ? " " : "whole: ");
-			CTIL_N(host_write_hex)(picture()[(axis == 1 ? 32 * DRAW_SIZE + x : x * DRAW_SIZE + 32) * 4 + order[c]], 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(picture()[(axis == 1 ? 32 * DRAW_SIZE + x : x * DRAW_SIZE + 32) * 4 + order[c]], 8));
 			if (x % 8 == 7)
 				lv2_putc('\n');
 		}

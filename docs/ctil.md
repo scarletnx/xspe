@@ -1185,8 +1185,11 @@ form:
 * The buffer's size is the largest segment, as a class of 64, 256, 1024 or 4096 bytes. A
   segment that would pass 4096 bytes is written first.
 * The run ends with one `host_write_buf`. The console's calls are cold (`CTIL_COLD`).
-* The text hosts (`host-write-string`, `host-write-dec`, `host-write-hex`, ...) join a run
-  through their reference bodies: `(text-hosts ...)` names them, a declared rewrite.
+* The text hosts (`host-write-string`, `host-write-char`) join a run through their reference
+  bodies: `(text-hosts ...)` names them, a declared rewrite. It names functions of Lisp too:
+  `host-write-dec`, `host-write-udec`, `host-write-hex` and `host-newline` are no functions of
+  a host, and a line made of them is one `host_write_buf`. What a resolute itself says has its
+  digits from `resolute/common/digits.h`.
 * Refused, with the directive: the `:` and `@` modifiers, and each directive not in the list.
 
 * An argument that may print (a walk of the functions it calls finds an output form)

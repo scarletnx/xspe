@@ -25,6 +25,7 @@
  */
 
 #include "dosvbe.h"
+#include "../common/digits.h"
 #include "../screen/screen.h"
 
 #define DOS_X_VBE 0x6F360020u
@@ -70,7 +71,7 @@ static int vbe(uint32_t w, uint32_t h, uint32_t set, uint32_t out[7], uint8_t mo
 static void say_u(const char *s, uint32_t v)
 {
 	dos_puts(s);
-	CTIL_N(host_write_udec)(v);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(v));
 }
 
 /* the framebuffer for pictures of WIDTH x HEIGHT: the arrangement, the mode set and mapped, the spans -> 0, or -1 */

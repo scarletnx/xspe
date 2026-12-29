@@ -28,7 +28,7 @@ static int32_t side(uint32_t c, int32_t x, int32_t y)
 
 static void line_hex(uint32_t x)
 {
-	CTIL_N(host_write_hex)(x, 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(x, 8));
 	lv2_putc(' ');
 }
 
@@ -56,7 +56,7 @@ static void count_pixels(uint32_t colour)
 	lv2_puts("row 64:");
 	for (x = 0; x < DRAW_SIZE; x++) {
 		lv2_puts(x % 8 ? " " : "\ndraw: ");
-		CTIL_N(host_write_hex)(copied[64 * DRAW_SIZE + x], 8);
+		CTIL_N(host_write_host_string)(CTIL_HEX(copied[64 * DRAW_SIZE + x], 8));
 	}
 	lv2_putc('\n');
 	step("THE PIXELS");
