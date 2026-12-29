@@ -41,7 +41,7 @@
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:present-ubo-align #:present-ubo-alloc #:present-nan-preserve
     #:present-sample-image #:present-quad-vertices #:present-init-quad-gfx #:present-draw-texture-quad
-    #:present-target-at #:present-color-target-at #:present-depth-target-at #:present-color-target-image #:present-has-target-image-p
+    #:present-target-at #:present-color-target-at #:present-depth-target-at #:present-target-at-sized #:present-color-target-image #:present-has-target-image-p
     #:present-refresh-crop #:present-copy-image-rect #:host-vkp-blit-image-rect #:host-vkp-image-geom #:host-vkp-copy-image-all #:present-show-target
     #:present-invalidate-targets #:present-note-target-writes
     #:+texcache-entries+ #:+texcache-recheck-max-bytes+ #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-hash #:texcache-set-hash #:texcache-check-serial

@@ -137,17 +137,30 @@
     (setf (symbol-function 'present-surface-depth-p)
           (lambda (code) (if (= code 2) 1 0)))
     (present-targets-reset p)
-    (setf (pr-target-stamp p) 30
+    (setf (pr-target-stamp p) 40
           (aref (pr-target-address p) 0) #x80000000 (aref (pr-target-image p) 0) 10
+          (aref (pr-target-width p) 0) 640 (aref (pr-target-height p) 0) 360
           (aref (pr-target-format p) 0) 2 (aref (pr-target-use p) 0) 10
           (aref (pr-target-address p) 1) #x80000000 (aref (pr-target-image p) 1) 11
+          (aref (pr-target-width p) 1) 320 (aref (pr-target-height p) 1) 180
           (aref (pr-target-format p) 1) 1 (aref (pr-target-use p) 1) 20
-          (pr-target-count p) 2)
+          (aref (pr-target-address p) 2) #x80000000 (aref (pr-target-image p) 2) 12
+          (aref (pr-target-width p) 2) 20 (aref (pr-target-height p) 2) 11
+          (aref (pr-target-format p) 2) 1 (aref (pr-target-use p) 2) 30
+          (pr-target-count p) 3)
     (present-target-ht-insert p 0 #x80000000)
     (present-target-ht-insert p 1 #x80000000)
-    (vcb-check "mru target-at prefers newer color" (present-target-at p #x80000000) 2)
-    (vcb-check "color-target-at picks color" (present-color-target-at p #x80000000) 2)
+    (present-target-ht-insert p 2 #x80000000)
+    (vcb-check "mru target-at prefers newer color" (present-target-at p #x80000000) 3)
+    (vcb-check "color-target-at picks color" (present-color-target-at p #x80000000) 3)
     (vcb-check "depth-target-at picks depth" (present-depth-target-at p #x80000000) 1)
+    (vcb-check "sized target-at picks older exact 320x180" (present-target-at-sized p #x80000000 320 180 0) 2)
+    (let ((p0 (pr-target-probe-steps p)))
+      (vcb-check "sized target-at picks newer exact 20x11" (present-target-at-sized p #x80000000 20 11 0) 3)
+      (vcb-check "sized target-at stops on first exact hit" (- (pr-target-probe-steps p) p0) 1))
+    (vcb-check "sized target-at falls back to mru on unmatched size" (present-target-at-sized p #x80000000 160 90 0) 3)
+    (vcb-check "sized target-at colour aspect skips depth size" (present-target-at-sized p #x80000000 640 360 1) 3)
+    (vcb-check "sized target-at depth aspect picks depth" (present-target-at-sized p #x80000000 640 360 2) 1)
 
     ;; 6. pair-gfx-attaches-addr-p and pair-rtt-view-format.
     (setf (gfx-ref g color-target count) 1
