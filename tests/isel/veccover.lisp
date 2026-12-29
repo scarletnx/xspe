@@ -7,8 +7,9 @@
 ;;;; 2. Effort-neutrality: populating discovery caches leaves *EFFORT-USED* unchanged.
 ;;;; 3. Negative SAT refutation: 7 mutated tiles (splat, bitgather, word-shl-imm, bitexpand, mask-to-GPR,
 ;;;;    byte-lookup, and byte-lookup OOB) pass pre-filter and are refuted by SAT, plus structural guards.
-;;;; 4. End-to-end host-neutral vector covers on x86-64 (splat, bitgather, bitexpand, nibble/LUT, widened, ternary):
-;;;;    every produced plan is proved equal to the guest expression by SAT (PROVE-SAME).
+;;;; 4. End-to-end host-neutral vector covers on x86-64 (splat, bitgather, bitexpand, nibble/LUT, widened, ternary)
+;;;;    and A64 NEON (DUP splat, static/static-count/dynamic-count byte gathers + rotr + lvlx, :oob16 TBL
+;;;;    nibble-split & chunked LUT, widened, static VMAP leaf): every plan proved equal by SAT (PROVE-SAME).
 
 (in-package :isel)
 (setq *print-pretty* nil)
@@ -220,5 +221,66 @@
       (vc-check (intersection (plan-ops p1) (mapcar (lambda (tl) (getf tl :op)) (x86-tern-tiles)))
                 "tern-blend uses tern tile" p1)))
   (vc-cover "tern-xor-or-16" xor-or :v128 '((:reg a) (:reg b) (:reg c))))
+
+;; 4. End-to-end host-neutral covers on A64 NEON (a64vec.lisp -> veccover.lisp + permute.lisp), every plan SAT-proved
+(defparameter *vc-a64-host* (isel-host :a64))
+
+(defun vc-a64-cover (name guest leaves &key fields)
+  (with-isel-host (*vc-a64-host*)
+    (let ((*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) 128)))
+          (*field-widths* fields))
+      (multiple-value-bind (c plan) (cover (simp guest) :v128 leaves (make-hash-table :test 'equal))
+        (vc-check (and c plan) (format nil "a64 cover ~A" name))
+        (when plan
+          (let* ((h (catch 'unprovable (host-plan-expr plan *vc-a64-host*)))
+                 (ok (and (not (and (consp h) (eq (car h) :unsupported)))
+                          (eq (car (prove-same (simp guest) `(wrap 128 ,h)
+                                               :fields fields :reg-width 128))
+                              :proved))))
+            (when ok (incf *vc-proved*))
+            (vc-check ok (format nil "a64 prove ~A" name) plan)))
+        (values c plan)))))
+
+;; 4a. A64 dynamic splats via SAT-verified DUP tiles across all 4 lane widths
+(dolist (w '(8 16 32 64))
+  (vc-a64-cover (format nil "splat-~D" w) `(vsplat ,w (wrap ,w (:reg a))) '((:reg a))))
+
+;; 4b. A64 static byte gathers (byte swap, constant byte shift, constant rotr via indexed EXT) via permute.lisp
+(vc-a64-cover "bswap-128" '(bswap 128 (:reg a)) '((:reg a)))
+(vc-a64-cover "shr-3bytes" '(ash (wrap 128 (:reg a)) -24) '((:reg a)))
+(vc-a64-cover "shl-5bytes" '(wrap 128 (ash (:reg a) 40)) '((:reg a)))
+(multiple-value-bind (c p) (vc-a64-cover "const-rotr-3bytes" '(rotr 128 (:reg a) 24) '((:reg a)))
+  (declare (ignore c))
+  (vc-check (some (lambda (op) (and (stringp op) (eql 0 (search "ext-advsimd/" op)))) (plan-ops p))
+            "a64 const-rotr-3bytes uses EXT" p))
+
+;; 4c. A64 static-count byte gathers via perm-static-plan (e.g. SPU shlqbyi and static rotr)
+(vc-a64-cover "static-shl-bytes"  '(wrap 128 (ash (:reg a) (* 8 (wrap 5 n)))) '((:reg a)) :fields '((n . 5)))
+(vc-a64-cover "static-rotr-bytes" '(rotr 128 (:reg a) (* 8 (wrap 4 n))) '((:reg a)) :fields '((n . 4)))
+
+;; 4d. A64 dynamic-count byte rotates, left/right shifts, and reversed :oob16 shift-left (lvlx) via perm-dynamic-plan
+(vc-a64-cover "dyn-rotl-bytes" '(rotl 128 (:reg a) (* 8 (bit-field (:reg b) 0 4))) '((:reg a) (:reg b)))
+(vc-a64-cover "dyn-rotr-bytes" '(rotr 128 (:reg a) (* 8 (bit-field (:reg b) 0 4))) '((:reg a) (:reg b)))
+(vc-a64-cover "dyn-shl-bytes"  '(wrap 128 (ash (:reg a) (* 8 (bit-field (:reg b) 0 5)))) '((:reg a) (:reg b)))
+(vc-a64-cover "dyn-shr-bytes"  '(ash (wrap 128 (:reg a)) (- (* 8 (bit-field (:reg b) 0 5)))) '((:reg a) (:reg b)))
+(vc-a64-cover "dyn-lvlx-bytes" '(wrap 128 (ash (bswap 128 (:reg a)) (* 8 (bit-field (:reg b) 0 5))))
+              '((:reg a) (:reg b)))
+
+;; 4e. A64 nibble-split byte functions (ctz8 has no native NEON tile -> forces TBL) and :oob16 chunked LUT AREF
+(vc-a64-cover "nibble-bitrev8" '(vmap 8 (lambda (x) (wrap 8 (bitrev 8 x))) (:reg a)) '((:reg a)))
+(vc-a64-cover "nibble-clz8"    '(vmap 8 (lambda (x) (wrap 8 (clz 8 x))) (:reg a)) '((:reg a)))
+(vc-a64-cover "nibble-cls8"    '(vmap 8 (lambda (x) (wrap 8 (cls 8 x))) (:reg a)) '((:reg a)))
+(multiple-value-bind (c p) (vc-a64-cover "nibble-ctz8" '(vmap 8 (lambda (x) (wrap 8 (ctz 8 x))) (:reg a)) '((:reg a)))
+  (declare (ignore c))
+  (vc-check (member "tbl-advsimd/q1-len0" (plan-ops p) :test #'equal) "a64 nibble-ctz8 uses TBL" p))
+(multiple-value-bind (c p) (vc-a64-cover "chunk-lut-aref" '(vmap 8 (lambda (x) (aref *vc-lut-tab* x)) (:reg a)) '((:reg a)))
+  (declare (ignore c))
+  (vc-check (member "tbl-advsimd/q1-len0" (plan-ops p) :test #'equal) "a64 chunk-lut-aref uses TBL" p))
+
+;; 4f. A64 widened 32->64 lane cover and static VMAP leaf
+(vc-a64-cover "widen-32-mean" '(vmap 32 (lambda (a b) (wrap 32 (ash (+ a b) -1))) (:reg a) (:reg b)) '((:reg a) (:reg b)))
+(let ((iota (loop for k below 16 sum (ash k (* 8 k)))))
+  (vc-a64-cover "static-vmap-leaf" `(vmap 8 (lambda (i) (if (logbitp (- 15 i) m) 255 0)) ,iota)
+                nil :fields '((m . 16))))
 
 (format t "veccover: ~:[~D FAIL~;PASS~*~], ~D plans proved~%" (= *vc-bad* 0) *vc-bad* *vc-proved*)
