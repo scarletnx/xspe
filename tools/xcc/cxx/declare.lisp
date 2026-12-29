@@ -1105,7 +1105,8 @@
       (cond ((/= *bad* 0))
             ((= *dep-qual* 1) (fail +r-using-form+ q))
             ((or (= e 0) (/= (ek e) +e-namespace+)) (fail +r-undeclared+ q))
-            (t (add-using-dir-scope *scope* (aref *en-members* e) n))))))
+            (t (add-using-dir-scope *scope* (aref *en-members* e) n)
+               (concept-cache-bump))))))
 
 (defun check-using-one (q target-scope)
   "check one using-declarator +N-QID+ Q and import its resolved entities into TARGET-SCOPE"
