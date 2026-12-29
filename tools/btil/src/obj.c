@@ -2323,6 +2323,8 @@ int ctil_file_by_tail(const char *tail, int likely)
 {
 	size_t n = strlen(tail);
 	int k;
+	if (!n)
+		return 0;
 	for (k = 0; k < nfiles; k++) {
 		int id = k == 0 ? likely : k;
 		const char *f;
@@ -2332,7 +2334,7 @@ int ctil_file_by_tail(const char *tail, int likely)
 		f = files[id];
 		m = strlen(f);
 		if (m >= n && !strcmp(f + (m - n), tail) &&
-		    (m == n || tail[0] == '/' || f[m - n - 1] == '/' || f[m - n - 1] == '\\'))
+		    (m == n || tail[0] == '/' || tail[0] == '\\' || f[m - n - 1] == '/' || f[m - n - 1] == '\\'))
 			return id;
 	}
 	return 0;

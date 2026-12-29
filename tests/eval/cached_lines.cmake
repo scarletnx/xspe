@@ -90,8 +90,10 @@ foreach(pass "A;ran 1\nexpanded\n(1 \"A\")" "B;ran 1\nexpanded\n(1 \"B\")" "A;ra
         string(APPEND failed "\n  keyed.lisp with ${set} (exit ${rc}): [${o}${e}] and not [${want}]")
     endif()
 endforeach()
-# what is no text of %FORM-LINES is an error: a file's number past 65535 (one that 32 bits make 1 too), a wrong length
-foreach(text "4294967297 1 1$" "65536 1 1$" "1 1$" "1 1 $" "=1 9 a.lisp$" "=1 0 $" "=1 6 a.lisp" " 1 1 1$")
+# what is no text of %FORM-LINES is an error: a file's number past 65535 (one that 32 bits make 1 too), a wrong length,
+# a name for the file 0, a run of no cons, fewer or more conses than the form has
+foreach(text "4294967297 1 1$" "65536 1 1$" "1 1$" "1 1 $" "=1 9 a.lisp$" "=1 0 $" "=1 6 a.lisp" " 1 1 1$"
+        "=0 6 a.lisp$0 0 2$" "0 0 0$0 0 2$" "0 0 1$" "0 0 3$" "0 0 2$x" "")
     string(REPLACE "$" "\;" text "${text}")
     file(WRITE ${OUT}/bad.lisp "(in-package :core)\n(%form-lines-set (list 1 2) \"${text}\")\n")
     execute_process(COMMAND ${CTIL} --eval ${CORE} ${OUT}/bad.lisp OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)

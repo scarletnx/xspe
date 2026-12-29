@@ -1255,12 +1255,32 @@ DEF(p_cache_names)
 	return l;
 }
 
-/* the conses of a form in one order, which its printed and read copy has too: each once, the CAR's before the CDR's */
+/* the walk over the conses of a form in one order, which its printed and read copy has too (each once, the CAR's
+ * before the CDR's), with the text that is written and the table of files: all that an error has to give back, for it
+ * does not come back, and under --mux the process lives on */
 typedef struct cons_walk {
 	unsigned char *seen; /* a bit for each cons */
 	L *todo;
 	size_t n, cap;
+	void *files; /* the caller's table, a file's number -> what it keeps of it */
+	char *text;
+	size_t text_n, text_cap;
 } cons_walk;
+
+static void cons_walk_free(cons_walk *w)
+{
+	free(w->seen);
+	free(w->todo);
+	free(w->files);
+	free(w->text);
+	memset(w, 0, sizeof *w);
+}
+
+static void cons_walk_full(cons_walk *w, L form)
+{
+	cons_walk_free(w);
+	ctil_error(form, "%%form-lines: no memory");
+}
 
 static void cons_walk_push(cons_walk *w, L x, L form)
 {
@@ -1268,23 +1288,25 @@ static void cons_walk_push(cons_walk *w, L x, L form)
 		size_t cap = w->cap ? w->cap * 2 : 256;
 		L *p = realloc(w->todo, cap * sizeof *p);
 		if (!p)
-			ctil_error(form, "%%form-lines: no memory");
+			cons_walk_full(w, form);
 		w->todo = p;
 		w->cap = cap;
 	}
 	w->todo[w->n++] = x;
 }
 
-static void cons_walk_begin(cons_walk *w, L x, L form)
+/* FILES: the bytes of an entry in the caller's table of files */
+static void cons_walk_begin(cons_walk *w, L x, size_t files, L form)
 {
 	memset(w, 0, sizeof *w);
 	w->seen = calloc((size_t)CTIL_MAX_CONS / 8 + 1, 1);
-	if (!w->seen)
-		ctil_error(form, "%%form-lines: no memory");
+	w->files = calloc(65536, files);
+	if (!w->seen || !w->files)
+		cons_walk_full(w, form);
 	cons_walk_push(w, x, form);
 }
 
-/* the next cons, or ABSENT at the end, when what the walk took is given back */
+/* the next cons, or ABSENT at the end */
 static L cons_walk_next(cons_walk *w, L form)
 {
 	while (w->n) {
@@ -1300,29 +1322,22 @@ static L cons_walk_next(cons_walk *w, L form)
 		cons_walk_push(w, CAR(x), form);
 		return x;
 	}
-	free(w->seen);
-	free(w->todo);
 	return ABSENT;
 }
 
-typedef struct text_buf {
-	char *p;
-	size_t n, cap;
-} text_buf;
-
-static void text_add(text_buf *b, const char *s, L form)
+static void text_add(cons_walk *w, const char *s, L form)
 {
 	size_t n = strlen(s);
-	if (b->n + n + 1 > b->cap) {
-		size_t cap = (b->cap + n + 1) * 2;
-		char *p = realloc(b->p, cap);
+	if (w->text_n + n + 1 > w->text_cap) {
+		size_t cap = (w->text_cap + n + 1) * 2;
+		char *p = realloc(w->text, cap);
 		if (!p)
-			ctil_error(form, "%%form-lines: no memory");
-		b->p = p;
-		b->cap = cap;
+			cons_walk_full(w, form);
+		w->text = p;
+		w->text_cap = cap;
 	}
-	memcpy(b->p + b->n, s, n + 1);
-	b->n += n;
+	memcpy(w->text + w->text_n, s, n + 1);
+	w->text_n += n;
 }
 
 /* a path's last four names: enough to tell the tree's files apart, and nothing of where the tree is */
@@ -1343,16 +1358,14 @@ static const char *path_tail(const char *path)
 DEF(p_form_lines)
 {
 	cons_walk w;
-	text_buf b = {0, 0, 0};
-	unsigned char *named = calloc(65536, 1);
+	unsigned char *named; /* the files whose name is in the text */
 	unsigned file = 0, line = 0;
 	size_t run = 0;
 	char s[64];
 	L x, r;
-	if (!named)
-		ctil_error(form, "%%form-lines: no memory");
-	text_add(&b, "", form);
-	cons_walk_begin(&w, A0, form);
+	cons_walk_begin(&w, A0, sizeof *named, form);
+	named = w.files;
+	text_add(&w, "", form);
 	for (;;) {
 		unsigned f = 0, l = 0;
 		x = cons_walk_next(&w, form);
@@ -1365,12 +1378,12 @@ DEF(p_form_lines)
 				named[file] = 1;
 				const char *name = path_tail(ctil_file_name((int)file));
 				snprintf(s, sizeof s, "=%u %lu ", file, (unsigned long)strlen(name));
-				text_add(&b, s, form);
-				text_add(&b, name, form);
-				text_add(&b, ";", form);
+				text_add(&w, s, form);
+				text_add(&w, name, form);
+				text_add(&w, ";", form);
 			}
 			snprintf(s, sizeof s, "%u %u %lu;", file, line, (unsigned long)run);
-			text_add(&b, s, form);
+			text_add(&w, s, form);
 			run = 0;
 		}
 		if (x == ABSENT)
@@ -1379,9 +1392,8 @@ DEF(p_form_lines)
 		line = l;
 		run++;
 	}
-	r = mk_str(b.p, b.n);
-	free(b.p);
-	free(named);
+	r = mk_str(w.text, w.text_n);
+	cons_walk_free(&w);
 	return r;
 }
 
@@ -1414,10 +1426,8 @@ DEF(p_form_lines_set)
 	if (A1 != NIL)
 		p = string_arg(A1, &n, form);
 	end = p + n;
-	id = calloc(65536, sizeof *id);
-	if (!id)
-		ctil_error(form, "%%form-lines-set: no memory");
-	cons_walk_begin(&w, A0, form);
+	cons_walk_begin(&w, A0, sizeof *id, form);
+	id = w.files;
 	while ((x = cons_walk_next(&w, form)) != ABSENT) {
 		while (!run && p < end) {
 			if (*p == '=') {
@@ -1425,8 +1435,8 @@ DEF(p_form_lines_set)
 				const char *tail;
 				unsigned long f, m;
 				p++;
-				if (!text_number(&p, end, 65535, ' ', &f) || !text_number(&p, end, sizeof name - 1, ' ', &m) || !m ||
-				    m >= (size_t)(end - p) || p[m] != ';')
+				if (!text_number(&p, end, 65535, ' ', &f) || !f ||
+				    !text_number(&p, end, sizeof name - 1, ' ', &m) || !m || m >= (size_t)(end - p) || p[m] != ';')
 					goto bad;
 				memcpy(name, p, m);
 				name[m] = 0;
@@ -1443,9 +1453,11 @@ DEF(p_form_lines_set)
 				continue;
 			}
 			if (!text_number(&p, end, 65535, ' ', &file) || !text_number(&p, end, 0xFFFFFFFFul, ' ', &line) ||
-			    !text_number(&p, end, (unsigned long)-1, ';', &run))
+			    !text_number(&p, end, (unsigned long)-1, ';', &run) || !run)
 				goto bad;
 		}
+		if (!run && A1 != NIL)
+			goto bad; /* the text has fewer conses than the form */
 		OBJ_FILE(x) = 0;
 		OBJ_LINE(x) = 0;
 		if (run) {
@@ -1456,12 +1468,12 @@ DEF(p_form_lines_set)
 			}
 		}
 	}
-	free(id);
+	if (run || p != end)
+		goto bad; /* the text has more */
+	cons_walk_free(&w);
 	return A0;
-bad: /* the error does not come back here, and under --mux the process lives on */
-	free(w.seen);
-	free(w.todo);
-	free(id);
+bad:
+	cons_walk_free(&w);
 	ctil_error(form, "%%form-lines-set: not a text of %%form-lines");
 	return NIL;
 }
