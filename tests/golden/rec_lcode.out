@@ -40,4 +40,5 @@ the first again, on the page after it: 2 words, the memory's, made 0, found by c
 over the page's end: 4 words, the memory's, made 0, found by content 1, images that came back 1
 more programs than images, twice: 0 blocks not the memory's
 the last of them again: 2 words, the memory's, made 0, found by content 0, images that came back 0
-after rec-reset: instance 0 slot 60921 words 3, blocks 210 found 207 epochs 409 held 1
+with the other table full: a block made
+after rec-reset: instance 0 slot 60921 words 3, blocks 211 found 207 epochs 409 held 1

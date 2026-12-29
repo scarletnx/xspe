@@ -255,6 +255,16 @@
     (host-write-string "more programs than images, twice: ") (host-write-udec wrong)
     (host-write-string " blocks not the memory's") (host-newline))
   (host-write-string "the last of them again") (show-found 1 #xE000 2)
+  ;; the table of the blocks found by address full: a block of a local store takes no place in it, and goes in
+  (let ((held *rec-held*))
+    (declare (type u32 held))
+    (setq *rec-held* +rec-held-max+)
+    (fill-words 1 #xE800 2 7) (lcode-wrote 1 #xE800 8)
+    (let ((s (block-of 1 #xE800 2)))
+      (declare (type u32 s))
+      (host-write-string "with the other table full: ")
+      (host-write-string (if (= s +rec-no-room+) "no room" "a block made")) (host-newline))
+    (setq *rec-held* held))
   ;; every block dropped (a full region, a loaded state): the table follows
   (rec-reset)
   (host-write-string "after rec-reset") (show 0 (block-at 0)))

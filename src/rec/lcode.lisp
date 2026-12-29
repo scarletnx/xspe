@@ -712,7 +712,7 @@
           slot, or +rec-no-room+ when the region or a table is full. The
           translation lock held"
          (declare (type u32 inst pc n entry cell) (type u64 mask) (type u8 noprobe) (type ,mem-type mem))
-         (if (rec-no-room-p *rec-pos* (if (lcode-room-p n) 0 1))
+         (if (rec-no-room-p *rec-pos* (if (lcode-room-p n) 2 1))
              +rec-no-room+
              (progn (rec-bytes-block pc)
                     (lcode-insert inst mem pc n (+ (rec-code-commit +rec-by-content+) entry) mask cell noprobe))))
