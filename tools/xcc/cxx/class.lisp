@@ -448,21 +448,21 @@
              (when (/= (logand flags +ds-mutable+) 0) (set-eflag e +ef-mutable+))
              (mark-member e)
              (scope-add *scope* e 0)
+             (class-append-field (aref *s2-entity* *scope*) e)
              ;; the default member initializer waits for the class to be complete
              (setf (aref *en-defargs* e) init)))))))
 
 (defun first-field (c)
-  "the first non-static data member of the class C, or 0"
+  "the first non-static data member of the class C, or 0 (O(1))"
   (declare (type (unsigned-byte 32) c))
-  (next-field c c))
+  (aref *en-init* c))
 
 (defun next-field (c after)
+  "the next non-static data member after AFTER in class C, or 0 (O(1))"
   (declare (type (unsigned-byte 32) c after))
-  (let ((s (aref *en-members* c)))
-    (declare (type (unsigned-byte 32) s))
-    (loop for e from (+ after 1) to *nents*
-          do (when (and (= (ek e) +e-field+) (= (aref *en-scope* e) s)) (return-from next-field e)))
-    0))
+  (if (= after c)
+      (aref *en-init* c)
+      (aref *en-members* after)))
 
 (defun align-up (v a)
   (declare (type (unsigned-byte 32) v a))

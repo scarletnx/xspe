@@ -40,10 +40,10 @@ else()
     set(xcc_host_target_arg --set xcc-host-target=${XCC_HOST_TARGET_INDEX})
 endif()
 set(xcc_set ${xcc_host_target_arg}
-    --set xcc-text=16777216
+    --set xcc-text=50331648
     --set xcc-sbuf=2097152
     --set xcc-syn=4194304
-    --set xcc-tok-t=16777216
+    --set xcc-tok-t=8388608
     --set xcc-nodes=11534336
     --set xcc-lists=6291456
     --set xcc-rawinit=20971520
@@ -60,7 +60,7 @@ elseif(APPLE)
 elseif(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
     # Windows PE32+ loader rejects images whose SizeOfImage exceeds ~1920 MiB (WinError 193)
     list(APPEND xcc_set --set xcc-host-win32=1
-        --set xcc-tok-t=16777216 --set xcc-words=16777216
+        --set xcc-words=16777216
         --set xcc-cxx-nodes=131072 --set xcc-cxx-tokens=131072 --set xcc-cxx-names=32768
         --set xcc-cxx-pool=65536 --set xcc-cxx-x=65536 --set xcc-cxx-lp=131072 --set xcc-cxx-str=65536
         --set xcc-rust-bits=131072 --set xcc-rust-tokens=131072 --set xcc-rust-pool=131072 --set xcc-rust-nodes=131072)

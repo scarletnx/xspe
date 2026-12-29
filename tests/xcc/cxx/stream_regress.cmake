@@ -1801,17 +1801,20 @@ int main() {
 typedef short v8hi __attribute__((vector_size(16)));
 
 // 1. Multi-pack base-specifier expansion + C++17 pack-expanded using-declaration
+//    and multi-pack partial specialization through a variadic alias template (std::variant pattern)
 template <unsigned long I, class T>
 struct FunBase {
   static constexpr unsigned long pick(T) { return I; }
 };
-template <class IdxSeq, class... Ts> struct FunSet;
-template <unsigned long... Is> struct Seq {};
-template <unsigned long... Is, class... Ts>
-struct FunSet<Seq<Is...>, Ts...> : FunBase<Is, Ts>... {
+template <class T, T... Vs> struct IntSeq {};
+template <unsigned long... Is> using IdxSeq = IntSeq<unsigned long, Is...>;
+template <class... Ts> struct VarLike {};
+template <class V, class Idx> struct FunSet;
+template <class... Ts, unsigned long... Is>
+struct FunSet<VarLike<Ts...>, IdxSeq<Is...>> : FunBase<Is, Ts>... {
   using FunBase<Is, Ts>::pick...;
 };
-using FS = FunSet<Seq<10, 20, 30>, int, double, const char *>;
+using FS = FunSet<VarLike<int, double, const char *>, IntSeq<unsigned long, 10UL, 20UL, 30UL>>;
 static_assert(FS::pick(1) == 10);
 static_assert(FS::pick(1.5) == 20);
 static_assert(FS::pick("hi") == 30);

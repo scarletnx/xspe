@@ -1009,8 +1009,13 @@
   (declare (type (unsigned-byte 32) from to n))
   (if (>= *nud* +ud-cap+)
       (fail +r-full+ n)
-      (progn (setf (aref *ud-user* *nud*) from (aref *ud-target* *nud*) to)
-             (setq *nud* (+ *nud* 1)))))
+      (let ((k *nud*))
+        (declare (type (unsigned-byte 32) k))
+        (setf (aref *ud-user* k) from
+              (aref *ud-target* k) to
+              (aref *ud-next* k) (aref *s2-ud* from)
+              (aref *s2-ud* from) (+ k 1))
+        (setq *nud* (+ k 1)))))
 
 (defun check-namespace (n)
   "namespace [inline] [A::B] [attrs] { ... } including inline and unnamed namespaces ([namespace.def])"
@@ -1834,6 +1839,7 @@
                 (declare (type (unsigned-byte 32) u mf))
                 (mark-member u)
                 (scope-add *scope* u 0)
+                (class-append-field (aref *s2-entity* *scope*) u)
                 (loop while (/= mf 0)
                       do (when (/= (esym mf) 0)
                            (let ((af (new-entity +e-field+ (esym mf) (etype mf) (aref *en-node* mf))))
@@ -1843,7 +1849,8 @@
                                    (aref *en-defargs* af) (aref *en-defargs* mf))
                              (when (eflag mf +ef-mutable+) (set-eflag af +ef-mutable+))
                              (mark-member af)
-                             (scope-add *scope* af 0)))
+                             (scope-add *scope* af 0)
+                             (class-append-field (aref *s2-entity* *scope*) af)))
                          (setq mf (next-field tag mf)))))
              (t
               (let ((mf (first-field tag)))
@@ -1932,7 +1939,8 @@
                       (declare (type (unsigned-byte 32) e))
                       (when (/= bf-enc 0) (setf (aref *en-val* e) bf-enc))
                       (mark-member e)
-                      (scope-add *scope* e 0)))
+                      (scope-add *scope* e 0)
+                      (class-append-field (aref *s2-entity* *scope*) e)))
                    ((= (nk d) +n-binding+)
                     (check-binding d type flags 0))
                    ((/= (nk d) +n-declarator+) (fail +r-construct+ d))

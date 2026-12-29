@@ -2979,6 +2979,7 @@
     (if (/= sym 0)
         (scope-add ms fe 0)
         (setf (aref *en-scope* fe) ms))
+    (class-append-field (aref *s2-entity* ms) fe)
     (tmp-push init-x)
     fe))
 

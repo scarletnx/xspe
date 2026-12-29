@@ -156,6 +156,7 @@
 (defarray8 *s2-kind* +sc2-cap+)
 (defarray *s2-parent* +sc2-cap+)
 (defarray *s2-entity* +sc2-cap+)
+(defarray *s2-ud* +sc2-cap+)
 (defvar *nsc2* 0)
 (defvar *scopes-dirty* 0)
 (defconstant +global2+ 1)
@@ -169,6 +170,7 @@
 (defconstant +ud-cap+ 4096)
 (defarray *ud-user* +ud-cap+)
 (defarray *ud-target* +ud-cap+)
+(defarray *ud-next* +ud-cap+)
 (defvar *nud* 0)
 (declaim (type (unsigned-byte 32) *nsc2* *scopes-dirty* *n2-used* *nud*))
 
@@ -195,7 +197,8 @@
       (let ((s (+ *nsc2* 1)))
         (declare (type (unsigned-byte 32) s))
         (setq *nsc2* s)
-        (setf (aref *s2-kind* s) kind (aref *s2-parent* s) parent (aref *s2-entity* s) entity)
+        (setf (aref *s2-kind* s) kind (aref *s2-parent* s) parent (aref *s2-entity* s) entity
+              (aref *s2-ud* s) 0)
         s)))
 
 (defun n2-slot (scope key)
@@ -336,16 +339,40 @@
                 (setq ,xb (aref *xb-next* (- ,xb 1)))))))
 
 (defconstant +conv-cap+ 8192)
+(defconstant +conv-ht+ 16384)
 (defarray *conv-cls* +conv-cap+)
 (defarray *conv-fn* +conv-cap+)
+(defarray *conv-next* +conv-cap+)
+(defarray *conv-head* +conv-ht+)
 (defvar *nconv* 0 "registered class conversion functions")
 (declaim (type (unsigned-byte 32) *nconv*))
+
+(defun conv-bucket (cls)
+  (declare (type (unsigned-byte 32) cls))
+  (logand (ldb (byte 32 0) (* cls 2654435761)) (- +conv-ht+ 1)))
 
 (defun conv-add (cls fn)
   (declare (type (unsigned-byte 32) cls fn))
   (when (< *nconv* +conv-cap+)
-    (setf (aref *conv-cls* *nconv*) cls (aref *conv-fn* *nconv*) fn)
-    (setq *nconv* (+ *nconv* 1))))
+    (let ((k *nconv*) (b (conv-bucket cls)))
+      (declare (type (unsigned-byte 32) k b))
+      (setf (aref *conv-cls* k) cls
+            (aref *conv-fn* k) fn
+            (aref *conv-next* k) (aref *conv-head* b)
+            (aref *conv-head* b) (+ k 1))
+      (setq *nconv* (+ k 1)))))
+
+(defun class-append-field (cls f)
+  "append non-static data member F to class CLS's O(1) field chain (*EN-INIT* head, *EN-PARAMS* tail, *EN-MEMBERS* next)"
+  (declare (type (unsigned-byte 32) cls f))
+  (when (/= cls 0)
+    (let ((tail (aref *en-params* cls)))
+      (declare (type (unsigned-byte 32) tail))
+      (setf (aref *en-members* f) 0)
+      (if (= tail 0)
+          (setf (aref *en-init* cls) f)
+          (setf (aref *en-members* tail) f))
+      (setf (aref *en-params* cls) f))))
 
 (defconstant +abitag-cap+ 4096)
 (defarray *abitag-ent* +abitag-cap+)
@@ -429,7 +456,8 @@
 
 (defun scopes-reset ()
   (when (/= *scopes-dirty* 0)
-    (dotimes (i +n2-cap+) (setf (aref *n2-scope* i) 0)))
+    (dotimes (i +n2-cap+) (setf (aref *n2-scope* i) 0))
+    (dotimes (i +conv-ht+) (setf (aref *conv-head* i) 0)))
   (setq *scopes-dirty* 1 *nsc2* 0 *n2-used* 0 *nud* 0 *nents* 0 *vis* #xFFFFFFFF
         *n2-undo-n* 0 *ephem-depth* 0 *ephem-tainted* 0 *ephem-sc0* 0 *nxb* 0 *nconv* 0 *nabitag* 0
         *nvt-cls* 0 *nvt-fn* 0 *nut-par* 0)
@@ -497,13 +525,15 @@
   "the names that the using-directives of the scope FROM bring to the namespace LEVEL ([namespace.udir])"
   (declare (type (unsigned-byte 32) orig-from from level sym tag depth))
   (when (< depth 8)
-    (dotimes (i *nud*)
-      (when (= (aref *ud-user* i) from)
-        (let ((target (aref *ud-target* i)))
-          (declare (type (unsigned-byte 32) target))
-          (when (= (common-scope orig-from target) level)
-            (collect-scope target sym tag))
-          (collect-nominated orig-from target level sym tag (+ depth 1)))))))
+    (let ((cur (aref *s2-ud* from)))
+      (declare (type (unsigned-byte 32) cur))
+      (loop while (/= cur 0)
+            do (let ((target (aref *ud-target* (- cur 1))))
+                 (declare (type (unsigned-byte 32) target))
+                 (when (= (common-scope orig-from target) level)
+                   (collect-scope target sym tag))
+                 (collect-nominated orig-from target level sym tag (+ depth 1)))
+               (setq cur (aref *ud-next* (- cur 1)))))))
 
 (defun class-collect (s sym tag depth)
   "member lookup in the class scope S and its primary/secondary bases ([class.member.lookup])"
@@ -600,13 +630,15 @@
   "search namespaces nominated transitively by using-directives (including inline namespaces) in S"
   (declare (type (unsigned-byte 32) s sym tag depth))
   (when (>= depth 8) (return-from collect-using-dirs nil))
-  (dotimes (i *nud*)
-    (when (= (aref *ud-user* i) s)
-      (let ((tgt (aref *ud-target* i)))
-        (declare (type (unsigned-byte 32) tgt))
-        (collect-scope tgt sym tag)
-        (when (= *nfound* 0)
-          (collect-using-dirs tgt sym tag (+ depth 1)))))))
+  (let ((cur (aref *s2-ud* s)))
+    (declare (type (unsigned-byte 32) cur))
+    (loop while (/= cur 0)
+          do (let ((tgt (aref *ud-target* (- cur 1))))
+               (declare (type (unsigned-byte 32) tgt))
+               (collect-scope tgt sym tag)
+               (when (= *nfound* 0)
+                 (collect-using-dirs tgt sym tag (+ depth 1))))
+             (setq cur (aref *ud-next* (- cur 1))))))
 
 (defun lookup-qualified (s sym n)
   "lookup of SYM in the namespace or class scope S"

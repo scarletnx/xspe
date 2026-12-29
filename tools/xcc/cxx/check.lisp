@@ -27,6 +27,7 @@
                    (aref *q-busy* *nq*) 0
                    ;; what is declared until the unit's or the class's end
                    (aref *q-vis* *nq*) 0)
+             (when (/= f 0) (setf (aref *en-align* f) (+ *nq* 1)))
              (setq *nq* (+ *nq* 1)))))
 
 (defun queue-instance (f params body spec vis n)
@@ -57,6 +58,7 @@
                         (= (aref *sp-ent* (- inst 1)) f))
                (setf (aref *sp-queued* (- inst 1)) 0
                      (aref *q-fn* i) 0
+                     (aref *en-align* f) 0
                      (aref *en-flags* f) (logandc2 (aref *en-flags* f) +ef-used+))))))
 
 (defun run-queued (i &optional (force 0))
@@ -108,21 +110,22 @@
             (declare (type (unsigned-byte 32) tmpl))
             (when (and (/= tmpl 0) (= (ek tmpl) +e-ftmpl+))
               (instantiate-function tmpl sp 0))))))
-    (let ((found 0))
-      (declare (type (unsigned-byte 32) found))
-      (loop for i from 0 below *nq*
-            do (when (and (= (aref *q-fn* i) f) (= (aref *q-busy* i) 0))
-                 (setq found 1)
-                 (setf (aref *q-busy* i) 1)
-                 (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
-                                   *cur-node* *cfail* *in-template* *unevaluated*
-                                   *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params*
-                                   *found-naming* *found-class* *no-user*)
-                   (setq *cfail* 0 *in-template* 0 *unevaluated* 0 *no-user* 0)
-                   (run-queued i 1)
-                   0)
-                 (setf (aref *q-busy* i) 0)
-                 (return)))
+    (let ((found 0) (q1 (aref *en-align* f)))
+      (declare (type (unsigned-byte 32) found q1))
+      (when (and (/= q1 0) (<= q1 *nq*))
+        (let ((i (- q1 1)))
+          (declare (type (unsigned-byte 32) i))
+          (when (and (= (aref *q-fn* i) f) (= (aref *q-busy* i) 0))
+            (setq found 1)
+            (setf (aref *q-busy* i) 1)
+            (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
+                              *cur-node* *cfail* *in-template* *unevaluated*
+                              *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params*
+                              *found-naming* *found-class* *no-user*)
+              (setq *cfail* 0 *in-template* 0 *unevaluated* 0 *no-user* 0)
+              (run-queued i 1)
+              0)
+            (setf (aref *q-busy* i) 0))))
       (when (and (= found 0) (= (aref *en-init* f) 0) (eflag f +ef-member+))
         (ensure-oomf-checked f)))))
 
