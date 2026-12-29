@@ -102,13 +102,16 @@
 
   (defun mode-exact-zero (op args)
     "the test that OP of ARGS, singles that are no denormals, is a zero and no small number, where the host's flushed
-     result is a zero: a sum's of numbers of one magnitude, a product's of a zero, a fused one's of both"
+     result is a zero: a sum's of numbers of one magnitude, a product's of a zero, a fused one's of both, or of an addend
+     of 2^-63 and up. That product, less than twice the addend and more than half of it, is a multiple of 2^-111, so
+     what is left of the two is a zero or no less than that (core's FP-BV-ARITH-FACTS says it for any addend)"
     (labels ((mag (a) `(logand ,(car a) #x7FFFFFFF))
              (zero (a) `(= ,(mag a) 0)))
       (ecase op
         ((fadd fsub) `(= ,(mag (first args)) ,(mag (second args))))
         (fmul `(or ,@(mapcar #'zero args)))
-        (ffma `(and (or ,(zero (first args)) ,(zero (second args))) ,(zero (third args)))))))
+        (ffma `(or (/= (logand ,(car (third args)) #x60000000) 0)
+                   (and (or ,(zero (first args)) ,(zero (second args))) ,(zero (third args))))))))
 
   (defun mode-ordinary-writes (writes isa tiles)
     "WRITES, an instruction's ((place . value) ...) one of which is a lane map of singles each computed as one
