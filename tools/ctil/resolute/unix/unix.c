@@ -7300,17 +7300,27 @@ static int mem_watch_table(void)
 /* the SIZE bytes at EA are mapped at a second place too (ON), or no longer */
 static void mem_watch_twice(uint32_t ea, uint32_t size, int on)
 {
-	static int said;
 	pthread_mutex_lock(&mem_watch_lock);
-	if ((mem_watch.gen || (on && mem_watch_works >= 0)) && mem_watch_table() == 0) {
+	if ((mem_watch.gen || (on && mem_watch_works >= 0)) && mem_watch_table() == 0)
 		page_watch_twice(&mem_watch, ea, size, on);
-		if (on && !said) {
-			said = 1;
-			fprintf(stderr, CTIL_NAME ": guest memory that is mapped twice (the first: %08x, %x bytes) is taken as "
-				"written at each look\n", ea, size);
-		}
-	}
 	pthread_mutex_unlock(&mem_watch_lock);
+}
+
+/* once, at the first question about memory that is mapped twice (its pages alone hold PAGE_WATCH_UNKNOWN). A program that
+ * maps memory twice and never asks which pages were written loses nothing by it, and is told nothing. Under mem_watch_lock */
+static void mem_watch_say_twice(uint32_t ea, uint32_t bytes)
+{
+	static int said;
+	uint64_t first, last;
+	if (said || !page_watch_span(&mem_watch, ea, bytes, &first, &last))
+		return;
+	while (first <= last && mem_watch.gen[first] != PAGE_WATCH_UNKNOWN)
+		first++;
+	if (first > last)
+		return;
+	said = 1;
+	fprintf(stderr, CTIL_NAME ": guest memory that is mapped twice is taken as written at each look (the first asked about: "
+		"%08x, %x bytes)\n", ea, bytes);
 }
 
 #ifdef CTIL_MEM_IN_WMEM
@@ -7353,6 +7363,8 @@ uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point)
 	pthread_mutex_lock(&mem_watch_lock);
 	if (mem_watch_ready())
 		gen = page_watch_ask(&mem_watch, ea, bytes, point);
+	if (gen == PAGE_WATCH_UNKNOWN && mem_watch_works > 0)
+		mem_watch_say_twice(ea, bytes);
 	pthread_mutex_unlock(&mem_watch_lock);
 	return gen;
 }
