@@ -515,10 +515,15 @@
            (x0 +x-depval+ (deref-type (etype e)) +prvalue+ e)
            (let ((v (aref *en-val* e)) (ty (unqual (etype e))))
              (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) ty))
-             (if (and (= (ash v -32) #x40000000) (or (ptr-p ty) (memptr-p ty))
-                      (func-p (elem ty)))
-                 (x0 +x-func+ (etype e) +prvalue+ (ldb (byte 32 0) v))
-                 (xconst v (etype e))))))
+             (cond
+               ((and (= (ash v -32) #x40000000) (or (ptr-p ty) (memptr-p ty))
+                     (func-p (elem ty)))
+                (x0 +x-func+ (etype e) +prvalue+ (ldb (byte 32 0) v)))
+               ((= (ash v -32) #x40000001)
+                (let ((ve (ldb (byte 32 0) v)))
+                  (declare (type (unsigned-byte 32) ve))
+                  (x0 +x-var+ (deref-type (etype ve)) +lvalue+ ve)))
+               (t (xconst v (etype e)))))))
       ((= k +e-field+)
        (let ((fcls (entity-class e)))
          (declare (type (unsigned-byte 32) fcls))
@@ -1774,15 +1779,23 @@
        (setf (aref *x-b* bx) mode)
        bx))
     (("__builtin_ia32_pslldqi128_byteshift" "__builtin_ia32_psrldqi128_byteshift"
-      "__builtin_ia32_pslldqi128" "__builtin_ia32_psrldqi128")
+      "__builtin_ia32_pslldqi128" "__builtin_ia32_psrldqi128"
+      "__builtin_ia32_palignr128" "__builtin_ia32_palignr"
+      "__builtin_ia32_pblendw128" "__builtin_ia32_blendps" "__builtin_ia32_blendpd")
      (let* ((a0 (if (>= nargs 1) (value-type (pl args 0)) (vector-of (t-long) 2)))
+            (is-blend (or (name-is sym "__builtin_ia32_pblendw128")
+                          (name-is sym "__builtin_ia32_blendps")
+                          (name-is sym "__builtin_ia32_blendpd")))
+            (is-alignr (or (name-is sym "__builtin_ia32_palignr128")
+                           (name-is sym "__builtin_ia32_palignr")))
             (is-r (or (name-is sym "__builtin_ia32_psrldqi128_byteshift")
                       (name-is sym "__builtin_ia32_psrldqi128")))
-            (is-bits (or (name-is sym "__builtin_ia32_pslldqi128")
+            (is-bits (or is-alignr
+                         (name-is sym "__builtin_ia32_pslldqi128")
                          (name-is sym "__builtin_ia32_psrldqi128")))
             (bx (x-builtin +bi-vec-byteshift+ a0 args nargs)))
        (declare (type (unsigned-byte 32) a0 bx))
-       (setf (aref *x-b* bx) (logior (if is-r 1 0) (if is-bits 2 0)))
+       (setf (aref *x-b* bx) (logior (if is-r 1 0) (if is-bits 2 0) (if is-alignr 4 0) (if is-blend 8 0)))
        bx))
     (("__builtin_ia32_rdtsc" "__builtin_ia32_rdtscp")
      (let ((bx (x-builtin +bi-rdtsc+ (arith +a-ullong+) args nargs)))
@@ -2251,9 +2264,27 @@
          (declare (type (unsigned-byte 32) s))
          (lookup-qualified s (+ +sym-op+ +op-call+) n)
          (setq *found-naming* naming)
-         (cond ((= *nfound* 0) (fail +r-not-callable+ n) f)
-               ((and (= *in-template* 1) (args-dep-p args nargs)) (dep-x))
-               (t (overload-call (+ +sym-op+ +op-call+) f args nargs 0 n))))))
+         (cond ((and (= *in-template* 1) (args-dep-p args nargs)) (dep-x))
+               ((= *nfound* 0)
+                (let ((sf (surrogate-call-fn f args nargs)))
+                  (declare (type (unsigned-byte 32) sf))
+                  (if (/= sf 0)
+                      (call-pointer (apply-conv-fn sf f) args nargs n)
+                      (progn (fail +r-not-callable+ n) f))))
+               (t
+                (let* ((bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*)
+                       (r (overload-call (+ +sym-op+ +op-call+) f args nargs 0 n)))
+                  (declare (type (unsigned-byte 32) bad0 bt0 bs0 r))
+                  (if (/= *bad* bad0)
+                      (let ((bad1 *bad*) (bt1 *bad-tok*) (bs1 *bad-sym*))
+                        (declare (type (unsigned-byte 32) bad1 bt1 bs1))
+                        (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0)
+                        (let ((sf (surrogate-call-fn f args nargs)))
+                          (declare (type (unsigned-byte 32) sf))
+                          (if (/= sf 0)
+                              (call-pointer (apply-conv-fn sf f) args nargs n)
+                              (progn (setq *bad* bad1 *bad-tok* bt1 *bad-sym* bs1) r))))
+                      r)))))))
     (t (call-pointer f args nargs n))))
 
 ;;; ---- user operators -----------------------------------------------------------------------------
@@ -3530,11 +3561,12 @@
          (save-sc *scope*) (save-vis *vis*) (save-fn *cur-fn*) (save-ret *ret*) (save-pat *ret-pattern*)
          (save-lp *loops*) (save-sw *switches*) (save-in *inits*) (save-dp *depth*)
          (save-this *this*) (save-ltf *lambda-this-field*) (save-cls *cur-class*) (save-node *cur-node*)
+         (save-inst *instance*)
          (bs (new-scope +s-block+ (if (/= tscope 0) tscope ms) op))
          (bnode body) (reclaim 0)
          (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*))
     (declare (type (unsigned-byte 32) ms cls this-field save-sc save-vis save-fn save-ret save-pat
-                   save-lp save-sw save-in save-dp save-this save-ltf save-cls save-node bs bnode reclaim
+                   save-lp save-sw save-in save-dp save-this save-ltf save-cls save-node save-inst bs bnode reclaim
                    nn0 nl0 ncv0))
     (when (= (nk bnode) +n-deferred+)
       (if (> (nn bnode) 0)
@@ -3550,6 +3582,7 @@
                        0
                        (ptr-to (add-cv (etype cls) (if (fn-flag fn-ty +fn-const+) +const+ 0))))
             *lambda-this-field* this-field
+            *instance* (if (eflag op +ef-instance+) 1 *instance*)
             *ret* ret-ty *ret-pattern* ret-ty
             *loops* 0 *switches* 0 *inits* 0 *depth* 0)
       ;; bind lambda parameters into bs and record *EN-PARAMS* for constexpr evaluation
@@ -3634,7 +3667,8 @@
       (setf (aref *nd-n* body) 0))
     (setq *scope* save-sc *vis* save-vis *cur-fn* save-fn *ret* save-ret *ret-pattern* save-pat
           *loops* save-lp *switches* save-sw *inits* save-in *depth* save-dp
-          *this* save-this *lambda-this-field* save-ltf *cur-class* save-cls *cur-node* save-node)
+          *this* save-this *lambda-this-field* save-ltf *cur-class* save-cls *cur-node* save-node
+          *instance* save-inst)
     fn-ty))
 
 (defun check-lambda (n)

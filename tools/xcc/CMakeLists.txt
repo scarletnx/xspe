@@ -52,12 +52,12 @@ set(xcc_set ${xcc_host_target_arg}
     --set xcc-data=33554432)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND xcc_set --set xcc-host-linux=1
-        --set xcc-cxx-nodes=2097152 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
-        --set xcc-cxx-pool=1048576 --set xcc-cxx-x=1048576 --set xcc-cxx-lp=4194304 --set xcc-cxx-str=1048576)
+        --set xcc-cxx-nodes=4194304 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
+        --set xcc-cxx-pool=1048576 --set xcc-cxx-x=2097152 --set xcc-cxx-lp=8388608 --set xcc-cxx-str=1048576)
 elseif(APPLE)
     list(APPEND xcc_set --set xcc-host-apple=1
-        --set xcc-cxx-nodes=2097152 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
-        --set xcc-cxx-pool=1048576 --set xcc-cxx-x=1048576 --set xcc-cxx-lp=4194304 --set xcc-cxx-str=1048576)
+        --set xcc-cxx-nodes=4194304 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
+        --set xcc-cxx-pool=1048576 --set xcc-cxx-x=2097152 --set xcc-cxx-lp=8388608 --set xcc-cxx-str=1048576)
 elseif(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
     # Windows PE32+ loader rejects images whose SizeOfImage exceeds ~1920 MiB (WinError 193)
     list(APPEND xcc_set --set xcc-host-win32=1

@@ -1156,7 +1156,9 @@
   (let ((name (cxf +x-cname+)))
     (declare (type (unsigned-byte 32) name))
     (when (and (/= name 0) (= (cxf +x-cq+) 0) (not (has +f-args+))
-               (or (has +f-tmpl+) (= (logand (lookup 0 name) +nm-ty+) 0)))
+               (or (has +f-tmpl+)
+                   (and (= (cur) +k-semi+) (not (has +f-friend+)))
+                   (= (logand (lookup 0 name) +nm-ty+) 0)))
       ;; [basic.scope.pdecl]: a name first seen in an elaborated specifier inside a class or a
       ;; parameter list belongs to the namespace or block around it, unless the declaration is only that
       (let ((s (decl-scope)) (cs 0))

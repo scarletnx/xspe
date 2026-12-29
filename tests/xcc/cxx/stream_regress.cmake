@@ -3243,5 +3243,177 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch16 expected exit 42, got ${st}")
         endif()
+
+        # 33. Batch 17: uncaptured constexpr scalar addr, cpuid matching-output constraints, palignr/pblendw,
+        #     static member fn template proto, const-default-constructible with user-ctor member, aggregate C({...}),
+        #     CTAD with class-local typedefs, PMF deduction with outer pack, namespace forward-decl shadowing + friend,
+        #     constexpr class/array NTTP + template-id auto NTTP, surrogate call functions, generic lambda if constexpr,
+        #     function-pointer partial specialization with dependent return type + parameter pack
+        file(WRITE "${OUT}/cxx_batch17.cpp" [=[
+// 1. Uncaptured constexpr local scalar passed by const T& inside a lambda
+const int& b17_min(const int& a, const int& b) { return a < b ? a : b; }
+int b17_constexpr_addr(int x) {
+  constexpr int K = 5;
+  auto f = [&]() { return b17_min(K, x); };
+  return f();
+}
+
+// 2. cpuid inline asm with matching-output digit input constraints and *ptr outputs
+static inline void b17_cpuid(unsigned int leaf, unsigned int sub,
+                             unsigned int* a, unsigned int* b, unsigned int* c, unsigned int* d) {
+  __asm__ __volatile__("cpuid\n\t"
+                       : "=a"(*a), "=b"(*b), "=c"(*c), "=d"(*d)
+                       : "0"(leaf), "2"(sub));
+}
+
+// 3. __builtin_ia32_palignr128 and __builtin_ia32_pblendw128
+typedef short b17_v8hi __attribute__((vector_size(16)));
+typedef long long b17_v2di __attribute__((vector_size(16)));
+int b17_vec_ops() {
+  b17_v8hi lo = {1, 2, 3, 4, 5, 6, 7, 8};
+  b17_v8hi hi = {10, 20, 30, 40, 50, 60, 70, 80};
+  b17_v8hi al = (b17_v8hi)__builtin_ia32_palignr128((b17_v2di)hi, (b17_v2di)lo, 16); // shift right 2 bytes -> {2,3,4,5,6,7,8,10}
+  b17_v8hi bl = __builtin_ia32_pblendw128(lo, hi, 0x05); // lanes 0,2 from hi -> {10,2,30,4,5,6,7,8}
+  if (al[0] != 2 || al[7] != 10) return -100;
+  if (bl[0] != 10 || bl[1] != 2 || bl[2] != 30) return -101;
+  return 4;
+}
+
+// 4. static member function template forward declaration -> plain function pointer
+struct B17Reg {
+  template<class S, class O, class... Args>
+  static int create(int x, Args&&... args);
+};
+template<class S, class O, class... Args>
+int B17Reg::create(int x, Args&&...) { return x + (int)sizeof(S); }
+int b17_static_ftmpl() {
+  using Fn = int(*)(int);
+  Fn fn = &B17Reg::create<int, char>;
+  return fn(1); // 1 + 4 = 5
+}
+
+// 5. const-default-constructible with user-ctor member + defaulted ctor with user-ctor member
+struct B17HasCtor { int v; B17HasCtor() : v(3) {} };
+struct B17Slot { int id{1}; B17HasCtor hc; };
+struct B17HasConst { const int k; B17HasConst() : k(2) {} };
+struct B17DefOwner { B17HasConst hc; B17DefOwner() = default; };
+int b17_const_default() {
+  static const B17Slot none;
+  B17DefOwner own;
+  return none.id + none.hc.v + own.hc.k; // 1 + 3 + 2 = 6
+}
+
+// 6. Aggregate functional cast C({...})
+struct B17Aggr { int a; int b; };
+int b17_take_aggr(B17Aggr x) { return x.a + x.b; }
+int b17_aggr_cast() { return b17_take_aggr(B17Aggr({2, 3})); } // 5
+
+// 7. CTAD from constructor using class-local typedefs
+template<class T, class Alloc = int>
+struct B17Vec {
+  typedef T value_type;
+  typedef unsigned long size_type;
+  typedef Alloc allocator_type;
+  size_type n;
+  value_type val;
+  B17Vec(size_type cnt, const value_type& v, const allocator_type& = allocator_type()) : n(cnt), val(v) {}
+};
+int b17_ctad_typedef() {
+  const B17Vec v(2u, 3);
+  return (int)v.n + v.val; // 5
+}
+
+// 8. Member function template PMF deduction with outer class template parameter pack
+template<class... Args>
+struct B17Over {
+  template<class R, class C>
+  static constexpr auto of(R (C::*ptr)(Args...)) -> decltype(ptr) { return ptr; }
+};
+struct B17W { int ping() { return 3; } };
+int b17_pmf_outer_pack() {
+  B17W w;
+  auto p = B17Over<>::of(&B17W::ping);
+  return (w.*p)(); // 3
+}
+
+// 9. Namespace forward declaration shadowing outer tag + friend class does not shadow
+struct B17Res { int outer; };
+struct B17Outer { struct Inner { int x; }; friend struct B17Outer; };
+namespace B17Ns { int dummy; }
+namespace B17Ns::Sub { struct B17Res; }
+namespace B17Ns::Sub { struct B17Res { int inner; }; }
+int b17_fwd_shadow(const B17Ns::Sub::B17Res& r) { return r.inner; }
+
+// 10. constexpr class/array variable NTTP + function template-id auto NTTP
+struct B17Code { int a[2]; };
+constexpr B17Code B17Arr{{1, 2}};
+template<const auto& Code>
+int b17_ref_nttp() { return Code.a[0] + Code.a[1]; } // 3
+template<auto... Rs>
+constexpr int b17_eval_any(int v) { return ((v == Rs.a[0] ? 2 : 0) + ...); }
+template<auto Fn>
+struct B17Guard { int run(int v) { return Fn(v); } };
+
+// 11. Surrogate call function via conversion-to-function-pointer
+struct B17Any { template<class T> B17Any(const T&) {} };
+int b17_surr2(B17Any, B17Any) { return 2; }
+struct B17BaseConv {
+  typedef int (*fn2)(B17Any, B17Any);
+  operator fn2() { return &b17_surr2; }
+};
+struct B17OneOp { int operator()(int x) const { return x; } };
+struct B17Wrap : B17OneOp, B17BaseConv {};
+
+// 12. Generic lambda with if constexpr discarding untaken branch
+struct B17A { int x; int sec; };
+struct B17B { int x; };
+template<class T, class U> struct b17_same { static constexpr bool v = false; };
+template<class T> struct b17_same<T, T> { static constexpr bool v = true; };
+int b17_genlam_ifce() {
+  int base = 1;
+  auto fn = [&](const auto& d) {
+    if constexpr (b17_same<decltype(d), const B17A&>::v) { return base + d.sec; }
+    return base + d.x;
+  };
+  B17B b{1};
+  return fn(b); // 2
+}
+
+// 13. Partial specialization matching function pointer with dependent return type + pack
+template<class R> struct B17Tag {};
+template<class T> struct B17Untag { static constexpr int val = 0; };
+template<class R, class... As>
+struct B17Untag<B17Tag<R>(*)(As...)> { static constexpr int val = (int)sizeof(R); };
+
+int main() {
+  unsigned int a = 0, b = 0, c = 0, d = 0;
+  b17_cpuid(0, 0, &a, &b, &c, &d);
+  B17Ns::Sub::B17Res r{2};
+  B17Guard<b17_eval_any<B17Arr>> g;
+  B17Wrap w;
+  int tot = b17_constexpr_addr(10)                  // 5
+          + b17_vec_ops()                           // 4
+          + b17_static_ftmpl()                      // 5
+          + b17_const_default()                     // 6
+          + b17_aggr_cast()                         // 5
+          + b17_ctad_typedef()                      // 5
+          + b17_pmf_outer_pack()                    // 3
+          + b17_fwd_shadow(r)                       // 2
+          + b17_ref_nttp<B17Arr>()                  // 3
+          + g.run(1)                                // 2
+          + w(1, 2)                                 // 2 -> wait: sum = 5+4+5+6+5+5+3+2+3+2+2 = 42!
+          + (b17_genlam_ifce() - 2)                 // 0
+          + (B17Untag<B17Tag<int>(*)(char, double)>::val - 4); // 0
+  return tot; // 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch17.o"
+                        "${OUT}/cxx_batch17.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch17.o"
+                        -o "${OUT}/cxx_batch17" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch17" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch17 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
