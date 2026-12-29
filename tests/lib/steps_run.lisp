@@ -8,6 +8,7 @@
 ;;;;  - each length from 0 to 300 at changing addresses: the digest of all answers, by Python (hashlib, zlib, and CRC-32C
 ;;;;    and GHASH in twenty lines of it)
 ;;;;  - the kernel against its own text: random states, each address modulo 16
+;;;;  - SHA-1 streamed (mac.lisp): each cut from 0 to 130 bytes, the whole blocks by the kernel, against the message whole
 ;;;;  - a CPU that has a kernel's instructions runs them: the CPU is asked here, not the kernel's own question
 ;;;;  - 16 bytes of guest memory at once (HOST-STEP-READ), also past the memory's end
 ;;;;  - 2 MiB, 13 bytes more for the CRCs and GHASH, in unequal pieces, by Python as well
@@ -157,6 +158,22 @@
         (dotimes (i 16) (when (/= (aref *run-g* i) (aref *ghash-state* i)) (setq ok 0)))))
     ok))
 
+(defun sha1-in-two (buf out want)
+  "1 when SHA1-GUEST over a message in two parts gives the digest of SHA1-MESSAGE, for each cut up to 130 bytes"
+  (declare (type u32 buf out want))
+  (let ((ok 1))
+    (declare (type u32 ok))
+    (run-fill buf 512 77)
+    (dotimes (cut 131)
+      (loop for rest of-type u32 from 0 to 200 by 3 do
+        (sha1-message buf (+ cut rest) want)
+        (sha1-start)
+        (sha1-guest buf cut)
+        (sha1-guest (+ buf cut) rest)
+        (sha1-finish-guest out)
+        (dotimes (i 5) (when (/= (mem-read 32 (+ out (* 4 i))) (mem-read 32 (+ want (* 4 i)))) (setq ok 0)))))
+    ok))
+
 (defun run-cpu-has-p (leaf reg x86 a64)
   "1 when this CPU has all the bits X86 of CPUID's LEAF in the register REG, or on A64 all the bits A64 of HOST-A64-FEATURES"
   (declare (type u32 leaf reg x86) (type u64 a64))
@@ -207,6 +224,7 @@
       (each-length sha1-message 20 buf out all "0582d66858da59341dcca69377a1fdd0d5341414"))
     (run-check "sha256 as its text" (as-its-text sha256-blocks 8 *run-a* *run-b* buf))
     (run-check "sha1 as its text" (as-its-text sha1-blocks 5 *run-a1* *run-b1* buf))
+    (run-check "sha1, streamed in two parts" (= (sha1-in-two buf out tail) 1))
     (run-fill buf #x200000 42)
     (run-check "sha256, 2 MiB in pieces"
       (in-pieces sha256-init sha256-blocks *run-a* 8 buf tail "00b90d0e52b9413027406b8762581c6adfe6d389c5ea6d9da0a77dbd27507320"))

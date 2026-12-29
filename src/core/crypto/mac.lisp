@@ -65,9 +65,15 @@
   nil)
 
 (defun sha1-guest (ea n)
-  "N bytes of guest memory at EA into the digest"
+  "N bytes of guest memory at EA into the digest: its whole blocks by the kernel (SHA1-BLOCKS), from where they lie"
   (declare (type u32 ea n))
-  (dotimes (i n) (sha1-byte (mem-read 8 (+ ea i))))
+  (let* ((head (min n (logand (- 64 *sha1-fill*) 63))) (blocks (ash (- n head) -6)) (whole (ash blocks 6)))
+    (declare (type u32 head blocks whole))
+    (dotimes (i head) (sha1-byte (mem-read 8 (+ ea i))))
+    (when (> blocks 0)
+      (sha1-blocks *sha1-h* (wrap 32 (+ ea head)) blocks)
+      (setq *sha1-len* (+ *sha1-len* whole)))
+    (loop for i of-type u32 from (+ head whole) below n do (sha1-byte (mem-read 8 (+ ea i)))))
   nil)
 
 (defun sha1-finish (out)
