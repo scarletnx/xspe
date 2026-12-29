@@ -1046,6 +1046,17 @@
   (present-rtcache-evicted slot)
   nil)
 
+(defun present-target-image-gone (p image)
+  "IMAGE, a target's, is about to be freed: the pass has it no more, and what gets its number is not in the layout that
+   a texture is read in"
+  (declare (type present p) (type u32 image))
+  (dotimes (k 8)
+    (when (= (aref (pr-pass-color p) k) image) (setf (aref (pr-pass-color p) k) 0))
+    (when (= (aref (pr-want-color p) k) image) (setf (aref (pr-want-color p) k) 0)))
+  (when (= (pr-pass-depth p) image) (setf (pr-pass-depth p) 0))
+  (when (< image (present-max-images)) (setf (aref (pr-sampled p) image) 0))
+  nil)
+
 (defun present-target-layers (p address width height format layers)
   "the image of the surface at ADDRESS with at least LAYERS array layers -> its number, 0 when it cannot be made"
   (declare (type present p) (type u64 address) (type u32 width height format layers))
@@ -1084,11 +1095,7 @@
     (when (>= slot 0)
       (let ((old (aref (pr-target-image p) slot)))
         (declare (type u32 old))
-        (dotimes (k 8)
-          (when (= (aref (pr-pass-color p) k) old) (setf (aref (pr-pass-color p) k) 0))
-          (when (= (aref (pr-want-color p) k) old) (setf (aref (pr-want-color p) k) 0)))
-        (when (= (pr-pass-depth p) old) (setf (pr-pass-depth p) 0))
-        (when (< old (present-max-images)) (setf (aref (pr-sampled p) old) 0))
+        (present-target-image-gone p old)
         (setf (pr-pass-cached p) 0)
         (unless (= old 0)
           (present-target-img-ht-remove p slot old)
@@ -1134,6 +1141,7 @@
                   (present-target-evicted p rs address)
                   (rtcache-clear-slot *rtcache* rs))
                 (setf (pr-pass-cached p) 0)
+                (present-target-image-gone p evicted)
                 (host-vkp-image-free evicted)
                 ;; If present-target-evicted flushed the active frame (setting pr-cb = 0),
                 ;; re-open a fresh frame so callers (present-pass, present-try-defer-clear,
@@ -1234,11 +1242,7 @@
   (let ((image (aref (pr-target-image p) i)))
     (declare (type u32 image))
     (present-end-pass p)
-    (dotimes (k 8)
-      (when (= (aref (pr-pass-color p) k) image) (setf (aref (pr-pass-color p) k) 0))
-      (when (= (aref (pr-want-color p) k) image) (setf (aref (pr-want-color p) k) 0)))
-    (when (= (pr-pass-depth p) image) (setf (pr-pass-depth p) 0))
-    (when (< image (present-max-images)) (setf (aref (pr-sampled p) image) 0))
+    (present-target-image-gone p image)
     (unless (= image 0)
       (present-vkcache-invalidate-rt p image)
       (let ((rs (rtcache-slot-of image)))
