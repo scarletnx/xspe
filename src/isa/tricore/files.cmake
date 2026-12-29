@@ -17,7 +17,7 @@ function(xspe_tricore_files var models)
     endif()
     list(APPEND l ${d}/deftc.lisp ${d}/gen/opcodes.lisp ${d}/gen/csfr.lisp
         ${d}/manenc.lisp ${d}/mmu.lisp ${d}/sys.lisp ${d}/alu.lisp ${d}/pack.lisp ${d}/bits.lisp
-        ${d}/dsp.lisp ${d}/mem.lisp ${d}/branch.lisp
+        ${d}/dsp.lisp ${d}/fpu.lisp ${d}/mem.lisp ${d}/branch.lisp
         ${d}/exc.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
