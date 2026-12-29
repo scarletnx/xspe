@@ -379,6 +379,61 @@
              (<= (gfx-code component-swizzle r) (rh-texture-channel code 2) (gfx-code component-swizzle b)))
         7 0)))
 
+(defun present-replay-texture-blends-p (g u)
+  "does unit U's sampler ever blend texels: a filter that isn't nearest, linear between levels, or anisotropy?"
+  (declare (type gfx g) (type u8 u))
+  (or (/= (gfx-ref g sampler u mag-filter) (gfx-code filter nearest))
+      (/= (gfx-ref g sampler u min-filter) (gfx-code filter nearest))
+      (and (= (gfx-ref g sampler u mipmap-mode) (gfx-code mipmap-mode linear)) (> (gfx-ref g texture u levels) 1))
+      (> (gfx-ref g sampler u anisotropy) 1.0)))
+
+(defun present-replay-signed-by-view (g u)
+  "1 when a signed view of unit U's image gives what the unit reads, else 0: every output that reads a channel is a
+   signed 8-bit one, and the border, which no view signs, is never read"
+  (declare (type gfx g) (type u8 u))
+  (let ((texel (gfx-ref g texture u texel)) (signed (ldb (byte 4 4) (gfx-ref g texture u control)))
+        (border (gfx-code address-mode clamp-to-border)) (hf (rh-format-of (gfx-ref g texture u format) :texture)))
+    (declare (type u16 texel) (type u4 signed) (type u8 border) (type u32 hf))
+    (when (or (= signed 0) (= hf 0) (= (rh-signed-format hf) 0) (= (gfx-ref g sampler u address-u) border)
+              (= (gfx-ref g sampler u address-v) border) (= (gfx-ref g sampler u address-w) border))
+      (return-from present-replay-signed-by-view 0))
+    (dotimes (c 4 1)
+      (let ((s (case c
+                 (0 (gfx-ref g texture u swizzle-r)) (1 (gfx-ref g texture u swizzle-g))
+                 (2 (gfx-ref g texture u swizzle-b)) (otherwise (gfx-ref g texture u swizzle-a)))))
+        (declare (type u8 s))
+        (when (and (>= s (gfx-code component-swizzle r))
+                   (not (and (logbitp c signed) (= (ldb (byte 3 (* 3 c)) texel) 1))))
+          (return 0))))))
+
+(defun present-replay-view-read (g u)
+  "what the view of unit U's image makes of its codes before the host blends them: 0 numbers, 1 the colours decoded from
+   sRGB, 2 signed numbers. A unit that works in bytes (TEXEL) blends the codes and makes a number of the blend, as a
+   console showed: where its filter blends, sRGB is the shader's work and signed codes are blended as signed ones"
+  (declare (type gfx g) (type u8 u))
+  (let ((blent (if (and (/= (gfx-ref g texture u texel) 0) (present-replay-texture-blends-p g u)) 1 0)))
+    (declare (type u1 blent))
+    (if (= blent 1)
+        (if (= (present-replay-signed-by-view g u) 1) 2 0)
+        (if (= (present-replay-srgb-by-view (gfx-ref g texture u format) (gfx-ref g texture u srgb)) 0) 0 1))))
+
+(defmacro present-replay-view-format (read format)
+  "the view's format for an image of FORMAT whose texels are read as READ (PRESENT-REPLAY-VIEW-READ)"
+  (let ((r (gensym "READ")) (f (gensym "F")) (s (gensym "S")))
+    `(let* ((,r ,read) (,f ,format) (,s (case ,r (1 (rh-srgb-format ,f)) (2 (rh-signed-format ,f)) (otherwise 0))))
+       (declare (type u32 ,r ,f ,s))
+       (if (= ,s 0) ,f ,s))))
+
+(defmacro present-replay-view-word (read format word)
+  "component mapping WORD of an image of FORMAT for its view: a signed one may name the same bytes otherwise"
+  (let ((f (gensym "F")) (w (gensym "W")) (o (gensym "O")) (r (gensym "R")))
+    `(let ((,f ,format) (,w ,word) (,r 0))
+       (declare (type u32 ,f ,w ,r))
+       (if (= ,read 2)
+           (dotimes (,o 4 ,r)
+             (setq ,r (logior ,r (ash (rh-signed-channel ,f (ldb (byte 8 (* 8 ,o)) ,w)) (* 8 ,o)))))
+           ,w))))
+
 (defun present-replay-texture-key (g u)
   "hash of unit U's texture shape (everything except the address)"
   (declare (type gfx g) (type u8 u))
@@ -608,7 +663,7 @@
                                            (= (gfx-ref ,gv texture ,uv width) (gfx-ref ,gv texture ,uv height)))
                                       1 0)
                                   (if (= (gfx-ref ,gv texture ,uv kind) (gfx-code texture-kind d3)) 2 0)
-                                  (if (= (rh-srgb-format ,hf) 0) 0 4)))
+                                  (if (and (= (rh-srgb-format ,hf) 0) (= (rh-signed-format ,hf) 0)) 0 4)))
              (when (and ,dec (/= ,hf 0)) (present-replay-texture-decoded ,code))
              (when (= ,hf 0)
                (present-replay-texture-no-format ,code ,usv)
@@ -731,28 +786,34 @@
               (let* ((,img (aref (pr-target-image ,pv) (- ,tgt 1)))
                      (,hf (rh-surface-format (aref (pr-target-format ,pv) (- ,tgt 1))))
                      (,depth (rh-depth-format-p ,hf))
-                     (,byv (if (or ,depth ,shadow) 0 (present-replay-srgb-by-view ,tcode (gfx-ref ,gv texture ,uv srgb))))
+                     (,byv (if (or ,depth ,shadow) 0 (present-replay-view-read ,gv ,uv)))
                      (,vv0 (if ,depth ,hf (rh-rtt-view-format ,hf ,tcode)))
-                     (,vv (if (and (/= ,byv 0) (/= (rh-srgb-format ,vv0) 0)) (rh-srgb-format ,vv0) ,vv0))
+                     (,vv (present-replay-view-format ,byv ,vv0))
                      (,self (and (not ,depth) (= (gfx-ref ,gv texture ,uv address) (gfx-ref ,gv attachment 0 address)))))
                 (setq ,img (rh-sampled-image ,pv ,gv ,img ,self))
                 (setf (pc-tex-rtt ,pc) (+ (pc-tex-rtt ,pc) 1)
                       (aref (pc-views ,pc) ,uv)
                       (pair-view-of ,pc ,pv ,img ,vv (rh-view-2d)
-                                    (if ,depth #x03030303 (present-replay-swizzle-word (,tcode ,gv ,uv 1 ,ch-var) ,rtt-channel-form))
+                                    (if ,depth
+                                        #x03030303
+                                        (present-replay-view-word
+                                         ,byv ,vv0
+                                         (present-replay-swizzle-word (,tcode ,gv ,uv 1 ,ch-var) ,rtt-channel-form)))
                                     (rh-aspect (if ,depth 1 0) 0) 1 1)
                       (aref (pc-layouts ,pc) ,uv) (cond (,self (rh-layout :self))
                                                         (,depth (rh-layout :depth))
                                                         (t (rh-layout :sampled))))))
              ((/= ,cent 0)
               (let* ((,hf (aref (pc-tex-format ,pc) (- ,cent 1)))
-                     (,byv (present-replay-srgb-by-view ,tcode (gfx-ref ,gv texture ,uv srgb)))
+                     (,byv (present-replay-view-read ,gv ,uv))
                      (,vv0 (rh-rtt-view-format ,hf ,tcode))
-                     (,vv (if (and (/= ,byv 0) (/= (rh-srgb-format ,vv0) 0)) (rh-srgb-format ,vv0) ,vv0)))
+                     (,vv (present-replay-view-format ,byv ,vv0)))
                 (setf (pc-tex-rtt ,pc) (+ (pc-tex-rtt ,pc) 1)
                       (aref (pc-views ,pc) ,uv)
                       (pair-view-of ,pc ,pv (aref (pc-tex-image ,pc) (- ,cent 1)) ,vv (rh-view-cube)
-                                    (present-replay-swizzle-word (,tcode ,gv ,uv 1 ,ch-var) ,rtt-channel-form)
+                                    (present-replay-view-word
+                                     ,byv ,vv0
+                                     (present-replay-swizzle-word (,tcode ,gv ,uv 1 ,ch-var) ,rtt-channel-form))
                                     (rh-aspect 0 0) ,cube 6)
                       (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled))))
              (t
@@ -761,11 +822,15 @@
                     (setf (aref (pc-views ,pc) ,uv) (present-replay-dummy ,pv ,kind)
                           (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled))
                     (let* ((,hf (aref (pc-tex-format ,pc) (- ,entry 1)))
-                           (,byv (if ,shadow 0 (present-replay-srgb-by-view ,tcode (gfx-ref ,gv texture ,uv srgb)))))
+                           (,byv (if ,shadow 0 (present-replay-view-read ,gv ,uv))))
                       (setf (aref (pc-views ,pc) ,uv)
                             (pair-view-of ,pc ,pv (aref (pc-tex-image ,pc) (- ,entry 1))
-                                          (if (= ,byv 0) ,hf (rh-srgb-format ,hf)) (rh-view-type ,kind)
-                                          (if ,shadow #x03030303 (present-replay-swizzle-word (,tcode ,gv ,uv 0 ,ch-var) ,rtt-channel-form))
+                                          (present-replay-view-format ,byv ,hf) (rh-view-type ,kind)
+                                          (if ,shadow
+                                              #x03030303
+                                              (present-replay-view-word
+                                               ,byv ,hf (present-replay-swizzle-word (,tcode ,gv ,uv 0 ,ch-var)
+                                                                                     ,rtt-channel-form)))
                                           (rh-aspect (if (rh-depth-format-p ,hf) 1 0) 0)
                                           (gfx-ref ,gv texture ,uv levels) (present-replay-texture-faces ,gv ,uv))
                             (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled)))))))

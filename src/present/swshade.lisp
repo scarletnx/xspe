@@ -463,6 +463,13 @@
         ((= s (gfx-code component-swizzle a)) 3)
         (t k)))
 
+(defun sw-signed-reads (texel control)
+  "TEXEL (gfx.lisp) with READ 7 for each signed channel of a byte (CONTROL bits 4..7): SW-TEXEL-3D gives it signed"
+  (declare (type u16 texel control))
+  (dotimes (c 4 texel)
+    (when (and (logbitp (+ 4 c) control) (= (ldb (byte 3 (* 3 c)) texel) 1))
+      (setq texel (dpb 7 (byte 3 (* 3 c)) texel)))))
+
 (defun sw-texture-take (gfx u)
   "a snapshot of the state's texture unit U, for the workers"
   (declare (type gfx gfx) (type u32 u))
@@ -474,7 +481,10 @@
             (aref *sw-tx-height* u) (gs texture u height) (aref *sw-tx-depth* u) (max 1 (gs texture u depth))
             (aref *sw-tx-levels* u) (gs texture u levels)
             (aref *sw-tx-control* u) (gs texture u control)
-            (aref *sw-tx-texel* u) (if (= (gs texture u texel) 0) 0 (logior (gs texture u texel) (ash (gs texture u srgb) 16)))
+            (aref *sw-tx-texel* u) (if (= (gs texture u texel) 0)
+                                       0
+                                       (logior (sw-signed-reads (gs texture u texel) (gs texture u control))
+                                               (ash (gs texture u srgb) 16)))
             (aref *sw-tx-unnorm* u) (gs texture u unnormalized)
             (aref *sw-tx-codec* u) (sw-codec-of fmt)
             (aref *sw-tx-bc-valid* u) 0
@@ -820,7 +830,12 @@
       (declare (type u16 s) (type (unsigned-byte 128) r))
       (dotimes (k 4)
         (let ((c (ldb (byte 3 (* 3 k)) s)))
-          (setq r (logior (ash r 32) (cond ((= c 4) 0) ((= c 5) #x3F800000) (t (ldb (byte 32 (* 32 (- 3 c))) v)))))))
+          (setq r (logior (ash r 32)
+                          (cond ((= c 4) 0) ((= c 5) #x3F800000)
+                                ;; READ 7: the filter blends signed codes, -128 too
+                                ((= (ldb (byte 3 (* 3 k)) (aref *sw-tx-texel* u)) 7)
+                                 (shade-texel-signed (shade-texel-code (ldb (byte 32 (* 32 (- 3 c))) v) 1)))
+                                (t (ldb (byte 32 (* 32 (- 3 c))) v)))))))
       r)))
 
 (defun sw-texel (u level lw lh x y)
@@ -985,7 +1000,7 @@
               (dotimes (k 4)
                 (let ((c (ldb (byte 32 (* 32 (- 3 k))) v)))
                   (declare (type u32 c))
-                  (if (<= 1 (ldb (byte 3 (* 3 k)) texel) 4)
+                  (if (case (ldb (byte 3 (* 3 k)) texel) ((1 2 3 4 7) t) (otherwise nil))
                       (setq c (shade-texel c (ldb (byte 3 (* 3 k)) texel)
                                            (cond ((logbitp (+ 4 k) ctl) (+ 1 (ldb (byte 1 12) texel)))
                                                  ((logbitp (+ 16 k) texel) 4) ((logbitp k ctl) 3) (t 0))

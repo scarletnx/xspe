@@ -26,7 +26,9 @@
     ;; formats (format.lisp): guest formats lowered to Vulkan's, derived
     #:vk-format-of #:vk-decode-format-of #:vk-decode-bytes-of #:vk-decode-float-p #:vk-decode-plan #:vk-bc7-supported-p #:vk-format-transform #:vk-format-host-bytes #:vk-format-zero-pad-repack-p #:vk-texture-channel #:vk-repack #:vk-repack-span #:vk-unpack
     #:*vk-depth-pick* #:*vk-depth-has* #:*vk-spec-one-of* #:vk-depth-alternatives #:*vk-format-on* #:vk-optional-hosts #:vk-optional-plan
-    #:vk-srgb-format #:vk-srgb-format-p #:vk-compare-format-p #:vk-depth-format-p #:vk-color-compat-class #:vk-format-numeric-kind #:vk-format-report #:vk-format-feature-p
+    #:vk-srgb-format #:vk-srgb-format-p #:vk-signed-format #:vk-signed-channel
+    #:vk-compare-format-p #:vk-depth-format-p #:vk-color-compat-class
+    #:vk-format-numeric-kind #:vk-format-report #:vk-format-feature-p
     ;; samplers, views, pushed textures (sampler.lisp)
     #:vk-emit-sampler #:vk-emit-image-view #:vk-texture-writes #:vk-frag-sto-writes #:vk-emit-descriptors #:vk-emit-descriptor-set #:vk-destroy-sampler #:vk-destroy-image-view
     ;; the plans the device takes (cost.lisp)

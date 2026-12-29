@@ -13,4 +13,9 @@ ok R8G8B8A8_UNORM -> Y16_X16_FLOAT bitcasts to R16G16_SFLOAT
 ok R8G8B8A8_UNORM -> A8R8G8B8 keeps R8G8B8A8_UNORM (swizzle swaps R/B)
 ok B8G8R8A8_UNORM -> X32_FLOAT bitcasts to R32_SFLOAT
 ok R32_SFLOAT -> A8R8G8B8 bitcasts to B8G8R8A8_UNORM
+ok signed A8R8G8B8 and G8B8, blended: a signed view
+ok signed and not blended, in part, with the border, or DXT1: no signed view
+ok sRGB: the view decodes what is not blended, the shader a blend
+ok the signed view of B8G8R8A8 is R8G8B8A8's, with R and B exchanged
+ok the signed views of R8G8B8A8, R8G8, R16 and R5G6B5
 [exit 0]

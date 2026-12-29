@@ -45,5 +45,7 @@ ok console: a signed byte, -128 below -1 (all 256)
 ok console: a biased byte, 128 is 0 (all 256)
 ok console: 5 bits of R5G6B5 (all 32)
 ok console: 6 bits of R5G6B5 (all 64)
+ok console: two signed bytes blended (all 240)
+ok console: two sRGB bytes blended, then decoded (all 240)
 ok sRGB, doubled, held at -1, blended (all 256), 5 and 6 bits signed and biased
 [exit 0]

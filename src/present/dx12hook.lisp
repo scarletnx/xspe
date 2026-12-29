@@ -285,6 +285,10 @@
 (defmacro rh-srgb-format (format)
   "0 while host_dx12p_texture creates non-typeless colour resources so shaders decode sRGB cleanly."
   `(progn ,format 0))
+(defmacro rh-signed-format (format)
+  "0 as RH-SRGB-FORMAT: a resource that isn't typeless has no view of another kind, so signed channels blend as codes"
+  `(progn ,format 0))
+(defmacro rh-signed-channel (format c) `(progn ,format ,c))
 (defmacro rh-depth-format-p (format) `(dx12-depth-format-p ,format))
 (defmacro rh-surface-format (code) `(present-dx12-surface-format ,code))
 (defmacro rh-rtt-view-format (surface-format code) `(present-dx12-rtt-view-format ,surface-format ,code))

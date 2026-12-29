@@ -992,16 +992,18 @@
 ;; What a texture unit that works in bytes makes of a texel (gfx.lisp's TEXEL says for which channels), as a console's RSX
 ;; gave it bit by bit: the field becomes a code of 8 bits, a blend the nearest code; the code becomes a number, as HOW
 ;; says; an instruction may double it (TWICE); what the program gets is the half nearest to that, in a whole register too.
-;;   READ  1 fields of 1, 4 and 8 bits and the block codecs, 2 of 5 bits, 3 of 6, 4 decoded by the view: only the half
+;;   READ  1 fields of 1, 4 and 8 bits and the block codecs, 2 of 5 bits, 3 of 6, 4 decoded by the view: only the half,
+;;         7 signed by the view (of 8 bits, so that a blend is one of signed codes; code -128 comes as -127)
 ;;   HOW   0 as it is, 1 signed, 2 signed and held at -1, 3 biased, 4 sRGB to linear
 (deflane shade-texel-code (x read)
-  "unorm X's code of 8 bits, as a float: a field of 5 or 6 bits is repeated until it fills them (n * 8.25 and n * 4.0625, cut)"
+  "X's code of 8 bits, a float: a field of 5 or 6 bits is repeated until it fills them (n * 8.25 and n * 4.0625, cut)"
   (fround-int :f32 :rdn
               (if (= read 2)
                   (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.75)) (fconst :f32 0.125))
                   (if (= read 3)
                       (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.9375)) (fconst :f32 0.03125))
-                      (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.0)) (fconst :f32 0.5))))))
+                      (fadd :f32 :rne (fmul :f32 :rne x (if (= read 7) (fconst :f32 127.0) (fconst :f32 255.0)))
+                            (fconst :f32 0.5))))))
 
 (deflane shade-texel-signed (c)
   "code C as a signed byte over 127: the most negative one lies below -1"
