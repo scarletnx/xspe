@@ -1,0 +1,8 @@
+bin rc 0, entry 0E00
+frame 1 hash 0B4D4557F063B539 size 256x192
+frame 2 hash 84132941D8F27405 size 256x192
+frames 2, sentinel C0, irqs 2, audio-nz 1
+pixels g 00FF00 y FFFF00 b 0000FF r FF0000
+present: coco-show-card was given 1 of its picture's 192 lines: the processor makes such a picture
+coco-show: 12 pictures of its demonstration's, the first as it was, 1 memories as they were, 0 differ, 1 not made, 4 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

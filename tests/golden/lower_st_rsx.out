@@ -1,0 +1,8 @@
+st: GEMDOS PRG loaded at $010100 (text 180, data 8, bss 0)
+prg rc 0, entry 010100
+frame 1 hash 4996B25DA0B76D65 size 640x400
+frame 2 hash 4996B25DA0B76D65 size 640x400
+frames 2, sentinel 53540042, tb 2, vbl 1
+pixels c1 FFFF00 c2 00FF00 top 0000FF bot FF0000
+st-show: 12 pictures of its demonstration's, the first as it was, 1 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
