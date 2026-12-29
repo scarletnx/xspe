@@ -270,7 +270,7 @@
     #:defregs #:reg #:reg0 #:set-reg #:set-registers #:set-reg-ext #:find-regs #:regs-file #:regs-files #:regs-names #:regs-codes-p
     #:regfile #:regfile-p #:rf-name #:rf-count #:rf-width #:rf-storage #:rf-zero #:rf-zero-reads
     #:rf-slot #:rf-role #:rf-scratch #:rf-names #:rf-fields #:rf-codes #:rf-uniform #:rf-doc
-    #:rf-alias #:rf-join #:rf-memory #:rf-order #:rf-below #:regs-limit #:rf-view-p #:regs-views #:rf-storage-bits
+    #:rf-alias #:rf-join #:rf-memory #:rf-order #:rf-below #:regs-limit #:regs-constant #:rf-keep #:rf-view-p #:regs-views #:rf-storage-bits
     #:regs-units #:regs-unit #:regs-slots #:regs-family #:regs-lanes #:rf-unit-bits #:defreach #:regs-reach #:regs-reached
     ;; flags as registers (regs.lisp): docs/norm.md, topic 2
     #:reg-field #:set-reg-field #:set-reg-fields #:rf-field
@@ -402,7 +402,7 @@
     #:dioph-simplify #:dioph-equiv-p
     #:dioph-match-div-ir #:dioph-float-bithack-alternatives
     ;; float modes: where an ISA leaves IEEE 754, as data (fmode.lisp)
-    #:deffloat-mode #:float-mode #:float-mode-key #:float-mode-default-nan #:*float-modes*
+    #:deffloat-mode #:float-mode #:float-mode-depends #:float-mode-key #:float-mode-default-nan #:*float-modes*
     ;; DEC's floating formats F, D, G, H (decflt.lisp, docs/float.md)
     #:*dec-float-formats* #:dec-canon #:dec-sign #:dec-exp #:dec-frac #:dec-zero-p #:dec-reserved-p
     #:dec-sig #:dec-uexp #:dec-pack #:dec-negate #:dec-mag #:dec-key #:dec-result #:with-dec-arith
@@ -635,6 +635,7 @@
     #:alpha-equal #:choice-as-lane-map #:cond-as-if #:let-inline #:sublis-shared #:mentions-form-p #:plan-node-id #:vmap-param-order
     #:dag-walk #:dag-rewrite #:dag-subst #:dag-sublis #:dag-tree-size #:dag-larger-p #:same-dag-p #:dag-hoist #:dag-plan-fill #:plan-tile-ops #:plans-ops-once #:dag-mentions-p #:dag-cover #:dag-cover-steps #:dag-replace #:exclusive-flags
     #:cheapest-cover
+    #:mask-runs #:mode-key-form
     #:guest-proof-guard-implied-p #:same-plans-p #:simplify-bit-slice #:search-cache-text #:search-cache-plans
     #:kept-search #:search-entry-foreign-p #:*search-doubt* #:keyed-plans #:plan-set-file #:plan-set-read #:plan-set-write #:plan-set-search #:plan-set-entry #:equal-lists-once #:plan-set-plans #:plan-set-held #:plan-set-holds #:search-cache-form-file #:checked-plans #:plans-kept #:keep-plans #:*keyed-plans-kept* #:*keyed-plans-searched* #:insn-form-tag #:insn-in-part-p #:insn-part-names
     #:asm-operand-names #:resolve-field-alias #:parse-split-register-form
@@ -643,7 +644,7 @@
     #:sort-plans-by-insn #:sort-multi-plans-by-insn #:lane-write #:float-literals
     #:field-position #:merge-field-writes #:guest-scratch-registers
     #:join-views #:join-part #:join-part-p #:join-view-fold #:join-view-unfold #:join-view-write
-    #:mentions-slot-p #:seed #:seed-fold #:seed-guard-p #:seeds-read-p
+    #:mentions-slot-p #:seed #:seed-fold #:seed-guard-p #:seeds-read-p #:every-seed-value
     #:state-leaves #:division-by-state-p #:register-count-shift #:modular-width
     #:guest-flag-field-p #:load-delay-place #:guest-mode-field-p #:guest-mode-field-modes
     #:guest-insn-bytes #:guest-default-npc
