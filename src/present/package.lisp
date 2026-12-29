@@ -41,7 +41,7 @@
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:present-ubo-align #:present-ubo-alloc #:present-nan-preserve
     #:present-sample-image #:present-quad-vertices #:present-init-quad-gfx #:present-draw-texture-quad
-    #:present-target-at #:present-color-target-at #:present-color-target-image #:present-has-target-image-p
+    #:present-target-at #:present-color-target-at #:present-depth-target-at #:present-color-target-image #:present-has-target-image-p
     #:present-refresh-crop #:present-copy-image-rect #:host-vkp-blit-image-rect #:host-vkp-image-geom #:host-vkp-copy-image-all #:present-show-target
     #:present-invalidate-targets #:present-note-target-writes
     #:+texcache-entries+ #:+texcache-recheck-max-bytes+ #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-hash #:texcache-set-hash #:texcache-check-serial
@@ -170,7 +170,8 @@
     ;; a pair's caches (core/gfx/pairtab.lisp, paircache.lisp)
     #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
     #:pair-module-at #:define-pair-module #:pair-sampler #:pair-sampler-key #:pair-cs-pipeline
-    #:pair-view #:pair-view-of #:pair-forget-views #:pair-dummy #:pair-texture-find
+    #:pair-view #:pair-view-of #:pair-forget-views #:pair-dummy #:pair-dummy-kind
+    #:pair-gfx-attaches-addr-p #:pair-target-snapshot #:pair-rtt-view-format #:pair-texture-find
     #:pair-texture-check #:pair-texture-new #:pair-texture-ensure #:pair-ready-mask #:pair-bind-textures
     #:pair-prepare-sampled-unit #:pair-prepare-storage-images #:pair-run-compute-dispatch
     #:pair-vertex-binding-set #:pair-bind-upload-vbs #:pair-upload-vertex-stream

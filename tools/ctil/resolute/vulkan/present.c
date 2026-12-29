@@ -2427,6 +2427,10 @@ static int make_device(void)
 #endif
 	VkPhysicalDeviceFeatures2 f2, qf2;
 	VkPhysicalDeviceVulkan12Features has12;
+	VkPhysicalDeviceVulkan13Features has13;
+#if defined(VK_KHR_maintenance5)
+	VkPhysicalDeviceMaintenance5FeaturesKHR has_m5, m5_f;
+#endif
 	VkPhysicalDeviceDepthClipEnableFeaturesEXT has_clip;
 	VkPhysicalDeviceColorWriteEnableFeaturesEXT has_cw;
 #if PRESENT_CUSTOM_BORDER
@@ -2478,7 +2482,18 @@ static int make_device(void)
 	qf2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 	memset(&has12, 0, sizeof has12);
 	has12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+	memset(&has13, 0, sizeof has13);
+	has13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+	has12.pNext = &has13;
 	qf2.pNext = &has12;
+#if defined(VK_KHR_maintenance5)
+	memset(&has_m5, 0, sizeof has_m5);
+	has_m5.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR;
+	if (has_extension(ext, next_n, "VK_KHR_maintenance5")) {
+		has_m5.pNext = qf2.pNext;
+		qf2.pNext = &has_m5;
+	}
+#endif
 	memset(&has_clip, 0, sizeof has_clip);
 	has_clip.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_ENABLE_FEATURES_EXT;
 	if (has_extension(ext, next_n, "VK_EXT_depth_clip_enable")) {
@@ -2687,6 +2702,7 @@ static int make_device(void)
 	f13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
 	f13.pNext = &clip;
 	f13.dynamicRendering = VK_TRUE;
+	f13.shaderDemoteToHelperInvocation = has13.shaderDemoteToHelperInvocation;
 	memset(&f12, 0, sizeof f12);
 	f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 	f12.pNext = &f13;
@@ -2774,6 +2790,15 @@ static int make_device(void)
 		hic_f.hostImageCopy = VK_TRUE;
 		hic_f.pNext = f2.pNext;
 		f2.pNext = &hic_f;
+	}
+#endif
+#if defined(VK_KHR_maintenance5)
+	if (has_m5.maintenance5 && want_extension(ext, next_n, "VK_KHR_maintenance5", names, &next)) {
+		memset(&m5_f, 0, sizeof m5_f);
+		m5_f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR;
+		m5_f.maintenance5 = VK_TRUE;
+		m5_f.pNext = f2.pNext;
+		f2.pNext = &m5_f;
 	}
 #endif
 	if (dcc.depthClipControl) {

@@ -50,6 +50,7 @@
   (view-last 2048 :type u32)
   (view-count 0 :type u32) (view-next 0 :type u32)
   (dummy 0 :type u32)
+  (dummy-3d 0 :type u32)
   ;; a draw's textures: per binding its view, sampler and layout
   (views (make-array 32 :element-type 'u64 :initial-element 0) :type (simple-array u64 (32)))
   (samplers (make-array 32 :element-type 'u64 :initial-element 0) :type (simple-array u64 (32)))
@@ -104,7 +105,7 @@
   (setf (pc-mod-count c) 0 (pc-mod-next c) 0 (pc-cs-count c) 0 (pc-cs-next c) 0
         (pc-tex-count c) 0 (pc-tex-next c) 0 (pc-tex-uploads c) 0 (pc-tex-hits c) 0
         (pc-tex-rtt c) 0 (pc-tex-full c) 0 (pc-tex-failed c) 0
-        (pc-smp-count c) 0 (pc-smp-next c) 0 (pc-view-count c) 0 (pc-view-next c) 0 (pc-dummy c) 0
+        (pc-smp-count c) 0 (pc-smp-next c) 0 (pc-view-count c) 0 (pc-view-next c) 0 (pc-dummy c) 0 (pc-dummy-3d c) 0
         (pc-vb-count c) 0 (pc-main-count c) 0)
   (pair-mod-ht-reset c)
   (pair-tex-ht-reset c)
@@ -135,7 +136,7 @@
         (pc-view-count c) 0 (pc-view-next c) 0 (pc-tex-count c) 0 (pc-tex-next c) 0
         (pc-tex-uploads c) 0 (pc-tex-hits c) 0
         (pc-tex-rtt c) 0 (pc-tex-full c) 0 (pc-tex-failed c) 0
-        (pc-smp-count c) 0 (pc-dummy c) 0)
+        (pc-smp-count c) 0 (pc-dummy c) 0 (pc-dummy-3d c) 0)
   (pair-mod-ht-reset c)
   (pair-tex-ht-reset c)
   (pair-view-ht-reset c)
