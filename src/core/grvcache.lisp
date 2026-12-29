@@ -226,12 +226,14 @@
 
          ,@(when load-slot
              `((defun ,(fun "MASK") (,sv)
-                 "Load mask spill slot S into a pinned temporary register."
+                 "Load mask spill slot S into a pinned temporary register (no-op returning 0 in walk 0)."
                  (declare (type u32 ,sv))
-                 (let ((,rv (,(fun "TEMP"))))
-                   (declare (type u32 ,rv))
-                   ,(form load-slot rv sv)
-                   ,rv))))
+                 (if (= ,mode 0)
+                     0
+                     (let ((,rv (,(fun "TEMP"))))
+                       (declare (type u32 ,rv))
+                       ,(form load-slot rv sv)
+                       ,rv)))))
 
          ,@(when (and load-slot blend)
              `((defun ,(fun "LIVE-OUT-P") (,ov)
