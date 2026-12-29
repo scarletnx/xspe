@@ -285,6 +285,19 @@
           (aref *rec-made-by* kind) (wrap 64 (+ (aref *rec-made-by* kind) n)))
     at))
 
+;; threads that come to one new block at once translate it side by side, no lock held; the first to be done puts its own in
+(declaim (type (simple-array (unsigned-byte 64) (2)) *rec-twice-by* *rec-twice-bytes-by*))
+(defparameter *rec-twice-by* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0)
+  "translations thrown away, as another thread had put the same block in by their end, by its table's kind")
+(defparameter *rec-twice-bytes-by* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the bytes of code in them, to be held against *REC-MADE-BY*")
+(defun rec-twice (kind)
+  "this thread's translation, for KIND, is one too many (the translation lock held)"
+  (declare (type u8 kind))
+  (setf (aref *rec-twice-by* kind) (wrap 64 (+ (aref *rec-twice-by* kind) 1))
+        (aref *rec-twice-bytes-by* kind) (wrap 64 (+ (aref *rec-twice-bytes-by* kind) *rec-pos*)))
+  nil)
+
 ;; mid-block page-fault metadata (DEFINE-REC-FAULT-MAP): no-op stubs unless a machine glue declares it
 (declaim (notinline rec-fm-mark rec-fm-full-p rec-fm-reset rec-fm-commit
                     rec-fm-active-p rec-fm-cur-pack rec-fm-cur-unpack))

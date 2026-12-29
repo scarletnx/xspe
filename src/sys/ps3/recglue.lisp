@@ -71,6 +71,11 @@
     (say 0 "run: instructions interpreted for want of scratch registers " (udec rec::*rec-overruns*)))
   (unless (= rec:*rec-lock-waits* 0)
     (say 1 "run: translations that waited for another thread's " (udec rec:*rec-lock-waits*)))
+  (unless (= (+ (aref rec::*rec-twice-by* 0) (aref rec::*rec-twice-by* 1)) 0)
+    (say 1 "run: translations of a block that another thread put in first: ppu " (udec (aref rec::*rec-twice-by* rec::+rec-by-address+))
+         " (" (udec (floor (aref rec::*rec-twice-bytes-by* rec::+rec-by-address+) 1024))
+         " KiB), spu " (udec (aref rec::*rec-twice-by* rec::+rec-by-content+))
+         " (" (udec (floor (aref rec::*rec-twice-bytes-by* rec::+rec-by-content+) 1024)) " KiB)"))
   (with-spu-rec
     (unless (= (rec::lcode-entered) 0)
       (say 1 "run: spu blocks " (udec rec::*lcode-blocks*) ", found by content " (udec (rec::lcode-found))

@@ -15,6 +15,8 @@
 ;;;;   Phase 3: Cache reset (rec-reset), guest code rewrite at the same addresses (PPU + SPU),
 ;;;;            and full 8-thread concurrent recompilation, linking, and execution verifying
 ;;;;            every PPU and SPU state against the interpreter and exact block counts.
+;;;;   Phase 4: 4 PPU threads begin one block, none before all have: one goes in, three are counted as made twice. Then
+;;;;            4 SPU threads that start at once on one job, until two make one block at the same time.
 
 (in-package :rec)
 
@@ -189,6 +191,26 @@
   (declare (type u32 i))
   (* 200 (+ i 1)))
 
+;; phase 4: how many came to where they begin at once
+(declaim (type u32 *pc-here*))
+(defparameter *pc-here* 0)
+(defun pc-together (n)
+  "wait until N threads are here"
+  (declare (type u32 n))
+  (host-rec-lock) (setq *pc-here* (+ *pc-here* 1)) (host-rec-unlock)
+  (loop
+    (host-rec-lock)
+    (let ((here *pc-here*))
+      (declare (type u32 here))
+      (host-rec-unlock)
+      (when (>= here n) (return))))
+  nil)
+(defun rec-making (pc)
+  "block.lisp's: a translation begins, here at the shared program's first block after the other threads'"
+  (declare (type u64 pc))
+  (when (and (= *pc-phase* 4) (= pc +pc-ppu-shared-org+)) (pc-together 4))
+  0)
+
 (define-entry rec-thread-body "rec_thread_body" (tid)
   (declare (type u32 tid))
   (cond
@@ -204,11 +226,13 @@
           (rec-run cpu #xFFFFFFFFFFFFFFFF #xFFFFFFFF)
           (pc-ppu-init cpu +pc-ppu-probe-org+ (pc-ppu-turns tid))
           (rec-run cpu #xFFFFFFFFFFFFFFFF #xFFFFFFFF))
+         ((= *pc-phase* 5) (pc-together 8))
          (t
           (rec-run cpu #xFFFFFFFFFFFFFFFF #xFFFFFFFF)))))
     (t
      (let ((inst (- tid 4)))
        (declare (type u32 inst))
+       (when (= *pc-phase* 5) (pc-together 8))
        (setf (aref *pc-spu-ran* inst) (spu-rec-run (aref *pc-spus* inst) inst 100000000)))))
   nil)
 
@@ -336,6 +360,34 @@
       (host-write-string ", new ppu blocks ") (host-write-udec (- *rec-blocks* b0))
       (host-write-string ", new spu blocks ") (host-write-udec (- *lcode-blocks* lb0))
       (host-newline)))
+
+  ;; Phase 4: translations thrown away
+  (rec-reset)
+  (dotimes (i 4)
+    (pc-ppu-init (pc-ppu-cpu i) +pc-ppu-shared-org+ (pc-ppu-turns i))
+    (pc-load-spu-words (aref *pc-spus* i) *pc-spu-v2* (pc-spu-turns i))
+    (lcode-wrote i 0 #x40000))
+  (let ((n0 (aref *rec-twice-by* +rec-by-address+)) (bytes0 (aref *rec-twice-bytes-by* +rec-by-address+)))
+    (declare (type u64 n0 bytes0))
+    (setq *pc-here* 0 *pc-phase* 4)
+    (host-test-threads 4)
+    (host-write-string "phase4: one block begun by 4 threads, 3 or more made twice: ")
+    (host-write-string (if (and (>= (- (aref *rec-twice-by* +rec-by-address+) n0) 3)
+                                (> (aref *rec-twice-bytes-by* +rec-by-address+) bytes0))
+                           "yes" "NO")))
+  (let ((n0 (aref *rec-twice-by* +rec-by-content+)))
+    (declare (type u64 n0))
+    (setq *pc-phase* 5)
+    (dotimes (turn 1000)
+      (rec-reset)
+      (dotimes (i 4)
+        (pc-load-spu-words (aref *pc-spus* i) *pc-spu-v2* (pc-spu-turns i))
+        (lcode-wrote i 0 #x40000))
+      (setq *pc-here* 0)
+      (host-test-threads 8)
+      (when (> (aref *rec-twice-by* +rec-by-content+) n0) (return)))
+    (host-write-string ", an SPU's too: ") (host-write-string (if (> (aref *rec-twice-by* +rec-by-content+) n0) "yes" "NO"))
+    (host-newline))
   0)
 
 #-ctil (main)

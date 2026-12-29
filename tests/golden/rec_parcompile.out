@@ -2,3 +2,4 @@ phase0: the cold end's switch is on in 8 of 8 threads while it is off in this on
 phase1: ok, ppu blocks 48, spu blocks 9
 phase2: ok, new ppu blocks 31, new spu blocks 2, linked yes, probed yes
 phase3: ok, new ppu blocks 52, new spu blocks 3
+phase4: one block begun by 4 threads, 3 or more made twice: yes, an SPU's too: yes
