@@ -2501,7 +2501,7 @@
                             (declare (type (unsigned-byte 32) cls rty))
                             (when (and (/= cls 0) (/= (aref *en-node* cls) 0)
                                        (= (nk (aref *en-node* cls)) +n-lambda+)
-                                       (= (esym (xa callee)) (+ +sym-op+ +k-lparen+))
+                                       (= (esym (xa callee)) (+ +sym-op+ +op-call+))
                                        (or (arith-p rty) (enum-p rty) (ptr-p rty)))
                               (setq *cfail* 0)
                               (ceval x 0)

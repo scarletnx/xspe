@@ -4302,6 +4302,7 @@ int B32Cache<P>::query() {
 }
 template class B32Cache<int>;
 int main() {
+    if (g_b32_calls != 0) return 2; // must NOT be hoisted into __xcc_c_init!
     B32Cache<int> c{{21}};
     int v1 = c.query(); // 21 + 20 = 41, g_b32_calls = 1
     int v2 = c.query(); // cached: 41, g_b32_calls still 1
