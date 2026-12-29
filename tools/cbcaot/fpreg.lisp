@@ -1399,9 +1399,10 @@
   nil)
 
 (defun fp-gpr-out (g r)
-  "guest reg G = host GPR R, an integer word's result: into its function-frame FP home where it has one (a later
-   word of the block, or the next block, may read it there as a float), else where any other GPR goes"
+  "guest reg G = host GPR R, an integer word's result: drop any stale block-local FP cache and update its
+   function-frame FP home where it has one, else write to its GPR alias/context"
   (declare (type u16 g) (type u8 r))
+  (fp-loc-drop g)
   (let ((fs (aref *fp-fn-map* (logand g 255))))
     (declare (type u8 fs))
     (if (< fs +fp-fmax+)
@@ -1414,8 +1415,9 @@
   (fp-flush-if-cached g))
 
 (defun rec-aot-fp-int-out (g)
-  "guest reg G was written in the context: its function-frame FP home, where it has one, read again"
+  "guest reg G was written in the context: drop any stale block-local FP cache and reload its function-frame FP home"
   (declare (type u16 g))
+  (fp-loc-drop g)
   (let ((fs (aref *fp-fn-map* (logand g 255))))
     (declare (type u8 fs))
     (when (< fs +fp-fmax+)

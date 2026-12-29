@@ -4437,5 +4437,28 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch33 expected exit 42, got ${st}")
         endif()
+
+        # 50. Batch 35: cbcaot FP block-local cache invalidation on rec-aot-rel-addr (float init followed by global array zero-init)
+        file(WRITE "${OUT}/cxx_batch35.cpp" [=[
+struct B35Big {
+    char tag[4];
+    int data[128];
+};
+float g_b35_f = 1.5f;
+double g_b35_d = (double)1.5f;
+B35Big g_b35_big = { {'B', 'M', 'O', 'K'}, {} };
+int main() {
+    int ok = (g_b35_f == 1.5f && g_b35_d == 1.5 && g_b35_big.tag[0] == 'B' && g_b35_big.tag[1] == 'M' && g_b35_big.data[127] == 0);
+    return ok ? 42 : 1;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch35.o"
+                        "${OUT}/cxx_batch35.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch35.o"
+                        -o "${OUT}/cxx_batch35" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch35" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch35 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
