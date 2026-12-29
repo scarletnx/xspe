@@ -349,3 +349,62 @@ endif()
 if(NOT out_gsr STREQUAL out_gcr)
     message(FATAL_ERROR "reclaim_guards streamed vs -c mismatch:\nstreamed: '${out_gsr}'\n-c:       '${out_gcr}'")
 endif()
+
+# Regression for streaming pp-text output in cc-unit (-c and -E) beyond +out-cap+ (16 MiB):
+# generate an >18 MiB C translation unit (exceeding xcc-out=16777216), emit -E and -c objects,
+# verify output size > 16 MiB, and link/run the >16 MiB -c object cleanly.
+set(bigout_src "${OUT}/bigout.c")
+set(bigout_pp "${OUT}/bigout.i")
+set(bigout_obj "${OUT}/bigout.o")
+set(bigout_bin "${OUT}/bigout.bin")
+string(REPEAT "abcdefghij" 400 pad4k)
+set(bigout_lines "#include <stdio.h>\n")
+set(bigout_chunk "")
+foreach(j RANGE 1 50)
+    string(APPEND bigout_chunk "static const char * const _s_${j} = \"${pad4k}\";\n")
+endforeach()
+foreach(b RANGE 1 92)
+    string(REPLACE "_s_" "_s_${b}_" one_chunk "${bigout_chunk}")
+    string(APPEND bigout_lines "${one_chunk}")
+endforeach()
+string(APPEND bigout_lines
+"int main(void) {\n"
+"    printf(\"bigout=%c%c\\n\", _s_1_1[0], _s_92_50[3999]);\n"
+"    return (_s_1_1[0] == 'a' && _s_92_50[3999] == 'j') ? 0 : 1;\n"
+"}\n")
+file(WRITE "${bigout_src}" "${bigout_lines}")
+
+execute_process(
+    COMMAND "${XCC}" -E -o "${bigout_pp}" "${bigout_src}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_bo_e ERROR_VARIABLE err_bo_e)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -E on >16 MiB bigout failed (${rc}):\n${out_bo_e}\n${err_bo_e}")
+endif()
+file(SIZE "${bigout_pp}" bigout_pp_sz)
+if(bigout_pp_sz LESS 17000000)
+    message(FATAL_ERROR "bigout.i unexpectedly small: ${bigout_pp_sz} bytes")
+endif()
+
+execute_process(
+    COMMAND "${XCC}" -c -o "${bigout_obj}" "${bigout_src}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_bo_c ERROR_VARIABLE err_bo_c)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -c on >16 MiB bigout failed (${rc}):\n${out_bo_c}\n${err_bo_c}")
+endif()
+file(SIZE "${bigout_obj}" bigout_obj_sz)
+if(bigout_obj_sz LESS 17000000)
+    message(FATAL_ERROR "bigout.o unexpectedly small: ${bigout_obj_sz} bytes")
+endif()
+
+execute_process(
+    COMMAND "${XCC}" -o "${bigout_bin}" "${bigout_obj}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_bo_l ERROR_VARIABLE err_bo_l)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc link on >16 MiB bigout.o failed (${rc}):\n${out_bo_l}\n${err_bo_l}")
+endif()
+execute_process(
+    COMMAND "${bigout_bin}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_bo_r ERROR_VARIABLE err_bo_r)
+if(NOT rc EQUAL 0 OR NOT out_bo_r MATCHES "bigout=aj")
+    message(FATAL_ERROR "bigout binary failed (${rc}): '${out_bo_r}' '${err_bo_r}'")
+endif()
