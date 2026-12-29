@@ -4301,11 +4301,21 @@ int B32Cache<P>::query() {
     return a + b;
 }
 template class B32Cache<int>;
+struct B32Api { int v; };
+static int g_b32_api_calls = 0;
+const B32Api &b32_get_api() {
+    static const B32Api api = [] {
+        g_b32_api_calls += 1;
+        return B32Api{42};
+    }();
+    return api;
+}
 int main() {
-    if (g_b32_calls != 0) return 2; // must NOT be hoisted into __xcc_c_init!
+    if (g_b32_calls != 0 || g_b32_api_calls != 0) return 2; // must NOT be hoisted into __xcc_c_init!
     B32Cache<int> c{{21}};
     int v1 = c.query(); // 21 + 20 = 41, g_b32_calls = 1
     int v2 = c.query(); // cached: 41, g_b32_calls still 1
+    if (b32_get_api().v != 42 || g_b32_api_calls != 1) return 3;
     return (v1 == 41 && v2 == 41) ? (v1 + g_b32_calls) : 1; // 42
 }
 ]=])

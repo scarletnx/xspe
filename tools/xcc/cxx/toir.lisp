@@ -341,6 +341,25 @@
     (declare (type (unsigned-byte 32) ty psz sz))
     (logand (+ sz 7) #xFFFFFFF8)))
 
+(defun cx-expr-has-call-p (x depth)
+  "true if SIR expression X invokes any function or constructor"
+  (declare (type (unsigned-byte 32) x depth))
+  (when (or (= x 0) (> depth 64)) (return-from cx-expr-has-call-p t))
+  (let ((op (xop x)))
+    (declare (type (unsigned-byte 32) op))
+    (when (or (= op +x-call+) (= op +x-construct+))
+      (return-from cx-expr-has-call-p t))
+    (dotimes (i (xn x) nil)
+      (when (cx-expr-has-call-p (xk x i) (+ depth 1))
+        (return-from cx-expr-has-call-p t)))))
+
+(defun cx-static-init-p (e x)
+  "true if static-storage variable E with initializer X is safe to hoist into __xcc_c_init"
+  (declare (type (unsigned-byte 32) e x))
+  (and (constant-init-p x 0)
+       (or (eflag e +ef-constexpr+)
+           (not (cx-expr-has-call-p x 0)))))
+
 (defun global-address (e)
   "R0 = the address of the variable E of static storage; its bytes are zero until its initializer runs"
   (declare (type (unsigned-byte 32) e))
@@ -350,7 +369,7 @@
            (al (if (ref-p ty) psz (max 1 (type-align ty))))
            (dyn-loc (and (= (sk (aref *en-scope* e)) +s-block+)
                          (/= (aref *en-init* e) 0)
-                         (not (constant-init-p (aref *en-init* e) 0)))))
+                         (not (cx-static-init-p e (aref *en-init* e))))))
       (declare (type (unsigned-byte 32) ty psz sz al))
       (setf (aref *glob-at* e)
             (+ 1 (xcc::ir-data-place (if dyn-loc (+ (logand (+ sz 7) #xFFFFFFF8) 8) sz)
@@ -6597,7 +6616,7 @@
     (cond
       ;; a static local with a dynamic initializer runs once on first entry, guarded by its BSS byte
       ((eflag e +ef-static+)
-       (when (and (/= (aref *en-init* e) 0) (not (constant-init-p (aref *en-init* e) 0)))
+       (when (and (/= (aref *en-init* e) 0) (not (cx-static-init-p e (aref *en-init* e))))
          (let ((done (xcc::ir-new-label)) (goff (global-guard-off e)) (ix (aref *en-init* e)))
            (declare (type (unsigned-byte 32) done goff ix))
            (global-address e)
@@ -6877,7 +6896,7 @@
                          (when (and (/= x 0) (= *lw-bad* 0)
                                     (not (eflag e +ef-tls+))
                                     (/= (aref *cinit-needed* e) 2)
-                                    (constant-init-p x 0)
+                                    (cx-static-init-p e x)
                                     (or (/= (aref *cinit-needed* e) 0)
                                         (= *lw-obj* 0) (/= (aref *glob-at* e) 0)
                                         (and (not (eflag e +ef-extern+))
@@ -6963,7 +6982,7 @@
                                    (or (= (sk (aref *en-scope* e)) +s-param+)
                                        (and (= (aref *glob-at* e) 0)
                                             (eflag e +ef-constexpr+)))))
-                         (not (constant-init-p x 0)))
+                         (not (cx-static-init-p e x)))
                 (setq *lw-init-used* 1)
                 (when (< *ninit-emit* +obj-seed-cap+)
                   (setf (aref *init-emit-list* *ninit-emit*) e
