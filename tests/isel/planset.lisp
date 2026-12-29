@@ -69,4 +69,22 @@
     (set-check "a set that cannot be read: the plans of a search" (same-plans-p (auto-pair-plans what isa host :names names) found) t)
     (let ((r (funcall taken (cons (car (funcall without two 'isa.mips::lui)) (list none)))))
       (set-check "one that the set says has no plan has none, with the set's reason" (list (funcall plan-of r 'isa.mips::lui) (equal (cdr r) (list none)))
-                 '(nil t)))))
+                 '(nil t))))
+  ;; #6123: store-static-test skips compound static-leaf masks (e.g. DEST bit-mask blends)
+  ;; while still splitting plain field tests and compound tests with dynamic branches
+  (let ((fs '((bc . 2) (dest . 4))))
+    (set-check "store-static-test skips compound static-leaf mask"
+               (store-static-test '(logior (if (= (ldb (byte 1 (- 3 0)) dest) 1) 4294967295 0) (:reg a)) fs)
+               nil)
+    (set-check "store-static-test still splits plain field mask"
+               (store-static-test '(logior (if (= bc 0) 1 2) (:reg a)) fs)
+               '(= bc 0))
+    (set-check "store-static-test still splits compound test with dynamic branches"
+               (store-static-test '(logior (if (= (ldb (byte 1 0) dest) 1) (:reg a) (:reg b)) 0) fs)
+               '(= (ldb (byte 1 0) dest) 1)))
+  ;; #6123: assume-implies-p matches stronger conjunctions for *prove-write-memo* reuse
+  (set-check "assume-implies-p matches superset conjunctions"
+             (list (core::assume-implies-p '(and (not (= fs 0)) (not (= ft 0))) '(not (= fs 0)))
+                   (core::assume-implies-p '(not (= fs 0)) '(and (not (= fs 0)) (not (= ft 0))))
+                   (core::assume-implies-p '(not (= fs 0)) nil))
+             '(t nil t)))

@@ -186,8 +186,9 @@
      as clean"
     (when (eq (car target) :call)
       (return-from prove-write (prove-call-target target guest plan)))
-    (let* ((memo-key (and *prove-write-memo* (list target guest plan assume image)))
-           (hit (and memo-key (gethash memo-key *prove-write-memo*))))
+    (let* ((memo-key (and *prove-write-memo* (list target guest plan image)))
+           (hit (and memo-key (cdr (find-if (lambda (e) (core::assume-implies-p assume (car e)))
+                                            (gethash memo-key *prove-write-memo*))))))
       (when hit (return-from prove-write hit))
       (let* ((*prove-host-ieee-nan* (or *prove-host-ieee-nan* (fp-host-ieee-nan-p host))) (operand (host-entry host :operand))
              (host (image-leaves (catch 'unprovable (host-plan-expr plan host)) image))
@@ -223,14 +224,14 @@
                                      (loop with f = (car (first by)) and r = nil for k below (ash 1 (cdr (first by)))
                                            do (setq r (whole (dag-subst k f g) (dag-subst k f host) (dag-subst k f assume)))
                                            while (eq (car r) :proved)
-                                           finally (return (progn (when (and memo-key (eq (car r) :proved)) (setf (gethash memo-key *prove-write-memo*) r)) r)))))
+                                           finally (return (progn (when (and memo-key (eq (car r) :proved)) (push (cons assume r) (gethash memo-key *prove-write-memo*))) r)))))
                                  (if (and test (static-field-value-test-p test fields))
                                      (let ((r (split g host assume))) (if (eq (car r) :proved) r (whole g host assume)))
                                      (let ((r (whole g host assume)))
                                        (if (or (eq (car r) :proved) (not test))
                                            r
                                            (let ((r2 (split g host assume))) (if (eq (car r2) :proved) r2 r))))))))))))
-        (when (and memo-key (consp res) (eq (car res) :proved)) (setf (gethash memo-key *prove-write-memo*) res))
+        (when (and memo-key (consp res) (eq (car res) :proved)) (push (cons assume res) (gethash memo-key *prove-write-memo*)))
         res)))
 
   (defun prove-writes (writes plans &rest keys &key host fields slots assume isa image)

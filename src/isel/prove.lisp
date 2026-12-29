@@ -2621,16 +2621,11 @@
 
   (defun store-static-test (x fields)
     "the static test (STATIC-P) at X's top, or a nested (= f k) choice by one of FIELDS, else nil"
-    (or (and (consp x) (if (eq (car x) '%plan-node) (store-static-test (third x) fields)
-                           (and (eq (car x) 'if) (= (length x) 4) (fboundp 'static-p)
-                                (let ((*field-widths* (or fields *field-widths*))) (static-p (second x))) (second x))))
-        (let ((seen (make-hash-table :test 'eq)))
-          (labels ((walk (y) (when (and (consp y) (not (eq (car y) 'quote)) (not (gethash y seen)))
-                               (setf (gethash y seen) t)
-                               (cond ((and (eq (car y) 'if) (= (length y) 4) (static-field-value-test-p (second y) fields)) (second y))
-                                     ((member (car y) '(let let*)) (or (some (lambda (b) (and (consp b) (walk (second b)))) (second y)) (some #'walk (cddr y))))
-                                     (t (some #'walk (cdr y)))))))
-            (walk x)))))
+    (let ((*field-widths* (or fields *field-widths*)))
+      (or (and (consp x) (if (eq (car x) '%plan-node) (store-static-test (third x) fields)
+                             (and (eq (car x) 'if) (= (length x) 4) (fboundp 'static-p) (static-p (second x)) (second x))))
+          (core::nested-static-if-test x (lambda (tst) (static-field-value-test-p tst fields))
+                                       (and (fboundp 'static-p) #'static-p)))))
 
   (defun store-static-take (x test value)
     "X with every choice (if TEST a b) made as TEST's VALUE (t or nil) says, preserving DAG sharing"
