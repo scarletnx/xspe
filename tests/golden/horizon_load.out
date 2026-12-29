@@ -102,5 +102,18 @@ a Switch 2 NPDM refused                  00000000000000-7
   no module loaded                       0000000000000000
 NSO segment SHA-256 verified -> mod >= 0 0000000000000001
 NSO segment SHA-256 mismatch -> fmt-e-format 00000000000000-2
+nso-sha256-match-p boundary lengths ok   0000000000000001
+nso-sha256-match-p digest mismatch ok    0000000000000001
+nso-sha256-match-p payload mismatch ok   0000000000000001
+nso-sha256-match-p 128B fallback ok      0000000000000001
+nso-sha256-match-p restores *stage-top*  0000000000000001
+uncompressed >64 KiB NSO load ok         0000000000000001
+uncompressed >64 KiB NSO bytes match     0000000000000001
+uncompressed >64 KiB NSO guard intact    00000000000000CC
+odd multi-page NRO load ok               0000000000000001
+odd multi-page NRO bytes match           0000000000000001
+odd multi-page NRO guard intact          00000000000000DD
+zero-module-bss unaligned multi-page ok  0000000000000001
+zero-module-bss unaligned intra-page ok  0000000000000001
 PASS
 [exit 0]

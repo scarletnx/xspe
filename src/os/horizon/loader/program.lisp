@@ -140,13 +140,7 @@
         (size (aref *mod-size* m)))
     (declare (type u64 base mod0 s e size))
     (when (and (/= mod0 0) (< s e) (<= e size))
-      (let ((a (+ base s)) (n (- e s)))
-        (declare (type u64 a n))
-        (loop while (and (> n 0) (/= (logand a 7) 0)) do
-          (ww8 a 0) (setq a (+ a 1) n (- n 1)))
-        (loop while (>= n 8) do
-          (ww64 a 0) (setq a (+ a 8) n (- n 8)))
-        (dotimes (k n) (ww8 (+ a k) 0))))))
+      (host-wmem-zero (wa (+ base s)) (- e s)))))
 
 (defun bootstrap-no-rtld (start)
   "relocate loaded modules and emit a 1-page bootstrap calling nn::init::Start at START -> FMT-OK or FMT-E-SPACE"

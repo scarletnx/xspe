@@ -33,7 +33,7 @@
                  (if (< m 0)
                      fmt-e-space
                      (let ((base (aref *mod-base* m)))
-                       (dotimes (k image) (ww8 (+ base k) (mem-read 8 (+ f k))))
+                       (host-wmem-copy-from-flat (wa base) f image)
                        (setf (aref *mod-text* m) text (aref *mod-text-size* m) text-size
                              (aref *mod-ro* m) ro (aref *mod-ro-size* m) ro-size
                              (aref *mod-data* m) data (aref *mod-data-size* m) data-size

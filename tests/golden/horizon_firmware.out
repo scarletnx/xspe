@@ -75,5 +75,12 @@ ok: FontNintendoExtended 15-byte non-4B-aligned .bfttf decrypted with tail XOR
 sm GetServiceHandle set:sys: 0
 set:sys GetFirmwareVersion (firmware 18.1.0): 0
 ok: FirmwareVersion loaded from 0100000000000809
+ok: fw-copy-to-wide 0-len and unaligned multi-page parity
+ok: fw-read-wide plain .romfs unaligned matches fw-read-flat
+ok: fw-read-wide plain NCA3 unaligned matches fw-read-flat
+ok: fw-read-wide encrypted NCA3 aligned matches fw-read-flat
+ok: fw-read-wide encrypted NCA3 unaligned matches fw-read-flat
+ok: fw-read-wide 0-length returns 0
+ok: fw-read-wide out-of-bounds returns -1
 requests with no body here: 0, to undeclared commands: 0
 [exit 0]
