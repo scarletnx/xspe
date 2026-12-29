@@ -31,7 +31,8 @@
 ;;;;                 :before or :after rounding (the tininess it tests)
 ;;;;   :tininess     :before or :after rounding, for the underflow flag
 ;;;;   :exceptions   the flags: (:slot slot :sticky ((flag bit) ...)) with flag one of :invalid :divzero
-;;;;                 :overflow :underflow :inexact :denormal; :traps nil where none is ever taken
+;;;;                 :overflow :underflow :inexact, :denormal (a denormal operand) and :nan (a NaN operand); :traps
+;;;;                 nil where none is ever taken
 ;;;;   :inf-nan      :ieee, :clamp-max (no infinity or NaN: the largest finite value instead), or :extended (the
 ;;;;                 greatest exponent is one more binade of numbers, the largest of them where a result is past it)
 ;;;;   :denormals    :ieee or :none

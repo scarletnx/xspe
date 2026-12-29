@@ -22,6 +22,7 @@
   :fused t)
 
 ;; 9.2: IEEE 754 but for a denormal operand, a zero of its sign (the Cell's), and a NaN result, the default NaN;
+;; Table 9-5 has a flag beside IEEE 754's for a NaN operand and one for a denormal one (float.lisp's +d-nan+, +d-denorm+);
 ;; the rounding of each slice from the FPSCR (DP-RM: slice 0's bits 106 and 107, slice 1's 104 and 105)
 (deffloat-mode spu :double
   :formats (:f64)
@@ -31,7 +32,8 @@
   :nan-rule :default
   :default-nan :core
   :denormals :ieee
-  :daz t :ftz nil
+  :daz t :daz-flag :denormal :ftz nil
   :tininess :before
-  :exceptions (:slot fpscr :sticky ((:overflow 13) (:underflow 12) (:inexact 11) (:invalid 10)) :slices 32 :traps nil)
+  :exceptions (:slot fpscr :sticky ((:overflow 13) (:underflow 12) (:inexact 11) (:invalid 10) (:nan 9) (:denormal 8))
+               :slices 32 :traps nil)
   :fused t)
