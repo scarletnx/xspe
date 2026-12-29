@@ -1,0 +1,94 @@
+10 dk=2 dc=3 dev= dir=/usr/local/bin/ name=app type=elf ns=/usr/local/bin/app.elf
+11 [app.elf]
+12 [local]
+13 dk=1 dc=2 dev= dir=src/core/ name=foo.tar type=gz ns=src/core/foo.tar.gz
+14 dk=0 dc=0 dev= dir= name=.bashrc type= ns=.bashrc
+15 dk=2 dc=2 dev= dir=/home/user/ name=.bashrc type=bak ns=/home/user/.bashrc.bak
+16 dk=0 dc=0 dev= dir= name=foo. type= ns=foo.
+17 dk=1 dc=3 dev= dir=a/b/c/ name= type= ns=a/b/c/
+18 dk=0 dc=0 dev= dir= name= type= ns=
+19 dk=2 dc=0 dev= dir=/ name= type= ns=/
+20 dk=2 dc=2 dev= dir=/var/log/ name=sys type=log ns=/var/log/sys.log
+30 dk=2 dc=2 dev=C dir=\Users\app\ name=save type=dat ns=C:\Users\app\save.dat
+31 1
+32 dk=2 dc=2 dev=C dir=\mixed\dir\ name=file type=ext ns=C:\mixed\dir\file.ext
+33 dk=2 dc=0 dev=C dir=\ name= type= ns=C:\
+34 dk=0 dc=0 dev=C dir= name= type= ns=C:
+35 dk=1 dc=1 dev=C dir=rel\ name=file type=txt ns=C:rel\file.txt
+36 dk=0 dc=0 dev=C dir= name=file type=txt ns=C:file.txt
+37 [srv01]
+38 [//srv01/share/data.bin]
+40 [/opt/kit/config.ini]
+41 [/opt/kit/config.bak]
+42 [D:\games\saves\slot0.bin]
+50 [/a/b/sub/file.txt]
+51 [/a/b/override.dat]
+52 [/a/b/base.cfg]
+53 [/a/b/plain]
+54 [/x/y.dat]
+55 [/a/b/in/place.bin]
+56 [C:\root\sub\f.txt]
+57 [c:\root\sub\f.txt]
+58 [D:sub\f.txt]
+59 [D:\other\f.txt]
+60 [foo.txt]
+61 1
+62 [c/d/foo.txt]
+63 1
+64 [/x/y/z.txt]
+65 1
+66 []
+67 1
+68 [sub\f.bin]
+69 1
+70 [D:\root\f.bin]
+71 1
+80 0
+81 1
+82 1
+83 0
+84 0
+85 1
+86 1
+87 1
+88 1
+89 [/a/**/file.txt]
+90 [/a/c/e.txt]
+91 [/etc/hosts]
+92 [/]
+93 [../b/c.txt]
+94 [.]
+95 [C:\x.bin]
+100 1
+101 1
+102 1
+103 1
+104 0
+105 0
+106 0
+107 1
+108 0
+109 0
+110 0
+111 0
+112 0
+113 0
+114 0
+115 0
+116 0
+117 1
+118 0
+120 1
+121 0
+122 0
+123 0
+124 0
+130 [/var/data/]
+131 1
+132 [/var/data/sub/save.bin]
+133 0
+134 0
+135 0
+136 0
+140 1
+141 0

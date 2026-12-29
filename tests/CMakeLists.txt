@@ -668,6 +668,8 @@ xspe_eval_test(core_pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.
 xspe_eval_test(core_accesscost ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${xspe_tests}/core/accesscost.lisp ${xspe_tests}/core/run.lisp)
 # Data-Oriented cons pools (#5939) and zero-cost lowerable Lisp idioms (#5940) (src/core/dod.lisp)
 xspe_eval_test(core_dod_idioms ${XSPE_CORE} ${XSPE_CORE_DOD} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dod_idioms.lisp ${xspe_tests}/core/run.lisp)
+# Portable zero-allocation DoD Lisp pathnames (#5980) (src/core/pathname.lisp)
+xspe_eval_test(core_pathname ${XSPE_CORE} ${XSPE_CORE_PATHNAME} ${xspe_tests}/core/pathname.lisp ${xspe_tests}/core/run.lisp)
 add_test(NAME core_dod_err_const
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_dod_err_const.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_CORE_DOD} ${xspe_tests}/core/doderr_const.lisp)
 set_tests_properties(core_dod_err_const PROPERTIES WILL_FAIL FALSE
@@ -2422,6 +2424,14 @@ add_test(NAME lower_dod_idioms_c
         "-DINPUT=${XSPE_CORE};${XSPE_CORE_DOD};${CMAKE_CURRENT_SOURCE_DIR}/lower/dod_idioms.lisp"
         "-DMATCH=^static uint16_t g_core__Sp8_cellsS\\[9\\];^static uint32_t g_core__Sp16_cellsS\\[301\\];^static uint64_t g_core__Sp32_cellsS\\[70001\\];^static uint64_t g_core__Sp64_carS\\[17\\];^static uint8_t g_core__Sp64_cdrS\\[17\\];^static float g_core__Spf_carS\\[9\\];^static uint8_t g_core__Spf_cdrS\\[9\\];^static uint8_t g_core__Senode_opS\\[33\\];^static uint32_t g_core__Senode_aS\\[33\\];^static uint32_t g_core__Senode_bS\\[33\\];^static int32_t g_core__Senode_valS\\[33\\];switch \\(;integer_length_u\\(;struct .*mv_;CTIL_LANES$"
         "-DNOMATCH=malloc\\(;calloc\\(;realloc\\(;g_core__Sp8_carS;g_core__Sp8_cdrS;g_core__Sp16_carS;g_core__Sp16_cdrS;g_core__Sp32_carS;g_core__Sp32_cdrS"
+        -P ${xspe_tests}/cmatch.cmake)
+# Portable zero-allocation DoD Lisp pathnames (#5980): behaviour and emitted C99 zero-allocation check
+xspe_lower_test(pathname ${XSPE_CORE} ${XSPE_CORE_PATHNAME} ${xspe_tests}/core/pathname.lisp)
+add_test(NAME lower_pathname_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_pathname_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=pathname_c
+        "-DINPUT=${XSPE_CORE};${XSPE_CORE_PATHNAME};${xspe_tests}/core/pathname.lisp"
+        "-DMATCH=struct s_core__core_pathname;struct s_core__pn_buf;struct s_core__pn_syntax"
+        "-DNOMATCH=malloc\\(;calloc\\(;realloc\\("
         -P ${xspe_tests}/cmatch.cmake)
 xspe_lower_test(pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp)
 xspe_lower_test(pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp)
