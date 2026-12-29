@@ -608,30 +608,30 @@
   "does this host layer write a load of the a57 model inline (REC-EMIT-A57-LOAD)?"
   nil)
 
-(defun rec-emit-a57-load (at i insn step-addr width sign rn disp rm shift rt mpidr-off pstate-off tag-at pa-at)
-  (declare (type u64 at step-addr tag-at pa-at) (type u32 i insn width disp mpidr-off pstate-off)
+(defun rec-emit-a57-load (at i insn step-addr width sign rn disp rm shift rt tag-at pa-at meta-at)
+  (declare (type u64 at step-addr tag-at pa-at meta-at) (type u32 i insn width disp)
            (type u8 sign rn rm shift rt)
-           (ignore at i insn step-addr width sign rn disp rm shift rt mpidr-off pstate-off tag-at pa-at))
+           (ignore at i insn step-addr width sign rn disp rm shift rt tag-at pa-at meta-at))
   nil)
 
 (defun rec-emit-a57-store-p ()
   "does this host layer write a store of the a57 model inline (REC-EMIT-A57-STORE)?"
   nil)
 
-(defun rec-emit-a57-store (at i insn step-addr width rn disp rm shift rt mpidr-off pstate-off tag-at pa-at guard-at)
-  (declare (type u64 at step-addr tag-at pa-at guard-at) (type u32 i insn width disp mpidr-off pstate-off)
+(defun rec-emit-a57-store (at i insn step-addr width rn disp rm shift rt tag-at pa-at meta-at)
+  (declare (type u64 at step-addr tag-at pa-at meta-at) (type u32 i insn width disp)
            (type u8 rn rm shift rt)
-           (ignore at i insn step-addr width rn disp rm shift rt mpidr-off pstate-off tag-at pa-at guard-at))
+           (ignore at i insn step-addr width rn disp rm shift rt tag-at pa-at meta-at))
   nil)
 
 (defun rec-emit-a57-pair-p ()
   "does this host layer write a 64-bit LDP/STP of the a57 model inline (REC-EMIT-A57-PAIR)?"
   nil)
 
-(defun rec-emit-a57-pair (at i insn step-addr store wb rn disp rt1 rt2 mpidr-off pstate-off tag-at pa-at guard-at)
-  (declare (type u64 at step-addr tag-at pa-at guard-at) (type u32 i insn disp mpidr-off pstate-off)
+(defun rec-emit-a57-pair (at i insn step-addr store wb rn disp rt1 rt2 tag-at pa-at meta-at)
+  (declare (type u64 at step-addr tag-at pa-at meta-at) (type u32 i insn disp)
            (type u8 store wb rn rt1 rt2)
-           (ignore at i insn step-addr store wb rn disp rt1 rt2 mpidr-off pstate-off tag-at pa-at guard-at))
+           (ignore at i insn step-addr store wb rn disp rt1 rt2 tag-at pa-at meta-at))
   nil)
 
 (declaim (notinline rec-link-guard-regs rec-emit-link-guard rec-load-may-be-inflight-p rec-self-loop-guest-ok-p rec-emit-end-pc-keep rec-emit-br-keep))

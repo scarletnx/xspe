@@ -101,7 +101,7 @@
 (defhost host-rec-a57-at ((table (simple-array u64 (1024)))) u64
   (declare (ignore table))
   0)
-(defhost host-rec-a57-guard-at ((guard (simple-array u64 (1)))) u64
+(defhost host-rec-a57-guard-at ((guard (simple-array u64 (4)))) u64
   (declare (ignore guard))
   0)
 
@@ -127,8 +127,6 @@
             (if emit
                 (progn
                   (rec-emit-a57-pair at i insn step-addr store wb rn disp rt1 rt2
-                                     (slot-offset isa.a64::a64 isa.a64::mpidr)
-                                     (slot-offset isa.a64::a64 isa.a64::pstate)
                                      (host-rec-a57-at (if (= store 1) isa.a64::*a64-dw-tag* isa.a64::*a64-dr-tag*))
                                      (host-rec-a57-at (if (= store 1) isa.a64::*a64-dw-pa* isa.a64::*a64-dr-pa*))
                                      (host-rec-a57-guard-at isa.a64::*a64-store-guard*))
@@ -155,7 +153,6 @@
           ((= store 1)
            (cond ((not (rec-emit-a57-store-p)) nil)
                  (emit (rec-emit-a57-store at i insn step-addr (ash 8 size) rn disp rm shift rt
-                                           (slot-offset isa.a64::a64 isa.a64::mpidr) (slot-offset isa.a64::a64 isa.a64::pstate)
                                            (host-rec-a57-at isa.a64::*a64-dw-tag*) (host-rec-a57-at isa.a64::*a64-dw-pa*)
                                            (host-rec-a57-guard-at isa.a64::*a64-store-guard*))
                        t)
@@ -167,8 +164,8 @@
                     t)))
           ((or (= sign 9) (= rt 31) (not (rec-emit-a57-load-p))) nil)
           (emit (rec-emit-a57-load at i insn step-addr (ash 8 size) sign rn disp rm shift rt
-                                   (slot-offset isa.a64::a64 isa.a64::mpidr) (slot-offset isa.a64::a64 isa.a64::pstate)
-                                   (host-rec-a57-at isa.a64::*a64-dr-tag*) (host-rec-a57-at isa.a64::*a64-dr-pa*))
+                                   (host-rec-a57-at isa.a64::*a64-dr-tag*) (host-rec-a57-at isa.a64::*a64-dr-pa*)
+                                   (host-rec-a57-guard-at isa.a64::*a64-store-guard*))
                 t)
           (t (rec-count rn)
              (unless (= rm 255) (rec-count rm))
@@ -310,7 +307,9 @@
               (if (= ctx 0) (rec-link-forget) (rec-link-after (logxor pc ctx) slot n))
               (setf (isa.a64::a64-unpriv cpu) 0 (isa.a64::a64-link-ctx cpu) ctx
                     (aref isa.a64::*a64-store-guard* 0)
-                    (logior isa.a64::*a64-excl-mask* isa.a64::*a64-watch-va* isa.a64::*a64-watch-pa*))
+                    (logior isa.a64::*a64-excl-mask* isa.a64::*a64-watch-va* isa.a64::*a64-watch-pa*)
+                    (aref isa.a64::*a64-store-guard* 1) (ash (isa.a64::a64-core-slot cpu) 6)
+                    (aref isa.a64::*a64-store-guard* 2) (logior (ash (isa.a64::a64-el cpu) 2) 1))
               ;; with no tag nothing links: the block alone
               (let* ((ran (host-code-run-chain-wide entry cpu (if (= ctx 0) n budget)))
                      (u (rec-sys-take-undone)))

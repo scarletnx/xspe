@@ -169,7 +169,7 @@
 (defconstant +a64-data-slots+ 64)
 (defconstant +a64-data-total+ 1024) ; 16 cores * 64 slots
 (declaim (type (simple-array (unsigned-byte 64) (1024)) *a64-fetch-tag* *a64-fetch-pa* *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa*)
-         (type (simple-array (unsigned-byte 64) (1)) *a64-store-guard*)
+         (type (simple-array (unsigned-byte 64) (4)) *a64-store-guard*)
          (type (simple-array (unsigned-byte 32) (16)) *a64-mmu-gen*)
          (type u32 *a64-excl-mask*))
 (defparameter *a64-fetch-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -178,8 +178,8 @@
 (defparameter *a64-dr-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *a64-dw-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *a64-dw-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *a64-store-guard* (make-array 1 :element-type '(unsigned-byte 64) :initial-element 0)
-  "nonzero when any core holds an exclusive monitor or a watchpoint is armed; inline stores fall back")
+(defparameter *a64-store-guard* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
+  "[0] store guard (excl|watch), [1] precomputed core-slot<<6, [2] precomputed (EL<<2)|1 for inline A57 mem")
 (defparameter *a64-mmu-gen* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 1)
   "per-core translation-regime generation bumped on TLBI/control/reset flushes (not TTBR0/1 switches)")
 ;; Bitmask of core slots (0..15) that currently have an armed local exclusive monitor (a64-excl-on = 1).
