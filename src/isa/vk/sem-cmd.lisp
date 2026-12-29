@@ -90,11 +90,22 @@
             (setf (aref (vkm-push-constants vk) dst)
                   (vka-get8 vk-mem (+ base i)))))))))
 
+(defvk vkCmdPushConstants2 (info)
+  "vkCmdPushConstants, its arguments in a structure"
+  (vk/cmd-push-constants vk (vk-in info :layout) (vk-in info :stage-flags) (vk-in info :offset) (vk-in info :size)
+                         (vk-in info :p-values)))
+
 (defvk vkCmdPushDescriptorSetWithTemplate (template layout set data)
   "push descriptors described by descriptor update TEMPLATE from DATA into SET"
   (:inputs "vkCreateDescriptorUpdateTemplate")
   (when (= set 0)
     (vk-apply-descriptor-template-push vk template data)))
+
+(defvk vkCmdPushDescriptorSetWithTemplate2 (info)
+  "vkCmdPushDescriptorSetWithTemplate, its arguments in a structure"
+  (:inputs "vkCreateDescriptorUpdateTemplate")
+  (vk/cmd-push-descriptor-set-with-template vk (vk-in info :descriptor-update-template) (vk-in info :layout)
+                                            (vk-in info :set) (vk-in info :p-data)))
 
 (defvk vkCmdBindDescriptorBuffersEXT (count binding-infos)
   "bind COUNT descriptor buffer base addresses and usages"

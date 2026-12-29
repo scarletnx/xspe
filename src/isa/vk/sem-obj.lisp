@@ -796,6 +796,11 @@
       (vka-put64 vk-mem (ldb (byte 32 0) (vka-off vk-mem pp-data)) ptr)))
   (vk-value VK_SUCCESS))
 
+(defvk vkMapMemory2 (device info pp-data)
+  "vkMapMemory, its arguments in a structure (no placed mapping: VK_EXT_map_memory_placed is not modelled)"
+  (:cost :other)
+  (vk/map-memory vk device (vk-in info :memory) (vk-in info :offset) (vk-in info :size) (vk-in info :flags) pp-data))
+
 (defvk vkUnmapMemory (device memory)
   "unmap a previously mapped VkDeviceMemory allocation"
   (:cost :other)
@@ -804,6 +809,12 @@
       (when (< idx 32)
         (setf (aref (vkm-mem-mapped vk) idx) 0
               (aref (vkm-mem-map-ptr vk) idx) 0)))))
+
+(defvk vkUnmapMemory2 (device info)
+  "vkUnmapMemory, its arguments in a structure; a reserved range (VK_MEMORY_UNMAP_RESERVE_BIT_EXT) is not modelled"
+  (:cost :other)
+  (vk/unmap-memory vk device (vk-in info :memory))
+  (vk-value VK_SUCCESS))
 
 (defvk vkFlushMappedMemoryRanges (device count ranges)
   "flush host writes across COUNT mapped memory ranges so they are visible to the device"

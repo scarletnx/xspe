@@ -735,6 +735,57 @@
   ;; what the queries hold is no memory access: their availability orders it
   (vkCmdCopyQueryPoolResults (pool first count dst offset stride flags) nil nil (vk-buffer dst) nil))
 
+;;; ---- host image copies -----------------------------------------------------------------------------
+;; The host's own copies and transitions ([VKSPEC], "Host Image Copies"): no queue runs them, so they act when
+;; called. The image's bytes are not modelled; its layout and the order of the accesses are.
+
+;; The host's own accesses are in program order: each of them sees the ones before (OWN, the host's places).
+(define-vk-order vk-host-reads (r layout)
+  "the CPU reads image resource R, which the caller says is in LAYOUT"
+  (sync-expect-layout r layout)
+  (sync-read r (sync-host-read) (vk-host)))
+
+(define-vk-order vk-host-writes (r layout)
+  "the CPU writes image resource R, which the caller says is in LAYOUT"
+  (sync-expect-layout r layout)
+  (sync-write r (sync-host-write) (vk-host)))
+
+(define-vk-order vk-host-moves (r old new)
+  "the CPU changes image resource R's layout from OLD (or UNDEFINED) to NEW"
+  (unless (= old (vk-value VK_IMAGE_LAYOUT_UNDEFINED)) (sync-expect-layout r old))
+  (set-reg layout r new)
+  (sync-write r (sync-host-write) (vk-host)))
+
+(defvk vkCopyMemoryToImage (device info)
+  "the host writes the destination image"
+  (:cost :other)
+  (vk-host-writes vk (vk-image-resource vk (vk-in info :dst-image) "vkCopyMemoryToImage") (vk-in info :dst-image-layout))
+  (vk-value VK_SUCCESS))
+
+(defvk vkCopyImageToMemory (device info)
+  "the host reads the source image"
+  (:cost :other)
+  (vk-host-reads vk (vk-image-resource vk (vk-in info :src-image) "vkCopyImageToMemory") (vk-in info :src-image-layout))
+  (vk-value VK_SUCCESS))
+
+(defvk vkCopyImageToImage (device info)
+  "the host reads the source image and writes the destination"
+  (:cost :other)
+  (vk-host-reads vk (vk-image-resource vk (vk-in info :src-image) "vkCopyImageToImage") (vk-in info :src-image-layout))
+  (vk-host-writes vk (vk-image-resource vk (vk-in info :dst-image) "vkCopyImageToImage") (vk-in info :dst-image-layout))
+  (vk-value VK_SUCCESS))
+
+(defvk vkTransitionImageLayout (device count transitions)
+  "each image's layout changed by the host"
+  (:cost :other)
+  (dotimes (i count)
+    (let ((e (vk-elt VkHostImageLayoutTransitionInfo transitions i)))
+      (vk-host-moves vk (vk-image-resource vk (vk-read vk-mem VkHostImageLayoutTransitionInfo e :image)
+                                           "vkTransitionImageLayout")
+                     (vk-read vk-mem VkHostImageLayoutTransitionInfo e :old-layout)
+                     (vk-read vk-mem VkHostImageLayoutTransitionInfo e :new-layout))))
+  (vk-value VK_SUCCESS))
+
 ;;; ---- a command buffer's program --------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

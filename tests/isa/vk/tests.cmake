@@ -97,6 +97,8 @@ xspe_eval_test(vk_etc2 ${XSPE_CORE} ${vk_dir}/etc2fmt.lisp ${XSPE_SPIRV} ${XSPE_
 # colour guest formats never plan onto depth/stencil hosts; R16_UNORM optional with colour repack fallback
 xspe_eval_test(vk_x16fmt ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${vk_dir}/x16fmt.lisp)
 # the graphics machine's registers and operations, and the commands that make each
+# the 1.4 commands that take a structure, and the host's image copies
+xspe_eval_test(vk_core14 ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/core14.lisp)
 xspe_eval_test(vk_ops ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/ops.lisp)
 
 # the emitter against the reference Vulkan (DEFVK semantics): state ->

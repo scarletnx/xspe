@@ -179,6 +179,13 @@
   (cmd-framebuffer 0 :type (unsigned-byte 64))
   (cmd-line-raster-mode 0 :type (unsigned-byte 32))
   (cmd-tess-origin 0 :type (unsigned-byte 32))
+  ;; dynamic rendering local read: color attachments' locations, and the input attachment indices
+  (cmd-color-location (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+                      :type (simple-array (unsigned-byte 32) (8)))
+  (cmd-color-input (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+                   :type (simple-array (unsigned-byte 32) (8)))
+  (cmd-depth-input 0 :type (unsigned-byte 32))
+  (cmd-stencil-input 0 :type (unsigned-byte 32))
   ;; push constants (256 bytes)
   (push-constants (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (256)))
