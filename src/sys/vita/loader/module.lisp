@@ -62,6 +62,8 @@
 ;; each module's program headers' load addresses (16 a module; 0: not loaded)
 (declaim (type (simple-array u32 (256)) *modseg-base*))
 (defparameter *modseg-base* (make-array 256 :element-type 'u32 :initial-element 0))
+(declaim (type (simple-array u32 (256)) *modseg-size*))
+(defparameter *modseg-size* (make-array 256 :element-type 'u32 :initial-element 0))
 
 (declaim (type u32 *mod-count* *exp-count* *load-hash*))
 (defparameter *mod-count* 0)
@@ -141,7 +143,8 @@
     (declare (type u32 n first lo hi) (type (signed-byte 32) r))
     (dotimes (i 16)
       (setf (aref *seg-base* i) 0 (aref *seg-loaded* i) 0 (aref *seg-vaddr* i) 0 (aref *seg-vsize* i) 0
-            (aref *modseg-base* (+ (* m 16) i)) 0))
+            (aref *modseg-base* (+ (* m 16) i)) 0
+            (aref *modseg-size* (+ (* m 16) i)) 0))
     (dotimes (i n)
       (let ((ph (img-phdr i)))
         (when (= (guest-ref elf32-phdr type ph) +pt-load+)
@@ -160,7 +163,8 @@
                      (guest-move dst src fs)
                      (guest-zero (+ dst fs) (- ms fs))
                      (setf (aref *seg-base* i) dst (aref *seg-loaded* i) 1 (aref *seg-vaddr* i) va
-                           (aref *seg-vsize* i) ms (aref *modseg-base* (+ (* m 16) i)) dst)
+                           (aref *seg-vsize* i) ms (aref *modseg-base* (+ (* m 16) i)) dst
+                           (aref *modseg-size* (+ (* m 16) i)) ms)
                      (setf (aref *mod-segs* m) (+ (aref *mod-segs* m) 1))
                      (setq lo (min lo dst) hi (max hi (+ dst ms))))))))))
     (setf (aref *mod-base* m) lo (aref *mod-end* m) hi)
