@@ -36,39 +36,51 @@ void CTIL_N(xraw_input)(const uint8_t *p, uint32_t len, int w, uint64_t ns)
 {
 	uint8_t t = p[0] & 0x7F;
 	if (t == 35) {
-		/* an XI2 raw event (winxraw.c sends only XI's GenericEvents here) */
+		/* an XI2 event (winxraw.c sends only XI's GenericEvents here) */
 		uint16_t ev = rd16(p + 8);
-		uint32_t detail = rd32(p + 16), flags = rd32(p + 24), mlen = rd16(p + 22);
-		if (!x11_focused())
-			return;
-		switch (ev) {
-		case 13:                                    /* XI_RawKeyPress */
-			if (!(flags & (1u << 16)))          /* XIKeyRepeat */
-				x11_key(detail, 1, ns);
-			return;
-		case 14:                                    /* XI_RawKeyRelease */
-			x11_key(detail, 0, ns);
-			return;
-		case 15:                                    /* XI_RawButtonPress */
-		case 16:                                    /* XI_RawButtonRelease */
-			x11_button(detail, ev == 15, ns);
-			return;
-		case 17: {                                  /* XI_RawMotion: the mask, then FP3232 a set valuator */
-			const uint8_t *m = p + 32, *v = p + 32 + 4 * mlen;
-			uint32_t bits = mlen ? rd32(m) : 0;
-			if (32 + 4 * mlen + 8u * (uint32_t)((bits & 1) + (bits >> 1 & 1)) > len)
-				return;
-			if (bits & 1) {
-				x11_rel_x += (int32_t)rd32(v);
-				v += 8;
+		uint32_t detail = rd32(p + 16);
+		if (ev == 18 || ev == 19 || ev == 20) {     /* XI_TouchBegin, XI_TouchUpdate, XI_TouchEnd [XI2PROTO] */
+			if (len >= 48 && (ev == 20 || x11_focused())) {
+				int32_t ex = (int32_t)rd32(p + 40) >> 16;
+				int32_t ey = (int32_t)rd32(p + 44) >> 16;
+				x11_touch_event(ev, detail, w, ex, ey, ns);
 			}
-			if (bits & 2)
-				x11_rel_y += (int32_t)rd32(v);
-			x11_stamp = ns;
 			return;
 		}
-		default:
+		if (!x11_focused())
 			return;
+		{
+			uint32_t flags = rd32(p + 24), mlen = rd16(p + 22);
+			switch (ev) {
+			case 13:                                    /* XI_RawKeyPress */
+				if (!(flags & (1u << 16)))          /* XIKeyRepeat */
+					x11_key(detail, 1, ns);
+				return;
+			case 14:                                    /* XI_RawKeyRelease */
+				x11_key(detail, 0, ns);
+				return;
+			case 15:                                    /* XI_RawButtonPress */
+			case 16:                                    /* XI_RawButtonRelease */
+				if (!(flags & (1u << 16)))          /* XIPointerEmulated: touch already handled via XI_Touch* */
+					x11_button(detail, ev == 15, ns);
+				return;
+			case 17: {                                  /* XI_RawMotion: the mask, then FP3232 a set valuator */
+				const uint8_t *m = p + 32, *v = p + 32 + 4 * mlen;
+				uint32_t bits = mlen ? rd32(m) : 0;
+				if (32 + 4 * mlen + 8u * (uint32_t)((bits & 1) + (bits >> 1 & 1)) > len)
+					return;
+				if (bits & 1) {
+					x11_rel_x += (int32_t)rd32(v);
+					v += 8;
+				}
+				if (bits & 2)
+					x11_rel_y += (int32_t)rd32(v);
+				x11_stamp = ns;
+				return;
+			}
+			default:
+				return;
+			}
 		}
 	}
 	/* a core event: the window's (it has the focus, or the pointer) */

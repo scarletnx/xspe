@@ -486,6 +486,8 @@ int CTIL_N(win_layout_ask)(const char *name);
 void CTIL_N(win_layout_set)(uint32_t kind, struct ctil_win_layout *out);
 /* the layout picked last (the native one before any) */
 const struct ctil_win_layout *CTIL_N(win_layout_now)(void);
+/* the machine's one picture lies at X, Y, W x H of the window's pixels (a presenter's show_rect), W 0: all over it */
+void CTIL_N(win_picture)(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 /* window W's pixel (X, Y) of its WW x WH as a place in the machine's picture, 0..65535 across it each way (the
  * description's host-pointer: the DS's touch screen is its lower half) -> 0, or -1 off every screen; the input back
  * ends' mouse as a touch panel */

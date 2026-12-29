@@ -615,6 +615,9 @@ void CTIL_N(host_mtlp_show_rect)(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 	P.rect_y = y;
 	P.rect_w = w;
 	P.rect_h = h;
+#ifdef PRESENT_WINDOW
+	CTIL_N(win_picture)(x, y, w, h);
+#endif
 }
 
 static uint32_t alloc_image_slot(void)

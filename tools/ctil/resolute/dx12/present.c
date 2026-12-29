@@ -2644,6 +2644,9 @@ void CTIL_N(host_dx12p_show_rect)(uint32_t x, uint32_t y, uint32_t w, uint32_t h
 	P.rect_y = y;
 	P.rect_w = w;
 	P.rect_h = h;
+#if DX12P_WINDOW
+	CTIL_N(win_picture)(x, y, w, h);
+#endif
 }
 
 /* ---- Images & textures ------------------------------------------------------------------------- */

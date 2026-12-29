@@ -234,10 +234,25 @@ void CTIL_N(win_place)(uint32_t w, uint32_t width, uint32_t height, int32_t *x, 
 }
 #endif
 
+#if CTIL_SCREENS <= 1
+static uint32_t picture_at, picture_size;       /* x | y << 16, w | h << 16; size 0: the whole window */
+#endif
+
+void CTIL_N(win_picture)(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+{
+#if CTIL_SCREENS <= 1
+	CTIL_N(win_store32)(&picture_at, (x & 0xFFFF) | (y & 0xFFFF) << 16);
+	CTIL_N(win_store32)(&picture_size, (w & 0xFFFF) | (h & 0xFFFF) << 16);
+#else
+	(void)x, (void)y, (void)w, (void)h;
+#endif
+}
+
 /* window W's pixel (X, Y), its size WW x WH, as a place in the machine's picture: 0..65535 across it each way (the
    description's host-pointer) -> 0, or -1 off every screen. The screens as the presenters show them: the window's
    arrangement (screen W alone with the multiplexer, the layout without it) at the largest whole scale the window
-   takes, else the largest fraction, centred (vulkan/present.c show_screens) */
+   takes, else the largest fraction, centred (vulkan/present.c show_screens). A machine of one screen: the picture's
+   place that the presenter gave (win_picture), -1 on the bars beside it */
 int CTIL_N(win_point)(uint32_t w, uint32_t x, uint32_t y, uint32_t ww, uint32_t wh, uint32_t *nx, uint32_t *ny)
 {
 	if (ww == 0 || wh == 0 || x >= ww || y >= wh)
@@ -287,10 +302,18 @@ int CTIL_N(win_point)(uint32_t w, uint32_t x, uint32_t y, uint32_t ww, uint32_t 
 		return -1;
 	}
 #else
-	(void)w;
-	*nx = (uint32_t)((uint64_t)x * 65535 / (ww - (ww > 1)));
-	*ny = (uint32_t)((uint64_t)y * 65535 / (wh - (wh > 1)));
-	return 0;
+	{
+		uint32_t at = CTIL_N(win_load32)(&picture_at), size = CTIL_N(win_load32)(&picture_size);
+		uint32_t x0 = at & 0xFFFF, y0 = at >> 16, pw = size & 0xFFFF, ph = size >> 16;
+		(void)w;
+		if (pw == 0 || ph == 0 || x0 + pw > ww || y0 + ph > wh)
+			x0 = y0 = 0, pw = ww, ph = wh;
+		if (x < x0 || x >= x0 + pw || y < y0 || y >= y0 + ph)
+			return -1;
+		*nx = (uint32_t)((uint64_t)(x - x0) * 65535 / (pw - (pw > 1)));
+		*ny = (uint32_t)((uint64_t)(y - y0) * 65535 / (ph - (ph > 1)));
+		return 0;
+	}
 #endif
 }
 

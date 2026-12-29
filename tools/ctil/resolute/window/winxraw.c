@@ -561,8 +561,11 @@ static void xr_on_event(const uint8_t *p, uint32_t len)
 		}
 #endif
 #if defined(CTIL_XRAW_INPUT) && XRAW_CAN(XI)
-		if (XRAW_HAS(XI) && p[1] == XRAW_MAJOR(XI))
-			CTIL_N(xraw_input)(p, len, -1, ns);
+		if (XRAW_HAS(XI) && p[1] == XRAW_MAJOR(XI)) {
+			uint16_t ev = get16(p + 8);
+			int win_idx = (ev >= 18 && ev <= 20 && len >= 28) ? index_of(get32(p + 24)) : -1;
+			CTIL_N(xraw_input)(p, len, win_idx, ns);
+		}
 #endif
 		return;
 	default:
@@ -694,6 +697,15 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		put16(p + 14, 1);
 		put32(p + 16, (1u << 13) | (1u << 14) | (1u << 15) | (1u << 16) | (1u << 17));
 		CTIL_N(xraw_xi2) = 1;
+	}
+	if (XRAW_HAS(XI) && XRAW_VER(XI, 2, 2)) {
+		/* XI 2.2 touch events on each window: TouchBegin(18), TouchUpdate(19), TouchEnd(20) [XI2PROTO] */
+		p = xr_req(XRAW_MAJOR(XI), 46, 20);
+		put32(p + 4, window[i]);
+		put16(p + 8, 1);
+		put16(p + 12, 1);                               /* XIAllMasterDevices */
+		put16(p + 14, 1);
+		put32(p + 16, (1u << 18) | (1u << 19) | (1u << 20));
 	}
 #endif
 #if defined(CTIL_XRAW_XI2_ONLY)

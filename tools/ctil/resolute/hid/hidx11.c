@@ -15,7 +15,7 @@
  */
 #include "hid.h"
 #include "hidevdev.h"
-#include "../window/window.h"
+#include "touchwin.h"
 
 #ifdef CTIL_EVDEV_PADS_ONLY
 void CTIL_N(evdev_pad_pump)(void);
@@ -39,6 +39,7 @@ static int x11_held;                     /* a key is down in x11_keys */
 static int32_t x11_px, x11_py;
 static uint32_t x11_pw;
 static uint32_t x11_buttons;
+static struct ctil_touch_state x11_touch;
 /* XI2's raw motion, summed (the device's own units, for a captured cursor) */
 static int64_t x11_rel_x __attribute__((unused)), x11_rel_y __attribute__((unused));
 
@@ -79,8 +80,28 @@ static void x11_button(uint32_t b, int down, uint64_t ns)
 {
 	if (b < 1 || b > 3)
 		return;
+	/* Avoid double input when a touch sequence is active on button 1 */
+	if (b == 1 && down && ctil_touch_any(&x11_touch))
+		return;
 	x11_stamp = ns;
-	x11_buttons = down ? x11_buttons | 1u << (b - 1) : x11_buttons & ~(1u << (b - 1));
+	ctil_mouse_btn(&x11_touch, &x11_buttons, 1u << (b - 1), down);
+}
+
+/* XI 2.2 touch event (18 TouchBegin, 19 TouchUpdate, 20 TouchEnd) on window W at window-relative (EX, EY) */
+static void x11_touch_event(uint16_t ev, uint32_t tid, int w, int32_t ex, int32_t ey, uint64_t ns)
+{
+	uint32_t k = (w >= 0 && w < CTIL_WIN_N) ? (uint32_t)w : (x11_pw < CTIL_WIN_N ? x11_pw : 0);
+	x11_stamp = ns;
+	if (ev == 18) {
+		/* Clear any pointer-emulated button 1 that raced ahead of TouchBegin */
+		x11_buttons &= ~1u;
+		x11_touch.btn_latched &= ~1u;
+		ctil_touch_down(&x11_touch, tid, k, ex, ey);
+	} else if (ev == 19) {
+		ctil_touch_move(&x11_touch, tid, k, ex, ey);
+	} else if (ev == 20) {
+		ctil_touch_up(&x11_touch, tid);
+	}
 }
 
 void CTIL_N(hidb_pump)(void)
@@ -95,6 +116,7 @@ void CTIL_N(hidb_pump)(void)
 				x11_usage(u, 0, ns);
 		x11_held = 0;
 		x11_buttons = 0;
+		ctil_touch_clear(&x11_touch);
 	}
 #ifdef CTIL_EVDEV_PADS_ONLY
 	CTIL_N(evdev_pad_pump)();
@@ -141,19 +163,11 @@ int CTIL_N(hidb_key_event)(uint32_t *event)
 	return 0;
 }
 
-/* the pointer as touch panel PANEL: its left button (0) or right (1) held over a window -> 0 with X and Y its
-   place in the machine's picture, 0..65535 across it from the top left (window.c win_point: the screen under the
-   pointer, in whichever window the multiplexer or the layout put it) */
+/* the pointer or XI 2.2 touch finger as touch panel PANEL (0 front / finger 0, 1 rear / right click,
+   2..4 simultaneous multi-touch fingers 1..3) -> 0 with X and Y in 0..65535 across the picture (window.c win_point) */
 int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 {
-	uint32_t k = x11_pw < CTIL_WIN_N ? x11_pw : 0;
-	uint32_t p = CTIL_N(win_load32)(&CTIL_N(win).pixels[k]), w = p & 0xFFFF, h = p >> 16;
-	int32_t px = x11_px, py = x11_py;
-	if (panel > 1 || !(x11_buttons & (panel ? 4u : 1u)) || !w || !h)
-		return -1;
-	px = px < 0 ? 0 : px >= (int32_t)w ? (int32_t)w - 1 : px;
-	py = py < 0 ? 0 : py >= (int32_t)h ? (int32_t)h - 1 : py;
-	return CTIL_N(win_point)(k, (uint32_t)px, (uint32_t)py, w, h, x, y);
+	return ctil_touch_pointer(&x11_touch, panel, x11_buttons, x11_pw, x11_px, x11_py, x, y);
 }
 
 uint64_t CTIL_N(hidb_now)(void)

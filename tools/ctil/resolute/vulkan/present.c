@@ -4108,6 +4108,9 @@ void CTIL_N(host_vkp_show_rect)(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 	P.show_y = y;
 	P.show_w = w;
 	P.show_h = h;
+#ifdef PRESENT_WINDOW
+	CTIL_N(win_picture)(x, y, w, h);
+#endif
 }
 
 void CTIL_N(host_vkp_set_flip_v)(uint32_t flip)

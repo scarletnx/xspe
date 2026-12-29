@@ -102,6 +102,9 @@
 /* the input back end's (hidxcb.c): a device event at NS; XI's major opcode, 0 without XI2 */
 void CTIL_N(xcb_input_event)(const xcb_generic_event_t *e, uint64_t ns);
 extern uint8_t CTIL_N(xcb_xi_opcode);
+#ifdef CTIL_XCB_XI2
+static int xcb_xi_has_touch;
+#endif
 #endif
 
 enum { A_PROTOCOLS, A_DELETE, A_STATE, A_FULLSCREEN, A_HIDDEN, A_MAX_HORZ, A_MAX_VERT, A_NAME, A_UTF8, A_CHECK,
@@ -279,7 +282,7 @@ static int connect_once(void)
 	has_present = ext && ext->present;
 #endif
 #if defined(CTIL_XCB_INPUT) && defined(CTIL_XCB_XI2)
-	/* XI2's raw events on the root: the version announced (its reply not waited for), then the selection */
+	/* XI2's raw events on the root: query version 2.2 so XI 2.2 touch is enabled only when supported */
 	ext = xcb_get_extension_data(conn, &xcb_input_id);
 	if (ext && ext->present) {
 		struct {
@@ -289,7 +292,12 @@ static int connect_once(void)
 			XCB_INPUT_XI_EVENT_MASK_RAW_KEY_PRESS | XCB_INPUT_XI_EVENT_MASK_RAW_KEY_RELEASE |
 			XCB_INPUT_XI_EVENT_MASK_RAW_BUTTON_PRESS | XCB_INPUT_XI_EVENT_MASK_RAW_BUTTON_RELEASE |
 			XCB_INPUT_XI_EVENT_MASK_RAW_MOTION };
-		xcb_discard_reply(conn, xcb_input_xi_query_version(conn, 2, 2).sequence);
+		xcb_input_xi_query_version_reply_t *vr = xcb_input_xi_query_version_reply(
+			conn, xcb_input_xi_query_version(conn, 2, 2), NULL);
+		if (vr) {
+			xcb_xi_has_touch = (vr->major_version > 2 || (vr->major_version == 2 && vr->minor_version >= 2));
+			free(vr);
+		}
 		xcb_input_xi_select_events(conn, screen->root, 1, &m.head);
 		CTIL_N(xcb_xi_opcode) = ext->major_opcode;
 	}
@@ -696,6 +704,17 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	xcb_create_window(conn, XCB_COPY_FROM_PARENT, window[i], screen->root, (int16_t)wx, (int16_t)wy,
 			  (uint16_t)width, (uint16_t)height,
 			  0, XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual, mask, v);
+#if defined(CTIL_XCB_INPUT) && defined(CTIL_XCB_XI2)
+	if (CTIL_N(xcb_xi_opcode) && xcb_xi_has_touch) {
+		struct {
+			xcb_input_event_mask_t head;
+			uint32_t mask;
+		} tm = { { XCB_INPUT_DEVICE_ALL_MASTER, 1 },
+			XCB_INPUT_XI_EVENT_MASK_TOUCH_BEGIN | XCB_INPUT_XI_EVENT_MASK_TOUCH_UPDATE |
+			XCB_INPUT_XI_EVENT_MASK_TOUCH_END };
+		xcb_input_xi_select_events(conn, window[i], 1, &tm.head);
+	}
+#endif
 	windowed_geom[i][0] = width;
 	windowed_geom[i][1] = height;
 	if (atom[A_PROTOCOLS] && atom[A_DELETE])

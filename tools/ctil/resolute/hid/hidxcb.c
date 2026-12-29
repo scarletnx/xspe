@@ -30,17 +30,37 @@ void CTIL_N(xcb_input_event)(const xcb_generic_event_t *e, uint64_t ns)
 	uint16_t ev;
 	uint32_t detail, flags;
 	if (t == XCB_GE_GENERIC) {
-		/* xcb_input_raw_key_press_event_t and the others: the same head as the wire's [XI2PROTO] */
-		if (!CTIL_N(xcb_xi_opcode) || p[1] != CTIL_N(xcb_xi_opcode) || !x11_focused())
+		/* xcb_input_raw_key_press_event_t and XIDeviceEvent (XI_Touch*): the same head as the wire's [XI2PROTO] */
+		if (!CTIL_N(xcb_xi_opcode) || p[1] != CTIL_N(xcb_xi_opcode))
 			return;
 		memcpy(&ev, p + 8, 2);
 		memcpy(&detail, p + 16, 4);
+		if (ev == 18 || ev == 19 || ev == 20) {
+			if (ev == 20 || x11_focused()) {
+				uint32_t ewin = 0, k;
+				int32_t ex = 0, ey = 0;
+				int w = -1;
+				memcpy(&ewin, p + 24, 4);
+				/* event_x and event_y: xcb puts its full_sequence after the wire's first 32 bytes */
+				memcpy(&ex, p + 44, 4);
+				memcpy(&ey, p + 48, 4);
+				for (k = 0; k < CTIL_WIN_N; k++)
+					if ((xcb_window_t)(uintptr_t)CTIL_N(win_native)(k, CTIL_WIN_NATIVE_XCB_WINDOW) == ewin) {
+						w = (int)k;
+						break;
+					}
+				x11_touch_event(ev, detail, w, ex >> 16, ey >> 16, ns);
+			}
+			return;
+		}
+		if (!x11_focused())
+			return;
 		memcpy(&flags, p + 24, 4);
 		if (ev == 13 && !(flags & (1u << 16)))
 			x11_key(detail, 1, ns);
 		else if (ev == 14)
 			x11_key(detail, 0, ns);
-		else if (ev == 15 || ev == 16)
+		else if ((ev == 15 || ev == 16) && !(flags & (1u << 16)))
 			x11_button(detail, ev == 15, ns);
 		return;
 	}
