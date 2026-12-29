@@ -191,6 +191,13 @@
     (draw-quad 0 4 0.5 0.0 0.0 1.0 1.0)
     (check-picture "the RSX's batch between two of the processor's" '(#xFFFF0000 #xFF00FF00 #xFFFF0000 #xFF00FF00))
 
+    ;; 6. The option's own value: a wrong one is said as it was given, and refuses no program
+    (dolist (given '("x" "0" "12x" "1234567" "" "3" "999999"))
+      (setf (gethash "RSX_REFUSE_PROGRAM" core::*ref-host-settings*) given *rsxr-refuse-nth* 0)
+      (rsxr-read-refuse-nth)
+      (format t "refuse-program '~A': ~D~%" given *rsxr-refuse-nth*))
+    (remhash "RSX_REFUSE_PROGRAM" core::*ref-host-settings*)
+
     (present-sw-gpu-summary)
     (when (or (/= *bad* 0) (/= *rsxr-draws* 8) (/= *rsxr-clears* 3)
               (/= *rsxr-fp-compiled* 2) (= *rsxr-fp-hits* 0)

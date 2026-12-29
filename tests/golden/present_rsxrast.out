@@ -8,6 +8,17 @@ present: rsx: fragment program refused, for the reason below: CPU tiles draw it
 present: rsx: a fragment program refused: asked for (--rsx-refuse-program)
 ok    third program refused on purpose: FF0000FF FF00FFFF FF0000FF FF00FFFF
 ok    the RSX's batch between two of the processor's: FFFF0000 FF00FF00 FFFF0000 FF00FF00
+present: rsx: --rsx-refuse-program takes a number from 1 to 999999, and was given 'x'; none is refused
+refuse-program 'x': 0
+present: rsx: --rsx-refuse-program takes a number from 1 to 999999, and was given '0'; none is refused
+refuse-program '0': 0
+present: rsx: --rsx-refuse-program takes a number from 1 to 999999, and was given '12x'; none is refused
+refuse-program '12x': 0
+present: rsx: --rsx-refuse-program takes a number from 1 to 999999, and was given '1234567'; none is refused
+refuse-program '1234567': 0
+refuse-program '': 0
+refuse-program '3': 3
+refuse-program '999999': 999999
 present: rsx (reference): draws=8 clears=3 submits=5 fp=2 fp-hits=7 tex=1 tex-hits=1 readbacks=5 readback-bytes=1280
 present: rsx refused[4]=1
 present: rsx refused[7]=2
