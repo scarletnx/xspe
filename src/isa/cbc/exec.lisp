@@ -19,7 +19,7 @@
 (defun cbc-fetch (addr)
   "the instruction word at ADDR: 64 bits, little-endian"
   (declare (type (unsigned-byte 64) addr))
-  (cbc-load 64 addr))
+  (cbc-load-le 64 addr))
 
 (defun cbc-step-word (cpu insn)
   "one step at pc of INSN, the word there as the caller read it (tools/cbcaot reads its own copy of the code)"

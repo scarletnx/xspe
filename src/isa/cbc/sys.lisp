@@ -8,7 +8,9 @@
 ;;;; EACCES 13, EFAULT 14, EEXIST 17, EINVAL 22, ENOSYS 38...). Each host's resolute
 ;;;; answers it (HOST-CBC-SYS: tools/ctil/resolute/<host>), turning the
 ;;;; numbers into its own; a host that needs more (DOS) does so in its
-;;;; resolute, never in the bitcode or a pair. Pointers are guest addresses.
+;;;; resolute, never in the bitcode or a pair. Pointers are guest addresses. A
+;;;; call's memory records are little-endian: an image of a big-endian target
+;;;; gets -ENOSYS for a call that has one (CBC-SYS-RECORDS-GUARD).
 ;;;;
 ;;;;   0 exit (status)              the program ends: r0 the status, :breakpoint
 ;;;;   1 read (fd buf n)            -> bytes read
@@ -295,6 +297,21 @@
          (host-write-string (format nil "cbc sys ~D: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS~%" k))
          (- +sys-enosys+))))
 
+;; A big-endian image's memory records: every host writes and reads the records of these calls in its own,
+;; little-endian, layout, and nothing converts them. A build for such an image (:cbc-be) refuses the calls,
+;; -ENOSYS, each time. The other calls pass registers and byte strings only
+(defmacro cbc-sys-records-guard (k &body call)
+  (if (member :cbc-be (core::build-features))
+      `(if (member ,k '(8 15 16 21 26 27 29 35 36 44 51 52 54 55 58 61 65 67 68 69 70 71 72 73 74 76 77 78 79
+                        80 83 84))
+           (progn (host-write-string "cbc sys ")
+                  (host-write-udec ,k)
+                  (host-write-string ": not converted for a big-endian image, whose memory records it reads or writes: -ENOSYS")
+                  (host-newline)
+                  (- +sys-enosys+))
+           (progn ,@call))
+      `(progn ,@call)))
+
 ;; every effect of a call, declared: the call may read and write any of the bitcode's memory and reads its
 ;; registers r0 to r5; its result is r0; it ends the block
 (defcall cbc-sys (cpu cbc) ((k u32)) u64
@@ -305,9 +322,10 @@
    :flags nil
    :end-block t
    :doc "System call K of the bitcode (src/isa/cbc/sys.lisp), answered by the host's resolute")
-  (wrap 64 (host-cbc-sys k (if (= k +sys-arg+) (cbc-arg-index (aref (cbc-r cpu) 0)) (aref (cbc-r cpu) 0))
-                         (aref (cbc-r cpu) 1) (aref (cbc-r cpu) 2)
-                         (aref (cbc-r cpu) 3) (aref (cbc-r cpu) 4) (aref (cbc-r cpu) 5))))
+  (wrap 64 (cbc-sys-records-guard k
+             (host-cbc-sys k (if (= k +sys-arg+) (cbc-arg-index (aref (cbc-r cpu) 0)) (aref (cbc-r cpu) 0))
+                           (aref (cbc-r cpu) 1) (aref (cbc-r cpu) 2)
+                           (aref (cbc-r cpu) 3) (aref (cbc-r cpu) 4) (aref (cbc-r cpu) 5)))))
 
 (defcbc sys #x36 :i (:asm "sys" (simm imm)) (:doc "System call K: r0 to r5 its arguments, r0 its result")
   (if (= (sext 32 imm) +sys-exit+)

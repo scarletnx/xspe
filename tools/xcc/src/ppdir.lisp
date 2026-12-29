@@ -17,6 +17,29 @@
         (declare (type (signed-byte 32) h))
         (if (< h 0) 0 (progn (lib::host-file-close h) 1)))))
 
+(defun pp-has-cxx-builtin-p (sym)
+  "true when SYM names a type trait or a built-in that the C++ front end's checker decides (../cxx/); a trait that
+   it only approximates is not here, so a library uses its own"
+  (declare (type (unsigned-byte 32) sym))
+  (macrolet ((one-of (&rest names) `(or ,@(loop for n in names collect `(name-is sym ,n)))))
+    (one-of "__reference_constructs_from_temporary" "__reference_converts_from_temporary"
+            "__add_const" "__add_cv" "__add_lvalue_reference" "__add_pointer" "__add_rvalue_reference"
+            "__add_volatile" "__array_rank" "__builtin_addressof" "__builtin_bit_cast"
+            "__builtin_constant_p" "__builtin_is_constant_evaluated" "__builtin_is_virtual_base_of"
+            "__builtin_launder" "__decay" "__has_unique_object_representations" "__has_virtual_destructor"
+            "__is_abstract" "__is_aggregate" "__is_array" "__is_base_of" "__is_bounded_array" "__is_class"
+            "__is_compound" "__is_const" "__is_constructible" "__is_convertible" "__is_convertible_to"
+            "__is_empty" "__is_enum" "__is_final" "__is_floating_point" "__is_function" "__is_fundamental"
+            "__is_integral" "__is_literal_type" "__is_lvalue_reference" "__is_member_function_pointer"
+            "__is_member_object_pointer" "__is_member_pointer" "__is_nothrow_constructible"
+            "__is_nothrow_convertible" "__is_object" "__is_pod" "__is_pointer" "__is_polymorphic"
+            "__is_reference" "__is_replaceable" "__is_rvalue_reference" "__is_same" "__is_same_as"
+            "__is_scalar" "__is_scoped_enum" "__is_standard_layout" "__is_trivial" "__is_trivially_copyable"
+            "__is_trivially_relocatable" "__is_unbounded_array" "__is_union" "__is_void" "__is_volatile"
+            "__make_integer_seq" "__make_signed" "__make_unsigned" "__remove_all_extents" "__remove_const"
+            "__remove_cv" "__remove_cvref" "__remove_extent" "__remove_pointer" "__remove_reference"
+            "__remove_restrict" "__remove_volatile" "__type_pack_element" "__underlying_type")))
+
 (defun pp-has-builtin-p (sym)
   "1 when SYM names a compiler built-in xcc provides on the active target, else 0"
   (declare (type (unsigned-byte 32) sym))
@@ -55,7 +78,7 @@
                       (and (/= (pp x86-p) 0)
                            (or ,@(loop for s in '("pause" "sfence" "lfence" "mfence")
                                        collect `(name-is sym ,(concatenate 'string "__builtin_ia32_" s)))))))))
-    (if (has-any) 1 0)))
+    (if (or (has-any) (and (= (pp cxx) 1) (pp-has-cxx-builtin-p sym))) 1 0)))
 
 (defun pp-probe-dirs (p ns nl quote-p start-dir)
   "1 when NAME (NL bytes at NS of scratch) exists in incdirs from START-DIR on, else 0"
@@ -103,11 +126,47 @@
     (setf (tx nscr) mark)
     found))
 
+(defun pp-attribute-value (sym)
+  "what __has_attribute or __has_cpp_attribute gives for the attribute SYM: 0 unless the language's front end
+   keeps its meaning, or it is a hint a compiler may leave unread; a standard C++ attribute gives the date of
+   [N4950]'s table ([cpp.cond])"
+  (declare (type (unsigned-byte 32) sym))
+  (let ((n (name-len sym)) (from 0) (cxx (pp cxx)))
+    (declare (type (unsigned-byte 32) n from cxx))
+    (when (and (> n 4) (= (name-byte sym 0) 95) (= (name-byte sym 1) 95)
+               (= (name-byte sym (- n 1)) 95) (= (name-byte sym (- n 2)) 95))
+      (setq from 2 n (- n 4)))
+    (macrolet ((nis (w) `(and (= n ,(length w))
+                              ,@(loop for c across w for k from 0
+                                      collect `(= (name-byte sym (+ from ,k)) ,(char-code c))))))
+      (cond
+        ;; kept by both front ends
+        ((or (nis "aligned") (nis "vector_size")) 1)
+        ((= cxx 1)
+         (cond ((nis "no_unique_address") 201803)
+               ((or (nis "likely") (nis "unlikely")) 201803)
+               ((nis "nodiscard") 201907)
+               ((or (nis "maybe_unused") (nis "fallthrough")) 201603)
+               ((nis "deprecated") 201309)
+               ((nis "noreturn") 200809)
+               ((or (nis "abi_tag") (nis "unused") (nis "always_inline") (nis "noinline") (nis "cold")
+                    (nis "hot") (nis "pure") (nis "const") (nis "warn_unused_result"))
+                1)
+               (t 0)))
+        ((or (nis "packed") (nis "cleanup") (nis "constructor") (nis "noreturn") (nis "weak")
+             (nis "used") (nis "unused") (nis "always_inline") (nis "noinline") (nis "deprecated")
+             (nis "fallthrough") (nis "nodiscard") (nis "maybe_unused") (nis "cold") (nis "hot")
+             (nis "pure") (nis "const") (nis "warn_unused_result"))
+         1)
+        (t 0)))))
+
 (defun pp-is-defined-p (sym)
   "1 when SYM is a defined macro or a built-in preprocessor operator"
   (declare (type (unsigned-byte 32) sym))
   (if (or (/= (mac-find sym) 0)
           (= sym (pp s-has-builtin))
+          (= sym (pp s-has-attribute))
+          (= sym (pp s-has-cpp-attribute))
           (= sym (pp s-has-include))
           (= sym (pp s-has-include-next)))
       1 0))
@@ -175,6 +234,36 @@
                                (let ((one (tk-new +reg-b+)))
                                  (declare (type (unsigned-byte 32) one))
                                  (if (= res 1) (synth-lit one at "1") (synth-lit one at "0")))))
+                           (tk-push +reg-b+ t1))))
+                    ((and (= (tk kind t1) +ck-id+)
+                          (or (= (tk sym t1) (pp s-has-attribute)) (= (tk sym t1) (pp s-has-cpp-attribute))))
+                     (let ((q (rd-peek rb)))
+                       (declare (type (unsigned-byte 32) q))
+                       (if (and (/= q #xFFFFFFFF) (= (tk sym q) (pp s-lp)))
+                           ;; NAME or SCOPE::NAME; of the scopes only gnu's are ours
+                           (let ((name 0) (scope 0) (ids 0) (closed 0))
+                             (declare (type (unsigned-byte 32) name scope ids) (type (unsigned-byte 8) closed))
+                             (rd-next)
+                             (loop while (= closed 0)
+                                   do (let ((a (rd-peek rb)))
+                                        (declare (type (unsigned-byte 32) a))
+                                        (cond ((= a #xFFFFFFFF) (setq closed 2))
+                                              (t (rd-next)
+                                                 (cond ((= (tk sym a) (pp s-rp)) (setq closed 1))
+                                                       ((= (tk kind a) +ck-id+)
+                                                        (setq scope name name (tk sym a) ids (+ ids 1))))))))
+                             (if (= closed 2)
+                                 (progn (pp-error at "#if: __has_attribute needs ')'") (setq more 0))
+                                 (let ((v (if (or (= ids 1)
+                                                  (and (= ids 2) (or (= scope (lit-sym "gnu"))
+                                                                     (= scope (lit-sym "__gnu__")))))
+                                              (pp-attribute-value name)
+                                              0))
+                                       (one (tk-new +reg-b+)) (s (tx nscr)))
+                                   (declare (type (unsigned-byte 32) v one s))
+                                   (scr-dec v)
+                                   (synth one at s (- (tx nscr) s))
+                                   (setf (tx nscr) s))))
                            (tk-push +reg-b+ t1))))
                     ((and (= (tk kind t1) +ck-id+)
                           (or (= (tk sym t1) (pp s-has-include)) (= (tk sym t1) (pp s-has-include-next))))
@@ -383,10 +472,18 @@
          (let ((ex (tk btop)))
            (declare (type (unsigned-byte 32) ex))
            (expand-into bmark n)
-           (if (and (= (- (tk btop) ex) 1) (= (tk kind ex) +ck-str+))
-               (do-include ex 1 at next-p)
-               (pp-error at "#include " (:name (tk sym start))
-                         ": the macro gives no \"file\" (xcc takes no <header> from a macro)")))
+           (let ((cnt (- (tk btop) ex)) (lt (lit-sym "<")) (gt (lit-sym ">")))
+             (declare (type (unsigned-byte 32) cnt lt gt))
+             (cond
+               ((and (= cnt 1) (= (tk kind ex) +ck-str+)) (do-include ex 1 at next-p))
+               ((and (> cnt 2) (= (tk sym ex) lt) (= (tk sym (- (tk btop) 1)) gt))
+                ;; <header>: the spellings between the two, joined ([cpp.include]: implementation-defined)
+                (let ((ns (tx nscr)))
+                  (declare (type (unsigned-byte 32) ns))
+                  (dotimes (k (- cnt 2)) (scr-name (tk sym (+ ex 1 k))))
+                  (include-system at ns (- (tx nscr) ns) next-p)))
+               (t (pp-error at "#include " (:name (tk sym start))
+                            ": the macro gives no \"file\" and no <header>")))))
          (setf (tk btop) bmark)))
       (t (pp-error at "#include: a \"file\" or <header>")))
     (setf (tx nscr) mark)))
@@ -636,6 +733,15 @@
                 (pp lmh-has h) (pp lm-has fi) (pp nlmh) (+ h 1)))))
     (setf (tk btop) bmark)))
 
+(defun mac-add-param (m sym at)
+  "SYM is the next parameter of the function-like macro M, whose names end the pool"
+  (declare (type (unsigned-byte 32) m sym at))
+  (let ((np (pp mac-nparam m)))
+    (declare (type (unsigned-byte 32) np))
+    (cond ((>= np +mparams+) (pp-error at "a macro of more than 255 parameters"))
+          ((>= (pp npm) +params-cap+) (xcc-full +full-macros+))
+          (t (setf (pp mac-param (pp npm)) sym (pp mac-nparam m) (+ np 1) (pp npm) (+ (pp npm) 1))))))
+
 (defun do-define (start n at)
   "#define of the N tokens from START (pp.c's do_define)"
   (declare (type (unsigned-byte 32) start n at))
@@ -644,17 +750,16 @@
       (let ((m (mac-new (tk sym start))) (i 1))
         (declare (type (unsigned-byte 32) m i))
         (when (and (> n 1) (= (tk sym (+ start 1)) (pp s-lp)) (= (logand (tk fl (+ start 1)) +ctf-space+) 0))
-          (setf (pp mac-fn m) 1)
+          (setf (pp mac-fn m) 1 (pp mac-pstart m) (pp npm))
           (setq i 2)
           (loop while (and (< i n) (/= (tk sym (+ start i)) (pp s-rp)))
                 do (let ((np (pp mac-nparam m)))
                      (declare (type (unsigned-byte 32) np))
                      (cond ((= (tk sym (+ start i)) (pp s-ellipsis))
                             (setf (pp mac-variadic m) 1)
-                            (when (< np 32)
-                              (setf (pp mac-param (+ (* m 32) np)) (pp s-va) (pp mac-nparam m) (+ np 1))))
-                           ((and (= (tk kind (+ start i)) +ck-id+) (< np 32))
-                            (setf (pp mac-param (+ (* m 32) np)) (tk sym (+ start i)) (pp mac-nparam m) (+ np 1))
+                            (mac-add-param m (pp s-va) at))
+                           ((= (tk kind (+ start i)) +ck-id+)
+                            (mac-add-param m (tk sym (+ start i)) at)
                             ;; GNU "name...": NAME is the variable arguments' own name, no parameter before
                             ;; __VA_ARGS__ ([GCC16-MANUAL], "Variadic Macros")
                             (when (and (< (+ i 1) n) (= (tk sym (+ start i 1)) (pp s-ellipsis)))
@@ -773,9 +878,7 @@
                 (declare (type (unsigned-byte 32) mi))
                 (setf (pp msav-had s) 1 (pp msav-fn s) (pp mac-fn mi) (pp msav-variadic s) (pp mac-variadic mi)
                       (pp msav-nparam s) (pp mac-nparam mi) (pp msav-body s) (pp mac-body mi)
-                      (pp msav-nbody s) (pp mac-nbody mi))
-                (dotimes (k (pp mac-nparam mi))
-                  (setf (pp msav-param (+ (* s 32) k)) (pp mac-param (+ (* mi 32) k))))))))))
+                      (pp msav-nbody s) (pp mac-nbody mi) (pp msav-pstart s) (pp mac-pstart mi))))))))
 
 (defun do-pragma-pop-macro (tok)
   "#pragma pop_macro(\"NAME\"): restore macro NAME's most recently pushed definition"
@@ -797,9 +900,7 @@
                      (declare (type (unsigned-byte 32) mi))
                      (setf (pp mac-fn mi) (pp msav-fn j) (pp mac-variadic mi) (pp msav-variadic j)
                            (pp mac-nparam mi) (pp msav-nparam j) (pp mac-body mi) (pp msav-body j)
-                           (pp mac-nbody mi) (pp msav-nbody j))
-                     (dotimes (k (pp msav-nparam j))
-                       (setf (pp mac-param (+ (* mi 32) k)) (pp msav-param (+ (* j 32) k))))))))))
+                           (pp mac-nbody mi) (pp msav-nbody j) (pp mac-pstart mi) (pp msav-pstart j))))))))
 
 (defun pp-once-p (off len)
   "1 when file path (LEN bytes at OFF in scratch) was marked #pragma once in this unit"
@@ -1114,6 +1215,7 @@
 
 (defmacro tt-lim (k unsigned)
   `(case ,k
+     (0 ,(if unsigned `(tt-lit "__UCHAR_MAX__") `(tt-lit "__SCHAR_MAX__")))
      (1 ,(if unsigned `(tt-lit "__USHRT_MAX__") `(tt-lit "__SHRT_MAX__")))
      (2 ,(if unsigned `(tt-lit "__UINT_MAX__") `(tt-lit "__INT_MAX__")))
      (3 ,(if unsigned `(tt-lit "__ULONG_MAX__") `(tt-lit "__LONG_MAX__")))
@@ -1130,17 +1232,26 @@
    x87's 80 bits on an x86, else IEEE binary128"
   (declare (type (unsigned-byte 32) tg))
   (cond ((= (tg-size-ldouble tg) 8)
-         (tt-defines "__LDBL_MANT_DIG__ 53"
+         (tt-defines "__LDBL_MANT_DIG__ 53" "__LDBL_DIG__ 15" "__LDBL_DECIMAL_DIG__ 17"
+                     "__LDBL_MIN_EXP__ (-1021)" "__LDBL_MAX_EXP__ 1024"
+                     "__LDBL_MIN_10_EXP__ (-307)" "__LDBL_MAX_10_EXP__ 308"
+                     "__LDBL_DENORM_MIN__ 4.9406564584124654e-324L" "__DECIMAL_DIG__ 17"
                      "__LDBL_MAX__ 1.7976931348623157e+308L"
                      "__LDBL_MIN__ 2.2250738585072014e-308L"
                      "__LDBL_EPSILON__ 2.2204460492503131e-16L"))
         ((/= (tg-x86 tg) 0)
-         (tt-defines "__LDBL_MANT_DIG__ 64"
+         (tt-defines "__LDBL_MANT_DIG__ 64" "__LDBL_DIG__ 18" "__LDBL_DECIMAL_DIG__ 21"
+                     "__LDBL_MIN_EXP__ (-16381)" "__LDBL_MAX_EXP__ 16384"
+                     "__LDBL_MIN_10_EXP__ (-4931)" "__LDBL_MAX_10_EXP__ 4932"
+                     "__LDBL_DENORM_MIN__ 3.64519953188247460253e-4951L" "__DECIMAL_DIG__ 21"
                      "__LDBL_MAX__ 1.18973149535723176502e+4932L"
                      "__LDBL_MIN__ 3.36210314311209350626e-4932L"
                      "__LDBL_EPSILON__ 1.08420217248550443401e-19L"))
         (t
-         (tt-defines "__LDBL_MANT_DIG__ 113"
+         (tt-defines "__LDBL_MANT_DIG__ 113" "__LDBL_DIG__ 33" "__LDBL_DECIMAL_DIG__ 36"
+                     "__LDBL_MIN_EXP__ (-16381)" "__LDBL_MAX_EXP__ 16384"
+                     "__LDBL_MIN_10_EXP__ (-4931)" "__LDBL_MAX_10_EXP__ 4932"
+                     "__LDBL_DENORM_MIN__ 6.47517511943802511092443895822764655e-4966L" "__DECIMAL_DIG__ 36"
                      "__LDBL_MAX__ 1.18973149535723176508575932662800702e+4932L"
                      "__LDBL_MIN__ 3.36210314311209350626267781732175260e-4932L"
                      "__LDBL_EPSILON__ 1.92592994438723585305597794258492732e-34L"))))
@@ -1199,6 +1310,15 @@
                      (tt-define "__PRI" (:udec (* w cb)) " "
                                 (case k (3 (tt-lit "\"l\"")) (4 (tt-lit "\"ll\"")) (t (tt-lit "\"\"")))))
                    (tt-define "__UINT" (:udec (* w cb)) "_TYPE__ " (tt-type-name k nil))
+                   ;; [C23] 7.22.1.2: each exact-width type is the least one of its width
+                   (tt-define "__INT_LEAST" (:udec (* w cb)) "_TYPE__ " (tt-type-name k t))
+                   (tt-define "__UINT_LEAST" (:udec (* w cb)) "_TYPE__ " (tt-type-name k nil))
+                   (tt-define "__INT_LEAST" (:udec (* w cb)) "_MAX__ " (tt-lim k nil))
+                   (tt-define "__UINT_LEAST" (:udec (* w cb)) "_MAX__ " (tt-lim k t))
+                   (tt-define "__INT_LEAST" (:udec (* w cb)) "_WIDTH__ " (:udec (* w cb)))
+                   (when (< (* w cb) 32)
+                     (tt-define "__INT" (:udec (* w cb)) "_MAX__ " (tt-lim k nil))
+                     (tt-define "__UINT" (:udec (* w cb)) "_MAX__ " (tt-lim k t)))
                    (when (>= (* w cb) 32)
                      (tt-define "__INT" (:udec (* w cb)) "_MAX__ " (tt-lim k nil))
                      (tt-define "__UINT" (:udec (* w cb)) "_MAX__ " (tt-lim k t))
@@ -1214,7 +1334,36 @@
     (tt-define "__UINTPTR_MAX__ " (tt-lim ptr t))
     (tt-define "__PTRDIFF_TYPE__ " (tt-type-name ptr t))
     (tt-define "__SIZE_TYPE__ " (tt-type-name ptr nil))
-    (tt-define "__SIZE_MAX__ " (tt-lim ptr t)))
+    (tt-define "__SIZE_MAX__ " (tt-lim ptr t))
+    (tt-define "__PTRDIFF_MAX__ " (tt-lim ptr nil))
+    (tt-define "__PTRDIFF_WIDTH__ " (:udec (* (aref size ptr) cb)))
+    (tt-define "__SIZE_WIDTH__ " (:udec (* (aref size ptr) cb)))
+    (tt-define "__INTPTR_WIDTH__ " (:udec (* (aref size ptr) cb)))
+    (tt-define "__SCHAR_WIDTH__ " (:udec cb))
+    (tt-define "__SHRT_WIDTH__ " (:udec (* (aref size 1) cb)))
+    (tt-define "__INT_WIDTH__ " (:udec (* (aref size 2) cb)))
+    (tt-define "__LONG_WIDTH__ " (:udec (* (aref size 3) cb)))
+    (tt-define "__LONG_LONG_WIDTH__ " (:udec (* (aref size 4) cb)))
+    ;; the fast types are those of xcc's <stdint.h>: the least of 8 and 64 bits, the pointer's for 16 and 32
+    (tt-defines "__INT_FAST8_TYPE__ __INT8_TYPE__" "__UINT_FAST8_TYPE__ __UINT8_TYPE__"
+                "__INT_FAST8_MAX__ __INT8_MAX__" "__UINT_FAST8_MAX__ __UINT8_MAX__" "__INT_FAST8_WIDTH__ 8"
+                "__INT_FAST16_TYPE__ __INTPTR_TYPE__" "__UINT_FAST16_TYPE__ __UINTPTR_TYPE__"
+                "__INT_FAST16_MAX__ __INTPTR_MAX__" "__UINT_FAST16_MAX__ __UINTPTR_MAX__"
+                "__INT_FAST16_WIDTH__ __INTPTR_WIDTH__"
+                "__INT_FAST32_TYPE__ __INTPTR_TYPE__" "__UINT_FAST32_TYPE__ __UINTPTR_TYPE__"
+                "__INT_FAST32_MAX__ __INTPTR_MAX__" "__UINT_FAST32_MAX__ __UINTPTR_MAX__"
+                "__INT_FAST32_WIDTH__ __INTPTR_WIDTH__"
+                "__INT_FAST64_TYPE__ __INT64_TYPE__" "__UINT_FAST64_TYPE__ __UINT64_TYPE__"
+                "__INT_FAST64_MAX__ __INT64_MAX__" "__UINT_FAST64_MAX__ __UINT64_MAX__" "__INT_FAST64_WIDTH__ 64"
+                "__INTMAX_TYPE__ __INT64_TYPE__" "__UINTMAX_TYPE__ __UINT64_TYPE__"
+                "__INTMAX_MAX__ __INT64_MAX__" "__UINTMAX_MAX__ __UINT64_MAX__" "__INTMAX_WIDTH__ 64"
+                "__SIG_ATOMIC_MAX__ __INT_MAX__" "__SIG_ATOMIC_MIN__ (-__SIG_ATOMIC_MAX__-1)"
+                "__SIG_ATOMIC_WIDTH__ __INT_WIDTH__"))
+  ;; wint_t: unsigned short on Windows, int on Darwin, unsigned int on the other systems
+  (cond ((tg-win-p tg) (tt-defines "__WINT_TYPE__ unsigned short" "__WINT_MAX__ 65535" "__WINT_MIN__ 0"))
+        ((tg-darwin-p tg) (tt-defines "__WINT_TYPE__ int" "__WINT_MAX__ __INT_MAX__" "__WINT_MIN__ (-__WINT_MAX__-1)"))
+        (t (tt-defines "__WINT_TYPE__ unsigned int" "__WINT_MAX__ 4294967295U" "__WINT_MIN__ 0U")))
+  (if (tg-win-p tg) (tt-defines "__WINT_WIDTH__ 16" "__SIZEOF_WINT_T__ 2") (tt-defines "__WINT_WIDTH__ 32" "__SIZEOF_WINT_T__ 4"))
   ;; <float.h>'s values of float and double, which are IEEE 754's binary32 and binary64 on every target [GCC16]
   (tt-defines
     "__FLT_RADIX__ 2"
@@ -1226,9 +1375,16 @@
     "__DBL_MIN_10_EXP__ (-307)" "__DBL_MAX_10_EXP__ 308"
     "__DBL_MAX__ 1.79769313486231570815e+308" "__DBL_MIN__ 2.22507385850720138309e-308"
     "__DBL_EPSILON__ 2.22044604925031308085e-16" "__DBL_DENORM_MIN__ 4.94065645841246544177e-324"
+    "__FLT_DECIMAL_DIG__ 9" "__FLT_HAS_DENORM__ 1" "__FLT_HAS_INFINITY__ 1" "__FLT_HAS_QUIET_NAN__ 1"
+    "__FLT_IS_IEC_60559__ 1" "__FLT_NORM_MAX__ __FLT_MAX__" "__FLT_EVAL_METHOD__ 0"
+    "__DBL_DECIMAL_DIG__ 17" "__DBL_HAS_DENORM__ 1" "__DBL_HAS_INFINITY__ 1" "__DBL_HAS_QUIET_NAN__ 1"
+    "__DBL_IS_IEC_60559__ 1" "__DBL_NORM_MAX__ __DBL_MAX__"
+    "__LDBL_HAS_DENORM__ 1" "__LDBL_HAS_INFINITY__ 1" "__LDBL_HAS_QUIET_NAN__ 1" "__LDBL_IS_IEC_60559__ 1"
+    "__LDBL_NORM_MAX__ __LDBL_MAX__"
     ("__SIZEOF_POINTER__ " (:udec (tg-size-ptr tg)))
     ("__SIZEOF_SIZE_T__ " (:udec (tg-size-ptr tg)))
-    ("__SIZEOF_WCHAR_T__ " (:udec (tg-size-wchar tg))))
+    ("__SIZEOF_WCHAR_T__ " (:udec (tg-size-wchar tg)))
+    ("__BIGGEST_ALIGNMENT__ " (:udec (tg-max-align tg))))
   (cond
     ((= (tg-size-wchar tg) 2)
      (tt-defines "__WCHAR_TYPE__ unsigned short" "__WCHAR_MAX__ 65535" "__WCHAR_MIN__ 0")
@@ -1244,6 +1400,14 @@
   (when (= (tg-char-signed tg) 0) (predefine "__CHAR_UNSIGNED__" "1"))
   (when (and (= (tg-size-long tg) 8) (= (tg-size-ptr tg) 8))
     (predefine "__LP64__" "1")
+    ;; [GCC16] the atomics of each size up to 8 bytes take no lock
+    (tt-defines "__GCC_ATOMIC_BOOL_LOCK_FREE 2" "__GCC_ATOMIC_CHAR_LOCK_FREE 2" "__GCC_ATOMIC_CHAR8_T_LOCK_FREE 2"
+                "__GCC_ATOMIC_CHAR16_T_LOCK_FREE 2" "__GCC_ATOMIC_CHAR32_T_LOCK_FREE 2"
+                "__GCC_ATOMIC_WCHAR_T_LOCK_FREE 2" "__GCC_ATOMIC_SHORT_LOCK_FREE 2" "__GCC_ATOMIC_INT_LOCK_FREE 2"
+                "__GCC_ATOMIC_LONG_LOCK_FREE 2" "__GCC_ATOMIC_LLONG_LOCK_FREE 2"
+                "__GCC_ATOMIC_POINTER_LOCK_FREE 2" "__GCC_ATOMIC_TEST_AND_SET_TRUEVAL 1"
+                "__GCC_HAVE_SYNC_COMPARE_AND_SWAP_1 1" "__GCC_HAVE_SYNC_COMPARE_AND_SWAP_2 1"
+                "__GCC_HAVE_SYNC_COMPARE_AND_SWAP_4 1" "__GCC_HAVE_SYNC_COMPARE_AND_SWAP_8 1")
     (predefine "_LP64" "1"))
   (predefine-target-own tg))
 
@@ -1300,7 +1464,7 @@
   "pp.c's memset of PP: no macro, no frame, no #if, no group"
   (dotimes (j +macro-ht+) (setf (pp mac-ht j) 0))
   (dotimes (j 128) (setf (pp known-hdr j) 0))
-  (setf (pp nm) 0 (pp nf) 0 (pp nconds) 0 (pp depth) 0 (pp ninc) 0 (pp stream-mode) 0 (pp stream-eof) 0
+  (setf (pp nm) 0 (pp npm) 0 (pp nf) 0 (pp nconds) 0 (pp depth) 0 (pp ninc) 0 (pp stream-mode) 0 (pp stream-eof) 0
         (pp mark) 0 (pp ndep) 0 (pp nonce) 0 (pp err) 0 (pp nperr) 0 (pp ntt) 0 (pp c23) 0
         (pp pack-cur) 0 (pp pack-sp) 0 (pp npackh) 0 (pp packh-base) 0 (pp nmsav) 0 (pp inc-dir) -1)
   (setf (tk atop) +a0+ (tk btop) +b0+ (tk mtop) +m0+)

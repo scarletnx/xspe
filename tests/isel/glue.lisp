@@ -56,7 +56,8 @@
 (defun glue-rec-forms (title host w)
   "the form of each goal src/rec/emitx86.lisp takes from the table (REC-GLUE), proved (PROVED-GLUE-FORM)"
   (let ((*print-pretty* nil))
-    (dolist (g '((:load 64) (:load 32) (:load 16) (:load 8) (:store 64) (:store 32) (:store 16) (:store 8) (:move 64)))
+    (dolist (g '((:load 64) (:load 32) (:load 16) (:load 8) (:store 64) (:store 32) (:store 16) (:store 8) (:move 64)
+               (:vlow-load 64) (:vlow-load 32) (:vlow-store 64) (:vlow-store 32)))
       (let* ((width (min (second g) w))
              (op (second (proved-glue-form (first g) host w :width width))))
         (format t "  ~A rec-glue ~(~A~) ~D: ~(~A~)~%" title (first g) width (if (consp op) (second op) op))))))

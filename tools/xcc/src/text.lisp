@@ -27,7 +27,7 @@
 (defconstant +text-cap+ (cap "text" (* 4 1024 1024)) "bytes of every file read, a 0 after each")
 (defconstant +sbuf-cap+ (cap "sbuf" 65536) "bytes of the sliding read buffer for a streamed input file")
 (defconstant +stream-start+ #xFFFFFFFE "sentinel text start for a top-level file streamed through sbuf")
-(defconstant +files-cap+ (cap "files" 4096) "files of every unit, the built-in texts included")
+(defconstant +files-cap+ (cap "files" 8192) "files of every unit, the built-in texts included")
 (defconstant +fname-bytes-cap+ (cap "fname-bytes" (* 1024 1024)) "bytes of the files' names and #line's")
 (defconstant +syn-cap+ (cap "syn" (* 16 1024 1024)) "bytes of the units' synthetic texts (pasted, stringized)")
 (defconstant +names-cap+ (cap "names" 1048576) "interned names")

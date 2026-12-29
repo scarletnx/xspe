@@ -229,10 +229,10 @@ check_bf_align_refused(bf_al_union x86_64-sysv ""
 check_bf_align_refused(bf_al_declspec x86_64-win64 "--os=windows"
     "struct S { __declspec(align(8)) unsigned b : 3; };")
 
-# 5k. #4560: exceeding the 4096 file table across multiple units must report xcc-files capacity (no unsigned trap)
+# 5k. #4560: exceeding the 8192 file table across multiple units must report xcc-files capacity (no unsigned trap)
 file(WRITE ${OUT}/empty_inc.h "/* empty */\n")
 set(inc_lines "")
-foreach(i RANGE 1 4090)
+foreach(i RANGE 1 8186)
     string(APPEND inc_lines "#include \"empty_inc.h\"\n")
 endforeach()
 file(WRITE ${OUT}/many_inc_a.c "${inc_lines}int main(void) { return 0; }\n")

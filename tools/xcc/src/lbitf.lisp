@@ -1,8 +1,11 @@
 ;;;; lbitf.lisp - xcc's lowering: bit-fields
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A bit-field is W bits from bit SHIFT (0 to 7) of the byte at its containing address (little-endian, the
-;;;; layout of pdecl.lisp's struct-layout). A read or a write takes only the bytes that hold its bits, so no
+;;;; A bit-field is W bits from bit BF-BIT (0 to 7) of the byte at its containing address (the bit stream of
+;;;; pdecl.lisp's struct-layout). A little-endian target counts the stream from each byte's least significant
+;;;; bit, a big-endian one from its most significant bit, so that the bytes that hold a field are one integer of
+;;;; the target's byte order and the field is its bits from BF-SHIFT up. A read or a write takes only those
+;;;; bytes, so no
 ;;;; other member is read or written ([C23] 3.14: adjacent bit-fields are one memory location, other members
 ;;;; are not). Its promoted type (node-member, parse.lisp) is the type of its value in a register.
 
@@ -19,17 +22,25 @@
           (if (= (ct fbits f) 0) 0 f))
         0)))
 
-(defun bf-shift (f)
+(defun bf-bit (f)
+  "the field F's first bit in the bit stream of the byte at its containing address"
   (declare (type (unsigned-byte 32) f))
   (logand (ct fbit f) 7))
 
 (defun bf-bytes (f)
   "the bytes that hold the bits of the field F, 1 to 8"
   (declare (type (unsigned-byte 32) f))
-  (let ((nb (ash (+ (bf-shift f) (ct fbits f) 7) -3)))
+  (let ((nb (ash (+ (bf-bit f) (ct fbits f) 7) -3)))
     (declare (type (unsigned-byte 32) nb))
     (when (> nb 8) (lrefuse "a bit-field that spans nine bytes"))
     nb))
+
+(defun bf-shift (f)
+  "the field F's low bit in the integer that its BF-BYTES bytes are in the target's order"
+  (declare (type (unsigned-byte 32) f))
+  (if (= (tg-big-endian (lw tg)) 1)
+      (wrap 32 (- (* 8 (bf-bytes f)) (bf-bit f) (ct fbits f)))
+      (bf-bit f)))
 
 (defun bf-addr (n d)
   "the address of the bytes of the bit-field member N: a register R(d) and an offset"
@@ -56,8 +67,11 @@
     (loop while (< at nb)
           do (loop while (> (ash 1 w) (- nb at)) do (setq w (- w 1)))
              (ir-load w tmp base (+ off at))
-             (ir-const32 (+ tmp 1) (* 8 at))
-             (ir-shl 3 tmp tmp (+ tmp 1))
+             (if (= (tg-big-endian (lw tg)) 1)
+                 (progn (ir-const32 (+ tmp 1) (* 8 (ash 1 w)))      ; the bytes read so far move up
+                        (ir-shl 3 dst dst (+ tmp 1)))
+                 (progn (ir-const32 (+ tmp 1) (* 8 at))
+                        (ir-shl 3 tmp tmp (+ tmp 1))))
              (ir-or 3 dst dst tmp)
              (setq at (+ at (ash 1 w)))))
   0)
@@ -65,13 +79,14 @@
 (defun bf-store (src base off nb tmp)
   "the low NB bytes of SRC to BASE + OFF; TMP is free"
   (declare (type (unsigned-byte 32) src base nb tmp) (type (signed-byte 64) off))
-  (let ((at 0) (w 0))
-    (declare (type (unsigned-byte 32) at) (type (signed-byte 32) w))
+  (let ((at 0) (w 0) (down 0))
+    (declare (type (unsigned-byte 32) at down) (type (signed-byte 32) w))
     (loop while (< at nb)
           do (setq w (cond ((>= (- nb at) 8) 3) ((>= (- nb at) 4) 2) ((>= (- nb at) 2) 1) (t 0)))
-             (if (= at 0)
-                 (ir-store w src base off)
-                 (progn (ir-const32 (+ tmp 1) (* 8 at))
+             (setq down (if (= (tg-big-endian (lw tg)) 1) (wrap 32 (* 8 (- nb at (ash 1 w)))) (* 8 at)))
+             (if (= down 0)
+                 (ir-store w src base (+ off at))
+                 (progn (ir-const32 (+ tmp 1) down)
                         (ir-shr nil 3 tmp src (+ tmp 1))
                         (ir-store w tmp base (+ off at))))
              (setq at (+ at (ash 1 w)))))
@@ -195,7 +210,7 @@
            (setq v (if (isbool t0) (if (/= *cv* 0) 1 0) (u64 *cv*))))
           (t (lrefuse "a bit-field of a static object from what is no integer constant")))
     (when (lw-ok)
-      (ir-data-bits v (ct fbits f) off (bf-shift f) (lw in-tls))))
+      (ir-data-bits v (ct fbits f) off (bf-bit f) (lw in-tls))))
   0)
 
 (defun bf-init-local (f n off d)

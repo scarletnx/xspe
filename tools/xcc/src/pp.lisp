@@ -51,6 +51,7 @@
   (kind +tk-cap+ (unsigned-byte 8)) (fl +tk-cap+ (unsigned-byte 8)) (file +tk-cap+ (unsigned-byte 16))
   (off +tk-cap+) (len +tk-cap+) (line +tk-cap+) (col +tk-cap+ (unsigned-byte 16)) (sym +tk-cap+)
   ;; macro-expansion provenance is only read while preprocessing (regions A, B, M; indices < +t0+)
+  ;; O0: the line of the invocation; GRP: 1 + its file, or 0 for a token that no expansion made
   (o0 +t0+) (grp +t0+))
 (defaccess tk *tk*)
 
@@ -106,10 +107,11 @@
 
 (defconstant +macros-cap+ (cap "macros" 65536))
 (defconstant +macro-ht+ (pow2-above +macros-cap+))
-(defconstant +params-cap+ (* +macros-cap+ 32) "32 parameters a macro, as pp.c's")
+(defconstant +mparams+ 255 "the parameters of one macro ([C23] 5.2.5.2 asks 127; Boost uses 65)")
+(defconstant +params-cap+ (* +macros-cap+ 16) "the parameter names of every definition, one after another")
 (defconstant +frames-cap+ 65536 "the frames of every reader, 256 each")
 (defconstant +conds-cap+ (* 256 70) "the #if stack of each file being read, 256 each")
-(defconstant +deps-cap+ 4096 "the files of a unit read from the disk")
+(defconstant +deps-cap+ +files-cap+ "the files of a unit read from the disk: at most every file")
 (defconstant +lmh-cap+ (cap "lmh" 65536) "#line and preprocessor line-marker records across all units")
 (defconstant +perr-cap+ 512)
 (defconstant +incdirs-cap+ 256 "the -I directories")
@@ -118,7 +120,6 @@
 (defconstant +pack-stk-cap+ 64 "nesting depth of #pragma pack(push)")
 (defconstant +packh-cap+ (cap "packh" 16384) "#pragma pack transitions of one unit")
 (defconstant +msav-cap+ (cap "msav" 4096) "saved macros for #pragma push_macro/pop_macro")
-(defconstant +msav-params-cap+ (* +msav-cap+ 32))
 (defconstant +known-hdr-cap+ 128 "maximum built-in prelude headers tracked per unit")
 (defconstant +inc-stk-cap+ 68 "active file stack for iterative/streaming preprocessing")
 
@@ -136,7 +137,7 @@
   (nm) (mac-name +macros-cap+) (mac-fn +macros-cap+ (unsigned-byte 8)) (mac-variadic +macros-cap+ (unsigned-byte 8))
   (mac-nparam +macros-cap+ (unsigned-byte 8)) (mac-active +macros-cap+ (unsigned-byte 8))
   (mac-undef +macros-cap+ (unsigned-byte 8)) (mac-body +macros-cap+) (mac-nbody +macros-cap+)
-  (mac-param +params-cap+) (mac-ht +macro-ht+)
+  (mac-param +params-cap+) (mac-pstart +macros-cap+) (npm) (mac-ht +macro-ht+)
   ;; the frames of the readers: the first token, the count, the next, the macro + 1, a file's frame,
   ;; and for streamed large files: fixed slice capacity, unit file id, byte cursor/end, line/lstart/bol/space/builtin
   (nf) (f-start +frames-cap+) (f-n +frames-cap+) (f-i +frames-cap+) (f-m +frames-cap+)
@@ -187,11 +188,11 @@
   (nmsav) (msav-name +msav-cap+) (msav-had +msav-cap+ (unsigned-byte 8))
   (msav-used +msav-cap+ (unsigned-byte 8)) (msav-fn +msav-cap+ (unsigned-byte 8))
   (msav-variadic +msav-cap+ (unsigned-byte 8)) (msav-nparam +msav-cap+ (unsigned-byte 8))
-  (msav-body +msav-cap+) (msav-nbody +msav-cap+) (msav-param +msav-params-cap+)
+  (msav-body +msav-cap+) (msav-nbody +msav-cap+) (msav-pstart +msav-cap+)
   ;; the names pp.c's pp_syms interns
   (s-define) (s-undef) (s-include) (s-include-next) (s-if) (s-ifdef) (s-ifndef) (s-elif) (s-elifdef) (s-elifndef)
   (s-embed) (s-else) (s-endif) (s-defined) (s-va) (s-pragma) (s-pragma-op) (s-has-include) (s-has-include-next)
-  (s-has-builtin) (s-line) (s-error) (s-warning) (s-hash) (s-hashhash)
+  (s-has-builtin) (s-has-attribute) (s-has-cpp-attribute) (s-line) (s-error) (s-warning) (s-hash) (s-hashhash)
   (s-lp) (s-rp) (s-comma) (s-ellipsis) (s-curline) (s-curfile))
 (defaccess pp *pp*)
 
@@ -205,6 +206,7 @@
         (pp s-pragma-op) (lit-sym "_Pragma")
         (pp s-has-include) (lit-sym "__has_include") (pp s-has-include-next) (lit-sym "__has_include_next")
         (pp s-has-builtin) (lit-sym "__has_builtin")
+        (pp s-has-attribute) (lit-sym "__has_attribute") (pp s-has-cpp-attribute) (lit-sym "__has_cpp_attribute")
         (pp s-line) (lit-sym "line") (pp s-error) (lit-sym "error") (pp s-warning) (lit-sym "warning")
         (pp s-hash) (lit-sym "#") (pp s-hashhash) (lit-sym "##") (pp s-lp) (lit-sym "(") (pp s-rp) (lit-sym ")")
         (pp s-comma) (lit-sym ",") (pp s-ellipsis) (lit-sym "...") (pp s-curline) (lit-sym "__LINE__")
@@ -717,10 +719,13 @@
              (when (< id +names-cap+) (setf (tx syn-at id) (+ at 1)))))
     (setf (tk file dst) (pp synfile) (tk off dst) (- at (tx syn-base)) (tk len dst) n
           (tk sym dst) id)
-    (let ((c (if (> n 0) (tx scr off) 0)))
-      (declare (type (unsigned-byte 32) c))
+    ;; a pasted L"..", u8".." or u'..' is one literal: it starts as a name does and ends with its quote
+    (let ((c (if (> n 0) (tx scr off) 0)) (q (if (> n 1) (tx scr (+ off n -1)) 0)))
+      (declare (type (unsigned-byte 32) c q))
       (setf (tk kind dst)
-            (cond ((and (> n 0) (or (c-alpha-p c) (= c 95))) +ck-id+)
+            (cond ((and (= q 34) (/= c 34)) +ck-str+)
+                  ((and (= q 39) (/= c 39) (not (c-digit-p c))) +ck-char+)
+                  ((and (> n 0) (or (c-alpha-p c) (= c 95))) +ck-id+)
                   ((and (> n 0) (or (c-digit-p c) (and (= c 46) (> n 1)))) +ck-num+)
                   ((and (> n 0) (= c 34)) +ck-str+)
                   ((and (> n 0) (= c 39)) +ck-char+)
@@ -743,7 +748,7 @@
   (if (or (/= (tk kind i) +ck-id+) (and (/= (tk sym i) (pp s-curline)) (/= (tk sym i) (pp s-curfile))))
       0
       (let* ((invoked (and (< i +t0+) (/= (logand (tk fl i) +ctf-macro+) 0) (/= (tk grp i) 0) (/= (tk o0 i) 0)))
-             (fi (if invoked 0 (tk file i)))
+             (fi (if invoked (- (tk grp i) 1) (tk file i)))
              (delta (pp lm-delta fi))
              (s (tx nscr)))
         (declare (type (unsigned-byte 32) fi s) (type (signed-byte 64) delta))
@@ -885,12 +890,12 @@
    '(' (already seen). The replacement goes on the reader as a new frame (pp.c's expand_macro)."
   (declare (type (unsigned-byte 32) rb m nt0))
   (let* ((nt (tk-push +reg-a+ nt0))
-         (argstart (make-array 34 :element-type '(unsigned-byte 32) :initial-element 0))
+         (argstart (make-array 257 :element-type '(unsigned-byte 32) :initial-element 0))
          (nargs 0) (grp 0) (o0 0) (body 0) (fnm (pp mac-fn m)) (np (pp mac-nparam m))
          (var (pp mac-variadic m)))
     (declare (type (unsigned-byte 32) nt nargs grp o0 body np) (type (unsigned-byte 8) fnm var))
     (cond ((and (< nt +t0+) (/= (tk grp nt) 0)) (setq grp (tk grp nt) o0 (tk o0 nt)))
-          (t (setq grp (if (= (tk file nt) 0) 1 0) o0 (tk line nt))))
+          (t (setq grp (+ (tk file nt) 1) o0 (tk line nt))))
     (when (= fnm 1)
       ;; the arguments: each a range of region A, argument K from ARGSTART[K] to ARGSTART[K+1]
       (let ((depth 0) (more 1))
@@ -915,7 +920,7 @@
                                    (setq depth (- depth 1))))
                               ((and (= sym (pp s-comma)) (= depth 0)
                                     (not (and (= var 1) (>= (+ nargs 1) np))))
-                               (when (< nargs 32)
+                               (when (< nargs +mparams+)
                                  (setq nargs (+ nargs 1))
                                  (setf (aref argstart nargs) (tk atop)))
                                (setq take 0)))
@@ -935,7 +940,7 @@
             do (let ((bt (+ mb i)) (pk #xFFFFFFFF) (handled 0))
                  (declare (type (unsigned-byte 32) bt pk) (type (unsigned-byte 8) handled))
                  (when (and (= fnm 1) (= (tk sym bt) (pp s-hash)) (< (+ i 1) mn))
-                   (dotimes (k np) (when (= (pp mac-param (+ (* m 32) k)) (tk sym (+ bt 1))) (setq pk k)))
+                   (dotimes (k np) (when (= (pp mac-param (+ (pp mac-pstart m) k)) (tk sym (+ bt 1))) (setq pk k)))
                    (when (/= pk #xFFFFFFFF)
                      (let ((like (body-push bt)))
                        (declare (type (unsigned-byte 32) like))
@@ -947,7 +952,7 @@
                  (when (= handled 0)
                    (setq pk #xFFFFFFFF)
                    (when (and (= fnm 1) (= (tk kind bt) +ck-id+))
-                     (dotimes (k np) (when (= (pp mac-param (+ (* m 32) k)) (tk sym bt)) (setq pk k))))
+                     (dotimes (k np) (when (= (pp mac-param (+ (pp mac-pstart m) k)) (tk sym bt)) (setq pk k))))
                    (if (/= pk #xFFFFFFFF)
                        (let* ((raw (or (and (> i 0) (= (tk sym (- bt 1)) (pp s-hashhash)))
                                        (and (< (+ i 1) mn) (= (tk sym (+ bt 1)) (pp s-hashhash)))))

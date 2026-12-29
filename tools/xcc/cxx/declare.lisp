@@ -506,12 +506,16 @@
 (defvar *fn-had-noexcept* 0 "1 when the last function-type had an explicit noexcept/throw specifier")
 (declaim (type (unsigned-byte 32) *fn-had-noexcept*))
 
+(defvar *own-params* 0 "1 while FUNCTION-TYPE reads the parameters that a declarator's name takes")
+(declaim (type (unsigned-byte 32) *own-params*))
+
 (defun function-type (params ret n)
   "the type of the function with the parameter list PARAMS and the result RET"
   (declare (type (unsigned-byte 32) params ret n))
   (let ((flags 0) (had-nx 0) (from *ntmp*) (r ret) (count (param-count params))
-        (save *scope*) (pscope 0))
-    (declare (type (unsigned-byte 32) flags had-nx from r count save pscope))
+        (save *scope*) (pscope 0) (own *own-params*))
+    (declare (type (unsigned-byte 32) flags had-nx from r count save pscope own))
+    (setq *own-params* 0)
     (tmp-push 0)
     (dotimes (i (nn params))
       (let* ((c (kid params i)) (k (nk c)))
@@ -601,10 +605,13 @@
                   (let* ((cc (if (and (/= *cur-class* 0) (= (aref *en-state* *cur-class*) 1)) *cur-class* 0))
                          (bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*) (cf0 *cfail*))
                     (declare (type (unsigned-byte 32) cc bad0 bt0 bs0 cf0))
-                    (let* ((x (to-bool (check-expr (kid c 0))))
-                           (v (if (= *bad* bad0) (eval-const x) 0)))
+                    ;; [temp.inst]/14: a member of a class specialization gets its noexcept when it is needed
+                    (let* ((later (and (= own 1) (/= *instance* 0) (/= cc 0) (= (logand *ds-flags* +ds-typedef+) 0)))
+                           (x (if later +t-error+ (to-bool (check-expr (kid c 0)))))
+                           (v (if (and (not later) (= *bad* bad0)) (eval-const x) 0)))
                       (declare (type (unsigned-byte 32) x) (type (unsigned-byte 64) v))
-                      (cond ((and (/= *bad* bad0) (/= cc 0))
+                      (cond (later (queue-noexcept cc c *scope* *tscope* *in-template*))
+                            ((and (/= *bad* bad0) (/= cc 0))
                              ;; defer to complete-class so forward refs and sizeof(Self) are checked with full diagnostics
                              (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0 *cfail* cf0)
                              (queue-noexcept cc c *scope* *tscope* *in-template*))
@@ -750,6 +757,26 @@
              (setq j (+ j 1))))
   ty)
 
+(defun attr-type-id (ty a0 a1)
+  "apply the vector attributes among the type-id's own tokens A0..A1 to TY: not those inside its parentheses"
+  (declare (type (unsigned-byte 32) ty a0 a1))
+  (let ((j a0) (depth 0))
+    (declare (type (unsigned-byte 32) j depth))
+    (loop while (< j a1)
+          do (cond ((and (= depth 0) (= (tk j) +k-attribute+))
+                    (let ((end (+ j 1)) (open 0))
+                      (declare (type (unsigned-byte 32) end open))
+                      (loop while (< end a1)
+                            do (cond ((= (tk end) +k-lparen+) (setq open (+ open 1)))
+                                     ((= (tk end) +k-rparen+) (setq open (- open 1))))
+                               (setq end (+ end 1))
+                               (when (= open 0) (return)))
+                      (setq ty (attr-vector-type ty j end) j end)))
+                   (t (cond ((= (tk j) +k-lparen+) (setq depth (+ depth 1)))
+                            ((and (= (tk j) +k-rparen+) (> depth 0)) (setq depth (- depth 1))))
+                      (setq j (+ j 1)))))
+    ty))
+
 (defun declarator-type (d base)
   "the type of the declarator D of the specifiers' type BASE; *DN-NAME* and *DN-PARAMS*"
   (declare (type (unsigned-byte 32) d base))
@@ -820,7 +847,9 @@
                                  (> (* bound (type-size ty)) #x10000000))
                         (fail +r-full+ c))
                       (setq ty (array-of ty bound))))
-                   ((= k +n-params+) (setq ty (function-type c ty c)))
+                   ((= k +n-params+)
+                    (setq *own-params* (if (and (= j first) (/= name 0) (= (nk name) +n-qid+)) 1 0))
+                    (setq ty (function-type c ty c)))
                    ((= k +n-attr+))
                    (t (fail +r-declarator+ c)))))
       (when (/= qual-sc 0) (setq *scope* save-sc *cur-class* save-cls))
@@ -865,6 +894,7 @@
                                        ((= k +n-lref+) (setq ty (lref-to (deref-type ty))))
                                        ((= k +n-rref+) (unless (ref-p ty) (setq ty (rref-to ty)))))))
                       (when (has-auto ty) (fail +r-auto+ n)))))))
+    (when (and (/= ty 0) (= (nk n) +n-type-id+)) (setq ty (attr-type-id ty (t0 n) (t1 n))))
     (setq *ds-tag* tag *ds-flags* flags *ds-type* type
           *ds-align* al *ds-bfw* bfw *ds-nua* nua
           *dn-name* name *dn-params* params
@@ -2214,7 +2244,9 @@
            (cond ((= x 0) (fail +r-need-init+ n))
                  ((and (= *in-template* 1) (or (dependent-p ty) (dependent-p (xty x))))
                   (set-eflag e +ef-depconst+))
-                 ((not (constant-init-p x 0)) (fail +r-not-constant+ n)))))
+                 ;; what CONSTANT-INIT-P does not know for sure is constant when the evaluator gives it
+                 ((not (or (constant-init-p x 0) (progn (eval-const x) (= *cfail* 0))))
+                  (fail +r-not-constant+ n)))))
         ;; [expr.const]: a constexpr float variable evaluates via IEEE-754 ceval
         (when (and (/= x 0) constexpr (float-p ty))
           (setq *cfail* 0)
@@ -2222,8 +2254,9 @@
             (declare (type (unsigned-byte 64) v))
             (cond ((= *cfail* 0) (setf (aref *en-val* e) v) (set-eflag e +ef-const+))
                   ((and (= *cfail* +cf-dep+) (= *in-template* 1)) (set-eflag e +ef-depconst+))
-                  ((constant-init-p x 0) (set-eflag e +ef-const+)
-                   (when (= (xop x) +x-const+) (setf (aref *en-val* e) (aref *x-val* x))))))
+                  ;; a value that CEVAL refuses is not known: a constant expression that reads it
+                  ;; is refused, not given zero
+                  ((= (xop x) +x-const+) (set-eflag e +ef-const+) (setf (aref *en-val* e) (aref *x-val* x)))))
           (setq *cfail* 0))
         (when (and (/= x 0) (or constexpr (and (const-p ty) (not (ref-p ty))))
                    (or (integral-p ty) (enum-p ty) (ptr-p ty)))
@@ -2544,12 +2577,13 @@
         (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0 *cfail* cf0))
       ok)))
 
-(defconstant +nxq-cap+ 2048 "deferred class-member noexcept(expr) checks until complete-class")
+(defconstant +nxq-cap+ 32768 "deferred class-member noexcept(expr) checks")
 (defarray *nxq-class* +nxq-cap+)
 (defarray *nxq-node* +nxq-cap+)
 (defarray *nxq-scope* +nxq-cap+)
 (defarray *nxq-tscope* +nxq-cap+)
 (defarray *nxq-fn* +nxq-cap+)
+(defarray *nxq-inst* +nxq-cap+)         ; the *INSTANCE* of a member of a class specialization, else 0
 (defarray8 *nxq-in* +nxq-cap+)
 (defvar *nnxq* 0)
 (defvar *last-nxq* 0)
@@ -2570,33 +2604,55 @@
       (progn
         (setf (aref *nxq-class* *nnxq*) cls (aref *nxq-node* *nnxq*) c
               (aref *nxq-scope* *nnxq*) sc (aref *nxq-tscope* *nnxq*) ts
-              (aref *nxq-fn* *nnxq*) 0 (aref *nxq-in* *nnxq*) in)
+              (aref *nxq-fn* *nnxq*) 0 (aref *nxq-in* *nnxq*) in (aref *nxq-inst* *nnxq*) *instance*)
         (setq *nnxq* (+ *nnxq* 1) *last-nxq* *nnxq*))))
 
+(defun check-queued-noexcept (i)
+  "check the queued noexcept(expr) specifier I and set the flag of its function"
+  (declare (type (unsigned-byte 32) i))
+  (let ((e (aref *nxq-class* i)))
+    (declare (type (unsigned-byte 32) e))
+    (setf (aref *nxq-class* i) 0)
+    (with-saved-vars (*scope* *this* *cur-class* *tscope* *in-template* *instance* *cur-node*)
+      (setq *scope* (aref *nxq-scope* i)
+            *this* (ptr-to (etype e))
+            *cur-class* e
+            *tscope* (aref *nxq-tscope* i)
+            *in-template* (aref *nxq-in* i)
+            *instance* (aref *nxq-inst* i)
+            *cur-node* (aref *nxq-node* i))
+      (let* ((c (aref *nxq-node* i))
+             (fn (aref *nxq-fn* i))
+             (x (to-bool (check-expr (kid c 0))))
+             (v (if (= *bad* 0) (eval-const x) 0)))
+        (declare (type (unsigned-byte 32) c fn x) (type (unsigned-byte 64) v))
+        (when (= *bad* 0)
+          (cond ((and (= *cfail* +cf-dep+) (or (= *in-template* 1) (/= *tscope* 0)))
+                 (setq *cfail* 0))
+                ((/= *cfail* 0) (fail (cfail-reason) c))
+                ((and (/= v 0) (/= fn 0) (func-p (etype fn)))
+                 (setf (aref *en-type* fn) (with-fn-flag (etype fn) +fn-noexcept+)))))
+        0))))
+
 (defun check-deferred-noexcept (e)
-  "check deferred noexcept(expr) specifiers on members of class E now that E is complete"
+  "check deferred noexcept(expr) specifiers on members of class E now that E is complete; those of a
+   specialization's members wait for FORCE-NOEXCEPT, but for a destructor's or a virtual function's"
   (declare (type (unsigned-byte 32) e))
   (dotimes (i *nnxq*)
     (when (and (= *bad* 0) (= (aref *nxq-class* i) e))
-      (with-saved-vars (*scope* *this* *cur-class* *tscope* *in-template* *cur-node*)
-        (setq *scope* (aref *nxq-scope* i)
-              *this* (ptr-to (etype e))
-              *cur-class* e
-              *tscope* (aref *nxq-tscope* i)
-              *in-template* (aref *nxq-in* i)
-              *cur-node* (aref *nxq-node* i))
-        (let* ((c (aref *nxq-node* i))
-               (fn (aref *nxq-fn* i))
-               (x (to-bool (check-expr (kid c 0))))
-               (v (if (= *bad* 0) (eval-const x) 0)))
-          (declare (type (unsigned-byte 32) c fn x) (type (unsigned-byte 64) v))
-          (when (= *bad* 0)
-            (cond ((and (= *cfail* +cf-dep+) (or (= *in-template* 1) (/= *tscope* 0)))
-                   (setq *cfail* 0))
-                  ((/= *cfail* 0) (fail (cfail-reason) c))
-                  ((and (/= v 0) (/= fn 0) (func-p (etype fn)))
-                   (setf (aref *en-type* fn) (with-fn-flag (etype fn) +fn-noexcept+)))))
-          0)))))
+      (let ((fn (aref *nxq-fn* i)))
+        (declare (type (unsigned-byte 32) fn))
+        (cond ((or (= (aref *nxq-inst* i) 0) (and (/= fn 0) (or (eflag fn +ef-virtual+) (eflag fn +ef-dtor+))))
+               (check-queued-noexcept i))
+              ;; a member that its requires-clause removed has no noexcept
+              ((= fn 0) (setf (aref *nxq-class* i) 0)))))))
+
+(defun force-noexcept (fn)
+  "the function FN's noexcept is needed: check its queued specifier, if it has one"
+  (declare (type (unsigned-byte 32) fn))
+  (dotimes (i *nnxq*)
+    (when (and (= *bad* 0) (= (aref *nxq-fn* i) fn) (/= (aref *nxq-class* i) 0))
+      (check-queued-noexcept i))))
 
 (defun declare-function (name sym ty flags params n &optional (is-del 0))
   "declare the function NAME of type TY -> its entity (or 0 when superseded by an earlier constrained overload)"

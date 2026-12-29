@@ -76,6 +76,18 @@
         ((a-signed from) nil)
         (t (> (a-bits to) (a-bits from)))))
 
+(defun double-fits-float-p (x)
+  "is the double X a constant within float's range, which [dcl.init.list] does not call narrowing"
+  (declare (type (unsigned-byte 32) x))
+  (let ((v (rvalue x)))
+    (declare (type (unsigned-byte 32) v))
+    (setq *cfail* 0)
+    (let* ((value (ceval v 0)) (constant (= *cfail* 0)) (mag (logand value #x7FFFFFFFFFFFFFFF)))
+      (declare (type (unsigned-byte 64) value mag))
+      (setq *cfail* 0)
+      ;; FLT_MAX's binary64 bits, and infinity's
+      (and constant (or (<= mag #x47EFFFFFE0000000) (= mag #x7FF0000000000000))))))
+
 (defun check-narrowing (x to n)
   "the conversion of X to TO in braces is no narrowing conversion ([dcl.init.list])"
   (declare (type (unsigned-byte 32) x to n))
@@ -88,7 +100,8 @@
         ((or (ptr-p from) (= (tkind from) +tk-nullptr+)) (fail +r-narrowing+ n))
         ((float-p from)
          (cond ((float-p ty)
-                (when (and (= (ta from) +a-double+) (= (ta ty) +a-float+)) (fail +r-narrowing+ n)))
+                (when (and (= (ta from) +a-double+) (= (ta ty) +a-float+) (not (double-fits-float-p x)))
+                  (fail +r-narrowing+ n)))
                (t (fail +r-narrowing+ n))))
         ((or (integral-p from) (enum-p from))
          (let ((a (int-arith from)) (v (rvalue x)))
@@ -220,14 +233,18 @@
               (convert x ty)))))))
 
 (defun init-string (ty item)
-  "a char array from a string literal"
+  "a character array from a string literal"
   (declare (type (unsigned-byte 32) ty item))
   (let ((x (check-expr item)))
     (declare (type (unsigned-byte 32) x))
     (cond ((/= *bad* 0) x)
-          ((not (and (arith-p (elem ty)) (let ((a (ta (elem ty))))
-                                           (declare (type (unsigned-byte 32) a))
-                                           (or (= a +a-char+) (= a +a-schar+) (= a +a-uchar+)))))
+          ;; [dcl.init.string]: an array of a character type takes a literal of that type; char's arrays
+          ;; also take a u8 literal
+          ((not (and (arith-p (elem ty)) (let ((a (ta (elem ty))) (from (ta (elem (xty x)))))
+                                           (declare (type (unsigned-byte 32) a from))
+                                           (if (or (= a +a-char+) (= a +a-schar+) (= a +a-uchar+))
+                                               (or (= from +a-char+) (= from +a-char8+))
+                                               (= a from)))))
            (fail +r-no-convert+ item) x)
           ((and (/= (ta ty) +no-bound+) (< (ta ty) (ta (xty x)))) (fail +r-excess-init+ item) x)
           (t (x1 +x-load+ (array-of (unqual (elem ty)) (if (= (ta ty) +no-bound+) (ta (xty x)) (ta ty)))

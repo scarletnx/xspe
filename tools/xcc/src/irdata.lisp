@@ -16,10 +16,11 @@
   (* (floor (+ v al -1) al) al))
 
 (defun ir-data-put (v n at to-tls)
-  "the N low bytes of V, little-endian, at AT in the data, or in the thread copies when TO-TLS is 1"
+  "the N low bytes of V, in the target's byte order, at AT in the data, or in the thread copies when TO-TLS is 1"
   (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) n at to-tls))
   (dotimes (i n)
-    (let ((b (logand (ash v (- (* 8 i))) 255)) (p (+ at i)))
+    (let ((b (logand (ash v (- (* 8 i))) 255))
+          (p (+ at (if (= (tg-big-endian (lw tg)) 1) (- n 1 i) i))))
       (declare (type (unsigned-byte 32) b p))
       (if (= to-tls 1)
           (when (< p +tls-cap+) (setf (lw tls p) b))
@@ -27,12 +28,15 @@
 
 (defun ir-data-bits (v w at shift to-tls)
   "the W low bits of V, from bit SHIFT of the byte at AT up, in the data or (TO-TLS 1) the thread copies; the
-   other bits of those bytes stay"
+   other bits of those bytes stay. A big-endian target counts bits from a byte's most significant one, and V's
+   most significant bit comes first"
   (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) w at shift to-tls))
   (dotimes (i w)
-    (let* ((bit (+ shift i)) (p (+ at (ash bit -3))) (m (ash 1 (logand bit 7)))
+    (let* ((be (tg-big-endian (lw tg)))
+           (bit (+ shift (if (= be 1) (- w 1 i) i))) (p (+ at (ash bit -3)))
+           (m (ash 1 (if (= be 1) (- 7 (logand bit 7)) (logand bit 7))))
            (on (logbitp i v)))
-      (declare (type (unsigned-byte 32) bit p m))
+      (declare (type (unsigned-byte 32) be bit p m))
       (if (= to-tls 1)
           (when (< p +tls-cap+)
             (setf (lw tls p) (if on (logior (lw tls p) m) (logand (lw tls p) (logxor m 255)))))
@@ -40,8 +44,11 @@
             (setf (lw data p) (if on (logior (lw data p) m) (logand (lw data p) (logxor m 255)))))))))
 
 (defun ir-data-get32 (at)
+  "the low 32 bits of the 8-byte word at AT of the data, in the target's byte order"
   (declare (type (unsigned-byte 32) at))
-  (logior (lw data at) (ash (lw data (+ at 1)) 8) (ash (lw data (+ at 2)) 16) (ash (lw data (+ at 3)) 24)))
+  (if (= (tg-big-endian (lw tg)) 1)
+      (logior (ash (lw data (+ at 4)) 24) (ash (lw data (+ at 5)) 16) (ash (lw data (+ at 6)) 8) (lw data (+ at 7)))
+      (logior (lw data at) (ash (lw data (+ at 1)) 8) (ash (lw data (+ at 2)) 16) (ash (lw data (+ at 3)) 24))))
 
 (defun ir-data-room (size al)
   "SIZE bytes of the data, aligned to AL -> their place"

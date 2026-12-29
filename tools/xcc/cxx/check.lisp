@@ -90,10 +90,15 @@
                (reason-error-p *bad*))
       (setq *bad* +r-instantiation+))))
 
+(defvar *lowering* 0 "1 while the functions are lowered: a body that is checked then is a use")
+(declaim (type (unsigned-byte 32) *lowering*))
+
 (defun ensure-fn-checked (f)
   "if function F's body is waiting in *Q-FN*, un-queued as an instance, or in *OOMF-*, check it on demand"
   (declare (type (unsigned-byte 32) f))
   (when (= (aref *en-init* f) 0)
+    ;; the object needs it (a destructor at a scope's end): its reasons are the program's
+    (when (= *lowering* 1) (set-eflag f +ef-used+))
     ;; if F is a function template specialization deferred in an unevaluated context, queue it now on demand
     (when (eflag f +ef-instance+)
       (let ((sp (find-spec-of-entity f)))

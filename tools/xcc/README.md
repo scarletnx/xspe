@@ -80,7 +80,8 @@ its mnemonic, then the data and the names that are not `static`.
 `xcc --lisp -o OUT FILE.c` writes the same words as a Lisp file for the
 tests of `src/isa/cbc`; with `--image BIN` the words go to the file BIN, 8
 bytes each, little-endian, and the Lisp file names it (a large program:
-`tests/xcc/runfile.lisp` reads it at run time). `--base` gives the address
+`tests/xcc/runfile.lisp` reads it at run time). The data's bytes inside the
+words are in the target's byte order ("Big-endian targets"). `--base` gives the address
 of the first word (`0x10000`). The image is the code, then the data.
 
 `xcc --exe OUT FILE.c...` writes a program for the C bitcode's machine
@@ -88,7 +89,7 @@ of the first word (`0x10000`). The image is the code, then the data.
 words, the magic `CBCEXE04`, the base, the entry, the number of words, the
 flags (bit 0, `--native`: the native memory mode of an ahead-of-time image,
 C's own, not the bitcode's, and bit 1 with it: the data from the page after
-the code; 0 unless asked), the size of the TLS block and
+the code, bit 6: the data is big-endian; 0 unless asked), the size of the TLS block and
 the address and size of its initial values (below), the bytes after the words
 that start as zeros, the host table's address and its number of entries
 (`--native`, "Calls of the host"), the number of code words, the place in the
@@ -277,7 +278,20 @@ it is given (braces left out, [C23] 6.7.11).
 `lower.c` refuses, with a message that names the function and the reason:
 `long double`, a string literal with a prefix (`L""`), a
 function or object that no file defines, an offset past 16 bits from a register other than the stack
-pointer, and a big-endian target.
+pointer, a target whose `char` is not 8 bits (`cdc60-cabi`), and a big-endian target for a C++ or Rust file.
+
+## Big-endian targets
+
+xcc lowers C for a big-endian target (the `m68k` targets, `ppc32-sysv`, `mips-n64` and the others of
+`--targets` whose ISA is big-endian). Scalars, initialisers, wide string literals and bit-fields have the
+target's order. Instruction words and an image's head stay little-endian. A program runs in the bitcode's
+machine built with the `:cbc-be` build feature (`tests/xcc/cbcbe.lisp`): the tests run it in the
+interpreter and in C lowered from it. In that build, a system call that reads or writes a memory record
+(`clock`, `stat`, `wait`, `poll` and others, `src/isa/cbc/sys.lisp`) gets `-ENOSYS`.
+
+No native code comes from a big-endian image yet. `cbcaot` refuses it (flags bit 6), `src/sys/cbc` refuses
+its flags, and no executable links for these targets. For `m68k`, `cbcaot_m68k` also has plans for only a few
+of the bitcode's instructions, and the other instructions call a runtime that needs a C cross compiler.
 
 A bit-field (`src/lbitf.lisp`) is read and written through the bytes that
 hold it, 8 at most, with the shared IR's loads, stores, shifts and masks. Its
@@ -1212,3 +1226,13 @@ All runtime modes of `xcc` (`-E`, `-c`,
 - The layout of bit-fields is the System V x86-64 one for all targets.
 - The built-in headers other than the three above still have LP64 types
   (`time_t`, `off_t`).
+- C++: `__attribute__((packed))` is ignored, with no message.
+- C++: `__is_invocable` and some other type traits are approximate.
+- C++: `__builtin_shuffle`, a variadic C function and `new` in a constant
+  expression are refused. A call through a function pointer is never
+  `noexcept`.
+- C++: `xcc -E` drops most tokens, and `src/lib/libcxx` holds declarations
+  only.
+- C: a value of `__int128` is refused.
+- Big-endian targets stop at bitcode: no native code, no C++ and no Rust.
+  CDC 6600 is refused, because the bitcode's memory is 8-bit bytes.

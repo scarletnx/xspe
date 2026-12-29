@@ -927,7 +927,433 @@ int main() { return get_tu1() + helper_0(); }
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "xcc_cxx_stream_regress(tu_lam): expected exit 42, got ${st}:\n${ro}${re}")
         endif()
+        # 13. Batch 16: enclosing pack expansion in member ftmpl, __builtin_isnormal, byteshift/vec_set, and SysV 1..16B float/mixed agg ABI
+        set(f_b16c "${OUT}/tu_fpagg_c.c")
+        set(f_b16x "${OUT}/tu_fpagg_x.cpp")
+        set(o_b16x "${OUT}/tu_fpagg_x.o")
+        set(bin_b16 "${OUT}/tu_fpagg_bin")
+        file(WRITE "${f_b16c}" "
+#include <stdint.h>
+typedef struct { float x; } F1;
+typedef struct { float x, y; } F2;
+typedef struct { float x, y, z; } Vec3f;
+typedef struct { float a, b, c, d; } Vec4f;
+typedef struct { int64_t k; float w; } IntFlt;
+typedef struct { double d; int64_t k; } DblInt;
+typedef struct { int a, b, c; } Int3;
+F1 c_f1(F1 a) { F1 r = { a.x + 1.0f }; return r; }
+F2 c_f2(F2 a) { F2 r = { a.x + 2.0f, a.y + 3.0f }; return r; }
+Vec3f c_v3(Vec3f a, Vec3f b) { Vec3f r = { a.x + b.x, a.y + b.y, a.z + b.z }; return r; }
+Vec4f c_v4(Vec4f a) { Vec4f r = { a.a * 2.0f, a.b * 2.0f, a.c * 2.0f, a.d * 2.0f }; return r; }
+IntFlt c_if(IntFlt a) { IntFlt r = { a.k + 10, a.w + 0.5f }; return r; }
+DblInt c_di(DblInt a) { DblInt r = { a.d + 1.5, a.k + 20 }; return r; }
+Int3 c_i3(Int3 a) { Int3 r = { a.a + 1, a.b + 2, a.c + 3 }; return r; }
+extern Vec3f cxx_v3(Vec3f a);
+extern Vec4f cxx_v4(Vec4f a);
+extern IntFlt cxx_if(IntFlt a);
+extern DblInt cxx_di(DblInt a);
+extern int cxx_check_all(void);
+int main(void) {
+  Vec3f v3 = cxx_v3((Vec3f){ 1.0f, 2.0f, 3.0f });
+  if (v3.x != 11.0f || v3.y != 22.0f || v3.z != 33.0f) return 11;
+  Vec4f v4 = cxx_v4((Vec4f){ 1.0f, 2.0f, 3.0f, 4.0f });
+  if (v4.a != 2.0f || v4.b != 4.0f || v4.c != 6.0f || v4.d != 8.0f) return 12;
+  IntFlt m = cxx_if((IntFlt){ 5, 1.5f });
+  if (m.k != 15 || m.w != 2.0f) return 13;
+  DblInt d = cxx_di((DblInt){ 2.5, 7 });
+  if (d.d != 4.0 || d.k != 27) return 14;
+  return cxx_check_all();
+}
+")
+        file(WRITE "${f_b16x}" "
+template<class...> struct mp_list {};
+template<class T> struct mp_id { using type = T; };
+template<template<class...> class L, class... U> struct drop_f {
+  template<class... W> static mp_id<L<W...>> f(U*..., mp_id<W>*...);
+};
+template<class L, class L2> struct drop_impl;
+template<template<class...> class L, class... T, template<class...> class L2, class... U>
+struct drop_impl<L<T...>, L2<U...>> {
+  using R = decltype(drop_f<L, U...>::f(static_cast<mp_id<T>*>(0)...));
+  using type = typename R::type;
+};
+template<class A, class B> struct same { static constexpr bool value = false; };
+template<class A> struct same<A, A> { static constexpr bool value = true; };
+static_assert(same<typename drop_impl<mp_list<int, char, double, long>, mp_list<void, void>>::type,
+                   mp_list<double, long>>::value);
+static_assert(same<typename drop_impl<mp_list<int, char>, mp_list<>>::type,
+                   mp_list<int, char>>::value);
+static_assert(same<typename drop_impl<mp_list<int, char>, mp_list<void, void>>::type,
+                   mp_list<>>::value);
+
+template<auto...> struct mp_vlist {};
+template<class L, class... T> struct push_front_impl {};
+template<template<class...> class L, class... U, class... T>
+struct push_front_impl<L<U...>, T...> { using type = L<T..., U...>; };
+template<template<auto...> class L, auto... A, class... T>
+struct push_front_impl<L<A...>, T...> { using type = L<T::value..., A...>; };
+template<int V> struct ic { static constexpr int value = V; };
+static_assert(same<typename push_front_impl<mp_list<int, char>, double, long>::type,
+                   mp_list<double, long, int, char>>::value);
+static_assert(same<typename push_front_impl<mp_list<>, double>::type,
+                   mp_list<double>>::value);
+static_assert(same<typename push_front_impl<mp_vlist<2, 3>, ic<1>>::type,
+                   mp_vlist<1, 2, 3>>::value);
+
+template<class T> struct is_int { static constexpr bool value = false; };
+template<> struct is_int<int> { static constexpr bool value = true; };
+template<template<class...> class P, class... T> constexpr unsigned long cx_count_if() {
+  constexpr bool a[] = { false, static_cast<bool>(P<T>::value)... };
+  unsigned long r = 0;
+  for (unsigned long i = 0; i < sizeof...(T); ++i) r += a[i + 1];
+  return r;
+}
+static_assert(cx_count_if<is_int, int, char, int, double, int>() == 3);
+static_assert(cx_count_if<is_int>() == 0);
+
+template<unsigned long...> struct idx_tuple {};
+template<unsigned long I, class T> struct tl_elem;
+template<unsigned long I, class H, class... T> struct tl_elem<I, mp_list<H, T...>> { using type = typename tl_elem<I - 1, mp_list<T...>>::type; };
+template<class H, class... T> struct tl_elem<0, mp_list<H, T...>> { using type = H; };
+template<class T, class I> struct inv_impl;
+template<class T, unsigned long... Ints> struct inv_impl<T, idx_tuple<Ints...>> {
+  using type = mp_list<typename tl_elem<1 - Ints, T>::type...>;
+};
+template<class T, unsigned long Int> struct inv_impl<T, idx_tuple<Int>> { using type = T; };
+static_assert(same<typename inv_impl<mp_list<int, char>, idx_tuple<0, 1>>::type, mp_list<char, int>>::value);
+static_assert(same<typename inv_impl<mp_list<int>, idx_tuple<0>>::type, mp_list<int>>::value);
+
+struct Pusher {
+  int sum = 0;
+  template<class T> void Push(T v) { sum += (int)v; }
+  template<class First, class... Other> void Push(const First& first, const Other&... rest);
+};
+template<class First, class... Other>
+void Pusher::Push(const First& first, const Other&... rest) {
+  Push(first);
+  Push(rest...);
+}
+
+struct F1 { float x; };
+struct F2 { float x, y; };
+struct Vec3f { float x, y, z; };
+struct Vec4f { float a, b, c, d; };
+struct IntFlt { long long k; float w; };
+struct DblInt { double d; long long k; };
+struct Int3 { int a, b, c; };
+extern \"C\" {
+  F1 c_f1(F1);
+  F2 c_f2(F2);
+  Vec3f c_v3(Vec3f, Vec3f);
+  Vec4f c_v4(Vec4f);
+  IntFlt c_if(IntFlt);
+  DblInt c_di(DblInt);
+  Int3 c_i3(Int3);
+  Vec3f cxx_v3(Vec3f a) { return { a.x + 10.0f, a.y + 20.0f, a.z + 30.0f }; }
+  Vec4f cxx_v4(Vec4f a) { return c_v4(a); }
+  IntFlt cxx_if(IntFlt a) { return c_if(a); }
+  DblInt cxx_di(DblInt a) { return c_di(a); }
+}
+typedef short v8hi __attribute__((vector_size(16)));
+typedef long long v2di __attribute__((vector_size(16)));
+extern \"C\" int cxx_check_all() {
+  if (!__builtin_isnormal(1.5f) || __builtin_isnormal(0.0f) || __builtin_isnormal(1e-40f)) return 1;
+  if (!__builtin_isnormal(2.5) || __builtin_isnormal(0.0)) return 2;
+  F1 r1 = c_f1({3.0f});
+  if (r1.x != 4.0f) return 3;
+  F2 r2 = c_f2({1.0f, 2.0f});
+  if (r2.x != 3.0f || r2.y != 5.0f) return 4;
+  Vec3f r3 = c_v3({1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f});
+  if (r3.x != 5.0f || r3.y != 7.0f || r3.z != 9.0f) return 5;
+  Vec4f r4 = c_v4({1.0f, 2.0f, 3.0f, 4.0f});
+  if (r4.a != 2.0f || r4.d != 8.0f) return 6;
+  IntFlt rif = c_if({7, 2.0f});
+  if (rif.k != 17 || rif.w != 2.5f) return 7;
+  DblInt rdi = c_di({3.0, 9});
+  if (rdi.d != 4.5 || rdi.k != 29) return 8;
+  Int3 ri3 = c_i3({10, 20, 30});
+  if (ri3.a != 11 || ri3.b != 22 || ri3.c != 33) return 9;
+  v8hi v = {10, 20, 30, 40, 50, 60, 70, 80};
+  v8hi vl = (v8hi)__builtin_ia32_pslldqi128_byteshift((v2di)v, 2);
+  v8hi vr = (v8hi)__builtin_ia32_psrldqi128_byteshift((v2di)v, 2);
+  v8hi vs = __builtin_ia32_vec_set_v8hi(vl, 99, 0);
+  if (vl[0] != 0 || vl[1] != 10 || vl[7] != 70) return 10;
+  if (vr[0] != 20 || vr[6] != 80 || vr[7] != 0) return 15;
+  if (vs[0] != 99 || vs[1] != 10) return 16;
+  Pusher ps;
+  ps.Push(10);
+  ps.Push(12, 20);
+  if (ps.sum != 42) return 17;
+  return 42;
+}
+")
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${o_b16x}" "${f_b16x}"
+                        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_fpagg): compile failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${CMAKE_C_COMPILER}" -no-pie "${f_b16c}" "${o_b16x}" -o "${bin_b16}"
+                        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_fpagg): link failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${bin_b16}" RESULT_VARIABLE st OUTPUT_VARIABLE ro ERROR_VARIABLE re TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_fpagg): expected exit 42, got ${st}:\n${ro}${re}")
+        endif()
     endif()
+    # __has_attribute and __has_cpp_attribute: yes for what the front end keeps, no for what it drops (packed)
+    check_xcc_run(has_attribute 42 [=[
+#if __has_cpp_attribute(__no_unique_address__) != 201803 || __has_cpp_attribute(likely) != 201803
+#error standard attributes
+#endif
+#if !__has_attribute(aligned) || !__has_attribute(__vector_size__) || !__has_cpp_attribute(gnu::aligned)
+#error kept attributes
+#endif
+#if __has_attribute(packed) || __has_attribute(__assume__) || __has_cpp_attribute(clang::likely)
+#error dropped attributes
+#endif
+#ifndef __has_cpp_attribute
+#error not defined
+#endif
+#define HAS(x) __has_attribute(x)
+#if !HAS(aligned) || HAS(musttail)
+#error through a macro
+#endif
+int main() { return 42; }
+]=])
+    # on Linux a C++ unit says it is GNU C++
+    if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        check_xcc_run(gnuc_macro 42 [=[
+#if !defined(__GNUC__) || __GNUC__ < 10 || __GNUG__ != __GNUC__ || !defined(__GNUC_PATCHLEVEL__)
+#error no GNU identity
+#endif
+int main() { return 42; }
+]=])
+    endif()
+    # #include MACRO, the macro a <header>
+    check_xcc_run(include_macro 42 [=[
+#define WHERE <stdint.h>
+#include WHERE
+int main() { uint32_t v = 42; return v; }
+]=])
+    # the feature-test macros that libstdc++ gates its headers on, for what the front end checks
+    check_xcc_run(feature_macros 42 [=[
+#if __cpp_concepts < 201907L || __cpp_impl_three_way_comparison < 201907L || __cpp_if_constexpr < 201606L || __cpp_fold_expressions < 201603L
+#error missing feature macros
+#endif
+#if defined(__cpp_impl_coroutine) || defined(__cpp_explicit_this_parameter) || defined(__cpp_aggregate_bases)
+#error claims what it refuses
+#endif
+template<class T> concept Word = sizeof(T) == 4;
+template<Word... T> constexpr int sum(T... v) { return (0 + ... + v); }
+int main() { return sum(40, 2); }
+]=])
+    # a unit of more than 4096 files, as C++ libraries with a header for each part make
+    set(many "${OUT}/manyinc")
+    set(many_src "")
+    foreach(k RANGE 4999)
+        file(WRITE "${many}/h${k}.h" "#define V${k} ${k}\n")
+        string(APPEND many_src "#include \"manyinc/h${k}.h\"\n")
+    endforeach()
+    check_xcc_run(many_files 42 "${many_src}int main() { return V4999 - 4957; }\n")
+    # the type and limit macros of GCC that <stdint.h> and libstdc++ read, in step with <stdint.h>'s types
+    check_xcc_run(gcc_predefines 42 [=[
+#include <stdint.h>
+template<class T, class U> struct same { static constexpr int v = 0; };
+template<class T> struct same<T, T> { static constexpr int v = 1; };
+static_assert(same<__UINT_LEAST32_TYPE__, uint_least32_t>::v);
+static_assert(same<__INT_FAST16_TYPE__, int_fast16_t>::v);
+static_assert(same<__UINT_FAST32_TYPE__, uint_fast32_t>::v);
+static_assert(same<__INTMAX_TYPE__, intmax_t>::v);
+static_assert(__INTMAX_MAX__ > 0x7fffffff && __INT_LEAST8_MAX__ == 127 && __UINT16_MAX__ == 65535);
+static_assert(__INT_WIDTH__ == 8 * sizeof(int) && __PTRDIFF_MAX__ > 0 && __SIZEOF_WINT_T__ >= 2);
+static_assert(__FLT_HAS_INFINITY__ && __DBL_HAS_QUIET_NAN__ && __DECIMAL_DIG__ >= __DBL_DECIMAL_DIG__);
+static_assert(__DBL_NORM_MAX__ == __DBL_MAX__ && __LDBL_DIG__ >= 15 && __SIG_ATOMIC_MAX__ > 0);
+int main() { return 42; }
+]=])
+    # variable templates have their macro, and __has_builtin knows the checker's traits
+    check_xcc_run(has_cxx_builtin 42 [=[
+#if __cpp_variable_templates < 201304L || !__has_builtin(__is_constructible) || !__has_builtin(__remove_cvref)
+#error missing
+#endif
+#if __has_builtin(__is_invocable) || __has_builtin(__is_assignable) || __has_builtin(__array_extent)
+#error approximates
+#endif
+#if defined(__cpp_aggregate_paren_init) || defined(__cpp_variadic_using)
+#error claims what it refuses
+#endif
+int main() { return 42; }
+]=])
+    # GNU C++'s own predefines that libstdc++ reads: __int128 as an integer type, new's alignment, atomics
+    check_xcc_run(gnu_cxx_predefines 42 [=[
+#if !defined(__GLIBCXX_TYPE_INT_N_0) || __GLIBCXX_BITSIZE_INT_N_0 != 128 || __STDCPP_THREADS__ != 1
+#error int128 or threads
+#endif
+#if __STDCPP_DEFAULT_NEW_ALIGNMENT__ < 8 || __GCC_ATOMIC_INT_LOCK_FREE != 2 || __GCC_ATOMIC_TEST_AND_SET_TRUEVAL != 1
+#error alignment or atomics
+#endif
+__GLIBCXX_TYPE_INT_N_0 wide = 1;
+static_assert(sizeof(wide) == 16);
+int main() { return 42; }
+]=])
+    # a specialization's member gets its noexcept when it is needed, not when the class is completed: there
+    # the derived class of a CRTP base is not yet complete
+    check_xcc_run(noexcept_later 42 [=[
+template<class D> struct view {
+    D& self() { return static_cast<D&>(*this); }
+    template<class T> static auto first(T& t) noexcept(noexcept(t.x + 0)) { return t.x; }
+    int get() noexcept(noexcept(first(self()))) { return first(self()); }
+    int may() noexcept(noexcept(self().may_throw())) { return 0; }
+    int gone() noexcept(noexcept(first(self()))) requires (sizeof(D) == 0) { return 0; }
+};
+struct w : view<w> { int x = 42; int may_throw() { return 0; } };
+static_assert(noexcept(((w*)0)->get()) == false);
+static_assert(!noexcept(((w*)0)->may()));
+template<class T> struct box { T v; T get() noexcept(sizeof(T) == 4) { return v; } };
+static_assert(noexcept(((box<int>*)0)->get()) && !noexcept(((box<char>*)0)->get()));
+template<class T> struct fp { void (*p)() noexcept(sizeof(T) == 4); };
+static_assert(__is_same(decltype(fp<int>::p), void(*)() noexcept));
+static_assert(__is_same(decltype(fp<char>::p), void(*)()));
+int main() { w a; return a.get(); }
+]=])
+    # a long double literal converts to double and float in a constant expression (<numbers> gives each
+    # constant as _Tp(x.yL))
+    check_xcc_run(ldouble_literal 42 [=[
+template<class T> inline constexpr T k = T(2.5L);
+static_assert(k<double> == 2.5 && k<float> == 2.5f && static_cast<int>(2 * k<double>) == 5);
+constexpr double twice = 2.5L * 2;
+int main() { return twice == 5.0 ? 42 : 1; }
+]=])
+    # libstdc++ declares std::construct_at under __cpp_constexpr_dynamic_alloc (a constant evaluation of
+    # new is still refused by name); on Linux, g++ defines _GNU_SOURCE
+    check_xcc_run(construct_at_macro 42 [=[
+#if __cpp_constexpr_dynamic_alloc < 201907L
+#error no construct_at
+#endif
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#error no _GNU_SOURCE
+#endif
+int main() { return 42; }
+]=])
+    # a destructor that only the lowering finds is a use: its body is checked, and std::__is_invocable is
+    # libstdc++'s own, not the checker's approximation
+    check_xcc_run(late_destructor 42 [=[
+template<class T> struct box { ~box() {} };
+template<class T> struct late { T* p = nullptr; ~late() { static_assert(sizeof(T) > 0); } };
+int main() { box<int> a; late<int> b; return 42; }
+]=])
+    # a reference bound to a temporary (std::optional<T&> asks)
+    check_xcc_run(ref_from_temporary 42 [=[
+struct b {}; struct d : b {};
+static_assert(__reference_constructs_from_temporary(const int&, long));
+static_assert(__reference_constructs_from_temporary(int&&, int));
+static_assert(__reference_constructs_from_temporary(const b&, d));
+static_assert(!__reference_constructs_from_temporary(const int&, int&));
+static_assert(!__reference_constructs_from_temporary(b&, d&));
+static_assert(!__reference_constructs_from_temporary(int&, long));
+static_assert(!__reference_constructs_from_temporary(int, int));
+int main() { return 42; }
+]=])
+    # a macro of 65 parameters and more (BOOST_PP_VARIADIC_SIZE), with push_macro and pop_macro
+    set(params "")
+    set(args "")
+    foreach(i RANGE 127)
+        string(APPEND params "e${i},")
+        string(APPEND args "${i},")
+    endforeach()
+    check_xcc_run(many_params 42 "
+#define F(${params}size, ...) size
+#pragma push_macro(\"F\")
+#undef F
+#define F(a) a
+#pragma pop_macro(\"F\")
+int main() { return F(${args}42, 0); }
+")
+    # a reference parameter binds a variable whose value is no constant, if nothing reads it (std::size of a
+    # local array, in <chrono>)
+    check_xcc_run(unread_reference 42 [=[
+template<class T, decltype(sizeof 0) N> constexpr auto size_of(const T (&)[N]) noexcept { return N; }
+int main() {
+    const long a[]{1, 2, 3};
+    int b[4] = {};
+    constexpr long n = size_of(a) * 10 + size_of(b);
+    static_assert(n == 34);
+    struct num { long v; constexpr num(const long& x) : v(x) {} };
+    constexpr num m(size_of(a));
+    static_assert(m.v == 3);
+    return n + 8;
+}
+]=])
+    # a pasted prefix and literal are one literal (libstdc++'s _GLIBCXX_WIDEN)
+    check_xcc_run(pasted_literal 42 [=[
+#define WIDE(x) L##x
+#define UTF8(x) u8##x
+int main() {
+    auto w = WIDE("ab"); auto c = WIDE('d'); auto u = UTF8("e");
+    return w[1] == L'b' && c == L'd' && u[0] == u8'e' ? 42 : 1;
+}
+]=])
+    # wide string literals keep their code units, at run time and in constant evaluation
+    check_xcc_run(wide_strings 42 [=[
+static_assert(L"ab"[1] == L'b' && u"a\u20AC"[1] == 0x20AC && U"\U0001F600"[0] == 0x1F600);
+static_assert(sizeof(u"\U0001F600") == 6 && sizeof(L"é") == 2 * sizeof(wchar_t) && sizeof("é") == 3);
+const wchar_t* g = L"a" L"b"; const char16_t* h = u"ab"; const char32_t* k = U"ab";
+int main() {
+    wchar_t a[] = L"xy";
+    int i = 1;
+    return g[i] == L'b' && h[i] == u'b' && k[i] == U'b' && a[i] == L'y' && L"é"[0] == 0xE9 ? 42 : 1;
+}
+]=])
+    # a vector attribute in a type-id (<xmmintrin.h> writes its shuffle masks so)
+    check_xcc_run(vector_type_id 42 [=[
+using v4 = __attribute__((__vector_size__(16))) int;
+static_assert(sizeof(v4) == 16 && sizeof(__attribute__((__vector_size__(16))) int) == 16);
+static_assert(sizeof(decltype((__attribute__((__vector_size__(16))) int){1, 2}[0])) == 4);
+int main() {
+    auto v = (__attribute__((__vector_size__(16))) int){40, 1, 2, 3};
+    return v[0] + v[2];
+}
+]=])
+    # a double constant within float's range does not narrow (<avxintrin.h> writes 0.0 for float lanes)
+    check_xcc_run(float_in_range 42 [=[
+float f{2.0 * 21.0};
+int main() { float g[] = {0.1, f}; return static_cast<int>(g[1]); }
+]=])
+    # a constant pointer of static storage is read from its object: its address is not a constant's value
+    check_xcc_run(const_pointer 42 [=[
+static const char* const name = "where.h";
+static const int k = 7;
+static const int* const pk = &k;
+static const int* const none = nullptr;
+int main() {
+    static const char* const local = "ab";
+    return name[0] == 'w' && *pk == 7 && local[1] == 'b' && none == nullptr ? 42 : 1;
+}
+]=])
+    # __LINE__ and __FILE__ in a macro that an included file invokes are those of the invocation
+    file(WRITE ${OUT}/where.h "#define HERE __LINE__
+#define NAME __FILE__
+#define CAT(x, y) DO(x, y)
+#define DO(x, y) x##y
+#define MEMBER int CAT(pad, __LINE__)
+struct s {
+    MEMBER;
+    MEMBER;
+};
+static const int at = HERE;
+static const char* const name = NAME;
+")
+    check_xcc_run(invocation_line 42 [=[
+#include "where.h"
+static_assert(at == 10);
+int main() {
+    s v{};
+    const char* p = name;
+    while (p[1]) ++p;
+    return v.pad7 == 0 && v.pad8 == 0 && p[0] == 'h' ? 42 : 1;
+}
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
