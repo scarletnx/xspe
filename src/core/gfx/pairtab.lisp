@@ -616,6 +616,12 @@
   ;; slot + 1 of the target that is face F, level L of the cube a unit reads (PRESENT-REPLAY-CUBE-LEVELS), at 6 L + F
   (cube-slot (make-array 84 :element-type 'u32 :initial-element 0) :type (simple-array u32 (84)))
   (cube-copies 0 :type u32)             ; the times one was filled from its targets
+  (level-code 0 :type u32)              ; the format of the targets in CUBE-SLOT, which all have the same
+  (level-at (make-array 14 :element-type 'u32 :initial-element 0) :type (simple-array u32 (14)))
+  ;; the textures with levels that were asked for targets under them, and the state of the targets' table that said no
+  (levels-place (make-array 1024 :element-type 'u64 :initial-element 0) :type (simple-array u64 (1024)))
+  (levels-shape (make-array 1024 :element-type 'u64 :initial-element 0) :type (simple-array u64 (1024)))
+  (levels-epoch (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
   (overwritten 0 :type u32))
 
 (defun replay-reset (c device)

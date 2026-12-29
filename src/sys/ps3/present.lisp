@@ -289,8 +289,9 @@
                                             (mreg NV4097_SET_TEXTURE_OFFSET u)
                                             (mreg NV4097_SET_VERTEX_TEXTURE_OFFSET (- u 16)))))))
 
-(defun rsx-texture-upload (p rsx g u use image)
-  (declare (type present p) (type rsx rsx) (type gfx g) (type u8 u use) (type u32 image))
+(defun rsx-texture-upload (p rsx g u use image as)
+  "unit U's faces and levels from memory into IMAGE, for USE; AS, not 0: as texels of this surface format"
+  (declare (type present p) (type rsx rsx) (type gfx g) (type u8 u use) (type u32 image as))
   (let ((tile (rsx-texture-tile rsx g u)))
     (declare (type u32 tile))
     (macrolet ((place (ea) `(rsx-tile-ea rsx tile ,ea))
@@ -300,7 +301,7 @@
          :face-bytes-form (rsx-unit-face-bytes g u)
          :level-blocks-fn rsx-level-blocks :level-extent-fn rsx-level-extent
          :level-offset-fn rsx-texture-level-offset :texel-offset-fn rsx-texel-offset :format-bytes-fn rsx-format-bytes
-         :place-fn place :run-fn run)))))
+         :place-fn place :run-fn run :as as)))))
 
 (defun rsx-texture-hash (rsx tile address bytes)
   "the hash of the BYTES that the RSX counts from ADDRESS on: in tile region TILE - 1 that of the tiles they lie in, and
@@ -314,7 +315,7 @@
 
 (defun present-texture-image (p rsx g u use)
   (declare (type present p) (type rsx rsx) (type gfx g) (type u8 u use))
-  (macrolet ((upload (p g u use image) `(rsx-texture-upload ,p rsx ,g ,u ,use ,image)))
+  (macrolet ((upload (p g u use image) `(rsx-texture-upload ,p rsx ,g ,u ,use ,image 0)))
     (let ((bytes (* (present-replay-texture-faces g u) (rsx-unit-face-bytes g u))))
       (declare (type u32 bytes))
       (present-replay-ensure-gfx-texture
@@ -353,7 +354,8 @@
            :depth-fmt-form (rsx-depth-texture-format-p (gfx-ref g texture u format))
            :rtt-channel-form (rsx-rtt-channel (gfx-ref g texture u format) ch (rsx-rtt-surface-format p g u))
            :ensure-tex-form (present-texture-image p rsx g u (if (present-replay-texture-shadow-p g u) 1 0))
-           :face-bytes-form (rsx-unit-face-bytes g u) :level-offset-fn rsx-texture-level-offset)))))
+           :face-bytes-form (rsx-unit-face-bytes g u) :level-offset-fn rsx-texture-level-offset
+           :levels-upload ((image code) (rsx-texture-upload p rsx g u 2 image code)))))))
   nil)
 
 (defun rsx-vertex-element (g i v)
