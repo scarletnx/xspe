@@ -26,6 +26,9 @@ GAME_EXT = re.compile(
     r'\.(iso|cue|chd|bin|pkg|self|sprx|sdat|edat|rap|dkey|keys|xci|nsp|nca|nso|nro|npdm|tik|mcr|ppm|pmc)$', re.I
 )
 GAME_DIR = re.compile(r'(^|/)(keys|dumps|kit-fs|frames|PS3_GAME|USRDIR|app_home|exefs|romfs)(/|$)')
+# A screenshot or a video of a run may be shown (Discord, a pull request), out of a folder of frames too; it is never
+# staged.
+SHOT_EXT = re.compile(r'\.(png|jpe?g|webp|gif|mp4|webm)$', re.I)
 # Built console executables and packages that xspe's own tools produce (lv2pack.py, Switch homebrew): allowed to a
 # literal RFC 1918, loopback or link-local address on the owner's LAN, never off-LAN and never from a game directory.
 LOCAL_DEPLOY_EXT = re.compile(r'\.(pkg|self|nro)$', re.I)
@@ -88,6 +91,11 @@ MSG_UPLOAD = 'Disc images, executables, keys and dumps of a game never leave thi
 
 def is_game_path(arg):
     return bool(GAME_EXT.search(arg) or GAME_DIR.search(arg))
+
+
+def is_shot(arg):
+    """A picture or a video whose folders, but for one named frames, are not a game's."""
+    return bool(SHOT_EXT.search(arg)) and not GAME_DIR.search(re.sub(r'(^|/)frames(?=/)', r'\1shots', arg))
 
 
 def strip_heredocs(command):
@@ -346,7 +354,7 @@ def check_upload(word, args):
         sent = [a for k, a in enumerate(args[2:], 2) if not a.startswith('-') and not args[k - 1].startswith('-')]
     else:
         return False
-    game_sent = [s for s in sent if ' ' not in s and is_game_path(s)]
+    game_sent = [s for s in sent if ' ' not in s and is_game_path(s) and not is_shot(s)]
     if not game_sent:
         return False
     if all(is_local_deploy_file(s) for s in game_sent) and is_local_deploy_target(word, args):

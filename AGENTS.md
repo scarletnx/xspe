@@ -23,9 +23,11 @@ benchmarks live in `.claude/rules/`.
   follow Simplified Technical English (`ste100` skill). The edit hook checks changed paragraphs, and the ctest
   `claude_ste100` checks all agent files.
 - **No game or firmware content goes into git or leaves this machine.** Disc images, executables, keys, shaders,
-  textures, frames and dumps stay local (`docs/tests.md`, "Game content"). A game run is a build target
+  textures and dumps stay local (`docs/tests.md`, "Game content"). A game run is a build target
   `gamerun_<name>` with a cache variable (`XSPE_TEST_DISC`, `XSPE_TEST_PS1_CUE`). Golden files hold only kit outputs.
   `.claude/hooks/guard.py` blocks the obvious paths.
+- **You can show screenshots and short videos of a run.** Post them on Discord or attach them to a pull request. Do not
+  commit them.
 - **Declare the meaning, never hand-write translations.** Special cases for one pair or game are wrong (PRs #44, #46,
   #54). Put shared identities in `src/core/` or the generic matcher. Keep each host isel file small, build host tiles
   from `DEFINSN` through `guest-writes` with a SAT proof, and put shared passes in new files, not in `tile.lisp`.
