@@ -4,7 +4,5 @@ frame 3 hash C33B0A2B6851DCA5 size 320x224
 frames 3, vbl-cnt 2, z80-reply 35, sram CAFE, sentinel 600D, kicks 1
 pixels fix1 FF0000 fix2 00FF00 spr1 0000FF bg 004485
 unmapped 0
-present: rsx: a pixel's program was refused: it reads more words and texels than there is room for, 256; it has 4787 nodes, 0 texels
-present: neogeo-show-card's program was not compiled
-neogeo-show: 12 pictures of its demonstration's, the first as it was, 2 memories as they were, 0 differ, 5 not made, 0 of one colour, 0 that the machine shows another way
+neogeo-show: 12 pictures of its demonstration's, the first as it was, 2 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
 present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

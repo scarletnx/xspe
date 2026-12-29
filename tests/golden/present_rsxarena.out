@@ -1,4 +1,4 @@
-ok   VRAM layout scaling (16 MiB ref + 218 MiB LV2)
+ok   VRAM layout scaling (20 MiB ref + 218 MiB LV2)
 ok   40x 320x240/640x480 colour+depth reclamation & LRU eviction (0 leaks)
 ok   12-surface end-to-end RSX LRU eviction pixel/depth parity
 ok   post-eviction Z16 depth-tested draw round-trip under Z24S8 eviction
