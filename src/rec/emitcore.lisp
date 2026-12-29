@@ -861,6 +861,66 @@
                  ,(subst ri :ri (subst rf :rf fp-ret-single-form)))
              nil)))))
 
+(defmacro define-rec-aot-thunk (&optional host-key &key abi (max-int 6) (max-float 8)
+                                          (save-base :abi) align-stack-link
+                                          prologue save-int save-int-pair
+                                          save-float save-float-pair
+                                          load-desc load-args call
+                                          return-float epilogue)
+  "derive REC-AOT-EMIT-THUNK from DEFABI via core:plan-thunk-frame across host architectures"
+  (let* ((a (cond (abi (if (consp abi) (eval abi) abi))
+                  (host-key (abi-of-host host-key))
+                  (t (host-abi))))
+         (sb (if (eq save-base :call-area)
+                 (+ (or (abi-frame a :linkage) 0) (or (abi-frame a :param-save) 0))
+                 save-base))
+         (tf (plan-thunk-frame a :max-int max-int :max-float max-float
+                               :save-base sb :align-stack-link align-stack-link))
+         (fb (getf tf :frame-bytes))
+         (sbase (getf tf :save-base))
+         (lr-caller (abi-frame a :lr-caller-off))
+         (env (list (cons :tf-sp (getf tf :sp))
+                    (cons :tf-fp (getf tf :fp))
+                    (cons :tf-link (getf tf :link))
+                    (cons :tf-fb fb)
+                    (cons :tf-neg-fb (- fb))
+                    (cons :tf-neg-fb4-14 (logand (ash (- fb) -2) #x3FFF))
+                    (cons :tf-fwords (ash fb -3))
+                    (cons :tf-neg-fwords (- (ash fb -3)))
+                    (cons :tf-sbase sbase)
+                    (cons :tf-sbase4 (ash sbase -2))
+                    (cons :tf-lr-off4 (and lr-caller (ash lr-caller -2)))
+                    (cons :tf-a0 (getf tf :call-arg0))
+                    (cons :tf-a1 (getf tf :call-arg1))
+                    (cons :tf-ri (getf tf :ret-int))
+                    (cons :tf-rf (getf tf :ret-float)))))
+    (labels ((inst (form &rest extra)
+               (sublis (append extra env) form))
+             (emit-saves (pairs-key slots-key pair-tpl single-tpl)
+               (if pair-tpl
+                   (loop for (r1 r2 off) in (getf tf pairs-key)
+                         collect (if r2
+                                     (inst pair-tpl (cons :tf-r1 r1) (cons :tf-r2 r2)
+                                           (cons :tf-off off) (cons :tf-off8 (ash off -3)))
+                                     (inst single-tpl (cons :tf-r r1)
+                                           (cons :tf-off off) (cons :tf-off8 (ash off -3)))))
+                   (loop for (r . off) in (getf tf slots-key)
+                         collect (inst single-tpl (cons :tf-r r)
+                                       (cons :tf-off off) (cons :tf-off4 (ash off -2))
+                                       (cons :tf-off8 (ash off -3)))))))
+      `(defun rec-aot-emit-thunk ()
+         "emit the C-to-CBC thunk into *rec-code* derived from core:plan-thunk-frame"
+         (setq *rec-pos* 0 *rec-aot-nrel* 0)
+         ,(inst prologue)
+         ,@(emit-saves :int-pairs :int-slots save-int-pair save-int)
+         ,@(emit-saves :float-pairs :float-slots save-float-pair save-float)
+         ,(inst load-desc)
+         ,(inst load-args)
+         ,(inst call)
+         ,(inst return-float)
+         ,(inst epilogue)
+         nil))))
+
 ;;; ---- shared cold AOT indirect-jump / miss / epilogue stubs -----------------------------------------
 
 (defmacro define-rec-aot-indirect-stubs (&key ctx ip1 a0 range-check align-check load-entry-zero

@@ -120,6 +120,20 @@
   (setq *rec-store-reg* addr *rec-store-bytes* nbytes *rec-store-pending* 1)
   nil)
 
+(defun rec-space-scratch-reg (skip)
+  "first unaliased caller-saved scratch register other than *rec-store-reg* and SKIP (255 if none),
+   without perturbing *rec-ntemp*"
+  (declare (type u8 skip))
+  (let ((found 255))
+    (declare (type u8 found))
+    (dotimes (i +rec-nscratch+)
+      (let ((r (aref *rec-scratch* i)))
+        (declare (type u8 r))
+        (when (and (= found 255) (not (logbitp i *rec-alias-scratch*))
+                   (/= r *rec-store-reg*) (/= r skip))
+          (setq found r))))
+    found))
+
 ;;; ---- the declared space and the wide space ------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
