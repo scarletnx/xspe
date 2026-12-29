@@ -22,6 +22,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "digits.h"
 
 #if ('A' & 0xFF) == 0xC1 && ('0' & 0xFF) == 0xF0
 #define CTIL_EXEC_EBCDIC 1
@@ -152,8 +153,6 @@ CTIL_INLINE const char *ctil_kit_str(const char *s, char *buf, size_t cap)
 
 #if CTIL_KIT_EBCDIC != CTIL_EXEC_EBCDIC
 CTIL_COLD void CTIL_N(host_write_host_string)(const char *s);
-CTIL_COLD void CTIL_N(host_write_udec)(uint64_t x);
-CTIL_COLD void CTIL_N(host_newline)(void);
 void CTIL_N(host_console_error)(uint8_t on);
 #endif
 
@@ -168,11 +167,11 @@ CTIL_INLINE const char *ctil_kit_name(const char *s, char *buf, size_t cap)
 	if (n >= cap) {
 		CTIL_N(host_console_error)(1);
 		CTIL_N(host_write_host_string)("a path or a name of the kit's has ");
-		CTIL_N(host_write_udec)(n);
+		CTIL_N(host_write_host_string)(CTIL_UDEC(n));
 		CTIL_N(host_write_host_string)(" bytes, ");
-		CTIL_N(host_write_udec)(cap - 1u);
+		CTIL_N(host_write_host_string)(CTIL_UDEC(cap - 1u));
 		CTIL_N(host_write_host_string)(" at most here: it is taken for none");
-		CTIL_N(host_newline)();
+		CTIL_N(host_write_host_string)("\n");
 		CTIL_N(host_console_error)(0);
 		return "";
 	}

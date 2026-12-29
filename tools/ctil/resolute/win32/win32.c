@@ -197,30 +197,6 @@ void CTIL_N(host_write_buf)(const char *s, uint32_t n)
 #endif
 }
 
-void CTIL_N(host_write_dec)(int64_t x)
-{
-	fprintf(CONSOLE, "%" PRId64, x);
-	console_ends(0);
-}
-
-void CTIL_N(host_write_udec)(uint64_t x)
-{
-	fprintf(CONSOLE, "%" PRIu64, x);
-	console_ends(0);
-}
-
-void CTIL_N(host_write_hex)(uint64_t x, uint8_t digits)
-{
-	fprintf(CONSOLE, "%0*" PRIX64, (int)digits, x);
-	console_ends(0);
-}
-
-void CTIL_N(host_newline)(void)
-{
-	putc('\n', CONSOLE);
-	console_ends('\n');
-}
-
 void CTIL_N(host_fresh_line)(void)
 {
 	if (console_mid) {

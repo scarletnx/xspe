@@ -7,6 +7,7 @@
  * addresses. The kit's prefix (CTIL_PREFIX) comes from the command line, as the resolute's. */
 #include <stdint.h>
 #include "ctilrt.h"
+#include "digits.h"
 #include "unix.h"
 
 #define THREADS 4
@@ -26,8 +27,8 @@ say(const char *s, uint64_t v)
 {
 	CTIL_N(host_write_string)(s);
 	CTIL_N(host_write_string)(" ");
-	CTIL_N(host_write_udec)(v);
-	CTIL_N(host_newline)();
+	CTIL_N(host_write_host_string)(CTIL_UDEC(v));
+	CTIL_N(host_write_host_string)("\n");
 }
 
 /* each host thread: its counts, and its own armed instance and mark through all of them */

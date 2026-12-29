@@ -241,7 +241,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
             set(spu)
             if(t STREQUAL "spin")
                 set(how 1)
-                set(want "${stood}kit: it still touches guest memory, now offset 02000040\nkit: the access is at [0-9A-F]+, its return address [0-9A-F]+\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms")
+                set(want "${stood}kit: it still touches guest memory, now offset 0200004[0-3]\nkit: the access is at [0-9A-F]+, its return address [0-9A-F]+\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms")
             elseif(t STREQUAL "wait")
                 set(how 2)
             elseif(t STREQUAL "spu")

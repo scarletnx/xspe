@@ -107,11 +107,11 @@ static uint32_t info_changed(uint32_t say_it)
 		n++;
 		if (say_it && n <= 64) {
 			lv2_puts("driver: ");
-			CTIL_N(host_write_hex)(4 * k, 4);
+			CTIL_N(host_write_host_string)(CTIL_HEX(4 * k, 4));
 			lv2_puts(" was ");
-			CTIL_N(host_write_hex)(info_before[k], 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(info_before[k], 8));
 			lv2_puts(" is ");
-			CTIL_N(host_write_hex)(now, 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(now, 8));
 			lv2_putc('\n');
 		}
 		info_before[k] = now;
@@ -129,17 +129,17 @@ static __attribute__((unused)) void info_events(void)
 		if (e.r3)
 			break;
 		lv2_puts("driver: event ");
-		CTIL_N(host_write_hex)(e.r4, 16);
+		CTIL_N(host_write_host_string)(CTIL_HEX(e.r4, 16));
 		lv2_putc(' ');
-		CTIL_N(host_write_hex)(e.r5, 16);
+		CTIL_N(host_write_host_string)(CTIL_HEX(e.r5, 16));
 		lv2_putc(' ');
-		CTIL_N(host_write_hex)(e.r6, 16);
+		CTIL_N(host_write_host_string)(CTIL_HEX(e.r6, 16));
 		lv2_putc(' ');
-		CTIL_N(host_write_hex)(e.r7, 16);
+		CTIL_N(host_write_host_string)(CTIL_HEX(e.r7, 16));
 		lv2_putc('\n');
 	}
 	lv2_puts("driver: events ");
-	CTIL_N(host_write_udec)(k);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(k));
 	lv2_putc('\n');
 }
 
@@ -178,7 +178,7 @@ static __attribute__((unused)) int64_t each(const uint32_t *words, const struct 
 		lv2_puts(items[i].name);
 		for (k = 1; k < items[i].n && k < 5; k++) {
 			lv2_putc(' ');
-			CTIL_N(host_write_hex)(words[items[i].at + k], 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(words[items[i].at + k], 8));
 		}
 		lv2_putc('\n');
 		r = run(words + items[i].at, length, ++count);

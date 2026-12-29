@@ -7,6 +7,8 @@
 #ifndef CTIL_TEXTOUT_H
 #define CTIL_TEXTOUT_H
 
+#include "digits.h"
+
 static void text_puts(const char *s)
 {
 	while (*s)
@@ -16,17 +18,7 @@ static void text_puts(const char *s)
 /* X as digits of BASE, at least WIDTH of them */
 static void put_num(uint64_t x, unsigned base, unsigned width)
 {
-	char d[24];
-	unsigned n = 0;
-	do {
-		unsigned v = (unsigned)(x % base);
-		d[n++] = (char)(v < 10 ? '0' + v : 'A' + v - 10);
-		x /= base;
-	} while (x);
-	while (n < width && n < sizeof d)
-		d[n++] = '0';
-	while (n)
-		TEXT_PUTC(d[--n]);
+	text_puts(ctil_digits((char[CTIL_DIGITS_ROOM]){0}, x, base, width, 0));
 }
 
 void CTIL_N(host_write_host_string)(const char *s) { text_puts(s); }
@@ -40,17 +32,6 @@ void CTIL_N(host_write_buf)(const char *s, uint32_t n)
 	for (uint32_t i = 0; i < n; i++)
 		TEXT_PUTC(ctil_kit_to_host_byte((uint8_t)s[i]));
 }
-void CTIL_N(host_write_dec)(int64_t x)
-{
-	if (x < 0) {
-		TEXT_PUTC('-');
-		put_num((uint64_t)0 - (uint64_t)x, 10, 1);
-	} else
-		put_num((uint64_t)x, 10, 1);
-}
-void CTIL_N(host_write_udec)(uint64_t x) { put_num(x, 10, 1); }
-void CTIL_N(host_write_hex)(uint64_t x, uint8_t digits) { put_num(x, 16, digits); }
-void CTIL_N(host_newline)(void) { TEXT_PUTC('\n'); }
 void CTIL_N(host_fresh_line)(void)
 {
 	if (text_mid)

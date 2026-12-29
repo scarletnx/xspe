@@ -13,6 +13,7 @@
  */
 #include "winlv2.h"
 
+#include "../common/digits.h"
 #include "../lv2/lv2.h"
 #include "../lv2/lv2core.h"
 
@@ -129,9 +130,9 @@ uint32_t lv2win_open(uint32_t *bytes)
 	lv2_closer(lv2rsx_close);
 	if (word(info + INFO_VERSION) != DRIVER_VERSION) {
 		lv2_puts("window: the RSX driver's version is ");
-		CTIL_N(host_write_udec)(word(info + INFO_VERSION));
+		CTIL_N(host_write_host_string)(CTIL_UDEC(word(info + INFO_VERSION)));
 		lv2_puts(", and this way knows ");
-		CTIL_N(host_write_udec)(DRIVER_VERSION);
+		CTIL_N(host_write_host_string)(CTIL_UDEC(DRIVER_VERSION));
 		lv2_puts(" alone\n");
 		lv2rsx_close();
 		return 0;
@@ -300,22 +301,22 @@ static void lv2rsx_dump_timeout(const char *why, uint32_t want_label, uint32_t c
 	lv2_puts("rsx: ");
 	lv2_puts(why);
 	lv2_puts(" PUT=");
-	CTIL_N(host_write_hex)(put_v, 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(put_v, 8));
 	lv2_puts(" GET=");
-	CTIL_N(host_write_hex)(get_v, 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(get_v, 8));
 	lv2_puts(" REF=");
-	CTIL_N(host_write_hex)(ref_v, 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(ref_v, 8));
 	lv2_puts(" label=");
-	CTIL_N(host_write_hex)(lbl_v, 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(lbl_v, 8));
 	lv2_puts(" want=");
-	CTIL_N(host_write_hex)(want_label, 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(want_label, 8));
 	lv2_puts(" count=");
-	CTIL_N(host_write_udec)(count);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(count));
 	/* the driver's words: the last error that the RSX's interrupt gave, and the display head's flags (bit 31: flipped) */
 	lv2_puts(" last-error=");
-	CTIL_N(host_write_hex)(word(info + INFO_LAST_ERROR), 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(word(info + INFO_LAST_ERROR), 8));
 	lv2_puts(" flip-flags=");
-	CTIL_N(host_write_hex)(word(info + INFO_HEADS + HEAD * INFO_HEAD_BYTES + INFO_FLIP_FLAGS), 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(word(info + INFO_HEADS + HEAD * INFO_HEAD_BYTES + INFO_FLIP_FLAGS), 8));
 	lv2_putc('\n');
 	if ((get_v & 3u) != 0)
 		return;
@@ -325,13 +326,13 @@ static void lv2rsx_dump_timeout(const char *why, uint32_t want_label, uint32_t c
 			const uint32_t start = rel >= 32u ? rel - 32u : 0u;
 			uint32_t off;
 			lv2_puts("rsx: fifo ");
-			CTIL_N(host_write_hex)(area[i].offset + start, 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(area[i].offset + start, 8));
 			lv2_puts("..");
-			CTIL_N(host_write_hex)(get_v, 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(get_v, 8));
 			lv2_putc(':');
 			for (off = start; off <= rel; off += 4u) {
 				lv2_putc(' ');
-				CTIL_N(host_write_hex)(word(area[i].address + off), 8);
+				CTIL_N(host_write_host_string)(CTIL_HEX(word(area[i].address + off), 8));
 			}
 			lv2_putc('\n');
 			return;
@@ -434,9 +435,9 @@ int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count)
 			dumps++;
 			lv2_puts(!io ? "rsx: refused: no memory is mapped for the RSX\n" : !reports_base ? "rsx: refused: no reports\n" : "rsx: refused: words ");
 			if (io && reports_base) {
-				CTIL_N(host_write_udec)(count);
+				CTIL_N(host_write_host_string)(CTIL_UDEC(count));
 				lv2_puts(", at least 1 and at most ");
-				CTIL_N(host_write_udec)(HOST_FIFO_WORDS - 12);
+				CTIL_N(host_write_host_string)(CTIL_UDEC(HOST_FIFO_WORDS - 12));
 				lv2_putc('\n');
 			}
 		}

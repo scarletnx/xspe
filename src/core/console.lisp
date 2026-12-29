@@ -6,23 +6,10 @@
 (defhost host-write-string ((s string)) nil
   (write-string s) nil)
 
-(defhost host-write-dec ((x (signed-byte 64))) nil
-  (format t "~D" x) nil)
-
-(defhost host-write-udec ((x (unsigned-byte 64))) nil
-  (format t "~D" x) nil)
-
-;; x in upper-case hexadecimal, zero-padded to at least digits digits
-(defhost host-write-hex ((x (unsigned-byte 64)) (digits (unsigned-byte 8))) nil
-  (format t "~v,'0X" digits x) nil)
-
 ;; write the character of code C to the console (a name or text kept as bytes: the command line's, a
 ;; disassembler's tables)
 (defhost host-write-char ((c (unsigned-byte 32))) nil
   (write-char (code-char c)) nil)
-
-(defhost host-newline () nil
-  (terpri) nil)
 
 ;; the console's text as the lowering writes it (docs/ctil.md, "Text"): the first N bytes of S, which the
 ;; lowering made in a buffer on the stack (S is no Lisp string at run time)
@@ -52,6 +39,25 @@
      nil))
 
 (text-hosts host-write-string host-write-dec host-write-udec host-write-hex host-write-char host-newline)
+
+;; Numbers and a line's end. No host has a function for them: a call joins its run of output forms as a text host's does,
+;; so a line that is written by calls that follow each other goes to the console in one HOST-WRITE-BUF, and another thread's
+;; text does not come between its parts.
+(defun host-write-dec (x)
+  (declare (type (signed-byte 64) x))
+  (format t "~D" x) nil)
+
+(defun host-write-udec (x)
+  (declare (type (unsigned-byte 64) x))
+  (format t "~D" x) nil)
+
+;; X in upper-case hexadecimal, zero-padded to at least DIGITS digits
+(defun host-write-hex (x digits)
+  (declare (type (unsigned-byte 64) x) (type (unsigned-byte 8) digits))
+  (format t "~v,'0X" digits x) nil)
+
+(defun host-newline ()
+  (terpri) nil)
 
 ;; the meaning of ~mincol,padcharR for an integer X: its digits in BASE (2 to 36), upper case, a '-' first when it
 ;; is negative, padded on the left with the character of code PAD up to MINCOL (the padding before the sign), as

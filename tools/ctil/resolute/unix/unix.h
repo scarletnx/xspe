@@ -19,10 +19,6 @@
  * leads to one out of the hot paths. A run of output forms is one host_write_buf (docs/ctil.md, "Text") */
 CTIL_COLD void CTIL_N(host_write_buf)(const char *s, uint32_t n);
 CTIL_COLD void CTIL_N(host_write_string)(const char *s);
-CTIL_COLD void CTIL_N(host_write_dec)(int64_t x);
-CTIL_COLD void CTIL_N(host_write_udec)(uint64_t x);
-CTIL_COLD void CTIL_N(host_write_hex)(uint64_t x, uint8_t digits);
-CTIL_COLD void CTIL_N(host_newline)(void);
 CTIL_COLD void CTIL_N(host_fresh_line)(void);
 
 /* the guest timebase (src/isa/ppc/branch.lisp): monotonic, at the

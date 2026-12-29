@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "../../tools/ctil/resolute/common/digits.h"
 #include "lv2.h"
 #include "lv2core.h"
 
@@ -18,9 +19,9 @@ static __attribute__((unused)) uint32_t check_failed;
 		if (!(ok)) {                                                                                           \
 			check_failed++;                                                                                \
 			lv2_puts("line ");                                                                             \
-			CTIL_N(host_write_udec)(__LINE__);                                                             \
+			CTIL_N(host_write_host_string)(CTIL_UDEC(__LINE__));                                           \
 			lv2_puts(": not " #ok ": ");                                                                   \
-			CTIL_N(host_write_hex)((uint64_t)(got), 16);                                                   \
+			CTIL_N(host_write_host_string)(CTIL_HEX((uint64_t)(got), 16));                                 \
 			lv2_putc('\n');                                                                                \
 		}                                                                                                      \
 	} while (0)

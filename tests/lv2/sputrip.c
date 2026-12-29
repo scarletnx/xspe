@@ -34,7 +34,7 @@ static const char *const ways[] = { "mailbox", "signal", "line" };
 static void say_time(const char *what, uint64_t ticks, uint32_t n)
 {
 	lv2_puts(what);
-	CTIL_N(host_write_udec)(ticks * 1000000000u / lv2_tick_hz / n);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(ticks * 1000000000u / lv2_tick_hz / n));
 	lv2_puts(" ns");
 }
 

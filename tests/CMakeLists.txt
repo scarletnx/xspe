@@ -932,6 +932,7 @@ set(xspe_cache_models ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a78c.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp)
 xspe_eval_test(core_cache ${xspe_cache_models} ${xspe_tests}/core/cache.lisp)
+xspe_eval_test(core_console ${XSPE_CORE} ${xspe_tests}/core/console.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_consttab ${xspe_cache_models} ${xspe_tests}/core/consttab.lisp)
 xspe_eval_test(core_idiom ${xspe_cache_models} ${xspe_tests}/core/idiom.lisp)
 xspe_eval_test(core_loop_cost ${xspe_cache_models} ${xspe_tests}/core/loopcost.lisp)
@@ -2219,7 +2220,7 @@ add_test(NAME lower_recog_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/recog.lisp"
         "-DMATCH=CTIL_PAR_FOR\\(f_core__rc_gather_[0-9]+_parfn1, ;CTIL_PAR_FOR\\(f_core__rc_chains_[0-9]+_parfn1, ;CTIL_PAR_FOR\\(f_core__rc_reduce_[0-9]+_parfn1, ;v_core__hits_[0-9]+_red\\[CTIL_PAR_WORKER\\(\\)\\];<= \\(uint64_t\\)\\(0x40u\\);CTIL_LANES$"
         "-DNOMATCH=rc_sum_[0-9]+_parfn;rc_shift_[0-9]+_parfn;rc_window_[0-9]+_parfn;rc_unreduce_[0-9]+_parfn"
-        "-DERRMATCH=RC-ROWS:[0-9]+: independent \\(static\\);RC-GATHER:[0-9]+: independent \\(static\\);RC-CHAINS:[0-9]+: independent \\(hybrid: count <= 64\\);RC-SCRATCH:[0-9]+: independent \\(hybrid: \\(%STRUCT-REF CORE::[*]RCS[*] 'CORE::RCS 0\\) <= 12\\);RC-SUM:[0-9]+: dependent: writes a value every iteration shares;RC-SHIFT:[0-9]+: dependent: two iterations meet at once;RC-WINDOW:[0-9]+: dependent: two iterations meet at once;RC-REDUCE:[0-9]+: independent \\(static; reductions: HITS [+] BITS logior TOP max\\);RC-UNREDUCE:[0-9]+: dependent: assigns a variable of the function around it"
+        "-DERRMATCH=RC-ROWS:[0-9]+: independent \\(static\\);RC-GATHER:[0-9]+: independent \\(static\\);RC-CHAINS:[0-9]+: independent \\(hybrid: count <= 64\\);RC-SCRATCH:[0-9]+: independent \\(hybrid: \\(%STRUCT-REF CORE::[*]RCS[*] 'CORE::RCS 0\\) <= 12\\);RC-SUM:[0-9]+: dependent: writes a value every iteration shares;RC-SHIFT:[0-9]+: dependent: two iterations meet at once;RC-LINES:[0-9]+: dependent: calls a builtin that changes something;RC-TERPRI:[0-9]+: dependent: calls a builtin that changes something;RC-WINDOW:[0-9]+: dependent: two iterations meet at once;RC-REDUCE:[0-9]+: independent \\(static; reductions: HITS [+] BITS logior TOP max\\);RC-UNREDUCE:[0-9]+: dependent: assigns a variable of the function around it"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_ctil_opts(TESTS lower_recog_c OPTS --recognise --indep-debug)
 # shared-state classification gate (tools/btil/src/recog.inc): global commutative reductions (effort counters)
@@ -2307,6 +2308,7 @@ add_test(NAME lower_constfn_c
         "-DMATCH=f_core__cf_next_[0-9]+\\(\\)" "-DNOMATCH=dead"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_lower_test(constfn ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/constfn.lisp)
+xspe_lower_test(core_console ${XSPE_CORE} ${xspe_tests}/core/console.lisp)
 add_test(NAME lower_gzero_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_gzero_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=gzero_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/gzero.lisp"

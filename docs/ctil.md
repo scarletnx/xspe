@@ -746,7 +746,8 @@ without the lock; any other build lowers ELSE and FORM is not in the program.
 * Before lowering FORM, ctil walks every function it reaches, every branch
   taken, and refuses the program when code outside a `strongly` calls a host
   function that `lock-free-hosts` does not list (the lock's own take,
-  release and waits among them), refers to a global that no `weak-globals`
+  release and waits among them), writes text (`format` and the text hosts
+  alike), refers to a global that no `weak-globals`
   declares (`:frozen`: changes only while no weak section runs; `:own`: an
   array by thread), or assigns a `:frozen` one. The error names the chain of
   calls and the global or host function (`tests/reject/weak*.lisp`).
@@ -1185,8 +1186,11 @@ form:
 * The buffer's size is the largest segment, as a class of 64, 256, 1024 or 4096 bytes. A
   segment that would pass 4096 bytes is written first.
 * The run ends with one `host_write_buf`. The console's calls are cold (`CTIL_COLD`).
-* The text hosts (`host-write-string`, `host-write-dec`, `host-write-hex`, ...) join a run
-  through their reference bodies: `(text-hosts ...)` names them, a declared rewrite.
+* The text hosts (`host-write-string`, `host-write-char`) join a run through their reference
+  bodies: `(text-hosts ...)` names them, a declared rewrite. It names functions of Lisp too:
+  `host-write-dec`, `host-write-udec`, `host-write-hex` and `host-newline` are no functions of
+  a host, and a line made of them is one `host_write_buf`. What a resolute itself says has its
+  digits from `resolute/common/digits.h`.
 * Refused, with the directive: the `:` and `@` modifiers, and each directive not in the list.
 
 * An argument that may print (a walk of the functions it calls finds an output form)
