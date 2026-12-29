@@ -34,4 +34,14 @@ ok: example.test: TRY_AGAIN
 GetHostByNameRequest 192.168.1.9: 0 00000000 00000000 0000001C
 ok: a number still
 ok: the host was not asked
+
+---- host-thread mode: machine lock released across blocking DNS
+GetHostByNameRequest example.test: 0 00000000 00000000 00000021
+ok: by-name succeeds in host mode
+ok: host-net-resolve ran with machine lock released
+ok: machine lock re-acquired after by-name
+GetHostByAddrRequest 93.184.216.34 (host mode): 0 00000000 00000000 0000001D
+ok: rname succeeds in host mode
+ok: host-net-rname ran with machine lock released
+ok: machine lock re-acquired after rname
 [exit 0]

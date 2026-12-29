@@ -14,9 +14,11 @@
  * Fault-handler invariants:
  *   - Fixed table of FILERD_XFORM_MAX_REGIONS (64) active regions.
  *   - Zero dynamic allocation (no malloc/free) and zero stdio inside the fault handler.
- *   - Async-signal-safe on Unix (atomic spinlock, pread, mprotect, pure-C transform callback);
+ *   - Async-signal-safe on Unix (short relaxed spinlock for metadata only, released before pread,
+ *     mprotect, and transform callbacks; per-thread re-entrancy guard prevents self-deadlock);
  *     chains to any previously installed SIGSEGV/SIGBUS handler for addresses outside registered regions.
- *   - VEH-safe on Win32 (SRWLOCK, ReadFile, VirtualQuery/VirtualAlloc/VirtualProtect).
+ *   - VEH-safe on Win32 (SRWLOCK for metadata only, released before ReadFile,
+ *     VirtualQuery/VirtualAlloc/VirtualProtect, and transform callbacks).
  */
 #ifndef CTIL_FILERD_XFORM_H
 #define CTIL_FILERD_XFORM_H
@@ -34,6 +36,7 @@
 typedef HANDLE filerd_xform_file_t;
 #else
 #include <errno.h>
+#include <sched.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -45,12 +48,14 @@ typedef int filerd_xform_file_t;
 #define FILERD_XFORM_INLINE_BYTES 64u /* 256 pages (1 MiB @ 4 KiB) without heap allocation */
 
 /* Page states (2 bits per page):
- *   0 (COLD)  : inaccessible (PAGE_NOACCESS / PROT_NONE), not yet faulted or evicted.
- *   1 (CLEAN) : populated by read_fn, no guest writes recorded; eligible for OS eviction.
- *   2 (DIRTY) : write_fn fired after a guest write; preserved across filerd_xform_evict(). */
-#define FX_PG_COLD  0u
-#define FX_PG_CLEAN 1u
-#define FX_PG_DIRTY 2u
+ *   0 (COLD)    : inaccessible (PAGE_NOACCESS / PROT_NONE), not yet faulted or evicted.
+ *   1 (CLEAN)   : populated by read_fn, no guest writes recorded; eligible for OS eviction.
+ *   2 (DIRTY)   : write_fn fired after a guest write; preserved across filerd_xform_evict().
+ *   3 (LOADING) : in-flight fault I/O or callback running outside fx_lock; concurrent faults wait. */
+#define FX_PG_COLD    0u
+#define FX_PG_CLEAN   1u
+#define FX_PG_DIRTY   2u
+#define FX_PG_LOADING 3u
 
 typedef int (*filerd_xform_read_fn)(uint8_t *page_dst, const uint8_t *raw_src,
                                     uint64_t file_off, uint32_t page_len, void *ctx);
@@ -60,6 +65,8 @@ typedef int (*filerd_xform_write_fn)(uint8_t *page_ptr, uint64_t file_off,
 
 struct filerd_xform_region {
 	int active;
+	int unregistering;
+	uint32_t inflight;
 	uint8_t *base;
 	size_t len;
 	size_t npages;
@@ -80,34 +87,116 @@ struct filerd_xform_region {
 #define FX_MAYBE_UNUSED
 #endif
 
+#if defined(_MSC_VER)
+#define FX_TLS __declspec(thread)
+#elif defined(CTIL_ONE_THREAD) || defined(__DJGPP__) || defined(__MSDOS__)
+#define FX_TLS
+#else
+#define FX_TLS __thread
+#endif
+
 static struct filerd_xform_region fx_regions[FILERD_XFORM_MAX_REGIONS];
 static uint8_t fx_raw_buf[FILERD_XFORM_MAX_PAGESZ];
+static uint32_t fx_io_busy_mask;
 static size_t fx_cached_pagesz;
+static FX_TLS volatile int fx_in_lock;
 
 #if defined(_WIN32)
 static SRWLOCK fx_lock = SRWLOCK_INIT;
+static volatile LONG fx_active_count;
 #ifndef FILERD_XFORM_EXTERNAL_VEH
 static PVOID fx_veh_handle;
 #endif
-static inline void fx_lock_acquire(void) { AcquireSRWLockExclusive(&fx_lock); }
-static inline void fx_lock_release(void) { ReleaseSRWLockExclusive(&fx_lock); }
+static inline int fx_active_any(void)
+{
+	return InterlockedCompareExchange(&fx_active_count, 0, 0) > 0;
+}
+static inline void fx_active_inc(void) { (void)InterlockedIncrement(&fx_active_count); }
+static inline void fx_active_dec(void) { (void)InterlockedDecrement(&fx_active_count); }
+static inline void fx_yield_pause(unsigned *spins)
+{
+	if (*spins < 64u) {
+		(*spins)++;
+		YieldProcessor();
+	} else {
+		SwitchToThread();
+	}
+}
+static inline void fx_lock_acquire(void)
+{
+	AcquireSRWLockExclusive(&fx_lock);
+	fx_in_lock++;
+}
+static inline void fx_lock_release(void)
+{
+	fx_in_lock--;
+	ReleaseSRWLockExclusive(&fx_lock);
+}
 #else
 static volatile int fx_spin;
+static volatile uint32_t fx_active_count;
 static int fx_sig_installed;
 static struct sigaction fx_old_segv;
 #if defined(SIGBUS)
 static struct sigaction fx_old_bus;
 #endif
+static inline int fx_active_any(void)
+{
+	return __atomic_load_n(&fx_active_count, __ATOMIC_ACQUIRE) > 0u;
+}
+static inline void fx_active_inc(void)
+{
+	(void)__atomic_add_fetch(&fx_active_count, 1u, __ATOMIC_RELEASE);
+}
+static inline void fx_active_dec(void)
+{
+	(void)__atomic_sub_fetch(&fx_active_count, 1u, __ATOMIC_RELEASE);
+}
+static inline void fx_cpu_relax(void)
+{
+#if defined(__x86_64__) || defined(__i386__)
+	__asm__ __volatile__("pause" ::: "memory");
+#elif defined(__aarch64__)
+	__asm__ __volatile__("yield" ::: "memory");
+#else
+	__asm__ __volatile__("" ::: "memory");
+#endif
+}
+static inline void fx_yield_pause(unsigned *spins)
+{
+	if (*spins < 64u) {
+		(*spins)++;
+		fx_cpu_relax();
+	} else {
+		(void)sched_yield();
+	}
+}
 static inline void fx_lock_acquire(void)
 {
-	while (__atomic_test_and_set(&fx_spin, __ATOMIC_ACQUIRE)) {
-	}
+	unsigned spins = 0;
+	while (__atomic_test_and_set(&fx_spin, __ATOMIC_ACQUIRE))
+		fx_yield_pause(&spins);
+	fx_in_lock++;
 }
 static inline void fx_lock_release(void)
 {
+	fx_in_lock--;
 	__atomic_clear(&fx_spin, __ATOMIC_RELEASE);
 }
 #endif
+
+static inline unsigned fx_io_slot_count(size_t ps, int *has_dst)
+{
+	if (ps > 0 && ps * 2u <= FILERD_XFORM_MAX_PAGESZ) {
+		unsigned n = (unsigned)(FILERD_XFORM_MAX_PAGESZ / (ps * 2u));
+		if (n > 16u)
+			n = 16u;
+		*has_dst = 1;
+		return n;
+	}
+	*has_dst = 0;
+	return 1u;
+}
 
 static inline size_t filerd_xform_pagesize(void)
 {
@@ -216,103 +305,197 @@ static inline int fx_set_page_prot(uint8_t *pg, size_t ps, int writable, int rea
 }
 
 /* Fault handler core (zero malloc, zero stdio, async-signal-safe on Unix, VEH-safe on Win32).
+ * fx_lock is held only for brief metadata transitions and NEVER across pread/ReadFile,
+ * mprotect/VirtualProtect, or user callbacks.
  * Returns 1 if the fault was handled and the instruction should resume, 0 otherwise. */
 static inline int filerd_xform_handle_fault(uintptr_t addr, int is_write)
 {
-	size_t ps = fx_cached_pagesz;
-	int handled = 0;
+	size_t ps;
+	unsigned wait_spins = 0;
+	int waited_loading = 0;
+
+	if (!fx_active_any() || fx_in_lock > 0)
+		return 0;
+	ps = fx_cached_pagesz;
 	if (!ps)
 		return 0;
 
-	fx_lock_acquire();
-	for (unsigned i = 0; i < FILERD_XFORM_MAX_REGIONS; i++) {
-		struct filerd_xform_region *r = &fx_regions[i];
-		uintptr_t lo, hi;
-		size_t idx;
-		uint8_t *pg;
-		uint64_t foff;
-		unsigned st;
-		if (!r->active)
-			continue;
-		lo = (uintptr_t)r->base;
-		hi = lo + r->len;
-		if (addr < lo || addr >= hi)
-			continue;
+	for (;;) {
+		int action = 0; /* 0 = done/miss, 1 = cold load, 2 = clean->dirty write upgrade, 3 = retry */
+		int handled = 0;
+		unsigned reg_i = 0;
+		size_t idx = 0;
+		uint8_t *pg = NULL;
+		uint64_t foff = 0;
+		size_t avail = ps;
+		filerd_xform_file_t file;
+		filerd_xform_read_fn read_fn = NULL;
+		filerd_xform_write_fn write_fn = NULL;
+		void *ctx = NULL;
+		int io_slot = -1;
+		int has_dst = 0;
 
-		idx = (size_t)((addr - lo) / ps);
-		pg = r->base + idx * ps;
-		foff = r->file_off + (uint64_t)idx * (uint64_t)ps;
-		st = fx_pg_get(r, idx);
+		memset(&file, 0, sizeof file);
+		fx_lock_acquire();
+		for (unsigned i = 0; i < FILERD_XFORM_MAX_REGIONS; i++) {
+			struct filerd_xform_region *r = &fx_regions[i];
+			uintptr_t lo, hi;
+			unsigned st;
+			if (!r->active || r->unregistering)
+				continue;
+			lo = (uintptr_t)r->base;
+			hi = lo + r->len;
+			if (addr < lo || addr >= hi)
+				continue;
 
-		if (st == FX_PG_COLD) {
-			size_t avail = ps;
-			int64_t got;
-			if (r->file_len > 0) {
-				uint64_t rel = (uint64_t)idx * (uint64_t)ps;
-				if (rel >= r->file_len)
-					avail = 0;
-				else if (r->file_len - rel < avail)
-					avail = (size_t)(r->file_len - rel);
-			}
-			if (!fx_make_page_rw(pg, ps))
-				break;
-			got = fx_read_raw(r->file, fx_raw_buf, (uint32_t)avail, foff);
-			if (got < 0) {
-				(void)fx_set_page_prot(pg, ps, 0, 0);
+			reg_i = i;
+			idx = (size_t)((addr - lo) / ps);
+			pg = r->base + idx * ps;
+			foff = r->file_off + (uint64_t)idx * (uint64_t)ps;
+			st = fx_pg_get(r, idx);
+
+			if (st == FX_PG_LOADING) {
+				waited_loading = 1;
+				action = 3;
 				break;
 			}
-			if ((size_t)got < ps)
-				memset(fx_raw_buf + (size_t)got, 0, ps - (size_t)got);
-			if ((size_t)got < ps)
-				memset(pg + (size_t)got, 0, ps - (size_t)got);
-			if (r->read_fn) {
-				if (r->read_fn(pg, fx_raw_buf, foff, (uint32_t)got, r->ctx) != 0) {
-					(void)fx_set_page_prot(pg, ps, 0, 0);
+			if (st == FX_PG_COLD) {
+				unsigned nslots = fx_io_slot_count(ps, &has_dst);
+				for (unsigned s = 0; s < nslots; s++) {
+					if ((fx_io_busy_mask & (1u << s)) == 0u) {
+						fx_io_busy_mask |= (1u << s);
+						io_slot = (int)s;
+						break;
+					}
+				}
+				if (io_slot < 0) {
+					action = 3;
 					break;
 				}
-			} else if (got > 0) {
-				memcpy(pg, fx_raw_buf, (size_t)got);
-			}
-			if (r->write_fn) {
-				if (!fx_set_page_prot(pg, ps, 0, 1))
-					break;
-			}
-			fx_pg_set(r, idx, FX_PG_CLEAN);
-			handled = 1;
-		} else if (st == FX_PG_CLEAN) {
-			if (!r->write_fn) {
-				/* Another thread already populated and left the page READWRITE */
-				handled = 1;
-			} else if (is_write == 0) {
-				/* Racing read fault after another thread populated the page as READONLY */
-				handled = 1;
-			} else {
-				/* Write fault on a clean READONLY page: upgrade to RW and fire write hook */
-				uint32_t plen = (uint32_t)ps;
 				if (r->file_len > 0) {
 					uint64_t rel = (uint64_t)idx * (uint64_t)ps;
 					if (rel >= r->file_len)
-						plen = 0;
-					else if (r->file_len - rel < plen)
-						plen = (uint32_t)(r->file_len - rel);
+						avail = 0;
+					else if (r->file_len - rel < avail)
+						avail = (size_t)(r->file_len - rel);
 				}
-				if (!fx_set_page_prot(pg, ps, 1, 1))
-					break;
-				if (r->write_fn(pg, foff, plen, r->ctx) != 0) {
-					(void)fx_set_page_prot(pg, ps, 0, 1);
-					break;
+				file = r->file;
+				read_fn = r->read_fn;
+				write_fn = r->write_fn;
+				ctx = r->ctx;
+				fx_pg_set(r, idx, FX_PG_LOADING);
+				r->inflight++;
+				action = 1;
+			} else if (st == FX_PG_CLEAN) {
+				if (!r->write_fn || is_write == 0 || (is_write < 0 && waited_loading)) {
+					/* Another thread already populated the page (or a racing read waited on
+					 * FX_PG_LOADING; if this was actually a write, resuming will re-fault
+					 * cleanly on the READONLY page with waited_loading == 0). */
+					handled = 1;
+				} else {
+					if (r->file_len > 0) {
+						uint64_t rel = (uint64_t)idx * (uint64_t)ps;
+						if (rel >= r->file_len)
+							avail = 0;
+						else if (r->file_len - rel < avail)
+							avail = (size_t)(r->file_len - rel);
+					}
+					write_fn = r->write_fn;
+					ctx = r->ctx;
+					fx_pg_set(r, idx, FX_PG_LOADING);
+					r->inflight++;
+					action = 2;
 				}
-				fx_pg_set(r, idx, FX_PG_DIRTY);
+			} else {
+				/* FX_PG_DIRTY: already populated and writable (racing fault from another thread) */
 				handled = 1;
 			}
-		} else {
-			/* FX_PG_DIRTY: already populated and writable (racing fault from another thread) */
-			handled = 1;
+			break;
 		}
-		break;
+		fx_lock_release();
+
+		if (action == 3) {
+			fx_yield_pause(&wait_spins);
+			continue;
+		}
+		if (action == 0)
+			return handled;
+
+		if (action == 1) {
+			uint8_t *raw_buf = has_dst ? (fx_raw_buf + (size_t)io_slot * (ps * 2u)) : fx_raw_buf;
+			uint8_t *dst_buf = has_dst ? (raw_buf + ps) : NULL;
+			int64_t got = fx_read_raw(file, raw_buf, (uint32_t)avail, foff);
+			int ok = 0;
+
+			if (got >= 0) {
+				if ((size_t)got < ps)
+					memset(raw_buf + (size_t)got, 0, ps - (size_t)got);
+				if (dst_buf) {
+					if ((size_t)got < ps)
+						memset(dst_buf + (size_t)got, 0, ps - (size_t)got);
+					if (read_fn) {
+						if (read_fn(dst_buf, raw_buf, foff, (uint32_t)got, ctx) == 0)
+							ok = 1;
+					} else {
+						if (got > 0)
+							memcpy(dst_buf, raw_buf, (size_t)got);
+						ok = 1;
+					}
+					if (ok) {
+						if (!fx_make_page_rw(pg, ps)) {
+							ok = 0;
+						} else {
+							memcpy(pg, dst_buf, ps);
+							if (write_fn && !fx_set_page_prot(pg, ps, 0, 1)) {
+								(void)fx_set_page_prot(pg, ps, 0, 0);
+								ok = 0;
+							}
+						}
+					}
+				} else {
+					if (fx_make_page_rw(pg, ps)) {
+						if ((size_t)got < ps)
+							memset(pg + (size_t)got, 0, ps - (size_t)got);
+						if (read_fn) {
+							if (read_fn(pg, raw_buf, foff, (uint32_t)got, ctx) == 0)
+								ok = 1;
+						} else {
+							if (got > 0)
+								memcpy(pg, raw_buf, (size_t)got);
+							ok = 1;
+						}
+						if (ok && write_fn && !fx_set_page_prot(pg, ps, 0, 1))
+							ok = 0;
+						if (!ok)
+							(void)fx_set_page_prot(pg, ps, 0, 0);
+					}
+				}
+			}
+
+			fx_lock_acquire();
+			fx_io_busy_mask &= ~(1u << (unsigned)io_slot);
+			fx_pg_set(&fx_regions[reg_i], idx, ok ? FX_PG_CLEAN : FX_PG_COLD);
+			fx_regions[reg_i].inflight--;
+			fx_lock_release();
+			return ok;
+		}
+
+		/* action == 2: Clean->Dirty write upgrade outside fx_lock. */
+		{
+			int ok = 0;
+			if (fx_set_page_prot(pg, ps, 1, 1)) {
+				if (write_fn(pg, foff, (uint32_t)avail, ctx) == 0)
+					ok = 1;
+				else
+					(void)fx_set_page_prot(pg, ps, 0, 1);
+			}
+			fx_lock_acquire();
+			fx_pg_set(&fx_regions[reg_i], idx, ok ? FX_PG_DIRTY : FX_PG_CLEAN);
+			fx_regions[reg_i].inflight--;
+			fx_lock_release();
+			return ok;
+		}
 	}
-	fx_lock_release();
-	return handled;
 }
 
 #if defined(_WIN32)
@@ -339,8 +522,12 @@ static FX_MAYBE_UNUSED LONG CALLBACK fx_standalone_veh(EXCEPTION_POINTERS *ep)
 static FX_MAYBE_UNUSED void fx_sig_handler(int sig, siginfo_t *info, void *uctx)
 {
 	struct sigaction *old_sa;
-	if (info && filerd_xform_handle_fault((uintptr_t)info->si_addr, -1))
+	int saved_errno = errno;
+	if (info && filerd_xform_handle_fault((uintptr_t)info->si_addr, -1)) {
+		errno = saved_errno;
 		return;
+	}
+	errno = saved_errno;
 
 #if defined(SIGBUS)
 	old_sa = (sig == SIGBUS) ? &fx_old_bus : &fx_old_segv;
@@ -524,6 +711,8 @@ static inline int filerd_xform_register(void *base, size_t len, filerd_xform_fil
 	}
 	{
 		struct filerd_xform_region *r = &fx_regions[slot];
+		r->unregistering = 0;
+		r->inflight = 0;
 		r->base = (uint8_t *)base;
 		r->len = len;
 		r->npages = npages;
@@ -542,39 +731,54 @@ static inline int filerd_xform_register(void *base, size_t len, filerd_xform_fil
 			r->pg_state_heap = 0;
 		}
 		r->active = 1;
+		fx_active_inc();
 	}
 	fx_lock_release();
 	return 0;
 }
 
 /* Unregister a transform region by its base address and restore committed pages to RW.
+ * Waits outside fx_lock for any in-flight fault I/O on this region to drain before cleanup.
  * Returns 0 on success, -1 if not found. */
 static inline int filerd_xform_unregister(void *base)
 {
 	uint8_t *heap_to_free = NULL;
 	uint8_t *restore_base = NULL;
 	size_t restore_len = 0;
-	int found = 0;
+	int slot = -1;
+	unsigned spins = 0;
 
 	if (!base)
 		return -1;
 	fx_lock_acquire();
 	for (unsigned i = 0; i < FILERD_XFORM_MAX_REGIONS; i++) {
 		struct filerd_xform_region *r = &fx_regions[i];
-		if (r->active && r->base == (uint8_t *)base) {
-			restore_base = r->base;
-			restore_len = r->len;
-			if (r->pg_state_heap)
-				heap_to_free = r->pg_state;
-			memset(r, 0, sizeof *r);
-			found = 1;
+		if (r->active && !r->unregistering && r->base == (uint8_t *)base) {
+			r->unregistering = 1;
+			slot = (int)i;
 			break;
 		}
 	}
+	if (slot < 0) {
+		fx_lock_release();
+		return -1;
+	}
+	while (fx_regions[slot].inflight > 0u) {
+		fx_lock_release();
+		fx_yield_pause(&spins);
+		fx_lock_acquire();
+	}
+	{
+		struct filerd_xform_region *r = &fx_regions[slot];
+		restore_base = r->base;
+		restore_len = r->len;
+		if (r->pg_state_heap)
+			heap_to_free = r->pg_state;
+		memset(r, 0, sizeof *r);
+		fx_active_dec();
+	}
 	fx_lock_release();
 
-	if (!found)
-		return -1;
 	fx_restore_rw_range(restore_base, restore_len);
 	if (heap_to_free)
 		free(heap_to_free);
@@ -600,7 +804,7 @@ static inline int64_t filerd_xform_evict(void *base, size_t len)
 		struct filerd_xform_region *r = &fx_regions[i];
 		uintptr_t rlo, rhi, ilo, ihi;
 		size_t first, last;
-		if (!r->active)
+		if (!r->active || r->unregistering)
 			continue;
 		rlo = (uintptr_t)r->base;
 		rhi = rlo + r->len;

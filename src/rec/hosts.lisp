@@ -107,6 +107,7 @@
                                  (len u32)) s32
   (declare (ignore kit key-lo key-hi src len))
   0)
+(host-does :blobcache host-blobcache-kit-get host-blobcache-kit-put)
 
 (defhost host-mem-base () u32
   0)

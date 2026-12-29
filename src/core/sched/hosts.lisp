@@ -132,7 +132,7 @@
 (deflock machine :take host-sched-lock :release host-sched-unlock
   :waits (host-sched-wait host-sched-signal host-sched-broadcast)
   :upgrade sched-strengthen :weakening machine-lock
-  :never (:file :gpu-wait :compile :audio-wait :thread :thread-join))
+  :never (:file :gpu-wait :compile :audio-wait :thread :thread-join :net))
 (lock-free-hosts host-sched-self host-sched-usec host-sched-held host-sched-threads
                  host-ntsync-avail host-ntsync-event-create host-ntsync-sem-create
                  host-ntsync-close host-ntsync-event-set host-ntsync-event-reset

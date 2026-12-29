@@ -18,10 +18,15 @@
 #include <windows.h>
 #define FILERD_XFORM_EXTERNAL_VEH 1
 #else
+#if defined(__FreeBSD__)
+#define __BSD_VISIBLE 1 /* MAP_ANON beside _XOPEN_SOURCE */
+#endif
 #define _XOPEN_SOURCE 700
 #define _DEFAULT_SOURCE
 #define _DARWIN_C_SOURCE /* MAP_ANON beside _XOPEN_SOURCE */
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #ifndef MAP_ANON
@@ -80,6 +85,141 @@ static int dirty_write_hook(uint8_t *page_ptr, uint64_t file_off,
 	xc->last_write_off = file_off;
 	return 0;
 }
+
+struct mt_ctx {
+	uint32_t seed;
+	size_t ps;
+	uint8_t *arena;
+	volatile uint32_t read_faults;
+	volatile int mode; /* 0 = normal, 1 = gate on page 0 until release, 2 = 2-thread barrier */
+	volatile int in_cb;
+	volatile int release;
+	volatile int entered;
+};
+
+static uint32_t mt_atomic_inc(volatile uint32_t *p)
+{
+#if defined(_WIN32)
+	return (uint32_t)InterlockedIncrement((volatile LONG *)p);
+#else
+	return __atomic_add_fetch(p, 1u, __ATOMIC_ACQ_REL);
+#endif
+}
+
+static int mt_atomic_inc_i(volatile int *p)
+{
+#if defined(_WIN32)
+	return (int)InterlockedIncrement((volatile LONG *)p);
+#else
+	return __atomic_add_fetch(p, 1, __ATOMIC_ACQ_REL);
+#endif
+}
+
+static int mt_atomic_load_i(const volatile int *p)
+{
+#if defined(_WIN32)
+	return (int)InterlockedCompareExchange((volatile LONG *)(uintptr_t)p, 0, 0);
+#else
+	return __atomic_load_n(p, __ATOMIC_ACQUIRE);
+#endif
+}
+
+static void mt_atomic_store_i(volatile int *p, int v)
+{
+#if defined(_WIN32)
+	(void)InterlockedExchange((volatile LONG *)p, (LONG)v);
+#else
+	__atomic_store_n(p, v, __ATOMIC_RELEASE);
+#endif
+}
+
+static void mt_yield(void)
+{
+#if defined(_WIN32)
+	SwitchToThread();
+#else
+	(void)sched_yield();
+#endif
+}
+
+static int mt_decrypt_page(uint8_t *page_dst, const uint8_t *raw_src,
+                           uint64_t file_off, uint32_t page_len, void *ctx)
+{
+	struct mt_ctx *mc = (struct mt_ctx *)ctx;
+	int mode = mt_atomic_load_i(&mc->mode);
+	if (mode == 1 && file_off == 0) {
+		mt_atomic_store_i(&mc->in_cb, 1);
+		while (mt_atomic_load_i(&mc->release) == 0)
+			mt_yield();
+	} else if (mode == 2) {
+		mt_atomic_inc_i(&mc->entered);
+		while (mt_atomic_load_i(&mc->entered) < 2)
+			mt_yield();
+	}
+	for (uint32_t i = 0; i < page_len; i++)
+		page_dst[i] = (uint8_t)(raw_src[i] ^ keystream_byte(file_off + i, mc->seed));
+	mt_atomic_inc(&mc->read_faults);
+	return 0;
+}
+
+struct mt_reader_arg {
+	struct mt_ctx *mc;
+	size_t page_idx;
+	volatile int *go;
+	int ok;
+};
+
+#if defined(_WIN32)
+static DWORD WINAPI mt_reader_fn(LPVOID p)
+#else
+static void *mt_reader_fn(void *p)
+#endif
+{
+	struct mt_reader_arg *a = (struct mt_reader_arg *)p;
+	size_t ps = a->mc->ps;
+	const volatile uint8_t *pg = a->mc->arena + a->page_idx * ps;
+	uint64_t base_off = (uint64_t)a->page_idx * (uint64_t)ps;
+	if (a->go) {
+		while (mt_atomic_load_i(a->go) == 0)
+			mt_yield();
+	}
+	a->ok = 1;
+	for (size_t i = 0; i < ps; i++) {
+		if (pg[i] != plain_byte(base_off + i)) {
+			a->ok = 0;
+			break;
+		}
+	}
+#if defined(_WIN32)
+	return 0;
+#else
+	return NULL;
+#endif
+}
+
+#if defined(_WIN32)
+typedef HANDLE mt_thread_t;
+static int mt_spawn(mt_thread_t *t, struct mt_reader_arg *a)
+{
+	*t = CreateThread(NULL, 0, mt_reader_fn, a, 0, NULL);
+	return *t != NULL ? 0 : -1;
+}
+static void mt_join(mt_thread_t t)
+{
+	(void)WaitForSingleObject(t, INFINITE);
+	CloseHandle(t);
+}
+#else
+typedef pthread_t mt_thread_t;
+static int mt_spawn(mt_thread_t *t, struct mt_reader_arg *a)
+{
+	return pthread_create(t, NULL, mt_reader_fn, a) == 0 ? 0 : -1;
+}
+static void mt_join(mt_thread_t t)
+{
+	(void)pthread_join(t, NULL);
+}
+#endif
 
 #if defined(_WIN32)
 static uint8_t *t_arena;
@@ -401,6 +541,100 @@ int main(int argc, char **argv)
 
 		if (filerd_xform_unregister(arena) != 0) {
 			fprintf(stderr, "FAIL [B7]: unregister failed\n");
+			goto out;
+		}
+	}
+
+	/* --- Suite C: Unlocked fault I/O & concurrent multi-thread fault safety (#5852) --- */
+	{
+		struct mt_ctx mc;
+		memset(&mc, 0, sizeof mc);
+		mc.seed = seed;
+		mc.ps = ps;
+		mc.arena = arena;
+
+		if (filerd_xform_register(arena, file_len, fh, 0, file_len,
+		                          mt_decrypt_page, NULL, &mc) != 0) {
+			fprintf(stderr, "FAIL [C]: register failed\n");
+			goto out;
+		}
+
+		/* C1: Warm page 1, then pause Thread 1 inside read_fn on cold page 0 while main thread
+		 * acquires fx_lock via filerd_xform_evict(page 1). Would deadlock if fx_lock were held across I/O. */
+		if (verify_plain_page(arena + 1 * ps, 1 * ps, ps, "C1-warm-pg1") != 0 || mc.read_faults != 1) {
+			fprintf(stderr, "FAIL [C1]: warm pg1 failed (faults=%u)\n", (unsigned)mc.read_faults);
+			goto out;
+		}
+		mt_atomic_store_i(&mc.mode, 1);
+		{
+			struct mt_reader_arg a0;
+			mt_thread_t t0;
+			int64_t evicted;
+			a0.mc = &mc;
+			a0.page_idx = 0;
+			a0.go = NULL;
+			a0.ok = 0;
+			if (mt_spawn(&t0, &a0) != 0) {
+				fprintf(stderr, "FAIL [C1]: spawn failed\n");
+				goto out;
+			}
+			while (mt_atomic_load_i(&mc.in_cb) == 0)
+				mt_yield();
+			evicted = filerd_xform_evict(arena + 1 * ps, ps);
+			mt_atomic_store_i(&mc.release, 1);
+			mt_join(t0);
+			if (evicted != 1 || !a0.ok || mc.read_faults != 2) {
+				fprintf(stderr, "FAIL [C1]: evicted=%lld ok=%d faults=%u\n",
+				        (long long)evicted, a0.ok, (unsigned)mc.read_faults);
+				goto out;
+			}
+		}
+
+		/* C2: Same-page concurrent race on cold page 2 -> read_fn runs once, both threads get plaintext. */
+		mt_atomic_store_i(&mc.mode, 0);
+		{
+			volatile int go = 0;
+			struct mt_reader_arg a1, a2;
+			mt_thread_t t1, t2;
+			a1.mc = &mc; a1.page_idx = 2; a1.go = &go; a1.ok = 0;
+			a2.mc = &mc; a2.page_idx = 2; a2.go = &go; a2.ok = 0;
+			if (mt_spawn(&t1, &a1) != 0 || mt_spawn(&t2, &a2) != 0) {
+				fprintf(stderr, "FAIL [C2]: spawn failed\n");
+				goto out;
+			}
+			mt_atomic_store_i(&go, 1);
+			mt_join(t1);
+			mt_join(t2);
+			if (!a1.ok || !a2.ok || mc.read_faults != 3) {
+				fprintf(stderr, "FAIL [C2]: ok1=%d ok2=%d faults=%u want 3\n",
+				        a1.ok, a2.ok, (unsigned)mc.read_faults);
+				goto out;
+			}
+		}
+
+		/* C3: Parallel unlocked fault I/O on two different cold pages (1 and 3) when >= 2 I/O slots fit. */
+		if (ps * 4u <= FILERD_XFORM_MAX_PAGESZ) {
+			struct mt_reader_arg a1, a3;
+			mt_thread_t t1, t3;
+			mt_atomic_store_i(&mc.entered, 0);
+			mt_atomic_store_i(&mc.mode, 2);
+			a1.mc = &mc; a1.page_idx = 1; a1.go = NULL; a1.ok = 0;
+			a3.mc = &mc; a3.page_idx = 3; a3.go = NULL; a3.ok = 0;
+			if (mt_spawn(&t1, &a1) != 0 || mt_spawn(&t3, &a3) != 0) {
+				fprintf(stderr, "FAIL [C3]: spawn failed\n");
+				goto out;
+			}
+			mt_join(t1);
+			mt_join(t3);
+			if (!a1.ok || !a3.ok || mc.read_faults != 5) {
+				fprintf(stderr, "FAIL [C3]: ok1=%d ok3=%d faults=%u want 5\n",
+				        a1.ok, a3.ok, (unsigned)mc.read_faults);
+				goto out;
+			}
+		}
+
+		if (filerd_xform_unregister(arena) != 0) {
+			fprintf(stderr, "FAIL [C]: unregister failed\n");
 			goto out;
 		}
 	}
