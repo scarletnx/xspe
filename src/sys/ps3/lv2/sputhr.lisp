@@ -695,10 +695,11 @@
   (declare (type (unsigned-byte 32) g))
   (let ((free 0) (want 0))
     (declare (type (unsigned-byte 32) free want))
-    (dotimes (s spu-max) (when (= (aref *spu-state* s) spu-free) (setq free (+ free 1))))
     (dotimes (i (aref *spug-num* g))
       (when (= (aref *spt-state* (+ (* g spug-thr-max) i)) spt-ready) (setq want (+ want 1))))
-    (when (or (= want 0) (< free want)) (return-from spug-launch nil))
+    (when (= want 0) (return-from spug-launch nil))
+    (dotimes (s spu-max) (when (= (aref *spu-state* s) spu-free) (setq free (+ free 1))))
+    (when (< free want) (return-from spug-launch nil))
     (dotimes (i (aref *spug-num* g))
       (let ((t1 (+ (* g spug-thr-max) i)))
         (when (= (aref *spt-state* t1) spt-ready)
@@ -745,21 +746,30 @@
     (spu-go slot (isa.spu:spu-pc cpu)))
   nil)
 
+(defun spt-dispatch (t1)
+  "thread T1 of a running group, its SPU in no turn: ended when it stops, woken when its event queue has an event"
+  (declare (type (unsigned-byte 32) t1))
+  (when (and (= (aref *spt-state* t1) spt-stopping) (= (aref *unit-running* (aref *spt-slot* t1)) 0))
+    (spt-release t1))
+  (let ((wq (aref *spt-wait-eq* t1)) (slot (aref *spt-slot* t1)))
+    (when (and (> wq 0) (= (aref *spt-state* t1) spt-running) (< slot spu-max) (= (aref *unit-running* slot) 0))
+      (let ((q (- wq 1)))
+        (cond ((/= (aref *obj-kind* q) obj-equeue)
+               (isa.spu:spu-write-in-mbox (spu-cpu slot) cell_ecanceled)
+               (setf (aref *spt-wait-eq* t1) 0)
+               (spu-go slot (isa.spu:spu-pc (spu-cpu slot))))
+              ((> (eq-count q) 0)
+               (spt-spuq-deliver t1 slot q))))))
+  nil)
+
 (defun sputhr-dispatch ()
   "end the threads whose SPU was in a turn when they ended, now that it is not, wake SPU threads
-   whose bound event queue received an event, then start the groups waiting for SPUs"
-  (dotimes (t1 spt-max)
-    (when (and (= (aref *spt-state* t1) spt-stopping) (= (aref *unit-running* (aref *spt-slot* t1)) 0))
-      (spt-release t1))
-    (let ((wq (aref *spt-wait-eq* t1)) (slot (aref *spt-slot* t1)))
-      (when (and (> wq 0) (= (aref *spt-state* t1) spt-running) (< slot spu-max) (= (aref *unit-running* slot) 0))
-        (let ((q (- wq 1)))
-          (cond ((/= (aref *obj-kind* q) obj-equeue)
-                 (isa.spu:spu-write-in-mbox (spu-cpu slot) cell_ecanceled)
-                 (setf (aref *spt-wait-eq* t1) 0)
-                 (spu-go slot (isa.spu:spu-pc (spu-cpu slot))))
-                ((> (eq-count q) 0)
-                 (spt-spuq-deliver t1 slot q)))))))
+   whose bound event queue received an event, then start the groups waiting for SPUs. A thread that stops
+   or waits is one of a running group. This runs with the machine lock held, after every call of a PPU
+   thread and every turn of an SPU: it looks at those groups' threads alone"
+  (dotimes (g spug-max)
+    (when (= (aref *spug-state* g) spug-running)
+      (dotimes (i (aref *spug-num* g)) (spt-dispatch (+ (* g spug-thr-max) i)))))
   (dotimes (g spug-max)
     (when (= (aref *spug-state* g) spug-running) (spug-launch g))))
 
