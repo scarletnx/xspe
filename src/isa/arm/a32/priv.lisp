@@ -144,8 +144,8 @@
              (arm-write-cpsr cpu new-cpsr)
              (branch-to (logand new-pc (if (= (reg-field cpsr thumb) 1) #xFFFFFFFE #xFFFFFFFC))))))))
 (defa32 rfe-a1 (:feature :privileged :armv6) (rfe-op p u w rn))
-(deft32 rfe-t1 (:feature :privileged :thumb2) (rfe-op 1 0 w rn))
-(deft32 rfe-t2 (:feature :privileged :thumb2) (rfe-op 0 1 w rn))
+(deft32 rfe-t1 (:feature :privileged :thumb2) (if (it-not-last) (raise :unpredictable) (rfe-op 1 0 w rn)))
+(deft32 rfe-t2 (:feature :privileged :thumb2) (if (it-not-last) (raise :unpredictable) (rfe-op 0 1 w rn)))
 
 ;;; ---- CPS, SETEND (ARMv6) ---------------------------------------------------------------------
 ;; CPS: IMOD 10 clears the A, I, F bits chosen, 11 sets them; M changes the

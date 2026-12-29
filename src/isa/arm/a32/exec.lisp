@@ -60,13 +60,19 @@
 ;; (AArch32_ITAdvance): IT itself runs outside one, so the ITSTATE it
 ;; writes is kept for the next instruction; an instruction that raises
 ;; leaves it, as the rest of the state.
-;; AArch32_ITAdvance: ITSTATE after an instruction of an IT block (its
-;; ITSTATE IT, ITSTATE<3:0> not 0): the block ends after the last, else the
-;; mask moves up by one. The step and the recompiler (which follows the IT
-;; block when it translates) share it.
-(defun it-advance (it)
-  (declare (type (unsigned-byte 8) it))
-  (if (= (logand it 7) 0) 0 (logior (logand it #xE0) (logand (ash it 1) 31))))
+;; T32 exception returns (SUBS PC, LR, #imm8; RFE) restore CPSR (including ITSTATE) from SPSR or memory;
+;; when one executes as the last instruction of an IT block, the step must not overwrite the restored ITSTATE
+;; with ITAdvance() ([ARMARM7] B9.3.13, B9.3.20). Only models with both :privileged and :thumb2 have them.
+(with-family-models (m a32)
+  (when (model-has-all m '(:privileged :thumb2))
+    (let ((eret (loop for i in (isa-insn-list (a32-isa 't32 m))
+                      when (member (insn-name i) '(sub-i-t5 rfe-t1 rfe-t2))
+                        collect (insn-index i))))
+      `(defun ,(a32-model-name 't32-eret-p m) (insn)
+         (declare (type (unsigned-byte 32) insn))
+         (case (,(a32-model-name 't32-decode m) insn)
+           (,eret 1)
+           (t 0))))))
 
 ;; does a Thumb halfword HW start a 32-bit instruction? Bits 15-11 11101,
 ;; 11110 or 11111 (Arm ARM F3.1), on a model with Thumb-2; before ARMv6T2
@@ -79,31 +85,38 @@
 
 ;; one instruction (ARM-STEP's body), on MODEL's executors
 (defmacro arm-step-insn (&optional model)
-  `(let ((pc (arm-pc cpu)))
-      (if (= (reg-field cpsr thumb) 0)
-          (if (feature-case (:fetch-aligns nil) (t (/= (logand pc 3) 0)))
-              (raise :alignment)
-              (let ((insn (mem 32 (feature-case (:fetch-aligns (logand pc #xFFFFFFFC)) (t pc)))))
-                (step-begin 4)
-                (if (= (ash insn -28) 15)
-                    (,(a32-model-name 'a32-uncond-execute model) cpu insn)
-                    (,(a32-model-name 'a32-execute model) cpu insn))
-                (when (= (arm-exc cpu) 0) (step-end) ,@(a32-count-refill-form model 4))))
-          ;; no IT block on a model with no Thumb-2: those CPSR bits are no ITSTATE there
-          (let* ((hw (mem 16 pc)) (it (feature-case (:thumb2 (itstate)) (t 0))) (in-block (/= (logand it 15) 0)))
-            (if (thumb32-first-p hw)
-                (let ((insn (logior (ash hw 16) (mem 16 (wrap 32 (+ pc 2))))))
+  (let ((has-eret (and model (model-has-all model '(:privileged :thumb2)))))
+    `(let ((pc (arm-pc cpu)))
+        (if (= (reg-field cpsr thumb) 0)
+            (if (feature-case (:fetch-aligns nil) (t (/= (logand pc 3) 0)))
+                (raise :alignment)
+                (let ((insn (mem 32 (feature-case (:fetch-aligns (logand pc #xFFFFFFFC)) (t pc)))))
                   (step-begin 4)
-                  (,(a32-model-name 't32-execute model) cpu insn))
-                (progn
-                  (step-begin 2)
-                  (,(a32-model-name 't16-execute model) cpu hw)))
-            (when (= (arm-exc cpu) 0)
-              (when in-block
-                (set-itstate (it-advance it)))
-              (step-end)
-              ;; the models with counts have no 32-bit Thumb instruction
-              ,@(a32-count-refill-form model 2))))))
+                  (if (= (ash insn -28) 15)
+                      (,(a32-model-name 'a32-uncond-execute model) cpu insn)
+                      (,(a32-model-name 'a32-execute model) cpu insn))
+                  (when (= (arm-exc cpu) 0) (step-end) ,@(a32-count-refill-form model 4))))
+            ;; no IT block on a model with no Thumb-2: those CPSR bits are no ITSTATE there
+            (let* ((hw (mem 16 pc)) (it (feature-case (:thumb2 (itstate)) (t 0))) (in-block (/= (logand it 15) 0))
+                   ,@(when has-eret '((eret-ran 0))))
+              ,@(when has-eret '((declare (type (unsigned-byte 8) eret-ran))))
+              (if (thumb32-first-p hw)
+                  (let ((insn (logior (ash hw 16) (mem 16 (wrap 32 (+ pc 2))))))
+                    ,@(when has-eret
+                        `((when (and in-block (condition-holds (ash it -4))
+                                     (= (,(a32-model-name 't32-eret-p model) insn) 1))
+                            (setq eret-ran 1))))
+                    (step-begin 4)
+                    (,(a32-model-name 't32-execute model) cpu insn))
+                  (progn
+                    (step-begin 2)
+                    (,(a32-model-name 't16-execute model) cpu hw)))
+              (when (= (arm-exc cpu) 0)
+                (when ,(if has-eret '(and in-block (= eret-ran 0)) 'in-block)
+                  (set-itstate (it-advance it)))
+                (step-end)
+                ;; the models with counts have no 32-bit Thumb instruction
+                ,@(a32-count-refill-form model 2)))))))
 
 ;; a privileged model (mode.lisp) takes a pending FIQ or IRQ instead of the
 ;; instruction: the interrupt is the step. Halted (a wait for interrupt,
@@ -148,6 +161,8 @@ exceptions enter the guest vectors when enabled. FAULT handles any left over."
                               (arm-bus-read8 pc) (logand (arm-bus-read32 pc) #xFFFFFF))))
                 (declare (type u32 pc imm))
                 (setf (arm-pc ,cpu) (arm-npc ,cpu) (arm-exc ,cpu) 0)
+                ,@(when (a32-any-has :thumb2)
+                    `((setf (arm-cpsr ,cpu) (arm-cpsr-advance-it (arm-cpsr ,cpu)))))
                 (,swi ,cpu imm)))))
        ,@(when vectors `(((/= (arm-take-exception ,cpu) 0) nil)))
        (t ,@fault))))
