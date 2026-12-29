@@ -69,7 +69,8 @@
   (with-spu-rec
     (unless (= (rec::lcode-entered) 0)
       (say 1 "run: spu blocks " (udec rec::*lcode-blocks*) ", found by content " (udec (rec::lcode-found))
-           ", new epochs " (udec (rec::lcode-bumps)) ", entered " (udec (rec::lcode-entered))
+           ", new epochs " (udec (rec::lcode-bumps)) ", pages come back " (udec (rec::lcode-back))
+           ", entered " (udec (rec::lcode-entered))
            ", instructions in them " (udec (rec::lcode-ran)) ", natively " (udec (rec::lcode-ran-native)))))
   nil)
 
