@@ -1266,8 +1266,12 @@ CTIL_INLINE uint64_t CTIL_N(host_mem_span)(uint32_t ea, uint32_t n)
 CTIL_INLINE uint64_t CTIL_N(host_wmem_span)(uint64_t ea, uint32_t n)
 {
 	const uint8_t *p;
-	if (n == 0)
+	if (n == 0u)
 		return 0;
+#if !CTIL_WMEM_NATIVE
+	if ((uint64_t)(n - 1u) > CTIL_N(wmem_mask) - (ea & CTIL_N(wmem_mask)))
+		return 0;
+#endif
 	p = CTIL_N(wmem_span)(ea, n);
 	return CTIL_WMEM_SPAN_OK(p) ? (uint64_t)(uintptr_t)p : 0;
 }

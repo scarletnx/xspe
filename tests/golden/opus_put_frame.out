@@ -11,4 +11,7 @@ quad-dup: 424 samples, 0 differ
 ms-six-s0: 648 samples, 0 differ
 ms-six-s1: 648 samples, 0 differ
 ms-six-s2: 648 samples, 0 differ
+stereo-id-wrap60ms: 5768 samples, 0 differ
+wrap-addr0: ok
+stereo-swap-wrap: 612 samples, 0 differ
 zero-len: 16 samples, 0 differ

@@ -1,9 +1,10 @@
-;;;; putframe.lisp - OPUS-PUT-FRAME contiguous, remapped, and multistream PCM output paths.
+;;;; putframe.lisp - OPUS-PUT-FRAME contiguous, remapped, multistream, and top-of-space wrap PCM output paths.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :lib.opus)
 
 (defconstant pf-out-base #x100000)
+(defconstant pf-wrap-base #xFFFFF0) ; 16 bytes below the 2^24 wide-space top
 (defconstant pf-sentinel #x5A5A)
 
 (declaim (type opus-dec *pf-dec*)
@@ -22,8 +23,8 @@
         (setf (aref pcm (+ (* i ch) k))
               (sext 16 (wrap 16 (+ (* i 257) (* k 17321) #x8003))))))))
 
-(defun pf-run (ch nch base at n)
-  (declare (type (integer 1 2) ch) (type (integer 1 255) nch) (type u8 base) (type u32 at n))
+(defun pf-run-at (out ch nch base at n)
+  (declare (type u64 out) (type (integer 1 2) ch) (type (integer 1 255) nch) (type u8 base) (type u32 at n))
   (opus-init *pf-dec* 48000 ch)
   (pf-fill-pcm *pf-dec* n ch)
   (let* ((total (+ at n 4))
@@ -32,8 +33,8 @@
          (bad 0))
     (declare (type u32 total checked bad))
     (dotimes (i (* total nch))
-      (wmem-write 16 (+ pf-out-base (* i 2)) pf-sentinel))
-    (opus-put-frame *pf-dec* pf-out-base at n nch *pf-map* base)
+      (wmem-write 16 (+ out (* i 2)) pf-sentinel))
+    (opus-put-frame *pf-dec* out at n nch *pf-map* base)
     (dotimes (i total)
       (dotimes (c nch)
         (let* ((m (aref *pf-map* c))
@@ -41,7 +42,7 @@
                (want (if owned
                          (wrap 16 (aref pcm (+ (* (- i at) ch) (- m base))))
                          pf-sentinel))
-               (addr (+ pf-out-base (* 2 (+ (* i nch) c))))
+               (addr (+ out (* 2 (+ (* i nch) c))))
                (lo (wmem-read 8 addr))
                (hi (wmem-read 8 (+ addr 1))))
           (declare (type u16 want) (type u64 addr) (type u8 lo hi))
@@ -51,13 +52,16 @@
     (setq *pf-checked* checked *pf-bad* bad)
     nil))
 
-(defmacro pf-check (name ch nch base at n)
+(defmacro pf-check-at (name out ch nch base at n)
   `(progn
-     (pf-run ,ch ,nch ,base ,at ,n)
+     (pf-run-at ,out ,ch ,nch ,base ,at ,n)
      (host-write-string ,name) (host-write-string ": ")
      (host-write-udec *pf-checked*) (host-write-string " samples, ")
      (host-write-udec *pf-bad*) (host-write-string " differ")
      (host-newline)))
+
+(defmacro pf-check (name ch nch base at n)
+  `(pf-check-at ,name pf-out-base ,ch ,nch ,base ,at ,n))
 
 (defun run-put-frame-tests ()
   ;; 1:1 identity mono (at = 0 and non-zero at)
@@ -86,6 +90,20 @@
   (pf-check "ms-six-s0" 2 6 0 4 100)
   (pf-check "ms-six-s1" 2 6 2 4 100)
   (pf-check "ms-six-s2" 1 6 4 4 100)
+  ;; Top-of-space wraparound: 60 ms stereo (11520 bytes) and remapped swap starting 16 bytes below 2^24
+  ;; must reject host-wmem-span and fall back to masked wmem-write 16 wrapping cleanly to address 0
+  (setf (aref *pf-map* 0) 0 (aref *pf-map* 1) 1)
+  (pf-check-at "stereo-id-wrap60ms" pf-wrap-base 2 2 0 0 2880)
+  (let* ((want0 (wrap 16 (aref (od-pcm-silk *pf-dec*) 8)))
+         (got0 (logior (wmem-read 8 0) (ash (wmem-read 8 1) 8))))
+    (declare (type u16 want0 got0))
+    (host-write-string "wrap-addr0: ")
+    (if (= want0 got0)
+        (host-write-string "ok")
+        (host-write-string "mismatch"))
+    (host-newline))
+  (setf (aref *pf-map* 0) 1 (aref *pf-map* 1) 0)
+  (pf-check-at "stereo-swap-wrap" pf-wrap-base 2 2 0 2 300)
   ;; Zero-length write must leave sentinels untouched
   (setf (aref *pf-map* 0) 0 (aref *pf-map* 1) 1)
   (pf-check "zero-len" 2 2 0 4 0))
