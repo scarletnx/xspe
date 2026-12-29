@@ -10,7 +10,7 @@ function(xspe_h8300_files var models)
     xspe_isa_model_files(model_files h8300 ${d} "${models}")
     set(l ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/state.lisp ${d}/defh8.lisp ${d}/gen/opcodes.lisp
-        ${d}/alu.lisp ${d}/move.lisp ${d}/bits.lisp ${d}/flow.lisp
+        ${d}/alu.lisp ${d}/move.lisp ${d}/flow.lisp ${d}/sx.lisp ${d}/bits.lisp
         ${d}/exc.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()

@@ -21,7 +21,9 @@
   (defvar *h8-fn-types* (make-hash-table :test #'equal) "model function result type by name"))
 
 (defmacro defh8fn (name-spec args &body body)
-  (let ((decls (loop while (and (consp (car body)) (eq (caar body) 'declare)) collect (pop body)))
+  "define the helper function NAME for every model, or for the models of a first body form (:only MODEL...)"
+  (let ((only (when (and (consp (car body)) (eq (caar body) :only)) (rest (pop body))))
+        (decls (loop while (and (consp (car body)) (eq (caar body) 'declare)) collect (pop body)))
         (name (if (consp name-spec) (first name-spec) name-spec))
         (type (if (consp name-spec) (second name-spec) '(unsigned-byte 32))))
     (setf (gethash (symbol-name name) *h8-fn-types*) type)
@@ -39,7 +41,7 @@
                       (the ,type
                            (with-isa (,(h8300-model-isa m))
                              (block h8-sem ,@body)))))
-                 (h8300-models))
+                 (remove-if-not (lambda (m) (or (null only) (member m only))) (h8300-models)))
        ',name)))
 
 (defmacro defh8fn-1 (m name args &body body)

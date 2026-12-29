@@ -82,6 +82,11 @@
 (def-h8-bitop-r bixor "BIXOR #imm:3, src" (set-reg-field ccr c (logxor (reg-field ccr c) (logxor (logand (ash val (- bit)) 1) 1))))
 
 ;;; ---- H8S @aa:16 and @aa:32 bit-operation prefixes (6A10, 6A18, 6A30, 6A38)
+;;; On the H8SX the same prefixes also carry the byte operations of sx.lisp.
+
+(defmacro h8sx-else (form)
+  "FORM on the H8SX, an illegal instruction on the H8S"
+  `(prop-case :level (4 ,form) (t (raise :illegal))))
 
 (defh8fn exec-bitop-r ((ea (unsigned-byte 32)) (opw (unsigned-byte 16)))
   (let* ((val (mcall rd8 ea))
@@ -90,6 +95,8 @@
          (inv (ash n2 -3))
          (imm (logand n2 7)))
     (cond
+      ((or (/= (logand opw #xF) 0) (and (= hi #x73) (= inv 1)))
+       (h8sx-else (mcall sx-load-b ea opw +sx-more+)))
       ((= hi #x73) (set-reg-field ccr z (if (= (logand (ash val (- imm)) 1) 0) 1 0)))
       ((= hi #x63)
        (let ((b (logand (mcall r8 n2) 7)))
@@ -98,7 +105,7 @@
       ((= hi #x76) (set-reg-field ccr c (logand (reg-field ccr c) (logxor (logand (ash val (- imm)) 1) inv))))
       ((= hi #x74) (set-reg-field ccr c (logior (reg-field ccr c) (logxor (logand (ash val (- imm)) 1) inv))))
       ((= hi #x75) (set-reg-field ccr c (logxor (reg-field ccr c) (logxor (logand (ash val (- imm)) 1) inv))))
-      (t (raise :illegal)))
+      (t (h8sx-else (mcall sx-load-b ea opw +sx-more+))))
     0))
 
 (defh8fn exec-bitop-rw ((ea (unsigned-byte 32)) (opw (unsigned-byte 16)))
@@ -107,19 +114,14 @@
          (n2 (logand (ash opw -4) #xF))
          (inv (ash n2 -3))
          (imm (logand n2 7))
-         (res val))
+         (mask (ash 1 (if (= (ash hi -4) 7) imm (if (= hi #x67) imm (logand (mcall r8 n2) 7))))))
     (cond
-      ((= hi #x70) (setq res (logior val (ash 1 imm))))
-      ((= hi #x60) (setq res (logior val (ash 1 (logand (mcall r8 n2) 7)))))
-      ((= hi #x71) (setq res (logxor val (ash 1 imm))))
-      ((= hi #x61) (setq res (logxor val (ash 1 (logand (mcall r8 n2) 7)))))
-      ((= hi #x72) (setq res (logand val (wrap 8 (lognot (ash 1 imm))))))
-      ((= hi #x62) (setq res (logand val (wrap 8 (lognot (ash 1 (logand (mcall r8 n2) 7)))))))
-      ((= hi #x67)
-       (let ((cbit (logxor (reg-field ccr c) inv)))
-         (setq res (if (= cbit 1) (logior val (ash 1 imm)) (logand val (wrap 8 (lognot (ash 1 imm))))))))
-      (t (raise :illegal)))
-    (mcall wr8 ea res)
+      ((and (= (logand opw #xF) 0) (or (= hi #x60) (and (= hi #x70) (= inv 0)))) (mcall wr8 ea (logior val mask)))
+      ((and (= (logand opw #xF) 0) (or (= hi #x61) (and (= hi #x71) (= inv 0)))) (mcall wr8 ea (logxor val mask)))
+      ((and (= (logand opw #xF) 0) (or (= hi #x62) (and (= hi #x72) (= inv 0)))) (mcall wr8 ea (logandc2 val mask)))
+      ((and (= (logand opw #xF) 0) (= hi #x67))
+       (mcall wr8 ea (if (= (logxor (reg-field ccr c) inv) 1) (logior val mask) (logandc2 val mask))))
+      (t (h8sx-else (mcall sx-rmw-b ea opw (logior +sx-unary+ +sx-imm+ +sx-more+)))))
     0))
 
 (defh8 bitop.a16.r (:doc "H8S read-only bitop on @aa:16")

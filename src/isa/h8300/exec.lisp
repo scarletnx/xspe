@@ -14,7 +14,7 @@
          (illegal (h8-sym m 'illegal))
          (run (h8-sym m 'run)))
     `(progn
-       ;; any encoding without semantics yet (H8SX prefix-matrix forms): refused cleanly
+       ;; an encoding without a body is refused by name (none today: tests/isa/h8300/enc.lisp)
        ,@(mapcar (lambda (e)
                    `(definsn ,isa ,(first e) ,(second e) (:doc "not described yet: refused")
                       (block h8-sem (refuse +refused-undescribed+) 0)))
@@ -28,19 +28,31 @@
        (defh8fn-1 ,m step ()
          (cond
            ((>= (h8-stop cpu) 2) 0)
-           ((= (mcall interrupt) 1) 0)
+           ((and (= (h8-hold cpu) 0) (= (mcall interrupt) 1)) 0)
            ((= (h8-stop cpu) 1) 0)
            (t
             (let* ((pc (addr-mask (h8-pc cpu)))
                    (w0 (mcall rd16 pc))
                    (w1 (mcall rd16 (addr-mask (+ pc 2))))
+                   (slot (h8-slot cpu))
                    (word (logior (ash (the (unsigned-byte 32) w0) 16) (the (unsigned-byte 32) w1))))
               (step-begin 2)
-              (setf (h8-npc cpu) (addr-mask (+ pc 2)))
+              (setf (h8-npc cpu) (addr-mask (+ pc 2)) (h8-hold cpu) 0 (h8-slot cpu) 0)
               (,execute cpu word)
+              ;; the instruction in the delay slot of BRA/S has one word and leaves the PC alone, else it is an
+              ;; illegal slot instruction; then the branch
+              (when (= slot 1)
+                (if (and (= (h8-exc cpu) 0) (= (h8-npc cpu) (addr-mask (+ pc 2))) (= (h8-slot cpu) 0))
+                    (setf (h8-npc cpu) (h8-target cpu))
+                    (setf (h8-exc cpu) +exc-illegal+)))
               (let ((code (h8-exc cpu)))
                 (cond
-                  ((= code 0) (step-end))
+                  ((= code 0)
+                   (step-end)
+                   ;; trace: after each instruction but those that hold it off (RTE too)
+                   (when (and (= (h8-exr-valid cpu) 1) (= (reg-field exr tr) 1) (= (h8-hold cpu) 0))
+                     (setf (h8-stop cpu) 0)
+                     (mcall take-exception +vec-trace+ (h8-pc cpu))))
                   ((= code +exc-refused+) (setf (h8-stop cpu) 3))
                   (t (setf (h8-exc cpu) 0)
                      (mcall exception code))))))))
@@ -66,6 +78,7 @@
   (set-reg vbr 0)
   (set-reg sbr #xFFFFFF00)
   (setf (h8-exc cpu) 0 (h8-stop cpu) 0 (h8-refused cpu) 0 (h8-irq cpu) 0 (h8-ivec cpu) 0)
+  (setf (h8-mulf cpu) 0 (h8-macs cpu) 0 (h8-exr-valid cpu) 0 (h8-hold cpu) 0 (h8-slot cpu) 0 (h8-target cpu) 0)
   (mcall set-rp 7 (addr-mask sp))
   (let ((entry (addr-mask pc)))
     (setf (h8-pc cpu) entry (h8-npc cpu) entry))

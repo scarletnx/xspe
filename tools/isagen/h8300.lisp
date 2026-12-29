@@ -29,9 +29,23 @@
 ;;;;   - H8S @aa:16 and @aa:32 bit-operation prefixes (6A10, 6A18, 6A30, 6A38) and 3-word disp32 mov.l / ldc /
 ;;;;     stc prefixes (0100 78r0, 0140 78r0, 0141 78r0) group their trailing-word sub-operations under one
 ;;;;     prefix encoding whose semantics fetch and dispatch the trailing word.
-;;;;   - H8SX general memory-to-memory addressing prefix matrices (010x, 015x, 017x, 6A15/35, 6B15/35, 78r4..7,
-;;;;     and H8SX-only extensions on 6A1x/6A3x/6B1x/6B3x/7C..7F) are collapsed by their prefix word so H8SX
-;;;;     stays compact while preserving every direct H8SX instruction encoding.
+;;;;   - The H8SX effective-address byte (H8SX Family Software Manual, section 2.4): binutils has one row for
+;;;;     each of its 16 forms, a mode nibble and a register nibble. Rows that differ only in this byte are one
+;;;;     encoding with the fields m:4 r:4 (m2 r2 for a second one), operand tag "ea". The generator requires
+;;;;     all 16 forms, or all but @ERn, @aa:16 and @aa:32 (tag "ea13"), which have shorter encodings then.
+;;;;   - H8SX instructions whose operation is in the third word or later are one encoding per addressing form
+;;;;     of the first operand, whose semantics fetch and dispatch that word:
+;;;;       alu.S.T.ea        op @T, EA (ADD SUB CMP AND OR XOR, memory to memory); T = the source's operand tag
+;;;;       alu.w.T.rd16      op.W @T, Rd
+;;;;       rmw.S.T, rmwx.S.T op on the operand @T (rmwx: ADDX/SUBX)
+;;;;       addsubx.S.T.rd    ADDX/SUBX @T, Rd
+;;;;       addsubx.S.T.T     ADDX/SUBX @T, @T (both the same form)
+;;;;       mov.S.iN.ea       MOV #imm, EA, the immediate before the EA word
+;;;;     The H8SX operations on @aa:16 and @aa:32 bytes share the H8S prefix encodings bitop.*.
+;;;;   - Availability: binutils marks some rows AV_H8 that the H8/300 does not have. By table 1.2 of the
+;;;;     H8/300H Series Software Manual (shaded: new in the H8/300H) AND.W/OR.W/XOR.W, @(d:24,ERn) and
+;;;;     BSR d:16 are H8/300H; so is @aa:32 (24 significant bits), as the H8/300 has 16-bit addresses. The
+;;;;     forms op.W Rs, @ERd are H8SX (H8SX manual, section 2.3).
 ;;;;
 ;;;; The output depends only on the table, so a rerun gives identical bytes.
 
@@ -574,23 +588,45 @@
       ((= mode (fl-pcidxl fl)) "pxl")
       (t "x"))))
 
-(defun h8-h8sx-matrix-prefix-p (m16 v16)
-  "T when first-word (M16, V16) is an H8SX general memory-EA addressing prefix family"
-  (let ((b0 (ash v16 -8))
-        (b1 (logand v16 #xFF))
-        (mb0 (ash m16 -8)))
-    (and (= mb0 #xFF)
-         (or (and (= b0 #x01)
-                  (let ((hi (ash b1 -4)) (lo (logand b1 #xF)))
-                    (or (and (= hi #x0) (>= lo #x4))
-                        (and (= hi #x5) (>= lo #x2))
-                        (= hi #x7))))
-             (and (= b0 #x6A) (or (= b1 #x15) (= b1 #x35)))
-             (and (= b0 #x6B) (or (= b1 #x15) (= b1 #x35)))
-             (and (= b0 #x78) (>= (logand b1 #xF) #x4) (<= (logand b1 #xF) #x7))))))
+(defparameter *h8-ea-tags*
+  '("ind" "pinc" "postd" "prei" "pdec" "d2" "d16" "d32" "xb16" "xw16" "xl16" "xb32" "xw32" "xl32" "a16" "a32")
+  "the operand tags of the 16 forms of the H8SX effective-address byte")
 
-(defun h8-build-encoding-string (m32 v32 nibs opwords fl)
-  "format 32-bit encoding string with named fields for definsn (MSB first)"
+(defun h8-pin-avail (avail name tags)
+  "the CPU that first has instruction NAME with operand TAGS, where binutils' AV_H8 is too early (see the header)"
+  (flet ((in (l) (member name l :test #'string=)) (tag (x) (member x tags :test #'string=)))
+    (cond ((not (eq avail :h8)) avail)
+          ((and (in '("add.w" "sub.w" "cmp.w" "and.w" "or.w" "xor.w")) (tag "ind")) :h8sx)
+          ((or (in '("and.w" "or.w" "xor.w")) (tag "d32") (tag "a32") (and (string= name "bsr") (tag "r16"))) :h8h)
+          (t avail))))
+
+(defun h8-ea-nibbles (v16)
+  "nibble indices in word 1 of the effective-address bytes of H8SX prefix word V16, or nil"
+  (cond ((member v16 '(#x0178 #x0158 #x0108)) '(4 6))
+        ((or (member v16 '(#x017D #x015D #x010D #x0179 #x0159 #x0109 #x017A #x015A #x010A #x015E #x010E #x017F #x015F))
+             (member (logand v16 #xFF07) '(#x7C05)))
+         '(4))))
+
+(defun h8-size-suffix (name)
+  (let ((dot (position #\. name :from-end t))) (if dot (subseq name dot) "")))
+
+(defun h8-tail-name (name tags v16 low)
+  "name of the encoding that collects the H8SX rows with the operation behind word 1 (LOW: word 1's last nibble)"
+  (let ((s (h8-size-suffix name)))
+    (flet ((nm (kind fmt &rest args) (format nil "~A~A.~?" kind s fmt args)))
+      (cond ((member v16 '(#x7974 #x7A7C #x7A74)) (nm "mov" "~A.ea" (first tags)))
+            ((member v16 '(#x6A15 #x6A35 #x6B15 #x6B35)) (nm "alu" "~A.ea" (first tags)))
+            ((member v16 '(#x6B10 #x6B30)) (nm "alu" "~A.rd16" (first tags)))
+            ((member v16 '(#x6B18 #x6B38)) (nm "rmw" "~A" (car (last tags))))
+            (t (ecase low
+                 (#xC (nm "alu" "~A.ea" (first tags)))
+                 (#x8 (nm "rmw" "~A" (car (last tags))))
+                 (#x9 (nm "rmwx" "~A" (car (last tags))))
+                 ((0 1) (nm "addsubx" "~A.rd" (first tags)))
+                 (#xD (nm "addsubx" "~A.~A" (first tags) (second tags)))))))))
+
+(defun h8-build-encoding-string (m32 v32 nibs opwords fl &optional names)
+  "format 32-bit encoding string with named fields for definsn (MSB first); NAMES: ((nibble . field name) ...)"
   (let ((used (make-hash-table :test #'equal))
         (nib-names (make-array 8 :initial-element nil)))
     (flet ((fresh (base)
@@ -601,7 +637,8 @@
       (let ((limit (if (= opwords 2) 8 4)))
         (dotimes (idx limit)
           (let ((nm (logand (ash m32 (- (* (- 7 idx) 4))) #xF)))
-            (when (/= nm #xF)
+            (when (assoc idx names) (setf (aref nib-names idx) (cons (cdr (assoc idx names)) nil)))
+            (when (and (/= nm #xF) (null (aref nib-names idx)))
               (multiple-value-bind (nmk nmt pure kind) (h8-nibble-bits (nth idx nibs) fl)
                 (declare (ignore nmk nmt))
                 (let ((base (cond (pure
@@ -723,8 +760,9 @@
              ;; table of (m32 . v32) -> record: (list m32 v32 min-avail name opwords bytes args-str nibs aliases)
              (by-key (make-hash-table :test #'equal))
              (key-order nil)
-             ;; H8SX prefix-matrix groups by (m16 . v16)
-             (sx-prefixes (make-hash-table :test #'equal)))
+             ;; forms of the effective-address byte seen per encoding name
+             (ea-forms (make-hash-table :test #'equal))
+             (short-ea (make-hash-table :test #'equal)))
         (labels ((add-record (m32 v32 avail name opwords bytes args-str nibs &optional force-enc)
                    (let* ((key (cons m32 v32))
                           (rec (gethash key by-key)))
@@ -739,12 +777,14 @@
                            (setf (gethash key by-key) new)
                            (push key key-order))))))
           (dolist (e raw-entries)
-            (destructuring-bind (avail time name args nibs) e
+            (destructuring-bind (avail0 time name args nibs) e
               (declare (ignore time))
               ;; omit assembler aliases push.w/pop.w/push.l/pop.l (identical to mov.w/mov.l @-ER7 / @ER7+)
               (unless (member name '("push.w" "pop.w" "push.l" "pop.l") :test #'string=)
                 ;; compute word 0 mask/match
-                (let ((m16 0) (v16 0))
+                (let* ((tags (mapcar (lambda (a) (h8-arg-tag a fl)) args))
+                       (avail (h8-pin-avail avail0 name tags))
+                       (m16 0) (v16 0))
                   (dotimes (idx 4)
                     (multiple-value-bind (nm nv pure kind) (h8-nibble-bits (nth idx nibs) fl)
                       (declare (ignore pure kind))
@@ -775,29 +815,48 @@
                                    (if is-ldm
                                        "0000 0001 001 n:1 0000 | 0110 1101 0111 0 rd:3"
                                        "0000 0001 001 n:1 0000 | 0110 1101 1111 0 rs:3"))))
-                    ;; Refinement 3: H8SX general memory-EA addressing prefix matrix collapsed per prefix word
+                    ;; Refinement 3: the H8SX forms with an effective-address byte or an operation behind word 1
+                    ((and (eq avail :h8sx) (h8-ea-nibbles v16))
+                     (let* ((eas (h8-ea-nibbles v16)) (m32 (ash m16 16)) (v32 (ash v16 16)) (ntags (copy-list tags)) (eai nil)
+                            (names (if (cdr eas) '((4 . "m") (5 . "r") (6 . "m") (7 . "r")) '((4 . "m") (5 . "r")))))
+                       (setq eai (cond ((cdr eas) '(0 1))
+                                       ((member v16 '(#x017A #x015A #x010A)) '(0))
+                                       (t '(1))))
+                       (dotimes (k 4)
+                         (unless (loop for i in eas thereis (<= i (+ 4 k) (1+ i)))
+                           (multiple-value-bind (nm nv) (h8-nibble-bits (nth (+ 4 k) nibs) fl)
+                             (setq m32 (logior m32 (ash nm (- 12 (* k 4))))
+                                   v32 (logior v32 (ash nv (- 12 (* k 4))))))))
+                       ;; the EA operand: both, the source of op EA,Rd, the index of MOVA, else the destination
+                       (dolist (i eai)
+                         (unless (member (nth i tags) *h8-ea-tags* :test #'string=)
+                           (die "h8300: ~A ~S: operand ~D is no effective address" name tags i))
+                         (setf (nth i ntags) "ea"))
+                       (let* ((args-s (format nil "~{~A~^,~}" ntags))
+                              (full (format nil "~A.~A" (h8-clean-name name) (substitute #\. #\, args-s))))
+                         (dolist (i eai)
+                           (pushnew (cons i (nth i tags)) (gethash full ea-forms) :test #'equal))
+                         (add-record m32 v32 :h8sx full 2 0 args-s nibs
+                                     (h8-build-encoding-string m32 v32 nibs 2 fl names)))))
+                    ((and (eq avail :h8sx) (= m16 #xFFFF) (member v16 '(#x6A10 #x6A18 #x6A30 #x6A38)))
+                     ;; under the H8S encodings bitop.*
+                     nil)
                     ((and (eq avail :h8sx)
-                          (or (h8-h8sx-matrix-prefix-p m16 v16)
-                              ;; H8SX-only extensions piggybacking on 6A1x/6A3x/6B1x/6B3x/7C..7F prefixes
-                              (member (ash v16 -8) '(#x6A #x6B #x7C #x7D #x7E #x7F))
-                              (and (= (ash v16 -8) #x01) (member (logand v16 #xFF) '(#x00 #x01 #x02 #x03 #x50 #x51 #x52 #x53)))))
-                     (let ((pkey (cons m16 v16)))
-                       (unless (or (gethash pkey sx-prefixes)
-                                   ;; keep direct H8SX 0101/0151 addx/subx reg-reg/imm-reg and 78r8/9 mova
-                                   (and (= m16 #xFFFF) (or (= v16 #x0101) (= v16 #x0151))))
-                         ;; only register brand-new H8SX prefix words that don't collide with H8/H8H/H8S
-                         ;; (skip FFFC 2-bit-disp overlays like 010_D2/015_D2/017_D2 since 01x4..01x7 cover all 4)
-                         (when (and (h8-h8sx-matrix-prefix-p m16 v16) (/= m16 #xFFFC))
-                           (setf (gethash pkey sx-prefixes) t)
-                           (let ((pname (format nil "h8sx.pfx.~4,'0x" v16))
-                                 (penc (if (= m16 #xFFFF)
-                                           (format nil "~4,'0B ~4,'0B ~4,'0B ~4,'0B | ................"
-                                                   (ldb (byte 4 12) v16) (ldb (byte 4 8) v16)
-                                                   (ldb (byte 4 4) v16) (ldb (byte 4 0) v16))
-                                           ;; 78 r 4..7 prefix (mask FF8F)
-                                           (format nil "0111 1000 ~C r:3 ~4,'0B | ................"
-                                                   (if (logbitp 7 v16) #\1 #\0) (ldb (byte 4 0) v16)))))
-                             (add-record (ash m16 16) (ash v16 16) :h8sx pname 1 0 "pfx" nibs penc))))))
+                          (loop for idx from 8 below (length nibs)
+                                thereis (not (nth-value 2 (h8-nibble-bits (nth idx nibs) fl)))))
+                     (let* ((m32 (ash m16 16)) (v32 (ash v16 16))
+                            (has-w1 (loop for idx from 4 below 8
+                                          thereis (not (nth-value 2 (h8-nibble-bits (nth idx nibs) fl))))))
+                       (when has-w1
+                         (dotimes (k 4)
+                           (multiple-value-bind (nm nv) (h8-nibble-bits (nth (+ 4 k) nibs) fl)
+                             (setq m32 (logior m32 (ash nm (- 12 (* k 4))))
+                                   v32 (logior v32 (ash nv (- 12 (* k 4))))))))
+                       (let* ((full (h8-tail-name name tags v16 (and has-w1 (logand v32 15))))
+                              (operands (subseq full (1+ (position #\. full :start (1+ (position #\. full)))))))
+                         (add-record m32 v32 :h8sx full (if has-w1 2 1) 0 (substitute #\, #\. operands) nibs
+                                     (h8-build-encoding-string m32 v32 nibs (if has-w1 2 1) fl
+                                                               (if (= (ash v16 -8) #x78) '((2 . "r")) '((6 . "r"))))))))
                     (t
                      ;; Standard 1-word or 2-word opcode entry (all of H8/300, H8/300H, H8S, and direct H8SX)
                      (let* ((has-w1 (and (>= (length nibs) 8)
@@ -836,30 +895,19 @@
                               (setq full-name "ccr.d32" args-s "d32,ccr"))
                              ((and (= m32 #xFFFFFF8F) (= v32 #x01417800))
                               (setq full-name "exr.d32" args-s "d32,exr")))
-                           (add-record m32 v32 avail full-name opwords (/ (length nibs) 2) args-s nibs))))))))))
-          ;; Also register direct H8SX 0101/0151 addx/subx reg-reg and imm-reg forms
-          (dolist (e raw-entries)
-            (destructuring-bind (avail time name args nibs) e
-              (declare (ignore time))
-              (when (and (eq avail :h8sx)
-                         (member name '("addx.w" "addx.l" "subx.w" "subx.l") :test #'string=)
-                         (<= (length nibs) 16))
-                (let ((m16 0) (v16 0))
-                  (dotimes (idx 4)
-                    (multiple-value-bind (nm nv pure kind) (h8-nibble-bits (nth idx nibs) fl)
-                      (declare (ignore pure kind))
-                      (setq m16 (logior m16 (ash nm (- 12 (* idx 4))))
-                            v16 (logior v16 (ash nv (- 12 (* idx 4)))))))
-                  (when (and (= m16 #xFFFF) (or (= v16 #x0101) (= v16 #x0151)))
-                    (let ((m32 (ash m16 16)) (v32 (ash v16 16)))
-                      (dotimes (k 4)
-                        (multiple-value-bind (nm nv pure kind) (h8-nibble-bits (nth (+ 4 k) nibs) fl)
-                          (declare (ignore pure kind))
-                          (setq m32 (logior m32 (ash nm (- 12 (* k 4))))
-                                v32 (logior v32 (ash nv (- 12 (* k 4)))))))
-                      (let* ((args-s (format nil "~{~A~^,~}" (mapcar (lambda (a) (h8-arg-tag a fl)) args)))
-                             (full-name (format nil "~A.~A" (h8-clean-name name) (substitute #\. #\, args-s))))
-                        (add-record m32 v32 :h8sx full-name 2 (/ (length nibs) 2) args-s nibs)))))))))
+                           (add-record m32 v32 avail full-name opwords (/ (length nibs) 2) args-s nibs)))))))))))
+
+        ;; an effective-address operand has the 16 forms of the manual, or the 13 without @ERn, @aa:16 and @aa:32
+        ;; where these have an own prefix word (7C-7F, 6A, 6B): operand tag ea13
+        (maphash (lambda (name forms)
+                   (dolist (i (remove-duplicates (mapcar #'car forms)))
+                     (let ((missing (remove-if (lambda (tag) (loop for (k . f) in forms
+                                                                   thereis (and (= k i) (string= f tag))))
+                                               *h8-ea-tags*)))
+                       (cond ((null missing))
+                             ((equal missing '("ind" "a16" "a32")) (setf (gethash name short-ea) t))
+                             (t (die "h8300: ~A: no effective-address forms ~S" name missing))))))
+                 ea-forms)
 
         ;; Deduplicate instruction names if two distinct encodings produce the same base name
         (let ((name-counts (make-hash-table :test #'equal))
@@ -886,7 +934,11 @@
                          (enc (or force-enc (h8-build-encoding-string m32 v32 nibs opwords fl))))
                     (setf (gethash name name-counts) (1+ cnt))
                     (emit "(defh8enc ~A ~A :in (~{:~A~^ ~}) :opwords ~D :bytes ~D :args ~A"
-                          uniq (h8-lisp-string enc) in opwords bytes (h8-lisp-string args-str))
+                          uniq (h8-lisp-string enc) in opwords bytes
+                          (h8-lisp-string (if (gethash name short-ea)
+                                              (format nil "~{~A~^,~}" (substitute "ea13" "ea" (split args-str ",")
+                                                                                  :test #'string=))
+                                              args-str)))
                     (when aliases
                       (emit " :also (~{~A~^ ~})" (mapcar #'h8-lisp-string aliases)))
                     (emit-line ")")))))))))))

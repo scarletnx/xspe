@@ -18,7 +18,13 @@
   (stop 0 :type (unsigned-byte 8))
   (refused 0 :type (unsigned-byte 8))
   (irq 0 :type (unsigned-byte 8))
-  (ivec 0 :type (unsigned-byte 8)))
+  (ivec 0 :type (unsigned-byte 8))
+  (mulf 0 :type (unsigned-byte 8))          ; the multiplier's N, Z, V, at their places in CCR
+  (macs 0 :type (unsigned-byte 8))          ; SYSCR.MACS: 1 is the saturating mode of MAC
+  (exr-valid 0 :type (unsigned-byte 8))     ; 1: interrupt control mode 2 or 3, EXR in use
+  (hold 0 :type (unsigned-byte 8))          ; 1: no interrupt or trace before the next instruction
+  (slot 0 :type (unsigned-byte 8))          ; 1: the next instruction is the delay slot of BRA/S
+  (target 0 :type (unsigned-byte 32)))      ; the destination of that BRA/S
 
 ;;; pending exceptions (h8-exc)
 (defconstant +exc-illegal+ 1)
@@ -159,8 +165,9 @@
 (defh8fn (abs16-addr (unsigned-byte 32)) ((a16 (unsigned-byte 32)))
   (addr-mask (wrap 32 (sext 16 (logand a16 #xFFFF)))))
 
+;; ER7 keeps all its bits: only the address on the bus is cut to the address space
 (defh8fn push16 ((v (unsigned-byte 16)))
-  (let ((sp (addr-mask (wrap 32 (- (mcall rp 7) 2)))))
+  (let ((sp (wrap 32 (- (mcall rp 7) 2))))
     (mcall set-rp 7 sp)
     (mcall wr16 sp v)
     0))
@@ -168,11 +175,11 @@
 (defh8fn (pop16 (unsigned-byte 16)) ()
   (let* ((sp (mcall rp 7))
          (v (mcall rd16 sp)))
-    (mcall set-rp 7 (addr-mask (wrap 32 (+ sp 2))))
+    (mcall set-rp 7 (wrap 32 (+ sp 2)))
     v))
 
 (defh8fn push32 ((v (unsigned-byte 32)))
-  (let ((sp (addr-mask (wrap 32 (- (mcall rp 7) 4)))))
+  (let ((sp (wrap 32 (- (mcall rp 7) 4))))
     (mcall set-rp 7 sp)
     (mcall wr32 sp v)
     0))
@@ -180,7 +187,7 @@
 (defh8fn (pop32 (unsigned-byte 32)) ()
   (let* ((sp (mcall rp 7))
          (v (mcall rd32 sp)))
-    (mcall set-rp 7 (addr-mask (wrap 32 (+ sp 4))))
+    (mcall set-rp 7 (wrap 32 (+ sp 4)))
     v))
 
 ;;; ---- CCR flag helpers

@@ -16,7 +16,9 @@
 
 ;; H8SX instructions whose all-zeros field value intentionally matches a more-specific H8 instruction
 (defparameter *h8sx-specialised-zero*
-  '(add.w.i3nz.rd16 sub.w.i3nz.rd16 cmp.w.i3nz.rd16 mov.w.i3nz.rd16))
+  '(add.w.i3nz.rd16 sub.w.i3nz.rd16 cmp.w.i3nz.rd16 mov.w.i3nz.rd16
+    ;; @(d:2,ERn) has d = 1 to 3: d = 0 is @ERn
+    mov.l.rs32.d2 mov.l.d2.rd32 alu.l.d2.ea rmw.l.d2))
 
 ;; Hand-worked instruction words (32-bit big-endian stream window w0<<16 | w1) from Renesas manuals
 (defparameter *hand-words*
@@ -67,12 +69,24 @@
     (#x01C25012 muls.w.rs16.rd16)
     (#x01D25312 divs.l.rs32.rd32)
     (#x03610000 ldc.rs32.vbrsbr)
-    (#x02610000 stc.vbrsbr.rd32)))
+    (#x02610000 stc.vbrsbr.rd32)
+    ;; general addressing modes: [H8SX-SM] 2.4
+    (#x01788080 mov.b.ea.ea)
+    (#x01798058 xor.b.rs8.ea)
+    (#x015EC110 add.w.i16.ea)
+    (#x7A7C8000 mov.l.i16.ea)
+    (#x01046F1C alu.l.d16.ea)
+    (#x7C10FA38 bfld.i8.ind.r38)
+    (#x7D107057 bset-eq.i3.ind)
+    (#x7C105C90 bsr-bs.i3.ind.r16)
+    (#x015F81D3 mova-l.l.xw16.ea.r332)))
 
 (defun enc-model (m)
   (let ((isa (h8300-model-isa m)) (bad 0) (n 0) (hand 0))
     (flet ((fail (fmt &rest args)
              (incf bad) (format t "~(~A~): ~?~%" m fmt args)))
+      (dolist (i (isa-insn-list isa))
+        (when (search "refused" (insn-doc i)) (fail "~(~A~) has no meaning" (insn-name i))))
       (dolist (e (h8300-encodings m))
         (let ((i (find (first e) (isa-insn-list isa) :key #'insn-name)))
           (incf n)

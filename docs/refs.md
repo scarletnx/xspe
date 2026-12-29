@@ -3758,10 +3758,30 @@ they belong to.
   `opcodes/h8300-dis.c`, the H8/300 family opcode table (GPL-3.0-or-later):
   every encoding in src/isa/h8300/gen/opcodes.lisp (tools/isagen/h8300.lisp)
   across `AV_H8`, `AV_H8H`, `AV_H8S` and `AV_H8SX`.
-- **[H8300PM]** Hitachi / Renesas. *H8/300 Series Programming Manual*,
-  *H8/300H Series Programming Manual*, *H8S/2600, H8S/2000 Series Software
-  Manual*, and *H8SX Family Software Manual*. Instruction semantics, CCR/EXR
-  flags, stack frames, MAC accumulator and addressing modes. *(unverified.)*
+- **[H8300PM]** Hitachi / Renesas. *H8/300 Series Programming Manual*. The
+  classic H8/300. *(unverified.)* Its successors are read from the three
+  manuals below, which describe the same instructions.
+- **[H8300H-SM]** Renesas. *H8/300H Series Software Manual*,
+  REJ09B0213-0300, Rev. 3.00, December 13, 2004. Table 1.2 (which
+  instructions are new in the H8/300H), section 2 (operations, flags, codes).
+- **[H8S-SM]** Renesas. *H8S/2600 Series, H8S/2000 Series Software Manual*,
+  REJ09B0139-0400, Rev. 4.00, February 24, 2006.
+  <https://www.renesas.com/document/mah/h8s2600-series-h8s2000-series-software-manual>.
+  EXR, the MAC unit and its flags, `LDM`/`STM`, the exception frames
+  (figure 3.3).
+- **[H8SX-SM]** Renesas. *H8SX Family Software Manual*, REJ09B0102-0400,
+  Rev. 4.00, September 18, 2008.
+  <https://www.renesas.com/document/mas/h8sx-family-software-manual>.
+  Section 1.5 (VBR, SBR), 1.8 (addressing modes), 2.2 (instructions), 2.4
+  (codes), 3.3 (exceptions, delay slots). src/isa/h8300/sx.lisp.
+- **[GCC-H8300]** Free Software Foundation. GCC 15.1.0,
+  `gcc/config/h8300/h8300.h`, `h8300.cc`, `h8300.opt`, `elf.h`, `linux.h`
+  (GPL-3.0-or-later).
+  <https://github.com/gcc-mirror/gcc/tree/releases/gcc-15.1.0/gcc/config/h8300>.
+  The calling convention, the data model. src/isa/h8300/abi.lisp.
+- **[GCC-H8300-10]** The same file `h8300.h` of GCC 10.1.0, which still has
+  the classic H8/300 (`TARGET_H8300`).
+  <https://github.com/gcc-mirror/gcc/blob/releases/gcc-10.1.0/gcc/config/h8300/h8300.h>.
 
 ### National Semiconductor NS32000 family (src/isa/ns32k: NS32032, NS32532)
 
