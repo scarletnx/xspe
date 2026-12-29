@@ -10,6 +10,8 @@ h8300  bset/bclr R0L                              0000003C
 h8300  btst bit2 Z=0                              00000000
 h8300  mov.w @R0 + bsr/rts -> R2                  0000CB00
 h8300  sleep stop=1                               00000001
+h8300  mov.w R1,@-ER1: er1                        00004000
+h8300  mov.w R1,@-ER1: @4000                      00004000
 h8300h add.b 7F+1 -> R0L                          00000080
 h8300h add.b 7F+1 CCR (HNV)                       0000002A
 h8300h sub.b 80-1 -> R0L                          0000007F
@@ -22,6 +24,10 @@ h8300h bset/bclr R0L                              0000003C
 h8300h btst bit2 Z=0                              00000000
 h8300h mov.w @R0 + bsr/rts -> R2                  0000CB00
 h8300h sleep stop=1                               00000001
+h8300h mov.w R1,@-ER1: er1                        00004000
+h8300h mov.w R1,@-ER1: @4000                      00004000
+h8300h divxs.b -1/2: 0 rest -1, N: er0            0000FF00
+h8300h divxs.b -1/2: 0 rest -1, N: ccr            00000008
 h8300h add.l 32-bit -> ER0                        00123456
 h8300h mulxs.w -5*7 -> ER1                        FFFFFFDD
 h8300h trapa #0 handler -> ER5                    55AA1234
@@ -37,14 +43,42 @@ h8s    bset/bclr R0L                              0000003C
 h8s    btst bit2 Z=0                              00000000
 h8s    mov.w @R0 + bsr/rts -> R2                  0000CB00
 h8s    sleep stop=1                               00000001
+h8s    mov.w R1,@-ER1: er1                        00004000
+h8s    mov.w R1,@-ER1: @4000                      00004000
+h8s    divxs.b -1/2: 0 rest -1, N: er0            0000FF00
+h8s    divxs.b -1/2: 0 rest -1, N: ccr            00000008
+h8s    ldm.l @SP+,(ER6-ER7): er6                  22222222
+h8s    ldm.l @SP+,(ER6-ER7): er7                  00008008
+h8s    stm.l (ER6-ER7),@-SP: er7                  00007FF8
+h8s    stm.l (ER6-ER7),@-SP: @7FFC                66666666
+h8s    stm.l (ER6-ER7),@-SP: @7FF8                00007FF8
+h8s    mac @ER1+,@ER1+: er1                       00002404
+h8s    mac @ER1+,@ER1+: macl                      FFFFFFF1
+h8s    mac @ER1+,@ER1+: mach                      FFFFFFFF
 h8s    add.l 32-bit -> ER0                        00123456
 h8s    mulxs.w -5*7 -> ER1                        FFFFFFDD
 h8s    trapa #0 handler -> ER5                    55AA1234
 h8s    mac 3*4+10*20 -> ER2                       000000D4
 h8s    stm/ldm ER3                                11111111
 h8s    stm/ldm ER4                                22222222
-h8s    ldc/stc EXR -> R6L                         00000083
+h8s    ldc/stc EXR -> R6L                         000000FB
 h8s    tas + bset @aa:16                          00000087
+h8s    trapa: SP                                  00007FFA
+h8s    trapa: EXR on the stack                    000000FB
+h8s    trapa: CCR on the stack                    00000005
+h8s    trapa: PC on the stack                     00001002
+h8s    trapa: T cleared, I2-I0 kept               00000003
+h8s    rte: PC, no trace                          00001002
+h8s    rte: EXR                                   00000083
+h8s    rte: CCR                                   00000005
+h8s    rte: SP                                    00008000
+h8s    trace after the nop                        00002300
+h8s    interrupt level 3 masked by 3              00001002
+h8s    interrupt level 4 taken                    00002380
+h8s    mac saturates: MACL                        7FFFFFFF
+h8s    mac saturates: MACH bit 0                  00000001
+h8s    stmac: V                                   00000002
+h8s    clrmac clears V-MULT                       00000000
 h8sx   add.b 7F+1 -> R0L                          00000080
 h8sx   add.b 7F+1 CCR (HNV)                       0000002A
 h8sx   sub.b 80-1 -> R0L                          0000007F
@@ -57,18 +91,111 @@ h8sx   bset/bclr R0L                              0000003C
 h8sx   btst bit2 Z=0                              00000000
 h8sx   mov.w @R0 + bsr/rts -> R2                  0000CB00
 h8sx   sleep stop=1                               00000001
+h8sx   mov.w R0,@ER0+: er0                        1234567A
+h8sx   mov.w R0,@ER0+: @12345678                  0000567A
+h8sx   mov.w R0,@ER0+: pc                         00000804
+h8sx   mov.b @ER0+,@ER0+: er0                     00001002
+h8sx   mov.b @ER0+,@ER0+: @1000                   00005A5A
+h8sx   xor.b R0L,@ER0+: er0                       00001235
+h8sx   xor.b R0L,@ER0+: @1234                     0000003A
+h8sx   mov.w R1,@-ER1: er1                        00004000
+h8sx   mov.w R1,@-ER1: @4000                      00004000
+h8sx   muls.w #15,R0: er0                         0000001E
+h8sx   muls.w #15,R0: ccr                         00000000
+h8sx   mulu/u.l ER1,ER0 high: er0                 FFFFFFFE
+h8sx   divxs.b -1/2: 0 rest -1, N: er0            0000FF00
+h8sx   divxs.b -1/2: 0 rest -1, N: ccr            00000008
+h8sx   divs.w -1/2: 0, N: er0                     00000000
+h8sx   divs.w -1/2: 0, N: ccr                     00000008
+h8sx   divs.w 1/0: Z: ccr                         00000004
+h8sx   shll.l R1L=33,ER0: er0                     00000002
+h8sx   shll.l R1L=33,ER0: ccr                     00000001
+h8sx   bfld #38,@ER1,R2L: er2                     00000005
+h8sx   bfld #38,@ER1,R2L: ccr                     0000002F
+h8sx   bfst R2L,#38,@aa:16: @4000                 000000D7
+h8sx   bfst R2L,#38,@aa:16: pc                    00000806
+h8sx   add.l @(d:16,ER1),@(d:32,ER2): @5020       80000000
+h8sx   add.l @(d:16,ER1),@(d:32,ER2): ccr         0000002A
+h8sx   add.l @(d:16,ER1),@(d:32,ER2): pc          0000080C
+h8sx   add.w #1234,@(d:16,ER1): @4010             00002345
+h8sx   add.w #1234,@(d:16,ER1): ccr               00000000
+h8sx   add.w #1234,@(d:16,ER1): pc                00000808
+h8sx   mov.l #8000:16,@aa:16: @4010               00008000
+h8sx   mov.l #8000:16,@aa:16: ccr                 00000000
+h8sx   mov.l #8000:16,@aa:16: pc                  00000808
+h8sx   mov.b @(d:16,R1L.B),@(d:32,ER2.L): @4200   00000080
+h8sx   mov.b @(d:16,R1L.B),@(d:32,ER2.L): ccr     00000008
+h8sx   mov.b @(d:16,R1L.B),@(d:32,ER2.L): pc      0000080A
+h8sx   mov.l @(d:16,R1.W),ER0: er0                00000007
+h8sx   mov.l @(d:16,R1.W),ER0: pc                 00000806
+h8sx   bra/bc #1,@aa:16,d:16: pc                  00000828
+h8sx   bra/bc not taken: pc                       00000808
+h8sx   bsr/bs #1,@ER1,d:16: pc                    00000826
+h8sx   bsr/bs #1,@ER1,d:16: er7                   00007FFC
+h8sx   bsr/bs #1,@ER1,d:16: @7FFC                 00000806
+h8sx   bset/eq #5,@ER1, Z=1: @4000                00000020
+h8sx   bset/eq #5,@ER1, Z=1: ccr                  00000004
+h8sx   bset/eq #5,@ER1, Z=0: @4000                00000000
+h8sx   bistz #5,@aa:8, Z=0: @FFFFFF10             00000020
+h8sx   addx.l @ER1-,@ER2-: er1                    00003FFC
+h8sx   addx.l @ER1-,@ER2-: er2                    00004FFC
+h8sx   addx.l @ER1-,@ER2-: @5000                  00000000
+h8sx   addx.l @ER1-,@ER2-: ccr                    00000025
+h8sx   subx.w #0,@ER1: @4000                      0000FFFF
+h8sx   subx.w #0,@ER1: ccr                        00000029
+h8sx   shlr.l #16,@-ER1: er1                      00004000
+h8sx   shlr.l #16,@-ER1: @4000                    00008000
+h8sx   shlr.l #16,@-ER1: ccr                      00000001
+h8sx   exts.l #2,@ER1: @4000                      FFFFFF80
+h8sx   exts.l #2,@ER1: ccr                        00000008
+h8sx   mova/l.l @(d:16,@ER1+.W),ER3: er1          00004002
+h8sx   mova/l.l @(d:16,@ER1+.W),ER3: er3          00000418
+h8sx   cmp.w #5,@aa:16: ccr                       00000004
+h8sx   cmp.w #5,@aa:16: @4000                     00000005
+h8sx   cmp.w #5,@aa:16: pc                        00000806
+h8sx   ldm.l @SP+,(ER6-ER7): er6                  22222222
+h8sx   ldm.l @SP+,(ER6-ER7): er7                  00008008
+h8sx   stm.l (ER6-ER7),@-SP: er7                  00007FF8
+h8sx   stm.l (ER6-ER7),@-SP: @7FFC                66666666
+h8sx   stm.l (ER6-ER7),@-SP: @7FF8                00007FF8
+h8sx   mac @ER1+,@ER1+: er1                       00002404
+h8sx   mac @ER1+,@ER1+: macl                      FFFFFFF1
+h8sx   mac @ER1+,@ER1+: mach                      FFFFFFFF
+h8sx   jmp @@vec:7: pc                            00002468
+h8sx   ldc.l ER1,VBR: vbr                         12345000
+h8sx   ldc.l ER1,SBR: sbr                         12345F00
+h8sx   illegal second address: stop               00000002
 h8sx   add.l 32-bit -> ER0                        00123456
 h8sx   mulxs.w -5*7 -> ER1                        FFFFFFDD
 h8sx   trapa #0 handler -> ER5                    55AA1234
 h8sx   mac 3*4+10*20 -> ER2                       000000D4
 h8sx   stm/ldm ER3                                11111111
 h8sx   stm/ldm ER4                                22222222
-h8sx   ldc/stc EXR -> R6L                         00000083
+h8sx   ldc/stc EXR -> R6L                         000000FB
 h8sx   tas + bset @aa:16                          00000087
+h8sx   trapa: SP                                  00007FFA
+h8sx   trapa: EXR on the stack                    000000FB
+h8sx   trapa: CCR on the stack                    00000005
+h8sx   trapa: PC on the stack                     00001002
+h8sx   trapa: T cleared, I2-I0 kept               00000003
+h8sx   rte: PC, no trace                          00001002
+h8sx   rte: EXR                                   00000083
+h8sx   rte: CCR                                   00000005
+h8sx   rte: SP                                    00008000
+h8sx   trace after the nop                        00002300
+h8sx   interrupt level 3 masked by 3              00001002
+h8sx   interrupt level 4 taken                    00002380
+h8sx   mac saturates: MACL                        7FFFFFFF
+h8sx   mac saturates: MACH bit 0                  00000001
+h8sx   stmac: V                                   00000002
+h8sx   clrmac clears V-MULT                       00000000
 h8sx   muls.l/divs.l -> ER0                       FFFFFF83
 h8sx   movmd.w word 0                             00001122
 h8sx   movmd.w word 1                             00003344
 h8sx   mova/l.l -> ER2                            00001014
 h8sx   ldc/stc VBR -> ER1                         00004000
-72 checks, 0 wrong
+h8sx   bra/s: the slot runs                       00000001
+h8sx   bra/s: the target                          00001006
+h8sx   bra/s: two words in the slot               00000002
+199 checks, 0 wrong
 [exit 0]

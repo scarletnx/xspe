@@ -1,0 +1,2 @@
+PASS (NDS32 system registers, interruption stack and traps verified)
+[exit 0]
