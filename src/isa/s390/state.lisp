@@ -33,6 +33,8 @@
 ;;;;
 ;;;; ESA/390 and z/Architecture:
 ;;;;   dxc     the data-exception code of the last data exception (real location 147, [ZPOP] 6-17)
+;;;;   gsd, gssm, gsepla  the guarded storage: its designation, section mask and event parameter list's address
+;;;;           ([ZPOP] 4-66 to 4-71)
 
 (in-package :isa.s390)
 
@@ -74,7 +76,10 @@
   (iopend 0 :type (unsigned-byte 8))
   (extpend 0 :type (unsigned-byte 8))
   (chanset 0 :type (unsigned-byte 16))
-  (dxc 0 :type (unsigned-byte 8)))
+  (dxc 0 :type (unsigned-byte 8))
+  (gsd 0 :type (unsigned-byte 64))
+  (gssm 0 :type (unsigned-byte 64))
+  (gsepla 0 :type (unsigned-byte 64)))
 
 ;;; Program interruption codes (Principles of Operation, ch. 6) and control codes
 (defconstant +exc-none+ 0)

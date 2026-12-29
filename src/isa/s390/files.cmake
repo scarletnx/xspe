@@ -20,6 +20,7 @@ function(xspe_s390_files var models)
         ${d}/decimal.lisp ${d}/vec.lisp ${d}/vecint.lisp ${d}/vecstr.lisp ${d}/bfp128.lisp ${d}/vecfp.lisp
         ${d}/vecdec.lisp ${d}/vecnnp.lisp
         ${d}/genx.lisp
+        ${d}/decimal.lisp ${d}/genx.lisp ${d}/str.lisp ${d}/lock.lisp ${d}/cmpsc.lisp
         ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
