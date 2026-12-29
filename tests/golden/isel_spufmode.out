@@ -1,12 +1,24 @@
 the SPU's float mode: (:rounding :rtz :flush t)
   its word on x86: 0000FFC0
 the mode's tiles: 78, 19968 runs against their forms; not the form's value: nil
-fa: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
-fs: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
-fm: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
-fma: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
-fms: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
-fnms: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
+fa: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap)
+fa in the mode: proved
+fa in every case: proved
+fs: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap)
+fs in the mode: proved
+fs in every case: proved
+fm: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap)
+fm in the mode: proved
+fm in every case: proved
+fma: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap)
+fma in the mode: proved
+fma in every case: proved
+fms: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap)
+fms in the mode: proved
+fms in every case: proved
+fnms: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap)
+fnms in the mode: proved
+fnms in every case: proved
 fa: 361 runs of four edge lanes: 892 lanes left to the exact plan, of the others 0 wrong; missed flags 0; the exact plan wrong in 0
 fs: 361 runs of four edge lanes: 888 lanes left to the exact plan, of the others 0 wrong; missed flags 0; the exact plan wrong in 0
 fm: 361 runs of four edge lanes: 936 lanes left to the exact plan, of the others 0 wrong; missed flags 0; the exact plan wrong in 0
