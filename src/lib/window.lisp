@@ -105,6 +105,12 @@
 (defconstant win-get-windows 11 "HOST-WIN-GET: the build's windows (1, or the machine's screens with XSPE_WINDOW_MUX)")
 (defconstant win-display 12 "HOST-WIN-GET: the display's usable area w | h << 16 (0 unknown)")
 (defconstant win-screens 13 "HOST-WIN-GET: the machine's screens (CTIL_SCREENS)")
+(defconstant win-taker 14 "HOST-WIN-GET: who takes the window system's events (HOST-WIN-PUMP)")
+
+;; WIN-TAKER's answers: whichever thread shows the pictures, one at a time (or a thread of the back end's own); the thread
+;; that opened the window, alone (SDL, AppKit)
+(defconstant win-taker-any 0)
+(defconstant win-taker-opener 1)
 
 (defun ref-win-slot ()
   (let ((a (make-array 14 :initial-element 0)))
@@ -227,7 +233,7 @@
 ;;; ---- the host interface ----------------------------------------------------------------------------
 
 ;; the window system's events now, without waiting: each noted (a change, a ring entry), the wants applied, the
-;; titles given -> the events noted
+;; titles given -> the events noted. WIN-TAKER says which thread takes them
 (defhost host-win-pump () u32
   (let ((head *ref-win-head*))
     (dolist (e (reverse *ref-win-injected*))
@@ -245,7 +251,8 @@
   (push (list kind arg ns) *ref-win-injected*)
   nil)
 
-;; window W's WHAT (WIN-FLAGS ... WIN-HOST, WIN-GET-WINDOWS, WIN-DISPLAY, WIN-SCREENS); WIN-HEAD is the windows' one
+;; window W's WHAT (WIN-FLAGS ... WIN-HOST, WIN-GET-WINDOWS, WIN-DISPLAY, WIN-SCREENS, WIN-TAKER); WIN-HEAD is the
+;; windows' one
 (defhost host-win-get ((w u32) (what u32)) u32
   (cond ((= what win-head) *ref-win-head*)
         ((< what 14) (aref (aref *ref-wins* (ref-win-i w)) what))

@@ -266,7 +266,7 @@
 ;; frame, as the driver's limits, the pads' script and its watchdog count frames, and at least once a vblank of
 ;; the output's mode, so that a guest that shows nothing still sees its window close.
 (declaim (type (unsigned-byte 64) *run-turn-flips*))
-(defparameter *run-turn-flips* 0)       ; the flips at the last turn
+(defparameter *run-turn-flips* 0)       ; the flips at the last turn: the driver's thread's own, beside a run that goes on
 (define-run-variables *run-turn-flips*)
 
 (defun os-slice-stop-p ()

@@ -9,9 +9,10 @@
 
 (in-package :goesontest)
 
-(declaim (type u64 *opt-goes-on* *opt-rest-in-run* *frames* *insns* *rests* *asked* *limited* *wrong*) (type u8 *rest*))
+(declaim (type u64 *opt-goes-on* *opt-rest-in-run* *opt-close-at* *frames* *insns* *rests* *asked* *limited* *wrong*) (type u8 *rest*))
 (defparameter *opt-goes-on* 0)
 (defparameter *opt-rest-in-run* 0)
+(defparameter *opt-close-at* 0)
 (defparameter *frames* 0)
 (defparameter *insns* 0)
 (defparameter *rests* 0)       ; the rests that stopped the guest
@@ -22,7 +23,8 @@
 
 (define-machine-options "IMAGE: anything (the test machine boots nothing)"
   (:flag "--goes-on" *opt-goes-on* "the guest goes on after each run")
-  (:flag "--rest-in-run" *opt-rest-in-run* "each run needs the machine at rest before its guest runs"))
+  (:flag "--rest-in-run" *opt-rest-in-run* "each run needs the machine at rest before its guest runs")
+  (:number "--close-at" *opt-close-at* "N" "the window is asked to close during frame N"))
 
 (defun machine-boot () 0)
 (defun machine-frames () *frames*)
@@ -36,6 +38,7 @@
   (when (= *opt-rest-in-run* 1) (machine-rest))
   (setq *frames* (+ *frames* 1) *insns* (+ *insns* (run-insns-left 100)))
   (when (= *opt-goes-on* 1) (setq *rest* 0))
+  (when (= *frames* *opt-close-at*) (host-win-inject win-ev-close 0 0))
   +run-go+)
 
 (defun machine-rest ()
@@ -45,9 +48,13 @@
   nil)
 
 (defun machine-window-ask ()
+  "the drawing thread's look, as a presenter's: it takes the window's events where the window gives them to any thread"
   (if (= *rest* 1)
       nil
-      (progn (setq *asked* (+ *asked* 1)) (window-turn) t)))
+      (progn (setq *asked* (+ *asked* 1))
+             (when (= (host-win-get 0 win-taker) win-taker-any) (host-win-pump))
+             (when (window-turn *frames*) (window-close-note))
+             t)))
 
 (defun machine-status ()
   (when (= *rest* 0) (setq *wrong* (+ *wrong* 1)))

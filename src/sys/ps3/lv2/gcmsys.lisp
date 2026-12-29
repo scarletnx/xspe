@@ -136,14 +136,19 @@
 (defconstant +rsx-op-report-sync+ 3)
 (defconstant +rsx-op-window+ 4)
 
-;; The thread that draws shows the frames, so the window's connection is its own while the machine runs. A driver
-;; whose run goes on (*SCHED-RUN-ON*) asks it to look at the window's events too, in the order of its work, rather
-;; than read them beside it. *GCM-WINDOW-ASKED*: 1 from the asking until the look starts.
-(declaim (notinline gcm-window-turn) (type (unsigned-byte 8) *gcm-window-asked*))
+;; The thread that draws shows the frames, so the presenter's window is its own while the machine runs. A driver
+;; whose run goes on (*SCHED-RUN-ON*) asks it to look at the window's state too, in the order of its work, rather
+;; than read it beside it. (Whose thread takes the window system's events is the window host's to say: LIB:WIN-TAKER.)
+;; Both with the lock held: *GCM-WINDOW-ASKED*: 1 from the asking until the look starts; *GCM-WINDOW-CLOSED*: 1 once a
+;; look saw the window asked to close.
+(declaim (notinline gcm-window-turn) (type (unsigned-byte 8) *gcm-window-asked* *gcm-window-closed*))
 (defparameter *gcm-window-asked* 0)
-(define-run-variables *gcm-window-asked*)
-(defun gcm-window-turn ()
-  "the driver's look at the window, on the thread that draws: src/sys/ps3/main.lisp defines it again"
+(defparameter *gcm-window-closed* 0)
+(define-run-variables *gcm-window-asked* *gcm-window-closed*)
+(defun gcm-window-turn (frames)
+  "the driver's look at the window, on the thread that draws, which has shown FRAMES -> T once the window was asked to
+   close: src/sys/ps3/main.lisp defines it again"
+  (declare (type (unsigned-byte 64) frames) (ignorable frames))
   nil)
 
 ;; Reserve unit slots 0..15 for LV2 SPUs (spu-max = 16); RSX occupies slot 16 via generic :STREAM unit machinery.
@@ -734,27 +739,31 @@
        (rsx-event *gcm-rsx* +rsx-event-report-sync+))
       ((= op +rsx-op-window+)
        (sched-unit-locked (setq *gcm-window-asked* 0) 0)
-       (gcm-window-turn))))
+       (when (gcm-window-turn (rsx-flips *gcm-rsx*))
+         (sched-unit-locked (setq *gcm-window-closed* 1) 0)))))
   nil)
 
 (define-unit-runs :prefix rsx-units-)
 
 (defun gcm-window-ask ()
-  "the lock not held: ask the thread that draws for one GCM-WINDOW-TURN after the work it has -> T; NIL when the RSX
-   has no thread of its own, so the driver's thread draws and looks itself. One asked for and not begun yet serves
-   this call too, and with no room in its queue the next turn asks again: the driver's thread keeps the platform's
-   time and does not wait here"
+  "the driver's thread, the lock not held, beside a run that goes on: one GCM-WINDOW-TURN -> T once one of them saw the
+   window asked to close. The RSX's thread does it after the work it has; one asked for and not begun yet serves this
+   call too, and with no room in its queue the next turn asks again: the driver's thread keeps the platform's time and
+   does not wait here. Where the RSX has no thread of its own the guest's threads draw, and the caller looks itself,
+   as an item of the RSX's: alone with what they draw. In a run that has stopped meanwhile no unit works, and an item
+   put in its queue would have the caller draw all of it: nothing is asked for, the next turn finds the machine at rest"
   (build-case
     (:threads-host
-     (if (rsx-work-threaded-p)
-         (progn
-           (sched-lock-enter +sched-lc-loop+)
-           (when (and (= *gcm-window-asked* 0) (< *rsx-work-q-count* +rsx-work-items+))
-             (setq *gcm-window-asked* 1)
-             (rsx-work-enqueue-locked +rsx-op-window+ 0))
-           (sched-lock-leave)
-           t)
-         nil))
+     (sched-lock-enter +sched-lc-loop+)
+     (when (= *sched-stop* sched-stop-running)
+       (cond ((not (rsx-work-threaded-p)) (rsx-work-inline-locked +rsx-op-window+ 0))
+             ((and (= *gcm-window-asked* 0) (< *rsx-work-q-count* +rsx-work-items+))
+              (setq *gcm-window-asked* 1)
+              (rsx-work-enqueue-locked +rsx-op-window+ 0))))
+     (let ((closed *gcm-window-closed*))
+       (declare (type (unsigned-byte 8) closed))
+       (sched-lock-leave)
+       (= closed 1)))
     (t nil)))
 
 (defun gcm-rsx-tail-is-run-p ()

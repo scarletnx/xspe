@@ -30,4 +30,14 @@ imm2 ref 00000022
 imm2 caught 00000001
 told of a flip 00000001
 told of a handler 00000001
+asked at a stop: queued 00000001
+asked at a stop: looks 00000000
+asked: closed at first 00000000
+asked: a unit's thread looks 00000001
+asked: closed then 00000001
+no thread: looks 00000001
+no thread: the driver looks 00000001
+no thread: closed 00000001
+look: lock held 00000000
+look: frames 00000004
 lower_gcm_stream: PASS

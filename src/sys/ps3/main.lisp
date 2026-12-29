@@ -195,8 +195,8 @@
     (setq *sched-quantum* *opt-quantum*)))
 
 (defun flips ()
-  "the flips the RSX has done"
-  (isa.rsx:rsx-flips *gcm-rsx*))
+  "the flips the RSX has done: beside a run that goes on, those that the loop's thread took note of with the lock held"
+  (if (= sched:*sched-run-on* 1) sys.ps3.lv2::*run-turn-flips* (isa.rsx:rsx-flips *gcm-rsx*)))
 
 (defun run-budget ()
   "the instructions the next sched-run may run"
@@ -350,7 +350,10 @@
 (defparameter *video-told* 0)            ; the resolution id | aspect << 8 | 1 << 16 told last, 0 none
 
 (defun video-tell-presenter ()
-  (let ((key (logior sys.ps3.lv2::*video-resolution-id* (ash sys.ps3.lv2::*video-aspect* 8) #x10000)))
+  ;; a guest thread configures it with the lock held
+  (let ((key (sched:sched-unit-locked
+               (logior sys.ps3.lv2::*video-resolution-id* (ash sys.ps3.lv2::*video-aspect* 8) #x10000))))
+    (declare (type u32 key))
     (unless (= key *video-told*)
       (setq *video-told* key)
       (machine-rest)                    ; the presenter's own state, which the drawing thread reads
@@ -360,10 +363,10 @@
                                     (if wide 16 4) (if wide 9 3)))))
   nil)
 
-;; the game's TITLE_ID from its PARAM.SFO (the disc's, or the HDD's once the game asked for it): TITLE-SFO-ID takes no
-;; scratch memory, as the run loop's thread reads it beside the guest's
+;; the game's TITLE_ID from its PARAM.SFO (the disc's, or the HDD's once the game asked for it). The thread that writes
+;; the title reads it beside the guest's, which replace it with the lock held; TITLE-SFO-ID takes no scratch memory
 (defun machine-title-id ()
-  (title-sfo-id sys.ps3.lv2::*game-sfo* sys.ps3.lv2::*game-sfo-size* 0))
+  (sched:sched-unit-locked (title-sfo-id sys.ps3.lv2::*game-sfo* sys.ps3.lv2::*game-sfo-size* 0)))
 
 (defun machine-deterministic-p ()
   "the guest threads on the deterministic scheduler: --deterministic, or a build without host threads"
@@ -417,17 +420,18 @@
 (defun machine-clock-host-p () (sched:sched-host-mode-p))
 
 (defun machine-rest ()
-  "the threads and the units that went on after the last run stop; what they ran since counts"
-  (setq *run-total* (+ *run-total* (sched:sched-rest)))
+  "the threads and the units that went on after the last run stop; what they ran and showed since counts"
+  (setq *run-total* (+ *run-total* (sched:sched-rest)) sys.ps3.lv2::*run-turn-flips* sys.ps3.lv2::*gcm-flips-seen*)
   nil)
 
 (defun machine-window-ask ()
-  "while the threads go on, the window is the drawing thread's (gcm-window-ask)"
+  "while the threads go on, the window is the drawing thread's (gcm-window-ask). After a run that stopped them it is
+   the loop's, once the last one is out of its turn, in which it may still draw"
   (if (= sched:*sched-rest* 0)
-      (sys.ps3.lv2::gcm-window-ask)
-      nil))
+      (progn (when (sys.ps3.lv2::gcm-window-ask) (window-close-note)) t)
+      (progn (machine-rest) nil)))
 
-(defun sys.ps3.lv2::gcm-window-turn () (window-turn))
+(defun sys.ps3.lv2::gcm-window-turn (frames) (declare (type u64 frames)) (window-turn frames))
 
 (defun machine-run (until)
   "the threads up to virtual time UNTIL, a new frame, a vblank's time or, on the deterministic scheduler, a chunk

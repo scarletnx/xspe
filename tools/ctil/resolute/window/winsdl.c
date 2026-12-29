@@ -49,6 +49,7 @@ static SDL_Renderer *renderer[CTIL_WIN_N];
 static SDL_Texture *picture[CTIL_WIN_N];
 static uint32_t picture_w[CTIL_WIN_N], picture_h[CTIL_WIN_N];
 static int locked[CTIL_WIN_N], watching;
+static SDL_ThreadID opener;	/* the thread the windows' events come to (CTIL_WIN_TAKER_OPENER) */
 #if defined(__APPLE__)
 static SDL_MetalView metal_view[CTIL_WIN_N];   /* a CAMetalLayer-backed view, with CTIL_WIN_OPEN_METAL [SDL3MTL] */
 #endif
@@ -308,8 +309,10 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	if (SDL_GetWindowFlags(window[i]) & SDL_WINDOW_MAXIMIZED)
 		CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, 1, ns);
 	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] | CTIL_WIN_OPEN);
-	if (!watching++)
+	if (!watching++) {
+		opener = SDL_GetCurrentThreadID();
 		SDL_AddEventWatch(watch, NULL);
+	}
 	return 0;
 }
 
@@ -422,21 +425,25 @@ uint32_t CTIL_N(win_pump)(void)
 #endif
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t head = s->head, i;
+	/* SDL gives the events to the thread that initialised its video alone: another one's pump (the presenter's, on the
+	   thread that draws) leaves them to it */
+	if (watching && SDL_GetCurrentThreadID() != opener)
+		return 0;
 	CTIL_N(win_note_injected)();
 	if (!watching)
 		return s->head - head;
 	SDL_PumpEvents();
 	/* the queue drained for the input back end (sdl3.c's handle); the windows' events were noted as they came */
 	CTIL_N(sdl3_poll)();
-	if (s->want_serial != s->applied) {
-		s->applied = s->want_serial;
+	if (CTIL_N(win_load32)(&s->want_serial) != s->applied) {
+		s->applied = CTIL_N(win_load32)(&s->want_serial);
 		for (i = 0; i < CTIL_WIN_N; i++)
 			if (window[i])
 				apply_wants(i);
 	}
 	for (i = 0; i < CTIL_WIN_N; i++)
-		if (window[i] && s->title_serial[i] != s->title_applied[i]) {
-			s->title_applied[i] = s->title_serial[i];
+		if (window[i] && CTIL_N(win_load32)(&s->title_serial[i]) != s->title_applied[i]) {
+			s->title_applied[i] = CTIL_N(win_load32)(&s->title_serial[i]);
 			if (!SDL_SetWindowTitle(window[i], s->title[i]))
 				SDL_Log(CTIL_NAME ": SDL_SetWindowTitle(\"%s\"): %s", s->title[i], SDL_GetError());
 		}

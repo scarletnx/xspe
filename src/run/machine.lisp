@@ -716,7 +716,8 @@
   "stop what still runs of the machine: the run loop's caller reads and changes it as a whole"
   nil)
 (defun machine-window-ask ()
-  "T: the machine's drawing thread was asked for the turn's WINDOW-TURN; NIL: the run loop's thread does it now"
+  "T: the turn's WINDOW-TURN is the thread's that draws (one that saw the window asked to close: WINDOW-CLOSE-NOTE);
+   NIL: the run loop's thread does it now"
   nil)
 (defun machine-clock-host-p ()
   "T when MACHINE-CLOCK is the host's own clock, which nothing has to hold to real time"
@@ -913,26 +914,32 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
 ;;; ---- the run --------------------------------------------------------------------------------
 
 (declaim (type u8 *window-closed*))
-(defparameter *window-closed* 0 "1 once WINDOW-LOOK saw the window asked to close")
+(defparameter *window-closed* 0 "1 once a look saw the window asked to close: the run loop's thread's own")
 
 (defun window-look ()
   "read the window's events, on the thread that has the window now (MACHINE-WINDOW-ASK): the presenter pumps them,
-   and the window state's ring has a close with its stamp (WINDOW-EVENTS)"
-  (when (or (= (present:present-poll) 1) (= (window-events) 1)) (setq *window-closed* 1))
-  nil)
+   and the window state's ring has a close with its stamp (WINDOW-EVENTS) -> T once the window was asked to close: by
+   its close button, or by the tests' hand (the setting PAD_LIVE)"
+  (or (= (present:present-poll) 1) (= (window-events) 1) (/= *win-close-ns* 0) (= (host-hand-close) 1)))
 
-(defun window-turn ()
+(defun window-turn (frames)
   "the window's and the pads' share of a turn of the run loop, for a machine that has it done on the thread that
-   draws (MACHINE-WINDOW-ASK): the pads' script and the tests' hand read the devices, some of which are the window's,
-   and the title is the window's too"
-  (window-look)
-  (host-pad-script-step (machine-frames))
-  (title-step)
+   draws (MACHINE-WINDOW-ASK), which has shown FRAMES: the pads' script and the tests' hand read the devices, some of
+   which are the window's, and the title is the window's too -> WINDOW-LOOK's answer, for WINDOW-CLOSE-NOTE"
+  (declare (type u64 frames))
+  (let ((closed (window-look)))
+    (host-pad-script-step frames)
+    (title-step)
+    closed))
+
+(defun window-close-note ()
+  "the run loop's thread hears that a look, its own or the drawing thread's, saw the window asked to close"
+  (setq *window-closed* 1)
   nil)
 
 (defun window-closed-p ()
-  "T once the window was asked to close: by its close button (WINDOW-LOOK), or by the tests' hand (the setting PAD_LIVE)"
-  (or (/= *window-closed* 0) (/= *win-close-ns* 0) (= (host-hand-close) 1)))
+  "T once the window was asked to close"
+  (/= *window-closed* 0))
 
 (defun limit-reached-p ()
   (or (and (/= *opt-frames* 0) (>= (machine-frames) *opt-frames*))
@@ -1010,7 +1017,11 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
    (loop
     (when (/= (host-stop-requested) 0) (return +run-stopped+))
     (let ((asked (machine-window-ask)))
-      (unless asked (window-look))
+      (if asked
+          ;; the thread that draws looks at what the window's state says; the events of a window that gives them to
+          ;; its opener alone are still this thread's to take
+          (when (= (host-win-get 0 win-taker) win-taker-opener) (host-win-pump))
+          (when (window-look) (window-close-note)))
       (when (limit-reached-p) (return +run-go+))
       (unless asked
         (host-pad-script-step (machine-frames))
@@ -1062,7 +1073,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (loop
     (when (/= (host-stop-requested) 0) (return +run-stopped+))
     (let ((ready (host-control-wait (machine-frames) +control-tend-usec+)))
-      (window-look)
+      (when (window-look) (window-close-note))
       (when (window-closed-p)
         (host-fresh-line)
         (say 0 "run: the window was asked to close while the control mode waited for a command: the run ends at frame "
@@ -1292,7 +1303,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
     (time-buckets-finish)
     (when (= stop +run-exit+) (say 1 "run: the program ended"))
     ;; a close the presenter's pump saw first is still in the window's ring, its stamp unread
-    (window-events)
+    (when (or (= (window-events) 1) (/= *win-close-ns* 0)) (window-close-note))
     ;; the control mode says its own close
     (when (and (= *opt-control* 0) (= stop +run-go+) (window-closed-p))
       (say 0 "run: the window was asked to close: the run ends at frame " (udec (machine-frames))))

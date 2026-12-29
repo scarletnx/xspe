@@ -242,7 +242,7 @@ static void observe(uint32_t i)
 static void title(uint32_t i)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
-	s->title_applied[i] = s->title_serial[i];
+	s->title_applied[i] = CTIL_N(win_load32)(&s->title_serial[i]);
 	windows[i].title = s->title_serial[i] ? ([NSString stringWithUTF8String:s->title[i]] ?: @"") : @CTIL_NAME;
 }
 
@@ -467,7 +467,7 @@ uint32_t CTIL_N(win_pump)(void)
 		return 0;
 	@autoreleasepool {
 		struct ctil_window_state *s = &CTIL_N(win);
-		uint32_t head = s->head, serial = s->want_serial;
+		uint32_t head = s->head, serial = CTIL_N(win_load32)(&s->want_serial);
 		CTIL_N(win_note_injected)();
 		/* Service display-link sources even when no input arrives. */
 		if (NSApp)
@@ -486,7 +486,7 @@ uint32_t CTIL_N(win_pump)(void)
 				continue;
 			if (serial != s->applied)
 				wants(i);
-			if (s->title_serial[i] != s->title_applied[i])
+			if (CTIL_N(win_load32)(&s->title_serial[i]) != s->title_applied[i])
 				title(i);
 			observe(i);
 			feedback(i);

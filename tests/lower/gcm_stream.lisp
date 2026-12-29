@@ -11,7 +11,8 @@
 ;;;;   3. Instruments RSX-EVENT to assert (HOST-SCHED-HELD) == 0 on every clear, flip, and vblank
 ;;;;      callback — proving RSX drawing & presentation execute outside sched_lock on slot 16.
 ;;;;   4. The driver's thread, asleep in its lock-wait, hears at once of an immediate flip and of a handler's thread to
-;;;;      start.
+;;;;      start; and its question for a look at the window (GCM-WINDOW-ASK) is the RSX thread's to do, draws nothing of
+;;;;      a stopped run's queue, and is an item of the RSX's on the driver's own thread where the RSX has none.
 
 (in-package :sys.ps3.lv2)
 
@@ -43,6 +44,19 @@
         ((= kind +rsx-event-vblank+) (setq *rsx-ev-vblanks* (+ *rsx-ev-vblanks* 1))))
   nil)
 
+;; the looks at the window: how many, the last one's thread and whether it held the lock, the frames it was given
+(declaim (type (unsigned-byte 32) *looks* *look-who* *look-held*) (type (unsigned-byte 64) *look-frames*))
+(defparameter *looks* 0)
+(defparameter *look-who* 0)
+(defparameter *look-held* 0)
+(defparameter *look-frames* 0)
+
+(defun gcm-window-turn (frames)
+  "the test's window: asked to close from the second look on"
+  (declare (type (unsigned-byte 64) frames))
+  (setq *looks* (+ *looks* 1) *look-who* (host-sched-self) *look-held* (host-sched-held) *look-frames* frames)
+  (>= *looks* 2))
+
 (defun driver-told (flips)
   "the lock held: sleep as the driver's thread does, but for two seconds a turn, until the RSX has flipped more than
    FLIPS times (FLIPS 0: until a handler's thread was started) -> 1 when it was told of it, 0 when only its tick
@@ -54,6 +68,14 @@
       (when (if (= flips 0) (/= *plat-handler* ppu-thread-max) (> (rsx-flips *gcm-rsx*) flips)) (return))
       (sched-lock-wait thread-max 2000000 +sched-lc-loop+))
     (if (< (wrap 64 (- (host-sched-usec) t0)) 1000000) 1 0)))
+
+(defun look-done ()
+  "the lock not held: wait until the RSX's thread has done the look it was asked for"
+  (loop
+    (sched-lock-enter +sched-lc-loop+)
+    (let ((done (and (= *gcm-window-asked* 0) (= *rsx-work-completed* *rsx-work-submitted*))))
+      (sched-lock-leave)
+      (when done (return nil)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rsx-frame-source*
@@ -224,9 +246,11 @@
         (imm1-ref 0) (imm1-caught 0)
         (kick-q1 0) (kick-q2 0)
         (imm2-ref 0) (imm2-caught 0)
-        (told-flip 0) (told-handler 0))
+        (told-flip 0) (told-handler 0)
+        (stopped-q 0) (stopped-looks 0) (closed1 0) (closed2 0) (look-who 0) (closed3 0) (self-looks 0))
     (declare (type (unsigned-byte 8) saved-stop)
-             (type (unsigned-byte 32) imm1-ref imm1-caught kick-q1 kick-q2 imm2-ref imm2-caught told-flip told-handler))
+             (type (unsigned-byte 32) imm1-ref imm1-caught kick-q1 kick-q2 imm2-ref imm2-caught told-flip told-handler
+                   stopped-q stopped-looks closed1 closed2 look-who closed3 self-looks))
     (sched-lock-enter +sched-lc-unit-sync+)
     (setq *sched-stop* sched-stop-running)
     ;; Case A: queue +rsx-op-imm-flip+, immediately write FIFO (SET_REFERENCE #x11), then gcm-service
@@ -272,6 +296,31 @@
     (rsx-work-push-locked +rsx-op-run+ gcm-service-budget)
     (setq told-handler (driver-told 0))
     (rsx-work-sync-locked)
+    ;; the window. A run that stopped with work in the RSX's queue: the driver's question leaves it there
+    (rsx-work-push-locked +rsx-op-report-sync+ 0)
+    (setq *sched-stop* sched-stop-max-steps)
+    (sched-lock-leave)
+    (gcm-window-ask)
+    (sched-lock-enter +sched-lc-loop+)
+    (setq stopped-q *rsx-work-q-count* stopped-looks *looks*
+          *sched-stop* sched-stop-running)
+    (sched-unit-wake 16)
+    (rsx-work-sync-locked)
+    (sched-lock-leave)
+    ;; beside a run that goes on, the RSX's thread looks, and a later question hears that the window was closed
+    (setq closed1 (if (gcm-window-ask) 1 0))
+    (look-done)
+    (gcm-window-ask)
+    (look-done)
+    (setq look-who *look-who* closed2 (if (gcm-window-ask) 1 0))
+    (look-done)
+    ;; no thread of its own: the driver's looks itself, in its turn of the RSX's work
+    (sched-lock-enter +sched-lc-loop+)
+    (setq *rsx-work-thread* 0 *gcm-window-closed* 0 self-looks *looks*)
+    (sched-lock-leave)
+    (setq closed3 (if (gcm-window-ask) 1 0))
+    (sched-lock-enter +sched-lc-loop+)
+    (setq self-looks (- *looks* self-looks) *rsx-work-thread* 1)
     (setq *sched-stop* saved-stop)
     (let ((w (aref *unit-worker* 16)))
       (declare (type (unsigned-byte 32) w))
@@ -305,6 +354,16 @@
     (show-u32 "imm2 caught" imm2-caught)
     (show-u32 "told of a flip" told-flip)
     (show-u32 "told of a handler" told-handler)
+    (show-u32 "asked at a stop: queued" stopped-q)
+    (show-u32 "asked at a stop: looks" stopped-looks)
+    (show-u32 "asked: closed at first" closed1)
+    (show-u32 "asked: a unit's thread looks" (if (> look-who thread-max) 1 0))
+    (show-u32 "asked: closed then" closed2)
+    (show-u32 "no thread: looks" self-looks)
+    (show-u32 "no thread: the driver looks" (if (= *look-who* thread-max) 1 0))
+    (show-u32 "no thread: closed" closed3)
+    (show-u32 "look: lock held" *look-held*)
+    (show-u32 "look: frames" *look-frames*)
     (host-write-string "lower_gcm_stream: PASS")
     (host-newline))
   nil)

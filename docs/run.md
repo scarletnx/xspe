@@ -627,9 +627,11 @@ deterministic`:
   once a vblank of the output's mode. They stop only for what reads or
   changes the machine as a whole (`machine-rest`): the end of a run, a
   command of the control mode, a change of the output's mode. While they go
-  on, the thread that draws reads the window's events, writes its title and
+  on, the thread that draws reads the window's state, writes its title and
   steps the pads' script (`machine-window-ask`, `window-turn`), in the order
-  of its frames.
+  of its frames. Whose thread takes the window system's events is the
+  window's own fact (`win-taker`, docs/window.md): where they come to the
+  thread that opened it alone, the run loop's takes them each turn.
   Every machine's run (the shared run loop, `src/run/machine.lisp`) ends a
   paced run with a line that says whether it kept up: `run: paced, kept up
   with real time: virtual 5.01 s in real 4.99 s` when its virtual time was at

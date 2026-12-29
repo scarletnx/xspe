@@ -33,6 +33,7 @@ enum {
 	CTIL_WIN_GET_DPI = 4, CTIL_WIN_GET_REFRESH = 5, CTIL_WIN_GET_MODE = 6, CTIL_WIN_GET_PRESENT = 7,
 	CTIL_WIN_GET_RESIZES = 8, CTIL_WIN_GET_HEAD = 9, CTIL_WIN_GET_HOST = 10, CTIL_WIN_GET_WINDOWS = 11,
 	CTIL_WIN_GET_DISPLAY = 12, CTIL_WIN_GET_SCREENS = 13,
+	CTIL_WIN_GET_TAKER = 14,
 
 	/* the flags */
 	CTIL_WIN_OPEN = 1, CTIL_WIN_FOCUS = 2, CTIL_WIN_MINIMISED = 4, CTIL_WIN_CLOSE = 8, CTIL_WIN_OFFSCREEN = 16,
@@ -66,7 +67,10 @@ enum {
 	/* the back ends, host-win-get 10 */
 	CTIL_WIN_HOST_NONE = 0, CTIL_WIN_HOST_SDL = 1, CTIL_WIN_HOST_X11 = 2, CTIL_WIN_HOST_WIN = 3,
 	CTIL_WIN_HOST_ANDROID = 4, CTIL_WIN_HOST_WAYLAND = 5, CTIL_WIN_HOST_LV2 = 6, CTIL_WIN_HOST_COCOA = 7,
-	CTIL_WIN_HOST_KMS = 8
+	CTIL_WIN_HOST_KMS = 8,
+
+	/* who takes the window system's events (win_pump), host-win-get 14 */
+	CTIL_WIN_TAKER_ANY = 0, CTIL_WIN_TAKER_OPENER = 1
 };
 
 /* the X11 family (CTIL_WINDOW_X11): x11_xcb (winx11.c, CTIL_WINDOW_X11_XCB), x11_xlib (winxlib.c, which is winx11.c on
@@ -90,6 +94,20 @@ enum {
 #define CTIL_WIN_HOST CTIL_WIN_HOST_KMS
 #else
 #define CTIL_WIN_HOST CTIL_WIN_HOST_NONE
+#endif
+/* The thread that takes the window system's events: SDL's and AppKit's come to the thread that opened the window alone
+   (win_pump does nothing on another). The other back ends read a connection or a queue that whichever thread shows the
+   pictures may read, one at a time, or have a thread of their own for it (Win32's). */
+#ifndef CTIL_WIN_TAKER
+#if defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_COCOA)
+#define CTIL_WIN_TAKER CTIL_WIN_TAKER_OPENER
+#else
+#define CTIL_WIN_TAKER CTIL_WIN_TAKER_ANY
+#endif
+#endif
+/* the state is then written by one thread and read by another, as beside Win32's own */
+#if defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_COCOA)
+#define CTIL_WIN_SHARED 1
 #endif
 /* 1 in a build with a window system, for the preprocessor (CTIL_WIN_HOST names an enumerator, which #if reads as 0) */
 #if defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_ANDROID) || \
@@ -172,7 +190,7 @@ extern struct ctil_window_state CTIL_N(win);
 
 static inline uint32_t CTIL_N(win_load32)(const uint32_t *p)
 {
-#if defined(CTIL_WINDOW_WIN)
+#ifdef CTIL_WIN_SHARED
 	return __atomic_load_n(p, __ATOMIC_ACQUIRE);
 #else
 	return *p;
@@ -181,7 +199,7 @@ static inline uint32_t CTIL_N(win_load32)(const uint32_t *p)
 
 static inline void CTIL_N(win_store32)(uint32_t *p, uint32_t v)
 {
-#if defined(CTIL_WINDOW_WIN)
+#ifdef CTIL_WIN_SHARED
 	__atomic_store_n(p, v, __ATOMIC_RELEASE);
 #else
 	*p = v;
@@ -208,6 +226,7 @@ static inline uint32_t CTIL_N(host_win_get)(uint32_t w, uint32_t what)
 	case CTIL_WIN_GET_WINDOWS: return CTIL_WIN_N;
 	case CTIL_WIN_GET_DISPLAY: return s->display;
 	case CTIL_WIN_GET_SCREENS: return CTIL_SCREENS;
+	case CTIL_WIN_GET_TAKER: return CTIL_WIN_TAKER;
 	default: return 0;
 	}
 }

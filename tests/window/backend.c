@@ -12,7 +12,7 @@
  *   fit         a logical 400x300 wanted -> the window at 400x300 pixels (scale 1)
  *   full screen wanted -> the mode and the display's size; windowed -> the size before it again
  *   close       the window system's close (X11: a WM_DELETE_WINDOW message sent by another client) -> CLOSE,
- *               its stamp, the ring's event with its window
+ *               its stamp, the ring's event with its window. SDL: another thread's pump leaves it to the opener's
  *   Vulkan      (CTIL_TEST_VK, lavapipe through VK_DRIVER_FILES) the window's surface made and supported
  *   Present     (CTIL_TEST_PRESENT: x11_raw, x11_xcb) the shows completed: the vsync stamp (UST) and MSC set,
  *               the MSC rising; the connection's fd given (CTIL_WIN_NATIVE_FD)
@@ -54,6 +54,16 @@ const char *CTIL_N(setting)(const char *name) { (void)name; return NULL; }
 /* the input back end's (hidsdl.c): none here */
 union SDL_Event;
 void CTIL_N(sdl3_hid_event)(const union SDL_Event *e) { (void)e; }
+#if !defined(_WIN32)
+#include <pthread.h>
+#define T_OPENER 1
+/* a pump from another thread than the one that opened the windows, as the presenter's from the thread that draws */
+static void *others_pump(void *noted)
+{
+	*(uint32_t *)noted = CTIL_N(host_win_pump)();
+	return NULL;
+}
+#endif
 #endif
 
 static int failed;
@@ -470,6 +480,16 @@ int main(void)
 	w = CTIL_WIN_N - 1;
 	head0 = CTIL_N(host_win_get)(0, CTIL_WIN_GET_HEAD);
 	send_close(w);
+#ifdef T_OPENER
+	{
+		pthread_t t;
+		uint32_t noted = 99;
+		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_TAKER) == CTIL_WIN_TAKER_OPENER, "the events' taker is not the opener");
+		CHECK(pthread_create(&t, NULL, others_pump, &noted) == 0 && pthread_join(t, NULL) == 0, "no second thread");
+		CHECK(noted == 0 && CTIL_N(host_win_get)(0, CTIL_WIN_GET_HEAD) == head0,
+		      "another thread's pump took %u of the opener's events", noted);
+	}
+#endif
 	CHECK(pump_until(w, CTIL_WIN_GET_FLAGS, CTIL_WIN_CLOSE, CTIL_WIN_CLOSE), "window %u: no CLOSE", w);
 	CHECK(CTIL_N(host_win_stamp)(w, CTIL_WIN_STAMP_CLOSE) != 0, "window %u: the close has no stamp", w);
 	{

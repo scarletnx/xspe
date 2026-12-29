@@ -584,7 +584,9 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
    - `win_vk_extensions` and `win_vk_surface`;
    - the refused hooks.
 
-   The pump must never wait. It calls `win_note_injected()` first, notes events through `win_note`, applies the
+   The pump must never wait. `CTIL_WIN_TAKER` (window.h; `win-taker` in Lisp) says which thread's pump takes the
+   events: any, one at a time, or the opener's alone (SDL's and AppKit's rule), where another thread's pump returns 0
+   and does nothing else. It calls `win_note_injected()` first, notes events through `win_note`, applies the
    wants once per serial, and gives the title once per title serial.
 4. Add the back end to tests/window/tests.cmake's `window_backends`. backend.c runs it with 1 and 2 windows.
 

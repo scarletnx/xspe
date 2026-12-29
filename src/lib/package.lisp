@@ -316,6 +316,7 @@
     #:host-win-pump #:host-win-now #:host-win-inject #:host-win-get #:host-win-stamp #:host-win-ring-kind #:host-win-ring-arg
     #:host-win-ring-ns #:host-win-want #:host-win-title
     #:*ref-wins* #:*ref-win-clock* #:*ref-win-titles* #:ref-win-reset #:win-get-windows #:win-display #:win-screens
+    #:win-taker #:win-taker-any #:win-taker-opener
     #:*win-seen* #:*win-lost* #:*win-close-ns* #:*win-resize-ns* #:window-events
     #:window-mode-size #:window-follow-init #:window-follow-step #:window-video-mode
     ;; the text an on-screen keyboard answers in the player's place (swkbd.lisp)
