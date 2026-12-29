@@ -1756,13 +1756,13 @@
 (defcafe ax-quit (setq *ax-inited* 0) nil)
 (defcafe ax-is-init *ax-inited*)
 (defcafe ax-set-mixer-sel (setq *ax-mixer-sel* sel) +ax-result-success+)
-(defcafe ax-get-aux-cb (cafe-ax-get-aux-cb dev bus out-cb out-ud))
-(defcafe ax-reg-aux-cb (cafe-ax-reg-aux-cb dev bus cb ud))
+(defcafe ax-get-aux-cb (cafe-ax-get-aux-cb dev id bus out-cb out-ud))
+(defcafe ax-reg-aux-cb (cafe-ax-reg-aux-cb dev id bus cb ud))
 (defcafe ax-get-final-cb (cafe-ax-get-final-cb dev out-cb))
 (defcafe ax-reg-final-cb (cafe-ax-reg-final-cb dev cb))
 (defcafe ax-get-dev-mode (cafe-ax-get-dev-mode dev out-mode))
 (defcafe ax-get-upsample-stage
-  (when (/= out-post 0) (cafe-hw-write32 out-post 0))
+  (when (/= out-post 0) (cafe-hw-write32 out-post (aref *ax-upsample-post* 0)))
   +ax-result-success+)
 (defcafe ax-set-drcvs-mode (setq *ax-drcvs-mode* mode) +ax-result-success+)
 (defcafe ax-get-drcvs-mode
@@ -1799,6 +1799,18 @@
 (defcafe ax-set-voice-adpcm (cafe-ax-set-voice-adpcm voice adpcm) nil)
 (defcafe ax-set-voice-adpcm-loop (cafe-ax-set-voice-adpcm-loop voice loop-data) nil)
 (defcafe ax-set-voice-priority (cafe-ax-set-voice-priority voice prio) nil)
+(defcafe ax-dereg-app-frame-cb (cafe-ax-dereg-app-frame-cb cb))
+(defcafe ax-voice-begin +ax-result-success+)
+(defcafe ax-check-voice-offs (cafe-ax-check-voice-offs offs))
+(defcafe ax-get-voice-cur-off-ex (cafe-ax-get-voice-cur-off-ex voice samples))
+(defcafe ax-get-voice-loop-count (cafe-ax-get-voice-loop-count voice))
+(defcafe ax-set-voice-cur-off-ex (cafe-ax-set-voice-cur-off-ex voice off samples) nil)
+(defcafe ax-set-voice-loop-off-ex (cafe-ax-set-voice-loop-off-ex voice off samples) nil)
+(defcafe ax-set-voice-end-off-ex (cafe-ax-set-voice-end-off-ex voice off samples) nil)
+(defcafe ax-set-dev-vol (cafe-ax-set-dev-vol dev id vol))
+(defcafe ax-get-dev-vol (cafe-ax-get-dev-vol dev id out-vol))
+(defcafe ax-set-upsample-stage (cafe-ax-set-upsample-stage dev post))
+(defcafe ax-set-dev-comp (if (< dev 3) +ax-result-success+ +ax-result-invalid-dev+))
 
 ;;; ---- Calendar time, GX2 version/invalidate, nn_act, nn_boss, nn_nfp and pad gyro [WUT] ---
 

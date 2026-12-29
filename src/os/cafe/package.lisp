@@ -88,6 +88,10 @@
     #:+cafe-ax-set-voice-ve-delta+ #:+cafe-ax-set-voice-dev-mix+ #:+cafe-ax-set-voice-dev-mix-old+
     #:+cafe-ax-set-voice-src+ #:+cafe-ax-set-voice-src-ratio+ #:+cafe-ax-set-voice-src-type+
     #:+cafe-ax-set-voice-adpcm+ #:+cafe-ax-set-voice-adpcm-loop+ #:+cafe-ax-set-voice-priority+
+    #:+cafe-ax-dereg-app-frame-cb+ #:+cafe-ax-voice-begin+ #:+cafe-ax-check-voice-offs+
+    #:+cafe-ax-get-voice-cur-off-ex+ #:+cafe-ax-get-voice-loop-count+
+    #:+cafe-ax-set-voice-cur-off-ex+ #:+cafe-ax-set-voice-loop-off-ex+ #:+cafe-ax-set-voice-end-off-ex+
+    #:+cafe-ax-set-dev-vol+ #:+cafe-ax-get-dev-vol+ #:+cafe-ax-set-upsample-stage+ #:+cafe-ax-set-dev-comp+
     #:+cafe-os-ticks-to-cal+ #:+cafe-gx2-temp-gpu-ver+ #:+cafe-gx2-invalidate+
     #:+cafe-nn-act-init+ #:+cafe-nn-act-slot-no+ #:+cafe-nn-nfp-state+ #:+cafe-pad-gyro-noop+
     #:+cafe-save-open-file+ #:+cafe-save-get-stat+ #:+cafe-save-flush-quota+

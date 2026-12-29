@@ -11,6 +11,7 @@
 (in-package :os.cafe)
 
 (defconstant +ax-result-success+ 0)
+(defconstant +ax-result-invalid-dev+ #xFFFFFFFF) ; AX_RESULT_INVALID_DEVICE_TYPE (-1) [WUT]
 (defconstant +ax-voice-ratio-less-than-zero+ #xFFFFFFFF)
 (defconstant +ax-max-voices+ 96)
 (defconstant +ax-voice-stride+ 128)
@@ -18,21 +19,23 @@
 (defconstant +ax-fmt-adpcm+ 0)
 (defconstant +ax-fmt-pcm16+ 10)
 (defconstant +ax-fmt-pcm8+ 25)
+(defconstant +ax-src-linear+ 1)
 (defconstant +ax-vsync-samples+ 800) ; 48000 Hz / 60 Hz = 800 stereo frames per VSync
 
 (declaim (type u32 *ax-inited* *ax-renderer* *ax-mixer-sel* *ax-app-frame-cb* *ax-exceed-cb*
                *ax-drcvs-mode*)
-         (type (simple-array (unsigned-byte 32) (4)) *ax-dev-mode* *ax-final-cb*)
+         (type (simple-array (unsigned-byte 32) (4)) *ax-dev-mode* *ax-final-cb* *ax-dev-vol* *ax-upsample-post*)
          (type (simple-array (unsigned-byte 32) (16)) *ax-aux-cb* *ax-aux-ud*)
          (type (simple-array (unsigned-byte 8) (96))
                *ax-v-used* *ax-v-state* *ax-v-fmt* *ax-v-loop* *ax-v-src-type* *ax-v-primed*
-               *ax-v-adpcm-ps* *ax-v-adpcm-loop-ps*)
+               *ax-v-eof* *ax-v-adpcm-ps* *ax-v-adpcm-loop-ps*)
          (type (simple-array (unsigned-byte 32) (96))
                *ax-v-prio* *ax-v-cb* *ax-v-ud* *ax-v-data* *ax-v-loop-off* *ax-v-end-off*
-               *ax-v-cur-off* *ax-v-frac* *ax-v-src-ratio* *ax-v-type*
+               *ax-v-cur-off* *ax-v-loop-count* *ax-v-frac* *ax-v-src-ratio* *ax-v-type*
                *ax-v-vol* *ax-v-ve-delta* *ax-v-mix-l* *ax-v-mix-r*)
          (type (simple-array (signed-byte 16) (96))
-               *ax-v-sample* *ax-v-adpcm-yn1* *ax-v-adpcm-yn2* *ax-v-adpcm-loop-yn1* *ax-v-adpcm-loop-yn2*)
+               *ax-v-sample* *ax-v-next* *ax-v-adpcm-yn1* *ax-v-adpcm-yn2*
+               *ax-v-adpcm-loop-yn1* *ax-v-adpcm-loop-yn2*)
          (type (simple-array (signed-byte 16) (1536)) *ax-v-adpcm-coefs*))
 
 (defparameter *ax-inited* 0)
@@ -43,6 +46,8 @@
 (defparameter *ax-drcvs-mode* 1)
 (defparameter *ax-dev-mode* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 1))
 (defparameter *ax-final-cb* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ax-dev-vol* (make-array 4 :element-type '(unsigned-byte 32) :initial-element #x8000))
+(defparameter *ax-upsample-post* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ax-aux-cb* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ax-aux-ud* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 
@@ -53,6 +58,7 @@
 (defparameter *ax-v-loop* (make-array 96 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ax-v-src-type* (make-array 96 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ax-v-primed* (make-array 96 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ax-v-eof* (make-array 96 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ax-v-adpcm-ps* (make-array 96 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ax-v-adpcm-loop-ps* (make-array 96 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ax-v-prio* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -62,6 +68,7 @@
 (defparameter *ax-v-loop-off* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ax-v-end-off* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ax-v-cur-off* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ax-v-loop-count* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ax-v-frac* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ax-v-src-ratio* (make-array 96 :element-type '(unsigned-byte 32) :initial-element #x10000))
 (defparameter *ax-v-type* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -70,6 +77,7 @@
 (defparameter *ax-v-mix-l* (make-array 96 :element-type '(unsigned-byte 32) :initial-element #x8000))
 (defparameter *ax-v-mix-r* (make-array 96 :element-type '(unsigned-byte 32) :initial-element #x8000))
 (defparameter *ax-v-sample* (make-array 96 :element-type '(signed-byte 16) :initial-element 0))
+(defparameter *ax-v-next* (make-array 96 :element-type '(signed-byte 16) :initial-element 0))
 (defparameter *ax-v-adpcm-yn1* (make-array 96 :element-type '(signed-byte 16) :initial-element 0))
 (defparameter *ax-v-adpcm-yn2* (make-array 96 :element-type '(signed-byte 16) :initial-element 0))
 (defparameter *ax-v-adpcm-loop-yn1* (make-array 96 :element-type '(signed-byte 16) :initial-element 0))
@@ -119,21 +127,22 @@
   (setq *ax-inited* 0 *ax-renderer* 1 *ax-mixer-sel* 0
         *ax-app-frame-cb* 0 *ax-exceed-cb* 0 *ax-drcvs-mode* 1)
   (dotimes (i 4)
-    (setf (aref *ax-dev-mode* i) 1 (aref *ax-final-cb* i) 0))
+    (setf (aref *ax-dev-mode* i) 1 (aref *ax-final-cb* i) 0
+          (aref *ax-dev-vol* i) #x8000 (aref *ax-upsample-post* i) 0))
   (dotimes (i 16)
     (setf (aref *ax-aux-cb* i) 0 (aref *ax-aux-ud* i) 0))
   (dotimes (i +ax-max-voices+)
     (setf (aref *ax-v-used* i) 0 (aref *ax-v-state* i) 0
           (aref *ax-v-fmt* i) +ax-fmt-adpcm+ (aref *ax-v-loop* i) 0
-          (aref *ax-v-src-type* i) 0 (aref *ax-v-primed* i) 0
+          (aref *ax-v-src-type* i) 0 (aref *ax-v-primed* i) 0 (aref *ax-v-eof* i) 0
           (aref *ax-v-adpcm-ps* i) 0 (aref *ax-v-adpcm-loop-ps* i) 0
           (aref *ax-v-prio* i) 0 (aref *ax-v-cb* i) 0 (aref *ax-v-ud* i) 0
           (aref *ax-v-data* i) 0 (aref *ax-v-loop-off* i) 0
-          (aref *ax-v-end-off* i) 0 (aref *ax-v-cur-off* i) 0
+          (aref *ax-v-end-off* i) 0 (aref *ax-v-cur-off* i) 0 (aref *ax-v-loop-count* i) 0
           (aref *ax-v-frac* i) 0 (aref *ax-v-src-ratio* i) #x10000
           (aref *ax-v-type* i) 0 (aref *ax-v-vol* i) #x8000
           (aref *ax-v-ve-delta* i) 0 (aref *ax-v-mix-l* i) #x8000
-          (aref *ax-v-mix-r* i) #x8000 (aref *ax-v-sample* i) 0
+          (aref *ax-v-mix-r* i) #x8000 (aref *ax-v-sample* i) 0 (aref *ax-v-next* i) 0
           (aref *ax-v-adpcm-yn1* i) 0 (aref *ax-v-adpcm-yn2* i) 0
           (aref *ax-v-adpcm-loop-yn1* i) 0 (aref *ax-v-adpcm-loop-yn2* i) 0))
   (dotimes (i 1536)
@@ -152,22 +161,51 @@
         *ax-renderer* (if (/= params 0) (cafe-hw-read32 params) 1))
   nil)
 
-(defun cafe-ax-get-aux-cb (dev bus out-cb out-ud)
-  "AXGetAuxCallback: return registered aux callback and user pointer for (DEV, BUS) [WUT]."
-  (declare (type u32 dev bus out-cb out-ud))
+(defun cafe-ax-get-aux-cb (dev id bus out-cb out-ud)
+  "AXGetAuxCallback: return registered aux callback and user pointer for (DEV, ID, BUS) [WUT device.h]."
+  (declare (type u32 dev id bus out-cb out-ud) (ignore id))
+  (when (>= dev 3) (return-from cafe-ax-get-aux-cb +ax-result-invalid-dev+))
   (let ((s (cafe-ax-aux-slot dev bus)))
     (declare (type u32 s))
     (when (/= out-cb 0) (cafe-hw-write32 out-cb (aref *ax-aux-cb* s)))
     (when (/= out-ud 0) (cafe-hw-write32 out-ud (aref *ax-aux-ud* s))))
   +ax-result-success+)
 
-(defun cafe-ax-reg-aux-cb (dev bus cb ud)
-  "AXRegisterAuxCallback: store aux callback and user pointer for (DEV, BUS) [WUT]."
-  (declare (type u32 dev bus cb ud))
+(defun cafe-ax-reg-aux-cb (dev id bus cb ud)
+  "AXRegisterAuxCallback: store aux callback and user pointer for (DEV, ID, BUS) [WUT device.h]."
+  (declare (type u32 dev id bus cb ud) (ignore id))
+  (when (>= dev 3) (return-from cafe-ax-reg-aux-cb +ax-result-invalid-dev+))
   (let ((s (cafe-ax-aux-slot dev bus)))
     (declare (type u32 s))
     (setf (aref *ax-aux-cb* s) cb
           (aref *ax-aux-ud* s) ud))
+  +ax-result-success+)
+
+(defun cafe-ax-dereg-app-frame-cb (cb)
+  "AXDeregisterAppFrameCallback: clear registered app frame callback when matching CB [WUT core.h]."
+  (declare (type u32 cb))
+  (when (= *ax-app-frame-cb* cb) (setq *ax-app-frame-cb* 0))
+  +ax-result-success+)
+
+(defun cafe-ax-set-dev-vol (dev id vol)
+  "AXSetDeviceVolume: store Q15 master volume for audio device DEV [WUT device.h]."
+  (declare (type u32 dev id vol) (ignore id))
+  (when (>= dev 3) (return-from cafe-ax-set-dev-vol +ax-result-invalid-dev+))
+  (setf (aref *ax-dev-vol* dev) (logand vol #xFFFF))
+  +ax-result-success+)
+
+(defun cafe-ax-get-dev-vol (dev id out-vol)
+  "AXGetDeviceVolume: write Q15 master volume for audio device DEV to OUT-VOL (u16be) [WUT device.h]."
+  (declare (type u32 dev id out-vol) (ignore id))
+  (when (>= dev 3) (return-from cafe-ax-get-dev-vol +ax-result-invalid-dev+))
+  (when (/= out-vol 0) (cafe-ax-write16 out-vol (aref *ax-dev-vol* dev)))
+  +ax-result-success+)
+
+(defun cafe-ax-set-upsample-stage (dev post)
+  "AXSetDeviceUpsampleStage: store post-final-mix upsample flag for DEV [WUT device.h]."
+  (declare (type u32 dev post))
+  (when (>= dev 3) (return-from cafe-ax-set-upsample-stage +ax-result-invalid-dev+))
+  (setf (aref *ax-upsample-post* dev) (if (/= post 0) 1 0))
   +ax-result-success+)
 
 (defun cafe-ax-get-final-cb (dev out-cb)
@@ -208,6 +246,7 @@
             (aref *ax-v-loop-off* i) 0
             (aref *ax-v-end-off* i) 0
             (aref *ax-v-cur-off* i) 0
+            (aref *ax-v-loop-count* i) 0
             (aref *ax-v-frac* i) 0
             (aref *ax-v-src-ratio* i) #x10000
             (aref *ax-v-src-type* i) 0
@@ -217,7 +256,9 @@
             (aref *ax-v-mix-l* i) #x8000
             (aref *ax-v-mix-r* i) #x8000
             (aref *ax-v-primed* i) 0
+            (aref *ax-v-eof* i) 0
             (aref *ax-v-sample* i) 0
+            (aref *ax-v-next* i) 0
             (aref *ax-v-adpcm-ps* i) 0
             (aref *ax-v-adpcm-yn1* i) 0
             (aref *ax-v-adpcm-yn2* i) 0
@@ -255,7 +296,7 @@
     (declare (type u32 i) (type u8 st))
     (when (and (< i +ax-max-voices+) (= (aref *ax-v-used* i) 1))
       (setf (aref *ax-v-state* i) st)
-      (when (= st 1) (setf (aref *ax-v-primed* i) 0))
+      (when (= st 1) (setf (aref *ax-v-primed* i) 0 (aref *ax-v-eof* i) 0))
       (cafe-hw-write32 (wrap 32 (+ voice 4)) st)))
   nil)
 
@@ -285,9 +326,11 @@
               (aref *ax-v-loop-off* i) loop-off
               (aref *ax-v-end-off* i) end-off
               (aref *ax-v-cur-off* i) cur-off
+              (aref *ax-v-loop-count* i) 0
               (aref *ax-v-data* i) data
               (aref *ax-v-frac* i) 0
-              (aref *ax-v-primed* i) 0))))
+              (aref *ax-v-primed* i) 0
+              (aref *ax-v-eof* i) 0))))
   nil)
 
 (defun cafe-ax-get-voice-offsets (voice offs)
@@ -311,7 +354,8 @@
     (declare (type u32 i))
     (when (< i +ax-max-voices+)
       (setf (aref *ax-v-cur-off* i) off
-            (aref *ax-v-primed* i) 0)))
+            (aref *ax-v-primed* i) 0
+            (aref *ax-v-eof* i) 0)))
   nil)
 
 (defun cafe-ax-set-voice-loop-off (voice off)
@@ -450,18 +494,93 @@
     (when (< i +ax-max-voices+) (setf (aref *ax-v-prio* i) prio)))
   nil)
 
+(defun cafe-ax-check-voice-offs (offs)
+  "AXCheckVoiceOffsets: 1 when AXVoiceOffsets has a valid format, non-null data and in-range offsets [WUT]."
+  (declare (type u32 offs))
+  (when (= offs 0) (return-from cafe-ax-check-voice-offs 0))
+  (let* ((fmt (cafe-ax-read16 offs))
+         (lp (cafe-ax-read16 (wrap 32 (+ offs 2))))
+         (loop-off (cafe-hw-read32 (wrap 32 (+ offs 4))))
+         (end-off (cafe-hw-read32 (wrap 32 (+ offs 8))))
+         (cur-off (cafe-hw-read32 (wrap 32 (+ offs 12))))
+         (data (cafe-hw-read32 (wrap 32 (+ offs 16)))))
+    (declare (type u32 fmt lp loop-off end-off cur-off data))
+    (if (and (or (= fmt +ax-fmt-adpcm+) (= fmt +ax-fmt-pcm16+) (= fmt +ax-fmt-pcm8+))
+             (/= data 0)
+             (<= cur-off end-off)
+             (or (= lp 0) (<= loop-off end-off)))
+        1 0)))
+
+(defun cafe-ax-shift-offset (fmt off from-base to-base)
+  "Convert sample offset OFF relative to FROM-BASE into an offset relative to TO-BASE for FMT."
+  (declare (type u8 fmt) (type u32 off from-base to-base))
+  (if (or (= from-base 0) (= to-base 0) (= from-base to-base))
+      off
+      (let* ((diff (- (the (signed-byte 64) from-base) (the (signed-byte 64) to-base)))
+             (delta (cond ((= fmt +ax-fmt-pcm16+) (ash diff -1))
+                          ((= fmt +ax-fmt-pcm8+) diff)
+                          (t (ash diff 1)))))
+        (declare (type (signed-byte 64) diff delta))
+        (wrap 32 (+ (the (signed-byte 64) off) delta)))))
+
+(defun cafe-ax-get-voice-cur-off-ex (voice samples)
+  "AXGetVoiceCurrentOffsetEx: return voice cursor offset relative to SAMPLES [WUT]."
+  (declare (type u32 voice samples))
+  (let ((i (cafe-ax-voice-slot voice)))
+    (declare (type u32 i))
+    (if (< i +ax-max-voices+)
+        (cafe-ax-shift-offset (aref *ax-v-fmt* i) (aref *ax-v-cur-off* i) (aref *ax-v-data* i) samples)
+        0)))
+
+(defun cafe-ax-get-voice-loop-count (voice)
+  "AXGetVoiceLoopCount: return number of completed loop wraps for VOICE [WUT]."
+  (declare (type u32 voice))
+  (let ((i (cafe-ax-voice-slot voice)))
+    (declare (type u32 i))
+    (if (< i +ax-max-voices+) (aref *ax-v-loop-count* i) 0)))
+
+(defun cafe-ax-set-voice-cur-off-ex (voice off samples)
+  "AXSetVoiceCurrentOffsetEx: set playback cursor from OFF relative to SAMPLES [WUT]."
+  (declare (type u32 voice off samples))
+  (let ((i (cafe-ax-voice-slot voice)))
+    (declare (type u32 i))
+    (when (< i +ax-max-voices+)
+      (setf (aref *ax-v-cur-off* i) (cafe-ax-shift-offset (aref *ax-v-fmt* i) off samples (aref *ax-v-data* i))
+            (aref *ax-v-primed* i) 0
+            (aref *ax-v-eof* i) 0)))
+  nil)
+
+(defun cafe-ax-set-voice-loop-off-ex (voice off samples)
+  "AXSetVoiceLoopOffsetEx: set loop start from OFF relative to SAMPLES [WUT]."
+  (declare (type u32 voice off samples))
+  (let ((i (cafe-ax-voice-slot voice)))
+    (declare (type u32 i))
+    (when (< i +ax-max-voices+)
+      (setf (aref *ax-v-loop-off* i) (cafe-ax-shift-offset (aref *ax-v-fmt* i) off samples (aref *ax-v-data* i)))))
+  nil)
+
+(defun cafe-ax-set-voice-end-off-ex (voice off samples)
+  "AXSetVoiceEndOffsetEx: set end offset from OFF relative to SAMPLES [WUT]."
+  (declare (type u32 voice off samples))
+  (let ((i (cafe-ax-voice-slot voice)))
+    (declare (type u32 i))
+    (when (< i +ax-max-voices+)
+      (setf (aref *ax-v-end-off* i) (cafe-ax-shift-offset (aref *ax-v-fmt* i) off samples (aref *ax-v-data* i)))))
+  nil)
+
 ;;; ---- DSP-ADPCM / PCM16be / PCM8 voice decoder and stereo mixer ----------------------------
 
 (defun cafe-ax-stop-voice-slot (i)
   "Stop voice slot I and mirror state=0 to guest AXVoice."
   (declare (type u32 i))
   (setf (aref *ax-v-state* i) 0
-        (aref *ax-v-primed* i) 0)
+        (aref *ax-v-primed* i) 0
+        (aref *ax-v-eof* i) 0)
   (cafe-hw-write32 (wrap 32 (+ (cafe-ax-voice-addr i) 4)) 0)
   nil)
 
-(defun cafe-ax-decode-one (i)
-  "Decode one source sample for voice slot I into *AX-V-SAMPLE*[I] and advance cursor (handling loop/stop)."
+(defun cafe-ax-decode-sample (i)
+  "Decode one source sample for voice slot I and advance cursor -> (values sample ok) with ok=0 on EOF."
   (declare (type u32 i))
   (let ((fmt (aref *ax-v-fmt* i))
         (data (aref *ax-v-data* i))
@@ -470,69 +589,54 @@
         (lp (aref *ax-v-loop* i)))
     (declare (type u8 fmt lp) (type u32 data cur end))
     (when (= data 0)
-      (cafe-ax-stop-voice-slot i)
-      (setf (aref *ax-v-sample* i) 0)
-      (return-from cafe-ax-decode-one nil))
+      (return-from cafe-ax-decode-sample (values 0 0)))
     (when (> cur end)
       (if (/= lp 0)
           (progn
             (setq cur (aref *ax-v-loop-off* i))
+            (setf (aref *ax-v-loop-count* i) (wrap 32 (+ (aref *ax-v-loop-count* i) 1)))
             (when (= fmt +ax-fmt-adpcm+)
               (setf (aref *ax-v-adpcm-ps* i) (aref *ax-v-adpcm-loop-ps* i)
                     (aref *ax-v-adpcm-yn1* i) (aref *ax-v-adpcm-loop-yn1* i)
                     (aref *ax-v-adpcm-yn2* i) (aref *ax-v-adpcm-loop-yn2* i))))
-          (progn
-            (cafe-ax-stop-voice-slot i)
-            (setf (aref *ax-v-sample* i) 0)
-            (return-from cafe-ax-decode-one nil))))
+          (return-from cafe-ax-decode-sample (values 0 0))))
     (cond
       ((= fmt +ax-fmt-pcm16+)
        (let ((s (cafe-ax-reads16 (wrap 32 (+ data (ash cur 1))))))
          (declare (type (signed-byte 32) s))
-         (setf (aref *ax-v-sample* i) (the (signed-byte 16) s)
-               (aref *ax-v-cur-off* i) (wrap 32 (+ cur 1)))))
+         (setf (aref *ax-v-cur-off* i) (wrap 32 (+ cur 1)))
+         (values (the (signed-byte 16) s) 1)))
       ((= fmt +ax-fmt-pcm8+)
        (let* ((u (cafe-hw-read8 (wrap 32 (+ data cur))))
               (s (ash (if (>= u 128) (- (the (signed-byte 32) u) 256) (the (signed-byte 32) u)) 8)))
          (declare (type u32 u) (type (signed-byte 32) s))
-         (setf (aref *ax-v-sample* i) (the (signed-byte 16) s)
-               (aref *ax-v-cur-off* i) (wrap 32 (+ cur 1)))))
+         (setf (aref *ax-v-cur-off* i) (wrap 32 (+ cur 1)))
+         (values (the (signed-byte 16) s) 1)))
       (t
-       ;; Nintendo GC/Wii/Wii U 4-bit DSP-ADPCM: 8-byte frames (2 header nibbles + 14 sample nibbles)
+       ;; Nintendo GC/Wii/Wii U 4-bit DSP-ADPCM via core:with-adpcm (dsp): 8-byte frames (header + 14 nibbles)
        (when (< (logand cur 15) 2)
          (let ((hdr-byte (ash (logand cur #xFFFFFFF0) -1)))
            (declare (type u32 hdr-byte))
            (setf (aref *ax-v-adpcm-ps* i) (ldb (byte 8 0) (cafe-hw-read8 (wrap 32 (+ data hdr-byte)))))
            (setq cur (logior (logand cur #xFFFFFFF0) 2)))
          (when (> cur end)
-           (cafe-ax-stop-voice-slot i)
-           (setf (aref *ax-v-sample* i) 0)
-           (return-from cafe-ax-decode-one nil)))
+           (return-from cafe-ax-decode-sample (values 0 0))))
        (let* ((b (cafe-hw-read8 (wrap 32 (+ data (ash cur -1)))))
               (u (if (= (logand cur 1) 0) (ash b -4) (logand b 15)))
-              (nib (if (>= u 8) (- (the (signed-byte 32) u) 16) (the (signed-byte 32) u)))
               (ps (aref *ax-v-adpcm-ps* i))
               (pred (logand (ash ps -4) 7))
-              (scale (logand ps 15))
               (cbase (+ (* i 16) (* pred 2)))
-              (nib64 (the (signed-byte 64) nib))
-              (c0 (the (signed-byte 64) (aref *ax-v-adpcm-coefs* cbase)))
-              (c1 (the (signed-byte 64) (aref *ax-v-adpcm-coefs* (+ cbase 1))))
-              (yn1 (the (signed-byte 64) (aref *ax-v-adpcm-yn1* i)))
-              (yn2 (the (signed-byte 64) (aref *ax-v-adpcm-yn2* i)))
-              (raw (ash (+ (ash (ash nib64 scale) 11) 1024 (* c0 yn1) (* c1 yn2)) -11))
-              (clamped (the (signed-byte 32) (if (> raw 32767) 32767 (if (< raw -32768) -32768 raw))))
-              (next-cur (wrap 32 (+ cur 1))))
-         (declare (type u32 b u cbase next-cur)
-                  (type u8 ps pred scale)
-                  (type (signed-byte 32) nib clamped)
-                  (type (signed-byte 64) nib64 c0 c1 yn1 yn2 raw))
-         (setf (aref *ax-v-adpcm-yn2* i) (aref *ax-v-adpcm-yn1* i)
-               (aref *ax-v-adpcm-yn1* i) (the (signed-byte 16) clamped)
-               (aref *ax-v-sample* i) (the (signed-byte 16) clamped))
+              (next-cur (wrap 32 (+ cur 1)))
+              (out 0))
+         (declare (type u32 b u cbase next-cur) (type u8 ps pred) (type (signed-byte 16) out))
+         (with-adpcm (dsp ps ((aref *ax-v-adpcm-coefs* cbase)
+                              (aref *ax-v-adpcm-coefs* (+ cbase 1))))
+                     ((aref *ax-v-adpcm-yn1* i) (aref *ax-v-adpcm-yn2* i))
+           (setq out (the (signed-byte 16) (adpcm-next u))))
          (if (> next-cur end)
              (if (/= lp 0)
                  (setf (aref *ax-v-cur-off* i) (aref *ax-v-loop-off* i)
+                       (aref *ax-v-loop-count* i) (wrap 32 (+ (aref *ax-v-loop-count* i) 1))
                        (aref *ax-v-adpcm-ps* i) (aref *ax-v-adpcm-loop-ps* i)
                        (aref *ax-v-adpcm-yn1* i) (aref *ax-v-adpcm-loop-yn1* i)
                        (aref *ax-v-adpcm-yn2* i) (aref *ax-v-adpcm-loop-yn2* i))
@@ -542,33 +646,64 @@
                  (setf (aref *ax-v-adpcm-ps* i)
                        (ldb (byte 8 0) (cafe-hw-read8 (wrap 32 (+ data (ash next-cur -1))))))
                  (setq next-cur (wrap 32 (+ next-cur 2))))
-               (setf (aref *ax-v-cur-off* i) next-cur)))))))
-  nil)
+               (setf (aref *ax-v-cur-off* i) next-cur)))
+         (values out 1))))))
 
 (defun cafe-ax-voice-step (i step)
-  "Read current sample for playing voice I (priming on first tick) and advance phase by 16.16 STEP -> s16."
+  "Read current sample for playing voice I (priming on first tick, linear SRC when src-type=1) and advance -> s16."
   (declare (type u32 i step))
-  (when (= (aref *ax-v-primed* i) 0)
-    (setf (aref *ax-v-primed* i) 1)
-    (cafe-ax-decode-one i)
-    (when (= (aref *ax-v-state* i) 0)
-      (return-from cafe-ax-voice-step 0)))
-  (let* ((out (the (signed-byte 32) (aref *ax-v-sample* i)))
-         (f (+ (the u64 (aref *ax-v-frac* i)) (the u64 step)))
-         (whole (wrap 32 (ash f -16))))
-    (declare (type (signed-byte 32) out) (type u64 f) (type u32 whole))
-    (setf (aref *ax-v-frac* i) (logand (wrap 32 f) #xFFFF))
-    (dotimes (k whole)
-      (when (= (aref *ax-v-state* i) 0) (return))
-      (cafe-ax-decode-one i))
-    out))
+  (let ((lin (= (aref *ax-v-src-type* i) +ax-src-linear+)))
+    (when (= (aref *ax-v-primed* i) 0)
+      (setf (aref *ax-v-primed* i) 1 (aref *ax-v-eof* i) 0)
+      (multiple-value-bind (s0 ok0) (cafe-ax-decode-sample i)
+        (declare (type (signed-byte 16) s0) (type u32 ok0))
+        (when (= ok0 0)
+          (cafe-ax-stop-voice-slot i)
+          (setf (aref *ax-v-sample* i) 0 (aref *ax-v-next* i) 0)
+          (return-from cafe-ax-voice-step 0))
+        (setf (aref *ax-v-sample* i) s0 (aref *ax-v-next* i) s0))
+      (when lin
+        (multiple-value-bind (s1 ok1) (cafe-ax-decode-sample i)
+          (declare (type (signed-byte 16) s1) (type u32 ok1))
+          (if (= ok1 1)
+              (setf (aref *ax-v-next* i) s1)
+              (setf (aref *ax-v-next* i) 0 (aref *ax-v-eof* i) 1)))))
+    (let* ((s0 (the (signed-byte 32) (aref *ax-v-sample* i)))
+           (s1 (the (signed-byte 32) (aref *ax-v-next* i)))
+           (frac (aref *ax-v-frac* i))
+           (out (if lin
+                    (+ s0 (the (signed-byte 32) (ash (* (- s1 s0) (the (signed-byte 32) frac)) -16)))
+                    s0))
+           (f (+ (the u64 frac) (the u64 step)))
+           (whole (wrap 32 (ash f -16))))
+      (declare (type (signed-byte 32) s0 s1 out) (type u32 frac whole) (type u64 f))
+      (setf (aref *ax-v-frac* i) (logand (wrap 32 f) #xFFFF))
+      (dotimes (k whole)
+        (when (= (aref *ax-v-state* i) 0) (return))
+        (if lin
+            (if (/= (aref *ax-v-eof* i) 0)
+                (progn (cafe-ax-stop-voice-slot i) (return))
+                (progn
+                  (setf (aref *ax-v-sample* i) (aref *ax-v-next* i))
+                  (multiple-value-bind (sn okn) (cafe-ax-decode-sample i)
+                    (declare (type (signed-byte 16) sn) (type u32 okn))
+                    (if (= okn 1)
+                        (setf (aref *ax-v-next* i) sn)
+                        (setf (aref *ax-v-next* i) 0 (aref *ax-v-eof* i) 1)))))
+            (multiple-value-bind (sn okn) (cafe-ax-decode-sample i)
+              (declare (type (signed-byte 16) sn) (type u32 okn))
+              (if (= okn 1)
+                  (setf (aref *ax-v-sample* i) sn)
+                  (progn (cafe-ax-stop-voice-slot i) (return))))))
+      out)))
 
 (defun cafe-ax-mix-samples (n)
-  "Mix N stereo 48 kHz frames across all playing AX voices and push to lib:audio-put."
+  "Mix N stereo 48 kHz frames across all playing AX voices (with Ve delta and TV device volume) -> lib:audio-put."
   (declare (type u32 n))
   (let ((any 0)
-        (is-32k (if (= *ax-renderer* 0) 1 0)))
-    (declare (type u8 any is-32k))
+        (is-32k (if (= *ax-renderer* 0) 1 0))
+        (dev-vol (/ (float (aref *ax-dev-vol* 0) 1.0) 32768.0)))
+    (declare (type u8 any is-32k) (type single-float dev-vol))
     (dotimes (i +ax-max-voices+)
       (when (and (= (aref *ax-v-used* i) 1) (= (aref *ax-v-state* i) 1))
         (setq any 1)
@@ -587,14 +722,22 @@
                                  (wrap 32 (floor (* (the u64 ratio) 2) 3))
                                  ratio))
                        (s (cafe-ax-voice-step i step))
+                       (vol (aref *ax-v-vol* i))
+                       (vd (aref *ax-v-ve-delta* i))
                        (sf (/ (float s 1.0) 32768.0))
-                       (vgain (/ (float (aref *ax-v-vol* i) 1.0) 32768.0))
+                       (vgain (* dev-vol (/ (float vol 1.0) 32768.0)))
                        (gl (* vgain (/ (float (aref *ax-v-mix-l* i) 1.0) 32768.0)))
                        (gr (* vgain (/ (float (aref *ax-v-mix-r* i) 1.0) 32768.0))))
-                  (declare (type u32 ratio step) (type (signed-byte 32) s)
+                  (declare (type u32 ratio step vol vd) (type (signed-byte 32) s)
                            (type single-float sf vgain gl gr))
                   (setq acc-l (+ acc-l (* sf gl))
-                        acc-r (+ acc-r (* sf gr))))))
+                        acc-r (+ acc-r (* sf gr)))
+                  (when (/= vd 0)
+                    (let* ((sv (sext 16 vd))
+                           (nv (+ (the (signed-byte 32) vol) sv))
+                           (cv (the u32 (if (< nv 0) 0 (if (> nv #xFFFF) #xFFFF nv)))))
+                      (declare (type (signed-byte 32) sv nv) (type u32 cv))
+                      (setf (aref *ax-v-vol* i) cv))))))
             (audio-put (max -1.0 (min 1.0 acc-l))
                        (max -1.0 (min 1.0 acc-r)))))))
   nil)

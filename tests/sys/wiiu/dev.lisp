@@ -761,14 +761,16 @@
     (cafe-dispatch (cur-cpu) +cafe-ax-is-init+)
     (chk "ax-inited" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
     (setf (aref (ppu-gpr (cur-cpu)) 3) 0
-          (aref (ppu-gpr (cur-cpu)) 4) 1
-          (aref (ppu-gpr (cur-cpu)) 5) #x02004568
-          (aref (ppu-gpr (cur-cpu)) 6) #x10660000)
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 1
+          (aref (ppu-gpr (cur-cpu)) 6) #x02004568
+          (aref (ppu-gpr (cur-cpu)) 7) #x10660000)
     (cafe-dispatch (cur-cpu) +cafe-ax-reg-aux-cb+)
     (setf (aref (ppu-gpr (cur-cpu)) 3) 0
-          (aref (ppu-gpr (cur-cpu)) 4) 1
-          (aref (ppu-gpr (cur-cpu)) 5) axcb
-          (aref (ppu-gpr (cur-cpu)) 6) axud)
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 1
+          (aref (ppu-gpr (cur-cpu)) 6) axcb
+          (aref (ppu-gpr (cur-cpu)) 7) axud)
     (cafe-dispatch (cur-cpu) +cafe-ax-get-aux-cb+)
     (chk "ax-aux-cb" (wiiu-read32 axcb) #x02004568)
     (chk "ax-aux-ud" (wiiu-read32 axud) #x10660000)
@@ -1251,6 +1253,95 @@
           (aref (ppu-gpr (cur-cpu)) 4) (+ ax-base #x180))
     (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src+)
     (chk "ax-src-clamped" (aref os.cafe::*ax-v-src-ratio* 0) #x400000)
+    ;; AXCheckVoiceOffsets (valid & invalid), AXGetVoiceLoopCount, Ex offsets, linear SRC, Ve delta, device volume
+    (wiiu-write32 offs-ea #x000A0001) ; PCM16, loop=1
+    (wiiu-write32 (+ offs-ea 4) 0)
+    (wiiu-write32 (+ offs-ea 8) 2)
+    (wiiu-write32 (+ offs-ea 12) 0)
+    (wiiu-write32 (+ offs-ea 16) pcm-ea)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-check-voice-offs+)
+    (chk "ax-chkoffs-ok" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (wiiu-write32 (+ offs-ea 16) 0) ; null data -> invalid
+    (setf (aref (ppu-gpr (cur-cpu)) 3) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-check-voice-offs+)
+    (chk "ax-chkoffs-null" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    ;; Linear SRC (0.5x over [0, 2000, 4000] -> 0, 1000, 2000, 3000, 4000) + loop count + Ex offset
+    (wiiu-write32 pcm-ea #x000007D0) ; 0, 2000
+    (wiiu-write32 (+ pcm-ea 4) #x0FA00000) ; 4000, 0
+    (wiiu-write32 (+ offs-ea 16) pcm-ea)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-offsets+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1) ; AX_VOICE_SRC_TYPE_LINEAR
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src-type+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-fpr (cur-cpu)) 1) #x3FE0000000000000) ; 0.5
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src-ratio+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-state+)
+    (setq lib:*ref-aout-kept* nil)
+    (cafe-ax-mix-samples 256)
+    (setq samples (nreverse lib:*ref-aout-kept*))
+    (chk "ax-lin-s0" (if (<= (abs (- (nth 0 samples) 0)) 2) 1 0) 1)
+    (chk "ax-lin-s1" (if (<= (abs (- (nth 2 samples) 1000)) 2) 1 0) 1)
+    (chk "ax-lin-s2" (if (<= (abs (- (nth 4 samples) 2000)) 2) 1 0) 1)
+    (chk "ax-lin-s3" (if (<= (abs (- (nth 6 samples) 3000)) 2) 1 0) 1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-get-voice-loop-count+)
+    (chk "ax-loop-cnt" (if (>= (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 2) 1 0) 1)
+    ;; AXSetVoiceCurrentOffsetEx / AXGetVoiceCurrentOffsetEx relative to (pcm-ea - 4) (+2 PCM16 samples)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 3
+          (aref (ppu-gpr (cur-cpu)) 5) (- pcm-ea 4))
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-cur-off-ex+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) (- pcm-ea 4))
+    (cafe-dispatch (cur-cpu) +cafe-ax-get-voice-cur-off-ex+)
+    (chk "ax-curoff-ex" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 3)
+    ;; AXSetDeviceVolume (0.5) + Ve delta (+#x2000/sample from #x4000) + AXDeregisterAppFrameCallback
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) #x4000) ; 0.5 TV device volume
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-dev-vol+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) (+ ax-base #x190))
+    (cafe-dispatch (cur-cpu) +cafe-ax-get-dev-vol+)
+    (chk "ax-dev-vol" (ash (wiiu-read32 (+ ax-base #x190)) -16) #x4000)
+    (wiiu-write32 pcm-ea #x40004000)
+    (wiiu-write32 (+ pcm-ea 4) #x40004000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 0) ; SRC_TYPE_NONE
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src-type+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-fpr (cur-cpu)) 1) #x3FF0000000000000) ; 1.0
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src-ratio+)
+    (wiiu-write32 ve-ea #x40002000) ; vol=0.5, delta=+0.25/sample
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) ve-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-ve+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 0)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-cur-off+)
+    (setq lib:*ref-aout-kept* nil)
+    (cafe-ax-mix-samples 256)
+    (setq samples (nreverse lib:*ref-aout-kept*))
+    ;; s0: 16384 * 0.5(dev) * 0.5(ve) = 4096; s1: 16384 * 0.5 * 0.75 = 6144
+    (chk "ax-devvol-s0" (if (<= (abs (- (nth 0 samples) 4096)) 2) 1 0) 1)
+    (chk "ax-vedelta-s1" (if (<= (abs (- (nth 2 samples) 6144)) 2) 1 0) 1)
+    ;; Restore unity TV device volume and test AXDeregisterAppFrameCallback
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) #x8000)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-dev-vol+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) #x02001234)
+    (cafe-dispatch (cur-cpu) +cafe-ax-reg-app-frame-cb+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) #x02001234)
+    (cafe-dispatch (cur-cpu) +cafe-ax-dereg-app-frame-cb+)
+    (chk "ax-dereg-cb" os.cafe::*ax-app-frame-cb* 0)
     (setf (aref (ppu-gpr (cur-cpu)) 3) v)
     (cafe-dispatch (cur-cpu) +cafe-ax-free-voice+)
     (setq lib:*ref-aout-keep* nil lib:*ref-aout-kept* nil))

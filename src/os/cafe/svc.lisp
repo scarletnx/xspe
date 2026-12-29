@@ -369,9 +369,9 @@
 (defsvc-decl 219 ax-is-init "AXIsInit" :ret :u32 :args ())
 (defsvc-decl 220 ax-set-mixer-sel "AXSetDefaultMixerSelect" :ret :u32 :args ((sel :u32)))
 (defsvc-decl 221 ax-get-aux-cb "AXGetAuxCallback"
-  :ret :u32 :args ((dev :u32) (bus :u32) (out-cb :addr) (out-ud :addr)))
+  :ret :u32 :args ((dev :u32) (id :u32) (bus :u32) (out-cb :addr) (out-ud :addr)))
 (defsvc-decl 222 ax-reg-aux-cb "AXRegisterAuxCallback"
-  :ret :u32 :args ((dev :u32) (bus :u32) (cb :addr) (ud :addr)))
+  :ret :u32 :args ((dev :u32) (id :u32) (bus :u32) (cb :addr) (ud :addr)))
 (defsvc-decl 223 ax-get-final-cb "AXGetDeviceFinalMixCallback"
   :ret :u32 :args ((dev :u32) (out-cb :addr)))
 (defsvc-decl 224 ax-reg-final-cb "AXRegisterDeviceFinalMixCallback"
@@ -561,6 +561,27 @@
 (defsvc-decl 317 ax-set-voice-adpcm "AXSetVoiceAdpcm" :ret :void :args ((voice :addr) (adpcm :addr)))
 (defsvc-decl 318 ax-set-voice-adpcm-loop "AXSetVoiceAdpcmLoop" :ret :void :args ((voice :addr) (loop-data :addr)))
 (defsvc-decl 319 ax-set-voice-priority "AXSetVoicePriority" :ret :void :args ((voice :addr) (prio :u32)))
+(defsvc-decl 320 ax-dereg-app-frame-cb "AXDeregisterAppFrameCallback" :ret :u32 :args ((cb :addr)))
+(defsvc-decl 321 ax-voice-begin "AXVoiceBegin" :aliases ("AXVoiceEnd") :ret :u32 :args ((voice :addr)))
+(defsvc-decl 322 ax-check-voice-offs "AXCheckVoiceOffsets" :ret :u32 :args ((offs :addr)))
+(defsvc-decl 323 ax-get-voice-cur-off-ex "AXGetVoiceCurrentOffsetEx"
+  :ret :u32 :args ((voice :addr) (samples :addr)))
+(defsvc-decl 324 ax-get-voice-loop-count "AXGetVoiceLoopCount" :ret :u32 :args ((voice :addr)))
+(defsvc-decl 325 ax-set-voice-cur-off-ex "AXSetVoiceCurrentOffsetEx"
+  :ret :void :args ((voice :addr) (off :u32) (samples :addr)))
+(defsvc-decl 326 ax-set-voice-loop-off-ex "AXSetVoiceLoopOffsetEx"
+  :ret :void :args ((voice :addr) (off :u32) (samples :addr)))
+(defsvc-decl 327 ax-set-voice-end-off-ex "AXSetVoiceEndOffsetEx"
+  :ret :void :args ((voice :addr) (off :u32) (samples :addr)))
+(defsvc-decl 328 ax-set-dev-vol "AXSetDeviceVolume"
+  :ret :u32 :args ((dev :u32) (id :u32) (vol :u32)))
+(defsvc-decl 329 ax-get-dev-vol "AXGetDeviceVolume"
+  :ret :u32 :args ((dev :u32) (id :u32) (out-vol :addr)))
+(defsvc-decl 330 ax-set-upsample-stage "AXSetDeviceUpsampleStage"
+  :ret :u32 :args ((dev :u32) (post :u32)))
+(defsvc-decl 331 ax-set-dev-comp "AXSetDeviceCompressor"
+  :aliases ("AXSetDeviceLinearUpsampler")
+  :ret :u32 :args ((dev :u32) (a :u32) (b :u32)))
 
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"
