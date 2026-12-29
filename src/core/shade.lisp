@@ -988,3 +988,44 @@
   (if (= (fle :f32 c (fconst :f32 0.04045)) 1)
       (fdiv :f32 :rne c (fconst :f32 12.92))
       (fpow :f32 (fdiv :f32 :rne (fadd :f32 :rne c (fconst :f32 0.055)) (fconst :f32 1.055)) (fconst :f32 2.4))))
+
+;; What a texture unit that works in bytes makes of a texel (gfx.lisp's TEXEL says for which channels), as a console's RSX
+;; gave it bit by bit: the field becomes a code of 8 bits, a blend the nearest code; the code becomes a number, as HOW
+;; says; an instruction may double it (TWICE); what the program gets is the half nearest to that, in a whole register too.
+;;   READ  1 fields of 1, 4 and 8 bits and the block codecs, 2 of 5 bits, 3 of 6, 4 decoded by the view: only the half
+;;   HOW   0 as it is, 1 signed, 2 signed and held at 0, 3 biased, 4 sRGB to linear
+(deflane shade-texel-code (x read)
+  "unorm X's code of 8 bits, as a float: a field of 5 or 6 bits is repeated until it fills them (n * 8.25 and n * 4.0625, cut)"
+  (fround-int :f32 :rdn
+              (if (= read 2)
+                  (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.75)) (fconst :f32 0.125))
+                  (if (= read 3)
+                      (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.9375)) (fconst :f32 0.03125))
+                      (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.0)) (fconst :f32 0.5))))))
+
+(deflane shade-texel-signed (c)
+  "code C as a signed byte over 127: the most negative one lies below -1"
+  (fmul :f32 :rne (if (= (flt :f32 (fconst :f32 127.5) c) 1) (fsub :f32 :rne c (fconst :f32 256.0)) c)
+        (fconst :f32 0.00787401575)))
+
+(deflane shade-texel-value (c how)
+  "code C as HOW takes it"
+  (if (= how 1)
+      (shade-texel-signed c)
+      (if (= how 2)
+          (fmax2 (shade-texel-signed c) 0)
+          (if (= how 3)
+              (fmul :f32 :rne (fsub :f32 :rne c (fconst :f32 128.0)) (fconst :f32 0.00787401575))
+              (if (= how 4)
+                  (shade-srgb-decode (fmul :f32 :rne c (fconst :f32 0.00392156863)))
+                  (fmul :f32 :rne c (fconst :f32 0.00392156863)))))))
+
+(deflane shade-twice-if (x twice) "x * 2 - 1 when TWICE is 1"
+  (if (= twice 1) (fsub :f32 :rne (fmul :f32 :rne x (fconst :f32 2.0)) (fconst :f32 1.0)) x))
+
+(deflane shade-half-nearest (x) "the half nearest to X, as an f32" (fcvt :f32 :f16 :rne (fcvt :f16 :f32 :rne x)))
+
+(deflane shade-texel (x read how twice)
+  "fetched channel X as the program gets it from a texture unit that works in bytes"
+  (shade-half-nearest
+   (shade-twice-if (if (= read 4) x (shade-texel-value (shade-texel-code x read) how)) twice)))

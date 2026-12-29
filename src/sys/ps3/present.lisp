@@ -92,6 +92,15 @@
           ((= (rsx-depth-remap g u) #x6DB) 0)            ; the depth in each of the four
           (t #x8000))))
 
+(defun rsx-texture-texel (rsx u)
+  "unit U's TEXEL (gfx.lisp) for the shader: a channel that the view decodes from sRGB is no code any more, only rounded"
+  (declare (type rsx rsx) (type u8 u))
+  (let* ((g (rsx-gfx rsx)) (texel (gfx-ref g texture u texel)) (by-view (present-replay-srgb-by-view g u)))
+    (declare (type u16 texel) (type u32 by-view))
+    (dotimes (o 4 texel)
+      (when (and (logbitp o by-view) (<= 1 (ldb (byte 3 (* 3 o)) texel) 3))
+        (setq texel (dpb 4 (byte 3 (* 3 o)) texel))))))
+
 (defun rsx-texture-control (rsx u)
   (declare (type rsx rsx) (type u8 u))
   (let ((g (rsx-gfx rsx)))
@@ -126,7 +135,7 @@
       (setf (aref (isel:rsk-tex-kind key) i) (rsx-texture-kind rsx i)
             (aref (isel:rsk-tex-control key) i) (rsx-texture-control rsx i)
             (aref (isel:rsk-tex-remap key) i) (rsx-texture-remap g i (aref (isel:rsk-tex-control key) i))
-            (aref (isel:rsk-tex-signed-spec key) i) (rsx-texture-signed-spec rsx i)))
+            (aref (isel:rsk-tex-texel key) i) (rsx-texture-texel rsx i)))
     (let ((vu 0))
       (declare (type u8 vu))
       (dotimes (i 4)

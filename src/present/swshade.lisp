@@ -421,7 +421,7 @@
 (define-sw-units
   (*sw-tx-on* u8) (*sw-tx-kind* u8) (*sw-tx-format* u32) (*sw-tx-address* u32) (*sw-tx-layout* u8)
   (*sw-tx-pitch* u32) (*sw-tx-width* u16) (*sw-tx-height* u16) (*sw-tx-depth* u16) (*sw-tx-levels* u8) (*sw-tx-swizzle* u16)
-  (*sw-tx-control* u16) (*sw-tx-unnorm* u8) (*sw-tx-bytes* u8)
+  (*sw-tx-control* u16) (*sw-tx-texel* u32) (*sw-tx-unnorm* u8) (*sw-tx-bytes* u8)
   (*sw-tx-addr-u* u8) (*sw-tx-addr-v* u8) (*sw-tx-addr-w* u8) (*sw-tx-min* u8) (*sw-tx-mag* u8)
   (*sw-tx-border* u32) (*sw-tx-codec* u8) (*sw-tx-edge* u8) (*sw-tx-mipmode* u8)
   (*sw-tx-hash* u64)
@@ -485,7 +485,9 @@
             (aref *sw-tx-pitch* u) (gs texture u pitch) (aref *sw-tx-width* u) (gs texture u width)
             (aref *sw-tx-height* u) (gs texture u height) (aref *sw-tx-depth* u) (max 1 (gs texture u depth))
             (aref *sw-tx-levels* u) (gs texture u levels)
-            (aref *sw-tx-control* u) (gs texture u control) (aref *sw-tx-unnorm* u) (gs texture u unnormalized)
+            (aref *sw-tx-control* u) (gs texture u control)
+            (aref *sw-tx-texel* u) (if (= (gs texture u texel) 0) 0 (logior (gs texture u texel) (ash (gs texture u srgb) 16)))
+            (aref *sw-tx-unnorm* u) (gs texture u unnormalized)
             (aref *sw-tx-codec* u) (sw-codec-of fmt)
             (aref *sw-tx-bc-valid* u) 0
             (aref *sw-tx-bytes* u) (if (= on 1)
@@ -984,18 +986,24 @@
                                        (sw-at-level-3d u (+ lv 1) s tt r un filt kind) (- l (float lv 1.0))))))
                       ;; nearest: d = ceil(lambda + 1/2) - 1, the base level for lambda <= 1/2
                       (t (sw-at-level-3d u (if (<= l 0.5) 0 (min q (- (ceiling (+ l 0.5)) 1))) s tt r un filt kind)))))
-      (let ((ctl (aref *sw-tx-control* u)))
-        (declare (type u16 ctl))
-        (if (= (logand ctl #xF0F) 0)
+      (let ((ctl (aref *sw-tx-control* u)) (texel (aref *sw-tx-texel* u)))
+        (declare (type u16 ctl) (type u32 texel))
+        (if (and (= (logand ctl #xF0F) 0) (= texel 0))
             v
-            ;; the unit's control ([gfx.lisp] TEXTURE CONTROL): sRGB to linear (bits 8..11), x * 2 - 1 (bits 0..3)
+            ;; the unit's control ([gfx.lisp] TEXTURE CONTROL): sRGB to linear (bits 8..11), x * 2 - 1 (bits 0..3); a
+            ;; channel of the unit's bytes (TEXEL) by SHADE-TEXEL, its sRGB bits 16..19 of what the draw took
             (let ((out 0))
               (declare (type (unsigned-byte 128) out))
               (dotimes (k 4)
                 (let ((c (ldb (byte 32 (* 32 (- 3 k))) v)))
                   (declare (type u32 c))
-                  (when (logbitp (+ 8 k) ctl) (setq c (shade-srgb-decode c)))
-                  (when (logbitp k ctl) (setq c (f32-bits (- (* 2.0 (bits-f32 c)) 1.0))))
+                  (if (<= 1 (ldb (byte 3 (* 3 k)) texel) 4)
+                      (setq c (shade-texel c (ldb (byte 3 (* 3 k)) texel)
+                                           (cond ((logbitp (+ 4 k) ctl) (+ 1 (ldb (byte 1 12) texel)))
+                                                 ((logbitp (+ 16 k) texel) 4) ((logbitp k ctl) 3) (t 0))
+                                           0))
+                      (progn (when (logbitp (+ 8 k) ctl) (setq c (shade-srgb-decode c)))
+                             (when (logbitp k ctl) (setq c (shade-twice-if c 1)))))
                   (setq out (logior (ash out 32) c))))
               out))))))
 

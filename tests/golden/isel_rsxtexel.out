@@ -1,0 +1,34 @@
+a byte, to a whole register: 19 nodes more, 0 wrong
+a byte, doubled, to a whole register: 25 nodes more, 0 wrong
+5 bits, to a whole register: 19 nodes more, 0 wrong
+5 bits, doubled, to a whole register: 25 nodes more, 0 wrong
+6 bits, to a whole register: 19 nodes more, 0 wrong
+6 bits, doubled, to a whole register: 25 nodes more, 0 wrong
+decoded by the view, to a whole register: 4 nodes more, 0 wrong
+decoded by the view, doubled, to a whole register: 10 nodes more, 0 wrong
+a signed byte, to a whole register: 33 nodes more, 0 wrong
+a signed byte, doubled, to a whole register: 39 nodes more, 0 wrong
+a signed byte held at -1, to a whole register: 38 nodes more, 0 wrong
+a signed byte held at -1, doubled, to a whole register: 43 nodes more, 0 wrong
+a biased byte, to a whole register: 24 nodes more, 0 wrong
+a biased byte, doubled, to a whole register: 30 nodes more, 0 wrong
+an sRGB byte, to a whole register: 48 nodes more, 0 wrong
+an sRGB byte, doubled, to a whole register: 54 nodes more, 0 wrong
+a byte, to a half register: -45 nodes more, 0 wrong
+a byte, doubled, to a half register: -39 nodes more, 0 wrong
+5 bits, to a half register: -45 nodes more, 0 wrong
+5 bits, doubled, to a half register: -39 nodes more, 0 wrong
+6 bits, to a half register: -45 nodes more, 0 wrong
+6 bits, doubled, to a half register: -39 nodes more, 0 wrong
+decoded by the view, to a half register: -60 nodes more, 0 wrong
+decoded by the view, doubled, to a half register: -54 nodes more, 0 wrong
+a signed byte, to a half register: -31 nodes more, 0 wrong
+a signed byte, doubled, to a half register: -25 nodes more, 0 wrong
+a signed byte held at -1, to a half register: -26 nodes more, 0 wrong
+a signed byte held at -1, doubled, to a half register: -21 nodes more, 0 wrong
+a biased byte, to a half register: -40 nodes more, 0 wrong
+a biased byte, doubled, to a half register: -34 nodes more, 0 wrong
+an sRGB byte, to a half register: -16 nodes more, 0 wrong
+an sRGB byte, doubled, to a half register: -10 nodes more, 0 wrong
+SEQ against 3, 1, 200 and 255: 0 wrong
+[exit 0]

@@ -75,6 +75,28 @@
   (let ((f (logand format #x9F)))
     (if (rsx-texture-format-known-p f) (+ #x10000 f) 0)))
 
+(defmacro define-rsx-texel-read (&key wide)
+  "RSX-TEXEL-READ, from the table: how the unit reads the field behind source channel CH (0..3 R G B A) of format CODE, as
+   gfx.lisp's TEXEL counts. A field of up to 8 bits and a block's colours go through a byte and leave as a half; 16 bits,
+   and the bytes of the formats named in WIDE, stay whole; floats and depths are what the view gives"
+  (flet ((read-of (x c)
+           (let ((fl (and (symbolp c) (null (tf-codec x)) (texfmt-field x c))))
+             (cond ((tf-codec x) 1)
+                   ((or (null fl) (string= c "D") (string/= (symbol-name (third fl)) "UNORM")) 0)
+                   (t (case (second fl) ((1 4 8) (if (member (tf-name x) wide) 5 1)) (5 2) (6 3) (16 6) (otherwise 0)))))))
+    `(defun rsx-texel-read (code ch)
+       (declare (type u32 code) (type u8 ch))
+       (case code
+         ,@(loop for x in *texfmts*
+                 for ks = (and (<= #x10000 (tf-code x) #x100FF) (mapcar (lambda (c) (read-of x c)) (tf-channels x)))
+                 when (some #'plusp ks)
+                   collect `(,(tf-code x)
+                             ,(if (every (lambda (k) (= k (first ks))) ks)
+                                  (first ks)
+                                  `(case ch (0 ,(first ks)) (1 ,(second ks)) (2 ,(third ks)) (otherwise ,(fourth ks))))))
+         (otherwise 0)))))
+(define-rsx-texel-read :wide (rsx-tex-hilo8))
+
 (defmacro define-rsx-texture-format-known-p ()
   `(defun rsx-texture-format-known-p (f)
      (declare (type u8 f))
