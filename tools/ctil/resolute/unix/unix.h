@@ -319,8 +319,9 @@ static inline uint8_t CTIL_N(host_rec_shared_tls)(void) { return 0; }
 static inline uint64_t CTIL_N(host_rec_lines_at)(const uint8_t *lines) { return (uint64_t)(uintptr_t)lines; }
 /* and those of the code memory of a machine's second CPU (src/rec/ps2.lisp: the IOP's RAM) */
 static inline uint64_t CTIL_N(host_rec_also_lines_at)(const uint8_t *lines) { return (uint64_t)(uintptr_t)lines; }
-/* and those of the a57 model's L0 page caches, which a block's own loads read (src/rec/a57.lisp) */
+/* and those of the a57 model's L0 page caches, which a block's own loads/stores read (src/rec/a57.lisp) */
 static inline uint64_t CTIL_N(host_rec_a57_at)(const uint64_t *t) { return (uint64_t)(uintptr_t)t; }
+static inline uint64_t CTIL_N(host_rec_a57_guard_at)(const uint64_t *g) { return (uint64_t)(uintptr_t)g; }
 /* the host addresses of block.lisp's table, which a linked exit's table probe reads (src/rec/hosts.lisp) */
 static inline uint64_t CTIL_N(host_rec_tags_at)(const uint64_t *tags) { return (uint64_t)(uintptr_t)tags; }
 static inline uint64_t CTIL_N(host_rec_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }

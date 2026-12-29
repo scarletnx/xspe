@@ -147,9 +147,16 @@
        ,@(loop for s in *state* for at from 1
                for f = (find-symbol (format nil "A64-~A" (if (consp s) (first s) s)) :isa.a64)
                collect (if (consp s)
-                           `(dotimes (i ,(second s)) (when (/= (aref (,f *a*) i) (aref (,f *b*) i)) (return-from state-difference ,at)))
+                           ;; a TLB entry that a flush emptied keeps its last page and context, which nothing reads
+                           `(dotimes (i ,(second s))
+                              (when (and (/= (aref (,f *a*) i) (aref (,f *b*) i))
+                                         ,@(when (member (first s) '(tlb-pa tlb-ctx)) '((/= (aref (isa.a64::a64-tlb-va *a*) i) 0))))
+                                (return-from state-difference ,at)))
                            `(when (/= (,f *a*) (,f *b*)) (return-from state-difference ,at))))
        0)
+     (defmacro tlb-part-p (d)
+       `(case ,d (,',(loop for s in *state* for at from 1
+                           when (and (consp s) (member (first s) '(tlb-va tlb-pa tlb-ctx))) collect at) t) (t nil)))
      (defun write-part (at)
        (declare (type u32 at))
        (case at
@@ -202,12 +209,14 @@
           (declare (type u32 d))
           ;; LD1 to LD4 write their registers lane by lane: one that a block left to a step may have written some, and the
           ;; step writes them all again. So with V alone different, both step once and are compared then
-          (when (and (= d 2) (> k 0))
+          ;; A block that ends before an access to no plain memory has looked its page up, so the TLB has the entry before
+          ;; the step that makes the access
+          (when (and (or (= d 2) (tlb-part-p d)) (> k 0))
             (data-before)
             (a64-step *b*)
             (data-back)
             (a64-step *a*)
-            (setq n (+ n 1) d (if (= (data-same-p) 0) 2 (state-difference))))
+            (setq n (+ n 1) d (if (= (data-same-p) 0) 1 (state-difference))))
           (when (or (> k budget) (/= d 0))
             (setq *bad* (+ *bad* 1))
             (host-write-string "DIFFER in ") (write-part d) (host-write-string " after ") (host-write-dec k)
@@ -337,8 +346,14 @@
   (say "the core waits: no block," (if (= (rec-a57-block *b* 100) 0) 1 0))
   (setf (isa.a64::a64-wait *b*) 0 (a64-pc *b*) #x10002)
   (say "a pc that is not aligned: no block," (if (= (rec-a57-block *b* 100) 0) 1 0))
+  (setf (a64-pc *b*) #x17000)
+  (say "a page that is not mapped: no block, and no exception yet,"
+       (if (and (= (rec-a57-block *b* 100) 0) (= (a64-exc *b*) 0) (= (a64-pc *b*) #x17000)) 1 0))
+  (dotimes (i 4) (host-wmem-write32 (+ #x12000 (* 4 i)) #x91000400))
+  (host-wmem-write32 #x12010 #xD503201F)
+  (rec-sys-page-gone #x12000)
   (setf (a64-pc *b*) #x12000)
-  (say "another page than the fetch cache's: no block," (if (= (rec-a57-block *b* 100) 0) 1 0))
+  (say "another page than the fetch cache's: looked up, its own block," (if (= (rec-a57-block *b* 100) 4) 1 0))
   (setf (a64-pc *b*) #x10000)
   (say "a block longer than the budget: no block," (if (= (rec-a57-block *b* 3) 0) 1 0))
   (setq *rec-enabled* 0)

@@ -60,7 +60,7 @@
                          `(,fn cpu insn))
                     (cond ,@(when (= kind 3)
                               `(((= ,exc isa.a64::+exc-step+)
-                                 (setf ,exc 0 (isa.a64::a64-unpriv cpu) 0)
+                                 (setf ,exc 0 (isa.a64::a64-refused cpu) 0 (isa.a64::a64-unpriv cpu) 0)
                                  (rec-sys-undo ,npc ,pc))))
                           ((/= ,exc 0) (isa.a64::a64-take-raised cpu insn) t)
                           ,@(when (or (null insn) (rec-names-npc-p insn 'a64))
@@ -93,26 +93,44 @@
 
 (define-rec-step-entry a64 a64-step)
 
-;; a load of one general register written into the block: an unsigned offset, an unscaled one, a register as it is or
-;; shifted by the size. A store, and a load with another address or into XZR, runs in its interpreter entry
+;; a load or store of one general register written into the block: an unsigned offset, an unscaled one,
+;; or a register as it is or shifted by the size. Other accesses run in their interpreter entry.
 (defhost host-rec-a57-at ((table (simple-array u64 (1024)))) u64
   (declare (ignore table))
   0)
+(defhost host-rec-a57-guard-at ((guard (simple-array u64 (1)))) u64
+  (declare (ignore guard))
+  0)
 
 (defun rec-a57-mem (at i insn step-addr emit)
-  "the load INSN as native code, or with EMIT nil the registers it takes; nil: not one of these"
+  "the load or store INSN as native code, or with EMIT nil the registers it takes; nil: not one of these"
   (declare (type u64 at step-addr) (type u32 i insn))
   (let* ((size (ldb (byte 2 30) insn)) (opc (ldb (byte 2 22) insn)) (rn (ldb (byte 5 5) insn)) (rt (ldb (byte 5 0) insn))
+         (store (if (= opc 0) 1 0))
          (sign (case opc (1 0) (2 (if (< size 3) 1 9)) (3 (if (< size 2) 2 9)) (t 9)))
          (disp 0) (rm 255) (shift 0) (mine 0))
-    (declare (type u8 size opc rn rt sign rm shift mine) (type u32 disp))
+    (declare (type u8 size opc rn rt store sign rm shift mine) (type u32 disp))
     (cond ((= (logand insn #x3F000000) #x39000000)
            (setq disp (ash (ldb (byte 12 10) insn) size) mine 1))
           ((= (logand insn #x3F200C00) #x38000000)
            (setq disp (wrap 32 (sext 9 (ldb (byte 9 12) insn))) mine 1))
           ((and (= (logand insn #x3F20EC00) #x38206800) (/= (ldb (byte 5 16) insn) 31))
            (setq rm (ldb (byte 5 16) insn) shift (if (logbitp 12 insn) size 0) mine 1)))
-    (cond ((or (= mine 0) (= sign 9) (= rt 31) (not (rec-emit-a57-load-p))) nil)
+    (cond ((= mine 0) nil)
+          ((= store 1)
+           (cond ((not (rec-emit-a57-store-p)) nil)
+                 (emit (rec-emit-a57-store at i insn step-addr (ash 8 size) rn disp rm shift rt
+                                           (slot-offset isa.a64::a64 isa.a64::mpidr) (slot-offset isa.a64::a64 isa.a64::pstate)
+                                           (host-rec-a57-at isa.a64::*a64-dw-tag*) (host-rec-a57-at isa.a64::*a64-dw-pa*)
+                                           (host-rec-a57-guard-at isa.a64::*a64-store-guard*))
+                       t)
+                 (t (rec-count rn)
+                    (unless (= rm 255) (rec-count rm))
+                    (unless (= rt 31) (rec-count rt))
+                    (rec-note-feat +rec-feat-store+)
+                    (rec-need-temps 4)
+                    t)))
+          ((or (= sign 9) (= rt 31) (not (rec-emit-a57-load-p))) nil)
           (emit (rec-emit-a57-load at i insn step-addr (ash 8 size) sign rn disp rm shift rt
                                    (slot-offset isa.a64::a64 isa.a64::mpidr) (slot-offset isa.a64::a64 isa.a64::pstate)
                                    (host-rec-a57-at isa.a64::*a64-dr-tag*) (host-rec-a57-at isa.a64::*a64-dr-pa*))
@@ -145,7 +163,8 @@
   "run the block at CPU's pc, when a step would go straight to its first instruction and it is no longer than BUDGET, and
    those that its exit is linked to -> the instructions run; 0: none, the machine steps"
   (declare (type a64 cpu) (type u32 budget))
-  (if (or (= *rec-enabled* 0) (= (isa.a64::a64-plain-p cpu) 0))
+  (if (or (= *rec-enabled* 0)
+          (and (= (isa.a64::a64-plain-p cpu) 0) (= (isa.a64::a64-fetch-ready cpu) 0)))
       0
       (let ((pc (a64-pc cpu)) (page (isa.a64::a64-fetch-page cpu)))
         (declare (type u64 pc page))
@@ -159,7 +178,9 @@
                   (let ((unpriv (isa.a64::a64-unpriv cpu)))
                     (declare (type u8 unpriv))
                     (if (= ctx 0) (rec-link-forget) (rec-link-after (logxor pc ctx) slot n))
-                    (setf (isa.a64::a64-unpriv cpu) 0 (isa.a64::a64-link-ctx cpu) ctx)
+                    (setf (isa.a64::a64-unpriv cpu) 0 (isa.a64::a64-link-ctx cpu) ctx
+                          (aref isa.a64::*a64-store-guard* 0)
+                          (logior isa.a64::*a64-excl-mask* isa.a64::*a64-watch-va* isa.a64::*a64-watch-pa*))
                     ;; with no tag nothing links: the block alone
                     (let ((ran (host-code-run-chain-wide (aref *rec-entry* slot) cpu (if (= ctx 0) n budget))))
                       (declare (type u32 ran))

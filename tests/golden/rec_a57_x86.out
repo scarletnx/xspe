@@ -70,7 +70,7 @@ program 22 EL0 same
 program 23 EL3 same
 program 23 EL1 same
 program 23 EL0 same
-with budget for all: 93234 instructions in 47587 blocks, 122828 by steps
+with budget for all: 111624 instructions in 54424 blocks, 104358 by steps
 one address in two pages: each its own block, same
 code written over: same
 linked blocks at one address in two pages, one written over: each its own next, same
@@ -80,7 +80,8 @@ tags at both ends of both halves of 39 bits, none beyond: same
 an interrupt pending: no block, same
 the core waits: no block, same
 a pc that is not aligned: no block, same
-another page than the fetch cache's: no block, same
+a page that is not mapped: no block, and no exception yet, same
+another page than the fetch cache's: looked up, its own block, same
 a block longer than the budget: no block, same
 the recompiler off: no block, same
 and on again: the block, same

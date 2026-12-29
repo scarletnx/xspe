@@ -2438,12 +2438,13 @@
   nil)
 
 (defun soc-ram-fetch-direct-p (pa-page ns)
-  "1 when 4 KiB physical page PA-PAGE (security NS) is plain wide-space IRAM or non-carveout DRAM
-   with no bus side effects (outside guest profiling)"
+  "1 when 4 KiB physical page PA-PAGE (security NS) is plain wide-space IRAM, TZRAM of a secure access (which its lock
+   never refuses) or non-carveout DRAM, with no bus side effects (outside guest profiling)"
   (declare (type u64 pa-page) (type u32 ns))
   (if-guest-profile
     0
     (if (or (and (>= pa-page +iram+) (< pa-page (+ +iram+ +iram-size+)))
+            (and (= ns 0) (>= pa-page +tzram+) (< pa-page (+ +tzram+ +tzram-size+)))
             (and (>= pa-page +dram+) (< (- pa-page +dram+) *dram-size*)
                  (or (= ns 0) (not (tmc-dram-denied-p *mc* pa-page ns)))))
         1

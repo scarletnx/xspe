@@ -124,6 +124,26 @@
                     (/= (bit-at (aref *a64-fetch-pa* slot) 49) 0))
                1
                0)))
+       (declaim (notinline a64-fetch-ready))
+       (defun a64-fetch-ready (cpu)
+         "A64-PLAIN-P, for a pc that may have left the core's L0 fetch page: the page is looked up first, as the step's
+          fetch does it. A fault or a page that is no plain memory is not taken here: 0, and the step finds it again"
+         (declare (type a64 cpu))
+         (let ((slot (a64-core-slot cpu)) (pc (a64-pc cpu)))
+           (declare (type u32 slot) (type u64 pc))
+           (if (and (= (logior (a64-wait cpu) (a64-exc cpu) (a64-irq cpu) (a64-fiq cpu) (a64-serror cpu)) 0)
+                    (= (logand (aref (a64-sr cpu) +sr-hcr-el2+) #x38) 0)
+                    (= (bit-at (a64-pstate cpu) 20) 0)
+                    (= (logand pc 3) 0)
+                    (/= (aref *a64-fetch-tag* slot)
+                        (logior (logand pc #xFFFFFFFFFFFFF000) (ash (a64-el cpu) 2) 1)))
+               (progn
+                 (setq *a64-plain* 2)
+                 (a64-fetch cpu pc)
+                 (setq *a64-plain* 0)
+                 (setf (a64-exc cpu) 0 (a64-refused cpu) 0)
+                 (a64-plain-p cpu))
+               0)))
        (declaim (inline a64-fetch-page))
        (defun a64-fetch-page (cpu)
          "the physical page of the core's L0 fetch page, with NS in bit 48"

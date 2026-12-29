@@ -626,17 +626,19 @@
     (setf (a64-irq c) irq (a64-fiq c) fiq)
     (loop while (= on 1) do
       ;; what no other can see runs with nothing compared in between; the last step of a turn is always one below
-      (when (> (- most ran) 1)
-        (let* ((el0 (a64-el c))
-               (b (a64-block c (- most ran 1))))
-          (declare (type u32 el0 b))
-          (if (> b 0)
-              (progn
-                (when (> (a64-el c) el0)
-                  (ccplex-count-svc c el0)
-                  (when (>= *fmt-verbose* 2) (ccplex-note-entry n c el0)))
-                (setq ran (+ ran b)))
-              (setq ran (+ ran (a64-run-plain c (- most ran 1)))))))
+      ;; blocks one after another, for an exit is linked to the block that is run next: a step in between would make the
+      ;; next block start behind its first instruction
+      (loop
+        (when (<= (- most ran) 1) (return))
+        (setq el (a64-el c))
+        (let ((b (a64-block c (- most ran 1))))
+          (declare (type u32 b))
+          (when (= b 0) (return))
+          (when (> (a64-el c) el)
+            (ccplex-count-svc c el)
+            (when (>= *fmt-verbose* 2) (ccplex-note-entry n c el)))
+          (setq ran (+ ran b))))
+      (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
       ;; a block that ended in a refusal is not stepped on from
       (when (= (a64-exc c) 0)
         (setq el (a64-el c))
