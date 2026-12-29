@@ -133,7 +133,7 @@ program 3: pairs 72, cycles 115, stalls 40 same
 program 2: pairs 31, cycles 70, stalls 20 same
 program 1: pairs 42, cycles 122, stalls 43 same
 program 0: pairs 55, cycles 214, stalls 124 same
-blocks 129, found by content 255, words changed 130
+blocks 129, found by content 230, words changed 130
 instructions taken back for want of registers 0
 vu-upper emitters: each instruction's words tried, over their count 0, taken back in a full block 0, with more than 4096 bytes of code 0
 rec: vu-upper mul at 0000000000000118 holds more registers at once than the map's 16 scratch XMM: interpreted

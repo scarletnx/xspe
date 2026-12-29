@@ -133,7 +133,7 @@ program 3: pairs 52, cycles 72, stalls 17 same
 program 2: pairs 40, cycles 74, stalls 15 same
 program 1: pairs 77, cycles 252, stalls 169 same
 program 0: pairs 55, cycles 214, stalls 131 same
-blocks 129, found by content 256, words changed 72
+blocks 129, found by content 228, words changed 66
 vu1: a lower at 0000 or after it reads status, and no write of micro memory was told: blocks before it left status out (vu-status)
 program 0: pairs 55, cycles 87, stalls 29 same
 program 1: pairs 77, cycles 252, stalls 169 same
