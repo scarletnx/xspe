@@ -22,6 +22,7 @@
  * Built only with XSPE_INPUT_HOST=evdev (CTIL_INPUT_EVDEV).
  */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -49,9 +50,15 @@
 #endif
 /* what a kernel's headers before 2.6.30 (multitouch) and 3.4 (EVIOCSCLOCKID) do not have [LINUX-INPUT]: an old
    NDK's (r10e's android-3) */
+#ifndef ABS_MT_SLOT
+#define ABS_MT_SLOT 0x2f
+#endif
 #ifndef ABS_MT_POSITION_X
 #define ABS_MT_POSITION_X 0x35
 #define ABS_MT_POSITION_Y 0x36
+#endif
+#ifndef ABS_MT_TRACKING_ID
+#define ABS_MT_TRACKING_ID 0x39
 #endif
 #ifndef EVIOCSCLOCKID
 #define EVIOCSCLOCKID _IOW('E', 0xa0, int)
@@ -67,6 +74,7 @@ enum { EVDEV_MAX = 32, EVDEV_KEYBOARD = 1, EVDEV_PAD = 2, EVDEV_TOUCH = 4 };
 
 #ifndef CTIL_EVDEV_PADS_ONLY
 #include "../hid/hidevdev.h"
+#include "../hid/touchslots.h"
 #endif
 
 /* the abstract buttons (src/lib/hid.lisp *HID-CONTROLS*), as hidsdl.c's */
@@ -102,9 +110,12 @@ static struct {
 	unsigned char down[CTIL_HID_KEYS];
 	uint32_t key_q[256];
 	unsigned key_at, key_n;
-	int touching;
 	int32_t tx, ty;
 	int touch_dev;
+	struct ctil_touch_state touch;
+	int mt_slot, mt_used;
+	int32_t mt_x[CTIL_TOUCH_MAX], mt_y[CTIL_TOUCH_MAX];
+	int panel_orient; /* 0 normal, 1 right-side-up (90 CW), 2 upside-down (180), 3 left-side-up (90 CCW) */
 #endif
 } ev;
 
@@ -114,6 +125,69 @@ static uint64_t evdev_clock(void)
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+static int evdev_orient_from_str(const char *s)
+{
+	if (!strncmp(s, "Right Side Up", 13))
+		return 1;
+	if (!strncmp(s, "Upside Down", 11))
+		return 2;
+	if (!strncmp(s, "Left Side Up", 12))
+		return 3;
+	return 0;
+}
+
+/* Read Linux DRM connector panel_orientation from sysfs (no device-specific checks) */
+static int evdev_probe_orient(void)
+{
+#ifdef __linux__
+	DIR *d = opendir("/sys/class/drm");
+	struct dirent *de;
+	int orient = 0;
+	if (!d)
+		return 0;
+	while ((de = readdir(d)) != NULL) {
+		char path[320], buf[64];
+		int fd;
+		ssize_t r;
+		if (strncmp(de->d_name, "card", 4) != 0 || !strchr(de->d_name, '-'))
+			continue;
+		if (snprintf(path, sizeof path, "/sys/class/drm/%s/panel_orientation", de->d_name) >= (int)sizeof path)
+			continue;
+		fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+		r = read(fd, buf, sizeof buf - 1);
+		close(fd);
+		if (r > 0) {
+			buf[r] = 0;
+			orient = evdev_orient_from_str(buf);
+			if (orient)
+				break;
+		}
+	}
+	closedir(d);
+	return orient;
+#else
+	return 0;
+#endif
+}
+
+static void evdev_orient_apply(int orient, uint32_t *x, uint32_t *y)
+{
+	uint32_t ox = *x, oy = *y;
+	switch (orient) {
+	case 1: *x = oy; *y = 65535u - ox; break;          /* Right Side Up (90 CW) */
+	case 2: *x = 65535u - ox; *y = 65535u - oy; break; /* Upside Down (180) */
+	case 3: *x = 65535u - oy; *y = ox; break;          /* Left Side Up (90 CCW) */
+	default: break;
+	}
+}
+
+void CTIL_N(evdev_set_orient)(int orient)
+{
+	ev.panel_orient = orient;
 }
 #endif
 
@@ -188,6 +262,7 @@ static void evdev_open(void)
 	ev.opened = 1;
 #ifndef CTIL_EVDEV_PADS_ONLY
 	ev.touch_dev = -1;
+	ev.panel_orient = evdev_probe_orient();
 #endif
 	if (list && *list) {
 		while (*list) {
@@ -246,8 +321,13 @@ static void evdev_key(int i, unsigned code, int value, uint64_t ns)
 		}
 	}
 	if (code == BTN_TOUCH && (ev.kind[i] & EVDEV_TOUCH)) {
-		ev.touching = value != 0;
 		ev.touch_dev = i;
+		if (!ev.mt_used) {
+			if (value)
+				ctil_touch_down(&ev.touch, 1, 0, ev.tx, ev.ty);
+			else
+				ctil_touch_up(&ev.touch, 1);
+		}
 	}
 #endif
 	if (s < 0)
@@ -266,14 +346,50 @@ static void evdev_abs(int i, unsigned code, int32_t value, uint64_t ns)
 {
 	int s = ev.slot[i];
 #ifndef CTIL_EVDEV_PADS_ONLY
-	if ((ev.kind[i] & EVDEV_TOUCH) && (code == ABS_MT_POSITION_X || code == ABS_X) && s < 0) {
-		ev.tx = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
-		ev.touch_dev = i;
-		return;
-	}
-	if ((ev.kind[i] & EVDEV_TOUCH) && (code == ABS_MT_POSITION_Y || code == ABS_Y) && s < 0) {
-		ev.ty = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
-		return;
+	if (ev.kind[i] & EVDEV_TOUCH) {
+		if (code == ABS_MT_SLOT) {
+			ev.mt_slot = value;
+			return;
+		}
+		if ((code == ABS_MT_TRACKING_ID || code == ABS_MT_POSITION_X || code == ABS_MT_POSITION_Y) &&
+		    (ev.mt_slot < 0 || ev.mt_slot >= CTIL_TOUCH_MAX))
+			return;         /* a finger more than there are panels */
+		if (code == ABS_MT_TRACKING_ID) {
+			int sl = ev.mt_slot;
+			ev.mt_used = 1;
+			ev.touch_dev = i;
+			if (value >= 0)
+				ctil_touch_down(&ev.touch, (uint32_t)(sl + 1), 0, ev.mt_x[sl], ev.mt_y[sl]);
+			else
+				ctil_touch_up(&ev.touch, (uint32_t)(sl + 1));
+			return;
+		}
+		if (code == ABS_MT_POSITION_X) {
+			int sl = ev.mt_slot;
+			ev.mt_x[sl] = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
+			ev.touch_dev = i;
+			ctil_touch_move(&ev.touch, (uint32_t)(sl + 1), ev.mt_x[sl], ev.mt_y[sl]);
+			return;
+		}
+		if (code == ABS_MT_POSITION_Y) {
+			int sl = ev.mt_slot;
+			ev.mt_y[sl] = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
+			ctil_touch_move(&ev.touch, (uint32_t)(sl + 1), ev.mt_x[sl], ev.mt_y[sl]);
+			return;
+		}
+		if (s < 0 && code == ABS_X) {
+			ev.tx = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
+			ev.touch_dev = i;
+			if (!ev.mt_used)
+				ctil_touch_move(&ev.touch, 1, ev.tx, ev.ty);
+			return;
+		}
+		if (s < 0 && code == ABS_Y) {
+			ev.ty = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
+			if (!ev.mt_used)
+				ctil_touch_move(&ev.touch, 1, ev.tx, ev.ty);
+			return;
+		}
 	}
 #endif
 	if (s < 0 || code >= 64)
@@ -403,10 +519,13 @@ int CTIL_N(hidb_key_event)(uint32_t *event)
 
 int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 {
-	if (panel != 0 || !ev.touching)
+	uint32_t w = 0;
+	int32_t px = 0, py = 0;
+	if (!ctil_touch_sample(&ev.touch, panel, &w, &px, &py))
 		return -1;
-	*x = (uint32_t)(ev.tx < 0 ? 0 : ev.tx > 65535 ? 65535 : ev.tx);
-	*y = (uint32_t)(ev.ty < 0 ? 0 : ev.ty > 65535 ? 65535 : ev.ty);
+	*x = (uint32_t)(px < 0 ? 0 : px > 65535 ? 65535 : px);
+	*y = (uint32_t)(py < 0 ? 0 : py > 65535 ? 65535 : py);
+	evdev_orient_apply(ev.panel_orient, x, y);
 	return 0;
 }
 
