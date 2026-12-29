@@ -1010,13 +1010,18 @@
   (rec-a64 (a64w ands-log-imm-32 :rd +a64-zr+ :rn +a64-ret0+ :n 0 :immr 0 :imms 7))
   (rec-a64-bcond (a64-cond :eq)))
 
+(defun rec-a64-add64-imm (dst src imm)
+  "Xdst = Xsrc + IMM (u32): elides 0 when DST=SRC, 1-word ADD imm12 when < 4096, else mov-imm IP0 + ADD"
+  (declare (type u8 dst src) (type u32 imm))
+  (cond ((= imm 0) (rec-mov dst src))
+        ((< imm 4096) (rec-a64 (a64-add-word 64 dst src imm)))
+        (t (rec-mov-imm +a64-ip0+ imm)
+           (rec-a64 (a64w add-addsub-shift-64 :rd dst :rn src :rm +a64-ip0+ :shift 0 :imm6 0))))
+  nil)
+
 (defun rec-sched-load-base (k)
   (declare (type u32 k))
-  (cond ((= k 0) (rec-mov 10 20))
-        ((< k 4096) (rec-a64 (a64-add-word 64 10 20 k)))
-        (t (rec-mov-imm +a64-ip0+ k)
-           (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 20 :rm +a64-ip0+ :shift 0 :imm6 0))))
-  nil)
+  (rec-a64-add64-imm 10 20 k))
 
 (define-rec-sched
   :state-reg 19 :stack-reg +a64-zr+ :mem-at 64 :acc 10 :tmp 11 :arg0 +a64-a0+ :arg1 +a64-a1+ :arg2 +a64-a2+
@@ -1033,10 +1038,7 @@
                      (rec-a64-cmp-imm32 10 imm)
                      (rec-a64-bcond (a64-cond :eq)))
   :add-u64 (progn (rec-a64-base-mem 8 1 10 19 off)
-                  (if (< imm 4096)
-                      (rec-a64 (a64-add-word 64 10 10 imm))
-                      (progn (rec-mov-imm +a64-ip0+ imm)
-                             (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 10 :rm +a64-ip0+ :shift 0 :imm6 0))))
+                  (rec-a64-add64-imm 10 10 imm)
                   (rec-a64-base-mem 8 0 10 19 off))
   :ring32-store (progn (rec-mov-imm +a64-ip0+ ring-off)
                        (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn +a64-ip0+ :rm 10 :shift 0 :imm6 2))
@@ -1370,11 +1372,7 @@
        (declare (type u8 load width r addr))
        (let ((off (slot-offset ,state ,slot)))
          (declare (type u32 off))
-         (if (< off 4096)
-             (rec-a64 (a64-add-word 64 +a64-ip0+ (rec-reg :context) off))
-             (progn
-               (rec-mov-imm +a64-ip0+ off)
-               (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn (rec-reg :context) :rm +a64-ip0+ :shift 0 :imm6 0))))
+         (rec-a64-add64-imm +a64-ip0+ (rec-reg :context) off)
          (if (= width 128)
              (rec-a64 (if (= load 1)
                           (a64w ldr-v-q-reg :size 0 :rt r :rn +a64-ip0+ :rm addr :option 3 :s 0)
