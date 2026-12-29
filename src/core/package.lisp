@@ -286,6 +286,12 @@
     ;; truthtable.lisp: a bitwise function of three lanes as its truth table
     #:kept-for #:tern-lane #:tern-params #:tern-lanes #:tern-tiles #:tern-wide-tiles #:tiles-held #:tern-node #:tern-cuts #:tern-gates #:tern-imm
     #:tern-alternatives #:lane-canonicalize #:strip-lane-wrap
+    ;; veccover.lisp: host-neutral DEFINSN-derived vector tile discovery and vector lane covers
+    #:lane-fits-p #:vec-pick-tile #:vec-splat-width-from-bytes #:vec-splat-tiles
+    #:vec-bitgather-spec #:vec-bitexpand-spec #:vec-bitgather-tile-p #:vec-word-shl-imm-tile-p
+    #:vec-bitexpand-tile-p #:vec-mask-to-gpr-tile-p #:vec-byte-lookup-lane #:vec-byte-lookup-tile-p
+    #:vec-byte-lookup-oob-kind #:vec-special-tiles #:vec-splat-cover #:vec-widened-cover
+    #:vec-bitgather-cover #:vec-bitexpand-cover #:vec-nibble-cover #:vec-lane-cover-1
     #:iota-p #:lane-as-field #:narrowing-vlanes-vmap
     #:field-of #:field-low-zeros #:field-merge
     #:sat-single-top-rewrite #:sat-flags-differ-form #:sat-value-alts #:sat-flag-alts #:mulh-double-alts

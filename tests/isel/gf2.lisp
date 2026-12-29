@@ -12,7 +12,7 @@
 ;;;;    x86v4's, whose features have no GFNI.
 ;;;; 5. Lane maps covered by GF2-COVER on those tiles, each plan proved by PROVE-SAME; a nonlinear map, a
 ;;;;    map that needs two forms and the tiles without GFNI get none of it (the nibble lookups of
-;;;;    x86vec.lisp's X86-VEC-NIBBLE-COVER, or no plan).
+;;;;    veccover.lisp's VEC-NIBBLE-COVER, or no plan).
 ;;;; 6. The hole: A64's RBIT (vector) on x86-64 (GUEST-PLANS, src/isel/autopair.lisp), two nibble lookups
 ;;;;    with GF2-COVER off, and with it one VGF2P8AFFINEQB for each case, proved and cheaper.
 
