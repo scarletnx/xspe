@@ -25,7 +25,8 @@
     #:rsx-io-map #:rsx-io-mapped #:rsx-fifo-local #:rsx-fifo-address #:rsx-map-io #:rsx-unmap-io
     #:rsx-display-offset #:rsx-display-pitch #:rsx-display-width #:rsx-display-height #:rsx-display-count
     #:rsx-tiles #:rsx-tile-offset #:rsx-tile-factor #:rsx-tile-word #:rsx-tile-set #:rsx-tile-bind #:rsx-tile-at
-    #:rsx-window #:rsx-tile-ea #:rsx-tile-run #:rsx-tile-span #:rsx-tile-shape #:rsx-copy-row
+    #:rsx-window #:rsx-tile-ea #:rsx-tile-run #:*rsx-tile-units*
+    #:rsx-tile-corner #:rsx-tile-first #:rsx-tile-in #:rsx-tile-span #:rsx-tile-shape #:rsx-copy-row
     #:+rsx-tiles+ #:+rsx-tile-unit+
     #:rsx-shared-note #:rsx-shared-overwrote #:rsx-shared-moved #:rsx-shared-news #:rsx-shared-new-p
     #:rsx-shared-read-p #:rsx-shared-wrote-p #:rsx-shared-take #:rsx-shared-taken-p #:rsx-shared-return

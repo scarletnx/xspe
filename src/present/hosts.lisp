@@ -496,6 +496,16 @@
   (present-ref-trace "get-guest-rect" ea offset row-bytes height dst-pitch swap)
   nil)
 
+;; bytes X to X-END of rows Y to Y-END of a tile of 256 bytes by 64 rows, in the write-back buffer ROW-BYTES apart from
+;; OFFSET on, into the 16 KiB of guest memory that the tile's first byte, EA, lies in: unit K of 32 bytes of row R goes
+;; to EA XOR word 8 R + K of PLACES. Every SWAP bytes reversed, in one call
+(defhost host-vkp-get-guest-units ((ea u32) (offset u32) (row-bytes u32)
+                                   (places (simple-array (unsigned-byte 16) (512)))
+                                   (x u32) (x-end u32) (y u32) (y-end u32) (swap u32)) nil
+  (declare (ignore places))
+  (present-ref-trace "get-guest-units" ea offset row-bytes x x-end y y-end swap)
+  nil)
+
 ;; defer display/surface write-back of IMAGE (WIDTH x HEIGHT x TEXEL-BYTES) to guest EA (stride DST-PITCH,
 ;; byte swap SWAP): elided across flips and materialized on demand before pixel/dump/free -> 0 or -1
 (defhost host-vkp-defer-writeback ((image u32) (width u32) (height u32) (texel-bytes u32) (ea u32) (dst-pitch u32) (swap u32)) s32

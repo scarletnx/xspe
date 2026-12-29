@@ -2362,6 +2362,14 @@
   (host-vkp-get-guest ea at bytes (vk-format-transform (aref (pr-target-format p) (- slot 1)) :color))
   nil)
 
+(defun present-writeback-units (p slot at row ea places x x-end y y-end)
+  "bytes X to X-END of rows Y to Y-END of a tile, at AT of the same rows, ROW bytes each, to the tile whose first byte
+   is at guest EA, its units of 32 bytes as PLACES has them (HOST-VKP-GET-GUEST-UNITS)"
+  (declare (type present p) (type u32 slot at row ea x x-end y y-end) (type (simple-array u16 (512)) places))
+  (host-vkp-get-guest-units ea at row places x x-end y y-end
+                            (vk-format-transform (aref (pr-target-format p) (- slot 1)) :color))
+  nil)
+
 (defun present-writeback-display (p slot bytes pitch mode finish-p)
   "defer (FINISH-P nil) or finish (FINISH-P t) display write-back for target SLOT -> byte extent, or 0"
   (declare (type present p) (type u32 slot bytes pitch) (type u8 mode))

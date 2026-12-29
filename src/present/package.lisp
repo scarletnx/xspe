@@ -15,7 +15,8 @@
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
     #:present-read-rect #:present-read-rect-enqueue #:present-read-rect-enqueue-active #:present-read-flush-wait
     #:present-read-depth-stencil-rect #:present-read-image-wait
-    #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-piece #:present-writeback-display
+    #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-piece #:present-writeback-units
+    #:present-writeback-display
     #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
     #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch
@@ -260,7 +261,8 @@
     #:host-vkp-image-handle #:host-vkp-image-format #:host-vkp-image-mutable #:host-vkp-image-gen #:host-vkp-image-use #:host-vkp-texture-copy #:host-vkp-texture-copy-aspect
     #:host-vkp-texture-copy-box #:host-vkp-tex-cpu-begin #:host-vkp-tex-cpu-end
     #:host-vkp-put-guest #:host-vkp-put-wmem #:host-vkp-zero #:host-vkp-put-guest-strided #:host-vkp-put-constants #:host-vkp-put-indices #:host-vkp-put-quad-indices
-    #:host-vkp-read-image #:host-vkp-read-image-aspect #:host-vkp-read-image-rect #:host-vkp-wait #:host-vkp-wait-last #:host-vkp-get-guest #:host-vkp-get-guest-rect #:host-vkp-defer-writeback #:host-vkp-get #:host-vkp-get-span #:host-vkp-hash-rgb
+    #:host-vkp-read-image #:host-vkp-read-image-aspect #:host-vkp-read-image-rect #:host-vkp-wait #:host-vkp-wait-last #:host-vkp-get-guest
+    #:host-vkp-get-guest-units #:host-vkp-get-guest-rect #:host-vkp-defer-writeback #:host-vkp-get #:host-vkp-get-span #:host-vkp-hash-rgb
     #:host-vkp-hash-later #:host-vkp-hashes #:host-vkp-hash-take #:host-vkp-bind-programs #:host-vkp-bind-gcn
     #:host-vkp-shade-debug #:host-vkp-flush #:host-vkp-bind-vertex-buffer
     #:host-vkp-query-begin #:host-vkp-query-end #:host-vkp-query-room #:host-vkp-query-clear #:host-vkp-query-read

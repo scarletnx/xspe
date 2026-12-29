@@ -7,6 +7,11 @@ pitch 1024 bank 2 factor 4: 6 places
 pitch 5120: 40960 units, each at a place of its own
 pitch 1280: 10240 units, each at a place of its own
 pitch 512: 4096 units, each at a place of its own
+pitch 5120: 8 rows of tiles by the table of units
+pitch 1280: 8 rows of tiles by the table of units
+pitch 512: 8 rows of tiles by the table of units
+pitch 256: 8 rows of tiles by the table of units
+pitch 3328: 8 rows of tiles by the table of units
 factors: 0 1 2 1 1 2 8 0 2 1 0 4 2 4 8 256
 regions: ok
 the widest pitch, and wider ones: ok

@@ -106,6 +106,14 @@
       (NV4097_SET_SCISSOR_HORIZONTAL ,(ash 16 16) ,(ash 1024 16))
       (NV4097_SET_CLEAR_RECT_HORIZONTAL ,(ash 16 16) ,(ash 1024 16))))
 
+  (defun narrow ()
+    `((NV4097_SET_CONTEXT_DMA_COLOR_A #xFEED0001)
+      (NV4097_SET_SURFACE_CLIP_HORIZONTAL ,(ash 82 16) ,(ash 48 16) #x108 1280 ,(+ #x200000 (* 1280 20) 192))
+      (NV4097_SET_VIEWPORT_HORIZONTAL ,(ash 82 16) ,(ash 48 16))
+      (NV4097_SET_SCISSOR_HORIZONTAL ,(ash 82 16) ,(ash 48 16))
+      (NV4097_SET_CLEAR_RECT_HORIZONTAL ,(ash 82 16) ,(ash 48 16))
+      (NV4097_SET_COLOR_CLEAR_VALUE #xFF010203) (NV4097_CLEAR_SURFACE #xF0)))
+
   (defparameter *copied*
     '((NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000 #xFEED0000)
       (NV0039_OFFSET_IN #x180000 #x1C0000 1280 1280 1280 128 #x101 0)))
@@ -196,13 +204,16 @@
       ,@(wide 0) (NV4097_SET_COLOR_MASK 1) ,@(quad #x20041) ,@(wide 9) ,@(quad #x20041)
       (NV4097_SET_COLOR_MASK #x01010101) ,@*notice*
       step-25
-      (:jump step-25))))
+      ;; 22: a surface in the middle of a tile region's rows, which ends within a unit of 32 bytes
+      ,@(narrow) ,@*notice*
+      step-26
+      (:jump step-26))))
 
 (define-words *stream* (rsx-assemble #x1000 *shared-source*))
 (define-words *fragment-programs* (shared-fp-words))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *shared-steps* (let ((labels (rsx-assemble-labels #x1000 *shared-source*)))
-                        (loop for k from 1 to 25
+                        (loop for k from 1 to 26
                               collect (cdr (assoc (format nil "STEP-~D" k) labels
                                                   :key #'symbol-name :test #'string=)))))
 
@@ -291,6 +302,23 @@
           (setq right (+ right 1)))))
     (host-write-string label) (host-write-string ": ") (host-write-udec right) (host-write-string " of ")
     (host-write-udec (* 16 +wide-rows+)) (host-newline))
+  nil)
+
+(defun say-narrow (base k)
+  "how many words of the 82 x 48 texels from (48, 20) on in the picture at BASE are cleared, and picture K's of the rest"
+  (declare (type (unsigned-byte 32) base k))
+  (let ((in 0) (out 0))
+    (declare (type (unsigned-byte 32) in out))
+    (dotimes (y +h+)
+      (dotimes (x +w+)
+        (let ((word (mem-read 32 (place base x y))))
+          (declare (type (unsigned-byte 32) word))
+          (if (and (>= x 48) (< x 130) (>= y 20) (< y 68))
+              (when (= word #xFF010203) (setq in (+ in 1)))
+              (when (= word (texel k x y)) (setq out (+ out 1)))))))
+    (host-write-string "a surface within the rows of a tile region: ") (host-write-udec in) (host-write-string " of ")
+    (host-write-udec (* 82 48)) (host-write-string ", around it ") (host-write-udec out) (host-write-string " of ")
+    (host-write-udec (- (* +w+ +h+) (* 82 48))) (host-newline))
   nil)
 
 (define-entry main "main" ()
@@ -402,6 +430,9 @@
     (shared-run 25)
     (say-wide "the first drawn over again" 0 #xFF0102CC)
     (say-wide "and the last" (- +wide-count+ 1) #xFF0102CC)
+    (put-picture tiled 2)
+    (shared-run 26)
+    (say-narrow tiled 2)
     (host-write-string "put out ") (host-write-udec (if (> (pr-target-evicted *present*) 0) 1 0))
     (host-write-string ", of them lost ") (host-write-udec (pr-target-lost *present*))
     (host-write-string ", begun from memory ") (host-write-udec *rsx-begun*) (host-newline)
