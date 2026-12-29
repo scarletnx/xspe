@@ -154,8 +154,8 @@ includes `tests/isa/<isa>/tests.cmake` for every ISA in `XSPE_ISAS`.
 A `files.cmake` can select a variant before it appends its files (see
 [Model variants](#model-variants) and `src/isa/ppc/files.cmake`). Choices that
 belong to a role are made only in that role. `src/isa/x86/files.cmake`
-validates `XSPE_COST_CPU` only when `XSPE_HOST` is `x86`; otherwise it loads its
-default model (for its tests).
+validates `XSPE_COST_CPU` only when `XSPE_HOST` is `x86`; otherwise it loads
+`x86v4`, the model that the tests pin.
 
 ### Where else to mention it
 

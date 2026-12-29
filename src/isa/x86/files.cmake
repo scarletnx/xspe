@@ -130,12 +130,14 @@ endif()
 # XSPE_COST_CPU: the x86-64 cost model the build loads (cost/<model>.lisp,
 # docs/cost.md) when x86 is the build's CPU host, or generic (core's
 # generic-cpu, src/core/cost/generic.lisp, which core always loads: no file
-# here); loaded for its tests only (another host), x86 takes its default model
+# here). On another host the key is that host's, and x86 takes the model that
+# the tests pin (tests/CMakeLists.txt), so that a golden is the same wherever
+# it is made
 file(GLOB xspe_cpu_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/cost ${CMAKE_CURRENT_LIST_DIR}/cost/*.lisp)
 list(REMOVE_ITEM xspe_cpu_models xclass.lisp)
 list(TRANSFORM xspe_cpu_models REPLACE "\\.lisp$" "")
 list(APPEND xspe_cpu_models generic)
-set(xspe_x86_cost znver4)
+set(xspe_x86_cost x86v4)
 # without x86 as the CPU host: every feature (no code runs on it)
 set(xspe_x86_hostcpu ${CMAKE_CURRENT_LIST_DIR}/hostall.lisp)
 if(XSPE_HOST STREQUAL "x86")

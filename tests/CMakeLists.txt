@@ -1063,6 +1063,9 @@ set_tests_properties(core_cputopo_probe PROPERTIES TIMEOUT 60)
 # the A64 host's model from cmake/hostcpu.cmake: its package, features and C defines, with no x86 cost model
 add_test(NAME cmake_hostcpu_a64 COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/hostcpu.cmake)
+# x86-64's cost model in a build for another host: the one this file pins for the goldens (src/isa/x86/files.cmake)
+add_test(NAME cmake_x86_cost_off_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DPIN=${XSPE_COST_CPU}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/x86offhost -P ${xspe_tests}/core/x86offhost.cmake)
 # unknown XSPE_HOSTISA_DEVICE values are refused; known overrides (e.g. android + tensor-g4) are loaded (cmake/hostisa.cmake)
 add_test(NAME cmake_hostisa_device COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostisadev -P ${xspe_tests}/core/hostisa_device.cmake)
