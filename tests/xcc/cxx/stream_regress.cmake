@@ -3959,5 +3959,74 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch25 expected exit 42, got ${st}")
         endif()
+
+        # 42. Batch 26: pack-expanded constructor mem-initializers (Qt6 UintDataStorage pattern, 0, 1 and 3 bases),
+        #     in-class conversion operator weak/inline linkage across TUs, and exported variadic C function thunk
+        file(WRITE "${OUT}/cxx_batch26_c.c" [=[
+#include <stdarg.h>
+int b26_var_sum(int n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    int s = 0;
+    for (int i = 0; i < n; i++) s += va_arg(ap, int);
+    va_end(ap);
+    return s;
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch26_h.hpp" [=[
+struct B26Box {
+    int v;
+    operator int() const { return v; }
+};
+]=])
+        file(WRITE "${OUT}/cxx_batch26_tu2.cpp" [=[
+#include "cxx_batch26_h.hpp"
+int b26_from_tu2(B26Box b) { return (int)b; }
+]=])
+        file(WRITE "${OUT}/cxx_batch26.cpp" [=[
+#include "cxx_batch26_h.hpp"
+extern "C" int b26_var_sum(int n, ...);
+int b26_from_tu2(B26Box b);
+
+template<int... Ns> struct B26Seq {};
+template<int Idx, typename T> struct B26Entry {
+    T val;
+    constexpr B26Entry(T &&v) : val(static_cast<T &&>(v)) {}
+};
+template<typename Seq, typename... Ts> struct B26Storage;
+template<int... Idx, typename... Ts> struct B26Storage<B26Seq<Idx...>, Ts...>
+    : B26Entry<Idx, Ts>...
+{
+    constexpr B26Storage(Ts &&... args)
+        : B26Entry<Idx, Ts>(static_cast<Ts &&>(args))...
+    {}
+    constexpr int sum() const {
+        int acc = 0;
+        int dummy[] = { 0, (acc += (int)static_cast<const B26Entry<Idx, Ts> &>(*this).val, 0)... };
+        (void)dummy;
+        return acc;
+    }
+};
+int main() {
+    B26Storage<B26Seq<>> empty;
+    B26Storage<B26Seq<0>, int> one(5);
+    B26Storage<B26Seq<0, 1, 2>, int, short, long> three(2, (short)3, 4L);
+    B26Box bx{6};
+    // 0 + 5 + (2+3+4) + 6 + (int)bx(=6) + b26_var_sum(4, 1, 2, 5, 8)(=16) = 42
+    return empty.sum() + one.sum() + three.sum() + b26_from_tu2(bx) + (int)bx + b26_var_sum(4, 1, 2, 5, 8);
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" --tu-obj -c -o "${OUT}/cxx_batch26_c.o"
+                        "${OUT}/cxx_batch26_c.c" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch26_tu2.o"
+                        "${OUT}/cxx_batch26_tu2.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch26.o"
+                        "${OUT}/cxx_batch26.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch26.o" "${OUT}/cxx_batch26_tu2.o" "${OUT}/cxx_batch26_c.o"
+                        -o "${OUT}/cxx_batch26" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch26" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch26 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
