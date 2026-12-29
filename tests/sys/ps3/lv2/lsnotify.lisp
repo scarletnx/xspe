@@ -75,6 +75,29 @@
                (= *spu-line-watching* 0))
     (error "lost a store before sleep")))
 
+;; A sleep that no store ended is counted as late, one that a store ended is not, nor one that ends with the
+;; reservation still there.
+(spu-reset)
+(let* ((slot (spu-alloc spu-owner-thread 0)) (cpu (spu-cpu slot)) (line #x400000))
+  (setf (aref *spu-state* slot) spu-running
+        (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-lr+)
+  (flet ((counts (store)
+           (setf (isa.spu:spu-status cpu) isa.spu:+spu-waiting+
+                 (isa.spu:spu-wait-ch cpu) 0
+                 (isa.spu:spu-event-stat cpu) 0)
+           (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
+           (when (spu-line-watch slot) (error "the line changed before the sleep"))
+           (funcall store)
+           (spu-runnable-p slot)                      ; its thread's look after the sleep
+           (spu-line-begin slot)
+           (list *spu-line-wakes* *spu-line-late* *spu-line-watching*)))
+    (let ((got (list (counts (lambda () nil))
+                     (counts (lambda () (mem-write 32 line 1)))
+                     (counts (lambda () (core::line-committed line) (line-stored line)))
+                     (counts (lambda () (mem-write 32 line 2))))))
+      (unless (equal got '((0 0 0) (0 1 0) (1 1 0) (1 2 0)))
+        (error "late sleeps counted wrong: ~S" got)))))
+
 ;; A late wake for an old reservation cannot break a new GETLLAR
 ;; of the same line. A later PUTLLUC must break the other reservation.
 (spu-reset)

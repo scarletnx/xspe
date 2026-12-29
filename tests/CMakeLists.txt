@@ -2826,6 +2826,14 @@ add_test(NAME lower_lr_wake
         -DNAME=lr_wake -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_lr_wake.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_lr_wake PROPERTIES LABELS golden TIMEOUT 300)
+# the same at another SPU's put, which takes no stripe (bytes-stored): one store a sleep, and no clock looks again
+add_test(NAME lower_put_wake
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_put_wake.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/lrwake.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/putwake.lisp"
+        -DNAME=put_wake -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_put_wake.out ${xspe_golden_args}
+        ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+set_tests_properties(lower_put_wake PROPERTIES LABELS golden TIMEOUT 120)
 # cellAudio on host threads: late, the server runs at once the periods whose block is written, the others half a period apart
 add_test(NAME lower_audio_host
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_audio_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

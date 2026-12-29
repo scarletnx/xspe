@@ -295,7 +295,7 @@
 (defun os-unit-begin (u)
   (declare (type (unsigned-byte 32) u))
   (if (< u spu-max)
-      (progn (spu-line-unwatch u) (spu-slot-before u))
+      (progn (spu-line-begin u) (spu-slot-before u))
       (build-case
         (:threads-host (rsx-units-os-unit-begin u))
         (t nil))))
