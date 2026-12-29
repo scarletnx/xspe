@@ -4,5 +4,11 @@ ok bpmp irq: LIC COP IRQ wakes FLOW halt and vectors via EVP
 ok bpmp irq: handler instruction executes R3=99
 ok bpmp irq: FIR_CLR drops arm-irq-line
 ok bpmp step: zero unmapped accesses
+bpmp: the stack below IRAM at 40010004 after 1 instructions
+bpmp: sp set at 40010000 to 40000000 cpsr 000000D3
+bpmp: the last device accesses:
+bpmp: the stack's code addresses, from its top:
+bpmp: a jump from 40010008 to 00000000 after 2 instructions
+ok bpmp reports: SP set, then below IRAM by 4 bytes, then a jump to 0
 nx_bpmp_step: all passed
 [exit 0]

@@ -48,7 +48,9 @@
 
 (defun mark (n pa)
   (let ((c (aref *ccplex* n)))
-    (setf (a64-excl-on c) 1 (a64-excl-addr c) pa (a64-event c) 0)))
+    (setf (a64-mpidr c) (logior #x80000000 n))          ; as CCPLEX-START gives it
+    (a64-excl-set c)
+    (setf (a64-excl-addr c) pa (a64-event c) 0)))
 
 (defun excl-event (n)
   (let ((c (aref *ccplex* n)))
@@ -68,6 +70,18 @@
   (setq *soc-cpu* 0)
   (check "a core's own store: its mark kept, no event" (excl-event 1) '(1 0))
   (check "the store reached memory" (soc-read32 #x7C010100) 7)
+  (loop for n below 4 do (a64-excl-clear (aref *ccplex* n)))
+  (mark 2 #x7C010108)
+  (check "a core's mark is seen by a store of each other core, of each size, and not by its own"
+         (loop for cpu below 4
+               collect (loop for store in (list (lambda () (a64-bus-write8 #x7C01013F 0 1)) (lambda () (a64-bus-write16 #x7C010100 0 1))
+                                                (lambda () (a64-bus-write32 #x7C010104 0 1)) (lambda () (a64-bus-write64 #x7C010138 0 1)))
+                             collect (progn (mark 2 #x7C010108)
+                                            (setq *soc-cpu* cpu)
+                                            (funcall store)
+                                            (setq *soc-cpu* 0)
+                                            (a64-excl-on (aref *ccplex* 2)))))
+         '((0 0 0 0) (0 0 0 0) (1 1 1 1) (0 0 0 0)))
   (dotimes (n 4) (setf (a64-event (aref *ccplex* n)) 0))
   (a64-send-event (aref *ccplex* 2))
   (check "SEV: every core's event register"

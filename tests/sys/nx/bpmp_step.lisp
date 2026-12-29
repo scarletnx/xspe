@@ -76,6 +76,27 @@
   (check "bpmp irq: FIR_CLR drops arm-irq-line" (arm-irq-line *bpmp*) 0)
   (check "bpmp step: zero unmapped accesses" *soc-unmapped* 0))
 
+(defun run-bpmp-report-tests ()
+  "the reports of a payload gone wrong and what they keep, with --log 0 too: a wait loop's proof asks it"
+  (setf (fdefinition 'sys.nx.bpmp::bpmp-say-regs) (lambda () nil)
+        (fdefinition 'sys.nx.bpmp::bpmp-say-words) (lambda (pc) pc nil)
+        (fdefinition 'soc-say-accesses) (lambda () nil))
+  (setq *fmt-verbose* 0)
+  (soc-reset)
+  (bpmp-reset +iram-entry+)
+  (arm-write-cpsr *bpmp* #xD3)
+  (setf (aref (arm-r *bpmp*) 13) 0)
+  (setq sys.nx.bpmp::*bpmp-spset-n* 0 sys.nx.bpmp::*bpmp-sp-said* 0 sys.nx.bpmp::*bpmp-wild-said* 0)
+  (w32 (+ +iram-entry+ 0) #xE3A0D101)                   ; MOV SP, #0x40000000: IRAM's start
+  (w32 (+ +iram-entry+ 4) #xE24DD004)                   ; SUB SP, SP, #4: below it
+  (w32 (+ +iram-entry+ 8) #xE3A0F000)                   ; MOV PC, #0: no boot ROM is there
+  (check "bpmp reports: SP set, then below IRAM by 4 bytes, then a jump to 0"
+         (loop repeat 3
+               collect (progn (bpmp-step-one 0)
+                              (list sys.nx.bpmp::*bpmp-spset-n* sys.nx.bpmp::*bpmp-sp-said* sys.nx.bpmp::*bpmp-wild-said*)))
+         '((1 0 0) (1 1 0) (1 1 1))))
+
 (run-bpmp-step-tests)
+(run-bpmp-report-tests)
 (host-write-string "nx_bpmp_step: all passed")
 (host-newline)

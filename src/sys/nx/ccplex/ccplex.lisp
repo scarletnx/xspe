@@ -121,7 +121,7 @@
             (setq *soc-ns* 0)
             r)))
 
-(defun ccplex-snoop (pa)
+(defun ccplex-snoop-others (pa)
   "a store of the current core at PA: the other cores' exclusives on its granule cleared, their events set"
   (declare (type u64 pa))
   (let ((g (logand pa #xFFFFFFFFFFC0)))
@@ -132,6 +132,12 @@
           (setf (a64-event c) 1)
           (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))))))
   nil)
+
+(defmacro ccplex-snoop (pa)
+  "CCPLEX-SNOOP-OTHERS where another core has an exclusive at all: *A64-EXCL-MASK* has a bit for each that does, core
+   N's at N (A64-CORE-SLOT of its MPIDR, CCPLEX-START)"
+  `(unless (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 *soc-cpu*)))) 0)
+     (ccplex-snoop-others ,pa)))
 
 (defmacro ccplex-say-device (pa v w digits)
   "CCPLEX-DEVICE-LINE with --log 3 alone, so that an access costs one test without it"
@@ -473,16 +479,28 @@
            " t " (hex (ccplex-user-word c (+ tls 8)) 8) (hex (ccplex-user-word c (+ tls 12)) 8))))
   nil)
 
-(defun ccplex-note-entry (n c el)
-  "core N (C) just went up from EL to a higher level: an SVC from EL0 counted (and said with --log 2),
-   an SMC said with --log 2. An entry to EL1 is synchronous when the core is at VBAR_EL1 + 400h (from a
+(defun ccplex-el1-sync-p (c el)
+  "core C, which was at EL, has just taken a synchronous exception from EL0 to EL1: it is at VBAR_EL1 + 400h (from a
    lower level in AArch64); an interrupt leaves ESR_EL1 as it was, so ESR alone does not tell"
+  (declare (type a64 c) (type u32 el))
+  (and (= el 0) (= (a64-el c) 1)
+       (= (logand (wrap 64 (- (a64-pc c) (aref (a64-sr c) +sr-vbar-el1+))) #xFFFFFFFFFFFFFF80) #x400)))
+
+(defun ccplex-count-svc (c el)
+  "core C, which was at EL, has changed its level: an SVC from EL0 is counted"
+  (declare (type a64 c) (type u32 el))
+  (when (and (ccplex-el1-sync-p c el) (= (ash (aref (a64-sr c) +sr-esr-el1+) -26) #x15))
+    (let ((imm (logand (aref (a64-sr c) +sr-esr-el1+) #xFF)))
+      (setf (aref *ccplex-svcs* imm) (+ (aref *ccplex-svcs* imm) 1))))
+  nil)
+
+(defun ccplex-note-entry (n c el)
+  "--log 2: core N (C) just went up from EL to a higher level: an SVC from EL0, another exception from there, an SMC said"
   (declare (type u32 n el) (type a64 c))
   (let* ((now (a64-el c))
-         (sync (= (logand (wrap 64 (- (a64-pc c) (aref (a64-sr c) +sr-vbar-el1+))) #xFFFFFFFFFFFFFF80) #x400)))
-    (cond ((and (= el 0) (= now 1) sync (= (ash (aref (a64-sr c) +sr-esr-el1+) -26) #x15))
+         (sync (ccplex-el1-sync-p c el)))
+    (cond ((and sync (= (ash (aref (a64-sr c) +sr-esr-el1+) -26) #x15))
            (let ((imm (logand (aref (a64-sr c) +sr-esr-el1+) #xFF)))
-             (setf (aref *ccplex-svcs* imm) (+ (aref *ccplex-svcs* imm) 1))
              (when (and (= imm #x21) (>= *fmt-verbose* 2)) (ccplex-say-ipc n c) (ccplex-wait-reply c))
              (when (>= *fmt-verbose* 3) (ccplex-note-svc c imm))
              (say 2 "nx ccplex: core " (udec n) " asid " (hex (ldb (byte 16 48) (aref (a64-sr c) +sr-ttbr0-el1+)) 4)
@@ -501,7 +519,7 @@
                  (say 2 "nx ccplex: CreateProcess name " (hex (ccplex-user-word c p) 8) (hex (ccplex-user-word c (+ p 4)) 8)
                       (hex (ccplex-user-word c (+ p 8)) 8) " (little-endian words) program "
                       (hex (ccplex-user-word c (+ p #x14)) 8) (hex (ccplex-user-word c (+ p #x10)) 8))))))
-          ((and (= el 0) (= now 1) sync (/= (ash (aref (a64-sr c) +sr-esr-el1+) -26) #x15))
+          ((and sync (/= (ash (aref (a64-sr c) +sr-esr-el1+) -26) #x15))
            ;; a synchronous exception from EL0 that is no SVC: an abort, say;
            ;; Atmosphère's aborts store to a magic address with the Result in x0 ([AMS] diag_assertion_impl.cpp)
            (say 2 "nx ccplex: core " (udec n) " asid " (hex (ldb (byte 16 48) (aref (a64-sr c) +sr-ttbr0-el1+)) 4)
@@ -608,9 +626,11 @@
       (unless (= *ccplex-watch-said* *a64-watch-n*)
         (ccplex-say-watch n c))
       (unless (= (a64-el c) el)
-        (when (> (a64-el c) el) (ccplex-note-entry n c el))
-        (when (and (= (a64-el c) 0) (>= *fmt-verbose* 2))
-          (ccplex-note-return n c)))
+        (ccplex-count-svc c el)
+        ;; what is said reads the core's memory: not without --log 2
+        (when (>= *fmt-verbose* 2)
+          (when (> (a64-el c) el) (ccplex-note-entry n c el))
+          (when (= (a64-el c) 0) (ccplex-note-return n c))))
       (unless (and (< ran most) (= (a64-wait c) 0) (= (a64-exc c) 0)
                    (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)
                    (= (gic-irq-out *gic*) irqout) (= (gic-fiq-out *gic*) fiqout))
