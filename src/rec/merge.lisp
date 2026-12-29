@@ -290,10 +290,12 @@
     (cond ((or (atom m) (atom x)) (equal m x))
           ((and (member (car x) '(let let*)) (eq (car m) (car x)) (listp (cadr x)))
            (multiple-value-bind (mb mt mbody) (let-parts m)
-             (declare (ignore mt))
              (multiple-value-bind (xb xt xbody) (let-parts x)
-               (declare (ignore xt))
-               (and (every (lambda (b) (if (assoc (first b) xb :test #'eq) t (eql (second b) 0))) mb)
+               (and (every (lambda (xt)
+                             (every (lambda (v) (some (lambda (mt) (and (equal (first mt) (first xt)) (member v (rest mt) :test #'eq))) mt))
+                                    (rest xt)))
+                           xt)
+                    (every (lambda (b) (if (assoc (first b) xb :test #'eq) t (eql (second b) 0))) mb)
                     (let ((own (remove-if-not (lambda (b) (assoc (first b) xb :test #'eq)) mb)))
                       (and (= (length own) (length xb))
                            (every (lambda (b) (let ((o (assoc (first b) own :test #'eq))) (and o (merged-same-p (second o) (second b)))))
@@ -368,6 +370,14 @@
             (setq mask (logior mask (ash (1- (ash 1 (third f))) (fifth f)))
                   mode (logior mode (ash (logxor (fifth g) (fourth f)) (fifth f)))))))))
 
+  (defun variants-in-one-mode-p (isa a b)
+    "may a block of one mode take both A and B, variants of an instruction of ISA? Where no key holds the mode, any may"
+    (or (not *rec-mode-p*)
+        (let ((fields (rec-mode-fields isa)))
+          (multiple-value-bind (mask-a mode-a) (variant-mode fields a)
+            (multiple-value-bind (mask-b mode-b) (variant-mode fields b)
+              (= 0 (logand mask-a mask-b (logxor mode-a mode-b))))))))
+
   (defun lowest-bit (mask)
     "the place of MASK's lowest bit, 0 for none"
     (or (loop for i below (integer-length mask) when (logbitp i mask) return i) 0))
@@ -387,7 +397,12 @@
       (loop for v in variants for clause in clauses
             do (multiple-value-bind (mask mode) (variant-mode fields v)
                  (let* ((key (list mask (variant-traps-p v) (remove-if (lambda (g) (mode-seed fields g)) (second v))))
-                        (g (find-if (lambda (g) (and (equal (car g) key) (not (assoc mode (cdr g))))) groups)))
+                        ;; no clause goes before one that was ahead of it and that a block of its mode may take
+                        (g (loop for (g . later) on groups
+                                 when (and (equal (car g) key) (not (assoc mode (cdr g)))
+                                           (loop for (k . codes) in later
+                                                 never (some (lambda (c) (= 0 (logand mask (first k) (logxor mode (car c))))) codes)))
+                                   return g)))
                    (cond ((and g (/= mask 0)) (nconc g (list (cons mode clause))))
                          (t (setq groups (append groups (list (list key (cons mode clause))))))))))
       (dolist (g groups (nreverse out))

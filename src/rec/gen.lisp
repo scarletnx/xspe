@@ -3973,7 +3973,8 @@
              ,@(mode-clauses (insn-isa insn) fit (loop for tail on fit
                      for v = (car tail)
                      for fallback = (and (variant-traps-p v)
-                                         (find-if-not #'variant-traps-p (cdr tail)))
+                                         (find-if (lambda (e) (and (not (variant-traps-p e)) (variants-in-one-mode-p (insn-isa insn) v e)))
+                                                  (cdr tail)))
                      collect (multiple-value-bind (emit count vars) (gen-variant (third v) (and fallback t))
                                (let* ((seeds (variant-seed-tests (insn-isa insn) v))
                                       (contract (some #'isel::contract-guard-p (second v)))

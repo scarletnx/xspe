@@ -31,12 +31,28 @@
         for stale = (mapcar (lambda (e) (cons (symbol-name (car e)) (cdr e))) (core:float-mode-stale-at-fault isa mode))
         unless (equal stale expect)
           do (error "stale at a fault in an ~A build: ~S" mode stale))
+  ;; a declaration that names a register twice, or bits that it has not, is refused
+  (loop for (fault slots) in '((nil ((isel::fpscr (rn 0 2) (enables 3 5)) (isel::vscr (nj 16 1)))) (nil ((isel::fpscr t)))
+                               (isel::fpscr ((isel::fpscr (rn 0 2)) (isel::vscr t) (isel::fpscr (ni 2 1))))
+                               ((isel::fpscr (rn 31 2)) ((isel::fpscr (rn 31 2)))) ((isel::vscr (nj 16 0)) ((isel::vscr (nj 16 0)))))
+        unless (equal fault (core::float-mode-fault isa slots))
+          do (error "~S: ~S and not ~S" slots (core::float-mode-fault isa slots) fault))
   (flet ((writers (fields) (sort (loop for i in (isa-insn-list isa) when (rec-mode-writer-p i fields) collect (symbol-name (insn-name i)))
                                  #'string<)))
     (unless (equal (rec-mode-runs isa) '((isel::fpscr 0 8) (isel::vscr 16 1)))
       (error "the runs of the PPU's mode: ~S" (rec-mode-runs isa)))
     (unless (equal (writers (rec-mode-runs isa)) '("MCRFS" "MTFSB0" "MTFSB1" "MTFSF" "MTFSFI" "MTVSCR"))
       (error "what writes the PPU's mode: ~S" (writers (rec-mode-runs isa)))))
+  ;; the forms that leave a register's field as it is, and those that only look so
+  (let ((r '(:slot isel::fpscr)))
+    (loop for (kept x) in `((t ,r) (t (wrap 8 ,r)) (nil (wrap 4 ,r))
+                            (t (logior ,r 256)) (t (logior 256 512 ,r)) (nil (logior ,r 256 1)) (nil (logior ,r other 0))
+                            (t (logand ,r 255)) (t (logand 511 ,r -257)) (nil (logand ,r 127)) (nil (logand ,r other -1))
+                            (t (dpb v (byte 1 8) ,r)) (nil (dpb v (byte 2 7) ,r)) (nil (dpb v place ,r))
+                            (t (if c ,r (logior ,r 256))) (nil (if c ,r 0)) (nil (:slot isel::vscr))
+                            (t (let* ((a ,r) (b (logior a 256))) b)) (nil (let* ((a ,r) (b (logior a c))) b)))
+          unless (eq kept (and (rec-field-kept-p x '(isel::fpscr 0 8)) t))
+            do (error "~S ~:[leaves~;does not leave~] FPSCR's low 8 bits as they are" x kept)))
   ;; the flag beside the vectors' mode is raised by many of them, and is no mode
   (let ((sat (loop for i in (isa-insn-list isa) when (rec-mode-writer-p i '((isel::vscr 0 1))) count t)))
     (unless (> sat 10) (error "~D instructions write VSCR's SAT" sat)))
@@ -145,6 +161,7 @@
 
 ;; what is merged is checked: a variable that stood for two is no merged code of theirs
 (unless (merged-same-p '(let ((a 0) (b 0)) (f a b)) '(let ((b 0) (a 0)) (f a b))) (error "the order of two bindings counts"))
+(when (merged-same-p '(let ((a 0)) (declare (type u32 a)) (f a)) '(let ((a 0)) (declare (type u8 a)) (f a))) (error "a variable's other type is not seen"))
 (when (merged-same-p '(let ((a 0)) (f a a)) '(let ((a 0) (b 0)) (f a b))) (error "a lost variable is not seen"))
 ;; the clauses of an instruction's variants, one for each of some modes, as a COND: the one of the block's mode runs, none
 ;; where there is none, where the enables that it asks for differ, or past 32 bits, whose key has no room for a mode
@@ -164,6 +181,14 @@
                          (unless (and (equal (reverse *log*) expect) (eq (and v t) (and expect t)))
                            (error "variants ~S~:[~; without the enables~], mode ~D + ~D, at #x~X: ~S, not ~S" all also k on pc (reverse *log*) expect)))
                        (setq ran (+ ran 1)))))))
+      ;; a clause for every mode between two of one mode each: the second of these stays behind it
+      (let* ((all (list (variant 0 nil) (list nil (list '(= 0 0)) nil) (variant 1 nil)))
+             (clauses (mode-clauses isa all (mapcar #'clause '(0 9 1)))))
+        (loop for (k expect) in '((0 0) (1 9) (2 9))
+              do (let ((*rec-blk-key-hi* (ash (ash k at) 32)) (*rec-insn-pc* 0))
+                   (setq *log* nil)
+                   (eval (cons 'cond clauses))
+                   (unless (equal (first *log*) `(round ,expect)) (error "mode ~D's first clause is ~D: ~S" k expect *log*)))))
       ;; what the key holds is tested by no code, what it does not is
       (let ((left (variant-seed-tests isa (variant 1 (list enables '(core::seed isel::msr 13 1 1))))))
         (unless (equal left '((core::seed isel::msr 13 1 1))) (error "seeds that the code tests: ~S" left)))
