@@ -157,7 +157,7 @@
                                       :failed (lambda (name why) (list name :refused why)))))))
   (defvar *spu-unit-plain* nil "the instructions of plans alone that have an emitter"))
 
-(defmacro define-spu-unit-plans (&aux (isa *spu-guest*))
+(defmacro define-spu-unit-plans (&aux (isa *spu-guest*) (*rec-gen-step* '(rec-caller-step insn)))
   "an emitter for each instruction of ISA that is no branch, has a plan that fits, and writes something or by its
    description nothing at all (VNOP): what only calls a function of the machine is the caller's"
   (let ((out nil))
@@ -173,7 +173,7 @@
     `(progn ,@(reverse out))))
 (define-spu-unit-plans)
 
-(defmacro define-spu-unit-branches (&aux (isa *spu-guest*))
+(defmacro define-spu-unit-branches (&aux (isa *spu-guest*) (*rec-gen-step* '(rec-caller-step insn)))
   "the branches of ISA, whose plans have a goal: (spu-unit-branch insn emit), their emitter, which leaves the condition or
    a register's target in a register that is kept over the delay slot; (spu-unit-branch-kind insn), 0 no branch, 1 always
    to (spu-unit-branch-target insn), 2 on the condition, 3 to where the register says; (spu-unit-links-p insn), does it
@@ -241,7 +241,8 @@
 
 ;; device register accesses derived from DEFDEVREG (core/devreg.lisp) and lowered through gen.lisp's host-neutral cover & (:trap) side exits
 (defmacro define-spu-unit-registers ()
-  `(define-unit-registers spu-unit ,*spu-guest* *spu-unit-reg-writes* :spu :plain-var *spu-unit-plain* :prove ,*spu-unit-prove*))
+  `(define-unit-registers spu-unit ,*spu-guest* *spu-unit-reg-writes* :spu :plain-var *spu-unit-plain* :prove ,*spu-unit-prove*
+     :step (rec-caller-step insn)))
 (define-spu-unit-registers)
 
 (defmacro define-spu-unit-native (&aux (isa *spu-guest*))

@@ -675,7 +675,7 @@
         (unless (= *rec-br-kept* 1)
           (fail-hex label "*rec-br-kept* after br-keep" *rec-br-kept* 1))
         ;; Queue a deferred cold trap stub as a delay-slot trapping op would, then clobber r3 (+ppc-a0+)
-        (rec-trap-queue *rec-pos* 0 0 0 0 0)
+        (rec-trap-queue *rec-pos* 0 0 0 0 0 0)
         (unless (= *rec-br-kept* 0)
           (fail-hex label "*rec-br-kept* after rec-trap-queue" *rec-br-kept* 0))
         (setq *rec-tcold-n* 0)

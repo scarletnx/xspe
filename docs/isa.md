@@ -758,7 +758,7 @@ implement for `block.lisp` and the pair glue:
 |---|---|
 | `(rec-emit-prologue)` → entry offset | start a block in `*rec-code*`: the exit sequence first (early exits jump back to it), then the entry: save the callee-saved registers the block uses, move the state pointer and the guest memory base into their roles, load the hot guest registers |
 | `(rec-emit-end pc n)` | store written aliases, `pc = npc = PC`, return N in the C ABI's return register |
-| `(rec-emit-fallback pc i insn)` | make the state exact, call the guest's step entry `(rec-step-address insn)` with (state, word) through the C ABI, leave the block with `i + 1` if it returns true, else reload the aliases |
+| `(rec-emit-fallback pc i insn step)` | make the state exact, call STEP, the guest's own step entry for the word (its `rec-step-address`; no default, a machine has more than one CPU), with (state, word) through the C ABI, leave the block with `i + 1` if it returns true, else reload the aliases |
 | `(rec-begin-insn)`, `(rec-temp)`, `(rec-gpr-in g)`, `(rec-const-in v)`, `(rec-dest want rwin o1 o2)`, `(rec-gpr-out g r)` | register placement used by the generated emitters (rec.md, "From plan to emitter"); `rec-dest` handles two-address forms, which a three-address host such as RV64 or AArch64 doesn't need |
 | `(rec-count g)`, `(rec-need-temps n)`, `(rec-choose-hot)` | the first pass: guest register uses, hot aliases |
 | `(define-<guest>-emitters)` via `gen-emitter` | `(rec-native/NAME insn emit)` from each plan: post-order over the plan, each node an encoder call |

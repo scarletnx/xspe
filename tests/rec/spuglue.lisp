@@ -78,4 +78,5 @@
     (declare (type u32 insn) (ignore insn))
     (entry-address spu-glue-step))
 
-  (define-rec-emitters :spu :isa spu :prefix rec :decode spu-decode :plans *tilings*))
+  (define-rec-emitters :spu :isa spu :prefix rec :decode spu-decode :plans *tilings*
+    :step (rec-step-address insn)))

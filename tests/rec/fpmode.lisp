@@ -65,6 +65,19 @@
                              (fp-op 'isa.x86::subps.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
                  nil))
+     ;; dfa, dfs: reset-mode float add behind a seed, one test (dfa) and two of different dwords (dfs)
+     (list 'isa.spu::dfa
+           (list 1 '((seed isa.spu::fpscr 104 2 0) (host-mode :reset))
+                 (list (cons '(:gpr isa.spu::rt)
+                             (fp-op 'isa.x86::addps.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
+                 nil))
+     (list 'isa.spu::dfs
+           (list 1 '((seed isa.spu::fpscr 104 2 0) (seed isa.spu::fpscr 8 2 0) (host-mode :reset))
+                 (list (cons '(:gpr isa.spu::rt)
+                             (fp-op 'isa.x86::addps.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
+                 nil))
      ;; fi: unknown host-mode guard falls through cleanly to second (host-mode :any) variant
      (list 'isa.spu::fi
            (list 1 '((host-mode :nonexistent-mode))
@@ -85,13 +98,14 @@
 
 ;;; ---- C-side MXCSR verification probe and interpreter fallback ----------------------------------
 
-(declaim (type u32 *c-one* *c-eps* *c-sub1* *c-sub2* *interp-calls* *interp-saw-reset* *fails*))
+(declaim (type u32 *c-one* *c-eps* *c-sub1* *c-sub2* *interp-calls* *interp-saw-reset* *other-calls* *fails*))
 (defparameter *c-one* #x3F800000)
 (defparameter *c-eps* #x33C00000)   ; 0.75 * ulp(1.0): RNE -> #x3F800001, RTZ -> #x3F800000
 (defparameter *c-sub1* #x00400000)  ; subnormal: normal add -> #x00600000, FTZ/DAZ -> 0
 (defparameter *c-sub2* #x00200000)
 (defparameter *interp-calls* 0)
 (defparameter *interp-saw-reset* 0)
+(defparameter *other-calls* 0 "calls of the machine's first CPU's step, which is not this guest's")
 (defparameter *fails* 0)
 
 (defun fp-check (ok label)
@@ -119,11 +133,21 @@
     (setf (aref (spu-gpr cpu) rt) #xDEADBEEFCAFEBABE1122334455667788))
   0)
 
+(define-entry fp-other-step "fp_other_step" (cpu insn)
+  (declare (type spu cpu) (type u32 insn) (ignore cpu insn))
+  (setq *other-calls* (+ *other-calls* 1))
+  0)
+
 (defun rec-step-address (insn)
+  "the machine's first CPU's step: another guest's than the one whose blocks these are"
+  (declare (type u32 insn) (ignore insn))
+  (entry-address fp-other-step))
+
+(defun fp-step-address (insn)
   (declare (type u32 insn) (ignore insn))
   (entry-address fp-test-step))
 
-(define-rec-emitters :spu :isa spu :prefix rec :decode spu-decode :plans *fp-plans*)
+(define-rec-emitters :spu :isa spu :prefix rec :decode spu-decode :plans *fp-plans* :step (fp-step-address insn))
 
 ;;; ---- Helpers: byte scanner, block compiler, native runner --------------------------------------
 
@@ -200,6 +224,8 @@
 (defconstant +op-fs+     #x2C5)
 (defconstant +op-fm+     #x2C6)
 (defconstant +op-fi+     #x3D4)
+(defconstant +op-dfa+    #x2CC)
+(defconstant +op-dfs+    #x2CD)
 (defconstant +op-fscrrd+ #x398)
 
 (defparameter *cpu* (make-spu))
@@ -444,11 +470,44 @@
                 "exec mixed reset/any/rtz")))
   nil)
 
+(defun check-own-step (op11 cold name)
+  "[OP11 r3,r1,r2], its check failed, the fallback in the block's cold end (COLD 1) or in line: the step of the guest
+   whose block it is runs the instruction, and never the machine's first CPU's"
+  (declare (type u32 op11) (type u8 cold) (type string name))
+  (setf (aref *insns* 0) (make-spu-rr op11 2 1 3))
+  (setq *rec-tcold-on* cold)
+  (compile-block 1 -1)
+  (setq *rec-tcold-on* 1)
+  (let ((code-entry (+ (host-code-commit *rec-code* *blk-tot*) *blk-entry*)))
+    (declare (type u32 code-entry))
+    (setq *interp-calls* 0 *other-calls* 0)
+    (setf (spu-fpscr *cpu*) (ash (the u128 1) 104)
+          (aref (spu-gpr *cpu*) 1) (pack4 1 2 3 4)
+          (aref (spu-gpr *cpu*) 2) (pack4 5 6 3 7))
+    (let* ((ran (host-code-run code-entry *cpu*))
+           (sent (if (= (aref (spu-gpr *cpu*) 3) #xDEADBEEFCAFEBABE1122334455667788) 1 0)))
+      (declare (type u32 ran sent))
+      (host-write-string "a failed check's step, ") (host-write-string name)
+      (host-write-string (if (= cold 1) ", cold end" ", in line"))
+      (host-write-string ": ran=") (host-write-dec ran)
+      (host-write-string " own=") (host-write-dec *interp-calls*)
+      (host-write-string " first CPU's=") (host-write-dec *other-calls*)
+      (host-write-string " sentinel=") (host-write-dec sent) (host-newline)
+      (fp-check (and (= ran 1) (= *interp-calls* 1) (= *other-calls* 0) (= sent 1)) "a failed check's step"))
+    (setf (spu-fpscr *cpu*) 0))
+  nil)
+
 (define-entry main "main" ()
   (host-code-reset)
   (check-chain-deltas)
   (check-static-switches)
   (check-live-execution)
+  (check-own-step +op-fs+ 1 "a trap condition")
+  (check-own-step +op-fs+ 0 "a trap condition")
+  (check-own-step +op-dfa+ 1 "a seed")
+  (check-own-step +op-dfa+ 0 "a seed")
+  (check-own-step +op-dfs+ 1 "seeds in two dwords")
+  (check-own-step +op-dfs+ 0 "seeds in two dwords")
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)
   *fails*)
 #-ctil (main)

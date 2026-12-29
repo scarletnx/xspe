@@ -440,7 +440,8 @@
 (defmacro define-n64-rsp-rec ()
   (when (assoc :rsp *rec-regmaps*)
     '(progn
-       (define-mips-emitters :isa 'isa.mips::rsp :prefix rsp-rec :mask #xFFC :access :window)
+       (define-mips-emitters :isa 'isa.mips::rsp :prefix rsp-rec :mask #xFFC :access :window
+         :step-address rsp-rec-step-address)
 
        (defun rsp-rec-window-p (insn)
          "is INSN a DMEM access with a native way whose plans hold under its

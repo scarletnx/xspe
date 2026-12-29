@@ -337,7 +337,7 @@
     (rec-lock)
     (setq *rec-chain* 1 *rec-step-pos* 0 *rec-native-before* 3)
     (setq entry (rec-emit-prologue))
-    (rec-emit-fallback #x80000000 0 #x0000000C)
+    (rec-emit-fallback #x80000000 0 #x0000000C (rec-step-address #x0000000C))
     (rec-x86 (rec-form mov.r32.imm32) 0 0 0 1)
     (rec-emit-jmp *rec-exit*)
     (setq *rec-chain* 0 *rec-native-before* 0)

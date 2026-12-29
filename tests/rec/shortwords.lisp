@@ -33,7 +33,8 @@
   (declare (type u32 insn) (ignore insn))
   (entry-address sw-step))
 
-(define-rec-emitters :spu :isa spu :prefix rec :decode spu-decode :plans *sw-plans*)
+(define-rec-emitters :spu :isa spu :prefix rec :decode spu-decode :plans *sw-plans*
+  :step (rec-step-address insn))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun sw-rows ()

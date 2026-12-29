@@ -44,6 +44,7 @@
 
 (let* ((*print-pretty* nil)
        (isel::*prove-isa* 'isa.cbc::cbc)
+       (*rec-gen-step* '(rec-step-address insn))
        (rw (core:unit-register-writes 'aux)))
   (format t "aux slots: ~D~%" (length (getf rw :slots)))
   (dolist (dir (list (cons :read (getf rw :reads)) (cons :write (getf rw :writes))))

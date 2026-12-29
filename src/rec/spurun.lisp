@@ -262,9 +262,14 @@
     (rec-spu (spuw brnz :rt r :i16 0))
     at))
 
-(defun rec-seed-join (slow insn)
+(defun rec-caller-step (insn)
+  "the step of a program whose failed check leaves to its caller, which runs the instruction there (REC-SEED-JOIN): none"
+  (declare (type u32 insn) (ignore insn))
+  0)
+
+(defun rec-seed-join (slow insn step)
   "side exit after native commits: jump past stub, stub leaves to caller at *rec-insn-pc*"
-  (declare (type u32 slow) (type u64 insn) (ignore insn))
+  (declare (type u32 slow) (type u64 insn step) (ignore insn step))
   (let ((done *rec-pos*))
     (declare (type u32 done))
     (rec-spu (spuw br :i16 0))

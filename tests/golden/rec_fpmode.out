@@ -9,4 +9,10 @@ exec fast: ran=2 r3=(00000000,3F800000) r4=(00000000,3F800000) c_reset=1
 exec cold-exact: ran=2 r3=(00600000,3F800001) r4=(00000000,3F800000) c_reset=1
 exec cold-interp: ran=2 calls=1 saw_reset=1 sentinel=1 r4=(00000000,3F800000) c_reset=1
 exec mixed: ran=4 fm1=00800000 a=11 fm2=00800000 fa=(00000000,3F800000) c_reset=1
+a failed check's step, a trap condition, cold end: ran=1 own=1 first CPU's=0 sentinel=1
+a failed check's step, a trap condition, in line: ran=1 own=1 first CPU's=0 sentinel=1
+a failed check's step, a seed, cold end: ran=1 own=1 first CPU's=0 sentinel=1
+a failed check's step, a seed, in line: ran=1 own=1 first CPU's=0 sentinel=1
+a failed check's step, seeds in two dwords, cold end: ran=1 own=1 first CPU's=0 sentinel=1
+a failed check's step, seeds in two dwords, in line: ran=1 own=1 first CPU's=0 sentinel=1
 failures: 0

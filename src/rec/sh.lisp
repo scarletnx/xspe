@@ -198,7 +198,7 @@
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *rec-gen-store-watch* ',watch))
        (define-rec-emitters :sh :isa ,isa :prefix rec :decode ,dec
-         :plans (rec-sh-plans) :native-p t)
+         :plans (rec-sh-plans) :step (rec-step-address insn) :native-p t)
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *rec-gen-store-watch* nil)))))
 
@@ -344,7 +344,7 @@
                      t)
                    (progn
                      (rec-sh-emit-slot-state)
-                     (rec-emit-fallback at i insn)
+                     (rec-emit-fallback at i insn (rec-step-address insn))
                      (when (= *rec-chain* 1)
                        (rec-emit-chain-add-native *rec-native-before*))
                      (rec-exit-with (+ i 1))
@@ -352,7 +352,7 @@
                      nil))))
            (progn
              (rec-sh-emit-slot-state)
-             (rec-emit-fallback at i insn)
+             (rec-emit-fallback at i insn (rec-step-address insn))
              (when (= *rec-chain* 1)
                (rec-emit-chain-add-native *rec-native-before*))
              (rec-exit-with (+ i 1))
@@ -369,7 +369,7 @@
                (setq *rec-sh-br* 1 *rec-sh-br-kind* 1 *rec-sh-br-pc* (wrap 32 at) *rec-sh-br-target* target)
                (rec-note-exit-2 target fall)
                t)
-             (progn (rec-emit-fallback at i insn) nil))))
+             (progn (rec-emit-fallback at i insn (rec-step-address insn)) nil))))
       ;; Delayed static or indirect branch (BRA, BSR, BT/S, BF/S, BRAF, BSRF, JMP, JSR, RTS)
       ((>= kind 2)
        (let ((target (if (= kind 4) 0 (rec-sh-br-target insn (wrap 32 at))))
@@ -382,12 +382,12 @@
              (progn
                (setq *rec-sh-br* 2 *rec-sh-br-kind* kind *rec-sh-br-pc* (wrap 32 at) *rec-sh-br-target* target)
                t)
-             (progn (rec-emit-fallback at i insn) nil))))
+             (progn (rec-emit-fallback at i insn (rec-step-address insn)) nil))))
       ;; Straight-line instruction
       (t
        (if (rec-native insn t)
            t
-           (progn (rec-emit-fallback at i insn) nil))))))
+           (progn (rec-emit-fallback at i insn (rec-step-address insn)) nil))))))
 
 (defun rec-insn-done (insn fallback) (declare (type u32 insn fallback) (ignore insn fallback)) nil)
 (defun rec-block-end-sync (at) (declare (type u64 at) (ignore at)) nil)

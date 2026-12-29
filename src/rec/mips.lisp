@@ -814,8 +814,9 @@
 (defparameter *rec-carried* 0 "block-carried predicate state from key >> 32 (DEFPREDICATE :carried)")
 
 (defmacro define-mips-emitters (&key (isa '(rec-mips-isa)) (prefix 'rec) (key '(rec-mips-isel-host)) mask
-                                     (access :memory))
-  (let* ((defs nil) (cases nil) (names nil) (outside nil) (twoways nil) (isa (eval isa)) (key (eval key))
+                                     (access :memory) step-address)
+  (let* ((*rec-gen-step* (and step-address `(,step-address insn)))
+         (defs nil) (cases nil) (names nil) (outside nil) (twoways nil) (isa (eval isa)) (key (eval key))
          (pred (find-predicate isa))
          (csym (and pred (getf pred :carried) (isel:guest-predicate-carried-sym pred)))
          (*rec-statics* (if (and csym (not (assoc csym *rec-statics*)))
@@ -882,7 +883,7 @@
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (defun ,(mips-rec-name prefix "COVERED-NAMES") () ',(reverse names))))))
 
-(define-mips-cpu-parts define-mips-emitters)
+(define-mips-cpu-parts define-mips-emitters :step-address rec-step-address)
 
 ;; a machine may end blocks at a word of its own (the N64's libultra sites: n64.lisp)
 (declaim (notinline rec-ends-block-p))
@@ -1478,12 +1479,12 @@
                        (let ((kept *rec-br-kept*))
                          (declare (type u8 kept))
                          (,slot-state)
-                         (rec-emit-fallback at i insn)
+                         (rec-emit-fallback at i insn (,step-address insn))
                          (when (= *rec-chain* 1)
                            (rec-emit-chain-add-native *rec-native-before*))
                          (rec-exit-with (+ i 1))
                          (setq *rec-br-kept* kept))
-                       (rec-emit-fallback at i insn))
+                       (rec-emit-fallback at i insn (,step-address insn)))
                    nil)))
 
            (defun ,(n "EMIT-ONE") (at i insn)

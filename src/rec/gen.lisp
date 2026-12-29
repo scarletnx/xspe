@@ -1403,6 +1403,18 @@
   (defvar *rec-gen-store-slow* nil
     "patch-pos variable bound during GEN-VARIANT-1 for a :mem store's code-watch jump")
 
+  (defvar *rec-gen-step* nil
+    "the form on INSN, the instruction's word, that gives the entry of its guest's own interpreter for it (the guest's
+     definer binds it: DEFINE-REC-EMITTERS, :step), which a failed check calls; nil: the guest names none")
+
+  (defun gen-step ()
+    "the step a checked way's fallback calls. A machine has more than one CPU, so a guest that names none is an error
+     here and never the first CPU's"
+    (or *rec-gen-step*
+        (error "~:[an emitter~;~:*~A~] has a checked way (a seed or a trap condition) and its guest names no step of its ~
+                interpreter for a failed check (*REC-GEN-STEP*; DEFINE-REC-EMITTERS, :step)"
+               (and *rec-gen-cur-insn* (insn-name *rec-gen-cur-insn*)))))
+
   (defun rec-gen-store-watch-form (addr ck cl)
     "Emit form checking *REC-GEN-STORE-WATCH* for guest physical address ADDR using scratch temps CK and CL."
     (destructuring-bind (base shift lines &optional bytes) *rec-gen-store-watch*
@@ -3247,13 +3259,13 @@
                         ;; cold trap stub (deferred past exit, before pool) or inline fallback when full/AOT
                         (and trap
                              `((if (= ,use-cold 1)
-                                   (rec-trap-queue ,slow insn ,pre-dirty ,pre-vdirty ,pre-fp ,(if cold-exact-p 1 0))
-                                   (rec-trap-join ,slow insn))
+                                   (rec-trap-queue ,slow insn ,(gen-step) ,pre-dirty ,pre-vdirty ,pre-fp ,(if cold-exact-p 1 0))
+                                   (rec-trap-join ,slow insn ,(gen-step)))
                                ,@(and slow2
                                       `((when (/= ,slow2 0)
                                           (if (= ,use-cold 1)
-                                              (rec-trap-queue ,slow2 insn ,pre-dirty ,pre-vdirty ,pre-fp ,(if cold-exact-p 1 0))
-                                              (progn (rec-trap-begin) (rec-trap-join ,slow2 insn)))))))))
+                                              (rec-trap-queue ,slow2 insn ,(gen-step) ,pre-dirty ,pre-vdirty ,pre-fp ,(if cold-exact-p 1 0))
+                                              (progn (rec-trap-begin) (rec-trap-join ,slow2 insn ,(gen-step))))))))))
                 `(,@(and trap '((setq *rec-two-ways* 1)))
                   ,@(and (some (lambda (w) (> (plan-count (cdr w) (lambda (p kind) (declare (ignore p)) (eq kind :v256))) 0)) writes)
                          '((setq *rec-wide* 1)))
@@ -3669,10 +3681,10 @@
                           ,@emit
                           (if (= ,tcold 1)
                               (progn
-                                (rec-trap-queue ,slow insn ,pd ,pvd ,pfp 0)
+                                (rec-trap-queue ,slow insn ,(gen-step) ,pd ,pvd ,pfp 0)
                                 (when (and (= *rec-pred-uncond* 1) (= *rec-blk-region* 0))
                                   (rec-note-seed-ok ,off-v ,mask ,expect (- *rec-tcold-n* 1))))
-                              (rec-seed-join ,slow insn)))))))))
+                              (rec-seed-join ,slow insn ,(gen-step))))))))))
           (let ((slows (loop repeat (length groups) collect (gensym "SLOW")))
                 (done (gensym "DONE")))
             `((progn
@@ -3693,7 +3705,7 @@
                     ,@(loop for s in slows collect `(rec-patch-rel32 ,s))
                     (setq *rec-fp-cur-word* *rec-fp-chain-word*)
                     (when (= *rec-slot-exit* 1) (setq *rec-no-sync* 1))
-                    (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
+                    (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn ,(gen-step))
                     (when (= *rec-slot-exit* 1)
                       (when (= *rec-chain* 1)
                         (rec-emit-chain-add-native *rec-native-before*))
@@ -4250,10 +4262,12 @@
           ((eq (car x) tag) x)
           (t (or (devreg-subform tag (car x)) (devreg-subform tag (cdr x)))))))
 
-(defmacro define-unit-registers (prefix isa reg-writes host &key plain-var (prove t))
+(defmacro define-unit-registers (prefix isa reg-writes host &key plain-var (prove t) step)
   "generate emitters (PREFIX/NAME insn emit) for ISA's instructions that call REG-WRITES' :read-fn or :write-fn,
-   lowering every register access via PLAN-DEVREG-WRITES + GEN-VARIANT on HOST with (:leave-when) as (:trap)"
+   lowering every register access via PLAN-DEVREG-WRITES + GEN-VARIANT on HOST with (:leave-when) as (:trap).
+   STEP, a form on INSN: the entry of the unit's own interpreter, which a (:leave-when) that holds calls (GEN-STEP)"
   (let* ((rw (eval reg-writes))
+         (*rec-gen-step* step)
          (read-fn (getf rw :read-fn))
          (write-fn (getf rw :write-fn))
          (slots (getf rw :slots))

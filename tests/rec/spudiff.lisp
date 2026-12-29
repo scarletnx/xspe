@@ -168,6 +168,19 @@
 (defprogram *job-a* #x4C00 (il 3 1) (ai 3 3 2) (a 4 3 3) (stop #x20))
 (defprogram *job-b* #x4C00 (il 3 7) (sf 4 3 3) (ceqi 5 4 0) (stop #x21))
 
+;; doubles in each of the four roundings that the FPSCR has for them (its RN0 and RN1): a plan holds for the nearest
+;; alone and tests the FPSCR before it (a seed), so in the other three the interpreter runs each of these, from the
+;; block's cold end or in line. The step it calls is the SPU's own, on a machine whose first CPU is another
+(defmacro defdoubles (name origin)
+  `(defprogram ,name ,origin
+     (ilhu 1 #x3FF1) (iohl 1 #x2345) (ilhu 2 #x3C9A) (iohl 2 #x5678) (ilhu 3 #xBFE7) (iohl 3 #x1357)
+     ,@(loop for rn in '(0 #x500 #xA00 #xF00) for r from 10 by 10
+             append `((il 5 ,rn) (fscrwr 5) (dfa ,r 1 2) (dfs ,(+ r 1) 1 2) (dfm ,(+ r 2) 1 3) (ori ,(+ r 3) 2 0)
+                      (dfma ,(+ r 3) 1 3) (ori ,(+ r 4) 2 0) (dfnms ,(+ r 4) 3 1) (dfa ,(+ r 5) ,r ,(+ r 4))))
+     (stop #x58)))
+(defdoubles *doubles* 0)
+(defdoubles *doubles-in-line* #x1000)
+
 ;; interrupts: the vector at 0, the program from 4. The mailbox's event
 ;; enabled, then the interrupts (bi with its E bit); the handler reads the
 ;; word, acknowledges and returns with the interrupts enabled
@@ -432,6 +445,12 @@
     (host-write-string ", SRR0 ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 14)) 5)
     (host-write-string ", runs that went on through a link ") (host-write-udec (- (lcode-linked) linked))
     (host-newline))
+  (host-write-string "doubles in each rounding, a failed check's fallback in the cold end:") (fresh 0)
+  (program 0 *doubles*) (run-both 0 0 1000)
+  (host-write-string "  in line:") (program 0 *doubles-in-line* #x1000)
+  (setq *rec-tcold-on* 0)
+  (run-both 0 #x1000 1000)
+  (setq *rec-tcold-on* 1)
   (host-write-string "lockstep: blocks ") (host-write-udec *spu-rec-checked*)
   (host-write-string ", of them up to a call into the machine ") (host-write-udec *spu-rec-calls*)
   (host-write-string ", mismatches ") (host-write-udec *spu-rec-mismatches*)

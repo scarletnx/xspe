@@ -84,9 +84,12 @@ A guest declares two things:
   `rec-native`, `rec-translate`, `rec_step_<index>`). The state slots its
   emitters read and write are its own (`rec-state-off` and `rec-state-width`
   resolved against its state, isel's `guest-slots`).
-  `(define-rec-emitters guest :isa :prefix :decode :plans)` makes the
-  emitter context and the emitters alone, for a test that writes its
-  blocks itself (`tests/rec/spuglue.lisp`).
+  `(define-rec-emitters guest :isa :prefix :decode :plans :step)` makes
+  the emitter context and the emitters alone, for a test that writes its
+  blocks itself (`tests/rec/spuglue.lisp`). `:step` is a form on INSN that
+  gives the entry of the guest's own interpreter: a plan with a check (a
+  seed, a trap condition) calls it when the check fails, and does not build
+  without it.
 
 What the emitter needs of a guest comes from its declarations
 (`guest-context`): its GPR file (DEFREGS `:role :gpr`: where, how wide, and

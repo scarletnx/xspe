@@ -285,13 +285,15 @@
          (type u32 *rec-cell-now* *rec-scold-n* *rec-tcold-n* *rec-fp-chain-word* *rec-fp-cur-word*)
          (type (simple-array u32 (64)) *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
                *rec-tcold-vdirty* *rec-tcold-post-vdirty* *rec-tcold-pre-fp* *rec-tcold-post-fp*)
-         (type (simple-array u64 (64)) *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-dirty* *rec-tcold-post-dirty*)
+         (type (simple-array u64 (64)) *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-step* *rec-tcold-dirty*
+               *rec-tcold-post-dirty*)
          (type (simple-array u8 (64)) *rec-tcold-kind*))
 (defconstant +rec-fp-reset+ #xFFFFFFFF "host reset FP control mode (no non-reset chain mode active)")
 (define-tls *rec-fp-chain-word* *rec-fp-cur-word* *rec-tcold-n*
             *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
             *rec-tcold-vdirty* *rec-tcold-post-vdirty* *rec-tcold-pre-fp* *rec-tcold-post-fp*
-            *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-dirty* *rec-tcold-post-dirty* *rec-tcold-kind*)
+            *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-step* *rec-tcold-dirty* *rec-tcold-post-dirty*
+            *rec-tcold-kind*)
 (defparameter *rec-fp-chain-word* +rec-fp-reset+ "host FP control word active at chain entry/exit (+REC-FP-RESET+: reset mode)")
 (defparameter *rec-fp-cur-word* +rec-fp-reset+ "host FP control word active at current emission point")
 (defparameter *rec-chain* 0 "1: the guest's blocks link their normal exits (hosts.lisp)")
@@ -311,6 +313,8 @@
 (defparameter *rec-tcold-post-fp* (make-array 64 :element-type '(unsigned-byte 32) :initial-element +rec-fp-reset+))
 (defparameter *rec-tcold-pc* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *rec-tcold-insn* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tcold-step* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the entry of the guest's own interpreter for that instruction")
 (defparameter *rec-tcold-dirty* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *rec-tcold-post-dirty* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *rec-tcold-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -1480,16 +1484,17 @@
   (rec-flush-dirty)
   nil)
 
-(defun rec-trap-join (slow insn)
+(defun rec-trap-join (slow insn step)
   "after the native code of a variant with trap conditions: the
-   interpreter's way (SLOW, REC-TRAP-CHECK's jump, lands there), joined as
-   a seed's is"
-  (declare (type u32 slow) (type u64 insn))
-  (rec-seed-join slow insn))
+   interpreter's way (SLOW, REC-TRAP-CHECK's jump, lands there; STEP its
+   entry), joined as a seed's is"
+  (declare (type u32 slow) (type u64 insn step))
+  (rec-seed-join slow insn step))
 
-(defun rec-trap-queue (slow insn pre-dirty pre-vdirty pre-fp kind)
-  "record a deferred cold trap stub for the current instruction (SLOW lands at the stub; stub returns to *REC-POS*)"
-  (declare (type u32 slow pre-vdirty pre-fp) (type u64 insn pre-dirty) (type u8 kind))
+(defun rec-trap-queue (slow insn step pre-dirty pre-vdirty pre-fp kind)
+  "record a deferred cold trap stub for the current instruction (SLOW lands at the stub, which calls the interpreter's
+   entry STEP; stub returns to *REC-POS*)"
+  (declare (type u32 slow pre-vdirty pre-fp) (type u64 insn step pre-dirty) (type u8 kind))
   (let ((k *rec-tcold-n*))
     (declare (type u32 k))
     (setf (aref *rec-tcold-jmp* k) slow
@@ -1498,6 +1503,7 @@
           (aref *rec-tcold-idx* k) *rec-insn-index*
           (aref *rec-tcold-nbefore* k) *rec-native-before*
           (aref *rec-tcold-insn* k) insn
+          (aref *rec-tcold-step* k) step
           (aref *rec-tcold-dirty* k) pre-dirty
           (aref *rec-tcold-vdirty* k) pre-vdirty
           (aref *rec-tcold-post-dirty* k) *rec-dirty*
@@ -1933,9 +1939,10 @@
                     *rec-insn-word* (aref *rec-tcold-insn* k))
               (if (= (aref *rec-tcold-kind* k) 2)
                   (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) (aref *rec-tcold-insn* k)
-                                     (rec-step-address (ldb (byte 32 0) (aref *rec-tcold-insn* k))) 1)
+                                     (aref *rec-tcold-step* k) 1)
                   (progn
-                    (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) (aref *rec-tcold-insn* k))
+                    (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) (aref *rec-tcold-insn* k)
+                                       (aref *rec-tcold-step* k))
                     (rec-fp-ensure (aref *rec-tcold-post-fp* k))
                     (rec-emit-jmp (aref *rec-tcold-ret* k)))))
             (setq *rec-dirty* 0 *rec-vdirty* 0 *rec-tcold-on* prev-on
@@ -2048,10 +2055,10 @@
         (rec-emit-end-tail)
         nil)
 
-      (defun rec-seed-join (slow insn)
-        "after a seeded variant's native code: a branch past the interpreter's way, that way (SLOW lands there),
-         and the two joined"
-        (declare (type u32 slow) (type u64 insn))
+      (defun rec-seed-join (slow insn step)
+        "after a seeded variant's native code: a branch past the interpreter's way, that way (SLOW lands there; STEP is
+         the entry of the guest's own interpreter for INSN), and the two joined"
+        (declare (type u32 slow) (type u64 insn step))
         ;; the aliases the code wrote. A float home (tools/cbcaot/fpreg.lisp) was stored before the branch to SLOW, and
         ;; the slot of the one the instruction writes has its result by now: rec-aot-post-insn loads it from there
         (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0 *rec-aot-in-frame-store* 1)
@@ -2066,7 +2073,7 @@
           (when (= *rec-slot-exit* 1)
             (rec-emit-slot-state)
             (setq *rec-no-sync* 1))
-          (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
+          (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn step)
           (when (= *rec-slot-exit* 1)
             (when (= *rec-chain* 1)
               (rec-emit-chain-add-native *rec-native-before*))
@@ -2097,10 +2104,11 @@
             (rec-aot-emit-jump 0 6)
             (rec-emit-jmp *rec-exit*)))
 
-      (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))) (leave 0))
+      (defun rec-emit-fallback (pc i insn step &optional (leave 0))
         "guest instruction I of the block (at PC, the word INSN) through the interpreter: the state made exact,
-         the guest's step entry for INSN (at STEP) called with the state and the word (and with *rec-step-pos*
-         the instructions run before it); a nonzero C bool (or LEAVE /= 0) leaves the block with I + 1 run."
+         the guest's step entry for INSN (at STEP, which every caller names: a machine has more than one CPU)
+         called with the state and the word (and with *rec-step-pos* the instructions run before it); a nonzero
+         C bool (or LEAVE /= 0) leaves the block with I + 1 run."
         (declare (type u64 pc step insn) (type u32 i) (type u8 leave))
         ;; an instruction an ahead-of-time object writes itself (aot.lisp): its own code instead
         (when (and (= *rec-aot* 1) (rec-aot-own-p insn))

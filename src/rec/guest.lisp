@@ -47,8 +47,9 @@
 ;;;; in its glue: what "run until" means is the guest's (docs/rec.md). The
 ;;;; address-keyed run loops can come from DEFINE-REC-RUN-LOOPS (the end of
 ;;;; this file), from the guest's declared facts.
-;;;; (define-rec-emitters guest :isa :prefix :decode :plans) makes P-begin,
-;;;; P-native and the emitters alone, for a test that writes its blocks.
+;;;; (define-rec-emitters guest :isa :prefix :decode :plans :step) makes P-begin,
+;;;; P-native and the emitters alone, for a test that writes its blocks. :step is
+;;;; a form on INSN, the entry of the guest's own interpreter for it.
 
 (in-package :rec)
 
@@ -158,11 +159,11 @@
         (let ((body (walk (cons 'progn (isel::insn-canon insn)))))
           (and found body)))))
 
-  (defun rec-guest-emitters (guest isa prefix plans &optional native-p)
+  (defun rec-guest-emitters (guest isa prefix plans &optional native-p step)
     "GUEST's emitters from PLANS ((name variant...) ...): (values the
      definitions, the native dispatch's cases, the names covered, with
      NATIVE-P the cases of the guards' test, the cold-exact fallback cases,
-     and the guest's chain FP mode word)"
+     and the guest's chain FP mode word). STEP: *REC-GEN-STEP*"
     (let* ((state (getf (guest-context guest) :state)) (defs nil) (cases nil) (names nil) (tests nil)
            (cold-cases nil) (mode-counts nil)
            (contract-slots
@@ -174,6 +175,7 @@
                        (pushnew (second g) out)))))))
            (*rec-note-slots* (union *rec-note-slots* contract-slots))
            (*rec-gen-word-type* (rec-word-type guest (getf (guest-context guest) :insn-bytes)))
+           (*rec-gen-step* step)
            (*rec-gen-spill-slots* (rec-spill-slots (getf (guest-context guest) :state)))
            (*rec-gen-vec-files* (getf (guest-context guest) :vec-files))
            (*writes-order-memo* (make-hash-table :test 'eq))
@@ -246,9 +248,10 @@
         (values (nreverse defs) (sort cases #'< :key #'car) (reverse names)
                 (sort tests #'< :key #'car) (sort cold-cases #'< :key #'car) chain-fp-word))))
 
-  (defun rec-flush-tcold-defun (fn cold-exact ib &optional step-address)
+  (defun rec-flush-tcold-defun (fn cold-exact ib)
     "shared generator for a guest's deferred cold trap stub flusher: tries COLD-EXACT when room permits,
-     else falls back to the guest's interpreter step, preserving per-instruction metadata around the stubs"
+     else falls back to the interpreter's step that the emitter queued, preserving per-instruction metadata around the
+     stubs"
     (let ((cword-form (if (eql ib 8) 'c-insn '(wrap 32 c-insn))))
       `(defun ,fn ()
          "emit this guest's deferred cold trap stubs (exact unconditional variant when available, else interpreter)"
@@ -285,11 +288,10 @@
                        (rec-emit-jmp (aref *rec-tcold-ret* k)))
                      (if (= (aref *rec-tcold-kind* k) 2)
                          (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) c-insn
-                                            ,(if step-address `(,step-address ,cword-form) `(rec-step-address (ldb (byte 32 0) c-insn)))
-                                            1)
+                                            (aref *rec-tcold-step* k) 1)
                          (progn
                            (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) c-insn
-                                              ,@(when step-address `((,step-address ,cword-form))))
+                                              (aref *rec-tcold-step* k))
                            (rec-fp-ensure (aref *rec-tcold-post-fp* k))
                            (rec-emit-jmp (aref *rec-tcold-ret* k)))))))
              (setq *rec-dirty* 0 *rec-vdirty* 0 *rec-tcold-on* prev-on
@@ -562,13 +564,16 @@
                       (setq *rec-pred-uncond* 1)
                       ok)))))))))
 
-  (defmacro define-rec-emitters (guest &key isa prefix decode plans native-p of)
+  (defmacro define-rec-emitters (guest &key isa prefix decode plans step native-p of)
     "GUEST's emitter context and emitters alone (P-begin, P-native,
      P-native/NAME, P-covered-names; the file's header): what a test that
      writes its blocks itself needs. With NATIVE-P, also P-native-p: (P-native-p
      insn), true when P-native would take INSN, with nothing emitted or
      counted (a guest whose plans have guards on a mode, the 68000's: its
-     block ends at an instruction no plan takes). OF: ISA is one of several
+     block ends at an instruction no plan takes). STEP: the form on INSN, the
+     word, that gives the entry of GUEST's own interpreter for it, which a
+     failed check calls (*REC-GEN-STEP*); a guest whose plans have no check
+     needs none. OF: ISA is one of several
      sets on the state (DEFINE-REC-SETS-GUEST, which gives the plist)"
     (let* ((c (guest-context guest))
            (state (getf c :state))
@@ -589,7 +594,7 @@
                                *rec-statics*))
             (*rec-note-slots* (union (getf of :note-slots) *rec-note-slots*)))
         (multiple-value-bind (defs cases names tests cold-cases chain-fp-word)
-            (rec-guest-emitters guest isa prefix (eval plans) native-p)
+            (rec-guest-emitters guest isa prefix (eval plans) native-p step)
           `(progn
              ,@(when (and pred (null of))
                  `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
@@ -841,16 +846,11 @@
            (lookup-as (and (not explore) (not local) keyed (intern (format nil "~A-AS" (symbol-name lookup)) :rec)))
            (id-emit (and idiom (not local) (not explore)
                          (intern (format nil "~A-TRY-EMIT" (symbol-name idiom)) :rec)))
-           (cold-exact (intern (format nil "~A-COLD-EXACT" (symbol-name prefix)) :rec))
            (tr-fn (and trace-info (not explore) (not local) (first trace-info)))
            (tr-link (if (and trace-info (not explore) (not local)) (second trace-info) 255))
            (tr-wt (if (and trace-info (not explore) (not local)) (third trace-info) 'u32))
-           (flush-tcold (if (and step-address (not (eq step-address 'rec-step-address)))
-                            (intern (format nil "~A-FLUSH-TCOLD" (symbol-name translate)) :rec)
-                            (intern (format nil "~A-FLUSH-TCOLD" (symbol-name prefix)) :rec))))
-      `(,@(when (and step-address (not (eq step-address 'rec-step-address)))
-            (list (rec-flush-tcold-defun flush-tcold cold-exact ib step-address)))
-        ,@(when dv-exit
+           (flush-tcold (intern (format nil "~A-FLUSH-TCOLD" (symbol-name prefix)) :rec)))
+      `(,@(when dv-exit
             `((defun ,dv-exit (target n cell)
                 "the guarded call's direct exit, before the block's plain one (the section's header): the aliases
                  stored, npc compared with TARGET, pc TARGET and N run through placeholder CELL (repatched to its
@@ -1634,7 +1634,8 @@
           (rec-trace-classify-info isa state ib ends-block-p)))
     (flet ((step-name (i) (rec-guest-name prefix (format nil "STEP/~A" (symbol-name (insn-name i))))))
       `(progn
-         (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ,plans)
+         (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ,plans
+           :step (,step-address insn))
          ,@(when auto-fold
              `((define-rec-branch-fold ,auto-fold :isa ,isa :decode ,decode)))
          ,@(when tr-cases
@@ -2567,7 +2568,8 @@
            (ends-fn (rec-guest-name prefix "ENDS-BLOCK-P")))
       `(progn
          (define-rec-emitters ,key :isa ,isa :prefix ,prefix :decode ,decode
-           :plans (rec-filter-one-unit-plans ',isa (rec-host-tilings ',isa ',state)) :native-p t)
+           :plans (rec-filter-one-unit-plans ',isa (rec-host-tilings ',isa ',state))
+           :step (rec-step-address (wrap 32 insn)) :native-p t)
          (defun ,ends-fn (insn)
            (declare (type ,wt insn))
            (or ,@(when ends-cases `((case (,decode insn) ,@ends-cases)))
@@ -2629,7 +2631,7 @@
            (if ,(if guarded-native `(,guarded-native at insn t) `(,native-fn insn t))
                t
                (progn ,@(when carried-sync `((,carried-sync)))
-                      (rec-emit-fallback at i insn)
+                      (rec-emit-fallback at i insn (rec-step-address (wrap 32 insn)))
                       nil)))
          (defun rec-insn-done (insn fallback)
            (declare (type ,wt insn) (type u32 fallback) ,@(unless carried-done '((ignore insn fallback))))
@@ -2810,6 +2812,7 @@
                      collect `(define-rec-emitters ,guest :isa ,(first s) :prefix ,(n (symbol-name (first s))) :decode ,(decode s)
                                 ;; a model may have none of a set's instructions (T32)
                                 :plans ,(when (isa-insn-list (first s)) `(rec-host-tilings ',(first s) ',state))
+                                :step (,(of s "STEP-ADDRESS") insn)
                                 :of (:shared ,prefix :carries ,(key-of s :carried t) :cond-var ,cond-now :refuse ,refuse-p
                                      :note-slots (,slot))))
              (defun ,native (at insn emit)
@@ -2983,7 +2986,7 @@
                      (progn (when (and (< (+ i 1) ,block-n) (progn (setq ,last-native 0) (rec-ends-block-p insn)))
                               (,(n "BLOCK-GOES-ON") at i))
                             (,sync)
-                            (rec-emit-fallback at i insn)
+                            (rec-emit-fallback at i insn (rec-step-address insn))
                             nil))))
 
               ;; the run of one block (and chained runs when :chain t)
