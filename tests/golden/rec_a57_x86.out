@@ -70,7 +70,7 @@ program 22 EL0 same
 program 23 EL3 same
 program 23 EL1 same
 program 23 EL0 same
-with budget for all: 115298 instructions in 56092 blocks, 100682 by steps
+with budget for all: 115300 instructions in 53422 blocks, 100682 by steps
 one address in two pages: each its own block, same
 code written over: same
 linked blocks at one address in two pages, one written over: each its own next, same
