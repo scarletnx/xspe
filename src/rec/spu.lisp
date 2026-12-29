@@ -328,6 +328,69 @@
   ;; chain-leave and the recompiler's spill area
   :unchecked (code-pages written-pages wanted-pages chain-leave rec-spill))
 
+;; why the singles left the host's own operation (core's MODE-LEAVE-TESTS): each step of one is asked, so where the cold
+;; end calls the interpreter (*REC-COLD-EXACT* 0, or no room there) the counts are of all that left
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *spu-leave-reasons* '(:other :large :denormal :small))
+  (defparameter *spu-leaves*
+    (loop for i in (isa-insn-list 'isa.spu::spu)
+          for writes = (isel:guest-effects 'isa.spu::spu i (isel::guest-assumptions i) :memory-model #'identity)
+          for (nil op args params vecs flags) = (and (consp writes) (core::mode-lane-map writes 'isa.spu::spu))
+          when op collect (list i op args params vecs flags))
+    "((insn op args params registers flags) ...): the instructions of singles")
+  (unless *spu-leaves* (error "the SPU has no instruction of singles whose leaves can be counted (MODE-LANE-MAP)"))
+  (defun spu-leave-form (i insn run)
+    "RUN, the step of I, one of *SPU-LEAVES*, whose word is INSN, and its count: the first reason of the first lane that has
+     one. The result asked is the instruction's own, so an operand of the exponent 255 is asked for beside it"
+    (destructuring-bind (op args params vecs flags) (cdr (assoc i *spu-leaves*))
+      (flet ((lanes (field)
+               (let ((f (find field (insn-fields i) :key #'first :test #'core::same-name-p)))
+                 `(aref (isa.spu:spu-gpr cpu) (ldb (byte ,(third f) ,(second f)) ,insn)))))
+        (let ((regs (loop for nil in vecs collect (gensym "V"))) (r (gensym "R")))
+          `(let ,(loop for v in regs for x in vecs collect `(,v ,(lanes (find-if #'symbolp (reverse (if (consp (car (last x))) (car (last x)) x))))))
+             (declare (type u128 ,@regs))
+             ,run
+             (let ((why 0) (result ,(lanes 'rt)))
+               (declare (type u32 why) (type u128 result))
+               (dotimes (lane 4)
+                 (let (,@(loop for p in params for v in regs collect `(,p (ldb (byte 32 (* 32 lane)) ,v)))
+                       (,r (ldb (byte 32 (* 32 lane)) result)))
+                   (declare (type u32 ,@params ,r))
+                   (when (= why 0)
+                     (setq why (cond ((or ,@(loop for p in params collect `(= (logand ,p #x7F800000) #x7F800000))) 1)
+                                     ,@(loop for (reason . tests) in (core::mode-leave-tests op args params r flags)
+                                             collect `((or ,@tests) ,(position reason *spu-leave-reasons*)))
+                                     (t 0))))))
+               (spu-left ,(position i *spu-leaves* :key #'first) why))))))))
+
+(defmacro define-spu-leave-counts ()
+  (let ((n (* (length *spu-leaves*) (length *spu-leave-reasons*))))
+    `(progn
+       (declaim (type (simple-array u64 (,n)) *spu-rec-leaves*))
+       (defparameter *spu-rec-leaves* (make-array ,n :element-type 'u64 :initial-element 0)
+         "the singles' steps by instruction (*SPU-LEAVES*) and reason (*SPU-LEAVE-REASONS*)")
+       (defun spu-left (k why)
+         (declare (type u32 k why))
+         (let ((at (+ (* ,(length *spu-leave-reasons*) k) why)))
+           (setf (aref *spu-rec-leaves* at) (wrap 64 (+ (aref *spu-rec-leaves* at) 1))))
+         nil)
+       (defun spu-rec-say-leaves ()
+         "a line of the instructions of singles that ran interpreted, by reason"
+         (let ((said 0))
+           (declare (type u8 said))
+           ,@(loop for (i) in *spu-leaves* for k from 0
+                   for at = (* k (length *spu-leave-reasons*))
+                   collect `(unless (= 0 ,@(loop for j below (length *spu-leave-reasons*) collect `(aref *spu-rec-leaves* ,(+ at j))))
+                              (host-write-string (if (= said 0) "run: spu singles off the host's operation: " "; "))
+                              (setq said 1)
+                              (host-write-string ,(string-downcase (symbol-name (insn-name i))))
+                              ,@(loop for reason in *spu-leave-reasons* for j from 0
+                                      append `((host-write-string ,(format nil " ~(~A~) " reason))
+                                               (host-write-udec (aref *spu-rec-leaves* ,(+ at j)))))))
+           (when (= said 1) (host-newline)))
+         nil))))
+(define-spu-leave-counts)
+
 (defmacro spu-step-body (fn)
   "one SPU instruction (its function FN) as spu-step runs it, the decoding
    done, its count left to the run loop: true when the block must be left
@@ -349,7 +412,7 @@
                  (setf (isa.spu:spu-npc *spu-rec-pre*) (isa.spu:spu-pc *spu-rec-pre*))
                  (setq *spu-rec-pre-taken* 1 *spu-rec-pre-word* insn *spu-rec-pre-index* ,(insn-index i)))))
          (step-begin)
-         (,fn cpu insn)
+         ,(if (assoc i *spu-leaves*) (spu-leave-form i 'insn `(,fn cpu insn)) `(,fn cpu insn))
          (step-end)
          (or (not (logtest (isa.spu:spu-status cpu) isa.spu::+spu-running+))
              (/= (isa.spu:spu-pc cpu) (wrap ,aw (+ pc ,ib)))

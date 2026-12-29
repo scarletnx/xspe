@@ -472,6 +472,39 @@
   seed (:quad #x9E3779B97F4A7C15F39CC0605CEDC834) (:quad #x1082276BF3A27251F86C6A11D0C18E95)
        (:quad #x2767F0B153D27B7F0347045B5BF1827F))
 
+;; for each of the six singles an operand of the exponent 255, a result past the greatest single, a denormal operand and a
+;; result flushed, which leave the host's operation (one step of the interpreter each, where the cold end emits no plan);
+;; then an exact zero, which does not
+(defprogram *leaves* 0
+  (ilhu 2 #x3F80) (ilhu 3 #x7F80) (ilhu 4 #x7F00) (ilhu 5 #x0040) (ilhu 6 #x0080) (ilhu 7 #x00C0) (ilhu 8 #x2000)
+  (ilhu 9 #x1F80) (ilhu 10 #x8080) (ilhu 11 #xFF00) (il 12 0)
+  (fa 30 2 3) (fa 31 4 4) (fa 32 2 5) (fa 33 7 10) (fa 34 4 11)
+  (fs 35 2 3) (fs 36 4 11) (fs 37 2 5) (fs 38 7 6) (fs 39 4 4)
+  (fm 40 2 3) (fm 41 4 4) (fm 42 2 5) (fm 43 9 8) (fm 44 2 12)
+  (fma 45 2 2 3) (fma 46 4 4 2) (fma 47 2 2 5) (fma 48 2 7 10) (fma 49 4 2 11)
+  (fms 50 2 2 3) (fms 51 4 4 2) (fms 52 2 2 5) (fms 53 2 7 6) (fms 54 4 2 4)
+  (fnms 55 2 2 3) (fnms 56 4 4 2) (fnms 57 2 2 5) (fnms 58 2 7 6) (fnms 59 4 2 4)
+  (stop #x5A))
+
+(defun leaves-counted ()
+  "*LEAVES* run with the interpreter in the exact plan's place: is each reason counted as often as this build has it?"
+  (rec-reset)
+  (setq *rec-cold-exact* 0)
+  (dotimes (k (length *spu-rec-leaves*)) (setf (aref *spu-rec-leaves* k) 0))
+  (host-write-string "the singles that leave the host's operation:") (fresh 0) (program 0 *leaves*) (run-both 0 0 1000)
+  (setq *rec-cold-exact* 1)
+  (rec-reset)
+  (let ((ok 1) (flags (if (build-has :hle) 0 1)))
+    (declare (type u8 ok) (type u64 flags))
+    ;; for each: another reason, large, denormal, small
+    (dotimes (k 6)
+      (unless (and (= (aref *spu-rec-leaves* (* 4 k)) 0) (= (aref *spu-rec-leaves* (+ (* 4 k) 1)) 2)
+                   (= (aref *spu-rec-leaves* (+ (* 4 k) 2)) flags) (= (aref *spu-rec-leaves* (+ (* 4 k) 3)) flags))
+        (setq ok 0)))
+    (host-write-string "  counted by reason: ")
+    (if (= ok 1) (progn (host-write-string "as this build has them") (host-newline)) (spu-rec-say-leaves)))
+  nil)
+
 (defun mixed-all (check first n)
   "the N random programs from FIRST on, each block checked (CHECK 1) or not: how many end alike"
   (declare (type u8 check) (type u32 first n))
@@ -666,6 +699,7 @@
     (mixed-all 0 +nmixed+ +nmissed+)
     (host-write-string "the singles whose failed check left no room for the exact plan, run by the interpreter: ")
     (host-write-string (if (= 0 (single-interp-runs)) "none" "some")) (host-newline)
+    (leaves-counted)
     ;; the same programs translated with the cold end off, as where it has no room: each fallback in line
     (rec-reset)
     (setq *rec-tcold-on* 0)

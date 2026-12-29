@@ -46,7 +46,7 @@
   (let ((p (find-package :rec)))
     (when p
       `(progn
-         ,@(loop for name in '("REC-SAY-INTERP-TOP10" "SPU-REC-SAY-INTERP-TOP10")
+         ,@(loop for name in '("REC-SAY-INTERP-TOP10" "SPU-REC-SAY-INTERP-TOP10" "SPU-REC-SAY-LEAVES")
                  for fn = (find-symbol name p)
                  when (and fn (fboundp fn))
                  collect `(when (>= *fmt-verbose* 1) (,fn)))))))
