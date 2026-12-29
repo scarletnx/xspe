@@ -2,7 +2,7 @@
 ;; image's number is given to a new one. 300 targets of 16 x 16 A8R8G8B8, each at its own address, are cleared to a
 ;; colour of their own, sampled over the display's surface and flipped, one after another; each picture must be its
 ;; target's colour. A view kept by the number of a freed image shows an older target, or reads memory that was
-;; given back. Lowered with the vulkan resolute (tests/present/gpu.cmake) the pixels are the device's.
+;; given back. Then each is sampled again: what gave way is in memory. Lowered with the vulkan resolute (tests/present/gpu.cmake) the pixels are the device's.
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.ps3.present)
@@ -80,6 +80,8 @@
 
 (define-words *start* (rsx-assemble #x1000 *evict-start*))
 (define-words *step* (rsx-assemble #x1000 `(,@(cleared +the-offset+ 16 +the-colour+) ,@(sampled +the-offset+ #x85 16 4))))
+;; the same without the clear: what was drawn before
+(define-words *again* (rsx-assemble #x1000 (sampled +the-offset+ #x85 16 4)))
 (define-words *fragment-programs* (evict-fp-words))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 
@@ -101,21 +103,44 @@
   (declare (type (unsigned-byte 32) k))
   (logand (+ #x102030 (* k #x010307)) #xFFFFFF))
 
-(defun evict-step (k)
-  "target K cleared, sampled and flipped -> the picture's pixel (4, 4), R G B A"
-  (declare (type (unsigned-byte 32) k))
-  (dotimes (i (length *step*))
-    (let ((w (aref *step* i)))
-      (mem-write 32 (+ +io+ #x1000 (* 4 i))
-                 (cond ((= w +the-offset+) (+ #x100000 (* k #x1000)))
-                       ((= w +the-colour+) (logior #xFF000000 (evict-colour k)))
-                       (t w)))))
-  (evict-run (length *step*))
+(defmacro put-step (k words)
+  `(dotimes (i (length ,words))
+     (let ((w (aref ,words i)))
+       (mem-write 32 (+ +io+ #x1000 (* 4 i))
+                  (cond ((= w +the-offset+) (+ #x100000 (* ,k #x1000)))
+                        ((= w +the-colour+) (logior #xFF000000 (evict-colour ,k)))
+                        (t w))))))
+
+(defun evict-step (k again)
+  "target K cleared, but not AGAIN, sampled and flipped -> the picture's pixel (4, 4), R G B A"
+  (declare (type (unsigned-byte 32) k) (type (unsigned-byte 8) again))
+  (if (= again 1)
+      (progn (put-step k *again*) (evict-run (length *again*)))
+      (progn (put-step k *step*) (evict-run (length *step*))))
   (host-vkp-pixel 4 4))
 
-(define-entry main "main" ()
-  (let ((r *rsx*) (wrong 0))
+(defun evict-round (again)
+  "each target's picture, and how many are wrong"
+  (declare (type (unsigned-byte 8) again))
+  (let ((wrong 0))
     (declare (type (unsigned-byte 32) wrong))
+    (dotimes (k +targets+)
+      (let ((got (evict-step k again)) (want (logior (ash (evict-colour k) 8) #xFF)))
+        (declare (type (unsigned-byte 32) got want))
+        (unless (= got want)
+          (when (< wrong 4)
+            (host-write-string "target ") (host-write-udec k)
+            (host-write-string ": (4,4) ") (host-write-hex got 8)
+            (host-write-string ", its colour ") (host-write-hex want 8) (host-newline))
+          (setq wrong (+ wrong 1)))))
+    (host-write-string (if (= again 1) "again, targets " "targets ")) (host-write-udec +targets+)
+    (host-write-string ", wrong pictures ") (host-write-udec wrong)
+    (host-write-string ", skipped ") (host-write-udec (pr-skipped *present*))
+    (host-newline))
+  nil)
+
+(define-entry main "main" ()
+  (let ((r *rsx*))
     (setf (rsx-io-base r) +io+ (rsx-io-size r) #x1000000 (rsx-control r) +control+ (rsx-label-base r) +labels+
           (aref (rsx-display-width r) 0) 16 (aref (rsx-display-height r) 0) 16
           (aref (rsx-display-pitch r) 0) 64 (rsx-display-count r) 1)
@@ -127,19 +152,9 @@
       (host-write-string "SKIP: no Vulkan device") (host-newline)
       (return-from main nil))
     (evict-run (length *start*))
-    (dotimes (k +targets+)
-      (let ((got (evict-step k)) (want (logior (ash (evict-colour k) 8) #xFF)))
-        (declare (type (unsigned-byte 32) got want))
-        (unless (= got want)
-          (when (< wrong 4)
-            (host-write-string "target ") (host-write-udec k)
-            (host-write-string ": (4,4) ") (host-write-hex got 8)
-            (host-write-string ", its colour ") (host-write-hex want 8) (host-newline))
-          (setq wrong (+ wrong 1)))))
-    (host-write-string "targets ") (host-write-udec +targets+)
-    (host-write-string ", wrong pictures ") (host-write-udec wrong)
-    (host-write-string ", skipped ") (host-write-udec (pr-skipped *present*))
-    (host-newline)
+    (evict-round 0)
+    ;; the targets that gave way are read from memory now
+    (evict-round 1)
     (host-vkp-dump "present.ppm")
     ;; the other two ways a target's image is freed are counted too: made again with more layers, and forgotten
     (let* ((p *present*) (address (aref (pr-target-address p) 0)))

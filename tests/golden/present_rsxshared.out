@@ -20,4 +20,12 @@ a texture in such tiles: 40960 of 40960
 the same memory where no region is: drawn: 40960 of 40960
 drawn over an SPU's band there: 40960 of 40960
 a texture there: 40960 of 40960
-given 13, of them read by no SPU 7, refused 0, lines taken 320, refused 0, skipped 0
+drawn over a picture in main memory: 40960 of 40960
+drawn over one in a tile region: 40960 of 40960
+surfaces that are more than memory: the first of them, put out: 16384 of 16384
+the last, which only the RSX has: 0 of 16384
+the first drawn over again: 16384 of 16384
+and the last: 16384 of 16384
+put out 1, of them lost 0, begun from memory 10
+given 23, of them read by no SPU 9, refused 0, lines taken 320, refused 0, skipped 0
+present: render targets: 22 made, 14 put out by another, the table holding 128
