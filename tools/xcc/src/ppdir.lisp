@@ -26,7 +26,7 @@
             "__add_const" "__add_cv" "__add_lvalue_reference" "__add_pointer" "__add_rvalue_reference"
             "__add_volatile" "__array_rank" "__builtin_addressof" "__builtin_bit_cast"
             "__builtin_constant_p" "__builtin_is_constant_evaluated" "__builtin_is_virtual_base_of"
-            "__builtin_launder" "__decay" "__has_unique_object_representations" "__has_virtual_destructor"
+            "__builtin_launder" "__builtin_source_location" "__decay" "__has_unique_object_representations" "__has_virtual_destructor"
             "__is_abstract" "__is_aggregate" "__is_array" "__is_base_of" "__is_bounded_array" "__is_class"
             "__is_compound" "__is_const" "__is_constructible" "__is_convertible" "__is_convertible_to"
             "__is_empty" "__is_enum" "__is_final" "__is_floating_point" "__is_function" "__is_fundamental"
@@ -164,6 +164,9 @@
   "1 when SYM is a defined macro or a built-in preprocessor operator"
   (declare (type (unsigned-byte 32) sym))
   (if (or (/= (mac-find sym) 0)
+          (= sym (pp s-curline))
+          (= sym (pp s-curfile))
+          (= sym (pp s-counter))
           (= sym (pp s-has-builtin))
           (= sym (pp s-has-attribute))
           (= sym (pp s-has-cpp-attribute))
@@ -1492,7 +1495,7 @@
   (pp-reset)
   (pp-syms)
   (setf (pp fbase) (tx nfiles) (pp tbase) (tk ttop) (tx syn-base) (tx nsyn) (pp synfile) 1
-        (pp lmh-base) (pp nlmh) (pp packh-base) (pp npackh)
+        (pp lmh-base) (pp nlmh) (pp packh-base) (pp npackh) (pp counter) 0
         (pp win-p) (if (tg-win-p tg) 1 0) (pp x86-p) (if (/= (tg-x86 tg) 0) 1 0))
   ;; token 0 is no token (non-builtin sentinel); in streaming mode token 1 is the builtin sentinel
   (tk-new +reg-t+)

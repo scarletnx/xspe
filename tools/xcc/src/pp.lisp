@@ -193,7 +193,7 @@
   (s-define) (s-undef) (s-include) (s-include-next) (s-if) (s-ifdef) (s-ifndef) (s-elif) (s-elifdef) (s-elifndef)
   (s-embed) (s-else) (s-endif) (s-defined) (s-va) (s-pragma) (s-pragma-op) (s-has-include) (s-has-include-next)
   (s-has-builtin) (s-has-attribute) (s-has-cpp-attribute) (s-line) (s-error) (s-warning) (s-hash) (s-hashhash)
-  (s-lp) (s-rp) (s-comma) (s-ellipsis) (s-curline) (s-curfile))
+  (s-lp) (s-rp) (s-comma) (s-ellipsis) (s-curline) (s-curfile) (s-counter) (counter))
 (defaccess pp *pp*)
 
 (defun pp-syms ()
@@ -210,7 +210,7 @@
         (pp s-line) (lit-sym "line") (pp s-error) (lit-sym "error") (pp s-warning) (lit-sym "warning")
         (pp s-hash) (lit-sym "#") (pp s-hashhash) (lit-sym "##") (pp s-lp) (lit-sym "(") (pp s-rp) (lit-sym ")")
         (pp s-comma) (lit-sym ",") (pp s-ellipsis) (lit-sym "...") (pp s-curline) (lit-sym "__LINE__")
-        (pp s-curfile) (lit-sym "__FILE__")))
+        (pp s-curfile) (lit-sym "__FILE__") (pp s-counter) (lit-sym "__COUNTER__")))
 
 (defun pp-pack-at (tok)
   "the active #pragma pack alignment (0 for default) at unit-relative token TOK"
@@ -742,25 +742,31 @@
 ;;; ---- dynamic macros ----------------------------------------------------------------------------------
 
 (defun dyn-macro (i reg)
-  "__LINE__ or __FILE__ at token I: their token at the top of region REG -> 1, or 0 for another token
+  "__LINE__, __FILE__, or __COUNTER__ at token I: their token at the top of region REG -> 1, or 0 for another token
    (pp.c's dyn_macro). Out of a macro expansion, the line and file of the invocation."
   (declare (type (unsigned-byte 32) i reg))
-  (if (or (/= (tk kind i) +ck-id+) (and (/= (tk sym i) (pp s-curline)) (/= (tk sym i) (pp s-curfile))))
+  (if (or (/= (tk kind i) +ck-id+)
+          (and (/= (tk sym i) (pp s-curline)) (/= (tk sym i) (pp s-curfile)) (/= (tk sym i) (pp s-counter))))
       0
       (let* ((invoked (and (< i +t0+) (/= (logand (tk fl i) +ctf-macro+) 0) (/= (tk grp i) 0) (/= (tk o0 i) 0)))
              (fi (if invoked (- (tk grp i) 1) (tk file i)))
              (delta (pp lm-delta fi))
              (s (tx nscr)))
         (declare (type (unsigned-byte 32) fi s) (type (signed-byte 64) delta))
-        (if (= (tk sym i) (pp s-curline))
-            (scr-udec (ldb (byte 32 0) (+ (if invoked (tk o0 i) (tk line i)) delta)))
-            ;; "\"%s\"" in pp.c's buffer of 512 bytes: 511 at most, the closing quote cut too
-            (let ((n (if (= (pp lm-has fi) 1) (pp lm-nlen fi) (file-nlen fi))))
-              (declare (type (unsigned-byte 32) n))
-              (scr-byte 34)
-              (dotimes (k (min n 510))
-                (scr-byte (if (= (pp lm-has fi) 1) (tx fnb (+ (pp lm-nstart fi) k)) (file-nbyte fi k))))
-              (when (<= n 509) (scr-byte 34))))
+        (cond
+          ((= (tk sym i) (pp s-counter))
+           (scr-udec (pp counter))
+           (setf (pp counter) (+ (pp counter) 1)))
+          ((= (tk sym i) (pp s-curline))
+           (scr-udec (ldb (byte 32 0) (+ (if invoked (tk o0 i) (tk line i)) delta))))
+          (t
+           ;; "\"%s\"" in pp.c's buffer of 512 bytes: 511 at most, the closing quote cut too
+           (let ((n (if (= (pp lm-has fi) 1) (pp lm-nlen fi) (file-nlen fi))))
+             (declare (type (unsigned-byte 32) n))
+             (scr-byte 34)
+             (dotimes (k (min n 510))
+               (scr-byte (if (= (pp lm-has fi) 1) (tx fnb (+ (pp lm-nstart fi) k)) (file-nbyte fi k))))
+             (when (<= n 509) (scr-byte 34)))))
         (let ((d (tk-new reg)))
           (declare (type (unsigned-byte 32) d))
           (synth d i s (- (tx nscr) s)))

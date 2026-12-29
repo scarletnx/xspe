@@ -2075,7 +2075,7 @@
             (let ((eqf (new-entity +e-func+ eq-sym eq-ty (aref *en-node* f))))
               (declare (type (unsigned-byte 32) eqf))
               (setf (aref *en-scope* eqf) s)
-              (set-eflag eqf (logior +ef-member+ +ef-defaulted+ +ef-defined+ +ef-inline+
+              (set-eflag eqf (logior +ef-member+ +ef-defaulted+ +ef-defined+ +ef-inline+ +ef-implicit+
                                      (if (eflag f +ef-constexpr+) +ef-constexpr+ 0)))
               (scope-add s eqf 0))))))))
 
@@ -2307,10 +2307,13 @@
                   (constexpr (unless (constant-init-p x 0) (fail (cfail-reason) n)))))
           (setq *cfail* 0))
         ;; constexpr literal classes (1..16 scalar fields: e.g. TypedAddress, Result, KMemoryRegionTypeValue)
+        ;; never cache ephemeral ce-arr-p handles (eval-const already reset *nce-arr*, so test the tag bits directly)
         (when (and (/= x 0) constexpr (class-p ty) (ce-literal-class-p (ta ty)))
           (let ((v (eval-const x)))
             (declare (type (unsigned-byte 64) v))
-            (when (= *cfail* 0) (setf (aref *en-val* e) v) (set-eflag e +ef-const+)))
+            (when (and (= *cfail* 0) (/= (logand v #xC000000000000000) +ce-arr-tag+))
+              (setf (aref *en-val* e) v)
+              (set-eflag e +ef-const+)))
           (setq *cfail* 0))))))
 
 (defun constant-init-p (x depth)
@@ -2764,6 +2767,11 @@
              ((and (= member 1) (not qualified) (= *fn-constrained* 0) (eflag f +ef-constrained+))
               ;; an unconstrained overload after a satisfied constrained one is shadowed
               (return-from declare-function 0))
+             ((and (= member 1) (not qualified) (eflag f +ef-implicit+))
+              ;; C++20 [class.spaceship]/1: an explicit operator== supersedes the one synthesised from operator<=> = default
+              (setf (aref *en-type* f) ty
+                    (aref *en-flags* f) (logandc2 (aref *en-flags* f)
+                                                  (logior +ef-implicit+ +ef-defaulted+ +ef-defined+))))
              (t (when (and (= member 1) (not qualified)) (fail-name +r-redefinition+ n sym))
                 (when (and (= static 1) (not (eflag f +ef-static+))) (fail-name +r-conflict+ n sym))
                 (when (eflag f +ef-implicit+)

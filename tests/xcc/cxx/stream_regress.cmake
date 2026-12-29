@@ -192,13 +192,13 @@ int main() {
   return w.u.v + (int)a + (int)c1 + (int)b1;
 }
 ")
-    # 10. Refuse 9+-arg hcall returning small register-class aggregate (would clobber r8)
+    # 10. Refuse 9+-arg hcall returning 16B register-pair aggregate (cannot pass r8 result ptr)
     set(f_hagg9 "${OUT}/refuse_hcall_agg9.cpp")
     set(o_hagg9 "${OUT}/refuse_hcall_agg9.o")
     file(WRITE "${f_hagg9}" "
-struct Small { int a; int b; };
-Small ext9(int, int, int, int, int, int, int, int, int);
-int main() { Small s = ext9(1, 2, 3, 4, 5, 6, 7, 8, 9); return s.a; }
+struct Pair16 { long a; long b; };
+Pair16 ext9(int, int, int, int, int, int, int, int, int);
+int main() { Pair16 s = ext9(1, 2, 3, 4, 5, 6, 7, 8, 9); return (int)s.a; }
 ")
     execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c "${f_hagg9}" -o "${o_hagg9}"
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
@@ -2033,6 +2033,139 @@ int main() {
         execute_process(COMMAND "${OUT}/cxx_batch4" RESULT_VARIABLE st TIMEOUT 60)
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch4 expected exit 42, got ${st}")
+        endif()
+
+        # Batch 5: derived-to-base PMF static_cast, &Der::base_fn declaring class,
+        # PMF pack deduction R (T::*)(A...), lambda enclosing pack params,
+        # defaulted operator<=> + explicit operator==, if-cond CTAD, Type{...};
+        # expression statement, 250 stacked switch cases, __COUNTER__, \e,
+        # __has_builtin(__builtin_source_location), __builtin___clear_cache.
+        file(WRITE "${OUT}/cxx_batch5.cpp" [=[
+#if !__has_builtin(__builtin_source_location)
+#error missing __builtin_source_location
+#endif
+static constexpr int c0 = __COUNTER__;
+static constexpr int c1 = __COUNTER__;
+static_assert(c1 == c0 + 1);
+static_assert('\e' == 27);
+
+// 1 & 2. Derived-to-base PMF static_cast and &Der::base_fn declaring class
+struct PmfBase {
+  int v = 10;
+  int base_fn(int x) { return v + x; }
+};
+struct PmfDer : PmfBase {
+  int der_fn(int x) { return v + x * 2; }
+};
+using BasePmf = int (PmfBase::*)(int);
+
+// 3. PMF parameter pack deduction R (T::*)(A...)
+template <class T, class... A>
+int invoke_pmf_pack(T& t, int (T::*f)(A...), A... args) {
+  return (t.*f)(args...);
+}
+
+// 4. Lambda with enclosing template parameter pack
+template <class... Args>
+int lambda_enclosing_pack(Args... vals) {
+  int sum = 0;
+  auto lam = [&sum](const Args&... xs) { ((sum += xs), ...); };
+  lam(vals...);
+  return sum;
+}
+
+// 5. Defaulted operator<=> with explicit operator==
+struct CmpBox {
+  int a;
+  int b;
+  auto operator<=>(const CmpBox&) const noexcept = default;
+  bool operator==(const CmpBox& o) const noexcept { return a == o.a; }
+};
+
+// 6. CTAD in if-condition declaration
+template <class T>
+struct Maybe {
+  T val;
+  bool ok;
+  explicit operator bool() const { return ok; }
+};
+template <class T> Maybe(T, bool) -> Maybe<T>;
+
+int test_if_ctad() {
+  if (const Maybe m = Maybe<int>{11, true}) {
+    return m.val;
+  }
+  return 0;
+}
+
+// 7. Temporary Type{args...}; expression statement
+int g_temp_side = 0;
+struct TempRun {
+  TempRun(int a, int b) { g_temp_side = a + b; }
+};
+
+// 8. 250+ stacked switch case labels
+int deep_switch(int x) {
+  switch (x) {
+#define CASE10(base) \
+  case (base)+0: case (base)+1: case (base)+2: case (base)+3: case (base)+4: \
+  case (base)+5: case (base)+6: case (base)+7: case (base)+8: case (base)+9:
+#define CASE50(base) CASE10(base) CASE10((base)+10) CASE10((base)+20) CASE10((base)+30) CASE10((base)+40)
+    CASE50(0) CASE50(50) CASE50(100) CASE50(150) CASE50(200)
+      return 1;
+    default:
+      return 2;
+  }
+}
+
+// 9. Constexpr array-wrapper range-for + operator[] (no stale ce-arr-p caching)
+struct CeStr {
+  const char* p;
+  unsigned long n;
+  constexpr bool empty() const { return n == 0; }
+};
+struct CeArr {
+  CeStr _M_elems[2];
+  constexpr const CeStr* data() const noexcept { return static_cast<const CeStr*>(_M_elems); }
+  constexpr const CeStr* begin() const noexcept { return data(); }
+  constexpr const CeStr* end() const noexcept { return data() + 2; }
+  constexpr const CeStr& operator[](unsigned long i) const noexcept { return _M_elems[i]; }
+};
+inline constexpr CeArr g_ce_arr{{{"ok", 2}, {"hi", 2}}};
+static_assert(!g_ce_arr[0].empty());
+static_assert([] {
+  for (const CeStr s : g_ce_arr) {
+    if (s.empty()) return false;
+  }
+  return true;
+}());
+
+int main() {
+  PmfDer d;
+  BasePmf bp1 = &PmfDer::base_fn;
+  BasePmf bp2 = static_cast<BasePmf>(&PmfDer::der_fn);
+  if ((d.*bp1)(5) != 15) return 1;
+  if ((d.*bp2)(5) != 20) return 2;
+  if (invoke_pmf_pack(d, &PmfDer::der_fn, 6) != 22) return 3;
+  if (lambda_enclosing_pack(3, 4, 5) != 12) return 4;
+  CmpBox x{1, 2}, y{1, 9};
+  if (!(x == y)) return 5;
+  if (test_if_ctad() != 11) return 6;
+  TempRun{13, 14};
+  if (g_temp_side != 27) return 7;
+  if (deep_switch(249) != 1 || deep_switch(300) != 2) return 8;
+  char buf[8] = {};
+  __builtin___clear_cache(buf, buf + 8);
+  return 42;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch5.o"
+                        "${OUT}/cxx_batch5.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch5.o"
+                        -o "${OUT}/cxx_batch5" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch5" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch5 expected exit 42, got ${st}")
         endif()
     endif()
 endif()

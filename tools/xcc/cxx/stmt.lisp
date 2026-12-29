@@ -77,8 +77,10 @@
     (declare (type (unsigned-byte 32) x))
     (cond
       ((= (nk n) +n-cond-decl+)
-       (let ((count (parse-specs n 0)))
-         (declare (type (unsigned-byte 32) count))
+       (let ((save-ac *allow-ctad*) (save-ct *ctad-tmpl*) (count 0))
+         (declare (type (unsigned-byte 32) save-ac save-ct count))
+         (setq *allow-ctad* 1 *ctad-tmpl* 0)
+         (setq count (parse-specs n 0) *allow-ctad* save-ac)
          (let ((type *ds-type*) (flags *ds-flags*))
            (declare (type (unsigned-byte 32) type flags))
            (cond
@@ -96,7 +98,8 @@
                         (setq *inits* (+ *inits* 1))
                         (let ((e (scope-first *scope* sym 0)))
                           (declare (type (unsigned-byte 32) e))
-                          (when (/= e 0) (setq x (var-ref e n)))))))))))))
+                          (when (/= e 0) (setq x (var-ref e n))))))))))
+           (setq *ctad-tmpl* save-ct))))
       (t (setq x (check-expr n))))
     (setq *cur-node* n)
     (cond ((/= *bad* 0) (bad-x))
