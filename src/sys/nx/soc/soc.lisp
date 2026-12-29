@@ -2043,7 +2043,7 @@
 (defun soc-dram-write (a v mask)
   (declare (type u64 a) (type u32 v mask))
   (unless (soc-dram-refused-p a)
-    (dev-dma-write32 a (dev-merge (dev-dma-read32 a) v mask)))
+    (dev-dma-write32 a (if (= mask #xFFFFFFFF) v (dev-merge (dev-dma-read32 a) v mask))))
   nil)
 
 (defun soc-dc-incr (d off v mask)
@@ -2540,3 +2540,49 @@
   "SIZE bytes (1, 2, 4) of V to physical PA"
   (declare (type u64 pa) (type u32 size v))
   (soc-write32 pa (wrap 32 (ash v (dev-lane-shift pa))) (dev-lane-mask pa size)))
+
+;; The 64 bits a Cortex-A57 loads or stores at once. In the three memories they are one access, with what two of 32 bits
+;; ask and leave: a page's mark, the wait proofs, the last read, the refusals. A refused one is counted once. Everywhere
+;; else, and where they are not aligned, they are two accesses, the low word's first.
+(declaim (inline soc-ram64))
+(defun soc-ram64 (pa)
+  "which memory holds the 8 bytes at PA: 1 DRAM, 2 IRAM, 3 TZRAM; 0 none, or PA is not aligned to 8"
+  (declare (type u64 pa))
+  (cond ((/= (logand pa 7) 0) 0)
+        ((and (>= pa +dram+) (< (- pa +dram+) *dram-size*)) 1)
+        ((and (>= pa +iram+) (< pa (+ +iram+ +iram-size+))) 2)
+        ((and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+))) 3)
+        (t 0)))
+
+(defun soc-read64 (pa)
+  "the 8 bytes at physical PA (a multiple of 4), little-endian"
+  (declare (type u64 pa))
+  (let ((ram (soc-ram64 pa)))
+    (declare (type u32 ram))
+    (if (= ram 0)
+        (let* ((lo (soc-read32 pa)) (hi (soc-read32 (+ pa 4))))
+          (declare (type u64 lo hi))
+          (logior lo (ash hi 32)))
+        (progn
+          (when-guest-profile (guest-prof-note-ram-read pa))
+          (when (= ram 3) (setq *soc-last-read* (+ pa 4)))
+          (cond ((and (= ram 1) (soc-dram-refused-p pa)) 0)
+                ((and (= ram 3) (soc-tzram-denied-p)) (soc-tzram-deny) 0)
+                (t (wmem-read 64 pa :le)))))))
+
+(defun soc-write64 (pa v)
+  "the 8 bytes of V to physical PA (a multiple of 4), little-endian"
+  (declare (type u64 pa v))
+  (let ((ram (soc-ram64 pa)))
+    (declare (type u32 ram))
+    (if (= ram 0)
+        (progn (soc-write32 pa (ldb (byte 32 0) v) #xFFFFFFFF)
+               (soc-write32 (+ pa 4) (ldb (byte 32 32) v) #xFFFFFFFF))
+        (progn
+          (when-guest-profile (guest-prof-note-ram-write))
+          (when (= *wait-proving* 1) (setq *wait-broken* 1))
+          (soc-watch-store pa)
+          (cond ((and (= ram 1) (soc-dram-refused-p pa)) nil)
+                ((and (= ram 3) (soc-tzram-denied-p)) (soc-tzram-deny) nil)
+                (t (wmem-write 64 pa v :le) nil)))))
+  nil)
