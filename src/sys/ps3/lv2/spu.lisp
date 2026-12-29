@@ -362,7 +362,9 @@
     (when (and (>= lib:*fmt-verbose* 1) (/= (isa.spu:spu-mfc-error cpu) 0))
       (host-write-string "spu ") (host-write-udec slot) (host-write-string ": MFC ")
       (isa.spu:mfc-error-say cpu)
-      (host-newline))))
+      (host-newline))
+    ;; no command refused: a compare of the program's own, an assertion of it more often than not
+    (when (and (>= lib:*fmt-verbose* 1) (= (isa.spu:spu-mfc-error cpu) 0)) (isa.spu:spu-halt-say cpu))))
 
 ;; SLOT's SPU for at most BUDGET instructions -> how many ran: the
 ;; interpreter here; a recompiler of SPU code redefines it (src/rec)
