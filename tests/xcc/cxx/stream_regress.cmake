@@ -3770,5 +3770,63 @@ int main() { return b21_c_suite(2, 1); }
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch21 expected exit 42, got ${st}")
         endif()
+
+        # 38. Batch 22: C 13..32-arg host calls via +r-va+, C float-to-int cast in static initialiser,
+        #     and C++ elaborated struct specifier in block not hiding member variable of same name
+        file(WRITE "${OUT}/cxx_batch22_c.c" [=[
+extern int b22_sum16(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7,
+                     int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15);
+typedef struct { int k1; int k2; } B22Tab;
+static const B22Tab b22_tab = {
+    ((int)(0.18 * ((long long)1 << 16) + 0.5)),
+    ((int)((1.0 / 0.18) * ((long long)1 << 6) + 0.5))
+};
+int b22_c_check(void) {
+    int s = b22_sum16(1, 2, 3, 4, 5, 6, 7, 8, 1, 1, 1, 1, 1, 1, 1, 1); // 36 + 8 = 44
+    int ok = (b22_tab.k1 == 11796 && b22_tab.k2 == 356) ? 1 : 0;
+    return s + ok; // 45
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch22.cpp" [=[
+extern "C" {
+int b22_sum16(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7,
+              int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15) {
+    return a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+a10+a11+a12+a13+a14+a15;
+}
+int b22_c_check(void);
+}
+namespace b22ns {
+struct constant { int arr[2]; };
+struct type { int base; };
+struct expr {
+    struct constant constant;
+    struct type type;
+    int run() {
+        int acc = 0;
+        for (int v : constant.arr) acc += v;
+        auto take = [](struct constant &c, struct type &t) { return c.arr[0] + t.base; };
+        struct constant &ref = constant;
+        struct type local = type;
+        local.base = type.base;
+        return acc + take(ref, local) + take(constant, type);
+    }
+};
+}
+int main() {
+    b22ns::expr e{ {{1, 2}}, {3} };
+    // e.run() = (1+2) + (1+3) + (1+3) = 11; b22_c_check() = 45 -> 45 - 11 + 8 = 42
+    return b22_c_check() - e.run() + 8;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" --tu-obj -c -o "${OUT}/cxx_batch22_c.o"
+                        "${OUT}/cxx_batch22_c.c" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch22.o"
+                        "${OUT}/cxx_batch22.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch22.o" "${OUT}/cxx_batch22_c.o"
+                        -o "${OUT}/cxx_batch22" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch22" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch22 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

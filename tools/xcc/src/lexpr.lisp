@@ -1182,7 +1182,9 @@
     ;; the first MAXARG named arguments in registers; the other named ones, then the variable ones, in an
     ;; area of the frame whose address is in R_VA
     (setq named (if (and (= (ct variadic ft) 1) (< (ct nf ft) na)) (ct nf ft) na)
-          nreg (min named (if host-call (- (host-arg-limit) sret) +maxarg+)))
+          nreg (cond ((not host-call) (min named +maxarg+))
+                     ((> (+ sret named) (host-arg-limit)) (- 8 sret))
+                     (t (min named (- (host-arg-limit) sret)))))
     (when (and (/= (ct kind (ct-unqual rt)) +ct-void+) (not (isagg rt)))
       (need rt "a function's result"))
     (deep (+ d sret nreg 1))

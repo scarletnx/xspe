@@ -2641,7 +2641,7 @@
          (all (+ sret-arg has-t np nvar)) (c 0))
     (declare (type (unsigned-byte 32) at np rc sret-arg nvar all c))
     (when (> (+ at 4 all) xcc::+sigs-cap+) (return-from cx-ft-sig 1))
-    (when (> all (if (= export 0) xcc::+host-va-maxarg+ xcc::+host-maxarg+)) (return-from cx-ft-sig 2))
+    (when (> all (if (= export 0) xcc::+host-va-maxarg+ 24)) (return-from cx-ft-sig 2))
     (when (= rc 0) (return-from cx-ft-sig 3))
     ;; when >8 args prevent using the result register for a 1..8B scalar-register aggregate return,
     ;; lower the return through r0 ('i'/'f'/'d') and store it to dslot after the call
