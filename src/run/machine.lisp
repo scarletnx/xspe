@@ -693,6 +693,7 @@
 (declaim (notinline machine-boot machine-open machine-frames machine-clock machine-insns machine-run
                     machine-status machine-trace machine-loaded machine-summary machine-peek machine-size machine-stall-dump
                     machine-before-load machine-before-save machine-state-check machine-deterministic-p machine-state-lacks-p
+                    machine-rest machine-window-ask machine-clock-host-p
                     machine-options-check machine-title-id machine-exit-status))
 
 (defun machine-boot () -1)
@@ -709,6 +710,17 @@
   (host-newline)
   t)
 (defun machine-deterministic-p () t)
+;; A machine whose guest threads go on when MACHINE-RUN returns (the PS3's, on host threads) defines these three.
+;; Every other one is at rest after each run, reads its window on the run loop's thread, and has a clock of its own.
+(defun machine-rest ()
+  "stop what still runs of the machine: the run loop's caller reads and changes it as a whole"
+  nil)
+(defun machine-window-ask ()
+  "T: the machine's drawing thread was asked for the turn's WINDOW-TURN; NIL: the run loop's thread does it now"
+  nil)
+(defun machine-clock-host-p ()
+  "T when MACHINE-CLOCK is the host's own clock, which nothing has to hold to real time"
+  nil)
 (defun machine-state-lacks-p (what save)
   "T, after a line WHAT: why, when a state of this machine as it is now would not be whole (SAVE 1), or none ever is
    (SAVE 0 too, for a load)"
@@ -900,10 +912,27 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
 
 ;;; ---- the run --------------------------------------------------------------------------------
 
+(declaim (type u8 *window-closed*))
+(defparameter *window-closed* 0 "1 once WINDOW-LOOK saw the window asked to close")
+
+(defun window-look ()
+  "read the window's events, on the thread that has the window now (MACHINE-WINDOW-ASK): the presenter pumps them,
+   and the window state's ring has a close with its stamp (WINDOW-EVENTS)"
+  (when (or (= (present:present-poll) 1) (= (window-events) 1)) (setq *window-closed* 1))
+  nil)
+
+(defun window-turn ()
+  "the window's and the pads' share of a turn of the run loop, for a machine that has it done on the thread that
+   draws (MACHINE-WINDOW-ASK): the pads' script and the tests' hand read the devices, some of which are the window's,
+   and the title is the window's too"
+  (window-look)
+  (host-pad-script-step (machine-frames))
+  (title-step)
+  nil)
+
 (defun window-closed-p ()
-  "T once the window was asked to close: by its close button (the presenter pumps the window's events, and the
-   window state's ring has the close with its stamp: WINDOW-EVENTS), or by the tests' hand (the setting PAD_LIVE)"
-  (or (= (present:present-poll) 1) (= (window-events) 1) (/= *win-close-ns* 0) (= (host-hand-close) 1)))
+  "T once the window was asked to close: by its close button (WINDOW-LOOK), or by the tests' hand (the setting PAD_LIVE)"
+  (or (/= *window-closed* 0) (/= *win-close-ns* 0) (= (host-hand-close) 1)))
 
 (defun limit-reached-p ()
   (or (and (/= *opt-frames* 0) (>= (machine-frames) *opt-frames*))
@@ -944,24 +973,37 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   "the virtual time the next machine-run may run to. Deterministic, none; paced with the frame's table (TABLE 1),
    a frame just ended (the machine's frames are not FRAMES) waits for the next one's start in the table's one
    deadline wait (HOST-FRAME-WAIT), and a frame then runs at once to its end; a guest that shows no frame for
-   *FRAME-AHEAD* is paced; without the table, PACE-WAIT keeps the virtual clock to real time"
+   *FRAME-AHEAD* is paced; without the table, PACE-WAIT keeps the virtual clock to real time, and a clock that is
+   the host's own (MACHINE-CLOCK-HOST-P) is there by itself: none"
   (declare (type u32 table) (type u64 frames))
   (cond ((or (= *opt-deterministic* 1) (= *opt-unpaced* 1)) #xFFFFFFFFFFFFFFFF)
+        ((and (= table 0) (machine-clock-host-p)) #xFFFFFFFFFFFFFFFF)
         ((= table 0) (pace-wait (machine-clock)) (pace-limit))
-        ((/= (machine-frames) frames) (with-time-bucket-void (:wait) (host-frame-wait (pace-due (machine-clock)))) (frame-limit))
+        ;; this wait shows the picture that waits for its vblank, on this thread: nobody draws beside it
+        ((/= (machine-frames) frames) (machine-rest) (with-time-bucket-void (:wait) (host-frame-wait (pace-due (machine-clock)))) (frame-limit))
         (t (when (>= (machine-clock) (frame-limit))
              (pace-wait (wrap 64 (- (machine-clock) *frame-ahead*))))
            (frame-limit))))
 
 (defun run-loop ()
-  "run until a limit or the end -> the last stop code"
+  "run until a limit or the end, and bring the machine to rest -> the last stop code"
+  (let ((stop (run-turns)))
+    (machine-rest)
+    stop))
+
+(defun run-turns ()
+  "the run loop's turns until a limit or the end -> the last stop code"
   (pace-reset (machine-clock))
   (let ((table (if (or (= *opt-deterministic* 1) (= *opt-unpaced* 1)) 0 (host-frame-on))) (frames (machine-frames)))
     (declare (type u32 table) (type u64 frames))
    (loop
     (when (/= (host-stop-requested) 0) (return +run-stopped+))
-    (when (limit-reached-p) (return +run-go+))
-    (host-pad-script-step (machine-frames))
+    (let ((asked (machine-window-ask)))
+      (unless asked (window-look))
+      (when (limit-reached-p) (return +run-go+))
+      (unless asked
+        (host-pad-script-step (machine-frames))
+        (title-step)))
     (let ((until (run-until table frames)))
       (setq frames (machine-frames))
       (let* ((t0 (host-real-usec)) (stop (machine-run until)))
@@ -971,7 +1013,6 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
                (udec *wd-fired-frame*) ", " (udec *wd-fired-insns*) " instructions run meanwhile; the guest's threads:")
           (when (machine-stall-dump)
             (say 0 "run: watchdog: the run goes on")))
-        (title-step)
         (unless (= stop +run-go+)
           (return stop)))))))
 
@@ -1010,6 +1051,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (loop
     (when (/= (host-stop-requested) 0) (return +run-stopped+))
     (let ((ready (host-control-wait (machine-frames) +control-tend-usec+)))
+      (window-look)
       (when (window-closed-p)
         (host-fresh-line)
         (say 0 "run: the window was asked to close while the control mode waited for a command: the run ends at frame "

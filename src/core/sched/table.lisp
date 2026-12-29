@@ -241,6 +241,7 @@
                           *sched-yield-any*
                           *sched-stop-parked-mask* *sched-world-parked-mask*
                           *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
+                          *sched-run-on* *sched-rest* *sched-end* *sched-owed* *sched-told*
                           *sched-conc-table* *sched-conc-state* *sched-conc-calibrated* *sched-conc-deterministic*
                           *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*
                           *sched-conc-slot-lock-mode* *sched-conc-slot-weak-probe*

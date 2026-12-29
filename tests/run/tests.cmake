@@ -102,6 +102,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/pace.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/pace -P ${CMAKE_CURRENT_LIST_DIR}/pace.cmake)
     set_tests_properties(run_pace PROPERTIES TIMEOUT 300)
+    # a machine whose guest goes on after each run: no bound in time, the window its drawing thread's, one rest
+    add_test(NAME run_goeson
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/run_goeson.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/goeson.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/goeson -P ${CMAKE_CURRENT_LIST_DIR}/goeson.cmake)
+    set_tests_properties(run_goeson PROPERTIES TIMEOUT 300)
     # the command line: what it does not take is refused in one line on stderr; --help and a run's first line
     # say the build's machine and mode
     add_test(NAME run_options

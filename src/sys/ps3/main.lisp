@@ -86,7 +86,9 @@
 ;;; boots to the same ones, and they hold keys), nor the presenter's and
 ;;; the recompiler's (host objects; the recompiler starts empty).
 
-(defconstant run-chunk 2000000)        ; instructions per sched-run call at most
+;; On the deterministic scheduler nothing runs beside the run loop, so its turns are counted in instructions. On
+;; host threads they come with a new frame and by the time (os-slice-stop-p, os-slice-usec), the threads going on
+(defconstant run-chunk 2000000)        ; instructions per sched-run call at most, on the deterministic scheduler
 
 (declaim (type ppu *cpu*))
 (defvar *cpu* (make-ppu))
@@ -181,6 +183,9 @@
         *sched-profile* (if (= *opt-profile* 1) 1 0))
   ;; the guest threads on host threads, unless the run is to be the same every time
   (sched:sched-host-set (if (machine-deterministic-p) 0 1))
+  ;; ... and they go on while the run loop has its turn (MACHINE-REST), but for the log of each run's end, which
+  ;; reads every thread's registers
+  (setq sched:*sched-run-on* (if (and (sched:sched-host-mode-p) (= *sched-log* 0)) 1 0))
   (sched:sched-lock-prof-set (if (and (= *opt-profile* 1) (sched:sched-host-mode-p)) 1 0))
   ;; a watch sees the PPU's stores only interpreted: recompiled blocks store straight to memory
   (ps3-rec-options (if (or (= *opt-interp* 1) (/= *watch-arg-len* 0)) 0 1)
@@ -195,9 +200,11 @@
 
 (defun run-budget ()
   "the instructions the next sched-run may run"
-  (if (= *opt-insns* 0)
-      run-chunk
-      (min run-chunk (- *opt-insns* *run-total*))))
+  (let ((chunk (if (= sched:*sched-run-on* 1) #xFFFFFFFFFFFFFFFF run-chunk)))
+    (declare (type u64 chunk))
+    (if (= *opt-insns* 0)
+        chunk
+        (min chunk (- *opt-insns* *run-total*)))))
 
 (defun say-stop (what)
   "the run ended for a reason other than a limit or the exit"
@@ -350,6 +357,7 @@
   (let ((key (logior sys.ps3.lv2::*video-resolution-id* (ash sys.ps3.lv2::*video-aspect* 8) #x10000)))
     (unless (= key *video-told*)
       (setq *video-told* key)
+      (machine-rest)                    ; the presenter's own state, which the drawing thread reads
       (let* ((h (sys.ps3.lv2::video-resolution-height sys.ps3.lv2::*video-resolution-id*))
              (wide (/= sys.ps3.lv2::*video-aspect* 1)))
         (present:present-video-mode (if wide (floor (+ (* h 16) 4) 9) (floor (+ (* h 4) 1) 3)) h
@@ -410,13 +418,29 @@
   (when (= *opt-flip-log* 1) (time-start *gcm-rsx*))
   nil)
 
+(defun machine-clock-host-p () (sched:sched-host-mode-p))
+
+(defun machine-rest ()
+  "the threads and the units that went on after the last run stop; what they ran since counts"
+  (setq *run-total* (+ *run-total* (sched:sched-rest)))
+  nil)
+
+(defun machine-window-ask ()
+  "while the threads go on, the window is the drawing thread's (gcm-window-ask)"
+  (if (= sched:*sched-rest* 1)
+      nil
+      (sys.ps3.lv2::gcm-window-ask)))
+
+(defun sys.ps3.lv2::gcm-window-turn () (window-turn))
+
 (defun machine-run (until)
-  "the threads up to virtual time UNTIL or a chunk of instructions"
+  "the threads up to virtual time UNTIL, a new frame, a vblank's time or, on the deterministic scheduler, a chunk
+   of instructions"
   (declare (type u64 until))
   (video-tell-presenter)
   (setq *sched-until* until)
   (setq *run-total* (+ *run-total* (sched-run *cpu* (run-budget))))
-  (let ((stop *sched-stop*))
+  (let ((stop sched:*sched-end*))
     (cond ((= stop sched-stop-max-steps) +run-go+)
           ((or (= stop sched-stop-hle-todo) (= stop sched-stop-syscall-todo))
            (setq *run-todo* (+ *run-todo* 1))

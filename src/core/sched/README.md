@@ -65,6 +65,17 @@ switch has the deterministic scheduler alone.
   host's scheduler does. The references have no threads, so only lowered
   programs check this mode (`lower_sched_host`, `lower_horizon_kernel_host`).
 
+A run on host threads (`sched-loop`) ends at rest: each unit parked, each
+thread stopped at its next turn of the machine lock. A driver that wants its
+turn without that cost sets `*sched-run-on*`: a run that ends for a limit,
+the time or `os-slice-stop-p` then leaves the threads and the units at work,
+the next run takes them as they are, and `sched-rest` stops them when the
+driver needs the machine for itself. A thread's own stop (a fault, a call
+with no body) between two runs is the next run's, `*sched-end*` says why a
+run ended, and the instructions run between two runs count in the next
+(`lower_sched_run_on`). The PS3's main program drives it so
+(`src/sys/ps3/main.lisp`); Horizon still rests after every run.
+
 On PS3, GETLLAR records the line under its stripe. A successful reservation
 store clears matching monitors before it releases that stripe
 (`line-committed`). This records a store of equal bytes even before the

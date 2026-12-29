@@ -46,6 +46,10 @@
 ;;;;                              (timers, devices), or NO-DEADLINE
 ;;;;   (os-slice-begin)           before a slice -> a mark for os-slice-done
 ;;;;   (os-slice-done slot n m)   after a slice of N instructions of SLOT
+;;;;   (os-slice-stop-p)          T when the run ends for its driver's turn; the
+;;;;                              lock is held, and T is asked for once a turn
+;;;;   (os-slice-usec)            microseconds of real time after which the run
+;;;;                              ends for its driver's turn, 0 for none
 ;;;;   (os-exit-p)                T when the process asked to end
 ;;;;   (os-busy-p)                T when something runs without a thread
 ;;;;                              (the PS3's SPUs)
