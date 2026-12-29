@@ -1146,25 +1146,44 @@
                     (back text))
                   val))))))
 
+  #+ctil
+  (defun input-entry (what)
+    "The search-cache's file of WHAT under the inputs read so far; NIL without a search-cache."
+    (let ((d (%setting "search-cache")))
+      (and (stringp d) (plusp (length d))
+           (format nil "~A/~A.lisp" d (%input-digest what)))))
+
+  #+ctil
+  (defun input-entry-text (file kept)
+    "The value's text in KEPT, what the entry FILE holds: its length, a space and the text. An empty or cut one is an
+     error that names FILE."
+    (let* ((sp (position #\Space kept))
+           (text (if sp (subseq kept (1+ sp)) "")))
+      (unless (and sp (string= (subseq kept 0 sp) (format nil "~D" (length text)))
+                   (plusp (length text)) (char= (char text (1- (length text))) #\)))
+        (error "~A is no whole entry of the search cache: delete it, and it is made again" file))
+      text))
+
   (defun cached-input-eval (what thunk)
     "Evaluate THUNK, caching its printable result in the build's search-cache under
      ctil's %INPUT-DIGEST of WHAT (all files loaded so far plus ctil's build). The entry is (value lines): the file and
-     line of each of its conses come back with it, so that an error in a kept expansion names the source's line."
-    (let* ((file #+ctil (let ((d (%setting "search-cache")))
-                          (and (stringp d) (plusp (length d))
-                               (format nil "~A/~A.lisp" d (%input-digest what))))
-                 #-ctil nil)
+     line of each of its conses come back with it, so that an error in a kept expansion names the source's line.
+     A THUNK that reads an input the key lacks (a file, or a setting that nothing read before) is an error."
+    (let* ((file #+ctil (input-entry what) #-ctil nil)
            (kept (and file (%cache-read file))))
       (flet ((back (text)
                (let ((entry (worker-read text)))
                  #+ctil (%form-lines-set (first entry) (second entry))
                  #-ctil (first entry))))
         (if kept
-            (back kept)
+            (back #+ctil (input-entry-text file kept) #-ctil kept)
             (let ((val (funcall thunk)))
+              #+ctil (when (and file (string/= file (input-entry what)))
+                       (error "~A: the body read a file, or a setting that nothing read before, that its key lacks (:keyed)"
+                              what))
               (if file
                   (let ((text (worker-print (list val #+ctil (%form-lines val) #-ctil ""))))
-                    (%cache-write file text)
+                    (%cache-write file (format nil "~D ~A" (length text) text))
                     (back text))
                   val))))))
 
@@ -1172,7 +1191,11 @@
     "Like DEFMACRO, caching the returned expansion form in search-cache under
      ctil's %INPUT-DIGEST of TAG, the current package name, and the call's arguments. A body that begins with
      (:keyed (VAR FORM)) has VAR's value in the key too: FORM runs at each call, kept or not. A plan search belongs
-     there: it reads settings that the digest leaves out (plan-set), and it writes files."
+     there: it reads settings that the digest leaves out (plan-set), and it writes files.
+     The body must follow from its arguments, :keyed's value and what the files loaded before say. One that opens or
+     probes a file, or reads a new setting, is an error. Nothing sees the rest: a variable set anew since the file's
+     load began or bound around the call, plan-set, %WORKER-COUNT. What the body leaves behind but its form (a push, a
+     table) is lost on a hit."
     (let* ((doc (and (stringp (car body)) (cdr body) (car body)))
            (forms (if doc (cdr body) body))
            (keyed (and (consp (car forms)) (eq (caar forms) :keyed) (cadr (car forms))))
