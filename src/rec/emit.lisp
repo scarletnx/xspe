@@ -289,7 +289,7 @@
                *rec-tcold-post-dirty*)
          (type (simple-array u8 (64)) *rec-tcold-kind*))
 (defconstant +rec-fp-reset+ #xFFFFFFFF "host reset FP control mode (no non-reset chain mode active)")
-(define-tls *rec-fp-chain-word* *rec-fp-cur-word* *rec-tcold-n*
+(define-tls *rec-fp-chain-word* *rec-fp-cur-word* *rec-tcold-n* *rec-tcold-on*
             *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
             *rec-tcold-vdirty* *rec-tcold-post-vdirty* *rec-tcold-pre-fp* *rec-tcold-post-fp*
             *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-step* *rec-tcold-dirty* *rec-tcold-post-dirty*
@@ -301,7 +301,8 @@
 (defparameter *rec-cell-now* 0 "the link cell of the block being written (a local table's: its first)")
 (defparameter *rec-space-cold-on* 0 "1: defer space-store write-hook checks to a cold tail after block end")
 (defparameter *rec-scold-n* 0 "pending cold space-store stubs for the current block (space.lisp)")
-(defparameter *rec-tcold-on* 1 "1: defer trap fallback stubs to the block's cold end (after exit, before pool)")
+(defparameter *rec-tcold-on* 1
+  "1: defer trap fallback stubs to the block's cold end (after exit, before pool); 0 in the thread that writes one")
 (defparameter *rec-tcold-n* 0 "pending cold trap stubs for the current block")
 (defparameter *rec-tcold-jmp* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *rec-tcold-ret* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
