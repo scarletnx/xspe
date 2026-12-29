@@ -23,6 +23,7 @@
     #:a64-bus-fetch-direct-p #:a64-fetch-flush-all
     #:a64-bus-data-direct-p #:a64-data-flush-all #:a64-data-write-flush-all #:a64-excl-set #:a64-excl-clear #:*a64-excl-mask*
     #:a64-tlb-flush #:a64-tlb-flush-others
+    #:a64-link-ctx #:a64-mmu-gen #:a64-fetch-pa #:a64-fp-trap #:+xl-fault+
     #:*a64-watch-va* #:*a64-watch-pa* #:*a64-watch-n* #:*a64-watch*
     ;; the host role + GCC AArch64 -mcpu= fallback models (cost.lisp)
     #:a64-insn-cost #:a64-insn-cost-units

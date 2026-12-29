@@ -231,7 +231,8 @@
   (let* ((slot (a64-core-slot cpu))
          (base (ash slot 6)))
     (declare (type u32 slot base))
-    (setf (aref *a64-fetch-tag* slot) 0)
+    (setf (a64-mmu-gen cpu) (wrap 64 (+ (a64-mmu-gen cpu) 1))
+          (aref *a64-fetch-tag* slot) 0)
     (dotimes (i 64)
       (setf (aref (a64-tlb-va cpu) i) 0
             (aref *a64-dr-tag* (+ base i)) 0
@@ -656,6 +657,39 @@
                         (wmem-read 32 pa :le)
                         (a64-bus-read32 pa ns)))
                   (a64-bus-read32 pa ns)))))))
+
+(defun a64-fetch-pa (cpu pc)
+  "translate PC for instruction fetch without raising an exception -> PA page | (NS << 48) | (direct << 49),
+   or +XL-FAULT+ on unaligned PC, translation/permission fault, or refusal"
+  (declare (type a64 cpu) (type (unsigned-byte 64) pc))
+  (when (/= (logand pc 3) 0)
+    (return-from a64-fetch-pa +xl-fault+))
+  (let* ((slot (a64-core-slot cpu))
+         (el (a64-el cpu))
+         (key (logior (logand pc #xFFFFFFFFFFFFF000) (ash el 2) 1)))
+    (declare (type u32 slot) (type (unsigned-byte 2) el) (type u64 key))
+    (when (= (aref *a64-fetch-tag* slot) key)
+      (return-from a64-fetch-pa (aref *a64-fetch-pa* slot)))
+    (let* ((exc0 (a64-exc cpu)) (ref0 (a64-refused cpu))
+           (p (a64-translate cpu pc +acc-fetch+ el)))
+      (declare (type (unsigned-byte 8) exc0 ref0) (type u64 p))
+      (if (or (/= (logand p +xl-fault+) 0) (/= (a64-exc cpu) exc0))
+          (progn (setf (a64-exc cpu) exc0 (a64-refused cpu) ref0)
+                 +xl-fault+)
+          (let* ((pa-page (logand p #xFFFFFFFFF000))
+                 (ns (bit-at p 48))
+                 (r (if (< el 2) 1 el))
+                 (sctlr (regime-sctlr r))
+                 (mmu-on (and (/= (logand sctlr 1) 0)
+                              (not (and (= r 1) (= (a64-el2-enabled cpu) 1)
+                                        (= (bit-at (sreg hcr-el2) 27) 1)))))
+                 (direct (if mmu-on (a64-bus-fetch-direct-p pa-page ns) 0))
+                 (entry (logior pa-page (ash ns 48) (ash (if (/= direct 0) 1 0) 49))))
+            (declare (type u64 pa-page entry) (type (unsigned-byte 1) ns))
+            (when mmu-on
+              (setf (aref *a64-fetch-tag* slot) key
+                    (aref *a64-fetch-pa* slot) entry))
+            entry)))))
 
 (defun a64-fetch (cpu pc)
   "the instruction at PC: a PC alignment fault, or the translated fetch -> the word; on a

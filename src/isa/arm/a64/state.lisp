@@ -86,7 +86,10 @@
       (claim 0 :type (unsigned-byte 8))
       (pmcnten 0 :type (unsigned-byte 32))
       (pmovs 0 :type (unsigned-byte 32))
-      (pmint 0 :type (unsigned-byte 32)))))
+      (pmint 0 :type (unsigned-byte 32))
+      ;; recompiler per-address-space link context tag (src/rec/a64.lisp) and MMU generation (mmu.lisp)
+      (link-ctx 0 :type (unsigned-byte 64))
+      (mmu-gen 0 :type (unsigned-byte 64)))))
 
 ;; SVE's predicate registers (sve.lisp): P0-P15 and FFR, VL/8 bits each, one bit a vector byte (the
 ;; 128-bit vector length described is 16)

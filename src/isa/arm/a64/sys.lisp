@@ -493,6 +493,7 @@
 ;; and SEVL (5) set the event register (SEV: A64-SEND-EVENT too); every other
 ;; hint is a NOP in ARMv8.0.
 (defa64 hint (:doc "hint")
+  (:props :end-guard (and (= crm 0) (>= op2 2) (<= op2 5)))
   (feature-case
     (:el3
      (when (= crm 0)
