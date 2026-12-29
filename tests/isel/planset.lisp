@@ -70,6 +70,14 @@
     (let ((r (funcall taken (cons (car (funcall without two 'isa.mips::lui)) (list none)))))
       (set-check "one that the set says has no plan has none, with the set's reason" (list (funcall plan-of r 'isa.mips::lui) (equal (cdr r) (list none)))
                  '(nil t))))
+  ;; #6123: plan-set-held reports failing instruction names and reasons
+  (multiple-value-bind (held failed)
+      (plan-set-held (spoil found 'isa.mips::addu (lambda (e) (subst (intern "NO-SUCH-TILE" :isa.x86) (intern "ADD.R/M32.R32" :isa.x86) e)))
+                     names check 60)
+    (declare (ignore held))
+    (set-check "plan-set-held names failing instructions with reasons"
+               (list (mapcar #'car failed) (and (stringp (cdar failed)) (> (length (cdar failed)) 0)))
+               '((isa.mips::addu) t)))
   ;; #6123: store-static-test skips compound static-leaf masks (e.g. DEST bit-mask blends)
   ;; while still splitting plain field tests and compound tests with dynamic branches
   (let ((fs '((bc . 2) (dest . 4))))

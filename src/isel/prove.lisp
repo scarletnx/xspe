@@ -164,7 +164,7 @@
                  (kept (and file (with-run-errors (sat-answer-kept file name hash))))
                  (check (and kept (or #+ctil (%cache-verify-p)
                                       (= (mod (parse-integer name :end 2 :radix 16) 64) 0))))
-                 (r (if (and kept (not check)) (svref kept 0) (aig-sat l b t)))
+                 (r (if (and kept (not check)) (svref kept 0) (let ((t0 (get-internal-real-time))) (core::note-unknown-time (aig-sat l b t) t0))))
                  (new (if (and kept (not check)) kept (vector r (aig-conflicts) (aig-decisions)))))
             (when (and check (not (equalp new kept)))
               (with-run-errors
