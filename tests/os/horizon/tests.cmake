@@ -559,7 +559,7 @@ xspe_eval_test(horizon_nifm_host ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/ne
 xspe_eval_test(horizon_ldn_lan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/netbld.lisp ${XSPE_LIB} ${XSPE_A64_EL0}
     ${hz_area_svc} ${hz_kernel_ipc} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/ldnlan.lisp)
 # sfdnsres on `--net host' (and `lan'), with a host's resolver that the test gives
-xspe_eval_test(horizon_dns_host ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/netbld.lisp ${XSPE_LIB} ${XSPE_A64_EL0}
+xspe_eval_test(horizon_dns_host ${XSPE_CORE} ${hz_t}/dnsbld.lisp ${XSPE_LIB} ${XSPE_A64_EL0}
     ${hz_area_svc} ${hz_kernel_ipc} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/dnshost.lisp)
 # the shared area with the Switch 2's parameters (src/sys/ounce/params.lisp), for the tests of what only the Switch 2
 # has

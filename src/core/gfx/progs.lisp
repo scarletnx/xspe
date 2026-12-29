@@ -618,6 +618,7 @@
                                  (len u32)) s32
   (declare (ignore kit key-lo key-hi src len))
   0)
+(host-does :blobcache host-blobcache-kit-get host-blobcache-kit-put)
 
 (define-progs-soa-struct progs-disk-meta pdk-
   (mask 0 :type u64) (extra 0 :type u64) (corner 0 :type u32) (nunits 0 :type u32) (blob-len 0 :type u32)

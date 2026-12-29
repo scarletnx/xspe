@@ -150,7 +150,7 @@
              *ref-aout-played*)
       *ref-aout-frames*))
 
-(host-does :audio-wait host-audio-open host-audio-commit host-audio-wait)
+(host-does :audio-wait host-audio-open host-audio-begin host-audio-commit host-audio-wait)
 
 ;;; ---- a real sound chip -------------------------------------------------------------------------------
 

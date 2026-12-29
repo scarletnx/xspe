@@ -662,7 +662,9 @@
 
 (host-does :file host-file-open host-file-open-rw host-file-create host-file-read host-file-read-wide host-file-write
            host-file-replace host-file-remove host-file-mkdir host-file-dirent host-file-dirent-size
-           host-file-time host-file-size host-file-close)
+           host-file-time host-file-size host-file-close host-file-exec-p host-file-chmod-exec)
 (host-does :audio-wait host-audio-block host-audio-period)
+(host-does :thread host-child-start)
+(host-does :thread-join host-exec-run host-child-end)
 
 ;; AUDIO-PUT, one 48 kHz stereo f32 stream, is the audio state's simplest stream: src/lib/audout.lisp.

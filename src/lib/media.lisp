@@ -153,6 +153,7 @@
            0)))))
 
 (defconstant media-handles 64)          ; more than the platform keeps (CTIL_MEDIA_MAX)
+(host-does :media host-media-open host-media-open-config host-media-close host-media-decode host-media-flush)
 (defun media-close-all ()
   "close every decoder of the platform: after a state load they are those of the run before it, and the handles in the
    state name decoders of the run that saved it. The machine forgets its handles, or opens a decoder for each again"

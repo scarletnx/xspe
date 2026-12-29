@@ -82,6 +82,8 @@
 (defhost host-net-rname ((a4 u32) (out u32) (max u32)) s32
   (- +eai-noname+))
 
+(host-does :net host-net-resolve host-net-rname)
+
 ;;; ---- the names ----------------------------------------------------------------------------------
 
 (defun net-lower (c)
@@ -141,35 +143,10 @@
   (when (= *net-dns-ea* 0) (setq *net-dns-ea* (stage-alloc (+ +net-name-max+ (* 4 +net-names+)))))
   *net-dns-ea*)
 
-(defun net-resolve-host ()
-  "the name, asked of the host's resolver -> 0, or a getaddrinfo error"
-  (build-case
-    (:net-host
-      (let ((ea (net-dns-stage)))
-        (declare (type u32 ea))
-        (if (= ea 0)
-            +eai-fail+
-            (progn
-              (dotimes (i *net-name-len*) (mem-write 8 (+ ea i) (aref *net-name* i)))
-              (let ((r (net-host-call (host-net-resolve ea *net-name-len* (+ ea +net-name-max+) +net-names+))))
-                (declare (type s32 r))
-                (if (< r 0)
-                    (- r)
-                    (if (= r 0)
-                        +eai-nodata+
-                        (progn
-                          (setq *net-naddr* (min r +net-names+))
-                          (dotimes (k *net-naddr*)
-                            (let ((a 0) (b (+ ea +net-name-max+ (* 4 k))))
-                              (declare (type u32 a b))
-                              (dotimes (i 4) (setq a (logior (ash a 8) (mem-read 8 (+ b i)))))
-                              (setf (aref *net-addrs* k) a)))
-                          0))))))))
-    (t +eai-again+)))
-
-(defun net-resolve (flags service)
-  "the IPv4 addresses of the name, for getaddrinfo's FLAGS (FreeBSD's AI_ bits) with a service (SERVICE 1) or
-   none (0), into *NET-ADDRS* -> 0, or a getaddrinfo error"
+(defun net-resolve-begin (flags service)
+  "Prepare a name lookup under the caller's lock -> 0 or a getaddrinfo error when answered locally,
+   or -1 when the caller must invoke HOST-NET-RESOLVE on (*NET-DNS-EA*, *NET-NAME-LEN*) unlocked
+   and finish with NET-RESOLVE-END."
   (declare (type u32 flags service))
   (setq *net-naddr* 0)
   (let ((v4 (net-name-ipv4)))
@@ -186,11 +163,54 @@
           ((< v4 #x100000000) (setf (aref *net-addrs* 0) v4 *net-naddr* 1) 0)
           ((logbitp 2 flags) +eai-noname+)
           ((net-name-localhost-p) (setf (aref *net-addrs* 0) #x7F000001 *net-naddr* 1) 0)
-          ((= *net-mode* +net-mode-host+) (net-resolve-host))
+          ((= *net-mode* +net-mode-host+)
+           (build-case
+             (:net-host
+               (let ((ea (net-dns-stage)))
+                 (declare (type u32 ea))
+                 (if (= ea 0)
+                     +eai-fail+
+                     (progn
+                       (dotimes (i *net-name-len*) (mem-write 8 (+ ea i) (aref *net-name* i)))
+                       (setq *net-host-calls* (wrap 32 (+ *net-host-calls* 1)))
+                       -1))))
+             (t +eai-again+)))
           (t +eai-again+))))
 
-(defun net-rname (a4)
-  "the name of address A4 into *NET-NAME* -> 0, or a getaddrinfo error"
+(defun net-resolve-end (ea r)
+  "Finish a host lookup whose HOST-NET-RESOLVE returned R into staging EA -> 0, or a getaddrinfo error."
+  (declare (type u32 ea) (type s32 r))
+  (if (< r 0)
+      (- r)
+      (if (= r 0)
+          +eai-nodata+
+          (progn
+            (setq *net-naddr* (min r +net-names+))
+            (dotimes (k *net-naddr*)
+              (let ((a 0) (b (+ ea +net-name-max+ (* 4 k))))
+                (declare (type u32 a b))
+                (dotimes (i 4) (setq a (logior (ash a 8) (mem-read 8 (+ b i)))))
+                (setf (aref *net-addrs* k) a)))
+            0))))
+
+(defun net-resolve (flags service)
+  "the IPv4 addresses of the name, for getaddrinfo's FLAGS (FreeBSD's AI_ bits) with a service (SERVICE 1) or
+   none (0), into *NET-ADDRS* -> 0, or a getaddrinfo error"
+  (declare (type u32 flags service))
+  (let ((p (net-resolve-begin flags service)))
+    (declare (type s32 p))
+    (if (>= p 0)
+        (wrap 32 p)
+        (build-case
+          (:net-host
+            (let ((ea *net-dns-ea*))
+              (declare (type u32 ea))
+              (net-resolve-end ea (host-net-resolve ea *net-name-len* (+ ea +net-name-max+) +net-names+))))
+          (t +eai-again+)))))
+
+(defun net-rname-begin (a4)
+  "Prepare a reverse lookup for A4 under the caller's lock -> 0 or a getaddrinfo error when answered locally,
+   or -1 when the caller must invoke HOST-NET-RNAME on (A4, *NET-DNS-EA*) unlocked and finish with NET-RNAME-END."
   (declare (type u32 a4))
   (cond ((= (ash a4 -24) 127)
          (dotimes (i 9) (setf (aref *net-name* i) (aref *net-localhost* i)))
@@ -203,12 +223,31 @@
                (declare (type u32 ea))
                (if (= ea 0)
                    +eai-fail+
-                   (let ((r (net-host-call (host-net-rname a4 ea (- +net-name-max+ 1)))))
-                     (declare (type s32 r))
-                     (if (< r 0)
-                         (- r)
-                         (progn (setq *net-name-len* (min r (- +net-name-max+ 1)))
-                                (dotimes (i *net-name-len*) (setf (aref *net-name* i) (mem-read 8 (+ ea i))))
-                                0))))))
+                   (progn
+                     (setq *net-host-calls* (wrap 32 (+ *net-host-calls* 1)))
+                     -1))))
            (t +eai-noname+)))
         (t +eai-noname+)))
+
+(defun net-rname-end (ea r)
+  "Finish a host reverse lookup whose HOST-NET-RNAME returned R into staging EA -> 0, or a getaddrinfo error."
+  (declare (type u32 ea) (type s32 r))
+  (if (< r 0)
+      (- r)
+      (progn (setq *net-name-len* (min r (- +net-name-max+ 1)))
+             (dotimes (i *net-name-len*) (setf (aref *net-name* i) (mem-read 8 (+ ea i))))
+             0)))
+
+(defun net-rname (a4)
+  "the name of address A4 into *NET-NAME* -> 0, or a getaddrinfo error"
+  (declare (type u32 a4))
+  (let ((p (net-rname-begin a4)))
+    (declare (type s32 p))
+    (if (>= p 0)
+        (wrap 32 p)
+        (build-case
+          (:net-host
+            (let ((ea *net-dns-ea*))
+              (declare (type u32 ea))
+              (net-rname-end ea (host-net-rname a4 ea (- +net-name-max+ 1)))))
+          (t +eai-noname+)))))

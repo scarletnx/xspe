@@ -48,12 +48,15 @@
 (defconstant dns-ai-numericserv 8)                ; FreeBSD's AI_NUMERICSERV
 
 (declaim (type (unsigned-byte 64) *dns-ea* *dns-cap* *dns-n*)
-         (type (unsigned-byte 32) *dns-port* *dns-serv-n*))
+         (type (unsigned-byte 32) *dns-port* *dns-serv-n* *dns-waiters*)
+         (type (unsigned-byte 8) *dns-busy*))
 (defparameter *dns-ea* 0)    ; the reply's buffer, its size, and the bytes put so far
 (defparameter *dns-cap* 0)
 (defparameter *dns-n* 0)
 (defparameter *dns-port* 0)  ; the service read: its port, and its length (0: none)
 (defparameter *dns-serv-n* 0)
+(defparameter *dns-busy* 0)
+(defparameter *dns-waiters* 0)
 
 ;; the texts of netdb's errors (0 to 4), then of getaddrinfo's (0 to 14: bionic's, Eden's sockets_translate.cpp,
 ;; ScarletNX's abi/gai.inc), then the two unknown ones
@@ -148,12 +151,125 @@
   (declare (type (unsigned-byte 32) gai))
   (if (= gai +eai-service+) bsd-einval 0))
 
+(defun dns-host-acquire ()
+  "Serialize access to shared DNS staging globals across unlocked host lookups in host-thread mode."
+  (when (and (sched-host-mode-p) (= (host-sched-held) 1))
+    (let* ((me (host-sched-self))
+           (who (if (< me thread-max) me thread-max)))
+      (declare (type (unsigned-byte 32) me who))
+      (when (or (/= *dns-busy* 0)
+                (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
+        (let ((saved-cur *thr-current*)
+              (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+          (declare (type (unsigned-byte 32) saved-cur) (type (unsigned-byte 8) kp kt ks))
+          (when (< me thread-max)
+            (hook-suspend-save me)
+            (ipc-suspend-save me))
+          (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+                *dns-waiters* (wrap 32 (+ *dns-waiters* 1)))
+          (loop while (or (/= *dns-busy* 0)
+                          (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
+                do (if (= *sched-world-stop* 1)
+                       (sched-park-world-wait who +sched-lc-thread+)
+                       (sched-lock-wait who 0 +sched-lc-thread+)))
+          (setq *dns-waiters* (wrap 32 (- *dns-waiters* 1))
+                *thr-current* saved-cur
+                *k-parked* kp *k-todo* kt *k-svc-switched* ks)
+          (when (< me thread-max)
+            (ipc-suspend-restore me)
+            (hook-suspend-restore me))))))
+  (setq *dns-busy* 1)
+  nil)
+
+(defun dns-host-release ()
+  (setq *dns-busy* 0)
+  (when (and (> *dns-waiters* 0) (sched-host-mode-p))
+    (sched-lock-broadcast))
+  nil)
+
+(defun dns-net-resolve (flags service)
+  "Resolve via NET-RESOLVE-BEGIN/END, releasing the machine lock across blocking HOST-NET-RESOLVE."
+  (declare (type (unsigned-byte 32) flags service))
+  (let ((p (net-resolve-begin flags service)))
+    (declare (type (signed-byte 32) p))
+    (if (>= p 0)
+        (wrap 32 p)
+        (build-case
+          (:net-host
+            (let ((ea *net-dns-ea*) (len *net-name-len*) (r (- +eai-again+)))
+              (declare (type (unsigned-byte 32) ea len) (type (signed-byte 32) r))
+              (if (and (sched-host-mode-p) (= (host-sched-held) 1))
+                  (let* ((me (host-sched-self))
+                         (who (if (< me thread-max) me thread-max))
+                         (saved-cur *thr-current*)
+                         (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+                    (declare (type (unsigned-byte 32) me who saved-cur)
+                             (type (unsigned-byte 8) kp kt ks))
+                    (when (< me thread-max)
+                      (hook-suspend-save me)
+                      (ipc-suspend-save me))
+                    (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0)
+                    (sched-host-unlock-step)
+                    (setq r (without-lock (machine)
+                              (host-net-resolve ea len (+ ea +net-name-max+) +net-names+)))
+                    (sched-host-relock-step saved-cur)
+                    (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
+                          do (sched-park-world-wait who +sched-lc-step+))
+                    (setq *thr-current* saved-cur
+                          *k-parked* kp *k-todo* kt *k-svc-switched* ks)
+                    (when (< me thread-max)
+                      (ipc-suspend-restore me)
+                      (hook-suspend-restore me)))
+                  (setq r (without-lock (machine)
+                            (host-net-resolve ea len (+ ea +net-name-max+) +net-names+))))
+              (net-resolve-end ea r)))
+          (t +eai-again+)))))
+
+(defun dns-net-rname (a4)
+  "Reverse-resolve via NET-RNAME-BEGIN/END, releasing the machine lock across blocking HOST-NET-RNAME."
+  (declare (type (unsigned-byte 32) a4))
+  (let ((p (net-rname-begin a4)))
+    (declare (type (signed-byte 32) p))
+    (if (>= p 0)
+        (wrap 32 p)
+        (build-case
+          (:net-host
+            (let ((ea *net-dns-ea*) (r (- +eai-noname+)))
+              (declare (type (unsigned-byte 32) ea) (type (signed-byte 32) r))
+              (if (and (sched-host-mode-p) (= (host-sched-held) 1))
+                  (let* ((me (host-sched-self))
+                         (who (if (< me thread-max) me thread-max))
+                         (saved-cur *thr-current*)
+                         (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+                    (declare (type (unsigned-byte 32) me who saved-cur)
+                             (type (unsigned-byte 8) kp kt ks))
+                    (when (< me thread-max)
+                      (hook-suspend-save me)
+                      (ipc-suspend-save me))
+                    (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0)
+                    (sched-host-unlock-step)
+                    (setq r (without-lock (machine)
+                              (host-net-rname a4 ea (- +net-name-max+ 1))))
+                    (sched-host-relock-step saved-cur)
+                    (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
+                          do (sched-park-world-wait who +sched-lc-step+))
+                    (setq *thr-current* saved-cur
+                          *k-parked* kp *k-todo* kt *k-svc-switched* ks)
+                    (when (< me thread-max)
+                      (ipc-suspend-restore me)
+                      (hook-suspend-restore me)))
+                  (setq r (without-lock (machine)
+                            (host-net-rname a4 ea (- +net-name-max+ 1)))))
+              (net-rname-end ea r)))
+          (t +eai-noname+)))))
+
 (defun dns-host-by-name (name name-size hostent hostent-size)
   "GetHostByNameRequest's hostent in its buffer -> the getaddrinfo error; the size in *DNS-N*"
   (declare (type (unsigned-byte 64) name name-size hostent hostent-size))
+  (dns-host-acquire)
   (dns-read-name name name-size)
   (dns-start hostent hostent-size)
-  (let ((gai (net-resolve 0 0)))
+  (let ((gai (dns-net-resolve 0 0)))
     (declare (type (unsigned-byte 32) gai))
     (when (= gai 0)
       (dns-put-name)                       ; h_name: the name asked for
@@ -162,6 +278,7 @@
       (dns-put 2 4)                        ; h_length
       (dns-put 4 *net-naddr*)
       (dotimes (k *net-naddr*) (dns-put-le 4 (aref *net-addrs* k))))
+    (dns-host-release)
     gai))
 
 (defun dns-entries (socktype protocol canon)
@@ -184,6 +301,7 @@
 (defun dns-addr-info (host host-size service service-size hints hints-size response response-size)
   "GetAddrInfoRequest's list in its buffer -> the getaddrinfo error; the size in *DNS-N*"
   (declare (type (unsigned-byte 64) host host-size service service-size hints hints-size response response-size))
+  (dns-host-acquire)
   (let ((flags 0) (socktype 0) (proto 0) (numeric (dns-read-service service service-size)))
     (declare (type (unsigned-byte 32) flags socktype proto numeric))
     (when (and (/= hints 0) (>= hints-size 24) (= (dns-be32 hints) dns-addrinfo-magic))
@@ -193,7 +311,7 @@
     (let ((gai (cond ((and (= *net-name-len* 0) (= *dns-serv-n* 0)) +eai-noname+)
                      ((> socktype 3) dns-eai-socktype)
                      ((and (= socktype bsd-sock-raw) (> *dns-serv-n* 0)) +eai-service+)
-                     (t (let ((g (net-resolve flags (if (= *dns-serv-n* 0) 0 1))))
+                     (t (let ((g (dns-net-resolve flags (if (= *dns-serv-n* 0) 0 1))))
                           (declare (type (unsigned-byte 32) g))
                           (cond ((/= g 0) g)
                                 ((= numeric 1) 0)
@@ -213,25 +331,30 @@
           (if (= n 0)
               (setq gai dns-eai-socktype)
               (dns-put 4 0))))             ; the list's end
+      (dns-host-release)
       gai)))
 
 (defun dns-host-by-addr (addr addr-size hostent hostent-size)
   "GetHostByAddrRequest's hostent (the name of an in_addr) in its buffer -> netdb's error; the size in *DNS-N*"
   (declare (type (unsigned-byte 64) addr addr-size hostent hostent-size))
+  (dns-host-acquire)
   (dns-start hostent hostent-size)
-  (if (or (= addr 0) (< addr-size 4))
-      dns-netdb-host-not-found
-      (let ((a4 (dns-be32 addr)))
-        (declare (type (unsigned-byte 32) a4))
-        (if (/= (net-rname a4) 0)
-            dns-netdb-host-not-found
-            (progn (dns-put-name)
-                   (dns-put 4 0)
-                   (dns-put 2 bsd-af-inet)
-                   (dns-put 2 4)
-                   (dns-put 4 1)
-                   (dns-put-le 4 a4)
-                   0)))))
+  (let ((err (if (or (= addr 0) (< addr-size 4))
+                 dns-netdb-host-not-found
+                 (let ((a4 (dns-be32 addr)))
+                   (declare (type (unsigned-byte 32) a4))
+                   (if (/= (dns-net-rname a4) 0)
+                       dns-netdb-host-not-found
+                       (progn (dns-put-name)
+                              (dns-put 4 0)
+                              (dns-put 2 bsd-af-inet)
+                              (dns-put 2 4)
+                              (dns-put 4 1)
+                              (dns-put-le 4 a4)
+                              0))))))
+    (declare (type (unsigned-byte 32) err))
+    (dns-host-release)
+    err))
 
 (defun dns-text (k text text-size)
   "text K of *DNS-TEXT* into the buffer, cut to it with a NUL last"
