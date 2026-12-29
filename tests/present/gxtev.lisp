@@ -47,7 +47,7 @@
 
 (defun load-gx-banks ()
   (dotimes (i 4096) (setf (aref *banks* i) 0))
-  (dotimes (k (core::gx-draw-count (isa.gx:fl-gfx *g*)))
+  (dotimes (k (core:gx-draw-count (isa.gx:fl-gfx *g*)))
     (setf (aref *banks* (+ +gf-bank+ k)) (isa.gx:gx-draw-word *g* k))))
 
 (defun set-lane-vec4 (slot x y z w)
@@ -281,7 +281,7 @@
     (let ((k-dir (gx-tev-key gfx)))
       (gx-tev-fp-graph gfx 1)
       (gxt-assert (= (indirect-loads 21) 0) "direct stages emit no indirect loads")
-      (gxt-assert (= (core::gx-draw-count gfx) 21) "direct draw keeps the packed block")
+      (gxt-assert (= (core:gx-draw-count gfx) 21) "direct draw keeps the packed block")
       ;; Enable 1 indirect stage: map=1, coord=1; matrix 1 with ma=+512, mb=0, mc=0, md=-512, me=+256, mf=+256, scale=18
       ;; scale = 18 = 0b010010 -> sA=2, sB=0, sC=1 (expn=18 => factor = 2^(18-27) = 2^-9)
       ;; ds = 2^-9 / 32 = 2^-14; dt = 2^-9 / 4 = 2^-11
@@ -349,9 +349,11 @@
         (gxt-assert (/= k-ind (gx-tev-key gfx)) "coordinate remains shader state")
         (setf (gfx-ref gfx tev-stage 0 ind-coord) 1 (gfx-ref gfx tev-stage 0 indirect) 1)
         (gxt-assert (/= k-ind (gx-tev-key gfx)) "map remains shader state")
+        (setf (gfx-ref gfx tev-stage count) 0)
+        (gxt-assert (= (core:gx-draw-count gfx) 29) "zero count still draws stage zero")
         (setf (gfx-ref gfx tev-stage count) 16 (gfx-ref gfx tev-stage 15 indirect) 1
               (gfx-ref gfx tev-stage 15 ind-tg) #x3F000000)
-        (gxt-assert (= (core::gx-draw-count gfx) 149) "last stage fits the draw block")
+        (gxt-assert (= (core:gx-draw-count gfx) 149) "last stage fits the draw block")
         (gxt-assert (= (isa.gx:gx-draw-word *g* 148) #x3F000000) "stage 15 final T coefficient")))))
 
 ;;; 10. Key hash sensitivity

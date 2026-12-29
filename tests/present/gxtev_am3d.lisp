@@ -13,7 +13,7 @@
 (defvar *buf-in* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *buf-out* (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *buf-kill* (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *buf-cb* (make-array core::+gx-draw-words+ :element-type 'u32 :initial-element 0))
+(defvar *buf-cb* (make-array core:+gx-draw-words+ :element-type 'u32 :initial-element 0))
 (defparameter *ok* 0)
 
 (defun check (cond msg)
@@ -51,7 +51,7 @@
     (declare (type u32 w))
     (case b
       (0 (if (< w 256) (aref *buf-in* w) 0))
-      (3 (if (< w core::+gx-draw-words+) (aref *buf-cb* w) 0))
+      (3 (if (< w core:+gx-draw-words+) (aref *buf-cb* w) 0))
       (t 0))))
 
 (defun isel::grvrun-store (b addr val)
@@ -68,7 +68,7 @@
   (let ((gfx (isa.gx:fl-gfx *g*)))
     (isa.gx:gx-derive *g* gfx)
     (present-gx-grv-set gfx)
-    (dotimes (k (core::gx-draw-count (isa.gx:fl-gfx *g*)))
+    (dotimes (k (core:gx-draw-count (isa.gx:fl-gfx *g*)))
       (let ((w (isa.gx:gx-draw-word *g* k)))
         (present-gx-grv-set-word k w)
         (setf (aref *buf-cb* k) w)))

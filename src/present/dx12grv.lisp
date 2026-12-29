@@ -138,7 +138,8 @@
     (when (= (core:gx-tev-fp-graph g 1) 0)
       (return-from present-dx12-gx-tev-ps 0))
     (core:gx-tev-fp-iface *dx12-gx-iface*)
-    (let ((ptr (present-dx12-compile-grv-iface +dxil-stage-ps+ *dx12-gx-iface* 0 0 0 0 256 0 0 0 nil)))
+    (let ((ptr (present-dx12-compile-grv-iface +dxil-stage-ps+ *dx12-gx-iface* 0 0 0 0
+                                               (gfx-align-up-u32 (* 4 core:+gx-draw-words+) 256) 0 0 0 nil)))
       (declare (type u64 ptr))
       (when (/= ptr 0)
         (let ((slot (if (< *dx12-gx-ps-count* +dx12-gx-cache+)

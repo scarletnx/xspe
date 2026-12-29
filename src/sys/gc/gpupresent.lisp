@@ -185,7 +185,7 @@
   (let ((at (present-ubo-alloc p 4096)))
     (declare (type u32 at))
     (when (= at #xFFFFFFFF) (return-from gv-data 0))
-    (dotimes (k (core::gx-draw-count (isa.gx:fl-gfx g))) (present-replay-put32 (+ at (* 4 k)) (isa.gx:gx-draw-word g k)))
+    (dotimes (k (core:gx-draw-count (isa.gx:fl-gfx g))) (present-replay-put32 (+ at (* 4 k)) (isa.gx:gx-draw-word g k)))
     (present-vkgfx-bind-programs *vkgfx* 0 0 at)
     1))
 

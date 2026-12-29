@@ -95,6 +95,18 @@
       (check (> ps 0) "DXIL indirect stage compiled")
       (setf (gfx-ref gfx tev-stage 0 ind-sa) (f32-bits 0.25))
       (check (= ps (present-dx12-gx-tev-ps gfx)) "DXIL cache hit after matrix change"))
+    ;; Word 148 in stage 15 exceeds a single 256-byte CBV.
+    (setf (gfx-ref gfx tev-stage count) 16
+          (gfx-ref gfx tev-stage 15 texture-enable) 1
+          (gfx-ref gfx tev-stage 15 indirect) 2)
+    (check (> (present-dx12-gx-tev-ps gfx) 0) "DXIL indirect stage 15 compiled")
+    (let ((m isel::*gd-m*) (bytes 0))
+      (dotimes (i (isa.dxil::dxm-res-n m))
+        (when (and (= (aref (isa.dxil::dxm-res-kind m) i) isa.dxil::+dxil-res-cbv+)
+                   (= (aref (isa.dxil::dxm-res-reg m) i) 1))
+          (setq bytes (aref (isa.dxil::dxm-res-extra m) i))))
+      (check (and (>= bytes (* 4 core:+gx-draw-words+)) (= (mod bytes 256) 0))
+             "DXIL bank 1 covers the last indirect coefficient"))
     ;; 3. Compare mode (bias=3) + multi-stage chain
     (reset-gx)
     (bp-set #x00 (ash 3 10))

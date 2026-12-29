@@ -22,23 +22,23 @@
 
 (define-grv-tables u32 0 (*gxgrv-map* :nodes))
 (declaim (type core:gfx *gxgrv-gfx*)
-         (type (simple-array u32 (#.core::+gx-draw-words+)) *gxgrv-words*)
+         (type (simple-array u32 (#.core:+gx-draw-words+)) *gxgrv-words*)
          (type u32 *gxgrv-why*))
 (defvar *gxgrv-gfx* (make-gfx))
-(defvar *gxgrv-words* (make-array core::+gx-draw-words+ :element-type 'u32 :initial-element 0))
+(defvar *gxgrv-words* (make-array core:+gx-draw-words+ :element-type 'u32 :initial-element 0))
 (defparameter *gxgrv-why* 0)
 
 (defun present-gx-grv-set-word (k val)
   "Store GX draw word K into the active host-neutral GX TEV draw block."
   (declare (type u32 k val))
-  (when (< k core::+gx-draw-words+)
+  (when (< k core:+gx-draw-words+)
     (setf (aref *gxgrv-words* k) val))
   nil)
 
 (defun present-gx-grv-copy-words (src)
   "Copy the active GX draw words from u32 array SRC into the active GX TEV draw block."
-  (declare (type (simple-array u32 (#.core::+gx-draw-words+)) src))
-  (dotimes (k (core::gx-draw-count *gxgrv-gfx*))
+  (declare (type (simple-array u32 (#.core:+gx-draw-words+)) src))
+  (dotimes (k (core:gx-draw-count *gxgrv-gfx*))
     (setf (aref *gxgrv-words* k) (aref src k)))
   nil)
 
@@ -130,10 +130,10 @@
           (declare (type u32 refs))
           (setf (aref banks (+ 2048 32)) (f32-bits (float (ldb (byte 8 0) refs) 1.0))
                 (aref banks (+ 2048 33)) (f32-bits (float (ldb (byte 8 8) refs) 1.0))))
-        (dotimes (k (- (core::gx-draw-count *gxgrv-gfx*) core::+gx-ind-base+))
-          (setf (aref banks (+ 2048 core::+gx-ind-float-base+ k))
-                (aref *gxgrv-words* (+ core::+gx-ind-base+ k)))))
-      (dotimes (k (core::gx-draw-count *gxgrv-gfx*))
+        (dotimes (k (- (core:gx-draw-count *gxgrv-gfx*) core:+gx-ind-base+))
+          (setf (aref banks (+ 2048 core:+gx-ind-float-base+ k))
+                (aref *gxgrv-words* (+ core:+gx-ind-base+ k)))))
+      (dotimes (k (core:gx-draw-count *gxgrv-gfx*))
         (setf (aref banks (+ 2048 k)) (aref *gxgrv-words* k))))
   nil)
 
