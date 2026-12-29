@@ -9,7 +9,8 @@
 
 (declaim (type core-pathname *p1* *p2* *p3* *p4* *root*)
          (type pn-buf *b1* *b2* *b3*)
-         (type pn-syntax *syn-unc*))
+         (type pn-syntax *syn-unc* *syn-tmp*)
+         (type u32 *eval-cnt*))
 (defvar *p1* (make-core-pathname))
 (defvar *p2* (make-core-pathname))
 (defvar *p3* (make-core-pathname))
@@ -20,6 +21,25 @@
 (defvar *b3* (make-pn-buf))
 (defvar *syn-unc*
   (make-pn-syntax :sep 47 :alt-sep 0 :flags +pns-flag-unc-host+))
+(defvar *syn-tmp* (make-pn-syntax))
+(defvar *eval-cnt* 0)
+
+;; Eval/compile-time verification of CL string adapters (not lowered into runtime C99).
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (let ((tb (make-pn-buf)))
+    (unless (= (pn-string->buf "/usr/local/bin/app.elf" tb) 22)
+      (error "pn-string->buf length mismatch"))
+    (unless (string= (pn-buf->string tb) "/usr/local/bin/app.elf")
+      (error "pn-buf->string round-trip mismatch"))
+    (unless (= (pn-string->buf "" tb) 0)
+      (error "pn-string->buf empty length mismatch"))
+    (unless (string= (pn-buf->string tb) "")
+      (error "pn-buf->string empty mismatch"))
+    (let ((big (make-string (+ +pn-max-path+ 1) :initial-element #\a)))
+      (pn-string->buf big tb)
+      (unless (and (= (pnb-len tb) +pn-max-path+)
+                   (= (pnb-overflow tb) 1))
+        (error "pn-string->buf overflow latch failed")))))
 
 (defun say-buf (tag buf)
   (declare (type u32 tag) (type pn-buf buf))
@@ -406,6 +426,323 @@
     (pn-dir-push-seg *p1* *b1* +pn-seg-normal+))
   (say-bool 140 (pn-overflow-p *p1*))
   (say-bool 141 (pn-valid-p *p1*))
+
+  ;; ---- 10. Overflow & embedded-NUL rejection across parse & all component setters ----
+  (pn-parse-literal *root* *b1* "/var/data" *pn-syntax-slash*)
+  (pn-buf-clear *b1*)
+  (pn-buf-push *b1* 47)
+  (dotimes (i +pn-max-path+)
+    (pn-buf-push *b1* 97))
+  ;; Overflowed pn-buf rejected by pn-parse and never passes pn-confined-p
+  (say-bool 150 (pn-parse *p1* *b1* *pn-syntax-slash*))
+  (say-bool 151 (pn-overflow-p *p1*))
+  (say-bool 152 (pn-confined-p *root* *p1*))
+
+  ;; Overflowed pn-buf rejected by every component setter
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 153 (pn-set-host *p1* *b1* +pn-comp-lit+))
+  (say-bool 154 (and (pn-overflow-p *p1*) (not (pn-valid-p *p1*))))
+
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 155 (pn-set-device *p1* *b1* +pn-comp-lit+))
+  (say-bool 156 (and (pn-overflow-p *p1*) (not (pn-valid-p *p1*))))
+
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 157 (pn-dir-push-seg *p1* *b1* +pn-seg-normal+))
+  (say-bool 158 (and (pn-overflow-p *p1*) (not (pn-valid-p *p1*))))
+
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 159 (pn-set-name *p1* *b1* +pn-comp-lit+))
+  (say-bool 160 (and (pn-overflow-p *p1*) (not (pn-valid-p *p1*))))
+
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 161 (pn-set-type *p1* *b1* +pn-comp-lit+))
+  (say-bool 162 (and (pn-overflow-p *p1*) (not (pn-valid-p *p1*))))
+
+  ;; Embedded NUL in literal component setters latches +PN-FLAG-HAS-NUL+ & rejects confinement
+  (pn-buf-set-literal *b1* "ab")
+  (setf (aref (pnb-data *b1*) 1) 0)
+
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 163 (pn-set-host *p1* *b1* +pn-comp-lit+))
+  (say-bool 164 (and (pn-has-nul-p *p1*) (not (pn-valid-p *p1*)) (not (pn-confined-p *root* *p1*))))
+
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 165 (pn-set-device *p1* *b1* +pn-comp-lit+))
+  (say-bool 166 (and (pn-has-nul-p *p1*) (not (pn-valid-p *p1*)) (not (pn-confined-p *root* *p1*))))
+
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 167 (pn-dir-push-seg *p1* *b1* +pn-seg-normal+))
+  (say-bool 168 (and (pn-has-nul-p *p1*) (not (pn-valid-p *p1*)) (not (pn-confined-p *root* *p1*))))
+
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 169 (pn-set-name *p1* *b1* +pn-comp-lit+))
+  (say-bool 170 (and (pn-has-nul-p *p1*) (not (pn-valid-p *p1*)) (not (pn-confined-p *root* *p1*))))
+
+  (pn-parse-literal *p1* *b2* "/var/data/ok" *pn-syntax-slash*)
+  (say-bool 171 (pn-set-type *p1* *b1* +pn-comp-lit+))
+  (say-bool 172 (and (pn-has-nul-p *p1*) (not (pn-valid-p *p1*)) (not (pn-confined-p *root* *p1*))))
+
+  ;; ---- 11. PN-RESOLVE-UNDER aliasing safety (dst == root-dir and dst == candidate) ----
+  (pn-parse-literal *root* *b1* "/var/data/" *pn-syntax-slash*)
+  (pn-parse-literal *p1* *b1* "/etc/passwd" *pn-syntax-slash*)
+  (say-bool 175 (pn-resolve-under *root* *root* *p1*))
+  (say-bool 176 (pn-valid-p *root*))
+
+  (pn-parse-literal *root* *b1* "/var/data/" *pn-syntax-slash*)
+  (pn-parse-literal *p1* *b1* "sub/ok.bin" *pn-syntax-slash*)
+  (say-bool 177 (pn-resolve-under *root* *root* *p1*))
+  (pn-namestring *b2* *root*)
+  (say-buf 178 *b2*)
+
+  (pn-parse-literal *root* *b1* "/var/data/" *pn-syntax-slash*)
+  (pn-parse-literal *p1* *b1* "sub/ok.bin" *pn-syntax-slash*)
+  (say-bool 179 (pn-resolve-under *p1* *root* *p1*))
+  (pn-namestring *b2* *p1*)
+  (say-buf 180 *b2*)
+
+  ;; ---- 12. Forward-slash traversal & raw separators in literal components ----
+  (pn-parse-literal *root* *b1* "/var/data/" *pn-syntax-slash*)
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-slash*
+    :directory (:absolute "var" "data")
+    :name "../escape")
+  (say-bool 182 (pn-confined-p *root* *p1*))
+  (pn-make-pathname *p2* *b1* :syntax *pn-syntax-slash* :name "../escape")
+  (say-bool 183 (pn-resolve-under *p3* *root* *p2*))
+
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-slash*
+    :directory (:absolute "var" "data")
+    :name "sub/file")
+  (say-bool 184 (pn-confined-p *root* *p1*))
+
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-slash*
+    :directory (:absolute "var" "data" "../etc")
+    :name "passwd")
+  (say-bool 185 (pn-confined-p *root* *p1*))
+
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-slash*
+    :directory (:absolute "var" "data" "sub/dir")
+    :name "f")
+  (say-bool 186 (pn-confined-p *root* *p1*))
+
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-slash*
+    :directory (:absolute "var" "data")
+    :name "a\\b")
+  (say-bool 187 (pn-confined-p *root* *p1*))
+
+  ;; ---- 13. PN-ENOUGH-NAMESTRING relative-on-relative & dir-none CLHS 19.4.12 ----
+  (pn-parse-literal *p2* *b1* "a/b/" *pn-syntax-slash*)
+  (pn-parse-literal *p1* *b1* "a/b/c.txt" *pn-syntax-slash*)
+  (check-enough 190 *p1* *p2* *pn-syntax-slash*)
+
+  (pn-parse-literal *p1* *b1* "a/b/c/d.txt" *pn-syntax-slash*)
+  (check-enough 192 *p1* *p2* *pn-syntax-slash*)
+
+  (pn-parse-literal *p2* *b1* "other.txt" *pn-syntax-slash*)
+  (pn-parse-literal *p1* *b1* "file.txt" *pn-syntax-slash*)
+  (check-enough 194 *p1* *p2* *pn-syntax-slash*)
+
+  (pn-parse-literal *p2* *b1* "file.txt" *pn-syntax-slash*)
+  (pn-parse-literal *p1* *b1* "file.txt" *pn-syntax-slash*)
+  (check-enough 196 *p1* *p2* *pn-syntax-slash*)
+
+  ;; ---- 14. PN-NORMALIZE: '..' above wildcards & empty relative dir collapse ----
+  (pn-parse-literal *p1* *b1* "/a/*/../b" *pn-syntax-slash*)
+  (pn-normalize *p2* *p1*)
+  (pn-namestring *b2* *p2*)
+  (say-buf 200 *b2*)
+
+  (pn-parse-literal *p1* *b1* "/a/**/../../b" *pn-syntax-slash*)
+  (pn-normalize *p2* *p1*)
+  (pn-namestring *b2* *p2*)
+  (say-buf 201 *b2*)
+
+  (pn-parse-literal *p1* *b1* "./file.txt" *pn-syntax-slash*)
+  (pn-normalize *p2* *p1*)
+  (pn-parse-literal *p3* *b1* "file.txt" *pn-syntax-slash*)
+  (say-u32 202 (pn-directory-kind *p2*))
+  (say-bool 203 (pn-equal-p *p2* *p3*))
+  (pn-namestring *b2* *p2*)
+  (say-buf 204 *b2*)
+
+  ;; ---- 15. Cross-host PN-MERGE device isolation (CLHS 19.4.14) ----
+  (pn-parse-literal *p2* *b1* "C:\\root\\base.dat" *pn-syntax-drive*)
+  (pn-parse-literal *p1* *b1* "//srv2/share/f.txt" *syn-unc*)
+  (pn-merge *p3* *p1* *p2*)
+  (pn-namestring *b2* *p3*)
+  (say-buf 206 *b2*)
+  (say-bool 207 (pn-drive-letter-p *p3*))
+  (say-u32 208 (pn-dev-kind *p3*))
+
+  ;; Same host inherits defaults's device & drive-letter flag
+  (pn-make-pathname *p2* *b1*
+    :syntax *pn-syntax-drive*
+    :host "srv1"
+    :device "C"
+    :directory (:absolute "root")
+    :name "base"
+    :type "dat")
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-drive*
+    :host "srv1"
+    :name "f"
+    :type "txt")
+  (pn-merge *p3* *p1* *p2*)
+  (say-bool 209 (pn-drive-letter-p *p3*))
+  (pn-pathname-device *b2* *p3*)
+  (say-buf 210 *b2*)
+
+  ;; ---- 16. +PNS-FLAG-ALT-SEP+ gating & PN-SYNTAX-INIT-* ----
+  (pn-syntax-init *syn-tmp* 47 92 0)
+  (pn-parse-literal *p1* *b1* "a\\b/c.txt" *syn-tmp*)
+  (say-u32 212 (pn-directory-count *p1*))
+  (pn-namestring *b2* *p1*)
+  (say-buf 213 *b2*)
+
+  (pn-syntax-init *syn-tmp* 47 92 +pns-flag-alt-sep+)
+  (pn-parse-literal *p1* *b1* "a\\b/c.txt" *syn-tmp*)
+  (say-u32 214 (pn-directory-count *p1*))
+  (pn-namestring *b2* *p1*)
+  (say-buf 215 *b2*)
+
+  (pn-syntax-init-slash *syn-tmp*)
+  (say-bool 216 (and (= (pns-sep *syn-tmp*) 47)
+                     (= (pns-alt-sep *syn-tmp*) 0)
+                     (= (pns-flags *syn-tmp*) 0)))
+  (pn-syntax-init-drive *syn-tmp*)
+  (say-bool 217 (and (= (pns-sep *syn-tmp*) 92)
+                     (= (pns-alt-sep *syn-tmp*) 47)
+                     (logtest (pns-flags *syn-tmp*) +pns-flag-drive-root+)
+                     (logtest (pns-flags *syn-tmp*) +pns-flag-alt-sep+)
+                     (logtest (pns-flags *syn-tmp*) +pns-flag-case-fold+)))
+
+  ;; ---- 17. Worst-case max-capacity valid pathname formats without truncation ----
+  (pn-init *p1* *pn-syntax-slash*)
+  (pn-buf-clear *b1*)
+  (dotimes (i +pn-max-host+) (pn-buf-push *b1* 104))
+  (pn-set-host *p1* *b1* +pn-comp-lit+)
+  (pn-buf-clear *b1*)
+  (dotimes (i +pn-max-device+) (pn-buf-push *b1* 100))
+  (pn-set-device *p1* *b1* +pn-comp-lit+)
+  (pn-set-dir-kind *p1* +pn-dir-absolute+)
+  (pn-buf-clear *b1*)
+  (dotimes (i +pn-max-dir+) (pn-buf-push *b1* 120))
+  (pn-dir-push-seg *p1* *b1* +pn-seg-normal+)
+  (dotimes (i 31) (pn-dir-push-seg *p1* *b1* +pn-seg-up+))
+  (pn-buf-clear *b1*)
+  (dotimes (i +pn-max-name+) (pn-buf-push *b1* 110))
+  (pn-set-name *p1* *b1* +pn-comp-lit+)
+  (pn-buf-clear *b1*)
+  (dotimes (i +pn-max-type+) (pn-buf-push *b1* 116))
+  (pn-set-type *p1* *b1* +pn-comp-lit+)
+  (say-u32 220 (pn-namestring *b2* *p1*))
+  (say-u32 221 (pnb-overflow *b2*))
+
+  ;; ---- 18. PN-AS-DIRECTORY classification, normalized flag & :unspecific ----
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-slash*
+    :directory (:absolute "a")
+    :name "..")
+  (pn-normalize *p1* *p1*)
+  (pn-as-directory *p2* *p1*)
+  (say-u32 225 (pn-directory-seg-kind *p2* 1))
+  (say-bool 226 (pn-normalized-p *p2*))
+  (pn-namestring *b2* *p2*)
+  (say-buf 227 *b2*)
+
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-slash*
+    :directory (:absolute "a")
+    :name :wild)
+  (pn-normalize *p1* *p1*)
+  (pn-as-directory *p2* *p1*)
+  (say-u32 228 (pn-directory-seg-kind *p2* 1))
+  (say-bool 229 (pn-normalized-p *p2*))
+
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-slash*
+    :directory (:absolute "a")
+    :name :unspecific
+    :type :unspecific)
+  (pn-as-directory *p2* *p1*)
+  (say-u32 230 (pn-name-kind *p2*))
+  (say-u32 231 (pn-type-kind *p2*))
+
+  ;; ---- 19. Runtime drive-letter-p, :syntax with :defaults, dir mutator norm clear ----
+  (pn-init *p1* *pn-syntax-drive*)
+  (pn-buf-set-literal *b1* "E")
+  (pn-set-device *p1* *b1* +pn-comp-lit+)
+  (say-bool 235 (pn-drive-letter-p *p1*))
+
+  (pn-init *p1* *pn-syntax-slash*)
+  (pn-set-device *p1* *b1* +pn-comp-lit+)
+  (say-bool 236 (pn-drive-letter-p *p1*))
+
+  (pn-init *p1* *pn-syntax-drive*)
+  (pn-buf-set-literal *b1* "DEV0")
+  (pn-set-device *p1* *b1* +pn-comp-lit+)
+  (say-bool 237 (pn-drive-letter-p *p1*))
+
+  (pn-make-pathname *p1* *b1*
+    :syntax *pn-syntax-slash*
+    :directory (:absolute "opt" "kit")
+    :name "config"
+    :type "ini")
+  (pn-make-pathname *p2* *b1*
+    :defaults *p1*
+    :syntax *pn-syntax-drive*
+    :device "C")
+  (pn-namestring *b2* *p2*)
+  (say-buf 238 *b2*)
+  (say-bool 239 (pn-drive-letter-p *p2*))
+
+  (pn-parse-literal *p1* *b1* "/a/b/" *pn-syntax-slash*)
+  (pn-normalize *p1* *p1*)
+  (pn-buf-set-literal *b1* "c")
+  (pn-dir-push-seg *p1* *b1* +pn-seg-normal+)
+  (say-bool 240 (pn-normalized-p *p1*))
+
+  (pn-normalize *p1* *p1*)
+  (pn-set-dir-kind *p1* +pn-dir-relative+)
+  (say-bool 241 (pn-normalized-p *p1*))
+
+  (pn-normalize *p1* *p1*)
+  (pn-dir-clear *p1*)
+  (say-bool 242 (pn-normalized-p *p1*))
+
+  ;; ---- 20. Single-eval PN-PARSE-LITERAL, host separator, PN-BUF-EQUAL(-CI)-P ----
+  (setq *eval-cnt* 0)
+  (pn-parse-literal *p1*
+    (progn (setq *eval-cnt* (wrap 32 (+ *eval-cnt* 1))) *b1*)
+    "/once/ok.txt"
+    *pn-syntax-slash*)
+  (say-u32 245 *eval-cnt*)
+
+  (pn-make-pathname *p1* *b1* :syntax *syn-unc* :host "srv01" :name "data" :type "bin")
+  (pn-namestring *b2* *p1*)
+  (say-buf 246 *b2*)
+
+  (pn-make-pathname *p1* *b1* :syntax *syn-unc* :host "srv01" :directory (:relative "sub") :name "f")
+  (pn-namestring *b2* *p1*)
+  (say-buf 247 *b2*)
+
+  (pn-make-pathname *p1* *b1* :syntax *syn-unc* :host "srv01")
+  (pn-namestring *b2* *p1*)
+  (say-buf 248 *b2*)
+
+  (pn-buf-set-literal *b1* "AbC")
+  (pn-buf-set-literal *b2* "AbC")
+  (pn-buf-set-literal *b3* "aBc")
+  (say-bool 250 (pn-buf-equal-p *b1* *b2*))
+  (say-bool 251 (pn-buf-equal-p *b1* *b3*))
+  (say-bool 252 (pn-buf-equal-ci-p *b1* *b3*))
+  (pn-buf-set-literal *b3* "aBd")
+  (say-bool 253 (pn-buf-equal-ci-p *b1* *b3*))
   nil)
 
 #-ctil (main)
