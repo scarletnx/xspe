@@ -8,8 +8,21 @@ present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device ha
 -y, the second level: 00000000, made 0
 +z, cleared again in this frame: 00000000, made 1
 +z, nothing new: 00000000, made 0
--x of a cube in memory, its +x cleared: 00000000, made 0
+-x of a cube in memory, its +x cleared: 00000000, made 1
 +z as a 2D texture, cleared again, and -x of the cube: 00000000, made 1
 +y drawn as a float, read as A8R8G8B8: 00000000, made 1
++x of the cube in memory, cleared: 00000000, made 0
+level 0 in memory, levels 1 and 2 cleared: level 0: 00000000, made 1
+level 1: 00000000, made 0
+level 2: 00000000, made 0
+level 1, cleared again in this frame: 00000000, made 1
+level 1, nothing new: 00000000, made 0
+level 3, in memory: 00000000, made 1
+level 0, written anew: 00000000, made 1
+level 2: 00000000, made 0
+level 0 cleared: level 1: 00000000, made 1
+level 0: 00000000, made 0
+floats, level 1 cleared: 00000000, made 1
+floats, level 0 in memory: 00000000, made 0
 skipped 0
 [exit 0]

@@ -8,9 +8,13 @@
 ;; cleared: another face of it is read from memory. Then a draw that reads one
 ;; face as a 2D texture and the cube, made again in that draw, in another unit.
 ;; Last a cube whose faces were drawn as one 32-bit float a texel and that is
-;; read as A8R8G8B8. Each line: the pixel, which must be that face's colour (the
-;; sum of both textures' in the draw with two), and how often a cube was made
-;; from its targets.
+;; read as A8R8G8B8. The cube that the CPU wrote is read in the face that was
+;; cleared, too. Then 2D textures whose levels were drawn: level 0 is the CPU's
+;; and levels 1 and 2 are cleared; one of them again in the same frame; a level
+;; that nobody drew; level 0 written anew by the CPU; levels 0 and 1 both drawn;
+;; and one of 16-bit floats, level 1 drawn. Each line: the pixel, which must be
+;; that face's or level's colour (the sum of both textures' in the draw with
+;; two), and how often a texture was made from its targets.
 ;; Lowered with the vulkan resolute (tests/present/gpu.cmake) it runs under
 ;; the Khronos validation layer: a target's image is not a cube, and a cube's
 ;; shader that reads it reads past the image's end. In ctil --eval
@@ -84,6 +88,13 @@
                                      ,(logior (ash 1 16) (ash 1 24)) ,(logior (ash 64 16) 64))
       ((NV4097_SET_TEXTURE_CONTROL3 0) 256)))
 
+  (defun levels (offset levels min-lod &key (side 64) (format #xA5))
+    "texture 0: SIDE x SIDE texels at OFFSET and LEVELS levels, 2D, nearest texel and level, rows 256 bytes apart"
+    `(((NV4097_SET_TEXTURE_OFFSET 0) ,offset ,(logior 1 8 (ash 2 4) (ash format 8) (ash levels 16)) #x00030303
+                                     ,(logior #x80000000 (ash min-lod 27) (ash #xC00 7)) #xAAE4
+                                     ,(logior (ash 3 16) (ash 1 24)) ,(logior (ash side 16) side))
+      ((NV4097_SET_TEXTURE_CONTROL3 0) 256)))
+
   (defun show (face step)
     "the display buffer filled with the cube's texel in FACE's direction, and a flip"
     `(,@(surface 16 64 0)
@@ -118,14 +129,27 @@
       ((NV4097_SET_TEXTURE_CONTROL0 1) 0)
       ,@(loop for f below 6 append (clear-target 64 (+ #x300000 (* f 256 64)) (if (= f 2) #xFF300000 #xFF000000) #x10D))
       ,@(cube #x300000 1 0) ,@(show 2 12)
-      (:jump step-12))))
+      ,@(cube #x200000 1 0) ,@(show 0 13)
+      ,@(clear-target 32 #x404000 #xFF1A2B3C) ,@(clear-target 16 #x406000 #xFF4D5E6F)
+      ,@(loop for l below 3 append (levels #x400000 3 l) append (show 0 (+ 14 l)))
+      ,@(clear-target 32 #x404000 #xFF7A8B9C) ,@(levels #x400000 3 1) ,@(show 0 17)
+      ,@(show 0 18)
+      ,@(levels #x400000 4 3) ,@(show 0 19)
+      ,@(levels #x400000 3 0) ,@(show 0 20)
+      ,@(levels #x400000 3 2) ,@(show 0 21)
+      ,@(clear-target 64 #x400000 #xFF0F1E2D) ,@(levels #x400000 2 1) ,@(show 0 22)
+      ,@(levels #x400000 2 0) ,@(show 0 23)
+      ,@(clear-target 16 #x502000 #xFF80FF40 #x10B)
+      ,@(levels #x500000 2 1 :side 32 :format #xBA) ,@(show 0 24)
+      ,@(levels #x500000 2 0 :side 32 :format #xBA) ,@(show 0 25)
+      (:jump step-25))))
 
 (define-words *stream* (rsx-assemble #x1000 *cube-source*))
 (define-words *fragment-programs* (loop for w in (append (mapcar #'cube-fp-words *directions*) (list (two-fp-words)))
                                         append (append w (loop repeat (- 64 (length w)) collect 0))))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *cube-steps* (let ((labels (rsx-assemble-labels #x1000 *cube-source*)))
-                        (loop for k from 1 to 12
+                        (loop for k from 1 to 25
                               collect (cdr (assoc (format nil "STEP-~D" k) labels :key #'symbol-name :test #'string=)))))
 
 (declaim (type rsx *rsx*))
@@ -161,6 +185,11 @@
     (put-words (+ +io+ #x1000) *stream*)
     ;; the cube the CPU wrote: one level, so its faces are 64 rows apart; -x in one colour
     (dotimes (i 4096) (mem-write 32 (+ +local+ #x204000 (* 4 i)) #xFF314253))
+    ;; levels 0 and 3 of a texture, and level 0 of one of floats: 1.0 0.5 0.0 1.0
+    (dotimes (i 4096) (mem-write 32 (+ +local+ #x400000 (* 4 i)) #xFFA1B2C3))
+    (dotimes (i 512) (mem-write 32 (+ +local+ #x407000 (* 4 i)) #xFFD4E5F6))
+    (dotimes (i 1024)
+      (mem-write 32 (+ +local+ #x500000 (* 8 i)) #x3C003800) (mem-write 32 (+ +local+ #x500004 (* 8 i)) #x00003C00))
     (mem-write 32 (+ +control+ 4) #x1000)
     (when (/= (present-open 16 16 2) 0)
       (host-write-string "SKIP: no Vulkan device") (host-newline)
@@ -172,6 +201,19 @@
     (cube-step 10 "-x of a cube in memory, its +x cleared")
     (cube-step 11 "+z as a 2D texture, cleared again, and -x of the cube")
     (cube-step 12 "+y drawn as a float, read as A8R8G8B8")
+    (cube-step 13 "+x of the cube in memory, cleared")
+    (cube-step 14 "level 0 in memory, levels 1 and 2 cleared: level 0")
+    (cube-step 15 "level 1") (cube-step 16 "level 2")
+    (cube-step 17 "level 1, cleared again in this frame")
+    (cube-step 18 "level 1, nothing new")
+    (cube-step 19 "level 3, in memory")
+    (dotimes (i 4096) (mem-write 32 (+ +local+ #x400000 (* 4 i)) #xFF123456))
+    (cube-step 20 "level 0, written anew")
+    (cube-step 21 "level 2")
+    (cube-step 22 "level 0 cleared: level 1")
+    (cube-step 23 "level 0")
+    (cube-step 24 "floats, level 1 cleared")
+    (cube-step 25 "floats, level 0 in memory")
     (host-write-string "skipped ") (host-write-udec (pr-skipped *present*)) (host-newline)
     (host-vkp-dump "present.ppm")
     (present-close)))

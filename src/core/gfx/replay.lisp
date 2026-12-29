@@ -473,8 +473,9 @@
 
 (defmacro present-replay-upload-gfx-level
     ((p g u use kind image face level base
-      &key level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn format-bytes-fn place-fn run-fn))
-  "Upload one face/level of unit U into IMAGE (with optional GPU TEXDEC when KIND /= 0) -> 0 ok, 1 full.
+      &key level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn format-bytes-fn place-fn run-fn as))
+  "Upload one face/level of unit U into IMAGE (with optional GPU TEXDEC when KIND /= 0) -> 0 ok, 1 full. AS, not 0: the
+   texels are of this format, which has as many bytes as the unit's (KIND 0).
    A machine whose memory is not where its GPU counts it says so with (PLACE-FN ea), where the byte that the GPU calls
    EA lies, and (RUN-FN ea n), how many of the N bytes from there on lie together."
   (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (usv (gensym "USE")) (kv (gensym "KIND"))
@@ -484,16 +485,17 @@
         (ew (gensym "EW")) (eh (gensym "EH")) (dl (gensym "DL")) (gb (gensym "GB")) (hb2 (gensym "HBY"))
         (obpp (gensym "OBPP")) (hdr (gensym "HDR")) (start (gensym "ST")) (at (gensym "AT"))
         (z (gensym "Z")) (y (gensym "Y")) (x (gensym "X")) (row (gensym "ROW")) (src (gensym "SRC")) (dst (gensym "DST"))
-        (n (gensym "N")))
+        (n (gensym "N")) (tv (gensym "TV")) (asv (gensym "AS")))
     `(block replay-ulvl
        (let* ((,pv ,p) (,gv ,g) (,uv ,u) (,usv ,use) (,kv ,kind) (,imv ,image) (,fv ,face) (,lv ,level) (,bv ,base)
               (,code (gfx-ref ,gv texture ,uv format)) (,layout (gfx-ref ,gv texture ,uv layout))
+              (,asv ,(or as 0)) (,tv (if (= ,asv 0) ,code ,asv))
               (,w (gfx-ref ,gv texture ,uv width)) (,h (gfx-ref ,gv texture ,uv height)) (,d (gfx-ref ,gv texture ,uv depth))
               (,pitch (gfx-ref ,gv texture ,uv pitch)) (,border (gfx-ref ,gv texture ,uv border))
               (,wb (,level-blocks-fn ,code ,w ,lv)) (,hb (,level-blocks-fn ,code ,h ,lv))
               (,ew (,level-extent-fn ,w ,lv)) (,eh (,level-extent-fn ,h ,lv)) (,dl (,level-extent-fn ,d ,lv))
               (,gb (,format-bytes-fn ,code))
-              (,hb2 (if (/= ,kv 0) ,gb (present-replay-host-block-bytes ,code ,usv)))
+              (,hb2 (if (/= ,kv 0) ,gb (present-replay-host-block-bytes ,tv ,usv)))
               (,obpp (if (/= ,kv 0) (rh-decode-bytes ,code) 0))
               (,hdr (if (/= ,kv 0) (if (> ,dl 1) (* 256 ,dl) 64) 0))
               (,start (wrap 32 (+ ,bv (,level-offset-fn ,code ,layout ,w ,h ,d ,pitch ,border ,lv))))
@@ -517,10 +519,10 @@
                                             (,dst (+ ,row (* ,x ,hb2))))
                                         (declare (type u32 ,n ,dst))
                                         (if (/= ,kv 0) (rh-put-guest ,dst (,place-fn ,src) (* ,n ,gb) 0)
-                                            (present-replay-convert-be ,usv ,code (,place-fn ,src) ,dst ,n ,gb ,hb2))
+                                            (present-replay-convert-be ,usv ,tv (,place-fn ,src) ,dst ,n ,gb ,hb2))
                                         (setq ,x (+ ,x ,n) ,src (wrap 32 (+ ,src (* ,n ,gb)))))))
                           `(if (/= ,kv 0) (rh-put-guest ,row ,src (* ,wb ,gb) 0)
-                               (present-replay-convert-be ,usv ,code ,src ,row ,wb ,gb ,hb2))))
+                               (present-replay-convert-be ,usv ,tv ,src ,row ,wb ,gb ,hb2))))
                    (dotimes (,x ,wb)
                      (let ((,src ,(let ((ea `(wrap 32 (+ ,start
                                                          (,texel-offset-fn ,code ,layout ,w ,h ,d ,pitch ,border ,lv
@@ -528,7 +530,7 @@
                                     (if place-fn `(,place-fn ,ea) ea)))
                            (,dst (+ ,row (* ,x ,hb2))))
                        (if (/= ,kv 0) (rh-put-guest ,dst ,src ,gb 0)
-                           (present-replay-convert-be ,usv ,code ,src ,dst 1 ,gb ,hb2))))))))
+                           (present-replay-convert-be ,usv ,tv ,src ,dst 1 ,gb ,hb2))))))))
          (let ((,dst (if (/= ,kv 0)
                          (rh-decode-slices
                           ,pv ,kv ,code (if (and (rh-decode-astc-p ,kv) (/= (logand (gfx-ref ,gv texture ,uv srgb) 7) 0)) 1 0)
@@ -540,8 +542,8 @@
 
 (defmacro present-replay-upload-gfx-texture
     ((p g u use image &key face-bytes-form level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn
-      format-bytes-fn place-fn run-fn))
-  "Upload every face and mip level of unit U into IMAGE and transition to sampled -> 0 ok, 1 full."
+      format-bytes-fn place-fn run-fn as))
+  "Upload every face and mip level of unit U into IMAGE and transition to sampled -> 0 ok, 1 full. AS: see the level's."
   (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (usv (gensym "USE"))
         (imv (gensym "IMG")) (code (gensym "CODE")) (kind (gensym "KIND")) (fb (gensym "FB"))
         (base (gensym "BASE")) (f (gensym "F")) (l (gensym "L")))
@@ -558,7 +560,7 @@
                           (,pv ,gv ,uv ,usv ,kind ,imv ,f ,l (wrap 32 (+ ,base (* ,f ,fb)))
                            :level-blocks-fn ,level-blocks-fn :level-extent-fn ,level-extent-fn
                            :level-offset-fn ,level-offset-fn :texel-offset-fn ,texel-offset-fn
-                           :format-bytes-fn ,format-bytes-fn :place-fn ,place-fn :run-fn ,run-fn))
+                           :format-bytes-fn ,format-bytes-fn :place-fn ,place-fn :run-fn ,run-fn :as ,as))
                         0)
                (rh-image-use ,imv 1)
                (return-from replay-utex 1))))
@@ -611,10 +613,12 @@
                (present-replay-texture-no-format ,code ,usv)
                (return-from replay-gtex 0))))))))
 
-;;; ---- a cube whose faces were drawn ----
-;;; Each face of a console's cube, and each of its levels, is a target of its own: a 2D image. The view a cube's
-;;; shader reads must be a cube's (VUID-vkCmdDraw-viewType-07752: with a 2D view it reads past the image's end), so
-;;; the faces are copied into one image with six layers, on the GPU, again when one of them was drawn since.
+;;; ---- a texture whose faces or levels were drawn ----
+;;; Each face of a console's cube, and each level of a texture, is a target of its own when it is drawn: a 2D image.
+;;; A view with levels, or a cube's, needs them in one image (VUID-vkCmdDraw-viewType-07752: with a 2D view a cube's
+;;; shader reads past the image's end), so they are copied into one, on the GPU, again when one of them was drawn
+;;; since. A level that was not drawn is the memory's: a title may write level 0 with its processors and have the GPU
+;;; draw the smaller ones from it.
 
 (defun present-replay-cube-target (p address width height bytes format)
   "slot + 1 of the colour target at ADDRESS that is WIDTH x HEIGHT, has texels of BYTES bytes and is newer than the
@@ -629,82 +633,155 @@
         0
         slot)))
 
-(defmacro present-replay-cube-levels ((p g u) face-bytes-form level-offset-fn)
-  "how many levels of unit U's cube, from level 0 on, have a target of one format for each of the six faces; CTX's
-   CUBE-SLOT gets them. FACE-BYTES-FORM: the guest bytes from one face to the next"
-  (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (fb (gensym "FB")) (code (gensym "CODE"))
-        (w (gensym "W")) (h (gensym "H")) (bytes (gensym "BYTES")) (fmt (gensym "FMT")) (n (gensym "N")) (l (gensym "L"))
-        (f (gensym "F")) (slot (gensym "SLOT")) (at (gensym "AT")))
-    `(let* ((,pv ,p) (,gv ,g) (,uv ,u) (,fb ,face-bytes-form) (,code (gfx-ref ,gv texture ,uv format))
-            (,w (gfx-ref ,gv texture ,uv width)) (,h (gfx-ref ,gv texture ,uv height))
-            (,bytes (present-replay-texel-bytes ,code)) (,fmt 0) (,n 0))
-       (declare (type u32 ,fb ,code ,w ,h ,bytes ,fmt ,n))
-       (block replay-cube-levels
-         (when (= ,bytes 0) (return-from replay-cube-levels 0))
-         (dotimes (,l (min 14 (gfx-ref ,gv texture ,uv levels)))
-           (let ((,at (+ (gfx-ref ,gv texture ,uv address)
-                         (,level-offset-fn ,code (gfx-ref ,gv texture ,uv layout) ,w ,h (gfx-ref ,gv texture ,uv depth)
-                                           (gfx-ref ,gv texture ,uv pitch) (gfx-ref ,gv texture ,uv border) ,l))))
-             (declare (type u64 ,at))
-             (dotimes (,f 6)
-               (let ((,slot (present-replay-cube-target ,pv (+ ,at (* ,f ,fb)) (max 1 (ash ,w (- ,l)))
-                                                       (max 1 (ash ,h (- ,l))) ,bytes ,fmt)))
-                 (declare (type u32 ,slot))
-                 (when (= ,slot 0) (return-from replay-cube-levels ,n))
-                 (setq ,fmt (aref (pr-target-format ,pv) (- ,slot 1)))
-                 (setf (aref (rp-cube-slot (rh-ctx)) (+ (* 6 ,l) ,f)) ,slot))))
-           (setq ,n (+ ,l 1)))
-         ,n))))
+(defun present-replay-levels-place (g u)
+  (declare (type gfx g) (type u8 u))
+  (logior (gfx-ref g texture u address) (ash (gfx-ref g texture u width) 32) (ash (gfx-ref g texture u height) 48)))
 
-(defun present-replay-cube-stamp (p n)
-  "changes when one of the first N targets of CTX's CUBE-SLOT was drawn since: a pass gives its targets a new use,
-   and a copy (PRESENT-REPLAY-CUBE-FILL) ends the open pass, so what is drawn after it is in another pass"
-  (declare (type present p) (type u32 n))
+(defun present-replay-levels-shape (g u)
+  (declare (type gfx g) (type u8 u))
+  (logior (gfx-ref g texture u format) (ash (gfx-ref g texture u levels) 20) (ash (gfx-ref g texture u kind) 26)
+          (ash (gfx-ref g texture u layout) 32) (ash (gfx-ref g texture u border) 38)
+          (ash (gfx-ref g texture u pitch) 40)))
+
+(defun present-replay-levels-entry (place)
+  (declare (type u64 place))
+  (ldb (byte 10 0) (logxor (ash place -7) (ash place -17) (ash place -33))))
+
+(defun present-replay-levels-known-p (g u)
+  "1 when unit U's texture is known to have no target under any of its levels and faces but the first: it was asked
+   (PRESENT-REPLAY-DRAWN-LEVELS), and no target was made or put out since"
+  (declare (type gfx g) (type u8 u))
+  (let* ((c (rh-ctx)) (place (present-replay-levels-place g u)) (i (present-replay-levels-entry place)))
+    (declare (type u64 place) (type u32 i))
+    (if (and (= (aref (rp-levels-epoch c) i) (ptm-epoch *present-tmemo*)) (= (aref (rp-levels-place c) i) place)
+             (= (aref (rp-levels-shape c) i) (present-replay-levels-shape g u)))
+        1
+        0)))
+
+(defun present-replay-drawn-levels (p g u face-bytes)
+  "how unit U's texture is made of targets: 0, it is not; N below 256, its first N levels, every face of them drawn and
+   nothing behind them; 256 + its levels, some faces and levels drawn, the others the memory's. CTX's CUBE-SLOT gets the
+   target of each face of each level, 0 for none; LEVEL-AT says where each level starts in a face, and FACE-BYTES how
+   far it is from one face to the next"
+  (declare (type present p) (type gfx g) (type u8 u) (type u32 face-bytes))
+  (let* ((c (rh-ctx)) (address (gfx-ref g texture u address))
+         (faces (if (gfx-texture-cube-p (gfx-ref g texture u kind)) 6 1))
+         (levels (min 14 (gfx-ref g texture u levels))) (w (gfx-ref g texture u width)) (h (gfx-ref g texture u height))
+         (bytes (present-replay-texel-bytes (gfx-ref g texture u format)))
+         (format 0) (drawn 0) (whole 0) (near 0))
+    (declare (type u64 address) (type u32 faces levels w h bytes format drawn whole near))
+    (unless (= bytes 0)
+      (dotimes (l levels)
+        (let ((here 0) (lw (max 1 (ash w (- l)))) (lh (max 1 (ash h (- l)))))
+          (declare (type u32 here lw lh))
+          (dotimes (f faces)
+            (let* ((at (+ address (aref (rp-level-at c) l) (* f face-bytes)))
+                   (any (present-replay-target-at-for p at 0 lw lh bytes))
+                   (slot (if (= any 0) 0 (present-replay-cube-target p at lw lh bytes format))))
+              (declare (type u64 at) (type u32 any slot))
+              (when (and (/= any 0) (or (= faces 6) (> l 0))) (setq near 1))
+              (setf (aref (rp-cube-slot c) (+ (* 6 l) f)) slot)
+              (unless (= slot 0)
+                (setq format (aref (pr-target-format p) (- slot 1)) here (+ here 1) drawn (+ drawn 1)))))
+          (when (and (= here faces) (= whole l)) (setq whole (+ l 1))))))
+    (setf (rp-level-code c) format)
+    (when (= near 0)
+      (let* ((place (present-replay-levels-place g u)) (i (present-replay-levels-entry place)))
+        (declare (type u64 place) (type u32 i))
+        (setf (aref (rp-levels-place c) i) place (aref (rp-levels-shape c) i) (present-replay-levels-shape g u)
+              (aref (rp-levels-epoch c) i) (ptm-epoch *present-tmemo*))))
+    (cond ((or (= drawn 0) (and (= faces 1) (= drawn 1) (= whole 1))) 0) ; level 0 alone is a target as it is
+          ((= drawn (* faces whole)) whole)
+          (t (+ 256 levels)))))
+
+(defmacro present-replay-unit-levels ((p g u) face-bytes-form level-offset-fn)
+  "PRESENT-REPLAY-DRAWN-LEVELS of unit U, a flat or cube texture of colours, 0 at once when it is known to have none"
+  (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (l (gensym "L")))
+    `(let ((,pv ,p) (,gv ,g) (,uv ,u))
+       (cond ((and (not (gfx-texture-cube-p (gfx-ref ,gv texture ,uv kind))) (<= (gfx-ref ,gv texture ,uv levels) 1)) 0)
+             ((= (present-replay-levels-known-p ,gv ,uv) 1) 0)
+             (t (dotimes (,l (min 14 (gfx-ref ,gv texture ,uv levels)))
+                  (setf (aref (rp-level-at (rh-ctx)) ,l)
+                        (,level-offset-fn (gfx-ref ,gv texture ,uv format) (gfx-ref ,gv texture ,uv layout)
+                                          (gfx-ref ,gv texture ,uv width) (gfx-ref ,gv texture ,uv height)
+                                          (gfx-ref ,gv texture ,uv depth) (gfx-ref ,gv texture ,uv pitch)
+                                          (gfx-ref ,gv texture ,uv border) ,l)))
+                (present-replay-drawn-levels ,pv ,gv ,uv ,face-bytes-form))))))
+
+(defun present-replay-cube-stamp (p levels faces)
+  "changes when one of the targets of CTX's CUBE-SLOT was drawn since: a pass gives its targets a new use, and a copy
+   (PRESENT-REPLAY-CUBE-FILL) ends the open pass, so what is drawn after it is in another pass"
+  (declare (type present p) (type u32 levels faces))
   (let ((h #xCBF29CE484222325))
     (declare (type u64 h))
-    (dotimes (k n h)
-      (let* ((i (- (aref (rp-cube-slot (rh-ctx)) k) 1)) (image (aref (pr-target-image p) i)))
-        (declare (type u32 i image))
-        (setq h (present-mix (present-mix h (logior (aref (pr-target-use p) i) (ash image 32))) (rh-image-gen image)))))))
+    (dotimes (l levels h)
+      (dotimes (f faces)
+        (let ((slot (aref (rp-cube-slot (rh-ctx)) (+ (* 6 l) f))))
+          (declare (type u32 slot))
+          (if (= slot 0)
+              (setq h (present-mix h 1))
+              (let ((image (aref (pr-target-image p) (- slot 1))))
+                (declare (type u32 image))
+                (setq h (present-mix (present-mix h (logior (aref (pr-target-use p) (- slot 1)) (ash image 32)))
+                                     (rh-image-gen image))))))))))
 
-(defun present-replay-cube-fill (p image levels width height)
-  "the targets in CTX's CUBE-SLOT copied into IMAGE's faces and LEVELS -> 1, 0 when one could not be. Each target is
+(defun present-replay-cube-fill (p image levels faces width height)
+  "the targets in CTX's CUBE-SLOT copied into IMAGE's FACES and LEVELS -> 1, 0 when one could not be. Each target is
    left as a texture's image is: another unit of this draw may read it as the 2D texture it is too"
-  (declare (type present p) (type u32 image levels width height))
+  (declare (type present p) (type u32 image levels faces width height))
   (let ((ok 1))
     (declare (type u1 ok))
     (setf (rp-cube-copies (rh-ctx)) (wrap 32 (+ (rp-cube-copies (rh-ctx)) 1)))
     (present-end-pass p)
     (dotimes (l levels)
-      (dotimes (f 6)
-        (let ((src (aref (pr-target-image p) (- (aref (rp-cube-slot (rh-ctx)) (+ (* 6 l) f)) 1))))
-          (declare (type u32 src))
-          (when (= (rh-image-copy src image l f (max 1 (ash width (- l))) (max 1 (ash height (- l)))) 0) (setq ok 0))
-          (rh-image-use src 1)
-          (setf (aref (pr-sampled p) src) 1))))
+      (dotimes (f faces)
+        (let ((slot (aref (rp-cube-slot (rh-ctx)) (+ (* 6 l) f))))
+          (declare (type u32 slot))
+          (unless (= slot 0)
+            (let ((src (aref (pr-target-image p) (- slot 1))))
+              (declare (type u32 src))
+              (when (= (rh-image-copy src image l f (max 1 (ash width (- l))) (max 1 (ash height (- l)))) 0)
+                (setq ok 0))
+              (rh-image-use src 1)
+              (setf (aref (pr-sampled p) src) 1))))))
     (rh-image-use image 1)
     ok))
 
-(defun present-replay-cube-image (p g u levels)
-  "slot + 1 in the pair cache of the cube of unit U whose LEVELS are the targets in CTX's CUBE-SLOT, 0 when it cannot
-   be made"
-  (declare (type present p) (type gfx g) (type u8 u) (type u32 levels))
-  (let* ((pc (rp-pc (rh-ctx))) (w (gfx-ref g texture u width)) (h (gfx-ref g texture u height))
-         (hf (rh-surface-format (aref (pr-target-format p) (- (aref (rp-cube-slot (rh-ctx)) 0) 1)))))
-    (declare (type u32 w h hf))
-    (macrolet ((fill ()
-                 '(when (= (present-replay-cube-fill p image levels w h) 0)
-                   (setf (aref (pc-tex-hash pc) slot) 0 (pc-tex-full pc) (+ (pc-tex-full pc) 1)))))
-      (pair-texture-ensure
-          (pc p (gfx-ref g texture u address) (present-mix (present-replay-texture-key g u) (logior (ash hf 32) (ash levels 8) 6))
-           (+ (pr-frames p) 1) image slot
-           :check-once nil :return-slot t :format hf :w w :h h :layers 6 :levels levels
-           :flags 5 :hash-form (present-replay-cube-stamp p (* 6 levels))    ; a cube, with views of other formats
-           :on-upload-hit (fill) :on-upload-new (fill))))))
+(defmacro present-replay-levels-image ((p g u made) ensure-tex-form levels-upload)
+  "slot + 1 in the pair cache of the image of unit U's texture that is MADE of targets (PRESENT-REPLAY-DRAWN-LEVELS), 0
+   when it cannot be. The levels that are the memory's are read as texels of the targets' format: LEVELS-UPLOAD is
+   ((image code) form), again when ENSURE-TEX-FORM, the texture as the memory alone has it, finds other bytes"
+  (let* ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (mv (gensym "MADE")) (hf (gensym "HF"))
+         (levels (gensym "LEVELS")) (faces (gensym "FACES")) (mixed (gensym "MIXED")) (entry (gensym "ENT"))
+         (bytes (gensym "BYTES")) (pc (gensym "PC")) (w (gensym "W")) (h (gensym "H")) (slot (gensym "SLOT"))
+         (full (gensym "FULL")) (image (first (first levels-upload))) (code (second (first levels-upload)))
+         (fill `(let ((,full 0))
+                  (declare (type u32 ,full))
+                  (present-end-pass ,pv)
+                  (unless (= ,mixed 0) (setq ,full ,(second levels-upload)))
+                  (when (or (/= ,full 0) (= (present-replay-cube-fill ,pv ,image ,levels ,faces ,w ,h) 0))
+                    (setf (aref (pc-tex-hash ,pc) ,slot) 0 (pc-tex-full ,pc) (+ (pc-tex-full ,pc) 1))))))
+    `(let* ((,pv ,p) (,gv ,g) (,uv ,u) (,mv ,made) (,pc (rp-pc (rh-ctx))) (,code (rp-level-code (rh-ctx)))
+            (,hf (rh-surface-format ,code)) (,mixed (ash ,mv -8)) (,levels (ldb (byte 8 0) ,mv))
+            (,faces (if (gfx-texture-cube-p (gfx-ref ,gv texture ,uv kind)) 6 1))
+            (,w (gfx-ref ,gv texture ,uv width)) (,h (gfx-ref ,gv texture ,uv height))
+            (,entry (if (= ,mixed 0) 0 ,ensure-tex-form))
+            (,bytes (if (= ,entry 0) 0 (aref (pc-tex-hash ,pc) (- ,entry 1)))))
+       (declare (type u32 ,mv ,code ,hf ,mixed ,levels ,faces ,w ,h ,entry) (type u64 ,bytes))
+       (pair-texture-ensure
+           (,pc ,pv (gfx-ref ,gv texture ,uv address)
+            (present-mix (present-replay-texture-key ,gv ,uv) (logior (ash ,hf 32) (ash ,mv 8) 6))
+            (+ (pr-frames ,pv) 1) ,image ,slot
+            :check-once nil :return-slot t :format ,hf :w ,w :h ,h :layers ,faces :levels ,levels
+            :flags (if (= ,faces 6) 5 4)                     ; a cube, and either with views of other formats
+            :hash-form (present-mix (present-replay-cube-stamp ,pv ,levels ,faces) ,bytes)
+            :on-upload-hit ,fill :on-upload-new ,fill)))))
 
 (defmacro present-replay-prepare-gfx-unit
-    ((p g u ch-var &key depth-fmt-form rtt-channel-form ensure-tex-form face-bytes-form level-offset-fn))
-  "Prepare unit U's view, sampler (normalised), and layout into the pair-cache (dummy, RTT with self-read, or cached texture)."
+    ((p g u ch-var &key depth-fmt-form rtt-channel-form ensure-tex-form face-bytes-form level-offset-fn
+                      levels-upload))
+  "Prepare unit U's view, sampler (normalised), and layout into the pair-cache (dummy, RTT with self-read, an image of
+   what was drawn of its faces and levels, or cached texture)."
   (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (pc (gensym "PC"))
         (kind (gensym "KIND")) (shadow (gensym "SHD")) (tcode (gensym "TC")) (wd (gensym "WD")) (tgt (gensym "TGT"))
         (img (gensym "IMG")) (hf (gensym "HF")) (depth (gensym "DEP")) (byv (gensym "BYV"))
@@ -716,11 +793,13 @@
             (,wd (if (or ,shadow ,depth-fmt-form) 1 0))
             ;; a target is one 2D image: what a cube's or a volume's shader reads is never it
             (,flat (= (rh-view-type ,kind) (rh-view-2d)))
-            (,tgt (if ,flat (present-replay-texture-target ,pv ,gv ,uv ,wd) 0))
-            (,cube (if (and (= (gfx-ref ,gv texture ,uv enable) 1) (= ,wd 0) (gfx-texture-cube-p ,kind))
-                       (present-replay-cube-levels (,pv ,gv ,uv) ,face-bytes-form ,level-offset-fn)
+            (,cube (if (and (= (gfx-ref ,gv texture ,uv enable) 1) (= ,wd 0) (or ,flat (gfx-texture-cube-p ,kind)))
+                       (present-replay-unit-levels (,pv ,gv ,uv) ,face-bytes-form ,level-offset-fn)
                        0))
-            (,cent (if (= ,cube 0) 0 (present-replay-cube-image ,pv ,gv ,uv ,cube))))
+            (,tgt (if (and ,flat (= ,cube 0)) (present-replay-texture-target ,pv ,gv ,uv ,wd) 0))
+            (,cent (if (= ,cube 0)
+                       0
+                       (present-replay-levels-image (,pv ,gv ,uv ,cube) ,ensure-tex-form ,levels-upload))))
        (cond ((or (= (gfx-ref ,gv texture ,uv enable) 0) (= ,kind (gfx-code texture-kind none)))
               (setf (aref (pc-views ,pc) ,uv) (present-replay-dummy ,pv ,kind)
                     (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled)))
@@ -748,9 +827,10 @@
                      (,vv (if (and (/= ,byv 0) (/= (rh-srgb-format ,vv0) 0)) (rh-srgb-format ,vv0) ,vv0)))
                 (setf (pc-tex-rtt ,pc) (+ (pc-tex-rtt ,pc) 1)
                       (aref (pc-views ,pc) ,uv)
-                      (pair-view-of ,pc ,pv (aref (pc-tex-image ,pc) (- ,cent 1)) ,vv (rh-view-cube)
+                      (pair-view-of ,pc ,pv (aref (pc-tex-image ,pc) (- ,cent 1)) ,vv
+                                    (if ,flat (rh-view-2d) (rh-view-cube))
                                     (present-replay-swizzle-word (,tcode ,gv ,uv 1 ,ch-var) ,rtt-channel-form)
-                                    (rh-aspect 0 0) ,cube 6)
+                                    (rh-aspect 0 0) (ldb (byte 8 0) ,cube) (if ,flat 1 6))
                       (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled))))
              (t
               (let ((,entry ,ensure-tex-form))
