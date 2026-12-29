@@ -532,7 +532,7 @@ static void box_init(int k, const char *what, const char *macro, uint32_t max)
 	b->what = what;
 	b->macro = macro;
 	b->max = max;
-	b->due = max - max / 4;
+	b->due = max / 2;
 #ifdef CTIL_WIN32_VALLOC
 	b->committed = 0;
 #endif
@@ -999,7 +999,7 @@ static void gc_collect_inner(void)
 		b->cur = (first_free != UINT32_MAX && first_free < b->max) ? first_free : b->top;
 		if (b->cur < b->first)
 			b->cur = b->first;
-		b->due = b->used + (b->max - b->used) * 3 / 4;
+		b->due = b->used + (b->max - b->used) / 2;
 	}
 	int_tab_rebuild();
 	bc_post_gc();
