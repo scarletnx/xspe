@@ -123,7 +123,7 @@
     (dolist (at '(5100000 5120000 5160000))
       (setq *ref-real-usec* at)
       (incf (present:pr-frames p))
-      (present::present-frame-shown))
+      (core:frame-shown))
     (setq *ref-real-usec* 6000000)
     (title-step)
     (check "a second's frames as the presenter shows them"

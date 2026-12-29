@@ -153,7 +153,7 @@
     (host-scr-show *vp-shown-w* *vp-shown-h*))
   (setq *vp-frames* (+ *vp-frames* 1))
   (setf (pr-frames *present*) *vp-frames*)
-  (present-frame-shown)
+  (frame-shown)
   nil)
 
 (defun present-show ()
