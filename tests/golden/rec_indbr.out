@@ -1,6 +1,6 @@
-loop, budget 100000: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 13, went on through a link 7, through the table 496 same
-loop, budget 100000: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 1, went on through a link 1, through the table 500 same
-loop, budget 3: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 1201, went on through a link 1000, through the table 0 same
-loop, budget 7: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 519, went on through a link 515, through the table 421 same
-loop, budget 11: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 328, went on through a link 328, through the table 440 same
-g written over and gone: x4 800 then 1600, entered from the run loop 16, went on through a link 6, through the table 500
+loop, budget 100000: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 7, went on through a link 3, through the table 98 same
+loop, budget 100000: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 1, went on through a link 1, through the table 99 same
+loop, budget 3: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 1201, went on through a link 0, through the table 0 same
+loop, budget 7: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 917, went on through a link 170, through the table 124 same
+loop, budget 11: 3604 run, x4 800 cases 50 50 50 50, entered from the run loop 746, went on through a link 164, through the table 153 same
+g written over and gone: x4 800 then 1600, entered from the run loop 9, went on through a link 2, through the table 99
