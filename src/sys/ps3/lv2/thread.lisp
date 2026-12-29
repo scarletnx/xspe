@@ -128,7 +128,7 @@
           (aref *thr-entry* i) 0 (aref *thr-tls* i) 0 (aref *thr-stack* i) 0
           (aref *thr-stack-size* i) 0 (aref *thr-arg* i) 0
           (aref *thr-arg2* i) 0 (aref *thr-exit* i) 0))
-  (setq *thr-names* 0 *thr-created* 0 *sched-adopt* 0)
+  (setq *thr-names* 0 *thr-created* 0 *sched-adopt* 0 *hle-retry-waiting* 0)
   (intr-reset)
   (clock-reset)
   (setq *clock-epoch* (if (sched-host-mode-p) (host-time-usec 1) lv2-deterministic-epoch)))
@@ -258,13 +258,16 @@
 ;; for at most *HLE-RETRY-USEC* of virtual time, since what it waits for
 ;; may change without a call (an SPU, another core's store). Spinning
 ;; instead would burn a slice per retry and keep the clock from jumping.
-(declaim (type (unsigned-byte 64) *hle-retry-usec*))
+(declaim (type (unsigned-byte 64) *hle-retry-usec*)
+         (type (unsigned-byte 32) *hle-retry-waiting*))
 (defparameter *hle-retry-usec* 200)
+(defparameter *hle-retry-waiting* 0 "PPU threads currently blocked in WAIT-RETRY")
 
 (defmacro hle-retry (cpu obj)
   `(progn (setf (ppu-npc ,cpu) (ppu-pc ,cpu))
           (sched-block *thr-current* wait-retry (wrap 32 ,obj) *hle-retry-usec*)
-          (setq *sched-switch* 1 *hle-retry* 1)
+          (setq *hle-retry-waiting* (+ *hle-retry-waiting* 1)
+                *sched-switch* 1 *hle-retry* 1)
           0))
 
 (defun hle-retry-wake (obj)
@@ -273,7 +276,22 @@
   (dotimes (i ppu-thread-max)
     (when (and (= (aref *thr-state* i) thread-waiting) (= (aref *thr-wait* i) wait-retry)
                (= (aref *thr-wobj* i) obj))
+      (when (> *hle-retry-waiting* 0)
+        (setq *hle-retry-waiting* (- *hle-retry-waiting* 1)))
       (sched-resume i))))
+
+(defun hle-retry-wake-range (first last)
+  "wake every PPU thread waiting in WAIT-RETRY whose guest object lies in [FIRST, LAST]"
+  (declare (type (unsigned-byte 64) first last))
+  (dotimes (i ppu-thread-max)
+    (when (and (= (aref *thr-state* i) thread-waiting) (= (aref *thr-wait* i) wait-retry))
+      (let ((obj (aref *thr-wobj* i)))
+        (declare (type (unsigned-byte 64) obj))
+        (when (and (<= first obj) (<= obj last))
+          (when (> *hle-retry-waiting* 0)
+            (setq *hle-retry-waiting* (- *hle-retry-waiting* 1)))
+          (sched-resume i)))))
+  nil)
 
 (defun os-set-result (slot result)
   "a wait of thread SLOT ends with RESULT (an s32 error code): in its r3"

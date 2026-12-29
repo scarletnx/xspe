@@ -249,3 +249,50 @@
     (error "os-host-quantum did not cap quantum while a vblank was deferred"))
   (setf (aref *thr-woke-deadline* 0) saved-wd
         *plat-vb-deferred-until* saved-def))
+
+;; 16.4: line-stored and bytes-stored wake PPU threads waiting in WAIT-RETRY on the stored 128B line.
+(ppu-thread-reset)
+(let ((line #x400000) (pcpu (thr-cpu 0)))
+  (setq *thr-current* 0)
+  (setf (ppu-pc pcpu) #x20000)
+  (hle-retry pcpu (+ line 16))
+  (unless (and (= (aref *thr-state* 0) thread-waiting) (= *hle-retry-waiting* 1))
+    (error "hle-retry did not enter wait-retry"))
+  (line-stored (+ line 128))
+  (unless (= (aref *thr-state* 0) thread-waiting)
+    (error "line-stored on unrelated line woke wait-retry thread"))
+  (line-stored line)
+  (unless (and (= (aref *thr-state* 0) thread-ready) (= *hle-retry-waiting* 0))
+    (error "line-stored on same 128B line did not wake wait-retry thread"))
+  ;; bytes-stored wakes wait-retry across a multi-line DMA put range
+  (hle-retry pcpu (+ line 160))
+  (bytes-stored line 256)
+  (unless (and (= (aref *thr-state* 0) thread-ready) (= *hle-retry-waiting* 0))
+    (error "bytes-stored did not wake wait-retry thread in touched range")))
+
+;; 16.2: weak-lock fast path for short sys_timer_usleep (sc 141) when RSX FIFO is idle.
+(ppu-thread-reset)
+(let ((pcpu (thr-cpu 0)) (pc #x20000))
+  (mem-write 32 pc #x44000002) ; sc
+  (mem-write 32 sched-rsx-control #x1000)
+  (mem-write 32 (+ sched-rsx-control 4) #x1000)
+  (setf (ppu-pc pcpu) pc
+        (aref (ppu-gpr pcpu) 11) 141
+        (aref (ppu-gpr pcpu) 3) 30)
+  (unless (and (= (os-call-weak 0) 0)
+               (= (ppu-pc pcpu) (+ pc 4))
+               (= (aref (ppu-gpr pcpu) 3) cell_ok))
+    (error "short sys_timer_usleep did not take weak-lock fast path"))
+  ;; Yield (usec = 0) and long sleeps (> sched-host-tick) must fall back to strong path
+  (setf (ppu-pc pcpu) pc (aref (ppu-gpr pcpu) 3) 0)
+  (unless (= (os-call-weak 0) os-call-not-weak)
+    (error "sys_timer_usleep(0) unexpectedly took weak path"))
+  (setf (ppu-pc pcpu) pc (aref (ppu-gpr pcpu) 3) (+ sched-host-tick 1))
+  (unless (= (os-call-weak 0) os-call-not-weak)
+    (error "long sys_timer_usleep unexpectedly took weak path"))
+  ;; Pending RSX FIFO (put /= get) must fall back to strong path so run loop is woken
+  (mem-write 32 sched-rsx-control #x1020)
+  (setf (ppu-pc pcpu) pc (aref (ppu-gpr pcpu) 3) 30)
+  (unless (= (os-call-weak 0) os-call-not-weak)
+    (error "sys_timer_usleep with pending RSX FIFO unexpectedly took weak path"))
+  (mem-write 32 sched-rsx-control #x1000))

@@ -399,14 +399,27 @@
                    (sched-lock-leave))))))
   nil)
 
+(defun hle-retry-lines-stored (first last)
+  "wake PPU threads waiting in WAIT-RETRY whose guest object lies in [FIRST, LAST]"
+  (declare (type (unsigned-byte 64) first last))
+  (if (= (host-sched-held) 1)
+      (hle-retry-wake-range first last)
+      (progn (sched-lock-enter +sched-lc-unit-wake+)
+             (when (> *hle-retry-waiting* 0)
+               (hle-retry-wake-range first last))
+             (sched-lock-leave)))
+  nil)
+
 (defun line-stored (ea)
   "A reservation store or possible HLE write touched EA."
   (declare (type (unsigned-byte 64) ea))
   (ll-note-store ea)
-  (unless (= *spu-line-watching* 0)
-    (let ((line (logand ea (lognot 127))))
-      (declare (type (unsigned-byte 64) line))
-      (spu-lines-stored line line)))
+  (let ((line (logand ea (lognot 127))))
+    (declare (type (unsigned-byte 64) line))
+    (unless (= *spu-line-watching* 0)
+      (spu-lines-stored line line))
+    (unless (= *hle-retry-waiting* 0)
+      (hle-retry-lines-stored line (+ line 127))))
   nil)
 
 (defun bytes-stored (ea bytes)
@@ -424,7 +437,9 @@
           (setq cur (+ cur 128))))
       (order-accesses :sl)
       (unless (= *spu-line-watching* 0)
-        (spu-lines-stored first last))))
+        (spu-lines-stored first last))
+      (unless (= *hle-retry-waiting* 0)
+        (hle-retry-lines-stored first (+ last 127)))))
   nil)
 
 (defun spu-report-halt (slot)

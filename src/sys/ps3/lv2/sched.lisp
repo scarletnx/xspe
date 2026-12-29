@@ -74,7 +74,10 @@
       (setf (aref *thr-woke-deadline* w)
             (logior (ash +thr-woke-insns+ 56) (logand dl +thr-woke-deadline-mask+))))
     (cond ((= kind wait-sleep) (sched-wake w cell_ok))
-          ((= kind wait-retry) (sched-resume w))
+          ((= kind wait-retry)
+           (when (> *hle-retry-waiting* 0)
+             (setq *hle-retry-waiting* (- *hle-retry-waiting* 1)))
+           (sched-resume w))
           ((= kind wait-lwmutex) (lwmutex-timeout w))
           ((= kind wait-lwcond) (lwcond-timeout w))
           ((= kind wait-cond) (cond-timeout w))
@@ -214,17 +217,53 @@
           ((= *hle-stop* hle-stop-process) (setq stop sched-stop-exit)))
     stop))
 
+(defconstant sched-rsx-control (+ (build-line-at ps3 rsx-context) #x100040))
+
+(defun lv2-usleep-weak (cpu slot usec)
+  "Weak-lock fast path for short sys_timer_usleep (<= sched-host-tick) when RSX FIFO is idle:
+   waits directly on this host thread via WAIT-PLAN without taking sched_lock."
+  (declare (type ppu cpu) (type (unsigned-byte 32) slot) (type (unsigned-byte 64) usec))
+  (let* ((ns (* 1000 usec))
+         (late (host-wait-late))
+         (way (wait-plan ns (wait-price (sched::guest-timeout) :late-weight) late
+                         (wait-price (sched::guest-timeout) :pause-ns)
+                         (wait-price (sched::guest-timeout) :mwaitx-ns)
+                         (wait-price (sched::guest-timeout) :mwaitx-busy))))
+    (declare (type (unsigned-byte 64) ns late way))
+    (without-lock (machine)
+      (host-wait-run ns (ldb (byte 8 0) way) (wait-price (sched::guest-timeout) :mhz))))
+  (setf (aref (ppu-gpr cpu) 3) (wrap 64 (sext 32 cell_ok))
+        (aref *thr-last-call* slot) 141
+        (ppu-pc cpu) (ppu-npc cpu))
+  (when (/= (aref *thr-woke-deadline* slot) no-deadline)
+    (setf (aref *thr-woke-deadline* slot) no-deadline))
+  0)
+
 (defun os-call-weak (slot)
   "thread SLOT, on its host thread without the machine lock, is at a call:
    when it is the trap of a function with a path that needs no lock
-   ((:lock :weak), abi.lisp), run it -> 0, or the SCHED-STOP- code that ends
-   the run; any other call, and every call while a watch is set (its check
-   reads each call's writes under the lock) -> OS-CALL-NOT-WEAK, nothing run.
+   ((:lock :weak), abi.lisp), or a short sys_timer_usleep with idle RSX FIFO,
+   run it -> 0, or the SCHED-STOP- code that ends the run; any other call, and
+   every call while a watch is set (its check reads each call's writes under
+   the lock) -> OS-CALL-NOT-WEAK, nothing run.
    What os-call does after a call it does here once the call holds the lock;
    a call that never took it stopped nothing"
   (declare (type (unsigned-byte 32) slot))
-  (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (k (hle-trap-index (mem-read 32 pc))))
-    (cond ((or (< k 0) (/= *watch-len* 0)) os-call-not-weak)
+  (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (insn (mem-read 32 pc)) (k (hle-trap-index insn)))
+    (declare (type (unsigned-byte 32) insn))
+    (cond ((/= *watch-len* 0) os-call-not-weak)
+          ((< k 0)
+           (if (and (= (logand insn #xFC000002) #x44000002)
+                    (= (wrap 32 (aref (ppu-gpr cpu) 11)) 141))
+               (let ((usec (aref (ppu-gpr cpu) 3)))
+                 (declare (type (unsigned-byte 64) usec))
+                 (if (and (> usec 0) (<= usec sched-host-tick)
+                          (= (mem-read 32 sched-rsx-control) (mem-read 32 (+ sched-rsx-control 4))))
+                     (progn
+                       (setf (ppu-npc cpu) (wrap 64 (+ pc 4)))
+                       (lv2-usleep-weak cpu slot usec))
+                     os-call-not-weak))
+               os-call-not-weak))
           (t (setf (ppu-npc cpu) (wrap 64 (+ pc 4)))
              (cond ((hle-call-weak cpu (logand k #x3FFFFFF) slot)
                     (when (/= (aref *thr-woke-deadline* slot) no-deadline)

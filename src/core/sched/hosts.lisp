@@ -134,6 +134,7 @@
   :upgrade sched-strengthen :weakening machine-lock
   :never (:file :gpu-wait :compile :audio-wait :thread :thread-join :net))
 (lock-free-hosts host-sched-self host-sched-usec host-sched-held host-sched-threads
+                 host-wait-run
                  host-ntsync-avail host-ntsync-event-create host-ntsync-sem-create
                  host-ntsync-close host-ntsync-event-set host-ntsync-event-reset
                  host-ntsync-sem-release host-ntsync-wait)
