@@ -4,7 +4,8 @@
 # recompiler's setting it made (before the image is read: none is needed),
 # neither without them; and --spu-lockstep beside --interp or --spu-interp
 # is refused, naming the one given: one line on stderr, nothing on stdout,
-# exit 2 (the options' refusals, src/run/cli.lisp).
+# exit 2 (the options' refusals, src/run/cli.lisp). So is --ppu-mode-check
+# beside --interp or --watch, which leave no recompiled PPU block to check.
 # In a build with host threads (-DHOST=ON, XSPE_THREADS_HOST) --spu-lockstep
 # is refused whatever goes with it: each SPU runs on a host thread of its
 # own there, and the check keeps one interpreter copy for them all.
@@ -67,4 +68,16 @@ foreach(other --interp --spu-interp)
         message(FATAL_ERROR "--spu-lockstep ${other}: exit ${rc}, without \"${want}\":\n${out}${err}")
     endif()
     message("--spu-lockstep ${other}: refused (exit ${rc})")
+endforeach()
+set(args_interp --interp)
+set(args_watch --watch 0x10000)
+foreach(other interp watch)
+    execute_process(COMMAND ${KIT} --no-gpu --ppu-mode-check ${args_${other}} no-such-image.elf
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+    set(want "kit: --ppu-mode-check checks the recompiled PPU blocks, and --${other} leaves none: not run")
+    string(FIND "${err}" "${want}" at)
+    if(NOT at EQUAL 0 OR NOT rc EQUAL 2 OR NOT out STREQUAL "")
+        message(FATAL_ERROR "--ppu-mode-check --${other}: exit ${rc}, without \"${want}\":\n${out}${err}")
+    endif()
+    message("--ppu-mode-check --${other}: refused (exit ${rc})")
 endforeach()
