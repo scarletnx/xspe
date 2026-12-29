@@ -1220,7 +1220,10 @@ pad already), the rest as usual.
   On host threads, `--profile` also prints per-caller machine-lock hold, wait,
   and wake-to-reacquire times (`sched_lock <caller>: calls=...`), and `run: spu
   sleeps for a lost reservation that a store ended N` counts the SPUs woken at
-  the store that took their reservation.
+  the store that took their reservation. `run: spu sleeps for a lost reservation
+  that no store ended N: found by the clock, up to M us late` counts the wakes that
+  were lost: the line had changed, and the SPU saw it only at its next look. A store
+  that is made as the look runs counts too, so N is an upper bound.
 * a build with `-DXSPE_GUEST_PROFILE=ON` (off by default, and then no code of it
   is in the kit) says at the run's end what the emulated processors did, not
   how long the host took: for each, `guestprof cpu=NAME total=N` with its
