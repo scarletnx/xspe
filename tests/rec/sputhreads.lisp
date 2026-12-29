@@ -1,8 +1,9 @@
 ;; the SPU's recompiled blocks on several host threads (spux86.lisp, lcode.lisp,
 ;; block.lisp), lowered to C with threads.c: four SPUs, each run by
 ;; spu-rec-run on a host thread of its own, hold one program at one address,
-;; whose loop stores into its own code page every turn (a new epoch for its
-;; instance, the block left after the store, found again by content). Each
+;; whose loop stores beside its code every turn (nothing to do) and over its
+;; code (a new epoch for its instance, the block left after the store, its
+;; page's image compared and back). Each
 ;; must end as the interpreter ends from the same state, and the table's
 ;; counts must be those of the four runs one after another. The reference
 ;; host-test-threads (and ECL) runs them in turn.
@@ -24,11 +25,11 @@
     `(progn (declaim (type (simple-array u32 (,(length w))) ,name))
             (defparameter ,name (make-array ,(length w) :element-type '(unsigned-byte 32) :initial-contents ',w)))))
 
-;; r5 turns: r3 counts, r4 sums, a store of r4 into the code's subpage (0x4C30,
-;; past the program, within the same 64-byte subpage) each turn
+;; r5 turns: r3 counts, r4 sums; each turn a store of r4 past the program (0x4C30: no code), and one of the
+;; program's last four words over themselves (0x4C20, this store among them)
 (defprogram *tprog* #x4C00
-  (il 3 0) (il 4 0) (ila 9 #x4C30)
-  top (ai 3 3 1) (a 4 4 3) (stqd 4 0 9) (ai 5 5 -1) (brnz 5 top)
+  (il 3 0) (il 4 0) (ila 9 #x4C30) (ila 8 #x4C20) (lqd 6 0 8)
+  top (ai 3 3 1) (a 4 4 3) (stqd 4 0 9) (stqd 6 0 8) (ai 5 5 -1) (brnz 5 top)
   (stop #x20))
 (defconstant +torg+ #x4C00)
 
