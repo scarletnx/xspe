@@ -388,7 +388,7 @@
     #:present-replay-record-readback #:present-replay-mark-target
     #:present-replay-forget-mark #:present-replay-target-current-p
     #:present-replay-invalidate-rect #:present-rows-overlap #:present-targets #:present-replay-overwritten
-    #:present-replay-dummy #:present-replay-sampler-normalized #:present-replay-swizzle-word
+    #:present-replay-dummy #:present-replay-sampler-normalized #:present-replay-swizzle #:present-replay-swizzle-word
     #:present-replay-tex-finish-upload #:present-replay-texture-decoded #:present-replay-texture-key
     #:present-replay-texture-no-format #:present-replay-texture-target #:present-replay-upload-gfx-level
     #:present-replay-async-enable #:present-replay-async-enqueue

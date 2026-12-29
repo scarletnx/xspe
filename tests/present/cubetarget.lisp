@@ -15,7 +15,8 @@
 ;; and one of 16-bit floats, level 1 drawn. Then surfaces that a texture of another
 ;; kind reads: memory drawn as colours, as a depth, and as colours again, read
 ;; as A8R8G8B8 each time. Then a texture in memory whose red comes from the
-;; texels' alpha, with gamma. Each line: the pixel, which must be
+;; texels' alpha, with gamma. Then a depth texture whose remap has zero for its
+;; green and one for its blue, and the same with a compare. Each line: the pixel, which must be
 ;; that face's or level's colour (the sum of both textures' in the draw with
 ;; two), and how often a texture was made from its targets.
 ;; Lowered with the vulkan resolute (tests/present/gpu.cmake) it runs under
@@ -157,14 +158,17 @@
       ,@(clear-depth 64 #x600000 #x80402000) ,@(show 0 27)
       ,@(clear-target 64 #x600000 #xFF445566) ,@(show 0 28)
       ,@(levels #x608000 1 0 :format #xA8 :address #x00730303 :remap #xAAE0) ,@(show 0 29)
-      (:jump step-29))))
+      ,@(clear-depth 64 #x600000 #x80402000)
+      ,@(levels #x600000 1 0 :format #xB0 :remap #x4AE4) ,@(show 0 30)
+      ,@(levels #x600000 1 0 :format #xB0 :remap #x4AE4 :address #x10030303) ,@(show 0 31) ,@(show 4 32)
+      (:jump step-32))))
 
 (define-words *stream* (rsx-assemble #x1000 *cube-source*))
 (define-words *fragment-programs* (loop for w in (append (mapcar #'cube-fp-words *directions*) (list (two-fp-words)))
                                         append (append w (loop repeat (- 64 (length w)) collect 0))))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *cube-steps* (let ((labels (rsx-assemble-labels #x1000 *cube-source*)))
-                        (loop for k from 1 to 29
+                        (loop for k from 1 to 32
                               collect (cdr (assoc (format nil "STEP-~D" k) labels :key #'symbol-name :test #'string=)))))
 
 (declaim (type rsx *rsx*))
@@ -237,6 +241,8 @@
     (cube-step 27 "drawn as a depth, 804020h, since")
     (cube-step 28 "and as colours again")
     (cube-step 29 "gamma of 428284h, alpha 80h, its red from the alpha")
+    (cube-step 30 "a depth, 804020h, green zero and blue one")
+    (cube-step 31 "the same, less than 0") (cube-step 32 "less than 1")
     (host-write-string "skipped ") (host-write-udec (pr-skipped *present*)) (host-newline)
     (host-vkp-dump "present.ppm")
     (present-close)))

@@ -64,24 +64,48 @@
   (let ((g (rsx-gfx rsx)))
     (if (= (gfx-ref g texture u enable) 0) (gfx-code texture-kind none) (gfx-ref g texture u kind))))
 
+(defun rsx-depth-remap (g u)
+  "unit U's remap, three bits for each of R G B A, when it reads a depth: the depth, or the constant that the remap or
+   the format puts there"
+  (declare (type gfx g) (type u8 u))
+  (let ((r (gfx-code component-swizzle r)) (m 0))
+    (declare (type u32 r m))
+    (dotimes (o 4 m)
+      (let* ((s (present-replay-swizzle g u o)) (c (if (< s r) s (rsx-rtt-channel (gfx-ref g texture u format) (- s r)))))
+        (declare (type u32 s c))
+        (setq m (logior m (ash (min c r) (* 3 o))))))))
+
+(defun rsx-texture-depth (g u)
+  "the shader's control bits of unit U when what it reads is a depth: 14, the depth's bytes are read as colours; 15
+   alone, its remap has constants, which a view of a depth need not give (Vulkan: ONE is undefined), nor one of a
+   compare's result"
+  (declare (type gfx g) (type u8 u))
+  (let* ((code (gfx-ref g texture u format)) (bytes (rsx-rtt-depth-color-bits code))
+         (depth (if (rsx-depth-texture-format-p code) 1 0)))
+    (declare (type u32 code) (type u16 bytes) (type u1 depth))
+    (cond ((= (gfx-ref g texture u enable) 0) 0)
+          ((not (or (present-replay-texture-shadow-p g u)
+                    (and (or (/= bytes 0) (= depth 1) (= code #x10094))
+                         (present-replay-depth-target-at-p *present* g u depth))))
+           0)
+          ((/= bytes 0) bytes)
+          ((= (rsx-depth-remap g u) #x6DB) 0)            ; the depth in each of the four
+          (t #x8000))))
+
 (defun rsx-texture-control (rsx u)
   (declare (type rsx rsx) (type u8 u))
-  (let* ((g (rsx-gfx rsx)) (code (gfx-ref g texture u format)) (srgb (gfx-ref g texture u srgb))
-         (by-view (present-replay-srgb-by-view g u))
-         (dc (let ((bits (rsx-rtt-depth-color-bits code)))
-               (if (and (= (gfx-ref g texture u enable) 1) (/= bits 0)
-                        (present-replay-depth-target-at-p *present* g u 0))
-                   bits 0))))
-    (declare (type u32 code) (type u16 dc))
-    (logior (gfx-ref g texture u control) (ash (logand srgb (lognot by-view)) 8) dc)))
-
-(defun rsx-texture-remap (rsx u)
-  (declare (type rsx rsx) (type u8 u))
   (let ((g (rsx-gfx rsx)))
-    (logior (ldb (byte 3 0) (gfx-ref g texture u swizzle-r))
-            (ash (ldb (byte 3 0) (gfx-ref g texture u swizzle-g)) 3)
-            (ash (ldb (byte 3 0) (gfx-ref g texture u swizzle-b)) 6)
-            (ash (ldb (byte 3 0) (gfx-ref g texture u swizzle-a)) 9))))
+    (logior (gfx-ref g texture u control)
+            (ash (logand (gfx-ref g texture u srgb) (lognot (present-replay-srgb-by-view g u))) 8)
+            (rsx-texture-depth g u))))
+
+(defun rsx-texture-remap (g u control)
+  (declare (type gfx g) (type u8 u) (type u16 control))
+  (if (= (ldb (byte 2 14) control) 2)
+      (rsx-depth-remap g u)
+      (let ((m 0))
+        (declare (type u32 m))
+        (dotimes (o 4 m) (setq m (logior m (ash (ldb (byte 3 0) (present-replay-swizzle g u o)) (* 3 o))))))))
 
 (defun rsx-present-key (key rsx)
   (declare (type isel:rsx-shade-key key) (type rsx rsx))
@@ -101,7 +125,7 @@
     (dotimes (i 16)
       (setf (aref (isel:rsk-tex-kind key) i) (rsx-texture-kind rsx i)
             (aref (isel:rsk-tex-control key) i) (rsx-texture-control rsx i)
-            (aref (isel:rsk-tex-remap key) i) (rsx-texture-remap rsx i)
+            (aref (isel:rsk-tex-remap key) i) (rsx-texture-remap g i (aref (isel:rsk-tex-control key) i))
             (aref (isel:rsk-tex-signed-spec key) i) (rsx-texture-signed-spec rsx i)))
     (let ((vu 0))
       (declare (type u8 vu))
