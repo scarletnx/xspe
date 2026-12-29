@@ -13,5 +13,5 @@ SPU diff hot-valias: 12 SPU insns -> 216 A64 bytes (47 A64 steps, 3 V-aliases): 
 SPU diff qshifts: 9 SPU insns -> 544 A64 bytes (105 A64 steps, 7 V-aliases): bit-exact
 SPU diff sp-float: 9 SPU insns -> 2544 A64 bytes (521 A64 steps, 9 V-aliases): bit-exact
 PPU diff vmx-fp-scalar: 20 PPU insns -> 416 A64 bytes (92 A64 steps): bit-exact
-PPU diff int-fsel-vmxfp: 26 PPU insns -> 1840 A64 bytes (378 A64 steps): bit-exact
+PPU diff int-fsel-vmxfp: 26 PPU insns -> 1776 A64 bytes (373 A64 steps): bit-exact
 failures: 0
