@@ -556,6 +556,25 @@
                   '(b2i (/= (logand (fflags fcvt-to-int :f64 :rtz x -2147483648 2147483647) +fflag-inexact+) 0))
                   '(b2i (/= (int-to-f :f64 :rne (sext 64 (wrap 64 (fcvt-to-int :f64 :rtz x -2147483648 2147483647)))) x))
                   :fields '((x . 64)) :assume '(and (< (bit-field x 52 11) 1054) (/= x #x8000000000000000)))
+    ;; a flag's test in a word made of others is that flag's (FP-FLAG-COMPOSED), or left as it is: a mask of all bits but
+    ;; one is no flag. The same in an ordinary case (FP-ORDINARY-FORM), whose tests that a word is 0 may be of any word
+    (let ((read 0) (wrong 0) (word '(logior (b2i p) (ash (b2i q) 1))))
+      (flet ((same (x y)
+               (incf read)
+               (dolist (p '(nil t))
+                 (dolist (q '(nil t))
+                   (let ((s (list (cons 'p p) (cons 'q q) (cons 'w (if p 6 5)) (cons 'a (if q #x3FF0000000000000 0)))))
+                     (unless (equal (not (eval (sublis s x))) (not (eval (sublis s y)))) (incf wrong) (format t "FAIL: ~S read as ~S~%" x y)))))))
+        (dolist (k '(1 2 3 -1 -2 -3 -5))
+          (dolist (op '(/= =))
+            (let* ((test `(,op (logand ,word ,k) 0)) (r (core::fp-flag-composed test)))
+              (when r (same test r))
+              (same `(= (b2i ,test) 1) `(= ,(core::fp-ordinary-form `(b2i ,test) 25 '(3 . 7)) 1)))))
+        (dolist (c '((= (logand w 1) 0) (= (logand w 2) 0) (= (logand (logxor w 1) 1) 0)))
+          (let ((x `(b2i (if ,c nil (/= a 0)))))
+            (same `(= ,x 1) `(= ,(core::fp-ordinary-form x 25 '(3 . 7)) 1)))))
+      (format t "a flag's test in a word made of others: ~D read, ~D wrong~%" read wrong)
+      (if (= wrong 0) (incf passed) (incf failed)))
     ;; 7. one operation in two rounding modes (FP-BV-MODE-AXIOMS): its facts hold of core's own results, signed zeros,
     ;; overflows and the least numbers among them, and not of a result one unit off
     (let ((modes '(:rne :rna :rtz :rup :rdn)) (seed 20261228) (holds 0) (broken 0) (caught 0) (facts 0) (false 0))
