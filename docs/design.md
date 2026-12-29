@@ -10,6 +10,7 @@
   * [The PS3 on a 32-bit host](#the-ps3-on-a-32-bit-host)
   * [The PS3 on 32-bit Windows](#the-ps3-on-32-bit-windows)
 * [Where state goes](#where-state-goes)
+* [Data-Oriented idioms](#data-oriented-idioms)
 * [Layout](#layout)
 
 xspe is a kit for emulators ([why.md](why.md) says what it is for,
@@ -440,10 +441,45 @@ data base under its own name (`scarletnx`), in both builds. An Android
 app's folders are the system's, given at run time
 ([android.md](android.md), "The app's folders").
 
+## Data-Oriented idioms
+
+`src/core/dod.lisp` (`XSPE_CORE_DOD`, outside plan-search inputs) provides build-time
+macros for Data-Oriented structures where Common Lisp has no standard operator, expanding
+to flat statically typed arrays, inline shifts/masks, C99 `switch` jump tables, and tight
+typed loops with zero heap allocation, zero closures, and zero runtime abstraction cost:
+
+* **`define-cons-pool`** — typed per-pool Data-Oriented cons cells (`0 = NIL` / empty /
+  overflow sentinel) for ragged, variable-arity, or mutated chains (AST child lists,
+  worklists, scopes, use-def lists). Automatically chooses index width (`u8` for
+  `cap <= 255`, `u16` for `cap <= 65535`, `u32` above) and packs `car` + `cdr` into one
+  single-word backing array whenever `(car-bits + idx-bits) <= 64` (one memory load per
+  list hop), falling back to split `car[]`/`cdr[]` arrays only above 64 bits. Allocation
+  is bump-first with an intrusive `cdr`-threaded freelist fallback, explicit overflow
+  latch (`*-overflow-p`), O(1) arena reset (`*-reset`), O(1) cell free / tail-splice list
+  free (`*-free`, `*-free-list`), in-place `*-nreverse`, materializing `*-reverse`,
+  zero-alloc `*-tailp`, single-pass `*-ldiff`, and all 28 standard `c[ad]{2,4}r` 1-line
+  inline macros. Keep dense fixed-layout tables as flat contiguous arrays/slices; use
+  cons pools for ragged or mutated lists.
+* **`define-soa` and `with-soa-slots`** — flat contiguous per-field arrays (`0 = invalid`
+  convention) with zero-cost inline field accessors and build-time slot substitution so
+  reads, `setf`, `setq`, `incf`, and `decf` lower to the same C as hand-written parallel
+  arrays.
+* **`do-bits`** — iterates set bit indices (`0..63`) via unsigned `ctz` and
+  `m & (m - 1)` (UB-free across all 64 bits, including bit 63).
+* **`match-case` and `let-unpack`** — zero-consing structural dispatch (tagged integer C
+  `switch`, SoA tagged-node dispatch loading only the fields needed in the taken arm,
+  and multi-scalar tuple dispatch) and fixed-arity destructuring over arrays, bitfields,
+  SoA records, and `values` (which `ctil` lowers to small C value structs).
+* **Bitset set ops** (`bitset-union`, `bitset-intersection`, `bitset-difference`,
+  `bitset-exclusive-or`, `bitset-subset-p`, `bitset-disjoint-p`, `bitset-count`, plus
+  multi-word `bitset-*-into` with `(declare (independent :lanes))` and `do-bitset-words`)
+  — 1-instruction `u64` mask operations and SIMD-friendly multi-word bitset combinators.
+
 ## Layout
 
 ```
 src/core          the shared vocabulary: types, bits, floats, vectors, memory, ISAs, gfx, audio, crypto, costs, host
+                  dod.lisp: Data-Oriented cons pools (DEFINE-CONS-POOL), SoA tables, DO-BITS, MATCH-CASE, bitset set ops
                   layers.lisp: DEFLAYERS, a picture of layers and sprites; (:chip NAME COUNT WIDTH :dot) is a table
                   that a dot reads at its own place and the program may write mid-line (a palette)
 src/lib           file formats any machine may use: ELF, ISO 9660, inflate, guest structs (cryptographic modes in src/core/crypto); the audio

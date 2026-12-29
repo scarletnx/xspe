@@ -658,6 +658,32 @@ xspe_eval_test(core_pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp ${xspe_test
 xspe_eval_test(core_pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp ${xspe_tests}/core/run.lisp)
 # declarative memory, bus and pipeline access costs (src/core/accesscost.lisp): :regions, :fixed and :pipeline
 xspe_eval_test(core_accesscost ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${xspe_tests}/core/accesscost.lisp ${xspe_tests}/core/run.lisp)
+# Data-Oriented cons pools (#5939) and zero-cost lowerable Lisp idioms (#5940) (src/core/dod.lisp)
+xspe_eval_test(core_dod_idioms ${XSPE_CORE} ${XSPE_CORE_DOD} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dod_idioms.lisp ${xspe_tests}/core/run.lisp)
+add_test(NAME core_dod_err_const
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_dod_err_const.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_CORE_DOD} ${xspe_tests}/core/doderr_const.lisp)
+set_tests_properties(core_dod_err_const PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "match-case: unknown constant")
+add_test(NAME core_dod_err_dupvar
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_dod_err_dupvar.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_CORE_DOD} ${xspe_tests}/core/doderr_dupvar.lisp)
+set_tests_properties(core_dod_err_dupvar PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "match-case :vals: duplicate pattern variable")
+add_test(NAME core_dod_err_field
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_dod_err_field.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_CORE_DOD} ${xspe_tests}/core/doderr_field.lisp)
+set_tests_properties(core_dod_err_field PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "field name COUNT is reserved")
+add_test(NAME core_dod_err_macrolet
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_dod_err_macrolet.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_CORE_DOD} ${xspe_tests}/core/doderr_macrolet.lisp)
+set_tests_properties(core_dod_err_macrolet PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "with-soa-slots: cannot safely substitute slot")
+add_test(NAME core_dod_err_pkg
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_dod_err_pkg.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_CORE_DOD} ${xspe_tests}/core/doderr_pkg.lisp)
+set_tests_properties(core_dod_err_pkg PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "with-soa-slots: unknown SoA table")
+add_test(NAME core_dod_err_vals
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_dod_err_vals.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_CORE_DOD} ${xspe_tests}/core/doderr_vals.lisp)
+set_tests_properties(core_dod_err_vals PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "match-case :vals: undefined constant")
 # solver-priced bus inline device decode vs window-only fallback (src/core/bus.lisp, src/core/mem.lisp, #1258)
 xspe_eval_test(core_bus_inline ${XSPE_CORE} ${XSPE_CORE_BUSMAP}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/costk.lisp
@@ -2274,6 +2300,14 @@ add_test(NAME gpu_slab
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
         -DTESTS=${xspe_tests} -P ${xspe_tests}/core/gpu_slab.cmake)
 xspe_lower_test(accesscost ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${xspe_tests}/core/accesscost.lisp)
+# Data-Oriented cons pools (#5939) and zero-cost lowerable Lisp idioms (#5940): behaviour and emitted C99 check
+xspe_lower_test(dod_idioms ${XSPE_CORE} ${XSPE_CORE_DOD} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dod_idioms.lisp)
+add_test(NAME lower_dod_idioms_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_dod_idioms_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=dod_idioms_c
+        "-DINPUT=${XSPE_CORE};${XSPE_CORE_DOD};${CMAKE_CURRENT_SOURCE_DIR}/lower/dod_idioms.lisp"
+        "-DMATCH=^static uint16_t g_core__Sp8_cellsS\\[9\\];^static uint32_t g_core__Sp16_cellsS\\[301\\];^static uint64_t g_core__Sp32_cellsS\\[70001\\];^static uint64_t g_core__Sp64_carS\\[17\\];^static uint8_t g_core__Sp64_cdrS\\[17\\];^static float g_core__Spf_carS\\[9\\];^static uint8_t g_core__Spf_cdrS\\[9\\];^static uint8_t g_core__Senode_opS\\[33\\];^static uint32_t g_core__Senode_aS\\[33\\];^static uint32_t g_core__Senode_bS\\[33\\];^static int32_t g_core__Senode_valS\\[33\\];switch \\(;integer_length_u\\(;struct .*mv_;CTIL_LANES$"
+        "-DNOMATCH=malloc\\(;calloc\\(;realloc\\(;g_core__Sp8_carS;g_core__Sp8_cdrS;g_core__Sp16_carS;g_core__Sp16_cdrS;g_core__Sp32_carS;g_core__Sp32_cdrS"
+        -P ${xspe_tests}/cmatch.cmake)
 xspe_lower_test(pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp)
 xspe_lower_test(pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp)
 xspe_lower_test(pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp)

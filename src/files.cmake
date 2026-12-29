@@ -276,6 +276,8 @@ set(XSPE_CORE_ACCESSCOST ${CMAKE_CURRENT_LIST_DIR}/core/accesscost.lisp)
 # the registers of devices, each declared once (core/devreg.lisp): the machines and devices that use it name it, and no
 # plan search reads it
 set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)
+# Data-Oriented cons pools (#5939) and zero-cost lowerable Lisp idioms (#5940) (core/dod.lisp): no plan search reads it
+set(XSPE_CORE_DOD ${CMAKE_CURRENT_LIST_DIR}/core/dod.lisp)
 # what lies where in an address space, and the searched way from a guest's to its host's: the form (core/addrspace.lisp)
 # and the hosts' rows; a guest's is its machine's (XSPE_MACHINE_SPACE, src/sys/<machine>/space.lisp). src/lib/files.cmake
 # loads them all, before the staging area's place (src/lib/util.lisp)
@@ -585,7 +587,7 @@ foreach(area ${xspe_areas})
     elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
         set(before ${XSPE_LISP})
         include(${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
-        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT})
+        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_DEVREG} ${XSPE_CORE_DOD} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT})
         list(REMOVE_DUPLICATES XSPE_LISP)
         # an area with an ISA's name (dev/audio/spu, the sound chips' voices, beside isa/spu, the Cell's SPU)
         # takes its folder's name in front, XSPE_DEV_AUDIO_SPU: XSPE_SPU stays the ISA's files

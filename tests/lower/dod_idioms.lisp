@@ -1,0 +1,513 @@
+;;;; dod_idioms.lisp - Data-Oriented cons pools (#5939) and zero-cost lowerable Lisp idioms (#5940).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Tests DEFINE-CONS-POOL (u8/u16/u32 packed + u64/f32 split, freelist, overflow, reset,
+;;;; nreverse, reverse, tailp, ldiff, composite c[ad]{2,4}r macros),
+;;;; DEFINE-SOA + WITH-SOA-SLOTS, DO-BITS (0, bit 0, bit 63, all 64 bits, early return),
+;;;; MATCH-CASE (scalar switch, SoA tagged-node switch, multi-scalar tuple, guards),
+;;;; LET-UNPACK (:aref, :fields, :soa, :values with multiple-value-bind),
+;;;; and scalar + multi-word BITSET set operations (union, intersection, difference,
+;;;; exclusive-or, subset, disjoint, count, do-bitset-words).
+
+(in-package :core)
+
+;;; ---- 1. Cons pools: packed u16/u32/u64 + split u64/f32 -------------------------------------------
+
+(defconstant +p8-cap-const+ 8)
+(define-cons-pool p8  :car u8  :cap +p8-cap-const+) ; u8+u8   = 16b -> packed u16[9]
+(define-cons-pool p16 :car s16 :cap 300)            ; s16+u16 = 32b -> packed u32[301]
+(define-cons-pool p32 :car u32 :cap 70000)          ; u32+u32 = 64b -> packed u64[70001]
+(define-cons-pool p64 :car u64 :cap 16)             ; u64+u8  = 72b -> split u64[17] + u8[17]
+(define-cons-pool pf  :car f32 :cap 8)              ; f32+u8        -> split f32[9] + u8[9]
+
+;;; ---- 2. SoA table + opcode tags -------------------------------------------------------------------
+
+(defconstant +en-nop+ 0)
+(defconstant +en-add+ 1)
+(defconstant +en-mul+ 2)
+(defconstant +en-neg+ 3)
+(defconstant +en-shl+ 4)
+(defconstant +en-shr+ 5)
+
+(define-soa enode 32
+  (op  u8)
+  (a   u32)
+  (b   u32)
+  (val s32 -1))
+
+;;; ---- 3. Arrays for let-unpack and multi-word bitsets ----------------------------------------------
+
+(declaim (type (simple-array u32 (8)) *arr-a*)
+         (type (simple-array u64 (4)) *bs-a* *bs-b* *bs-dst*))
+(defvar *arr-a* (make-array 8 :element-type 'u32 :initial-element 0))
+(defvar *bs-a* (make-array 4 :element-type 'u64 :initial-element 0))
+(defvar *bs-b* (make-array 4 :element-type 'u64 :initial-element 0))
+(defvar *bs-dst* (make-array 4 :element-type 'u64 :initial-element 0))
+
+;; Dynamic inputs so ctil does not constant-fold away the test paths
+(declaim (type u32 *dyn-base* *dyn-nw*)
+         (type u64 *dyn-mask*))
+(defvar *dyn-base* 2)
+(defvar *dyn-nw* 4)
+(defvar *dyn-mask* #x8000000000000015)
+
+;;; ---- Compile-time metadata verification -----------------------------------------------------------
+
+(defmacro verify-dod-metadata ()
+  (let* ((m8  (find-cons-pool 'p8))
+         (m16 (find-cons-pool 'p16))
+         (m32 (find-cons-pool 'p32))
+         (m64 (find-cons-pool 'p64))
+         (mf  (find-cons-pool 'pf))
+         (ms  (find-soa-table 'enode))
+         (ok (and (eq (getf m8 :packed-p) t)   (= (getf m8 :idx-bits) 8)  (= (getf m8 :word-bits) 16)
+                  (eq (getf m16 :packed-p) t)  (= (getf m16 :idx-bits) 16) (= (getf m16 :word-bits) 32)
+                  (eq (getf m32 :packed-p) t)  (= (getf m32 :idx-bits) 32) (= (getf m32 :word-bits) 64)
+                  (null (getf m64 :packed-p))  (= (getf m64 :idx-bits) 8)
+                  (null (getf mf :packed-p))   (= (getf mf :idx-bits) 8)
+                  (= (getf ms :cap) 32)        (= (getf ms :arr-len) 33)  (= (getf ms :idx-bits) 8)
+                  ;; Strict package-qualified symbol lookup; strings may use bare or qualified names
+                  (null (find-soa-table (intern "ENODE" :cl-user)))
+                  (null (find-cons-pool (intern "P8" :cl-user)))
+                  (not (null (find-soa-table "ENODE")))
+                  (not (null (find-soa-table "CORE::ENODE")))
+                  (null (find-soa-table "COMMON-LISP-USER::ENODE")))))
+    (if ok 1 0)))
+
+;;; ---- Helpers exercising each construct ------------------------------------------------------------
+
+(defun dod-say (tag v)
+  (declare (type u32 tag) (type u64 v))
+  (host-write-udec tag)
+  (host-write-string " ")
+  (host-write-udec v)
+  (host-newline)
+  nil)
+
+(defun dod-says (tag v)
+  (declare (type u32 tag) (type s64 v))
+  (host-write-udec tag)
+  (host-write-string " ")
+  (host-write-dec v)
+  (host-newline)
+  nil)
+
+(defun test-enode-eval (idx)
+  (declare (type u8 idx))
+  (match-case (:soa enode idx op)
+    (+en-add+ (a b) (wrap 32 (+ a b)))
+    (+en-mul+ (a b) (wrap 32 (* a b)))
+    (+en-neg+ ((x a)) (wrap 32 (- 0 x)))
+    ((+en-shl+ +en-shr+) (a b)
+     (if (= (enode-op idx) +en-shl+)
+         (wrap 32 (ash a (logand b 31)))
+         (wrap 32 (ash a (- (logand b 31))))))
+    (_ () 0)))
+
+(defun test-enode-default (idx)
+  (declare (type u8 idx))
+  (let ((n 10))
+    (declare (type u32 n))
+    (let ((r1 (match-case (:soa enode idx op)
+                (+en-add+ (a b) (wrap 32 (+ a b)))
+                (_ (incf n) n)))
+          (r2 (match-case (:soa enode idx op)
+                (+en-add+ (a b) (wrap 32 (+ a b)))
+                (_ :fields (a) a))))
+      (declare (type u32 r1 r2))
+      (wrap 32 (+ (* r1 100) r2)))))
+
+(defun test-unpack-shadow (v)
+  (let-unpack (v w) (:aref v 0)
+    (wrap 32 (+ (* v 100) w))))
+
+(defun test-soa-shadow (i h)
+  (declare (type u8 i h))
+  (with-soa-slots (a b) (enode i)
+    (let ((r-do (do ((a 0 (+ a 1)))
+                    ((= a 3) a)
+                  (declare (type u32 a))))
+          (r-list 0)
+          (r-mc (match-case (:vals 1 5)
+                  ((1 b) b)
+                  (_ 0)))
+          (r-lu (let-unpack (a b) (:aref *arr-a* 0)
+                  (wrap 32 (+ a b)))))
+      (declare (type u32 r-do r-list r-mc r-lu))
+      (do-p8-list (a h)
+        (setq r-list (wrap 32 (+ r-list a))))
+      (psetq a b b a)
+      (let ((swapped-a a))
+        (declare (type u32 swapped-a))
+        (psetq a b b a)
+        (wrap 32 (+ (* a 100000000) (* r-do 10000000) (* r-list 1000000)
+                    (* r-mc 100000) (* r-lu 1000) swapped-a))))))
+
+(defun test-soa-compose (i j)
+  (declare (type u8 i j))
+  (with-soa-slots (a b) (enode i)
+    (let ((r-soa (match-case (:soa enode j op)
+                   (+en-mul+ (a b) (wrap 32 (+ a b)))
+                   (_ () 0)))
+          (r-lus (let-unpack (a x) (:soa enode j a b)
+                   (wrap 32 (+ a x)))))
+      (declare (type u32 r-soa r-lus))
+      (wrap 32 (+ (* r-soa 1000000) (* r-lus 10000) (* a 100) b)))))
+
+(defun test-tag-switch (k)
+  (declare (type u32 k))
+  (match-case k
+    (+en-nop+ 10)
+    ((+en-add+ +en-mul+) 20)
+    (+en-neg+ 30)
+    ((+en-shl+ +en-shr+) 40)
+    (_ 99)))
+
+(defun test-guarded-match (k)
+  (declare (type s32 k))
+  (match-case k
+    (0 100)
+    (v :when (< v 0) (- 0 v))
+    (v :when (> v 10) (+ v 50))
+    (_ 7)))
+
+(defun test-vals-match (x y)
+  (declare (type u32 x y))
+  (match-case (:vals x y)
+    ((0 0) 100)
+    (((or 1 2) v) :when (> v 5) (+ 200 v))
+    ((1 _) 111)
+    ((a b) (+ (* a 10) b))))
+
+(defun test-mv-divmod (n d)
+  (declare (type u32 n d))
+  (values (floor n d) (mod n d)))
+
+(defun test-soa-edit (i j)
+  (declare (type u8 i j))
+  (with-soa-slots (op a b val) (enode i)
+    (setf op +en-add+ a 10 b 20)
+    (setq val (sext 32 (+ a b)))
+    (incf b 5)
+    (decf a 3)
+    ;; Shadowing test: local a=100 must not touch slot a (=7)
+    (let ((a 100) (sum 0))
+      (declare (type u32 a sum))
+      (setq sum (+ a b))
+      ;; Nested with-soa-slots on index j
+      (with-soa-slots ((op2 op) (a2 a) (b2 b)) (enode j)
+        (setf op2 +en-mul+ a2 6 b2 7)
+        (+ sum op op2 a2 b2)))))
+
+(defun test-do-bits-weighted (m)
+  (declare (type u64 m))
+  (let ((acc 0) (cnt 0))
+    (declare (type u64 acc cnt))
+    (do-bits (b m (values acc cnt))
+      (setq cnt (+ cnt 1))
+      (setq acc (wrap 64 (+ (* acc 65) (+ b 1)))))))
+
+(defun test-do-bits-first-above (m lim)
+  (declare (type u64 m) (type u8 lim))
+  (do-bits (b m 255)
+    (when (> b lim) (return b))))
+
+(defun test-bitset-words (nw)
+  (declare (type u32 nw))
+  (bitset-union-into *bs-dst* *bs-a* *bs-b* nw)
+  (let ((u-cnt (bitset-count-words *bs-dst* nw)))
+    (declare (type u32 u-cnt))
+    (bitset-intersection-into *bs-dst* *bs-a* *bs-b* nw)
+    (let ((i-cnt (bitset-count-words *bs-dst* nw)))
+      (declare (type u32 i-cnt))
+      (bitset-difference-into *bs-dst* *bs-a* *bs-b* nw)
+      (let ((d-cnt (bitset-count-words *bs-dst* nw)))
+        (declare (type u32 d-cnt))
+        (bitset-exclusive-or-into *bs-dst* *bs-a* *bs-b* nw)
+        (let ((x-cnt (bitset-count-words *bs-dst* nw))
+              (bsum 0))
+          (declare (type u32 x-cnt bsum))
+          (do-bitset-words (bit *bs-dst* nw)
+            (setq bsum (wrap 32 (+ bsum bit))))
+          (+ (* u-cnt 1000000) (* i-cnt 10000) (* d-cnt 100) x-cnt (* bsum 100000000)))))))
+
+;;; ---- Entry point ----------------------------------------------------------------------------------
+
+(define-entry main "main" ()
+  ;; 0. Compile-time metadata check
+  (dod-say 1 (verify-dod-metadata))
+
+  ;; 1. Packed u8+u8 -> u16 cons pool (cap 8): push, pop, nreverse, reverse, tailp, ldiff, c[ad]{2,4}r
+  (p8-reset)
+  (let ((hd 0) (acc 0) (early 0))
+    (declare (type u8 hd) (type u64 acc) (type u8 early))
+    (dod-say 10 (if (p8-null-p hd) 1 0))
+    (p8-push 10 hd)
+    (p8-push 20 hd)
+    (p8-push 30 hd)
+    (p8-push 40 hd)
+    (dod-say 11 (p8-used))
+    (dod-say 12 (p8-car hd))
+    ;; Composite c[ad]{2,4}r inline macros on (40 30 20 10)
+    (dod-say 101 (+ (* (p8-cadr hd) 10000) (* (p8-caddr hd) 100) (p8-cadddr hd)))
+    ;; tailp + ldiff on (40 30 20 10) with tail = (p8-cddr hd) = (20 10)
+    (let ((sub (p8-cddr hd)))
+      (declare (type u8 sub))
+      (dod-say 102 (if (p8-tailp sub hd) 1 0))
+      (dod-say 103 (if (p8-tailp 0 hd) 1 0))
+      (dod-say 104 (if (p8-tailp 7 hd) 1 0))
+      (let ((pref (p8-ldiff hd sub))
+            (pacc 0))
+        (declare (type u8 pref) (type u64 pacc))
+        (do-p8-list (v pref) (setq pacc (+ (* pacc 100) v)))
+        (dod-say 105 pacc) ; 4030
+        (p8-free-list pref)))
+    ;; Materializing reverse on (40 30 20 10) -> fresh (10 20 30 40), original intact
+    (let ((rev (p8-reverse hd))
+          (racc 0))
+      (declare (type u8 rev) (type u64 racc))
+      (do-p8-list (v rev) (setq racc (+ (* racc 100) v)))
+      (dod-say 106 racc) ; 10203040
+      (p8-free-list rev))
+    ;; Reset cleanly back to 4 bumped cells for overflow/freelist accounting checks
+    (p8-reset)
+    (setq hd 0)
+    (p8-push 10 hd)
+    (p8-push 20 hd)
+    (p8-push 30 hd)
+    (p8-push 40 hd)
+    ;; Walk 40, 30, 20, 10
+    (do-p8-list (v hd)
+      (setq acc (+ (* acc 100) v)))
+    (dod-say 13 acc)
+    ;; Early return inside do-p8-list
+    (setq early (do-p8-list (v hd 0) (when (= v 20) (return v))))
+    (dod-say 14 early)
+    ;; nreverse -> 10, 20, 30, 40
+    (setq hd (p8-nreverse hd))
+    (setq acc 0)
+    (do-p8-list (v hd)
+      (setq acc (+ (* acc 100) v)))
+    (dod-say 15 acc)
+    ;; set-car on head: 10 -> 15
+    (p8-set-car hd 15)
+    (dod-say 16 (p8-car hd))
+    ;; pop head (15), freeing its slot
+    (dod-say 17 (p8-pop hd))
+    (dod-say 18 (p8-car hd))
+    ;; push 99 reuses freed slot -> used stays 4!
+    (p8-push 99 hd)
+    (dod-say 19 (p8-used))
+    ;; free-list tail-splices all 4 cells onto freelist; re-allocating 4 keeps used=4
+    (p8-free-list hd)
+    (setq hd 0)
+    (dod-say 20 (p8-pop hd)) ; pop on empty returns 0
+    (dotimes (k 4) (p8-push (wrap 8 (+ k 1)) hd))
+    (dod-say 21 (p8-used))
+    ;; Fill remaining 4 slots to cap=8, then trigger overflow on 9th via p8-push (must preserve head & list)
+    (dotimes (k 4) (p8-push (wrap 8 (+ k 5)) hd))
+    (dod-say 22 (p8-used))
+    (dod-say 23 (if (p8-overflow-p) 1 0))
+    (let* ((old-hd hd)
+           (ov (p8-push 77 hd))
+           (sum-after 0))
+      (declare (type u8 old-hd ov) (type u32 sum-after))
+      (dod-say 24 (if (p8-null-p ov) 1 0))
+      (dod-say 25 (if (p8-overflow-p) 1 0))
+      (dod-say 130 (if (= hd old-hd) 1 0))
+      (dod-say 131 (p8-car hd))
+      (do-p8-list (v hd) (setq sum-after (+ sum-after v)))
+      (dod-say 132 sum-after))
+    ;; set-car / set-cdr on cell 0 must be a no-op
+    (p8-set-car 0 99)
+    (p8-set-cdr 0 1)
+    (dod-say 133 (+ (* (p8-car 0) 100) (p8-cdr 0)))
+    ;; p8-reverse overflow frees partial list & returns 0 (cap=8, 5-elem list -> 3 free slots)
+    (p8-reset)
+    (let ((h5 0))
+      (declare (type u8 h5))
+      (dotimes (k 5) (p8-push (wrap 8 (+ k 1)) h5))
+      (let* ((r (p8-reverse h5))
+             (ov (if (p8-overflow-p) 1 0))
+             (c1 (p8-cons 1 0))
+             (c2 (p8-cons 2 0))
+             (c3 (p8-cons 3 0)))
+        (declare (type u8 r c1 c2 c3) (type u32 ov))
+        (dod-say 134 (if (and (= r 0) (= ov 1) (/= c1 0) (/= c2 0) (/= c3 0)) 1 0))))
+    ;; p8-ldiff overflow frees partial list & returns 0
+    (p8-reset)
+    (let ((h5 0))
+      (declare (type u8 h5))
+      (dotimes (k 5) (p8-push (wrap 8 (+ k 1)) h5))
+      (let* ((r (p8-ldiff h5 0))
+             (ov (if (p8-overflow-p) 1 0))
+             (c1 (p8-cons 1 0))
+             (c2 (p8-cons 2 0))
+             (c3 (p8-cons 3 0)))
+        (declare (type u8 r c1 c2 c3) (type u32 ov))
+        (dod-say 135 (if (and (= r 0) (= ov 1) (/= c1 0) (/= c2 0) (/= c3 0)) 1 0))))
+    ;; O(1) reset clears used & overflow
+    (p8-reset)
+    (dod-say 26 (p8-used))
+    (dod-say 27 (if (p8-overflow-p) 1 0))
+    (dod-say 28 (p8-cons 55 0))
+    ;; Nested list-of-lists via p8-caar / p8-cadar
+    (p8-reset)
+    (let* ((inner (p8-cons 7 (p8-cons 9 0)))
+           (outer (p8-cons inner 0)))
+      (declare (type u8 inner outer))
+      (dod-say 29 (+ (* (p8-caar outer) 10) (p8-cadar outer)))))
+
+  ;; 2. Packed s16+u16 -> u32 cons pool (signed car round-trip)
+  (p16-reset)
+  (let ((hd 0) (sum 0))
+    (declare (type u16 hd) (type s64 sum))
+    (p16-push -32768 hd)
+    (p16-push 32767 hd)
+    (p16-push -1234 hd)
+    (p16-push -1 hd)
+    (do-p16-list (v hd)
+      (setq sum (+ sum v)))
+    (dod-says 30 sum)
+    (dod-says 31 (p16-pop hd))
+    (p16-set-car hd -500)
+    (dod-says 32 (p16-car hd)))
+
+  ;; 3. Packed u32+u32 -> u64 cons pool (cap 70000)
+  (p32-reset)
+  (let ((hd 0) (acc 0))
+    (declare (type u32 hd) (type u64 acc))
+    (p32-push #xDEADBEEF hd)
+    (p32-push #x00000001 hd)
+    (p32-push #xFFFFFFFF hd)
+    (setq hd (p32-nreverse hd))
+    (do-p32-list (v hd)
+      (setq acc (logxor (wrap 64 (ash acc 1)) v)))
+    (dod-say 35 acc)
+    (p32-free-list hd)
+    (dod-say 36 (p32-used)))
+
+  ;; 4. Split u64+u8 cons pool (> 64 bits) and f32+u8 split pool
+  (p64-reset)
+  (let ((hd 0) (acc 0))
+    (declare (type u8 hd) (type u64 acc))
+    (p64-push #x0123456789ABCDEF hd)
+    (p64-push #xFEDCBA9876543210 hd)
+    (setq hd (p64-nreverse hd))
+    (do-p64-list (v hd)
+      (setq acc (logxor acc v)))
+    (dod-say 40 acc)
+    (dod-say 41 (p64-pop hd))
+    (p64-set-car 0 99)
+    (p64-set-cdr 0 1)
+    (dod-say 136 (+ (p64-car 0) (p64-cdr 0))))
+  (pf-reset)
+  (let ((hd 0) (fsum 0.0f0))
+    (declare (type u8 hd) (type f32 fsum))
+    (pf-push 1.5f0 hd)
+    (pf-push 2.25f0 hd)
+    (do-pf-list (v hd)
+      (setq fsum (+ fsum v)))
+    (dod-say 42 (truncate (* fsum 100.0f0))))
+
+  ;; 5. SoA + with-soa-slots + overflow + reset
+  (enode-reset)
+  (let ((n1 (enode-alloc))
+        (n2 (enode-alloc)))
+    (declare (type u8 n1 n2))
+    (dod-say 50 n1)
+    (dod-say 51 n2)
+    (dod-say 52 (test-soa-edit n1 n2))
+    (dod-say 53 (enode-a n1))
+    (dod-say 54 (enode-b n1))
+    (dod-says 55 (enode-val n1))
+    (dod-say 56 (test-enode-eval n1)) ; 7 + 25 = 32
+    (dod-say 57 (test-enode-eval n2)) ; 6 * 7 = 42
+    (dotimes (k 30) (enode-alloc))
+    (dod-say 58 (enode-count))
+    (dod-say 59 (enode-alloc))
+    (dod-say 60 (if (enode-overflow-p) 1 0)))
+
+  ;; 6. do-bits (0, bit 0, bit 63, mixed, all 64, early return)
+  (multiple-value-bind (a0 c0) (test-do-bits-weighted 0)
+    (dod-say 70 (+ (* c0 1000) a0)))
+  (multiple-value-bind (a1 c1) (test-do-bits-weighted 1)
+    (dod-say 71 (+ (* c1 1000) a1)))
+  (multiple-value-bind (a63 c63) (test-do-bits-weighted #x8000000000000000)
+    (dod-say 72 (+ (* c63 1000) a63)))
+  (multiple-value-bind (am cm) (test-do-bits-weighted *dyn-mask*)
+    (dod-say 73 cm)
+    (dod-say 74 am))
+  (let ((s64 0))
+    (declare (type u32 s64))
+    (do-bits (b #xFFFFFFFFFFFFFFFF)
+      (setq s64 (wrap 32 (+ s64 b))))
+    (dod-say 75 s64))
+  (dod-say 76 (test-do-bits-first-above *dyn-mask* 2))
+  (dod-say 77 (test-do-bits-first-above *dyn-mask* 63))
+
+  ;; 7. match-case & let-unpack
+  (dod-say 80 (test-tag-switch +en-nop+))
+  (dod-say 81 (test-tag-switch +en-mul+))
+  (dod-say 82 (test-tag-switch +en-shr+))
+  (dod-say 83 (test-tag-switch 77))
+  (dod-says 84 (test-guarded-match -12))
+  (dod-says 85 (test-guarded-match 20))
+  (dod-says 86 (test-guarded-match 5))
+  (dod-say 87 (test-vals-match 0 0))
+  (dod-say 88 (test-vals-match 2 9))
+  (dod-say 89 (test-vals-match 1 3))
+  (dod-say 90 (test-vals-match 4 7))
+  (let-unpack (lo _ hi) (:fields #xABCD1234 (8 0) (8 8) (16 16))
+    (dod-say 91 (+ (* hi 256) lo)))
+  (let-unpack (op a _) (:soa enode 1 op a b)
+    (dod-say 92 (+ (* op 100) a)))
+  (let-unpack (q r) (:values (test-mv-divmod 47 7))
+    (dod-say 93 (+ (* q 100) r)))
+  (dotimes (i 8) (setf (aref *arr-a* i) (wrap 32 (+ (* i 3) 4))))
+  (let-unpack (v0 _ v2) (:aref *arr-a* *dyn-base*)
+    (dod-say 94 (+ (* v0 100) v2)))
+  (dod-say 137 (test-enode-default 2))
+  (dod-say 138 (test-unpack-shadow *arr-a*))
+  (p8-reset)
+  (let ((sh 0))
+    (declare (type u8 sh))
+    (p8-push 2 sh)
+    (p8-push 1 sh)
+    (dod-say 139 (test-soa-shadow 1 sh)))
+  ;; p8-null-p must not truncate wider integers (256 != 0)
+  (dod-say 140 (if (p8-null-p 256) 1 0))
+  ;; with-soa-slots composition with match-case :soa and let-unpack :soa
+  (dod-say 141 (test-soa-compose 1 2))
+
+  ;; 8. Scalar & multi-word bitset set ops
+  (let ((sa #x0F0F) (sb #x00FF))
+    (declare (type u64 sa sb))
+    (dod-say 110 (bitset-union sa sb))         ; #x0FFF = 4095
+    (dod-say 111 (bitset-intersection sa sb))  ; #x000F = 15
+    (dod-say 112 (bitset-difference sa sb))    ; #x0F00 = 3840
+    (dod-say 113 (bitset-exclusive-or sa sb))  ; #x0FF0 = 4080
+    (dod-say 114 (if (bitset-subset-p #x000F sa) 1 0))
+    (dod-say 115 (if (bitset-subset-p sb sa) 1 0))
+    (dod-say 116 (if (bitset-disjoint-p #xF000 sa) 1 0))
+    (dod-say 117 (if (bitset-disjoint-p sa sb) 1 0))
+    (dod-say 118 (bitset-count (bitset-clear (bitset-set sa 63) 0)))
+    (dod-say 119 (if (bitset-test (bitset-set 0 63) 63) 1 0)))
+  ;; Multi-word bitset ops (4 x u64 = 256 bits)
+  (setf (aref *bs-a* 0) #x0000000000000005  ; bits 0, 2
+        (aref *bs-a* 1) 0
+        (aref *bs-a* 2) #x0000000000000003  ; bits 128, 129
+        (aref *bs-a* 3) #x8000000000000000  ; bit 255
+        (aref *bs-b* 0) #x0000000000000006  ; bits 1, 2
+        (aref *bs-b* 1) #x0000000000000001  ; bit 64
+        (aref *bs-b* 2) #x0000000000000001  ; bit 128
+        (aref *bs-b* 3) 0)
+  (dod-say 120 (test-bitset-words *dyn-nw*))
+  (dod-say 121 (if (bitset-subset-words-p *bs-a* *bs-b* *dyn-nw*) 1 0))
+  (dod-say 122 (if (bitset-disjoint-words-p *bs-a* *bs-b* *dyn-nw*) 1 0))
+  (bitset-union-into *bs-dst* *bs-a* *bs-b* *dyn-nw*)
+  (dod-say 123 (if (bitset-subset-words-p *bs-a* *bs-dst* *dyn-nw*) 1 0))
+  (bitset-difference-into *bs-dst* *bs-a* *bs-b* *dyn-nw*)
+  (dod-say 124 (if (bitset-disjoint-words-p *bs-dst* *bs-b* *dyn-nw*) 1 0)))
+
+#-ctil (main)
