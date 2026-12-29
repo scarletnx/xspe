@@ -167,6 +167,15 @@
             (host-newline))))))
   nil)
 
+(defun rsx-texel-word (code r g b a clamped)
+  "gfx.lisp's TEXEL of a unit whose outputs read the swizzles R G B A of texture format CODE; CLAMPED: a signed channel is
+   held at 0"
+  (declare (type u32 code) (type u8 r g b a) (type u1 clamped))
+  (flet ((read-of (s k)
+           (declare (type u8 s) (type u8 k))
+           (if (>= s (gfx-code component-swizzle r)) (ash (rsx-texel-read code (- s (gfx-code component-swizzle r))) k) 0)))
+    (logior (read-of r 0) (read-of g 3) (read-of b 6) (read-of a 9) (ash clamped 12))))
+
 (defrsx-derive rsx-derive-texture-unit ((u u8) (offset u32) (format u32) (address u32) (control0 u32)
                                         (control1 u32) (filter u32) (rect u32) (border u32) (control3 u32))
   "texture unit U from its registers (a vertex unit passes the remap identity and no gamma)"
@@ -218,6 +227,9 @@
           (gs texture u swizzle-b) (rsx-remap-swizzle lo hi 3)
           (gs texture u swizzle-a) (rsx-remap-swizzle lo hi 0)
           (gs texture u srgb) gamma
+          (gs texture u texel) (rsx-texel-word code (gs texture u swizzle-r) (gs texture u swizzle-g) (gs texture u swizzle-b)
+                                               (gs texture u swizzle-a)
+                                               (b2i (= (rsx-part NV4097_SET_TEXTURE_ADDRESS signed-remap address) 3)))
           (gs texture u unnormalized) (ldb (byte 1 6) f)
           (gs texture u control) (logior bx2 (ash (rsx-argb-to-rgba signed) 4)
                                          (ash (ldb (byte 1 6) f) 12) (ash kill 13)))
@@ -236,79 +248,6 @@
           (gs sampler u border-r) (rsx-unorm8 border 16) (gs sampler u border-g) (rsx-unorm8 border 8)
           (gs sampler u border-b) (rsx-unorm8 border 0) (gs sampler u border-a) (rsx-unorm8 border 24))
     (rsx-min-filter rsx u (rsx-part NV4097_SET_TEXTURE_FILTER min filter))))
-
-(defconstant +rsx-tex-snorm-scale+ 255.0)     ; signed: b = v * 255
-(defconstant +rsx-tex-snorm-half+ 127.5)      ; b >= 127.5 is negative
-(defconstant +rsx-tex-snorm-bias+ 256.0)      ; b - 256
-(defconstant +rsx-tex-snorm-max+ 127.0)       ; / 127, clamped at -1
-(defconstant +rsx-tex-snorm-floor+ -1.0)
-(defconstant +rsx-tex-srgb-scale+ 12.92)      ; sRGB: the low segment
-(defconstant +rsx-tex-srgb-offset+ 0.055)     ; (v + 0.055)
-(defconstant +rsx-tex-srgb-gain+ 1.055)       ; / 1.055
-(defconstant +rsx-tex-srgb-power+ 2.4)        ; ^ 2.4
-(defconstant +rsx-tex-srgb-threshold+ 0.04045) ; the segment boundary
-(defconstant +rsx-tex-expand-scale+ 2.0)      ; expand: v * 2 - 1
-(defconstant +rsx-tex-expand-bias+ 1.0)
-(defconstant +rsx-tex-kill-component+ 3)      ; alpha kill: the alpha component
-(defconstant +rsx-tex-kill-value+ 0.0)        ; discarded when it is 0
-
-(defmacro define-rsx-tex-channel-width-kind ()
-  (flet ((wkind (bits) (case bits (16 1) (4 2) (5 3) (6 4) (otherwise 0))))
-    `(defun rsx-tex-channel-width-kind (code ch)
-       "channel width code for source channel CH (0..3 = R G B A) of RSX texture format CODE:
-        0=8-bit, 1=16-bit, 2=4-bit, 3=5-bit, 4=6-bit (derived from *TEXFMTS*)"
-       (declare (type u32 code) (type u8 ch))
-       (case code
-         ,@(loop for x in *texfmts*
-                 for ks = (and (<= #x10000 (tf-code x) #x100FF) (null (tf-codec x))
-                               (loop for c in (tf-channels x)
-                                     for fl = (and (symbolp c) (texfmt-field x c))
-                                     collect (if fl (wkind (second fl)) 0)))
-                 when (and ks (some (lambda (k) (/= k 0)) ks))
-                   collect `(,(tf-code x)
-                             ,(if (every (lambda (k) (= k (first ks))) ks)
-                                  (first ks)
-                                  `(case ch (0 ,(first ks)) (1 ,(second ks)) (2 ,(third ks)) (otherwise ,(fourth ks))))))
-         (otherwise 0)))))
-(define-rsx-tex-channel-width-kind)
-
-(defun rsx-texture-signed-spec (rsx u)
-  "packed u16 signed-channel specification for fragment texture unit U:
-   bits 3*c..3*c+2 = output channel C width code (0=8b, 1=16b, 2=4b, 3=5b, 4=6b),
-   bit 12 = 1 when NV4097_SET_TEXTURE_ADDRESS signed-remap is CLAMPED (3), 0 for NORMAL (0)"
-  (declare (type rsx rsx) (type u8 u))
-  (let* ((g (rsx-gfx rsx)) (ctl (gfx-ref g texture u control)))
-    (declare (type u32 ctl))
-    (if (= (ldb (byte 4 4) ctl) 0)
-        0
-        (let* ((code (gfx-ref g texture u format))
-               (clamped (if (= (rsx-part NV4097_SET_TEXTURE_ADDRESS signed-remap (mreg NV4097_SET_TEXTURE_ADDRESS u)) 3) 1 0))
-               (out (ash clamped 12)))
-          (declare (type u32 code out) (type u1 clamped))
-          (dotimes (c 4 out)
-            (when (logbitp (+ 4 c) ctl)
-              (let ((sw (case c
-                          (0 (gfx-ref g texture u swizzle-r)) (1 (gfx-ref g texture u swizzle-g))
-                          (2 (gfx-ref g texture u swizzle-b)) (otherwise (gfx-ref g texture u swizzle-a)))))
-                (declare (type u8 sw))
-                (when (>= sw (gfx-code component-swizzle r))
-                  (setq out (logior out (ash (rsx-tex-channel-width-kind code (- sw (gfx-code component-swizzle r)))
-                                             (* 3 c))))))))))))
-
-(defun rsx-sample-ops (control bx2)
-  "the shader's share of a texture unit's format as ordered operations: up to three bytes, the
-   operation in 0..3 (1 signed, 2 sRGB, 3 expand) and its channel mask in 4..7; 0 is none. The
-   order is the one the shader applies: signed, then sRGB, then expand."
-  (declare (type u32 control) (type u1 bx2))
-  (let ((ops 0)
-        (signed (ldb (byte 4 4) control))
-        (srgb (ldb (byte 4 8) control))
-        (x (logior (ldb (byte 4 0) control) (if (= bx2 1) 15 0))))
-    (declare (type u32 ops signed srgb x))
-    (when (/= signed 0) (setq ops (logior ops (logior 1 (ash signed 4)))))
-    (when (/= srgb 0) (setq ops (logior ops (ash (logior 2 (ash srgb 4)) 8))))
-    (when (/= x 0) (setq ops (logior ops (ash (logior 3 (ash x 4)) 16))))
-    ops))
 
 (defun rsx-derive-texture (rsx i)
   "fragment texture unit I (0..15)"

@@ -922,6 +922,11 @@
              (wrap 32 (if (< m d) m (- (* 2 d) 1 m)))))
           (t (wrap 32 (max 0 (min (- d 1) i)))))))
 
+(defun rsxr-ref-byte (n)
+  "a texel's byte as the texture unit gives it: the half nearest to N / 255 (SHADE-TEXEL)"
+  (declare (type u8 n))
+  (shade-half-nearest (f32-bits (/ (float n 1.0) 255.0))))
+
 (defun rsxr-ref-sample (unit s tt)
   "Sample RSX VRAM texture UNIT (0..15) at normalized (S, TT) -> vec4-bits (R G B A) for reference RSX FP."
   (declare (type u8 unit) (type single-float s tt))
@@ -942,21 +947,21 @@
         ((= fmt #xA5) ; linear A8R8G8B8
          (let ((px (rsxr-vram-read32 (wrap 32 (+ off (* iy pitch) (* ix 4))))))
            (declare (type u32 px))
-           (vec4-bits (f32-bits (/ (float (ldb (byte 8 16) px) 1.0) 255.0))
-                      (f32-bits (/ (float (ldb (byte 8 8) px) 1.0) 255.0))
-                      (f32-bits (/ (float (ldb (byte 8 0) px) 1.0) 255.0))
-                      (f32-bits (/ (float (ldb (byte 8 24) px) 1.0) 255.0)))))
+           (vec4-bits (rsxr-ref-byte (ldb (byte 8 16) px))
+                      (rsxr-ref-byte (ldb (byte 8 8) px))
+                      (rsxr-ref-byte (ldb (byte 8 0) px))
+                      (rsxr-ref-byte (ldb (byte 8 24) px)))))
         ((= fmt #xAB) ; linear G8B8: G the first byte of the two, B the second; R and A repeat B and G
          (let* ((w32 (rsxr-vram-read32 (wrap 32 (+ off (* iy pitch) (* 2 (logand ix #xFFFFFFFE))))))
                 (half (if (logbitp 0 ix) (ldb (byte 16 0) w32) (ldb (byte 16 16) w32)))
-                (gf (f32-bits (/ (float (ldb (byte 8 8) half) 1.0) 255.0))) (bf (f32-bits (/ (float (ldb (byte 8 0) half) 1.0) 255.0))))
+                (gf (rsxr-ref-byte (ldb (byte 8 8) half))) (bf (rsxr-ref-byte (ldb (byte 8 0) half))))
            (declare (type u32 w32 half gf bf))
            (vec4-bits bf gf bf gf)))
         ((= fmt #xA1) ; linear B8 (big-endian byte order inside 32-bit RSX VRAM word)
          (let* ((w32 (rsxr-vram-read32 (wrap 32 (+ off (* iy pitch) (logand ix #xFFFFFFFC)))))
                 (sh (* 8 (- 3 (logand ix 3))))
                 (b (ldb (byte 8 sh) w32))
-                (bf (f32-bits (/ (float b 1.0) 255.0))))
+                (bf (rsxr-ref-byte b)))
            (declare (type u32 w32 sh b bf))
            (vec4-bits bf bf bf #x3F800000)))
         (t (vec4-bits 0 0 0 #x3F800000))))))

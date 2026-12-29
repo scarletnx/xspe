@@ -73,6 +73,16 @@
     (declare (type u32 code) (type u16 dc))
     (logior (gfx-ref g texture u control) (ash (logand srgb (lognot by-view)) 8) dc)))
 
+(defun rsx-texture-texel (rsx u)
+  "unit U's TEXEL (gfx.lisp) for the shader: a channel that the view decodes from sRGB is no code any more, only rounded"
+  (declare (type rsx rsx) (type u8 u))
+  (let* ((g (rsx-gfx rsx)) (texel (gfx-ref g texture u texel))
+         (by-view (present-replay-srgb-by-view (gfx-ref g texture u format) (gfx-ref g texture u srgb))))
+    (declare (type u16 texel) (type u32 by-view))
+    (dotimes (c 3 texel)
+      (when (and (logbitp c by-view) (<= 1 (ldb (byte 3 (* 3 c)) texel) 3))
+        (setq texel (dpb 4 (byte 3 (* 3 c)) texel))))))
+
 (defun rsx-texture-remap (rsx u)
   (declare (type rsx rsx) (type u8 u))
   (let ((g (rsx-gfx rsx)))
@@ -100,7 +110,7 @@
       (setf (aref (isel:rsk-tex-kind key) i) (rsx-texture-kind rsx i)
             (aref (isel:rsk-tex-control key) i) (rsx-texture-control rsx i)
             (aref (isel:rsk-tex-remap key) i) (rsx-texture-remap rsx i)
-            (aref (isel:rsk-tex-signed-spec key) i) (rsx-texture-signed-spec rsx i)))
+            (aref (isel:rsk-tex-texel key) i) (rsx-texture-texel rsx i)))
     (let ((vu 0))
       (declare (type u8 vu))
       (dotimes (i 4)
