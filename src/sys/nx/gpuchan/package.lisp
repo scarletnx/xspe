@@ -7,4 +7,4 @@
     #:*sp-val* #:mx-syncpt-moved #:mx-channel-held-p #:*mx-njobs* #:*maxwell-ticks* #:maxwell-reset #:maxwell-run
     #:maxwell-submit-room-p #:maxwell-submit-begin #:maxwell-submit-entry #:maxwell-channel-close #:mx-channel-reset
     #:+no-syncpt+ #:+channels+ #:+job-entries+ #:mx-read32 #:mx-flush-all-targets
-    #:gmmu-reset #:gmmu-set-big-page #:gmmu-map))
+    #:gmmu-reset #:gmmu-set-big-page #:gmmu-map #:gmmu-unmap #:gmmu-translate #:gmmu-kind))
