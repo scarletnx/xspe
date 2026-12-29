@@ -1088,7 +1088,9 @@
 ;; the C entry of a host thread: the resolute's host-sched-start runs it
 (define-entry sched-thread-entry "sched_thread" (slot)
   (declare (type (unsigned-byte 32) slot))
-  (when (= *sched-probe-active* 1)
+  ;; the calibration's worker is started as slot 0. Another thread may come here while the calibration runs, a unit's that
+  ;; was started before the first run: it is the unit's all the same
+  (when (and (= slot 0) (= *sched-probe-active* 1))
     (sched-conc-probe-worker)
     (return-from sched-thread-entry nil))
   ;; without the host mode no other host thread starts (sched-host-mode-p is NIL in all that start one): the entry

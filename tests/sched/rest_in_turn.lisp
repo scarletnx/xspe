@@ -6,7 +6,7 @@
 ;;;; returned no thread runs, draws or ends a call; and what a call that ended meanwhile returned for the run is told by
 ;;;; the next one, each thread's own. A wait of the host's own inside a call (SCHED-HOST-TURN-OUT) holds no rest up, and
 ;;;; the call goes on in the next run. A thread that ended in the middle of a call leaves its slot out of any turn, and so
-;;;; does a reset.
+;;;; does a reset. The unit's thread is the unit's also when it comes to life in the middle of the calibration.
 
 (in-package :sched)
 
@@ -179,6 +179,7 @@
                   ((= way 2) (= *rt-alone* 1))
                   ((= way 4) (= (aref *rt-in* 0) 1))
                   ((= way 5) (= (aref *thr-host* 1) 0))
+                  ((= way 6) (= *rt-drawn* 1))
                   (t (and (= (aref *rt-in* 0) 1) (= *rt-draw-busy* 1) (= *rt-draw-q-count* 1) (> *rt-draw-waiters* 0))))
         (setq there 1))
       (when (= there 0) (sched-lock-wait thread-max rt-look +sched-lc-loop+))
@@ -224,10 +225,20 @@
           (ccrt-total-cores *sched-conc-table*) 4)
     (sched-conc-set-cluster 0 0 4 4000 15 0)
     (rt-draw-stream-reset)
+    ;; 0. the unit's thread comes to life while the calibration's probe is on, and in its last order: a thread that took
+    ;; itself for the probe's worker would end at once
+    (setq *sched-probe-active* 1 *sched-probe-cmd* 3)
     (rt-draw-thread-start)
     (unless (= *rt-draw-thread* 1)
       (rt-fail 0 "the unit has no thread of its own")
       (return-from main nil))
+    (sched-lock-enter +sched-lc-loop+)
+    (rt-draw-push-locked 0 0)
+    (sched-lock-leave)
+    (unless (rt-there-p 6)
+      (rt-fail 0 "the unit's thread, started while the calibration ran, serves no item")
+      (return-from main nil))
+    (setq *sched-probe-active* 0 *sched-probe-cmd* 0)
     (setf (aref *thr-state* 0) thread-ready (aref *thr-state* 1) thread-ready)
     (setq *thr-ready-dirty* 1 *sched-until* #xFFFFFFFFFFFFFFFF *sched-run-on* 1)
     ;; on a busy machine a slice can be over before its first turn, which starts the threads' hosts: another run then
