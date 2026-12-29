@@ -1,0 +1,30 @@
+ok    another stride, size, made size or format is another reading
+ok    and so are other indices, another restart index, none
+ok    a restart index that is off is no difference
+ok    what does not fit the word is not kept
+ok    the largest that fit
+ok    closed, all goes to the ring
+ok    it opens where the host tells
+ok    made once, there for the next draw
+ok    and for the next frame
+ok    two readings of the same bytes
+ok    a longer one is another
+ok    written: made again, in another place
+ok    written each frame: three places in turn
+ok    the caller's word of it
+ok    a store while it is made
+ok    is found by the next look
+ok    a state that was loaded: all is made again
+ok    more than the part
+ok    no draw found another's bytes
+ok    small ones fill it
+ok    a large one goes to the ring
+ok    and everything else, while a frame may read the part
+ok    the next frame's too
+ok    then it is cut anew
+ok    no draw found another's bytes
+ring 6368, there 1602, made 4030, cut anew 141
+ok    12000 draws, none found another's bytes
+ok    closed
+wrong 0
+[exit 0]

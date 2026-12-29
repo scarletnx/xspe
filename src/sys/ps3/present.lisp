@@ -414,6 +414,10 @@
 
 ;;; ---- draws, write-back, sync & flips ------------------------------------------------------------
 
+(defun present-kept-wanted ()
+  "vertices and indices stay in the upload space until their pages are written, where the host tells of it"
+  (present-flat-watch-open))
+
 (defun rsx-present-draw (p rsx)
   (declare (type present p) (type rsx rsx))
   (present-frame p)
@@ -450,17 +454,19 @@
     (when (and (not indexed) (= from-first 1)) (setq first-base first))
     (if (or indexed (= listed 1))
         (progn
-          (setq indices (present-align p))
-          (let* ((range (present-replay-upload-indices (p g guest (if indexed 1 0) count (- first first-base) k)
-                          (rsx-guest-index rsx k)))
-                 (largest (ldb (byte 32 0) range)) (smallest (ldb (byte 32 32) range)))
-            (declare (type u64 range) (type u32 largest smallest))
+          (multiple-value-bind (range at)
+              (present-replay-upload-indices (p g guest (if indexed 1 0) count (- first first-base) k)
+                (rsx-guest-index rsx k))
+            (declare (type u64 range) (type u32 at))
             (when (= range #xFFFFFFFFFFFFFFFF) (return-from rsx-present-draw (present-skip p 2)))
-            (setq last (+ first-base largest (if indexed vertex-offset 0))
-                  index-count (gfx-rewrite-count guest count))
-            ;; the arrays from the first vertex the indices name, which the draw's vertex offset takes off again
-            (when (and indexed (= from-first 1) (<= smallest #x7FFFFFFF))
-              (setq first-base (+ smallest vertex-offset)))))
+            (let ((largest (ldb (byte 32 0) range)) (smallest (ldb (byte 32 32) range)))
+              (declare (type u32 largest smallest))
+              (setq indices at
+                    last (+ first-base largest (if indexed vertex-offset 0))
+                    index-count (gfx-rewrite-count guest count))
+              ;; the arrays from the first vertex the indices name, which the draw's vertex offset takes off again
+              (when (and indexed (= from-first 1) (<= smallest #x7FFFFFFF))
+                (setq first-base (+ smallest vertex-offset))))))
         (setq last (+ first count -1)))
     (present-prepare-pipeline-gfx p pg g (rsh-vs ps) (rsh-fs ps))
     (unless (= (rsx-vertex-input p rsx pg first-base last) 0) (return-from rsx-present-draw (present-skip p 3)))
@@ -959,7 +965,10 @@
                 " full " (udec (pc-tex-full pc))
                 " overwritten targets " (udec (present-replay-overwritten))
                 " texture KiB read " (udec (present-texture-sums-kib 0))
-                " not written " (udec (present-texture-sums-kib 1)))))
+                " not written " (udec (present-texture-sums-kib 1))
+                " vertices and indices KiB made " (udec (present-kept-kib 0))
+                " kept " (udec (present-kept-kib 1))
+                " times cut anew " (udec (present-kept-drains)))))
 
 (defun ps3-present-forget-uploads ()
   "a state was loaded: the arrays the presenter keeps in the upload space for a draw to take again are forgotten,

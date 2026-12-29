@@ -23,7 +23,11 @@ elseif(XSPE_PRESENT_CLEARS_ONLY)
     # the neutral interface's clears and pictures, draws counted (presentgen.lisp): Metal
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentgen.lisp)
 else()
-    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/present.lisp)
+    # the written pages of flat guest memory, and the vertices and indices that stay on the card until they are written
+    list(APPEND XSPE_LISP
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/kept.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/present.lisp)
 endif()
 # the RSX's local memory, where the host writes the surfaces in place: LV2 gives its place, so after LV2, before
 # main.lisp

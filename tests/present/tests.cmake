@@ -118,6 +118,10 @@ xspe_eval_test(present_flatwatch ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PR
     ${present_t}/flatwatch.lisp)
 # host-neutral persistent dirty-page GPU buffer cache surviving upload-ring wrap (pbufcache.lisp)
 xspe_eval_test(present_pbufcache ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/pbufcache.lisp)
+# converted vertices and indices that stay in the upload space (kept.lisp), over a model of the card: made once until their
+# page is written, no draw finds another's bytes in its place
+xspe_eval_test(present_kept ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/kept.lisp ${present_t}/kept.lisp)
 # deferred LOAD_OP_CLEAR target visibility, pr-sampled reset, skip clearing, and present-pass fast-path count sync
 xspe_eval_test(present_deferclear ${XSPE_CORE} ${present_t}/deferclearfmt.lisp ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
     ${present_t}/deferclear.lisp)
@@ -167,14 +171,16 @@ if(XSPE_MACHINE STREQUAL "ps3")
 else()
     set(present_rsx OFF)
 endif()
+set(present_ps3 ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/kept.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ps3/present.lisp)
 set(present_rsx_grv ${XSPE_CORE_FMODEL_UNSAFE} ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp)
 set(present_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
-    ${present_rsx_grv} ${PROJECT_SOURCE_DIR}/src/sys/ps3/present.lisp)
+    ${present_rsx_grv} ${present_ps3})
 if(present_rsx)
     set(present_lisp_pinned ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT}
-        ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${present_rsx_grv} ${PROJECT_SOURCE_DIR}/src/sys/ps3/present.lisp)
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${present_rsx_grv} ${present_ps3})
     set(present_lisp_dyn ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK_PINNED_DYN} ${XSPE_PRESENT}
-        ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${present_rsx_grv} ${PROJECT_SOURCE_DIR}/src/sys/ps3/present.lisp)
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${present_rsx_grv} ${present_ps3})
     xspe_eval_test(present_trace ${present_lisp_pinned} ${present_t}/frame.lisp ${present_t}/trace.lisp)
     # frame.lisp's arrays interleaved: each array to the upload buffer in one call (interleave.lisp)
     xspe_eval_test(present_interleave ${present_lisp_pinned} ${present_t}/interleave.lisp ${present_t}/trace.lisp)
@@ -189,6 +195,8 @@ if(present_rsx)
     xspe_eval_test(present_consts ${present_lisp_pinned} ${present_t}/consts.lisp ${present_t}/trace.lisp)
     # index arrays in one call each, the largest index found there, the restart index not counted (indices.lisp)
     xspe_eval_test(present_indices ${present_lisp_pinned} ${present_t}/indices.lisp ${present_t}/trace.lisp)
+    # the same draws in the next frame: nothing put again, the same places bound, until their page is written (keptdraws.lisp)
+    xspe_eval_test(present_keptdraws ${present_lisp_pinned} ${present_t}/indices.lisp ${present_t}/keptdraws.lisp)
     # a target whose surface format has no Vulkan format, named (noformat.lisp)
     xspe_eval_test(present_noformat ${present_lisp_pinned} ${present_t}/noformat.lisp)
     # a texture the CPU goes on writing after its first use: each word seen in the next frame (texatlas.lisp)

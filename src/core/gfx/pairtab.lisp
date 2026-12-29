@@ -506,18 +506,20 @@
      &key packed-form element-form)
   "Stage COUNT vertex elements of format CODE at ADDRESS (STRIDE/GBYTES -> HBYTES) into P's upload buffer using
    packed, strided (HOST-VKP-PUT-GUEST-STRIDED), or per-element conversion, with optional 64-slot reuse cache C
+   and what is kept from frame to frame (kept.lisp)
    -> upload offset, or #xFFFFFFFF when full."
   (let ((cv (gensym "C")) (pv (gensym "P")) (cdv (gensym "CODE")) (av (gensym "ADDR")) (nv (gensym "CNT"))
         (sv (gensym "STR")) (gv (gensym "GB")) (hv (gensym "HB")) (fv (gensym "FREQ"))
-        (kfv (gensym "KF")) (rv (gensym "RUN")) (wv (gensym "WR")) (slv (gensym "SLOT")))
+        (kfv (gensym "KF")) (rv (gensym "RUN")) (wv (gensym "WR")) (slv (gensym "SLOT"))
+        (spanv (gensym "SPAN")) (whatv (gensym "WHAT")) (keptv (gensym "KEPT")) (keepv (gensym "KEEP")))
     `(block pair-up-vtx
        (let* ((,cv ,c) (,pv ,p) (,cdv ,code) (,av ,address) (,nv ,count) (,sv ,stride) (,gv ,gbytes) (,hv ,hbytes)
               (,fv ,freq)
               ,@(when cache-p
                   `((,kfv ,key-fmt) (,rv ,run) (,wv ,writes)
                     (,slv (logand (logxor (ash ,av -4) (ash ,av -12) ,nv) 63))))
-              (,at-var (present-align ,pv)))
-         (declare (type pair-cache ,cv) (type present ,pv)
+              (,at-var (present-align ,pv)) (,keepv 0))
+         (declare (type pair-cache ,cv) (type present ,pv) (type u32 ,keepv)
                   (type u32 ,cdv ,av ,nv ,sv ,gv ,hv ,fv ,at-var ,@(when cache-p `(,kfv ,rv ,wv ,slv)))
                   (ignorable ,cv))
          ,@(when cache-p
@@ -526,10 +528,20 @@
                           (= (aref (pc-va-run ,cv) ,slv) ,rv) (= (aref (pc-va-writes ,cv) ,slv) ,wv)
                           (= (aref (pc-va-uploads ,cv) ,slv) (pr-uploads ,pv))
                           (/= (aref (pc-va-offset ,cv) ,slv) #xFFFFFFFF))
-                 (return-from pair-up-vtx (aref (pc-va-offset ,cv) ,slv)))))
-         (when (> (+ ,at-var (* ,nv ,hv)) (pr-upload-size ,pv))
+                 (return-from pair-up-vtx (aref (pc-va-offset ,cv) ,slv)))
+               ;; one element a vertex, in guest memory from end to end: it may be there from an earlier frame (kept.lisp)
+               (when (and (<= ,fv 1) (> ,nv 0))
+                 (let ((,spanv (if (= ,sv 0) (the u64 ,gv) (+ (* (the u64 ,sv) (- ,nv 1)) ,gv))))
+                   (declare (type u64 ,spanv))
+                   (when (<= (+ (the u64 ,av) ,spanv) #x100000000)
+                     (multiple-value-bind (,whatv ,keptv)
+                         (present-kept-find ,pv ,av (wrap 32 ,spanv) (present-kept-vertices ,sv ,gv ,hv ,kfv) (* ,nv ,hv))
+                       (declare (type u32 ,whatv ,keptv))
+                       (unless (= ,whatv 0) (setq ,at-var ,keptv ,keepv ,whatv))))))))
+         (when (and (= ,keepv 0) (> (+ ,at-var (* ,nv ,hv)) (pr-upload-size ,pv)))
            (return-from pair-up-vtx #xFFFFFFFF))
-         (cond ((and (= ,sv ,gv) (<= ,fv 1) (/= (rh-format-transform ,cdv :vertex) 1))
+         (cond ((= ,keepv 1) nil)      ; it is there
+               ((and (= ,sv ,gv) (<= ,fv 1) (/= (rh-format-transform ,cdv :vertex) 1))
                 ,packed-form)
                ((and (> ,sv ,gv) (> ,nv 0) (<= ,fv 1) (/= (rh-format-transform ,cdv :vertex) 1)
                      (<= (the (unsigned-byte 64) (+ ,av (* ,sv (- ,nv 1)) ,gv)) #x100000000))
@@ -537,7 +549,7 @@
                (t
                 (dotimes (,v-var ,nv)
                   ,element-form)))
-         (setf (pr-upload ,pv) (+ ,at-var (* ,nv ,hv)))
+         (when (= ,keepv 0) (setf (pr-upload ,pv) (+ ,at-var (* ,nv ,hv))))
          ,@(when cache-p
              `((setf (aref (pc-va-address ,cv) ,slv) ,av (aref (pc-va-count ,cv) ,slv) ,nv
                      (aref (pc-va-stride ,cv) ,slv) ,sv (aref (pc-va-format ,cv) ,slv) ,kfv

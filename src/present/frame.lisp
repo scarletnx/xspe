@@ -290,20 +290,33 @@
            ;; so pr-slot 0 and pr-slot 1 never split a chunk mid-buffer.
            (up-total (if (and multi-p (= in-fl 2))
                          (* (logand (floor avail raw-ch) (lognot 1)) raw-ch)
-                         avail)))
-      (declare (type u32 raw-sz raw-ch tcb-tail avail in-fl up-total))
+                         avail))
+           ;; what stays from frame to frame (kept.lisp) gets as much of the space as a frame in flight, or a whole chunk
+           (keep (cond ((= (present-kept-wanted) 0) 0)
+                       (multi-p raw-ch)
+                       (t (logand (floor avail (+ in-fl 1)) #xFFFFF000))))
+           (keep-at 0))
+      (declare (type u32 raw-sz raw-ch tcb-tail avail in-fl up-total keep keep-at))
+      (when (/= keep 0)
+        (setq keep-at (if multi-p
+                          (let ((n (- (floor avail raw-ch) 1)))
+                            (declare (type u32 n))
+                            (* (if (= in-fl 2) (logand n (lognot 1)) n) raw-ch))
+                          (* in-fl keep)))
+        (if (= keep-at 0) (setq keep 0) (setq up-total keep-at)))
       (setf (pr-device p) (host-vkp-device)
             (pr-layout p) (host-vkp-pipeline-layout)
             (pr-upload-total p) up-total
-            (pr-upload-chunk p) (max 1 (min raw-ch up-total))
+            (pr-upload-chunk p) (max 1 (if (= keep 0) (min raw-ch up-total) raw-ch))
             (pr-in-flight p) in-fl
             (pr-slot p) 0
             (pr-upload-limit p) (if (= in-fl 2) (ash up-total -1) up-total))
+      (present-kept-open keep-at (if (= keep 0) 0 (+ keep-at keep)) in-fl)
       (setq *present-vk-ssbo-size* (host-vkp-ssbo-size)
             *present-vk-ssbo-ptr* 0))
     (dotimes (k 8)
       (setf (aref (pr-upload-buffers p) k)
-            (if (< k (floor (pr-upload-total p) (pr-upload-chunk p))) (host-vkp-upload-buffer k) 0)))
+            (if (< (* (the u64 k) (pr-upload-chunk p)) (max (pr-upload-total p) (present-kept-end))) (host-vkp-upload-buffer k) 0)))
     (present-upload-chunk-at p 0)
     (setf (pr-vs p) (present-shader-module a (pr-device p) 0))
     (vka-reset a)
@@ -399,6 +412,7 @@
         (present-destroy-retired p))
       (present-gpu-close p)
       (idxrepack-close p)
+      (present-kept-open 0 0 1)
       (present-wpg-set-hw 0)
       (present-pair-reset)
       (host-vk-destroy-shader-module (pr-device p) (pr-vs p) 0)
@@ -493,7 +507,8 @@
       (present-cb-invalidate p)
       (present-upload-chunk-at p base)
       ;; this slot's previous frame is done (host-vkp-frame-begin waited for it): what it evicted can go
-      (present-destroy-retired p)))
+      (present-destroy-retired p)
+      (present-kept-turn)))
   ;; a draw begins: with less room than a draw's in the chunk, the next chunk
   (present-upload-room p (min (* 32 1024 1024) (floor (pr-upload-chunk p) 4)))
   nil)

@@ -345,3 +345,43 @@
         (when (/= (present-pbm-add (pbc1-pbm pb) address (the u64 bytes)) 0)
           (setf (pbc1-pbm-all pb) 1))
         h))))
+
+;;; ---- readings that stay in the upload space ----
+;;; A draw's vertices and indices are asked for here first. kept.lisp answers for the machines that load it.
+
+(declaim (notinline present-kept-wanted present-kept-open present-kept-end present-kept-turn present-kept-find
+                    present-kept-note present-kept-set-note))
+
+(defun present-kept-wanted ()
+  "the machine's: 1 when its draws' vertices and indices are to be kept, and the host tells what is written"
+  0)
+(defun present-kept-open (base end turns)
+  "the upload space's [BASE, END) keeps what is made there, TURNS frames may be in flight -> 1; END 0 closes it -> 0"
+  (declare (type u32 base end turns) (ignorable base end turns))
+  0)
+(defun present-kept-end () "the end of the part, 0: closed" 0)
+(defun present-kept-turn () "a frame begins in the place of one that is done" nil)
+(defun present-kept-find (p address bytes how room)
+  "The reading HOW of the guest BYTES at ADDRESS, ROOM bytes long -> (values what at place). WHAT 1: it is at the upload
+   offset AT. 2: it is to be made at AT, now. 0: it goes to the ring. PLACE is for PRESENT-KEPT-NOTE."
+  (declare (type present p) (type u32 address bytes room) (type u64 how) (ignorable p address bytes how room))
+  (values 0 0 0))
+(defun present-kept-note (place)
+  "the caller's word of what is at PLACE"
+  (declare (type u32 place) (ignorable place))
+  0)
+(defun present-kept-set-note (place note)
+  (declare (type u32 place) (type u64 note) (ignorable place note))
+  nil)
+
+(defun present-kept-vertices (stride gbytes hbytes format)
+  "the word for COUNT elements of FORMAT, GBYTES each and STRIDE apart, made HBYTES each; 0: they are not kept"
+  (declare (type u32 stride gbytes hbytes format))
+  (if (or (>= stride 16384) (>= gbytes 128) (>= hbytes 128))
+      0
+      (the u64 (logior 1 (ash stride 2) (ash gbytes 16) (ash hbytes 23) (ash (the u64 format) 30)))))
+
+(defun present-kept-indices (wide restart restart-index)
+  "the word for big-endian indices of 32 bits (WIDE) or 16 made native ones of 32"
+  (declare (type u1 wide restart) (type u32 restart-index))
+  (the u64 (logior 2 (ash wide 2) (ash restart 3) (if (= restart 1) (ash (the u64 restart-index) 4) 0))))

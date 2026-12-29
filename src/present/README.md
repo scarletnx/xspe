@@ -159,6 +159,12 @@ device (default: the first discrete GPU).
   (`host-mem-written`, `src/core/gfx/memwritten.lisp`), or cannot tell: a host without a page watch, or memory mapped twice. The
   PS3's status line counts both (`texture KiB read ... not written ...`). A texture that is written and used again inside one frame is seen in the next one: the RSX's
   `INVALIDATE_L2` does nothing here. Tests: `present_texatlas`, `present_texatlasgpu`, `present_flatwatch`.
+* **Vertices and indices that stay.** Most of what a frame's draws read is what the frame before read. Where the machine asks
+  for it (`present-kept-wanted`: the PS3) and the host tells which pages were written, a part of the upload space belongs to no
+  frame (`src/core/gfx/kept.lisp`): an array is converted there once, and serves each draw that reads the same range in the
+  same way until one of its pages is written. A place that is given up is filled again only when the frames in flight are done.
+  When the part is full, all goes to the ring for as many frames as may be in flight, and then it is cut anew; nobody waits for the card. The
+  status line counts what was made and what was found. Tests: `present_kept`, `present_keptdraws`.
 * **A cube map whose faces were drawn.** Each face, and each of its levels, is a target of its own, a 2D image, and a
   cube's shader may only read a cube's view. When all six faces of a level are targets of one format that are newer
   than the memory, the PS3's presenter copies them into one image with six layers (`present-vkgfx-cube-image`), again
