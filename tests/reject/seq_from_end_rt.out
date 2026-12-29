@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/seq_from_end_rt.lisp:<line>: :FROM-END in REDUCE requires a compile-time constant T or NIL: (REDUCE #'+ CORE::*A* :FROM-END CORE::*FLAG* :INITIAL-VALUE 0)
+[exit 1]

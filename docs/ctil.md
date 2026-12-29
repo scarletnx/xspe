@@ -22,6 +22,7 @@
   * [Calls once for each page](#calls-once-for-each-page)
   * [Counted loops](#counted-loops)
   * [Independent loops](#independent-loops)
+  * [Sequence views and folded predicates](#sequence-views-and-folded-predicates)
   * [Recognised loops](#recognised-loops)
   * [GPU kernels](#gpu-kernels)
   * [Text](#text)
@@ -915,6 +916,56 @@ it is. ctil's planner (`lw_independent`, `lower.c`) maps it onto the host:
 
 Tests: `lower_indep`, `lower_indep_c`, `lower_narrow`, `lower_narrow_c`, `reject_indepset`, `reject_indepexit`, `lower_passplan` (an
 envelope against the pick of every count), `isel_gpudispatch`.
+
+### Sequence views and folded predicates
+
+Standard Common Lisp sequence pipelines (`reverse`, `subseq`, `map`, `remove-if-not`,
+`remove-if`) are lowered in `tools/btil/src/lower.c` as compile-time views rather than
+allocating intermediate buffers:
+
+* `(reverse (reverse seq))` cancels out completely; `(reverse (map 'vector f (reverse seq)))`
+  commutes `reverse` past pure elementwise `map` and filter stages so both reversals cancel
+  to a single forward loop. Single-expression helper functions that return a view (such as
+  `(defun f (a) (reverse a))`) and single-use pure `let`/`let*` view bindings are unfolded
+  transparently before fusion, only when no intervening impure form, loop, or shadowing
+  binding lies between the binding and its use (otherwise the standalone view is refused).
+* `subseq` and `:start`/`:end` evaluate base and bound expressions once, accept `nil` for an
+  omitted end, refuse slicing below impure `map` or filter stages, and emit a runtime bounds
+  trap (`0 <= start <= end <= len`).
+* Consumers (`map-into`, `map` with `nil` or `'nil` result type, `reduce`, `count-if`,
+  `count-if-not`, `some`, `every`, `find-if`, `find-if-not`, `position-if`, `position-if-not`,
+  `nreverse`, and `core:scan-into`) emit a single flat `dotimes` loop over the fused view.
+  Every keyword argument is validated (`:from-end` and `:inclusive` require compile-time `t` or
+  `nil`; unsupported keywords are refused).
+* **Aliasing and `:lanes`:** `map-into` and `scan-into` refuse same-place destination/input
+  aliasing at compile time when any reversal, slice, or filter is present; for distinct
+  non-global array places (such as function parameters) with a reversed, sliced, or filtered
+  view, ctil emits a runtime pointer-equality check that traps if the destination and input
+  refer to the same array. Identity-indexed in-place updates (`rev = 0`, unsliced, unfiltered)
+  are allowed without `:lanes`. `(declare (independent :lanes))` is emitted only when every
+  stage and consumer function is pure, free of non-local exits, unfiltered, reads no arrays
+  into `map-into`, and the destination is provably disjoint (or checked via the runtime alias
+  trap) from each input base.
+* **Return values:** `position-if`/`position-if-not` return the 0-based index relative to the
+  input sequence (including `subseq`, `:start`, `:from-end`, and filtered views). Because a
+  `nil` miss has no runtime integer representation, `find-if`/`find-if-not` and
+  `position-if`/`position-if-not` must appear inside `(or (...) default)` or a boolean test
+  (`if`/`when`/`unless`/`not`/`null`) and are refused bare. `some` returns `1`/`0` (`LT_BOOL`)
+  rather than the predicate's arbitrary non-nil value. `reduce` without `:initial-value` on an
+  empty view returns the 0-arg CL identity for `+` (`0`), `*` (`1`), `logior` (`0`), `logxor`
+  (`0`), and `logand` (`-1`), and traps otherwise.
+* `boundp` and `fboundp` require a quoted symbol and fold at lowering time to `1`/`0`
+  (`fboundp` includes special operators). `typep` requires a quoted constant type specifier,
+  expands `deftype`, folds static type proofs to `1`/`0`, checks `fixnum` as `(signed-byte 63)`,
+  and lowers `(satisfies pred)` using CL truthiness (`nil` is false, all other values true).
+* Standard CL environment and time primitives (zero arguments): `machine-type`,
+  `machine-version`, `software-type`, `software-version`, `lisp-implementation-type`, and
+  `lisp-implementation-version` lower to compile-time C string constants (`CTIL_*` in
+  `ctilrt.h`, zero runtime cost); `get-universal-time` (1900 epoch) and `user-homedir-pathname`
+  lower to thin resolute calls (`host_universal_time`, `host_homedir`, with `namestring` acting
+  as identity on `LT_STR` so `(namestring (user-homedir-pathname))` matches CL pathnames).
+
+Tests: `core_seq_fusion`, `lower_seq_fusion`, `lower_seq_fusion_c`, `reject_seq_*`.
 
 ### Recognised loops
 

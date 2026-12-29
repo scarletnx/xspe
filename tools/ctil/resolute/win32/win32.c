@@ -930,6 +930,56 @@ uint64_t CTIL_N(host_time_usec)(uint32_t clock)
 	return us - start;
 }
 
+uint64_t CTIL_N(host_universal_time)(void)
+{
+	return (epoch_usec() / UINT64_C(1000000)) + UINT64_C(2208988800);
+}
+
+const char *CTIL_N(host_homedir)(void)
+{
+	static char buf[4096];
+#ifdef CTIL_WIN32_9X
+	DWORD n = GetEnvironmentVariableA("HOME", buf, (DWORD)sizeof buf);
+	if (n > 0 && n < (DWORD)sizeof buf)
+		return buf;
+	n = GetEnvironmentVariableA("USERPROFILE", buf, (DWORD)sizeof buf);
+	if (n > 0 && n < (DWORD)sizeof buf)
+		return buf;
+	{
+		char drv[64], path[3968];
+		DWORD dn = GetEnvironmentVariableA("HOMEDRIVE", drv, (DWORD)sizeof drv);
+		DWORD pn = GetEnvironmentVariableA("HOMEPATH", path, (DWORD)sizeof path);
+		if (dn > 0 && dn < sizeof drv && pn > 0 && pn < sizeof path && dn + pn < sizeof buf) {
+			memcpy(buf, drv, dn);
+			memcpy(buf + dn, path, pn + 1);
+			return buf;
+		}
+	}
+#else
+	wchar_t wbuf[4096];
+	DWORD wn = GetEnvironmentVariableW(L"HOME", wbuf, (DWORD)(sizeof wbuf / sizeof wbuf[0]));
+	if (wn == 0 || wn >= (DWORD)(sizeof wbuf / sizeof wbuf[0]))
+		wn = GetEnvironmentVariableW(L"USERPROFILE", wbuf, (DWORD)(sizeof wbuf / sizeof wbuf[0]));
+	if (wn == 0 || wn >= (DWORD)(sizeof wbuf / sizeof wbuf[0])) {
+		wchar_t wdrv[64], wpath[3968];
+		DWORD dn = GetEnvironmentVariableW(L"HOMEDRIVE", wdrv, (DWORD)(sizeof wdrv / sizeof wdrv[0]));
+		DWORD pn = GetEnvironmentVariableW(L"HOMEPATH", wpath, (DWORD)(sizeof wpath / sizeof wpath[0]));
+		if (dn > 0 && dn < (DWORD)(sizeof wdrv / sizeof wdrv[0]) && pn > 0 &&
+		    pn < (DWORD)(sizeof wpath / sizeof wpath[0]) && dn + pn < (DWORD)(sizeof wbuf / sizeof wbuf[0])) {
+			memcpy(wbuf, wdrv, (size_t)dn * sizeof(wchar_t));
+			memcpy(wbuf + dn, wpath, (size_t)(pn + 1) * sizeof(wchar_t));
+			wn = dn + pn;
+		}
+	}
+	if (wn > 0 && wn < (DWORD)(sizeof wbuf / sizeof wbuf[0])) {
+		int n = WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, buf, (int)sizeof buf, NULL, NULL);
+		if (n > 1)
+			return buf;
+	}
+#endif
+	return "C:\\";
+}
+
 uint64_t CTIL_N(host_real_usec)(void)
 {
 	static uint64_t start;

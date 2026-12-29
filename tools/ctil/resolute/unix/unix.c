@@ -3523,6 +3523,17 @@ uint64_t CTIL_N(host_time_usec)(uint32_t clock)
 	return us - start;
 }
 
+uint64_t CTIL_N(host_universal_time)(void)
+{
+	return (CTIL_N(host_time_usec)(1) / UINT64_C(1000000)) + UINT64_C(2208988800);
+}
+
+const char *CTIL_N(host_homedir)(void)
+{
+	const char *h = getenv("HOME");
+	return (h && h[0]) ? h : "/";
+}
+
 /* the run loop stops on *hle-stop*; the line matches the reference */
 void CTIL_N(host_process_exit)(int32_t status)
 {

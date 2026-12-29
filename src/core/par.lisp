@@ -35,3 +35,18 @@
 (define-host-setting "PAR_WORKERS" "N"
   "the worker threads of the description's independent loops (docs/ctil.md; default: the online CPUs, at most 32)"
   :when (:not (:os :dos)))
+
+(defun scan-into (dst fn seq &key (initial-value 0) inclusive)
+  "Prefix scan of SEQ into DST using binary associative FN (exclusive by default, or :INCLUSIVE T).
+   Returns the total reduction across all processed elements. ctil lowers this directly over fused
+   sequence views (e.g. (scan-into dst #'+ (reverse src)) for zero-allocation suffix sums)."
+  (let ((acc initial-value)
+        (n (min (length dst) (length seq))))
+    (dotimes (i n acc)
+      (let ((v (elt seq i)))
+        (cond (inclusive
+               (setq acc (funcall fn acc v))
+               (setf (aref dst i) acc))
+              (t
+               (setf (aref dst i) acc)
+               (setq acc (funcall fn acc v))))))))

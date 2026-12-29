@@ -526,6 +526,14 @@ uint64_t CTIL_N(host_time_usec)(uint32_t clock)
 	return clock == 0 ? hz_usec() - usec_start : hz_usec();
 }
 
+uint64_t CTIL_N(host_universal_time)(void)
+{
+	CON_REFUSE("universal time (no time service is described yet)");
+	return 0;
+}
+
+const char *CTIL_N(host_homedir)(void) { return "sdmc:/"; }
+
 void CTIL_N(host_sleep_usec)(uint64_t us)
 {
 	con_flush();
