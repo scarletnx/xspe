@@ -431,7 +431,7 @@
                      ((/= *cfail* 0) (fail (cfail-reason) node) 1)
                      ((or (and (= v 0) (/= (sk *scope*) +s-class+))
                           (and (a-signed a) (neg-p v))
-                          (> v #x1000000))
+                          (> v #x10000000))
                       (fail +r-bad-bound+ node) 1)
                      (t v)))))))
 

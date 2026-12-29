@@ -1781,8 +1781,13 @@
     (("__builtin_ia32_pslldqi128_byteshift" "__builtin_ia32_psrldqi128_byteshift"
       "__builtin_ia32_pslldqi128" "__builtin_ia32_psrldqi128"
       "__builtin_ia32_palignr128" "__builtin_ia32_palignr"
-      "__builtin_ia32_pblendw128" "__builtin_ia32_blendps" "__builtin_ia32_blendpd")
+      "__builtin_ia32_pblendw128" "__builtin_ia32_blendps" "__builtin_ia32_blendpd"
+      "__builtin_ia32_pshufb128" "__builtin_ia32_pshufb"
+      "__builtin_ia32_pblendvb128")
      (let* ((a0 (if (>= nargs 1) (value-type (pl args 0)) (vector-of (t-long) 2)))
+            (is-pshufb (or (name-is sym "__builtin_ia32_pshufb128")
+                           (name-is sym "__builtin_ia32_pshufb")))
+            (is-blendv (name-is sym "__builtin_ia32_pblendvb128"))
             (is-blend (or (name-is sym "__builtin_ia32_pblendw128")
                           (name-is sym "__builtin_ia32_blendps")
                           (name-is sym "__builtin_ia32_blendpd")))
@@ -1795,7 +1800,9 @@
                          (name-is sym "__builtin_ia32_psrldqi128")))
             (bx (x-builtin +bi-vec-byteshift+ a0 args nargs)))
        (declare (type (unsigned-byte 32) a0 bx))
-       (setf (aref *x-b* bx) (logior (if is-r 1 0) (if is-bits 2 0) (if is-alignr 4 0) (if is-blend 8 0)))
+       (setf (aref *x-b* bx)
+             (logior (if is-r 1 0) (if is-bits 2 0) (if is-alignr 4 0)
+                     (if is-blend 8 0) (if is-pshufb 16 0) (if is-blendv 32 0)))
        bx))
     (("__builtin_ia32_rdtsc" "__builtin_ia32_rdtscp")
      (let ((bx (x-builtin +bi-rdtsc+ (arith +a-ullong+) args nargs)))

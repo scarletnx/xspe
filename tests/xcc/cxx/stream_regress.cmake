@@ -3415,5 +3415,77 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch17 expected exit 42, got ${st}")
         endif()
+
+        # 34. Batch 18: non-variadic nested template partial-spec ordering, friend+throw() ftmpl merge,
+        #     multi-base member lookup ambiguity & dominance ([class.member.lookup]/6), pshufb128 & pblendvb128
+        file(WRITE "${OUT}/cxx_batch18.cpp" [=[
+// 1. Non-variadic nested class-template partial spec beats variadic trailing-pack spec
+template<class Fn, unsigned long... Dims> struct B18MA {};
+template<unsigned long... Is> struct B18IS {};
+template<class A, class B> struct B18Gen { static constexpr int kind = 0; };
+template<class R, class V, unsigned long... Dims, class... Vs, unsigned long... Is>
+struct B18Gen<B18MA<R(*)(V, Vs...), Dims...>, B18IS<Is...>> { static constexpr int kind = 1; };
+template<class R, class V, class... Vs, unsigned long... Is>
+struct B18Gen<B18MA<R(*)(V, Vs...)>, B18IS<Is...>> { static constexpr int kind = 2; };
+static_assert(B18Gen<B18MA<void(*)(int, char)>, B18IS<0>>::kind == 2);
+static_assert(B18Gen<B18MA<void(*)(int, char), 3>, B18IS<>>::kind == 1);
+
+// 2. friend + throw() ftmpl proto merges with [[nodiscard]] inline + noexcept definition
+class B18Loc {
+  template<class F> friend int b18_has_facet(const B18Loc&) throw();
+};
+template<class F> [[nodiscard]] inline int b18_has_facet(const B18Loc&) noexcept { return (int)sizeof(F); }
+
+// 3. Multi-base member lookup ambiguity (boost::asio is_dynamic_buffer_v1 SFINAE pattern) + dominance
+struct B18Base { void size(); };
+struct B18HasSize { unsigned long size() const { return 1; } };
+struct B18NoSize {};
+template<class T> struct B18Der : T, B18Base {};
+template<class T, T> struct B18Chk {};
+template<class> char (&b18_size_helper(...))[2];
+template<class T> char b18_size_helper(B18Chk<void (B18Base::*)(), &B18Der<T>::size>*);
+static_assert(sizeof(b18_size_helper<B18HasSize>(0)) == 2);
+static_assert(sizeof(b18_size_helper<B18NoSize>(0)) == 1);
+
+// Diamond dominance + using disambiguation remain unambiguous
+struct B18Top { int val() const { return 3; } };
+struct B18Left : B18Top { int val() const { return 7; } };
+struct B18Right : B18Top {};
+struct B18Diam : B18Left, B18Right {};
+
+// 4. __builtin_ia32_pshufb128 and __builtin_ia32_pblendvb128
+typedef char b18_v16qi __attribute__((vector_size(16)));
+int b18_vec_shuf_blend() {
+  b18_v16qi src = {10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25};
+  b18_v16qi idx = {3, 0, -1, 15, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  b18_v16qi sh = __builtin_ia32_pshufb128(src, idx); // {13, 10, 0, 25, 11, 12, ...}
+  if (sh[0] != 13 || sh[1] != 10 || sh[2] != 0 || sh[3] != 25) return -1;
+  b18_v16qi alt = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+  b18_v16qi msk = {0, -128, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  b18_v16qi bl = __builtin_ia32_pblendvb128(src, alt, msk); // {10, 2, 12, 4, ...}
+  if (bl[0] != 10 || bl[1] != 2 || bl[2] != 12 || bl[3] != 4) return -2;
+  return (int)sh[0] + (int)bl[1] + (int)bl[3]; // 13 + 2 + 4 = 19
+}
+
+int main() {
+  B18Loc loc;
+  B18Diam d;
+  return B18Gen<B18MA<void(*)(int, char)>, B18IS<0>>::kind  // 2
+       + b18_has_facet<int>(loc)                            // 4
+       + (int)sizeof(b18_size_helper<B18HasSize>(0))        // 2
+       + (int)sizeof(b18_size_helper<B18NoSize>(0))         // 1
+       + d.val()                                            // 7
+       + b18_vec_shuf_blend()                               // 19 -> wait: 2+4+2+1+7+19 = 35; add 7 -> 42!
+       + 7;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch18.o"
+                        "${OUT}/cxx_batch18.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch18.o"
+                        -o "${OUT}/cxx_batch18" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch18" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch18 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
