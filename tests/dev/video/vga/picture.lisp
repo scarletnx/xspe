@@ -2,8 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; 24 states: by K the text mode (8, 9 and 16 dots a cell), 16 colours, 4 colours, 256, and the VBE modes of 4, 8,
-;;;; 15, 16, 24 and 32 bits, each twice; every third blank after a picture. The pictures are small: dots and lines
-;;;; past the picture's size read 0.
+;;;; 15, 16, 24 and 32 bits, each twice; every third blank after a picture. Then 6 of text, each mode twice, that starts
+;;;; in the last cells of a memory of 256 KiB and goes on past its end. The pictures are small: dots and lines past the
+;;;; picture's size read 0.
 
 (in-package :dev.video.vga)
 
@@ -29,11 +30,13 @@
       (when (< a (vga-vsize *v*)) (mem-write 32 (+ +vram+ a) (random-bits) :le))))
   nil)
 
-(defun legacy-state (mode)
-  "MODE 0 to 2: text of 8, 9, 16 dots; 3: 16 colours; 4: 4; 5: 256"
-  (declare (type u32 mode))
+(defun legacy-state (mode at-end)
+  "MODE 0 to 2: text of 8, 9, 16 dots; 3: 16 colours; 4: 4; 5: 256. AT-END 1: the picture starts in the last 40 cells of the first 256 KiB"
+  (declare (type u32 mode at-end))
   (pw #x3C2 #x67)
-  (let ((start (random-of 0 (random-below 64) (random-below #x10000) (- #x10000 (random-below 40))))
+  (let ((start (if (= at-end 1)
+                   (- #x10000 1 (random-below 40))
+                   (random-of 0 (random-below 64) (random-below #x10000) (- #x10000 (random-below 40)))))
         (lo (random-of (random-below 16) 40 (random-below 256)))
         (ch (random-of 15 7 (random-below 16)))
         (lc (random-of #x3FF (random-below 40) (random-below 1024) 0)))
@@ -90,23 +93,23 @@
   nil)
 
 (define-picture-states vga-picture-state
-  :size (200 96) :states 24
+  :size (200 96) :states 30
   :state ((k)
-          (vga-set-vram *v* +vram+ (random-of #x40000 #x80000 #x1000000))
+          (vga-set-vram *v* +vram+ (if (< k 24) (random-of #x40000 #x80000 #x1000000) #x40000))
           (vga-reset *v*)
           (dotimes (i 256) (dac-w i))
           (dotimes (i 16) (ar-w i (random-below 64)))
           (ar-w #x10 (logand (random-bits) #x8C))
           (ar-w #x12 (random-of 15 15 (random-below 16)))
           (ar-w #x14 (random-below 16))
-          (let ((mode (mod k 12)))
+          (let ((mode (if (< k 24) (mod k 12) (mod k 3))))
             (declare (type u32 mode))
             (if (< mode 6)
-                (legacy-state mode)
+                (legacy-state mode (if (< k 24) 0 1))
                 (vbe-state (case mode (6 4) (7 8) (8 15) (9 16) (10 24) (t 32)))))
           (pas)
           ;; blank: the last picture's size, black
-          (when (= (mod k 3) 2)
+          (when (and (< k 24) (= (mod k 3) 2))
             (vga-size *v*)
             (when (= (mod k 2) 0) (cr-w 1 (random-below 20)))
             (vga-port-read *v* #x3DA 1)
