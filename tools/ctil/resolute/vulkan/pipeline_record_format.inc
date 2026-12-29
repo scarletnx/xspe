@@ -629,6 +629,9 @@ static const RecDesc d_features[] = {
 #ifdef VK_EXT_shader_object
 	FEAT(PHYSICAL_DEVICE_SHADER_OBJECT_FEATURES_EXT, VkPhysicalDeviceShaderObjectFeaturesEXT),
 #endif
+#ifdef VK_EXT_mesh_shader
+	FEAT(PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, VkPhysicalDeviceMeshShaderFeaturesEXT),
+#endif
 #ifdef VK_KHR_present_id
 	FEAT(PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR, VkPhysicalDevicePresentIdFeaturesKHR),
 #endif

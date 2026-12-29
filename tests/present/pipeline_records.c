@@ -21,6 +21,7 @@
 /* Stubs for generated-C symbols referenced by present.c (unused in this test). */
 uint8_t *CTIL_N(mem) = NULL;
 uint8_t *CTIL_N(wmem) = NULL;
+uint64_t CTIL_N(wmem_mask) = UINT64_MAX;
 void CTIL_N(trap)(const char *what, const char *where)
 {
 	fprintf(stderr, "trap: %s at %s\n", what, where);
@@ -364,7 +365,11 @@ int main(int argc, char **argv)
 	CHECK(has_file(g_fail_hook.folder, fs_spv));
 
 	/* 4. Standalone replay of the kept failure record succeeds on the live GPU. */
-	CHECK(vk_pipeline_replay(VK_NULL_HANDLE, g_fail_hook.folder, &made, why, sizeof why) == 0);
+	why[0] = '\0';
+	if (vk_pipeline_replay(VK_NULL_HANDLE, g_fail_hook.folder, &made, why, sizeof why) != 0) {
+		fprintf(stderr, "FAIL %s:%d: the kept record can't be replayed: %s\n", __FILE__, __LINE__, why);
+		return 1;
+	}
 	CHECK(made == VK_SUCCESS);
 
 	/* 5. Unrecorded pNext refusal check in replay. */
