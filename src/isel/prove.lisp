@@ -1403,6 +1403,9 @@
            ((eq op 'or) (let ((r 0)) (dolist (a args r) (setq r (aig-or r (blast-bool a env))))))
            ((eq op 'if)
             (aig-mux (blast-bool (first args) env) (blast-bool (second args) env) (blast-bool (third args) env)))
+           ;; a flag of a guest's word made of others (an operation's and its narrowing's, FR beside them): of each;
+           ;; a plan's word is a flag tile's, read as such (FFLAGS-RESIDUAL-FACTS)
+           ((and (member op '(= /=)) (not *prove-host*) (fp-flag-composed x)) (blast-bool (fp-flag-composed x) env))
            ;; invalid flag: exact bit-blasting by operand IEEE classes (zero sampling)
            ((and (member op '(= /=)) (fexact-flag-parts x) (eql (first (fexact-flag-parts x)) 1)
                  (let* ((parts (fexact-flag-parts x)) (fop (second parts))
@@ -2081,26 +2084,6 @@
   (defun float-operands-equal (xs ys)
     (let ((s 1)) (loop for u in xs for v in ys do (setq s (aig-and s (bv-eq u v)))) s))
 
-  (defun float-directed-facts ()
-    "the literal: an operation rounded toward zero gives an infinity only where its exact result is one (an
-     infinite operand, a quotient by zero: a finite result that overflows rounds toward zero to the largest
-     finite value, IEEE 754-2019 7.4), and an exact result is the same in every rounding mode (4.3); so
-     where an application toward zero is an infinity, the applications of the same operation in the other
-     modes on equal operands (swapped ones too, as FLOAT-ACKERMANN) are that infinity. Without it a model
-     gives a sum toward zero an infinity and its two directed sums other values, an inexact infinity"
-    (let ((r 1))
-      (dolist (a *prove-floats* r)
-        (let ((key (first a)))
-          (when (and (eq (car (last key)) :rtz) (member (car key) '(fadd fsub fmul fdiv fsqrt ffma fcvt)))
-            (let* ((w (float-width (second key))) (inf (bv-finf (third a) w)))
-              (dolist (b *prove-floats*)
-                (when (and (not (eq a b)) (equal (butlast key) (butlast (first b)))
-                           (keywordp (car (last (first b)))) (not (eq (car (last (first b))) :rtz)))
-                  (let* ((xs (second a)) (ys (second b)) (same (float-operands-equal xs ys)))
-                    (when (member (car key) '(fadd fmul ffma))
-                      (setq same (aig-or same (float-operands-equal (list* (second xs) (first xs) (cddr xs)) ys))))
-                    (setq r (aig-and r (aig-or (logxor 1 (aig-and same inf)) (bv-eq (third a) (third b))))))))))))))
-
   (defun float-ackermann (&optional (swapped t))
     "the literal: float applications of one operation on equal operands
      (SWAPPED: or swapped ones, for a sum, a product, an equality or a fused
@@ -2256,7 +2239,7 @@
      counterexample is REFUTE's to judge (SIDES and ASSUME-TEST: RUN-ONCE's)"
     ;; the underflow flags' residual spelling, where the plan reads them so (fpflags.lisp)
     (when (fboundp 'fflags-residual-facts) (fflags-residual-facts))
-    (let* ((facts (aig-and assume (aig-and (ackermann) (aig-and (float-directed-facts) (float-facts)))))
+    (let* ((facts (aig-and assume (aig-and (ackermann) (aig-and (fp-bv-mode-axioms *prove-floats*) (float-facts)))))
            (context (aig-and facts (float-ackermann)))
            ;; first with each sum's and product's operands in their order alone, a fact less (its proof is one):
            ;; where both sides keep the order, two orders a pair are what the search loses itself in
@@ -2557,7 +2540,7 @@
                             (r (if abstract
                                    (progn
                                      (when (fboundp 'fflags-residual-facts) (fflags-residual-facts))
-                                     (let* ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (aig-and (float-facts) (aig-and (bv-div-ackermann) (bv-mul-ackermann))))))))
+                                     (let* ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (fp-bv-mode-axioms *prove-floats*) (aig-and (float-facts) (aig-and (bv-div-ackermann) (bv-mul-ackermann))))))))
                                             (goal (aig-and (logxor 1 (bv-eq va vb)) context))
                                             (sat (aig-sat-memo goal *prove-budget*)))
                                        (cond ((eq sat :unsat) (list :proved))
@@ -2571,7 +2554,7 @@
                                           :sides sides))))
                        (if (and (not abstract) (eq (car r) :unknown)
                                 (> (max (length va) (length vb)) 32))
-                           (let ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (float-facts))))))
+                           (let ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (fp-bv-mode-axioms *prove-floats*) (float-facts))))))
                                  (sr nil))
                              (setq sr (prove-slices va vb context 32 sides assume))
                              (if (eq sr :unsat) (miter-result context) sr))

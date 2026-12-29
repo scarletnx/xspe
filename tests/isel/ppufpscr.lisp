@@ -1,0 +1,42 @@
+;;;; ppufpscr.lisp - the PPU's float instructions where the FPSCR is kept (an mle or lle build): each has a plan of its
+;;;; ordinary result (src/core/fmode.lisp, FP-ORDINARY-WRITES) that writes the value and the whole FPSCR as the
+;;;; instruction does, under the enables' seed, and leaves for the interpreter elsewhere.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isel)
+
+(let* ((*print-pretty* nil) (*package* (find-package :isa.ppc)) (isa 'isa.ppc::ppu) (host (isel-host :x86))
+       (*trap-guests* (adjoin isa *trap-guests*)))
+  (labels ((swap (from to tree)
+             (cond ((eq tree from) to)
+                   ((consp tree) (cons (swap from to (car tree)) (swap from to (cdr tree))))
+                   (t tree)))
+           (without (slot v) ; the variant with SLOT left as it was before the instruction
+             (list* (first v) (second v)
+                    (mapcar (lambda (w)
+                              (if (and (eq (caar w) :slot) (eq (second (car w)) slot)) (cons (car w) `(:leaf (:slot ,slot))) w))
+                            (third v))
+                    (cdddr v)))
+           (wrong (name what v changed)
+             ;; a changed plan is not to be proved; and it is to be another one
+             (format t "  ~A: ~A~%" what
+                     (cond ((equal v changed) "FAIL, the plan has nothing to change")
+                           ((eq (first (prove-guest-variant isa host name changed)) :proved) "FAIL, proved")
+                           (t "not proved")))))
+    ;; a single's product, the narrowing alone (which has a plan of every case too: the ordinary one goes before it)
+    ;; and a conversion to an integer: the forms
+    (dolist (name '(isa.ppc::fmuls isa.ppc::frsp isa.ppc::fctiwz))
+      (multiple-value-bind (plans refusals) (guest-plans isa host :names (list name) :narrow-scalar t)
+        (let ((vs (rest (first plans))))
+          (format t "~(~A~): ~D plans~@[, ~A~]~%" name (length vs) (second (first refusals)))
+          (with-isel-host (host)
+            (dolist (v vs)
+              (format t "  when~(~{ ~S~}~): writes~(~{ ~S~}~)~%" (second v) (mapcar #'car (third v))))
+            (when vs
+              (let ((v (first vs)))
+                (wrong name "the FPSCR not written" v (without 'fpscr v))
+                (wrong name "never left for the interpreter" v
+                       (list* (first v) (second v) (remove '(:trap) (third v) :key #'car :test #'equal) (cdddr v)))
+                (when (eq name 'isa.ppc::fmuls)
+                  (flet ((tile (mode) (find-symbol (format nil "VMULSD.XMM.XMM.XMM.~A-SAE" mode) :isa.x86)))
+                    (wrong name "inexact told by one direction" v (swap (tile "RU") (tile "RD") v))))))))))))
