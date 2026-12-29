@@ -250,22 +250,6 @@
 
 (defconstant +ppc-no-bat+ #x100000000)
 
-(defun ppc-bat-lookup (cpu ea base valid-bit)
-  "search four BAT pairs starting at SPR BASE for EA; physical address or +ppc-no-bat+"
-  (declare (type ppu cpu) (type (unsigned-byte 32) ea) (type (unsigned-byte 16) base)
-           (type (unsigned-byte 8) valid-bit))
-  (let ((pa +ppc-no-bat+) (i 0))
-    (declare (type (unsigned-byte 64) pa) (type (unsigned-byte 8) i))
-    (loop
-      (when (or (>= i 4) (/= pa +ppc-no-bat+)) (return pa))
-      (let* ((u (aref (ppu-spr cpu) (+ base (* 2 i))))
-             (l (aref (ppu-spr cpu) (+ base (* 2 i) 1)))
-             (mask (logior (ash (ldb (byte 11 2) u) 17) #x1FFFF)))
-        (when (and (= (ldb (byte 1 valid-bit) u) 1)
-                   (= (logandc2 ea mask) (logandc2 (logand u #xFFFE0000) mask)))
-          (setq pa (logior (logandc2 (logand l #xFFFE0000) mask) (logand ea mask)))))
-      (setq i (+ i 1)))))
-
 ;;; what turns the BATs on and where they are, by FETCH: MSR's bit, the first of four pairs of SPRs (upper, lower), and of
 ;;; the four more that a model with :high-bats has while HID4[SBE] is set
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -285,24 +269,82 @@
   "by FETCH, a value: the COLUMN of its row in *BATS*"
   `(if (= ,fetch 1) ,(nth column (assoc 1 *bats*)) ,(nth column (assoc 0 *bats*))))
 
+(defun ppc-bat-check (cpu ea spr-u valid-bit)
+  "Match EA against one BAT pair at SPR-U / SPR-U+1; physical address or +ppc-no-bat+."
+  (declare (type ppu cpu) (type (unsigned-byte 32) ea) (type (unsigned-byte 16) spr-u)
+           (type (unsigned-byte 8) valid-bit))
+  (let* ((u (aref (ppu-spr cpu) spr-u))
+         (mask (logior (ash (ldb (byte 11 2) u) 17) #x1FFFF)))
+    (declare (type (unsigned-byte 32) u mask))
+    (if (and (= (ldb (byte 1 valid-bit) u) 1)
+             (= (logandc2 ea mask) (logandc2 (logand u #xFFFE0000) mask)))
+        (let ((l (aref (ppu-spr cpu) (+ spr-u 1))))
+          (declare (type (unsigned-byte 32) l))
+          (logior (logandc2 (logand l #xFFFE0000) mask) (logand ea mask)))
+        +ppc-no-bat+)))
+
 (defun ppc-translate (cpu ea fetch)
   "the physical address of EA (FETCH 1: an instruction's, through the IBATs; 0: data, the DBATs),
    EA itself in real mode, or +ppc-no-bat+ when no BAT maps it; checks BATs 4-7 when :high-bats
-   and HID4[SBE] is set"
+   and HID4[SBE] is set. Keeps a self-validating per-segment (EA >> 28) BAT slot hint so
+   repeated accesses hit in one check without stale state on direct SPR or MSR writes."
   (declare (type ppu cpu) (type (unsigned-byte 32) ea) (type (unsigned-byte 1) fetch))
   (let ((msr (ppu-msr cpu)))
-    (if (= (ldb (byte 1 (bat-row fetch 1)) msr) 0)
-        ea
-        (let* ((valid-bit (if (= (ldb (byte 1 +msr-pr+) msr) 1) 0 1))
-               (pa (ppc-bat-lookup cpu ea (bat-row fetch 2) valid-bit)))
-          (with-isa (ppu)
-            (feature-case
-              (:high-bats
-               (if (and (= pa +ppc-no-bat+)
-                        (= (ldb (byte 1 +hid4-sbe+) (aref (ppu-spr cpu) +spr-hid4+)) 1))
-                   (ppc-bat-lookup cpu ea (bat-row fetch 3) valid-bit)
-                   pa))
-              (t pa)))))))
+    (declare (type (unsigned-byte 32) msr))
+    (when (= (ldb (byte 1 (bat-row fetch 1)) msr) 0)
+      (return-from ppc-translate ea))
+    (let* ((valid-bit (if (= (ldb (byte 1 +msr-pr+) msr) 1) 0 1))
+           (seg (ldb (byte 4 28) ea))
+           (hints (if (= fetch 1) (ppu-ibat-hint cpu) (ppu-dbat-hint cpu)))
+           (h (aref hints seg))
+           (sbe (with-isa (ppu)
+                  (feature-case (:high-bats (ldb (byte 1 +hid4-sbe+) (aref (ppu-spr cpu) +spr-hid4+)))
+                                (t 0)))))
+      (declare (type (unsigned-byte 8) valid-bit seg h) (type (unsigned-byte 1) sbe))
+      (when (or (< h 4) (and (< h 8) (= sbe 1)))
+        (let* ((spr-u (if (< h 4)
+                          (+ (bat-row fetch 2) (* 2 h))
+                          (+ (bat-row fetch 3) (* 2 (- h 4)))))
+               (pa (ppc-bat-check cpu ea spr-u valid-bit)))
+          (declare (type (unsigned-byte 16) spr-u) (type (unsigned-byte 64) pa))
+          (when (/= pa +ppc-no-bat+)
+            (return-from ppc-translate pa))))
+      (let ((base (bat-row fetch 2)))
+        (declare (type (unsigned-byte 16) base))
+        (dotimes (i 4)
+          (unless (= i h)
+            (let ((pa (ppc-bat-check cpu ea (+ base (* 2 i)) valid-bit)))
+              (declare (type (unsigned-byte 64) pa))
+              (when (/= pa +ppc-no-bat+)
+                (setf (aref hints seg) (wrap 8 i))
+                (return-from ppc-translate pa))))))
+      (with-isa (ppu)
+        (feature-case
+          (:high-bats
+           (when (= sbe 1)
+             (let ((base (bat-row fetch 3)))
+               (declare (type (unsigned-byte 16) base))
+               (dotimes (i 4)
+                 (let ((idx (wrap 8 (+ i 4))))
+                   (declare (type (unsigned-byte 8) idx))
+                   (unless (= idx h)
+                     (let ((pa (ppc-bat-check cpu ea (+ base (* 2 i)) valid-bit)))
+                       (declare (type (unsigned-byte 64) pa))
+                       (when (/= pa +ppc-no-bat+)
+                         (setf (aref hints seg) idx)
+                         (return-from ppc-translate pa)))))))))
+          (t nil)))
+      +ppc-no-bat+)))
+
+(defun ppc-translate-or-ea (cpu ea fetch)
+  "Translate effective address EA through CPU's BATs (FETCH 1: IBAT, 0: DBAT),
+   returning EA unchanged in real mode or when no BAT maps it."
+  (declare (type ppu cpu) (type (unsigned-byte 32) ea) (type (unsigned-byte 1) fetch))
+  (if (= (ldb (byte 1 (bat-row fetch 1)) (ppu-msr cpu)) 0)
+      ea
+      (let ((pa (ppc-translate cpu ea fetch)))
+        (declare (type (unsigned-byte 64) pa))
+        (if (= pa +ppc-no-bat+) ea (wrap 32 pa)))))
 
 ;;; the supervisor instructions ([PPC32PEM] 8, its instruction set)
 
