@@ -12,6 +12,8 @@
 ;;;;     :x isa.mc6847::x :y isa.mc6847::y :colour isa.mc6847::rgb
 ;;;;     :program (4 k WORD)                       ; a line's program: so many instructions, number K the form WORD
 ;;;;     :idle 0                                   ; the word that does nothing: where a line's program has it, it is over
+;;;;     :sprites ((:ground WORD :from WORD :to WORD ...) ...) ; which of its words draw one sprite each, and those sprites as
+;;;;                                                ; rectangles: DEFINE-LAYER-ROWS says it, for PRESENT:DEFINE-PIXEL-PICTURE
 ;;;;     :values ((isa.mc6847::base FORM) ...)     ; a line's registers; one of a file of several is (file number)
 ;;;;     :memories ((isa.mc6847::memory 65536 i FORM :page 512 :marks ARRAY :seen (p FORM))
 ;;;;                (isa.mc6847::palette 16 i FORM)))
@@ -148,7 +150,7 @@
           (when (>= ,count ,lines) (setq ,count 0 ,address (wrap 16 (+ ,address ,bytes))))
           nil))
 
-(defmacro define-picture-rows (name &key isa step state size now x y colour program idle values memories)
+(defmacro define-picture-rows (name &key isa step state size now x y colour program idle sprites values memories)
   (let* ((desc (find-isa isa)) (key (isa-state desc)) (wtype (if (> (core::isa-word-bits desc) 32) 'u64 'u32))
          (w (eval (first size))) (h (eval (second size))) (nw (first program))
          (mems (loop for m in memories for i from 0 collect (append (rows-memory name key h m) (list :number i))))
@@ -177,7 +179,7 @@
                                                                                              :bands (of m "bands")))
                                                                   m))
                                  :stride ,stride :rows ,*rows* :draw ,*draw* :first ,*first* :draws ,*draws* :program ,*words* :next ,*next* :partly ,*partly*
-                                 :pixel ,(sym "~A-pixel"))
+                                 :pixel ,(sym "~A-pixel") :sprites ,sprites)
                          (remove ',name *picture-rows* :key #'first))))
            (declaim (type (simple-array u32 (,(* h (max stride 1)))) ,*rows*) (type (simple-array u32 (,h)) ,*draw*)
                     (type (simple-array u32 (,(+ h 1))) ,*first*) (type (simple-array ,wtype (,(* h nw))) ,*words*)

@@ -11,6 +11,8 @@
 ;;;;   an element of the chunk  a texel. The upload chunk is one texture in rows, seen in three ways: a texel for a word of 32
 ;;;;                            bits, of 16 or of 8, whose channels are its bytes
 ;;;;
+;;;;   a pixel apart            a texel of a picture that the same card drew before, at the pixel's own place (PIXEL-APART)
+;;;;
 ;;;; Each whole number is held in a float that is it exactly (src/core/grvwhole.lisp), from the greatest that each leaf
 ;;;; is: the width that the machine's own description gives (DEFREGS), through pixelpicture.lisp. Nothing is rounded: a
 ;;;; number that no float holds refuses the program, by its reason (SXF-SAY-WHY); a word of more bits than that is there in
@@ -36,6 +38,10 @@
 (defconstant +sxf-r-full+ 6 "the graph is full")
 (defconstant +sxf-r-leaves+ 7 "it reads more words and texels than there is room for")
 
+(declaim (type u32 *sxf-apart-w* *sxf-apart-h* *sxf-aparts*))
+(defparameter *sxf-apart-w* 0 "the picture apart as a texture, unit 3: its width and its height, powers of two")
+(defparameter *sxf-apart-h* 0)
+(defparameter *sxf-aparts* 0 "the texels of it that the last program reads")
 (declaim (type u32 *sxf-why* *sxf-why-kind* *sxf-why-value* *sxf-row-bytes* *sxf-rows* *sxf-nconstants* *sxf-ncode* *sxf-samples*)
          (type (simple-array u32 (12)) *sxf-channel*) (type (simple-array u32 (4)) *sxf-byte*)
          (type (simple-array u32 (257)) *sxf-code-at*) (type (simple-array u32 (4096)) *sxf-code*))
@@ -152,6 +158,21 @@
 
 ;;; ---- the leaves in floats
 
+(defun sxf-texel-bytes (unit view column row)
+  "the texel of the texture UNIT at COLUMN and ROW, from 0 to 1 each, an element of 32 >> VIEW bits: its bytes into *SXF-BYTE*"
+  (declare (type u32 unit view column row))
+  (let ((texel 0))
+    (declare (type u32 texel))
+    (isel::grv-stage 0 column) (isel::grv-stage 1 row) (isel::grv-stage 2 (sxf-f 0.0)) (isel::grv-stage 3 (sxf-f 1.0))
+    (setq texel (isel::grv-sample unit (gfx-code shade-dim dim-2d) (gfx-code shade-lod implicit) 0 4))
+    (incf *sxf-samples*)
+    ;; a byte is a texel's number over 255
+    (dotimes (b (ash 4 (- view)))
+      (setf (aref *sxf-byte* b)
+            (sxg-node "ffloor" (sxg-node "fadd" (sxg-node "fmul" (isel::grv-out texel (aref *sxf-channel* (+ (* 4 view) b)) isel::+grv-u32+) (sxf-f 255.0))
+                                         (sxf-f 0.5)))))
+    nil))
+
 (defun sxf-texel (view at less)
   "the texel of the chunk's texture seen in the way VIEW (elements of 32 >> VIEW bits) that is element AT, a float's number,
    less LESS: its bytes into *SXF-BYTE*"
@@ -160,18 +181,9 @@
          ;; the middle of the texel in rows, which 23 bits and the half are: exact, as are its fraction and its floor
          (where (sxg-node "fmul" (sxg-node "fadd" at (sxf-f (- 0.5 (float less 1.0)))) (sxf-f (/ 1.0 (float wide 1.0)))))
          (column (sxg-node "ffract" where))
-         (row (sxg-node "fmul" (sxg-node "fadd" (sxg-node "fsub" where column) (sxf-f 0.5)) (sxf-f (/ 1.0 (float *sxf-rows* 1.0)))))
-         (texel 0))
-    (declare (type u32 wide where column row texel))
-    (isel::grv-stage 0 column) (isel::grv-stage 1 row) (isel::grv-stage 2 (sxf-f 0.0)) (isel::grv-stage 3 (sxf-f 1.0))
-    (setq texel (isel::grv-sample view (gfx-code shade-dim dim-2d) (gfx-code shade-lod implicit) 0 4))
-    (incf *sxf-samples*)
-    ;; a byte is a texel's number over 255
-    (dotimes (b (ash 4 (- view)))
-      (setf (aref *sxf-byte* b)
-            (sxg-node "ffloor" (sxg-node "fadd" (sxg-node "fmul" (isel::grv-out texel (aref *sxf-channel* (+ (* 4 view) b)) isel::+grv-u32+) (sxf-f 255.0))
-                                         (sxf-f 0.5)))))
-    nil))
+         (row (sxg-node "fmul" (sxg-node "fadd" (sxg-node "fsub" where column) (sxf-f 0.5)) (sxf-f (/ 1.0 (float *sxf-rows* 1.0))))))
+    (declare (type u32 wide where column row))
+    (sxf-texel-bytes view view column row)))
 
 (defun sxf-bytes (from count)
   "the number of COUNT bytes of the texel from the byte FROM on, three at most"
@@ -213,11 +225,12 @@
     y))
 
 (defun sxf-element (i)
-  "the number of the element that the leaf I is, a float: with the half of a texel it still has to be exact"
+  "the number of the element that the leaf I is, a float: with the half of a texel it still has to be exact. The bound of a sum
+   can say more than the chunk has; the element is in the chunk"
   (declare (type u32 i))
   (let* ((at (aref *sxf-at* i)) (y (sxf-number at)))
     (declare (type u32 at y))
-    (when (and (= *sxf-why* 0) (> core::*gw-h* (ash +sxf-limit+ -1))) (sxf-refuse +sxf-r-number+ (aref isel::*grv-kind* at) core::+grv-whole-r-range+))
+    (when (and (= *sxf-why* 0) (> (min core::*gw-h* (the s64 (ash *sx-chunk-words* (aref *sxf-of* i)))) (ash +sxf-limit+ -1))) (sxf-refuse +sxf-r-number+ (aref isel::*grv-kind* at) core::+grv-whole-r-range+))
     y))
 
 (defun sxf-mark (n)
@@ -226,12 +239,15 @@
   (dotimes (x n) (setf (aref *sxf-live* x) 0 (aref *sxf-even* x) 0 (aref *sxf-leaf-of* x) 0))
   (dotimes (i *sxf-n*) (setf (aref *sxf-leaf-of* (aref *sxf-raw* i)) (+ i 1) (aref *sxf-leaf-of* (aref *sxf-node* i)) (+ i 1)))
   (dotimes (i 3) (setf (aref *sxf-live* (aref *sxf-pixel* (+ i 2))) 1))
+  (unless (= *sxf-where* +sxf-none+) (setf (aref *sxf-live* *sxf-where*) 1))
   (loop for x of-type s32 from (- (the s32 n) 1) downto 0 do
     (when (= (aref *sxf-live* x) 1)
       (let ((leaf (aref *sxf-leaf-of* x)))
         (declare (type u32 leaf))
         (cond ((= leaf 0) (dotimes (a (aref isel::*grv-nargs* x)) (setf (aref *sxf-live* (sxf-arg x a)) 1)))
-              ((= (aref *sxf-what* (- leaf 1)) +sxf-element+) (setf (aref *sxf-live* (aref *sxf-at* (- leaf 1))) 1))))))
+              ((= (aref *sxf-what* (- leaf 1)) +sxf-element+) (setf (aref *sxf-live* (aref *sxf-at* (- leaf 1))) 1))
+              ((= (aref *sxf-what* (- leaf 1)) +sxf-apart+)
+               (setf (aref *sxf-live* (aref *sxf-at* (- leaf 1))) 1 (aref *sxf-live* (aref *sxf-less* (- leaf 1))) 1))))))
   nil)
 
 (defun sxf-constants (n)
@@ -263,11 +279,12 @@
           (cond ((/= leaf 0) (when (= (aref *sxf-what* (- leaf 1)) +sxf-element+) (wanted (aref *sxf-at* (- leaf 1)))))
                 ((= (aref *sxf-even* x) 3) nil)
                 ((not (sxf-even-p x)) (dotimes (a (aref isel::*grv-nargs* x)) (wanted (sxf-arg x a))))))))
-    (dotimes (i 3) (wanted (aref *sxf-pixel* (+ i 2)))))
+    (dotimes (i 3) (wanted (aref *sxf-pixel* (+ i 2))))
+    (unless (= *sxf-where* +sxf-none+) (wanted *sxf-where*)))
   nil)
 
 (defun sxf-fragment ()
-  (setq *sxf-why* 0 *sxf-why-kind* 0 *sxf-why-value* 0 *sxf-nconstants* 0 *sxf-ncode* 0 *sxf-samples* 0)
+  (setq *sxf-why* 0 *sxf-why-kind* 0 *sxf-why-value* 0 *sxf-nconstants* 0 *sxf-ncode* 0 *sxf-samples* 0 *sxf-aparts* 0)
   (when (= *sx-wrote-mem* 1) (return-from sxf-fragment (sxf-refuse +sxf-r-memory+ 0 0)))
   (when (= *sxf-over* 1) (return-from sxf-fragment (sxf-refuse +sxf-r-leaves+ 0 +sxf-leaves+)))
   (when (/= *sxf-pixels* 1) (return-from sxf-fragment (sxf-refuse +sxf-r-pixels+ 0 *sxf-pixels*)))
@@ -293,12 +310,19 @@
                    (when (/= raw x) (sxf-given raw y 0 (the s32 (aref *sxf-top* i))))))
                 ((= what +sxf-element+)
                  (sxf-texel (aref *sxf-of* i) (sxf-element i) (aref *sxf-less* i))
-                 (sxf-element-given i (aref *sxf-of* i)))))))
+                 (sxf-element-given i (aref *sxf-of* i)))
+                ((= what +sxf-apart+)
+                 (let ((column (sxf-number (aref *sxf-less* i))) (row (sxf-number (aref *sxf-at* i))))
+                   (declare (type u32 column row))
+                   (incf *sxf-aparts*)
+                   (sxf-texel-bytes 3 0 (sxg-node "fmul" (sxg-node "fadd" column (sxf-f 0.5)) (sxf-f (/ 1.0 (float *sxf-apart-w* 1.0))))
+                                    (sxg-node "fmul" (sxg-node "fadd" row (sxf-f 0.5)) (sxf-f (/ 1.0 (float *sxf-apart-h* 1.0)))))
+                   (sxf-element-given i 0)))))))
     (when (/= *sxf-why* 0) (return-from sxf-fragment 0))
     (setq state (sxg-node "state0" :imm 0))
     (dotimes (c 3)
       (setq state (sxg-node "output" state (sxg-node "fmul" (sxf-number (aref *sxf-pixel* (+ c 2))) (sxf-f (/ 1.0 255.0))) :imm c)))
-    (setq state (sxg-node "output" state (sxf-f 1.0) :imm 3))
+    (setq state (sxg-node "output" state (if (= *sxf-where* +sxf-none+) (sxf-f 1.0) (sxf-number *sxf-where*)) :imm 3))
     (when (/= *sxf-why* 0) (return-from sxf-fragment 0))
     (when (/= isel::*grv-full* 0) (return-from sxf-fragment (sxf-refuse +sxf-r-full+ 0 n)))
     (isel::grv-root state)
