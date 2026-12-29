@@ -221,8 +221,10 @@
 (defun vkr-emit-pre-barrier (next-pass)
   "PR 10: emit exact Vulkan pipeline barrier derived from (bufplan-barrier (:vk-pages *vkr-last-pass* NEXT-PASS))
    combined with Vulkan's per-stage memory-visibility masks (*vkr-dirty-compute*, *vkr-dirty-transfer*) and
-   pending WAR reader mask (*vkr-readers*), then record NEXT-PASS's stage effects"
+   pending WAR reader mask (*vkr-readers*), then record NEXT-PASS's stage effects. A draw's pass still open ends
+   first: no dispatch and no such barrier may be recorded inside one"
   (declare (type u8 next-pass))
+  (when (= (pr-pass-open *present*) 1) (present-end-pass *present*))
   (let* ((prev *vkr-last-pass*)
          (dst (vkr-pass-stage next-pass))
          (writer (if (or (= next-pass 1) (= next-pass 2)) 1 0))

@@ -14,8 +14,5 @@
   (if (and (= (present:pr-open present:*present*) 1) (present:pixel-raster-open))
       (progn
         (tdc-prepare d)
-        (if (= (tdc-rows-latch d *mc*) 1)
-            ;; the GPU's draws (gpudraw.lisp) leave their pass open, and no dispatch may be recorded inside one
-            (progn (present:present-end-pass present:*present*) (bpmp-panel))
-            0))
+        (if (= (tdc-rows-latch d *mc*) 1) (bpmp-panel) 0))
       0))
