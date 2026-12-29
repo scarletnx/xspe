@@ -7,9 +7,11 @@
  * (system software 4.92, 2026-12-22). Without that a kit would end at its first block, by LV2's hand: LV2 says of a page
  * whether it may be written, so a kit asks at its start (lv2_code_kept) and interprets where it may not.
  *
- * Code is written where it runs. After each write it is made visible: dcbst on its lines, sync, icbi on its lines, sync,
- * isync, the last for this thread alone: the one that runs blocks here (CTIL_ONE_THREAD). A link between blocks changes
- * data only. The PC's cache, whose rules these functions keep, is unix.c's.
+ * Code is written where it runs. After each write it is made visible: dcbst on its lines, sync, icbi on its lines
+ * (broadcast to every PPU hardware thread), sync, isync (for the writing thread). When host threads are on, concode.h
+ * advances code_epoch with release after each commit/reset so any other PPU hardware thread entering host_code_run*
+ * issues isync (CON_CODE_ISYNC) before fetching newly written instructions. A link between blocks changes data only.
+ * The PC's cache, whose rules these functions keep, is unix.c's.
  */
 #include "chainrec.h"
 #include "lv2.h"
@@ -81,33 +83,40 @@ static void *lv2_code_links_alloc(uint32_t bytes)
 #define CON_CODE_LINKS_ALLOC(bytes) lv2_code_links_alloc(bytes)
 
 #ifndef CTIL_ONE_THREAD
-static uint64_t code_owner;
-static void lv2_code_owner(void)
-{
-	uint64_t me, zero = 0;
-	__asm__ __volatile__("mr %0, 13" : "=r"(me));
-	if (!__atomic_compare_exchange_n(&code_owner, &zero, me, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED) && zero != me)
-		CTIL_N(trap)("a second host thread runs recompiled code, which the LV2 code cache does not keep apart yet (--deterministic or --interp)",
-			     "lv2_code_owner");
-}
-#define CON_CODE_OWN() lv2_code_owner()
+static uint32_t rec_spin, link_spin, counts_spin;
 
-static uint32_t counts_spin;
-static void lv2_counts_lock(void)
+static int lv2_spin_trylock(uint32_t *s)
 {
-	for (;;) {
-		uint32_t zero = 0;
-		if (__atomic_compare_exchange_n(&counts_spin, &zero, 1u, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
-			return;
+	uint32_t zero = 0;
+	return __atomic_compare_exchange_n(s, &zero, 1u, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
+}
+
+static void lv2_spin_lock(uint32_t *s)
+{
+	while (!lv2_spin_trylock(s))
 		LV2_SC(sys_timer_usleep, 50u);
-	}
 }
-static void lv2_counts_unlock(void)
+
+static void lv2_spin_unlock(uint32_t *s)
 {
-	__atomic_store_n(&counts_spin, 0u, __ATOMIC_RELEASE);
+	__atomic_store_n(s, 0u, __ATOMIC_RELEASE);
 }
-#define CON_COUNTS_LOCK() lv2_counts_lock()
-#define CON_COUNTS_UNLOCK() lv2_counts_unlock()
+
+static uint8_t lv2_rec_lock(void)
+{
+	if (lv2_spin_trylock(&rec_spin))
+		return 0;
+	lv2_spin_lock(&rec_spin);
+	return 1;
+}
+
+#define CON_REC_LOCK() lv2_rec_lock()
+#define CON_REC_UNLOCK() lv2_spin_unlock(&rec_spin)
+#define CON_LINK_LOCK() lv2_spin_lock(&link_spin)
+#define CON_LINK_UNLOCK() lv2_spin_unlock(&link_spin)
+#define CON_COUNTS_LOCK() lv2_spin_lock(&counts_spin)
+#define CON_COUNTS_UNLOCK() lv2_spin_unlock(&counts_spin)
+#define CON_CODE_ISYNC() __asm__ __volatile__("isync" : : : "memory")
 #endif
 
 #include "concode.h"
@@ -118,8 +127,9 @@ uint32_t lv2_code_blocks_bytes(void) { return CON_CODE_BYTES; }
  * and GUEST_PC if present in links[]), or 0 if not in the bounded block directory. */
 uint32_t lv2_code_prof_lookup(uint32_t off, uint32_t *blk_at, uint32_t *blk_len, uint64_t *guest_pc)
 {
-	uint32_t lo = 0, hi = con_prof_blocks_n, c;
+	uint32_t lo = 0, hi = __atomic_load_n(&con_prof_blocks_n, __ATOMIC_ACQUIRE), c;
 	uint64_t entry_addr;
+	struct code_link *t;
 	if (off >= CON_CODE_BYTES)
 		return 2u;
 	while (lo < hi) {
@@ -135,10 +145,11 @@ uint32_t lv2_code_prof_lookup(uint32_t off, uint32_t *blk_at, uint32_t *blk_len,
 			*blk_len = len;
 			*guest_pc = 0;
 			entry_addr = (uint64_t)(uintptr_t)(lv2_codecache + at);
-			if (links) {
+			t = con_links_now();
+			if (t) {
 				for (c = 0; c < CON_CODE_LINKS; c++) {
-					if (links[c].entry == entry_addr) {
-						*guest_pc = links[c].pc;
+					if (__atomic_load_n(&t[c].entry, __ATOMIC_ACQUIRE) == entry_addr) {
+						*guest_pc = t[c].pc;
 						break;
 					}
 				}

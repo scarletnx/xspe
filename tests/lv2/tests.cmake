@@ -28,6 +28,18 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
         -P ${CMAKE_CURRENT_LIST_DIR}/count.cmake)
 endif()
 
+# lv2_concode_mt: multi-threaded console code cache (concode.h) on this host: two threads committing, linking, running, resetting
+if(UNIX)
+    find_package(Threads REQUIRED)
+    add_executable(lv2_concode_mt ${CMAKE_CURRENT_LIST_DIR}/concode_mt.c)
+    target_include_directories(lv2_concode_mt PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/console
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
+    target_link_libraries(lv2_concode_mt PRIVATE Threads::Threads)
+    add_test(NAME lv2_concode_mt COMMAND lv2_concode_mt)
+endif()
+
 # lv2_prof: bounded LV2 sampling profiler histograms, closed sums, codecache regions, and PPC64 backchain walk, on this host
 add_executable(lv2_prof ${CMAKE_CURRENT_LIST_DIR}/prof.c)
 target_include_directories(lv2_prof PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
@@ -66,7 +78,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # an mle kit runs the firmware's own liblv2
         xspe_test_input(XSPE_TEST_PS3_FLASH PATH "a PS3's dev_flash folder, of the user's own firmware" lv2_first
             lv2_memory lv2_clock lv2_math lv2_threads lv2_sched_pingpong lv2_files lv2_args lv2_args_kept lv2_trap lv2_pads lv2_pads_lisp lv2_port lv2_sound lv2_blocks
-            lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_rsxio lv2_rsxexit lv2_rsxexit_fatal
+            lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_code_mt lv2_rsxio lv2_rsxexit lv2_rsxexit_fatal
             lv2_spuexit lv2_spuexit_fatal
             lv2_watchdog lv2_watchdog_fire lv2_still_spin lv2_still_wait lv2_still_spu lv2_still_beater lv2_still_last lv2_still_slow lv2_still_off
             lv2_still_refused lv2_show lv2_draw lv2_whole lv2_texture lv2_screen lv2_path)
@@ -92,7 +104,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         set(lv2_core_args ${lv2_ctil} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
             -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH})
         foreach(t memory clock math round threads sched_pingpong files args args_kept trap pads port sound blocks ahead rename rename_cut fault fault_turns
-                newcode code rsxio rsxexit rsxexit_fatal spuexit spuexit_fatal watchdog watchdog_fire)
+                newcode code code_mt rsxio rsxexit rsxexit_fatal spuexit spuexit_fatal watchdog watchdog_fire)
             set(name ${t})
             set(want "${t}: PASS")
             set(status 0)
@@ -140,6 +152,9 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 set(more -DHOST=5)
             elseif(t STREQUAL "code")
                 set(more -DMORE=lv2/codelv2.c)
+            elseif(t STREQUAL "code_mt")
+                set(defs -UCTIL_ONE_THREAD)
+                set(more -DMORE=lv2/codelv2.c -DHOST=2)
             elseif(t STREQUAL "rsxio")
                 set(defs -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window)
                 set(more -DMORE=window/lv2rsx.c)
