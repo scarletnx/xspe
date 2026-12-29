@@ -1,0 +1,11 @@
+ok disabled unknown format ignored
+rsx: texture unit 0 uses unknown format 8D (raw AD); disabled (said once)
+ok enabled unknown #xAD recorded, counted, disabled
+ok repeated unknown #x8D increments count without re-logging
+rsx: texture unit 1 uses unknown format 05 (raw 05); disabled (said once)
+ok enabled unknown bit7=0 (#x05) counted and masked
+ok vertex texture #x9B recorded in rsx-texture-formats
+rsx: texture unit 18 uses unknown format 96 (raw 96); disabled (said once)
+ok vertex texture unknown #x96 recorded and counted
+ok rsx-reset clears unknown counters and mask
+[exit 0]

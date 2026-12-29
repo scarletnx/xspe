@@ -167,7 +167,9 @@
   (draws 0 :type u32)
   (clears 0 :type u32)
   (first-draw 0 :type u32)              ; the frame (flips + 1) of the first draw, 0 none
-  (texture-formats 0 :type u32)         ; bit F - #x80: a fragment texture unit was on with format F (its LN, UN aside)
+  (texture-formats 0 :type u32)         ; bit F - #x80: a fragment or vertex texture unit was on with format F (its LN, UN aside)
+  (unknown-texture-formats 0 :type u32) ; enabled texture unit derives whose format code has no description
+  (unknown-texture-mask 0 :type u64)    ; distinct unknown (logand f #x9F) codes seen: bit (raw[0..4] | (raw[7] << 5))
   (first-content 0 :type u32)           ; the first flip (1 the first) showing more than one colour, 0 none
   (cpu-frames 0 :type u32)              ; flips showing bytes changed since that buffer's last flip, no RSX write into it
   (display-hash (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -328,7 +330,7 @@
            (rsx-display-count rsx) 0 (rsx-flips rsx) 0 (rsx-flip-buffer rsx) 0 (rsx-shown-buffer rsx) 0 (rsx-flip-status rsx) 0
            (rsx-flip-handlers rsx) 0 (rsx-flip-sync rsx) 0 (rsx-flip-wait rsx) 0 (rsx-flip-latch rsx) 0 (rsx-user-head rsx) 0 (rsx-user-count rsx) 0 (rsx-transfers rsx) 0
            (rsx-blits rsx) 0 (rsx-draws rsx) 0 (rsx-clears rsx) 0 (rsx-first-draw rsx) 0 (rsx-first-content rsx) 0
-           (rsx-texture-formats rsx) 0
+           (rsx-texture-formats rsx) 0 (rsx-unknown-texture-formats rsx) 0 (rsx-unknown-texture-mask rsx) 0
            (rsx-cpu-frames rsx) 0 (rsx-display-shown rsx) 0 (rsx-display-hashed rsx) 0
            (rsx-sync-addr rsx) 0 (rsx-sync-stride rsx) 0 (rsx-sync-row rsx) 0 (rsx-sync-rows rsx) 0
            (rsx-report-zpass rsx) 0 (rsx-report-zcull rsx) 0

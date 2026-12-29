@@ -17,7 +17,7 @@
     #:rsx #:make-rsx #:rsx-gfx #:rsx-program #:rsx-program-uploads #:rsx-regs #:rsx-io-base #:rsx-io-size #:rsx-local-base #:rsx-control
     #:rsx-label-base #:rsx-driver-info #:rsx-device-base #:rsx-display-label #:rsx-display-waits #:*rsx-lost-object* #:*rsx-lost-offset* #:rsx-status #:rsx-commands #:rsx-runs #:rsx-flips #:rsx-flip-buffer #:rsx-shown-buffer
     #:rsx-immediate #:rsx-immediate-count #:rsx-element-base #:rsx-elements-max
-    #:rsx-transfers #:rsx-blits #:rsx-draws #:rsx-clears #:rsx-first-draw #:rsx-texture-formats #:rsx-first-content #:rsx-cpu-frames #:rsx-picture-hash #:rsx-display-hash #:rsx-display-hashed #:rsx-display-wrote #:rsx-call-return #:rsx-address #:rsx-io #:rsx-ea-to-io #:rsx-address-space
+    #:rsx-transfers #:rsx-blits #:rsx-draws #:rsx-clears #:rsx-first-draw #:rsx-texture-formats #:rsx-unknown-texture-formats #:rsx-unknown-texture-mask #:rsx-first-content #:rsx-cpu-frames #:rsx-picture-hash #:rsx-display-hash #:rsx-display-hashed #:rsx-display-wrote #:rsx-call-return #:rsx-address #:rsx-io #:rsx-ea-to-io #:rsx-address-space
     #:rsx-constants #:rsx-program-words #:rsx-constant-words #:rsx-const-gen
     #:rsx-prog-serial #:rsx-const-serial #:rsx-state-loaded
     #:rsx-vp-cache #:make-rsx-vp-cache #:rvpx-serial #:rvpx-start #:rvpx-limit #:rvpx-hash #:rvpx-units #:rvpx-misses

@@ -36,5 +36,7 @@ xspe_eval_test(rsx_stream ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/s
 xspe_eval_test(rsx_texmips ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/texmips.lisp)
 # RSX texture modifier masking (float/depth/16-bit) and bit-width / signed-remap lanes
 xspe_eval_test(rsx_texmod ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/texmod.lisp)
+# RSX unknown enabled texture format tracking/logging and vertex texture format recording
+xspe_eval_test(rsx_texunk ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/texunk.lisp)
 # declarative RSX method effects (state, memory, caches, queue) and derived draw/invalidation/initial-state order
 xspe_eval_test(rsx_effects ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/effects.lisp)
