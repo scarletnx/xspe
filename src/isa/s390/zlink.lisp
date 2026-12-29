@@ -691,7 +691,7 @@
 ;; whether it tests the secondary-space control is left to the CPU: it does
 (defs390 sacf (:since :esa390) (:doc "Set Address Space Control Fast") (set-address-space))
 
-(defs390 tar (:since :esa390) (:doc "Test Access: CC 0 ALET 0, 1 the dispatchable unit's list, 2 the primary space's, 3 refused")
+(defs390 tar (:since :esa390) (:doc "Test Access: CC 0 ALET 0, 1 the dispatchable unit's list, 2 the primary space's, 3 not allowed")
   (let ((alet (aref (s390-ar cpu) r1)))
     (cond ((= alet 0) (set-cc 0))
           ((= alet 1) (set-cc 3))

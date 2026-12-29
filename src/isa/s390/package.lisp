@@ -15,6 +15,11 @@
    #:s370-absolute #:s370-real-read #:s370-real-write #:s370-ec-p #:s370-psw-key #:s370-set-psw
    #:s370-psw-valid-p #:s370-psw-image #:s370-program-interrupt #:s370-interrupts #:s370-io-mask
    #:s370-ext-code #:s370-wait-p
+   ;; the interruptions of S/370-XA, ESA/390 and z/Architecture and what they store; the channel subsystem
+   #:z-program-interrupt #:z-interrupts #:z-external-interrupt #:z-restart #:z-real-read #:z-real-write
+   #:s390-dxc #:s390-teid #:s390-eaid #:s390-oaid #:s390-iosid #:s390-ioparm #:s390-ioid
+   #:s390-css-start #:s390-css-test #:s390-css-store #:s390-css-modify #:s390-css-signal #:s390-css-pending
+   #:s390-css-reset-path #:s390-css-monitor #:s390-css-limit #:s390-css-path-status #:s390-css-report
    #:+key-f+ #:+key-r+ #:+key-c+
    #:+exc-none+ #:+exc-operation+ #:+exc-privileged+ #:+exc-execute+
    #:+exc-protection+ #:+exc-addressing+ #:+exc-specification+ #:+exc-data+

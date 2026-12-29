@@ -39,6 +39,8 @@
 ;;;;           of the last DAT, ART or protection exception ([ZPOP] 3-77 to 3-80)
 ;;;;   todpr   the TOD programmable register; toded the TOD epoch difference that PTFF sets (0 after a reset);
 ;;;;           pgmpar the program parameter of LOAD PROGRAM PARAMETER
+;;;;   oaid    MOVE PAGE's operand-access identification, stored at real 162 with a translation exception
+;;;;   iosid, ioparm, ioid: the interruption code of the I/O request that S390-CSS-PENDING took (css.lisp)
 ;;;;   fev     the data-exception code of the IEEE trap that the instruction under way has found, 0 none (bfp.lisp)
 
 (in-package :isa.s390)
@@ -90,7 +92,11 @@
   (eaid 0 :type (unsigned-byte 8))
   (todpr 0 :type (unsigned-byte 32))
   (toded 0 :type (unsigned-byte 64))
-  (pgmpar 0 :type (unsigned-byte 64)))
+  (pgmpar 0 :type (unsigned-byte 64))
+  (oaid 0 :type (unsigned-byte 8))
+  (iosid 0 :type (unsigned-byte 32))
+  (ioparm 0 :type (unsigned-byte 32))
+  (ioid 0 :type (unsigned-byte 32)))
 
 ;;; Program interruption codes (Principles of Operation, ch. 6) and control codes
 (defconstant +exc-none+ 0)
