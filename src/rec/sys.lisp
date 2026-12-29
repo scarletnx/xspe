@@ -68,6 +68,7 @@
                 ,@(when gen-table
                     `((type (simple-array u32 (,n)) *rec-sys-gen*)
                       (type (simple-array u32 (,pages)) *rec-sys-page-gen*)
+                      (type (simple-array u8 (,pages)) *rec-sys-code-pg*)
                       (type u32 *rec-sys-all-gen* *rec-sys-link-gen*)))
                 ,@(when verify-words
                     `((type (simple-array u64 (,n)) *rec-sys-words-at*)
@@ -88,6 +89,7 @@
        ,@(when gen-table
            `((defparameter *rec-sys-gen* (make-array ,n :element-type 'u32 :initial-element 0))
              (defparameter *rec-sys-page-gen* (make-array ,pages :element-type 'u32 :initial-element 0))
+             (defparameter *rec-sys-code-pg* (make-array ,pages :element-type 'u8 :initial-element 0))
              (defparameter *rec-sys-all-gen* 0)
              (defparameter *rec-sys-link-gen* 1)))
        ,@(when verify-words
@@ -111,6 +113,8 @@
          "clear per-page block lists and pending link cells whenever rec-reset runs"
          ,@(when dirty-pages
              `((dotimes (i ,pages) (setf (aref *rec-sys-pg-head* i) 0))))
+         ,@(when gen-table
+             `((dotimes (i ,pages) (setf (aref *rec-sys-code-pg* i) 0))))
          ,@(when smp
              `((dotimes (k ,threads) (setf (aref *rec-sys-pend-cell* k) +code-full+))
                (setq *rec-sys-stale-n* 0)))
@@ -123,15 +127,18 @@
                (declare (type u64 pa))
                (wrap 32 (+ (aref *rec-sys-page-gen* (logand (ash pa -12) ,page-mask)) *rec-sys-all-gen*)))
              (defun rec-sys-page-gone (pa)
-               "bump the generation of the 4 KiB page of physical address PA"
+               "bump the generation of the 4 KiB page of physical address PA; bump link-gen only if it held code"
                (declare (type u64 pa))
                (let ((i (logand (ash pa -12) ,page-mask)))
                  (declare (type u32 i))
-                 (setf (aref *rec-sys-page-gen* i) (wrap 32 (+ (aref *rec-sys-page-gen* i) 1))
-                       *rec-sys-link-gen* (wrap 32 (+ *rec-sys-link-gen* 1))))
+                 (setf (aref *rec-sys-page-gen* i) (wrap 32 (+ (aref *rec-sys-page-gen* i) 1)))
+                 (when (/= (aref *rec-sys-code-pg* i) 0)
+                   (setf (aref *rec-sys-code-pg* i) 0
+                         *rec-sys-link-gen* (wrap 32 (+ *rec-sys-link-gen* 1)))))
                nil)
              (defun rec-sys-all-gone ()
                "bump the global generation so every page is re-verified"
+               (dotimes (i ,pages) (setf (aref *rec-sys-code-pg* i) 0))
                (setq *rec-sys-all-gen* (wrap 32 (+ *rec-sys-all-gen* 1))
                      *rec-sys-link-gen* (wrap 32 (+ *rec-sys-link-gen* 1)))
                nil)))
@@ -340,8 +347,9 @@
                           ,@(when gen-table
                               `((or (= (aref *rec-sys-gen* slot) gen)
                                     ,@(when verify-words
-                                        '((when (= (rec-sys-same-words-p slot pc pa) 1)
-                                            (setf (aref *rec-sys-gen* slot) gen)
+                                        `((when (= (rec-sys-same-words-p slot pc pa) 1)
+                                            (setf (aref *rec-sys-gen* slot) gen
+                                                  (aref *rec-sys-code-pg* (logand (ash pa -12) ,page-mask)) 1)
                                             (setq *rec-sys-kept* (+ *rec-sys-kept* 1))
                                             t)))))))
                      slot
@@ -355,7 +363,8 @@
                          (declare (type u32 s))
                          (setf (aref *rec-sys-pc* s) pc
                                (aref *rec-sys-pa* s) pa
-                               ,@(when gen-table `((aref *rec-sys-gen* s) gen)))
+                               ,@(when gen-table `((aref *rec-sys-gen* s) gen
+                                                   (aref *rec-sys-code-pg* (logand (ash pa -12) ,page-mask)) 1)))
                          ,@(when verify-words '((rec-sys-keep-words s pc pa)))
                          s)))))))))
 

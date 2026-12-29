@@ -353,6 +353,11 @@
       (setf (aref (a64-sr *b*) isa.a64::+sr-ttbr0-el1+) saved-t0)
       (a64-tlb-flush-asid *b*))
     (setq xlinked (rec-linked))
+    ;; DMA/data write to an uncompiled page must NOT bump *rec-sys-link-gen* or break cross-page links
+    (let ((lgen0 *rec-sys-link-gen*))
+      (declare (type u32 lgen0))
+      (rec-sys-page-gone #x30000)
+      (when (/= *rec-sys-link-gen* lgen0) (setq xright 0)))
     (setf (a64-pc *b*) #x10004 (a64-npc *b*) #x10004 (aref (a64-x *b*) 0) 0)
     (dotimes (i 4) (rec-a57-block *b* 100))
     (when (or (/= (a64-pc *b*) #x11004) (/= (aref (a64-x *b*) 0) 11) (<= (rec-linked) xlinked)) (setq xright 0))
