@@ -109,6 +109,12 @@
 (defun cafe-hw-swap-count () (wrap 32 *gx2-swap-count*))
 (defun cafe-hw-flip-count () (wrap 32 *gx2-flip-count*))
 (defun cafe-hw-vbl-count () *vbl-count*)
+(defun cafe-hw-advance-tb (target-tb)
+  (declare (type u64 target-tb))
+  (let ((at (wrap 64 (* target-tb +tb-ratio+))))
+    (declare (type u64 at))
+    (when (> at *now*) (setq *now* at)))
+  nil)
 (defhid-pad wiiu-pad
   (a       :button :place (40 0)    :bit 15)
   (b       :button :place (30 10)   :bit 14)
