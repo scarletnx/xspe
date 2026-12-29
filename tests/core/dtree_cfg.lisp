@@ -1,0 +1,93 @@
+;;;; dtree_cfg.lisp - the walks over a program's blocks (src/core/dtree.lisp), compiled: each takes its caller's arrays, whose
+;;;; sizes only the caller knows. The evaluator takes an array type without a size and the compiler doesn't, so that only a
+;;;; compiled caller shows it. A second caller has longer arrays: with the first one's copy, whose index checks stop at 8, it
+;;;; would trap at the ninth word.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The program, one word an instruction: 0 falls; 1 jumps to 4 or falls; 2 falls; 3 a switch to 0 and 5; 4 falls; 5 ends.
+
+(in-package :core)
+
+(defparameter *dc-seen* (make-array 8 :element-type 'u8 :initial-element 0))
+(defparameter *dc-lead* (make-array 8 :element-type 'u8 :initial-element 0))
+(defparameter *dc-term* (make-array 8 :element-type 'u8 :initial-element 0))
+(defparameter *dc-c* (make-array 8 :element-type 's8 :initial-element 0))
+(defparameter *dc-op* (make-array 8 :element-type 's32 :initial-element 0))
+(defparameter *dc-a* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dc-stack* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dc-block* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dc-from* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dc-first* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dc-nvals* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dc-work* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *dc-vals* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *dc-rvals* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *dc-start* (make-array 6 :element-type 'u32 :initial-element 0))
+(defparameter *dc-end* (make-array 6 :element-type 'u32 :initial-element 0))
+(defparameter *dc-depth* (make-array 3 :element-type 'u32 :initial-element 0))
+(defparameter *dc-parent* (make-array 3 :element-type 'u32 :initial-element 0))
+(defparameter *dc-kind* (make-array 3 :element-type 'u32 :initial-element 0))
+(defparameter *dc-target* (make-array 3 :element-type 'u32 :initial-element 0))
+
+;; the second caller's arrays, of 12 words
+(defparameter *dl-seen* (make-array 12 :element-type 'u8 :initial-element 1))
+(defparameter *dl-lead* (make-array 12 :element-type 'u8 :initial-element 1))
+(defparameter *dl-term* (make-array 12 :element-type 'u8 :initial-element 1))
+(defparameter *dl-op* (make-array 12 :element-type 's32 :initial-element 1))
+(defparameter *dl-stack* (make-array 12 :element-type 'u32 :initial-element 1))
+(defparameter *dl-from* (make-array 12 :element-type 'u32 :initial-element 1))
+(defparameter *dl-nvals* (make-array 12 :element-type 'u32 :initial-element 1))
+(defparameter *dc-words* (make-array 2 :element-type 'u32 :initial-contents '(8 12)))
+
+(defun dc-say (v) (declare (type u32 v)) (host-write-string " ") (host-write-dec v))
+(defun dc-target (rv addr) (declare (type u32 rv addr))
+  (dtree-cfg-add-target 3 rv addr (aref *dc-nvals* 3) 4 2 0 *dc-first* *dc-nvals* *dc-vals* *dc-rvals*))
+(defun dc-preds (k) (declare (type u32 k))
+  "how many come to word K, and the words"
+  (let ((top (dtree-cfg-push-all-preds k 6 0 4 0 *dc-seen* *dc-lead* *dc-term* *dc-a* *dc-c* *dc-first* *dc-nvals* *dc-from*
+                                       *dc-vals* *dc-work* 0 16 2)))
+    (declare (type u32 top))
+    (host-write-string "to") (dc-say k) (host-write-string ":")
+    (if (= top #xFFFFFFFF)
+        (host-write-string " the entry")
+        (loop for i from top below 16 do (dc-say (aref *dc-work* i))))
+    (host-newline))
+  (dtree-cfg-clear-vis *dc-seen* 6 1))
+
+(defun dc-reset-long (n) (declare (type u32 n))
+  "the longer arrays, reset: how many of their N words are"
+  (dtree-cfg-reset n *dl-seen* *dl-stack* *dl-term* *dl-lead* *dl-nvals* *dl-op* *dl-from* *dc-depth* *dc-parent*)
+  (let ((clear 0))
+    (declare (type u32 clear))
+    (dotimes (i 12)
+      (when (and (= (aref *dl-seen* i) 0) (= (aref *dl-stack* i) 0) (= (aref *dl-term* i) 0) (= (aref *dl-lead* i) 0)
+                 (= (aref *dl-nvals* i) 0) (= (aref *dl-op* i) -1) (= (aref *dl-from* i) #xFFFFFFFF))
+        (setq clear (+ clear 1))))
+    (host-write-string "longer arrays:") (dc-say clear) (host-newline)))
+
+(define-entry main "main" ()
+  (dotimes (i 8) (setf (aref *dc-term* i) 7 (aref *dc-nvals* i) 9))
+  (dtree-cfg-reset (aref *dc-words* 0) *dc-seen* *dc-stack* *dc-term* *dc-lead* *dc-nvals* *dc-op* *dc-from* *dc-depth* *dc-parent*)
+  (host-write-string "reset:") (dc-say (aref *dc-term* 7)) (dc-say (aref *dc-nvals* 7)) (dc-say (if (= (aref *dc-op* 7) -1) 1 0))
+  (dc-say (aref *dc-from* 7)) (host-newline)
+  (dc-reset-long (aref *dc-words* 1))
+  (dotimes (i 6) (setf (aref *dc-seen* i) 1))
+  (setf (aref *dc-term* 1) 2 (aref *dc-a* 1) 4 (aref *dc-term* 3) 3 (aref *dc-c* 3) 1 (aref *dc-from* 3) 1 (aref *dc-term* 5) 4)
+  (host-write-string "targets:") (dc-say (dc-target 7 0)) (dc-say (dc-target 7 0)) (dc-say (dc-target 0 20)) (dc-say (dc-target 2 8))
+  (dc-say (dtree-other-val *dc-rvals* 0 2)) (host-newline)
+  (host-write-string "stacks:") (dc-say (dtree-cfg-enqueue 4 0 0 *dc-lead* *dc-stack* *dc-work*))
+  (dc-say (dtree-cfg-enqueue 4 0 1 *dc-lead* *dc-stack* *dc-work*)) (dc-say (dtree-cfg-enqueue 4 1 1 *dc-lead* *dc-stack* *dc-work*))
+  (dc-say (dtree-st-push *dc-depth* *dc-parent* *dc-kind* *dc-target* 1 2 3 0 5 40))
+  (dc-say (dtree-st-push *dc-depth* *dc-parent* *dc-kind* *dc-target* 2 2 3 0 5 40))
+  (dc-say (dtree-st-push *dc-depth* *dc-parent* *dc-kind* *dc-target* 2 2 3 1 6 44))
+  (dc-say (dtree-st-push *dc-depth* *dc-parent* *dc-kind* *dc-target* 3 2 3 2 6 44))
+  (dc-say (dtree-st-find *dc-kind* *dc-parent* 2 5)) (dc-say (dtree-st-find *dc-kind* *dc-parent* 1 6)) (host-newline)
+  (setf (aref *dc-lead* 0) 2 (aref *dc-lead* 2) 1 (aref *dc-lead* 5) 2)
+  (dc-preds 0) (dc-preds 2) (dc-preds 4) (dc-preds 5)
+  (host-write-string "switch:") (dc-say (dtree-cfg-next-switch 0 6 *dc-seen* *dc-term* *dc-from* 1))
+  (dc-say (dtree-cfg-next-switch 4 6 *dc-seen* *dc-term* *dc-from* 1)) (host-newline)
+  (let ((nb (dtree-cfg-number-blocks 6 0 6 *dc-seen* *dc-lead* *dc-term* *dc-block* *dc-start* *dc-end*)))
+    (declare (type u32 nb))
+    (host-write-string "blocks:") (dc-say nb)
+    (dotimes (b nb) (host-write-string ",") (dc-say (aref *dc-start* b)) (dc-say (aref *dc-end* b)))
+    (host-newline)))

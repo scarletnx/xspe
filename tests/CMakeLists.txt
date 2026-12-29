@@ -1904,6 +1904,8 @@ xspe_lower_run(lower_core_gfx_gpuown core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOUR
 xspe_lower_run(lower_core_gfx_gpuuma core_gfx_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/gfx_gpuuma.lisp)
 # the copy and the key of a whole graphics state over each of its elements; natively, for it makes some 13,000 keys of 6,442 elements
 xspe_lower_run(lower_core_gfx_state core_gfx_state NO_ECL ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/statekey.lisp ${xspe_tests}/core/gfx_state.lisp)
+# the walks over a program's blocks in a compiled caller: the evaluator takes an array type without a size, the compiler doesn't
+xspe_lower_run(lower_core_dtree_cfg core_dtree_cfg ${XSPE_CORE} ${xspe_tests}/core/dtree_cfg.lisp)
 xspe_lower_run(lower_wmem_guard wmem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_guard.lisp)
 xspe_lower_run(lower_wmem_guard_mbox lower_wmem_guard_mbox NO_ECL ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
