@@ -130,6 +130,7 @@ static int win_share = 1;           /* in a worker: how many were started with i
 static char win_hist_path[MAX_PATH];
 static char win_cache_path[MAX_PATH];
 static char win_notes_path[MAX_PATH];
+static uint64_t win_notes_cap;
 static FILE *win_hist_f;
 static FILE *win_cache_f;
 static FILE *win_cache_log;
@@ -139,7 +140,7 @@ static int win_atexit_set;
 /* A Win32 worker is ctil started again with its state first, before the mode: --win-worker
  * SEQ,ID,JOBS,OUT,PARENT,PPID,SHARE (the map's step, the worker's number, the handles of the items'
  * pipe, of its own pipe and of ctil, ctil's process id, and how many workers share the CPUs), then
- * --win-worker-hist, --win-worker-cache and --win-worker-notes PATH (each may be empty). worker_boot
+ * --win-worker-hist, --win-worker-cache and --win-worker-notes [CAP|]PATH (each may be empty). worker_boot
  * takes them out of ARGV */
 #ifdef CTIL_HAVE_WIN32
 static const char *win_boot_arg(int *argc, char **argv, const char *name)
@@ -223,8 +224,18 @@ void worker_boot(int *argc, char **argv)
 			_exit(2);
 		}
 	}
-	if (npath && *npath)
+	if (npath && *npath) {
+		const char *bar = strchr(npath, '|');
+		if (bar && bar > npath) {
+			char *end = NULL;
+			unsigned long long cap = strtoull(npath, &end, 10);
+			if (end == bar && cap > 0) {
+				win_notes_cap = (uint64_t)cap;
+				npath = bar + 1;
+			}
+		}
 		snprintf(win_notes_path, sizeof win_notes_path, "%s", npath);
+	}
 	fflush(stdout);
 	fflush(stderr);
 	win_saved_out = _dup(1);
@@ -1144,7 +1155,7 @@ DEF(p_worker_fork)
 			}
 			win_restore_streams();
 			if (win_notes_path[0])
-				runcache_attach_notes(win_notes_path);
+				runcache_attach_notes(win_notes_path, win_notes_cap);
 			win_in_map = 1;
 			return mk_int64(win_id);
 		}
@@ -1204,13 +1215,20 @@ DEF(p_worker_fork)
 		}
 		{
 			const char *pre[8];
+			const char *npath = runcache_notes_path();
+			char notes_arg[MAX_PATH + 32];
+			if (npath && *npath)
+				snprintf(notes_arg, sizeof notes_arg, "%llu|%s",
+					 (unsigned long long)runcache_notes_cap(), npath);
+			else
+				notes_arg[0] = 0;
 			snprintf(buf, sizeof buf, "%ld,%d,%llu,%llu,%llu,%ld,%d", win_seq, k,
 				 (unsigned long long)(uintptr_t)jobs_r, (unsigned long long)(uintptr_t)p_w,
 				 (unsigned long long)(uintptr_t)parent_h, (long)_getpid(), n);
 			pre[0] = "--win-worker", pre[1] = buf;
 			pre[2] = "--win-worker-hist", pre[3] = win_hist_path;
 			pre[4] = "--win-worker-cache", pre[5] = win_cache_log ? win_cache_path : "";
-			pre[6] = "--win-worker-notes", pre[7] = runcache_notes_path() ? runcache_notes_path() : "";
+			pre[6] = "--win-worker-notes", pre[7] = notes_arg;
 			free(cmdline);
 			cmdline = win_build_cmdline(exe, pre, 8);
 			if (!cmdline) {

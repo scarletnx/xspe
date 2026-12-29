@@ -652,7 +652,8 @@ void runcache_note_load(const char *path, const void *bytes, size_t n);
 void runcache_note(const char *kind, const char *name, const char *state);
 void runcache_wrote(const char *path); /* the Lisp opened PATH for writing: the run is not kept */
 const char *runcache_notes_path(void);
-void runcache_attach_notes(const char *path);
+uint64_t runcache_notes_cap(void);
+void runcache_attach_notes(const char *path, uint64_t notes_cap);
 void runcache_mux_record_start(void);
 void runcache_mux_record_stop(void);
 int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
