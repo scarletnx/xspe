@@ -41,7 +41,10 @@
     (set-csr #x19 #x111000) (set-csr #x1A #x222000)
     (set-csr 7 #x1000) (check "PGD low" (csr #x1B) #x111000)
     (set-csr 7 #xFFFF000000001000) (check "PGD high" (csr #x1B) #x222000)
-    (check "no such CSR" (csr #x90) 0)
+    (check "no such CSR" (csr #x9F) 0)
+    (set-csr #x90 #xFFFFFFFF) (check "MERRCTL: its writable fields" (csr #x90) #x1FCE)
+    (set-csr #x93 #xFFFFFFFFFFFFFFFF) (check "MERRENTRY: PALEN-1:12" (csr #x93) #xFFFFFFFFF000)
+    (set-csr #x94 #x9000000000001234) (check "MERRERA" (csr #x94) #x9000000000001234)
     (put #x1000 '("csrwr $r4, 0x30" "csrxchg $r4, $r5, 0x30" "csrrd $r6, 0x30" "csrwr $r7, 0x20"))
     (set-csr #xC #x8000)                              ; EENTRY
     (start #x1000)

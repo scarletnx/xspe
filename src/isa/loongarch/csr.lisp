@@ -27,7 +27,9 @@
       (rvacfg #x1F) (cpuid #x20 :ro) (prcfg1 #x21 :ro) (prcfg2 #x22 :ro) (prcfg3 #x23 :ro)
       (save #x30 :rw 16) (tid #x40) (tcfg #x41) (tval #x42 :ro) (cntc #x43) (ticlr #x44)
       (llbctl #x60) (impctl1 #x80) (impctl2 #x81) (tlbrentry #x88) (tlbrbadv #x89) (tlbrera #x8A)
-      (tlbrsave #x8B) (tlbrelo0 #x8C) (tlbrelo1 #x8D) (tlbrehi #x8E) (tlbrprmd #x8F) (ctag #x98)
+      (tlbrsave #x8B) (tlbrelo0 #x8C) (tlbrelo1 #x8D) (tlbrehi #x8E) (tlbrprmd #x8F)
+      (merrctl #x90) (merrinfo1 #x91 :ro) (merrinfo2 #x92 :ro) (merrentry #x93) (merrera #x94) (merrsave #x95)
+      (ctag #x98)
       (msgis #xA0 :rw 4) (msgir #xA4 :ro) (dmw #x180 :rw 4) (perf #x200 :rw 32)
       (dbg #x500) (dera #x501) (dsave #x502))
     "(name address [access count]): the CSRs that the model has"))
@@ -175,6 +177,9 @@
         ((= idx +csr-llbctl+)                         ; WCLLB clears LLbit, KLO keeps it over one ERTN
          (when (/= (logand v 2) 0) (setf (loongarch-ll-valid cpu) 0))
          (setf (la-csr llbctl) (logand v 4)))
+        ;; the machine error's ([LAREF] 7.7): storage, since nothing here raises one, so IsMERR stays 0
+        ((= idx +csr-merrctl+) (setf (la-csr merrctl) (logand v #x1FCE)))
+        ((= idx +csr-merrentry+) (setf (la-csr merrentry) (logand v #x0000FFFFFFFFF000)))
         (t (setf (aref (loongarch-csr cpu) idx) v)
            (when (and (>= idx +csr-dmw+) (< idx (+ +csr-dmw+ 4)))
              (la-flush-translations cpu))))
@@ -185,7 +190,8 @@
 (defun la-reset (cpu)
   "the state after a hardware reset: direct address mode at PLV0, everything off, the TLB empty"
   (declare (type loongarch cpu))
-  (dotimes (i 32) (setf (aref (loongarch-r cpu) i) 0 (aref (loongarch-f cpu) i) 0))
+  (dotimes (i 32) (setf (aref (loongarch-r cpu) i) 0 (aref (loongarch-f cpu) i) 0
+                        (aref (loongarch-vh cpu) i) 0 (aref (loongarch-xh cpu) i) 0))
   (dotimes (i 8) (setf (aref (loongarch-fcc cpu) i) 0))
   (dotimes (i 4096) (setf (aref (loongarch-csr cpu) i) 0))
   (dotimes (i 2112) (setf (aref (loongarch-tlb-misc cpu) i) 0
