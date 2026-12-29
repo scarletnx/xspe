@@ -1593,7 +1593,9 @@
                 (let ((cell ,(if chain
                                  (if local
                                      `(if (= *rec-blk-need-cell* 1)
-                                          ,(if (rec-i386-p) '(rec-new-cells +lcode-instances+) '(rec-new-cells (* 2 +lcode-instances+)))
+                                          ,(if (rec-i386-p)
+                                               '(rec-new-cells +lcode-instances+)
+                                               '(rec-new-cells (if (= *rec-blk-known* 1) +lcode-instances+ (* 2 +lcode-instances+))))
                                           +code-full+)
                                      `(if (= *rec-blk-need-cell* 1)
                                           ,(if (rec-i386-p)
@@ -1605,7 +1607,7 @@
                       ,@(when (and chain (not local) (not (rec-i386-p))) '((reg-cell +code-full+))))
                   (declare (type u32 cell ,@(when dv-exit '(dv-cell))
                                  ,@(when (and chain (not local) (not (rec-i386-p))) '(reg-cell))))
-                  ,@(when (and chain (not local) (not (rec-i386-p)))
+                  ,@(when (and chain (not (rec-i386-p)))
                       '((when (and (= *rec-blk-need-cell* 1)
                                    (or (= *rec-blk-known* 1) (= *rec-blk-dual-direct* 1)))
                           (setq *rec-cells-once* 1))))

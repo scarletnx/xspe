@@ -672,6 +672,11 @@
                    msr-off tlb-ea-off tlb-pa-off ram-lim lines-addr))
   nil)
 
+(defun rec-inst-cells-shift ()
+  "an exit whose cells are one instance's each (*rec-cell-per-inst*) has them in a row, instance after instance:
+   log2 of the bytes of one's, a pair's for an exit of two ways, a cell's where the next pc is known"
+  (if (and (= *rec-link-ways* 2) (= *rec-link-known* 0)) 6 5))
+
 (declaim (notinline rec-link-guard-regs rec-emit-link-guard rec-load-may-be-inflight-p rec-self-loop-guest-ok-p rec-emit-end-pc-keep rec-emit-br-keep))
 (defun rec-link-guard-regs ()
   "the host registers (a bit each) the guest's own test before a linked block's exit writes (rec-emit-link-guard;
@@ -2261,8 +2266,7 @@
                (let ((auto-known ,(if (rec-i386-p)
                                       nil
                                       '(and (= *rec-reg-secondary* 0) (= *rec-link-known* 0)
-                                            (= *rec-exit-ntargets* 1) (= *rec-cell-per-inst* 0)
-                                            (rec-link-pc-only-p)))))
+                                            (= *rec-exit-ntargets* 1) (rec-link-pc-only-p)))))
                  (when (= *rec-link-known* 0)
                    (setq *rec-blk-exit-n* *rec-exit-ntargets*
                          *rec-blk-exit-t0* *rec-exit-target0*

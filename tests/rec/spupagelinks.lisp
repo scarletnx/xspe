@@ -329,8 +329,13 @@
   (put-words #xFFC *xbody*)
   ;; make page 2 a code page
   (run-case "other warm" #x2000)
-  ;; warm up page-0 loop links
-  (run-case "page0 warm" 0)
+  ;; warm up page-0 loop links; the exits of its blocks: to one known pc a cell for each instance, to one of two a pair
+  (let ((c0 *rec-cells*) (b0 *lcode-blocks*))
+    (declare (type u32 c0) (type u64 b0))
+    (run-case "page0 warm" 0)
+    (host-write-string "page0's blocks ") (host-write-udec (- *lcode-blocks* b0))
+    (host-write-string ", link cells an instance ") (host-write-udec (floor (- *rec-cells* c0) +lcode-instances+))
+    (host-newline))
   ;; write to page 2 (bumps epoch, leaves page 0 stamps untouched): page-0 links survive
   (let ((b0 (lcode-bumps)))
     (lcode-wrote 0 #x2000 4)
