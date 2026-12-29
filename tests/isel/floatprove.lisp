@@ -692,6 +692,16 @@
                   :fields '((a . 64) (b . 64))
                   :assume '(and (not (fnan-p :f64 a)) (not (fnan-p :f64 b)) (or (fzero-p :f64 b) (finf-p :f64 a) (finf-p :f64 b))
                                 (not (and (fzero-p :f64 a) (fzero-p :f64 b))) (not (and (finf-p :f64 a) (finf-p :f64 b)))))
+    ;; a product and an addend of 24 digits each (FP-BV-ARITH-FACTS): what a sum of theirs leaves is a zero or no less than
+    ;; the addend's power of two over 2^48; of 25 digits it may be less than that
+    (flet ((left (keep low)
+             (let ((r `(ffma :f64 :rtz ,@(mapcar (lambda (p) `(logand ,p ,keep)) '(a b c)))))
+               `(b2i (or (fzero-p :f64 ,r) (>= (+ (bit-field ,r 52 11) ,low) (bit-field c 52 11)))))))
+      (let ((fields '((a . 64) (b . 64) (c . 64)))
+            (numbers `(and ,@(loop for p in '(a b c) collect `(< (bit-field ,p 52 11) 2047)))))
+        (check-proved "a fused sum of 24 digits is a zero or a 2^48th of its addend" (left #xFFFFFFFFE0000000 48) 1 :fields fields :assume numbers)
+        (check-not-proved "a fused sum of 24 digits, a 2^20th" (left #xFFFFFFFFE0000000 20) 1 :fields fields :assume numbers)
+        (check-not-proved "a fused sum of 25 digits, a 2^48th" (left #xFFFFFFFFF0000000 48) 1 :fields fields :assume numbers)))
     ;; what follows from them: a sum that is one number rounded up and down (no NaN, no zero) is that
     ;; number to nearest
     (check-proved "an exact sum in every mode"

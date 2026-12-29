@@ -115,7 +115,7 @@
               name n left wrong flags exact-wrong))))
 
 ;; 5. plans that must not pass: a check that lets the largest exponent through, no + 0 behind the operation, the modes
-;;    that round to nearest and that keep denormals, no check, and another operation's
+;;    that round to nearest and that keep denormals, no check, a flushed result taken for a zero, and another operation's
 (defun swap (old new x)
   (cond ((equal x old) new) ((atom x) x) (t (cons (swap old new (car x)) (swap old new (cdr x))))))
 (defun without-plus-zero (x)
@@ -138,6 +138,8 @@
     (mutant "the mode that rounds to nearest" name (swap is '(host-mode (:rounding :rne :flush t)) g) w)
     (mutant "the mode that keeps denormals" name (swap is '(host-mode (:rounding :rtz)) g) w)
     (mutant "no check" name g (remove :trap w :key #'caar))))
+(let ((fma (mode-plan 'isa.spu::fma)))
+  (mutant "every zero an exact one unless the addend is a zero" 'isa.spu::fma (second fma) (swap #x60000000 #x7FFFFFFF (third fma))))
 (let ((fs (mode-plan 'isa.spu::fs)))
   (mutant "the plan of fs" 'isa.spu::fa (second fs) (third fs)))
 
