@@ -33,8 +33,18 @@
           *vk-reference-model* model)
     (check "present-open" (present-open 64 32 2) 0)
 
-    ;; 1. Full-target colour + depth clears defer into pclear while exposing target IDs via pr-pass-*
+    ;; 0. A clear makes the images of what it clears alone: the depth surface, new too, waits for its own
     (set-targets g #x100000 +test-color-fmt+ #x200000 +test-depth-fmt+ 64 32)
+    (setf (gfx-ref g clear layer) 0 (gfx-ref g clear stencil-mask) #xFF)
+    (gfx-clear-masked g 1 0 #xF 1.0 0.0 0.0 1.0 1.0 0 0 0 64 32)
+    (present-clear p g)
+    (check "colour's clear makes no depth image" (pr-pass-depth p) 0)
+    (gfx-clear-masked g 7 0 #xF 1.0 0.0 0.0 1.0 1.0 0 0 0 64 32)
+    (present-clear p g)
+    (check "the clear of both makes it" (> (pr-pass-depth p) 0) t)
+    (present-end-pass p)
+
+    ;; 1. Full-target colour + depth clears defer into pclear while exposing target IDs via pr-pass-*
     (gfx-clear-masked g 1 0 #xF 1.0 0.0 0.0 1.0 1.0 0 0 0 64 32)
     (setf (gfx-ref g clear layer) 0 (gfx-ref g clear stencil-mask) #xFF)
     (present-clear p g)
