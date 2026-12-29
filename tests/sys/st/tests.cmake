@@ -29,6 +29,9 @@ if(XSPE_MACHINE STREQUAL "st" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
                 --frame-hash 1 --peek 0x0800 ${st_out}/test.prg)
         set_tests_properties(st_kit PROPERTIES FIXTURES_REQUIRED st_mkprg
             PASS_REGULAR_EXPRESSION "frame 2 hash 4996B25DA0B76D65 size 640x400.*peek 00000800 53540042.*peek 00000804 00020001")
+        if(XSPE_MACHINE_REC_PAIRS AND NOT XSPE_MACHINE_INTERP)
+            add_test(NAME st_rec COMMAND ${Python3_EXECUTABLE} ${st_t}/rec.py $<TARGET_FILE:${XSPE_PREFIX}>)
+        endif()
         add_test(NAME st_mksnd
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/mkprg.py ${st_out}/sound.prg sound)
         set_tests_properties(st_mksnd PROPERTIES FIXTURES_SETUP st_mksnd)

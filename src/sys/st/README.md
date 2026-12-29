@@ -54,6 +54,10 @@ the machine's own.
 Modes: `hle` (the default; `-DXSPE_MODE`). Programs run directly from a loaded GEMDOS `.PRG`/`.TOS`
 executable (or from an optional local TOS ROM via `--tos`).
 
+On x86-64 the shared 68000 recompiler runs code in installed RAM and in the loaded ROM.
+RAM writes invalidate translated code. Blocks stop before the next scanline or delay timer
+decrement. Use `--interp` to run the same image with the interpreter.
+
 <!-- options -->
 | Option | Default | |
 |---|---|---|
@@ -86,3 +90,5 @@ In an `st` build (`tests/sys/st/tests.cmake`):
   pixels, sentinel/counters, and frame hash.
 - `st_kit`: runs a generated `.prg` file through the `st` kit binary and checks `--peek` and
   `--frame-hash 1`.
+- `st_rec`: compares 300 screen hashes and final counters in both modes. A VBL handler
+  changes its own palette instruction. Synthetic ROMs exercise both reset mappings.

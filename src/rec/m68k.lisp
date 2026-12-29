@@ -17,7 +17,7 @@
 
 (defmacro define-rec-m68k-machine (&key step step-block peek16
                                         now next-event insns insn-limit
-                                        machine rom-size rom-max extra-code-p
+                                        machine rom-size rom-max ram-size extra-code-p
                                    &aux (w (or (cdr (assoc (string machine) *code-watches* :test #'string=))
                                                (error "define-rec-m68k-machine: ~S declares no code memory" machine)))
                                         (ac (or (find-access-costs machine)
@@ -26,7 +26,8 @@
                                         (ram-end (+ ram-base (getf w :bytes))))
   "wire a 68000 machine with fixed bus-cycle cost (declared via DEFINE-ACCESS-COSTS in MACHINE) to the shared
    recompiler; its Work RAM is what the package MACHINE declares with DEFINE-CODE-WATCH: code there runs recompiled
-   at the views it names, interpreted at another mirror"
+   at the views it names, interpreted at another mirror. RAM-SIZE bounds those views when the installed RAM can be
+   smaller than the watched range."
   (declare (ignore ac))
   `(progn
      (defun rec-code-p (pc)
@@ -40,7 +41,10 @@
                     (declare (type u32 span))
                     (and (> span margin) (< a (- span margin))))
                   ,@(loop for v in (getf w :views)
-                          collect `(< (wrap 32 (- pc ,(logior v ram-base))) (- ,(getf w :bytes) margin)))
+                          for offset = `(wrap 32 (- pc ,(logior v ram-base)))
+                          collect (if ram-size
+                                      `(and (> ,ram-size margin) (< ,offset (- ,ram-size margin)))
+                                      `(< ,offset (- ,(getf w :bytes) margin))))
                   ,@(when extra-code-p (list extra-code-p))))))
 
      (defun rec-fetch (addr)
@@ -78,8 +82,10 @@
                (rec-code-check)
                (let ((ran (if (and (/= ,insn-limit 0) (>= ,insns ,insn-limit))
                               0         ; the run's limit is reached
-                              (rec-run-prefix cpu (rec-lookup pc) (if (> ,next-event ,now) (- ,next-event ,now) 0)
-                                              (if (= ,insn-limit 0) 0 (- ,insn-limit ,insns))))))
+                              (let ((end ,next-event))
+                                (declare (type u64 end))
+                                (rec-run-prefix cpu (rec-lookup pc) (if (> end ,now) (- end ,now) 0)
+                                                (if (= ,insn-limit 0) 0 (- ,insn-limit ,insns)))))))
                  (declare (type u32 ran))
                  (if (= ran 0)
                      (,step cpu)

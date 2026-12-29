@@ -21,6 +21,8 @@
 (defun st-power-on (&optional (clear-ram 1))
   "reset the MC68000, Shifter, MFP and YM2149; boot from TOS ROM or loaded .PRG"
   (declare (type u8 clear-ram))
+  ;; Reset covers both reloaded RAM and a change of the ROM overlay.
+  (setq *code-ndirty* 0 *code-overflow* 1)
   (setq *cycles* 0 *insns* 0 *frames* 0 *st-stop* 0 *frame-done* 0
         *scanline* 0 *line-cycle* 0 *bus-errors* 0 *unmapped* 0
         *vbl-pending* 0 *hbl-pending* 0)
@@ -65,10 +67,16 @@
       (st-cycles rem)))
   nil)
 
+(declaim (notinline st-step-block))
+(defun st-step-block (cpu)
+  "One instruction unless the host supplies the block runner."
+  (declare (type m68k cpu))
+  (st-step cpu))
+
 (defun st-run ()
   "run until a frame ends, a limit is reached, or the 68000 halts/refuses"
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (run-until-frame-end (*st-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (m68k-step-or-fault cpu (st-step cpu) st-peek16 *st-stop*)))
+        (m68k-step-or-fault cpu (st-step-block cpu) st-peek16 *st-stop*)))
   nil)

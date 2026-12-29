@@ -30,6 +30,7 @@
 (defun st-ram-write32 (addr v)
   (declare (type u32 addr v))
   (when (< (+ addr 3) *ram-size*)
+    (code-range-check addr 4)
     (mem-write 8 (+ +ram+ addr)     (logand (ash v -24) #xFF))
     (mem-write 8 (+ +ram+ addr 1)   (logand (ash v -16) #xFF))
     (mem-write 8 (+ +ram+ addr 2)   (logand (ash v -8)  #xFF))

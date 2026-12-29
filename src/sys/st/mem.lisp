@@ -15,6 +15,9 @@
 
 (in-package :sys.st)
 
+(define-code-watch :bytes +ram-max+ :views (0))
+(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
+
 (defun st-cycles (n)
   "advance the ST master clock by N CPU cycles, stepping MFP timers and Shifter scanlines"
   (declare (type u32 n))
@@ -73,7 +76,7 @@
 (defbusmap st-map (:bits 24 :sizes (8 16) :order :be :open 0 :aligned t :stop (/= (m68k-exc *cpu*) 0)
                    :peek ((8 st-peek8)))
   (overlay  #x000000 #x000008 :rom +rom+ :when (> *rom-size* 0))
-  (ram      #x000000 #x1000000 :ram +ram+ :limit *ram-size*)
+  (ram      #x000000 #x1000000 :ram +ram+ :limit *ram-size* :after-write (code-line-check off))
   ;; a word is read from a ROM by its first byte, the second may lie one past the image
   (tos1-w   #xFC0000 #x030000 :rom +rom+ :sizes (16) :limit (+ *rom-size* 1) :when (= *rom-base* #x00FC0000))
   (tos2-w   #xE00000 #x040000 :rom +rom+ :sizes (16) :limit (+ *rom-size* 1) :when (= *rom-base* #x00E00000))

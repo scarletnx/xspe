@@ -59,3 +59,5 @@
 (defun st-clock-usec ()
   "machine time in microseconds (~8.021 MHz)"
   (floor (* *cycles* 1000000) +cpu-hz+))
+
+(define-access-costs :fixed :cycles +bus-clocks+ :charge-fn st-cycles)

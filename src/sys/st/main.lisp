@@ -30,7 +30,7 @@
 
 (defun virtual-usec () (st-clock-usec))
 (defun machine-size () (st-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun machine-peek (address)
   "big-endian 32-bit peek at ADDRESS in 24-bit Atari ST space"
@@ -39,6 +39,8 @@
     (declare (type u32 a))
     (logior (ash (st-peek16 a) 16)
             (st-peek16 (logand (+ a 2) #xFFFFFF)))))
+
+(defun machine-image-optional-p () (/= *opt-tos* arg-none))
 
 (defun machine-boot ()
   (apply-options)
@@ -78,7 +80,8 @@
     (say 0 "run: instructions " (udec *insns*) ", cycles " (udec *cycles*)
          ", frames " (udec *frames*) ", pc " (hex (m68k-pc *cpu*) 6)
          ", mode " (udec *vid-mode*) ", berr " (udec *bus-errors*))
-    (say-run-times virtual real-us *frames* *insns*))
+    (say-run-times virtual real-us *frames* *insns*)
+    (run::rec-summary-if-any))
   nil)
 
 (define-machine-entry)

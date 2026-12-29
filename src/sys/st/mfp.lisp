@@ -155,14 +155,34 @@
     (mfp-timer-decrement 1))
   nil)
 
+;; The MFP tick accumulator uses the same ratio for scheduling and charging.
+(defconstant +mfp-rate+ 24576)
+(defconstant +mfp-period+ 80212)
+
+(defun st-next-event ()
+  "Cycle within the line of the next delay timer decrement or horizontal blank."
+  ;; STOP at the end of a block waits just as it does in ST-STEP.
+  (when (= (m68k-stop *cpu*) 1) (return-from st-next-event +cycles-per-line+))
+  (let ((end +cycles-per-line+))
+    (declare (type u32 end))
+    (dotimes (i 4)
+      (let ((mode (mfp-timer-mode i)))
+        (declare (type u8 mode))
+        (when (and (> mode 0) (< mode 8))
+          (let* ((ticks (max 1 (- (mfp-prescaler mode) (aref *mfp-tpre* i))))
+                 (left (- (* ticks +mfp-period+) *mfp-accum*)))
+            (declare (type u32 ticks left))
+            (setq end (min end (+ *line-cycle* (ceiling left +mfp-rate+))))))))
+    end))
+
 (defun mfp-tick (cpu-cycles)
   "advance MC68901 delay-mode timers A-D by CPU-CYCLES of the 8.021 MHz CPU clock"
   (declare (type u32 cpu-cycles))
-  (setq *mfp-accum* (+ *mfp-accum* (* cpu-cycles 24576)))
-  (let ((ticks (floor *mfp-accum* 80212)))
+  (setq *mfp-accum* (+ *mfp-accum* (* cpu-cycles +mfp-rate+)))
+  (let ((ticks (floor *mfp-accum* +mfp-period+)))
     (declare (type u32 ticks))
     (when (> ticks 0)
-      (setq *mfp-accum* (- *mfp-accum* (* ticks 80212)))
+      (setq *mfp-accum* (- *mfp-accum* (* ticks +mfp-period+)))
       (dotimes (idx 4)
         (let* ((mode (mfp-timer-mode idx))
                (div (if (and (>= mode 1) (<= mode 7)) (mfp-prescaler mode) 0)))
