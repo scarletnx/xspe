@@ -59,7 +59,7 @@
      form's), or an xmm's W-bit lanes each with W zeros above (:widens W), or an xmm of the low halves of a ymm's
      2*W-bit lanes (:narrows W)"
     (let* ((ops (isa.x86:x86f-operands f)) (vecs (remove-if #'x86-imm-operand-p ops)) (dest (first ops)) (src (second vecs))
-           (forms (if (isa.x86:x86f-float f) (x86-reset-mxcsr-form (isa.x86:x86f-body f)) (isa.x86:x86f-body f))))
+           (forms (if (isa.x86:x86f-float f) (isa.x86:x86-reset-mxcsr-form (isa.x86:x86f-body f)) (isa.x86:x86f-body f))))
       (flet ((kind (o) (cond ((x86-imm-operand-p o) (list :imm (fourth o) :zext)) ((eql (fourth o) 256) :v256) (t :v128)))
              (named (ps) (remove-if-not (lambda (o) (member (first o) ps)) ops)))
         (cond ((notevery (lambda (o) (and (eq (third o) 'isa.x86::vec) (member (second o) '(:reg :rm :vvvv)))) vecs) nil)
@@ -68,7 +68,7 @@
                  (when (and lanes (notany (lambda (l) (member :v128 (fourth l))) lanes))
                    (destructuring-bind (w params body okinds) (first lanes)
                      (declare (ignore okinds))
-                     (let ((exact (x86-exact-lane-body body params))
+                     (let ((exact (isa.x86:x86-exact-lane-body body params #'simp))
                            (regs (remove-if-not (lambda (p) (find p vecs :key #'first)) params)))
                        (when (equal params (mapcar #'first (named params)))
                          (list* :op (isa.x86:x86f-name f) :rkind :v256 :params params :okinds (mapcar #'kind (named params))
@@ -76,7 +76,7 @@
                                 :lanes lanes (and (isa.x86:x86f-float f) (not exact) '(:finite t)))))))))
               ((= (length ops) 2)
                (let* ((*lane-field-memo* (make-hash-table :test 'eq)) (x (first src)) (key (if (eq (kind dest) :v256) :widens :narrows))
-                      (e (cdr (assoc (first dest) (x86-dag-run forms (list (cons (first dest) 0) (cons x x)))))))
+                      (e (cdr (assoc (first dest) (isa.x86:x86-dag-run forms (list (cons (first dest) 0) (cons x x)))))))
                  (flet ((same (y yp z zp w) (equal (simp (lane-field y yp w (list x) nil)) (simp (lane-field z zp w (list x) nil)))))
                    (loop for w in '(8 16 32)
                          when (loop for k below (floor 128 w)
