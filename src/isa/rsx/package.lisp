@@ -29,7 +29,7 @@
     #:+rsx-tiles+ #:+rsx-tile-unit+
     #:rsx-shared-note #:rsx-shared-overwrote #:rsx-shared-moved #:rsx-shared-news #:rsx-shared-new-p
     #:rsx-shared-read-p #:rsx-shared-wrote-p #:rsx-shared-take #:rsx-shared-taken-p #:rsx-shared-return
-    #:rsx-shared-reset
+    #:rsx-shared-reset #:+rsx-shared-pieces+
     #:*shared-count* #:*shared-full* #:*shared-used*
     #:rsx-flip-status #:rsx-flip-handlers #:rsx-queue-handlers #:rsx-flip #:rsx-flip-done #:rsx-flip-latch #:rsx-flip-sync #:rsx-flip-wait #:rsx-vblank #:rsx-reset
     #:rsx-user-count #:rsx-take-user-cause

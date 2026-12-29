@@ -32,6 +32,14 @@
 (defconstant +part+ #x280000)
 (defconstant +part-size+ #x30000)
 (defconstant +part-2+ #x2C0000)
+;; surfaces side by side, 16 texels wide and 1024 rows high, in rows as long as a pitch can be: some eight of them are all
+;; the memory that there is
+(defconstant +wide+ #x4000000)
+(defconstant +wide-pitch+ 65472)
+(defconstant +wide-rows+ 1024)
+(defconstant +wide-count+ 10)
+(defconstant +begun+ #x3D0000)          ; two pictures in main memory, the second in the third region, that no surface was
+(defconstant +begun-2+ #x2C5000)
 (defconstant +plain+ #x8000000)         ; the offset of the first region's memory in no region
 
 (defmacro define-words (name form)
@@ -89,6 +97,14 @@
 
   (defun cleared (place offset)
     `(,@(into place offset) (NV4097_SET_COLOR_CLEAR_VALUE #xFF010203) (NV4097_CLEAR_SURFACE #xF0)))
+
+  (defun wide (k)
+    `((NV4097_SET_CONTEXT_DMA_COLOR_A #xFEED0000)
+      (NV4097_SET_SURFACE_CLIP_HORIZONTAL ,(ash 16 16) ,(ash 1024 16) #x108 65472 ,(+ #x4000000 (* 64 k)))
+      (NV4097_SET_VIEWPORT_HORIZONTAL ,(ash 16 16) ,(ash 1024 16))
+      (NV4097_SET_VIEWPORT_OFFSET 8.0 512.0 0.5 0.0 8.0 512.0 0.5 0.0)
+      (NV4097_SET_SCISSOR_HORIZONTAL ,(ash 16 16) ,(ash 1024 16))
+      (NV4097_SET_CLEAR_RECT_HORIZONTAL ,(ash 16 16) ,(ash 1024 16))))
 
   (defparameter *copied*
     '((NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000 #xFEED0000)
@@ -168,13 +184,25 @@
       step-21
       ,@*notice*
       step-22
-      (:jump step-22))))
+      ;; 19: over a picture that was in memory before a surface was
+      ,@(over :main #x300000) ,@(over :main #x2C5000) ,@*notice*
+      step-23
+      ;; 20: more surfaces than memory has room for
+      ,@(loop for k below 10
+              append `(,@(wide k) (NV4097_SET_COLOR_CLEAR_VALUE ,(+ #xFF010200 k)) (NV4097_CLEAR_SURFACE #xF0)))
+      ,@*notice*
+      step-24
+      ;; the first one again, its blue channel only, and the last one
+      ,@(wide 0) (NV4097_SET_COLOR_MASK 1) ,@(quad #x20041) ,@(wide 9) ,@(quad #x20041)
+      (NV4097_SET_COLOR_MASK #x01010101) ,@*notice*
+      step-25
+      (:jump step-25))))
 
 (define-words *stream* (rsx-assemble #x1000 *shared-source*))
 (define-words *fragment-programs* (shared-fp-words))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *shared-steps* (let ((labels (rsx-assemble-labels #x1000 *shared-source*)))
-                        (loop for k from 1 to 22
+                        (loop for k from 1 to 25
                               collect (cdr (assoc (format nil "STEP-~D" k) labels
                                                   :key #'symbol-name :test #'string=)))))
 
@@ -250,6 +278,19 @@
           (when (= (mem-read 32 (place base x y)) want) (setq right (+ right 1))))))
     (host-write-string label) (host-write-string ": ") (host-write-udec right) (host-write-string " of ")
     (host-write-udec (* +w+ rows)) (host-newline))
+  nil)
+
+(defun say-wide (label k want)
+  "how many words of the K-th of the surfaces side by side are WANT"
+  (declare (type (unsigned-byte 32) k want))
+  (let ((right 0))
+    (declare (type (unsigned-byte 32) right))
+    (dotimes (y +wide-rows+)
+      (dotimes (x 16)
+        (when (= (mem-read 32 (wrap 32 (+ +vram+ +wide+ (* 64 k) (* y +wide-pitch+) (* 4 x)))) want)
+          (setq right (+ right 1)))))
+    (host-write-string label) (host-write-string ": ") (host-write-udec right) (host-write-string " of ")
+    (host-write-udec (* 16 +wide-rows+)) (host-newline))
   nil)
 
 (define-entry main "main" ()
@@ -347,6 +388,23 @@
     (present-target-forget *present* (+ +vram+ +seen+))
     (shared-run 22)
     (say-right "drawn into tiles, and another surface forgotten" (+ tiled #x14000) 1 0 0 0)
+    (put-picture (+ +io+ +begun+) 2)
+    (setq *in-tiles* 1)
+    (put-picture (+ +io+ +begun-2+) 3)
+    (shared-run 23)
+    (say-right "drawn over a picture in main memory" (+ +io+ +begun+) 2 0 #xFF #xCC)
+    (say-right "drawn over one in a tile region" (+ +io+ +begun-2+) 3 0 #xFF #xCC)
+    (shared-run 24)
+    (say-wide "surfaces that are more than memory: the first of them, put out" 0 #xFF010200)
+    (say-wide "the last, which only the RSX has" (- +wide-count+ 1) #xFF010209)
+    (rsx-shared-note (+ +vram+ +wide+) #x4000000)
+    (rsx-shared-moved t (+ +vram+ +wide+) #x4000000)
+    (shared-run 25)
+    (say-wide "the first drawn over again" 0 #xFF0102CC)
+    (say-wide "and the last" (- +wide-count+ 1) #xFF0102CC)
+    (host-write-string "put out ") (host-write-udec (if (> (pr-target-evicted *present*) 0) 1 0))
+    (host-write-string ", of them lost ") (host-write-udec (pr-target-lost *present*))
+    (host-write-string ", begun from memory ") (host-write-udec *rsx-begun*) (host-newline)
     (host-write-string "given ") (host-write-udec *rsx-owed-given*)
     (host-write-string ", of them read by no SPU ") (host-write-udec *rsx-owed-unread*)
     (host-write-string ", refused ") (host-write-udec *rsx-owed-refused*)
