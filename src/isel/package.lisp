@@ -28,6 +28,28 @@
 
   (defvar *mentions-memo* nil "while a search runs, an EQ table: form -> ((key . place) ...), bounded")
 
+  ;; A search's answers: the forms are DAGs, which a reader without a table walks as trees. Each is asked for with what it depends on:
+  (defvar *uwidth-memo* (make-hash-table :test 'eq) "UWIDTH's: *UWIDTH-LEAF* *FIELD-WIDTHS* *SIZED-FORMS* *RANGE-LEAF* *RANGE-FACTS*")
+  (defvar *const-range-memo* (make-hash-table :test 'eq) "CONST-RANGE-1's: as UWIDTH's, but *SIZED-FORMS*, which only a file's load changes")
+  (defvar *simp-memo* nil "SIMP's, (contexts): ((ctx . eq-table) ...), LRU, <= 16 contexts: as UWIDTH's; nil: no search runs")
+  (defvar *simp-lane-leaves* nil "(entries): the lane maps' *UWIDTH-LEAF* functions made for SIMP, each (w params outer function)")
+  (defvar *static-memo* nil "STATIC-P's: *FIELD-WIDTHS* *PURE-FNS* *NEVER-STATIC* *STATIC-LEAVES*")
+  (defvar *perm-memo* nil "an EQUAL table: a permutation's goal (PERM-GOAL) -> its answer: as UWIDTH's")
+  (defvar *port-cover-memo* nil "an EQUAL table, PORT-IMPROVE-COVER's: kind, width, cost; not asked for: its search's leaves, fields, host")
+
+  (defmacro with-search-memos (&body body)
+    "BODY with tables of its own: one search (SEARCH-VARIANTS an instruction's, OP-MATCH-ON an operation's, COVER where none runs)"
+    `(let ((*static-memo* (make-hash-table :test 'eq)) (*uwidth-memo* (make-hash-table :test 'eq)) (*mentions-memo* (make-hash-table :test 'eq))
+           (*const-range-memo* (make-hash-table :test 'equal)) (*perm-memo* (make-hash-table :test 'equal)) (*port-cover-memo* (make-hash-table :test 'equal))
+           (*simp-memo* (list nil)) (*simp-lane-leaves* (list nil)))
+       ,@body))
+
+  (defun cover (expr kind leaves memo)
+    "COVER-FROM-TOP with a search's tables: where no search runs, this cover is one (a PORT-IMPROVE-COVER's that is bound stays)"
+    (if *simp-memo* (cover-from-top expr kind leaves memo)
+        (let ((port *port-cover-memo*))
+          (with-search-memos (when port (setq *port-cover-memo* port)) (cover-from-top expr kind leaves memo)))))
+
   (defun mentions-p (form syms)
     "does FORM name one of SYMS (outside a quote)? -> its tail of SYMS"
     (if (and *mentions-memo* (consp form) (not (eq (car form) 'quote)))
