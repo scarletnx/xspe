@@ -10,7 +10,8 @@
  * Code is written where it runs. After each write it is made visible: dcbst on its lines, sync, icbi on its lines
  * (broadcast to every PPU hardware thread), sync, isync (for the writing thread). When host threads are on, concode.h
  * advances code_epoch with release after each commit/reset so any other PPU hardware thread entering host_code_run*
- * issues isync (CON_CODE_ISYNC) before fetching newly written instructions. A link between blocks changes data only.
+ * issues isync (CON_CODE_ISYNC) before fetching newly written instructions; multi-threaded PPC64 chained link and
+ * probe jumps in src/rec/emitppc.lisp also issue isync on target acquisition. A link between blocks changes data only.
  * The PC's cache, whose rules these functions keep, is unix.c's.
  */
 #include "chainrec.h"
@@ -149,7 +150,7 @@ uint32_t lv2_code_prof_lookup(uint32_t off, uint32_t *blk_at, uint32_t *blk_len,
 			if (t) {
 				for (c = 0; c < CON_CODE_LINKS; c++) {
 					if (__atomic_load_n(&t[c].entry, __ATOMIC_ACQUIRE) == entry_addr) {
-						*guest_pc = t[c].pc;
+						*guest_pc = __atomic_load_n(&t[c].pc, __ATOMIC_RELAXED);
 						break;
 					}
 				}

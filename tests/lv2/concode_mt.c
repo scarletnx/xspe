@@ -13,6 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#if defined(__APPLE__)
+#include <libkern/OSCacheControl.h>
+#endif
 
 #define CTIL_PREFIX concode_mt
 #define CTIL_MEM_WINDOW 4096u
@@ -47,8 +50,18 @@ static uint8_t *con_code_base(void) { return code_region; }
 
 static void con_code_put(uint32_t at, const uint8_t *buf, uint32_t n)
 {
+#if defined(__APPLE__) && defined(__aarch64__)
+	pthread_jit_write_protect_np(0);
+#endif
 	memcpy(code_region + at, buf, n);
+#if defined(__APPLE__) && defined(__aarch64__)
+	pthread_jit_write_protect_np(1);
+#endif
+#if defined(__APPLE__)
+	sys_icache_invalidate(code_region + at, n);
+#else
 	__builtin___clear_cache((char *)(code_region + at), (char *)(code_region + at + n));
+#endif
 }
 
 static void *test_links_alloc(uint32_t bytes)
@@ -367,10 +380,18 @@ int main(void)
 	my_tid = 0u;
 	CTIL_N(mem) = fake_mem;
 
-	code_region = (uint8_t *)mmap(NULL, CON_CODE_BYTES + CON_CODE_STUB_BYTES,
-				      PROT_READ | PROT_WRITE | PROT_EXEC,
-				      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	CHECK(code_region != MAP_FAILED, "mmap RWX code region");
+	{
+		int prot = PROT_READ | PROT_WRITE;
+		int flags = MAP_PRIVATE | MAP_ANON;
+#if HAVE_NATIVE_CODE
+		prot |= PROT_EXEC;
+#if defined(__APPLE__) && defined(MAP_JIT)
+		flags |= MAP_JIT;
+#endif
+#endif
+		code_region = (uint8_t *)mmap(NULL, CON_CODE_BYTES + CON_CODE_STUB_BYTES, prot, flags, -1, 0);
+		CHECK(code_region != MAP_FAILED, "mmap code region");
+	}
 
 	/* Commit one stub before spawning worker (must survive all resets) */
 	{
@@ -493,7 +514,18 @@ int main(void)
 		CHECK(CTIL_N(host_code_used)() == 0u, "used reset to 0");
 		CHECK(CTIL_N(host_code_resets)() == ep + 1u, "resets incremented");
 		CHECK(__atomic_load_n(&con_prof_blocks_n, __ATOMIC_ACQUIRE) == 0u, "prof blocks cleared on reset");
+		CHECK(code_seen_epoch != __atomic_load_n(&code_epoch, __ATOMIC_RELAXED),
+		      "host_code_reset leaves caller pending isync");
 		CTIL_N(host_rec_unlock)();
+#if HAVE_NATIVE_CODE
+		if (ep == 0u) {
+			uint32_t before = __atomic_load_n(&isync_hits[0], __ATOMIC_RELAXED);
+			CHECK(CTIL_N(host_code_run)(CON_CODE_BYTES, &cpu_acc) == 0x55AAu,
+			      "stub via host_code_run after reset");
+			CHECK(__atomic_load_n(&isync_hits[0], __ATOMIC_RELAXED) == before + 1u,
+			      "host_code_reset did not skip caller CON_CODE_ISYNC");
+		}
+#endif
 		sync_two();
 	}
 
@@ -527,8 +559,8 @@ int main(void)
 			CHECK(__atomic_load_n(&isync_hits[0], __ATOMIC_RELAXED) == before + 1u,
 			      "main CON_CODE_ISYNC fired on cross-thread block");
 		}
-#endif
 		CHECK(__atomic_load_n(&code_runners, __ATOMIC_ACQUIRE) == 2u, "code_runners == 2");
+#endif
 		for (c = 0; c < LINK_RACE_CELLS; c++)
 			CTIL_N(host_code_link)(c, phase2_entry_a, 0xA0000000ull + c, 100u + c);
 		sync_two();
@@ -539,10 +571,10 @@ int main(void)
 			uint64_t ea = (uint64_t)(uintptr_t)(code_region + phase2_entry_a);
 			uint64_t eb = (uint64_t)(uintptr_t)(code_region + phase2_entry_b);
 			for (c = 0; c < LINK_RACE_CELLS; c++) {
-				uint64_t got_e = t[c].entry;
-				uint64_t got_pc = t[c].pc;
-				uint32_t got_len = t[c].len;
-				CHECK(t[c].taken == 1u, "raced cell marked taken");
+				uint64_t got_e = __atomic_load_n(&t[c].entry, __ATOMIC_ACQUIRE);
+				uint64_t got_pc = __atomic_load_n(&t[c].pc, __ATOMIC_RELAXED);
+				uint32_t got_len = __atomic_load_n(&t[c].len, __ATOMIC_RELAXED);
+				CHECK(__atomic_load_n(&t[c].taken, __ATOMIC_RELAXED) == 1u, "raced cell marked taken");
 				if (got_e == ea) {
 					CHECK(got_pc == 0xA0000000ull + c && got_len == 100u + c,
 					      "raced cell A tuple coherent");
@@ -552,13 +584,18 @@ int main(void)
 				} else {
 					CHECK(0, "raced cell entry matched neither A nor B");
 				}
+#if HAVE_NATIVE_CODE
 				/* Attempt overwrite while code_runners > 1: must be ignored! */
 				CTIL_N(host_code_link)(c, phase2_entry_a, 0xDEADBEEFull, 999u);
-				CHECK(t[c].entry == got_e && t[c].pc == got_pc && t[c].len == got_len,
+				CHECK(__atomic_load_n(&t[c].entry, __ATOMIC_ACQUIRE) == got_e &&
+				      __atomic_load_n(&t[c].pc, __ATOMIC_RELAXED) == got_pc &&
+				      __atomic_load_n(&t[c].len, __ATOMIC_RELAXED) == got_len,
 				      "multi-runner cell kept original target until emptied");
+#endif
 				/* Emptying with CODE_FULL must clear entry and taken */
 				CTIL_N(host_code_link)(c, CODE_FULL, 0u, 0u);
-				CHECK(t[c].entry == 0u && t[c].taken == 0u, "emptied cell cleared");
+				CHECK(__atomic_load_n(&t[c].entry, __ATOMIC_ACQUIRE) == 0u &&
+				      __atomic_load_n(&t[c].taken, __ATOMIC_ACQUIRE) == 0u, "emptied cell cleared");
 			}
 		}
 	}

@@ -1244,8 +1244,9 @@
              nil)
 
            (defun rec-hw-lookup (pc key pg tag-pa)
-             "lock-free lookup of (PC, PA) block under KEY; compiles lock-free outside rec-lock and publishes
-              metadata before host-rec-tag-set release under rec-lock so concurrent SMP readers never see stale data"
+             "lock-free lookup of (PC, PA) block under KEY; compiles lock-free outside rec-lock (or serialized
+              under rec-lock when translator TLS is shared) and publishes metadata before host-rec-tag-set
+              release under rec-lock so concurrent SMP readers never see stale data"
              (declare (type u64 pc key tag-pa) (type u32 pg))
              (let ((slot (rec-slot key)) (tag (wrap 64 (+ key 1))))
                (declare (type u32 slot) (type u64 tag))
@@ -1254,11 +1255,12 @@
                           (= (aref *rec-hw-pa* slot) tag-pa))
                  (return-from rec-hw-lookup slot)))
              (loop
-               (let ((gen0 (host-code-resets)) (tag (wrap 64 (+ key 1))))
-                 (declare (type u32 gen0) (type u64 tag))
-                 (rec-translate-compile pc)
+               (let ((gen0 (host-code-resets)) (tag (wrap 64 (+ key 1))) (shared (host-rec-shared-tls)))
+                 (declare (type u32 gen0) (type u64 tag) (type u8 shared))
+                 (when (= shared 0)
+                   (rec-translate-compile pc))
                  (rec-lock)
-                 (let* ((stale (/= (host-code-resets) gen0))
+                 (let* ((stale (and (= shared 0) (/= (host-code-resets) gen0)))
                         (s (if stale 0 (rec-slot key)))
                         (hit (and (not stale) (= (host-rec-tag *rec-tag* s) tag))))
                    (declare (type u32 s))
@@ -1283,6 +1285,8 @@
                       (host-rec-unlock)
                       (rec-resume-world))
                      (t
+                      (when (= shared 1)
+                        (rec-translate-compile pc))
                       ;; pre-write metadata into slot S before rec-commit publishes *rec-tag*[S] with release
                       (unless (rec-no-room-p *rec-pos* 0)
                         (setf (aref *rec-hw-pc* s) pc
