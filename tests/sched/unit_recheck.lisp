@@ -3,32 +3,37 @@
 
 (in-package :sched)
 
-(declaim (type (unsigned-byte 32) *ur-active-unit* *ur-target* *ur-runs* *ur-rechecks*)
-         (type (simple-array (unsigned-byte 8) (2)) *ur-ready*))
+(declaim (type (unsigned-byte 32) *ur-active-unit* *ur-target* *ur-runs* *ur-rechecks* *ur-shared-mode*)
+         (type (simple-array (unsigned-byte 8) (3)) *ur-ready*))
 (defparameter *ur-active-unit* 0)
 (defparameter *ur-target* 0)
 (defparameter *ur-runs* 0)
 (defparameter *ur-rechecks* 0)
-(defparameter *ur-ready* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ur-shared-mode* 0)
+(defparameter *ur-ready* (make-array 3 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignore slot)) nil)
 
 (defun os-unit-ready-p (u)
   (declare (type (unsigned-byte 32) u))
-  (and (< u 2) (= (aref *ur-ready* u) 1)))
+  (and (< u 3) (= (aref *ur-ready* u) 1)))
 
 (defun os-unit-recheck (u)
   (declare (type (unsigned-byte 32) u))
-  (if (and (= u *ur-active-unit*) (< *ur-runs* *ur-target*))
-      (progn
-        (setq *ur-rechecks* (+ *ur-rechecks* 1))
-        (setf (aref *ur-ready* u) 1)
-        unit-recheck-ready)
-      0))
+  (cond ((and (= u *ur-active-unit*) (< *ur-runs* *ur-target*))
+         (setq *ur-rechecks* (+ *ur-rechecks* 1))
+         (setf (aref *ur-ready* u) 1)
+         unit-recheck-ready)
+        ;; In shared-worker mode, sibling units before and after *ur-active-unit* return a
+        ;; positive timeout so sched-worker-recheck must explicitly propagate UNIT-RECHECK-READY
+        ;; rather than taking min(1000, #xFFFFFFFFFFFFFFFF).
+        ((and (= *ur-shared-mode* 1) (< u 3) (< *ur-runs* *ur-target*))
+         1000)
+        (t 0)))
 
 (defun os-unit-begin (u)
   (declare (type (unsigned-byte 32) u))
-  (when (< u 2)
+  (when (< u 3)
     (setf (aref *ur-ready* u) 0))
   nil)
 
@@ -44,11 +49,14 @@
   nil)
 
 (defun ur-run-phase (unit target shared)
-  "Run TARGET turns on UNIT (SHARED=1 packs UNIT onto worker 0) where turns 1..TARGET-1 become ready in os-unit-recheck."
+  "Run TARGET turns on UNIT (SHARED=1 packs units 0, 1 and 2 onto worker 0) where turns 1..TARGET-1 become ready in os-unit-recheck."
   (declare (type (unsigned-byte 32) unit target shared))
   (sched-lock-enter +sched-lc-ext+)
+  (setq *ur-shared-mode* shared)
   (when (= shared 1)
-    (setf (aref *unit-worker* unit) 0)
+    (setf (aref *unit-worker* 0) 0
+          (aref *unit-worker* 1) 0
+          (aref *unit-worker* 2) 0)
     (setq *unit-shared-mask* (logior *unit-shared-mask* 1)))
   (setf (aref *sched-lock-calls* +sched-lc-unit+) 0)
   (setq *ur-active-unit* unit

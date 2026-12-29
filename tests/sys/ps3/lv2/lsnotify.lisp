@@ -185,10 +185,11 @@
   ;; Masked SPU_EVENT_LR: losing the reservation does not make the SPU runnable.
   (setf (isa.spu:spu-status cpu) isa.spu:+spu-waiting+
         (isa.spu:spu-wait-ch cpu) 0
-        (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-tm+
+        (isa.spu:spu-event-mask cpu) 0
         (isa.spu:spu-event-stat cpu) 0)
   (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
   (mem-write 32 line #x9ABC)
   (unless (and (= (os-unit-recheck slot) (spu-recheck-usec slot))
-               (not (spu-runnable-p slot)))
+               (not (spu-runnable-p slot))
+               (= *spu-line-watching* 0))
     (error "masked SPU_EVENT_LR unexpectedly returned unit-recheck-ready")))

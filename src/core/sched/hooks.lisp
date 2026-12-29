@@ -68,6 +68,8 @@
 ;;;;                              waking it (an event of time), 0 for none,
 ;;;;                              or UNIT-RECHECK-READY when the check itself
 ;;;;                              made U ready to run immediately without sleep
+;;;;                              (requires (os-unit-ready-p u) to be true
+;;;;                              under the held lock)
 ;;;;   (os-unit-begin u)          the lock held, before a turn
 ;;;;   (os-unit-run u max)        no lock held: run U's code, at most MAX
 ;;;;                              instructions -> how many. It reads and

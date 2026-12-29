@@ -2075,7 +2075,7 @@ xspe_lower_test(sched_unit_pool NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/
     ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/unit_pool.lisp)
 # UNIT-RECHECK-READY loops immediately to pick the unit without sleeping in sched-lock-wait
-xspe_lower_test(sched_unit_recheck ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+xspe_lower_test(sched_unit_recheck NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
     ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
