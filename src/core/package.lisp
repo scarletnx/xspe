@@ -208,7 +208,7 @@
     #:order-mask #:order-cover #:order-accesses #:insn-ordering #:*guests-at-once* #:host-barrier
     #:insn-atomic #:declare-insn-atomic #:atomic-order-fields #:isa-atomic-insns #:choose-atomic-insn #:atomic-strategy
     #:host-wmem-rmw8 #:host-wmem-rmw16 #:host-wmem-rmw32 #:host-wmem-rmw64 #:host-wmem-cmpxchg128 #:rmw-mem #:rmw-op
-    #:host-line-lock #:host-line-unlock #:line-locked #:line-stored
+    #:host-line-lock #:host-line-unlock #:line-locked #:line-stored #:bytes-stored
     ;; page tables (pt.lisp)
     #:defptentry #:defptfmt #:defpt #:pt-build-form #:pt-translate #:pt-read #:pt-write #:pt-span #:pt-entry
     #:pt-field #:pt-map #:pt-unmap #:pt-protect #:pt-reset #:pt-invalidate #:pt-layout #:pt-set-layout
