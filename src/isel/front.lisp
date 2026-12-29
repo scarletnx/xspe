@@ -1906,7 +1906,7 @@
       (let* ((*prove-host-ieee-nan* (or *prove-host-ieee-nan* (fp-host-ieee-nan-p host)))
              (trap-val (if (= trap-w 128) host-trap (funcall operand :i64 host-trap)))
              (quiet `(and ,assume (= ,(if guest-trap guest-trap `(wrap ,trap-w ,trap-val)) 0)
-                          ,@(loop for ((nil r)) in tested collect (lanes-known-p isa `(:reg ,r)))))
+                          ,@(loop for ((nil r)) in tested collect (lanes-known-p isa `(:reg ,r) (known-lanes-place effects isa)))))
              (r (if guest-trap
                     (apply #'prove-same `(b2i (/= ,guest-trap 0)) `(b2i (/= (wrap ,trap-w ,trap-val) 0))
                            :assume assume keys)
@@ -1919,20 +1919,31 @@
                                                  :host host :fields fields :slots slots :assume quiet :isa isa))
             r))))
 
+  (defun known-lanes-place (effects isa)
+    "the leaf of the exceptions' register that EFFECTS, an instruction's writes, name (KNOWN-LANES-BIT)"
+    (let ((slot (known-lanes-bit isa)))
+      (list :slot (or (loop for ((kind name)) in effects when (and (eq kind :slot) (core::same-name-p name slot)) return name)
+                      slot))))
+
   (defun prove-known-lanes (isa effects tested host assume keys)
     "-> the proof that where each of TESTED, a variant's (:trap R) writes, is 0, R's lanes are known (LANES-KNOWN-P), and
      that after the instruction, whose own writes are EFFECTS, those of each R and of each register it writes are, whatever
-     they were before: so the recompiler need not test one of them again behind it, whichever way it was run"
+     they were before, and those of any other that were are still, no sticky bit being cleared: so the recompiler need not
+     test one of them again behind it, whichever way it was run"
     (let* ((slot (known-lanes-bit isa))
-           (sticky (cdr (find-if (lambda (w) (and (eq (caar w) :slot) (core::same-name-p (second (car w)) slot))) effects)))
+           (write (find-if (lambda (w) (and (eq (caar w) :slot) (core::same-name-p (second (car w)) slot))) effects))
+           (sticky (cdr write))
            (r (list :proved 0)))
+      (unless write
+        (return-from prove-known-lanes (list :unsupported "tests of single registers, and no write of the exceptions' register")))
       (flet ((holds (test under)
                (when (eq (car r) :proved)
                  (setq r (static-sides-proved r (apply #'prove-same `(b2i ,test) 1 :assume under keys))))))
+        (holds `(= (logand (:slot ,(second (car write))) (logxor ,sticky ,(1- (ash 1 128)))) 0) assume)
         (loop for ((nil reg) . plan) in tested
               for x = (catch 'unprovable (host-plan-expr plan host))
               do (when (and (consp x) (eq (car x) :unsupported)) (return-from prove-known-lanes x))
-                 (holds (lanes-known-p isa `(:reg ,reg)) `(and ,assume (= (wrap ,(trap-plan-width plan) ,x) 0)))
+                 (holds (lanes-known-p isa `(:reg ,reg) (known-lanes-place effects isa)) `(and ,assume (= (wrap ,(trap-plan-width plan) ,x) 0)))
                  (holds (lanes-known-p isa `(:reg ,reg) sticky) assume))
         (loop for (place . value) in effects
               when (eq (car place) :gpr) do (holds (lanes-known-p isa value sticky) assume)))
