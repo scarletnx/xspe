@@ -22,23 +22,24 @@
   (defconstant +rgb444+ 4)
   (defconstant +rgb555+ 5)
   (defconstant +rgb888+ 6 "three bytes a pixel")
-  (defconstant +scan-room+ 1048576 "the words that a picture may take: 480 lines of 8 KiB, and more"))
+  (defconstant +scan-room+ 1048576 "the words that a picture may take: 480 lines of 8 KiB, and more")
+  (defconstant +scan-past+ 2097152 "where a line starts that lies past that room, in whatever format"))
 
 (defstruct (scan (:conc-name scan-))
   (memory (make-array 1048576 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (1048576)))
-  (x 0 :type u32) (y 0 :type u32) (stride 0 :type u32) (border 0 :type u32) (data 0 :type u32) (rgb 0 :type u32))
+  (x 0 :type u32) (y 0 :type u32) (start 0 :type u32) (border 0 :type u32) (data 0 :type u32) (rgb 0 :type u32))
 
 (defregs scan
   (memory :count 1048576 :width 32 :doc "from the picture's first pixel on")
-  (x :width 12 :storage 32) (y :width 12 :storage 32)
-  (stride :width 20 :storage 32 :doc "from a line to the next: pixels, or words of memory where a pixel has three bytes. A larger one leaves only the first line in the memory")
+  (x :width 12 :storage 32) (y :width 12 :storage 32 :doc "no instruction needs it: START says where the line lies")
+  (start :width 22 :storage 32 :doc "the line's first pixel, counted from the picture's first one; in words of memory where a pixel has three bytes. +SCAN-PAST+ at most")
   (border :width 24 :storage 32 :doc "the colour that is shown while the controller is off")
   (data :width 32 :doc "the pixel as it lies in memory") (rgb :width 24 :storage 32))
 
 (defisa scan :width 8 :word 8 :endian :big :state scan
   :doc "a pixel of a frame buffer: a step's number, then the size or the format")
 
-(defmacro place () "the pixel's number, counted from the first one" `(+ (* (reg y) (reg stride)) (reg x)))
+(defmacro place () "the pixel's number, counted from the first one" `(+ (reg start) (reg x)))
 ;; what a display controller shows past the memory that a picture may take is not known here: black is our choice
 (defmacro word (n) "word N of the memory, 0 past its end" `(let ((i ,n)) (if (< i 1048576) (reg memory i) 0)))
 (defmacro channel (n at) "the N bits of the pixel from bit AT on, widened to 8 by their own upper bits"
@@ -50,7 +51,7 @@
   (let ((n (place))) (set-reg data (logand (ash (word (ash n -1)) (- (* 16 (logand n 1)))) #xFFFF))))
 
 (definsn scan thirds "0000 0010" (:doc "three bytes a pixel, the lowest first: four pixels lie in three words")
-  (let* ((k (logand (reg x) 3)) (n (+ (* (reg y) (reg stride)) (ash (* 3 (reg x)) -2))) (low (word n)))
+  (let* ((k (logand (reg x) 3)) (n (+ (reg start) (ash (* 3 (reg x)) -2))) (low (word n)))
     (declare (type u32 k n low))
     (set-reg data (case k
                     (0 low)
