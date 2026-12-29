@@ -8,8 +8,9 @@
            #:loongarch-ll-valid #:loongarch-ll-addr
            #:loongarch-csr #:loongarch-iocsr #:loongarch-timer
            #:loongarch-pc #:loongarch-npc #:loongarch-exc
+           #:loongarch-vh #:loongarch-xh
            #:+exc-none+ #:+exc-illegal+ #:+exc-syscall+ #:+exc-break+
-           #:+exc-bce+ #:+exc-dbcl+ #:+exc-idle+
+           #:+exc-bce+ #:+exc-dbcl+ #:+exc-idle+ #:+exc-fpe+
            #:la-load #:la-store #:la-step #:la-run
            #:la-decode #:la-exec #:la-exec-index
            #:la-emit32 #:la-disasm #:la-disasm-all #:la-asm #:la-asm-all

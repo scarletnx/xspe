@@ -2,7 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; [LAREF] Vol. 1 v1.10: 32 GPRs r0-r31 (r0 hardwired 0; 64-bit on LA64,
-;;;; 32-bit on LA32), 32 64-bit FPRs f0-f31, 8 1-bit FP condition flag
+;;;; 32-bit on LA32), 32 64-bit FPRs f0-f31 (the low bits of the 128-bit LSX
+;;;; registers vr0-vr31, themselves the low half of the 256-bit LASX registers
+;;;; xr0-xr31), 8 1-bit FP condition flag
 ;;;; registers fcc0-fcc7, 32-bit FCSR0 (with alias views FCSR1..FCSR3),
 ;;;; LL/SC reservation state, CSRs (ERA, LLBCTL, TID, SAVE0..3, etc.),
 ;;;; IOCSR space, stable timer counter, and pc/npc/exc.
@@ -29,7 +31,11 @@
   (timer 0 :type (unsigned-byte 64))         ; stable counter read by rdtime*.w / rdtime.d
   (pc 0 :type (unsigned-byte 64))
   (npc 0 :type (unsigned-byte 64))
-  (exc 0 :type (unsigned-byte 8)))
+  (exc 0 :type (unsigned-byte 8))
+  (vh (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (32)))   ; bits 127:64 of vr n (LSX)
+  (xh (make-array 32 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (32)))) ; bits 255:128 of xr n (LASX)
 
 ;;; Pending exceptions (loongarch-exc)
 (defconstant +exc-none+ 0)
@@ -39,6 +45,7 @@
 (defconstant +exc-bce+ 4)                    ; Bounds Check Error (asrtle/asrtgt/ldgt/ldle/stgt/stle)
 (defconstant +exc-dbcl+ 5)                   ; DBCL debug call
 (defconstant +exc-idle+ 6)                   ; IDLE wait-for-interrupt
+(defconstant +exc-fpe+ #x12)                 ; an FP exception that FCSR0.Enables traps (its Ecode)
 
 (defexceptions loongarch :place (loongarch-exc cpu)
   :kinds ((:illegal +exc-illegal+)
@@ -46,11 +53,18 @@
           (:break +exc-break+)
           (:bce +exc-bce+)
           (:dbcl +exc-dbcl+)
-          (:idle +exc-idle+)))
+          (:idle +exc-idle+)
+          (:fpe +exc-fpe+)))
 
 (defregs loongarch
   (gpr :count 32 :width 64 :zero 0 :role :gpr :slot loongarch-r)
-  (fpr :count 32 :width 64 :role :fpr :slot loongarch-f))
+  (fpr :count 32 :width 64 :role :fpr :slot loongarch-f)
+  ;; [LAREF] and [QEMU] cpu.h fpr_t: FR n is bits 63:0 of VR n, VR n bits 127:0 of XR n. What a
+  ;; narrower write leaves above its own width is architecturally undefined; here it is kept.
+  (vrh :count 32 :width 64 :slot loongarch-vh :doc "bits 127:64 of vr n")
+  (xrh :count 32 :width 128 :slot loongarch-xh :doc "bits 255:128 of xr n")
+  (vr :count 32 :width 128 :join (fpr vrh))
+  (xr :count 32 :width 256 :join (fpr vrh xrh)))
 
 (defcontrol loongarch :pc (loongarch-pc cpu) :npc (loongarch-npc cpu)
   :addr-width 64 :insn-bytes 4 :rel-base :pc)
@@ -210,7 +224,10 @@
 
 (defun la-accrue-fflags (cpu cflags)
   "Update FCSR0 Cause [28:24] and sticky Flags [20:16] from core float flags
-   (bit0=NV bit1=DZ bit2=OF bit3=UF bit4=NX; LoongArch order is V Z O U I)."
+   (bit0=NV bit1=DZ bit2=OF bit3=UF bit4=NX; LoongArch order is V Z O U I).
+   -> 1 when Enables [4:0] traps one of them: Cause tells which, Flags stay, the
+   floating-point exception is raised and the instruction writes no result; else 0
+   ([LAREF] 3.1.2; [QEMU] target/loongarch/tcg/fpu_helper.c, update_fcsr0_mask)."
   (declare (type loongarch cpu) (type (unsigned-byte 8) cflags))
   (let* ((la5 (logior (if (/= (logand cflags 1) 0) #x10 0)
                       (if (/= (logand cflags 2) 0) #x08 0)
@@ -218,9 +235,17 @@
                       (if (/= (logand cflags 8) 0) #x02 0)
                       (if (/= (logand cflags 16) 0) #x01 0)))
          (cur (logand (loongarch-fcsr cpu) (lognot #x1F000000))))
-    (setf (loongarch-fcsr cpu)
-          (logior cur (ash la5 24) (ash la5 16)))
-    nil))
+    (cond ((/= (logand la5 cur) 0)
+           (setf (loongarch-fcsr cpu) (logior cur (ash la5 24)))
+           (with-isa (loongarch) (raise :fpe))
+           1)
+          (t (setf (loongarch-fcsr cpu)
+                   (logior cur (ash la5 24) (ash la5 16)))
+             0))))
+
+(defmacro la-fp-commit (flags &body writes)
+  "Report the core float FLAGS of an operation in FCSR0, then do WRITES (its result) unless they trap."
+  `(when (= (la-accrue-fflags cpu ,flags) 0) ,@writes))
 
 (defun la-fcsr-read (cpu idx)
   "Read FCSR0..FCSR3 ([LAREF] 3.1.2)."

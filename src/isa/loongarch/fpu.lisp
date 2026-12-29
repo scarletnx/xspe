@@ -5,105 +5,58 @@
 ;;;; arithmetic, FMA, min/max/mina/maxa, abs/neg/sqrt/recip/rsqrt/frecipe/frsqrte,
 ;;;; fscaleb/flogb, fcopysign, fclass, fcmp.cond, conversions (fcvt, ftint*,
 ;;;; ffint*, frint), fmov/fsel, GPR/FPR/FCSR/FCC transfers, and FP loads/stores.
+;;;; The results and flags of the arithmetic are fpval.lisp's.
 
 (in-package :isa.loongarch)
 
+;; A 32-bit result leaves bits 63:32 of the FPR architecturally undefined ([LAREF] 3.1.1.1); [QEMU]
+;; sets them to ones after most instructions (nanbox_s) and to other values after FRINT.S and FTINT.
 (defmacro la-get-f32 (idx) `(wrap 32 (reg fpr ,idx)))
-(defmacro la-set-f32 (idx val) `(set-reg fpr ,idx (wrap 32 ,val)))
+(defmacro la-set-f32 (idx val) `(set-reg fpr ,idx (logior (ash (undefined 32) 32) (wrap 32 ,val))))
 (defmacro la-get-f64 (idx) `(reg fpr ,idx))
 (defmacro la-set-f64 (idx val) `(set-reg fpr ,idx (wrap 64 ,val)))
 
-;;; ---- Arithmetic ([LAREF] 3.2.1.1) -----------------------------------------
+(defmacro la-get-f (fmt idx) (if (eq fmt :f32) `(la-get-f32 ,idx) `(la-get-f64 ,idx)))
+(defmacro la-set-f (fmt idx val) (if (eq fmt :f32) `(la-set-f32 ,idx ,val) `(la-set-f64 ,idx ,val)))
 
-(defmacro define-la-fp-bin (name fmt op doc)
-  (let ((get (if (eq fmt :f32) 'la-get-f32 'la-get-f64))
-        (set (if (eq fmt :f32) 'la-set-f32 'la-set-f64)))
-    `(defla ,name (:doc ,doc)
-       (let ((rm (la-rm-code cpu))
-             (a (,get fj))
-             (b (,get fk)))
-         (la-accrue-fflags cpu (fflags ,op ,fmt rm a b))
-         (,set fd (,op ,fmt rm a b))))))
+(defmacro define-la-fp (stem op rm sources doc)
+  "STEM.S and STEM.D: OP of fpval.lisp on the registers SOURCES (fields), rounded in FCSR0.RM with RM;
+   its flags go to FCSR0"
+  `(progn
+     ,@(loop for (suffix fmt long) in '((".S" :f32 "Single") (".D" :f64 "Double"))
+             for vars = (subseq '(a b c) 0 (length sources))
+             for args = (if rm (cons 'rm vars) vars)
+             collect
+             `(defla ,(intern (format nil "~A~A" stem suffix)) (:doc ,(format nil "~A ~A" doc long))
+                (let (,@(when rm '((rm (la-rm-code cpu))))
+                      ,@(loop for v in vars for s in sources collect `(,v (la-get-f ,fmt ,s))))
+                  (la-fp-commit (la-fpf ,op ,fmt ,@args)
+                    (la-set-f ,fmt fd (la-fp ,op ,fmt ,@args))))))))
 
-(define-la-fp-bin fadd.s :f32 fadd "FP Add Single")
-(define-la-fp-bin fadd.d :f64 fadd "FP Add Double")
-(define-la-fp-bin fsub.s :f32 fsub "FP Subtract Single")
-(define-la-fp-bin fsub.d :f64 fsub "FP Subtract Double")
-(define-la-fp-bin fmul.s :f32 fmul "FP Multiply Single")
-(define-la-fp-bin fmul.d :f64 fmul "FP Multiply Double")
-(define-la-fp-bin fdiv.s :f32 fdiv "FP Divide Single")
-(define-la-fp-bin fdiv.d :f64 fdiv "FP Divide Double")
+;;; ---- Arithmetic ([LAREF] 3.2.1.1-4) ---------------------------------------
 
-;;; ---- Fused multiply-add ([LAREF] 3.2.1.2) ---------------------------------
+(define-la-fp fadd add t (fj fk) "FP Add")
+(define-la-fp fsub sub t (fj fk) "FP Subtract")
+(define-la-fp fmul mul t (fj fk) "FP Multiply")
+(define-la-fp fdiv div t (fj fk) "FP Divide")
+(define-la-fp fmadd madd t (fj fk fa) "FP Fused Multiply-Add")
+(define-la-fp fmsub msub t (fj fk fa) "FP Fused Multiply-Subtract")
+(define-la-fp fnmadd nmadd t (fj fk fa) "FP Fused Negated Multiply-Add")
+(define-la-fp fnmsub nmsub t (fj fk fa) "FP Fused Negated Multiply-Subtract")
+(define-la-fp fmax max nil (fj fk) "FP Maximum")
+(define-la-fp fmin min nil (fj fk) "FP Minimum")
+(define-la-fp fmaxa maxa nil (fj fk) "FP Maximum Magnitude")
+(define-la-fp fmina mina nil (fj fk) "FP Minimum Magnitude")
+(define-la-fp fsqrt sqrt t (fj) "FP Square Root")
+(define-la-fp frecip recip t (fj) "FP Reciprocal")
+(define-la-fp frsqrt rsqrt t (fj) "FP Reciprocal Square Root")
+(define-la-fp flogb logb nil (fj) "FP Extract Unbiased Exponent")
+(define-la-fp frint rint t (fj) "FP Round to Integral")
 
-(defmacro define-la-fma (name fmt neg-a neg-c doc)
-  (let ((get (if (eq fmt :f32) 'la-get-f32 'la-get-f64))
-        (set (if (eq fmt :f32) 'la-set-f32 'la-set-f64)))
-    `(defla ,name (:doc ,doc)
-       (let ((rm (la-rm-code cpu))
-             (a ,(if neg-a `(fneg ,fmt (,get fj)) `(,get fj)))
-             (b (,get fk))
-             (c ,(if neg-c `(fneg ,fmt (,get fa)) `(,get fa))))
-         (la-accrue-fflags cpu (fflags ffma ,fmt rm a b c))
-         (,set fd (ffma ,fmt rm a b c))))))
-
-(define-la-fma fmadd.s  :f32 nil nil "FP Fused Multiply-Add Single")
-(define-la-fma fmadd.d  :f64 nil nil "FP Fused Multiply-Add Double")
-(define-la-fma fmsub.s  :f32 nil t   "FP Fused Multiply-Subtract Single")
-(define-la-fma fmsub.d  :f64 nil t   "FP Fused Multiply-Subtract Double")
-(define-la-fma fnmadd.s :f32 t   t   "FP Fused Negated Multiply-Add Single")
-(define-la-fma fnmadd.d :f64 t   t   "FP Fused Negated Multiply-Add Double")
-(define-la-fma fnmsub.s :f32 t   nil "FP Fused Negated Multiply-Subtract Single")
-(define-la-fma fnmsub.d :f64 t   nil "FP Fused Negated Multiply-Subtract Double")
-
-;;; ---- Min / Max / MinA / MaxA ([LAREF] 3.2.1.3) ----------------------------
-
-(defmacro define-la-minmax (name fmt op doc)
-  (let ((get (if (eq fmt :f32) 'la-get-f32 'la-get-f64))
-        (set (if (eq fmt :f32) 'la-set-f32 'la-set-f64))
-        (qnan (if (eq fmt :f32) '+la-f32-qnan+ '+la-f64-qnan+)))
-    `(defla ,name (:doc ,doc)
-       (let ((a (,get fj))
-             (b (,get fk)))
-         (when (or (fsnan-p ,fmt a) (fsnan-p ,fmt b))
-           (la-accrue-fflags cpu 1))
-         (,set fd
-               (cond ((and (fnan-p ,fmt a) (fnan-p ,fmt b)) ,qnan)
-                     ((fnan-p ,fmt a) b)
-                     ((fnan-p ,fmt b) a)
-                     (t (,op ,fmt a b))))))))
-
-(define-la-minmax fmax.s :f32 fmaxnum "FP Maximum Single")
-(define-la-minmax fmax.d :f64 fmaxnum "FP Maximum Double")
-(define-la-minmax fmin.s :f32 fminnum "FP Minimum Single")
-(define-la-minmax fmin.d :f64 fminnum "FP Minimum Double")
-
-(defmacro define-la-minmaxa (name fmt maxp doc)
-  (let ((get (if (eq fmt :f32) 'la-get-f32 'la-get-f64))
-        (set (if (eq fmt :f32) 'la-set-f32 'la-set-f64))
-        (qnan (if (eq fmt :f32) '+la-f32-qnan+ '+la-f64-qnan+))
-        (tie (if maxp 'fmaxnum 'fminnum)))
-    `(defla ,name (:doc ,doc)
-       (let ((a (,get fj))
-             (b (,get fk)))
-         (when (or (fsnan-p ,fmt a) (fsnan-p ,fmt b))
-           (la-accrue-fflags cpu 1))
-         (,set fd
-               (cond ((and (fnan-p ,fmt a) (fnan-p ,fmt b)) ,qnan)
-                     ((fnan-p ,fmt a) b)
-                     ((fnan-p ,fmt b) a)
-                     (t (let ((ma (fabs ,fmt a))
-                              (mb (fabs ,fmt b)))
-                          (cond ((= (flt ,fmt mb ma) 1) ,(if maxp 'a 'b))
-                                ((= (flt ,fmt ma mb) 1) ,(if maxp 'b 'a))
-                                (t (,tie ,fmt a b)))))))))))
-
-(define-la-minmaxa fmaxa.s :f32 t   "FP Maximum Magnitude Single")
-(define-la-minmaxa fmaxa.d :f64 t   "FP Maximum Magnitude Double")
-(define-la-minmaxa fmina.s :f32 nil "FP Minimum Magnitude Single")
-(define-la-minmaxa fmina.d :f64 nil "FP Minimum Magnitude Double")
-
-;;; ---- Unary arithmetic, reciprocal and square root ([LAREF] 3.2.1.4) -------
+;; The estimates have a relative error under 2^-14 *(unverified)*; [QEMU]
+;; gives the rounded quotient, and so does this model.
+(define-la-fp frecipe recip t (fj) "FP Reciprocal Estimate")
+(define-la-fp frsqrte rsqrt t (fj) "FP Reciprocal Square Root Estimate")
 
 (defla fabs.s (:doc "FP Absolute Value Single")
   (la-set-f32 fd (fabs :f32 (la-get-f32 fj))))
@@ -117,139 +70,21 @@
 (defla fneg.d (:doc "FP Negate Double")
   (la-set-f64 fd (fneg :f64 (la-get-f64 fj))))
 
-(defla fsqrt.s (:doc "FP Square Root Single")
-  (let ((rm (la-rm-code cpu))
-        (a (la-get-f32 fj)))
-    (la-accrue-fflags cpu (fflags fsqrt :f32 rm a))
-    (la-set-f32 fd (fsqrt :f32 rm a))))
-
-(defla fsqrt.d (:doc "FP Square Root Double")
-  (let ((rm (la-rm-code cpu))
-        (a (la-get-f64 fj)))
-    (la-accrue-fflags cpu (fflags fsqrt :f64 rm a))
-    (la-set-f64 fd (fsqrt :f64 rm a))))
-
-(defla frecip.s (:doc "FP Reciprocal Single")
-  (let ((rm (la-rm-code cpu))
-        (a (la-get-f32 fj)))
-    (la-accrue-fflags cpu (fflags fdiv :f32 rm #x3F800000 a))
-    (la-set-f32 fd (fdiv :f32 rm #x3F800000 a))))
-
-(defla frecip.d (:doc "FP Reciprocal Double")
-  (let ((rm (la-rm-code cpu))
-        (a (la-get-f64 fj)))
-    (la-accrue-fflags cpu (fflags fdiv :f64 rm #x3FF0000000000000 a))
-    (la-set-f64 fd (fdiv :f64 rm #x3FF0000000000000 a))))
-
-(defla frsqrt.s (:doc "FP Reciprocal Square Root Single")
-  (let* ((rm (la-rm-code cpu))
-         (a (la-get-f32 fj))
-         (s (fsqrt :f32 rm a))
-         (sf (fflags fsqrt :f32 rm a))
-         (df (fflags fdiv :f32 rm #x3F800000 s)))
-    (la-accrue-fflags cpu (logior sf df))
-    (la-set-f32 fd (fdiv :f32 rm #x3F800000 s))))
-
-(defla frsqrt.d (:doc "FP Reciprocal Square Root Double")
-  (let* ((rm (la-rm-code cpu))
-         (a (la-get-f64 fj))
-         (s (fsqrt :f64 rm a))
-         (sf (fflags fsqrt :f64 rm a))
-         (df (fflags fdiv :f64 rm #x3FF0000000000000 s)))
-    (la-accrue-fflags cpu (logior sf df))
-    (la-set-f64 fd (fdiv :f64 rm #x3FF0000000000000 s))))
-
-(defla frecipe.s (:doc "FP Reciprocal Estimate Single")
-  (let ((rm (la-rm-code cpu))
-        (a (la-get-f32 fj)))
-    (la-accrue-fflags cpu (fflags fdiv :f32 rm #x3F800000 a))
-    (la-set-f32 fd (fdiv :f32 rm #x3F800000 a))))
-
-(defla frecipe.d (:doc "FP Reciprocal Estimate Double")
-  (let ((rm (la-rm-code cpu))
-        (a (la-get-f64 fj)))
-    (la-accrue-fflags cpu (fflags fdiv :f64 rm #x3FF0000000000000 a))
-    (la-set-f64 fd (fdiv :f64 rm #x3FF0000000000000 a))))
-
-(defla frsqrte.s (:doc "FP Reciprocal Square Root Estimate Single")
-  (let* ((rm (la-rm-code cpu))
-         (a (la-get-f32 fj))
-         (s (fsqrt :f32 rm a))
-         (sf (fflags fsqrt :f32 rm a))
-         (df (fflags fdiv :f32 rm #x3F800000 s)))
-    (la-accrue-fflags cpu (logior sf df))
-    (la-set-f32 fd (fdiv :f32 rm #x3F800000 s))))
-
-(defla frsqrte.d (:doc "FP Reciprocal Square Root Estimate Double")
-  (let* ((rm (la-rm-code cpu))
-         (a (la-get-f64 fj))
-         (s (fsqrt :f64 rm a))
-         (sf (fflags fsqrt :f64 rm a))
-         (df (fflags fdiv :f64 rm #x3FF0000000000000 s)))
-    (la-accrue-fflags cpu (logior sf df))
-    (la-set-f64 fd (fdiv :f64 rm #x3FF0000000000000 s))))
-
-;;; ---- ScaleB, LogB, CopySign, Class ([LAREF] 3.2.1.5-6) --------------------
+;;; ---- ScaleB, CopySign, Class ([LAREF] 3.2.1.5-6) --------------------------
 
 (defla fscaleb.s (:doc "FP Scale Binary Exponent Single")
   (let ((rm (la-rm-code cpu))
         (a (la-get-f32 fj))
         (n (sext 32 (la-get-f32 fk))))
-    (cond ((fnan-p :f32 a)
-           (when (fsnan-p :f32 a) (la-accrue-fflags cpu 1))
-           (la-set-f32 fd +la-f32-qnan+))
-          ((or (finf-p :f32 a) (fzero-p :f32 a))
-           (la-set-f32 fd a))
-          (t (let* ((clamped (cond ((> n 2048) 2048) ((< n -2048) -2048) (t n)))
-                    (s (fsign :f32 a))
-                    (e (+ (funit-exp :f32 a) clamped))
-                    (m (fsig :f32 a)))
-               (la-accrue-fflags cpu (fflags fround-parts :f32 rm s e m))
-               (la-set-f32 fd (fround-parts :f32 rm s e m)))))))
+    (la-fp-commit (la-fpf scaleb :f32 rm a n)
+      (la-set-f32 fd (la-fp scaleb :f32 rm a n)))))
 
 (defla fscaleb.d (:doc "FP Scale Binary Exponent Double")
   (let ((rm (la-rm-code cpu))
         (a (la-get-f64 fj))
         (n (sext 64 (la-get-f64 fk))))
-    (cond ((fnan-p :f64 a)
-           (when (fsnan-p :f64 a) (la-accrue-fflags cpu 1))
-           (la-set-f64 fd +la-f64-qnan+))
-          ((or (finf-p :f64 a) (fzero-p :f64 a))
-           (la-set-f64 fd a))
-          (t (let* ((clamped (cond ((> n 8192) 8192) ((< n -8192) -8192) (t n)))
-                    (s (fsign :f64 a))
-                    (e (+ (funit-exp :f64 a) clamped))
-                    (m (fsig :f64 a)))
-               (la-accrue-fflags cpu (fflags fround-parts :f64 rm s e m))
-               (la-set-f64 fd (fround-parts :f64 rm s e m)))))))
-
-(defla flogb.s (:doc "FP Extract Unbiased Exponent Single")
-  (let ((a (la-get-f32 fj)))
-    (cond ((fnan-p :f32 a)
-           (when (fsnan-p :f32 a) (la-accrue-fflags cpu 1))
-           (la-set-f32 fd +la-f32-qnan+))
-          ((finf-p :f32 a) (la-set-f32 fd (finfinity :f32 0)))
-          ((fzero-p :f32 a)
-           (la-accrue-fflags cpu 2)
-           (la-set-f32 fd (finfinity :f32 1)))
-          (t (let* ((sig (fsig :f32 a))
-                    (k (- 31 (la-clz32 (wrap 32 sig))))
-                    (exp (+ (funit-exp :f32 a) k)))
-               (la-set-f32 fd (int-to-f :f32 0 exp)))))))
-
-(defla flogb.d (:doc "FP Extract Unbiased Exponent Double")
-  (let ((a (la-get-f64 fj)))
-    (cond ((fnan-p :f64 a)
-           (when (fsnan-p :f64 a) (la-accrue-fflags cpu 1))
-           (la-set-f64 fd +la-f64-qnan+))
-          ((finf-p :f64 a) (la-set-f64 fd (finfinity :f64 0)))
-          ((fzero-p :f64 a)
-           (la-accrue-fflags cpu 2)
-           (la-set-f64 fd (finfinity :f64 1)))
-          (t (let* ((sig (fsig :f64 a))
-                    (k (- 63 (la-clz64 sig)))
-                    (exp (+ (funit-exp :f64 a) k)))
-               (la-set-f64 fd (int-to-f :f64 0 exp)))))))
+    (la-fp-commit (la-fpf scaleb :f64 rm a n)
+      (la-set-f64 fd (la-fp scaleb :f64 rm a n)))))
 
 (defla fcopysign.s (:doc "FP Copy Sign Single")
   (la-set-f32 fd (fcopysign :f32 (la-get-f32 fj) (la-get-f32 fk))))
@@ -258,55 +93,21 @@
   (la-set-f64 fd (fcopysign :f64 (la-get-f64 fj) (la-get-f64 fk))))
 
 (defla fclass.s (:doc "FP Classify Single ([LAREF] 3.2.1.6)")
-  (let* ((a (la-get-f32 fj))
-         (s (fsign :f32 a)))
-    (la-set-f32 fd
-                (cond ((fsnan-p :f32 a) #x001)
-                      ((fnan-p :f32 a) #x002)
-                      ((finf-p :f32 a) (if (= s 1) #x004 #x040))
-                      ((fzero-p :f32 a) (if (= s 1) #x020 #x200))
-                      ((fsubnormal-p :f32 a) (if (= s 1) #x010 #x100))
-                      (t (if (= s 1) #x008 #x080))))))
+  (la-set-f32 fd (la-fp class :f32 (la-get-f32 fj))))
 
 (defla fclass.d (:doc "FP Classify Double ([LAREF] 3.2.1.6)")
-  (let* ((a (la-get-f64 fj))
-         (s (fsign :f64 a)))
-    (la-set-f64 fd
-                (cond ((fsnan-p :f64 a) #x001)
-                      ((fnan-p :f64 a) #x002)
-                      ((finf-p :f64 a) (if (= s 1) #x004 #x040))
-                      ((fzero-p :f64 a) (if (= s 1) #x020 #x200))
-                      ((fsubnormal-p :f64 a) (if (= s 1) #x010 #x100))
-                      (t (if (= s 1) #x008 #x080))))))
+  (la-set-f64 fd (la-fp class :f64 (la-get-f64 fj))))
 
 ;;; ---- Comparisons ([LAREF] 3.2.1.7) ----------------------------------------
 
 (defmacro define-la-fcmp (name fmt doc)
-  (let ((get (if (eq fmt :f32) 'la-get-f32 'la-get-f64)))
-    `(defla ,name (:doc ,doc)
-       (let* ((a (,get fj))
-              (b (,get fk))
-              (sig (/= (logand fcond 1) 0))
-              (cc (ash fcond -1))
-              (un (/= (funord ,fmt a b) 0))
-              (eq (= (feq ,fmt a b) 1))
-              (lt (= (flt ,fmt a b) 1))
-              (res (case cc
-                     (0  nil)                      ; af
-                     (1  lt)                       ; lt
-                     (2  eq)                       ; eq
-                     (3  (or lt eq))               ; le
-                     (4  un)                       ; un
-                     (5  (or un lt))               ; ult
-                     (6  (or un eq))               ; ueq
-                     (7  (or un lt eq))            ; ule
-                     (8  (and (not un) (not eq)))  ; ne
-                     (10 (not un))                 ; or
-                     (12 (or un (not eq)))         ; une
-                     (t  nil))))
-         (when (or (fsnan-p ,fmt a) (fsnan-p ,fmt b) (and sig un))
-           (la-accrue-fflags cpu 1))
-         (setf (aref (loongarch-fcc cpu) cd) (b2i res))))))
+  `(defla ,name (:doc ,doc)
+     (if (la-fcond-p fcond)
+         (let ((a (la-get-f ,fmt fj))
+               (b (la-get-f ,fmt fk)))
+           (la-fp-commit (la-fpf cmp ,fmt fcond a b)
+             (setf (aref (loongarch-fcc cpu) cd) (la-fp cmp ,fmt fcond a b))))
+         (raise :illegal))))
 
 (define-la-fcmp fcmp.cond.s :f32 "FP Compare Single")
 (define-la-fcmp fcmp.cond.d :f64 "FP Compare Double")
@@ -316,25 +117,21 @@
 (defla fcvt.s.d (:doc "Convert Double to Single")
   (let ((rm (la-rm-code cpu))
         (a (la-get-f64 fj)))
-    (la-accrue-fflags cpu (fflags fcvt :f32 :f64 rm a))
-    (la-set-f32 fd (fcvt :f32 :f64 rm a))))
+    (la-fp-commit (la-fcvt-flags :f32 :f64 rm a)
+      (la-set-f32 fd (la-fcvt :f32 :f64 rm a)))))
 
 (defla fcvt.d.s (:doc "Convert Single to Double")
   (let ((rm (la-rm-code cpu))
         (a (la-get-f32 fj)))
-    (la-accrue-fflags cpu (fflags fcvt :f64 :f32 rm a))
-    (la-set-f64 fd (fcvt :f64 :f32 rm a))))
+    (la-fp-commit (la-fcvt-flags :f64 :f32 rm a)
+      (la-set-f64 fd (la-fcvt :f64 :f32 rm a)))))
 
 (defmacro define-la-ftint (name dst-bits fmt rm-expr doc)
-  (let ((get (if (eq fmt :f32) 'la-get-f32 'la-get-f64))
-        (set (if (= dst-bits 32) 'la-set-f32 'la-set-f64))
-        (lo  (if (= dst-bits 32) -2147483648 -9223372036854775808))
-        (hi  (if (= dst-bits 32) 2147483647  9223372036854775807)))
-    `(defla ,name (:doc ,doc)
-       (let ((rm ,rm-expr)
-             (a (,get fj)))
-         (la-accrue-fflags cpu (fflags fcvt-to-int ,fmt rm a ,lo ,hi))
-         (,set fd (wrap ,dst-bits (fcvt-to-int ,fmt rm a ,lo ,hi)))))))
+  `(defla ,name (:doc ,doc)
+     (let ((rm ,rm-expr)
+           (a (la-get-f ,fmt fj)))
+       (la-fp-commit (la-ftint-flags ,dst-bits t ,fmt rm a)
+         (,(if (= dst-bits 32) 'la-set-f32 'la-set-f64) fd (la-ftint ,dst-bits t ,fmt rm a))))))
 
 ;; RM codes in core: 0=:rne 2=:rtz 3=:rup 4=:rdn
 (define-la-ftint ftintrm.w.s  32 :f32 4                 "Convert Single to Signed Word (Round -Inf)")
@@ -361,38 +158,26 @@
 (defla ffint.s.w (:doc "Convert Signed Word in FPR to Single")
   (let ((rm (la-rm-code cpu))
         (v (sext 32 (la-get-f32 fj))))
-    (la-accrue-fflags cpu (fflags int-to-f :f32 rm v))
-    (la-set-f32 fd (int-to-f :f32 rm v))))
+    (la-fp-commit (fflags int-to-f :f32 rm v)
+      (la-set-f32 fd (int-to-f :f32 rm v)))))
 
 (defla ffint.s.l (:doc "Convert Signed Long in FPR to Single")
   (let ((rm (la-rm-code cpu))
         (v (sext 64 (la-get-f64 fj))))
-    (la-accrue-fflags cpu (fflags int-to-f :f32 rm v))
-    (la-set-f32 fd (int-to-f :f32 rm v))))
+    (la-fp-commit (fflags int-to-f :f32 rm v)
+      (la-set-f32 fd (int-to-f :f32 rm v)))))
 
 (defla ffint.d.w (:doc "Convert Signed Word in FPR to Double")
   (let ((rm (la-rm-code cpu))
         (v (sext 32 (la-get-f32 fj))))
-    (la-accrue-fflags cpu (fflags int-to-f :f64 rm v))
-    (la-set-f64 fd (int-to-f :f64 rm v))))
+    (la-fp-commit (fflags int-to-f :f64 rm v)
+      (la-set-f64 fd (int-to-f :f64 rm v)))))
 
 (defla ffint.d.l (:doc "Convert Signed Long in FPR to Double")
   (let ((rm (la-rm-code cpu))
         (v (sext 64 (la-get-f64 fj))))
-    (la-accrue-fflags cpu (fflags int-to-f :f64 rm v))
-    (la-set-f64 fd (int-to-f :f64 rm v))))
-
-(defla frint.s (:doc "FP Round to Integral Single")
-  (let ((rm (la-rm-code cpu))
-        (a (la-get-f32 fj)))
-    (la-accrue-fflags cpu (fflags fround-int :f32 rm a))
-    (la-set-f32 fd (fround-int :f32 rm a))))
-
-(defla frint.d (:doc "FP Round to Integral Double")
-  (let ((rm (la-rm-code cpu))
-        (a (la-get-f64 fj)))
-    (la-accrue-fflags cpu (fflags fround-int :f64 rm a))
-    (la-set-f64 fd (fround-int :f64 rm a))))
+    (la-fp-commit (fflags int-to-f :f64 rm v)
+      (la-set-f64 fd (int-to-f :f64 rm v)))))
 
 ;;; ---- Moves, select, FCSR and FCC transfers ([LAREF] 3.2.3) ----------------
 

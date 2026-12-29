@@ -22,6 +22,7 @@ function(xspe_loongarch_files var model)
         ${d}/alu.lisp
         ${d}/mem.lisp
         ${d}/flow.lisp
+        ${d}/fpval.lisp
         ${d}/fpu.lisp
         ${d}/sys.lisp
         ${d}/exec.lisp
