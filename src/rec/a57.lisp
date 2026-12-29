@@ -194,6 +194,29 @@
   (rec-reference-run entry cpu))
 (define-rec-reference-run a64 (a64-pc cpu) (rec-sys-key (a64-pc cpu) (isa.a64::a64-fetch-page cpu)) (rec-step cpu 0))
 
+;; L1-resident 256-entry direct-mapped block cache (~9 KiB total): avoids the 36 MiB 6-array rec-sys-lookup,
+;; guest instruction re-read (a57-kind), and rec-sys-ctx hash on hot block entries.
+(declaim (type (simple-array u64 (256)) *rec-a57-l1-pc* *rec-a57-l1-pa* *rec-a57-l1-ctx*)
+         (type (simple-array u32 (256)) *rec-a57-l1-slot* *rec-a57-l1-len* *rec-a57-l1-entry* *rec-a57-l1-gen*)
+         (type u32 *rec-a57-l1-rgen*)
+         (type u64 *rec-a57-l1-miss*))
+(defparameter *rec-a57-l1-pc* (make-array 256 :element-type 'u64 :initial-element 0))
+(defparameter *rec-a57-l1-pa* (make-array 256 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
+(defparameter *rec-a57-l1-ctx* (make-array 256 :element-type 'u64 :initial-element 0))
+(defparameter *rec-a57-l1-slot* (make-array 256 :element-type 'u32 :initial-element 0))
+(defparameter *rec-a57-l1-len* (make-array 256 :element-type 'u32 :initial-element 0))
+(defparameter *rec-a57-l1-entry* (make-array 256 :element-type 'u32 :initial-element 0))
+(defparameter *rec-a57-l1-gen* (make-array 256 :element-type 'u32 :initial-element 0))
+(defparameter *rec-a57-l1-rgen* #xFFFFFFFF)
+(defparameter *rec-a57-l1-miss* #xFFFFFFFFFFFFFFFF)
+(define-run-variables *rec-a57-l1-pc* *rec-a57-l1-pa* *rec-a57-l1-ctx* *rec-a57-l1-slot*
+                      *rec-a57-l1-len* *rec-a57-l1-entry* *rec-a57-l1-gen* *rec-a57-l1-rgen* *rec-a57-l1-miss*)
+
+(defun rec-a57-l1-clear ()
+  (dotimes (k 256) (setf (aref *rec-a57-l1-pa* k) #xFFFFFFFFFFFFFFFF))
+  (setq *rec-a57-l1-rgen* *rec-gen* *rec-a57-l1-miss* *rec-sys-pa-miss*)
+  nil)
+
 (defun rec-a57-block (cpu budget)
   "run the block at CPU's pc, when a step would go straight to its first instruction and it is no longer than BUDGET, and
    those that its exit is linked to -> the instructions run; 0: none, the machine steps"
@@ -202,31 +225,57 @@
   (if (or (= *rec-enabled* 0)
           (and (= (isa.a64::a64-plain-p cpu) 0) (= (isa.a64::a64-fetch-ready cpu) 0)))
       0
-      (let ((pc (a64-pc cpu)) (page (isa.a64::a64-fetch-page cpu)))
-        (declare (type u64 pc page))
-        (if (= (a57-kind (rec-a57-word-read page (logand pc #xFFC))) 0)
-            0
-            (let* ((ctx (rec-sys-ctx pc page (rec-sys-page-gen page)))
-                   (slot (rec-sys-lookup pc page)) (n (aref *rec-len* slot)))
-              (declare (type u64 ctx) (type u32 slot n))
-              (if (or (= n 0) (> n budget))
-                  (progn (rec-link-forget) 0)
-                  (let ((unpriv (isa.a64::a64-unpriv cpu)))
-                    (declare (type u8 unpriv))
-                    (if (= ctx 0) (rec-link-forget) (rec-link-after (logxor pc ctx) slot n))
-                    (setf (isa.a64::a64-unpriv cpu) 0 (isa.a64::a64-link-ctx cpu) ctx
-                          (aref isa.a64::*a64-store-guard* 0)
-                          (logior isa.a64::*a64-excl-mask* isa.a64::*a64-watch-va* isa.a64::*a64-watch-pa*))
-                    ;; with no tag nothing links: the block alone
-                    (let* ((ran (host-code-run-chain-wide (aref *rec-entry* slot) cpu (if (= ctx 0) n budget)))
-                           (u (rec-sys-take-undone)))
-                      (declare (type u32 ran) (type u8 u))
-                      (rec-count-chain n ran (logxor (a64-pc cpu) ctx))
-                      (when (= ctx 0) (rec-link-forget))
-                      (setq isa.a64::*a64-block-undone* u
-                            ran (- ran u))
-                      (when (= ran 0) (setf (isa.a64::a64-unpriv cpu) unpriv))
-                      ran))))))))
+      (let* ((pc (a64-pc cpu))
+             (page (isa.a64::a64-fetch-page cpu))
+             (pgen (rec-sys-page-gen page))
+             (idx (logand (logxor (ash pc -2) (ash pc -10)) 255))
+             (ctx 0) (slot 0) (n 0) (entry 0))
+        (declare (type u64 pc page ctx) (type u32 pgen idx slot n entry))
+        (if (and (= *rec-a57-l1-rgen* *rec-gen*)
+                 (= *rec-a57-l1-miss* *rec-sys-pa-miss*)
+                 (= (aref *rec-a57-l1-pc* idx) pc)
+                 (= (aref *rec-a57-l1-pa* idx) page)
+                 (= (aref *rec-a57-l1-gen* idx) pgen))
+            (setq ctx (aref *rec-a57-l1-ctx* idx)
+                  slot (aref *rec-a57-l1-slot* idx)
+                  n (aref *rec-a57-l1-len* idx)
+                  entry (aref *rec-a57-l1-entry* idx))
+            (progn
+              (when (= (a57-kind (rec-a57-word-read page (logand pc #xFFC))) 0)
+                (return-from rec-a57-block 0))
+              (setq ctx (rec-sys-ctx pc page pgen)
+                    slot (rec-sys-lookup pc page)
+                    n (aref *rec-len* slot)
+                    entry (aref *rec-entry* slot))
+              (when (> n 0)
+                (unless (and (= *rec-a57-l1-rgen* *rec-gen*)
+                             (= *rec-a57-l1-miss* *rec-sys-pa-miss*))
+                  (rec-a57-l1-clear))
+                (setf (aref *rec-a57-l1-pc* idx) pc
+                      (aref *rec-a57-l1-pa* idx) page
+                      (aref *rec-a57-l1-gen* idx) pgen
+                      (aref *rec-a57-l1-ctx* idx) ctx
+                      (aref *rec-a57-l1-slot* idx) slot
+                      (aref *rec-a57-l1-len* idx) n
+                      (aref *rec-a57-l1-entry* idx) entry))))
+        (if (or (= n 0) (> n budget))
+            (progn (rec-link-forget) 0)
+            (let ((unpriv (isa.a64::a64-unpriv cpu)))
+              (declare (type u8 unpriv))
+              (if (= ctx 0) (rec-link-forget) (rec-link-after (logxor pc ctx) slot n))
+              (setf (isa.a64::a64-unpriv cpu) 0 (isa.a64::a64-link-ctx cpu) ctx
+                    (aref isa.a64::*a64-store-guard* 0)
+                    (logior isa.a64::*a64-excl-mask* isa.a64::*a64-watch-va* isa.a64::*a64-watch-pa*))
+              ;; with no tag nothing links: the block alone
+              (let* ((ran (host-code-run-chain-wide entry cpu (if (= ctx 0) n budget)))
+                     (u (rec-sys-take-undone)))
+                (declare (type u32 ran) (type u8 u))
+                (rec-count-chain n ran (logxor (a64-pc cpu) ctx))
+                (when (= ctx 0) (rec-link-forget))
+                (setq isa.a64::*a64-block-undone* u
+                      ran (- ran u))
+                (when (= ran 0) (setf (isa.a64::a64-unpriv cpu) unpriv))
+                ran))))))
 
 ;;; ---- what the model calls (src/isa/arm/a64/exec.lisp, sys.lisp) ----------------------
 
