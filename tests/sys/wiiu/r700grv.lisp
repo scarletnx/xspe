@@ -456,7 +456,44 @@
                  (logior core:+shade-sample-shadow+ core:+shade-sample-array+)))
     (let ((nw (compile-to-spv (gfx-code shade-stage fragment))))
       (chk-true "le-kcache-tex-spv-ok" (> nw 20))
-      (chk "le-kcache-tex-spv-why" isel::*grvspv-why* 0)))
+      (chk "le-kcache-tex-spv-why" isel::*grvspv-why* 0))
+
+    ;; 11. Relative KCache indexing (rel=1 via AR) and DimCube R700 (S, T, FaceID) -> 3D cube direction
+    (r700grv-reset-prog p 1)
+    (setf (r7p-nps-in p) 1
+          (aref (r7p-ps-cntl p) 0) 0
+          (aref (r7p-tex-dim p) 0) 3) ; GX2_SURFACE_DIM_TEXTURE_CUBE
+    (let ((w (r7p-words p)))
+      ;; q0: CF_ALU(addr=4, cnt=1, KC0 bank=1 mode=1 addr=0)
+      (multiple-value-bind (w0 w1) (r700-enc-cf-alu 4 1 :kcache-bank0 1 :kcache-mode0 1 :kcache-addr0 0)
+        (put-qword w 0 w0 w1))
+      ;; q1: CF_INST_TEX(addr=6, cnt=0) -> 1 Cube sample on unit 0
+      (multiple-value-bind (w0 w1) (r700-enc-cf 6 'cf_inst_tex :count 0)
+        (put-qword w 1 w0 w1))
+      ;; q2: EXPORT_DONE PIX0(R2)
+      (multiple-value-bind (w0 w1) (r700-enc-export 0 0 2 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 2 w0 w1))
+      ;; q4: MOVA_INT AR.x = R0.x
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mova_int 0 0 0 0 :write-mask 0 :last 1)
+        (put-qword w 4 w0 w1))
+      ;; q5: R1.x = MOV KC0[0 + AR.x].x (src0-rel=1, index-mode=0)
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mov 1 0 128 0 :src0-rel 1 :index-mode 0 :last 1)
+        (put-qword w 5 w0 w1))
+      ;; q6..7: TEX_INST_SAMPLE(16) unit 0 (DimCube, coord_type_x=0 must NOT set +shade-sample-texels+) -> R2
+      (setf (aref w 12) (r700-word tex_word0 :tex_inst 16 :resource_id 0 :src_gpr 0)
+            (aref w 13) (r700-word tex_word1 :dst_gpr 2 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                   :coord_type_x 0 :coord_type_y 0 :coord_type_z 0 :coord_type_w 1)
+            (aref w 14) (r700-word tex_word2 :sampler_id 0 :src_sel_x 0 :src_sel_y 1 :src_sel_z 2 :src_sel_w 3)
+            (aref w 15) 0)
+      (setf (r7p-nwords p) 16))
+    (chk "cube-kcache-rel-xl" (r700grv-translate p) 1)
+    (chk "cube-kcache-ubo-mask" (r7p-ubo-mask p) (ash 1 1))
+    (chk "cube-dim" (aref (core:sif-sampler-dim r700grv:*r700grv-iface*) 0) (gfx-code shade-dim dim-cube))
+    (chk "cube-not-texels" (logand (aref (core:sif-sampler-flags r700grv:*r700grv-iface*) 0)
+                                   core:+shade-sample-texels+) 0)
+    (let ((nw (compile-to-spv (gfx-code shade-stage fragment))))
+      (chk-true "cube-kcache-rel-spv-ok" (> nw 30))
+      (chk "cube-kcache-rel-spv-why" isel::*grvspv-why* 0)))
 
   (format t "wiiu_r700grv: ~D failures~%" *fail*))
 

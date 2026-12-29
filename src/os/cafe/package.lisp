@@ -127,6 +127,9 @@
     #:cafe-hw-gx2-copy-scanbuf #:cafe-hw-gx2-copy-surface
     ;; GX2 pipeline state read by the board's GPU presenter (gx2.lisp)
     #:*gx2-vs* #:*gx2-ps* #:*gx2-gs* #:*gx2-fs* #:*gx2-color-buf* #:*gx2-depth-buf*
+    #:*gx2-cb-snap* #:*gx2-db-snap* #:*gx2-clr-snap*
+    #:*gx2-vs-tex-snap* #:*gx2-ps-tex-snap* #:*gx2-vs-smp-snap* #:*gx2-ps-smp-snap*
+    #:cafe-gx2-latch-clr-surf #:cafe-gx2-latch-ps-tex #:cafe-gx2-latch-ps-smp
     #:*gx2-vbuf-addr* #:*gx2-vbuf-size* #:*gx2-vbuf-stride*
     #:*gx2-vs-ubo* #:*gx2-vs-ubo-size* #:*gx2-ps-ubo* #:*gx2-ps-ubo-size*
     #:*gx2-vs-ureg* #:*gx2-ps-ureg* #:*gx2-vs-tex* #:*gx2-vs-smp* #:*gx2-ps-tex* #:*gx2-ps-smp*
@@ -135,7 +138,7 @@
     #:*gx2-poly-ctl* #:*gx2-depth-ctl* #:*gx2-color-ctl* #:*gx2-blend-ctl* #:*gx2-target-mask*
     #:*gx2-blend-r* #:*gx2-blend-g* #:*gx2-blend-b* #:*gx2-blend-a*
     #:*gx2-alpha-ctl* #:*gx2-alpha-ref* #:*gx2-stencil-mask* #:*gx2-stencil-mask-bf*
-    #:*gx2-shader-mode* #:*gx2-prim-restart* #:*gx2-draws* #:*gx2-clears* #:*gx2-dl-calls*
+    #:*gx2-shader-mode* #:*gx2-prim-restart* #:*gx2-draws* #:*gx2-clears* #:*gx2-dl-calls* #:*gx2-dl-overflow*
     ;; what a board calls (hle.lisp, thread.lisp)
     #:cafe-reset #:cafe-set-tls-template #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
     #:cafe-thunk-addr #:cafe-dispatch #:cafe-sched-need-switch-p #:cafe-sched-switch

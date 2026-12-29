@@ -482,21 +482,26 @@
 
 ;;; ---- operand resolution (GPR, KCache KC0/KC1, DX9 C[0..255], inline, literals, PV/PS) -------
 
-(defun r7g-read-kcache (p bank mode addr slot chan)
+(defun r7g-read-kcache (p bank mode addr slot rel index-mode chan)
   "Load locked KCache constant (BANK 0..15, line ADDR, SLOT 0..31, CHAN 0..3) from SSBO."
-  (declare (type r700-prog p) (type u32 bank mode addr slot chan))
+  (declare (type r700-prog p) (type u32 bank mode addr slot rel index-mode chan))
   (when (= mode 0) (return-from r7g-read-kcache (r7g-c #x7FFFFFFF)))
   (let* ((b (logand bank 15))
          (vec (+ (* addr 16) slot))
          (byte-off (* (+ (* vec 4) (logand chan 3)) 4))
-         (off-node (if (= mode 3)
-                       (grv "add" (r7g-c byte-off) (grv "shl" *r7g-al* (r7g-c 4)))
-                       (r7g-c byte-off)))
-         (base (r7g-tbl-load (+ 32 b)))
-         (raw (r7g-ssbo-load (grv "add" base off-node))))
-    (declare (type u32 b vec byte-off off-node base raw))
-    (setf (r7p-ubo-mask p) (logior (r7p-ubo-mask p) (ash 1 b)))
-    (if (/= *r7g-be-ubo* 0) (r7g-bswap32 raw) raw)))
+         (off-node (r7g-c byte-off))
+         (base (r7g-tbl-load (+ 32 b))))
+    (declare (type u32 b vec byte-off off-node base))
+    (when (= mode 3)
+      (setq off-node (grv "add" off-node (grv "shl" *r7g-al* (r7g-c 4)))))
+    (when (/= rel 0)
+      (let ((idx (if (= index-mode 4) *r7g-al* (aref *r7g-ar* (logand index-mode 3)))))
+        (declare (type u32 idx))
+        (setq off-node (grv "add" off-node (grv "shl" idx (r7g-c 4))))))
+    (let ((raw (r7g-ssbo-load (grv "add" base off-node))))
+      (declare (type u32 raw))
+      (setf (r7p-ubo-mask p) (logior (r7p-ubo-mask p) (ash 1 b)))
+      (if (/= *r7g-be-ubo* 0) (r7g-bswap32 raw) raw))))
 
 (defun r7g-read-cfile (p vec rel index-mode chan)
   "Load DX9 uniform register C[VEC (+ AR)][CHAN] from the stage's SSBO table (dwords 64..1087)."
@@ -518,8 +523,8 @@
   (declare (type r700-prog p) (type u32 sel chan rel index-mode))
   (cond
     ((< sel 128) (r7g-gpr-get sel chan))
-    ((< sel 160) (r7g-read-kcache p *r7g-kc-bank0* *r7g-kc-mode0* *r7g-kc-addr0* (- sel 128) chan))
-    ((< sel 192) (r7g-read-kcache p *r7g-kc-bank1* *r7g-kc-mode1* *r7g-kc-addr1* (- sel 160) chan))
+    ((< sel 160) (r7g-read-kcache p *r7g-kc-bank0* *r7g-kc-mode0* *r7g-kc-addr0* (- sel 128) rel index-mode chan))
+    ((< sel 192) (r7g-read-kcache p *r7g-kc-bank1* *r7g-kc-mode1* *r7g-kc-addr1* (- sel 160) rel index-mode chan))
     ((>= sel 256) (r7g-read-cfile p (- sel 256) rel index-mode chan))
     (t
      (case sel
@@ -1160,6 +1165,26 @@
     (4 (r7g-c 0)) (5 (r7g-c #x3F800000))
     (otherwise (r7g-c 0))))
 
+(defun r7g-cube-dir (cx cy cz)
+  "Reconstruct 3D samplerCube direction (dx, dy, dz) from R700 (S/|2M|+1.5, T/|2M|+1.5, FaceID) [R700ISA][DECAF]."
+  (declare (type u32 cx cy cz))
+  (let* ((two (r7g-c #x40000000)) (three (r7g-c #x40400000))
+         (one (r7g-c #x3F800000)) (mone (r7g-c #xBF800000)) (neg (r7g-c #x80000000))
+         (u (grv "fsub" (grv "fmul" cx two) three))
+         (v (grv "fsub" (grv "fmul" cy two) three))
+         (nu (grv "xor" u neg)) (nv (grv "xor" v neg))
+         (fi (grv "urem" (grv "f2i" (grv "ffloor" (grv "fadd" cz (r7g-c #x3F000000)))) (r7g-c 6)))
+         (f0 (grv "eq" fi (r7g-c 0))) (f1 (grv "eq" fi (r7g-c 1)))
+         (f2 (grv "eq" fi (r7g-c 2))) (f3 (grv "eq" fi (r7g-c 3)))
+         (f4 (grv "eq" fi (r7g-c 4)))
+         (dx (grv "select" f0 one (grv "select" f1 mone
+               (grv "select" f2 u (grv "select" f3 u (grv "select" f4 u nu))))))
+         (dy (grv "select" f2 one (grv "select" f3 mone nv)))
+         (dz (grv "select" f0 nu (grv "select" f1 u
+               (grv "select" f2 v (grv "select" f3 nv (grv "select" f4 one mone)))))))
+    (declare (type u32 two three one mone neg u v nu nv fi f0 f1 f2 f3 f4 dx dy dz))
+    (values dx dy dz)))
+
 (defun r7g-lift-tex-clause (p addr count)
   "Lift an R700 TEX clause at qword ADDR of COUNT+1 fetches -> 1 or 0."
   (declare (type r700-prog p) (type u32 addr count))
@@ -1276,7 +1301,8 @@
                (declare (type u32 unit shadow is-ld lod-kind))
                (multiple-value-bind (sdim aflag) (r7g-tex-dim-info (aref (r7p-tex-dim p) rid))
                  (declare (type u32 sdim aflag))
-                 (let* ((unnorm-p (or (/= is-ld 0) (= (r700-field tex_word1 coord_type_x w1) 0)))
+                 (let* ((is-cube (if (and (= sdim (gfx-code shade-dim dim-cube)) (= is-ld 0)) 1 0))
+                        (unnorm-p (and (= is-cube 0) (or (/= is-ld 0) (= (r700-field tex_word1 coord_type_x w1) 0))))
                         (flags (logior shadow aflag (if unnorm-p +shade-sample-texels+ 0)))
                         (lod-val (cond ((or (= ti 19) (= ti 27)) (r7g-c 0))
                                        ((and (= *r7g-stage* 0) (= lod-kind (gfx-code shade-lod explicit))
@@ -1297,7 +1323,10 @@
                                          (= lod-kind (gfx-code shade-lod bias))) 5)
                                     (t 10)))
                         (node 0))
-                   (declare (type u32 flags lod-val scx scy scz scw nops node))
+                   (declare (type u32 is-cube flags lod-val scx scy scz scw nops node))
+                   (when (/= is-cube 0)
+                     (multiple-value-bind (dx dy dz) (r7g-cube-dir cx cy cz)
+                       (setq scx dx scy dy scz dz)))
                    (setf (aref *grv-stage* 0) scx (aref *grv-stage* 1) scy
                          (aref *grv-stage* 2) scz (aref *grv-stage* 3) scw)
                    (when (= nops 5) (setf (aref *grv-stage* 4) lod-val))
