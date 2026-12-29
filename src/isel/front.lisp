@@ -1621,11 +1621,9 @@
                                           (start *effort-used*)
                                           (r (with-effort (budget)
                                    (let* ((*field-widths* (guest-field-widths isa insn)) (*guest-effects-why* nil)
-                                          (*uwidth-memo* (make-hash-table :test 'equal))
-                                          (*const-range-memo* (make-hash-table :test 'equal))
                                           (*synth-cache* (make-hash-table :test 'equal))
                                           (uncovered (and why (not (eq strategy :best)) (list nil)))
-                                          (items (let ((*search-uncovered* uncovered)) (funcall front insn)))
+                                          (items (let ((*search-uncovered* uncovered)) (with-simp-memo (funcall front insn))))
                                           (port-memo *port-cover-memo*))
                                      (flet ((search-with (source memo-table port &optional (cases items))
                                               ;; a cover's memos hold what one tile set found; CASES the front's
@@ -1694,8 +1692,7 @@
                                                                   when fw collect (list* (first it) fw (cddr it))))))
                                                       (fast (and fast-items (search-with pair-source memos port-memo fast-items))))
                                                  (if fast (append fast exact) exact)))
-                                              ;; beside a plan of every case one of the ordinary results
-                                              ;; (FP-ORDINARY-WRITES) where that is the cheaper: the other is its cold end
+                                              ;; the ordinary results' plan (FP-ORDINARY-WRITES) where it is the cheaper: that of every case is its cold end
                                               (t (let* ((exact (search-with narrow-source narrow-memos narrow-port-memo))
                                                         (cases (let ((*tile-source* narrow-source)) (fp-ordinary-items items isa #'host-exact-op #'simp)))
                                                         (fast (and cases (search-with narrow-source narrow-memos narrow-port-memo cases))))
