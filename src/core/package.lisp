@@ -219,7 +219,7 @@
     #:worker-map #:with-run-errors #:worker-count #:*workers* #:*worker-counts*
     #:*effort-limit* #:*effort-used* #:*effort-base* #:effort-spent #:effort-check #:with-effort
     ;; independent loops: lanes and workers at run time (par.lisp)
-    #:independent #:par-worker #:+par-workers-max+
+    #:independent #:par-worker #:+par-workers-max+ #:scan-into
     #:host-write-dec #:host-write-hex #:host-write-string #:host-write-udec #:host-write-char #:host-write-buf #:host-fresh-line #:text-hosts #:text-put-int #:insn #:insn-asm #:insn-body
     #:insn-doc #:insn-encoding #:insn-fields #:insn-fn #:insn-fn-name #:insn-index #:insn-info
     #:insn-info-p #:insn-isa #:insn-mask #:insn-match #:insn-name #:insn-operands #:insn-props #:isa-doc

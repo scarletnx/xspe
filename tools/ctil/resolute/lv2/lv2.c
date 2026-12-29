@@ -409,6 +409,13 @@ uint64_t CTIL_N(host_time_usec)(uint32_t clock)
 	return sec * 1000000u + nsec / 1000u;
 }
 
+uint64_t CTIL_N(host_universal_time)(void)
+{
+	return (CTIL_N(host_time_usec)(1) / UINT64_C(1000000)) + UINT64_C(2208988800);
+}
+
+const char *CTIL_N(host_homedir)(void) { return "/dev_hdd0"; }
+
 void CTIL_N(host_sleep_usec)(uint64_t us)
 {
 	lv2_flush();

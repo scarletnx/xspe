@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/seq_impure_some.lisp:<line>: SOME on a view with impure stages is not supported: (SOME (LAMBDA (CORE::X) (> CORE::X 5)) (MAP 'VECTOR (LAMBDA (CORE::X) (DECLARE (TYPE CORE:U32 CORE::X)) (SETQ CORE::*K* (CORE:WRAP 32 (+ CORE::*K* 1))) CORE::X) CORE::*A*))
+[exit 1]

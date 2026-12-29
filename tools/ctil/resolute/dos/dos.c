@@ -201,6 +201,13 @@ uint64_t CTIL_N(host_time_usec)(uint32_t clock)
 	return clock != 0 ? 0 : usec_now() - usec_start;
 }
 
+uint64_t CTIL_N(host_universal_time)(void)
+{
+	REFUSE("universal time (host_universal_time): DOS has no wall-clock date");
+	return 0;
+}
+const char *CTIL_N(host_homedir)(void) { return "/"; }
+
 uint64_t CTIL_N(host_sched_usec)(void) { return usec_now(); }
 
 static uint64_t guest_clock_ns(void) { return (usec_now() - usec_start) * 1000u; }

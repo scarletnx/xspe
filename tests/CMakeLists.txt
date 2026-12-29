@@ -2085,6 +2085,16 @@ xspe_lower_test(paramconst ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/paramc
 xspe_lower_test(flet ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/flet.lisp)
 # multiple values: VALUES, MULTIPLE-VALUE-BIND, NTH-VALUE, FLOOR's two (lower_mvalues)
 xspe_lower_test(mvalues ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mvalues.lisp)
+# zero-allocation CL sequence view fusion / deforestation and build-time folded BOUNDP/FBOUNDP/TYPEP
+# (core_seq_fusion: evaluator oracle, lower_seq_fusion: lowered C99, lower_seq_fusion_c: emitted C)
+xspe_eval_test(core_seq_fusion ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/seq_fusion.lisp ${xspe_tests}/core/run.lisp)
+xspe_lower_test(seq_fusion ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/seq_fusion.lisp)
+add_test(NAME lower_seq_fusion_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_seq_fusion_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=seq_fusion_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/seq_fusion.lisp"
+        "-DMATCH=CTIL_LANES$;f_core__sf_even_p_;struct .*mv_;CTIL_MACHINE_TYPE;CTIL_LISP_IMPL_TYPE;host_universal_time\\(\\);host_homedir\\(\\);sequence destination aliases input"
+        "-DNOMATCH=f_core__sf_rev_;f_core__sf_bump_;f_core__sf_xform_;malloc\\(;calloc\\(;realloc\\(;sf_no_such_var;sf_no_such_fn"
+        -P ${xspe_tests}/cmatch.cmake)
 # a macro form shared under two sets of local macros expands once under each, so the
 # types of the function lowering it settle (lower_mexpand)
 xspe_lower_test(mexpand ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mexpand.lisp)

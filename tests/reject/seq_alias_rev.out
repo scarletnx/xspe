@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/seq_alias_rev.lisp:<line>: MAP-INTO destination aliases input sequence with non-identity indexing: (MAP-INTO CORE::*A* #'IDENTITY (REVERSE CORE::*A*))
+[exit 1]
