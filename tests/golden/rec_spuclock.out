@@ -1,0 +1,7 @@
+the decrementer, first: ran 64 r4 15 entered 5 same
+the decrementer: ran 64 r4 15 entered 1 same
+the events, first: ran 44 r4 1 entered 8 same
+the events: ran 44 r4 1 entered 1 same
+interrupts on, no event: ran 8 r4 2 entered 3 same
+interrupts on, no event, again: ran 8 r4 2 entered 2 same
+interrupts on, an event: ran 7 r4 100 entered 2 same
