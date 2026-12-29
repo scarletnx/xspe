@@ -581,9 +581,11 @@
          (aref *rec-fm-ivvalid* (+ (aref *rec-fm-iat* b) (rec-fm-block-index b host-off)))))))
 
 (defconstant +rec-modes-max+ 64 "modes that the table's blocks can have at once; one more, and it is emptied first")
-(declaim (type (simple-array u32 (64)) *rec-modes*) (type u32 *rec-modes-n*))
+(declaim (type (simple-array u32 (64)) *rec-modes* *rec-mode-blocks*) (type u32 *rec-modes-n*))
 (defparameter *rec-modes* (make-array 64 :element-type 'u32 :initial-element 0)
   "the modes that blocks in the table have (REC-KEY-IN-MODE): [0] is the start's, 0")
+(defparameter *rec-mode-blocks* (make-array 64 :element-type 'u32 :initial-element 0)
+  "how many blocks were made in each of *REC-MODES* but the start's, which has the rest")
 (defparameter *rec-modes-n* 1 "how many of *REC-MODES* there are")
 
 (defun rec-reset ()
@@ -878,10 +880,12 @@
    No room for one more mode: every block goes before the next run"
   (declare (type u32 mode))
   (dotimes (i *rec-modes-n*)
-    (when (= (aref *rec-modes* i) mode) (return-from rec-key-mode-seen nil)))
+    (when (= (aref *rec-modes* i) mode)
+      (setf (aref *rec-mode-blocks* i) (wrap 32 (+ (aref *rec-mode-blocks* i) 1)))
+      (return-from rec-key-mode-seen nil)))
   (if (= *rec-modes-n* +rec-modes-max+)
       (rec-code-gone)
-      (progn (setf (aref *rec-modes* *rec-modes-n*) mode)
+      (progn (setf (aref *rec-modes* *rec-modes-n*) mode (aref *rec-mode-blocks* *rec-modes-n*) 1)
              (setq *rec-modes-n* (+ *rec-modes-n* 1))))
   nil)
 
