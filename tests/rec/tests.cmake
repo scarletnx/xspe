@@ -1805,10 +1805,14 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # direct block-to-block linking: static-target classification, 2-way conditional diamond,
     # direct call/return chaining, cold back-edge pre-linking, and reverse-link unlinking (link.lisp)
     xspe_lower_run(rec_link rec_link ${rec_lisp_build} ${rec_t}/link.lisp)
+    # a block entered in another mode than its key's: the run ends, with both named
+    xspe_lower_run(rec_link_mode rec_link NO_ECL ${rec_lisp_build} ${rec_t}/link.lisp ARGS mode)
+    set_tests_properties(rec_link_mode PROPERTIES PASS_REGULAR_EXPRESSION
+        "rec:[ \n]+the[ \n]+block[ \n]+at[ \n]+00010000[ \n]+was[ \n]+made[ \n]+for[ \n]+mode[ \n]+00000000[ \n]+and[ \n]+entered[ \n]+in[ \n]+mode[ \n]+00000001")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_cpubench_ppu_smoke)
+    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
     if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_THREADS_HOST)
         # mid-block PPU page fault context (#4974): exact faulting instruction PC and live/cold GPRs
         # in both interpreter and recompiled (host-aliased + chained) code; hostmode.lisp resets

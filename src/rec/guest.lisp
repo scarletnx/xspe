@@ -726,10 +726,11 @@
 ;;; EVERY-SEED-VALUE), and which one a block takes is decided when it is translated, by the mode its key holds
 ;;; (block.lisp, REC-KEY-IN-MODE): the values its thread had, against the start's. So a program that never leaves the start's
 ;;; mode has the blocks it had, one that does has blocks of its mode, and one that goes to and fro has both. An instruction
-;;; that may change a field of the mode ends its block, with no link: the run loop then finds the next one's key. A block
-;;; that is entered in another mode than its own all the same (an HLE function changed it) finds it in its tests, and is
-;;; slow. What of the registers the key holds is what :depends has for the build's mode, in the form that REC-MODE-FORM
-;;; finds (merge.lisp).
+;;; that may change a field of the mode ends its block, with no link: the run loop then finds the next one's key. So does
+;;; one that calls the machine's own code (:hook-p), whose writes no description has. A block's code then has no test of its
+;;; own for what the key holds, and *REC-MODE-CHECK* asks at each block's entry whether that is so.
+;;;   What of the registers the key holds is what :depends has for the build's mode, in the form that REC-MODE-FORM finds
+;;; (merge.lisp).
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *rec-guest-mode* nil "((guest . key-fn) ...): the guests whose blocks' keys hold a mode, and what reads it")
@@ -1230,6 +1231,9 @@
             (setq *rec-blk-start-pc* ,(if local 'pc base-pc) *rec-loop-body* 0)
             (let ((entry (rec-emit-prologue)) (mask 0) (i 0) (bnat 0) (bfall 0))
               (declare (type u64 mask) (type u32 i bnat bfall))
+              ,@(when mode
+                  `((when (and (= *rec-mode-check* 1) (= *rec-aot* 0) (= (ash ,base-pc -32) 0))
+                      (rec-emit-fallback ,base-pc 0 (ash *rec-blk-key-hi* -32) (entry-address ,mode)))))
               ,@(when id-emit `((when (and (= *rec-blk-trace* 0) (,id-emit ,(if mode base-pc 'pc) n))
                                   (setq *rec-blk-idiom* 1))))
               (let ((taken-jmp 0) (d0 0) (vd0 0) (fp0 0) (reg-ok 0) (end-limit (if (= reg-on 1) reg-br n)))
@@ -1673,12 +1677,12 @@
          (cprefix (string-downcase (substitute #\_ #\- (symbol-name prefix))))
          (insns (isa-insn-list isa))
          ;; what a block's key has of the registers, by runs of bits: an instruction that may change one ends its block
-         (fields (and mode (loop for (slot nil care) in (rec-mode-parts isa)
-                                 append (mapcar (lambda (run) (cons slot run)) (mask-runs care)))))
-         (mode-key (and fields (funcall n "MODE-KEY")))
+         (fields (and mode (rec-mode-runs isa)))
+         (mode-key (and fields (funcall n "MODE-KEY"))) (mode-now (and fields (funcall n "MODE-NOW")))
+         (mode-check (and fields (funcall n "MODE-CHECK")))
          (ends-block-p (if fields (lambda (i) (or (rec-mode-writer-p i fields) (funcall ends-block-p i))) ends-block-p))
          (no-chain-p (if fields
-                         (lambda (i) (or (rec-mode-writer-p i fields) (and no-chain-p (funcall no-chain-p i))))
+                         (lambda (i) (or (rec-mode-writer-p i fields) (funcall hook-p i) (and no-chain-p (funcall no-chain-p i))))
                          no-chain-p))
          (ib (or (and (integerp (getf c :insn-bytes)) (getf c :insn-bytes))
                  (isel::guest-insn-bytes isa)))
@@ -1727,15 +1731,29 @@
                    ,@tr-cases
                    (t 0)))))
          ,@(when mode-key
-             `((defun ,mode-key (cpu)
-                 "the key of the block at pc in the mode that the thread has (REC-MODE-FORM)"
+             `((defun ,mode-now (cpu)
+                 "the mode that the thread has (REC-MODE-FORM)"
                  (declare (type ,state cpu))
-                 (rec-key-in-mode ,(rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" guest)
-                                  ,(labels ((read (x) (cond ((atom x) x)
-                                                            ((eq (car x) :slot)
-                                                             `(,(core::rf-slot (core::regs-file isa (second x))) cpu))
-                                                            (t (mapcar #'read x)))))
-                                     (read (rec-mode-form isa)))))))
+                 ,(labels ((read (x) (cond ((atom x) x)
+                                           ((eq (car x) :slot) `(,(core::rf-slot (core::regs-file isa (second x))) cpu))
+                                           (t (mapcar #'read x)))))
+                    (read (rec-mode-form isa))))
+               (defun ,mode-key (cpu)
+                 "the key of the block at pc in the mode that the thread has"
+                 (declare (type ,state cpu))
+                 (rec-key-in-mode ,(rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" guest) (,mode-now cpu)))
+               (define-entry ,mode-check ,(format nil "~A_mode_check" cprefix) (cpu mode)
+                 "with *REC-MODE-CHECK* each block's first act: its code holds for MODE alone, its key's -> false, or the run ends"
+                 (declare (type ,state cpu) (type u32 mode))
+                 (let* ((now (,mode-now cpu)) (other (/= now mode)))
+                   (declare (type u32 now))
+                   (when other
+                     (host-write-string "rec: the block at ")
+                     (host-write-hex ,(rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" guest) 8)
+                     (host-write-string " was made for mode ") (host-write-hex mode 8)
+                     (host-write-string " and entered in mode ") (host-write-hex now 8) (host-newline)
+                     (host-exit-status 3))
+                   other))))
          (defun ,ends (insn)
            (declare (type ,wt insn))
            ,(let ((always nil) (guarded nil))
@@ -1797,7 +1815,7 @@
                                  probe keyed step-pos
                                  (if link-ctx `(slot-offset ,state ,link-ctx) -1)
                                  emit-mem no-probe-in-p prelink-attach
-                                 (and tr-cases (list tr-kind tr-link wt)) (and mode-key t))
+                                 (and tr-cases (list tr-kind tr-link wt)) mode-check)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))
