@@ -318,6 +318,8 @@
   "Before SCHED-LOOP: arm RSX :STREAM execution mode via CORE:CONCPLAN (lazy worker spawn on first push)."
   (rsx-work-thread-arm)
   (gcm-sync-shadows)
+  (when (rsx-work-threaded-p)
+    (gcm-transfer-rsx-events))      ; what it owed inline: the RSX is its thread's from here on
   nil)
 
 (defun gcm-after-load ()
@@ -488,25 +490,25 @@
   nil)
 
 (defun rsx-lv2-drain-events ()
-  "forward FIFO queue and user-command events to the LV2 RSX event queue"
+  "Under sched_lock: forward FIFO queue and user-command events to the LV2 RSX event queue. LV2's own go first: what
+   the RSX's thread handed over stays owed when the RSX's unit goes inline (RSX-WORK-THREAD-ARM)"
   (when (< *rsx-ctx-eq-slot* obj-max)
-    (if (rsx-work-threaded-p)
-        (progn
-          (dotimes (h 2)
-            (loop while (> (aref *gcm-q-handlers* h) 0) do
-              (setf (aref *gcm-q-handlers* h) (- (aref *gcm-q-handlers* h) 1))
-              (rsx-lv2-send-event (ash rsx-event-queue-base h))))
-          (loop while (> *gcm-user-count* 0) do
-            (mem-write 32 (+ lv2-rsx-driver-info #x12CC) (gcm-user-cause-pop))
-            (rsx-lv2-send-event rsx-event-user-cmd)))
-        (let ((r *gcm-rsx*) (q (rsx-queue-handlers *gcm-rsx*)))
-          (dotimes (h 2)
-            (loop while (> (aref q h) 0) do
-              (setf (aref q h) (- (aref q h) 1))
-              (rsx-lv2-send-event (ash rsx-event-queue-base h))))
-          (loop while (> (rsx-user-count r) 0) do
-            (mem-write 32 (+ lv2-rsx-driver-info #x12CC) (rsx-take-user-cause r))
-            (rsx-lv2-send-event rsx-event-user-cmd)))))
+    (dotimes (h 2)
+      (loop while (> (aref *gcm-q-handlers* h) 0) do
+        (setf (aref *gcm-q-handlers* h) (- (aref *gcm-q-handlers* h) 1))
+        (rsx-lv2-send-event (ash rsx-event-queue-base h))))
+    (loop while (> *gcm-user-count* 0) do
+      (mem-write 32 (+ lv2-rsx-driver-info #x12CC) (gcm-user-cause-pop))
+      (rsx-lv2-send-event rsx-event-user-cmd))
+    (unless (rsx-work-threaded-p)
+      (let ((r *gcm-rsx*) (q (rsx-queue-handlers *gcm-rsx*)))
+        (dotimes (h 2)
+          (loop while (> (aref q h) 0) do
+            (setf (aref q h) (- (aref q h) 1))
+            (rsx-lv2-send-event (ash rsx-event-queue-base h))))
+        (loop while (> (rsx-user-count r) 0) do
+          (mem-write 32 (+ lv2-rsx-driver-info #x12CC) (rsx-take-user-cause r))
+          (rsx-lv2-send-event rsx-event-user-cmd)))))
   nil)
 
 (defun gcm-record-vblank (at)
@@ -803,72 +805,79 @@
       (or (= *gcm-flip-wait* 1) (= *gcm-imm-flip-pending* 1) (= *gcm-flip-latch* 1))
       (or (= (rsx-flip-wait *gcm-rsx*) 1) (= *gcm-imm-flip-pending* 1) (= (rsx-flip-latch *gcm-rsx*) 1))))
 
+(defun gcm-owed-taken ()
+  "Under sched_lock: the next queue, flip or user handler call among those the RSX's thread handed to LV2 -> its OPD,
+   or 0"
+  (when (and (> *gcm-user-count* 0) (= *gcm-user-handler* 0))
+    (setq *gcm-user-head* 0 *gcm-user-count* 0))                                ; nobody to tell
+  (when (= *gcm-queue-handler* 0)
+    (setf (aref *gcm-q-handlers* 0) 0 (aref *gcm-q-handlers* 1) 0))             ; nobody to tell
+  (when (= *gcm-flip-handler* 0)
+    (setq *gcm-flip-handlers* 0))                                               ; nobody to tell
+  (cond ((> (aref *gcm-q-handlers* 0) 0)
+         (setf (aref *gcm-q-handlers* 0) (- (aref *gcm-q-handlers* 0) 1))
+         (setq *gcm-handler-arg* 0)
+         *gcm-queue-handler*)
+        ((> (aref *gcm-q-handlers* 1) 0)
+         (setf (aref *gcm-q-handlers* 1) (- (aref *gcm-q-handlers* 1) 1))
+         (setq *gcm-handler-arg* 1)
+         *gcm-queue-handler*)
+        ((> *gcm-flip-handlers* 0)
+         (setq *gcm-flip-handlers* (- *gcm-flip-handlers* 1)
+               *gcm-handler-arg* 1)                    ; the head
+         *gcm-flip-handler*)
+        ((> *gcm-user-count* 0)
+         (setq *gcm-handler-arg* (gcm-user-cause-pop))
+         *gcm-user-handler*)
+        (t 0)))
+
+(defun gcm-rsx-owed-taken ()
+  "The same among those that the RSX itself still holds; only for the thread that runs it"
+  (let ((r *gcm-rsx*) (q (rsx-queue-handlers *gcm-rsx*)))
+    (when (and (> (rsx-user-count r) 0) (= *gcm-user-handler* 0))
+      (loop while (> (rsx-user-count r) 0) do (rsx-take-user-cause r)))         ; nobody to tell
+    (when (= *gcm-queue-handler* 0)
+      (setf (aref q 0) 0 (aref q 1) 0))                                         ; nobody to tell
+    (when (= *gcm-flip-handler* 0)
+      (setf (rsx-flip-handlers r) 0))                                           ; nobody to tell
+    (cond ((> (aref q 0) 0)
+           (setf (aref q 0) (- (aref q 0) 1))
+           (setq *gcm-handler-arg* 0)
+           *gcm-queue-handler*)
+          ((> (aref q 1) 0)
+           (setf (aref q 1) (- (aref q 1) 1))
+           (setq *gcm-handler-arg* 1)
+           *gcm-queue-handler*)
+          ((> (rsx-flip-handlers r) 0)
+           (setf (rsx-flip-handlers r) (- (rsx-flip-handlers r) 1))
+           (setq *gcm-handler-arg* 1)                  ; the head
+           *gcm-flip-handler*)
+          ((> (rsx-user-count r) 0)
+           (setq *gcm-handler-arg* (rsx-take-user-cause r))
+           *gcm-user-handler*)
+          (t 0))))
+
 (defun gcm-next-handler ()
   "The next handler call the RSX owes the PPU -> the OPD of the handler (0
    for none); its argument is then *GCM-HANDLER-ARG*. Queue handlers first
    (a queue method comes before its flip; the argument is the head), flip
    handlers, then user handlers (the cause of each user command, in order),
    then vblank handlers. The scheduler runs it as an interrupt thread would:
-   handler(arg), on a stack of its own."
-  (if (rsx-work-threaded-p)
-      (progn
-        (when (and (> *gcm-user-count* 0) (= *gcm-user-handler* 0))
-          (setq *gcm-user-head* 0 *gcm-user-count* 0))
-        (when (= *gcm-queue-handler* 0)
-          (setf (aref *gcm-q-handlers* 0) 0 (aref *gcm-q-handlers* 1) 0))
-        (cond ((> (aref *gcm-q-handlers* 0) 0)
-               (setf (aref *gcm-q-handlers* 0) (- (aref *gcm-q-handlers* 0) 1))
-               (setq *gcm-handler-arg* 0)
-               *gcm-queue-handler*)
-              ((> (aref *gcm-q-handlers* 1) 0)
-               (setf (aref *gcm-q-handlers* 1) (- (aref *gcm-q-handlers* 1) 1))
-               (setq *gcm-handler-arg* 1)
-               *gcm-queue-handler*)
-              ((and (> *gcm-flip-handlers* 0) (/= *gcm-flip-handler* 0))
-               (setq *gcm-flip-handlers* (- *gcm-flip-handlers* 1)
-                     *gcm-handler-arg* 1)
-               *gcm-flip-handler*)
-              ((> *gcm-user-count* 0)
-               (setq *gcm-handler-arg* (gcm-user-cause-pop))
-               *gcm-user-handler*)
-              ((> *gcm-vblank-handlers* 0)
-               (setq *gcm-vblank-handlers* (- *gcm-vblank-handlers* 1) *gcm-handler-arg* 1)
-               *gcm-vblank-handler*)
-              ((> *gcm-second-v-handlers* 0)
-               (setq *gcm-second-v-handlers* (- *gcm-second-v-handlers* 1) *gcm-handler-arg* 1)
-               *gcm-second-v-handler*)
-              (t
-               (setq *gcm-flip-handlers* 0)
-               0)))
-      (let ((r *gcm-rsx*) (q (rsx-queue-handlers *gcm-rsx*)))
-        (when (and (> (rsx-user-count r) 0) (= *gcm-user-handler* 0))
-          (loop while (> (rsx-user-count r) 0) do (rsx-take-user-cause r)))   ; nobody to tell
-        (when (= *gcm-queue-handler* 0)
-          (setf (aref q 0) 0 (aref q 1) 0))                                     ; nobody to tell
-        (cond ((> (aref q 0) 0)
-               (setf (aref q 0) (- (aref q 0) 1))
-               (setq *gcm-handler-arg* 0)
-               *gcm-queue-handler*)
-              ((> (aref q 1) 0)
-               (setf (aref q 1) (- (aref q 1) 1))
-               (setq *gcm-handler-arg* 1)
-               *gcm-queue-handler*)
-              ((and (> (rsx-flip-handlers r) 0) (/= *gcm-flip-handler* 0))
-               (setf (rsx-flip-handlers r) (- (rsx-flip-handlers r) 1))
-               (setq *gcm-handler-arg* 1)            ; the head
-               *gcm-flip-handler*)
-              ((> (rsx-user-count r) 0)
-               (setq *gcm-handler-arg* (rsx-take-user-cause r))
-               *gcm-user-handler*)
-              ((> *gcm-vblank-handlers* 0)
-               (setq *gcm-vblank-handlers* (- *gcm-vblank-handlers* 1) *gcm-handler-arg* 1)
-               *gcm-vblank-handler*)
-              ((> *gcm-second-v-handlers* 0)
-               (setq *gcm-second-v-handlers* (- *gcm-second-v-handlers* 1) *gcm-handler-arg* 1)
-               *gcm-second-v-handler*)
-              (t
-               (setf (rsx-flip-handlers r) 0)        ; nobody to tell
-               0)))))
+   handler(arg), on a stack of its own.
+   The RSX's thread hands its calls to LV2 (GCM-TRANSFER-RSX-EVENTS). They come first in both modes: the unit may
+   have gone inline since, and the RSX's own calls are newer."
+  (let ((opd (gcm-owed-taken)))
+    (declare (type (unsigned-byte 32) opd))
+    (when (and (= opd 0) (not (rsx-work-threaded-p)))
+      (setq opd (gcm-rsx-owed-taken)))
+    (cond ((/= opd 0) opd)
+          ((> *gcm-vblank-handlers* 0)
+           (setq *gcm-vblank-handlers* (- *gcm-vblank-handlers* 1) *gcm-handler-arg* 1)
+           *gcm-vblank-handler*)
+          ((> *gcm-second-v-handlers* 0)
+           (setq *gcm-second-v-handlers* (- *gcm-second-v-handlers* 1) *gcm-handler-arg* 1)
+           *gcm-second-v-handler*)
+          (t 0))))
 
 ;;; ---- the command buffer --------------------------------------------------------------------------
 
