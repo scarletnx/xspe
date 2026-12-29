@@ -203,6 +203,13 @@
     (setf (aref *ref-counts* 9) (wrap 64 (+ (aref *ref-counts* 9) 1))))
   (host-code-last-cell))
 
+;; A57 LLE mmap fastmem window (off by default, --a57-fastmem): 1 TiB midpoint-anchored PROT_NONE arena
+(defhost host-a57-fm-init () u64 0)
+(defhost host-a57-fm-map ((va-page u64) (pa-page u64)) nil (declare (ignore va-page pa-page)) nil)
+(defhost host-a57-fm-flush () nil nil)
+(defhost host-a57-fm-rec-add ((fault-off u32) (slow-off u32)) nil (declare (ignore fault-off slow-off)) nil)
+(defhost host-a57-fm-rec-clear () nil nil)
+
 ;;; ---- links between blocks ----------------------------------------------------------------
 ;;; A guest whose blocks link (define-rec-guest :chain t) gives each block a cell its normal exit
 ;;; jumps through: when the cell names a block, the guest's pc is that block's and the budget left

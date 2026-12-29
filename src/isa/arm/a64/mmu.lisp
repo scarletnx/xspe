@@ -187,12 +187,19 @@
 (defparameter *a64-excl-mask* 0)
 ;; 1 while A64-RUN-PLAIN runs: an access that the L0 page caches do not have as plain memory is not made. It leaves
 ;; A64-EXC set (A64-UNLESS-PLAIN) with nothing else changed, and A64-STEP runs its instruction. Each host thread has its own
-(declaim (type u32 *a64-plain*) (type u8 *a64-block-undone*))
+(declaim (type u32 *a64-plain*) (type u8 *a64-block-undone*) (type u64 *a57-fastmem-mid*))
 (defparameter *a64-plain* 0)
 (defparameter *a64-block-undone* 0)
+(defparameter *a57-fastmem-mid* 0 "nonzero when A57 LLE mmap fastmem window is enabled (--a57-fastmem)")
 (define-tls *a64-plain* *a64-block-undone*)
 (define-run-variables *a64-fetch-tag* *a64-fetch-pa* *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa* *a64-store-guard*
-                      *a64-excl-mask* *a64-block-undone* *a64-mmu-gen*)
+                      *a64-excl-mask* *a64-block-undone* *a64-mmu-gen* *a57-fastmem-mid*)
+
+(declaim (notinline a57-fm-map-hook a57-fm-flush-hook))
+(defun a57-fm-map-hook (cpu va-page pa-page)
+  (declare (type a64 cpu) (type u64 va-page pa-page) (ignore cpu va-page pa-page))
+  nil)
+(defun a57-fm-flush-hook () nil)
 
 (declaim (inline a64-core-slot a64-excl-set a64-excl-clear))
 (defun a64-core-slot (cpu)
@@ -219,6 +226,7 @@
   "invalidate every core's L0 instruction fetch page cache"
   (dotimes (i +a64-data-total+) (setf (aref *a64-fetch-tag* i) 0))
   (dotimes (i +a64-core-slots+) (setf (aref *a64-mmu-gen* i) (wrap 32 (+ (aref *a64-mmu-gen* i) 1))))
+  (when (/= *a57-fastmem-mid* 0) (a57-fm-flush-hook))
   nil)
 
 (defun a64-data-flush-all ()
@@ -244,6 +252,7 @@
             (aref *a64-fetch-tag* (+ base i)) 0
             (aref *a64-dr-tag* (+ base i)) 0
             (aref *a64-dw-tag* (+ base i)) 0)))
+  (when (/= *a57-fastmem-mid* 0) (a57-fm-flush-hook))
   nil)
 
 (defun a64-tlb-flush (cpu)
@@ -492,6 +501,8 @@
                      (direct (a64-bus-data-direct-p pa-page ns 0)))
                 (setf (aref *a64-dr-tag* idx) key
                       (aref *a64-dr-pa* idx) (logior pa-page (ash ns 48) (ash direct 49)))
+                (when (and (/= *a57-fastmem-mid* 0) (/= direct 0) (= (logand sctlr 2) 0))
+                  (a57-fm-map-hook cpu (logand va #xFFFFFFFFFFFFF000) pa-page))
                 (if (/= direct 0)
                     (case bytes
                       (1 (wmem-read 8 pa :le))

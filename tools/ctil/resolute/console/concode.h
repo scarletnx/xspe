@@ -317,6 +317,12 @@ uint32_t CTIL_N(host_rec_count_chain)(uint32_t len, uint32_t n)
 	return CTIL_N(host_code_last_cell)();
 }
 
+uint64_t CTIL_N(host_a57_fm_init)(void) { return 0; }
+void CTIL_N(host_a57_fm_map)(uint64_t va_page, uint64_t pa_page) { (void)va_page; (void)pa_page; }
+void CTIL_N(host_a57_fm_flush)(void) {}
+void CTIL_N(host_a57_fm_rec_add)(uint32_t fault_off, uint32_t slow_off) { (void)fault_off; (void)slow_off; }
+void CTIL_N(host_a57_fm_rec_clear)(void) {}
+
 void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen)
 {
 	chain.pending_cell = cell;

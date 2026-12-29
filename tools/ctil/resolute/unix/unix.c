@@ -6879,6 +6879,146 @@ uint32_t CTIL_N(host_rec_count_chain)(uint32_t len, uint32_t n)
 	return code_chain.last ? (uint32_t)((struct code_link *)(uintptr_t)code_chain.last - code_links) : CODE_FULL;
 }
 
+/* ---- A57 LLE mmap fastmem window (off by default, --a57-fastmem) ---- */
+#if defined(__linux__) && defined(__x86_64__) && defined(SYS_memfd_create)
+#define A57_FM_ARENA_BYTES (1ULL << 40)
+#define A57_FM_HALF        (1ULL << 39)
+#define A57_FM_BACK_BYTES  (6ULL << 30)
+#define A57_FM_RING_CAP    4096u
+#define A57_FM_REC_CAP     524288u
+static int a57_fm_fd = -1;
+static uint64_t a57_fm_back_bytes;
+static uint8_t *a57_fm_arena;
+static uint8_t *a57_fm_mid;
+static uint64_t a57_fm_ring[A57_FM_RING_CAP];
+static uint32_t a57_fm_ring_n, a57_fm_ring_pos;
+static uint32_t a57_fm_rec_k[A57_FM_REC_CAP];
+static uint32_t a57_fm_rec_v[A57_FM_REC_CAP];
+
+static uint32_t a57_fm_rec_find(uint32_t fault_off)
+{
+	uint32_t k = fault_off + 1u;
+	uint32_t i = (fault_off * 2654435761u) & (A57_FM_REC_CAP - 1u);
+	for (uint32_t step = 0; step < 256u; step++) {
+		uint32_t cur = a57_fm_rec_k[i];
+		if (cur == k)
+			return a57_fm_rec_v[i];
+		if (cur == 0)
+			return CODE_FULL;
+		i = (i + 1u) & (A57_FM_REC_CAP - 1u);
+	}
+	return CODE_FULL;
+}
+#endif
+
+static int guard_install(void);
+
+uint64_t CTIL_N(host_a57_fm_init)(void)
+{
+#if defined(__linux__) && defined(__x86_64__) && defined(SYS_memfd_create)
+	if (a57_fm_mid)
+		return (uint64_t)(uintptr_t)a57_fm_mid;
+	if (!CTIL_N(wmem) || wmem_size < 4096u)
+		return 0;
+	uint64_t back = wmem_size < A57_FM_BACK_BYTES ? (wmem_size & ~(uint64_t)4095u) : A57_FM_BACK_BYTES;
+	if (guard_install() != 0)
+		return 0;
+	int fd = (int)syscall(SYS_memfd_create, "xspe-a57-fm", 1u /* MFD_CLOEXEC */);
+	if (fd < 0)
+		return 0;
+	if (ftruncate(fd, (off_t)back) != 0) {
+		close(fd);
+		return 0;
+	}
+	void *b = mmap(CTIL_N(wmem), (size_t)back, PROT_READ | PROT_WRITE,
+		       MAP_SHARED | MAP_FIXED, fd, 0);
+	if (b == MAP_FAILED) {
+		close(fd);
+		return 0;
+	}
+	void *ar = mmap(NULL, (size_t)(A57_FM_ARENA_BYTES + 4096u), PROT_NONE,
+			MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+	if (ar == MAP_FAILED) {
+		close(fd);
+		return 0;
+	}
+	a57_fm_fd = fd;
+	a57_fm_back_bytes = back;
+	a57_fm_arena = (uint8_t *)ar;
+	a57_fm_mid = a57_fm_arena + A57_FM_HALF;
+	a57_fm_ring_n = 0;
+	a57_fm_ring_pos = 0;
+	return (uint64_t)(uintptr_t)a57_fm_mid;
+#else
+	return 0;
+#endif
+}
+
+void CTIL_N(host_a57_fm_map)(uint64_t va_page, uint64_t pa_page)
+{
+#if defined(__linux__) && defined(__x86_64__) && defined(SYS_memfd_create)
+	if (!a57_fm_mid || pa_page >= a57_fm_back_bytes)
+		return;
+	uint64_t top = va_page >> 39;
+	if (top != 0 && top != 0x1FFFFFFULL)
+		return;
+	if (a57_fm_ring_n == A57_FM_RING_CAP) {
+		uint64_t old_va = a57_fm_ring[a57_fm_ring_pos];
+		mmap(a57_fm_mid + (int64_t)old_va, 4096, PROT_NONE,
+		     MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+	} else {
+		a57_fm_ring_n++;
+	}
+	a57_fm_ring[a57_fm_ring_pos] = va_page;
+	a57_fm_ring_pos = (a57_fm_ring_pos + 1u) & (A57_FM_RING_CAP - 1u);
+	mmap(a57_fm_mid + (int64_t)va_page, 4096, PROT_READ,
+	     MAP_SHARED | MAP_FIXED, a57_fm_fd, (off_t)pa_page);
+#else
+	(void)va_page;
+	(void)pa_page;
+#endif
+}
+
+void CTIL_N(host_a57_fm_flush)(void)
+{
+#if defined(__linux__) && defined(__x86_64__) && defined(SYS_memfd_create)
+	if (!a57_fm_mid || a57_fm_ring_n == 0)
+		return;
+	for (uint32_t i = 0; i < a57_fm_ring_n; i++) {
+		mmap(a57_fm_mid + (int64_t)a57_fm_ring[i], 4096, PROT_NONE,
+		     MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+	}
+	a57_fm_ring_n = 0;
+	a57_fm_ring_pos = 0;
+#endif
+}
+
+void CTIL_N(host_a57_fm_rec_add)(uint32_t fault_off, uint32_t slow_off)
+{
+#if defined(__linux__) && defined(__x86_64__) && defined(SYS_memfd_create)
+	uint32_t k = fault_off + 1u;
+	uint32_t i = (fault_off * 2654435761u) & (A57_FM_REC_CAP - 1u);
+	for (uint32_t step = 0; step < 256u; step++) {
+		if (a57_fm_rec_k[i] == 0 || a57_fm_rec_k[i] == k) {
+			a57_fm_rec_k[i] = k;
+			a57_fm_rec_v[i] = slow_off;
+			return;
+		}
+		i = (i + 1u) & (A57_FM_REC_CAP - 1u);
+	}
+#else
+	(void)fault_off;
+	(void)slow_off;
+#endif
+}
+
+void CTIL_N(host_a57_fm_rec_clear)(void)
+{
+#if defined(__linux__) && defined(__x86_64__) && defined(SYS_memfd_create)
+	memset(a57_fm_rec_k, 0, sizeof a57_fm_rec_k);
+#endif
+}
+
 /* ---- dumping RSX programs (src/sys/ps3/present.lisp): <--dump-programs>/vp-NNNN.txt, fp-NNNN.txt ---- */
 
 static FILE *dump_file;
@@ -8483,6 +8623,24 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 		errno = e;
 		return;
 	}
+#if defined(__linux__) && defined(__x86_64__) && defined(SYS_memfd_create)
+	if (!handled && uc && a57_fm_arena && code_inside > 0 &&
+	    fault >= (uintptr_t)a57_fm_arena &&
+	    fault < (uintptr_t)a57_fm_arena + A57_FM_ARENA_BYTES + 4096u) {
+		ucontext_t *uctx = (ucontext_t *)uc;
+		uintptr_t rip = (uintptr_t)uctx->uc_mcontext.gregs[16];
+		if (rip >= (uintptr_t)code_base && rip < (uintptr_t)code_base + code_used) {
+			uint32_t slow = a57_fm_rec_find((uint32_t)(rip - (uintptr_t)code_base));
+			if (slow != CODE_FULL) {
+				uctx->uc_mcontext.gregs[16] = (greg_t)(uintptr_t)(code_base + slow);
+				code_fault = saved_fault;
+				code_chain = chain;
+				errno = e;
+				return;
+			}
+		}
+	}
+#endif
 	if (fastmem_armed && code_inside > 0 && code_fault.valid) {
 		code_fault.retired = code_chain.total;
 		errno = e;

@@ -572,6 +572,49 @@
   ;; (how many is the CPU's and the search's: not in the golden. The instruction that a linked run leaves at counts as a
   ;; step's, and these programs leave after two)
   (say "most of what the blocks ran was the host's own code:" (if (> (rec-ran-native) (floor (* 3 (rec-ran)) 5)) 1 0))
+
+  ;; Optional mmap fastmem window for A57 LLE loads (read-only plain RAM, SIGSEGV -> slow path on MMIO/unmapped,
+  ;; and TLB flush invalidation). Falls back cleanly to L0 cache on hosts where host-a57-fm-init returns 0.
+  (rec-a57-enable-fastmem)
+  (tables)
+  (host-wmem-write32 #x20000 #x11223344)
+  (host-wmem-write32 #x20004 #x55667788)
+  (host-wmem-write32 #x21000 #xAABBCCDD)
+  (host-wmem-write32 #x21004 #xEEFF0011)
+  (host-wmem-write32 #x10000 #xF9400020) ; LDR X0, [X1] (direct RAM #x13000 -> PA #x20000)
+  (host-wmem-write32 #x10004 #xB9400022) ; LDR W2, [X1]
+  (host-wmem-write32 #x10008 #xF9400063) ; LDR X3, [X3] (MMIO #x14000 -> PA #x21000, or unmapped #x17000)
+  (host-wmem-write32 #x1000C #xD503201F) ; NOP
+  (rec-sys-page-gone #x10000)
+  (both 1 #x10000 0)
+  (setf (aref (a64-x *a*) 1) #x13000 (aref (a64-x *b*) 1) #x13000
+        (aref (a64-x *a*) 3) #x14000 (aref (a64-x *b*) 3) #x14000)
+  ;; First run faults on cold RAM (#x13000 -> maps it) and MMIO (#x14000 -> slow path); second hits warm RAM
+  (let ((ok1 (lockstep 100 10))
+        (ok2 0) (ok3 0) (ok4 0))
+    (declare (type u32 ok1 ok2 ok3 ok4))
+    (setf (a64-pc *a*) #x10000 (a64-npc *a*) #x10000
+          (a64-pc *b*) #x10000 (a64-npc *b*) #x10000
+          (aref (a64-x *a*) 1) #x13000 (aref (a64-x *b*) 1) #x13000
+          (aref (a64-x *a*) 3) #x14000 (aref (a64-x *b*) 3) #x14000)
+    (setq ok2 (lockstep 100 10))
+    ;; Remap VA #x13000 -> PA #x21000 and flush TLB: fastmem must unmap old PA #x20000 and read PA #x21000
+    (map-page #x13 #x21000 +data+)
+    (a64-tlb-flush *a*)
+    (a64-tlb-flush *b*)
+    (setf (a64-pc *a*) #x10000 (a64-npc *a*) #x10000
+          (a64-pc *b*) #x10000 (a64-npc *b*) #x10000
+          (aref (a64-x *a*) 1) #x13000 (aref (a64-x *b*) 1) #x13000
+          (aref (a64-x *a*) 3) #x14000 (aref (a64-x *b*) 3) #x14000)
+    (setq ok3 (lockstep 100 10))
+    ;; Unmapped page fault (#x17000) through fastmem SIGSEGV -> slow path raises exact data abort
+    (setf (a64-pc *a*) #x10000 (a64-npc *a*) #x10000
+          (a64-pc *b*) #x10000 (a64-npc *b*) #x10000
+          (aref (a64-x *a*) 1) #x13000 (aref (a64-x *b*) 1) #x13000
+          (aref (a64-x *a*) 3) #x17000 (aref (a64-x *b*) 3) #x17000)
+    (setq ok4 (lockstep 100 10))
+    (say "mmap fastmem loads (cold, warm, remap+tlbi, unmapped fault):"
+         (if (and (= ok1 1) (= ok2 1) (= ok3 1) (= ok4 1)) 1 0)))
   (if (= *bad* 0) 0 1))
 
 #-ctil (main)

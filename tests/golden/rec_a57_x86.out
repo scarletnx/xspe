@@ -94,3 +94,4 @@ native 64-bit STP/LDP and MRS TPIDR_EL0: same
 page-crossing 0xFFC faulting pre-index load: same
 tight spin loop respects budget and IRQ: same
 most of what the blocks ran was the host's own code: same
+mmap fastmem loads (cold, warm, remap+tlbi, unmapped fault): same

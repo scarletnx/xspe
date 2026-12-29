@@ -608,10 +608,15 @@
   "does this host layer write a load of the a57 model inline (REC-EMIT-A57-LOAD)?"
   nil)
 
-(defun rec-emit-a57-load (at i insn step-addr width sign rn disp rm shift rt tag-at pa-at meta-at)
-  (declare (type u64 at step-addr tag-at pa-at meta-at) (type u32 i insn width disp)
+(declaim (notinline rec-a57-fm-note))
+(defun rec-a57-fm-note (fault-off slow-off)
+  (declare (type u32 fault-off slow-off) (ignore fault-off slow-off))
+  nil)
+
+(defun rec-emit-a57-load (at i insn step-addr width sign rn disp rm shift rt tag-at pa-at meta-at fm-mid)
+  (declare (type u64 at step-addr tag-at pa-at meta-at fm-mid) (type u32 i insn width disp)
            (type u8 sign rn rm shift rt)
-           (ignore at i insn step-addr width sign rn disp rm shift rt tag-at pa-at meta-at))
+           (ignore at i insn step-addr width sign rn disp rm shift rt tag-at pa-at meta-at fm-mid))
   nil)
 
 (defun rec-emit-a57-store-p ()

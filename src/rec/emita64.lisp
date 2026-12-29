@@ -677,10 +677,10 @@
     (rec-a64 (a64w orr-log-shift-64 :rd t2 :rn t2 :rm t1 :shift 0 :imm6 0))
     (values o-sp o-align o-tag o-direct)))
 
-(defun rec-emit-a57-load (at i insn step-addr width sign rn disp rm shift rt tag-at pa-at meta-at)
+(defun rec-emit-a57-load (at i insn step-addr width sign rn disp rm shift rt tag-at pa-at meta-at fm-mid)
   "inline A64-host load of WIDTH bits via the A57 L0 read cache"
-  (declare (type u64 at step-addr tag-at pa-at meta-at) (type u32 i insn width disp)
-           (type u8 sign rn rm shift rt))
+  (declare (type u64 at step-addr tag-at pa-at meta-at fm-mid) (type u32 i insn width disp)
+           (type u8 sign rn rm shift rt) (ignore fm-mid))
   (setq *rec-blk-inline-flush* 1)
   (let* ((dirty0 *rec-dirty*)
          (ea (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp)) (t3 (rec-temp)))

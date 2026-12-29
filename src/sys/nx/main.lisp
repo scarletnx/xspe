@@ -63,10 +63,11 @@
 (defparameter *opt-rails* 0)                  ; 0 joycons, 1 none
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
-(declaim (type u64 *opt-hook-verify* *opt-gpuwb* *opt-no-gpuwb*))
+(declaim (type u64 *opt-hook-verify* *opt-gpuwb* *opt-no-gpuwb* *opt-a57-fastmem*))
 (defparameter *opt-hook-verify* 0)
 (defparameter *opt-gpuwb* 0)
 (defparameter *opt-no-gpuwb* 0)
+(defparameter *opt-a57-fastmem* 0)
 
 (build-case
   (:boot-direct
@@ -80,7 +81,8 @@
      (:number "--watch" *opt-watch* "VA" "say each CPU write to the 64 bytes from virtual VA (#x hex), any process's, with its pc (--log 1; default 0: none)")
      (:number "--watch-pa" *opt-watch-pa* "PA" "say each CPU write to the 64 bytes from physical PA, at any EL (default 0: none)")
      (:number "--a57-rate" *opt-a57-rate* "K" "Cortex-A57 instructions per BPMP tick (32*K per us; a model of speed, not a cycle count; default 1)" :range (1 65536))
-     (:number "--a57-turn" *opt-a57-turn* "N" "instructions a Cortex-A57 core runs before the next one at work has its turn (default 64; 1: the finest order)" :range (1 65536))))
+     (:number "--a57-turn" *opt-a57-turn* "N" "instructions a Cortex-A57 core runs before the next one at work has its turn (default 64; 1: the finest order)" :range (1 65536))
+     (:flag "--a57-fastmem" *opt-a57-fastmem* "use the mmap fastmem window for A57 LLE loads (experimental, Linux x86-64; default off)")))
   (t (define-machine-options "IMAGE: a Switch program: an NRO, an NSP or XCI (read in place, with the keys), or an ExeFS folder (main.npdm, main, subsdk*)"
        (:path "--keys" *opt-keys* "FILE" "prod.keys, read in place (default: ScarletNX's, in its data folder, else ~/.switch's)")
        (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
@@ -327,10 +329,16 @@
         (say 2 "nx: aot-cache omitted " (udec om) " blocks (cache cap reached)")))
     total))
 
+(defmacro nx-apply-a57-fastmem ()
+  (let* ((p (find-package :rec))
+         (fn (and p (find-symbol "REC-A57-ENABLE-FASTMEM" p))))
+    (when fn `(when (= *opt-a57-fastmem* 1) (,fn)))))
+
 (defun machine-boot-direct ()
   "the payload into IRAM, the T210 at reset (soc/boot.lisp): the wide space holds IRAM and DRAM at their
    physical addresses"
   (host-wmem-reserve +aspace-bits+)
+  (nx-apply-a57-fastmem)
   (stage-reset)
   (let* ((p (stage-alloc 4096)) (n (if (= *opt-image* arg-none) 0 (host-arg *opt-image* p 4096)))
          (sd (stage-alloc 4096)) (sdn (if (= *opt-sd* arg-none) 0 (host-arg *opt-sd* sd 4096)))

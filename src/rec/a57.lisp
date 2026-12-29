@@ -165,7 +165,8 @@
           ((or (= sign 9) (= rt 31) (not (rec-emit-a57-load-p))) nil)
           (emit (rec-emit-a57-load at i insn step-addr (ash 8 size) sign rn disp rm shift rt
                                    (host-rec-a57-at isa.a64::*a64-dr-tag*) (host-rec-a57-at isa.a64::*a64-dr-pa*)
-                                   (host-rec-a57-guard-at isa.a64::*a64-store-guard*))
+                                   (host-rec-a57-guard-at isa.a64::*a64-store-guard*)
+                                   isa.a64::*a57-fastmem-mid*)
                 t)
           (t (rec-count rn)
              (unless (= rm 255) (rec-count rm))
@@ -180,7 +181,59 @@
   :chain t :link-ctx isa.a64::link-ctx
   :va-bits 39 :ctx-cache 4096 :pages 65536
   :verify-words t :words-cap 4194304 :word-read rec-a57-word-read
-  :before-compile (setq *rec-a57-page* (logand pa #xFFFFFFFFF000)))
+  :before-compile (setq *rec-a57-page* (logand pa #xFFFFFFFFF000) *rec-a57-fm-pend-n* 0))
+
+;; A57 LLE mmap fastmem window (off by default, --a57-fastmem): per-block pending (fault-off, slow-off) recovery
+;; pairs committed at host-code-put offset, plus active translation-regime context tracking for the 1 TiB arena.
+(declaim (type (simple-array u32 (128)) *rec-a57-fm-pf* *rec-a57-fm-ps*)
+         (type u32 *rec-a57-fm-pend-n* *rec-a57-fm-rgen*)
+         (type u64 *rec-a57-fm-ctx*))
+(defparameter *rec-a57-fm-pf* (make-array 128 :element-type 'u32 :initial-element 0))
+(defparameter *rec-a57-fm-ps* (make-array 128 :element-type 'u32 :initial-element 0))
+(defparameter *rec-a57-fm-pend-n* 0)
+(defparameter *rec-a57-fm-rgen* #xFFFFFFFF)
+(defparameter *rec-a57-fm-ctx* 0)
+(define-run-variables *rec-a57-fm-pf* *rec-a57-fm-ps* *rec-a57-fm-pend-n* *rec-a57-fm-rgen* *rec-a57-fm-ctx*)
+
+(defun rec-a57-fm-note (fault-off slow-off)
+  (declare (type u32 fault-off slow-off))
+  (let ((n *rec-a57-fm-pend-n*))
+    (declare (type u32 n))
+    (when (< n 128)
+      (setf (aref *rec-a57-fm-pf* n) fault-off
+            (aref *rec-a57-fm-ps* n) slow-off
+            *rec-a57-fm-pend-n* (+ n 1))))
+  nil)
+
+(defun rec-fm-reset ()
+  (setq *rec-a57-fm-pend-n* 0)
+  (when (/= isa.a64::*a57-fastmem-mid* 0) (host-a57-fm-rec-clear))
+  nil)
+
+(defun rec-fm-commit (at entry end-pos n)
+  (declare (type u32 at entry end-pos n) (ignore entry end-pos n))
+  (let ((cnt *rec-a57-fm-pend-n*))
+    (declare (type u32 cnt))
+    (setq *rec-a57-fm-pend-n* 0)
+    (when (and (/= isa.a64::*a57-fastmem-mid* 0) (> cnt 0))
+      (unless (= *rec-a57-fm-rgen* *rec-gen*)
+        (host-a57-fm-rec-clear)
+        (setq *rec-a57-fm-rgen* *rec-gen*))
+      (dotimes (k cnt)
+        (host-a57-fm-rec-add (wrap 32 (+ at (aref *rec-a57-fm-pf* k)))
+                             (wrap 32 (+ at (aref *rec-a57-fm-ps* k)))))))
+  nil)
+
+(defun rec-a57-enable-fastmem ()
+  "enable the read-only mmap fastmem window for A57 LLE loads (Linux x86-64; 0 if unavailable)"
+  (let ((mid (host-a57-fm-init)))
+    (declare (type u64 mid))
+    (when (/= mid 0)
+      (setq isa.a64::*a57-fastmem-mid* mid
+            *rec-a57-fm-ctx* 0)
+      (rec-sys-all-gone)
+      (host-a57-fm-rec-clear))
+    mid))
 
 ;;; ---- running one ---------------------------------------------------------------------
 
@@ -305,6 +358,9 @@
             (let ((unpriv (isa.a64::a64-unpriv cpu)))
               (declare (type u8 unpriv))
               (if (= ctx 0) (rec-link-forget) (rec-link-after (logxor pc ctx) slot n))
+              (when (and (/= isa.a64::*a57-fastmem-mid* 0) (or (= ctx 0) (/= ctx *rec-a57-fm-ctx*)))
+                (host-a57-fm-flush)
+                (setq *rec-a57-fm-ctx* ctx))
               (setf (isa.a64::a64-unpriv cpu) 0 (isa.a64::a64-link-ctx cpu) ctx
                     (aref isa.a64::*a64-store-guard* 0)
                     (logior isa.a64::*a64-excl-mask* isa.a64::*a64-watch-va* isa.a64::*a64-watch-pa*)
@@ -326,6 +382,22 @@
 (defun isa.a64::a64-block (cpu budget)
   (declare (type a64 cpu) (type u32 budget))
   (rec-a57-block cpu budget))
+
+(defun isa.a64::a57-fm-map-hook (cpu va-page pa-page)
+  (declare (type a64 cpu) (type u64 va-page pa-page))
+  (let ((ctx (rec-a57-regime-ctx cpu va-page)))
+    (declare (type u64 ctx))
+    (when (/= ctx 0)
+      (unless (= ctx *rec-a57-fm-ctx*)
+        (host-a57-fm-flush)
+        (setq *rec-a57-fm-ctx* ctx))
+      (host-a57-fm-map va-page pa-page)))
+  nil)
+
+(defun isa.a64::a57-fm-flush-hook ()
+  (host-a57-fm-flush)
+  (setq *rec-a57-fm-ctx* 0)
+  nil)
 
 (defun isa.a64::a64-code-changed (pa)
   (declare (type u64 pa))
