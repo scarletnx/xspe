@@ -121,6 +121,25 @@ ok the BPMP and a core both at work (one-call)
 ok both counted, and the BPMP wrote the PMC
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+ok the BPMP wakes the ADSP beside a core at work (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+ok the BPMP wakes the ADSP beside a core at work (one-call)
+ok the ADSP ran
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
 ok a turn of plain instructions: 8, and 8 of the core's
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
@@ -130,6 +149,15 @@ nx ccplex: core 0 starts at EL3 at 007C010000
 bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010004: EF000000 after 2 instructions
 bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000000 r5=40020000 r6=7000E450 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=00000013
 ok a turn ends with the exception
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a turn ends with the BPMP's halt
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: the machine resets, source 3 (1 a watchdog, 3 PMC_CNTRL's MAIN_RST), at 0 us; PMC 840h 00000000; the BPMP at 4001000C
+nx ccplex: core 0 pc 007C010004 EL3 wait 0 (1 WFI, 2 WFE), 1 instructions, x30 0000000000
+nx ccplex: core 0 ELR_EL3 0000000000 ESR_EL3 00000000, ELR_EL1 0000000000 ESR_EL1 00000000
+ok a turn that asks for the machine's reset counts 1, as a single step does
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 ok a turn ends at the limit

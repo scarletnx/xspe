@@ -672,7 +672,9 @@
 
 (defun bpmp-run-turn (limit)
   "up to +BPMP-TURN+ ticks (at most *CCPLEX-QUANTUM*) with a BPMP that runs and a quiet ADSP: the BPMP's instructions, to the
-   one that touches a device, halts it or raises, then the CCPLEX's steps for those ticks. None goes past the microsecond"
+   one that writes a device, halts it or raises, then the CCPLEX's steps for those ticks. None goes past the microsecond.
+   The quiet ADSP has one step, the last tick's: its others do nothing (ADSP-QUIET-P), and what wakes it ends the BPMP's
+   part. Where a core wakes it, it starts with the turn's end"
   (declare (type u64 limit))
   (let* ((c *bpmp*) (touch *soc-touch-gen*) (n 0)
          (most (min +bpmp-turn+ *ccplex-quantum* (- +insns-per-us+ *bpmp-tick*))))
@@ -690,17 +692,9 @@
                 (/= *soc-pmc-reset-req* 0))
         (return)))
     (ccplex-run-tick (* n (max 1 *ccplex-rate*)))
-    (dotimes (i n) (declare (ignore i)) (adsp-step))
-    (when (/= *soc-pmc-reset-req* 0)
-      (bpmp-say-reset)
-      (soc-pmc-reboot)
-      (nx-cpu-direct-reset))
-    (setq *bpmp-insns* (+ *bpmp-insns* n) *bpmp-tick* (+ *bpmp-tick* n))
-    (when (>= *bpmp-tick* +insns-per-us+)
-      (setq *bpmp-tick* 0)
-      (soc-advance 1))
-    (unless (= (arm-exc c) 0) (bpmp-handle-exception c))
-    (when (and (/= limit 0) (>= *bpmp-insns* limit)) (setq *bpmp-stop* 1)))
+    (adsp-step)
+    (bpmp-count-steps n limit)
+    (unless (= (arm-exc c) 0) (bpmp-handle-exception c)))
   nil)
 
 (defun bpmp-run-frame (limit)

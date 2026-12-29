@@ -460,15 +460,35 @@
     (setq *ccplex-quantum* saved)
     (list (- *bpmp-insns* insns) (- (aref *ccplex-insns* 0) before))))
 
+(defun setup-adsp-wake-beside-a-core ()
+  "as SETUP-BOTH-COUNT's core, while the BPMP lets the ADSP go, each write to the CAR in the middle of a turn"
+  (setup-both-count)
+  (emit-a32 +iram-entry+ '(#xE3A07080         ; mov r7, #0x80
+                           #xE3A06206         ; mov r6, #0x60000000
+                           #xE3866A06         ; orr r6, r6, #0x6000
+                           #xE58672A8         ; str r7, [r6, #0x2A8]
+                           #xE1A00000 #xE1A00000
+                           #xE586729C         ; str r7, [r6, #0x29C]
+                           #xE1A00000 #xE1A00000
+                           #xE58672AC         ; str r7, [r6, #0x2AC]
+                           #xEAFFFFFE)))      ; b .
+
 (defun test-turns-beside-a-core ()
   (compare-runs "the BPMP and a core both at work" #'setup-both-count 960 :step-us 1)
   (check "both counted, and the BPMP wrote the PMC"
          (list (> (r32 +iram-data+) 100) (> (r32 (+ +iram-data+ 4)) 100) (> (r32 (+ +pmc+ #x50)) 100))
          '(t t t))
+  (compare-runs "the BPMP wakes the ADSP beside a core at work" #'setup-adsp-wake-beside-a-core 192 :step-us 1)
+  (check "the ADSP ran" (> *adsp-insns* 0) t)
   (let ((nops (loop repeat 12 collect #xE1A00000)))
     (check "a turn of plain instructions: 8, and 8 of the core's" (turn-length nops) '(8 8))
     (check "a turn ends with the store to a device" (turn-length (append '(#xE1A00000 #xE1A00000 #xE5867000) nops)) '(3 3))
     (check "a turn ends with the exception" (turn-length (append '(#xE1A00000 #xEF000000) nops)) '(2 2))
+    (check "a turn ends with the BPMP's halt" (turn-length (append '(#xE3A06206 #xE3866A07 #xE3A07101 #xE5867004) nops)) '(4 4))
+    (check "a turn that asks for the machine's reset counts 1, as a single step does"
+           (list (first (turn-length (append '(#xE1A00000 #xE3A07010 #xE5067050) nops))) *bpmp-insns* sys.nx.bpmp::*bpmp-tick*
+                 *soc-pmc-reset-req*)
+           '(1 1 1 0))
     (check "a turn ends at the limit" (turn-length nops :limit 5) '(5 5))
     (check "a turn ends with the microsecond" (turn-length nops :tick 30) '(2 2))
     (check "a turn is no longer than the cores'" (turn-length nops :turn 4) '(4 4))))
