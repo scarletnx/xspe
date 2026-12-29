@@ -200,11 +200,7 @@
 
 (defun run-budget ()
   "the instructions the next sched-run may run"
-  (let ((chunk (if (= sched:*sched-run-on* 1) #xFFFFFFFFFFFFFFFF run-chunk)))
-    (declare (type u64 chunk))
-    (if (= *opt-insns* 0)
-        chunk
-        (min chunk (- *opt-insns* *run-total*)))))
+  (run-insns-left (if (= sched:*sched-run-on* 1) #xFFFFFFFFFFFFFFFF run-chunk)))
 
 (defun say-stop (what)
   "the run ended for a reason other than a limit or the exit"

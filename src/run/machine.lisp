@@ -939,6 +939,17 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
       (and (/= *opt-insns* 0) (>= (machine-insns) *opt-insns*))
       (window-closed-p)))
 
+(defun run-insns-left (most)
+  "the guest instructions the next machine-run may run: MOST at the most, and no more than --insns leaves. None once it
+   is reached, and passed: what the machine ran beside the loop is counted when it comes to rest (MACHINE-REST), which may
+   be after the loop looked at the limit"
+  (declare (type u64 most))
+  (let ((ran (machine-insns)))
+    (declare (type u64 ran))
+    (cond ((= *opt-insns* 0) most)
+          ((>= ran *opt-insns*) 0)
+          (t (min most (- *opt-insns* ran))))))
+
 ;;; ---- the watchdog --------------------------------------------------------------------------------
 ;;; A run that goes on with no new frame (its guest threads run, livelocked, and show nothing) says once, after
 ;;; --watchdog seconds of it, what every guest thread is doing (machine-stall-dump), and goes on; the summary

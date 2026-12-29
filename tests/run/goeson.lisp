@@ -1,3 +1,6 @@
+;;;; goeson.lisp - a machine whose guest goes on after each run, for goeson.cmake.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; a machine for the test of a run that goes on (goeson.cmake): with --goes-on its guest runs beside the run loop, as
 ;; the PS3's threads do on host threads, and its clock is the host's; without, it is at rest after every run
 
@@ -6,8 +9,9 @@
 
 (in-package :goesontest)
 
-(declaim (type u64 *opt-goes-on* *frames* *insns* *rests* *asked* *limited* *wrong*) (type u8 *rest*))
+(declaim (type u64 *opt-goes-on* *opt-rest-in-run* *frames* *insns* *rests* *asked* *limited* *wrong*) (type u8 *rest*))
 (defparameter *opt-goes-on* 0)
+(defparameter *opt-rest-in-run* 0)
 (defparameter *frames* 0)
 (defparameter *insns* 0)
 (defparameter *rests* 0)       ; the rests that stopped the guest
@@ -17,7 +21,8 @@
 (defparameter *rest* 1)
 
 (define-machine-options "IMAGE: anything (the test machine boots nothing)"
-  (:flag "--goes-on" *opt-goes-on* "the guest goes on after each run"))
+  (:flag "--goes-on" *opt-goes-on* "the guest goes on after each run")
+  (:flag "--rest-in-run" *opt-rest-in-run* "each run needs the machine at rest before its guest runs"))
 
 (defun machine-boot () 0)
 (defun machine-frames () *frames*)
@@ -28,7 +33,8 @@
 (defun machine-run (until)
   (declare (type u64 until))
   (when (/= until #xFFFFFFFFFFFFFFFF) (setq *limited* (+ *limited* 1)))
-  (setq *frames* (+ *frames* 1) *insns* (+ *insns* 100))
+  (when (= *opt-rest-in-run* 1) (machine-rest))
+  (setq *frames* (+ *frames* 1) *insns* (+ *insns* (run-insns-left 100)))
   (when (= *opt-goes-on* 1) (setq *rest* 0))
   +run-go+)
 

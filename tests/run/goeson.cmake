@@ -26,10 +26,12 @@ xspe_cc_build(${OUT}/goeson${host_exe}
 # CASE: name | arguments | the control mode's commands, "" for none | the summary's line
 #   goes-on: 20 runs; the first turn finds the machine at rest, the 20 after it do not; one rest, at the end
 #   stands: every turn at rest, every run bounded by the pacer
+#   limit: the second run comes to rest first, which counts past --insns: nothing is left, and the run ends there
 #   control: two runs, so two rests, and the status between them sees the machine at rest
 foreach(case
         "goes-on|--goes-on;--frames;20||frames 20 insns 2007 rests 1 asked 20 limited 0 wrong 0"
         "stands|--frames;20||frames 20 insns 2000 rests 0 asked 0 limited 20 wrong 0"
+        "limit|--goes-on;--rest-in-run;--insns;103||frames 2 insns 114 rests 2 asked 2 limited 0 wrong 0"
         "control|--goes-on;--control|run 3\nstatus\nrun 2\nstatus\nquit\n|frames 5 insns 514 rests 2 asked 5 limited 0 wrong 0")
     string(REPLACE ";" "," case "${case}")
     string(REPLACE "|" ";" parts "${case}")
