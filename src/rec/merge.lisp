@@ -22,19 +22,10 @@
           collect (list (isel::guest-slot-sym slot) (core::rf-width (core::regs-file isa slot)) care
                         (core:regs-constant isa slot) (isel::seed-start-value isa slot))))
 
-  (defun rec-mode-seeds (isa)
-    "the seeds (slot pos width value) of ISA in those registers. One that is a don't-care by the declaration is an error:
-     plans read it, so a block's results do depend on it"
-    (let ((parts (rec-mode-parts isa)))
-      (when parts
-        (loop for s in (isel::guest-seeds isa)
-              for (slot pos width) = s
-              for care = (third (find slot parts :key #'first :test #'core::same-name-p))
-              when care
-                do (let ((field (ash (1- (ash 1 width)) pos)))
-                     (unless (= (logand care field) field)
-                       (error "~S: plans read bits ~D to ~D of ~S, and its :depends has #x~X of it alone" isa pos (+ pos width -1) slot care)))
-                and collect s))))
+  (defun rec-mode-runs (isa)
+    "((slot pos width) ...): the bits of REC-MODE-PARTS by their runs"
+    (loop for (slot nil care) in (rec-mode-parts isa)
+          append (mapcar (lambda (run) (cons slot run)) (mask-runs care))))
 
   (defvar *mode-key-memo* (make-hash-table :test 'equal) "(isa host parts) -> REC-MODE-FORM's values, as a list")
 
@@ -56,28 +47,42 @@
                                            (eq (car (isel::prove-same a b :slots slots :assume assume :isa isa)) :proved))))
                          (error "~S on ~S: no key of 32 bits holds ~S" isa ih parts)))))))))
 
-  (defun rec-mode-fields (isa)
-    "((slot pos width value at) ...): REC-MODE-SEEDS, each with its place AT in a block's mode, a field that is 0 at VALUE"
-    (let ((places (nth-value 1 (rec-mode-form isa))))
-      (loop for (slot pos width value) in (rec-mode-seeds isa)
-            collect (list slot pos width value
-                          (+ pos (third (find-if (lambda (p) (and (core::same-name-p (first p) slot) (logbitp pos (second p)))) places)))))))
+  (defun rec-mode-fields (isa &optional (places (nth-value 1 (rec-mode-form isa))))
+    "((slot mask start shift) ...): the bits MASK of SLOT stand in a block's mode SHIFT higher, and are 0 there at START's. A
+     field that plans read and :depends lacks is an error: a block's results do depend on it"
+    (let* ((parts (rec-mode-parts isa))
+           (fields (loop for (slot mask shift) in places
+                         collect (list slot mask (fifth (find slot parts :key #'first :test #'core::same-name-p)) shift))))
+      (dolist (s (and parts (isel::guest-seeds isa)) fields)
+        (when (and (find (first s) parts :key #'first :test #'core::same-name-p) (null (mode-seed fields (cons 'core::seed s))))
+          (error "~S: plans read bits ~D to ~D of ~S, which its :depends has not whole"
+                 isa (second s) (+ (second s) (third s) -1) (first s))))))
 
   (defun mode-seed (fields g)
-    "the one of FIELDS (REC-MODE-SEEDS, REC-MODE-FIELDS) that G, a variant's guard, is the seed of, or nil"
-    (and (isel::seed-guard-p g)
-         (find-if (lambda (f) (and (core::same-name-p (second g) (first f)) (eql (third g) (second f)) (eql (fourth g) (third f))))
-                  fields)))
+    "(slot pos width value at) where G, a variant's guard, is the seed of a field that FIELDS (REC-MODE-FIELDS) have: at place
+     AT in a block's mode, where it is 0 at VALUE; else nil"
+    (when (isel::seed-guard-p g)
+      (destructuring-bind (slot pos width value) (cdr g)
+        (declare (ignore value))
+        (let* ((bits (ash (1- (ash 1 width)) pos))
+               (f (find-if (lambda (f) (and (core::same-name-p slot (first f)) (= (logandc2 bits (second f)) 0))) fields)))
+          (and f (list slot pos width (ldb (byte width pos) (third f)) (+ pos (fourth f))))))))
 
   (defvar *rec-mode-p* nil "the guest whose emitters are being made has its mode in its blocks' keys (DEFINE-REC-EMITTERS)")
 
   (defun start-mode-plans (isa plans)
-    "PLANS without the variants at another value of the mode (REC-MODE-SEEDS) than the start's: a guest whose blocks'
+    "PLANS without the variants at another value of the mode (REC-MODE-PARTS) than the start's: a guest whose blocks'
      keys hold no mode takes none of them"
-    (let ((seeds (rec-mode-seeds isa)))
+    (let ((fields (rec-mode-fields isa (mapcar (lambda (p) (list (first p) (third p) 0)) (rec-mode-parts isa)))))
       (flet ((other-p (v)
-               (some (lambda (g) (let ((f (mode-seed seeds g))) (and f (/= (fifth g) (fourth f))))) (second v))))
-        (if seeds (mapcar (lambda (p) (cons (car p) (remove-if #'other-p (cdr p)))) plans) plans))))
+               (some (lambda (g) (let ((f (mode-seed fields g))) (and f (/= (fifth g) (fourth f))))) (second v))))
+        (if fields (mapcar (lambda (p) (cons (car p) (remove-if #'other-p (cdr p)))) plans) plans))))
+
+  (defun variant-seed-tests (isa v)
+    "the seeds of variant V that its code tests: not those that the key of its block holds (*REC-MODE-P*), as what may
+     change one ends the block (REC-MODE-WRITER-P)"
+    (let ((fields (and *rec-mode-p* (rec-mode-fields isa))))
+      (remove-if (lambda (g) (or (not (isel::seed-guard-p g)) (mode-seed fields g))) (second v))))
 
   ;; ---- two codes as one ---------------------------------------------------------------------------------------
   (defvar *merge-names* nil "((variable of the code that comes in . the merged code's) ...)")
@@ -363,6 +368,16 @@
             (setq mask (logior mask (ash (1- (ash 1 (third f))) (fifth f)))
                   mode (logior mode (ash (logxor (fifth g) (fourth f)) (fifth f)))))))))
 
+  (defun lowest-bit (mask)
+    "the place of MASK's lowest bit, 0 for none"
+    (or (loop for i below (integer-length mask) when (logbitp i mask) return i) 0))
+
+  (defun mode-bits-form (mask)
+    "the bits MASK of the block's mode, from the lowest one up"
+    (let* ((low (lowest-bit mask)) (key (ash mask (- low))) (width (integer-length key))
+           (read `(ldb (byte ,width ,(+ 32 low)) *rec-blk-key-hi*)))
+      (if (= key (1- (ash 1 width))) read `(logand ,key ,read))))
+
   (defun mode-clauses (isa variants clauses)
     "CLAUSES, a COND's ((and GUARD ...) FORM ... t) for each of ISA's VARIANTS, under the tests of the block's mode that
      VARIANTS' seeds ask for: those of the same other guards, one of each mode, are one clause. CLAUSES as they are when
@@ -379,17 +394,22 @@
         (let* ((mask (first (car g))) (codes (sort (copy-list (cdr g)) #'< :key #'car)))
           (if (= mask 0)
               (push (cdr (first codes)) out)
-              (let* ((low (loop for i from 0 when (logbitp i mask) return i))
-                     (own (ash mask (- low))) (width (integer-length own))
-                     (read `(ldb (byte ,width ,(+ 32 low)) *rec-blk-key-hi*))
-                     (mode-form (if (= own (1- (ash 1 width))) read `(logand ,own ,read)))
-                     (modes (mapcar (lambda (c) (ash (car c) (- low))) codes))
+              ;; the bits that every code has alike are asked for once, the others where the codes differ
+              (let* ((vary (reduce #'logior (mapcar (lambda (c) (logxor (car c) (caar codes))) codes)))
+                     (same (logandc2 mask vary)) (low (lowest-bit vary))
+                     (mode-form (and (/= vary 0) (mode-bits-form vary)))
+                     (modes (mapcar (lambda (c) (ash (logand vary (car c)) (- low))) codes))
                      (merged (if (cdr codes)
                                  (merge-by-mode (loop for (nil . (test . body)) in codes for k in modes
                                                       collect (cons k `(when ,test ,@body))))
                                  `(when ,(cadr (first codes)) ,@(cddr (first codes)))))
-                     (asked (unless (= (length modes) (ash 1 (logcount own)))
-                              (let ((tests (mapcar (lambda (k) `(= ,mode-form ,k)) modes)))
-                                (list (if (cdr tests) (cons 'or tests) (first tests)))))))
+                     ;; the key of a block past 32 bits has no room for a mode (REC-KEY-IN-MODE)
+                     (asked (append '((= (ash *rec-insn-pc* -32) 0))
+                                    (and (/= same 0)
+                                         `((= ,(mode-bits-form same)
+                                              ,(ash (logand same (caar codes)) (- (lowest-bit same))))))
+                                    (unless (= (length modes) (ash 1 (logcount vary)))
+                                      (let ((tests (mapcar (lambda (k) `(= ,mode-form ,k)) modes)))
+                                        (list (if (cdr tests) (cons 'or tests) (first tests))))))))
                 (destructuring-bind (test . body) (cdr (mode-code merged modes mode-form))
                   (push `((and ,@asked ,@(if (and (consp test) (eq (car test) 'and)) (cdr test) (list test))) ,@body) out)))))))))

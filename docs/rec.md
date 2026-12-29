@@ -1063,9 +1063,15 @@ modes that are one plan but for a rounding form share one emitter
 (`merge.lisp`). An instruction that may
 change a field (`rec-mode-writer-p`, read from its semantics) ends its block
 with no link, so the run loop finds the next block by the mode the thread
-then has. The seeds' tests stay: a block that is entered in another mode all
-the same runs those instructions in the interpreter. Code dropped by address
-goes in every mode there is a block of (`*rec-modes*`). A machine that
+then has, and so does one that calls the machine's own code (`:hook-p`),
+whose writes no description has. A block's code therefore has no test of a
+field that its key holds (`variant-seed-tests`): it would ask at each
+instruction what the block's entry has answered. An address past 32 bits
+leaves a key no room for a mode, so a block there takes no variant of one.
+With `--ppu-mode-check` (`*rec-mode-check*`) each block first compares its
+key's mode with the thread's, however it was entered, and the run ends with
+both where they differ. Code dropped by address goes in every mode there is a
+block of (`*rec-modes*`). A machine that
 keys its blocks otherwise (the LLE) or has a run loop of its own (the
 GameCube, the Wii U) has the start's variants alone.
 
