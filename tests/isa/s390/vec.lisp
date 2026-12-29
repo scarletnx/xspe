@@ -388,4 +388,219 @@
 (vx 'vstrs '(:m4 1) :v2 (vx-str "xabxxxxxxxxxxxxx") :v3 (vx-str "ab") :v4 (vx-at 2) :want (vx-at 16) :cc 0) ; at an odd byte only
 (vx 'vstrs '(:m4 0 :m5 1) :exc 6)
 
+;;; ---- Floating point ----------------------------------------------------------------------------------
+;; (operation format mode a b c result flags): each result was worked out from the exact rational value of its operands
+;; (Python's fractions), rounded by the rules of figure 24-4. Modes: 0 nearest, 1 nearest ties away, 2 zero, 3 up, 4
+;; down, 5 shorter precision; flags: 1 invalid, 4 overflow, 8 underflow, 16 inexact
+(dolist (c '((add 4 0 #xBFFD1818892F902BD23F0824128B2F33 #x3FFD1818892F902BD23F0824128B2F33 #x0 #x0 0)
+             (add 4 1 #x3FFD4EF8922766581E27A1C08A6A63EC #xBFFD4EF8922766581E27A1C08A6A63EC #x0 #x0 0)
+             (add 4 2 #xBFFF9BE449B64A0872E6CC3ABABCED20 #xBFFD0A096BF46C697D2CAF82EEEACBE2 #x0
+              #xBFFFDE66A4B36522D231F81B7677A018 16)
+             (add 4 3 #x40478000000000000000000000000000 #xC0478000000000000000000000000003 #x0
+              #xBFD88000000000000000000000000000 0)
+             (add 4 4 #xC003FFFFFFFFFFFFFFFFFFFFFFFFFFFF #x4003FFFFFFFFFFFFFFFFFFFFFFFFFFFA #x0
+              #xBF954000000000000000000000000000 0)
+             (add 4 5 #x7FFD65E76472F1A38F2C6EC8CC4169A3 #x4001FFFFFFFFFFFFFFFFFFFFFFFFFFF5 #x0
+              #x7FFD65E76472F1A38F2C6EC8CC4169A3 16)
+             (mul 4 0 #x3FFF8000000000000000000000000000 #xBFFF43C7BD87A86557B6FB7EBFEAA155 #x0
+              #xBFFFE5AB9C4B7C980392793E1FDFF200 16)
+             (mul 4 1 #xBFFC2AC3E883A1D45DE0099784B5A818 #xC003FC24C9D488B1CFBF33609CFC8652 #x0
+              #x40012883D83EE17BD552631D88BD7803 16)
+             (mul 4 2 #xBFBD0000000000000000000000000001 #xBFFCFFFFFFFFFFFFFFFFFFFFFFFFFFEC #x0
+              #x3FBAFFFFFFFFFFFFFFFFFFFFFFFFFFED 16)
+             (mul 4 3 #x40018000000000000000000000000000 #xBFFC8000000000000000000000000000 #x0
+              #xBFFF2000000000000000000000000000 0)
+             (mul 4 4 #xC058FFFFFFFFFFFFFFFFFFFFFFFFFFFF #xBFFE0000000000000000000000000000 #x0
+              #x4057FFFFFFFFFFFFFFFFFFFFFFFFFFFF 0)
+             (mul 4 5 #x45FFFFFFFFFFFFFFFFFFFFFFFFFFFA #xFFFE0000000000000000000000000053 #x0
+              #xC045000000000000000000000000004F 16)
+             (div 4 0 #xC003FFFFFFFFFFFFFFFFFFFFFFFFFFF5 #xC003CEAF888564E88216858F73CCEF03 #x0
+              #x3FFF1B49023A39DC49629FE7C247836B 16)
+             (div 4 1 #xBFFE1F52C8B007EE4D82FEACAB6286CD #xC000FFFFFFFFFFFFFFFFFFFFFFFFFFFF #x0
+              #x3FFC1F52C8B007EE4D82FEACAB6286CE 16)
+             (div 4 2 #x3FA38DD65685D62404FCD5555DAF106D #x8050FC2E1CE3BC0C10755C97F5F554ED #x0
+              #xFF5190D3E4A7BADDAA01A75132FC145D 16)
+             (div 4 3 #x347E9E9212824C83C8CB28EB4ED2E3 #x3FFD0000000000000000000000000000 #x0 #x367E9E9212824C83C8CB28EB4ED2E3 0)
+             (div 4 4 #x3FFB2954F81E54DD1C0502C6F0290531 #xBFFF0000000000000000000000000001 #x0
+              #xBFFB2954F81E54DD1C0502C6F0290530 16)
+             (div 4 5 #xFFFDFFFFFFFFFFFFFFFFFFFFFFFFFFFF #x3FFFE1C6D510BB0432D90DCD57BB7D97 #x0
+              #xFFFD100F459784A1FFE0627285F702CF 16)
+             (fma 4 0 #x7FFD3E0199498AC4482CC78EF88EDE10 #x3FFD00000000000000000000000000F8
+              #x3FFB8000000000000000000000000000 #x7FFB3E0199498AC4482CC78EF88EDF44 16)
+             (fma 4 1 #x3FFEFFFFFFFFFFFFFFFFFFFFFFFFFFF3 #xFFFDF52795E8C93E15A0A8AE3B996870
+              #x3FDF48BF264337987E834904FC173498 #xFFFDF52795E8C93E15A0A8AE3B996863 16)
+             (fma 4 2 #xBFF900000000000000000000000000E8 #xBFFE8000000000000000000000000000
+              #xFFFD00D94387EE7B7D42646F3E9B768F #xFFFD00D94387EE7B7D42646F3E9B768E 16)
+             (fma 4 3 #x800C794EBC9E28EABEE8062610E8AD01 #x3FFEFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+              #x7FFE0000000000000000000000000001 #x7FFE0000000000000000000000000001 16)
+             (fma 4 4 #xBFFF7C5D0F877AE37B7FEC4B03312EAD #x2600000000000000000000000000C4 #xBFFC8000000000000000000000000000
+              #xBFFC8000000000000000000000000001 16)
+             (fma 4 5 #x40010000000000000000000000000001 #x40038000000000000000000000000000
+              #x7FFD0000000000000000000000000001 #x7FFD0000000000000000000000000001 16)
+             (sqrt 4 0 #x3FFCD6CF569908F6C0301B2153158CE4 #x0 #x0 #x3FFDEAF923324EAFF855BA2A68BF8F40 16)
+             (sqrt 4 1 #x4001F4C7C8FF1C385F93D180C5EF5CFB #x0 #x0 #x4000660CCB362469228306C6CECC62A9 16)
+             (sqrt 4 2 #x4000A71FF9EE8BC8BD1E6912BD313BEE #x0 #x0 #x3FFFD1722B33E9709C139557F48EDEC4 16)
+             (sqrt 4 3 #x3FFCFFFFFFFFFFFFFFFFFFFFFFFFFFFF #x0 #x0 #x3FFE0000000000000000000000000000 16)
+             (sqrt 4 4 #x3FFB0000000000000000000000000000 #x0 #x0 #x3FFD0000000000000000000000000000 0)
+             (sqrt 4 5 #x3FFE0000000000000000000000000000 #x0 #x0 #x3FFE6A09E667F3BCC908B2FB1366EA95 16)
+             (led 4 0 #x3BD2FFFFFFFFFFFFFFFFFFFFFFFFFFFF #x0 #x0 #x40 24)
+             (led 4 1 #x43FE0000000000000800000000000000 #x0 #x0 #x7FE0000000000001 16)
+             (led 4 2 #xBBE20000000000001800000000000000 #x0 #x0 #x8000000000200000 24)
+             (led 4 3 #xBFFA36830DEA6E4E64B9CB1CEC032E6B #x0 #x0 #xBFA36830DEA6E4E6 16)
+             (led 4 4 #x43FE0000000000001800000000000000 #x0 #x0 #x7FE0000000000001 16)
+             (led 4 5 #x3FFF0000000000000800000000000000 #x0 #x0 #x3FF0000000000001 16)
+             (rint 4 0 #x4014BF0E86592243EF95EEE8A70828A7 #x0 #x0 #x4014BF0E880000000000000000000000 16)
+             (rint 4 1 #x4052F000000000000000000000000000 #x0 #x0 #x4052F000000000000000000000000000 0)
+             (rint 4 2 #x40121000000000000000000000000000 #x0 #x0 #x40121000000000000000000000000000 0)
+             (rint 4 3 #x406E3000000000000000000000000000 #x0 #x0 #x406E3000000000000000000000000000 0)
+             (rint 4 4 #x405FCDCED26F1D764F06E95AD252A617 #x0 #x0 #x405FCDCED26F1D764F06E95AD2520000 16)
+             (rint 4 5 #x4057E000000000000000000000000000 #x0 #x0 #x4057E000000000000000000000000000 0)
+             (add 2 0 #xC100F1 #x80C100F7 #x0 #x80000006 0)
+             (add 2 3 #x4001F06B #x80007C #x0 #x4001F06C 16)
+             (mul 2 0 #x80061141 #x7FFFE5 #x0 #x80000000 24)
+             (mul 2 3 #x80FFFFFF #x7F7FFFF3 #x0 #xC0FFFFF2 16)
+             (div 2 0 #xB3800000 #x3E7FFFFF #x0 #xB4800001 16)
+             (div 2 3 #x41B25EBD #x993341 #x0 #x7F800000 20)
+             (fma 2 0 #x41FFFFF3 #xBEFFFFFF #x80038D7E #xC17FFFF2 16)
+             (fma 2 3 #x80699F7D #x8AFFFFEE #x3F7FFFF5 #x3F7FFFF6 16)
+             (sqrt 2 0 #x3E79CA96 #x0 #x0 #x3EFCE06A 16)
+             (sqrt 2 3 #x1FFFC4C #x0 #x0 #x20B503A5 16)
+             (rint 2 0 #xC3DFCA5C #x0 #x0 #xC3E00000 16)
+             (rint 2 3 #x4A800000 #x0 #x0 #x4A800000 0)
+             (add 3 0 #x4010D538DC72F57F #xC010D538DC72F57E #x0 #x3CD0000000000000 0)
+             (add 3 3 #x401FFFFFFFFFFFE0 #xC01FFFFFFFFFFFE0 #x0 #x0 0)
+             (mul 3 0 #x81455A3215840CB1 #x7FDFFFFFFFFFFFFF #x0 #xC1355A3215840CB0 16)
+             (mul 3 3 #x3FB0000000000001 #x801823449843E602 #x0 #x8001823449843E60 24)
+             (div 3 0 #xFFE8000000000000 #x3081872DB7AFEDD #x0 #xFFF0000000000000 20)
+             (div 3 3 #x1A13C179F4005 #xD6405095684C1 #x0 #x3FBF289628212B79 16)
+             (fma 3 0 #x3FE0000000000001 #xC00F93C673C915E7 #xC030000000000001 #xC031F93C673C9160 16)
+             (fma 3 3 #x403FFFFFFFFFFFFC #xE77F26B9C12EE #xFFEFFFFFFFFFFFF6 #xFFEFFFFFFFFFFFF5 16)
+             (sqrt 3 0 #x3FF8000000000000 #x0 #x0 #x3FF3988E1409212E 16)
+             (sqrt 3 3 #x3FC0000000000047 #x0 #x0 #x3FD6A09E667F3BFF 16)
+             (led 3 0 #xC7E0000010000000 #x0 #x0 #xFF000000 16)
+             (led 3 3 #xB720000010000001 #x0 #x0 #x80000100 24)
+             (rint 3 0 #xC050000000000000 #x0 #x0 #xC050000000000000 0)
+             (rint 3 3 #xC010000000000000 #x0 #x0 #xC010000000000000 0)))
+  (destructuring-bind (op f rm a b c want flags) c
+    (let ((w (ecase op (add (bfp-add f rm a b)) (mul (bfp-mul f rm a b)) (div (bfp-div f rm a b)) (sqrt (bfp-sqrt f rm a))
+               (fma (bfp-fma f rm a b c)) (led (bfp-shorten f rm a)) (rint (bfp-integral f rm a)))))
+      (vx-is (list op f rm a b c) (list (logand w +vx-ones+) (logand (ash w -128) 31)) (list want flags)))))
+
+;; short elements, in the four places of a register
+(defconstant +s1+ #x3F800000) (defconstant +s2+ #x40000000) (defconstant +sinf+ #x7F800000)
+(defconstant +sqnan+ #x7FC00000) (defconstant +ssnan+ #x7F800001)
+(defun vx4 (a b c d) (logior (ash a 96) (ash b 64) (ash c 32) d))
+(defun vx2 (a b) (logior (ash a 64) b))
+(defun fx (name fields mask-mode &rest keys &key (v1 0) (v2 0) (v3 0) (v4 0) want cc (exc 0) (fpc mask-mode))
+  "VX with the FPC MASK-MODE before and FPC after"
+  (declare (ignore keys))
+  (let ((cpu (vx-cpu)))
+    (set-s390-vr cpu 1 v1) (set-s390-vr cpu 2 v2) (set-s390-vr cpu 3 v3) (set-s390-vr cpu 4 v4)
+    (setf (s390-fpc cpu) mask-mode)
+    (vx-is (list name fields mask-mode 'exc) (vx-go cpu (list* name (append fields '(:r1 1 :r2 2 :r3 3 :r4 4)))) exc)
+    (vx-is (list name fields mask-mode) (s390-vr cpu 1) (or want v1))
+    (when cc (vx-is (list name fields 'cc) (s390-cc cpu) cc))
+    (vx-is (list name fields mask-mode 'fpc) (s390-fpc cpu) fpc)))
+
+;; 1 + 2 = 3, inf - inf invalid, FFFF... + ulp overflow, SNaN quieted
+(fx 'vfa '(:m7 2) 0 :v2 (vx4 +s1+ +sinf+ #x7F7FFFFF #xFF800001) :v3 (vx4 +s2+ #xFF800000 #x7F7FFFFF +sqnan+)
+    :want (vx4 #x40400000 +sqnan+ +sinf+ #xFFC00001) :fpc #xA80000)
+(fx 'vfa '(:m7 2 :m6 8) 0 :v2 (vx4 +s1+ +ssnan+ 0 0) :v3 (vx4 +s2+ 0 0 0) :want (vx4 #x40400000 0 0 0))
+(fx 'vfa '(:m7 2 :m6 1) 0 :exc 6)
+(fx 'vfa '(:m7 5) 0 :exc 6)
+(fx 'vfa '(:m7 1) 0 :exc 6)
+;; masked exceptions: the leftmost element's, the FPC flags as they were, VXC index and kind in byte 2
+(fx 'vfa '(:m7 2) #x80000000 :v1 7 :v2 (vx4 #x7F7FFFFF +s1+ +ssnan+ 0) :v3 (vx4 #x7F7FFFFF 0 0 0) :exc #x1B :fpc #x80002100)
+(fx 'vfa '(:m7 2) #x28000000 :v1 7 :v2 (vx4 #x7F7FFFFF 0 0 0) :v3 (vx4 #x7F7FFFFF 0 0 0) :exc #x1B :fpc #x28000300)
+(fx 'vfs '(:m7 3) 0 :v2 (vx2 #x3FF0000000000000 0) :v3 (vx2 #x3FF0000000000000 #x7FF8000000000001)
+    :want (vx2 0 #x7FF8000000000001))
+(fx 'vfs '(:m7 3) 3 :v2 (vx2 #x3FF0000000000000 0) :v3 (vx2 #x3FF0000000000000 0) :want (vx2 #x8000000000000000 #x8000000000000000))
+;; an exact subnormal product: no flag, but a trap (4) when underflow is masked on
+(fx 'vfm '(:m7 2) 0 :v2 (vx4 #x00800000 0 0 0) :v3 (vx4 #x3F000000 0 0 0) :want (vx4 #x00400000 0 0 0))
+(fx 'vfm '(:m7 2) #x10000000 :v2 (vx4 0 #x00800000 0 0) :v3 (vx4 0 #x3F000000 0 0) :exc #x1B :fpc #x10001400)
+(fx 'vfm '(:m7 2) 0 :v2 (vx4 +sinf+ 0 0 0) :v3 0 :want (vx4 +sqnan+ 0 0 0) :fpc #x800000)
+(fx 'vfd '(:m7 2) 0 :v2 (vx4 +s1+ 0 +s1+ +s1+) :v3 (vx4 0 0 +s2+ #xC0400000)
+    :want (vx4 +sinf+ +sqnan+ #x3F000000 #xBEAAAAAB) :fpc #xC80000)
+(fx 'vfd '(:m7 2) #x40000001 :v2 (vx4 +s1+ +s1+ +s1+ +s1+) :v3 (vx4 +s1+ +s1+ #x40400000 0) :exc #x1B :fpc #x40003201)
+(fx 'vfd '(:m7 4) 0 :v2 (ash #x3FFF 112) :v3 (ash #x4000 112) :want (ash #x3FFE 112))
+(fx 'vfsq '(:m7 3) 0 :v2 (vx2 #x4010000000000000 #x8000000000000000) :want (vx2 #x4000000000000000 #x8000000000000000))
+(fx 'vfsq '(:m7 4) 0 :v2 (ash #xBFFF 112) :want (ash #x7FFF8 108) :fpc #x800000)
+(fx 'vfsq '(:m7 4) 0 :v2 (ash #x4001 112) :want (ash #x4000 112))
+;; 2 x 3 + 1 = 7, less 1 = 5, and their negatives; a NaN keeps its sign
+(fx 'vfma '(:m4 2) 0 :v2 (vx4 +s2+ 0 0 0) :v3 (vx4 #x40400000 0 0 0) :v4 (vx4 +s1+ 0 0 0) :want (vx4 #x40E00000 0 0 0))
+(fx 'vfms '(:m4 2 :m6 8) 0 :v2 (vx4 +s2+ 0 0 0) :v3 (vx4 #x40400000 0 0 0) :v4 (vx4 +s1+ 0 0 0) :want (vx4 #x40A00000 0 0 0))
+(fx 'vfnma '(:m4 2 :m6 8) 0 :v2 (vx4 +s2+ 0 0 0) :v3 (vx4 #x40400000 0 0 0) :v4 (vx4 +s1+ 0 0 0) :want (vx4 #xC0E00000 0 0 0))
+(fx 'vfnms '(:m4 2 :m6 8) 0 :v2 (vx4 +sqnan+ 0 0 0) :v3 (vx4 #x40400000 0 0 0) :v4 (vx4 +s1+ 0 0 0) :want (vx4 +sqnan+ 0 0 0))
+;; infinity x 0 + QNaN: the default NaN, invalid; the third operand's NaN before the second's
+(fx 'vfma '(:m4 2 :m6 8) 0 :v2 (vx4 +sinf+ 0 0 0) :v3 0 :v4 (vx4 #x7FC00005 0 0 0) :want (vx4 +sqnan+ 0 0 0) :fpc #x800000)
+(fx 'vfma '(:m4 2 :m6 8) 0 :v2 (vx4 #x7FC00002 0 0 0) :v3 (vx4 #x7FC00003 0 0 0) :want (vx4 #x7FC00003 0 0 0))
+
+(fx 'wfc '(:m7 2) 0 :v1 (vx4 #x80000000 9 9 9) :v2 0 :cc 0)
+(fx 'wfc '(:m7 3) 0 :v1 (vx2 #xBFF0000000000000 0) :v2 0 :cc 1)
+(fx 'wfc '(:m7 4) 0 :v1 (ash #x3FFF 112) :v2 (ash #xBFFF 112) :cc 2)
+(fx 'wfc '(:m7 4) 0 :v1 (ash #xBFFF 112) :v2 (ash #xC000 112) :cc 2)
+(fx 'wfc '(:m7 2) 0 :v1 (vx4 +sqnan+ 0 0 0) :v2 0 :cc 3)
+(fx 'wfk '(:m7 2) 0 :v1 (vx4 +sqnan+ 0 0 0) :v2 0 :cc 3 :fpc #x800000)
+(fx 'wfk '(:m7 2) #x80000000 :v1 (vx4 +sqnan+ 0 0 0) :v2 0 :cc 0 :exc #x1B :fpc #x80000100)
+(fx 'wfc '(:m7 2 :m6 8) 0 :exc 6)
+(fx 'vfce '(:m7 2 :m5 1) 0 :v2 (vx4 +s1+ 0 #x80000000 +sqnan+) :v3 (vx4 +s1+ +s1+ 0 +sqnan+)
+    :want (vx4 #xFFFFFFFF 0 #xFFFFFFFF 0) :cc 1)
+(fx 'vfch '(:m7 3 :m5 1) 0 :v2 (vx2 #x4000000000000000 0) :v3 (vx2 #x3FF0000000000000 #xBFF0000000000000) :want +vx-ones+ :cc 0)
+(fx 'vfche '(:m7 3 :m5 1 :m6 4) 0 :v2 (vx2 #x7FF8000000000000 0) :v3 (vx2 0 #x3FF0000000000000) :want 0 :cc 3 :fpc #x800000)
+(fx 'vfche '(:m7 4 :m5 0) 0 :v2 0 :v3 (ash 1 127) :want +vx-ones+ :cc 0)
+(fx 'vfce '(:m7 2 :m5 2) 0 :exc 6)
+
+(fx 'vcdg '(:m7 3) 0 :v2 (vx2 #xFFFFFFFFFFFFFFFF 0) :want (vx2 #xBFF0000000000000 0))
+(fx 'vcdlg '(:m7 3 :m5 5) 0 :v2 (vx2 #xFFFFFFFFFFFFFFFF 0) :want (vx2 #x43EFFFFFFFFFFFFF 0) :fpc #x80000)
+(fx 'vcdlg '(:m7 3 :m5 4 :m6 4) 0 :v2 (vx2 #xFFFFFFFFFFFFFFFF 0) :want (vx2 #x43F0000000000000 0))
+(fx 'vcdg '(:m7 2 :m5 3) 0 :v2 (vx4 #x01000001 #x01000002 0 0) :want (vx4 #x4B800001 #x4B800001 0 0) :fpc #x80000)
+(fx 'vcdg '(:m7 3 :m5 2) 0 :exc 6)
+(fx 'vcdg '(:m7 4) 0 :exc 6)
+;; 2.5 by each modifier: even, away, odd, zero, up, down
+(dolist (c '((4 2) (1 3) (3 3) (5 2) (6 3) (7 2) (0 2)))
+  (fx 'vcgd (list :m7 3 :m5 (first c)) 0 :v2 (vx2 #x4004000000000000 0) :want (vx2 (second c) 0) :fpc #x80000)
+  (fx 'vfi (list :m7 3 :m5 (first c) :m6 12) 0 :v2 (vx2 #x4004000000000000 #x3FE0000000000000)
+      :want (vx2 (if (= (second c) 2) #x4000000000000000 #x4008000000000000) 0)))
+(fx 'vcgd '(:m7 3) 0 :v2 (vx2 #x7FF8000000000000 #x43E0000000000000) :want (vx2 (ash 1 63) (- (ash 1 63) 1)) :fpc #x880000)
+(fx 'vcgd '(:m7 3 :m6 4) 0 :v2 (vx2 #xC3E0000000000000 #xC3E0000000000001) :want (vx2 (ash 1 63) (ash 1 63)) :fpc #x800000)
+(fx 'vcgd '(:m7 2) #x08000000 :v2 (vx4 0 0 0 +sinf+) :exc #x1B :fpc #x08003500)
+(fx 'vclgd '(:m7 2) 0 :v2 (vx4 #xBF000000 #x4F800000 #x4F000000 0) :want (vx4 0 #xFFFFFFFF #x80000000 0) :fpc #x880000)
+(fx 'vclgd '(:m7 2 :m5 7) 0 :v2 (vx4 #xBF000000 0 0 0) :want 0 :fpc #x880000)
+(fx 'vclgd '(:m7 2 :m5 5) 0 :v2 (vx4 #xBF000000 0 0 0) :want 0 :fpc #x080000)
+(fx 'vfi '(:m7 2) 0 :v2 (vx4 +ssnan+ #x80000001 +sinf+ #x3FC00000) :want (vx4 #x7FC00001 #x80000000 +sinf+ +s2+) :fpc #x880000)
+(fx 'vlde '(:m7 2) 0 :v2 (vx4 +s1+ 5 #xFF800001 5) :want (vx2 #x3FF0000000000000 #xFFF8000020000000) :fpc #x800000)
+(fx 'vlde '(:m7 2) #x80000000 :v2 (vx4 +s1+ 5 #xFF800001 5) :exc #x1B :fpc #x80002100)
+(fx 'vlde '(:m7 3 :m6 8) 0 :v2 (vx2 1 0) :want (ash #x3BCD 112))               ; 2^-1074
+(fx 'vled '(:m7 3) 0 :v2 (vx2 #x3FF0000010000000 #xFFF8000020000000) :want (vx4 +s1+ 0 #xFFC00001 0) :fpc #x80000)
+(fx 'vled '(:m7 3 :m5 6 :m6 4) 0 :v2 (vx2 #x3FF0000010000000 0) :want (vx4 #x3F800001 0 0 0))
+(fx 'vled '(:m7 4) 0 :v2 (ash #x7FFE 112) :want (vx2 #x7FF0000000000000 0) :fpc #x280000)
+(fx 'vled '(:m7 2) 0 :exc 6)
+
+(fx 'vfpso '(:m7 2 :m5 0) 0 :v2 (vx4 0 +ssnan+ #x80000000 +s1+) :want (vx4 #x80000000 #xFF800001 0 #xBF800000))
+(fx 'vfpso '(:m7 3 :m5 1) 0 :v2 1 :want (vx2 (ash 1 63) (+ (ash 1 63) 1)))
+(fx 'vfpso '(:m7 4 :m5 2) 0 :v2 +vx-ones+ :want (- (ash 1 127) 1))
+(fx 'vfpso '(:m7 4 :m5 3) 0 :exc 6)
+(let ((v (vx4 0 #x80000000 +s1+ #x80000001)) (w (vx4 +sinf+ #xFF800000 +sqnan+ #xFF800001)))
+  (fx 'vftci '(:m7 2 :u12 #x800) 0 :v2 v :want (vx4 #xFFFFFFFF 0 0 0) :cc 1)
+  (fx 'vftci '(:m7 2 :u12 #xE40) 0 :v2 v :want +vx-ones+ :cc 0)
+  (fx 'vftci '(:m7 2 :u12 #x1BF) 0 :v2 v :want 0 :cc 3)
+  (fx 'vftci '(:m7 2 :u12 #x021) 0 :v2 w :want (vx4 #xFFFFFFFF 0 0 #xFFFFFFFF) :cc 1)
+  (fx 'vftci '(:m7 2 :u12 #x018) 0 :v2 w :want (vx4 0 #xFFFFFFFF #xFFFFFFFF 0) :cc 1))
+
+;; maximum and minimum: (function a b max min flags)
+(dolist (c `((0 ,+s1+ ,+s2+ ,+s2+ ,+s1+ 0) (0 #x80000000 0 0 #x80000000 0) (0 0 #x80000000 0 #x80000000 0)
+             (0 ,+sqnan+ ,+s1+ ,+s1+ ,+s1+ 0) (0 ,+s1+ ,+sqnan+ ,+s1+ ,+s1+ 0) (0 ,+s1+ ,+ssnan+ #x7FC00001 #x7FC00001 1)
+             (0 #x7FC00002 #x7FC00003 #x7FC00002 #x7FC00002 0)
+             (1 ,+sqnan+ ,+s1+ ,+sqnan+ ,+sqnan+ 0) (1 ,+s1+ #xFFC00000 #xFFC00000 #xFFC00000 0) (1 0 #x80000000 0 #x80000000 0)
+             (2 ,+sqnan+ ,+s1+ ,+s1+ ,+s1+ 1) (2 ,+s1+ ,+ssnan+ ,+ssnan+ ,+ssnan+ 1) (2 0 #x80000000 #x80000000 #x80000000 0)
+             (3 ,+sqnan+ ,+s1+ ,+sqnan+ ,+sqnan+ 1) (3 0 #x80000000 0 0 0) (3 ,+s1+ ,+s2+ ,+s2+ ,+s1+ 0)
+             (4 ,+ssnan+ ,+s1+ ,+s1+ ,+s1+ 1) (4 ,+s1+ ,+sqnan+ ,+s1+ ,+s1+ 0) (4 ,+ssnan+ ,+sqnan+ ,+ssnan+ ,+ssnan+ 1)
+             (8 #xC0000000 ,+s1+ #xC0000000 ,+s1+ 0) (8 #xBF800000 ,+s1+ ,+s1+ #xBF800000 0)
+             (9 #xC0000000 ,+s1+ ,+s2+ ,+s1+ 0) (11 #xBF800000 #x80000000 ,+s1+ 0 0)))
+  (destructuring-bind (kind a b max min flags) c
+    (fx 'vfmax (list :m7 2 :m5 kind :m6 8) 0 :v2 (ash a 96) :v3 (ash b 96) :want (ash max 96) :fpc (ash flags 23))
+    (fx 'vfmin (list :m7 2 :m5 kind :m6 8) 0 :v2 (ash a 96) :v3 (ash b 96) :want (ash min 96) :fpc (ash flags 23))))
+(fx 'vfmax '(:m7 2 :m5 5) 0 :exc 6)
+(fx 'vfmin '(:m7 2 :m5 13) 0 :exc 6)
+
 (format t "PASS s390_vec~%")
