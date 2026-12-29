@@ -547,6 +547,7 @@ static void objs_init(void)
 #if CTIL_MAX_SYMBOLS < 2 || CTIL_MAX_FRAME_SLOTS >= CTIL_MAX_CONS
 #error "ctil needs NIL, ABSENT and space for the evaluator stack after cons 0"
 #endif
+	enum { OBJS_UNDER_2_GIB = sizeof(char[sizeof(struct ctil_objs) < 0x7FFFFFFFu ? 1 : -1]) }; /* config.h */
 #ifdef CTIL_WIN32_VALLOC
 	win_objs_reserve();
 #elif defined(CTIL_POSIX_MMAP)

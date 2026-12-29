@@ -16,33 +16,6 @@
 #include "config.h"
 #include "names.h"
 
-#if defined(_WIN32) && defined(__xspe_cc__)
-#if defined(__has_include)
-#if __has_include(<windows.h>)
-#define CTIL_XCC_WIN32 1
-#endif
-#endif
-#endif
-
-#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
-#define CTIL_WIN32_VALLOC 1
-#endif
-
-#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__) || defined(__ANDROID__)) && \
-    !defined(__DJGPP__) && !defined(__MSDOS__)
-#if !defined(__xspe_cc__)
-#define CTIL_POSIX_MMAP 1
-#elif defined(__has_include)
-#if __has_include(<sys/mman.h>)
-#define CTIL_POSIX_MMAP 1
-#endif
-#endif
-#endif
-
-#if defined(CTIL_WIN32_VALLOC) || defined(CTIL_POSIX_MMAP)
-#define CTIL_VALLOC_OBJS 1
-#endif
-
 /* ---- fixed-width (1024-bit) two's complement integers (portable C99) ---- */
 
 #define IV_WORDS 16
