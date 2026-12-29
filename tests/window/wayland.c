@@ -21,6 +21,9 @@
  *   title       the title given to set_title
  *   close       the server's xdg_toplevel.close -> CLOSE, with its stamp
  *   refusals    a server with no xdg_wm_base: no window (win_available 0, said); a dma-buf refused, said
+ *   frame       (window_wayland_raw_deco, _mux_deco) xdg-decoration [XDGDECO]: the decoration made and server_side asked
+ *               before the first commit, no buffer before its configure, destroyed before the toplevel; a server
+ *               that answers client_side, late or not at all, and one with no manager: the missing frame said once
  *   two windows (CTIL_WIN_N 2, window_wayland_raw_mux) two toplevels on the one connection: each its size,
  *               FOCUS, pictures (window 1's pattern apart), presentation stamps and title; window 1's close sets
  *               CLOSE on it alone; window 0 shown again after window 1 is gone; a dma-buf refused
@@ -62,7 +65,8 @@
 
 #ifndef WL_TEST_MODE
 /* 0 the run's ways; 1 a build of the floor's ways; 2 a build that baked dma-buf pictures; 3 tools/wlprobe; 4 the
-   server of a program given (dispmem.lisp, lowered); 5 wayland_lease; 6 wl_seat/wl_keyboard/wl_pointer input */
+   server of a program given (dispmem.lisp, lowered); 5 wayland_lease; 6 wl_seat/wl_keyboard/wl_pointer input;
+   7 the window's frame (xdg-decoration) */
 #define WL_TEST_MODE 0
 #endif
 
@@ -103,9 +107,11 @@ static uint32_t pattern(uint32_t x, uint32_t y, uint32_t k)
 enum { T_NONE, T_DISPLAY, T_REGISTRY, T_CALLBACK, T_COMPOSITOR, T_SHM, T_WM, T_OUTPUT, T_PRESENTATION,
        T_VIEWPORTER, T_SURFACE, T_XSURFACE, T_TOPLEVEL, T_POOL, T_BUFFER, T_FEEDBACK, T_VIEWPORT,
        T_DMABUF, T_PARAMS, T_DFEEDBACK, T_TEARMGR, T_TEAR, T_FIFOMGR, T_FIFO, T_TIMEMGR, T_TIMER, T_SYNCMGR,
-       T_SYNCSURF, T_TIMELINE, T_LEASEDEV, T_LREQ, T_LEASE, T_SEAT, T_KEYBOARD, T_POINTER };
+       T_SYNCSURF, T_TIMELINE, T_LEASEDEV, T_LREQ, T_LEASE, T_SEAT, T_KEYBOARD, T_POINTER,
+       T_DECOMGR, T_DECO };
 /* the globals a case's server gives beyond the core ones, and its rules */
-enum { H_DMA = 1, H_TEAR = 2, H_FIFO = 4, H_TIME = 8, H_SYNC = 16, H_PITCH256 = 32, H_LEASE = 64 };
+enum { H_DMA = 1, H_TEAR = 2, H_FIFO = 4, H_TIME = 8, H_SYNC = 16, H_PITCH256 = 32, H_LEASE = 64,
+       H_DECO = 128 };
 #define XR24 0x34325258u
 #define BX24 0x34325842u   /* DRM_FORMAT_BGRX8888: X R G B in memory, the PS3's X8R8G8B8 [DRMFOURCC] */
 enum { OBJS = 4096 };
@@ -147,6 +153,9 @@ static uint32_t s_guest_k[4096], s_guest_pics, s_resampled;   /* display buffers
 static uint64_t s_acq, s_rel;
 /* the windows, in the order of their surfaces: SW at most */
 enum { SW = 2 };
+/* the frame's cases: the server answers server_side, client_side, has no manager, answers late, or never */
+enum { DECO_SERVER = 15, DECO_CLIENT, DECO_NONE, DECO_LATE, DECO_SILENT };
+static uint32_t s_deco[SW], s_deco_asked[SW], s_deco_said[SW], s_deco_made, s_deco_late, s_app_ids;
 static uint32_t s_nwin;
 static uint32_t s_serial = 100, s_conf_serial[SW], s_acked[SW], s_ping = 0, s_pong;
 static uint32_t s_toplevel[SW], s_xsurface[SW], s_surface[SW], s_viewport[SW], s_attached[SW], s_shown[SW];
@@ -266,6 +275,15 @@ static void configure(uint32_t i, uint32_t w, uint32_t h, uint32_t states)
 	memcpy(q + 3, st, 4 * n);
 	s_conf_serial[i] = ++s_serial;
 	ev(s_xsurface[i], 0, 1)[0] = s_conf_serial[i];
+}
+
+/* window I's decoration configure: MODE (1 client_side, 2 server_side), before its xdg_surface's */
+static void deco_answer(uint32_t i, uint32_t mode)
+{
+	if (!s_deco[i] || type[s_deco[i]] != T_DECO)
+		return;
+	ev(s_deco[i], 0, 1)[0] = mode;
+	s_deco_said[i] = mode;
 }
 
 static void s_new(uint32_t id, uint8_t t)
@@ -446,14 +464,18 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 				global(p[0], 12, "wp_linux_drm_syncobj_manager_v1", 1);
 			if (s_has & H_LEASE)
 				global(p[0], 13, "wp_drm_lease_device_v1", 1);
+			if (s_has & H_DECO)
+				global(p[0], 14, "zxdg_decoration_manager_v1", 2);
 		}
 		break;
 	case T_REGISTRY: {                                      /* bind: name, interface, version, id */
 		uint32_t name = p[0], n = (p[1] + 3) / 4, ver = p[2 + n], nid = p[3 + n];
-		static const uint8_t of[14] = { 0, T_COMPOSITOR, T_SHM, T_WM, T_OUTPUT, T_PRESENTATION, T_VIEWPORTER, T_SEAT,
-						T_DMABUF, T_TEARMGR, T_FIFOMGR, T_TIMEMGR, T_SYNCMGR, T_LEASEDEV };
-		if (name < 1 || name > 13 || (name == 7 && s_case != 12) || (name == 3 && !with_wm) ||
-		    (name >= 8 && name <= 12 && !(s_has & (1 << (name - 8)))) || (name == 13 && !(s_has & H_LEASE))) {
+		static const uint8_t of[15] = { 0, T_COMPOSITOR, T_SHM, T_WM, T_OUTPUT, T_PRESENTATION, T_VIEWPORTER, T_SEAT,
+						T_DMABUF, T_TEARMGR, T_FIFOMGR, T_TIMEMGR, T_SYNCMGR, T_LEASEDEV,
+						T_DECOMGR };
+		if (name < 1 || name > 14 || (name == 7 && s_case != 12) || (name == 3 && !with_wm) ||
+		    (name >= 8 && name <= 12 && !(s_has & (1 << (name - 8)))) || (name == 13 && !(s_has & H_LEASE)) ||
+		    (name == 14 && !(s_has & H_DECO))) {
 			SFAIL("bind of global %u", name);
 			break;
 		}
@@ -500,6 +522,30 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 			}
 			ev(nid, 2, 0);                                                 /* done */
 		}
+		break;
+	}
+	case T_DECOMGR:
+		if (op == 1) {                                  /* get_toplevel_decoration: id, toplevel */
+			uint32_t i = win_of(p[1]);
+			s_new(p[0], T_DECO);
+			if (i == SW || p[1] != s_toplevel[i]) {
+				SFAIL("a decoration of %u, not a toplevel", p[1]);
+				break;
+			}
+			if (s_deco[i] || s_conf_serial[i] || s_attached[i])
+				SFAIL("window %u: a second decoration, or one after the first commit", i);
+			s_deco[i] = p[0];
+			s_deco_made++;
+		}
+		break;
+	case T_DECO: {
+		uint32_t i = s_deco[0] == id ? 0 : 1;
+		if (op == 1)                                    /* set_mode */
+			s_deco_asked[i] = p[0];
+		else if (op == 0)
+			type[id] = 0;
+		else
+			SFAIL("zxdg_toplevel_decoration_v1 request %u", op);
 		break;
 	}
 	case T_LEASEDEV:
@@ -822,13 +868,22 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 				q = ev(s_keyboard, 2, 2); q[0] = ++s_serial; q[1] = s_surface[i];
 				q = ev(s_pointer, 1, 2); q[0] = ++s_serial; q[1] = s_surface[i];
 			}
+		} else if (op == 3) {
+			if (!strcmp((const char *)(p + 1), "xspe"))
+				s_app_ids++;
 		} else if (op == 11) {
 			s_fullscreen_asked++;
+			if (s_case == DECO_SERVER)
+				deco_answer(i, 1);              /* no frame in full screen */
 			configure(i, 1920, 1080, 1u << 2 | 1u << 4);
 		} else if (op == 12) {
 			s_unfullscreen_asked++;
+			if (s_case == DECO_SERVER)
+				deco_answer(i, 2);
 			configure(i, 0, 0, 1u << 4);
 		} else if (op == 0) {
+			if (s_deco[i] && type[s_deco[i]])
+				SFAIL("window %u: its toplevel destroyed before its decoration", i);
 			type[id] = 0;
 		}
 		break;
@@ -863,12 +918,20 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 		}
 		if (op == 1) {
 			s_attached[i] = p[0];
+			if (p[0] && s_deco[i] && type[s_deco[i]] && !s_deco_said[i])
+				SFAIL("window %u: a buffer attached before the decoration's first configure", i);
 		} else if (op == 6) {                           /* commit */
 			s_commits++;
 			if (!s_conf_serial[i]) {
 				/* the first commit, with no buffer: the first configure; the first window's, then a ping */
 				if (s_attached[i])
 					SFAIL("window %u: a buffer attached before the first configure", i);
+				if ((s_has & H_DECO) && s_deco_asked[i] != 2)
+					SFAIL("window %u: committed before server_side was asked (%u)", i, s_deco_asked[i]);
+				if (s_case == DECO_SERVER || s_case == DECO_CLIENT)
+					deco_answer(i, s_case == DECO_SERVER ? 2 : 1);
+				else if (s_case == DECO_LATE)
+					s_deco_late = i + 1;
 				configure(i, 0, 0, 1u << 4);
 				if (i == 0)
 					s_ping = ++s_serial;    /* sent after this read's requests (server) */
@@ -1003,6 +1066,13 @@ static void ways_check(void)
 		if (gpu && (s_gpu_pics != 4 || s_latched != 4))
 			SFAIL("vk zero-copy: GPU dma-bufs shown %u, syncobj latched %u: 4 and 4 wanted", s_gpu_pics,
 			      s_latched);
+	} else if (s_case >= DECO_SERVER && s_case <= DECO_SILENT) {
+		uint32_t k, want = s_has & H_DECO ? s_nwin : 0;
+		if (!s_nwin || s_deco_made != want || s_app_ids != s_nwin)
+			SFAIL("windows %u, decorations %u (%u wanted), app ids %u", s_nwin, s_deco_made, want, s_app_ids);
+		for (k = 0; k < s_nwin; k++)
+			if (type[s_deco[k]] || !s_pictures[k])
+				SFAIL("window %u: its decoration not destroyed, or no picture (%u)", k, s_pictures[k]);
 	} else if (s_case == 13) {
 		/* CTIL_WIN_OPEN_VULKAN on a compositor without linux-dmabuf: dma-buf import refused, lazy picture
 		   fallback allocates on win_pic_begin and shows 1 wl_shm picture */
@@ -1030,6 +1100,16 @@ static int server(int fd)
 		struct cmsghdr *h;
 		ssize_t r;
 		uint32_t at = 0;
+		if (s_deco_late) {
+			/* the frame's answer 100 ms after the first configure; a request before it is read first */
+			struct pollfd pl = { fd, POLLIN, 0 };
+			if (poll(&pl, 1, 100) == 0) {
+				deco_answer(s_deco_late - 1, 2);
+				configure(s_deco_late - 1, 0, 0, 1u << 4);
+				s_deco_late = 0;
+				s_flush();
+			}
+		}
 		memset(&m, 0, sizeof m);
 		m.msg_iov = &v;
 		m.msg_iovlen = 1;
@@ -1497,6 +1577,62 @@ static int probe_case(const char *probe, int has, const char *fc)
 }
 #endif
 
+#if WL_TEST_MODE == 7
+/* the windows on a server of case CS: opened, a picture, maximised, full screen and back, closed; the back end's
+   stderr says WANT once, or nothing of the title bar (NULL) -> the child's status */
+static int deco_case(int cs, const char *want)
+{
+	pid_t pid;
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0) {
+		pid_t srv = start_server(1, cs, cs == DECO_NONE ? 0 : H_DECO);
+		FILE *f = tmpfile();
+		char line[512];
+		uint32_t w, bars = 0, wanted = 0;
+		int st, old = dup(2);
+		failed = 0;
+		CHECK(f != NULL, "no temporary file");
+		if (f)
+			dup2(fileno(f), 2);
+		for (w = 0; w < CTIL_WIN_N; w++) {
+			CHECK(CTIL_N(win_open)(w, 320, 240, 0) == 0, "window %u not opened", w);
+			CHECK(CTIL_N(host_win_get)(w, CTIL_WIN_GET_SIZE) == (320u | 240u << 16), "window %u: not 320x240", w);
+			show_of(w, 320, 240, 0);
+			/* the size of the configure is the content's, with a frame or without */
+			title_of(w, "maximise");
+			CHECK(pump_until_of(w, CTIL_WIN_GET_SIZE, ~0u, 1920u | 1036u << 16), "window %u: not 1920x1036", w);
+			title_of(w, "unmaximise");
+			CHECK(pump_until_of(w, CTIL_WIN_GET_SIZE, ~0u, 320u | 240u << 16), "window %u: not 320x240 again", w);
+			CTIL_N(host_win_want)(w, CTIL_WIN_WANT_MODE, CTIL_WIN_BORDERLESS);
+			CHECK(pump_until_of(w, CTIL_WIN_GET_MODE, ~0u, CTIL_WIN_BORDERLESS), "window %u: no full screen", w);
+			CTIL_N(host_win_want)(w, CTIL_WIN_WANT_MODE, CTIL_WIN_WINDOWED);
+			CHECK(pump_until_of(w, CTIL_WIN_GET_MODE, ~0u, CTIL_WIN_WINDOWED), "window %u: full screen still", w);
+		}
+		for (w = 0; w < CTIL_WIN_N; w++)
+			CTIL_N(win_close)(w);
+		st = server_status(srv);
+		CHECK(st == 0, "the server of case %d: exit %d", cs, st);
+		fflush(stderr);
+		dup2(old, 2);
+		if (f) {
+			rewind(f);
+			while (fgets(line, sizeof line, f)) {
+				bars += strstr(line, "title bar") != NULL;
+				wanted += want && strstr(line, want) != NULL;
+				fputs(line, stderr);
+			}
+		}
+		CHECK(bars == (want != NULL) && wanted == bars, "case %d: the missing title bar said %u times (%u as \"%s\")", cs,
+		      bars, wanted, want ? want : "");
+		printf("client: frame case %d %s\n", cs, failed ? "FAILED" : "as wanted");
+		fflush(stdout);
+		_exit(failed ? 1 : 0);
+	}
+	return server_status(pid);
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	pid_t pid;
@@ -1610,6 +1746,19 @@ int main(int argc, char **argv)
 	}
 	st = server_status(pid);
 	CHECK(st == 0, "seat run: exit %d", st);
+	printf("%s\n", failed ? "FAILED" : "PASS");
+	return failed ? 1 : 0;
+#endif
+#if WL_TEST_MODE == 7
+	{
+		static const char *const want[5] = { NULL, "leaves the frame to the client",
+						     "has no zxdg_decoration_manager_v1", NULL, "gave no answer for the frame" };
+		(void)pid;
+		for (k = 0; k < 5; k++) {
+			st = deco_case(DECO_SERVER + (int)k, want[k]);
+			CHECK(st == 0, "frame case %u: exit %d", DECO_SERVER + k, st);
+		}
+	}
 	printf("%s\n", failed ? "FAILED" : "PASS");
 	return failed ? 1 : 0;
 #endif

@@ -1,6 +1,6 @@
 # wlproto.py - the Wayland opcodes and values of wlraw.c checked against the protocol's XML files of the system
 # ([WAYLAND] wayland.xml, [XDGSHELL], [PRESTIME], [VIEWPORTER], [LINUXDMABUF], [TEARING], [WLFIFO], [COMMITTIMING],
-# [WLSYNCOBJ], [DRMLEASE]): each WL_*, XDG_*, WP_*, ZWP_* #define is a request's or an
+# [WLSYNCOBJ], [DRMLEASE], [XDGDECO]): each WL_*, XDG_*, WP_*, ZWP_*, ZXDG_* #define is a request's or an
 # event's position in its interface, or an enumeration's entry. "skipped" when the XML files are not there.
 # python3 wlproto.py <wlraw.c> <xml> ...
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -19,7 +19,7 @@ for x in xmls:
     for i in root.iter("interface"):
         ifaces[i.get("name")] = i
 
-defines = re.findall(r"^#define ((?:WL|XDG|WP|ZWP)_[A-Z0-9_]+) (\S+)", open(src).read(), re.M)
+defines = re.findall(r"^#define ((?:WL|XDG|WP|ZWP|ZXDG)_[A-Z0-9_]+) (\S+)", open(src).read(), re.M)
 names = sorted(ifaces, key=len, reverse=True)
 bad = 0
 for name, value in defines:

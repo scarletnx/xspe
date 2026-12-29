@@ -140,12 +140,16 @@ if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw)
         COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DWINS=2 -DWAYS=muxbaked -P ${window_t}/wayland.cmake)
     # the ways as a build fixes them (the solver's constants): the floor's, and dma-buf pictures baked; and
-    # tools/wlprobe's facts of the test's server; and self-hosted wl_seat / wl_keyboard / wl_pointer input
-    foreach(ways floor baked probe seat)
+    # tools/wlprobe's facts of the test's server; self-hosted wl_seat / wl_keyboard / wl_pointer input; and the
+    # compositor's window frame (xdg-decoration)
+    foreach(ways floor baked probe seat deco)
         add_test(NAME window_wayland_raw_${ways}
             COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DWAYS=${ways} -P ${window_t}/wayland.cmake)
     endforeach()
+    add_test(NAME window_wayland_raw_mux_deco
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DWINS=2 -DWAYS=deco -P ${window_t}/wayland.cmake)
     # wayland_raw_iouring: the same wire protocol and ways over Linux io_uring (raw syscalls)
     if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw_iouring)
         add_test(NAME window_wayland_raw_iouring
@@ -154,7 +158,7 @@ if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw)
         add_test(NAME window_wayland_raw_iouring_mux
             COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=wayland_raw_iouring -DWINS=2 -P ${window_t}/wayland.cmake)
-        foreach(ways floor baked seat)
+        foreach(ways floor baked seat deco)
             add_test(NAME window_wayland_raw_iouring_${ways}
                 COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=wayland_raw_iouring -DWAYS=${ways}
@@ -197,7 +201,8 @@ if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw)
             /usr/share/wayland-protocols/staging/fifo/fifo-v1.xml
             /usr/share/wayland-protocols/staging/commit-timing/commit-timing-v1.xml
             /usr/share/wayland-protocols/staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml
-            /usr/share/wayland-protocols/staging/drm-lease/drm-lease-v1.xml)
+            /usr/share/wayland-protocols/staging/drm-lease/drm-lease-v1.xml
+            /usr/share/wayland-protocols/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
         add_test(NAME window_wayland_proto
             COMMAND ${Python3_EXECUTABLE} ${window_t}/wlproto.py ${window_rt}/wlraw.c ${window_wlxml})
         set_tests_properties(window_wayland_proto PROPERTIES SKIP_REGULAR_EXPRESSION "^skipped")

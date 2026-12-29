@@ -7757,6 +7757,14 @@ read 2026-12-12; no licence stated.
   the first configure is acknowledged), xdg_toplevel (set_title,
   set_app_id, set_fullscreen, unset_fullscreen, configure with its states
   array: fullscreen 2, activated 4; a size of 0 the client's; close).
+- **[XDGDECO]** xdg-decoration, unstable, version 2 in the file,
+  wayland-protocols 1.50:
+  `unstable/xdg-decoration/xdg-decoration-unstable-v1.xml` (SHA-256
+  `68753c4a85a28659e3aa1fe0f138329a8bf3dff0b4789f4663a2c7fedbfecf2f`, MIT,
+  read 2026-12-29): zxdg_decoration_manager_v1.get_toplevel_decoration (in
+  version 1 before the toplevel has a buffer), zxdg_toplevel_decoration_v1
+  (set_mode and configure: client_side 1, server_side 2; no buffer before
+  the first configure; destroyed before its toplevel).
 - **[PRESTIME]** presentation-time, stable, wayland-protocols 1.50:
   `stable/presentation-time/presentation-time.xml` (SHA-256
   `0a9e4ee351aada90af9d165a540b86ad9d85f740ce87cf8c26490dd1ae701b5f`, MIT,

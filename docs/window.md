@@ -398,6 +398,10 @@ wlraw.c speaks the Wayland protocol [WAYLAND] on the socket, and winwlraw.c is t
   and the refresh), and wp_presentation and wp_viewporter where they are. It also binds the globals of the ways that
   the build compiled (below), and reads zwp_linux_dmabuf_v1's default feedback. A compositor without the first
   three is refused, with a message.
+- **The frame** is the compositor's [XDGDECO]. Where it has zxdg_decoration_manager_v1 (KWin, for example), each
+  toplevel asks for server_side before its first commit, and the open waits for the answer: a buffer before it is a
+  protocol error. The size in xdg_toplevel.configure stays the content's. Where there is no manager (GNOME), or
+  where the compositor answers client_side, the window has no title bar, said once: the back end draws none.
 - **Sending**: a 64 KiB buffer; a request is written in place (`wl_req`), and `wl_flush` sends it with its fds.
 - **Receiving**: `wl_read` takes what the socket has without a wait, and hands each whole message on in place.
 - **Pictures**: three slots a window in one memfd, made at the window's open at the display's size (3840 x 2160
@@ -663,6 +667,11 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
 - `window_wayland_raw_iouring`, `window_wayland_raw_iouring_mux`, `window_wayland_raw_iouring_{floor,baked}`: the
   same suite against `wayland_raw_iouring`. `window_wayland_raw_iouring_refuse` verifies refusal under a seccomp
   filter returning `EPERM` on `io_uring_setup`.
+- `window_wayland_raw_deco`, `window_wayland_raw_mux_deco` (two windows), `window_wayland_raw_iouring_deco`: the
+  frame. The server checks that the decoration is made and server_side is asked before the first commit, that no
+  buffer comes before its configure, and that it is destroyed before its toplevel. Its answers are server_side,
+  client_side, one that is late, none, and a server with no manager. The missing title bar must be said once, or
+  not at all when the server gives one, also after a full screen. The window has exactly the configured size.
 - `window_wayland_raw_probe`: tools/wlprobe against servers of the test's own: every fact, none, and fifo only. The
   kernel's facts are this machine's.
 - `window_wayland_proto`: each opcode and value of wlraw.c against the protocol XML files of the system

@@ -7,7 +7,7 @@
  * wayland_raw_iouring (CTIL_WINDOW_WAYLAND, CTIL_WINDOW_WAYLAND_RAW_IOURING: wlraw.c drives the socket and
  * optional syncobj release eventfd on Linux io_uring via raw system calls in unix/uring.h, no liburing).
  * [WAYLAND] [XDGSHELL] [PRESTIME] [VIEWPORTER] [LINUXDMABUF] [UDMABUF] [DMABUFUAPI] [WLSYNCOBJ] [DRMSYNCOBJ]
- * [WLFIFO] [TEARING] [COMMITTIMING]
+ * [WLFIFO] [TEARING] [COMMITTIMING] [XDGDECO]
  *
  * As winxraw.c does, in issues and completions:
  *   the globals   at the first connect, two round trips (wl_display.get_registry, then wl_display.sync's done):
@@ -23,6 +23,10 @@
  *                 CLOSE; xdg_wm_base.ping answered (a pong, or the compositor says the client hangs);
  *                 wl_buffer.release a buffer free; wp_presentation_feedback.presented the vsync stamp (UST, MSC);
  *                 then the wants applied and one wl_flush
+ *   the title bar the compositor's (zxdg_decoration_manager_v1, where it has it): server_side asked before the
+ *                 surface's first commit, no buffer before its answer [XDGDECO]. xdg_toplevel.configure's size stays
+ *                 the content's. No manager, or client_side answered: a window with no title bar, said once (none is
+ *                 drawn here)
  *   a picture     three slots a window in one memfd, made at the window's open with the display's size (3840 x 2160
  *                 when the output gives none: a larger picture is refused, said), XRGB8888 (B G R X in memory:
  *                 CTIL_WIN_PIC_BGRX); a size change makes only wl_buffer objects again, no memory. Shown by attach,
@@ -31,7 +35,8 @@
  *                 picture is dropped, counted (never a wait)
  *   the fd        win_native(CTIL_WIN_NATIVE_FD): the connection's fd + 1, for the frame loop's multiplexed wait
  * The round trips: the globals, a window's first configure at its open (an xdg_surface takes no buffer before it,
- * [XDGSHELL] xdg_surface) and, with it, the dma-buf probe of the window's memory. None in a frame.
+ * [XDGSHELL] xdg_surface; the answer for its title bar comes with it) and, with it, the dma-buf probe of the window's
+ * memory. None in a frame.
  *
  * The ways (src/hostisa/window/wayland_raw.lisp's :choices): each a constant of the build, the solver's choice from
  * the facts tools/wlprobe found (the window build model native), or 0: the run's, from the facts of the connect
@@ -192,7 +197,7 @@ static uint32_t way_picture, way_latch, way_fifo, way_tearing, way_timing, way_r
 
 /* the globals bound (0: not there) */
 static uint32_t g_compositor, g_shm, g_wm, g_output, g_presentation, g_viewporter, g_registry;
-static uint32_t g_dmabuf, g_tearing, g_fifo, g_timing, g_syncobj;
+static uint32_t g_dmabuf, g_tearing, g_fifo, g_timing, g_syncobj, g_deco;
 #ifdef CTIL_WLRAW_INPUT
 static uint32_t g_seat, g_seat_ver, g_keyboard, g_pointer, g_touch, ptr_enter_serial;
 void CTIL_N(wlraw_input_kb_enter)(uint32_t w, const uint32_t *keys, uint32_t nkeys, uint64_t ns);
@@ -224,7 +229,8 @@ static uint32_t sync_cb, sync_done;   /* the round trip's wl_callback */
 static int connected, opened, failed;
 static uint32_t said;                 /* the refusals said once, a bit each */
 enum { SAID_FIFO = 1, SAID_CURSOR = 2, SAID_SCALE = 4, SAID_DMABUF = 8, SAID_BUSY = 16, SAID_PITCH = 32,
-       SAID_BIG = 64, SAID_TEAR = 128, SAID_HELD = 256, SAID_LATCH = 512, SAID_FMT = 1024, SAID_REFUSED = 2048 };
+       SAID_BIG = 64, SAID_TEAR = 128, SAID_HELD = 256, SAID_LATCH = 512, SAID_FMT = 1024, SAID_REFUSED = 2048,
+       SAID_FRAME = 4096 };
 
 /* the dma-buf feedback (zwp_linux_dmabuf_feedback_v1, the default's): its format table mapped (16 bytes an entry:
    format, pad, modifier [LINUXDMABUF]), the entries a tranche gives, the main device; XR24 LINEAR in a tranche */
@@ -256,6 +262,7 @@ static uint32_t cur_w[CTIL_WIN_N], cur_h[CTIL_WIN_N];                           
 static uint32_t windowed_w[CTIL_WIN_N], windowed_h[CTIL_WIN_N];
 static uint32_t asked_mode[CTIL_WIN_N];
 static uint32_t tear_obj[CTIL_WIN_N], fifo_obj[CTIL_WIN_N], timer_obj[CTIL_WIN_N];
+static uint32_t deco_obj[CTIL_WIN_N], deco_mode[CTIL_WIN_N];   /* its frame, the mode the compositor gave (0 none yet) */
 
 /* the window's pictures: one memfd of PICS slots, made at the open; its udmabuf (-1 none); the wl_shm pool made
    the first time a slot is shown by wl_shm */
@@ -341,6 +348,14 @@ static void toplevel_configured(uint32_t i, uint64_t ns)
 					   1u << XDG_TOPLEVEL_STATE_TILED_BOTTOM);
 	uint32_t was_fixed = CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_MAXIMISED;
 	uint32_t was_full = s->mode[i] != CTIL_WIN_WINDOWED;
+	/* a floating window alone: a compositor may answer client_side for a full screen or a maximised one */
+	if (mode == CTIL_WIN_WINDOWED && !fixed && deco_mode[i] != ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE &&
+	    !(said & SAID_FRAME)) {
+		said |= SAID_FRAME;
+		fprintf(stderr, "window: " WLRAW_NAME ": the compositor %s: the window has no title bar\n",
+			!g_deco ? "has no zxdg_decoration_manager_v1"
+			: deco_mode[i] ? "leaves the frame to the client" : "gave no answer for the frame");
+	}
 	if ((fixed || mode != CTIL_WIN_WINDOWED) && !was_fixed && !was_full) {
 		windowed_w[i] = cur_w[i];
 		windowed_h[i] = cur_h[i];
@@ -549,6 +564,9 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 		} else if (WL_SYNCOBJ && !strcmp(name, "wp_linux_drm_syncobj_manager_v1")) {
 			slot = &g_syncobj;
 			want = 1;
+		} else if (!strcmp(name, "zxdg_decoration_manager_v1")) {
+			slot = &g_deco;
+			want = 1;
 		}
 		if (!slot || *slot)
 			return;
@@ -716,6 +734,13 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 					return;
 				}
 			}
+	for (i = 0; i < CTIL_WIN_N; i++)
+		if (deco_obj[i] && deco_obj[i] == id) {
+			/* the frame's mode, in force with the xdg_surface.configure after it */
+			if (op == ZXDG_TOPLEVEL_DECORATION_V1_CONFIGURE && words >= 1)
+				deco_mode[i] = p[0];
+			return;
+		}
 	if (!win_of_toplevel(id, &i))
 		return;
 	if (id == toplevel[i] && op == XDG_TOPLEVEL_CONFIGURE && words >= 3) {
@@ -964,7 +989,7 @@ static int connect_once(void)
 		return -1;
 	}
 	g_compositor = g_shm = g_wm = g_output = g_presentation = g_viewporter = 0;
-	g_dmabuf = g_tearing = g_fifo = g_timing = g_syncobj = 0;
+	g_dmabuf = g_tearing = g_fifo = g_timing = g_syncobj = g_deco = 0;
 #ifdef CTIL_WLRAW_INPUT
 	g_seat = g_seat_ver = g_keyboard = g_pointer = g_touch = ptr_enter_serial = 0;
 #endif
@@ -1244,6 +1269,14 @@ static int conn_open(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	wl_req(xsurface[i], XDG_SURFACE_GET_TOPLEVEL, 1)[0] = toplevel[i];
 	q = wl_req(toplevel[i], XDG_TOPLEVEL_SET_APP_ID, wl_str_words("xspe"));
 	wl_put_str(q, "xspe");
+	deco_mode[i] = 0;
+	if (g_deco) {
+		deco_obj[i] = wl_next_id();
+		q = wl_req(g_deco, ZXDG_DECORATION_MANAGER_V1_GET_TOPLEVEL_DECORATION, 2);
+		q[0] = deco_obj[i];
+		q[1] = toplevel[i];
+		wl_req(deco_obj[i], ZXDG_TOPLEVEL_DECORATION_V1_SET_MODE, 1)[0] = ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+	}
 	if (g_viewporter) {
 		viewport[i] = wl_next_id();
 		q = wl_req(g_viewporter, WP_VIEWPORTER_GET_VIEWPORT, 2);
@@ -1301,12 +1334,18 @@ static int conn_open(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	wl_req(surface[i], WL_SURFACE_COMMIT, 0);           /* the first commit, with no buffer: a configure comes */
 	wl_flush();
 	until = CTIL_N(win_now_ns)() + 1000000000u;
-	while (!pending_serial[i] && !failed && !WL.lost && CTIL_N(win_now_ns)() < until)
+	while ((!pending_serial[i] || (deco_obj[i] && !deco_mode[i])) && !failed && !WL.lost &&
+	       CTIL_N(win_now_ns)() < until)
 		wl_read_wait(100);
 	if (!pending_serial[i]) {
 		fprintf(stderr, "window: the compositor sent no configure for the new window\n");
 		conn_close(i);
 		return -1;
+	}
+	if (deco_obj[i] && !deco_mode[i]) {
+		/* no answer for the frame: a buffer now would be a protocol error [XDGDECO], so no frame is asked */
+		wl_req(deco_obj[i], ZXDG_TOPLEVEL_DECORATION_V1_DESTROY, 0);
+		deco_obj[i] = 0;
 	}
 	CTIL_N(win_reset)(i);
 	CTIL_N(win_flags)(i, 0, CTIL_WIN_OPEN);
@@ -1361,6 +1400,9 @@ static void conn_close(uint32_t w)
 	tear_obj[i] = fifo_obj[i] = timer_obj[i] = 0;
 	if (viewport[i])
 		wl_req(viewport[i], WP_VIEWPORT_DESTROY, 0);
+	if (deco_obj[i])
+		wl_req(deco_obj[i], ZXDG_TOPLEVEL_DECORATION_V1_DESTROY, 0);   /* before its toplevel [XDGDECO] */
+	deco_obj[i] = deco_mode[i] = 0;
 	wl_req(toplevel[i], XDG_TOPLEVEL_DESTROY, 0);
 	wl_req(xsurface[i], XDG_SURFACE_DESTROY, 0);
 	wl_req(surface[i], WL_SURFACE_DESTROY, 0);

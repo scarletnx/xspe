@@ -7,9 +7,10 @@
 # solver gives a native build on a compositor with linux-dmabuf and /dev/udmabuf), or probe (tools/wlprobe's facts of
 # the test's server, cmake/wlprobe.cmake's probe). lease, leasebaked, leasefloor: the wayland_lease back end (winlease.c)
 # instead, against servers with a lease device and none: the run's `display' way, a build of `lease', a build of
-# `toplevel' (src/hostisa/window/wayland_lease.lisp).
+# `toplevel' (src/hostisa/window/wayland_lease.lisp). deco: the window's frame asked of servers with and without
+# zxdg_decoration_manager_v1.
 # cmake -DCC=... -DRT=<resolute dir> -DT=<tests/window> -DOUT=dir [-DHOST=wayland_raw|wayland_raw_iouring]
-#       [-DWINS=1|2] [-DWAYS=run|floor|baked|probe|lease|leasebaked|leasefloor] -P wayland.cmake
+#       [-DWINS=1|2] [-DWAYS=run|floor|baked|probe|lease|leasebaked|leasefloor|deco] -P wayland.cmake
 cmake_minimum_required(VERSION 3.28)
 if(NOT HOST)
     set(HOST wayland_raw)
@@ -39,6 +40,8 @@ elseif(WAYS STREQUAL "leasefloor")
     set(ways -DWL_TEST_MODE=5 -DCTIL_WINDOW_WAYLAND_LEASE -DHOSTISA_WAYLAND_LEASE_DISPLAY=2)
 elseif(WAYS STREQUAL "seat")
     set(ways -DWL_TEST_MODE=6 -DCTIL_WLRAW_INPUT -DCTIL_INPUT_EXTERN)
+elseif(WAYS STREQUAL "deco")
+    set(ways -DWL_TEST_MODE=7)
 else()
     set(ways -DWL_TEST_MODE=0)
 endif()
