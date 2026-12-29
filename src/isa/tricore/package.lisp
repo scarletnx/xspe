@@ -11,14 +11,18 @@
    #:tricore-dprs #:tricore-cprs #:tricore-dpre #:tricore-dpwe #:tricore-cpxe
    #:tricore-csfr #:tricore-pc #:tricore-npc #:tricore-exc #:tricore-tin
    #:tricore-stop #:tricore-refused #:tricore-sys-mode
+   #:tricore-rev #:tricore-fcd #:tricore-waiting #:tricore-endinit
    #:+exc-none+ #:+exc-mmu+ #:+exc-prot+ #:+exc-inst+ #:+exc-ctx+
    #:+exc-bus+ #:+exc-assert+ #:+exc-syscall+ #:+exc-nmi+ #:+exc-debug+ #:+exc-refused+
-   #:+refused-undescribed+
-   #:+tin-priv+ #:+tin-mpr+ #:+tin-mpw+ #:+tin-mpx+
-   #:+tin-fcd+ #:+tin-fcu+ #:+tin-csu+ #:+tin-ctyp+
+   #:+refused-undescribed+ #:+refused-old-mpu+ #:+refused-break-interrupt+ #:+refused-trigger+
+   #:+refused-tps+ #:+refused-fpu-trap+
+   #:+tin-priv+ #:+tin-mpr+ #:+tin-mpw+ #:+tin-mpx+ #:+tin-mpp+ #:+tin-mpn+ #:+tin-grwp+
+   #:+tin-iopc+ #:+tin-uopc+ #:+tin-opd+ #:+tin-aln+ #:+tin-mem+
+   #:+tin-fcd+ #:+tin-cdo+ #:+tin-cdu+ #:+tin-fcu+ #:+tin-csu+ #:+tin-ctyp+ #:+tin-nest+
+   #:+tin-pse+ #:+tin-dse+ #:+tin-dae+ #:+tin-cae+
    #:+tin-ovf+ #:+tin-sovf+
    #:+syscon-fcdsf+ #:+syscon-proten+ #:+syscon-tproten+
-   #:+icr-ccpn-mask+ #:+icr-ie-bit+ #:+icr-pipn-shift+
+   #:+icr-ccpn-mask+ #:+icr-ie-bit+ #:+icr-ie-bit-13+ #:+icr-pipn-shift+
    #:+pcxi-pcx-mask+ #:+pcxi-ul-bit+ #:+pcxi-pie-bit+ #:+pcxi-pcpn-shift+
    #:tc-models #:tc-model-isa #:tc-encodings #:tc-encoding #:tc-csfrs
    #:tc-csfr-read #:tc-csfr-write #:tc-set-cpu-id

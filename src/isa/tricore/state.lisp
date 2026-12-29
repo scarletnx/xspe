@@ -4,8 +4,9 @@
 ;;;; Architected state:
 ;;;;   d[0..15]    16 x 32-bit general-purpose data registers (E0..E14 are even/odd 64-bit pairs)
 ;;;;   a[0..15]    16 x 32-bit general-purpose address registers (A10=SP, A11=RA, A15=implicit base)
-;;;;   psw         32-bit Program Status Word: C(31), V(30), SV(29), AV(28), SAV(27), IO(11..10), IS(9),
-;;;;               PRS(8..7), CDE(6), CDC(5..0)
+;;;;   psw         32-bit Program Status Word [TC162ARCH] Vol. 1, 3.3 "PSW": C(31), V(30), SV(29), AV(28),
+;;;;               SAV(27) and, for the FPU, FS FI FV FZ FU in the same five bits, FX(26), RM(25..24);
+;;;;               PRS[2](15, TC1.6.2), S(14), PRS[1:0](13..12), IO(11..10), IS(9), GW(8), CDE(7), CDC(6..0)
 ;;;;   pcxi/fcx/lcx Context Save Area (CSA) link registers
 ;;;;   csfr        Core Special Function Registers (word-indexed by offset >> 2, 16384 slots)
 ;;;;   pc, npc     32-bit program counter and next PC
@@ -17,7 +18,7 @@
    :type (simple-array (unsigned-byte 32) (16)))
   (a (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16)))
-  (psw #x00000B80 :type (unsigned-byte 32)) ; Supervisor mode (IO=2), IS=1, PRS=3
+  (psw #x00000B80 :type (unsigned-byte 32)) ; the reset value: IO=2 (Supervisor), IS=1, GW=1, CDE=1
   (pcxi 0 :type (unsigned-byte 32))
   (fcx 0 :type (unsigned-byte 32))
   (lcx 0 :type (unsigned-byte 32))
@@ -28,18 +29,19 @@
   (isp 0 :type (unsigned-byte 32))
   (cpu-id 0 :type (unsigned-byte 32))
   (core-id 0 :type (unsigned-byte 32))
-  ;; TC1.6 MPU: 16 data protection range pairs (DPR0_L..DPR15_U), 8 code pairs (CPR0_L..CPR7_U)
-  (dprs (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (32)))
-  (cprs (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
-  ;; Protection set enable masks per PRS (0..3): DPRE_0..3, DPWE_0..3, CPXE_0..3
-  (dpre (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (4)))
-  (dpwe (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (4)))
-  (cpxe (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (4)))
+  ;; TC1.6.1+ MPU: data range pairs (DPR0_L, DPR0_U, ...) and code pairs (CPR0_L, ...);
+  ;; TC1.6.1 has 16 and 8 of them here, TC1.6.2 18 and 10
+  (dprs (make-array 36 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (36)))
+  (cprs (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (20)))
+  ;; Range enables per protection set PSW.PRS: DPRE_0..7, DPWE_0..7, CPXE_0..7 (4..7: TC1.6.2)
+  (dpre (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))
+  (dpwe (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))
+  (cpxe (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))
   (csfr (make-array 16384 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16384)))
   (pc 0 :type (unsigned-byte 32))
@@ -48,7 +50,15 @@
   (tin 0 :type (unsigned-byte 8))
   (stop 0 :type (unsigned-byte 8))
   (refused 0 :type (unsigned-byte 8))
-  (sys-mode 0 :type (unsigned-byte 8)))
+  (sys-mode 0 :type (unsigned-byte 8))
+  ;; the model's place in *TC-REV-ORDER* (TC-START, TC-RESET): what PCXI, ICR, the CSFRs and the MPU are
+  (rev 4 :type (unsigned-byte 8))
+  ;; 1: a context save used the CSA that LCX points to; the FCD trap follows the operation
+  (fcd 0 :type (unsigned-byte 8))
+  ;; 1: WAIT suspended execution until an interrupt or an asynchronous event
+  (waiting 0 :type (unsigned-byte 8))
+  ;; what the system says of the initialisation state: bit 0 ENDINIT protection is on, bit 1 SAFETY_ENDINIT's
+  (endinit 0 :type (unsigned-byte 8)))
 
 ;;; TriCore trap classes (architectural class = exc - 1 for 1..8) plus control codes
 (defconstant +exc-none+ 0)
@@ -64,35 +74,58 @@
 (defconstant +exc-refused+ 16)
 (defconstant +refused-undescribed+ 1)
 
-;;; Trap Identification Numbers (TIN) [TC16ARCH] Vol. 1 Ch. 6
+;;; Trap Identification Numbers (TIN) [TC162ARCH] Vol. 1, Table 8 "Supported Traps"
 (defconstant +tin-priv+ 1)      ; Class 1: Privileged Instruction
 (defconstant +tin-mpr+ 2)       ; Class 1: Memory Protection Read
 (defconstant +tin-mpw+ 3)       ; Class 1: Memory Protection Write
 (defconstant +tin-mpx+ 4)       ; Class 1: Memory Protection Execution
+(defconstant +tin-mpp+ 5)       ; Class 1: Memory Protection Peripheral Access
+(defconstant +tin-mpn+ 6)       ; Class 1: Memory Protection Null Address
+(defconstant +tin-grwp+ 7)      ; Class 1: Global Register Write Protection
+(defconstant +tin-iopc+ 1)      ; Class 2: Illegal Opcode
+(defconstant +tin-uopc+ 2)      ; Class 2: Unimplemented Opcode
+(defconstant +tin-opd+ 3)       ; Class 2: Invalid Operand (an odd register pair)
+(defconstant +tin-aln+ 4)       ; Class 2: Data Address Alignment
+(defconstant +tin-mem+ 5)       ; Class 2: Invalid Memory Address
 (defconstant +tin-fcd+ 1)       ; Class 3: Free Context List Depletion
-(defconstant +tin-fcu+ 3)       ; Class 3: Free Context List Underflow
-(defconstant +tin-csu+ 4)       ; Class 3: Context List Underflow
-(defconstant +tin-ctyp+ 5)      ; Class 3: Context Type Error
+(defconstant +tin-cdo+ 2)       ; Class 3: Call Depth Overflow
+(defconstant +tin-cdu+ 3)       ; Class 3: Call Depth Underflow
+(defconstant +tin-fcu+ 4)       ; Class 3: Free Context List Underflow
+(defconstant +tin-csu+ 5)       ; Class 3: Call Stack Underflow
+(defconstant +tin-ctyp+ 6)      ; Class 3: Context Type
+(defconstant +tin-nest+ 7)      ; Class 3: Nesting Error
+(defconstant +tin-pse+ 1)       ; Class 4: Program Fetch Synchronous Error
+(defconstant +tin-dse+ 2)       ; Class 4: Data Access Synchronous Error
+(defconstant +tin-dae+ 3)       ; Class 4: Data Access Asynchronous Error
+(defconstant +tin-cae+ 4)       ; Class 4: Coprocessor Trap Asynchronous Error
 (defconstant +tin-ovf+ 1)       ; Class 5: Arithmetic Overflow (TRAPV)
 (defconstant +tin-sovf+ 2)      ; Class 5: Sticky Arithmetic Overflow (TRAPSV)
 
-;;; Architectural CSFR bit masks [TC16ARCH] Vol. 1
+;;; Architectural CSFR bit masks [TC162ARCH] Vol. 1, chapters 3 to 5
 (defconstant +syscon-fcdsf+ #x00000001)
 (defconstant +syscon-proten+ #x00000002)
 (defconstant +syscon-tproten+ #x00000004)
+(defconstant +syscon-u1-ied+ #x00010000)
 (defconstant +icr-ccpn-mask+ #x000000FF)
-(defconstant +icr-ie-bit+ #x00008000)       ; TC1.6 ICR.IE (bit 15)
+(defconstant +icr-ie-bit+ #x00008000)       ; ICR.IE of TC1.6.1 and later (bit 15)
+(defconstant +icr-ie-bit-13+ #x00000100)    ; ICR.IE before (bit 8) [QEMU-TRICORE]
 (defconstant +icr-pipn-shift+ 16)           ; ICR.PIPN[23:16]
 (defconstant +pcxi-pcx-mask+ #x000FFFFF)    ; PCXS[19:16] | PCXO[15:0]
-(defconstant +pcxi-ul-bit+ #x00100000)      ; TC1.6 PCXI.UL (bit 20)
-(defconstant +pcxi-pie-bit+ #x00200000)     ; TC1.6 PCXI.PIE (bit 21)
-(defconstant +pcxi-pcpn-shift+ 22)          ; TC1.6 PCXI.PCPN[29:22]
+(defconstant +pcxi-ul-bit+ #x00100000)      ; PCXI.UL of TC1.6.1 and later (bit 20)
+(defconstant +pcxi-pie-bit+ #x00200000)     ; PCXI.PIE (bit 21)
+(defconstant +pcxi-pcpn-shift+ 22)          ; PCXI.PCPN[29:22]
+(defconstant +pcxi-ul-bit-13+ #x00400000)   ; before: PCXI.UL is bit 22 [QEMU-TRICORE]
+(defconstant +pcxi-pie-bit-13+ #x00800000)  ; PCXI.PIE bit 23
+(defconstant +pcxi-pcpn-shift-13+ 24)       ; PCXI.PCPN[31:24]
+(defconstant +rev-131+ 1)                   ; TRICORE-REV of the models, *TC-REV-ORDER*'s places
+(defconstant +rev-161+ 3)
+(defconstant +rev-162+ 4)
 
 (defregs tricore
   (d :count 16 :width 32 :role :gpr :slot tricore-d)
   (a :count 16 :width 32 :slot tricore-a)
   (psw :width 32 :role :flags :codes (sav av sv v c) :slot tricore-psw
-       :fields ((cdc 0 6) (cde 6) (prs 7 2) (is 9) (io 10 2)
+       :fields ((cdc 0 7) (cde 7) (gw 8) (is 9) (io 10 2) (prs 12 2) (s 14) (prs2 15) (rm 24 2) (fx 26)
                 (sav 27) (av 28) (sv 29) (v 30) (c 31))))
 
 (defcontrol tricore :pc (tricore-pc cpu) :npc (tricore-npc cpu) :addr-width 32 :insn-bytes :variable :rel-base :pc)
@@ -114,6 +147,10 @@
 (defmacro refuse (what)
   `(progn (setf (tricore-refused cpu) ,what) (raise :not-described)))
 
+(defmacro tc-trap (kind tin)
+  "Raise the trap of class KIND (a DEFEXCEPTIONS kind) with TIN."
+  `(progn (setf (tricore-tin cpu) ,tin) (raise ,kind)))
+
 (defmacro tc-load (n a) `(with-isa (tricore) (mem ,n ,a)))
 (defmacro tc-store (n a v) `(with-isa (tricore) (set-mem ,n ,a ,v)))
 
@@ -124,18 +161,41 @@
 (defmacro set-d (r v) `(set-reg d ,r (wrap 32 ,v)))
 
 (defmacro ga (r) `(reg a ,r))
-(defmacro set-a (r v) `(set-reg a ,r (wrap 32 ,v)))
 
-;; 64-bit extended data register E[r] = (D[r+1] << 32) | D[r] (r even)
+(defmacro tc-grwp (r)
+  "GRWP trap when R is a global address register (A0, A1, A8, A9) and PSW.GW is 0 [TC162ARCH] Vol. 1, 6.3.2."
+  (if (integerp r)
+      (when (= (logand r 6) 0)
+        `(when (= (bit-at (tricore-psw cpu) 8) 0) (tc-trap :protection +tin-grwp+)))
+      `(when (and (= (logand ,r 6) 0) (= (bit-at (tricore-psw cpu) 8) 0))
+         (tc-trap :protection +tin-grwp+))))
+(defmacro set-a (r v)
+  (let ((vv (gensym "V")))
+    `(let ((,vv (wrap 32 ,v)))
+       (declare (type (unsigned-byte 32) ,vv))
+       (tc-grwp ,r)
+       (set-reg a ,r ,vv))))
+
+(defmacro tc-pair (r)
+  "OPD trap when R, the even register of a pair, is odd ([TC162ARCH] Vol. 1, 6.3.3 lets an implementation
+   raise it; QEMU's CHECK_REG_PAIR does)."
+  `(when (= (logand ,r 1) 1) (tc-trap :illegal +tin-opd+)))
+
+;; 64-bit extended data register E[r] = (D[r+1] << 32) | D[r] (r even, else OPD)
 (defmacro ge (r)
   (let ((rv (gensym "R")))
-    `(let ((,rv (logand ,r 14)))
-       (logior (ash (reg d (logior ,rv 1)) 32) (reg d ,rv)))))
+    `(progn
+       (tc-pair ,r)
+       (let ((,rv (logand ,r 14)))
+         (logior (ash (reg d (logior ,rv 1)) 32) (reg d ,rv))))))
 (defmacro set-e (r v)
   (let ((rv (gensym "R")) (vv (gensym "V")))
-    `(let ((,rv (logand ,r 14)) (,vv (wrap 64 ,v)))
-       (set-reg d ,rv (wrap 32 ,vv))
-       (set-reg d (logior ,rv 1) (bit-field ,vv 32 32)))))
+    `(let ((,vv (wrap 64 ,v)))
+       (declare (type (unsigned-byte 64) ,vv))
+       (tc-pair ,r)
+       (let ((,rv (logand ,r 14)))
+         (set-reg d ,rv (wrap 32 ,vv))
+         (set-reg d (logior ,rv 1) (bit-field ,vv 32 32))))))
 
 ;;; ---- Split-immediate reconstruction helpers --------------------------------
 

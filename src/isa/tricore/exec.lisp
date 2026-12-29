@@ -12,11 +12,13 @@
          (step (tc-sym m 'step)) (run (tc-sym m 'run)) (start (tc-sym m 'start))
          (sys-start (tc-sym m 'sys-start))
          (cpuid (tc-model-prop m :cpu-id))
+         (rev (tc-rev-rank (tc-model-prop m :rev)))
          (missing
            (loop for (bits isa) in (list (list 16 i16) (list 32 i32))
                  for have = (mapcar #'insn-name (isa-insn-list isa))
                  append (loop for e in (tc-encodings bits)
-                              unless (member (first e) have)
+                              ;; an instruction of a later revision is an illegal opcode of this one
+                              unless (or (member (first e) have) (gethash (first e) *tc-since*))
                                 collect (list isa (first e) (second e))))))
     `(progn
        ,@(mapcar (lambda (x)
@@ -25,43 +27,46 @@
                  missing)
        (defun ,ill16 (cpu insn)
          (declare (type tricore cpu) (type (unsigned-byte 16) insn) (ignorable insn))
-         (with-isa (,i16) (block tc-sem (raise :illegal) 0)))
+         (with-isa (,i16) (block tc-sem (tc-trap :illegal +tin-iopc+) 0)))
        (defun ,ill32 (cpu insn)
          (declare (type tricore cpu) (type (unsigned-byte 32) insn) (ignorable insn))
-         (with-isa (,i32) (block tc-sem (raise :illegal) 0)))
+         (with-isa (,i32) (block tc-sem (tc-trap :illegal +tin-iopc+) 0)))
        (define-decoder ,dec16 ,i16)
        (define-decoder ,dec32 ,i32)
        (define-executor ,exe16 ,i16 :illegal ,ill16)
        (define-executor ,exe32 ,i32 :illegal ,ill32)
        (defun ,step (cpu)
+         "One instruction, or the entry of a pending interrupt; in system mode also the trap it raises.
+          While WAIT holds the CPU, nothing."
          (declare (type tricore cpu))
          (with-isa (,i32)
            (when (and (= (tricore-stop cpu) 0) (= (tricore-exc cpu) 0))
-             ;; System mode: service highest-priority deliverable interrupt before fetch
              (let ((irq-prio (if (/= (tricore-sys-mode cpu) 0) (tc-irq-pending-p cpu) 0)))
                (declare (type (unsigned-byte 8) irq-prio))
-               (if (/= irq-prio 0)
-                   (tc-take-interrupt cpu irq-prio)
-                   (let ((pc (tricore-pc cpu)))
-                     (declare (type (unsigned-byte 32) pc))
-                     (if (= (tc-mpu-check cpu pc 2 2) 1)
-                         (let ((hw0 (mem 16 pc)))
-                           (if (= (logand hw0 1) 0)
-                               (progn
-                                 (step-begin 2)
-                                 (,exe16 cpu hw0))
-                               (when (= (tc-mpu-check cpu (wrap 32 (+ pc 2)) 2 2) 1)
-                                 (let ((hw1 (mem 16 (wrap 32 (+ pc 2)))))
-                                   (step-begin 4)
-                                   (,exe32 cpu (logior hw0 (ash hw1 16)))))))
-                         nil)
-                     (let ((code (tricore-exc cpu)))
-                       (cond ((= code 0) (step-end))
-                             ((= code +exc-refused+) (setf (tricore-stop cpu) 3))
-                             ((and (/= (tricore-sys-mode cpu) 0)
-                                   (>= code +exc-mmu+) (<= code +exc-nmi+))
-                              (tc-take-trap cpu code (tricore-tin cpu)))
-                             (t nil))))))))
+               (cond
+                 ((/= irq-prio 0) (tc-take-interrupt cpu irq-prio) (tc-take-fcd cpu))
+                 ((= (tricore-waiting cpu) 1) nil)
+                 (t
+                  (let ((pc (tricore-pc cpu)))
+                    (declare (type (unsigned-byte 32) pc))
+                    (when (= (tc-fetch-check cpu pc) 1)
+                      (let ((hw0 (mem 16 pc)))
+                        (if (= (logand hw0 1) 0)
+                            (progn
+                              (step-begin 2)
+                              (,exe16 cpu hw0))
+                            (when (= (tc-fetch-check cpu (wrap 32 (+ pc 2))) 1)
+                              (let ((hw1 (mem 16 (wrap 32 (+ pc 2)))))
+                                (step-begin 4)
+                                (,exe32 cpu (logior hw0 (ash hw1 16))))))))
+                    (let ((code (tricore-exc cpu)))
+                      (cond ((= code 0) (step-end) (tc-take-fcd cpu))
+                            ((= code +exc-refused+) (setf (tricore-stop cpu) 3))
+                            ((and (/= (tricore-sys-mode cpu) 0)
+                                  (>= code +exc-mmu+) (<= code +exc-nmi+))
+                             (tc-take-trap cpu code (tricore-tin cpu))
+                             (tc-take-fcd cpu))
+                            (t nil)))))))))
          0)
        (defun ,run (cpu n)
          "Run up to N steps until a trap is pending or CPU stops -> steps executed."
@@ -76,6 +81,7 @@
          (declare (type tricore cpu) (type (unsigned-byte 32) pc))
          (setf (tricore-exc cpu) 0 (tricore-tin cpu) 0 (tricore-stop cpu) 0 (tricore-refused cpu) 0
                (tricore-sys-mode cpu) 0
+               (tricore-rev cpu) ,rev (tricore-fcd cpu) 0 (tricore-waiting cpu) 0
                (tricore-pc cpu) pc (tricore-npc cpu) pc)
          (tc-set-cpu-id cpu ,cpuid)
          0)
@@ -83,7 +89,7 @@
          "Reset CPU into full TriCore system mode with BTV/BIV/ISP and CSA pool FCX/LCX."
          (declare (type tricore cpu)
                   (type (unsigned-byte 32) pc btv biv isp fcx lcx))
-         (tc-reset cpu pc ,cpuid)
+         (tc-reset cpu pc ,cpuid ,rev)
          (setf (tricore-btv cpu) btv
                (tricore-biv cpu) biv
                (tricore-isp cpu) isp
