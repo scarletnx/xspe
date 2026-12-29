@@ -325,7 +325,8 @@
        a constant added past half the lane, as the negative number of the same bits, which an immediate may be;
        a sum of two lanes past the largest lane, as the sum cut to the lane below either;
        a lane that is 0, as one that is not above it;
-       a lane tested against several numbers, as the one comparison that they are together (LANE-ARC-TEST)"
+       a lane tested against several numbers, as the one comparison that they are together (LANE-ARC-TEST);
+       a bit of a lane as the lane cut to that bit, which is how a byte gather's and a blend's own text asks for it"
     (let ((out nil) (inner (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr)) (= (length (third expr)) 3) (third expr)))
           (test (and (consp expr) (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)) (= (length (second expr)) 3) (second expr))))
       (when (and inner (eq (car inner) '*))
@@ -343,6 +344,8 @@
         (let ((ops (mapcar (lambda (o) (if (and (consp o) (eq (car o) 'sext) (integerp (second o)) (< (second o) w)) `(sext ,w (wrap ,w ,o)) o))
                            (cdr test))))
           (unless (equal ops (cdr test)) (push `(if (,(car test) ,@ops) ,(third expr) ,(fourth expr)) out))))
+      (when (and test (eq (car test) 'logbitp) (integerp (second test)) (< -1 (second test) w) (funcall fits (third test)))
+        (let ((bit (ash 1 (second test)))) (push `(if (= (logand ,(third test) ,bit) ,bit) ,(third expr) ,(fourth expr)) out)))
       (when (and test (eq (car test) '=) (eql (third test) 0) (not (integerp (second test))) (funcall fits (second test)))
         (push `(if (> ,(second test) 0) ,(fourth expr) ,(third expr)) out))
       (when (and test (eq (car test) '>) (eql (third test) (1- (ash 1 w))) (consp (second test)) (eq (car (second test)) '+)
