@@ -10,7 +10,9 @@ set(hz_t ${CMAKE_CURRENT_LIST_DIR})
 # the Switch 2's too (its own are tests/sys/ounce's); the build's again at
 # the end of this file
 set(hz_params_build ${XSPE_HORIZON_PARAMS})
+set(hz_params_only_build ${XSPE_HORIZON_PARAMS_ONLY})
 set(XSPE_HORIZON_PARAMS ${PROJECT_SOURCE_DIR}/src/os/horizon/params.lisp)
+set(XSPE_HORIZON_PARAMS_ONLY OFF)
 set(hz_files ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0})
 set(XSPE_LISP_SAVED ${XSPE_LISP})
 set(XSPE_LISP)
@@ -720,3 +722,4 @@ xspe_lower_run(lower_horizon_kernopt horizon_kernopt ${XSPE_CORE} ${XSPE_LIB} ${
 # the SVC table (src/os/horizon/gen/svc.lisp) against a fresh run of its generator: horizon_svc_regen
 # (tools/isagen/sources.cmake)
 set(XSPE_HORIZON_PARAMS ${hz_params_build})
+set(XSPE_HORIZON_PARAMS_ONLY ${hz_params_only_build})

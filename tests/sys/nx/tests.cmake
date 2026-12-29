@@ -341,8 +341,11 @@ endif()
 # per-call-family tests checking the Maxwell methods emitted and their execution
 # through src/isa/sm53 and os/horizon/nn's single hook mechanism.
 set(XSPE_LISP_SAVED ${XSPE_LISP})
+set(nx_nvn_params_only_saved ${XSPE_HORIZON_PARAMS_ONLY})
+set(XSPE_HORIZON_PARAMS_ONLY OFF)
 set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/os/horizon/files.cmake)
+set(XSPE_HORIZON_PARAMS_ONLY ${nx_nvn_params_only_saved})
 set(nx_nvn_hz ${XSPE_LISP})
 set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/os/horizon/kernel/files.cmake)

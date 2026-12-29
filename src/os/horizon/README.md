@@ -5,7 +5,9 @@ Package `OS.HORIZON`: what the Switch's machines (`src/sys/nx` and the
 Switch 2's `src/sys/ounce`) share, as `src/os/orbis` is for the PS4 and the
 PS5. The machine loads it first (`XSPE_MACHINE_BASE`); its parameters are
 `params.lisp` (`XSPE_HORIZON_PARAMS`, this one, the Switch's, by default;
-`src/sys/ounce/params.lisp` for the Switch 2). It is the first step of the
+`src/sys/ounce/params.lisp` for the Switch 2). An `lle` build of the Switch
+loads `package.lisp` and `params.lisp` alone (`XSPE_HORIZON_PARAMS_ONLY`):
+the console's own software runs in it. It is the first step of the
 port of ScarletNX's HLE (docs/refs.md, [SCARLETNX]).
 
 | File | What |

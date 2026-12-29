@@ -82,6 +82,9 @@ if(XSPE_MODE STREQUAL "lle")
     set(XSPE_MACHINE_PIXELS tegradc:dcp)
     set(XSPE_A32_BUS ON)
     set(XSPE_BOOT_DIRECT ON)
+    # no Horizon program is loaded, for the console's own software runs: of src/os/horizon the package and the
+    # parameters alone (the wide space's size, +aspace-bits+)
+    set(XSPE_HORIZON_PARAMS_ONLY ON)
     # the ADSP's model first: the code shared by the models outside an instruction (CP15, the exception entry,
     # src/isa/arm/a32/README.md) is the first's, and only the a9sys has CP15; the BPMP steps as ARM-STEP-OF arm7tdmi.
     # A build directory that cached the list before the ADSP (arm7tdmi alone) takes the new one
