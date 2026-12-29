@@ -7,16 +7,34 @@ ok fmt #x9B masks signed/gamma/bx2
 ok fmt #x9C masks signed/gamma/bx2
 ok fmt #x9F masks signed/gamma/bx2
 ok X16 masks gamma, keeps bx2
-ok Y16_X16 masks gamma, keeps signed + 16-bit spec
-ok R5G6B5 signed spec 5/6/5 + CLAMPED
-ok snorm4 NORMAL (all 16)
-ok snorm4 CLAMPED (all 16)
-ok snorm5 NORMAL (all 32)
-ok snorm5 CLAMPED (all 32)
-ok snorm6 NORMAL (all 64)
-ok snorm6 CLAMPED (all 64)
-ok snorm8 NORMAL (all 256)
-ok snorm8 CLAMPED (all 256)
-ok snorm16 NORMAL (corners)
-ok snorm16 CLAMPED (corners)
+ok Y16_X16 masks gamma, keeps signed, reads 16 bits whole
+ok fmt #x95, remap #x0AAE4: the fields
+ok fmt #x95, remap #x1AAE4: the fields
+ok fmt #x98, remap #x0AAE4: the fields
+ok fmt #x9F, remap #x0AAE4: the fields of R and A
+ok R5G6B5 reads 5/6/5 bits + CLAMPED
+ok fmt #x81 reads its fields
+ok fmt #x82 reads its fields
+ok fmt #x83 reads its fields
+ok fmt #x85 reads its fields
+ok fmt #x86 reads its fields
+ok fmt #x88 reads its fields
+ok fmt #x8B reads its fields
+ok fmt #x8F reads its fields
+ok fmt #x94 reads its fields
+ok fmt #x97 reads its fields
+ok fmt #x98 reads its fields
+ok fmt #x99 reads its fields
+ok fmt #x9D reads its fields
+ok fmt #x9E reads its fields
+ok signed byte kept whole, clamped 0 (all 256)
+ok signed 16 bits kept whole, clamped 0 (corners)
+ok signed byte kept whole, clamped 1 (all 256)
+ok signed 16 bits kept whole, clamped 1 (corners)
+ok console: a byte (all 256)
+ok console: a signed byte, -128 below -1 (all 256)
+ok console: a biased byte, 128 is 0 (all 256)
+ok console: 5 bits of R5G6B5 (all 32)
+ok console: 6 bits of R5G6B5 (all 64)
+ok sRGB, doubled, held at -1, blended (all 256), 5 and 6 bits signed and biased
 [exit 0]
