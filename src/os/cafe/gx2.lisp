@@ -717,8 +717,8 @@
            (mips-va (cafe-hw-read32 (wrap 32 (+ surf #x2C))))
            (tm (cafe-hw-read32 (wrap 32 (+ surf #x30))))
            (pitch (cafe-hw-read32 (wrap 32 (+ surf #x3C))))
-           (vmip-raw (cafe-hw-read32 (wrap 32 (+ surf vmip-off))))
-           (vsl-raw (cafe-hw-read32 (wrap 32 (+ surf vsl-off))))
+           (vmip-raw (if (/= vmip-off 0) (cafe-hw-read32 (wrap 32 (+ surf vmip-off))) 0))
+           (vsl-raw (if (/= vsl-off 0) (cafe-hw-read32 (wrap 32 (+ surf vsl-off))) 0))
            (vmip (min (- nmips 1) vmip-raw))
            (moff (if (and (> vmip 0) (/= mips-va 0) (< vmip 13))
                      (cafe-hw-read32 (wrap 32 (+ surf #x40 (* vmip 4))))
@@ -760,7 +760,7 @@
   (if (and (/= smp 0) (/= (cafe-hw-backing smp) #xFFFFFFFF))
       (setf (aref *gx2-tmp-snap* 0) (cafe-hw-read32 smp)
             (aref *gx2-tmp-snap* 1) (cafe-hw-read32 (wrap 32 (+ smp 4)))
-            (aref *gx2-tmp-snap* 2) (cafe-hw-read32 (wrap 32 (+ smp 8))))
+            (aref *gx2-tmp-snap* 2) (logior (cafe-hw-read32 (wrap 32 (+ smp 8))) #x80000000))
       (setf (aref *gx2-tmp-snap* 0) 0 (aref *gx2-tmp-snap* 1) 0 (aref *gx2-tmp-snap* 2) 0))
   nil)
 
@@ -853,8 +853,8 @@
         (+ slot 1)))))
 
 (defun cafe-gx2-intern-smp ()
-  "Intern *GX2-TMP-SNAP*[0..2] into *GX2-SMP-POOL* -> 1-based slot ID (or 0 if all zeros)."
-  (when (and (= (aref *gx2-tmp-snap* 0) 0) (= (aref *gx2-tmp-snap* 1) 0))
+  "Intern *GX2-TMP-SNAP*[0..2] into *GX2-SMP-POOL* -> 1-based slot ID (or 0 if unbound)."
+  (when (= (logand (aref *gx2-tmp-snap* 2) #x80000000) 0)
     (return-from cafe-gx2-intern-smp 0))
   (let ((h #x811C9DC5))
     (declare (type u32 h))

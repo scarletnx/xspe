@@ -202,7 +202,9 @@
                  (dotimes (,z-var ,lv)
                    (let ((,at (present-upload-block ,pv (* ,wbv ,hbv ,hb2))))
                      (declare (type u32 ,at))
-                     (when (= ,at #xFFFFFFFF) (return-from pair-up-le 0))
+                     (when (= ,at #xFFFFFFFF)
+                       (host-vkp-image-use ,iv 1)
+                       (return-from pair-up-le 0))
                      (dotimes (,y-var ,hbv)
                        (let ((,row (+ ,at (* ,hb2 ,wbv ,y-var))))
                          (declare (type u32 ,row))
@@ -218,7 +220,7 @@
                (let ((,at (present-upload-block ,pv (* ,wbv ,hbv ,dv ,hb2))))
                  (declare (type u32 ,at))
                  (if (= ,at #xFFFFFFFF)
-                     0
+                     (progn (host-vkp-image-use ,iv 1) 0)
                      (progn
                        (dotimes (,z-var ,dv)
                          (dotimes (,y-var ,hbv)

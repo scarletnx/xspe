@@ -300,6 +300,45 @@
           (chk "dl-tex1-kind" (gfx-ref g texture 1 kind) (gfx-code texture-kind d2-array))
           (chk "dl-tex1-layers" (gfx-ref g texture 1 layers) 3)
           (chk "dl-tex1-addr" (gfx-ref g texture 1 address) (ram-backing-addr (+ #x102A0000 (* 128 32 4))))
-          (chkf "dl-smp1-min-lod" (gfx-ref g sampler 1 min-lod) 1.0))))
+          (chkf "dl-smp1-min-lod" (gfx-ref g sampler 1 min-lod) 1.0)))
+
+      ;; 10. GX2Surface copy-latch ignores OOB +0x74/+0x78, all-zero GX2Sampler stays valid, and RTT-array guards
+      (let ((surf #x10306600)
+            (zsmp #x10306800)
+            (p present:*present*))
+        (dotimes (i 40) (wiiu-write32 (+ surf (* i 4)) 0))
+        (dotimes (i 4) (wiiu-write32 (+ zsmp (* i 4)) 0))
+        ;; Multi-slice GX2Texture with viewFirstMip=2 at +0x74 and viewNumMips=4 at +0x78
+        (wiiu-write32 (+ surf #x00) 5) (wiiu-write32 (+ surf #x04) 64) (wiiu-write32 (+ surf #x08) 32)
+        (wiiu-write32 (+ surf #x0C) 6) (wiiu-write32 (+ surf #x10) 4) (wiiu-write32 (+ surf #x14) #x001A)
+        (wiiu-write32 (+ surf #x24) #x102E0000) (wiiu-write32 (+ surf #x30) 1) (wiiu-write32 (+ surf #x3C) 64)
+        (wiiu-write32 (+ surf #x74) 2) (wiiu-write32 (+ surf #x78) 4)
+        (cafe-gx2-latch-clr-surf surf 0 0)
+        (chk "copy-surf-ok" (wiiu-derive-targets g surf 0) 1)
+        (chk "copy-surf-no-oob-shift" (gfx-ref g attachment 0 address) (ram-backing-addr #x102E0000))
+        ;; All-zero valid GX2Sampler (WRAP + POINT + lod=0) keeps nearest filter, not fallback linear
+        (cafe-gx2-latch-ps-tex 0 surf)
+        (cafe-gx2-latch-ps-smp 0 zsmp)
+        (wiiu-derive-texture g 0 0 0)
+        (chk "zero-smp-nearest" (gfx-ref g sampler 0 mag-filter) (gfx-code filter nearest))
+        ;; pair-prepare-rtt-array rejects non-square cube RT and partial-slice 2D array RT
+        (setf (present::pr-target-count p) 1
+              (aref (present::pr-target-address p) 0) #x102E0000
+              (aref (present::pr-target-width p) 0) 64
+              (aref (present::pr-target-height p) 0) 32
+              (aref (present::pr-target-format p) 0) (gfx-ref g color-target 0 format)
+              (aref (present::pr-target-image p) 0) 1
+              (gfx-ref g texture 0 address) #x102E0000
+              (gfx-ref g texture 0 kind) (gfx-code texture-kind cube)
+              (gfx-ref g texture 0 layers) 6)
+        (multiple-value-bind (mc ly)
+            (present::pair-prepare-rtt-array p g 0 1 1 37 (gfx-code texture-kind cube) 8192)
+          (chk "rtt-cube-nonsquare-reject" (logior mc ly) 0))
+        (setf (gfx-ref g texture 0 kind) (gfx-code texture-kind d2-array)
+              (gfx-ref g texture 0 layers) 2)
+        (multiple-value-bind (mc ly)
+            (present::pair-prepare-rtt-array p g 0 1 1 37 (gfx-code texture-kind d2-array) 8192)
+          (chk "rtt-arr-partial-reject" (logior mc ly) 0))
+        (setf (present::pr-target-count p) 0)))
     (when (> bad 0) (error "wiiu_gpu: ~D failed" bad))
     (format t "wiiu_gpu: ~D checks ok~%" ok)))
