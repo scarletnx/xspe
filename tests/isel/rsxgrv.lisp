@@ -177,13 +177,16 @@
   (format t "deflane vp-arl-lane: ~D match, ~D differ~%" match miss)
   (when (> miss 0) (error "isel_rsxgrv: vp-arl-lane differed on ~D cases" miss)))
 
-;; 2. fp-signed-tex-lane-n (a byte that the unit keeps whole) vs UP4 (shade-unpack-snorm8) on all 256 unorm8 bytes
+;; 2. fp-signed-tex-lane-n (a byte that the unit keeps whole) vs UP4 (shade-unpack-snorm8) on all 256 unorm8 bytes, held at
+;;    -1 as UP4 holds them and not: then byte 128 alone lies below -1
 (let ((match 0) (miss 0))
-  (dotimes (b 256)
-    (let ((got (isa.rsx::fp-signed-tex-lane-n (vec4-ref (shade-unpack-unorm8 b) 0) 5 0)) (want (vec4-ref (shade-unpack-snorm8 b) 0)))
+  (dotimes (n 512)
+    (let* ((b (logand n 255)) (clamped (ash n -8))
+           (got (isa.rsx::fp-signed-tex-lane-n (vec4-ref (shade-unpack-unorm8 b) 0) 5 clamped))
+           (want (if (= n 128) (f32-bits (/ -128.0 127.0)) (vec4-ref (shade-unpack-snorm8 b) 0))))
       (if (= got want)
           (incf match)
-          (progn (incf miss) (format t "  fp-signed-tex-lane-n byte ~D: got ~8,'0X, up4 ~8,'0X~%" b got want)))))
+          (progn (incf miss) (format t "  fp-signed-tex-lane-n byte ~D, clamped ~D: got ~8,'0X, want ~8,'0X~%" b clamped got want)))))
   (format t "deflane fp-signed-tex-lane-n: ~D match, ~D differ~%" match miss)
   (when (> miss 0) (error "isel_rsxgrv: fp-signed-tex-lane-n differed on ~D cases" miss)))
 

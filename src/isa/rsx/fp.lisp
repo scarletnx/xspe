@@ -216,12 +216,13 @@
          lo))
 
 (deflane fp-signed-tex-lane-n (x read clamped)
-  "a signed channel that the unit keeps whole (gfx.lisp's TEXEL): READ 6 a field of 16 bits, else of 8; CLAMPED held at 0"
+  "a signed channel that the unit keeps whole (gfx.lisp's TEXEL): READ 6 a field of 16 bits, else of 8; the most
+   negative code lies below -1 unless CLAMPED holds it there"
   (if (= read 6)
       (fp-signed-tex-raw x (fconst :f32 65535.0) (fconst :f32 32767.5) (fconst :f32 65536.0) (fconst :f32 32767.0)
-                         (if (= clamped 1) 0 (fconst :f32 -1.0)))
+                         (if (= clamped 1) (fconst :f32 -1.0) (fconst :f32 -2.0)))
       (fp-signed-tex-raw x (fconst :f32 255.0) (fconst :f32 127.5) (fconst :f32 256.0) (fconst :f32 127.0)
-                         (if (= clamped 1) 0 (fconst :f32 -1.0)))))
+                         (if (= clamped 1) (fconst :f32 -1.0) (fconst :f32 -2.0)))))
 
 (deflane fp-z24-bits (x)
   "RSX 24-bit depth texture unpack: core:f32-round-half-up of clamp(X, 0, 1) * 16777215 to a 24-bit unsigned integer"

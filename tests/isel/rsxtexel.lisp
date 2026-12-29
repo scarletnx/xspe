@@ -51,7 +51,7 @@
       (setf (nth (if half 1 0) alone) (build "a texel left alone"))
       (loop for (name read how control clamped) in '(("a byte" 1 0 0 0) ("5 bits" 2 0 0 0) ("6 bits" 3 0 0 0)
                                                      ("decoded by the view" 4 0 0 0) ("a signed byte" 1 1 #xF0 0)
-                                                     ("a signed byte held at 0" 1 2 #xF0 1) ("a biased byte" 1 3 #xF 0)
+                                                     ("a signed byte held at -1" 1 2 #xF0 1) ("a biased byte" 1 3 #xF 0)
                                                      ("an sRGB byte" 1 4 #xF00 0))
             do (dolist (twice '(nil t))
                  (put (tex half twice t))
