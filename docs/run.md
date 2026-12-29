@@ -1178,7 +1178,8 @@ Game Boy and Neo Geo use 4, and Mega Drive uses 6. Version 2 first included the 
 devices of Game Boy, Game Boy Advance, Mega Drive and Atari 2600 (`tests/run/statesnd.cmake`).
 The DS is at
 version 1: its 2D engines say which kind they are. The PS3 is at
-version 3, the first without the disc's key in it; from version 1 on a flip that waits for the vblank has the RSX's FIFO past it. The guest's
+version 4, the first with the commands that the RSX has read ahead; version 3 was the first without the disc's key
+in it; from version 1 on a flip that waits for the vblank has the RSX's FIFO past it. The guest's
 clock (the timebase, which reads the host's monotonic clock) goes on from the
 one the state recorded, so a state saved before a reboot does not see time go
 back by the host's uptime. The PS3 also checks its HLE function list: guest memory

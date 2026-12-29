@@ -35,8 +35,8 @@
 ;; A processor may wait for a word that a transfer writes, as for a semaphore. It is in main memory: a wait that reads
 ;; the RSX's own takes the bus for each look, and most of what goes there are the constants of fragment programs
 (defmacro rsx-transfer-to (rsx address)
-  "a transfer is about to write at ADDRESS"
-  `(when (< ,address (rsx-local-base ,rsx)) (rsx-read-ahead ,rsx)))
+  "a transfer is about to write at ADDRESS, 0 for nowhere"
+  `(when (and (/= ,address 0) (< ,address (rsx-local-base ,rsx))) (rsx-read-ahead ,rsx)))
 
 ;;; ---- NV0039: memory to memory ----------------------------------------------------------------------
 

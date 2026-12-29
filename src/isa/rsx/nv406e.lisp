@@ -219,6 +219,7 @@
    bit 30 (queued) and bit VALUE (none for VALUE >= 32), as a PS3 shows; the
    queue handler is owed a call for head 0 or 1, the two whose queue
    interrupt the system library answers"
+  (rsx-read-ahead rsx)
   (unless (= (rsx-driver-info rsx) 0)
     (let ((a (+ (rsx-driver-info rsx) rsx-driver-head-flags (* rsx-driver-head-size i))))
       (mem-write 32 a (logior (mem-read 32 a) #x40000000 (if (< value 32) (ash 1 value) 0)))))

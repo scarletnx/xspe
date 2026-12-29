@@ -70,8 +70,17 @@
 (behind "the reference" '(NV406E_SET_REFERENCE 7))
 (behind "a report" '(NV4097_GET_REPORT #x02000000))
 (behind "a word into main memory" '((NV308A_COLOR 0) 7))
+;; the queue's handler gets a call, and the driver's area says so
+(behind "a buffer queued for a flip" '(GCM_DRIVER_QUEUE 0))
 (behind "a word into local memory" '(NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN #xFEED0000) '((NV308A_COLOR 0) 7))
+(behind "a word to where no memory is" '(NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN 0) '((NV308A_COLOR 0) 7))
 (behind "nothing that a processor sees" '(:nop))
+
+;; a method that no command wrote has nothing behind it: PUT is not looked at, wherever the control registers are
+(let ((r (new-rsx)) (looked nil))
+  (setf (rsx-control r) #xFFFFFFF0)
+  (handler-case (rsx-read-ahead r) (error () (setq looked t)))
+  (format t "a method of no command: PUT ~:[not looked at~;LOOKED AT~], ~D words ahead~%" looked (rsa-count (rsx-ahead r))))
 
 ;; the queue is filled again at the second release, from where it was
 (multiple-value-bind (r at) (begin '(NV406E_SEMAPHORE_RELEASE 7))
@@ -216,6 +225,20 @@
     (write-over (+ stop 4) 5)
     (mem-write 32 (+ +io-base+ stop) 0)
     (say-values "once it is written over" r 5)))
+
+;; a call to itself stops it too, and leaves no call open: a call that the PPU writes there is followed
+(multiple-value-bind (r at) (begin '(NV406E_SEMAPHORE_RELEASE 7))
+  (let* ((stop (place (place at (slots 1 5)) '((NV406E_SEMAPHORE_RELEASE 8)))) (after (place stop `((:call ,stop)))))
+    (place +far+ (append (slots 6 10) '((:return))))
+    (set-put (place after (slots 16 5)))
+    (rsx-run r 1)
+    (write-over at 5)
+    (say-values "up to a call to itself" r 5)
+    (place stop `((:call ,+far+)))
+    (rsx-run r 1)
+    (write-over +far+ 10)
+    (write-over after 5)
+    (say-values "through the call written over it" r 15)))
 
 ;; an acquire that was read keeps the value that it had
 (multiple-value-bind (r at) (begin '(NV406E_SEMAPHORE_RELEASE 7))

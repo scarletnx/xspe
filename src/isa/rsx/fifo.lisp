@@ -88,13 +88,13 @@
 (defun rsx-read-ahead (rsx)
   "read the words behind the command that runs, along the way that they lead: through jumps, a call and its return. They
    are read by aligned pieces, one more as long as the queue has a place for each of its words. The reading ends at PUT,
-   and before what the command processor stops at: a jump to itself, which the PPU writes over to let the RSX go on, a
-   word that is no command, an offset with no memory"
+   and before what the command processor stops at: a jump, call or return to itself, which the PPU writes over to let the
+   RSX go on, a word that is no command, an offset with no memory"
   (declare (type rsx rsx))
+  (when (= (rsa-behind (rsx-ahead rsx)) 1)        ; a method that no command wrote: there may be no control registers
+    (return-from rsx-read-ahead nil))
   (let ((a (rsx-ahead rsx)) (put (logand (mem-read 32 (rsx-control rsx)) #xFFFFFFFC)))
     (declare (type rsx-ahead a) (type u32 put))
-    (when (= (rsa-behind a) 1)            ; a method that no command wrote
-      (return-from rsx-read-ahead nil))
     (order-accesses :ll :ls)              ; the words that this PUT lets through are there to see
     (when (= (rsa-count a) 0)
       (setf (rsa-head a) 0 (rsa-methods a) 0 (rsa-get a) (rsa-behind a) (rsa-front a) (rsa-behind a)
@@ -115,18 +115,21 @@
                 (setf (rsa-left a) (- (rsa-left a) 1)
                       (rsa-methods a) (+ (rsa-methods a) 1))
                 (command-case rsx-fifo word
-                  ((old-jump jump) (setq next (ash target 2)))
-                  (call (cond ((= (rsa-return a) 3) (setf (rsa-return a) next) (setq next (ash target 2)))
-                              (t (return))))
-                  (return (cond ((= (rsa-return a) 3) (return))
-                                (t (setq next (rsa-return a)) (setf (rsa-return a) 3))))
+                  ((old-jump jump) (setq next (ash target 2))
+                   (when (= next front) (return)))
+                  (call (when (or (/= (rsa-return a) 3) (= (ash target 2) front)) (return))
+                        (setf (rsa-return a) next)
+                        (setq next (ash target 2)))
+                  (return (when (or (= (rsa-return a) 3) (= (rsa-return a) front)) (return))
+                          (setq next (rsa-return a))
+                          (setf (rsa-return a) 3))
                   (methods (setf (rsa-left a) count))
                   (t (return))))
-            (when (= next front) (return))
             (setf (aref (rsa-word a) (mod (+ (rsa-head a) (rsa-count a)) +rsx-ahead-ring+)) word
                   (rsa-count a) (+ (rsa-count a) 1)
                   (rsa-front a) next)
             (setq piece (or (/= next behind) (= (mod (ash next -2) +rsx-ahead-piece+) 0))))))))
+  (order-accesses :ls)                    ; they were read before what the command writes is there to see
   nil)
 
 (declaim (inline rsx-fifo-word))

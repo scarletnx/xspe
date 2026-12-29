@@ -4,8 +4,11 @@ the front end's semaphore: 485 old, 115 new, idle
 the reference: 485 old, 115 new, idle
 a report: 485 old, 115 new, idle
 a word into main memory: 485 old, 115 new, idle
+a buffer queued for a flip: 485 old, 115 new, idle
 a word into local memory: 0 old, 600 new, idle
+a word to where no memory is: 0 old, 600 new, idle
 nothing that a processor sees: 0 old, 600 new, idle
+a method of no command: PUT not looked at, 0 words ahead
 a release, 100 slots: 100 old, 0 new, limit
 and a second one: 496 old, 104 new, idle
 pixels: 508 words, 496 arguments, as on the console, idle
@@ -23,6 +26,8 @@ PUT after five slots: 5 old, 5 new, idle
 up to a jump to itself: 5 old, 0 new, limit
 at the jump: spin
 once it is written over: 0 old, 5 new, idle
+up to a call to itself: 5 old, 0 new, limit
+through the call written over it: 15 old, 0 new, idle
 the acquire of 9, the label 10: blocked
 the label 9: 5 old, 0 new, idle
 a command of 600 arguments: idle, the last 80000259, 0 words ahead
