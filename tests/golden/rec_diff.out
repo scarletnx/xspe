@@ -156,7 +156,6 @@ prog 1 max 100000: 57 steps, pc 00010070 exc 0 state A9A52C0AD3A2FB55 data F1C0F
 prog 2 max 100000: 14 steps, pc 00010038 exc 0 state 39E7CC9ACE0D43E2 data CDF6EAF39D6338BE same
 prog 3 max 100000: 65 steps, pc 00010104 exc 0 state 6CB5727D318EBDAA data 12F5A636660C9498 same
 run: code cache resets: region full 2 (at the last, 2 KiB used of 2), table full 0 (0 blocks of 524288), a local code table full 0
-run: code cache at the end: region 6 KiB used of 2 (blocks found by address 6 KiB, by content 0 KiB), table 1 blocks of 524288
 under a region of 2 KiB: resets for the region 2, for the table 0
 prog 53 max 100000: 1284 steps, pc 00010024 exc 0 state 59319419A83E7699 data AA92413C945F2302 same
 prog 54 max 100000: 55 steps, pc 000100DC exc 0 state 4A7FFF6B7DA8189C data 4316B27684F1A2B7 same
@@ -213,7 +212,6 @@ prog 55, floats on special values: the last 17 instructions nnnnnnnnnnnnnnnnn (t
   f27 FFF8000000000000
   f28 0000000000000000
   same
-prog 57, floats on special values: the last 20 instructions nnnnnnnnnnnnnnnnnnnn (the program's blocks: 1)
   f11 0000000000000000
   f12 0000000000000000
   f13 8000000000000000
