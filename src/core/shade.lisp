@@ -993,7 +993,7 @@
 ;; gave it bit by bit: the field becomes a code of 8 bits, a blend the nearest code; the code becomes a number, as HOW
 ;; says; an instruction may double it (TWICE); what the program gets is the half nearest to that, in a whole register too.
 ;;   READ  1 fields of 1, 4 and 8 bits and the block codecs, 2 of 5 bits, 3 of 6, 4 decoded by the view: only the half
-;;   HOW   0 as it is, 1 signed, 2 signed and held at 0, 3 biased, 4 sRGB to linear
+;;   HOW   0 as it is, 1 signed, 2 signed and held at -1, 3 biased, 4 sRGB to linear
 (deflane shade-texel-code (x read)
   "unorm X's code of 8 bits, as a float: a field of 5 or 6 bits is repeated until it fills them (n * 8.25 and n * 4.0625, cut)"
   (fround-int :f32 :rdn
@@ -1013,7 +1013,7 @@
   (if (= how 1)
       (shade-texel-signed c)
       (if (= how 2)
-          (fmax2 (shade-texel-signed c) 0)
+          (fmax2 (shade-texel-signed c) (fconst :f32 -1.0))
           (if (= how 3)
               (fmul :f32 :rne (fsub :f32 :rne c (fconst :f32 128.0)) (fconst :f32 0.00787401575))
               (if (= how 4)

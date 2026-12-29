@@ -58,7 +58,7 @@
     (dolist (u samples)
       (let ((got (fp-signed-tex-lane-n (f32-bits (/ (float u 1.0) maxu)) read clamped))
             (s (if (logbitp (1- bits) u) (- u (ash 1 bits)) u)))
-        (unless (= got (f32-bits (max (/ (float s 1.0) posmax) (if (= clamped 1) 0.0 -1.0)))) (incf miss))))
+        (unless (= got (f32-bits (max (/ (float s 1.0) posmax) (if (= clamped 1) -1.0 -2.0)))) (incf miss))))
     (tm-check label miss 0)))
 
 (dotimes (clamped 2)
@@ -127,17 +127,26 @@
 ;; by count alone: all 256 sRGB bytes, and all 256 doubled by the instruction, came back as the half nearest to the exact
 ;; value; here that value in double precision
 (defun tm-nearest (d) (fcvt :f32 :f16 :rne (fcvt :f16 :f64 :rne (f64-bits d))))
-(let ((srgb 0) (twice 0) (held 0) (blend 0))
+(let ((srgb 0) (twice 0) (held 0) (blend 0) (few 0))
   (dotimes (n 256)
     (let* ((x (f32-bits (/ (float n 1.0) 255.0))) (v (/ (float n 1d0) 255d0))
            (l (if (<= v 0.04045d0) (/ v 12.92d0) (expt (/ (+ v 0.055d0) 1.055d0) 2.4d0))))
       (unless (= (shade-texel x 1 4 0) (tm-nearest l)) (incf srgb))
       (unless (= (shade-texel x 1 0 1) (tm-nearest (- (* 2 v) 1d0))) (incf twice))
-      (unless (= (shade-texel x 1 2 0) (if (> n 127) 0 (shade-texel x 1 1 0))) (incf held))
+      (unless (= (shade-texel x 1 2 0) (if (= n 128) (f32-bits -1.0) (shade-texel x 1 1 0))) (incf held))
       ;; a blend of N and N + 1 at a sixteenth is one of the two bytes, the nearer (a tie goes up on the console: the
       ;; host's own rounding of the blend decides it here)
       (dotimes (q 16)
         (unless (or (= n 255) (= q 8) (= (shade-texel (f32-bits (/ (+ (float n 1.0) (/ q 16.0)) 255.0)) 1 0 0)
                                          (tm-nearest (/ (float (if (> q 8) (+ n 1) n) 1d0) 255d0))))
           (incf blend)))))
-  (tm-check "sRGB, doubled, held at 0, blended (all 256)" (list srgb twice held blend) '(0 0 0 0)))
+  ;; a field of 5 or 6 bits is the byte that it fills when it is signed or biased too
+  (dolist (w '((2 5) (3 6)))
+    (dotimes (n (ash 1 (second w)))
+      (let ((byte (logior (ash n (- 8 (second w))) (ash n (- 8 (* 2 (second w)))))))
+        (dolist (how '(1 2 3))
+          (unless (= (shade-texel (f32-bits (/ (float n 1.0) (1- (ash 1 (second w))))) (first w) how 0)
+                     (shade-texel (f32-bits (/ (float byte 1.0) 255.0)) 1 how 0))
+            (incf few))))))
+  (tm-check "sRGB, doubled, held at -1, blended (all 256), 5 and 6 bits signed and biased" (list srgb twice held blend few)
+            '(0 0 0 0 0)))

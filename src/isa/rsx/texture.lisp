@@ -169,7 +169,7 @@
 
 (defun rsx-texel-word (code r g b a clamped)
   "gfx.lisp's TEXEL of a unit whose outputs read the swizzles R G B A of texture format CODE; CLAMPED: a signed channel is
-   held at 0"
+   held at -1"
   (declare (type u32 code) (type u8 r g b a) (type u1 clamped))
   (flet ((read-of (s k)
            (declare (type u8 s) (type u8 k))

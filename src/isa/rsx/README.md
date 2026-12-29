@@ -254,7 +254,8 @@ works in bytes and hands out halves, also to a register that is read whole:
 1. A field of 1, 4, 5 or 6 bits is repeated until it fills 8. A block codec's colours are bytes too, the steps between
    its two ends rounded.
 2. A blend of texels is the nearest byte. A tie goes up.
-3. The byte becomes a number: n / 255; signed, over 127 with -128 below -1; biased, (n - 128) / 127; or sRGB decoded. An
+3. The byte becomes a number: n / 255; signed, over 127 with -128 below -1 (held at -1 when the
+   address word says 3); biased, (n - 128) / 127; or sRGB decoded. An
    instruction may double it and take one off.
 4. The program gets the half nearest to that. So `SEQ` between a texel and the half of k / 255 finds byte k, which a texel
    kept as the nearest float would miss for most k.
@@ -267,8 +268,9 @@ works in bytes and hands out halves, also to a register that is read whole:
 
 `RSX-TEXEL-READ` derives a field's way from the format table (`format.lisp`), the texture's `texel` keeps it a channel, and
 `SHADE-TEXEL` (`src/core/shade.lisp`) is the rule itself: the grv graph has it as a lane, the software sampler calls it.
-`tests/isa/rsx/texmod.lisp` holds it against the console's numbers. Not so yet: a blend of 5- or 6-bit texels, which the
-host blends before they are bytes, may be one byte off; the raw card hosts that take the graph with no key apply none of a
+`tests/isa/rsx/texmod.lisp` holds it against the console's numbers. Not so yet: the unit blends codes and
+the host numbers, so a signed channel blended across 0 and one decoded by the view are off, and a blend of 5- or 6-bit
+texels may be one byte off; the raw card hosts that take the graph with no key apply none of a
 unit's modifiers.
 
 ### A machine's screen from its own rules
