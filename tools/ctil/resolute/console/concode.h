@@ -305,6 +305,18 @@ uint32_t CTIL_N(host_code_last_cell)(void)
 	return (chain.last && t) ? (uint32_t)((struct code_link *)(uintptr_t)chain.last - t) : CODE_FULL;
 }
 
+uint32_t CTIL_N(host_rec_count_chain)(uint32_t len, uint32_t n)
+{
+	CTIL_N(host_rec_count_add)(0, 1u);
+	if (n > len)
+		CTIL_N(host_rec_count_add)(9, 1u);
+	CTIL_N(host_rec_count_add)(1, n);
+	CTIL_N(host_rec_count_add)(2, chain.native);
+	if (chain.probed)
+		CTIL_N(host_rec_count_add)(12, chain.probed);
+	return CTIL_N(host_code_last_cell)();
+}
+
 void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen)
 {
 	chain.pending_cell = cell;

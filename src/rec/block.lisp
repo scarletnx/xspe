@@ -1872,16 +1872,14 @@
   (setq *rec-pend-cell* +code-full+)
   nil)
 
+(declaim (inline rec-count-chain))
 (defun rec-count-chain (len n pc)
   "count a linked run whose first block has LEN instructions, which ran N in all and left the guest at PC: the
    cell it returned from is the next run's to fill (rec-link-after) -> N"
   (declare (type u32 len n) (type u64 pc))
-  (host-rec-count-add +rec-count-entered+ 1)
-  (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
-  (host-rec-count-add +rec-count-ran+ n)
-  (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
-  (host-rec-count-add +rec-count-probed+ (host-code-chain-probed))
-  (rec-link-pend pc)
+  (setq *rec-pend-cell* (host-rec-count-chain len n)
+        *rec-pend-pc* pc
+        *rec-pend-gen* *rec-gen*)
   n)
 
 (defun rec-link-pend (key)

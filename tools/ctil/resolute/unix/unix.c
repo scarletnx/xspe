@@ -6847,6 +6847,38 @@ uint32_t CTIL_N(host_code_last_cell)(void)
 	return code_chain.last ? (uint32_t)((struct code_link *)(uintptr_t)code_chain.last - code_links) : CODE_FULL;
 }
 
+/* combined chain-exit counter update + last-cell query (src/rec/hosts.lisp) */
+uint32_t CTIL_N(host_rec_count_chain)(uint32_t len, uint32_t n)
+{
+#if defined(__xspe_cc__) || defined(CTIL_TLS_BY_CALL)
+	struct CTIL_N(rec_counts) *c = CTIL_N(rec_counts_at);
+	if (!c)
+		c = CTIL_N(rec_counts_at) = CTIL_N(rec_counts_here)();
+#else
+	struct CTIL_N(rec_counts) *c = &CTIL_N(rec_counts_mine);
+	if (__builtin_expect(!c->joined, 0))
+		CTIL_N(rec_counts_join)();
+#endif
+	uint64_t *v = c->n;
+#if UINTPTR_MAX > 0xFFFFFFFFu
+	__atomic_store_n(&v[0], v[0] + 1u, __ATOMIC_RELAXED);
+	__atomic_store_n(&v[1], v[1] + n, __ATOMIC_RELAXED);
+	__atomic_store_n(&v[2], v[2] + code_chain.native, __ATOMIC_RELAXED);
+	if (n > len)
+		__atomic_store_n(&v[9], v[9] + 1u, __ATOMIC_RELAXED);
+	if (code_chain.probed)
+		__atomic_store_n(&v[12], v[12] + code_chain.probed, __ATOMIC_RELAXED);
+#else
+	v[0] += 1u;
+	v[1] += n;
+	v[2] += code_chain.native;
+	if (n > len)
+		v[9] += 1u;
+	v[12] += code_chain.probed;
+#endif
+	return code_chain.last ? (uint32_t)((struct code_link *)(uintptr_t)code_chain.last - code_links) : CODE_FULL;
+}
+
 /* ---- dumping RSX programs (src/sys/ps3/present.lisp): <--dump-programs>/vp-NNNN.txt, fp-NNNN.txt ---- */
 
 static FILE *dump_file;

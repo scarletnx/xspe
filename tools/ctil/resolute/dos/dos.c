@@ -2232,6 +2232,16 @@ uint32_t CTIL_N(host_code_last_cell)(void)
 	return code_chain.last ? (uint32_t)((struct code_link *)(uintptr_t)code_chain.last - code_links) : CODE_FULL;
 }
 
+uint32_t CTIL_N(host_rec_count_chain)(uint32_t len, uint32_t n)
+{
+	CTIL_N(host_rec_count_add)(0, 1u);
+	if (n > len)
+		CTIL_N(host_rec_count_add)(9, 1u);
+	CTIL_N(host_rec_count_add)(1, n);
+	CTIL_N(host_rec_count_add)(2, code_chain.native);
+	return code_chain.last ? (uint32_t)((struct code_link *)(uintptr_t)code_chain.last - code_links) : CODE_FULL;
+}
+
 #ifndef CTIL_HOST_BODY_HOST_CODE_USED
 uint32_t CTIL_N(host_code_used)(void) { return code_used; }
 #endif

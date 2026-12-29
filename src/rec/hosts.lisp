@@ -192,6 +192,17 @@
 (defhost host-rec-count ((k u32)) u64
   (aref *ref-counts* k))
 
+;; combined chain-exit counter update + last-cell query: updates entered (+1), linked (+1 when n > len),
+;; ran (+n), ran-native (+host-code-chain-native), probed (+host-code-chain-probed), returns host-code-last-cell
+(defhost host-rec-count-chain ((len u32) (n u32)) u32
+  (setf (aref *ref-counts* 0) (wrap 64 (+ (aref *ref-counts* 0) 1))
+        (aref *ref-counts* 1) (wrap 64 (+ (aref *ref-counts* 1) n))
+        (aref *ref-counts* 2) (wrap 64 (+ (aref *ref-counts* 2) (host-code-chain-native)))
+        (aref *ref-counts* 12) (wrap 64 (+ (aref *ref-counts* 12) (host-code-chain-probed))))
+  (when (> n len)
+    (setf (aref *ref-counts* 9) (wrap 64 (+ (aref *ref-counts* 9) 1))))
+  (host-code-last-cell))
+
 ;;; ---- links between blocks ----------------------------------------------------------------
 ;;; A guest whose blocks link (define-rec-guest :chain t) gives each block a cell its normal exit
 ;;; jumps through: when the cell names a block, the guest's pc is that block's and the budget left

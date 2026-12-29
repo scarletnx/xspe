@@ -6740,6 +6740,18 @@ uint32_t CTIL_N(host_code_last_cell)(void)
 	return code_chain.last ? (uint32_t)((struct code_link *)(uintptr_t)code_chain.last - code_links) : CODE_FULL;
 }
 
+uint32_t CTIL_N(host_rec_count_chain)(uint32_t len, uint32_t n)
+{
+	CTIL_N(host_rec_count_add)(0, 1u);
+	if (n > len)
+		CTIL_N(host_rec_count_add)(9, 1u);
+	CTIL_N(host_rec_count_add)(1, n);
+	CTIL_N(host_rec_count_add)(2, code_chain.native);
+	if (code_chain.probed)
+		CTIL_N(host_rec_count_add)(12, code_chain.probed);
+	return code_chain.last ? (uint32_t)((struct code_link *)(uintptr_t)code_chain.last - code_links) : CODE_FULL;
+}
+
 /* ---- host threads (src/core/sched/host.lisp) ---- */
 
 #define SCHED_SLOTS 256
