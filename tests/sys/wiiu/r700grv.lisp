@@ -283,7 +283,89 @@
     (setf (r7p-nwords p) 2)
     (chk "refuse-cf-ret" (r700grv-translate p) 0)
     (chk-true "refuse-cf-why" (> (r7p-why p) 0))
-    (chk-true "refuse-cf-op" (>= (r7p-failed-op p) 0)))
+    (chk-true "refuse-cf-op" (>= (r7p-failed-op p) 0))
+
+    ;; 7. TEX_INST_VTX_FETCH inside CF_INST_TEX: GX2 UBO buffer_id #x82 -> R0 (use_const_fields=1)
+    ;;    and GX2 vertex attribute buffer_id #xA3 -> R1; scan-tex-mask must stay 0.
+    (r700grv-reset-prog p 0)
+    (let ((w (r7p-words p)))
+      ;; q0: CF_INST_TEX at q2, count=1 (2 VTX_FETCH entries)
+      (multiple-value-bind (w0 w1) (r700-enc-cf 2 'cf_inst_tex :count 1)
+        (put-qword w 0 w0 w1))
+      ;; q1: EXPORT_DONE POS0 from R0 (EOP=1)
+      (multiple-value-bind (w0 w1) (r700-enc-export 60 1 0 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 1 w0 w1))
+      ;; q2..q3: TEX_INST_VTX_FETCH(0) UBO #x82 -> dst_gpr=0 (R0), use_const_fields=1
+      (setf (aref w 4) (r700-word vtx_word0 :vtx_inst 0 :fetch_type 0 :buffer_id #x82 :src_gpr 0 :src_sel_x 0)
+            (aref w 5) (r700-word vtx_word1_gpr :dst_gpr 0 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                  :use_const_fields 1 :data_format 0)
+            (aref w 6) (r700-word vtx_word2 :offset 0 :endian_swap 0)
+            (aref w 7) 0)
+      ;; q4..q5: TEX_INST_VTX_FETCH(0) vbuf #xA3 -> dst_gpr=1 (R1), FMT_32_32_32_32_FLOAT (35)
+      (setf (aref w 8) (r700-word vtx_word0 :vtx_inst 0 :fetch_type 0 :buffer_id #xA3 :src_gpr 0 :src_sel_x 0)
+            (aref w 9) (r700-word vtx_word1_gpr :dst_gpr 1 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                  :data_format 35 :num_format_all 2 :format_comp_all 0)
+            (aref w 10) (r700-word vtx_word2 :offset 0 :endian_swap 2)
+            (aref w 11) 0)
+      (setf (r7p-nwords p) 12))
+    (chk "vfetch-tex-scan" (r700grv-scan-tex-mask p) 0)
+    (chk "vfetch-tex-translate" (r700grv-translate p) 1)
+    (chk "vfetch-ubo-mask" (r7p-ubo-mask p) (ash 1 2))
+    (chk "vfetch-vbuf-mask" (r7p-vbuf-mask p) (ash 1 3))
+    ;; R0.x must have been overwritten by the UBO fetch (no longer the initial vertex_id add)
+    (chk-true "vfetch-r0-written" (/= (aref r700grv::*r7g-gpr* 0) 0))
+    (let ((nw (compile-to-spv (gfx-code shade-stage vertex))))
+      (chk-true "vfetch-spv-ok" (> nw 20))
+      (chk "vfetch-spv-why" isel::*grvspv-why* 0))
+
+    ;; 8. TEX_INST_GET_TEXTURE_RESINFO(4) + TEX_INST_SET_CUBEMAP_INDEX(14) + TEX_INST_FETCH4(15)
+    (r700grv-reset-prog p 1)
+    (setf (r7p-nps-in p) 1
+          (aref (r7p-ps-cntl p) 0) 0
+          (aref (r7p-tex-dim p) 0) 1 ; 2D on unit 0
+          (aref (r7p-tex-dim p) 1) 1) ; 2D on unit 1
+    (let ((w (r7p-words p)))
+      ;; q0: CF_INST_TEX at q2, count=2 (RESINFO, SET_CUBEMAP_INDEX, FETCH4)
+      (multiple-value-bind (w0 w1) (r700-enc-cf 2 'cf_inst_tex :count 2)
+        (put-qword w 0 w0 w1))
+      ;; q1: EXPORT_DONE PIX0 from R2 (EOP=1)
+      (multiple-value-bind (w0 w1) (r700-enc-export 0 0 2 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 1 w0 w1))
+      ;; q2..q3: TEX_INST_GET_TEXTURE_RESINFO(4) res=1 src=R0.w -> R1 (sel_w=5 -> integer 1)
+      (setf (aref w 4) (r700-word tex_word0 :tex_inst 4 :resource_id 1 :src_gpr 0)
+            (aref w 5) (r700-word tex_word1 :dst_gpr 1 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 3 :dst_sel_w 5)
+            (aref w 6) (r700-word tex_word2 :sampler_id 0 :src_sel_x 0 :src_sel_y 1 :src_sel_z 2 :src_sel_w 4)
+            (aref w 7) 0)
+      ;; q4..q5: TEX_INST_SET_CUBEMAP_INDEX(14) src=R0.z
+      (setf (aref w 8) (r700-word tex_word0 :tex_inst 14 :resource_id 0 :src_gpr 0)
+            (aref w 9) (r700-word tex_word1 :dst_gpr 0 :dst_sel_x 7 :dst_sel_y 7 :dst_sel_z 7 :dst_sel_w 7)
+            (aref w 10) (r700-word tex_word2 :sampler_id 0 :src_sel_x 0 :src_sel_y 1 :src_sel_z 2 :src_sel_w 4)
+            (aref w 11) 0)
+      ;; q6..q7: TEX_INST_FETCH4(15) res=0 src=R0.xy -> R2
+      (setf (aref w 12) (r700-word tex_word0 :tex_inst 15 :resource_id 0 :src_gpr 0)
+            (aref w 13) (r700-word tex_word1 :dst_gpr 2 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                  :coord_type_x 1 :coord_type_y 1)
+            (aref w 14) (r700-word tex_word2 :sampler_id 0 :src_sel_x 0 :src_sel_y 1 :src_sel_z 4 :src_sel_w 5)
+            (aref w 15) 0)
+      (setf (r7p-nwords p) 16))
+    (chk "resinfo-fetch4-scan" (r700grv-scan-tex-mask p) 3)
+    (chk "resinfo-fetch4-translate" (r700grv-translate p) 1)
+    (chk "resinfo-fetch4-tmask" (r7p-tex-mask p) 3)
+    ;; RESINFO dst_sel_w=SEL_1 must write integer 1, not 1.0f (#x3F800000)
+    (chk "resinfo-sel1-int" (core:grv-imm-of (aref r700grv::*r7g-gpr* 7)) 1)
+    ;; FETCH4 permutes OpImageGather (0,1,2,3) -> R700 (2,0,1,3)
+    (chk "fetch4-perm-x" (core:grv-imm-of (aref r700grv::*r7g-gpr* 8)) 2)
+    (chk "fetch4-perm-y" (core:grv-imm-of (aref r700grv::*r7g-gpr* 9)) 0)
+    (chk "fetch4-perm-z" (core:grv-imm-of (aref r700grv::*r7g-gpr* 10)) 1)
+    (chk "fetch4-perm-w" (core:grv-imm-of (aref r700grv::*r7g-gpr* 11)) 3)
+    (let ((nw (compile-to-spv (gfx-code shade-stage fragment))))
+      (chk-true "resinfo-fetch4-spv-ok" (> nw 20))
+      (chk "resinfo-fetch4-spv-why" isel::*grvspv-why* 0))
+
+    ;; FETCH4 on 1D texture must refuse explicitly
+    (setf (aref (r7p-tex-dim p) 0) 0) ; 1D
+    (chk "fetch4-1d-refuse" (r700grv-translate p) 0)
+    (chk "fetch4-1d-why" (r7p-why p) r700grv::+r7g-why-tex-op+))
 
   (format t "wiiu_r700grv: ~D failures~%" *fail*))
 

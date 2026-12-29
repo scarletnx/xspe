@@ -4160,6 +4160,15 @@ effects, rules) and short quotes, never their text as a whole.
   `cpmfile.json` as `mesa-r600-isa` (the file at the tag `mesa-26.3.1` on gitlab.freedesktop.org): the
   r600 driver's ALU, CF and fetch opcode tables by GPU generation, which `tests/isa/r700/mesa.cmake`
   compares with [R700ISA]'s values (src/isa/r700/README.md, "Checked against Mesa").
+- **[DECAF]** decaf-emu contributors. *decaf-emu* (`https://github.com/decaf-emu/decaf-emu`, commit
+  `e6c528a20a41c34e0f9eb91dd3da40f119db2dee`), GPL-3.0-or-later: Latte `SQ_RES_OFFSET` resource table
+  layout, `TEX_INST` opcode table, GX2 uniform/attribute buffer PM4 resource IDs (`0x80..0x8F` UBOs,
+  `0xA0..0xAF` attribute buffers), and VFETCH/TEX semantics.
+- **[CEMU]** Cemu contributors. *Cemu* (`https://github.com/cemu-project/Cemu`, commit
+  `f1e764eabd1c14e367659ba1fae3b03383105ed2`, MPL-2.0): Latte `GPU7_TEX_INST_*` opcodes
+  (`GET_TEXTURE_RESINFO`, `SET_CUBEMAP_INDEX`, `FETCH4` result swizzle order `{2, 0, 1, 3}`),
+  fetch-shader attribute buffer IDs (`0xA0..0xAF`), and VFETCH UBO buffer IDs (`0x80..0x8F`); read as a
+  facts reference only.
 
 ### The GameCube DSP (src/isa/gcdsp)
 
