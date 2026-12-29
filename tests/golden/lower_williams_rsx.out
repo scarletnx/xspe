@@ -1,0 +1,7 @@
+rom rc 0
+frame 1 hash A8101D4E1AA6912B size 304x256
+frame 2 hash A8101D4E1AA6912B size 304x256
+frames 2, sentinel 68, irqs 2, blits 1, wd 1, audio-nz 1
+pixels red FF0000 green 00FF00 blue 0000FF bg 000000
+wms-show: 12 pictures of its demonstration's, the first as it was, 0 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

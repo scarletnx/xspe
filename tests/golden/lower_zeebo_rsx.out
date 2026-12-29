@@ -1,0 +1,7 @@
+zeebo: stop 2 exit 0 frames 1 brew 9
+size 320x240 hash 82B51F8438AA5DA5
+clsid 0100BEEF gpu 01300000 heap 00800000 draws 3 gles 01F00400 sentinel 5A454542
+pixels 0000FF FF0000 00FF00
+unmapped 0
+zeebo-show: 12 pictures of its demonstration's, the first as it was, 1 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

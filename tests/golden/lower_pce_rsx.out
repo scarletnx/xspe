@@ -1,0 +1,7 @@
+pce: stop 1 frames 3 dmas 1 spd 1
+size 256x240 hash 35112B277654C985
+sentinel 42 vbl 2 timer 10
+pixels FF0000 00FF00 0000FF
+unmapped 0
+pce-show: 12 pictures of its demonstration's, the first as it was, 3 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
