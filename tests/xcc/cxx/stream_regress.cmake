@@ -4059,5 +4059,83 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch27 expected exit 42, got ${st}")
         endif()
+
+        # 44. Batch 28: __GXX_WEAK__, nested template substitution mangling (NS...E), __asm("label"),
+        #     function template weak linkage, external globals (extern+constexpr/zero-init), out-of-line
+        #     = default ctor, and friend/member defaulted operator== & operator<=>
+        file(WRITE "${OUT}/cxx_batch28_h.hpp" [=[
+namespace b28ns {
+    template<long A, long B> struct Rat {};
+    namespace sub {
+        template<typename T, typename R> struct Dur { T v; };
+    }
+    int take_durs(sub::Dur<long, Rat<1, 1>> a, sub::Dur<long, Rat<1, 1000>> b);
+    extern const char tag[];
+    extern int zero_g;
+    struct DefCtor {
+        int x = 7;
+        DefCtor();
+    };
+    template<typename T>
+    struct Iter {
+        T *p;
+        friend bool operator==(const Iter &, const Iter &) = default;
+    };
+    struct Key {
+        int a;
+        int b;
+        auto operator<=>(const Key &) const = default;
+    };
+    template<typename T> T add_one(T x);
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch28_tu2.cpp" [=[
+#include "cxx_batch28_h.hpp"
+extern "C" int b28_c_target(int x) { return x + 5; }
+namespace b28ns {
+    int take_durs(sub::Dur<long, Rat<1, 1>> a, sub::Dur<long, Rat<1, 1000>> b) {
+        return (int)(a.v + b.v);
+    }
+    constexpr const char tag[] = "AB";
+    int zero_g{};
+    DefCtor::DefCtor() = default;
+    template<typename T> T add_one(T x) { T s = x; for (int i = 0; i < 1; i++) s += 1; return s; }
+    int force_inst() { return add_one<int>(0); }
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch28.cpp" [=[
+#include "cxx_batch28_h.hpp"
+#if !defined(__GXX_WEAK__) || !__GXX_WEAK__
+#error "__GXX_WEAK__ must be 1"
+#endif
+extern "C++" {
+    int b28_aliased(int x) __asm("b28_c_target");
+}
+int main() {
+    using namespace b28ns;
+    int r = take_durs(sub::Dur<long, Rat<1, 1>>{3}, sub::Dur<long, Rat<1, 1000>>{4}); // 7
+    r += b28_aliased(5); // +10 = 17
+    if (tag[0] == 'A' && tag[1] == 'B' && zero_g == 0) r += 6; // +6 = 23
+    DefCtor dc;
+    r += dc.x; // +7 = 30
+    int arr[2] = {1, 2};
+    Iter<int> i0{&arr[0]}, i1{&arr[0]}, i2{&arr[1]};
+    if ((i0 == i1) && !(i0 == i2)) r += 4; // +4 = 34
+    Key k1{1, 2}, k2{1, 5}, k3{1, 2};
+    if ((k1 < k2) && (k2 > k1) && (k1 == k3) && !(k1 == k2)) r += 5; // +5 = 39
+    r += add_one<int>(2); // +3 = 42
+    return r;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch28_tu2.o"
+                        "${OUT}/cxx_batch28_tu2.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch28.o"
+                        "${OUT}/cxx_batch28.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch28.o" "${OUT}/cxx_batch28_tu2.o"
+                        -o "${OUT}/cxx_batch28" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch28" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch28 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

@@ -238,6 +238,7 @@
                           (xcc::pp xcc::defs-start) at (xcc::pp xcc::defs-len) n)))))
     (emit-predefs "#undef __STDC_VERSION__
 #define __cplusplus 202400L
+#define __GXX_WEAK__ 1
 #define __STDCPP_DEFAULT_NEW_ALIGNMENT__ __BIGGEST_ALIGNMENT__
 #define __STDCPP_THREADS__ 1
 #ifdef __LP64__

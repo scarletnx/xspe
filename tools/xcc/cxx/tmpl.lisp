@@ -4362,7 +4362,8 @@
                             (declare (type (unsigned-byte 32) i g))
                             (setf (aref *en-scope* g) s
                                   (aref *en-access* g) (aref *en-access* f))
-                            (set-eflag g (logior +ef-instance+ +ef-internal+
+                            (set-eflag g (logior +ef-instance+
+                                                 (if (eflag f +ef-internal+) +ef-internal+ 0)
                                                  (if (eflag f +ef-defined+) +ef-defined+ 0)
                                                  (if (or (eflag f +ef-deleted+)
                                                          (and (= (nk decl) +n-function+)

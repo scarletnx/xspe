@@ -1486,8 +1486,19 @@
                  (mng-targ-list (- sp1 1) depth)
                  (return-from mng-entity-name))
                 ((/= ft 0)
-                 (mng-sub-emit ft)
-                 (mng-targ-list (- sp1 1) depth)
+                 ;; Itanium ABI 5.1.5: <unscoped-template-name> (global or direct std::) has no N...E;
+                 ;; nested <template-prefix> (e.g. std::chrono::duration) MUST wrap in N <sub-prefix> <targs> E
+                 (let* ((base (* (min depth 63) 16))
+                        (n (mng-collect-scopes (aref *en-scope* e) base))
+                        (nested (or (> n 1)
+                                    (and (= n 1)
+                                         (not (and (= (sk (aref *mng-chain* base)) +s-namespace+)
+                                                   (mng-is-std-ns-p (aref *s2-entity* (aref *mng-chain* base)))))))))
+                   (declare (type (unsigned-byte 32) base n))
+                   (when nested (mng-byte 78)) ; 'N'
+                   (mng-sub-emit ft)
+                   (mng-targ-list (- sp1 1) depth)
+                   (when nested (mng-byte 69))) ; 'E'
                  (return-from mng-entity-name)))))))
   (let* ((base (* (min depth 63) 16))
          (sc (aref *en-scope* e))
@@ -1760,8 +1771,11 @@
 ;;; ---- top-level mangling entry points ------------------------------------------------------------
 
 (defun mng-function-sym (f &optional (ctor-kind 0))
-  "return the interned xcc symbol for C++ function entity F (unmangled for main or extern \"C\")"
+  "return the interned xcc symbol for C++ function entity F (unmangled for main, extern \"C\", or __asm(\"label\"))"
   (declare (type (unsigned-byte 32) f ctor-kind))
+  (let ((al (entity-asmlabel f)))
+    (declare (type (unsigned-byte 32) al))
+    (when (/= al 0) (return-from mng-function-sym al)))
   (when (or (eflag f +ef-cname+)
             (and (= (aref *en-scope* f) +global2+) (= (esym f) (main-sym))))
     (return-from mng-function-sym (esym f)))
@@ -1854,8 +1868,11 @@
       sym)))
 
 (defun mng-var-sym (v)
-  "return the interned xcc symbol for C++ variable entity V (unmangled at global scope or extern \"C\")"
+  "return the interned xcc symbol for C++ variable entity V (unmangled at global scope, extern \"C\", or __asm(\"label\"))"
   (declare (type (unsigned-byte 32) v))
+  (let ((al (entity-asmlabel v)))
+    (declare (type (unsigned-byte 32) al))
+    (when (/= al 0) (return-from mng-var-sym al)))
   (when (or (eflag v +ef-cname+) (= (aref *en-scope* v) +global2+))
     (return-from mng-var-sym (esym v)))
   (let ((s (xcc::tx xcc::nscr)))

@@ -408,6 +408,33 @@
         (return-from entity-abitag (aref *abitag-sym* i)))))
   0)
 
+(defconstant +asmlab-cap+ 512)
+(defarray *asmlab-ent* +asmlab-cap+)
+(defarray *asmlab-sym* +asmlab-cap+)
+(defvar *nasmlab* 0 "registered entity __asm(\"label\") symbol overrides")
+(declaim (type (unsigned-byte 32) *nasmlab*))
+
+(defun entity-set-asmlabel (e sym)
+  "attach GCC __asm(\"label\") symbol SYM to entity E"
+  (declare (type (unsigned-byte 32) e sym))
+  (when (and (/= e 0) (/= sym 0))
+    (dotimes (i *nasmlab*)
+      (when (= (aref *asmlab-ent* i) e)
+        (setf (aref *asmlab-sym* i) sym)
+        (return-from entity-set-asmlabel)))
+    (when (< *nasmlab* +asmlab-cap+)
+      (setf (aref *asmlab-ent* *nasmlab*) e (aref *asmlab-sym* *nasmlab*) sym)
+      (setq *nasmlab* (+ *nasmlab* 1)))))
+
+(defun entity-asmlabel (e)
+  "return the GCC __asm(\"label\") symbol of entity E, or 0"
+  (declare (type (unsigned-byte 32) e))
+  (when (and (/= e 0) (> *nasmlab* 0))
+    (dotimes (i *nasmlab*)
+      (when (= (aref *asmlab-ent* i) e)
+        (return-from entity-asmlabel (aref *asmlab-sym* i)))))
+  0)
+
 (defconstant +vt-cls-cap+ 4096)
 (defconstant +vt-ht+ 4096)
 (defconstant +vt-fn-cap+ 32768)
@@ -489,7 +516,7 @@
     (dotimes (i +sc2-cap+) (setf (aref *s2-ud-gen* i) 0))
     (setq *ud-gen* 1))
   (setq *scopes-dirty* 1 *nsc2* 0 *n2-used* 0 *nud* 0 *nents* 0 *vis* #xFFFFFFFF
-        *n2-undo-n* 0 *ephem-depth* 0 *ephem-tainted* 0 *ephem-sc0* 0 *nxb* 0 *nconv* 0 *nabitag* 0
+        *n2-undo-n* 0 *ephem-depth* 0 *ephem-tainted* 0 *ephem-sc0* 0 *nxb* 0 *nconv* 0 *nabitag* 0 *nasmlab* 0
         *nvt-cls* 0 *nvt-fn* 0 *nut-par* 0)
   (setq *scope* (new-scope +s-namespace+ 0 0)))
 
