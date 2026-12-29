@@ -34,4 +34,5 @@ less than 1: FF00FFFF, made 0
 +y, 3/4: 00000000, made 0
 +x of one of 16 bits, drawn, 1/4: FFFFFFFF, made 1
 -x, in memory, 3/4: 00000000, made 0
+a texture for which the frame has no room: 5A6B7CFF, made 0
 skipped 0

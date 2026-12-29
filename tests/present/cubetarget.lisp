@@ -18,7 +18,8 @@
 ;; texels' alpha, with gamma. Then a depth texture whose remap has zero for its
 ;; green and one for its blue, and the same with a compare. Last cubes of depths:
 ;; one whose six faces were drawn, and one with a face drawn and the others in
-;; memory (16 bits a depth), both read with a compare. Each line: the pixel, which must be
+;; memory (16 bits a depth), both read with a compare. And a texture of 32 MiB when the frame's
+;; upload space has 24 left. Each line: the pixel, which must be
 ;; that face's or level's colour (the sum of both textures' in the draw with
 ;; two), and how often a texture was made from its targets.
 ;; Lowered with the vulkan resolute (tests/present/gpu.cmake) it runs under
@@ -167,14 +168,17 @@
       ,@(cube #x800000 1 0 0 #xB0 #x10030303) ,@(show 1 33) ,@(show 2 34)
       ,@(clear-depth 64 #x840000 #x4000 #x128)
       ,@(cube #x840000 1 0 0 #xB2 #x10030303) ,@(show 0 35) ,@(show 1 36)
-      (:jump step-36))))
+      ((NV4097_SET_TEXTURE_OFFSET 0) #x2000000 ,(logior 1 8 (ash 2 4) (ash #xA5 8) (ash 1 16)) #x00030303 #x80000000
+                                     #xAAE4 ,(logior (ash 1 16) (ash 1 24)) ,(logior (ash 4096 16) 2048))
+      ((NV4097_SET_TEXTURE_CONTROL3 0) 16384) ,@(show 0 37)
+      (:jump step-37))))
 
 (define-words *stream* (rsx-assemble #x1000 *cube-source*))
 (define-words *fragment-programs* (loop for w in (append (mapcar #'cube-fp-words *directions*) (list (two-fp-words)))
                                         append (append w (loop repeat (- 64 (length w)) collect 0))))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *cube-steps* (let ((labels (rsx-assemble-labels #x1000 *cube-source*)))
-                        (loop for k from 1 to 36
+                        (loop for k from 1 to 37
                               collect (cdr (assoc (format nil "STEP-~D" k) labels :key #'symbol-name :test #'string=)))))
 
 (declaim (type rsx *rsx*))
@@ -215,6 +219,7 @@
       (let ((ea (+ +local+ #x608000 (* 16 i))))
         (mem-write 32 ea #x80800000) (mem-write 32 (+ ea 4) 0) (mem-write 32 (+ ea 8) #x10441044) (mem-write 32 (+ ea 12) 0)))
     (dotimes (i 4096) (mem-write 32 (+ +local+ #x844000 (* 4 i)) #xC000C000))
+    (mem-write 32 (+ +local+ #x2000000 (* 4 4095)) #xFF5A6B7C)
     ;; levels 0 and 3 of a texture, and level 0 of one of floats: 1.0 0.5 0.0 1.0
     (dotimes (i 4096) (mem-write 32 (+ +local+ #x400000 (* 4 i)) #xFFA1B2C3))
     (dotimes (i 512) (mem-write 32 (+ +local+ #x407000 (* 4 i)) #xFFD4E5F6))
@@ -252,6 +257,13 @@
     (cube-step 31 "the same, less than 0") (cube-step 32 "less than 1")
     (cube-step 33 "-x of a cube of depths, 1/4: less than 1/2") (cube-step 34 "+y, 3/4")
     (cube-step 35 "+x of one of 16 bits, drawn, 1/4") (cube-step 36 "-x, in memory, 3/4")
+    (present::present-frame *present*)
+    ;; the reference device has 16 MiB in all
+    (let ((limit (present::pr-upload-limit *present*)) (left (* 24 1024 1024)))
+      (declare (type (unsigned-byte 32) limit left))
+      (when (> limit left)
+        (present::present-upload-chunk-at *present* (- limit left))
+        (cube-step 37 "a texture for which the frame has no room")))
     (host-write-string "skipped ") (host-write-udec (pr-skipped *present*)) (host-newline)
     (host-vkp-dump "present.ppm")
     (present-close)))
