@@ -41,6 +41,7 @@
   (sched-host-set 1)
   (sched-threads-reset)
   (setq *sched-stop* sched-stop-running)
+  (sched-conc-ensure-init)
   ;; a sleep costs a second here, and a turn of the rest is as long
   (setf (ccrt-kernel-wait-ns *sched-conc-table*) 1000000000 (ccrt-handoff-ns *sched-conc-table*) 1000
         (ccrt-handoff-p99-ns *sched-conc-table*) 0 (ccrt-spin-turn-ns *sched-conc-table*) 1000000000

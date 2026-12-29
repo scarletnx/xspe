@@ -430,6 +430,11 @@
 ;;;; holds (LINE-COMMITTED rings), a plain store there or the decrementer (nobody rings: it looks), and what the PPU or
 ;;;; another SPU sends, which only the turn's end can put into the channels (SPT-SENT-PUT rings, and the turn ends).
 
+;; 1: a PPU thread waits for the end of the turn that the SPU is in, to write into its local store (the machine lock's)
+(declaim (type (simple-array (unsigned-byte 8) (16)) *spu-turn-asked*))
+(defparameter *spu-turn-asked* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(define-run-variables *spu-turn-asked*)
+
 ;; is there something for the SPU of thread T1 that waits for its turn's end? (sputhr.lisp defines it again)
 (declaim (notinline spt-due-p))
 (defun spt-due-p (t1)
@@ -439,7 +444,7 @@
 (defun spu-owner-due-p (slot)
   "the end of SLOT's turn has work for its owner, or something for the SPU: no time to stand at a channel"
   (declare (type (unsigned-byte 32) slot))
-  (or (/= (aref *spu-state* slot) spu-running)
+  (or (/= (aref *spu-state* slot) spu-running) (/= (aref *spu-turn-asked* slot) 0)
       (/= (isa.spu:spu-out-intr-mbox-count (spu-cpu slot)) 0)
       (and (= (aref *spu-owner* slot) spu-owner-thread) (spt-due-p (aref *spu-tag* slot)))))
 
@@ -462,7 +467,8 @@
            (over (sched-linger-until (slot spent) (spu-wait-over-p cpu) (spu-owner-due-p slot))))
       (declare (type (unsigned-byte 64) from spent))
       (when (> spent 0) (setf (aref *spu-lingers* slot) (wrap 64 (+ (aref *spu-lingers* slot) 1))))
-      (cond (over (setf (aref *spu-linger-ends* slot) (wrap 64 (+ (aref *spu-linger-ends* slot) 1)))
+      (cond (over (spu-far-told slot) ; code that came with what ended the wait
+                  (setf (aref *spu-linger-ends* slot) (wrap 64 (+ (aref *spu-linger-ends* slot) 1)))
                   (sched-linger-observe slot spent 0)
                   t)
             (t (setf (aref *spu-wait-from* slot) from)

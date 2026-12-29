@@ -384,6 +384,9 @@
 (defun spt-turn-done (slot t1)
   "the SPU in SLOT of thread T1 ended a turn, and maybe the thread"
   (declare (type (unsigned-byte 32) slot t1))
+  (unless (= (aref *spu-turn-asked* slot) 0)
+    (setf (aref *spu-turn-asked* slot) 0)
+    (hle-retry-wake (spt-id t1)))
   (when (= (aref *spt-begun* t1) 0)
     (let ((cpu (spu-cpu slot)))
       (when (or (sched-host-mode-p) (/= (aref *spt-state* t1) spt-running) (/= (aref *spu-state* slot) spu-running)
@@ -1184,7 +1187,9 @@
           ;; the host mode: a store under a turn of the SPU's own host thread would change code that thread
           ;; runs; the call is made again once the turn is over, as what the PPU sends a thread waits for it
           (if (= (aref *unit-running* slot) 1)
-              (hle-retry cpu id)
+              (progn (setf (aref *spu-turn-asked* slot) 1)
+                     (sched-unit-ring slot)
+                     (hle-retry cpu id))
               (progn (isa.spu:spu-ls-store (spu-cpu slot) lsa type value)
                      (spu-ls-changed slot lsa type)
                      cell_ok)))
