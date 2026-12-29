@@ -38,6 +38,14 @@ by a choice of two: :same
 by one that is none: :same
 a bit set above a number that never reaches it: :same
 two halves with no bit in common: :same
+and, two that are always below zero: :same
+or: :same
+exclusive or, which is not below it: :same
+the lowest bit of that: :same
+the lowest bit of what both have: :same
+what both have, below a number without a sign: :same
+what both have, divided by a number: (:sign "udiv")
+one of them below zero at times, by one that always is: :same
 24 bits turned over in a number below zero: :same
 bit 24 set in a number below zero: :same
 bit 24 of a number down to -1: :same

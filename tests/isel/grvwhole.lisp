@@ -183,6 +183,16 @@
 (wcase "two halves with no bit in common" ((a 0 255) (b 0 255)) (grv "or" a (grv "shl" b (wc 8))))
 ;; the number fits, a sum on the way to it would not: each step has to stay within the limit
 (defmacro wbelow (a) `(grv "or" (grv "and" ,a (wc 1023)) (wc -1024)))
+;; two numbers that are always below zero: what both have is below zero too, and what reads the number has to know it
+(defmacro wbelows (a b form) `(let ((p (wbelow ,a)) (q (grv "or" (grv "and" ,b (wc 1023)) (wc -1024)))) ,form))
+(wcase "and, two that are always below zero" ((a 0 1023) (b 0 1023)) (wbelows a b (grv "and" p q)))
+(wcase "or" ((a 0 1023) (b 0 1023)) (wbelows a b (grv "or" p q)))
+(wcase "exclusive or, which is not below it" ((a 0 1023) (b 0 1023)) (wbelows a b (grv "xor" p q)))
+(wcase "the lowest bit of that" ((a 0 1023) (b 0 1023)) (wbelows a b (grv "and" (grv "xor" p q) (wc 1))))
+(wcase "the lowest bit of what both have" ((a 0 1023) (b 0 1023)) (wbelows a b (grv "and" (grv "and" p q) (wc 1))))
+(wcase "what both have, below a number without a sign" ((a 0 1023) (b 0 1023)) (wbelows a b (grv "ult" (grv "and" p q) (wc 5))))
+(wcase "what both have, divided by a number" ((a 0 1023) (b 0 1023) (c 1 7)) (wbelows a b (grv "udiv" (grv "and" p q) c)))
+(wcase "one of them below zero at times, by one that always is" ((a -1024 1023) (b 0 1023)) (wbelows a b (grv "and" a q)))
 (wcase "24 bits turned over in a number below zero" ((a 0 1023)) (grv "xor" (wbelow a) (wc #xFFFFFF)))
 (wcase "bit 24 set in a number below zero" ((a 0 1023)) (grv "or" (wbelow a) (wc #x1000000)))
 (wcase "bit 24 of a number down to -1" ((a -1 1023)) (grv "and" a (wc #x1000000)))
