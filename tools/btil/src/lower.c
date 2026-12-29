@@ -15459,6 +15459,13 @@ static void lower_roots(void)
 	gvar *g;
 	sdef *d;
 	gc_mark(addr_entries);
+	/* lists made while lowering, held by nothing else: a macro of the next function may bring a collection, and a
+	 * keyword that KW_TABLE lost would get a second number, unequal to its first */
+	gc_mark(kw_table);
+	gc_mark(all_memo_arrs);
+	gc_mark(indep_memos);
+	gc_mark(indep_reds);
+	gc_mark(indep_greds);
 	for (s = specs; s; s = s->next) {
 		gc_mark(s->sym);
 		gc_mark(s->fn);
