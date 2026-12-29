@@ -81,6 +81,8 @@
            (declaim (type u64 ,*met*))
            (defparameter ,*met* 0 "the primitives left to the processor because they meet what they read")
            (defparameter ,*said* 0 "1: why a primitive was left to the processor was said")
+           ;; the pipelines are this run's handles (as DEFINE-PIXEL-PICTURE's): no state has them
+           (core:define-run-variables ,*nodes* ,*words* ,*kinds* ,*keys* ,*pipes* ,*rows* ,*made* ,*met* ,*said*)
            (defun ,make (steps)
              "the pipeline of the STEPS instructions in the words' array -> its handle, or 0 (said)"
              (declare (type u32 steps))

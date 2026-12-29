@@ -8,6 +8,9 @@
 
 (in-package :isa.psxgpu)
 (macrolet ((px-card () `(present:define-pixel-draws (px-card ,@(first *px-draws*)) ,@(rest *px-draws*)))) (px-card))
+;; no save state has its pipelines: they are handles of one run (as present_picrows' check of DEFINE-PIXEL-PICTURE)
+(dolist (v '(*px-card-nodes* *px-card-words* *px-card-kinds* *px-card-keys* *px-card-pipes* *px-card-rows* *px-card-made* *px-card-met* *px-card-said*))
+  (unless (and (boundp v) (member v core:*ctil-state-run*)) (error "ps1draws: ~S would be in a save state" v)))
 
 (declaim (type u32 *drawn-command* *drawn* *left* *nothing*))
 (defparameter *drawn-command* 0)
