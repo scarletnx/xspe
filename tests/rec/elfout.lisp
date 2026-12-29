@@ -30,6 +30,9 @@
   ;; aot_ptr: mov rax, imm64 (aot_value); ret
   (bytes #x48 #xB8 0 0 0 0 0 0 0 0 #xC3)
   (dotimes (i 8) (elf-data-byte (ldb (byte 8 (* 8 i)) #x1122334455667788)))
+  ;; 4-byte .tdata (non-multiple of 64) + 64-aligned .tbss with bias=4 preserving 16-byte alignment at offset 16
+  (dotimes (i 4) (mem-write 8 (+ +names+ #x1000 i) (ldb (byte 8 (* 8 i)) #x12345678)))
+  (elf-set-tls (+ +names+ #x1000) 4 64 32 64)
   (let ((host (sym "host_add" +elf-undef+ 0 0 +elf-func+ 1))
         (value (progn
                  (sym "aot_answer" +elf-text+ 0 6 +elf-func+ 1)
@@ -38,6 +41,8 @@
                  (sym "aot_ptr" +elf-text+ 64 11 +elf-func+ 1)
                  (sym "aot_value" +elf-data+ 0 8 +elf-object+ 1))))
     (sym "aot_zero" +elf-bss+ (elf-bss 64 16) 64 +elf-object+ 1)
+    (sym "aot_tdata_val" +elf-tdata+ 0 4 +elf-tls+ 1)
+    (sym "aot_tbss_aligned" +elf-tbss+ 16 16 +elf-tls+ 1)
     (elf-reloc +elf-text+ 47 host +r-x86-64-plt32+ (ldb (byte 64 0) -4))
     (elf-reloc +elf-text+ 66 value +r-x86-64-64+ 0))
   (lib::host-write-bytes +out+ (elf-write +out+ #x100000))

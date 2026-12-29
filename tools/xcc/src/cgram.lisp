@@ -81,18 +81,22 @@
          (is-at (+ i 2) ":"))))
 
 (defun asm-cpuid-reg (tok out-p)
-  "parse a GCC cpuid constraint token TOK (OUT-P 1 for output, 0 for input) -> 0..3 (a..d), or #xFFFFFFFF"
+  "parse a GCC cpuid constraint token TOK (OUT-P 1 for output, 0 for input) -> 0..3 (a..d),
+   4..7 for read-write (+a..+d) when OUT-P=1, or #xFFFFFFFF"
   (declare (type (unsigned-byte 32) tok out-p))
-  (let* ((g (+ (ps tb0) tok)) (len (tk len g)) (p 1) (reg #xFFFFFFFF))
-    (declare (type (unsigned-byte 32) g len p reg))
+  (let* ((g (+ (ps tb0) tok)) (len (tk len g)) (p 1) (rw 0) (reg #xFFFFFFFF))
+    (declare (type (unsigned-byte 32) g len p rw reg))
     (when (or (< len 3) (/= (tb g 0) 34) (/= (tb g (- len 1)) 34)) (return-from asm-cpuid-reg #xFFFFFFFF))
     (when (= out-p 1)
-      (unless (or (= (tb g p) 61) (= (tb g p) 43)) (return-from asm-cpuid-reg #xFFFFFFFF))
+      (cond ((= (tb g p) 61) nil)
+            ((= (tb g p) 43) (setq rw 4))
+            (t (return-from asm-cpuid-reg #xFFFFFFFF)))
       (setq p (+ p 1))
       (when (and (< p (- len 1)) (= (tb g p) 38)) (setq p (+ p 1))))
     (when (= (+ p 1) (- len 1))
       (case (tb g p)
-        (97 (setq reg 0)) (98 (setq reg 1)) (99 (setq reg 2)) (100 (setq reg 3))))
+        (97 (setq reg (+ rw 0))) (98 (setq reg (+ rw 1)))
+        (99 (setq reg (+ rw 2))) (100 (setq reg (+ rw 3)))))
     reg))
 
 (defvar *vla-expr* 0 "non-constant array bound expression of the current declarator")
@@ -519,12 +523,21 @@
 (defact a-cpuid-out-con (setq cp-reg (asm-cpuid-reg (ps i) 1)) (cg-advance))
 (defact a-cpuid-in-con (setq cp-reg (asm-cpuid-reg (ps i) 0)) (cg-advance))
 (defact a-cpuid-out
+  (when (= (ca kind *v*) +ca-id+)
+    (setf (sy addr-taken (ca iv *v*)) 1
+          (sy assigned (ca iv *v*)) 1))
   (case cp-reg
-    (0 (setq cp-a *v*)) (1 (setq cp-b *v*)) (2 (setq cp-c *v*)) (3 (setq cp-d *v*))
+    (0 (setq cp-a *v*))
+    (1 (setq cp-b *v*))
+    (2 (setq cp-c *v*))
+    (3 (setq cp-d *v*))
+    (4 (if (= cp-leaf 0) (setq cp-a *v* cp-leaf *v*) (setq cp-ok 0)))
+    (6 (if (= cp-sub 0) (setq cp-c *v* cp-sub *v*) (setq cp-ok 0)))
     (t (setq cp-ok 0))))
 (defact a-cpuid-in
   (case cp-reg
-    (0 (setq cp-leaf *v*)) (2 (setq cp-sub *v*))
+    (0 (if (= cp-leaf 0) (setq cp-leaf *v*) (setq cp-ok 0)))
+    (2 (if (= cp-sub 0) (setq cp-sub *v*) (setq cp-ok 0)))
     (t (setq cp-ok 0))))
 (defact a-cpuid
   (setq n (node +ca-asm+ t0))

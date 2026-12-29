@@ -2854,25 +2854,35 @@
                              (rec-store-gpr g :ri)))
 
 (defmacro define-x86-aot-thunk-fp ()
-  "derive REC-AOT-THUNK-FP-ARG from DEFABI :args :float (no-op on IA-32)"
+  "derive REC-AOT-THUNK-FP-ARG and REC-AOT-THUNK-FP-ARG-OFF from DEFABI :args :float (no-op on IA-32)"
   (let* ((a (host-abi))
          (fregs (mapcar #'abi-float-reg-number (abi-args a :float))))
     (if (null fregs)
-        '(defun rec-aot-thunk-fp-arg (double v g)
-           (declare (type u8 double v) (type u16 g) (ignore double v g))
-           nil)
-        `(defun rec-aot-thunk-fp-arg (double v g)
-           "store incoming host FP arg V (float DOUBLE=0, double DOUBLE=1) into guest register G (DEFABI)"
-           (declare (type u8 double v) (type u16 g))
-           (let ((hw (case v
-                       ,@(loop for r in (butlast fregs) for i from 0 collect `(,i ,r))
-                       (t ,(car (last fregs))))))
-             (declare (type u8 hw))
-             (if (= double 1)
-                 (rec-x86-ctx (rec-form movq.xmm/m64.xmm) hw (rec-gpr-off g))
-                 (progn (rec-x86 (rec-form movd.r/m32.xmm) hw +x86-ret0+ 0 0)
-                        (rec-store-gpr g +x86-ret0+))))
-           nil))))
+        '(progn
+           (defun rec-aot-thunk-fp-arg (double v g)
+             (declare (type u8 double v) (type u16 g) (ignore double v g))
+             nil)
+           (defun rec-aot-thunk-fp-arg-off (double v off)
+             (declare (type u8 double v) (type u32 off) (ignore double v off))
+             nil))
+        `(progn
+           (defun rec-aot-thunk-fp-arg-off (double v off)
+             "store incoming host FP arg V (float DOUBLE=0, double DOUBLE=1) into [ctx + OFF], zero-extending float to 64 bits (DEFABI)"
+             (declare (type u8 double v) (type u32 off))
+             (let ((hw (case v
+                         ,@(loop for r in (butlast fregs) for i from 0 collect `(,i ,r))
+                         (t ,(car (last fregs))))))
+               (declare (type u8 hw))
+               (if (= double 1)
+                   (rec-x86-ctx (rec-form movq.xmm/m64.xmm) hw off)
+                   (progn (rec-x86 (rec-form movd.r/m32.xmm) hw +x86-ret0+ 0 0)
+                          (rec-x86-ctx (rec-glue :store 64) +x86-ret0+ off))))
+             nil)
+           (defun rec-aot-thunk-fp-arg (double v g)
+             "store incoming host FP arg V (float DOUBLE=0, double DOUBLE=1) into guest register G (DEFABI)"
+             (declare (type u8 double v) (type u16 g))
+             (rec-aot-thunk-fp-arg-off double v (rec-gpr-off g))
+             nil)))))
 (define-x86-aot-thunk-fp)
 
 (defun rec-aot-direct-thunk-supported-p ()

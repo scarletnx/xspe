@@ -4523,5 +4523,89 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch36 expected exit 42, got ${st}")
         endif()
+
+        # 52. Batch 36b: PR #6061 review regressions — ELF .tbss alignment bias with non-64-byte .tdata,
+        #     standalone non-VLA C cpuid (=a/=b/=c/=d addr-taken and +a/+c read-write constraints),
+        #     g>=8 float thunk arg 64-bit zero-extension, and unreferenced zero-init C++ thread_local export
+        file(WRITE "${OUT}/cxx_batch36b_c.c" [=[
+_Thread_local int b36b_tinit = 7;
+/* No explicit initializer -> placed in .tbss after 4-byte .tdata; tests tbss-bias alignment preservation */
+_Thread_local double b36b_tdbl;
+_Alignas(16) _Thread_local int b36b_tarr[4];
+
+/* Standalone non-VLA function (hascu == 0): outputs are register-allocation candidates unless marked addr-taken */
+int b36b_cpuid_nonvla(void) {
+    unsigned int a0 = 0xDEADBEEFu, b0 = 0xDEADBEEFu, c0 = 0xDEADBEEFu, d0 = 0xDEADBEEFu;
+    __asm__("cpuid" : "=a"(a0), "=b"(b0), "=c"(c0), "=d"(d0) : "a"(0), "c"(0));
+    if (a0 == 0 || a0 == 0xDEADBEEFu || b0 == 0) return 1;
+
+    /* Read-write +a / +c constraints must pass leaf/subleaf in and write outputs back */
+    unsigned int ra0 = 0, rb0 = 0, rc0 = 0, rd0 = 0;
+    __asm__("cpuid" : "+a"(ra0), "=b"(rb0), "+c"(rc0), "=d"(rd0));
+    if (ra0 != a0 || rb0 != b0 || rc0 != c0 || rd0 != d0) return 2;
+
+    unsigned int ra1 = 1, rb1 = 0, rc1 = 0, rd1 = 0;
+    __asm__("cpuid" : "+a"(ra1), "=b"(rb1), "+c"(rc1), "=d"(rd1));
+    if (ra1 == 0 || ra1 == ra0) return 3;
+    return 0;
+}
+
+int b36b_tls_check(void) {
+    if (b36b_tinit != 7) return 10;
+    if (((unsigned long)&b36b_tarr % 16) != 0) return 11;
+    if (((unsigned long)&b36b_tdbl % 8) != 0) return 12;
+    if (b36b_tarr[0] != 0 || b36b_tarr[3] != 0 || b36b_tdbl != 0.0) return 13;
+    b36b_tarr[2] = 19;
+    b36b_tdbl = 1.5;
+    return (b36b_tarr[2] == 19 && b36b_tdbl == 1.5) ? 0 : 14;
+}
+
+int b36b_late_float(int i0, int i1, int i2, int i3, int i4, int i5, int i6, int i7, int i8, float f9, double d10) {
+    union { float f; unsigned int u; } fu;
+    fu.f = f9;
+    if (fu.u != 0x40200000u) return -1;
+    return i0 + i1 + i2 + i3 + i4 + i5 + i6 + i7 + i8 + (int)(f9 * 2.0f) + (int)d10;
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch36b_tu2.cpp" [=[
+// Unreferenced zero-init external thread_local global in TU2 must still be placed & exported for TU1
+thread_local int g_b36b_unref_tls;
+]=])
+        file(WRITE "${OUT}/cxx_batch36b_tu1.cpp" [=[
+extern "C" {
+    int b36b_cpuid_nonvla(void);
+    int b36b_tls_check(void);
+    int b36b_late_float(int, int, int, int, int, int, int, int, int, float, double);
+    extern thread_local int b36b_tinit;
+    extern thread_local int b36b_tarr[4];
+}
+extern thread_local int g_b36b_unref_tls;
+
+int main() {
+    int r = b36b_cpuid_nonvla();
+    if (r != 0) return r;
+    r = b36b_tls_check();
+    if (r != 0) return r;
+    if (((unsigned long)&b36b_tarr % 16) != 0) return 15;
+    if (b36b_tinit != 7 || b36b_tarr[2] != 19) return 16;
+    if (g_b36b_unref_tls != 0) return 17;
+    g_b36b_unref_tls = 23;
+    int lf = b36b_late_float(1, 1, 1, 1, 1, 1, 1, 1, 1, 2.5f, 5.0); // 9 + 5 + 5 = 19
+    if (lf != 19) return 18;
+    return g_b36b_unref_tls + lf; // 23 + 19 = 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" --tu-obj -c -o "${OUT}/cxx_batch36b_c.o"
+                        "${OUT}/cxx_batch36b_c.c" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch36b_tu2.o"
+                        "${OUT}/cxx_batch36b_tu2.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch36b_tu1.o"
+                        "${OUT}/cxx_batch36b_tu1.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch36b_tu1.o" "${OUT}/cxx_batch36b_tu2.o"
+                        "${OUT}/cxx_batch36b_c.o" -o "${OUT}/cxx_batch36b" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch36b" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch36b expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

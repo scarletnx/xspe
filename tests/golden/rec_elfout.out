@@ -3,3 +3,4 @@ aot_call 42
 aot_ptr is &aot_value: 1
 aot_value 1122334455667788
 aot_zero 0
+aot_tls 12345678 align16 1 tbss_zero 0

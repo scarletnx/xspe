@@ -2737,6 +2737,8 @@
      (defun rec-aot-hcall-store-pair-ret () nil)
      (defun rec-aot-thunk-fp-arg (double v g)
        (declare (type u8 double v) (type u16 g) (ignore double v g)) nil)
+     (defun rec-aot-thunk-fp-arg-off (double v off)
+       (declare (type u8 double v) (type u32 off) (ignore double v off)) nil)
      (defun rec-aot-direct-thunk-supported-p () nil)
      (defun rec-aot-direct-enter (total-bytes sp-off)
        (declare (type u32 total-bytes sp-off) (ignore total-bytes sp-off)) nil)

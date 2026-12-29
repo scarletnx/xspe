@@ -2184,15 +2184,21 @@
                                   (if (= c (aot-ch #\q)) 1 0))))))
   nil)
 
+(defun aot-hcall-use-va-p (sig nsig indirect)
+  "true when host-call marshaling reads guest arguments G >= 8 from [state.r[9] + 8*(G-8)]"
+  (declare (type u64 sig) (type u32 nsig) (type u8 indirect))
+  (let* ((r0 (mem-read 8 sig))
+         (r-uses-r8 (or (> (aot-sig-agg r0) 0) (> (aot-sig-deref-bytes r0) 0))))
+    (declare (type u8 r0))
+    (or (= indirect 1) (> nsig 14) (and (> nsig 10) r-uses-r8))))
+
 (defun aot-emit-host-marshal (sig nsig indirect target-sym)
   "Marshal arguments from guest state per SIG (NSIG bytes) under Win64 or SysV, invoke TARGET-SYM (INDIRECT=0)
    or host function pointer in r11 (INDIRECT=1), and store the return value in guest r0 (or [r8] for small structs)."
   (declare (type u64 sig) (type u32 nsig target-sym) (type u8 indirect))
-  (let* ((r0 (mem-read 8 sig))
-         (r-uses-r8 (or (> (aot-sig-agg r0) 0) (> (aot-sig-deref-bytes r0) 0)))
-         (ni 0) (nf 0) (a 2) (mask 0) (count 0)
-         (use-va (if (or (= indirect 1) (> nsig 14) (and (> nsig 10) r-uses-r8)) 1 0)))
-    (declare (type u8 r0 ni nf use-va) (type u32 a mask count))
+  (let ((ni 0) (nf 0) (a 2) (mask 0) (count 0)
+        (use-va (if (aot-hcall-use-va-p sig nsig indirect) 1 0)))
+    (declare (type u8 ni nf use-va) (type u32 a mask count))
     (aot-with-saved-ctx
       (if (and (aot-win64-active-p) (/= (mem-read 8 (+ sig 1)) (aot-ch #\;)))
           (progn
@@ -2367,6 +2373,11 @@
         (return-from rec-aot-hcall nil))
       (when (= (mem-read 8 sig) (aot-ch #\T))
         ;; external ELF thread_local variable address load (STT_TLS Initial-Exec)
+        (when (/= *aot-format* 0)
+          (aot-refuse-start) (host-write-string "external thread_local hcall at ")
+          (host-write-hex pc 8) (host-write-string " is only supported in ELF object output")
+          (host-newline)
+          (return-from rec-aot-hcall nil))
         (if (= *rec-aot-frame* 1) (aot-frame-store) (rec-flush-dirty))
         (let ((tsym (aot-host-symbol k)))
           (declare (type u32 tsym))
@@ -2406,6 +2417,17 @@
               (host-write-string ": floating-point host calls are not supported on 32-bit hosts")
               (host-newline)
               (return-from rec-aot-hcall nil)))))
+      (when (and (not (aot-host-is :x86-64)) (aot-hcall-use-va-p sig nsig 0))
+        (let* ((name (aot-image-at (aot-word e))) (nlen (aot-strlen name)))
+          (declare (type u64 name) (type u32 nlen))
+          (aot-refuse-start) (host-write-string "hcall ")
+          (dotimes (m nlen) (host-write-char (mem-read 8 (+ name m))))
+          (host-write-string " (")
+          (dotimes (m nsig) (host-write-char (mem-read 8 (+ sig m))))
+          (host-write-string ") at ") (host-write-hex pc 8)
+          (host-write-string ": VA-slot host call arguments (g >= 8) are not supported on this host")
+          (host-newline)
+          (return-from rec-aot-hcall nil)))
       (when (not (aot-has-stack-args-p))
         (let ((cni 0) (cnf 0) (over 0) (j 2))
           (declare (type u8 cni cnf over) (type u32 j))
@@ -2808,7 +2830,7 @@
                         (setq nagg (+ nagg 1)))
                        ((> db 0)
                         (setq ni (+ ni 1) nagg (+ nagg 1)))
-                       ((and (= c (aot-ch #\.)) (= a (- nsig 1)) (<= g 8))
+                       ((and (= c (aot-ch #\.)) (= a (- nsig 1)) (<= g 8) (= nf 0))
                         nil)
                        (t (return-from aot-direct-thunk-try 0)))))
       (when (> nagg 12)
@@ -2867,7 +2889,7 @@
                                 (if (< cf max-f)
                                     (if (< g 8)
                                         (rec-aot-thunk-fp-arg 1 cf g)
-                                        (rec-aot-part 0 1 8 cf (rec-reg :context) dst-off))
+                                        (rec-aot-thunk-fp-arg-off 1 cf dst-off))
                                     (progn
                                       (rec-aot-direct-load-stack-to-ctx dst-off sidx sp-off)
                                       (setq sidx (+ sidx 1))))
@@ -2876,7 +2898,7 @@
                                 (if (< cf max-f)
                                     (if (< g 8)
                                         (rec-aot-thunk-fp-arg 0 cf g)
-                                        (rec-aot-part 0 1 4 cf (rec-reg :context) dst-off))
+                                        (rec-aot-thunk-fp-arg-off 0 cf dst-off))
                                     (progn
                                       (rec-aot-direct-load-stack-to-ctx dst-off sidx sp-off)
                                       (setq sidx (+ sidx 1))))
@@ -2920,7 +2942,9 @@
                                       (rec-aot-direct-lea-ctx-to-off dst-off off))
                                   (setq ca (+ ca 1))))
                                ((= c (aot-ch #\.))
-                                ;; Exported variadic C function: spill remaining host int arg regs + 4 stack slots into r9 area
+                                ;; Exported variadic C function (integer/pointer varargs only — no SysV XMM save area;
+                                ;; spills remaining SysV int arg regs + 4 caller stack slots (32B) into the r9 va area;
+                                ;; full SysV va_list save area tracked in #6062).
                                 (let ((vk 0))
                                   (declare (type u32 vk))
                                   (loop while (and (< ci max-i) (< vk 16))
@@ -2976,6 +3000,12 @@
   (let ((dsym (aot-direct-thunk-try pc name nlen sig nsig bind)))
     (declare (type u32 dsym))
     (when (/= dsym 0) (return-from aot-thunk dsym)))
+  (when (and (> nsig 2) (= (mem-read 8 (+ sig (- nsig 1))) (aot-ch #\.)))
+    (aot-refuse-start) (host-write-string "no thunk for ")
+    (dotimes (j nlen) (run:host-write-char (mem-read 8 (+ name j))))
+    (host-write-string ": variadic C thunks require a direct host-ABI thunk with <= 8 non-FP named arguments")
+    (host-newline)
+    (return-from aot-thunk 0))
   (when (and (aot-host-is :ppc) (= (aot-elf-flags) 0))
     (aot-refuse-start) (host-write-string "no thunk for ")
     (dotimes (j nlen) (run:host-write-char (mem-read 8 (+ name j))))
@@ -3126,9 +3156,31 @@
   "the image's words and zeroed bytes, in whole pages"
   (wrap 32 (* 4096 (ceiling (+ (* 8 *aot-words*) *aot-bss*) 4096))))
 
-(defun aot-data-symbols (home &optional (image 0))
-  "each object the symbol table names (flags bit 0 clear) as a symbol of .bss (or .data/.bss in --tu-obj mode)"
-  (declare (type u32 home image))
+(defun aot-has-tls-sym-p ()
+  "1 when the symbol table contains any TLS object symbol (flags bit 0 clear, bit 4 set), else 0"
+  (let ((at +aot-syms+))
+    (declare (type u64 at))
+    (dotimes (k *aot-nsyms*)
+      (let ((fl (aot-word (+ at 8))))
+        (declare (type u64 fl))
+        (when (and (= (logand fl 1) 0) (/= (logand fl 16) 0))
+          (return-from aot-has-tls-sym-p 1)))
+      (setq at (aot-sym-next at))))
+  0)
+
+(defun aot-tls-format-refuse-p (tu has-tls-sym)
+  "refuse --tu-obj TLS when outputting non-ELF formats (COFF/Mach-O do not remap +elf-tdata+/+elf-tbss+) -> 1 if refused"
+  (declare (type u8 tu has-tls-sym))
+  (when (and (/= tu 0) (/= *aot-format* 0) (or (> *aot-tls-size* 0) (/= has-tls-sym 0)))
+    (aot-refuse-start)
+    (host-write-string "thread-local objects in --tu-obj mode are only supported for ELF output")
+    (host-newline)
+    (return-from aot-tls-format-refuse-p 1))
+  0)
+
+(defun aot-data-symbols (home &optional (image 0) (tbss-bias 0) (tbss-len 0))
+  "each object the symbol table names (flags bit 0 clear) as a symbol of .bss (or .data/.bss/.tdata/.tbss in --tu-obj mode)"
+  (declare (type u32 home image tbss-bias tbss-len))
   (let ((at +aot-syms+) (data-base (+ *aot-base* (* 8 *aot-ncode*)))
         (bss-base (+ *aot-base* (* 8 *aot-words*)))
         (top (+ *aot-base* (* 8 *aot-words*) *aot-bss*)))
@@ -3140,9 +3192,12 @@
         (when (= (logand fl 1) 0)
           (cond
             ((and (= *aot-tu-obj* 1) (/= (logand fl 16) 0))
-             (if (< v *aot-tls-init-size*)
+             ;; Keep alignment of .tbss symbols relative to .tdata by adding TBSS-BIAS (mod 64), and keep
+             ;; 0-byte TLS symbols at v = *aot-tls-init-size* in .tdata when .tbss is empty.
+             (if (or (< v *aot-tls-init-size*) (and (= tbss-len 0) (> *aot-tls-init-size* 0)))
                  (elfout:elf-symbol (+ at 32) nlen elfout:+elf-tdata+ v 0 elfout:+elf-tls+ bind)
-                 (elfout:elf-symbol (+ at 32) nlen elfout:+elf-tbss+ (- v *aot-tls-init-size*) 0 elfout:+elf-tls+ bind)))
+                 (elfout:elf-symbol (+ at 32) nlen elfout:+elf-tbss+
+                                    (+ tbss-bias (- v *aot-tls-init-size*)) 0 elfout:+elf-tls+ bind)))
             ((and (>= v *aot-base*) (< v top))
               (if (= *aot-tu-obj* 1)
                   (if (< v bss-base)
@@ -5681,13 +5736,22 @@
       (setq *aot-home-sym*
             (aot-symbol "cbc_aot_home" elfout:+elf-bss+ home size
                         elfout:+elf-object+ (if tu 0 1)))
-      (when (and tu (> *aot-tls-size* 0))
-        (let ((tdata-ea (if (> *aot-tls-init-size* 0) (aot-image-at *aot-tls-init*) 0))
-              (tbss-len (if (> *aot-tls-size* *aot-tls-init-size*) (- *aot-tls-size* *aot-tls-init-size*) 0)))
-          (declare (type u64 tdata-ea tbss-len))
-          (elfout:elf-set-tls tdata-ea (wrap 32 *aot-tls-init-size*) 64 (wrap 32 tbss-len) 64)))
-      (when (= *aot-entry* 0)
-        (aot-data-symbols home image)))
+      (let* ((has-tls-sym (if tu (aot-has-tls-sym-p) 0))
+             (tbss-len (cond ((and tu (> *aot-tls-size* *aot-tls-init-size*))
+                              (- *aot-tls-size* *aot-tls-init-size*))
+                             ((and tu (= *aot-tls-size* 0) (/= has-tls-sym 0)) 1)
+                             (t 0)))
+             (tbss-bias (if (> tbss-len 0) (wrap 32 (logand *aot-tls-init-size* 63)) 0)))
+        (declare (type u8 has-tls-sym) (type u64 tbss-len) (type u32 tbss-bias))
+        (when (/= (aot-tls-format-refuse-p (if tu 1 0) has-tls-sym) 0)
+          (return-from aot-run 2))
+        (when (and tu (or (> *aot-tls-size* 0) (/= has-tls-sym 0)))
+          (let ((tdata-ea (if (> *aot-tls-init-size* 0) (aot-image-at *aot-tls-init*) 0)))
+            (declare (type u64 tdata-ea))
+            (elfout:elf-set-tls tdata-ea (wrap 32 *aot-tls-init-size*) 64
+                                (wrap 32 (+ tbss-bias tbss-len)) 64)))
+        (when (= *aot-entry* 0)
+          (aot-data-symbols home image tbss-bias (wrap 32 tbss-len)))))
     (aot-mark-all)
     (when (/= (aot-hook-inline-all) 0) (aot-mark-all))
     (aot-fold-sp-addr)

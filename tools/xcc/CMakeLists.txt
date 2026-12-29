@@ -66,6 +66,7 @@ elseif(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
         --set xcc-words=16777216
         --set xcc-cxx-nodes=131072 --set xcc-cxx-tokens=131072 --set xcc-cxx-names=32768
         --set xcc-cxx-pool=65536 --set xcc-cxx-x=65536 --set xcc-cxx-lp=131072 --set xcc-cxx-str=65536
+        --set xcc-cxx-ent2=131072 --set xcc-cxx-sc2=65536 --set xcc-cxx-n2=262144 --set xcc-cxx-sp=32768
         --set xcc-rust-bits=131072 --set xcc-rust-tokens=131072 --set xcc-rust-pool=131072 --set xcc-rust-nodes=131072)
 endif()
 
