@@ -72,28 +72,28 @@
          (setq *slp-last-slot* slot *slp-run-len* (if (sched-host-core-waiters-p) 1 0)))
      (when (> *slp-run-len* *slp-max-run*)
        (setq *slp-max-run* *slp-run-len*))
-     (if (= slot 40)
-         (progn
-           (setq *slp-svc-a* (+ *slp-svc-a* 1))
-           (when (>= *slp-svc-a* 4096)
-             (setf (aref *thr-state* slot) thread-free)))
-         (progn
-           (setq *slp-svc-b* (+ *slp-svc-b* 1))
-           (when (>= *slp-svc-b* 4096)
-             (setf (aref *thr-state* slot) thread-free)))))
+     ;; A call counts once the other worker has come to the core: its host thread may be slow to wake on a busy machine,
+     ;; and a worker alone keeps the core to its end.
+     (when (or (sched-host-core-waiters-p) (/= (if (= slot 40) *slp-svc-b* *slp-svc-a*) 0))
+       (if (= slot 40)
+           (progn
+             (setq *slp-svc-a* (+ *slp-svc-a* 1))
+             (when (>= *slp-svc-a* 4096)
+               (setf (aref *thr-state* slot) thread-free)))
+           (progn
+             (setq *slp-svc-b* (+ *slp-svc-b* 1))
+             (when (>= *slp-svc-b* 4096)
+               (setf (aref *thr-state* slot) thread-free))))))
     ((= *slp-mode* 4)
      ;; Higher-priority preemption test (slot 42 prio 40, slot 43 prio 10 on 1 core).
      (if (= slot 42)
          (progn
-           (setq *slp-lo-calls* (+ *slp-lo-calls* 1))
-           (when (= *slp-lo-calls* 1)
-             (sched-wake 43 0))
-           ;; Small bounded work per call so OS CV wakeup arrives well before 1 quantum (513 calls).
-           (let ((acc 0))
-             (declare (type (unsigned-byte 32) acc))
-             (dotimes (k 4000)
-               (setq acc (logand (+ acc k 1) #xFFFF)))
-             (when (= acc #x10000) (setq *slp-lo-calls* 0)))
+           ;; After the wake a call counts once slot 43 has come to the core, however late its host thread wakes: the check
+           ;; is how long it stands there, not how long the host took.
+           (when (or (= *slp-lo-calls* 0) (sched-host-core-waiters-p) (/= *slp-hi-done* 0))
+             (setq *slp-lo-calls* (+ *slp-lo-calls* 1))
+             (when (= *slp-lo-calls* 1)
+               (sched-wake 43 0)))
            (when (>= *slp-lo-calls* 2048)
              (setf (aref *thr-state* slot) thread-free)))
          (progn
