@@ -1794,11 +1794,14 @@
                (multiple-value-bind (e static)
                    (funcall guest-effects isa insn a :host host :memory-model #'identity :slots slots :files files
                             :extra-readers extra-readers :fpr-compat fpr-compat :carried carried)
-                 (let ((e (if (or (eq e :fail) (null write-contract)) e
-                              (remove-if (lambda (w) (contract-dropped-p (car w) guards write-contract)) e))))
+                 (let* ((e (if (or (eq e :fail) (null write-contract)) e
+                               (remove-if (lambda (w) (contract-dropped-p (car w) guards write-contract)) e)))
+                        (dead (contract-dead-masks guards)))
                    (if (and (not (eq e :fail))
                             (every (lambda (g) (guest-proof-guard-implied-p g plain-guards)) static))
-                       e :fail)))))
+                       ;; a register written without its dead bits keeps them
+                       (mapcar (lambda (w) (let ((m (and (eq (caar w) :slot) (cdr (assoc (second (car w)) dead))))) (if m (core::field-dead-write w m t) w))) e)
+                       :fail)))))
         (let ((e (try loose)))
           (if (and (not (eq e :fail)) (or (equal (mapcar #'car e) targets) (equal (mapcar #'car e) (remove *guest-trap-place* targets :test #'equal))))
               (values e nil)

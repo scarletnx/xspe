@@ -867,7 +867,8 @@
 
   (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
-                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info mode)
+                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info mode
+                                 dead)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -878,7 +879,8 @@
      DEVIRT, the guarded call (the section's header; REC-DEVIRT-PLAN). With
      PROBE (an address table's, CHAIN), an exit after a native branch whose
      cells name other blocks looks its pc up in the table (hosts.lisp, the
-     table probe) on a 64-bit host"
+     table probe) on a 64-bit host. DEAD, (slot-offset . mask): the bits of a register that the plans may leave as they
+     were where a later instruction of the block sets them unread (deadahead.lisp)"
     (when explore
       (setq fetch 'rec-explore-fetch stop-p 'rec-explore-stop-p))
     (let* ((local (eq table :local))
@@ -971,6 +973,7 @@
             (setq *rec-temps-max* 0 *rec-blk-feats* 0 *rec-blk-start-pc* ,(if local 'pc base-pc)
                   *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
             (rec-vbegin-block)
+            ,@(when dead `((rec-dead-begin ,(car dead) ,(cdr dead))))
             ;; the devirtualisation fold over the same instructions: the decision at the last one, its target
             ,@(when dv `((setq *rec-fold-no-sample* *rec-prelink-defer*)
                          (,(first dv))))
@@ -997,9 +1000,13 @@
                               ,@(when dv
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
                               (setq end (,ends insn)))
-                           `(let ((nat-ok ,(if emit-mem
-                                               `(or (,native insn nil) (,emit-mem *rec-insn-pc* n insn 0 nil))
-                                               `(,native insn nil))))
+                           `(let ((nat-ok (progn
+                                            ,@(when dead
+                                                (list (dead-ahead-form prefix 'insn 'cpc 'n (lambda (p) `(wrap 64 (+ ,p ,ib))) word hook ends
+                                                                       (lambda (p) (if stop-p `(,stop-p ,p) nil)))))
+                                            ,(if emit-mem
+                                                 `(or (,native insn nil) (,emit-mem *rec-insn-pc* n insn 0 nil))
+                                                 `(,native insn nil)))))
                               (unless nat-ok
                                 (rec-note-feat +rec-feat-fallback+))
                               ,@(when dv
@@ -1243,6 +1250,7 @@
                   ,@(when explore '((rec-explore-mark i)))
                   (rec-begin-insn)
                   (setq *rec-insn-pc* at *rec-insn-index* i *rec-insn-word* insn)
+                  ,@(when dead '((setq *rec-dead-fields* (aref *rec-dead-ahead* i))))
                   (rec-fm-mark i *rec-pos* at)
                   (when (and (= *rec-aot* 1) (< i 64)) (setf (aref *rec-aot-ipos* i) *rec-pos*))
                   (when (= *rec-aot* 1)
@@ -1279,6 +1287,12 @@
                     (when (> *rec-aot-fused* 0)
                       (setq i (+ i *rec-aot-fused*) *rec-aot-fused* 0))))
                 (setq i (+ i 1)))
+              ,@(when dead
+                  `((setq *rec-dead-fields* 0)
+                    (when (< i *rec-dead-reach*) ; it ends before what was counted on
+                      (setq *rec-dead-look* 0 *rec-dead-again* (+ *rec-dead-again* 1))
+                      (return-from ,compile (,compile ,@args)))
+                    (setq *rec-dead-look* 1)))
               (when (and (= *rec-aot* 1) (= *rec-aot-ended* 0))
                 (rec-aot-fp-flush-local))
               ,@(when (and chain (not local) (not explore) (not (rec-i386-p)) (not p-guarded) (not p-cwidth))
@@ -1675,6 +1689,7 @@
          (fields (and mode (loop for (slot nil care) in (rec-mode-parts isa)
                                  append (mapcar (lambda (run) (cons slot run)) (mask-runs care)))))
          (mode-key (and fields (funcall n "MODE-KEY")))
+         (dead (and (eq table :address) (plans-dead-fields (eval plans))))
          (ends-block-p (if fields (lambda (i) (or (rec-mode-writer-p i fields) (funcall ends-block-p i))) ends-block-p))
          (no-chain-p (if fields
                          (lambda (i) (or (rec-mode-writer-p i fields) (and no-chain-p (funcall no-chain-p i))))
@@ -1715,6 +1730,7 @@
     (flet ((step-name (i) (rec-guest-name prefix (format nil "STEP/~A" (symbol-name (insn-name i))))))
       `(progn
          (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ,plans :mode ,(and mode-key t))
+         ,@(when dead (dead-ahead-defs prefix isa decode dead))
          ,@(when auto-fold
              `((define-rec-branch-fold ,auto-fold :isa ,isa :decode ,decode)))
          ,@(when tr-cases
@@ -1795,7 +1811,8 @@
                                  probe keyed step-pos
                                  (if link-ctx `(slot-offset ,state ,link-ctx) -1)
                                  emit-mem no-probe-in-p prelink-attach
-                                 (and tr-cases (list tr-kind tr-link wt)) (and mode-key t))
+                                 (and tr-cases (list tr-kind tr-link wt)) (and mode-key t)
+                                 (and dead `((slot-offset ,state ,(core::rf-slot (core::regs-file isa (car dead)))) . ,(cdr dead))))
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

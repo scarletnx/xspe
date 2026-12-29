@@ -631,6 +631,7 @@
     #:dag-walk #:dag-some #:dag-rewrite #:dag-subst #:dag-sublis #:dag-tree-size #:dag-larger-p #:same-dag-p #:dag-hoist #:dag-plan-fill #:plan-tile-ops #:plans-ops-once #:dag-mentions-p #:dag-cover #:dag-cover-steps #:dag-replace #:exclusive-flags
     #:cheapest-cover
     #:mask-runs #:mode-key-form
+    #:field-use #:bits-kept-p #:field-dead-write
     #:guest-proof-guard-implied-p #:same-plans-p #:simplify-bit-slice #:search-cache-text #:search-cache-plans
     #:kept-search #:search-entry-foreign-p #:*search-doubt* #:keyed-plans #:plan-set-file #:plan-set-read #:plan-set-write #:plan-set-search #:plan-set-entry #:equal-lists-once #:plan-set-plans #:plan-set-held #:plan-set-holds #:search-cache-form-file #:checked-plans #:plans-kept #:keep-plans #:*keyed-plans-kept* #:*keyed-plans-searched* #:insn-form-tag #:insn-in-part-p #:insn-part-names
     #:asm-operand-names #:resolve-field-alias #:parse-split-register-form

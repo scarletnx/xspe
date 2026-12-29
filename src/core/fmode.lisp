@@ -1836,12 +1836,30 @@
           for (ordinary seed) = (multiple-value-list (fp-ordinary-writes writes isa value-fn simp-fn zero))
           when ordinary collect (list assume ordinary stores (append guards (list (cons 'seed seed))))))
 
+  (defun fp-dead-items (items isa simp-fn)
+    "ITEMS, an instruction's cases, where what its exceptions' register says of the one operation alone (DEFFLOAT-MODE's
+     :stale-at-fault) is dead after it: those bits stay as they were (FIELD-DEAD-WRITE), under the contract that they are dead"
+    (let* ((slot (getf (float-mode-key isa :exceptions) :slot))
+           (mask (or (cdr (assoc slot (float-mode-stale-at-fault isa) :test #'same-name-p)) 0)))
+      (when (/= mask 0)
+        (loop for (assume writes stores guards) in items
+              for w = (find-if (lambda (w) (slot-write-p w slot)) writes)
+              for dead = (and w (field-dead-write w mask))
+              when (and w (not (equal dead w)))
+                collect (list assume (substitute (cons (car dead) (funcall simp-fn (cdr dead))) w writes :test #'eq) stores
+                              (append guards (list (list 'dead-fields (second (car w)) mask))))))))
+
   (defun fp-ordinary-plans (search-fn items isa value-fn simp-fn)
     "the plans ((cost ...) ...) of ITEMS, an instruction's cases, SEARCH-FN's (cases) of each set: those of ordinary
-     results (FP-ORDINARY-ITEMS) stand first where they are the cheaper, and behind them what takes the results
+     results (FP-ORDINARY-ITEMS), before them those without what is dead after the instruction (FP-DEAD-ITEMS), stand first
+     where they are the cheaper, and behind them what takes the results
      that they leave: the plans of every case, or where there are none those of an exact zero"
     (flet ((ordinary (zero)
-             (let ((cases (fp-ordinary-items items isa value-fn simp-fn zero))) (and cases (funcall search-fn cases)))))
+             (let* ((cases (fp-ordinary-items items isa value-fn simp-fn zero))
+                    (all (and cases (funcall search-fn cases)))
+                    (dead (and all (fp-dead-items cases isa simp-fn)))
+                    (less (and dead (funcall search-fn dead))))
+               (if (and less (< (caar less) (caar all))) (append less all) all))))
       (let ((exact (funcall search-fn items)) (fast (ordinary nil)))
         (cond ((and fast (null exact)) (append fast (ordinary t)))
               ((and fast (< (caar fast) (caar exact))) (append fast exact))

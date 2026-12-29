@@ -615,6 +615,7 @@ xspe_eval_test(core_fmalias ${XSPE_CORE} ${xspe_tests}/core/fmalias.lisp ${xspe_
 xspe_eval_test(core_aliasedge ${XSPE_CORE} ${xspe_tests}/core/aliasedge.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_fieldabs ${XSPE_CORE} ${xspe_tests}/core/fieldabs.lisp)
 xspe_eval_test(core_covercore ${XSPE_CORE} ${xspe_tests}/core/covercore.lisp)
+xspe_eval_test(core_fielduse ${XSPE_CORE} ${xspe_tests}/core/fielduse.lisp)
 xspe_eval_test(core_flagbits ${XSPE_CORE} ${xspe_tests}/core/flagbits.lisp)
 xspe_eval_test(core_modekey ${XSPE_CORE} ${xspe_tests}/core/modekey.lisp)
 # a bit that a block's key is made of is not declared stale at a fault (FLOAT-MODE-STALE-AT-FAULT)

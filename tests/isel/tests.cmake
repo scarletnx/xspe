@@ -1412,6 +1412,7 @@ list(APPEND isel_a32cond_rec
     ${PROJECT_SOURCE_DIR}/src/rec/merge.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/genx86.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/block.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/deadahead.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/lcode.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/guest.lisp)
 add_test(NAME isel_a32cond

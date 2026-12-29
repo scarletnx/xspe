@@ -4,7 +4,8 @@
 ;;;; A guest whose blocks' keys hold its mode (REC-MODE-FORM) has its plans at each value of the mode, and most of
 ;;;; these are one plan: the same instructions with another rounding form in one place. A clause for each would make
 ;;;; the emitter as many times as large. MODE-CLAUSES makes one of those that stand for each other, which asks for the
-;;;; mode only where they differ.
+;;;; mode only where they differ. A variant that leaves out what a later instruction sets again (deadahead.lisp) is one
+;;;; more such pair: whether that is dead is a bit beside the mode's, of the instruction and not of its block.
 ;;;;
 ;;;; Merged code holds (:by-mode (MODES . FORM) ...) where its variants differ: FORM is what MODES have there; in a
 ;;;; body (:in-mode (MODES . FORM) ...), and a mode with no FORM has nothing. A variant's variables are gensyms: one is
@@ -354,6 +355,12 @@
       (code x modes)))
 
   ;; ---- the emitters' clauses ------------------------------------------------------------------------------------
+  (defun dead-contract (v)
+    "the contract (dead-fields SLOT MASK) under which variant V writes a register without some of its bits, or nil"
+    (find-if (lambda (g) (and (isel::contract-guard-p g) (eq (car g) 'isel::dead-fields)
+                              (find-if (lambda (w) (core::slot-write-p w (second g))) (third v))))
+             (second v)))
+
   (defun variant-mode (fields v)
     "V's mode, two values: its fields' bits in the block's mode and what V's seeds have there"
     (let ((mask 0) (mode 0))
@@ -363,26 +370,53 @@
             (setq mask (logior mask (ash (1- (ash 1 (third f))) (fifth f)))
                   mode (logior mode (ash (logxor (fifth g) (fourth f)) (fifth f)))))))))
 
+  (defun dead-place (isa variants)
+    "(contract . place): the contract under which some of VARIANTS leave a register's dead bits as they were, and the lowest
+     place above the mode's bits; nil when none does. One for all, as the test of it is made here"
+    (let ((cs (remove-duplicates (remove nil (mapcar #'dead-contract variants)) :test #'equal)))
+      (when (cdr cs) (error "the variants of one instruction leave out ~S and ~S" (first cs) (second cs)))
+      (when cs
+        (cons (first cs)
+              (loop for (nil mask shift) in (nth-value 1 (rec-mode-form isa)) maximize (integer-length (ash mask shift)))))))
+
+  (defun with-dead-mode (codes bit)
+    "CODES ((mode dead . clause) ...) of one group as ((mode . clause) ...), BIT of a mode: what a variant leaves out is dead.
+     A mode that no variant leaves anything out in has its whole one there too"
+    (loop for (mode dead . clause) in codes
+          collect (cons (if dead (logior mode bit) mode) clause)
+          unless (or dead (find-if (lambda (c) (and (second c) (= (first c) mode))) codes))
+            collect (cons (logior mode bit) clause)))
+
   (defun mode-clauses (isa variants clauses)
     "CLAUSES, a COND's ((and GUARD ...) FORM ... t) for each of ISA's VARIANTS, under the tests of the block's mode that
-     VARIANTS' seeds ask for: those of the same other guards, one of each mode, are one clause. CLAUSES as they are when
-     the guest's blocks have no mode in their keys"
+     VARIANTS' seeds ask for and of what is dead after the instruction (DEAD-CONTRACT): those of the same other guards, one
+     of each mode, are one clause. CLAUSES as they are when the guest's blocks have no mode in their keys"
     (unless *rec-mode-p* (return-from mode-clauses clauses))
-    (let ((fields (rec-mode-fields isa)) (groups nil) (out nil))
+    (let* ((fields (rec-mode-fields isa)) (contract (dead-place isa variants)) (bit (and contract (ash 1 (cdr contract)))) (groups nil) (out nil))
       (loop for v in variants for clause in clauses
             do (multiple-value-bind (mask mode) (variant-mode fields v)
-                 (let* ((key (list mask (variant-traps-p v) (remove-if (lambda (g) (mode-seed fields g)) (second v))))
-                        (g (find-if (lambda (g) (and (equal (car g) key) (not (assoc mode (cdr g))))) groups)))
-                   (cond ((and g (/= mask 0)) (nconc g (list (cons mode clause))))
-                         (t (setq groups (append groups (list (list key (cons mode clause))))))))))
+                 (let* ((dead (dead-contract v))
+                        (key (list mask (variant-traps-p v) (remove-if (lambda (g) (or (mode-seed fields g) (eq g dead))) (second v))))
+                        (g (find-if (lambda (g) (and (equal (car g) key)
+                                                     (notany (lambda (c) (and (= (first c) mode) (eq (second c) (and dead t)))) (cdr g))))
+                                    groups))
+                        (code (list* mode (and dead t) clause)))
+                   (cond ((and g (or bit (/= mask 0))) (nconc g (list code)))
+                         (t (setq groups (append groups (list (list key code)))))))))
       (dolist (g groups (nreverse out))
-        (let* ((mask (first (car g))) (codes (sort (copy-list (cdr g)) #'< :key #'car)))
+        (let* ((dead (some #'second (cdr g))) (keyed (first (car g))) (mask (if dead (logior keyed bit) keyed))
+               (codes (sort (if dead (with-dead-mode (cdr g) bit) (mapcar (lambda (c) (cons (first c) (cddr c))) (cdr g))) #'< :key #'car)))
           (if (= mask 0)
               (push (cdr (first codes)) out)
               (let* ((low (loop for i from 0 when (logbitp i mask) return i))
-                     (own (ash mask (- low))) (width (integer-length own))
-                     (read `(ldb (byte ,width ,(+ 32 low)) *rec-blk-key-hi*))
-                     (mode-form (if (= own (1- (ash 1 width))) read `(logand ,own ,read)))
+                     (own (ash mask (- low))) (width (integer-length (ash keyed (- low))))
+                     (read (cond ((= keyed 0) nil)
+                                 ((= (ash keyed (- low)) (1- (ash 1 width))) `(ldb (byte ,width ,(+ 32 low)) *rec-blk-key-hi*))
+                                 (t `(logand ,(ash keyed (- low)) (ldb (byte ,width ,(+ 32 low)) *rec-blk-key-hi*)))))
+                     (dead-read (and dead `(b2i ,(gen-guard (car contract)))))
+                     (mode-form (cond ((not dead) read)
+                                      ((null read) dead-read)
+                                      (t `(logior ,read (ash ,dead-read ,(- (cdr contract) low))))))
                      (modes (mapcar (lambda (c) (ash (car c) (- low))) codes))
                      (merged (if (cdr codes)
                                  (merge-by-mode (loop for (nil . (test . body)) in codes for k in modes

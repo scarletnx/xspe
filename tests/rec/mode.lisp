@@ -140,4 +140,28 @@
 ;; what is merged is checked: a variable that stood for two is no merged code of theirs
 (unless (merged-same-p '(let ((a 0) (b 0)) (f a b)) '(let ((b 0) (a 0)) (f a b))) (error "the order of two bindings counts"))
 (when (merged-same-p '(let ((a 0)) (f a a)) '(let ((a 0) (b 0)) (f a b))) (error "a lost variable is not seen"))
+(defmacro rec-state-off (slot) (if (eq slot 'isel::fpscr) 8 (error "~S" slot)))
+;; what is dead after an instruction chooses beside the mode: every way that a guest's variants can lie, each mode with a
+;; whole form or none, with one that leaves the dead bits out or none, and the clauses as a COND take the one that fits
+(let* ((isa 'isa.ppc::ppu) (*rec-mode-p* t) (*rec-note-slots* '(isel::fpscr)) (*rec-track-off* 8) (fields (rec-mode-fields isa)) (contract '(isel::dead-fields isel::fpscr #x7F000))
+       (field (find-if (lambda (f) (and (core::same-name-p (first f) 'fpscr) (= (third f) 2))) fields)) (ran 0) (reads 0))
+  (destructuring-bind (slot pos width value at) field
+    (flet ((variant (k dead) (list nil (append (list (list 'core::seed slot pos width (logxor k value))) (and dead (list contract)))
+                                   (list (cons (list :slot slot 32) 0))))
+           (clause (k dead) `((and (= 1 1)) (mt-op 'begin) (mt-op ',(if dead 'less 'whole) 7) (mt-op 'round ,k) t)))
+      (dotimes (have 256)
+        (let* ((all (loop for k below 4 append (append (and (logbitp (+ k 4) have) (list (list k t))) (and (logbitp k have) (list (list k nil))))))
+               (clauses (mode-clauses isa (loop for (k dead) in all collect (variant k dead)) (loop for (k dead) in all collect (clause k dead)))))
+          (when (= have 255) (setq reads (mt-count clauses '(rec-field-dead-p (rec-state-off isel::fpscr) #x7F000))))
+          (dotimes (k 4)
+            (dolist (dead '(0 #x3F000 #x7F000 #xFFFFFFFF))
+              (let* ((*rec-blk-key-hi* (ash k (+ 32 at))) (*rec-dead-fields* dead)
+                     (want (or (and (logtest #x40000 dead) (find (list k t) all :test #'equal)) (find (list k nil) all :test #'equal)))
+                     (expect (and want `((begin) (,(if (second want) 'less 'whole) 7) (round ,k)))))
+                (setq *log* nil)
+                (let ((v (eval (cons 'cond clauses))))
+                  (unless (and (equal (reverse *log*) expect) (eq (and v t) (and want t)))
+                    (error "variants ~S, mode ~D, dead #x~X: ~S, not ~S" all k dead (reverse *log*) expect)))
+                (setq ran (+ ran 1)))))))
+      (format t "dead bits beside the mode: ~D ways, what is dead read ~D times where every mode has both~%" ran reads))))
 (format t "rec_mode ok~%")

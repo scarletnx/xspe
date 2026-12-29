@@ -79,6 +79,7 @@ if(xspe_rec_pairs)
         ${CMAKE_CURRENT_LIST_DIR}/merge.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen${xspe_rec_family}.lisp
         ${CMAKE_CURRENT_LIST_DIR}/block.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/deadahead.lisp
         ${CMAKE_CURRENT_LIST_DIR}/lcode.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp  # which flags a condition reads, for guest.lisp
         ${CMAKE_CURRENT_LIST_DIR}/guest.lisp

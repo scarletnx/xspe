@@ -743,9 +743,12 @@ if(XSPE_HOST STREQUAL "x86")
         elseif(m STREQUAL "cellhv")
             xspe_eval_test(rec_onlymem_cellhv ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/onlymem.lisp)
             # what of the PPU's writes the mode its blocks' keys hold, and one emitter for the variants of several modes
-            string(REPLACE "/src/rec/guest.lisp" "/src/rec/gen.lisp;${PROJECT_SOURCE_DIR}/src/rec/merge.lisp;${PROJECT_SOURCE_DIR}/src/rec/guest.lisp"
+            string(REPLACE "/src/rec/guest.lisp"
+                "/src/rec/gen.lisp;${PROJECT_SOURCE_DIR}/src/rec/merge.lisp;${PROJECT_SOURCE_DIR}/src/rec/deadahead.lisp;${PROJECT_SOURCE_DIR}/src/rec/guest.lisp"
                 rec_mode_lisp "${rec_onlymem_lisp}")
             xspe_eval_test(rec_mode ${rec_mode_lisp} ${CMAKE_CURRENT_LIST_DIR}/mode.lisp)
+            # which fields of a register a later instruction of the block sets unread
+            xspe_eval_test(rec_deadahead ${rec_mode_lisp} ${CMAKE_CURRENT_LIST_DIR}/deadahead.lisp)
         endif()
         xspe_eval_test(rec_memfacts_${m} ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/memfacts.lisp)
     endforeach()

@@ -3783,11 +3783,13 @@
         `((rec-host-features-allow-p ,m)))))
 
   (defun variant-cond-guards (v)
-    "all guards of variant V but its seeds' own tests, which its code makes, and those of the block's mode (MODE-CLAUSES)"
-    (append (gen-variant-feature-guards v)
-            (gen-variant-mode-guards v)
-            (mapcar #'gen-guard
-                    (remove-if (lambda (g) (or (isel::seed-guard-p g) (host-mode-guard-p g))) (second v)))))
+    "all guards of variant V but its seeds' own tests, which its code makes, and those of the block's mode and of what is
+     dead after the instruction (MODE-CLAUSES)"
+    (let ((dead (and *rec-mode-p* (dead-contract v))))
+      (append (gen-variant-feature-guards v)
+              (gen-variant-mode-guards v)
+              (mapcar #'gen-guard
+                      (remove-if (lambda (g) (or (isel::seed-guard-p g) (host-mode-guard-p g) (eq g dead))) (second v))))))
 
   (defun gen-native-test (fn insn variants)
     "(FN insn) for INSN's VARIANTS: true when the guards of one that fits
