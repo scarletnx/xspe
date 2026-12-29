@@ -264,7 +264,7 @@
     #:texdec-kind-of-codec #:texdec-format-kind #:texdec-format-block-w #:texdec-format-block-h
     #:texdec-build-module #:texdec-dispatch #:texdec-dispatch-block #:texdec-close
     #:detile-begin #:detile-div #:detile-rem #:detile-store #:detile-pipeline-of #:detile-run #:detile-dispatch-to-image
-    #:detile-block-room-p #:detile-reserve #:*detile-out* #:*detile-dst*
+    #:detile-block-room-p #:detile-place #:detile-reserve #:*detile-out* #:*detile-dst*
     ;; envshade data & vertex staging (envshade.lisp, vkgfx.lisp)
     #:present-env-stage-data #:present-env-upload-vertices #:present-env-vertex-input
     ;; guest-agnostic core:gfx + core:grv Vulkan replay layer (vkgfx.lisp)

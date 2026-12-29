@@ -82,5 +82,11 @@ ok   post-flush CB staged: 1
 ok   post-flush TCB reset (no stale hit): 0
 ok   post-flush TCB used reset to 256: 256
 ok   post-flush TCB uses new slot half: T
+ok   a draw whose textures are there: once: (0 DATA UNITS)
+ok   a texture ends the frame twice: (0 DATA UNITS FORGET DATA UNITS FORGET DATA UNITS)
+ok   a refused texture: its reason: (7 DATA UNITS)
+ok   no room for the data: (5 DATA)
+ok   each time again: not drawn: 5
+ok   after 4 times: 4
 0 failed
 [exit 0]

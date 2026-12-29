@@ -470,6 +470,34 @@
       (mx-vb-wb-alias-reset)))
   nil)
 
+(defun data-and-units ()
+  "a draw's data block and units are made again while a texture's upload ends the frame, and no more than 4 times"
+  (let ((p present:*present*) (data (symbol-function 'mx-vk-data)) (units (symbol-function 'mx-vk-units))
+        (forget (symbol-function 'present:present-texpart-invalidate)) (log nil))
+    (flet ((run (flushes why room)
+             (setq log nil)
+             (setf (symbol-function 'mx-vk-data) (lambda (p) (declare (ignore p)) (push :data log) room)
+                   (symbol-function 'present:present-texpart-invalidate) (lambda () (push :forget log) nil)
+                   (symbol-function 'mx-vk-units)
+                   (lambda (p ch)
+                     (declare (ignore ch))
+                     (push :units log)
+                     (when (> flushes 0) (decf flushes) (setf (present:pr-uploads p) (wrap 32 (+ (present:pr-uploads p) 1))))
+                     why))
+             (let ((r (mx-vk-data-and-units p 0))) (cons r (reverse log)))))
+      (unwind-protect
+           (progn
+             (setf (aref *mx-vk-mask* 1) 0)
+             (check "a draw whose textures are there: once" (run 0 0 1) '(0 :data :units))
+             (check "a texture ends the frame twice" (run 2 0 1) '(0 :data :units :forget :data :units :forget :data :units))
+             (check "a refused texture: its reason" (run 1 7 1) '(7 :data :units))
+             (check "no room for the data" (run 0 0 0) '(5 :data))
+             (check "each time again: not drawn" (first (run 9 0 1)) 5)
+             (check "after 4 times" (count :data log) 4))
+        (setf (symbol-function 'mx-vk-data) data (symbol-function 'mx-vk-units) units
+              (symbol-function 'present:present-texpart-invalidate) forget))))
+  nil)
+
 (stale-texture)
 (stale-units)
 (stale-tmemo-coherency)
@@ -479,5 +507,6 @@
 (slices)
 (depth-target)
 (cb-table-and-wpg)
+(data-and-units)
 (format t "~D failed~%" *failed*)
 (unless (= *failed* 0) (error "something old stays"))

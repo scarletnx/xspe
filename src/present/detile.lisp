@@ -45,9 +45,10 @@
 ;;;;
 ;;;; The bound: a block is at most 16 MiB, and at most what binding 2 shows
 ;;;; (GCN_DATA_BYTES, less than that when the upload space is small), so each
-;;;; offset the shader works out is less than 2^24, and SX's 32-bit arithmetic gives the lane's exact value: its +, *, left
-;;;; shifts, AND and OR are the same modulo 2^32 as in 64 bits, and its right
-;;;; shifts take only the place and the layout's words, each less than 2^31.
+;;;; offset the shader works out is less than 2^24, and SX's 32-bit arithmetic
+;;;; gives the lane's exact value: its +, *, left shifts, AND and OR are the
+;;;; same modulo 2^32 as in 64 bits, and its right shifts take only the place
+;;;; and the layout's words, each less than 2^31.
 ;;;; A texture past the bound is the caller's to refuse.
 
 (in-package :present)
@@ -69,25 +70,35 @@
   (declare (type u32 at end-bytes size chunk shown))
   (and (<= (+ (the u64 at) end-bytes) size)
        (<= end-bytes (min shown +detile-window+))
-       (<= (+ (the u64 (mod at chunk)) shown) chunk)))
+       (<= (+ (the u64 (mod at (max 1 chunk))) shown) chunk)))
 
 (defun detile-block-room-p (p at end-bytes)
   "true when a detile block of END-BYTES at AT fits in P's upload space and in what binding 2 shows from AT"
   (declare (type present p) (type u32 at end-bytes))
   (detile-room-p at end-bytes (pr-upload-size p) (host-vkp-upload-chunk) (present-gcn-data-bytes)))
 
+(defun detile-place (p end-bytes)
+  "where a detile block of END-BYTES goes in P's upload space, in the next chunk of the slot when this one has no room for
+   what binding 2 shows -> its offset, or #xFFFFFFFF: the slot has no room, or no slot has"
+  (declare (type present p) (type u32 end-bytes))
+  (when (> end-bytes (present-detile-window)) (return-from detile-place #xFFFFFFFF))
+  (flet ((next () (logand (+ (pr-upload p) 255) (lognot 255))))
+    (unless (detile-block-room-p p (next) end-bytes)
+      (present-upload-room p (+ 255 (present-gcn-data-bytes))))
+    (if (detile-block-room-p p (next) end-bytes) (next) #xFFFFFFFF)))
+
 (defun detile-reserve (p src-bytes out-bytes)
   "a block of the upload space for SRC-BYTES of the guest's and OUT-BYTES of packed rows -> its offset, or
    #xFFFFFFFF when the frame's upload space or the window has no room"
   (declare (type present p) (type u32 src-bytes out-bytes))
-  (let* ((at (logand (+ (pr-upload p) 255) (lognot 255)))
-         (src-words (floor (+ src-bytes 3) 4))
+  (when (or (> src-bytes +detile-window+) (> out-bytes +detile-window+)) (return-from detile-reserve #xFFFFFFFF))
+  (let* ((src-words (floor (+ src-bytes 3) 4))
          (dst (logand (+ 16 src-words 3) (lognot 3)))  ; 16 bytes aligned, for any texel's copy
          (out-words (floor (+ out-bytes 3) 4))
-         (end (* 4 (+ dst out-words))))
+         (end (* 4 (+ dst out-words)))
+         (at (detile-place p end)))
     (declare (type u32 at src-words dst out-words end))
-    (when (or (> src-bytes +detile-window+) (> out-bytes +detile-window+) (not (detile-block-room-p p at end)))
-      (return-from detile-reserve #xFFFFFFFF))
+    (when (= at #xFFFFFFFF) (return-from detile-reserve #xFFFFFFFF))
     (setf (pr-upload p) (+ at end) *detile-out* out-words *detile-dst* dst)
     (host-vkp-put32 at out-words)
     (host-vkp-put32 (+ at 4) 16)

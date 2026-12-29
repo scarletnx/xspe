@@ -887,12 +887,11 @@
                    (when (and check-hash-p (= tex-hash 0))
                      (setq tex-hash (,hash-fn ,gva (wrap 32 ,total-bytes))))
                    (let* ((res 0)
-                        (multi-flush (if (or (> ,layers 1) (> ,eff-levels 1) (not ,full-fits0)) 1 0))
                         (pslot (if (and pitch-banded-p (= image 0))
                                    (let ((step (logand ,band-plan0 #x7FFFFFFF)))
                                      (texcache-pitch-alloc i (floor (+ ,rows step -1) step)))
                                    4)))
-                   (declare (type u32 res pslot) (type u8 multi-flush))
+                   (declare (type u32 res pslot))
                    (dotimes (layer ,layers)
                      (let* ((l64 layer)
                             (face-gva (wrap 64 (+ ,gva (* l64 ,layer-stride))))
@@ -972,7 +971,7 @@
                                                           ,tx-mode ,host-bpp ,bpp lw lh ,w ,h ,d ,layers ,eff-levels ,tex-flags
                                                           level layer ld 0 0 lsize llin ldec lrepack
                                                           lwb lrows lrows ,bl-flag lbh lbd lpitch ,srgb-astc ,st-off
-                                                          has-ds-stencil multi-flush 0 0 0 0 i))
+                                                          has-ds-stencil 1 0 0 0 0 i)) ; may end the frame: whoever binds looks at PR-UPLOADS
                                     (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
                                     (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
                                     (when (/= res image) (setq image res) (texcache-set-image i image)))
