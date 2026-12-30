@@ -12,4 +12,8 @@ even lanes: (:OP ISA.X86::VPANDQ.XMM.XMM.XMM/M128 :V128 (:V128 :V128) (:LEAF (VS
 odd lanes: (:OP ISA.X86::VPSRLQ.XMM.XMM/M128.IMM8 :V128 (:V128 (:IMM 8 :ZEXT)) (:LEAF (:REG A)) (:LEAF 32))
 packed: (:OP ISA.X86::VPOR.XMM.XMM.XMM/M128 :V128 (:V128 :V128) (:LEAF (:REG A)) (:OP ISA.X86::VPSLLQ.XMM.XMM/M128.IMM8 :V128 (:V128 (:IMM 8 :ZEXT)) (:LEAF (:REG B)) (:LEAF 32)))
 split lanes negated: fffffff9ffffffff00000000fffffffe, wanted fffffff9ffffffff00000000fffffffe: equal
+leading zeros through a float: 1 spelling, proved
+an unsigned word to a single: 1 spelling, proved
+a rotate narrower than its lane: 1 spelling, proved
+a saturation flag: 1 spelling, proved
 [exit 0]
