@@ -641,7 +641,8 @@
     (setf (a64-irq c) irq (a64-fiq c) fiq)
     (loop while (= on 1) do
       (setq el (a64-el c))
-      (let ((b (a64-rec-burst c (- most ran))))
+      ;; no block is one instruction but by chance: a single step has no look for one
+      (let ((b (if (> (- most ran) 1) (a64-rec-burst c (- most ran)) 0)))
         (declare (type u32 b))
         (if (> b 0)
             (setq ran (+ ran b))
@@ -819,7 +820,8 @@
     (when (= awake 0) (return-from ccplex-stretch 0))
     (setq asleep (logand *ccplex-core-raised* (lognot awake)))
     (loop while (and (< ran most) (= last +ccplex-cores+)) do
-      (setq turn (min (- most ran) *ccplex-quantum*))
+      ;; one core at work shares with none
+      (setq turn (if (= (logand awake (- awake 1)) 0) (- most ran) (min (- most ran) *ccplex-quantum*)))
       (dotimes (n +ccplex-cores+)
         (when (logbitp n awake)
           (setq did (ccplex-burst n (ldb (byte 1 n) irqout) (ldb (byte 1 n) fiqout) turn))
