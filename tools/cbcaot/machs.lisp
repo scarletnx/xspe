@@ -13,7 +13,7 @@
   "DEFMACH with Linux's system calls"
   `(defmach ,name :numbers ,(mapcar (lambda (n) (if (eq n :none) #xFFFFFFFF n)) numbers) ,@plist))
 
-;; [MIPS-ABI]: EM_MIPS 8; EF_MIPS_ABI_O32 0x1000, MIPS I. syscall: $2 the number, $4 to $7; $2 the result, $7 the flag
+;; [SYSVMIPS]: EM_MIPS 8; EF_MIPS_ABI_O32 0x1000, MIPS I. syscall: $2 the number, $4 to $7; $2 the result, $7 the flag
 (defmach-linux "mipsel" (4001 4003 4004 4005 4288 4006 4019 4010 4294 4045 4020 4263)
   :mops "mipsel" :machine 8 :flags #x1000 :page 65536
   :trap (#x0C 0 0 0) :args (x0 x1 x2 x3 x4) :results (x0 x4 x7) :err :flag)
@@ -23,8 +23,8 @@
   :mops "m68k" :machine 4 :page 8192
   :trap (#x4E #x40) :args (t0 t1 t2 x0 x1) :results (t0 t0 x3) :err :negative)
 
-;; [PPC-ABI]: EM_PPC 20. sc: r0 the number, r3 to r8; r3 the result, CR0's SO the flag, which mfcr r4 and
-;; rlwinm r4,r4,4,31,31 [PPC-ISA] put in a register
+;; [PPCSVR4]: EM_PPC 20. sc: r0 the number, r3 to r8; r3 the result, CR0's SO the flag, which mfcr r4 and
+;; rlwinm r4,r4,4,31,31 put in a register
 (defmach-linux "ppc32" (1 3 4 5 286 6 19 10 292 45 20 246)
   :mops "ppc32" :machine 20 :page 65536
   :trap (#x44 0 0 2 #x7C #x80 0 #x26 #x54 #x84 #x27 #xFE) :args (x0 x1 x2 x3 x4) :results (x1 x2 x7) :err :flag)
@@ -33,3 +33,19 @@
 (defmach-linux "sh4" (1 3 4 5 295 6 19 10 301 45 20 265)
   :mops "sh4" :machine 42 :flags 9 :page 65536
   :trap (#x13 #xC3) :args (x0 x1 x2 x3 x4) :results (t0 t0 x5) :err :negative)
+
+;; [RVPSABI]: EM_RISCV 243. ecall: a7 the number, a0 to a5; a0 the result, -errno
+(defmach-linux "rv32" (93 63 64 :none 56 57 :none :none 35 214 172 :none)
+  :mops "rv32" :machine 243 :trap (#x73 0 0 0) :args (x0 x1 x2 x3 x4) :results (x1 x1 x7) :err :negative)
+(defmach-linux "rv64" (93 63 64 :none 56 57 62 :none 35 214 172 113)
+  :mops "rv64" :machine 243 :trap (#x73 0 0 0) :args (x0 x1 x2 x3 x4) :results (x1 x1 x7) :err :negative)
+
+;; [AAELF32]: EM_ARM 40, EF_ARM_EABI_VER5. svc #0: r7 the number, r0 to r5; r0 the result, -errno
+(defmach-linux "arm" (1 3 4 5 322 6 19 10 328 45 20 263)
+  :mops "arm" :machine 40 :flags #x05000000 :page 65536
+  :trap (0 0 0 #xEF) :args (x0 x1 x2 x3 x4) :results (x1 x1 x7) :err :negative)
+
+;; [LA-ABI]: EM_LOONGARCH 258, the double-float ABI and object ABI v1, 0x43. syscall 0: a7 the number, a0 to a5; a0
+(defmach-linux "la64" (93 63 64 :none 56 57 62 :none 35 214 172 113)
+  :mops "la64" :machine 258 :flags #x43 :page 65536
+  :trap (0 0 #x2B 0) :args (x0 x1 x2 x3 x4) :results (x1 x1 x7) :err :negative)

@@ -41,6 +41,7 @@ Some subjects have a folder. The others are in `docs/` itself, because the sourc
 | [guides/cross-compiler.md](guides/cross-compiler.md) | Making a cross-compiler for C, C++ and Rust with `xcc` and `cbcaot`; what each language and target can do |
 | [guides/cross-compiling.md](guides/cross-compiling.md) | Cross-compiling a program with that compiler, and a kit or xspe's tools for another host |
 | [guides/canadian-cross.md](guides/canadian-cross.md) | A compiler built here, run there, for programs of a third machine |
+| [guides/executables.md](guides/executables.md) | The ISAs that cbcaot writes executables for, and how each was checked |
 
 ## Machines and systems
 

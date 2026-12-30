@@ -31,7 +31,7 @@
 
 (defvar *mop-seed* 88172645463325252)
 (defun mop-random (bits)
-  "BITS (at most 64) bits of a fixed xorshift sequence [XORSHIFT]: the same encodings are found every time"
+  "BITS (at most 64) bits of a fixed xorshift sequence [VIGNA-XORSHIFT]: the same encodings are found every time"
   (let ((x *mop-seed*))
     (setq x (logand (logxor x (ash x 13)) #xFFFFFFFFFFFFFFFF))
     (setq x (logxor x (ash x -7)))
@@ -224,9 +224,11 @@
 
 (defun mop-holds-1 (m key const bytes steps)
   (let ((wb (/ (mopm-word m) 8)))
-    (dotimes (n (if (member (first key) '(shl shr)) 10 6) t)
+    (dotimes (n (if (member (first key) '(shl shr)) 24 8) t)
       (let* ((before (mop-state m))
-             (edge (case n (1 (1- (ash 1 (1- (mopm-word m))))) (2 (1- (ash 1 (mopm-word m)))) (3 (ash 1 (1- (mopm-word m)))))))
+             (edge (case n (1 (1- (ash 1 (1- (mopm-word m))))) (2 (1- (ash 1 (mopm-word m)))) (3 (ash 1 (1- (mopm-word m))))
+                     ;; the top bit clear in all three: a shift by W - 1 is not the constant 1
+                     (4 (1- (ash 1 (1- (mopm-word m))))) (5 1))))
         (when edge (setf (nth 0 before) edge (nth 1 before) (if (= n 1) (nth 1 before) edge) (nth 2 before) edge))
         ;; the code too: a constant that is relative to it is none
         (setf (mopm-code m) (+ #x4000 (* 16 (mop-random 4))))

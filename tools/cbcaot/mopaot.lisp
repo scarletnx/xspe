@@ -294,7 +294,7 @@
 
 (defun compare-bit (signed)
   "T0 = 1 where T0 < T1, else 0, of T2 = T0 - T1 (less a borrow): the top bit of d ^ ((x ^ y) & (d ^ y)), and for signed
-   numbers of d ^ ((x ^ y) & (d ^ x)) [HACKDEL] 2-12"
+   numbers of d ^ ((x ^ y) & (d ^ x)) [HD13] 2-12"
   (declare (type u32 signed))
   (if (= signed 1)
       (progn (alu xor 1 0) (alu xor 0 2) (alu and 0 1) (alu xor 0 2))
