@@ -575,7 +575,40 @@
                         (grvx-sel zero-p (grvx-sel zero-c (grv "and" sp sc) c)
                                   (grvx-sel res-zero (gx 0) fin))))))
 
-(defgrv-expand-bounded "ffma" (a b c) (grvx-ffma a b c))
+(defvar *grvx-ffma-f64* 0
+  "1 when the ffma expansion is the binary64 round-to-odd form (GRVX-FFMA-F64), not the integer one")
+
+(defun grvx-ffma-f64 (a b c)
+  "A * B + C, binary32 to nearest even, through binary64 [BOLDO08]: the singles widen exactly and their
+   product is exact in a double (at most 48 bits); s = fl(p + c), and Knuth's TwoSum gives the exact error
+   e = (p - (s - t)) + (c - t) with t = s - p. Where e is nonzero and s's low bit is 0, s takes the neighbour
+   on e's side: pattern +1 for equal signs, -1 for unlike; one conversion to single is the fused result.
+   Infinities and NaN make e a NaN, so s stays and the result is the kit's quiet NaN #x7FC00000; an exact zero
+   sum keeps the sign binary64 nearest addition gives it; f2d/d2f do not flush, so subnormals pass (the guest
+   FTZ is the separate fdaz/fftz around the node)."
+  (declare (type u32 a b c))
+  (let* ((ad (grv "f2d" a)) (bd (grv "f2d" b)) (cd (grv "f2d" c))
+         (p (grv "fmul64" ad bd))
+         (s (grv "fadd64" p cd))
+         (tt (grv "fsub64" s p))
+         (u (grv "fsub64" s tt))
+         (v (grv "fsub64" p u))
+         (w (grv "fsub64" cd tt))
+         (e (grv "fadd64" v w))
+         (z64 (grv-const64 0)) (one64 (grv-const64 1)) (mone64 (grv-const64 #xFFFFFFFFFFFFFFFF))
+         (e-nz (grv "fne64" e z64))
+         (lsb0 (grv "eq64" (grv "and64" s one64) z64))
+         (doit (grv "band" e-nz lsb0))
+         (differ (grv "slt64" (grv "xor64" s e) z64))
+         (step (grv "select64" differ mone64 one64))
+         (sn (grv "select64" doit (grv "add64" s step) s))
+         (r (grv "d2f" sn))
+         (nan (grv "ult" (gx #x7F800000) (grv "and" r (gx #x7FFFFFFF)))))
+    (declare (type u32 ad bd cd p s tt u v w e z64 one64 mone64 e-nz lsb0 doit differ step sn r nan))
+    (grvx-sel nan (gx #x7FC00000) r)))
+
+(defgrv-expand-bounded "ffma" (a b c)
+  (if (= *grvx-ffma-f64* 1) (grvx-ffma-f64 a b c) (grvx-ffma a b c)))
 
 ;;; ---- a product and a sum in integers, for a host that may flush subnormals or cannot round toward zero
 ;;; (src/core/grv.lisp, GRV-GPU-SOFT-TILES; the kinds "fmul" and "fadd" stay the host's own)
@@ -842,9 +875,11 @@
 (declaim (type (simple-array (unsigned-byte 8) (256)) *grv-exact-expand-buf*))
 (defvar *grv-exact-expand-buf* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 
-(defun grv-exact-expand-fill (base &optional (fused 0))
-  "Copy BASE expand table into *GRV-EXACT-EXPAND-BUF* and enable exact/bounded div, sqrt, ffma (when FUSED=0), and elementary expansions."
-  (declare (type (simple-array (unsigned-byte 8) (256)) base) (type u32 fused))
+(defun grv-exact-expand-fill (base &optional (fused 0) (f64soft 0))
+  "Copy BASE into *GRV-EXACT-EXPAND-BUF* and enable the exact div, sqrt, ffma (FUSED=0) and elementary expansions.
+   F64SOFT nonzero takes the ffma expansion through binary64 round to odd (GRVX-FFMA-F64)."
+  (declare (type (simple-array (unsigned-byte 8) (256)) base) (type u32 fused f64soft))
+  (setq *grvx-ffma-f64* (if (and (= fused 0) (/= f64soft 0)) 1 0))
   (dotimes (i 256) (setf (aref *grv-exact-expand-buf* i) (aref base i)))
   (setf (aref *grv-exact-expand-buf* (grv-kind "fdiv")) 1
         (aref *grv-exact-expand-buf* (grv-kind "frcp")) 1
@@ -1045,7 +1080,8 @@
   (let ((syms '(*grv-expansions* *grv-bounded-expansions* grv-expansion-kinds grv-all-expansion-kinds
                 defgrv-expand defgrv-expand-bounded grvx-minmax grvx-minmax64 *grvx-q* grvx-udivrem
                 grvx-abs grvx-pow2-shift grvx-udivrem64 grvx-abs64 grvx-pow2-shift64 grvx-swap *grvx-e* *grvx-r*
-                grvx-sel grvx-norm grvx-div-step grvx-fdiv grvx-ffma grvx-isqrt-step grvx-fsqrt grvx-u2f
+                grvx-sel grvx-norm grvx-div-step grvx-fdiv grvx-ffma grvx-ffma-f64 *grvx-ffma-f64*
+                grvx-isqrt-step grvx-fsqrt grvx-u2f
                 grvx-fex2 grvx-flg2 grvx-ftrig
                 *grv-exact-expand-buf* grv-exact-expand-fill
                 grv-fapprox-exact-ok-p grv-fapprox-exact-form grv-flush-fapprox-form grv-expand-case grv-expand
