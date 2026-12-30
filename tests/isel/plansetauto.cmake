@@ -12,7 +12,7 @@ if(STEP)  # one configure: the module with what it reads of the build
     set(XSPE_MODE hle)
     set(xspe_x86_level_3 avx2)
     set(xspe_x86_level_4 avx2 avx512f)
-    set(xspe_x86_znver4 avx2 avx512f gfni)
+    set(xspe_x86_znver4 avx2 avx512f gfni mwaitx)
     set(xspe_search_cache ${OUT}/cache)
     set(xspe_ctil_rsp_text "--set \"a=b\"\n")
     if(NOT DEFINED xspe_plan_set_judges)
@@ -151,7 +151,8 @@ want("no set of a commit that HEAD holds: the last one"
     "m-hle-x86-64-v4-012345678, the plans of 1 searches, each proved here before it is used; its commit is not in this tree's history"
     -DXSPE_CPU_LEVEL=native "-DFEATURES=avx2 avx512f")
 publish(${other} m-hle-znver4 a.lisp)
-want("the build's own processor has a set" "m-hle-znver4-012345678" -DXSPE_CPU_LEVEL=native -DXSPE_HOST_MARCH=znver4 "-DFEATURES=avx2 avx512f gfni")
+want("the build's own processor has a set" "m-hle-znver4-012345678" -DXSPE_CPU_LEVEL=native -DXSPE_HOST_MARCH=znver4 "-DFEATURES=avx2 avx512f gfni mwaitx")
+want("a Zen 4 without mwaitx still takes its own set" "m-hle-znver4-012345678" -DXSPE_CPU_LEVEL=native -DXSPE_HOST_MARCH=znver4 "-DFEATURES=avx2 avx512f gfni")
 want("but it lacks a feature" "m-hle-x86-64-v4-012345678" -DXSPE_CPU_LEVEL=native -DXSPE_HOST_MARCH=znver4 "-DFEATURES=avx2 avx512f")
 
 # the tree's own work: only in a file that decides a price, committed or not, and the build's step sees it with no configure

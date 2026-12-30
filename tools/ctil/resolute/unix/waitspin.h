@@ -315,9 +315,15 @@ static int wait_a64_probe_wfxt(uint64_t *evtstrm_out)
 	uint64_t h1 = 0, h2 = 0;
 	*evtstrm_out = 0u;
 #if defined(__APPLE__)
+#if defined(CTIL_WAITGEN_HAS_WFET) && !CTIL_WAITGEN_HAS_WFET
+	(void)h1;
+	(void)h2;
+	return 0;
+#else
 	int val = 0;
 	size_t sz = sizeof val;
 	return sysctlbyname("hw.optional.arm.FEAT_WFxT", &val, &sz, NULL, 0) == 0 && val != 0;
+#endif
 #elif defined(__linux__) || defined(__ANDROID__) || defined(__FreeBSD__)
 #ifdef CTIL_CPUIDRT_H
 	if (CTIL_N(host_auxv_ok)()) {
@@ -335,6 +341,11 @@ static int wait_a64_probe_wfxt(uint64_t *evtstrm_out)
 	h2 = (uint64_t)getauxval(AT_HWCAP2);
 #endif
 	*evtstrm_out = (h1 >> 2) & 1ULL; /* HWCAP_EVTSTRM */
+#if defined(CTIL_WAITGEN_HAS_WFET) && !CTIL_WAITGEN_HAS_WFET
+	(void)h1;
+	(void)h2;
+	return 0;
+#else
 	if ((h2 >> 31) & 1ULL)            /* HWCAP2_WFXT */
 		return 1;
 #if !defined(__FreeBSD__) || (defined(__FreeBSD_version) && __FreeBSD_version >= 1400000)
@@ -343,6 +354,7 @@ static int wait_a64_probe_wfxt(uint64_t *evtstrm_out)
 		__asm__ __volatile__("mrs %0, S3_0_C0_C6_2" : "=r"(isar2));
 		return (isar2 & 0xfULL) >= 2ULL;
 	}
+#endif
 #endif
 #endif
 	(void)h1;
@@ -361,6 +373,12 @@ static void wait_init_a64(void)
 		c1 = wait_a64_cntvct();
 		if (t1 > t0 && c1 > c0)
 			frq = (c1 - c0) * 1000000000u / (t1 - t0);
+		if (frq > 0u)
+			fprintf(stderr, CTIL_NAME ": CNTFRQ_EL0 is 0 here: measured CNTVCT_EL0 at %llu Hz\n",
+			        (unsigned long long)frq);
+		else
+			fprintf(stderr, CTIL_NAME ": CNTFRQ_EL0 is 0 here and CNTVCT_EL0 did not advance: "
+			        "waits spin on YIELD\n");
 	}
 	wait_a64_cntfrq = frq;
 	wait_a64_has_wfxt = wait_a64_probe_wfxt(&evtstrm);
@@ -383,6 +401,19 @@ static void wait_init_a64(void)
 	}
 }
 
+static int wait_a64_timed(int timed)
+{
+	static uint8_t said_timed;
+	if (timed && (wait_a64_cntfrq == 0u || (!wait_a64_has_wfxt && wait_a64_wfe_period_ns == UINT64_MAX))) {
+		if (!__atomic_exchange_n(&said_timed, 1u, __ATOMIC_RELAXED))
+			fprintf(stderr, CTIL_NAME ": a wait priced timed wait, which this core lacks "
+			        "(%s): it spins on YIELD\n",
+			        wait_a64_cntfrq == 0u ? "CNTFRQ_EL0 is 0" : "no WFxT or event stream");
+		return 0;
+	}
+	return timed;
+}
+
 static void spin_until_a64(uint64_t ns, int timed)
 {
 	uint64_t frq = wait_a64_cntfrq, ticks, dl;
@@ -401,10 +432,12 @@ static void spin_until_a64(uint64_t ns, int timed)
 		if ((int64_t)(now - dl) >= 0)
 			return;
 		if (timed) {
+#if !defined(CTIL_WAITGEN_HAS_WFET) || CTIL_WAITGEN_HAS_WFET
 			if (wait_a64_has_wfxt) {
 				CTIL_N(host_step_wfet)(dl);
 				continue;
 			}
+#endif
 			if (wait_a64_ticks_to_ns(dl - now, frq) >= wait_a64_wfe_period_ns) {
 				CTIL_N(host_step_wfe)();
 				continue;
@@ -440,6 +473,7 @@ static uint8_t wait_word_a64_loop(const uint32_t *p, uint32_t exp_raw, uint64_t 
 		if ((int64_t)(now - dl) >= 0)
 			return __atomic_load_n(p, __ATOMIC_ACQUIRE) != exp_raw ? 1u : 0u;
 		if (timed) {
+#if !defined(CTIL_WAITGEN_HAS_WFET) || CTIL_WAITGEN_HAS_WFET
 			if (has_wfxt) {
 				/* Arm exclusive monitor with LDAXR first, check word, then WFET (no load between). */
 				if (wait_a64_ldaxr32(p) != exp_raw) {
@@ -448,7 +482,9 @@ static uint8_t wait_word_a64_loop(const uint32_t *p, uint32_t exp_raw, uint64_t 
 				}
 				CTIL_N(host_step_wfet)(dl);
 				continue;
-			} else if (wait_a64_ticks_to_ns(dl - now, frq) >= wfe_period) {
+			} else
+#endif
+			if (wait_a64_ticks_to_ns(dl - now, frq) >= wfe_period) {
 				/* Arm exclusive monitor with LDAXR first, check word, then WFE (no load between). */
 				if (wait_a64_ldaxr32(p) != exp_raw) {
 					wait_a64_clrex();
@@ -496,6 +532,7 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 		int timed = way == WAY_TIMED || way == WAY_SLEEP_TIMED;
 		uint64_t now;
 		pthread_once(&wait_a64_once, wait_init_a64);
+		timed = wait_a64_timed(timed);
 		if (way == WAY_SLEEP_SPIN || way == WAY_SLEEP_TIMED) {
 			late = CTIL_N(host_wait_late)();
 			if (ns > late)
@@ -550,12 +587,18 @@ uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint
 	}
 #if WAIT_SPIN_X86
 	{
+		static uint8_t said_word_timed;
 		int timed = way == WAY_TIMED || way == WAY_SLEEP_TIMED;
 		uint64_t now;
 		__atomic_store_n(&wait_declared, mhz, __ATOMIC_RELAXED);
 		pthread_once(&wait_tsc_once, wait_check_tsc);
-		if (timed && !wait_has_mwaitx)
+		if (timed && !wait_has_mwaitx) {
+			if (!__atomic_exchange_n(&said_word_timed, 1u, __ATOMIC_RELAXED))
+				fprintf(stderr, CTIL_NAME ": a word wait priced timed wait, which this core lacks "
+				        "(no MONITORX%s): it spins on PAUSE\n",
+				        wait_has_waitpkg ? "; TPAUSE cannot watch a word" : "");
 			timed = 0;
+		}
 		now = mono_ns();
 		if (now >= end)
 			return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
@@ -575,6 +618,7 @@ uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint
 		int timed = way == WAY_TIMED || way == WAY_SLEEP_TIMED;
 		uint64_t now;
 		pthread_once(&wait_a64_once, wait_init_a64);
+		timed = wait_a64_timed(timed);
 		now = mono_ns();
 		if (now >= end)
 			return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;

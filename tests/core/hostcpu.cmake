@@ -170,6 +170,60 @@ if(CASE STREQUAL "x86-wait-probe")
     endif()
     return()
 endif()
+if(CASE STREQUAL "x86-znver4-vm")
+    # Zen 4 in a VM with MWAITX hidden: hostcpu.lisp/hostcpu.h omit mwaitx, while plan-set selection still picks znver4 (#5628)
+    set(CMAKE_SYSTEM_NAME Linux)
+    set(CMAKE_SYSTEM_PROCESSOR x86_64)
+    set(XSPE_PLATFORM unix)
+    set(XSPE_CPU_MODEL native)
+    set(XSPE_MACHINE ps3)
+    set(XSPE_MODE hle)
+    set(XSPE_PLAN_SET OFF)
+    set(xspe_plan_set_judges)
+    set(PROJECT_SOURCE_DIR ${SRC})
+    set(PROJECT_BINARY_DIR ${PROJECT_BINARY_DIR}-${CASE})
+    set(CMAKE_BINARY_DIR ${PROJECT_BINARY_DIR})
+    set(XSPE_GEN_DIR ${PROJECT_BINARY_DIR}/gen)
+    file(MAKE_DIRECTORY ${XSPE_GEN_DIR} ${PROJECT_BINARY_DIR}/CMakeFiles)
+    file(WRITE ${PROJECT_BINARY_DIR}/cc
+        "#!/bin/sh\n"
+        "for a in \"$@\"; do\n"
+        "  if [ \"$a\" = \"-###\" ]; then\n"
+        "    echo ' \"-target-cpu\" \"znver4\"' >&2\n"
+        "    exit 0\n"
+        "  fi\n"
+        "done\n"
+        "while [ $# -gt 0 ] && [ \"$1\" != -o ]; do shift; done\n"
+        "if [ $# -lt 2 ]; then exit 1; fi\n"
+        "printf '%s\\n' '#!/bin/sh' "
+        "'printf \"isa x86\\nvendor AuthenticAMD\\nfamily 25\\nmodel 97\\n"
+        "feature sse\\nfeature sse2\\nfeature sse3\\nfeature ssse3\\nfeature sse4-1\\nfeature sse4-2\\n"
+        "feature popcnt\\nfeature cx16\\nfeature avx\\nfeature avx2\\nfeature bmi1\\nfeature bmi2\\n"
+        "feature f16c\\nfeature fma\\nfeature lzcnt\\nfeature movbe\\nfeature xsave\\n"
+        "feature avx512f\\nfeature avx512bw\\nfeature avx512cd\\nfeature avx512dq\\nfeature avx512vl\\n"
+        "feature avx512vbmi\\nfeature avx512vbmi2\\nfeature avx512vnni\\nfeature avx512bitalg\\nfeature avx512vpopcntdq\\n"
+        "feature aes\\nfeature pclmulqdq\\nfeature vaes\\nfeature vpclmulqdq\\nfeature gfni\\nfeature sha\\n"
+        "feature sse4a\\nfeature adx\\nfeature rdrand\\nfeature rdseed\\nfeature clwb\\nfeature rdpid\\nfeature prefetchw\\n\"' > \"$2\"\n"
+        "chmod +x \"$2\"\n")
+    file(CHMOD ${PROJECT_BINARY_DIR}/cc PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    set(CMAKE_C_COMPILER ${PROJECT_BINARY_DIR}/cc)
+    include(${SRC}/cmake/buildmodel.cmake)
+    include(${SRC}/cmake/hostcpu.cmake)
+    include(${SRC}/cmake/planset.cmake)
+    file(READ ${XSPE_GEN_DIR}/hostcpu.lisp lisp)
+    if(lisp MATCHES ":mwaitx" OR NOT lisp MATCHES ":march \"znver4\"")
+        message(FATAL_ERROR "Zen 4 VM hostcpu.lisp unexpected:\n${lisp}")
+    endif()
+    file(READ ${XSPE_GEN_DIR}/hostcpu.h x86_h)
+    if(x86_h MATCHES "KIT_X86_HAS_MWAITX")
+        message(FATAL_ERROR "Zen 4 VM hostcpu.h must not define KIT_X86_HAS_MWAITX:\n${x86_h}")
+    endif()
+    if(NOT xspe_plan_set_names STREQUAL "ps3-hle-znver4;ps3-hle-x86-64-v4;ps3-hle-x86-64-v3")
+        message(FATAL_ERROR "Zen 4 VM plan sets: got '${xspe_plan_set_names}', "
+            "want 'ps3-hle-znver4;ps3-hle-x86-64-v4;ps3-hle-x86-64-v3'")
+    endif()
+    return()
+endif()
 if(CASE)
     # one kit a run (hostcpu.cmake is included once): the model of the ABI, and no fact of the building machine's
     set(CMAKE_SYSTEM_PROCESSOR ${BUILDER})
@@ -304,6 +358,12 @@ if(NOT WIN32)
         OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(SEND_ERROR "x86-wait-probe: ${out}")
+        math(EXPR fails "${fails} + 1")
+    endif()
+    execute_process(COMMAND ${CMAKE_COMMAND} -DSRC=${SRC} -DCASE=x86-znver4-vm -P ${CMAKE_CURRENT_LIST_FILE}
+        OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(SEND_ERROR "x86-znver4-vm: ${out}")
         math(EXPR fails "${fails} + 1")
     endif()
     execute_process(COMMAND ${CMAKE_COMMAND} -DSRC=${SRC} -DCASE=a64-gcc-march -P ${CMAKE_CURRENT_LIST_FILE}

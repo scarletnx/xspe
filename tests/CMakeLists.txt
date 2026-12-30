@@ -1152,6 +1152,8 @@ add_test(NAME cmake_hostcpu_a64 COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_
 # step-insn-c waitgen.h emission (cmake/waitc.lisp, cmake/a64wfxt.lisp) and PR 2B runtime wait-spin contract invariants
 add_test(NAME cmake_wait_c COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     -DCTIL_OPTS=@${xspe_ctil_optdir}/cmake_wait_c.rsp -DSRC=${PROJECT_SOURCE_DIR}
+    ${XSPE_CC_ARG} -DUNIX=${UNIX} -DCROSS=${CMAKE_CROSSCOMPILING} -DCC_ID=${CMAKE_C_COMPILER_ID}
+    -DHOST_PROC=${CMAKE_HOST_SYSTEM_PROCESSOR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/waitc
     "-DXSPE_CORE=${XSPE_CORE}" "-DXSPE_X86=${XSPE_X86}" "-DXSPE_A64=${XSPE_A64}"
     -P ${xspe_tests}/core/waitc.cmake)
 # x86-64's cost model in a build for another host: the one this file pins for the goldens (src/isa/x86/files.cmake)

@@ -5,17 +5,23 @@
 
 (defun waitc-isa-specs (pkg-name isa-name insn-names)
   (let* ((p (find-package pkg-name))
-         (isa-sym (and p (find-symbol isa-name p))))
-    (when (and isa-sym (gethash isa-sym *isas*))
+         (isa-sym (and p (find-symbol isa-name p)))
+         (info (and isa-sym (gethash isa-sym *isas*))))
+    (when info
       (loop for n in insn-names
             for sym = (find-symbol n p)
-            when sym collect (list isa-sym sym)))))
+            when (and sym (gethash sym (isa-insns-by-name info)))
+              collect (list isa-sym sym)))))
 
 (defun waitc-write-h ()
-  (let ((specs (append (waitc-isa-specs "ISA.X86" "X86" '("PAUSE" "MONITORX" "MWAITX" "TPAUSE"))
-                       (waitc-isa-specs "ISA.A64" "A64" '("YIELD" "WFE" "WFET")))))
+  (let* ((x86-specs (waitc-isa-specs "ISA.X86" "X86" '("PAUSE" "MONITORX" "MWAITX" "TPAUSE")))
+         (a64-specs (waitc-isa-specs "ISA.A64" "A64" '("YIELD" "WFE" "WFET")))
+         (specs (append x86-specs a64-specs))
+         (wfet-sym (let ((p (find-package "ISA.A64"))) (and p (find-symbol "WFET" p)))))
     (format t "/* waitgen.h - host CPU wait/hint helpers from DEFINSN via STEP-INSN-C (cmake/waitc.lisp). GENERATED. */~%")
     (format t "#ifndef CTIL_WAITGEN_H~%#define CTIL_WAITGEN_H 1~%")
+    (format t "#define CTIL_WAITGEN_HAS_WFET ~D~%"
+            (if (and wfet-sym (find wfet-sym a64-specs :key #'second)) 1 0))
     (format t "#ifdef CTIL_STEP_ASM~%#define CTIL_WAIT_STEP_ASM CTIL_STEP_ASM~%#else~%")
     (format t "#if defined(__GNUC__) && !defined(__xspe_cc__) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(__AARCH64EB__)~%")
     (format t "#define CTIL_WAIT_STEP_ASM 1~%#else~%#define CTIL_WAIT_STEP_ASM 0~%#endif~%#endif~%")

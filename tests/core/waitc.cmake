@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.28)
 include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 
-# 1. x86 waitgen.h emission via cmake/waitc.lisp
+# 1. x86 waitgen.h emission via cmake/waitc.lisp across every wait-feature subset
 execute_process(
     COMMAND "${CTIL}" "${CTIL_OPTS}" --eval ${ctil_cache_args}
         ${XSPE_CORE} ${XSPE_X86} "${SRC}/src/core/step.lisp" "${SRC}/src/core/stepplan.lisp" "${SRC}/cmake/waitc.lisp"
@@ -26,7 +26,62 @@ foreach(tok
     endif()
 endforeach()
 
-# 2. A64 waitgen.h emission via cmake/a64wfxt.lisp + reloaded sys.lisp + cmake/waitc.lisp
+set(waitc_out "${OUT}")
+if(NOT waitc_out)
+    set(waitc_out "${CMAKE_CURRENT_BINARY_DIR}/waitc_tmp")
+endif()
+file(MAKE_DIRECTORY "${waitc_out}")
+
+foreach(pair
+        "none;()"
+        "waitpkg;(:sse :sse2 :waitpkg)"
+        "mwaitx;(:sse :sse2 :mwaitx)"
+        "both;(:sse :sse2 :mwaitx :waitpkg)")
+    list(GET pair 0 x86_case)
+    list(GET pair 1 x86_feats)
+    set(host_ov "${waitc_out}/x86_${x86_case}.lisp")
+    file(WRITE "${host_ov}"
+        "(in-package :isa.x86)\n"
+        "(defmodel host :family x86 :isa x86 :role :host :vendor \"any\" :cpu-family 0 :cpu-model 0 :march \"\" "
+        ":source \"${x86_case}\" :features ${x86_feats})\n")
+    execute_process(
+        COMMAND "${CTIL}" "${CTIL_OPTS}" --eval ${ctil_cache_args}
+            ${XSPE_CORE} ${XSPE_X86} "${host_ov}" "${SRC}/src/isa/x86/misc.lisp"
+            "${SRC}/src/core/step.lisp" "${SRC}/src/core/stepplan.lisp" "${SRC}/cmake/waitc.lisp"
+        RESULT_VARIABLE rc OUTPUT_VARIABLE sub_h ERROR_VARIABLE sub_err)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "waitc.lisp (x86 ${x86_case}) failed (${rc}):\n${sub_err}")
+    endif()
+    if(NOT sub_h STREQUAL x86_h)
+        message(FATAL_ERROR "waitc.lisp (x86 ${x86_case}) output differs from full x86_h:\n${sub_h}")
+    endif()
+endforeach()
+
+# 2. A64 waitgen.h emission: baseline (no :wfxt) and :wfxt via cmake/a64wfxt.lisp + reloaded sys.lisp
+execute_process(
+    COMMAND "${CTIL}" "${CTIL_OPTS}" --eval ${ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_A64} "${SRC}/src/core/step.lisp" "${SRC}/src/core/stepplan.lisp" "${SRC}/cmake/waitc.lisp"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE a64_base_h ERROR_VARIABLE a64_base_err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "waitc.lisp (a64 baseline) failed (${rc}):\n${a64_base_err}")
+endif()
+foreach(tok
+        "#ifndef CTIL_WAITGEN_H"
+        "#define CTIL_WAITGEN_H 1"
+        "#define CTIL_WAITGEN_HAS_WFET 0"
+        "CTIL_STEP_WORD"
+        "CTIL_N(host_step_yield)(void)"
+        "CTIL_N(host_step_wfe)(void)")
+    string(FIND "${a64_base_h}" "${tok}" pos)
+    if(pos EQUAL -1)
+        message(FATAL_ERROR "waitc.lisp (a64 baseline) missing '${tok}':\n${a64_base_h}")
+    endif()
+endforeach()
+string(FIND "${a64_base_h}" "host_step_wfet" wfet_base_pos)
+if(NOT wfet_base_pos EQUAL -1)
+    message(FATAL_ERROR "waitc.lisp (a64 baseline) unexpectedly emitted host_step_wfet:\n${a64_base_h}")
+endif()
+
 execute_process(
     COMMAND "${CTIL}" "${CTIL_OPTS}" --eval ${ctil_cache_args}
         ${XSPE_CORE} ${XSPE_A64} "${SRC}/cmake/a64wfxt.lisp"
@@ -38,6 +93,7 @@ endif()
 foreach(tok
         "#ifndef CTIL_WAITGEN_H"
         "#define CTIL_WAITGEN_H 1"
+        "#define CTIL_WAITGEN_HAS_WFET 1"
         "CTIL_STEP_WORD"
         "CTIL_N(host_step_yield)(void)"
         "CTIL_N(host_step_wfe)(void)"
@@ -48,6 +104,37 @@ foreach(tok
         message(FATAL_ERROR "waitc.lisp (a64) missing '${tok}':\n${a64_h}")
     endif()
 endforeach()
+
+# 2b. Compile and run waitspin_rt.c against generated waitgen.h (CTIL_STEP_ASM default and 0)
+if(UNIX AND NOT CROSS AND CC AND NOT CC_ID STREQUAL "XCC")
+    set(rt_hdr "")
+    if(HOST_PROC MATCHES "^(x86_64|amd64|AMD64)$")
+        set(rt_hdr "${x86_h}")
+    elseif(HOST_PROC MATCHES "^(aarch64|arm64|ARM64)$")
+        set(rt_hdr "${a64_h}")
+    endif()
+    if(rt_hdr)
+        set(inc_dir "${waitc_out}/inc")
+        file(MAKE_DIRECTORY "${inc_dir}")
+        file(WRITE "${inc_dir}/waitgen.h" "${rt_hdr}")
+        foreach(asm_flag "" "-DCTIL_STEP_ASM=0")
+            set(tag "asm1")
+            if(asm_flag)
+                set(tag "asm0")
+            endif()
+            set(exe "${waitc_out}/waitspin_rt_${tag}")
+            xspe_cc_build("${exe}"
+                FLAGS -std=c99 -O2 -Wall -Wextra -Werror ${asm_flag}
+                    "-I${inc_dir}" "-I${SRC}/tools/ctil/resolute/unix" "-I${SRC}/tools/ctil/resolute/common"
+                SOURCES "${SRC}/tests/core/waitspin_rt.c"
+                LINK -pthread)
+            execute_process(COMMAND "${exe}" RESULT_VARIABLE rc OUTPUT_VARIABLE rt_out ERROR_VARIABLE rt_err)
+            if(NOT rc EQUAL 0)
+                message(FATAL_ERROR "waitspin_rt with waitgen.h (${tag}) failed (${rc}):\n${rt_out}\n${rt_err}")
+            endif()
+        endforeach()
+    endif()
+endif()
 
 # 3. Source invariants: zero (*) VLAs, A64 CNTFRQ_EL0 separation, LDAXR-before-WFE/WFET, no hardcoded prime forcing
 foreach(rel tools/ctil/resolute/unix/waitspin.h cmake/hostcpu.c cmake/hostcpu-a64.h)
