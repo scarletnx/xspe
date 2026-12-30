@@ -662,6 +662,8 @@ foreach(area ${xspe_areas})
         list(REMOVE_DUPLICATES XSPE_LISP)
     endif()
 endforeach()
+# the pairs whose plans the build searches, of those the isel area set (cmake/recpairs.cmake)
+xspe_isel_select_plans()
 
 # XSPE_PRESENT: the Vulkan presenter's files, whatever the build's GPU host (the tests of
 # tests/present load it); XSPE_PRESENT_VD the Voodoo's (src/present/files.cmake)

@@ -168,6 +168,30 @@ function(xspe_rec_plan_pairs out machine host host_pairs rec_pairs)
     set(${out} ${pairs} PARENT_SCOPE)
 endfunction()
 
+# xspe_isel_select_plans()  xspe_isel_plan_pairs: of the build's pairs onto its CPU host (xspe_isel_host_pairs), those
+# a recompiler takes. A guest with a pair that nothing takes runs in its interpreter: said by name, as wiring it to the
+# recompiler is what is left to do for it. Called once src/isel/files.cmake has set the pairs
+function(xspe_isel_select_plans)
+    xspe_rec_plan_pairs(taken "${XSPE_MACHINE}" "${XSPE_HOST}" "${xspe_isel_host_pairs}" "${XSPE_MACHINE_REC_PAIRS}")
+    set(unused)
+    foreach(pair ${xspe_isel_host_pairs})
+        if(NOT pair IN_LIST taken)
+            string(TOUPPER ${pair} name)
+            xspe_lisp_declared(decl define-auto-pair ${pair} ${XSPE_ISEL_${name}})
+            if(decl)
+                list(GET XSPE_ISEL_PAIR_ISAS_${pair} 0 guest)
+                list(APPEND unused "${guest} (${pair})")
+            endif()
+        endif()
+    endforeach()
+    if(unused)
+        list(JOIN unused ", " unused)
+        message(STATUS "isel: ${XSPE_MACHINE} has guests whose instructions could be searched and that no recompiler "
+            "of it takes: ${unused}. Not searched; they run in their interpreter")
+    endif()
+    set(xspe_isel_plan_pairs ${taken} PARENT_SCOPE)
+endfunction()
+
 # xspe_platform_has_spu(OUT ROOT PLATFORM)  whether PLATFORM declares Cell SPUs as a host execution domain
 # (src/os/<platform>/cellplan.lisp declaring a :spu engine alongside src/os/<platform>/sputhread.lisp)
 function(xspe_platform_has_spu out root platform)
