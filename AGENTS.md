@@ -77,6 +77,14 @@ benchmarks live in `.claude/rules/`.
   any fallback value (`docs/design.md`, "Decisions").
 - **Golden files are not proofs.** Check new output against the manual, `llvm-mc`, `qemu-aarch64` or hardware, and
   review every line of `git diff tests/`.
+- **Prove each formula that you write by hand with ucas** (`scarletnx/ucas`, [docs/tools.md](docs/tools.md)). This is
+  for integer and bit formulas: a mask, a shift count, a carry, a saturation, an address or pitch sum, a rewrite. Ask
+  if the formula and its definition are equal on the full domain (`equiv f g`, with `ftz` or `noftz` for floats). Do
+  this before you open the PR. Put the statement and the answer in the PR body, one line for each formula.
+  - If ucas gives a counterexample, correct the formula. Do not make the domain smaller only to get a proof.
+  - The proof of a plan does not replace this. There, a false rewrite only loses plans, and no message tells you.
+  - A proof does not replace a test against the interpreter, the manual or hardware.
+  - If ucas cannot answer, write that in the PR, and write which part of the domain you tested.
 - **PR test gate and golden policy** (`xspe-test`, `xspe-pr`):
   - Before you open the PR, run `python3 tools/ci/check-placement.py --base origin/main` and
     `python3 tools/ci/affected-tests.py --build build origin/main...HEAD`.
