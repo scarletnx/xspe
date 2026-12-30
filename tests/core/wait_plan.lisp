@@ -158,11 +158,11 @@
         (wp-check-eq "x86 host preserves *cost-cpu* over a64" *cost-cpu* 'isa.x86::znver4)
         (isa.ppc::register-ppc-cost 'isa.ppc::ppc-test-preserve :cycle "test" '(:clock-mhz 3200) dummy-rows)
         (wp-check-eq "x86 host preserves *cost-cpu* over ppc" *cost-cpu* 'isa.x86::znver4)
-        ;; A64 host build selects registered A64 model over generic-cpu
+        ;; A64 registration preserves *cost-cpu* until buildmodel.cmake selects the real host A64 model
         (register-model 'build '(:family build :role :build :rec-host :a64))
         (setq *cost-cpu* 'generic-cpu)
         (isa.a64::register-a64-cost 'isa.a64::a64-test-select :cycle "test" '(:clock-mhz 3533) dummy-rows)
-        (wp-check-eq "a64 host selects a64 model" *cost-cpu* 'isa.a64::a64-test-select)
+        (wp-check-eq "a64 registration preserves *cost-cpu*" *cost-cpu* 'generic-cpu)
         ;; PPC/LV2 host build selects registered PPC model over generic-cpu
         (register-model 'build '(:family build :role :build :rec-host :ppc))
         (setq *cost-cpu* 'generic-cpu)
