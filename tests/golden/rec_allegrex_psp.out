@@ -22,14 +22,15 @@ prog 20: state A553C49902DAE21F, pc 88900074, ran 25, exc 5: same, entered 4 tim
 prog 21: state BAD8F025591B1917, pc 08900054, ran 21, exc 6: same, entered 2 times, 0 through links
 prog 22: state 811BAF35CB0CCD21, pc 08900040, ran 12, exc 5: same, entered 5 times, 0 through links
 prog 23: state 78CD0587FA4EBDEE, pc 8890008C, ran 6000, exc 0: same, entered 322 times, 158 through links
-vfpu 0 : state 308CADF1193D4BA8, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-vfpu 1 : state EA44560AFA2EAA29, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-vfpu 2 : state 6132EE97EAB23690, pc 88900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-vfpu 3 : state 3CD3E4692F1B07A0, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-vfpu 4 : state 7D9A9D77B19210CC, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-vfpu 5 : state 91CAF1B2B638C800, pc 88900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-vfpu 6 : state EEF7EAB804A3F61B, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-vfpu 7 : state 64C61DA95EA49D1B, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
+vfpu 0 : state 46A12EBB0370C53F, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
+vfpu 1 : state 20F4635588322D70, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
+vfpu 2 : state 485193F49F532EDF, pc 88900000, ran 6000, exc 0: same, entered 6 times, 6 through links
+vfpu 3 : state 8E7AE43A973928B4, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
+vfpu 4 : state 2F8D28233D36CBB4, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
+vfpu 5 : state 464E1A75621437A1, pc 88900000, ran 6000, exc 0: same, entered 6 times, 6 through links
+vfpu 6 : state 36A7BEE9D8C9E54B, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
+vfpu 7 : state 537BD4AEACFD28F5, pc 08900000, ran 6000, exc 0: same, entered 6 times, 6 through links
 self-modifying loop: state A6DDB85D839DFAC8, pc 08902020, ran 6000, exc 0: same, entered 1709 times, 0 through links
 a loop rewritten from another line: state 97AB8C9608A20E93, pc 08904108, ran 6000, exc 0: same, entered 1205 times, 593 through links
-blocks 2988; instructions native 21923, interpreted 377; branches 2988 (native slots 2985), lines dropped 1487, cells emptied for a dropped block 2318
+blocks 2988; instructions native 22087, interpreted 213; branches 2988 (native slots 2985), lines dropped 1487, cells emptied for a dropped block 2318
+lv.s loads 32 bits natively, sv.s stores 32
