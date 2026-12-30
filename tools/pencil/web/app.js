@@ -1026,7 +1026,7 @@ function renderAudit() {
     { label: 'Total Findings', value: state.audit.length, cls: '' },
     { label: 'Certain', value: certain, cls: certain ? 'warn' : 'ok' },
     { label: 'To Be Checked', value: check, cls: '' },
-    { label: allIndexedLoaded ? `Loose in all ${totalIndexed} kits` : `Kits looked at`, value: allIndexedLoaded ? looseAll : `${totalLoaded} / ${totalIndexed}`, cls: allIndexedLoaded && looseAll ? 'warn' : '' },
+    { label: allIndexedLoaded ? `Loose in all ${totalIndexed} kits` : 'Kits looked at', value: allIndexedLoaded ? looseAll : `${totalLoaded}<span class="kpi-sep">/</span>${totalIndexed}`, cls: allIndexedLoaded && looseAll ? 'warn' : '' },
   ];
   $('#audit-kpis').innerHTML = kpis
     .map((k) => `<div class="kpi-card"><div class="kpi-label">${esc(k.label)}</div><div class="kpi-value ${k.cls}">${k.value}</div></div>`)
@@ -1065,11 +1065,11 @@ function renderAudit() {
     const cert = f.certainty || f.status || 'to_be_checked';
     const tr = el('tr');
     tr.innerHTML = `
-      <td><span class="sev-badge ${esc(cert)}">${cert === 'certain' ? 'certain' : 'to be checked'}</span></td>
-      <td class="muted">${esc(f.area || f.category || 'General')}</td>
-      <td class="mono">${esc(f.targetLabel || f.targetId)}</td>
-      <td><div class="strong mono">${esc(f.code)}${f.kit ? ` · ${esc(f.kit)}` : ''}</div><div class="muted">${esc(f.message)}</div></td>
-      <td></td>
+      <td class="col-status"><span class="sev-badge ${esc(cert)}">${cert === 'certain' ? 'certain' : 'to be checked'}</span></td>
+      <td class="col-cat muted">${esc(f.area || f.category || 'General')}</td>
+      <td class="col-target mono">${esc(f.targetLabel || f.targetId)}</td>
+      <td class="col-finding"><div class="finding-title strong mono">${esc(f.code)}${f.kit ? ` · ${esc(f.kit)}` : ''}</div><div class="finding-msg muted">${esc(f.message)}</div></td>
+      <td class="col-actions"></td>
     `;
     const btn = el('button', { class: 'btn-secondary' }, 'Locate');
     btn.addEventListener('click', async () => {
@@ -1121,18 +1121,18 @@ function renderMachines() {
   if (state.machineLayout === 'table') {
     const card = el('div', { class: 'table-card' });
     const table = el('table', { class: 'data-table' });
-    table.innerHTML = '<thead><tr><th>ID</th><th>Name</th><th>Maker</th><th>Guests</th><th>Boards</th><th>Modes</th><th></th></tr></thead><tbody></tbody>';
+    table.innerHTML = '<thead><tr><th>ID</th><th>Name</th><th>Maker</th><th>Guests</th><th>Boards</th><th>Modes</th><th class="col-actions"></th></tr></thead><tbody></tbody>';
     const tb = table.querySelector('tbody');
     for (const m of list) {
       const tr = el('tr');
       tr.innerHTML = `
-        <td class="mono strong">${esc(m.kit)}</td>
+        <td class="col-isa mono strong">${esc(m.kit)}</td>
         <td>${esc(m.displayName)}</td>
-        <td class="muted">${esc(m.maker || 'Other')}</td>
+        <td class="col-cat muted">${esc(m.maker || 'Other')}</td>
         <td><div class="pill-list">${(m.guests || []).map((g) => `<span class="mini-pill">${esc(g)}</span>`).join('')}</div></td>
         <td><div class="pill-list">${(m.boards || []).map((b) => `<span class="mini-pill">${esc(b)}</span>`).join('')}</div></td>
         <td><div class="pill-list">${(m.modes || [m.mode || 'hle']).map((md) => `<span class="mini-pill accent">${esc(md)}</span>`).join('')}</div></td>
-        <td></td>
+        <td class="col-actions"></td>
       `;
       const btn = el('button', { class: 'btn-secondary' }, 'Wiring →');
       btn.addEventListener('click', () => openKit(m));
@@ -1301,8 +1301,8 @@ function renderInstructionPaths() {
   for (const r of list) {
     const tr = el('tr');
     tr.innerHTML = `
-      <td class="mono strong">${esc(r.isa)}</td>
-      <td><span class="mini-pill accent">${esc(r.kind)}</span></td>
+      <td class="col-isa mono strong">${esc(r.isa)}</td>
+      <td class="col-role"><span class="mini-pill accent">${esc(r.kind)}</span></td>
       <td><div class="pill-list">${(r.isel || []).map((x) => `<span class="mini-pill">${esc(x)}</span>`).join('') || '<span class="muted">—</span>'}</div></td>
       <td><div class="pill-list">${(r.rec || []).map((x) => `<span class="mini-pill ok">${esc(x)}</span>`).join('') || '<span class="muted">—</span>'}</div></td>
       <td><div class="pill-list">${(r.models || []).map((x) => `<span class="mini-pill">${esc(x)}</span>`).join('') || '<span class="muted">—</span>'}</div></td>
@@ -1574,11 +1574,12 @@ async function main() {
     if (req.kit && req.kit !== state.consoleId) loadKitGraph(req.kit, req.mode, false);
   });
 
+  const initTab = new URLSearchParams(location.search).get('tab');
+  if (initTab && ['graph', 'audit', 'machines', 'presenters', 'paths'].includes(initTab)) switchTab(initTab);
   await loadDataset();
   const req = requestedKitFromUrl();
   const initialKit = req.kit && state.kits.some((k) => k.kit === req.kit) ? req.kit : pickDefaultKit(state.kits);
   await loadKitGraph(initialKit, req.mode, Boolean(req.kit));
-  const initTab = new URLSearchParams(location.search).get('tab');
   if (initTab && ['graph', 'audit', 'machines', 'presenters', 'paths'].includes(initTab)) switchTab(initTab);
 }
 

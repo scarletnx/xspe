@@ -34,6 +34,7 @@ function makeEl(tag) {
     setAttribute() {},
     getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; },
     appendChild(c) { this.children.push(c); return c; },
+    get lastElementChild() { return this.children[this.children.length - 1] || makeEl('td'); },
     querySelector() { return makeEl('div'); },
   };
 }
@@ -89,6 +90,12 @@ const out = vm.runInContext(`(() => {
   state.presenters = [];
   state.instructionPaths = [];
   state.follows = [];
+  state.kits = [{ kit: 'ps3', mode: 'hle' }, { kit: 'n64', mode: 'hle' }];
+  state.kitCache = new Map([['ps3', intKit]]);
+  state.audit = [{ certainty: 'to_be_checked', area: 'Loose in this kit', code: 'LOOSE_IN_KIT', kit: 'ps3', targetId: 'loose:a', targetLabel: 'src/core/a.lisp', message: 'msg' }];
+  renderAudit();
+  const auditRowHtml = document.querySelector('#audit-tbody').children.map((c) => c.innerHTML).join('\\n');
+  const auditKpiHtml = document.querySelector('#audit-kpis').innerHTML;
   renderPresenters();
   renderInstructionPaths();
   const emptyPres = document.querySelector('#presenters-grid').children.map((c) => c.innerHTML).join('\\n');
@@ -139,6 +146,8 @@ const out = vm.runInContext(`(() => {
     metricsZero,
     emptyPres,
     emptyPaths,
+    auditRowHtml,
+    auditKpiHtml,
     defaultFromReal: pickDefaultKit([{ kit: '2600' }, { kit: 'gba' }, { kit: 'n64' }]),
     defaultFromSample: pickDefaultKit([{ kit: 'example-a' }]),
     traceOneHop: {
@@ -176,6 +185,9 @@ def main() -> int:
     html = index_html.read_text(encoding="utf-8")
     if re.search(r"<style\b|style\s*=|<script(?![^>]*\bsrc=)", html, re.IGNORECASE):
         errors.append("index.html contains inline style or inline script")
+    css = styles_css.read_text(encoding="utf-8")
+    if "white-space: nowrap" not in css or "@media (max-width: 1320px)" not in css:
+        errors.append("styles.css missing nowrap / 1320px compact topbar breakpoint")
 
     node = shutil.which("node")
     if not node:
@@ -202,6 +214,11 @@ def main() -> int:
             errors.append(f"empty presenters missing placeholder: {got['emptyPres']!r}")
         if "Not known yet" not in got["emptyPaths"]:
             errors.append(f"empty instruction_paths missing placeholder: {got['emptyPaths']!r}")
+        for cls in ('col-status', 'col-cat', 'col-target', 'col-finding', 'col-actions'):
+            if cls not in (got.get("auditRowHtml") or ""):
+                errors.append(f"audit row missing {cls} cell class")
+        if 'kpi-sep' not in (got.get("auditKpiHtml") or ""):
+            errors.append(f"audit KPI missing tight kpi-sep divider: {got.get('auditKpiHtml')!r}")
         if got.get("defaultFromReal") != "n64":
             errors.append(f"default kit expected n64, got {got.get('defaultFromReal')!r}")
         if got.get("defaultFromSample") != "example-a":

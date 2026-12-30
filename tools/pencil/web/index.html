@@ -113,7 +113,6 @@
                 </label>
 
                 <div class="toolbar-spacer"></div>
-                <div class="graph-metrics mono" id="graph-metrics">0 boxes · 0 wires</div>
                 <div class="btn-group">
                   <button id="btn-fit" class="btn-secondary" title="Fit graph to view (F)">Fit</button>
                   <button id="btn-reset" class="btn-secondary" title="Reset filters and view">Reset</button>
@@ -124,6 +123,7 @@
             <div class="toolbar-row layers" id="layer-bar">
               <span class="control-label">Layers</span>
               <div class="layer-chips" id="layer-chips"></div>
+              <div class="graph-metrics mono" id="graph-metrics">0 boxes · 0 wires</div>
             </div>
           </div>
 
@@ -183,10 +183,14 @@
             <div class="kpi-grid" id="audit-kpis"></div>
             <div class="filter-bar">
               <div class="search-field">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="m20 20-3.5-3.5"></path>
+                </svg>
                 <input id="audit-search" type="search" placeholder="Filter findings by code, target, or message…">
               </div>
               <div class="chip-group" id="audit-sev-filters"></div>
-              <div class="chip-group" id="audit-cat-filters"></div>
+              <div class="chip-group filter-row-areas" id="audit-cat-filters"></div>
             </div>
             <div class="table-card">
               <table class="data-table">
@@ -226,6 +230,10 @@
             </div>
             <div class="filter-bar">
               <div class="search-field">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="m20 20-3.5-3.5"></path>
+                </svg>
                 <input id="machine-search" type="search" placeholder="Search consoles by name, maker, ISA, or OS…">
               </div>
               <select id="machine-maker-filter" class="inline-select"></select>
@@ -270,6 +278,10 @@
 
             <div class="filter-bar">
               <div class="search-field">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="m20 20-3.5-3.5"></path>
+                </svg>
                 <input id="paths-search" type="search" placeholder="Filter by ISA, ISel module, Rec module, or machine…">
               </div>
               <div class="chip-group" id="paths-kind-filters"></div>
