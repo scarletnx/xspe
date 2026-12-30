@@ -1011,7 +1011,7 @@ EOI
   <uses-feature android:glEsVersion="0x00020000"/>
   <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
   <application android:label="xspe"$icon_attr android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
-      android:extractNativeLibs="true" android:hardwareAccelerated="true"$debuggable>
+      android:extractNativeLibs="true" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="false"$debuggable>
     <activity android:name="org.libsdl.app.SDLActivity" android:exported="true" android:launchMode="singleInstance"
         android:alwaysRetainTaskState="true"
         android:screenOrientation="sensorLandscape"

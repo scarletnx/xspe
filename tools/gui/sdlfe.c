@@ -256,6 +256,10 @@ XpView *xp_open(const XpArgs *o, const char *prog, double *scale_out)
 	memset(v, 0, sizeof *v);
 	/* no _NET_WM_BYPASS_COMPOSITOR on X11: KWin suspends compositing while such a window is open and flashes black on close */
 	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+	/* Android: Back is the menu's key (K_BACK), not the end of the app; a device of arrow keys alone (a remote, a keyboard's
+	   arrows) is a keyboard, not the first gamepad */
+	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+	SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK, "0");
 	/* --shot draws without the user's display: SDL's offscreen driver, unless SDL_VIDEODRIVER names one */
 	if (o->shot && !getenv("SDL_VIDEODRIVER"))
 		SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
@@ -453,9 +457,13 @@ static int SDLCALL play_read(void *arg)
 static bool SDLCALL play_watch(void *arg, SDL_Event *e)
 {
 	XpView *v = arg;
-	if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_WINDOW_MINIMIZED)
+	if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) /* a phone's: the machine stands still until the app is back */
+		gs_flags(v->play.g, MENUSCR_FOCUS, MENUSCR_BACKGROUND | MENUSCR_PAUSE);
+	else if (e->type == SDL_EVENT_WINDOW_MINIMIZED)
 		gs_flags(v->play.g, MENUSCR_FOCUS, MENUSCR_BACKGROUND);
-	else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND || e->type == SDL_EVENT_WINDOW_RESTORED)
+	else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND)
+		gs_flags(v->play.g, MENUSCR_BACKGROUND | MENUSCR_PAUSE, MENUSCR_FOCUS);
+	else if (e->type == SDL_EVENT_WINDOW_RESTORED)
 		gs_flags(v->play.g, MENUSCR_BACKGROUND, MENUSCR_FOCUS);
 	return true;
 }
@@ -533,7 +541,6 @@ static void play_front(XpView *v)
 {
 	int n = 0;
 	v->play.front = 1;
-	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"); /* it brings the menu, not the end of the app */
 	SDL_DisableScreenSaver();
 	SDL_HideCursor();
 	SDL_SetRenderLogicalPresentation(v->ren, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
@@ -557,7 +564,6 @@ static void play_behind(XpView *v)
 	gs_release(v->play.g);
 	memset(v->play.down, 0, sizeof v->play.down);
 	v->play.mouse = 0;
-	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "0");
 	SDL_EnableScreenSaver();
 	SDL_ShowCursor();
 	/* xp_begin makes the canvas's texture again, with its own coordinates: the whole menu is drawn */
