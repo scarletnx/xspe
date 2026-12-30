@@ -843,6 +843,16 @@
     (let ((have (assume-conjuncts stronger)))
       (every (lambda (c) (member c have :test #'equal)) (assume-conjuncts weaker))))
 
+  (defun assume-needed (assume fields names-fn &rest forms)
+    "ASSUME without its tests (= F K) of a field F of FIELDS ((name . width) ...) that neither FORMS nor another of its
+     tests names (NAMES-FN form (F)): with a K that F can have, what is proved of FORMS under ASSUME holds without them"
+    (let ((all (assume-conjuncts assume)))
+      (cons 'and (remove-if (lambda (c)
+                              (let ((w (and (consp c) (eq (car c) '=) (= (length c) 3) (integerp (third c)) (cdr (assoc (second c) fields)))))
+                                (and w (< -1 (third c) (ash 1 w))
+                                     (notany (lambda (x) (funcall names-fn x (list (second c)))) (append forms (remove c all :test #'eq))))))
+                            all))))
+
   (defun nested-static-if-test (x test-pred static-pred)
     "Walk DAG X for a nested (if TEST THEN ELSE) whose TEST satisfies TEST-PRED.
      For compound test expressions (CONSP (SECOND TEST)), skip pure-static leaves where both

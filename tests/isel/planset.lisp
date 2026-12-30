@@ -108,7 +108,28 @@
     (set-check "prove-write memo isolates host float modes"
                (list (car (prove-write '(:gpr isa.mips::rd) 0 '(:leaf 1) :host h-rz :isa 'isa.mips::r5900))
                      (eq (car (prove-write '(:gpr isa.mips::rd) 0 '(:leaf 1) :host h-rn :isa 'isa.mips::r5900)) :proved))
-               '(:proved nil)))
+               '(:proved nil))
+    ;; a proof is kept without the tests of fields that nothing in it reads, so another variant of the instruction
+    ;; (PowerPC's Rc = 1 beside Rc = 0) has it too; a test that it reads, or that no value passes, stays
+    (set-check "assume-needed leaves out the tests of fields that nothing reads"
+               (let ((fields '((rc . 1) (ra . 5) (rb . 5))))
+                 (list (core::assume-needed '(and (= rc 1) (= ra 3) (/= ra rb)) fields #'mentions-p '(:reg d) 7)
+                       (core::assume-needed '(and (= rc 1) (= ra 3)) fields #'mentions-p '(:reg ra) '(:leaf 1))
+                       (core::assume-needed '(and (= rc 2) (= ra 0) (= ra 1) (= (:reg a) 0)) fields #'mentions-p 1)
+                       (core::assume-needed nil fields #'mentions-p 1)))
+               '((and (= ra 3) (/= ra rb)) (and (= ra 3)) (and (= rc 2) (= ra 0) (= ra 1) (= (:reg a) 0)) (and)))
+    (let ((*prove-write-memo* (make-hash-table :test #'equal)))
+      (flet ((proved (guest plan rc)
+               (eq :proved (car (prove-write '(:gpr isa.mips::rd) guest plan :host h-rn :isa 'isa.mips::r5900
+                                                                             :fields '((rc . 1)) :assume `(and (= rc ,rc)))))))
+        (set-check "prove-write memo: a proof under a field's value is not one under another"
+                   (list (proved 'rc '(:leaf 1) 1) (proved 'rc '(:leaf 1) 0)   ; the guest reads the field
+                         (proved 0 '(:leaf rc) 0) (proved 0 '(:leaf rc) 1)     ; the plan does
+                         (proved 0 '(:leaf 1) 2) (proved 0 '(:leaf 1) 0))      ; no value of one bit is 2: all holds there
+                   '(t nil t nil t nil))
+        (set-check "prove-write memo: a proof that reads no field is every value's"
+                   (list (proved 1 '(:leaf 1) 0) (gethash (list '(:gpr isa.mips::rd) 1 '(:leaf 1) nil nil) *prove-write-memo*))
+                   '(t (((and) :proved)))))))
   ;; Delta-feature tile filter: zero re-searches when host features are a subset of the plan set's
   ;; baseline; when :pclmulqdq is in delta, only clmul/crc32-eligible partial/refused entries
   ;; re-search (unrelated partial/refused entries and fully covered entries stay untouched), and

@@ -806,6 +806,19 @@
   (defun seed-guard-p (g)
     (and (consp g) (eq (car g) 'seed)))
 
+  (defun tiling-sets (tilings)
+    "TILINGS ((name variant ...) ...), a variant (cost guards ...), as ((name (at k variant) ...) ...): the variants of
+     one instruction under one set of seeds, each with its place among them all and among the instruction's"
+    (let ((at 0) (sets nil))
+      (loop for (name . variants) in tilings
+            do (let ((own nil))
+                 (loop for v in variants for k from 1
+                       do (let* ((seeds (remove-if-not #'seed-guard-p (second v))) (set (assoc seeds own :test #'equal))
+                                 (x (list (incf at) k v)))
+                            (if set (nconc set (list x)) (push (list seeds name x) own))))
+                 (setq sets (append (mapcar #'cdr own) sets))))
+      (nreverse sets)))
+
   (defun seed-slots (seeds known all)
     "the entries of ALL, ((slot . width) ...), that SEEDS name and KNOWN has not; a seed of none is an error"
     (loop for seed in seeds

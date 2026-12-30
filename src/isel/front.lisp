@@ -1869,33 +1869,29 @@
             r))))
 
   (defun prove-guest-tilings (isa host tilings &key slots files extra-readers fpr-compat addr-slots)
-    "-> (values rows pinned-count) for every variant of TILINGS, the instructions in WORKER-COUNT
-     workers at once (WORKER-MAP), each proof alone"
+    "-> (values rows pinned-count) for every variant of TILINGS, in WORKER-COUNT workers at once (WORKER-MAP) those of
+     one instruction under one set of seeds: one instruction alone may be a seventh of the work, and a write that
+     two variants of a set have alike is proved once (*PROVE-WRITE-MEMO*)"
     (funcall (host-entry host :tiles)) ; build host tiles once outside timings
-    (let* ((each (worker-map (lambda (x)
-                               (destructuring-bind (name . variants) x
-                                 (let ((pinned 0))
-                                   (list (loop for v in variants
-                                               for k from 1
-                                               collect (multiple-value-bind (r us)
-                                                           (timed (multiple-value-bind (r pin)
-                                                                      (with-simp-memo
-                                                                        (prove-guest-variant isa host name v :slots slots :files files
-                                                                                             :extra-readers extra-readers
-                                                                                             :fpr-compat fpr-compat
-                                                                                             :addr-slots addr-slots))
-                                                                    (when (and pin (eq (car r) :proved)) (incf pinned))
-                                                                    r))
-                                                         (list (if (= k 1) name (format nil "~(~A~)/~D" name k)) r us)))
-                                         pinned))))
-                             tilings :what (format nil "the ~(~A~) plans' proofs" (core::isa-key isa))
-                             :name #'first))
-           (rows (loop for e in each append (first e))))
+    (let* ((each (worker-map (lambda (set)
+                               (let ((name (first set)) (*prove-write-memo* (make-hash-table :test 'equal)))
+                                 (with-simp-memo
+                                   (loop for (at k v) in (rest set)
+                                         collect (multiple-value-bind (r us)
+                                                     (timed (multiple-value-list
+                                                             (prove-guest-variant isa host name v :slots slots :files files
+                                                                                  :extra-readers extra-readers :fpr-compat fpr-compat
+                                                                                  :addr-slots addr-slots)))
+                                                   (list at (and (second r) (eq (car (first r)) :proved))
+                                                         (if (= k 1) name (format nil "~(~A~)/~D" name k)) (first r) us))))))
+                             (tiling-sets tilings) :what (format nil "the ~(~A~) plans' proofs" (core::isa-key isa)) :name #'first))
+           (each (sort (loop for e in each append e) #'< :key #'first))
+           (rows (mapcar #'cddr each)))
       ;; a proof in a worker sampled the exact cases it cites there (FEXACT-CHECK); PROVE-REPORT reads
       ;; those samples here, the same with the generator's seed kept
       (when (some (lambda (r) (and (eq (car (second r)) :proved) (getf (cdr (second r)) :exact))) rows)
         (fexact-check))
-      (values rows (reduce #'+ each :key #'second))))
+      (values rows (count-if #'second each))))
 
   (defun guest-sample-seed (name)
     "RND's seed for the samples that check instruction NAME's plans: from its name alone, so that they
