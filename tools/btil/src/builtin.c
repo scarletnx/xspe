@@ -3,9 +3,8 @@
  */
 #define _DEFAULT_SOURCE /* glibc: clock_gettime under -std=c99 */
 #include "lisp.h"
-#include "engine.h"
-#include "gpudisp.h"
 #include "value.h"
+#include "builtin.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -17,35 +16,25 @@
 #include <windows.h>
 #endif
 
-#define A0 car(args)
-#define A1 car(cdr(args))
-#define A2 car(cdr(cdr(args)))
-#define A3 car(cdr(cdr(cdr(args))))
-#define DEF(name) static L name(L args, L form)
-
 void mark_special(L sym);
 
-#if defined(__GNUC__)
-__attribute__((noreturn))
-#endif
-static L type_err(L x, const char *want, L form);
-static L type_err(L x, const char *want, L form)
+L type_err(L x, const char *want, L form)
 {
 	ctil_error(form, "%s is not %s", print_to_string(x, 1), want);
 }
 
-static iv int_arg(L x, L form)
+iv int_arg(L x, L form)
 {
 	if (!INTP(x))
 		type_err(x, "an integer", form);
 	return INT_IV(x);
 }
 
-static L S_KW_KEY, S_KW_TEST, S_KW_TEST_NOT, S_KW_START, S_KW_END, S_KW_FROM_END;
-static L S_PCT_STRUCT_INCLUDE, S_STAR_STDOUT, S_ENDP_SYM, S_CHAR_SYM;
+L S_KW_KEY, S_KW_TEST, S_KW_TEST_NOT, S_KW_START, S_KW_END, S_KW_FROM_END;
+L S_PCT_STRUCT_INCLUDE, S_STAR_STDOUT, S_ENDP_SYM, S_CHAR_SYM;
 static L S_KW_INTERNAL, S_KW_EXTERNAL, S_KW_INHERITED;
 
-static inline int small_int(L x, L form)
+int small_int(L x, L form)
 {
 	if (IMMP(x))
 		return (int)ctil_imm_decode(x);
@@ -75,7 +64,7 @@ static double flt_val(L x, L form)
 
 static int numberp(L x) { return KIND(x) == K_INT || KIND(x) == K_FLT; }
 
-static const char *str_arg(L x, L form)
+const char *str_arg(L x, L form)
 {
 	if (STRP(x))
 		return STR_P(x);
@@ -853,7 +842,7 @@ static int equalp(L a, L b)
 	return eql(a, b);
 }
 
-DEF(p_eq)
+L p_eq(L args, L form)
 {
 	L a = A0, b = A1;
 	if (a == b)
@@ -863,8 +852,8 @@ DEF(p_eq)
 	return BOOL((H_KIND(a) == K_INT && H_KIND(b) == K_INT && iv_eq(g_objs.i.v[H_IDX(a)], g_objs.i.v[H_IDX(b)])) ||
 		    (H_KIND(a) == K_CHR && H_KIND(b) == K_CHR && CHR_CODE(a) == CHR_CODE(b)));
 }
-DEF(p_eql) { return BOOL(eql(A0, A1)); }
-DEF(p_equal) { return BOOL(equal(A0, A1)); }
+L p_eql(L args, L form) { return BOOL(eql(A0, A1)); }
+L p_equal(L args, L form) { return BOOL(equal(A0, A1)); }
 DEF(p_equalp) { return BOOL(equalp(A0, A1)); }
 
 /* ---- type predicates ------------------------------------------------------ */
@@ -1113,694 +1102,13 @@ DEF(p_values) { return call_values(estk_copy(args)); }
 
 DEF(p_values_list) { return call_values(A0); }
 
-DEF(p_identity) { return A0; }
-
-/* ---- natives: C versions of prelude functions, for the evaluator -----------------------------
- * The prelude defines MEMBER, ASSOC, GETF, ENDP, FIND-IF, SOME, EVERY, MAPCAR, STRING= and SEARCH in Lisp: that
- * is what the lowering
- * compiles and what ECL compares. Interpreted, each element of a list costs them a Lisp call or
- * two and their keyword arguments a parse, and they are most of the transpile time (MEMBER alone
- * makes a third of every allocation while the PPU plans are searched). (%NATIVE-EVAL 'NAME) after
- * a definition makes the evaluator run its C version here instead, while NAME still names that
- * definition. Each gives what the Lisp gives; a case it does not take itself (an unknown keyword,
- * an odd keyword list, a dotted list, a vector, :START, :END, :FROM-END) runs the Lisp definition,
- * which signals or computes as before; a list that ends in an atom signals through ENDP, as the
- * prelude's loops do. */
-
-/* (key . value) pairs of the keyword arguments ARGS, each of NAMES or else not taken: 0 when
- * the list is odd or names another keyword; the first of a repeated keyword counts */
-static int native_keys_syms(L args, const L *kws, L *vals, int n)
-{
-	int i;
-	char seen[8] = {0};
-	for (i = 0; i < n; i++)
-		vals[i] = NIL;
-	for (; CONSP(args); args = CDR(CDR(args))) {
-		L k = CAR(args);
-		if (!CONSP(CDR(args)))
-			return 0;
-		for (i = 0; i < n; i++)
-			if (k == kws[i])
-				break;
-		if (i == n)
-			return 0;
-		if (!seen[i]) {
-			seen[i] = 1;
-			vals[i] = CAR(CDR(args));
-		}
-	}
-	return args == NIL;
-}
+L p_identity(L args, L form) { return A0; }
 
 /* FN applied to (A) and to (A B), the argument list on the evaluator's stack as eval_args makes a call's:
  * the call returns before it goes back, and a function that keeps its arguments copies them */
-static L call1(L fn, L a) { return apply_fn1(fn, a); }
+L call1(L fn, L a) { return apply_fn1(fn, a); }
 
-static L call2(L fn, L a, L b) { return apply_fn2(fn, a, b); }
-
-enum { NT_EQL = 0, NT_EQ = 1, NT_EQUAL = 2, NT_GENERAL = 3 };
-
-static inline int native_eq_val(L a, L b)
-{
-	return a == b || (INTP(a) && INTP(b) && iv_eq(INT_IV(a), INT_IV(b))) ||
-	       (KIND(a) == K_CHR && KIND(b) == K_CHR && CHR_CODE(a) == CHR_CODE(b));
-}
-
-static inline int native_test_kind(L test, L test_not)
-{
-	L tf;
-	if (test_not != NIL)
-		return NT_GENERAL;
-	if (test == NIL)
-		return NT_EQL;
-	tf = test;
-	if (SYMBOLP(tf) && (SYM_FLAGS(tf) & SF_FBOUND) && !(SYM_FLAGS(tf) & SF_MACRO))
-		tf = SYM_FN(tf);
-	if (KIND(tf) == K_PRIM) {
-		if (PRIM_FN(tf) == p_eql)
-			return NT_EQL;
-		if (PRIM_FN(tf) == p_eq)
-			return NT_EQ;
-		if (PRIM_FN(tf) == p_equal)
-			return NT_EQUAL;
-	}
-	return NT_GENERAL;
-}
-
-static inline int native_is_id_key(L key)
-{
-	L kf;
-	if (key == NIL)
-		return 1;
-	kf = key;
-	if (SYMBOLP(kf) && (SYM_FLAGS(kf) & SF_FBOUND) && !(SYM_FLAGS(kf) & SF_MACRO))
-		kf = SYM_FN(kf);
-	return KIND(kf) == K_PRIM && PRIM_FN(kf) == p_identity;
-}
-
-/* the test of TEST and TEST-NOT (the prelude's %TEST-FN) applied to A and B */
-static int native_test(L test, L test_not, L a, L b)
-{
-	switch (native_test_kind(test, test_not)) {
-	case NT_EQL:
-		return eql(a, b);
-	case NT_EQ:
-		return native_eq_val(a, b);
-	case NT_EQUAL:
-		return equal(a, b);
-	default:
-		if (test_not != NIL)
-			return call2(test_not, a, b) == NIL;
-		return call2(test, a, b) != NIL;
-	}
-}
-
-/* KEY (the prelude's %KEY-FN) applied to X */
-static L native_key(L key, L x)
-{
-	if (native_is_id_key(key))
-		return x;
-	return call1(key, x);
-}
-
-/* X, the atom a list ended in: the error the prelude's ENDP gives for it */
-static L native_not_list(L x)
-{
-	return apply_lisp(SYM_FN(S_ENDP_SYM), list1(x));
-}
-
-static L native_endp(L fn, L args, L form)
-{
-	L x = car(args);
-	(void)form;
-	if (!LISTP(x) || CDR(args) != NIL)
-		return apply_lisp(fn, args);
-	return BOOL(x == NIL);
-}
-
-static L native_member(L fn, L args, L form)
-{
-	L kws[3] = {S_KW_KEY, S_KW_TEST, S_KW_TEST_NOT};
-	L kv[3], item, l;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)))
-		return apply_lisp(fn, args);
-	if (CDR(CDR(args)) == NIL) {
-		item = CAR(args);
-		for (l = CAR(CDR(args)); CONSP(l); l = CDR(l))
-			if (eql(item, CAR(l)))
-				return l;
-		return l == NIL ? NIL : native_not_list(l);
-	}
-	if (!native_keys_syms(CDR(CDR(args)), kws, kv, 3))
-		return apply_lisp(fn, args);
-	item = CAR(args);
-	{
-		int tk = native_test_kind(kv[1], kv[2]);
-		int no_key = native_is_id_key(kv[0]);
-		if (no_key && tk != NT_GENERAL) {
-			for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
-				L el = CAR(l);
-				if ((tk == NT_EQL && eql(item, el)) || (tk == NT_EQ && native_eq_val(item, el)) || (tk == NT_EQUAL && equal(item, el)))
-					return l;
-			}
-			return l == NIL ? NIL : native_not_list(l);
-		}
-		for (l = CAR(CDR(args)); CONSP(l); l = CDR(l))
-			if (native_test(kv[1], kv[2], item, native_key(kv[0], CAR(l))))
-				return l;
-	}
-	return l == NIL ? NIL : native_not_list(l);
-}
-
-static L native_assoc(L fn, L args, L form)
-{
-	L kws[3] = {S_KW_KEY, S_KW_TEST, S_KW_TEST_NOT};
-	L kv[3], item, l;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)))
-		return apply_lisp(fn, args);
-	if (CDR(CDR(args)) == NIL) {
-		item = CAR(args);
-		for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
-			L p = CAR(l);
-			if (p == NIL)
-				continue;
-			if (eql(item, (CONSP(p) ? CAR(p) : car(p))))
-				return p;
-		}
-		return l == NIL ? NIL : native_not_list(l);
-	}
-	if (!native_keys_syms(CDR(CDR(args)), kws, kv, 3))
-		return apply_lisp(fn, args);
-	item = CAR(args);
-	{
-		int tk = native_test_kind(kv[1], kv[2]);
-		int no_key = native_is_id_key(kv[0]);
-		if (no_key && tk != NT_GENERAL) {
-			for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
-				L p = CAR(l);
-				if (p == NIL)
-					continue;
-				{
-					L el = CONSP(p) ? CAR(p) : car(p);
-					if ((tk == NT_EQL && eql(item, el)) || (tk == NT_EQ && native_eq_val(item, el)) || (tk == NT_EQUAL && equal(item, el)))
-						return p;
-				}
-			}
-			return l == NIL ? NIL : native_not_list(l);
-		}
-		for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
-			L p = CAR(l);
-			if (p == NIL)
-				continue;
-			if (native_test(kv[1], kv[2], item, native_key(kv[0], car(p))))
-				return p;
-		}
-	}
-	return l == NIL ? NIL : native_not_list(l);
-}
-
-static L native_getf(L fn, L args, L form)
-{
-	L p, ind;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)) || (CDR(CDR(args)) != NIL && CDR(CDR(CDR(args))) != NIL))
-		return apply_lisp(fn, args);
-	ind = CAR(CDR(args));
-	for (p = CAR(args); CONSP(p); p = CDR(CDR(p))) {
-		if (CAR(p) == ind)
-			return CONSP(CDR(p)) ? CAR(CDR(p)) : CDR(p) == NIL ? NIL : apply_lisp(fn, args);
-		if (!LISTP(CDR(p)))
-			return apply_lisp(fn, args);
-	}
-	return p == NIL ? car(CDR(CDR(args))) : apply_lisp(fn, args);
-}
-
-static L native_find_if(L fn, L args, L form)
-{
-	L kws[4] = {S_KW_KEY, S_KW_START, S_KW_END, S_KW_FROM_END};
-	L kv[4], pred, l;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)) || !LISTP(CAR(CDR(args))) ||
-	    !native_keys_syms(CDR(CDR(args)), kws, kv, 4) ||
-	    (kv[1] != NIL && !(INTP(kv[1]) && (IMMP(kv[1]) ? kv[1] == ctil_imm_encode(0) : iv_sign(INT_IV(kv[1])) == 0))) ||
-	    kv[2] != NIL || kv[3] != NIL)
-		return apply_lisp(fn, args);
-	pred = CAR(args);
-	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l))
-		if (call1(pred, native_key(kv[0], CAR(l))) != NIL)
-			return CAR(l);
-	return l == NIL ? NIL : native_not_list(l);
-}
-
-/* a string's or a vector's length, and its element I (a string's as a character, as %SEQ-LIST gives it) */
-static size_t native_seq_n(L x) { return STRP(x) ? STR_N(x) : arr_n(x); }
-static L native_seq_ref(L x, size_t i) { return STRP(x) ? mk_chr((unsigned char)STR_P(x)[i]) : arr_ref(x, i); }
-
-/* (some pred seq1 [seq2]), one or two sequences: PRED of each element in order */
-static L native_some(L fn, L args, L form)
-{
-	L pred, l;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)))
-		return apply_lisp(fn, args);
-	pred = CAR(args);
-	l = CAR(CDR(args));
-	if (CDR(CDR(args)) != NIL) {
-		L l2;
-		if (!CONSP(CDR(CDR(args))) || CDR(CDR(CDR(args))) != NIL)
-			return apply_lisp(fn, args);
-		l2 = CAR(CDR(CDR(args)));
-		if (LISTP(l) && LISTP(l2)) {
-			for (; CONSP(l) && CONSP(l2); l = CDR(l), l2 = CDR(l2)) {
-				L v = call2(pred, CAR(l), CAR(l2));
-				if (v != NIL)
-					return v;
-			}
-			if (l != NIL && !CONSP(l))
-				return native_not_list(l);
-			if (l2 != NIL && !CONSP(l2))
-				return native_not_list(l2);
-			return NIL;
-		}
-		return apply_lisp(fn, args);
-	}
-	if (STRP(l) || arrp(l)) {
-		size_t i;
-		for (i = 0; i < native_seq_n(l); i++) {
-			L v = call1(pred, native_seq_ref(l, i));
-			if (v != NIL)
-				return v;
-		}
-		return NIL;
-	}
-	for (; CONSP(l); l = CDR(l)) {
-		L v = call1(pred, CAR(l));
-		if (v != NIL)
-			return v;
-	}
-	return l == NIL ? NIL : native_not_list(l);
-}
-
-static L native_every(L fn, L args, L form)
-{
-	L pred, l;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)))
-		return apply_lisp(fn, args);
-	pred = CAR(args);
-	l = CAR(CDR(args));
-	if (CDR(CDR(args)) != NIL) {
-		L l2;
-		if (!CONSP(CDR(CDR(args))) || CDR(CDR(CDR(args))) != NIL)
-			return apply_lisp(fn, args);
-		l2 = CAR(CDR(CDR(args)));
-		if (LISTP(l) && LISTP(l2)) {
-			for (; CONSP(l) && CONSP(l2); l = CDR(l), l2 = CDR(l2))
-				if (call2(pred, CAR(l), CAR(l2)) == NIL)
-					return NIL;
-			if (l != NIL && !CONSP(l))
-				return native_not_list(l);
-			if (l2 != NIL && !CONSP(l2))
-				return native_not_list(l2);
-			return T;
-		}
-		return apply_lisp(fn, args);
-	}
-	if (STRP(l) || arrp(l)) {
-		size_t i;
-		for (i = 0; i < native_seq_n(l); i++)
-			if (call1(pred, native_seq_ref(l, i)) == NIL)
-				return NIL;
-		return T;
-	}
-	for (; CONSP(l); l = CDR(l))
-		if (call1(pred, CAR(l)) == NIL)
-			return NIL;
-	return l == NIL ? T : native_not_list(l);
-}
-
-/* (mapcar fn list [list2]), one or two lists: FN of each element in order */
-static L native_mapcar(L fn, L args, L form)
-{
-	L f, l, head = NIL, tail = NIL;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)))
-		return apply_lisp(fn, args);
-	f = CAR(args);
-	l = CAR(CDR(args));
-	if (CDR(CDR(args)) != NIL) {
-		L l2;
-		if (!CONSP(CDR(CDR(args))) || CDR(CDR(CDR(args))) != NIL)
-			return apply_lisp(fn, args);
-		l2 = CAR(CDR(CDR(args)));
-		for (; CONSP(l) && CONSP(l2); l = CDR(l), l2 = CDR(l2)) {
-			L c = cons(call2(f, CAR(l), CAR(l2)), NIL);
-			if (tail == NIL)
-				head = c;
-			else
-				CDR(tail) = c;
-			tail = c;
-		}
-		if (l != NIL && !CONSP(l))
-			return native_not_list(l);
-		if (l2 != NIL && !CONSP(l2))
-			return native_not_list(l2);
-		return head;
-	}
-	for (; CONSP(l); l = CDR(l)) {
-		L c = cons(call1(f, CAR(l)), NIL);
-		if (tail == NIL)
-			head = c;
-		else
-			CDR(tail) = c;
-		tail = c;
-	}
-	return l == NIL ? head : native_not_list(l);
-}
-
-static L native_remove_if_gen(L fn, L args, int invert)
-{
-	L kws[1] = {S_KW_KEY};
-	L kv[1], pred, l, head = NIL, tail = NIL;
-	if (!CONSP(args) || !CONSP(CDR(args)) || !LISTP(CAR(CDR(args))))
-		return apply_lisp(fn, args);
-	if (CDR(CDR(args)) != NIL) {
-		if (!native_keys_syms(CDR(CDR(args)), kws, kv, 1))
-			return apply_lisp(fn, args);
-	} else {
-		kv[0] = NIL;
-	}
-	pred = CAR(args);
-	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
-		L x = CAR(l);
-		int hit = call1(pred, native_key(kv[0], x)) != NIL;
-		if (invert ? hit : !hit) {
-			L c = cons(x, NIL);
-			if (tail == NIL)
-				head = c;
-			else
-				CDR(tail) = c;
-			tail = c;
-		}
-	}
-	return l == NIL ? head : native_not_list(l);
-}
-
-static L native_remove_if(L fn, L args, L form)
-{
-	(void)form;
-	return native_remove_if_gen(fn, args, 0);
-}
-
-static L native_remove_if_not(L fn, L args, L form)
-{
-	(void)form;
-	return native_remove_if_gen(fn, args, 1);
-}
-
-static L native_position_if(L fn, L args, L form)
-{
-	L kws[4] = {S_KW_KEY, S_KW_START, S_KW_END, S_KW_FROM_END};
-	L kv[4], pred, seq;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)))
-		return apply_lisp(fn, args);
-	if (CDR(CDR(args)) != NIL) {
-		if (!native_keys_syms(CDR(CDR(args)), kws, kv, 4) ||
-		    (kv[1] != NIL && !(INTP(kv[1]) && (IMMP(kv[1]) ? kv[1] == ctil_imm_encode(0) : iv_sign(INT_IV(kv[1])) == 0))) ||
-		    kv[2] != NIL || kv[3] != NIL)
-			return apply_lisp(fn, args);
-	} else {
-		kv[0] = NIL;
-	}
-	pred = CAR(args);
-	seq = CAR(CDR(args));
-	if (STRP(seq) || arrp(seq)) {
-		size_t i, n = native_seq_n(seq);
-		for (i = 0; i < n; i++)
-			if (call1(pred, native_key(kv[0], native_seq_ref(seq, i))) != NIL)
-				return mk_int64((int64_t)i);
-		return NIL;
-	}
-	if (LISTP(seq)) {
-		size_t i = 0;
-		for (; CONSP(seq); seq = CDR(seq), i++)
-			if (call1(pred, native_key(kv[0], CAR(seq))) != NIL)
-				return mk_int64((int64_t)i);
-		return seq == NIL ? NIL : native_not_list(seq);
-	}
-	return apply_lisp(fn, args);
-}
-
-static L native_position(L fn, L args, L form)
-{
-	L kws[3] = {S_KW_KEY, S_KW_TEST, S_KW_TEST_NOT};
-	L kv[3], item, seq;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)))
-		return apply_lisp(fn, args);
-	if (CDR(CDR(args)) != NIL) {
-		if (!native_keys_syms(CDR(CDR(args)), kws, kv, 3))
-			return apply_lisp(fn, args);
-	} else {
-		kv[0] = kv[1] = kv[2] = NIL;
-	}
-	item = CAR(args);
-	seq = CAR(CDR(args));
-	if (STRP(seq) || arrp(seq)) {
-		size_t i, n = native_seq_n(seq);
-		for (i = 0; i < n; i++)
-			if (native_test(kv[1], kv[2], item, native_key(kv[0], native_seq_ref(seq, i))))
-				return mk_int64((int64_t)i);
-		return NIL;
-	}
-	if (LISTP(seq)) {
-		size_t i = 0;
-		{
-			int tk = native_test_kind(kv[1], kv[2]);
-			int no_key = native_is_id_key(kv[0]);
-			if (no_key && tk != NT_GENERAL) {
-				for (; CONSP(seq); seq = CDR(seq), i++) {
-					L el = CAR(seq);
-					if ((tk == NT_EQL && eql(item, el)) || (tk == NT_EQ && native_eq_val(item, el)) || (tk == NT_EQUAL && equal(item, el)))
-						return mk_int64((int64_t)i);
-				}
-				return seq == NIL ? NIL : native_not_list(seq);
-			}
-			for (; CONSP(seq); seq = CDR(seq), i++)
-				if (native_test(kv[1], kv[2], item, native_key(kv[0], CAR(seq))))
-					return mk_int64((int64_t)i);
-		}
-		return seq == NIL ? NIL : native_not_list(seq);
-	}
-	return apply_lisp(fn, args);
-}
-
-static L native_find(L fn, L args, L form)
-{
-	L kws[3] = {S_KW_KEY, S_KW_TEST, S_KW_TEST_NOT};
-	L kv[3], item, seq;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)))
-		return apply_lisp(fn, args);
-	if (CDR(CDR(args)) != NIL) {
-		if (!native_keys_syms(CDR(CDR(args)), kws, kv, 3))
-			return apply_lisp(fn, args);
-	} else {
-		kv[0] = kv[1] = kv[2] = NIL;
-	}
-	item = CAR(args);
-	seq = CAR(CDR(args));
-	if (STRP(seq) || arrp(seq)) {
-		size_t i, n = native_seq_n(seq);
-		for (i = 0; i < n; i++) {
-			L el = native_seq_ref(seq, i);
-			if (native_test(kv[1], kv[2], item, native_key(kv[0], el)))
-				return el;
-		}
-		return NIL;
-	}
-	if (LISTP(seq)) {
-		{
-			int tk = native_test_kind(kv[1], kv[2]);
-			int no_key = native_is_id_key(kv[0]);
-			if (no_key && tk != NT_GENERAL) {
-				for (; CONSP(seq); seq = CDR(seq)) {
-					L el = CAR(seq);
-					if ((tk == NT_EQL && eql(item, el)) || (tk == NT_EQ && native_eq_val(item, el)) || (tk == NT_EQUAL && equal(item, el)))
-						return el;
-				}
-				return seq == NIL ? NIL : native_not_list(seq);
-			}
-			for (; CONSP(seq); seq = CDR(seq)) {
-				L el = CAR(seq);
-				if (native_test(kv[1], kv[2], item, native_key(kv[0], el)))
-					return el;
-			}
-		}
-		return seq == NIL ? NIL : native_not_list(seq);
-	}
-	return apply_lisp(fn, args);
-}
-
-static L native_make_hash_table(L fn, L args, L form)
-{
-	if (args == NIL)
-		return mk_hash(1);
-	if (CONSP(args) && CONSP(CDR(args)) && CDR(CDR(args)) == NIL && CAR(args) == S_KW_TEST)
-		return btil_make_hash_test(CAR(CDR(args)), form);
-	return apply_lisp(fn, args);
-}
-
-/* (string= a b), no bounds, each a string or a symbol: %STRING='s compare; bounds, or another designator (whose
- * error the Lisp gives), run the Lisp definition */
-static L native_string_eq(L fn, L args, L form)
-{
-	L a, b;
-	if (!CONSP(args) || !CONSP(CDR(args)) || CDR(CDR(args)) != NIL)
-		return apply_lisp(fn, args);
-	a = CAR(args);
-	b = CAR(CDR(args));
-	if (!(STRP(a) || SYMBOLP(a)) || !(STRP(b) || SYMBOLP(b)))
-		return apply_lisp(fn, args);
-	return btil_string_eq(a, b, form);
-}
-
-/* (search needle haystack), two strings and no keyword: the index of NEEDLE's first place in HAYSTACK, or NIL, its
- * characters compared as EQL compares them (their codes); anything else runs the Lisp definition */
-static L native_search(L fn, L args, L form)
-{
-	L a, b;
-	size_t n, h, i;
-	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)) || CDR(CDR(args)) != NIL)
-		return apply_lisp(fn, args);
-	a = CAR(args);
-	b = CAR(CDR(args));
-	if (!STRP(a) || !STRP(b))
-		return apply_lisp(fn, args);
-	n = STR_N(a);
-	h = STR_N(b);
-	for (i = 0; i + n <= h; i++)
-		if (memcmp(STR_P(b) + i, STR_P(a), n) == 0)
-			return mk_int64((int64_t)i);
-	return NIL;
-}
-
-static struct native {
-	const char *name;
-	native_fn fn;
-	int values; /* it sets its values itself (else it returns one) */
-	L def;      /* the Lisp definition it stands for: a later definition of the name is run as written */
-} natives[] = {{"ENDP", native_endp, 0, ABSENT},
-	       {"MEMBER", native_member, 0, ABSENT},
-	       {"ASSOC", native_assoc, 0, ABSENT},
-	       {"GETF", native_getf, 0, ABSENT},
-	       {"FIND-IF", native_find_if, 0, ABSENT},
-	       {"SOME", native_some, 0, ABSENT},
-	       {"EVERY", native_every, 0, ABSENT},
-	       {"MAPCAR", native_mapcar, 0, ABSENT},
-	       {"REMOVE-IF", native_remove_if, 0, ABSENT},
-	       {"REMOVE-IF-NOT", native_remove_if_not, 0, ABSENT},
-	       {"POSITION-IF", native_position_if, 0, ABSENT},
-	       {"POSITION", native_position, 0, ABSENT},
-	       {"FIND", native_find, 0, ABSENT},
-	       {"MAKE-HASH-TABLE", native_make_hash_table, 0, ABSENT},
-	       {"STRING=", native_string_eq, 0, ABSENT},
-	       {"SEARCH", native_search, 0, ABSENT}};
-
-int btil_natives_on = 1;
-
-/* O(1) cache for native_of(fn): avoids linear scan of engine_native() + natives[] on every SF_NATIVE call */
-#define NATIVE_HT_SZ 1024u
-static struct {
-	L key; /* ABSENT = empty */
-	native_fn fn;
-	int values;
-} native_ht[NATIVE_HT_SZ];
-static int native_ht_inited;
-
-static void native_ht_clear(void)
-{
-	size_t i;
-	for (i = 0; i < NATIVE_HT_SZ; i++)
-		native_ht[i].key = ABSENT;
-	native_ht_inited = 1;
-}
-
-native_fn native_of(L fn, int *values)
-{
-	size_t i, s;
-	native_fn nf;
-	if (!btil_natives_on)
-		return NULL;
-	if (!native_ht_inited)
-		native_ht_clear();
-	s = (size_t)(((uint32_t)fn * 2654435761u) >> 22) & (NATIVE_HT_SZ - 1u);
-	if (native_ht[s].key == fn) {
-		*values = native_ht[s].values;
-		return native_ht[s].fn;
-	}
-	nf = engine_native(fn); /* an engine's entry run as its C (engine.c, sets engine's `found` slot) */
-	if (nf) {
-		*values = 0;
-		return nf;
-	}
-	for (i = 0; i < sizeof natives / sizeof natives[0]; i++)
-		if (natives[i].def == fn) {
-			*values = natives[i].values;
-			native_ht[s].key = fn;
-			native_ht[s].fn = natives[i].fn;
-			native_ht[s].values = natives[i].values;
-			return natives[i].fn;
-		}
-	return NULL;
-}
-
-/* (%native-eval 'name): the evaluator runs NAME's native from now on, while NAME names the Lisp
- * definition it has now */
-DEF(p_native_eval)
-{
-	L sym = A0;
-	size_t i;
-	if (!SYMBOLP(sym) || !(SYM_FLAGS(sym) & SF_FBOUND) || KIND(SYM_FN(sym)) != K_FN)
-		ctil_error(form, "%%NATIVE-EVAL: %s is not a Lisp function", print_to_string(sym, 1));
-	for (i = 0; i < sizeof natives / sizeof natives[0]; i++)
-		if (!strcmp(natives[i].name, SYM_NAME(sym))) {
-			if (natives[i].def == ABSENT)
-				gc_root(&natives[i].def); /* kept, so that its address names no other function */
-			natives[i].def = SYM_FN(sym);
-			SYM_FLAGS(sym) |= SF_NATIVE;
-			native_ht_clear();
-			return sym;
-		}
-	ctil_error(form, "%%NATIVE-EVAL: no native for %s (builtin.c's natives[] names them)", SYM_NAME(sym));
-	return NIL;
-}
-
-/* (%natives flag): whether the evaluator runs the natives (on at the start); -> whether it did. Tests run one
- * computation both ways and compare (tests/isel/egnative.lisp) */
-DEF(p_natives)
-{
-	L was = BOOL(btil_natives_on);
-	int want = A0 != NIL;
-	if (btil_natives_on != want) {
-		btil_natives_on = want;
-		g_eval_epoch++;
-	}
-	return was;
-}
-
-/* (%apply-lisp 'name args...): NAME's Lisp definition on ARGS, past its native (tests/eval/native.lisp) */
-DEF(p_apply_lisp)
-{
-	L sym = A0;
-	if (!SYMBOLP(sym) || !(SYM_FLAGS(sym) & SF_FBOUND))
-		ctil_error(form, "%%APPLY-LISP: %s is not a function", print_to_string(sym, 1));
-	return apply_lisp(SYM_FN(sym), cdr(args));
-}
+L call2(L fn, L a, L b) { return apply_fn2(fn, a, b); }
 
 DEF(p_symbol_function)
 {
@@ -3218,121 +2526,6 @@ DEF(p_get_internal_real_time)
 	return mk_int(iv_from_u64(ctil_now_us()));
 }
 
-DEF(p_get_universal_time)
-{
-	time_t t = time(NULL);
-	return mk_int(iv_from_u64((t > 0 ? (uint64_t)t : UINT64_C(0)) + UINT64_C(2208988800)));
-}
-
-static L mk_cstr(const char *s) { return mk_str(s, strlen(s)); }
-
-DEF(p_machine_type)
-{
-#if defined(XSPE_MACHINE_TYPE)
-	return mk_cstr(XSPE_MACHINE_TYPE);
-#elif defined(__x86_64__) || defined(_M_X64)
-	return mk_cstr("x86-64");
-#elif defined(__aarch64__) || defined(_M_ARM64)
-	return mk_cstr("aarch64");
-#elif defined(__powerpc64__) || defined(__ppc64__)
-	return mk_cstr("ppc64");
-#elif defined(__i386__) || defined(_M_IX86)
-	return mk_cstr("i386");
-#elif defined(__arm__) || defined(_M_ARM)
-	return mk_cstr("arm");
-#elif defined(__riscv)
-	return mk_cstr("riscv");
-#else
-	return mk_cstr("unknown");
-#endif
-}
-
-DEF(p_machine_version)
-{
-#ifdef XSPE_CPU_MODEL
-	return mk_cstr(XSPE_CPU_MODEL);
-#else
-	return p_machine_type(args, form);
-#endif
-}
-
-DEF(p_software_type)
-{
-#if defined(XSPE_SOFTWARE_TYPE)
-	return mk_cstr(XSPE_SOFTWARE_TYPE);
-#elif defined(_WIN32)
-	return mk_cstr("Windows");
-#elif defined(__APPLE__)
-	return mk_cstr("macOS");
-#elif defined(__linux__)
-	return mk_cstr("Linux");
-#elif defined(__FreeBSD__)
-	return mk_cstr("FreeBSD");
-#elif defined(__OpenBSD__)
-	return mk_cstr("OpenBSD");
-#elif defined(__NetBSD__)
-	return mk_cstr("NetBSD");
-#elif defined(__DJGPP__)
-	return mk_cstr("DOS");
-#else
-	return mk_cstr("unknown");
-#endif
-}
-
-DEF(p_software_version)
-{
-#ifdef XSPE_COMMIT
-	return mk_cstr(XSPE_COMMIT);
-#else
-	return mk_cstr("unknown");
-#endif
-}
-
-DEF(p_lisp_impl_type) { return mk_cstr("ctil"); }
-
-DEF(p_lisp_impl_version) { return p_software_version(args, form); }
-
-DEF(p_user_homedir_pathname)
-{
-#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
-	wchar_t wbuf[4096];
-	char buf[4096];
-	DWORD wn = GetEnvironmentVariableW(L"HOME", wbuf, (DWORD)(sizeof wbuf / sizeof wbuf[0]));
-	if (wn == 0 || wn >= (DWORD)(sizeof wbuf / sizeof wbuf[0]))
-		wn = GetEnvironmentVariableW(L"USERPROFILE", wbuf, (DWORD)(sizeof wbuf / sizeof wbuf[0]));
-	if (wn == 0 || wn >= (DWORD)(sizeof wbuf / sizeof wbuf[0])) {
-		wchar_t wdrv[64], wpath[3968];
-		DWORD dn = GetEnvironmentVariableW(L"HOMEDRIVE", wdrv, (DWORD)(sizeof wdrv / sizeof wdrv[0]));
-		DWORD pn = GetEnvironmentVariableW(L"HOMEPATH", wpath, (DWORD)(sizeof wpath / sizeof wpath[0]));
-		if (dn > 0 && dn < (DWORD)(sizeof wdrv / sizeof wdrv[0]) && pn > 0 &&
-		    pn < (DWORD)(sizeof wpath / sizeof wpath[0]) && dn + pn < (DWORD)(sizeof wbuf / sizeof wbuf[0])) {
-			memcpy(wbuf, wdrv, (size_t)dn * sizeof(wchar_t));
-			memcpy(wbuf + dn, wpath, (size_t)(pn + 1) * sizeof(wchar_t));
-			wn = dn + pn;
-		}
-	}
-	if (wn > 0 && wn < (DWORD)(sizeof wbuf / sizeof wbuf[0])) {
-		int n = WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, buf, (int)sizeof buf, NULL, NULL);
-		if (n > 1)
-			return mk_cstr(buf);
-	}
-	return mk_cstr("C:\\");
-#else
-	const char *h = getenv("HOME");
-	return mk_cstr((h && h[0]) ? h : "/");
-#endif
-}
-
-DEF(p_namestring)
-{
-	if (!STRP(A0))
-		type_err(A0, "a pathname or string", form);
-	return A0;
-}
-
-/* ---- ctil --time (lisp.h): the steps' times, kept in one array and sorted once at the end ---- */
-int ctil_time_on;
-
 uint64_t ctil_now_us(void)
 {
 #if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
@@ -3346,53 +2539,6 @@ uint64_t ctil_now_us(void)
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 #endif
-}
-
-#define CTIL_TIME_MAX 4096
-static struct ctil_time {
-	const char *step;
-	char what[96];
-	uint64_t us;
-} ctil_times[CTIL_TIME_MAX];
-static int ctil_ntimes;
-static uint64_t ctil_time_lost; /* the time of the steps past CTIL_TIME_MAX: counted, not named */
-
-void ctil_time_note(const char *step, const char *what, uint64_t us)
-{
-	size_t n = strlen(what);
-	struct ctil_time *t;
-	if (ctil_ntimes == CTIL_TIME_MAX) {
-		ctil_time_lost += us;
-		return;
-	}
-	t = &ctil_times[ctil_ntimes++];
-	t->step = step;
-	/* the end of a long path: its file name stays */
-	strcpy(t->what, n < sizeof t->what ? what : what + n - (sizeof t->what - 1));
-	t->us = us;
-}
-
-static int ctil_time_cmp(const void *a, const void *b)
-{
-	uint64_t x = ((const struct ctil_time *)a)->us, y = ((const struct ctil_time *)b)->us;
-	return x < y ? 1 : x > y ? -1 : 0;
-}
-
-void ctil_time_report(void)
-{
-	uint64_t sum = ctil_time_lost;
-	int k;
-	if (!ctil_time_on)
-		return;
-	for (k = 0; k < ctil_ntimes; k++)
-		sum += ctil_times[k].us;
-	qsort(ctil_times, (size_t)ctil_ntimes, sizeof ctil_times[0], ctil_time_cmp);
-	fprintf(stderr, "ctil-time: %d steps, %.3f s in all\n", ctil_ntimes, (double)sum / 1e6);
-	for (k = 0; k < ctil_ntimes && k < 40; k++)
-		fprintf(stderr, "ctil-time: %9.3f s %5.1f%% %-6s %s\n", (double)ctil_times[k].us / 1e6,
-			sum ? 100.0 * (double)ctil_times[k].us / (double)sum : 0.0, ctil_times[k].step, ctil_times[k].what);
-	if (ctil_time_lost)
-		fprintf(stderr, "ctil-time: %9.3f s in steps past the %d kept\n", (double)ctil_time_lost / 1e6, CTIL_TIME_MAX);
 }
 
 /* binary/text files: (%open path output-p binary-p &optional missing-ok);
@@ -3415,17 +2561,6 @@ DEF(p_open)
 	return o;
 }
 
-DEF(p_probe_file)
-{
-	const char *path = str_arg(A0, form);
-	FILE *f = fopen(path, "rb");
-	ctil_note_probe(path, f != NULL);
-	if (!f)
-		return NIL;
-	fclose(f);
-	return A0;
-}
-
 DEF(p_close)
 {
 	if (A0 == NIL)
@@ -3435,125 +2570,6 @@ DEF(p_close)
 		STREAM_F(A0) = NULL;
 	}
 	return T;
-}
-
-DEF(p_write_byte)
-{
-	L s = A1;
-	unsigned char b = (unsigned char)iv_lo(int_arg(A0, form));
-	if (KIND(s) != K_STREAM || !STREAM_F(s))
-		type_err(s, "an open file stream", form);
-	fputc(b, STREAM_F(s));
-	return A0;
-}
-
-DEF(p_read_byte)
-{
-	L s = A0;
-	int c;
-	if (KIND(s) != K_STREAM || !STREAM_F(s))
-		type_err(s, "an open file stream", form);
-	c = fgetc(STREAM_F(s));
-	if (c == EOF)
-		return CDR(args) != NIL ? A1 : NIL;
-	return mk_int64(c);
-}
-
-DEF(p_read_line)
-{
-	L s = A0;
-	char buf[8192];
-	if (KIND(s) != K_STREAM || !STREAM_F(s))
-		type_err(s, "an open file stream", form);
-	if (!fgets(buf, sizeof buf, STREAM_F(s)))
-		return call_values(list2(NIL, T));
-	{
-		size_t n = strlen(buf);
-		int nl = n && buf[n - 1] == '\n';
-		if (nl)
-			buf[--n] = 0;
-		return call_values(list2(mk_str(buf, n), BOOL(!nl)));
-	}
-}
-
-static FILE *file_of(L s, L form)
-{
-	if (KIND(s) != K_STREAM || !STREAM_F(s))
-		type_err(s, "an open file stream", form);
-	return STREAM_F(s);
-}
-
-/* (%read-sequence seq stream start end) -> index after the last element read */
-DEF(p_read_sequence)
-{
-	L seq = A0;
-	FILE *f = file_of(A1, form);
-	size_t start = A2 != NIL ? (size_t)small_int(A2, form) : 0, i;
-	size_t len = STRP(seq) ? STR_N(seq) : arrp(seq) ? arr_n(seq) : 0;
-	size_t end = A3 != NIL ? (size_t)small_int(A3, form) : len;
-	if (!STRP(seq) && !arrp(seq))
-		type_err(seq, "a vector", form);
-	if (end > len)
-		ctil_error(form, "READ-SEQUENCE: end %zu past the length %zu", end, len);
-	if (KIND(seq) == K_PVEC && PVEC_TYPE(seq) == 8 && start <= end) { /* bytes: read in one call */
-		size_t got = fread((char *)PVEC_P(seq) + start, 1, end - start, f);
-		if (got > 0)
-			PVEC_DIRTY(seq) = 1;
-		return mk_int64((int64_t)(start + got));
-	}
-	for (i = start; i < end; i++) {
-		int ch = fgetc(f);
-		if (ch == EOF)
-			break;
-		if (STRP(seq))
-			STR_P(seq)[i] = (char)ch;
-		else
-			arr_set(seq, i, mk_int64(ch), form);
-	}
-	return mk_int64((int64_t)i);
-}
-
-/* (%write-sequence seq stream start end) */
-DEF(p_write_sequence)
-{
-	L seq = A0;
-	FILE *f = file_of(A1, form);
-	size_t start = A2 != NIL ? (size_t)small_int(A2, form) : 0, i;
-	size_t len = STRP(seq) ? STR_N(seq) : arrp(seq) ? arr_n(seq) : 0;
-	size_t end = A3 != NIL ? (size_t)small_int(A3, form) : len;
-	if (end > len)
-		ctil_error(form, "WRITE-SEQUENCE: end %zu past the length %zu", end, len);
-	for (i = start; i < end; i++)
-		fputc(STRP(seq) ? (unsigned char)STR_P(seq)[i] : (int)iv_lo(int_arg(arr_ref(seq, i), form)), f);
-	return seq;
-}
-
-/* (file-position stream &optional position) */
-DEF(p_file_position)
-{
-	FILE *f = file_of(A0, form);
-	if (CDR(args) != NIL) {
-		L pos = A1;
-		int r;
-		if (SYMBOLP(pos) && NV_EQ(SYM_NV(pos), NV(k_START)))
-			r = fseek(f, 0, SEEK_SET);
-		else if (SYMBOLP(pos) && NV_EQ(SYM_NV(pos), NV(k_END)))
-			r = fseek(f, 0, SEEK_END);
-		else
-			r = fseek(f, (long)iv_to_i64(int_arg(pos, form)), SEEK_SET);
-		return BOOL(r == 0);
-	}
-	return mk_int64((int64_t)ftell(f));
-}
-
-DEF(p_file_length)
-{
-	FILE *f = file_of(A0, form);
-	long here = ftell(f), n;
-	fseek(f, 0, SEEK_END);
-	n = ftell(f);
-	fseek(f, here, SEEK_SET);
-	return mk_int64((int64_t)n);
 }
 
 DEF(p_read_file_forms)
@@ -4018,317 +3034,12 @@ DEF(p_setting)
 	return v ? mk_str(v, strlen(v)) : NIL;
 }
 
-static L plist_u64(L pl, const char *key, uint64_t v)
-{
-	return cons(intern(key), cons(mk_int(iv_from_u64(v)), pl));
-}
-
-static uint64_t lp_sat_mul(uint64_t a, uint64_t b)
-{
-	if (a == 0 || b == 0)
-		return 0;
-	return a > UINT64_MAX / b ? UINT64_MAX : a * b;
-}
-
-static uint64_t lp_sat_add(uint64_t a, uint64_t b) { return a + b < a ? UINT64_MAX : a + b; }
-
-static uint64_t lp_fs_to_mc(uint64_t fs, uint64_t cy)
-{
-	uint64_t q, r;
-	if (cy == 0)
-		cy = UINT64_C(200000);
-	q = fs / cy;
-	r = fs % cy;
-	return lp_sat_add(lp_sat_mul(q, UINT64_C(1000)), lp_sat_mul(r, UINT64_C(1000)) / cy);
-}
-
-/* (%loop-prices "FN") -> the passplan table of the independent loop of function FN of an engine
- * (engine.h's ctil_loop_prices): (:step S :fixed-in B :item-in B :item-out B :domains ((:avail :mem :kind :slot
- * :launch :per :lat) ...) :xfer-kib (K ...)), each price in the build CPU model's thousandths of a cycle.
- * When the engine carries machine-independent loop facts (lp->step == 0, Phase 1.5 ruling 2(b)), merges the
- * CPU domains with those of a --gpu-cal file (ctil_gpu_rt_domains). A slot that this run probes is not among them: a
- * loop's count follows from this table, and the table is in the names of the kept searches (PASSPLAN-COUNT-NAME), so with
- * a run's own timings no later run would find them. ctil_passplan_pick still takes such a slot, dispatch by dispatch. */
-DEF(p_loop_prices)
-{
-	const char *fn = str_arg(A0, form);
-	const struct ctil_loop_prices *best = NULL;
-	int i, k;
-	for (i = 0; ctil_engines[i]; i++)
-		for (k = 0; k < ctil_engines[i]->nloops; k++) {
-			const struct ctil_loop_prices *lp = &ctil_engines[i]->loops[k];
-			if (strcmp(lp->fn, fn))
-				continue;
-			/* prefer the final converged GPU-eligible / highest-work loop of FN */
-			if (!best || (lp->gpu_eligible > best->gpu_eligible) ||
-			    (lp->gpu_eligible == best->gpu_eligible && lp->ops_per_item >= best->ops_per_item))
-				best = lp;
-		}
-	if (!best)
-		return NIL;
-	{
-		const struct ctil_loop_prices *lp = best;
-		L doms = NIL, kib = NIL, pl = NIL;
-		uint32_t d;
-		if (lp->step != 0) {
-			/* legacy build-time --gpu-cal static table */
-			for (d = lp->ndom; d-- > 0;) {
-				L dp = NIL;
-				dp = plist_u64(dp, ":LAT", lp->lat[d]);
-				dp = plist_u64(dp, ":PER", lp->per[d]);
-				dp = plist_u64(dp, ":LAUNCH", lp->launch[d]);
-				dp = plist_u64(dp, ":SLOT", lp->slot[d]);
-				dp = plist_u64(dp, ":KIND", lp->kind[d]);
-				dp = plist_u64(dp, ":MEM", lp->mem[d]);
-				dp = plist_u64(dp, ":AVAIL", lp->avail[d]);
-				doms = cons(dp, doms);
-			}
-			for (d = CTIL_LOOP_DOMS; d-- > 0;)
-				kib = cons(mk_int(iv_from_u64(lp->xfer_kib[d])), kib);
-			pl = cons(intern(":XFER-KIB"), cons(kib, pl));
-			pl = cons(intern(":DOMAINS"), cons(doms, pl));
-			pl = plist_u64(pl, ":ITEM-OUT", lp->item_out);
-			pl = plist_u64(pl, ":ITEM-IN", lp->item_in);
-			pl = plist_u64(pl, ":FIXED-IN", lp->fixed_in);
-			pl = plist_u64(pl, ":STEP", lp->step);
-			return pl;
-		}
-		/* Runtime passplan table (2(b)): CPU domains from machine-independent engine facts + a calibration file's
-		 * GPU/accelerator domains converted via its cpu_cycle_fs. */
-		{
-			struct ctil_rt_domain rtd[CTIL_LOOP_DOMS];
-			uint64_t cy = 0, step_fs = 0, step_mc;
-			uint64_t xfer_kib[CTIL_LOOP_DOMS];
-			uint32_t cpu_nd = lp->ndom > 2u ? 2u : lp->ndom;
-			uint32_t ng = 0, max_g = CTIL_LOOP_DOMS > cpu_nd ? CTIL_LOOP_DOMS - cpu_nd : 0u;
-			uint64_t ops = lp->ops_per_item ? lp->ops_per_item : UINT64_C(1);
-			memset(xfer_kib, 0, sizeof xfer_kib);
-			ng = ctil_gpu_rt_domains(lp->kernel_key, 0, &cy, &step_fs, rtd,
-			                         lp->gpu_eligible ? max_g : 0u);
-			step_mc = step_fs > 0 ? lp_fs_to_mc(step_fs, cy) : UINT64_C(250000000);
-			if (step_mc == 0)
-				step_mc = 1u;
-			for (d = ng; d-- > 0;) {
-				const struct ctil_rt_domain *rd = &rtd[d];
-				uint32_t mem = 1u + d;
-				uint32_t avail = (!lp->needs_int64 || rd->int64_ok) ? 1u : 0u;
-				uint64_t launch_mc = lp_fs_to_mc(rd->launch_fs, cy);
-				uint64_t per_fs = rd->kper_fs ? rd->kper_fs : lp_sat_mul(ops, rd->op_fs);
-				uint64_t lat_fs = rd->klat_fs ? rd->klat_fs : lp_sat_mul(ops, rd->lane_fs);
-				uint64_t per_mc = lp_fs_to_mc(per_fs, cy);
-				uint64_t lat_mc = lp_fs_to_mc(lat_fs, cy);
-				uint64_t pk_fs = rd->mbps > 0 ? (UINT64_C(1024) * UINT64_C(1000000000)) / rd->mbps : 0;
-				L dp = NIL;
-				if (per_mc == 0)
-					per_mc = 1u;
-				if (mem < CTIL_LOOP_DOMS)
-					xfer_kib[mem] = lp_fs_to_mc(pk_fs, cy);
-				dp = plist_u64(dp, ":LAT", lat_mc);
-				dp = plist_u64(dp, ":PER", per_mc);
-				dp = plist_u64(dp, ":LAUNCH", launch_mc);
-				dp = plist_u64(dp, ":SLOT", rd->slot);
-				dp = plist_u64(dp, ":KIND", 2u);
-				dp = plist_u64(dp, ":MEM", mem);
-				dp = plist_u64(dp, ":AVAIL", avail);
-				doms = cons(dp, doms);
-			}
-			for (d = cpu_nd; d-- > 0;) {
-				L dp = NIL;
-				dp = plist_u64(dp, ":LAT", lp->lat[d]);
-				dp = plist_u64(dp, ":PER", lp->per[d]);
-				dp = plist_u64(dp, ":LAUNCH", lp->launch[d]);
-				dp = plist_u64(dp, ":SLOT", lp->slot[d]);
-				dp = plist_u64(dp, ":KIND", lp->kind[d]);
-				dp = plist_u64(dp, ":MEM", lp->mem[d]);
-				dp = plist_u64(dp, ":AVAIL", lp->avail[d]);
-				doms = cons(dp, doms);
-			}
-			for (d = CTIL_LOOP_DOMS; d-- > 0;)
-				kib = cons(mk_int(iv_from_u64(xfer_kib[d])), kib);
-			pl = cons(intern(":XFER-KIB"), cons(kib, pl));
-			pl = cons(intern(":DOMAINS"), cons(doms, pl));
-			pl = plist_u64(pl, ":ITEM-OUT", lp->item_out);
-			pl = plist_u64(pl, ":ITEM-IN", lp->item_in);
-			pl = plist_u64(pl, ":FIXED-IN", lp->fixed_in);
-			pl = plist_u64(pl, ":STEP", step_mc);
-			return pl;
-		}
-	}
-}
-
 /* (%say TEXT) -> T, and TEXT on stderr as "ctil: TEXT": what a run did, with no file and line as WARN's (a kept run
  * whose output names a tree serves that tree alone, runcache.c) */
 DEF(p_say)
 {
 	fprintf(stderr, "ctil: %s\n", str_arg(A0, form));
 	return T;
-}
-
-/* (%plan-debug [TEXT]) -> T under ctil --plan-debug, and TEXT on stderr as "ctil: TEXT": a plan the Lisp makes says
- * there what it picked and why (the C's plans say it as lower.c's --plan-debug does) */
-DEF(p_plan_debug)
-{
-	if (ctil_opt.plan_debug && args != NIL && A0 != NIL)
-		fprintf(stderr, "ctil: %s\n", str_arg(A0, form));
-	return ctil_opt.plan_debug ? T : NIL;
-}
-
-static L gpu_tier_sym(uint8_t tier)
-{
-	switch (tier) {
-	case CTIL_GPU_TIER_RAW:
-		return intern(":RAW");
-	case CTIL_GPU_TIER_NATIVE:
-		return intern(":NATIVE");
-	case CTIL_GPU_TIER_WRAPPER:
-		return intern(":WRAPPER");
-	default:
-		return intern(":SOFTWARE");
-	}
-}
-
-/* (%gpu-slots) -> list of discovered GPU slot plists (pure data for core:gpuslot) */
-DEF(p_gpu_slots)
-{
-	struct ctil_gpu_slot slots[CTIL_GPU_SLOTS_MAX];
-	uint32_t n = ctil_gpu_discover(slots, CTIL_GPU_SLOTS_MAX), i;
-	L res = NIL;
-	for (i = n; i-- > 0;) {
-		const struct ctil_gpu_slot *s = &slots[i];
-		L pl = NIL;
-		pl = cons(intern(":NAME"), cons(mk_str(s->name, strlen(s->name)), pl));
-		pl = cons(intern(":BAN-SREM"), cons(s->ban_opsrem ? T : NIL, pl));
-		pl = cons(intern(":INT64"), cons(s->int64_ok ? T : NIL, pl));
-		pl = cons(intern(":VRAM-MIB"), cons(mk_int64((int64_t)s->vram_mib), pl));
-		pl = cons(intern(":MAX-WG"), cons(mk_int64((int64_t)s->max_wg_invocations), pl));
-		pl = cons(intern(":SUBGROUP-SIZE"), cons(mk_int64((int64_t)s->subgroup_size), pl));
-		pl = cons(intern(":WG-SIZE"), cons(mk_int64((int64_t)s->wg_size), pl));
-		pl = cons(intern(":SHARED-BYTES"), cons(mk_int64((int64_t)s->shared_mem_bytes), pl));
-		pl = cons(intern(":COMPUTE-QUEUES"), cons(mk_int64((int64_t)s->compute_queues), pl));
-		pl = cons(intern(":UMA"), cons(s->uma ? T : NIL, pl));
-		pl = cons(intern(":DISCRETE"), cons(s->discrete ? T : NIL, pl));
-		pl = cons(intern(":SHADOWED"), cons(s->shadowed ? T : NIL, pl));
-		pl = cons(intern(":TIER"), cons(gpu_tier_sym(s->tier), pl));
-		pl = cons(intern(":DRIVER-VERSION"), cons(mk_int64((int64_t)s->driver_version), pl));
-		pl = cons(intern(":DRIVER"), cons(mk_int64((int64_t)s->driver_id), pl));
-		pl = cons(intern(":DEVICE"), cons(mk_int64((int64_t)s->device_id), pl));
-		pl = cons(intern(":VENDOR"), cons(mk_int64((int64_t)s->vendor_id), pl));
-		pl = cons(intern(":HOST"), cons(s->backend && strcmp(s->backend, "vk") == 0 ? intern(":VK") : NIL, pl));
-		pl = cons(intern(":INDEX"), cons(mk_int64((int64_t)s->index), pl));
-		res = cons(pl, res);
-	}
-	return res;
-}
-
-static L gpu_probe_plist(const struct ctil_gpu_probe *p)
-{
-	L pl = NIL;
-	pl = cons(intern(":WG-SIZE"), cons(mk_int(iv_from_u64(p->wg_size)), pl));
-	pl = cons(intern(":COST-FS"), cons(mk_int(iv_from_u64(p->cost_fs)), pl));
-	pl = cons(intern(":COPY-MBPS"), cons(mk_int(iv_from_u64(p->copy_mbps)), pl));
-	pl = cons(intern(":LANE-FS"), cons(mk_int(iv_from_u64(p->lane_fs)), pl));
-	pl = cons(intern(":OP-FS"), cons(mk_int(iv_from_u64(p->op_fs)), pl));
-	pl = cons(intern(":WG-FS"), cons(mk_int(iv_from_u64(p->wg_fs)), pl));
-	pl = cons(intern(":LAUNCH-FS"), cons(mk_int(iv_from_u64(p->launch_fs)), pl));
-	pl = cons(intern(":TIMESTAMP"), cons(p->used_timestamp ? T : NIL, pl));
-	pl = cons(intern(":OK"), cons(p->ok ? T : NIL, pl));
-	pl = cons(intern(":INDEX"), cons(mk_int(iv_from_u64(p->index)), pl));
-	return pl;
-}
-
-/* (%gpu-probe [index]) -> runtime compute calibration probe plist (for index) or list of plists */
-DEF(p_gpu_probe)
-{
-	struct ctil_gpu_probe probes[CTIL_GPU_SLOTS_MAX];
-	uint32_t target = UINT32_MAX, n, i;
-	int single = 0;
-	if (args != NIL && A0 != NIL) {
-		int idx = small_int(A0, form);
-		if (idx < 0)
-			return NIL;
-		target = (uint32_t)idx;
-		single = 1;
-	}
-	n = ctil_gpu_probe(target, probes, CTIL_GPU_SLOTS_MAX);
-	if (single)
-		return n > 0 ? gpu_probe_plist(&probes[0]) : NIL;
-	{
-		L res = NIL;
-		for (i = n; i-- > 0;)
-			res = cons(gpu_probe_plist(&probes[i]), res);
-		return res;
-	}
-}
-
-/* (%cpu-probe) -> runtime CPU reference calibration probe plist */
-DEF(p_cpu_probe)
-{
-	struct ctil_cpu_probe p;
-	L pl = NIL;
-	(void)args;
-	(void)form;
-	ctil_cpu_probe(&p);
-	pl = cons(intern(":CYCLE-FS"), cons(mk_int(iv_from_u64(p.cycle_fs)), pl));
-	pl = cons(intern(":ITEM-FS"), cons(mk_int(iv_from_u64(p.item_fs)), pl));
-	pl = cons(intern(":OP-FS"), cons(mk_int(iv_from_u64(p.op_fs)), pl));
-	pl = cons(intern(":OK"), cons(p.ok ? T : NIL, pl));
-	return pl;
-}
-
-/* (%gpu-dispatch slot-index spv-words spv-n u0-words u0-n buf-words buf-n groups-x) -> T on GPU run, NIL on fallback */
-DEF(p_gpu_dispatch)
-{
-	L av[8], p;
-	int i;
-	int slot_idx, spv_n, u0_n, buf_n, groups_x;
-	struct ctil_gpu_dispatch_desc desc;
-
-	for (i = 0, p = args; i < 8 && CONSP(p); i++, p = CDR(p))
-		av[i] = CAR(p);
-	slot_idx = small_int(av[0], form);
-	spv_n = small_int(av[2], form);
-	u0_n = small_int(av[4], form);
-	buf_n = small_int(av[6], form);
-	groups_x = small_int(av[7], form);
-
-	if (KIND(av[1]) != K_PVEC || PVEC_TYPE(av[1]) != 32)
-		type_err(av[1], "a (simple-array (unsigned-byte 32) (*))", form);
-	if (spv_n < 0 || (size_t)spv_n > PVEC_N(av[1]))
-		ctil_error(form, "%%GPU-DISPATCH: spv-n %d out of range [0, %llu]", spv_n,
-			   (unsigned long long)PVEC_N(av[1]));
-
-	if (av[3] != NIL) {
-		if (KIND(av[3]) != K_PVEC || PVEC_TYPE(av[3]) != 32)
-			type_err(av[3], "nil or a (simple-array (unsigned-byte 32) (*))", form);
-		if (u0_n < 0 || (size_t)u0_n > PVEC_N(av[3]))
-			ctil_error(form, "%%GPU-DISPATCH: u0-n %d out of range [0, %llu]", u0_n,
-				   (unsigned long long)PVEC_N(av[3]));
-	} else {
-		u0_n = 0;
-	}
-
-	if (KIND(av[5]) != K_PVEC || PVEC_TYPE(av[5]) != 32)
-		type_err(av[5], "a (simple-array (unsigned-byte 32) (*))", form);
-	if (buf_n < 0 || (size_t)buf_n > PVEC_N(av[5]))
-		ctil_error(form, "%%GPU-DISPATCH: buf-n %d out of range [0, %llu]", buf_n,
-			   (unsigned long long)PVEC_N(av[5]));
-
-	if (slot_idx < 0 || spv_n == 0 || buf_n == 0 || groups_x <= 0)
-		return NIL;
-
-	memset(&desc, 0, sizeof desc);
-	desc.slot_index = (uint32_t)slot_idx;
-	desc.code = PVEC_P(av[1]);
-	desc.code_bytes = (uint32_t)spv_n * (uint32_t)sizeof(uint32_t);
-	desc.u0_words = av[3] != NIL ? (const uint32_t *)PVEC_P(av[3]) : NULL;
-	desc.u0_word_count = (uint32_t)u0_n;
-	desc.buf_words = (uint32_t *)PVEC_P(av[5]);
-	desc.buf_word_count = (uint32_t)buf_n;
-	desc.groups_x = (uint32_t)groups_x;
-	desc.groups_y = 1u;
-	desc.groups_z = 1u;
-	PVEC_DIRTY(av[5]) = 1;
-	return ctil_gpu_dispatch(&desc) ? T : NIL;
 }
 
 DEF(p_load) {
@@ -4346,11 +3057,11 @@ void builtins_init(void)
 	defprim("*", p_mul, 0, -1);
 	defprim("/", p_div, 1, -1);
 	defprim("=", p_numeq, 1, -1);
-	defprim("/=", p_numne, 1, -1);
 	defprim("<", p_lt, 1, -1);
 	defprim(">", p_gt, 1, -1);
 	defprim("<=", p_le, 1, -1);
 	defprim(">=", p_ge, 1, -1);
+	defprim("/=", p_numne, 1, -1);
 	defprim("MAX", p_max, 1, -1);
 	defprim("MIN", p_min, 1, -1);
 	defprim("FLOOR", p_floor, 1, 2);
@@ -4435,9 +3146,6 @@ void builtins_init(void)
 	defprim("VALUES", p_values, 0, -1);
 	defprim("VALUES-LIST", p_values_list, 1, 1);
 	defprim("IDENTITY", p_identity, 1, 1);
-	defprim("%NATIVE-EVAL", p_native_eval, 1, 1);
-	defprim("%APPLY-LISP", p_apply_lisp, 1, -1);
-	defprim("%NATIVES", p_natives, 1, 1);
 	defprim("SYMBOL-FUNCTION", p_symbol_function, 1, 1);
 	defprim("FDEFINITION", p_fdefinition, 1, 1);
 	defprim("%SET-FDEFINITION", p_set_fdefinition, 2, 2);
@@ -4542,39 +3250,16 @@ void builtins_init(void)
 	defprim("PRINT", p_print, 1, 2);
 	defprim("FINISH-OUTPUT", p_finish_output, 0, 1);
 	defprim("GET-INTERNAL-REAL-TIME", p_get_internal_real_time, 0, 0);
-	defprim("GET-UNIVERSAL-TIME", p_get_universal_time, 0, 0);
-	defprim("MACHINE-TYPE", p_machine_type, 0, 0);
-	defprim("MACHINE-VERSION", p_machine_version, 0, 0);
-	defprim("SOFTWARE-TYPE", p_software_type, 0, 0);
-	defprim("SOFTWARE-VERSION", p_software_version, 0, 0);
-	defprim("LISP-IMPLEMENTATION-TYPE", p_lisp_impl_type, 0, 0);
-	defprim("LISP-IMPLEMENTATION-VERSION", p_lisp_impl_version, 0, 0);
-	defprim("USER-HOMEDIR-PATHNAME", p_user_homedir_pathname, 0, 0);
-	defprim("NAMESTRING", p_namestring, 1, 1);
 	defprim("FORCE-OUTPUT", p_finish_output, 0, 1);
 	defprim("%OPEN", p_open, 3, 4);
-	defprim("PROBE-FILE", p_probe_file, 1, 1);
 	defprim("CLOSE", p_close, 1, 1);
-	defprim("WRITE-BYTE", p_write_byte, 2, 2);
-	defprim("READ-BYTE", p_read_byte, 1, 3);
-	defprim("READ-LINE", p_read_line, 1, 3);
 	defprim("%READ-FILE-FORMS", p_read_file_forms, 1, 1);
-	defprim("%READ-SEQUENCE", p_read_sequence, 4, 4);
-	defprim("%WRITE-SEQUENCE", p_write_sequence, 4, 4);
-	defprim("FILE-POSITION", p_file_position, 1, 2);
-	defprim("FILE-LENGTH", p_file_length, 1, 1);
 	defprim("FORMAT", p_format, 2, -1);
 	defprim("ERROR", p_error, 1, -1);
 	defprim("WARN", p_warn, 1, -1);
 	defprim("%SAY", p_say, 1, 1);
 	defprim("%KIND", p_type_of_kind, 1, 1);
 	defprim("%SETTING", p_setting, 1, 1);
-	defprim("%GPU-SLOTS", p_gpu_slots, 0, 0);
-	defprim("%GPU-PROBE", p_gpu_probe, 0, 1);
-	defprim("%LOOP-PRICES", p_loop_prices, 1, 1);
-	defprim("%PLAN-DEBUG", p_plan_debug, 0, 1);
-	defprim("%CPU-PROBE", p_cpu_probe, 0, 0);
-	defprim("%GPU-DISPATCH", p_gpu_dispatch, 8, 8);
 	defprim("LOAD", p_load, 1, 1);
 	{
 		L so = intern("*STANDARD-OUTPUT*");

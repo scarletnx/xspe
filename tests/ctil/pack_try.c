@@ -1,4 +1,4 @@
-/* pack_try.c - the searches' pack (tools/btil/src/pack.c) under many processes that write, read and die in the middle.
+/* pack_try.c - the searches' pack (tools/ctil/c/pack.c) under many processes that write, read and die in the middle.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  *   pack_try DIR          the whole trial in DIR, an empty folder; prints what it found, ends with 1 on a wrong answer

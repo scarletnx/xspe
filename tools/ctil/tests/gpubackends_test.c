@@ -1,4 +1,4 @@
-/* The back ends that may open a GPU (ctil --gpu-backends, tools/btil/src/gpudisp.c's ctil_gpu_backends): one that is
+/* The back ends that may open a GPU (ctil --gpu-backends, tools/ctil/c/gpudisp.c's ctil_gpu_backends): one that is
  * left out opens no device and loads no library, whatever asks: a discovery, a probe, a price, a dispatch. gpudisp.c is
  * compiled in here with open, ioctl, mmap and dlopen of the test's own, a machine with one RDNA2 GPU at renderD128
  * that gives contexts and buffers and refuses each command buffer, so the test needs no GPU and touches none. And a

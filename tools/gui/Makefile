@@ -44,12 +44,15 @@ XMBOBJS = $(XMBCORE) sdlfe.o ftext.o
 XMBTOBJS = $(XMBCORE) nofe.o bfont.o
 # xmb on SDL 3 with the look of MS-DOS (XMB_FLAT, bfont.c), to see that look without DOS
 XMBFOBJS = xmbflat.o ui.o uihost.o xargs.o $(CORE) $(CLIOBJS) draw.o metro.o ftlay.o icons.o wave.o sdlfe.o bfont.o
-# xmb's logic in Lisp (ui/, the static subset, README.md "The Lisp UI"): ctil0, the C99 ctil of tools/btil built
-# with this cc, lowers it to ui.c with the prefix gui; its host calls are in ui/xmbhost.h, its trap in uihost.c
+# xmb's logic in Lisp (ui/, the static subset, README.md "The Lisp UI"): ctil0, ctil with no engine (tools/btil,
+# tools/ctil/c) built with this cc, lowers it to ui.c with the prefix gui; its host calls are in ui/xmbhost.h, its trap in uihost.c
 BTIL = ../btil/src
-BTILSRCS = $(BTIL)/main.c $(BTIL)/mux.c $(BTIL)/obj.c $(BTIL)/names.c $(BTIL)/ival.c $(BTIL)/reader.c $(BTIL)/print.c \
-	$(BTIL)/eval.c $(BTIL)/builtin.c $(BTIL)/lower.c $(BTIL)/lower_cbc.c $(BTIL)/engine.c $(BTIL)/worker.c \
-	$(BTIL)/pool.c $(BTIL)/gpudisp.c $(BTIL)/prof.c $(BTIL)/digest.c $(BTIL)/pack.c $(BTIL)/runcache.c $(BTIL)/engines0.c $(BTIL)/paths.c
+CTILC = ../ctil/c
+CTIL0SRCS = $(BTIL)/obj.c $(BTIL)/names.c $(BTIL)/ival.c $(BTIL)/reader.c $(BTIL)/print.c $(BTIL)/builtin.c $(BTIL)/file.c \
+	$(BTIL)/engfile.c $(BTIL)/lower.c $(BTIL)/paths.c $(CTILC)/main.c $(CTILC)/mux.c $(CTILC)/eval.c $(CTILC)/natives.c \
+	$(CTILC)/builtin_env.c $(CTILC)/builtin_file.c $(CTILC)/builtin_gpu.c $(CTILC)/timing.c $(CTILC)/lower_cbc.c \
+	$(CTILC)/engine.c $(CTILC)/worker.c $(CTILC)/pool.c $(CTILC)/gpudisp.c $(CTILC)/prof.c $(CTILC)/digest.c $(CTILC)/pack.c \
+	$(CTILC)/runcache.c $(CTILC)/engines0.c
 CTILRT = ../ctil/resolute/common
 UILISP = ../../src/core/package.lisp ../../src/core/types.lisp ../../src/core/bits.lisp ../../src/core/host.lisp \
 	ui/package.lisp ui/edit.lisp ui/pace.lisp
@@ -108,9 +111,9 @@ ftlay.o: ftlay.c port.h ftext.h draw.h
 	$(CC) $(CFLAGS) -c ftlay.c
 bfont.o: bfont.c port.h ftext.h metro.h draw.h
 	$(CC) $(CFLAGS) -c bfont.c
-ctil0: $(BTILSRCS)
-	$(HOSTCC) -std=c99 -O1 -w -DCTIL_NO_GPU -I$(CTILRT) -DCTIL_PRELUDE=\"$$PWD/../ctil/lisp/prelude.lisp\" \
-		-DCTIL_CLSYMS=\"$$PWD/../ctil/lisp/clsyms.lisp\" -o ctil0 $(BTILSRCS) -lm -lpthread
+ctil0: $(CTIL0SRCS)
+	$(HOSTCC) -std=c99 -O1 -w -DCTIL_NO_GPU -I$(BTIL) -I$(CTILC) -I$(CTILRT) -DCTIL_PRELUDE=\"$$PWD/../ctil/lisp/prelude.lisp\" \
+		-DCTIL_CLSYMS=\"$$PWD/../ctil/lisp/clsyms.lisp\" -o ctil0 $(CTIL0SRCS) -lm -lpthread
 ui.c: ctil0 $(UILISP) ui/xmbhost.h
 	./ctil0 --emit ui.c --prefix gui -R ui/xmbhost $(UILISP)
 ui.o: ui.c

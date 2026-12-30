@@ -3,7 +3,7 @@
 # measure them (ctil --gpu-calibrate OUT), then the kernels of tests/isel/gpukern.lisp's searches, each run on the
 # GPU, their own times appended to OUT (gpukern_run.c --calibrate): what ctil --gpu-cal OUT plans from. Run it on a
 # quiet machine (lock.sh measure): the measures are kept as they are.
-# cmake -DCTIL=<ctil> -DOUT=<file> -DWORK=<dir> "-DINPUT=<the kit's files>" -DRUNNER=<gpukern_run.c> -DBTIL=<dir>
+# cmake -DCTIL=<ctil> -DOUT=<file> -DWORK=<dir> "-DINPUT=<the kit's files>" -DRUNNER=<gpukern_run.c> -DCTILC=<dir>
 #       -DRT=<dir> -DPLATRES=<dir> -DVKRES=<dir> -DVKINC=<dir> -DVKLIB=<lib> ["-DSTEP_INPUT=<files>"] [-DCHECK=1]
 #       -P gpucal.cmake
 # STEP_INPUT: the files tests/isel/gpucal_step.lisp needs (the x86-64 host's isel), to price an effort step
@@ -58,8 +58,8 @@ xspe_cc_build(${exe}
     FLAGS -std=gnu99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-parameter
           -Wno-unused-variable -Wno-unused-label -Wno-unused-function -Wno-unused-but-set-variable
           -DCTIL_HAVE_VULKAN_H=1 "-DCTIL_GPU_BACKENDS=\"${GPU_BACKENDS}\""
-          -I${WORK} -I${VKINC} -I${BTIL} -I${RT} -I${PLATRES} -I${VKRES}
-    SOURCES ${RUNNER} ${BTIL}/gpudisp.c
+          -I${WORK} -I${VKINC} -I${CTILC} -I${RT} -I${PLATRES} -I${VKRES}
+    SOURCES ${RUNNER} ${CTILC}/gpudisp.c
     LINK ${link_libs})
 execute_process(COMMAND ${exe} --calibrate ${OUT} OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err RESULT_VARIABLE run_rc)
 message("${run_out}${run_err}")

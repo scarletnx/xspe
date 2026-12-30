@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# isel_searchpack: PAIR-SEARCH through the searches' pack (tools/btil/src/pack.c): searched once with the folder
+# isel_searchpack: PAIR-SEARCH through the searches' pack (tools/ctil/c/pack.c): searched once with the folder
 # empty, read back after, no file of its own; an entry that is a single file is found, goes into the pack, and is
 # found there when the file is gone; a pack of another kind is said and left alone, the search then kept as a file.
 # cmake -DCTIL=<ctil> "-DINPUT=files..." -DOUT=<dir> -P searchpack.cmake

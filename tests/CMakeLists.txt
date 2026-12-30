@@ -147,7 +147,7 @@ set_tests_properties(eval_strgc_gc PROPERTIES TIMEOUT 300)
 xspe_ctil_opts(TESTS eval_strgc_gc OPTS --gc-stress 1)
 # ctil's own primitive: no ECL oracle
 ctil_golden(eval_fnlambda --eval ${xspe_tests}/eval/fnlambda.out ${xspe_tests}/eval/fnlambda.lisp)
-# %INPUT-DIGEST over what an evaluation read, and the cache's file reads and writes (tools/btil/src/digest.c);
+# %INPUT-DIGEST over what an evaluation read, and the cache's file reads and writes (tools/ctil/c/digest.c);
 # the digest the same from the ctil of another tree (ctil_moved: tools/btil/src/paths.c). This test and the ctil
 # tests below give -DRUN_CACHE=OFF (tests/caches.cmake): they test a cache, a profile or ctil's command line, each
 # run as it runs without the run cache
@@ -157,7 +157,7 @@ add_test(NAME eval_digest COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-
 # core's DEFMACRO-CACHED: an error in an expansion that the cache gave names the source's line, as without a cache
 add_test(NAME eval_cached_lines COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
     "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cached_lines -P ${xspe_tests}/eval/cached_lines.cmake)
-# ctil --cache (tools/btil/src/runcache.c): a run kept and taken gives the bytes of a run without a cache
+# ctil --cache (tools/ctil/c/runcache.c): a run kept and taken gives the bytes of a run without a cache
 if(CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32)
     add_test(NAME eval_runcache COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/eval_runcache.rsp -DMOVED=$<TARGET_FILE:ctil_moved>
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/runcache -P ${xspe_tests}/eval/runcache.cmake)
@@ -169,14 +169,14 @@ if(CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32)
     add_test(NAME ctil_bulksections COMMAND ${CMAKE_COMMAND}
         -DISPLANS=${PROJECT_SOURCE_DIR}/cmake/isplans.cmake -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bulksections
         -P ${xspe_tests}/ctil/bulksections.cmake)
-    # ctil --mux (tools/btil/src/mux.c): shared-prefix multiplexing, --workers, --set, --prefix, --cache, errors
+    # ctil --mux (tools/ctil/c/mux.c): shared-prefix multiplexing, --workers, --set, --prefix, --cache, errors
     add_test(NAME ctil_mux COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mux -P ${xspe_tests}/ctil/mux.cmake)
     add_test(NAME eval_lowcmp_parts COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/eval_lowcmp_parts.rsp
         -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}" "-DCC_LAUNCHER=${xspe_cc_launcher_esc}" -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DLOWCMP=${xspe_tests}/lowcmp.cmake
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lowcmp_parts -P ${xspe_tests}/eval/lowcmp_parts.cmake)
 endif()
-# ctil --profile (tools/btil/src/prof.c): the Lisp functions' CPU time, in ctil and in its workers (SIGPROF: not Windows)
+# ctil --profile (tools/ctil/c/prof.c): the Lisp functions' CPU time, in ctil and in its workers (SIGPROF: not Windows)
 if(NOT WIN32)
     add_test(NAME eval_profile COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/eval_profile.rsp
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/profile -P ${xspe_tests}/eval/profile.cmake)
@@ -184,7 +184,7 @@ if(NOT WIN32)
     add_test(NAME eval_profile_tick COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/eval_profile.rsp
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/profile_tick -DUS=10000 -P ${xspe_tests}/eval/profile.cmake)
 endif()
-# ctil @response-file expansion (tools/btil/src/main.c): quoting, nested @files, >32KB Windows cmdlines with workers, and errors
+# ctil @response-file expansion (tools/ctil/c/main.c): quoting, nested @files, >32KB Windows cmdlines with workers, and errors
 add_test(NAME ctil_rspfile COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/ctil_rspfile.rsp
     "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rspfile -P ${xspe_tests}/eval/rspfile.cmake)
 # ctil scoped package aliasing (--package-alias / --package-alias-clear, #3592): --eval, --emit, @rsp, --cache, errors
@@ -925,7 +925,7 @@ xspe_eval_test(core_unitstream ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputo
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
 # the build's models of its host (cmake/buildmodel.cmake, docs/build-models.md)
 xspe_eval_test(core_hostmodel ${XSPE_CORE} ${xspe_tests}/core/hmodel.lisp)
-# WORKER-MAP (src/core/worker.lisp) in 3 worker processes (tools/btil/src/worker.c): the results in
+# WORKER-MAP (src/core/worker.lisp) in 3 worker processes (tools/ctil/c/worker.c): the results in
 # item order with their sharing, the output, and a worker that fails
 ctil_golden(core_worker --eval ${XSPE_GOLDEN_DIR}/core_worker.out ${XSPE_CORE} ${xspe_tests}/core/worker.lisp)
 ctil_golden(core_workerr --eval ${XSPE_GOLDEN_DIR}/core_workerr.out EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/workerr.lisp)
@@ -940,7 +940,7 @@ xspe_ctil_opts(TESTS core_workrun OPTS --workers 1)
 ctil_golden(core_workunr --eval ${XSPE_GOLDEN_DIR}/core_workunr.out EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/workunr.lisp)
 xspe_ctil_opts(TESTS core_worker core_workerr core_workesc core_workunr OPTS --workers 3)
 # :failed and :limit: an item that fails, or runs past its limit, has a result of its own and the map goes on
-# (an item has no limit on Win32: tools/btil/src/worker.c)
+# (an item has no limit on Win32: tools/ctil/c/worker.c)
 if(NOT WIN32)
     ctil_golden(core_workiso --eval ${XSPE_GOLDEN_DIR}/core_workiso.out ${XSPE_CORE} ${xspe_tests}/core/workiso.lisp)
     xspe_ctil_opts(TESTS core_workiso OPTS --workers 3)
@@ -1205,8 +1205,8 @@ if(UNIX)
     add_test(NAME ctil_pool_fork COMMAND ctil_pool_fork)
     set_tests_properties(ctil_pool_fork PROPERTIES TIMEOUT 30)
     # the searches' pack under writers that are killed
-    add_executable(ctil_pack ${xspe_tests}/ctil/pack_try.c ${PROJECT_SOURCE_DIR}/tools/btil/src/pack.c)
-    target_include_directories(ctil_pack PRIVATE ${PROJECT_SOURCE_DIR}/tools/btil/src ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+    add_executable(ctil_pack ${xspe_tests}/ctil/pack_try.c ${PROJECT_SOURCE_DIR}/tools/ctil/c/pack.c)
+    target_include_directories(ctil_pack PRIVATE ${PROJECT_SOURCE_DIR}/tools/btil/src ${PROJECT_SOURCE_DIR}/tools/ctil/c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
     if(NOT MSVC)
         target_compile_options(ctil_pack PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
     endif()
@@ -1216,7 +1216,7 @@ if(UNIX)
     # and with each of a writer's system calls killed or failing, the files damaged or cut
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(ctil_pack_attack ${xspe_tests}/ctil/pack_attack.c)
-        target_include_directories(ctil_pack_attack PRIVATE ${PROJECT_SOURCE_DIR}/tools/btil/src ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+        target_include_directories(ctil_pack_attack PRIVATE ${PROJECT_SOURCE_DIR}/tools/btil/src ${PROJECT_SOURCE_DIR}/tools/ctil/c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
         add_test(NAME ctil_pack_attack COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:ctil_pack_attack>
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctilpackattack -P ${xspe_tests}/ctil/pack.cmake)
         set_tests_properties(ctil_pack_attack PROPERTIES TIMEOUT 600)
@@ -1230,10 +1230,10 @@ if(UNIX)
     add_test(NAME ctil_pool_outside COMMAND ctil_pool_outside)
     set_tests_properties(ctil_pool_outside PROPERTIES TIMEOUT 30 PROCESSORS 4)
     # loops inside loops on that pool: a slot's first use, three deep, more loops than slots, what a thread keeps for its
-    # iteration, two hosts' threads, a caller that sleeps; and a trap inside one, on the engines' pool (tools/btil/src/pool.c)
+    # iteration, two hosts' threads, a caller that sleeps; and a trap inside one, on the engines' pool (tools/ctil/c/pool.c)
     foreach(t nest trap)
         add_executable(ctil_pool_${t} ${xspe_tests}/ctil/pool_${t}.c)
-        target_include_directories(ctil_pool_${t} PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/btil/src)
+        target_include_directories(ctil_pool_${t} PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/btil/src ${PROJECT_SOURCE_DIR}/tools/ctil/c)
         target_link_libraries(ctil_pool_${t} PRIVATE Threads::Threads)
         if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
             target_compile_options(ctil_pool_${t} PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
@@ -2458,7 +2458,7 @@ add_test(NAME lower_narrow_c
         "-DMATCH=\\(uint32_t\\)\\(.*\\) << \\(;\\(int32_t\\)\\(.*\\) >> \\(;\\(int32_t\\)\\(.*\\) >> 5\\)"
         "-DNOMATCH=CTIL_PAR_FOR\\(f_core__nw_heavy"
         -P ${xspe_tests}/cmatch.cmake)
-# independent loops recognised from their accesses (tools/btil/src/recog.inc), with no (declare (independent)): the
+# independent loops recognised from their accesses (tools/ctil/c/recog.inc), with no (declare (independent)): the
 # sums as the ordinary loops' (lower_recog; its golden is the program lowered without --recognise), and in the C the
 # recognised loops' plans and the hybrid guard of a count, a reduction's parts, none for the dependent loops, and
 # what --indep-debug says of each loop: static, hybrid with the bound the search found, the reductions, or dependent
@@ -2473,7 +2473,7 @@ add_test(NAME lower_recog_c
         "-DERRMATCH=RC-ROWS:[0-9]+: independent \\(static\\);RC-GATHER:[0-9]+: independent \\(static\\);RC-CHAINS:[0-9]+: independent \\(hybrid: count <= 64\\);RC-SCRATCH:[0-9]+: independent \\(hybrid: \\(%STRUCT-REF CORE::[*]RCS[*] 'CORE::RCS 0\\) <= 12\\);RC-SUM:[0-9]+: dependent: writes a value every iteration shares;RC-SHIFT:[0-9]+: dependent: two iterations meet at once;RC-LINES:[0-9]+: dependent: calls a builtin that changes something;RC-TERPRI:[0-9]+: dependent: calls a builtin that changes something;RC-WINDOW:[0-9]+: dependent: two iterations meet at once;RC-REDUCE:[0-9]+: independent \\(static; reductions: HITS [+] BITS logior TOP max\\);RC-UNREDUCE:[0-9]+: dependent: assigns a variable of the function around it"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_ctil_opts(TESTS lower_recog_c OPTS --recognise --indep-debug)
-# shared-state classification gate (tools/btil/src/recog.inc): global commutative reductions (effort counters)
+# shared-state classification gate (tools/ctil/c/recog.inc): global commutative reductions (effort counters)
 # and pure-function memo tables classified safe with deterministic merge / atomic worker access, while
 # unclassified/impure shared writes stay conservatively dependent (lower_recog_gate, lower_recog_gate_c)
 xspe_lower_test(recog_gate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/recog_gate.lisp)

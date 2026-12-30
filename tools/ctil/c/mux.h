@@ -28,10 +28,8 @@ struct load_plan {
 	char *alias_key;
 };
 
-extern const char *ctil_prefix;
 
 void lisp_init_symbols(void);
-void eval_prims_init(void);
 
 struct load_plan ctil_parse_load_plan(int nargv, char **args, int file_offset);
 void ctil_exec_load_plan(const struct load_plan *plan);

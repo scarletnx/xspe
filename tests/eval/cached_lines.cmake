@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # eval_cached_lines: the file and line of each cons of a form that a cache keeps printed (%FORM-LINES and
-# %FORM-LINES-SET, tools/btil/src/digest.c), and core's DEFMACRO-CACHED and CACHED-SEARCH-EVAL that use them.
+# %FORM-LINES-SET, tools/ctil/c/digest.c), and core's DEFMACRO-CACHED and CACHED-SEARCH-EVAL that use them.
 # An error in the expansion gives the same words from an empty cache, from a full one, from a full one in a tree
 # in another folder, and without a cache, and they name the line of the macro's body.
 # cmake -DCTIL=<ctil> "-DCORE=<core's files>" -DOUT=<dir> -P cached_lines.cmake

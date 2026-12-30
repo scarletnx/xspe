@@ -4,7 +4,7 @@
  * its 64-bit two's complement). Lowered with the library it runs on the
  * bitcode's sys call; built by the C compiler of the build it runs on the
  * host's C library (driver.c); the same text both ways. Check 0 is ctil's
- * own use (tools/btil/src/runcache.c, a run's first line). */
+ * own use (tools/ctil/c/runcache.c, a run's first line). */
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>

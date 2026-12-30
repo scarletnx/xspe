@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # workjobs.sh LISP CTIL INPUT... - a WORKER-MAP of 4 workers beside a jobserver, a fifo of tokens in MAKEFLAGS
-# (tools/btil/src/worker.c; the maps are LISP's, tests/core/workjobs.lisp). With no token to be had one worker takes every
+# (tools/ctil/c/worker.c; the maps are LISP's, tests/core/workjobs.lisp). With no token to be had one worker takes every
 # item, on ctil's own slot, and another one when that one has ended. Every token comes back: at the end of the map, when
 # ctil stops the workers because an item failed, when an item runs past its limit, when a worker is killed (SIGKILL, its
 # CPU time up), and when ctil itself is stopped (SIGTERM). A fifo takes nothing back from the dead, so it shows each loss.

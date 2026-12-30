@@ -10450,7 +10450,7 @@ uint64_t CTIL_N(host_dev_guest_addr)(uint32_t ea, uint32_t n)
 }
 
 /* ---- independent loops' workers (unix.h) ---------------------------------------------------------
- * The pool of ctilpool.h (shared with ctil's own, tools/btil/src/pool.c), of <PREFIX>_PAR_WORKERS
+ * The pool of ctilpool.h (shared with ctil's own, tools/ctil/c/pool.c), of <PREFIX>_PAR_WORKERS
  * threads with the caller (default: the online CPUs, at most CTIL_PAR_WORKERS_MAX). */
 #include "ctilpool.h"
 

@@ -934,7 +934,7 @@ android)
 		# cbcaot's runtime keeps its symbols: cbcaot_a64 --exec reads aot_rec_step and cbc_aot_link there
 		ct="$xaw/tools/ctil"
 		# shellcheck disable=SC2086
-		$cc -O2 -ffp-contract=off -std=c99 -I"$tree/tools/btil/src" -I"$tree/tools/ctil/resolute/common" \
+		$cc -O2 -ffp-contract=off -std=c99 -I"$tree/tools/btil/src" -I"$tree/tools/ctil/c" -I"$tree/tools/ctil/resolute/common" \
 			-I"$tree/tools/ctil/resolute/vulkan" -I"$ct" -DCTIL_DYNAMIC_LISP -DCTIL_HAVE_ID -DCTIL_HAVE_VULKAN_H=1 \
 			@"$ct/android.rsp" "$tree/tools/btil/src/paths.c" \
 			-o "$a/lib/$abi/libctil.so" -lm -ldl

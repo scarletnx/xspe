@@ -13418,7 +13418,7 @@ int ctil_gpu_calibrate(const char *path)
 		fprintf(stderr, "ctil: --gpu-calibrate %s: cannot write it\n", path);
 		return 1;
 	}
-	fprintf(f, "# ctil --gpu-calibrate: this machine's GPU slots as tools/btil/src/gpudisp.c's probes measured them\n"
+	fprintf(f, "# ctil --gpu-calibrate: this machine's GPU slots as tools/ctil/c/gpudisp.c's probes measured them\n"
 		   "# (femtoseconds, MB/s), for ctil --gpu-cal. Measured as they are: run it on a quiet machine (lock.sh measure).\n"
 		   "# slot INDEX LAUNCH_FS OP_FS LANE_FS MBPS INT64 WG WARM RUNS VENDOR DEVICE DRIVER DRIVER_VERSION : NAME\n"
 		   "# kernel INDEX KEY LAT_FS PER_FS ITEMS : NAME (tests/isel/gpucal.cmake)\n");

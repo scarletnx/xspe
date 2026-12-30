@@ -586,7 +586,7 @@ class Reads:
                 self.target_map[k] = phony_alias[v]
         self.ctil_outs = {
             o for o in self.outputs
-            if self.target_map.get(o) in ('ctil', 'ctil1', 'ctil2', 'ctil_moved')
+            if self.target_map.get(o) in ('ctil', 'btil', 'ctil2', 'ctil_moved')
             or os.path.basename(o) in ('ctil', 'ctil.exe', 'ctil_moved', 'ctil_moved.exe')
         }
         self.deps = {}

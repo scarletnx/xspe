@@ -20,10 +20,17 @@ static L S_IF, S_PROGN, S_LET, S_LETX, S_SETQ, S_FLET, S_LABELS, S_MACROLET,
     S_VAR_SITE, S_TYPE_SITE, S_TYPE, S_DEFTYPE, S_STRUCT_SLOTS, S_STRUCT_INCLUDE, S_STAR,
     S_K_ALLOW_OTHER_KEYS, S_STAR_PACKAGE, S_PCT_INLINE;
 
+/* a function's body run as bytecode: tools/ctil/c/eval.c is this file with it (CTIL_BC, bc.inc); btil walks the forms */
 static uint32_t vm_vsp, vm_csp;
+#ifdef CTIL_BC
 static int bc_apply_lisp(L fn, L args, L call_form, L *out_r);
 static int bc_call_vec(L fn, uint32_t argc, const L *argv, L call_form, L *out_r);
 static void bc_init(void);
+#else
+#define bc_apply_lisp(fn, args, call_form, out_r) 0
+#define bc_call_vec(fn, argc, argv, call_form, out_r) ((void)(argv), 0)
+#define bc_init() ((void)0)
+#endif
 
 int mv_set;
 L mv_list;
@@ -2892,9 +2899,10 @@ static L p_estack_depth(L args, L form)
 	return mk_int64((int64_t)(estk_top - estk));
 }
 
+#ifdef CTIL_BC
 #include "bc.inc"
+#endif
 
-void eval_prims_init(void);
 void eval_prims_init(void)
 {
 	bc_init();

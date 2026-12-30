@@ -1,4 +1,4 @@
-/* pack_attack.c - the searches' pack (tools/btil/src/pack.c) with every system call of one writer attacked.
+/* pack_attack.c - the searches' pack (tools/ctil/c/pack.c) with every system call of one writer attacked.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  *   pack_attack DIR    in DIR, an empty folder

@@ -1,4 +1,4 @@
-/* pool_trap.c - a trap in a loop inside a loop on the engines' threads (tools/btil/src/pool.c).
+/* pool_trap.c - a trap in a loop inside a loop on the engines' threads (tools/ctil/c/pool.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The trap ends its iteration. No iteration starts after it, each one that started ends, and the outermost loop's

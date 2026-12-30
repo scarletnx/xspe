@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# XSPE_CTIL_CACHE: the folder where ctil keeps whole runs (ctil --cache, tools/btil/src/runcache.c), as ccache
+# XSPE_CTIL_CACHE: the folder where ctil keeps whole runs (ctil --cache, tools/ctil/c/runcache.c), as ccache
 # keeps compilations: the machine's C (kit.c) and the plans and tables the build makes with ctil --eval
 # (cmake/isplans.cmake). A run is named by the digest of ctil, of its options and of the bytes of the files it
 # was started with, and kept with what it read besides: a build that would read the same takes the bytes

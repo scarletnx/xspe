@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """cache-verify.py: run a few of the runs ctil's run cache keeps again, with nothing taken from a cache, and hold
-what each gives to what the cache keeps (ctil --cache-verify, tools/btil/src/runcache.c; docs/tests.md, "The run
+what each gives to what the cache keeps (ctil --cache-verify, tools/ctil/c/runcache.c; docs/tests.md, "The run
 cache's check"). A run of the cache whose output differs from a run without it is a false green: an input it
 reads is not in its key.
 

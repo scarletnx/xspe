@@ -1,4 +1,4 @@
-/* gpudisp.h - runtime GPU slot discovery as data for ctil (tools/btil/src/gpudisp.c).
+/* gpudisp.h - runtime GPU slot discovery as data for ctil (tools/ctil/c/gpudisp.c).
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef CTIL_GPUDISP_H
 #define CTIL_GPUDISP_H

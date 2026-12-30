@@ -3,7 +3,7 @@
 
 A sweep asks one side of a comparison dozens of things: the whole sweep, which limit helps, at which access it stopped. Loading the side
 takes seconds each time (2 to 8 of CPU), the question often less than one. So SIDE loads the files into one `ctil --eval`, which then runs
-each program in a copy of itself (%WORKER-FORK, tools/btil/src/worker.c): what a program defines, stores or breaks ends with the copy, and an
+each program in a copy of itself (%WORKER-FORK, tools/ctil/c/worker.c): what a program defines, stores or breaks ends with the copy, and an
 error ends the copy alone, with its message.
 
     side = Side(ctil, prelude, files, folder, timeout)

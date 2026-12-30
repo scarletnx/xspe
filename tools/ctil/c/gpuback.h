@@ -1,4 +1,4 @@
-/* gpuback.h - which back ends may open a GPU (tools/btil/src/gpudisp.c).
+/* gpuback.h - which back ends may open a GPU (tools/ctil/c/gpudisp.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Not in gpudisp.h: that header is part of what names the solver's kept answers (tools/ctil/CMakeLists.txt,

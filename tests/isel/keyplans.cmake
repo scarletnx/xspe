@@ -65,7 +65,7 @@ file(WRITE ${OUT}/unread.lisp "(in-package :core)\n(defun same-plans-p (a b) (de
 file(MAKE_DIRECTORY ${OUT}/unread)
 execute_process(COMMAND ${CTIL} --set "search-cache=${OUT}/unread" --eval ${hooked} ${OUT}/base.lisp ${OUT}/unread.lisp
     ${KEYED} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
-# what is kept: single files, and the entries of the searches' pack (tools/btil/src/pack.c)
+# what is kept: single files, and the entries of the searches' pack (tools/ctil/c/pack.c)
 file(GLOB left RELATIVE ${OUT}/unread ${OUT}/unread/*)
 list(REMOVE_ITEM left pack)
 file(WRITE ${OUT}/names.lisp "(format t \"names ~{~A~^ ~}~%\" (%cache-names (%setting \"search-cache\")))\n")

@@ -213,7 +213,7 @@ nothing, and `auto` on the dynamic build model gives `sw` and `vk`, both priced 
 Alongside the build-time `XSPE_GPUS` table for emulator binaries, `ctil` drives multi-silicon dispatch at run time
 for its own engine loops ([ctil.md](ctil.md#gpu-kernels)):
 
-* **Dynamic slot discovery (`ctil_gpu_discover` in [tools/btil/src/gpudisp.c](../tools/btil/src/gpudisp.c)):**
+* **Dynamic slot discovery (`ctil_gpu_discover` in [tools/ctil/c/gpudisp.c](../tools/ctil/c/gpudisp.c)):**
   enumerates available `"vk"` (Vulkan 1.x compute), `"amdgpu"` (raw Linux GFX10.3 RDNA2 DRM ioctl), and
   `"d3dkmt_nv"` (raw Windows NVIDIA SM89 Ada D3DKMT) compute slots with hardware tiers (`SOFTWARE` < `WRAPPER` <
   `NATIVE` < `RAW`), shadow marking when a raw backend covers the same `(vendor, device)` as an API backend, and
@@ -222,7 +222,7 @@ for its own engine loops ([ctil.md](ctil.md#gpu-kernels)):
 * **Probed pricing & runtime `passplan` (`ctil_gpu_probe`, `ctil_cpu_probe`, `ctil_passplan_pick`):** measures
   per-slot launch round-trip (`launch_fs`), ALU throughput (`op_fs`), single-lane chain latency (`lane_fs`),
   staging/copy rates, and CPU `cycle_fs`, selecting between `CTIL_PLAN_SERIAL`, `CTIL_PLAN_WORKERS`
-  ([tools/btil/src/pool.c](../tools/btil/src/pool.c)), and `CTIL_PLAN_GPU` from probed or cached
+  ([tools/ctil/c/pool.c](../tools/ctil/c/pool.c)), and `CTIL_PLAN_GPU` from probed or cached
   (`ctil_gpu_load_cal`) facts.
 * **Generalized multi-device multiplexing ([src/core/passplan.lisp](../src/core/passplan.lisp)):** the same
   cost-driven solver handles hybrid CPU + GPU, fixed-function (`src/isa/voodoo`) + CPU, and NPU (`src/isa/tpu`) +

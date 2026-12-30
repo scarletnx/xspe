@@ -1010,10 +1010,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 endfunction()
                 xcc_winlink_test(xcc_kit_a2600 kit_a2600_win64.cmake
                     -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCC=${CMAKE_C_COMPILER})
-                if(TARGET ctil1)
+                if(TARGET ctil0)
+                    get_property(ctil_srcs GLOBAL PROPERTY xspe_ctil_sources)
                     xcc_winlink_test(xcc_ctil_win64 ctil_win64.cmake
-                        "-DCTIL_SRCS=$<TARGET_PROPERTY:ctil_objs,SOURCES>"
-                        -DCTIL1=$<TARGET_FILE:ctil1> -DCTIL_BIN=${PROJECT_BINARY_DIR}/tools/ctil)
+                        "-DCTIL_SRCS=${ctil_srcs}"
+                        -DCTIL0=$<TARGET_FILE:ctil0> -DCTIL_BIN=${PROJECT_BINARY_DIR}/tools/ctil)
                 endif()
             endif()
         endif()
@@ -1122,10 +1123,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # library built by xcc, run by the kit, lower lower_cbc's files to the C
     # the ctil of the build's C compiler writes, byte for byte
     if(XSPE_MACHINE STREQUAL "cbc" AND TARGET ${XSPE_PREFIX})
-        file(GLOB cc_ctil_srcs ${PROJECT_SOURCE_DIR}/tools/btil/src/*.c)
-        list(SORT cc_ctil_srcs)
+        get_property(cc_ctil_srcs GLOBAL PROPERTY xspe_ctil_sources)
+        list(APPEND cc_ctil_srcs ${PROJECT_SOURCE_DIR}/tools/ctil/c/engines0.c ${PROJECT_SOURCE_DIR}/tools/btil/src/paths.c)
         set(cc_ctil_lib)
-        # proc.c and scanf.c: btil's prof.c (--profile) sets its timer with sigaction and reads its samples with sscanf
+        # proc.c and scanf.c: ctil's prof.c (--profile) sets its timer with sigaction and reads its samples with sscanf
         foreach(f start.c sys.c malloc.c strtod.c proc.c)
             list(APPEND cc_ctil_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
         endforeach()
@@ -1133,10 +1134,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         set(cc_lisp_dir ${PROJECT_SOURCE_DIR}/tools/ctil/lisp)
         add_custom_command(OUTPUT ${cc_ctil_exe}
             COMMAND xcc --exe ${cc_ctil_exe} "-DCTIL_PRELUDE=\"${cc_lisp_dir}/prelude.lisp\""
-                "-DCTIL_CLSYMS=\"${cc_lisp_dir}/clsyms.lisp\"" ${cc_ctil_srcs} ${cc_ctil_lib}
+                "-DCTIL_CLSYMS=\"${cc_lisp_dir}/clsyms.lisp\"" -I${PROJECT_SOURCE_DIR}/tools/btil/src
+                -I${PROJECT_SOURCE_DIR}/tools/ctil/c ${cc_ctil_srcs} ${cc_ctil_lib}
             DEPENDS xcc ${cc_ctil_srcs} ${cc_ctil_lib}
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools/btil/src
-            COMMENT "xcc: tools/btil/src with the library, a program for the kit (stage 3)"
+            COMMENT "xcc: ctil's C with the library, a program for the kit (stage 3)"
             VERBATIM)
         list(APPEND cc_images ${cc_ctil_exe})
         add_test(NAME xcc_stage3
@@ -1159,10 +1161,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         set(cc_ctil_aot_cbcaot cbcaot)
     endif()
     if(TARGET ${cc_ctil_aot_cbcaot} AND TARGET ctil_objs AND kit_c)
-        get_target_property(cc_ctil_objs ctil_objs SOURCES)
+        get_property(cc_ctil_objs GLOBAL PROPERTY xspe_ctil_sources)
         get_target_property(cc_ctil_engines ctil_engines3 SOURCES)
-        # the engines' include directories (tools/btil/src and the resolutes' common headers) serve every file
+        # ctil's include directories (tools/btil/src, tools/ctil/c and the resolutes' common headers) serve every file
         get_target_property(cc_ctil_incs ctil_engines3 INCLUDE_DIRECTORIES)
+        list(APPEND cc_ctil_incs ${PROJECT_SOURCE_DIR}/tools/btil/src)
         set(cc_ctil_aot_srcs)
         foreach(f ${cc_ctil_objs} ${cc_ctil_engines} ${PROJECT_SOURCE_DIR}/tools/btil/src/paths.c)
             if(f MATCHES "\\.c$")
@@ -1214,7 +1217,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         # ctil by xcc is slow yet (#967 item 4): ten times clang's on the ps1 kit, its search cache warm or not
         set_tests_properties(xcc_ctil_kit PROPERTIES TIMEOUT 14400)
         set_property(GLOBAL PROPERTY xspe_input_xcc_ctil_kit "${kit_lisp}")
-        # its workers end with it when it is killed (tools/btil/src/worker.c), as clang's ctil's (core_workkill)
+        # its workers end with it when it is killed (tools/ctil/c/worker.c), as clang's ctil's (core_workkill)
         if(UNIX)
             add_test(NAME xcc_ctil_workkill
                 COMMAND sh ${PROJECT_SOURCE_DIR}/tests/core/workkill.sh ${cc_ctil_aot} ${XSPE_CORE}

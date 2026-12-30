@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# @response-file expansion in ctil (tools/btil/src/main.c): quoting with spaces, Windows backslashes,
+# @response-file expansion in ctil (tools/ctil/c/main.c): quoting with spaces, Windows backslashes,
 # UTF-8 BOM, nested @files, --read / --eval / --emit / --cache, >32KB expanded command lines with
 # --workers 2, and refused malformed response files.
 cmake_minimum_required(VERSION 3.28)

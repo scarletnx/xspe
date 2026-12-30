@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * One pool for two users: the unix resolute's host_par_for (unix.c, the kit's workers) and ctil's own
- * pool (tools/btil/src/pool.c, the engines' workers). Include it once, in one C file, after <pthread.h>:
+ * pool (tools/ctil/c/pool.c, the engines' workers). Include it once, in one C file, after <pthread.h>:
  * all of it is static.
  *
  * A pool of W - 1 threads, made at the first loop; the caller is worker 0. A loop is a job in a slot of a

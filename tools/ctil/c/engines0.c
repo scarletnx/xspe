@@ -1,4 +1,4 @@
-/* engines0.c - the engines of ctil's first stage: none (docs/ctil.md, "Engines").
+/* engines0.c - the engines of a ctil built without any (docs/ctil.md, "Engines"): tools/gui's ctil0, an xcc test's.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "engine.h"

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# eval_runcache: ctil's run cache (ctil --cache, tools/btil/src/runcache.c). A run with a cache gives what the
+# eval_runcache: ctil's run cache (ctil --cache, tools/ctil/c/runcache.c). A run with a cache gives what the
 # run without one gives, byte for byte, when it is kept and when it is taken (--eval's streams, --emit's
 # file); a run that is taken evaluates nothing; the same bytes in another folder, and the ctil of another
 # tree (ctil_moved), take it; a changed byte, another file name, another option (each but --workers and --set,

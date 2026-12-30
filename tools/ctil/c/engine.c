@@ -125,23 +125,6 @@ void ctil_engine_trap(const char *engine, const char *what, const char *where)
 	abort(); /* ctil_error does not return */
 }
 
-/* the file that called (%engine 'NAME) last, for each name: where the engine's entries are, which ctil --emit
- * --engine lowers and takes the SHA-256 of */
-#define ENGINE_NAMES 64
-static struct {
-	char name[64];
-	int file;
-} engine_files[ENGINE_NAMES];
-
-int engine_file(const char *name)
-{
-	int i;
-	for (i = 0; i < ENGINE_NAMES && engine_files[i].file; i++)
-		if (!strcmp(engine_files[i].name, name))
-			return engine_files[i].file;
-	return 0;
-}
-
 /* the engine of this ctil named NAME, or NULL */
 static const struct ctil_engine *engine_named(const char *name)
 {
@@ -161,16 +144,7 @@ DEF(p_engine)
 	size_t n;
 	ctil_sha256 sh;
 	int i;
-	if (!SYMBOLP(A0) || strlen(SYM_NAME(A0)) >= sizeof engine_files[0].name)
-		ctil_error(form, "%%ENGINE: %s is not an engine's name (a symbol of %d characters at most)", print_to_string(A0, 1),
-			   (int)sizeof engine_files[0].name - 1);
-	for (i = 0; i < ENGINE_NAMES && engine_files[i].file && strcmp(engine_files[i].name, SYM_NAME(A0)); i++)
-		;
-	if (i == ENGINE_NAMES)
-		ctil_error(form, "%%ENGINE %s: %d engines are named already, the most engine.c keeps (ENGINE_NAMES)",
-			   SYM_NAME(A0), ENGINE_NAMES);
-	strcpy(engine_files[i].name, SYM_NAME(A0));
-	engine_files[i].file = (int)OBJ_FILE(form);
+	engine_note_file(A0, form);
 	en = engine_named(SYM_NAME(A0));
 	if (!en)
 		return NIL;

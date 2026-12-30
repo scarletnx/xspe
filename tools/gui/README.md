@@ -562,7 +562,7 @@ files stay in C. The Lisp reaches them only through `defhost`.
 
 - `ui/package.lisp` and `ui/edit.lisp` are in the package `GUI.UI` and use
   the static subset of `docs/lisp.md`.
-- `make xmb` builds `ctil0`, the C99 ctil of `tools/btil`, with the
+- `make xmb` builds `ctil0`, ctil with no engine (`tools/btil/src`, `tools/ctil/c`), with the
   system's cc (in about 3 seconds). It then lowers core's `package`,
   `types`, `bits` and `host` files and the files of `ui/` to `ui.c`, with
   the prefix `gui`.

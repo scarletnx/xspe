@@ -23,7 +23,7 @@ foreach(run lowered cached)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "ctil by xcc (${run} run) ended with ${rc}:\n${out}${err}")
     endif()
-    # the run cache's own words (tools/btil/src/runcache.c): kept by the first run, given back to the second
+    # the run cache's own words (tools/ctil/c/runcache.c): kept by the first run, given back to the second
     if(run STREQUAL "lowered" AND NOT "${out}${err}" MATCHES "this run is kept in the run cache")
         message(FATAL_ERROR "ctil by xcc's first run kept nothing in the run cache ${OUT}/cache:\n${out}${err}")
     elseif(run STREQUAL "cached" AND NOT "${out}${err}" MATCHES "the run cache had this run")

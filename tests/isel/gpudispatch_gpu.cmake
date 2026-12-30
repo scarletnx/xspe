@@ -127,8 +127,8 @@ xspe_cc_build(${exe}
     FLAGS -std=gnu99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-parameter
           -Wno-unused-variable -Wno-unused-label -Wno-unused-function -Wno-unused-but-set-variable
           -DCTIL_HAVE_VULKAN_H=1 "-DCTIL_GPU_BACKENDS=\"${GPU_BACKENDS}\""
-          -I${OUT} -I${VKINC} -I${BTIL} -I${RT} -I${PLATRES} -I${VKRES}
-    SOURCES ${RUNNER} ${BTIL}/gpudisp.c
+          -I${OUT} -I${VKINC} -I${CTILC} -I${RT} -I${PLATRES} -I${VKRES}
+    SOURCES ${RUNNER} ${CTILC}/gpudisp.c
     LINK ${link_libs})
 
 execute_process(COMMAND ${exe} OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err RESULT_VARIABLE run_rc)

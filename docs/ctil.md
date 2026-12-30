@@ -1018,7 +1018,7 @@ Tests: `core_seq_fusion`, `lower_seq_fusion`, `lower_seq_fusion_c`, `reject_seq_
 ### Recognised loops
 
 With `ctil --recognise` (the engines' build has it; a kit's not yet), a `DOTIMES` with no
-`(declare (independent))` is walked before it is lowered (`tools/btil/src/recog.inc`): its body
+`(declare (independent))` is walked before it is lowered (`tools/ctil/c/recog.inc`): its body
 and the functions it calls, as an abstract interpreter over integers. A value is `A x i + (terms
 the iterations share) + [LO, HI]`, i the loop's variable; an array is known by where it lives (a
 struct slot of a global, a global, or an array the iteration makes, which is its own). Every read
@@ -1063,11 +1063,11 @@ Lisp) or via dynamic runtime selection (`ctil_passplan_pick`), plancore may plan
 (`tools/ctil/src/kernplan.lisp`) and `kerngfx9` (`tools/ctil/src/kerngfx9.lisp`), sharing the RVSDG graph
 builder in `tools/ctil/src/kernbase.lisp`, lower from the arch-neutral RVSDG core (`src/core/grv.lisp`,
 `src/core/grvpass.lisp`, `src/core/grvpeep.lisp`) across each engine's declarative `*KERN-TARGETS*` table
-(enumerated in `ctil_engines[]` order by `tools/btil/src/kern.inc`) into multi-target blobs:
+(enumerated in `ctil_engines[]` order by `tools/ctil/c/kern.inc`) into multi-target blobs:
 
 * **`"vk"` (`src/isel/grvspv.lisp`):** GLCompute SPIR-V with specialization-constant workgroup
   size (`SpecId 0`), dispatched through Vulkan 1.x compute with `DEVICE_LOCAL` VRAM buffers and persistent
-  host-visible staging under an OS mutex (`tools/btil/src/gpudisp.c`).
+  host-visible staging under an OS mutex (`tools/ctil/c/gpudisp.c`).
 * **`"amdgpu"` (`src/isel/grvrdna.lisp`):** raw Linux AMDGPU DRM ioctl compute on GFX10.3
   wave32 RDNA2, compiled via SAT-proved RDNA2 tiles.
 * **`"amdgpu_gfx9"` (`src/isel/grvrdna.lisp`, `kerngfx9`):** raw Linux AMDGPU DRM ioctl compute on
@@ -1080,10 +1080,10 @@ builder in `tools/ctil/src/kernbase.lisp`, lower from the arch-neutral RVSDG cor
 * **`"i915"` (`src/isel/grvi915.lisp`):** raw Intel Gen9 EU SIMD16 compute, compiled via SAT-proved EU tiles.
 
 Generated engine C stays machine-independent: each GPU-eligible loop carries its available backend blobs in
-`ctil_gpu_kernel_desc.blobs` (`tools/btil/src/gpudisp.h`). At run time `ctil_passplan_pick` selects among
-`CTIL_PLAN_SERIAL`, `CTIL_PLAN_WORKERS` (`tools/btil/src/pool.c`, Unix and Win32 parity), and `CTIL_PLAN_GPU`
+`ctil_gpu_kernel_desc.blobs` (`tools/ctil/c/gpudisp.h`). At run time `ctil_passplan_pick` selects among
+`CTIL_PLAN_SERIAL`, `CTIL_PLAN_WORKERS` (`tools/ctil/c/pool.c`, Unix and Win32 parity), and `CTIL_PLAN_GPU`
 from probed or cached (`ctil_gpu_load_cal`) device and CPU facts, fast-pathing small batches with zero Vulkan
-initialization. The dispatcher (`ctil_gpu_for` in `tools/btil/src/gpudisp.c`) runs the kernel on the winning
+initialization. The dispatcher (`ctil_gpu_for` in `tools/ctil/c/gpudisp.c`) runs the kernel on the winning
 calibrated backend slot through `ctil_gpu_backend_ops` or falls back cleanly to the CPU worker function.
 
 Which back ends may open a device is the build's `XSPE_CTIL_GPU_BACKENDS` (`all`, the default, `none`, or a list with
@@ -1126,7 +1126,7 @@ rate the dispatcher takes, `op_fs` as the per-item price and ops × `lane_fs` as
 may give the GPU a run of counts. The plans of a `--gpu-plan` run are its probes', which no run cache key has:
 such a run takes nothing from the cache and keeps nothing there.
 
-Transfer amortization and VRAM residency (`tools/btil/src/gpudisp.h`, `tools/btil/src/kern.inc`):
+Transfer amortization and VRAM residency (`tools/ctil/c/gpudisp.h`, `tools/ctil/c/kern.inc`):
 
 * **Slice-N transfers (`CTIL_GPU_BUF_SLICE_N`):** when every kernel access to a buffer indexes the exact iteration
   `gid` (`0..n-1`), the dispatcher stages and reads back only `min(n, len)` elements instead of the full fixed
@@ -1174,7 +1174,7 @@ like, whatever the probes say on another run. The dispatcher runs every
 iteration on one side, so it compares the whole batch on each slot that can run the kernel, and takes the
 cheapest, with the whole batch on the CPU.
 
-The kernel lowering (`tools/btil/src/kern.inc`) walks the body into kernplan's graph:
+The kernel lowering (`tools/ctil/c/kern.inc`) walks the body into kernplan's graph:
 
 * A call of a function of the program is inlined, with the types of the specialisation the C lowering made
   for such arguments; a form the C lowered rewritten (a recognised loop) is walked as the C lowered it. A

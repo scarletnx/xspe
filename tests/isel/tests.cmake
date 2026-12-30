@@ -602,12 +602,12 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             -DPLATRES=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/${XSPE_PLATFORM}
             -DVKRES=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan
-            -DBTIL=${PROJECT_SOURCE_DIR}/tools/btil/src
+            -DCTILC=${PROJECT_SOURCE_DIR}/tools/ctil/c
             -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpudispatch_run.c
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_gpudispatch_gpu
             -P ${CMAKE_CURRENT_LIST_DIR}/gpudispatch_gpu.cmake)
     set_tests_properties(isel_gpudispatch_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
-    # the engines' own loops as GPU kernels, their calls inlined (tools/btil/src/kern.inc): holecore's hole fits
+    # the engines' own loops as GPU kernels, their calls inlined (tools/ctil/c/kern.inc): holecore's hole fits
     # and STOKE's chains, each search on the CPU and on the GPU, the answers compared bit for bit
     add_test(NAME isel_gpukern
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
@@ -617,7 +617,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             -DPLATRES=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/${XSPE_PLATFORM}
             -DVKRES=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan
-            -DBTIL=${PROJECT_SOURCE_DIR}/tools/btil/src
+            -DCTILC=${PROJECT_SOURCE_DIR}/tools/ctil/c
             -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpukern_run.c
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_gpukern
             -P ${CMAKE_CURRENT_LIST_DIR}/gpukern.cmake)
@@ -627,7 +627,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         add_test(NAME isel_gpuwait
             COMMAND ${CMAKE_COMMAND} ${xspe_test_caches} ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE}
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common -DVKRES=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan
-                -DBTIL=${PROJECT_SOURCE_DIR}/tools/btil/src -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpuwait_run.c
+                -DCTILC=${PROJECT_SOURCE_DIR}/tools/ctil/c -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpuwait_run.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_gpuwait -P ${CMAKE_CURRENT_LIST_DIR}/gpuwait.cmake)
         set_tests_properties(isel_gpuwait PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " TIMEOUT 120)
     endif()
@@ -646,7 +646,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
         -DPLATRES=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/${XSPE_PLATFORM}
         -DVKRES=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan
-        -DBTIL=${PROJECT_SOURCE_DIR}/tools/btil/src
+        -DCTILC=${PROJECT_SOURCE_DIR}/tools/ctil/c
         -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpukern_run.c)
     add_test(NAME isel_gpucal
         COMMAND ${CMAKE_COMMAND} ${gpucal_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_gpucal.rsp ${xspe_test_caches}

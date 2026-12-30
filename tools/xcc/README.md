@@ -923,7 +923,7 @@ at `cmake/hostcpu.cmake`, which compiles and runs `cmake/hostcpu.c`
 (`<cpuid.h>`, H1 and R1; and its link, L1). With
 `-DXSPE_X86_FEATURES=all -DXSPE_CPU_MODEL=x86-64-v3` it ends, and the
 build compiles 24 C files; it stops at `tools/emummc` (`fseeko`,
-`strdup`: B6), `tools/btil/src/prof.c` (`struct sigaction`: B4) and
+`strdup`: B6), `tools/ctil/c/prof.c` (`struct sigaction`: B4) and
 FFmpeg's configure (a program's link: L1). Where they stop now, with the
 host CPU from `xcc --host-cpu` and the GUI's build that knows xcc, is in
 "With no system C compiler" below.
@@ -941,7 +941,7 @@ The aim: a dist (`tools/dist/dist.sh`) makes a kit where no `cc`, `gcc` or
   A compiler of the `PATH` that makes no program is named and passed over.
   With xcc it links with `-static`, xcc's own C library. A kit by xcc is made
   and run on x86-64 Linux and x86-64 Windows (using the bundled `sdk/`
-  headers and import libraries); on arm64 Linux it stops at ctil1 (#4436), and
+  headers and import libraries); on arm64 Linux it stops at btil (#4436), and
   macOS has not been tried. The build knows
   xcc by its `--version` as `XCC` (`cmake/xccid.cmake`'s id).
 - `dist.sh` puts `cbcaot`, its runtime `cbcaot_exe` and the library (`libc/`)

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# eval_profile: ctil --profile FILE (tools/btil/src/prof.c). A function that runs in ctil and one that runs only
+# eval_profile: ctil --profile FILE (tools/ctil/c/prof.c). A function that runs in ctil and one that runs only
 # in its workers are both in FILE, each with its CPU time; a function's total holds the time of what it calls;
 # the workers' own files are added and removed.
 #

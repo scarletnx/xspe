@@ -71,6 +71,8 @@ L expand_deftype(L spec, L form);    /* expand deftype aliases (errors after 32 
 const char *lt_ctype(const lt *t);   /* storage C type */
 char *lt_str(const lt *t);           /* for messages */
 
+extern const char *ctil_prefix; /* starts each C name the code shares with what it is linked with */
+
 /* ---- entry ----------------------------------------------------------------- */
 
 /* lower every function reachable from *CTIL-ENTRIES* into out; ENGINE not null: from engine ENGINE's

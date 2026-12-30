@@ -4126,7 +4126,7 @@ their volume and section in the files.
 
 - **[BINUTILS]** (above) also gives `include/elf/common.h`: the note type
   NT_GNU_BUILD_ID (3, owner "GNU"), which ctil's self-digest clears
-  (tools/btil/src/digest.c).
+  (tools/ctil/c/digest.c).
 - **[BINUTILS]** (above) also gives `include/opcode/vax.h`, the VAX
   opcode table `votstrs[]` (GPL-3.0-or-later): every opcode in
   src/isa/vax/gen/opcodes.lisp (tools/isagen/vax.lisp, which includes the table as
@@ -4776,7 +4776,7 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
 - **[ELF]** *System V Application Binary Interface*, ELF generic ABI (gABI).
   Headers, program headers, TLS (src/lib/elf.lisp). The program headers and
   the note format, where ctil's self-digest clears the GNU build-id
-  (tools/btil/src/digest.c). *Edition not pinned.* src/rec/elfexe.lisp, the
+  (tools/ctil/c/digest.c). *Edition not pinned.* src/rec/elfexe.lisp, the
   executable of cbcaot --exec: the header's and the program headers' fields,
   PT_PHDR before any loadable segment, the loadable segments in the order of
   their addresses, and each one's address and file offset equal modulo its
@@ -9028,7 +9028,7 @@ code is never translated or copied. Cite the file and the commit.
   in one call, which sets one pending SIGPROF (ast_prof), not cnt of them.
   sys/sys/signal.h: SA_RESTART under `__XSI_VISIBLE || __POSIX_VISIBLE >=
   200809`, SIGPROF under `__XSI_VISIBLE` alone (lines 115-120). Used by
-  tools/btil/src/prof.c (a sample weighs its CPU time; _XOPEN_SOURCE 700).
+  tools/ctil/c/prof.c (a sample weighs its CPU time; _XOPEN_SOURCE 700).
 - **[FREEBSDGIC]** The FreeBSD Project. FreeBSD 15.1-RELEASE-p6,
   sys/arm/arm/gic_common.h and gic.c (BSD-2-Clause), as installed in
   /usr/src of the build machine. The GICv2 register offsets (GICD_* and

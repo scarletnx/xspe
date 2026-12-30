@@ -595,10 +595,15 @@ L btil_logbitp(L n, L x, L form);
 L btil_min2(L a, L b, L form);
 L btil_max2(L a, L b, L form);
 extern int btil_natives_on;
+void native_ht_clear(void); /* a function was defined again (natives.c) */
 L mk_string_stream(int input, const char *s, size_t n);
 void stream_write(L s, const char *p, size_t n);
 L stream_string(L s); /* string output stream contents */
 void builtins_init(void);
+void builtin_natives_init(void); /* tools/ctil/c: natives.c, builtin_env.c, builtin_file.c, builtin_gpu.c */
+void builtin_env_init(void);
+void builtin_file_init(void);
+void builtin_gpu_init(void);
 void worker_init(void); /* worker.c: worker processes for a search on all cores */
 void digest_init(void); /* digest.c: the digest of what an evaluation read, for a search's cache */
 /* digest.c: an input of %INPUT-DIGEST (its kind, then two parts) */
@@ -708,7 +713,9 @@ L std_output(void);
 
 /* ---- evaluator ----------------------------------------------------------- */
 
+void lisp_init_symbols(void);
 void eval_init(void);
+void eval_prims_init(void);
 extern uint32_t g_eval_epoch; /* bumped on defmacro / mark_special / mark_constant / builtin redef */
 void bc_mark_proto(uint32_t id);
 void bc_post_gc(void);
@@ -724,7 +731,8 @@ typedef L (*native_fn)(L fn, L args, L form);
 native_fn native_of(L fn, int *values);
 /* engine.c's: an engine's entry run as its C (%ENGINE), or NULL */
 native_fn engine_native(L fn);
-int engine_file(const char *name); /* the file that called (%engine 'NAME), 0: none did */
+int engine_file(const char *name); /* the file that called (%engine 'NAME), 0: none did (engfile.c) */
+void engine_note_file(L name, L form); /* FORM is (%engine 'NAME) */
 void engine_init(void);
 
 /* special bindings from C */

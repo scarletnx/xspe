@@ -1,4 +1,4 @@
-/* gpuwait_run.c - a wait for a GPU that never ends (tools/btil/src/gpudisp.c): the dispatch gives up after its limit and the
+/* gpuwait_run.c - a wait for a GPU that never ends (tools/ctil/c/gpudisp.c): the dispatch gives up after its limit and the
  * loop is done on the CPU, the device is asked nothing again, in a child neither, and the process ends.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *

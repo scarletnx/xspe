@@ -46,7 +46,7 @@ function(xspe_cache_summary)
         list(APPEND _warns "ctil run cache is OFF")
     else()
         _xspe_cache_is_local(_ctil_local "${xspe_ctil_cache}")
-        # what its files take on the disk, as --cache-max counts them (tools/btil/src/runcache.c): du -k
+        # what its files take on the disk, as --cache-max counts them (tools/ctil/c/runcache.c): du -k
         # (POSIX, KiB); without du (Windows), their sizes, said as such
         set(_ctil_bytes "")
         set(_ctil_how "on the disk")

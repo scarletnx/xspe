@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Scoped package aliasing in ctil (--package-alias FROM=TO, --package-alias FROM=,
-# --package-alias-clear; tools/btil/src/main.c, obj.c, builtin.c):
+# --package-alias-clear; tools/ctil/c/main.c, obj.c, builtin.c):
 #   1. --eval: load the exact same unmodified file twice under DEMO=DEMO-A and DEMO=DEMO-B,
 #      then --package-alias-clear and load real :demo + caller; verify independent state/symbols.
 #   2. --eval: defpackage :use / :import-from / find-package / intern / find-symbol under aliases,

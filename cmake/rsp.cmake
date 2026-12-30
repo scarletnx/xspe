@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Write a ctil @response-file (one argument per line), quoting arguments that contain whitespace or quotes
-# without altering Windows backslashes (parsed by expand_rsp in tools/btil/src/main.c).
+# without altering Windows backslashes (parsed by expand_rsp in tools/ctil/c/main.c).
 function(xspe_write_rsp path)
     get_filename_component(dir "${path}" DIRECTORY)
     if(dir)

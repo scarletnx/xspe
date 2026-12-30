@@ -7,7 +7,7 @@
 #   /an/abs/path   a folder that trees share (an entry serves the trees whose ctil is the same but for where
 #                  its sources are: the same sources, compiler and flags, docs/ctil.md)
 #   OFF            nothing kept: every search runs
-# The entries lie in one file, <folder>/pack (tools/btil/src/pack.c); an entry that is a file of its own, as they
+# The entries lie in one file, <folder>/pack (tools/ctil/c/pack.c); an entry that is a file of its own, as they
 # all were, is found too and goes into it. Past XSPE_SEARCH_CACHE_MAX the ones used longest ago leave the pack; the
 # single files are never removed. Delete the folder to empty it.
 set(XSPE_SEARCH_CACHE "" CACHE STRING

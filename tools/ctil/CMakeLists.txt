@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# ctil's C is btil's (tools/btil/src, the bootstrap in C99), until ctil in Lisp passes the tests: this
-# file builds it with ctil's Lisp files (lisp/), engines and resolutes, and the target ctil is its binary.
+# btil (tools/btil/src, the bootstrap in C99) lowers ctil's engines (src/); ctil is btil's reader, primitives and plain
+# lowering, ctil's own C (c/), its engines, its Lisp files (lisp/) and its resolutes, until ctil in Lisp passes the tests.
 # serialize bulk ctil plan invocations under Ninja so parallel build steps never contend on CPU/GPU: here, for the
 # build and for a project that is ctil alone (host/), whose steps name the pool too
 set_property(GLOBAL APPEND PROPERTY JOB_POOLS isel_plan=1)
@@ -25,31 +25,32 @@ if(CMAKE_C_COMPILER_ID STREQUAL "XCC" AND NOT WIN32 AND NOT CMAKE_SYSTEM_NAME ST
     # cbcaot_exe slides above the image via its base relocation table.
     add_compile_definitions(CTIL_MAX_CONS=25165824)
 endif()
-# Every source but the one that says where the tree's Lisp files are (paths.c), compiled once: ctil is
-# these and its paths, and ctil_moved the same ctil with the Lisp files somewhere else, as another tree's
-# ctil is (eval_digest, eval_runcache: a cache serves both)
-add_library(ctil_objs OBJECT
-    ${btil_src}/main.c
-    ${btil_src}/mux.c
-    ${btil_src}/obj.c
-    ${btil_src}/names.c
-    ${btil_src}/ival.c
-    ${btil_src}/reader.c
-    ${btil_src}/print.c
-    ${btil_src}/eval.c
-    ${btil_src}/builtin.c
-    ${btil_src}/lower.c
-    ${btil_src}/lower_cbc.c
-    ${btil_src}/engine.c
-    ${btil_src}/worker.c
-    ${btil_src}/pool.c
-    ${btil_src}/gpudisp.c
-    ${btil_src}/prof.c
-    ${btil_src}/digest.c
-    ${btil_src}/pack.c
-    ${btil_src}/runcache.c)
+# btil and ctil are three sets of C, each compiled once:
+#   btil_core  what both have: the objects, the reader, the printer, the primitives, the plain lowering (tools/btil/src)
+#   btil       its driver, its evaluator, and none.c, which says what it does without: the program that lowers the first
+#              engines (below), and nothing else
+#   ctil_objs  the rest of ctil's C (c/README.md: the passes, the caches, the workers, the GPUs)
+# A program has its paths.c too, which says where the tree's Lisp files are: ctil_moved is the same ctil with those
+# somewhere else, as another tree's ctil is (eval_digest, eval_runcache: a cache serves both)
+set(btil_core_src)
+foreach(f obj names ival reader print builtin file engfile lower)
+    list(APPEND btil_core_src ${btil_src}/${f}.c)
+endforeach()
+set(ctil_c ${CMAKE_CURRENT_SOURCE_DIR}/c)
+set(ctil_c_src)
+foreach(f main mux eval natives builtin_env builtin_file builtin_gpu timing lower_cbc engine worker pool gpudisp prof digest
+        pack runcache)
+    list(APPEND ctil_c_src ${ctil_c}/${f}.c)
+endforeach()
+# ctil's C but its engines and paths.c, for who builds a ctil of their own (tests/xcc, the package for Android)
+set_property(GLOBAL PROPERTY xspe_ctil_sources ${btil_core_src} ${ctil_c_src})
+add_library(btil_core OBJECT ${btil_core_src})
+target_compile_options(btil_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_include_directories(btil_core PRIVATE ${ctil_c})
+add_library(ctil_objs OBJECT ${ctil_c_src})
+target_include_directories(ctil_objs PRIVATE ${ctil_c} ${btil_src})
 target_compile_options(ctil_objs PRIVATE -Wall -Wextra -Wno-unused-parameter)
-set_property(SOURCE ${btil_src}/gpudisp.c APPEND PROPERTY COMPILE_DEFINITIONS "CTIL_GPU_BACKENDS=\"${XSPE_CTIL_GPU_BACKENDS}\"")
+set_property(SOURCE ${ctil_c}/gpudisp.c APPEND PROPERTY COMPILE_DEFINITIONS "CTIL_GPU_BACKENDS=\"${XSPE_CTIL_GPU_BACKENDS}\"")
 # pool.c: the pool of the resolutes' common ctilpool.h, on POSIX threads, and on Windows' own threads
 target_include_directories(ctil_objs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common
     ${CMAKE_CURRENT_SOURCE_DIR}/resolute/vulkan)
@@ -75,7 +76,10 @@ include(${CMAKE_CURRENT_LIST_DIR}/winstack.cmake)
 # ctil_program(name dir engines): the ctil that loads DIR's prelude.lisp and clsyms.lisp first, with the
 # engines of the object library ENGINES
 function(ctil_program name dir engines)
-    add_executable(${name} $<TARGET_OBJECTS:ctil_objs> $<TARGET_OBJECTS:${engines}> ${btil_src}/paths.c)
+    add_executable(${name} $<TARGET_OBJECTS:btil_core> $<TARGET_OBJECTS:ctil_objs> $<TARGET_OBJECTS:${engines}> ${btil_src}/paths.c)
+    ctil_program_options(${name} ${dir})
+endfunction()
+function(ctil_program_options name dir)
     target_compile_options(${name} PRIVATE -Wall -Wextra)
     target_compile_definitions(${name} PRIVATE CTIL_PRELUDE="${dir}/prelude.lisp" CTIL_CLSYMS="${dir}/clsyms.lisp" CTIL_HAVE_ID)
     target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
@@ -97,7 +101,7 @@ function(ctil_program name dir engines)
 endfunction()
 
 # The engines (docs/ctil.md, "Engines"): ctil's own parts written in the static subset, which ctil lowers into
-# itself. ctil1 has none and lowers them into ctil2; ctil2 lowers them into ctil, the one every other step runs
+# itself. btil has none and lowers them into ctil2; ctil2 lowers them into ctil, the one every other step runs
 # (an unoptimised ctil is molasses to run, so ctil gives itself its own optimisations). Each engine: its
 # name, the C prefix of its lowered code and the Lisp files it is lowered from, in load order.
 set(ctil_engines egcore satcore fegcore fusecore regcore holecore stokecore mcacore matchcore covercore plancore ctilcore)
@@ -200,7 +204,7 @@ cmake_host_system_information(RESULT ctil_host_threads QUERY NUMBER_OF_LOGICAL_C
 if(NOT ctil_host_threads GREATER 0)
     set(ctil_host_threads 1)
 endif()
-set(ctil_engine_opts_plancore --set plnk-host-threads=${ctil_host_threads})
+set(ctil_engine_sets_plancore --set plnk-host-threads=${ctil_host_threads})
 set(ctil_engine_lisp_plancore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/types.lisp
@@ -235,11 +239,11 @@ set(ctil_engine_lisp_ctilcore
 # the Lisp it loads first, and the containers' bounds that a flag gives. Eval engines enter through their stage-2 C
 # digests (CTIL_ENGINES_ID below) so adding unused exports in package.lisp or changing lowerer-only C does not rename
 # searches whose engines' C stays the same. The run cache (runcache.c) still hashes the whole binary (ctil_self_digest).
-file(GLOB ctil_id_files CONFIGURE_DEPENDS ${btil_src}/*.c ${btil_src}/*.h ${btil_src}/*.inc ${btil_src}/*.def)
+file(GLOB ctil_id_files CONFIGURE_DEPENDS ${btil_src}/*.c ${btil_src}/*.h ${btil_src}/*.def ${ctil_c}/*.c ${ctil_c}/*.h ${ctil_c}/*.inc)
 list(REMOVE_ITEM ctil_id_files
-    ${btil_src}/lower.c ${btil_src}/lower_cbc.c ${btil_src}/lower.h
-    ${btil_src}/kern.inc ${btil_src}/recog.inc ${btil_src}/runcache.c
-    ${btil_src}/gpudisp.c ${btil_src}/gpudisp.h ${btil_src}/gpuback.h)
+    ${btil_src}/lower.c ${btil_src}/lower.h ${btil_src}/main.c ${btil_src}/none.c ${ctil_c}/lower_cbc.c
+    ${ctil_c}/kern.inc ${ctil_c}/recog.inc ${ctil_c}/runcache.c
+    ${ctil_c}/gpudisp.c ${ctil_c}/gpudisp.h ${ctil_c}/gpuback.h)
 list(APPEND ctil_id_files ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common/ctilrt.h ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common/ctilpool.h
     ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp)
 list(REMOVE_DUPLICATES ctil_id_files)
@@ -254,8 +258,9 @@ add_custom_command(OUTPUT ${ctil_id}
     COMMENT "ctil: its identity, from its sources"
     VERBATIM)
 set_property(SOURCE ${btil_src}/paths.c APPEND PROPERTY OBJECT_DEPENDS ${ctil_id})
-add_library(ctil_engines1 OBJECT ${btil_src}/engines0.c)
-ctil_program(ctil1 ${CMAKE_CURRENT_SOURCE_DIR}/lisp ctil_engines1)
+add_executable(btil $<TARGET_OBJECTS:btil_core> ${btil_src}/main.c ${btil_src}/eval.c ${btil_src}/none.c ${btil_src}/paths.c)
+target_include_directories(btil PRIVATE ${ctil_c})
+ctil_program_options(btil ${CMAKE_CURRENT_SOURCE_DIR}/lisp)
 set(ctil_engines2_list "")
 set(ctil_engines2_decl "")
 foreach(engine ${ctil_engines})
@@ -267,9 +272,9 @@ endforeach()
 set(ctil_solver_c ${CMAKE_CURRENT_BINARY_DIR}/satcore-serial.c)
 set(ctil_solver_id ${CMAKE_CURRENT_BINARY_DIR}/solverid.h)
 add_custom_command(OUTPUT ${ctil_solver_id}
-    COMMAND ctil1 --emit ${ctil_solver_c} ${xspe_ctil_cache_args} --engine satcore --prefix satc --recognise --independent serial ${ctil_engine_lisp_satcore}
+    COMMAND btil --emit ${ctil_solver_c} --engine satcore --prefix satc ${ctil_engine_lisp_satcore}
     COMMAND ${CMAKE_COMMAND} -DENGINE=${ctil_solver_c} -DOUT=${ctil_solver_id} -P ${PROJECT_SOURCE_DIR}/cmake/ctilid.cmake
-    DEPENDS ctil1 ${ctil_engine_lisp_satcore} ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
+    DEPENDS btil ${ctil_engine_lisp_satcore} ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
         ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp ${PROJECT_SOURCE_DIR}/cmake/ctilid.cmake
     COMMENT "ctil: the solver's identity, from its serial C"
     VERBATIM)
@@ -286,7 +291,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/engines3.c CONTENT
 # CTIL_ENGINE_BUILD (engine.h): what turns an engine's C into code, for the names of answers kept past this ctil
 # (%ENGINE-DIGEST): the compiler, the system, every flag, and the headers of the runtime. The tree's own folders are
 # not in it, so that two trees built the same name an answer the same
-set(ctil_engine_headers ${btil_src}/engine.h ${btil_src}/gpudisp.h ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common/ctilrt.h)
+set(ctil_engine_headers ${ctil_c}/engine.h ${ctil_c}/gpudisp.h ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common/ctilrt.h)
 get_directory_property(ctil_engine_flags COMPILE_OPTIONS)
 get_directory_property(ctil_engine_defs COMPILE_DEFINITIONS)
 string(TOUPPER "${CMAKE_BUILD_TYPE}" ctil_engine_config)
@@ -302,16 +307,19 @@ foreach(header ${ctil_engine_headers})
 endforeach()
 string(SHA256 ctil_engine_build "${ctil_engine_build}")
 # ctil_stage(n lowerer table [extra...] [OPTS options... DEPS files...]): the engines' C as LOWERER lowers them (with
-# OPTS, which read DEPS), the object library ctil_engines<n>
+# OPTS, which read DEPS), the object library ctil_engines<n>. btil has no option but an engine's settings
 function(ctil_stage n lowerer table)
     cmake_parse_arguments(PARSE_ARGV 3 st "" "" "OPTS;DEPS")
     set(sources ${CMAKE_CURRENT_BINARY_DIR}/${table} ${st_UNPARSED_ARGUMENTS})
     foreach(engine ${ctil_engines})
         set(c ${CMAKE_CURRENT_BINARY_DIR}/engine-${engine}-${n}.c)
+        set(opts ${xspe_ctil_cache_args} --recognise ${st_OPTS} ${ctil_engine_opts_${engine}})
+        if(lowerer STREQUAL "btil")
+            set(opts)
+        endif()
         add_custom_command(OUTPUT ${c}
-            COMMAND $<TARGET_FILE:${lowerer}> --emit ${c} ${xspe_ctil_cache_args} --engine ${engine}
-                --prefix ${ctil_engine_prefix_${engine}} --recognise ${st_OPTS} ${ctil_engine_opts_${engine}}
-                ${ctil_engine_lisp_${engine}}
+            COMMAND $<TARGET_FILE:${lowerer}> --emit ${c} --engine ${engine} --prefix ${ctil_engine_prefix_${engine}}
+                ${opts} ${ctil_engine_sets_${engine}} ${ctil_engine_lisp_${engine}}
             DEPENDS ${lowerer} ${ctil_engine_lisp_${engine}} ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
                 ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp ${st_DEPS}
             COMMENT "ctil: engine ${engine} lowered by ${lowerer}, for stage ${n}"
@@ -323,10 +331,10 @@ function(ctil_stage n lowerer table)
     endforeach()
     add_library(ctil_engines${n} OBJECT ${sources})
     target_compile_definitions(ctil_engines${n} PRIVATE "CTIL_ENGINE_BUILD=\"${ctil_engine_build}\"")
-    target_include_directories(ctil_engines${n} PRIVATE ${btil_src} ${CMAKE_CURRENT_BINARY_DIR}
+    target_include_directories(ctil_engines${n} PRIVATE ${ctil_c} ${CMAKE_CURRENT_BINARY_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common)
 endfunction()
-ctil_stage(2 ctil1 engines2.c)
+ctil_stage(2 btil engines2.c)
 set(ctil_eval_engine_c)
 foreach(engine ${ctil_engines})
     if(NOT engine STREQUAL "plancore")
@@ -341,7 +349,7 @@ add_custom_command(OUTPUT ${ctil_engines_id}
 ctil_program(ctil2 ${CMAKE_CURRENT_SOURCE_DIR}/lisp ctil_engines2)
 
 # kernplan (stage 2->3 only): ctil2 proves each compute target's core:grv plans once (cmake/grv*.lisp, cached via
-# xspe_isplans_cache) and lowers tools/ctil/src/kernplan.lisp into engine-kernplan-3.c for ctil (leaving ctil1 /
+# xspe_isplans_cache) and lowers tools/ctil/src/kernplan.lisp into engine-kernplan-3.c for ctil (leaving btil /
 # engines0.c and ctil2 untouched).
 set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
@@ -719,16 +727,16 @@ if(XSPE_TOOLS_CC STREQUAL "xcc")
     # (cmake/toolscc.cmake); ctil2, the same program by the build's C compiler, lowers what they are made with
     # (tools/cbcaot)
     include(${PROJECT_SOURCE_DIR}/cmake/toolscc.cmake)
-    get_target_property(srcs ctil_objs SOURCES)
+    get_property(srcs GLOBAL PROPERTY xspe_ctil_sources)
     get_target_property(engines ctil_engines3 SOURCES)
-    set(ctil_c)
+    set(ctil_srcs)
     foreach(f ${srcs} ${engines} ${btil_src}/paths.c)
         if(f MATCHES "\\.c$")
             cmake_path(ABSOLUTE_PATH f BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-            list(APPEND ctil_c ${f})
+            list(APPEND ctil_srcs ${f})
         endif()
     endforeach()
-    set(ctil_incs ${btil_src} ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common ${CMAKE_CURRENT_BINARY_DIR})
+    set(ctil_incs ${btil_src} ${ctil_c} ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common ${CMAKE_CURRENT_BINARY_DIR})
     add_custom_target(ctil_ids DEPENDS ${ctil_id} ${ctil_solver_id} ${ctil_engines_id})
     # what the build's C compiler defines on a unix host, xcc does not: ctil's worker processes and run cache,
     # and on Linux the workers' end with ctil
@@ -745,7 +753,7 @@ if(XSPE_TOOLS_CC STREQUAL "xcc")
         else()
             set(dir ${CMAKE_CURRENT_BINARY_DIR}/moved)
         endif()
-        xspe_tools_cc_program(${name} xcc SRCS ${ctil_c} INCS ${ctil_incs}
+        xspe_tools_cc_program(${name} xcc SRCS ${ctil_srcs} INCS ${ctil_incs}
             DEFS "CTIL_PRELUDE=\"${dir}/prelude.lisp\"" "CTIL_CLSYMS=\"${dir}/clsyms.lisp\"" CTIL_NO_POOL CTIL_NO_GPU CTIL_HAVE_ID ${ctil_unix})
         add_dependencies(${name} ctil_ids)
     endforeach()
@@ -768,7 +776,7 @@ endif()
 
 # Let the APK cross-compile the same transpiler and generated engines as the build.
 if(XSPE_XCC_A64_CC AND TARGET ctil_engines4)
-    get_target_property(android_ctil_sources ctil_objs SOURCES)
+    get_property(android_ctil_sources GLOBAL PROPERTY xspe_ctil_sources)
     get_target_property(android_ctil_engines ctil_engines4 SOURCES)
     set(android_ctil_rsp "")
     foreach(src IN LISTS android_ctil_sources android_ctil_engines)
@@ -840,7 +848,7 @@ if(XSPE_ENABLE_TESTING)
     # (no run cache: the fixed point is a lowering that runs, not one kept from an earlier ctil's run)
     foreach(engine ${ctil_engines})
         # the stage's options and the engine's own (plancore's thread count), as ctil_stage gives them
-        set(opts ${stages_opts} ${ctil_engine_opts_${engine}})
+        set(opts ${stages_opts} ${ctil_engine_opts_${engine}} ${ctil_engine_sets_${engine}})
         add_test(NAME ctil_stages_${engine}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DENGINE=${engine}
                 -DPREFIX=${ctil_engine_prefix_${engine}}
@@ -848,6 +856,11 @@ if(XSPE_ENABLE_TESTING)
                 "-DOPTS=${opts}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/stages/engine-${engine}-next.c
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/stages.cmake)
     endforeach()
+    # a ctil with no engine, against the one xcc makes for Windows (tests/xcc/ctil_win64.cmake)
+    if(WIN32)
+        add_library(ctil_engines0 OBJECT ${ctil_c}/engines0.c)
+        ctil_program(ctil0 ${CMAKE_CURRENT_SOURCE_DIR}/lisp ctil_engines0)
+    endif()
     # the price of a block (mcacore) wakes no thread: its C, with the options the build gives it, calls no pool
     add_test(NAME ctil_mcacore_nopool
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DOUT=${CMAKE_CURRENT_BINARY_DIR}/stages
