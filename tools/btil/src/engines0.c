@@ -5,3 +5,4 @@
 
 const struct ctil_engine *const ctil_engines[] = {0};
 const char ctil_solver_id[] = "";
+const char ctil_engines_id[] = "";

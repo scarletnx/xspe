@@ -3,6 +3,7 @@
 # commit on every machine, whatever the compiler, its flags and the CPU.
 #   cmake "-DFILES=a;b" "-DOPTIONS=..." -DOUT=<header> -P ctilid.cmake     CTIL_SOURCES_ID, of the files' names and bytes
 #   cmake -DENGINE=<an engine's C> -DOUT=<header> -P ctilid.cmake          CTIL_SOLVER_ID, the digest that C has of itself
+#   cmake "-DENGINES=a.c;b.c" -DOUT=<header> -P ctilid.cmake               CTIL_ENGINES_ID, the eval engines' C digests
 # A header whose value stays is not written again.
 cmake_minimum_required(VERSION 3.28)
 if(ENGINE)
@@ -11,6 +12,18 @@ if(ENGINE)
         message(FATAL_ERROR "ctilid: ${ENGINE} has no digest of its C: ${table}")
     endif()
     set(line "#define CTIL_SOLVER_ID \"${CMAKE_MATCH_1}\"")
+elseif(ENGINES)
+    set(all)
+    foreach(f IN LISTS ENGINES)
+        file(STRINGS ${f} table REGEX "^const struct ctil_engine ctil_engine_[a-zA-Z0-9_]+ = ")
+        if(NOT table MATCHES "\"([A-Z0-9_]+)\", \"[^\"]+\", \"[0-9a-f]+\", \"([0-9a-f]+)\", CTIL_ENGINE_BUILD,")
+            message(FATAL_ERROR "ctilid: ${f} has no digest of its C: ${table}")
+        endif()
+        list(APPEND all "${CMAKE_MATCH_1} ${CMAKE_MATCH_2}")
+    endforeach()
+    list(SORT all)
+    string(SHA256 id "${all}")
+    set(line "#define CTIL_ENGINES_ID \"${id}\"")
 else()
     # in the order of the lines themselves: files of one name (package.lisp) come in another order from another cmake
     set(all)

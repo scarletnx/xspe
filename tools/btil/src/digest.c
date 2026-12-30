@@ -33,6 +33,7 @@
  */
 #define _POSIX_C_SOURCE 200809L /* rename, getpid: ctil is C99 */
 #include "lisp.h"
+#include "engine.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -990,6 +991,10 @@ static int ctil_id_add(sha256 *s)
 	unsigned char self[32];
 	if (ctil_sources_id[0]) {
 		ctil_sha_add(s, ctil_sources_id, strlen(ctil_sources_id));
+		if (ctil_engines_id[0]) {
+			ctil_sha_add(s, "\0", 1);
+			ctil_sha_add(s, ctil_engines_id, strlen(ctil_engines_id));
+		}
 		return 1;
 	}
 	if (!ctil_self_digest(self))
