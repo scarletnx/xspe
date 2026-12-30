@@ -122,7 +122,6 @@
    (:pause (:x 109.5 109.5 7.5 "" :median-8))
    (:timestamp (:x 34 34 30 "" :median-16))
    (:fence (:x 11.5 11.5 1.5 "" :median-8))
-   (:timedwait (:x 1100 1100 1 "" :median-4))
    (:fpenv-load (:x 9.5 2.5 2.5 "" :median-8))
    (:fpenv-store (:x 9 8 3 "" :median-8))
    (:fadd (:x 3 0.5 1 "" :median-8) (:y 3 0.5 1 "" :median-8))

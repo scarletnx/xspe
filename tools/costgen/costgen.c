@@ -751,6 +751,8 @@ write_generic_cpu(const char *dir)
 	fprintf(f, "))\n  :rows\n  (");
 	for (k = 0; k < (int)(sizeof cpu_kinds / sizeof cpu_kinds[0]); k++) {
 		int vector = cpu_kinds[k].cls[0] >= XC_VALU && cpu_kinds[k].cls[0] < XC_N;
+		if (!strcmp(cpu_kinds[k].kind, "timedwait"))
+			continue;
 		fprintf(f, "%s(", first ? "" : "\n   ");
 		first = 0;
 		lkey(f, cpu_kinds[k].kind);
