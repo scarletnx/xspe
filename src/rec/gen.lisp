@@ -3812,9 +3812,14 @@
   (defvar *rec-gen-word-type* 'u32
     "the type of the instruction word of the guest GEN-EMITTER writes for (REC-WORD-TYPE)")
 
+  (defun gen-variant-feature-mask (variant)
+    "the runtime CPU features that VARIANT's code needs, a mask of the host's (HOST-VARIANT-FEATURE-MASK): 0 none, and
+     on a host whose emitter knows of none"
+    (if (fboundp 'host-variant-feature-mask) (host-variant-feature-mask variant) 0))
+
   (defun gen-variant-feature-guards (variant)
     "optional runtime feature gate list for VARIANT's cond clause (empty when baseline-only)"
-    (let ((m (if (fboundp 'host-variant-feature-mask) (host-variant-feature-mask variant) 0)))
+    (let ((m (gen-variant-feature-mask variant)))
       (when (/= m 0)
         `((rec-host-features-allow-p ,m)))))
 

@@ -182,7 +182,7 @@
       (loop for (name . variants) in plans
             for fit = (and variants (not (rec-insn-order (find-insn isa name)))
                            (remove-if-not fits-p (rec-emitter-variants isa name variants fits-p)))
-            when (and fit (every (lambda (v) (/= (host-variant-feature-mask v) 0)) fit))
+            when (and fit (every (lambda (v) (/= (gen-variant-feature-mask v) 0)) fit))
               collect name)))
 
   (defun rec-emitters-inputs (guest isa plans)
@@ -193,7 +193,7 @@
                         *rec-gen-held-temps* *rec-mode-p*)))
       (list* plans
              (when (and (member :cbc-native (core::build-features))
-                        (fboundp 'host-baseline-variants) (fboundp 'host-variant-feature-mask))
+                        (fboundp 'host-baseline-variants))
                (loop for name in (first (core:cached-input-eval
                                          (core::worker-print (list "rec-post-baseline:v1" guest isa inputs))
                                          (lambda () (list (rec-post-baseline-names guest isa plans)))))
@@ -230,7 +230,7 @@
         (destructuring-bind (name &rest variants) x
           (setq variants (rec-emitter-variants isa name variants fits-p))
           ;; an AOT build's proved fallbacks, where the fitting variants all require post-baseline CPU features
-          (let ((fb (remove-if-not (lambda (v) (and (funcall fits-p v) (= (host-variant-feature-mask v) 0)))
+          (let ((fb (remove-if-not (lambda (v) (and (funcall fits-p v) (= (gen-variant-feature-mask v) 0)))
                                    (cdr (assoc name baseline)))))
             (when fb (setq variants (append variants fb))))
           ;; tally non-reset host FP modes named by fitting variants (chain mode = most common)
