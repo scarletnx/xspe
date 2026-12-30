@@ -45,7 +45,7 @@
        (case-of "look_move" ,jobs ,@l (down 6) enter up up enter)
        (case-of "look_hide" ,jobs ,@l (down 5) enter right enter)
        (case-of "look_nohide" ,jobs ,@l (down 5) enter right esc)
-       (case-of "look_settings" ,jobs ,@l pgdn pgdn enter right enter)
+       (case-of "look_settings" ,jobs ,@l (down 11) enter right enter)
        (case-of "disks" ,disks page)
        (case-of "disk_each" ,disks page (down 7))
        (case-of "disk_boot" ,disks page (down 4) enter (right 3) enter)

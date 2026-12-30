@@ -153,8 +153,8 @@
     (xmb-event ui key-down) (xmb-event ui key-down)
     (render-rest ui 360 640)
     (show-step-state "look-readonly-info" ui)
-    ;; Last row in Look is Settings ("Always shown", read-only)
-    (xmb-event ui key-end)
+    ;; Settings row in Look ("Always shown", read-only)
+    (row-to ui act-category (- cat-count 1))
     (render-rest ui 360 640)
     (show-step-state "look-settings-always" ui)
 

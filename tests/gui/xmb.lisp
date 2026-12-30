@@ -58,18 +58,22 @@
     (xmb-event ui key-end) (xmb-event ui key-up) (xmb-event ui key-enter)
     (step-state ui)
     (finger ui 600 600 600 (- 600 (* 4 down)))          ; an open list
-    (finger ui 600 300 700 303)                         ; along it: nothing, and no press either
-    (finger ui 600 300 603 304)                         ; a press that shakes is a press
+    (let ((ry (truncate (item-y 0d0 1))))
+      (declare (type s32 ry))
+      (finger ui 600 ry 700 (+ ry 3))                   ; along it: nothing, and no press either
+      (finger ui 600 ry 603 (+ ry 4)))                  ; a press that shakes is a press
     (xmb-event ui key-esc) (xmb-event ui key-esc)
     (setf (ui-panel ui) 0)
     ;; a finger that stands still opens nothing until it leaves
     (xmb-event ui key-home)
     (look-step ui 600d0) (look-step ui 700d0)
-    (xmb-pointer ui 1 500 420) (step-state ui)
-    (host-write-udec (ui-ed-act ui)) (host-newline)
-    (xmb-pointer ui 1 500 420)
-    (xmb-pointer ui 0 0 0)
-    (host-write-udec (ui-ed-act ui)) (host-newline)))
+    (let ((ry (wrap 32 (truncate (/ (* 1000d0 (item-y 0d0 0)) 720d0)))))
+      (declare (type u32 ry))
+      (xmb-pointer ui 1 500 ry) (step-state ui)
+      (host-write-udec (ui-ed-act ui)) (host-newline)
+      (xmb-pointer ui 1 500 ry)
+      (xmb-pointer ui 0 0 0)
+      (host-write-udec (ui-ed-act ui)) (host-newline))))
 
 (defun make-fixture (p n)
   (declare (type u32 p n))
@@ -118,14 +122,15 @@
     ;; by presses: Add a folder, and the folder that the browser begins with once more
     (tap-row *first-ui* 3) (tap-row *first-ui* 1)
     (host-write-string "duplicate ") (host-write-udec (ui-status *first-ui*)) (host-newline)
-    ;; back by a press beside the list, twice; then a press on the sign two places to the right
-    (tap *first-ui* 50 500) (tap *first-ui* 50 500)
+    ;; back by a press on the Back area, twice; then a press on the tab two places to the right
+    (draw-look *first-ui*)
+    (tap *first-ui* 50 970) (tap *first-ui* 50 970)
     (step-state *first-ui*)
     (look-step *first-ui* 200d0)
     (look-step *first-ui* 300d0)
-    (tap *first-ui* (truncate (/ (* 1000d0 (+ *bar-x* (* *across* 2d0)))
-                                 1280d0))
-         (truncate (/ (* 1000d0 *bar-y*) 720d0)))
+    (draw-look *first-ui*)
+    (tap *first-ui* (wrap 32 (truncate (/ (* 1000d0 (bar-pill-cx 2)) 1280d0)))
+         (wrap 32 (truncate (/ (* 1000d0 *bar-y*) 720d0))))
     (step-state *first-ui*)
     (fingers *first-ui*)
     (xmb-init *next-ui* root 11 conf 21)

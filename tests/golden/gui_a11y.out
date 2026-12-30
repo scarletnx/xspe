@@ -1,0 +1,10 @@
+os-theme: 0 2 4 1
+vision: 1 1 1 1 1
+motion: 10 0 0 20
+tscale: 1 1 1
+grid-start: 1 2 0 2
+grid-zoom: 3
+scrub-page: 1 15
+grid-swipe: 1
+layout-compact: 0
+[exit 0]

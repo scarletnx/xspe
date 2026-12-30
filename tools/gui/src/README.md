@@ -142,17 +142,36 @@ cannot do without stands first and says "Needed"; a game is not started without 
 
 ## The look
 
-The bar looks as the C menu does (`tools/gui/xmb.c`): the same places, sizes,
-motion, signs, colours and wave, with no SDL and no FreeType. In 14 states
-(at rest, moving, upright, small, with an open list) the two pictures were the
-same dot for dot, drawn with one set of letters.
+The menu renders a declarative 3DS-inspired flat Console OS (`theme.lisp` and
+`look.lisp`) with zero SDL, zero FreeType, zero blur, and zero runtime
+allocations. It splits the viewport into four flat regions:
+
+- a slim top status bar with live non-blocking build/sync chips, the `xspe`
+  mascot, and host input/video tags;
+- a dedicated top screen with a 3-emblem radial showcase and kit summary card on
+  HOME, or a hardware plaque and SIMM memory-bank diagram on machine pages;
+- a bottom screen with an applet icon strip (or Material 3 bottom navigation bar
+  on upright phones), a 2-row or 3-row square tile grid on HOME, and flat-row
+  option cards with inline steppers on sub-screens;
+- a footer bar with a notched page scrubber on HOME and a 3-column action bar on
+  sub-screens.
+
+Themes are declared at compile time in `theme.lisp` (`Auto (OS)`, `Daylight`,
+`Plum Dark`, `OS Dark`, `OS Light`, and `High Contrast`), and `host-ui-prefs`
+probes native OS dark mode, high contrast, reduced motion, and text scale across
+Linux/FreeBSD, Windows, macOS/iOS, and Android. Look exposes `Library layout`
+(`Grid` / `Compact`), `Colour vision` (`Default`, `High Contrast`,
+`Deuteranopia`, `Tritanopia`), `Motion` (`Auto (OS)`, `Reduced`, `Slow (2x)`),
+and `Text scale` (`Auto (OS)`, `100%`, `115%`, `130%`). Flat solid fills are the
+default ground (`ui.bg=flat`) for sub-millisecond software rendering.
 
 | File | Role |
 |---|---|
-| `canvas.lisp` | the picture in memory: boxes, lines, discs, rings, triangles, blended with an opacity |
-| `icons.lisp` | the signs, each drawn from those shapes |
+| `canvas.lisp` | the picture in memory: boxes, rounded frames, lines, discs, rings, triangles, blended in integers |
+| `theme.lisp` | compile-time declarative colour tokens (`defthemes`) and console tile palettes (`defpalettes`) |
+| `icons.lisp` | geometric signs, 8 game emblem crests, top-screen banner watermarks, and the `xspe` mascot |
 | `letters.lisp` | words in the machine's own fonts (`src/lib/truetype.lisp`), each glyph drawn once a size and kept |
-| `ground.lisp` | the colours from corner to corner, the wave, and the plain ground with two waves |
+| `ground.lisp` | optional wave and gradient backdrops when `ui.bg` asks for them |
 | `machines.cmake` | the machines, their groups, modes and graphics drivers, out of each `machine.cmake` at build time |
 | `optiongen.lisp` | each machine's own options, out of its `DEFINE-MACHINE-OPTIONS` form at build time |
 | `system.lisp` | what each system has, and the sentence for a row without it |
@@ -164,7 +183,7 @@ same dot for dot, drawn with one set of letters.
 | `own.lisp` | a machine's memory, cards and disks, and the user's own machines |
 | `machine.lisp` | a machine's page |
 | `words.lisp` | a line put together from parts |
-| `look.lisp` | the places, the motion, the bar, its column, an open list, a dialog |
+| `look.lisp` | the flat Console OS layout, status bar, 3DS top screen, applet strip, tile grid, flat rows, and dialogs |
 | `parts.lisp` | what a picture's time goes to, while the start measures |
 | `splash.lisp` | the mark of the start, which stands for a second |
 | `screen.lisp` | the picture as a whole: size, fonts, ground, the choice of the start |

@@ -23,15 +23,17 @@
 (define-numbers dialog-none dialog-quit dialog-folder dialog-disk)
 (define-numbers act-none act-game act-folders act-machine act-to-machines act-jobs act-limits act-compiler act-scale
   act-picker act-fetch act-branch act-look act-quit act-folder act-folder-add act-theme act-ground act-category
+  act-layout act-vision act-motion act-tscale
   act-use act-up act-enter act-messages act-clear act-all act-mode act-make act-play act-driver act-flag act-path
   act-path-folder act-path-clear act-take act-make-stop act-make-again act-progress act-memory act-card
   act-disk act-disk-add act-boot act-mine act-mine-save act-mine-remove act-run-stop
   act-branches-again act-branch-take)
 
 ;;; the settings with a few values each (lists.lisp)
-(declaim (type (simple-array s32 (8)) *set*))
-(define-numbers set-jobs set-limits set-compiler set-scale set-picker set-theme set-ground)
-(defparameter *set* (make-array 8 :element-type 's32 :initial-element 0)) ; their values, 0: the usual one
+(declaim (type (simple-array s32 (12)) *set*))
+(define-numbers set-jobs set-limits set-compiler set-scale set-picker set-theme set-ground
+  set-layout set-vision set-motion set-tscale)
+(defparameter *set* (make-array 12 :element-type 's32 :initial-element 0)) ; their values, 0: the usual one
 (defmacro setting-of (ui key) `(progn (label-at ,ui 3 ,key) (config-get ,ui (slot-address ,ui 3))))
 
 (defstruct (table (:conc-name tb-))

@@ -82,7 +82,7 @@ xspe_lower_test(gui_panels ${gui_panels_in} ${gui_files_run})
 add_test(NAME gui_panels_same
     COMMAND ${CMAKE_COMMAND} -DGOT=${PROJECT_SOURCE_DIR}/tests/golden/gui_panels.out
         -DWANT=${PROJECT_SOURCE_DIR}/tools/gui/tests/xmb.txt
-        "-DSKIP=^..(off|item) (Update xspe sources|Download xspe sources|Sources branch)" -P ${CMAKE_CURRENT_LIST_DIR}/panels.cmake)
+        "-DSKIP=^..(off|item|row|info) (Update xspe sources|Download xspe sources|Sources branch|Look =|Colours =|Background =|Accessibility and layout|Library layout =|Colour vision =|Motion =|Text scale =)" -P ${CMAKE_CURRENT_LIST_DIR}/panels.cmake)
 # emulators made from the menu by a builder that is a shell script. Lowered alone: the reference has no children
 if(NOT WIN32)
     xspe_lower_run(lower_gui_making gui_making ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/run/package.lisp
@@ -140,6 +140,9 @@ xspe_lower_test(gui_messages ${gui_messages_in})
 set(gui_stepper_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/stepper.lisp)
 xspe_eval_test(gui_stepper ${gui_stepper_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_test(gui_stepper ${gui_stepper_in})
+set(gui_a11y_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/a11y.lisp)
+xspe_eval_test(gui_a11y ${gui_a11y_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_test(gui_a11y ${gui_a11y_in})
 if(NOT CMAKE_CROSSCOMPILING)
     add_executable(gui_c_messages_bin ${CMAKE_CURRENT_LIST_DIR}/c_messages.c
         ${PROJECT_SOURCE_DIR}/tools/gui/ftlay.c
