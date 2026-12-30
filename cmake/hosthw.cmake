@@ -4,6 +4,7 @@
 #   - Stitched AES-GCM                                  -> aesgcmpl.lisp
 #   - the steps of the kernels with one text for every host (src/core/step.lisp: SHA, CRC, GHASH, Adler-32, decompression)
 #                                                       -> stepspl.lisp, stepgen.h (their C)
+#   - host wait/hint inline C helpers                   -> waitgen.h
 # Included via cmake/{aesctr,aesgcm,steps}.cmake by kit.cmake and tests/lib/tests.cmake.
 include_guard(GLOBAL)
 
@@ -47,6 +48,12 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
         set(_hosthw_dir ${PROJECT_SOURCE_DIR}/src/isa/x86)
     else()
         set(_hosthw_isa ${XSPE_A64})
+        if(DEFINED XSPE_HOST_CPU_LISP AND EXISTS "${XSPE_HOST_CPU_LISP}")
+            list(FIND _hosthw_isa "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/state.lisp" _hosthw_a64_at)
+            if(_hosthw_a64_at GREATER_EQUAL 0 AND NOT "${XSPE_HOST_CPU_LISP}" IN_LIST _hosthw_isa)
+                list(INSERT _hosthw_isa ${_hosthw_a64_at} ${XSPE_HOST_CPU_LISP})
+            endif()
+        endif()
         if(NOT "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a78c.lisp" IN_LIST _hosthw_isa
                 AND NOT "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp" IN_LIST _hosthw_isa
                 AND NOT "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp" IN_LIST _hosthw_isa)
@@ -95,6 +102,15 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/stepsc.lisp\n")
     string(APPEND _hosthw_m "END\n")
 
+    # 5: the host wait/hint instructions in C (waitgen.h, included by waitspin.h)
+    string(APPEND _hosthw_m "OUT|${XSPE_GEN_DIR}/waitgen.h\n")
+    if(XSPE_HOST STREQUAL "a64")
+        string(APPEND _hosthw_m "LOAD|${PROJECT_SOURCE_DIR}/cmake/a64wfxt.lisp\n")
+        string(APPEND _hosthw_m "RELOAD|${PROJECT_SOURCE_DIR}/src/isa/arm/a64/sys.lisp\n")
+    endif()
+    string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/waitc.lisp\n")
+    string(APPEND _hosthw_m "END\n")
+
     set(_hosthw_prev "")
     if(EXISTS "${_hosthw_manifest}")
         file(READ "${_hosthw_manifest}" _hosthw_prev)
@@ -107,7 +123,7 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     set(_hosthw_outs
         ${XSPE_AESCTR_PLANS} ${XSPE_AESCTR_PLANS_DYN}
         ${XSPE_AESGCM_PLANS}
-        ${XSPE_STEP_PLANS} ${XSPE_GEN_DIR}/stepgen.h)
+        ${XSPE_STEP_PLANS} ${XSPE_GEN_DIR}/stepgen.h ${XSPE_GEN_DIR}/waitgen.h)
     set(_hosthw_deps
         ${_hosthw_base} ${XSPE_STEPS}
         ${_hosthw_dir}/aesctr.lisp ${_hosthw_dir}/aesgcm.lisp
@@ -115,8 +131,13 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
         ${PROJECT_SOURCE_DIR}/cmake/aesctr.lisp ${PROJECT_SOURCE_DIR}/cmake/aesctr_dyn.lisp
         ${PROJECT_SOURCE_DIR}/cmake/aesgcm.lisp
         ${PROJECT_SOURCE_DIR}/cmake/steps.lisp ${PROJECT_SOURCE_DIR}/cmake/stepsc.lisp
+        ${PROJECT_SOURCE_DIR}/cmake/waitc.lisp
         ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         ${_hosthw_manifest})
+    if(XSPE_HOST STREQUAL "a64")
+        list(APPEND _hosthw_deps ${PROJECT_SOURCE_DIR}/cmake/a64wfxt.lisp
+            ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/sys.lisp)
+    endif()
 
     add_custom_command(OUTPUT ${_hosthw_outs}
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DBASE=${_hosthw_base}"
