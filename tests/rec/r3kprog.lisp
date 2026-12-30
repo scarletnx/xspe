@@ -205,11 +205,31 @@
        loop ,@(loop for (offset base) in '((-4 4) (0 4) (#x3FC 5) (#x400 5) (-4 5) (-4 6) (0 6) (0 7) (-4 8) (0 8))
                     append `((lw 2 ,offset ,base) (sll 0 0 0) (addu 3 3 2)))
        (j loop) (addiu 9 9 1))
-     #x80020000)))
+     #x80020000))
+
+  ;; The multiplier's every length run natively, each with work before MFLO or MFHI: an rs below 800h (6 cycles),
+  ;; below 100000h (9) and above (13), a negative one (MULT takes its complement's size, MULTU does not), divides (36);
+  ;; two multiplies in a row, a MFLO right after, and a multiply in a delay slot
+  (defparameter *muldiv*
+    (isa.mips::mips-assemble
+     :r3000a
+     (append '(start (addiu 2 0 #x7FF) (addiu 3 0 #x800) (lui 4 #xF) (ori 4 4 #xFFFF) (lui 5 #x10)
+               (addiu 6 0 -5) (lui 7 #x8000) (lui 8 #x1234) (ori 8 8 #x5678)
+               loop)
+             (loop for r from 2 to 7
+                   append `((mult ,r 8) (addu 10 10 8) (mflo 11) (addu 12 12 11) (mfhi 13)
+                            (multu ,r 8) (mfhi 13) (addu 12 12 13) (mflo 11)
+                            (mult ,r 8) (addu 10 10 8) (addu 10 10 8) (addu 10 10 8) (addu 10 10 8) (addu 10 10 8)
+                            (addu 10 10 8) (addu 10 10 8) (mflo 11) (addu 12 12 11)))
+             '((divu 8 2) (addu 10 10 8) (mflo 14) (div 8 6) (mfhi 15) (addu 12 12 15)
+               (mult 7 8) (mult 2 8) (mflo 16) (addu 12 12 16)
+               (j on) (mult 5 8)
+               on (mfhi 17) (addu 12 12 17) (addiu 8 8 #x4321) (j loop) (addiu 9 9 1)))
+     #x80022000)))
 
 (defmacro define-programs ()
   (let* ((progs (all-programs))
-         (parts (list (apply #'append progs) *selfmod* *selfmod-far* *stack* *two-ways* *isolated* *interrupts* *burst* *edges*))
+         (parts (list (apply #'append progs) *selfmod* *selfmod-far* *stack* *two-ways* *isolated* *interrupts* *burst* *edges* *muldiv*))
          (words (apply #'append parts)))
     `(progn
        (defconstant +nprogs+ ,(length progs))
@@ -217,7 +237,7 @@
        ,@(loop for (at len) in '((+selfmod-at+ +selfmod-len+) (+selfmod-far-at+ +selfmod-far-len+)
                                  (+stack-at+ +stack-len+) (+two-ways-at+ +two-ways-len+)
                                  (+isolated-at+ +isolated-len+) (+interrupts-at+ +interrupts-len+)
-                                 (+burst-at+ +burst-len+) (+edges-at+ +edges-len+))
+                                 (+burst-at+ +burst-len+) (+edges-at+ +edges-len+) (+muldiv-at+ +muldiv-len+))
                for from on (rest parts)
                append `((defconstant ,at ,(- (length words) (reduce #'+ (mapcar #'length from))))
                         (defconstant ,len ,(length (first from)))))
