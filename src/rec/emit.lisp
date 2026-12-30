@@ -2241,7 +2241,7 @@
         (declare (type u32 n))
         (let ((saved-fp *rec-fp-cur-word*))
           (declare (type u32 saved-fp))
-          (when (and (= *rec-aot* 0) (/= saved-fp *rec-fp-chain-word*))
+          (when (and (= *rec-aot* 0) (not (rec-fp-chain-own-p)) (/= saved-fp *rec-fp-chain-word*))
             (rec-fp-restore-chain))
           ,set-ret
           (if (= *rec-aot* 1)
