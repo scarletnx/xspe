@@ -1370,7 +1370,7 @@
        nil))
 
   (defun rec-space-wide-access-forms (bits &optional fastmem mask-bits)
-    "wide space access of BITS address bits (masked to MASK-BITS when the build narrows it)"
+    "wide space access of BITS address bits, [membase + ADDR + DISP] (masked to MASK-BITS when the build narrows it)"
     `(defun rec-a64-space (load width r addr &optional (disp 0))
        (declare (type u8 load width r addr) (type (signed-byte 64) disp) (ignorable disp))
        ,(if mask-bits
@@ -1392,10 +1392,10 @@
                  (rec-a64 (if (= load 1)
                               (a64w ldr-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)
                               (a64w str-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)))
-                 ,(cond (fastmem '(progn (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn (rec-reg :membase) :rm addr :shift 0 :imm6 0))
-                                         (rec-a64-base-mem (ash width -3) load r +a64-ip0+ disp)))
-                        ((= bits 64) '(rec-a64-base-mem (ash width -3) load r addr disp))
-                        (t '(a64-access (ash width -3) load r (rec-reg :membase) addr :context)))))
+                 ,(let ((sum '(progn (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn (rec-reg :membase) :rm addr :shift 0 :imm6 0))
+                                     (rec-a64-base-mem (ash width -3) load r +a64-ip0+ disp))))
+                    ;; FASTMEM: the access itself has one register, which a fault is read from
+                    (if fastmem sum `(if (= disp 0) (a64-access (ash width -3) load r (rec-reg :membase) addr :context) ,sum)))))
        nil))
 
   (defun rec-space-cold-prelude-forms () nil)
