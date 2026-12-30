@@ -272,10 +272,11 @@
 ;; The A9's tables (src/isa/arm/a32/short.lisp). *ADSP-TLB* has the section or supersection held for each MiB of
 ;; virtual addresses, 0 none. A write of SCTLR, TTBR0, TTBR1 or TTBCR leaves it (the maintenance is the program's,
 ;; [ARMARM7] *(unverified: from memory)*), and a save state has it: the firmware runs from a held section while the
-;; table under it is empty.
+;; table under it is empty. The other pages are in a TLB of 64 places, which goes at each write of a register that the
+;; walk reads: without it each fetch read the tables, two reads through the SMMU.
 (defpt adsp-mmu :format arm-short :storage (:bus adsp-walk 32) :form :fine :root (:by adsp-walk-root)
   :env ((dacr (aref (arm-cp15 *adsp*) +cp15-dacr+)) (afe (ldb (byte 1 29) (aref (arm-cp15 *adsp*) +cp15-control+))))
-  :hold (*adsp-tlb* ng) :fault adsp-mmu-stop)
+  :hold (*adsp-tlb* ng) :tlb-bits 6 :fault adsp-mmu-stop)
 
 (defun adsp-tlb-drop-all ()
   (pt-invalidate adsp-mmu)
@@ -356,7 +357,7 @@
 
 (defun arm-cp15-written (cpu key value)
   "the ADSP's CP15: update PAR on stage-1 AT translations (c7, c8, 0..3) when the MMU is enabled; the TLB's
-   maintenance (c8)"
+   maintenance (c8), and what the walk reads (c1, c2, c3, and c13's ASID)"
   (declare (type arm cpu) (type (unsigned-byte 16) key) (type (unsigned-byte 32) value) (ignore cpu))
   (let ((cp (arm-cp15 *adsp*)))
     (when (and (= (logand key #xFFFC) #x0780) (logbitp 0 (aref cp +cp15-control+)))
@@ -367,7 +368,10 @@
   (when (= (logand key #xFF00) #x0800)
     (case (logand key 7)
       (0 (adsp-tlb-drop-all))
-      ((1 3) (pt-invalidate adsp-mmu value))))         ; 2, by ASID: the held are global
+      ((1 3) (pt-invalidate adsp-mmu value))
+      (t (pt-tlb-drop adsp-mmu))))              ; 2, by ASID: the held are global
+  (when (case (ash key -8) ((1 2 3) t) (13 (/= (logand key #xFF) 3)) (t nil))
+    (pt-tlb-drop adsp-mmu))
   nil)
 
 ;;; ---- the step ------------------------------------------------------------------------------------------

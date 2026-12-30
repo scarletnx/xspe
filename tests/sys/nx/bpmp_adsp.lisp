@@ -248,7 +248,8 @@
            (lambda () (setup-base) (other-code) (mmu-on)
              (core0-store (+ 200 k) +l2+ (logior #x80300000 #x32)))
            700)
-  (check "it runs what is there now" (> (aref (arm-r *adsp*) 5) 0) t)
+  ;; another core's store is no invalidation: the A9's TLB has the page that was there
+  (check "it runs what its TLB has" (aref (arm-r *adsp*) 5) 0)
   (compare (format nil "the SMMU's table changed, its TLB flushed after ~D" (+ 200 k))
            (lambda () (setup-base) (other-code)
              ;; the APE's address space 1: its directory at 8021_0000h, one table at 8021_1000h

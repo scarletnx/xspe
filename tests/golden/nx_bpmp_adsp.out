@@ -805,7 +805,7 @@ nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 ok its MMU's table changed after 200, one call
 ok its MMU's table changed after 200: some counted
-ok it runs what is there now
+ok it runs what its TLB has
 nx adsp: out of reset, its reset vector 00000000
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
@@ -837,7 +837,7 @@ nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 ok its MMU's table changed after 201, one call
 ok its MMU's table changed after 201: some counted
-ok it runs what is there now
+ok it runs what its TLB has
 nx adsp: out of reset, its reset vector 00000000
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
@@ -869,7 +869,7 @@ nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 ok its MMU's table changed after 202, one call
 ok its MMU's table changed after 202: some counted
-ok it runs what is there now
+ok it runs what its TLB has
 nx adsp: out of reset, its reset vector 00000000
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
@@ -901,7 +901,7 @@ nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 ok its MMU's table changed after 203, one call
 ok its MMU's table changed after 203: some counted
-ok it runs what is there now
+ok it runs what its TLB has
 nx adsp: out of reset, its reset vector 00000000
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000

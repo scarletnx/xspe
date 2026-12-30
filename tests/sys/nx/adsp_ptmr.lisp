@@ -16,6 +16,7 @@
     (setf (aref cp +cp15-dacr+) 1
           (aref cp +cp15-control+) (if afe (ash 1 29) 0)
           (aref sys.nx.adsp::*adsp-tlb* 0) (logior 2 (ash ap10 10) (ash ap2 15)))
+    (pt-tlb-drop sys.nx.adsp::adsp-mmu)          ; written past CP15's hook, which does it
     (let ((fs (nth-value 1 (sys.nx.adsp::adsp-mmu-translate 0 write-p user-p))))
       (setf (aref sys.nx.adsp::*adsp-tlb* 0) 0 (aref cp +cp15-control+) 0)
       (list (= fs 0) (= fs 3)))))
@@ -152,6 +153,7 @@
          (prog1 (loop for (ap10 dacr) in '((2 3) (2 0) (3 3) (3 0))
                       do (setf (aref cp +cp15-dacr+) dacr
                                (aref sys.nx.adsp::*adsp-tlb* 0) (logior 2 (ash ap10 10)))
+                         (pt-tlb-drop sys.nx.adsp::adsp-mmu)
                       collect (nth-value 1 (sys.nx.adsp::adsp-mmu-translate 0 t t)))
            (setf (aref sys.nx.adsp::*adsp-tlb* 0) 0 (aref cp +cp15-control+) 0)))
        '(3 3 0 9))
@@ -166,6 +168,7 @@
         (aref cp +cp15-ttbcr+) 0
         (aref cp +cp15-dacr+) #x1
         (aref cp +cp15-control+) (logior (aref cp +cp15-control+) 1))
+  (pt-tlb-drop sys.nx.adsp::adsp-mmu)
   (check "mmu translate: AP=010 allows kernel write and user read, faults user write"
          (list (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10000040 t nil))
                (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10000040 nil t))
@@ -214,4 +217,19 @@
          (list (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x30100040 nil nil))
                (progn (isa.a32::arm-cp15-written *adsp* #x0871 #x30400000)
                       (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x30100040 nil nil))))
-         '((#x81100040 0) (0 5))))
+         '((#x81100040 0) (0 5)))
+  ;; a small page, 4000_0000h, AP=001: the TLB has it until an invalidation, or a write of what the walk reads
+  (dev-dma-write32 (+ l1 (* 4 #x400)) (logior #x80400000 1))
+  (check "mmu tlb: a small page stays until TLBIALL, TLBIMVA, TLBIASID or a write of TTBR0, DACR or CONTEXTIDR"
+         (loop for (key . value) in (list (cons #x0870 0) (cons #x0871 #x40000000) (cons #x0872 0) (cons #x0200 l1)
+                                          (cons #x0300 1) (cons #x0D01 0))
+               for k from 1
+               do (dev-dma-write32 #x80400000 (logior #x80500000 (ash 1 4) 2))
+                  (isa.a32::arm-cp15-written *adsp* #x0870 0)
+                  (sys.nx.adsp::adsp-mmu-translate #x40000040 nil nil)
+                  (dev-dma-write32 #x80400000 (logior (+ #x80500000 (* k #x1000)) (ash 1 4) 2))
+               collect (list (sys.nx.adsp::adsp-mmu-translate #x40000040 nil nil)
+                             (progn (isa.a32::arm-cp15-write *adsp* key value)
+                                    (sys.nx.adsp::adsp-mmu-translate #x40000040 nil nil))
+                             (nth-value 1 (sys.nx.adsp::adsp-mmu-translate #x40000040 nil t))))
+         (loop for k from 1 to 6 collect (list #x80500040 (+ #x80500040 (* k #x1000)) 15))))

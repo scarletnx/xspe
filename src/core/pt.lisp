@@ -47,6 +47,7 @@
 ;;;;   :root (:by FN)   the root table's address by (FN va), or +PT-NO-ROOT+
 ;;;;   :tlb-bits B      a software TLB of 2^B pages in front of the walk; what
 ;;;;                    :env reads is in it, so its writer calls PT-INVALIDATE
+;;;;                    or PT-TLB-DROP, which leaves what :hold keeps
 ;;;;   :contexts (FORM N)  a TLB for each of N contexts (processors), FORM's now
 ;;;;   :hold (VAR FIELD ..)  the first level's pages whose FIELDs are 0 are held in
 ;;;;                    the array VAR until PT-INVALIDATE, whatever the table says
@@ -1176,6 +1177,12 @@
     (if (and (eq (pt-form-of tb) :fine) (null (pt-fine-tlb-spec tb)) (null (getf tb :hold)))
         nil
         `(,(pt-sym (getf tb :name) "INVALIDATE") ,(or va 0) ,(if va 0 1)))))
+
+(defmacro pt-tlb-drop (tbl)
+  "the software TLB of TBL empty, what :hold keeps kept: for a change of the registers that :root and :env read"
+  (let ((tb (pt-table tbl)))
+    (unless (pt-fine-tlb-spec tb) (error "PT-TLB-DROP on the page table ~S, which has no TLB" tbl))
+    `(,(pt-sym (getf tb :name) "TLB-FLUSH"))))
 
 (defmacro pt-layout (tbl) (pt-var (getf (pt-table tbl) :name) "LAYOUT"))
 (defmacro pt-set-layout (tbl k) `(,(pt-sym (getf (pt-table tbl) :name) "SET-LAYOUT") ,k))
