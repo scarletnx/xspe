@@ -347,6 +347,28 @@
     (when (= *ps1-stop* 0) (setq *ps1-stop* 1)))
   nil)
 
+;; A load in flight lands as the instruction after it runs, so the state after that instruction has the loaded value,
+;; and a unit's operand is the one from before it: the interpreter's step keeps it for the charge. A block charges
+;; before it lands the load, and here the register is 0 then (whose value is 0).
+(declaim (type u32 *load-reg* *load-old*))
+(defparameter *load-reg* 0)
+(defparameter *load-old* 0)
+
+(defmacro keeping-load-old ((cpu) &body body)
+  `(progn
+     (setq *load-reg* (mips-ldr ,cpu) *load-old* (aref (mips-gpr ,cpu) (mips-ldr ,cpu)))
+     ,@body
+     (setq *load-reg* 0 *load-old* 0)))
+
+(defun r3k-operand (cpu w)
+  "rs of W as the instruction W started"
+  (declare (type mips cpu) (type u32 w))
+  (let ((rs (bit-field w 21 5)))
+    (declare (type u32 rs))
+    (if (= rs *load-reg*)
+        *load-old*
+        (logand (aref (mips-gpr cpu) rs) #xFFFFFFFF))))
+
 ;; Instruction fetch, RAM load and busy-unit access costs: generates PS1-CPU-CHARGE with 64-bit typed arithmetic
 ;; and registers the fetch/load/unit facts (including the derived worst-case unit wait bound) for the recompiler.
 (define-access-costs :pipeline :key :sys.ps1
@@ -357,7 +379,7 @@
   :load 6
   :units ((muldiv :free *muldiv-free* :max 36
                   :wait r3k-reads-hilo
-                  :operand (logand (aref (mips-gpr cpu) (bit-field w 21 5)) #xFFFFFFFF)
+                  :operand (r3k-operand cpu w)
                   :busy (r3k-muldiv-cycles w x))
           (gte    :free *gte-free* :max 44
                   :wait r3k-waits-gte
@@ -368,8 +390,9 @@
   "an instruction of CPU (or the interrupt it takes) and the cycles it costs"
   (declare (type mips cpu))
   (setq *fetch-cycles* 1 *data-cycles* 0 *fetch-word* 0)
-  (r3000a-sys-step cpu)
-  (ps1-cpu-charge cpu)
+  (keeping-load-old (cpu)
+    (r3000a-sys-step cpu)
+    (ps1-cpu-charge cpu))
   (setq *insns* (+ *insns* 1))
   nil)
 
