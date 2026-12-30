@@ -142,6 +142,21 @@
   `(progn (a64-write-q cpu ,a ,v)
           (when (/= (a64-exc cpu) 0) (return-from a64-sem 0))
           nil))
+;; an access as EL0's (LDTR and STTR at EL1), of BITS up to 64; in el0 the plain one
+(defmacro user-mem (bits a)
+  (if (a64-has :mmu)
+      (let ((v (gensym "V")))
+        `(let ((,v (a64-user-read cpu ,a ,(floor bits 8))))
+           (when (/= (a64-exc cpu) 0) (return-from a64-sem 0))
+           (wrap ,bits ,v)))
+      `(mem ,bits ,a)))
+(defmacro set-user-mem (bits a v)
+  (if (a64-has :mmu)
+      `(progn (a64-user-write cpu ,a ,(floor bits 8) ,v)
+              (when (/= (a64-exc cpu) 0) (return-from a64-sem 0))
+              nil)
+      `(set-mem ,bits ,a ,v)))
+
 (when-a64-has (:mmu)
 
 ;;; the access's kind, bits of ACC
@@ -186,8 +201,8 @@
 ;;; the page's VA (all ones: no page) and what makes a VA of it its PA when added. A core slot has +A64-PAGE-SPACES+ pairs
 ;;; of tables, loads and stores: the first is EL1's, each other one EL0's in an address space, named by its TTBR0_EL1,
 ;;; which finds its pages as it left them when it comes back: a TLBI empties them, as the architecture has it, and not the
-;;; switch. The code that runs reads its core's and EL's at A64-LOAD-PAGES and A64-STORE-PAGES, (A64-PAGES-SET).
-;;; A page is in the stores' only while no block is
+;;; switch. The code that runs reads its core's and EL's at A64-LOAD-PAGES and A64-STORE-PAGES, and EL0's, for LDTR and
+;;; STTR, at A64-USER-LOAD-PAGES and A64-USER-STORE-PAGES (A64-PAGES-SET). A page is in the stores' only while no block is
 ;;; made of it and no watch is set, so a store found there tells nobody. +A64-NO-PAGES+ is a table without a page: EL2's
 ;;; and EL3's, all while SCTLR_EL1.A asks for the alignment that a look-up does not test, and the stores' while another
 ;;; core has its exclusive monitor armed. The place is the end of the wide space, 39 bits or the build's fewer, where no
@@ -309,13 +324,15 @@
 (defun a64-pages-set (cpu slot)
   "where the code that CPU, whose slot is SLOT, runs next finds its pages"
   (declare (type a64 cpu) (type u32 slot))
-  (let* ((el (a64-el cpu)) (on (and (< el 2) (= (bit-at (sreg sctlr-el1) 1) 0)))
-         (own (if on (a64-pages-table (a64-pages-pair cpu slot el) 0) +a64-no-pages+)))
-    (declare (type u32 el) (type u64 own))
-    (setf (a64-load-pages cpu) own
-          (a64-store-pages cpu) (if (and on (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 slot)))) 0))
-                                    (+ own +a64-pages-bytes+)
-                                    +a64-no-pages+)))
+  (let ((el (a64-el cpu)) (own +a64-no-pages+) (user +a64-no-pages+) (more 0))
+    (declare (type u32 el) (type u64 own user more))
+    (when (and (< el 2) (= (bit-at (sreg sctlr-el1) 1) 0))
+      (setq user (a64-pages-table (a64-pages-pair cpu slot 0) 0) more +a64-pages-bytes+
+            own (if (= el 0) user (a64-pages-table (a64-pages-pair cpu slot 1) 0))))
+    (let ((stores (and (/= more 0) (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 slot)))) 0))))
+      (setf (a64-load-pages cpu) own (a64-user-load-pages cpu) user
+            (a64-store-pages cpu) (if stores (+ own more) +a64-no-pages+)
+            (a64-user-store-pages cpu) (if stores (+ user more) +a64-no-pages+))))
   nil)
 
 ;; What recompiled code takes them for: a call of A64-READ or A64-WRITE is an access through its table, one that is not
@@ -327,6 +344,7 @@
                   collect `(define-guest-page-map a64 ,fn :entries ,+a64-page-entries+ :unaligned t :at (,at cpu) ,@more))))
 (define-a64-page-maps
   (a64-read a64-load-pages) (a64-write a64-store-pages :value 3)
+  (a64-user-read a64-user-load-pages) (a64-user-write a64-user-store-pages :value 3)
   (a64-read-q a64-load-pages :size (:bytes 16)) (a64-write-q a64-store-pages :size (:bytes 16) :value 2)
   (a64-load-pa a64-load-pages :size nil) (a64-store-pa a64-store-pages :size nil))
 (define-guest-call-value a64 (a64-check-aligned cpu va bytes acc) 0 :when (= (logand va (- bytes 1)) 0))
@@ -943,6 +961,24 @@
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 128) v))
   (a64-write cpu va 8 (wrap 64 v))
   (when (= (a64-exc cpu) 0) (a64-write cpu (wrap 64 (+ va 8)) 8 (wrap 64 (ash v -64))))
+  nil)
+
+;; LDTR's and STTR's: at EL1 with EL0's permissions, elsewhere the plain ones
+(defun a64-user-read (cpu va bytes)
+  "A64-READ as EL0's"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes))
+  (setf (a64-unpriv cpu) 1)
+  (let ((v (a64-read cpu va bytes)))
+    (declare (type (unsigned-byte 64) v))
+    (setf (a64-unpriv cpu) 0)
+    v))
+
+(defun a64-user-write (cpu va bytes v)
+  "A64-WRITE as EL0's"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va v) (type (unsigned-byte 8) bytes))
+  (setf (a64-unpriv cpu) 1)
+  (a64-write cpu va bytes v)
+  (setf (a64-unpriv cpu) 0)
   nil)
 
 (defun a64-check-aligned (cpu va bytes acc)

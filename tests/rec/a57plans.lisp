@@ -32,13 +32,12 @@
   (defparameter *a57diff-accesses*
     (loop for i in (isa-insn-list 'isa.a64::a64)
           for n = (symbol-name (insn-name i))
-          when (and (some (lambda (p) (eql 0 (search p n)))
-                          '("LDR" "STR" "LDP" "STP" "LDUR" "STUR" "LDNP" "STNP" "LD1" "ST1" "LD2" "ST2"
-                            "LDAR" "STLR" "LDX" "LDAX" "STX" "STLX"))
-                    (not (search "UNPRIV" n)))
+          when (some (lambda (p) (eql 0 (search p n)))
+                     '("LDR" "STR" "LDP" "STP" "LDUR" "STUR" "LDNP" "STNP" "LD1" "ST1" "LD2" "ST2"
+                       "LDAR" "STLR" "LDX" "LDAX" "STX" "STLX"))
             collect (insn-name i))
-    "the loads and stores with an immediate or a register offset, a literal's too, the pairs, general, SIMD and FP, the
-     acquires, the releases and the exclusives")
+    "the loads and stores with an immediate or a register offset, a literal's too, as EL0's, the pairs, general, SIMD
+     and FP, the acquires, the releases and the exclusives")
 
   (defparameter *a57diff-sysregs*
     (loop for i in (isa-insn-list 'isa.a64::a64) for n = (symbol-name (insn-name i))

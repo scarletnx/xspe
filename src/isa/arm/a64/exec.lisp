@@ -52,7 +52,6 @@
                      ;; AArch64.CheckFPAdvSIMDEnabled, first in every SIMD&FP instruction
                      (a64-take cpu tel 0 +ec-fp+ #x1E00000 0 0 (a64-pc cpu))
                      (progn
-                       (setf (a64-unpriv cpu) 0)
                        (step-begin)
                        (a64-execute cpu insn)
                        (if (= (a64-exc cpu) 0) (step-end) (a64-take-raised cpu insn)))))))))
@@ -92,7 +91,6 @@
              (when (and (= (a64-exc cpu) 0) (a64-plain-insn-p insn)
                         (or (= fp 1) (= (a64-fp-insn insn) 0)
                             (when (= (a64-fp-trap cpu) 0) (setq fp 1) t)))
-               (setf (a64-unpriv cpu) 0)
                (step-begin)
                (a64-execute cpu insn)
                (when (= (a64-exc cpu) 0)

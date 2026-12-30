@@ -52,16 +52,16 @@
 ;; one register: OP :load, :store or :prefetch, of DATASIZE bits, a load
 ;; into REGSIZE bits (SIGNED: sign-extended), at Xn|SP + OFFSET; MODE
 ;; :offset, :pre (written back) or :post (the address is Xn|SP, Xn|SP +
-;; OFFSET written back)
-(defmacro ldst1 (op regsize datasize signed offset mode &optional aligned)
+;; OFFSET written back); USER: the access as EL0's
+(defmacro ldst1 (op regsize datasize signed offset mode &optional aligned user)
   `(let* ((base (progn (sp-align-check) (xreg-sp rn 64)))
           (off ,offset)
           (addr ,(if (eq mode :post) 'base '(wrap 64 (+ base off)))))
      ,@(when aligned `((aligned-check addr ,(floor datasize 8) ,(if (eq op :store) '+acc-write+ 0))))
      ,(ecase op
-        (:load `(let ((data (mem ,datasize addr)))
+        (:load `(let ((data (,(if user 'user-mem 'mem) ,datasize addr)))
                   (set-x rt ,regsize ,(if signed `(wrap ,regsize (sext ,datasize data)) 'data))))
-        (:store `(set-mem ,datasize addr (xreg rt ,datasize)))
+        (:store `(,(if user 'set-user-mem 'set-mem) ,datasize addr (xreg rt ,datasize)))
         (:prefetch nil))
      ,@(ecase mode
          (:offset nil)
@@ -101,8 +101,7 @@
 ;;; register offset (REG), each on its encoding with FIXES fixed.
 
 (defmacro ldst1-unpriv (op regsize datasize signed)
-  `(progn ,@(when (a64-has :el3) '((setf (a64-unpriv cpu) 1)))
-          (ldst1 ,op ,regsize ,datasize ,signed (sext 9 imm9) :offset)))
+  `(ldst1 ,op ,regsize ,datasize ,signed (sext 9 imm9) :offset nil t))
 
 ;; [a64.sail] execute_aarch64_instrs_memory_single_general_immediate_signed_post_idx,
 ;; _pre_idx, _immediate_unsigned, _immediate_signed_offset_normal and _unpriv, _register
