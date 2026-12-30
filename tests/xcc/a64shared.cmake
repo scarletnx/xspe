@@ -40,6 +40,27 @@ execute_process(COMMAND "${XCC}" -t aarch64-aapcs -static --aot-shared --cbcaot-
 execute_process(COMMAND "${PYTHON}" "${SRC}/tests/xcc/a64shared.py" "${driver_so}" libcbcaot_lib_a64.so
     COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
 
+# --own-libc: xcc's library stays, and a shared library gives only the name that is neither's (a DT_NEEDED of its
+# own, after the runtime's). Without it a shared input takes the host's library, which -static refuses.
+set(fixture "${OUT}/libfixture.so")
+execute_process(COMMAND "${PYTHON}" "${SRC}/tests/xcc/elfstub.py" "${fixture}" libfixture.so fixture_add
+    COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+file(WRITE "${OUT}/own.c" [=[
+#include <stdarg.h>
+#include <stdio.h>
+int fixture_add(int);
+static void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); }
+int main(void) { say("%d\n", fixture_add(1)); return 0; }
+]=])
+set(own_link "${XCC}" -t aarch64-aapcs -static --aot-shared --cbcaot-a64 "${CBCAOT_A64}" "${OUT}/own.c" "${fixture}")
+execute_process(COMMAND ${own_link} --own-libc -o "${OUT}/own.so" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 120)
+execute_process(COMMAND "${PYTHON}" "${SRC}/tests/xcc/a64shared.py" "${OUT}/own.so" libcbcaot_lib_a64.so,libfixture.so fixture_add
+    COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+execute_process(COMMAND ${own_link} -o "${OUT}/nown.so" OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+if(rc EQUAL 0 OR NOT err MATCHES "conflicts with -static")
+    message(FATAL_ERROR "expected a shared input with -static and no --own-libc to be refused (rc=${rc}):\n${out}${err}")
+endif()
+
 # 2. Custom --needed override
 set(so_custom "${OUT}/libcustom.so")
 execute_process(COMMAND "${CBCAOT_A64}" --needed libcustom_rt.so --shared "${so_custom}" "${img}"

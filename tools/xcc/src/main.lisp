@@ -35,7 +35,8 @@
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given) (target-given)
   (want-c) (tu-obj) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
-  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link) (aot-shared) (stack-flag))
+  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link) (aot-shared) (stack-flag)
+  (own-libc))
 (defaccess mn *mn*)
 
 (defstore lk *lk*
@@ -120,7 +121,7 @@
            [-imacros FILE] [-include FILE] [-std=VERSION] [--native]
            -c|-E|-M|-MM [-o OUT] [-MD|-MMD] [-MF FILE] [-MT|-MQ TARGET] [-MP] FILE.c...
        xcc [-t TARGET] [-D NAME[=VALUE]] [-U NAME] [-I DIR] [-nostdlib] [-o OUT] FILE.c|FILE.o...
-           [--cbcaot PATH] [--cbcaot-a64 PATH] [--libc-dir DIR] [--aot-shared]
+           [--cbcaot PATH] [--cbcaot-a64 PATH] [--libc-dir DIR] [--aot-shared] [--own-libc]
            (the link: the program and xcc's library, then cbcaot --exec)
        xcc --targets | --version
 ")
@@ -1361,6 +1362,10 @@
       (return-from shared-check 0)))
   1)
 
+(defun host-libc ()
+  "1 when the link takes the host's C library: it has shared inputs and no --own-libc"
+  (if (and (> (ag nso) 0) (= (mn own-libc) 0)) 1 0))
+
 (defun libc-part-p (h)
   "-lNAME of a part of the C library, which xcc's own library stands for (the names that POSIX's c17 gives
    the C library's parts, [POSIX], but l and y: lex's and yacc's) (main.c's cc_libc_part)"
@@ -1924,6 +1929,7 @@
                      (:flag "--aot-shared" aot-shared 1)
                      ;; the one option of a linker that is taken: a PE's stack is in its header, which cbcaot writes
                      ((and (st-starts h "-Wl,--stack,") (stack-flag-p h)) (setf (mn stack-flag) h))
+                     (:flag "--own-libc" own-libc 1)
                      (:next "--cbcaot" cbcaot)
                      (:next "--cbcaot-a64" cbcaot-a64)
                      (:next "--libc-dir" libc-given)
@@ -2134,16 +2140,18 @@
            (say " " :doc)
            (return-from run 2)))
     (windows-sdk)
-    ;; A shared input selects host imports. Keep the built-in libraries for static links.
+    ;; A shared input selects host imports. Keep the built-in libraries for static links. With --own-libc the
+    ;; program keeps xcc's library beside its shared inputs: they give only the names that neither defines.
     (setf (mb n) 0)
     (when (= (mn link-mode) 1)
-      (when (and (= (mn static-link) 1) (> (ag nso) 0))
+      (when (and (= (mn static-link) 1) (> (ag nso) 0) (= (mn own-libc) 0))
         (say "xcc: a shared input conflicts with -static") (return-from run 2))
       (dotimes (k (ag nlib))
         (let* ((l (ag lib k))
-               (dynamic (if (and (= (mn host-os) 1) (= (mn static-link) 0)
+               (dynamic (if (and (= (mn host-os) 1) (or (= (mn static-link) 0) (= (mn own-libc) 1))
                                  (or (= (mn tg) +tg-x86-64+) (= (mn tg) +tg-aarch64+))
-                                 (or (not (libc-part-p l)) (st-is l "c") (st-is l "m"))) 1 0))
+                                 (or (not (libc-part-p l))
+                                     (and (= (mn own-libc) 0) (or (st-is l "c") (st-is l "m"))))) 1 0))
                (p (find-lib l dynamic (if (libc-part-p l) 0 1))))
           (declare (type (unsigned-byte 32) l dynamic p))
           (cond ((and (/= p 0) (tg-win-p (mn tg)) (= (pe-import-lib-p p) 1))
@@ -2285,13 +2293,15 @@
                         (or (/= (mn host-os) 1)
                             (and (/= (mn tg) +tg-x86-64+) (/= (mn tg) +tg-aarch64+))))
                (say "xcc: shared inputs require a Linux ELF64 or Windows target") (return-from run 2))
-             (when (and (> (ag nso) 0) (not (tg-win-p (mn tg))) (= (mn no-libc) 0))
+             (when (and (= (mn own-libc) 1) (tg-win-p (mn tg)))
+               (say "xcc: --own-libc is for a Linux ELF64 link") (return-from run 2))
+             (when (and (= (host-libc) 1) (= (mn no-libc) 0))
                (when (= (mn no-start) 0) (list-add 0 (st-join-slash dir "start.c")))
                (when (= (shared-queue (shared-find (st-lit "libc.so.6"))) 0) (return-from run 2)))
              ;; the start file (-nostartfiles leaves it out) and the library's files (-nodefaultlibs); -nostdlib both
-             (when (and (or (= (ag nso) 0) (tg-win-p (mn tg))) (= (mn no-start) 0))
+             (when (and (= (mn no-start) 0) (or (= (host-libc) 0) (tg-win-p (mn tg))))
                (list-add 0 (st-join-slash dir "start.c")))
-             (when (and (or (= (ag nso) 0) (tg-win-p (mn tg))) (= (mn no-libc) 0))
+             (when (and (= (mn no-libc) 0) (or (= (host-libc) 0) (tg-win-p (mn tg))))
                (macrolet ((add-libc ()
                             `(progn
                                ,@(loop for f in '("sys.c" "malloc.c"
@@ -2361,7 +2371,7 @@
    program's. With --native they are the program's own when it has the library's start, and else calls of the
    host, whose C library the image is called into. -ffreestanding links the library as a hosted program's
    (GCC's way)"
-  (when (and (= (mn no-libc) 0) (or (tg-win-p (mn tg)) (= (ag nso) 0)))
+  (when (and (= (mn no-libc) 0) (or (tg-win-p (mn tg)) (= (host-libc) 0)))
     ;; the DEFCFUN unit first: what it uses of <string.h> is then seen
     (when (= (lcc-add-unit (mn native-memory)) 1) (return-from provide-libc 1))
     (when (/= (tx full) 0) (return-from provide-libc 0))
@@ -2682,7 +2692,7 @@
         (mn os-given) 0 (mn target-given) 0 (mn lang-cxx) 0 (mn tu-obj) 0
         (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)
   (setf (mn exceptions) 0)
-  (setf (ag nso) 0 (ag nneeded) 0 (mn static-link) 0
+  (setf (ag nso) 0 (ag nneeded) 0 (mn static-link) 0 (mn own-libc) 0
         (ag npath) 0 (ag nincdir) 0 (ag nsysdir) 0 (ag nqdir) 0 (ag nlibdir) 0 (ag nlib) 0 (ag narchive) 0
         (pp nincdirs) 0 (pp mmd) 0 (bf nimac) 0)
   ;; 96 MiB: +nest-most+ levels, and below the gap Linux leaves under the stack

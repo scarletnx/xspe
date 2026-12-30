@@ -500,7 +500,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/dwarf.c
                 ${cc_dwarf_extra} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_dwarf -P ${cc_t}/dwarf.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
-            foreach(mode custom system)
+            foreach(mode custom own system)
                 add_test(NAME xcc_dynelf_${mode}
                     COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
                         -DMODE=${mode} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_dynelf_${mode}
@@ -835,7 +835,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
 
         # These drivers link with xcc's sibling cbcaot without passing its path to CTest.
         foreach(name IN ITEMS
-                c2host cas128_wait ccline constant_saves divwidths dwarf dynelf_custom dynelf_system exec
+                c2host cas128_wait ccline constant_saves divwidths dwarf dynelf_custom dynelf_own dynelf_system exec
                 exec_said float_home fp_loop_res frame frame_values goto_loop hostos_waitprobe ir_inline_sqrt
                 itimer_stat_dir ldsink local_color mainret noreturn opt qsort_malloc randprog range realpath
                 runtime_above_image stream_lex switch switchgen sys_ext sysctl tail thread tls_align weak)

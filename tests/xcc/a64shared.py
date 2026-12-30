@@ -64,7 +64,7 @@ def decode_adrp_target(insn, pc):
     return (pc & ~0xFFF) + (imm << 12)
 
 
-def verify(path, expected_needed):
+def verify(path, expected_needed, imports):
     data = open(path, "rb").read()
     assert len(data) >= 64, "ELF truncated"
     assert data[:4] == b"\x7fELF", "bad ELF magic"
@@ -125,7 +125,7 @@ def verify(path, expected_needed):
     dynstr_sh = secs[".dynstr"][1]
     dynstr = data[dynstr_sh[4] : dynstr_sh[4] + dynstr_sh[5]]
     needed_names = [cstr(dynstr, off) for off in needed]
-    assert needed_names == [expected_needed], f"DT_NEEDED {needed_names} != [{expected_needed}]"
+    assert needed_names == expected_needed.split(","), f"DT_NEEDED {needed_names} != {expected_needed}"
 
     # Parse .dynsym
     dynsym_sh = secs[".dynsym"][1]
@@ -140,7 +140,7 @@ def verify(path, expected_needed):
     assert "cbc_aot_main" in sym_map, "cbc_aot_main not exported"
     main_idx, main_sym = sym_map["cbc_aot_main"]
     assert main_sym[1] == 0x12 and main_sym[2] == secs[".text"][0] and main_sym[4] == 20, f"bad cbc_aot_main: {main_sym}"
-    for imp in ("cbc_aot_shared_main", "aot_cbc_sys"):
+    for imp in ("cbc_aot_shared_main", *imports):
         assert imp in sym_map and sym_map[imp][1][2] == 0, f"missing undefined import {imp}"
 
     # Simulate SysV .hash lookup
@@ -236,4 +236,4 @@ def verify(path, expected_needed):
 
 
 if __name__ == "__main__":
-    verify(sys.argv[1], sys.argv[2])
+    verify(sys.argv[1], sys.argv[2], sys.argv[3:] or ["aot_cbc_sys"])

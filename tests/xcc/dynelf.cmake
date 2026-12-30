@@ -3,6 +3,31 @@
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
 find_program(READELF readelf REQUIRED)
+if(MODE STREQUAL "own")
+    # --own-libc: the program prints by xcc's vprintf (a host's would refuse xcc's va_list) and calls a shared library
+    file(WRITE "${OUT}/fixture.c" "int adjust(int n) { return n + 7; }\n")
+    execute_process(COMMAND "${CC}" -shared -fPIC -nostdlib -Wl,-soname,libfixture.so.1
+        "${OUT}/fixture.c" -o "${OUT}/libfixture.so.1" COMMAND_ERROR_IS_FATAL ANY)
+    file(WRITE "${OUT}/main.c" [=[
+#include <stdarg.h>
+#include <stdio.h>
+int adjust(int);
+static void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); }
+int main(void) { say("own %d\n", adjust(35)); return 37; }
+]=])
+    execute_process(COMMAND "${XCC}" -static --own-libc "${OUT}/main.c" "${OUT}/libfixture.so.1" -lm
+        -o "${OUT}/exe" COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND "${READELF}" -W -d "${OUT}/exe" OUTPUT_VARIABLE headers COMMAND_ERROR_IS_FATAL ANY)
+    if(NOT headers MATCHES "libfixture.so.1" OR headers MATCHES "libc.so.6|libm.so")
+        message(FATAL_ERROR "--own-libc must need libfixture.so.1 alone:\n${headers}")
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${OUT}" "${OUT}/exe"
+        RESULT_VARIABLE rc OUTPUT_VARIABLE out)
+    if(NOT rc EQUAL 37 OR NOT out STREQUAL "own 42\n")
+        message(FATAL_ERROR "--own-libc program returned ${rc} and printed '${out}'")
+    endif()
+    return()
+endif()
 if(MODE STREQUAL "custom")
     file(WRITE "${OUT}/fixture.c" [=[
 int delta = 7;

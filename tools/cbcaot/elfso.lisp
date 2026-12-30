@@ -291,7 +291,12 @@
             (setf (aref *so-ext-str* j) dynstr-size)
             (setq dynstr-size (+ dynstr-size slen 1))))
         ;; Segment 0 (RO): header(64) + 6 phdrs(336) + .hash + .gnu.hash + .dynsym + .dynstr + .rela.dyn
-        (let* ((nph 6)
+        ;; NEEDED holds one name or more with a NUL between them: a DT_NEEDED each
+        (let* ((n-needed (let ((n 1))
+                           (declare (type u32 n))
+                           (dotimes (i needed-len n)
+                             (when (= (mem-read 8 (+ needed-ea i)) 0) (setq n (+ n 1))))))
+               (nph 6)
                (off-hash (+ 64 (* 56 nph)))
                (sz-hash (* 4 (+ 3 n-dynsym)))
                (off-gnuhash (elf-align (+ off-hash sz-hash) 8))
@@ -308,10 +313,10 @@
                (off-plt (+ off-main +so-main-stub-size+))
                (rx-end (+ off-plt plt-size))
                (rx-filesz (- rx-end off-rx))
-               ;; Segment 2 (RW): .dynamic(14*16=224) + .got + .data + cbc_aot_link_table(56) + .bss
+               ;; Segment 2 (RW): .dynamic((13 + n-needed) * 16) + .got + .data + cbc_aot_link_table(56) + .bss
                (off-rw (elf-align rx-end +so-align+))
                (off-dyn off-rw)
-               (sz-dyn (* 16 14))
+               (sz-dyn (* 16 (+ 13 n-needed)))
                (off-got (+ off-dyn sz-dyn))
                (sz-got (* 8 n-got))
                (off-data (elf-align (+ off-got sz-got) 16))
@@ -326,7 +331,7 @@
                (off-shstr rw-file-end)
                (off-shdr (elf-align (+ off-shstr +so-shstrtab-len+) 8))
                (total-size (+ off-shdr (* 13 64))))
-          (declare (type u32 nph need-pre-plt)
+          (declare (type u32 n-needed nph need-pre-plt)
                    (type u64 off-hash sz-hash off-gnuhash off-dynsym off-dynstr off-rela ro-end
                          plt-size off-rx off-text off-main off-plt rx-end rx-filesz
                          off-rw off-dyn sz-dyn off-got sz-got off-data off-link rw-file-end rw-filesz
@@ -398,10 +403,14 @@
             (elf-put 2 (+ at 6) 6)      ; section 6 = .text
             (elf-put 8 (+ at 8) off-main)
             (elf-put 8 (+ at 16) 20))
-          ;; .dynamic (14 entries)
-          (let ((d (+ ea off-dyn)))
-            (declare (type u64 d))
-            (so-dyn (+ d 0) +dt-needed+ str-needed)
+          ;; .dynamic (13 + n-needed entries)
+          (let ((d (+ ea off-dyn)) (at 0))
+            (declare (type u64 d) (type u32 at))
+            (dotimes (i n-needed)
+              (so-dyn (+ d (* 16 i)) +dt-needed+ (+ str-needed at))
+              (loop while (/= (mem-read 8 (+ needed-ea at)) 0) do (setq at (+ at 1)))
+              (setq at (+ at 1)))
+            (setq d (+ d (* 16 (- n-needed 1))))
             (so-dyn (+ d 16) +dt-hash+ off-hash)
             (so-dyn (+ d 32) +dt-gnu-hash+ off-gnuhash)
             (so-dyn (+ d 48) +dt-strtab+ off-dynstr)

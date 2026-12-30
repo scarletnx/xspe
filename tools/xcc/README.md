@@ -580,6 +580,16 @@ or other output):
    the sizes of its types. The `LDBL_` limits of `<float.h>` follow the format
    of its `long double`.
    Live host calls use the same fixed scalar signatures as `--native`.
+   With `--own-libc` the program keeps xcc's own library (and its start
+   file): a shared input, then taken with `-static` too, gives only the
+   names that neither the program nor that library defines, and `-lc`,
+   `-lm` and the other parts of the C library stay xcc's. So a `printf` of
+   the program stays xcc's `va_list`, and a library of the system (the
+   Vulkan loader) is in `DT_NEEDED` alone, with `--aot-shared` too.
+   On x86-64 an executable with shared inputs is the zero-runtime one
+   (`tools/cbcaot/elfstandalone.lisp`), which has no threads and not every
+   `sys` call; the shared library of `--aot-shared` has the whole runtime.
+
    xcc checks names against the input libraries' dynamic symbol sections
    and passes each SONAME (or the path if absent) to cbcaot with
    `--import-lib`. The loader must be able to find those names at run time.
@@ -864,9 +874,10 @@ first (the unix resolute `unix.c`, `alsa.c`, `evdev.c` and cbcaot's
 | B7 | `__udivti3`, `__umodti3` | none: xcc's 128-bit division is the bitcode's |
 | B8 | sockets (`socket`, `connect`, `sendmsg`, `recvmsg`): the raw X11 window (`x11_raw`) | `sys` numbers for a socket |
 
-What a kit with no system C library cannot have: a library that needs the
-system's dynamic loader and C library. That is the Vulkan loader, SDL 3,
-FFmpeg, PipeWire, PulseAudio and Xlib. Such a kit takes the raw hosts that
+What a kit linked with `-static` alone cannot have: a library that needs
+the system's dynamic loader and C library. That is the Vulkan loader, SDL 3,
+FFmpeg, PipeWire, PulseAudio and Xlib (`--own-libc` links one beside xcc's
+C library, "The link"; `cmake/kitcc.cmake` does not use it yet). Such a kit takes the raw hosts that
 xspe has: the window `x11_raw`, a raw GPU (`i915`, `amdgpu`) or `sw`, the
 audio by ALSA's ioctls, the input `evdev`. Configure must refuse the others
 with `XSPE_KIT_CC=xcc`, by name (K1).
@@ -965,7 +976,8 @@ which xcc does not compile yet:
 | File | Where it stops | Name |
 | --- | --- | --- |
 | `tools/ctil/resolute/unix/netaddr.h` (from `unix.c`) | `<netdb.h>` and BSD socket headers are now built in (`xcc_posix_resolute`); the link still needs the C library's resolver/socket calls | B8 |
-| `tools/ctil/resolute/unix/pipewire.h` (from `unix.c`), `sdl3/sdl3.c`, `vulkan/pipeline_record.h` | the headers of PipeWire, SDL 3 and Vulkan, which the configure found on the disk and xcc does not read | H1, K1 |
+| `tools/ctil/resolute/unix/pipewire.h` (from `unix.c`), `sdl3/sdl3.c` | the headers of PipeWire and SDL 3, which the configure found on the disk and xcc does not read | H1, K1 |
+| `tools/ctil/resolute/vulkan/` | compiles, `vulkan.c` and `present.c` too, when `-I` names a directory with `vulkan/` and `vk_video/` (2026-12-30, `md`); xcc reads no system directory by itself | H1, K1 |
 
 `unix.c` stopped first at `#include CTIL_HOSTISA_TABLE`: xcc now takes an
 `#include` whose macro gives a `"file"` ([C99] 6.10.2p4), and refuses by
