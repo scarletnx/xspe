@@ -33,6 +33,12 @@ xspe_eval_test(a32_v5tej ${XSPE_CORE} ${a32_arm926ej} ${a32_t}/tdefs.lisp ${a32_
 xspe_eval_test(a32_v5tej_prog ${XSPE_CORE} ${a32_arm926ej} ${a32_t}/v5tejprog.lisp ${a32_t}/run.lisp)
 xspe_lower_test(a32_v5tej ${XSPE_CORE} ${a32_arm926ej} ${a32_t}/v5tejprog.lisp)
 xspe_eval_test(a32_v6 ${XSPE_CORE} ${a32_arm11} ${a32_t}/tdefs.lisp ${a32_t}/v6.lisp)
+add_test(NAME a32_v6_dsp_vfp
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/a32_v6_dsp_vfp.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${a32_arm11} ${a32_t}/v6_dsp_vfp.lisp)
+set_tests_properties(a32_v6_dsp_vfp PROPERTIES
+    PASS_REGULAR_EXPRESSION "a32_v6_dsp_vfp: PASS"
+    FAIL_REGULAR_EXPRESSION "FAIL")
 # two models in one build, arm946e first and arm7tdmi second (cmake/models.cmake): each instruction defined under
 # both models' ISAs, each model its step (ARM-STEP, ARM-STEP-OF), the same words giving each model's results
 xspe_isa_with_models(a32_two a32 ${a32_d} "arm946e;arm7tdmi" ${XSPE_A32})
