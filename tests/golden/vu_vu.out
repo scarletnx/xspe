@@ -158,6 +158,8 @@ ok branch the pair after IADDIU: the old VI
 ok branch two pairs after: the new VI
 ok branch after a chain of IADDIU: the VI from before the chain
 ok branch the pair after FMAND: the new VI
+ok JALR the pair after IADDIU: the new VI
+ok JR the pair after IADDIU: the new VI
 ok an FMAC result read 1, 2, 3, 4 pairs on: the cycles waited, the MAC then
 ok a read of other lanes (vf12.w) does not wait: the MAC from before
 ok SQ of an FMAC result, an upper read of LQ's: the cycles waited
