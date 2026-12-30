@@ -2230,7 +2230,7 @@ static uint64_t load_nested_us; /* the time of the files the current file loaded
 /* Side-effect-free lexical helpers to check whether a file consists strictly of pure static
  * (defpackage ...) forms with no reader macros (#., #+, #-, #=, ##), no package-qualified tokens,
  * string-only :documentation, and no-intern :export designators (#:name, :name, or "name"). */
-static void dp_skip_ws(const char *buf, size_t n, size_t *ip)
+static int dp_skip_ws(const char *buf, size_t n, size_t *ip)
 {
 	size_t i = *ip;
 	while (i < n) {
@@ -2254,15 +2254,14 @@ static void dp_skip_ws(const char *buf, size_t n, size_t *ip)
 				} else
 					i++;
 			}
-			if (depth > 0) {
-				*ip = n;
-				return;
-			}
+			if (depth > 0)
+				return 0;
 			continue;
 		}
 		break;
 	}
 	*ip = i;
+	return 1;
 }
 
 static int dp_is_ident_char(unsigned char c)
@@ -2387,23 +2386,21 @@ static int buf_is_pure_defpackage_file(const char *buf, size_t n)
 	size_t i = 0;
 	int count = 0;
 	for (;;) {
-		dp_skip_ws(buf, n, &i);
+		if (!dp_skip_ws(buf, n, &i))
+			return 0;
 		if (i >= n)
 			return count > 0;
 		if (buf[i] != '(')
 			return 0;
 		i++;
-		dp_skip_ws(buf, n, &i);
-		if (!dp_scan_head_defpackage(buf, n, &i))
+		if (!dp_skip_ws(buf, n, &i) || !dp_scan_head_defpackage(buf, n, &i))
 			return 0;
-		dp_skip_ws(buf, n, &i);
-		if (!dp_scan_desig(buf, n, &i, 1))
+		if (!dp_skip_ws(buf, n, &i) || !dp_scan_desig(buf, n, &i, 1))
 			return 0;
 		for (;;) {
 			size_t ks, ke;
 			int is_export = 0, is_doc = 0, nargs = 0;
-			dp_skip_ws(buf, n, &i);
-			if (i >= n)
+			if (!dp_skip_ws(buf, n, &i) || i >= n)
 				return 0;
 			if (buf[i] == ')') {
 				i++;
@@ -2412,8 +2409,7 @@ static int buf_is_pure_defpackage_file(const char *buf, size_t n)
 			if (buf[i] != '(')
 				return 0;
 			i++;
-			dp_skip_ws(buf, n, &i);
-			if (i >= n || buf[i] != ':')
+			if (!dp_skip_ws(buf, n, &i) || i >= n || buf[i] != ':')
 				return 0;
 			ks = i;
 			i++;
@@ -2431,8 +2427,7 @@ static int buf_is_pure_defpackage_file(const char *buf, size_t n)
 				 !dp_ieq(buf + ks, ke - ks, ":SHADOWING-IMPORT-FROM"))
 				return 0;
 			for (;;) {
-				dp_skip_ws(buf, n, &i);
-				if (i >= n)
+				if (!dp_skip_ws(buf, n, &i) || i >= n)
 					return 0;
 				if (buf[i] == ')') {
 					i++;
@@ -2495,6 +2490,8 @@ static int is_pure_defpackage(L x)
 			L item = CAR(a);
 			const char *iname = pkg_desig_name(item);
 			if (!iname)
+				return 0;
+			if (!strcmp(k, ":NICKNAMES") && pkg_find_raw(iname) != NULL)
 				return 0;
 			/* Require :EXPORT names to be uninterned (#:x), keywords (:x), or strings ("X")
 			 * so reading them does not intern symbols into *PACKAGE*. */
@@ -2572,6 +2569,33 @@ static void append_defpackage_struct(L x, char **buf, size_t *len, size_t *cap)
 	sb_append_str(buf, len, cap, "ENDPKG");
 }
 
+static int dp_form_names_overlap(L a, L b)
+{
+	L oa, aa, ob, ab;
+	const char *na = pkg_alias_resolve_form(a, pkg_desig_name(CAR(CDR(a))));
+	const char *nb = pkg_alias_resolve_form(b, pkg_desig_name(CAR(CDR(b))));
+	if (!strcmp(na, nb))
+		return 1;
+	for (ob = CDR(CDR(b)); CONSP(ob); ob = CDR(ob))
+		if (!strcmp(SYM_NAME(CAR(CAR(ob))), ":NICKNAMES"))
+			for (ab = CDR(CAR(ob)); CONSP(ab); ab = CDR(ab))
+				if (!strcmp(na, pkg_desig_name(CAR(ab))))
+					return 1;
+	for (oa = CDR(CDR(a)); CONSP(oa); oa = CDR(oa))
+		if (!strcmp(SYM_NAME(CAR(CAR(oa))), ":NICKNAMES"))
+			for (aa = CDR(CAR(oa)); CONSP(aa); aa = CDR(aa)) {
+				const char *nka = pkg_desig_name(CAR(aa));
+				if (!strcmp(nka, nb))
+					return 1;
+				for (ob = CDR(CDR(b)); CONSP(ob); ob = CDR(ob))
+					if (!strcmp(SYM_NAME(CAR(CAR(ob))), ":NICKNAMES"))
+						for (ab = CDR(CAR(ob)); CONSP(ab); ab = CDR(ab))
+							if (!strcmp(nka, pkg_desig_name(CAR(ab))))
+								return 1;
+			}
+	return 0;
+}
+
 void load_file(const char *path)
 {
 	L pk = intern("*PACKAGE*"), saved = SYM_VALUE(pk);
@@ -2613,9 +2637,7 @@ void load_file(const char *path)
 				break;
 			}
 			for (q = plist; CONSP(q); q = CDR(q)) {
-				const char *na = pkg_alias_resolve_form(x, pkg_desig_name(CAR(CDR(x))));
-				const char *nb = pkg_alias_resolve_form(CAR(q), pkg_desig_name(CAR(CDR(CAR(q)))));
-				if (!strcmp(na, nb)) {
+				if (dp_form_names_overlap(x, CAR(q))) {
 					pure = 0;
 					break;
 				}

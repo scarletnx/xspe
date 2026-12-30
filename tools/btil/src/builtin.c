@@ -2303,6 +2303,14 @@ DEF(p_read_from_string)
 	return call_values(list2(x, mk_int64((int64_t)used)));
 }
 
+DEF(p_read_from_string_no_note)
+{
+	const char *s = str_arg(A0, form);
+	size_t used;
+	L x = read_from_string_opts(s, strlen(s), &used, 1);
+	return call_values(list2(x, mk_int64((int64_t)used)));
+}
+
 /* ---- sequences ---------------------------------------------------------- */
 
 DEF(p_subseq)
@@ -4491,6 +4499,7 @@ void builtins_init(void)
 	defprim("PRIN1-TO-STRING", p_prin1_to_string, 1, 1);
 	defprim("PRINC-TO-STRING", p_princ_to_string, 1, 1);
 	defprim("READ-FROM-STRING", p_read_from_string, 1, 1);
+	defprim("%READ-FROM-STRING-NO-NOTE", p_read_from_string_no_note, 1, 1);
 	defprim("SUBSEQ", p_subseq, 2, 3);
 	defprim("ELT", p_elt, 2, 2);
 	defprim("VECTOR", p_vector, 0, -1);

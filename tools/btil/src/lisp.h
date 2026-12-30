@@ -612,9 +612,10 @@ typedef struct {
 	unsigned char buf[64];
 	unsigned used;
 } ctil_sha256;
-typedef struct {
+typedef struct ctil_read_pkg_state {
 	int active, any;
 	ctil_sha256 sha;
+	const struct ctil_read_pkg_state *prev;
 } ctil_read_pkg_state;
 void ctil_note_pkg_file(const char *path, const void *bytes, size_t n, const void *struct_bytes, size_t sn);
 void ctil_note_pkg_lookup(const char *pkg_name, const char *sym_name, const char *home_name, int status);

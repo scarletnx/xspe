@@ -699,6 +699,8 @@ static int read1(reader *r, L *out)
 			buf[n++] = (char)c;
 		}
 		*out = mk_str(buf, n);
+		if (r->no_pkg_note)
+			str_set_no_pkg_note(*out);
 		free(buf);
 		return 1;
 	}
