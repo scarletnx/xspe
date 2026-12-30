@@ -12,7 +12,8 @@
 ;;;; (DEFFLOAT-MODE isa name key value ...), the keys:
 ;;;;
 ;;;;   :formats      the formats the mode computes in (:f16 :f32 :f64)
-;;;;   :control      the state that selects the mode's variants: (slot (field pos width) ...)
+;;;;   :control      the state that selects the mode's variants: (slot (field pos width) ...), or a list of such
+;;;;                 (the Allegrex VFPU's prefixes, three registers)
 ;;;;   :reset        that state's value under which the kit's own code runs, where the ISA is a host
 ;;;;                 (FLOAT-MODE-WORD sets a mode's fields in it)
 ;;;;   :depends      of the registers that the guest's code changes as it runs, the bits that a block's results can depend
@@ -131,6 +132,15 @@
           unless (zerop both)
             do (error "~S in ~S: bits #x~X of ~S are both :depends and :stale-at-fault" isa mode both slot)
           collect (cons slot mask))))
+
+(defun float-mode-control-fields (isa)
+  "(slot pos width) of each field that ISA's float mode declares in :control, of one register or a list of them"
+  (let ((ctrl (float-mode-key isa :control)))
+    (loop for c in (if (and (consp ctrl) (symbolp (car ctrl))) (list ctrl) ctrl)
+          when (and (consp c) (symbolp (car c)))
+            append (loop for f in (cdr c)
+                         when (and (consp f) (integerp (second f)) (integerp (third f)))
+                           collect (list (car c) (second f) (third f))))))
 
 (defun float-mode-default-nan (isa fmt &optional name)
   "the bits of the NaN ISA's mode gives for an invalid operation in FMT, or nil where it declares none"
