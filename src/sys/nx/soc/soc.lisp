@@ -251,7 +251,9 @@
 ;; the pages (SOC-WATCH) and keeps *SOC-WATCH-GEN*; a CPU's store to a marked page changes it, and all marks go. A
 ;; device writes memory only when a register of it is written, or where SOC-ADVANCE moves a channel: *SOC-TOUCH-GEN*,
 ;; which who keeps such a thing keeps too. A mark stands for each page with the same 12 low bits of its number: a
-;; store to another such page only makes the proof be made again.
+;; store to another such page only makes the proof be made again. The first mark of a page is told to the CPUs that
+;; keep pages which they store to (SOC-WATCH-ADDED); from then on they keep it no more, so the next marks tell nobody:
+;; bit 0 of its byte is the mark, bit 1 that it had one.
 (declaim (type (simple-array (unsigned-byte 8) (4096)) *soc-watch*) (type u64 *soc-watch-gen*))
 (defparameter *soc-watch* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *soc-watch-gen* 0)
@@ -259,15 +261,15 @@
 
 (defun soc-watch-drop ()
   "a page watched may have changed: every mark goes, and what was kept with it"
-  (dotimes (i 4096) (setf (aref *soc-watch* i) 0))
+  (dotimes (i 4096) (setf (aref *soc-watch* i) (logand (aref *soc-watch* i) 2)))
   (setq *soc-watch-gen* (wrap 64 (+ *soc-watch-gen* 1)))
   (soc-halt-bump)
   nil)
 
-;; a CPU that keeps pages it may store to without asking the bus (the main cores') does not keep a marked one
+;; a CPU that keeps pages it may store to without asking the bus (the main cores') keeps none that had a mark
 (declaim (notinline soc-watch-added soc-code-written))
 (defun soc-watch-added ()
-  "hook called when a page gets its mark; overridden by CCPLEX"
+  "hook called when a page gets its first mark; overridden by CCPLEX"
   nil)
 (defun soc-code-written (pa bytes)
   "hook called when any bus master (BPMP, ADSP, APB-DMA) writes BYTES of RAM at physical PA; overridden by CCPLEX"
@@ -276,20 +278,21 @@
 
 (declaim (inline soc-watch soc-watched-p soc-watch-store))
 (defun soc-watched-p (pa)
-  "1 when the page of physical PA has a mark"
+  "1 when the page of physical PA has or had a mark: a store to it goes through the bus"
   (declare (type u64 pa))
   (if (/= (aref *soc-watch* (ldb (byte 12 12) pa)) 0) 1 0))
 (defun soc-watch (pa)
   "the page of physical PA is read by something that is kept"
   (declare (type u64 pa))
-  (when (= (soc-watched-p pa) 0)
-    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) 1)
-    (soc-watch-added))
+  (let ((was (aref *soc-watch* (ldb (byte 12 12) pa))))
+    (declare (type u8 was))
+    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) 3)
+    (when (= was 0) (soc-watch-added)))
   nil)
 (defun soc-watch-store (pa bytes)
   "a store of BYTES to memory at physical PA"
   (declare (type u64 pa) (type u32 bytes))
-  (when (/= (aref *soc-watch* (ldb (byte 12 12) pa)) 0) (soc-watch-drop))
+  (when (logbitp 0 (aref *soc-watch* (ldb (byte 12 12) pa))) (soc-watch-drop))
   (soc-code-written pa bytes)
   nil)
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
