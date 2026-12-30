@@ -249,7 +249,8 @@
        a sum of two lanes past the largest lane, as the sum cut to the lane below either;
        a lane that is 0, as one that is not above it;
        a rotate of fewer bits than the lane, as its two shifts cut to its width;
-       a saturation flag (SATS-P, SATU-P), as 1 where the number is past either bound"
+       a saturation flag (SATS-P, SATU-P), as 1 where the number is past either bound;
+       a 64-bit arithmetic right shift, as the logical one with the sign taken back by an xor and a subtraction"
     (let ((out nil) (inner (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr)) (= (length (third expr)) 3) (third expr)))
           (test (and (consp expr) (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)) (= (length (second expr)) 3) (second expr))))
       (when (and (consp expr) (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (< (second expr) w)
@@ -257,6 +258,15 @@
         (destructuring-bind (k x n) (cdr expr)
           (let ((x (list 'wrap k x)) (m (if (integerp n) (mod n k) (list 'logand n (1- k)))))
             (push `(wrap ,k (logior (wrap ,k (ash ,x ,m)) (ash ,x (- (- ,k ,m))))) out))))
+      ;; a 64-bit lane's arithmetic right shift from the logical one, for a host without the former
+      (when (and inner (eq (car expr) 'wrap) (= w 64) (eq (car inner) 'ash) (consp (second inner))
+                 (eq (car (second inner)) 'sext) (eql (second (second inner)) w))
+        (let ((x (third (second inner))) (by (third inner)))
+          ;; (a count of w fills the lane with the sign, as w - 1 does: the logical shift takes that one)
+          (when (or (and (integerp by) (< (- w) by 0)) (and (consp by) (eq (car by) '-) (null (cddr by))))
+            (let* ((n (if (integerp by) (- by) (let ((c (second by))) `(if (> ,c ,(1- w)) ,(1- w) ,c))))
+                   (shifted `(wrap ,w (ash ,x (- ,n)))) (m `(wrap ,w (ash ,(ash 1 (1- w)) (- ,n)))))
+              (push `(wrap ,w (- (logxor ,shifted ,m) ,m)) out)))))
       (when (and (consp expr) (member (car expr) '(sats-p satu-p)) (= (length expr) 3) (integerp (second expr)))
         (let* ((k (second expr)) (x (third expr)) (signed (eq (car expr) 'sats-p))
                (lo (if signed (- (ash 1 (1- k))) 0)) (hi (1- (ash 1 (if signed (1- k) k)))))
