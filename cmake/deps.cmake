@@ -413,19 +413,10 @@ if(XSPE_REGEN)
     AddJsonPackage(NAME pspsdk DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
     set(XSPE_PSPSDK_DIR "${pspsdk_SOURCE_DIR}" CACHE INTERNAL "pspsdk's sources")
     string(JSON XSPE_PSPSDK_VERSION GET "${xspe_cpm_json}" pspsdk version)
-    # the 680x0 encodings (src/isa/m68k/gen, tools/isagen/m68k.lisp): the same binutils
+    # the encodings of the 680x0, Alpha, IA-64, ARC and NDS32 (tools/isagen, each one's in sources.cmake): the same binutils
     set(XSPE_BINUTILS_DIR "${binutils_SOURCE_DIR}" CACHE INTERNAL "binutils' sources")
-    set(XSPE_M68K_OPC "${binutils_SOURCE_DIR}/opcodes/m68k-opc.c" CACHE INTERNAL "binutils' 680x0 opcode table")
     # the PDP-11 encodings (src/isa/pdp11/gen, tools/isagen/pdp11.lisp): the same binutils
     set(XSPE_PDP11_OPC "${binutils_SOURCE_DIR}/opcodes/pdp11-opc.c" CACHE INTERNAL "binutils' PDP-11 opcode table")
-    # the Alpha encodings (src/isa/alpha/gen, tools/isagen/alpha.lisp): the same binutils
-    set(XSPE_ALPHA_OPC "${binutils_SOURCE_DIR}/opcodes/alpha-opc.c" CACHE INTERNAL "binutils' Alpha opcode table")
-    # the IA-64 encodings (src/isa/ia64/gen, tools/isagen/ia64.lisp): the same binutils, its instruction tables
-    # (opcodes/ia64-opc-*.c) and its operand table (bfd/cpu-ia64-opc.c)
-    # the ARC encodings (src/isa/arc/gen, tools/isagen/arc.lisp): the same binutils, opcodes/arc-tbl.h
-    # the NDS32 encodings (src/isa/nds32/gen, tools/isagen/nds32.lisp): the same binutils, opcodes/nds32-*.[ch]
-    set(XSPE_IA64_OPC "${binutils_SOURCE_DIR}/opcodes/ia64-opc-a.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-i.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-m.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-b.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-f.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-x.c"
-        CACHE INTERNAL "binutils' IA-64 instruction tables")
     # the Nios II encodings (src/isa/nios2/gen, tools/isagen/nios2.lisp): GNU binutils 2.43.1 (GPL-3.0-or-later,
     # the final release carrying opcodes/nios2-opc.c and include/opcode/nios2*.h before removal in 2.44)
     foreach(pair "opc:nios2-opc.c" "h:nios2.h" "r1:nios2r1.h" "r2:nios2r2.h")
