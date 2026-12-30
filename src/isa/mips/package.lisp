@@ -57,7 +57,7 @@
     ;; the Allegrex's (the PSP's: allegrex.lisp, vfpu.lisp): its step and run, its interrupt enable, the VFPU's
     ;; registers
     #:allegrex-step #:allegrex-run #:allegrex-execute #:mips-ic #:mips-fcch #:mips-slotk #:mips-slota #:mips-vfr
-    #:mips-vfc #:mips-dr
+    #:mips-vfc #:mips-pfxs #:mips-pfxt #:mips-pfxd #:mips-dr
     ;; Octeon (octeon.lisp): step/run/execute and multiplier/product registers
     #:octeon-step #:octeon-run #:octeon-execute
     #:mips-mpl0 #:mips-mpl1 #:mips-mpl2 #:mips-p0 #:mips-p1 #:mips-p2

@@ -22,7 +22,7 @@
   (flet ((s (k) (aref (mips-vfr cpu) k))
          (sets (k v) (setf (aref (mips-vfr cpu) k) v))
          (setr (n v) (setf (aref (mips-gpr cpu) n) (ldb (byte 32 0) v))))
-    (vf-want "reset: the S prefix none" (aref (mips-vfc cpu) 0) #xE4)
+    (vf-want "reset: the S prefix none" (mips-pfxs cpu) #xE4)
     ;; ---- lanes: column C000 is S000 S001 S002 S003 (singles 0 32 64 96); row R100 (bit 5) singles 4 5 6 7
     (mips-store 32 #x08900000 #x3F800000) (mips-store 32 #x08900004 #x40000000)
     (mips-store 32 #x08900008 #x40400000) (mips-store 32 #x0890000C #x40800000)
@@ -40,7 +40,7 @@
     (vf-want "vadd.q prefixed lane 0: -4 + 1 = -3" (s 8) #xC0400000)
     (vf-want "vadd.q prefixed lane 1: 3 + 1/2" (s 40) #x40600000)
     (vf-want "vadd.q prefixed lane 3: 1 + 4" (s 104) #x40A00000)
-    (vf-want "the prefixes gone after it" (aref (mips-vfc cpu) 0) #xE4)
+    (vf-want "the prefixes gone after it" (mips-pfxs cpu) #xE4)
     ;; ---- the D prefix: lane 1 masked, lane 0 saturated to [0, 1]
     (vf-run cpu 'vpfxd :vpfx (logior 1 #x200))
     (sets 9 #x12345678) (sets 41 #x12345678)
@@ -120,7 +120,7 @@
     (vf-run cpu 'vpfxd :vpfx 1)
     (vf-run cpu 'vmidt.q :vd 12)
     (vf-want "vmidt.q, D [0:1]: element (0, 0) 1" (s 12) #x3F800000)
-    (vf-want "vmidt.q, D [0:1]: the prefix eaten" (aref (mips-vfc cpu) 2) 0)
+    (vf-want "vmidt.q, D [0:1]: the prefix eaten" (mips-pfxd cpu) 0)
     ;; ---- half floats, packed integers, colours (results in matrices 6 and 7)
     (sets 40 #x3C004000)                                        ; the halves 2.0 (low) and 1.0 (high)
     (vf-run cpu 'vh2f.s :vd 24 :vs 40)                          ; a pair: C600 = singles 24 56

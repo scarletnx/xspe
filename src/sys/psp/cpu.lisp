@@ -128,6 +128,9 @@
                           (aref *ctx-fpr* (+ (* i 32) k)) (aref (mips-fpr c) k)))
     (dotimes (k 128) (setf (aref *ctx-vfr* (+ (* i 128) k)) (aref (mips-vfr c) k)))
     (dotimes (k 16) (setf (aref *ctx-vfc* (+ (* i 16) k)) (aref (mips-vfc c) k)))
+    ;; the prefixes (control registers 0 to 2) are registers of their own, kept in those words
+    (setf (aref *ctx-vfc* (* i 16)) (mips-pfxs c) (aref *ctx-vfc* (+ (* i 16) 1)) (mips-pfxt c)
+          (aref *ctx-vfc* (+ (* i 16) 2)) (mips-pfxd c))
     (setf (aref *ctx-misc* (* i 8)) (mips-hi c) (aref *ctx-misc* (+ (* i 8) 1)) (mips-lo c)
           (aref *ctx-misc* (+ (* i 8) 2)) (mips-pc c) (aref *ctx-misc* (+ (* i 8) 3)) (mips-npc c)
           (aref *ctx-misc* (+ (* i 8) 4)) (mips-fcr31 c) (aref *ctx-misc* (+ (* i 8) 5)) (mips-llbit c)
@@ -142,6 +145,8 @@
                           (aref (mips-fpr c) k) (aref *ctx-fpr* (+ (* i 32) k))))
     (dotimes (k 128) (setf (aref (mips-vfr c) k) (aref *ctx-vfr* (+ (* i 128) k))))
     (dotimes (k 16) (setf (aref (mips-vfc c) k) (aref *ctx-vfc* (+ (* i 16) k))))
+    (setf (mips-pfxs c) (aref *ctx-vfc* (* i 16)) (mips-pfxt c) (aref *ctx-vfc* (+ (* i 16) 1))
+          (mips-pfxd c) (aref *ctx-vfc* (+ (* i 16) 2)))
     (setf (mips-hi c) (aref *ctx-misc* (* i 8)) (mips-lo c) (aref *ctx-misc* (+ (* i 8) 1))
           (mips-pc c) (wrap 32 (aref *ctx-misc* (+ (* i 8) 2))) (mips-npc c) (wrap 32 (aref *ctx-misc* (+ (* i 8) 3)))
           (mips-fcr31 c) (wrap 32 (aref *ctx-misc* (+ (* i 8) 4))) (mips-llbit c) (wrap 8 (aref *ctx-misc* (+ (* i 8) 5)))

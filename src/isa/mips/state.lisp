@@ -203,6 +203,10 @@
    :type (simple-array (unsigned-byte 32) (128)))
   (vfc (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16)))
+  ;; its control registers 0 to 2, the S, T and D prefixes (vfc's first three words are unused), at none
+  (pfxs #xE4 :type (unsigned-byte 32))
+  (pfxt #xE4 :type (unsigned-byte 32))
+  (pfxd 0 :type (unsigned-byte 32))
   ;; the Allegrex's debug registers (DR0=DRCNTL, DR1=DEPC, DR2-3=DDATA0-1, DR4=IBC, DR5=DBC,
   ;; DR8-9=IBA/IBAM, DR12-15=DBA/DBAM/DBD/DBDM; MFDR, MTDR, DBREAK, DRET)
   (dr (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -273,6 +277,9 @@
   (cop2c :count 32 :width 32)
   (vf :count 128 :width 32)
   (vacc :count 4 :width 32)
+  (vfr :count 128 :width 32)
+  (vfc :count 16 :width 32)
+  (pfxs :width 32) (pfxt :width 32) (pfxd :width 32)
   (rspvr :count 32 :width 128)
   (rspacch :width 128) (rspaccm :width 128) (rspaccl :width 128)
   (rspvco :width 16 :role :vector) (rspvcc :width 16 :role :vector) (rspvce :width 8 :role :vector)
