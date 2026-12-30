@@ -266,9 +266,10 @@
   (when (= *np* 2) (con 0 0) (str 0 v 1)))
 
 (defun point-c (bank)
+  "C at BANK's registers. Where C does not reach them nothing uses it, and its constant may take T0, a system call's result"
   (declare (type u32 bank))
   (setq *bank* bank)
-  (op-put (op lif c) (+ *state* (* 4096 bank) *bias*)))
+  (when (= *far* 0) (op-put (op lif c) (+ *state* (* 4096 bank) *bias*))))
 
 (defun go-to (place)
   "to PLACE of the code"

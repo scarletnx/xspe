@@ -28,3 +28,8 @@
 (defmach-linux "ppc32" (1 3 4 5 286 6 19 10 292 45 20 246)
   :mops "ppc32" :machine 20 :page 65536
   :trap (#x44 0 0 2 #x7C #x80 0 #x26 #x54 #x84 #x27 #xFE) :args (x0 x1 x2 x3 x4) :results (x1 x2 x7) :err :flag)
+
+;; [SH-ABI]: EM_SH 42, EF_SH4 9. trapa #0x13: r3 the number, r4 to r7; r0 the result, -errno
+(defmach-linux "sh4" (1 3 4 5 295 6 19 10 301 45 20 265)
+  :mops "sh4" :machine 42 :flags 9 :page 65536
+  :trap (#x13 #xC3) :args (x0 x1 x2 x3 x4) :results (t0 t0 x5) :err :negative)

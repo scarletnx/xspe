@@ -187,10 +187,11 @@
          (let ((diff (logand mask (- y x))) (o (logxor y x)))
            (flet ((simple (v) (or (< v #x20000) (> v (- mask #x20000)))))
              ;; one sample does not tell a sum from an OR or a constant from a sum: each is tried
-             (append (and (< d 3)
+             ;; A is shifted left too: its constants are made of pieces where no instruction has a long one
+             (append (and (< d 4)
                           (loop for k from 1 below w
                                 when (= y (logand mask (ash x k))) collect (list (list 'shl dn k))
-                                when (= y (ash x (- k))) collect (list (list 'shr dn k))))
+                                when (and (< d 3) (= y (ash x (- k)))) collect (list (list 'shr dn k))))
                      (and (simple y) (list (cons (list 'li dn) y)))
                      (and (simple diff) (list (cons (list 'addi dn) diff)))
                      (and (simple o) (= y (logior x o)) (list (cons (list 'ori dn) o)))
@@ -232,6 +233,7 @@
         (mop-put-code m bytes)
         ;; A and C elsewhere each time: a constant that is an address by chance is none
         (setf (nth 3 before) (+ (mopm-areg m) (* 16 (mop-random 4))) (nth 4 before) (+ (mopm-creg m) (* 16 (mop-random 4))))
+        (when (equal (subseq key 0 (min 2 (length key))) '(shl a)) (setf (nth 3 before) (mop-random (mopm-word m))))
         (when (eq (first key) 'jr)
           (setf (nth (position (second key) (mopm-names m)) before) (+ #x7000 (* 16 (mop-random 7)))))
         (mop-fill m)
@@ -444,7 +446,7 @@
           (incf n (mop-search-insn m isa i tails)))))
     ;; the other registers are only loaded and stored: by the instructions that do it with T0
     (when (nthcdr (mopm-main m) all)
-      (setf (mopm-numbers m) (cons (nth 4 all) (nthcdr (mopm-main m) all)))
+      (setf (mopm-numbers m) (list* (nth 3 all) (nth 4 all) (nthcdr (mopm-main m) all)))
       (dolist (key '((ld t0 c) (st t0 c)))
         (let ((x (cdr (assoc key *mop-found* :test #'equal))))
           (when x
