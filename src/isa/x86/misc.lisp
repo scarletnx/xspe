@@ -398,3 +398,29 @@
   (:asm "LOCK") (:page "LOCK") (:opsize 32)
   ;; bus-lock prefix (consumed by guest.lisp's prefix loop; no architectural register/flag effect)
   nil)
+
+;;; ---- User-mode timed wait instructions (MONITORX, MWAITX, TPAUSE) ------------------------
+
+(defx86 monitorx "0F 01 FA"
+  ((addr :fixed gpr 64 :r :fixed 0)
+   (ext :fixed gpr 32 :r :fixed 1)
+   (hints :fixed gpr 32 :r :fixed 2))
+  (:asm "MONITORX") (:page "MONITORX") (:opsize 32) (:cpuid :mwaitx)
+  ;; arm the write-back address monitor range in RAX with extensions in ECX and hints in EDX ([APM] Vol. 3)
+  nil)
+
+(defx86 mwaitx "0F 01 FB"
+  ((hints :fixed gpr 32 :r :fixed 0)
+   (timeout :fixed gpr 32 :r :fixed 3)
+   (ext :fixed gpr 32 :r :fixed 1))
+  (:asm "MWAITX") (:page "MWAITX") (:opsize 32) (:cpuid :mwaitx)
+  ;; low-power monitored wait with optional TSC timeout in EBX ([APM] Vol. 3)
+  nil)
+
+(defx86 tpause "66 0F AE /6"
+  ((ctrl :rm gpr 32 :r)
+   (hi :fixed gpr 32 :r :fixed 2)
+   (lo :fixed gpr 32 :r :fixed 0))
+  (:asm "TPAUSE r32") (:page "TPAUSE") (:opsize 32) (:cpuid :waitpkg)
+  ;; timed pause until TSC reaches EDX:EAX ([SDM] Vol. 2B, TPAUSE)
+  (setq cf 0 zf 0 pf 0 af 0 sf 0 of 0))
