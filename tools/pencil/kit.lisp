@@ -347,22 +347,34 @@ runs when called, not as the file loads."
 (defun w-cut (s n)
   (if (> (length s) n) (concatenate 'string (subseq s 0 (- n 2)) "..") s))
 
+(defun w-some (names)
+  "NAMES for a box's hover text: a folder of hundreds of files would fill the picture's size with their names"
+  (if (> (length names) 12)
+      (append (subseq names 0 12) (list (format nil "and ~D more" (- (length names) 12))))
+      names))
+
 (defun w-url (path &optional line)
   (format nil "https://github.com/scarletnx/xspe/blob/~A/~A~@[#L~D~]" *w-commit* path line))
 
+;;; 13 and left to right are the picture's own (the <svg> element): said once, a text box of the usual size says neither
 (defun w-font (class)
-  (cond ((equal class "h") "font-size=\"19\" font-weight=\"700\"")
-        ((equal class "c") "font-size=\"14\" font-weight=\"700\"")
-        ((equal class "s") "font-size=\"11\"")
-        (t "font-size=\"13\"")))
+  (cond ((equal class "h") " font-size=\"19\" font-weight=\"700\"")
+        ((equal class "c") " font-size=\"14\" font-weight=\"700\"")
+        ((equal class "s") " font-size=\"11\"")
+        (t "")))
 
-(defun w-text (x y s &optional (class "t") (anchor "start"))
-  (format t "<text x=\"~D\" y=\"~D\" ~A text-anchor=\"~A\">~A</text>~%" x y (w-font class) anchor (w-esc s)))
+(defun w-text (x y s &optional (class "t"))
+  (format t "<text x=\"~D\" y=\"~D\"~A>~A</text>~%" x y (w-font class) (w-esc s)))
+
+(defun w-edges (edges)
+  "the lines of one box, their looks said once for all of them"
+  (when edges
+    (format t "<g fill=\"none\" stroke=\"#000\" opacity=\".3\">~%~{~A~%~}</g>~%" edges)))
 
 (defun w-box (x y w h class label sub title url &optional (edges nil))
   "one node, its lines to others inside its group, so that pointing at it shows them"
   (format t "<g>~%")
-  (dolist (e edges) (format t "~A~%" e))
+  (w-edges edges)
   (when url (format t "<a href=\"~A\">~%" (w-esc url)))
   (format t "<rect x=\"~D\" y=\"~D\" width=\"~D\" height=\"~D\" fill=\"none\" stroke=\"#000\"/>~%" x y w h)
   (format t "<title>~A</title>~%" (w-esc title))
@@ -373,7 +385,7 @@ runs when called, not as the file loads."
 
 (defun w-curve (x1 y1 x2 y2 class count)
   (let ((mid (floor (+ x1 x2) 2)))
-    (format nil "<path fill=\"none\" stroke=\"#000\" opacity=\".3\"~A d=\"M~D ~D C~D ~D ~D ~D ~D ~D\" stroke-width=\"~,1F\"/>"
+    (format nil "<path~A d=\"M~D ~D C~D ~D ~D ~D ~D ~D\" stroke-width=\"~,1F\"/>"
             (if (equal class "dec") " stroke-dasharray=\"5 4\"" "") x1 y1 mid y1 mid y2 x2 y2 (min 4.0 (+ 0.8 (/ count 12.0))))))
 
 ;;; a kit that declares none of one of these has not loaded its file either
@@ -539,7 +551,7 @@ runs when called, not as the file loads."
              (load-h (+ 40 (* 17 (max 1 (length loaded)))))
              (total (+ load-y load-h 100)))
         (format t "<?xml version=\"1.0\" encoding=\"UTF-8\"?>~%")
-        (format t "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1280 ~D\" width=\"1280\" height=\"~D\" font-family=\"system-ui,sans-serif\">~%" total total)
+        (format t "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1280 ~D\" width=\"1280\" height=\"~D\" font-family=\"system-ui,sans-serif\" font-size=\"13\">~%" total total)
         (format t "<rect fill=\"#fff\" x=\"0\" y=\"0\" width=\"1280\" height=\"~D\"/>~%" total)
         (w-text 10 26 (format nil "Pencil: ~A, mode ~A" *w-title* *w-mode*) "h")
         (w-text 10 52 (format nil "Commit ~A. ~D Lisp files in this kit. Loaded is not the same as used in a game." *w-commit* n))
@@ -555,7 +567,7 @@ runs when called, not as the file loads."
                                for p = (gethash g row)
                                when p collect (w-curve 280 (+ y 15) (nth (first p) xs) (+ (second p) 15) kind count))))
               (format t "<g>~%")
-              (dolist (e edges) (format t "~A~%" e))
+              (w-edges edges)
               (when url (format t "<a href=\"~A\">~%" (w-esc url)))
               (format t "<rect x=\"10\" y=\"~D\" width=\"270\" height=\"~D\" fill=\"none\" stroke=\"#000\"/>~%<title>~A</title>~%" y h (w-esc title))
               (w-text 18 (+ y 14) (w-cut label 40))
@@ -581,7 +593,7 @@ runs when called, not as the file loads."
                      (w-cut name 34)
                      (format nil "~:[~D files, ~;~*~]called by ~D, calls ~D~:[~; (lines not drawn)~]" file (length ks) (length in) (length to) (w-common-p g))
                      (format nil "~A~%~:[files: ~{~A~^, ~}~%~;~*~]called by: ~{~A~^, ~}~%calls: ~{~A~^, ~}" g file
-                             (mapcar (lambda (k) (car (last (w-split (aref paths k))))) ks)
+                             (w-some (mapcar (lambda (k) (car (last (w-split (aref paths k))))) ks))
                              (sort in #'string<) (sort to #'string<))
                      (if file (w-url g) (format nil "https://github.com/scarletnx/xspe/tree/~A/~A" *w-commit* g))
                      (gethash g out)))))
@@ -591,7 +603,7 @@ runs when called, not as the file loads."
         (loop for k in dead
               for i from 0
               do (let ((x (+ 20 (* 420 (mod i per)))) (y (+ dead-y 40 (* 17 (floor i per)))) (line (gethash k *w-first*)))
-                   (format t "<a href=\"~A\">~%<text x=\"~D\" y=\"~D\" font-size=\"13\">~A<title>~A line ~D</title></text>~%</a>~%"
+                   (format t "<a href=\"~A\">~%<text x=\"~D\" y=\"~D\">~A<title>~A line ~D</title></text>~%</a>~%"
                            (w-esc (w-url (aref paths k) line)) x y
                            (w-esc (w-cut (format nil "~A :~D~:[~; *~]" (subseq (aref paths k) 4) line (gethash k *w-self*)) 60)) (aref paths k) line)))
         (when (null dead) (w-text 20 (+ dead-y 40) "none"))
@@ -600,7 +612,7 @@ runs when called, not as the file loads."
         (loop for x in loaded
               for i from 0
               do (destructuring-bind (k name registrar line) x
-                   (format t "<a href=\"~A\">~%<text x=\"20\" y=\"~D\" font-size=\"13\">~A</text>~%</a>~%"
+                   (format t "<a href=\"~A\">~%<text x=\"20\" y=\"~D\">~A</text>~%</a>~%"
                            (w-esc (w-url (aref paths k) line)) (+ load-y 40 (* 17 i))
                            (w-esc (format nil "~A :~D  ~(~A~) ~:[is run~;registered by ~:*~(~A~)~]"
                                           (subseq (aref paths k) 4) line name registrar)))))
