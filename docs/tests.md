@@ -72,6 +72,9 @@ tools/ci/run-tests.py --build build --accept -R '^isel_'  # write their goldens,
 ```
 
 * A selection is required: there is no form that runs the whole suite.
+* It brings the tree's configuration up to date first (with Ninja only when it is stale), so a test added since the
+  last configure is among the selected. `--dry-run` and `--no-build` configure nothing and say that the tests are
+  those of the last configure.
 * It builds only the targets the selected tests read (the map of [The tests a change
   reaches](#the-tests-a-change-reaches)); a test whose read it cannot place builds the whole tree, and says so.
 * It refuses a tree whose ctil run cache or plan-search cache is the tree's own: a test that runs ctil again on

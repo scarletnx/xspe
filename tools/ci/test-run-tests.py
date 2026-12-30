@@ -288,8 +288,37 @@ def main():
              "run-tests: --accept cannot write t_pass's golden: its test does not pass the golden args "
              "(see tests/golden.cmake)", '2 of 2 passed', absent=("cannot write t_golden's",))
 
+        # a test added since the tree was configured: --dry-run and --no-build leave the configuration as it is and say
+        # so; else it is among the selected by its name, by a regex that an old test matches too, and by its label
+        def add_test(name):
+            path = os.path.join(repo, 'CMakeLists.txt')
+            with open(path) as f:
+                text = f.read()
+            write(repo, 'CMakeLists.txt', text + 'add_test(NAME %s COMMAND ${CMAKE_COMMAND} -E echo new-ran)\n'
+                  'set_tests_properties(%s PROPERTIES LABELS golden)\n' % (name, name))
+
+        add_test('t_pass_new')
+        rc, out = tool(build, '--dry-run', '-R', '^t_pass')
+        case('--dry-run configures nothing', rc, out, 0, '1 test(s): t_pass', 'those of the last configure',
+             absent=('t_pass_new', '$ '))
+        rc, out = tool(build, '--no-build', '-R', '^t_pass')
+        case('--no-build configures nothing', rc, out, 0, '1 of 1 passed', 'those of the last configure',
+             absent=('t_pass_new', '--build'))
+        rc, out = tool(build, '-R', '^t_pass')
+        case('a new test, by a regex that an old one matches', rc, out, 0, '2 test(s): t_pass t_pass_new', '2 of 2 passed')
+        add_test('t_label_new')
+        rc, out = tool(build, '-L', 'golden')
+        case('a new test, by its label', rc, out, 0, 't_label_new', '3 of 3 passed')
+        add_test('t_name_new')
+        rc, out = tool(build, 't_name_new')
+        case('a new test, by its name', rc, out, 0, '1 of 1 passed')
+        rc, out = tool(build, '-R', '^t_pass$')
+        case('nothing new, no configure', rc, out, 0, '1 of 1 passed', absent=('Configuring done',))
+        sh('git', '-C', repo, 'checkout', '-q', '--', 'CMakeLists.txt')
+
         # a commit range: the tests it reaches, and only them
         sh('git', '-C', repo, 'checkout', '-q', '--', 'golden')
+        configure(repo, build)
         write(repo, 'a.txt', 'a2\n')
         sh('git', '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'two')
         rc, out = tool(build, '--dry-run', 'HEAD~1..HEAD')

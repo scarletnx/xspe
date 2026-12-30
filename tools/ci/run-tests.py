@@ -15,15 +15,16 @@
   --accept        write the selected tests' goldens (-DXSPE_ACCEPT=ON), then configure back to OFF and run them
                   again as the check; the goldens that changed are listed, and each selected test whose command does
                   not pass the golden args (-DACCEPT=ON, tests/CMakeLists.txt's xspe_golden_args) is named
-  --no-build      run without building first
-  --dry-run       say what would be built and run, and stop
+  --no-build      run without building first, the tests of the last configure
+  --dry-run       say what would be built and run, of the tests of the last configure, and stop
   --local-cache   allow a tree whose ctil run cache or plan-search cache is its own (docs/tests.md, "Running tests")
   --wrap CMD      run each build and ctest under CMD
 
-A selection is required: there is no form that runs the whole suite. Each step prints the command it runs. Only the
+A selection is required: there is no form that runs the whole suite. Each step prints the command it runs. The tests
+are those of the source tree as it is: a configuration older than its CMake files is made again first. Only the
 targets the selected tests read are built (affected-tests.py's map of what each test reads, and each target a test
-names with a label build:<target>; the whole build when a test reads a file it cannot place). Python 3, on Linux, the BSDs, macOS and Windows: it calls cmake, ctest, ninja
-and git and no shell. Exit 0 when each selected test passed, 1 when one did not, 2 when refused.
+names with a label build:<target>; the whole build when a test reads a file it cannot place). Python 3, on Linux, the
+BSDs, macOS and Windows: it calls cmake, ctest, ninja and git and no shell. Exit 0 when each selected test passed, 1 when one did not, 2 when refused.
 
 A fixture whose setup did not pass is said once, as the cause: "fixture X failed (its setup S did not pass): N
 test(s) not run because of it: ...". Each of those tests counts as one that did not pass, never as a pass; the count
@@ -376,6 +377,17 @@ def configure(tree, accept, wrap):
     call([tree.cmake, '-S', tree.src, '-B', tree.build, '-DXSPE_ACCEPT=' + ('ON' if accept else 'OFF')], wrap)
 
 
+def fresh(tree, wrap):
+    """the tree configured again when a CMake file it was configured from is newer: ctest lists the tests of the last
+    configure, so one that is new to the tree would be left out of the selection without a word. Ninja knows whether it
+    is (build.ninja is a target of its own); for another generator CMake runs each time. -> the tree as it is then"""
+    if 'Ninja' in tree.generator:
+        call([tree.cmake, '--build', tree.build, '--target', 'build.ninja'], wrap)
+    else:
+        call([tree.cmake, '-S', tree.src, '-B', tree.build], wrap)
+    return Tree(tree.build)
+
+
 def changed(tree):
     """the source tree's files changed or new, as git sees them (an accept run writes goldens there)"""
     r = call(['git', '-C', tree.src, 'status', '--porcelain', '--untracked-files=all'], capture=True, check=False)
@@ -413,6 +425,11 @@ def main(argv):
         if len(given) != 1:
             raise Refused('give one selection: a commit range, -R REGEX, -L LABEL or test names (got %d). '
                           'There is no form that runs every test' % len(given))
+        jobs = jobs_given(a)
+        if a.dry_run or a.no_build:
+            say('%s: the tests are those of the last configure' % ('--dry-run' if a.dry_run else '--no-build'))
+        else:
+            tree = fresh(tree, wrap)
         targets = None
         if a.regex:
             names = tree.listed('-R', a.regex)
@@ -434,7 +451,7 @@ def main(argv):
             targets = targets_for(tree, names)
         say('%d test(s): %s' % (len(names), ' '.join(names[:40]) + (' ...' if len(names) > 40 else '')))
         say('targets: %s' % (' '.join(targets) if targets else 'none'))
-        say('jobs: %s' % jobs_given(a))
+        say('jobs: %s' % jobs)
         if a.dry_run:
             return 0
         if targets and not a.no_build:
