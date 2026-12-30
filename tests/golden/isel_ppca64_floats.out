@@ -1,30 +1,30 @@
-fadd: proved
-fsub: proved
-fmul: proved
-fdiv: proved
-fsqrt: proved
-fmadd: proved
-fmsub: proved
-fnmadd: proved
-fnmsub: proved
-frsp: proved
-fadds: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign
-fsubs: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign
-fmuls: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign
-fdivs: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign
+fadd: proved given a directed result from the result to nearest and its residual's sign
+fsub: proved given a directed result from the result to nearest and its residual's sign
+fmul: proved given a directed result from the result to nearest and its residual's sign
+fdiv: proved given a directed result from the result to nearest and its residual's sign
+fsqrt: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fmadd: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fmsub: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fnmadd: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fnmsub: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+frsp: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fadds: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fsubs: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fmuls: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fdivs: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
 fsqrts: none, no covering: the host's tiles cover none of its cases
-fmadds: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
-fmsubs: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
-fnmadds: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
-fnmsubs: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fmadds: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fmsubs: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fnmadds: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fnmsubs: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
 the PPU's scalar floats: 18 of 19 with a proved A64 plan
-vaddfp: proved
-vsubfp: proved
-vmaddfp: proved
-vnmsubfp: proved
+vaddfp: proved, partial: no covering of one of its cases: a write to (:TRAP)
+vsubfp: proved, partial: no covering of one of its cases: a write to (:TRAP)
+vmaddfp: proved, partial: no covering of one of its cases: a write to (:TRAP)
+vnmsubfp: proved, partial: no covering of one of its cases: a write to (:TRAP)
 vmaxfp: proved
 vminfp: proved
-vrefp: proved
+vrefp: proved, partial: no covering of one of its cases: a write to (:TRAP)
 vcfsx: proved
 vcfux: proved
 the PPU's VMX floats: 9 of 9 with a proved A64 plan
