@@ -88,6 +88,11 @@ function normalizeGroup(kind, group, isLoose, isReg) {
   return 'shared';
 }
 
+function countKitFiles(files) {
+  if (typeof files === 'number' && Number.isFinite(files) && files > 0) return Math.floor(files);
+  return Array.isArray(files) ? files.length : 0;
+}
+
 function normalizeKitGraph(raw) {
   const looseSet = new Set(raw.loose || []);
   const regSet = new Set(raw.registered || []);
@@ -123,7 +128,8 @@ function normalizeKitGraph(raw) {
     title: raw.title || raw.name || raw.kit || 'ps3',
     mode: raw.mode || 'hle',
     commit: raw.commit || state.commit,
-    files: raw.files || [],
+    files: raw.files ?? 0,
+    fileCount: countKitFiles(raw.files),
     nodes,
     edges,
     loose: [...looseSet],
@@ -270,7 +276,7 @@ async function loadDataset() {
   const dot = $('#repo-pill .status-dot');
   if (dot) dot.classList.toggle('sample', isSample);
   $('#badge-machines').textContent = String(countAllMachines());
-  $('#badge-presenters').textContent = String(state.presenters.length);
+  $('#badge-presenters').textContent = state.presenters.length ? String(state.presenters.length) : '—';
 
   populateConsoleSelect();
   populateMachineFilters();
@@ -494,7 +500,7 @@ function renderGraph(autoFit = false) {
   const { nodes, edges } = getFilteredGraph();
   const layout = computeLayout(nodes);
   state.layout = { nodes: layout.positions, edges, width: layout.width, height: layout.height };
-  const fileCount = state.graph.files?.length ? ` · ${state.graph.files.length} files` : '';
+  const fileCount = state.graph.fileCount ? ` · ${state.graph.fileCount} files` : '';
   $('#graph-metrics').textContent = `${nodes.length}/${state.graph.nodes.length} boxes · ${edges.length} wires · ${state.graph.loose.length} loose${fileCount} · mode=${state.mode}`;
 
   const colG = $('#layer-columns');
@@ -561,6 +567,7 @@ function renderGraph(autoFit = false) {
 function highlightTrace(startId) {
   const nodeEls = $$('#layer-nodes .node-group');
   const wireEls = $$('#layer-edges .wire');
+  const edgeG = $('#layer-edges');
   if (!startId) {
     nodeEls.forEach((n) => n.classList.remove('dimmed'));
     wireEls.forEach((w) => w.classList.remove('dimmed', 'highlighted'));
@@ -569,24 +576,18 @@ function highlightTrace(startId) {
   const edges = state.layout.edges || [];
   const keepN = new Set([startId]);
   const keepE = new Set();
-  for (const dir of ['down', 'up']) {
-    const q = [startId];
-    while (q.length) {
-      const cur = q.shift();
-      for (const e of edges) {
-        const hit = dir === 'down' ? e.from === cur : e.to === cur;
-        if (!hit) continue;
-        keepE.add(`${e.from}->${e.to}`);
-        const nxt = dir === 'down' ? e.to : e.from;
-        if (!keepN.has(nxt)) { keepN.add(nxt); q.push(nxt); }
-      }
-    }
+  for (const e of edges) {
+    if (e.from !== startId && e.to !== startId) continue;
+    keepE.add(`${e.from}->${e.to}`);
+    keepN.add(e.from);
+    keepN.add(e.to);
   }
   nodeEls.forEach((n) => n.classList.toggle('dimmed', !keepN.has(n.dataset.id)));
   wireEls.forEach((w) => {
     const hit = keepE.has(`${w.dataset.from}->${w.dataset.to}`);
     w.classList.toggle('highlighted', hit);
     w.classList.toggle('dimmed', !hit);
+    if (hit && edgeG) edgeG.appendChild(w);
   });
 }
 
@@ -907,6 +908,12 @@ function renderMachines() {
 function renderPresenters() {
   const grid = $('#presenters-grid');
   grid.innerHTML = '';
+  if (!state.presenters.length) {
+    const card = el('div', { class: 'presenter-card' });
+    card.innerHTML = '<div class="muted">Not known yet: this data bundle has no presenter summary.</div>';
+    grid.appendChild(card);
+    return;
+  }
   for (const p of state.presenters) {
     const shared = p.sharedCoreGfx || 0;
     const spec = p.presentSpecific || 0;
@@ -1012,6 +1019,18 @@ function renderInstructionPaths() {
   });
   const tb = $('#paths-tbody');
   tb.innerHTML = '';
+  if (!state.instructionPaths.length) {
+    const tr = el('tr');
+    tr.innerHTML = '<td colspan="6" class="muted">Not known yet: this data bundle has no instruction path table.</td>';
+    tb.appendChild(tr);
+    return;
+  }
+  if (!list.length) {
+    const tr = el('tr');
+    tr.innerHTML = '<td colspan="6" class="muted">No instruction paths match the current filter.</td>';
+    tb.appendChild(tr);
+    return;
+  }
   for (const r of list) {
     const tr = el('tr');
     tr.innerHTML = `
@@ -1089,6 +1108,13 @@ function initInteractions() {
   });
 }
 
+function pickDefaultKit(kits) {
+  for (const pref of ['n64', 'gba', 'ps3', 'nx']) {
+    if (kits.some((k) => k.kit === pref)) return pref;
+  }
+  return kits[0]?.kit || 'example-a';
+}
+
 async function main() {
   initTheme();
   initSiteLink();
@@ -1134,7 +1160,7 @@ async function main() {
 
   await loadDataset();
   const req = requestedKitFromUrl();
-  const initialKit = req.kit && state.kits.some((k) => k.kit === req.kit) ? req.kit : state.kits[0]?.kit || 'example-a';
+  const initialKit = req.kit && state.kits.some((k) => k.kit === req.kit) ? req.kit : pickDefaultKit(state.kits);
   await loadKitGraph(initialKit, req.mode, Boolean(req.kit));
 }
 

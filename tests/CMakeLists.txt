@@ -3193,6 +3193,8 @@ if(Python3_Interpreter_FOUND)
         add_test(NAME tools_pencil_kit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_kit.py
             $<TARGET_FILE:ctil>)
     endif()
+    add_test(NAME tools_pencil_web COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_web.py)
+    set_tests_properties(tools_pencil_web PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME ci_suite_set COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-suite-set.py)
     include(${xspe_tests}/dist/tests.cmake)
     # what a release of tools/dist/publish.py keeps, takes out and refuses
