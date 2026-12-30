@@ -1119,9 +1119,28 @@ if(NOT MSVC)
 endif()
 add_test(NAME core_cputopo_probe COMMAND core_cputopo_probe ${CMAKE_CURRENT_BINARY_DIR}/cputopo_probe_tmp)
 set_tests_properties(core_cputopo_probe PROPERTIES TIMEOUT 60)
+# C99 runtime unit test for Unix CPU wait/spin and monitored word waits (tools/ctil/resolute/unix/waitspin.h)
+if(UNIX)
+    find_package(Threads REQUIRED)
+    add_executable(core_wait_rt ${xspe_tests}/core/waitspin_rt.c)
+    target_include_directories(core_wait_rt PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+    target_link_libraries(core_wait_rt PRIVATE Threads::Threads)
+    if(NOT MSVC)
+        target_compile_options(core_wait_rt PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME core_wait_rt COMMAND core_wait_rt)
+    set_tests_properties(core_wait_rt PROPERTIES TIMEOUT 60)
+endif()
 # the A64 host's model from cmake/hostcpu.cmake: its package, features and C defines, with no x86 cost model
 add_test(NAME cmake_hostcpu_a64 COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/hostcpu.cmake)
+# step-insn-c waitgen.h emission (cmake/waitc.lisp, cmake/a64wfxt.lisp) and PR 2B runtime wait-spin contract invariants
+add_test(NAME cmake_wait_c COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    -DCTIL_OPTS=@${xspe_ctil_optdir}/cmake_wait_c.rsp -DSRC=${PROJECT_SOURCE_DIR}
+    "-DXSPE_CORE=${XSPE_CORE}" "-DXSPE_X86=${XSPE_X86}" "-DXSPE_A64=${XSPE_A64}"
+    -P ${xspe_tests}/core/waitc.cmake)
 # x86-64's cost model in a build for another host: the one this file pins for the goldens (src/isa/x86/files.cmake)
 add_test(NAME cmake_x86_cost_off_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DPIN=${XSPE_COST_CPU}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/x86offhost -P ${xspe_tests}/core/x86offhost.cmake)
@@ -3053,7 +3072,7 @@ add_test(NAME lower_condwake_host
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/condwake.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/condwake.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         -DNAME=condwake_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_condwake_host.out ${xspe_golden_args}
-        "-DSTDERR_DROP=the time-stamp counter runs at [0-9]+ MHz here|a wait priced MWAITX, which this core lacks"
+        "-DSTDERR_DROP=the time-stamp counter runs at [0-9]+ MHz here|a wait priced (MWAITX|timed wait), which this core lacks"
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_condwake_host PROPERTIES LABELS golden TIMEOUT 300)
 # an SPU asleep until its reservation is lost wakes at the store that takes it (src/sys/ps3/lv2/spu.lisp,

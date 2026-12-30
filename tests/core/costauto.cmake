@@ -17,6 +17,25 @@ foreach(c "skylake;skl" "coffeelake;skl" "cascadelake;skx" "sapphirerapids;glc" 
         string(APPEND failed "\n  cpu '${march}': ${got}, not ${want}")
     endif()
 endforeach()
+foreach(c "cortex-a53;a64-a53" "cortex-a73;a64-a73" "oryon-perf;a64-oryon-perf" "oryon-prime;a64-oryon-prime"
+          "oryon-1;a64-oryon-1-gcc" "apple-m1;a64-apple-m1-gcc" "cortex-a78c;a64-cortex-a78c-gcc"
+          "neoverse-v2;a64-neoverse-v2-gcc" "cortex-x4;a64-cortex-x4-gcc" "armv8-a;generic"
+          "armv8.0-a;generic" "armv8.2-a;generic" "armv9.0-a;generic" "generic;generic" ";generic"
+          "unknown-a64;generic")
+    list(GET c 0 march)
+    list(GET c 1 want)
+    xspe_cost_a64_for(got "${march}")
+    message(STATUS "a64 '${march}' -> ${got}")
+    if(NOT got STREQUAL want)
+        string(APPEND failed "\n  a64 '${march}': ${got}, not ${want}")
+    endif()
+endforeach()
+xspe_cost_a64_models(a64_models)
+foreach(req generic a64-a53 a64-a73 a64-oryon-perf a64-oryon-prime a64-apple-m1-gcc a64-oryon-1-gcc)
+    if(NOT req IN_LIST a64_models)
+        string(APPEND failed "\n  a64 models missing '${req}'")
+    endif()
+endforeach()
 # each GPU of tests/isa/vk/gpucases.lisp (GPUCASES; vk_gpus holds src/isa/vk/gpus.lisp to the same): the model
 # and why
 file(STRINGS ${GPUCASES} cases REGEX "^\\(gpu-case ")
