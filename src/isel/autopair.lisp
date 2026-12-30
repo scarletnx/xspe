@@ -258,12 +258,13 @@
      the build's search cache under WHAT (and the part) when it has them (PAIR-SEARCH): (plans . refusals).
      Each instruction has its own limit, not the pair's"
     (core:with-own-notes
-     (let* ((seeds (if seeds-p seeds (guest-seeds isa))) ; under the mark: it looks up names
-            (one (auto-pair-what what :strategy strategy :limit limit :addr-slots addr-slots
+     (let* ((one (auto-pair-what what :strategy strategy :limit limit :addr-slots addr-slots
                                       :narrow-scalar narrow-scalar))
             (what (if (= parts 1) one (format nil "~A, part ~D of ~D" one (1+ part) parts)))
             (set (plan-set-read what))
-            (file (if cache-file-p cache-file (search-cache-file (plan-set-search what set))))
+            ;; STOKE's count is in the name, and read here too where CACHE-FILE nil names none
+            (file (progn (stoke-count-name one)
+                         (if cache-file-p cache-file (search-cache-file (plan-set-search what set)))))
             (options (list :slots slots :files files :extra-readers extra-readers :fpr-compat fpr-compat :addr-slots addr-slots))
             ;; each instruction kept apart too, under what ctil read but the other instructions' forms: an edit of one searches
             ;; that one again (KEYED-PLANS, INSN-FORM-TAG), and another build's entry of the whole pair is held to those
@@ -279,7 +280,10 @@
                                                   (with-isel-host (host) (catch 'unprovable (apply #'auto-pair-check isa host e options)))))
                                               (lambda (todo)
                                                 (multiple-value-call #'cons
-                                                  (apply #'guest-plans isa host :names todo :seeds seeds :strategy strategy
+                                                  (apply #'guest-plans isa host :names todo :strategy strategy
+                                                         ;; here, under the search's mark: they look up names, and
+                                                         ;; their memo outlives it, so no key may come after them
+                                                         :seeds (if seeds-p seeds (guest-seeds isa))
                                                          :limit limit :narrow-scalar narrow-scalar options)))))
                             :doubt (lambda (f text) (declare (ignore f)) (search-entry-foreign-p text)))))
        (unless names (plan-set-write what r))

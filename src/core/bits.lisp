@@ -559,6 +559,8 @@
     "SEARCH's result, from FILE of the search cache when it has it (nil: nothing is kept), kept there when not.
      DOUBT, of the file and its text: whether to search all the same and hold the entry to it"
     (with-own-notes
+     ;; a search reads it where it proves (CACHED-SEARCH-EVAL), and a caller's :cache-file nil has not: read it here
+     #+ctil (%setting "search-cache")
      (let ((text (and file (%cache-read file))) (t0 (get-internal-real-time)))
       (cond ((not file) (own-search what search))
             ((not text) (let ((new (own-search what search))) (search-entry-new (format nil "~A plans" what) file new (search-seconds t0))))

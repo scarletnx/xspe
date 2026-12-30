@@ -1391,6 +1391,7 @@
      the plans the build's search cache holds for this search when it has them (SEARCH-CACHE-FILE, or
      CACHE-FILE when computed ahead), and kept there when not: refused when their printed form does
      not read back the same"
+    (stoke-count-name what) ; reads isel-stoke-chains, which the search would be the first to read with a CACHE-FILE nil
     (kept-search what (if cache-file-p cache-file (search-cache-file what))
                  (lambda () (let ((*pair-search* (list what (get-internal-real-time)))) (funcall search)))))
 

@@ -2,7 +2,7 @@
 # isel_keynotes: a key does not depend on the searches before it in the same process, whether they ran or the cache
 # had them (ctil's %NOTES-MARK, docs/ctil.md "The input digest"), and a search that reads a file of its own is an error. keynotes.lisp searches two instructions of
 # AArch32 and two of A64 and prints the keys after them: the same on an empty cache and on a full one, with AArch32
-# first and with A64 first, and the runs on the full cache search nothing.
+# first and with A64 first, part 0 or part 1 first, and the runs on the full cache search nothing.
 # cmake -DCTIL=<ctil> "-DINPUT=files..." -DMAIN=<keynotes.lisp> -DOUT=<dir> -P keynotes.cmake
 cmake_minimum_required(VERSION 3.28)
 # ctil's options from the test (-DCTIL_OPTS=@<file>, tests/CMakeLists.txt): ctil reads no environment variable
@@ -37,7 +37,7 @@ foreach(r warm swapped cold_swapped)
     endif()
 endforeach()
 foreach(r warm swapped)
-    if(NOT "${${r}_searched}" STREQUAL "searched:;searched:")
+    if(NOT "${${r}_searched}" STREQUAL "searched:;searched:;searched:;searched:")
         message(FATAL_ERROR "isel_keynotes: ${r} searched again: ${${r}_searched}")
     endif()
 endforeach()

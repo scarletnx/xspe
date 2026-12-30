@@ -1099,11 +1099,13 @@ int digest_mux_setting_conflict(const struct ctil_opts *job_opt)
 }
 
 /* plan-set and plan-set-out (src/core/bits.lisp) are inputs of the run and of no search: what a set gives has the
- * set's own words in its name */
+ * set's own words in its name. synth-trace and prove-times only say more about a search (src/isel/synth.lisp,
+ * prove.lisp): a search is the first to read them, and they are no input of it */
 void ctil_note_setting(const char *name, const char *value)
 {
 	char hex[65];
-	int input = strcmp(name, "plan-set") && strcmp(name, "plan-set-out") && !setting_noted(name);
+	int input = strcmp(name, "plan-set") && strcmp(name, "plan-set-out") && strcmp(name, "synth-trace") &&
+		    strcmp(name, "prove-times") && !setting_noted(name);
 	mux_record_setting(name, value);
 	if (!strcmp(name, "search-cache")) {
 		const char *mode = (value && *value) ? "on" : "off";
@@ -1944,7 +1946,7 @@ DEF(p_notes_reset)
 	nsegs = m->nsegs;
 	while (nsettings > m->nsettings)
 		free(settings[--nsettings]);
-	if (m->seg >= 0) {
+	if (m->seg >= 0 && (size_t)m->seg < nsegs && (size_t)m->form < segs[m->seg].nforms) {
 		form_note *f = &segs[m->seg].forms[m->form];
 		f->has_pkg = m->form_has, f->hashed = m->form_hashed, f->pkg_sha = m->form_sha;
 		segs[m->seg].has_pkg = m->seg_has, segs[m->seg].pkg_sha = m->seg_sha;
