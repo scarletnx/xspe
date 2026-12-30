@@ -196,12 +196,16 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 set(want "kit: simulated fatal error at rsxexit\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms\nrsxexit: closed ok")
                 set(status 70)
             elseif(t STREQUAL "spuexit")
-                set(more "-DSPU=${XSPE_CORE};${XSPE_SPU}")
+                # one argument in ${more}: a list as it stands would pass its first file alone
+                string(REPLACE ";" "$<SEMICOLON>" spuexit_files "${XSPE_CORE};${XSPE_SPU}")
+                set(more "-DSPU=${spuexit_files}")
                 set(want "spuexit: ctor\nkit: guest memory [^\n]+\nkit: LV2 has [^\n]+\nspuexit: PASS\nspuexit: closed ok")
             elseif(t STREQUAL "spuexit_fatal")
                 set(name spuexit)
                 set(defs -DFATAL_EXIT)
-                set(more "-DSPU=${XSPE_CORE};${XSPE_SPU}")
+                # one argument in ${more}: a list as it stands would pass its first file alone
+                string(REPLACE ";" "$<SEMICOLON>" spuexit_files "${XSPE_CORE};${XSPE_SPU}")
+                set(more "-DSPU=${spuexit_files}")
                 set(want "spuexit: ctor\nkit: guest memory [^\n]+\nkit: LV2 has [^\n]+\nkit: simulated fatal error at spuexit\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms\nspuexit: closed ok")
                 set(status 70)
             elseif(t STREQUAL "watchdog")
