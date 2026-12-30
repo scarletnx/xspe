@@ -267,6 +267,7 @@
         (mxm (mxi begin) 4) (mxm (mxi draw-vertex-array) 3) (mxm (mxi end) 0)
         ;; Draw C (V0 + F1): change FS texture handle -> VS still keeps V0 (*mx-vk-cont-vtex-kept* += 1)!
         (gput (+ #x2000000000 #x83000) 2)
+        (mx-wrote #x383000 4)
         (mxm (mxi begin) 4) (mxm (mxi draw-vertex-array) 3) (mxm (mxi end) 0)
         ;; Draw D: modify V0 guest texels + mx-wrote -> miss on tcx-now (*mx-vk-tex-part-why*[3] += 1)!
         (gput (+ #x2000000000 #x82000) #xFF0000CC)
@@ -281,6 +282,16 @@
         (count-line "tex-part-why-hdr" (aref *mx-vk-tex-part-why* 4))
         (count-line "cont-vtex-kept" *mx-vk-cont-vtex-kept*)
         (count-line "cont-vtex-miss" *mx-vk-cont-vtex-miss*)
+        ;; Change the fragment handle through the engine in the same submission.
+        ;; Each switch must miss on the handle. Restore F1 for the pixel checks.
+        (let ((before (aref *mx-vk-tex-part-why* 4)))
+          (declare (type (unsigned-byte 64) before))
+          (dotimes (i 2)
+            (mxm (mxi load-constant-buffer-offset) 0)
+            (mxm (mxi load-constant-buffer 0) (+ i 1))
+            (mxm (mxi begin) 4) (mxm (mxi draw-vertex-array) 3) (mxm (mxi end) 0))
+          (unless (= (aref *mx-vk-tex-part-why* 4) (+ before 2))
+            (count-line "unexpected handle invalidations" (aref *mx-vk-tex-part-why* 4))))
         (let ((t1 (present:present-target p #x400000 8 8 (mx-color-texfmt #xD5)))
               (t2 (present:present-target p #x500000 8 8 (mx-color-texfmt #xD5))))
           (present:present-frame-end p t2)
