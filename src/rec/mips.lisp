@@ -319,7 +319,14 @@
                       (core::regs-file 'isa.mips::mips (second x) nil) t))))
           (t (every #'mips-plan-leaves-ok-p (cdr plan)))))
 
-  (defun mips-auto-native-variants (row)
+  (defun mips-inflight-native-p (i)
+    "may instruction I's plan write its value in flight itself: it puts one (SET-REG-LOAD) and reads no GPR, so
+     the value in flight before it may land first (the block's glue, P-NATIVE-LANDED)"
+    (labels ((reads-reg-p (e) (cond ((atom e) nil) ((eq (car e) :reg) t) (t (some #'reads-reg-p e)))))
+      (and (mips-inflight-rt i)
+           (notany (lambda (w) (reads-reg-p (cdr w))) (isel::mips-writes i)))))
+
+  (defun mips-auto-native-variants (row &optional inflight)
     "ROW's (MIPS-AUTO-ROWS) variants whose writes a native emitter commits, a GPR's word, a state slot's
      (REC-STATE-OFF), a declared call and the trap conditions (:trap), and whose plans read the block's state; nil when one
      of its variants writes anything else (a store, a branch's goal: the block's glue)"
@@ -329,7 +336,9 @@
                                 ((:gpr :gpr-then :trap) t)
                                 ;; a register of a file of the state, or of a :join view (gprq: GEN-JOIN)
                                 (:rf (mips-plan-leaves-ok-p (list :leaf (car w))))
-                                (:slot (and (not (mips-plan-place (second (car w)))) (mips-slot-known-p (second (car w)))))
+                                ;; a value in flight's place too, for an instruction that MIPS-INFLIGHT-NATIVE-P
+                                (:slot (and (or inflight (not (mips-plan-place (second (car w)))))
+                                            (mips-slot-known-p (second (car w)))))
                                 ;; a call the semantics declares (DEFCALL), and its arguments (GEN-VARIANT)
                                 ((:call :call-arg) t)
                                 (t nil))
@@ -799,7 +808,7 @@
            (taken (unless (or glue cop0)
                     (if window-load
                         (remove-if #'third (cdr r))
-                        (variants-static-split (mips-auto-native-variants r))))))
+                        (variants-static-split (mips-auto-native-variants r (mips-inflight-native-p i)))))))
       (unless (or taken glue window-load)
         (push (cons (first r) (if cop0 "writes COP0" "a write that no block commits")) *mips-left*))
       taken))
@@ -1510,6 +1519,18 @@
                        (rec-emit-fallback at i insn (,step-address insn)))
                    nil)))
 
+           (defun ,(n "NATIVE-LANDED") (insn prev)
+             "INSN's native code and the landing of the value in flight before it (PREV, REC-LAND) -> was it native?
+              An instruction that writes its own value in flight (MIPS-INFLIGHT-NATIVE-P) does so after the landing"
+             (declare (type u32 insn) (type u8 prev) (ignorable prev))
+             ,(if delay
+                  `(if (and (/= prev 0) (/= (rec-inflight insn) 0) (,native insn nil))
+                       (progn (rec-land prev insn) (,native insn t))
+                       (let ((ok (,native insn t)))
+                         (when ok (rec-land prev insn))
+                         ok))
+                  `(,native insn t)))
+
            (defun ,(n "EMIT-ONE") (at i insn)
              "INSN at AT, the block's I-th: native, or through the interpreter -> true when native"
              (declare (type u64 at) (type u32 i insn))
@@ -1527,11 +1548,10 @@
                              `(let ((saved-tcold *rec-tcold-on*))
                                 (declare (type u8 saved-tcold))
                                 (setq *rec-tcold-on* 0 *rec-slot-exit* 1)
-                                (let ((ok (,native insn t)))
+                                (let ((ok (,(n "NATIVE-LANDED") insn prev)))
                                   (setq *rec-tcold-on* saved-tcold *rec-slot-exit* 0 *rec-no-sync* 0)
                                   (if ok
-                                      (progn ,@(funcall land 'prev)
-                                             (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
+                                      (progn (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
                                       (if (,access-p insn)
                                           ;; a load or store with a native way: its slow way is the interpreter's
                                           ;; slot (REC-ACCESS-FALLBACK)
@@ -1540,15 +1560,14 @@
                                           (progn (,slot-state)
                                                  (rec-emit-fallback at i insn (,step-address insn))
                                                  nil)))))
-                             `(if (and (not (,two-ways insn)) (,native insn t))
-                                  (progn ,@(funcall land 'prev)
-                                         (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
+                             `(if (and (not (,two-ways insn)) (,(n "NATIVE-LANDED") insn prev))
+                                  (progn (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
                                   (progn (,slot-state)
                                          (rec-emit-fallback at i insn (,step-address insn))
                                          nil))))
                        ((/= (,kind insn) 0) (,emit-branch at i insn prev))
                        ((,access-p insn) (,emit-access at i insn prev))
-                       ((,native insn t) ,@(funcall land 'prev) t)
+                       ((,(n "NATIVE-LANDED") insn prev) t)
                        (t (rec-emit-fallback at i insn (,step-address insn)) nil)))
                ;; the value this instruction put in flight, natively or not: the next lands it
                ,(if delay '(setq *rec-ld* (rec-inflight insn)) '(setq *rec-ld* 0))
