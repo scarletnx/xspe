@@ -557,6 +557,38 @@
                                                   (lambda (target) (declare (ignore target)) :v128))
                                          plan)))))))))))))))))
 
+  (defun vec-narrow-split (expr)
+    "a map of W-bit lanes, each F of one lane of 2W bits picked by the lane's place (a saturating pack, its flags), as
+     -> (values PICK MAPS): the same map with each source register a hole and F gone, a byte gather, and ((hole . F
+     mapped over that register's 2W-bit lanes) ...); nil for any other"
+    (when (and (consp expr) (eq (car expr) 'vmap) (member (second expr) '(8 16)) (= (length expr) 4)
+               (consp (third expr)) (eq (car (third expr)) 'lambda) (= (length (second (third expr))) 1)
+               (integerp (fourth expr)))
+      (let* ((w (second expr)) (w2 (* 2 w)) (i (first (second (third expr)))) (body (third (third expr)))
+             (picks nil))
+        (labels ((lane-p (x) (and (consp x) (eq (car x) 'lane-le) (eql (second x) w2)))
+                 (pick-p (x) (or (lane-p x) (and (consp x) (eq (car x) 'if) (= (length x) 4)
+                                                 (lane-p (third x)) (lane-p (fourth x)))))
+                 (walk (x)
+                   (cond ((pick-p x) (pushnew x picks :test #'equal) '%v)
+                         ((atom x) (when (eq x i) (return-from vec-narrow-split nil)) x)
+                         (t (mapcar #'walk x)))))
+          (let ((f (walk body)))
+            (when (and (= (length picks) 1) (not (eq f '%v)) (not (equal f (list 'wrap w '%v))))
+              (let* ((pick (first picks))
+                     (lanes (if (lane-p pick) (list pick) (cddr pick)))
+                     (sources (remove-duplicates (mapcar #'third lanes) :test #'equal))
+                     (holes (loop for k below (length sources)
+                                  collect (nth k '((:reg %narrow-x) (:reg %narrow-y))))))
+                (flet ((held (l) (list 'lane-le w2 (nth (position (third l) sources :test #'equal) holes) (fourth l))))
+                  (values (list 'vmap w (list 'lambda (list i)
+                                              (list 'wrap w (if (lane-p pick)
+                                                                (held pick)
+                                                                (list 'if (second pick) (held (third pick)) (held (fourth pick))))))
+                                (fourth expr))
+                          (loop for h in holes for s in sources
+                                collect (cons h (list 'vmap w2 (list 'lambda '(%v) (list 'wrap w2 f)) s))))))))))))
+
   (defun vec-lane-cover-1 (ops tiles lane-widths splat-tiles-fn special-tiles-fn byte-lookup-fn
                            width-tiles-fn leaf-cost-fn alts-fn wide-tiles-fn expr kind leaves memo
                            &key static-vmap-leaf widened-tile-filter widened-bind-target
@@ -568,6 +600,20 @@
       (when sc (return-from vec-lane-cover-1 (values sc splan))))
     (multiple-value-bind (gc gplan) (funcall (getf ops :perm-cover) tiles expr kind leaves memo)
       (when gc (return-from vec-lane-cover-1 (values gc gplan))))
+    (when (eq kind :v128)
+      (multiple-value-bind (gather maps) (vec-narrow-split expr)
+        (when gather
+          (let ((held (loop with total = 0
+                            for (h . e) in maps
+                            do (multiple-value-bind (c p) (funcall (getf ops :cover) e :v128 leaves memo)
+                                 (unless c (return nil))
+                                 (incf total c)
+                                 (setf e p))
+                            collect (cons h e) into plans
+                            finally (return (cons total plans)))))
+            (when held
+              (multiple-value-bind (plan c) (funcall (getf ops :whole-plan) (funcall (getf ops :simp) gather) (cdr held))
+                (when plan (return-from vec-lane-cover-1 (values (+ c (car held)) plan)))))))))
     (when (and (eq kind :v128) (consp expr) (member (car expr) '(dpb logior ash ldb bit-field wrap)))
       (multiple-value-bind (gc gplan) (funcall (getf ops :perm-split-cover) tiles expr leaves memo)
         (when gc (return-from vec-lane-cover-1 (values gc gplan)))))
