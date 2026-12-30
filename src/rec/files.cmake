@@ -131,10 +131,12 @@ if(xspe_rec_pairs)
     endif()
 endif()
 
-# a second host in the same kit, whose code goes to a memory of its own: XSPE_REC_SECOND its package, in place of REC,
-# XSPE_REC_SECOND_LISP the recompiler's files for it, XSPE_REC_SECOND_ISA and _ISEL what they need beside the kit's own
-# (cmake/kit.cmake). The one host of this kind is the Cell's SPU (spurun.lisp): the switch rec-spu, for the unit
-# that the machine declares (DEFUNIT)
+# a second recompiler in the same kit: XSPE_REC_SECOND its package, in place of REC, XSPE_REC_SECOND_LISP the
+# recompiler's files for it, XSPE_REC_SECOND_ISA and _ISEL what they need beside the kit's own (cmake/kit.cmake). Either
+# for a second host, whose code goes to a memory of its own: the Cell's SPU (spurun.lisp), the switch rec-spu, for the
+# unit that the machine declares (DEFUNIT). Or for a second guest on the same host, whose blocks go to the first one's
+# region: XSPE_MACHINE_REC_SECOND of the machine.cmake, the guest, then the machine's files for it (docs/rec.md, "Two
+# recompilers in one kit")
 set(XSPE_REC_SECOND)
 set(XSPE_REC_SECOND_ISA)
 set(XSPE_REC_SECOND_ISEL)
@@ -146,6 +148,45 @@ if(XSPE_REC_SPU)
     foreach(f package ../isa/spu/abi emitspu spujobs spuguest genspu regmap spumap hosts emit spurun vec space gen merge spurungen spuunit)
         list(APPEND XSPE_REC_SECOND_LISP ${CMAKE_CURRENT_LIST_DIR}/${f}.lisp)
     endforeach()
+endif()
+# xspe_rec_second_guest(OUT GEN_DIR GUEST HOST GLUE...)  the recompiler's files for a second guest on x86-64: those of
+# the first (above) but what is not in the package REC (the shorter words, the flags' liveness) and what a guest's glue
+# takes only where it is there (a branch's image, idioms, discovery, placement), with its own map and glue, then GLUE,
+# the machine's files for it
+function(xspe_rec_second_guest out gen_dir guest host)
+    set(dir ${PROJECT_SOURCE_DIR}/src/rec)
+    set(files ${dir}/package.lisp ${dir}/regmap.lisp)
+    if(EXISTS ${dir}/${guest}${host}m.lisp)
+        list(APPEND files ${dir}/${guest}${host}m.lisp)
+    else()
+        xspe_rec_auto_regmap(files "${gen_dir}" "${guest}" "${host}")
+    endif()
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge genx86 block lcode guest sys)
+        list(APPEND files ${dir}/${f}.lisp)
+    endforeach()
+    list(FILTER files EXCLUDE REGEX "/shortwords[.]lisp$") # not in the package REC: the first's is there
+    if(EXISTS ${dir}/${guest}${host}.lisp)
+        list(APPEND files ${dir}/${guest}${host}.lisp)
+    elseif(EXISTS ${dir}/${guest}.lisp)
+        list(APPEND files ${dir}/${guest}.lisp)
+    else()
+        xspe_rec_auto_guest(files "${gen_dir}" "${guest}" "${host}")
+    endif()
+    foreach(f ${ARGN})
+        list(APPEND files ${dir}/${f}.lisp)
+    endforeach()
+    set(${out} ${files} PARENT_SCOPE)
+endfunction()
+if(XSPE_MACHINE_REC_SECOND AND XSPE_HOST STREQUAL "x86" AND xspe_rec_pairs)
+    set(_rec_second_glue ${XSPE_MACHINE_REC_SECOND})
+    list(POP_FRONT _rec_second_glue _rec_second_guest)
+    if(XSPE_REC_SECOND_LISP)
+        message(FATAL_ERROR "src/rec/files.cmake: a kit has two recompilers at the most: ${XSPE_REC_SECOND} is its second, "
+            "and XSPE_MACHINE_REC_SECOND asks for ${_rec_second_guest}'s")
+    endif()
+    set(XSPE_REC_SECOND rec-${_rec_second_guest})
+    xspe_rec_second_guest(XSPE_REC_SECOND_LISP "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" ${_rec_second_guest} ${XSPE_HOST}
+        ${_rec_second_glue})
 endif()
 # derived Cell SPU back end of core:grv (thin ABI/LS/DMA contract on top of core/grvderive.lisp + emitspu.lisp)
 set(XSPE_REC_GRVSPU ${CMAKE_CURRENT_LIST_DIR}/grvspu.lisp)

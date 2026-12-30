@@ -1806,6 +1806,9 @@
    loop would. NO-PROBE-IN-P (:local only): runtime predicate on a block's last instruction word; blocks where
    it holds are marked noprobe so links and probes never enter them. MODE: its code changes its float mode, which its
    blocks' keys hold (REC-MODE-FIELDS)"
+  ;; its blocks link, and its lookup and its counters are of the region's owner
+  (when (rec-second-p)
+    (error "define-rec-guest: ~S cannot be a kit's second recompiler, whose guest goes through block.lisp's hooks" guest))
   (unless (member table '(:address :local))
     (error "define-rec-guest: ~S's :table is ~S, not :address or :local" guest table))
   (when (and probe (not chain))
@@ -2248,8 +2251,7 @@
     (unless (and (integerp ib) step)
       (error "define-rec-run-loops: ~S needs a fixed instruction size (DEFCONTROL :insn-bytes ~S) and :step" guest ib))
     `(progn
-       (declaim (type u8 *rec-enabled*))
-       (defparameter *rec-enabled* 1 "0: the guest's runs interpret (--interp), as without src/rec")
+       (define-rec-switch)
        ,@(when fm-on
            `((define-rec-fault-map)
              (declaim (type u8 *rec-fastmem-armed*) (type u64 *rec-fastmem-faults*))
@@ -3695,8 +3697,8 @@
   (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
         (links (eval links)))
     `(progn
-       (declaim (type u8 *rec-enabled*) (type u32 *rec-charged* *rec-each*) (type u64 *rec-until*))
-       (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
+       (declaim (type u32 *rec-charged* *rec-each*) (type u64 *rec-until*))
+       (define-rec-switch)
        (defparameter *rec-charged* 0 "the running blocks' instructions charged so far")
        (defparameter *rec-each* 1 "what each of them takes")
        (defparameter *rec-until* 0 "the time of the next event as they started")
@@ -3828,12 +3830,12 @@
              (unless-each (x) (if each `(if (= ,each 0) ,x ,each) x)))
         `(progn
            (defun rec-link-budget-imm8-p () nil)
-           (declaim (type u8 *rec-enabled*) (type u32 *rec-acc* *rec-acc-slot* *rec-acc-base* *rec-acc-end* *rec-acc-pc* *rec-acc-lcyc*)
+           (declaim (type u32 *rec-acc* *rec-acc-slot* *rec-acc-base* *rec-acc-end* *rec-acc-pc* *rec-acc-lcyc*)
                     (type u64 *rec-acc-loads* *rec-worst-steps* *rec-until*
                               *rec-acc-fast* *rec-acc-line* *rec-acc-slow*)
                     (type (simple-array u64 (,slots)) *rec-loads*)
                     (type (simple-array u32 (,slots)) *rec-load-cycles* *rec-worst* *rec-worst-all*))
-           (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
+           (define-rec-switch)
            (defparameter *rec-acc* 0 "the run's instructions charged so far (REC-ACCOUNT)")
            (defparameter *rec-acc-slot* 0 "the slot of the block of the run the next of them is in")
            (defparameter *rec-acc-base* 0 "the run's instructions before that block")
@@ -4624,8 +4626,8 @@
   (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state)))
     (unless charge (error "define-rec-prefix-run: ~S gives no :charge (a form that charges N native instructions)" state))
     `(progn
-       (declaim (type u8 *rec-enabled*) (type u32 *rec-blk-native* *rec-charged*))
-       (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec (--interp)")
+       (declaim (type u32 *rec-blk-native* *rec-charged*))
+       (define-rec-switch)
        (defparameter *rec-blk-native* 0 "leading native instructions in the running block")
        (defparameter *rec-charged* 0 "native instructions already charged in the running block")
        (defun rec-account (cpu upto)

@@ -697,9 +697,5 @@
 
 (define-spu-hle-hooks)
 
-;; a build with no PPU glue on this host (e.g. standalone SPU tests): define *rec-enabled* if absent
-(defmacro define-spu-ppu-switch ()
-  (unless (boundp '*rec-enabled*)
-    '(defparameter *rec-enabled* 0 "the PPU's switch: no PPU glue in the build, so the PPU is interpreted")))
-
-(define-spu-ppu-switch)
+;; the PPU's switch: with no PPU glue in the build (standalone SPU tests), the PPU is interpreted
+(define-rec-switch 0)

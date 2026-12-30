@@ -477,11 +477,14 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     elseif(NOT XSPE_GPU MATCHES "^(voodoo|sgx|i915|sw|amdgpu|adreno|rsx|pica|dx8|mtl|d3dkmt_nv|nvrm)$")
         list(APPEND xspe_host_layers ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/vkbody.lisp)
     endif()
-    # a second host of the recompiler (src/rec/files.cmake): its ISA before the selector's files, and the recompiler's own
+    # a second host or guest of the recompiler (src/rec/files.cmake): its ISA before the selector's files, and the
+    # recompiler's own
     # files once more, under a package of their own
     if(XSPE_REC_SECOND_LISP)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/package.lisp at)
-        list(INSERT kit_lisp ${at} ${XSPE_REC_SECOND_ISA})
+        if(XSPE_REC_SECOND_ISA)
+            list(INSERT kit_lisp ${at} ${XSPE_REC_SECOND_ISA})
+        endif()
         list(APPEND kit_lisp ${XSPE_REC_SECOND_ISEL})
         list(REMOVE_DUPLICATES kit_lisp)
         set(kit_rsp_lisp ${kit_lisp} --package-alias rec=${XSPE_REC_SECOND} ${XSPE_REC_SECOND_LISP} --package-alias-clear ${xspe_host_layers})

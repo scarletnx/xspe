@@ -261,7 +261,8 @@
     (setf (aref *z80-mem* (+ p 2)) #x76))
   nil)
 
-(define-entry main "main" ()
+(defun z80-diff-test ()
+  "every program -> 0 when none differs"
   (let ((cpu *z80-diff-cpu*)
         (total-native 0)
         (total-blocks 0))
@@ -311,3 +312,5 @@
                (host-write-string " native ") (host-write-udec total-native)
                (host-write-string " blocks ") (host-write-udec total-blocks)
                (host-newline) 1))))
+
+(define-entry main "main" () (z80-diff-test))

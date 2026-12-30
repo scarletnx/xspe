@@ -254,8 +254,7 @@
 
 ;;; ---- the N64's run loop ------------------------------------------------------------------------
 
-(declaim (type u8 *rec-enabled*))
-(defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
+(define-rec-switch)
 (declaim (type u64 *rec-idle*))
 (defparameter *rec-idle* 0 "instructions of loops that only wait, a self-loop or one that asks a device, counted and not run")
 (declaim (type u32 *rec-waited*))

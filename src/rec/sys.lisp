@@ -124,6 +124,7 @@
              (rec-sys-drain-dirty)
              (host-rec-unlock)
              (rec-resume-world))
+           (rec-region-following)
            nil)
 
          ,@(if smp

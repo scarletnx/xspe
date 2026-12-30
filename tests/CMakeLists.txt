@@ -400,8 +400,15 @@ set_tests_properties(isel_ppu_plans_build PROPERTIES
 # (fmodelexact.lisp and fmodelunsafe.lisp): list(REMOVE_DUPLICATES) keeps only the
 # first occurrence, which dropped a later fmodelunsafe.lisp after XSPE_ISEL_CORE's
 # fmodelexact.lisp (present_rsx_grv in present_trace, present_reuse, etc.).
+# The files between --package-alias and --package-alias-clear are loaded once more, in another package: they stay
 function(xspe_dedup_inputs var)
     set(out "${${var}}")
+    set(tail)
+    list(FIND out --package-alias at)
+    if(NOT at EQUAL -1)
+        list(SUBLIST out ${at} -1 tail)
+        list(SUBLIST out 0 ${at} out)
+    endif()
     # the lists hold hundreds of files and some 2500 tests come through here, so CMake's own command does the work: each
     # switch gets a name of its own for it (its place in the list after "|", which is in no path here)
     foreach(f IN ITEMS "${XSPE_CORE_FMODEL_EXACT}" "${XSPE_CORE_FMODEL_UNSAFE}")
@@ -414,7 +421,7 @@ function(xspe_dedup_inputs var)
     endforeach()
     list(REMOVE_DUPLICATES out)
     list(TRANSFORM out REPLACE "[|][0-9]+$" "")
-    set(${var} "${out}" PARENT_SCOPE)
+    set(${var} "${out}" ${tail} PARENT_SCOPE)
 endfunction()
 
 function(xspe_eval_test name)

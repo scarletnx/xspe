@@ -521,10 +521,19 @@ if(XSPE_MACHINE STREQUAL "md" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_m68000_md.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DACCEPT=${XSPE_ACCEPT}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-            "-DINPUT=${rec_m68k_lisp};${CMAKE_CURRENT_LIST_DIR}/m68kdiff.lisp" -DNAME=rec_m68000_md
+            "-DINPUT=${rec_m68k_lisp};${CMAKE_CURRENT_LIST_DIR}/m68kdiff.lisp;${CMAKE_CURRENT_LIST_DIR}/m68kdiffmain.lisp" -DNAME=rec_m68000_md
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_m68000_md.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_m68000_md PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_m68000_md OPTS --workers ${xspe_rec_workers})
+    # and beside it the Z80's, a kit's second recompiler (docs/rec.md, "Two recompilers in one kit"), both in one region
+    xspe_rec_second_guest(rec_second_z80 "${rec_auto_gen}" z80 x86)
+    set(rec_second_lisp ${rec_m68k_lisp})
+    list(APPEND rec_second_lisp ${CMAKE_CURRENT_LIST_DIR}/m68kdiff.lisp)
+    list(FIND rec_second_lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp at)
+    list(INSERT rec_second_lisp ${at} ${XSPE_ISEL_Z80X86})
+    xspe_lower_run(rec_second rec_second NO_ECL ${rec_second_lisp} --package-alias rec=rec-z80
+        ${rec_second_z80} ${CMAKE_CURRENT_LIST_DIR}/z80diff.lisp --package-alias-clear
+        ${CMAKE_CURRENT_LIST_DIR}/recsecond.lisp)
 endif()
 # The arcade boards' 68000 recompiled onto x86-64 (src/rec/m68k.lisp, <board>.lisp) against the
 # interpreter on each board itself: random mixed programs, Work RAM self-modifying code, and banked

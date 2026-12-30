@@ -428,8 +428,7 @@
 
 ;;; ---- running --------------------------------------------------------------------------------
 
-(declaim (type u8 *rec-enabled*))
-(defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
+(define-rec-switch)
 
 ;; the machine's step (the CPU-STEPS of src/sys/vita/cpu.lisp or src/sys/ctr/cpu.lisp: the ordinary
 ;; instructions at the pc) runs a block (and the blocks its exits link to)

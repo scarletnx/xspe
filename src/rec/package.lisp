@@ -1,8 +1,16 @@
 ;;;; package.lisp - the REC package: the recompiler (guest code -> x86-64 machine code).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
+;; what the recompilers of a kit share (docs/rec.md, "Two recompilers in one kit"): --interp's switch, and how the
+;; second asks the first to empty the region
+(defpackage :rec-kit
+  (:use :cl :core)
+  (:export #:*rec-enabled* #:region-empty))
+
 (defpackage :rec
   (:use :cl :core :isel)
+  (:shadow #:define-entry)
+  (:shadowing-import-from :rec-kit #:*rec-enabled*)
   (:export
     ;; the host register map (regmap.lisp)
     #:*rec-regmap* #:rec-reg
@@ -37,3 +45,27 @@
       (8 'core:u64)
       (t (error "the recompiler takes instruction words of 1, 2, 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
                 guest ib)))))
+
+;; A kit with a second recompiler loads these files once more, under a package of its own (src/rec/files.cmake,
+;; XSPE_REC_SECOND; docs/rec.md, "Two recompilers in one kit")
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec::rec-second-p ()
+    "are these files the second recompiler's of a kit?"
+    (string/= (package-name (find-package :rec)) "REC"))
+  (defun rec::rec-entry-name (name)
+    "the C name of the entry that the recompiler's files call NAME: the second's begins with its package's"
+    (if (rec::rec-second-p)
+        (format nil "~A_~A" (substitute #\_ #\- (string-downcase (package-name (find-package :rec)))) name)
+        name)))
+
+;; --interp's switch, one for a kit's two recompilers: defined with the first guest's glue
+(defmacro rec::define-rec-switch (&optional (value 1))
+  (unless (boundp 'rec-kit:*rec-enabled*)
+    `(progn (declaim (type core:u8 rec-kit:*rec-enabled*))
+            (defparameter rec-kit:*rec-enabled* ,value
+              "0: the guests are interpreted, as without src/rec (--interp)"))))
+
+;; the entries of the recompiler's files, whose C names are of the program: each recompiler has its own
+(defmacro rec::define-entry (name c-name lambda-list &body body)
+  "core's DEFINE-ENTRY, by the C name REC-ENTRY-NAME gives"
+  `(core:define-entry ,name ,(rec::rec-entry-name c-name) ,lambda-list ,@body))

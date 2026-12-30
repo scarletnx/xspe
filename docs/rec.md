@@ -18,6 +18,7 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
   * [The table probe](#the-table-probe)
   * [A guest through block.lisp's hooks](#a-guest-through-blocklisps-hooks)
   * [The machine's half](#the-machines-half)
+  * [Two recompilers in one kit](#two-recompilers-in-one-kit)
 * [Running](#running)
 * [Coverage](#coverage)
 * [Tests](#tests)
@@ -1007,6 +1008,40 @@ interpreter can go on from.
 | `define-rec-stack-ram` | the run loop's side of the direct stack, in a build that has one (`XSPE_MACHINE_STACK_RAM`) | PS1 |
 | `define-access-costs` | (`src/core/accesscost.lisp`) a machine's memory, bus or pipeline access costs: `:regions` (waitstate-register table and window boundaries), `:fixed` (per-instruction cycle cost and clock/counter charge), or `:pipeline` (fetch/load/busy-unit model generating the 64-bit charge function and deriving the worst-case unit wait bound for `with-access-costs`) | GBA, PS1, the 68000 boards, the Z80 boards |
 | `define-rec-prefix-run` | the run of a block that may stop before any of its instructions, where the native ones take one price (`define-access-costs :fixed`) and an interpreted one ends the block | the 68000 boards, the Z80 boards |
+
+### Two recompilers in one kit
+
+A machine whose other CPU has another instruction set has a recompiler for each:
+
+```
+set(XSPE_MACHINE_REC m68k)                  # the first, as ever
+set(XSPE_MACHINE_REC_SECOND z80)            # the guest; then the machine's files for it in src/rec, if it has any
+```
+
+in its `machine.cmake`, on an x86-64 host (elsewhere, and with `XSPE_MACHINE_INTERP=ON`, that CPU is
+interpreted). The guest is one of `XSPE_GUESTS`, so its plans are the kit's already.
+`src/rec/files.cmake` (`xspe_rec_second_guest`) loads the recompiler's files once more for it, where the
+package `REC` is another, `REC-<GUEST>` (ctil's `--package-alias`). So the glue of a guest is the same in both
+places, and what it defines in `REC` (`rec-fetch`, `define-rec-prefix-run`'s names) is defined twice. The names
+of the C entries, which are of the program, get the package's name in front (`rec_z80_rec_step`), as `REC` has a
+`define-entry` of its own.
+
+What the machine does itself:
+
+* It gives the second guest's hooks as for a first one (the Z80's `z80-rec-code-p` and `z80-rec-peek8`), and
+  calls its run function (`z80-step-block-dt`). Functions that the two glues define outside `REC` need different
+  names: they are the ISA's or the machine's.
+* A name of the second in the machine's own files is written `rec-<guest>::name`, in a file loaded after it, or
+  better not at all: the glue defines a function of the machine's package that the loop calls.
+
+Both keep their blocks in one region, which is the first one's. When the second finds it full, the first empties
+it (`rec-kit:region-empty`), and each sees before its next lookup that its blocks went
+(`rec-region-follow`). `--interp` turns both off (they share `*rec-enabled*`), and each counts its own runs.
+
+The limits: two recompilers at the most (so none beside the PS3's SPU); the second's blocks do not link, as the
+link cells are the region's; it runs on the host thread that runs the first, between its blocks; and its guest goes
+through block.lisp's hooks (above), not `define-rec-guest`, which says so. `rec_second` runs the 68000 and the Z80
+this way.
 
 A machine whose bus counts the fetches (the GBA, the DS) has no form yet, nor
 has the N64's loop with its second processor's thread: their glue is by hand.

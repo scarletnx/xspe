@@ -382,8 +382,7 @@
              (gic-fiq (and cc-pkg (find-symbol "GIC-FIQ-OUT" cc-pkg)))
              (cc-ok (and touch gic gic-irq gic-fiq)))
         `(progn
-           (declaim (type u8 *rec-enabled*))
-           (defparameter *rec-enabled* 1 "0: interpret (--interp)")
+           (define-rec-switch)
 
            (defun rec-a57-fp-insn-p (insn)
              "1 when decoded INSN reads or writes VREG (derived from DEFINSN canonical semantics; no encoding masks)"

@@ -199,10 +199,8 @@
 (defparameter *rec-unlinks-due* 0 "1: rec-drop dropped a block since the cells were last checked")
 (defparameter *rec-unlinked* 0 "cells emptied because the block they named was dropped (rec-unlink-dropped)")
 (defconstant +rec-count-linked+ 9 "runs that went on through a link past their first block (after lcode.lisp's counters)")
-(defun rec-linked () (host-rec-count +rec-count-linked+))
 (defconstant +rec-count-probed+ 12
   "exits whose cells named other blocks and that went on through the table instead (the table probe, emit.lisp)")
-(defun rec-probed () (host-rec-count +rec-count-probed+))
 (declaim (type u64 *rec-cleared*))
 (defparameter *rec-cleared* 0 "slots a drop of every block emptied, over the run (rec-reset: the blocks held)")
 (defparameter *rec-resets* 0 "times the region or the table was full and every block was dropped")
@@ -216,14 +214,32 @@
 (defparameter *rec-ran* 0 "guest instructions run by blocks")
 (defparameter *rec-ran-native* 0 "of those, natively")
 
-;; the run counters, each host thread's own (host-rec-count-add)
+;; the run counters, each host thread's own (host-rec-count-add); a kit's second recompiler, which runs on one, keeps its
+;; own beside them
 (defconstant +rec-count-entered+ 0 "blocks run")
 (defconstant +rec-count-ran+ 1 "guest instructions run by blocks")
 (defconstant +rec-count-ran-native+ 2 "of those, natively")
 
-(defun rec-entered () (host-rec-count +rec-count-entered+))
-(defun rec-ran () (host-rec-count +rec-count-ran+))
-(defun rec-ran-native () (host-rec-count +rec-count-ran-native+))
+(defmacro define-rec-counts ()
+  (if (rec-second-p)
+      '(progn
+         (declaim (type (simple-array u64 (16)) *rec-counts*))
+         (defparameter *rec-counts* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+         (defun rec-counter-add (k n)
+           (declare (type u32 k) (type u64 n))
+           (setf (aref *rec-counts* k) (wrap 64 (+ (aref *rec-counts* k) n)))
+           nil)
+         (defun rec-counter (k) (declare (type u32 k)) (aref *rec-counts* k)))
+      '(progn
+         (defmacro rec-counter-add (k n) `(host-rec-count-add ,k ,n))
+         (defmacro rec-counter (k) `(host-rec-count ,k)))))
+(define-rec-counts)
+
+(defun rec-linked () (rec-counter +rec-count-linked+))
+(defun rec-probed () (rec-counter +rec-count-probed+))
+(defun rec-entered () (rec-counter +rec-count-entered+))
+(defun rec-ran () (rec-counter +rec-count-ran+))
+(defun rec-ran-native () (rec-counter +rec-count-ran-native+))
 
 (defun rec-lock ()
   "take the translation lock, counting a wait for another thread"
@@ -596,6 +612,18 @@
   "how many blocks were made in each of *REC-MODES* but the start's, which has the rest")
 (defparameter *rec-modes-n* 1 "how many of *REC-MODES* there are")
 
+(declaim (type u32 *rec-region-resets*))
+(defparameter *rec-region-resets* 0 "the region's resets (host-code-resets) that this table's blocks are of")
+
+(defmacro rec-region-reset ()
+  "the region emptied, by the recompiler that owns it: a kit's second one has its blocks there too, and only drops its
+   table (REC-REGION-FOLLOW)"
+  (if (rec-second-p) nil '(host-code-reset)))
+
+(defmacro rec-region-following ()
+  "in a kit's second recompiler, before a block is looked up: REC-REGION-FOLLOW"
+  (when (rec-second-p) '(rec-region-follow)))
+
 (defun rec-reset ()
   "drop every block, of every table in the region (no other thread running
    or looking up one)"
@@ -616,8 +644,14 @@
         *rec-traces-held* 0 *rec-unlinks-due* 0 *rec-dropped-qn* 0 *rec-dropped-overflow* 0
         *rec-prelink-qn* 0 *rec-modes-n* 1)
   (rec-fm-reset)
-  (host-code-reset)
+  (rec-region-reset)
+  (setq *rec-region-resets* (host-code-resets))
   (rec-reset-others)
+  nil)
+
+(defun rec-region-follow ()
+  "when the region was emptied the blocks went, and the table drops them"
+  (unless (= (host-code-resets) *rec-region-resets*) (rec-reset))
   nil)
 
 (defun rec-drop (key)
@@ -778,8 +812,14 @@
           (aref *rec-cell-to* cell) (+ slot 1)))
   nil)
 
+(defmacro rec-no-cell (fn)
+  "in a kit's second recompiler FN gives no cell: they are the region's, given out by its owner, so the second's
+   blocks do not link"
+  (when (rec-second-p) `(return-from ,fn +code-full+)))
+
 (defun rec-new-cell ()
   "a link cell for the block being written, emptied; +code-full+ when exhausted"
+  (rec-no-cell rec-new-cell)
   (when (>= *rec-cells* +code-links+)
     (setq *rec-cells* (+ +code-links+ 1))
     (return-from rec-new-cell +code-full+))
@@ -794,6 +834,7 @@
 
 (defun rec-new-cell-pair ()
   "two contiguous link cells for a two-way inline link cache, emptied -> the first; +code-full+ when exhausted"
+  (rec-no-cell rec-new-cell-pair)
   (when (> (+ *rec-cells* 2) +code-links+)
     (setq *rec-cells* (+ +code-links+ 1))
     (return-from rec-new-cell-pair +code-full+))
@@ -813,6 +854,7 @@
   "N link cells in a row for the block being written (a local table's: one
    per instance, hosts.lisp), emptied -> the first; +code-full+ when exhausted"
   (declare (type u32 n))
+  (rec-no-cell rec-new-cells)
   (when (> (+ *rec-cells* n) +code-links+)
     (setq *rec-cells* (+ +code-links+ 1))
     (return-from rec-new-cells +code-full+))
@@ -841,6 +883,10 @@
         ((= local 1) 3)
         (t 0)))
 
+(defmacro rec-region-give-up (cause)
+  "in a kit's second recompiler: the region, full (CAUSE 1), is emptied by its owner"
+  (when (rec-second-p) `(when (= ,cause 1) (rec-kit:region-empty))))
+
 (defun rec-reset-for (cause)
   "every block dropped for CAUSE (rec-full-cause), counted with its numbers"
   (declare (type u8 cause))
@@ -849,6 +895,8 @@
         ((= cause 4) (setq *rec-resets-cells* (+ *rec-resets-cells* 1)))
         (t (setq *rec-resets-local* (+ *rec-resets-local* 1))))
   (setq *rec-resets* (+ *rec-resets* 1))
+  ;; a kit's second recompiler has the region's owner empty it
+  (rec-region-give-up cause)
   (rec-reset))
 
 (defun rec-say-cache ()
@@ -901,6 +949,16 @@
   (host-rec-unlock)
   (rec-resume-world)
   nil)
+
+;; what a kit's second recompiler (docs/rec.md) asks of the first, the region's owner. The second runs on the owner's
+;; host thread, between its runs, and holds no lock
+(defmacro define-rec-region-owner ()
+  (unless (rec-second-p)
+    `(defun rec-kit:region-empty ()
+       "the region is full: it is emptied, the owner's table with it"
+       (rec-room *rec-gen* 1)
+       nil)))
+(define-rec-region-owner)
 
 (declaim (type u8 *rec-stale* *rec-gone-all*) (type u32 *rec-gone-n* *rec-told*) (type u64 *rec-lines-gone*)
          (type (simple-array u64 (64)) *rec-gone-at* *rec-gone-len*) (type (simple-array u64 (16)) *rec-made-at*)
@@ -1506,12 +1564,12 @@
 (defun rec-count-run (slot n)
   "count a run of block SLOT that ran N guest instructions (the first N)"
   (declare (type u32 n))
-  (host-rec-count-add +rec-count-entered+ 1)
-  (host-rec-count-add +rec-count-ran+ n)
-  (host-rec-count-add +rec-count-ran-native+
-                      (logcount (if (>= n 64)
-                                    (aref *rec-mask* slot)
-                                    (logand (aref *rec-mask* slot) (- (ash 1 n) 1)))))
+  (rec-counter-add +rec-count-entered+ 1)
+  (rec-counter-add +rec-count-ran+ n)
+  (rec-counter-add +rec-count-ran-native+
+                   (logcount (if (>= n 64)
+                                 (aref *rec-mask* slot)
+                                 (logand (aref *rec-mask* slot) (- (ash 1 n) 1)))))
   n)
 
 (defmacro rec-with-translate-bucket (&body body)
@@ -1525,6 +1583,7 @@
 (defun rec-lookup-key (pc key)
   "the slot of the block at PC in the guest's mode KEY, translated if need be"
   (declare (type u64 pc key))
+  (rec-region-following)
   (let ((slot (rec-slot key)))
     (if (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
         slot
@@ -2086,11 +2145,11 @@
   "count a linked run whose first block has LEN instructions, which ran N in all and left the guest at PC: the
    cell it returned from is the next run's to fill (rec-link-after) -> N"
   (declare (type u32 len n) (type u64 pc))
-  (host-rec-count-add +rec-count-entered+ 1)
-  (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
-  (host-rec-count-add +rec-count-ran+ n)
-  (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
-  (host-rec-count-add +rec-count-probed+ (host-code-chain-probed))
+  (rec-counter-add +rec-count-entered+ 1)
+  (when (> n len) (rec-counter-add +rec-count-linked+ 1))
+  (rec-counter-add +rec-count-ran+ n)
+  (rec-counter-add +rec-count-ran-native+ (host-code-chain-native))
+  (rec-counter-add +rec-count-probed+ (host-code-chain-probed))
   (rec-link-pend pc)
   n)
 
@@ -2345,8 +2404,7 @@
   (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
         (exc (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" state)))
     `(progn
-       (declaim (type u8 *rec-enabled*))
-       (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
+       (define-rec-switch)
        (declaim (type u64 *rec-fit-steps*))
        (defparameter *rec-fit-steps* 0 "steps run because a block did not fit in what was left of the slice")
        (defun ,name (cpu max)
