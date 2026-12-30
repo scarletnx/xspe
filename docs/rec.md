@@ -1048,6 +1048,9 @@ when it needs the room itself, and the other sees before its own next lookup tha
 other. The summary of a run says how often the other interpreted for want of room. `--interp` turns both off (they share
 `*rec-enabled*`), and each counts its own runs.
 
+In the Switch's lle kit the second is the audio DSP's, a Cortex-A9 beside the A57s: `src/rec/nxadsp.lisp` makes its
+blocks from what `src/sys/nx/adsp` declares, by the form of the 3DS's (`define-a32-system-blocks`, "AArch32" below).
+
 The limits: two recompilers at the most (so none beside the PS3's SPU); only the main one's blocks link; both run on one
 host thread; and the second's guest goes
 through block.lisp's hooks (above), not `define-rec-guest`, which says so. A guest of `define-rec-guest` cannot leave
