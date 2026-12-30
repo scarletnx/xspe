@@ -1200,6 +1200,16 @@
       (saw)
       ;; more spaces than there are tables, each one twice
       (dotimes (i 2) (loop for k of-type u32 from 2 below +spaces+ do (space-turn k +org+ rec-p) (saw)))
+      ;; the ASID in TTBR1_EL1 (TCR_EL1.A1): one TTBR0_EL1 with two, one after the other, and a TLBI of the second
+      (setf (aref (a64-sr *b*) isa.a64::+sr-tcr-el1+) (logior (aref (a64-sr *b*) isa.a64::+sr-tcr-el1+) (ash 1 22)))
+      (loop for asid of-type u32 from 101 below 103 do
+        (setf (aref (a64-sr *b*) isa.a64::+sr-ttbr1-el1+) (ash (the u64 asid) 48))
+        (isa.a64::a64-tlb-switch *b*)
+        (dotimes (i 2) (space-turn 0 +org+ rec-p) (saw)))
+      (map-in-space 0 page (space-page 37) 1)
+      (isa.a64::a64-tlb-flush-asid *b* 102)
+      (space-turn 0 +org+ rec-p)
+      (saw)
       (dotimes (k +spaces+)
         (dolist-u32 (d (64 128 192)) (setq h (mix64 h (wmem-read 64 (+ (space-page k) d) :le))))))
     h))

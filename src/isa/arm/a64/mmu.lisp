@@ -199,7 +199,7 @@
 ;;; The pages of the caches above that are plain memory, once more in the wide space, where recompiled code finds one
 ;;; with a load of its own (DEFINE-GUEST-PAGE-MAP, below): a table of +A64-PAGE-ENTRIES+ by the page, each of two words,
 ;;; the page's VA (all ones: no page) and what makes a VA of it its PA when added. A core slot has +A64-PAGE-SPACES+ pairs
-;;; of tables, loads and stores: the first is EL1's, each other one EL0's in an address space, named by its TTBR0_EL1,
+;;; of tables, loads and stores: the first is EL1's, each other one EL0's in an address space (TTBR0_EL1 and ASID),
 ;;; which finds its pages as it left them when it comes back: a TLBI empties them, as the architecture has it, and not the
 ;;; switch. The code that runs reads its core's and EL's at A64-LOAD-PAGES and A64-STORE-PAGES, and EL0's, for LDTR and
 ;;; STTR, at A64-USER-LOAD-PAGES and A64-USER-STORE-PAGES (A64-PAGES-SET). A page is in the stores' only while no block is
@@ -221,7 +221,7 @@
 (defparameter *a64-pages-kept* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0)
   "of each table the entries that have a page, a bit each in 8 words")
 (defparameter *a64-space-of* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
-  "whose each pair of a slot's tables is: TTBR0_EL1 with bit 0 set, 2 for EL1's, 0 nobody's, its tables' words any")
+  "whose each pair of a slot's tables is: TTBR0_EL1 with the ASID in use (TCR_EL1.A1) and bit 0 set, 2 for EL1's, 0 nobody's, its tables' words any")
 (defparameter *a64-space-asid* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0) "that space's ASID")
 (defparameter *a64-space-now* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
   "of each slot the last one asked for")
@@ -317,7 +317,7 @@
         (when (= (aref *a64-space-of* pair) 0) (a64-space-take pair 2 0))
         pair)
       (let ((pair (+ (* slot +a64-page-spaces+) (aref *a64-space-now* slot)))
-            (of (logior (sreg ttbr0-el1) 1)))
+            (of (logior (logand (sreg ttbr0-el1) #xFFFFFFFFFFFF) (ash (the u64 (a64-asid cpu)) 48) 1)))
         (declare (type u32 pair) (type u64 of))
         (if (= (aref *a64-space-of* pair) of) pair (a64-space-find cpu slot of)))))
 
