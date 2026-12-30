@@ -1533,6 +1533,7 @@
     (loop
       (when (or end (>= n +rec-max-insns+)) (return))
       (let ((insn (rec-fetch at)))
+        (setq *rec-insn-pc* at)         ; REC-OUTSIDE-P may ask where INSN is
         (cond
           ;; a branch with a delay slot the block holds: it and its slot end the block
           ((and (rec-delay-branch-p at insn) (<= (+ n 2) +rec-max-insns+)
