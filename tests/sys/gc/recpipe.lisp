@@ -6,6 +6,12 @@
 (defconstant +wg-ring+ #x00100000)
 (defconstant +wg-stores+ 9 "the program's stores, before its self-loop")
 
+(defmacro edge-program ()
+  "two 8-byte stores at the window's end: the last that fits it, and one that leaves it by four bytes"
+  (let ((words (isa.ppc:ppu-assemble '((stfd 2 4088 3) (stfd 2 4092 3) (b 0)) #x80010100)))
+    `(progn
+       ,@(loop for w in words for a from #x10100 by 4 collect `(sys.gc::gc-write32 ,a ,w)))))
+
 (declaim (type (simple-array u8 (256)) *seen*))
 (defparameter *seen* (make-array 256 :element-type 'u8 :initial-element 0))
 
@@ -24,6 +30,7 @@
   (sys.gc::dol-boot)
   (rec-reset)
   (pipe-program)
+  (edge-program)
   (sys.gc::gc-write16 #x0C000002 cr)
   (sys.gc::gc-write32 #x0C00300C +wg-ring+)
   (sys.gc::gc-write32 #x0C003010 (+ +wg-ring+ #xFE0))
@@ -39,10 +46,11 @@
           (aref (ppu-spr cpu) 913) 4))
   nil)
 
-(defun run (native)
-  (declare (type u8 native))
+(defun run (native stores)
+  "the STORES of the program at the pc, and its self-loop"
+  (declare (type u8 native) (type u32 stores))
   (setq *rec-enabled* native sys.gc::*cpi* 1 sys.gc::*insns* 0 sys.gc::*gc-stop* 0
-        sys.gc::*insn-limit* (+ +wg-stores+ 1))
+        sys.gc::*insn-limit* (+ stores 1))
   (sys.gc::gc-run)
   nil)
 
@@ -51,6 +59,19 @@
     (declare (type u64 n))
     (dotimes (i (length *rec-interp-counts*))
       (setq n (+ n (aref *rec-interp-counts* i))))
+    n))
+
+(defun due (fill)
+  "how many of the program's stores a block must leave to the interpreter from FILL on: each that closes a burst,
+   and the quantized one; -1 where one must not"
+  (declare (type u32 fill))
+  (let ((c fill) (n 0))
+    (declare (type u32 c n))
+    (dotimes (i +wg-stores+)
+      (let ((bytes (case i (0 1) (1 2) (4 8) (5 8) (8 2) (t 4))))
+        (declare (type u32 bytes))
+        (when (or (= i 8) (>= (+ c bytes) 32)) (setq n (+ n 1)))
+        (setq c (logand (+ c bytes) 31))))
     n))
 
 (defun take ()
@@ -72,24 +93,49 @@
   (setq *rec-enabled* 1)
   (unless (and (rec-translated-p sys.gc::*cpu*) (= *rec-gc-wgp* 1))
     (host-write-string "the pipe is not mapped") (host-newline) (return-from main 1))
-  (let ((diffs 0) (left 0))
-    (declare (type u32 diffs) (type u64 left))
+  (let ((diffs 0) (left 0) (wrong 0))
+    (declare (type u32 diffs wrong) (type u64 left))
     (dotimes (fill 32)
       (start fill 0)
-      (run 0)
+      (run 0 +wg-stores+)
       (take)
       (dotimes (i 256) (setf (aref *kept* i) (aref *seen* i)))
       (start fill 0)
       (rec-reset-interp-counts)
-      (run 1)
-      (setq left (+ left (interpreted-stores)))
+      (run 1 +wg-stores+)
+      ;; a program that no block ran counts none, and each fill's due is 1 at least
+      (let ((n (interpreted-stores)))
+        (declare (type u64 n))
+        (when (/= n (due fill))
+          (host-write-string "fill ") (host-write-dec fill) (host-write-string ": interpreted ") (host-write-dec n)
+          (host-write-string " due ") (host-write-dec (due fill)) (host-newline)
+          (setq wrong (+ wrong 1)))
+        (setq left (+ left n)))
       (take)
       (dotimes (i 256)
         (when (/= (aref *seen* i) (aref *kept* i)) (setq diffs (+ diffs 1)))))
     (host-write-string "fill 0..31: diffs ") (host-write-dec diffs)
     (host-write-string ", left to the interpreter ") (host-write-dec left)
     (host-write-string " of ") (host-write-dec (* 32 +wg-stores+)) (host-newline)
-    (when (/= diffs 0) (return-from main 1)))
+    (when (or (/= diffs 0) (/= wrong 0)) (return-from main 1)))
+  ;; the window's end: the store that leaves it is the interpreter's, with the interpreter's result
+  (start 0 0)
+  (setf (ppu-pc sys.gc::*cpu*) #x80010100 (ppu-npc sys.gc::*cpu*) #x80010100)
+  (run 0 2)
+  (take)
+  (dotimes (i 256) (setf (aref *kept* i) (aref *seen* i)))
+  (start 0 0)
+  (setf (ppu-pc sys.gc::*cpu*) #x80010100 (ppu-npc sys.gc::*cpu*) #x80010100)
+  (rec-reset-interp-counts)
+  (run 1 2)
+  (let ((n (interpreted-stores)) (diffs 0))
+    (declare (type u64 n) (type u32 diffs))
+    (take)
+    (dotimes (i 256)
+      (when (/= (aref *seen* i) (aref *kept* i)) (setq diffs (+ diffs 1))))
+    (host-write-string "window end: diffs ") (host-write-dec diffs)
+    (host-write-string ", left to the interpreter ") (host-write-dec n) (host-write-string " of 2") (host-newline)
+    (when (or (/= diffs 0) (/= n 1)) (return-from main 1)))
   ;; an unconfigured FIFO: the pipe is closed and every store is the interpreter's
   (start 0 0)
   (sys.gc::gc-write32 #x0C00300C 0)
@@ -100,7 +146,7 @@
     (setf (aref r 6) 0 (aref r 7) 0
           (aref (ppu-fpr cpu) 1) 0 (aref (ppu-ps1 cpu) 1) 0 (aref (ppu-fpr cpu) 2) 0 (aref (ppu-ps1 cpu) 2) 0))
   (rec-reset-interp-counts)
-  (run 1)
+  (run 1 +wg-stores+)
   (host-write-string "no FIFO: left to the interpreter ") (host-write-dec (interpreted-stores))
   (host-write-string " of ") (host-write-dec +wg-stores+) (host-newline)
   ;; DBAT1 narrowed to 32 MiB: MEM1 stays in both views, the window at the pipe goes
