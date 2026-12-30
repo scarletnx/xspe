@@ -619,6 +619,8 @@
   (pl061-reset *gpio*)
   (fwcfg-reset *fwcfg*)
   (fwcfg-set-wide-memory *fwcfg* (+ +ram-backing+ *ram-size*))
+  (pflash-configure *pflash0* #x40000 4 2)
+  (pflash-configure *pflash1* #x40000 4 2)
   (pflash-reset *pflash0*)
   (pflash-reset *pflash1*)
   (virtblk-setup *vblk* +vio-rev-12+)

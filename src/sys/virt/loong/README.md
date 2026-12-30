@@ -44,10 +44,8 @@ command line and `a2` an EFI system table, whose tables name the initial RAM dis
 - Not there: more CPUs, the platform bus, NUMA, memory hot plug, ACPI and SMBIOS tables (so firmware that needs
   `etc/table-loader` finds none), the 64-bit PCI window, the EFI boot memory map (QEMU's says that it holds 0 bytes), the
   tree's `rng-seed`.
-- The flashes are `src/dev/storage/pflash`'s: 4 KiB blocks and a bank of 8 bits, where QEMU has 256 KiB sectors and a
-  bank of 32 bits, so a guest's CFI query and erase differ.
-  EDK2 (QEMU's `edk2-loongarch64-code.fd`) stops in DXE when it writes its
-  variables to flash 1: it uses write to buffer (E8h), which that device refuses by name.
+- The flashes use `src/dev/storage/pflash` configured with QEMU's geometry (256 KiB sectors, 32-bit bank of two 16-bit
+  devices), CFI query (`98h`), and write to buffer (`E8h`).
 - The second to fourth UARTs are connected to nothing.
 - A fw_cfg DMA outside RAM is left out and said.
 

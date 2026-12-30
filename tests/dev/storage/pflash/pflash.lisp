@@ -1,17 +1,19 @@
-;;;; pflash.lisp - tests of the CFI flash: read array, status, program, block erase, read only, OVMF's probe.
+;;;; pflash.lisp - tests of the CFI flash: read array, status, CFI query, program, write to buffer, block erase,
+;;;; read only, OVMF's probe, 8-bit 4 KiB and 32-bit 256 KiB virt geometry.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A flash of the test's own, 8 KiB of the staging area; the commands are
-;;;; [QEMU-PFLASH]'s. OVMF's probe of its variable store (edk2's
-;;;; QemuFlashFvbServicesRuntimeDxe, QemuFlashDetected) writes 70h and
-;;;; reads the status where a byte of the array was, then 50h and FFh.
+;;;; Flashes of the test's own in the staging area: *F* tests the default 8-bit
+;;;; 4 KiB geometry (including OVMF's probe and write to buffer), and *F2* tests
+;;;; the 32-bit 256 KiB virt geometry (two 16-bit chips in parallel).
 
 (in-package :dev.storage.pflash)
 
-(declaim (type pflash *f*) (type u32 *fails* *ea*))
+(declaim (type pflash *f* *f2*) (type u32 *fails* *ea* *ea2*))
 (defparameter *f* (make-pflash))
+(defparameter *f2* (make-pflash))
 (defparameter *fails* 0)
 (defparameter *ea* #x10000)
+(defparameter *ea2* #x100000)
 
 (defun chk (what got want)
   (declare (type u64 got want))
@@ -54,6 +56,110 @@
   (chk "read-only status" (pflash-read *f* #x200 1) #x90)
   (pflash-write *f* 0 1 #x50)
   (chk "read-only array" (pflash-read *f* #x200 1) 0)
+
+  ;; 8-bit 4 KiB CFI query (98h) and write to buffer (E8h)
+  (pflash-attach *f* *ea* #x2000 0)
+  (pflash-write *f* 0 1 #x98)
+  (chk "8b cfi Q" (pflash-read *f* #x10 1) #x51)
+  (chk "8b cfi R" (pflash-read *f* #x11 1) #x52)
+  (chk "8b cfi Y" (pflash-read *f* #x12 1) #x59)
+  (chk "8b cfi size" (pflash-read *f* #x27 1) 13)
+  (chk "8b cfi wbuf" (pflash-read *f* #x2A 1) 8)
+  (chk "8b cfi blocks-1" (pflash-read *f* #x2D 1) 1)
+  (chk "8b cfi sec/256" (pflash-read *f* #x2F 1) #x10)
+  (pflash-write *f* 0 1 #xFF)
+  (chk "8b array after cfi" (pflash-read *f* #x10 1) #x10)
+
+  (pflash-write *f* #x200 1 #xE8)
+  (chk "8b buf ready" (pflash-read *f* #x200 1) #x80)
+  (pflash-write *f* #x200 1 3)
+  (pflash-write *f* #x200 1 #xAA)
+  (pflash-write *f* #x201 1 #xBB)
+  (pflash-write *f* #x202 1 #xCC)
+  (pflash-write *f* #x203 1 #xDD)
+  (pflash-write *f* #x200 1 #xD0)
+  (chk "8b buf status" (pflash-read *f* #x200 1) #x80)
+  (pflash-write *f* 0 1 #xFF)
+  (chk "8b buf programmed" (pflash-read *f* #x200 4) #xDDCCBBAA)
+
+  ;; aborted write to buffer leaves staging memory untouched
+  (pflash-write *f* #x204 1 #xE8)
+  (pflash-write *f* #x204 1 1)
+  (pflash-write *f* #x204 1 #x11)
+  (pflash-write *f* #x205 1 #x22)
+  (pflash-write *f* #x204 1 #xFF)
+  (chk "8b buf aborted" (pflash-read *f* #x204 2) #x0504)
+
+  ;; read-only write to buffer sets status error bit 4 and keeps array
+  (pflash-attach *f* *ea* #x2000 1)
+  (pflash-write *f* #x210 1 #xE8)
+  (pflash-write *f* #x210 1 1)
+  (pflash-write *f* #x210 1 #x99)
+  (pflash-write *f* #x211 1 #x88)
+  (pflash-write *f* #x210 1 #xD0)
+  (chk "8b buf ro status" (pflash-read *f* #x210 1) #x90)
+  (pflash-write *f* 0 1 #x50)
+  (chk "8b buf ro array" (pflash-read *f* #x210 2) #x1110)
+
+  ;; 32-bit 256 KiB virt geometry (two 16-bit devices in a 32-bit bank)
+  (pflash-configure *f2* #x40000 4 2)
+  (pflash-attach *f2* *ea2* #x1000000 0)
+  (pflash-reset *f2*)
+  (pflash-write *f2* 0 4 #x00980098)
+  (chk "32b cfi Q" (pflash-read *f2* #x40 4) #x00510051)
+  (chk "32b cfi R" (pflash-read *f2* #x44 4) #x00520052)
+  (chk "32b cfi Y" (pflash-read *f2* #x48 4) #x00590059)
+  (chk "32b cfi size 16M" (pflash-read *f2* #x9C 4) #x00170017)
+  (chk "32b cfi wbuf" (pflash-read *f2* #xA8 4) #x000B000B)
+  (chk "32b cfi regions" (pflash-read *f2* #xB0 4) #x00010001)
+  (chk "32b cfi blocks-1" (pflash-read *f2* #xB4 4) #x003F003F)
+  (chk "32b cfi sec hi" (pflash-read *f2* #xC0 4) #x00020002)
+  (chk "32b cfi PRI" (pflash-read *f2* #xC4 4) #x00500050)
+  (chk "32b cfi 16b hi" (pflash-read *f2* #x42 2) #x0051)
+  (chk "32b cfi 8b lo" (pflash-read *f2* #x40 1) #x51)
+  (pflash-write *f2* 0 4 #x00FF00FF)
+
+  ;; 32-bit single program, write to buffer (E8h), and 256 KiB sector erase
+  (pflash-attach *f2* *ea2* #x80000 0)
+  (pflash-reset *f2*)
+  (mem-write 32 (+ *ea2* #x3FFFC) #x11223344 :le)
+  (mem-write 32 (+ *ea2* #x40000) #x55667788 :le)
+  (mem-write 32 (+ *ea2* #x7FFFC) #x99AABBCC :le)
+  (pflash-write *f2* #x100 4 #x00400040)
+  (pflash-write *f2* #x100 4 #xCAFEBABE)
+  (chk "32b prog status" (pflash-read *f2* #x100 4) #x00800080)
+  (pflash-write *f2* 0 4 #x00FF00FF)
+  (chk "32b programmed" (pflash-read *f2* #x100 4) #xCAFEBABE)
+
+  (pflash-write *f2* #x40200 4 #x00E800E8)
+  (chk "32b buf ready" (pflash-read *f2* #x40200 4) #x00800080)
+  (pflash-write *f2* #x40200 4 #x00020002)
+  (pflash-write *f2* #x40200 4 #x12345678)
+  (pflash-write *f2* #x40204 4 #x9ABCDEF0)
+  (pflash-write *f2* #x40208 4 #x0F1E2D3C)
+  (pflash-write *f2* #x40200 4 #x00D000D0)
+  (chk "32b buf status" (pflash-read *f2* #x40200 4) #x00800080)
+  (pflash-write *f2* 0 4 #x00FF00FF)
+  (chk "32b buf word 0" (pflash-read *f2* #x40200 4) #x12345678)
+  (chk "32b buf word 1" (pflash-read *f2* #x40204 4) #x9ABCDEF0)
+  (chk "32b buf word 2" (pflash-read *f2* #x40208 4) #x0F1E2D3C)
+
+  (pflash-write *f2* #x40200 4 #x00200020)
+  (pflash-write *f2* #x40200 4 #x00D000D0)
+  (chk "32b erase status" (pflash-read *f2* #x40200 4) #x00800080)
+  (pflash-write *f2* 0 4 #x00FF00FF)
+  (chk "32b erased start" (pflash-read *f2* #x40000 4) #xFFFFFFFF)
+  (chk "32b erased mid" (pflash-read *f2* #x40200 4) #xFFFFFFFF)
+  (chk "32b erased end" (pflash-read *f2* #x7FFFC 4) #xFFFFFFFF)
+  (chk "32b sec0 kept" (pflash-read *f2* #x3FFFC 4) #x11223344)
+
+  ;; quad 8-bit status replication (bank-width 4, device-width 1)
+  (pflash-configure *f2* #x40000 4 1)
+  (pflash-write *f2* 0 4 #x70707070)
+  (chk "4x8b status 32" (pflash-read *f2* 0 4) #x80808080)
+  (chk "4x8b status 16" (pflash-read *f2* 0 2) #x8080)
+  (pflash-write *f2* 0 4 #x50505050)
+
   (host-write-string "failures: ") (host-write-udec *fails*)
   (host-newline))
 

@@ -31,7 +31,7 @@ the limit in the FIS's expansion bytes; an ATAPI device aborts such a PIO comman
 | I/O APIC, local APIC, HPET | `src/dev/irq/ioapic`, `src/dev/irq/lapic`, `src/dev/timer/hpet`, `apic.lisp` | written; SeaBIOS uses the PIC |
 | fw_cfg (signature, ID, file directory, e820, boot order, DMA) | `src/dev/misc/fwcfg`, `fwcfg.lisp` | done; no ACPI tables |
 | AHCI + ATAPI, std VGA, i8042 + PS/2 | `sata.lisp`, `stdvga.lisp`, `i8042.lisp`, `show.lisp` (the device agent's) | listed |
-| OVMF's flash: the code as the BIOS image, the variable store a CFI flash below it ([QEMU-PFLASH]) | `src/dev/storage/pflash`, `mem.lisp`, `main.lisp` | the flash's commands (program, block erase, status); its writes stay for the run, the file is not written; no write-to-buffer |
+| OVMF's flash: the code as the BIOS image, the variable store a CFI flash below it ([QEMU-PFLASH]) | `src/dev/storage/pflash`, `mem.lisp`, `main.lisp` | the flash's commands (program, write to buffer, block erase, status); its writes stay for the run, the file is not written |
 
 ## Running
 

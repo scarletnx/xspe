@@ -483,6 +483,8 @@
   (ls7artc-reset *rtc*)
   (ged-reset *ged*)
   (fwcfg-reset *fwcfg*)
+  (pflash-configure *flash0* #x40000 4 2)
+  (pflash-configure *flash1* #x40000 4 2)
   (pflash-reset *flash0*)
   (pflash-reset *flash1*)
   (pci-msg-reset)

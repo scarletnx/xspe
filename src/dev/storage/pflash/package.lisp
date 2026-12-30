@@ -4,5 +4,5 @@
 (defpackage :dev.storage.pflash
   (:use :cl :core :lib :dev)
   (:export
-    #:pflash #:make-pflash #:pflash-attach #:pflash-size #:pflash-reset #:pflash-read #:pflash-write
-    #:pflash-array-p #:pflash-writes))
+    #:pflash #:make-pflash #:pflash-attach #:pflash-configure #:pflash-size #:pflash-reset
+    #:pflash-read #:pflash-write #:pflash-array-p #:pflash-writes))

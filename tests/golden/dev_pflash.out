@@ -10,5 +10,44 @@ ok the first block kept: FFFEFDFC
 ok writes: 00000002
 ok read-only status: 00000090
 ok read-only array: 00000000
+ok 8b cfi Q: 00000051
+ok 8b cfi R: 00000052
+ok 8b cfi Y: 00000059
+ok 8b cfi size: 0000000D
+ok 8b cfi wbuf: 00000008
+ok 8b cfi blocks-1: 00000001
+ok 8b cfi sec/256: 00000010
+ok 8b array after cfi: 00000010
+ok 8b buf ready: 00000080
+ok 8b buf status: 00000080
+ok 8b buf programmed: DDCCBBAA
+ok 8b buf aborted: 00000504
+ok 8b buf ro status: 00000090
+ok 8b buf ro array: 00001110
+ok 32b cfi Q: 00510051
+ok 32b cfi R: 00520052
+ok 32b cfi Y: 00590059
+ok 32b cfi size 16M: 00170017
+ok 32b cfi wbuf: 000B000B
+ok 32b cfi regions: 00010001
+ok 32b cfi blocks-1: 003F003F
+ok 32b cfi sec hi: 00020002
+ok 32b cfi PRI: 00500050
+ok 32b cfi 16b hi: 00000051
+ok 32b cfi 8b lo: 00000051
+ok 32b prog status: 00800080
+ok 32b programmed: CAFEBABE
+ok 32b buf ready: 00800080
+ok 32b buf status: 00800080
+ok 32b buf word 0: 12345678
+ok 32b buf word 1: 9ABCDEF0
+ok 32b buf word 2: 0F1E2D3C
+ok 32b erase status: 00800080
+ok 32b erased start: FFFFFFFF
+ok 32b erased mid: FFFFFFFF
+ok 32b erased end: FFFFFFFF
+ok 32b sec0 kept: 11223344
+ok 4x8b status 32: 80808080
+ok 4x8b status 16: 00008080
 failures: 0
 [exit 0]
