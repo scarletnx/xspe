@@ -1,8 +1,8 @@
-;;;; wiring.lisp - one kit as a net, written as SVG (tools/wiring-map.py kit).
+;;;; kit.lisp - one kit as a net, written as SVG (tools/pencil/kit.py).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded last, after a machine's files, tools/ci/undefined-names.lisp and the case's facts (*W-FILES*, the files
-;;;; loaded, and names that wiring-map.py takes from the case). It reads what the kit declared (*DEVICES*, *BUSMAPS*,
+;;;; loaded, and names that kit.py takes from the case). It reads what the kit declared (*DEVICES*, *BUSMAPS*,
 ;;;; *MODELS*, *UNITS*, *API-CALLS*) and walks every function (undefined-names.lisp's walk, macros expanded) to see which
 ;;;; file calls which. Nothing of the machine runs and no name of a machine or device is written here.
 ;;;; It prints the SVG between the lines "<?xml" and "</svg>".
@@ -18,6 +18,7 @@
 (defvar *w-first* (make-hash-table) "file -> line of its first function")
 (defvar *w-called* (make-hash-table :test 'equal) "(from . to) -> calls, between files; FROM -1: a generated function")
 (defvar *w-mentioned* (make-hash-table) "file -> another file writes one of its names")
+(defvar *w-self* (make-hash-table) "file -> it calls its own macro at top level")
 (defvar *w-main* (make-hash-table) "file -> it holds the machine's entry")
 
 ;;; ---- reading the files -----------------------------------------------------------------------------
@@ -51,7 +52,7 @@
 (defun w-scan (k path)
   "the definitions of the file PATH, number K"
   (with-open-file (in path)
-    (let ((package "CL-USER") (n 0))
+    (let ((package "CL-USER") (n 0) (macros nil))
       (loop for line = (read-line in nil)
             while line
             do (incf n)
@@ -59,6 +60,11 @@
                                 (char= (char line (w-indent line)) #\() (w-tokens line)))
                       (op (and tok (string-downcase (first tok))))
                       (name (and tok (rest tok) (w-bare (second tok)))))
+                 ;; a file that calls its own macro at top level runs by itself as it loads
+                 (when (and op (= (w-indent line) 0) (member (string-right-trim ")" op) macros :test #'equal))
+                   (setf (gethash k *w-self*) t))
+                 (when (and name (equal op "defmacro"))
+                   (push (string-downcase name) macros))
                  (cond ((null name))
                        ((equal op "in-package") (setf package (string-upcase (string-trim "#:\"" (second tok)))))
                        ((equal op "define-device-access")
@@ -71,6 +77,9 @@
                         (unless (gethash k *w-first*) (setf (gethash k *w-first*) n)))
                        ((equal op "define-machine-entry") (setf (gethash k *w-main*) t))
                        ((and (>= (length op) 3) (equal (subseq op 0 3) "def"))
+                        ;; (defX "name" ...) puts a function in a table under that name: the console's program calls it
+                        (when (search (concatenate 'string op " \"") (string-downcase line))
+                          (setf (gethash k *w-main*) t))
                         (when (member op '("defun" "defdevice" "defdevreg" "defunit" "defhle") :test #'equal)
                           (cond ((equal op "defdevice") (unless (gethash name *w-dev*) (setf (gethash name *w-dev*) (cons k n))))
                                 ((equal op "defdevreg"))
@@ -212,15 +221,21 @@
 (defun w-url (path &optional line)
   (format nil "https://github.com/scarletnx/xspe/blob/~A/~A~@[#L~D~]" *w-commit* path line))
 
+(defun w-font (class)
+  (cond ((equal class "h") "font-size=\"19\" font-weight=\"700\"")
+        ((equal class "c") "font-size=\"14\" font-weight=\"700\"")
+        ((equal class "s") "font-size=\"11\"")
+        (t "font-size=\"13\"")))
+
 (defun w-text (x y s &optional (class "t") (anchor "start"))
-  (format t "<text x=\"~D\" y=\"~D\" class=\"~A\" text-anchor=\"~A\">~A</text>~%" x y class anchor (w-esc s)))
+  (format t "<text x=\"~D\" y=\"~D\" ~A text-anchor=\"~A\">~A</text>~%" x y (w-font class) anchor (w-esc s)))
 
 (defun w-box (x y w h class label sub title url &optional (edges nil))
   "one node, its lines to others inside its group, so that pointing at it shows them"
-  (format t "<g class=\"n\">~%")
+  (format t "<g>~%")
   (dolist (e edges) (format t "~A~%" e))
   (when url (format t "<a href=\"~A\">~%" (w-esc url)))
-  (format t "<rect x=\"~D\" y=\"~D\" width=\"~D\" height=\"~D\" rx=\"4\" class=\"~A\"/>~%" x y w h class)
+  (format t "<rect x=\"~D\" y=\"~D\" width=\"~D\" height=\"~D\" fill=\"none\" stroke=\"#000\"/>~%" x y w h)
   (format t "<title>~A</title>~%" (w-esc title))
   (w-text (+ x 8) (+ y 14) label)
   (when sub (w-text (+ x 8) (+ y 27) sub "s"))
@@ -229,8 +244,12 @@
 
 (defun w-curve (x1 y1 x2 y2 class count)
   (let ((mid (floor (+ x1 x2) 2)))
-    (format nil "<path class=\"~A\" d=\"M~D ~D C~D ~D ~D ~D ~D ~D\" stroke-width=\"~,1F\"/>"
-            class x1 y1 mid y1 mid y2 x2 y2 (min 4.0 (+ 0.8 (/ count 12.0))))))
+    (format nil "<path fill=\"none\" stroke=\"#000\" opacity=\".3\"~A d=\"M~D ~D C~D ~D ~D ~D ~D ~D\" stroke-width=\"~,1F\"/>"
+            (if (equal class "dec") " stroke-dasharray=\"5 4\"" "") x1 y1 mid y1 mid y2 x2 y2 (min 4.0 (+ 0.8 (/ count 12.0))))))
+
+;;; a kit that declares none of one of these has not loaded its file either
+(defun w-reg (name)
+  (if (boundp name) (symbol-value name) nil))
 
 ;;; ---- the picture -------------------------------------------------------------------------------------------
 
@@ -295,7 +314,7 @@
                    (incf y 34))
                  (setf height (max height y))))
       ;; the console: processors, memory maps, devices
-      (dolist (m (reverse *models*))
+      (dolist (m (reverse (w-reg '*models*)))
         (when (eq (getf (cdr m) :role) :machine)
           (w-node (format nil "proc:~A" (car m)) "processor" "console" (w-strip (string (car m))))
           (push (list left-y 34 "con" (w-strip (string (car m))) (w-mhz (getf (cdr m) :clock-hz))
@@ -312,7 +331,7 @@
                         (and to (list (list to 1 "dec")))))
                 boxes)
           (incf left-y 40)))
-      (dolist (b (reverse *busmaps*))
+      (dolist (b (reverse (w-reg '*busmaps*)))
         (let* ((name (symbol-name (first b)))
                (where (gethash name *w-bus*))
                (lines (third b))
@@ -336,7 +355,7 @@
                                 (and (> (length lines) 14) (list (format nil "... and ~D more" (- (length lines) 14))))))
                   boxes)
             (incf left-y (+ h 6)))))
-      (dolist (d (reverse *devices*))
+      (dolist (d (reverse (w-reg '*devices*)))
         (let* ((name (symbol-name (car d)))
                (where (gethash name *w-dev*))
                (regs (length (getf (cdr d) :regs))))
@@ -369,34 +388,27 @@
       (let* ((per 3)
              (dead-y (+ height 40))
              (dead-h (+ 40 (* 17 (ceiling (max 1 (length dead)) per))))
-             (total (+ dead-y dead-h 90)))
+             (total (+ dead-y dead-h 100)))
         (format t "<?xml version=\"1.0\" encoding=\"UTF-8\"?>~%")
         (format t "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1280 ~D\" width=\"1280\" height=\"~D\" font-family=\"system-ui,sans-serif\">~%" total total)
-        (format t "<style>~%.bg{fill:#fff}.t{font-size:12px;fill:#191919}.s{font-size:10px;fill:#555}.h{font-size:18px;font-weight:700;fill:#191919}.c{font-size:13px;font-weight:700;fill:#191919}
-rect{stroke-width:1}.con{fill:#eef4fd;stroke:#257de0}.bus{fill:#eef4fd;stroke:#257de0}.dev{fill:#f4f4f4;stroke:#777}.own{fill:#e9f8f4;stroke:#00886a}.sh{fill:#f6f6f6;stroke:#999}.pc{fill:#fdf1ea;stroke:#c65a1e}.dead{fill:#fff4f4;stroke:#c62828;stroke-dasharray:5 3}
-path{fill:none;opacity:.38}.walk{stroke:#1c4f91}.dec{stroke:#7a3fb0;stroke-dasharray:6 4}
-.n:hover path{opacity:1;stroke-width:2.5}.n:hover rect{stroke-width:2.5}
-</style>~%")
-        (format t "<rect class=\"bg\" x=\"0\" y=\"0\" width=\"1280\" height=\"~D\"/>~%" total)
-        (w-text 10 26 (format nil "xspe wiring: ~A, mode ~A" *w-title* *w-mode*) "h")
-        (w-text 10 46 (format nil "Made from commit ~A (~A). ~D Lisp files are in this kit's list. A file that is loaded is not the same as a file that is used when a game runs."
-                              *w-commit* *w-date* n))
-        (w-text 10 64 "Solid line: a function of one file calls a function of the other (the compiler's reading, macros expanded). Dashed line: the kit declares the link. Thicker: more calls.")
-        (w-text 10 80 "Point at a box to light its lines; click to open the file. Calls into src/core and src/lib are not drawn: nearly everything uses them. Calls inside one column are in the hover text.")
-        (w-text 10 106 "1. The console (declared)" "c")
-        (w-text 350 106 "2. Its own code in xspe" "c")
-        (w-text 700 106 "3. Code shared with other consoles" "c")
-        (w-text 1055 106 "4. Toward the PC" "c")
+        (format t "<rect fill=\"#fff\" x=\"0\" y=\"0\" width=\"1280\" height=\"~D\"/>~%" total)
+        (w-text 10 26 (format nil "Pencil: ~A, mode ~A" *w-title* *w-mode*) "h")
+        (w-text 10 52 (format nil "Commit ~A. ~D Lisp files in this kit. Loaded is not the same as used in a game." *w-commit* n))
+        (w-text 10 74 "Solid line: calls. Dashed line: declared. Point at a box to read what it links, click it for the file.")
+        (w-text 10 106 "The console" "c")
+        (w-text 350 106 "Its own code" "c")
+        (w-text 700 106 "Shared code" "c")
+        (w-text 1055 106 "The computer" "c")
         ;; the console's boxes
         (dolist (bx boxes)
           (destructuring-bind (y h class label sub title url links &optional lines) bx
             (let ((edges (loop for (g count kind) in links
                                for p = (gethash g row)
                                when p collect (w-curve 280 (+ y 15) (nth (first p) xs) (+ (second p) 15) kind count))))
-              (format t "<g class=\"n\">~%")
+              (format t "<g>~%")
               (dolist (e edges) (format t "~A~%" e))
               (when url (format t "<a href=\"~A\">~%" (w-esc url)))
-              (format t "<rect x=\"10\" y=\"~D\" width=\"270\" height=\"~D\" rx=\"4\" class=\"~A\"/>~%<title>~A</title>~%" y h class (w-esc title))
+              (format t "<rect x=\"10\" y=\"~D\" width=\"270\" height=\"~D\" fill=\"none\" stroke=\"#000\"/>~%<title>~A</title>~%" y h (w-esc title))
               (w-text 18 (+ y 14) (w-cut label 40))
               (when sub (w-text 18 (+ y 27) sub "s"))
               (loop for l in lines
@@ -425,18 +437,18 @@ path{fill:none;opacity:.38}.walk{stroke:#1c4f91}.dec{stroke:#7a3fb0;stroke-dasha
                      (if file (w-url g) (format nil "https://github.com/scarletnx/xspe/tree/~A/~A" *w-commit* g))
                      (gethash g out)))))
         ;; loaded, and nobody calls it
-        (format t "<rect x=\"10\" y=\"~D\" width=\"1260\" height=\"~D\" rx=\"6\" class=\"dead\"/>~%" dead-y dead-h)
-        (w-text 20 (+ dead-y 20) (format nil "! Loaded, and nobody calls it: ~D files with functions that no other file of this kit calls or even names" (length dead)) "c")
+        (format t "<rect x=\"10\" y=\"~D\" width=\"1260\" height=\"~D\" fill=\"none\" stroke=\"#c00\"/>~%" dead-y dead-h)
+        (w-text 20 (+ dead-y 20) (format nil "! Loaded, and nobody calls it: ~D files. Nothing in this kit calls or names their functions; another console's kit may." (length dead)) "c")
         (loop for k in dead
               for i from 0
               do (let ((x (+ 20 (* 420 (mod i per)))) (y (+ dead-y 40 (* 17 (floor i per)))) (line (gethash k *w-first*)))
-                   (format t "<a href=\"~A\">~%<text x=\"~D\" y=\"~D\" class=\"t\">~A<title>~A line ~D</title></text>~%</a>~%"
+                   (format t "<a href=\"~A\">~%<text x=\"~D\" y=\"~D\" font-size=\"13\">~A<title>~A line ~D</title></text>~%</a>~%"
                            (w-esc (w-url (aref paths k) line)) x y
-                           (w-esc (w-cut (format nil "~A :~D" (subseq (aref paths k) 4) line) 60)) (aref paths k) line)))
+                           (w-esc (w-cut (format nil "~A :~D~:[~; *~]" (subseq (aref paths k) 4) line (gethash k *w-self*)) 60)) (aref paths k) line)))
         (when (null dead) (w-text 20 (+ dead-y 40) "none"))
-        (w-text 10 (+ dead-y dead-h 30) (format nil "~D processing units are declared (their own thread or card): ~{~(~A~)~^, ~}" (length *units*) (mapcar #'car *units*)))
-        (w-text 10 (+ dead-y dead-h 48) (format nil "~D calls of the computer's graphics and system interfaces are declared with their costs." (length *api-calls*)))
-        (w-text 10 (+ dead-y dead-h 66) "Not shown: who raises an interrupt, and calls made only through a table of addresses. A ring of files that only call each other counts as called.")
+        (w-text 10 (+ dead-y dead-h 26) "Not drawn: lines into src/core and src/lib (nearly everything uses them), interrupts, calls through a table of addresses.")
+        (w-text 10 (+ dead-y dead-h 46) "Lines inside one column are in the hover text. Files that only call each other count as called.")
+        (w-text 10 (+ dead-y dead-h 66) "* this file also runs something by itself as it loads, so it may be in use after all.")
         (format t "</svg>~%")
         (w-json)))))
 

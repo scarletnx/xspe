@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """follow.py - one guest instruction from its word to the computer, as an SVG; onto WebAssembly also a page that runs it.
 
-    tools/follow.py --ctil CTIL --build DIR OUTDIR wasm ISA INSN TEST
-    tools/follow.py --ctil CTIL --build DIR OUTDIR plan ISA INSN TEST
+    tools/pencil/follow.py --ctil CTIL --build DIR OUTDIR wasm ISA INSN TEST
+    tools/pencil/follow.py --ctil CTIL --build DIR OUTDIR plan ISA INSN TEST
 
 DIR is a configured build tree: its CTestTestfile gives the file list of TEST (tests/isel). "wasm" asks isel for the
-instruction's plan, writes a module, checks it under node against the DEFINSN and writes follow-INSN.html. "plan" takes
+instruction's plan, writes a module, checks it under node against the DEFINSN and writes follow-INSN.html and .js. "plan" takes
 the published plan of TEST's golden (tests/golden/TEST.out), which names the two machines in its first line.
 """
 
@@ -18,9 +18,10 @@ import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 GLOSS = {'sbfm-64/ext32': 'sign extension: bit 31 copied up through bit 63'}  # BY HAND: a host op's name in words
 
 
@@ -70,7 +71,7 @@ def ctil_run(ctil, files, isa, name, wasm):
         (t / 'facts.lisp').write_text(f'(in-package :isel)\n(defparameter *f-isa* (quote {isa}))\n'
                                       f'(defparameter *f-name* "{name.upper()}")\n')
         (t / 'go.lisp').write_text(f'(in-package :isel)\n({"f-run-wasm" if wasm else "f-word"})\n')
-        mine = [ROOT / 'tools/follow.lisp'] + ([ROOT / 'tools/follow-wasm.lisp'] if wasm else [])
+        mine = [ROOT / 'tools/pencil/follow.lisp'] + ([ROOT / 'tools/pencil/follow-wasm.lisp'] if wasm else [])
         (t / 'rsp').write_text('\n'.join(map(str, [*files, t / 'facts.lisp', *mine, t / 'go.lisp'])) + '\n')
         c = subprocess.run([str(ctil), '--workers', '2', '--eval', f'@{t / "rsp"}'], capture_output=True, text=True, timeout=280)
     if c.returncode:
@@ -87,43 +88,41 @@ def picture(path, title, columns):
     w, parts, heights = 640, [], []
     for c, (heading, steps) in enumerate(columns):
         x, y = 20 + c * (w + 20), 90
-        parts.append(f'<text x="{x}" y="70" class="c">{html.escape(heading)}</text>')
+        parts.append(f'<text x="{x}" y="70" font-size="15" font-weight="700">{html.escape(heading)}</text>')
         for k, (step, lines) in enumerate(steps):
             h = 34 + 17 * len(lines)
-            parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" class="b"/>'
-                         f'<text x="{x + 12}" y="{y + 20}" class="t">{k + 1}. {html.escape(step)}</text>')
-            parts += [f'<text x="{x + 24}" y="{y + 40 + 17 * i}" class="m" xml:space="preserve">{html.escape(s)}</text>'
+            parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="none" stroke="#000"/>'
+                         f'<text x="{x + 12}" y="{y + 20}" font-size="14" font-weight="700">{k + 1}. {html.escape(step)}</text>')
+            parts += [f'<text x="{x + 24}" y="{y + 40 + 17 * i}" font-family="monospace" font-size="13" xml:space="preserve">{html.escape(s)}</text>'
                       for i, s in enumerate(lines)]
             y += h
             if k + 1 < len(steps):
-                parts.append(f'<path d="M{x + w // 2} {y}v18m-6-7l6 7l6-7" class="a"/>')
+                parts.append(f'<path d="M{x + w // 2} {y}v18m-6-7l6 7l6-7" fill="none" stroke="#000"/>')
                 y += 24
         heights.append(y)
     width, height = 20 + len(columns) * (w + 20), max(heights) + 20
     path.write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
-                    f'height="{height}" viewBox="0 0 {width} {height}" font-family="system-ui,sans-serif">\n<style>'
-                    '.h{font-size:19px;font-weight:700;fill:#191919}.c{font-size:15px;font-weight:700;fill:#191919}'
-                    '.t{font-size:13px;font-weight:700;fill:#1c4f91}.m{font-family:monospace;font-size:12.5px;fill:#191919}'
-                    '.b{fill:#f7f9fc;stroke:#257de0}.a{fill:none;stroke:#1c4f91;stroke-width:2}</style>\n'
-                    f'<rect width="{width}" height="{height}" fill="#fff"/>\n<text x="20" y="34" class="h">{html.escape(title)}</text>\n'
+                    f'height="{height}" viewBox="0 0 {width} {height}" font-family="sans-serif">\n'
+                    f'<rect width="{width}" height="{height}" fill="#fff"/>\n<text x="20" y="34" font-size="19" font-weight="700">{html.escape(title)}</text>\n'
                     + '\n'.join(parts) + '\n</svg>\n', encoding='utf-8')
 
 
 PAGE = '''<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>__TITLE__</title>
-<style>body{font:15px system-ui,sans-serif;margin:16px;max-width:760px;background:#fff;color:#191919}
-pre{background:#f4f6f9;padding:10px;white-space:pre-wrap;word-break:break-word;border-left:3px solid #257de0}
-input,button{font:15px monospace;padding:6px;margin:3px}input{width:15em}td{padding:2px 12px 2px 0;font-family:monospace}</style>
 <h2>__TITLE__</h2>
+<table border="1" cellpadding="4" cellspacing="0">
 __STEPS__
+</table>
 <h3>Try it</h3>
-<p>Two numbers of 64 bits, decimal or with 0x. The button runs the module above in your browser.</p>
-<input id="a" value="40" aria-label="first number"> + <input id="b" value="2" aria-label="second number"> <button id="go">Run</button>
+<p><input id="a" value="40" aria-label="first number"> + <input id="b" value="2" aria-label="second number"> <button id="go">Run</button></p>
 <table id="out"></table>
+<noscript><p>The button needs JavaScript; the steps above read without it.</p></noscript>
 <p>__CHECK__</p>
-<script>
-const bytes = Uint8Array.from(atob("__MODULE__"), c => c.charCodeAt(0));
+<script src="__JS__"></script>
+'''
+
+SCRIPT = '''const bytes = Uint8Array.from(atob("__MODULE__"), c => c.charCodeAt(0));
 const out = document.getElementById("out");
 const show = (name, v) => { const r = out.insertRow(); r.insertCell().textContent = name; r.insertCell().textContent = v; };
 WebAssembly.instantiate(bytes).then(({instance}) => {
@@ -143,7 +142,6 @@ WebAssembly.instantiate(bytes).then(({instance}) => {
   };
   document.getElementById("go").click();
 }).catch(e => show("this browser did not load the module", e.message));
-</script>
 '''
 
 NODE = '''const fs = require("fs");
@@ -191,17 +189,23 @@ def main():
                                      capture_output=True, text=True, check=True).stdout.split()
             if got != [str(len(rows)), '0']:
                 raise SystemExit(f'follow: the module and the DEFINSN differ: {got[1]} of {got[0]} pairs')
-            check = (f'Checked when the page was made (commit {commit}): node ran this module on {len(rows)} pairs, the edges '
-                     f'among them (0, -1, largest, smallest), against {name}\'s own description run by ctil. All agreed.')
-            hexa = [' '.join(f'{b:02x}' for b in module[i:i + 24]) for i in range(0, len(module), 24)]
+            check = (f'Numbers of 64 bits, decimal or 0x. Checked at commit {commit}: {len(rows)} pairs, edges included, give '
+                     f'what {name}\'s own description gives.')
+            hexa = [' '.join(f'{b:02x}' for b in module[i:i + 12]) for i in range(0, len(module), 12)]
             steps += [("xspe's plan for the computer's side (WebAssembly)", plan),
                       (f'The module, {len(module)} bytes, written by xspe (src/isa/wasm/emit.lisp)', hexa)]
-            title = f'One instruction, followed: {guest} {name} onto WebAssembly'
+            title = f'Pencil: {guest} {name} onto WebAssembly'
             picture(args.out / f'follow-{guest}-{name}-wasm.svg', title, [(f'{guest} {name} -> WebAssembly', steps)])
-            body = ''.join(f'<h3>{k + 1}. {html.escape(s)}</h3><pre>{html.escape(chr(10).join(ls))}</pre>'
-                           for k, (s, ls) in enumerate(steps))
+            names = ['Console', 'What it does', 'Plan', f'Module, {len(module)} bytes']
+            # no CSS wraps a <pre>, so the lines are cut here to fit a phone
+            wrap = lambda x: textwrap.wrap(x, 40, subsequent_indent=' ' * (len(x) - len(x.lstrip()) + 2),
+                                           drop_whitespace=True, replace_whitespace=False) or ['']
+            body = ''.join(f'<tr><th align="left">{names[k]}</th></tr>\n<tr><td><pre>'
+                           f'{html.escape(chr(10).join(w for x in ls for w in wrap(x)))}</pre></td></tr>\n'
+                           for k, (_, ls) in enumerate(steps))
             page = PAGE.replace('__STEPS__', body).replace('__TITLE__', title).replace('__CHECK__', check)
-            (args.out / f'follow-{name}.html').write_text(page.replace('__MODULE__', base64.b64encode(module).decode()))
+            (args.out / f'follow-{name}.html').write_text(page.replace('__JS__', f'follow-{name}.js'))
+            (args.out / f'follow-{name}.js').write_text(SCRIPT.replace('__MODULE__', base64.b64encode(module).decode()))
             print(f'follow: {len(rows)} pairs, {got[1]} differ; module {len(module)} bytes')
         else:
             golden = (ROOT / f'tests/golden/{test}.out').read_text()
@@ -219,9 +223,9 @@ def main():
     if columns:
         for heading, steps, guest, name in columns:
             host = heading.split()[-1].split('-')[0].lower()
-            picture(args.out / f'follow-{guest}-{name}-{host}.svg', f'{name}: {heading}', [(heading, steps)])
+            picture(args.out / f'follow-{guest}-{name}-{host}.svg', f'Pencil: {name}, {heading}', [(heading, steps)])
         if len(columns) > 1:
-            picture(args.out / f'follow-{columns[0][3]}-two.svg', f'The same description of {columns[0][3]}, two machines',
+            picture(args.out / f'follow-{columns[0][3]}-two.svg', f'Pencil: one description of {columns[0][3]}, two machines',
                     [(h, s) for h, s, _, _ in columns])
     return 0
 
