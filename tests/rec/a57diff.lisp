@@ -603,6 +603,23 @@
                          na nb (cpu-hash *a*) (cpu-hash *b*) da db))))))
   nil)
 
+(defun code-goes-p (pa bytes)
+  "does a store of BYTES at PA drop a block? (what it queues is dropped)"
+  (declare (type u64 pa) (type u32 bytes))
+  (a64-code-written pa bytes)
+  (let ((dirty *rec-a57-code-dirty*))
+    (rec-a57-drain-dirty)
+    (/= dirty 0)))
+
+(defun test-store-beside-code ()
+  ;; TEST-CODE-INVALIDATION leaves the block of two words at +ORG+. What is stored beside it, in its line too, and what
+  ;; is stored 256 MiB from it, whose page has the same bucket, leaves it; its last byte takes it
+  (let* ((after (code-goes-p (+ +org+ 8) 8)) (far (code-goes-p (+ +org+ #x10000000) 4))
+         (inside (code-goes-p (+ +org+ 7) 1)) (gone (code-goes-p +org+ 4)))
+    (format t "store beside a block ~A, 256 MiB from it ~A, into it ~A, again ~A~%"
+            (if after "drops" "keeps") (if far "drops" "keeps") (if inside "drops" "keeps") (if gone "drops" "keeps")))
+  nil)
+
 ;;; ---- 6. FP trapped by CPACR_EL1 and CPTR_EL3 at block entry -------------------------------
 (defun test-fp-trap ()
   (setup-pt +org+)
@@ -812,6 +829,7 @@
   (test-interrupts)
   (test-mmu-remap)
   (test-code-invalidation)
+  (test-store-beside-code)
   (test-fp-trap)
   (test-simd-zero-fallback)
   (test-random)

@@ -263,9 +263,9 @@
 (defun soc-watch-added ()
   "hook called when a page gets its mark; overridden by CCPLEX"
   nil)
-(defun soc-code-written (pa)
-  "hook called when any bus master (BPMP, ADSP, APB-DMA) writes RAM at physical PA; overridden by CCPLEX"
-  (declare (type u64 pa) (ignorable pa))
+(defun soc-code-written (pa bytes)
+  "hook called when any bus master (BPMP, ADSP, APB-DMA) writes BYTES of RAM at physical PA; overridden by CCPLEX"
+  (declare (type u64 pa) (type u32 bytes) (ignorable pa bytes))
   nil)
 
 (declaim (inline soc-watch soc-watched-p soc-watch-store))
@@ -280,11 +280,11 @@
     (setf (aref *soc-watch* (ldb (byte 12 12) pa)) 1)
     (soc-watch-added))
   nil)
-(defun soc-watch-store (pa)
-  "a store to memory at physical PA"
-  (declare (type u64 pa))
+(defun soc-watch-store (pa bytes)
+  "a store of BYTES to memory at physical PA"
+  (declare (type u64 pa) (type u32 bytes))
   (when (/= (aref *soc-watch* (ldb (byte 12 12) pa)) 0) (soc-watch-drop))
-  (soc-code-written pa)
+  (soc-code-written pa bytes)
   nil)
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
 ;; words 0-3 the TSEC key (slot 12), 4-7 the TSEC root key (slot 13), from --keys (soc/boot.lisp); words
@@ -507,7 +507,7 @@
   (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))
         *soc-wait-hint* 0)
   (soc-watch-drop)
-  (soc-ram-changed)
+  (soc-ram-replaced)
   nil)
 
 ;; the GPU's channels: sys/nx/gpuchan, which has the puller, defines these again
@@ -1511,8 +1511,8 @@
                              (soc-write32 apb v #xFFFFFFFF))
                            (let ((v (soc-read32 apb)))
                              (unless (= pa +tmc-fault+)
-                               (soc-watch-store pa)
-                               (when (> n 1) (soc-watch-store (+ pa (- n 1))))
+                               (soc-watch-store pa n)
+                               (when (> n 1) (soc-watch-store (+ pa (- n 1)) 1))
                                (cond ((= n 4) (dev-dma-write32 pa v))
                                      ((= n 2) (wmem-write 16 pa v :le))
                                      (t (dotimes (i n) (dev-dma-write8 (+ pa i) (ldb (byte 8 (* 8 i)) v))))))))
@@ -2509,6 +2509,11 @@
   "hook called when RAM access rules (MC carveouts, reset, state load) change; overridden by CCPLEX"
   nil)
 
+(declaim (notinline soc-ram-replaced))
+(defun soc-ram-replaced ()
+  "hook called when RAM's bytes change all at once (reset, state load); overridden by CCPLEX"
+  (soc-ram-changed))
+
 (defun soc-ram-fetch-direct-p (pa-page ns)
   "1 when 4 KiB physical page PA-PAGE (security NS) is plain wide-space IRAM or non-carveout DRAM
    with no bus side effects (outside guest profiling)"
@@ -2567,7 +2572,7 @@
   (if (soc-device-p pa)
       (progn (soc-note pa v 1)
              (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
-      (soc-watch-store pa))
+      (soc-watch-store pa 4))
   (soc-bus-write32 pa v mask)
   ;; a line that the write lowers is low at once: a driver that clears its device's status and waits again within
   ;; the microsecond would take the interrupt that it cleared a second time
@@ -2672,7 +2677,7 @@
         (progn
           (when-guest-profile (guest-prof-note-ram-write))
           (when (= *wait-proving* 1) (setq *wait-broken* 1))
-          (soc-watch-store pa)
+          (soc-watch-store pa 8)
           (cond ((and (= ram 1) (soc-dram-refused-p pa)) nil)
                 ((and (= ram 3) (soc-tzram-denied-p)) (soc-tzram-deny) nil)
                 (t (wmem-write 64 pa v :le) nil)))))

@@ -15,6 +15,7 @@ mmu remap + tlbi: 17 steps, state E0965C150E292F72 same
 code inv store: 14 steps, state 7C7DBCDBC7101738 same
 code inv ic-ivau: 14 steps, state 7C7DBCDBC7101738 same
 code inv ic-iallu: 14 steps, state 7C7DBCDBC7101738 same
+store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
 fp-trap cpacr_el1: 11 steps, state 8D4964B95F3BACE5 same
 fp-trap cptr_el3: 9 steps, state 3D1F2DA235651690 same
 simd zero-fallback: 25 steps, state B246D1CCF01283C6 same

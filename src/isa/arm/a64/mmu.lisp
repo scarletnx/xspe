@@ -190,13 +190,13 @@
                       *a64-excl-mask* *a64-code-watch*)
 
 (declaim (notinline a64-code-written))
-(defun a64-code-written (pa)
-  "a57: guest store wrote physical address PA; redefined by src/rec/a64.lisp to drop any block on its page"
-  (declare (type u64 pa) (ignorable pa))
+(defun a64-code-written (pa bytes)
+  "a57: BYTES (64 at most, in one page) at physical PA are written; redefined by src/rec/a64.lisp to drop the blocks made of them"
+  (declare (type u64 pa) (type u32 bytes) (ignorable pa bytes))
   nil)
 
-(defmacro a64-code-note (pa)
-  `(when (/= *a64-code-watch* 0) (a64-code-written ,pa)))
+(defmacro a64-code-note (pa bytes)
+  `(when (/= *a64-code-watch* 0) (a64-code-written ,pa ,bytes)))
 
 (declaim (inline a64-core-slot a64-excl-set a64-excl-clear))
 (defun a64-core-slot (cpu)
@@ -546,7 +546,7 @@
                   (2 (a64-bus-write16 pa ns (wrap 16 v)))
                   (4 (a64-bus-write32 pa ns (wrap 32 v)))
                   (t (a64-bus-write64 pa ns v)))
-                (a64-code-note pa))))
+                (a64-code-note pa bytes))))
         (if (= (strict-align) 1)
             (a64-abort cpu va +fsc-align+ +acc-write+)
             (dotimes (i bytes)
@@ -557,7 +557,7 @@
                 (let ((bpa (logand p #xFFFFFFFFFFFF)))
                   (a64-watch-check cpu a bpa 1 (wrap 8 (ash v (- (* 8 i)))))
                   (a64-bus-write8 bpa (bit-at p 48) (wrap 8 (ash v (- (* 8 i)))))
-                  (a64-code-note bpa)))))))
+                  (a64-code-note bpa 1)))))))
   nil)
 
 (defun a64-write-miss (cpu va bytes v core idx key)
@@ -592,14 +592,14 @@
                       (2 (a64-bus-write16 pa ns (wrap 16 v)))
                       (4 (a64-bus-write32 pa ns (wrap 32 v)))
                       (t (a64-bus-write64 pa ns v))))
-                (a64-code-note pa))
+                (a64-code-note pa bytes))
               (progn
                 (case bytes
                   (1 (a64-bus-write8 pa ns (wrap 8 v)))
                   (2 (a64-bus-write16 pa ns (wrap 16 v)))
                   (4 (a64-bus-write32 pa ns (wrap 32 v)))
                   (t (a64-bus-write64 pa ns v)))
-                (a64-code-note pa))))))
+                (a64-code-note pa bytes))))))
   nil)
 
 (defun a64-write (cpu va bytes v)
@@ -624,7 +624,7 @@
                       (2 (wmem-write 16 pa (wrap 16 v) :le))
                       (4 (wmem-write 32 pa (wrap 32 v) :le))
                       (t (wmem-write 64 pa v :le)))
-                    (a64-code-note pa))
+                    (a64-code-note pa bytes))
                   (let ((ns (bit-at e 48)))
                     (a64-unless-plain
                      (progn
@@ -633,7 +633,7 @@
                          (2 (a64-bus-write16 pa ns (wrap 16 v)))
                          (4 (a64-bus-write32 pa ns (wrap 32 v)))
                          (t (a64-bus-write64 pa ns v)))
-                       (a64-code-note pa))))))
+                       (a64-code-note pa bytes))))))
             (a64-unless-plain (a64-write-miss cpu va bytes v core idx key))))
       (a64-unless-plain (a64-write-slow cpu va bytes v)))
   nil)
@@ -742,7 +742,7 @@
         (let ((pa (logand p #xFFFFFFFFFFFF)))
           (a64-watch-check cpu base pa 64 0)
           (dotimes (i 8) (a64-bus-write64 (+ pa (* 8 i)) (bit-at p 48) 0))
-          (a64-code-note pa))))
+          (a64-code-note pa 64))))
   nil)
 
 (defun a64-at (cpu va el write)

@@ -226,10 +226,10 @@
   "a page got its mark: no core goes on storing to it without the bus"
   (a64-data-write-flush-all))
 
-(defun soc-code-written (pa)
-  "a bus master (BPMP, ADSP, APB-DMA) wrote RAM at PA: drop any cached A57 block on its page"
-  (declare (type u64 pa))
-  (when (/= *a64-code-watch* 0) (a64-code-written pa))
+(defun soc-code-written (pa bytes)
+  "a bus master (BPMP, ADSP, APB-DMA) writes BYTES of RAM at PA: the A57 blocks made of them go"
+  (declare (type u64 pa) (type u32 bytes))
+  (when (/= *a64-code-watch* 0) (a64-code-written pa bytes))
   nil)
 
 (defun ccplex-sync-excl-mask ()
@@ -242,11 +242,15 @@
   nil)
 
 (defun soc-ram-changed ()
-  "invalidate all cores' L0 fetch and data caches, cached recompiled code, and resync *A64-EXCL-MASK* on carveout, reset, or state change"
+  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* on carveout, reset, or state change"
   (a64-fetch-flush-all)
   (a64-data-flush-all)
-  (a64-code-changed #xFFFFFFFFFFFFFFFF)
   (ccplex-sync-excl-mask))
+
+(defun soc-ram-replaced ()
+  "RAM holds other bytes (a reset, a loaded state): the recompiled code goes too"
+  (a64-code-changed #xFFFFFFFFFFFFFFFF)
+  (soc-ram-changed))
 
 ;;; ---- reset and the step ----------------------------------------------------------------------------
 

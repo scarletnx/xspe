@@ -26,7 +26,7 @@
     #:soc-code-written
     #:+bpmp-insns-per-us+ #:*soc-halt-gen* #:soc-halt-bump #:soc-next-event-us #:*soc-next-frame*
     #:*soc-wait-hint* #:soc-wait-quiet #:soc-ram-fetch-word #:soc-ram-fetch-half
-    #:soc-ram-fetch-direct-p #:soc-ram-changed
+    #:soc-ram-fetch-direct-p #:soc-ram-changed #:soc-ram-replaced
     #:*ape-master* #:*amisc* #:*amc* #:*adma* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram*
     #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb* #:*hda* #:*hda-ipfs*
     #:*host1x* #:soc-gpu-reset #:soc-gpu-advance #:soc-gpu-next-us #:soc-gpu-loaded

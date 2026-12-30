@@ -53,7 +53,7 @@
 (defun soc-state-resume ()
   "the user's keys back where a save or a load left them out"
   (soc-rail-resume)
-  (soc-ram-changed)
+  (soc-ram-replaced)
   (tdc-scanout *dc*)
   (tdc-scanout *dcb*)
   (when (/= *soc-user-out* 0)
@@ -81,7 +81,7 @@
 (defun soc-state-forget ()
   "a state is about to be loaded, over a run that has booted: its own fuses are kept"
   (soc-state-resume)
-  (soc-ram-changed)
+  (soc-ram-replaced)
   (soc-watch-drop)
   (tmc-tlb-drop)
   (blk-state-forget)
