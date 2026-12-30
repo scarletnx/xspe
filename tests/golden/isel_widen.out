@@ -11,4 +11,5 @@ a product of singles through doubles: 34 forms, cost 15704; byte gathers 0
 even lanes: (:OP ISA.X86::VPANDQ.XMM.XMM.XMM/M128 :V128 (:V128 :V128) (:LEAF (VSPLAT 64 4294967295)) (:LEAF (:REG A)))
 odd lanes: (:OP ISA.X86::VPSRLQ.XMM.XMM/M128.IMM8 :V128 (:V128 (:IMM 8 :ZEXT)) (:LEAF (:REG A)) (:LEAF 32))
 packed: (:OP ISA.X86::VPOR.XMM.XMM.XMM/M128 :V128 (:V128 :V128) (:LEAF (:REG A)) (:OP ISA.X86::VPSLLQ.XMM.XMM/M128.IMM8 :V128 (:V128 (:IMM 8 :ZEXT)) (:LEAF (:REG B)) (:LEAF 32)))
+split lanes negated: fffffff9ffffffff00000000fffffffe, wanted fffffff9ffffffff00000000fffffffe: equal
 [exit 0]
