@@ -323,8 +323,7 @@
      (host-console-error 1)
      (host-write-string "kit: ")
      ,@body
-     (host-write-string "; kit --help lists the options")
-     (host-newline)
+     (format t "; kit --help lists the options~%")
      (host-console-error 0)
      nil))
 

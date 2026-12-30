@@ -431,28 +431,21 @@
 
 (defun say-build ()
   "--help's lines after the usage line: the build's machine and mode, and what a run's first line says"
-  (host-write-string "this build: ")
-  (host-write-string (build-words))
-  (host-write-string " (the build's, -DXSPE_MODE; the machine's modes: ")
-  (host-write-string (build-modes-words))
-  (host-write-string ")")
-  (host-newline)
-  (host-write-string "a run's first line says them, its CPU, its time and its scheduler: run: ")
-  (host-write-string (build-words))
+  (format t "this build: ~A (the build's, -DXSPE_MODE; the machine's modes: ~A)~%" (build-words) (build-modes-words))
+  (format t "a run's first line says them, its CPU, its time and its scheduler: run: ~A" (build-words))
   (say-cpu)
-  (host-write-string "; time paced; guest threads on ")
-  (host-write-string (if (build-has :threads-host) "host threads" "the deterministic scheduler"))
-  (host-newline)
-  (host-write-string "  mode: hle hooks a game's known functions, mle answers the system's kernel and services, lle runs the system's own firmware on modelled hardware")
-  (host-newline)
-  (host-write-string "  cpu: recompiled, where the machine has a recompiler onto this host (the default), or interpreted: --interp, -DXSPE_MACHINE_INTERP=ON, or no recompiler")
-  (host-newline)
-  (host-write-string "  time: paced (the default) keeps the virtual clock from running ahead of real time; deterministic (--deterministic) runs on the virtual clock alone")
-  (host-newline)
-  (host-write-string (if (build-has :threads-host)
-                         "  guest threads: on host threads (the default), or on the deterministic scheduler (--deterministic)"
-                         "  guest threads: on the deterministic scheduler (this build carries no host threads)"))
-  (host-newline)
+  (format t "; time paced; guest threads on ~A~%"
+            (if (build-has :threads-host) "host threads" "the deterministic scheduler"))
+  (format t "  mode: hle hooks a game's known functions, mle answers the system's kernel and services, lle runs the ~
+            system's own firmware on modelled hardware~%")
+  (format t "  cpu: recompiled, where the machine has a recompiler onto this host (the default), or interpreted: ~
+            --interp, -DXSPE_MACHINE_INTERP=ON, or no recompiler~%")
+  (format t "  time: paced (the default) keeps the virtual clock from running ahead of real time; deterministic ~
+            (--deterministic) runs on the virtual clock alone~%")
+  (format t "~A~%"
+            (if (build-has :threads-host)
+                "  guest threads: on host threads (the default), or on the deterministic scheduler (--deterministic)"
+                "  guest threads: on the deterministic scheduler (this build carries no host threads)"))
   (say-weakenings "  weakened: ")
   (say-gpu-model)
   nil)
@@ -464,30 +457,29 @@
 
 (defun say-net-mode ()
   "a run's second line: the network the console has"
-  (host-write-string (case *net-mode*
-                       (0 "run: network off, no socket opens")
-                       (2 "run: network lan, the host's, to its loopback and its LAN alone")
-                       (3 "run: network host, the host's")
-                       (t "run: network loop, the console's loopback alone")))
-  (host-write-string (if (build-has :net-host) " (--net: loop, off, lan, host)" " (--net: loop, off)"))
-  (host-newline)
+  (format t "~A~A~%"
+            (case *net-mode*
+              (0 "run: network off, no socket opens")
+              (2 "run: network lan, the host's, to its loopback and its LAN alone")
+              (3 "run: network host, the host's")
+              (t "run: network loop, the console's loopback alone"))
+            (if (build-has :net-host) " (--net: loop, off, lan, host)" " (--net: loop, off)"))
   nil)
 
 (defun say-input-mode ()
   "a run's third line: that the host's input devices are not read (--input-dev none), or that a deterministic run
    reads them"
   (cond ((setting-is "INPUT_DEV" "none")
-         (host-write-string "run: the host's keyboard, pads and pointer are not read (--input-dev none): input is a script's, or none")
-         (host-newline))
+         (format t "run: the host's keyboard, pads and pointer are not read (--input-dev none): input is a ~
+                   script's, or none~%"))
         ((and (= *opt-deterministic* 1) (not (build-has :input-none)))
-         (host-write-string "run: the host's keyboard, pads and pointer are read: a key or a button pressed changes this --deterministic run (--input-dev none: not read)")
-         (host-newline)))
+         (format t "run: the host's keyboard, pads and pointer are read: a key or a button pressed changes this ~
+                   --deterministic run (--input-dev none: not read)~%")))
   nil)
 
 (defun say-run-mode ()
   "a run's first line: the build's machine and mode, what runs its CPU, this run's time and scheduler"
-  (host-write-string "run: ")
-  (host-write-string (build-words))
+  (format t "run: ~A" (build-words))
   (say-cpu)
   (host-write-string (cond ((= *opt-deterministic* 1) "; time deterministic")
                            ((= *opt-unpaced* 1) "; time unpaced")
@@ -794,12 +786,11 @@
 (defun machine-clock () 0)
 (defun machine-insns () 0)
 (defun machine-run (until) (declare (type u64 until) (ignorable until)) +run-exit+)
-(defun machine-status () (host-write-string "ok") (host-newline) nil)
+(defun machine-status () (format t "ok~%") nil)
 (defun machine-trace (frames) (declare (type u64 frames) (ignorable frames)) -1)
 (defun machine-loaded () nil)
 (defun machine-stall-dump ()
-  (host-write-string "run: watchdog: this machine shows no thread state")
-  (host-newline)
+  (format t "run: watchdog: this machine shows no thread state~%")
   t)
 (defun machine-deterministic-p () t)
 ;; A machine whose guest threads go on when MACHINE-RUN returns (the PS3's, on host threads) defines these three.
@@ -1149,10 +1140,8 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (if (machine-deterministic-p)
       (machine-state-lacks-p what save)
       (progn
-        (host-write-string what)
-        (host-write-string " needs the deterministic scheduler, and this run's guest threads are host threads: ")
-        (host-write-string "run it with --deterministic")
-        (host-newline)
+        (format t "~A needs the deterministic scheduler, and this run's guest threads are host threads: run it with ~
+                  --deterministic~%" what)
         t)))
 
 (defconstant +control-tend-usec+ 20000) ; how long the control mode waits for a command before it tends the window
@@ -1249,19 +1238,18 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
          -1)
         ((and (>= *opt-net* 2) (= *opt-deterministic* 1) (build-has :net-host))
          (option-error
-           (host-write-string (if (= *opt-net* 2) "--net lan" "--net host"))
-           (host-write-string " with --deterministic: the host's network is not deterministic (loop or off is)"))
+           (format t "~A with --deterministic: the host's network is not deterministic (loop or off is)"
+                     (if (= *opt-net* 2) "--net lan" "--net host")))
          -1)
         ((and (>= *opt-net* 2) (not (build-has :net-host)))
          (option-error
-           (host-write-string (if (= *opt-net* 2) "--net lan" "--net host"))
-           (host-write-string " is the host's network, and this build has none (-DXSPE_NET_HOST=auto puts it in a build): loop or off"))
+           (format t "~A is the host's network, and this build has none (-DXSPE_NET_HOST=auto puts it in a build): ~
+                     loop or off" (if (= *opt-net* 2) "--net lan" "--net host")))
          -1)
         ((and (= (host-setting-given "INPUT_DEV") 1) (not (setting-is "INPUT_DEV" "none")) (not (build-has :input-evdev)))
          (option-error
-           (host-write-string "--input-dev takes device paths from the evdev input back end alone, and this build's is ")
-           (host-write-string (input-host-word))
-           (host-write-string ": none, the devices not read, is the one value it has here"))
+           (format t "--input-dev takes device paths from the evdev input back end alone, and this build's is ~A: ~
+                     none, the devices not read, is the one value it has here" (input-host-word)))
          -1)
         ((and (= *opt-control* 0) (= (host-setting-given "CONTROL_LOG") 1))
          (option-error
@@ -1305,8 +1293,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (unless (= (parse-args) 0)
     (return-from run-main 2))
   (when (= *opt-help* 1)
-    (host-write-string "usage: kit [options] IMAGE")
-    (host-newline)
+    (format t "usage: kit [options] IMAGE~%")
     (say-build)
     (usage)
     (counter-say-help)
@@ -1329,8 +1316,8 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
     (return-from run-main 2))
   (when (and (= (host-state-given) 1) (not (machine-deterministic-p)))
     (option-error
-      (host-write-string "--load-state needs the deterministic scheduler, and this run's guest threads are host threads: ")
-      (host-write-string "run it with --deterministic"))
+      (format t "--load-state needs the deterministic scheduler, and this run's guest threads are host threads: run ~
+                it with --deterministic"))
     (return-from run-main 2))
   (when (and (= (host-state-given) 1) (machine-state-lacks-p "--load-state" 0))
     (return-from run-main 2))
@@ -1450,8 +1437,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (when (>= *fmt-verbose* 0)
     (host-write-string "run: ")
     (say-arg *opt-image*)
-    (host-write-string " did not boot: ")
-    (host-write-dec code)
+    (format t " did not boot: ~D" code)
     (when (fmt-error-known-p code)
       (host-write-string ", ")
       (say-fmt-error code))
@@ -1464,9 +1450,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (let ((r (present:present-shot "kit-shot.ppm")))
     (cond ((= r 0) t)
           ((= *opt-no-gpu* 1)
-           (host-write-string prefix)
-           (host-write-string "shot kit-shot.ppm not written: --no-gpu, so no presenter holds a frame")
-           (host-newline)
+           (format t "~Ashot kit-shot.ppm not written: --no-gpu, so no presenter holds a frame~%" prefix)
            nil)
           (t
            (host-write-string prefix)
@@ -1535,10 +1519,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
 
 (defun say-hundredths (x)
   (declare (type u64 x))
-  (host-write-udec (floor x 100))
-  (host-write-string ".")
-  (host-write-udec (floor (mod x 100) 10))
-  (host-write-udec (mod x 10)))
+  (format t "~D.~D~D" (floor x 100) (floor (mod x 100) 10) (mod x 10)))
 
 (defun say-run-times (virtual real frames insns)
   "the summary's line of times: the machine's VIRTUAL and the REAL microseconds the run took, the FRAMES a second
@@ -1552,8 +1533,5 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (say-hundredths (ratio100 (* frames 1000000) virtual))
   (host-write-string ", real ")
   (say-hundredths (ratio100 (* frames 1000000) real))
-  (host-write-string "; ")
-  (host-write-udec (if (= real 0) 0 (floor insns real)))
-  (host-write-string " M instructions/s")
-  (host-newline)
+  (format t "; ~D M instructions/s~%" (if (= real 0) 0 (floor insns real)))
   nil)
