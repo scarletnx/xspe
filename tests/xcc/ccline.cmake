@@ -106,7 +106,8 @@ endif()
 # FLAGS|WORDS: refused, by a message with WORDS
 foreach(c
         "-Wpedantic|-Wpedantic is not taken: warnings"
-        "-Wl,--stack,8388608|-Wl,--stack,8388608 is not taken: an option of the linker"
+        "-Wl,--as-needed|-Wl,--as-needed is not taken: an option of the linker"
+        "-Wl,--stack,8m|-Wl,--stack,8m is not taken: an option of the linker"
         "-S|-S is not taken: assembly text"
         "-Ofast|-Ofast is not taken: this level of optimisation"
         "-std=c89|-std=c89 is not taken: this version of C"
@@ -123,6 +124,13 @@ foreach(c
         string(APPEND bad "${flag} gave ${rc}, not '${want}':\n${e}\n")
     endif()
 endforeach()
+# a PE's stack alone is set: elsewhere -Wl,--stack is refused like the linker's other options
+if(NOT WIN32)
+    execute_process(COMMAND ${XCC} -Wl,--stack,8388608 -c ${t}/ccline.c -o ${OUT}/no.o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    if(rc EQUAL 0 OR NOT e MATCHES "^xcc: -Wl,--stack,8388608 is not taken: an option of the linker")
+        string(APPEND bad "-Wl,--stack,8388608 gave ${rc}:\n${e}\n")
+    endif()
+endif()
 # the flags that change nothing xcc makes are taken; -Wall and -Wextra too, with no warning (docs/todo.md, "xcc")
 execute_process(COMMAND ${XCC} -O2 -Os -w -Werror -Wall -Wextra -Wno-unused-variable -ffp-contract=off -std=gnu99
     -fPIC -fpie -fno-strict-aliasing -fno-common -pipe -x c

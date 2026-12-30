@@ -67,6 +67,31 @@ else()
     check_readobj("${OUT}/out_x64_dyn.exe" dyn)
 endif()
 
+# 1b. --stack= writes SizeOfStackReserve (PE32+: 72 bytes into the optional header), and nothing else
+execute_process(COMMAND "${CBCAOT}" --format=coff --runtime "${OUT}/tpl_x64_dyn.exe" --stack=100663296
+    --exec "${OUT}/out_x64_stack.exe" "${img_x64}" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0)
+    string(APPEND bad "cbcaot --stack= failed (${rc}):\n${o}${e}\n")
+else()
+    execute_process(COMMAND "${PYTHON}" -c [=[
+import struct, sys
+a, b = (open(p, "rb").read() for p in sys.argv[1:3])
+at = struct.unpack_from("<I", b, 0x3C)[0] + 24 + 72
+assert struct.unpack_from("<Q", b, at)[0] == 100663296, struct.unpack_from("<Q", b, at)[0]
+assert len(a) == len(b) and a[:at] == b[:at] and a[at + 8:] == b[at + 8:], "--stack changed other bytes"
+]=] "${OUT}/out_x64_dyn.exe" "${OUT}/out_x64_stack.exe" OUTPUT_VARIABLE vo ERROR_VARIABLE ve RESULT_VARIABLE vrc)
+    if(NOT vrc EQUAL 0)
+        string(APPEND bad "--stack= header check failed (${vrc}):\n${vo}${ve}\n")
+    endif()
+endif()
+foreach(flags "--stack=0" "--stack=12x" "--format=elf;--stack=4096")
+    execute_process(COMMAND "${CBCAOT}" ${flags} --exec "${OUT}/no.exe" "${img_x64}"
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(rc EQUAL 0 OR NOT "${o}${e}" MATCHES "--stack=")
+        string(APPEND bad "cbcaot took ${flags} (${rc}):\n${o}${e}\n")
+    endif()
+endforeach()
+
 # 2. x86-64 PE32+ COFF symbol table + /FIXED + tight SizeOfHeaders (header shift)
 execute_process(COMMAND "${PYTHON}" "${pepy}" make "${OUT}/tpl_x64_fix.exe" x64 coff fix 0 tight
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
@@ -200,6 +225,20 @@ if(STUB AND EXISTS "${STUB}")
         file(READ "${OUT}/drv_win64.exe.cpu" drv_cpu)
         if(NOT drv_cpu MATCHES "--format=coff")
             string(APPEND bad "xcc -t x86_64-win64 link did not forward --format=coff (got: ${drv_cpu})\n")
+        endif()
+    endif()
+endif()
+
+# 6b. -Wl,--stack,N reaches cbcaot as --stack=N for a PE executable
+if(STUB AND EXISTS "${STUB}")
+    execute_process(COMMAND "${XCC}" -t x86_64-win64 --cbcaot "${STUB}" -Wl,--stack,100663296 "${SRC}/tests/xcc/hello.c"
+        -o "${OUT}/drv_stack.exe" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        string(APPEND bad "xcc -Wl,--stack,N link via stub failed (${rc}):\n${o}${e}\n")
+    else()
+        file(READ "${OUT}/drv_stack.exe.cpu" drv_cpu)
+        if(NOT drv_cpu MATCHES "--stack=100663296")
+            string(APPEND bad "xcc did not forward --stack=100663296 (got: ${drv_cpu})\n")
         endif()
     endif()
 endif()

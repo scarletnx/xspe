@@ -35,7 +35,7 @@
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given) (target-given)
   (want-c) (tu-obj) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
-  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link) (aot-shared))
+  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link) (aot-shared) (stack-flag))
 (defaccess mn *mn*)
 
 (defstore lk *lk*
@@ -1607,6 +1607,12 @@
         (setq pos (exec-arg-push pos (ag needed i))))
       (when (and (= obj-only 0) (= (mn standalone) 1))
         (setq pos (exec-arg-push pos (st-lit "--standalone"))))
+      (when (and (= obj-only 0) (= (mn aot-shared) 0) (= pe-out 1) (/= (mn stack-flag) 0))
+        (let ((b (st-begin)))
+          (declare (type (unsigned-byte 32) b))
+          (bytes-lit st-byte "--stack=")
+          (loop for k from 12 below (st-length (mn stack-flag)) do (st-byte (st-at (mn stack-flag) k)))
+          (setq pos (exec-arg-push pos (st-end b)))))
       (when (and (= obj-only 0) (= (mn aot-shared) 0) (/= rt 0) (= (mn standalone) 0) (or (= pe-out 1) (= (ag nso) 0)))
         (setq pos (exec-arg-push pos (st-lit "--runtime")))
         (setq pos (exec-arg-push pos rt)))
@@ -1863,6 +1869,15 @@
                                (,bf 34) (,bf 10))))
                  (t cl))))))
 
+(defun stack-flag-p (h)
+  "H past \"-Wl,--stack,\" is a number of 1 to 10 digits -> 1 or nil"
+  (declare (type (unsigned-byte 32) h))
+  (let ((n (st-length h)) (ok (if (and (> (st-length h) 12) (<= (st-length h) 22)) 1 0)))
+    (declare (type (unsigned-byte 32) n ok))
+    (loop for k from 12 below n
+          do (unless (<= 48 (st-at h k) 57) (setq ok 0)))
+    (= ok 1)))
+
 (defun options ()
   "main.c's loop over the arguments -> #xFFFFFFFF to go on, or the exit status"
   (let ((a 0) (n (ag n)))
@@ -1902,6 +1917,8 @@
                      (:flag "-static" static-link 1)
                      (:flag "--standalone" standalone 1)
                      (:flag "--aot-shared" aot-shared 1)
+                     ;; the one option of a linker that is taken: a PE's stack is in its header, which cbcaot writes
+                     ((and (st-starts h "-Wl,--stack,") (stack-flag-p h)) (setf (mn stack-flag) h))
                      (:next "--cbcaot" cbcaot)
                      (:next "--cbcaot-a64" cbcaot-a64)
                      (:next "--libc-dir" libc-given)
@@ -2090,6 +2107,9 @@
       (when (/= r #xFFFFFFFF) (return-from run r)))
     (when (/= (tx full) 0) (return-from run (say-full)))
     (setf (mn to-given) (mn to))
+    (when (and (/= (mn stack-flag) 0) (/= (mn tg) +tg-x86-64-win64+) (/= (mn host-os) 3))
+      (say "xcc: " (:st (mn stack-flag)) " is not taken: an option of the linker: only a PE executable's stack is set yet " :doc)
+      (return-from run 2))
     (when (/= (mn want-q) (mn want-help-target))
       (say "xcc: -Q goes with --help=target, the CPU's answer to a configure " :doc)
       (return-from run 2))

@@ -1128,7 +1128,9 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
   bundles them alongside `libc/` for `macos-x86_64` and `macos-arm64`
   (`xcc_macho`, `xcc_march`).
 - Refused by name, with the reason, each other flag: `-m...`, `-f...`,
-  `-Wl,`, `-S`, `-shared`, `-pie`, `-rdynamic`, `-x` of
+  `-Wl,` (but `-Wl,--stack,N` for a PE executable: xcc gives cbcaot
+  `--stack=N`, the header's SizeOfStackReserve, without which the stack is the
+  runtime's), `-S`, `-shared`, `-pie`, `-rdynamic`, `-x` of
   another language, the other `-W...` ... (`*refused*` in `main.lisp`), and
   the inputs that are not C (`.s`, `.so`, `.m`, a native `.o`, an archive
   member that xcc did not write).
