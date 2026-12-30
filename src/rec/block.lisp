@@ -987,6 +987,18 @@
     (declare (type u8 c))
     (if (= c 0) nil (progn (setq *rec-room-cause* c) t))))
 
+(defmacro rec-room-owned (cause)
+  "in a kit with two, a recompiler that does not own the region stops the run that brings it to REC-ROOM for want of
+   it: emptying its table makes no room, and its lookup would try for ever"
+  (when (rec-two-p)
+    `(when (and (= ,cause 1) (not (rec-main-p)))
+       (host-console-error 1)
+       (host-write-string "rec: the region is full and this recompiler does not own it (rec-kit:*main* = ")
+       (host-write-udec rec-kit:*main*)
+       (host-write-string "): a guest of DEFINE-REC-GUEST cannot leave the wish yet") (host-newline)
+       (host-console-error 0)
+       (host-exit-status 3))))
+
 (defun rec-room (gen cause)
   "after a translation dropped its block for CAUSE (rec-full-cause), the
    table at generation GEN: every other host thread that runs blocks stops
@@ -995,6 +1007,7 @@
    be waiting for; and the block is not kept across it, as *rec-code* is the
    next translation's. The lookup then translates it again"
   (declare (type u32 gen) (type u8 cause))
+  (rec-room-owned cause)
   (rec-stop-world)
   (rec-lock)
   (when (= *rec-gen* gen) (rec-reset-for cause))

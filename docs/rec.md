@@ -1050,7 +1050,8 @@ other. The summary of a run says how often the other interpreted for want of roo
 
 The limits: two recompilers at the most (so none beside the PS3's SPU); only the main one's blocks link; both run on one
 host thread; and the second's guest goes
-through block.lisp's hooks (above), not `define-rec-guest`, which says so. `rec_second` runs the 68000 and the Z80
+through block.lisp's hooks (above), not `define-rec-guest`, which says so. A guest of `define-rec-guest` cannot leave
+the wish yet: where it is not the main one and the region is full, the run stops and says so. `rec_second` runs the 68000 and the Z80
 this way.
 
 A machine whose bus counts the fetches (the GBA, the DS) has no form yet, nor

@@ -263,7 +263,7 @@
                          ;; a full region drops every block first, and the lists with them (rec-reset-others)
                          (let ((s (rec-lookup-key pc key)))
                            (declare (type u32 s))
-                           ,@(if (rec-second-p) ; no block where the region is full (REC-NO-BLOCK): none to put in a list
+                           ,@(if (rec-two-p) ; no block where the region is full (REC-NO-BLOCK): none to put in a list
                                  `((when (= (aref *rec-tag* s) (wrap 64 (+ key 1))) ,@enlist))
                                  enlist)
                            s))))))))))
