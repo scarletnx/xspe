@@ -85,7 +85,8 @@ xspe_eval_test(isel_ppu_floats ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu
 # the same where the FPSCR is kept: the plans of an ordinary result, FPSCR and all
 xspe_eval_test(isel_ppu_fpscr ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU}
     ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_x86_tiles}
-    ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${CMAKE_CURRENT_LIST_DIR}/ppufpscr.lisp)
+    ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${isel_ppu_plans} ${CMAKE_CURRENT_LIST_DIR}/ppufpscr.lisp)
+set_property(TEST isel_ppu_fpscr APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 # GameCube/Wii gekko (32-bit OEA + paired singles) with gc start state (MSR[FP], HID2[PSE]):
 # derived seeds, #699 integer forms, scalar FP and paired-single plans proved on x86-64
 xspe_ppc_files(isel_gekko_ppc gekko ON)

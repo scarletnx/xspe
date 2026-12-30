@@ -7,7 +7,9 @@
 
 (let* ((*print-pretty* nil) (*package* (find-package :isa.ppc)) (isa 'isa.ppc::ppu) (host (isel-host :x86))
        (*trap-guests* (adjoin isa *trap-guests*)))
-  (labels ((swap (from to tree)
+  (labels ((built (name) ; its variants and what they leave out, of the plans that the build searched
+             (values (rest (assoc name (auto-pair-plans-for isa :x86))) (second (assoc name (auto-pair-refusals isa :x86)))))
+           (swap (from to tree)
              (cond ((eq tree from) to)
                    ((consp tree) (cons (swap from to (car tree)) (swap from to (cdr tree))))
                    (t tree)))
@@ -26,27 +28,26 @@
     ;; a single's product, the narrowing alone (which has a plan of every case too: the ordinary one goes before it)
     ;; and a conversion to an integer: the forms
     (dolist (name '(isa.ppc::fmuls isa.ppc::frsp isa.ppc::fctiwz))
-      (multiple-value-bind (plans refusals) (guest-plans isa host :names (list name) :narrow-scalar t)
-        (let ((vs (rest (first plans))))
-          (format t "~(~A~): ~D plans~@[, ~A~]~%" name (length vs) (second (first refusals)))
-          (with-isel-host (host)
-            (dolist (v vs)
-              (format t "  when~(~{ ~S~}~): writes~(~{ ~S~}~)~%" (second v) (mapcar #'car (third v))))
-            (when vs
-              (let ((v (first vs)))
-                (wrong name "the FPSCR not written" v (without 'fpscr v))
-                (wrong name "never left for the interpreter" v
-                       (list* (first v) (second v) (remove '(:trap) (third v) :key #'car :test #'equal) (cdddr v)))
-                (when (eq name 'isa.ppc::fmuls)
-                  (flet ((tile (mode) (find-symbol (format nil "VMULSD.XMM.XMM.XMM.~A-SAE" mode) :isa.x86)))
-                    (wrong name "inexact told by one direction" v (swap (tile "RU") (tile "RD") v))
-                    ;; its next case, an exact zero: a product under the least number rounds up to -0
-                    (let ((z (third vs)))
-                      (when z (wrong name "a zero told by one direction" z (swap (tile "RD") (tile "RU") z))))))))))))
+      (multiple-value-bind (vs refusal) (built name)
+        (format t "~(~A~): ~D plans~@[, ~A~]~%" name (length vs) refusal)
+        (with-isel-host (host)
+          (dolist (v vs)
+            (format t "  when~(~{ ~S~}~): writes~(~{ ~S~}~)~%" (second v) (mapcar #'car (third v))))
+          (when vs
+            (let ((v (first vs)))
+              (wrong name "the FPSCR not written" v (without 'fpscr v))
+              (wrong name "never left for the interpreter" v
+                     (list* (first v) (second v) (remove '(:trap) (third v) :key #'car :test #'equal) (cdddr v)))
+              (when (eq name 'isa.ppc::fmuls)
+                (flet ((tile (mode) (find-symbol (format nil "VMULSD.XMM.XMM.XMM.~A-SAE" mode) :isa.x86)))
+                  (wrong name "inexact told by one direction" v (swap (tile "RU") (tile "RD") v))
+                  ;; its next case, an exact zero: a product under the least number rounds up to -0
+                  (let ((z (third vs)))
+                    (when z (wrong name "a zero told by one direction" z (swap (tile "RD") (tile "RU") z)))))))))))
     ;; the FPSCR's own moves keep the plan that they have in every build: their field's place is the instruction's
     (dolist (name '(isa.ppc::mtfsb0 isa.ppc::mtfsfi))
-      (multiple-value-bind (plans refusals) (guest-plans isa host :names (list name) :narrow-scalar t)
-        (format t "~(~A~): ~D plans~@[, ~A~]~%" name (length (rest (first plans))) (second (first refusals)))))
+      (multiple-value-bind (vs refusal) (built name)
+        (format t "~(~A~): ~D plans~@[, ~A~]~%" name (length vs) refusal)))
     ;; the FPSCR's value holds the result many times over, a fused single's the most: its search and its check work
     ;; each form out once (WITH-SIMP-MEMO), a tenth of the budget; else either takes more than all of it
     (let ((*auto-pair-budget* (floor *auto-pair-default-budget* 10)))
