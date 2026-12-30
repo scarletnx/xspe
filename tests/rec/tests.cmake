@@ -451,12 +451,13 @@ if(XSPE_MACHINE STREQUAL "ps1" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     if(XSPE_REC_BYTES)
         xspe_x86_bytes(rec_bytes_lisp ${rec_r3k_lisp})
         add_test(NAME rec_bytes_r3000a
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_bytes_r3000a.rsp ${xspe_test_caches} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
                 "-DINPUT=${rec_bytes_lisp};${CMAKE_CURRENT_LIST_DIR}/bytes.lisp;${CMAKE_CURRENT_LIST_DIR}/r3kprog.lisp;${CMAKE_CURRENT_LIST_DIR}/r3kdiff.lisp"
                 -DNAME=rec_bytes_r3000a "-DONLY=^bytes " -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_bytes_r3000a.out ${xspe_golden_args}
                 -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
         set_tests_properties(rec_bytes_r3000a PROPERTIES LABELS golden ${xspe_rec_props})
+        xspe_ctil_opts(TESTS rec_bytes_r3000a OPTS --workers ${xspe_rec_workers})
     endif()
 endif()
 # The PS1's R3000A recompiled onto IA-32 (src/rec/mips.lisp, ps1.lisp, mipsi386m.lisp: a 32-bit model's register in
@@ -677,12 +678,13 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     if(XSPE_REC_BYTES)
         xspe_x86_bytes(rec_bytes_lisp ${rec_ee_lisp})
         add_test(NAME rec_bytes_r5900
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_bytes_r5900.rsp ${xspe_test_caches} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
                 "-DINPUT=${rec_bytes_lisp};${CMAKE_CURRENT_LIST_DIR}/bytes.lisp;${CMAKE_CURRENT_LIST_DIR}/needs.lisp;${CMAKE_CURRENT_LIST_DIR}/eediff.lisp"
                 -DNAME=rec_bytes_r5900 "-DONLY=^bytes " -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_bytes_r5900.out ${xspe_golden_args}
                 -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
         set_tests_properties(rec_bytes_r5900 PROPERTIES LABELS golden ${xspe_rec_props})
+        xspe_ctil_opts(TESTS rec_bytes_r5900 OPTS --workers ${xspe_rec_workers})
         set_property(GLOBAL PROPERTY xspe_input_rec_bytes_r5900
             "${rec_bytes_lisp};${CMAKE_CURRENT_LIST_DIR}/bytes.lisp;${CMAKE_CURRENT_LIST_DIR}/needs.lisp;${CMAKE_CURRENT_LIST_DIR}/eediff.lisp")
         xspe_x86_bytes(rec_bytes_ee_search_lisp ${rec_ee_search_lisp})
