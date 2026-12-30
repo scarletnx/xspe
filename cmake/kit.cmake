@@ -222,7 +222,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     set(kit_bulk_deps)
     xspe_host_tiles_bulk(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps kit_tiles ${XSPE_HOST})
     set(kit_pair_plans)
-    foreach(pair ${xspe_isel_host_pairs})
+    foreach(pair ${xspe_isel_plan_pairs})
         xspe_pair_plans_bulk(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps kit_plans_${pair} ${pair})
         list(APPEND kit_pair_plans ${kit_plans_${pair}})
     endforeach()

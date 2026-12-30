@@ -27,7 +27,8 @@
 # XSPE_ISEL_<PAIR> each pair's files (XSPE_ISEL_RSXSPV,
 # XSPE_ISEL_PPCX86, XSPE_ISEL_RV64RV64...), for tests that load one pair:
 # they are set for every host layer and pair in src/isel, whatever the build
-# selects. xspe_isel_host_pairs: the build's pairs onto its CPU host.
+# selects. xspe_isel_host_pairs: the build's pairs onto its CPU host;
+# xspe_isel_plan_pairs: those of them whose plans a recompiler takes, and so those the build searches.
 # the float model and arch-neutral run-time RVSDG core (src/core/grv*.lisp, XSPE_CORE_GRV in src/files.cmake):
 # XSPE_ISEL_FMODEL_* and XSPE_ISEL_GRV keep backwards-compatible variables for isel back ends and tests
 set(XSPE_ISEL_FMODEL_EXACT ${XSPE_CORE_FMODEL_EXACT})
@@ -387,6 +388,26 @@ foreach(guest ${XSPE_ISEL_GUESTS})
         endif()
     endforeach()
 endforeach()
+# the plans searched are the recompiler's (xspe_rec_plan_pairs). A guest with a pair that nothing takes runs in its
+# interpreter: said by name, as wiring it to the recompiler is what is left to do for it
+xspe_rec_plan_pairs(xspe_isel_plan_pairs "${XSPE_MACHINE}" "${XSPE_HOST}" "${xspe_isel_host_pairs}"
+    "${XSPE_MACHINE_REC_PAIRS}")
+set(xspe_isel_unused)
+foreach(pair ${xspe_isel_host_pairs})
+    if(NOT pair IN_LIST xspe_isel_plan_pairs)
+        string(TOUPPER ${pair} name)
+        xspe_lisp_declared(decl define-auto-pair ${pair} ${XSPE_ISEL_${name}})
+        if(decl)
+            list(GET XSPE_ISEL_PAIR_ISAS_${pair} 0 guest)
+            list(APPEND xspe_isel_unused "${guest} (${pair})")
+        endif()
+    endif()
+endforeach()
+if(xspe_isel_unused)
+    list(JOIN xspe_isel_unused ", " xspe_isel_unused)
+    message(STATUS "isel: ${XSPE_MACHINE} has guests whose instructions could be searched and that no recompiler of "
+        "it takes: ${xspe_isel_unused}. Not searched; they run in their interpreter")
+endif()
 # a guest side that a host layer also loads (guest-<isa>.lisp, the ISA in both roles) once, where it first comes
 set(xspe_isel_added ${XSPE_LISP})
 list(REMOVE_ITEM xspe_isel_added ${xspe_isel_before})
