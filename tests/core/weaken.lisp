@@ -34,6 +34,20 @@
 (dolist (mode '(:hle :mle :lle))
   (eval `(defmodel build :family build :role :build :machine :test :mode ,mode))
   (format t "contracts ~(~A~): ~(~S~)~%" mode (register-contracts 'cpu #'identity)))
+;; pure condition-code registers (:role :flags :codes t, width 1..32) get (dead-fields ...) in every mode;
+;; shader ISAs (those with :role :end / :lane / :discard) do not
+(defisa flagcpu :width 32 :endian :le)
+(defregs flagcpu
+  (nzcv :width 4 :role :flags :codes t)
+  (fpsr :width 32 :role :flags :codes (n z) :fields ((n 31) (z 30))))
+(dolist (mode '(:hle :mle :lle))
+  (eval `(defmodel build :family build :role :build :machine :test :mode ,mode))
+  (format t "flagcpu ~(~A~): ~(~S~)~%" mode (register-contracts 'flagcpu #'identity)))
+(defisa shcpu :width 32 :endian :le)
+(defregs shcpu
+  (cc :width 4 :role :flags :codes t)
+  (done :width 1 :role :end))
+(format t "shcpu: ~(~S~)~%" (register-contracts 'shcpu #'identity))
 (let ((guards '((= a 1) (dead-fields mac #xFFFF) (weakened first-flag flag #xFFF))))
   (format t "guards stripped: ~(~S~), masks: ~(~S~)~%"
           (strip-contract-guards guards) (contract-dead-masks guards)))

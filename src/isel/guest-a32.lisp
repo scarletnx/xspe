@@ -14,8 +14,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(a32-writes a32-isas a32-pc-len *a32-slots* itstate a32-canon a32-static-view a32-uwidth-leaf
-            a32-cond-field a32-own-cond-p a32-field-widths a32-state-view a32-readers a32-sym
-            a32-live-mask a32-write-contract))
+            a32-cond-field a32-own-cond-p a32-field-widths a32-state-view a32-readers a32-sym))
 
   (defparameter *a32-isas* '(isa.a32::a32 isa.a32::t32 isa.a32::t16)
     "the three instruction sets of the AArch32 state")
@@ -71,27 +70,6 @@
       (when slot
         (multiple-value-bind (width pos) (field-position 'isa.a32::a32 place)
           (values slot width pos)))))
-
-  (defparameter *a32-live-fields* '("N" "Z" "C" "V" "Q" "GE")
-    "the CPSR's fields a block's liveness follows: the flags, which only
-     instructions read and write. The mode, T and IT bits are the
-     translator's own state, never left out")
-
-  (defun a32-live-mask ()
-    "the CPSR's bits of *A32-LIVE-FIELDS*, from the CPSR's declaration"
-    (let ((m 0))
-      (dolist (f *a32-live-fields* m)
-        (multiple-value-bind (width pos) (field-position 'isa.a32::a32 (list :flag :cpsr (intern f :keyword)))
-          (setq m (logior m (ash (- (ash 1 width) 1) pos)))))))
-
-  (defun a32-write-contract (target)
-    "the contract under which a block may leave the write to TARGET out
-     (*WRITE-CONTRACT*): a field of the CPSR within A32-LIVE-MASK, dead;
-     nil for any other place"
-    (when (and (consp target) (eq (car target) :field) (eq (second target) 'cpsr))
-      (let ((mask (ash (- (ash 1 (fourth target)) 1) (third target))))
-        (when (= (logand mask (lognot (a32-live-mask))) 0)
-          (list 'dead-fields 'cpsr mask)))))
 
   (defun a32-d-file-p (x)
     "is X a D register, (:rf d n)?"

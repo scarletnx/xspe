@@ -356,7 +356,7 @@
             (if (or (eq effects :fail) (not (equal (mapcar #'car effects) joined)))
                 (values (list :unsupported "symexec gives other writes") nil)
                 (let* ((pre `(and ,@(and centry `((= ,cname ,cval)))
-                                  ,@(remove-if #'seed-guard-p guards) ,@(and pin (list pin))))
+                                  ,@(strip-contract-guards (remove-if #'seed-guard-p guards)) ,@(and pin (list pin))))
                        ;; trap conditions (*TRAP-GUESTS*): their plan's value not 0 exactly where they hold,
                        ;; the other writes where none holds (PROVE-TRAP-WRITES)
                        (trap (let ((e (assoc *guest-trap-place* effects :test #'equal)))
@@ -486,7 +486,9 @@
                   (verify-plans insn (mapcar (lambda (e) (list (car e))) exprs) samples
                                 :canon (if pred (guest-predicate-canon isa insn cval canon) canon)
                                 :traps (and trap (list `(b2i (/= (wrap ,limb-width ,trap) 0))))
-                                :guards (remove-if #'seed-guard-p guards) :assume field-assume :host host
+                                :guards (strip-contract-guards (remove-if #'seed-guard-p guards))
+                                :dead (contract-dead-masks guards)
+                                :assume field-assume :host host
                                 :slots (append sl (seed-slots seeds sl (guest-slots isa))) :files fl :statics (and cname (list (cons cname cval)))
                                 :slot-value (when (or seeds cact)
                                               (lambda (slot v) (carried-apply-slot isa (and cact cfields) cval nil seeds slot v)))
