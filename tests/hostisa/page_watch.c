@@ -24,7 +24,8 @@
 
 /* the watch's calls of the kernel go through here: at each, what the table says of OPENED's page then. After the call that
  * opens a page other threads' stores land in it, and somebody who asks may see just this */
-static const uint64_t *volatile opened;
+typedef uint64_t __attribute__((aligned(8))) opened_u64; /* the watch's page_watch_u64, which is declared below */
+static const opened_u64 *volatile opened;
 static const uint8_t *volatile opened_shut;
 static volatile uint64_t opened_gen;
 static volatile int opened_was_shut;

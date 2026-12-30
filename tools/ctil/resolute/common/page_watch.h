@@ -47,12 +47,16 @@
 
 enum { PAGE_WATCH_NONE, PAGE_WATCH_ASKS, PAGE_WATCH_FAULTS };
 
+/* 8 bytes that are accessed atomically. IA-32's ABI aligns a uint64_t of a structure to 4 only, where clang makes an
+ * atomic access of it a call into libatomic: a kit that is not linked with it does not link */
+typedef uint64_t __attribute__((aligned(8))) page_watch_u64;
+
 struct page_watch {
 	uint8_t *base;      /* the mapping's first byte, on a page */
 	uint64_t pages;     /* its length */
 	uint64_t page;      /* the host's page, in bytes */
 	uint64_t clock;     /* the last generation given */
-	uint64_t *gen;      /* each page's; 0: never asked about, PAGE_WATCH_UNKNOWN: mapped twice */
+	page_watch_u64 *gen; /* each page's; 0: never asked about, PAGE_WATCH_UNKNOWN: mapped twice */
 	uint32_t *point;    /* each page's: the point of its last question, 0: none */
 	uint8_t *shut;      /* each page's: 1 = the next store to it faults */
 	uint32_t turn;      /* the lock of clock, gen and shut, which the fault's handler takes too */
@@ -63,7 +67,8 @@ struct page_watch {
 	/* what they cost, in nanoseconds: a question, a look at pages that are shut, shutting a page, the fault of a store to
 	 * it, reading a page again */
 	uint64_t ns_ask, ns_look, ns_shut, ns_fault, ns_read;
-	uint64_t looks, lifts; /* since the last weighing */
+	page_watch_u64 looks; /* since the last weighing, as lifts is */
+	uint64_t lifts;
 	uint64_t known;     /* pages that were asked about */
 	int64_t regret;     /* nanoseconds that the other form would have saved, 0 at least */
 	uint64_t changes;
@@ -676,7 +681,8 @@ static int page_watch_try(struct page_watch *w, int form)
 {
 	enum { TURNS = 16, OWN = 16, LOOKS = 64 };
 	struct page_watch t = *w;
-	uint64_t gen[OWN] = { 0 }, was[OWN], t0, t1, k, i, sum = 0, *own;
+	page_watch_u64 gen[OWN] = { 0 };
+	uint64_t was[OWN], t0, t1, k, i, sum = 0, *own;
 	uint32_t point[OWN] = { 0 };
 	uint8_t shut[OWN] = { 0 };
 	int ok = 1;
