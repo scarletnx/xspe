@@ -229,25 +229,29 @@ check_bf_align_refused(bf_al_union x86_64-sysv ""
 check_bf_align_refused(bf_al_declspec x86_64-win64 "--os=windows"
     "struct S { __declspec(align(8)) unsigned b : 3; };")
 
-# 5k. #4560: exceeding the 8192 file table across multiple units must report xcc-files capacity (no unsigned trap)
+# 5k. #4560: each unit fits on its own. Together they exhaust the file table.
+# Use short relative paths so the name byte pool cannot run out first.
+set(file_cap 16384)
+math(EXPR half "${file_cap} / 2")
 file(WRITE ${OUT}/empty_inc.h "/* empty */\n")
-set(inc_lines "")
-foreach(i RANGE 1 8186)
-    string(APPEND inc_lines "#include \"empty_inc.h\"\n")
-endforeach()
+string(REPEAT "#include \"empty_inc.h\"\n" ${half} inc_lines)
 file(WRITE ${OUT}/many_inc_a.c "${inc_lines}int main(void) { return 0; }\n")
-file(WRITE ${OUT}/many_inc_b.c "int extra_fn(void) { return 1; }\n")
-execute_process(COMMAND ${XCC} -t x86_64-sysv --bitcode ${OUT}/many_inc_a.c ${OUT}/many_inc_b.c
-    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+file(WRITE ${OUT}/many_inc_b.c "${inc_lines}int extra_fn(void) { return 1; }\n")
+foreach(unit IN ITEMS many_inc_a.c many_inc_b.c)
+    execute_process(COMMAND ${XCC} -t x86_64-sysv --bitcode ${unit}
+        WORKING_DIRECTORY ${OUT} OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+    if(NOT rc EQUAL 0)
+        string(APPEND bad "${unit} did not fit alone (${rc}):\n${o}${e}\n")
+    endif()
+endforeach()
+execute_process(COMMAND ${XCC} -t x86_64-sysv --bitcode many_inc_a.c many_inc_b.c
+    WORKING_DIRECTORY ${OUT} OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 if(rc EQUAL 0 OR "${o}${e}" MATCHES "trap:" OR NOT "${o}${e}" MATCHES "xcc-files")
     string(APPEND bad "full-files multi-unit did not report xcc-files cleanly (${rc}):\n${o}${e}\n")
 endif()
-set(inc_more "${inc_lines}")
-foreach(i RANGE 1 20)
-    string(APPEND inc_more "#include \"empty_inc.h\"\n")
-endforeach()
-file(WRITE ${OUT}/many_inc_c.c "${inc_more}int ok = 1;\n")
-execute_process(COMMAND ${XCC} -t x86_64-sysv -c ${OUT}/many_inc_c.c -o ${OUT}/many_inc_c.o
+file(WRITE ${OUT}/many_inc_c.c "${inc_lines}${inc_lines}int ok = 1;\n")
+execute_process(COMMAND ${XCC} -t x86_64-sysv -c many_inc_c.c -o many_inc_c.o
+    WORKING_DIRECTORY ${OUT}
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 if(rc EQUAL 0 OR "${o}${e}" MATCHES "trap:" OR NOT "${o}${e}" MATCHES "xcc-files")
     string(APPEND bad "full-files -c did not report xcc-files cleanly (${rc}):\n${o}${e}\n")
