@@ -70,6 +70,9 @@
          (type u64 *ccplex-cache-ctr-gen* *ccplex-cache-timer-gen* *ccplex-cache-touch-gen*))
 (defparameter *ccplex* (let ((v (make-array 4))) (dotimes (i 4 v) (setf (aref v i) (make-a64)))))
 (defparameter *ccplex-insns* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
+;; the steps each core has done past its turns' ends, which its next turns are shorter by (CCPLEX-BURST)
+(declaim (type (simple-array (unsigned-byte 32) (4)) *ccplex-ahead*))
+(defparameter *ccplex-ahead* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ccplex-lines* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 ;; the SoC counter and A64 timer generations of each core's last timer sync
 (defparameter *ccplex-timer-soc-gen* (make-array 4 :element-type '(unsigned-byte 64) :initial-element #xFFFFFFFFFFFFFFFF))
@@ -273,7 +276,7 @@
   (a64-code-changed #xFFFFFFFFFFFFFFFF)
   (setq *a64-excl-mask* 0)
   (dotimes (n +ccplex-cores+)
-    (setf (aref *ccplex-insns* n) 0 (aref *ccplex-lines* n) 0
+    (setf (aref *ccplex-insns* n) 0 (aref *ccplex-ahead* n) 0 (aref *ccplex-lines* n) 0
           (aref *ccplex-timer-soc-gen* n) #xFFFFFFFFFFFFFFFF (aref *ccplex-timer-a64-gen* n) #xFFFFFFFFFFFFFFFF))
   (dotimes (i 256) (setf (aref *ccplex-svcs* i) 0))
   nil)
@@ -284,7 +287,7 @@
   (let ((c (aref *ccplex* n)))
     (setf (a64-mpidr c) (logior #x80000000 n) (a64-rvbar c) (soc-cpu-reset-vector))
     (a64-reset c)
-    (setf (a64-exc c) 0)
+    (setf (a64-exc c) 0 (aref *ccplex-ahead* n) 0)
     (say 1 "nx ccplex: core " (udec n) " starts at EL3 at " (hex (a64-pc c) 10)))
   nil)
 
@@ -631,18 +634,27 @@
 ;; alone while nothing it does reaches an input of a core: the loop compares those that CCPLEX-STRETCH names
 (defun ccplex-burst (n irq fiq most)
   "core N, which runs, steps up to MOST times (1 or more) with IRQ and FIQ on its inputs, to the step that changed an
-   input of a core or after which it waits or was refused; what its new state asks for is done -> the steps done"
+   input of a core or after which it waits or was refused; what its new state asks for is done -> the steps done. A
+   recompiled block, and those that it goes on to, may run past MOST by fewer steps than *CCPLEX-QUANTUM*, 63 at most:
+   they are the first of the core's next turns, which it then has done already (*CCPLEX-AHEAD*). So another core sees
+   it ahead by less than a turn, as by the turns themselves, and with a quantum of 1 by nothing. To stop after the
+   block that MOST ends in has the same bound and twice the entries (8 % of the menu's frames). One that waits or was
+   refused is ahead of nothing"
   (declare (type u32 n irq fiq most))
-  (let ((c (aref *ccplex* n)) (el 0) (ran 0) (on 1)
+  (let ((c (aref *ccplex* n)) (el 0) (ran (aref *ccplex-ahead* n)) (on 1) (over (min 63 (- *ccplex-quantum* 1)))
         (touch *soc-touch-gen*) (tgen (a64-timer-gen))
         (irqout (gic-irq-out *gic*)) (fiqout (gic-fiq-out *gic*)))
-    (declare (type u32 el ran on irqout fiqout) (type u64 touch tgen))
+    (declare (type u32 el ran on over irqout fiqout) (type u64 touch tgen))
+    (when (>= ran most)
+      (setf (aref *ccplex-ahead* n) (- ran most)
+            (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) most))
+      (return-from ccplex-burst most))
     (setq *soc-cpu* n)
     (setf (a64-irq c) irq (a64-fiq c) fiq)
     (loop while (= on 1) do
       (setq el (a64-el c))
       ;; no block is one instruction but by chance: a single step has no look for one
-      (let ((b (if (> (- most ran) 1) (a64-rec-burst c (- most ran)) 0)))
+      (let ((b (if (> (+ (- most ran) over) 1) (a64-rec-burst c (+ (- most ran) over)) 0)))
         (declare (type u32 b))
         (if (> b 0)
             (setq ran (+ ran b))
@@ -664,6 +676,8 @@
                    (= (gic-irq-out *gic*) irqout) (= (gic-fiq-out *gic*) fiqout))
         (setq on 0)))
     (setq *soc-cpu* 0)
+    (setf (aref *ccplex-ahead* n) (if (and (> ran most) (= (a64-wait c) 0) (= (a64-exc c) 0)) (- ran most) 0))
+    (when (> ran most) (setq ran most))
     (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) ran))
     (when (/= (a64-wait c) 0) (ccplex-on-wait n c))
     (unless (= (a64-exc c) 0) (ccplex-refused n))

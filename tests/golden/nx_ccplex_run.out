@@ -54,5 +54,11 @@ ok each core has had its 32 steps
 ok turns of 7: beside a core that writes a device register again and again the others keep its pace
 ok turns of 7: an event reaches all that wait
 ok the same twice
+ok blocks: 320 steps of three cores, and what each is ahead of them, less than a block
+ok each did 320
+ok blocks: a core that waits is ahead of nothing
+ok each core has had its 64 steps
+ok a core at its reset is ahead of nothing
+ok turns of one step have no block
 nx_ccplex_run: all passed
 [exit 0]
