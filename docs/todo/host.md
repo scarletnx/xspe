@@ -86,16 +86,16 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
 
 [docs/ps3-host.md](../ps3-host.md).
 
-1. **Phase 1 (LV2 platform resolute + big-endian audit + SW bring-up):** add `cmake/lv2plat.cmake` (auto
-   `XSPE_HOST=ppc`, freestanding Clang + `ld.lld`, zero mandatory PSL1GHT), `tools/ctil/resolute/lv2/` (direct
-   `sc` LV2 syscalls reusing `src/sys/ps3/lv2/`, RSX framebuffer, pad, audio, filesystem), and audit
-   `tools/ctil/resolute/common/ctilrt.h` for `ppc64be` host endianness; bring up interpreted `ps1`/`gba` kits
-   with `XSPE_GPU=sw`.
-2. **Phase 2 (declarative PPC64 host, JIT & `xcc`/`cbcaot_ppc64`):** enable `XSPE_CPU_HOST_REC_FAMILY_ppc ppc`
-   in `src/isa/ppc/cpuhost.cmake`, add `:ppc64` to `src/rec/regmap.lisp`, implement `src/rec/emitppc.lisp` and
-   `src/rec/genppc.lisp` (derived from `src/isa/ppc`), add `cbcaot_ppc64` + `xcc` PPC64 target to retire the
-   Clang bootstrap dependency, and verify against `qemu-ppc64`.
-3. **Phase 3 (raw RSX presenter & SPU offload):** `src/present/rsx*.lisp` (`XSPE_GPU=rsx`) and SPU worker offload.
+1. **`cbcaot_ppc64`**: the ahead-of-time compiler and an xcc link for PowerPC 64, so that a kit needs no clang
+   (`tools/cbcaot`; the emitter is `src/rec/emitppc.lisp`), checked against `qemu-ppc64`.
+2. **`subleq` on LV2**: the machine declares no `(OWN-STAGING BYTES)`, so its kit does not build.
+
+## The Switch as a host
+
+[docs/guides/nx-host.md](../guides/nx-host.md).
+
+1. **A kit from an x86-64 machine**: `cmake/hostcpu.cmake` writes the building CPU's model (`ISA.X86`) for an A64 kit,
+   as it does for every platform but Android. It must take the platform's CPU, as for Android.
 
 ## a32 host
 

@@ -142,8 +142,7 @@ its devices, its loader and its system software, at one of three levels of
 detail (`hle`, `mle`, `lle`: [design.md](../design.md), "HLE, MLE and LLE").
 What two machines share is written once: a CPU family's description, a
 device in `src/dev`, the thread machinery in `src/core/sched`, the formats in
-`src/lib`. [machines.md](../systems/machines.md) lists the 20 machines with code and
-the 22 planned.
+`src/lib`. [machines.md](../systems/machines.md) lists the machines.
 
 ### The judge: Amberlith
 
@@ -249,11 +248,13 @@ looks right:
 * One PowerPC covering's proof ends unknown, and float coverings are
   proved by derivation and checked on samples, not by SAT
   ([meta.md](../meta.md), "Proofs").
-* The recompiler's CPU hosts are x86-64 and IA-32 (the pair files of
-  `src/rec`). The other descriptions can play the host, and no machine's
-  recompiler has one yet.
-* 22 of the 42 machines are skeletons: a page and a build that stops and
-  names what is missing ([machines.md](../systems/machines.md)).
+* The recompiler's CPU hosts are x86-64, IA-32, A64, RV64 and 64-bit
+  PowerPC (`XSPE_CPU_HOST_REC_FAMILY_*` of `src/isa/*/cpuhost.cmake`). The
+  other descriptions can play the host, and the recompiler writes no code
+  for one yet.
+* Every machine of `src/sys` has code, and many are far from complete: the
+  page of each one says what it does not have
+  ([machines.md](../systems/machines.md)).
 
 ## Where to read next
 

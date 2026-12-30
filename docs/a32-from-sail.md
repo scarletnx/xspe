@@ -55,7 +55,7 @@ what came after ARMv8.0 (BF16, the FP16 arithmetic, the dot products, the
 complex and matrix forms, VQRDMLAH): the a9 and a57 models do not have
 them, so they decode as no instruction (UNDEFINED). The privileged models
 (below) have LDM (exception return), LDM and STM (User registers), SRS,
-RFE, CPS and SETEND, whose encodings src/isa/a32/priv.lisp writes by hand
+RFE, CPS and SETEND, whose encodings src/isa/arm/a32/priv.lisp writes by hand
 from [ARMARM7] and [ARMARM5].
 
 ## The encodings
@@ -118,7 +118,7 @@ instruction and raises `:illegal`; a body that differs reads the model
 with `feature-case`. Nothing is decided at run time.
 
 The architecture version each encoding needs is a table
-(src/isa/a32/arch.lisp, from [ARMARM7]'s "Encoding" lines and
+(src/isa/arm/a32/arch.lisp, from [ARMARM7]'s "Encoding" lines and
 [ARMARM5]): `defa32`, `deft32` and `deft16` add its features to the
 encoding's. An encoding the table does not name is ARMv4T's. The a9 and
 a57 models have every one of these features, so their builds define the
@@ -163,7 +163,7 @@ the body expands ([ARMARM5]):
 | a fetch in A32 state at a pc with bit 1 set (after BX) | `:fetch-aligns` (arm7tdmi) | the word below the pc runs, and the pc and R15 keep the bit ([MGBA2964], a test on a GBA); else `:alignment` |
 | R15 as Rn or Rm of a register-shifted register form | `:pc-shift-offset 12` (arm7tdmi) | the instruction's address + 12 (its shift by a register takes a cycle in which the pc moves on); Rd 15 writes the pc; Rs 15 raises `:unpredictable`; else every register 15 raises `:unpredictable` ([ARMARM5]) *(unverified for the ARM7TDMI: [GBATESTS] checks Rm and Rn)* |
 | MRC, MCR to p14 and p15 | `:privileged` without `:cp15` | UNDEFINED (the ARM7TDMI has no CP15) |
-| MRC, MCR to p15 | `:cp15` (arm946e, arm11) | the model's CP15 registers (src/isa/a32/cp15.lisp); User mode UNDEFINED; the machine's hook `arm-cp15-written` after a write |
+| MRC, MCR to p15 | `:cp15` (arm946e, arm11) | the model's CP15 registers (src/isa/arm/a32/cp15.lisp); User mode UNDEFINED; the machine's hook `arm-cp15-written` after a write |
 
 Before ARMv6T2 every Thumb instruction is a halfword. Thumb's BL and BLX
 (immediate) are two: the first (bits 15-11 11110) puts PC +
@@ -203,7 +203,7 @@ The tests pin the model they were written for (`a32_a9` the a9).
 
 The arm7tdmi, arm946e and arm11 models have the feature `:privileged`:
 every processor mode, the banked registers, the SPSRs, exception entry and
-return, and the IRQ and FIQ lines (src/isa/a32/mode.lisp, priv.lisp;
+return, and the IRQ and FIQ lines (src/isa/arm/a32/mode.lisp, priv.lisp;
 [ARMARM5] A2.2-A2.6). The a9 and a57 models run User mode alone, as
 before: their state has no bank, SPSR or line, and the code a build of
 them generates is the same.
@@ -223,7 +223,7 @@ An instruction raises as at User mode, and the machine chooses: it takes
 the exception at its vector (`arm-take-exception`, the architecture's
 behaviour), or runs it itself (an HLE BIOS's SWI). The step takes a
 pending FIQ, then IRQ, before the next instruction. The vector base is 0
-or #xFFFF0000 (`arm-vbase`, CP15's V bit). src/isa/a32/README.md lists
+or #xFFFF0000 (`arm-vbase`, CP15's V bit). src/isa/arm/a32/README.md lists
 the names a machine uses.
 
 ## The condition and the IT block
@@ -278,7 +278,7 @@ also lack).
 ## Floating point
 
 The FP is docs/float.md's IEEE primitives with Arm's rules around them
-(src/isa/a32/armfp.lisp), each written once as a function of an FPSCR
+(src/isa/arm/a32/armfp.lisp), each written once as a function of an FPSCR
 value: the VFP runs under the FPSCR, Advanced SIMD under the standard
 value (DN and FZ set, round to nearest, AHP kept). Arm's choices, from the
 pseudocode the stubs quote (FPProcessNaNs, FPUnpack, FPRound):

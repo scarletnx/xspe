@@ -19,7 +19,7 @@ standard and IEEE 754 allow, not bit for bit another library's.
 | `start.c` | a program's start: its arguments, `main`, `exit` (only a program with a `main` takes it) |
 | `strtod.c` | `strtod`, `strtof`, `atof`, correctly rounded ([CLINGER90]) |
 | `proc.c` | POSIX's calls of a process over the sys calls 14 to 32: `fork` (with `pthread_atfork`'s handlers), `execv`, `execvp`, `waitpid`, `umask`, `chmod`, `fchmod`, `shmget`, `shmat`, `shmdt`, `shmctl`, `gethostname`, `getcwd`, pipes, `dup2`, `kill`, `poll`, `alarm`, `signal` and `sigaction` (a handler is a function of the image), the signal sets, `prctl`'s `PR_SET_PDEATHSIG`, `sysconf`'s processors, `sysctl` and `sysctlbyname`, `stat`, a directory's names, `realpath`, `futimens`, `_exit`, `getrlimit`, `setrlimit` ([POSIX]) |
-| `pthread.c` | `<pthread.h>` of one thread: `pthread_create` gives `EAGAIN` (B3 in `tools/xcc/README.md`), a mutex is a word, a wait that could never end ends the program with 134 and a line |
+| `pthread.c` | `<pthread.h>`: threads by the sys call for one, mutexes, conditions and `pthread_once` on futexes, keys of each thread |
 
 A program takes the library by naming its files with its own:
 `xcc --bitcode prog.c tools/xcc/libc/*.c`. The declarations are xcc's
@@ -75,10 +75,3 @@ glibc's values, and `tests/xcc/cmath.c` (`xcc_cmath`) against correctly rounded
 values.
 `tests/xcc/sys.c` (`xcc_sys`) is lowered only: its calls go to the unix
 resolute.
-
-## Not done
-
-* What a kit and the resolutes need of the library that it does not have
-  (B1 to B8: the files, `mmap`, threads, signals, `ioctl`, sockets):
-  `tools/xcc/README.md`, "The C library of xcc for a kit".
-

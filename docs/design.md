@@ -510,7 +510,7 @@ src/isa/m68k      the Motorola 680x0: the 68000 to the 68060, the CPU32 and the 
 src/isa/m6502     the MOS 6502 family (6502, 6510, 2A03, 65C02s ...) as models of one description, every bus
                   cycle explicit, in both roles (isel pair name m65)
 src/isa/sh        Hitachi SuperH: the SH-1, SH-2 (the Saturn's), SH-3 and SH-4 (the Dreamcast's) as models of
-                  one description (gen/ from binutils, tools/isagen/sh.lisp); the CPU only, no machine yet
+                  one description (gen/ from binutils, tools/isagen/sh.lisp); the CPU only: dreamcast, saturn and sh/r2d run it
 src/isa/h8300     Hitachi/Renesas H8/300 family: H8/300, H8/300H, H8S and H8SX as models of one description
                   (gen/ from binutils, tools/isagen/h8300.lisp); a guest ISA, the CPU only, no machine yet
 src/isa/ns32k     National Semiconductor NS32000 family: NS32032 and NS32532 as models of one description
@@ -518,14 +518,14 @@ src/isa/ns32k     National Semiconductor NS32000 family: NS32032 and NS32532 as 
 src/isa/amd29k    AMD Am29000 / Am29050 RISC family: Am29000 and Am29050 as models of one description
                   (gen/ from GNU binutils 2.15, tools/isagen/amd29k.lisp), register stack cache, IEEE FPU; no machine yet
 src/isa/pdp11     DEC PDP-11: the LSI-11, 11/34, 11/45, 11/70 and J-11 as models of one description
-                  (gen/ from binutils, tools/isagen/pdp11.lisp); a guest ISA, the CPU and MMU only, no machine yet
+                  (gen/ from binutils, tools/isagen/pdp11.lisp); the CPU and MMU: src/sys/pdp11 runs it
 src/isa/alpha     DEC Alpha AXP: the EV4 to the EV68 as models of one description (gen/ from binutils,
-                  tools/isagen/alpha.lisp), IEEE and VAX floating point, CALL_PAL into a machine's PAL hook; no machine yet
+                  tools/isagen/alpha.lisp), IEEE and VAX floating point, CALL_PAL into a machine's PAL hook; alpha/clipper runs it
 src/isa/ia64      Intel Itanium (IA-64): the Itanium to the 9500 as models, application level (gen/ from
                   binutils, tools/isagen/ia64.lisp), the register stack and RSE, rotation, the ALAT, the 82-bit FP; no machine yet
 src/isa/s390      IBM System/360, System/370, S/370-XA, ESA/390 and z/Architecture as models of one description
                   (gen/ from binutils, tools/isagen/s390.lisp), 2/4/6-byte big-endian encodings, 24/31/64-bit addressing,
-                  IEEE BFP; a guest ISA, no machine yet
+                  IEEE BFP; src/sys/s390 and virt/s390x run it
 src/isa/nios2     Altera/Intel Nios II (R1 classic 32-bit and R2 with 16-bit CDX, BMU and LL/SC):
                   encodings generated from GNU binutils 2.43.1 (tools/isagen/nios2.lisp), declarative
                   semantics across both models ([NIOS2PRG], [BINUTILS-NIOS2])
@@ -533,16 +533,16 @@ src/isa/hexagon   Qualcomm Hexagon: V5 to V85 as models of one description (gen/
                   tools/isagen/hexagon.lisp), packets, duplexes, .new, hardware loops, HVX (2446/2446); used by src/sys/adsp and cdsp
 src/isa/hppa      Hewlett-Packard PA-RISC (HPPA): PA-RISC 1.1 (hppa32) and PA-RISC 2.0 (hppa64) as models of one
                   description (gen/ from QEMU's target/hppa/insns.decode, tools/isagen/hppa.lisp); IAQ delay slots and
-                  nullification, IEEE 754 FPU, MAX-2 multimedia (286/286); no machine yet
+                  nullification, IEEE 754 FPU, MAX-2 multimedia (286/286); hppa/parisc runs it
 src/isa/rx        Renesas RX: RXv1, RXv2, and RXv3 as models of one description (gen/ from QEMU's
                   target/rx/insns.decode, tools/isagen/rx.lisp); variable-length CISC, DSP accumulators, string/RMPA,
-                  single-precision IEEE 754 FPU (202/202); no machine yet
+                  single-precision IEEE 754 FPU (202/202); rx/gdbsim runs it
 src/isa/xtensa    Cadence Tensilica Xtensa: one configuration a build as a model (de233, kc705be, lx106), the
                   core and its options (FPU, TLB, debug, timer, cache, system), the encodings generated from QEMU's
                   tables of the three (tools/isagen/xtensa.lisp), the register window, XEA2 exceptions and
-                  interrupts; a guest, no machine yet
+                  interrupts; virt/xtensa runs it
 src/isa/vax       the DEC VAX: the VAX-11/780, MicroVAX II, VAX 8600 and NVAX as models of one description
-                  (gen/ from binutils, tools/isagen/vax.lisp); a guest ISA, the CPU only, no machine yet
+                  (gen/ from binutils, tools/isagen/vax.lisp); the CPU only: src/sys/vax runs it
 src/isa/jvm       the Java Virtual Machine: the editions of the specification (JDK 1.0.2 to SE 21) as models of
                   one description, its stack effects in the opcode table; a guest, its runtime in src/sys/jvm
 src/isa/jagtom    the Jaguar's Tom: the object list's phrases, bitmap pixels, screen scanout and blitter as instructions
@@ -796,8 +796,8 @@ src/sys/vita      the PlayStation Vita: the memory map, the SELF and SCE ELF loa
                   thunks, the module_start chain, the display; main.lisp
 src/sys/vita/hle  its HLE by NID: threads and their objects, memory blocks, time, files, the display,
                   the pad, the application's utilities
-src/sys/ps5       the PlayStation 5, a stub: x86-64 as a guest, what differs from the PS4 on the
-                  shared Orbis loader and kernel; main.lisp
+src/sys/ps5       the PlayStation 5: what differs from the PS4 on the shared Orbis loader and kernel,
+                  libSceAgc and the GPU's command processor, the libraries' HLE; main.lisp
 src/sys/jvm       the Java Virtual Machine as a machine: one class file loaded and linked around the
                   instructions of src/isa/jvm, resolution, the run loop; main.lisp
 src/sys/jvm/hle   its HLE: the few classes and natives of the Java SE library (System.out.println)
@@ -815,8 +815,7 @@ src/sys/nes       the NES: the 2A03 (m6502's rp2a03) on its bus, twelve master c
                   NROM; main.lisp
 src/sys/gb        the Nintendo Game Boy: the GBSM83's bus, an M-cycle of every device per access (timer, serial,
                   OAM DMA, PPU, APU over src/dev/audio/psg, the cartridge's MBC and clock); main.lisp
-src/sys/<other>   25 skeletons (3DO to Q35): a README each, future planning work, and a
-                  machine.cmake that stops a build; docs/systems/machines.md lists them
+src/sys/<other>   the other machines, a README each; docs/systems/machines.md lists them all
 src/dev/timer/rcnt      root counters described once, a bank the PS1 and the PS2's IOP each make (their
                   XSPE_MACHINE_BASE); the clocks, events and lines stay the machine's
 src/dev/audio/spu       the voices of the PlayStation sound chips described once (ADPCM, interpolation, ADSR,
@@ -832,19 +831,18 @@ src/dev/audio/djis2     the DJI Sparrow 2 CEVA-X DSP & audio controller on the b
 src/dev/usb/ohci      an OpenHCI USB host controller on the baseline device (src/dev/dev), no device on its
                   ports yet; the PS2 maps one for its IOP (its XSPE_MACHINE_BASE), and gives it its
                   memory, its clock in bit times and its interrupt line
-src/dev/usb/ehci      an EHCI USB 2.0 host controller on the baseline device, no device on its ports yet;
-                  no machine maps one yet, and its tests load it themselves
+src/dev/usb/ehci      an EHCI USB 2.0 host controller on the baseline device, no device on its ports yet; the
+                  Xbox 360 maps it
 src/dev/usb/xhci      an xHCI USB host controller on the baseline device (registers, ports, command and
-                  event rings, interrupter), no device on its ports yet; mapped by no machine yet, as
-                  src/dev/usb/ehci
+                  event rings, interrupter), no device on its ports yet; virt/arm maps it
 src/dev/storage/blk       a block medium over a host image, raw, Android sparse or Hercules CKD (a track a
                   block, src/lib/cckd.lisp), under a write overlay (its map
                   in the wide space, its blocks in the overlay's file IMAGE.xov that later runs load), or
                   the image written in place (--hdX-rw), and --commit: every device over an image takes its
                   blocks from it (src/dev/storage/sdcard, src/dev/storage/ata, src/dev/storage/nvme)
 src/dev/storage/ata       an ATA channel on the baseline device: its task file, an ATA disk over an image
-                  file, an ATAPI DVD-ROM drive over an ISO, the PCI IDE bus master DMA; mapped by no
-                  machine yet (the Xbox's IDE and the PS2's DEV9 disk would), as src/dev/usb/ehci
+                  file, an ATAPI DVD-ROM drive over an ISO, the PCI IDE bus master DMA; pc/i440fx,
+                  mips/malta and others map it
 src/dev/storage/ahci      an AHCI SATA host bus adapter on the baseline device, as ICH9's at PCI 00:1F.2: its
                   registers, six ports, command lists, received FISes, PRDTs, interrupts (INTA# or MSI
                   through src/dev/bus/pci); each port's device an ATA disk or an ATAPI drive of src/dev/storage/ata
@@ -876,18 +874,17 @@ src/dev/bus/virtio    virtio ([VIRTIO095] to [VIRTIO13]): the device types, the 
                   suppression), a device type declared with DEFVIRTIO; the transports PCI (the legacy
                   I/O BAR, the 1.0+ capabilities, MSI-X and INTx through src/dev/bus/pci), MMIO
                   (version 1 and 2) and CCW (revisions 0 to 2, not wired: no ESA/390 channel
-                  subsystem); guest memory and interrupts through notinline hooks; mapped by no
-                  machine yet
+                  subsystem); guest memory and interrupts through notinline hooks; the virt/* boards map it
 src/dev/storage/nvme      an NVM Express controller on the baseline device: its PCI Express configuration
                   space, registers, admin and I/O queues, PRP lists, MSI-X and INTx interrupts through
                   src/dev/bus/pci, the Admin command set, one namespace over src/dev/storage/blk with Read, Write,
-                  Flush and Write Zeroes; mapped by no machine yet, as src/dev/usb/ehci
+                  Flush and Write Zeroes; mapped by no machine yet
 src/present       the presenter: the abstract graphics state as Vulkan commands, shown
 src/isel          instruction selection: the generic matcher, pair front-ends; aot.lisp:
                   the shared static-bytecode AOT compiler onto 64-bit cell hosts; sq.lisp:
                   SUBLEQ host cells ([MK2011]'s sequences); uxn.lisp: Uxn host 64-bit cells
                   and Uxntal runtime for Varvara
-src/rec           the recompiler (x86-64 host): the core, pair glue
+src/rec           the recompiler (hosts x86-64, IA-32, A64, RV64, PowerPC 64): the core, pair glue
 src/run           around a machine in the emulator binary: the command line, settings,
                   pacing to real time; the machine's entry is src/sys/<machine>/main.lisp; the
                   shorthands (QEMU's --hda..--hdz, --cdrom, --bios, --vgabios ...): one catalog,
@@ -895,7 +892,9 @@ src/run           around a machine in the emulator binary: the command line, set
                   others refused by name (docs/run.md, "Shorthands")
 tools/btil        the bootstrap transpiler (C99): src/, built as the target ctil
 tools/ctil        the transpiler: lisp/prelude.lisp, resolute/, the engines; in Lisp, part by part
-tools/xcc          the C compiler to the C bitcode (C99), built with -DXSPE_BUILD_XCC=ON
+tools/xcc         the C, C++ and Rust compiler to the C bitcode, in Lisp, and its C library; built with
+                  -DXSPE_BUILD_XCC=ON (docs/guides/cross-compiler.md)
+tools/cbcaot      the ahead-of-time compiler: the C bitcode to objects and executables of a host
 tools/gui         the kit builder: an X11 window (or MS-DOS's VGA screen), or a command line, that
                   builds a kit with cc and no CMake, running the build's own CMake files in its own
                   reader (tools/gui/README.md)

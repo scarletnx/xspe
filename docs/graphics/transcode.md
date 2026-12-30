@@ -1,6 +1,6 @@
 # Transcoding as a solver problem (plan)
 
-A plan, nothing of it built yet. Its principle is the user's: *ideally we
+A plan: no decoder or encoder of the kit is derived in this way yet. Its principle is the user's: *ideally we
 should not hand-write decoders and encoders; let the solver make them out of
 thin air, if needed.*
 
@@ -23,7 +23,8 @@ decoders (src/lib/texfmt/bc.lisp, astc.lisp, etc.lisp, src/core/texfmt.lisp) are
 there is a hand-written SPIR-V kernel (src/present/texdec.lisp), and a grv
 graph that runs core's decoders as calls (src/present/texdecg.lisp, through
 sxgrv.lisp's codec frames). The Vulkan and i915 paths are checked texel by
-texel against core (present_texdecgpu.out, i915_grvtd). There is no encoder.
+texel against core (present_texdecgpu.out, i915_grvtd). There is one encoder, also written by hand: BC7 mode 6
+(src/lib/texfmt/bc7enc.lisp), for ASTC to BC7.
 
 ## Formats as data
 

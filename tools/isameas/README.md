@@ -37,7 +37,7 @@ Then add the core's `-march` name to `cmake/costauto.cmake` and `tests/core/cost
 ## Steps
 
 `isameas.cmake` runs them, for the target and for the tests `isameas_x86` (`tests/isa/x86/tests.cmake`) and
-`isameas_a64` (`tests/isa/a64/tests.cmake`):
+`isameas_a64` (`tests/isa/arm/a64/tests.cmake`):
 
 1. `ctil --set isameas=gen` writes `bench.c`: for each form, a latency chain and a throughput block of its
    bytes, as kernels, and the table of them (`isameas.h`).

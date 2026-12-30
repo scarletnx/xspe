@@ -191,7 +191,7 @@ choice of the solver's.
 | DRM / KMS (i915 raw, linux_kms, android_kms) | `atomic-commit` with NONBLOCK + PAGE_FLIP_EVENT (an issue; the event on the DRM fd, its stamp the vblank's; `IN_FENCE_FD` latches a GPU acquire sync file), `prime-import` (`PRIME_FD_TO_HANDLE` + `ADDFB2`), `execbuffer2` (an issue giving a syncobj or a sync file), `syncobj-wait` (a wait, `:fd` through a sync file) |
 | KGSL (Adreno raw) | `gpu-command` (an issue giving a timestamp), `wait-timestamp` (a wait, `:on :fence`), the timestamp's sync file (`:fd`) |
 | Mali kbase | `job-submit` (an issue), the event read on the fd (`:fd`) |
-| Android (branch android) | `ASurfaceTransaction` set-buffer with an acquire fence + `setDesiredPresentTime` + `apply` (issues; the release fence an event), `AChoreographer` frame callback (the vblank's source and stamp) |
+| Android | `ASurfaceTransaction` set-buffer with an acquire fence + `setDesiredPresentTime` + `apply` (issues; the release fence an event), `AChoreographer` frame callback (the vblank's source and stamp) |
 | ALSA mmap | `avail` (a poll), `mmap-begin` / `mmap-commit` (issues: the period written in place), `wait` (a wait on a period, `:fd` through `snd_pcm_poll_descriptors`) |
 | OSS mmap (unix `oss.c`) | `getoptr` (a poll: where the card reads), `write` (`:sync`, `:on :period`, unmapped) |
 | PulseAudio, PipeWire | the server's round trips (issues with callbacks: their events come on the main loop's fd) |
@@ -436,7 +436,7 @@ that src/isa describes adds only its waits there (below, "The boundary"). It dec
 | Vulkan present (`vulkan/present.c`) | acquire with timeout 0 + a fence (split), present with VK_KHR_present_id/present_wait where the device has them (the stamp), FIFO vs MAILBOX as a resource property (MAILBOX: the queue never blocks, a frame may replace another) |
 | i915 raw, linux_kms, android_kms | atomic commit NONBLOCK + PAGE_FLIP_EVENT (`IN_FENCE_FD` for Vulkan/GPU dma-bufs), the DRM fd (`win_native CTIL_WIN_NATIVE_FD`); execbuffer2's sync file |
 | Adreno raw, Mali raw | the submit's timestamp or event, its sync file or fd |
-| Android (branch android) | ASurfaceTransaction's set-buffer + desired present time + apply, the release fences, Choreographer as the vsync source |
+| Android | ASurfaceTransaction's set-buffer + desired present time + apply, the release fences, Choreographer as the vsync source |
 | audio (unix: oss, alsa, pulse, pipewire; aaudio, asio, SDL 3) | each host's poll (`taken`, `avail`), its wait's fd, its period as an event source; ASIO and AAudio's callback as a forced thread |
 | input (hid) | `hidb_pump` as a poll with its price; nothing to schedule beyond that, the guest's own poll samples |
 

@@ -16,8 +16,7 @@
 
 xspe pays at build time so that the run does not: a fact of the host the kit runs on (the CPU's instructions, the
 GPU's limits, features and extensions, the cost of each instruction) is a constant of the generated code, and
-ctil folds every test of it. Until now every build was for the machine that built it (README, "Builds are specific
-to the building system").
+ctil folds every test of it. By default a build is for the machine that builds it.
 
 A **build model** says where those constants come from. Each family of host facts has one key,
 
@@ -234,14 +233,14 @@ Every configure-time probe of `cmake/`, `tools/` and `CMakeLists.txt` (`execute_
 | `cmake/hostgpu.cmake`, `cmake/costauto.cmake` (from vkdevice's `vkgpu.cmake`) | the GPU's cost model | GPU |
 | `cmake/mtllimits.cmake`, `cmake/mtldevice.cmake` (`mtldevice.m`) | Metal limits and family | GPU (no dynamic form yet) |
 | `cmake/vkbans.cmake` (driver bans at configure time) | features, limits and formats a driver gets wrong | GPU: in a dynamic build there is no build driver; `vk_bans_apply()` reads the table for the run's driver, and `kit_vk_rt_bans()` (cmake/vkdynamic.cmake) then takes a banned feature out of `kit_vk_rt`, gives a banned limit the spec's requirement and a banned extension 0, as a device build does at configure time; a banned optional format is not picked |
-| the X11 probe (branch x11) | the X server's answers | WINDOW |
+| the X11 probe (`cmake/x11probe.cmake`) | the X server's answers | WINDOW |
 | `CMakeLists.txt` `sysctl -n hw.physmem` | the building machine's memory | none: it sizes the build's own search workers, not the kit |
 | `cmake/compilercheck.cmake` | the C compiler's known bugs | none: a fact of the build's tools |
 | `cmake/commit.cmake` (git) | the commit | none: a fact of the source |
 | `cmake/deps_cache.cmake`, `cmake/ffmpeg.cmake` (nasm), `cmake/ccache.cmake` | the build's tools | none: build tools |
 | `tools/mtlgen` (`xcrun --show-sdk-*`) | the Apple SDK | none: the SDK the build compiles with, not the run's GPU |
 | `cmake/kitcc-aot.cmake` (xcc) | an ahead-of-time image's C | none: the guest program, not the host |
-| `XSPE_ANDROID_API` (branch android) | the Android API level | an OS baseline already (minSdk); a later `XSPE_OS_MODEL=dynamic` would be minSdk plus run-time `android_get_device_api_level()` checks. Not changed here |
+| `XSPE_ANDROID_API` | the Android API level | an OS baseline already (minSdk); a later `XSPE_OS_MODEL=dynamic` would be minSdk plus run-time `android_get_device_api_level()` checks. Not changed here |
 
 Audio and input have no configure-time probe: their facts are already asked at run time.
 
