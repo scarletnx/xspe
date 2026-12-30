@@ -1174,6 +1174,12 @@ xspe_eval_test(isel_cellvec ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${isel_ppc_
     ${CMAKE_CURRENT_LIST_DIR}/cellvec.lisp)
 set_tests_properties(isel_cellvec PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_cellvec OPTS --workers ${XSPE_CTIL_WORKERS})
+# a lane that one instruction computes gets no longer spelling, a half no further half (lanedirect.lisp): on an x86-64 host of every
+# feature, on Zen 3's, which has neither instruction, on A64, on the SPU and on VMX
+set(isel_lanedirect_lisp ${XSPE_A64_EL0} ${isel_ppc_cell} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC} ${XSPE_ISEL_X86}
+    ${XSPE_ISEL_A64} ${CMAKE_CURRENT_LIST_DIR}/lanedirect.lisp)
+xspe_eval_test(isel_lanedirect ${XSPE_CORE} ${XSPE_X86} ${isel_lanedirect_lisp})
+xspe_eval_test(isel_lanedirect_zen3 ${XSPE_CORE} ${isel_ternlog_zen3} ${isel_lanedirect_lisp})
 # a lane body of more operands than names are made at load (lanenames.lisp)
 xspe_eval_test(isel_lanenames ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/lanenames.lisp)
 # a lane map done on all lanes at once (core's VMAP): each step of it proved against the map lane by lane

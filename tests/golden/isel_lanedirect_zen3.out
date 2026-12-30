@@ -1,0 +1,13 @@
+x86-64 (clz 32 x): no tile, 1 through the signed conversion, 0 by a half
+x86-64 (int-to-f :f32 :rne x): no tile, 1 through the signed conversion, 1 by a half
+x86-64 (int-to-f :f32 :rne (logior (ash x -1) (logand x 1))): no tile, 1 through the signed conversion, 0 by a half
+A64 (clz 32 x): clz-advsimd/q1-s2, 0 through the signed conversion, 0 by a half
+A64 (int-to-f :f32 :rne x): ucvtf-advsimd-int-int-simd/q1-f32, 0 through the signed conversion, 0 by a half
+A64 (int-to-f :f32 :rne (logior (ash x -1) (logand x 1))): ucvtf-advsimd-int-int-simd/q1-f32, 0 through the signed conversion, 0 by a half
+SPU (clz 32 x): clz, 0 through the signed conversion, 0 by a half
+SPU (int-to-f :f32 :rne x): no tile, 1 through the signed conversion, 1 by a half
+SPU (int-to-f :f32 :rne (logior (ash x -1) (logand x 1))): no tile, 1 through the signed conversion, 0 by a half
+VMX (clz 32 x): no tile, 1 through the signed conversion, 0 by a half
+VMX (int-to-f :f32 :rne x): no tile, 1 through the signed conversion, 1 by a half
+VMX (int-to-f :f32 :rne (logior (ash x -1) (logand x 1))): no tile, 1 through the signed conversion, 0 by a half
+[exit 0]
