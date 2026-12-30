@@ -345,6 +345,10 @@
   (host-write-string " (native slots ") (host-write-udec *rec-slots-native*) (host-write-string ")")
   (host-write-string ", lines dropped ") (host-write-udec *rec-dropped*)
   (host-write-string ", cells emptied for a dropped block ") (host-write-udec *rec-unlinked*)
+  (host-newline)
+  ;; the VFPU's single load and store have a native way: LV.S and SV.S of lane 0 at r29
+  (host-write-string "lv.s loads ") (host-write-udec (rec-load-bits #xCBA00000))
+  (host-write-string " bits natively, sv.s stores ") (host-write-udec (rec-store-bits #xEBA00000))
   (host-newline))
 
 #-ctil (main)
