@@ -10,6 +10,9 @@
 #include <stdint.h>
 #include <sys/ioctl.h>
 
+/* A translation unit that wants <drm/drm.h> too (winlease.c, for kmsat.c) includes it first: what it declares is not
+ * declared again. A record that only newer headers have is asked for by its own ioctl's macro */
+#ifndef DRM_IOCTL_SYNCOBJ_CREATE
 struct drm_get_cap { uint64_t capability, value; };
 struct drm_syncobj_create { uint32_t handle, flags; };
 struct drm_syncobj_destroy { uint32_t handle, reserved; };
@@ -18,12 +21,6 @@ struct drm_syncobj_handle {
 	int32_t fd;
 	uint32_t reserved;
 	uint64_t point;
-};
-struct drm_syncobj_eventfd {
-	uint32_t handle, flags;
-	uint64_t point;
-	int32_t fd;
-	uint32_t reserved;
 };
 struct drm_syncobj_timeline_array {
 	uint64_t handles, points;
@@ -46,5 +43,14 @@ struct drm_syncobj_transfer {
 #define DRM_IOCTL_SYNCOBJ_QUERY _IOWR('d', 0xcb, struct drm_syncobj_timeline_array)
 #define DRM_IOCTL_SYNCOBJ_TRANSFER _IOWR('d', 0xcc, struct drm_syncobj_transfer)
 #define DRM_IOCTL_SYNCOBJ_TIMELINE_SIGNAL _IOWR('d', 0xcd, struct drm_syncobj_timeline_array)
+#endif
+#ifndef DRM_IOCTL_SYNCOBJ_EVENTFD
+struct drm_syncobj_eventfd {
+	uint32_t handle, flags;
+	uint64_t point;
+	int32_t fd;
+	uint32_t reserved;
+};
 #define DRM_IOCTL_SYNCOBJ_EVENTFD _IOWR('d', 0xcf, struct drm_syncobj_eventfd)
+#endif
 #endif

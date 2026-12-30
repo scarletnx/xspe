@@ -25,6 +25,7 @@
 #ifndef CTIL_WINDOW_NO_VULKAN
 #include <vulkan/vulkan.h>
 #endif
+#include <drm/drm.h>   /* before winwlraw.c, whose wlsync.h declares what this does not have */
 
 /* ---- the toplevel way, and the connection: winwlraw.c ---- */
 
