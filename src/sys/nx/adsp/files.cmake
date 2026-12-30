@@ -5,4 +5,5 @@
 # device area: in the lle mode only.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_A32_SHORT}
     ${CMAKE_CURRENT_LIST_DIR}/adsp.lisp)

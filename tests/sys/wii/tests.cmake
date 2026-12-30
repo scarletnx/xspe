@@ -107,6 +107,7 @@ if(XSPE_MACHINE STREQUAL "wii")
     if(XSPE_MODE STREQUAL "lle")
         set(wii_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_A32} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC} ${XSPE_WII} ${XSPE_CORE_DEVREG}
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/package.lisp
+            ${XSPE_A32_SHORT}
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/mmu.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/starlet.lisp
             ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp

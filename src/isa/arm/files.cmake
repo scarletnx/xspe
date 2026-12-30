@@ -45,7 +45,6 @@ set(xspe_a32_body
     ${CMAKE_CURRENT_LIST_DIR}/a32/arch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/mode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/cp15.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a32/short.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/gen/enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/shift.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/int.lisp
@@ -77,6 +76,9 @@ set(xspe_a32_body
     ${CMAKE_CURRENT_LIST_DIR}/a32/abi.lisp
 )
 list(APPEND XSPE_A32 ${xspe_a32_body})
+# its short-descriptor page tables (core/pt.lisp): no instruction is in them and no plan search reads them. The machines
+# whose MMU they are load them in front of it
+set(XSPE_A32_SHORT ${CMAKE_CURRENT_LIST_DIR}/a32/short.lisp)
 # flat-memory AArch32 description without a machine's bus (a32/bus.lisp) or wide-space overlay
 # (a32/wide.lisp), for cross-machine isel/rec/os tests independent of XSPE_A32_BUS / XSPE_A32_WIDE
 set(XSPE_A32_FLAT ${xspe_a32_head} ${xspe_a32_body})
