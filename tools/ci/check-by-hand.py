@@ -51,7 +51,7 @@ LEFT = {
     '#6076': 1,
     '#6088': 1,
     '#6096': 2,
-    '#6102': 16,
+    '#6102': 9,
 }
 
 # kind of an untagged place -> its issue
