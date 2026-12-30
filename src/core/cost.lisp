@@ -1152,14 +1152,63 @@
 ;;;   :p99 NS                    a :price's 99th percentile, or an event's (:after's)
 ;;;   :after NS                  an event's arrival after its source's moment (a completion after its vblank)
 ;;;   :late NS                   a deadline wait's lateness
+;;; and, for a call that sleeps on a word of memory (:on :word) or wakes who sleeps there (src/hostisa/wait/wordform.lisp
+;;; makes the wait's steps of them):
+;;;   :word (:bits N :line N)    what is compared, and the bytes that a watch looks at
+;;;   :check                     who sees that the word has changed: :kernel (the call, in one step with going to sleep),
+;;;                              :armed (a watch that :arm sets, so the caller looks once more before the sleep), :lock
+;;;                              (no word)
+;;;   :queue                     whose sleepers a wake finds: :word (its own word's), :shared (other words' too)
+;;;   :ends (:wake :store :time :any)   what ends the sleep
+;;;   :wakes (:one :all)         which wakes the call can do; an API may have a call for each
+;;;   :timeout (:clock C :from F :unit U :most N :never X)   how its deadline is counted: on the clock C (:monotonic,
+;;;                              :realtime, or :counter, the processor's), F :relative or :absolute. U is what the operand
+;;;                              TIME is: :struct (the address of the host's seconds and nanoseconds), or a number of
+;;;                              :ns, :us, :ms or C's :ticks, rounded up, so that a short sleep never becomes 0. N is the
+;;;                              longest in that unit (none: no limit of its own); a longer sleep is several. X is TIME for
+;;;                              a sleep with no deadline (none: the call has no such sleep)
+;;;   :call (FN ARG ...)         the DEFOS-CALL or the instruction (DEFINSN) and its operands: WORD (the word's address),
+;;;                              WORD-BYTES, SEEN (the value), SEEN-AT (its address), TIME, TIME-SIZE (the struct's) and
+;;;                              COUNT (how many to wake), a number, or a fact of the host's headers (a keyword of
+;;;                              cmake/hostos_waitprobe.c)
+;;;   :arm (FN ARG ...)          the call or instruction that sets the watch (:check :armed), its operands as :call's. One
+;;;                              that also gives the word (ldaxr) is the second look too: one step, and that is among the
+;;;                              orders of the two that the model runs
+;;;   :fails (:by B :but (FACT ...))   how it says that it did not do it: B :errno (the result is -1, errno has the
+;;;                              error), :negative (the result is the error, negated) or :zero (the result is 0, the API's
+;;;                              last error has it). The errors after :but are ends like any other. None: it says nothing
+;;;   :needs (FACT ...)          the facts without which the host has no such call
+;;; A wait on no word (tpause, a period) has a row too, without :word and :check. What a call costs stays in :cost, :price,
+;;; :p99 and :late.
 ;;; DEFAPICALL API COMMAND PROPS: API a keyword (:vk, :x11-xcb, :unix), COMMAND a string (the API's own name: the
 ;;; registry's "vkQueuePresentKHR", or the host table's "present-pixmap").
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *api-call-fields*
     '(:kind :on :operands :reads :writes :gives :takes :holds :fd :splits :on-mode :cost :cost-by-codec
-      :cost-by-size :price :p99 :after :late :doc))
+      :cost-by-size :price :p99 :after :late :word :check :queue :ends :wakes :timeout :call :arm :fails :needs :doc))
   (defvar *api-calls* nil "(((api . command) . props) ...), the last first")
+
+  (defun check-word-call (api command props)
+    "the fields of a call on a word whose values are one of a few"
+    (flet ((one-of (what value of)
+             (unless (member value of)
+               (error "~A's call ~A: ~S has ~S, and it is one of~{ ~S~}" api command what value of))))
+      (let ((time (getf props :timeout)) (fails (getf props :fails)))
+        (when (getf props :check) (one-of :check (getf props :check) '(:kernel :armed :lock)))
+        (when (getf props :queue) (one-of :queue (getf props :queue) '(:word :shared)))
+        (dolist (e (getf props :ends)) (one-of :ends e '(:wake :store :time :any)))
+        (dolist (w (getf props :wakes)) (one-of :wakes w '(:one :all)))
+        (when (and (eq (getf props :check) :armed) (not (consp (getf props :arm))))
+          (error "~A's call ~A: a watch (:check :armed) without :arm, the call that sets it" api command))
+        (when time
+          (loop for (k) on time by #'cddr do (one-of :timeout k '(:clock :from :unit :most :never)))
+          (one-of :clock (getf time :clock) '(:monotonic :realtime :counter))
+          (one-of :from (getf time :from) '(:relative :absolute))
+          (one-of :unit (getf time :unit) '(:struct :ns :us :ms :ticks)))
+        (when fails
+          (loop for (k) on fails by #'cddr do (one-of :fails k '(:by :but)))
+          (one-of :by (getf fails :by) '(:errno :negative :zero))))))
 
   (defun register-api-call (api command props)
     (loop for (k v) on props by #'cddr
@@ -1167,6 +1216,7 @@
                (error "~A's call ~A: ~S is not a field of a call's waits (*API-CALL-FIELDS*)" api command k))
              (when (and (eq k :kind) (not (member v '(:issue :wait :poll :sync :work))))
                (error "~A's call ~A: :kind ~S" api command v)))
+    (check-word-call api command props)
     (setq *api-calls* (cons (cons (cons api command) props)
                             (remove-if (lambda (c) (and (eq (caar c) api) (string= (cdar c) command))) *api-calls*)))
     command)
