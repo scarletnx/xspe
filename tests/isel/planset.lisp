@@ -129,7 +129,21 @@
                    '(t nil t nil t nil))
         (set-check "prove-write memo: a proof that reads no field is every value's"
                    (list (proved 1 '(:leaf 1) 0) (gethash (list '(:gpr isa.mips::rd) 1 '(:leaf 1) nil nil) *prove-write-memo*))
-                   '(t (((and) :proved)))))))
+                   '(t (((and) :proved))))))
+    ;; the writes behind a trap are proved where it is not taken: equal trap plans are one expression there, also
+    ;; where they use a node twice (its number is the plan's), so Rc = 1 has Rc = 0's proofs; another trap has not
+    (let* ((*prove-write-memo* (make-hash-table :test #'equal))
+           (host (list :mode nil :operand (lambda (k h) (declare (ignore k)) h)
+                       :tiles (lambda () '((:op both :params (a b) :body (wrap 64 (logxor a b)))))))
+           (kept (lambda (rc low)
+                   (let* ((node (list :op 'both :i64 '(:i64 :i64) '(:leaf (:slot s)) '(:leaf 1)))
+                          (trap (list :op 'both :i64 '(:i64 :i64) node (list :op 'both :i64 '(:i64 :i64) node (list :leaf low))))
+                          (r (prove-trap-writes '(((:gpr isa.mips::rd) . 1)) `(((:gpr isa.mips::rd) :leaf 1) (,*guest-trap-place* ,@trap))
+                                                host '((rc . 1)) '((s . 32)) `(and (= rc ,rc)) 'isa.mips::r5900)))
+                     (list (car r) (length (gethash (list '(:gpr isa.mips::rd) 1 '(:leaf 1) nil nil) *prove-write-memo*)))))))
+      (set-check "prove-write memo: a proof behind an equal trap serves, behind another it does not"
+                 (list (funcall kept 0 0) (funcall kept 1 0) (funcall kept 1 '(:slot s)))
+                 '((:proved 1) (:proved 1) (:proved 2)))))
   ;; Delta-feature tile filter: zero re-searches when host features are a subset of the plan set's
   ;; baseline; when :pclmulqdq is in delta, only clmul/crc32-eligible partial/refused entries
   ;; re-search (unrelated partial/refused entries and fully covered entries stay untouched), and

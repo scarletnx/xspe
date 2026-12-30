@@ -23,6 +23,7 @@ ok prove-write memo isolates host float modes
 ok assume-needed leaves out the tests of fields that nothing reads
 ok prove-write memo: a proof under a field's value is not one under another
 ok prove-write memo: a proof that reads no field is every value's
+ok prove-write memo: a proof behind an equal trap serves, behind another it does not
 ok plan-set-extra-features-p detects subset vs extra host features
 ok plan-set-delta-new-ops derives clmul for :pclmulqdq delta and nil for empty delta
 ok plan-set-holds keeps unrelated partial and full entries, drops only eligible partial entry
