@@ -1,4 +1,4 @@
-fmuls: 16 plans, partial: no covering of one of its cases: a write to (:SLOT ISEL::FPSCR 32)
+fmuls: 16 plans, warning: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign
   when (= rc 0) (seed isel::fpscr 0 2 0) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:trap)
   when (= rc 1) (seed isel::fpscr 0 2 0) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:slot isel::cr 32) (:trap)
   when (= rc 0) (seed isel::fpscr 0 2 1) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:trap)
@@ -19,7 +19,7 @@ fmuls: 16 plans, partial: no covering of one of its cases: a write to (:SLOT ISE
   never left for the interpreter: not proved
   inexact told by one direction: not proved
   a zero told by one direction: not proved
-frsp: 12 plans, partial: no covering of one of its cases: a write to (:SLOT ISEL::FPSCR 32)
+frsp: 12 plans
   when (= rc 0) (seed isel::fpscr 0 2 0) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:trap)
   when (= rc 1) (seed isel::fpscr 0 2 0) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:slot isel::cr 32) (:trap)
   when (= rc 0) (seed isel::fpscr 0 2 1) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:trap)
@@ -34,7 +34,7 @@ frsp: 12 plans, partial: no covering of one of its cases: a write to (:SLOT ISEL
   when (= rc 1) (seed isel::fpscr 0 2 1): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:slot isel::cr 32)
   the FPSCR not written: not proved
   never left for the interpreter: not proved
-fctiwz: 2 plans, partial: no covering of one of its cases: a write to (:SLOT ISEL::FPSCR 32)
+fctiwz: 2 plans
   when (= rc 0) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:trap)
   when (= rc 1) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:slot isel::cr 32) (:trap)
   the FPSCR not written: not proved

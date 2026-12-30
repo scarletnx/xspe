@@ -387,68 +387,260 @@ stfiwx: proved
 stfiwx/2: proved
 fadd: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
 fadd/2: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fadd/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fadd/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fadd/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fadd/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fadd/5: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fadd/6: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fadd/7: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fadd/8: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fadd/9: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fadd/10: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fadd/11: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fadd/12: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fadd/13: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fadd/14: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fadd/15: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fadd/16: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
 fadds: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fadds/2: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
-fadds/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fadds/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fadds/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/5: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/6: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/7: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/8: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/9: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fadds/10: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fadds/11: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/12: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/13: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/14: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/15: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fadds/16: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fsub: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
 fsub/2: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fsub/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fsub/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fsub/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fsub/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fsub/5: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fsub/6: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fsub/7: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fsub/8: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fsub/9: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fsub/10: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fsub/11: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fsub/12: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fsub/13: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fsub/14: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fsub/15: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fsub/16: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
 fsubs: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fsubs/2: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
-fsubs/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fsubs/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fsubs/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/5: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/6: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/7: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/8: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/9: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fsubs/10: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fsubs/11: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/12: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/13: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/14: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/15: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fsubs/16: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fmul: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
 fmul/2: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fmul/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fmul/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fmul/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmul/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmul/5: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmul/6: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmul/7: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmul/8: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmul/9: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fmul/10: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fmul/11: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fmul/12: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fmul/13: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fmul/14: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fmul/15: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fmul/16: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
 fmuls: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fmuls/2: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
-fmuls/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fmuls/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fmuls/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/5: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/6: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/7: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/8: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/9: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fmuls/10: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fmuls/11: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/12: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/13: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/14: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/15: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmuls/16: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fdiv: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
 fdiv/2: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fdiv/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fdiv/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fdiv/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fdiv/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fdiv/5: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fdiv/6: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fdiv/7: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fdiv/8: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fdiv/9: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fdiv/10: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fdiv/11: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fdiv/12: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fdiv/13: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fdiv/14: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fdiv/15: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
+fdiv/16: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ), underflow before rounding from the inexact result and its residual's sign (0 of 10400 sampled differ)
 fdivs: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fdivs/2: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
-fdivs/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
-fdivs/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fdivs/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/5: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/6: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/7: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/8: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/9: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fdivs/10: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a directed result from the result to nearest and its residual's sign (0 of 13200 sampled differ)
+fdivs/11: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/12: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/13: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/14: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/15: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fdivs/16: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fmadd: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 fmadd/2: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fmadd/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fmadd/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/5: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/6: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/7: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/8: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/9: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/10: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/11: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/12: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/13: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/14: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/15: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmadd/16: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 fmadds: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fmadds/2: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
-fmadds/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
-fmadds/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fmadds/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/5: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/6: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/7: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/8: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/9: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fmadds/10: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fmadds/11: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/12: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/13: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/14: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/15: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmadds/16: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fmsub: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 fmsub/2: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fmsub/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fmsub/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/5: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/6: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/7: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/8: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/9: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/10: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/11: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/12: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/13: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/14: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/15: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fmsub/16: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 fmsubs: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fmsubs/2: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
-fmsubs/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
-fmsubs/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fmsubs/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/5: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/6: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/7: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/8: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/9: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fmsubs/10: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fmsubs/11: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/12: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/13: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/14: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/15: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fmsubs/16: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fnmadd: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 fnmadd/2: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fnmadd/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fnmadd/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/5: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/6: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/7: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/8: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/9: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/10: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/11: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/12: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/13: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/14: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/15: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmadd/16: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 fnmadds: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fnmadds/2: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
-fnmadds/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
-fnmadds/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fnmadds/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/5: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/6: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/7: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/8: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/9: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fnmadds/10: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fnmadds/11: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/12: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/13: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/14: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/15: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmadds/16: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fnmsub: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 fnmsub/2: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fnmsub/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fnmsub/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/3: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/4: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/5: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/6: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/7: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/8: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/9: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/10: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), overflow to nearest as an infinite result of finite operands (0 of 5200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/11: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/12: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/13: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/14: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/15: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnmsub/16: proved [sampled], host float results no NaN, by the exact cases: underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), an overflow in a directed mode only past the largest finite value (0 of 4200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 fnmsubs: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fnmsubs/2: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
-fnmsubs/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
-fnmsubs/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fnmsubs/3: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/4: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/5: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/6: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/7: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/8: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/9: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fnmsubs/10: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ), a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error (0 of 976 sampled differ)
+fnmsubs/11: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/12: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/13: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/14: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/15: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fnmsubs/16: proved [sampled], host float results no NaN, by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fsel: proved
 fsel/2: proved
 fmr: proved
@@ -463,18 +655,50 @@ frsp: proved
 frsp/2: proved
 frsp/3: proved
 frsp/4: proved
+frsp/5: proved
+frsp/6: proved
+frsp/7: proved
+frsp/8: proved
+frsp/9: proved
+frsp/10: proved
+frsp/11: proved
+frsp/12: proved
 fctiw: proved
 fctiw/2: proved
+fctiw/3: proved
+fctiw/4: proved
+fctiw/5: proved
+fctiw/6: proved
+fctiw/7: proved
+fctiw/8: proved
 fctiwz: proved
 fctiwz/2: proved
 fctid: proved
 fctid/2: proved
+fctid/3: proved
+fctid/4: proved
+fctid/5: proved
+fctid/6: proved
+fctid/7: proved
+fctid/8: proved
 fctidz: proved
 fctidz/2: proved
 fcfid: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fcfid/2: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fcfid/3: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fcfid/4: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/5: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/6: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/7: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/8: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/9: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/10: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/11: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/12: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/13: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/14: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/15: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
+fcfid/16: proved [sampled], by the exact cases: inexact as two directed results (0 of 3600 sampled differ)
 fcmpu: proved
 fcmpo: proved
 mffs: proved
@@ -606,31 +830,55 @@ vsum4shs: proved
 mfvscr: proved
 mtvscr: proved
 vaddfp: proved, host float results no NaN
-vaddfp/2: proved, a host float result may be a NaN
+vaddfp/2: proved, host float results no NaN
+vaddfp/3: proved, a host float result may be a NaN
+vaddfp/4: proved, a host float result may be a NaN
 vsubfp: proved, host float results no NaN
-vsubfp/2: proved, a host float result may be a NaN
+vsubfp/2: proved, host float results no NaN
+vsubfp/3: proved, a host float result may be a NaN
+vsubfp/4: proved, a host float result may be a NaN
 vmaxfp: proved
+vmaxfp/2: proved
 vminfp: proved
+vminfp/2: proved
 vmaddfp: proved, host float results no NaN
-vmaddfp/2: proved, a host float result may be a NaN
+vmaddfp/2: proved, host float results no NaN
+vmaddfp/3: proved, a host float result may be a NaN
+vmaddfp/4: proved, a host float result may be a NaN
 vnmsubfp: proved, host float results no NaN
-vnmsubfp/2: proved, a host float result may be a NaN
+vnmsubfp/2: proved, host float results no NaN
+vnmsubfp/3: proved, a host float result may be a NaN
+vnmsubfp/4: proved, a host float result may be a NaN
 vrefp: proved, host float results no NaN
-vrefp/2: proved, a host float result may be a NaN
+vrefp/2: proved, host float results no NaN
+vrefp/3: proved, a host float result may be a NaN
+vrefp/4: proved, a host float result may be a NaN
 vrfin: proved
+vrfin/2: proved
 vrfiz: proved
+vrfiz/2: proved
 vrfip: proved
+vrfip/2: proved
 vrfim: proved
+vrfim/2: proved
 vcfux: proved
 vcfsx: proved
 vcmpeqfp: proved
 vcmpeqfp/2: proved
+vcmpeqfp/3: proved
+vcmpeqfp/4: proved
 vcmpgefp: proved
 vcmpgefp/2: proved
+vcmpgefp/3: proved
+vcmpgefp/4: proved
 vcmpgtfp: proved
 vcmpgtfp/2: proved
+vcmpgtfp/3: proved
+vcmpgtfp/4: proved
 vcmpbfp: proved
 vcmpbfp/2: proved
+vcmpbfp/3: proved
+vcmpbfp/4: proved
 lvx: proved
 lvx/2: proved
 lvxl: proved
@@ -667,7 +915,7 @@ stvlx: proved
 stvlx/2: proved
 stvlxl: proved
 stvlxl/2: proved
-ppu -> x86-64: 550 coverings, 550 proved (482 SAT, 68 sampled), 0 refuted, 0 unknown, 0 unsupported
+ppu -> x86-64: 798 coverings, 798 proved (526 SAT, 272 sampled), 0 refuted, 0 unknown, 0 unsupported
 ppu -> x86-64: 0 proved only under the variant's register numbers
 add's plan for subf (false): refuted
 rlwinm's plan for rlwimi (false): refuted

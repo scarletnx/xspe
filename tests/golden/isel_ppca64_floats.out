@@ -18,13 +18,13 @@ fmsubs: proved given inexact as two directed results; a fused result rounded to 
 fnmadds: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
 fnmsubs: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
 the PPU's scalar floats: 18 of 19 with a proved A64 plan
-vaddfp: proved, partial: no covering of one of its cases: a write to (:TRAP)
-vsubfp: proved, partial: no covering of one of its cases: a write to (:TRAP)
-vmaddfp: proved, partial: no covering of one of its cases: a write to (:TRAP)
-vnmsubfp: proved, partial: no covering of one of its cases: a write to (:TRAP)
+vaddfp: proved
+vsubfp: proved
+vmaddfp: proved
+vnmsubfp: proved
 vmaxfp: proved
 vminfp: proved
-vrefp: proved, partial: no covering of one of its cases: a write to (:TRAP)
+vrefp: proved
 vcfsx: proved
 vcfux: proved
 the PPU's VMX floats: 9 of 9 with a proved A64 plan
