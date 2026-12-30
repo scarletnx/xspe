@@ -171,7 +171,7 @@
       (if (member (car target) '(:gpr :reg)) (max 64 w) w)))
 
   (defvar *prove-write-memo* nil
-    "nil, or an EQUAL hash table mapping (target guest plan image) to ((assume . result) ...) across an instruction's variants")
+    "nil, or an EQUAL hash table mapping (target guest plan image host-mode) to ((assume . result) ...) across an instruction's variants")
 
   (defun prove-write (target guest plan &key host fields slots assume isa image)
     "-> the status of one write: GUEST, what ISA's instruction writes to
@@ -186,7 +186,7 @@
      as clean"
     (when (eq (car target) :call)
       (return-from prove-write (prove-call-target target guest plan)))
-    (let* ((memo-key (and *prove-write-memo* (list target guest plan image)))
+    (let* ((memo-key (and *prove-write-memo* (list target guest plan image (getf host :mode))))
            (hit (and memo-key (cdr (find-if (lambda (e) (core::assume-implies-p assume (car e)))
                                             (gethash memo-key *prove-write-memo*))))))
       (when hit (return-from prove-write hit))

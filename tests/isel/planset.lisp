@@ -98,4 +98,14 @@
                    (core::assume-implies-p '(not (= fs 0)) nil)
                    (core::assume-implies-p '(and) '(and nil))
                    (core::assume-implies-p '(not (= fs 0)) '(and (not (= fs 0)) nil)))
-             '(t nil t nil nil)))
+             '(t nil t nil nil))
+  ;; #6123: *prove-write-memo* isolates proofs across distinct host float modes
+  (let ((*prove-write-memo* (make-hash-table :test #'equal))
+        (h-rz (list :mode '(:round :zero) :operand (lambda (k h) (declare (ignore k)) h) :tiles (lambda () nil)))
+        (h-rn (list :mode nil :operand (lambda (k h) (declare (ignore k)) h) :tiles (lambda () nil))))
+    (setf (gethash (list '(:gpr isa.mips::rd) 0 '(:leaf 1) nil '(:round :zero)) *prove-write-memo*)
+          (list (cons nil '(:proved))))
+    (set-check "prove-write memo isolates host float modes"
+               (list (car (prove-write '(:gpr isa.mips::rd) 0 '(:leaf 1) :host h-rz :isa 'isa.mips::r5900))
+                     (eq (car (prove-write '(:gpr isa.mips::rd) 0 '(:leaf 1) :host h-rn :isa 'isa.mips::r5900)) :proved))
+               '(:proved nil))))
