@@ -1496,7 +1496,11 @@
     (let ((to (aref *rec-cell-to* cell)))
       (declare (type u32 to))
       (if (= to (+ slot 1))
-          (host-code-link cell (aref *rec-entry* slot) pc need)
+          (progn
+            ;; the same block under another key (REC-LINK-CTX-P): host-code-link leaves a cell that names the block
+            ;; as it is, old key and all, and no exit would follow it again
+            (when (rec-link-ctx-p) (host-code-link cell +code-full+ 0 0))
+            (host-code-link cell (aref *rec-entry* slot) pc need))
           (progn
             (unless (= to 0)
               (host-code-link cell +code-full+ 0 0)

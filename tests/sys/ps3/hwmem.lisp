@@ -7,6 +7,7 @@
 ;;;; clear), not mapped, and a block's own: through THREAD-RUN with the recompiler off, then on with an empty TLB, then on with
 ;;;; the entries that run left. The three must leave the same registers, interrupt state and memory. With no plans
 ;;;; (hwrecplans.lisp) every other instruction is interpreted.
+;;;; Last, two linked blocks in one translation after the other: in each, a run goes on from the first to the second.
 
 (in-package :sys.ps3.hw)
 
@@ -198,6 +199,32 @@
                         (host-write-string ,(format nil " of ~D as the interpreter" (* 3 +rounds+)))
                         (host-newline)))))
 
+(defun entries-of-a-run ()
+  "after an empty TLB, a new link context: how many blocks a run of 21 rounds is entered by, once the links are filled"
+  (let ((c (aref *threads* 0)) (from 0))
+    (declare (type u64 from))
+    (isa.ppc::ppc64-tlb-flush c)
+    (dotimes (i 4) (thread-run 0 63))
+    (setq from (rec::rec-entered))
+    (thread-run 0 63)
+    (wrap 32 (- (rec::rec-entered) from))))
+
+(defun link-cases ()
+  ;; a load that ends its page, and one that begins the next with the branch back: the first block goes on into the
+  ;; second by a link, the interpreted branch leaves. An exit has two cells: the third translation is the first whose
+  ;; link takes one that names the block already
+  (let ((c (aref *threads* 0)))
+    (phys-write (+ +at+ #xFFC) 4 #x80A00000)      ; lwz r5,0(0)
+    (phys-write (+ +at+ #x1000) 4 #x80C00000)     ; lwz r6,0(0); b -8
+    (phys-write (+ +at+ #x1004) 4 #x4BFFFFF8)
+    (setq rec::*rec-enabled* 1 *slice-i* 0)
+    (setf (ppu-pc c) (+ +at+ #xFFC) (ppu-msr c) #x9000000000000000 (ppu-exc c) 0
+          (ppu-dec-due c) #xFFFFFFFF (ppu-hdec-due c) #xFFFFFFFF)
+    (host-write-string "21 rounds of two linked blocks in four translations, blocks entered:")
+    (dotimes (i 4) (host-write-string " ") (host-write-udec (entries-of-a-run)))
+    (host-newline))
+  nil)
+
 (define-entry main "main" ()
   (mem-reset)
   (cpu-reset)
@@ -212,4 +239,5 @@
     (host-write-string "instructions with an inline access ran: ")
     (if (> (- (rec::rec-ran-native) native) 6480) (host-write-string "yes") (host-write-string "no"))
     (host-newline))
+  (link-cases)
   nil)
