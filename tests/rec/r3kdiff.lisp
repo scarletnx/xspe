@@ -306,6 +306,7 @@
   (host-newline)
   (host-write-string "instructions fallback ") (host-write-udec *rec-fallback*)
   (host-newline)
+  (rec-say-left)
   (host-write-string "branches ") (host-write-udec *rec-branches*)
   (host-write-string " (native slots ") (host-write-udec *rec-slots-native*) (host-write-string ")")
   (host-write-string "; device exits ") (host-write-udec *rec-io-exits*)
