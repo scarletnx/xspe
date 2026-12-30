@@ -122,6 +122,17 @@ python3 tools/prof/guest_cost.py report DIR --count '^(stlr|dmb)' --code 'subs-a
 Host instructions a guest instruction are ratios inside a block and do not depend on the machine's load; shares of cycles do
 a little. How often an instruction ran is the kit's own count, shared out by the samples; the report says both.
 
+### 7. `heatmap.py`
+
+Which guest instructions, and chains of two and three, a kit's recompiled blocks ran and paid for, from the file that a
+kit built with `-DXSPE_GUEST_PROFILE=ON` writes for `--heatmap FILE` (docs/run.md): the blocks' own counts, on any host,
+with costs that are the plans' prices and not measured.
+
+```sh
+python3 tools/prof/heatmap.py heat.jsonl --by cost --top 20
+python3 tools/prof/heatmap.py heat.jsonl --by runs --guest rec --svg heat.svg
+```
+
 ## Running the Unit Tests
 
 ```sh
