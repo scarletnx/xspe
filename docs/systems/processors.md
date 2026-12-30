@@ -230,7 +230,7 @@ All of these are described. What a board has besides them (timers, serial ports,
 | `nios2/boards` | Nios II Boards | `r1` | `nios2` |
 | `odyssey2` | Odyssey 2 | `mcs48` | `mcs48`, `i8244` |
 | `pacman` | Namco Z80 Arcade | `z80` | `z80`, `pacvid` |
-| `pc/i440fx` | PC (i440FX / ISA) | `qemu64` | `x86`, `vga` |
+| `pc` | PC | `qemu64` (`i8086`, `i80186`, `i286`, `i386`, `i486`, `i586`, `i686`, `pentium2` ..) | `x86`, `vga` |
 | `pdp11` | DEC PDP-11 | `pdp1170f` | `pdp11` |
 | `pippin` | Apple Bandai Pippin | `gekko` | `ppc` |
 | `ppc/embedded` | PowerPC Embedded/PReP | `broadway` | `ppc` |

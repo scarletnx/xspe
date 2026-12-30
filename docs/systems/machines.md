@@ -138,7 +138,7 @@ kit. How much of the hardware or of the system it has is in the machine's README
 | MIPS Boards (`malta` GT-64120/PIIX4/i8259/i8254/RTC/NS16550A/PCI/ATA/VGA, `mipssim`, `magnum`, `pica61`, `fuloong`, `boston`, `loong3v`) | `mips/malta` | `src/sys/mips/malta` |
 | Sun SPARC sun4m / LEON3 (`ss5`, `ss4`, `ss10`, `ss20`, `ss600mp`, `lx`, `voyager`, `classic`, `book` Slavio/IOMMU/ESCC/ESP/TCX/CG3, and `leon3` GRLIB APBUART/IRQMP/GPTIMER) | `sparc/sun4m` | `src/sys/sparc/sun4m` |
 | Sun SPARC64 sun4u / sun4v (`sun4u` Sabre/Simba PCI/NS16550A/RTC/ATA/VGA/OpenBIOS, `sun4v`, and `niagara` UltraSPARC T1/T2 HV) | `sparc/sun4u` | `src/sys/sparc/sun4u` |
-| PC (i440FX / ISA / XenFV: Intel 82441FX PMC + PIIX3 ISA/IDE + PIIX4 ACPI PM + APIC, ISA-only `isapc`, and XenFV `5853:0001` models via `XSPE_PC_MODELS`) | `pc/i440fx` | `src/sys/pc/i440fx` |
+| PC (568 boards of history from the IBM PC to the Pentium III by their chipsets, on-board devices and firmware, and QEMU's `i440fx`, `isapc`, `xenfv`: rows of `models.lisp`, chosen via `XSPE_PC_MODELS`; [which ones work](pcs.md)) | `pc` | `src/sys/pc` |
 | DEC Alpha Clipper (EV67 + 21272 Tsunami/Typhoon Cchip/Dchip/Pchip0, Cypress 82C693 PCI-ISA, dual 8259A, 8254 PIT, MC146818 RTC, NS16550A, ATA IDE, std VGA, SRM HWRPB/PALcode) | `alpha/clipper` | `src/sys/alpha/clipper` |
 | HP PA-RISC (B160L 32-bit PA-1.1 with Lasi/Dino/Artist/VGA and C3700 64-bit PA-2.0 with Astro/Elroy/SuperIO, NS16550A, PS/2, SeaBIOS-hppa via `XSPE_PARISC_MODELS`) | `hppa/parisc` | `src/sys/hppa/parisc` |
 | Renesas SuperH R2D-PLUS / SHIX (SH-4 `sh4` with `XSPE_SH_BUS`: R2D-PLUS SH7751R FPGA IRL/SM501/PCI/CF-ATA/pflash and minimal SH7750 `shix` via `XSPE_R2D_MODELS`) | `sh/r2d` | `src/sys/sh/r2d` |

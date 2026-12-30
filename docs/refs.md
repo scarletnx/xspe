@@ -10431,6 +10431,12 @@ code is never translated or copied. Cite the file and the commit.
   `alfredo` (Intel Classic/PCI, i486DX2-66), its `voodoo_2` card, and its
   SoftFloat x87 (`fpu_softfloat = 1`; the default x87 rounded a 64-bit
   FILD to 53 bits in tests/lower/x87.lisp case 4).
+  Also the source of the PCs' facts (`src/sys/pc/models.lisp`: `src/machine/`,
+  every board's row; `src/dev/bus/chipset`, `src/dev/io/superio`: what the
+  registers of `src/chipset/` and `src/sio/` answer, measured by running
+  them; `src/sys/pc/real.lisp`: the keyboard controllers' commands,
+  `src/device/kbc_at.c`; the firmware files' modes, `src/mem/rom.c`): facts
+  in this project's own form, no code.
 - **[PCI21]** PCI Special Interest Group. *PCI Local Bus Specification*,
   Revision 2.1, 1 June 1995. Section 3.7.4, the two configuration
   mechanisms (#1: the address dword at 0CF8h, the data at 0CFCh; #2: the
@@ -11211,7 +11217,12 @@ code is never translated or copied. Cite the file and the commit.
 - **[GRLIB]** Aeroflex Gaisler / Frontgrade Gaisler. *GRLIB IP Core User's Manual* *(unverified: from memory)*. Used for `src/sys/sparc/sun4m/`.
 - **[US2I-UM]** Sun Microsystems. *UltraSPARC IIi User's Manual* *(unverified: from memory)*. Used for `src/sys/sparc/sun4u/`.
 - **[SUN4V-HV]** Sun Microsystems / Oracle. *UltraSPARC Architecture 2005 / sun4v Hypervisor API Specification* *(unverified: from memory)*. Used for `src/sys/sparc/sun4u/`.
-- **[IBMAT]** IBM Corporation. *IBM Personal Computer AT Technical Reference*, March 1984. Used for `src/sys/pc/i440fx/`.
+- **[IBMAT]** IBM Corporation. *IBM Personal Computer AT Technical Reference*, March 1984. Used for `src/sys/pc/`.
+- **[IBMPC]** IBM Corporation. *IBM Personal Computer Technical Reference*, 6025005, August 1981 *(unverified: from memory)*. The 5150's 8255 ports 60h-63h, its two switch blocks, its interrupt and DMA lines. Used for `src/sys/pc/`.
+- **[IBMXT]** IBM Corporation. *IBM Personal Computer XT Technical Reference*, 6936808, April 1983 *(unverified: from memory)*. The 5160's one switch block read by port 61h bit 3, the refresh through DMA channel 0. Used for `src/sys/pc/`.
+- **[CGATR]** IBM Corporation. *IBM Color/Graphics Monitor Adapter*, Personal Computer Hardware Reference Library, 6361509 *(unverified: from memory)*. Used for `src/dev/video/cga/`.
+- **[MDATR]** IBM Corporation. *IBM Monochrome Display and Printer Adapter*, Personal Computer Hardware Reference Library, 6361511 *(unverified: from memory)*. Used for `src/dev/video/cga/`.
+- **[IAPX86]** Intel Corporation. *iAPX 86/88, 186/188 User's Manual: Programmer's Reference*, 210911, 1983 *(unverified: from memory)*. What the 8086, the 80186 and the 80286 do otherwise than the Intel386; also *iAPX 286 Programmer's Reference Manual*, 210498, 1983. Used for `src/isa/x86/ia32/model/i8086.lisp`, `i80186.lisp`, `i286.lisp`.
 - **[21272HRM]** Compaq Computer Corporation. *21272 Core Logic Chipset Technical Reference Manual* *(unverified: from memory)*. Used for `src/sys/alpha/clipper/`.
 - **[PA11]** Hewlett-Packard Company. *PA-RISC 1.1 Architecture and Instruction Set Reference Manual*, 3rd ed., February 1994. Used for `src/sys/hppa/parisc/`.
 - **[PA20]** Gerry Kane. *PA-RISC 2.0 Architecture*, Prentice Hall / Hewlett-Packard, 1996. Used for `src/sys/hppa/parisc/`.

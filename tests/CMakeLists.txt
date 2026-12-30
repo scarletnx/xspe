@@ -1830,6 +1830,7 @@ foreach(area
         dev/audio/ym2413
         dev/audio/ym2610
         dev/audio/ym2612
+        dev/bus/chipset
         dev/bus/css
         dev/bus/isa
         dev/bus/pci
@@ -1872,6 +1873,7 @@ foreach(area
         dev/usb/ohci
         dev/usb/uhci
         dev/usb/xhci
+        dev/video/cga
         dev/video/mc6845
         dev/video/pl110
         dev/video/tms9918
@@ -1928,6 +1930,7 @@ foreach(area
         sys/threedo
         sys/pce
         sys/pcfx
+        sys/pc
         sys/vb
         sys/towns
         sys/ngage

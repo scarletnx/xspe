@@ -1,4 +1,4 @@
-;;;; main.lisp - PC (i440FX / ISA / XenFV) emulator binary entry and CLI options.
+;;;; main.lisp - the PCs' emulator: its entry and CLI options.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.pc.main
@@ -11,6 +11,13 @@
 (defparameter *frames* 0)
 (defparameter *next-frame* 0)
 
+(declaim (type u32 *opt-model* *opt-list* *opt-without* *opt-text* *opt-ram-kib*))
+(defparameter *opt-model* arg-none)
+(defparameter *opt-list* 0)
+(defparameter *opt-without* 0)
+(defparameter *opt-text* 0)
+(defparameter *opt-ram-kib* 0)
+
 (defconstant +frame-ticks+ (floor +cpu-hz+ 60))
 
 (define-machine-options "IMAGE: a CD-ROM ISO image (as --cdrom), or none to boot firmware directly"
@@ -19,8 +26,18 @@
   (:shorthand "--cdrom" sys.pc:*opt-cdrom* "FILE" "ATAPI CD-ROM ISO image on secondary IDE master")
   (:shorthand "--vgabios" sys.pc:*opt-vgabios* "FILE" "VGA option ROM (default: vgabios-stdvga.bin)")
   (:paths "--ovmf" (sys.pc:*opt-ovmf-code* sys.pc:*opt-ovmf-vars*) "CODE VARS" "OVMF firmware code and CFI pflash variable store")
-  (:shorthand "-m" sys.pc:*opt-mem* "SIZE" "RAM size in MiB (default 128)" :mib (16 129024))
-  (:number "--board" sys.pc:*opt-board* "N" "subscribed board model index when multiplexed (0=first, 1=second, ...)" :range (0 7)))
+  (:shorthand "-m" sys.pc:*opt-mem* "SIZE" "RAM size in MiB (default: the PC's own)" :mib (1 129024))
+  (:number "--ram-kib" *opt-ram-kib* "N" "RAM size in KiB, for a PC of less than 1 MiB" :range (16 1048576))
+  (:number "--board" sys.pc:*opt-board* "N" "the build's PC number N (0=first, 1=second, ...), as --model" :range (0 1023))
+  (:path "--model" *opt-model* "ID" "the PC to be, one of the build's (--list-models)")
+  (:flag "--list-models" *opt-list* "print the build's PCs, id|name|type|chipset|CPUs|missing devices, and exit")
+  (:path "--roms" sys.pc::*opt-roms* "DIR" "86Box's ROM set: a real board's firmware is read from it")
+  (:path "--bios-version" sys.pc::*opt-version* "ID" "which of the board's firmware versions (default: its first)")
+  (:flag "--without-missing" *opt-without* "start a PC whose devices this build lacks, without them")
+  (:path "--fda" sys.pc::*opt-fda* "FILE" "floppy disk image of a real board's drive A (160 KiB to 2.88 MiB)")
+  (:number "--press" sys.pc::*key-usage* "N" "press the key of HID usage N (58 is F1) every two seconds until a disk is read" :range (0 231))
+  (:number "--card" sys.pc::*opt-video* "N" "a real board's display card: 1 CGA, 2 MDA, 3 VGA (default: the first on a PC/XT, else the last)" :range (0 3))
+  (:flag "--text" *opt-text* "print the text screen at the end"))
 
 (defun machine-image-optional-p () t)
 
@@ -36,13 +53,40 @@
          (cond ((and (/= (aref sys.pc:*opt-hd* 2) arg-none) (/= sys.pc:*opt-cdrom* arg-none))
                 (option-error (host-write-string "--hdc and --cdrom both attach to secondary IDE master: give one"))
                 -1)
-               ((and (= sys.pc:*opt-bios* arg-none) (= sys.pc:*opt-ovmf-code* arg-none))
-                (option-error (host-write-string "no firmware: give --bios FILE or --ovmf CODE VARS"))
-                -1)
-               (t 0)))))
+               (t (pc-select))))))
+
+(defun pc-select ()
+  "the PC asked for into *PC*; 0, 1 to stop with nothing wrong, or -1"
+  (when (= *opt-list* 1) (return-from pc-select 0))
+  (if (= *opt-model* arg-none)
+      (if (< sys.pc:*opt-board* (sys.pc::pc-count))
+          (setq *pc* sys.pc:*opt-board*)
+          (progn (option-error (host-write-string "--board: the build has no such PC (--list-models)"))
+                 (return-from pc-select -1)))
+      (let* ((p (stage-alloc 256)) (n (host-arg *opt-model* p 256)) (r (pc-find p (wrap 32 (max n 0)))))
+        (declare (type u32 p) (type (signed-byte 32) n r))
+        (when (< r 0)
+          (option-error (host-write-string "--model: the build has no such PC (--list-models; XSPE_PC_MODELS)"))
+          (return-from pc-select -1))
+        (setq *pc* (wrap 32 r))))
+  (cond ((and (pc-has :qemu) (= sys.pc:*opt-bios* arg-none) (= sys.pc:*opt-ovmf-code* arg-none))
+         (option-error (host-write-string "no firmware: give --bios FILE or --ovmf CODE VARS"))
+         -1)
+        ((and (pc-has :board) (= sys.pc::*opt-roms* arg-none) (= sys.pc:*opt-bios* arg-none))
+         (option-error (host-write-string "no firmware: give --roms DIR (86Box's ROM set) or --bios FILE"))
+         -1)
+        ((= (sys.pc::pc-row-field :cpu-ok) 0)
+         (option-error (host-write-string "this build's CPU does not go in this PC's socket, which takes: ")
+                       (str-put (sys.pc::pc-row-field :cpus)))
+         -1)
+        ((and (/= (sys.pc::pc-row-field :missing-n) 0) (= *opt-without* 0))
+         (option-error (host-write-string "this PC has devices xspe does not have: ")
+                       (str-put (sys.pc::pc-row-field :missing)))
+         -1)
+        (t 0)))
 
 (define-state :packages (:sys.pc :dev.bus.pci :dev.video.vga :dev.bus.s100 :dev.io.i8251 :dev.io.ttysimh
-                         :dev.input.ps2 :dev.storage.blk :dev.storage.simhdisk)
+                         :dev.input.ps2 :dev.storage.blk :dev.storage.simhdisk :dev.storage.fdc :dev.video.cga :dev.bus.chipset)
   :variables (*frames* *next-frame*)
   :except (dev.storage.blk::*blk-n* dev.storage.blk::*blk-files* dev.storage.blk::*blk-ovfs*
            dev.storage.blk::*blk-counts* dev.storage.blk::*blk-sizes* dev.storage.blk::*blk-bases*
@@ -85,6 +129,8 @@
         (logior ea (ash size 32))))))
 
 (defun load-bios ()
+  (when (and (pc-has :board) (= sys.pc:*opt-bios* arg-none))
+    (return-from load-bios (if (= (sys.pc::rom-load) 1) 0 fmt-e-io)))
   (let ((ovmf (/= sys.pc:*opt-ovmf-code* arg-none)))
     (let ((c (load-fw-image (if ovmf sys.pc:*opt-ovmf-code* sys.pc:*opt-bios*))))
       (declare (type u64 c))
@@ -100,22 +146,25 @@
 
 (defun machine-boot ()
   (apply-options)
-  (set-active-model-index pc (wrap 8 sys.pc:*opt-board*))
+  (when (= *opt-list* 1) (pc-list) (return-from machine-boot 0))
   (stage-reset)
   (sys.pc::wide-reserve)
-  (ram-split sys.pc:*opt-mem*)
+  (ram-split (cond ((/= *opt-ram-kib* 0) *opt-ram-kib*)
+                   ((/= sys.pc:*opt-mem* 0) (* 1024 sys.pc:*opt-mem*))
+                   (t (pc-value :ram-default))))
   (let ((r (load-bios)))
     (declare (type (signed-byte 32) r))
     (unless (= r 0) (return-from machine-boot r)))
-  (with-machine-model (pc)
-    (when (model-has :fwcfg) (sys.pc::fwcfg-items)))
+  (when (pc-has :fwcfg) (sys.pc::fwcfg-items))
   (pc-reset)
   (setq *frames* 0 *next-frame* +frame-ticks+ *ticks* 0 *insns* 0)
-  (say 1 "pc: " (udec sys.pc:*opt-mem*) " MiB RAM to " (hex *ram-top* 8) "; CPU at " (hex (i386-eip *cpu*) 8))
+  (when (/= sys.pc::*key-usage* 0) (setq sys.pc::*key-at* (* 3 +cpu-hz+)))
+  (say 1 "pc: " (udec (floor *ram-size* 1024)) " KiB RAM to " (hex *ram-top* 8) "; CPU at " (hex (i386-eip *cpu*) 8))
   0)
 
 (defun machine-run (until)
   (declare (type u64 until) (ignorable until))
+  (when (= *opt-list* 1) (return-from machine-run +run-exit+))
   (let ((r (cpu-run *next-frame*)))
     (when (= r +cpu-go+)
       (setq *frames* (+ *frames* 1) *next-frame* (+ *next-frame* +frame-ticks+))
@@ -130,9 +179,14 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (when (= *opt-list* 1) (return-from machine-summary nil))
   (when (>= *fmt-verbose* 2) (say-cpu))
   (say 1 "run: POST " (hex sys.pc::*post* 2) ", interrupts " (udec sys.pc::*intrs*)
        ", resets " (udec sys.pc::*resets*) ", serial bytes " (udec (dev.io.uart:uart-chars sys.pc::*uart*)))
+  (when (= *opt-text* 1) (sys.pc::text-print))
+  (when (pc-has :board)
+    (say 0 "board: POST " (hex sys.pc::*board-post* 2) " (" (udec sys.pc::*posts*) " codes), text lines "
+         (udec (sys.pc::text-lines)) ", disk reads asked " (udec sys.pc::*boot-tries*)))
   (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", virtual "
        (udec (floor *ticks* (floor +cpu-hz+ 1000))) " ms, real " (udec (floor real-us 1000)) " ms"))
 

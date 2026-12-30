@@ -72,7 +72,7 @@
   (i8254-reset *pit*)
   (rtc-reset *rtc*)
   (rtc-set-epoch *rtc* 1767225600)
-  (cmos-fill)
+  (if (pc-has :board) (board-cmos-fill) (cmos-fill))
   (isadma-reset *isadma*)
   (uart-reset *uart*)
   (dev.input.ps2:kbc-reset *kbc*)

@@ -25,17 +25,34 @@
   (setq *code-gen* (wrap 32 (+ *code-gen* 1)))
   nil)
 
-(defun ram-split (mib)
-  "Compute *RAM-SIZE*, *RAM-TOP* (below 4 GiB), and *RAM-HIGH* (above 4 GiB) for MIB MiB."
-  (declare (type u64 mib))
-  (with-machine-model (pc)
-    (let* ((max-mib (model-value :max-ram-mib))
-           (clamped (min mib max-mib))
-           (size (* clamped #x100000))
-           (hole (model-value :pci-hole)))
-      (declare (type u64 max-mib clamped size hole))
+(declaim (type u32 *low-ram* *ext-top*))
+(defparameter *low-ram* #xA0000)        ; a real board's RAM below 640 KiB ends here
+(defparameter *ext-top* 0)              ; and its RAM above 1 MiB here
+
+(defun board-ram-split ()
+  "RAM to 640 KiB, then the rest from 1 MiB at its own addresses, short of the firmware's window"
+  (setq *low-ram* (wrap 32 (min *ram-size* #xA0000))
+        *ext-top* (if (> *ram-size* #x100000)
+                      (wrap 32 (min *ram-size* (if (<= (pc-value :address-bits) 24) #xFE0000 #xFE000000)))
+                      #x100000)
+        *ram-top* *ext-top* *ram-high* #x100000000)
+  nil)
+
+(defun ram-split (kib)
+  "Compute *RAM-SIZE*, *RAM-TOP* (below 4 GiB), and *RAM-HIGH* (above 4 GiB) for KIB KiB."
+  (declare (type u64 kib))
+  (progn
+    (when (pc-has :board)
+      (setq *ram-size* (* 1024 (min kib (pc-value :ram-max))))
+      (board-ram-split)
+      (return-from ram-split nil))
+    (let* ((max-kib (pc-value :ram-max))
+           (clamped (min kib max-kib))
+           (size (* clamped 1024))
+           (hole (pc-value :pci-hole)))
+      (declare (type u64 max-kib clamped size hole))
       (setq *ram-size* size)
-      (if (and (model-has :pci) (> size hole))
+      (if (and (pc-has :pci) (> size hole))
           (setq *ram-top* (wrap 32 hole)
                 *ram-high* (+ #x100000000 (- size hole)))
           (setq *ram-top* (wrap 32 (min size hole))
@@ -51,9 +68,13 @@
   (declare (type u64 pa))
   (if (> pa #xFFFFFFFF) pa (logand pa *a20-mask*)))
 
+(defun address-mask ()
+  "the address lines the processor has"
+  (wrap 32 (- (ash 1 (pc-value :address-bits)) 1)))
+
 (defun a20-set (open)
   (declare (type u32 open))
-  (let ((m (if (= open 1) #xFFFFFFFF #xFFEFFFFF)))
+  (let ((m (logand (address-mask) (if (= open 1) #xFFFFFFFF #xFFEFFFFF))))
     (declare (type u32 m))
     (unless (= m *a20-mask*)
       (setq *a20-mask* m)
@@ -102,8 +123,8 @@
 
 (defun smram-p ()
   "True when 0A0000h..0BFFFFh routes to DRAM (82441FX SMRAM register, [440FX] Table 4)."
-  (with-machine-model (pc)
-    (if (model-has :i440fx)
+  (progn
+    (if (pc-has :i440fx)
         (and (pmc-smram-enabled-p *pmc*)
              (or (and (pmc-smram-open-p *pmc*) (not (pmc-smram-closed-p *pmc*)))
                  (= (i386-smm *cpu*) 1)))
@@ -112,21 +133,21 @@
 (defun pam-read-ram-p (pa)
   "True when shadow address PA in 0C0000h..0FFFFFh reads from DRAM."
   (declare (type u64 pa))
-  (with-machine-model (pc)
-    (if (model-has :i440fx)
+  (progn
+    (if (pc-has :i440fx)
         (logbitp 0 (pmc-pam-decode *pmc* pa))
         nil)))
 
 (defun pam-write-ram-p (pa)
   "True when shadow address PA in 0C0000h..0FFFFFh writes to DRAM."
   (declare (type u64 pa))
-  (with-machine-model (pc)
-    (if (model-has :i440fx)
+  (progn
+    (if (pc-has :i440fx)
         (logbitp 1 (pmc-pam-decode *pmc* pa))
         nil)))
 
 (defun mem-reset ()
-  (setq *a20-mask* #xFFFFFFFF)
+  (setq *a20-mask* (address-mask))
   (dev.storage.pflash:pflash-reset *vars*)
   (map-changed)
   nil)

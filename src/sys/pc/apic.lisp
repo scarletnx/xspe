@@ -12,8 +12,8 @@
 
 (defun apic-deliver ()
   "Deliver pending I/O APIC interrupt messages to the Local APIC."
-  (with-machine-model (pc)
-    (when (model-has :apic)
+  (progn
+    (when (pc-has :apic)
       (loop (let ((m (ioapic-take *ioapic*)))
               (declare (type u64 m))
               (when (= m 0) (return))
@@ -52,8 +52,8 @@
   (let ((e (lapic-take-eoi *lapic*)))
     (declare (type u32 e))
     (when (/= e 0)
-      (with-machine-model (pc)
-        (when (model-has :apic)
+      (progn
+        (when (pc-has :apic)
           (ioapic-eoi *ioapic* (- e 256))
           (apic-deliver)))))
   nil)
@@ -73,8 +73,8 @@
   "Sync dual 8259A inputs from ISA lines and PIIX3 PIRQ[A:D] routing."
   (let ((lines *isa-lines*))
     (declare (type u32 lines))
-    (with-machine-model (pc)
-      (when (model-has :piix3)
+    (progn
+      (when (pc-has :piix3)
         (dotimes (i 4)
           (let ((irq (piix3-pirq-irq *piix3* i)))
             (declare (type u32 irq))
@@ -92,8 +92,8 @@
                         (logior *isa-lines* (ash 1 n))
                         (logand *isa-lines* (wrap 32 (lognot (ash 1 n))))))
   (pic-update)
-  (with-machine-model (pc)
-    (when (model-has :apic)
+  (progn
+    (when (pc-has :apic)
       ;; ACPI MADT IRQ0 -> GSI 2 override ([QEMU-PC] *(unverified)*)
       (let ((gsi (if (= n 0) 2 n)))
         (declare (type u32 gsi))
@@ -109,9 +109,9 @@
 
 (defun apic-reset ()
   (lapic-reset *lapic* 0)
-  (with-machine-model (pc)
-    (when (model-has :apic)
+  (progn
+    (when (pc-has :apic)
       (ioapic-reset *ioapic*))
-    (when (model-has :acpi)
+    (when (pc-has :acpi)
       (acpipm-reset *pm*)))
   nil)

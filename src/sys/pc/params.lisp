@@ -23,7 +23,7 @@
 (defparameter *opt-bios* #xFFFFFFFF)
 (defparameter *opt-ovmf-code* #xFFFFFFFF)
 (defparameter *opt-ovmf-vars* #xFFFFFFFF)
-(defparameter *opt-mem* 128)
+(defparameter *opt-mem* 0)                 ; MiB, 0: the row's default
 (defparameter *pmc* (make-i440fx-pmc))
 (defparameter *piix3* (make-piix3-isa))
 

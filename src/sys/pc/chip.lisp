@@ -31,8 +31,8 @@
 (defun ide-decode-p (ch)
   "True when IDE channel CH (0 primary, 1 secondary) decodes its legacy I/O ports."
   (declare (type u32 ch))
-  (with-machine-model (pc)
-    (if (model-has :pci)
+  (progn
+    (if (pc-has :pci)
         (and (pci-cfg-io-p *ide-cfg*)
              (logbitp 15 (if (= ch 0) *ide-tim0* *ide-tim1*)))
         t)))
@@ -70,8 +70,8 @@
 
 (defun pm-base ()
   "Active ACPI PM I/O base address, or 0 when PMIOSE is clear or model lacks ACPI."
-  (with-machine-model (pc)
-    (if (and (model-has :acpi) (logbitp 0 *pm-misc*))
+  (progn
+    (if (and (pc-has :acpi) (logbitp 0 *pm-misc*))
         (logand *pm-base* #xFFC0)
         0)))
 
@@ -148,8 +148,8 @@
   (pci-cfg-set *pm-cfg* #x3C #x00000109 #x00FF)
   (setq *pm-base* #x00000601 *pm-misc* 1 *pm-reg* 0)
   ;; Xen Platform PCI: 5853:0001, class FF8000h, BAR0 = 256-byte I/O, BAR1 = 16 MiB MMIO
-  (with-machine-model (pc)
-    (when (model-has :xen-platform)
+  (progn
+    (when (pc-has :xen-platform)
       (pci-cfg-init *xen-cfg* #x5853 #x0001 #x01 #xFF8000 #x0007)
       (pci-cfg-pin *xen-cfg* 1)
       (pci-cfg-bar *xen-cfg* 0 +pci-bar-io+ #x100)

@@ -36,7 +36,7 @@
   (when (= *vga-ready* 0)
     (setq *vga-ready* 1)
     (dev.video.vga:vga-set-vram *vga* (stage-alloc dev.video.vga:+vga-vram-bytes+) dev.video.vga:+vga-vram-bytes+)
-    (vga-load-rom))
+    (if (and (pc-has :board) (= *opt-vgabios* #xFFFFFFFF)) (board-video-rom) (vga-load-rom)))
   (dev.video.vga:vga-reset *vga*)
   nil)
 
@@ -49,6 +49,7 @@
 
 (defun vga-window-read (off size)
   (declare (type u32 off size))
+  (when (pc-has :board) (return-from vga-window-read (video-window-read (+ off #xA0000))))
   (let ((v 0))
     (declare (type u32 v))
     (dotimes (i size) (setq v (logior v (ash (dev.video.vga:vga-mem-read *vga* (+ off i)) (* 8 i)))))
@@ -56,6 +57,7 @@
 
 (defun vga-window-write (off size v)
   (declare (type u32 off size v))
+  (when (pc-has :board) (video-window-write (+ off #xA0000) (wrap 8 v)) (return-from vga-window-write nil))
   (dotimes (i size) (dev.video.vga:vga-mem-write *vga* (+ off i) (ldb (byte 8 (* 8 i)) v)))
   nil)
 
@@ -65,7 +67,7 @@
       (and (>= port #x3B0) (<= port #x3DF))))
 
 (defun pc-picture-size ()
-  (dev.video.vga:vga-size *vga*))
+  (if (and (pc-has :board) (not (board-vga-p))) (dev.video.cga:cga-size *cga*) (dev.video.vga:vga-size *vga*)))
 
 (declaim (notinline pc-show))
 (defun pc-show () nil)

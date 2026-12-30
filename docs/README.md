@@ -48,6 +48,7 @@ Some subjects have a folder. The others are in `docs/` itself, because the sourc
 | Document | What it covers |
 |---|---|
 | [systems/machines.md](systems/machines.md) | Every machine of `src/sys`, and the work that several share |
+| [systems/pcs.md](systems/pcs.md) | The PCs of `src/sys/pc`, board by board: how far each one's firmware gets, which devices are missing |
 | [systems/processors.md](systems/processors.md) | Every processor of every machine (CPUs, GPUs, DSPs, coprocessors), and the public source of those that are missing |
 | [bus.md](bus.md) | The bus: a machine's memory map under an ISA's loads, stores and fetches |
 | [systems/vnet.md](systems/vnet.md) | Virtual networks between the console and the host |

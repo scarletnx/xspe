@@ -1,7 +1,7 @@
 ;;;; board.lisp - PC physical memory map, PCI configuration space, I/O port decode, timers, and reset.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Uses (with-machine-model (pc) ...) so i440fx, isapc, and xenfv share one
+;;;; Uses PC-HAS (facts.lisp) so i440fx, isapc, and xenfv share one
 ;;;; board implementation with zero-cost folding for single-revision builds.
 
 (in-package :sys.pc)
@@ -39,21 +39,21 @@
 
 (defun mmio-read (pa size)
   (declare (type u64 pa) (type u32 size))
-  (with-machine-model (pc)
+  (progn
     (cond
       ((and (/= (lapic-base) 0) (>= pa (lapic-base)) (< pa (+ (lapic-base) +lapic-size+)))
        (lapic-mmio-read pa size))
-      ((and (model-has :apic) (>= pa +ioapic-base+) (< pa (+ +ioapic-base+ #x1000)))
+      ((and (pc-has :apic) (>= pa +ioapic-base+) (< pa (+ +ioapic-base+ #x1000)))
        (ioapic-mmio-read (wrap 32 (- pa +ioapic-base+)) size))
-      ((and (model-has :pci) (/= (dev.video.vga:vga-bar0 *vga*) 0)
+      ((and (pc-has :pci) (/= (dev.video.vga:vga-bar0 *vga*) 0)
             (>= pa (dev.video.vga:vga-bar0 *vga*))
             (< pa (+ (dev.video.vga:vga-bar0 *vga*) (dev.video.vga::vga-vsize *vga*))))
        (dev.video.vga:vga-lfb-read *vga* (wrap 32 (- pa (dev.video.vga:vga-bar0 *vga*))) size))
-      ((and (model-has :pci) (/= (dev.video.vga:vga-bar2 *vga*) 0)
+      ((and (pc-has :pci) (/= (dev.video.vga:vga-bar2 *vga*) 0)
             (>= pa (dev.video.vga:vga-bar2 *vga*))
             (< pa (+ (dev.video.vga:vga-bar2 *vga*) #x1000)))
        (dev.video.vga:vga-mmio-read *vga* (wrap 32 (- pa (dev.video.vga:vga-bar2 *vga*))) size))
-      ((and (model-has :pci)
+      ((and (pc-has :pci)
             (logbitp 0 (dev.video.vga:vga-cfg-read *vga* #x30))
             (logbitp 1 (dev.video.vga:vga-cfg-read *vga* 4))
             (>= pa (logand (dev.video.vga:vga-cfg-read *vga* #x30) #xFFFFF800))
@@ -63,17 +63,17 @@
 
 (defun mmio-write (pa size v)
   (declare (type u64 pa) (type u32 size v))
-  (with-machine-model (pc)
+  (progn
     (cond
       ((and (/= (lapic-base) 0) (>= pa (lapic-base)) (< pa (+ (lapic-base) +lapic-size+)))
        (lapic-mmio-write pa size v))
-      ((and (model-has :apic) (>= pa +ioapic-base+) (< pa (+ +ioapic-base+ #x1000)))
+      ((and (pc-has :apic) (>= pa +ioapic-base+) (< pa (+ +ioapic-base+ #x1000)))
        (ioapic-mmio-write (wrap 32 (- pa +ioapic-base+)) size v))
-      ((and (model-has :pci) (/= (dev.video.vga:vga-bar0 *vga*) 0)
+      ((and (pc-has :pci) (/= (dev.video.vga:vga-bar0 *vga*) 0)
             (>= pa (dev.video.vga:vga-bar0 *vga*))
             (< pa (+ (dev.video.vga:vga-bar0 *vga*) (dev.video.vga::vga-vsize *vga*))))
        (dev.video.vga:vga-lfb-write *vga* (wrap 32 (- pa (dev.video.vga:vga-bar0 *vga*))) size v))
-      ((and (model-has :pci) (/= (dev.video.vga:vga-bar2 *vga*) 0)
+      ((and (pc-has :pci) (/= (dev.video.vga:vga-bar2 *vga*) 0)
             (>= pa (dev.video.vga:vga-bar2 *vga*))
             (< pa (+ (dev.video.vga:vga-bar2 *vga*) #x1000)))
        (dev.video.vga:vga-mmio-write *vga* (wrap 32 (- pa (dev.video.vga:vga-bar2 *vga*))) size v))
@@ -82,6 +82,7 @@
 
 (defun shadow-read8 (pa)
   (declare (type u64 pa))
+  (when (pc-has :board) (return-from shadow-read8 (board-shadow-read (wrap 32 pa))))
   (cond ((pam-read-ram-p pa) (wmem-read 8 pa))
         ((and (>= pa #xE0000) (>= *bios-size* #x20000))
          (bios-byte-at (wrap 32 (+ (- *bios-size* #x20000) (- pa #xE0000)))))
@@ -89,15 +90,22 @@
 
 (defun shadow-write8 (pa v)
   (declare (type u64 pa) (type u32 v))
+  (when (pc-has :board)
+    (board-shadow-write (wrap 32 pa) (wrap 8 v))
+    (return-from shadow-write8 nil))
   (when (pam-write-ram-p pa)
     (code-touched pa)
     (wmem-write 8 pa (wrap 8 v)))
   nil)
 
+(defun bios-window ()
+  "the firmware ends where the processor's addresses do"
+  (- (if (pc-has :board) (+ (address-mask) 1) #x100000000) *bios-size*))
+
 (defbusmap phys (:bits 52 :sizes (8 16 32) :order :le :aligned t
                  :default (:read (mmio-read a bytes) :write (mmio-write a bytes v)))
-  (ram-640k  0 #xA0000 :ram 0 :wide t :limit #xA0000 :before-write (ram-touched a bytes))
-  (ram-edge  0 #xA0000 :ram 0 :wide t :width 8 :before-write (code-touched a))
+  (ram-640k  0 #xA0000 :ram 0 :wide t :limit *low-ram* :before-write (ram-touched a bytes))
+  (ram-edge  0 #xA0000 :ram 0 :wide t :width 8 :limit *low-ram* :before-write (code-touched a))
   (smram     #xA0000 #x20000 :ram #xA0000 :wide t :width 8 :when (smram-p) :before-write (code-touched a))
   (vga       #xA0000 #x20000 :width 8 :read (vga-window-read off 1) :write (vga-window-write off 1 v))
   (shadow    #xC0000 #x40000 :width 8 :read (shadow-read8 a) :write (shadow-write8 a v))
@@ -105,7 +113,7 @@
   (vars      0 #x100000000 :window (*vars-base* (dev.storage.pflash:pflash-size *vars*))
              :read (dev.storage.pflash:pflash-read *vars* off bytes)
              :write (dev.storage.pflash:pflash-write *vars* off bytes v))
-  (bios      0 #x100000000 :window ((- #x100000000 *bios-size*) *bios-size*)
+  (bios      0 #x100000000 :window ((bios-window) *bios-size*)
              :read (bios-read off bytes) :write :ignored)
   (ram-4g    #x100000000 #xFFFFF00000000 :ram #x100000000 :wide t :limit (- *ram-high* #x100000000)
              :before-write (ram-touched a bytes)))
@@ -127,26 +135,26 @@
 
 (defun pci-read-fn (devfn reg)
   (declare (type u32 devfn reg))
-  (with-machine-model (pc)
+  (progn
     (case devfn
       (0 (pmc-cfg-read *pmc* reg))
       (8 (piix3-cfg-read *piix3* reg))
       (9 (ide-pci-read reg))
-      (11 (if (model-has :acpi) (pm-pci-read reg) #xFFFFFFFF))
+      (11 (if (pc-has :acpi) (pm-pci-read reg) #xFFFFFFFF))
       (16 (dev.video.vga:vga-cfg-read *vga* reg))
-      (24 (if (model-has :xen-platform) (pci-cfg-read *xen-cfg* reg) #xFFFFFFFF))
+      (24 (if (pc-has :xen-platform) (pci-cfg-read *xen-cfg* reg) #xFFFFFFFF))
       (otherwise #xFFFFFFFF))))
 
 (defun pci-write-fn (devfn reg v mask)
   (declare (type u32 devfn reg v mask))
-  (with-machine-model (pc)
+  (progn
     (case devfn
       (0 (pmc-cfg-write *pmc* reg v mask) (map-changed))
       (8 (piix3-cfg-write *piix3* reg v mask) (pic-update))
       (9 (ide-pci-write reg v mask))
-      (11 (when (model-has :acpi) (pm-pci-write reg v mask)))
+      (11 (when (pc-has :acpi) (pm-pci-write reg v mask)))
       (16 (dev.video.vga:vga-cfg-write *vga* reg v mask) (map-changed))
-      (24 (when (model-has :xen-platform) (pci-cfg-write *xen-cfg* reg v mask)))
+      (24 (when (pc-has :xen-platform) (pci-cfg-write *xen-cfg* reg v mask)))
       (otherwise nil)))
   nil)
 
@@ -164,7 +172,7 @@
       (unless (= (logand (logxor l *kbc-lines*) 1) 0) (pc-isa-irq 1 (logand l 1)))
       (unless (= (logand (logxor l *kbc-lines*) 2) 0) (pc-isa-irq 12 (ash l -1)))
       (setq *kbc-lines* l)))
-  (a20-set (dev.input.ps2:kbc-a20 *kbc*))
+  (if (pc-has :board) (board-a20) (a20-set (dev.input.ps2:kbc-a20 *kbc*)))
   (when (= (dev.input.ps2:kbc-reset-request *kbc*) 1)
     (dev.input.ps2:kbc-reset-taken *kbc*)
     (setq *reset-req* 1))
@@ -172,7 +180,8 @@
 
 (defun i8042-frame ()
   (dev.input.ps2:kbc-host-keys *kbc*)
-  (i8042-sync)
+  (when (pc-has :board) (board-keys))
+  (unless (pc-has :xt) (i8042-sync))
   nil)
 
 ;;; ---- I/O port decode ----
@@ -215,8 +224,8 @@
      (prog1 (uart-read *uart* (- port #x3F8)) (pc-isa-irq 4 (uart-line *uart*))))
     ((= port #x402) #xE9)
     ((or (= port #x4D0) (= port #x4D1))
-     (with-machine-model (pc)
-       (if (model-has :piix3) (piix3-elcr-read *piix3* (- port #x4D0)) #xFF)))
+     (progn
+       (if (pc-has :piix3) (piix3-elcr-read *piix3* (- port #x4D0)) #xFF)))
     ((= port #xCF9) *rc*)
     (t (note-unassigned-port port 0 0) #xFF)))
 
@@ -248,8 +257,8 @@
        (when (logbitp 0 b) (setq *reset-req* 1)))
       ((= port #xB2)
        (setq *apm-c* b)
-       (with-machine-model (pc)
-         (when (and (model-has :acpi) (= (logand (acpipm-smien *pm*) #x21) #x21))
+       (progn
+         (when (and (pc-has :acpi) (= (logand (acpipm-smien *pm*) #x21) #x21))
            (setf (acpipm-smists *pm*) (logior (acpipm-smists *pm*) #x20))
            (setq *smi-pending* 1))))
       ((= port #xB3) (setq *apm-s* b))
@@ -261,8 +270,8 @@
        (setq *debugcon* (+ *debugcon* 1))
        (host-write-char b))
       ((or (= port #x4D0) (= port #x4D1))
-       (with-machine-model (pc)
-         (when (model-has :piix3)
+       (progn
+         (when (pc-has :piix3)
            (piix3-elcr-write *piix3* (- port #x4D0) b)
            (if (= port #x4D0)
                (setf (i8259-level-mask *pic-m*) (logand b #xF8))
@@ -278,24 +287,25 @@
 
 (defun port-read (port size)
   (declare (type u32 port size))
-  (with-machine-model (pc)
+  (when (pc-has :board) (return-from port-read (board-port-read port size)))
+  (progn
     (cond
-      ((and (model-has :pci) (= port #xCF8) (= size 4)) *cf8*)
-      ((and (model-has :pci) (>= port #xCFC) (<= port #xCFF))
+      ((and (pc-has :pci) (= port #xCF8) (= size 4)) *cf8*)
+      ((and (pc-has :pci) (>= port #xCFC) (<= port #xCFF))
        (let ((tg (cf8-target)))
          (declare (type u32 tg))
          (if (= tg #xFFFFFFFF)
              (all-ones size)
              (ldb (byte (* 8 size) (* 8 (logand port 3)))
                   (pci-read-fn (ash tg -8) (logand tg #xFC))))))
-      ((and (model-has :fwcfg) (or (and (>= port #x510) (<= port #x511))
+      ((and (pc-has :fwcfg) (or (and (>= port #x510) (<= port #x511))
                                    (and (>= port #x514) (<= port #x51B))))
        (fwcfg-port-read (logand port #xF) size))
-      ((and (model-has :acpi) (/= (pm-base) 0) (>= port (pm-base)) (< port (+ (pm-base) #x40)))
+      ((and (pc-has :acpi) (/= (pm-base) 0) (>= port (pm-base)) (< port (+ (pm-base) #x40)))
        (pm-io-read (- port (pm-base)) size))
-      ((and (model-has :pci) (/= (ide-bm-base) 0) (>= port (ide-bm-base)) (< port (+ (ide-bm-base) 16)))
+      ((and (pc-has :pci) (/= (ide-bm-base) 0) (>= port (ide-bm-base)) (< port (+ (ide-bm-base) 16)))
        (ide-bm-read (- port (ide-bm-base)) size))
-      ((and (model-has :xen-platform) (/= (xen-io-base) 0) (>= port (xen-io-base)) (< port (+ (xen-io-base) #x100)))
+      ((and (pc-has :xen-platform) (/= (xen-io-base) 0) (>= port (xen-io-base)) (< port (+ (xen-io-base) #x100)))
        (xen-io-read (- port (xen-io-base)) size))
       ((vga-port-p port) (dev.video.vga:vga-port-read *vga* port size))
       ((/= (ide-reg port) #xFF) (ide-port-read (ide-reg port) size))
@@ -310,25 +320,26 @@
 
 (defun port-write (port size v)
   (declare (type u32 port size v))
-  (with-machine-model (pc)
+  (when (pc-has :board) (board-port-write port size v) (return-from port-write nil))
+  (progn
     (cond
-      ((and (model-has :pci) (= port #xCF8) (= size 4))
+      ((and (pc-has :pci) (= port #xCF8) (= size 4))
        (setq *cf8* (logand v #x80FFFFFC)))
-      ((and (model-has :pci) (>= port #xCFC) (<= port #xCFF))
+      ((and (pc-has :pci) (>= port #xCFC) (<= port #xCFF))
        (let ((tg (cf8-target)))
          (declare (type u32 tg))
          (unless (= tg #xFFFFFFFF)
            (pci-write-fn (ash tg -8) (logand tg #xFC)
                          (wrap 32 (ash v (* 8 (logand port 3))))
                          (dev-lane-mask port size)))))
-      ((and (model-has :fwcfg) (or (and (>= port #x510) (<= port #x511))
+      ((and (pc-has :fwcfg) (or (and (>= port #x510) (<= port #x511))
                                    (and (>= port #x514) (<= port #x51B))))
        (fwcfg-port-write (logand port #xF) size v))
-      ((and (model-has :acpi) (/= (pm-base) 0) (>= port (pm-base)) (< port (+ (pm-base) #x40)))
+      ((and (pc-has :acpi) (/= (pm-base) 0) (>= port (pm-base)) (< port (+ (pm-base) #x40)))
        (pm-io-write (- port (pm-base)) size v))
-      ((and (model-has :pci) (/= (ide-bm-base) 0) (>= port (ide-bm-base)) (< port (+ (ide-bm-base) 16)))
+      ((and (pc-has :pci) (/= (ide-bm-base) 0) (>= port (ide-bm-base)) (< port (+ (ide-bm-base) 16)))
        (ide-bm-write (- port (ide-bm-base)) size v))
-      ((and (model-has :xen-platform) (/= (xen-io-base) 0) (>= port (xen-io-base)) (< port (+ (xen-io-base) #x100)))
+      ((and (pc-has :xen-platform) (/= (xen-io-base) 0) (>= port (xen-io-base)) (< port (+ (xen-io-base) #x100)))
        (xen-io-write (- port (xen-io-base)) size v))
       ((vga-port-p port) (dev.video.vga:vga-port-write *vga* port size v))
       ((/= (ide-reg port) #xFF) (ide-port-write (ide-reg port) size v))
@@ -342,11 +353,17 @@
 
 (defun timers-sync ()
   (when (> (i8254-edges *pit* 0 (pit-now)) 0) (irq-pulse 0))
+  (when (pc-has :board)
+    (unless (pc-has :xt)
+      (rtc-advance *rtc* (rtc-now))
+      (pc-isa-irq 8 (rtc-line *rtc*)))
+    (when (pc-has :xt) (xt-key-sync))
+    (return-from timers-sync nil))
   (rtc-advance *rtc* (rtc-now))
   (pc-isa-irq 8 (rtc-line *rtc*))
   (lapic-advance *lapic* *ticks*)
-  (with-machine-model (pc)
-    (when (model-has :acpi)
+  (progn
+    (when (pc-has :acpi)
       (acpipm-advance *pm* (pm-now))
       (pc-isa-irq 9 (acpipm-sci *pm*))))
   (pc-simh-tick 1)
@@ -376,7 +393,8 @@
   (ide-reset)
   (vga-board-reset)
   (pc-simh-reset)
+  (when (pc-has :board) (board-reset))
   (setq *cf8* 0 *rc* 0 *reset-req* 0)
   (i386-reset *cpu*)
-  (setf (i386-apicbase *cpu*) #xFEE00900)
+  (unless (pc-has :board) (setf (i386-apicbase *cpu*) #xFEE00900))
   nil)
