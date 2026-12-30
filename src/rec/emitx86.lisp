@@ -798,6 +798,15 @@
     (when (and (= store 0) (= bswap 1)) (rec-x86-bswap-read width r)))
   nil)
 
+(defun rec-emit-host-store (ptr width r bswap)
+  "store WIDTH bits (8/16/32/64) of R at host pointer [PTR], optional BSWAP (may clobber R)"
+  (declare (type u8 ptr r bswap) (type u32 width))
+  (when (and (= bswap 1) (> width 8)) (rec-x86-bswap-write width r))
+  (cond
+    ((<= width 32) (rec-x86-at (rec-x86-mem-form 0 width) r ptr 0 0))
+    (t (x86-64-only (rec-x86-at (rec-glue :store 64) r ptr 0 0))))
+  nil)
+
 (defmacro x86-skip () '(rec-x86 (rec-glue :jump) 0 0 0 0))
 (defmacro x86-ret-u32 (n) `(rec-x86 (rec-form mov.r32.imm32) 0 +x86-ret0+ 0 ,n))
 (defmacro rec-x86-pad-byte () (core:abi-reloc-elf (host-abi) :pad-byte))

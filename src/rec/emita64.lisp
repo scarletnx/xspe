@@ -632,6 +632,17 @@
   (rec-a64-ram-mem (- 1 store) width r +a64-ip0+ bswap)
   nil)
 
+(defun rec-emit-host-store (ptr width r bswap)
+  "store WIDTH bits (8/16/32/64) of R at host pointer [PTR], optional BSWAP"
+  (declare (type u8 ptr r bswap) (type u32 width))
+  (let ((val r))
+    (declare (type u8 val))
+    (when (and (= bswap 1) (> width 8))
+      (rec-a64-bswap width +a64-ip1+ r)
+      (setq val +a64-ip1+))
+    (a64-access (ash width -3) 0 val ptr 0 :scaled))
+  nil)
+
 (defun rec-emit-state-branch-zero (off width nz)
   (declare (type u32 off) (type u8 width nz))
   (rec-a64-ctx (rec-slot-bytes width) 1 +a64-ip1+ off)

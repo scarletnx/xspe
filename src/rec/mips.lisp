@@ -218,10 +218,6 @@
 
   (defun mips-limb-bits () (host-layer (rec-host-key) :word-bits)))
 
-(defmacro rec-word-bits ()
-  "host integer register width in bits (32 on IA-32, 64 on 64-bit hosts)"
-  (host-layer (rec-host-key) :word-bits))
-
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defun mips-slot-limb (slot)
@@ -1779,24 +1775,16 @@
    after it (the store read the register's old value)"
   (declare (type u64 at) (type u32 i insn) (type u8 prev))
   (rec-stack-if
-   (let ((n (rec-acc-bits insn)) (off (sext 32 (rec-acc-off insn))) (done 0) (pre-dirty *rec-dirty*))
-     (declare (type u32 n done) (type (signed-byte 32) off) (type u64 pre-dirty))
-     (setq *rec-reserved* 0 *rec-nouts* 0)
-     (rec-begin-insn)
-     (let ((v (rec-gpr-in (rec-acc-src insn))))
-       (declare (type u8 v))
-       (rec-stack-store-check off v)
-       (rec-emit-stack-access (rec-reg :stack-host) 0 n v off))
-     (unless (= prev 0) (rec-land prev insn))
-     (let ((dirty *rec-dirty*))
-       (declare (type u64 dirty))
-       (setq done (rec-emit-skip))
-       (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
-       ;; flush pre-store dirty aliases only on the slow path before calling the interpreter
-       (setq *rec-dirty* pre-dirty)
-       (rec-access-fallback at i insn)
-       (setq *rec-dirty* dirty))
-     (rec-patch-rel32 done))
+   (let ((n (rec-acc-bits insn)) (off (sext 32 (rec-acc-off insn))))
+     (declare (type u32 n) (type (signed-byte 32) off))
+     (with-rec-guarded-insn (:outs :ram :always t :fallback (rec-access-fallback at i insn))
+       (setq *rec-reserved* 0)
+       (rec-begin-insn)
+       (let ((v (rec-gpr-in (rec-acc-src insn))))
+         (declare (type u8 v))
+         (rec-stack-store-check off v)
+         (rec-emit-stack-access (rec-reg :stack-host) 0 n v off))
+       (unless (= prev 0) (rec-land prev insn))))
    nil)
   t)
 
@@ -1832,49 +1820,40 @@
   (rec-need-temps (rec-ram-write-temps))
   nil)
 
-;;; A store in a block (header of DEFINE-REC-RAM-WRITE). The block computes the address (REC-STORE-ADDR, plans)
+;;; A store in a block (memwin.lisp, DEFINE-REC-RAM-WRITE). The block computes the address (REC-STORE-ADDR, plans)
 ;;; and the value (REC-STORE-VALUE), and the machine's REC-MEM-WRITE writes it where its map's steps hold, its
-;;; jumps out to the interpreter's way recorded (REC-OUT); the interpreter's way gets the state before the store,
-;;; as a load's. A value in flight (a load delay) lands after the store, which read the register's old value.
+;;; jumps out to the interpreter's way recorded (REC-RECORD-OUT); the interpreter's way gets the state before the
+;;; store, as a load's. A value in flight (a load delay) lands after the store, which read the register's old value.
 (defun rec-emit-store (at i insn prev)
   "store INSN at AT, the block's I-th, PREV the GPR a value is in flight to (0 none): to the machine's memory
    natively, else through the interpreter"
   (declare (type u64 at) (type u32 i insn) (type u8 prev))
-  (let ((done 0) (pre-dirty *rec-dirty*) (n (rec-store-bits insn)))
-    (declare (type u32 done n) (type u64 pre-dirty))
-    (setq *rec-reserved* 0 *rec-nouts* 0)
-    (rec-begin-insn)
-    (rec-emit-guard insn)
-    (rec-store-addr insn t)
-    (if (= (rec-store-rmw insn) 1)
-        (progn
-          (setq *rec-acc-insn-i* i)
-          (rec-mem-rmw-read n)
-          (let ((off (aref *rec-kept* 0)) (ld (aref *rec-loaded* 0)))
-            (declare (type u8 off ld))
-            (setq *rec-reserved* 0)
-            (rec-reserve off)
-            (rec-reserve ld)
+  (let ((n (rec-store-bits insn)))
+    (declare (type u32 n))
+    (with-rec-guarded-insn (:outs :ram :fallback (rec-access-fallback at i insn))
+      (setq *rec-reserved* 0)
+      (rec-begin-insn)
+      (rec-emit-guard insn)
+      (rec-store-addr insn t)
+      (if (= (rec-store-rmw insn) 1)
+          (progn
+            (setq *rec-acc-insn-i* i)
+            (rec-mem-rmw-read n)
+            (let ((off (aref *rec-kept* 0)) (ld (aref *rec-loaded* 0)))
+              (declare (type u8 off ld))
+              (setq *rec-reserved* 0)
+              (rec-reserve off)
+              (rec-reserve ld)
+              (rec-store-value insn t)
+              (setf (aref *rec-kept* 0) off)
+              (rec-mem-rmw-write n)))
+          (progn
             (rec-store-value insn t)
-            (setf (aref *rec-kept* 0) off)
-            (rec-mem-rmw-write n)))
-        (progn
-          (rec-store-value insn t)
-          (rec-mem-write n (rec-store-high insn))))
-    (setq *rec-reserved* 0)
-    (unless (= prev 0) (rec-land prev insn))
-    ;; a unit it waits for (the GTE, by SWC2), on the native way: the interpreter's charges its own
-    (rec-emit-units insn)
-    (when (/= *rec-nouts* 0)
-      (let ((dirty *rec-dirty*))
-        (declare (type u64 dirty))
-        (setq done (rec-emit-skip))
-        (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
-        ;; flush pre-store dirty aliases only on the slow path before calling the interpreter
-        (setq *rec-dirty* pre-dirty)
-        (rec-access-fallback at i insn)
-        (setq *rec-dirty* dirty))
-      (rec-patch-rel32 done)))
+            (rec-mem-write n (rec-store-high insn))))
+      (setq *rec-reserved* 0)
+      (unless (= prev 0) (rec-land prev insn))
+      ;; a unit it waits for (the GTE, by SWC2), on the native way: the interpreter's charges its own
+      (rec-emit-units insn)))
   t)
 
 (defun rec-native-access-p (insn)
@@ -1934,358 +1913,37 @@
 ;;; computes the address from the base's old value (the base may be the
 ;;; register in flight) and lands it, or an exception does.
 
-(declaim (type (simple-array u32 (8)) *rec-outs*) (type (simple-array u32 (4)) *rec-io-outs*) (type u8 *rec-nouts* *rec-io-nouts*))
-(defparameter *rec-outs* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
-  "where the rel32 of each jump to the interpreter's way of the load being written ends")
-(defparameter *rec-nouts* 0)
-(defparameter *rec-io-outs* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
-  "where the rel32 of each jump to the in-block I/O callback ends")
-(defparameter *rec-io-nouts* 0)
-
-(defun rec-record-out (patch)
-  "record a branch patch site PATCH to the interpreter's way of the access being written"
-  (declare (type u32 patch))
-  (setf (aref *rec-outs* *rec-nouts*) patch)
-  (setq *rec-nouts* (+ *rec-nouts* 1))
-  nil)
-
-(defun rec-record-io-out (patch)
-  "record a branch patch site PATCH to the in-block I/O callback of the access being written"
-  (declare (type u32 patch))
-  (setf (aref *rec-io-outs* *rec-io-nouts*) patch)
-  (setq *rec-io-nouts* (+ *rec-io-nouts* 1))
-  nil)
-
-;;; A machine's load from its RAM, from its memory map (DEFINE-REC-RAM-READ): REC-MEM-READ, the N-bit load at the
-;;; address in the kept register (REC-LOAD-ADDR's), out to the interpreter's way (REC-OUT) unless every step
-;;; holds, read into the kept register in guest order. The steps, in order, are the map's facts:
-;;;   (:below V)      the address is below V (unsigned)
-;;;   (:clear M)      the address has no bit of M set (a segment, a mirror outside RAM)
-;;;   :sext32         the address is a sign-extended word (on IA-32 the plan supplies the guard)
-;;;   (:range M B S)  the offset (address AND M) - B, in 32 bits, is below S: a B past M adds 2^32 - B (the
-;;;                   memory is that far into guest memory: the PS2's IOP's RAM)
-;;;   (:wrap-window B S) the plans give an offset in S bytes at B; a crossing access goes to the step
-;;;   :bswap          last: reverse the bytes of a load or a window store
-;;;   :align          the address is a multiple of the access's size
-;;;   (:mask M)       the offset in guest memory is the address AND M (RAM's mirrors folded)
-;;;   (:in LO HI)     that offset is in [LO, HI)
-;;;   (:window B S)   an address in [B, B + S) is another memory the map holds at that same offset in guest memory
-;;;                   (the PS2's scratchpad): read there, past the steps after this one
-;;;
-;;; A store (DEFINE-REC-RAM-WRITE): REC-MEM-WRITE, the same steps for a store's address (REC-STORE-ADDR's), the
-;;; value's low N bits (REC-STORE-VALUE's, and a 128-bit store's high 64 from the state: REC-STORE-HIGH) written
-;;; there. A store must not change code a block was made from without the blocks knowing, so a store's steps
-;;; that reach a memory code runs from end with
-;;;   (:code M)       the offset is in the code memory of machine package M (its DEFINE-CODE-WATCH): the line it
-;;;                   is in holds no block's code (*CODE-LINES*), else the interpreter's way, whose store drops
-;;;                   the blocks (an aligned access of 16 bytes at most is in one line)
-;;; and a window holds no code (no block runs from it: the machine's REC-PHYS). Every other address goes the
-;;; interpreter's way. A machine whose stores all go that way gives no step.
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun code-step-forms (who st steps)
-    "the code of a store's step ST, (:code M) (above), the last of STEPS: the line of the offset in K1 in M's
-     code memory (core's DEFINE-CODE-WATCH) marked, out; the offset's range (a (:mask M), (:in LO HI) or (:range M B
-     S) step before it) must be in that memory. A B past the mask M adds: the offsets then start at 2^32 - B"
-    (let* ((pkg (or (find-package (second st)) (error "~(~A~): no package ~S" who (second st))))
-           (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
-                  (error "~(~A~): ~S declares no code memory (DEFINE-CODE-WATCH)" who (second st))))
-           (base (getf w :base)) (end (+ base (getf w :bytes))) (shift (getf w :line-shift))
-           (lines (or (find-symbol "*CODE-LINES*" pkg) (error "~(~A~): ~S has no *CODE-LINES*" who (second st))))
-           (range (find-if (lambda (x) (and (consp x) (member (car x) '(:mask :in :range)))) steps :from-end t)))
-      (unless (and range (case (car range)
-                           (:mask (and (= base 0) (<= (1+ (second range)) end)))
-                           (:range (let* ((lim (fourth range))
-                                          (hi (cond ((integerp lim) lim)
-                                                    ((and (symbolp lim) (boundp lim)) (symbol-value lim))))
-                                          (b (third range))
-                                          (lo (if (and (integerp b) (> b (second range))) (- (ash 1 32) b) 0)))
-                                     (and (<= base lo) (integerp hi) (<= hi end))))
-                           (t (and (<= base (second range)) (<= (third range) end)))))
-        (error "~(~A~): the offset ~S is not in ~S's code memory [~X, ~X)" who range (second st) base end))
-      `((let ((k (rec-temp)) (l (rec-temp)))
-          (declare (type u8 k l))
-          (rec-record-out (rec-emit-code-line-check k1 ,base ,shift (,(rec-lines-at-of pkg) ,lines) k l))
-          (rec-temp-free k 255)
-          (rec-temp-free l 255)))))
-
-  (defun ram-step-forms (who steps &key rmw)
-    "the code of the memory map's STEPS (above) for WHO (a macro's name, for its errors): K1 the offset in guest
-     memory of the address in K0, else a jump out (REC-RECORD-OUT); a store's steps (WHO DEFINE-REC-RAM-WRITE) send
-     every address no window holds out. When (:window ...) appears after (:clear ...), RAM is checked first on the
-     hot path and the window is tested only when (:clear ...) fails."
-    (let* ((io-step (find-if (lambda (st) (and (consp st) (eq (car st) :io))) steps))
-           (steps (remove io-step steps))
-           (window-p (find-if (lambda (st) (and (consp st) (eq (car st) :window))) steps))
-           (store-p (eq who 'define-rec-ram-write))
-           (win-mask (and window-p (integerp (fourth window-p)) (fourth window-p)))
-           (win-zero (and window-p (second (member :zero-wait window-p))))
-           (win-flat (and window-p (cadr (member :flat window-p))))
-           (win-pos (and window-p (position window-p steps :test #'eq)))
-           (clear-pos (position-if (lambda (st) (and (consp st) (eq (car st) :clear))) steps))
-           (ram-first-win (and win-pos clear-pos (> win-pos clear-pos)))
-           (non-win-steps (remove window-p steps :test #'eq)))
-      (when (> (count-if (lambda (st) (and (consp st) (eq (car st) :window))) steps) 1)
-        (error "~(~A~): one (:window B S) step at most" who))
-      (when (and ram-first-win
-                 (> (count-if (lambda (st) (and (consp st) (eq (car st) :clear))) steps) 1))
-        (error "~(~A~): one (:clear M) step at most with RAM-first (:window ...): ~S" who steps))
-      ;; a store's steps past its windows reach a memory that may hold code: they end with the code lines' test
-      (when (and store-p (find-if-not (lambda (st) (or (eq st :align) (and (consp st) (eq (car st) :window)))) steps)
-                 (not (and (consp (car (last non-win-steps))) (eq (car (car (last non-win-steps))) :code))))
-        (error "~(~A~): a store into a memory that may hold code ends with (:code M): ~S" who steps))
-      (flet ((rec-miss (branch)
-               (if io-step
-                   `(if (/= io-entry 0) (rec-record-io-out ,branch) (rec-record-out ,branch))
-                   `(rec-record-out ,branch))))
-      `(,@(loop for st in steps
-                append (cond ((and (consp st) (eq (car st) :window))
-                              (if ram-first-win
-                                  nil
-                                  ;; k1 = (k0 [& M]) - B; below S: the window, its offset in guest memory k0 [& M] or FLAT + k1
-                                  (if win-mask
-                                      `((rec-emit-mask-u32 k1 k0 ,win-mask)
-                                        (setq windows (rec-emit-window-guard k1 k1 ,(second st) ,(third st))))
-                                      `((setq windows (rec-emit-window-guard k1 k0 ,(second st) ,(third st)))))))
-                             ((eq st :sext32)
-                              `(,(rec-miss '(rec-emit-sext32-guard k0 k1))))
-                             ((and (consp st) (eq (car st) :range))
-                              `(,(rec-miss `(rec-emit-range-guard k1 k0 ,(second st) ,(third st) ,(fourth st) 0))))
-                             ((and (consp st) (eq (car st) :wrap-window))
-                              (unless (eq who 'define-rec-window)
-                                (error "~S: a wrapping window needs an offset plan" who))
-                              `((when (> n 8)
-                                  (rec-record-out (rec-emit-cmp-u32-branch k0 (- ,(third st) (ash n -3)) 2)))))
-                             ((and (eq st :bswap)
-                                   (or (and (not store-p) (eq st (car (last non-win-steps))))
-                                       (and store-p (let ((rest (cdr (member :bswap non-win-steps))))
-                                                      (and (= (length rest) 1) (consp (car rest))
-                                                           (eq (caar rest) :code))))))
-                              nil)
-                             ((eq st :align)
-                              '((when (> n 8)
-                                  (rec-record-out (rec-emit-test-u32-nz k0 (- (ash n -3) 1))))))
-                             ((atom st) (error "~S: invalid step ~S" who st))
-                             ((eq (car st) :code)
-                              (unless store-p (error "~(~A~): (:code M) is a store's step" who))
-                              (code-step-forms who st steps))
-                             ((eq (car st) :below)
-                              `(,(rec-miss `(rec-emit-cmp-u32-branch k0 ,(second st) 1))))
-                             ((eq (car st) :clear)
-                              (if ram-first-win
-                                  `((setq windows (rec-emit-test-u32-nz k0 ,(second st))))
-                                  `(,(rec-miss `(rec-emit-test-u32-nz k0 ,(second st))))))
-                             ((eq (car st) :mask)
-                              `((rec-emit-mask-u32 k1 k0 ,(second st))))
-                             ((eq (car st) :in)
-                              `(,(rec-miss `(rec-emit-cmp-u32-branch k1 ,(second st) 0))
-                                ,(rec-miss `(rec-emit-cmp-u32-branch k1 ,(third st) 1))))
-                             (t (error "~(~A~): no step ~S" who st))))
-        ,@(let ((win-addr (cond ((and win-flat (/= win-flat (second window-p)))
-                                 `(rec-emit-sub-u32-imm k1 ,(logand #xFFFFFFFF (- win-flat))))
-                                (win-mask
-                                 `(rec-emit-mask-u32 k1 k0 ,win-mask))
-                                (t '(rec-mov-u32 k1 k0)))))
-            (cond (ram-first-win
-                   `((setq past (rec-emit-skip))
-                     (rec-patch-rel32 windows)
-                     ,(rec-miss `(rec-emit-range-guard k1 k0 ,(or win-mask #xFFFFFFFF) ,(second window-p) ,(third window-p) 0))
-                     ,win-addr
-                     ,@(when (and win-zero (or (not store-p) rmw))
-                         '((when (= *rec-chain* 1)
-                             (rec-emit-zero-wait-note (host-rec-u32-at *rec-zero-wait*) *rec-acc-insn-i* k0))))
-                     (rec-patch-rel32 past)))
-                  ((and store-p (not (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
-                   ;; past the window (or with none), the interpreter's way
-                   `((rec-record-out (rec-emit-skip))
-                     ,@(when window-p
-                         `((rec-patch-rel32 windows)
-                           ,win-addr
-                           ,@(when (and win-zero rmw)
-                               '((when (= *rec-chain* 1)
-                                   (rec-emit-zero-wait-note (host-rec-u32-at *rec-zero-wait*) *rec-acc-insn-i* k0))))))))
-                  (window-p
-                   `((setq past (rec-emit-skip))
-                     (rec-patch-rel32 windows)
-                     ,win-addr
-                     ,@(when (and win-zero (or (not store-p) rmw))
-                         '((when (= *rec-chain* 1)
-                             (rec-emit-zero-wait-note (host-rec-u32-at *rec-zero-wait*) *rec-acc-insn-i* k0))))
-                     (rec-patch-rel32 past))))))))))
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun ram-transfer (steps store &optional base)
-    "The transfer after the address steps. An indexed window has a BASE and K0 as its offset.
-     A RAM read has K1 as its offset. Loads put the zero-extended result in K0."
-    (let ((swap (if (member :bswap steps) 1 0)))
-      (if base
-          `(rec-emit-window-access ,(if store 1 0) n ,(if store 'k1 'k0) k0 ,base ,swap)
-          `(rec-emit-ram-read (if (and (= n 128) (= high 0)) 64 n) k0 k1 high ,swap)))))
-
-(defmacro define-rec-ram-read (&rest steps)
-  `(define-rec-ram-read-of rec ,@steps))
-
-(defmacro define-rec-ram-read-of (prefix &rest steps)
-  "P-MEM-READ of a CPU's memory map: of a machine with a second CPU, one each (DEFINE-REC-BY-CPU)"
-  (let ((io-step (find-if (lambda (st) (and (consp st) (eq (car st) :io))) steps)))
-    `(defun ,(mips-rec-name prefix "MEM-READ") (n high)
-       "The N-bit load at the address in the kept register, else the interpreter's way."
-       (declare (type u32 n high) (ignorable high))
-       (let ((k0 (aref *rec-kept* 0))
-             (k1 ,(if (and (member :sext32 steps) (= (mips-limb-bits) 32)) '(aref *rec-kept* 1) '(rec-temp)))
-             (windows 0) (past 0)
-             ,@(when io-step
-                 `((io-entry (if (and (<= n 64) (= (rec-word-bits) 64)
-                                      (or (/= *rec-br* 2) (= *rec-br-kept* 0)))
-                                 (,(second io-step) n) 0)))))
-         (declare (type u8 k0 k1) (type u32 windows past) (ignorable windows past)
-                  ,@(when io-step '((type u64 io-entry))))
-         ,@(when io-step '((setq *rec-io-nouts* 0)))
-         ,@(ram-step-forms 'define-rec-ram-read steps)
-         ,(ram-transfer steps nil)
-         ,@(when io-step
-             '((when (/= *rec-io-nouts* 0)
-                 (let ((io-done (rec-emit-skip)))
-                   (declare (type u32 io-done))
-                   (dotimes (j *rec-io-nouts*) (rec-patch-rel32 (aref *rec-io-outs* j)))
-                   (rec-emit-io-read-call k0 k0 k1 io-entry *rec-insn-index*)
-                   (rec-patch-rel32 io-done))))))
-       nil)))
-
-(defmacro define-rec-window (prefix &rest steps)
-  "Load and store plans over a wrapping data window. Only a crossing access needs the interpreter."
-  (unless (and (consp (first steps)) (eq (caar steps) :wrap-window)
-               (member (cdr steps) '(nil (:bswap)) :test #'equal))
-    (error "define-rec-window: expected (:wrap-window base size) and optional :bswap, got ~S" steps))
-  (let ((base (second (first steps))) (value (mips-rec-name prefix "WINDOW-VALUE")))
-    `(defun ,(mips-rec-name prefix "EMIT-WINDOW") (at i insn prev)
-       (declare (type u64 at) (type u32 i insn) (type u8 prev) (ignore prev))
-       (let ((n (,(mips-rec-name prefix "WINDOW-BITS") insn))
-             (store (,(mips-rec-name prefix "WINDOW-STORE-P") insn)))
-         (declare (type u32 n))
-         (when (> n 8) (rec-flush-dirty))
-         (setq *rec-reserved* 0 *rec-nouts* 0)
-         (rec-begin-insn)
-         (,(mips-rec-name prefix "WINDOW-ADDR") insn t)
-         (when store (,value insn t))
-         (let ((k0 (aref *rec-kept* 0)) (k1 (aref *rec-kept* 1)) (pre-dirty *rec-dirty*))
-           (declare (type u8 k0 k1) (type u64 pre-dirty))
-           ,@(ram-step-forms 'define-rec-window steps)
-           (if store
-               ,(ram-transfer steps t base)
-               (progn ,(ram-transfer steps nil base)
-                      (setf (aref *rec-loaded* 0) k0)
-                      (setq *rec-reserved* 0)
-                      (rec-reserve k0)
-                      (,value insn t)))
-           (setq *rec-reserved* 0)
-           (when (/= *rec-nouts* 0)
-             (let ((dirty *rec-dirty*))
-               (declare (type u64 dirty))
-               (let ((done (rec-emit-skip)))
-                 (rec-patch-rel32 (aref *rec-outs* 0))
-                 (setq *rec-dirty* pre-dirty)
-                 (rec-emit-fallback at i insn (,(mips-rec-name prefix "STEP-ADDRESS") insn))
-                 (setq *rec-dirty* dirty)
-                 (rec-patch-rel32 done))))))
-       t)))
-
-(defmacro define-rec-ram-write (&rest steps)
-  `(progn
-     ,@(let ((code (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
-         (when code `((define-rec-lines-at ,(second code)))))
-     (define-rec-ram-write-of rec ,@steps)))
-
-(defmacro define-rec-ram-write-of (prefix &rest steps)
-  "P-MEM-WRITE and what the glue asks of it, of a CPU's memory map: of a machine with a second CPU, one each
-   (DEFINE-REC-BY-CPU), after one DEFINE-REC-LINES-AT"
-  (let ((io-step (find-if (lambda (st) (and (consp st) (eq (car st) :io))) steps)))
-    `(progn
-       (defun ,(mips-rec-name prefix "RAM-WRITES-P") ()
-         "may a store's way be native (DEFINE-REC-RAM-WRITE: the map gives a step)?"
-         ,(if steps t nil))
-       (defun ,(mips-rec-name prefix "RAM-WRITE-TEMPS") ()
-         "the scratch registers REC-MEM-WRITE holds at once, the kept two among them"
-         ,(if (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps) 5 3))
-       (defun ,(mips-rec-name prefix "MEM-WRITE") (n high)
-         "the N-bit store of the value in the second kept register (and, N 128, the high 64 bits at HIGH, their
-          offset in the state) at the address in the first: where the memory map's steps (mips.lisp) hold, else
-          the interpreter's way"
-         (declare (type u32 n high) (ignorable high))
-         (let ((k0 (aref *rec-kept* 0)) (v (aref *rec-kept* 1)) (k1 (rec-temp)) (windows 0) (past 0)
-               ,@(when io-step
-                   `((io-entry (if (and (<= n 64) (= (rec-word-bits) 64) (/= *rec-br* 2))
-                                   (,(second io-step) n) 0)))))
-           (declare (type u8 k0 v k1) (type u32 windows past) (ignorable k0 v windows past)
-                    ,@(when io-step '((type u64 io-entry))))
-           ,@(when io-step '((setq *rec-io-nouts* 0)))
-           ,@(ram-step-forms 'define-rec-ram-write steps)
-           ,@(when steps `((rec-emit-ram-write n v k1 high ,(if (member :bswap steps) 1 0))))
-           ,@(when io-step
-               '((when (/= *rec-io-nouts* 0)
-                   (let ((io-done (rec-emit-skip)))
-                     (declare (type u32 io-done))
-                     (dotimes (j *rec-io-nouts*) (rec-patch-rel32 (aref *rec-io-outs* j)))
-                     (rec-emit-io-write-call k0 v k1 io-entry *rec-insn-pc* *rec-insn-index*)
-                     (rec-patch-rel32 io-done))))))
-         nil)
-       (defun ,(mips-rec-name prefix "MEM-RMW-READ") (n)
-         "validate the address in (:keep 0) against the store map's steps (no I/O path: falls back on miss),
-          read N bits from guest RAM into *REC-LOADED*[0], and keep the validated RAM offset in (:keep 0)"
-         (declare (type u32 n) (ignorable n))
-         ,@(let ((rmw-steps (remove io-step steps)))
-             (when rmw-steps
-               `((let ((k0 (aref *rec-kept* 0)) (k1 (rec-temp)) (windows 0) (past 0))
-                   (declare (type u8 k0 k1) (type u32 windows past) (ignorable k0 windows past))
-                   ,@(ram-step-forms 'define-rec-ram-write rmw-steps :rmw t)
-                   (rec-emit-ram-read n k0 k1 0 ,(if (member :bswap rmw-steps) 1 0))
-                   (setf (aref *rec-kept* 0) k1 (aref *rec-loaded* 0) k0)))))
-         nil)
-       (defun ,(mips-rec-name prefix "MEM-RMW-WRITE") (n)
-         "write the N-bit merged value in (:keep 1) to the validated RAM offset kept in (:keep 0)"
-         (declare (type u32 n) (ignorable n))
-         ,@(when steps
-             `((rec-emit-ram-write n (aref *rec-kept* 1) (aref *rec-kept* 0) 0 ,(if (member :bswap steps) 1 0))))
-         nil))))
-
+;;; A load in a block (step/window definitions live in memwin.lisp).
 (defun rec-emit-load (at i insn prev)
   "load INSN at AT, the block's I-th, PREV the GPR a value is in flight to
    (0 none): from the machine's memory natively, else through the interpreter"
   (declare (type u64 at) (type u32 i insn) (type u8 prev))
-  (let ((n (rec-load-bits insn)) (done 0) (pre-dirty *rec-dirty*))
-    (declare (type u32 n done) (type u64 pre-dirty))
-    ;; the temporaries free again: REC-NATIVE-LOAD-P counted the plans
-    (setq *rec-reserved* 0 *rec-nouts* 0)
-    (rec-begin-insn)
-    (rec-emit-guard insn)
-    (rec-load-addr insn t)
-    (setq *rec-acc-insn-i* i)
-    (rec-mem-read n (rec-load-high insn))
-    ;; the value's plans
-    (setf (aref *rec-loaded* 0) (aref *rec-kept* 0))
-    (setq *rec-reserved* 0)
-    (rec-reserve (aref *rec-kept* 0))
-    (when (= (rec-word-bits) 32)
-      (setf (aref *rec-loaded* 1) (aref *rec-kept* 1))
-      (when (= n 64) (rec-reserve (aref *rec-kept* 1))))
-    ;; the value in flight lands on the native way only: the interpreter's way runs the load's step from the state
-    ;; before it, which reads the base's old value and lands it itself (the base may be the register it lands in)
-    (unless (= prev 0)
-      (rec-land prev insn))
-    (rec-load-value insn t)
-    (setq *rec-reserved* 0)
-    (let ((rt (rec-inflight insn)))
-      (declare (type u8 rt) (ignorable rt))
-      (rec-with-load-delay (rec-store-state-imm (rec-ldr-off) 8 (wrap 8 (- rt 32)))))
-    (when (/= *rec-nouts* 0)
-      (let ((dirty *rec-dirty*))
-        (declare (type u64 dirty))
-        (setq done (rec-emit-skip))
-        ;; the interpreter's way; flush pre-load dirty aliases only on this slow path, then reload hot aliases
-        (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
-        (setq *rec-dirty* pre-dirty)
-        (rec-access-fallback at i insn)
-        (setq *rec-dirty* dirty))
-      (rec-patch-rel32 done)))
+  (let ((n (rec-load-bits insn)))
+    (declare (type u32 n))
+    (with-rec-guarded-insn (:outs :ram :fallback (rec-access-fallback at i insn))
+      ;; the temporaries free again: REC-NATIVE-LOAD-P counted the plans
+      (setq *rec-reserved* 0)
+      (rec-begin-insn)
+      (rec-emit-guard insn)
+      (rec-load-addr insn t)
+      (setq *rec-acc-insn-i* i)
+      (rec-mem-read n (rec-load-high insn))
+      ;; the value's plans
+      (setf (aref *rec-loaded* 0) (aref *rec-kept* 0))
+      (setq *rec-reserved* 0)
+      (rec-reserve (aref *rec-kept* 0))
+      (when (= (rec-word-bits) 32)
+        (setf (aref *rec-loaded* 1) (aref *rec-kept* 1))
+        (when (= n 64) (rec-reserve (aref *rec-kept* 1))))
+      ;; the value in flight lands on the native way only: the interpreter's way runs the load's step from the state
+      ;; before it, which reads the base's old value and lands it itself (the base may be the register it lands in)
+      (unless (= prev 0)
+        (rec-land prev insn))
+      (rec-load-value insn t)
+      (setq *rec-reserved* 0)
+      (let ((rt (rec-inflight insn)))
+        (declare (type u8 rt) (ignorable rt))
+        (rec-with-load-delay (rec-store-state-imm (rec-ldr-off) 8 (wrap 8 (- rt 32)))))))
   t)
 
 ;;; ---- an instruction's own interpreter entry ---------------------------------------------------------------

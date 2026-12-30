@@ -1153,6 +1153,18 @@
   (rec-ppc-ram-mem (- 1 store) width r +ppc-ip0+ bswap)
   nil)
 
+(defun rec-emit-host-store (ptr width r bswap)
+  "store WIDTH bits (8/16/32/64) of R at host pointer [PTR]; BSWAP 1 = big-endian (native BE on PPC64)"
+  (declare (type u8 ptr r bswap) (type u32 width))
+  (if (= bswap 1)
+      (case width
+        (8 (rec-ppc (ppcw stb :rs r :ra ptr :d 0)))
+        (16 (rec-ppc (ppcw sth :rs r :ra ptr :d 0)))
+        (32 (rec-ppc (ppcw stw :rs r :ra ptr :d 0)))
+        (t (rec-ppc (ppcw std :rs r :ra ptr :ds 0))))
+      (rec-emit-stack-access ptr 0 width r 0))
+  nil)
+
 ;;; ---- state fields and calls ----------------------------------------------------------------------------
 
 (defun rec-emit-entry-call (addr kind)
