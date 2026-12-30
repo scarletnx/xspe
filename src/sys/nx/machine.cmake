@@ -116,6 +116,8 @@ if(XSPE_MODE STREQUAL "lle")
 else()
     # 32-bit Horizon programs (NPDM is64 = 0) run AArch32 EL0 on the Cortex-A57 in the low 32 bits of the wide space
     set(XSPE_A32_WIDE ON)
+    # and recompiled beside the A64, which it takes the region from where the program is 32-bit (src/rec/nxa32.lisp)
+    set(XSPE_MACHINE_REC_SECOND a32 nxa32)
     # the least address space a program's regions fit in, in bits (cmake/guestspace.cmake; params.lisp holds it to the
     # regions). An lle build has none: its wide space is the board's physical memory
     set(XSPE_MACHINE_SPACE_LEAST 37)

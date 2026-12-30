@@ -391,7 +391,20 @@ list(APPEND nx_a32_wide ${PROJECT_SOURCE_DIR}/src/isa/arm/a32/wide.lisp ${xspe_a
 if(XSPE_A32 AND XSPE_DEV_GPU_NVGPU_GM20B)
     xspe_eval_test(nx_a32proc ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/a32build.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${nx_a32_wide}
         ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${nx_nvn_hz} ${nx_nvn_kern}
-        ${CMAKE_CURRENT_LIST_DIR}/a32proc.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/a32proc.lisp ${CMAKE_CURRENT_LIST_DIR}/a32procrun.lisp)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+        set(nx_a32rec_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/a32build.lisp ${XSPE_LIB} ${XSPE_A64_EL0}
+            ${nx_a32_wide} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${nx_nvn_hz} ${nx_nvn_kern}
+            ${CMAKE_CURRENT_LIST_DIR}/a32proc.lisp ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+            ${XSPE_ISEL_A32X86} ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
+            ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp)
+        xspe_rec_auto_regmap(nx_a32rec_lisp "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" a32 x86)
+        foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge genx86 block lcode guest place
+                a32 nxa32)
+            list(APPEND nx_a32rec_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+        endforeach()
+        xspe_lower_run(nx_a32proc_rec nx_a32proc_rec NO_ECL ${nx_a32rec_lisp} ${CMAKE_CURRENT_LIST_DIR}/a32procrec.lisp)
+    endif()
 endif()
 set(XSPE_LISP)
 # nn with the Switch's NVN hooks, as src/sys/nx/machine.cmake loads it, in a build of each machine

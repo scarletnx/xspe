@@ -235,10 +235,17 @@
                  (setf (aref (,arm-r arm) 1) (if (= *k-hbl* 1) #xFFFFFFFF (aref *k-handle* slot))))
                nil))
 
+           ;; a thread's A32 code, as OS-RUN its A64's: the interpreter here, blocks where a recompiler of A32
+           ;; defines it again (src/rec/nxa32.lisp)
+           (declaim (notinline os-run-arm))
+           (defun os-run-arm (arm max)
+             (declare (type ,arm-t arm) (type (unsigned-byte 32) max))
+             (,arm-run arm 0 max))
+
            (defun k-arm-step (slot max)
              (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
              (let* ((arm (aref *k-arm* slot))
-                    (n (,arm-run arm 0 (min max #xFFFFFFFF))))
+                    (n (os-run-arm arm (min max #xFFFFFFFF))))
                (declare (type ,arm-t arm) (type (unsigned-byte 32) n))
                (when (and (= n 0) (= (,arm-exc arm) 0))
                  (setf (,arm-exc arm) ,a32-exc-illegal))
@@ -1004,6 +1011,12 @@
 ;; The code at [A, A + SIZE) is gone (ldr:ro's unload of an NRO, src/os/horizon/service/ldr.lisp; a view of code
 ;; unmapped, codemem.lisp): other code can come to the same addresses later. The interpreter keeps nothing of guest code; the recompiler
 ;; (src/rec/a64x86.lisp) defines this again, to drop its blocks before the next run.
+;; the same for the blocks of a second recompiler, of A32's code: OS-CODE-GONE's redefinition calls it
+(declaim (notinline os-arm-code-gone))
+(defun os-arm-code-gone (a size)
+  (declare (type (unsigned-byte 64) a size) (ignore a size))
+  nil)
+
 (declaim (notinline os-code-gone))
 (defun os-code-gone (a size)
   (declare (type (unsigned-byte 64) a size) (ignorable a size))

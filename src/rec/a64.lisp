@@ -1034,6 +1034,7 @@
                       `((defun ,gone (a size)
                           (declare (type (unsigned-byte 64) a size))
                           (unless (= *rec-enabled* 0) (rec-code-range-gone a size))
+                          (,(find-symbol "OS-ARM-CODE-GONE" :os.horizon.kernel) a size)
                           nil)))))))
          (define-os-run))))
 (define-a64-runtime)

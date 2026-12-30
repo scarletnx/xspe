@@ -3124,7 +3124,10 @@
     (let ((m (core::find-mem state nil))) (and (getf m :space) (null (getf m :slot)) t)))
   (defun rec-guest-run-fn (state)
     "the host's function that runs one block of a guest of STATE (hosts.lisp)"
-    (if (rec-guest-wide-p state) 'host-code-run-wide 'host-code-run)))
+    (if (rec-guest-wide-p state) 'host-code-run-wide 'host-code-run))
+  (defun rec-guest-run-chain-fn (state)
+    "the host's function that runs a chain of blocks of a guest of STATE (hosts.lisp)"
+    (if (rec-guest-wide-p state) 'host-code-run-chain-wide 'host-code-run-chain)))
 
 (core:defmacro-cached define-rec-sets-guest "rec-sets-guest:v1"
     (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted most (chain nil))
@@ -3476,7 +3479,7 @@
                    (declaim (type u32 *rec-pend-mode*))
                    (define-tls *rec-pend-mode*)
                    (defparameter *rec-pend-mode* 0 "the mode of the block whose exit left *rec-pend-cell*")
-                   (defhost host-code-run-chain ((entry u32) (cpu ,state) (left u32)) u32
+                   (defhost ,(rec-guest-run-chain-fn state) ((entry u32) (cpu ,state) (left u32)) u32
                      (rec-reference-chain entry cpu left))
                    (defun rec-reference-chain (entry cpu left)
                      (declare (type u32 entry left) (type ,state cpu))
@@ -3538,7 +3541,8 @@
                                    (if (and (= m *rec-pend-mode*) (= c 0))
                                        (rec-link-after key slot len key)
                                        (rec-link-forget))
-                                   (let ((ran (host-code-run-chain (aref *rec-entry* slot) cpu (wrap 32 (min #xFFFFFFFF max)))))
+                                   (let ((ran (,(rec-guest-run-chain-fn state) (aref *rec-entry* slot) cpu
+                                                                              (wrap 32 (min #xFFFFFFFF max)))))
                                      (declare (type u32 ran))
                                      (setq *rec-pend-mode* m)
                                      (rec-count-chain len ran (rec-key cpu))))
@@ -3564,7 +3568,8 @@
                                        (rec-link-forget)
                                        (if (and (> len 0) (<= len rem)
                                                 (not (rec-block-passes-p slot (the u64 pc) (+ (the u64 pc) (* ,max-unit len)) stop)))
-                                           (setq total (+ total (rec-count-run slot (host-code-run-chain (aref *rec-entry* slot) cpu len))))
+                                           (setq total (+ total (rec-count-run slot (,(rec-guest-run-chain-fn state)
+                                                                                     (aref *rec-entry* slot) cpu len))))
                                            (progn (,step cpu) (setq total (+ total 1))))))))))))))
              (defun rec-run-one (cpu max)
                "run the block at the pc when it fits in MAX (> 0) instructions, else one instruction -> the instructions
@@ -3578,10 +3583,10 @@
                            ,(if chain
                                 `(progn
                                    (rec-link-forget)
-                                   (rec-count-run slot (host-code-run-chain (aref *rec-entry* slot) cpu len)))
+                                   (rec-count-run slot (,(rec-guest-run-chain-fn state) (aref *rec-entry* slot) cpu len)))
                                 `(progn
                                    (setq *rec-entered* (+ *rec-entered* 1))
-                                   (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu))))
+                                   (rec-count-run slot (,(rec-guest-run-fn state) (aref *rec-entry* slot) cpu))))
                            (progn (,step cpu) 1))))))))))))
 
 (defmacro define-rec-auto-guest (guest &optional (host :x86) &key (prefix 'rec) (chain t))
