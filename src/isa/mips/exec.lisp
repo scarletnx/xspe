@@ -283,6 +283,7 @@
         (mips-nnpc cpu) (wrap 32 (+ pc 8))
         (mips-bd cpu) 0 (mips-jmp cpu) 0 (mips-ldr cpu) 0 (mips-exc cpu) 0
         (mips-lfr cpu) 0 (mips-bt cpu) 0
+        (aref (mips-vf cpu) 0) #x3F800000000000000000000000000000
         (mips-pcx cpu) 0
         ;; the Allegrex's VFPU: no S or T prefix, REV its constant (vfpu.lisp)
         (aref (mips-vfc cpu) 0) #xE4 (aref (mips-vfc cpu) 1) #xE4 (aref (mips-vfc cpu) 7) #x7772CEAB

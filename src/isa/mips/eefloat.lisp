@@ -402,3 +402,33 @@
 
 (defun-ee ee-ftoi x (n 4))
 (defun-ee ee-itof x (n 4))
+
+;;; Exact-double VU FMAC helpers, shared by VU0 macro mode (vu0.lisp) and the VUs' micro mode
+;;; (src/isa/vu/micro.lisp): each computes the exact double result and packs either the 32-bit single
+;;; or the four MAC flags into bit 7 of bytes 0-3 (Z S U O).
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vu-op-doubles (op a b c)
+    "exact double for a lane of OP (ADD SUB MUL MADD MSUB), plus product double for MADD/MSUB or nil"
+    (ecase (intern (symbol-name op) :isa.mips)
+      (add (values `(ee-sum-d-form ,a ,b) nil))
+      (sub (values `(ee-diff-d-form ,a ,b) nil))
+      (mul (values `(ee-fmul-d-form ,a ,b) nil))
+      ((madd msub)
+       (let* ((p `(ee-fmul-d-form ,a ,b))
+              (pv `(ee-pack-value-form ,p nil)))
+         (values `(ee-sum-d-form ,c ,(if (string= (symbol-name op) "MSUB") `(fneg :f32 ,pv) pv)) p)))))
+
+  (defun vu-op-value (op a b c)
+    "32-bit EE single of a lane of OP (VU-OP-DOUBLES' operands), without flags"
+    `(ee-pack-value-form ,(vu-op-doubles op a b c) ,(not (string= (symbol-name op) "MUL"))))
+
+  (defun vu-op-flags (op a b c)
+    "Z S U O flags of a lane of OP packed into bit 7 of bytes 0-3 (7 Z, 15 S, 23 U, 31 O)"
+    (multiple-value-bind (dform pform) (vu-op-doubles op a b c)
+      (let ((e '(bit-field d 52 11)))
+        (flet ((either (x y) (if pform `(or ,x ,y) x)))
+          `(let* (,@(and pform `((p ,pform))) (d ,dform))
+             (logior (ash (b2i ,(either `(< ,e 897) '(ee-u-form p))) 7)
+                     (ash (b2i (= (bit-at d 63) 1)) 15)
+                     (ash (b2i ,(either '(ee-u-form d) '(ee-u-form p))) 23)
+                     (ash (b2i ,(either '(ee-o-form d) '(ee-o-form p))) 31))))))))

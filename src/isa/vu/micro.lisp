@@ -183,35 +183,14 @@
       (madd `(vu-madd ,c ,a ,b nil))
       (msub `(vu-madd ,c ,a ,b t))))
   (defun vu-op-doubles (op a b c)
-    "the exact double a lane of OP packs, and for MADD and MSUB the product's (or NIL): A fs's lane, B
-     the second operand's, C ACC's. VU-OP-VALUE and VU-OP-FLAGS spell them alike, so that ctil binds
-     each once in a lane for the value's map and the flags' (its LET* rewrite of lane maps)"
-    (ecase op
-      (add (values `(isa.mips::ee-sum-d-form ,a ,b) nil))
-      (sub (values `(isa.mips::ee-diff-d-form ,a ,b) nil))
-      (mul (values `(isa.mips::ee-fmul-d-form ,a ,b) nil))
-      ((madd msub)
-       (let* ((p `(isa.mips::ee-fmul-d-form ,a ,b))
-              (pv `(isa.mips::ee-pack-value-form ,p nil)))
-         (values `(isa.mips::ee-sum-d-form ,c ,(if (eq op 'msub) `(fneg :f32 ,pv) pv)) p)))))
+    "the exact double a lane of OP packs, and for MADD and MSUB the product's (or NIL)"
+    (isa.mips::vu-op-doubles op a b c))
   (defun vu-op-value (op a b c)
     "the single of a lane of OP (VU-OP-DOUBLES' operands), its flags left out"
-    `(isa.mips::ee-pack-value-form ,(vu-op-doubles op a b c) ,(not (eq op 'mul))))
+    (isa.mips::vu-op-value op a b c))
   (defun vu-op-flags (op a b c)
-    "all 4 flags of a lane of OP (VU-OP-DOUBLES' operands) packed in bit 7 of bytes 0-3 (7 Z, 15 S,
-     23 U, 31 O), a test of the exact double that EE-PACK or EE-PACK-SUM takes (and of the product's,
-     for MADD and MSUB): Z is the result's low 31 bits zero, or U (as VU0's LANE-MAC); both packs give
-     those bits zero exactly for a double below 2^-126 (its sign alone, or EE-PACK-SUM's fraction with
-     U), and a nonzero exponent or +-MAX above. S is the double's sign, U and O EE-PACK's EF-U and
-     EF-O"
-    (multiple-value-bind (dform pform) (vu-op-doubles op a b c)
-      (let ((e '(bit-field d 52 11)))
-        (flet ((either (x y) (if pform `(or ,x ,y) x)))
-          `(let* (,@(and pform `((p ,pform))) (d ,dform))
-             (logior (ash (b2i ,(either `(< ,e 897) '(isa.mips::ee-u-form p))) 7)
-                     (ash (b2i (= (bit-at d 63) 1)) 15)
-                     (ash (b2i ,(either '(isa.mips::ee-u-form d) '(isa.mips::ee-u-form p))) 23)
-                     (ash (b2i ,(either '(isa.mips::ee-o-form d) '(isa.mips::ee-o-form p))) 31))))))))
+    "all 4 flags of a lane of OP (VU-OP-DOUBLES' operands) packed in bit 7 of bytes 0-3"
+    (isa.mips::vu-op-flags op a b c)))
 
 ;; MAC's group for flag K (0 Z, 1 S, 2 U, 3 O) from F, packed flags in bit 7 of bytes 0-3 of each
 ;; 32-bit lane: lane l at bit 3 - l, dest's lanes alone (dest's bit 3 - l is lane l)
