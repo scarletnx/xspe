@@ -589,6 +589,7 @@
       (setq h (mix h (aref (isa.mips::mips-vfhi cpu) i)))
       (setq h (mix h (aref (isa.mips::mips-cop2c cpu) i))))
     (let ((a (isa.mips::mips-vacc cpu)))
+      (declare (type u128 a))
       (setq h (mix h (ldb (byte 64 0) a)))
       (setq h (mix h (ldb (byte 64 64) a))))
     (dotimes (i 16) (setq h (mix h (aref (isa.mips::mips-cop0x cpu) i))))
@@ -602,8 +603,8 @@
   (declare (type u32 pc from on))
   (let ((cpu sys.ps2:*ee*))
     (machine-start pc 0)
-    (fill (isa.vu:vu-vf sys.ps2::*vu1*) 0)
-    (fill (isa.vu:vu-vi sys.ps2::*vu1*) 0)
+    (dotimes (i 32) (setf (aref (isa.vu:vu-vf sys.ps2::*vu1*) i) 0))
+    (dotimes (i 16) (setf (aref (isa.vu:vu-vi sys.ps2::*vu1*) i) 0))
     (setf (isa.vu:vu-acc sys.ps2::*vu1*) 0 (isa.vu:vu-mac sys.ps2::*vu1*) 0 (isa.vu:vu-status sys.ps2::*vu1*) 0
           (isa.vu:vu-clip sys.ps2::*vu1*) 0 (isa.vu:vu-q sys.ps2::*vu1*) 0 (isa.vu:vu-i sys.ps2::*vu1*) 0
           (isa.vu:vu-r sys.ps2::*vu1*) #x3F800000 (isa.vu:vu-preg sys.ps2::*vu1*) 0)
@@ -611,7 +612,7 @@
       (setf (aref (isa.mips::mips-vflo cpu) i) (if (= i 0) 0 (aref *init* i))
             (aref (isa.mips::mips-vfhi cpu) i) (if (= i 0) #x3F80000000000000 (aref *init* (+ 32 i))))
       (setf (aref (isa.mips::mips-cop2c cpu) i) (if (= i 0) 0 (logand i 15))))
-    (setf (isa.mips::mips-vacc cpu) (logior #x3F800000 (ash #x40000000 32) (ash #x40400000 64) (ash #x40800000 96)))
+    (setf (isa.mips::mips-vacc cpu) #x4080000040400000400000003F800000)
     (setf (aref (isa.mips::mips-cop2c cpu) 21) #x3F000000 (aref (isa.mips::mips-cop2c cpu) 22) #x40000000)
     (dotimes (i 128) (mem-write 32 (+ #x11004000 (* 4 i)) (wrap 32 (* (+ i 3) #x3F800000)) :le))
     (dotimes (i 48) (isa.mips::mips-bus-write32 (+ (logand pc #x1FFFFFFF) (* 4 i)) (aref *vu0-words* (+ from i))))
