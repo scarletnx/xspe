@@ -81,6 +81,16 @@
       (format t "dag-cover: tree ~:[at most~;over~] 50000 forms, ~:[no plan~;a plan~] (~S), ~D covers, ~D host ops~%"
               (> (dag-tree-size x 50001) 50000) c how calls (count-if (lambda (i) (member (second i) '(logand logior))) ssa)))))
 
+;; does a plan hold an operation that reads the host's float mode? A chain of 60 host ops, each reading the one before
+;; twice (2^60 as a tree), is asked once for each op (but the first few dozen: DAG-SOME), with an op that reads it at its
+;; end and with none
+(dolist (last '(add mode-add))
+  (let ((asked 0) (p (list :op last :i64 '(:i64) '(:leaf (:reg ra)))))
+    (dotimes (i 60) (setq p (list :op 'logand :i64 '(:i64 :i64) p p)))
+    (let ((r (writes-read-host-mode-p (list (cons '(:reg rd) p) (cons '(:reg rb) p))
+                                      (list :mode-op-p (lambda (op) (incf asked) (eq op 'mode-add))))))
+      (format t "writes-read-host-mode-p, ~(~A~) at the end: ~S, ~D asked~%" last r asked))))
+
 ;; DAG-PLAN-FILL keeps a plan the cover gave as a DAG one: a chain of 24 host ops, each reading the one
 ;; before twice (2^24 nodes as a tree), filled at its leaves, stays some 100 conses.
 (let ((p '(:leaf (:reg ra))))

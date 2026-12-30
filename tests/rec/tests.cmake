@@ -1783,6 +1783,8 @@ xspe_rec_auto_regmap(rec_plans_lisp "${rec_auto_gen}" ppc x86)
 list(APPEND rec_plans_lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp ${rec_t}/plans.lisp)
 xspe_eval_test(rec_plans ${rec_plans_lisp})
+# some seconds; a walk that reads a plan as a tree makes its plan of 2^30 forms one that never ends
+set_tests_properties(rec_plans PROPERTIES TIMEOUT 120)
 # which operands of a form may be read from the pool
 xspe_eval_test(rec_poolops ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp

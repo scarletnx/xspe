@@ -300,10 +300,8 @@
 
   (defun mips-plan-leaves-ok-p (plan)
     "does every leaf of PLAN read a place the block's state names: a GPR, a register of a MIPS file, a
-     state slot (MIPS-SLOT-KNOWN-P) or a value of the fields?"
-    (cond ((atom plan) t)
-          ((eq (car plan) :leaf)
-           (let ((x (second plan)))
+     state slot (MIPS-SLOT-KNOWN-P) or a value of the fields? (A plan is a graph: a shared part is asked once)"
+    (flet ((known-p (x)
              (or (not (and (consp x) (keywordp (car x))))
                  (eq (car x) :reg)
                  (and (eq (car x) :slot) (mips-slot-known-p (second x)))
@@ -313,7 +311,7 @@
                  ;; a register of a file of the state, or of a :join view (gprq: gen.lisp's GEN-JOIN)
                  (and (eq (car x) :rf) (cddr x) (mips-static-expr-p (third x))
                       (core::regs-file 'isa.mips::mips (second x) nil) t))))
-          (t (every #'mips-plan-leaves-ok-p (cdr plan)))))
+      (not (core::dag-some (lambda (p) (and (eq (car p) :leaf) (not (known-p (second p))))) plan))))
 
   (defun mips-inflight-native-p (i)
     "may instruction I's plan write its value in flight itself: it puts one (SET-REG-LOAD) and reads no GPR, so

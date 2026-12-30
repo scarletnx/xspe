@@ -138,6 +138,15 @@
          (sh (variant-share-need writes)))
     (format t "a float form's value read twice: shared ~D general and ~D XMM registers, as trees ~D and ~D~%"
             (getf (cdr sh) :temps) (getf (cdr sh) :vtemps) (writes-temps writes :i64) (writes-temps writes :v128)))
+  ;; 6b. a plan is a graph: 30 forms, each reading the one before twice, are 2^30 as a tree. What the emitter asks of the
+  ;;     plan before it (its host mode, its leaves) and the emission itself take each form once; the test has a time limit
+  (let ((p (op-node 'isa.x86::rol.r/m64.imm8 '(:leaf (:reg isa.ppc::rs)) '(:leaf 3))))
+    (dotimes (i 30) (setq p (op-node 'isa.x86::or.r/m64.r64 p (op-node 'isa.x86::rol.r/m64.imm8 p '(:leaf 1)))))
+    (let* ((writes (list (cons '(:gpr isa.ppc::ra) p))) (emit (gen-variant writes))
+           (forms (append (form-heads emit 'rec-form-exact) (form-heads emit 'x86-form-index))))
+      (format t "30 forms that each read the one before twice: shared ~A, reads the host's mode ~A, ors ~D, rotates ~D~%"
+              (if (variant-share-need writes) "yes" "no") (if (variant-reads-host-mode-p writes) "yes" "no")
+              (count 'isa.x86::or.r/m64.r64 forms) (count 'isa.x86::rol.r/m64.imm8 forms))))
   ;; 7. a variant's guards worked out: seven nested choices on a lane of a constant, the last with no plan where it
   ;;    holds, in front of them "is RA 0?". The search's guard for each path is one for each case that fails
   (let* ((fields '((isa.ppc::ra 16 5) (isa.ppc::bfa 18 3))) (lane '(lane-le 8 #xF0E1B2D3C4A59687 isa.ppc::bfa)) (p nil))

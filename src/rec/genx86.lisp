@@ -652,9 +652,10 @@
     "collect up to MAX-PAIRS unconditional (flag-plan val-plan nil nil) reuse pairs across ORDER"
     (declare (ignore share))
     (let ((flags nil) (used-f nil) (used-v nil) (pairs nil))
-      (labels ((uncond-ops (p fn)
-                 (when (and (consp p) (eq (car p) :op) (not (eq (second p) :when)))
-                   (dolist (c (cddddr p)) (uncond-ops c fn))
+      (labels ((uncond-ops (p fn &optional (seen (make-hash-table :test 'eq))) ; each part once: a plan is a graph
+                 (when (and (consp p) (eq (car p) :op) (not (eq (second p) :when)) (not (gethash p seen)))
+                   (setf (gethash p seen) t)
+                   (dolist (c (cddddr p)) (uncond-ops c fn seen))
                    (funcall fn p)))
                (uncond-write-p (w)
                  (and (not (then-write-p w))

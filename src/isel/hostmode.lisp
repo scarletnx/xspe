@@ -55,7 +55,8 @@
   (defun writes-read-host-mode-p (writes &optional (host *isel-host*))
     "does a plan of WRITES ((place . plan) ...) hold an operation that reads HOST's float control register?"
     (let ((reads-p (host-entry host :mode-op-p nil)))
-      (and reads-p (some (lambda (w) (some reads-p (plan-ops (cdr w)))) writes) t)))
+      (flet ((op-reads-p (p) (values (and (eq (car p) :op) (funcall reads-p (second p))) (member (car p) '(:leaf :call)))))
+        (and reads-p (core::dag-some #'op-reads-p (mapcar #'cdr writes)) t))))
 
   ;; ---- the search in the guest's own mode ----------------------------------------------
 
