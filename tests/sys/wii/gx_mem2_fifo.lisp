@@ -9,9 +9,9 @@
 (isa.gx:gx-write8 *gx* #x10010000 #xA5)
 (isa.gx:gx-write8 *gx* #x10010001 #x5A)
 (isa.gx:gx-host-pages-mark *gx* #x10010000 64 1)
-(let ((pg1 (aref (isa.gx:fl-host-pages *gx*) (+ 6144 (ash #x10000 -12)))))
+(let ((pg1 (aref (isa.gx:fl-host-pages *gx*) (isa.gx::gx-page-idx #x10010000))))
   (isa.gx:gx-host-pages-mark *gx* #x10010000 64 0)
-  (let ((pg0 (aref (isa.gx:fl-host-pages *gx*) (+ 6144 (ash #x10000 -12)))))
+  (let ((pg0 (aref (isa.gx:fl-host-pages *gx*) (isa.gx::gx-page-idx #x10010000))))
     (format t "gx-mem2: r0=~2,'0X r1=~2,'0X mem=~4,'0X gap=~D pg=~D/~D~%"
             (isa.gx:gx-read8 *gx* #x10010000)
             (isa.gx:gx-read8 *gx* #x10010001)

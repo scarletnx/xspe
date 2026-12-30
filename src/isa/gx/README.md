@@ -95,9 +95,9 @@ the EFB Vulkan images, colour and depth, read back when a copy or the CPU
 reads them and loaded again where the CPU writes them. This rasterizer is
 its oracle: `--raster-check N` runs it beside the GPU and compares the EFBs.
 Without a presenter (`--no-gpu`) this rasterizer draws. A GPU host may take
-a copy and keep it in images of its own (`gx-host-copy`): the 4 KiB pages of
-MEM1 it covers are counted (`fl-host-pages`), and an access that lands on
-one asks the host to write back the copies it overlaps first (`gx-touch`,
+a copy and keep it in images of its own (`gx-host-copy`): the 32-byte blocks of
+memory it covers, the grain of a copy's destination, are counted
+(`fl-host-pages`), and an access that lands on one asks the host to write back the copies it overlaps first (`gx-touch`,
 `gx-host-write-back`; copy.lisp's `gx-copy-store` stores them as a copy
 here would). Next: the TEV states compiled ahead from a run's record.
 

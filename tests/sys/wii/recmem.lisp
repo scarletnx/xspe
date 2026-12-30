@@ -12,7 +12,10 @@
   (when (= bytes 4)
     (case pa
       (#x10041FFE (setq *writebacks* (logior *writebacks* 1)))
-      (#x10043000 (setq *writebacks* (logior *writebacks* 2)))))
+      (#x10043000 (setq *writebacks* (logior *writebacks* 2)))
+      ;; MEM1: a kept copy of 1020h bytes from 60000h ends inside its second page
+      (#x61000 (setq *writebacks* (logior *writebacks* 4)))
+      (#x61040 (setq *writebacks* (logior *writebacks* 8)))))
   nil)
 
 (defmacro ram-program ()
@@ -21,11 +24,14 @@
                   (lha 9 4 3) (lhax 10 4 5) (lwbrx 11 4 5)
                   (stwbrx 6 3 12) (lwzu 13 4 3) (stwu 6 8 4)
                   (lwzx 14 0 3) (lwz 15 0 21) (stw 6 0 22)
-                  (stw 6 0 23) (b 0))
+                  (stw 6 0 23) (stw 6 0 24) (stw 6 0 25) (b 0))
                 #x80010000)))
     `(progn
        ,@(loop for w in words for a from #x10000 by 4 collect `(mem-write 32 ,a ,w))
        (setq sys.gc::*insn-limit* ,(length words)))))
+
+(defmacro stw-index ()
+  (core::insn-index (find 'isa.ppc::stw (core::isa-insn-list 'isa.ppc::ppu) :key #'core::insn-name)))
 
 (define-entry main "main" ()
   (sys.gc::gc-reset)
@@ -36,7 +42,9 @@
     (setf (ppu-pc cpu) #x80010000 (ppu-npc cpu) #x80010000
           (aref r 3) #x90040000 (aref r 4) #xD0040000
           (aref r 5) 4 (aref r 6) #x89ABCDEF (aref r 12) 12
-          (aref r 21) #x90041FFE (aref r 22) #xD0043000 (aref r 23) #x80050000)
+          (aref r 21) #x90041FFE (aref r 22) #xD0043000 (aref r 23) #x80050000
+          (aref r 24) #x80061040 (aref r 25) #x80061000)
+    (isa.gx:gx-host-pages-mark sys.gc::*gx* #x60000 #x1020 1)
     (setf (aref pages (isa.gx::gx-page-idx #x10042000)) 1
           (aref pages (isa.gx::gx-page-idx #x10043000)) 1)
     (mem-write 32 #x10041FFE #x12345678)
@@ -54,7 +62,12 @@
                  (= (aref r 13) #x89ABCDEF) (= (aref r 14) #x89ABCDEF)
                  (= (mem-read 32 #x10040008) #x89ABCDEF))
       (host-write-string "integer access mismatch") (host-newline) (return-from main 1))
-    (unless (and (= *writebacks* 3) (= (aref r 15) #x12345678)
+    ;; a store behind the copy's end, in its last page, stays native; one inside goes to the write-back. Three of
+    ;; the four STW take the interpreter: the kept copy's two and the code line's
+    (unless (and (= (aref *rec-interp-counts* (stw-index)) 3)
+                 (= (mem-read 32 #x61040) #x89ABCDEF) (= (mem-read 32 #x61000) #x89ABCDEF))
+      (host-write-string "kept copy's page: a store outside it left the block") (host-newline) (return-from main 1))
+    (unless (and (= *writebacks* 7) (= (aref r 15) #x12345678)
                  (= (mem-read 32 #x10043000) #x89ABCDEF)
                  (= (mem-read 32 #x50000) #x89ABCDEF) (= (aref sys.gc::*code-lines* #x500) 0)
                  (= (rec-phys #x90040000) #xFFFFFFFF))

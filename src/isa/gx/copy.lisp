@@ -374,7 +374,7 @@
   (let* ((ctl (gx-reg g COPY))
          (x0 (gx-get g COPY_FROM x)) (y0 (gx-get g COPY_FROM y))
          (w (+ (gx-get g COPY_SIZE w) 1)) (h (+ (gx-get g COPY_SIZE h) 1))
-         (dest (logand (ash (gx-get g COPY_TO address) 5) (gx-addr-mask g))) (stride (gx-get g COPY_STRIDE stride))
+         (dest (logand (ash (gx-get g COPY_TO address) +copy-dest-shift+) (gx-addr-mask g))) (stride (gx-get g COPY_STRIDE stride))
          (span (copy-span g ctl w h dest stride)))
     (declare (type u32 ctl x0 y0 w h dest stride span))
     (setf (fl-copies g) (wrap 64 (+ (fl-copies g) 1)))
@@ -491,7 +491,8 @@
         (+ (* (- (floor (+ h th -1) th) 1) stride 32) (* (floor (+ w tw -1) tw) tile)))))
 
 (defun gx-host-pages-mark (g dest span delta)
-  "increment (DELTA 1) or decrement (0) FL-HOST-PAGES refcounts across [DEST, DEST+SPAN)"
+  "increment (DELTA 1) or decrement (0) FL-HOST-PAGES refcounts across [DEST, DEST+SPAN), and of the mark before
+   it: native code looks at the mark of an access's first byte alone, which may stand up to 7 bytes before DEST"
   (declare (type flipper g) (type u32 dest span) (type (unsigned-byte 1) delta))
   (when (> span 0)
     (let ((pages (fl-host-pages g))
@@ -499,6 +500,7 @@
           (hi (gx-page-idx (+ dest span -1))))
       (declare (type u32 lo hi))
       (when (and (< lo +host-pages+) (< hi +host-pages+) (<= lo hi))
+        (when (> lo 0) (setq lo (- lo 1)))
         (loop for k of-type u32 from lo to hi
               do (setf (aref pages k) (if (= delta 1) (min 255 (+ (aref pages k) 1)) (max 0 (- (aref pages k) 1))))))))
   nil)

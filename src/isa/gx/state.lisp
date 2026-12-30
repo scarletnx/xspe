@@ -47,8 +47,12 @@
 (defconstant +xr-count+ #x58)
 (defconstant +tmem-size+ #x80000)
 (defconstant +vertex-bytes+ 256)       ; the most a vertex takes in the stream (about 140)
-(defconstant +mem1-pages+ 6144)        ; MEM1's 4 KiB pages
-(defconstant +host-pages+ 22528)       ; MEM1 (6144) + Wii MEM2 (16384) 4 KiB pages
+;; a copy's destination is a block's address, its low bits not held (BPMEM_EFB_ADDR, the copy's "address >> 5",
+;; [YAGCD] 5.11), and its size whole blocks: a mark for each such block says exactly which memory a kept copy is
+(defconstant +copy-dest-shift+ 5)
+(defconstant +host-shift+ +copy-dest-shift+)                      ; what one mark of FL-HOST-PAGES covers: 2^SHIFT bytes
+(defconstant +mem1-pages+ (ash +mem-size+ (- +host-shift+)))       ; MEM1's marks
+(defconstant +host-pages+ (ash (+ +mem-size+ +mem2-size+) (- +host-shift+))) ; MEM1's and Wii MEM2's
 
 ;;; ---- gaps: what the description does not do, counted and said one time ------------------------
 ;;;   +gap-opcode+     a command byte that is no command: skipped (Dolphin stops on one)
@@ -148,10 +152,10 @@
    :type (simple-array (unsigned-byte 32) (337920)))
   (tmem (make-array +tmem-size+ :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (#x80000)))
-  ;; per 4 KiB page of MEM1 (0..6143) and Wii MEM2 (6144..22527), the copies a host keeps there
+  ;; per block of MEM1 (from 0) and Wii MEM2 (from +MEM1-PAGES+), the copies a host keeps there
   ;; in images of its own, memory behind them (GX-TOUCH)
   (host-pages (make-array +host-pages+ :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (22528)))
+   :type (simple-array (unsigned-byte 8) (2883584)))
   (mem2-en 0 :type u8)                   ; 1 when Wii MEM2 (10000000h-13FFFFFFh) is present
   ;; the pixel engine's signals for the machine: draw-dones since it last looked, the last token,
   ;; tokens with an interrupt since it last looked
@@ -280,12 +284,12 @@
   nil)
 
 (defmacro gx-page-idx (pa)
-  "4 KiB page index into FL-HOST-PAGES for MEM1 or Wii MEM2, or +HOST-PAGES+ if out of range"
+  "index into FL-HOST-PAGES for MEM1 or Wii MEM2, or +HOST-PAGES+ if out of range"
   (let ((a (gensym "A")))
     `(let ((,a ,pa))
-       (cond ((< ,a +mem-size+) (ash ,a -12))
+       (cond ((< ,a +mem-size+) (ash ,a (- +host-shift+)))
              ((and (>= ,a +mem2-base+) (< ,a (+ +mem2-base+ +mem2-size+)))
-              (+ +mem1-pages+ (ash (- ,a +mem2-base+) -12)))
+              (+ +mem1-pages+ (ash (- ,a +mem2-base+) (- +host-shift+))))
              (t +host-pages+)))))
 
 (defmacro gx-touch (g pa n)
