@@ -73,7 +73,7 @@
       (xnext 0 :type (unsigned-byte 1))
       ;; what the description does not describe yet, when the step stopped on :not-described
       (refused 0 :type (unsigned-byte 8))
-      ;; 1 while LDTR or STTR accesses memory as EL0 does (mmu.lisp)
+      ;; 1 inside an access that LDTR or STTR makes as EL0 does (mmu.lisp)
       (unpriv 0 :type (unsigned-byte 1))
       ;; the TLB (mmu.lisp): 64 entries, direct mapped by the VA's page
       (tlb-va (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -92,7 +92,9 @@
       (mmu-gen 0 :type (unsigned-byte 64))
       ;; where the wide space holds the pages that a load and a store of now find at once (mmu.lisp, "The data pages")
       (load-pages 0 :type (unsigned-byte 64))
-      (store-pages 0 :type (unsigned-byte 64)))))
+      (store-pages 0 :type (unsigned-byte 64))
+      (user-load-pages 0 :type (unsigned-byte 64))
+      (user-store-pages 0 :type (unsigned-byte 64)))))
 
 ;; SVE's predicate registers (sve.lisp): P0-P15 and FFR, VL/8 bits each, one bit a vector byte (the
 ;; 128-bit vector length described is 16)
@@ -170,6 +172,8 @@
   (:when (model-has-all (isa-model 'a64) '(:mmu))
     (load-pages :width 64 :slot a64-load-pages)
     (store-pages :width 64 :slot a64-store-pages)
+    (user-load-pages :width 64 :slot a64-user-load-pages)
+    (user-store-pages :width 64 :slot a64-user-store-pages)
     ;; the system registers (sreg.lisp), the banked SPs and PSTATE
     (sysreg :count 128 :width 64 :slot a64-sr)
     (banked-sp :count 4 :width 64 :slot a64-sp)

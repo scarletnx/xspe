@@ -132,6 +132,8 @@
                                               (find-symbol "A64-WRITE" :isa.a64)
                                               (find-symbol "A64-READ-Q" :isa.a64)
                                               (find-symbol "A64-WRITE-Q" :isa.a64)
+                                              (find-symbol "A64-USER-READ" :isa.a64)
+                                              (find-symbol "A64-USER-WRITE" :isa.a64)
                                               (find-symbol "A64-DC-ZVA" :isa.a64)
                                               (find-symbol "A64-BUS-READ8" :isa.a64)
                                               (find-symbol "A64-BUS-READ16" :isa.a64)
@@ -141,10 +143,6 @@
                                               (find-symbol "A64-BUS-WRITE16" :isa.a64)
                                               (find-symbol "A64-BUS-WRITE32" :isa.a64)
                                               (find-symbol "A64-BUS-WRITE64" :isa.a64)))))
-
-  (defun a64-canon-unpriv-p (insn)
-    "under a57, does INSN set A64-UNPRIV (LDTR/STTR)?"
-    (a64-canon-writes-place-p insn '(isa.a64::a64-unpriv)))
 
   (defun a64-ends-block-p (insn)
     "does INSN change the flow of control (writes npc or always raises), or under a57 change
@@ -174,7 +172,6 @@
                  (names-npc (or (null insn) (rec-names-npc-p insn 'a64)))
                  (sys-change (and insn (a64-canon-sys-change-p insn)))
                  (mem-p (and insn (a64-canon-mem-p insn)))
-                 (unpriv-p (and insn (a64-canon-unpriv-p insn)))
                  (sys-leave (cond ((eq sys-change t) t)
                                   (sys-change (rec-ends-guard-form insn sys-change))
                                   (t nil)))
@@ -193,9 +190,7 @@
               ((not names-npc)
                `(let ((fallthrough (wrap 64 (+ ,pc ,bytes))))
                   (setf ,npc fallthrough)
-                  ,@(when (or unpriv-p mem-p) '((setf (isa.a64::a64-unpriv cpu) 0)))
                   (,fn cpu insn)
-                  ,@(when unpriv-p '((setf (isa.a64::a64-unpriv cpu) 0)))
                   (if (/= ,exc 0)
                       (progn (isa.a64::a64-take-raised cpu insn) t)
                       (progn
