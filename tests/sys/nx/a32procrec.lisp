@@ -1,5 +1,5 @@
 ;;;; a32procrec.lisp - nx_a32proc_rec: a32proc.lisp's program under A32's recompiler (src/rec/a32.lisp,
-;;;; nxa32.lisp), on one host thread: the checks that nx_a32proc makes of the interpreter's run.
+;;;; a32rec.lisp), on one host thread: the checks that nx_a32proc makes of the interpreter's run.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :rec)
