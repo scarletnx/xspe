@@ -85,3 +85,54 @@
                                         (lambda (op) (or (gethash op twins) (setf (gethash op twins) (twin op)))))))
             (one narrow (lane-plan-v128 lane (lane-kind w2) w2
                                         (mapcar (lambda (ap) (cons (car ap) (one widen (cdr ap)))) arg-plans)))))))))
+
+;; a lane the host has no form for at its own width, on the pieces of wider lanes
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export 'vec-split-plan)
+
+  (defun vec-split-plan (w params body lane arg-plans &key (parts 2) require-written whole-plan-fn width-fn)
+    "Plan of BODY, a W-bit lane of at most W bits over PARAMS, as LANE (its plan at PARTS*W bits) on each of the
+     PARTS W-bit pieces of the wider lanes: an operand's piece i is its wide lanes' bits from i*W (the rest
+     cleared), and each result is shifted back up and or'ed with the others. WHOLE-PLAN-FN covers a whole-register
+     expression over holes ((leaf . plan) ...); WIDTH-FN gives BODY's width with PARAMS as W-bit leaves.
+     When REQUIRE-WRITTEN is true, require that width <= W to be written out in BODY's form."
+    (let ((w2 (* parts w))
+          (mask (1- (ash 1 w)))
+          (u (funcall width-fn body w params)))
+      (when (and u (<= u w)
+                 (or (not require-written)
+                     (labels ((written (e)
+                                (cond ((integerp e) (and (<= 0 e) (integer-length e)))
+                                      ((atom e) (and (member e params) w))
+                                      ((eq (car e) 'wrap) (and (integerp (second e)) (second e)))
+                                      ((eq (car e) 'bit-field) (and (integerp (fourth e)) (fourth e)))
+                                      ((eq (car e) 'bit-at) 1)
+                                      ((eq (car e) 'logand)
+                                       (let ((ws (remove nil (mapcar #'written (cdr e))))) (and ws (reduce #'min ws))))
+                                      ((member (car e) '(logior logxor))
+                                       (let ((ws (mapcar #'written (cdr e)))) (and (every #'identity ws) (reduce #'max ws))))
+                                      ((and (eq (car e) 'ash) (integerp (third e)))
+                                       (let ((ww (written (second e)))) (and ww (max 0 (+ ww (third e))))))
+                                      ((and (eq (car e) 'ash) (consp (third e)) (eq (car (third e)) '-) (null (cddr (third e))))
+                                       (written (second e)))
+                                      ((eq (car e) 'rotl) (and (integerp (second e)) (second e)))
+                                      ((eq (car e) 'if)
+                                       (let ((a (written (third e))) (b (written (fourth e)))) (and a b (max a b))))
+                                      (t nil))))
+                       (let ((wb (written body))) (and wb (<= wb w))))))
+        (let* ((x '(:reg %wide-x)) (y '(:reg %wide-y))
+               (pieces
+                 (loop for at from 0 below w2 by w
+                       for spell = (cond ((zerop at) `(vmap ,w2 (lambda (q) (logand q ,mask)) ,x))
+                                         ((= (+ at w) w2) `(vmap ,w2 (lambda (q) (ash q ,(- at))) ,x))
+                                         (t `(vmap ,w2 (lambda (q) (logand (ash q ,(- at)) ,mask)) ,x)))
+                       collect (let ((args (mapcar (lambda (ap) (cons (car ap) (funcall whole-plan-fn spell (list (cons x (cdr ap))))))
+                                                   arg-plans))
+                                     (*v128-plan-memo* (make-hash-table :test 'eq)))
+                                 (and (every #'cdr args) (lane-plan-v128 lane (lane-kind w2) w2 args))))))
+          (when (every #'identity pieces)
+            (let ((acc (first pieces)))
+              (loop for p in (rest pieces) for at from w by w while acc
+                    do (setq acc (funcall whole-plan-fn `(logior ,x (vmap ,w2 (lambda (q) (wrap ,w2 (ash q ,at))) ,y))
+                                          (list (cons x acc) (cons y p)))))
+              acc)))))))

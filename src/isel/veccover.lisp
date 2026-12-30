@@ -11,6 +11,11 @@
   (export '(isel-vec-prove isel-vec-splat-tiles isel-vec-special-tiles isel-vec-byte-lookup-tile
             isel-vec-widened-cover isel-vec-lane-cover))
 
+  (defun vec-lane-width (body w params)
+    (let* ((outer *uwidth-leaf*)
+           (*uwidth-leaf* (lambda (x) (if (member x params) w (and outer (funcall outer x))))))
+      (uwidth body)))
+
   (defvar *isel-vec-splat-cache* nil "((tiles . ((tile width) ...)) ...), <= 8 cached tile sets")
   (defvar *isel-vec-special-cache* nil "(((tiles prefer-p cost-fn cost-cpu) . plist) ...), <= 8 cached tile sets")
 
@@ -77,7 +82,9 @@
           :perm-gather-bytes #'perm-gather-bytes
           :perm-lane-hoist #'perm-lane-gather-hoist
           :perm-lane-bytes #'perm-lane-gather-bytes
-          :even-odd-plan #'vec-even-odd-plan
+          :even-odd-plan (lambda (w params body lane arg-plans &key require-written parts)
+                           (vec-split-plan w params body lane arg-plans :parts parts :require-written require-written
+                                           :whole-plan-fn #'vec-whole-plan :width-fn #'vec-lane-width))
           :shared-cost #'writes-shared-cost
           :mentions-p #'mentions-p
           :lane-normal #'lane-normal

@@ -365,7 +365,7 @@
     "-> cost and plan of BODY, a W-bit lane (W in 8, 16, 32) over PARAMS (with operand plans
      ARG-PLANS), computed in 2*W-bit lanes: each half, even/odd lanes, or wide (256-bit) lanes,
      returning the cheapest under shared-subplan pricing."
-    (let* ((w2 (* 2 w)) (wb (floor w 8))
+    (let* ((w2 (* 2 w)) (wb (floor w 8)) (parts 2)
            (raw-wtiles (funcall width-tiles-fn w2))
            (wtiles (if tile-filter (remove-if-not tile-filter raw-wtiles) raw-wtiles))
            (tile-cost (getf ops :tile-cost))
@@ -378,6 +378,14 @@
                       (nth-value 1 (funcall (getf ops :cover-lane-body)
                                             lane-body w2 params wtiles leaf-cost-fn alts-fn
                                             :leaf-width w :bind-target bind-target)))))
+      ;; a host with no form at 2*W bits (no 16-bit variable shift before AVX-512) may have one at 4*W
+      (when (and por (not lane) (<= (* 4 w) 32))
+        (setq w2 (* 4 w) parts 4)
+        (let ((wt (funcall width-tiles-fn w2)))
+          (setq wtiles (if tile-filter (remove-if-not tile-filter wt) wt)
+                lane (nth-value 1 (funcall (getf ops :cover-lane-body)
+                                           lane-body w2 params wtiles leaf-cost-fn alts-fn
+                                           :leaf-width w :bind-target bind-target)))))
       (labels ((moved (plan to from)
                  (let ((m (make-list 16)))
                    (dotimes (j (floor 8 wb))
@@ -393,10 +401,10 @@
                             (and hi (list :op (getf por :op) :v128 '(:v128 :v128) lo hi)))))
         (when lane
           (let ((eo (funcall (getf ops :even-odd-plan) w params body lane arg-plans
-                             :require-written require-written))
-                (wide (and wide-tiles (vec-wide-plan w lane arg-plans wtiles wide-tiles tile-cost)))
+                             :require-written require-written :parts parts))
+                (wide (and wide-tiles (= parts 2) (vec-wide-plan w lane arg-plans wtiles wide-tiles tile-cost)))
                 (best nil) (bc nil))
-            (dolist (plan (list (and (not (and eo (< w 32))) (halves)) eo wide)
+            (dolist (plan (list (and (= parts 2) (not (and eo (< w 32))) (halves)) eo wide)
                           (values bc best))
               (when plan
                 (let ((c (funcall (getf ops :shared-cost)
