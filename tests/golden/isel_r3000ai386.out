@@ -164,17 +164,15 @@ lhu value: proved
 lw address: proved
 lw value: proved
 r3000a -> i386 (i486), loads: 10 coverings, 10 proved, 0 refuted, 0 unknown, 0 unsupported
-r3000a -> i386: 69 of 115 instructions with a proved plan (94 variants), 0 of them partial; 2 with only plans that write nothing (2 variants); 44 refused
-  15 past the effort budget of 1000000 search steps: rtps rtpt mvmva dpcs dpct intpl dcpl ncs nct nccs ncct ncds ncdt cc cdp
-  9 no covering: the host's tiles cover none of its cases: div divu nclip avsz3 avsz4 sqr op gpf gpl
+r3000a -> i386: 93 of 115 instructions with a proved plan (118 variants), 0 of them partial; 2 with only plans that write nothing (2 variants); 20 refused
   4 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc0f bc0t
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): sw swl swr swc2
-  2 no case: two writes to register file slots that may alias: mtc2 ctc2
   2 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-LFV): lwl lwr
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lw lwc2
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ16): lh lhu
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ8): lb lbu
   2 trivial: not proved: refuted: mfhi mflo
+  2 no covering: the host's tiles cover none of its cases: div divu
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE16): sh
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE8): sb
 [exit 0]
