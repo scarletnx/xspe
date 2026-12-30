@@ -213,14 +213,14 @@
                 (and target `(,k ,(funcall bind (list target)))))))))
 
   (defun xlf-gpr-clause (name insn variants)
-    "the case clause of data instruction INSN in NAME-GPR-WRITE: the value
-     it writes to register R where the fields decide it, -1 a value read at
-     run time (or no variant), -2 no write of R"
+    "the case clause of data instruction INSN in NAME-GPR-WRITE: the value it writes to register R where the fields
+     decide it, -1 one read at run time, -2 no write of R (DTREE-REG-WRITES-FORM where no variant is for the fields)"
     (declare (ignore name))
     (let* ((raw-fields (insn-fields insn))
            (fields (xlf-fields insn))
            (widths (loop for f in raw-fields when (<= (third f) 6) collect (cons (first f) (third f))))
            (domains (loop for w in widths collect (cons (car w) (- (ash 1 (cdr w)) 1))))
+           (none (cons nil (dtree-reg-writes-form (guest-writes insn nil) (mapcar #'first fields) 'r)))
            (clauses nil))
       (dolist (v variants)
         (unless (some #'seed-guard-p (second v))
@@ -248,7 +248,7 @@
                                          ,value))))))))
               (push (cons preds value) clauses)))))
       (list (insn-index insn)
-            (dtree-bind-used fields (dtree-compile (nreverse clauses) domains widths nil nil)))))
+            (dtree-bind-used fields (dtree-compile (append (nreverse clauses) (list none)) domains widths nil nil)))))
 
   (defun xlf-gpr-flow-clause (insn array-words)
     "Case clause of data instruction INSN in NAME-GPR-FLOW (packed 64-bit flow descriptor), or nil."

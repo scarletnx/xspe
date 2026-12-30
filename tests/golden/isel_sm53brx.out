@@ -18,6 +18,10 @@ isetp-pred-insn-refused: ok=0 why=14 words>0=0
 isetp-dyn-preds-refused: ok=0 why=14 words>0=0
 xblk-diamond-after-ldc: ok=1 why=0 words>0=1
 xblk-diamond-between-clamp-ldc: ok=1 why=0 words>0=1
+float-between-clamp-and-jump: ok=0 why=9 words>0=0
+  targets 3
+float-writes-index-refused: ok=0 why=14 words>0=0
+  targets 0
 xblk-pred-diamond: ok=1 why=0 words>0=1
 xblk-taken-pred-bound: ok=1 why=0 words>0=1
 xblk-multi-pred-bounds: ok=1 why=0 words>0=1

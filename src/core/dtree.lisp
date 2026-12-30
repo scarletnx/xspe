@@ -747,6 +747,18 @@
                  (setq clobber t)))))
       (values body clobber)))
 
+  (defun dtree-reg-writes-form (w vars r-sym)
+    "Fold instruction write list W into a form: -1 where a register it writes is the one R-SYM names, else -2; or -1,
+     where W is not known, or a place in it is no register that VARS decide, no flag and no effect."
+    (let ((regs nil))
+      (dolist (p (if (consp w) w '(nil)))
+        (let* ((lhs (car p)) (dst (if (and (consp lhs) (eq (car lhs) :place)) (second lhs) lhs)))
+          (cond ((and (consp dst) (eq (car dst) :reg) (dtree-static-expr-p (second dst) vars))
+                 (pushnew `(= (wrap 32 ,(second dst)) ,r-sym) regs :test #'equal))
+                ((and (consp dst) (member (car dst) '(:flag :effect) :test #'eq)))
+                (t (return-from dtree-reg-writes-form -1)))))
+      (if regs `(if (or ,@(nreverse regs)) -1 -2) -2)))
+
   (defun dtree-static-values (steps roots leaf-fn &optional (pkg :isel))
     "-> (values vals binds): static values of ROOTS in DAG STEPS (each a form, -1 at run time,
      -2 no plan), collapsing identical static branches and sharing multi-use sub-choices in BINDS."

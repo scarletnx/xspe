@@ -189,7 +189,8 @@
     #:dtree-pbound-ra #:dtree-pbound-max #:dtree-pbound-pol #:dtree-gpred-ok #:dtree-gpred-idx #:dtree-gpred-neg
     #:dtree-flatten-and #:dtree-compile #:dtree-static-expr-p #:dtree-reg-flow-form
     #:dtree-bind-used #:dtree-group-clauses
-    #:dtree-pred-bound-form #:dtree-guard-pred-form #:dtree-guard-pred-slot #:dtree-pred-writes-form #:dtree-static-values
+    #:dtree-pred-bound-form #:dtree-guard-pred-form #:dtree-guard-pred-slot #:dtree-pred-writes-form
+    #:dtree-reg-writes-form #:dtree-static-values
     #:bit-field #:bits-f32 #:bits-f64 #:bswap #:carry-out #:clz #:copy-insn-info #:copy-isa-info
     #:cpu #:ctz #:decode-tree #:build-setting #:defhost #:defhost-32 #:defhost-64 #:defhost-abi #:define-host-word-bits #:host-lisp-type #:defos-call #:host-buf-addr
     #:host-peek8 #:host-peek16 #:host-peek32 #:host-peek64

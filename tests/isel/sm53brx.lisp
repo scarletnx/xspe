@@ -27,7 +27,8 @@
           isa.nvsass::imnmx-i isa.nvsass::lop-i isa.nvsass::shl-i isa.nvsass::isetp-i
           isa.nvsass::r2p-i isa.nvsass::csetp
           isa.nvsass::ldc isa.nvsass::ssy isa.nvsass::sync
-          isa.nvsass::bra isa.nvsass::brx))
+          isa.nvsass::bra isa.nvsass::brx
+          isa.nvsass::ffma-r isa.nvsass::i2f-r))
 
 (let ((x (make-sm53brx-xl)))
   (flet ((run-case (name items fill-cb)
@@ -384,6 +385,51 @@
                         (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
                         (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)))))
     (unless (= (sm53brx-nvals x) 3) (error "xblk-diamond-between-clamp-ldc: expected nvals=3, got ~D" (sm53brx-nvals x)))
+
+    ;; 20b. Float instructions that write other registers between the clamp, the table and the jump: resolved, whether or
+    ;; not the host has their mode
+    (flet ((table (labels)
+             (let ((base (cdr (assoc :base labels))))
+               (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                     (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                     (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)))))
+      (run-case "float-between-clamp-and-jump"
+                '(:base
+                  (imnmx-i :rd 0 :ra 0 :imm 2 :signed 0 :pred-s 7 :pred-s-not 0)
+                  (ffma-r :rd 3 :ra 4 :rb 5 :rc 6 :fmz 1)
+                  (i2f-r :rd 4 :rb 5)
+                  (shl-i :rd 12 :ra 0 :imm 2)
+                  (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                  (ffma-r :rd 3 :ra 4 :rb 5 :rc 6 :fmz 1)
+                  (brx :ra 12 :target (:to :base))
+                  :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                  :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                  :c2 (mov32i :rd 1 :imm32 30)
+                  :done (exit))
+                #'table))
+    (format t "  targets ~D~%" (sm53brx-nvals x))
+
+    ;; 20c. The same, but the last one writes the jump's own register: refused
+    (flet ((table (labels)
+             (let ((base (cdr (assoc :base labels))))
+               (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                     (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                     (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)))))
+      (run-case "float-writes-index-refused"
+                '(:base
+                  (imnmx-i :rd 0 :ra 0 :imm 2 :signed 0 :pred-s 7 :pred-s-not 0)
+                  (ffma-r :rd 3 :ra 4 :rb 5 :rc 6 :fmz 1)
+                  (i2f-r :rd 4 :rb 5)
+                  (shl-i :rd 12 :ra 0 :imm 2)
+                  (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                  (ffma-r :rd 12 :ra 4 :rb 5 :rc 6 :fmz 1)
+                  (brx :ra 12 :target (:to :base))
+                  :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                  :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                  :c2 (mov32i :rd 1 :imm32 30)
+                  :done (exit))
+                #'table))
+    (format t "  targets ~D~%" (sm53brx-nvals x))
 
     ;; 21. Cross-block ISETP predicate bound followed by diamond before SHL/LDC/BRX -> ok=1
     (run-case "xblk-pred-diamond"
