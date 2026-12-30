@@ -46,7 +46,8 @@
 (defconstant +cw-conversion+ 16)
 (defconstant +cw-overflow+ 32)
 (defconstant +cw-return-type+ 64)
-(defconstant +cw-default+ (logior +cw-return-type+ +cw-overflow+))
+(defconstant +cw-local-alignment+ 256)
+(defconstant +cw-default+ (logior +cw-return-type+ +cw-overflow+ +cw-local-alignment+))
 
 (defstore cw *cw* (on) (err) (noerr) (werror) (inhibit))
 (defaccess cw *cw*)
@@ -91,6 +92,14 @@
   ;; the warnings' marks: read, set (parse.c's struct warn_ctx)
   (wread +syms-cap+ (unsigned-byte 8)) (wset +syms-cap+ (unsigned-byte 8)))
 (defaccess sy *sy*)
+
+(defun sym-align (s)
+  "the alignment of symbol S: its type's alignment, or its _Alignas / aligned attribute when larger"
+  (declare (type (unsigned-byte 32) s))
+  (let ((a (ct align (ct-unqual (sy ty s)))) (sa (sy align s)))
+    (declare (type (unsigned-byte 32) a sa))
+    (when (= a 0) (setq a 1))
+    (if (> sa a) sa a)))
 
 (defstore un *un*
   ;; each unit: its tokens (pp.lisp's state that reads them: FBASE, TBASE, SYNFILE, SYN-BASE, and NTOK), its

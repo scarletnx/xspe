@@ -4,6 +4,18 @@
  * must not warn */
 #include <stdint.h>
 
+#ifdef CASE_ALIGN
+int local_align(void)
+{
+	_Alignas(8) int small[2];
+	_Alignas(16) int exact[4];
+	_Alignas(32) int wide[8];
+	int line[16] __attribute__((aligned(64)));
+	static _Alignas(64) int shared;
+	return sizeof(small) + sizeof(exact) + sizeof(wide) + sizeof(line) + shared;
+}
+#endif
+
 #ifdef CASE_CLEAN
 extern int ext_var;
 int pub_var = 1;

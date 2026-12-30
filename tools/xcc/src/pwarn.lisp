@@ -389,7 +389,15 @@
       (declare (type (unsigned-byte 32) k))
       (cond
         ((= k +ca-block+) (dotimes (j (ca b n)) (warn-stmt (ca lst (+ (ca a n) j)))))
-        ((= k +ca-decl+) (when (/= (ca a n) 0) (warn-expr (ca a n) 0)))
+        ((= k +ca-decl+)
+         ;; Check the declaration once, before inlining and the two lowering passes.
+         (let ((s (ca iv n)) (limit #.(abi 'xcc :align)))
+           (declare (type (unsigned-byte 32) s limit))
+           (when (and (= (sy kind s) +cs-local+) (> (sym-align s) limit))
+             (warn-at (ca t0 n) +cw-local-alignment+ "local-alignment"
+                      "local object '" (:name (sy name s)) "' requests " (:udec (sym-align s))
+                      "-byte alignment (stack guarantees " (:udec limit) " bytes)")))
+         (when (/= (ca a n) 0) (warn-expr (ca a n) 0)))
         ((= k +ca-expr+) (warn-expr (ca a n) 1))
         ((= k +ca-if+) (warn-expr (ca a n) 0) (warn-stmt (ca b n)) (warn-stmt (ca c n)))
         ((= k +ca-while+) (warn-expr (ca a n) 0) (warn-stmt (ca b n)))

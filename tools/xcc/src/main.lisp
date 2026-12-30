@@ -394,6 +394,7 @@
   (defparameter *warn-names*
     '(("all" 109) ("extra" 2) ("unused" 15) ("unused-variable" 1) ("unused-parameter" 2) ("unused-function" 4)
       ("unused-but-set-variable" 8) ("conversion" 16) ("overflow" 32) ("return-type" 64)
+      ("local-alignment" 256)
       ("missing-declarations" 128) ("shadow" 128) ("attributes" 128) ("invalid-offsetof" 128)
       ("missing-field-initializers" 128) ("shadow-uncaptured-local" 128) ("implicit-fallthrough" 128)
       ("type-limits" 128) ("braced-scalar-init" 128) ("unused-private-field" 128)

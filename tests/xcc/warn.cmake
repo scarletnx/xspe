@@ -40,6 +40,20 @@ function(expect_no_sub label text forbid)
     endif()
 endfunction()
 
+# Each over-aligned automatic object warns once. Smaller, exact and static objects stay quiet.
+check_run(align 0 -DCASE_ALIGN -c ${t}/warn.c)
+expect_sub(align "${err}" "local object 'wide' requests 32-byte alignment (stack guarantees 16 bytes) [-Wlocal-alignment]")
+expect_sub(align "${err}" "local object 'line' requests 64-byte alignment (stack guarantees 16 bytes) [-Wlocal-alignment]")
+string(REGEX MATCHALL "warning:" warnings "${err}")
+list(LENGTH warnings count)
+if(NOT rc EQUAL 0 OR NOT count EQUAL 2)
+    string(APPEND bad "align: expected success and exactly two warnings, got ${rc}:\n${err}\n")
+endif()
+check_run(align_off 0 -DCASE_ALIGN -Wno-local-alignment -c ${t}/warn.c)
+if(NOT rc EQUAL 0 OR err)
+    string(APPEND bad "align_off: expected success without warnings, got ${rc}:\n${err}\n")
+endif()
+
 # 1. Clean code: zero warnings even under -Wall -Wextra -Wconversion -Werror
 check_run(clean 0 -DCASE_CLEAN -Wall -Wextra -Wconversion -Werror -c ${t}/warn.c)
 if(err)

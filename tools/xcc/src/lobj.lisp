@@ -29,14 +29,6 @@
 
 ;;; ---- the data -------------------------------------------------------------------------------------------
 
-(defun sym-align (s)
-  "the alignment of symbol S: its type's alignment, or its _Alignas / aligned attribute when larger"
-  (declare (type (unsigned-byte 32) s))
-  (let ((a (ct align (ct-unqual (sy ty s)))) (sa (sy align s)))
-    (declare (type (unsigned-byte 32) a sa))
-    (when (= a 0) (setq a 1))
-    (if (> sa a) sa a)))
-
 (defun flex-extra (s)
   "the bytes past sizeof that the initialiser of the object S gives its flexible array member (GNU): the elements
    of the member's braces or string. A list whose other elements may reach the member is refused"

@@ -1039,13 +1039,16 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
   headers; `-MQ` quotes Make-special characters (`$`, space, `#`) in the
   target name; `-MP` emits phony `HEADER:` rules for each dependency other
   than the main source file.
-- Warnings from the tree and type checker (`parse.c`), named as gcc names
-  them: `-Wunused-variable`, `-Wunused-parameter`, `-Wunused-function`,
+- Warnings from the tree and type checker (`src/pwarn.lisp`) include
+  `-Wunused-variable`, `-Wunused-parameter`, `-Wunused-function`,
   `-Wunused-but-set-variable`, `-Wconversion`, `-Woverflow` and
-  `-Wreturn-type` (default: `-Wreturn-type` and `-Woverflow`; `-Wall` adds
+  `-Wreturn-type`. By default `-Wreturn-type`, `-Woverflow` and xcc's
+  `-Wlocal-alignment` are on. The alignment warning names each automatic
+  object that requests more than the CBC stack guarantees (16 bytes). Static and
+  thread-local objects keep their own alignment. `-Wall` adds
   `-Wunused-variable`, `-Wunused-function` and `-Wunused-but-set-variable`;
   `-Wextra` adds `-Wunused-parameter`; `-Wunused` enables all four unused
-  checks). `-Wno-NAME` turns a warning off (unknown `-Wno-NAME` is accepted
+  checks. `-Wno-NAME` turns a warning off (unknown `-Wno-NAME` is accepted
   as a no-op), `-w` suppresses all warnings, `-Werror` / `-Werror=NAME`
   promote warnings to errors, and `-Wno-error` / `-Wno-error=NAME` keep them
   as warnings (`xcc_warn`).
