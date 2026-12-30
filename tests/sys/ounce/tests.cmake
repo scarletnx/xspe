@@ -105,13 +105,13 @@ xspe_eval_test(ounce_sm86dx12_trace ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev
     ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV} ${XSPE_DX12} ${XSPE_DXIL}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
     ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_ISEL_GRVXL} ${PROJECT_SOURCE_DIR}/src/isel/guest-sm86.lisp ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV}
-    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp
+    ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpupresent.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudx12-sm53.lisp ${CMAKE_CURRENT_LIST_DIR}/sm86dx12.lisp)
 xspe_ctil_opts(TESTS ounce_sm86dx12_trace OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(ounce_sm86dx12_trace PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_eval_test(ounce_sm86_comp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/nvgpu/hlebuild.lisp ${XSPE_LIB}
     ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
-    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${CMAKE_CURRENT_LIST_DIR}/sm86_comp.lisp)
+    ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${CMAKE_CURRENT_LIST_DIR}/sm86_comp.lisp)
 # In a build of the Switch 2 (XSPE_MACHINE=ounce): the emulator binary loads
 # the NRO and the Switch 2 ExeFS, which run on the kernel to their
 # ExitProcess (without the kernel, the A64 interpreter runs them to that

@@ -219,7 +219,7 @@ function(xspe_host_tiles out host)
     endif()
     set(tiles ${XSPE_GEN_DIR}/${h}tiles.lisp)
     set(tiles_rsp ${XSPE_GEN_DIR}/${h}tiles.rsp)
-    set(in ${XSPE_CORE} ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_${H}})
+    set(in ${XSPE_CORE_PLAN} ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_${H}})
     xspe_write_rsp(${tiles_rsp} ${in})
     add_custom_command(OUTPUT ${tiles}
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} -DINPUT_RSP=${tiles_rsp}
@@ -263,7 +263,7 @@ function(xspe_pair_plans out pair tiles)
     if(G STREQUAL "SH" AND DEFINED XSPE_SH_FLAT)
         set(_g_files ${XSPE_SH_FLAT})
     endif()
-    set(in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_MACHINE_START} ${needs} ${_g_files} ${XSPE_${HI}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_${H}} ${tiles}
+    set(in ${XSPE_CORE_PLAN} ${XSPE_BUILD_LISP} ${XSPE_MACHINE_START} ${needs} ${_g_files} ${XSPE_${HI}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_${H}} ${tiles}
         ${XSPE_ISEL_${P}})
     # the parts run at once: the workers shared among them
     math(EXPR workers "(${XSPE_CTIL_WORKERS} + ${parts} - 1) / ${parts}")

@@ -215,7 +215,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     # and the Voodoo2 combiner table) run inside a single bulk ctil invocation sharing startup, loaded base
     # files, workers, and GPU state (cmake/isplans.cmake -DBULK=..., cmake/pairplans.cmake).
     include(${PROJECT_SOURCE_DIR}/cmake/pairplans.cmake)
-    set(kit_bulk_base ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_MACHINE_START})
+    set(kit_bulk_base ${XSPE_CORE_PLAN} ${XSPE_BUILD_LISP} ${XSPE_MACHINE_START})
     set(kit_bulk_manifest_exact "")
     set(kit_bulk_manifest_unsafe "")
     set(kit_bulk_outs)
@@ -238,7 +238,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(kit_grvplans ${XSPE_GEN_DIR}/grvi915pl.lisp)
         xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_grvplans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvi915.lisp"
-            LOAD ${XSPE_I915} ${XSPE_ISEL_CORE} ${XSPE_ISEL_I915} ${XSPE_ISEL_GRV}
+            LOAD ${XSPE_CORE_EXT} ${XSPE_I915} ${XSPE_ISEL_CORE} ${XSPE_ISEL_I915} ${XSPE_ISEL_GRV}
                  ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp at)
         if(at LESS 0)
@@ -252,7 +252,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(kit_grvx64plans ${XSPE_GEN_DIR}/grvx64pl.lisp)
         xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_grvx64plans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvx64.lisp"
-            LOAD ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_GRV}
+            LOAD ${XSPE_CORE_EXT} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_GRV}
                  ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp
                  ${PROJECT_SOURCE_DIR}/src/isel/x86lanes.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvx64.lisp at)
@@ -268,7 +268,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvadrenoplans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp"
             RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
-            LOAD ${XSPE_ADRENO} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+            LOAD ${XSPE_CORE_EXT} ${XSPE_ADRENO} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
                  ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp
                  ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp at)
@@ -284,7 +284,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvrsxplans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvrsx.lisp"
             RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
-            LOAD ${XSPE_RSX} ${XSPE_ISEL_CORE}
+            LOAD ${XSPE_CORE_EXT} ${XSPE_RSX} ${XSPE_ISEL_CORE}
                  ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
                  ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
                  ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
@@ -303,7 +303,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvrdnaplans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp"
             RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
-            LOAD ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${kit_rdna_files} ${XSPE_ISEL_CORE}
+            LOAD ${XSPE_CORE_EXT} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${kit_rdna_files} ${XSPE_ISEL_CORE}
                  ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
                  ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp at)
@@ -332,7 +332,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             set(kit_pixel_nodes ${XSPE_GEN_DIR}/${isa}-${rules}-nodes.lisp)
             xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_pixel_nodes}"
                 FORM "(dump-pixel-nodes 'core::${isa}-${rules}-nodes 'isa.${isa}::${rules})"
-                LOAD ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH})
+                LOAD ${XSPE_CORE_EXT} ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH})
             list(APPEND kit_pixels ${kit_pixel_nodes})
         endforeach()
         list(APPEND kit_lisp ${kit_pixels})
@@ -356,7 +356,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(kit_loops ${XSPE_GEN_DIR}/${name}.lisp)
         xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_loops}"
             FORM "(dump-pixel-loops 'isa.${isa}::${name})"
-            LOAD ${kit_loop_deps} ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
+            LOAD ${XSPE_CORE_EXT} ${kit_loop_deps} ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
                  ${PROJECT_SOURCE_DIR}/cmake/pixelloops.lisp ${PROJECT_SOURCE_DIR}/${file})
         list(APPEND kit_lisp ${kit_loops})
     endforeach()
@@ -366,7 +366,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(kit_grvdxilplans ${XSPE_GEN_DIR}/grvdxilpl.lisp)
         xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_grvdxilplans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvdxil.lisp"
-            LOAD ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_GRV}
+            LOAD ${XSPE_CORE_EXT} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_GRV}
                  ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp)
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvdxilplans})
@@ -411,7 +411,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(kit_keys ${XSPE_GEN_DIR}/vdgfxkeys.lisp)
         xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_keys}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/vdgfxkeys.lisp"
-            LOAD ${XSPE_RTCACHE} ${XSPE_VOODOO} ${PROJECT_SOURCE_DIR}/src/present/vdgfx.lisp)
+            LOAD ${XSPE_CORE_EXT} ${XSPE_RTCACHE} ${XSPE_VOODOO} ${PROJECT_SOURCE_DIR}/src/present/vdgfx.lisp)
         list(INSERT kit_lisp ${at} ${kit_keys})
     endif()
     # Emit the single bulk ctil invocation producing every kit plan file (tiles, pairs, grv*, vdgfxkeys)

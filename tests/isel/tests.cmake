@@ -1595,7 +1595,7 @@ xspe_eval_test(isel_struct ${struct_lisp} ${CMAKE_CURRENT_LIST_DIR}/structc.lisp
 xspe_lower_test(struct ${struct_lisp} ${CMAKE_CURRENT_LIST_DIR}/structc.lisp)
 # SM53's integer instructions on SPIR-V's scalar tiles (src/isel/spv.lisp, :spv-scalar) through the generic
 # front: no pair code (step 9); each plan checked on samples and proved, the others counted by reason
-set(sm53spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV})
+set(sm53spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_SPV})
 set(grvspv_xl_lisp ${grvspv_grv_unsafe} ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_unsafe} ${XSPE_ISEL_GRVXL})
 xspe_eval_test(isel_sm53brx ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53brx.lisp)
 xspe_eval_test(isel_sm53ldg ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53ldg.lisp)
@@ -1660,7 +1660,7 @@ xspe_ctil_opts(TESTS isel_ppcrdna OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_ppcrdna PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # SM53's integer, float and constant-buffer instructions on the DXIL host's scalar/float tiles
 # (src/isel/dxil.lisp: :dxil-gpu, :dxil-float, :dxil-float-any) through host-gpu and the generic front.
-set(sm53dxil_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL})
+set(sm53dxil_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_DXIL})
 set(grvdxil_xl_lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact} ${XSPE_ISEL_GRVXL})
 xspe_eval_test(isel_sm53dxil ${sm53dxil_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53dxil.lisp)
 xspe_ctil_opts(TESTS isel_sm53dxil OPTS --workers ${XSPE_CTIL_WORKERS})
@@ -2216,7 +2216,7 @@ xspe_eval_test(isel_hostgpu ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NV
 # a bindless handle traced back through SM53 programs by the tracker made from the description
 # (src/isel/handles.lisp, as src/sys/nx/gpuvk-sm53.lisp makes it)
 xspe_eval_test(isel_handles ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_ISEL_CORE}
-    ${PROJECT_SOURCE_DIR}/src/isel/struct.lisp ${CMAKE_CURRENT_LIST_DIR}/handles.lisp)
+    ${XSPE_ISEL_HANDLES} ${PROJECT_SOURCE_DIR}/src/isel/struct.lisp ${CMAKE_CURRENT_LIST_DIR}/handles.lisp)
 # Multi-file guest-register placement solver (Gaps 9 & 10) and per-instruction register classes with
 # zero-cost renaming (Gap 13) across CDC 6600, PowerPC/Cell PPU, A64 and x86-64 (src/isel/regclass.lisp)
 xspe_eval_test(isel_regclass ${XSPE_CORE} ${isel_c60_6600} ${isel_ppc_cell} ${XSPE_A64_EL0}

@@ -268,6 +268,42 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/layers.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/kmd.lisp)
 set(XSPE_CORE ${XSPE_LISP})
+# Core files not read by CPU host-tile or guest->host pair plan searches (graphics state, shading, textures, audio,
+# KMD, page tables, picture layers, loop/cost optimisers and runtime concurrency planners). Kits, GPU/grv searches
+# and core tests load XSPE_CORE (which includes them in load order); CPU plan searches load XSPE_CORE_PLAN so edits
+# to these files do not invalidate CPU plan search caches (#3969 item 4).
+set(XSPE_CORE_EXT
+    ${CMAKE_CURRENT_LIST_DIR}/core/crypto/crcplan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/crypto/gcmplan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/crypto/plan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/native.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/pixelreach.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/branch.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/pmove.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/sigmatch.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/gfx/gfx.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/callplan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/audio/audio.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/audio/adpcm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/audio/audmix.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/texfmt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/shade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/cost/gpuderive.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/adamw.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/muon.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/symreg.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/idiom.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/loopres.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/concplan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/streamplan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/gfx/gpustate.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/gfx/streamexec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/wait.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/pt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/layers.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/kmd.lisp)
+set(XSPE_CORE_PLAN ${XSPE_CORE})
+list(REMOVE_ITEM XSPE_CORE_PLAN ${XSPE_CORE_EXT})
 # kernels of one text for every host (core/step.lisp), and the steps they are written in; the kernels are XSPE_LIB's. What
 # the build found of its host (cmake/hosthw.cmake, XSPE_STEP_PLANS) comes behind them. No plan search reads them
 set(XSPE_STEPS ${CMAKE_CURRENT_LIST_DIR}/core/step.lisp ${CMAKE_CURRENT_LIST_DIR}/core/span.lisp
