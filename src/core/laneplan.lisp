@@ -131,6 +131,11 @@
                                      (*v128-plan-memo* (make-hash-table :test 'eq)))
                                  (and (every #'cdr args) (lane-plan-v128 lane (lane-kind w2) w2 args))))))
           (when (every #'identity pieces)
+            ;; a lane plan may leave its piece's bits past W set (a signed saturation's sign): cleared below the top
+            ;; one, whose own are shifted out. The bytes' two halves stand as they were proved
+            (unless (and (= w 8) (= parts 2))
+              (setq pieces (loop for (p . more) on pieces
+                                 collect (if more (funcall whole-plan-fn `(logand ,x (vsplat ,w2 ,mask)) (list (cons x p))) p))))
             (let ((acc (first pieces)))
               (loop for p in (rest pieces) for at from w by w while acc
                     do (setq acc (funcall whole-plan-fn `(logior ,x (vmap ,w2 (lambda (q) (wrap ,w2 (ash q ,at))) ,y))
