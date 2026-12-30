@@ -804,6 +804,18 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         "${PROJECT_SOURCE_DIR}/src/rec/emitidiom.lisp")
     xspe_lower_run(rec_a32_idiom rec_a32_idiom NO_ECL ${rec_a32_idiom_lisp}
         ${CMAKE_CURRENT_LIST_DIR}/a32idiom.lisp)
+    xspe_isa_with_models(rec_a32_v6_isa a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 arm11 ${XSPE_A32_FLAT})
+    set(rec_a32_v6_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/spu/hlebuild.lisp ${rec_a32_v6_isa} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${XSPE_ISEL_A32X86} ${CMAKE_CURRENT_LIST_DIR}/a32_v6_dsp_vfp_plans.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp)
+    foreach(f package regmap)
+        list(APPEND rec_a32_v6_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_a32_v6_lisp "${rec_auto_gen}" a32 x86)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge genx86 block lcode guest place a32)
+        list(APPEND rec_a32_v6_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_lower_run(rec_a32_v6_dsp_vfp rec_a32_v6_dsp_vfp NO_ECL ${rec_a32_v6_lisp}
+        ${CMAKE_CURRENT_LIST_DIR}/a32_v6_dsp_vfp.lisp)
 endif()
 # Where the SPU's blocks end on IA-32 (src/rec/spu.lisp, the PS3 on MS-DOS), in any build: a stop
 # and a halt end theirs, as on x86-64
