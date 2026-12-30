@@ -147,17 +147,17 @@
         (let* ((*fexact-inline-room* 4096) (r (catch 'fexact-inline (list (fexact-inline-1 x)))))
           (if (consp r) (values (car r) t) (values nil nil)))))
 
+  (defun fexact-bind (op bindings)
+    (let ((outer *fexact-bindings*) (bs *fexact-bindings*))
+      (dolist (b bindings bs) (when (consp b) (push (list* (first b) (second b) (if (eq op 'let) outer bs)) bs)))))
+
   (defun fexact-inline-1 (x)
     (cond ((fexact-name-p x) (with-fexact-form (x) (fexact-inline-1 x)))
           ((atom x) x)
           ((member (car x) '(quote lambda)) x)
           ((and (member (car x) '(let let*)) (listp (second x)) (= (length x) 3))
            (when (< (decf *fexact-inline-room*) 0) (throw 'fexact-inline nil))
-           (let ((outer *fexact-bindings*) (bs *fexact-bindings*))
-             (dolist (b (second x))
-               (when (consp b)
-                 (push (list* (first b) (second b) (if (eq (car x) 'let) outer bs)) bs)))
-             (let ((*fexact-bindings* bs)) (fexact-inline-1 (third x)))))
+           (let ((*fexact-bindings* (fexact-bind (car x) (second x)))) (fexact-inline-1 (third x))))
           (t (when (< (decf *fexact-inline-room*) 0) (throw 'fexact-inline nil))
              (mapcar #'fexact-inline-1 x))))
 
@@ -239,24 +239,11 @@
           ;; the sign cleared or flipped, however spelled: the same magnitude
           (sign (double-facts operand))
           ((and (consp x) (eq (car x) 'ash) (eql (third x) 63)) (values 52 nil nil))
-          ;; an exact product (FEXACT-PRODUCT): significands of 53-za and 53-zb
-          ;; bits make one of at most 106-za-zb, so za+zb-53 trailing zeros; the
-          ;; biased exponent is ea+eb-1023, or one more when the product carries
-          ((and (consp x) (eq (car x) 'fmul) (eq (second x) :f64) (fexact-product (fourth x) (fifth x)))
-           (multiple-value-bind (za la ha) (double-facts (fourth x))
-             (multiple-value-bind (zb lb hb) (double-facts (fifth x))
-               (values (max 0 (- (+ za zb) 53)) (and la lb (+ la lb -1023)) (and ha hb (+ ha hb -1022))))))
-          ;; a rounded product: below 2^(ea+eb-2044), so a biased exponent of at
-          ;; most ea+eb-1022, one more when it rounds up to that power of two
-          ((and (consp x) (eq (car x) 'fmul) (eq (second x) :f64) (= (length x) 5))
-           (multiple-value-bind (za la ha) (double-facts (fourth x))
-             (declare (ignore za))
-             (multiple-value-bind (zb lb hb) (double-facts (fifth x))
-               (declare (ignore zb))
-               (cond ((or (and (null ha) (null la)) (and (null hb) (null lb)))
-                      (and (double-facts (fourth x)) (double-facts (fifth x)) (values 52 nil nil)))
-                     ((and ha hb) (values 0 (and la lb (max 0 (+ la lb -1023))) (+ ha hb -1021)))
-                     (t nil)))))
+          ;; binary64 arithmetic exponent bounds (core's F64-OP-FACTS)
+          ((and (consp x) (member (car x) '(fmul fadd fsub fdiv)) (eq (second x) :f64) (= (length x) 5))
+           (core::f64-op-facts (car x) (fourth x) (fifth x) #'double-facts
+                               (and (eq (car x) 'fmul) (fexact-product (fourth x) (fifth x)))
+                               (and (eq (car x) 'fdiv) (fexact-nonzero-p (fifth x)))))
           ;; an integer converted: exact below 2^53, a biased exponent from 1023 for a
           ;; magnitude of 1 to 1022 + its width
           ((and (consp x) (eq (car x) 'int-to-f) (eq (second x) :f64) (= (length x) 4))
@@ -264,26 +251,13 @@
                   (w (cond ((and (consp v) (eq (car v) 'sext) (integerp (second v))) (second v))
                            (t (fexact-int-width v)))))
              (and w (<= w 53) (values 0 1023 (+ 1022 w)))))
-          ;; a sum or a difference: below twice the larger magnitude, so at
-          ;; most one exponent more (the largest such sum is representable,
-          ;; no rounding passes it); it may cancel to anything smaller
-          ((and (consp x) (member (car x) '(fadd fsub)) (eq (second x) :f64) (= (length x) 5))
-           (multiple-value-bind (za la ha) (double-facts (fourth x))
-             (declare (ignore la))
-             (multiple-value-bind (zb lb hb) (double-facts (fifth x))
-               (declare (ignore lb))
-               (and za zb (if (or ha hb) (values 0 0 (1+ (max (or ha 0) (or hb 0)))) (values 52 nil nil))))))
           ;; a fused multiply-add of an exact product: that product's sum
           ((and (consp x) (eq (car x) 'ffma) (eq (second x) :f64) (= (length x) 6)
                 (fexact-product (fourth x) (fifth x)))
            (double-facts `(fadd :f64 ,(third x) (fmul :f64 :rne ,(fourth x) ,(fifth x)) ,(sixth x))))
           ;; the root of a value not negative: about half its unbiased exponent
           ((and (consp x) (eq (car x) 'fsqrt) (eq (second x) :f64) (= (length x) 4))
-           (multiple-value-bind (z lo hi) (double-facts (fourth x))
-             (declare (ignore z))
-             (cond ((and (null lo) (null hi) (double-facts (fourth x))) (values 52 nil nil))
-                   ((and lo hi) (values 0 (max 0 (+ 1022 (floor (- lo 1023) 2))) (+ 1024 (ceiling (- hi 1023) 2))))
-                   (t nil))))
+           (core::f64-op-facts 'fsqrt (fourth x) nil #'double-facts nil nil))
           (t nil)))
 
   (defparameter *f64-min-normal-exp* 1 "the lowest biased exponent of a normal binary64")
@@ -404,6 +378,11 @@
             ((and (consp x) (eq (car x) 'if) (= (length x) 4))
              (and (fnonneg-finite-p (third x)) (fnonneg-finite-p (fourth x))))
             ((eq sign :abs) (fexact-finite-p operand))
+            ((and (consp x) (eq (car x) 'fmul) (eq (second x) :f64) (= (length x) 5) (equal (fourth x) (fifth x)))
+             (fexact-finite-p x))
+            ((and (consp x) (eq (car x) 'fdiv) (eq (second x) :f64) (= (length x) 5)
+                  (fnonneg-finite-p (fourth x)) (fnonneg-finite-p (fifth x)) (fexact-nonzero-p (fifth x)))
+             (fexact-finite-p x))
             (t nil))))
 
   (defun fnonnan-p (x)
@@ -688,6 +667,11 @@
               (>= (third expr) *f64-single-low-bits*) (<= (+ (third expr) (fourth expr)) 64)
               (let ((q (fexact-rne-quotient (second expr))))
                 (and q (list 'bit-field q (third expr) (fourth expr))))))
+        (bit-at
+         (and (= (length expr) 3) (integerp (third expr))
+              (>= (third expr) *f64-single-low-bits*) (< (third expr) 64)
+              (let ((q (fexact-rne-quotient (second expr))))
+                (and q (list 'bit-at q (third expr))))))
         ((fsign fzero-p)
          (and (eq (second expr) :f64) (= (length expr) 3)
               (let ((q (fexact-rne-quotient (third expr))))
@@ -701,6 +685,19 @@
                       (let ((qb (and (fexact-single-p a) (fexact-rne-quotient b))))
                         (and qb (list (car expr) :f64 a qb))))))))
         (t nil))))
+
+  (defun fexact-raw-rtz-fdiv-p (expr)
+    "does EXPR hold an (fdiv :f64 :rtz ...) outside FEXACT-SINGLE-READ?"
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((walk (e)
+                 (cond ((fexact-name-p e) (with-fexact-form (e) (walk e)))
+                       ((or (atom e) (eq (car e) 'quote) (gethash e seen)) nil)
+                       ((progn (setf (gethash e seen) t) (fexact-single-read e)) nil)
+                       ((and (eq (car e) 'fdiv) (eq (second e) :f64) (eq (third e) :rtz)) t)
+                       ((and (member (car e) '(let let*)) (listp (second e)) (cddr e))
+                        (let ((*fexact-bindings* (fexact-bind (car e) (second e)))) (some #'walk (cddr e))))
+                       (t (or (walk (car e)) (walk (cdr e)))))))
+        (walk expr))))
 
   (defun fexact-single-read-test (test)
     "TEST with each reader of single precision in it read off the quotient

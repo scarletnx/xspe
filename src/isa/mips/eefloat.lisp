@@ -303,15 +303,26 @@
 ;;; on singles: the VU1's EFU (src/isa/vu/micro.lisp). A quotient by zero is +-MAX, a root is of the magnitude
 ;;; and +0 for a zero, as EE-FDIV-FORM and EE-FSQRT-FORM give them.
 (defmacro ee-fdiv-value-form (a0 b0)
-  (let ((a (gensym "A")) (b (gensym "B")))
-    `(let ((,a ,a0) (,b ,b0))
-       (if (ef-zero-p ,b)
-           (logior (ash (logxor (ef-sign ,a) (ef-sign ,b)) 31) +ee-max+)
-           (ee-pack-value-form (fdiv :f64 :rtz (ee-f64-form ,a) (ee-f64-nonzero-form ,b)) nil)))))
+  (let ((a (gensym "A")) (b (gensym "B")) (sign (gensym "SIGN")))
+    `(let* ((,a ,a0) (,b ,b0) (,sign (ash (logxor (ef-sign ,a) (ef-sign ,b)) 31)))
+       (cond ((ef-zero-p ,b) (logior ,sign +ee-max+))
+             ((ef-zero-p ,a) ,sign)
+             (t (ee-pack-value-form (fdiv :f64 :rtz (ee-f64-nonzero-form ,a) (ee-f64-nonzero-form ,b)) nil))))))
 (defmacro ee-fsqrt-value-form (b0)
   (let ((b (gensym "B")))
     `(let ((,b ,b0))
        (if (ef-zero-p ,b) 0 (ee-pack-value-form (fsqrt :f64 :rtz (fabs :f64 (ee-f64-nonzero-form ,b))) nil)))))
+(defmacro ee-frsqrt-value-form (a0 b0)
+  (let ((a (gensym "A")) (b (gensym "B")) (x (gensym "X")))
+    `(let ((,a ,a0) (,b ,b0))
+       (cond ((ef-zero-p ,b) (logior (ash (ef-sign ,b) 31) +ee-max+))
+             ((ef-zero-p ,a) (ash (ef-sign ,a) 31))
+             (t (let ((,x (ee-f64-nonzero-form ,a)))
+                  (ee-pack-value-form
+                   (fcopysign :f64 (fsqrt :f64 :rtz (fdiv :f64 :rtz (fmul :f64 :rtz ,x ,x)
+                                                          (fabs :f64 (ee-f64-nonzero-form ,b))))
+                              ,x)
+                   nil)))))))
 
 (defun-ee ee-fdiv a b)
 

@@ -954,7 +954,7 @@
      quotient with no LET's variable, so it is blasted where the reader
      stands), the case noted in *PROVE-EXACT*; nil for anything else, and in
      a counterexample's run, which takes the guest as its description writes it"
-    (unless *prove-run*
+    (unless (or *prove-run* *prove-no-single-read*)
       (let ((read (fexact-single-read x)))
         (when read (pushnew *fexact-single-read-case* *prove-exact* :test #'string=))
         read)))
@@ -1626,6 +1626,8 @@
   (defvar *prove-no-twosum* nil
     "t: host computes directed :f64 fadd directly, so do not expand guest :f64 fadd via TwoSum; :every: nor any other
      of the guest's truncated :f64 operations by what is exact of it, where the host computes them in :f32")
+  (defvar *prove-no-single-read* nil
+    "t: host computes raw (fdiv :f64 :rtz ...) or truncated :f32 directly, so keep single-precision readers on :rtz")
   (defvar *prove-magic-int-to-f* nil
     "t: either side uses the #x4330000000000000 magic-number int-to-f spelling")
   (defvar *prove-magic-truncate* nil
@@ -2557,6 +2559,7 @@
                      ;; does them on singles (FP-BV-FORMAT-AXIOMS joins the two)
                      (*prove-no-twosum* (cond ((fp-truncated-single-p (list b assume)) :every)
                                               ((fp-directed-fadd64-p b) (not (and (consp a) (eq (car a) 'ffma))))))
+                     (*prove-no-single-read* (or (fp-truncated-single-p (list b assume)) (fexact-raw-rtz-fdiv-p b)))
                      (*prove-magic-int-to-f* (or (fp-tree-has-const-p a #x4330000000000000)
                                                  (fp-tree-has-const-p b #x4330000000000000)))
                      (*prove-magic-truncate* (or (fp-tree-has-const-p a #x4338000000000000)

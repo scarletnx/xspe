@@ -389,6 +389,7 @@
 (defidentity b2i-of-or-choice (a b) (b2i (if a t b)) (logior (b2i a) (b2i b)) :cover t)
 (defidentity b2i-of-and (a b) (b2i (and a b)) (logand (b2i a) (b2i b)) :cover t)
 (defidentity b2i-of-or (a b) (b2i (or a b)) (logior (b2i a) (b2i b)) :cover t)
+(defidentity b2i-of-logbitp (k x) (b2i (logbitp k x)) (bit-at x k) :when (and (integerp k) (>= k 0)) :cover t)
 
 ;;; ---- NOT pushed down to the tests (normal forms) ----
 
