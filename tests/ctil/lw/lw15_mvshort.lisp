@@ -1,0 +1,40 @@
+;;;; lw15_mvshort.lisp - branches that give different numbers of values: the missing ones are zero, the others kept
+(in-package :core)
+
+(defvar *n15* 3)
+
+(defun v3 (x) (declare (type s64 x)) (values x (+ x 1) (+ x 2)))
+(defun by-if (p) (declare (type s64 p)) (if (= p 1) (v3 10) 7))
+(defun by-else (p) (declare (type s64 p)) (if (= p 1) 7 (values 1 2 3)))
+(defun by-two (p) (declare (type s64 p)) (if (= p 1) (values 1 2 3) (values 8 9)))
+(defun by-cond (p) (declare (type s64 p)) (cond ((= p 1) (values 1 2 3)) ((= p 2) (values 4 5)) (t (+ (v3 5) 1))))
+(defun by-case (p) (declare (type s64 p)) (case p (1 (values 1 2 3)) ((2 3) (values 4 5)) (t 7)))
+(defun by-when (p) (declare (type s64 p)) (when (= p 1) (values 1 2 3)))
+(defun by-let (p) (declare (type s64 p)) (let ((x (v3 p))) (declare (type s64 x)) (if (= x 1) (values x 2 3) x)))
+(defun by-ret (p) (declare (type s64 p)) (block b (when (= p 1) (return-from b (values 1 2 3))) (when (= p 2) (return-from b 6)) (values 8 9)))
+(defun by-loop (p) (declare (type s64 p)) (dotimes (i 4 (values 7 8)) (when (= i p) (return (values i 2 3)))))
+(defun by-caller (p) (declare (type s64 p)) (if (= p 2) 5 (by-if p)))
+
+(defmacro show15 (form)
+  `(progn
+     (multiple-value-bind (a b c) ,form
+       (declare (type s64 a b c))
+       (host-write-dec (+ (* a 10000) (* b 100) c)))
+     (host-newline)))
+
+(define-entry main "main" ()
+  (dotimes (j *n15*)
+    (let ((p (+ j 1)))
+      (declare (type s64 p))
+      (show15 (if (= p 1) (values 1 2 3) 0))
+      (show15 (by-if p))
+      (show15 (by-else p))
+      (show15 (by-two p))
+      (show15 (by-cond p))
+      (show15 (by-case p))
+      (show15 (by-let p))
+      (show15 (by-ret p))
+      (show15 (by-loop (* p 2)))
+      (show15 (by-caller p))
+      (show15 (by-when p))))
+  nil)

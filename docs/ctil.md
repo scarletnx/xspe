@@ -783,6 +783,10 @@ package `CORE` (or `CL-USER`).
   `multiple-value-bind`, `floor` and `truncate` of two integers give the
   quotient and the remainder. Values whose types do not join are refused
   (`tests/lower/mvalues.lisp`, `tests/reject/mvmix.lisp`).
+  Branches may give different numbers of values (`(if p (values 1 2 3) 0)`, a `when`, a clause of a
+  `case`, a `return-from`). Each value that the taken branch gives is kept. A missing one is NIL in
+  Lisp (CLHS 5.1.2.3); here it is the zero of the type that the other branches give, or of the
+  variable's declared type. When no type holds the values of all branches, the form is refused.
 * Not yet: closures as values, special bindings,
   `catch`/`throw`/`unwind-protect`.
 

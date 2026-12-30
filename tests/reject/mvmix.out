@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/mvmix.lisp:<line>: cannot infer a runtime type for A: (LET ((CORE::A (%MV-REF #:VALUES 0)) (CORE::B (%MV-REF #:VALUES 1))) (CORE:HOST-WRITE-DEC (IF CORE::A CORE::B 0)))
+ctil: <src>/tests/reject/mvmix.lisp:<line>: MULTIPLE-VALUE-BIND: no type holds the values this form gives: its branches give values of different types, or none: (CORE::MM-PICK CORE::*MM*)
 [exit 1]

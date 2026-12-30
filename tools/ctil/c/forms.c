@@ -195,6 +195,70 @@ static lt *mv_member(lt *t)
 	return lt_storage(lt_clamp(t));
 }
 
+/* the type of value I of a value of type T, or NULL where T gives no such value. A single NIL gives none: it is what a
+ * WHEN or a COND without a true test leaves */
+static lt *mv_value(lt *t, int i)
+{
+	if (t->k == LT_MV)
+		return i < t->nv ? t->vs[i] : NULL;
+	return i || t->k == LT_NIL ? NULL : mv_member(t);
+}
+
+/* A or B, one at least multiple values: as many as the longer has, each of the type of the branches that give it. A
+ * branch without a value gives NIL there (CLHS 5.1.2.3), whose place in a typed C variable is its type's zero */
+lt *pass_mv_join(lt *a, lt *b)
+{
+	lt *t = lt_new(LT_MV);
+	int i;
+	if (a->k == LT_NONE || b->k == LT_NONE || a->k == LT_STR || b->k == LT_STR)
+		return lt_k(LT_NONE);
+	t->nv = a->k == LT_MV && (b->k != LT_MV || a->nv > b->nv) ? a->nv : b->nv;
+	t->vs = ctil_alloc(sizeof(lt *) * (size_t)t->nv);
+	for (i = 0; i < t->nv; i++) {
+		lt *x = mv_value(a, i), *y = mv_value(b, i);
+		t->vs[i] = x && y ? lt_join(x, y) : x ? x : y;
+		if (t->vs[i]->k == LT_NONE)
+			return lt_k(LT_NONE);
+	}
+	return t;
+}
+
+/* V as the multiple values of type T: member by member, from a temporary when V is no variable (emitted here: the
+ * caller takes the value after what it emitted, never inside an expression; see LW_IF). C makes zero the members
+ * that an initializer leaves out (C99 6.7.8p21) */
+char *pass_mv_conv(fctx *c, cv v, lt *t, L form)
+{
+	const char *tc = lt_ctype(t), *x = v.e, *q;
+	sbuf b = {0, 0, 0};
+	int i;
+	if (v.t->k == LT_NIL)
+		return fmt("((%s){0})", tc);
+	if (v.t->k == LT_NONE || !v.e)
+		ctil_error(form, "a branch without a value beside multiple values");
+	if (v.t->k != LT_MV)
+		return fmt("((%s){.v0 = %s})", tc, conv(c, v, t->vs[0], form));
+	if (v.t->nv > t->nv)
+		ctil_error(form, "%d values expected, got %d", t->nv, v.t->nv);
+	if (!strcmp(lt_ctype(v.t), tc))
+		return v.e;
+	for (q = x; *q && (isalnum((unsigned char)*q) || *q == '_'); q++)
+		;
+	if (*q) {
+		char *tmp = newtmp(c, "mv");
+		emit(c, "%s %s = %s;", lt_ctype(v.t), tmp, v.e);
+		x = tmp;
+	}
+	sb_printf(&b, "((%s){", tc);
+	for (i = 0; i < v.t->nv; i++) {
+		sb_add(&b, i ? ", " : "");
+		if (v.t->nv < t->nv)
+			sb_printf(&b, ".v%d = ", i);
+		sb_add(&b, conv(c, CV(fmt("%s.v%d", x, i), v.t->vs[i]), t->vs[i], form));
+	}
+	sb_add(&b, "})");
+	return sb_take(&b);
+}
+
 cv lw_values(fctx *c, L form)
 {
 	int n, i;
@@ -218,7 +282,7 @@ cv lw_values(fctx *c, L form)
 }
 
 /* (multiple-value-bind (v...) form body...): FORM's values in a temporary, each variable bound to
- * one, NIL past the last. A FLOOR or TRUNCATE of two integers gives the quotient and the remainder. */
+ * one; past the last NIL, or the zero of the variable's declared type. A FLOOR or TRUNCATE of two integers gives the quotient and the remainder. */
 cv lw_mvb(fctx *c, L form, int want)
 {
 	L vars = car(CDR(form)), init = car(CDR(CDR(form))), body = CDR(CDR(CDR(form)));
@@ -244,9 +308,15 @@ cv lw_mvb(fctx *c, L form, int want)
 	v = lw(c, init, 1);
 	m = memo_get(form, 2);
 	if (m == ABSENT) {
+		L decls = NIL, types = NIL;
 		g = make_symbol("VALUES");
-		for (p = vars, i = 0; CONSP(p); p = CDR(p), i++)
-			binds = cons(list2(CAR(p), list3(intern("%MV-REF"), g, mk_int64(i))), binds);
+		parse_body(body, &decls, NULL);
+		decl_types(decls, &types);
+		for (p = vars, i = 0; CONSP(p); p = CDR(p), i++) {
+			L t = decl_type_of(types, CAR(p));
+			binds = cons(list2(CAR(p), cons(intern("%MV-REF"), cons(g, cons(mk_int64(i), t == ABSENT ? NIL : list1(t))))),
+				     binds);
+		}
 		f2 = cons(intern("LET"), cons(nreverse(binds), body));
 		OBJ_FILE(f2) = OBJ_FILE(form);
 		OBJ_LINE(f2) = OBJ_LINE(form);
@@ -256,8 +326,11 @@ cv lw_mvb(fctx *c, L form, int want)
 	g = CAR(m);
 	f2 = CDR(m);
 	var *saved = c->vars;
+	if (CONSP(vars) && v.t->k != LT_BOT && (!v.e || v.t->k == LT_NONE))
+		ctil_error(init, "MULTIPLE-VALUE-BIND: no type holds the values this form gives: its branches give values of "
+				 "different types, or none");
 	if (v.t->k == LT_BOT || !v.e || v.t->k == LT_NONE) {
-		/* not known yet (a callee's result in a fixpoint), or no value: the variables unknown */
+		/* not known yet (a callee's result in a fixpoint), or no variable: the variables unknown */
 		tv = bind_local(c, g, lt_k(LT_BOT), 1, form);
 		tv->c = "0";
 	} else {
@@ -295,20 +368,28 @@ cv lw_mv_prog1(fctx *c, L form, int want)
 	return v;
 }
 
-/* (%mv-ref g k): value K of the multiple values LW_MVB keeps in G */
+/* (%mv-ref g k [type]): value K of the multiple values LW_MVB keeps in G; TYPE: the declared type of its variable */
 cv lw_mv_ref(fctx *c, L form)
 {
-	var *v = find_var(c, car(CDR(form)));
-	int k = (int)iv_to_i64(INT_IV(car(CDR(CDR(form)))));
+	L a = CDR(form), ty = CDR(CDR(a));
+	var *v = find_var(c, CAR(a));
+	int k = (int)iv_to_i64(INT_IV(CAR(CDR(a))));
 	if (!v)
 		ctil_error(form, "%%MV-REF outside its MULTIPLE-VALUE-BIND");
 	if (v->t->k == LT_BOT)
 		return CV("0", lt_k(LT_BOT));
-	if (v->t->k != LT_MV)
-		return k == 0 ? CV(v->c, v->t) : CV("0", lt_k(LT_NIL));
-	if (k >= v->t->nv)
-		return CV("0", lt_k(LT_NIL));
-	return CV(fmt("(%s).v%d", v->c, k), v->t->vs[k]);
+	if (v->t->k == LT_MV && k < v->t->nv)
+		return CV(fmt("(%s).v%d", v->c, k), v->t->vs[k]);
+	if (v->t->k != LT_MV && k == 0 && v->t->k != LT_NIL)
+		return CV(v->c, v->t);
+	if (ty != NIL) { /* no value here: this variant of a function may give fewer than another */
+		lt *t = lt_parse(CAR(ty), form);
+		if (t->k == LT_INT && t->bits <= 64)
+			return CV("0", t);
+		if (t->k == LT_F32 || t->k == LT_F64)
+			return CV(t->k == LT_F32 ? "0.0f" : "0.0", t);
+	}
+	return CV("0", lt_k(LT_NIL));
 }
 
 /* (make-array N :element-type 'T [:initial-element K]) at run time: a local array of N elements of an integer or

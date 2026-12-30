@@ -20,6 +20,8 @@ int pass_form(fctx *c, L form, int want, cv *out);
 L pass_body(fctx *c, L body);
 /* the C struct of the multiple values T */
 const char *pass_mv_struct(const lt *t);
+lt *pass_mv_join(lt *a, lt *b);
+char *pass_mv_conv(fctx *c, cv v, lt *t, L form);
 
 /* a function is called: the FORMS of its arguments (FSYM is ABSENT for a host's); the call of S, whose value T
  * gets, is emitted by the pass when it gives 1 */

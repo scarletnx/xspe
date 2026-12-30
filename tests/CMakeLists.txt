@@ -2376,6 +2376,9 @@ xspe_lower_test(paramconst ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/paramc
 xspe_lower_test(flet ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/flet.lisp)
 # multiple values: VALUES, MULTIPLE-VALUE-BIND, NTH-VALUE, FLOOR's two (lower_mvalues)
 xspe_lower_test(mvalues ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mvalues.lisp)
+# branches that give different numbers of values: a missing one is NIL, its type's zero, the others are kept (lower_mvshort);
+# where no type holds them the form is refused (reject_mvmix)
+xspe_lower_test(mvshort ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mvshort.lisp)
 # zero-allocation CL sequence view fusion / deforestation and build-time folded BOUNDP/FBOUNDP/TYPEP
 # (core_seq_fusion: evaluator oracle, lower_seq_fusion: lowered C99, lower_seq_fusion_c: emitted C)
 xspe_eval_test(core_seq_fusion ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/seq_fusion.lisp ${xspe_tests}/core/run.lisp)

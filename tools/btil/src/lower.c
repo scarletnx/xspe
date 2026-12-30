@@ -432,18 +432,8 @@ lt *lt_join(lt *a, lt *b)
 		return lt_k(LT_BOOL);
 	if (a->k == LT_KW && b->k == LT_KW)
 		return lt_k(LT_KW); /* two keywords, not both the one constant */
-	if (a->k == LT_MV && b->k == LT_MV && a->nv == b->nv) {
-		lt *t = lt_new(LT_MV);
-		int i;
-		t->nv = a->nv;
-		t->vs = ctil_alloc(sizeof(lt *) * (size_t)t->nv);
-		for (i = 0; i < t->nv; i++) {
-			t->vs[i] = lt_join(a->vs[i], b->vs[i]);
-			if (t->vs[i]->k == LT_NONE)
-				return lt_k(LT_NONE);
-		}
-		return t;
-	}
+	if (a->k == LT_MV || b->k == LT_MV)
+		return pass_mv_join(a, b);
 	if (a->k == LT_STRUCT && b->k == LT_STRUCT) {
 		if (struct_isa(a->sname, b->sname))
 			return b;
@@ -1740,30 +1730,7 @@ char *conv(fctx *c, cv v, lt *t, L form)
 			return v.e;
 		ctil_error(form, "keyword expected, got %s", lt_str(v.t));
 	case LT_MV:
-		if (v.t->k == LT_MV && v.t->nv == t->nv) {
-			/* member by member, from a temporary when V is no variable (emitted here: the caller
-			   takes the value after what it emitted, never inside an expression; see LW_IF) */
-			const char *tc = lt_ctype(t), *x = v.e;
-			const char *q;
-			sbuf b = {0, 0, 0};
-			int i;
-			if (!strcmp(lt_ctype(v.t), tc))
-				return v.e;
-			for (q = x; *q && (isalnum((unsigned char)*q) || *q == '_'); q++)
-				;
-			if (*q) {
-				char *tmp = newtmp(c, "mv");
-				emit(c, "%s %s = %s;", lt_ctype(v.t), tmp, v.e);
-				x = tmp;
-			}
-			sb_printf(&b, "((%s){", tc);
-			for (i = 0; i < t->nv; i++)
-				sb_printf(&b, "%s%s", i ? ", " : "",
-					  conv(c, CV(fmt("%s.v%d", x, i), v.t->vs[i]), t->vs[i], form));
-			sb_add(&b, "})");
-			return sb_take(&b);
-		}
-		ctil_error(form, "%s expected, got %s", lt_str(t), lt_str(v.t));
+		return pass_mv_conv(c, v, t, form);
 	default:
 		ctil_error(form, "value of type %s cannot be stored", lt_str(t));
 	}
@@ -3706,7 +3673,7 @@ static cv lw_case(fctx *c, L form, int want)
 	if (!has_default) {
 		emit(c, "default:");
 		if (res)
-			emit(c, "\t%s = 0;", res);
+			emit(c, "\t%s = %s;", res, rt->k == LT_MV ? conv(c, CV("0", lt_k(LT_NIL)), rt, form) : "0");
 		emit(c, "\tbreak;");
 	}
 	emit(c, "}");

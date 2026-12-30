@@ -73,6 +73,12 @@ void ctil_time_note(const char *step, const char *what, uint64_t us) { (void)ste
 int pass_form(fctx *c, L form, int want, cv *out) { (void)c, (void)form, (void)want, (void)out; return 0; }
 L pass_body(fctx *c, L body) { (void)c; return body; }
 const char *pass_mv_struct(const lt *t) { (void)t; return "void"; }
+lt *pass_mv_join(lt *a, lt *b) { (void)a, (void)b; return lt_k(LT_NONE); }
+char *pass_mv_conv(fctx *c, cv v, lt *t, L form)
+{
+	(void)c, (void)v, (void)t;
+	ctil_error(form, "btil lowers no multiple values");
+}
 void pass_args(fctx *c, L fsym, L forms) { (void)c, (void)fsym, (void)forms; }
 int pass_call(fctx *c, spec *s, cv *v, lt **plt, int n, char *t, L form)
 {
