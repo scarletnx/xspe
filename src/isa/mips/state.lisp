@@ -33,8 +33,8 @@
 ;;;;  - cop2d cop2c: coprocessor 2's data and control registers as mfc2/cfc2
 ;;;;           number them (the GTE's [PSXSPX]; the VU0's integer and special
 ;;;;           registers vi0-vi15, status, MAC, clip, R, I, Q ... [VUUM]).
-;;;;  - vf:    VU0's 32 floating-point vectors (128 bits each, lanes x y z w
-;;;;           from bit 0).
+;;;;  - vflo vfhi: VU0's 32 floating-point vectors (low 64 bits x y in vflo,
+;;;;           high 64 bits z w in vfhi; vf their 128-bit :join view).
 ;;;;  - exc:   an exception left for the run loop (codes below).
 ;;;;  - lfr lfv: in a model with :load-delay, the load in flight while the
 ;;;;           instruction executes (ldr ldv as the step found them):
@@ -126,11 +126,13 @@
    :type (simple-array (unsigned-byte 32) (32)))
   (cop2c (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (32)))
-  (vf (make-array 32 :element-type '(unsigned-byte 128)
-                  :initial-contents '(#x3F800000000000000000000000000000
-                                      0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-                                      0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0))
-   :type (simple-array (unsigned-byte 128) (32)))
+  (vflo (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (32)))
+  (vfhi (make-array 32 :element-type '(unsigned-byte 64)
+                    :initial-contents '(#x3F80000000000000
+                                        0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+                                        0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0))
+   :type (simple-array (unsigned-byte 64) (32)))
   (exc 0 :type (unsigned-byte 8))
   (lfr 0 :type (unsigned-byte 8))
   (lfv 0 :type (unsigned-byte 64))
@@ -279,7 +281,9 @@
   (facc :width 32)
   (cop2d :count 32 :width 32)
   (cop2c :count 32 :width 32)
-  (vf :count 32 :width 128)
+  (vflo :count 32 :width 64)
+  (vfhi :count 32 :width 64)
+  (vf :count 32 :width 128 :join (vflo vfhi))
   (vacc :width 128)
   (vfr :count 128 :width 32)
   (vfc :count 16 :width 32)

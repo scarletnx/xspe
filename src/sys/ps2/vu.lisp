@@ -163,7 +163,9 @@
   "VU0's registers from the EE's COP2 (src/isa/mips/vu0.lisp's layout)"
   (let ((u *vu0*) (c (mips-cop2c *ee*)))
     (setf (aref (isa.vu:vu-vf u) 0) #x3F800000000000000000000000000000)
-    (loop for r from 1 below 32 do (setf (aref (isa.vu:vu-vf u) r) (aref (mips-vf *ee*) r)))
+    (loop for r from 1 below 32
+          do (setf (aref (isa.vu:vu-vf u) r)
+                   (logior (aref (mips-vflo *ee*) r) (ash (aref (mips-vfhi *ee*) r) 64))))
     (setf (isa.vu:vu-acc u) (mips-vacc *ee*))
     (dotimes (i 16) (setf (aref (isa.vu:vu-vi u) i) (ldb (byte 16 0) (aref c i))))
     (setf (isa.vu:vu-status u) (aref c 16) (isa.vu:vu-mac u) (aref c 17) (isa.vu:vu-clip u) (aref c 18)
@@ -172,8 +174,11 @@
 
 (defun vu0-sync-out ()
   (let ((u *vu0*) (c (mips-cop2c *ee*)))
-    (setf (aref (mips-vf *ee*) 0) #x3F800000000000000000000000000000)
-    (loop for r from 1 below 32 do (setf (aref (mips-vf *ee*) r) (aref (isa.vu:vu-vf u) r)))
+    (setf (aref (mips-vflo *ee*) 0) 0 (aref (mips-vfhi *ee*) 0) #x3F80000000000000)
+    (loop for r from 1 below 32
+          for v = (aref (isa.vu:vu-vf u) r)
+          do (setf (aref (mips-vflo *ee*) r) (ldb (byte 64 0) v)
+                   (aref (mips-vfhi *ee*) r) (ldb (byte 64 64) v)))
     (setf (mips-vacc *ee*) (isa.vu:vu-acc u))
     (dotimes (i 16) (setf (aref c i) (aref (isa.vu:vu-vi u) i)))
     (setf (aref c 16) (isa.vu:vu-status u) (aref c 17) (isa.vu:vu-mac u) (aref c 18) (isa.vu:vu-clip u)

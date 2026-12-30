@@ -3521,6 +3521,15 @@
           (rec-emit-m (rec-vform vpinsrq.xmm.xmm.r/m64.imm8) r (rec-reg :context) (rec-no-index) 1 off r 1)
           r))
 
+      (defun rec-vjoin-pair-in (lo-off hi-off)
+        "an XMM temporary holding the 128-bit register whose low 64 bits are at LO-OFF and high 64 at HI-OFF"
+        (declare (type u32 lo-off hi-off))
+        (let ((r (rec-vtemp)))
+          (declare (type u8 r))
+          (rec-x86-ctx (rec-vform vmovq.xmm.r64/m64) r lo-off)
+          (rec-emit-m (rec-vform vpinsrq.xmm.xmm.r/m64.imm8) r (rec-reg :context) (rec-no-index) 1 hi-off r 1)
+          r))
+
       (defun rec-x86-pool (form reg hi lo vvvv imm imm-bytes)
         "form FORM (with optional trailing immediate IMM of IMM-BYTES bytes) whose memory operand is
          the 128-bit constant HI:LO in the block's 16-aligned pool: [rip + d]"
@@ -3697,6 +3706,13 @@
                (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot a)))))
         (rec-x86-ctx (rec-vform vmovq.r64/m64.xmm) r (rec-gpr-off g)))
     (rec-emit-m (rec-vform vpextrq.r64/m64.xmm.imm8) r (rec-reg :context) (rec-no-index) 1 off 0 1))
+  nil)
+
+(defun rec-vjoin-pair-out (lo-off hi-off r)
+  "the 128-bit register whose low 64 bits are at LO-OFF and high 64 at HI-OFF = XMM register R"
+  (declare (type u32 lo-off hi-off) (type u8 r))
+  (rec-x86-ctx (rec-vform vmovq.r64/m64.xmm) r lo-off)
+  (rec-emit-m (rec-vform vpextrq.r64/m64.xmm.imm8) r (rec-reg :context) (rec-no-index) 1 hi-off 0 1)
   nil)
 
 (defun rec-pool-pad ()

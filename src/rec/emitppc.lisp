@@ -1719,6 +1719,18 @@
           (rec-ppc-vscratch-mem 1 r)
           r))
 
+      (defun rec-vjoin-pair-in (lo-off hi-off)
+        "a VMX temporary holding the 128-bit register whose low 64 bits are at LO-OFF and high 64 at HI-OFF"
+        (declare (type u32 lo-off hi-off))
+        (let ((r (rec-vtemp)))
+          (declare (type u8 r))
+          (rec-ppc-ctx 8 1 +ppc-ip0+ hi-off)
+          (rec-ppc (ppcw std :rs +ppc-ip0+ :ra +ppc-sp+ :ds (ash +ppc-vscratch-slot+ -2)))
+          (rec-ppc-ctx 8 1 +ppc-ip0+ lo-off)
+          (rec-ppc (ppcw std :rs +ppc-ip0+ :ra +ppc-sp+ :ds (ash (+ +ppc-vscratch-slot+ 8) -2)))
+          (rec-ppc-vscratch-mem 1 r)
+          r))
+
       (defun rec-fconst-in (width v)
         "a volatile scalar FPR temporary loaded with the WIDTH-bit (32 or 64) IEEE bit pattern V"
         (declare (type u8 width) (type u64 v))
@@ -1784,6 +1796,16 @@
         (progn
           (rec-ppc (ppcw ld :rt +ppc-ip0+ :ra +ppc-sp+ :ds (ash (+ +ppc-vscratch-slot+ 8) -2)))
           (rec-ppc-ctx 8 0 +ppc-ip0+ (rec-gpr-off g)))))
+  nil)
+
+(defun rec-vjoin-pair-out (lo-off hi-off r)
+  "the 128-bit register whose low 64 bits are at LO-OFF and high 64 at HI-OFF = VMX register R"
+  (declare (type u32 lo-off hi-off) (type u8 r))
+  (rec-ppc-vscratch-mem 0 r)
+  (rec-ppc (ppcw ld :rt +ppc-ip0+ :ra +ppc-sp+ :ds (ash +ppc-vscratch-slot+ -2)))
+  (rec-ppc-ctx 8 0 +ppc-ip0+ hi-off)
+  (rec-ppc (ppcw ld :rt +ppc-ip0+ :ra +ppc-sp+ :ds (ash (+ +ppc-vscratch-slot+ 8) -2)))
+  (rec-ppc-ctx 8 0 +ppc-ip0+ lo-off)
   nil)
 
 (defun rec-fmov (dst src)

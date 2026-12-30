@@ -18,10 +18,10 @@
 ;;;; the clamped product.
 ;;;;
 ;;;; State:
-;;;;  - mips-vf: vf0..vf31, 128-bit vectors, lanes x y z w from bit 0 (the
-;;;;    order of the lanes in memory and in a GPR after QMFC2: x is bits
-;;;;    31..0). vf0 reads (0, 0, 0, 1.0) and writes to it are dropped (VF),
-;;;;    whatever the array holds.
+;;;;  - mips-vflo, mips-vfhi: vf0..vf31, 128-bit vectors split into low 64 bits
+;;;;    (x y) and high 64 bits (z w), joined as :join view vf (lanes x y z w
+;;;;    from bit 0, the order in memory and in a GPR after QMFC2). vf0 holds
+;;;;    (0, 0, 0, 1.0) in vflo[0]/vfhi[0] and writes to it are dropped.
 ;;;;  - mips-vacc: ACC, 128-bit vector, lanes x y z w from bit 0.
 ;;;;  - mips-cop2c, by CFC2 number: 0-15 vi0..vi15 (16 bits; vi0 reads 0),
 ;;;;;    16 Status, 17 MAC, 18 Clipping, 20 R, 21 I, 22 Q, 26 TPC, 27 CMSAR0,
@@ -69,12 +69,18 @@
 (defconstant +vu-stat+ 29)
 (defconstant +vu0-mem+ #x11004000)
 
-;; vf R as a 128-bit vector (lane L, x y z w for 0-3, is bits 32 L + 31 .. 32 L); vf0 is (0, 0, 0, 1.0)
-(defmacro vfv (r) `(if (= ,r 0) #x3F800000000000000000000000000000 (reg vf ,r)))
-(defmacro set-vfv (r v) `(unless (= ,r 0) (set-reg vf ,r (wrap 128 ,v))))
+;; vf R as a 128-bit vector (lane L, x y z w for 0-3, is bits 32 L + 31 .. 32 L); vf0 holds (0, 0, 0, 1.0)
+;; in vflo[0] = 0, vfhi[0] = #x3F80000000000000 and writes to it are dropped (as gprq/set-gprq in ee.lisp)
+(defmacro vfv (r) `(logior (ash (reg vfhi ,r) 64) (reg vflo ,r)))
+(defmacro set-vfv (r v)
+  (let ((x (gensym "V")))
+    `(let ((,x ,v))
+       (unless (= ,r 0)
+         (set-reg vflo ,r (wrap 64 ,x))
+         (set-reg vfhi ,r (wrap 64 (ash ,x -64)))))))
 (defmacro vf (r l) `(lane-le 32 (vfv ,r) ,l))
 (defmacro set-vf (r l v)
-  `(unless (= ,r 0) (set-reg vf ,r (set-lane-le 32 (reg vf ,r) ,l (wrap 32 ,v)))))
+  `(set-vfv ,r (set-lane-le 32 (vfv ,r) ,l (wrap 32 ,v))))
 (defmacro vacc (l) `(lane-le 32 (reg vacc) ,l))
 (defmacro set-vacc (l v) `(set-reg vacc (set-lane-le 32 (reg vacc) ,l (wrap 32 ,v))))
 (defmacro vc2 (n) `(aref (mips-cop2c cpu) ,n))

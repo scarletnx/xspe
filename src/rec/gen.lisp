@@ -580,16 +580,22 @@
   (defun make-plan-temps-memo ()
     (list (make-hash-table :test 'eq) (make-hash-table :test 'eq) (make-hash-table :test 'eq)))
 
-  (defun gen-join (file)
-    "the file of the high part when FILE is a :join view of the guest (*PROVE-ISA*) whose low part is its GPR
-     file (DEFREGS: the R5900's gprq, gpr below gprhi), its register n read and written as GPR n and that
-     file's register n (vec.lisp, REC-VJOIN-IN and -OUT); nil for a file with storage"
+  (defun gen-join-parts (file)
+    "-> (values low high gpr-p) when FILE is a :join view of two files of *PROVE-ISA*, else nil;
+     GPR-P is true when LOW is the guest's :gpr file (e.g. R5900 gprq = gpr + gprhi)"
     (let ((j (and isel::*prove-isa* (symbolp file)
                   (find file (isel::join-views isel::*prove-isa*) :key #'first :test #'core::same-name-p))))
       (when j
-        (unless (eq (core::rf-role (core::regs-file isel::*prove-isa* (second j))) :gpr)
-          (error "no emitter for the view ~S: its low part ~S is not the GPR file" file (second j)))
-        (third j))))
+        (values (second j) (third j)
+                (eq (core::rf-role (core::regs-file isel::*prove-isa* (second j))) :gpr)))))
+
+  (defun gen-join (file)
+    "the file of the high part when FILE is a :join view of the guest (*PROVE-ISA*) whose low part is its GPR
+     file (DEFREGS: the R5900's gprq, gpr below gprhi), its register n read and written as GPR n and that
+     file's register n (vec.lisp, REC-VJOIN-IN and -OUT); nil for another file"
+    (multiple-value-bind (lo hi gpr-p) (gen-join-parts file)
+      (declare (ignore lo))
+      (and gpr-p hi)))
 
   (defun plan-gprs (plan &optional (kind :i64) (class :i64))
     "the register fields a plan (a value of KIND) reads into CLASS (:i64 or :v128) registers"
@@ -2751,9 +2757,13 @@
                             ((word0-slot-leaf-p x)
                              (let ((s (second (second x))))
                                (push `(setq ,v (rec-vslot-word0-in (rec-state-off ,s) (rec-state-width ,s))) forms)))
-                            ((and (consp x) (eq (car x) :rf) (cddr x) (gen-join (second x)))
-                             (push `(setq ,v (rec-vjoin-in ,(third x) (rec-file-off ,(gen-join (second x)) ,(third x))))
-                                   forms))
+                            ((and (consp x) (eq (car x) :rf) (cddr x) (gen-join-parts (second x)))
+                             (multiple-value-bind (lo hi gpr-p) (gen-join-parts (second x))
+                               (push (if gpr-p
+                                         `(setq ,v (rec-vjoin-in ,(third x) (rec-file-off ,hi ,(third x))))
+                                         `(setq ,v (rec-vjoin-pair-in (rec-file-off ,lo ,(third x))
+                                                                      (rec-file-off ,hi ,(third x)))))
+                                     forms)))
                             ((and (consp x) (eq (car x) :rf) (cddr x) (gen-vec-file-p (second x)))
                              (push `(setq ,v (rec-vslot-in (rec-file-off ,(second x) ,(third x)))) forms))
                             ((and (consp x) (eq (car x) :rf) (cddr x))
@@ -3079,12 +3089,15 @@
                                           (:slot (if w0-p
                                                      `((rec-vslot-word0-out (rec-state-off ,(second target)) ,(third target) ,root))
                                                      `((rec-vslot-out (rec-state-off ,(second target)) ,root))))
-                                          (:rf (let ((hi (gen-join (second target))))
+                                          (:rf (multiple-value-bind (lo hi gpr-p) (gen-join-parts (second target))
                                                  (cond
                                                    ((gen-vec-file-p (second target))
                                                     `((rec-vslot-out (rec-file-off ,(second target) ,(third target)) ,root)))
-                                                   (hi
+                                                   (gpr-p
                                                     `((rec-vjoin-out ,(third target) (rec-file-off ,hi ,(third target)) ,root)))
+                                                   (lo
+                                                    `((rec-vjoin-pair-out (rec-file-off ,lo ,(third target))
+                                                                          (rec-file-off ,hi ,(third target)) ,root)))
                                                    (t
                                                     `((rec-vstate-out (rec-file-off ,(second target) ,(third target)) ,root))))))
                                           (:vout `((setq ,(second target) ,root)))

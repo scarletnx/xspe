@@ -719,12 +719,39 @@
 
   (defun join-view-write (isa low-file high-file n low high)
     "-> the target (:rf VIEW n) and the whole value X when register N of LOW-FILE gets LOW and of HIGH-FILE
-     HIGH, the parts of one of ISA's :join views given (wrap w X) and (wrap w' (ash X (- w))); else nil"
-    (let ((x (and (consp low) (eq (car low) 'wrap) (= (length low) 3) (third low))))
-      (loop for (v lo hi lw) in (join-views isa)
-            when (and x (same-name-p lo low-file) (same-name-p hi high-file) (eql (second low) lw)
-                      (consp high) (eq (car high) 'wrap) (equal (third high) `(ash ,x ,(- lw))))
-              return (values (list :rf v n) x))))
+     HIGH, the parts of one of ISA's :join views given (wrap w X) and (wrap w' (ash X (- w))) (or both guarded
+     by the same (if COND old new) preserving the old register); else nil"
+    (flet ((parts (l h)
+             (let ((x (and (consp l) (eq (car l) 'wrap) (= (length l) 3) (third l))))
+               (loop for (v lo hi lw) in (join-views isa)
+                     when (and x (same-name-p lo low-file) (same-name-p hi high-file) (eql (second l) lw)
+                               (consp h) (eq (car h) 'wrap) (equal (third h) `(ash ,x ,(- lw))))
+                       return (values (list :rf v n) x)))))
+      (multiple-value-bind (tgt x) (parts low high)
+        (if tgt
+            (values tgt x)
+            (when (and (consp low) (eq (car low) 'if) (= (length low) 4)
+                       (consp high) (eq (car high) 'if) (= (length high) 4)
+                       (equal (second low) (second high)))
+              (cond ((and (join-part-p (third low) isa low-file n) (join-part-p (third high) isa high-file n))
+                     (multiple-value-bind (t1 x1) (parts (fourth low) (fourth high))
+                       (when t1 (values t1 `(if ,(second low) ,t1 ,x1)))))
+                    ((and (join-part-p (fourth low) isa low-file n) (join-part-p (fourth high) isa high-file n))
+                     (multiple-value-bind (t1 x1) (parts (third low) (third high))
+                       (when t1 (values t1 `(if ,(second low) ,x1 ,t1)))))))))))
+
+  (defun join-view-pair (isa a b &optional width)
+    "-> (low . high) when A and B are two ((:place (:rf file idx)) . val) entries for the two parts of a :join view
+     of ISA (with low width WIDTH when given) at the same index; else nil"
+    (let ((fa (second (car a))) (fb (second (car b))))
+      (and (equal (third fa) (third fb))
+           (loop for (nil lo hi lw) in (join-views isa)
+                 when (and (or (null width) (eql lw width))
+                           (same-name-p (second fa) lo) (same-name-p (second fb) hi))
+                   return (cons a b)
+                 when (and (or (null width) (eql lw width))
+                           (same-name-p (second fb) lo) (same-name-p (second fa) hi))
+                   return (cons b a)))))
 
   (defun mentions-slot-p (x slot)
     "does X read the state slot SLOT, (:slot SLOT ...)?"

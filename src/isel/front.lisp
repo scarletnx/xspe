@@ -428,7 +428,8 @@
                                                              collect (if (eq w lo)
                                                                          (cons target `(wrap ,(state-width isa (second target)) ,x))
                                                                          (cons (car w) (join-view-fold (cdr w) isa))))))))))
-        out))
+        (let ((folded (mapcar (lambda (w) (cons (car w) (join-view-fold (cdr w) isa))) out)))
+          (if (equal folded out) out folded))))
 
   (defvar *guest-live-flags-masks* (make-hash-table :test 'eq)
     "an ISA -> alist ((slot-sym . mask) ...) of fields eligible for dead-flag contracts")
