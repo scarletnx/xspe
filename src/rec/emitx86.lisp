@@ -3427,7 +3427,7 @@
   (defun rec-vmove-form-name (kind &optional (value :v128))
     "the name of the x86-64 move form for KIND (:load, :store, or :mov) of a value of the kind VALUE on the
      build's host: of the first tier of *REC-VMOVE-FORMS* whose forms the build loaded (a build without
-     avx512vl.lisp has no EVEX moves) and its CPU runs, each form's own :cpuid features (X86-FORM-HOST-P)"
+     gen/avx512.lisp has no EVEX moves) and its CPU runs, each form's own :cpuid features (X86-FORM-HOST-P)"
     (when (eq value :v256) (return-from rec-vmove-form-name (cdr (assoc kind *rec-wide-move-forms*))))
     (let* ((tier (find-if (lambda (row)
                             (every (lambda (k) (let ((f (isa.x86::x86-form-named (cdr k))))
