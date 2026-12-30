@@ -261,6 +261,117 @@
     (setf (aref *z80-mem* (+ p 2)) #x76))
   nil)
 
+(defparameter *z80-expanded-ops*
+  (make-array 43 :element-type 'u8
+              :initial-contents
+              '(#x06 #x0E #x16 #x1E #x26 #x2E #x3E
+                #x01 #x11 #x21 #x31
+                #x03 #x13 #x23 #x33
+                #x0B #x1B #x2B #x3B
+                #xF9 #x09 #x19 #x29 #x39
+                #xC6 #xCE #xD6 #xDE #xE6 #xEE #xF6 #xFE
+                #x18 #xC3 #xE9
+                #xC2 #xCA #xD2 #xDA #xE2 #xEA #xF2 #xFA)))
+
+(defun z80-diff-write-expanded ()
+  "directed program covering 1-3 byte immediate loads, 16-bit inc/dec/add, ALU imm, JR, JP, JP cc, JP (HL)"
+  (let ((p 0))
+    (declare (type u32 p))
+    ;; LD rr, nn & LD r, n & INC/DEC rr & ADD HL, rr & LD SP, HL
+    (setf (aref *z80-mem* p) #x01 (aref *z80-mem* (+ p 1)) #x34 (aref *z80-mem* (+ p 2)) #x12 ; LD BC, 1234h
+          (aref *z80-mem* (+ p 3)) #x11 (aref *z80-mem* (+ p 4)) #xFF (aref *z80-mem* (+ p 5)) #xFF ; LD DE, FFFFh
+          (aref *z80-mem* (+ p 6)) #x21 (aref *z80-mem* (+ p 7)) #x80 (aref *z80-mem* (+ p 8)) #x00 ; LD HL, 0080h
+          (aref *z80-mem* (+ p 9)) #x31 (aref *z80-mem* (+ p 10)) #x00 (aref *z80-mem* (+ p 11)) #x81) ; LD SP, 8100h
+    (setq p (+ p 12))
+    (setf (aref *z80-mem* p) #x03 (aref *z80-mem* (+ p 1)) #x13 (aref *z80-mem* (+ p 2)) #x2B
+          (aref *z80-mem* (+ p 3)) #x3B (aref *z80-mem* (+ p 4)) #x09 (aref *z80-mem* (+ p 5)) #x19
+          (aref *z80-mem* (+ p 6)) #x29 (aref *z80-mem* (+ p 7)) #x39 (aref *z80-mem* (+ p 8)) #xF9)
+    (setq p (+ p 9))
+    ;; LD r, n + ALU A, n (ADD/ADC/SUB/SBC/AND/XOR/OR/CP)
+    (setf (aref *z80-mem* p) #x3E (aref *z80-mem* (+ p 1)) #x42
+          (aref *z80-mem* (+ p 2)) #x06 (aref *z80-mem* (+ p 3)) #x11
+          (aref *z80-mem* (+ p 4)) #xC6 (aref *z80-mem* (+ p 5)) #x19
+          (aref *z80-mem* (+ p 6)) #xCE (aref *z80-mem* (+ p 7)) #x22
+          (aref *z80-mem* (+ p 8)) #xD6 (aref *z80-mem* (+ p 9)) #x0F
+          (aref *z80-mem* (+ p 10)) #xDE (aref *z80-mem* (+ p 11)) #x03
+          (aref *z80-mem* (+ p 12)) #xE6 (aref *z80-mem* (+ p 13)) #x7F
+          (aref *z80-mem* (+ p 14)) #xEE (aref *z80-mem* (+ p 15)) #x55
+          (aref *z80-mem* (+ p 16)) #xF6 (aref *z80-mem* (+ p 17)) #x0A
+          (aref *z80-mem* (+ p 18)) #xFE (aref *z80-mem* (+ p 19)) #x5A)
+    (setq p (+ p 20))
+    ;; JR +2 over NOP;NOP, JP NZ taken, JP Z not-taken (checks WZ), JP (HL)
+    (setf (aref *z80-mem* p) #x18 (aref *z80-mem* (+ p 1)) #x02
+          (aref *z80-mem* (+ p 2)) #x00 (aref *z80-mem* (+ p 3)) #x00)
+    (setq p (+ p 4))
+    (setf (aref *z80-mem* p) #xCA (aref *z80-mem* (+ p 1)) #x40 (aref *z80-mem* (+ p 2)) #x00 ; JP Z, 0040h (not taken)
+          (aref *z80-mem* (+ p 3)) #x21 (aref *z80-mem* (+ p 4)) #x60 (aref *z80-mem* (+ p 5)) #x00 ; LD HL, 0060h
+          (aref *z80-mem* (+ p 6)) #xE9)                                                          ; JP (HL) -> 0060h
+    (setf (aref *z80-mem* #x0060) #xC3 (aref *z80-mem* #x0061) #x70 (aref *z80-mem* #x0062) #x00) ; JP 0070h
+    (setf (aref *z80-mem* #x0070) #xED (aref *z80-mem* #x0071) #x5F                               ; LD A, R
+          (aref *z80-mem* #x0072) #x76))                                                          ; HALT
+  nil)
+
+(defun z80-diff-write-mixed (seed)
+  (declare (type u64 seed))
+  (setq *z80-diff-seed* seed)
+  (let ((p 0))
+    (declare (type u32 p))
+    (dotimes (k 32)
+      (let ((roll (z80-diff-rand 10)))
+        (declare (type u32 roll))
+        (cond
+          ((< roll 5)
+           (setf (aref *z80-mem* p) (aref *z80-native-ops* (z80-diff-rand 131)))
+           (setq p (+ p 1)))
+          ((< roll 9)
+           (let* ((op (aref *z80-expanded-ops* (z80-diff-rand 32))) ; non-branch expanded ops
+                  (nb (isa.z80::z80-insn-bytes op)))
+             (declare (type u8 op) (type u32 nb))
+             (setf (aref *z80-mem* p) op)
+             (when (>= nb 2) (setf (aref *z80-mem* (+ p 1)) (z80-diff-rand 256)))
+             (when (= nb 3) (setf (aref *z80-mem* (+ p 2)) (z80-diff-rand 256)))
+             (setq p (+ p nb))))
+          (t
+           (setf (aref *z80-mem* p) #x77) ; LD (HL), A fallback
+           (setq p (+ p 1))))))
+    (setf (aref *z80-mem* p) #xED (aref *z80-mem* (+ p 1)) #x5F
+          (aref *z80-mem* (+ p 2)) #x76))
+  nil)
+
+(defun z80-diff-test-expanded (cpu)
+  (declare (type isa.z80::z80 cpu))
+  ;; Directed multi-byte + branch suite at normal and tight mixed-T budgets
+  (z80-diff-write-expanded)
+  (let ((n0 (z80-diff-run cpu 0 #x76543210 +z80-diff-steps+ 200)))
+    (z80-diff-save cpu n0))
+  (z80-diff-check cpu (z80-diff-run cpu 1 #x76543210 +z80-diff-steps+ 200) 500)
+  (z80-diff-check cpu (z80-diff-run cpu 1 #x76543210 +z80-diff-steps+ 19) 501)
+  ;; Random mixed 1..3 byte + fallback runs
+  (dotimes (i 8)
+    (let ((seed (+ #x30300000 (* i 7919))))
+      (declare (type u64 seed))
+      (z80-diff-write-mixed seed)
+      (let ((n0 (z80-diff-run cpu 0 seed +z80-diff-steps+ 228)))
+        (z80-diff-save cpu n0))
+      (z80-diff-check cpu (z80-diff-run cpu 1 seed +z80-diff-steps+ 228) (+ 510 i))
+      (z80-diff-check cpu (z80-diff-run cpu 1 seed +z80-diff-steps+ 13) (+ 520 i))))
+  ;; Boundary straddle: LD HL, 1234h across code boundary #x3FFF/#x4000
+  (setf (aref *z80-mem* #x3FFE) #x21 (aref *z80-mem* #x3FFF) #x34
+        (aref *z80-mem* #x4000) #x12 (aref *z80-mem* #x4001) #x76)
+  (z80-diff-init-cpu cpu #xCAFE1234)
+  (setf (isa.z80::z80-pc cpu) #x3FFE)
+  (rec-reset)
+  (setq *rec-enabled* 0)
+  (isa.z80::z80-step-block-dt cpu 200 10)
+  (z80-diff-save cpu 1)
+  (z80-diff-init-cpu cpu #xCAFE1234)
+  (setf (isa.z80::z80-pc cpu) #x3FFE)
+  (rec-reset)
+  (setq *rec-enabled* 1)
+  (isa.z80::z80-step-block-dt cpu 200 10)
+  (z80-diff-check cpu 1 530)
+  nil)
+
 (define-entry main "main" ()
   (let ((cpu *z80-diff-cpu*)
         (total-native 0)
@@ -279,6 +390,7 @@
       (z80-diff-check cpu n1 1)
       (setq total-native (+ total-native (rec-ran-native))
             total-blocks (+ total-blocks *rec-entered*)))
+    (z80-diff-test-expanded cpu)
     ;; 2. Random mixed native + fallback programs
     (dotimes (i +z80-diff-nprogs+)
       (let ((seed (+ #x20260000 (* i 7919))))

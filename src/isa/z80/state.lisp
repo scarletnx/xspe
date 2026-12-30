@@ -8,7 +8,7 @@
 
 (in-package :isa.z80)
 
-(defisa z80 :insn-bytes :variable :width 8 :endian :little :state z80
+(defisa z80 :insn-bytes :variable :width 8 :word 32 :endian :little :state z80
   :doc "the Zilog Z80 CPU")
 
 (defstruct (z80 (:conc-name z80-))
@@ -66,7 +66,7 @@
   (a2 :width 8) (f2 :width 8) (b2 :width 8) (c2 :width 8) (d2 :width 8) (e2 :width 8) (h2 :width 8) (l2 :width 8)
   (f :width 8 :role :flags :codes t :fields ((cf 0) (nf 1) (pvf 2) (xf 3) (hf 4) (yf 5) (zf 6) (sf 7)))
   (q :width 8)
-  (ix :width 16) (iy :width 16) (sp :width 16))
+  (ix :width 16) (iy :width 16) (sp :width 16) (wz :width 16))
 
 (defexceptions z80 :place (z80-exc cpu) :exit (return-from z80-sem 0)
   :kinds ((:not-described +exc-refused+))
@@ -74,6 +74,6 @@
   :interrupts ((:nmi (and (= (z80-nmi cpu) 1) (= (z80-nmilast cpu) 0)))
                (:irq (and (= (z80-irq cpu) 1) (= (z80-iff1 cpu) 1) (= (z80-eidelay cpu) 0)))))
 
-(defcontrol z80 :pc (z80-pc cpu) :npc (z80-npc cpu) :addr-width 16 :insn-bytes 1 :rel-base :pc)
+(defcontrol z80 :pc (z80-pc cpu) :npc (z80-npc cpu) :addr-width 16 :insn-bytes :variable :insn-align 1 :rel-base :pc)
 
 (defmem z80 :order :le :addr-width 16 :bus z80-bus)

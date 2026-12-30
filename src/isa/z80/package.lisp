@@ -21,4 +21,5 @@
     #:z80-reset-sys
     ;; the guest role (exec.lisp, ops.lisp)
     #:*z80-last-ran* #:z80-step-block-dt #:z80-decode
+    #:z80-insn-bytes #:z80-insn-cycles #:z80-insn-r
     #:z80-reset #:z80-step #:z80-run #:z80-step-dt #:z80-report-stop #:z80-step-or-fault))
