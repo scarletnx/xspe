@@ -43,13 +43,12 @@
 
   (defun grvcuda-emit-form (op rkind vars)
     "Emit PTX instruction OP on VARS using DEFINSN/DEFREGS-derived register files and PTX mnemonic."
-    (multiple-value-bind (dst-cls arg-clss) (grv-insn-reg-files 'isa.cuda::cuda op)
-      (unless (and dst-cls (= (length arg-clss) (length vars)))
-        (error "grvcuda: DEFINSN ~A register-file arity mismatch (~D vs ~D)" op (length arg-clss) (length vars)))
+    (multiple-value-bind (dst-clss arg-clss)
+        (grv-insn-reg-files 'isa.cuda::cuda op :expect-arity (length vars) :require-dst t)
       (let ((mnem (isa.cuda::cuda-emit-op-ptx op (cuda-lane-type rkind 1))))
         `(progn
            (isa.cuda::cuda-put-lit *gc-body* ,(concatenate 'string "    " mnem " "))
-           (let ((d (gc-dst ,(if (eq dst-cls :pred) 1 0))))
+           (let ((d (gc-dst ,(if (eq (first dst-clss) :pred) 1 0))))
              (declare (type u32 d))
              ,@(loop for cls in arg-clss for v in vars collect `(gc-arg ,(if (eq cls :pred) 1 0) ,v))
              (gc-end) d)))))
@@ -63,7 +62,7 @@
   (defun grvcuda-gen (plan &optional (ekind :u32))
     (grv-decl-plan-form plan
                         :ekind ekind
-                        :okinds-fn (lambda (op) (grv-insn-okinds 'isa.cuda::cuda op))
+                        :okinds-fn (lambda (op) (grv-decl-tile-okinds (grvcuda-tiles) op 'isa.cuda::cuda))
                         :leaf-fn (lambda (i k) (declare (ignore k)) `(gc-val (grv-arg-of x ,i)))
                         :const-fn (lambda (v k)
                                     (if (eq k :bool) `(gc-const-bool ,(logand v 1))

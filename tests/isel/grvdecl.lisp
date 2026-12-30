@@ -38,34 +38,35 @@
 (gd-chk "ir3-alloc-regs"    (grv-isa-alloc-regs 'isa.adreno::ir3) 256)
 (gd-chk "ir3-pred-count"    (grv-isa-pred-count 'isa.adreno::ir3) 0)
 
-;; 2. DEFINSN operand/result register-file derivation (CUDA, DXBC, SM89)
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::add)
-  (gd-chk "cuda-add-dst" d :gpr)
+;; 2. DEFINSN operand/result register-file derivation (CUDA, DXBC, SM89) - returns ALL destinations
+(multiple-value-bind (ds a f df) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::add :expect-fields '(ra rb) :expect-dsts '(rd))
+  (gd-chk "cuda-add-dsts" ds '(:gpr))
+  (gd-chk "cuda-add-dst-fields" (mapcar #'symbol-name df) '("RD"))
   (gd-chk "cuda-add-args" a '(:gpr :gpr))
   (gd-chk "cuda-add-fields" (mapcar #'symbol-name f) '("RA" "RB")))
 
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::setp.lt.u)
-  (gd-chk "cuda-setp-dst" d :pred)
+(multiple-value-bind (ds a f) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::setp.lt.u)
+  (gd-chk "cuda-setp-dsts" ds '(:pred))
   (gd-chk "cuda-setp-args" a '(:gpr :gpr))
   (gd-chk "cuda-setp-fields" (mapcar #'symbol-name f) '("RA" "RB")))
 
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::selp)
-  (gd-chk "cuda-selp-dst" d :gpr)
+(multiple-value-bind (ds a f) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::selp)
+  (gd-chk "cuda-selp-dsts" ds '(:gpr))
   (gd-chk "cuda-selp-args" a '(:gpr :gpr :pred))
   (gd-chk "cuda-selp-fields" (mapcar #'symbol-name f) '("RA" "RB" "RC")))
 
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::and.pred)
-  (gd-chk "cuda-andp-dst" d :pred)
+(multiple-value-bind (ds a f) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::and.pred)
+  (gd-chk "cuda-andp-dsts" ds '(:pred))
   (gd-chk "cuda-andp-args" a '(:pred :pred))
   (gd-chk "cuda-andp-fields" (mapcar #'symbol-name f) '("RA" "RB")))
 
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::bfi)
-  (gd-chk "cuda-bfi-dst" d :gpr)
+(multiple-value-bind (ds a f) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::bfi)
+  (gd-chk "cuda-bfi-dsts" ds '(:gpr))
   (gd-chk "cuda-bfi-args" a '(:gpr :gpr :gpr :gpr))
   (gd-chk "cuda-bfi-fields" (mapcar #'symbol-name f) '("RD" "RA" "RB" "RC")))
 
-(multiple-value-bind (d a) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::setp.nan.f)
-  (gd-chk "cuda-nan-dst" d :pred)
+(multiple-value-bind (ds a) (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::setp.nan.f)
+  (gd-chk "cuda-nan-dsts" ds '(:pred))
   (gd-chk "cuda-nan-args" a '(:gpr :gpr)))
 
 ;; Exhaustive check: GRV-INSN-REG-FILES matches CUDA-DEFINSN-TYPES for every ALU/float/cmp/cvt/select DEFINSN
@@ -74,42 +75,120 @@
     (multiple-value-bind (rt ops) (isa.cuda::cuda-definsn-types inst)
       (when rt
         (incf checked)
-        (let ((want-d (if (eq rt 'isa.cuda::bool) :pred :gpr))
+        (let ((want-d (list (if (eq rt 'isa.cuda::bool) :pred :gpr)))
               (want-a (mapcar (lambda (ty) (if (eq ty 'isa.cuda::bool) :pred :gpr)) ops)))
           (multiple-value-bind (got-d got-a) (grv-insn-reg-files 'isa.cuda::cuda (isa.cuda::cudi-name inst))
-            (unless (and (eq got-d want-d) (equal got-a want-a))
+            (unless (and (equal got-d want-d) (equal got-a want-a))
               (incf mismatches)
               (format t "FAIL cuda-all ~A: got (~S ~S), want (~S ~S)~%"
                       (isa.cuda::cudi-name inst) got-d got-a want-d want-a)))))))
   (gd-chk "cuda-all-definsn-count" (> checked 80) t)
   (gd-chk "cuda-all-definsn-zero-mismatch" mismatches 0))
 
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.dxbc::dxbc 'isa.dxbc::add)
-  (gd-chk "dxbc-add-dst" d :gpr)
+(multiple-value-bind (ds a f df) (grv-insn-reg-files 'isa.dxbc::dxbc 'isa.dxbc::add)
+  (gd-chk "dxbc-add-dsts" ds '(:gpr))
+  (gd-chk "dxbc-add-dst-slots" df '(0))
   (gd-chk "dxbc-add-args" a '(:gpr :gpr))
   (gd-chk "dxbc-add-slots" f '(1 2)))
 
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.dxbc::dxbc 'isa.dxbc::movc)
-  (gd-chk "dxbc-movc-dst" d :gpr)
+(multiple-value-bind (ds a f) (grv-insn-reg-files 'isa.dxbc::dxbc 'isa.dxbc::movc)
+  (gd-chk "dxbc-movc-dsts" ds '(:gpr))
   (gd-chk "dxbc-movc-args" a '(:gpr :gpr :gpr))
   (gd-chk "dxbc-movc-slots" f '(1 2 3)))
 
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::iadd3-rr)
-  (gd-chk "sm89-iadd3-dst" d :gpr)
+;; Multi-destination DEFINSNs: SM89 IADD3 (GPR + carry predicates), ISETP (dual predicates), PLOP3 (dual predicates)
+(multiple-value-bind (ds a f df) (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::iadd3-rr
+                                                     :expect-fields '(ra rb rc rd p q)
+                                                     :expect-dsts '(rd p q))
+  (gd-chk "sm89-iadd3-dsts" ds '(:gpr :pred :pred))
+  (gd-chk "sm89-iadd3-dst-fields" (mapcar #'symbol-name df) '("RD" "P" "Q"))
   (gd-chk "sm89-iadd3-has-ra" (and (member "RA" (mapcar #'symbol-name f) :test #'string=) t) t)
   (gd-chk "sm89-iadd3-has-rb" (and (member "RB" (mapcar #'symbol-name f) :test #'string=) t) t)
   (gd-chk "sm89-iadd3-all-gpr-ra" (eq (nth (position "RA" (mapcar #'symbol-name f) :test #'string=) a) :gpr) t))
 
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::sel-rr)
+(multiple-value-bind (ds a f) (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::sel-rr)
   (let ((names (mapcar #'symbol-name f)))
-    (gd-chk "sm89-sel-dst" d :gpr)
+    (gd-chk "sm89-sel-dsts" ds '(:gpr))
     (gd-chk "sm89-sel-pred-s" (nth (position "PRED-S" names :test #'string=) a) :pred)))
 
-(multiple-value-bind (d a f) (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::isetp-rr)
+(multiple-value-bind (ds a f df) (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::isetp-rr
+                                                     :expect-fields '(ra rb pred-d pred-dn)
+                                                     :expect-dsts '(pred-d pred-dn))
   (let ((names (mapcar #'symbol-name f)))
-    (gd-chk "sm89-isetp-dst" d :pred)
+    (gd-chk "sm89-isetp-dsts" ds '(:pred :pred))
+    (gd-chk "sm89-isetp-dst-fields" (mapcar #'symbol-name df) '("PRED-D" "PRED-DN"))
     (gd-chk "sm89-isetp-ra" (nth (position "RA" names :test #'string=) a) :gpr)
     (gd-chk "sm89-isetp-rb" (nth (position "RB" names :test #'string=) a) :gpr)))
+
+(multiple-value-bind (ds a f df) (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::plop3
+                                                     :expect-fields '(pred-a pred-b pred-c pred-d pred-dn)
+                                                     :expect-dsts '(pred-d pred-dn))
+  (gd-chk "sm89-plop3-dsts" ds '(:pred :pred))
+  (gd-chk "sm89-plop3-dst-fields" (mapcar #'symbol-name df) '("PRED-D" "PRED-DN"))
+  (gd-chk "sm89-plop3-args" a '(:pred :pred :upr))
+  (gd-chk "sm89-plop3-fields" (mapcar #'symbol-name f) '("PRED-A" "PRED-B" "PRED-C")))
+
+(multiple-value-bind (ds a f df) (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::psetp
+                                                     :expect-fields '(pred-a pred-b pred-c pred-d pred-dn)
+                                                     :expect-dsts '(pred-d pred-dn))
+  (gd-chk "sm89-psetp-dsts" ds '(:pred :pred))
+  (gd-chk "sm89-psetp-dst-fields" (mapcar #'symbol-name df) '("PRED-D" "PRED-DN"))
+  (gd-chk "sm89-psetp-args" a '(:pred :pred :pred))
+  (gd-chk "sm89-psetp-fields" (mapcar #'symbol-name f) '("PRED-A" "PRED-B" "PRED-C")))
+
+;; 2b. Build-time refusal when an operand/destination field has no derived class or arity mismatches
+(gd-chk "refuse-unclassified-cuda-field"
+  (multiple-value-bind (ds a f df why)
+      (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::add :expect-fields '(ra rb rc) :error-p nil)
+    (declare (ignore ds a f df))
+    why)
+  :unclassified-field)
+(gd-chk "refuse-unclassified-sm89-imm"
+  (multiple-value-bind (ds a f df why)
+      (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::lop3-rr :expect-fields '(ra rb rc lut) :error-p nil)
+    (declare (ignore ds a f df))
+    why)
+  :unclassified-field)
+(gd-chk "refuse-non-dst-field"
+  (multiple-value-bind (ds a f df why)
+      (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::add :expect-dsts '(ra) :error-p nil)
+    (declare (ignore ds a f df))
+    why)
+  :unclassified-dst)
+(gd-chk "refuse-arity-mismatch"
+  (multiple-value-bind (ds a f df why)
+      (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::add :expect-arity 3 :error-p nil)
+    (declare (ignore ds a f df))
+    why)
+  :arity-mismatch)
+(gd-chk "refuse-missing-dst"
+  (multiple-value-bind (ds a f df why)
+      (grv-insn-reg-files 'isa.cuda::cuda 'isa.cuda::st.global :require-dst t :error-p nil)
+    (declare (ignore ds a f df))
+    why)
+  :missing-dst)
+
+;; 2c. Tile-derived operand kinds (preserves :u64/:f64 instead of flattening to :u32; cross-checks DEFINSN)
+(let ((tiles '((:op "add" :rkind :u32 :okinds (:u32 :u32) :body b1)
+               (:op "add64" :rkind :u64 :okinds (:u64 :u64) :body b2)
+               (:op "dadd" :rkind :f64 :okinds (:f64 :f64) :body b3)
+               (:op "selp" :rkind :u32 :okinds (:u32 :u32 :bool) :body b4)
+               (:op "bad-selp" :rkind :u32 :okinds (:u32 :u32 :u32) :body b5))))
+  (gd-chk "tile-okinds-u32"  (grv-decl-tile-okinds tiles "add" 'isa.cuda::cuda) '(:u32 :u32))
+  (gd-chk "tile-okinds-u64"  (grv-decl-tile-okinds tiles "add64") '(:u64 :u64))
+  (gd-chk "tile-okinds-f64"  (grv-decl-tile-okinds tiles "dadd" 'isa.nvsass::sm89 :insn-name 'isa.nvsass::dadd-rr) '(:f64 :f64))
+  (gd-chk "tile-okinds-selp" (grv-decl-tile-okinds tiles "selp" 'isa.cuda::cuda) '(:u32 :u32 :bool))
+  (gd-chk "tile-okinds-refuse-mismatch"
+    (multiple-value-bind (oks why)
+        (grv-decl-tile-okinds tiles "bad-selp" 'isa.cuda::cuda :insn-name 'isa.cuda::selp :error-p nil)
+      (declare (ignore oks))
+      why)
+    :kind-mismatch))
+
+;; 2d. CASE/COND macro body traversal (SM89 FRND-RR dispatches via CASE over fmt)
+(multiple-value-bind (ds a) (grv-insn-reg-files 'isa.nvsass::sm89 'isa.nvsass::frnd-rr :require-dst t)
+  (gd-chk "sm89-frnd-dsts" ds '(:gpr))
+  (gd-chk "sm89-frnd-has-gpr-arg" (and (member :gpr a) t) t))
 
 ;; 3. DEFINSN assembly-head & binary encoding round-trip via grv-decl-enc-word / grvenc
 (gd-chk "cuda-asm-head" (grv-insn-asm-head 'isa.cuda::cuda 'isa.cuda::selp) "selp")
