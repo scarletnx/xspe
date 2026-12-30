@@ -1850,6 +1850,8 @@ xspe_eval_test(isel_fpflags ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_IS
 xspe_cdc60_files(isel_softf_c60 "cdc6600" ON)
 xspe_eval_test(isel_softf ${XSPE_CORE} ${XSPE_RV64} ${isel_softf_c60} ${XSPE_X86} ${XSPE_ISEL_CORE}
     ${XSPE_ISEL_SOFTF} ${XSPE_ISEL_RV64} ${XSPE_ISEL_C60} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/softf.lisp)
+# the range rewrite that made a form (ranged.lisp): the index names what a walk of every rewrite names
+xspe_eval_test(isel_rangename ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/rangename.lisp)
 # what the cover knows of an exact expression's width, and the widths a choice's test gives to what
 # its branches read (match.lisp's UWIDTH, tile.lisp's CONST-RANGE, TEST-RANGES, RANGE-ASSUME)
 xspe_eval_test(isel_ranges ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/ranges.lisp)
