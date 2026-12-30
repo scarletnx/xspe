@@ -36,7 +36,7 @@
 
         <nav class="nav-tabs" role="tablist" aria-label="Primary sections">
           <button class="nav-tab active" data-tab="graph" role="tab" aria-selected="true">
-            <span>Wiring Graph</span>
+            <span class="nav-full">Wiring Graph</span><span class="nav-short">Graph</span>
           </button>
           <button class="nav-tab" data-tab="audit" role="tab" aria-selected="false">
             <span>Audit</span>
@@ -47,11 +47,11 @@
             <span class="tab-badge" id="badge-machines">0</span>
           </button>
           <button class="nav-tab" data-tab="presenters" role="tab" aria-selected="false">
-            <span>Presenters</span>
+            <span class="nav-full">Presenters</span><span class="nav-short">GPU</span>
             <span class="tab-badge" id="badge-presenters">0</span>
           </button>
           <button class="nav-tab" data-tab="paths" role="tab" aria-selected="false">
-            <span>Instruction Paths</span>
+            <span class="nav-full">Instruction Paths</span><span class="nav-short">Paths</span>
           </button>
         </nav>
 
@@ -80,39 +80,44 @@
       <main class="workspace">
         <!-- TAB 1: WIRING GRAPH -->
         <section id="view-graph" class="view active">
-          <div class="graph-toolbar">
+          <div class="graph-toolbar" id="graph-toolbar">
             <div class="toolbar-row primary">
-              <div class="control-group">
+              <div class="control-group control-console">
                 <label class="control-label" for="console-select">Console</label>
                 <div class="select-wrap">
                   <select id="console-select"></select>
                 </div>
               </div>
 
-              <div class="control-group">
-                <label class="control-label">Mode</label>
-                <div class="segmented" id="mode-pills"></div>
-              </div>
+              <button id="btn-filters" class="btn-secondary mobile-only" type="button" aria-expanded="false" aria-controls="graph-filters">Filters</button>
+              <button id="btn-fit-m" class="btn-secondary mobile-only" type="button" title="Fit graph to view">Fit</button>
 
-              <div class="search-field">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="11" cy="11" r="7"></circle>
-                  <path d="m20 20-3.5-3.5"></path>
-                </svg>
-                <input id="graph-search" type="search" placeholder="Filter symbol, device, ISA, file…" autocomplete="off">
-              </div>
+              <div class="toolbar-extra" id="graph-filters">
+                <div class="control-group">
+                  <label class="control-label">Mode</label>
+                  <div class="segmented" id="mode-pills"></div>
+                </div>
 
-              <label class="toggle-chip">
-                <input type="checkbox" id="only-findings">
-                <span class="chip-dot warn"></span>
-                <span>Only loose / findings</span>
-              </label>
+                <div class="search-field">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="11" cy="11" r="7"></circle>
+                    <path d="m20 20-3.5-3.5"></path>
+                  </svg>
+                  <input id="graph-search" type="search" placeholder="Filter symbol, device, ISA, file…" autocomplete="off">
+                </div>
 
-              <div class="toolbar-spacer"></div>
-              <div class="graph-metrics mono" id="graph-metrics">0 boxes · 0 wires</div>
-              <div class="btn-group">
-                <button id="btn-fit" class="btn-secondary" title="Fit graph to view (F)">Fit</button>
-                <button id="btn-reset" class="btn-secondary" title="Reset filters and view">Reset</button>
+                <label class="toggle-chip">
+                  <input type="checkbox" id="only-findings">
+                  <span class="chip-dot warn"></span>
+                  <span>Only loose / findings</span>
+                </label>
+
+                <div class="toolbar-spacer"></div>
+                <div class="graph-metrics mono" id="graph-metrics">0 boxes · 0 wires</div>
+                <div class="btn-group">
+                  <button id="btn-fit" class="btn-secondary" title="Fit graph to view (F)">Fit</button>
+                  <button id="btn-reset" class="btn-secondary" title="Reset filters and view">Reset</button>
+                </div>
               </div>
             </div>
 
@@ -125,17 +130,6 @@
           <div class="graph-stage-wrap">
             <div class="graph-canvas-wrap" id="graph-canvas-wrap">
               <svg id="graph-svg" class="graph-svg" xmlns="http://www.w3.org/2000/svg">
-                <defs>
-                  <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                    <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--wire-active)"></path>
-                  </marker>
-                  <marker id="arrow-optional" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                    <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--wire-optional)"></path>
-                  </marker>
-                  <marker id="arrow-finding" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                    <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--wire-finding)"></path>
-                  </marker>
-                </defs>
                 <g id="graph-viewport">
                   <g id="layer-columns"></g>
                   <g id="layer-edges"></g>

@@ -35,7 +35,17 @@ const state = {
   enabledLayers: new Set(['console', 'own', 'shared', 'pc', 'registered', 'loose']),
   selectedNodeId: null,
   transform: { x: 40, y: 40, k: 1 },
-  layout: { nodes: new Map(), edges: [], width: 1200, height: 640 },
+  layout: { nodes: new Map(), edges: [], adj: null, adjEdgesRef: null, orientation: 'horizontal', width: 1200, height: 640 },
+  domCache: null,
+  tracedNodes: [],
+  tracedWires: [],
+  lastTraceId: null,
+  wrapRect: { left: 0, top: 0, width: 800, height: 600 },
+  rafPending: false,
+  interacting: false,
+  interactTimer: 0,
+  suppressClick: false,
+  filtersOpen: false,
   auditSev: 'all',
   auditCat: 'all',
   auditSearch: '',
@@ -464,6 +474,11 @@ function getFilteredGraph() {
   return { nodes, edges };
 }
 
+function isPortraitLayout() {
+  const r = state.wrapRect;
+  return r.width > 0 && r.width <= 720 && r.height > r.width;
+}
+
 function computeLayout(nodes) {
   const buckets = new Map();
   const lmap = new Map(LAYERS.map((l) => [l.key, l]));
@@ -473,14 +488,47 @@ function computeLayout(nodes) {
     buckets.get(col).push(n);
   }
   const cols = [...buckets.keys()].sort((a, b) => a - b);
+  const positions = new Map();
+  const columns = [];
+
+  if (isPortraitLayout()) {
+    const perRow = 2;
+    const W = 164, H = 46, GX = 12, GY = 10, PX = 14, BAND_PAD = 10, HEAD_H = 26, BAND_GAP = 32;
+    const bandW = perRow * W + (perRow - 1) * GX + BAND_PAD * 2;
+    let curY = 14;
+    cols.forEach((c) => {
+      const list = buckets.get(c).sort((a, b) => a.label.localeCompare(b.label));
+      const rows = Math.max(1, Math.ceil(list.length / perRow));
+      const bandH = HEAD_H + rows * H + Math.max(0, rows - 1) * GY + BAND_PAD;
+      columns.push({ title: COL_HEADERS[c] || 'Layer', count: list.length, x: PX, y: curY, w: bandW, h: bandH });
+      list.forEach((n, i) => {
+        const rx = i % perRow;
+        const ry = Math.floor(i / perRow);
+        positions.set(n.id, {
+          node: n,
+          x: PX + BAND_PAD + rx * (W + GX),
+          y: curY + HEAD_H + ry * (H + GY),
+          w: W,
+          h: H,
+        });
+      });
+      curY += bandH + BAND_GAP;
+    });
+    return {
+      positions,
+      columns,
+      orientation: 'vertical',
+      width: Math.max(360, bandW + PX * 2),
+      height: Math.max(300, curY),
+    };
+  }
+
   const W = 200, H = 46, GX = 86, GY = 14, PX = 36, PT = 54, PB = 36;
   let maxH = 340;
   for (const c of cols) {
     const list = buckets.get(c);
     maxH = Math.max(maxH, list.length * H + Math.max(0, list.length - 1) * GY);
   }
-  const positions = new Map();
-  const columns = [];
   cols.forEach((c, idx) => {
     const list = buckets.get(c).sort((a, b) => a.label.localeCompare(b.label));
     const x = PX + idx * (W + GX);
@@ -489,19 +537,132 @@ function computeLayout(nodes) {
     columns.push({ title: COL_HEADERS[c] || 'Layer', count: list.length, x: x - 12, y: 14, w: W + 24, h: maxH + PT + 10 });
     list.forEach((n, r) => positions.set(n.id, { node: n, x, y: sy + r * (H + GY), w: W, h: H }));
   });
-  return { positions, columns, width: Math.max(760, PX * 2 + cols.length * W + Math.max(0, cols.length - 1) * GX), height: maxH + PT + PB + 18 };
+  return {
+    positions,
+    columns,
+    orientation: 'horizontal',
+    width: Math.max(760, PX * 2 + cols.length * W + Math.max(0, cols.length - 1) * GX),
+    height: maxH + PT + PB + 18,
+  };
 }
 
 function truncate(s, max) {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
+function buildAdjacency(edges) {
+  const adj = new Map();
+  for (const e of edges) {
+    if (!adj.has(e.from)) adj.set(e.from, []);
+    if (!adj.has(e.to)) adj.set(e.to, []);
+    adj.get(e.from).push(e);
+    if (e.to !== e.from) adj.get(e.to).push(e);
+  }
+  return adj;
+}
+
+function makeFrag() {
+  return typeof document.createDocumentFragment === 'function' ? document.createDocumentFragment() : null;
+}
+
+function refreshWrapRect() {
+  const wrap = $('#graph-canvas-wrap');
+  if (!wrap || typeof wrap.getBoundingClientRect !== 'function') return state.wrapRect;
+  const r = wrap.getBoundingClientRect();
+  if (r.width > 0 && r.height > 0) {
+    state.wrapRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+  }
+  return state.wrapRect;
+}
+
+function beginInteract() {
+  const wrap = $('#graph-canvas-wrap');
+  if (!state.interacting) {
+    state.interacting = true;
+    if (wrap) wrap.classList.add('interacting');
+  }
+  if (typeof clearTimeout === 'function' && state.interactTimer) {
+    clearTimeout(state.interactTimer);
+    state.interactTimer = 0;
+  }
+}
+
+function settleInteract(delayMs = 160) {
+  if (typeof clearTimeout === 'function' && state.interactTimer) clearTimeout(state.interactTimer);
+  const finish = () => {
+    state.interacting = false;
+    state.interactTimer = 0;
+    const wrap = $('#graph-canvas-wrap');
+    if (wrap) wrap.classList.remove('interacting');
+  };
+  if (typeof setTimeout === 'function' && delayMs > 0) state.interactTimer = setTimeout(finish, delayMs);
+  else finish();
+}
+
+function scheduleTransform() {
+  if (typeof requestAnimationFrame !== 'function') {
+    applyTransform();
+    return;
+  }
+  if (state.rafPending) return;
+  state.rafPending = true;
+  requestAnimationFrame(() => {
+    state.rafPending = false;
+    applyTransform();
+  });
+}
+
+function wirePathD(a, b, vertical) {
+  if (vertical) {
+    const x1 = a.x + a.w / 2, x2 = b.x + b.w / 2;
+    const down = b.y >= a.y;
+    const y1 = down ? a.y + a.h : a.y;
+    const y2 = down ? b.y : b.y + b.h;
+    const dy = Math.max(20, Math.abs(y2 - y1) * 0.45);
+    const c1y = down ? y1 + dy : y1 - dy;
+    const c2y = down ? y2 - dy : y2 + dy;
+    const ay = down ? y2 - 5 : y2 + 5;
+    return `M ${x1} ${y1} C ${x1} ${c1y}, ${x2} ${c2y}, ${x2} ${y2} M ${x2 - 3} ${ay} L ${x2} ${y2} L ${x2 + 3} ${ay}`;
+  }
+  const y1 = a.y + a.h / 2, y2 = b.y + b.h / 2;
+  const forward = b.x >= a.x + a.w - 1;
+  const back = a.x >= b.x + b.w - 1;
+  const x1 = forward ? a.x + a.w : back ? a.x : a.x + a.w;
+  const x2 = forward ? b.x : back ? b.x + b.w : b.x + b.w;
+  const dx = Math.max(36, Math.abs(x2 - x1) * 0.48);
+  const c1x = back ? x1 - dx : x1 + dx;
+  const c2x = back ? x2 + dx : forward ? x2 - dx : x2 + dx;
+  const ax = back || !forward ? x2 + 6 : x2 - 6;
+  return `M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2} M ${ax} ${y2 - 3.2} L ${x2} ${y2} L ${ax} ${y2 + 3.2}`;
+}
+
 function renderGraph(autoFit = false) {
+  refreshWrapRect();
   const { nodes, edges } = getFilteredGraph();
   const layout = computeLayout(nodes);
-  state.layout = { nodes: layout.positions, edges, width: layout.width, height: layout.height };
+  const vertical = layout.orientation === 'vertical';
+  state.layout = {
+    nodes: layout.positions,
+    edges,
+    adj: buildAdjacency(edges),
+    adjEdgesRef: edges,
+    orientation: layout.orientation,
+    width: layout.width,
+    height: layout.height,
+  };
+  state.tracedNodes = [];
+  state.tracedWires = [];
+  state.lastTraceId = null;
   const fileCount = state.graph.fileCount ? ` · ${state.graph.fileCount} files` : '';
   $('#graph-metrics').textContent = `${nodes.length}/${state.graph.nodes.length} boxes · ${edges.length} wires · ${state.graph.loose.length} loose${fileCount} · mode=${state.mode}`;
+
+  const svg = $('#graph-svg');
+  if (svg) {
+    svg.classList.remove('tracing');
+    svg.setAttribute('width', String(layout.width));
+    svg.setAttribute('height', String(layout.height));
+    svg.setAttribute('viewBox', `0 0 ${layout.width} ${layout.height}`);
+  }
 
   const colG = $('#layer-columns');
   const edgeG = $('#layer-edges');
@@ -510,30 +671,39 @@ function renderGraph(autoFit = false) {
   edgeG.innerHTML = '';
   nodeG.innerHTML = '';
 
+  const colFrag = makeFrag() || colG;
   for (const c of layout.columns) {
-    colG.appendChild(svgEl('rect', { class: 'col-guide', x: c.x, y: c.y, width: c.w, height: c.h }));
-    const t = svgEl('text', { class: 'col-header', x: c.x + 12, y: c.y + 22 });
+    colFrag.appendChild(svgEl('rect', { class: 'col-guide', x: c.x, y: c.y, width: c.w, height: c.h }));
+    const t = svgEl('text', { class: 'col-header', x: c.x + 12, y: c.y + 19 });
     t.textContent = `${c.title} (${c.count})`;
-    colG.appendChild(t);
+    colFrag.appendChild(t);
   }
+  if (colFrag !== colG) colG.appendChild(colFrag);
 
+  const wireByKey = new Map();
+  const edgeFrag = makeFrag() || edgeG;
   for (const e of edges) {
     const a = layout.positions.get(e.from);
     const b = layout.positions.get(e.to);
     if (!a || !b) continue;
-    const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2;
-    const dx = Math.max(36, Math.abs(x2 - x1) * 0.48);
-    const marker = e.kind === 'finding' ? 'url(#arrow-finding)' : e.kind === 'active' ? 'url(#arrow-active)' : 'url(#arrow-optional)';
-    edgeG.appendChild(svgEl('path', {
+    const path = svgEl('path', {
       class: `wire ${e.kind}`,
-      d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+      d: wirePathD(a, b, vertical),
       'data-from': e.from,
       'data-to': e.to,
-      'marker-end': marker,
-    }));
+    });
+    const k = `${e.from}->${e.to}`;
+    if (!wireByKey.has(k)) wireByKey.set(k, []);
+    wireByKey.get(k).push(path);
+    edgeFrag.appendChild(path);
   }
+  if (edgeFrag !== edgeG) edgeG.appendChild(edgeFrag);
 
   const lmap = new Map(LAYERS.map((l) => [l.key, l]));
+  const nodeById = new Map();
+  const nodeFrag = makeFrag() || nodeG;
+  const maxLbl = vertical ? 19 : 24;
+  const maxSub = vertical ? 23 : 29;
   for (const pos of layout.positions.values()) {
     const { node, x, y, w, h } = pos;
     const lm = lmap.get(node.layer);
@@ -545,115 +715,197 @@ function renderGraph(autoFit = false) {
     const rect = svgEl('rect', { class: 'node-rect', width: w, height: h, fill: `var(${lm.bgVar})`, stroke: `var(${lm.colorVar})` });
     if (node.loose) rect.setAttribute('stroke-dasharray', '4 3');
     g.appendChild(rect);
-    const lbl = svgEl('text', { class: 'node-label', x: 11, y: 19 });
-    lbl.textContent = truncate(node.label, 24);
+    const lbl = svgEl('text', { class: 'node-label', x: 10, y: 19 });
+    lbl.textContent = truncate(node.label, maxLbl);
     g.appendChild(lbl);
-    const sub = svgEl('text', { class: 'node-sub', x: 11, y: 35 });
-    sub.textContent = truncate(node.subtitle || node.kind, 29);
+    const sub = svgEl('text', { class: 'node-sub', x: 10, y: 35 });
+    sub.textContent = truncate(node.subtitle || node.kind, maxSub);
     g.appendChild(sub);
-    if (node.loose) g.appendChild(svgEl('circle', { class: 'node-finding-dot', cx: w - 12, cy: 12, r: 4.5 }));
-
-    g.addEventListener('mouseenter', () => highlightTrace(node.id));
-    g.addEventListener('mouseleave', () => highlightTrace(state.selectedNodeId));
-    g.addEventListener('click', (ev) => { ev.stopPropagation(); selectNode(node.id); });
-    nodeG.appendChild(g);
+    if (node.loose) g.appendChild(svgEl('circle', { class: 'node-finding-dot', cx: w - 11, cy: 11, r: 4 }));
+    nodeById.set(node.id, g);
+    nodeFrag.appendChild(g);
   }
+  if (nodeFrag !== nodeG) nodeG.appendChild(nodeFrag);
+  state.domCache = { nodeById, wireByKey };
 
+  updateFiltersBadge();
   if (autoFit) fitGraph();
   else applyTransform();
   renderMinimap();
 }
 
+function clearFastTrace() {
+  const svg = $('#graph-svg');
+  if (svg) svg.classList.remove('tracing');
+  for (let i = 0; i < state.tracedNodes.length; i++) state.tracedNodes[i].classList.remove('traced');
+  for (let i = 0; i < state.tracedWires.length; i++) state.tracedWires[i].classList.remove('highlighted');
+  state.tracedNodes = [];
+  state.tracedWires = [];
+}
+
 function highlightTrace(startId) {
-  const nodeEls = $$('#layer-nodes .node-group');
-  const wireEls = $$('#layer-edges .wire');
-  const edgeG = $('#layer-edges');
-  if (!startId) {
-    nodeEls.forEach((n) => n.classList.remove('dimmed'));
-    wireEls.forEach((w) => w.classList.remove('dimmed', 'highlighted'));
+  const edges = state.layout.edges || [];
+  const fast = state.layout.adjEdgesRef === edges && state.domCache;
+  if (fast) {
+    if (startId === state.lastTraceId) return;
+    state.lastTraceId = startId || null;
+    clearFastTrace();
+    if (!startId) return;
+    const svg = $('#graph-svg');
+    if (svg) svg.classList.add('tracing');
+    const list = state.layout.adj?.get(startId) || [];
+    const seenN = new Set([startId]);
+    const n0 = state.domCache.nodeById.get(startId);
+    if (n0) { n0.classList.add('traced'); state.tracedNodes.push(n0); }
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      for (const id of [e.from, e.to]) {
+        if (seenN.has(id)) continue;
+        seenN.add(id);
+        const ne = state.domCache.nodeById.get(id);
+        if (ne) { ne.classList.add('traced'); state.tracedNodes.push(ne); }
+      }
+      const ws = state.domCache.wireByKey.get(`${e.from}->${e.to}`);
+      if (ws) {
+        for (let j = 0; j < ws.length; j++) {
+          ws[j].classList.add('highlighted');
+          state.tracedWires.push(ws[j]);
+        }
+      }
+    }
     return;
   }
-  const edges = state.layout.edges || [];
+
+  const nodeEls = $$('#layer-nodes .node-group');
+  const wireEls = $$('#layer-edges .wire');
+  if (!startId) {
+    for (let i = 0; i < nodeEls.length; i++) nodeEls[i].classList.remove('dimmed');
+    for (let i = 0; i < wireEls.length; i++) wireEls[i].classList.remove('dimmed', 'highlighted');
+    return;
+  }
+  const adj = buildAdjacency(edges);
+  const list = adj.get(startId) || [];
   const keepN = new Set([startId]);
   const keepE = new Set();
-  for (const e of edges) {
-    if (e.from !== startId && e.to !== startId) continue;
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
     keepE.add(`${e.from}->${e.to}`);
     keepN.add(e.from);
     keepN.add(e.to);
   }
-  nodeEls.forEach((n) => n.classList.toggle('dimmed', !keepN.has(n.dataset.id)));
-  wireEls.forEach((w) => {
+  for (let i = 0; i < nodeEls.length; i++) {
+    const n = nodeEls[i];
+    n.classList.toggle('dimmed', !keepN.has(n.dataset.id));
+  }
+  for (let i = 0; i < wireEls.length; i++) {
+    const w = wireEls[i];
     const hit = keepE.has(`${w.dataset.from}->${w.dataset.to}`);
     w.classList.toggle('highlighted', hit);
     w.classList.toggle('dimmed', !hit);
-    if (hit && edgeG) edgeG.appendChild(w);
-  });
+  }
 }
 
 function applyTransform() {
   const { x, y, k } = state.transform;
-  $('#graph-viewport').setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${k.toFixed(4)})`);
+  const svg = $('#graph-svg');
+  if (svg && svg.style) {
+    svg.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${k.toFixed(4)})`;
+  }
   $('#zoom-label').textContent = `${Math.round(k * 100)}%`;
   renderMinimapViewport();
 }
 
 function fitGraph() {
-  const rect = $('#graph-canvas-wrap').getBoundingClientRect();
+  const rect = refreshWrapRect();
   if (!rect.width || !rect.height) return;
-  const availW = Math.max(320, rect.width - 216);
-  const availH = Math.max(240, rect.height - 80);
-  const k = Math.max(0.25, Math.min(1.22, Math.min(availW / state.layout.width, availH / state.layout.height)));
+  const vertical = state.layout.orientation === 'vertical';
+  const compact = rect.width <= 820;
+  if (vertical) {
+    const padX = 8, padT = 8, padB = 56;
+    const availW = Math.max(120, rect.width - padX * 2);
+    const availH = Math.max(160, rect.height - padT - padB);
+    const fitW = availW / state.layout.width;
+    const fitAll = Math.min(fitW, availH / state.layout.height);
+    // Keep text readable on tall kits by preferring width-fit over shrinking below 0.65
+    const k = Math.max(0.5, Math.min(1.12, fitAll >= 0.65 ? fitAll : fitW));
+    const y = state.layout.height * k <= availH ? padT + (availH - state.layout.height * k) / 2 : padT;
+    state.transform = { k, x: padX + (availW - state.layout.width * k) / 2, y };
+    applyTransform();
+    return;
+  }
+  const padL = compact ? 12 : 28;
+  const padR = compact ? 12 : 188;
+  const padT = compact ? 12 : 24;
+  const padB = compact ? 54 : 56;
+  const availW = Math.max(120, rect.width - padL - padR);
+  const availH = Math.max(140, rect.height - padT - padB);
+  const minK = compact ? 0.14 : 0.22;
+  const k = Math.max(minK, Math.min(1.22, Math.min(availW / state.layout.width, availH / state.layout.height)));
   state.transform = {
     k,
-    x: 28 + (availW - state.layout.width * k) / 2,
-    y: 24 + (availH - state.layout.height * k) / 2,
+    x: padL + (availW - state.layout.width * k) / 2,
+    y: padT + (availH - state.layout.height * k) / 2,
   };
   applyTransform();
 }
 
 function zoomAt(factor, clientX, clientY) {
-  const rect = $('#graph-canvas-wrap').getBoundingClientRect();
+  const rect = state.wrapRect.width ? state.wrapRect : refreshWrapRect();
   const cx = clientX !== undefined ? clientX - rect.left : rect.width / 2;
   const cy = clientY !== undefined ? clientY - rect.top : rect.height / 2;
   const oldK = state.transform.k;
-  const newK = Math.max(0.2, Math.min(2.6, oldK * factor));
+  const newK = Math.max(0.14, Math.min(2.8, oldK * factor));
   const r = newK / oldK;
   state.transform = { k: newK, x: cx - (cx - state.transform.x) * r, y: cy - (cy - state.transform.y) * r };
-  applyTransform();
+  scheduleTransform();
 }
 
 function centerOnNode(id) {
   const pos = state.layout.nodes.get(id);
   if (!pos) return;
-  const rect = $('#graph-canvas-wrap').getBoundingClientRect();
-  const k = Math.max(state.transform.k, 0.95);
-  state.transform = { k, x: rect.width / 2 - (pos.x + pos.w / 2) * k, y: rect.height / 2 - (pos.y + pos.h / 2) * k };
+  const rect = refreshWrapRect();
+  const k = Math.max(state.transform.k, rect.width <= 820 ? 0.72 : 0.95);
+  const yBias = rect.width <= 820 ? rect.height * 0.28 : rect.height / 2;
+  state.transform = { k, x: rect.width / 2 - (pos.x + pos.w / 2) * k, y: yBias - (pos.y + pos.h / 2) * k };
   applyTransform();
 }
 
 function renderMinimap() {
+  if (state.wrapRect.width && state.wrapRect.width <= 820) return;
   const svg = $('#minimap-svg');
   const w = state.layout.width || 1000, h = state.layout.height || 600;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   svg.innerHTML = '';
   const lmap = new Map(LAYERS.map((l) => [l.key, l]));
+  const frag = makeFrag() || svg;
   for (const pos of state.layout.nodes.values()) {
-    svg.appendChild(svgEl('rect', { x: pos.x, y: pos.y, width: pos.w, height: pos.h, rx: 4, fill: `var(${lmap.get(pos.node.layer).colorVar})`, opacity: 0.72 }));
+    frag.appendChild(svgEl('rect', { x: pos.x, y: pos.y, width: pos.w, height: pos.h, rx: 4, fill: `var(${lmap.get(pos.node.layer).colorVar})`, opacity: 0.72 }));
   }
-  svg.appendChild(svgEl('rect', { id: 'minimap-vp', fill: 'var(--accent)', 'fill-opacity': 0.14, stroke: 'var(--accent)', 'stroke-width': Math.max(4, w / 120) }));
+  frag.appendChild(svgEl('rect', { id: 'minimap-vp', fill: 'var(--accent)', 'fill-opacity': 0.14, stroke: 'var(--accent)', 'stroke-width': Math.max(4, w / 120) }));
+  if (frag !== svg) svg.appendChild(frag);
   renderMinimapViewport();
 }
 
 function renderMinimapViewport() {
+  if (state.wrapRect.width && state.wrapRect.width <= 820) return;
   const vp = $('#minimap-vp');
   if (!vp) return;
-  const rect = $('#graph-canvas-wrap').getBoundingClientRect();
+  const rect = state.wrapRect;
   const { x, y, k } = state.transform;
   vp.setAttribute('x', (-x / k).toFixed(1));
   vp.setAttribute('y', (-y / k).toFixed(1));
   vp.setAttribute('width', (rect.width / k).toFixed(1));
   vp.setAttribute('height', (rect.height / k).toFixed(1));
+}
+
+function updateFiltersBadge() {
+  const btn = $('#btn-filters');
+  if (!btn) return;
+  const offLayers = LAYERS.length - state.enabledLayers.size;
+  const active = (state.graphSearch.trim() ? 1 : 0) + (state.onlyFindings ? 1 : 0) + (offLayers > 0 ? 1 : 0);
+  btn.textContent = active ? `Filters (${active})` : 'Filters';
+  btn.classList.toggle('active', state.filtersOpen || active > 0);
+  btn.setAttribute('aria-expanded', state.filtersOpen ? 'true' : 'false');
 }
 
 function selectNode(id) {
@@ -1082,29 +1334,170 @@ function updateCmdK(query) {
 
 function initInteractions() {
   const wrap = $('#graph-canvas-wrap');
-  let drag = false, sx = 0, sy = 0, ox = 0, oy = 0;
+  const nodeG = $('#layer-nodes');
+  const pointers = new Map();
+  let mode = 'none'; // 'pan' | 'pinch'
+  let startX = 0, startY = 0, origX = 0, origY = 0, moved = false, downNodeId = null;
+  let pinchDist0 = 0, pinchMid0 = { x: 0, y: 0 }, pinchT0 = null;
+  let hoveredId = null;
+  let lastTap = { t: 0, x: 0, y: 0 };
+
+  if (typeof ResizeObserver === 'function' && wrap) {
+    new ResizeObserver(() => {
+      const prevCompact = state.wrapRect.width <= 820;
+      const prevOrient = state.layout.orientation;
+      refreshWrapRect();
+      const nowCompact = state.wrapRect.width <= 820;
+      const wantOrient = isPortraitLayout() ? 'vertical' : 'horizontal';
+      if (state.activeTab === 'graph' && state.graph) {
+        if (prevOrient !== wantOrient) renderGraph(true);
+        else if (prevCompact !== nowCompact) renderMinimap();
+        else renderMinimapViewport();
+      }
+    }).observe(wrap);
+  }
+
+  // Delegated node hover (desktop mouse only, skipped while dragging)
+  nodeG.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch' || state.interacting) return;
+    const g = e.target.closest?.('.node-group');
+    const id = g?.dataset?.id || null;
+    if (id && id !== hoveredId) {
+      hoveredId = id;
+      highlightTrace(id);
+    }
+  });
+  nodeG.addEventListener('pointerout', (e) => {
+    if (e.pointerType === 'touch' || state.interacting) return;
+    const to = e.relatedTarget?.closest?.('.node-group')?.dataset?.id || null;
+    if (!to && hoveredId) {
+      hoveredId = null;
+      highlightTrace(state.selectedNodeId);
+    }
+  });
+
+  const pinchMetrics = () => {
+    const [a, b] = [...pointers.values()];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    return { dist: Math.hypot(dx, dy) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+
   wrap.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.canvas-hud') || e.target.closest('.node-group')) return;
-    drag = true; wrap.classList.add('panning'); sx = e.clientX; sy = e.clientY; ox = state.transform.x; oy = state.transform.y;
-    wrap.setPointerCapture(e.pointerId);
+    if (e.target.closest?.('.canvas-hud')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    refreshWrapRect();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (wrap.setPointerCapture) {
+      try { wrap.setPointerCapture(e.pointerId); } catch {}
+    }
+    if (pointers.size === 1) {
+      mode = 'pan';
+      moved = false;
+      downNodeId = e.target.closest?.('.node-group')?.dataset?.id || null;
+      startX = e.clientX;
+      startY = e.clientY;
+      origX = state.transform.x;
+      origY = state.transform.y;
+    } else if (pointers.size === 2) {
+      mode = 'pinch';
+      moved = true;
+      downNodeId = null;
+      state.suppressClick = true;
+      const pm = pinchMetrics();
+      pinchDist0 = pm.dist;
+      pinchMid0 = { x: pm.x - state.wrapRect.left, y: pm.y - state.wrapRect.top };
+      pinchT0 = { ...state.transform };
+      beginInteract();
+    }
   });
+
   wrap.addEventListener('pointermove', (e) => {
-    if (!drag) return;
-    state.transform.x = ox + (e.clientX - sx);
-    state.transform.y = oy + (e.clientY - sy);
-    applyTransform();
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (mode === 'pinch' && pointers.size >= 2 && pinchT0) {
+      const pm = pinchMetrics();
+      const scale = pm.dist / pinchDist0;
+      const newK = Math.max(0.14, Math.min(2.8, pinchT0.k * scale));
+      const ratio = newK / pinchT0.k;
+      const mx = pm.x - state.wrapRect.left;
+      const my = pm.y - state.wrapRect.top;
+      state.transform = {
+        k: newK,
+        x: mx - (pinchMid0.x - pinchT0.x) * ratio,
+        y: my - (pinchMid0.y - pinchT0.y) * ratio,
+      };
+      scheduleTransform();
+    } else if (mode === 'pan' && pointers.size === 1) {
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) >= 7) {
+        moved = true;
+        state.suppressClick = true;
+        wrap.classList.add('panning');
+        beginInteract();
+      }
+      if (moved) {
+        state.transform.x = origX + dx;
+        state.transform.y = origY + dy;
+        scheduleTransform();
+      }
+    }
   });
-  const end = () => { drag = false; wrap.classList.remove('panning'); };
-  wrap.addEventListener('pointerup', end);
-  wrap.addEventListener('pointercancel', end);
-  wrap.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY); }, { passive: false });
-  $('#graph-svg').addEventListener('click', (e) => { if (!e.target.closest('.node-group')) closeInspector(); });
+
+  const endPointer = (e) => {
+    const wasTap = !moved && pointers.size === 1 && e.type === 'pointerup';
+    pointers.delete(e.pointerId);
+    if (pointers.size === 1) {
+      const [rem] = [...pointers.values()];
+      mode = 'pan';
+      startX = rem.x;
+      startY = rem.y;
+      origX = state.transform.x;
+      origY = state.transform.y;
+      moved = true;
+    } else if (pointers.size === 0) {
+      mode = 'none';
+      wrap.classList.remove('panning');
+      if (state.interacting) settleInteract(160);
+      if (wasTap) {
+        const hitId = downNodeId || e.target.closest?.('.node-group')?.dataset?.id || null;
+        if (hitId) {
+          selectNode(hitId);
+        } else {
+          const now = Date.now();
+          if (now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 28) {
+            fitGraph();
+            lastTap = { t: 0, x: 0, y: 0 };
+          } else {
+            lastTap = { t: now, x: e.clientX, y: e.clientY };
+            closeInspector();
+          }
+        }
+      }
+      downNodeId = null;
+      if (typeof setTimeout === 'function') setTimeout(() => { state.suppressClick = false; }, 40);
+      else state.suppressClick = false;
+    }
+  };
+  wrap.addEventListener('pointerup', endPointer);
+  wrap.addEventListener('pointercancel', endPointer);
+
+  wrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (!state.interacting) refreshWrapRect();
+    beginInteract();
+    const step = e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : (e.deltaY < 0 ? 1.12 : 1 / 1.12);
+    zoomAt(step, e.clientX, e.clientY);
+    settleInteract(180);
+  }, { passive: false });
+
   $('#minimap-box').addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
     const box = $('#minimap-box').getBoundingClientRect();
-    const wr = wrap.getBoundingClientRect();
+    const wr = refreshWrapRect();
     state.transform.x = wr.width / 2 - ((e.clientX - box.left) / box.width) * state.layout.width * state.transform.k;
     state.transform.y = wr.height / 2 - ((e.clientY - box.top) / box.height) * state.layout.height * state.transform.k;
-    applyTransform();
+    scheduleTransform();
   });
 }
 
@@ -1124,13 +1517,19 @@ async function main() {
   $('#graph-search').addEventListener('input', (e) => { state.graphSearch = e.target.value; renderGraph(false); });
   $('#only-findings').addEventListener('change', (e) => { state.onlyFindings = e.target.checked; renderGraph(true); });
   $('#btn-fit').addEventListener('click', fitGraph);
+  $('#btn-fit-m')?.addEventListener('click', fitGraph);
+  $('#btn-filters')?.addEventListener('click', () => {
+    state.filtersOpen = !state.filtersOpen;
+    $('#graph-toolbar')?.classList.toggle('filters-open', state.filtersOpen);
+    updateFiltersBadge();
+  });
   $('#btn-reset').addEventListener('click', () => {
     state.graphSearch = ''; state.onlyFindings = false; $('#graph-search').value = ''; $('#only-findings').checked = false;
     state.enabledLayers = new Set(['console', 'own', 'shared', 'pc', 'registered', 'loose']);
     closeInspector(); renderLayerChips(); renderGraph(true);
   });
-  $('#zoom-in').addEventListener('click', () => zoomAt(1.18));
-  $('#zoom-out').addEventListener('click', () => zoomAt(1 / 1.18));
+  $('#zoom-in').addEventListener('click', () => { refreshWrapRect(); zoomAt(1.18); });
+  $('#zoom-out').addEventListener('click', () => { refreshWrapRect(); zoomAt(1 / 1.18); });
   $('#insp-close').addEventListener('click', closeInspector);
   $('#audit-search').addEventListener('input', (e) => { state.auditSearch = e.target.value; renderAudit(); });
   $('#show-variants').addEventListener('change', (e) => { state.showVariants = e.target.checked; renderMachines(); });
@@ -1162,6 +1561,8 @@ async function main() {
   const req = requestedKitFromUrl();
   const initialKit = req.kit && state.kits.some((k) => k.kit === req.kit) ? req.kit : pickDefaultKit(state.kits);
   await loadKitGraph(initialKit, req.mode, Boolean(req.kit));
+  const initTab = new URLSearchParams(location.search).get('tab');
+  if (initTab && ['graph', 'audit', 'machines', 'presenters', 'paths'].includes(initTab)) switchTab(initTab);
 }
 
 main().catch((err) => { console.error(err); });

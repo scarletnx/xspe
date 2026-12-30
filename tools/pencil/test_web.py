@@ -111,6 +111,23 @@ const out = vm.runInContext(`(() => {
   highlightTrace('a');
   document.querySelectorAll = origQSA;
 
+  // GPU CSS transform on #graph-svg (no SVG attribute churn) + portrait vertical layout
+  state.wrapRect = { left: 0, top: 0, width: 1200, height: 800 };
+  const sampleNodes = [
+    { id: 'n1', layer: 'console', label: 'CPU' },
+    { id: 'n2', layer: 'own', label: 'Main' },
+  ];
+  const deskLayout = computeLayout(sampleNodes);
+  state.wrapRect = { left: 0, top: 0, width: 390, height: 700 };
+  const phoneLayout = computeLayout(sampleNodes);
+  state.layout = { nodes: phoneLayout.positions, edges: [], orientation: phoneLayout.orientation, width: phoneLayout.width, height: phoneLayout.height };
+  const origRect = document.querySelector('#graph-canvas-wrap').getBoundingClientRect;
+  document.querySelector('#graph-canvas-wrap').getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 700 });
+  fitGraph();
+  document.querySelector('#graph-canvas-wrap').getBoundingClientRect = origRect;
+  const svgTransform = document.querySelector('#graph-svg').style.transform || '';
+  const phoneZoom = state.transform.k;
+
   return {
     intFileCount: intKit.fileCount,
     arrFileCount: arrKit.fileCount,
@@ -127,6 +144,10 @@ const out = vm.runInContext(`(() => {
       bcDim: wBC.classList.has('dimmed'),
       cDim: nC.classList.has('dimmed'),
     },
+    deskOrient: deskLayout.orientation,
+    phoneOrient: phoneLayout.orientation,
+    svgTransform,
+    phoneZoom,
   };
 })()`, sandbox);
 
@@ -136,12 +157,19 @@ console.log(JSON.stringify(out));
 
 def main() -> int:
     app_js = ROOT / "app.js"
+    styles_css = ROOT / "styles.css"
     index_html = ROOT / "index.html"
     errors: list[str] = []
 
     app_bytes = app_js.stat().st_size
     if app_bytes > 65536:
         errors.append(f"app.js is {app_bytes} bytes (> 65536 cap)")
+    css_bytes = styles_css.stat().st_size
+    if css_bytes > 32768:
+        errors.append(f"styles.css is {css_bytes} bytes (> 32768 cap)")
+    html_bytes = index_html.stat().st_size
+    if html_bytes > 16384:
+        errors.append(f"index.html is {html_bytes} bytes (> 16384 cap)")
 
     html = index_html.read_text(encoding="utf-8")
     if re.search(r"<style\b|style\s*=|<script(?![^>]*\bsrc=)", html, re.IGNORECASE):
@@ -179,6 +207,12 @@ def main() -> int:
         tr = got.get("traceOneHop") or {}
         if not (tr.get("abHi") and tr.get("bcDim") and tr.get("cDim")):
             errors.append(f"hover trace should keep 1-hop direct wires only: {tr!r}")
+        if got.get("deskOrient") != "horizontal" or got.get("phoneOrient") != "vertical":
+            errors.append(f"layout orientation mismatch: desk={got.get('deskOrient')!r} phone={got.get('phoneOrient')!r}")
+        if "translate3d(" not in (got.get("svgTransform") or ""):
+            errors.append(f"expected GPU translate3d transform on #graph-svg, got {got.get('svgTransform')!r}")
+        if (got.get("phoneZoom") or 0) < 0.5:
+            errors.append(f"phone fit zoom too small: {got.get('phoneZoom')!r}")
 
     if errors:
         raise SystemExit("test_web: " + "; ".join(errors))
