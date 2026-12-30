@@ -11,18 +11,18 @@ fmul.rp: no mode refused (why 9); every mode refused (why 9)
 fmul.ftz.rz: no mode host 0, approximated 0, 0 float of 251; every mode host 2, approximated 0, 0 float of 251
 fmul.rz neg: no mode host 0, approximated 0, 0 float of 237; every mode host 2, approximated 0, 0 float of 237
 fadd.ftz: no mode host 0, approximated 0, 1 float of 111; every mode host 0, approximated 0, 1 float of 99
-fadd: no mode host 0, approximated 0, 0 float of 453; every mode host 1, approximated 0, 1 float of 99
-fadd neg-b: no mode host 0, approximated 0, 0 float of 454; every mode host 1, approximated 0, 1 float of 101
-fadd abs-a: no mode host 0, approximated 0, 0 float of 454; every mode host 1, approximated 0, 1 float of 100
-fadd.sat: no mode host 0, approximated 0, 0 float of 465; every mode host 1, approximated 0, 1 float of 108
-fadd.rz: no mode host 0, approximated 0, 0 float of 422; every mode host 1, approximated 0, 3 float of 142
-fadd.ftz.rz: no mode host 0, approximated 0, 0 float of 437; every mode host 1, approximated 0, 5 float of 168
-ffma.ftz: no mode host 0, approximated 0, 0 float of 534; every mode host 0, approximated 0, 1 float of 107
-ffma: no mode host 0, approximated 0, 0 float of 515; every mode host 1, approximated 0, 1 float of 107
-ffma neg-c: no mode host 0, approximated 0, 0 float of 516; every mode host 1, approximated 0, 1 float of 109
-ffma.sat: no mode host 0, approximated 0, 0 float of 527; every mode host 1, approximated 0, 1 float of 116
-ffma.rz: no mode host 0, approximated 0, 0 float of 484; every mode host 2, approximated 0, 0 float of 484
-ffma.ftz.rz: no mode host 0, approximated 0, 0 float of 503; every mode host 2, approximated 0, 0 float of 503
+fadd: no mode host 0, approximated 0, 0 float of 457; every mode host 1, approximated 0, 1 float of 99
+fadd neg-b: no mode host 0, approximated 0, 0 float of 458; every mode host 1, approximated 0, 1 float of 101
+fadd abs-a: no mode host 0, approximated 0, 0 float of 458; every mode host 1, approximated 0, 1 float of 100
+fadd.sat: no mode host 0, approximated 0, 0 float of 469; every mode host 1, approximated 0, 1 float of 108
+fadd.rz: no mode host 0, approximated 0, 0 float of 426; every mode host 1, approximated 0, 3 float of 142
+fadd.ftz.rz: no mode host 0, approximated 0, 0 float of 441; every mode host 1, approximated 0, 5 float of 168
+ffma.ftz: no mode host 0, approximated 0, 0 float of 538; every mode host 0, approximated 0, 1 float of 107
+ffma: no mode host 0, approximated 0, 0 float of 519; every mode host 1, approximated 0, 1 float of 107
+ffma neg-c: no mode host 0, approximated 0, 0 float of 520; every mode host 1, approximated 0, 1 float of 109
+ffma.sat: no mode host 0, approximated 0, 0 float of 531; every mode host 1, approximated 0, 1 float of 116
+ffma.rz: no mode host 0, approximated 0, 0 float of 488; every mode host 2, approximated 0, 0 float of 488
+ffma.ftz.rz: no mode host 0, approximated 0, 0 float of 507; every mode host 2, approximated 0, 0 float of 507
 ipa.mul: no mode host 0, approximated 0, 0 float of 209; every mode host 1, approximated 0, 1 float of 47
 ipa.mul.sat: no mode host 0, approximated 0, 0 float of 214; every mode host 1, approximated 0, 1 float of 55
 rcp: no mode host 0, approximated 0, 0 float of 218; every mode host 0, approximated 0, 0 float of 220
@@ -49,5 +49,5 @@ f2i.floor: no mode refused (why 9); every mode host 1, approximated 0, 0 float o
 i2f: no mode host 0, approximated 0, 0 float of 85; every mode host 0, approximated 0, 0 float of 87
 rro: no mode host 0, approximated 0, 0 float of 79; every mode host 0, approximated 0, 0 float of 79
 fmul.ftz, fmul: no mode host 0, approximated 0, 1 float of 279; every mode host 1, approximated 0, 5 float of 143
-fadd.ftz, ffma, fmul.rz: no mode host 0, approximated 0, 1 float of 638; every mode host 2, approximated 0, 1 float of 638
+fadd.ftz, ffma, fmul.rz: no mode host 0, approximated 0, 1 float of 642; every mode host 2, approximated 0, 1 float of 642
 [exit 0]
