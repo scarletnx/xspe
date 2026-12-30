@@ -1055,7 +1055,7 @@ static void ways_check(void)
 			SFAIL("the GPU's dma-bufs shown %u, latched %u: 1 and 1 wanted", s_gpu_pics, s_latched);
 	} else if (s_case == 3) {
 		/* no syncobj: the GPU's buffer shown with its fence in the dma-buf; FIFO asked, no barrier */
-		if (dma && (s_gpu_pics != 1 || s_latched || (s_bound & 1u << 12)))
+		if ((gpu && s_gpu_pics != 1) || (dma && (s_latched || (s_bound & 1u << 12))))
 			SFAIL("the GPU's dma-bufs shown %u, latched by a timeline %u: 1 and 0 wanted", s_gpu_pics, s_latched);
 		if (s_set_barrier || s_wait_barrier)
 			SFAIL("a barrier with no wp_fifo_manager_v1");
