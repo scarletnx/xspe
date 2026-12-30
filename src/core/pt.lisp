@@ -13,11 +13,12 @@
 ;;;;       the levels (two so far), the index bits of each level for each
 ;;;;       page size, the entry of each level, and a class for each field
 ;;;;       (CLASSES overlays the entries' fields: a generated entry gets its
-;;;;       classes here). FAULTS :recoverable says that the format's
+;;;;       classes here, and as (FIELD HI LO CLASS ..) a field that its source
+;;;;       has no bits for). FAULTS :recoverable says that the format's
 ;;;;       not-present fault is part of the architecture (the i486's #PF):
 ;;;;       the sparse form keeps it. Without it a fault is the device's
 ;;;;       (the GMMU's): the sparse form has none.
-;;;;   (defpt NAME &key format storage root bounds form fault miss full on-change target tlb-bits)
+;;;;   (defpt NAME &key format storage via root bounds form fault miss full on-change target tlb-bits)
 ;;;;       one table. FORMAT is a format, or a list of formats of which the
 ;;;;       table takes one at run time (the GMMU's two big page sizes:
 ;;;;       PT-SET-LAYOUT, as A64 takes its granule from TCR). STORAGE is
@@ -25,6 +26,10 @@
 ;;;;       changes), or (:bus PREFIX [BITS]): the guest writes them in its
 ;;;;       memory, read through PREFIX-read32 / -read64 (and written back
 ;;;;       for the :hw bits), ROOT the form of the root table's address.
+;;;;       VIA (FN BITS) says that the guest's tables lie in the addresses
+;;;;       of another MMU: (FN address) is where PREFIX finds it, and keeps
+;;;;       the low BITS bits, or +PT-NO-ROOT+ where that MMU has nothing; an
+;;;;       entry there is 0. The pages' targets are not put through it.
 ;;;;       BOUNDS (:cover BYTES [:leaf-bits B]): the most bytes of the
 ;;;;       address space that the table maps at one time; the build sizes
 ;;;;       each arena from it, and nothing comes into existence at run
@@ -60,6 +65,9 @@
 ;;;;              which page size's table, in a dual entry); :set the value
 ;;;;              that the changes write
 ;;;;   :next      the next level's table address >> :shift (:page as above)
+;;;;   :size      how much of the next level's table a guest has: its whole
+;;;;              length >> the field (:page as above). An index past it has
+;;;;              no entry. The tables of an arena are whole
 ;;;;   :target    the page's address >> :shift
 ;;;;   :perm      a permission: it denies the accesses :denies (of :read
 ;;;;              :write :exec :user) when it is :when (default 1). A
@@ -79,6 +87,17 @@
 ;;;;       not mapped or not allowed (no hook)
 ;;;;   (pt-entry T va) -> the leaf entry of VA's page, 0 when none
 ;;;;   (pt-field T entry 'NAME) -> a field of an entry
+;;;;   (pt-do-pages (T (va target entry) [:enter ((i on) form)]) body ..)
+;;;;       a guest's table read as a whole: BODY for each small page in the
+;;;;       order of the addresses, with the target and the leaf entry that
+;;;;       the walk finds (of the first page size in the walk order that has
+;;;;       one), or +PT-NO-ROOT+ and 0. FORM is evaluated for each entry I of
+;;;;       the first level, ON 1 when it has a table; BODY sees its pages
+;;;;       when FORM is not 0 (without :enter, when ON is not). VIA's FN is
+;;;;       called once for 2^BITS bytes of a table, so ROOT is a multiple of
+;;;;       them. Permissions are BODY's
+;;;;       (they are in ENTRY and in no fault), and no :hw bit is set. BODY
+;;;;       is there once for each format: a call, not the work
 ;;;; The changes, only on (:arena):
 ;;;;   (pt-map T va pa size &key attrs perms page) -> 1, or 0 when the arena
 ;;;;       is full (refused, counted: (pt-full-count T), FULL called once)
@@ -87,7 +106,8 @@
 ;;;;   (pt-protect T va size &key attrs perms)
 ;;;;   (pt-reset T), (pt-set-layout T k) -> 1, or 0 when the table is not
 ;;;;       empty, (pt-layout T)
-;;;; and on (:bus ...): (pt-invalidate T [va]).
+;;;; and on (:bus ...): (pt-invalidate T [va]), and (pt-set-layout T k),
+;;;; which gives 1 for a fine table: it holds nothing.
 ;;;;
 ;;;; The fine form keeps the format's real words: each level read, each
 ;;;; permission checked, the :hw bits set, the FAULT hook called with
@@ -150,7 +170,7 @@
   (defvar *pt-formats* (make-hash-table :test 'eq) "format name -> its plist")
   (defvar *pt-tables* (make-hash-table :test 'eq) "table name -> its plist")
   (defvar *pt-arena-bytes* 0 "the bytes of the arenas of the tables declared so far")
-  (defvar *pt-classes* '(:present :next :target :perm :attr :hw :reserved))
+  (defvar *pt-classes* '(:present :next :size :target :perm :attr :hw :reserved))
 
   (defun pt-access-mask (who accesses)
     (let ((m 0))
@@ -179,6 +199,12 @@
           (t (error "the page table field ~S: ~S is not a value" (getf f :name) v))))
 
   (defun pt-merge-classes (who entry fields overlay)
+    ;; (FIELD HI LO CLASS ..): a field that the entry lacks
+    (dolist (o (remove-if-not (lambda (o) (integerp (second o))) overlay))
+      (when (find-if (lambda (f) (pt-name= (getf f :name) (car o))) fields)
+        (error "~A: the entry ~S has the field ~S already: its class alone, no bits" who entry (car o)))
+      (setq fields (append fields (list (pt-parse-field entry o)))))
+    (setq overlay (remove-if (lambda (o) (integerp (second o))) overlay))
     (dolist (o overlay)
       (unless (find-if (lambda (f) (pt-name= (getf f :name) (car o))) fields)
         (error "~A: the entry ~S has no field ~S" who entry (car o)))
@@ -247,6 +273,8 @@
                      (dolist (c '(:perm :hw))
                        (when (pt-find fields c)
                          (error "~A: the entry ~S has a ~S field: a format whose levels have :entries takes :deny, and sets no bit" who ename c)))
+                     (when (pt-find fields :size)
+                       (error "~A: the entry ~S has a :size field: a format whose levels have :entries takes none yet" who ename))
                      (cond ((and page next) (error "~A: the entry ~S has a :page and a :next" who ename))
                            (page
                             (let ((b (second (assoc page pages))))
@@ -324,6 +352,7 @@
           (unless (pt-find top :next (first p)) (error "~A: the first level has no :next field for ~S pages" who (first p)))
           (unless (pt-find top :present (first p))
             (error "~A: the first level has no :present field for ~S pages" who (first p))))
+        (when (pt-find leaf :size) (error "~A: the leaf has a :size field, and no next level" who))
         (unless (pt-find leaf :present) (error "~A: the leaf has no :present field" who))
         (unless (pt-find leaf :target) (error "~A: the leaf has no :target field" who))
         (let ((bits 0))
@@ -457,8 +486,25 @@
                     ,j))
           (pt-bus-addr tb `(+ (ash ,(pt-get nf r) ,(getf nf :shift 0)) (* ,j ,(getf f :eb)))))))
 
-  (defun pt-load (tb place) (if (pt-arena-p tb) place `(,(pt-bus-fn tb "READ") ,place)))
-  (defun pt-store (tb place v) (if (pt-arena-p tb) `(setf ,place ,v) `(,(pt-bus-fn tb "WRITE") ,place ,v)))
+  (defun pt-load (tb place)
+    (cond ((pt-arena-p tb) place)
+          ((getf tb :via) (let ((a (gensym "AT")))
+                            `(let ((,a (,(first (getf tb :via)) ,place)))
+                               (declare (type u64 ,a))
+                               ,(pt-load-at tb a a))))
+          (t `(,(pt-bus-fn tb "READ") ,place))))
+  (defun pt-load-at (tb base place)
+    "the entry at PLACE of a guest's table, where VIA (if any) gave BASE"
+    (if (getf tb :via) `(if (= ,base +pt-no-root+) 0 (,(pt-bus-fn tb "READ") ,place)) `(,(pt-bus-fn tb "READ") ,place)))
+  (defun pt-store (tb place v)
+    (when (getf tb :via)
+      (error "DEFPT ~S: its format has :hw bits, which the walk does not write :via another MMU yet" (getf tb :name)))
+    (if (pt-arena-p tb) `(setf ,place ,v) `(,(pt-bus-fn tb "WRITE") ,place ,v)))
+
+  (defun pt-entries (tb f page r)
+    "the number of entries of the PAGE table that root entry R names (a form)"
+    (let ((n (ash 1 (pt-ix-bits f 1 page))) (g (and (not (pt-arena-p tb)) (pt-find (pt-top f) :size page))))
+      (if g `(ash ,n (- ,(pt-get g r))) n)))
 
   (defun pt-deny-form (f page r e access)
     "the mask of the accesses that the permissions of root entry R and leaf entry E deny (a form), or 0"
@@ -497,7 +543,8 @@
                                   (ldb (byte ,(pt-page-bits f p) 0) ,va))))
                      `(when (/= ,(pt-get (pt-find (pt-top f) :present p) r) 0)
                         (let* ((,i1 ,(pt-index f 1 p va))
-                               (,e ,(pt-load tb (pt-leaf-ref tb f p r i1))))
+                               (,e ,(let ((load (pt-load tb (pt-leaf-ref tb f p r i1))) (n (pt-entries tb f p r)))
+                                      (if (integerp n) load `(if (< ,i1 ,n) ,load 0)))))
                           (declare (type u32 ,i1) (type ,u ,e))
                           (when (/= ,(pt-get pres e) 0)
                             ,@(let ((rv (and checks (append (pt-find-all (pt-top f) :reserved p) (pt-find-all leaf :reserved)))))
@@ -1093,6 +1140,76 @@
                    n (getf g :class) tbl (getf f :sparse-attrs)))
           `(ldb (byte ,(pt-width g) ,(cdr at)) ,entry)))))
 
+;;; ---- a guest's table as a whole --------------------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun pt-pages-form (tb f vars enter body)
+    "PT-DO-PAGES on format F: each entry of the first level, then each small page under it, with the entry of each page
+     size's table read as the first small page under it comes"
+    (let* ((u (pt-utype f)) (eb (getf f :eb)) (via (getf tb :via)) (top (pt-top f)) (leaf (pt-leaf f))
+           (order (getf f :walk-order)) (small (pt-small f)) (sb (pt-page-bits f small)) (lo (second (pt-ix f 0 small)))
+           (tgt (pt-find leaf :target)) (pres (pt-find leaf :present))
+           (rat (gensym "ROOTAT")) (i (gensym "I")) (j (gensym "J")) (r (gensym "R")) (on (gensym "ON"))
+           (ns (mapcar (lambda (p) (cons p (gensym "N"))) order)) (ats (mapcar (lambda (p) (cons p (gensym "AT"))) order))
+           (es (mapcar (lambda (p) (cons p (gensym "E"))) order)))
+      (destructuring-bind (va target entry) vars
+        (labels ((name (p names) (cdr (assoc p names)))
+                 (mask (n) (- (if via (min n (ash 1 (- (second via) (pt-log2 eb)))) n) 1))
+                 ;; the part of a table with its entry K, found again as K comes to the next one
+                 (part (at place k n) `(when (= (logand ,k ,(mask n)) 0)
+                                         (setq ,at ,(if via `(,(first via) ,place) place))))
+                 (word (at k n) (pt-load-at tb at (pt-bus-addr tb `(+ ,at (* ,eb (logand ,k ,(mask n)))))))
+                 (size (p) (ash 1 (pt-ix-bits f 1 p)))
+                 (index (p) (let ((sub (- (pt-page-bits f p) sb))) (if (= sub 0) j `(ash ,j ,(- sub)))))
+                 (table (p) `(when (< ,(index p) ,(name p ns))
+                               ,(part (name p ats) (pt-leaf-ref tb f p r (index p)) (index p) (size p))))
+                 (leaf-word (p) `(if (< ,(index p) ,(name p ns)) ,(word (name p ats) (index p) (size p)) 0))
+                 (found (ps)
+                   (when ps
+                     (let* ((p (car ps)) (e (name p es)) (rest (found (cdr ps)))
+                            (hit `(setq ,entry ,e
+                                        ,target (+ (ash ,(pt-get tgt e) ,(getf tgt :shift 0)) (ldb (byte ,(pt-page-bits f p) 0) ,va))))
+                            (take `(if (/= ,(pt-get pres e) 0) ,hit ,rest)))
+                       (if (eq p small) `(let ((,e ,(leaf-word p))) (declare (type ,u ,e)) ,take) take)))))
+          `(let ((,rat +pt-no-root+))
+             (declare (type u64 ,rat))
+             (dotimes (,i ,(ash 1 (pt-ix-bits f 0 small)))
+               ,(part rat (pt-root-ref tb f i) i (ash 1 (pt-ix-bits f 0 small)))
+               (let* ((,r ,(word rat i (ash 1 (pt-ix-bits f 0 small))))
+                      ,@(mapcar (lambda (p) `(,(name p ns) (if (/= ,(pt-get (pt-find top :present p) r) 0) ,(pt-entries tb f p r) 0))) order)
+                      (,on (if (or ,@(mapcar (lambda (p) `(/= ,(pt-get (pt-find top :present p) r) 0)) order)) 1 0)))
+                 (declare (type ,u ,r) (type u32 ,@(mapcar #'cdr ns)) (type u8 ,on))
+                 (when (/= ,(if enter `(let ((,(first (first enter)) ,i) (,(second (first enter)) ,on)) ,(second enter)) on) 0)
+                   (let (,@(mapcar (lambda (p) `(,(name p ats) +pt-no-root+)) order)
+                         ,@(mapcar (lambda (p) `(,(name p es) 0)) (remove small order)))
+                     (declare (type u64 ,@(mapcar #'cdr ats)) ,@(when (cdr order) `((type ,u ,@(mapcar (lambda (p) (name p es)) (remove small order))))))
+                     (dotimes (,j ,(size small))
+                       ,(table small)
+                       ,@(mapcar (lambda (p) `(when (= (logand ,j ,(- (ash 1 (- (pt-page-bits f p) sb)) 1)) 0)
+                                                ,(table p)
+                                                (setq ,(name p es) ,(leaf-word p))))
+                                 (remove small order))
+                       (let ((,va (+ (ash (the u64 ,i) ,lo) (ash (the u64 ,j) ,sb))) (,target +pt-no-root+) (,entry 0))
+                         (declare (type u64 ,va ,target) (type ,u ,entry))
+                         ,(found order)
+                         ,@body))))))
+             nil))))))
+
+(defmacro pt-do-pages ((tbl vars &key enter) &body body)
+  "BODY for each small page of a guest's table, see the header"
+  (let* ((tb (pt-table tbl)) (fs (pt-formats tb)) (who (format nil "PT-DO-PAGES on the page table ~S" tbl)))
+    (when (pt-arena-p tb) (error "~A: it is for a guest's table, (:bus prefix)" who))
+    (when (some #'pt-tree-p fs) (error "~A: a format whose levels have :entries is not read as a whole yet" who))
+    (unless (eq (pt-form-of tb) :fine) (error "~A: the ~S form is a cache of some of its pages" who (pt-form-of tb)))
+    (unless (and (= (length vars) 3) (every #'symbolp vars)) (error "~A: the variables ~S, not (va target entry)" who vars))
+    (when (getf tb :via)
+      (dolist (f fs)
+        (dolist (g (pt-find-all (pt-top f) :next))
+          (when (< (getf g :shift 0) (second (getf tb :via)))
+            (error "~A: the :next field ~S places a table at ~D bits and :via keeps ~D: a table could start inside a part"
+                   who (getf g :name) (getf g :shift 0) (second (getf tb :via)))))))
+    (pt-layouts tb (lambda (f k) (declare (ignore k)) (pt-pages-form tb f vars enter body)))))
+
 ;;; ---- the changes ----------------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -1185,7 +1302,11 @@
     `(,(pt-sym (getf tb :name) "TLB-FLUSH"))))
 
 (defmacro pt-layout (tbl) (pt-var (getf (pt-table tbl) :name) "LAYOUT"))
-(defmacro pt-set-layout (tbl k) `(,(pt-sym (getf (pt-table tbl) :name) "SET-LAYOUT") ,k))
+(defmacro pt-set-layout (tbl k)
+  (let ((tb (pt-table tbl)))
+    (if (and (eq (pt-form-of tb) :fine) (not (pt-arena-p tb)))
+        `(progn (setq ,(pt-var (getf tb :name) "LAYOUT") ,k) 1)
+        `(,(pt-sym (getf tb :name) "SET-LAYOUT") ,k))))
 (defmacro pt-full-count (tbl) (pt-var (getf (pt-table tbl) :name) "FULL"))
 (defmacro pt-form (tbl) (pt-form-of (pt-table tbl)))
 
@@ -1898,7 +2019,7 @@
                        (setq ,top 0 ,nfree 0 ,(pt-var name "LAYOUT") k)
                        1))))))))))
 
-(defmacro defpt (name &key format storage root (arena-base 0) bounds form fault miss full on-change (target '(:wide 64)) tlb-bits env contexts hold
+(defmacro defpt (name &key format storage via root (arena-base 0) bounds form fault miss full on-change (target '(:wide 64)) tlb-bits env contexts hold
                       fault-fields)
   "a page table, see the header"
   (let* ((who (format nil "DEFPT ~S" name))
@@ -1918,7 +2039,7 @@
                         ((integerp cover) cover)
                         ((and (symbolp cover) (constantp cover)) (symbol-value cover))
                         (t (error "~A: the :cover ~S is not a constant" who cover))))
-         (tb (list :name name :formats fnames :storage storage :root root :arena-base arena-base
+         (tb (list :name name :formats fnames :storage storage :via via :root root :arena-base arena-base
                    :cover cover-v :leaf-bits (getf bounds :leaf-bits 12) :form fm :fault fault :miss miss
                    :full full :on-change on-change :target target :tlb-bits tlb-bits
                    :env env :contexts contexts :hold hold :fault-fields fault-fields)))
@@ -1930,6 +2051,10 @@
     (when tlb-bits
       (unless (and (integerp tlb-bits) (<= 1 tlb-bits 20))
         (error "~A: :tlb-bits ~S is not an integer in 1..20" who tlb-bits)))
+    (when via
+      (unless (and (eq (first storage) :bus) (consp via) (symbolp (first via)) (integerp (second via))
+                   (< (pt-log2 (getf f0 :eb)) (second via) 32))
+        (error "~A: the :via ~S is not (function bits) of a guest's table, (:bus prefix)" who via)))
     (unless (member (first storage) '(:arena :bus)) (error "~A: the :storage ~S is not (:arena) or (:bus prefix)" who storage))
     (dolist (f (rest fs))
       (unless (and (= (getf f :va-bits) (getf f0 :va-bits)) (= (getf f :eb) (getf f0 :eb))

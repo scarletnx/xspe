@@ -1,0 +1,2 @@
+ctil: <src>/src/core/pt.lisp:<line>: DEFPTFMT SIZ: the entry SIZ-PDE has the field NEXT already: its class alone, no bits: (ERROR "~A: the entry ~S has the field ~S already: its class alone, no bits" WHO ENTRY (CAR O))
+[exit 1]

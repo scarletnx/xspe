@@ -1,0 +1,49 @@
+big pages of 4 KiB
+ok   pages seen: 00000200
+ok   there: 00000025
+ok   runs of them: 00000006
+ok   not as the walk has them: 00000000
+the same tables with no MMU before them
+ok   pages seen: 00000200
+ok   there: 00000025
+ok   runs of them: 00000006
+ok   not as the walk has them: 00000000
+ok the big page hides the small one: 00080010
+ok its kind: 00000004
+ok the small one after it: 00031010
+ok the MMU is asked for each 512 bytes of a table: 1, 4, and 4 and 1: 0000000A
+ok words: the root, entry 1's, entry 2's big ones and the small ones not under them: 00000200
+ok each of the root's entries is offered: 00000010
+ok and one without a table can be read as an empty one: 00000100
+ok after the others': 00000300
+a big pages' table that is a half
+ok   pages seen: 00000200
+ok   there: 00000015
+ok   runs of them: 00000005
+ok   not as the walk has them: 00000000
+ok past its end: no page: 00000F11
+a part of a table that the MMU does not have
+ok   pages seen: 00000200
+ok   there: 00000022
+ok   runs of them: 00000004
+ok   not as the walk has them: 00000000
+ok the walk finds nothing there: 00000F11
+ok   pages seen: 00000200
+ok   there: 00000006
+ok   runs of them: 00000005
+ok   not as the walk has them: 00000000
+ok without the big pages' table the small page shows: 00030010
+ok   pages seen: 00000000
+ok   there: 00000000
+ok   runs of them: 00000000
+ok   not as the walk has them: 00000000
+big pages of 8 KiB, the other format
+ok set: 00000001
+ok which it is: 00000001
+ok   pages seen: 00000400
+ok   there: 00000044
+ok   runs of them: 00000005
+ok   not as the walk has them: 00000000
+ok in a big page: 00081F10
+ok the last one: 00090000
+[exit 0]
