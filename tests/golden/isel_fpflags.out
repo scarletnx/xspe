@@ -10,6 +10,9 @@ a fused multiply-add's overflow test, as its word's bit: proved
 a fused multiply-add's invalid test, as its word's bit: proved
 a product's inexact test, as its word's bit, the operands swapped: proved
 a sum's overflow test, as another sum's bit (false): unknown
+a sum's overflow rtz, the result toward zero under the largest finite value, or at most it (false): proved, unknown
+a sum's overflow rup, the result toward zero under the largest finite value, or at most it (false): proved, unknown
+a sum's overflow rdn, the result toward zero under the largest finite value, or at most it (false): proved, unknown
 fadd f64 tiny after: the tile's five flags, proved
 fadd f64 tiny before: the tile's four flags and the guest's underflow test, proved
 fsub f64 tiny after: the tile's five flags, proved

@@ -108,6 +108,11 @@
                         (pushnew (second spelled) *prove-exact* :test #'string=)
                         (blast-bool (first spelled) env))
                        (t (bv-bit (fflags-application (append key (list tiny)) operands 1) 0)))))
+        ;; an overflow in a directed mode has no spelling (FEXACT-FLAG-TEST): what it says of the result is a fact
+        (let ((past (core::fdirected-overflow-fact (append key args))))
+          (when past
+            (pushnew core::*fdirected-overflow-case* *prove-exact* :test #'string=)
+            (push (aig-or (logxor 1 of-bit) (blast-bool past env)) *prove-float-facts*)))
         ;; its other spelling, from the result and a residual: tied to it once the plan is blasted
         ;; (FFLAGS-RESIDUAL-FACTS)
         (when (and (eq tiny :before) (not (eq op 'fcvt)) (fexact-residual-underflow (append key args)))
@@ -133,30 +138,22 @@
                        (4 (bv-bit four 3))
                        (t 0)))))))
 
-  (defun fflags-note-underflow (test lit env)
-    "TEST, (/= (logand (fflags OP . ARGS :tiny :before) 8) 0) or its negation, blasted to the literal LIT
-     (prove.lisp's BLAST-BOOL): its flag noted for FFLAGS-RESIDUAL-FACTS, as BLAST-FFLAGS notes a word's"
+  (defun fflags-note-flag (test lit env)
+    "TEST, (/= (logand (fflags OP . ARGS) K) 0) or its negation, blasted to the literal LIT through its exact
+     spelling (prove.lisp's BLAST-BOOL): its flag noted for FFLAGS-RESIDUAL-FACTS, which ties an underflow with
+     tininess before rounding to its other spelling, as BLAST-FFLAGS notes a word's, and an invalid, overflow or
+     inexact flag to the same flag of a flags word (a host's flag tile) that reads the same operation"
     (let ((parts (fexact-flag-parts test)))
       (when parts
         (destructuring-bind (k op tiny negated) parts
-          (when (and (eql k 8) (eq tiny :before) (fexact-residual-underflow op))
-            (push (list (subseq op 0 3) op (if negated (logxor 1 lit) lit) env *prove-host*) *prove-uf-before*))))))
-
-  (defun fflags-note-spelling (test lit env)
-    "TEST, (/= (logand (fflags OP . ARGS) K) 0) or its negation, K the invalid, overflow or inexact flag,
-     blasted to the literal LIT through its exact spelling (prove.lisp's BLAST-BOOL): the flag noted for
-     FFLAGS-RESIDUAL-FACTS, which ties it to the same flag of a flags word (a host's flag tile) that reads
-     the same operation"
-    (let ((parts (fexact-flag-parts test)))
-      (when parts
-        (destructuring-bind (k op tiny negated) parts
-          (let ((bit (case k (1 0) (4 2) (16 3) (t nil)))
+          (let ((flag (if negated (logxor 1 lit) lit)) (bit (case k (1 0) (4 2) (16 3) (t nil)))
                 (fp (fflags-parts `(fflags ,@op :tiny ,tiny))))
+            (when (and (eql k 8) (eq tiny :before) (fexact-residual-underflow op))
+              (push (list (subseq op 0 3) op flag env *prove-host*) *prove-uf-before*))
             (when (and bit fp)
               (destructuring-bind (o key args w tn) fp
                 (declare (ignore o tn))
-                (push (list key (mapcar (lambda (a) (bv-low (blast a env w) w)) args) bit
-                            (if negated (logxor 1 lit) lit))
+                (push (list key (mapcar (lambda (a) (bv-low (blast a env w) w)) args) bit flag)
                       *prove-flag-spellings*))))))))
 
   (defun fflags-residual-facts ()

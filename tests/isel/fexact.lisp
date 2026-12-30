@@ -601,9 +601,16 @@
             (fexact-flag-test '(/= (logand (fflags fmul :f64 :rtz d e) 4) 0)))
     (format t "an underflow flag with tininess after rounding has none: ~(~S~)~%"
             (fexact-flag-test '(/= (logand (fflags fmul :f64 :rne d e) 8) 0)))
-    (dolist (name (list *fexact-invalid-case* *fexact-overflow-case* *fexact-underflow-case*))
+    (dolist (name (list *fexact-invalid-case* *fexact-overflow-case* *fexact-underflow-case* core::*fdirected-overflow-case*))
       (let ((c (assoc name (fexact-check) :test #'string=)))
         (format t "~A, sampled by the run: ~D of ~D differ~%" (car c) (cadr c) (cddr c))))
+    ;; the last says it of the result toward zero alone: of the result in the mode itself, an infinity, it is wrong
+    (let* ((*seed* 20261230)
+           (r (fexact-differences
+               (mapcar (lambda (p) (destructuring-bind (b2i (or* none (eq* (land res mag) top))) (first p)
+                                     (list (list b2i (list or* none (list eq* (list land (cdr (second (second none))) mag) top))) 1)))
+                       (core::fdirected-overflow-pairs (fexact-flag-pairs 8 '(:rtz :rup :rdn)))))))
+      (format t "  of the result in its own mode: ~D of ~D differ~%" (car r) (cdr r)))
     ;; underflow before rounding with no directed result (FEXACT-RESIDUAL-UNDERFLOW): a quotient's spelling,
     ;; its samples of the run, and its clause at the least normal needed (samples of their own)
     (format t "a quotient's underflow flag from its result and residual: ~(~S~)~%"

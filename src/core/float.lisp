@@ -1265,7 +1265,26 @@
      the least normal, at powers of two of every exponent (the bits of Y, 32 of them) and about 2^0"
     (loop for (fmt v p) in `((:f32 ,single (ash (bit-field ,y 23 8) 23)) (:f32 ,single (ash (+ 125 (bit-field ,y 0 3)) 23))
                              (:f64 ,double (ash (bit-field ,y 12 11) 52)) (:f64 (ash ,single 21) (ash (bit-field ,y 12 11) 52)))
-          collect (list `(let* ((v ,v) (p ,p) (r (fmul ,fmt :rne v p))) (b2i ,(fscale-fact fmt 'v 'p 'r))) 1))))
+          collect (list `(let* ((v ,v) (p ,p) (r (fmul ,fmt :rne v p))) (b2i ,(fscale-fact fmt 'v 'p 'r))) 1)))
+
+  ;; an overflow to nearest is an infinite result of finite operands; in a directed mode no result tells it from
+  ;; an exact largest finite value, but the overflow tells the results
+  (defparameter *fdirected-overflow-case* "an overflow in a directed mode only past the largest finite value"
+    "FDIRECTED-OVERFLOW-FACT's name where a proof cites it")
+
+  (defun fdirected-overflow-fact (op)
+    "what an overflow flag of the binary64 operation OP (O :f64 RM . ARGS) in a directed mode says: the exact result is
+     past the largest finite value (IEEE 754-2019 7.4), so the result toward zero is that value, of either sign. Nil
+     for another OP"
+    (when (and (member (car op) '(fadd fsub fmul fdiv fsqrt ffma)) (eq (second op) :f64) (member (third op) '(:rtz :rup :rdn)))
+      `(= (logand (,(car op) :f64 :rtz ,@(cdddr op)) #x7FFFFFFFFFFFFFFF) #x7FEFFFFFFFFFFFFF)))
+
+  (defun fdirected-overflow-pairs (flag-pairs)
+    "((test 1) ...) for a sampler: an overflow implies FDIRECTED-OVERFLOW-FACT, for each operation and its operands in
+     FLAG-PAIRS (((b2i (/= (logand (fflags OP ... :tiny :before) K) 0)) spelling) ...)"
+    (loop for ((nil test)) in flag-pairs
+          for op = (butlast (cdr (second (second test))) 2) for fact = (fdirected-overflow-fact op)
+          when (and fact (eq (car test) '/=)) collect (list `(b2i (or (= (logand (fflags ,@op) 4) 0) ,fact)) 1))))
 
 ;;; ---- an extended single to an integer ---------------------------------------------------
 ;;; A single with no infinity and no NaN (the SPU's, the EE's and the VUs'): exponent 255 is an ordinary

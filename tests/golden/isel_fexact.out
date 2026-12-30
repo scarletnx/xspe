@@ -161,6 +161,8 @@ an underflow flag with tininess after rounding has none: nil
 invalid by the operands' classes, sampled by the run: 0 of 10800 differ
 overflow to nearest as an infinite result of finite operands, sampled by the run: 0 of 5200 differ
 underflow before rounding as an inexact directed result under the least normal, sampled by the run: 0 of 14800 differ
+an overflow in a directed mode only past the largest finite value, sampled by the run: 0 of 4200 differ
+  of the result in its own mode: 21 of 4200 differ
 a quotient's underflow flag from its result and residual: (if (logbitp 4 (fflags fdiv :f64 :rne d e :tiny :after)) (if (< (logand (fdiv :f64 :rne d e) 9223372036854775807) 4503599627370496) t (if (= (logand (fdiv :f64 :rne d e) 9223372036854775807) 4503599627370496) (if (/= (logand (logxor (ffma :f64 :rne (logxor (fdiv :f64 :rne d e) 9223372036854775808) e d) e (fdiv :f64 :rne d e)) 9223372036854775808) 0) t nil) nil)) nil)
 underflow before rounding from the inexact result and its residual's sign, sampled by the run: 0 of 10400 differ
   without the clause at the least normal: 95 of 10400 differ

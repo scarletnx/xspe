@@ -40,7 +40,7 @@
                            '(fflags ffma :f64 :rne (:reg b) (:reg a) (:reg c)))
                      ;; a guest's test of one flag is read through its exact spelling (fexact.lisp), a flag
                      ;; tile's word as the application: each flag of the word is its spelling where the
-                     ;; question spells it (FFLAGS-NOTE-SPELLING), and both sides are one flag
+                     ;; question spells it (FFLAGS-NOTE-FLAG), and both sides are one flag
                      (list "a fused multiply-add's overflow test, as its word's bit"
                            '(if (/= (logand (fflags ffma :f64 :rne (:reg a) (:reg b) (:reg c) :tiny :before) 4) 0) 1 0)
                            '(logand (ash (fflags ffma :f64 :rne (:reg a) (:reg b) (:reg c)) -2) 1))
@@ -54,6 +54,13 @@
                            '(if (/= (logand (fflags fadd :f64 :rne (:reg a) (:reg b)) 4) 0) 1 0)
                            '(logand (ash (fflags fadd :f64 :rne (:reg a) (:reg c)) -2) 1))))
       (format t "~A: ~(~A~)~%" (first q) (first (prove-same (second q) (third q)))))
+    ;; in a directed mode no result spells the overflow flag, but an overflow has the largest finite value toward
+    ;; zero (core's FDIRECTED-OVERFLOW-FACT): none where the result toward zero is under it, and perhaps one at it
+    (dolist (rm '(:rtz :rup :rdn))
+      (format t "a sum's overflow ~(~A~), the result toward zero under the largest finite value, or at most it (false): ~{~(~A~)~^, ~}~%" rm
+              (loop for under in '(< <=)
+                    collect (first (prove-same `(logand (fflags fadd :f64 ,rm (:reg a) (:reg b) :tiny :before) 4) 0
+                                               :assume `(,under (logand (fadd :f64 :rtz (:reg a) (:reg b)) #x7FFFFFFFFFFFFFFF) #x7FEFFFFFFFFFFFFF))))))
     (let ((*tile-source* (lambda () tiles)))
       (dolist (op '((fadd :f64 :rne a b) (fsub :f64 :rne a b) (fmul :f64 :rne a b) (fdiv :f64 :rne a b) (fsqrt :f64 :rne a)
                     (ffma :f64 :rne a b c) (fadd :f32 :rne (wrap 32 a) (wrap 32 b)) (fsqrt :f32 :rne (wrap 32 a))))

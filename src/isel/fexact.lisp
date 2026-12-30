@@ -1946,5 +1946,7 @@
                                                                               (rnd 29)))))))
                          (cons (length (car d)) (length (cdr d)))))
                  ;; what a product by a power of two is, on patterns of every class at powers of every exponent
-                 (cons core::*fscale-case* (fexact-differences (core::fscale-fact-pairs 'x wx 'y))))))))
+                 (cons core::*fscale-case* (fexact-differences (core::fscale-fact-pairs 'x wx 'y)))
+                 (cons core::*fdirected-overflow-case*
+                       (fexact-differences (core::fdirected-overflow-pairs (fexact-flag-pairs 8 '(:rtz :rup :rdn))))))))))
 )
