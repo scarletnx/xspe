@@ -4,7 +4,8 @@
 ;;;; tests/core/waitmodel.lisp proves the order of the steps; this runs the functions of the host, unix.c's or, with the
 ;;;; layer of src/hostisa/wait/wordbody.lisp, those on a word. Every wait here has a deadline of five seconds that no
 ;;;; wake needs: a wait that ends by it although what it waited for is there has lost its wake, and is counted. A
-;;;; scheduler that looks again each millisecond would never show it.
+;;;; scheduler that looks again each millisecond would never show it. The words count up from just below 2^31 and from just
+;;;; below 2^32, so that the scenes go past both.
 
 (in-package :sched)
 
@@ -37,6 +38,12 @@
        (host-sched-wait ,who (if (< *wt-lost* +wt-lost+) +wt-long+ 1000))
        (when (and ,condition (> (- (host-sched-usec) t0) 4900000))
          (setq *wt-late* (+ *wt-late* 1) *wt-lost* (+ *wt-lost* 1))))))
+
+(defmacro wt-words (from)
+  "the words that the threads sleep on, all at FROM; nothing where the host's functions sleep otherwise"
+  (let ((words (find-symbol "*WW-WORD*" "CORE")))
+    (when (and words (boundp words))
+      `(dotimes (i (length ,words)) (setf (aref ,words i) ,from)))))
 
 (defun wt-who (i)
   "the who of the ring's member I: a thread's slot, the run loop's for the last"
@@ -129,12 +136,16 @@
   nil)
 
 (define-entry main "main" ()
+  (wt-words #x7FFFFF00)
   (wt-run-ring 1 100000)
   (wt-say "two threads, 100000 turns")
+  (wt-words #xFFFFFF00)
   (wt-run-ring 3 100000)
   (wt-say "four threads, 100000 turns")
+  (wt-words #x7FFFFF00)
   (wt-run-rounds 1)
   (wt-say "2000 wakes of all four")
+  (wt-words #xFFFFFF00)
   (wt-run-rounds 4)
   (wt-say "2000 wakes of all four, on one who")
   ;; four threads on one who, a permit at a time and then four at once

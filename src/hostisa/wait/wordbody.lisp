@@ -74,8 +74,7 @@
                   (cond ((integerp a) a)
                         ((keywordp a) (ww-fact a))
                         ((string= a "WORD") word)
-                        ;; a C long holds the word's bits: signed where it has 32
-                        ((string= a "SEEN") (if (= (ww-fact :long-bits) 32) `(ww-long32 ,seen) seen))
+                        ((string= a "SEEN") seen)
                         ((string= a "TIME") time)
                         ((string= a "TIME-SIZE") (ww-fact :time-size))
                         ((string= a "COUNT") count)
@@ -121,13 +120,10 @@ all: a loop around it would only burn the CPU, so it ends the program"
   (define-tls *ww-time*)
   (defvar *ww-time* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
 
-  (declaim (inline ww-word-at ww-long32 ww-usec-sec ww-usec-nsec))
+  (declaim (inline ww-word-at ww-usec-sec ww-usec-nsec))
   (defun ww-word-at (who)
     (declare (type (integer 0 280) who))
     (the u64 (host-buf-addr *ww-word* who)))
-  (defun ww-long32 (v)
-    (declare (type u32 v))
-    (sext 32 v))
 
   ;; a time of microseconds as the seconds and nanoseconds of a timespec. Above 2^31 - 1 seconds (68 years) it is that
   ;; many: a 32-bit time_t holds no more, and who wakes looks again

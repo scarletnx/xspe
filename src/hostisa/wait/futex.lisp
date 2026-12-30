@@ -8,7 +8,7 @@
 (in-package :core)
 
 (defos-call host-futex "syscall"
-  ((nr :long) (word :ptr) (op :long) (val :long) (time :ptr) (word2 :ptr) (val3 :long)) :long
+  ((nr :long) (word :ptr) (op :long) (val :ulong) (time :ptr) (word2 :ptr) (val3 :long)) :long
   :variadic 1 :effects (:blocks t :writes t))
 
 (defapicall :futex "FUTEX_WAIT_PRIVATE" :kind :wait :on :word :word (:bits 32) :check :kernel :queue :word

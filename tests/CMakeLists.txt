@@ -2125,6 +2125,24 @@ xspe_lower_test(wordwait NO_ECL ${xspe_wordwait} ${CMAKE_CURRENT_SOURCE_DIR}/low
 if(xspe_word_wait_layer)
     xspe_lower_run(lower_wordwait_word wordwait_word NO_ECL WORD_WAIT GOLDEN ${XSPE_GOLDEN_DIR}/lower_wordwait.out
         ${xspe_wordwait} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait.lisp)
+    # the same with a C long of 32 bits, which the call takes the word in: an i486's facts and types
+    if(XSPE_HAVE_I486)
+        block()
+            set(CMAKE_C_FLAGS "-m32 -march=i486")
+            set(CMAKE_SIZEOF_VOID_P 4)
+            xspe_write_hostos(${CMAKE_CURRENT_BINARY_DIR}/wordwait_hostos_i486.lisp none)
+        endblock()
+        set(in ${xspe_wordwait} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp
+            ${CMAKE_CURRENT_BINARY_DIR}/wordwait_hostos_i486.lisp ${XSPE_WORD_WAIT_LISP})
+        string(REPLACE ";" "\\;" cc_i486 "-DCC=${CMAKE_C_COMPILER};-m32;-march=i486")
+        add_test(NAME lower_wordwait_word_i486
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_wordwait_word_i486.rsp -DPREFIX=${XSPE_PREFIX} ${cc_i486}
+                -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DHOST_H=ON
+                "-DINPUT=${in}" -DNAME=wordwait_word_i486 -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_wordwait.out
+                ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+        set_tests_properties(lower_wordwait_word_i486 PROPERTIES LABELS golden)
+        xspe_ctil_opts(TESTS lower_wordwait_word_i486 OPTS --word-bits 32)
+    endif()
 endif()
 # Targeted stop/resume/world-stop wakeups (zero thundering-herd broadcast in sched-loop-host / sched-resume-world)
 xspe_lower_test(sched_targeted_wake WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
