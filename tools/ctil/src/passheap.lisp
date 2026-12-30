@@ -1,0 +1,222 @@
+;;;; passheap.lisp - what a pass of ctil's lowering reads and makes: forms, by handle
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A pass is Lisp in the static subset that the lowering calls with a form (tools/btil/src/pass.h). The forms are
+;;;; btil's objects, which this file reaches through functions of the host (tools/ctil/c/passhost.c). They have the
+;;;; names and the handles of heap.lisp, ctil's own heap: when the lowering is Lisp too, heap.lisp takes this file's
+;;;; place and the passes stay as they are.
+;;;;
+;;;; The collector finds a handle on the stack, in a cell and in the memo, not in a store: a pass keeps what it
+;;;; holds in variables and lists, never in a DEFSTORE.
+
+(in-package :ctil)
+
+(defconstant +k-sym+ 0)
+(defconstant +k-cons+ 1)
+(defconstant +k-int+ 2)
+(defconstant +k-flt+ 3)
+(defconstant +k-prim+ 6)
+(defconstant +k-fn+ 7)
+(defconstant +nil+ 0)
+(defconstant +absent+ 1)
+
+(defconstant +sf-special+ 1)
+(defconstant +sf-const+ 2)
+(defconstant +sf-bound+ 4)
+(defconstant +sf-fbound+ 8)
+(defconstant +sf-specop+ 32)
+
+;;; ---- cells and symbols --------------------------------------------------------------------------
+
+(defhost h-kind ((h u32)) u32)
+(defhost hp-car ((h u32)) u32)
+(defhost hp-cdr ((h u32)) u32)
+(defhost hp-cons ((a u32) (d u32)) u32)
+(defhost hp-set-car ((h u32) (a u32)) u32)
+(defhost hp-copy-loc ((h u32) (from u32)) u32)
+(defhost hp-gensym ((name u32)) u32)
+(defhost hp-int ((v s64)) u32)
+(defhost hp-int-is ((h u32) (v s64)) u32)
+(defhost hp-u64-p ((h u32)) u32)
+(defhost hp-u64 ((h u32)) u64)
+(defhost hp-equal ((a u32) (b u32)) u32)
+(defhost sym-name ((h u32)) u32)
+(defhost sym-flags ((h u32)) u32)
+(defhost sym-fn ((h u32)) u32)
+(defhost sym-keyword-p ((h u32)) u32)
+(defhost fn-params ((h u32)) u32)
+(defhost fn-body ((h u32)) u32)
+(defhost fn-fenv ((h u32)) u32)
+(defhost prim-name ((h u32)) u32)
+(defhost nm-byte ((b u32)) nil)
+(defhost nm-made () u32)
+(defhost nm-len ((n u32)) u32)
+(defhost nm-at ((n u32) (i u32)) u32)
+(defhost nm-cl-symbol ((n u32)) u32)
+
+;;; ---- the lowering -------------------------------------------------------------------------------
+
+(defhost memo-get ((form u32) (tag u32)) u32)
+(defhost memo-put ((form u32) (tag u32) (value u32)) nil)
+(defhost cur-fenv () u32)
+(defhost cur-var ((sym u32)) u32)
+(defhost mexpand ((form u32) (fenv u32)) u32)
+(defhost mexpand1 ((form u32) (fenv u32)) u32)
+(defhost fenv-macrolet ((defs u32) (fenv u32)) u32)
+(defhost body-forms ((body u32)) u32)
+(defhost body-decls ((body u32)) u32)
+(defhost const-int ((form u32)) u32)
+(defhost const-kw-p ((form u32)) u32)
+(defhost form-pure-p ((form u32) (fenv u32)) u32)
+(defhost byte-array-size ((form u32) (static u32)) u64)
+(defhost struct-parent ((name u32)) u32)
+(defhost struct-slots ((name u32)) u32)
+(defhost defhost-entry ((sym u32)) u32)
+(defhost defhost-named ((like u32) (name u32)) u32)
+(defhost core-value ((name u32)) u32)
+(defhost setf-name ((name u32)) u32)
+
+;;; ---- names --------------------------------------------------------------------------------------
+
+;; a pass names a symbol by its string: (nm "LET") is the number of the name, (cls "LET") the symbol of COMMON-LISP.
+;; Both are made at the first call of a pass
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *pass-names*
+    '("<" ">" "<=" ">=" "=" "/=" "+" "-" "*" "AND" "ASH" "AREF" "BLOCK" "BYTE" "DOTIMES" "EQ" "EQL" "EVENP" "EVAL"
+      "APPLY" "SET" "EVAL-WHEN" "FLET" "FUNCALL" "GO" "HOST-MEM-READ8" "HOST-MEM-READ64" "HOST-MEM-WRITE8" "IF"
+      "INTEGER-LENGTH" "LABELS" "LDB" "LET" "LET*" "LOCALLY" "LOGAND" "LOGBITP" "LOGCOUNT" "LOGIOR" "LOGNOT" "LOGTEST"
+      "LOGXOR" "MACROLET" "MINUSP" "MULTIPLE-VALUE-BIND" "MULTIPLE-VALUE-PROG1" "NOT" "NULL" "ODDP" "PLUSP" "PROGN"
+      "QUOTE" "FUNCTION" "DECLARE" "RETURN" "RETURN-FROM" "SETF" "SETQ" "T" "TAGBODY" "THE" "UNLESS" "VALUES" "WHEN"
+      "WRAP" "ZEROP" "%STRUCT-REF" "%STRUCT-SET" "(SETF AREF)" "(SETF SVREF)" "(SETF ELT)" "*CTIL-STORELESS-HOSTS*"
+      "HOST-MEM-READ" "HOST-MEM-WRITE" "HOST-WMEM-READ" "HOST-WMEM-WRITE"
+      "%BE-GATHER" "%BE-SCATTER" "%BE-WORD64" "%MEM-GET" "%MEM-PUT"
+      ;; the names of gensyms
+      "A" "B" "DONE" "E" "J" "K" "N" "O" "REM" "W")
+    "every string that NM and CLS take")
+  (defun pass-name-index (s)
+    (or (position s *pass-names* :test #'string=) (error "~S is not in *PASS-NAMES*" s))))
+
+(defconstant +pn-max+ 128)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +pn-text+ (reduce #'+ *pass-names* :key (lambda (s) (+ (length s) 1))) "bytes of the names, a 0 after each"))
+(defmacro pass-name-text ()
+  `(make-array +pn-text+ :element-type '(unsigned-byte 8)
+                         :initial-contents ',(loop for s in *pass-names* append (map 'list #'char-code s) append '(0))))
+(defmacro declare-pass-name-text ()
+  `(declaim (type (simple-array (unsigned-byte 8) (,+pn-text+)) *pass-name-text*)))
+(declare-pass-name-text)
+(defvar *pass-name-text* (pass-name-text))
+
+(defstore pns *pns* (ready) (name +pn-max+) (sym +pn-max+))
+
+(defmacro nm (s) `(aref (pns-name *pns*) ,(pass-name-index s)))
+(defmacro cls (s) `(aref (pns-sym *pns*) ,(pass-name-index s)))
+
+(defun pass-names-ready ()
+  (when (= (pns-ready *pns*) 0)
+    (let ((k 0))
+      (declare (type u32 k))
+      (dotimes (i +pn-text+)
+        (let ((b (aref *pass-name-text* i)))
+          (declare (type u32 b))
+          (cond ((/= b 0) (nm-byte b))
+                (t (setf (aref (pns-name *pns*) k) (nm-made)
+                         (aref (pns-sym *pns*) k) (nm-cl-symbol (aref (pns-name *pns*) k)))
+                   (setq k (+ k 1)))))))
+    (setf (pns-ready *pns*) 1))
+  0)
+
+(defun name-starts-p (n p)
+  "the name N starts with the name P"
+  (declare (type u32 n p))
+  (let ((ok (>= (nm-len n) (nm-len p))))
+    (declare (type boolean ok))
+    (dotimes (i (nm-len p)) (when (and ok (/= (nm-at n i) (nm-at p i))) (setq ok nil)))
+    ok))
+
+;;; ---- forms --------------------------------------------------------------------------------------
+
+(defun h-consp (h) (declare (type u32 h)) (= (h-kind h) +k-cons+))
+(defun h-symbolp (h) (declare (type u32 h)) (= (h-kind h) +k-sym+))
+(defun h-intp (h) (declare (type u32 h)) (= (h-kind h) +k-int+))
+
+(defun hp-empty ()
+  "NIL as a value: a constant argument makes the lowering write a function once more for it"
+  (hp-cdr +nil+))
+
+(defun hp-length (l)
+  (declare (type u32 l))
+  (let ((n 0))
+    (declare (type u32 n))
+    (loop while (h-consp l) do (setq n (+ n 1) l (hp-cdr l)))
+    n))
+
+(defmacro hp-list (&rest items)
+  (if items `(hp-cons ,(car items) (hp-list ,@(cdr items))) '+nil+))
+(defmacro mk (op &rest args) "a form of COMMON-LISP's operator OP, a string" `(hp-list (cls ,op) ,@args))
+
+(defun hp-reverse (l)
+  (declare (type u32 l))
+  (let ((r +nil+))
+    (declare (type u32 r))
+    (loop while (h-consp l) do (setq r (hp-cons (hp-car l) r) l (hp-cdr l)))
+    r))
+
+(defun hp-append (a b)
+  (declare (type u32 a b))
+  (let ((l (hp-reverse a)))
+    (declare (type u32 l))
+    (loop while (h-consp l) do (setq b (hp-cons (hp-car l) b) l (hp-cdr l)))
+    b))
+
+(defun hp-memq (x l)
+  (declare (type u32 x l))
+  (let ((r nil))
+    (declare (type boolean r))
+    (loop while (h-consp l) do (if (= (hp-car l) x) (setq r t l +nil+) (setq l (hp-cdr l))))
+    r))
+
+(defun hp-conses (x)
+  "the cells of the tree X"
+  (declare (type u32 x))
+  (let ((n 0))
+    (declare (type u32 n))
+    (loop while (h-consp x) do (setq n (+ n 1 (the u32 (hp-conses (hp-car x)))) x (hp-cdr x)))
+    n))
+
+(defun tree-has (x s)
+  "S is in the tree X"
+  (declare (type u32 x s))
+  (let ((r nil))
+    (declare (type boolean r))
+    (loop while (and (not r) (h-consp x)) do (if (tree-has (hp-car x) s) (setq r t) (setq x (hp-cdr x))))
+    (or r (= x s))))
+
+(defun copy-tree-loc (x)
+  "a copy of the tree X, each cell at its place in the source"
+  (declare (type u32 x))
+  (if (h-consp x)
+      (hp-copy-loc (hp-cons (copy-tree-loc (hp-car x)) (copy-tree-loc (hp-cdr x))) x)
+      x))
+
+(defun arg1 (f) (declare (type u32 f)) (hp-car (hp-cdr f)))
+(defun arg2 (f) (declare (type u32 f)) (hp-car (hp-cdr (hp-cdr f))))
+(defun arg3 (f) (declare (type u32 f)) (hp-car (hp-cdr (hp-cdr (hp-cdr f)))))
+
+(defun op-is (f name)
+  "F is a form of the operator named NAME"
+  (declare (type u32 f name))
+  (and (h-consp f) (h-symbolp (hp-car f)) (= (sym-name (hp-car f)) name)))
+
+(defun op2-is (f name)
+  "F is a form of NAME with two arguments"
+  (declare (type u32 f name))
+  (and (op-is f name) (= (hp-length f) 3)))
+
+(defun expand-to (f a b)
+  "F with its macros expanded until it is a form of the operator named A or B, 8 times at most"
+  (declare (type u32 f a b))
+  (dotimes (k 8)
+    (when (and (h-consp f) (not (op-is f a)) (not (op-is f b)))
+      (setq f (mexpand f (cur-fenv)))))
+  f)

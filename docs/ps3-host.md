@@ -104,8 +104,8 @@ Goal: compile a standalone freestanding C99 kit (`ps1` / `gba`, interpreted with
        display bring-up) presenting RGBA frames from `swraster.lisp`.
      - `padlv2.c` and `audlv2.c`: DualShock 3 polling into `host-hid-sample` and 48 kHz PCM output.
 3. **Host big-endian audit (`ppc64be`):**
-   - Audit `tools/ctil/resolute/common/ctilrt.h` (multi-byte loads/stores, `be_scatter_rewrite`,
-     `loop_widen_rewrite`, bitfields, RGBA pixel order) and `tools/ctil/` runtime helpers wherever little-endian
+   - Audit `tools/ctil/resolute/common/ctilrt.h` (multi-byte loads/stores, `scatter-rewrite`,
+     `widen-rewrite`, bitfields, RGBA pixel order) and `tools/ctil/` runtime helpers wherever little-endian
      host layout is assumed. Guard with `#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__` and verify via `qemu-ppc64`
      (which also enables `XSPE_PLATFORM=unix` on big-endian Linux `ppc64be`).
 

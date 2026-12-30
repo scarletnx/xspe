@@ -1,7 +1,7 @@
 ;;;; gplace.lisp - a place inside a global's structure, named by a macro: the same storage by either name
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; A loop that writes each guest byte into one array by both names, four elements apart: ctil splits such a loop over
-;; two arrays (loop_fission_rewrite, lower.c), and must not here, where the second write's bytes are the first one's
+;; two arrays (fission-rewrite, passloop.lisp), and must not here, where the second write's bytes are the first one's
 ;; later. A second global that is the array would hide that from it, and is refused (tests/reject/gshareloop.lisp)
 (in-package :core)
 (defstruct gp-in (n 0 :type (unsigned-byte 32)))

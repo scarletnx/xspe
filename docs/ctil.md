@@ -902,26 +902,26 @@ own (`__thread`): another thread, which may store, is not in the scope.
 
 A `DOTIMES` over a contiguous byte array (plain `(aref a (+ base i))` or power-of-two wrapping
 `(aref a (logand (+ base i) mask))`) or with a loop-invariant branch is lowered through general
-rewrites in `tools/ctil/c/loops.c` so the description keeps its byte-wise form:
+rewrites in `tools/ctil/src/passloop.lisp` so the description keeps its byte-wise form:
 
-* **Loop unswitching** (`loop_unswitch_rewrite`): when a `DOTIMES` body within 256 conses has no
+* **Loop unswitching** (`unswitch-rewrite`): when a `DOTIMES` body within 256 conses has no
   raw `TAGBODY` labels and contains an `IF`, `WHEN`, or `UNLESS` whose test is pure, trap-free,
   non-constant, and reads only lexical variables, globals, or struct slots provably unmodified by
   the loop body (and every callee for globals or struct slots), ctil hoists the test outside the
   loop behind a `count > 0` guard into two specialised loops (and drops an empty side when there
   is no result form). Each specialised loop is marked so unswitching never blows up code size,
   and may then trigger the byte-copy, fission, or widening rewrites below.
-* **Bulk byte copy** (`byte_copy_rewrite`): a single-sink contiguous byte copy between a plain or
+* **Bulk byte copy** (`copy-rewrite`): a single-sink contiguous byte copy between a plain or
   wrapping byte array and guest memory (`host-mem-read8` / `host-mem-write8`) lowers to
   `host_mem_get` / `host_mem_put` behind an overflow-free bounds guard, falling back to the byte
   loop when the array wraps or would go out of bounds.
-* **Loop fission** (`loop_fission_rewrite`): a `DOTIMES` reading contiguous `(mem-read 8 (+ ea i))`
+* **Loop fission** (`fission-rewrite`): a `DOTIMES` reading contiguous `(mem-read 8 (+ ea i))`
   into two to four byte-array sinks that are provably disjoint (distinct globals, distinct
   embedded struct array slots resolved through `:include`, distinct local `make-array` bindings,
   or across those storage classes; unknown or parameter arrays are treated as may-alias) splits
-  into the first sink's guest-memory read loop (which `byte_copy_rewrite` lowers to
+  into the first sink's guest-memory read loop (which `copy-rewrite` lowers to
   `host_mem_get`) followed by array-to-array byte copy loops.
-* **Loop widening** (`loop_widen_rewrite`): a read-only `DOTIMES` comparing a contiguous byte
+* **Loop widening** (`widen-rewrite`): a read-only `DOTIMES` comparing a contiguous byte
   array against `(mem-read 8 (+ ea i))` with early `RETURN` or `RETURN-FROM` on mismatch (where
   neither the mismatch value nor the loop result depends on the loop index) widens to 64-bit word
   loads (`%be-word64` / `be_word64` against `host-mem-read64`) plus a byte tail loop (folded away

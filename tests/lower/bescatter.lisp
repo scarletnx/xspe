@@ -1,5 +1,5 @@
 ;; lowering: a loop storing the low N bytes of a value big-endian into a byte array, wrapping at its end (an SPU
-;; local store's store), becomes one store where it does not wrap (be_scatter_rewrite, lower.c); against the same
+;; local store's store), becomes one store where it does not wrap (scatter-rewrite, passloop.lisp); against the same
 ;; store written so that it is not matched, for every start (some past the array's end) and every N from 0 to 16,
 ;; of a 128-bit and a 32-bit value
 (in-package :core)

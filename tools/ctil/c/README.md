@@ -24,13 +24,23 @@ links these files. `passes.c` gives each form to the pass that takes it. `passes
 | `kern.c` | A loop's body as a GPU kernel |
 | `kit.c` | A kit as C files: parts, thread-local and host globals, large zeroed globals |
 | `locks.c` | Weak waits, weak sections, and what a held lock forbids |
-| `loops.c` | Byte gathers, scatters and copies, fission, widening, unswitching |
+| `loops.c` | The primitives that the loop rewritings leave: a big-endian load or store, a copy |
+| `passhost.c` | The other side of `../src/passheap.lisp`: the reader's objects for the passes in Lisp |
 | `paged.c` | Calls once for each page |
 | `promote.c` | Loop-invariant array elements kept in variables |
 | `recog.c` | Independent loops recognised from the code |
 | `seqviews.c` | Sequence views as fused loops |
 | `text.c` | The console's text |
 | `vmap.c` | Lane maps that share their operands |
+
+These passes are Lisp, in the engine `passcore` (`../src/passcore.lisp`):
+
+| File | Pass |
+|---|---|
+| `passheap.lisp` | What the passes share: btil's objects through `DEFHOST`, names, lists |
+| `passloop.lisp` | Byte gathers, scatters and copies, fission, widening, unswitching |
+
+A ctil without engines has none of them: its loops are lowered as they are written.
 
 A pass that Lisp takes over must be in an engine that btil lowers: `ctil2` lowers the engines of the next stage
 with it, so that stage 3 is the fixed point.

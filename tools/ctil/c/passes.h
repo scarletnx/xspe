@@ -147,13 +147,6 @@ typedef struct pfacts {
 	uint32_t n[PF_CLASSES][PF_DEPTHS];
 	uint32_t wmax; /* the widest value met, in bits (64 at most) */
 } pfacts;
-typedef struct {
-	L vars;
-	L slot_roots;
-	L slot_idxs;
-	int has_global;
-	int has_slot;
-} lu_reads;
 typedef struct seq_stage {
 	int kind;
 	L fn;  /* transform (MAP) or predicate (KEEP/DROP) */
@@ -371,15 +364,9 @@ extern L s_ieee_dir;
 cv lw_ieee_dir(fctx *c, L form);
 cv lw_ieee(fctx *c, L form, int *handled);
 int tree_has(L x, L s);
-L be_gather_rewrite(fctx *c, L form);
-L be_scatter_rewrite(fctx *c, L form);
 L copy_tree_loc(L x);
-L byte_copy_rewrite(fctx *c, L form);
-L loop_fission_rewrite(fctx *c, L form);
-L loop_widen_rewrite(fctx *c, L form);
-int lu_body_safe(L form, L fenv, L bound, const lu_reads *rd, L visited, int depth);
+L pass_loop(fctx *c, L form);
 int lu_has_tagbody(L forms);
-L loop_unswitch_rewrite(fctx *c, L form);
 cv lw_loop_prim(fctx *c, L form, int *handled);
 int vf_occurs(L x, L s);
 int vf_size(L x);

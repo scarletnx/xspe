@@ -2417,7 +2417,7 @@ add_test(NAME lower_memcopy_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/memcopy.lisp"
         "-DMATCH=_host_mem_get\\(;_host_mem_put\\(" -P ${xspe_tests}/cmatch.cmake)
 # loop unswitching, loop fission for bulk host_mem_get fusion, and 64-bit byte-compare widening
-# (loop_unswitch_rewrite, loop_fission_rewrite, loop_widen_rewrite in tools/ctil/c/loops.c):
+# (unswitch-rewrite, fission-rewrite, widen-rewrite in tools/ctil/src/passloop.lisp):
 # positive equivalence and negative soundness checks (lower_loopopts), plus C pattern checks (lower_loopopts_c)
 xspe_lower_test(loopopts ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loopopts.lisp)
 add_test(NAME lower_loopopts_c
@@ -2915,10 +2915,10 @@ xspe_lower_test(texfmt ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK_PINNED} ${CMAKE_CURREN
 xspe_lower_test(depth24 ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/depth24.lisp)
 xspe_lower_test(bytes ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/bytes.lisp)
 # a loop gathering bytes big-endian, wrapping at the array's end, lowered to one load where it does not wrap
-# (be_gather_rewrite in tools/ctil/c/loops.c), against the same gather unmatched
+# (gather-rewrite in tools/ctil/src/passloop.lisp), against the same gather unmatched
 xspe_lower_test(begather ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/begather.lisp)
 # a loop storing bytes big-endian, wrapping at the array's end, lowered to one store where it does not wrap
-# (be_scatter_rewrite in tools/ctil/c/loops.c), against the same store unmatched
+# (scatter-rewrite in tools/ctil/src/passloop.lisp), against the same store unmatched
 xspe_lower_test(bescatter ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/bescatter.lisp)
 xspe_lower_test(case ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/case.lisp)
 xspe_lower_test(recurse ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/recurse.lisp)

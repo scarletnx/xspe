@@ -42,6 +42,35 @@ void lowered_as(L form, L r)
 		memo_put(form, MEMO_LOWERED_AS, r);
 }
 
+/* S is in the tree X */
+int tree_has(L x, L s)
+{
+	for (; CONSP(x); x = CDR(x))
+		if (tree_has(CAR(x), s))
+			return 1;
+	return x == s;
+}
+
+L copy_tree_loc(L x)
+{
+	if (!CONSP(x))
+		return x;
+	return copy_loc(cons(copy_tree_loc(CAR(x)), copy_tree_loc(CDR(x))), x);
+}
+
+/* a loop body with a raw tag, a TAGBODY or a GO */
+int lu_has_tagbody(L forms)
+{
+	for (; CONSP(forms); forms = CDR(forms)) {
+		L f = CAR(forms);
+		if (!CONSP(f))
+			return 1; /* raw tagbody label */
+		if (SYMBOLP(CAR(f)) && (sym_is(CAR(f), NV(TAGBODY)) || sym_is(CAR(f), NV(GO))))
+			return 1;
+	}
+	return 0;
+}
+
 /* ---- the IEEE primitives (src/core/float.lisp, docs/float.md) --------------------------
  *
  * CORE's FADD, FSUB, FMUL, FDIV, FSQRT, FFMA, FCVT, INT-TO-F and the quiet
@@ -135,17 +164,7 @@ static cv pass_macro(fctx *c, L form, int want, int *handled)
 			}
 			return lw_independent(c, form, want);
 		}
-		r = loop_unswitch_rewrite(c, form);
-		if (r == ABSENT)
-			r = be_gather_rewrite(c, form);
-		if (r == ABSENT)
-			r = be_scatter_rewrite(c, form);
-		if (r == ABSENT)
-			r = byte_copy_rewrite(c, form);
-		if (r == ABSENT)
-			r = loop_fission_rewrite(c, form);
-		if (r == ABSENT)
-			r = loop_widen_rewrite(c, form);
+		r = pass_loop(c, form); /* tools/ctil/src/passloop.lisp */
 		if (r == ABSENT)
 			r = paged_scope_rewrite(c, form);
 		if (r == ABSENT)

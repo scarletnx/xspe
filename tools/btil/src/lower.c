@@ -4072,21 +4072,39 @@ L host_entry(L sym)
 	}
 }
 
+/* the host functions an engine calls, declared in its C: it runs inside ctil, whose resolutes' headers it has not */
+static sbuf engine_hosts;
+static void engine_host_decl(const char *cname, L params, L rt, L form)
+{
+	sbuf b = {0, 0, 0};
+	L p;
+	sb_printf(&b, "%s %s(", rt == NIL ? "void" : lt_ctype(lt_parse(rt, form)), cname);
+	for (p = params; CONSP(p); p = CDR(p))
+		sb_printf(&b, "%s%s", p == params ? "" : ", ", lt_ctype(lt_parse(car(CDR(CAR(p))), form)));
+	sb_add(&b, params == NIL ? "void);\n" : ");\n");
+	if (!engine_hosts.p || !strstr(engine_hosts.p, b.p))
+		sb_add(&engine_hosts, b.p);
+	free(b.p);
+}
+
 /* a host's function (DEFHOST): its C name is <prefix>_host_<name>, its types the declared ones */
 static cv lw_host_call(fctx *c, L h, L form)
 {
 	L params = car(CDR(h)), rt = car(CDR(CDR(h))), p;
 	int n, i;
 	cv *v = lw_args(c, CDR(form), &n), r;
-	const char *name = SYM_NAME(CAR(h));
+	const char *name = SYM_NAME(CAR(h)), *cname;
 	sbuf b = {0, 0, 0};
 	pass_args(c, ABSENT, CDR(form));
 	if (n != list_length(params))
 		ctil_error(form, "host function %s takes %d arguments", name, list_length(params));
 	pf_host();
+	cname = mangle(PFX "host_", !strncmp(name, "HOST-", 5) ? make_symbol(name + 5) : CAR(h));
+	if (lowering_engine && CDR(CDR(CDR(h))) == NIL)
+		engine_host_decl(cname, params, rt, form);
 	if (pass_host_call(c, h, form, v, n, &r))
 		return r;
-	sb_printf(&b, "%s(", mangle(PFX "host_", !strncmp(name, "HOST-", 5) ? make_symbol(name + 5) : CAR(h)));
+	sb_printf(&b, "%s(", cname);
 	for (i = 0, p = params; i < n; i++, p = CDR(p)) {
 		lt *t = lt_parse(car(CDR(CAR(p))), form);
 		if (!t)
@@ -6117,6 +6135,8 @@ void emit_preamble(FILE *out, const char *resolutes, const char *engine)
 			fprintf(out, "#include \"%s.h\"\n", tok);
 	}
 	pass_preamble(out);
+	if (engine && engine_hosts.p)
+		fputs(engine_hosts.p, out);
 }
 
 /* the global G defined, STORAGE its class; what GINIT gets sets a large one to its zeros */
@@ -6326,6 +6346,8 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	}
 	slayout_n = 0;
 	lowering_engine = p.engine = engine;
+	free(engine_hosts.p);
+	memset(&engine_hosts, 0, sizeof engine_hosts);
 	p.resolutes = resolutes;
 	entries = program_entries(engine);
 	p.n = list_length(entries);

@@ -1,13 +1,13 @@
 ;;;; loopopts.lisp - loop unswitching, loop fission for bulk host_mem_get, and 64-bit compare widening
 ;; SPDX-License-Identifier: GPL-3.0-or-later
-;; Tests all three DOTIMES rewrites in tools/ctil/c/loops.c:
-;;   1. loop_unswitch_rewrite: hoists pure, trap-free, loop-invariant IF/WHEN/UNLESS out of DOTIMES
+;; Tests all three DOTIMES rewrites in tools/ctil/src/passloop.lisp:
+;;   1. unswitch-rewrite: hoists pure, trap-free, loop-invariant IF/WHEN/UNLESS out of DOTIMES
 ;;      (including nested inside LET, struct-slot conditions, result forms, and unlocking bulk copies),
 ;;      and refuses conditions whose variable, slot, or loop index varies inside the body.
-;;   2. loop_fission_rewrite: splits dual-sink contiguous guest-memory byte reads into provably disjoint
+;;   2. fission-rewrite: splits dual-sink contiguous guest-memory byte reads into provably disjoint
 ;;      byte arrays (struct slots, distinct globals) so the first loop triggers host_mem_get bulk copy,
 ;;      and refuses same-array or parameter-aliased sinks.
-;;   3. loop_widen_rewrite: widens contiguous byte-array vs guest-memory early-exit comparisons to
+;;   3. widen-rewrite: widens contiguous byte-array vs guest-memory early-exit comparisons to
 ;;      64-bit word loads (%be-word64 vs host-mem-read64) with byte tail and short/wrap fallback, and
 ;;      refuses index-returning, strided, or mutating loops.
 (in-package :core)

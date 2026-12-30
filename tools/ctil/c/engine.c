@@ -135,6 +135,16 @@ static const struct ctil_engine *engine_named(const char *name)
 	return NULL;
 }
 
+const struct ctil_engine_entry *engine_entry(const char *engine, const char *name)
+{
+	const struct ctil_engine *en = engine_named(engine);
+	int k;
+	for (k = 0; en && k < en->n; k++)
+		if (!strcmp(en->entries[k].name, name))
+			return &en->entries[k];
+	return NULL;
+}
+
 DEF(p_engine)
 {
 	const struct ctil_engine *en;

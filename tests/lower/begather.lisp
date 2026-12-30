@@ -1,6 +1,6 @@
 ;; lowering: a loop gathering N bytes big-endian from a byte array, wrapping
 ;; at its end (an SPU local store's load), becomes one load where it does not
-;; wrap (be_gather_rewrite, lower.c); against the same gather written so that
+;; wrap (gather-rewrite, passloop.lisp); against the same gather written so that
 ;; it is not matched, for every start (some past the array's end) and every N
 ;; from 0 to 16, into a 128-bit and a 32-bit value
 (in-package :core)

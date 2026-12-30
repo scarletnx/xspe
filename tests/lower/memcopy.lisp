@@ -1,7 +1,7 @@
 ;;;; memcopy.lisp - a byte loop between a byte array that wraps and guest memory, as an SPU's DMA is written
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; ctil lowers (dotimes (i n) (setf (aref ls (logand (+ b i) m)) (mem-read 8 (+ e i)))) and the store the other way
-;; to one copy (byte_copy_rewrite, lower.c) where the array does not wrap; the loop stays where it wraps, and the
+;; to one copy (copy-rewrite, passloop.lisp) where the array does not wrap; the loop stays where it wraps, and the
 ;; resolute copies a byte at a time where guest memory's range runs past the top. Each case prints a sum of what
 ;; landed, the same as the reference's loop (lower_memcopy; lower_memcopy_c checks the C has the copies).
 (in-package :core)

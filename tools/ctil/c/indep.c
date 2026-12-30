@@ -11,16 +11,7 @@
 static const char *const plan_name[] = {"serial", "lanes", "workers", "split", "gpu"};
 
 /* the entry NAME of the plan engine, or NULL in a ctil built without it (ctil1) */
-const struct ctil_engine_entry *plan_entry(const char *name)
-{
-	int i, k;
-	for (i = 0; ctil_engines[i]; i++)
-		if (!strcmp(ctil_engines[i]->name, "PLANCORE"))
-			for (k = 0; k < ctil_engines[i]->n; k++)
-				if (!strcmp(ctil_engines[i]->entries[k].name, name))
-					return &ctil_engines[i]->entries[k];
-	return NULL;
-}
+const struct ctil_engine_entry *plan_entry(const char *name) { return engine_entry("PLANCORE", name); }
 
 static uint64_t plan_call(const char *name, const uint64_t *a)
 {

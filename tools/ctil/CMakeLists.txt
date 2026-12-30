@@ -39,7 +39,7 @@ endforeach()
 set(ctil_c ${CMAKE_CURRENT_SOURCE_DIR}/c)
 # the passes of the lowering (tools/btil/src/pass.h) that are C as yet
 set(ctil_c_passes)
-foreach(f passes arrays facts floats forms hostcalls hostprims indep kern kit locks loops paged promote recog seqviews
+foreach(f passes passhost arrays facts floats forms hostcalls hostprims indep kern kit locks loops paged promote recog seqviews
         text vmap)
     list(APPEND ctil_c_passes ${ctil_c}/${f}.c)
 endforeach()
@@ -110,7 +110,7 @@ endfunction()
 # itself. btil has none and lowers them into ctil2; ctil2 lowers them into ctil, the one every other step runs
 # (an unoptimised ctil is molasses to run, so ctil gives itself its own optimisations). Each engine: its
 # name, the C prefix of its lowered code and the Lisp files it is lowered from, in load order.
-set(ctil_engines egcore satcore fegcore fusecore regcore holecore stokecore mcacore matchcore covercore plancore ctilcore)
+set(ctil_engines egcore satcore fegcore fusecore regcore holecore stokecore mcacore matchcore covercore plancore passcore ctilcore)
 # XSPE_CTIL_GPU_CAL: a calibration of this machine's GPUs (ctil --gpu-calibrate FILE, or the target ctil_gpucal: its
 # tools/ctil/gpucal.txt); the engines are lowered with GPU plans from it (below). Empty, the default: none
 set(XSPE_CTIL_GPU_CAL "" CACHE FILEPATH "a calibration (ctil --gpu-calibrate) the engines' GPU plans come from; empty: none")
@@ -128,6 +128,7 @@ set(ctil_engine_prefix_mcacore mcac)
 set(ctil_engine_prefix_matchcore mtcc)
 set(ctil_engine_prefix_covercore cvrc)
 set(ctil_engine_prefix_plancore plnc)
+set(ctil_engine_prefix_passcore pasc)
 set(ctil_engine_prefix_ctilcore ctc)
 set(ctil_engine_lisp_egcore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
@@ -224,6 +225,15 @@ set(ctil_engine_lisp_plancore
     ${PROJECT_SOURCE_DIR}/src/core/passplan.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/plancore.lisp)
+# the passes of the lowering in Lisp, which the lowering calls (tools/ctil/c/passhost.c)
+set(ctil_engine_lisp_passcore
+    ${PROJECT_SOURCE_DIR}/src/core/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/types.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/host.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/package.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/passheap.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/passloop.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/passcore.lisp)
 # ctil in Lisp (tools/ctil/src): its heap, its reader into it and its printer
 set(ctil_engine_lisp_ctilcore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
@@ -343,7 +353,7 @@ endfunction()
 ctil_stage(2 btil engines2.c)
 set(ctil_eval_engine_c)
 foreach(engine ${ctil_engines})
-    if(NOT engine STREQUAL "plancore")
+    if(NOT engine MATCHES "^(plancore|passcore)$") # they change how code is lowered, not what it answers
         list(APPEND ctil_eval_engine_c ${CMAKE_CURRENT_BINARY_DIR}/engine-${engine}-2.c)
     endif()
 endforeach()

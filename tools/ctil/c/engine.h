@@ -75,6 +75,9 @@ static inline int64_t ctil_engine_signed(uint64_t x)
 /* the engines this ctil was built with, ended by a null (stage 1: none; docs/ctil.md, "Engines") */
 extern const struct ctil_engine *const ctil_engines[];
 
+/* the entry NAME of the engine ENGINE, or NULL */
+const struct ctil_engine_entry *engine_entry(const char *engine, const char *name);
+
 /* reserve zero-filled virtual memory committed on demand (obj.c), keeping large engine stores out of static BSS */
 void *ctil_valloc(size_t bytes);
 
