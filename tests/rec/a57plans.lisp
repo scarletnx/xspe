@@ -40,7 +40,14 @@
     "the loads and stores with an immediate or a register offset, a literal's too, the pairs, general, SIMD and FP, the
      acquires, the releases and the exclusives")
 
-  (let ((names (append *a57diff-accesses* (mapcar (lambda (n) (intern n :isa.a64)) *a57diff-names*)))
+  (defparameter *a57diff-sysregs*
+    (loop for i in (isa-insn-list 'isa.a64::a64) for n = (symbol-name (insn-name i))
+          when (and (or (eql 0 (search "MRS-" n)) (eql 0 (search "MSR-" n)))
+                    (not (member n '("MSR-REG" "MSR-IMM" "MRS-FPCR" "MRS-FPSR") :test #'string=)))
+            collect (insn-name i))
+    "MRS and MSR of the registers that have forms of their own (sreg.lisp)")
+
+  (let ((names (append *a57diff-accesses* *a57diff-sysregs* (mapcar (lambda (n) (intern n :isa.a64)) *a57diff-names*)))
         (what "a64 (a57) -> x86-64, rec_a57_x86's instructions"))
     (run-sharded-plans
      (list (list :key "a57x86" :what what :isa 'isa.a64::a64 :parts 4 :auto t
