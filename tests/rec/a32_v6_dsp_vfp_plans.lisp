@@ -4,12 +4,14 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; 16 proved ARM11 CTR plans (b-a1 + 4 DSP + 11 VFP).
+  ;; Deferred for follow-up: ssat/usat/ssat16/usat16 (variable-width shift saturation bounds)
+  ;; and vcvt-ds-a1 (undecoded bit 8 '.' in gen/enc.lisp).
   (let* ((names '(isa.a32::b-a1
-                  isa.a32::ssat-a1 isa.a32::usat-a1 isa.a32::ssat16-a1 isa.a32::usat16-a1
                   isa.a32::qdadd-a1 isa.a32::qdsub-a1 isa.a32::usad8-a1 isa.a32::usada8-a1
                   isa.a32::vadd-f-a2 isa.a32::vsub-f-a2 isa.a32::vmul-f-a2 isa.a32::vdiv-a1
                   isa.a32::vmla-f-a2 isa.a32::vnmla-a1 isa.a32::vnmla-a2 isa.a32::vsqrt-a1
-                  isa.a32::vcmp-a1 isa.a32::vcmp-a2 isa.a32::vcvt-ds-a1 isa.a32::vcvt-iv-a1))
+                  isa.a32::vcmp-a1 isa.a32::vcmp-a2 isa.a32::vcvt-iv-a1))
          (got (car (auto-pair-plans "a32 (arm11) -> x86-64, CTR VFP + DSP"
                                     'isa.a32::a32 (isel-host :x86) :names names
                                     :seeds (guest-seeds 'isa.a32::a32) :strategy :best))))

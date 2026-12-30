@@ -61,6 +61,7 @@ set(xspe_a32_body
     ${CMAKE_CURRENT_LIST_DIR}/a32/thumb-ldst.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/thumb-branch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/sync.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/a32/fpmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/armfp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/vfp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/vfpldst.lisp
