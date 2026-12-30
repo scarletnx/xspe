@@ -33,10 +33,12 @@
     (loop for i in (isa-insn-list 'isa.a64::a64)
           for n = (symbol-name (insn-name i))
           when (and (some (lambda (p) (eql 0 (search p n)))
-                          '("LDR" "STR" "LDP" "STP" "LDUR" "STUR" "LDNP" "STNP" "LD1" "ST1" "LD2" "ST2"))
+                          '("LDR" "STR" "LDP" "STP" "LDUR" "STUR" "LDNP" "STNP" "LD1" "ST1" "LD2" "ST2"
+                            "LDAR" "STLR" "LDX" "LDAX" "STX" "STLX"))
                     (not (search "UNPRIV" n)))
             collect (insn-name i))
-    "the loads and stores with an immediate or a register offset, a literal's too, and the pairs: general, SIMD and FP")
+    "the loads and stores with an immediate or a register offset, a literal's too, the pairs, general, SIMD and FP, the
+     acquires, the releases and the exclusives")
 
   (let ((names (append *a57diff-accesses* (mapcar (lambda (n) (intern n :isa.a64)) *a57diff-names*)))
         (what "a64 (a57) -> x86-64, rec_a57_x86's instructions"))

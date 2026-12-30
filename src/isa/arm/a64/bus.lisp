@@ -19,10 +19,9 @@
 ;;;; memory controller's TrustZone carve-outs), as src/sys/nx/bpmp/bpmp.lisp
 ;;;; does for AArch32's ARM-BUS-READ8. Nothing here in the el0 model.
 ;;;;
-;;;; The exclusive monitor (ldst.lisp): the local monitor of a core is its
-;;;; state (A64-EXCL-ON, A64-EXCL-ADDR, the physical address); the global
-;;;; monitor of a system with more cores is the machine's, through
-;;;; A64-EXCL-GLOBAL, which is 1 (passes) here.
+;;;; The exclusive monitor (ldst.lisp): the monitor of a core is its state
+;;;; (A64-EXCL-ON, A64-EXCL-ADDR, the physical address); a machine with more
+;;;; cores clears it where another one stores (A64-EXCL-CLEAR).
 
 (in-package :isa.a64)
 
@@ -33,7 +32,7 @@
 (defbus a64-bus a64 :order :le :addr-width 64 :sizes (8 16 32 64) :space 39 :args ((ns u1)) :addr-arg pa
   :defmem nil)
 
-(declaim (notinline a64-excl-global a64-bus-fetch-direct-p a64-bus-data-direct-p))
+(declaim (notinline a64-bus-fetch-direct-p a64-bus-data-direct-p))
 
 (defun a64-bus-fetch-direct-p (pa-page ns)
   "1 when every aligned 32-bit word in the 4 KiB physical page PA-PAGE (security NS) is plain
@@ -49,12 +48,5 @@
    otherwise. A machine overriding A64-BUS-READ*/WRITE* may override this for plain RAM pages"
   (declare (type u64 pa-page) (type u1 ns write-p) (ignore pa-page ns write-p))
   0)
-
-(defun a64-excl-global (cpu pa ns size store)
-  "the global exclusive monitor: a load-exclusive (STORE 0) marks PA (SIZE bytes, NS) for CPU;
-   a store-exclusive (STORE 1) asks whether the mark still holds -> 1 yes, 0 no (another core
-   wrote there). One core here: 1. A machine with more cores defines it again"
-  (declare (type a64 cpu) (type u64 pa) (type u1 ns) (type u8 size) (type u1 store) (ignore cpu pa ns size store))
-  1)
 
 ) ; when-a64-has

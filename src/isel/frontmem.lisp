@@ -35,10 +35,10 @@
       (let* ((args (cdr form))
              (va (nth address args))
              (bytes (and size (nth size args))))
-        (when (eq ranges :left) (return-from guest-address-map-call (and guard '(core::raise :address-map))))
-        (when (eq (car ranges) :pages)
-          (return-from guest-address-map-call
-            (and va (integerp bytes) (guest-page-map-expr ranges va bytes args guard))))
+        (case (car ranges)
+          (:value (return-from guest-address-map-call (guest-call-value-expr ranges args guard)))
+          (:pages (return-from guest-address-map-call
+                    (and va (or (null size) (integerp bytes)) (guest-page-map-expr ranges va bytes args guard)))))
         ;; an address of the pc and the fields alone (a branch's target) is the translator's: the call stays,
         ;; and the translator runs it (frontflow.lisp)
         (when (and va (or (null size) (integerp bytes))
