@@ -24,11 +24,14 @@
 
 (defun virtual-usec () (jaguar-clock-usec))
 (defun machine-size () (jaguar-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+                         :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun machine-peek (address)
   (declare (type u32 address))
   (jag-peek32 address))
+
+(defun machine-image-optional-p () (/= *opt-boot* arg-none))
 
 (defun machine-boot ()
   (apply-options)
@@ -37,8 +40,10 @@
     (declare (type (signed-byte 32) r))
     (when (/= *opt-boot* arg-none)
       (setq r (jaguar-load-bootrom *opt-boot*)))
-    (when (= r 0)
+    (when (and (= r 0) (/= *opt-image* arg-none))
       (setq r (jaguar-load-file *opt-image*)))
+    (when (and (= r 0) (= *opt-image* arg-none) (= *boot-loaded* 1))
+      (setq *jag-image-kind* 4))
     (when (= r 0) (jaguar-boot))
     r))
 
@@ -60,7 +65,8 @@
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", op " (udec *op-objects*) ", blits " (udec *blits-run*)
          ", vi " (udec *vi-irqs*) ", pc " (hex (m68k-pc *cpu*) 6))
-    (say-run-times virtual real-us *frames* *insns*))
+    (say-run-times virtual real-us *frames* *insns*)
+    (run::rec-summary-if-any))
   nil)
 
 (define-machine-entry)

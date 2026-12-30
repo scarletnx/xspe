@@ -41,7 +41,9 @@
 ;;; The registers and the CLUT, 16 bits each. $3000-$3FFF is the GPU's SRAM and no register (the bus map below).
 ;;; A 32-bit register is two, the high word first (but OLP's).
 (defdevice tom :size #x10000 :width 16)
-(defdevreg tom memcon1 #x0000 :var *memcon1* :reset #x1861) ; bit 0 ROMHI=1 after boot (0 when Boot ROM overlays $000000)
+(defdevreg tom memcon1 #x0000 :var *memcon1* :reset #x1861 ; bit 0 ROMHI=1 after boot (0 when Boot ROM overlays $000000)
+  :write ((when (and (= *boot-loaded* 1) (/= (logand old 1) (logand v 1)))
+            (setq *code-overflow* 1))))
 (defdevreg tom memcon2 #x0002 :var *memcon2* :reset #x35CC)
 (defdevreg tom hc      #x0004 :var *hc*)
 (defdevreg tom vc      #x0006 :var *vc*)
@@ -151,12 +153,18 @@
 
 (defun dram-w32 (addr v)
   (declare (type u32 addr v))
-  (mem-write 32 (+ +dram-base+ (logand addr #x1FFFFC)) v)
+  (let ((off (logand addr #x1FFFFC)))
+    (declare (type u32 off))
+    (mem-write 32 (+ +dram-base+ off) v)
+    (code-line-check off))
   nil)
 
 (defun dram-w8 (addr v)
   (declare (type u32 addr) (type u8 v))
-  (mem-write 8 (+ +dram-base+ (logand addr #x1FFFFF)) v)
+  (let ((off (logand addr #x1FFFFF)))
+    (declare (type u32 off))
+    (mem-write 8 (+ +dram-base+ off) v)
+    (code-line-check off))
   nil)
 
 (defun tom-draw-bitmap (s at)
@@ -173,7 +181,8 @@
       (setf (op-i s) i)
       (dotimes (k +op-steps+) (op-pixel-step s (aref (op-program s) k)))
       (setq i (+ i 1))))
-  (op-retire-step s 0))
+  (op-retire-step s 0)
+  (code-line-check (logand at #x1FFFF8)))
 
 (defun tom-colour (vmode pix)
   "the 16-bit pixel PIX as #xRRGGBB under VMODE (src/isa/jagtom/screen.lisp), for who has one pixel"
@@ -270,6 +279,7 @@
           (blit-pixel-step s source)
           (when (/= logic 0) (blit-pixel-step s (logior #x0400 (ash logic 4) (blit-size s))))
           (blit-pixel-step s store)
+          (code-line-check (logand (blit-dst s) #x1FFFFF))
           (blit-pixel-step s #x0300))
         (blit-row-step s cmd)))
     (setq *a1-pixel* (logior (ash (logand (blit-y1 s) #xFFFF) 16) (logand (blit-x1 s) #xFFFF))

@@ -18,6 +18,7 @@
     (declare (type u32 n))
     (dotimes (i n)
       (mem-write 8 (+ +cart-base+ i) (mem-read 8 (+ base i))))
+    (setq *code-overflow* 1)
     (let ((entry (mem-read 32 (+ base #x404))))
       (declare (type u32 entry))
       (setq *jag-entry* (if (and (>= entry #x00000400) (< entry #x00E00000))
@@ -82,11 +83,12 @@
   (arg-file-load (size path-arg +stage-base+ +boot-size+ +boot-size+) "jaguar" "the Boot ROM"
     (dotimes (i +boot-size+)
       (mem-write 8 (+ +boot-base+ i) (mem-read 8 (+ +stage-base+ i))))
-    (setq *boot-loaded* 1)
+    (setq *boot-loaded* 1 *code-overflow* 1)
     fmt-ok))
 
 (defun jaguar-boot ()
   "Initialise 68000 vectors in DRAM (or Boot ROM overlay if Boot ROM boots) and reset CPU."
+  (setq *code-overflow* 1)
   (if (and (= *boot-loaded* 1) (= *jag-image-kind* 4))
       (setq *memcon1* (logand *memcon1* #xFFFE)) ; ROMHI=0: mirror $E00000 at $000000
       (progn

@@ -22,6 +22,8 @@
   nil)
 
 (defun jaguar-reset ()
+  ;; Reset covers both reloaded RAM/ROM and any change of the Boot ROM overlay.
+  (setq *code-ndirty* 0 *code-overflow* 1)
   (setq *now* 0 *insns* 0 *frames* 0 *scanline* 0 *jag-stop* 0 *frame-done* 0)
   (sched-reset)
   (bus-reset)
@@ -39,10 +41,16 @@
     (jag-cycles (max +bus-clocks+ (- *next-event* *now*))))
   nil)
 
+(declaim (notinline jaguar-step-block))
+(defun jaguar-step-block (cpu)
+  "One instruction unless the host supplies the block runner."
+  (declare (type m68k cpu))
+  (jaguar-step cpu))
+
 (defun jaguar-run ()
   "Run until a frame ends, a limit is reached, or the 68000 halts/refuses."
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (run-until-frame-end (*jag-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (m68k-step-or-fault cpu (jaguar-step cpu) jag-peek16 *jag-stop*)))
+        (m68k-step-or-fault cpu (jaguar-step-block cpu) jag-peek16 *jag-stop*)))
   nil)

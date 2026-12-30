@@ -3,10 +3,8 @@
 
 (in-package :sys.jaguar)
 
-(declaim (type u64 *jag-unmapped*)
-         (type u8 *boot-loaded*))
+(declaim (type u64 *jag-unmapped*))
 (defparameter *jag-unmapped* 0)
-(defparameter *boot-loaded* 0)
 
 (defun bus-reset ()
   (setq *jag-unmapped* 0)
@@ -34,7 +32,7 @@
 (defbusmap jag-map (:bits 24 :sizes (8 16) :order :be :aligned :even :peek ((16 jag-map-peek16))
                     :default (:read (jag-unmapped) :write (jag-unmapped) :peek (jag-read16 a)))
   (overlay #x000000 #x020000 :rom +boot-base+ :when (and (= (logand *memcon1* 1) 0) (= *boot-loaded* 1)))
-  (dram    #x000000 #x200000 :ram +dram-base+)
+  (dram    #x000000 #x200000 :ram +dram-base+ :after-write (code-line-check off))
   (cart    #x800000 #x600000 :rom +cart-base+)
   (cart-w  #x800000 #x600000 :write :ignored)
   (boot    #xE00000 #x020000 :rom +boot-base+)

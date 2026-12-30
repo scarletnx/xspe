@@ -52,6 +52,11 @@ GO=1) is cleanly refused by name until the JRISC ISA is added.
 <!-- modes -->
 Modes: `hle` (`-DXSPE_MODE`).
 
+On x86-64 the shared 68000 recompiler runs code in DRAM, Cartridge ROM, and Boot ROM.
+CPU, Blitter, and Object Processor writes to DRAM invalidate translated code, and toggling
+`MEMCON1.ROMHI` drops cached blocks across the `$000000`–`$01FFFF` Boot ROM overlay.
+Use `--interp` to run the same image with the interpreter.
+
 <!-- options -->
 | Option | Default | |
 |---|---|---|

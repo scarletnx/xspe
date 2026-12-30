@@ -29,5 +29,8 @@ if(XSPE_MACHINE STREQUAL "jaguar" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
                 --frame-hash 1 --peek 0x010000 ${jag_out}/test.j64)
         set_tests_properties(jaguar_kit PROPERTIES FIXTURES_REQUIRED jaguar_mkbin
             PASS_REGULAR_EXPRESSION "frame 1 hash 7E31FA73E24F9325 size 320x240\nframe 2 hash 7E31FA73E24F9325 size 320x240.*peek 00010000 00000002\npeek 00010004 4A414731\npeek 00010008 600D600D")
+        if(XSPE_MACHINE_REC_PAIRS AND NOT XSPE_MACHINE_INTERP)
+            add_test(NAME jaguar_rec COMMAND ${Python3_EXECUTABLE} ${jag_t}/rec.py $<TARGET_FILE:${XSPE_PREFIX}>)
+        endif()
     endif()
 endif()
