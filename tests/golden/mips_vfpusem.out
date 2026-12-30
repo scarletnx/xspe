@@ -70,6 +70,9 @@ vlgb.s 10: 3                                         40400000
 vsbz.s 10: 1.25                                      3FA00000
 vsbn.s 10, -1: 1.25 * 2^-1                           3F200000
 vwbn.s 10 (1.25 * 2^3) to exponent 128: 2.0          40000000
+vrot.t vs = lane 1: cosine of the lane's sine        3F419E34
+vrot.t vs = lane 1: the sine                         3EE8716C
+vrot.t vs = S010, no lane: cosine of the angle       3F641900
 mfc2 (no VFPU instruction): refused                  00000069
 PASS (0 wrong)
 [exit 0]
