@@ -223,9 +223,7 @@
     (when (and (= *aica-fiq-pend* 0) (> max-lvl 0))
       (setq *aica-fiq-pend* max-lvl))
     (setf (isa.a32::arm-fiq-line *aica-cpu*) (if (/= *aica-fiq-pend* 0) 1 0)))
-  (if (/= (logand *aica-mcieb* *aica-mcipd*) 0)
-      (holly-raise-ext +ist-ext-spu+)
-      (holly-clear-ext +ist-ext-spu+))
+  (dc-aica-irq-leave 0 (if (/= (logand *aica-mcieb* *aica-mcipd*) 0) 2 1))
   nil)
 
 (defun aica-arm-reset ()
@@ -243,6 +241,7 @@
 
 (defun aica-reset ()
   "Full AICA reset: clear all state, reset ARM7DI, schedule first sample event."
+  (dc-aica-sync-all)
   (dotimes (i 2048)
     (setf (aref *aica-ch-regs* i) 0))
   (dotimes (i 64)
@@ -806,8 +805,22 @@
               *aica-rtc-lo* (ldb (byte 16 0) sec)))))
   nil)
 
-(defun aica-sample-event ()
-  "Main AICA sample event: tick timers & RTC, step ARM7DI, clock voices, apply MVOL/MONO, push core:audio."
+(defun aica-ensure-out ()
+  "Open host audio output stream on the main thread when audio is enabled."
+  (when (= *aica-out* 0)
+    (setq *aica-out* (if (and (= *audio-on* 1) (= (aout-start 44100) 1)) 1 2))
+    (when (= *aica-out* 1) (aud-rs-set *aica-rs* 44100 (aout-rate) (aout-rule 0))))
+  nil)
+
+(defun aica-inline-required-p ()
+  "T when AICA must step inline on the main thread: CD-DA reads disc/stage memory, or Holly has SPU IRQ unmasked/armed."
+  (or (= *cdda-playing* 1)
+      (and (or (/= (logand (logior *sb-iml2ext* *sb-iml4ext* *sb-iml6ext*) +ist-ext-spu+) 0)
+               (and (= *sb-pdtsel* 1) (= *sb-pden* 1) (/= (logand *sb-pdtext* +ist-ext-spu+) 0)))
+           (or (/= *aica-mcieb* 0) (= *aica-arm-rst* 0)))))
+
+(defun aica-tick-sample ()
+  "Advance AICA by one 44.1 kHz sample: tick timers & RTC, step ARM7DI, clock voices, apply MVOL/MONO, push core:audio."
   (aica-tick-timers)
   (aica-tick-rtc)
   (when (= *aica-arm-rst* 0)
@@ -828,12 +841,43 @@
       (setq *aica-last-l* (min 32767 (max -32768 (ash (* ml mvol) -8)))
             *aica-last-r* (min 32767 (max -32768 (ash (* mr mvol) -8)))
             *aica-samples* (+ *aica-samples* 1))))
-  (when (= *aica-out* 0)
-    (setq *aica-out* (if (and (= *audio-on* 1) (= (aout-start 44100) 1)) 1 2))
-    (when (= *aica-out* 1) (aud-rs-set *aica-rs* 44100 (aout-rate) (aout-rule 0))))
+  (when (= *aica-out* 0) (aica-ensure-out))
   (when (= *aica-out* 1)
     (aud-rs-feed (*aica-rs* *aica-last-l* *aica-last-r* ol or)
       (aout-frame ol or)))
+  nil)
+
+(defun dc-aica-step (samples)
+  "DC-AICA :STREAM unit single-item body: synthesize SAMPLES 44.1 kHz samples."
+  (declare (type u64 samples))
+  (let ((n (wrap 32 samples)))
+    (declare (type u32 n))
+    (dotimes (k n)
+      (aica-tick-sample)))
+  nil)
+
+(defun dc-aica-step-batch (n a0)
+  "DC-AICA :STREAM unit batch body: coalesce N staged sample counts into one contiguous synthesis loop."
+  (declare (type u32 n) (type (simple-array u64 (16)) a0))
+  (let ((total 0))
+    (declare (type u32 total))
+    (dotimes (i n)
+      (setq total (wrap 32 (+ total (wrap 32 (aref a0 i))))))
+    (dotimes (k total)
+      (aica-tick-sample)))
+  nil)
+
+(defun aica-sample-event ()
+  "Main AICA sample event: stage onto DC-AICA when off-thread safe, else run inline, then reschedule."
+  (aica-ensure-out)
+  (if (not (aica-inline-required-p))
+      (progn
+        (when (dc-aica-threaded-p)
+          (setq *dc-aica-async-dirty* 1))
+        (dc-aica-stage 1))
+      (progn
+        (dc-aica-sync-all)
+        (dc-aica-step 1)))
   (sched-in +ev-aica+ +aica-sample-cycles+)
   nil)
 

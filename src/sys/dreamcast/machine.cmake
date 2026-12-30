@@ -15,6 +15,8 @@ set(XSPE_MACHINE_REC sh)
 set(XSPE_MACHINE_REC_SLOT_BITS 17)
 set(XSPE_SH_BUS ON)
 set(XSPE_A32_BUS ON)
+# PVR2 software rasterizer and AICA sound/ARM7DI run as :STREAM units planned by CORE:CONCPLAN
+set(XSPE_THREADS_HOST ON)
 set(XSPE_MACHINE_MODES hle mle lle)
 set(XSPE_MACHINE_CPU sh4)
 set(XSPE_MACHINE_BASE dev/video/fbpicture)

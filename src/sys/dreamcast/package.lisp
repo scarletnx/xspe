@@ -77,4 +77,9 @@
    #:dreamcast-frame-hash
    #:dreamcast-show
    #:dreamcast-frame
-   #:*hash-every*))
+   #:*hash-every*
+   #:dc-units-start
+   #:dc-units-sync
+   #:dc-units-reset
+   #:dc-pvr-sync-all
+   #:dc-aica-sync-all))

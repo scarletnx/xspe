@@ -24,15 +24,33 @@
 (define-state :packages (:sys.dreamcast) :variables (*state-version*))
 (define-state-version 2) ; 0: before SH-4 P4 peripherals, Flash ROM FSM and TMU event slot; 1: before *pv* / pvr2 & scanout
 
+(defun machine-deterministic-p ()
+  "T when Dreamcast runs completely on the main thread (--deterministic, no host threads, or 1-thread host)."
+  (or (= *opt-deterministic* 1)
+      (not (build-has :threads-host))
+      (= (sched:sched-conc-units-default-p) 0)))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
         *hash-every* *opt-hash*
         *cpi* (wrap 32 *opt-cpi*))
+  (build-case (:threads-host
+               (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
+               (sched:sched-host-set (if (machine-deterministic-p) 0 1))))
   nil)
 
 (defun virtual-usec () (dreamcast-clock-usec))
 (defun machine-size () (dreamcast-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+  :loaded ((dc-units-sync) (apply-options) (dc-units-start)))
+
+(defun machine-before-save ()
+  (dc-units-sync)
+  nil)
+
+(defun machine-before-load ()
+  (dc-units-sync)
+  nil)
 
 (defun machine-peek (address)
   "Little-endian 32-bit peek at ADDRESS in Dreamcast physical/virtual space."
@@ -49,7 +67,8 @@
     (when (and (= r 0) (/= *opt-disc* arg-none)) (setq r (disc-load *opt-disc*)))
     (when (= r 0)
       (sys.dreamcast::vmu-open)
-      (dreamcast-boot))
+      (dreamcast-boot)
+      (dc-units-start))
     r))
 
 (defun machine-open ()
@@ -59,6 +78,7 @@
 (define-machine-frame dreamcast-run *dc-stop* *frame-limit* *insn-limit*)
 
 (defun machine-status ()
+  (dc-units-sync)
   (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*)
        " line " (udec *pvr-line*) " pc " (hex (sh-pc *cpu*) 8))
   nil)
@@ -75,6 +95,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (dc-units-sync)
   (let ((virtual (virtual-usec)))
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", pc " (hex (sh-pc *cpu*) 8) ", unmapped " (udec *unmapped*)

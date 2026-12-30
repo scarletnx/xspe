@@ -228,6 +228,7 @@
   nil)
 
 (defun ta-reset ()
+  (dc-pvr-sync-all)
   (dotimes (i 16) (setf (aref *ta-buf* i) 0))
   (dotimes (i 3)
     (setf (aref *ta-v-x* i) 0.0 (aref *ta-v-y* i) 0.0 (aref *ta-v-z* i) 0.0
@@ -485,6 +486,7 @@ w13 to w15; D's UV is A + C - B")
 
 (defun ta-fifo-write32 (pa v)
   (declare (type u32 pa v) (ignore pa))
+  (dc-pvr-sync-all)
   (setq *ta-writes* (+ *ta-writes* 1))
   (ta-word v)
   nil)
@@ -547,6 +549,7 @@ w13 to w15; D's UV is A + C - B")
 (defun ta-yuv-write32 (pa v)
   "Accept one 32-bit word into the PowerVR2 YUV converter FIFO (0x10800000..0x10FFFFFF)."
   (declare (type u32 pa v) (ignore pa))
+  (dc-pvr-sync-all)
   (let* ((tex-mode (ldb (byte 1 16) (pvr-reg #x14C)))
          (need (if (= tex-mode 0) 384 512))
          (p *ta-yuv-pos*))
@@ -581,12 +584,14 @@ w13 to w15; D's UV is A + C - B")
 (defun pvr-texture-base (tsp tcw)
   "the byte of video memory, before it is held within it, at which the texture's largest level begins: with VQ its cells' numbers"
   (declare (type u32 tsp tcw))
+  (dc-pvr-sync-all)
   (setf (pv-tsp *pv*) tsp (pv-tcw *pv*) tcw (pv-text-control *pv*) (pvr-reg #xE4))
   (pv-texture-base *pv*))
 
 (defun pvr-texel-begin (tsp tcw)
   "Set up *PV* registers, palette (if paletted), and texture base once before decoding texels of TSP/TCW."
   (declare (type u32 tsp tcw))
+  (dc-pvr-sync-all)
   (setf (pv-tsp *pv*) tsp (pv-tcw *pv*) tcw)
   (pvr-rules-registers (pvr-tcw-pal-p tcw))
   (pv-texture-base *pv*)
@@ -600,6 +605,7 @@ w13 to w15; D's UV is A + C - B")
 (defun pvr-texel-mip-prepare (tcw)
   "Set up *PV* registers and palette (if paletted) once before decoding mip levels of TCW."
   (declare (type u32 tcw))
+  (dc-pvr-sync-all)
   (pvr-rules-registers (pvr-tcw-pal-p tcw))
   nil)
 
@@ -628,11 +634,11 @@ w13 to w15; D's UV is A + C - B")
   (pvr-texel-begin tsp tcw)
   (pvr-texel-at tx ty))
 
-(defun pvr-draw-list (pass)
-  "Draw the queued triangles of list PASS (0 opaque, 2 translucent, 4 punch-through) by the chip's rules (src/isa/pvr2)."
-  (declare (type u8 pass))
+(defun pvr-draw-list-n (pass ntris)
+  "Draw the first NTRIS queued triangles of list PASS (0 opaque, 2 translucent, 4 punch-through) by src/isa/pvr2."
+  (declare (type u8 pass) (type u32 ntris))
   (let ((p *pv*))
-    (dotimes (ti *ta-tri-count*)
+    (dotimes (ti ntris)
       (when (= (aref *ta-tri-list* ti) pass)
         (dotimes (i 3)
           (let ((v (+ (* 3 ti) i)))
@@ -645,6 +651,23 @@ w13 to w15; D's UV is A + C - B")
         (pv-triangle p))))
   nil)
 
+(defun pvr-draw-list (pass)
+  "Draw the queued triangles of list PASS (0 opaque, 2 translucent, 4 punch-through) by the chip's rules (src/isa/pvr2)."
+  (declare (type u8 pass))
+  (pvr-draw-list-n pass *ta-tri-count*))
+
+(defun dc-pvr-step (ntris bg)
+  "DC-PVR :STREAM unit body: fill background BG and rasterize NTRIS queued triangles into VRAM."
+  (declare (type u64 ntris bg))
+  (let ((n (wrap 32 ntris)))
+    (declare (type u32 n))
+    (pv-fill *pv* (wrap 32 bg))
+    ;; the hardware's order of the lists: opaque, punch-through, translucent
+    (pvr-draw-list-n 0 n)
+    (pvr-draw-list-n 4 n)
+    (pvr-draw-list-n 2 n))
+  nil)
+
 (defun pvr-bg-color ()
   "Read PowerVR2 background clear color from ISP_BACKGND_T plane in 32-bit VRAM, else VO_BORDER_COL."
   (let ((tag (pvr-reg #x8C)))
@@ -653,23 +676,25 @@ w13 to w15; D's UV is A + C - B")
 
 (defun pvr-render-scene ()
   "Rasterize queued TA triangles (opaque -> punch-through -> translucent) into VRAM framebuffer, then raise render-done IRQs."
+  (dc-pvr-sync-all)
   (when (> *ta-tri-count* 0)
     (if (and (= *hash-every* 0) (= (pvr-render-hook) 1))
         (setq *ta-tri-count* 0 *ta-strip-count* 0)
         (let* ((sof1 (logand (pvr-reg #x60) #x007FFFFC))
                (sof2 (logand (pvr-reg #x64) #x007FFFFC))
-               (fb-base (if (and (= *pvr-field* 1) (logbitp 4 (pvr-reg #xD0)) (/= sof2 0)) sof2 sof1)))
-          (declare (type u32 sof1 sof2 fb-base))
+               (fb-base (if (and (= *pvr-field* 1) (logbitp 4 (pvr-reg #xD0)) (/= sof2 0)) sof2 sof1))
+               (ntris *ta-tri-count*))
+          (declare (type u32 sof1 sof2 fb-base ntris))
           (setf (pv-wide *pv*) *screen-w* (pv-high *pv*) *screen-h*
                 (pv-fb-w-ctrl *pv*) (pvr-reg #x48) (pv-fb-w-linestride *pv*) (pvr-reg #x4C) (pv-fb-w-sof1 *pv*) fb-base
                 (pv-pt-alpha-ref *pv*) (pvr-reg #x11C))
           (pvr-rules-registers)
-          (pv-fill *pv* (pvr-bg-color))
-          ;; the hardware's order of the lists: opaque, punch-through, translucent
-          (pvr-draw-list 0)
-          (pvr-draw-list 4)
-          (pvr-draw-list 2)
-          (setq *ta-tri-count* 0 *ta-strip-count* 0))))
+          (let ((bg (pvr-bg-color)))
+            (declare (type u32 bg))
+            (setq *ta-tri-count* 0 *ta-strip-count* 0)
+            (when (dc-pvr-threaded-p)
+              (setq *dc-pvr-async-dirty* 1))
+            (dc-pvr-push ntris bg)))))
   (setq *pvr-renders* (+ *pvr-renders* 1))
   (holly-raise-nrm (logior +ist-render-done-vd+ +ist-render-done-isp+ +ist-render-done+))
   nil)
@@ -677,12 +702,14 @@ w13 to w15; D's UV is A + C - B")
 (defun pvr-soft-reset (val)
   "Handle PowerVR2 SOFTRESET (0x005F8008): bit 0 = TA reset, bit 1 = CORE reset, bit 2 = SDRAM."
   (declare (type u32 val))
+  (dc-pvr-sync-all)
   (when (logbitp 0 val) (ta-reset))
   (when (logbitp 1 val)
     (dotimes (i +pv-depths+) (setf (aref (pv-zbuf *pv*) i) 0)))
   nil)
 
 (defun pvr-reset ()
+  (dc-pvr-sync-all)
   (dotimes (i 128) (setf (aref *pvr-regs* i) 0 (aref *pvr-fog* i) 0))
   (dotimes (i 1024) (setf (aref *pvr-pal* i) 0))
   (setf (pvr-reg #x00) #x17FD11DB
@@ -740,6 +767,7 @@ w13 to w15; D's UV is A + C - B")
 
 (defun pvr-scanout ()
   "a new picture, by the registers as they are now"
+  (dc-pvr-sync-all)
   (scanout-size)
   (screen-latch)
   nil)
@@ -777,6 +805,7 @@ w13 to w15; D's UV is A + C - B")
       (holly-raise-nrm +ist-hblank-in+))
     (setq line (+ line 1))
     (when (= line (if (> vbl-in 0) vbl-in +vblank-line+))
+      (dc-aica-flush)
       (when (= (pvr-vk-active-p) 0)
         (pvr-scanout))
       (holly-raise-nrm +ist-vblank-in+)

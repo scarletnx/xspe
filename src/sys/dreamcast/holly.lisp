@@ -293,6 +293,13 @@
   (holly-update-irqs)
   nil)
 
+(defun holly-apply-spu-irq (val)
+  "Apply deferred DC-AICA SPU external IRQ state transition on the main thread (2=raise, 1=clear)."
+  (declare (type u8 val))
+  (cond ((= val 2) (holly-raise-ext +ist-ext-spu+))
+        ((= val 1) (holly-clear-ext +ist-ext-spu+)))
+  nil)
+
 (defun holly-raise-err (bits)
   (declare (type u32 bits))
   (setq *sb-isterr* (logior *sb-isterr* bits))
@@ -348,6 +355,7 @@
   nil)
 
 (defun holly-ch2-dma ()
+  (dc-pvr-sync-all)
   (let* ((src (logand *dmac-sar2* #x00FFFFE0))
          (dst (logand *sb-c2dstat* #x1FFFFFFF))
          (len (logand *sb-c2dlen* #x00FFFFE0)))
@@ -369,6 +377,7 @@
 
 (defun holly-sort-dma ()
   "Execute Holly Sort-DMA linked-list transfer from Main RAM to TA FIFO *(unverified: from [WASHDC])*."
+  (dc-pvr-sync-all)
   (let* ((wlt *sb-sdwlt*)
          (las *sb-sdlas*)
          (link-mask (if (= wlt 1) #x00FFFFFC #x00FFFFFE))
@@ -404,6 +413,7 @@
 ;;; ---------------------------------------------------------------------------
 
 (defun holly-pvr-dma ()
+  (dc-pvr-sync-all)
   (let* ((src (logand *sb-pdstar* #x00FFFFE0))
          (dst (logand *sb-pdstap* #x1FFFFFE0))
          (len (logand *sb-pdlen* #x00FFFFE0))
@@ -448,6 +458,7 @@
 (defun holly-g2-dma (ch)
   "Execute Holly G2 DMA channel CH (0=AICA, 1=Ext1, 2=Ext2, 3=Dev) [MAME-PVR2] *(unverified: from [WASHDC])*."
   (declare (type u8 ch))
+  (dc-aica-sync-all)
   (let ((stag (case ch (0 *sb-adstag*) (1 *sb-e1stag*) (2 *sb-e2stag*) (t *sb-ddstag*)))
         (star (case ch (0 *sb-adstar*) (1 *sb-e1star*) (2 *sb-e2star*) (t *sb-ddstar*)))
         (rlen (case ch (0 *sb-adlen*)  (1 *sb-e1len*)  (2 *sb-e2len*)  (t *sb-ddlen*)))
@@ -514,9 +525,20 @@
 
 (defun sb-read32 (pa)
   (declare (type u32 pa))
+  (let ((off (logand pa #x1FFF)))
+    (declare (type u32 off))
+    (when (or (= off #x0900) (= off #x0904))
+      (dc-aica-sync-all)))
   (if (= (logand pa 3) 0) (sb-word-read pa) 0))
 
 (defun sb-write32 (pa v)
   (declare (type u32 pa v))
+  (let ((off (logand pa #x1FFF)))
+    (declare (type u32 off))
+    (when (or (and (or (= off #x0914) (= off #x0924) (= off #x0934) (= off #x0944))
+                   (logbitp 1 v))
+              (and (or (= off #x1C10) (= off #x1C14))
+                   (logbitp 1 *sb-pdtext*)))
+      (dc-aica-sync-all)))
   (when (= (logand pa 3) 0) (sb-word-write pa v))
   nil)

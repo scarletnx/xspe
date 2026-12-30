@@ -10,6 +10,8 @@
 if(XSPE_MACHINE STREQUAL "dreamcast")
     set(dreamcast_t ${CMAKE_CURRENT_LIST_DIR})
     set(dreamcast_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_PVR2} ${XSPE_SCANOUT} ${XSPE_FBPICTURE} ${XSPE_DREAMCAST})
+    xspe_eval_test(dreamcast_concplan ${dreamcast_lisp} ${XSPE_HOSTISA} ${dreamcast_t}/concplan.lisp)
+    xspe_lower_test(dreamcast_concplan WORD_WAIT ${dreamcast_lisp} ${dreamcast_t}/concrun.lisp)
     xspe_eval_test(dreamcast_dev ${dreamcast_lisp} ${dreamcast_t}/dev.lisp)
     xspe_picture_tests(dreamcast ${dreamcast_lisp})
     # without the lines of pixels and the presenter's hook: only a kit's build writes their loops and the scan-out's graph

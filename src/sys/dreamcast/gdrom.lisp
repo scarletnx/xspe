@@ -228,6 +228,7 @@
   (gdrom-start-pio 6))
 (definsn gd-spi cd-play "00100000 -------- start:24 ---------------- ---- repeat:4 end:24 --------"
   (:doc "20h CD_PLAY: CDDA from START to END, REPEAT times")
+  (dc-aica-sync-all)
   (setq *cdda-start* start *cdda-fad* start
         *cdda-end* (if (> end start) end (if (= *cdisc-open* 1) *cdisc-end* 549300))
         *cdda-repeat* repeat
@@ -235,6 +236,7 @@
         *cdda-playing* (if (= *cdisc-open* 1) 1 0))
   (gd-spi-done))
 (definsn gd-spi cd-seek "00100001 ---- type:4" (:doc "21h CD_SEEK: 3 pauses, 4 goes on, the others stop")
+  (dc-aica-sync-all)
   (cond ((= type 3) (setq *cdda-playing* 2))
         ((= type 4) (when (= *cdda-playing* 2) (setq *cdda-playing* 1)))
         (t (setq *cdda-playing* 0 *cdda-pos* 588)))
@@ -257,6 +259,7 @@
           (gdrom-read-sector fad)
           (gdrom-start-pio 2048)))))
 (definsn gd-spi get-scd "01000000" (:doc "40h GET_SCD: the 14 bytes of the subchannel Q audio status")
+  (dc-aica-sync-all)
   (dotimes (i 14) (setf (aref *gd-pio-buf* i) 0))
   (setf (aref *gd-pio-buf* 1) (case *cdda-playing* (1 #x11) (2 #x12) (3 #x13) (t #x15))
         (aref *gd-pio-buf* 4) #x01

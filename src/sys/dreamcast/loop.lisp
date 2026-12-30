@@ -5,6 +5,7 @@
 
 (defun dreamcast-reset ()
   "Reset all Dreamcast state variables and sub-systems."
+  (dc-units-reset)
   (setq *now* 0)
   (setq *insns* 0)
   (setq *frames* 0)

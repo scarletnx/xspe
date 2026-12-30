@@ -238,6 +238,7 @@
 
       ;; 20=PLAY (track range), 21=PLAY2 (FAD range)
       ((or (= cmd 20) (= cmd 21))
+       (dc-aica-sync-all)
        (let ((sfad (if (= cmd 20)
                        (cdisc-track-start (max 1 (min *cdisc-tracks* p0)))
                        p0))
@@ -257,22 +258,28 @@
 
       ;; 22=PAUSE, 23=RELEASE, 36=STOP
       ((= cmd 22)
+       (dc-aica-sync-all)
        (when (= *cdda-playing* 1) (setq *cdda-playing* 2))
        (gdc-alloc-req 0 0))
       ((= cmd 23)
+       (dc-aica-sync-all)
        (when (= *cdda-playing* 2) (setq *cdda-playing* 1))
        (gdc-alloc-req 0 0))
       ((= cmd 36)
+       (dc-aica-sync-all)
        (setq *cdda-playing* 0 *cdda-pos* 588)
        (gdc-alloc-req 0 0))
 
       ;; 24=INIT, 27=SEEK, 28=READ
       ((or (= cmd 24) (= cmd 27) (= cmd 28))
-       (when (= cmd 24) (setq *cdda-playing* 0 *cdda-pos* 588))
+       (when (= cmd 24)
+         (dc-aica-sync-all)
+         (setq *cdda-playing* 0 *cdda-pos* 588))
        (gdc-alloc-req 0 0))
 
       ;; 33 = GETSCD: p0=format (1=subcode Q), p1=buf_size, p2=dst_addr
       ((= cmd 33)
+       (dc-aica-sync-all)
        (when (/= p2 0)
          (let* ((dst (bios-ram-ea p2))
                 (sz (min p1 100))
