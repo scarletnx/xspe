@@ -14,6 +14,8 @@ set(XSPE_MACHINE_NAME "PlayStation")
 set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND home)
 set(XSPE_GUESTS mips psxgpu)
+# the R3000A alone: the family's default has the PS2's R5900 too, whose instructions the plans' search would take
+xspe_machine_models(mips r3000a REQUIRE r3000a)
 # the guest whose recompiler runs the R3000A (cmake/switch.cmake, cmake/recpairs.cmake)
 set(XSPE_MACHINE_REC mips)
 # block-table cap for 2 MiB RAM + 512 KiB BIOS (2^16 slots, 2^15 blocks; host limit stays upper bound)
