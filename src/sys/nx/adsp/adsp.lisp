@@ -69,6 +69,9 @@
 ;; a look for a wait (below): 0 none, 1 going on, 2 the wait proven; 1 once a step did what no wait does; the
 ;; instruction that the step fetched
 (declaim (type u32 *adsp-look* *adsp-look-broken* *adsp-look-insn*))
+(declaim (type u64 *adsp-look-at* *adsp-look-gap*))
+(defparameter *adsp-look-at* 0)         ; the next look begins once *ADSP-INSNS* is this; 0: after the next step
+(defparameter *adsp-look-gap* 64)       ; if that look proves nothing, the one after it begins so much later
 (defparameter *adsp-look* 0)
 (defparameter *adsp-look-broken* 0)
 (defparameter *adsp-look-insn* 0)
@@ -85,7 +88,8 @@
     (arm-reset c)
     (setf (arm-pc c) 0 (arm-exc c) 0))
   (setq *adsp-stop* 0 *adsp-in* 0 *adsp-out* 0 *adsp-ptmr-div* 0 *adsp-gtmr-div* 0
-        *adsp-wdog-div* 0 *adsp-wdog-dis* 0 *adsp-quiet-valid* 0 *adsp-look* 0)
+        *adsp-wdog-div* 0 *adsp-wdog-dis* 0 *adsp-quiet-valid* 0 *adsp-look* 0 *adsp-look-at* 0
+        *adsp-look-gap* 64)
   (gic-reset *adsp-gic*)
   (gic-ppi-edge *adsp-gic* 0 27)
   (gic-ppi-edge *adsp-gic* 0 29)
@@ -698,6 +702,9 @@
 ;; device may write memory (*SOC-TOUCH-GEN*), the AGIC's outputs change, or a timer of its own fires, which is counted
 ;; ahead (ADSP-TIMERS-LEFT). The registers of each step of the turn are kept, so the wait may end in any step of it.
 ;; A halted ADSP waits with a turn of one step that reads nothing.
+;; A look that proves nothing makes the way to the next one twice as long, up to 1024 instructions: a CPU at work is
+;; seldom stepped, and a wait that begins then is run a little longer before it is counted, which changes nothing else.
+;; A proof makes the way short again (a halt is one).
 ;; A machine that never calls ADSP-STEP-LOOKING steps as ever: the reference of the tests.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun arm-wait-expanded (isa form)
@@ -745,8 +752,8 @@
 (defparameter *adsp-wait-touch* 0)
 (defparameter *adsp-waited* 0)            ; the steps counted and not run
 (defparameter *adsp-stepped* 0)           ; those a turn ran outside blocks
-(define-run-variables *adsp-look* *adsp-look-broken* *adsp-look-insn* *adsp-wait-rows* *adsp-wait-n* *adsp-wait-at*
-  *adsp-wait-watch* *adsp-wait-touch* *adsp-waited* *adsp-stepped*)
+(define-run-variables *adsp-look* *adsp-look-at* *adsp-look-gap* *adsp-look-broken* *adsp-look-insn*
+  *adsp-wait-rows* *adsp-wait-n* *adsp-wait-at* *adsp-wait-watch* *adsp-wait-touch* *adsp-waited* *adsp-stepped*)
 
 (defun adsp-wait-keep (k)
   "the registers as they are, in row K"
@@ -772,13 +779,23 @@
   "before a save state is loaded: forget any ADSP wait proof or look in progress, and what the TLB has of the machine
    that was"
   (pt-tlb-drop adsp-mmu)
-  (setq *adsp-look* 0)
+  (setq *adsp-look* 0 *adsp-look-at* 0 *adsp-look-gap* 64)
   nil)
 
 (defun adsp-look-begin ()
   "the next step is the first of a look"
   (setq *adsp-look* 1 *adsp-look-broken* 0 *adsp-wait-n* 0 *adsp-wait-at* 0
         *adsp-wait-watch* *soc-watch-gen* *adsp-wait-touch* *soc-touch-gen*)
+  nil)
+
+(defun adsp-look-failed ()
+  "the steps looked at are no wait"
+  (setq *adsp-look* 0 *adsp-look-at* (+ *adsp-insns* *adsp-look-gap*) *adsp-look-gap* (min 1024 (* 2 *adsp-look-gap*)))
+  nil)
+
+(defun adsp-look-proved ()
+  "the steps kept are a turn of a wait"
+  (setq *adsp-look* 2 *adsp-look-gap* 64)
   nil)
 
 (defun adsp-step-looking ()
@@ -788,20 +805,20 @@
     (if (= *adsp-look* 0)
         (progn
           (adsp-step)
-          (when (or (/= (arm-halted c) 0) (= (logand *adsp-insns* 63) 0)) (adsp-look-begin)))
+          (when (or (/= (arm-halted c) 0) (>= *adsp-insns* *adsp-look-at*)) (adsp-look-begin)))
         (let ((cpsr (arm-cpsr c)) (halted (arm-halted c)))
           (declare (type u32 cpsr halted))
           (adsp-wait-keep *adsp-wait-n*)
           (setq *adsp-look-insn* #xFFFFFFFF)
           (adsp-step)
           (cond ((or (/= *adsp-look-broken* 0) (= *adsp-run* 0) (/= *adsp-stop* 0))
-                 (setq *adsp-look* 0))
+                 (adsp-look-failed))
                 ;; something else happened during the look: it begins again
                 ((or (/= *adsp-wait-watch* *soc-watch-gen*) (/= *adsp-wait-touch* *soc-touch-gen*)) (adsp-look-begin))
                 ((/= halted 0)
                  (if (and (/= (arm-halted c) 0) (= *adsp-wait-n* 0))
-                     (setq *adsp-look* 2 *adsp-wait-n* 1)
-                     (setq *adsp-look* 0)))
+                     (progn (setq *adsp-wait-n* 1) (adsp-look-proved))
+                     (adsp-look-failed)))
                 ((or (/= (logand (logxor cpsr (arm-cpsr c)) 31) 0) (/= (arm-halted c) 0)
                      (= *adsp-look-insn* #xFFFFFFFF)
                      (= (if (logbitp 5 cpsr)
@@ -810,16 +827,16 @@
                                 (adsp-t16-waits-p *adsp-look-insn*))
                             (adsp-a32-waits-p *adsp-look-insn*))
                         0))
-                 (setq *adsp-look* 0))
+                 (adsp-look-failed))
                 (t (setq *adsp-wait-n* (+ *adsp-wait-n* 1))
-                   (cond ((adsp-wait-back-p) (setq *adsp-look* 2))
-                         ((= *adsp-wait-n* +adsp-wait-most+) (setq *adsp-look* 0))))))))
+                   (cond ((adsp-wait-back-p) (adsp-look-proved))
+                         ((= *adsp-wait-n* +adsp-wait-most+) (adsp-look-failed))))))))
   nil)
 
 (defun adsp-look-left ()
   "how many instructions the ADSP runs, the last one the one after which ADSP-STEP-LOOKING begins its next look; it
    begins one after a halt besides, which ends a block"
-  (- 64 (logand *adsp-insns* 63)))
+  (if (> *adsp-look-at* *adsp-insns*) (- *adsp-look-at* *adsp-insns*) 1))
 
 (defun adsp-turn (most)
   "ADSP-STEP-LOOKING up to MOST times (at least once), to the step that ends the ADSP's turn (ADSP-TURN-OVER-P) or
@@ -834,7 +851,7 @@
         (when (and (= *adsp-look* 0) (= (adsp-quiet-p) 0) (= (adsp-follow-reset) 1) (= *adsp-stop* 0))
           (adsp-lines)
           (setq ran (wrap 32 (lle-blocks (min (- most n) (adsp-look-left)))))
-          (when (and (> ran 0) (or (/= (arm-halted c) 0) (= (adsp-look-left) 64))) (adsp-look-begin)))
+          (when (and (> ran 0) (or (/= (arm-halted c) 0) (>= *adsp-insns* *adsp-look-at*))) (adsp-look-begin)))
         (when (= ran 0)
           (adsp-step-looking)
           (setq ran 1 *adsp-stepped* (+ *adsp-stepped* 1)))
