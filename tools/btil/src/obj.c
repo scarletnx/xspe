@@ -2109,6 +2109,23 @@ void pkg_use(pkg *p, pkg *u)
 		p->use = realloc(p->use, (size_t)p->usecap * sizeof *p->use);
 	}
 	p->use[p->nuse++] = u;
+	if (u->export_deferred)
+		p->uses_deferred = 1;
+}
+
+void pkg_mark_export_deferred(pkg *p)
+{
+	pkg *q;
+	int i;
+	if (!p)
+		return;
+	p->export_deferred = 1;
+	for (q = packages; q; q = q->next)
+		for (i = 0; i < q->nuse; i++)
+			if (q->use[i] == p) {
+				q->uses_deferred = 1;
+				break;
+			}
 }
 
 L pkg_all(void)

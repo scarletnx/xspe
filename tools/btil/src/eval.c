@@ -2227,6 +2227,146 @@ L eval_null_env(L form)
 /* ctil --time: each file's own time (without the files it loads) on stderr (ctil_time_*, builtin.c) */
 static uint64_t load_nested_us; /* the time of the files the current file loaded */
 
+/* Fast check whether BUF begins (after comments/whitespace) with a (defpackage ...) form */
+static int buf_starts_with_defpackage(const char *buf, size_t n)
+{
+	size_t i = 0;
+	for (;;) {
+		while (i < n && (buf[i] == ' ' || buf[i] == '\t' || buf[i] == '\r' || buf[i] == '\n' || buf[i] == '\f'))
+			i++;
+		if (i < n && buf[i] == ';') {
+			while (i < n && buf[i] != '\n')
+				i++;
+			continue;
+		}
+		if (i + 1 < n && buf[i] == '#' && buf[i + 1] == '|') {
+			int depth = 1;
+			i += 2;
+			while (i + 1 < n && depth > 0) {
+				if (buf[i] == '#' && buf[i + 1] == '|') {
+					depth++;
+					i += 2;
+				} else if (buf[i] == '|' && buf[i + 1] == '#') {
+					depth--;
+					i += 2;
+				} else
+					i++;
+			}
+			continue;
+		}
+		break;
+	}
+	if (i + 12 >= n || buf[i] != '(')
+		return 0;
+	i++;
+	{
+		static const char kw[] = "defpackage";
+		size_t k;
+		for (k = 0; k < 10; k++) {
+			char c = buf[i + k];
+			if (c >= 'A' && c <= 'Z')
+				c = (char)(c - 'A' + 'a');
+			if (c != kw[k])
+				return 0;
+		}
+		{
+			char sep = buf[i + 10];
+			return sep == ' ' || sep == '\t' || sep == '\r' || sep == '\n';
+		}
+	}
+}
+
+static const char *pkg_desig_name(L x)
+{
+	if (STRP(x))
+		return STR_P(x);
+	if (SYMBOLP(x)) {
+		const char *s = SYM_NAME(x);
+		return s[0] == ':' ? s + 1 : s;
+	}
+	return NULL;
+}
+
+/* True if X is a pure (defpackage name clause...) form with only standard static clauses */
+static int is_pure_defpackage(L x)
+{
+	L o, a;
+	if (!CONSP(x) || !SYMBOLP(CAR(x)) || SYM_HOME(CAR(x)) != pkg_cl || strcmp(SYM_NAME(CAR(x)), "DEFPACKAGE"))
+		return 0;
+	if (!CONSP(CDR(x)) || !pkg_desig_name(CAR(CDR(x))))
+		return 0;
+	for (o = CDR(CDR(x)); CONSP(o); o = CDR(o)) {
+		L cl = CAR(o);
+		const char *k;
+		if (!CONSP(cl) || !SYMBOLP(CAR(cl)))
+			return 0;
+		k = SYM_NAME(CAR(cl));
+		if (strcmp(k, ":NICKNAMES") && strcmp(k, ":USE") && strcmp(k, ":EXPORT") &&
+		    strcmp(k, ":SHADOW") && strcmp(k, ":IMPORT-FROM") && strcmp(k, ":SHADOWING-IMPORT-FROM") &&
+		    strcmp(k, ":DOCUMENTATION"))
+			return 0;
+		for (a = CDR(cl); CONSP(a); a = CDR(a)) {
+			L item = CAR(a);
+			if (!pkg_desig_name(item))
+				return 0;
+			/* Require :EXPORT names to be uninterned (#:x), keywords (:x), or strings ("X")
+			 * so reading them does not intern symbols into *PACKAGE*. */
+			if (!strcmp(k, ":EXPORT") && SYMBOLP(item) && !(SYM_FLAGS(item) & SF_UNINTERNED) &&
+			    SYM_NAME(item)[0] != ':')
+				return 0;
+		}
+		if (a != NIL)
+			return 0;
+	}
+	return o == NIL;
+}
+
+static void sb_append(char **buf, size_t *len, size_t *cap, const void *data, size_t n)
+{
+	if (*len + n > *cap) {
+		size_t ncap = *cap ? *cap * 2 : 512;
+		while (ncap < *len + n)
+			ncap *= 2;
+		*buf = realloc(*buf, ncap);
+		*cap = ncap;
+	}
+	memcpy(*buf + *len, data, n);
+	*len += n;
+}
+
+static void sb_append_str(char **buf, size_t *len, size_t *cap, const char *s)
+{
+	size_t n = strlen(s);
+	uint32_t u = (uint32_t)n;
+	sb_append(buf, len, cap, &u, sizeof u);
+	sb_append(buf, len, cap, s, n);
+}
+
+/* Append canonical structural clauses of a pure (defpackage ...) form, omitting :EXPORT and :DOCUMENTATION */
+static void append_defpackage_struct(L x, char **buf, size_t *len, size_t *cap)
+{
+	L o, a;
+	const char *nm = pkg_desig_name(CAR(CDR(x)));
+	sb_append_str(buf, len, cap, "DEFPKG");
+	sb_append_str(buf, len, cap, pkg_alias_resolve_form(x, nm));
+	for (o = CDR(CDR(x)); CONSP(o); o = CDR(o)) {
+		L cl = CAR(o);
+		const char *k = SYM_NAME(CAR(cl));
+		if (!strcmp(k, ":EXPORT") || !strcmp(k, ":DOCUMENTATION"))
+			continue;
+		sb_append_str(buf, len, cap, k);
+		for (a = CDR(cl); CONSP(a); a = CDR(a)) {
+			const char *an = pkg_desig_name(CAR(a));
+			if (!strcmp(k, ":USE") ||
+			    ((!strcmp(k, ":IMPORT-FROM") || !strcmp(k, ":SHADOWING-IMPORT-FROM")) && a == CDR(cl)))
+				an = pkg_alias_resolve_form(x, an);
+			sb_append_str(buf, len, cap, an);
+		}
+		sb_append_str(buf, len, cap, ";");
+	}
+	sb_append_str(buf, len, cap, "ENDPKG");
+}
+
 void load_file(const char *path)
 {
 	L pk = intern("*PACKAGE*"), saved = SYM_VALUE(pk);
@@ -2250,11 +2390,56 @@ void load_file(const char *path)
 		ctil_error(ABSENT, "cannot read %s", path);
 	}
 	fclose(f);
+	id = ctil_add_file(path);
+	/* Pure defpackage-only files (e.g. src/core/package.lisp) are digested by their structural
+	 * clauses plus the exports later forms actually read, not by raw file bytes. */
+	if (buf_starts_with_defpackage(buf, (size_t)sz)) {
+		reader pr;
+		L plist = NIL, p;
+		int pure = 1;
+		reader_init(&pr, buf, (size_t)sz, id);
+		while (read_form(&pr, &x)) {
+			if (!is_pure_defpackage(x)) {
+				pure = 0;
+				break;
+			}
+			plist = cons(x, plist);
+		}
+		if (pure && CONSP(plist)) {
+			char *sbuf = NULL;
+			size_t slen = 0, scap = 0;
+			int outer_id = load_file_id;
+			L outer_top = load_toplevel;
+			plist = nreverse(plist);
+			for (p = plist; CONSP(p); p = CDR(p))
+				append_defpackage_struct(CAR(p), &sbuf, &slen, &scap);
+			ctil_note_pkg_file(path, buf, (size_t)sz, sbuf ? sbuf : "", slen);
+			free(sbuf);
+			load_file_id = id;
+			for (p = plist; CONSP(p); p = CDR(p)) {
+				L form = CAR(p);
+				const char *nm = pkg_alias_resolve_form(form, pkg_desig_name(CAR(CDR(form))));
+				load_toplevel = form;
+				eval_toplevel(form);
+				pkg_mark_export_deferred(pkg_find_raw(nm));
+			}
+			load_file_id = outer_id;
+			load_toplevel = outer_top;
+			free(buf);
+			SYM_VALUE(pk) = saved;
+			if (ctil_time_on) {
+				uint64_t all = ctil_now_us() - t0;
+				ctil_time_note("load", path, all - load_nested_us);
+				load_nested_us = outer_nested + all;
+			}
+			return;
+		}
+	}
 	ctil_note_load(path, buf, (size_t)sz); /* an input of %INPUT-DIGEST (digest.c): its bytes */
 	seg = ctil_form_seg();
 	ctil_form_file_start(seg, buf);
-	id = ctil_add_file(path);
 	reader_init(&r, buf, (size_t)sz, id);
+	r.from_load = 1;
 	{
 		/* a LOAD inside a file's form loads another file and comes back to this one */
 		int outer_id = load_file_id;
@@ -2262,6 +2447,7 @@ void load_file(const char *path)
 		load_file_id = id;
 		for (;;) {
 			const char *at = r.p;
+			ctil_read_form_begin();
 			if (!read_form(&r, &x))
 				break;
 			/* each form's bytes for %FORM-DIGEST (digest.c), with the blank and comments before it */

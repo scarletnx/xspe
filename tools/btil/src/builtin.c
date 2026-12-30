@@ -1924,6 +1924,8 @@ DEF(p_find_symbol)
 		sym = pkg_find_symbol(p, buf, strlen(buf), &st);
 	} else
 		sym = pkg_find_symbol(p, s, strlen(s), &st);
+	if (p->export_deferred || p->uses_deferred)
+		ctil_note_pkg_lookup(p->name, s, sym != ABSENT && SYM_HOME(sym) ? SYM_HOME(sym)->name : "", st);
 	return call_values(list2(sym != ABSENT ? sym : NIL, status_kw(st)));
 }
 
@@ -2041,6 +2043,8 @@ DEF(p_defpackage)
 			L s = pkg_find_symbol(from, nm, strlen(nm), &st);
 			if (s == ABSENT)
 				ctil_error(form, "symbol %s not found in %s", nm, from->name);
+			if (from->export_deferred || from->uses_deferred)
+				ctil_note_pkg_lookup(from->name, nm, SYM_HOME(s) ? SYM_HOME(s)->name : "", st);
 			pkg_import(p, s);
 		}
 	}

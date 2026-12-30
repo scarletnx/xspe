@@ -25,6 +25,7 @@ void reader_init(reader *r, const char *text, size_t n, int file)
 	r->file = file;
 	r->line = 1;
 	r->suppress = 0;
+	r->from_load = 0;
 	r->labels = NIL;
 }
 
@@ -369,19 +370,35 @@ static L token_to_obj(reader *r, char *buf, size_t n, int escaped)
 		}
 		if (p == pkg_kw)
 			return pkg_intern(pkg_kw, rest, strlen(rest));
-		if (dbl || p == pkg_cl) /* every COMMON-LISP symbol is external */
-			return pkg_intern(p, rest, strlen(rest));
+		if (dbl || p == pkg_cl) { /* every COMMON-LISP symbol is external */
+			sym = pkg_intern(p, rest, strlen(rest));
+			if (r->from_load && p != pkg_cl && (p->export_deferred || p->uses_deferred)) {
+				int rst = SYM_HOME(sym) == p ? ((SYM_FLAGS(sym) & SF_EXTERNAL) ? 2 : 1) : 3;
+				ctil_note_pkg_lookup(p->name, rest, SYM_HOME(sym) ? SYM_HOME(sym)->name : "", rst);
+			}
+			return sym;
+		}
 		sym = pkg_find_symbol(p, rest, strlen(rest), &st);
 		if (sym == ABSENT || (st != 2 && !(SYM_FLAGS(sym) & SF_EXTERNAL))) {
 			char msg[600];
 			snprintf(msg, sizeof msg, "symbol %s is not external in package %s", rest, p->name);
 			rerr(r, msg);
 		}
+		if (r->from_load && (p->export_deferred || p->uses_deferred))
+			ctil_note_pkg_lookup(p->name, rest, SYM_HOME(sym) ? SYM_HOME(sym)->name : "", st);
 		return sym;
 	}
 	if (n && buf[0] == ':')
 		return pkg_intern(pkg_kw, buf, n);
-	return pkg_intern(cur_pkg(), buf, n);
+	{
+		pkg *cp = cur_pkg();
+		L sym = pkg_intern(cp, buf, n);
+		if (r->from_load && (cp->export_deferred || cp->uses_deferred)) {
+			int rst = SYM_HOME(sym) == cp ? ((SYM_FLAGS(sym) & SF_EXTERNAL) ? 2 : 1) : 3;
+			ctil_note_pkg_lookup(cp->name, buf, SYM_HOME(sym) ? SYM_HOME(sym)->name : "", rst);
+		}
+		return sym;
+	}
 }
 
 static int feature_true(L e)
