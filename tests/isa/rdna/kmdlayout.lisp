@@ -10,7 +10,7 @@
 (format t "#define SIZE(T, s) do { n++; if (sizeof(T) != (size_t)(s)) { bad++; printf(\"%s: size %zu, Lisp %d\\n\", #T, sizeof(T), s); } } while (0)~%")
 (format t "#define OFF(T, m, o) do { n++; if (offsetof(T, m) != (size_t)(o)) { bad++; printf(\"%s.%s: offset %zu, Lisp %d\\n\", #T, #m, offsetof(T, m), o); } } while (0)~%")
 (format t "#define NUM(N, v) do { n++; if ((uint64_t)(N) != (uint64_t)(v)) { bad++; printf(\"%s: 0x%llx, Lisp 0x%llx\\n\", #N, (unsigned long long)(N), (unsigned long long)(v)); } } while (0)~%~%")
-(format t "int main(void)~%{~%")
+(format t "int main(void)~%{~%	int other = 0;~%")
 (dolist (s (append (mapcar #'amdgpu-struct *amdgpu-core-structs*) (reverse *amdgpu-structs*)))
   (let ((name (first s)))
     (cond
@@ -26,6 +26,15 @@
        (format t "	OFF(struct drm_amdgpu_info, query, ~D);~%" (first (amdgpu-field name "query")))
        (format t "	OFF(struct drm_amdgpu_info, query_hw_ip.type, ~D);~%" (first (amdgpu-field name "arg0")))
        (format t "	OFF(struct drm_amdgpu_info, query_hw_ip.ip_instance, ~D);~%" (first (amdgpu-field name "arg1"))))
+      ;; a revision of the header pads drm_amdgpu_info_device before userq_ip_mask and not after it (Ubuntu's 7.0):
+      ;; its size and that pad are not the described ones, every other field is checked
+      ((string= name "drm_amdgpu_info_device")
+       (format t "	other = offsetof(struct ~A, pad) < offsetof(struct ~A, userq_ip_mask);~%" name name)
+       (format t "	if (!other) {~%	SIZE(struct ~A, ~D);~%	OFF(struct ~A, pad, ~D);~%	}~%"
+               name (second s) name (first (amdgpu-field name "pad")))
+       (dolist (f (fourth s))
+         (unless (string= (first f) "pad")
+           (format t "	OFF(struct ~A, ~A, ~D);~%" name (first f) (second f)))))
       (t
        (format t "	SIZE(struct ~A, ~D);~%" name (second s))
        (dolist (f (fourth s))
@@ -34,4 +43,6 @@
   (format t "	NUM(~A, ~DULL);~%" (first i) (amdgpu-ioctl-number (first i))))
 (dolist (c *amdgpu-constants*)
   (format t "	NUM(~A, ~DULL);~%" (first c) (second c)))
-(format t "	printf(\"%d checks, %d wrong\\n\", n, bad);~%	return bad != 0;~%}~%")
+(format t "	printf(\"%d checks, %d wrong\\n\", n, bad);~%")
+(format t "	if (!bad && other)~%		printf(\"SKIP: <drm/amdgpu_drm.h> has another drm_amdgpu_info_device than kmd.lisp describes (pad before \"~%		       \"userq_ip_mask, size %zu); the other checks hold\\n\", sizeof(struct drm_amdgpu_info_device));~%")
+(format t "	return bad != 0;~%}~%")
