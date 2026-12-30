@@ -294,8 +294,9 @@ runs when called, not as the file loads."
 (defvar *w-loose* nil "ids")
 (defvar *w-registered* nil "ids")
 
-(defun w-node (id kind group label &optional file line)
-  (push (list id kind group label file line) *w-nodes*))
+(defun w-node (id kind group label &optional file line (more ""))
+  "MORE: further JSON fields of the node, as text"
+  (push (list id kind group label file line more) *w-nodes*))
 
 (defun w-link (from to how n)
   (push (list from to how n) *w-links*))
@@ -312,12 +313,13 @@ runs when called, not as the file loads."
   (format nil "~A:~A" (if (search ".lisp" group) "file" "dir") group))
 
 (defun w-json ()
-  (format t "JSON-BEGIN~%{\"kit\":~A,\"mode\":~A,\"commit\":~A,~%\"nodes\":[~%" (w-str *w-kit*) (w-str *w-mode*) (w-str *w-commit*))
+  (format t "JSON-BEGIN~%{\"kit\":~A,\"title\":~A,\"mode\":~A,\"commit\":~A,\"files\":~D,~%\"nodes\":[~%"
+          (w-str *w-kit*) (w-str *w-title*) (w-str *w-mode*) (w-str *w-commit*) (length *w-files*))
   (loop for x in (reverse *w-nodes*)
         for i from 0
-        do (destructuring-bind (id kind group label file line) x
-             (format t "~:[~;,~]{\"id\":~A,\"kind\":~A,\"group\":~A,\"label\":~A,\"file\":~A,\"line\":~A}~%"
-                     (> i 0) (w-str id) (w-str kind) (w-str group) (w-str label) (w-str file) (if line (format nil "~D" line) "null"))))
+        do (destructuring-bind (id kind group label file line more) x
+             (format t "~:[~;,~]{\"id\":~A,\"kind\":~A,\"group\":~A,\"label\":~A,\"file\":~A,\"line\":~A~A}~%"
+                     (> i 0) (w-str id) (w-str kind) (w-str group) (w-str label) (w-str file) (if line (format nil "~D" line) "null") more)))
   (format t "],~%\"links\":[~%")
   (loop for x in (reverse *w-links*)
         for i from 0
@@ -500,11 +502,15 @@ runs when called, not as the file loads."
       (maphash (lambda (edge count) (w-link (w-gid (car edge)) (w-gid (cdr edge)) "called" count)) calls)
       (dolist (k dead)
         (let ((id (format nil "loose:~A" (aref paths k))))
-          (w-node id "file" "loose" (subseq (aref paths k) 4) (aref paths k) (gethash k *w-first*))
+          (w-node id "file" "loose" (subseq (aref paths k) 4) (aref paths k) (gethash k *w-first*)
+                  (if (gethash k *w-self*) ",\"own_macro\":true" ""))
           (push id *w-loose*)))
       (dolist (x loaded)
         (let ((id (format nil "registered:~A" (aref paths (car x)))))
-          (w-node id "file" "registered" (subseq (aref paths (car x)) 4) (aref paths (car x)) (fourth x))
+          (destructuring-bind (k name registrar line) x
+            (w-node id "file" "registered" (subseq (aref paths k) 4) (aref paths k) line
+                    (format nil ",\"name\":~A,\"by\":~A" (w-str (string-downcase name))
+                            (w-str (and registrar (string-downcase registrar))))))
           (push id *w-registered*)))
       ;; the lines from each node
       (maphash (lambda (edge count)

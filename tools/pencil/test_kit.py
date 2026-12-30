@@ -46,6 +46,9 @@ def main():
     got = json.loads(data)
     want = {'loose': ['loose:src/core/loose.lisp'], 'registered': ['registered:src/core/hooked.lisp']}
     bad = [f'{key}: {got.get(key)}, not {ids}' for key, ids in want.items() if got.get(key) != ids]
+    hooked = [(n.get('name'), n.get('by')) for n in got['nodes'] if n['group'] == 'registered']
+    if hooked != [('toy-fuse', 'toy-register')]:
+        bad.append(f'the registered node says {hooked}')
     if 'registered by toy-register' not in svg:
         bad.append('the SVG does not name the registrar')
     if bad:

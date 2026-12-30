@@ -109,10 +109,11 @@ def main():
                  '*w-mode*': q(args.mode), '*w-kit*': q(args.machine), '*w-commit*': q(commit)}
         svg, data = draw(args.ctil, files, facts, work, cm.NAMES_LISP, args.timeout)
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    # the JSON is the product and is written first: a picture over the cap fails the run and keeps the facts
+    args.out.with_suffix('.json').write_text(data, encoding='utf-8')
     args.out.write_text(svg, encoding='utf-8')
     if args.out.stat().st_size > CAP:
         raise SystemExit(f'pencil: {args.out.name} is {args.out.stat().st_size} bytes, over the {CAP} a page of the site takes')
-    args.out.with_suffix('.json').write_text(data, encoding='utf-8')
     print(f'pencil: {args.out.name}: {len(rel)} files, {args.out.stat().st_size} bytes, {time.monotonic() - t0:.0f}s')
     return 0
 

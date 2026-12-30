@@ -6,7 +6,7 @@
     tools/pencil/follow.py --ctil CTIL --build DIR OUTDIR plan ISA INSN TEST
 
 DIR is a configured build tree: its CTestTestfile gives the file list of TEST (tests/isel). "wasm" asks isel for the
-instruction's plan, writes a module, checks it under node against the DEFINSN and writes follow-INSN.html and .js. "plan" takes
+instruction's plan, writes a module, checks it under node against the DEFINSN and writes follow-INSN.html and .js; both write the same facts as follow-*.json. "plan" takes
 the published plan of TEST's golden (tests/golden/TEST.out), which names the two machines in its first line.
 """
 
@@ -83,16 +83,26 @@ def ctil_run(ctil, files, isa, name, wasm):
     return said
 
 
+def step(title, lines, file=None, line=None):
+    return {'title': title, 'text': lines, 'file': file, 'line': line}
+
+
+def facts(path, guest, name, host, commit, steps, wasm=None):
+    """the followed instruction as JSON, the product a page draws from; "wasm" only where the module was made"""
+    path.write_text(json.dumps({'instruction': name, 'guest': guest, 'host': host, 'commit': commit, 'steps': steps,
+                                **({'wasm': wasm} if wasm else {})}, indent=1) + '\n', encoding='utf-8')
+
+
 def picture(path, title, columns):
     """COLUMNS [(heading, [(step title, [lines])])] side by side, each a chain of boxes from top to bottom"""
     w, parts, heights = 640, [], []
     for c, (heading, steps) in enumerate(columns):
         x, y = 20 + c * (w + 20), 90
         parts.append(f'<text x="{x}" y="70" font-size="15" font-weight="700">{html.escape(heading)}</text>')
-        for k, (step, lines) in enumerate(steps):
+        for k, (head, lines) in enumerate(steps):
             h = 34 + 17 * len(lines)
             parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="none" stroke="#000"/>'
-                         f'<text x="{x + 12}" y="{y + 20}" font-size="14" font-weight="700">{k + 1}. {html.escape(step)}</text>')
+                         f'<text x="{x + 12}" y="{y + 20}" font-size="14" font-weight="700">{k + 1}. {html.escape(head)}</text>')
             parts += [f'<text x="{x + 24}" y="{y + 40 + 17 * i}" font-family="monospace" font-size="13" xml:space="preserve">{html.escape(s)}</text>'
                       for i, s in enumerate(lines)]
             y += h
@@ -196,6 +206,10 @@ def main():
                       (f'The module, {len(module)} bytes, written by xspe (src/isa/wasm/emit.lisp)', hexa)]
             title = f'Pencil: {guest} {name} onto WebAssembly'
             picture(args.out / f'follow-{guest}-{name}-wasm.svg', title, [(f'{guest} {name} -> WebAssembly', steps)])
+            where = [(None, None), (path, line), (None, None), ('src/isa/wasm/emit.lisp', None)]
+            facts(args.out / f'follow-{guest}-{name}-wasm.json', guest, name, 'WebAssembly', commit,
+                  [step(t, ls, *w) for (t, ls), w in zip(steps, where)],
+                  {'base64': base64.b64encode(module).decode(), 'export': 'f', 'params': ['i64', 'i64'], 'result': 'i64'})
             names = ['Console', 'What it does', 'Plan', f'Module, {len(module)} bytes']
             # no CSS wraps a <pre>, so the lines are cut here to fit a phone
             wrap = lambda x: textwrap.wrap(x, 40, subsequent_indent=' ' * (len(x) - len(x.lstrip()) + 2),
@@ -219,7 +233,11 @@ def main():
             steps += [(f"xspe's published plan: tests/golden/{test}.out", plan),
                       ("The computer's bytes: not shown", ['the plan has no host registers yet; the recompiler gives',
                                                      'them in a kit build, and none was made for this picture'])]
-            columns.append((golden.splitlines()[0].split(',')[0], steps, guest, name))
+            heading = golden.splitlines()[0].split(',')[0]
+            where = [(None, None), (path, line), (f'tests/golden/{test}.out', golden.count('\n', 0, m.start()) + 1), (None, None)]
+            facts(args.out / f'follow-{guest}-{name}-{heading.split()[-1].split("-")[0].lower()}.json', guest, name,
+                  heading.split()[-1], commit, [step(t, ls, *w) for (t, ls), w in zip(steps, where)])
+            columns.append((heading, steps, guest, name))
     if columns:
         for heading, steps, guest, name in columns:
             host = heading.split()[-1].split('-')[0].lower()
