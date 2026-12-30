@@ -357,7 +357,8 @@
   :load 6
   :units ((muldiv :free *muldiv-free* :max 36
                   :wait r3k-reads-hilo
-                  :busy (r3k-muldiv-cycles w (logand (aref (mips-gpr cpu) (bit-field w 21 5)) #xFFFFFFFF)))
+                  :operand (logand (aref (mips-gpr cpu) (bit-field w 21 5)) #xFFFFFFFF)
+                  :busy (r3k-muldiv-cycles w x))
           (gte    :free *gte-free* :max 44
                   :wait r3k-waits-gte
                   :busy (r3k-gte-cycles w)))

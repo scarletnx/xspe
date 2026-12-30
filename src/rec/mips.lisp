@@ -91,12 +91,6 @@
       (error "MIPS: missing carried place ~S" place))
     `(slot-offset isa.mips::mips ,(state-slot 'isa.mips::mips (car place)))))
 
-;; Does the PS1's step charge the instruction word W for the multiplier (a multiply, a divide, MFHI, MFLO: timing3k.lisp)?
-;; No other machine does, and most have no R3000A: there the answer is NIL, with no call of the R3000A's timing in it.
-(defmacro rec-ps1-timed-p (w)
-  (when (find-package :sys.ps1)
-    `(let ((w ,w)) (or (/= (isa.mips::r3k-muldiv-cycles w 0) 0) (/= (isa.mips::r3k-reads-hilo w) 0)))))
-
 (defmacro rec-with-load-delay (&body forms)
   "FORMS where the CPU whose block is being written has a load delay"
   (let* ((isas (rec-mips-isas)) (with (remove-if-not #'mips-load-delay isas)))
@@ -785,14 +779,12 @@
     (let ((i (find-insn isa (first r))))
       (unless (or (mips-branch-info i)
                   (if (eq access :window) (isel:window-store-info i) (or (isel:mips-load-info i) (isel:mips-store-info i)))
-                  ;; on the R3000A, COP0 writes (MTC0/RFE: SR.IsC and interrupts) and (on the PS1)
-                  ;; multiplier/divider timing (timing3k.lisp) stay on REC-STEP inside blocks
+                  ;; on the R3000A, COP0 writes (MTC0/RFE: SR.IsC and interrupts) stay on REC-STEP inside blocks
                   (and (eq isa 'isa.mips::r3000a)
-                       (or (some (lambda (v)
-                                   (some (lambda (w) (and (eq (caar w) :rf) (core::same-name-p (second (car w)) 'cop0)))
-                                         (third v)))
-                                 (cdr r))
-                           (rec-ps1-timed-p (insn-match i)))))
+                       (some (lambda (v)
+                               (some (lambda (w) (and (eq (caar w) :rf) (core::same-name-p (second (car w)) 'cop0)))
+                                     (third v)))
+                             (cdr r))))
         (if (and (eq access :window) (isel:window-load-info i))
             (remove-if #'third (cdr r))
             (variants-static-split (mips-auto-native-variants r))))))
@@ -862,8 +854,10 @@
           registers) -> t, or nil: no plan, a guard fails, or its code was taken back (gen.lisp, WITH-REC-UNDO)"
          (declare (type u32 insn))
          (if emit
-             (with-rec-undo (,(mips-rec-name prefix "REFUSED") (wrap 32 (,(mips-decoder isa) insn)))
-               (,(mips-rec-name prefix "NATIVE-CASE") insn t))
+             (let ((ok (with-rec-undo (,(mips-rec-name prefix "REFUSED") (wrap 32 (,(mips-decoder isa) insn)))
+                         (,(mips-rec-name prefix "NATIVE-CASE") insn t))))
+               ,@(when (eq prefix 'rec) '((when ok (rec-emit-units insn))))
+               ok)
              (,(mips-rec-name prefix "NATIVE-CASE") insn nil)))
        (defun ,(mips-rec-name prefix "OUTSIDE-P") (insn)
          (declare (type u32 insn))
@@ -999,6 +993,11 @@
 
 ;; the host's (the machine's memory map): the plan PLAN of size N in host code, the call's state left as
 ;; past it, RA the address past the slot; where a guard fails, the call's (nnpc 1); none by default
+;; after an instruction's native code, the charge of the units it waits for or keeps busy (a machine whose step
+;; declares them, guest.lisp's DEFINE-REC-COSTED-STEP, redefines it)
+(declaim (notinline rec-emit-units))
+(defun rec-emit-units (insn) (declare (type u32 insn) (ignore insn)) nil)
+
 (declaim (notinline rec-emit-call-plan))
 (defun rec-emit-call-plan (plan n ra) (declare (type u64 plan n) (type u32 ra) (ignore plan n ra)) nil)
 

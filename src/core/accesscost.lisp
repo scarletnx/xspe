@@ -24,11 +24,14 @@
 ;;;;     :record (FETCH-VAR DATA-VAR WORD-VAR)
 ;;;;     :fetch (:one FETCH-FN :run RUN-FN :most MOST [:line LINE-FN])
 ;;;;     :load LOAD-CYCLES
-;;;;     [:units ((NAME :free PLACE :max MAX-CYCLES :wait PRED-FN :busy BUSY-EXPR) ...)]
+;;;;     [:units ((NAME :free PLACE :max MAX-CYCLES :wait PRED-FN [:operand FORM] :busy BUSY-EXPR) ...)]
 ;;;;     [:charge (CHARGE-FN (CPU-VAR CPU-TYPE)) | :charge-fn FN])
 ;;;;       Instruction fetch, data-load and busy-unit model: generates CHARGE-FN with 64-bit typed arithmetic
 ;;;;       (when :charge is given), derives the worst-case unit wait bound (1 + max unit busy cycles) and wait
-;;;;       predicates from :units, and supplies the recompiler's :costs plist via (with-access-costs (KEY ...) FORM).
+;;;;       predicates from :units, generates CHARGE-FN-UNITS (the waits and busy units of one word) and
+;;;;       CHARGE-FN-UNITS-P (does a word wait for a unit or keep one busy), and supplies the recompiler's :costs plist via (with-access-costs (KEY ...) FORM).
+;;;;       BUSY-EXPR is in W and, with :operand, in X, that FORM's value of the CPU (a register read as the
+;;;;       instruction starts). Whether it is 0 is W's alone: -UNITS-P asks it with X 0, without a CPU.
 ;;;;
 ;;;; This file is no plan search's: a machine or recompiler that uses it loads XSPE_CORE_ACCESSCOST (src/files.cmake).
 
@@ -237,6 +240,13 @@
                     units)))
       (reduce (lambda (a b) `(max ,a ,b)) terms)))
 
+  (defun access-cost-busy-form (unit operand)
+    "UNIT's :busy expression, its X (with :operand) bound to OPERAND"
+    (if (getf (cdr unit) :operand)
+        `(let ((,(intern "X" *package*) ,operand))
+           ,(getf (cdr unit) :busy))
+        (getf (cdr unit) :busy)))
+
   (defun access-cost-expand-pipeline (args)
     "expand (define-access-costs :pipeline ...)"
     (destructuring-bind (&key (key (package-name *package*))
@@ -261,7 +271,8 @@
         (dolist (u units)
           (unless (and (consp u) (symbolp (car u)))
             (error "define-access-costs :pipeline: invalid unit spec ~S" u))
-          (destructuring-bind (uname &key free max wait busy) u
+          (destructuring-bind (uname &key free max wait operand busy) u
+            (declare (ignore operand))
             (unless (and free (integerp max) (> max 0) (symbolp wait) busy)
               (error "define-access-costs :pipeline: unit ~S requires :free, positive :max, :wait pred, and :busy expr"
                      uname))))
@@ -273,6 +284,40 @@
                (fetch-var (first record))
                (data-var (second record))
                (word-var (third record))
+               (units-fn (when (and units charge)
+                           (intern (format nil "~A-UNITS" (symbol-name (first charge))) *package*)))
+               (units-defun
+                 (when units-fn
+                   (let ((cpu-var (first (second charge)))
+                         (w-sym (intern "W" *package*))
+                         (at-sym (gensym "AT"))
+                         (wait-sym (gensym "WAIT"))
+                         (busy-syms (loop for u in units collect (gensym (symbol-name (car u))))))
+                     `(defun ,units-fn (,cpu-var ,w-sym ,at-sym)
+                        "the cycles the instruction word W, issued at cycle AT, waits for its units, each unit it
+                         starts marked busy: -> the wait"
+                        (declare (type ,(second (second charge)) ,cpu-var) (ignorable ,cpu-var)
+                                 (type (unsigned-byte 32) ,w-sym) (type (unsigned-byte 64) ,at-sym))
+                        (let* ((,wait-sym ,(access-cost-wait-max-expr units w-sym at-sym))
+                               ,@(loop for u in units for bs in busy-syms
+                                       collect `(,bs ,(access-cost-busy-form u (getf (cdr u) :operand)))))
+                          (declare (type (unsigned-byte 64) ,wait-sym ,@busy-syms))
+                          ,@(loop for u in units for bs in busy-syms
+                                  collect `(unless (= ,bs 0)
+                                             (setf ,(getf (cdr u) :free)
+                                                   (wrap 64 (+ (wrap 64 (+ ,at-sym ,wait-sym))
+                                                               (wrap 64 (+ 1 ,bs)))))))
+                          ,wait-sym)))))
+               (units-p-fn (when units-fn (intern (format nil "~A-P" (symbol-name units-fn)) *package*)))
+               (units-p-defun
+                 (when units-fn
+                   (let ((w-sym (intern "W" *package*)))
+                     `(defun ,units-p-fn (,w-sym)
+                        "does the instruction word W wait for a unit or keep one busy?"
+                        (declare (type (unsigned-byte 32) ,w-sym))
+                        (or ,@(loop for u in units
+                                    collect `(= (,(getf (cdr u) :wait) ,w-sym) 1)
+                                    collect `(/= ,(access-cost-busy-form u 0) 0)))))))
                (charge-defun
                  (when charge
                    (unless (and (consp charge) (= (length charge) 2) (symbolp (first charge))
@@ -281,27 +326,14 @@
                    (let* ((fn-name (first charge))
                           (cpu-var (first (second charge)))
                           (cpu-type (second (second charge)))
-                          (w-sym (intern "W" *package*))
-                          (at-sym (gensym "AT"))
-                          (wait-sym (gensym "WAIT"))
-                          (busy-syms (loop for u in units collect (gensym (symbol-name (car u)))))
                           (core-body
                             (if units
-                                `(let* ((,w-sym ,word-var)
-                                        (,at-sym (wrap 64 (- (wrap 64 (+ ,clock ,fetch-var)) 1)))
-                                        (,wait-sym ,(access-cost-wait-max-expr units w-sym at-sym))
-                                        ,@(loop for u in units for bs in busy-syms
-                                                collect `(,bs ,(getf (cdr u) :busy))))
-                                   (declare (type (unsigned-byte 32) ,w-sym)
-                                            (type (unsigned-byte 64) ,at-sym ,wait-sym ,@busy-syms))
-                                   ,@(loop for u in units for bs in busy-syms
-                                           collect `(unless (= ,bs 0)
-                                                      (setf ,(getf (cdr u) :free)
-                                                            (wrap 64 (+ (wrap 64 (+ ,at-sym ,wait-sym))
-                                                                        (wrap 64 (+ 1 ,bs)))))))
+                                `(let ((wait (,units-fn ,cpu-var ,word-var
+                                                        (wrap 64 (- (wrap 64 (+ ,clock ,fetch-var)) 1)))))
+                                   (declare (type (unsigned-byte 64) wait))
                                    (setf ,clock
                                          (wrap 64 (+ (wrap 64 (+ ,clock ,fetch-var))
-                                                     (wrap 64 (+ ,data-var ,wait-sym))))))
+                                                     (wrap 64 (+ ,data-var wait))))))
                                 `(setf ,clock
                                        (wrap 64 (+ (wrap 64 (+ ,clock ,fetch-var)) ,data-var))))))
                      `(defun ,fn-name (,cpu-var)
@@ -323,7 +355,9 @@
                        :fetch ',fetch-list
                        :load ,load
                        :waits ',waits-spec
+                       :units ',(when units-fn (list units-fn units-p-fn))
                        :charge ',resolved-charge)))
+             ,@(when units-defun (list units-defun units-p-defun))
              ,@(when charge-defun (list charge-defun)))))))
 
   (defun access-cost-rec-spec (key &rest extra)
@@ -335,6 +369,7 @@
         :fetch ,(getf d :fetch)
         :load ,(getf d :load)
         ,@(when (getf d :waits) `(:waits ,(getf d :waits)))
+        ,@(when (getf d :units) `(:units ,(getf d :units)))
         :record ,(getf d :record)
         :charge ,(getf d :charge))))
 
