@@ -1,0 +1,35 @@
+games: 9
+sidecar: hit 2x2 220,30,60
+sidecar-ban: hit 2x2 40,120,230
+esde: hit 2x2 20,180,90
+smdh: hit 48x48 0,0,255
+fallback: miss
+iso-icon0: hit 2x2 240,160,10
+iso-sys: ps3
+iso-pic1: hit 2x2 90,40,180
+gc-bnr: hit 96x32 255,0,0
+gc-sys: gc
+downscale-l: hit 256x128 220,30,60
+downscale-r: 10,190,210
+chd: miss
+chd-sys: dreamcast
+cue: miss
+cue-sys: dreamcast
+libretro-url: https://thumbnails.libretro.com/Sega%20-%20Mega%20Drive%20-%20Genesis/Named_Boxarts/Sample%20_%20Heroes.png
+gametdb-url: https://art.gametdb.com/wii/cover/EN/GSMP01.png
+index-match: Sample%20Racer%20-%20A-spec%20(USA)%20(v1.00).png
+lb-url: https://gamesdb.launchbox-app.com/games/results/Sample%20Quest%20Sky%20Island
+lb-short: https://gamesdb.launchbox-app.com/games/results/Sample%20Quest%20Sky
+lb-id: 9001
+lb-ban: https://images.launchbox-app.com/ban-wide.jpg
+lb-ban-t: https://images.launchbox-app.com/ban-wt.jpg
+lb-sq: https://images.launchbox-app.com/sq-t.jpg
+lb-logo: https://images.launchbox-app.com/lg-t.png
+lb-fan-fb: https://images.launchbox-app.com/fan.jpg
+sgdb-id: 4242
+sgdb-url: https://cdn2.steamgriddb.com/hero/abc.png
+drawn: 1 220,30,60
+ban-drawn: 1 40,120,230
+after-rescan: hit 2x2 220,30,60
+rescan-bumped: 1
+[exit 0]

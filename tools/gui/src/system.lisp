@@ -95,6 +95,8 @@
   (can-fetch ("unix" "windows")
     "Needs xspe's builder, xmbtools, beside the menu: builder=FILE in xspe.conf says where it is."
     (= 1 *builder-file*))
+  (can-net ("unix" "windows")
+    "Artwork fetching needs curl or fetch on a desktop system.")
   (can-ask ()
     "This menu has its own list of folders on every system, and no other one."))
 

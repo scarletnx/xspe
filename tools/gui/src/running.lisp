@@ -70,8 +70,9 @@
   nil)
 
 (defun children-quit ()
-  "the menu ends: neither a builder nor a game stays behind"
+  "the menu ends: neither a builder, an artwork fetch nor a game stays behind"
   (make-quit)
+  (art-fetch-stop)
   (when (= 1 *running*)
     (host-child-stop run-slot)
     (host-child-end run-slot)

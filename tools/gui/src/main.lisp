@@ -70,6 +70,7 @@
     (declare (type u32 lo))
     (when (/= lo 0) (xmb-set-launch-out ui lo (cstr-len lo slot-size))))
   (setq *os-prefs* (host-ui-prefs))
+  (art-set-cache-from-config ui)
   (settings-load ui)
   (builder-find ui)
   (kits-find ui)

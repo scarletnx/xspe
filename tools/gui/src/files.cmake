@@ -30,14 +30,16 @@ set(XSPE_GUI
     ${CMAKE_CURRENT_LIST_DIR}/kits.lisp
     ${CMAKE_CURRENT_LIST_DIR}/launch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/making.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/art.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/artfetch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/running.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sources.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lists.lisp
     ${CMAKE_CURRENT_LIST_DIR}/own.lisp
     ${CMAKE_CURRENT_LIST_DIR}/machine.lisp
     ${CMAKE_CURRENT_LIST_DIR}/theme.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/look.lisp
     ${CMAKE_CURRENT_LIST_DIR}/splash.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/look.lisp
     ${CMAKE_CURRENT_LIST_DIR}/screen.lisp
     ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # xspe_gui_program(OUT [SYSTEM s] [WINDOW w] [PRESENTER p] [DIR d] [TARGET t]): what only the program has, before present.lisp: its

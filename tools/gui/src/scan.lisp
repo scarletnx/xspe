@@ -38,10 +38,11 @@
 ;;; the folders still to look into are in the browser's store of names, as it is not open meanwhile: where each one is times four,
 ;;; and how deep it is
 (define-numbers short-of-nothing short-of-games short-of-room short-of-folders)
-(declaim (type u32 *short-of* *to-look* *to-look-used*))
+(declaim (type u32 *short-of* *to-look* *to-look-used* *scan-gen*))
 (defparameter *short-of* 0 "what was not enough for all that is there")
 (defparameter *to-look* 0)
 (defparameter *to-look-used* 0)
+(defparameter *scan-gen* 0)
 
 (defun looked-into (ui path n f)
   "1 when the N-byte folder PATH was looked into for a folder of games before the F-th one: it is that one, or one or two below it"
@@ -74,18 +75,37 @@
   `(and (= (- ,n ,dot) ,(+ 1 (length word)))
         ,@(loop for c across word for i from 1 collect `(= ,(char-code c) (logior 32 (mem-read 8 (+ ,p ,dot ,i)))))))
 
+(defun cue-track-base (path at dot)
+  "When PATH[AT..DOT) ends with \" (Track N)\", return the index of that suffix; otherwise DOT."
+  (declare (type u32 path at dot))
+  (when (and (> dot (+ at 10)) (= (mem-read 8 (+ path (- dot 1))) 41)) ; ')'
+    (let ((p (- dot 1)))
+      (declare (type u32 p))
+      (loop while (and (> p at) (>= (mem-read 8 (+ path (- p 1))) 48) (<= (mem-read 8 (+ path (- p 1))) 57))
+            do (setq p (- p 1)))
+      (when (and (< p (- dot 1)) (>= p (+ at 8))
+                 (bytes-ci= (+ path (- p 8)) " (track "))
+        (return-from cue-track-base (- p 8)))))
+  dot)
+
 (defun game-add (ui path n at format f)
   "the game in the N-byte file PATH, whose name begins at AT, of the folder of games F -> 1, or 0: no more of them"
   (declare (type xmb ui) (type u32 path n at format f))
   (let* ((dot (ending path n)) (r (+ *games-at* *games-used*)) (shown (+ r 5 n)) (k (- dot at)))
     (declare (type u32 dot r shown k))
-    ;; a track of a disc whose .cue is beside it: the .cue is the game
+    ;; a track of a disc whose .cue is beside it: the .cue is the game (single or multi-track " (Track N)")
     (when (ends-in path n dot "bin")
       (let ((cue (slot-address ui 9)))
         (declare (type u32 cue))
         (copy-text cue path dot)
         (mem-write 8 (+ cue dot (put-literal (+ cue dot) ".cue")) 0)
-        (when (>= (host-file-time cue (+ dot 4)) 0) (return-from game-add 1))))
+        (when (>= (host-file-time cue (+ dot 4)) 0) (return-from game-add 1))
+        (let ((base (cue-track-base path at dot)))
+          (declare (type u32 base))
+          (when (< base dot)
+            (copy-text cue path base)
+            (mem-write 8 (+ cue base (put-literal (+ cue base) ".cue")) 0)
+            (when (>= (host-file-time cue (+ base 4)) 0) (return-from game-add 1))))))
     (when (= max-games (ui-games ui)) (setq *short-of* short-of-games) (return-from game-add 0))
     (when (> (+ *games-used* n k 6) games-room) (setq *short-of* short-of-room) (return-from game-add 0))
     (mem-write 8 r format) (mem-write 8 (+ r 1) f) (mem-write 16 (+ r 2) n :le)
@@ -142,6 +162,7 @@
 (defun scan-games (ui)
   "the games of each folder of the list, in the folders' order, and in one by their names"
   (declare (type xmb ui))
+  (setq *scan-gen* (wrap 32 (+ *scan-gen* 1)))
   (setf (ui-games ui) 0 (ui-machines ui) 0)
   (setq *short-of* short-of-nothing *games-used* 0)
   (when (= 0 (ui-folders ui)) (return-from scan-games 0))

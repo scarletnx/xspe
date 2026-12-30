@@ -169,6 +169,8 @@ default ground (`ui.bg=flat`) for sub-millisecond software rendering.
 |---|---|
 | `canvas.lisp` | the picture in memory: boxes, rounded frames, lines, discs, rings, triangles, blended in integers |
 | `theme.lisp` | compile-time declarative colour tokens (`defthemes`) and console tile palettes (`defpalettes`) |
+| `art.lisp` | pure-Lisp local cover, icon, and top-screen banner LRU cache (PNG/JPEG, local ES-DE `media/`, ISO `ICON0`/`PIC1`, GameCube `opening.bnr`, 3DS `.3dsx` SMDH, disc/cue/CHD system sniffing, bilinear scaling) |
+| `artfetch.lisp` | opt-in non-blocking artwork fetcher (unified across all consoles: optional `art.sgdb.key` SteamGridDB v2 heroes and square grids, LaunchBox GamesDB widest Banner, Square, Clear Logo, and Fanart fallback, GameTDB disc IDs, Libretro Thumbnails + fuzzy HTML index match) using child slot 3 |
 | `icons.lisp` | geometric signs, 8 game emblem crests, top-screen banner watermarks, and the `xspe` mascot |
 | `letters.lisp` | words in the machine's own fonts (`src/lib/truetype.lisp`), each glyph drawn once a size and kept |
 | `ground.lisp` | optional wave and gradient backdrops when `ui.bg` asks for them |
