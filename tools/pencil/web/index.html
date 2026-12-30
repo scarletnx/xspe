@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en" data-theme="dusk">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pencil · xspe Wiring Map and Audit</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <rect x="3" y="3" width="7" height="7" rx="2" stroke="currentColor" stroke-width="1.8"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="2" stroke="currentColor" stroke-width="1.8"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="2" stroke="currentColor" stroke-width="1.8"></rect>
+                <path d="M10 6.5h4M10 6.5C12 6.5 12 17.5 14 17.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+              </svg>
+            </span>
+            <div class="brand-text">
+              <span class="brand-title">Pencil</span>
+              <span class="brand-sub">xspe wiring</span>
+            </div>
+          </div>
+
+          <div class="repo-pill" id="repo-pill" title="Data source and commit">
+            <span class="status-dot"></span>
+            <span id="source-label" class="mono">sample</span>
+            <code id="commit-hash" class="mono">loading…</code>
+          </div>
+        </div>
+
+        <nav class="nav-tabs" role="tablist" aria-label="Primary sections">
+          <button class="nav-tab active" data-tab="graph" role="tab" aria-selected="true">
+            <span>Wiring Graph</span>
+          </button>
+          <button class="nav-tab" data-tab="audit" role="tab" aria-selected="false">
+            <span>Audit</span>
+            <span class="tab-badge warn" id="badge-audit">0</span>
+          </button>
+          <button class="nav-tab" data-tab="machines" role="tab" aria-selected="false">
+            <span>Machines</span>
+            <span class="tab-badge" id="badge-machines">0</span>
+          </button>
+          <button class="nav-tab" data-tab="presenters" role="tab" aria-selected="false">
+            <span>Presenters</span>
+            <span class="tab-badge" id="badge-presenters">0</span>
+          </button>
+          <button class="nav-tab" data-tab="paths" role="tab" aria-selected="false">
+            <span>Instruction Paths</span>
+          </button>
+        </nav>
+
+        <div class="topbar-right">
+          <button id="cmdk-btn" class="cmdk-trigger" title="Quick jump (Ctrl+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m20 20-3.5-3.5"></path>
+            </svg>
+            <span>Jump…</span>
+            <kbd>Ctrl+K</kbd>
+          </button>
+
+          <div class="theme-switcher" role="group" aria-label="Theme">
+            <button class="theme-btn" data-theme="paper" title="Paper editorial theme">Paper</button>
+            <button class="theme-btn" data-theme="day" title="Daylight blueprint theme">Day</button>
+            <button class="theme-btn active" data-theme="dusk" title="Dusk dark theme">Dusk</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- TAB 1: WIRING GRAPH -->
+        <section id="view-graph" class="view active">
+          <div class="graph-toolbar">
+            <div class="toolbar-row primary">
+              <div class="control-group">
+                <label class="control-label" for="console-select">Console</label>
+                <div class="select-wrap">
+                  <select id="console-select"></select>
+                </div>
+              </div>
+
+              <div class="control-group">
+                <label class="control-label">Mode</label>
+                <div class="segmented" id="mode-pills"></div>
+              </div>
+
+              <div class="search-field">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="m20 20-3.5-3.5"></path>
+                </svg>
+                <input id="graph-search" type="search" placeholder="Filter symbol, device, ISA, file…" autocomplete="off">
+              </div>
+
+              <label class="toggle-chip">
+                <input type="checkbox" id="only-findings">
+                <span class="chip-dot warn"></span>
+                <span>Only loose / findings</span>
+              </label>
+
+              <div class="toolbar-spacer"></div>
+              <div class="graph-metrics mono" id="graph-metrics">0 boxes · 0 wires</div>
+              <div class="btn-group">
+                <button id="btn-fit" class="btn-secondary" title="Fit graph to view (F)">Fit</button>
+                <button id="btn-reset" class="btn-secondary" title="Reset filters and view">Reset</button>
+              </div>
+            </div>
+
+            <div class="toolbar-row layers" id="layer-bar">
+              <span class="control-label">Layers</span>
+              <div class="layer-chips" id="layer-chips"></div>
+            </div>
+          </div>
+
+          <div class="graph-stage-wrap">
+            <div class="graph-canvas-wrap" id="graph-canvas-wrap">
+              <svg id="graph-svg" class="graph-svg" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--wire-active)"></path>
+                  </marker>
+                  <marker id="arrow-optional" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--wire-optional)"></path>
+                  </marker>
+                  <marker id="arrow-finding" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--wire-finding)"></path>
+                  </marker>
+                </defs>
+                <g id="graph-viewport">
+                  <g id="layer-columns"></g>
+                  <g id="layer-edges"></g>
+                  <g id="layer-nodes"></g>
+                </g>
+              </svg>
+
+              <div class="canvas-hud bottom-left">
+                <span class="legend-item"><i class="line-sample solid"></i>Called / active</span>
+                <span class="legend-item"><i class="line-sample dashed"></i>Declared</span>
+                <span class="legend-item"><i class="line-sample finding"></i>Loose / finding</span>
+                <span class="hud-sep">·</span>
+                <span class="hud-hint">Loaded is not the same as used in a game.</span>
+              </div>
+
+              <div class="canvas-hud bottom-right">
+                <div class="minimap-box" id="minimap-box" title="Click to pan">
+                  <svg id="minimap-svg"></svg>
+                </div>
+                <div class="zoom-controls">
+                  <button id="zoom-out" class="icon-btn-sm" title="Zoom out">−</button>
+                  <span id="zoom-label" class="mono">100%</span>
+                  <button id="zoom-in" class="icon-btn-sm" title="Zoom in">+</button>
+                </div>
+              </div>
+            </div>
+
+            <aside id="inspector" class="inspector closed" aria-label="Node inspector">
+              <div class="inspector-head">
+                <div>
+                  <span class="layer-pill" id="insp-layer">LAYER</span>
+                  <h2 id="insp-title" class="mono">Node</h2>
+                  <p id="insp-subtitle" class="insp-sub"></p>
+                </div>
+                <button id="insp-close" class="icon-btn-sm" aria-label="Close inspector">✕</button>
+              </div>
+              <div class="inspector-body" id="insp-body"></div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- TAB 2: AUDIT -->
+        <section id="view-audit" class="view scroll-view">
+          <div class="section-container">
+            <div class="section-header">
+              <div>
+                <h1>Architectural Audit</h1>
+                <p class="muted">Findings separated into <code>certain</code> and <code>to be checked</code>. Loaded is not the same as used in a game.</p>
+              </div>
+            </div>
+            <div class="kpi-grid" id="audit-kpis"></div>
+            <div class="filter-bar">
+              <div class="search-field">
+                <input id="audit-search" type="search" placeholder="Filter findings by code, target, or message…">
+              </div>
+              <div class="chip-group" id="audit-sev-filters"></div>
+              <div class="chip-group" id="audit-cat-filters"></div>
+            </div>
+            <div class="table-card">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="col-status">Status</th>
+                    <th class="col-cat">Area</th>
+                    <th class="col-target">Target</th>
+                    <th>Finding</th>
+                    <th class="col-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: MACHINES -->
+        <section id="view-machines" class="view scroll-view">
+          <div class="section-container">
+            <div class="section-header">
+              <div>
+                <h1>Machines Catalogue</h1>
+                <p class="muted">Machines grouped by maker with board revisions folded under their parent system.</p>
+              </div>
+              <div class="header-controls">
+                <label class="toggle-chip">
+                  <input type="checkbox" id="show-variants">
+                  <span>Show board revisions</span>
+                </label>
+                <div class="segmented" id="machines-layout-toggle">
+                  <button class="seg-btn active" data-layout="cards">Cards</button>
+                  <button class="seg-btn" data-layout="table">Table</button>
+                </div>
+              </div>
+            </div>
+            <div class="filter-bar">
+              <div class="search-field">
+                <input id="machine-search" type="search" placeholder="Search consoles by name, maker, ISA, or OS…">
+              </div>
+              <select id="machine-maker-filter" class="inline-select"></select>
+              <select id="machine-kind-filter" class="inline-select"></select>
+              <select id="machine-mode-filter" class="inline-select">
+                <option value="">All modes</option>
+                <option value="hle">HLE</option>
+                <option value="mle">MLE</option>
+                <option value="lle">LLE</option>
+              </select>
+              <span class="muted mono" id="machines-count-label"></span>
+            </div>
+            <div id="machines-content"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: PRESENTERS -->
+        <section id="view-presenters" class="view scroll-view">
+          <div class="section-container">
+            <div class="section-header">
+              <div>
+                <h1>Presenters &amp; Host Resolutes</h1>
+                <p class="muted">Graphics back ends mapped to shared <code>core/gfx</code> code, host resolutes, and platform targets.</p>
+              </div>
+            </div>
+            <div class="presenters-grid" id="presenters-grid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 5: INSTRUCTION PATHS -->
+        <section id="view-paths" class="view scroll-view">
+          <div class="section-container">
+            <div class="section-header">
+              <div>
+                <h1>Instruction Paths</h1>
+                <p class="muted">One guest instruction traced from console encoding through symexec, isel, SAT proof, and host emission, plus the ISA table.</p>
+              </div>
+            </div>
+
+            <!-- Interactive Step-by-Step Instruction Trace & Optional Wasm Runner -->
+            <div id="trace-panel" class="trace-panel"></div>
+
+            <div class="filter-bar">
+              <div class="search-field">
+                <input id="paths-search" type="search" placeholder="Filter by ISA, ISel module, Rec module, or machine…">
+              </div>
+              <div class="chip-group" id="paths-kind-filters"></div>
+            </div>
+            <div class="table-card">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="col-isa">ISA</th>
+                    <th class="col-role">Role</th>
+                    <th>ISel Modules</th>
+                    <th>Rec Modules</th>
+                    <th>Models</th>
+                    <th>Machines</th>
+                  </tr>
+                </thead>
+                <tbody id="paths-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Command Palette (Ctrl+K) -->
+    <div id="cmdk-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div class="cmdk-modal">
+        <div class="cmdk-input-wrap">
+          <input id="cmdk-input" type="text" placeholder="Jump to any console, ISA, presenter, or finding…" autocomplete="off">
+          <kbd>ESC</kbd>
+        </div>
+        <div id="cmdk-results" class="cmdk-results"></div>
+      </div>
+    </div>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
