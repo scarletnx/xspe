@@ -84,6 +84,8 @@
   "parse a GCC cpuid constraint token TOK (OUT-P 1 for output, 0 for input) -> 0..3 (a..d),
    4..7 for read-write (+a..+d) when OUT-P=1, or #xFFFFFFFF"
   (declare (type (unsigned-byte 32) tok out-p))
+  ;; After a comma the grammar advances without testing the next token. Fill it before reading its bytes.
+  (unless (= (tkk tok) +ck-str+) (return-from asm-cpuid-reg #xFFFFFFFF))
   (let* ((g (+ (ps tb0) tok)) (len (tk len g)) (p 1) (rw 0) (reg #xFFFFFFFF))
     (declare (type (unsigned-byte 32) g len p rw reg))
     (when (or (< len 3) (/= (tb g 0) 34) (/= (tb g (- len 1)) 34)) (return-from asm-cpuid-reg #xFFFFFFFF))
