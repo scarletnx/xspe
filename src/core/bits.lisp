@@ -707,7 +707,9 @@
           (searched names)
           (keyed-plans names (lambda (n) (funcall file-of n (plan-set-entry set n)))
                        (lambda (todo)
-                         (multiple-value-bind (held failed) (plan-set-held set todo check limit)
+                         ;; the names of the search below come after the proofs: as without them
+                         (multiple-value-bind (held failed)
+                             (values-list (own-search what (lambda () (multiple-value-list (plan-set-held set todo check limit)))))
                            (let* ((none (loop for x in (cdr set) when (and (member (first x) todo) (not (assoc (first x) (car set)))) collect x))
                                   (left (remove-if (lambda (n) (or (assoc n held) (assoc n none))) todo))
                                   (bad (count-if (lambda (n) (assoc n (car set))) left))

@@ -271,7 +271,8 @@
             (r (kept-search what file
                             (lambda ()
                               (when (and set (> (worker-count) 1) (host-entry host :tiles nil))
-                                (funcall (host-entry host :tiles)))
+                                ;; built once in a process, and the names below come after it: no notes of it in them
+                               (core:own-search what (host-entry host :tiles)))
                               (plan-set-plans what set (insn-part-names isa part parts names) limit
                                               (lambda (n from)
                                                 (and file (search-cache-form-file (plan-set-search (stoke-count-name one) from) (insn-form-tag isa n))))
