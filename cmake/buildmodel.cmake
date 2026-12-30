@@ -149,7 +149,7 @@ set(xspe_x86_level_4 ${xspe_x86_level_3} avx512f avx512bw avx512cd avx512dq avx5
 # a build made elsewhere has its plans at its prices (cmake/planset.cmake)
 set(xspe_x86_processors znver4 znver5)
 set(xspe_x86_znver4 ${xspe_x86_level_4} avx512vbmi avx512vbmi2 avx512vnni avx512bitalg avx512vpopcntdq aes pclmulqdq vaes
-    vpclmulqdq gfni sha sse4a adx rdrand rdseed clwb rdpid prefetchw)
+    vpclmulqdq gfni sha sse4a adx rdrand rdseed clwb rdpid prefetchw mwaitx)
 set(xspe_x86_znver5 ${xspe_x86_znver4} avx-vnni movdiri)
 
 set(xspe_cpu ${XSPE_CPU_MODEL})
@@ -185,19 +185,25 @@ elseif(xspe_cpu IN_LIST xspe_x86_processors)
     set(xspe_x86 ${xspe_x86_${xspe_cpu}})
     set(xspe_ccost ${xspe_cpu})
 else()
-    # AArch64: no x86 forms; the A64 host prices with core's generic-cpu (src/isa/arm/a64/cost.lisp)
+    # AArch64: no x86 forms; native probes the A64 core (auto), apple-m1 picks its A64 model on A64 targets,
+    # and architecture baselines (armv8.0-a, armv8.2-a, armv9.0-a) price with core's generic-cpu
     if(xspe_cpu STREQUAL "apple-m1")
         set(xspe_cflags -mcpu=apple-m1)
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64|AARCH64)$")
+            set(xspe_ccost a64-apple-m1-gcc)
+        else()
+            set(xspe_ccost generic)
+        endif()
     else()
         set(xspe_cflags -march=${xspe_cpu} -mtune=generic)
+        set(xspe_ccost generic)
     endif()
     set(xspe_x86 ${xspe_x86_level_1})
-    set(xspe_ccost generic)
 endif()
 xspe_model_key(XSPE_NATIVE_CFLAGS "${xspe_cflags}" "C flags for the CPU the build is for (XSPE_CPU_MODEL)")
 xspe_model_key(XSPE_X86_FEATURES "${xspe_x86}"
     "x86-64 features instruction selection may use: native (CPUID of the building CPU), all, or a list")
-xspe_model_key(XSPE_COST_CPU ${xspe_ccost} "x86-64 cost model: src/isa/x86/cost/<model>.lisp, generic, or auto")
+xspe_model_key(XSPE_COST_CPU ${xspe_ccost} "CPU cost model: src/isa/<host>/cost model, generic, or auto")
 
 # ---- the GPU family's keys ----
 # a profile baseline: Khronos's Vulkan Profiles [VKPROF-BASE], committed in src/isa/vk/profiles

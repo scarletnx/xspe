@@ -36,6 +36,71 @@ function(xspe_cost_cpu_for out march)
     set(${out} ${m} PARENT_SCOPE)
 endfunction()
 
+# The AArch64 core names (gcc/clang -mcpu=/-march=, XSPE_ANDROID_CPU) and the A64
+# cost model of each (src/isa/arm/a64/cost.lisp): NAME=MODEL, matching each core
+# to its Amberlith real-silicon model (a64-a53, a64-a73, a64-oryon-*) or GCC
+# -mcpu= fallback model (a64-*-gcc), or generic (core's generic-cpu) for
+# baselines (armv8-a, armv8.0-a, armv8.2-a, armv9.0-a) and unknown names.
+set(xspe_cost_a64_gcc
+    cortex-a34=a64-cortex-a34-gcc cortex-a35=a64-cortex-a35-gcc
+    cortex-a53=a64-a53 a64-a53=a64-a53
+    cortex-a55=a64-cortex-a55-gcc cortex-a510=a64-cortex-a510-gcc cortex-a520=a64-cortex-a520-gcc
+    cortex-r82=a64-cortex-r82-gcc
+    cortex-a57=a64-cortex-a57-gcc cortex-a65=a64-cortex-a65-gcc cortex-a72=a64-cortex-a72-gcc
+    cortex-a73=a64-a73 a64-a73=a64-a73
+    cortex-a75=a64-cortex-a75-gcc cortex-a76=a64-cortex-a76-gcc cortex-a77=a64-cortex-a77-gcc
+    cortex-a78=a64-cortex-a78-gcc cortex-a78c=a64-cortex-a78c-gcc
+    cortex-a710=a64-cortex-a710-gcc cortex-a715=a64-cortex-a715-gcc
+    cortex-a720=a64-cortex-a720-gcc cortex-a725=a64-cortex-a725-gcc
+    cortex-x1=a64-cortex-x1-gcc cortex-x2=a64-cortex-x2-gcc cortex-x3=a64-cortex-x3-gcc
+    cortex-x4=a64-cortex-x4-gcc cortex-x925=a64-cortex-x925-gcc
+    neoverse-e1=a64-neoverse-e1-gcc neoverse-n1=a64-neoverse-n1-gcc
+    neoverse-n2=a64-neoverse-n2-gcc neoverse-n3=a64-neoverse-n3-gcc
+    neoverse-v1=a64-neoverse-v1-gcc neoverse-v2=a64-neoverse-v2-gcc
+    neoverse-v3=a64-neoverse-v3-gcc neoverse-v3ae=a64-neoverse-v3ae-gcc
+    apple-a12=a64-apple-a12-gcc apple-m1=a64-apple-m1-gcc apple-m2=a64-apple-m2-gcc
+    apple-m3=a64-apple-m3-gcc apple-m4=a64-apple-m4-gcc
+    ampere1=a64-ampere1-gcc ampere1a=a64-ampere1a-gcc ampere1b=a64-ampere1b-gcc
+    grace=a64-grace-gcc olympus=a64-olympus-gcc
+    falkor=a64-falkor-gcc saphira=a64-saphira-gcc
+    oryon-1=a64-oryon-1-gcc oryon-perf=a64-oryon-perf a64-oryon-perf=a64-oryon-perf
+    oryon-prime=a64-oryon-prime a64-oryon-prime=a64-oryon-prime
+    xgene1=a64-xgene1-gcc
+    thunderx=a64-thunderx-gcc thunderx2t99=a64-thunderx2t99-gcc
+    thunderx3t110=a64-thunderx3t110-gcc octeontx2=a64-octeontx2-gcc
+    a64fx=a64-a64fx-gcc fujitsu-monaka=a64-fujitsu-monaka-gcc
+    exynos-m1=a64-exynos-m1-gcc exynos-m3=a64-exynos-m3-gcc
+    exynos-m4=a64-exynos-m4-gcc exynos-m5=a64-exynos-m5-gcc
+    tsv110=a64-tsv110-gcc emag=a64-emag-gcc cobalt-100=a64-cobalt-100-gcc demeter=a64-demeter-gcc)
+
+# OUT: the A64 cost model of MARCH (clang's -target-cpu, gcc's -march=/-mcpu=,
+# XSPE_ANDROID_CPU), or generic (core's generic-cpu) for baselines or unknown cores
+function(xspe_cost_a64_for out march)
+    set(m generic)
+    string(TOLOWER "${march}" lc)
+    foreach(e IN LISTS xspe_cost_a64_gcc)
+        string(REPLACE "=" ";" e "${e}")
+        list(GET e 0 name)
+        if(name STREQUAL "${lc}")
+            list(GET e 1 m)
+            break()
+        endif()
+    endforeach()
+    set(${out} ${m} PARENT_SCOPE)
+endfunction()
+
+# OUT: every valid A64 CPU cost model name for XSPE_COST_CPU (including generic)
+function(xspe_cost_a64_models out)
+    set(models generic a64-generic-gcc a64-cortex-a53-gcc a64-cortex-a73-gcc)
+    foreach(e IN LISTS xspe_cost_a64_gcc)
+        string(REPLACE "=" ";" e "${e}")
+        list(GET e 1 m)
+        list(APPEND models ${m})
+    endforeach()
+    list(REMOVE_DUPLICATES models)
+    set(${out} "${models}" PARENT_SCOPE)
+endfunction()
+
 # OUT: the SPIR-V cost models under SRC, by name: generic (src/isa/spirv/cost/generic.lisp) and each chip's
 # (src/isa/spirv/cost/<vendor>/<family>/<chip>.lisp); OUT_<name>: its file under src/isa/spirv/cost. Two files of
 # one name stop the configure, both named.

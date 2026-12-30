@@ -28,12 +28,12 @@
 # loaded by src/isa/x86/files.cmake or src/isa/arm/files.cmake; instruction
 # selection uses only forms whose :cpuid/:feature it lists) and
 # <build>/gen/hostcpu.h (the same as C #defines, XSPE_GEN_DIR). Sets
-# XSPE_HOST_COST_CPU on x86: the cost model of src/isa/x86/cost that matches
-# the building CPU's core (an Android kit's: XSPE_ANDROID_CPU's), or generic (core's generic-cpu,
-# src/core/cost/generic.lisp) when it is none of theirs, for
-# XSPE_COST_CPU=auto (src/isa/x86/files.cmake). Sets XSPE_BUILD_COST_CPU: the
-# model of the CPU that runs ctil, for ctil's own loops (tools/ctil/CMakeLists.txt);
-# another than XSPE_HOST_COST_CPU only for an Android kit, whose CPU is the device's.
+# XSPE_HOST_COST_CPU: the cost model of src/isa/x86/cost or src/isa/arm/a64/cost.lisp
+# that matches the kit CPU's core (an Android kit's: XSPE_ANDROID_CPU's), or generic
+# (core's generic-cpu, src/core/cost/generic.lisp) when it is none of theirs, for
+# XSPE_COST_CPU=auto (src/isa/x86/files.cmake, src/isa/arm/files.cmake). Sets XSPE_BUILD_COST_CPU: the
+# model of the x86 CPU that runs ctil, for ctil's own loops (tools/ctil/CMakeLists.txt);
+# another than XSPE_HOST_COST_CPU for cross/Android kits or non-x86 hosts (generic).
 include_guard(GLOBAL)
 set(XSPE_X86_FEATURES native CACHE STRING
     "x86-64 features instruction selection may use: native (CPUID of the building CPU), all, or a list")
@@ -207,16 +207,48 @@ elseif(xspe_hc_isa STREQUAL "x86")
     xspe_hc_compiler_march(xspe_hc_march)
     list(JOIN XSPE_NATIVE_CFLAGS " " xspe_hc_march_of)
     xspe_cost_cpu_for(XSPE_HOST_COST_CPU "${xspe_hc_march}")
+elseif(xspe_hc_isa STREQUAL "a64" AND XSPE_PLATFORM STREQUAL "android")
+    if(XSPE_ANDROID_CPU)
+        set(xspe_hc_march "${XSPE_ANDROID_CPU}")
+        set(xspe_hc_march_of "XSPE_ANDROID_CPU")
+    elseif(XSPE_CPU_LEVEL AND NOT XSPE_CPU_LEVEL STREQUAL "native")
+        set(xspe_hc_march "${XSPE_CPU_LEVEL}")
+        set(xspe_hc_march_of "XSPE_CPU_MODEL")
+    else()
+        set(xspe_hc_march armv8-a)
+        set(xspe_hc_march_of "the ABI's level")
+    endif()
+    xspe_cost_a64_for(XSPE_HOST_COST_CPU "${xspe_hc_march}")
+elseif(xspe_hc_isa STREQUAL "a64")
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        if(XSPE_CPU_LEVEL AND NOT XSPE_CPU_LEVEL STREQUAL "native")
+            set(xspe_hc_march "${XSPE_CPU_LEVEL}")
+            set(xspe_hc_march_of "XSPE_CPU_MODEL")
+        else()
+            set(xspe_hc_march "${xspe_hc_proc}")
+            set(xspe_hc_march_of "the iOS baseline")
+        endif()
+    else()
+        xspe_hc_compiler_march(xspe_hc_march)
+        if(xspe_hc_march STREQUAL "" AND XSPE_CPU_LEVEL AND NOT XSPE_CPU_LEVEL STREQUAL "native")
+            set(xspe_hc_march "${XSPE_CPU_LEVEL}")
+        elseif(xspe_hc_march STREQUAL "")
+            set(xspe_hc_march "${xspe_hc_proc}")
+        endif()
+        list(JOIN XSPE_NATIVE_CFLAGS " " xspe_hc_march_of)
+    endif()
+    xspe_cost_a64_for(XSPE_HOST_COST_CPU "${xspe_hc_march}")
 else()
-    # a host ISA with no x86 cost models of its own: the core's generic one
+    # a host ISA with no CPU cost table of its own: the core's generic one
     set(xspe_hc_march "${xspe_hc_proc}")
     set(XSPE_HOST_COST_CPU generic)
 endif()
-set(XSPE_BUILD_COST_CPU ${XSPE_HOST_COST_CPU})
-if(XSPE_PLATFORM STREQUAL "android")
-    # (the build's own compiler makes ctil here, and the NDK's the kit: cmake/android.cmake)
-    set(XSPE_BUILD_COST_CPU generic)
-    if(xspe_hc_build_proc MATCHES "^(x86_64|amd64|AMD64)$")
+# tools/ctil/CMakeLists.txt expects generic or an x86 cost model for the build host running ctil
+set(XSPE_BUILD_COST_CPU generic)
+if(xspe_hc_build_proc MATCHES "^(x86_64|amd64|AMD64)$")
+    if(xspe_hc_isa STREQUAL "x86" AND NOT XSPE_PLATFORM STREQUAL "android")
+        set(XSPE_BUILD_COST_CPU ${XSPE_HOST_COST_CPU})
+    else()
         xspe_hc_compiler_march(xspe_hc_build_march)
         xspe_cost_cpu_for(XSPE_BUILD_COST_CPU "${xspe_hc_build_march}")
     endif()
