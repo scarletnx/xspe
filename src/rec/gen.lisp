@@ -2500,35 +2500,60 @@
       (first (stable-sort (if (and others (trees-reread-p writes)) others (append others (list tree)))
                           #'needs-before))))
 
+  (defun rec-unfit-needs (insn variants)
+    "what VARIANTS of INSN, none of which fits, need past what the map, the pool and the state give, as text:
+     the needs of the one nearest to fitting (VARIANT-NEEDS)"
+    (let* ((isel::*prove-isa* (insn-isa insn))
+           (best (first (sort (mapcar #'variant-needs variants) #'needs-before)))
+           (tree (loop for v in variants minimize (writes-op-count (third v))))
+           (over (loop for need in best
+                       for have in (needs-bounds)
+                       for what in '("the map's ~D general scratch registers (needs ~D)"
+                                     "the map's ~D scratch XMM (needs ~D)"
+                                     "an instruction's ~D pool values (needs ~D)"
+                                     "an instruction's ~D pool reads (needs ~D)"
+                                     "the state's ~D spill slots (needs ~D)")
+                       when (> need have) collect (format nil what have need))))
+      (format nil "~{~A~^ and ~}"
+              (or over (list (if (tree-has-room-p tree)
+                                 "the map but as trees, which would read guest memory twice"
+                                 (format nil "the map but as trees, of ~D host operations where ~D have room"
+                                         tree (floor +rec-insn-max-bytes+ 4))))))))
+
   (defun rec-unfit-line (insn variants)
     "nil when a variant of INSN fits the map (or isel covers none); else the
      line that says the instruction stays interpreted, with what its variant
      nearest to fitting needs beside what the map and the pool give"
     (and variants (notany (fits-on (insn-isa insn)) variants)
-         (let* ((isel::*prove-isa* (insn-isa insn))
-                (needs (mapcar #'variant-needs variants))
-                (best (first (sort (copy-list needs) #'needs-before)))
-                (tree (loop for v in variants minimize (writes-op-count (third v))))
-                (over (loop for need in best
-                            for have in (needs-bounds)
-                            for what in '("the map's ~D general scratch registers (needs ~D)"
-                                          "the map's ~D scratch XMM (needs ~D)"
-                                          "an instruction's ~D pool values (needs ~D)"
-                                          "an instruction's ~D pool reads (needs ~D)"
-                                          "the state's ~D spill slots (needs ~D)")
-                            when (> need have) collect (format nil what have need))))
-           (format nil "rec ~(~A~) ~(~A~): covered by isel, no variant fits ~{~A~^ and ~}: interpreted"
-                   (insn-isa insn) (insn-name insn)
-                   (or over (list (if (tree-has-room-p tree)
-                                      "the map but as trees, which would read guest memory twice"
-                                      (format nil "the map but as trees, of ~D host operations where ~D have room"
-                                              tree (floor +rec-insn-max-bytes+ 4)))))))))
+         (format nil "rec ~(~A~) ~(~A~): covered by isel, no variant fits ~A: interpreted"
+                 (insn-isa insn) (insn-name insn) (rec-unfit-needs insn variants))))
+
+  (defun rec-left-out-line (insn variants)
+    "nil when every variant of INSN fits the map, or none (REC-UNFIT-LINE says that); else the line that says how
+     many of them its emitter leaves out: where only such a one's guards hold, the instruction is interpreted"
+    (let ((out (remove-if (fits-on (insn-isa insn)) variants)))
+      (and out (< (length out) (length variants))
+           (format nil "rec ~(~A~) ~(~A~): covered by isel, ~D of ~D variants left out, not within ~A: interpreted there"
+                   (insn-isa insn) (insn-name insn) (length out) (length variants) (rec-unfit-needs insn out)))))
+
+  (defvar *rec-fit-tally* nil
+    "(planned unfit less), what REC-SAY-UNFIT counts of the guest whose emitters are generated: its instructions with
+     proved variants, those of them with none that fits, and those with one left out")
 
   (defun rec-say-unfit (insn variants &optional (say (lambda (line) (format t "~A~%" line))))
-    "SAY (print) REC-UNFIT-LINE where the emitters are generated -> does a variant fit?"
-    (let ((line (rec-unfit-line insn variants)))
-      (when line (funcall say line))
-      (and variants (null line))))
+    "SAY (print) REC-UNFIT-LINE or REC-LEFT-OUT-LINE where the emitters are generated -> does a variant fit?"
+    (let ((none (rec-unfit-line insn variants)) (less (rec-left-out-line insn variants)))
+      (when (or none less) (funcall say (or none less)))
+      (when (and variants *rec-fit-tally*)
+        (setq *rec-fit-tally* (mapcar #'+ *rec-fit-tally* (list 1 (if none 1 0) (if less 1 0)))))
+      (and variants (null none))))
+
+  (defun rec-fit-summary (isa)
+    "the line that sums *REC-FIT-TALLY* up for ISA; nil when every proved variant has its place"
+    (destructuring-bind (planned unfit less) *rec-fit-tally*
+      (and (< 0 (+ unfit less))
+           (format nil "rec ~(~A~): of ~D instructions with proved plans ~D have none that fits, ~D have variants left out"
+                   isa planned unfit less))))
 
   (defun variant-ops (writes)
     "the host operations the emitter of WRITES' plans writes, in order (in

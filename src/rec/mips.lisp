@@ -839,7 +839,15 @@
     "(name variants) of each instruction of ISA with a native emitter: the derived pair's variants onto host KEY
      (MIPS-AUTO-TAKEN; a trap condition is a (:trap) write of their own). ACCESS is whose memory the block's glue
      runs the loads and stores in, :memory or :window"
-    (isel:mips-rec-rows key isa :fits (fits-on isa) :take (lambda (r) (mips-auto-taken isa access r)))))
+    (let* ((*rec-fit-tally* (list 0 0 0))
+           (rows (isel:mips-rec-rows key isa :fits (fits-on isa)
+                                             :take (lambda (r)
+                                                     (let ((taken (mips-auto-taken isa access r)))
+                                                       (rec-say-unfit (find-insn isa (first r)) taken)
+                                                       taken))))
+           (line (rec-fit-summary isa)))
+      (when line (format t "~A~%" line))
+      rows)))
 
 ;; The emitters of a guest of the model whose ISA is ISA (the build's CPU
 ;; when absent) from its pair KEY's plans (the host's), named from PREFIX

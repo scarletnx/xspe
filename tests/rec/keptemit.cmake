@@ -14,6 +14,7 @@ foreach(pass made taken)
     file(GLOB kept_${pass} ${OUT}/cache/*)
 endforeach()
 string(CONCAT want "noted before: NIL\nrec spu sf: covered by isel, no variant fits [^\n]*: interpreted\n"
+    "rec spu: of 2 instructions with proved plans 1 have none that fits, 0 have variants left out\n"
     "noted after: T\ntests: \\(T NIL\\)\ntests: \\(NIL T\\)\n")
 if(NOT out_made MATCHES "${want}")
     message(FATAL_ERROR "rec_keptemit, made: ${out_made}")
