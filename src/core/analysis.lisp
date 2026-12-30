@@ -1174,7 +1174,7 @@
       (flet ((back (text) #+ctil (%form-lines-set (worker-read text) nil) #-ctil (worker-read text)))
         (if kept
             (back kept)
-            (let ((val (with-own-notes (funcall thunk))))
+            (let ((val (own-search tag thunk)))
               (if file
                   (let ((text (worker-print val)))
                     (%cache-write file text)

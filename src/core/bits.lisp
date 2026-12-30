@@ -542,14 +542,27 @@
     #+ctil `(progn (%notes-mark) (unwind-protect (progn ,@body) (%notes-reset)))
     #-ctil `(progn ,@body))
 
+  ;; What a search itself reads is in no key, and what was read stays in memory for the next one: an edit of that file
+  ;; would leave the next one's entry standing. So it is an error: read it before the search, and the key has it
+  (defun own-search (what search)
+    "SEARCH's value, with notes of its own (WITH-OWN-NOTES). A file or a setting that it reads and nothing had read
+     before is an error that names it and WHAT"
+    #-ctil (progn what (funcall search))
+    #+ctil (let ((ran nil))
+             (%notes-mark)
+             (unwind-protect (multiple-value-prog1 (funcall search) (setq ran t))
+               (let ((late (%notes-reset)))
+                 (when (and ran late)
+                   (error "~A: the search read an input that its key lacks: ~A" what late))))))
+
   (defun kept-search (what file search &key (doubt #'search-entry-doubt-p))
     "SEARCH's result, from FILE of the search cache when it has it (nil: nothing is kept), kept there when not.
      DOUBT, of the file and its text: whether to search all the same and hold the entry to it"
     (with-own-notes
      (let ((text (and file (%cache-read file))) (t0 (get-internal-real-time)))
-      (cond ((not file) (funcall search))
-            ((not text) (let ((new (funcall search))) (search-entry-new (format nil "~A plans" what) file new (search-seconds t0))))
-            ((funcall doubt file text) (let ((new (funcall search))) (search-entry-check what file text new (search-seconds t0))))
+      (cond ((not file) (own-search what search))
+            ((not text) (let ((new (own-search what search))) (search-entry-new (format nil "~A plans" what) file new (search-seconds t0))))
+            ((funcall doubt file text) (let ((new (own-search what search))) (search-entry-check what file text new (search-seconds t0))))
             (t (search-cache-plans text))))))
 
   (defvar *plan-files* nil "while KEYED-PLANS searches: ((name . file) ...), each name's file of the search cache")

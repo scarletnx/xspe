@@ -14,7 +14,8 @@
  *   (%input-last)          -> (COUNT . LAST): how many files and settings were read so far, and the last one, a
  *                            string of its kind and its name; a name looked up is none of them
  *   (%notes-mark)          remember the notes; (%notes-reset) puts them back as they were, so that a search leaves
- *                            none: what comes after it has the same name whether it ran or a cache gave its result
+ *                            none: what comes after it has the same name whether it ran or a cache gave its result.
+ *                            It answers the last file or setting that was read since the mark, or NIL
  *   (%export-digest)       -> the digest of the package files read so far (a file of DEFPACKAGE alone) as 64 hex
  *                            digits: %INPUT-DIGEST holds an export of theirs only once it was looked up, and who keeps
  *                            what an evaluation still to come gives has to name them all
@@ -801,6 +802,8 @@ typedef struct notes_mark {
 	sha256 inputs, exports, plain, read_sha, form_sha, seg_sha;
 	int inputs_begun, exports_begun, plain_n, read_active, read_any, form_has, form_hashed, seg_has, copied;
 	long inputs_read, seg, form;
+	int ntags, nowned, shared, seg_tags;
+	unsigned ndefs;
 	size_t nsegs, nsettings, cap, n;
 	struct pkg_note_ent *pkg;
 	char last[1024];
@@ -1904,6 +1907,8 @@ DEF(p_notes_mark)
 		m->seg = cur_seg, m->form = cur_form;
 		m->form_has = f->has_pkg, m->form_hashed = f->hashed, m->form_sha = f->pkg_sha;
 		m->seg_has = segs[cur_seg].has_pkg, m->seg_sha = segs[cur_seg].pkg_sha;
+		m->seg_tags = segs[cur_seg].has_tags;
+		m->ntags = f->ntags, m->nowned = f->nowned, m->shared = f->shared, m->ndefs = f->ndefs;
 	}
 	m->prev = marks;
 	marks = m;
@@ -1914,10 +1919,13 @@ DEF(p_notes_reset)
 {
 	notes_mark *m = marks;
 	size_t i, j;
+	L late = NIL;
 	(void)args;
 	if (!m)
 		ctil_error(form, "%%notes-reset: no %%notes-mark is open");
 	marks = m->prev;
+	if (inputs_read > m->inputs_read || nsegs > m->nsegs)
+		late = mk_str(input_last, strlen(input_last));
 	inputs = m->inputs, inputs_begun = m->inputs_begun, inputs_read = m->inputs_read;
 	exports = m->exports, exports_begun = m->exports_begun;
 	plain = m->plain, plain_n = m->plain_n;
@@ -1940,6 +1948,11 @@ DEF(p_notes_reset)
 		form_note *f = &segs[m->seg].forms[m->form];
 		f->has_pkg = m->form_has, f->hashed = m->form_hashed, f->pkg_sha = m->form_sha;
 		segs[m->seg].has_pkg = m->seg_has, segs[m->seg].pkg_sha = m->seg_sha;
+		/* what the search defined or tagged while this form was the current one */
+		segs[m->seg].has_tags = m->seg_tags;
+		while (f->ntags > m->ntags)
+			free(f->tags[--f->ntags]);
+		f->nowned = m->nowned, f->shared = m->shared, f->ndefs = m->ndefs;
 	}
 	if (m->copied) {
 		for (i = 0; i < pkg_notes_cap; i++)
@@ -1948,7 +1961,7 @@ DEF(p_notes_reset)
 		pkg_notes = m->pkg, pkg_notes_cap = m->cap, pkg_notes_n = m->n;
 	}
 	free(m);
-	return T;
+	return late;
 }
 
 void digest_init(void)

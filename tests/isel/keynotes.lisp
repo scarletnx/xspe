@@ -5,7 +5,7 @@
 (in-package :isel)
 
 ;; read under a mark, so that the two orders differ in nothing else that a key holds
-(defvar *keynotes-swap* (core:with-own-notes (equal (%setting "key-order") "a64-first")))
+(defvar *keynotes-swap* (progn (%notes-mark) (prog1 (equal (%setting "key-order") "a64-first") (%notes-reset))))
 
 (defun keynotes-search (guest names)
   (auto-pair-plans (format nil "~(~A~) -> x86, keynotes" guest) guest (isel-host :x86)

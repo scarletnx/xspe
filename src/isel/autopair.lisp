@@ -258,12 +258,12 @@
      the build's search cache under WHAT (and the part) when it has them (PAIR-SEARCH): (plans . refusals).
      Each instruction has its own limit, not the pair's"
     (core:with-own-notes
-     (let* ((one (auto-pair-what what :strategy strategy :limit limit :addr-slots addr-slots
+     (let* ((seeds (if seeds-p seeds (guest-seeds isa))) ; under the mark: it looks up names
+            (one (auto-pair-what what :strategy strategy :limit limit :addr-slots addr-slots
                                       :narrow-scalar narrow-scalar))
             (what (if (= parts 1) one (format nil "~A, part ~D of ~D" one (1+ part) parts)))
             (set (plan-set-read what))
             (file (if cache-file-p cache-file (search-cache-file (plan-set-search what set))))
-            (seeds (if seeds-p seeds (guest-seeds isa))) ; under the mark: it looks up names
             (options (list :slots slots :files files :extra-readers extra-readers :fpr-compat fpr-compat :addr-slots addr-slots))
             ;; each instruction kept apart too, under what ctil read but the other instructions' forms: an edit of one searches
             ;; that one again (KEYED-PLANS, INSN-FORM-TAG), and another build's entry of the whole pair is held to those

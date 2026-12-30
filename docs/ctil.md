@@ -180,7 +180,9 @@ path of a file loaded: the same bytes from another file are the same input.
   Every search runs so (`core:with-own-notes`): a search reads and looks up
   things, a result taken from the cache does not, and without the mark a key
   depended on which searches before it in the same process were hits
-  (`isel_keynotes`).
+  (`isel_keynotes`). A file or a setting that a search is the first to read
+  is an error: it would be in no key, and what was read of it stays for the
+  next search.
 * `(%input-digest NAME)` is SHA-256 of ctil's identity, the notes so far and
   NAME, as 64 hex digits. Two evaluations that read the same things before
   they ask give the same digest.

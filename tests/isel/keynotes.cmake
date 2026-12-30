@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # isel_keynotes: a key does not depend on the searches before it in the same process, whether they ran or the cache
-# had them (ctil's %NOTES-MARK, docs/ctil.md "The input digest"). keynotes.lisp searches two instructions of
+# had them (ctil's %NOTES-MARK, docs/ctil.md "The input digest"), and a search that reads a file of its own is an error. keynotes.lisp searches two instructions of
 # AArch32 and two of A64 and prints the keys after them: the same on an empty cache and on a full one, with AArch32
 # first and with A64 first, and the runs on the full cache search nothing.
 # cmake -DCTIL=<ctil> "-DINPUT=files..." -DMAIN=<keynotes.lisp> -DOUT=<dir> -P keynotes.cmake
@@ -43,4 +43,15 @@ foreach(r warm swapped)
 endforeach()
 if(NOT cold_searched MATCHES "eor-r-t2" OR NOT cold_searched MATCHES "eor-log-imm-32")
     message(FATAL_ERROR "isel_keynotes: the empty cache searched: ${cold_searched}")
+endif()
+
+# a search that reads a file nothing had read: no key has it, so the run ends and names it
+file(WRITE ${OUT}/table "(1 2 3)\n")
+file(WRITE ${OUT}/read.lisp "(in-package :isel)
+(core:kept-search \"probe\" nil (lambda () (with-open-file (s \"${OUT}/table\") (read-line s))))
+(format t \"the search went by~%\")\n")
+execute_process(COMMAND ${CTIL} --eval ${INPUT} ${OUT}/read.lisp
+    OUTPUT_VARIABLE text ERROR_VARIABLE err RESULT_VARIABLE res)
+if(res EQUAL 0 OR NOT "${text}${err}" MATCHES "read an input that its key lacks: [^\n]*table")
+    message(FATAL_ERROR "isel_keynotes: a search read a file: ctil ended with ${res}\n${text}${err}")
 endif()
