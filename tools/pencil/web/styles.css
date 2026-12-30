@@ -188,6 +188,12 @@ code {
   z-index: 20;
 }
 .topbar-left, .topbar-right, .header-controls { display: flex; align-items: center; gap: 10px; }
+.site-back {
+  font-size: 12px; font-weight: 500; color: var(--text-muted); text-decoration: none;
+  padding: 4px 8px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+  background: var(--bg-subtle); transition: color var(--transition), border-color var(--transition);
+}
+.site-back:hover { color: var(--text); border-color: var(--accent-border); }
 .brand { display: flex; align-items: center; gap: 9px; }
 .brand-mark {
   width: 30px; height: 30px; border-radius: 8px;

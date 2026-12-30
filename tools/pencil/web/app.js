@@ -362,13 +362,33 @@ function populateConsoleSelect() {
   }
 }
 
-async function loadKitGraph(kitId, mode = null) {
+function requestedKitFromUrl() {
+  const qs = new URLSearchParams(location.search);
+  const qKit = (qs.get('kit') || '').trim();
+  const qMode = (qs.get('mode') || '').trim() || null;
+  if (qKit) return { kit: qKit, mode: qMode };
+  const rawHash = decodeURIComponent(location.hash.replace(/^#/, '')).trim();
+  if (!rawHash) return { kit: null, mode: qMode };
+  const [hKit, hMode] = rawHash.split(':');
+  return { kit: hKit || null, mode: hMode || qMode };
+}
+
+function initSiteLink() {
+  const link = $('#site-home');
+  if (link && location.protocol !== 'file:') link.classList.remove('hidden');
+}
+
+async function loadKitGraph(kitId, mode = null, syncUrl = true) {
   const kitMeta = state.kits.find((k) => k.kit === kitId) || state.kits[0];
   if (!kitMeta) return;
   const chosenMode = mode || kitMeta.mode || (kitMeta.modes && kitMeta.modes[0]) || 'hle';
   state.consoleId = kitMeta.kit;
   state.mode = chosenMode;
   $('#console-select').value = kitMeta.kit;
+  if (syncUrl && location.protocol !== 'file:' && typeof history.replaceState === 'function') {
+    const targetHash = `#${encodeURIComponent(kitMeta.kit)}`;
+    if (location.hash !== targetHash) history.replaceState(null, '', `${location.pathname}${location.search}${targetHash}`);
+  }
 
   const key = `${kitMeta.kit}:${chosenMode}`;
   let graph = state.kitCache.get(key);
@@ -1071,6 +1091,7 @@ function initInteractions() {
 
 async function main() {
   initTheme();
+  initSiteLink();
   initInteractions();
   $$('.nav-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
   $('#console-select').addEventListener('change', (e) => loadKitGraph(e.target.value));
@@ -1106,8 +1127,15 @@ async function main() {
     else if (e.key.toLowerCase() === 'f' && state.activeTab === 'graph' && document.activeElement.tagName !== 'INPUT') fitGraph();
   });
 
+  window.addEventListener('hashchange', () => {
+    const req = requestedKitFromUrl();
+    if (req.kit && req.kit !== state.consoleId) loadKitGraph(req.kit, req.mode, false);
+  });
+
   await loadDataset();
-  await loadKitGraph(state.kits[0]?.kit || 'example-a');
+  const req = requestedKitFromUrl();
+  const initialKit = req.kit && state.kits.some((k) => k.kit === req.kit) ? req.kit : state.kits[0]?.kit || 'example-a';
+  await loadKitGraph(initialKit, req.mode, Boolean(req.kit));
 }
 
 main().catch((err) => { console.error(err); });
