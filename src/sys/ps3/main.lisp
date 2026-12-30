@@ -108,8 +108,9 @@
 ;; vblank has the FIFO past it (rsx-flip-wait), where the FIFO stood at it in the states before. Version 2: the RSX holds
 ;; how often a flip waited for the display (rsx-display-waits), a byte that was padding: 0 there is a dark display.
 ;; Version 3: the guest's memory has no disc key and no licence in it, which the stage had. Version 4: the RSX holds the
-;; words that its front end has read (rsx-ahead). Version 5: the RSX holds the tile regions (rsx-tiles)
-(defconstant ps3-state-version 5)
+;; words that its front end has read (rsx-ahead). Version 5: the RSX holds the tile regions (rsx-tiles).
+;; Version 6: isa.spu:spu moves rec-spill ahead of ls, changing the byte layout of *spu*
+(defconstant ps3-state-version 6)
 
 ;;; ---- --watch ADDR[,LEN] (src/sys/ps3/lv2/watch.lisp) -------------------------------------------
 

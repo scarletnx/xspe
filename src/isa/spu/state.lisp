@@ -23,6 +23,11 @@
 (defstruct (spu (:conc-name spu-))
   (gpr (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
    :type (simple-array (unsigned-byte 128) (128)))
+  ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
+  ;; registers, dead at the instruction's end; the interpreter never reads it. Placed ahead of the
+  ;; 256 KiB local store so every spill slot stays within AArch64's [context, #imm12] 1-instruction reach
+  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (128)))
   (ls (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (262144)))
   (pc 0 :type (unsigned-byte 32))       ; LS address of the instruction being executed
@@ -102,11 +107,7 @@
   (written-pages 0 :type (unsigned-byte 64))
   (wanted-pages 0 :type (unsigned-byte 64))
   ;; 1 when a chained MFC command wrote a code page or ran with spu-ie = 1 (rec/spu.lisp)
-  (chain-leave 0 :type (unsigned-byte 8))
-  ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
-  ;; registers, dead at the instruction's end; the interpreter never reads it
-  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
-   :type (simple-array (unsigned-byte 128) (128))))
+  (chain-leave 0 :type (unsigned-byte 8)))
 
 ;;; ---- registers and accessors used by semantics bodies (CPU is the spu) ---------
 
