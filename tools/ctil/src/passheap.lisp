@@ -67,13 +67,16 @@
 (defhost body-decls ((body u32)) u32)
 (defhost const-int ((form u32)) u32)
 (defhost const-kw-p ((form u32)) u32)
-(defhost form-pure-p ((form u32) (fenv u32)) u32)
+(defhost pure-memo ((op u32)) u32)
+(defhost pure-memo-put ((op u32) (state u32)) nil)
+(defhost effect-prim-p ((fn u32)) u32)
 (defhost byte-array-size ((form u32) (static u32)) u64)
 (defhost struct-parent ((name u32)) u32)
 (defhost struct-slots ((name u32)) u32)
 (defhost defhost-entry ((sym u32)) u32)
 (defhost defhost-named ((like u32) (name u32)) u32)
 (defhost core-value ((name u32)) u32)
+(defhost core-symbol ((name u32)) u32)
 (defhost setf-name ((name u32)) u32)
 
 ;;; ---- names --------------------------------------------------------------------------------------
@@ -85,13 +88,15 @@
     '("<" ">" "<=" ">=" "=" "/=" "+" "-" "*" "AND" "ASH" "AREF" "BLOCK" "BYTE" "DOTIMES" "EQ" "EQL" "EVENP" "EVAL"
       "APPLY" "SET" "EVAL-WHEN" "FLET" "FUNCALL" "GO" "HOST-MEM-READ8" "HOST-MEM-READ64" "HOST-MEM-WRITE8" "IF"
       "INTEGER-LENGTH" "LABELS" "LDB" "LET" "LET*" "LOCALLY" "LOGAND" "LOGBITP" "LOGCOUNT" "LOGIOR" "LOGNOT" "LOGTEST"
-      "LOGXOR" "MACROLET" "MINUSP" "MULTIPLE-VALUE-BIND" "MULTIPLE-VALUE-PROG1" "NOT" "NULL" "ODDP" "PLUSP" "PROGN"
-      "QUOTE" "FUNCTION" "DECLARE" "RETURN" "RETURN-FROM" "SETF" "SETQ" "T" "TAGBODY" "THE" "UNLESS" "VALUES" "WHEN"
+      "LAMBDA" "LOGXOR" "MACROLET" "MINUSP" "MULTIPLE-VALUE-BIND" "MULTIPLE-VALUE-PROG1" "MULTIPLE-VALUE-CALL"
+      "NOT" "NULL" "ODDP" "PLUSP" "PROGN"
+      "QUOTE" "FUNCTION" "DECLARE" "RETURN" "RETURN-FROM" "SETF" "SETQ" "T" "TAGBODY" "THE" "TYPE"
+      "UNLESS" "UNSIGNED-BYTE" "VALUES" "VMAP" "WHEN"
       "WRAP" "ZEROP" "%STRUCT-REF" "%STRUCT-SET" "(SETF AREF)" "(SETF SVREF)" "(SETF ELT)" "*CTIL-STORELESS-HOSTS*"
       "HOST-MEM-READ" "HOST-MEM-WRITE" "HOST-WMEM-READ" "HOST-WMEM-WRITE"
       "%BE-GATHER" "%BE-SCATTER" "%BE-WORD64" "%MEM-GET" "%MEM-PUT"
       ;; the names of gensyms
-      "A" "B" "DONE" "E" "J" "K" "N" "O" "REM" "W")
+      "A" "B" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "SHARED" "W")
     "every string that NM and CLS take")
   (defun pass-name-index (s)
     (or (position s *pass-names* :test #'string=) (error "~S is not in *PASS-NAMES*" s))))
@@ -220,3 +225,20 @@
     (when (and (h-consp f) (not (op-is f a)) (not (op-is f b)))
       (setq f (mexpand f (cur-fenv)))))
   f)
+
+(defun binding-name (x) (declare (type u32 x)) (if (h-consp x) (hp-car x) x))
+
+(defun bind-lambda-list (ll bound)
+  "BOUND with the variables of the lambda list LL"
+  (declare (type u32 ll bound))
+  (loop while (h-consp ll)
+        do (let ((x (binding-name (hp-car ll))))
+             (declare (type u32 x))
+             (when (h-symbolp x) (setq bound (hp-cons x bound)))
+             (setq ll (hp-cdr ll))))
+  (if (and (h-symbolp ll) (/= ll +nil+)) (hp-cons ll bound) bound))
+
+(defun small-index (x)
+  "the integer X; #xFFFFFFFF when it is none"
+  (declare (type u32 x))
+  (if (and (h-intp x) (/= (hp-u64-p x) 0) (< (hp-u64 x) #x7FFFFFFF)) (the u32 (hp-u64 x)) #xFFFFFFFF))

@@ -61,6 +61,7 @@ uint32_t pasc_host_prim_name(uint32_t h)
 	const char *s = PRIM_NAME(h);
 	return np_intern(s, strlen(s)).pos;
 }
+uint32_t pasc_host_core_symbol(uint32_t n) { return sym_in("CORE", np_str(name_view(n))); }
 uint32_t pasc_host_core_value(uint32_t n) { return core_value(np_str(name_view(n))); }
 
 /* ---- the lowering ---- */
@@ -95,7 +96,44 @@ uint32_t pasc_host_const_kw_p(uint32_t form)
 	iv v;
 	return const_kw(cur, form, &v) != 0;
 }
-uint32_t pasc_host_form_pure_p(uint32_t form, uint32_t fenv) { return vf_pure(form, fenv, NIL, 0) != 0; }
+
+/* what passpure.lisp found of each function: function symbol -> its state there, 0 for one not seen */
+static L pure_memo = ABSENT;
+uint32_t pasc_host_pure_memo(uint32_t op)
+{
+	int found = 0;
+	L v = pure_memo == ABSENT ? NIL : hash_get(pure_memo, op, &found);
+	return found ? (uint32_t)iv_lo(INT_IV(v)) : 0;
+}
+void pasc_host_pure_memo_put(uint32_t op, uint32_t state)
+{
+	if (pure_memo == ABSENT) {
+		pure_memo = mk_hash(0);
+		gc_root(&pure_memo);
+	}
+	hash_put(pure_memo, op, mk_int64(state));
+}
+
+/* the builtins that change or make something, or reach outside: a call of one has an effect (a fresh
+   object's identity is one: two maps that shared it would share it) */
+int vf_effect_prim(const char *n)
+{
+	static const char *const bad[] = {
+	    "RPLACA", "RPLACD", "NCONC", "NREVERSE", "SET", "INTERN", "MAKE-SYMBOL", "GENSYM", "%SORT", "GETHASH",
+	    "REMHASH", "CLRHASH", "VECTOR", "MAKE-STRING-OUTPUT-STREAM", "GET-OUTPUT-STREAM-STRING", "WRITE-STRING",
+	    "WRITE-CHAR", "WRITE-BYTE", "PRINT", "PRIN1", "PRINC", "TERPRI", "FRESH-LINE", "FORMAT", "ERROR",
+	    "FINISH-OUTPUT", "FORCE-OUTPUT",
+	    "GET-INTERNAL-REAL-TIME", "FUNCALL", "APPLY", "EVAL", "CONS", "LIST", "LIST*", "APPEND", "COPY-LIST",
+	    "MAKE-LIST", "RANDOM", "THROW", "SIGNAL", NULL};
+	if (!strncmp(n, "%SET", 4) || !strncmp(n, "%MAKE", 5) || !strncmp(n, "%PUT", 4) || !strncmp(n, "%WRITE", 6) ||
+	    strstr(n, "STRUCT-SET") || strstr(n, "HASH-PAIRS") || !strncmp(n, "%LIST-TO", 8))
+		return 1;
+	static nview bad_nv[sizeof bad / sizeof *bad];
+	nview v;
+	return np_find(n, strlen(n), &v) && nv_member(v, bad, bad_nv);
+}
+uint32_t pasc_host_effect_prim_p(uint32_t fn) { return vf_effect_prim(PRIM_NAME(fn)) != 0; }
+
 /* the elements of the array FORM when they are bytes, else 0; STATIC_ONLY: 0 too where their number is no constant.
  * Its code is made for its type alone: the form that comes makes it again */
 uint64_t pasc_host_byte_array_size(uint32_t form, uint32_t static_only)
@@ -129,20 +167,31 @@ uint32_t pasc_host_setf_name(uint32_t name) { return fn_name_sym(name); }
 
 /* ---- the entries ---- */
 
-/* entry NAME of passcore on FORM of the function C: a form, or ABSENT also where this ctil has no engine */
-static L pass_run(fctx *c, const char *name, L form)
+/* entry NAME of passcore on the words A, for the function C; NONE where this ctil has no engine */
+static uint32_t pass_run(fctx *c, const char *name, const uint64_t *a, uint32_t none)
 {
 	const struct ctil_engine_entry *e = engine_entry("PASSCORE", name);
-	uint64_t a[CTIL_ENGINE_ARGS] = {0};
 	fctx *save = cur;
-	L r;
+	uint32_t r;
 	if (!e)
-		return ABSENT;
+		return none;
 	cur = c;
-	a[0] = form;
-	r = (L)e->call(a);
+	r = (uint32_t)e->call(a);
 	cur = save;
 	return r;
 }
 
-L pass_loop(fctx *c, L form) { return pass_run(c, "PAS-LOOP", form); }
+static L pass_rewrite(fctx *c, const char *name, L form)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {form};
+	return pass_run(c, name, a, ABSENT);
+}
+L pass_loop(fctx *c, L form) { return pass_rewrite(c, "PAS-LOOP", form); }
+L pass_let(fctx *c, L form) { return pass_rewrite(c, "PAS-LET", form); }
+
+/* evaluating FORM changes nothing and reaches nothing outside (passpure.lisp); BOUND: the variables bound around it */
+int vf_pure(L form, L fenv, L bound, int depth)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {form, fenv, bound, (uint64_t)depth};
+	return pass_run(cur, "PAS-PURE", a, 0) != 0;
+}

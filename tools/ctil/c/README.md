@@ -31,16 +31,18 @@ links these files. `passes.c` gives each form to the pass that takes it. `passes
 | `recog.c` | Independent loops recognised from the code |
 | `seqviews.c` | Sequence views as fused loops |
 | `text.c` | The console's text |
-| `vmap.c` | Lane maps that share their operands |
 
 These passes are Lisp, in the engine `passcore` (`../src/passcore.lisp`):
 
 | File | Pass |
 |---|---|
 | `passheap.lisp` | What the passes share: btil's objects through `DEFHOST`, names, lists |
+| `passpure.lisp` | Which forms have no effect, through the functions they call |
 | `passloop.lisp` | Byte gathers, scatters and copies, fission, widening, unswitching |
+| `passvmap.lisp` | Lane maps that share their operands |
 
-A ctil without engines has none of them: its loops are lowered as they are written.
+A ctil without engines has none of them: its loops and lane maps are lowered as they are written, and no
+form counts as free of effects there.
 
 A pass that Lisp takes over must be in an engine that btil lowers: `ctil2` lowers the engines of the next stage
 with it, so that stage 3 is the fixed point.

@@ -2,8 +2,8 @@
 ;; A vector operation's value and its flags are written as two lane maps over the same operands, each
 ;; testing one result of each lane (a vector guest's FMAC: the single and its flags of one exact
 ;; double). VMAP's expansion computes that result in each map; ctil lowers consecutive maps of one LET*
-;; lane by lane, the subform their bodies share bound once in each lane (tools/ctil/c/vmap.c,
-;; VMAP-FUSE-REWRITE). The values as the maps' (lower_vmapfuse); in the C the shared result's binding
+;; lane by lane, the subform their bodies share bound once in each lane (tools/ctil/src/passvmap.lisp,
+;; VMAP-REWRITE). The values as the maps' (lower_vmapfuse); in the C the shared result's binding
 ;; (lower_vmapfuse_c). tests/CMakeLists.txt.
 (in-package :core)
 

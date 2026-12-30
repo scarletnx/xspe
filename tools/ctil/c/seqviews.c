@@ -679,13 +679,13 @@ static L seq_apply_fn(L fn_form, L args, L site)
 						       NV_EQ(SYM_NV(CAR(inner)), NV(BLOCK)) && CONSP(CDR(inner)) &&
 						       CONSP(CDR(CDR(inner))) && CDR(CDR(CDR(inner))) == NIL) {
 							L next = car(CDR(CDR(inner)));
-							if (vf_occurs(next, cl_sym("RETURN-FROM"))) {
+							if (tree_has(next, cl_sym("RETURN-FROM"))) {
 								ok = 0;
 								break;
 							}
 							inner = next;
 						}
-						if (ok && !vf_occurs(inner, fn) &&
+						if (ok && !tree_has(inner, fn) &&
 						    vf_pure(inner, NIL, vf_bind_ll(params, NIL), 0) &&
 						    indep_leaf(inner, NIL, 0)) {
 							for (p = params, a = args; CONSP(p); p = CDR(p), a = CDR(a))
@@ -730,15 +730,15 @@ static int seq_fn_pure(L fn_form, L fenv)
 	}
 	if (CONSP(fn) && SYMBOLP(CAR(fn)) && sym_is(CAR(fn), NV(LAMBDA))) {
 		L params = car(CDR(fn)), body = parse_body(CDR(CDR(fn)), NULL, NULL);
-		return vf_pure_list(body, fenv, vf_bind_ll(params, NIL), 0);
+		return vf_pure(cons(cl_sym("PROGN"), body), fenv, vf_bind_ll(params, NIL), 0);
 	}
 	return 0;
 }
 
 static int seq_ast_reads_array(L x)
 {
-	return vf_occurs(x, cl_sym("AREF")) || vf_occurs(x, cl_sym("SVREF")) || vf_occurs(x, cl_sym("ELT")) ||
-	       vf_occurs(x, cl_sym("ROW-MAJOR-AREF"));
+	return tree_has(x, cl_sym("AREF")) || tree_has(x, cl_sym("SVREF")) || tree_has(x, cl_sym("ELT")) ||
+	       tree_has(x, cl_sym("ROW-MAJOR-AREF"));
 }
 
 static int seq_fn_reads_array(L fn_form)
@@ -823,7 +823,7 @@ static L seq_unfold_helper(fctx *c, L form, L fenv, L *pre_binds, int emit_binds
 		while (CONSP(e) && SYMBOLP(CAR(e)) && NV_EQ(SYM_NV(CAR(e)), NV(BLOCK)) && CONSP(CDR(e)) &&
 		       CONSP(CDR(CDR(e))) && CDR(CDR(CDR(e))) == NIL) {
 			L inner = car(CDR(CDR(e)));
-			if (vf_occurs(inner, cl_sym("RETURN-FROM")))
+			if (tree_has(inner, cl_sym("RETURN-FROM")))
 				return ABSENT;
 			e = inner;
 		}
@@ -1081,7 +1081,7 @@ static int seq_check_var_uses_d(fctx *c, L x, L sym, L fvs, int in_seq_pos, int 
 	}
 	if (!CONSP(x))
 		return 0;
-	if (!vf_occurs(x, sym)) {
+	if (!tree_has(x, sym)) {
 		if (!seq_expr_pure(c, x))
 			*saw_impure = 1;
 		return 0;
@@ -1538,10 +1538,10 @@ static L seq_rewrite_map(fctx *c, L form, int is_into)
 		emit_lanes = 0;
 	if (is_into && SYMBOLP(dst_expr)) {
 		L ufn = seq_unwrap_fn(fn);
-		if (vf_occurs(fn, dst_expr))
+		if (tree_has(fn, dst_expr))
 			emit_lanes = 0;
 		else if (SYMBOLP(ufn) && (SYM_FLAGS(ufn) & SF_FBOUND) && KIND(SYM_FN(ufn)) == K_FN &&
-			 vf_occurs(FN_BODY(SYM_FN(ufn)), dst_expr))
+			 tree_has(FN_BODY(SYM_FN(ufn)), dst_expr))
 			emit_lanes = 0;
 	}
 	for (i = 0; i < nseq; i++) {
@@ -1555,8 +1555,8 @@ static L seq_rewrite_map(fctx *c, L form, int is_into)
 					emit_lanes = 0;
 			if (SYMBOLP(dst_expr)) {
 				for (k = 0; k < vs[i].nstages; k++)
-					if (vf_occurs(vs[i].stages[k].fn, dst_expr) ||
-					    (vs[i].stages[k].key != ABSENT && vf_occurs(vs[i].stages[k].key, dst_expr)))
+					if (tree_has(vs[i].stages[k].fn, dst_expr) ||
+					    (vs[i].stages[k].key != ABSENT && tree_has(vs[i].stages[k].key, dst_expr)))
 						emit_lanes = 0;
 			}
 			if (seq_same_place(dst_expr, vs[i].base_expr)) {
@@ -1620,7 +1620,7 @@ static L seq_rewrite_map(fctx *c, L form, int is_into)
 			args = cons(elem_syms[i], args);
 		}
 		body = seq_apply_fn(fn, nreverse(args), form);
-		if (is_into && SYMBOLP(dst_expr) && vf_occurs(body, dst_expr))
+		if (is_into && SYMBOLP(dst_expr) && tree_has(body, dst_expr))
 			emit_lanes = 0;
 		if (is_into)
 			body = list3(cl_sym("SETF"), list3(cl_sym("AREF"), dst_sym, ivar), body);

@@ -182,7 +182,7 @@
   "the place of F, a byte array's element at I; else NIL"
   (declare (type u32 f i))
   (setq f (expand-to f (nm "AREF") (nm "AREF")))
-  (if (and (op2-is f (nm "AREF")) (not (tree-has (arg1 f) i)) (/= (form-pure-p (arg1 f) (cur-fenv)) 0))
+  (if (and (op2-is f (nm "AREF")) (not (tree-has (arg1 f) i)) (form-pure-p (arg1 f)))
       (let ((arr (arg1 f)) (s (arg2 f)) (mk +absent+) (want 0) (base +absent+))
         (declare (type u32 arr s mk base) (type u64 want))
         (when (op2-is s (nm "LOGAND"))
@@ -285,11 +285,6 @@
 ;;; place. The tests before them keep place1 from wrapping onto itself and a plain place from trapping out of order.
 
 (defconstant +most-places+ 4)
-
-(defun small-index (x)
-  "the integer X, an index of a slot; #xFFFFFFFF when it is none"
-  (declare (type u32 x))
-  (if (and (h-intp x) (/= (hp-u64-p x) 0) (< (hp-u64 x) #x7FFFFFFF)) (the u32 (hp-u64 x)) #xFFFFFFFF))
 
 (defun slot-root (name k)
   "the structure that NAME includes and that first has slot K"
@@ -646,8 +641,6 @@
       (= n (nm "EVENP")) (= n (nm "ODDP")) (= n (nm "LOGAND")) (= n (nm "LOGIOR")) (= n (nm "LOGXOR"))
       (= n (nm "LOGNOT")) (= n (nm "LOGTEST")) (= n (nm "LOGCOUNT")) (= n (nm "INTEGER-LENGTH"))))
 
-(defun binding-name (x) (declare (type u32 x)) (if (h-consp x) (hp-car x) x))
-
 ;; the condition's walk: SHADOWED are the variables that the loop's body binds around it, LOCALS its own, RD what it
 ;; reads
 (defun cond-all-ok (l fenv shadowed locals rd depth)
@@ -735,16 +728,6 @@
     (or (hp-memq op (core-value (nm "*CTIL-STORELESS-HOSTS*")))
         (name-starts-p n (nm "HOST-MEM-READ")) (name-starts-p n (nm "HOST-MEM-WRITE")) (name-starts-p n (nm "HOST-WMEM-READ"))
         (name-starts-p n (nm "HOST-WMEM-WRITE")))))
-
-(defun bind-lambda-list (ll bound)
-  "BOUND with the variables of the lambda list LL"
-  (declare (type u32 ll bound))
-  (loop while (h-consp ll)
-        do (let ((x (binding-name (hp-car ll))))
-             (declare (type u32 x))
-             (when (h-symbolp x) (setq bound (hp-cons x bound)))
-             (setq ll (hp-cdr ll))))
-  (if (and (h-symbolp ll) (/= ll +nil+)) (hp-cons ll bound) bound))
 
 ;; the body's walk: it sets nothing of RD. BOUND are the variables it binds, VISITED the functions walked already
 (defun body-all-safe (l fenv bound rd visited depth)

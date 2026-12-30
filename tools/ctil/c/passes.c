@@ -42,6 +42,36 @@ void lowered_as(L form, L r)
 		memo_put(form, MEMO_LOWERED_AS, r);
 }
 
+/* the conses of X */
+int vf_size(L x)
+{
+	int n = 0;
+	for (; CONSP(x); x = CDR(x))
+		n += 1 + vf_size(CAR(x));
+	return n;
+}
+
+int vf_memq(L x, L l)
+{
+	for (; CONSP(l); l = CDR(l))
+		if (CAR(l) == x)
+			return 1;
+	return 0;
+}
+
+/* the variables of lambda list LL onto BOUND */
+L vf_bind_ll(L ll, L bound)
+{
+	for (; CONSP(ll); ll = CDR(ll))
+		if (SYMBOLP(CAR(ll)))
+			bound = cons(CAR(ll), bound);
+		else if (CONSP(CAR(ll)) && SYMBOLP(CAR(CAR(ll))))
+			bound = cons(CAR(CAR(ll)), bound);
+	if (SYMBOLP(ll) && ll != NIL)
+		bound = cons(ll, bound);
+	return bound;
+}
+
 /* S is in the tree X */
 int tree_has(L x, L s)
 {
@@ -129,7 +159,7 @@ static cv pass_special(fctx *c, L form, int want, int *handled)
 		}
 	}
 	if (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) {
-		L f = NV_EQ(nv, NV(LET_star)) ? vmap_fuse_rewrite(c, form) : ABSENT;
+		L f = NV_EQ(nv, NV(LET_star)) ? pass_let(c, form) : ABSENT; /* tools/ctil/src/passvmap.lisp */
 		if (f == ABSENT)
 			f = seq_let_fuse_rewrite(c, form);
 		if (f != ABSENT) {
