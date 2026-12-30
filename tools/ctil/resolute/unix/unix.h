@@ -423,6 +423,7 @@ int32_t CTIL_N(host_arg_setting)(const char *name, uint32_t i);
 int32_t CTIL_N(host_arg_file_read)(uint32_t i, uint8_t *buf, uint32_t max);
 void CTIL_N(host_write_char)(uint32_t c);
 void CTIL_N(host_console_error)(uint8_t on);
+uint8_t CTIL_N(host_console_file)(const char *name, uint8_t on);
 uint8_t CTIL_N(host_setting_given)(const char *name);
 int32_t CTIL_N(host_setting_fresh_dir)(const char *name);
 int32_t CTIL_N(host_fs_root_hold)(uint32_t alone);

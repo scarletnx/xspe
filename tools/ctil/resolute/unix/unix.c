@@ -174,14 +174,16 @@ void CTIL_N(trap)(const char *what, const char *where)
 
 /* where the console text goes: stdout, or stderr while it is an error's (host_console_error) */
 static int console_error;
-#define CONSOLE (console_error ? stderr : stdout)
+/* or the file a setting names (host_console_file) */
+static FILE *console_file;
+#define CONSOLE (console_error ? stderr : console_file ? console_file : stdout)
 /* 1 while the text on stdout has not ended its line (a guest's console text that ends mid-line): host_fresh_line
    starts the next answer on a line of its own */
 static int console_mid;
 
 static void console_ends(int c)
 {
-	if (!console_error)
+	if (!console_error && !console_file)
 		console_mid = c != '\n';
 }
 
@@ -7233,6 +7235,22 @@ void CTIL_N(host_console_error)(uint8_t on)
 {
 	fflush(console_error ? stderr : stdout);
 	console_error = on != 0;
+}
+
+/* the console text that follows goes to the file the setting NAME gives (ON 1), or to the run's again (ON 0) -> 1 when
+ * it goes to the file. The first time empties the file, the next ones add to it */
+uint8_t CTIL_N(host_console_file)(const char *name, uint8_t on)
+{
+	static int made;
+	char kname[SETTING_NAME_MAX];
+	const char *path;
+	name = ctil_kit_name(name, kname, sizeof kname);
+	path = on ? CTIL_N(setting)(name) : NULL;
+	if (console_file)
+		fclose(console_file);
+	console_file = path && *path ? setting_file(name, path, made ? "a" : "w", "it is not written") : NULL;
+	made |= console_file != NULL;
+	return console_file != NULL;
 }
 
 /* the fresh directory host_setting_fresh_dir made, removed with what is in it at exit */

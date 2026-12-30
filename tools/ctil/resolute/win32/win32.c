@@ -155,12 +155,14 @@ static void guest_put_host_bytes(uint32_t ea, const char *s, uint32_t n)
 /* ---- console (src/core/console.lisp) ---- */
 
 static int console_error;
-#define CONSOLE (console_error ? stderr : stdout)
+/* or the file a setting names (host_console_file) */
+static FILE *console_file;
+#define CONSOLE (console_error ? stderr : console_file ? console_file : stdout)
 static int console_mid;
 
 static void console_ends(int c)
 {
-	if (!console_error)
+	if (!console_error && !console_file)
 		console_mid = c != '\n';
 }
 
@@ -8537,6 +8539,22 @@ int32_t CTIL_N(host_arg_setting)(const char *name, uint32_t i)
 	if ((int64_t)i + 1 >= CTIL_N(argc))
 		return -1;
 	return setting_keep(ctil_kit_name(name, kname, sizeof kname), CTIL_N(argv)[i], CTIL_N(argv)[i + 1]);
+}
+
+/* the console text that follows goes to the file the setting NAME gives (ON 1), or to the run's again (ON 0) -> 1 when
+ * it goes to the file. The first time empties the file, the next ones add to it */
+uint8_t CTIL_N(host_console_file)(const char *name, uint8_t on)
+{
+	static int made;
+	char kname[SETTING_NAME_MAX];
+	const char *path;
+	name = ctil_kit_name(name, kname, sizeof kname);
+	path = on ? CTIL_N(setting)(name) : NULL;
+	if (console_file)
+		fclose(console_file);
+	console_file = path && *path ? setting_file(name, path, made ? "a" : "w", "it is not written") : NULL;
+	made |= console_file != NULL;
+	return console_file != NULL;
 }
 
 static char fresh_dir[1024];
