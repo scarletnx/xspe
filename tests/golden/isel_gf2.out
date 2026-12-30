@@ -31,7 +31,7 @@ parity of each byte [756]: vgf2p8affineqb.xmm.xmm.xmm/m128.imm8 (:reg a) #xFF000
 byte shift left 3 [756]: vgf2p8affineqb.xmm.xmm.xmm/m128.imm8 (:reg a) #x1020408100000000102040810 #x0, proved
 byte arithmetic shift right 2 [756]: vgf2p8affineqb.xmm.xmm.xmm/m128.imm8 (:reg a) #x4081020408080800408102040808080 #x0, proved
 rbit of the low 8 bytes [756]: vgf2p8affineqb.xmm.xmm.xmm/m128.imm8 (:reg a) #x8040201008040201 #x0, proved
-x * x of each byte [3272]: por.xmm.xmm/m128 (vpshufb.xmm.xmm.xmm/m128~2 (vpandd.xmm.xmm.xmm/m128 (vsplat 16 255) (vpmullw.xmm.xmm.xmm/m128~2 (vpmovzxbw.xmm.xmm/m64~2 (:reg a)) (vpmovzxbw.xmm.xmm/m64~2 (:reg a)))) #x80808080808080800E0C0A0806040200) (vpshufb.xmm.xmm.xmm/m128~2 (vpandd.xmm.xmm.xmm/m128 (vsplat 16 255) (vpmullw.xmm.xmm.xmm/m128~2 (vpshufb.xmm.xmm.xmm/m128~2 (:reg a) #x800F800E800D800C800B800A80098008) (vpshufb.xmm.xmm.xmm/m128~2 (:reg a) #x800F800E800D800C800B800A80098008))) #xE0C0A08060402008080808080808080), proved
+x * x of each byte [2768]: vpmovwb.xmm/m128.ymm (vpand.ymm.ymm.ymm/m256 (dpb (vsplat 16 255) (byte 128 128) (vsplat 16 255)) (vpmullw.ymm.ymm.ymm/m256 (vpmovzxbw.ymm.xmm/m128 (:reg a)) (vpmovzxbw.ymm.xmm/m128 (:reg a)))), proved
 rbit of each word (a byte permute and GF2P8AFFINEQB): no plan
 rbit without GFNI [2265]: vpaddb.xmm.xmm.xmm/m128~2 (vpshufb.xmm.xmm.xmm/m128 #xF070B030D0509010E060A020C040800 (vpandd.xmm.xmm.xmm/m128 (vsplat 16 3855) (vpsrlw.xmm.xmm/m128.imm8 (:reg a) #x4))) (vpshufb.xmm.xmm.xmm/m128 #xF070B030D0509010E060A020C0408000 (vpandd.xmm.xmm.xmm/m128 (vsplat 16 3855) (:reg a))), proved
 rbit-advsimd, GF2-COVER off: 0 refused
