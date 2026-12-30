@@ -2,3 +2,5 @@ ok indirect-changes-pixels
 ok parallel-indirect-matches-isa-gx
 ok sw-draws-count
 ok sw-syncs-count
+ok xfb-kept-counted-once
+ok xfb-written-back-free
