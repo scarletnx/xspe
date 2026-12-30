@@ -21,12 +21,14 @@ endif()
 if(NOT out_taken STREQUAL out_made)
     message(FATAL_ERROR "rec_keptemit, taken: ${out_taken}  and made: ${out_made}")
 endif()
-# an entry for each of the two expansions, a file each (search-cache-files) named by its hash alone; the solver's answers
-# are there too, under other names. The second run took all of them and wrote none
+# an entry for each expansion, a file each (search-cache-files) named by its hash alone; the solver's answers are there
+# too, under other names. Three: the definition's, then kept-tests' two, whose names are made after the definition's
+# functions and kept-tests were read, and a name that was looked up is in a key. The second run took all of them and
+# wrote none
 string(REPEAT "[0-9a-f]" 64 hash)
 set(expansions ${kept_made})
 list(FILTER expansions INCLUDE REGEX "/${hash}\\.lisp$")
 list(LENGTH expansions n)
-if(NOT n EQUAL 2 OR NOT kept_taken STREQUAL kept_made)
+if(NOT n EQUAL 3 OR NOT kept_taken STREQUAL kept_made)
     message(FATAL_ERROR "rec_keptemit: the cache after the first run: ${kept_made}; after the second: ${kept_taken}")
 endif()
