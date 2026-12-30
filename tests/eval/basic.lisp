@@ -14,6 +14,50 @@
 (format t "loop downto ~A~%" (loop for i from 5 downto 1 collect i))
 (format t "loop by ~A~%" (loop for i from 0 to 20 by 5 collect i))
 (format t "loop with ~A~%" (loop with acc = 10 for i below 3 do (incf acc i) finally (return acc)))
+;; for v = A then B: A is the first-round value and B the value from round two, each at this clause's
+;; place after earlier FOR clauses set their values and end tests (issue 4585). Silent asserts leave
+;; basic.out unchanged; eval_basic_ecl runs the same forms in ECL.
+(assert (equal (loop for x in '(1 2 3)
+                     for y = (list x) then (cons x y)
+                     collect y)
+               '((1) (2 1) (3 2 1))))
+(assert (equal (loop for x on '(1 2 3)
+                     for y = (list (car x)) then (cons (car x) y)
+                     collect y)
+               '((1) (2 1) (3 2 1))))
+(assert (equal (loop for x across (vector 1 2 3)
+                     for y = (list x) then (cons x y)
+                     collect y)
+               '((1) (2 1) (3 2 1))))
+(assert (equal (loop for i from 1 to 3
+                     for y = (list i) then (cons i y)
+                     collect y)
+               '((1) (2 1) (3 2 1))))
+;; the earlier FROM limit ends before the extra B of a fourth round
+(assert (equal (loop for i from 1 to 3
+                     for y = (list i) then (cons i y)
+                     finally (return y))
+               '(3 2 1)))
+;; two =/then clauses in a row: the second reads the first's same-round value, first round and later
+(assert (equal (loop for x in '(1 2 3)
+                     for y = (list x) then (cons x y)
+                     for z = (list (car y)) then (cons (car y) z)
+                     collect z)
+               '((1) (2 1) (3 2 1))))
+;; an earlier IN clause that ends stops before A (empty list) and before the next B (after the last
+;; element): count the evaluations of A and B
+(let ((a 0) (b 0))
+  (loop for x in nil
+        for y = (progn (incf a) x) then (progn (incf b) y)
+        collect y)
+  (assert (= a 0))
+  (assert (= b 0)))
+(let ((a 0) (b 0))
+  (loop for x in '(1 2)
+        for y = (progn (incf a) x) then (progn (incf b) (cons x y))
+        collect y)
+  (assert (= a 1))
+  (assert (= b 1)))
 (format t "dotimes ~A~%" (let ((s 0)) (dotimes (i 10 s) (incf s i))))
 (format t "dolist ~A~%" (let ((r nil)) (dolist (x '(a b c) (nreverse r)) (push x r))))
 (format t "do ~A~%" (do ((i 0 (1+ i)) (acc nil (cons i acc))) ((= i 4) acc)))

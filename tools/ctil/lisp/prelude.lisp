@@ -623,9 +623,17 @@
                       (let ((first (next)))
                         (if (kw "THEN")
                             (progn (next)
-                                   (let ((then (next)))
-                                     (%loop-bind-var var first #'bind)
-                                     (setq steps (append steps (list (%loop-setq-var var then))))))
+                                   (let ((then (next)) (once (gensym "ONCE")))
+                                     ;; A runs at this place in round one, B from round two, after the
+                                     ;; earlier clauses' end tests and value sets (issue 4585)
+                                     (%loop-bind-var var nil #'bind)
+                                     (bind once t)
+                                     (setq pre
+                                           (append pre
+                                                   (list `(if ,once
+                                                              (progn ,(%loop-setq-var var first)
+                                                                     (setq ,once nil))
+                                                              (progn ,(%loop-setq-var var then))))))))
                             (progn (%loop-bind-var var nil #'bind)
                                    (setq pre (append pre (list (%loop-setq-var var first))))))))
                      ((%loop-kw-in how '("BEING"))
