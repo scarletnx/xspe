@@ -29,6 +29,9 @@
 ;;;;                               :ptr-tag KEYWORD        pointer register place tag when :ptr is declared (default :p)
 ;;;;                               :float-tag KEYWORD      float register place tag (default :f)
 ;;;;                               :double-tag KEYWORD     paired double register place tag (nil: use :float-tag)
+;;;;                               :int-mode KEYWORD       :sequential (default) or :backfill (back-filled
+;;;;                                                       32/64-bit integer pool; odd slots stay free for
+;;;;                                                       later 32-bit args when a 64-bit arg aligns or spills)
 ;;;;                               :float-mode KEYWORD     :independent (default), :paired (back-filled single/double
 ;;;;                                                       pool), or :unsupported (refuse float arguments)
 ;;;;                               :slots KEYWORD          :independent (default) or :unified (shared positional

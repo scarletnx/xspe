@@ -34,10 +34,15 @@
                           (i4 :u32) (p4 :addr)))
       '((:r 0) (:p 0) (:r 1) (:p 1) (:r 2) (:p 2) (:r 3) (:p 3) (:stack 0) (:stack 4)))
 
-;; 64-bit integer aligns to even pair E6 (D6:D7, skipping D5) while pointer counter stays independent
+;; 64-bit integer aligns to even pair E6 (D6:D7); later 32-bit arg back-fills D5 ([TCEABI] 2.2)
 (same "layout-u64-align"
       (core:hook-layout :tricore-eabi '((i0 :u32) (p0 :addr) (q :u64) (p1 :addr) (i1 :u32)))
-      '((:r 0) (:p 0) (:rr 2) (:p 1) (:stack 0)))
+      '((:r 0) (:p 0) (:rr 2) (:p 1) (:r 1)))
+
+;; Second 64-bit integer spills to stack while leaving unused odd D5 free for a later 32-bit arg
+(same "layout-u64-spill-backfill"
+      (core:hook-layout :tricore-eabi '((i0 :u32) (q0 :u64) (q1 :u64) (i1 :u32) (i2 :u32)))
+      '((:r 0) (:rr 2) (:stack 0) (:r 1) (:stack 8)))
 
 ;; Exhausting A4-A7 spills the 5th pointer without consuming D4
 (same "layout-ptr-spill"

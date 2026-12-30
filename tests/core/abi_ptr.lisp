@@ -69,6 +69,17 @@
   (abi-ptr-check "bridge-ret" (getf br :ret)
                  '(:kind :ptr :src (:int-reg 0) :dst (:int-reg 4) :struct-result-reg 6)))
 
+;; Reverse ABI bridge (aapcs64 -> split-synth-abi) exercises d-use-ptr, pointer spill past A2-A3, and :ret :ptr
+(let ((br (plan-abi-bridge 'aapcs64 'split-synth-abi '(:int :ptr :ptr :ptr :int) :ret :ptr)))
+  (abi-ptr-check "rev-bridge-int-moves" (getf br :int-moves)
+                 '((:move 6 1) (:move 7 2) (:move 2 0) (:move 3 4)))
+  (abi-ptr-check "rev-bridge-spills" (getf br :spills)
+                 '((:spill 3 :ptr (:int-reg 3) 0 1)))
+  (abi-ptr-check "rev-bridge-stack-words" (getf br :stack-words) 1)
+  (abi-ptr-check "rev-bridge-stack-pad" (getf br :stack-pad) 4)
+  (abi-ptr-check "rev-bridge-ret" (getf br :ret)
+                 '(:kind :ptr :src (:int-reg 4) :dst (:int-reg 0) :struct-result-reg nil)))
+
 (let ((sf (solver-infer-abi-facts 'split-synth-abi))
       (sf-plain (solver-infer-abi-facts 'aapcs64)))
   (abi-ptr-check "solver-ptr-arg-regs" (getf sf :ptr-arg-regs) '("A2" "A3"))

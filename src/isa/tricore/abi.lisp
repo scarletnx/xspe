@@ -22,6 +22,7 @@
   :frame (:linkage 0 :param-save 0)
   :word-bits 32
   :u64-arg-align t
+  :hook-layout (:int-mode :backfill)
   :sp "A10" :grows :down :align 8 :red-zone 0
   :fp "A14" :fp-optional t :link "A11"
   :args (:int ("D4" "D5" "D6" "D7") :ptr ("A4" "A5" "A6" "A7"))

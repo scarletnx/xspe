@@ -1233,6 +1233,10 @@ add_test(NAME core_abi_err_class
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_abi_err_class.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/abierr_class.lisp)
 set_tests_properties(core_abi_err_class PROPERTIES WILL_FAIL FALSE
     PASS_REGULAR_EXPRESSION "DEFABI BAD-CLS-ABI: :ARGS names unknown register class :BOGUS")
+add_test(NAME core_abi_err_ret_ptr
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_abi_err_ret_ptr.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/abierr_ret_ptr.lisp)
+set_tests_properties(core_abi_err_ret_ptr PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "hook-ret-place: ABI :EMPTY-RES-PTR-ABI gives no pointer result register for :ADDR")
 # the C++ object model readers (src/core/rtti.lisp) on hand-built Itanium, Arm, PS3 and MSVC images: classes, vtables,
 # hierarchy, devirtualisation, the slots a :via :vtable hook rewrites
 xspe_eval_test(core_rtti ${XSPE_CORE} ${xspe_tests}/core/rtti.lisp)
