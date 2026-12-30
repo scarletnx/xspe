@@ -111,6 +111,7 @@ int main(void)
     F(BIT(l7[1], 19), "adx");
     F(BIT(l7[1], 24), "clwb");
     F(BIT(l7[1], 29), "sha");
+    F(BIT(l7[2], 5), "waitpkg");
     F(BIT(l7[2], 8), "gfni");
     F(BIT(l7[2], 9) && ymm, "vaes");
     F(BIT(l7[2], 10) && ymm, "vpclmulqdq");
@@ -123,10 +124,11 @@ int main(void)
     F(BIT(l71[0], 23) && ymm, "avx-ifma");
     F(BIT(l71[3], 4) && ymm, "avx-vnni-int8");
     F(BIT(l71[3], 10) && ymm, "avx-vnni-int16");
-    /* leaf 80000001H, ECX: LZCNT (ABM), SSE4a, PREFETCHW */
+    /* leaf 80000001H, ECX: LZCNT (ABM), SSE4a, PREFETCHW, MWAITX */
     F(BIT(x1[2], 5), "lzcnt");
     F(BIT(x1[2], 6), "sse4a");
     F(BIT(x1[2], 8), "prefetchw");
+    F(BIT(x1[2], 29), "mwaitx");
 #undef F
     return 0;
 }
@@ -167,6 +169,7 @@ int main(void)
     F(has_sysctl("hw.optional.arm.FEAT_MTE"), "mte");
     F(has_sysctl("hw.optional.arm.FEAT_FRINTTS"), "frintts");
     F(has_sysctl("hw.optional.arm.FEAT_DGH"), "dgh");
+    F(has_sysctl("hw.optional.arm.FEAT_WFxT"), "wfxt");
     F(has_sysctl("hw.optional.arm.FEAT_LSE2"), "lse2");
     F(has_sysctl("hw.optional.arm.FEAT_AES"), "aes");
     F(has_sysctl("hw.optional.arm.FEAT_PMULL"), "pmull");
@@ -190,6 +193,20 @@ static unsigned long fbsd_auxv(int which)
 {
     unsigned long v = 0;
     return elf_aux_info(which, &v, sizeof v) == 0 ? v : 0UL;
+}
+
+static int fbsd_a64_isar2_wfxt(unsigned long h1)
+{
+#if !defined(__xspe_cc__) && (defined(__GNUC__) || defined(__clang__))
+    if (BIT(h1, 11)) {
+        unsigned long isar2 = 0;
+        __asm__ volatile("mrs %0, S3_0_C0_C6_2" : "=r"(isar2));
+        return (isar2 & 0xfUL) >= 2UL;
+    }
+#else
+    (void)h1;
+#endif
+    return 0;
 }
 
 int main(void)
@@ -216,6 +233,7 @@ int main(void)
     F(BIT(h2, 12) || BIT(h2, 14), "bf16");
     F(BIT(h2, 17), "bti");
     F(BIT(h2, 18), "mte");
+    F(BIT(h2, 31) || fbsd_a64_isar2_wfxt(h1), "wfxt");
     F(BIT(h2, 8), "frintts");
     F(BIT(h2, 15), "dgh");
     F(BIT(h1, 3), "aes");

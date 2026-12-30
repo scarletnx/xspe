@@ -22,6 +22,9 @@
 #ifndef HWCAP_ATOMICS
 #define HWCAP_ATOMICS (1UL << 8)
 #endif
+#ifndef HWCAP_CPUID
+#define HWCAP_CPUID (1UL << 11)
+#endif
 #ifndef HWCAP_FPHP
 #define HWCAP_FPHP (1UL << 9)
 #endif
@@ -79,6 +82,9 @@
 #ifndef HWCAP2_MTE
 #define HWCAP2_MTE (1UL << 18)
 #endif
+#ifndef HWCAP2_WFXT
+#define HWCAP2_WFXT (1UL << 31)
+#endif
 
 /* prctl options and masks (linux/prctl.h), for a libc header that lacks them */
 #ifndef PR_SVE_GET_VL
@@ -92,6 +98,21 @@
 #endif
 
 #define BIT(w, n) (((w) >> (n)) & 1UL)
+
+static int hostcpu_a64_isar2_wfxt(unsigned long h1)
+{
+#if !defined(__xspe_cc__) && (defined(__GNUC__) || defined(__clang__))
+    if (BIT(h1, 11)) {
+        unsigned long isar2 = 0;
+        /* ID_AA64ISAR2_EL1 = S3_0_C0_C6_2; WFxT [3:0] >= 2 indicates FEAT_WFxT ([ARMARM]). */
+        __asm__ volatile("mrs %0, S3_0_C0_C6_2" : "=r"(isar2));
+        return (isar2 & 0xfUL) >= 2UL;
+    }
+#else
+    (void)h1;
+#endif
+    return 0;
+}
 
 static int hostcpu_a64(void)
 {
@@ -128,6 +149,7 @@ static int hostcpu_a64(void)
     F(BIT(h2, 12) || BIT(h2, 14), "bf16");    /* SVE BF16 or AdvSIMD BF16 */
     F(BIT(h2, 17), "bti");
     F(BIT(h2, 18), "mte");
+    F(BIT(h2, 31) || hostcpu_a64_isar2_wfxt(h1), "wfxt");
     F(BIT(h1, 3), "aes");
     F(BIT(h1, 4), "pmull");
     F(BIT(h1, 5), "sha1");
