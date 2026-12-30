@@ -145,7 +145,11 @@ vp.lisp and fp.lisp; its transcendental functions use the local helpers
 exact; the GPU tests compare within a tolerance. An undefined host result
 never matches (`FMin` and `FMax` are undefined on a NaN, so they are covered
 by a compare and a select; RSX `POW` is `2^(y log2 x)`, which is how the
-RSX computes it).
+RSX computes it).  `LIT`'s power is SPIR-V's `Pow` in a relaxed program,
+undefined for a zero base with an exponent of zero or below: the graph gives
+1 and +inf there, as `VP-RUN` does (`grv-p-guard-fpow`), unless the exponent
+is above zero whatever runs.  What the console gives for a zero base is not
+measured.
 
 Matched (51 of 112 operations; every covering verified against the RSX
 semantics on 80 samples with zeros, infinities, NaNs and denormals):

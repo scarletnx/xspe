@@ -4898,6 +4898,54 @@
   (grv-p-bounds)
   (grv-dead))
 
+(defun grv-p-fpow-positive-p (b &optional (depth 0))
+  "1 when the exponent B is above zero whatever runs: a constant, or a clamp that ends above zero"
+  (declare (type u32 b depth))
+  (let ((k (aref *grv-kind* b)))
+    (declare (type u32 k))
+    (cond ((grv-const-p b) (if (<= 1 (grv-imm-of b) #x7F800000) 1 0))
+          ((>= depth 4) 0)
+          ((= k (grv-kind "fmax"))
+           (logior (grv-p-fpow-positive-p (grv-arg-of b 0) (+ depth 1))
+                   (grv-p-fpow-positive-p (grv-arg-of b 1) (+ depth 1))))
+          ((= k (grv-kind "fmin"))
+           (logand (grv-p-fpow-positive-p (grv-arg-of b 0) (+ depth 1))
+                   (grv-p-fpow-positive-p (grv-arg-of b 1) (+ depth 1))))
+          (t 0))))
+
+(defun grv-p-fpow-open-p (b guard-fpow)
+  "1 when A^B needs a guard at level GUARD-FPOW for this exponent B"
+  (declare (type u32 b guard-fpow))
+  (cond ((= (grv-p-fpow-positive-p b) 1) 0)
+        ((not (grv-const-p b)) 1)
+        ((= (logand (grv-imm-of b) #x7FFFFFFF) 0) 1)
+        ((and (= guard-fpow 2) (< #x80000000 (grv-imm-of b)) (<= (grv-imm-of b) #xFF800000)) 1)
+        (t 0)))
+
+(defun grv-p-guard-fpow (a b guard-fpow)
+  "the node of A^B, guarded: 1 for a zero exponent, and at level 2 +inf for a zero A with a negative B.  An
+   instruction the card computes as exp2(b * log2(a)) gives that infinity by itself; SPIR-V's Pow is undefined
+   there.  The guarded fpow's immediate is 1, so that it is guarded once."
+  (declare (type u32 a b guard-fpow))
+  (let ((kfpow (grv-kind "fpow")))
+    (declare (type u32 kfpow))
+    (when (= (grv-p-fpow-open-p b guard-fpow) 0)
+      (return-from grv-p-guard-fpow (grv-node kfpow +grv-u32+ 0 a b 0 2)))
+    (when (and (grv-const-p b) (= (logand (grv-imm-of b) #x7FFFFFFF) 0))
+      (return-from grv-p-guard-fpow (grv "const" :imm #x3F800000)))
+    ;; the zero-exponent test is made before the power: that order is the nodes' numbers, which the back ends'
+    ;; schedules follow
+    (let* ((dynamic (if (grv-const-p b) 0 1))
+           (one-test (if (= dynamic 1) (grv "feq" b (grv "const" :imm 0)) 0))
+           (one (if (= dynamic 1) (grv "const" :imm #x3F800000) 0))
+           (r (grv-node kfpow +grv-u32+ 1 a b 0 2)))
+      (declare (type u32 dynamic one-test one r))
+      (when (= guard-fpow 2)
+        (let ((at-zero (grv "select" (grv "feq" a (grv "const" :imm 0)) (grv "const" :imm #x7F800000) r)))
+          (declare (type u32 at-zero))
+          (setq r (if (= dynamic 1) (grv "select" (grv "flt" b (grv "const" :imm 0)) at-zero r) at-zero))))
+      (if (= dynamic 1) (grv "select" one-test one r) r))))
+
 (defun grv-p-expand-region (old-r &optional (guard-fpow 0))
   "rebuild live nodes of snapshot region OLD-R into *GRV-CUR* with active GRV-NODE expansion"
   (declare (type u32 old-r guard-fpow))
@@ -4971,18 +5019,10 @@
                (declare (type u32 na))
                (dotimes (j na) (grv-stage j (aref *grv-p-map* (grv-p-s-arg-of x j))))
                (setf (aref *grv-p-map* x) (grv-make-n k (aref *grv-p-s-type* x) (aref *grv-p-s-imm* x) na))))
-            ((and (= guard-fpow 1) (= k (grv-kind "fpow")) (= (aref *grv-p-s-imm* x) 0))
-             (let ((a (aref *grv-p-map* (grv-p-s-arg-of x 0)))
-                   (b (aref *grv-p-map* (grv-p-s-arg-of x 1))))
-               (declare (type u32 a b))
-               (setf (aref *grv-p-map* x)
-                     (cond ((grv-const-p b)
-                            (if (= (logand (grv-imm-of b) #x7FFFFFFF) 0)
-                                (grv "const" :imm #x3F800000)
-                                (grv-node k +grv-u32+ 0 a b 0 2)))
-                           (t (grv "select" (grv "feq" b (grv "const" :imm 0))
-                                   (grv "const" :imm #x3F800000)
-                                   (grv-node k +grv-u32+ 1 a b 0 2)))))))
+            ((and (>= guard-fpow 1) (= k (grv-kind "fpow")) (= (aref *grv-p-s-imm* x) 0))
+             (setf (aref *grv-p-map* x)
+                   (grv-p-guard-fpow (aref *grv-p-map* (grv-p-s-arg-of x 0)) (aref *grv-p-map* (grv-p-s-arg-of x 1))
+                                     guard-fpow)))
             (t
              (let* ((na (aref *grv-p-s-nargs* x))
                     (a (if (> na 0) (aref *grv-p-map* (grv-p-s-arg-of x 0)) 0))
@@ -4995,23 +5035,21 @@
   nil)
 
 (defun grv-p-needs-expand-p (table guard-fpow)
-  "1 when any live node has a kind marked 1 in TABLE, or (when GUARD-FPOW=1) an unguarded fpow"
+  "1 when any live node has a kind marked 1 in TABLE, or an fpow that level GUARD-FPOW still has to guard"
   (declare (type (simple-array (unsigned-byte 8) (256)) table) (type u32 guard-fpow))
   (when (= (grv-needs-expand-p table 1) 1) (return-from grv-p-needs-expand-p 1))
-  (when (= guard-fpow 1)
+  (when (>= guard-fpow 1)
     (let ((kfpow (grv-kind "fpow")))
       (declare (type u32 kfpow))
       (dotimes (x *grv-n*)
         (when (and (grv-live-p x) (= (aref *grv-kind* x) kfpow) (= (aref *grv-imm* x) 0))
-          (let ((b (grv-arg-of x 1)))
-            (declare (type u32 b))
-            (unless (and (grv-const-p b) (/= (logand (grv-imm-of b) #x7FFFFFFF) 0))
-              (return-from grv-p-needs-expand-p 1)))))))
+          (when (= (grv-p-fpow-open-p (grv-arg-of x 1) guard-fpow) 1)
+            (return-from grv-p-needs-expand-p 1))))))
   0)
 
 (defun grv-expand-graph (table &optional (slot 0) (guard-fpow 0))
-  "If any live node in the current graph has a kind marked 1 in TABLE (or an unguarded fpow when
-   GUARD-FPOW is 1), expand the graph in place using TABLE (and bank SLOT, or scratch slot when
+  "If any live node in the current graph has a kind marked 1 in TABLE (or an fpow that GUARD-FPOW has to
+   guard: 1 zero exponents, 2 also a zero base with a negative one), expand the graph in place using TABLE (and bank SLOT, or scratch slot when
    SLOT is 0) -> 1 if expanded, 0 if unchanged."
   (declare (type (simple-array (unsigned-byte 8) (256)) table) (type u32 slot guard-fpow))
   (when (or (= *grv-full* 1) (= *grv-n* 0)) (return-from grv-expand-graph 0))
