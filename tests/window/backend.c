@@ -151,18 +151,36 @@ static uint32_t read_pixel(uint32_t w, uint32_t x, uint32_t y)
 }
 
 #if CTIL_WIN_N > 1 && CTIL_SCREENS > 1
-/* window W's top-left corner on the root as the server has it */
+/* window W's top-left corner on the root as the server has it. The back end made W on its own X connection, so the
+   server can take this question before that CreateWindow and answer BadDrawable, GetGeometry's error for an id it does
+   not know: pump, so that what the back end has queued goes out, and ask again every 10 ms for 2 s.
+   0 with the place, -1 on another X error, -2 when BadDrawable stays for 2 s. */
 static int read_pos(uint32_t w, int32_t *x, int32_t *y)
 {
 	xcb_connection_t *c = test_conn();
 	xcb_window_t win = (xcb_window_t)(uintptr_t)CTIL_N(win_native)(w, CTIL_WIN_NATIVE_XCB_WINDOW);
-	xcb_get_geometry_reply_t *r = xcb_get_geometry_reply(c, xcb_get_geometry(c, win), NULL);
-	if (!r)
-		return -1;
-	*x = r->x;
-	*y = r->y;
-	free(r);
-	return 0;
+	xcb_generic_error_t *err = NULL;
+	xcb_get_geometry_reply_t *r;
+	int k;
+	for (k = 0; k < 200; k++) {
+		err = NULL;
+		r = xcb_get_geometry_reply(c, xcb_get_geometry(c, win), &err);
+		if (r) {
+			*x = r->x;
+			*y = r->y;
+			free(r);
+			free(err);
+			return 0;
+		}
+		if (!err || err->error_code != XCB_DRAWABLE) {
+			free(err);
+			return -1;
+		}
+		free(err);
+		CTIL_N(host_win_pump)();
+		sleep_ms(10);
+	}
+	return -2;
 }
 #endif
 
@@ -301,9 +319,16 @@ int main(void)
 #if defined(CTIL_WINDOW_X11) && CTIL_WIN_N > 1 && CTIL_SCREENS > 1
 		{
 			int32_t want_x = 0, want_y = 0, got_x = 0, got_y = 0;
+			int pos;
 			CTIL_N(win_place)(w, 320, 240, &want_x, &want_y);
-			CHECK(read_pos(w, &got_x, &got_y) == 0 && got_x == want_x && got_y == want_y,
-			      "window %u: placed at (%d,%d), win_place wanted (%d,%d)", w, got_x, got_y, want_x, want_y);
+			pos = read_pos(w, &got_x, &got_y);
+			if (pos == -2)
+				CHECK(0, "window %u: the X server still does not know the window after 2 s of retries", w);
+			else if (pos < 0)
+				CHECK(0, "window %u: no geometry reply from the X server", w);
+			else
+				CHECK(got_x == want_x && got_y == want_y,
+				      "window %u: placed at (%d,%d), win_place wanted (%d,%d)", w, got_x, got_y, want_x, want_y);
 		}
 #endif
 		CTIL_N(host_win_title)(w, 'x');
