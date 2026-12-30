@@ -203,6 +203,25 @@
 ;;; ESP, else DS (Vol. 3A, 3.7.4 *(unverified)*). The cache's tag holds the D bit, and its slot the
 ;;; machine's version of the code's page (I386-CODE-VERSION, sys.lisp).
 
+;; the processors before the Intel386
+(defun i386-opcode (map opc)
+  "opcode byte OPC of opcode map MAP as the model's decoder reads it: the 8086 leaves bits undecoded, so 60h-6Fh are
+   70h-7Fh and C0h, C1h, C8h, C9h are C2h, C3h, CAh, CBh. 82h is 80h outside 64-bit mode ([SDM] vol. 3 22.15)"
+  (declare (type u8 map opc) (ignorable map))
+  (cond ((and (= map 0) (= opc #x82)) #x80)
+        ((not (and (i386-has-p :no-186) (= map 0))) opc)
+        ((= (logand opc #xF0) #x60) (logior opc #x10))
+        ((= (logand opc #xF6) #xC0) (logior opc 2))
+        (t opc)))
+
+(defun i386-early-opcode-p (map opc)
+  "does a processor before the Intel386 have opcode OPC of MAP? (else #UD, a decoder's -2)"
+  (declare (type u8 map opc))
+  (cond ((= map 0) (not (and (>= opc #x62) (<= opc #x67)
+                             (or (>= opc #x64) (and (i386-has-p :no-286) (= opc #x63))))))
+        ((= map 1) (and (not (i386-has-p :no-286)) (<= opc 6) (/= opc 4)))
+        (t nil)))
+
 (build-case
   (:i386-sys
     (defun i386-decode-sys (pc i d)
@@ -212,7 +231,9 @@
         (declare (type u32 p) (type u8 p66 a67 rep seg map) (type (signed-byte 32) form))
         (loop while go do
           (let ((c (i386-byte p)))
-            (cond ((= c #x66) (setq p66 1))
+            (cond ((and (i386-has-p :no-386) (>= c #x64) (<= c #x67)) (setq go nil))
+                  ((and (i386-has-p :no-186) (= c #xF1)) nil)          ; LOCK again
+                  ((= c #x66) (setq p66 1))
                   ((= c #x67) (setq a67 1))
                   ((= c #xF3) (setq rep 1))
                   ((= c #xF2) (setq rep 2))
@@ -230,13 +251,14 @@
           (when (or (= (i386-byte p) #x38) (= (i386-byte p) #x3A))
             (setq map (if (= (i386-byte p) #x38) 2 3) p (wrap 32 (+ p 1)))))
         (let* ((o16 (logxor p66 (- 1 d))) (a16 (logxor a67 (- 1 d)))
-               (opc (i386-byte p)) (modrm (i386-byte (+ p 1))) (key (+ (* map 256) opc)) (rep-of 0))
+               (opc (i386-opcode map (i386-byte p))) (modrm (i386-byte (+ p 1))) (key (+ (* map 256) opc)) (rep-of 0))
           (declare (type u8 o16 a16 rep-of))
           (setq form (i386-find-form key o16 rep map opc modrm))
           (when (and (< form 0) (/= rep 0))
             (setq rep-of rep form (i386-find-form key o16 0 map opc modrm)))
           (when (and (< form 0) (= o16 1))
             (setq form (i386-find-form key 0 (if (= rep-of 0) rep 0) map opc modrm)))
+          (when (and (i386-has-p :no-386) (not (i386-early-opcode-p map opc))) (setq form -2))
           (when (>= form 0)
             (let ((e (aref *i386-enc* form)) (sseg 0))
               (declare (type u8 sseg))
@@ -429,10 +451,32 @@
       (setf (i386-eflags cpu) (aref *i386-snap* 8))
       nil)
 
+    ;; the 8086 shifts by all of CL (D2h, D3h): a count past 31 is the shift by 31 of a byte or a word (SHL, SHR, SAR),
+    ;; which leaves the same; the rotates' counts repeat with their masks
+    (declaim (type u32 *i386-count-cx*) (type u8 *i386-count-kept*))
+    (defparameter *i386-count-cx* 0)
+    (defparameter *i386-count-kept* 0)
+    (defun i386-count-in (cpu e)
+      (declare (type i386 cpu) (type u64 e))
+      (setq *i386-count-kept* 0)
+      (when (and (= (i386e map e) 0) (= (logand (i386e opc e) #xFE) #xD2)
+                 (>= (ldb (byte 8 0) (aref (i386-gprs cpu) 1)) 32))
+        (setq *i386-count-kept* 1 *i386-count-cx* (aref (i386-gprs cpu) 1))
+        (setf (aref (i386-gprs cpu) 1) (logior (logand *i386-count-cx* #xFFFFFF00) 31)))
+      nil)
+    (defun i386-count-out (cpu)
+      (declare (type i386 cpu))
+      (when (= *i386-count-kept* 1)
+        (setf (aref (i386-gprs cpu) 1)
+              (logior (logand (aref (i386-gprs cpu) 1) #xFFFFFF00) (logand *i386-count-cx* #xFF))))
+      nil)
+
     (defun i386-fault-sys (cpu)
       "the fault the instruction at EIP raised delivered -> +I386-OK+, or +I386-SHUT+ (a shutdown)"
       (declare (type i386 cpu))
       (setq *i386-exceptions* (+ *i386-exceptions* 1))
+      ;; the 8086's divide error returns to the instruction after the divide
+      (when (and (i386-has-p :no-186) (= (i386-fault cpu) 1)) (setf (i386-eip cpu) (i386-neip cpu)))
       (if (= (i386-exception cpu) +i386-delivered+)
           (cond ((/= *i386-sys-refused* 0) +i386-refused+)
                 (t (setf (i386-eip cpu) (i386-neip cpu)) +i386-ok+))
@@ -452,7 +496,8 @@
         (unless (= (i386-fault cpu) 0)
           (setf (aref *ic-pc* i) 0 (i386-neip cpu) eip)
           (return-from i386-step-sys (i386-fault-sys cpu)))
-        (cond ((< form 0) +i386-undecoded+)
+        (cond ((= form -2) (setf (i386-fault cpu) (+ +v-ud+ 1) (i386-neip cpu) eip) (i386-fault-sys cpu))
+              ((< form 0) +i386-undecoded+)
               ((and (/= (aref *ic-hi* i) 0)
                     (i386-hi-clash-p (aref *ic-hi* i) (aref *ic-reg* i) (aref *ic-rm* i) (aref *ic-mem* i) (aref *i386-byteroles* form)))
                +i386-hireg+)
@@ -483,6 +528,7 @@
                  (i386-snap-take cpu)
                  (when (logbitp 0 hi) (i386-hi-in cpu r))
                  (when (and (logbitp 1 hi) (or (not (logbitp 0 hi)) (/= m r))) (i386-hi-in cpu m))
+                 (when (i386-has-p :no-186) (i386-count-in cpu e))
                  (if (and (/= (aref *ic-rep* i) 0) (i386-string-opc-p e))
                      ;; REP/REPE/REPNE: the count is CX or ECX by the address size; each repetition done is kept
                      (loop while (and (= st 0) (/= (if (= a16 1) (logand (aref (i386-gprs cpu) 1) #xFFFF) (aref (i386-gprs cpu) 1)) 0)
@@ -500,9 +546,22 @@
                                              (= (ldb (byte 1 6) (i386-eflags cpu)) 1)))
                                 (return)))
                      (setq st (i386-execute cpu form r m 0 memp ea imm)))
+                 (when (i386-has-p :no-186) (i386-count-out cpu))
                  (when (logbitp 0 hi) (i386-hi-out cpu r sr hr))
                  (when (and (logbitp 1 hi) (or (not (logbitp 0 hi)) (/= m r))) (i386-hi-out cpu m sm hm))
+                 ;; PUSH SP before the 80286 pushes SP as it is after the push ([SDM] PUSH, Compatibility)
+                 (when (and (i386-has-p :no-286) (= (i386e map e) 0) (= (i386e opc e) #x50) (= m 4) (= memp 0) (= (i386e plusr e) 1))
+                   (i386-lwrite cpu 16 (+ (aref (i386-sbase cpu) +ss+) (logand (aref (i386-gprs cpu) 4) #xFFFF))
+                                (logand (aref (i386-gprs cpu) 4) #xFFFF)))
                  (cond ((= st 1) (i386-snap-back cpu) +i386-unread+)
+                       ;; an ESC with no coprocessor: #NM when CR0.EM or CR0.TS is set, else nothing happens
+                       ((and (= st 2) (not (i386-has-p :fpu)) (= (i386e map e) 0) (= (logand (i386e opc e) #xF8) #xD8))
+                        (i386-snap-back cpu)
+                        (cond ((and (not (i386-has-p :no-286)) (/= (logand (i386-cr0 cpu) #xC) 0))
+                               (setf (i386-fault cpu) (+ +v-nm+ 1)) (i386-fault-sys cpu))
+                              (t (setf (i386-neip cpu) (if (= d 1) fall (logand fall #xFFFF))
+                                       (i386-eip cpu) (i386-neip cpu))
+                                 +i386-ok+)))
                        ((= st 2) (i386-snap-back cpu) (setf (i386-fault cpu) (+ +v-ud+ 1)) (i386-fault-sys cpu))
                        ((/= *i386-sys-refused* 0) (i386-snap-back cpu) +i386-refused+)
                        ((/= (i386-fault cpu) 0)

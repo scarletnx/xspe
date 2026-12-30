@@ -16,7 +16,12 @@
 ;;;; Feature keywords: the SDM's CPUID feature flags in lower case (:fpu
 ;;;; :tsc :msr :cx8 :cmov :mmx :fxsr :sse :sep), and for the instructions
 ;;;; with no CPUID flag the processor that introduced them: :i486, :i686
-;;;; (cpuid itself is :cpuid, rdpmc :pmc).
+;;;; (cpuid itself is :cpuid, rdpmc :pmc). The processors before the Intel386 are
+;;;; described by what they lack: :no-386 (no 32-bit operands, no prefixes 64h-67h,
+;;;; of the two-byte opcodes the 80286's alone), :no-286 (no protected mode, FLAGS
+;;;; 15:12 read 1, reset at FFFF:0000), :no-186 (opcodes 60h-6Fh, C0h, C1h, C8h, C9h
+;;;; are other ones again, shift counts are not masked) ([SDM3] 23, the family's
+;;;; differences; [86BOX] src/cpu/808x.c for the 8086's undocumented opcodes).
 
 (in-package :isa.i386)
 
@@ -115,6 +120,9 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun i386-model () (isa-model 'i386))
   (defun i386-model-features () (model-features (i386-model)))
+  (defmacro i386-has-p (feature)
+    "does the build's model have FEATURE? a constant"
+    (if (member feature (i386-model-features)) t nil))
   (defun i386-form-in-model-p (form)
     "does the build's model have every feature FORM (an x86-form) needs?"
     (model-has-all (i386-model) (x86f-cpuid form))))

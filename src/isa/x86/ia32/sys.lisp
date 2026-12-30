@@ -277,6 +277,13 @@
         (i386-fsbase cpu) 0 (i386-gsbase cpu) 0
         (i386-fault cpu) 0 (i386-errcode cpu) 0 (i386-halted cpu) 0 (i386-shadow cpu) 0
         (i386-mxcsr cpu) #x1F80 (i386-fcw cpu) #x40 (i386-fsw cpu) 0 (i386-ftw cpu) #xFFFF)
+  (when (i386-has-p :no-386)
+    ;; the 80286 starts at FFFFF0h, F000:FFF0 with CS's base FF0000h; the 8086 at FFFF:0000 with FLAGS 15:12 set
+    (setf (aref (i386-gprs cpu) 2) 0 (i386-cr0 cpu) #xFFF0 (aref (i386-sbase cpu) +cs+) #xFF0000)
+    (when (i386-has-p :no-286)
+      (setf (aref (i386-sel cpu) +cs+) #xFFFF (aref (i386-sbase cpu) +cs+) #xFFFF0 (i386-eip cpu) 0 (i386-neip cpu) 0
+            (i386-eflags cpu) #xF002)))
+  (when (and (not (i386-has-p :no-386)) (not (i386-has-p :i486))) (setf (i386-cr0 cpu) 0))
   ;; DR6 FFFF0FF0h, DR7 400h
   (dotimes (i 8) (setf (aref (i386-dr cpu) i) 0))
   (setf (aref (i386-dr cpu) 6) #xFFFF0FF0 (aref (i386-dr cpu) 7) #x400)
@@ -449,9 +456,12 @@
    protected mode; real-address mode is CPL 0)"
   (declare (type i386 cpu) (type u32 v cpl) (type u8 bytes))
   (let* ((old (i386-eflags cpu)) (iopl (ldb (byte 2 12) old))
-         (m (logior #x4CD5 +fl-tf+ (if (= bytes 4) (logior +fl-ac+ +fl-id+) 0)
+         (m (logior #x4CD5 +fl-tf+ (if (= bytes 4) (logior (if (i386-has-p :i486) +fl-ac+ 0)
+                                                            (if (i386-has-p :cpuid) +fl-id+ 0)) 0)
                     (if (= cpl 0) +fl-iopl+ 0) (if (<= cpl iopl) +fl-if+ 0))))
     (declare (type u32 old iopl m))
+    ;; FLAGS 15:12 are set before the 80286 and clear in the 80286's real-address mode, whatever is written
+    (when (or (i386-has-p :no-286) (and (i386-has-p :no-386) (not (pe-p cpu)))) (setq m (logand m #xFFF)))
     (when (= bytes 2) (setq m (logand m #xFFFF)))
     (setf (i386-eflags cpu) (logior 2 (logand old (wrap 32 (lognot m))) (logand v m (wrap 32 (lognot #x8028))))))
   nil)
