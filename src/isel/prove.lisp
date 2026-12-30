@@ -2256,11 +2256,12 @@
             (:sat "a host float result may be a NaN")
             (t "host float results' NaN unknown (past the SAT budget)"))))))
 
-  (defun miter (differ assume &key sides assume-test)
+  (defun miter (differ assume &key sides assume-test quick)
     "solve DIFFER (a literal) under ASSUME and memory as a function; a proof
      with float forms says which exact cases it used (:exact) and whether
      every host float form's operands are finite (:lemma, HOST-FLOAT-LEMMA). A
-     counterexample is REFUTE's to judge (SIDES and ASSUME-TEST: RUN-ONCE's)"
+     counterexample is REFUTE's to judge (SIDES and ASSUME-TEST: RUN-ONCE's). QUICK: one question of 2000
+     conflicts, no more"
     ;; the underflow flags' residual spelling, where the plan reads them so (fpflags.lisp)
     (when (fboundp 'fflags-residual-facts) (fflags-residual-facts))
     (let* ((facts (aig-and assume (aig-and (ackermann) (aig-and (float-cross-facts) (float-facts)))))
@@ -2270,7 +2271,9 @@
            (r (or (and *prove-floats*
                        (eq (aig-sat-memo (aig-and differ (aig-and facts (float-ackermann nil))) (min *prove-budget* 2000)) :unsat)
                        :unsat)
-                  (aig-sat-memo (aig-and differ context) *prove-budget*))))
+                  (cond ((not quick) (aig-sat-memo (aig-and differ context) *prove-budget*))
+                        (*prove-floats* :unknown)
+                        (t (aig-sat-memo (aig-and differ context) (min *prove-budget* 2000)))))))
       (case r
         (:unsat (let ((lemma (host-float-lemma context))
                       ;; each exact case the proof trusted, sampled in this run (fexact.lisp)
@@ -2474,6 +2477,11 @@
 
   (defvar *prove-abstract-common* t)
 
+  (defvar *prove-part-budget* 20000
+    "the conflicts that PROVE-SAME spends on each 32 bits of a wider result before it asks for the whole with *PROVE-BUDGET*:
+     a vector's lanes are questions apart, and together they are what the solver loses itself in. A part past it proves
+     nothing and refuses nothing: the whole is asked then as if there were no parts")
+
   (defun prove-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "-> (:proved), (:refuted counterexample [:values (a b)] [:fed forms]
      [:other t] [:sampled t] [:unpaired counts] [:not-run why]), (:unknown [why]) or
@@ -2529,6 +2537,15 @@
                             (unless (eq sub :unsat) (return-from prove-slices sub)))
                           (incf lo slice-w))
                  :unsat)))
+           (parts-proved-p (va vb context)
+             ;; is every 32 bits of the two sides equal, each a question of its own (*PROVE-PART-BUDGET*)? The bit past a
+             ;; word's 32 is its sign: such a result has no parts
+             (let ((width (max (length va) (length vb))))
+               (and (> width 33) (> *prove-budget* *prove-part-budget*)
+                    (loop for lo from 0 below width by 32
+                          always (eq (aig-sat-memo (aig-and (bv-slice-differ va vb lo (min 32 (- width lo))) context)
+                                                   *prove-part-budget*)
+                                     :unsat)))))
            (attempt (a b fields assume &optional abstract)
              ;; ABSTRACT: nil, :muls (products by congruence), :divs (divisions by congruence),
              ;; :divmuls (both divisions and products by congruence), or :rems (and REMs)
@@ -2564,6 +2581,8 @@
                          (return-from attempt (list :unknown))))
                      (let* ((sides (lambda () (list (bv-constant (blast a nil nil))
                                                     (let ((*prove-host* t)) (bv-constant (blast b nil nil))))))
+                            (differ (logxor 1 (bv-eq va vb)))
+                            (facts (lambda () (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-cross-facts) (float-facts)))))))
                             (r (if abstract
                                    (progn
                                      (when (fboundp 'fflags-residual-facts) (fflags-residual-facts))
@@ -2576,12 +2595,13 @@
                                                   (list :proved)
                                                   (list :unknown)))
                                              (t (list :unknown)))))
-                                   (miter (logxor 1 (bv-eq va vb)) pre
-                                          :assume-test assume
-                                          :sides sides))))
+                                   (let ((quick (miter differ pre :assume-test assume :sides sides :quick t)))
+                                     (cond ((not (eq (car quick) :unknown)) quick)
+                                           ((parts-proved-p va vb (funcall facts)) (miter-result (funcall facts)))
+                                           (t (miter differ pre :assume-test assume :sides sides)))))))
                        (if (and (not abstract) (eq (car r) :unknown)
                                 (> (max (length va) (length vb)) 32))
-                           (let ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-cross-facts) (float-facts))))))
+                           (let ((context (funcall facts))
                                  (sr nil))
                              (setq sr (prove-slices va vb context 32 sides assume))
                              (if (eq sr :unsat) (miter-result context) sr))
