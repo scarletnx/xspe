@@ -2265,6 +2265,19 @@ static int pipe_cache_serialize_now(void)
 		}
 		if (r == VK_SUCCESS && sz > 0 && sz <= PIPE_CACHE_MAX_BYTES) {
 			uint64_t h = pipe_cache_fnv1a(0xCBF29CE484222325ull, buf, sz);
+			static int unfit_said;
+			VkPhysicalDeviceProperties pp;
+			/* what pipe_cache_open would refuse at the next start is not kept: llvmpipe of Mesa 26.2 gives
+			 * 20 bytes with a header that says 32 */
+			vkGetPhysicalDeviceProperties(P.pd, &pp);
+			if (!pipe_cache_blob_matches(buf, sz, &pp)) {
+				if (!unfit_said)
+					fprintf(stderr, "present: the driver's pipeline cache (%zu bytes) has no whole header of this "
+							"device: not kept\n", sz);
+				unfit_said = 1;
+				free(buf);
+				return 1;
+			}
 			int status = 0;
 			if (sz == P.pipe_cache_init_size && h == P.pipe_cache_init_hash) {
 				status = 1;
