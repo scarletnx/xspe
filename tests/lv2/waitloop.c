@@ -7,6 +7,9 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#ifdef _WIN32
+#include <windows.h> /* YieldProcessor, waitword.h's pause */
+#endif
 
 #include "waitword.h"
 
@@ -59,6 +62,7 @@ int main(void)
 	static const uint64_t hz[] = { 1, 1000000, 19200000, PS3_HZ, 999999999, 1000000000 };
 	unsigned i, j;
 
+#ifdef __SIZEOF_INT128__ /* the exact ticks need 128 bits, which a 32-bit target has not */
 	/* ticks: never fewer than the nanoseconds ask for, never one more than needed */
 	for (i = 0; i < sizeof ns / sizeof *ns; i++)
 		for (j = 0; j < sizeof hz / sizeof *hz; j++) {
@@ -68,6 +72,11 @@ int main(void)
 			got = ctil_wait_end(12345, ns[i], hz[j]);
 			CHECK(got == (want > UINT64_MAX - 12345 ? UINT64_MAX : 12345 + want), "from tick 12345: %llu", U(got));
 		}
+#else
+	(void)ns;
+	(void)hz;
+	(void)j;
+#endif
 	/* a sum past the last tick ends at the last tick, not at once */
 	CHECK(ctil_wait_end(UINT64_MAX - 10, 1000, PS3_HZ) == UINT64_MAX, "it wrapped");
 	CHECK(ctil_wait_end(UINT64_MAX - 80, 1000, PS3_HZ) == UINT64_MAX, "80 ticks before the last one");
