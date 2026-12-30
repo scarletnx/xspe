@@ -403,16 +403,26 @@
   :quiet-others (if (and (= (bpmp-ccplex-all-quiet-p) 1) (= (adsp-quiet-p) 1)) 1 0)
   :pc-bits 32)
 
+;; A BPMP or an ADSP at work beside cores at work has turns: its instructions to the end of the microsecond, the machine's
+;; finest time, then the cores' steps for as many ticks. In turns of one tick the cores' scheduler asks all that it asks for
+;; every such instruction
 (defun bpmp-run-beside (most)
-  "the main cores and an ADSP that works, step by step, up to MOST ticks, to a change of *SOC-HALT-GEN* or until the
-   ADSP is seen to wait (ADSP-STEP-LOOKING) -> the ticks done"
+  "the main cores and an ADSP that works, up to MOST ticks, to a change of *SOC-HALT-GEN* or until the ADSP is seen to
+   wait (ADSP-STEP-LOOKING) -> the ticks done. In turns (at most *CCPLEX-QUANTUM* ticks), as a BPMP at work has them
+   (BPMP-RUN-TURN): the ADSP's steps, to the one that changes what a core asks for (*SOC-TOUCH-GEN*), then the cores' for
+   those ticks"
   (declare (type u32 most))
-  (let ((hgen *soc-halt-gen*) (ran 0))
-    (declare (type u64 hgen) (type u32 ran))
+  (let ((hgen *soc-halt-gen*) (ran 0) (k (max 1 *ccplex-rate*)))
+    (declare (type u64 hgen) (type u32 ran k))
     (loop
-      (bpmp-ccplex-tick)
-      (adsp-step-looking)
-      (setq ran (+ ran 1))
+      (let ((touch *soc-touch-gen*) (n 0) (turn (min *ccplex-quantum* (- most ran))))
+        (declare (type u64 touch) (type u32 n turn))
+        (loop
+          (adsp-step-looking)
+          (setq n (+ n 1))
+          (when (or (>= n turn) (/= *soc-touch-gen* touch) (/= *soc-halt-gen* hgen) (= *adsp-look* 2)) (return)))
+        (if (= n 1) (bpmp-ccplex-tick) (ccplex-run-tick (* n k)))
+        (setq ran (+ ran n)))
       (when (or (>= ran most) (/= *soc-halt-gen* hgen) (= *adsp-look* 2)) (return)))
     ran))
 
@@ -674,18 +684,14 @@
         (setq *bpmp-stop* 1))))
   nil)
 
-;; A BPMP at work beside cores at work: a turn of a few instructions, then the cores' steps for as many ticks. In turns of
-;; one tick the cores' scheduler asks all that it asks for every BPMP instruction (a boot's wait of 1.2 s with both at work)
-(defconstant +bpmp-turn+ 8)
-
 (defun bpmp-run-turn (limit)
-  "up to +BPMP-TURN+ ticks (at most *CCPLEX-QUANTUM*) with a BPMP that runs and a quiet ADSP: the BPMP's instructions, to the
+  "a turn (at most *CCPLEX-QUANTUM* ticks) with a BPMP that runs and a quiet ADSP: the BPMP's instructions, to the
    one that writes a device, halts it or raises, then the CCPLEX's steps for those ticks. None goes past the microsecond.
    The quiet ADSP has one step, the last tick's: its others do nothing (ADSP-QUIET-P), and what wakes it ends the BPMP's
    part. Where a core wakes it, it starts with the turn's end"
   (declare (type u64 limit))
   (let* ((c *bpmp*) (touch *soc-touch-gen*) (n 0)
-         (most (min +bpmp-turn+ *ccplex-quantum* (- +insns-per-us+ *bpmp-tick*))))
+         (most (min *ccplex-quantum* (- +insns-per-us+ *bpmp-tick*))))
     (declare (type u64 touch) (type u32 n most))
     (when (/= limit 0)
       (let ((left (- limit *bpmp-insns*)))

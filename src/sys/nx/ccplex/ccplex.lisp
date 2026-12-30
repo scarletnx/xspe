@@ -80,7 +80,7 @@
 (defparameter *ccplex-rate* 1)          ; A57 instructions per BPMP tick (speed model, not a cycle count)
 ;; the steps a core at work takes before the next one at work has its turn. Real cores run at the same time, with no
 ;; order between them but what barriers and events make, so any number is one of their orders; 1 is the finest
-(defparameter *ccplex-quantum* 64)
+(defparameter *ccplex-quantum* 128)
 (define-run-variables *ccplex-rate* *ccplex-quantum*)
 ;; the last all-quiet step's inputs and the cores whose count it raised
 (defparameter *ccplex-cache-valid* 0)
