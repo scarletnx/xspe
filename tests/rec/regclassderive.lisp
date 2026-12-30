@@ -19,10 +19,11 @@
   ;;;    0-operand implicit-GPR forms, and default model consistency
   ;;; ============================================================================
 
+  ;; MONITORX and TPAUSE name EDX, MWAITX names EBX. The subset below excludes them.
   (multiple-value-bind (x86-exp-fixed x86-reg0) (derive-host-fixed-regs 'isa.x86::x86 :scan-body nil)
     (format t "x86-64 DEFINSN explicit :fixed GPRs: ~{~(~A~)~^ ~} (reg0=~A)~%" x86-exp-fixed x86-reg0)
-    (assert-drc (equal x86-exp-fixed '(:rax :rcx))
-                "expected x86-64 explicit :fixed GPRs (:rax :rcx), got ~S" x86-exp-fixed)
+    (assert-drc (equal x86-exp-fixed '(:rax :rcx :rdx :rbx))
+                "expected x86-64 explicit :fixed GPRs (:rax :rcx :rdx :rbx), got ~S" x86-exp-fixed)
     (assert-drc (null x86-reg0) "x86-64 does not use reg0"))
 
   (multiple-value-bind (x86-form-fixed x86-form-reg0)
@@ -32,7 +33,7 @@
     (assert-drc (equal x86-form-fixed '(:rax :rcx :rdx))
                 "expected MUL/DIV/ROR fixed GPRs (:rax :rcx :rdx), got ~S" x86-form-fixed))
 
-  ;; Default whole-ISA derive-regclass-model (no :forms) includes implicit fixed classes (:rdx)
+  ;; Default whole-ISA derive-regclass-model (no :forms) includes implicit writes as well as explicit fixed operands
   (let* ((x86-default-rc (derive-regclass-model 'isa.x86::x86 :name :x86-64 :abi 'core::sysv-x86-64))
          (i-mov1 (derive-rc-insn 'isa.x86::x86 'isa.x86::mov.r/m64.imm32 :dst :lhs :cost 1))
          (i-mov2 (derive-rc-insn 'isa.x86::x86 'isa.x86::mov.r/m64.imm32 :dst :cnt :cost 1))
@@ -150,7 +151,7 @@
         (rv64-fs (host-fixed-scratch-regs :rv64)))
     (format t "regmap fixed-scratch: x86-64=~(~{~A~^ ~}~) (mul+ror=~(~{~A~^ ~}~)) a64=~S ppc=~S rv64=~S~%"
             x86-fs x86-mfs a64-fs ppc-fs rv64-fs)
-    (assert-drc (equal x86-fs '("RAX" "RCX")) "x86-64 explicit fixed scratch must derive RAX RCX")
+    (assert-drc (equal x86-fs '("RAX" "RCX" "RDX" "RBX")) "x86-64 explicit fixed scratch must derive RAX RCX RDX RBX")
     (assert-drc (equal x86-mfs '("RAX" "RCX" "RDX")) "x86-64 mul+ror fixed scratch must derive RAX RCX RDX")
     (assert-drc (null a64-fs) "A64 has no fixed GPR scratch constraints")
     (assert-drc (null ppc-fs) "PPC64 has no fixed GPR scratch constraints")
