@@ -117,6 +117,7 @@ OTHER_OPTIONS = {
     '--max-run': 'tools/ci/cache-verify.py',
     '--local-cache': 'tools/ci/run-tests.py',
     '--accept': 'tools/ci/run-tests.py',
+    '--no-build': 'tools/ci/run-tests.py',
     '--dry-run': 'tools/ci/run-tests.py',
     '--wrap': 'tools/ci/run-tests.py',
     '--timeout': 'tools/ci/run-tests.py and ctest',

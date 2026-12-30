@@ -88,6 +88,25 @@ static int pulse_fail(struct pulse_out *o, const char *what)
 	return -1;
 }
 
+struct pulse_sink_check {
+	struct pulse_out *o;
+	int found;
+	int done;
+};
+
+static void pulse_sink_info(pa_context *c, const pa_sink_info *i, int eol, void *u)
+{
+	struct pulse_sink_check *sc = u;
+	(void)c;
+	if (eol < 0)
+		sc->done = -1;
+	else if (eol > 0)
+		sc->done = 1;
+	else if (i)
+		sc->found = 1;
+	pa_threaded_mainloop_signal(ML(sc->o), 0);
+}
+
 /* the stream at RATE, PERIOD frames x PERIODS (the loop locked) -> 0, or -1 */
 static int pulse_stream(struct pulse_out *o, unsigned rate, unsigned period, unsigned periods)
 {
@@ -96,6 +115,24 @@ static int pulse_stream(struct pulse_out *o, unsigned rate, unsigned period, uns
 	const pa_buffer_attr *got;
 	pa_stream *st;
 	const char *sink;
+	/* PipeWire's PulseAudio server routes an unknown sink name to the default sink instead of failing
+	   pa_stream_connect_playback: check that an explicitly requested sink exists before opening the stream. */
+	if (o->name[0]) {
+		struct pulse_sink_check sc = { o, 0, 0 };
+		pa_operation *op = pa_context_get_sink_info_by_name(CTX(o), o->name, pulse_sink_info, &sc);
+		if (!op)
+			return pulse_fail(o, "the stream");
+		while (!sc.done && o->ready >= 0 && pa_operation_get_state(op) == PA_OPERATION_RUNNING)
+			pa_threaded_mainloop_wait(ML(o));
+		pa_operation_cancel(op);
+		pa_operation_unref(op);
+		if (sc.done < 0 || !sc.found) {
+			if (sc.done < 0 || pa_context_errno(CTX(o)) != PA_OK)
+				return pulse_fail(o, "the stream");
+			snprintf(o->why, sizeof o->why, "the stream: no sink named \"%s\"", o->name);
+			return -1;
+		}
+	}
 	ss.format = pulse_pfmt[o->fmt];
 	ss.rate = rate;
 	ss.channels = 2;
