@@ -28,8 +28,10 @@
 ;;;; The a57 model (the Switch's lle: EL0 to EL3, the MMU, interrupts between
 ;;;; two instructions) is declared through the same DEFINE-REC-GUEST with
 ;;;; :keyed, :step-pos, :stop-p and :link-ctx (following PS3 LLE in ppc.lisp),
-;;;; keyed on (pc, pa-page, ns) with memory through the interpreter's own
-;;;; access functions (a64-read, a64-write).
+;;;; keyed on (pc, pa-page, ns). Its loads and stores of plain memory are plans
+;;;; as el0's are, through the pages that the MMU keeps (src/isel/guest-a64.lisp);
+;;;; the rest goes through the interpreter's own access functions (a64-read,
+;;;; a64-write).
 
 (in-package :rec)
 
@@ -38,8 +40,7 @@
   (use-package :isa.a64 :rec))
 
 (defmacro define-a64-space ()
-  (unless (isa.a64::a64-has :mmu)
-    '(define-rec-wide-space isa.a64::a64)))
+  '(define-rec-wide-space isa.a64::a64))
 (define-a64-space)
 
 ;;; ---- the emitters, from (rec-host-tilings 'a64 'a64) ----------------------------------
@@ -384,9 +385,9 @@
                (,fp-indices 1)
                (t 0)))
 
-           (defhost host-code-run ((entry u32) (cpu a64)) u32
+           (defhost host-code-run-wide ((entry u32) (cpu a64)) u32
              (rec-a57-reference-run entry cpu))
-           (defhost host-code-run-chain ((entry u32) (cpu a64) (left u32)) u32
+           (defhost host-code-run-chain-wide ((entry u32) (cpu a64) (left u32)) u32
              (rec-a57-reference-chain entry cpu left))
 
            (declaim (type (simple-array u64 (,n)) *rec-a57-pc* *rec-a57-pa* *rec-a57-key*)
@@ -432,8 +433,12 @@
               entry, slot and length (bits 39-32) and whether it has FP (bit 40)")
            (defparameter *rec-a57-found-gen* 1 "raised when a block goes: no word of *REC-A57-FOUND* holds then")
 
+           (declaim (type u8 *rec-a57-pages-ready*))
+           (defparameter *rec-a57-pages-ready* 0 "1 once the tables of the data pages are there (A64-PAGES-CLEAR)")
+
            (defun rec-reset-others ()
-             "clear a57 per-page block lists, link contexts, pending link cells and code watch on rec-reset"
+             "clear a57 per-page block lists, link contexts, pending link cells and code watch on rec-reset; the data pages'
+              tables, which a state that was loaded has as they were in another run, are made afresh"
              (dotimes (i 65536) (setf (aref *rec-a57-pg-head* i) 0 (aref *rec-a57-pg-lines* i) 0))
              (dotimes (k 16)
                (setf (aref *rec-a57-pend-cell* k) +code-full+))
@@ -441,7 +446,7 @@
                (setf (aref *rec-a57-ctx-tag* i) #xFFFFFFFFFFFFFFFF))
              (dotimes (i 256) (setf (aref *rec-a57-spaces* (* 10 i)) 0))
              (setq *rec-a57-found-gen* (wrap 32 (+ *rec-a57-found-gen* 1))
-                   *rec-a57-ctx-next* 1 *a64-code-watch* 0
+                   *rec-a57-ctx-next* 1 *a64-code-watch* 0 *rec-a57-pages-ready* 0
                    *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0)
              nil)
 
@@ -513,6 +518,10 @@
                          (return))
                        (setq head (aref *rec-a57-pg-next* s)))))))
              nil)
+
+           (defun isa.a64::a64-code-page-p (pa)
+             (declare (type u64 pa))
+             (/= (aref *rec-a57-pg-lines* (logand (ash pa -12) #xFFFF)) 0))
 
            (defun isa.a64::a64-code-changed (pa)
              (declare (type u64 pa))
@@ -730,6 +739,7 @@
                             (when (= (rec-a57-fp-insn-p (rec-fetch (wrap 64 (+ pc (* 4 i))))) 1)
                               (setq has-fp 1)
                               (return)))
+                          (when (= (aref *rec-a57-pg-lines* pg) 0) (isa.a64::a64-store-pages-forget))
                           (setf (aref *rec-a57-pc* s) pc
                                 (aref *rec-a57-pa* s) tag-pa
                                 (aref *rec-a57-key* s) key
@@ -858,6 +868,17 @@
                              (and (> stop pc) (< stop (wrap 64 (+ pc (* 4 len))))))
                      (setf (aref *rec-a57-pend-cell* k) +code-full+)
                      (return-from rec-a57-block 0))
+                   (when (= *rec-a57-pages-ready* 0)
+                     (isa.a64::a64-data-flush-all)
+                     (setq *rec-a57-pages-ready* 1))
+                   (let ((el (a64-el cpu)))
+                     (declare (type u32 el))
+                     (setf (isa.a64::a64-load-pages cpu)
+                           (if (< el 2) (isa.a64::a64-pages-table k el 0) isa.a64::+a64-no-pages+)
+                           (isa.a64::a64-store-pages cpu)
+                           (if (and (< el 2) (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 k)))) 0))
+                               (isa.a64::a64-pages-table k el 1)
+                               isa.a64::+a64-no-pages+)))
                    (setq *rec-a57-watch0* *a64-watch-n*
                          ,@(when cc-ok
                              `(*rec-a57-touch0* ,touch
@@ -878,7 +899,7 @@
                            (let* ((el0 (a64-el cpu))
                                   (mg0 (a64-mmu-gen cpu))
                                   (fp0 (if (= fp-trap 0) 1 0))
-                                  (ran (host-code-run-chain entry cpu budget)))
+                                  (ran (host-code-run-chain-wide entry cpu budget)))
                              (declare (type u32 el0 fp0 ran) (type u64 mg0))
                              (host-rec-count-add +rec-count-entered+ 1)
                              (when (> ran len) (host-rec-count-add +rec-count-linked+ 1))
@@ -903,7 +924,7 @@
                                        (aref *rec-a57-pend-key* k) (logxor npc ctx)
                                        (aref *rec-a57-pend-gen* k) *rec-gen*)))
                              ran))
-                        '(let ((ran (host-code-run entry cpu)))
+                        '(let ((ran (host-code-run-wide entry cpu)))
                            (declare (type u32 ran))
                            (host-rec-count-add +rec-count-entered+ 1)
                            (host-rec-count-add +rec-count-ran+ ran)

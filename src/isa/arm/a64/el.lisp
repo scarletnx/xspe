@@ -250,6 +250,19 @@
   (setf (a64-refused cpu) what (a64-exc cpu) +exc-refused+)
   nil)
 
+(declaim (notinline a64-sp-misaligned))
+(defun a64-sp-misaligned (cpu)
+  "an access whose base is an SP that is no multiple of 16: the SP alignment fault pending where SCTLR_ELx.SA (at EL0
+   SCTLR_EL1.SA0) asks for it"
+  (declare (type a64 cpu))
+  (when (= (case (a64-el cpu)
+             (0 (bit-at (sreg sctlr-el1) 4)) (1 (bit-at (sreg sctlr-el1) 3)) (2 (bit-at (sreg sctlr-el2) 3))
+             (t (bit-at (sreg sctlr-el3) 3)))
+           1)
+    (setf (a64-xec cpu) +ec-sp-align+ (a64-xiss cpu) 0 (a64-xel cpu) 0 (a64-xnext cpu) 0 (a64-xfarv cpu) 0
+          (a64-xfar cpu) 0 (a64-exc cpu) +exc-sync+))
+  nil)
+
 ;;; ---- interrupts ------------------------------------------------------------------------
 
 ;; the virtual interrupts pending at EL0 and EL1 with EL2 enabled and TGE 0:
