@@ -71,6 +71,12 @@ xspe_ppc_files(PPU_BROADWAY_CELL broadway ON cell)
 xspe_eval_test(ppu_host_model ${XSPE_CORE} ${PPU_BROADWAY_CELL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC} ${PPU_T}/hostmodel.lisp)
 xspe_ppc_files(PPU_ESPRESSO espresso OFF)
 xspe_eval_test(ppu_espresso ${XSPE_CORE} ${PPU_ESPRESSO} ${PPU_T}/harness.lisp ${PPU_T}/espresso.lisp)
+add_test(NAME ppu_espresso_fp
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/ppu_espresso_fp.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${PPU_ESPRESSO} ${PPU_T}/harness.lisp ${PPU_T}/espressofp.lisp)
+set_tests_properties(ppu_espresso_fp PROPERTIES
+    PASS_REGULAR_EXPRESSION "ppu_espresso_fp: PASS"
+    FAIL_REGULAR_EXPRESSION "FAIL")
 xspe_eval_test(ppu_espresso_lower ${XSPE_CORE} ${PPU_ESPRESSO} ${PPU_T}/espressolower.lisp ${PPU_T}/run.lisp)
 xspe_lower_test(ppu_espresso ${XSPE_CORE} ${PPU_ESPRESSO} ${PPU_T}/espressolower.lisp)
 # declarative Cell PPU (PPE) cost model: instruction classes, cache tiers, GDDR3 readback penalty
