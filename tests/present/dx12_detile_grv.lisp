@@ -39,22 +39,45 @@
           (img3 (host-dx12p-texture 256 256 1 1 1 98 0)))
       ;; 1024x1024 RGBA8: wb=4096, rows=1024, bh=4, bd=0
       (let* ((sb1 (dev.gpu.nvgpu:mx-bl-size 4096 1024 1 4 0))
-             (at1 (present-reserve-upload p (+ 64 sb1) 256 1)))
+             (at1 (dx12-detile-reserve-upload p (+ 64 sb1))))
         (setf (pr-pipeline p) 123)
         (td-check "1024x1024 dispatch=1"
                   (test-mx-bl-detile p at1 sb1 4096 1024 1 img1 0 0 0 0 0 1024 1024 1 1 4096 1024 4 0) 1)
         (td-check "detile invalidates pr-pipeline" (pr-pipeline p) 0))
       ;; 100x64 RGBA8 (wb=400, non-256B-aligned -> out-pitch=512): bh=2, bd=0
       (let* ((sb2 (dev.gpu.nvgpu:mx-bl-size 400 64 1 2 0))
-             (at2 (present-reserve-upload p (+ 64 sb2) 256 1)))
+             (at2 (dx12-detile-reserve-upload p (+ 64 sb2))))
         (td-check "100x64 dispatch=1"
                   (test-mx-bl-detile p at2 sb2 400 64 1 img2 0 0 0 0 0 100 64 1 1 400 64 2 0) 1))
       ;; 256x256 BC7 (wb=1024, rows=64): bh=2, bd=0
       (let* ((sb3 (dev.gpu.nvgpu:mx-bl-size 1024 64 1 2 0))
-             (at3 (present-reserve-upload p (+ 64 sb3) 256 1)))
+             (at3 (dx12-detile-reserve-upload p (+ 64 sb3))))
         (td-check "256x256 BC7 dispatch=1"
                   (test-mx-bl-detile p at3 sb3 1024 64 1 img3 0 0 0 0 0 256 256 1 1 1024 64 2 0) 1))
       (td-check "3 gpu detile dispatches" *dx12-detile-dispatches* 3)
+      ;; 2b. Ring-boundary reservation: dx12-detile-reserve-upload flushes before staging so
+      ;; dx12-detile-dispatch never flips pr-slot out from under AT; and without headroom it returns 0 cleanly.
+      (let* ((slice (present-upload-slice))
+             (sb4 (dev.gpu.nvgpu:mx-bl-size 1024 64 1 2 0))
+             (st4 (logand (+ 64 sb4 3) (lognot 3)))
+             (al4 (gfx-align-up-u32 st4 256)))
+        (when (> slice (+ al4 512))
+          (let* ((slot-end (* (+ (pr-slot p) 1) slice)))
+            ;; Leave enough room for st4, but < 256B tail for CBV: reserve must flush first, dispatch keeps same slot.
+            (setf (pr-upload p) (- slot-end (+ al4 128)))
+            (let* ((at4 (dx12-detile-reserve-upload p st4))
+                   (slot-before (pr-slot p))
+                   (ok4 (test-mx-bl-detile p at4 sb4 1024 64 1 img3 0 0 0 0 0 256 256 1 1 1024 64 2 0)))
+              (td-check "ring-boundary reserve valid" (/= at4 #xFFFFFFFF) t)
+              (td-check "ring-boundary dispatch=1" ok4 1)
+              (td-check "ring-boundary no slot-flip" (pr-slot p) slot-before)))
+          ;; Bypass reserve-upload and leave < 256B in the current slice: dispatch must fail cleanly without flipping slot.
+          (let* ((slot-before (pr-slot p))
+                 (slot-end (* (+ slot-before 1) slice)))
+            (setf (pr-upload p) (- slot-end 128))
+            (td-check "no-headroom dispatch=0"
+                      (test-mx-bl-detile p (* slot-before slice) sb4 1024 64 1 img3 0 0 0 0 0 256 256 1 1 1024 64 2 0) 0)
+            (td-check "no-headroom no slot-flip" (pr-slot p) slot-before))))
       ;; 3. Oversized (> 16 MiB scratch) MUST return 0 (clean CPU fallback).
       (td-check "oversized fallback=0"
                 (test-mx-bl-detile p 0 (* 12 1024 1024) 8192 2048 1 img1 0 0 0 0 0 2048 2048 1 1 8192 2048 4 0) 0)
@@ -72,10 +95,10 @@
                   (dx12-detile-dispatch-ssbo p pso 65536 lin-sz 0 bl-sz 256 32 256 0 1 256 32 2 0) 0)
         (td-check "ssbo linear span overflow fallback=0"
                   (dx12-detile-dispatch-ssbo p pso 0 bl-sz 65536 (- lin-sz 4) 256 32 256 1 0 256 32 2 0) 0)
-        (td-check "5 gpu detile dispatches" *dx12-detile-dispatches* 5)))
+        (td-check "6 gpu detile dispatches" *dx12-detile-dispatches* 6)))
     (present-close))
   (if (= *td-fail* 0)
-      (format t "PASS: dx12_detile_grv (5 dispatches + fallbacks, 0 failures)~%")
+      (format t "PASS: dx12_detile_grv (6 dispatches + ring-boundary + fallbacks, 0 failures)~%")
       (error "dx12_detile_grv failed with ~D errors" *td-fail*)))
 
 (run-dx12-detile-grv-test)

@@ -13,7 +13,7 @@
             present-dx12-grv-why present-dx12-grv-bytes
             +dx12-detile-window+ +dx12-texdec-buf-bytes+ detile-begin detile-compile-dxil
             dx12-query-pred-compile-dxil dx12-query-cmp-compile-dxil dx12-xfb-indirect-compile-dxil
-            dx12-detile-dispatch dx12-detile-dispatch-ssbo define-dx12-detile
+            dx12-detile-reserve-upload dx12-detile-dispatch dx12-detile-dispatch-ssbo define-dx12-detile
             *dx12-detile-dispatches* present-dx12-detile-reset
             dx12-texdec-ensure-pool dx12-texdec-pso-of dx12-texdec-prepare dx12-texdec-band-rows
             dx12-texdec-reserve-upload dx12-texdec-dispatch *dx12-texdec-dispatches*)))
@@ -272,7 +272,7 @@
     (declare (type u64 pso))
     (when (= pso 0) (return-from present-dx12-query-eval-pred 0))
     (present-frame p)
-    (let ((cbv-off (present-reserve-upload p 256 256 1)))
+    (let ((cbv-off (present-reserve-upload p 256 256 0)))
       (declare (type u32 cbv-off))
       (when (= cbv-off #xFFFFFFFF) (return-from present-dx12-query-eval-pred 0))
       ;; P.qpred_buf layout: words 8..519 (byte 32..2079, 256 u64 segs), words 520..521 (byte 2080) dst u64
@@ -346,6 +346,30 @@
   (xfb-indirect-body)
   (detile-compile-dxil))
 
+(defun dx12-reserve-upload-headroom (p src-total headroom)
+  "Reserve SRC-TOTAL (256B-aligned) in P's current upload slice, ensuring HEADROOM bytes of aligned tail remain without flipping pr-slot -> offset or #xFFFFFFFF."
+  (declare (type present p) (type u32 src-total headroom))
+  (let* ((slice (present-upload-slice))
+         (al-src (gfx-align-up-u32 src-total 256))
+         (need (wrap 32 (+ al-src headroom))))
+    (declare (type u32 slice al-src need))
+    (when (or (< al-src src-total) (< need al-src) (and (> slice 0) (> need slice)))
+      (return-from dx12-reserve-upload-headroom #xFFFFFFFF))
+    (when (> slice 0)
+      (let* ((off (gfx-align-up-u32 (pr-upload p) 256))
+             (slot-base (wrap 32 (* (pr-slot p) slice)))
+             (slot-end (wrap 32 (+ slot-base slice))))
+        (declare (type u32 off slot-base slot-end))
+        (unless (and (>= off slot-base) (>= (+ off need) off) (<= (+ off need) slot-end))
+          (present-flush p)
+          (present-frame p))))
+    (present-reserve-upload p src-total 256 1)))
+
+(defun dx12-detile-reserve-upload (p src-total)
+  "Reserve SRC-TOTAL (256B-aligned) in P's current upload slice, ensuring 256B of aligned CBV headroom remain for dx12-detile-dispatch -> offset or #xFFFFFFFF."
+  (declare (type present p) (type u32 src-total))
+  (dx12-reserve-upload-headroom p src-total 256))
+
 (defun dx12-detile-dispatch (p pso at src-bytes row-bytes rows d image level layer x y z width height depth word)
   "Write detile header + 256B-aligned CBV and dispatch PSO -> CopyTextureRegion into IMAGE -> 1 on GPU, 0 fallback."
   (declare (type present p) (type u64 pso)
@@ -368,7 +392,7 @@
                    groups gx gy inv-row))
     (when (> (+ dst-byte-off out-bytes) +dx12-detile-window+)
       (return-from dx12-detile-dispatch 0))
-    (let ((cbv-off (present-reserve-upload p 256 256 1)))
+    (let ((cbv-off (present-reserve-upload p 256 256 0)))
       (declare (type u32 cbv-off))
       (when (= cbv-off #xFFFFFFFF)
         (return-from dx12-detile-dispatch 0))
@@ -648,21 +672,7 @@
 (defun dx12-texdec-reserve-upload (p src-total)
   "Reserve SRC-TOTAL (256B-aligned) in P's current upload slice, ensuring 576B of aligned CBV/header headroom remain for dx12-texdec-dispatch (flushing first if needed) -> offset or #xFFFFFFFF."
   (declare (type present p) (type u32 src-total))
-  (let* ((slice (present-upload-slice))
-         (al-src (gfx-align-up-u32 src-total 256))
-         (need (wrap 32 (+ al-src 576))))
-    (declare (type u32 slice al-src need))
-    (when (or (< al-src src-total) (< need al-src) (and (> slice 0) (> need slice)))
-      (return-from dx12-texdec-reserve-upload #xFFFFFFFF))
-    (when (> slice 0)
-      (let* ((off (gfx-align-up-u32 (pr-upload p) 256))
-             (slot-base (wrap 32 (* (pr-slot p) slice)))
-             (slot-end (wrap 32 (+ slot-base slice))))
-        (declare (type u32 off slot-base slot-end))
-        (unless (and (>= off slot-base) (>= (+ off need) off) (<= (+ off need) slot-end))
-          (present-flush p)
-          (present-frame p))))
-    (present-reserve-upload p src-total 256 1)))
+  (dx12-reserve-upload-headroom p src-total 576))
 
 (defun dx12-texdec-dispatch (p detile-pso kind at src-bytes lin-wb lin-rows bl-bh bl-bd
                              width height bw bh out-bpp flags image level layer z &optional (y 0))
