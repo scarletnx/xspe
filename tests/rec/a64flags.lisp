@@ -20,6 +20,7 @@
 (defconstant +adds-w2-w3-2+ #x31000862)  ; adds w2, w3, #2
 (defconstant +adds-w5-w6-3+ #x31000CC5)  ; adds w5, w6, #3
 (defconstant +adds-x0-x1-1+ #xB1000420)  ; adds x0, x1, #1
+(defconstant +add-x0-x1-1+  #x91000420)  ; add  x0, x1, #1
 (defconstant +adds-x2-x3-2+ #xB1000862)  ; adds x2, x3, #2
 (defconstant +cmp-w0-5+     #x7100141F)  ; subs wzr, w0, #5
 (defconstant +csel-w4-eq+   #x1A8600A4)  ; csel w4, w5, w6, eq
@@ -74,24 +75,24 @@
 
 (define-entry main "main" ()
   (host-wmem-reserve 39)
-  ;; 1. Dead ADDS W0 before overwriting ADDS W2: dead[0]=15, dead[1]=0, dead commits > 0
+  ;; 1. Dead ADDS W0 before overwriting ADDS W2: dead[0]=15, dead[1]=0, contract variant taken
   (rec-reset)
-  (setq *rec-field-dead* 0 *rec-field-commits* 0)
+  (setq *rec-field-dead* 0 *rec-field-commits* 0 *rec-contract-natives* 0)
   (wmem-write 32 (+ +org+ 0) +adds-w0-w1-1+)
   (wmem-write 32 (+ +org+ 4) +adds-w2-w3-2+)
   (wmem-write 32 (+ +org+ 8) +brk-0+)
   (let ((n (check-run 1 #xFFFFFFFF 5 0 0 0))
         (d0 (aref *rec-dead-fields-at* 0))
         (d1 (aref *rec-dead-fields-at* 1))
-        (elided *rec-field-dead*))
-    (declare (type u32 n d0 d1) (type u64 elided))
+        (cn *rec-contract-natives*))
+    (declare (type u32 n d0 d1) (type u64 cn))
     (host-write-string "1. dead-adds32: n=") (host-write-udec n)
     (host-write-string " dead=(") (host-write-udec d0) (host-write-string ",") (host-write-udec d1)
-    (host-write-string ") elided=") (host-write-udec elided) (host-newline))
+    (host-write-string ") contract=") (host-write-udec cn) (host-newline))
 
-  ;; 2. Dead CMP (SUBS WZR, W0, #5) before overwriting CMP: dead[0]=15, zero extra host code vs single CMP
+  ;; 2. Dead CMP (SUBS WZR, W0, #5) before overwriting CMP: dead[0]=15, extra dead CMP emits zero host bytes
   (rec-reset)
-  (setq *rec-field-dead* 0)
+  (setq *rec-field-dead* 0 *rec-contract-natives* 0)
   (wmem-write 32 (+ +org+ 0) +cmp-w0-5+)
   (wmem-write 32 (+ +org+ 4) +cmp-w0-5+)
   (wmem-write 32 (+ +org+ 8) +brk-0+)
@@ -99,17 +100,19 @@
   (let ((two-cmp-bytes *rec-pos*)
         (d0 (aref *rec-dead-fields-at* 0))
         (d1 (aref *rec-dead-fields-at* 1))
-        (elided *rec-field-dead*))
-    (declare (type u32 two-cmp-bytes d0 d1) (type u64 elided))
+        (cn *rec-contract-natives*))
+    (declare (type u32 two-cmp-bytes d0 d1) (type u64 cn))
     (rec-reset)
     (wmem-write 32 (+ +org+ 0) +cmp-w0-5+)
-    (wmem-write 32 (+ +org+ 4) +brk-0+)
+    (wmem-write 32 (+ +org+ 4) +cmp-w0-5+)
+    (wmem-write 32 (+ +org+ 8) +cmp-w0-5+)
+    (wmem-write 32 (+ +org+ 12) +brk-0+)
     (check-run 2 5 7 0 0 0)
-    (let ((one-cmp-bytes *rec-pos*))
-      (declare (type u32 one-cmp-bytes))
+    (let ((three-cmp-bytes *rec-pos*))
+      (declare (type u32 three-cmp-bytes))
       (host-write-string "2. dead-cmp: dead=(") (host-write-udec d0) (host-write-string ",") (host-write-udec d1)
-      (host-write-string ") elided=") (host-write-udec elided)
-      (host-write-string " same-size=") (host-write-udec (if (= two-cmp-bytes one-cmp-bytes) 1 0))
+      (host-write-string ") contract=") (host-write-udec cn)
+      (host-write-string " same-size=") (host-write-udec (if (= two-cmp-bytes three-cmp-bytes) 1 0))
       (host-newline)))
 
   ;; 3. Live NZCV across CSEL: dead[0]=0 (read by CSEL), dead[1]=15 (overwritten by second ADDS)
@@ -150,17 +153,31 @@
   (host-write-udec (aref *rec-dead-fields-at* 1)) (host-write-string ",")
   (host-write-udec (aref *rec-dead-fields-at* 2)) (host-write-string ")") (host-newline)
 
-  ;; 6. Dead shared-subexpr 64-bit ADDS: elides NZCV store while preserving GPR result
+  ;; 6. Dead shared-subexpr 64-bit ADDS: contract variant emits same size as non-flag ADD
   (rec-reset)
-  (setq *rec-field-dead* 0)
+  (setq *rec-field-dead* 0 *rec-contract-natives* 0)
   (wmem-write 32 (+ +org+ 0) +adds-x0-x1-1+)
   (wmem-write 32 (+ +org+ 4) +adds-x2-x3-2+)
   (wmem-write 32 (+ +org+ 8) +brk-0+)
   (check-run 6 #xFFFFFFFFFFFFFFFF 9 0 0 0)
-  (host-write-string "6. dead-adds64: dead=(")
-  (host-write-udec (aref *rec-dead-fields-at* 0)) (host-write-string ",")
-  (host-write-udec (aref *rec-dead-fields-at* 1))
-  (host-write-string ") elided=") (host-write-udec *rec-field-dead*) (host-newline)
+  (let ((adds-bytes *rec-pos*)
+        (d0 (aref *rec-dead-fields-at* 0))
+        (d1 (aref *rec-dead-fields-at* 1))
+        (cn *rec-contract-natives*))
+    (declare (type u32 adds-bytes d0 d1) (type u64 cn))
+    (rec-reset)
+    (wmem-write 32 (+ +org+ 0) +add-x0-x1-1+)
+    (wmem-write 32 (+ +org+ 4) +adds-x2-x3-2+)
+    (wmem-write 32 (+ +org+ 8) +brk-0+)
+    (check-run 6 #xFFFFFFFFFFFFFFFF 9 0 0 0)
+    (let ((add-bytes *rec-pos*))
+      (declare (type u32 add-bytes))
+      (host-write-string "6. dead-adds64: dead=(")
+      (host-write-udec d0) (host-write-string ",")
+      (host-write-udec d1)
+      (host-write-string ") contract=") (host-write-udec cn)
+      (host-write-string " same-size=") (host-write-udec (if (= adds-bytes add-bytes) 1 0))
+      (host-newline)))
 
   ;; 7. Early buffer truncation forces retry with all flags live: exact NZCV at truncated exit
   (rec-reset)
