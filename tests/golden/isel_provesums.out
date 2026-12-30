@@ -10,4 +10,5 @@
 8 signed lanes of 16 bits at 32 bits: 11 forms, proved
 4 signed lanes of 32 bits at 64 bits: 9 forms, proved
 8 lanes of 8 bits against a sum with lane 1 twice: 9 forms, refuted
+four sums in 128 bits: proved, 0 questions ran out of the whole budget
 [exit 0]

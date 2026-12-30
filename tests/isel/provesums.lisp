@@ -12,7 +12,9 @@
 ;;;;  1. the tree of lane adds wrapped to the lanes' width (A64's ADDV), its plan's forms counted;
 ;;;;  2. the sum of 2w bits (SADDLV, UADDLV): each lane pair extended and added in a lane of 2w bits, then
 ;;;;     those lanes added as in 1;
-;;;;  3. a plan that adds one lane twice is refuted, not proved.
+;;;;  3. a plan that adds one lane twice is refuted, not proved;
+;;;;  4. four sums that the solver proves one by one within the budget and not together: each 32 bits are asked before
+;;;;     the whole gets its budget (*PROVE-PART-BUDGET*), so no question runs out of it.
 
 (in-package :isel)
 
@@ -67,3 +69,14 @@
 ;; 3. a sum that reads lane 1 twice and lane 7 never is no tree of the 8 lanes
 (ps-prove "8 lanes of 8 bits against a sum with lane 1 twice"
           (ps-chain 8 8 :lanes '(0 1 2 3 4 5 6 1)) (ps-tree 8 8 '(:reg 1)))
+
+;; 4. two spellings of a sum that no rule makes one, in four lanes: about 800 conflicts a lane, 3200 as a whole
+(let ((*prove-budget* 2500) (*prove-part-budget* 2400) (out 0))
+  (clrhash *sat-memo*)
+  (let ((r (prove-same '(vmap 32 (lambda (x y) (wrap 32 (+ x y))) a b)
+                       '(vmap 32 (lambda (x y) (wrap 32 (+ (logxor x y) (ash (logand x y) 1)))) a b)
+                       :fields '((a . 128) (b . 128)))))
+    (maphash (lambda (name answer) (declare (ignore name))
+               (when (and (eq (svref answer 0) :unknown) (>= (svref answer 1) *prove-budget*)) (incf out)))
+             *sat-memo*)
+    (format t "four sums in 128 bits: ~(~A~), ~D questions ran out of the whole budget~%" (car r) out)))
