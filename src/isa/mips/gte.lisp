@@ -79,8 +79,8 @@
 
 ;; macros, so that a store of a register holds its read (a store's value is planned as written)
 (defmacro gte-ir-5bit (i)
-  "data register I (an IR) divided by 80h, saturated to 0..1Fh"
-  `(saturate 0 #x1F (ash (sext 32 (gte-d ,i)) -7)))
+  "data register I (an IR) divided by 80h, saturated to 0..1Fh: negative is 0, 1000h and above 1Fh"
+  `(if (= (bit-at (gte-d ,i) 31) 1) 0 (if (< (gte-d ,i) #x1000) (ash (gte-d ,i) -7) #x1F)))
 (defmacro gte-orgb-value ()
   "ORGB: IR1-3 divided by 80h, saturated to 0..1Fh, as 5:5:5 bits"
   `(logior (gte-ir-5bit 9) (ash (gte-ir-5bit 10) 5) (ash (gte-ir-5bit 11) 10)))

@@ -59,6 +59,20 @@
              (error "unknown call effect ~S; declared call effects in effect: ~S"
                     name (all-call-names)))))
 
+  ;; two questions about an instruction's writes and traps, for whoever lowers them
+  (defun state-trap-p (c)
+    "does trap condition C read state alone, no register (a coprocessor's use)?"
+    (labels ((reg-p (x) (cond ((consp x) (or (reg-p (car x)) (reg-p (cdr x)))) (t (eq x :reg)))))
+      (and (consp c) (not (reg-p c)))))
+  (defun drop-held-reads (w keepp)
+    "writes W without an effect whose value a write that KEEPP takes holds: a read recorded as an effect (the
+     GTE's register, by SWC2)"
+    (remove-if (lambda (x)
+                 (and (consp (car x)) (eq (caar x) :effect) (not (funcall keepp x))
+                      (labels ((held (e) (or (equal e (cdr x)) (and (consp e) (or (held (car e)) (held (cdr e)))))))
+                        (some (lambda (s) (and (funcall keepp s) (held (cdr s)))) w))))
+               w))
+
   (defun call-param-bits (info)
     (mapcar #'third (call-params info)))
 

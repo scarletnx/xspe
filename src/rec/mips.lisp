@@ -541,6 +541,34 @@
           (declare (type u32 insn) (ignorable insn))
           (case (,decode insn) ,@(nreverse rmws) (t 0))))))
 
+  (defun guard-defs (isa prefix)
+    "P-ACCESS-GUARDED-P (does a load or store trap on state alone, as a coprocessor's use?) and P-ACCESS-GUARD (that
+     trap's plan into (:keep 0), nonzero where it traps; EMIT nil counts). A guarded one with no plan is refused"
+    (let ((defs nil) (guards nil) (decode (mips-decoder isa)) (key (rec-mips-isel-host)))
+      (dolist (i (isa-insn-list isa))
+        (let* ((info (or (isel:mips-load-info i) (isel:mips-store-info i)))
+               (traps (remove-if-not #'core:state-trap-p (getf info :traps))))
+          (when traps
+            (let* ((fn (mips-rec-name prefix "ACCESS-GUARD/" (symbol-name (insn-name i))))
+                   (c (if (cdr traps) `(or ,@traps) (first traps)))
+                   (variants (isel::with-mips-rec-leaves (key i)
+                               (let ((plan (funcall (isel::mips-rec-host key isa :cond) i c)))
+                                 (and plan (isel::mips-rec-search key i (list (cons '(:keep 0) plan))))))))
+              (when (some (fits-on isa) variants)
+                (push (gen-emitter fn i variants) defs))
+              (push `(,(insn-index i) ,(if (some (fits-on isa) variants) `(progn (,fn insn emit) t) :none))
+                    guards)))))
+      (setq guards (nreverse guards))
+      `(,@(nreverse defs)
+        (defun ,(mips-rec-name prefix "ACCESS-GUARDED-P") (insn)
+          (declare (type u32 insn) (ignorable insn))
+          (case (,decode insn) (,(mapcar #'first guards) t) (t nil)))
+        (defun ,(mips-rec-name prefix "ACCESS-GUARD") (insn emit)
+          (declare (type u32 insn) (ignorable insn emit))
+          (case (,decode insn)
+            ,@(loop for (k form) in guards unless (eq form :none) collect `(,k ,form))
+            (t nil))))))
+
   (defun vaddr-defs (isa prefix)
     "P-VADDR: the address a load or store accesses (64 bits on the
      VR4300, 32 on the R3000A), 1 for another instruction (no access is at
@@ -904,6 +932,7 @@
            (:memory `(,@(vaddr-defs isa prefix)
                       ,@(load-defs isa prefix)
                       ,@(store-defs isa prefix)
+                      ,@(guard-defs isa prefix)
                       ,@(delay-defs isa prefix)
                       ,@(and (regmap-opt :stack-host) (stack-defs isa prefix))))
            (:window (window-defs isa prefix key)))
@@ -1666,7 +1695,7 @@
   (rec-stack-if
    (let ((n (rec-acc-bits insn)))
      (declare (type u32 n))
-     (and (/= n 0) (= (rec-acc-base insn) (rec-sp-reg))
+     (and (/= n 0) (not (rec-access-guarded-p insn)) (= (rec-acc-base insn) (rec-sp-reg))
           (= *rec-sp-known* 1) (= (logand (rec-acc-off insn) (- (ash n -3) 1)) 0)))
    nil))
 
@@ -1771,11 +1800,24 @@
    nil)
   t)
 
+(defun rec-guard-ok-p (insn)
+  "is INSN free of a trap on state, or has that trap a plan? (The plan's temporaries counted)"
+  (declare (type u32 insn))
+  (or (not (rec-access-guarded-p insn)) (rec-access-guard insn nil)))
+
+(defun rec-emit-guard (insn)
+  "an access's trap on state (a coprocessor's use), before the native way: to the interpreter's way where it traps"
+  (declare (type u32 insn))
+  (when (rec-access-guard insn t)
+    (rec-record-out (rec-emit-test-u32-nz (aref *rec-kept* 0) 1))
+    (setq *rec-reserved* 0))
+  nil)
+
 (defun rec-native-store-p (insn)
   "is INSN a store with plans that the machine's map may write natively (DEFINE-REC-RAM-WRITE)? (Its address
    plans counted)"
   (declare (type u32 insn))
-  (and (/= (rec-store-bits insn) 0) (rec-ram-writes-p) (rec-store-addr insn nil) t))
+  (and (/= (rec-store-bits insn) 0) (rec-ram-writes-p) (rec-store-addr insn nil) (rec-guard-ok-p insn) t))
 
 (defun rec-store-count (insn)
   "the value's plans of a store the first pass counts (its address's REC-NATIVE-STORE-P counted)"
@@ -1802,6 +1844,7 @@
     (declare (type u32 done n) (type u64 pre-dirty))
     (setq *rec-reserved* 0 *rec-nouts* 0)
     (rec-begin-insn)
+    (rec-emit-guard insn)
     (rec-store-addr insn t)
     (if (= (rec-store-rmw insn) 1)
         (progn
@@ -1820,6 +1863,8 @@
           (rec-mem-write n (rec-store-high insn))))
     (setq *rec-reserved* 0)
     (unless (= prev 0) (rec-land prev insn))
+    ;; a unit it waits for (the GTE, by SWC2), on the native way: the interpreter's charges its own
+    (rec-emit-units insn)
     (when (/= *rec-nouts* 0)
       (let ((dirty *rec-dirty*))
         (declare (type u64 dirty))
@@ -1858,7 +1903,7 @@
   "is INSN a load with a native way whose address plan holds under its fields? (A value plan that does not, a
    load to r0's on the VR4300, writes nothing, as the load does)"
   (declare (type u32 insn))
-  (and (/= (rec-load-bits insn) 0) (rec-load-addr insn nil)))
+  (and (/= (rec-load-bits insn) 0) (rec-load-addr insn nil) (rec-guard-ok-p insn)))
 
 (defun rec-load-count (insn)
   "the value's plans of a load the first pass counts (its address's REC-NATIVE-LOAD-P counted)"
@@ -1889,8 +1934,8 @@
 ;;; computes the address from the base's old value (the base may be the
 ;;; register in flight) and lands it, or an exception does.
 
-(declaim (type (simple-array u32 (4)) *rec-outs* *rec-io-outs*) (type u8 *rec-nouts* *rec-io-nouts*))
-(defparameter *rec-outs* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+(declaim (type (simple-array u32 (8)) *rec-outs*) (type (simple-array u32 (4)) *rec-io-outs*) (type u8 *rec-nouts* *rec-io-nouts*))
+(defparameter *rec-outs* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
   "where the rel32 of each jump to the interpreter's way of the load being written ends")
 (defparameter *rec-nouts* 0)
 (defparameter *rec-io-outs* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -2211,6 +2256,7 @@
     ;; the temporaries free again: REC-NATIVE-LOAD-P counted the plans
     (setq *rec-reserved* 0 *rec-nouts* 0)
     (rec-begin-insn)
+    (rec-emit-guard insn)
     (rec-load-addr insn t)
     (setq *rec-acc-insn-i* i)
     (rec-mem-read n (rec-load-high insn))

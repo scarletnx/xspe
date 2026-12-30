@@ -440,7 +440,7 @@
     ;; signature matching: code patterns found by one built tree (sigmatch.lisp)
     #:sigmatch-hex #:sigmatch-tree #:sigmatch-forms #:defsigmatch
     ;; declared call effects and side-effect metadata (call.lisp)
-    #:defcall #:*calls* #:find-call #:all-calls #:all-call-names #:call-info #:call-info-p
+    #:defcall #:state-trap-p #:drop-held-reads #:*calls* #:find-call #:all-calls #:all-call-names #:call-info #:call-info-p
     #:call-name #:call-c-name #:call-state-var #:call-state-type #:call-params #:call-param-bits
     #:call-result #:call-result-bits #:call-memory #:call-channels #:call-blocking
     #:call-registers #:call-flags #:call-end-block-p #:call-doc

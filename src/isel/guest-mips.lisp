@@ -255,7 +255,8 @@
         (multiple-value-bind (w traps) (mips-writes insn (guest-assumptions insn) canon)
           (let* ((w0 (drop-place-reads w))
                  (read-effs (remove-if-not (lambda (x) (mips-bus-read-effect-p (car x))) w0))
-                 (w (remove-if (lambda (x) (or (mips-translate-effect-p (car x)) (mips-bus-read-effect-p (car x)))) w0)))
+                 (w (core:drop-held-reads (remove-if (lambda (x) (or (mips-translate-effect-p (car x)) (mips-bus-read-effect-p (car x)))) w0)
+                                          (lambda (x) (mips-bus-op-bits (cdr x) "-WRITE" 3)))))
             (flet ((unwrap-exc (u)
                      (if (and (consp u) (eq (car u) 'if) (= (length u) 4)
                               (equal (second u) '(= (isa.mips:mips-exc core:cpu) 0)) (eq (fourth u) :none))
@@ -628,13 +629,10 @@
                  (push (list (insn-name insn) (mips-rec-search key insn writes)) out)))))))))
 
   (defun mips-load-align-p (info)
-    "are the trap conditions of load INFO (MIPS-LOAD-INFO) at most its
-     address's alignment, which the block tests before the native way? (a
-     byte's none; checked by MIPS-REC-LOAD-ALIGN-PROOF)"
-    (let ((traps (getf info :traps)))
+    "are INFO's traps, those on state apart, at most the alignment the block tests?"
+    (let ((traps (remove-if #'core:state-trap-p (getf info :traps))))
       (or (null traps)
-          (and (null (cdr traps)) (> (getf info :n) 8)
-               (not (eq (first traps) t)) (not (eq (first traps) :unknown))))))
+          (and (null (cdr traps)) (> (getf info :n) 8) (not (member (first traps) '(t :unknown)))))))
 
   (defun mips-rec-load-writes (key insn &optional canon)
     "-> the address, value writes and bit width of load INSN in host KEY's terms (loaded bits (:reg +LOADED-REG+))"
@@ -794,7 +792,7 @@
      where its address VA (in the host's view) is not aligned to its size,
      the test the block makes before the native way; else the status of the
      proof that failed"
-    (let ((traps (getf info :traps)))
+    (let ((traps (remove-if #'core:state-trap-p (getf info :traps))))
       (when traps
         (let ((r (prove-same `(b2i ,(first traps))
                              `(b2i (/= (wrap ,(1- (integer-length (floor (getf info :n) 8))) ,va) 0))
