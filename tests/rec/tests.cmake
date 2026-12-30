@@ -1680,6 +1680,24 @@ xspe_eval_test(rec_poolreads EXPECT_NONZERO ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}
 xspe_eval_test(rec_poolroom ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_core}/block.lisp ${rec_core}/guest.lisp ${rec_t}/poolroom.lisp)
+# declarative memory-window guards (src/rec/memwin.lisp): macro-time checks, executing whole-span (12/32/36/128B)
+# range/grain guards, and :append FIFO host-array window on x86-64
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    xspe_ppc_files(rec_memwin_ppc broadway OFF)
+    set(rec_memwin_regmap)
+    xspe_rec_auto_regmap(rec_memwin_regmap "${rec_auto_gen}" ppc x86)
+    xspe_lower_run(rec_memwin rec_memwin NO_ECL
+        ${XSPE_CORE} ${rec_memwin_ppc} ${XSPE_X86_BUILD}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_memwin_regmap}
+        ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86}
+        ${rec_core}/vec.lisp ${rec_core}/space.lisp
+        ${rec_gen} ${rec_core}/genx86.lisp
+        ${rec_core}/block.lisp ${rec_core}/lcode.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
+        ${rec_core}/guest.lisp ${rec_core}/memwin.lisp
+        ${rec_t}/memwin.lisp)
+endif()
 # a guest's barrier where its threads never run at once: native, and no host barrier (rec_order has the other build)
 xspe_eval_test(rec_order_off ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp

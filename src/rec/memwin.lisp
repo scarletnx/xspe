@@ -51,6 +51,7 @@
   (setq *rec-io-nouts* (+ *rec-io-nouts* 1))
   nil)
 
+(defconstant +rec-guard-max-outs+ 32 "capacity of *REC-GUARD-OUTS*")
 (declaim (type (simple-array u32 (32)) *rec-guard-outs*)
          (type u8 *rec-guard-nouts*)
          (type u32 *rec-guard-ram-miss*))
@@ -156,9 +157,27 @@
         (error "define-rec-mem-guard: row ~S requires :base and :size" row-name))
       (when append
         (unless (and buf count open)
-          (error "define-rec-mem-guard: :append row ~S requires :buf, :count, and :open" row-name)))
+          (error "define-rec-mem-guard: :append row ~S requires :buf, :count, and :open" row-name))
+        (when (and (integerp cap) (or (<= cap 0) (> cap 256)))
+          (error "define-rec-mem-guard: :append row ~S :cap ~D must be in 1..256 (8-bit counter)" row-name cap))
+        (when (and (integerp cap) (integerp max-bytes) (<= cap max-bytes))
+          (error "define-rec-mem-guard: :append row ~S :cap ~D must exceed :max-bytes ~D" row-name cap max-bytes)))
       (list :name row-name :append append :when when :mask mask :base base :size size :pa pa
             :cross cross :marks marks :buf buf :count count :open open :cap cap :big big :max-bytes max-bytes)))
+
+  (defun rec-mem-guard-worst-misses (pre top-cross ram-rows append-rows)
+    "Conservative upper bound on miss jumps recorded for a 128-byte span across all declared rows."
+    (let ((n (+ 1 (length pre) (if top-cross 1 0))))
+      (dolist (row ram-rows)
+        (when (getf row :cross) (incf n))
+        (dolist (m (getf row :marks))
+          (let* ((raw (getf m :shift))
+                 (sh (cond ((integerp raw) raw)
+                           ((and (symbolp raw) (boundp raw) (integerp (symbol-value raw))) (symbol-value raw))
+                           (t nil))))
+            (incf n (if sh (+ (ceiling 128 (ash 1 sh)) 2) 1)))))
+      (incf n (* 3 (length append-rows)))
+      n))
 
   (defun rec-mem-guard-mark-form (mark)
     (destructuring-bind (&key table (base 0) shift stores-only (pre-marked 0) (single-grain-max 0)) mark
@@ -251,6 +270,13 @@
         (t (error "define-rec-mem-guard ~S: unknown clause ~S" name c))))
     (setq ram-rows (nreverse ram-rows) append-rows (nreverse append-rows))
     (unless ram-rows (error "define-rec-mem-guard ~S: at least one RAM :row is required" name))
+    (when (getf (first ram-rows) :when)
+      (error "define-rec-mem-guard ~S: first RAM :row ~S cannot have :when (at least one unconditional RAM row is required)"
+             name (getf (first ram-rows) :name)))
+    (let ((worst (rec-mem-guard-worst-misses pre top-cross ram-rows append-rows)))
+      (when (> worst +rec-guard-max-outs+)
+        (error "define-rec-mem-guard ~S: worst-case miss jumps (~D) exceed *REC-GUARD-OUTS* capacity (~D)"
+               name worst +rec-guard-max-outs+)))
     (let ((hit-vars (loop for k from 1 below (length ram-rows)
                           collect (intern (format nil "HIT-~D" k) :rec)))
           (desc (list :ram-rows ram-rows :append-rows append-rows)))
@@ -290,8 +316,9 @@
    RAM range-miss (writing BYTES bytes into buffer + count while count + bytes < cap and open != 0, and
    merging right after RAM-BODY so any base-register update runs for both paths). Expands with zero overhead
    when NAME declares no :append rows."
-  (let* ((desc (cdr (assoc name *rec-mem-guards*)))
-         (append-rows (getf desc :append-rows)))
+  (let* ((entry (or (assoc name *rec-mem-guards*)
+                    (error "with-rec-mem-append: unknown guard ~S (not declared with DEFINE-REC-MEM-GUARD)" name)))
+         (append-rows (getf (cdr entry) :append-rows)))
     (if (null append-rows)
         `(progn
            (,name ,ea ,pa 1 ,bytes ,t1 ,t2 ,check-pre)

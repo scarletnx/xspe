@@ -1,0 +1,1 @@
+rec_memwin: all span (12/32/36/128B) and :append FIFO checks passed
