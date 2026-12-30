@@ -48,3 +48,24 @@
       (format t "~(~A~): left out ~A ~A~%" kind
               (left-out-p `(if (= x 0) (raise ,kind) (setq y (+ x 1))))
               (left-out-p `(if (= x 0) (setq y (+ x 1)) (raise ,kind)))))))
+
+;; The pinned Vulkan spec promises no float controls. A layer fits exactly in f32,
+;; while a register multiply still needs the device's float guarantees.
+(define-spv-translator sm53spec :isa isa.nvsass::sm53 :hosts (:spv-float-flush :spv-float)
+  :device-modes ()
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
+  :names (isa.nvsass::exit isa.nvsass::texs isa.nvsass::fmul-r))
+
+(flet ((probe (insn)
+         (let ((x (make-sm53spec-xl))
+               (words (isa.nvsass:sm53-program (list insn '(exit)))))
+           (replace (sm53spec-code x) words)
+           (setf (sm53spec-stage x) 1)
+           (let ((n (sm53spec-translate x (length words) 0 0)))
+             (if (plusp n) :ok (sm53spec-why x))))))
+  (format t "pinned spec: TEXS array ~A, FMUL ~A~%"
+          (probe '(texs :rd 0 :rd2 2 :ra 10 :rb 12 :offset 1 :ttype 8 :swz 4 :fp32 1 :pred 7))
+          (probe '(fmul-r :rd 0 :ra 0 :rb 4 :pred 7))))

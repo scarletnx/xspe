@@ -9,4 +9,5 @@ atom-cas: ok=1 why=0 win=1 words>0=1
 misaligned: left out T T
 not-described: left out NIL NIL
 illegal: left out NIL NIL
+pinned spec: TEXS array OK, FMUL 9
 [exit 0]
