@@ -13,4 +13,6 @@ wide values, a spill area of 64 slots: fits
 the spill holds 16 vector registers, reads 13 pool entries 26 times, keeps 13 values in 26 slots
 its code: 13 values stored, 24 loaded back; the block is one with wide values: yes
 spilled :fpflags pool accounting: ok (loads=12, consts=10)
+leaves read three times: held, level 1 needs 10 of 8 registers
+fits at level 1: 6 values stored, 12 loaded back
 [exit 0]

@@ -2368,17 +2368,22 @@
          (<= (getf (cdr sp) :values) +rec-pool-insn+) (<= (getf (cdr sp) :loads) +rec-pool-insn-loads+)
          (<= (getf (cdr sp) :slots) (rec-gen-spill-slots))))
 
+  (defun uses-leaves-again (uses)
+    "USES with each leaf of a general or XMM register read once: every reader loads it again where it lives"
+    (mapcar (lambda (e) (if (and (eq (cadar e) :leaf) (member (kind-class (caar e)) '(:i64 :v128))) (cons (car e) 1) e)) uses))
+
   (defun variant-spill (writes)
     "the first level of the spill whose needs fit (SPILL-FITS-P): 0, the shared plans in their
      registers with the pool's values copied; 1, as few of the subplans read again as fit kept in the
-     spill area too; 2, all of them and a form's operands too; else nil. Each level moves more to memory, and memory costs cycles: the
-     least that fits is taken"
+     spill area too, with the leaves held for their next reader, else each loaded again where it is read
+     (USES-LEAVES-AGAIN); 2, all of them and a form's operands too; else nil. Each level moves more to
+     memory, and memory costs cycles: the least that fits is taken"
     (when (spill-applies-p writes)
       (multiple-value-bind (pwrites kinds uses roots reads consts loads shared opbase ktemps)
           (variant-spill-prep writes)
-        (dolist (level '(0 1 2) nil)
-          (let ((sp (variant-spill-need-1 level pwrites kinds uses roots reads consts loads shared opbase ktemps)))
-            (when (spill-fits-p sp) (return sp)))))))
+        (loop for (level us) in `((0 ,uses) (1 ,uses) (1 ,(uses-leaves-again uses)) (2 ,uses))
+              for sp = (variant-spill-need-1 level pwrites kinds us roots reads consts loads shared opbase ktemps)
+              when (spill-fits-p sp) return sp))))
 
   (defun spill-op-count (once spill)
     "about how many host operations SPILL (VARIANT-SPILL's of writes that are ONCE operations with each value

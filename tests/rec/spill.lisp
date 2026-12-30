@@ -221,3 +221,29 @@
       (labels ((has-reset (x) (and (consp x) (or (eq (car x) :fpflags-reset) (some #'has-reset x)))))
         (when (has-reset emit) (error ":fpflags-reset leaked into gen-variant emit"))))
     (format t "spilled :fpflags pool accounting: ok (loads=~D, consts=~D)~%" loads (length consts))))
+
+;; Ten sums of nine constants and six constants, each read by three chains, the second in the opposite order: with
+;; the constants held for the next reader even all ten sums in the spill area leave too few registers, and no
+;; constant is a value the area may keep. Each constant is loaded again where it is read instead: only as many sums
+;; stored as fit, no form's operand, and no sum computed again.
+(let* ((isel::*prove-isa* 'isa.spu::spu)
+       (constant (lambda (n) `(:leaf ,(+ #x500000 n))))
+       (chain (lambda (op xs) (reduce (lambda (a b) (op-node op a b)) xs)))
+       (xs (append (loop for i below 10
+                         collect (funcall chain 'isa.x86::add.r/m64.r64
+                                          (loop for j below 9 collect (funcall constant (+ 100 (* 10 i) j)))))
+                   (loop for i below 6 collect (funcall constant i))))
+       (ws (list (cons '(:gpr isa.spu::rc)
+                       (funcall chain 'isa.x86::xor.r/m64.r64
+                                (list (funcall chain 'isa.x86::or.r/m64.r64 xs)
+                                      (funcall chain 'isa.x86::or.r/m64.r64 (reverse xs))
+                                      (funcall chain 'isa.x86::and.r/m64.r64 xs))))))
+       (*rec-gen-spill-slots* 64))
+  (multiple-value-bind (order writes fits plan) (writes-order ws)
+    (declare (ignore writes))
+    (with-operand-order (order)
+      (format t "leaves read three times: held, level 1 needs ~D of ~D registers~%"
+              (getf (cdr (variant-spill-need ws 1)) :temps) (rec-gen-nscratch)))
+    (let ((emit (gen-variant ws)))
+      (format t "~:[no fit~;fits~] at level ~D: ~D values stored, ~D loaded back~%" fits (and (consp plan) (getf (cdr plan) :spill))
+              (count-forms 'rec-spill-out emit) (count-forms 'rec-spill-in emit)))))

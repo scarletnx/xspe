@@ -220,9 +220,13 @@ ones computed first first; not a leaf, nor a write's result, held for the
 commits) at their first reader (`rec-spill-out`) and loads each into a
 register of its own for each other (`rec-spill-in`), the store only where a
 static choice taken leads to one of them (`share-settle`; a pin and a
-copied static value too); level 2 stores all of
-them, and each form's operands but the last one computed as soon as each
-is computed, loaded back for the form (outside the static choices). What fits shared never spills.
+copied static value too). A leaf read again is held in a register for its
+next reader; where that alone is too many, level 1 is asked once more with
+each leaf loaded again where it is read (`uses-leaves-again`: a guest
+register, a constant). Level 2 stores all the subplans read again, and each
+form's operands but the last one computed as soon as each is computed,
+loaded back for the form (outside the static choices). What fits shared
+never spills.
 
 **An instruction that does not fit.** isel may cover an instruction with
 plans that neither the map's scratch registers and an instruction's share
