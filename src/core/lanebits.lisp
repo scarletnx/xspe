@@ -240,8 +240,9 @@
              `(wrap ,(integer-length (third x)) ,(second x)))
             (t x))))
 
-  (defun lane-value-alternatives (expr w fits)
-    "other spellings of EXPR, a lane of W bits, FITS telling a value of at most W bits:
+  (defun lane-value-alternatives (expr w fits direct)
+    "other spellings of EXPR, a lane of W bits, FITS telling a value of at most W bits, DIRECT a lane that one of the
+     host's own instructions computes (the cover's tiles that match it):
        a product cut to the lane, each factor as the field of a lane it is (LANE-FACTOR); one of a half read with its
        sign and a half read without, as the product of both read with it and the first where the second's top bit is
        set, a half up;
@@ -251,8 +252,9 @@
        a lane that is 0, as one that is not above it;
        a rotate of fewer bits than the lane, as its two shifts cut to its width;
        a saturation flag (SATS-P, SATU-P), as 1 where the number is past either bound;
-       a word's leading zeros, read off a conversion to a float; an unsigned word's conversion to a single
-       through the signed one"
+       and, only where the host has no instruction for it (each is longer than one, and the cover would try it in
+       every place the lane stands): a word's leading zeros, read off a conversion to a float; an unsigned word's
+       conversion to a single through the signed one"
     (let ((out nil) (inner (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr)) (= (length (third expr)) 3) (third expr)))
           (test (and (consp expr) (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)) (= (length (second expr)) 3) (second expr))))
       (when (and (consp expr) (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (< (second expr) w)
@@ -263,20 +265,23 @@
       ;; a word's leading zeros as the exponent of its highest bit, which a conversion from a signed word finds: the
       ;; bit below it cleared, so that rounding cannot carry into the exponent; a set top bit leaves the sign in the
       ;; difference, which the maximum takes to 0
-      (when (and (consp expr) (eq (car expr) 'clz) (eql (second expr) w) (= w 32))
+      (when (and (consp expr) (eq (car expr) 'clz) (eql (second expr) w) (= w 32) (not (funcall direct expr)))
         (let* ((x (third expr)) (y `(logand ,x (logxor (wrap ,w (ash ,x -1)) ,(1- (ash 1 w))))))
           (push `(max 0 (sext ,w (wrap ,w (min 32 (sext ,w (wrap ,w (- 158 (ash (int-to-f :f32 :rne (sext ,w ,y)) -23))))))))
                 out)))
       ;; an unsigned word to a single through the signed conversion: with the top bit set, the half (its lost bit
-      ;; kept as the rounding's) converted and its exponent raised by one
+      ;; kept as the rounding's) converted and its exponent raised by one. A word whose top bit is 0 is its own signed
+      ;; number: SIMP takes the sign of the half away again, and the half of the half would follow without end
       (when (and (consp expr) (eq (car expr) 'int-to-f) (= w 32) (= (length expr) 4) (eq (second expr) :f32)
-                 (not (and (consp (fourth expr)) (eq (car (fourth expr)) 'sext))))
-        (let ((rm (third expr)) (x (fourth expr)))
-          (when (eq rm :rne)
-            (push `(if (< (sext 32 ,x) 0)
-                       (wrap 32 (+ (int-to-f :f32 :rne (sext 32 (logior (ash ,x -1) (logand ,x 1)))) 8388608))
-                       (int-to-f :f32 :rne (sext 32 ,x)))
-                  out))))
+                 (eq (third expr) :rne) (not (and (consp (fourth expr)) (eq (car (fourth expr)) 'sext)))
+                 (not (funcall direct expr)))
+        (let* ((x (fourth expr)) (signed `(int-to-f :f32 :rne (sext 32 ,x))))
+          (push (if (funcall fits `(ash ,x 1))
+                    signed
+                    `(if (< (sext 32 ,x) 0)
+                         (wrap 32 (+ (int-to-f :f32 :rne (sext 32 (logior (ash ,x -1) (logand ,x 1)))) 8388608))
+                         ,signed))
+                out)))
       (when (and (consp expr) (member (car expr) '(sats-p satu-p)) (= (length expr) 3) (integerp (second expr)))
         (let* ((k (second expr)) (x (third expr)) (signed (eq (car expr) 'sats-p))
                (lo (if signed (- (ash 1 (1- k))) 0)) (hi (1- (ash 1 (if signed (1- k) k)))))

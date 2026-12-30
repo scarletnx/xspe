@@ -2308,7 +2308,7 @@
                                       ((and (consp y) (eq (car y) '-) (= (length y) 2) (count-p (second y)))
                                        (second y))))
                  (pure-int-p (x) (or (integerp x) (and (consp x) (member (car x) '(+ - * > < = >= <= sext wrap)) (every #'pure-int-p (cdr x))))))
-          (dolist (r (lane-value-alternatives expr w #'fits)) (push r out)) ; core's, true of any host
+          (dolist (r (lane-value-alternatives expr w #'fits (lambda (x) (tile-matches x (lane-kind w))))) (push r out)) ; core's
           (let ((rf (lambda (x) (lane-range x w))))
             (dolist (r (append (sat-value-alts expr w rf #'fits t) (sat-flag-alts expr w rf #'fits t) (mulh-double-alts expr w #'fits rf t)))
               (push r out)))

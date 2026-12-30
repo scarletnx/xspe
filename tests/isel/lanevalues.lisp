@@ -22,10 +22,16 @@
                      (wrap ,w (+ x ,(- (ash 1 w) 4))) (wrap ,w (+ x ,(ash 1 (1- w))))
                      (if (> (sext ,h x) (sext ,w y)) x y) (if (< (sext ,h x) -3) x y)
                      (if (> (+ x y) ,top) ,top 0)))
-          (let ((others (lane-value-alternatives e w fits)))
+          (let ((others (lane-value-alternatives e w fits (constantly nil))))
             (format t "~D ~(~S~): ~D~%" w e (length others))
             (dolist (o others) (check w e o))))
+        ;; a word's leading zeros and its conversion to a single, and the conversion of a word whose top bit is 0
+        (when (= w 32)
+          (dolist (e '((clz 32 x) (int-to-f :f32 :rne x) (int-to-f :f32 :rne (logior (ash x -1) (logand x 1)))))
+            (let ((others (lane-value-alternatives e w fits (constantly nil))))
+              (format t "~D ~(~S~): ~(~S~)~%" w e others)
+              (dolist (o others) (check w e o)))))
         ;; what is none of them has none
         (dolist (e `((wrap ,w (* x y)) (wrap ,w (+ x 4)) (if (> x y) x y) (if (> (+ x y) ,(1- top)) ,top 0)))
-          (format t "~D ~(~S~): ~S~%" w e (lane-value-alternatives e w fits))))))
+          (format t "~D ~(~S~): ~S~%" w e (lane-value-alternatives e w fits (constantly nil)))))))
   (format t "~D spellings, ~D not proved~%" n bad))
