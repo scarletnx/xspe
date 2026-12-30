@@ -1,0 +1,6 @@
+unfold: (LOGIOR (ASH (:RF HI 1) 64) (:REG 1)), the graph stays one
+fold: (:RF V 1), the graph stays one
+abstract, A: (:REG (:ABS-COMMON-U 1 32)), the graph stays one
+abstract, B: (:REG (:ABS-COMMON-U 1 32)), the graph stays one
+1 common part
+[exit 0]
