@@ -13,7 +13,8 @@
 ;;;;      (store, IC IVAU, DSB, a flag; the reader's ISB), the cores in turns of several lengths;
 ;;;;      and a block's links refreshed in another address space.
 ;;;;   6. FP trapped by CPACR_EL1.FPEN and CPTR_EL3.TFP at block entry, then enabled by ERET.
-;;;;   7. Plan-covered Advanced SIMD block asserted to compile with zero *REC-FALLBACK*.
+;;;;   7. Plan-covered Advanced SIMD block asserted to compile with zero *REC-FALLBACK*; loads and stores of pages the
+;;;;      MMU found, which no step of the interpreter runs, and what makes such a page go.
 ;;;;   8. Deterministic randomized programs (ALU, branches, SIMD, loads/stores, LDTR/STTR) under
 ;;;;      the MMU at full, chained, and small budgets.
 
@@ -43,6 +44,11 @@
           (setf (isa.a64::a64-irq *b*) (logand v 1)))
       (wmem-write 32 pa v :le))
   nil)
+
+;; every page but +MMIO+'s is plain memory
+(defun a64-bus-data-direct-p (pa-page ns write-p)
+  (declare (type u64 pa-page) (type (unsigned-byte 1) ns write-p) (ignore ns write-p))
+  (if (= pa-page +mmio+) 0 1))
 
 (defmacro a64w (name &rest fields)
   (apply #'isa-encode 'isa.a64::a64 name
@@ -979,6 +985,89 @@
           (host-newline)))))
   nil)
 
+;;; ---- 7b. The data pages: loads and stores that no step of the interpreter runs, and when a page goes ----------
+(defun put-loop (pc a b)
+  "at PC two instructions that go round for ever"
+  (declare (type u64 pc) (type u32 a b))
+  (put-word pc a)
+  (put-word (+ pc 4) b)
+  (put-word (+ pc 8) (a64w isa.a64::b-uncond :imm26 (wrap 26 -2)))
+  nil)
+
+(defun loop-at (pc turns rec-p)
+  "*B* goes on at PC for TURNS turns of 63 instructions"
+  (declare (type u64 pc) (type u32 turns) (type boolean rec-p))
+  (setf (a64-pc *b*) pc (a64-npc *b*) pc)
+  (dotimes (i turns) (one-turn *b* 63 rec-p))
+  nil)
+
+(defun stepped ()
+  "the loads and stores of the loops that the interpreter's steps ran"
+  (macrolet ((n (&rest names)
+               `(+ ,@(mapcar (lambda (i) `(aref *rec-interp-counts* ,(insn-index (find-insn 'isa.a64::a64 i)))) names))))
+    (n isa.a64::ldr-64-uimm isa.a64::str-64-uimm isa.a64::str-32-uimm isa.a64::ldp-64-off isa.a64::stp-64-off)))
+
+(defun pages-run (rec-p)
+  "-> a number of all that the loops below saw"
+  (declare (type boolean rec-p))
+  (let ((page (+ +org+ #x3000)) (other (+ +org+ #x5000)) (stores (+ +org+ #x1000)) (code (+ +org+ #x3100)) (h 0))
+    (declare (type u64 page other stores code h))
+    (macrolet ((saw () '(setq h (mix64 h (cpu-hash *b*)))))
+      (rec-reset)
+      (setup-pt +org+)
+      (map-page page page)
+      (clear-data)
+      (wmem-write 64 page 5 :le)
+      (wmem-write 64 other 7000 :le)
+      (put-loop +org+ (a64w isa.a64::ldr-64-uimm :rt 1 :rn 27 :imm12 0)
+                (a64w isa.a64::add-addsub-shift-64 :rd 2 :rn 2 :rm 1 :shift 0 :imm6 0))
+      (put-loop stores (a64w isa.a64::str-32-uimm :rt 5 :rn 26 :imm12 0) (a64w isa.a64::add-addsub-imm-64 :rd 3 :rn 3 :imm12 1 :sh 0))
+      (put-loop code (a64w isa.a64::movz-64 :rd 0 :imm16 1 :hw 0) (a64w isa.a64::hint :crm 0 :op2 0))
+      (init-el1-mmu *b* +org+ 1)
+      (setf (aref (a64-x *b*) 27) page (aref (a64-x *b*) 26) (+ page 64) (aref (a64-x *b*) 5) 12345)
+      ;; the page's entry names another page, with a TLBI
+      (loop-at +org+ 3 rec-p)
+      (map-page page other)
+      (isa.a64::a64-tlb-flush-asid *b* 0)
+      (loop-at +org+ 1 rec-p)
+      (saw)
+      (map-page page page)
+      (isa.a64::a64-tlb-flush-asid *b* 0)
+      ;; stores to a page of data; a block is made of the page; the same stores change its code
+      (loop-at stores 3 rec-p)
+      (loop-at code 1 rec-p)
+      (setf (aref (a64-x *b*) 26) code (aref (a64-x *b*) 5) +new-movz-9+)
+      (loop-at stores 1 rec-p)
+      (loop-at code 1 rec-p)
+      (saw)
+      (setq h (mix64 h (wmem-read 32 code :le)))
+      ;; what EL1 may load, EL0 may not
+      (loop-at +org+ 3 rec-p)
+      (isa.a64::a64-set-pstate *b* #x3C0)
+      (loop-at +org+ 1 rec-p)
+      (saw))
+    h))
+
+(defun test-data-pages ()
+  (let* ((ha (pages-run nil)) (hb (pages-run t)) (ok (= ha hb)))
+    (declare (type u64 ha hb))
+    (unless ok (setq *fail-count* (+ *fail-count* 1)))
+    (format t "data pages: another page after a TLBI, code on a page stored to, EL0 after EL1 ~A~%" (if ok "same" "DIFFER")))
+  ;; the pages found, no step of the interpreter runs a load or a store; with another core's monitor armed it runs each store
+  (rec-reset)
+  (setup-pt +org+)
+  (put-loop +org+ (a64w isa.a64::ldp-64-off :rt 1 :rt2 2 :rn 28 :imm7 2) (a64w isa.a64::stp-64-off :rt 1 :rt2 2 :rn 31 :imm7 4))
+  (init-el1-mmu *b* +org+ 1)
+  (loop-at +org+ 3 t)
+  (let* ((n0 (stepped)) (n1 (progn (loop-at +org+ 1 t) (stepped)))
+         (n2 (progn (setq *a64-excl-mask* (ash 1 5)) (loop-at +org+ 1 t) (setq *a64-excl-mask* 0) (stepped)))
+         (ok (and (= n1 n0) (= (- n2 n1) 21))))
+    (declare (type u64 n0 n1 n2))
+    (unless ok (setq *fail-count* (+ *fail-count* 1)))
+    (format t "data pages: of 21 loads and 21 stores of pairs ~D stepped, with another core's monitor armed ~D ~A~%"
+            (- n1 n0) (- n2 n1) (if ok "ok" "WRONG")))
+  nil)
+
 ;;; ---- 8. Deterministic randomized differential programs under a57 MMU ----------------------
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *a57-seed* 20261230)
@@ -1069,6 +1158,7 @@
   (test-upper-half-not-global)
   (test-fp-trap)
   (test-simd-zero-fallback)
+  (test-data-pages)
   (test-random)
   (if (= *fail-count* 0) 0 1))
 

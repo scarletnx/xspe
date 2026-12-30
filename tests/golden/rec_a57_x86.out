@@ -32,4 +32,6 @@ fp-trap cpacr_el1: 11 steps, state 8D4964B95F3BACE5 same
 fp-trap cptr_el3: 9 steps, state 3D1F2DA235651690 same
 simd zero-fallback: 25 steps, state B246D1CCF01283C6 same
 simd plan coverage: native 25, ran-native 25, fallback 0 ok
+data pages: another page after a TLBI, code on a page stored to, EL0 after EL1 same
+data pages: of 21 loads and 21 stores of pairs 0 stepped, with another core's monitor armed 21 ok
 random a57 programs: 12 x 3 passes, failures 0
