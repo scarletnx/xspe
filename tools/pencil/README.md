@@ -53,7 +53,8 @@ and `line`, null where the step is no line of the tree), and for `wasm` only `wa
 - Calls through tables of addresses and interrupts are not seen. A function handed on as the file loads is seen
   (`registered`); one handed on later, from inside a function, counts as a call.
 - A macro a file calls on itself as it loads is not followed (`own_macro`): such a file may be in use.
-- `loose` speaks of this kit: another console's kit may use the file, and tests may.
+- `loose` means that nothing in this kit calls the file, not that nobody does: another console's kit may use it,
+  and tests may.
 - The picture draws no lines into `src/core` and `src/lib`; the JSON has them.
 - The instruction path follows one form of `add` (OE=0, RC=0). The x86-64 and A64 steps are xspe's published plans,
   without registers or bytes.

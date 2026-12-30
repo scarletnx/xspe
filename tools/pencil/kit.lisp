@@ -575,9 +575,9 @@ runs when called, not as the file loads."
                              (sort in #'string<) (sort to #'string<))
                      (if file (w-url g) (format nil "https://github.com/scarletnx/xspe/tree/~A/~A" *w-commit* g))
                      (gethash g out)))))
-        ;; loaded, and nobody calls it
+        ;; loaded, and nothing in this kit calls it
         (format t "<rect x=\"10\" y=\"~D\" width=\"1260\" height=\"~D\" fill=\"none\" stroke=\"#c00\"/>~%" dead-y dead-h)
-        (w-text 20 (+ dead-y 20) (format nil "! Loaded, and nobody calls it: ~D files. Nothing in this kit calls or names their functions; another console's kit may." (length dead)) "c")
+        (w-text 20 (+ dead-y 20) (format nil "! Loaded, and nothing in this kit calls it: ~D files. No file of the kit names their functions; another console's kit may." (length dead)) "c")
         (loop for k in dead
               for i from 0
               do (let ((x (+ 20 (* 420 (mod i per)))) (y (+ dead-y 40 (* 17 (floor i per)))) (line (gethash k *w-first*)))
