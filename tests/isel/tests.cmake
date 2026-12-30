@@ -86,6 +86,17 @@ xspe_ppc_files(isel_gekko_ppc gekko ON)
 xspe_eval_test(isel_gekko_ps ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/gc/start.lisp ${isel_gekko_ppc} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/gekkops.lisp)
+# Wii U espresso (32-bit OEA + paired singles) with wiiu start state (MSR[FP], HID2[PSE]):
+# derived seeds, 32 float/paired-single plans + mtfsf proved on x86-64
+xspe_ppc_files(isel_espresso_ppc espresso ON)
+add_test(NAME isel_espresso_ps
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_espresso_ps.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/wiiu/start.lisp ${isel_espresso_ppc} ${XSPE_X86}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/espressops.lisp)
+set_tests_properties(isel_espresso_ps PROPERTIES
+    PASS_REGULAR_EXPRESSION "isel_espresso_ps: PASS"
+    FAIL_REGULAR_EXPRESSION "FAIL")
 xspe_eval_test(isel_ppu ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${isel_ppu_plans} ${CMAKE_CURRENT_LIST_DIR}/ppu.lisp)
 set_property(TEST isel_ppu APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 find_program(XSPE_SPIRV_VAL spirv-val)

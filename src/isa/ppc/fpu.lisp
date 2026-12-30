@@ -569,12 +569,16 @@
 (defmacro set-fpscr-field (n v)
   `(set-reg fpscr (dpb ,v (byte 4 (* 4 (- 7 ,n))) (reg fpscr))))
 
+;; bitmask of the 4-bit FPSCR fields selected by 8-bit FLM (MSB nibble 0 = bits 31..28)
+(defmacro flm-mask (flm)
+  `(logior ,@(loop for k below 8
+                   collect `(if (= (bit-at ,flm ,k) 1) ,(ash #xF (* 4 k)) 0))))
+
 (deffp mtfsf ((63 6) ". flm:8 . frb:5" (711 10) "rc:1") (:asm "mtfsf" flm frb)
   (:doc "Move To FPSCR Fields")
-  (let ((v (wrap 32 (reg fpr frb))))
-    (dotimes (i 8)
-      (when (= (msb-bit 8 flm i) 1)
-        (set-fpscr-field i (msb-field 32 v (* 4 i) 4))))
+  (let ((v (wrap 32 (reg fpr frb)))
+        (m (flm-mask flm)))
+    (set-reg fpscr (logior (logand (reg fpscr) (wrap 32 (lognot m))) (logand v m)))
     (fpscr-summary)
     (rc-cr1)))
 
