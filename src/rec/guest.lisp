@@ -211,6 +211,7 @@
      (an instruction no variant of which fits, the weakenings taken), so that a kept expansion tells it too"
     (let* ((state (getf (guest-context guest) :state)) (defs nil) (cases nil) (names nil) (tests nil)
            (told nil) (core::*weakenings-noted* nil) (cold-cases nil) (mode-counts nil)
+           (*rec-fit-tally* (list 0 0 0))
            (contract-slots
              (let ((out nil))
                (dolist (x plans out)
@@ -243,7 +244,7 @@
                 (when (and (integerp w) (/= w (rec-host-fp-reset-word)))
                   (let ((e (assoc w mode-counts)))
                     (if e (incf (cdr e)) (push (cons w 1) mode-counts)))))))
-          ;; one that isel covers and the map cannot hold says so, with the numbers
+          ;; one that isel covers and the map cannot hold, whole or in part, says so, with the numbers
           (when (rec-say-unfit (find-insn isa name) variants
                                (lambda (line) (push `(format t "~A~%" ,line) told)))
             (let ((insn (find-insn isa name))
@@ -259,6 +260,8 @@
                   (push (rec-guest-slots (gen-native-test test insn variants) state) defs)
                   (push `(,(insn-index insn) (,test insn)) tests)))
               (push name names)))))
+      (let ((line (rec-fit-summary isa)))
+        (when line (push `(format t "~A~%" ,line) told)))
       ;; a barrier has no plan (it writes nothing isel could compare): the host layer's own barriers, by what it orders
       (dolist (insn (isa-insn-list isa))
         (let ((body (rec-insn-order insn)))
