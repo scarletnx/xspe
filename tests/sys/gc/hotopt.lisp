@@ -157,7 +157,7 @@
       (gx-fifo-write 8 #x0000000000000000)
       (gx-fifo-write 4 #x61480056)
       (gx-fifo-write 4 #x78000000)
-      (when (/= *wgp-count* 0) (setq diffs (+ diffs 1)))
+      (when (/= (aref *wgp-count* 0) 0) (setq diffs (+ diffs 1)))
       (when (/= (cp-reg32 26) #x00140020) (setq diffs (+ diffs 1)))
       (when (/= (cp-reg32 28) #x00140020) (setq diffs (+ diffs 1)))
       (when (/= (aref *pe-regs* 7) #x5678) (setq diffs (+ diffs 1))))

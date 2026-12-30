@@ -1,0 +1,12 @@
+width 1, fill 0..31: diffs 0
+width 2, fill 0..31: diffs 0
+width 4, fill 0..31: diffs 0
+width 8, fill 0..31: diffs 0
+linked: tail=0000 short=0000 full=1111 wp=00100020
+flushed: tok=2222 fill=5
+unlink: tok=3333 fill=0
+wptr: tok=4444 fill=0
+fifo-reset: tok=0000 fill=0
+unset: tok=6666 fill=0
+err: unmapped=0 unknown=0
+[exit 0]

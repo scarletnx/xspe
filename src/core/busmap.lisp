@@ -79,6 +79,9 @@
 ;;;;   :quiet t         reading the device changes nothing, so a peek may; :peek FORM another answer for the peek
 ;;;;   :flat FORM       a device through which memory is read (a DRAM controller with its rows): where in the guest memory
 ;;;;                    the byte at A lies, for the map's :flat
+;;;;   :append (BUF COUNT)    a write here only appends to a FIFO's gather buffer until that is full: BUF, a byte
+;;;;                    array of the burst's length, and COUNT, a byte array of one, its fill. For a recompiler; the
+;;;;                    map's own functions go by :write
 ;;;;   :fetch t         a device that instructions are read from; :fetch nil a memory that they are not (the map's :fetch)
 ;;;;   :share S         accesses in a million, to put the busy lines nearest the root of the decode
 ;;;;
@@ -163,7 +166,7 @@
   (defparameter *bus-line-words*
     '(:ram :rom :map :value :store-mask :read :write :access :mirror :from :wraps :limit :when :also :width :part
       :before-read :before-write :before :after-read :after-write :after :quiet :peek :share :lane :sizes
-      :window :count :stride :wide :flat :fetch))
+      :window :count :stride :wide :flat :fetch :append))
 
   ;; the words of a decision: a line says it, a form must not
   (defparameter *bus-deciding* '(if cond case ecase when unless and or typecase lambda loop dolist dotimes let let* progn))

@@ -252,7 +252,9 @@
     (dsp  #x0C005000 #x1000 :width 16 :before-read (gc-io-wait-quiet a)
           :read (with-time-bucket (:dev-exit) (dsp-part-read off bytes))
           :write (with-time-bucket-void (:dev-exit) (dsp-part-write off bytes v)))
-    (pipe #x0C008000 #x1000 :write (gx-fifo-write bytes v)) ; an access of any size is so many bytes
+    ;; an access of any size is so many bytes. :append: all that a write here does, while it does not fill the
+    ;; gather buffer (its fill beside it), so a recompiled block may do it itself
+    (pipe #x0C008000 #x1000 :write (gx-fifo-write bytes v) :append (*wgp-buf* *wgp-count*))
     ;; the Wii has these four at 0D006000h too
     (di   #x0C006000 #x400 :count 2 :stride #x1000000 :when (<= i +gc-wii+)
           :width 32 :before-read (gc-io-wait-quiet a)

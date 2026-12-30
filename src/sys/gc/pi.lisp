@@ -61,7 +61,7 @@
 (defdevreg pi fifo-base   #x0C :var *pi-fifo-base* :access :ro :write ((setq *pi-fifo-base* (logand v (pi-fifo-mask)))))
 (defdevreg pi fifo-end    #x10 :var *pi-fifo-end* :access :ro :write ((setq *pi-fifo-end* (logand v (pi-fifo-mask)))))
 (defdevreg pi fifo-wptr   #x14 :var *pi-fifo-wptr* :access :ro
-  :write ((setq *pi-fifo-wptr* (logand v (pi-fifo-mask))) (gx-wgp-reset)))
+  :write ((gx-wgp-leave) (setq *pi-fifo-wptr* (logand v (pi-fifo-mask)))))
 (defdevreg pi fifo-reset  #x18 :access :wo :keep 0 :write ((when (= (logand written 1) 1) (gx-fifo-reset))))
 (defdevreg pi error-cause #x1C :var *pi-error-cause* :keep #x7)
 (defdevreg pi error-addr  #x20 :access :ro :read 0 :write ((io-unknown +dev-pi+ #x20 32 1 v)))

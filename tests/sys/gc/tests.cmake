@@ -45,6 +45,7 @@ if(XSPE_MACHINE STREQUAL "gc")
     xspe_eval_test(gc_vi_pi ${gc_lisp} ${gc_t}/vi_pi.lisp)
     xspe_eval_test(gc_gx_pe_irq ${gc_lisp} ${gc_t}/gx_pe_irq.lisp)
     xspe_eval_test(gc_gx_wg ${gc_lisp} ${gc_t}/gx_wg.lisp)
+    xspe_eval_test(gc_gx_wgp_burst ${gc_lisp} ${gc_t}/gx_wgp_burst.lisp)
     xspe_eval_test(gc_gx_wgp_fifo ${gc_lisp} ${gc_t}/gx_wgp_fifo.lisp)
     add_test(NAME gc_gpu_fallback_notice COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
         -P ${gc_t}/gpu_notice.cmake)

@@ -53,9 +53,9 @@
 ;; no lines of code of a recompiler (DEFINE-CODE-WATCH); version 7 holds HID2 in its own CPU state slot; version 8 has
 ;; EXI memory card slots and their events; version 9 holds the RVZ staging buffer's address and size; version 10 holds the
 ;; declarative JAudio DSP HLE state and expanded 64-entry DSP mailbox FIFO; version 11 marks the kept copies by 32 bytes
-;; (FL-HOST-PAGES).
+;; (FL-HOST-PAGES); version 12 holds the write-gather pipe's fill as a byte array.
 (define-state :packages (:sys.gc :sys.wii.lle) :variables (*state-version*))
-(defconstant gc-state-version 11)
+(defconstant gc-state-version 12)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"

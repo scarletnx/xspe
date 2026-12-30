@@ -7,10 +7,15 @@
 ;;;; registers; [LIBOGC] gx.c for what the SDK does with them):
 ;;;;
 ;;;;   - what the CPU writes to the write-gather pipe at 0C008000h (any
-;;;;     width, high byte first) goes to GX's stream at once: the FIFO in
-;;;;     memory is never behind, so the CP's status reads idle (ReadIdle, bit
-;;;;     2, and CommandIdle, bit 3) and its other registers are kept as
-;;;;     written;
+;;;;     width, high byte first) gathers in *WGP-BUF* and leaves in bursts of
+;;;;     32 bytes; a tail shorter than that stays in the pipe, which is why
+;;;;     GX_Flush pads with 32 bytes of zeros ([LIBOGC] gx.c). A burst goes
+;;;;     into the FIFO in memory, or, while the CP is linked and reads it,
+;;;;     straight to GX's stream, so the FIFO is never behind and the CP's
+;;;;     status reads idle (ReadIdle, bit 2, and CommandIdle, bit 3); its
+;;;;     other registers are kept as written. With no FIFO set up in the PI
+;;;;     there is nowhere to send a burst to, and each write goes to GX at
+;;;;     once;
 ;;;;   - the pixel engine's registers (0C001000h, 16 bits each) are kept as
 ;;;;     written but for its interrupt register (0Ah: bit 0 the token's
 ;;;;     interrupt on, bit 1 the finish's, bits 2 and 3 their status, cleared
@@ -27,12 +32,12 @@
 
 (declaim (type (simple-array (unsigned-byte 16) (64)) *cp-regs* *pe-regs*)
          (type (simple-array (unsigned-byte 8) (32)) *wgp-buf*)
-         (type u8 *wgp-count*)
+         (type (simple-array (unsigned-byte 8) (1)) *wgp-count*)
          (type isa.gx:flipper *gx*))
 (defparameter *cp-regs* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *pe-regs* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *wgp-buf* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *wgp-count* 0)
+(defparameter *wgp-count* (make-array 1 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *gx* (isa.gx:make-flipper))
 
 (defun pe-lines ()
@@ -54,18 +59,18 @@
     (pe-lines)))
 
 (defun gx-wgp-reset ()
-  (setq *wgp-count* 0)
+  (setf (aref *wgp-count* 0) 0)
   nil)
 
 (defun gx-reset ()
   (dotimes (i 64) (setf (aref *cp-regs* i) 0 (aref *pe-regs* i) 0))
-  (setq *wgp-count* 0)
+  (gx-wgp-reset)
   (isa.gx:gx-reset *gx*)
   (setf (isa.gx:fl-mem2-en *gx*) +gc-wii+)
   nil)
 
 (defun gx-fifo-reset ()
-  (setq *wgp-count* 0)
+  (gx-wgp-reset)
   (isa.gx:gx-fifo-reset *gx*)
   nil)
 
@@ -219,16 +224,43 @@
   (cp-lines)
   nil)
 
+(defun gx-looked ()
+  "the pixel engine's finish and token, after bytes went into GX"
+  (let ((g *gx*))
+    (when (or (/= (isa.gx:fl-finish g) 0)
+              (/= (isa.gx:fl-token-int g) 0)
+              (/= (ldb (byte 16 0) (isa.gx:fl-token g)) (aref *pe-regs* 7)))
+      (gx-signals)))
+  nil)
+
+(defun wgp-direct-p ()
+  "does a burst go straight to GX: the CP linked, reading, with no breakpoint?"
+  (let ((cr (aref *cp-regs* 1)))
+    (declare (type u16 cr))
+    (and (logbitp 4 cr) (logbitp 0 cr) (not (logbitp 1 cr)))))
+
+(defun wgp-to-gx (n)
+  "the first N gathered bytes into GX's stream"
+  (declare (type u8 n))
+  (let ((g *gx*))
+    (dotimes (j n) (isa.gx:gx-fifo-byte g (aref *wgp-buf* j))))
+  (gx-looked))
+
+(defun gx-wgp-leave ()
+  "the pipe is about to be pointed elsewhere: bytes bound straight for GX reach it first"
+  (when (wgp-direct-p) (wgp-to-gx (aref *wgp-count* 0)))
+  (gx-wgp-reset))
+
 ;;; the command processor's and the pixel engine's registers
 
 (defun cp-write-cr (v)
   (declare (type u16 v))
   (let ((old-link (logbitp 4 (aref *cp-regs* 1))))
+    (when (not (eq old-link (logbitp 4 v)))
+      (gx-wgp-leave))
     (setf (aref *cp-regs* 1) v)
     (when (not (logbitp 1 v))
-      (setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) #x10)))
-    (when (not (eq old-link (logbitp 4 v)))
-      (gx-wgp-reset)))
+      (setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) #x10))))
   (cp-lines)
   (cp-fifo-drain))
 
@@ -315,35 +347,23 @@
   "BYTES (1, 2, 4 or 8) bytes V written to the write-gather pipe"
   (declare (type (unsigned-byte 4) bytes) (type u64 v))
   (with-time-bucket-void (:draw)
-    (let* ((cr (aref *cp-regs* 1))
-           (configured (wgp-configured-p))
-           (direct (or (not configured)
-                       (and (logbitp 4 cr) (logbitp 0 cr) (not (logbitp 1 cr))))))
-      (declare (type u16 cr))
-      (if direct
-          (let ((g *gx*))
-            (isa.gx:gx-fifo-push g bytes v)
-            (when (or (/= (isa.gx:fl-finish g) 0)
-                      (/= (isa.gx:fl-token-int g) 0)
-                      (/= (ldb (byte 16 0) (isa.gx:fl-token g)) (aref *pe-regs* 7)))
-              (gx-signals))
-            (when configured
-              (let ((next (+ *wgp-count* bytes)))
-                (declare (type u8 next))
-                (if (>= next 32)
-                    (progn
-                      (setq *wgp-count* (- next 32))
-                      (wgp-advance 1))
-                    (setq *wgp-count* next)))))
-          (dotimes (i bytes)
-            (setf (aref *wgp-buf* *wgp-count*) (ldb (byte 8 (* 8 (- bytes 1 i))) v)
-                  *wgp-count* (+ *wgp-count* 1))
-            (when (= *wgp-count* 32)
-              (wgp-flush-line (logand *pi-fifo-wptr* (wgp-mask)))
-              (setq *wgp-count* 0)
-              (wgp-advance 0)
-              (when (and (logbitp 4 cr) (logbitp 0 cr))
-                (cp-fifo-drain)))))))
+    (if (not (wgp-configured-p))
+        (progn (isa.gx:gx-fifo-push *gx* bytes v) (gx-looked))
+        (dotimes (i bytes)
+          (let ((n (aref *wgp-count* 0)))
+            (declare (type u8 n))
+            (setf (aref *wgp-buf* n) (ldb (byte 8 (* 8 (- bytes 1 i))) v)
+                  (aref *wgp-count* 0) (+ n 1))
+            (when (= n 31)
+              (setf (aref *wgp-count* 0) 0)
+              (if (wgp-direct-p)
+                  (progn (wgp-to-gx 32) (wgp-advance 1))
+                  (let ((cr (aref *cp-regs* 1)))
+                    (declare (type u16 cr))
+                    (wgp-flush-line (logand *pi-fifo-wptr* (wgp-mask)))
+                    (wgp-advance 0)
+                    (when (and (logbitp 4 cr) (logbitp 0 cr))
+                      (cp-fifo-drain)))))))))
   nil)
 
 (defmacro efb-p (pa) `(= (logand ,pa #xFC000000) #x08000000))
