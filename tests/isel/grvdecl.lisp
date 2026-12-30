@@ -190,6 +190,75 @@
   (gd-chk "sm89-frnd-dsts" ds '(:gpr))
   (gd-chk "sm89-frnd-has-gpr-arg" (and (member :gpr a) t) t))
 
+;; 2e. No silent drops: unresolved register indices and excessive walk depth refuse at build time
+(defisa gd-test-isa :width 32 :endian :little :state gd-test-cpu)
+(defstruct gd-test-cpu (r (make-array 8 :element-type 'u32 :initial-element 0)))
+(defregs gd-test-cpu (gpr :count 8 :width 32 :role :gpr :slot gd-test-cpu-r))
+(definsn gd-test-isa bad-write-idx "a:4 b:4 000000000000000000000000"
+  (setf (aref (gd-test-cpu-r cpu) (ash a 1)) (aref (gd-test-cpu-r cpu) b)))
+(definsn gd-test-isa bad-read-idx "a:4 b:4 000000000000000000000001"
+  (setf (aref (gd-test-cpu-r cpu) a) (aref (gd-test-cpu-r cpu) (ash b 1))))
+(defmacro gd-nest-progn (depth expr)
+  (let ((cur expr))
+    (dotimes (i depth cur) (declare (ignore i)) (setq cur `(progn ,cur)))))
+(definsn gd-test-isa too-deep-body "a:4 b:4 000000000000000000000010"
+  (setf (aref (gd-test-cpu-r cpu) a) (gd-nest-progn 35 (aref (gd-test-cpu-r cpu) b))))
+
+(gd-chk "refuse-unresolved-write-idx"
+  (multiple-value-bind (ds a f df why)
+      (grv-insn-reg-files 'gd-test-isa 'bad-write-idx :error-p nil)
+    (declare (ignore ds a f df))
+    why)
+  :unresolved-index)
+(gd-chk "refuse-unresolved-read-idx"
+  (multiple-value-bind (ds a f df why)
+      (grv-insn-reg-files 'gd-test-isa 'bad-read-idx :error-p nil)
+    (declare (ignore ds a f df))
+    why)
+  :unresolved-index)
+(gd-chk "refuse-walk-too-deep"
+  (multiple-value-bind (ds a f df why)
+      (grv-insn-reg-files 'gd-test-isa 'too-deep-body :error-p nil)
+    (declare (ignore ds a f df))
+    why)
+  :too-deep)
+
+;; 2f. Non-sticky refusal in :ra mode when DEFINE-GRV-BACKEND owns its refusal state (own-why = t)
+(defvar *gd-mock-pc* 0)
+(defun gd-mock-copy (dst src) (declare (ignore dst src)) (incf *gd-mock-pc*))
+(defun gd-mock-pred-copy (dst src) (declare (ignore dst src)) (incf *gd-mock-pc*))
+(defun gd-mock-reg-to-pred (pd r) (declare (ignore pd r)) (incf *gd-mock-pc*))
+(defun gd-mock-pred-to-reg (rd p) (declare (ignore rd p)) (incf *gd-mock-pc*))
+(defun gd-mock-const-to-reg (rd imm) (declare (ignore rd imm)) (incf *gd-mock-pc*))
+(defun gd-mock-const-to-pred (pd imm) (declare (ignore pd imm)) (incf *gd-mock-pc*))
+(defun gd-mock-emit-kind (x) (declare (ignore x)) 0)
+(define-grv-backend gd-mock
+  :short gdm :backend :gd-mock :isa gd-test-isa :mode :structured :value-mode :ra
+  :populate-plans nil :define-expand-table t :pc *gd-mock-pc* :unknown-refuse 2
+  :ra-scratch-regs 2 :ra-max-regs 8 :ra-zero-reg nil :ra-pred-scratch 0
+  :ra-copy gd-mock-copy :ra-pred-copy gd-mock-pred-copy :ra-reg-to-pred gd-mock-reg-to-pred
+  :ra-pred-to-reg gd-mock-pred-to-reg :ra-const-to-reg gd-mock-const-to-reg :ra-const-to-pred gd-mock-const-to-pred
+  :extra-node ((x k) (if (or (= k (grv-kind "param")) (= k (grv-kind "add"))) (progn (incf *gd-mock-pc*) 1) 0))
+  :begin (() (setq *gd-mock-pc* 0))
+  :finish (() *gd-mock-pc*)
+  :compile-name gd-mock-compile)
+
+;; First compile refuses (unsupported kind "fsin"), second compile on supported "add" succeeds cleanly.
+(progn
+  (grv-reset)
+  (let* ((a (grv "param" :imm 0))
+         (bad (grv "fsin" a)))
+    (grv-root bad)
+    (gd-chk "ra-own-why-first-refuses" (gd-mock-compile) 0)
+    (gd-chk "ra-own-why-code-set" *gd-mock-why* 2))
+  (grv-reset)
+  (let* ((a (grv "param" :imm 0))
+         (b (grv "param" :imm 1))
+         (sum (grv "add" a b)))
+    (grv-root sum)
+    (gd-chk "ra-own-why-second-succeeds" (> (gd-mock-compile) 0) t)
+    (gd-chk "ra-own-why-code-cleared" *gd-mock-why* 0)))
+
 ;; 3. DEFINSN assembly-head & binary encoding round-trip via grv-decl-enc-word / grvenc
 (gd-chk "cuda-asm-head" (grv-insn-asm-head 'isa.cuda::cuda 'isa.cuda::selp) "selp")
 (gd-chk "dxbc-asm-head" (grv-insn-asm-head 'isa.dxbc::dxbc 'isa.dxbc::movc) "movc")

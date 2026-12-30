@@ -130,6 +130,15 @@
             (= (length idx) 3))
        (or (%grv-resolve-idx (second idx) env field-alist (1+ depth))
            (%grv-resolve-idx (third idx) env field-alist (1+ depth))))
+      ((and (consp idx) (symbolp (car idx))
+            (string-equal (symbol-name (car idx)) "IF")
+            (= (length idx) 4))
+       (let ((a (%grv-resolve-idx (third idx) env field-alist (1+ depth)))
+             (b (%grv-resolve-idx (fourth idx) env field-alist (1+ depth))))
+         (cond ((equal a b) a)
+               ((and (symbolp a) (integerp b)) a)
+               ((and (symbolp b) (integerp a)) b)
+               (t nil))))
       (t nil)))
 
   (defparameter *%grv-special-heads*
@@ -193,16 +202,26 @@
                       (or (cdr (assoc (symbol-name sym) name-map :test #'string-equal))
                           (fail :undeclared-file "grvdecl: ~A of ~S references undeclared DEFREGS file ~S"
                                 name isa sym))))
-               (note-write (key cls)
+               (note-write (key cls idx-form)
                  (when cls
+                   (unless key
+                     (fail :unresolved-index "grvdecl: ~A of ~S has unresolved destination index ~S"
+                           name isa idx-form))
                    (let ((entry (cons key cls)))
                      (unless (member entry writes :test #'equal)
                        (push entry writes)))))
-               (note-read (key cls)
-                 (when (and key cls (not (assoc key reads :test #'equal)))
-                   (push (cons key cls) reads)))
+               (note-read (key cls idx-form)
+                 (when cls
+                   (unless key
+                     (fail :unresolved-index "grvdecl: ~A of ~S has unresolved operand index ~S"
+                           name isa idx-form))
+                   (unless (assoc key reads :test #'equal)
+                     (push (cons key cls) reads))))
                (walk (form env depth)
-                 (when (or (atom form) (> depth 32)) (return-from walk nil))
+                 (when (atom form) (return-from walk nil))
+                 (when (> depth 32)
+                   (fail :too-deep "grvdecl: ~A of ~S exceeded body walk depth limit (~D)"
+                         name isa depth))
                  (let* ((head (car form))
                         (hname (and (symbolp head) (symbol-name head))))
                    (cond
@@ -226,37 +245,44 @@
                                    (consp (second place)) (symbolp (car (second place))))
                           (let ((cls (class-of-slot (car (second place)))))
                             (when cls
-                              (note-write (%grv-resolve-idx (third place) env field-alist) cls))))
+                              (note-write (%grv-resolve-idx (third place) env field-alist) cls (third place)))))
                         (walk val env (1+ depth))))
                      ((string-equal hname "SET-REG")
                       (let ((cls (class-of-file (second form))))
-                        (note-write (%grv-resolve-idx (third form) env field-alist) cls))
-                      (dolist (sub (cdddr form)) (walk sub env (1+ depth))))
+                        (if (cdddr form)
+                            (progn
+                              (note-write (%grv-resolve-idx (third form) env field-alist) cls (third form))
+                              (dolist (sub (cdddr form)) (walk sub env (1+ depth))))
+                            (progn
+                              (note-write (second form) cls (second form))
+                              (dolist (sub (cddr form)) (walk sub env (1+ depth)))))))
                      ((string-equal hname "SET-REG-FIELD")
                       (let* ((cls (class-of-file (second form)))
-                             (spec (third form))
-                             (idx (if (consp spec) (second spec) nil)))
-                        (note-write (and idx (%grv-resolve-idx idx env field-alist)) cls))
+                             (spec (third form)))
+                        (if (consp spec)
+                            (note-write (%grv-resolve-idx (second spec) env field-alist) cls (second spec))
+                            (note-write spec cls spec)))
                       (dolist (sub (cdddr form)) (walk sub env (1+ depth))))
                      ((string-equal hname "SET-REG-FIELDS")
                       (let ((cls (class-of-file (second form))))
                         (loop for (spec val) on (cddr form) by #'cddr do
-                          (let ((idx (if (consp spec) (second spec) nil)))
-                            (note-write (and idx (%grv-resolve-idx idx env field-alist)) cls))
+                          (if (consp spec)
+                              (note-write (%grv-resolve-idx (second spec) env field-alist) cls (second spec))
+                              (note-write spec cls spec))
                           (walk val env (1+ depth)))))
                      ((string-equal hname "AREF")
                       (let ((cls (and (consp (second form)) (class-of-slot (car (second form))))))
                         (if cls
-                            (note-read (%grv-resolve-idx (third form) env field-alist) cls)
+                            (note-read (%grv-resolve-idx (third form) env field-alist) cls (third form))
                             (dolist (sub (cdr form)) (walk sub env (1+ depth))))))
                      ((string-equal hname "REG")
                       (let ((cls (class-of-file (second form))))
                         (when (and cls (third form))
-                          (note-read (%grv-resolve-idx (third form) env field-alist) cls))))
+                          (note-read (%grv-resolve-idx (third form) env field-alist) cls (third form)))))
                      ((string-equal hname "REG-FIELD")
                       (let ((cls (class-of-file (second form))))
                         (when (and cls (fourth form))
-                          (note-read (%grv-resolve-idx (fourth form) env field-alist) cls))))
+                          (note-read (%grv-resolve-idx (fourth form) env field-alist) cls (fourth form)))))
                      ((string-equal hname "LET")
                       (let ((next-env env))
                         (dolist (b (second form))
@@ -514,6 +540,7 @@
            (walk-mode-var (sym "*" sh "-WALK-MODE*"))
            (walk-pos-var (sym "*" sh "-WALK-POS*"))
            (walk-tmps-var (sym "*" sh "-WALK-TMPS*"))
+           (walk-rfn (if (= r-arity 1) rfn (sym sh "-WALK-REFUSE")))
            (moves-fn (sym sh "-MOVES"))
            (flush-fn (sym sh "-FLUSH-MOVES"))
            (as-pred-fn (sym sh "-AS-PRED"))
@@ -636,17 +663,21 @@
                                 (t (aref *grv-ra-reg* n))))))))
            ;; ---- Structured control-flow walk & optional slot allocator (core:grvwalk) ----
            ,@(when (eq mode :structured)
-               `((declaim (type u32 ,walk-mode-var ,walk-pos-var)
+               `(,@(unless (= r-arity 1)
+                     `((defun ,walk-rfn (why)
+                         (declare (type u32 why))
+                         (,rfn why 0))))
+                 (declaim (type u32 ,walk-mode-var ,walk-pos-var)
                           (type (simple-array (unsigned-byte 32) (,tmps-cap)) ,walk-tmps-var))
                  (defvar ,walk-mode-var ,(if (eq value-mode :ra) 1 0))
                  (defvar ,walk-pos-var 0)
                  (defvar ,walk-tmps-var (make-array ,tmps-cap :element-type 'u32 :initial-element +grv-none+))
                  ,@(when slot-alloc
-                     `((define-grv-slot-alloc ,sh :mode ,walk-mode-var :pos ,walk-pos-var :refuse ,rfn ,@slot-alloc)))
+                     `((define-grv-slot-alloc ,sh :mode ,walk-mode-var :pos ,walk-pos-var :refuse ,walk-rfn ,@slot-alloc)))
                  (define-grv-walk ,sh
                    :mode ,walk-mode-var :pos ,walk-pos-var :pc ,pc
                    :tmps ,walk-tmps-var :tmps-cap ,tmps-cap :max-carry ,max-carry :carry-refuse ,carry-refuse
-                   :node ,node-fn :use ,eff-walk-use :def ,eff-walk-def :refuse ,rfn
+                   :node ,node-fn :use ,eff-walk-use :def ,eff-walk-def :refuse ,walk-rfn
                    ,@(when eff-move `(:move ,eff-move))
                    ,@(when sched-pure `(:sched-pure ,sched-pure :sched-run ,sched-run
                                         :sched-in ,sched-in :sched-out ,sched-out :sched-cap ,sched-cap))
@@ -711,6 +742,8 @@
            ,(if (eq value-mode :ra)
                 `(defun ,compile-fn ()
                    "Lower the current core:grv graph (roots set) using core:grvalloc + structured walk -> output size, or 0."
+                   ,@(when own-why
+                       `((setq ,wvar 0 ,wkvar 0 ,bytes-var 0 ,@(when count-insns `(,insns-var 0)))))
                    ,(when begin (hook begin))
                    (when (/= *grv-full* 0) (return-from ,compile-fn (progn ,(refuse-call 4 0) 0)))
                    ,@(if ra-optimize
@@ -730,7 +763,10 @@
                    (,(sym sh "-REGION") 0 (aref *grv-rg-first* 0) *grv-n*)
                    (when (/= *grv-ra-pm-full* 0) ,(refuse-call 4 0))
                    (when (/= ,wvar 0) (return-from ,compile-fn 0))
-                   ,(if finish (hook finish) 1))
+                   (let ((,nv ,(if finish (hook finish) 1)))
+                     (declare (type u32 ,nv))
+                     ,@(when own-why `((when (/= ,nv 0) (setq ,bytes-var ,nv))))
+                     ,nv))
                 `(defun ,compile-fn ()
                    "Lower the current core:grv graph (roots set) -> output size, or 0 on refusal."
                    ,@(when own-why

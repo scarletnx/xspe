@@ -1,5 +1,6 @@
 ;;;; grvnv.lisp - GRV RVSDG -> NVIDIA SASS lowering (static subset), declared over core:grvdecl.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3988): the instruction words and the multi-instruction sequences.
 ;;;;
 ;;;; Second proving GPU back end for issues #3988 and #4365 (structured control flow + register
 ;;;; allocation + binary instruction words across SM60/SM61 Pascal and SM75..SM121f):
@@ -65,7 +66,16 @@
       (when (or (member name '("brev" "fceil") :test #'string=) (not (every #'integerp args)))
         (return-from nvg-emit-call nil))
       (when (and (symbolp head) (grv-isa-has-insn-p 'isa.nvsass::sm89 head))
-        (grv-insn-reg-files 'isa.nvsass::sm89 head :require-dst t))
+        (multiple-value-bind (dst-clss arg-clss)
+            (grv-insn-reg-files 'isa.nvsass::sm89 head :require-dst t)
+          (let ((want-dst (if (member h '("ISETP-RR" "FSETP-RR" "DSETP-RR" "PLOP3") :test #'string=) :pred :gpr))
+                (want-arg (if (string= h "PLOP3") :pred :gpr)))
+            (unless (member want-dst dst-clss)
+              (error "grvnv: ~S destination classes ~S lack ~S" head dst-clss want-dst))
+            (unless (member want-arg arg-clss)
+              (error "grvnv: ~S operand classes ~S lack ~S" head arg-clss want-arg))
+            (when (and (string= h "SEL-RR") (not (member :pred arg-clss)))
+              (error "grvnv: ~S operand classes ~S lack :pred" head arg-clss)))))
       (flet ((g (i tmp) `(nvg-in-gpr (grv-arg-of x ,i) ,tmp))
              (p (i tmp) `(nvg-in-pair (grv-arg-of x ,i) ,tmp))
              (f (k &optional (d 0)) (or (and (consp op) (cdr (assoc k (rest op)))) d)))
