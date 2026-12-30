@@ -558,7 +558,7 @@
          (udec all) " in all, and in waits " (udec *waited*))
     (rec::rec-say-interp-top10)
     (say 0 "of ten instructions more than six native: " (udec (if (> (* 10 (- ran all)) (* 6 ran)) 1 0)))
-    (say 0 "fewer than one in five stepped by the loop: " (udec (if (< (* 5 stepped) ran) 1 0))))
+    (say 0 "fewer than one in seven stepped by the loop: " (udec (if (< (* 7 stepped) ran) 1 0))))
   nil)
 
 (define-entry adsp-rec-test "adsp_rec_test" ()
