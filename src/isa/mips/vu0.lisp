@@ -18,11 +18,11 @@
 ;;;; the clamped product.
 ;;;;
 ;;;; State:
-;;;;  - mips-vf: vf0..vf31, lanes x y z w at 4r+0 .. 4r+3 (the order of the
-;;;;    lanes in memory and in a GPR after QMFC2: x is bits 31..0). vf0 reads
-;;;;    (0, 0, 0, 1.0) and writes to it are dropped (VF), whatever the array
-;;;;    holds.
-;;;;  - mips-vacc: ACC, lanes x y z w.
+;;;;  - mips-vf: vf0..vf31, 128-bit vectors, lanes x y z w from bit 0 (the
+;;;;    order of the lanes in memory and in a GPR after QMFC2: x is bits
+;;;;    31..0). vf0 reads (0, 0, 0, 1.0) and writes to it are dropped (VF),
+;;;;    whatever the array holds.
+;;;;  - mips-vacc: ACC, 128-bit vector, lanes x y z w from bit 0.
 ;;;;  - mips-cop2c, by CFC2 number: 0-15 vi0..vi15 (16 bits; vi0 reads 0),
 ;;;;;    16 Status, 17 MAC, 18 Clipping, 20 R, 21 I, 22 Q, 26 TPC, 27 CMSAR0,
 ;;;;    28 FBRST, 29 VPU-STAT, 31 CMSAR1; 19, 23, 24, 25 as a console reads
@@ -69,12 +69,14 @@
 (defconstant +vu-stat+ 29)
 (defconstant +vu0-mem+ #x11004000)
 
-;; lane L (0 x .. 3 w) of vf R; vf0 is (0, 0, 0, 1.0)
-(defmacro vf (r l)
-  `(if (= ,r 0) (if (= ,l 3) #x3F800000 0) (aref (mips-vf cpu) (+ (* 4 ,r) ,l))))
+;; vf R as a 128-bit vector (lane L, x y z w for 0-3, is bits 32 L + 31 .. 32 L); vf0 is (0, 0, 0, 1.0)
+(defmacro vfv (r) `(if (= ,r 0) #x3F800000000000000000000000000000 (reg vf ,r)))
+(defmacro set-vfv (r v) `(unless (= ,r 0) (set-reg vf ,r (wrap 128 ,v))))
+(defmacro vf (r l) `(lane-le 32 (vfv ,r) ,l))
 (defmacro set-vf (r l v)
-  `(unless (= ,r 0) (setf (aref (mips-vf cpu) (+ (* 4 ,r) ,l)) (wrap 32 ,v))))
-(defmacro vacc (l) `(aref (mips-vacc cpu) ,l))
+  `(unless (= ,r 0) (set-reg vf ,r (set-lane-le 32 (reg vf ,r) ,l (wrap 32 ,v)))))
+(defmacro vacc (l) `(lane-le 32 (reg vacc) ,l))
+(defmacro set-vacc (l v) `(set-reg vacc (set-lane-le 32 (reg vacc) ,l (wrap 32 ,v))))
 (defmacro vc2 (n) `(aref (mips-cop2c cpu) ,n))
 ;; vi N, 16 bits; vi0 is 0
 (defmacro vi (n) `(if (= ,n 0) 0 (bit-field (vc2 ,n) 0 16)))
@@ -100,67 +102,68 @@
   (declare (type (unsigned-byte 8) n dest) (type (unsigned-byte 128) v) (ignore n dest v))
   nil)
 (defmacro vu0-window-lane (q l) "lane L of the window's quadword Q" `(ldb (byte 32 (* 32 ,l)) (vu0-window-read (logand ,q 63))))
+(define-guest-left-call r5900 vu0-window-read)
+(define-guest-left-call r5900 vu0-window-write)
 
 ;;; ---- flags ----------------------------------------------------------------------
 
-;; the MAC bits of lane L for the eefloat result R (with its flags): Z for a zero, and for an underflow whose
-;; result is the adder's nonzero remainder too, as a 90000-series console sets it (the review of [PCSX2SF])
-(defmacro vu-lane-mac (r l)
-  (let ((sh (- 3 l)))
-    `(logior (ash (b2i (or (= (bit-field ,r 0 31) 0) (= (bit-at ,r 33) 1))) ,sh) (ash (bit-at ,r 31) ,(+ 4 sh))
-             (ash (bit-at ,r 33) ,(+ 8 sh)) (ash (bit-at ,r 32) ,(+ 12 sh)))))
-
-(defun vu0-set-mac (cpu mac)
-  "MAC <- MAC; Status Z S U O from it, and their sticky bits"
-  (declare (type mips cpu) (type (unsigned-byte 16) mac))
-  (let ((new (logior (b2i (/= (logand mac #xF) 0)) (ash (b2i (/= (logand mac #xF0) 0)) 1)
-                     (ash (b2i (/= (logand mac #xF00) 0)) 2) (ash (b2i (/= (logand mac #xF000) 0)) 3))))
-    (setf (vc2 +vu-mac+) mac
-          (vc2 +vu-status+) (logior (logand (vc2 +vu-status+) #xFF0) new (ash new 6)))))
-
-(defun vu0-set-fdiv (cpu flags)
+(defmacro vu0-set-fdiv (flags)
   "Status I and D from eefloat FLAGS (EF-I, EF-D), and their sticky bits"
-  (declare (type mips cpu) (type (unsigned-byte 4) flags))
-  (let ((new (logior (ash (bit-at flags 3) 4) (ash (bit-at flags 2) 5))))
-    (setf (vc2 +vu-status+) (logior (logand (vc2 +vu-status+) #xFCF) new (ash new 6)))))
-
-;; ACC +- a * b, the product truncated first, the sum by the adder (as
-;; the FPU's, fpu.lisp; a product that overflowed is +-MAX and ACC is
-;; added to it, unlike the FPU's)
-(defmacro vu-madd (acc a b sub)
-  `(let* ((p (ee-fmul ,a ,b))
-          (r (ee-sum ,acc (wrap 32 ,(if sub '(ee-fneg (wrap 32 p)) 'p)))))
-     (logior r (logand p #xF00000000))))
+  (let ((f (gensym "FLAGS")) (new (gensym "NEW")))
+    `(let* ((,f ,flags)
+            (,new (logior (ash (bit-at ,f 3) 4) (ash (bit-at ,f 2) 5))))
+       (setf (vc2 +vu-status+) (logior (logand (vc2 +vu-status+) #xFCF) ,new (ash ,new 6))))))
 
 ;;; ---- the FMAC instructions ([VUUM] ADD SUB MUL MADD MSUB, with bc/i/q and ACC forms)
-;;; (vu-fmac kind op src): every lane L of the dest mask gets (op fs.L src),
-;;; src being ft.L, ft's lane K (the bc forms: vaddx is ft.x), I or Q; kind
-;;; :fd writes fd, :acc ACC. All lanes are read before any is written.
+;;; (vu-fmac kind op src): every lane L of the dest mask gets (op fs.L src) as a VMAP 32
+;;; over exact doubles (eefloat.lisp's VU-OP-VALUE and VU-OP-FLAGS, shared with VU micro mode).
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun vu-src (src l)
+  (defun vu-srcv (src)
     (case src
-      (:ft `(vf ft ,l))
-      (:i '(vc2 +vu-i+))
-      (:q '(vc2 +vu-q+))
-      (t `(vf ft ,src))))
+      (:ft '(vfv ft))
+      (:i '(vsplat 32 (vc2 +vu-i+)))
+      (:q '(vsplat 32 (vc2 +vu-q+)))
+      (t (let ((x (gensym "X")))
+           `(let ((,x (vf ft ,src)))
+              (logior ,x (ash ,x 32) (ash ,x 64) (ash ,x 96))))))))
 
-  (defun vu-op-form (op a b l)
-    (ecase op
-      (add `(ee-sum ,a ,b))
-      (sub `(ee-diff ,a ,b))
-      (mul `(ee-fmul ,a ,b))
-      (madd `(vu-madd (vacc ,l) ,a ,b nil))
-      (msub `(vu-madd (vacc ,l) ,a ,b t)))))
+;; dest's lanes of N, the others of O (dest's bit 3 - l is lane l)
+(defmacro vu-dest-merge (n o &optional (mask 'dest))
+  (let ((nv (gensym "N")) (ov (gensym "O")) (l (gensym "L")))
+    `(let ((,nv ,n) (,ov ,o))
+       (vlanes-le 32 4 (,l) (if (= (ldb (byte 1 (- 3 ,l)) ,mask) 1) (lane-le 32 ,nv ,l) (lane-le 32 ,ov ,l))))))
 
 (defmacro vu-fmac (kind op src)
-  (let ((rs (loop for l below 4 collect (intern (format nil "R~D" l)))))
-    `(let ,(loop for l below 4 for r in rs collect `(,r ,(vu-op-form op `(vf fs ,l) (vu-src src l) l)))
-       ,@(loop for l below 4 for r in rs
-               collect `(when (dest-p ,l)
-                          ,(if (eq kind :acc) `(setf (vacc ,l) (wrap 32 ,r)) `(set-vf fd ,l ,r))))
-       (vu0-set-mac cpu (logior ,@(loop for l below 4 for r in rs
-                                        collect `(if (dest-p ,l) (vu-lane-mac ,r ,l) 0)))))))
+  (let ((to (if (eq kind :acc) '(reg vacc) '(vfv fd)))
+        (acc-p (member op '(madd msub)))
+        (opm (eq src :opm))
+        (mask (if (eq src :opm) 14 'dest)))
+    (flet ((lanes (form)
+             `(vmap 32 (lambda (a b ,@(and acc-p '(c))) ,form) fs-v src-v ,@(and acc-p '((reg vacc)))))
+           (swiz (v i0 i1 i2 i3)
+             (let ((s (gensym "V")))
+               `(let ((,s ,v))
+                  (logior (lane-le 32 ,s ,i0) (ash (lane-le 32 ,s ,i1) 32)
+                          (ash (lane-le 32 ,s ,i2) 64) (ash (lane-le 32 ,s ,i3) 96))))))
+      `(let ((fs-v ,(if opm (swiz '(vfv fs) 1 2 0 3) '(vfv fs)))
+             (src-v ,(if opm (swiz '(vfv ft) 2 0 1 3) (vu-srcv src))))
+         (let* ((v ,(lanes (vu-op-value op 'a 'b 'c)))
+                (fl ,(lanes (vu-op-flags op 'a 'b 'c)))
+                (m (logand (logior ,mask (ash ,mask 4) (ash ,mask 8) (ash ,mask 12))
+                           (logior ,@(loop for k below 4
+                                           append (loop for l below 4
+                                                        for pos = (+ (* 4 k) (- 3 l))
+                                                        for bit = `(bit-at (lane-le 32 fl ,l) ,(+ (* 8 k) 7))
+                                                        collect (if (= pos 0) bit `(ash ,bit ,pos))))))))
+           (let ((r (vu-dest-merge v ,to ,mask))
+                 (g0 (logand m #x000F)) (g1 (logand m #x00F0))
+                 (g2 (logand m #x0F00)) (g3 (logand m #xF000)))
+             ,(if (eq kind :acc) '(set-reg vacc r) '(set-vfv fd r))
+             (setf (vc2 +vu-mac+) m)
+             (let ((f (logior (b2i (/= g0 0)) (ash (b2i (/= g1 0)) 1)
+                              (ash (b2i (/= g2 0)) 2) (ash (b2i (/= g3 0)) 3))))
+               (setf (vc2 +vu-status+) (logior (logand (vc2 +vu-status+) #xFF0) f (ash f 6))))))))))
 
 ;; (vu-fmac-family vadd add): vadd vaddi vaddq vaddx..w, vadda vaddai vaddaq vaddax..w
 (defmacro vu-fmac-family (base op docname)
@@ -187,26 +190,28 @@
 ;; OPMULA: "ACC.x <- fs.y * ft.z, ACC.y <- fs.z * ft.x, ACC.z <- fs.x * ft.y"
 ;; (the first half of a cross product; w untouched, its MAC bits cleared)
 (defmips vopmula.xyz (:asm "vopmula.xyz" fs ft) (:doc "VU0 Outer Product Multiply to ACC")
-  (let ((r0 (ee-fmul (vf fs 1) (vf ft 2))) (r1 (ee-fmul (vf fs 2) (vf ft 0))) (r2 (ee-fmul (vf fs 0) (vf ft 1))))
-    (setf (vacc 0) (wrap 32 r0) (vacc 1) (wrap 32 r1) (vacc 2) (wrap 32 r2))
-    (vu0-set-mac cpu (logior (vu-lane-mac r0 0) (vu-lane-mac r1 1) (vu-lane-mac r2 2)))))
+  (vu-fmac :acc mul :opm))
 
 ;; OPMSUB: "fd.x <- ACC.x - fs.y * ft.z, fd.y <- ACC.y - fs.z * ft.x, fd.z <- ACC.z - fs.x * ft.y"
 (defmips vopmsub.xyz (:asm "vopmsub.xyz" fd fs ft) (:doc "VU0 Outer Product Multiply-Subtract")
-  (let ((r0 (vu-madd (vacc 0) (vf fs 1) (vf ft 2) t))
-        (r1 (vu-madd (vacc 1) (vf fs 2) (vf ft 0) t))
-        (r2 (vu-madd (vacc 2) (vf fs 0) (vf ft 1) t)))
-    (set-vf fd 0 r0) (set-vf fd 1 r1) (set-vf fd 2 r2)
-    (vu0-set-mac cpu (logior (vu-lane-mac r0 0) (vu-lane-mac r1 1) (vu-lane-mac r2 2)))))
+  (vu-fmac :fd msub :opm))
 
 ;;; ---- lane-wise without flags (MAX MINI ABS MOVE MR32 FTOI ITOF) ---------------------------
+
+;; dest's lanes of TO <- VMAP of FN over VECS, the other lanes kept
+(defmacro vu-vmap (to fn &rest vecs)
+  (let ((o (gensym "O")) (v (gensym "V")))
+    `(let ((,o (vfv ,to))
+           (,v (vmap 32 ,fn ,@vecs)))
+       (set-vfv ,to (vu-dest-merge ,v ,o)))))
 
 ;; DEST lanes of register TO <- FORM, with L bound to the lane number; all
 ;; lanes read before any is written
 (defmacro vu-lanes (to form)
-  (let ((rs (loop for l below 4 collect (intern (format nil "R~D" l)))))
-    `(let ,(loop for l below 4 for r in rs collect `(,r ,(subst l 'l form)))
-       ,@(loop for l below 4 for r in rs collect `(when (dest-p ,l) (set-vf ,to ,l ,r))))))
+  (let ((o (gensym "O")) (v (gensym "V")))
+    `(let ((,o (vfv ,to))
+           (,v (vlanes-le 32 4 (l) ,form)))
+       (set-vfv ,to (vu-dest-merge ,v ,o)))))
 
 (defmacro vu-minmax-family (base fn docname)
   (flet ((name (suffix) (intern (format nil "~A~A" (symbol-name base) suffix) :isa.mips)))
@@ -216,31 +221,31 @@
                           (:asm ,(string-downcase (symbol-name (name suffix)))
                                 dest fd fs ,@(if (eq src :i) nil '(ft)))
                           (:doc ,(format nil "VU0 ~A" docname))
-                          (vu-lanes fd (,fn (vf fs l) ,(vu-src src 'l))))))))
+                          (vu-vmap fd (lambda (a b) (,fn a b)) (vfv fs) ,(vu-srcv src)))))))
 
 ;; MAX, MINI: compared as the FPU's max.s and min.s (sign and magnitude)
-(vu-minmax-family vmax ee-fmax "Maximum")
-(vu-minmax-family vmini ee-fmin "Minimum")
+(vu-minmax-family vmax ee-fmax-form "Maximum")
+(vu-minmax-family vmini ee-fmin-form "Minimum")
 
 (defmips vabs (:asm "vabs" dest ft fs) (:doc "VU0 Absolute")
-  (vu-lanes ft (logand (vf fs l) #x7FFFFFFF)))
+  (vu-vmap ft (lambda (a) (logand a #x7FFFFFFF)) (vfv fs)))
 (defmips vmove (:asm "vmove" dest ft fs) (:doc "VU0 Move Floating-Point Registers")
-  (vu-lanes ft (vf fs l)))
+  (vu-vmap ft (lambda (a) a) (vfv fs)))
 ;; MR32: "ft.x <- fs.y, ft.y <- fs.z, ft.z <- fs.w, ft.w <- fs.x"
 (defmips vmr32 (:asm "vmr32" dest ft fs) (:doc "VU0 Move and Rotate per Word")
   (vu-lanes ft (vf fs (wrap 2 (+ l 1)))))
 
-;; FTOIn, ITOFn: eefloat.lisp's EE-FTOI, EE-ITOF
+;; FTOIn, ITOFn: eefloat.lisp's EE-FTOI-FORM, EE-ITOF-FORM
 (defmacro vu-cvt-family (base fn docname)
   `(progn
      ,@(loop for n in '(0 4 12 15)
              collect (let ((name (intern (format nil "~A~D" (symbol-name base) n) :isa.mips)))
                        `(defmips ,name (:asm ,(string-downcase (symbol-name name)) dest ft fs)
                           (:doc ,(format nil "VU0 ~A ~D" docname n))
-                          (vu-lanes ft (,fn (vf fs l) ,n)))))))
+                          (vu-vmap ft (lambda (a) (,fn a ,n)) (vfv fs)))))))
 
-(vu-cvt-family vftoi ee-ftoi "Float to Integer Fixed Point")
-(vu-cvt-family vitof ee-itof "Integer to Float Fixed Point")
+(vu-cvt-family vftoi ee-ftoi-form "Float to Integer Fixed Point")
+(vu-cvt-family vitof ee-itof-form "Integer to Float Fixed Point")
 
 ;;; ---- clipping ([VUUM] CLIP) --------------------------------------------------------
 ;;; "the clipping flag shifts left 6 bits and its low 6 bits judge fs.xyz
@@ -248,23 +253,27 @@
 ;;; -|w|), 24 bits kept
 
 (defmips vclipw.xyz (:asm "vclipw.xyz" fs ft) (:doc "VU0 Clipping Judgment")
-  (let ((w (logand (vf ft 3) #x7FFFFFFF)) (x (vf fs 0)) (y (vf fs 1)) (z (vf fs 2)))
-    (setf (vc2 +vu-clip+)
-          (wrap 24 (logior (ash (vc2 +vu-clip+) 6)
-                           (ee-flt w x) (ash (ee-flt x (ee-fneg w)) 1)
-                           (ash (ee-flt w y) 2) (ash (ee-flt y (ee-fneg w)) 3)
-                           (ash (ee-flt w z) 4) (ash (ee-flt z (ee-fneg w)) 5))))))
+  (let* ((w0 (logand (vf ft 3) #x7FFFFFFF))
+         (we (if (< w0 #x00800000) #x007FFFFF w0))
+         (fl (vmap 32 (lambda (x b)
+                        (logior (ash (b2i (> (sext 32 x) (sext 32 b))) 7)
+                                (ash (b2i (> (sext 32 (logxor x #x80000000)) (sext 32 b))) 15)))
+                   (vfv fs) (vsplat 32 we)))
+         (flags (logior (bit-at (lane-le 32 fl 0) 7) (ash (bit-at (lane-le 32 fl 0) 15) 1)
+                        (ash (bit-at (lane-le 32 fl 1) 7) 2) (ash (bit-at (lane-le 32 fl 1) 15) 3)
+                        (ash (bit-at (lane-le 32 fl 2) 7) 4) (ash (bit-at (lane-le 32 fl 2) 15) 5))))
+    (setf (vc2 +vu-clip+) (logand (logior (ash (vc2 +vu-clip+) 6) flags) #xFFFFFF))))
 
 ;;; ---- FDIV: DIV SQRT RSQRT WAITQ ------------------------------------------------------
 
 ;; DIV: "Q <- fs.fsf / ft.ftf"; x/0 is +-MAX with D, 0/0 +-MAX with I
 (defmips vdiv (:asm "vdiv" fs bc ft fsf) (:doc "VU0 Divide")
-  (let ((r (ee-fdiv (vf fs bc) (vf ft fsf))))
+  (let ((r (ee-fdiv-form (vf fs bc) (vf ft fsf))))
     (setf (vc2 +vu-q+) (wrap 32 r))
-    (vu0-set-fdiv cpu (bit-field r 32 4))))
+    (vu0-set-fdiv (bit-field r 32 4))))
 
 ;; SQRT: "Q <- sqrt(ft.ftf)", of the magnitude with I when negative; +0
-;; for a zero of either sign (eefloat.lisp, EE-FSQRT-POS)
+;; for a zero of either sign (eefloat.lisp, EE-FSQRT-FORM POS=T)
 ;; VSQRT reads ft's lane only: the R5900 decodes COP2 macro instructions by
 ;; their low 11 bits (PCSX2's COP2 special2 table [PCSX2] (pcsx2/COP2.cpp,
 ;; VU0.cpp at commit 2d5faa6), as the VU's own lower table, pcsx2/VUops.cpp
@@ -274,20 +283,20 @@
   :args "+q,+7+M" :pinfo (:cp))
 
 (defmips vsqrt (:asm "vsqrt" ft fsf) (:doc "VU0 Square Root")
-  (let ((r (ee-fsqrt-pos (vf ft fsf))))
+  (let ((r (ee-fsqrt-form (vf ft fsf) t)))
     (setf (vc2 +vu-q+) (wrap 32 r))
-    (vu0-set-fdiv cpu (bit-field r 32 4))))
+    (vu0-set-fdiv (bit-field r 32 4))))
 
 ;; RSQRT: "Q <- fs.fsf / sqrt(ft.ftf)"; ft = 0: +-MAX (the signs' xor) with
 ;; D, or 0 / 0 a zero of that sign with D and I (PCSX2 _vuRSQRT); ft < 0:
 ;; of its magnitude with I
 (defmips vrsqrt (:asm "vrsqrt" fs bc ft fsf) (:doc "VU0 Reciprocal Square Root")
   (let* ((a (vf fs bc)) (b (vf ft fsf)) (s (logxor (ef-sign a) (ef-sign b)))
-         (r (cond ((/= (ef-mant b) 0) (ee-frsqrt a b))
-                  ((= (ef-mant a) 0) (logior (ash s 31) (ash (logior +ef-d+ +ef-i+) 32)))
+         (r (cond ((not (ef-zero-p b)) (ee-frsqrt-form a b))
+                  ((ef-zero-p a) (logior (ash s 31) (ash (logior +ef-d+ +ef-i+) 32)))
                   (t (logior (ash s 31) +ee-max+ (ash +ef-d+ 32))))))
     (setf (vc2 +vu-q+) (wrap 32 r))
-    (vu0-set-fdiv cpu (bit-field r 32 4))))
+    (vu0-set-fdiv (bit-field r 32 4))))
 
 ;; WAITQ: wait for Q; in macro mode Q is ready at once
 (defmips vwaitq (:asm "vwaitq") (:doc "VU0 Wait Q Operation End")
@@ -319,44 +328,45 @@
 ;;; ---- VU0 data memory ([VUUM] LQI LQD SQI SQD ILWR ISWR) -------------------------------
 
 ;; LQI: "ft <- VuMem(is); is <- is + 1" (vi0 not incremented)
-(defmips vlqi (:asm "vlqi" dest ft is) (:doc "VU0 Load Quadword with Post-Increment")
-  (let ((q (vi is)))
-    (if (vu0-window-p q)
-        (let ((v (vu0-window-read (logand q 63)))) (vu-lanes ft (ldb (byte 32 (* 32 l)) v)))
-        (vu-lanes ft (mem 32 (vu0-addr q l))))
-    (set-vi is (+ q 1))))
 ;; LQD: "is <- is - 1; ft <- VuMem(is)"
+(defmips vlqi (:asm "vlqi" dest ft is) (:doc "VU0 Load Quadword with Post-Increment")
+  (let* ((q (vi is))
+         (v (if (vu0-window-p q) (vu0-window-read (logand q 63)) (mem-read 128 (vu0-addr q 0) :le))))
+    (vu-lanes ft (lane-le 32 v l))
+    (set-vi is (+ q 1))))
 (defmips vlqd (:asm "vlqd" dest ft is) (:doc "VU0 Load Quadword with Pre-Decrement")
-  (let ((q (if (= is 0) 0 (wrap 16 (- (vi is) 1)))))
-    (set-vi is q)
-    (if (vu0-window-p q)
-        (let ((v (vu0-window-read (logand q 63)))) (vu-lanes ft (ldb (byte 32 (* 32 l)) v)))
-        (vu-lanes ft (mem 32 (vu0-addr q l))))))
+  (let* ((q (if (= is 0) 0 (wrap 16 (- (vi is) 1))))
+         (v (if (vu0-window-p q) (vu0-window-read (logand q 63)) (mem-read 128 (vu0-addr q 0) :le))))
+    (vu-lanes ft (lane-le 32 v l))
+    (set-vi is q)))
 
 ;; SQI: "VuMem(it) <- fs; it <- it + 1"; SQD: "it <- it - 1; VuMem(it) <- fs"
 (defmacro vu-store-lanes (q)
   `(if (vu0-window-p ,q)
-       (vu0-window-write (logand ,q 63) dest
-                         (logior (vf fs 0) (ash (vf fs 1) 32) (ash (vf fs 2) 64) (ash (vf fs 3) 96)))
-       (progn ,@(loop for l below 4
-                      collect `(when (dest-p ,l) (set-mem 32 (vu0-addr ,q ,l) (vf fs ,l)))))))
+       (vu0-window-write (logand ,q 63) dest (vfv fs))
+       (if (= dest 15)
+           (mem-write 128 (vu0-addr ,q 0) (vfv fs) :le)
+           (progn ,@(loop for l below 4
+                          collect `(when (dest-p ,l) (mem-write 32 (vu0-addr ,q ,l) (vf fs ,l) :le)))))))
 (defmips vsqi (:asm "vsqi" dest fs it) (:doc "VU0 Store Quadword with Post-Increment")
   (let ((q (vi it)))
     (vu-store-lanes q)
     (set-vi it (+ q 1))))
 (defmips vsqd (:asm "vsqd" dest fs it) (:doc "VU0 Store Quadword with Pre-Decrement")
   (let ((q (if (= it 0) 0 (wrap 16 (- (vi it) 1)))))
-    (set-vi it q)
-    (vu-store-lanes q)))
+    (vu-store-lanes q)
+    (set-vi it q)))
 
 ;; ILWR.f: "it <- VuMem(is).f15..0"; ISWR.f: "VuMem(is).f <- 0^16 || it"
 (defmacro vu-ilwr (l)
-  `(let ((q (vi is))) (set-vi it (if (vu0-window-p q) (vu0-window-lane q ,l) (mem 32 (vu0-addr q ,l))))))
+  `(let* ((q (vi is))
+          (v (if (vu0-window-p q) (vu0-window-lane q ,l) (mem-read 32 (vu0-addr q ,l) :le))))
+     (set-vi it v)))
 (defmacro vu-iswr (l)
   `(let ((q (vi is)))
      (if (vu0-window-p q)
          (vu0-window-write (logand q 63) ,(ash 8 (- l)) (ash (vi it) ,(* 32 l)))
-         (set-mem 32 (vu0-addr q ,l) (vi it)))))
+         (mem-write 32 (vu0-addr q ,l) (vi it) :le))))
 (defmips vilwr.x (:asm "vilwr.x" it is) (:doc "VU0 Integer Load Word Register x") (vu-ilwr 0))
 (defmips vilwr.y (:asm "vilwr.y" it is) (:doc "VU0 Integer Load Word Register y") (vu-ilwr 1))
 (defmips vilwr.z (:asm "vilwr.z" it is) (:doc "VU0 Integer Load Word Register z") (vu-ilwr 2))
@@ -395,14 +405,8 @@
 ;;; the .i forms interlock with a running micro program; with none running
 ;;; (this file runs none) they are the plain moves
 
-;; vf R as a 128-bit value, lanes x y z w from the least significant (lane-le)
-(defmacro vfq (r) `(vlanes-le 32 4 (l) (vf ,r l)))
-(defmacro set-vfq (r v)
-  `(let ((x ,v))
-     ,@(loop for l below 4 collect `(set-vf ,r ,l (lane-le 32 x ,l)))))
-
-(defmacro qmfc2-body () '(set-gprq rt (vfq fs)))
-(defmacro qmtc2-body () '(set-vfq fs (gprq rt)))
+(defmacro qmfc2-body () '(set-gprq rt (vfv fs)))
+(defmacro qmtc2-body () '(set-vfv fs (gprq rt)))
 (defmips qmfc2 (:asm "qmfc2" rt fs) (:doc "Move Quadword from VU0 Floating-Point Register") (qmfc2-body))
 (defmips qmfc2.i (:asm "qmfc2.i" rt fs) (:doc "Move Quadword from VU0, Interlocked") (qmfc2-body))
 (defmips qmtc2 (:asm "qmtc2" rt fs) (:doc "Move Quadword to VU0 Floating-Point Register") (qmtc2-body))
@@ -449,9 +453,9 @@
 ;; LQC2, SQC2: "vAddr <- sign_extend(offset) + GPR[base]", a quadword; the
 ;; low four address bits are ignored as for LQ (PCSX2's memRead128 aligns)
 (defmips lqc2 (:asm "lqc2" ft (simm imm) rs) (:doc "Load Quadword to VU0")
-  (set-vfq ft (mem 128 (logand (vaddr rs imm) #xFFFFFFF0))))
+  (set-vfv ft (mem 128 (logand (vaddr rs imm) #xFFFFFFF0))))
 (defmips sqc2 (:asm "sqc2" ft (simm imm) rs) (:doc "Store Quadword from VU0")
-  (set-mem 128 (logand (vaddr rs imm) #xFFFFFFF0) (vfq ft)))
+  (set-mem 128 (logand (vaddr rs imm) #xFFFFFFF0) (vfv ft)))
 
 ;;; ---- BC2 ([EECORE] BC2F BC2T BC2FL BC2TL): CPCOND[2] = VPU-STAT bit 8 ----------------
 

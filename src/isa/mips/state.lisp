@@ -33,7 +33,8 @@
 ;;;;  - cop2d cop2c: coprocessor 2's data and control registers as mfc2/cfc2
 ;;;;           number them (the GTE's [PSXSPX]; the VU0's integer and special
 ;;;;           registers vi0-vi15, status, MAC, clip, R, I, Q ... [VUUM]).
-;;;;  - vf:    VU0's 32 floating-point vectors, lanes x y z w at 4r+0 ... 4r+3.
+;;;;  - vf:    VU0's 32 floating-point vectors (128 bits each, lanes x y z w
+;;;;           from bit 0).
 ;;;;  - exc:   an exception left for the run loop (codes below).
 ;;;;  - lfr lfv: in a model with :load-delay, the load in flight while the
 ;;;;           instruction executes (ldr ldv as the step found them):
@@ -125,8 +126,11 @@
    :type (simple-array (unsigned-byte 32) (32)))
   (cop2c (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (32)))
-  (vf (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (128)))
+  (vf (make-array 32 :element-type '(unsigned-byte 128)
+                  :initial-contents '(#x3F800000000000000000000000000000
+                                      0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+                                      0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0))
+   :type (simple-array (unsigned-byte 128) (32)))
   (exc 0 :type (unsigned-byte 8))
   (lfr 0 :type (unsigned-byte 8))
   (lfv 0 :type (unsigned-byte 64))
@@ -137,8 +141,7 @@
    :type (simple-array (unsigned-byte 32) (16)))
   (tlb (make-array 192 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (192)))
-  (vacc (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (4)))
+  (vacc 0 :type (unsigned-byte 128))
   ;; the RSP's vector unit (rspvu.lisp)
   (rspvr (make-array 32 :element-type '(unsigned-byte 128) :initial-element 0)
    :type (simple-array (unsigned-byte 128) (32)))
@@ -268,6 +271,7 @@
   (lo :width (model-value :xlen) :storage 64)
   (hi1 :width 64) (lo1 :width 64) (sa :width 32)
   (cop0 :count 32 :width 32)
+  (cop0x :count 16 :width 32)
   (cop0w :count 32 :width 64)
   (fpd :count 32 :width 64)
   (fpr :count 32 :width 32)
@@ -275,8 +279,8 @@
   (facc :width 32)
   (cop2d :count 32 :width 32)
   (cop2c :count 32 :width 32)
-  (vf :count 128 :width 32)
-  (vacc :count 4 :width 32)
+  (vf :count 32 :width 128)
+  (vacc :width 128)
   (vfr :count 128 :width 32)
   (vfc :count 16 :width 32)
   (pfxs :width 32) (pfxt :width 32) (pfxd :width 32)
