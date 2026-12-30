@@ -348,10 +348,76 @@
                 (setq bad (+ bad 1))))))
       (when (> bad 0) (return s)))))
 
+(defun run-page-0 (way)
+  "a loop at address 0, which the tables map to the first page a block may be of, the AXI WRAM's: 100 instructions, then
+   the ARM9 writes its addition over (#1, then #3) and 100 more -> the sum. WAY as RUN-WAY's"
+  (declare (type u32 way))
+  (lle-reset)
+  (forget *arm11-0*) (forget *arm9*)
+  (put-tables)
+  (put #x8000 #x1FF80002)
+  (lle-write32 1 #x1FF80000 #xE2800001)         ; add r0,r0,#1
+  (lle-write32 1 #x1FF80004 #xEAFFFFFD)         ; b 0
+  (let ((c *arm11-0*))
+    (setf (aref (arm-cp15 c) +cp15-ttbr0+) +f+ (aref (arm-cp15 c) +cp15-control+) 1
+          (arm-pc c) 0 (arm-cpsr c) #xD3 (arm-halted *arm9*) 1)
+    (rec::rec-reset)
+    (setq rec::*rec-enabled* way *arm11-1-awake* 0)
+    (lle-run (+ *lle-ticks* (* 100 +lle-cpi+)))
+    (lle-write32 1 #x1FF80000 #xE2800003)       ; add r0,r0,#3
+    (lle-run (+ *lle-ticks* (* 100 +lle-cpi+)))
+    (aref (arm-r c) 0)))
+
+(defun run-case (way k)
+  "one thing that the random programs hardly meet, WAY as RUN-WAY's -> the additions until it came (0 to 3) or in
+   all (4). At 40h of the AXI WRAM's first page, mapped at 0, ADD r0,r0,#1 thirty times in one block and a branch back;
+   an interrupt ends in a branch to itself at 18h; the ARM9 waits for one and then counts in r3
+     0  the private timer: a prescaler of 256 becomes 1 while it runs, with more cycles in it than are left to count
+     1  the watchdog as a timer, the same
+     2  the private timer has run out without its interrupt, which is then let through
+     3  the ARM9's timer 1: 1024 becomes 1, its interrupt wakes the ARM9 -> what it counted
+     4  the loop is in the last pixels of a tiled picture of 16 by 2, which the GPU writes with an ADD of 3"
+  (declare (type u32 way k))
+  (lle-reset)
+  (forget *arm11-0*) (forget *arm9*)
+  (put-tables)
+  (put #x8000 #x1FF80002)
+  (macrolet ((words (at &rest l) `(progn ,@(loop for w in l for i from 0
+                                                 collect `(lle-write32 1 (+ ,at ,(* 4 i)) ,w)))))
+    (words #x1FF80018 #xEAFFFFFE)
+    (dotimes (i 30) (words (+ #x1FF80040 (* 4 i)) #xE2800001))
+    (words #x1FF800B8 #xEAFFFFE0)
+    (words +arm9-wram+ #xEE070F90 #xE2833001 #xEAFFFFFD)
+    (words (+ +f+ #x40158) #xE2800001 #xEAFFFFFD)
+    (words (+ +f+ #x50078) #xE2800003 #xEAFFFFFD))
+  (let ((c *arm11-0*) (wdt (if (= k 1) #x20 0)))
+    (declare (type u32 wdt))
+    (setf (aref (arm-cp15 c) +cp15-ttbr0+) +f+ (aref (arm-cp15 c) +cp15-control+) 1
+          (arm-pc c) (if (= k 4) (+ +f+ #x40158) #x40) (arm-cpsr c) #x53
+          (arm-pc *arm9*) +arm9-wram+ (arm-cpsr *arm9*) #xD3)
+    (rec::rec-reset)
+    (setq rec::*rec-enabled* way *arm11-1-awake* 0)
+    (lle-write32 0 #x17E01000 1)
+    (lle-write32 0 #x17E01100 #x60000000)
+    (lle-write32 0 #x17E00104 #xF0)
+    (lle-write32 0 #x17E00100 1)
+    (lle-write32 1 #x10001000 #x200)
+    (cond ((< k 2) (lle-write32 0 (+ #x17E00608 wdt) #xFF05))
+          ((= k 2) (lle-write32 0 #x17E00608 #x0001))
+          ((= k 3) (lle-write32 1 #x10003004 #xC3FFFF)))
+    ;; half of the first count of 256, the ARM11's 4 instructions, and of 1024, its 16
+    (lle-run (+ *lle-ticks* (* (if (< k 2) 2 10) +lle-cpi+)))
+    (cond ((< k 2) (lle-write32 0 (+ #x17E00608 wdt) #x0005))
+          ((= k 2) (lle-write32 0 #x17E00608 #x0005))
+          ((= k 3) (lle-write32 1 #x10003004 #xC0FFFF))
+          (t (sys.ctr::gpu-display-transfer (+ +f+ #x50000) (+ +f+ #x40000) #x20010 #x20010 2)))
+    (lle-run (+ *lle-ticks* (* 1000 +lle-cpi+)))
+    (if (= k 3) (aref (arm-r *arm9*) 3) (aref (arm-r c) 0))))
+
 (define-entry main "main" ()
   (mem-reset)
-  (let ((good 0) (insns 0) (ran (rec::rec-ran)) (native (rec::rec-ran-native)) (dropped 0))
-    (declare (type u32 good dropped) (type u64 insns ran native))
+  (let ((good 0) (insns 0) (ran (rec::rec-ran)) (native (rec::rec-ran-native)))
+    (declare (type u32 good) (type u64 insns ran native))
     (dotimes (p +programs+)
       (let ((seed (+ #x9E3779B97F4A7C15 (* p 977))) (same 0))
         (declare (type u64 seed) (type u32 same))
@@ -372,5 +438,19 @@
     ;; natively and in blocks, in tenths of all: how many is the host's plans' to say, that there are enough the test's
     (say 0 "of ten instructions blocks ran more than four: "
          (udec (if (> (* 10 (- (rec::rec-ran) ran)) (* 4 insns)) 1 0))
-         ", natively more than two: " (udec (if (> (* 10 (- (rec::rec-ran-native) native)) (* 2 insns)) 1 0))))
+         ", natively more than two: " (udec (if (> (* 10 (- (rec::rec-ran-native) native)) (* 2 insns)) 1 0)))
+    (let* ((sum (run-page-0 0)) (before (rec::rec-ran)) (blocks (run-page-0 1)))
+      (declare (type u32 sum blocks) (type u64 before))
+      (say 0 "a loop at address 0 in the first page, written over by the ARM9: interpreted " (udec sum) ", blocks "
+           (udec blocks) ", which ran " (udec (- (rec::rec-ran) before))))
+    (dotimes (k 5)
+      (let* ((a (run-case 0 k)) (before (rec::rec-ran)) (b (run-case 1 k)))
+        (declare (type u32 a b) (type u64 before))
+        (case k
+          (0 (say 0 "a private timer made faster: interpreted " (udec a) ", blocks " (udec b)))
+          (1 (say 0 "a watchdog made faster: interpreted " (udec a) ", blocks " (udec b)))
+          (2 (say 0 "a timer's interrupt let through late: interpreted " (udec a) ", blocks " (udec b)))
+          (3 (say 0 "a timer of the ARM9's made faster: interpreted " (udec a) ", blocks " (udec b)))
+          (t (say 0 "the end of a tiled picture: interpreted " (udec a) ", blocks " (udec b))))
+        (when (= (- (rec::rec-ran) before) 0) (say 0 "  and no block ran")))))
   nil)

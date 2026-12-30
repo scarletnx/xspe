@@ -251,7 +251,8 @@
                                   (rec-room gen cause)
                                   (return r))))))))))
                `((defun rec-sys-lookup (pc key pg)
-                   "the slot of the block of KEY, at PC in page PG, made if there is none"
+                   "the slot of the block of KEY, at PC in page PG, made if there is none. KEY is never 0, the key of
+                    a dropped block's place, nor all ones, an empty one's"
                    (declare (type u64 pc key) (type u32 pg))
                    (let ((slot (rec-slot key)))
                      (declare (type u32 slot))

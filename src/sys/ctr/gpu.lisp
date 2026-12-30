@@ -295,7 +295,9 @@
             (isa.ctrxfer:at-hs p) hs (isa.ctrxfer:at-vs p) vs))
     (xfer-program in-fmt out-fmt linear flip no-swizzle scaling)
     (xfer-rows in out out-w out-h)
-    (gpu-wrote out (+ (* ow oh out-bpp) skew)))
+    ;; tiles are of 8 by 8: up to the end of the last ones
+    (gpu-wrote out (wrap 32 (min #x10000000 (+ (* (the u64 (logand (+ ow 7) #xFFFFFFF8)) (logand (+ oh 7) #xFFFFFFF8) out-bpp)
+                                               skew)))))
   1)
 
 (defun gpu-texture-copy (in out size in-line out-line)
@@ -319,7 +321,7 @@
       (isa.ctrxfer:xcopy-step p isa.ctrxfer:+copy-place+)
       (mem-write 32 (wrap 32 (+ out (isa.ctrxfer:xc-dst p))) (mem-read 32 (wrap 32 (+ in (isa.ctrxfer:xc-src p))) :le) :le))
     ;; to the end of the last line, with the gaps, whose bytes stay
-    (gpu-wrote out (+ remaining (* out-gap (floor (- remaining 1) out-width)))))
+    (gpu-wrote out (wrap 32 (min #x10000000 (+ remaining (* (the u64 out-gap) (floor (- remaining 1) out-width)))))))
   nil)
 
 (defun gpu-run-list (pa size)

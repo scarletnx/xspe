@@ -1,3 +1,10 @@
 random programs as the interpreter, to the instruction: 24 of 24, 572149 instructions
 interrupts taken by the cores: 17204 and 2604, fills of the GPU: 219
 of ten instructions blocks ran more than four: 1, natively more than two: 1
+a loop at address 0 in the first page, written over by the ARM9: interpreted 200, blocks 200, which ran 200
+a private timer made faster: interpreted 3, blocks 3
+a watchdog made faster: interpreted 3, blocks 3
+a timer's interrupt let through late: interpreted 11, blocks 11
+a timer of the ARM9's made faster: interpreted 250, blocks 250
+  and no block ran
+the end of a tiled picture: interpreted 1505, blocks 1505

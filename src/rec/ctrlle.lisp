@@ -23,11 +23,12 @@
           (rec-sys-check-dirty)
           (let* ((pc (arm-pc cpu)) (page (sys.ctr.lle::lle-code-page pc)))
             (declare (type u32 pc page))
-            ;; the step raises the fault of an A32 pc that is no word's
-            (when (or (= page #xFFFFFFFF) (and (/= (logand pc 3) 0) (not (logbitp 5 (arm-cpsr cpu)))))
+            ;; the step says what a pc is that is no word's (A32) or halfword's (Thumb)
+            (when (or (= page #xFFFFFFFF) (/= (logand pc (if (logbitp 5 (arm-cpsr cpu)) 1 3)) 0))
               (return total))
-            ;; the page above the pc and what REC-KEY has with it (41 bits): one key for one block
-            (let* ((slot (rec-sys-lookup pc (logior (rec-key cpu) (ash (the u64 page) 41)) page))
+            ;; the page above the pc and what REC-KEY has with it (41 bits): one key for one block. The page counts from
+            ;; 1, as no key is 0 (sys.lisp): the first page mapped at address 0 has a pc of 0 too
+            (let* ((slot (rec-sys-lookup pc (logior (rec-key cpu) (ash (the u64 (+ page 1)) 41)) page))
                    (len (aref *rec-len* slot)))
               (declare (type u32 slot len))
               (when (or (= len 0) (> len left)) (return total))

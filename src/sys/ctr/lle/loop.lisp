@@ -70,14 +70,25 @@
 
 (defmacro ceil-div (a b) `(floor (+ ,a ,b -1) ,b))
 
-(defun lle-timer11-due (ctl cnt sub isr)
+(defmacro steps-to (need sub per)
+  "the steps of PER cycles until SUB reaches NEED: at least 1, as a timer looks only when its next step comes, also
+   where a program made the prescaler of a running one smaller and SUB is past NEED"
+  `(let ((need ,need) (sub ,sub))
+     (declare (type u64 need sub))
+     (if (<= need sub) 1 (ceil-div (- need sub) ,per))))
+
+(defun lle-timer11-due (ctl cnt sub isr line)
   "the instructions after which a private timer or a watchdog of these registers acts; all ones: never. One that ran
-   out, whose interrupt nobody took back and that loads no new count (bit 1) nor resets (bit 3), only says so again"
-  (declare (type u32 ctl cnt sub isr))
-  (if (or (not (logbitp 0 ctl)) (and (= isr 1) (= cnt 0) (= (logand ctl #b1010) 0)))
+   out, whose interrupt nobody took back and that loads no new count (bit 1) nor resets (bit 3), only says so again:
+   nothing new where its LINE to the GIC is high or it drives none (bit 2)"
+  (declare (type u32 ctl cnt sub isr line))
+  (if (or (not (logbitp 0 ctl))
+          (and (= isr 1) (= cnt 0) (= (logand ctl #b1010) 0) (or (= line 1) (not (logbitp 2 ctl)))))
       #xFFFFFFFF
-      (min #xFFFFFFFF
-           (max 1 (ceil-div (- (* (+ (the u64 cnt) 1) (+ 1 (ldb (byte 8 8) ctl))) sub) +lle-cpi+)))))
+      (min #xFFFFFFFF (steps-to (* (+ (the u64 cnt) 1) (+ 1 (ldb (byte 8 8) ctl))) sub +lle-cpi+))))
+
+(defmacro gic-line-p (core id) "the level of CORE's private line ID"
+  `(aref (dev.irq.gic::gic-line *gic*) (dev.irq.gic::gic-slot ,core ,id)))
 
 (defun lle-timer9-due ()
   "the ARM11's instructions after which one of the ARM9's timers overflows (one that counts another's follows it)"
@@ -88,9 +99,8 @@
         (declare (type u16 cnt))
         (when (and (logbitp 7 cnt) (or (= i 0) (not (logbitp 2 cnt))))
           ;; a tick of theirs each second instruction
-          (let ((k (max 1 (ceil-div (- (* (- #x10000 (aref *tm9-val* i)) (tm9-prescaler (logand cnt 3)))
-                                       (aref *tm9-sub* i))
-                                    (* 2 +lle-cpi+)))))
+          (let ((k (steps-to (* (- #x10000 (aref *tm9-val* i)) (tm9-prescaler (logand cnt 3))) (aref *tm9-sub* i)
+                             (* 2 +lle-cpi+))))
             (declare (type u32 k))
             (setq n (min n (- (* 2 k) (wrap 32 (logand *lle-insns* 1)))))))))
     n))
@@ -102,14 +112,17 @@
     (declare (type u32 n))
     (dotimes (c (if (= *arm11-1-awake* 1) 2 1))
       (setq n (min n
-                   (lle-timer11-due (aref *priv-ctl* c) (aref *priv-cnt* c) (aref *priv-sub* c) (aref *priv-isr* c))
-                   (lle-timer11-due (aref *wdt-ctl* c) (aref *wdt-cnt* c) (aref *wdt-sub* c) (aref *wdt-isr* c)))))
+                   (lle-timer11-due (aref *priv-ctl* c) (aref *priv-cnt* c) (aref *priv-sub* c) (aref *priv-isr* c)
+                                    (gic-line-p c 29))
+                   (lle-timer11-due (aref *wdt-ctl* c) (aref *wdt-cnt* c) (aref *wdt-sub* c) (aref *wdt-isr* c)
+                                    (gic-line-p c 30)))))
     (setq n (min n (lle-timer9-due)))
     (if (and (not (logbitp 0 *dsp-pcfg*)) (= (ceva-stop *dsp*) 0)) (min n +lle-dsp-late+) n)))
 
 (defun lle-pass (n)
   "the time of N instructions of the first core, which ran within LLE-QUIET-INSNS"
   (declare (type u32 n))
+  (when (= n 0) (return-from lle-pass nil))     ; a timer looks at its count at a step, and there was none
   (let ((k (wrap 32 (- (ash (+ *lle-insns* n) -1) (ash *lle-insns* -1)))))
     (declare (type u32 k))
     (setq *lle-insns* (+ *lle-insns* n)
@@ -123,7 +136,7 @@
     (when (> k 0)
       (setq *lle-arm9-insns* (+ *lle-arm9-insns* k))
       (lle-timer9-tick (* k 2 +lle-cpi+)))
-    (when (> n 0) (lle-priv-timer-tick (* n +lle-cpi+)))
+    (lle-priv-timer-tick (* n +lle-cpi+))
     (dotimes (i n) (dsp-step-tick 1)))
   nil)
 
