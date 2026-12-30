@@ -18,11 +18,13 @@
 (defmacro pc2 () `(wrap 32 (+ (m68k-pc cpu) 2)))
 
 ;; Bcc: T is BRA (bra*), F is BSR (bsr*) [M68000PM] table 3-19 note
-(defmacro bcc-body (cc target)
+(defmacro bcc-body (cc target &optional fallthrough)
   (case cc
     (0 `(branch-to ,target))
     (1 `(progn (push32 (link-address)) (branch-to ,target)))
-    (t `(when (cond-true ,cc) (branch-to ,target)))))
+    (t (if fallthrough
+           `(if (cond-true ,cc) (branch-to ,target) (branch-to ,fallthrough))
+           `(when (cond-true ,cc) (branch-to ,target))))))
 
 (defmacro def-bcc ()
   `(progn
@@ -30,7 +32,7 @@
              for mn = (case cc (0 "bra") (1 "bsr") (t (format nil "b~A" c)))
              append (list
                      `(defm68k ,(m68k-name "~As.rel" mn) (:doc ,(format nil "~:@(~A~).S" mn))
-                        (let ((target (wrap 32 (+ (pc2) (sext 8 disp))))) (bcc-body ,cc target)))
+                        (let ((target (wrap 32 (+ (pc2) (sext 8 disp))))) (bcc-body ,cc target (pc2))))
                      `(defm68k ,(m68k-name "~Aw.rel" mn) (:doc ,(format nil "~:@(~A~).W" mn))
                         (let ((target (wrap 32 (+ (pc2) (sext 16 (next-word)))))) (bcc-body ,cc target)))
                      `(defm68k ,(m68k-name "~Al.rel" mn) (:doc ,(format nil "~:@(~A~).L (68020 and later, CPU32)" mn))

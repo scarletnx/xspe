@@ -253,6 +253,67 @@
     (host-write-string "FAIL: a write to one line dropped the block of another") (host-newline))
   nil)
 
+(defun diff-emit-native-groups-prog (seed)
+  "fill ROM 0200h.. with SUBX, NEGX, BCHG, ROXL/ROXR.I.D, SBCD, NBCD,
+   ASL/ASR/LSL/LSR.D.D, and short conditional branches Bcc.S (all 14)"
+  (declare (type u32 seed))
+  (diff-setup-base)
+  (setq *diff-seed* seed)
+  (let ((a #x200))
+    (declare (type u32 a))
+    (dotimes (i 36)
+      (let* ((k (diff-rand 22))
+             (rx (diff-rand 8))
+             (ry (diff-rand 8))
+             (q (diff-rand 8))
+             (x (ash rx 9))
+             (w (case k
+                  (0 (logior #x9100 x ry))                    ; SUBX.B Dy, Dx
+                  (1 (logior #x9140 x ry))                    ; SUBX.W Dy, Dx
+                  (2 (logior #x9180 x ry))                    ; SUBX.L Dy, Dx
+                  (3 (logior #x4000 ry))                      ; NEGX.B Dy
+                  (4 (logior #x4040 ry))                      ; NEGX.W Dy
+                  (5 (logior #x4080 ry))                      ; NEGX.L Dy
+                  (6 (logior #x0140 x ry))                    ; BCHG Dx, Dy
+                  (7 (logior #xE110 (ash q 9) ry))            ; ROXL.B #q, Dy
+                  (8 (logior #xE050 (ash q 9) ry))            ; ROXR.W #q, Dy
+                  (9 (logior #xE190 (ash q 9) ry))            ; ROXL.L #q, Dy
+                  (10 (logior #xE090 (ash q 9) ry))           ; ROXR.L #q, Dy
+                  (11 (logior #x8100 x ry))                   ; SBCD Dy, Dx
+                  (12 (logior #x4800 ry))                     ; NBCD Dy
+                  (13 (logior #xE120 x ry))                   ; ASL.B Dx, Dy
+                  (14 (logior #xE060 x ry))                   ; ASR.W Dx, Dy
+                  (15 (logior #xE1A0 x ry))                   ; ASL.L Dx, Dy
+                  (16 (logior #xE0A0 x ry))                   ; ASR.L Dx, Dy
+                  (17 (logior #xE1A8 x ry))                   ; LSL.L Dx, Dy
+                  (18 (logior #xE028 x ry))                   ; LSR.B Dx, Dy
+                  (19 (logior #xE068 x ry))                   ; LSR.W Dx, Dy
+                  (20 (logior #xE0A8 x ry))                   ; LSR.L Dx, Dy
+                  (t (logior #x6202 (ash (diff-rand 14) 8)))))) ; Bcc.S .+4 (skips next word when taken)
+        (declare (type u32 k rx ry q x) (type u16 w))
+        (diff-write-rom16 a w)
+        (setq a (+ a 2))))
+    (diff-write-rom16 a (logior #x6000 (logand (- #x200 (+ a 2)) #xFF))))
+  nil)
+
+(defun diff-test-native-groups ()
+  "differential check of newly native register/flag/branch groups (silent on pass)"
+  (let ((ng-native 0))
+    (declare (type u64 ng-native))
+    (dotimes (p 8)
+      (let ((seed (+ 9000 (* p 7919))))
+        (declare (type u32 seed))
+        (diff-emit-native-groups-prog seed)
+        (diff-run-prog 0 (+ seed 1) 400)
+        (diff-save-ref)
+        (diff-run-prog 1 (+ seed 1) 400)
+        (diff-compare (+ 200 p))
+        (setq ng-native (+ ng-native (rec-ran-native)))))
+    (when (= ng-native 0)
+      (setq *diff-fails* (+ *diff-fails* 1))
+      (host-write-string "FAIL: no Part 5 native group instruction ran native") (host-newline)))
+  nil)
+
 (defun m68k-diff-test ()
   "every program -> 0 when none differs and native code ran"
   (let ((total-native 0) (total-blocks 0))
@@ -294,6 +355,7 @@
       (when (< ea-native 153204)
         (host-write-string "FAIL: register-mode native regression vs legacy baseline") (host-newline)
         (return-from m68k-diff-test 1)))
+    (diff-test-native-groups)
     (when (or (/= *diff-fails* 0) (= total-native 0) (= total-blocks 0) (= *rec-dropped* 0))
       (host-write-string "FAIL") (host-newline)
       (return-from m68k-diff-test 1))

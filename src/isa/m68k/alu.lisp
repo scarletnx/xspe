@@ -43,9 +43,11 @@
      (set-reg-fields sr x cy n (msb ,sz ,r) z (if (= ,r 0) (reg-field sr z) 0)
                      v (add-overflow ,sz ,d ,s (reg-field sr x)) c cy)))
 (defmacro ccr-subx (sz s d r)
-  `(let ((bw (borrow-out ,sz ,d ,s (reg-field sr x))))
+  `(let* ((cin (- 1 (reg-field sr x)))
+          (ds (wrap ,sz ,d)) (ns (logxor (wrap ,sz ,s) (ones ,sz)))
+          (bw (logxor (carry-out ,sz ds ns cin) 1)))
      (set-reg-fields sr x bw n (msb ,sz ,r) z (if (= ,r 0) (reg-field sr z) 0)
-                     v (sub-overflow ,sz ,d ,s (reg-field sr x)) c bw)))
+                     v (add-overflow ,sz ds ns cin) c bw)))
 
 ;; the condition CC (a constant 0..15) [M68000PM] table 3-19
 (defmacro cond-true (cc)
@@ -143,7 +145,9 @@
      (defm68k* ,names-dd
        (:doc ,(format nil "~AX Dy,Dx" op))
        (let* ((s (wrap sz (reg d dy))) (dv (wrap sz (reg d dx)))
-              (r (wrap sz (,op dv s (reg-field sr x)))))
+              (r ,(if (eq op '-)
+                      '(wrap sz (+ dv (logxor s (ones sz)) (- 1 (reg-field sr x))))
+                      '(wrap sz (+ dv s (reg-field sr x))))))
          (set-dn sz dx r)
          (,ccr sz s dv r)))
      (defm68k* ,names-pd
@@ -151,7 +155,10 @@
        (with-ea (ls (logior #o40 ay) (ash sz -3))
          (let ((s (loc-read sz ls)))
            (with-ea (ld (logior #o40 ax) (ash sz -3))
-             (let* ((dv (loc-read sz ld)) (r (wrap sz (,op dv s (reg-field sr x)))))
+             (let* ((dv (loc-read sz ld))
+                    (r ,(if (eq op '-)
+                            '(wrap sz (+ dv (logxor s (ones sz)) (- 1 (reg-field sr x))))
+                            '(wrap sz (+ dv s (reg-field sr x))))))
                (loc-write sz ld r)
                (,ccr sz s dv r))))))))
 
@@ -191,7 +198,8 @@
 (defm68k* (negxb.ea negxw.ea negxl.ea)
   (:doc "NEGX <ea>: 0 - <ea> - X")
   (with-ea (loc ea (ash sz -3))
-    (let* ((dv (loc-read sz loc)) (r (wrap sz (- 0 dv (reg-field sr x)))))
+    (let* ((dv (loc-read sz loc))
+           (r (wrap sz (+ (logxor dv (ones sz)) (- 1 (reg-field sr x))))))
       (loc-write sz loc r)
       (ccr-subx sz dv 0 r))))
 (defm68k* (clrb.ea clrw.ea clrl.ea)

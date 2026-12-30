@@ -31,7 +31,7 @@
                    (set-reg-field sr z (- 1 (bit-at v bit)))
                    ,@(when op
                        `((let ((r ,(ecase op
-                                     (:chg '(logxor v (ash 1 bit)))
+                                     (:chg '(dpb (wrap 1 (lognot (bit-at v bit))) (byte 1 bit) v))
                                      (:clr '(logand v (lognot (ash 1 bit))))
                                      (:set '(logior v (ash 1 bit))))))
                            (if (= sz 32) (set-reg d (loc-rn loc) (wrap 32 r)) (loc-write 8 loc (wrap 8 r)))))))))))
