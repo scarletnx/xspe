@@ -38,6 +38,21 @@ static inline void ctil_line_spin_done(void)
 	ctil_wait_word_done();
 }
 
+/* Spin iterations before yielding the line-stripe lock:
+ *   1. Explicit override via -DCTIL_LINE_SPINS=... or prior #define.
+ *   2. On Cell PPE (CTIL_CELL_PPE), waitword.h includes lv2nums.h, which exports
+ *      LV2_LINE_SPINS derived from src/isa/ppc/wait.lisp via src/os/lv2/wait.lisp
+ *      (54-cycle SMT look vs 1600-cycle syscall before falling back to sys_timer_usleep).
+ *   3. Documented fallback (64u) when compiled standalone (tests/lv2/line_stripe.c)
+ *      or on non-LV2 hosts before host waitgen.h (#6201) exports a per-CPU spin bound. */
+#ifndef CTIL_LINE_SPINS
+#ifdef LV2_LINE_SPINS
+#define CTIL_LINE_SPINS LV2_LINE_SPINS
+#else
+#define CTIL_LINE_SPINS 64u
+#endif
+#endif
+
 #ifndef CTIL_LINE_YIELD
 #if defined(_WIN32)
 #define CTIL_LINE_YIELD() SwitchToThread()
@@ -77,12 +92,15 @@ void CTIL_N(host_line_lock)(uint64_t ea)
 	int spun = 0;
 	while (__atomic_test_and_set(l, __ATOMIC_ACQUIRE)) {
 		while (__atomic_load_n(l, __ATOMIC_RELAXED)) {
-			if (++spins < 64u) {
+			if (++spins < (unsigned)CTIL_LINE_SPINS) {
 				ctil_line_spin_pause();
 				spun = 1;
 			} else {
 				spins = 0;
-				ctil_line_spin_done();
+				if (spun) {
+					ctil_line_spin_done();
+					spun = 0;
+				}
 				CTIL_LINE_YIELD();
 			}
 		}

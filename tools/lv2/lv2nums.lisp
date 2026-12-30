@@ -9,6 +9,7 @@
 ;;;;   LV2_ARGS_sys_tty_write  how many arguments it takes, which LV2_SC (lv2sc.h) checks
 ;;;;   LV2_NID_cellPadInit     a PRX function's NID, the word an import table names it by (nid.lisp, compute-nid)
 ;;;;   LV2_WAIT_LOOKS          the looks of a wait between two reads of the clock (src/os/lv2/wait.lisp)
+;;;;   LV2_LINE_SPINS          spin iterations before yielding a line-stripe lock (src/os/lv2/wait.lisp)
 ;;;; so the resolute that calls LV2 (tools/ctil/resolute/lv2) and the description that answers it (src/sys/ps3/lv2)
 ;;;; have one table. A call that src/os/lv2/svc.lisp does not declare has no line: a use of it does not compile.
 
@@ -22,6 +23,7 @@
 
 (format t "/* lv2nums.h - LV2's calls and PRX NIDs, made by tools/lv2/lv2nums.lisp: do not edit. */~%")
 (format t "#define LV2_WAIT_LOOKS ~D~%" (os.lv2:ppe-wait-looks))
+(format t "#define LV2_LINE_SPINS ~Du~%" (os.lv2:ppe-line-spins))
 (dolist (d os.lv2:*svc-decls*)
   (format t "#define LV2_NR_~A ~D~%#define LV2_ARGS_~A ~D~%" (third d) (first d) (third d) (length (getf (fourth d) :args))))
 

@@ -35,6 +35,7 @@ function(xspe_lv2_nums out src)
     set(${out}
         ${src}/src/core/package.lisp ${src}/src/core/types.lisp ${src}/src/core/bits.lisp
         ${src}/src/lib/package.lisp ${src}/src/core/crypto/sha1.lisp
+        ${src}/src/isa/ppc/wait.lisp
         ${src}/src/os/svcdef.lisp ${src}/src/os/lv2/package.lisp ${src}/src/os/lv2/svc.lisp ${src}/src/os/lv2/wait.lisp
         ${src}/tools/lv2/lv2nums.lisp ${src}/src/sys/ps3/lv2/nid.lisp ${src}/src/sys/ps3/gen/funcs.lisp PARENT_SCOPE)
 endfunction()

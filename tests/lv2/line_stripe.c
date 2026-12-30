@@ -21,6 +21,7 @@
 
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 _Static_assert(sizeof(struct ctil_line_stripe) == 64u, "line_stripe entry must fit in one 64B cache line");
+_Static_assert(CTIL_LINE_SPINS == 64u, "standalone host linestripe.h must use documented 64u fallback");
 #endif
 
 enum {

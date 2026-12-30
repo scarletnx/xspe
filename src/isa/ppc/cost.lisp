@@ -294,86 +294,98 @@
   ;; Hardware-calibrated Cell PPU registered LAST so it stays at the head of
   ;; *COST-MODELS* and retains priority over all GCC fallback models above.
 
-  (register-ppc-cost
-   'cell-ppu :cycle
-   "Cell Broadband Engine PPE (64-bit PowerPC + VMX, 3.2 GHz, dual-issue in-order, 32 KiB L1 / 512 KiB L2 / 256 MiB XDR)"
-   '(:clock-mhz 3200
-     :cores 1
-     :smt-threads 2
-     :issue-width 2
-     :in-order t
-     :features ("ppc64" "vmx" "fsqrt")
-     ;; Memory hierarchy capacities and access latencies ([CBEPH])
-     :l1i-bytes 32768
-     :l1d-bytes 32768
-     :l2-bytes 524288
-     :xdr-bytes 268435456
-     :cache-line-bytes 128
-     :l1-hit-cycles 2
-     :l2-hit-cycles 24
-     :xdr-miss-cycles 280
-     :xdr-peak-mbps 25600
-     ;; Real 79.8 MHz mftb silicon calibration: single-PPE VMX 2 MiB XDR stream = 1.18 GB/s
-     :xdr-stream-mbps 1200
-     ;; 23-stage in-order PPE effective IPC (milli-IPC) calibrated from W1 scalar (374.8 ns / 356 insns)
-     ;; and W2 VMX (30,965 ns / 24,584 insns + L2 misses): ~0.30-0.33 IPC
-     :in-order-ipc-milli 330
-     ;; Control-flow and OS penalties (23-stage in-order pipeline; [CBEPH], unverified section)
-     :branch-mispredict-cycles 23
-     ;; Store-to-load forwarding (LHS) stall when 8-byte std feeds 16-byte lvx or stvx feeds ld
-     ;; ([CBEPH], *(unverified: to be measured on console)*)
-     :lhs-stall-cycles 40
-     :branch (:miss 23 :taken nil :expects :learns :hint :in-word
-              :miss-source :documented :taken-source :unknown
-              :ref "[CBEPH] (23-stage PPE pipeline, unverified section)")
-     :syscall-cycles 1600
-     :dispatch-overhead-ns 40
-     ;; Cross-domain transfer & sync parameters (79.8 MHz mftb real-silicon calibrated)
-     ;; PPU<->SPU mailbox kickoff+wait round-trip measured 1,568 ns (1,887.1 - 319.2 ns) -> 785 ns one-way
-     :spu-mbox-kick-ns 785
-     :spu-signal-ns 110
-     :rsx-fifo-write-ns 80
-     ;; Real-silicon 64 KiB uncached PPE GDDR3 readback measured 8,592.4 us (7.63 MB/s)
-     :gddr3-read-mbps 8
-     :gddr3-write-mbps 4000
-     :gddr3-read-setup-ns 350
-     ;; Domain descriptor for heterogeneous DAG solvers
-     :domain :ppu
-     :capabilities (:scalar :control :branch :syscall :vmx :dma-kick :fifo-write :coherent-xdr)
-     :local-memory :l2
-     :local-capacity-bytes 524288
-     :backing-memory :xdr)
-   '(;; Fixed-point unit (FXU) & branch unit (BRU)
-     (:alu      (:x 2    1.0    1 "FXU"   :cbeph))
-     (:mul      (:x 9    2.0    1 "FXU"   :cbeph))
-     (:mulh     (:x 11   4.0    1 "FXU"   :cbeph))
-     (:div32    (:x 36   36.0   1 "FXU"   :cbeph))
-     (:div64    (:x 68   68.0   1 "FXU"   :cbeph))
-     (:branch   (:x 2    1.0    1 "BRU"   :cbeph))
-     (:syscall  (:x 1600 1600.0 1 "BRU"   :est))
-     ;; Load/store unit (LSU): L1 hit latency; L2/XDR misses priced separately
-     (:load     (:x 2    1.0    1 "LSU"   :cbeph))
-     (:store    (:x 1    1.0    1 "LSU"   :cbeph))
-     (:atomic   (:x 30   24.0   1 "LSU"   :est))
-     ;; Synchronization, SMT low-priority pause hint (or 27,27,27), and timebase read (mftb)
-     (:fence    (:x 12   12.0   1 "LSU"   :cbeph))
-     (:pause    (:x 8    8.0    1 "FXU"   :cbeph))
-     (:timestamp (:x 6   4.0    1 "FXU"   :cbeph))
-     ;; Scalar floating-point unit (FPU: 10-cycle pipeline, unpipelined div/sqrt)
-     (:fadd     (:x 10   1.0    1 "FPU"   :cbeph))
-     (:fdiv32   (:x 56   56.0   1 "FPU"   :cbeph))
-     (:fdiv64   (:x 74   74.0   1 "FPU"   :cbeph))
-     (:libm     (:x 48   32.0   1 "FPU"   :est))
-     ;; VMX / AltiVec unit (VXU: 128-bit 4x32-bit, simple / complex / permute / FP)
-     (:valu     (:x 2    1.0    1 "VSFX"  :cbeph))
-     (:vcomplex (:x 7    1.0    1 "VCFX"  :cbeph))
-     (:vperm    (:x 2    1.0    1 "VPERM" :cbeph))
-     (:vfadd    (:x 12   1.0    1 "VFP"   :cbeph))
-     (:vload    (:x 3    1.0    1 "LSU"   :cbeph))
-     (:vstore   (:x 2    1.0    1 "LSU"   :cbeph)))
-   '((:alu :shift :bitcnt)
-     (:fadd :fmul :fma :cvt-f2i :cvt-i2f)
-     (:vfadd :vfmul :vfma)))
+  (let ((wait-look (getf isa.ppc.wait:*cell-ppe-wait-cycles* :look))
+        (wait-idle (getf isa.ppc.wait:*cell-ppe-wait-cycles* :look-idle))
+        (wait-clk  (getf isa.ppc.wait:*cell-ppe-wait-cycles* :clock))
+        (sys-cyc   isa.ppc.wait:*cell-ppe-syscall-cycles*))
+    (register-ppc-cost
+     'cell-ppu :cycle
+     "Cell Broadband Engine PPE (64-bit PowerPC + VMX, 3.2 GHz, dual-issue in-order, 32 KiB L1 / 512 KiB L2 / 256 MiB XDR)"
+     `(:clock-mhz ,isa.ppc.wait:*cell-ppe-clock-mhz*
+       :cores 1
+       :smt-threads 2
+       :issue-width 2
+       :in-order t
+       :features ("ppc64" "vmx" "fsqrt")
+       ;; Memory hierarchy capacities and access latencies ([CBEPH])
+       :l1i-bytes 32768
+       :l1d-bytes 32768
+       :l2-bytes 524288
+       :xdr-bytes 268435456
+       :cache-line-bytes 128
+       :l1-hit-cycles 2
+       :l2-hit-cycles 24
+       :xdr-miss-cycles 280
+       :xdr-peak-mbps 25600
+       ;; Real 79.8 MHz mftb silicon calibration: single-PPE VMX 2 MiB XDR stream = 1.18 GB/s
+       :xdr-stream-mbps 1200
+       ;; 23-stage in-order PPE effective IPC (milli-IPC) calibrated from W1 scalar (374.8 ns / 356 insns)
+       ;; and W2 VMX (30,965 ns / 24,584 insns + L2 misses): ~0.30-0.33 IPC
+       :in-order-ipc-milli 330
+       ;; Control-flow and OS penalties (23-stage in-order pipeline; [CBEPH], unverified section)
+       :branch-mispredict-cycles 23
+       ;; Store-to-load forwarding (LHS) stall when 8-byte std feeds 16-byte lvx or stvx feeds ld
+       ;; ([CBEPH], *(unverified: to be measured on console)*)
+       :lhs-stall-cycles 40
+       :branch (:miss 23 :taken nil :expects :learns :hint :in-word
+                :miss-source :documented :taken-source :unknown
+                :ref "[CBEPH] (23-stage PPE pipeline, unverified section)")
+       :syscall-cycles ,sys-cyc
+       :dispatch-overhead-ns 40
+       ;; Real-silicon Cell PPE wait & SMT sibling-slowdown facts (src/isa/ppc/wait.lisp, 2026-12-29, #5628)
+       :pause-idle-cycles ,wait-idle
+       :wait-clock-share ,isa.ppc.wait:*cell-ppe-clock-share*
+       :wait-looks ,(isa.ppc.wait:cell-ppe-wait-looks)
+       :wait-line-spins ,(isa.ppc.wait:cell-ppe-line-spins)
+       :smt-wait-slowdown-milli ,(getf isa.ppc.wait:*cell-ppe-smt-wait-slowdown* :share-16-milli)
+       :smt-wait-unshared-slowdown-milli ,(getf isa.ppc.wait:*cell-ppe-smt-wait-slowdown* :per-look-milli)
+       ;; Cross-domain transfer & sync parameters (79.8 MHz mftb real-silicon calibrated)
+       ;; PPU<->SPU mailbox kickoff+wait round-trip measured 1,568 ns (1,887.1 - 319.2 ns) -> 785 ns one-way
+       :spu-mbox-kick-ns 785
+       :spu-signal-ns 110
+       :rsx-fifo-write-ns 80
+       ;; Real-silicon 64 KiB uncached PPE GDDR3 readback measured 8,592.4 us (7.63 MB/s)
+       :gddr3-read-mbps 8
+       :gddr3-write-mbps 4000
+       :gddr3-read-setup-ns 350
+       ;; Domain descriptor for heterogeneous DAG solvers
+       :domain :ppu
+       :capabilities (:scalar :control :branch :syscall :vmx :dma-kick :fifo-write :coherent-xdr)
+       :local-memory :l2
+       :local-capacity-bytes 524288
+       :backing-memory :xdr)
+     `(;; Fixed-point unit (FXU) & branch unit (BRU)
+       (:alu      (:x 2    1.0    1 "FXU"   :cbeph))
+       (:mul      (:x 9    2.0    1 "FXU"   :cbeph))
+       (:mulh     (:x 11   4.0    1 "FXU"   :cbeph))
+       (:div32    (:x 36   36.0   1 "FXU"   :cbeph))
+       (:div64    (:x 68   68.0   1 "FXU"   :cbeph))
+       (:branch   (:x 2    1.0    1 "BRU"   :cbeph))
+       (:syscall  (:x ,sys-cyc ,(float sys-cyc 1.0) 1 "BRU" :est))
+       ;; Load/store unit (LSU): L1 hit latency; L2/XDR misses priced separately
+       (:load     (:x 2    1.0    1 "LSU"   :cbeph))
+       (:store    (:x 1    1.0    1 "LSU"   :cbeph))
+       (:atomic   (:x 30   24.0   1 "LSU"   :est))
+       ;; Synchronization, Cell PPE pause look (word read + compare + 4x or 31,31,31: 54 cyc SMT busy / 23 idle),
+       ;; and timebase read (mftb: 48 cyc) from real 3.2 GHz PS3 silicon (src/isa/ppc/wait.lisp)
+       (:fence    (:x 12   12.0   1 "LSU"   :cbeph))
+       (:pause    (:x ,wait-look ,(float wait-look 1.0) 1 "FXU" :silicon))
+       (:timestamp (:x ,wait-clk ,(float wait-clk 1.0) 1 "FXU" :silicon))
+       ;; Scalar floating-point unit (FPU: 10-cycle pipeline, unpipelined div/sqrt)
+       (:fadd     (:x 10   1.0    1 "FPU"   :cbeph))
+       (:fdiv32   (:x 56   56.0   1 "FPU"   :cbeph))
+       (:fdiv64   (:x 74   74.0   1 "FPU"   :cbeph))
+       (:libm     (:x 48   32.0   1 "FPU"   :est))
+       ;; VMX / AltiVec unit (VXU: 128-bit 4x32-bit, simple / complex / permute / FP)
+       (:valu     (:x 2    1.0    1 "VSFX"  :cbeph))
+       (:vcomplex (:x 7    1.0    1 "VCFX"  :cbeph))
+       (:vperm    (:x 2    1.0    1 "VPERM" :cbeph))
+       (:vfadd    (:x 12   1.0    1 "VFP"   :cbeph))
+       (:vload    (:x 3    1.0    1 "LSU"   :cbeph))
+       (:vstore   (:x 2    1.0    1 "LSU"   :cbeph)))
+     '((:alu :shift :bitcnt)
+       (:fadd :fmul :fma :cvt-f2i :cvt-i2f)
+       (:vfadd :vfmul :vfma))))
 
   ;; Core kind -> Cell PPU class mapping (128-bit VMX where vectorizable, else scalar)
   (defcostkinds :ppc

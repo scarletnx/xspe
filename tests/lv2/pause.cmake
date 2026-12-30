@@ -64,6 +64,19 @@ endif()
 if(NOT power STREQUAL "27;2")
     message(FATAL_ERROR "a POWER waits with or N,N,N of \"${all_power}\", not with 27, its hint, and 2 after it")
 endif()
+# verify linestripe.h derives CTIL_LINE_SPINS from lv2nums.h (LV2_LINE_SPINS = 60u) under CTIL_CELL_PPE
+file(WRITE ${OUT}/stripe_check.c "#define CTIL_N(x) stripe_chk_##x
+#define CTIL_LINE_YIELD() ((void)0)
+#include \"linestripe.h\"
+typedef char chk_wait_looks[(LV2_WAIT_LOOKS == 15 && CTIL_WAIT_LOOKS == LV2_WAIT_LOOKS) ? 1 : -1];
+typedef char chk_line_spins[(LV2_LINE_SPINS == 60u && CTIL_LINE_SPINS == LV2_LINE_SPINS) ? 1 : -1];
+")
+execute_process(COMMAND ${CC} ${XSPE_LV2_CFLAGS} -std=c99 -O2 -Wall -Wextra -Werror
+    -I${SRC}/tools/ctil/resolute/common -I${OUT} -fsyntax-only ${OUT}/stripe_check.c
+    RESULT_VARIABLE rc ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "linestripe.h LV2_LINE_SPINS check failed (${rc}): ${err}")
+endif()
 string(STRIP "${loop}" loop)
 message(STATUS "${loop}")
 message(STATUS "lv2_wait_pause: PASS (Cell: ${n_cell} times or 31,31,31; POWER: or ${all_power})")

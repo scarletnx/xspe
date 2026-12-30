@@ -133,13 +133,16 @@
       (wp-check-eq (format nil "~A 100us weak wait prefers sleep-timed" m)
                    (wait-plan 100000 1 16000 spin timed busy) wait-way-sleep-timed))))
 
-;; Cell PPU has 3200 MHz clock, priced pause/fence/timestamp, no timedwait
+;; Cell PPU has 3200 MHz clock, unified wait/timebase costs (fence 12 + mftb 48 + pause 54 = 114 cyc -> 36 ns), no timedwait
 (let ((*cost-cpu* 'isa.ppc::cell-ppu))
   (destructuring-bind (spin timed busy mhz) (wait-prices)
     (wp-check-eq "cell-ppu mhz" mhz 3200)
-    (wp-check "cell-ppu spin>0" (> spin 0))
+    (wp-check-eq "cell-ppu spin" spin 36)
     (wp-check-eq "cell-ppu timed=0" timed 0)
-    (wp-check-eq "cell-ppu busy=1000" busy 1000)))
+    (wp-check-eq "cell-ppu busy=1000" busy 1000)
+    (wp-check-eq "cell-ppu short wait -> spin" (wait-plan 4000 1 7200 spin timed busy) wait-way-spin)
+    (wp-check-eq "cell-ppu strong long wait -> sleep-spin"
+                 (wait-plan 50000 wait-strong-late-weight 7200 spin timed busy) wait-way-sleep-spin)))
 (format t "cost-model wait-prices: ok~%")
 
 ;;; ---- 4. Host *COST-CPU* selection vs foreign-host preservation ---------------------------

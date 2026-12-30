@@ -25,6 +25,7 @@ and its state keep the name `ppu`.
 | `vmx.lisp` | VMX integer and float lanes, VSCR, vector loads/stores |
 | `exec.lisp` | `ppu-execute`, `ppu-decode`, `ppu-step`, `ppu-run` |
 | `asm.lisp` | compile-time assembler from the `:asm` specs, extended mnemonics |
+| `wait.lisp` | real-silicon Cell PPE wait, timebase (`mftb`), and SMT sibling-slowdown facts (`isa.ppc.wait`), shared by `cost.lisp` and `src/os/lv2/wait.lisp` |
 | `cost.lisp` | declarative Cell PPE cost model (`cell-ppu`, `*ppc-cost*`, `defcostkinds :ppc`): dual-issue 3.2 GHz FXU/LSU/FPU/VMX timings, L1/L2/XDR tiers, GDDR3 readback penalty, `ppc-insn-cost`, `ppc-work-cost-ns` (test `ppu_cost`) |
 
 Tests: `tests/isa/ppc/*.lisp` (assembled programs run through `ppu-step`, ctil's

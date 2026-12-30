@@ -1073,7 +1073,7 @@ set(xspe_cost_manifest_in ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spirv/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/navi22.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/ppc/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/ppc/cost.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/ppc/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/ppc/wait.lisp ${PROJECT_SOURCE_DIR}/src/isa/ppc/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spu/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/rsx/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/adreno/cost.lisp

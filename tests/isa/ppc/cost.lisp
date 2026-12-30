@@ -12,6 +12,35 @@
 (check "*cost-cpu* preserved as generic-cpu" (eq *cost-cpu* 'generic-cpu))
 (check "cell-ppu :lhs-stall-cycles is 40" (eql (cost-model-prop 'cell-ppu :lhs-stall-cycles) 40))
 
+;; 1a. Unified Cell PPE wait / timebase / SMT sibling-slowdown facts (src/isa/ppc/wait.lisp)
+(let ((pause-e (cost-class-entry 'cell-ppu :pause))
+      (ts-e    (cost-class-entry 'cell-ppu :timestamp))
+      (fence-e (cost-class-entry 'cell-ppu :fence)))
+  (check "cell-ppu :pause matches isa.ppc.wait :look (54)"
+         (and pause-e (= (cost-lat pause-e) 54) (= (cost-rtp pause-e) 54.0)
+              (eq (cost-src pause-e) :silicon)
+              (= (cost-lat pause-e) (getf isa.ppc.wait:*cell-ppe-wait-cycles* :look))))
+  (check "cell-ppu :timestamp matches isa.ppc.wait :clock (48)"
+         (and ts-e (= (cost-lat ts-e) 48) (= (cost-rtp ts-e) 48.0)
+              (eq (cost-src ts-e) :silicon)
+              (= (cost-lat ts-e) (getf isa.ppc.wait:*cell-ppe-wait-cycles* :clock))))
+  (check "cell-ppu :fence is 12" (and fence-e (= (cost-lat fence-e) 12) (= (cost-rtp fence-e) 12.0)))
+  (check "cell-ppu :pause-idle-cycles is 23"
+         (eql (cost-model-prop 'cell-ppu :pause-idle-cycles)
+              (getf isa.ppc.wait:*cell-ppe-wait-cycles* :look-idle)))
+  (check "cell-ppu :wait-clock-share is 16"
+         (eql (cost-model-prop 'cell-ppu :wait-clock-share) isa.ppc.wait:*cell-ppe-clock-share*))
+  (check "cell-ppu :wait-looks is 15"
+         (and (eql (cost-model-prop 'cell-ppu :wait-looks) 15)
+              (eql (cost-model-prop 'cell-ppu :wait-looks) (isa.ppc.wait:cell-ppe-wait-looks))))
+  (check "cell-ppu :wait-line-spins is 60"
+         (and (eql (cost-model-prop 'cell-ppu :wait-line-spins) 60)
+              (eql (cost-model-prop 'cell-ppu :wait-line-spins) (isa.ppc.wait:cell-ppe-line-spins))))
+  (check "cell-ppu :smt-wait-slowdown-milli is 1280"
+         (eql (cost-model-prop 'cell-ppu :smt-wait-slowdown-milli) 1280))
+  (check "cell-ppu :smt-wait-unshared-slowdown-milli is 9400"
+         (eql (cost-model-prop 'cell-ppu :smt-wait-unshared-slowdown-milli) 9400)))
+
 ;; 2. Per-instruction classes and Cell PPE cycle timings
 (dolist (spec '((add      :alu      2   1.0)
                 (addi     :alu      2   1.0)
