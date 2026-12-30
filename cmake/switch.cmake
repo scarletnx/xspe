@@ -1371,6 +1371,7 @@ xspe_host_option(XSPE_WINDOW_HOST auto
     "wayland_raw_iouring|unix:Linux|a Wayland xdg_toplevel, the wire protocol spoken by us on io_uring by raw Linux system calls (no liburing, no libwayland): zwp_linux_dmabuf_v1 + wp_linux_drm_syncobj_v1 for zero-copy Vulkan/GPU dma-bufs (no WSI), syncobj eventfd on the ring, udmabuf/wl_shm pictures, wp_viewporter, wp_presentation (window/winwlraw.c, unix/uring.h)"
     "wayland_lease|unix|a connector that the Wayland compositor leases to us (wp_drm_lease_device_v1: one it does not show its desktop on), full screen through atomic KMS on the lease's fd, as android_kms: dumb buffers as pictures and scanout buffers, the flip event read in the pump, never a card opened, nothing of the session's outputs touched (window/winlease.c)"
     "linux_kms|unix:Linux|a Linux display driven directly through atomic KMS on /dev/dri/card0 (--drm-dev), no compositor and no libdrm: dumb buffers as pictures and scanout buffers, PRIME dma-bufs (ADDFB2 + IN_FENCE_FD) for zero-copy Vulkan without WSI, non-blocking commits, the flip event read in the pump (window/winkms.c, window/kmsat.c)"
+    "menu|unix:Linux|the window of the menu that started the kit (the Android app's): pictures in a memfd that the menu lends (--menu-screen), three slots swapped with no wait, a socket for each side's end (window/winmenu.c, window/menuscr.h, docs/window.md, \"The menu's screen\")"
     "win_raw|unix:Windows|a Win32 window on a pump thread of its own: VK_KHR_win32_surface, a DIB section for a picture in memory (window/winwin.c)"
     "win_gdi|unix:Windows,win32|a Win32 window drawn by the GDI alone, Windows 95's calls: a DIB section for a picture in memory, StretchBlt, no Vulkan, no compositor's wait (window/winwin.c, CTIL_WINDOW_GDI)"
     "android_sc|android>=29+app|the app's window with a child ASurfaceControl: AHardwareBuffers as scanout buffers (a raw GPU's dma-bufs), each show a transaction paced by AChoreographer (window/winand.c)"
@@ -1399,6 +1400,11 @@ if(XSPE_WINDOW_HOST_IS MATCHES "^(wayland_raw|wayland_raw_iouring|linux_kms)$" A
         "raw/sw pictures or zero-copy Vulkan dma-bufs (no WSI): a compatible GPU host (-DXSPE_GPU=vk, amdgpu, i915, nvrm, sw), "
         "or another window host")
 endif()
+# the menu's screen takes pictures in memory: no surface is on it for a GPU API's own presenter
+if(XSPE_WINDOW_HOST_IS STREQUAL "menu" AND NOT XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|adreno|sw)$")
+    message(FATAL_ERROR "XSPE_WINDOW_HOST=menu with XSPE_GPU=${XSPE_GPU}: the menu shows pictures in memory, and "
+        "${XSPE_GPU} shows its own on a window: -DXSPE_GPU=adreno or sw, or another window host")
+endif()
 foreach(xspe_wh ${XSPE_WINDOW_HOST_NAMES})
     string(TOUPPER ${xspe_wh} xspe_wh_u)
     if(DEFINED CACHE{XSPE_WINDOW_${xspe_wh_u}})
@@ -1414,7 +1420,8 @@ endforeach()
 # (XSPE_MACHINE_SCREENS in its machine.cmake: the DS, the 3DS) shows each in a window of its own, a slot of the
 # window state each (CTIL_WIN_N windows), a present target each. Off, or with one screen, the build has one window
 # and nothing of the multiplexer: the screens stitched in it, as the machine lays them out. The none back end
-# stitches them always (one framebuffer) unless its direct display has more than one.
+# stitches them always (one framebuffer) unless its direct display has more than one, and so does the menu's screen (one
+# picture).
 if(NOT DEFINED XSPE_MACHINE_SCREENS)
     set(XSPE_MACHINE_SCREENS 1)
 endif()
@@ -1425,7 +1432,7 @@ else()
 endif()
 option(XSPE_WINDOW_MUX "a window a screen for a machine with several (the default: on for them, the DS and the 3DS)"
     ${xspe_mux_default})
-if(XSPE_WINDOW_MUX AND XSPE_MACHINE_SCREENS GREATER 1 AND NOT XSPE_WINDOW_HOST_IS STREQUAL "none")
+if(XSPE_WINDOW_MUX AND XSPE_MACHINE_SCREENS GREATER 1 AND NOT XSPE_WINDOW_HOST_IS MATCHES "^(none|menu)$")
     set(XSPE_WINDOW_COUNT ${XSPE_MACHINE_SCREENS})
 else()
     set(XSPE_WINDOW_COUNT 1)
@@ -1440,6 +1447,7 @@ xspe_switch(window-wayland-raw VAR XSPE_WINDOW_WAYLAND_RAW DOC "the window host 
 xspe_switch(window-wayland-raw-iouring VAR XSPE_WINDOW_WAYLAND_RAW_IOURING DOC "the window host is Wayland's wire protocol on io_uring by raw Linux system calls (XSPE_WINDOW_HOST=wayland_raw_iouring)")
 xspe_switch(window-wayland-lease VAR XSPE_WINDOW_WAYLAND_LEASE DOC "the window host is a connector leased from the Wayland compositor, through atomic KMS (XSPE_WINDOW_HOST=wayland_lease)")
 xspe_switch(window-linux-kms VAR XSPE_WINDOW_LINUX_KMS DOC "the window host is a Linux display driven directly through atomic KMS on /dev/dri/card* (XSPE_WINDOW_HOST=linux_kms)")
+xspe_switch(window-menu VAR XSPE_WINDOW_MENU DOC "the window host is the window of the menu that started the kit (XSPE_WINDOW_HOST=menu)")
 xspe_switch(window-win-raw VAR XSPE_WINDOW_WIN_RAW DOC "the window host is raw Win32 (XSPE_WINDOW_HOST=win_raw, or win)")
 xspe_switch(window-win-gdi VAR XSPE_WINDOW_WIN_GDI DOC "the window host is Win32 drawn by the GDI alone (XSPE_WINDOW_HOST=win_gdi, or win on Windows 98)")
 xspe_switch(window-android-sc VAR XSPE_WINDOW_ANDROID_SC DOC "the window host is the app's window with an ASurfaceControl (XSPE_WINDOW_HOST=android_sc, or android in an app from API 29)")
@@ -1610,6 +1618,8 @@ elseif(XSPE_WINDOW_HOST_IS MATCHES "^wayland_(raw|raw_iouring|lease)$")
     set(xspe_input_auto =wayland_raw_hidraw,wayland_raw_evdev,wayland_raw,hidraw,evdev,none)
 elseif(XSPE_WINDOW_HOST_IS STREQUAL "linux_kms")
     set(xspe_input_auto =evdev,hidraw,none)
+elseif(XSPE_WINDOW_HOST_IS STREQUAL "menu")
+    set(xspe_input_auto =menu)
 elseif(XSPE_WINDOW_HOST_IS STREQUAL "sdl3")
     set(xspe_input_auto =sdl3,none)
 elseif(XSPE_PLATFORM STREQUAL "dos")
@@ -1649,6 +1659,7 @@ xspe_host_option(XSPE_INPUT_HOST auto
     "ainput|android+app|the app's AInputQueue, read without a wait on the pump, unbatched (View.requestUnbufferedDispatch) from API 30 (tools/ctil/resolute/android/ainput.c)"
     "evdev|android+root,unix:Linux,unix:FreeBSD|the kernel's input devices, /dev/input/event*, read raw without a wait (tools/ctil/resolute/unix/evdev.c)"
     "hidraw|unix:Linux|raw Linux USB/Bluetooth HID devices, /dev/hidraw*, parsed from HIDIOCGRDESC report descriptors and watched by io_uring or epoll (tools/ctil/resolute/unix/hidraw.c)"
+    "menu|unix:Linux|the gamepads, keyboard, fingers and mouse of the menu that shows the kit's picture, read in place from the shared memory of XSPE_WINDOW_HOST=menu (hid/hidmenu.c)"
     "cocoa|unix:Darwin|AppKit NSEvent keyboard and mouse on the cocoa window host, zero SDL (tools/ctil/resolute/hid/hidcoc.c)"
     "cocoa_iokit|unix:Darwin|AppKit NSEvent keyboard and mouse on the cocoa window host composed at build time with raw IOKit HID USB/Bluetooth gamepads, zero SDL (hid/hidcoc.c, unix/iokit.c)"
     "iokit|unix:Darwin|raw macOS IOKit HID (IOHIDManager) USB/Bluetooth gamepads and keyboards, zero SDL (tools/ctil/resolute/unix/iokit.c)"
@@ -1690,6 +1701,14 @@ if(XSPE_WINDOW_HOST_IS STREQUAL "linux_kms" AND NOT XSPE_INPUT_HOST_IS MATCHES "
     message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} with XSPE_WINDOW_HOST=linux_kms: atomic KMS has no window "
         "input events, and ${XSPE_INPUT_HOST_IS} reads another window's events: -DXSPE_INPUT_HOST=evdev, hidraw or none")
 endif()
+if(XSPE_WINDOW_HOST_IS STREQUAL "menu" AND NOT XSPE_INPUT_HOST_IS MATCHES "^(none|menu)$")
+    message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} with XSPE_WINDOW_HOST=menu: the devices are the menu's while "
+        "it shows the picture: -DXSPE_INPUT_HOST=menu or none")
+endif()
+if(XSPE_INPUT_HOST_IS STREQUAL "menu" AND NOT XSPE_WINDOW_HOST_IS STREQUAL "menu")
+    message(FATAL_ERROR "XSPE_INPUT_HOST=menu reads the menu's shared screen, and the window host is "
+        "${XSPE_WINDOW_HOST_IS}: -DXSPE_WINDOW_HOST=menu, or another input host")
+endif()
 if(XSPE_WINDOW_HOST_IS STREQUAL "cocoa" AND NOT XSPE_INPUT_HOST_IS MATCHES "^(none|cocoa|cocoa_iokit|iokit)$")
     message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} with XSPE_WINDOW_HOST=cocoa: "
         "${XSPE_INPUT_HOST_IS} contends with NSApp's event queue or reads another window's events: "
@@ -1710,6 +1729,7 @@ xspe_switch(input-winmm VAR XSPE_INPUT_WINMM DOC "the input host is the Win32 wi
 xspe_switch(input-ainput VAR XSPE_INPUT_AINPUT DOC "the input host is the Android app's AInputQueue (XSPE_INPUT_HOST=ainput, or android in an app)")
 xspe_switch(input-evdev VAR XSPE_INPUT_EVDEV DOC "the input host is evdev, /dev/input/event* (XSPE_INPUT_HOST=evdev, or android rooted)")
 xspe_switch(input-hidraw VAR XSPE_INPUT_HIDRAW DOC "the input host is raw Linux hidraw, /dev/hidraw* (XSPE_INPUT_HOST=hidraw)")
+xspe_switch(input-menu VAR XSPE_INPUT_MENU DOC "the input host is the menu that shows the kit's picture (XSPE_INPUT_HOST=menu)")
 xspe_switch(input-cocoa VAR XSPE_INPUT_COCOA DOC "the input host is AppKit NSEvent on the cocoa window host (XSPE_INPUT_HOST=cocoa)")
 xspe_switch(input-cocoa-iokit VAR XSPE_INPUT_COCOA_IOKIT DOC "the input host is AppKit NSEvent composed with raw IOKit HID gamepads (XSPE_INPUT_HOST=cocoa_iokit)")
 xspe_switch(input-iokit VAR XSPE_INPUT_IOKIT DOC "the input host is raw macOS IOKit HID (XSPE_INPUT_HOST=iokit)")

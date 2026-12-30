@@ -55,6 +55,7 @@
 (defconstant win-cursor-hidden 32)
 (defconstant win-cursor-captured 64)
 (defconstant win-maximised 128)
+(defconstant win-paused 256) ; what shows the window wants the machine to stand still (the menu's screen)
 
 ;; the modes, and the present modes
 (defconstant win-windowed 0)
@@ -98,6 +99,7 @@
 (defconstant win-host-lv2 6)
 (defconstant win-host-cocoa 7)
 (defconstant win-host-kms 8)
+(defconstant win-host-menu 9)
 
 ;;; ---- the reference state: a window system that obeys at once, as window.c's none back end ----------
 ;;; Two windows (a multiplexing build's most, XSPE_WINDOW_MUX): each with its slot, the ring theirs together.
@@ -604,6 +606,9 @@
 (define-host-setting "FB_DEV" "FILE"
   "the framebuffer (default /dev/graphics/fb0, else /dev/fb0)"
   :when :window-android-fbdev)
+(define-host-setting "MENU_SCREEN" "FD,FD"
+  "the screen that the menu which starts this kit lends: its shared memory's descriptor and its socket's, given by the menu alone (default: none, and without --headless the run is refused)"
+  :when :window-menu)
 (define-host-setting "X11_ERRORS" "1"
   "say each error the X server sends, with its request and sequence (default: none said)"
   :when (:any :window-x11-raw :window-x11-raw-iouring))

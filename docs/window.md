@@ -16,6 +16,7 @@
 * [Build-time X11 facts](#build-time-x11-facts)
 * [Vulkan on x11_raw](#vulkan-on-x11_raw)
 * [Scanout buffers](#scanout-buffers)
+* [The menu's screen](#the-menus-screen)
 * [Adding a back end](#adding-a-back-end)
 * [Tests](#tests)
 * [The frame's deadline wait (docs/hostisa.md)](#the-frames-deadline-wait-docshostisamd)
@@ -86,6 +87,7 @@ and no loop in the code.
 | `android_fbdev` | rooted Android: the framebuffer (every level) | winkms.c | — | the framebuffer, two pages panned |
 | `lv2_rsx` | a PS3 under GameOS: the video output, 720p, else 480p, else 576p, the RSX brought up by LV2's `sys_rsx_*` syscalls ([ps3-host.md](ps3-host.md)) | winlv2.c, lv2rsx.c | — | main memory, scaled by the RSX by a whole number into two display buffers in its memory |
 | `wayland_lease` | a connector leased from the Wayland compositor (wp_drm_lease_device_v1), through atomic KMS, else wayland_raw's window (Linux) | winlease.c, wllease.c, winkms.c, kmsat.c, winwlraw.c, wlraw.c | — | dumb buffers on the lease's fd, also the scanout buffers; the toplevel's, as wayland_raw |
+| `menu` | the window of the menu that started the kit, as the Android app's does ([below](#the-menus-screen); Linux) | winmenu.c, menuscr.h | — | three slots of the menu's memfd, swapped with no wait |
 | `none` | no window system | window.c | — | the platform's direct display, or the screen's own buffer |
 | `auto` | default: raw/lightweight first on all Linux builds (`wayland_raw` on Wayland, else `x11_raw` — for both raw/sw GPUs and Vulkan without WSI, `XSPE_WITH_SDL3=OFF` by default), native Unix/BSD (`x11_raw`), Windows (`win_raw`, `XSPE_WITH_SDL3=OFF` by default), Windows 98 (`win_gdi`), macOS (`cocoa` then `sdl3`, `XSPE_WITH_SDL3=OFF` by default), iOS (`sdl3`), Android (`android`), DOS (`none`); on non-native/CI non-Linux, non-macOS Unix builds `sdl3` first, always falling back cleanly to `none` | | | |
 | `sdl` | alias: `sdl3` | | | |
@@ -585,6 +587,39 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
 (`win_dmabuf_import`, above). `win_dxgi_hwnd` (dx12) and `win_dmabuf_present` are declared and refused outside their back ends.
 `win_metal_layer` returns the CAMetalLayer of a Cocoa or SDL 3 window on macOS.
 
+## The menu's screen
+
+A kit that the Android app's menu starts is a child process of the app. Such a process has no activity, so it has no
+window, and no X11 or Wayland server runs beside it. `XSPE_WINDOW_HOST=menu` draws in the window that the menu already
+has. The app's builder asks for it (`XSPE_MENU_SCREEN`, tools/gui/build.c), and `auto` then resolves to it for the
+window and for the input. It builds on Linux, so a test needs no phone.
+
+- **What is lent.** The menu makes a memfd (`gs_open`, tools/gui/gscreen.c), seals its size, and makes a socket pair.
+  The kit gets both as `--menu-screen MEMORY,SOCKET`. The layout is `struct menuscr` (window/menuscr.h). Its first
+  words are the magic, the version and the size of the header, of each side. A kit and a menu that do not agree refuse
+  each other, and each says both versions and both sizes.
+- **Pictures.** Three slots: the kit draws in one, the menu shows another, and one atomic exchange of the third (`mid`)
+  passes a finished picture on. Neither side waits for the other. The menu shows the newest whole picture and skips
+  older ones. A kit that dies in the middle of a picture leaves the last whole one. The slots are sparse: only the pages
+  that a picture touches are memory. A picture larger than a slot is refused with both sizes.
+- **The socket** carries one small packet for each picture, which wakes the menu, and it tells each side when the other
+  is gone. The kit that loses its menu gets a close, as from a window. It also leaves room for descriptors of a picture
+  in the GPU's memory (`SCM_RIGHTS`), which nothing uses yet.
+- **Input.** The menu writes its gamepads, the keyboard, the fingers and the mouse into the same memory, and
+  `XSPE_INPUT_HOST=menu` reads them in place ([hid.md](hid.md)).
+- **Pause and exit** are two flags of the menu's (`MENUSCR_PAUSE`, `MENUSCR_EXIT`). While the first is set the machine
+  stands still at its next turn and its window is still tended (`run-paused`, src/run/machine.lisp). The second is the
+  window's close: the run ends, its files are written, the process exits.
+- **In the background** the app cannot draw. The kit's window is minimised, as on the other window hosts, and the kit
+  says once that the machine runs on.
+- **Another menu**, in another language, needs no C of this one's. The places of all words stand at the head of menuscr.h
+  (tests/window/menuscr_layout.c holds them), and the only step that is no plain load or store is the exchange of `mid`.
+- **Its limit.** The menu shows pictures in memory, so the GPU hosts are those that give one: `sw` and the raw ones
+  (`adreno` on a phone). `vk` is refused at configure time.
+
+Without the menu (no `--menu-screen`) such a kit runs only without a picture
+(`--headless`, `--no-gpu`); any other run is refused with the reason.
+
 ## Adding a back end
 
 1. Add a row to `xspe_host_option(XSPE_WINDOW_HOST ...)` in cmake/switch.cmake. Set its availability
@@ -687,6 +722,7 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
   On macOS it also checks closed and out-of-range drawable slots without opening a window.
 - `cmake_host_auto` checks Cocoa selection on Darwin and refusals on Linux and with xcc.
 - `window_sdl3_{1,2}`: the same on SDL's offscreen driver (no readback).
+- `window_menuscr_layout`: the place of every word of the menu's screen, and its three slots.
 - `window_win_raw_{1,2}`: the same for win_raw, built by winegcc and run by wine on an Xvfb of its own
   (`XSPE_TEST_WIN_WINEPREFIX`; without it, compiled only). The GDI's pixels are read back (GetPixel), the close is a
   WM_CLOSE from another thread, and 1000 pumps after an SC_MOVE must each return within 1 ms. No Vulkan check.

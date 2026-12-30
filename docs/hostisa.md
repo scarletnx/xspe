@@ -965,7 +965,7 @@ The present's calls on lavapipe (--frame-stats 2): acquire with timeout
 | Android (android_sc) | the show measured as one call (`window/android_sc.lisp`) |
 | wayland_raw, wayland_raw_iouring, wayland_lease | declared (`window/wayland_raw.lisp`, `window/wayland_raw_iouring.lisp`, `window/wayland_lease.lisp`): `zwp_linux_dmabuf_v1` + `wp_linux_drm_syncobj_v1` zero-copy Vulkan/GPU dma-buf presentation (no WSI) and solver `:choices` |
 | linux_kms | declared (`window/linux_kms.lisp`): direct atomic KMS on `/dev/dri/card*` (`winkms.c`, `kmsat.c`), PRIME dma-buf import (`ADDFB2` + `IN_FENCE_FD`) and page-flip events |
-| sdl3 window, none | declared (`window/{sdl3,none}.lisp`) |
+| sdl3 window, none, menu | declared (`window/{sdl3,none,menu}.lisp`), menu's costs estimates |
 | input none, sdl3 | declared (`input/*.lisp`), costs estimates |
 | Direct3D 8 (dx8) | measured on the D600 (`gpu/dx8.lisp`, `tests/hostisa/d3d8cal.c`); XSPE_GPU=dx8 (win32 only): `src/hostisa/d3d8/` describes the calls and the shared planner finds them (`d3d8_plan`), `src/isel/d3d8.lisp` matches the measured blend (`d3d8_blend`), `src/hostisa/d3d8/cost.lisp` declares `d3d8-baseline` (`d3d8_cost`), `tests/hostisa/d3d8tex.c` asks the device's texel path, and `tools/ctil/resolute/dx8` makes the calls (the DX8 VRAM presenter was retired; its show of a CPU picture cost more than win_gdi's StretchBlt, 1.38 ms against 0.57 ms at 2x, so pictures go to the screen resolute) |
 
@@ -994,6 +994,7 @@ forces:
 |---|---|---|---|---|
 | none | hidb-pump | pad :sample | | 40 ns (estimate) |
 | sdl3 | sdl-pump-events, pad-read | keyboard :events :usage, pointer, pad :sample | SDL's event thread where SDL has one (Android, web): `:thread (:forced nil)` on unix | 6.5 us (SDL_PumpEvents 6 us, the coordinator's figure) |
+| menu | hidb-pump (one recv of the window's socket), read-pads and read-ring in shared memory | keyboard :events :usage, pointer :events, pad :sample | | 0.8 us (estimate) |
 | evdev | read-device a device (non-blocking; `:blocking-read` for a helper) | keyboard :events :linux-key, pointer, pad | | 2 us (estimate) |
 | hidraw | read-report via `io_uring` (`IORING_OP_POLL_ADD`) or `epoll_wait(..., 0)` + HID 1.11 decode | keyboard :events :usage, pad :stream :hid-report | | 20 ns p50 / 30 ns p99 idle (`io_uring`), 280 ns p50 / 510 ns p99 idle (`epoll`), 1.09 us p50 / 1.56 us p99 active report (measured on Linux 7.4) |
 | x11_raw, x11_xinput, x11_core | the parse alone: the read is the window's (`:shares-read (:window win-pump)`) | keyboard :events :x-keycode, pointer | | 0.3 us (estimate) |

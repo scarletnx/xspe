@@ -1087,14 +1087,33 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
              (pace-wait (wrap 64 (- (machine-clock) *frame-ahead*))))
            (frame-limit))))
 
+(defconstant +control-tend-usec+ 20000) ; how long the control mode waits for a command, and a paused run, before it tends the window
+
+(defun window-paused-p ()
+  "T while what shows the window wants the machine to stand still (the menu's screen, docs/window.md)"
+  (/= (logand (host-win-get 0 win-flags) win-paused) 0))
+
+(defun run-paused ()
+  "the machine is at rest: tend the window until it may go on, is asked to close, or the run is stopped"
+  (say 0 "run: paused by the window's owner at frame " (udec (machine-frames)))
+  (loop while (and (window-paused-p) (not (window-closed-p)) (= (host-stop-requested) 0))
+        do (host-sleep-usec +control-tend-usec+)
+           (when (window-look) (window-close-note)))
+  (say 0 "run: the pause is over")
+  nil)
+
 (defun run-loop ()
-  "run until a limit or the end, and bring the machine to rest -> the last stop code"
-  (let ((stop (run-turns)))
-    (machine-rest)
-    stop))
+  "run until a limit or the end, and bring the machine to rest -> the last stop code. A pause is a rest between two
+   such runs, so the pacer and the frame's table start anew after it"
+  (loop
+    (let ((stop (run-turns)))
+      (machine-rest)
+      (unless (and (= stop +run-go+) (window-paused-p) (not (limit-reached-p)))
+        (return stop))
+      (run-paused))))
 
 (defun run-turns ()
-  "the run loop's turns until a limit or the end -> the last stop code"
+  "the run loop's turns until a limit, a pause or the end -> the last stop code"
   (pace-reset (machine-clock))
   (let ((table (if (or (= *opt-deterministic* 1) (= *opt-unpaced* 1)) 0 (host-frame-on))) (frames (machine-frames)))
     (declare (type u32 table) (type u64 frames))
@@ -1106,7 +1125,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
           ;; its opener alone are still this thread's to take
           (when (= (host-win-get 0 win-taker) win-taker-opener) (host-win-pump))
           (when (window-look) (window-close-note)))
-      (when (limit-reached-p) (return +run-go+))
+      (when (or (limit-reached-p) (window-paused-p)) (return +run-go+))
       (unless asked
         (host-pad-script-step (machine-frames))
         (title-step)))
@@ -1144,8 +1163,6 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
         (format t "~A needs the deterministic scheduler, and this run's guest threads are host threads: run it with ~
                   --deterministic~%" what)
         t)))
-
-(defconstant +control-tend-usec+ 20000) ; how long the control mode waits for a command before it tends the window
 
 (defun control-loop ()
   "commands from the platform until quit or the end of the run -> the last stop code. While it waits for one the
@@ -1374,11 +1391,19 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
                                           (= *opt-deterministic* 0))
                                      1 0))
              (cond ((= *opt-touch-overlay* 1) (kit-touch-set-mode 2))
-                   ((= (host-win-get 0 win-host) win-host-android) (kit-touch-set-mode 1)))
+                   ((or (= (host-win-get 0 win-host) win-host-android)
+                        (= (host-win-get 0 win-host) win-host-menu))
+                    (kit-touch-set-mode 1)))
              (title-reset) (machine-open))
             ((= r -5)
              (say 0 "run: refused: a display is there and this binary has no window, built without SDL3 "
                   "(XSPE_WITH_SDL3=OFF, or SDL3 not found); give --headless or --no-gpu, or build it with SDL3")
+             (return-from run-main 2))
+            ;; the menu waits for this run's picture: a machine that runs on unseen is what its user cannot tell
+            ;; from a hang (the window has said why)
+            ((= (host-win-get 0 win-host) win-host-menu)
+             (say 0 "run: refused: no presenter (" (dec r) ") on the menu's screen: the picture would not be seen; "
+                  "give --headless to run without one")
              (return-from run-main 2))
             (t (say 0 "run: no presenter (" (dec r) "): frames are not shown")))))
   (when (>= *opt-log* 1)

@@ -1075,6 +1075,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_IOKIT_PADS_ONLY)
             target_link_libraries(${XSPE_PREFIX} PRIVATE "-framework IOKit" "-framework CoreFoundation")
         endif()
+    elseif(XSPE_INPUT_HOST_IS STREQUAL "menu")
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/hid/hidmenu.c)
     elseif(XSPE_INPUT_HOST_IS STREQUAL "ainput")
         target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/android/ainput.c)
     elseif(XSPE_INPUT_HOST_IS MATCHES "^x11_raw")

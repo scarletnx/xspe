@@ -42,6 +42,7 @@ enum {
 	/* the flags */
 	CTIL_WIN_OPEN = 1, CTIL_WIN_FOCUS = 2, CTIL_WIN_MINIMISED = 4, CTIL_WIN_CLOSE = 8, CTIL_WIN_OFFSCREEN = 16,
 	CTIL_WIN_CURSOR_HIDDEN = 32, CTIL_WIN_CURSOR_CAPTURED = 64, CTIL_WIN_MAXIMISED = 128,
+	CTIL_WIN_PAUSED = 256, /* what shows the window wants the machine to stand still (the menu's screen) */
 
 	/* the modes */
 	CTIL_WIN_WINDOWED = 0, CTIL_WIN_FULLSCREEN = 1, CTIL_WIN_BORDERLESS = 2,
@@ -71,7 +72,7 @@ enum {
 	/* the back ends, host-win-get 10 */
 	CTIL_WIN_HOST_NONE = 0, CTIL_WIN_HOST_SDL = 1, CTIL_WIN_HOST_X11 = 2, CTIL_WIN_HOST_WIN = 3,
 	CTIL_WIN_HOST_ANDROID = 4, CTIL_WIN_HOST_WAYLAND = 5, CTIL_WIN_HOST_LV2 = 6, CTIL_WIN_HOST_COCOA = 7,
-	CTIL_WIN_HOST_KMS = 8,
+	CTIL_WIN_HOST_KMS = 8, CTIL_WIN_HOST_MENU = 9,
 
 	/* who takes the window system's events (win_pump), host-win-get 14 */
 	CTIL_WIN_TAKER_ANY = 0, CTIL_WIN_TAKER_OPENER = 1
@@ -96,6 +97,8 @@ enum {
 #define CTIL_WIN_HOST CTIL_WIN_HOST_LV2
 #elif defined(CTIL_WINDOW_KMS)
 #define CTIL_WIN_HOST CTIL_WIN_HOST_KMS
+#elif defined(CTIL_WINDOW_MENU)
+#define CTIL_WIN_HOST CTIL_WIN_HOST_MENU
 #else
 #define CTIL_WIN_HOST CTIL_WIN_HOST_NONE
 #endif
@@ -116,7 +119,8 @@ enum {
 #endif
 /* 1 in a build with a window system, for the preprocessor (CTIL_WIN_HOST names an enumerator, which #if reads as 0) */
 #if defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_ANDROID) || \
-    defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2) || defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_KMS)
+    defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2) || defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_KMS) || \
+    defined(CTIL_WINDOW_MENU)
 #define CTIL_WIN_SYSTEM 1
 #else
 #define CTIL_WIN_SYSTEM 0
@@ -125,8 +129,8 @@ enum {
 /* A picture in memory (the screen resolute's, a GPU host with no window of its own: XSPE_GPU=sw ...) is stored in
  * the back end's own memory in the back end's pixel order, fixed at build time: B G R X bytes (X11's 24-bit
  * TrueColor, a Win32 DIB, Wayland's wl_shm XRGB8888, Cocoa IOSurface and Linux KMS XR24 on a little-endian host) or
- * R G B A (SDL's RGBA32 texture, Android's, the none back end's, read back for a shot). CTIL_WIN_PIC_BGRX says which;
- * CTIL_WIN_PIC(c) turns the description's R-low pixel into it, one shuffle at the store, no pass of its own. */
+ * R G B A (SDL's RGBA32 texture, Android's, the menu's screen, the none back end's, read back for a shot).
+ * CTIL_WIN_PIC_BGRX says which; CTIL_WIN_PIC(c) turns the description's R-low pixel into it, one shuffle at the store, no pass of its own. */
 #if defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2) || \
     defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_KMS)
 #define CTIL_WIN_PIC_BGRX 1

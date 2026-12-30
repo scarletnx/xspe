@@ -21,6 +21,7 @@
 #include <SDL3/SDL.h>
 
 #include "sdl3.h"
+#include "padsdl.h"
 #include "../hid/hid.h"
 #include "../window/window.h"
 
@@ -52,14 +53,6 @@ static int input_ready;
 /* the window's key events, for hidb_key_event: oldest first */
 static uint32_t keys_queued[256];
 static unsigned keys_at, keys_n;
-
-/* SDL's modifiers as the HID boot report's byte: left Ctrl, Shift, Alt, GUI, then the right ones */
-static uint32_t hid_mods(SDL_Keymod m)
-{
-	return (m & SDL_KMOD_LCTRL ? 0x01u : 0) | (m & SDL_KMOD_LSHIFT ? 0x02u : 0) | (m & SDL_KMOD_LALT ? 0x04u : 0) |
-	       (m & SDL_KMOD_LGUI ? 0x08u : 0) | (m & SDL_KMOD_RCTRL ? 0x10u : 0) | (m & SDL_KMOD_RSHIFT ? 0x20u : 0) |
-	       (m & SDL_KMOD_RALT ? 0x40u : 0) | (m & SDL_KMOD_RGUI ? 0x80u : 0);
-}
 
 static int slot_of(SDL_JoystickID id)
 {
@@ -94,7 +87,7 @@ void CTIL_N(sdl3_hid_event)(const SDL_Event *e)
 		if (e->key.scancode == SDL_SCANCODE_UNKNOWN || (unsigned)e->key.scancode > 0xE7 || keys_n == 256)
 			return;
 		keys_queued[(keys_at + keys_n++) & 255] =
-			(uint32_t)e->key.scancode | (e->key.down ? 1u << 16 : 0) | hid_mods(e->key.mod) << 24;
+			(uint32_t)e->key.scancode | (e->key.down ? 1u << 16 : 0) | ctil_sdl_mods(e->key.mod) << 24;
 		return;
 	case SDL_EVENT_GAMEPAD_ADDED:
 		pad_open(e->gdevice.which);
@@ -184,23 +177,6 @@ static int slot_has_device(uint32_t slot)
 	return pads[slot] != NULL;
 }
 
-enum { SELECT = CTIL_HID_SELECT, L3 = CTIL_HID_L3, R3 = CTIL_HID_R3, START = CTIL_HID_START, UP = CTIL_HID_UP,
-       RIGHT = CTIL_HID_RIGHT, DOWN = CTIL_HID_DOWN, LEFT = CTIL_HID_LEFT, L2 = CTIL_HID_L2, R2 = CTIL_HID_R2,
-       L1 = CTIL_HID_L1, R1 = CTIL_HID_R1, TRIANGLE = CTIL_HID_NORTH, CIRCLE = CTIL_HID_EAST, CROSS = CTIL_HID_SOUTH,
-       SQUARE = CTIL_HID_WEST, HOME = CTIL_HID_HOME, MISC1 = CTIL_HID_MISC1 };
-
-/* SDL's standard gamepad, by place [SDL3PAD] */
-static const struct { SDL_GamepadButton b; unsigned bit; } buttons[] = {
-	{SDL_GAMEPAD_BUTTON_DPAD_UP, UP}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, DOWN},
-	{SDL_GAMEPAD_BUTTON_DPAD_LEFT, LEFT}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, RIGHT},
-	{SDL_GAMEPAD_BUTTON_SOUTH, CROSS}, {SDL_GAMEPAD_BUTTON_EAST, CIRCLE},
-	{SDL_GAMEPAD_BUTTON_WEST, SQUARE}, {SDL_GAMEPAD_BUTTON_NORTH, TRIANGLE},
-	{SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, L1}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, R1},
-	{SDL_GAMEPAD_BUTTON_LEFT_STICK, L3}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, R3},
-	{SDL_GAMEPAD_BUTTON_START, START}, {SDL_GAMEPAD_BUTTON_BACK, SELECT},
-	{SDL_GAMEPAD_BUTTON_GUIDE, HOME}, {SDL_GAMEPAD_BUTTON_MISC1, MISC1},
-};
-
 int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6])
 {
 	uint32_t d = 0;
@@ -214,21 +190,8 @@ int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6])
 	g = slot < CTIL_HID_SLOTS ? pads[slot] : NULL; /* after the pump, which closes a pad that was unplugged */
 	for (i = 0; i < 6; i++)
 		axis[i] = 0;
-	if (g) {
-		for (i = 0; i < sizeof buttons / sizeof buttons[0]; i++)
-			if (SDL_GetGamepadButton(g, buttons[i].b))
-				d |= buttons[i].bit;
-		axis[0] = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX);
-		axis[1] = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
-		axis[2] = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX);
-		axis[3] = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY);
-		axis[4] = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
-		axis[5] = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
-		if (axis[4] > 16384)
-			d |= L2;
-		if (axis[5] > 16384)
-			d |= R2;
-	}
+	if (g)
+		d = ctil_sdl_pad(g, axis);
 #ifdef CTIL_WINRAW_KB
 	if (slot == 0)
 		CTIL_N(ctil_winraw_keypad)(&d, axis);
