@@ -53,7 +53,7 @@
   (check "exit-fcsm-tr" (list (>= (sm53-decode w) 0) (sm53-done *cpu*) (sm53-exc *cpu*))
          '(t 0 0)))
 
-;; #4481: red and atom are not advertised in *sm53-xl-names* while translators refuse them
-(check "sm53-xl-no-red-atom"
-       (list (null (member 'red *sm53-xl-names*)) (null (member 'atom *sm53-xl-names*)))
+;; #4481: a list advertises what the translators lower; red and atom are lowered (global, .E=1)
+(check "sm53-xl-red-atom"
+       (list (not (null (member 'red *sm53-xl-names*))) (not (null (member 'atom *sm53-xl-names*))))
        '(t t))
