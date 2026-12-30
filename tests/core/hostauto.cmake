@@ -28,9 +28,6 @@ set(XSPE_MACHINE test)
 set(XSPE_HOST \"\${TEST_CPU}\")
 set(XSPE_GPU \"\${TEST_GPU}\")
 set(XSPE_MACHINE_MODES hle)
-if(NOT DEFINED TEST_NO_PARTS)
-    set(XSPE_MACHINE_MEM_PARTS 0x00000000+1)
-endif()
 set(XSPE_BUILD_MODEL \"\${TEST_MODEL}\")
 set(XSPE_WINDOW_MODEL \"\${TEST_WIN_MODEL}\")
 set(XSPE_CPU_MODEL \"\${TEST_MODEL}\")
@@ -323,7 +320,7 @@ check_hosts(lv2-threads "${lv2};-DXSPE_THREADS_HOST=ON"
     "HOSTS: win=lv2_rsx in=lv2_pad aud=lv2_audio med=lisp net=none file=lv2_fs wait=native")
 check_refused(lv2-cpu "${lv2};-DTEST_CPU=x86" "XSPE_PLATFORM=lv2 needs XSPE_HOST=ppc.*not x86")
 check_refused(lv2-gpu "${lv2};-DTEST_GPU=vk" "XSPE_PLATFORM=lv2 needs XSPE_GPU=sw or rsx, not vk")
-check_refused(lv2-parts "${lv2};-DTEST_NO_PARTS=1" "does not say which parts of guest memory the machine uses")
+check_refused(lv2-ram "${lv2};-DXSPE_LV2_RAM_MIB=many" "XSPE_LV2_RAM_MIB=many: a number of MiB")
 
 # Linux with CMAKE_C_COMPILER_ID=XCC (Wayland present): self-contained hosts (pure-Lisp media!), and raw X11, as the raw Wayland
 # window includes <drm/drm.h>, which xcc does not have

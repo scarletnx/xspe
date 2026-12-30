@@ -149,8 +149,11 @@ PS3 hardware has 256 MiB XDR main RAM plus 256 MiB GDDR3 VRAM on the RSX.
 GameOS leaves a program 209 MiB of the main memory (214,016 KiB, measured on 2026-12-23 with system software 4.92 and
 HEN); with the N64's kit in it, its code region of 64 MiB included, 52 MiB are free.
 Guest memory is a window of addresses (`XSPE_HOST_MEM_WINDOW`, 1 GiB by default; an access past it stops the
-program), and the host puts RAM only behind the parts the machine names in its `machine.cmake`
-(`XSPE_MACHINE_MEM_PARTS`): 41 MiB for the GBA. A machine that names none is refused.
+program), and the host puts RAM only behind the parts that the machine uses: 41 MiB for the GBA. Nobody lists them. They are read
+from the machine's own descriptions (`src/core/guestram.lisp`): the memory lines of its bus maps (`defbusmap`), what it keeps
+beside them (`own-memory`, `src/lib/util.lisp`; for a cartridge also how much of its addresses gets RAM), the `:pages` of its unit,
+and how much of the staging area its files fill (`own-staging`). A machine that does not say the last is refused by name when its
+kit is built, and so is a line whose place only the run knows. `tests/golden/core_guestram_machines.out` has every machine's parts.
 Guest memory windows must stay compact (e.g., 2–32 MiB for PS1/GC kits, never assuming multi-GiB sparse virtual
 reservations), and large static tables in `kit.c` must be audited for RAM footprint.
 
@@ -173,8 +176,8 @@ attribute (call 351) before its main runs, and where the answer is read-only it 
 guest's program is interpreted. No console without PS3HEN was tried.
 
 How large the region is follows from what is left (`cmake/lv2mem.cmake`): 200 MiB of what GameOS leaves a program
-(`XSPE_LV2_RAM_MIB`), less the machine's parts, the kit's own 12 and 32 to stay free, and 64 at most. The segment is there
-before the program's first instruction, so the build has to say it. Both of today's machines get 64. When the region is
+(`XSPE_LV2_RAM_MIB`), less the machine's parts, the kit's own 12 (36 with the RSX presenter) and 32 to stay free, and 48 at most. The segment is there
+before the program's first instruction, so the build has to say it. When the region is
 full every block is dropped and made again, at about 80 microseconds each: a scene of the N64 has 16,654 different blocks in
 40 MiB, and with a region of 16 MiB made 55,512, a tenth of its time. The kit says at its start what LV2 has free, and at its
 end how often the region was full.
@@ -182,8 +185,8 @@ end how often the region was full.
 The N64 recompiles by default; the GBA interprets, as that was the faster way in its heavy frames (its `machine.cmake` says
 so), and recompiles with `-DXSPE_MACHINE_INTERP=OFF`. A kit that recompiles, of a machine that declares a unit
 (`defunit`, `src/core/unit.lisp`; today the N64's RSP), also writes that unit's code for the SPUs: the switch `rec-spu`, on for
-it. The build finds the declaration in the machine's Lisp files (`cmake/unit.cmake`) and gives the guest memory that its `:pages`
-name to the machine's parts.
+it. The build finds the declaration in the machine's Lisp files (`cmake/unit.cmake`), and the guest memory that its `:pages`
+name is one of the machine's parts.
 `cbcaot_ppc64` ahead-of-time compilation needs none of this.
 
 In such a kit the N64's RSP, which the machine declares as a unit (`defunit`, `src/sys/n64/sp.lisp`), runs on an SPU

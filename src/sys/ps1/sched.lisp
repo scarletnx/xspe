@@ -67,6 +67,9 @@
 
 ;; the lines, the queue, CODE-MARK, CODE-LINE-CHECK and CODE-RANGE-CHECK (core, DEFINE-CODE-WATCH)
 (define-code-watch :base 0 :bytes #x200000 :views (0 #x80000000 #xA0000000)) ; RAM: KUSEG, KSEG0, KSEG1
+;; the RAM with its mirrors, and what the files fill of staging, on a host that has RAM for a part alone (src/core/guestram.lisp)
+(own-memory (0 #x800000))
+(own-staging #x00800000)
 
 (defmacro code-write (p)
   "RAM at physical P is written (above)"

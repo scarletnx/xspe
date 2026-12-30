@@ -26,6 +26,10 @@
 (defconstant +cache-ram1+ #x07001000)   ; 4 KiB Slave SH-2 cache-as-RAM
 (defconstant +cdb-buf+    #x07010000)   ; 512 KiB CD Block 200-sector buffer + transfer staging
 (defconstant +stage-base+ #x08000000)   ; Loader staging buffer
+;; what no :ram or :rom line of the buses has, and what the files fill of the shared staging area on a host that has RAM for a
+;; part alone (src/core/guestram.lisp)
+(own-memory (+vdp1-fb-disp+ #x40000) (+cdb-buf+ #x80000) (+stage-base+ #x200000))
+(own-staging #x00800000)
 
 ;; Dual SH-2 processors
 (declaim (type sh *msh2* *ssh2*)

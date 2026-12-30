@@ -44,6 +44,7 @@
 (defconstant +lc-size+ #x4000)
 (defconstant +lc-mem+ #x03000000)       ; behind ARAM (dsp.lisp)
 (own-memory (+lc-mem+ +lc-size+))
+(own-staging #x00C00000)                ; what the files fill, where a host has RAM for a part alone (src/core/guestram.lisp)
 
 (declaim (type (simple-array (unsigned-byte 16) (64)) *mi-regs*) (type u64 *gc-unmapped*) (type u8 *bat-said*))
 (defparameter *mi-regs* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))

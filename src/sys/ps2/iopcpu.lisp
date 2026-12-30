@@ -40,6 +40,7 @@
 (in-package :sys.ps2)
 
 (defconstant +iop-spr-flat+ #x1C200000)  ; the IOP's scratchpad in the flat memory
+(own-staging #x01000000)                ; what the files fill, where a host has RAM for a part alone (src/core/guestram.lisp)
 (defconstant +iop-trap-base+ #x1000)
 (defconstant +iop-trap-end+ #x9000)
 (defconstant +iop-trap-exception+ #x1000)

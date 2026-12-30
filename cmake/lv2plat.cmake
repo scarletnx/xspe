@@ -4,10 +4,10 @@
 # building system's own: ctil and the generators are its programs, and only the kit is compiled for the PPU, with no
 # SDK: clang and ld.lld (tools/lv2/lv2prog.cmake). The machine is lowered with the lv2 resolute
 # (tools/ctil/resolute/lv2) and the screen resolute (lv2/scrlv2.c), whose window is XSPE_WINDOW_HOST's.
-# Guest memory is a window of XSPE_HOST_MEM_WINDOW bytes of addresses, of which the console has RAM for a part: the
-# machine says which parts of its memory it uses (XSPE_MACHINE_MEM_PARTS in its machine.cmake, 0xOFFSET+MIB each), and
-# the resolute puts RAM behind those alone (gen/lv2parts.h: CTIL_LV2_PARTS, {offset, MiB}, ...). cmake/lv2mem.cmake has read
-# them, and worked out how much is left for the recompiler's code.
+# Guest memory is a window of XSPE_HOST_MEM_WINDOW bytes of addresses, of which the console has RAM for a part: the parts
+# that the machine uses, which its bus maps and OWN-MEMORY say (src/core/guestram.lisp). gen/lv2parts.h, printed by
+# src/hostisa/lv2parts.lisp, gives them to the resolute (CTIL_LV2_PARTS, {offset, MiB}, ...), and how much is left for the
+# recompiler's code (CTIL_LV2_CODE_MIB; the budget is cmake/lv2mem.cmake).
 # lv2_kit_target(<kit.c> <kit_host.h>): the target ${XSPE_PREFIX}.
 # lv2_program_target(<target> <prefix> <name> <C> <Lisp host> [<dir>]): another program of the same build on the same host
 # files (the menu, tools/gui/src), after lv2_kit_target; <dir> has an lv2parts.h of its own.
@@ -19,12 +19,6 @@ find_program(XSPE_LLD NAMES ld.lld ld.lld-23 HINTS "${xspe_lv2_ccdir}")
 if(NOT XSPE_LLD)
     message(FATAL_ERROR "XSPE_PLATFORM=lv2 needs ld.lld (XSPE_LLD)")
 endif()
-# in a header of the build, not a -D: a compiler launcher's shell takes its braces for brace expansion
-file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/gen/lv2parts.h CONTENT
-    "/* XSPE_MACHINE_MEM_PARTS=${XSPE_MACHINE_MEM_PARTS} (cmake/lv2plat.cmake): each part's offset and MiB */\n#define CTIL_LV2_PARTS ${xspe_lv2_parts}\n/* the recompiler's code region, in MiB (cmake/lv2mem.cmake) */\n#define CTIL_LV2_CODE_MIB ${xspe_lv2_code_mib}\n")
-message(STATUS "LV2: ${xspe_lv2_mib} MiB of guest memory in a window of ${XSPE_HOST_MEM_WINDOW} bytes, "
-    "a code region of ${xspe_lv2_code_mib} MiB when it recompiles")
-
 include(${PROJECT_SOURCE_DIR}/tools/lv2/lv2prog.cmake)
 
 # the host functions that src/os/lv2/host.lisp has are its, in the place of the same ones in C
@@ -52,6 +46,20 @@ function(lv2_kit_target kit_c kit_host_h)
             -DOUT=${nums} -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
         DEPENDS ctil ${xspe_ctil_rsp} ${nums_in} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
         COMMENT "tools/lv2: LV2's syscall numbers and NIDs"
+        VERBATIM)
+    # where guest memory has RAM, from the machine's own files: the kit's (cmake/kit.cmake), up to where the recompiler asks for
+    # the same
+    list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/core/coderoom.lisp at)
+    math(EXPR at "${at} + 1")
+    list(SUBLIST kit_lisp 0 ${at} parts_in)
+    list(APPEND parts_in ${PROJECT_SOURCE_DIR}/src/hostisa/lv2parts.lisp)
+    set(parts ${XSPE_GEN_DIR}/lv2parts.h)
+    xspe_write_rsp(${parts}.rsp ${parts_in})
+    add_custom_command(OUTPUT ${parts}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} -DINPUT=@${parts}.rsp
+            -DOUT=${parts} -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+        DEPENDS ctil ${xspe_ctil_rsp} ${parts}.rsp ${parts_in} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+        COMMENT "tools/lv2: where the ${XSPE_MACHINE_PATH} machine's memory has RAM"
         VERBATIM)
     set(srcs ${rt}/lv2/start.c ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${rt}/lv2/mathlv2.c ${rt}/lv2/scrlv2.c)
     if(XSPE_GPU STREQUAL "rsx")
@@ -89,8 +97,9 @@ function(lv2_kit_target kit_c kit_host_h)
     if(NOT XSPE_MACHINE_INTERP)
         target_sources(${XSPE_PREFIX} PRIVATE ${rt}/lv2/codelv2.c)
     endif()
-    # what the kit's Lisp and its C share (ctil --emit-host-h): the kit's, and no other program's of the same host files
-    target_sources(${XSPE_PREFIX} PRIVATE ${kit_host_h})
+    # what the kit's Lisp and its C share (ctil --emit-host-h), and its memory: the kit's, and no other program's of the same
+    # host files
+    target_sources(${XSPE_PREFIX} PRIVATE ${kit_host_h} ${parts})
     target_compile_definitions(${XSPE_PREFIX} PRIVATE "CTIL_HOST_H=\"${XSPE_PREFIX}_host.h\"")
     target_include_directories(${XSPE_PREFIX} PRIVATE ${CMAKE_BINARY_DIR})
 endfunction()

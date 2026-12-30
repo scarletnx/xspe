@@ -727,6 +727,16 @@ add_test(NAME core_busmapslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
     "-DFILES=${core_busmap_files}|${XSPE_CORE_BUSMAP}" -DSLIPS=${xspe_tests}/core/busmapslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_busmapslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/busmapslips
     -P ${xspe_tests}/core/devregslips.cmake)
+# where a machine needs memory, from its own descriptions (src/core/guestram.lisp): a toy one, and the header of a kit for the
+# PS3's GameOS (src/hostisa/lv2parts.lisp); and what is no answer. Each machine that a host with little memory takes is
+# core_guestram_machines, below
+set(core_guestram_files ${XSPE_CORE} ${xspe_tests}/core/guestram-build.lisp ${XSPE_CORE_ADDRSPACE} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_UNIT})
+xspe_eval_test(core_guestram ${core_guestram_files} ${xspe_tests}/core/guestram.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/lv2parts.lisp)
+list(JOIN core_guestram_files "|" core_guestram_files)
+add_test(NAME core_guestramslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    "-DFILES=${core_guestram_files}" -DSLIPS=${xspe_tests}/core/guestramslips.lisp
+    -DGOLDEN=${xspe_tests}/golden/core_guestramslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/guestramslips
+    -P ${xspe_tests}/core/devregslips.cmake)
 # BC1, BC2 and BC3 blocks decoded, against the Khronos Data Format spec's equations (src/lib/texfmt/bc.lisp)
 xspe_eval_test(core_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${xspe_tests}/core/bc.lisp)
 # BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded (src/lib/texfmt/bc.lisp), cross-checked against ScarletNX bcn.c
@@ -3308,6 +3318,9 @@ if(Python3_Interpreter_FOUND)
         # the picture of a kit (tools/pencil/kit.lisp) on a made-up tree: a file called, one registered, one loose
         add_test(NAME tools_pencil_kit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_kit.py
             $<TARGET_FILE:ctil>)
+        # where each machine that a host with little memory takes needs it (src/core/guestram.lisp), its whole file list read
+        add_test(NAME core_guestram_machines COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/core/guestram.py --ctil $<TARGET_FILE:ctil>
+            --cmake ${CMAKE_COMMAND} --golden ${xspe_tests}/golden/core_guestram_machines.out --out ${CMAKE_CURRENT_BINARY_DIR}/guestram)
     endif()
     add_test(NAME tools_pencil_web COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_web.py)
     set_tests_properties(tools_pencil_web PROPERTIES SKIP_RETURN_CODE 77)

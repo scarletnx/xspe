@@ -23,3 +23,6 @@
 (defhost-if "HOST-NET-RESET" () nil)
 (defhost-if "HOST-SCR-GUEST" (ea width height pitch fourcc buf) 0)
 (defhost-if "HOST-SCR-GUEST-HELD" (buf) 0)
+
+;; the header with guest memory's RAM (src/hostisa/lv2parts.lisp) was made from the files before the recompiler's
+(kept-guest-ram)

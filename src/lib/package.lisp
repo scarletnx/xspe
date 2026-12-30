@@ -11,7 +11,7 @@
     #:path-name-start #:path-ends-ci #:path-has-suffix #:cstr-len #:guest-zero #:guest-move #:le16
     #:le32 #:bytes= #:put-literal #:upcase8 #:define-slot-cards #:bytes-ci=
     #:bytes-equal-ci #:put-table
-    #:own-memory
+    #:own-memory #:own-staging
     #:+civil-epoch-0001+ #:+civil-epoch-1601+ #:+civil-epoch-1970+
     #:civil-to-days #:days-to-civil #:civil-year #:civil-month #:civil-day
     ;; EBCDIC code pages 037 and 1047 (ebcdic.lisp)

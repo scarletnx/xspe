@@ -292,6 +292,40 @@
 
   (defun bl-memory (line) (or (bl line :ram) (bl line :rom)))
 
+  (defun known-number (form)
+    "FORM's value when the build knows it: a number, a constant, or arithmetic on such; else nil"
+    (cond ((integerp form) form)
+          ((and form (symbolp form)) (and (constantp form) (let ((v (eval form))) (and (integerp v) v))))
+          ((and (consp form) (member (first form) '(+ - * ash min max logand logior)))
+           (let ((args (mapcar #'known-number (rest form)))) (and (notany #'null args) (apply (first form) args))))))
+
+  (defun never-p (form)
+    "is FORM, a line's :when, one that this build knows never to hold?"
+    (and (consp form)
+         (case (first form)
+           (and (some #'never-p (rest form)))
+           ((= /= < > <= >=)
+            (let ((args (mapcar #'known-number (rest form)))) (and (notany #'null args) (not (apply (first form) args))))))))
+
+  (defun bus-memory ()
+    "the lines of flat memory in every map declared: ((MAP LINE PLACE BYTES) ...), PLACE or BYTES nil where only the run knows
+     it, BYTES the least that the line's length, :mirror, :window, :limit and :wraps say (guestram.lisp)"
+    (loop for (prefix options lines) in *busmaps*
+          for state = (getf options :state)
+          append (loop for row in (if state lines (bus-rows prefix lines))
+                       for line = (if state
+                                      (make-bus-line :name (first row) :lo (second row) :hi (+ (second row) (third row)) :props (cdddr row))
+                                      (parse-bus-line prefix (getf options :bits 32) row))
+                       for place = (bl-memory line)
+                       for ends = (remove nil (append (mapcar #'known-number (list (bl line :limit) (bl line :wraps)))
+                                                      ;; a bank (:from) lies anywhere in its chip
+                                                      (unless (bl line :from)
+                                                        (list (- (bl-hi line) (bl-lo line)) (bl line :mirror)
+                                                              (known-number (second (bl line :window)))))))
+                       when (and place (not (bl line :wide)) (not (never-p (bl line :when))))
+                         collect (list prefix (bl-name line) (if (eq place t) (bl-lo line) (known-number place))
+                                       (and ends (reduce #'min ends))))))
+
   (defun busmap-has-p (map words)
     "has a line of MAP, or of a map that it goes on to, one of WORDS?"
     (some (lambda (l) (or (intersection words l) (let ((on (second (member :map l)))) (and on (busmap-has-p on words)))))

@@ -47,12 +47,9 @@ set(XSPE_THREADS_HOST ON)
 if(XSPE_PLATFORM STREQUAL "dos" AND NOT XSPE_MODE STREQUAL "lle")
     set(XSPE_VOODOO_GPU ON)
 endif()
-# for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
-# (cmake/lv2plat.cmake): the window; and the parts, 0xOFFSET+MIB each: RDRAM, the RSP's memories, the machine's own
-# (README.md, "Memory"), a cartridge of up to 64 MiB, the PIF's, staging's start (src/lib/util.lisp), and a reserved
-# 8 MiB arena at 0x38000000
+# the window of addresses for a host that puts RAM behind the parts the machine uses alone. The parts are what the bus maps,
+# OWN-MEMORY and OWN-STAGING say (src/core/guestram.lisp)
 set(XSPE_MACHINE_MEM_WINDOW 1073741824)
-set(XSPE_MACHINE_MEM_PARTS 0x00000000+8 0x04000000+1 0x05000000+5 0x10000000+64 0x1FC00000+1 0x20000000+2 0x38000000+8)
 set(XSPE_MACHINE_PICTURE_PIXELS 307200)
 set(XSPE_MACHINE_SW_RASTER ON)
 # the GPU hosts it is described for: Vulkan, and the Voodoo (its pictures and draws through

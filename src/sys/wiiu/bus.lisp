@@ -44,6 +44,7 @@
 ;; Cafe OS HLE thunks at 0F000000h, MEM2 from 10000000h; RPX staging uses lib's stage-base) so the
 ;; Wii U fits in 4 GiB desktop windows, 1 GiB windows and 512 MiB console windows (XSPE_PLATFORM=lv2).
 (own-memory (+lc-ram+ +lc-size+))
+(own-staging #x01400000)                ; what the files fill, where a host has RAM for a part alone (src/core/guestram.lisp)
 
 ;; Watch MEM1 + RPX code/trampoline window (00000000h..+code-base++code-size+) for src/rec/wiiu.lisp
 (defconstant +code-watch-bytes+ (+ +code-base+ +code-size+))

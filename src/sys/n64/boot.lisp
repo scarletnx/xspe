@@ -51,7 +51,11 @@
 
 ;; what the machine keeps for itself among the 64DD's addresses (README.md, "Memory")
 (own-memory (+hidden-base+ (ash +rdram-8mb+ -1)) (+save-base+ +flash-size+) (+flash-page+ 128) (+eeprom-mem+ #x800)
-            (+mempak-mem+ (* 4 +mempak-size+)) (+isv-mem+ #x1000))
+            (+mempak-mem+ (* 4 +mempak-size+)) (+isv-mem+ #x1000)
+            ;; and what the bus reaches through functions: the RSP's memories, the cartridge, the PIF's. A host that has RAM for a
+            ;; part alone has it for 64 MiB of the cartridge and 2 of staging (src/core/guestram.lisp)
+            (+dmem+ #x2000) (+rom-base+ +rom-max+ #x04000000) (+pif-rom+ #x800))
+(own-staging #x00200000)
 
 (defmacro gpr (n) `(aref (mips-gpr *cpu*) ,n))
 (defmacro cop0 (n) `(aref (mips-cop0 *cpu*) ,n))

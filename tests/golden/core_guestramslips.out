@@ -1,0 +1,14 @@
+(guest-ram)
+  the machine TOY does not say how much of the loader's staging area its files fill
+(progn (guest-area "staging" 0 #x100000 #x200000) (guest-ram))
+  staging has 1048576 bytes at 00000000h, and RAM behind 2097152 of them
+(progn (guest-area "staging" #x0F000000 #x100000) (guest-area "a disc" #x0FF00000 #x100001) (guest-ram))
+  a disc, 1048577 bytes at 0FF00000h, reaches past this build's 268435456 bytes of guest memory (XSPE_HOST_MEM_WINDOW)
+(progn (guest-area "staging" #x0F000000 #x100000) (defvar *n* 0) (defbusmap t1 (:bits 28 :sizes (8) :open 0) (ram 0 #x100 :ram *n*)) (guest-ram))
+  the bus map T1: RAM is memory, and only the run knows its place
+(progn (guest-area "staging" #x0F000000 #x100000) (defbusmap t1 (:bits 32 :sizes (8) :open 0) (ram #x10000000 #x100 :ram #x10000000)) (guest-ram))
+  RAM of the bus map T1, 256 bytes at 10000000h, reaches past this build's 268435456 bytes of guest memory (XSPE_HOST_MEM_WINDOW)
+(progn (guest-area "staging" #x0F000000 #x100000) (guest-area "a cartridge" #x01000000 #x02000000 #x01900000) (host-code-room))
+  2 MiB are left for the recompiler's code, and it needs 4: 40 that the host has (XSPE_LV2_RAM_MIB) less the machine's 26 (01000000h+25 0F000000h+1), the kit's 4 and 8 to stay free
+(progn (guest-area "staging" #x0F000000 #x100000) (build-code-room) (guest-area "late" #x01000000 #x00D00000) (kept-guest-ram))
+  01000000h+13: the machine says this memory after src/core/coderoom.lisp, which has given the recompiler and the kit's C theirs: OWN-MEMORY and bus maps come before it

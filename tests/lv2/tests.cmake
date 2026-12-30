@@ -318,7 +318,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         add_test(NAME lv2_pads_lisp
             COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_pads_lisp.rsp -DNAME=pads
                 "-DWANT=pads: PASS" -DSTATUS=0 -DDEFS=-UCTIL_INPUT_NONE -DHOST_H=ON
-                "-DLISP=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp;${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2body.lisp;${CMAKE_CURRENT_LIST_DIR}/padshost.lisp"
+                "-DLISP=${XSPE_CORE};${XSPE_CORE_ADDRSPACE};${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp;${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2body.lisp;${CMAKE_CURRENT_LIST_DIR}/padshost.lisp"
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_pads_lisp -P ${xspe_tests}/lv2/core.cmake)
         set_tests_properties(lv2_pads_lisp PROPERTIES TIMEOUT 200)
         # lv2_show: the window, its pictures the frames of the kit (show.cmake)

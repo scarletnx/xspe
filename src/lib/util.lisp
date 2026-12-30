@@ -134,7 +134,9 @@
           (t nil))))
 
 (defmacro own-memory (&rest areas)
-  "AREAS, (BASE SIZE)..., are the machine's own: a build in which one of them is no place for it is refused"
+  "AREAS, (BASE SIZE [RAM])..., are what the machine keeps in guest memory beside the :ram and :rom lines of its buses: a build in
+   which one of them is no place for it is refused. A host with little memory puts RAM behind the first RAM bytes of it,
+   all of them when not said (src/core/guestram.lisp)"
   (dolist (a areas nil)
     (let* ((base (eval (first a))) (size (eval (second a))) (stage (eval 'stage-base)) (n (eval 'stage-size))
            (mem (build-value :mem-size #x100000000))
@@ -143,7 +145,13 @@
         (error "the machine's own ~D bytes at ~8,'0Xh (~S) ~A" size base (first a)
                (if (eq fault :staging)
                    (format nil "are staging's too, which has ~D bytes at ~8,'0Xh in this build" n stage)
-                   (format nil "reach past this build's ~D bytes of guest memory" mem)))))))
+                   (format nil "reach past this build's ~D bytes of guest memory" mem))))
+      (guest-area (format nil "the machine's own ~S" (first a)) base size (if (third a) (eval (third a)) size)))))
+
+(defmacro own-staging (bytes)
+  "the machine's files fill BYTES of the staging area at most: a host with little memory puts RAM behind those alone"
+  (guest-area "staging" (eval 'stage-base) (eval 'stage-size) (eval bytes))
+  nil)
 
 ;;; ---- guest bytes ------------------------------------------------------------------------
 

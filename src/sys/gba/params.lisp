@@ -48,4 +48,8 @@
 (defconstant +rom-max+ #x2000000)           ; 32 MiB, the cartridge's address space
 (defconstant +save-base+ #x0E000000)        ; the chip's bytes, then what its file has past them (SAVE-FILE-MAX)
 (defconstant +save-max+ #x20000)            ; 128 KiB, the largest flash
+;; what no :ram or :rom line of the buses has: the BIOS, the cartridge and its save are read by functions. The files fill 2 MiB of
+;; staging, on a host that has RAM for a part alone (src/core/guestram.lisp)
+(own-memory (0 +bios-size+) (+rom-base+ +rom-max+) (+save-base+ save-file-max))
+(own-staging #x00200000)
 

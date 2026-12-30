@@ -26,9 +26,7 @@ set(XSPE_MACHINE_LOOPS satvdp:vdp1-loops:src/isa/satvdp/loops.lisp)
 set(XSPE_MACHINE_GPUS vk sw)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/satvdp/line.lisp ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 set(XSPE_MACHINE_ABI sh-elf)
-# for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
-# (cmake/lv2plat.cmake): Boot+BUP 2 MiB, WRAM-L 1 MiB, SCSP 1 MiB, VDP1 1 MiB, VDP2+CRAM 2 MiB,
-# WRAM-H 1 MiB, cache+CDB 1 MiB, loader staging 2 MiB, lib/util staging 8 MiB (19 MiB total)
+# the window of addresses for a host that puts RAM behind the parts the machine uses alone. The parts are what the bus maps,
+# OWN-MEMORY and OWN-STAGING say (src/core/guestram.lisp)
 set(XSPE_MACHINE_MEM_WINDOW 1073741824)
-set(XSPE_MACHINE_MEM_PARTS 0x00000000+2 0x00200000+1 0x05A00000+1 0x05C00000+1 0x05E00000+2 0x06000000+1 0x07000000+1 0x08000000+2 0x20000000+8)
 set(XSPE_MACHINE_PICTURE_PIXELS 168960)

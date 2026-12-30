@@ -23,6 +23,10 @@
 (defconstant +max-h+ 480)
 (defconstant +gd-buf+      #x11000000)
 (defconstant +gd-buf-size+ #x00800000)
+;; what no :ram or :rom line of the buses has, and what the files fill of staging on a host that has RAM for a part alone
+;; (src/core/guestram.lisp)
+(own-memory (+flash+ +flash-max+) (+gd-buf+ +gd-buf-size+))
+(own-staging #x01000000)
 
 (declaim (type sh *cpu*))
 (defvar *cpu* (make-sh))

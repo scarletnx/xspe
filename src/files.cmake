@@ -328,9 +328,11 @@ set(XSPE_CORE_DOD ${CMAKE_CURRENT_LIST_DIR}/core/dod.lisp)
 # Portable zero-allocation DoD Lisp pathnames (#5980) (core/pathname.lisp): no plan search reads it
 set(XSPE_CORE_PATHNAME ${CMAKE_CURRENT_LIST_DIR}/core/pathname.lisp)
 # what lies where in an address space, and the searched way from a guest's to its host's: the form (core/addrspace.lisp)
-# and the hosts' rows; a guest's is its machine's (XSPE_MACHINE_SPACE, src/sys/<machine>/space.lisp). src/lib/files.cmake
-# loads them all, before the staging area's place (src/lib/util.lisp)
-set(XSPE_CORE_ADDRSPACE ${CMAKE_CURRENT_LIST_DIR}/core/addrspace.lisp ${CMAKE_CURRENT_LIST_DIR}/hostisa/space.lisp)
+# and the hosts' rows; a guest's is its machine's (XSPE_MACHINE_SPACE, src/sys/<machine>/space.lisp). And where a machine has
+# memory at all, for a host that has little (core/guestram.lisp). src/lib/files.cmake loads them all, before the staging
+# area's place and what a machine keeps in guest memory (src/lib/util.lisp)
+set(XSPE_CORE_ADDRSPACE ${CMAKE_CURRENT_LIST_DIR}/core/addrspace.lisp ${CMAKE_CURRENT_LIST_DIR}/hostisa/space.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/guestram.lisp)
 # a unit of a machine that another processor may run, declared once (core/unit.lisp), over the devices whose registers it reaches
 set(XSPE_CORE_UNIT ${CMAKE_CURRENT_LIST_DIR}/core/unit.lisp)
 # LV2-as-host :cell runtime pass-planner (os/lv2/cellplan.lisp), loaded by every XSPE_PLATFORM=lv2 kit
@@ -418,7 +420,6 @@ set(XSPE_MACHINE_DEVICE_AREAS)
 set(XSPE_MACHINE_BASE)
 set(XSPE_MACHINE_OS)
 set(XSPE_MACHINE_GPUS)
-set(XSPE_MACHINE_MEM_PARTS)
 # the machine's pictures that a graphics chip makes from its rules (src/present/pixelpicture.lisp): <isa>:<instruction
 # set> of each (the ISA is one of XSPE_GUESTS), whose nodes' function core::<isa>-<set>-nodes the kit's build writes
 # (cmake/kit.cmake)
@@ -618,6 +619,11 @@ foreach(area ${xspe_areas})
     if(area STREQUAL "sys/${XSPE_MACHINE_PATH}" AND XSPE_PLATFORM STREQUAL "lv2")
         list(APPEND XSPE_LISP ${XSPE_LV2_CELLPLAN})
         list(REMOVE_DUPLICATES XSPE_LISP)
+    endif()
+    # where the machine needs memory, and what it leaves for the recompiler's code (:host-ram, cmake/lv2mem.cmake), once the
+    # machine has said all
+    if(area STREQUAL "rec" AND XSPE_PLATFORM STREQUAL "lv2")
+        list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/core/coderoom.lisp)
     endif()
     get_filename_component(name ${area} NAME)
     string(TOUPPER ${name} AREA)

@@ -28,8 +28,7 @@ else()
     set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/pvr2/line.lisp ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 endif()
 set(XSPE_MACHINE_ABI sh-elf)
-# for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
-# (cmake/lv2plat.cmake): BIOS+Flash 3 MiB, AICA RAM 2 MiB, VRAM 8 MiB, Main RAM 16 MiB, GD buffer 8 MiB, staging 16 MiB
+# the window of addresses for a host that puts RAM behind the parts the machine uses alone. The parts are what the bus maps,
+# OWN-MEMORY and OWN-STAGING say (src/core/guestram.lisp)
 set(XSPE_MACHINE_MEM_WINDOW 1073741824)
-set(XSPE_MACHINE_MEM_PARTS 0x00000000+3 0x00800000+2 0x04000000+8 0x0C000000+16 0x11000000+8 0x20000000+16)
 set(XSPE_MACHINE_PICTURE_PIXELS 307200)

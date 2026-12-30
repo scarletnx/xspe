@@ -42,10 +42,6 @@ set(XSPE_MACHINE_LOOPS psxgpu:px-loops:src/isa/psxgpu/loops.lisp)
 set(XSPE_MACHINE_GPUS vk mtl voodoo pica rsx)
 # the GPU's pixels in lines, by the loops that the kit's build writes; the picture shown; the entry
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/psxgpu/line.lisp ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
-# for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
-# (cmake/lv2plat.cmake), 0xOFFSET+MIB each: the RAM and its mirrors, the scratchpad and the registers, the BIOS's,
-# staging's start (src/lib/util.lisp). The GPU's memory is no part of guest memory
-set(XSPE_MACHINE_MEM_PARTS 0x00000000+8 0x1F800000+1 0x1FC00000+1 0x20000000+8)
 set(XSPE_MACHINE_PICTURE_PIXELS 524288)
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)
 set(XSPE_MACHINE_ABI mips-o32)

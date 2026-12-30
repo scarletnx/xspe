@@ -40,11 +40,9 @@ else()
     set(xspe_wii_gpu ${CMAKE_CURRENT_LIST_DIR}/../gc/gpugen.lisp)
 endif()
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../gc/show.lisp ${xspe_wii_gpu} ${CMAKE_CURRENT_LIST_DIR}/../gc/main.lisp)
-# for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
-# (cmake/lv2plat.cmake): 512 MiB window; 0xOFFSET+MIB each: MEM1 (24 MiB), ARAM (16 MiB), locked cache (16 KiB in 1 MiB),
-# MEM2 (64 MiB), and staging's start at 1E000000h (12 MiB; src/lib/util.lisp)
+# the window of addresses for a host that puts RAM behind the parts the machine uses alone; staging is its top sixteenth
+# (src/lib/util.lisp), and the parts are what the bus maps, OWN-MEMORY and OWN-STAGING say (src/core/guestram.lisp)
 set(XSPE_MACHINE_MEM_WINDOW 536870912)
-set(XSPE_MACHINE_MEM_PARTS 0x00000000+24 0x02000000+16 0x03000000+1 0x10000000+64 0x1E000000+12)
 set(XSPE_MACHINE_PICTURE_PIXELS 414720)
 set(XSPE_MACHINE_SW_RASTER ON)
 set(XSPE_MACHINE_ABI ppc32-eabi)
