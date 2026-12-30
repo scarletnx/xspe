@@ -1381,6 +1381,41 @@
                (multiple-value-bind (lo hi) (funcall range x)
                  (and (integerp lo) (integerp hi) (>= lo 0) (< hi (ash (1- (ash 1 we)) wm))))))))
 
+  (defun f64-op-facts (op a b facts-fn exact-mul-p nonzero-b-p)
+    "-> (values trailing-zeros lo-exp hi-exp) for binary64 OP (fmul, fadd, fsub, fdiv, fsqrt)
+     from FACTS-FN on its operands, or nil when not bounded finite"
+    (case op
+      (fmul
+       (multiple-value-bind (za la ha) (funcall facts-fn a)
+         (multiple-value-bind (zb lb hb) (funcall facts-fn b)
+           (cond ((and za zb exact-mul-p)
+                  (values (max 0 (- (+ za zb) 53))
+                          (and la lb (if (and (>= la 1) (>= lb 1)) (max 0 (+ la lb -1023)) 0))
+                          (and ha hb (+ ha hb -1022))))
+                 ((or (and za (null ha) (null la) zb) (and zb (null hb) (null lb) za)) (values 52 nil nil))
+                 ((and ha hb)
+                  (values 0 (and la lb (if (and (>= la 1) (>= lb 1)) (max 0 (+ la lb -1023)) 0)) (+ ha hb -1021)))
+                 (t nil)))))
+      ((fadd fsub)
+       (multiple-value-bind (za la ha) (funcall facts-fn a)
+         (declare (ignore la))
+         (multiple-value-bind (zb lb hb) (funcall facts-fn b)
+           (declare (ignore lb))
+           (and za zb (if (or ha hb) (values 0 0 (1+ (max (or ha 0) (or hb 0)))) (values 52 nil nil))))))
+      (fdiv
+       (when nonzero-b-p
+         (multiple-value-bind (za la ha) (funcall facts-fn a)
+           (multiple-value-bind (zb lb hb) (funcall facts-fn b)
+             (when (and za zb lb hb (>= lb 1) (< hb 2047))
+               (cond ((and (null la) (null ha)) (values 52 nil nil))
+                     ((and la ha (< ha 2047)) (values 0 (if (>= la 1) (max 0 (+ la (- hb) 1022)) 0) (+ ha (- lb) 1024)))
+                     (t nil)))))))
+      (fsqrt
+       (multiple-value-bind (z lo hi) (funcall facts-fn a)
+         (cond ((and z (null lo) (null hi)) (values 52 nil nil))
+               ((and lo hi) (values 0 (max 0 (+ 1022 (floor (- lo 1023) 2))) (+ 1024 (ceiling (- hi 1023) 2))))
+               (t nil))))))
+
   (defun fcvt-as-rtz (x)
     "(fcvt-to-int FMT RM A LO HI), RM :rne, :rdn or :rup, as the truncation of A rounded in RM: a list of it"
     (when (and (consp x) (eq (car x) 'fcvt-to-int) (= (length x) 6) (member (second x) '(:f32 :f64))

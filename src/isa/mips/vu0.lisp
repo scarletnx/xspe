@@ -98,7 +98,7 @@
 ;; GET_VU_MEM: any address with bit 14 set, modulo 400h bytes). Macro mode here and VU0's programs (src/isa/vu/
 ;; micro.lisp) reach them by these two, which the machine gives (it has VU1's state; src/isa/vu/window.lisp)
 (defmacro vu0-window-p (q) "is quadword Q of VU0's data memory a register of VU1?" `(logbitp 10 ,q))
-(declaim (notinline vu0-window-read vu0-window-write))
+(declaim (notinline vu0-window-read vu0-window-write vu0-window-lane))
 (defun vu0-window-read (n)
   "the quadword of VU1's register N (0-63, the window's order), lane x in bits 0-31 (the machine's)"
   (declare (type (unsigned-byte 8) n) (ignore n))
@@ -107,9 +107,13 @@
   "the lanes DEST (bit 3 x .. bit 0 w) of V into VU1's register N (the machine's)"
   (declare (type (unsigned-byte 8) n dest) (type (unsigned-byte 128) v) (ignore n dest v))
   nil)
-(defmacro vu0-window-lane (q l) "lane L of the window's quadword Q" `(ldb (byte 32 (* 32 ,l)) (vu0-window-read (logand ,q 63))))
+(defun vu0-window-lane (q l)
+  "lane L of the window's quadword Q"
+  (declare (type (unsigned-byte 16) q) (type (unsigned-byte 8) l))
+  (ldb (byte 32 (* 32 l)) (vu0-window-read (logand q 63))))
 (define-guest-left-call r5900 vu0-window-read)
 (define-guest-left-call r5900 vu0-window-write)
+(define-guest-left-call r5900 vu0-window-lane)
 
 ;;; ---- flags ----------------------------------------------------------------------
 
@@ -219,6 +223,13 @@
            (,v (vlanes-le 32 4 (l) ,form)))
        (set-vfv ,to (vu-dest-merge ,v ,o)))))
 
+;; DEST lanes of register TO <- scalar 32-bit FORM broadcast to every lane
+(defmacro vu-splat (to form)
+  (let ((o (gensym "O")) (v (gensym "V")))
+    `(let ((,o (vfv ,to))
+           (,v (vsplat 32 (wrap 32 ,form))))
+       (set-vfv ,to (vu-dest-merge ,v ,o)))))
+
 (defmacro vu-minmax-family (base fn docname)
   (flet ((name (suffix) (intern (format nil "~A~A" (symbol-name base) suffix) :isa.mips)))
     `(progn
@@ -274,9 +285,9 @@
 
 ;; DIV: "Q <- fs.fsf / ft.ftf"; x/0 is +-MAX with D, 0/0 +-MAX with I
 (defmips vdiv (:asm "vdiv" fs bc ft fsf) (:doc "VU0 Divide")
-  (let ((r (ee-fdiv-form (vf fs bc) (vf ft fsf))))
-    (setf (vc2 +vu-q+) (wrap 32 r))
-    (vu0-set-fdiv (bit-field r 32 4))))
+  (let ((a (vf fs bc)) (b (vf ft fsf)))
+    (setf (vc2 +vu-q+) (ee-fdiv-value-form a b))
+    (vu0-set-fdiv (if (ef-zero-p b) (if (ef-zero-p a) +ef-i+ +ef-d+) 0))))
 
 ;; SQRT: "Q <- sqrt(ft.ftf)", of the magnitude with I when negative; +0
 ;; for a zero of either sign (eefloat.lisp, EE-FSQRT-FORM POS=T)
@@ -289,20 +300,21 @@
   :args "+q,+7+M" :pinfo (:cp))
 
 (defmips vsqrt (:asm "vsqrt" ft fsf) (:doc "VU0 Square Root")
-  (let ((r (ee-fsqrt-form (vf ft fsf) t)))
-    (setf (vc2 +vu-q+) (wrap 32 r))
-    (vu0-set-fdiv (bit-field r 32 4))))
+  (let ((b (vf ft fsf)))
+    (setf (vc2 +vu-q+) (ee-fsqrt-value-form b))
+    (vu0-set-fdiv (if (ef-zero-p b) 0 (* (ef-sign b) +ef-i+)))))
 
 ;; RSQRT: "Q <- fs.fsf / sqrt(ft.ftf)"; ft = 0: +-MAX (the signs' xor) with
 ;; D, or 0 / 0 a zero of that sign with D and I (PCSX2 _vuRSQRT); ft < 0:
 ;; of its magnitude with I
 (defmips vrsqrt (:asm "vrsqrt" fs bc ft fsf) (:doc "VU0 Reciprocal Square Root")
-  (let* ((a (vf fs bc)) (b (vf ft fsf)) (s (logxor (ef-sign a) (ef-sign b)))
-         (r (cond ((not (ef-zero-p b)) (ee-frsqrt-form a b))
-                  ((ef-zero-p a) (logior (ash s 31) (ash (logior +ef-d+ +ef-i+) 32)))
-                  (t (logior (ash s 31) +ee-max+ (ash +ef-d+ 32))))))
-    (setf (vc2 +vu-q+) (wrap 32 r))
-    (vu0-set-fdiv (bit-field r 32 4))))
+  (let* ((a (vf fs bc)) (b (vf ft fsf)) (s (logxor (ef-sign a) (ef-sign b))))
+    (setf (vc2 +vu-q+) (cond ((not (ef-zero-p b)) (ee-frsqrt-value-form a b))
+                             ((ef-zero-p a) (ash s 31))
+                             (t (logior (ash s 31) +ee-max+))))
+    (vu0-set-fdiv (cond ((not (ef-zero-p b)) (* (ef-sign b) +ef-i+))
+                        ((ef-zero-p a) (logior +ef-d+ +ef-i+))
+                        (t +ef-d+)))))
 
 ;; WAITQ: wait for Q; in macro mode Q is ready at once
 (defmips vwaitq (:asm "vwaitq") (:doc "VU0 Wait Q Operation End")
@@ -326,7 +338,7 @@
 
 ;; MFIR: "ft <- sign_extend(is)" in the dest lanes, as integers
 (defmips vmfir (:asm "vmfir" dest ft is) (:doc "VU0 Move from Integer Register")
-  (vu-lanes ft (wrap 32 (sext 16 (vi is)))))
+  (vu-splat ft (sext 16 (vi is))))
 ;; MTIR: "it <- fs.fsf15..0"
 (defmips vmtir (:asm "vmtir" it fs bc) (:doc "VU0 Move to Integer Register")
   (set-vi it (vf fs bc)))
@@ -392,11 +404,12 @@
 (defmips vrxor (:asm "vrxor" fs bc) (:doc "VU0 Random-Unit XOR R Register")
   (setf (vc2 +vu-r+) (logior #x3F800000 (bit-field (logxor (vc2 +vu-r+) (vf fs bc)) 0 23))))
 (defmips vrget (:asm "vrget" dest ft) (:doc "VU0 Random-Unit Get R Register")
-  (vu-lanes ft (vc2 +vu-r+)))
+  (vu-splat ft (vc2 +vu-r+)))
 (defmips vrnext (:asm "vrnext" dest ft) (:doc "VU0 Random-Unit Next M-Series")
-  (let ((r (vc2 +vu-r+)))
-    (setf (vc2 +vu-r+) (logior #x3F800000 (bit-field (logior (ash r 1) (logxor (bit-at r 4) (bit-at r 22))) 0 23)))
-    (vu-lanes ft (vc2 +vu-r+))))
+  (let* ((r (vc2 +vu-r+))
+         (nr (logior #x3F800000 (bit-field (logior (ash r 1) (logxor (bit-at r 4) (bit-at r 22))) 0 23))))
+    (setf (vc2 +vu-r+) nr)
+    (vu-splat ft nr)))
 
 ;;; ---- micro subroutines ([VUUM] VCALLMS VCALLMSR): recorded, not run (header) --------
 

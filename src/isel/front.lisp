@@ -1854,9 +1854,9 @@
         (return-from prove-trap-writes host-trap))
       (let* ((*prove-host-ieee-nan* (or *prove-host-ieee-nan* (fp-host-ieee-nan-p host)))
              (trap-val (if (= trap-w 128) host-trap (funcall operand :i64 host-trap)))
-             (quiet `(and ,assume (= ,(if guest-trap guest-trap `(wrap ,trap-w ,trap-val)) 0)))
+             (quiet `(and ,assume (= ,(if guest-trap (if isa (join-view-unfold guest-trap isa) guest-trap) `(wrap ,trap-w ,(if isa (join-view-unfold trap-val isa) trap-val))) 0)))
              (r (if guest-trap
-                    (apply #'prove-same `(b2i (/= ,guest-trap 0)) `(b2i (/= (wrap ,trap-w ,trap-val) 0))
+                    (apply #'prove-same `(b2i (/= ,(if isa (join-view-unfold guest-trap isa) guest-trap) 0)) `(b2i (/= (wrap ,trap-w ,(if isa (join-view-unfold trap-val isa) trap-val)) 0))
                            :assume assume keys)
                     (list :proved 0))))
         (when (eq (car r) :proved) (setq r (static-sides-proved r (prove-no-host-traps others host quiet keys))))
