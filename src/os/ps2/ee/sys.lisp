@@ -264,6 +264,7 @@
   0)
 
 (defps2-sc ("SetGsCrt")
+  (ps2-gs-sync-all)
   (gs-priv-write *gsm* #x20 (logior (if (= interlace 0) 0 1) (if (= field 0) 0 2)) 64)
   (video-mode-set (logand mode #xFF))
   0)
@@ -491,6 +492,7 @@
 
 (defps2-sc ("GsPutIMR")
   (let ((old (gsm-imr *gsm*)))
+    (ps2-gs-sync-all)
     (gs-priv-write *gsm* #x1010 imr 32)
     (wrap 32 old)))
 

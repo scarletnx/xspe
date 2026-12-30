@@ -95,7 +95,7 @@
     (when (<= (aref *icnt-event* i) *iop-cycles*)
       (icnt-sync i)
       (icnt-schedule i)))
-  (when (<= *spu2-event* *iop-cycles*) (iop-spu2-sync))
+  (when (<= *spu2-event* *iop-cycles*) (iop-spu2-tick))
   (when (<= *usb-event* *iop-cycles*) (iop-usb-sync))
   nil)
 

@@ -3,14 +3,18 @@
 # vector units' glue, the disc, the picture, the run loop, and between them
 # the kernels as HLE (src/os/ps2), in their load order. The entry (main.lisp)
 # is XSPE_MACHINE_MAIN.
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../os/ps2/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_UNIT}
+    ${XSPE_CORE_UNIT_WINDOWS}
     ${XSPE_CORE_WAITTURN}
     ${XSPE_CORE_GUESTPROF}
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_BUSMAP}
+    ${CMAKE_CURRENT_LIST_DIR}/ps2unit.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dmac.lisp
@@ -40,4 +44,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../os/ps2/iop/iopk2.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/waits.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/run.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ps2runs.lisp)

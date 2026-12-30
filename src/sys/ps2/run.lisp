@@ -73,6 +73,7 @@
   (icnt-vblank)
   ;; the picture is of the field scanned out before this blank: its DISPFB and CSR.FIELD, before the
   ;; field changes (an interlaced frame-mode field is placed by CSR.FIELD, src/isa/gs/priv.lisp)
+  (ps2-gs-sync-all)
   (with-time-bucket-void (:present)
     (when (= (ps2-picture) 1)
       (ps2-show)))
@@ -107,6 +108,7 @@
   "between two slices of the EE: the IOP first catches up to the EE's clock, then the events due now (a VBLANK's
    edges) are raised and the EE's interrupts taken. When the EE idled to the next event, the IOP so runs the time
    before it without the event's line already raised"
+  (ps2-gs-flush)
   (iop-catch-up)
   (run-events)
   (if-guest-profile

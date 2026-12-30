@@ -85,11 +85,20 @@
         sys.ps2::*idle-skip* (if (= *opt-no-idle-skip* 1) 0 1))
   (ps2-vu1-rec-options)
   (ps2-iop-rec-options)
+  (build-case (:threads-host
+               (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
+               (sched:sched-host-set (if (machine-deterministic-p) 0 1))))
   nil)
 
 (defun clock-usec () (floor sys.ps2::*ee-cycles* 294))
 
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
+
+(defun machine-deterministic-p ()
+  "T when PS2 runs completely on the main thread (--deterministic, no host threads, or 1-thread host)"
+  (or (= *opt-deterministic* 1)
+      (not (build-has :threads-host))
+      (= (sched:sched-conc-units-default-p) 0)))
 
 (defun machine-size () (+ 640 (* 65536 448)))
 ;; the GS on the device (src/sys/ps2/gsqueue.lisp) only writes the upload buffer: it may be device memory (ReBAR)
@@ -99,6 +108,8 @@
 (defun machine-loaded ()
   "a state was loaded: the options again, the video mode told again; the GS's memory on the device goes back to the
    machine's; VU1's micro memory is another now, and its recompiler is told (src/rec/vu.lisp, VU-REC-STATUS-ASK)"
+  (units-rest)
+  (sys.ps2::ps2-units-reset)
   (setq isa.vu::*vu-micro-written* 1)
   (apply-options)
   (rec-reset-if-any)
@@ -113,11 +124,14 @@
   (sys.ps2::gs-loaded)
   (dotimes (slot 2)
     (when (= (sys.ps2::mc-loaded slot) 1) (sys.ps2::mcfs-changed slot)))
+  (sys.ps2::ps2-units-start)
   nil)
 
 (defun machine-before-save ()
   "a state is about to be saved: the GS's pages newer on the device come back into the machine's memory, and
    the CLUT the device loaded into the machine's; what the cards hold is noted"
+  (units-rest)
+  (setq sys.ps2::*ps2-gs-event-pending* 0 sys.ps2::*gs-sh-dirty* 0)
   (sys.ps2::mc-note)
   (when (= sys.ps2::*gs-mode* 1)
     (sys.ps2::gs-want-all)
@@ -127,6 +141,8 @@
   nil)
 
 (defun machine-before-load ()
+  (units-rest)
+  (setq sys.ps2::*ps2-gs-event-pending* 0 sys.ps2::*gs-sh-dirty* 0)
   (setq *state-version* 0)
   nil)
 
@@ -163,6 +179,7 @@
     (setq sys.ps2::*gs-mode* (if (= *opt-gs* 2) 2 1))
     (let ((r (sys.ps2::gs-open)))
       (cond ((= r 0)
+             (sys.ps2::ps2-gs-thread-start)
              (if (= *opt-gs* 2)
                  (say 1 "run: gs drawn on the GPU and on the CPU, compared at every picture (float semantics, HLE)")
                  (say 1 "run: gs drawn on the GPU with float semantics (HLE): pictures repeat on this device and driver only")))
@@ -180,6 +197,7 @@
 
 (defun machine-boot ()
   (apply-options)
+  (sys.ps2::ps2-units-reset)
   (stage-reset)
   (isa.gs:gs-reset *gsm*)
   (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4096))
@@ -192,7 +210,9 @@
       (sys.ps2::mc-reset)
       (when (= *opt-cards* 1)
         (when (= r 0) (setq r (sys.ps2::mc-open 0)))
-        (when (= r 0) (setq r (sys.ps2::mc-open 1)))))
+        (when (= r 0) (setq r (sys.ps2::mc-open 1))))
+      (when (= r 0)
+        (sys.ps2::ps2-units-start)))
     r))
 
 (defun machine-run (until)
@@ -224,6 +244,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (units-rest)
   (save-files-last (sys.ps2::mc-flush-late))
   (let ((g sys.ps2::*gsm*))
     ;; --frame-hashes: the pictures whose hashes the device makes after their frames, said before the summary

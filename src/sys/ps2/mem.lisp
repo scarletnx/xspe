@@ -153,6 +153,7 @@
   (declare (type (unsigned-byte 32) off bytes))
   (ee-gs-wait-quiet off)
   (with-time-bucket (:dev-exit)
+    (ps2-gs-sync-all)
     (let ((v (gs-priv-read *gsm* off)))
       (declare (type (unsigned-byte 64) v))
       (if (>= bytes 8) v (ash v (- (* 8 (logand off 7))))))))
@@ -173,6 +174,7 @@
     (gs       (:decode #x5FFFE000 #x12000000)
               :mirror #x2000 :read ee-gs-read
               :write (with-time-bucket-void (:dev-exit)
+                       (ps2-gs-sync-all)
                        (gs-priv-write *gsm* off (ldb (byte 64 0) v) (* 8 (max 4 (min 8 bytes))))))
     (iop-ram  (:decode #x5FE00000 #x1C000000)
               :mirror #x200000 :ram +iop-flat+)))

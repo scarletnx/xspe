@@ -7,7 +7,7 @@
 # memory map, src/isa/mips/bus.lisp, which XSPE_MIPS then holds).
 if(XSPE_MACHINE STREQUAL "ps2")
 set(ps2_t ${CMAKE_CURRENT_LIST_DIR})
-set(ps2_files ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI}
+set(ps2_files ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI}
     ${XSPE_PS2})
 # lowered: the evaluator is too slow for programs of thousands of instructions
 xspe_lower_test(ps2_kern ${ps2_files} ${ps2_t}/kern.lisp)
@@ -44,7 +44,7 @@ xspe_lower_test(ps2_intc ${ps2_files} ${ps2_t}/intc.lisp)
 # a loop that only waits: its turns counted at once up to the slice's end, against each one run (src/sys/ps2/waits.lisp)
 xspe_lower_test(ps2_waits ${ps2_files} ${ps2_t}/waits.lisp)
 # guest CPU profiler (XSPE_GUEST_PROFILE=ON) on EE and IOP: all classes, wait-turn skips, totals and recompiled notice
-set(ps2_gp_files ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/gpbuild.lisp ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU}
+set(ps2_gp_files ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/core/gpbuild.lisp ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU}
     ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI} ${XSPE_PS2})
 xspe_lower_test(ps2_guestprof ${ps2_gp_files} ${ps2_t}/guestprof.lisp)
 xspe_lower_test(ps2_deci2 ${ps2_files} ${ps2_t}/deci2.lisp)
@@ -64,7 +64,7 @@ xspe_eval_test(ps2_sound_out ${ps2_files} ${PROJECT_SOURCE_DIR}/tests/lib/soundc
 # a host to local transfer the device declines marks its pages newer here (show.lisp's GS-TRANSFER-BEGUN,
 # gsdecline.lisp), evaluated with no device: in a build whose binary loads show.lisp (a Vulkan presenter)
 if(xspe_ps2_show MATCHES "/show\\.lisp$")
-    xspe_eval_test(ps2_gsdecline ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE_SPIRV} ${XSPE_VK}
+    xspe_eval_test(ps2_gsdecline ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE_SPIRV} ${XSPE_VK}
         ${XSPE_PRESENT} ${xspe_gs_card} ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI} ${XSPE_PS2}
         ${PROJECT_SOURCE_DIR}/src/sys/ps2/video.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps2/show.lisp ${ps2_t}/gsdecline.lisp)
 endif()
@@ -135,6 +135,21 @@ xspe_eval_test(ps2_ilink ${ps2_files} ${ps2_t}/ilink.lisp)
 xspe_eval_test(ps2_iopk2 ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopk2.lisp)
 # PS2 disc loader over DVD CHD v5 (zlib) and CD CHD v5 (cdzl Mode 2 Form 1)
 xspe_eval_test(ps2_chd ${ps2_files} ${ps2_t}/chd.lisp)
+# core:concplan verification of PS2's declared :STREAM units (ps2-gs & ps2-spu2) across host profiles
+set(ps2_concplan_in ${ps2_files})
+foreach(f ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+          ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+          ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+          ${PROJECT_SOURCE_DIR}/src/hostisa/platform/dos.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2.lisp
+          ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp)
+    if(NOT "${f}" IN_LIST ps2_concplan_in)
+        list(APPEND ps2_concplan_in ${f})
+    endif()
+endforeach()
+xspe_eval_test(ps2_concplan ${ps2_concplan_in} ${ps2_t}/concplan.lisp)
+# PS2 :STREAM units (PS2-GS & PS2-SPU2) via CORE:CONCPLAN: bit-exact parity across inline, 2-thread, 4-core, and --deterministic
+xspe_eval_test(ps2_units ${ps2_files} ${ps2_t}/units.lisp)
+xspe_lower_run(lower_ps2_units ps2_units WORD_WAIT ${ps2_files} ${ps2_t}/units.lisp)
 # a save state with a picture the GS's memory on the device holds alone (tests/run/gpustate.cmake)
 if(TARGET ${XSPE_PREFIX} AND XSPE_GPU_HAS_VK)
     find_program(XSPE_LLVM_MC llvm-mc)
