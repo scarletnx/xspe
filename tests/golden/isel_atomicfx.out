@@ -1,0 +1,12 @@
+writers symexec may drop: NIL
+(let ((old (cas-mem 32 a o n))) (setf (reg 1) 5))
+  effects kept: (cas-mem)
+(let ((ok (cas-mem128 a lo hi newlo newhi))) (setf (reg 1) 5))
+  effects kept: (cas-mem128)
+(let ((old (rmw-mem 32 a add v))) (setf (reg 1) 5))
+  effects kept: (rmw-mem)
+(let ((ok (and (= on 1) (= (cas-mem 32 a o n) 1)))) (when (/= rs 31) (setf (reg 1) ok)))
+  effects kept: (cas-mem)
+(rmw-mem 32 a add v)
+  effects kept: (rmw-mem)
+[exit 0]

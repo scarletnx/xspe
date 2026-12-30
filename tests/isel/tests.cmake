@@ -52,6 +52,8 @@ xspe_eval_test(isel_lanefold ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_I
 xspe_eval_test(isel_lanegather ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/lanegather.lisp)
 # a 32-bit lane map through binary64: its even and odd lanes in 64-bit lanes (a mask and a shift), not byte gathers
 xspe_eval_test(isel_widen ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/widen.lisp)
+# a memory write whose result nobody reads stays a write: compare-and-swaps and atomics (A64's STXR with WZR)
+xspe_eval_test(isel_atomicfx ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/atomicfx.lisp)
 # the field spellings in the scalar cover (VOCABULARY-ALTERNATIVES' :i64 kind): a single's double in one register
 xspe_eval_test(isel_scalarfields ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/scalarfields.lisp)
 # a sign-bit count as a leading-zero count and a byte function as two nibble lookups (bytefn.lisp): the splits,

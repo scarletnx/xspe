@@ -19,9 +19,10 @@
     '("MEM-WRITE" "WMEM-WRITE" "SMEM-WRITE" "SHADE-SURF-STORE" "SHADE-SURF-ATOM"
       "SHADE-MESH-SET-COUNTS" "SHADE-MESH-EMIT-PRIM" "SHADE-MESH-OUT-STORE" "SHADE-MESH-PRIM-STORE" "SHADE-TASK-EMIT-MESH"
       "SHADE-ATOMIC-GLOBAL-VOID" "SHADE-ATOMIC-GLOBAL-CAS-VOID" "SHADE-ATOMIC-SHARED-VOID" "SHADE-ATOMIC-SHARED-CAS-VOID"
-      "SET-MEM" "RAISE" "BRANCH-TO" "BRANCH-NOW" "NULLIFY" "SET-REG-LOAD"
+      "SET-MEM" "CAS-MEM" "CAS-MEM128" "MEM-CAS" "WMEM-CAS" "WMEM-CAS128" "RMW-MEM" "RAISE" "BRANCH-TO" "BRANCH-NOW" "NULLIFY" "SET-REG-LOAD"
       "END-BLOCK" "PUSH-TOKEN" "POP-TOKEN" "UNSOURCED" "NO-CORE-BODY")
-    "core vocabulary forms that have an effect (guest memory writes, an
+    "core vocabulary forms that have an effect (guest memory writes, plain,
+     compare-and-swap or atomic, whose result may go unread: a write to the zero register; an
      exception, a write of the next pc, the end of a block, a control
      stack's push and pop, what no source says: docs/norm.md)")
 

@@ -63,6 +63,13 @@
       ,@free
       ,(add1 20) ,@(if-cmp 20 :lt 28 'next) (str-32-uimm :rt 22 :rn 30 :imm12 0)))
 
+  (defun status-dropped (word)
+    "each turn an STXR whose status goes to WZR stores W20 to a word of this thread's own, and a second one, with
+     the monitor cleared, must not; W22 counts the turns where either went otherwise"
+    `(,(set0 20) ,(set0 22) ,(at 25 word) next ,(add1 20) (ldxr-32 :rt 3 :rn 25) (stxr-32 :rs 31 :rt 20 :rn 25)
+      (stxr-32 :rs 4 :rt 31 :rn 25) (cbz-32 :rt 4 :to wrong) ,(ld 5 word) ,@(if-cmp 5 :eq 20 'fine)
+      wrong ,(add1 22) fine ,@(if-cmp 20 :lt 28 'next) (str-32-uimm :rt 22 :rn 30 :imm12 0)))
+
   ;; (what it is, how it is judged, the two threads)
   (defparameter *programs*
     (flet ((both (barrier)
@@ -89,7 +96,9 @@
         ("value, stlr of the flag; ldar of it, value: a new flag and an old value" :reader
          ,(writer '(stlr-32 :rt 20 :rn 26)) ,(reader '(ldar-32 :rt 21 :rn 26) (ld 23 #x100)))
         ("a lock with ldaxr and stlr: the two words different, or a turn lost" :lock
-         ,@(let ((l (a-lock 'ldaxr-32 nil '((stlr-32 :rt 31 :rn 27))))) (list l l))))))
+         ,@(let ((l (a-lock 'ldaxr-32 nil '((stlr-32 :rt 31 :rn 27))))) (list l l)))
+        ("stxr with its status to wzr: a store lost, or the monitor left set" :own
+         ,(status-dropped #x100) ,(status-dropped #x180)))))
 
   (defun words (program)
     "PROGRAM's words: a symbol is a label, :to a branch's; BRK ends it"
@@ -122,10 +131,10 @@
        (host-write-string (case p ,@(loop for (what) in *programs* for p from 0 collect `(,p ,what)) (t "")))
        nil)
      (defun judged (p)
-       "how P is judged: 0 by what both found each turn, 1 by the reader's count, 2 as a lock"
+       "how P is judged: 0 by what both found each turn, 1 by the reader's count, 2 as a lock, 3 by both counts"
        (declare (type u32 p))
        (case p ,@(loop for (nil how) in *programs* for p from 0
-                       collect `(,p ,(ecase how (:both 0) (:reader 1) (:lock 2)))) (t 0)))))
+                       collect `(,p ,(ecase how (:both 0) (:reader 1) (:lock 2) (:own 3)))) (t 0)))))
 (define-order-programs)
 
 (declaim (type u8 *order-blocks*) (type isa.a64::a64 *o0* *o1*))
@@ -167,6 +176,7 @@
          (dotimes (k turns n)
            (when (and (<= (found 0 k) k) (<= (found 1 k) k)) (setq n (+ n 1))))))
     (1 (found 1 0))
+    (3 (wrap 32 (+ (found 0 0) (found 1 0))))
     (t (wrap 32 (+ (found 0 0) (found 1 0) (- (* 2 turns) (host-wmem-read32 (+ +shared+ #x100))))))))
 
 (defun run-program (p turns)
