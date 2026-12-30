@@ -6,9 +6,11 @@
 
 (in-package :padlivetest)
 
-(declaim (type u64 *frames* *last*))
+(declaim (type u64 *frames* *last* *front* *rear*))
 (defparameter *frames* 0)
 (defparameter *last* 0)
+(defparameter *front* 0)
+(defparameter *rear* 0)
 
 (define-machine-options "IMAGE: anything (the test machine boots nothing)")
 
@@ -22,6 +24,11 @@
     (unless (= now *last*)
       (say 0 "pad: frame " (udec *frames*) " buttons " (hex (ash now -32) 4) " sticks " (hex (logand now #xFFFFFFFF) 8))
       (setq *last* now)))
+  (let ((front (host-pointer 0)) (rear (host-pointer 1)))
+    (declare (type u64 front rear))
+    (unless (and (= front *front*) (= rear *rear*))
+      (say 0 "touch: frame " (udec *frames*) " front " (hex front 9) " rear " (hex rear 9))
+      (setq *front* front *rear* rear)))
   (setq *frames* (+ *frames* 1))
   +run-go+)
 

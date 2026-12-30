@@ -26,9 +26,10 @@ xspe_cc_build(${OUT}/padlive
     SOURCES ${OUT}/padlive.c ${RT}/unix/unix.c ${RT}/unix/media.c ${RT}/unix/oss.c ${RT}/vulkan/vulkan.c
         ${RT}/vulkan/present.c
     LINK ${VKLIB} -lm -pthread)
-file(WRITE ${OUT}/script.pad "5 press cross\n15 release cross\n25 stick L 1 0\n30 neutral\n")
-# the hand: a press of its own, one of the button the script let go, a stick over the script's
-file(WRITE ${OUT}/live.pad "10 press circle\n12 release circle\n20 press cross\n22 release cross\n26 stick L -1 0\n28 stick L 0 0\n")
+file(WRITE ${OUT}/script.pad "5 press cross\n15 release cross\n25 stick L 1 0\n30 neutral\n32 touch front .5 .25\n36 untouch front\n")
+# the hand: a press of its own, one of the button the script let go, a stick over the script's, a touch over the script's and
+# one alone
+file(WRITE ${OUT}/live.pad "10 press circle\n12 release circle\n20 press cross\n22 release cross\n26 stick L -1 0\n28 stick L 0 0\n31 touch rear 1 0\n33 touch front 0 1\n34 untouch front\n35 untouch rear\n37 touch front .2 .8\n38 untouch front\n")
 file(REMOVE ${OUT}/route.pad)
 execute_process(COMMAND ${OUT}/padlive --no-gpu --deterministic --frames 40 --pad-script ${OUT}/script.pad
         --pad-live ${OUT}/live.pad --pad-route ${OUT}/route.pad image
@@ -37,14 +38,15 @@ message("merged run: exit ${rc}\n${out}${err}")
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "the merged run ended with status ${rc}")
 endif()
-foreach(line "pad: live press circle at frame 10" "pad: live press cross at frame 20")
+foreach(line "pad: live press circle at frame 10" "pad: live press cross at frame 20"
+        "pad: live touch rear at frame 31" "pad: live touch front at frame 33" "pad: live touch front at frame 37")
     string(FIND "${err}" "${line}" at)
     if(at EQUAL -1)
         message(FATAL_ERROR "no \"${line}\" on the error stream")
     endif()
 endforeach()
-if(NOT out MATCHES "run: touched by hand: 2 presses")
-    message(FATAL_ERROR "no \"run: touched by hand: 2 presses\" in the output")
+if(NOT out MATCHES "run: touched by hand: 5 presses")
+    message(FATAL_ERROR "no \"run: touched by hand: 5 presses\" in the output")
 endif()
 # what the guest got: the script's cross, the hand's circle beside it, the hand's cross after the script's, the
 # hand's stick over the script's, then the script's again
@@ -64,6 +66,20 @@ pad: frame 30 buttons 0000 sticks 80808080")
 if(NOT got STREQUAL want)
     message(FATAL_ERROR "the guest got\n${got}\nnot\n${want}")
 endif()
+# the panels: the script's touch, the hand's over it, the script's again
+string(REGEX MATCHALL "touch: frame [^\n]*" touched "${out}")
+string(REPLACE ";" "\n" touched "${touched}")
+set(want_touched "touch: frame 31 front 000000000 rear 1FFFF0000
+touch: frame 32 front 180004000 rear 1FFFF0000
+touch: frame 33 front 10000FFFF rear 1FFFF0000
+touch: frame 34 front 180004000 rear 1FFFF0000
+touch: frame 35 front 180004000 rear 000000000
+touch: frame 36 front 000000000 rear 000000000
+touch: frame 37 front 13333CCCC rear 000000000
+touch: frame 38 front 000000000 rear 000000000")
+if(NOT touched STREQUAL want_touched)
+    message(FATAL_ERROR "the panels were\n${touched}\nnot\n${want_touched}")
+endif()
 file(READ ${OUT}/route.pad route)
 set(want_route "5 press cross
 10 press circle
@@ -75,6 +91,14 @@ set(want_route "5 press cross
 26 stick L -1.0000 0.0039
 28 stick L 1.0000 0.0039
 30 stick L 0.0039 0.0039
+31 touch rear 1.000000 0.000000
+32 touch front 0.500008 0.250004
+33 touch front 0.000000 1.000000
+34 touch front 0.500008 0.250004
+35 untouch rear
+36 untouch front
+37 touch front 0.200000 0.800000
+38 untouch front
 ")
 if(NOT route STREQUAL want_route)
     message(FATAL_ERROR "the route written is\n${route}\nnot\n${want_route}")
@@ -85,8 +109,10 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E env
     OUTPUT_VARIABLE out2 ERROR_VARIABLE err2 RESULT_VARIABLE rc)
 string(REGEX MATCHALL "pad: frame [^\n]*" got2 "${out2}")
 string(REPLACE ";" "\n" got2 "${got2}")
-if(NOT rc EQUAL 0 OR NOT got2 STREQUAL got OR NOT out2 MATCHES "run: touched by hand: 0 presses")
-    message(FATAL_ERROR "the route replayed (exit ${rc}) gave the guest\n${got2}\nnot what the merged run got\n${got}\n${out2}${err2}")
+string(REGEX MATCHALL "touch: frame [^\n]*" touched2 "${out2}")
+string(REPLACE ";" "\n" touched2 "${touched2}")
+if(NOT rc EQUAL 0 OR NOT got2 STREQUAL got OR NOT touched2 STREQUAL touched OR NOT out2 MATCHES "run: touched by hand: 0 presses")
+    message(FATAL_ERROR "the route replayed (exit ${rc}) gave the guest\n${got2}\n${touched2}\nnot what the merged run got\n${got}\n${touched}\n${out2}${err2}")
 endif()
 # a close by the hand during a run (not the control mode): the run ends there and says so
 file(WRITE ${OUT}/close.pad "7 close\n")

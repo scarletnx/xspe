@@ -576,7 +576,8 @@ that machine: the joystick path is checked there only as unplugged (slot 1 off).
 
 `--pad-script`, the control mode's pad commands and `--pad-live` (docs/run.md,
 "Scripted input") write slot 0 of the same state, in hid.c, whichever
-back end is built. A live press holds its button whatever the script says;
+back end is built. A live press holds its button whatever the script says; a
+live touch of a panel wins over the script's (test: `run_padlive`);
 a stick off its centre wins: the device's, then the hand's, then the
 script's. A script's stick byte b is the axis `b*256 - 32768`, so a guest
 reading 8 bits gets b back. Key commands set `script_keys` and queue key

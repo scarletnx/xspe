@@ -113,6 +113,12 @@ static int dev_pointer(uint32_t panel, uint32_t *x, uint32_t *y)
 	return CTIL_N(hidb_pointer)(panel, x, y);
 }
 
+/* host_pointer's value for a touch that the back end answered with R (1 a finger, 0 a mouse) */
+static uint64_t pointer_word(int r, uint32_t x, uint32_t y)
+{
+	return (uint64_t)1 << 32 | (r > 0 ? (uint64_t)1 << 33 : 0) | (uint64_t)x << 16 | y;
+}
+
 /* a stick's byte, centred at 0x80 (host_pad_axes', the script's), as the state's s16: the byte is its high byte
    less 0x80, so that the byte comes back exactly */
 static int16_t hid_s16_of_byte(uint32_t b)
@@ -425,7 +431,8 @@ static void pad_script_apply(uint64_t frame)
    A scripted run (a pad script, the control mode) still reads the keyboard and
    the first gamepad, unless the back end is none, and merges them over the script
    each frame: a live press holds its button whatever the script says, a live
-   stick off its centre wins for that stick. Each live press is said on the
+   stick off its centre wins for that stick, and so does a live touch for its
+   panel. Each live press and touch is said on the
    error stream ("pad: live press NAME at frame N") and counted, and the run
    ends with "run: touched by hand: N presses". With --pad-route the input as
    the guest got it, script and live merged, is written there as a pad script,
@@ -434,6 +441,7 @@ static void pad_script_apply(uint64_t frame)
    (host_hand_close). */
 static uint32_t live_digital, live_axes = 0x80808080u;   /* the hand's input this frame */
 static uint64_t live_touch[2];
+static uint64_t hand_touch[2], route_touch[2];             /* the panels touched by hand this frame; the route's last */
 static uint32_t merged_digital, merged_axes = 0x80808080u; /* what pad 0 gives the guest */
 static uint32_t route_digital, route_axes = 0x80808080u;   /* the last state the route wrote */
 static uint64_t live_presses;
@@ -529,6 +537,16 @@ static void pad_merge(uint64_t frame)
 			fprintf(stderr, "pad: live press %s at frame %" PRIu64 "\n", pad_names[i].name, frame);
 			live_presses++;
 		}
+	for (i = 0; i < 2; i++) {
+		uint64_t before = hand_touch[i];
+		uint32_t x, y;
+		int r = dev_pointer((uint32_t)i, &x, &y);
+		hand_touch[i] = r >= 0 ? pointer_word(r, x, y) : live_touch[i];
+		if (hand_touch[i] && !before) {
+			fprintf(stderr, "pad: live touch %s at frame %" PRIu64 "\n", i ? "rear" : "front", frame);
+			live_presses++;
+		}
+	}
 	merged_digital = pad_digital | hand;
 	merged_axes = pad_axes;
 	if (stick_moved(hand_axes, 0))
@@ -552,6 +570,18 @@ static void pad_merge(uint64_t frame)
 		route_stick(frame, merged_axes, 0);
 	if ((merged_axes ^ route_axes) & 0xFFFF0000u)
 		route_stick(frame, merged_axes, 1);
+	for (i = 0; i < 2; i++) {
+		uint64_t t = hand_touch[i] ? hand_touch[i] : pad_touch[i];
+		t &= ~((uint64_t)1 << 33);      /* a pad script says no finger or mouse */
+		if (t == route_touch[i])
+			continue;
+		if (t)
+			fprintf(pad_route, "%" PRIu64 " touch %s %.6f %.6f\n", frame, i ? "rear" : "front",
+				(double)(t >> 16 & 0xFFFF) / 65535.0, (double)(t & 0xFFFF) / 65535.0);
+		else
+			fprintf(pad_route, "%" PRIu64 " untouch %s\n", frame, i ? "rear" : "front");
+		route_touch[i] = t;
+	}
 	route_digital = now;
 	route_axes = merged_axes;
 	fflush(pad_route);
@@ -576,7 +606,7 @@ void CTIL_N(host_pad_script_step)(uint64_t frame)
 /* a platform with no files to read: no script, no hand; the keys are the back end's alone */
 static int pad_scripted;
 static uint32_t pad_digital, pad_axes = 0x80808080u, live_digital, live_axes = 0x80808080u;
-static uint64_t pad_touch[2];
+static uint64_t pad_touch[2], hand_touch[2];
 
 static int stick_moved(uint32_t axes, int right)
 {
@@ -711,7 +741,7 @@ uint32_t CTIL_N(host_pad_axes)(uint32_t port)
 	return hid_axes_bytes(ax);
 }
 
-/* a touch panel: the script's touches when a script drives the pad, else the back end's pointer
+/* a touch panel: the back end's pointer; when a script drives the pad, the hand's touch of this frame, else the script's
    (panel 0 front, 1 rear, 2..4 simultaneous multi-touch pointers on front touchscreen) */
 uint64_t CTIL_N(host_pointer)(uint32_t panel)
 {
@@ -719,10 +749,10 @@ uint64_t CTIL_N(host_pointer)(uint32_t panel)
 	int r;
 	if (panel > 4)
 		return 0;
-	if (pad_scripted)
-		return panel < 2 ? pad_touch[panel] : 0;
+	if (pad_scripted && panel < 2)
+		return hand_touch[panel] ? hand_touch[panel] : pad_touch[panel];
 	r = dev_pointer(panel, &x, &y);
 	if (r >= 0)
-		return (uint64_t)1 << 32 | (r > 0 ? (uint64_t)1 << 33 : 0) | (uint64_t)x << 16 | y;
+		return pointer_word(r, x, y);
 	return 0;
 }

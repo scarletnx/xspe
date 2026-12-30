@@ -1042,8 +1042,9 @@ Pad 0 can be driven by text, in two ways that share one format. When either
 is used, the keyboard and the first gamepad still reach pad 0 (unless the
 kit's input back end is `none`, or the run has `--input-dev none`), merged over
 the script each frame: a live press holds its button whatever the script
-says, and a live stick off its centre wins for that stick. Each live press
-is said on the error stream (`pad: live press cross at frame 412`) and the
+says, a live stick off its centre wins for that stick, and a live touch wins
+for its panel. Each live press or touch is said on the error stream (`pad:
+live press cross at frame 412`, `pad: live touch front at frame 420`) and the
 run ends with `run: touched by hand: N presses`.
 `--pad-route FILE` (setting `PAD_ROUTE`) writes the input as the guest got
 it, script and live presses merged, as a pad script: a route played by hand
