@@ -782,6 +782,9 @@
     (let* ((i (find-insn isa (first r)))
            (window-load (and (eq access :window) (isel:window-load-info i)))
            (glue (or (mips-branch-info i)
+                     ;; a transfer to a register, or one with a trap condition: the glue's too
+                     (some (lambda (w) (member (isel::mips-place-name (car w)) '("MIPS-NNPC" "MIPS-JMP") :test #'equal))
+                           (isel::mips-writes i))
                      (if (eq access :window)
                          (isel:window-store-info i)
                          (or (isel:mips-load-info i) (isel:mips-store-info i)))))
