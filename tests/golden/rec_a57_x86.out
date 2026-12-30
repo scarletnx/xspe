@@ -1,20 +1,20 @@
-el3-el1-el0 cold: 64 steps, state 4C7B7B4A42D7B1C0 same
-el3-el1-el0 warm: 64 steps, state 4C7B7B4A42D7B1C0 same
-el3-el1-el0 budget3: 64 steps, state 4C7B7B4A42D7B1C0 same
-el1 chained loop: 100 steps, state 164FE53018428A5D same
-el0-svc epoch reuse: 200 steps, state 8B775A28EE900201 same
-exc mid-block dabort: 9 steps, state 85FD29CAB3DD9835 same
-exc mid-block undef: 8 steps, state E37E5D111253B350 same
-exc inst abort: 8 steps, state E7476747553A9B2B same
-exc pc align: 9 steps, state 56E9F269D78D41DB same
-exc sp align: 7 steps, state D5E0A0724E06A111 same
-irq daifclr boundary: 11 steps, state D69CCF3CE0750938 same
-irq mid-block mmio: 13 steps, state 38C61E7E2FFD263A same
-irq virtual + wfi: 7 steps, state DA748190B70CE02E same
-mmu remap + tlbi: 17 steps, state 147D5D3F874D68E1 same
-code inv store: 14 steps, state 540988404123B360 same
-code inv ic-ivau: 14 steps, state 540988404123B360 same
-code inv ic-iallu: 14 steps, state 540988404123B360 same
+el3-el1-el0 cold: 64 steps, state 22EA3FE7C3762A5F same
+el3-el1-el0 warm: 64 steps, state 22EA3FE7C3762A5F same
+el3-el1-el0 budget3: 64 steps, state 22EA3FE7C3762A5F same
+el1 chained loop: 100 steps, state 200F5FD4D38242E2 same
+el0-svc epoch reuse: 200 steps, state A2F756840755452C same
+exc mid-block dabort: 9 steps, state 9993F39F94AD027B same
+exc mid-block undef: 8 steps, state 8056B231105751C6 same
+exc inst abort: 8 steps, state 1CEB8C9C24B22222 same
+exc pc align: 9 steps, state D87B6FD650970341 same
+exc sp align: 7 steps, state D56A61EDF3607D93 same
+irq daifclr boundary: 11 steps, state B0A63B56A3371BCA same
+irq mid-block mmio: 13 steps, state ED8E799E5EDAF454 same
+irq virtual + wfi: 7 steps, state 8194EA6571C4858C same
+mmu remap + tlbi: 17 steps, state 7AF797258CCFE3C9 same
+code inv store: 14 steps, state A3C6EE8473CE9760 same
+code inv ic-ivau: 14 steps, state A3C6EE8473CE9760 same
+code inv ic-iallu: 14 steps, state A3C6EE8473CE9760 same
 store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
 code of another core, turns of 1: 38 counted, then 9 same
 code of another core, turns of 3: 38 counted, then 9 same
@@ -29,9 +29,9 @@ a page seen in a new place before the TLBI: the context ends with the TLBI ok
 a branch that goes both ways, in three address spaces and in the first again: 64, 64, 64, 64 ok
 a space whose place another core gave away: the pages there are the new one's alone ok
 the upper half's links: one context for all processes, one for each once a page is not global ok
-fp-trap cpacr_el1: 11 steps, state 76F7F752ADE7ECF1 same
-fp-trap cptr_el3: 9 steps, state 720F960FEDD87389 same
-simd zero-fallback: 25 steps, state 3BE4A8E4C9E370EF same
+fp-trap cpacr_el1: 11 steps, state F162D103F73C9101 same
+fp-trap cptr_el3: 9 steps, state 400D6533606A60D9 same
+simd zero-fallback: 25 steps, state 55DCA4A77DEEE385 same
 simd plan coverage: native 25, ran-native 25, fallback 0 ok
 data pages: another page after a TLBI, and after a state is loaded, code on a page stored to, EL0 after EL1, an address no page has same
 data pages: of 21 loads and 21 stores of pairs 0 stepped, with another core's monitor armed 21 ok
@@ -52,6 +52,6 @@ ld1-mult4-post is stepped
 rec: a64 ld2-advsimd-mult at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
 ld2-advsimd-mult is stepped
 rec: a64 ld2-advsimd-mult-post-inc at 0000000040000004 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld2-advsimd-mult-post-inc is stepped
-each load and store with a plan, 196 of them in 12 forms, pages found or not: 0 differ, 6 stepped
+each load and store with a plan, 196 of them in 12 forms, pages found or not: 0 differ, 5 stepped
+MRS and MSR of a register, 31 forms at EL1h, EL1t and EL0: 0 differ, 0 stepped at EL1h
 400 blocks of 24 loads, stores and sums mixed: 0 differ, most native
