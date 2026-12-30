@@ -65,6 +65,11 @@
   ;; the VI an integer op wrote, its value before, and the cycles a branch still reads that value
   (vi-bk-reg 0 :type (unsigned-byte 8)) (vi-bk-old 0 :type (unsigned-byte 32)) (vi-bk-left 0 :type (unsigned-byte 8))
   (stalls 0 :type (unsigned-byte 64))   ; the cycles pairs waited, all programs
+  ;; the recompiler's spill area (rec/vec.lisp): what an upper's plans hold past the scratch registers, dead at
+  ;; the instruction's end; the interpreter never reads it. Placed ahead of the decode cache arrays so every
+  ;; spill slot stays within AArch64's [context, #imm12] and PPC64's 16-bit displacement 1-instruction reach
+  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (128)))
   ;; the decode cache (micro.lisp's VU-STEP), one entry for each pair of micro memory (16 KiB at most): the
   ;; words it was decoded from (lower | upper << 32), the decoders' indices (bits 7-0 the upper's + 1, 15-8
   ;; the lower's + 1, bit 16 the entry filled, 31-24 on VU0 its own lower's + 1, DEFLOWER-MEM) and the pair's stalls word (micro.lisp's VU-PAIR-STALLS)
@@ -74,11 +79,7 @@
    :type (simple-array (unsigned-byte 32) (2048)))
   (dc-stalls (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (2048)))
-  (dc-misses 0 :type (unsigned-byte 64))   ; the pairs decoded: entries filled or changed
-  ;; the recompiler's spill area (rec/vec.lisp): what an upper's plans hold past the scratch registers, dead at
-  ;; the instruction's end; the interpreter never reads it
-  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
-   :type (simple-array (unsigned-byte 128) (128))))
+  (dc-misses 0 :type (unsigned-byte 64)))   ; the pairs decoded: entries filled or changed
 
 ;;; registers (docs/norm.md, topic 1): vf r and ACC are 128-bit vectors, lanes x y z w from bit 0 (32 bits each)
 ;;; (vf0 reads 0 0 0 1.0: micro.lisp's VF); vi0 reads 0 and drops writes; MAC

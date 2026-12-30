@@ -75,9 +75,10 @@
 ;; RDRAM, the SP's memories, the cartridge and the saves in guest memory;
 ;; not whether this run's RSP has a thread of its own (a state needs it in
 ;; step: rspunit.lisp). Version 1 has the machine's own memory at 05000000h, where the states before it, which had no
-;; version, have it at 20000000h
+;; version, have it at 20000000h. Version 3: isa.mips:mips moves rec-spill ahead of ictag, changing the byte layout
+;; of *cpu* and *rsp*
 (define-state :packages (:sys.n64) :variables (*state-version*))
-(defconstant n64-state-version 2)
+(defconstant n64-state-version 3)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"

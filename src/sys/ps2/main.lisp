@@ -44,11 +44,15 @@
    ("cpu" "gpu" "check") :default "gpu where the device has shaderInt64"))
 
 ;; the machine's state, for save states: the EE, the GS, the VUs, the kernel
-;; and IOP HLE, the devices; RAM in guest memory
+;; and IOP HLE, the devices; RAM in guest memory.
+;; Version 1: isa.mips:mips moves rec-spill ahead of ictag and isa.vu:vu moves rec-spill ahead of dc-words,
+;; changing the byte layout of *ee*, *iop*, *vu0*, and *vu1*
 (define-state :packages (:sys.ps2)
+              :variables (*state-version*)
               :except (sys.ps2::*iop-blocks*
                        ;; the pictures whose hashes the device layer makes later (show.lisp): the run's, not the machine's
                        sys.ps2::*gs-hash-pics* sys.ps2::*gs-hash-sizes* sys.ps2::*gs-hash-head* sys.ps2::*gs-hash-n*))
+(defconstant ps2-state-version 1)
 
 ;; VU1's recompiler (src/rec/ps2x86.lisp), in a build that has it: on unless --interp or --vu1-interp
 (defmacro ps2-vu1-rec-options ()
@@ -117,7 +121,16 @@
     (sys.ps2::gs-want-all)
     (sys.ps2::gs-pull)
     (isa.gs:gs-clut-back sys.ps2:*gsm*))
+  (setq *state-version* ps2-state-version)
   nil)
+
+(defun machine-before-load ()
+  (setq *state-version* 0)
+  nil)
+
+(defun machine-state-check (r)
+  (declare (type (signed-byte 32) r))
+  (state-version-check r ps2-state-version))
 
 (defun machine-title-id ()
   (and (/= sys.ps2::*boot-path* 0) (= sys.ps2::*boot-irx* 0)

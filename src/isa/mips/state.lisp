@@ -169,6 +169,12 @@
   (re 0 :type (unsigned-byte 8))
   (cached 0 :type (unsigned-byte 8))
   (lastva 0 :type (unsigned-byte 64))
+  ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
+  ;; registers, dead at the instruction's end; the interpreter never reads it. Placed ahead of the
+  ;; primary cache arrays (ictag/icdata/dctag/dcdata) so every spill slot stays within AArch64's
+  ;; [context, #imm12] and PPC64's 16-bit displacement 1-instruction reach
+  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (128)))
   (ictag (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (512)))
   (icdata (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -207,11 +213,7 @@
   (mpl2 0 :type (unsigned-byte 64))
   (p0   0 :type (unsigned-byte 64))
   (p1   0 :type (unsigned-byte 64))
-  (p2   0 :type (unsigned-byte 64))
-  ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
-  ;; registers, dead at the instruction's end; the interpreter never reads it
-  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
-   :type (simple-array (unsigned-byte 128) (128))))
+  (p2   0 :type (unsigned-byte 64)))
 
 ;;; pending exceptions (mips-exc): the ExcCode of Cause [MIPSIV] 5.2, plus 1
 ;;; for "illegal" (reserved instruction: no instruction of the model has

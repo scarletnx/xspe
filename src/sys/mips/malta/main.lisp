@@ -19,7 +19,10 @@
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (0: never)")
   (:number "--model-index" *opt-model* "N" "subscribed mipsbrd revision index (0 = default)" :range (0 15)))
 
-(define-state :packages (:sys.malta :sys.malta.main :dev.bus.pci :dev.video.vga :dev.storage.blk))
+;; Version 1: isa.mips:mips moves rec-spill ahead of ictag, changing the byte layout of *cpu*
+(define-state :packages (:sys.malta :sys.malta.main :dev.bus.pci :dev.video.vga :dev.storage.blk)
+              :variables (*state-version*))
+(define-state-version 1)
 
 (defun machine-image-optional-p () t)
 
