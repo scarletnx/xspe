@@ -499,6 +499,8 @@ cmake -DSRC="$tree" -DOUT="$work/xccgen/targets.h" -DOUT_LISP="$work/xccgen/targ
 cmake -DSRC="$tree" -DXCC_TARGETS_LISP="$work/xccgen/targets.lisp" -DXCC_CPUMODEL_LISP="$work/xccgen/cpumodel.lisp" \
 	-DOUT_LIST="$work/xccgen/srcs.txt" -P "$tree/tools/xcc/srcs.cmake"
 xcc_lisp_srcs=$(cat "$work/xccgen/srcs.txt")
+# beside xcc in the package: what it was made from (the GUI's build makes it again only for a tree that differs)
+cmake -DSRC="$tree" -DOUT="$stage/xcc.srcid" -P "$tree/tools/xcc/srcid.cmake"
 {
 	echo "target $target"
 	echo "cc $cc $xcc_flags $xcc_extra_flags $xcc_ctil_set"
