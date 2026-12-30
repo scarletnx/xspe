@@ -4633,48 +4633,6 @@
                                                      (mapcar #'put (cddddr p))))))))))
               (values (put plan) c)))))))
 
-  (defun vec-even-odd-plan (w params body lane arg-plans &key (require-written t) whole-plan-fn)
-    "Plan of BODY, a W-bit lane of at most W bits over PARAMS, as LANE (its plan at 2*W bits) on the even
-     lanes and on the odd ones: an operand's even lanes are its 2W-bit lanes' low halves (high ones cleared),
-     its odd lanes their high halves shifted down; odd results shifted up and or'ed with even ones.
-     When REQUIRE-WRITTEN is true (default), require BODY's width <= W to be written out in its form.
-     Returns (values plan pack-cost) or (values nil nil)."
-    (let* ((w2 (* 2 w))
-           (mask (1- (ash 1 w)))
-           (whole-fn (or whole-plan-fn #'vec-whole-plan))
-           (u (let* ((outer *uwidth-leaf*)
-                     (*uwidth-leaf* (lambda (x) (if (member x params) w (and outer (funcall outer x))))))
-                (uwidth body))))
-      (when (and u (<= u w)
-                 (or (not require-written)
-                     (labels ((written (e)
-                                (cond ((integerp e) (and (<= 0 e) (integer-length e)))
-                                      ((atom e) nil)
-                                      ((eq (car e) 'wrap) (and (integerp (second e)) (second e)))
-                                      ((eq (car e) 'bit-field) (and (integerp (fourth e)) (fourth e)))
-                                      ((eq (car e) 'bit-at) 1)
-                                      ((eq (car e) 'logand)
-                                       (let ((ws (remove nil (mapcar #'written (cdr e))))) (and ws (reduce #'min ws))))
-                                      ((member (car e) '(logior logxor))
-                                       (let ((ws (mapcar #'written (cdr e)))) (and (every #'identity ws) (reduce #'max ws))))
-                                      ((and (eq (car e) 'ash) (integerp (third e)))
-                                       (let ((ww (written (second e)))) (and ww (max 0 (+ ww (third e))))))
-                                      ((eq (car e) 'if)
-                                       (let ((a (written (third e))) (b (written (fourth e)))) (and a b (max a b))))
-                                      (t nil))))
-                       (let ((wb (written body))) (and wb (<= wb w))))))
-        (let* ((x '(:reg %wide-x)) (y '(:reg %wide-y))
-               (halves
-                 (loop for spell in (list `(vmap ,w2 (lambda (q) (logand q ,mask)) ,x)
-                                          `(vmap ,w2 (lambda (q) (ash q ,(- w))) ,x))
-                       collect (let ((args (mapcar (lambda (ap) (cons (car ap) (funcall whole-fn spell (list (cons x (cdr ap))))))
-                                                   arg-plans))
-                                     (*v128-plan-memo* (make-hash-table :test 'eq)))
-                                 (and (every #'cdr args) (lane-plan-v128 lane (lane-kind w2) w2 args))))))
-          (when (every #'identity halves)
-            (funcall whole-fn `(logior ,x (vmap ,w2 (lambda (q) (wrap ,w2 (ash q ,w))) ,y))
-                     (list (cons x (first halves)) (cons y (second halves)))))))))
-
   (defun cover-lane-body (body width params tiles leaf-cost-fn alternatives-fn
                           &key (leaf-width width) constant-lanes lifted-widths bind-target)
     "Cover lane BODY as :laneWIDTH over PARAMS using TILES, LEAF-COST-FN, and ALTERNATIVES-FN."
@@ -4758,7 +4716,7 @@
                                    ((and widened-fn (= w 32) (notany #'integerp args) (null whole-plans))
                                     (multiple-value-bind (c plan) (funcall widened-fn params body arg-plans)
                                       (if c (values (+ total c) plan) (values nil nil))))
-                                   ((and narrow-widened-fn (= w 8) (notany #'integerp args) (null whole-plans))
+                                   ((and narrow-widened-fn (member w '(8 16)) (notany #'integerp args) (null whole-plans))
                                     (multiple-value-bind (c plan) (funcall narrow-widened-fn w params body arg-plans)
                                       (if c (values (+ total c) plan) (values nil nil))))
                                    (t (values nil nil))))))))))
