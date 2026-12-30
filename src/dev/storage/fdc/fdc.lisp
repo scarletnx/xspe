@@ -144,8 +144,9 @@
   nil)
 
 (defun fdc-raise-irq (f)
+  "an interrupt: what the reset left to sense is gone ([QEMU-PC] fdctrl_raise_irq)"
   (declare (type fdc f))
-  (setf (fdc-int-pending f) 1)
+  (setf (fdc-int-pending f) 1 (fdc-reset-sense f) 0)
   (fdc-update-irq f)
   nil)
 
@@ -510,7 +511,8 @@
               (let ((d (- 4 (fdc-reset-sense f))))
                 (declare (type u32 d))
                 (setf (fdc-reset-sense f) (- (fdc-reset-sense f) 1))
-                (when (= (fdc-reset-sense f) 0) (fdc-clear-irq f))
+                ;; the first sense takes the line down: a program that senses drive 0 alone gets its next interrupt
+                (fdc-clear-irq f)
                 (fdc-set-res f 2 (logior #xC0 d) (aref (fdc-pcn f) d) 0 0 0 0 0)))
              ((/= (fdc-int-pending f) 0)
               (let ((d (logand (fdc-st0 f) 3)))
@@ -575,8 +577,8 @@
   (if (logbitp 4 (fdc-config f))
       (setf (fdc-reset-sense f) 0)
       (progn
-        (setf (fdc-reset-sense f) 4)
-        (fdc-raise-irq f)))
+        (fdc-raise-irq f)
+        (setf (fdc-reset-sense f) 4)))
   nil)
 
 (defun fdc-dor-write (f old v)

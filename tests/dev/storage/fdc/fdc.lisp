@@ -29,12 +29,23 @@
     (fdc-attach f 0 m 80 2 18)
     ;; Release reset with DMA/IRQ gate on (DOR = #x1C: motor 0 + DMA_GATE + nRESET)
     (fdc-write f 2 #x1C)
-    ;; 4x Sense Interrupt Status clears reset-polling IRQ on the 4th sense
+    ;; the first Sense Interrupt Status takes the reset's interrupt down; the other three drives' are still told
+    (check "reset raises the IRQ" (dev-irq f) 1)
     (dotimes (k 4)
-      (check (format nil "reset sense ~D IRQ high before sense" k) (dev-irq f) 1)
       (fdc-cmd f #x08)
-      (fdc-read f 5) (fdc-read f 5))
-    (check "IRQ drops after 4th reset Sense Interrupt Status" (dev-irq f) 0)
+      (check (format nil "reset sense ~D: ST0" k) (fdc-read f 5) (logior #xC0 k))
+      (fdc-read f 5)
+      (check (format nil "IRQ down after reset sense ~D" k) (dev-irq f) 0))
+    ;; a PC/XT's BIOS senses drive 0 alone, then recalibrates and waits for that interrupt
+    (fdc-write f 2 #x18)
+    (fdc-write f 2 #x1C)
+    (fdc-cmd f #x08)
+    (fdc-read f 5) (fdc-read f 5)
+    (fdc-cmd f #x07 0)
+    (check "Recalibrate interrupts though three drives' reset was not sensed" (dev-irq f) 1)
+    (fdc-cmd f #x08)
+    (check "and its sense has Seek End" (fdc-read f 5) #x20)
+    (fdc-read f 5)
     ;; Read sector CHS (0,0,1) filled with #xAA so sec-buf holds stale #xAA bytes
     (fdc-cmd f #x46 0 0 0 1 2 1 #x1B #xFF)
     (let ((ok-aa 0))

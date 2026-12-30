@@ -1,8 +1,14 @@
-ok reset sense 0 IRQ high before sense
-ok reset sense 1 IRQ high before sense
-ok reset sense 2 IRQ high before sense
-ok reset sense 3 IRQ high before sense
-ok IRQ drops after 4th reset Sense Interrupt Status
+ok reset raises the IRQ
+ok reset sense 0: ST0
+ok IRQ down after reset sense 0
+ok reset sense 1: ST0
+ok IRQ down after reset sense 1
+ok reset sense 2: ST0
+ok IRQ down after reset sense 2
+ok reset sense 3: ST0
+ok IRQ down after reset sense 3
+ok Recalibrate interrupts though three drives' reset was not sensed
+ok and its sense has Seek End
 ok initial read of sector 1 gets 512 bytes of 0xAA
 ok IRQ high after read enters result phase
 ok IRQ drops after reading result bytes
