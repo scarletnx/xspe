@@ -79,9 +79,9 @@
 ;;;;   :quiet t         reading the device changes nothing, so a peek may; :peek FORM another answer for the peek
 ;;;;   :flat FORM       a device through which memory is read (a DRAM controller with its rows): where in the guest memory
 ;;;;                    the byte at A lies, for the map's :flat
-;;;;   :append (BUF COUNT)    a write here only appends to a FIFO's gather buffer until that is full: BUF, a byte
-;;;;                    array of the burst's length, and COUNT, a byte array of one, its fill. For a recompiler; the
-;;;;                    map's own functions go by :write
+;;;;   :append (BUF COUNT OPEN)   a write here only appends to a FIFO's gather buffer until that is full: BUF, a
+;;;;                    byte array of the burst's length, COUNT, a byte array of one, its fill, and OPEN, one that is
+;;;;                    not 0 while the buffer takes writes. For a recompiler; the map's own functions go by :write
 ;;;;   :fetch t         a device that instructions are read from; :fetch nil a memory that they are not (the map's :fetch)
 ;;;;   :share S         accesses in a million, to put the busy lines nearest the root of the decode
 ;;;;

@@ -14,21 +14,31 @@
 
 ;; MEM2 is data only for the recompiler. Code there is interpreted (REC-PHYS
 ;; admits only MEM1). Do not extend the code-line bitmap across the MMIO hole.
+;; The write-gather pipe's window (REC-GC-PIPE) is appended to in a block only while the DBATs have it at its own
+;; physical address; neither HID2[WPE] nor WPAR is read here, as the bus reads neither.
 (defmacro gc-data-change (cpu grain)
-  (when (= sys.gc::+gc-wii+ 1)
-    `(let ((mapped 1))
-       (declare (type u8 mapped))
-       (loop for p of-type u32 from sys.gc::+mem2-base+
-             below (+ sys.gc::+mem2-base+ sys.gc::+mem2-size+) by ,grain
-             do (unless (and ,@(loop for v in (getf (rec-code-watch-of :sys.gc "gc-data-change") :views)
-                                     collect `(= (isa.ppc:ppc-translate ,cpu (logior ,v p) 0) p)))
-                  (setq mapped 0)
-                  (return)))
+  (let ((pipe (rec-gc-pipe)))
+    `(let ((mapped 1) (wgp 0))
+       (declare (type u8 mapped wgp) (ignorable mapped))
+       ,@(when (= sys.gc::+gc-wii+ 1)
+           `((loop for p of-type u32 from sys.gc::+mem2-base+
+                   below (+ sys.gc::+mem2-base+ sys.gc::+mem2-size+) by ,grain
+                   do (unless (and ,@(loop for v in (getf (rec-code-watch-of :sys.gc "gc-data-change") :views)
+                                           collect `(= (isa.ppc:ppc-translate ,cpu (logior ,v p) 0) p)))
+                        (setq mapped 0)
+                        (return)))))
+       ,@(when pipe
+           (let ((ea (first pipe)))
+             `((setq wgp (if (= (isa.ppc:ppc-translate ,cpu ,ea 0)
+                                ,(- ea (car (last (getf (rec-code-watch-of :sys.gc "gc-data-change") :views)))))
+                             1 0)))))
        ;; A remap must retire direct accesses, but leaves MEM1 eligible.
-       (unless (= mapped *rec-gc-mem2*)
+       (when (or ,@(when (= sys.gc::+gc-wii+ 1) '((/= mapped *rec-gc-mem2*)))
+                 ,@(when pipe '((/= wgp *rec-gc-wgp*))))
          (rec-reset)
          (rec-link-forget)
-         (setq *rec-gc-mem2* mapped)))))
+         ,@(when (= sys.gc::+gc-wii+ 1) '((setq *rec-gc-mem2* mapped)))
+         ,@(when pipe '((setq *rec-gc-wgp* wgp)))))))
 
 (if-guest-profile
   (progn

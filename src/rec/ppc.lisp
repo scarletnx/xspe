@@ -20,6 +20,17 @@
   (defun rec-ppc-declared-p () (or (rec-gc "GC-STEPS") (rec-wiiu "WIIU-STEPS")))
   (defun rec-hw (name) (and (find-package :sys.ps3.hw) (find-symbol name :sys.ps3.hw))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-gc-pipe ()
+    "the GameCube's bus map's line with :append: (EA SIZE ORDER BUF COUNT OPEN), EA its address in the last, uncached,
+     view of MEM1's DBATs; nil where the map has none"
+    (destructuring-bind (name options lines) (core:find-busmap (rec-gc "GC"))
+      (declare (ignore name))
+      (let ((line (find-if (lambda (l) (getf (cdddr l) :append)) lines)))
+        (when line
+          (list* (+ (car (last (getf (rec-code-watch-of :sys.gc "rec-gc-pipe") :views))) (second line))
+                 (third line) (getf options :order) (getf (cdddr line) :append)))))))
+
 ;; the PS3 LLE's hooks in an interpreted instruction of a block: its block's instructions before it passed, and after
 ;; it whether the block must be left; elsewhere nothing
 (defmacro ppu-step-before (cpu)
@@ -174,6 +185,8 @@
            (mem2 (and gc-p (rec-gc "+MEM2-BASE+")))
            (size2 (and gc-p (rec-gc "+MEM2-SIZE+")))
            (npages (and gc-p (symbol-value (find-symbol "+HOST-PAGES+" :isa.gx))))
+           (pipe (and gc-p (rec-gc-pipe)))
+           (burst (and pipe (symbol-value (rec-gc "+WGP-BURST+"))))
            (gx-pages (and gc-p (find-symbol "FL-HOST-PAGES" :isa.gx)))
            (gx-shift (and gc-p (symbol-value (find-symbol "+HOST-SHIFT+" :isa.gx))))
            (irq-pending (and gc-p (rec-gc "*IRQ-PENDING*")))
@@ -265,6 +278,14 @@
                  (declare (ignore lines))
                  0)))
          ,@(when wii '((declaim (type u8 *rec-gc-mem2*)) (defparameter *rec-gc-mem2* 0)))
+         ,@(when pipe
+             `((declaim (type u8 *rec-gc-wgp*)) (defparameter *rec-gc-wgp* 0)
+               (defhost host-wgp-buf-at ((b (simple-array u8 (,burst)))) u64
+                 (declare (ignore b))
+                 0)
+               (defhost host-wgp-cell-at ((b (simple-array u8 (1)))) u64
+                 (declare (ignore b))
+                 0)))
          (defun rec-gc-input (dst g)
            "Copy a guest register without allocating another temporary or clobbering its alias."
            (declare (type u8 dst g))
@@ -297,7 +318,15 @@
                              :mask #xBFFFFFFF :base (+ #x80000000 ,mem2) :size ,size2 :pa :keep
                              :cross (:load #x1000 :store #x100)
                              :marks ((:table (host-lcode-bytes-at (,gx-pages ,gx))
-                                      :base (- ,mem2 ,mem1) :shift ,gx-shift :pre-marked 8))))))
+                                      :base (- ,mem2 ,mem1) :shift ,gx-shift :pre-marked 8)))))
+                 ,@(when pipe
+                     (destructuring-bind (ea size order buf count open) pipe
+                       `((:row :pipe
+                               :append t :when (= *rec-gc-wgp* 1)
+                               :mask #xFFFFFFFF :base ,ea :size ,size
+                               :buf (host-wgp-buf-at ,buf) :count (host-wgp-cell-at ,count)
+                               :open (host-wgp-cell-at ,open)
+                               :cap ,burst :big ,(if (eq order :be) 1 0))))))
               `(define-rec-mem-guard rec-gc-guard
                  (:pre (rec-ctx-access 4 1 t1 (slot-offset isa.ppc::ppu isa.ppc::msr))
                        (rec-guard-miss (rec-emit-test-u32-nz t1 ,dr-mask)))

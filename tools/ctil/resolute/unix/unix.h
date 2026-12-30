@@ -347,6 +347,9 @@ static inline uint64_t CTIL_N(host_lcode_fast_u32_at)(const uint32_t *a) { retur
 static inline uint64_t CTIL_N(host_lcode_fast_u64_at)(const uint64_t *a) { return (uint64_t)(uintptr_t)a; }
 static inline uint64_t CTIL_N(host_lcode_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
 static inline uint64_t CTIL_N(host_lcode_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
+/* the host addresses of the GameCube's write-gather pipe: its buffer, and a byte beside it (src/rec/ppc.lisp) */
+static inline uint64_t CTIL_N(host_wgp_buf_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
+static inline uint64_t CTIL_N(host_wgp_cell_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
 #define REC_COUNTS 16 /* +rec-counts+ */
 struct CTIL_N(rec_counts) {
 	uint64_t n[REC_COUNTS];

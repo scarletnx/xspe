@@ -32,12 +32,15 @@
 
 (declaim (type (simple-array (unsigned-byte 16) (64)) *cp-regs* *pe-regs*)
          (type (simple-array (unsigned-byte 8) (32)) *wgp-buf*)
-         (type (simple-array (unsigned-byte 8) (1)) *wgp-count*)
+         (type (simple-array (unsigned-byte 8) (1)) *wgp-count* *wgp-open*)
          (type isa.gx:flipper *gx*))
 (defparameter *cp-regs* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *pe-regs* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *wgp-buf* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+(defconstant +wgp-burst+ 32 "the bytes of one burst of the write-gather pipe")
+(defparameter *wgp-buf* (make-array +wgp-burst+ :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *wgp-count* (make-array 1 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *wgp-open* (make-array 1 :element-type '(unsigned-byte 8) :initial-element 0)
+  "1 while WGP-CONFIGURED-P, for a recompiled block: WGP-NOTE-OPEN after each write of the registers it reads")
 (defparameter *gx* (isa.gx:make-flipper))
 
 (defun pe-lines ()
@@ -97,6 +100,10 @@
       (/= *pi-fifo-end* 0)
       (/= (logand *pi-fifo-wptr* (wgp-mask)) 0)))
 
+(defun wgp-note-open ()
+  (setf (aref *wgp-open* 0) (if (wgp-configured-p) 1 0))
+  nil)
+
 (defun wgp-advance (sync-read)
   "advance *PI-FIFO-WPTR* by 32 bytes, wrapping PI_FIFO_END -> PI_FIFO_BASE with the hardware wrap flag;
    in linked mode, SYNC-READ 1 keeps CP_FIFO_RPTR caught up (direct fast path), 0 increments CP_FIFO_RW_DIST"
@@ -111,6 +118,7 @@
     (if (and ring-p (= addr *pi-fifo-end*))
         (setq *pi-fifo-wptr* (logior *pi-fifo-base* wbit))
         (setq *pi-fifo-wptr* (logior next (logand *pi-fifo-wptr* wbit))))
+    (wgp-note-open)
     (when (logbitp 4 (aref *cp-regs* 1))
       (let ((wp (logand *pi-fifo-wptr* mask)))
         (declare (type u32 wp))
@@ -354,10 +362,10 @@
             (declare (type u8 n))
             (setf (aref *wgp-buf* n) (ldb (byte 8 (* 8 (- bytes 1 i))) v)
                   (aref *wgp-count* 0) (+ n 1))
-            (when (= n 31)
+            (when (= n (- +wgp-burst+ 1))
               (setf (aref *wgp-count* 0) 0)
               (if (wgp-direct-p)
-                  (progn (wgp-to-gx 32) (wgp-advance 1))
+                  (progn (wgp-to-gx +wgp-burst+) (wgp-advance 1))
                   (let ((cr (aref *cp-regs* 1)))
                     (declare (type u16 cr))
                     (wgp-flush-line (logand *pi-fifo-wptr* (wgp-mask)))
