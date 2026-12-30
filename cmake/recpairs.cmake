@@ -147,11 +147,16 @@ endfunction()
 # xspe_rec_plan_pairs(OUT MACHINE HOST HOST_PAIRS REC_PAIRS)  of HOST_PAIRS, the build's isel pairs onto its CPU
 # host, those whose plans a recompiler takes, and so those the build searches: REC_PAIRS
 # (XSPE_MACHINE_REC_PAIRS) and that of the machine's own guest (XSPE_REC_MACHINE_REGMAP_<machine><host>: the PS2's
-# VU1), as src/isel/recplans.lisp takes them
+# VU1), as src/isel/recplans.lisp takes them; and the guest of a second recompiler in the build (the first word of
+# XSPE_MACHINE_REC_SECOND)
 function(xspe_rec_plan_pairs out machine host host_pairs rec_pairs)
     set(taken ${rec_pairs})
     if(DEFINED XSPE_REC_MACHINE_REGMAP_${machine}${host})
         string(REGEX REPLACE " .*" "" guest "${XSPE_REC_MACHINE_REGMAP_${machine}${host}}")
+        list(APPEND taken ${guest}${host})
+    endif()
+    if(XSPE_MACHINE_REC_SECOND)
+        list(GET XSPE_MACHINE_REC_SECOND 0 guest)
         list(APPEND taken ${guest}${host})
     endif()
     set(pairs)
