@@ -64,7 +64,10 @@
 ;;;; checked on every access, and only an access with AF 1 fills it. Every
 ;;;; TLBI empties it all (more than an entry: allowed), and so does a write
 ;;;; of SCTLR, TCR, TTBR, MAIR of any EL, HCR_EL2 and SCR_EL3 (sreg.lisp's
-;;;; :flush): a program that changes them without TLBI sees the change.
+;;;; :flush): a program that changes them without TLBI sees the change. Two
+;;;; come often (a system's kernel, tens of times a frame) and take less:
+;;;; ASIDE1 the ASID's entries with nG, and a write of TTBR0_EL1 the lower
+;;;; half's; both take all once the upper half had a page with nG.
 ;;;; The TLB is the only place a translation is kept: a fetch looks in it as
 ;;;; a load does. A TLBI that reaches the Inner Shareable domain (the ...IS
 ;;;; forms, and at Non-secure EL1 the others too under HCR_EL2.FB, sys.lisp)
@@ -241,7 +244,12 @@
 ;; empties a core's TLB here, which has no ASIDs, and is no change of a table: a table's change asks for a TLBI
 (declaim (type u64 *a64-map-gen*))
 (defparameter *a64-map-gen* 1)
-(define-run-variables *a64-map-gen*)
+;; the same for one ASID, by its low 8 bits: a TLBI of one ASID retires what is kept for that one alone. The upper half
+;; of EL1&0 is no ASID's while each of its pages is global; the first that is not says so in *A64-UPPER-NG*
+(declaim (type (simple-array (unsigned-byte 64) (256)) *a64-asid-gen*) (type u32 *a64-upper-ng*))
+(defparameter *a64-asid-gen* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *a64-upper-ng* 0 "1 once a page of the upper half was found with nG")
+(define-run-variables *a64-map-gen* *a64-asid-gen* *a64-upper-ng*)
 
 (defun a64-tlb-flush (cpu)
   "the TLB empty (every TLBI; a write of the translation's registers)"
@@ -249,18 +257,69 @@
   (setq *a64-map-gen* (wrap 64 (+ *a64-map-gen* 1)))
   (a64-tlb-switch cpu))
 
+(defun a64-upper-ng-note (cpu)
+  "a TLB that came with a loaded state: *A64-UPPER-NG* as A64-WALK would have left it"
+  (declare (type a64 cpu))
+  (dotimes (i 64)
+    (let ((va (aref (a64-tlb-va cpu) i)))
+      (when (and (= (bit-at va 0) 1) (= (bit-at va 44) 1) (= (bit-at (aref (a64-tlb-ctx cpu) i) 3) 1))
+        (setq *a64-upper-ng* 1))))
+  nil)
+
+(defun a64-pages-drop (cpu all)
+  "CPU's kept pages go: ALL 1 every one, 0 those of the lower half"
+  (declare (type a64 cpu) (type u32 all))
+  (let* ((slot (a64-core-slot cpu)) (base (ash slot 6)))
+    (declare (type u32 slot base))
+    (setf (a64-mmu-gen cpu) (wrap 64 (+ (a64-mmu-gen cpu) 1)))
+    (when (or (= all 1) (= (bit-at (aref *a64-fetch-tag* slot) 55) 0)) (setf (aref *a64-fetch-tag* slot) 0))
+    (dotimes (i 64)
+      (let ((d (+ base i)))
+        (declare (type u32 d))
+        (when (or (= all 1) (= (bit-at (aref *a64-dr-tag* d) 55) 0)) (setf (aref *a64-dr-tag* d) 0))
+        (when (or (= all 1) (= (bit-at (aref *a64-dw-tag* d) 55) 0)) (setf (aref *a64-dw-tag* d) 0)))))
+  nil)
+
 (defun a64-tlb-switch (cpu)
   "the TLB empty, the tables as they were: another address space"
   (declare (type a64 cpu))
-  (let* ((slot (a64-core-slot cpu))
-         (base (ash slot 6)))
-    (declare (type u32 slot base))
-    (setf (a64-mmu-gen cpu) (wrap 64 (+ (a64-mmu-gen cpu) 1))
-          (aref *a64-fetch-tag* slot) 0)
-    (dotimes (i 64)
-      (setf (aref (a64-tlb-va cpu) i) 0
-            (aref *a64-dr-tag* (+ base i)) 0
-            (aref *a64-dw-tag* (+ base i)) 0)))
+  (dotimes (i 64) (setf (aref (a64-tlb-va cpu) i) 0))
+  (a64-pages-drop cpu 1))
+
+(defun a64-tlb-switch-lower (cpu)
+  "a write of TTBR0_EL1: the lower half is another, the upper half and its global pages stay"
+  (declare (type a64 cpu))
+  (if (/= *a64-upper-ng* 0)
+      (a64-tlb-switch cpu)
+      (progn
+        (dotimes (i 64) (when (= (bit-at (aref (a64-tlb-va cpu) i) 44) 0) (setf (aref (a64-tlb-va cpu) i) 0)))
+        (a64-pages-drop cpu 0)))
+  nil)
+
+(defun a64-asid (cpu)
+  "the ASID of CPU's EL1&0 regime (TCR_EL1.A1's TTBR, 8 or 16 bits by TCR_EL1.AS)"
+  (declare (type a64 cpu))
+  (let* ((tcr (sreg tcr-el1)) (t1 (if (= (bit-at tcr 22) 1) (sreg ttbr1-el1) (sreg ttbr0-el1))))
+    (declare (type u64 tcr t1))
+    (if (= (bit-at tcr 36) 1) (bit-field t1 48 16) (bit-field t1 48 8))))
+
+(defun a64-tlb-flush-asid (cpu asid)
+  "TLBI of ASID's pages that are not global, on one core; what is kept for other ASIDs stays"
+  (declare (type a64 cpu) (type u32 asid))
+  (if (/= *a64-upper-ng* 0)
+      (a64-tlb-flush cpu)
+      (let ((at (logand asid 255)))
+        (setf (aref *a64-asid-gen* at) (wrap 64 (+ (aref *a64-asid-gen* at) 1)))
+        (dotimes (i 64)
+          (let ((c (aref (a64-tlb-ctx cpu) i)))
+            (when (and (= (bit-at c 3) 1) (= (bit-field c 16 8) at)) (setf (aref (a64-tlb-va cpu) i) 0))))
+        (when (= (logand (a64-asid cpu) 255) at) (a64-pages-drop cpu 0))))
+  nil)
+
+(declaim (notinline a64-tlb-flush-asid-others))
+(defun a64-tlb-flush-asid-others (cpu asid)
+  "A64-TLB-FLUSH-OTHERS for a TLBI of one ASID"
+  (declare (type a64 cpu) (type u32 asid) (ignore cpu asid))
   nil)
 
 (declaim (notinline a64-tlb-flush-others))
@@ -381,6 +440,7 @@
                    (return-from walk (logior +xl-fault+ +fsc-addr-size+ level)))
                  (when (and (= (bit-at desc 10) 0) (= (logand acc +acc-maint+) 0))
                    (return-from walk (logior +xl-fault+ +fsc-access+ level)))
+                 (when (and (= ng 1) (= upper 1)) (setq *a64-upper-ng* 1))
                  (when (= (bit-at desc 10) 1)
                    (setf (aref (a64-tlb-va cpu) idx) (logior (ash page 1) 1)
                          (aref (a64-tlb-pa cpu) idx) (logior oa info)

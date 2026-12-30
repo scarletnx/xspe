@@ -73,12 +73,12 @@
   (w64 (+ +l1+ 8) #x40000405)           ; 4000_0000h: TZRAM, a 1 GiB block (Normal, AF)
   (w64 (+ +l1+ 16) #x80000405)          ; 8000_0000h: DRAM, the same
   (w64 (+ +l1+ 24) (logior +l2+ 3))     ; C000_0000h: the level 2 table
-  (w64 +l2+ (logior +page-a+ #x405))
+  (w64 +l2+ (logior +page-a+ #xC05))    ; nG: ASID 0's, so that a TLBI of that ASID takes it
   (w32 +page-a+ #xAAAAAAAA)
   (w32 +page-b+ #xBBBBBBBB)
   (w32 +box+ 0)
   (w32 (+ +box+ 4) 0)
-  (w64 (+ +box+ 8) (logior +page-b+ #x405))
+  (w64 (+ +box+ 8) (logior +page-b+ #xC05))
   (w64 (+ +box+ 16) +l2+)
   (w64 (+ +box+ 24) #xC0000)            ; the TLBI's operand: VA >> 12, ASID 0
   (loop for insn in *prog* for i from 0 do (w32 (+ +tzram+ (* i 4)) insn))

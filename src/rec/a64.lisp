@@ -542,8 +542,10 @@
               translation's registers have these values, on any core, while no table changed (*A64-MAP-GEN*). The kernel's
               half at EL1 is that of every process: TTBR0 is no part of it"
              (declare (type a64 cpu) (type u32 high fp-ok))
-             (let* ((el (a64-el cpu)) (sr (a64-sr cpu)) (gen *a64-map-gen*)
-                    (kernel (and (= el 1) (= high 1)))
+             (let* ((el (a64-el cpu)) (sr (a64-sr cpu))
+                    (kernel (and (= el 1) (= high 1) (= *a64-upper-ng* 0)))
+                    (gen (if (or kernel (>= el 2)) *a64-map-gen*
+                             (wrap 64 (+ *a64-map-gen* (aref *a64-asid-gen* (logand (a64-asid cpu) 255))))))
                     (t0 (case el (2 (aref sr isa.a64::+sr-ttbr0-el2+)) (3 (aref sr isa.a64::+sr-ttbr0-el3+))
                           (t (if kernel 0 (aref sr +sr-ttbr0-el1+)))))
                     (t1 (if (< el 2) (aref sr isa.a64::+sr-ttbr1-el1+) 0))

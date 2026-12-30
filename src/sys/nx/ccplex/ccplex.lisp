@@ -211,6 +211,13 @@
     (unless (= n *soc-cpu*) (a64-tlb-flush (aref *ccplex* n))))
   nil)
 
+(defun a64-tlb-flush-asid-others (cpu asid)
+  "A64-TLB-FLUSH-OTHERS for a TLBI of one ASID"
+  (declare (type a64 cpu) (type u32 asid) (ignore cpu))
+  (dotimes (n +ccplex-cores+)
+    (unless (= n *soc-cpu*) (a64-tlb-flush-asid (aref *ccplex* n) asid)))
+  nil)
+
 (defun a64-bus-fetch-direct-p (pa-page ns)
   "1 for plain wide-space IRAM or non-carveout DRAM pages (outside guest profiling)"
   (declare (type u64 pa-page) (type u1 ns))
@@ -242,7 +249,9 @@
   nil)
 
 (defun soc-ram-changed ()
-  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* on carveout, reset, or state change"
+  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* and *A64-UPPER-NG* on carveout, reset, or
+   state change"
+  (dotimes (n +ccplex-cores+) (a64-upper-ng-note (aref *ccplex* n)))
   (a64-fetch-flush-all)
   (a64-data-flush-all)
   (ccplex-sync-excl-mask))

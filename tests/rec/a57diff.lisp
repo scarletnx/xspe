@@ -710,7 +710,16 @@
     (declare (type u32 one two three again))
     (unless ok (setq *fail-count* (+ *fail-count* 1)))
     (format t "links in three address spaces and in the first again: bursts of ~D, ~D, ~D, ~D ~A~%"
-            one two three again (if ok "ok" "NOT FOLLOWED")))
+            one two three again (if ok "ok" "NOT FOLLOWED"))
+    ;; a TLBI of one ASID ends that one's links alone
+    (isa.a64::a64-tlb-flush-asid *b* 2)
+    (let ((other (isa.a64::a64-rec-burst *b* 64)))
+      (declare (type u32 other))
+      (isa.a64::a64-tlb-flush-asid *b* 1)
+      (let* ((own (isa.a64::a64-rec-burst *b* 64)) (made (burst-length 1)) (good (and (= other 64) (< own 64) (= made 64))))
+        (declare (type u32 own made))
+        (unless good (setq *fail-count* (+ *fail-count* 1)))
+        (format t "after a TLBI of another ASID a burst of ~D, of its own ~D, then ~D ~A~%" other own made (if good "ok" "WRONG")))))
   nil)
 
 ;;; ---- 6. FP trapped by CPACR_EL1 and CPTR_EL3 at block entry -------------------------------

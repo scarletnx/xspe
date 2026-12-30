@@ -79,7 +79,15 @@ core 1: wfe, waits                           0000000000000002
 core 2: sev; core 1 woken                    0000000040000008
 tlbi vmalle1is: no core keeps its entry      0000000000000000
 tlbi vae1is, x0                              0000000000000000
-tlbi aside1is, x0                            0000000000000000
+tlbi aside1is, x0: ASID 5's page             0000000000000000
+  ASID 6's page is kept                      000000000000000F
+  a global page is kept                      000000000000000F
+tlbi aside1, x0: the other three keep theirs 000000000000000E
+tlbi aside1is, x0, an upper half that is not global: no entry is kept 0000000000000000
+msr ttbr0_el1, x0: a page of the lower half goes 000000000000000E
+  one of the upper half is kept              000000000000000F
+  not when that half is not global           000000000000000E
+msr ttbr1_el1, x0: it goes                   000000000000000E
 tlbi vaae1is, x0                             0000000000000000
 tlbi vale1is, x0                             0000000000000000
 tlbi vaale1is, x0                            0000000000000000
