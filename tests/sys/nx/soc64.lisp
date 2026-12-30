@@ -72,6 +72,12 @@
   (setq *wait-proving* 0)
   *wait-broken*)
 
+(defparameter *told* 0)
+(defun soc-watch-added ()
+  "the hook of who keeps pages that it stores to: here a count"
+  (setq *told* (+ *told* 1))
+  nil)
+
 (defun test-traces ()
   "what an access leaves beside the bytes"
   (soc-reset)
@@ -81,9 +87,17 @@
                collect (progn (soc-watch-drop) (soc-watch page)
                               (let ((gen *soc-watch-gen*))
                                 (soc-write64 pa 1)
-                                (list (- *soc-watch-gen* gen) (soc-watched-p page)))))
-         '((1 0) (1 0) (1 0) (0 1)))
+                                (list (- *soc-watch-gen* gen) (aref *soc-watch* (ldb (byte 12 12) page))))))
+         '((1 2) (1 2) (1 2) (0 3)))
   (soc-watch-drop)
+  (check "the first mark of a page is told, the next ones are not, and a store without a mark drops nothing"
+         (progn
+           (setq *told* 0)
+           (dotimes (i 3) (soc-watch #x80009000) (soc-write64 #x80009000 1))
+           (let ((gen *soc-watch-gen*))
+             (soc-write64 #x80009000 1)
+             (list *told* (soc-watched-p #x80009000) (- *soc-watch-gen* gen))))
+         '(1 1 0))
   (check "a proof that a loop only waits: any store ends it, a read of memory does not"
          (loop for pa in '(#x80002000 #x40002000 #x7C012000) collect (list (proof-broken pa t) (proof-broken pa nil)))
          '((1 0) (1 0) (1 0)))
