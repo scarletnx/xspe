@@ -1183,10 +1183,11 @@
 
   #+ctil
   (defun input-entry (what)
-    "The search-cache's file of WHAT under the inputs read so far; NIL without a search-cache."
+    "The search-cache's file of WHAT under the inputs read so far; NIL without a search-cache. The packages' export lists
+     are in the name whole: what is kept is an evaluation's that has not looked its names up yet."
     (let ((d (%setting "search-cache")))
       (and (stringp d) (plusp (length d))
-           (format nil "~A/~A.lisp" d (%input-digest what)))))
+           (format nil "~A/~A.lisp" d (%input-digest (format nil "~A ~A" (%export-digest) what))))))
 
   #+ctil
   (defun input-entry-text (file kept)
@@ -1203,7 +1204,8 @@
     "Evaluate THUNK, caching its printable result in the build's search-cache under
      ctil's %INPUT-DIGEST of WHAT (all files loaded so far plus ctil's build). The entry is (value lines): the file and
      line of each of its conses come back with it, so that an error in a kept expansion names the source's line.
-     A THUNK that reads an input the key lacks (a file, or a setting that nothing read before) is an error."
+     A THUNK that reads an input the key lacks (a file, or a setting that nothing read before) is an error. A name that
+     it looks up or makes is none: what it may find is in the key (INPUT-ENTRY)."
     (let* ((file #+ctil (input-entry what) #-ctil nil)
            (kept (and file (%cache-read file))))
       (flet ((back (text)
@@ -1212,10 +1214,9 @@
                  #-ctil (first entry))))
         (if kept
             (back #+ctil (input-entry-text file kept) #-ctil kept)
-            (let ((val (funcall thunk)))
-              #+ctil (when (and file (string/= file (input-entry what)))
-                       (error "~A: the body read a file, or a setting that nothing read before, that its key lacks (:keyed)"
-                              what))
+            (let* (#+ctil (before (car (%input-last))) (val (funcall thunk)))
+              #+ctil (when (and file (/= before (car (%input-last))))
+                       (error "~A: the body read an input that its key lacks (:keyed): ~A" what (cdr (%input-last))))
               (if file
                   (let ((text (worker-print (list val #+ctil (%form-lines val) #-ctil ""))))
                     (%cache-write file (format nil "~D ~A" (length text) text))

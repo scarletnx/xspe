@@ -118,7 +118,7 @@ ${before}(defmacro-cached late-probe \"late-probe-${what}-${where}:v1\" () ${key
             execute_process(COMMAND ${CTIL} --set search-cache=${OUT}/cache --set late=x --eval ${CORE} ${OUT}/late.lisp
                 OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
             if(where STREQUAL "body")
-                if(rc EQUAL 0 OR NOT e MATCHES "that its key lacks")
+                if(rc EQUAL 0 OR NOT e MATCHES "that its key lacks .:keyed.: [a-z ]* (late|[^ ]*read\\.txt)")
                     string(APPEND failed "\n  a ${what} read first in the body, pass ${pass}, was taken (exit ${rc}): ${o}${e}")
                 endif()
             elseif(NOT rc EQUAL 0)
@@ -126,6 +126,31 @@ ${before}(defmacro-cached late-probe \"late-probe-${what}-${where}:v1\" () ${key
             endif()
         endforeach()
     endforeach()
+endforeach()
+# a name that the body is the first to look up or to make is no such input: the entry is kept. What it can find is in the
+# key, so that an export added to a package's file, and nothing else, makes another entry: asked for by FIND-SYMBOL, by
+# INTERN's second value, and from a package that uses the other
+file(WRITE ${OUT}/names.lisp "(defpackage :names-user (:use :cl :names-q))
+(in-package :core)
+(defmacro-cached names-probe \"names-probe:v1\" ()
+  (format t \"expanded~%\")
+  (list 'defun (intern \"NAMES-PROBE-MADE\") nil
+        (list 'quote (list (if (find-symbol \"PIPELINE-NAME\" :names-q) 1 0)
+                           (if (nth-value 1 (intern \"PIPELINE-NAME-2\" :names-q)) 1 0)
+                           (if (find-symbol \"PIPELINE-NAME-3\" :names-user) 1 0)))))
+(names-probe)
+(format t \"~S~%\" (names-probe-made))
+")
+foreach(pass "|expanded\n(0 0 0)\n" "|(0 0 0)\n" " #:pipeline-name #:pipeline-name-2 #:pipeline-name-3|expanded\n(1 1 1)\n"
+        " #:pipeline-name #:pipeline-name-2 #:pipeline-name-3|(1 1 1)\n")
+    string(REGEX MATCH "^[^|]*" exports "${pass}")
+    string(REGEX REPLACE "^[^|]*[|]" "" want "${pass}")
+    file(WRITE ${OUT}/names-package.lisp "(defpackage :names-q\n  (:use :cl)\n  (:export #:names-y${exports}))\n")
+    execute_process(COMMAND ${CTIL} --set search-cache=${OUT}/cache --eval ${CORE} ${OUT}/names-package.lisp ${OUT}/names.lisp
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0 OR NOT o STREQUAL "${want}")
+        string(APPEND failed "\n  names in the body, exports [${exports}] (exit ${rc}): [${o}${e}] and not [${want}]")
+    endif()
 endforeach()
 # an entry that is empty or cut is an error that names its file, never a form
 foreach(entry "" "16 ((1 2) " "x" "16 ((1 2) \\\"0 0 2$" "16 ((1 2) \\\"0 0 2$\\\")")

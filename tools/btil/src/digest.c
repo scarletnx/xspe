@@ -11,6 +11,11 @@
  *
  *   (%input-digest NAME)   -> the digest as 64 hex digits (an error when ctil cannot read its own
  *                            binary: /proc/self/exe, else the path it was started by)
+ *   (%input-last)          -> (COUNT . LAST): how many files and settings were read so far, and the last one, a
+ *                            string of its kind and its name; a name looked up is none of them
+ *   (%export-digest)       -> the digest of the package files read so far (a file of DEFPACKAGE alone) as 64 hex
+ *                            digits: %INPUT-DIGEST holds an export of theirs only once it was looked up, and who keeps
+ *                            what an evaluation still to come gives has to name them all
  *   (%cache-read PATH)     -> the whole file PATH as a string, NIL when there is none; not an input
  *                            (NIL under ctil --cache-verify, which runs the search again; with a second
  *                            argument that is not NIL the file all the same, for a caller that checks it)
@@ -162,6 +167,10 @@ const char *ctil_argv0;
 
 static sha256 inputs; /* every note, in order */
 static int inputs_begun;
+static long inputs_read;	 /* the notes of files and settings (%INPUT-LAST), not those of names looked up */
+static sha256 exports; /* the bytes of each package file (%EXPORT-DIGEST) */
+static int exports_begun;
+static char input_last[1024]; /* the last of them: its kind and its name, cut to fit */
 
 /* The notes again, kept apart for %FORM-DIGEST: a run of notes between two loads as its digest, and each
  * file loaded as the digest of its bytes and of each of its top-level forms (its bytes from the end of
@@ -238,6 +247,9 @@ void ctil_note_input(const char *kind, const void *a, size_t na, const void *b, 
 		ctil_sha_init(&inputs);
 		inputs_begun = 1;
 	}
+	inputs_read++;
+	snprintf(input_last, sizeof input_last, "%s %.*s", kind, na < sizeof input_last ? (int)na : (int)sizeof input_last,
+		 (const char *)a);
 	note_into(&inputs, kind, a, na, b, nb);
 	if (!plain_n)
 		ctil_sha_init(&plain);
@@ -730,6 +742,8 @@ void ctil_note_load(const char *path, const void *bytes, size_t n)
 		ctil_sha_init(&inputs);
 		inputs_begun = 1;
 	}
+	inputs_read++;
+	snprintf(input_last, sizeof input_last, "load %s", path);
 	note_into(&inputs, "load", "", 0, bytes, n);
 	flush_plain();
 	ctil_sha_init(&s);
@@ -746,6 +760,13 @@ void ctil_note_pkg_file(const char *path, const void *bytes, size_t n, const voi
 		ctil_sha_init(&inputs);
 		inputs_begun = 1;
 	}
+	inputs_read++;
+	snprintf(input_last, sizeof input_last, "load %s", path);
+	if (!exports_begun) {
+		ctil_sha_init(&exports);
+		exports_begun = 1;
+	}
+	note_into(&exports, "pkgfile", "", 0, bytes, n);
 	note_into(&inputs, "pkgfile", "", 0, struct_bytes, sn);
 	flush_plain();
 	ctil_sha_init(&s);
@@ -1494,6 +1515,28 @@ DEF(p_cache_read)
 	return r;
 }
 
+DEF(p_input_last)
+{
+	(void)args, (void)form;
+	return cons(mk_int64(inputs_read), mk_str(input_last, strlen(input_last)));
+}
+
+DEF(p_export_digest)
+{
+	unsigned char d[32];
+	char hex[65];
+	sha256 s;
+	(void)args, (void)form;
+	if (!exports_begun) {
+		ctil_sha_init(&exports);
+		exports_begun = 1;
+	}
+	s = exports;
+	ctil_sha_end(&s, d);
+	bytes_hex(d, sizeof d, hex);
+	return mk_str(hex, 64);
+}
+
 DEF(p_cache_verify_p)
 {
 	(void)args, (void)form;
@@ -1792,6 +1835,8 @@ void digest_init(void)
 	defprim("%INPUT-DIGEST", p_input_digest, 1, 1);
 	defprim("%CTIL-BUILD", p_ctil_build, 0, 0);
 	defprim("%CACHE-READ", p_cache_read, 1, 2);
+	defprim("%INPUT-LAST", p_input_last, 0, 0);
+	defprim("%EXPORT-DIGEST", p_export_digest, 0, 0);
 	defprim("%CACHE-VERIFY-P", p_cache_verify_p, 0, 0);
 	defprim("%CACHE-WRITE", p_cache_write, 2, 2);
 	defprim("%FORM-TAG", p_form_tag, 1, -1);
