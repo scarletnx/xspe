@@ -38,20 +38,17 @@ data pages: of 21 loads and 21 stores of pairs 0 stepped, with another core's mo
 random a57 programs: 12 x 3 passes, failures 0
 a loop that fills 4000 bytes same
 a block that clears 168 bytes same
-rec: a64 ld1-mult1 at 000000004000001C holds more registers at once than the map's 8 general scratch registers: interpreted
-rec: a64 ld1-mult2 at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld1-mult2 is stepped
-rec: a64 ld1-mult2-post at 000000004000000C holds more registers at once than the map's 8 general scratch registers: interpreted
-ld1-mult2-post is stepped
-rec: a64 ld1-mult3 at 000000004000000C holds more registers at once than the map's 8 general scratch registers: interpreted
-rec: a64 ld1-mult3-post at 0000000040000008 holds more registers at once than the map's 8 general scratch registers: interpreted
-rec: a64 ld1-mult4 at 0000000040000008 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult2 at 0000000040000004 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult3 at 0000000040000004 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult4 at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
 ld1-mult4 is stepped
-rec: a64 ld1-mult4-post at 0000000040000008 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult4-post at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
 ld1-mult4-post is stepped
-rec: a64 ld2-advsimd-mult at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld2-advsimd-mult is stepped
-rec: a64 ld2-advsimd-mult-post-inc at 0000000040000004 holds more registers at once than the map's 8 general scratch registers: interpreted
-each load and store with a plan, 196 of them in 12 forms, pages found or not: 0 differ, 5 stepped
+rec: a64 ld2-advsimd-mult at 0000000040000014 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld2-advsimd-mult-post-inc at 0000000040000010 holds more registers at once than the map's 8 general scratch registers: interpreted
+ld2-advsimd-mult-post-inc is stepped
+each load and store with a plan, 200 of them in 12 forms, pages found or not: 0 differ, 3 stepped
 MRS and MSR of a register, 31 forms at EL1h, EL1t and EL0: 0 differ, 0 stepped at EL1h
+rec: a64 ld1-mult2-post-q at 000000004000003C holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult3-post at 0000000040000038 holds more registers at once than the map's 8 general scratch registers: interpreted
 400 blocks of 24 loads, stores and sums mixed: 0 differ, most native
