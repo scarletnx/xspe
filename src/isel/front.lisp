@@ -1879,11 +1879,11 @@
                                                for k from 1
                                                collect (multiple-value-bind (r us)
                                                            (timed (multiple-value-bind (r pin)
-                                                                      (prove-guest-variant isa host name v
-                                                                                           :slots slots :files files
-                                                                                           :extra-readers extra-readers
-                                                                                           :fpr-compat fpr-compat
-                                                                                           :addr-slots addr-slots)
+                                                                      (with-simp-memo
+                                                                        (prove-guest-variant isa host name v :slots slots :files files
+                                                                                             :extra-readers extra-readers
+                                                                                             :fpr-compat fpr-compat
+                                                                                             :addr-slots addr-slots))
                                                                     (when (and pin (eq (car r) :proved)) (incf pinned))
                                                                     r))
                                                          (list (if (= k 1) name (format nil "~(~A~)/~D" name k)) r us)))
