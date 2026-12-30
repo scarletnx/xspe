@@ -112,9 +112,10 @@
 
 /* ---- lowering's type store (lower.c): one entry per (specialisation, form, variable), all the
  * specialisations' in one arena that is never collected; entry 0 is none. Its index has twice as many
- * slots, a power of two, so that it is never more than half full ---- */
+ * slots, a power of two, so that it is never more than half full. An nx lle kit with two recompilers has more than
+ * 2^20 ---- */
 #ifndef CTIL_MAX_TYPE_ENTRIES
-#define CTIL_MAX_TYPE_ENTRIES (1u << 20)
+#define CTIL_MAX_TYPE_ENTRIES (1u << 21)
 #endif
 
 #endif
