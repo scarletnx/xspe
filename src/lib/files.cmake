@@ -3,6 +3,7 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../core/soundchip.cmake)
 list(APPEND XSPE_LISP
     ${XSPE_CORE_ADDRSPACE}
+    ${XSPE_CORE_DOD}
     ${XSPE_MACHINE_SPACE}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/surface.lisp

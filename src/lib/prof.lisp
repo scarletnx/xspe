@@ -32,10 +32,6 @@
                *prof-dispatches* *prof-dispatch-batches* *prof-dispatch-wait-ns*
                *prof-uploads* *prof-upload-bytes*
                *prof-waits* *prof-wait-ns*)
-         (type (simple-array (unsigned-byte 64) (16))
-               *prof-finish-site-n* *prof-finish-site-ns*
-               *prof-wait-caller-n* *prof-wait-caller-ns*
-               *prof-phase-n* *prof-phase-ns* *prof-phase-max-ns*)
          (type (simple-array (unsigned-byte 64) (8))
                *prof-dispatch-skipped*))
 
@@ -56,10 +52,9 @@
 
 (defparameter *prof-finishes* 0)
 (defparameter *prof-finish-ns* 0)
-(defparameter *prof-finish-site-n*
-  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *prof-finish-site-ns*
-  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-soa (prof-finish-site :conc-name prof-finish-site- :zero-invalid nil) +prof-max-sites+
+  (n u64)
+  (ns u64))
 
 (defparameter *prof-dispatches* 0)
 (defparameter *prof-dispatch-batches* 0)
@@ -72,17 +67,14 @@
 
 (defparameter *prof-waits* 0)
 (defparameter *prof-wait-ns* 0)
-(defparameter *prof-wait-caller-n*
-  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *prof-wait-caller-ns*
-  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-soa (prof-wait-caller :conc-name prof-wait-caller- :zero-invalid nil) +prof-max-wait-callers+
+  (n u64)
+  (ns u64))
 
-(defparameter *prof-phase-n*
-  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *prof-phase-ns*
-  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *prof-phase-max-ns*
-  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-soa (prof-phase :conc-name prof-phase- :zero-invalid nil) +prof-max-phases+
+  (n u64)
+  (ns u64)
+  (max-ns u64))
 
 (defun prof-reset-window ()
   "Zero per-window counters while preserving total frame count, last timestamp, and settings."
@@ -102,17 +94,16 @@
         *prof-waits* 0
         *prof-wait-ns* 0)
   (dotimes (i +prof-max-sites+)
-    (setf (aref *prof-finish-site-n* i) 0
-          (aref *prof-finish-site-ns* i) 0))
+    (with-soa-slots (n ns) (prof-finish-site i)
+      (setf n 0 ns 0)))
   (dotimes (i +prof-max-skip-reasons+)
     (setf (aref *prof-dispatch-skipped* i) 0))
   (dotimes (i +prof-max-wait-callers+)
-    (setf (aref *prof-wait-caller-n* i) 0
-          (aref *prof-wait-caller-ns* i) 0))
+    (with-soa-slots (n ns) (prof-wait-caller i)
+      (setf n 0 ns 0)))
   (dotimes (i +prof-max-phases+)
-    (setf (aref *prof-phase-n* i) 0
-          (aref *prof-phase-ns* i) 0
-          (aref *prof-phase-max-ns* i) 0))
+    (with-soa-slots (n ns max-ns) (prof-phase i)
+      (setf n 0 ns 0 max-ns 0)))
   nil)
 
 (defun prof-reset ()
@@ -146,10 +137,9 @@
     (setq *prof-finishes* (wrap 64 (+ *prof-finishes* 1))
           *prof-finish-ns* (wrap 64 (+ *prof-finish-ns* ns)))
     (when (< site +prof-max-sites+)
-      (setf (aref *prof-finish-site-n* site)
-            (wrap 64 (+ (aref *prof-finish-site-n* site) 1)))
-      (setf (aref *prof-finish-site-ns* site)
-            (wrap 64 (+ (aref *prof-finish-site-ns* site) ns)))))
+      (with-soa-slots ((cnt n) (total ns)) (prof-finish-site site)
+        (setf cnt (wrap 64 (+ cnt 1))
+              total (wrap 64 (+ total ns))))))
   nil)
 
 (defun prof-record-dispatch (count batches wait-ns)
@@ -189,10 +179,9 @@
       (setq *prof-waits* (wrap 64 (+ *prof-waits* 1))
             *prof-wait-ns* (wrap 64 (+ *prof-wait-ns* ns)))
       (when (< caller +prof-max-wait-callers+)
-        (setf (aref *prof-wait-caller-n* caller)
-              (wrap 64 (+ (aref *prof-wait-caller-n* caller) 1)))
-        (setf (aref *prof-wait-caller-ns* caller)
-              (wrap 64 (+ (aref *prof-wait-caller-ns* caller) ns)))))
+        (with-soa-slots ((cnt n) (total ns)) (prof-wait-caller caller)
+          (setf cnt (wrap 64 (+ cnt 1))
+                total (wrap 64 (+ total ns))))))
     (counter-inc :wait.gpu.fence :prof-record-wait)
     (counter-add :wait.gpu.fence.ns ns :prof-record-wait)
     nil))
@@ -201,12 +190,11 @@
   "Record a generic phase timer sample in SLOT (0..15) taking NS nanoseconds."
   (declare (type u32 slot) (type u64 ns))
   (when (and (/= *prof-enabled* 0) (< slot +prof-max-phases+))
-    (setf (aref *prof-phase-n* slot)
-          (wrap 64 (+ (aref *prof-phase-n* slot) 1)))
-    (setf (aref *prof-phase-ns* slot)
-          (wrap 64 (+ (aref *prof-phase-ns* slot) ns)))
-    (when (> ns (aref *prof-phase-max-ns* slot))
-      (setf (aref *prof-phase-max-ns* slot) ns)))
+    (with-soa-slots ((cnt n) (total ns) (peak max-ns)) (prof-phase slot)
+      (setf cnt (wrap 64 (+ cnt 1))
+            total (wrap 64 (+ total ns)))
+      (when (> ns peak)
+        (setf peak ns))))
   nil)
 
 (defmacro with-prof-phase ((phase-id) &body body)
@@ -316,17 +304,18 @@ Zero clock calls and zero consing when *PROF-ENABLED* is 0; does not bind BODY's
     (host-newline)
     ;; Per-site finish breakdown
     (dotimes (i +prof-max-sites+)
-      (let ((n (aref *prof-finish-site-n* i)))
-        (declare (type u64 n))
-        (when (> n 0)
-          (host-write-string "prof:   finish site ")
-          (host-write-udec i)
-          (host-write-string ": ")
-          (host-write-udec n)
-          (host-write-string " (")
-          (prof-write-ms (aref *prof-finish-site-ns* i))
-          (host-write-string " ms)")
-          (host-newline))))
+      (with-soa-slots (n ns) (prof-finish-site i)
+        (let ((cnt n))
+          (declare (type u64 cnt))
+          (when (> cnt 0)
+            (host-write-string "prof:   finish site ")
+            (host-write-udec i)
+            (host-write-string ": ")
+            (host-write-udec cnt)
+            (host-write-string " (")
+            (prof-write-ms ns)
+            (host-write-string " ms)")
+            (host-newline)))))
     ;; Per-reason dispatch skip breakdown
     (dotimes (i +prof-max-skip-reasons+)
       (let ((n (aref *prof-dispatch-skipped* i)))
@@ -339,32 +328,34 @@ Zero clock calls and zero consing when *PROF-ENABLED* is 0; does not bind BODY's
           (host-newline))))
     ;; Per-caller wait breakdown
     (dotimes (i +prof-max-wait-callers+)
-      (let ((n (aref *prof-wait-caller-n* i)))
-        (declare (type u64 n))
-        (when (> n 0)
-          (host-write-string "prof:   wait caller ")
-          (host-write-udec i)
-          (host-write-string ": ")
-          (host-write-udec n)
-          (host-write-string " (")
-          (prof-write-ms (aref *prof-wait-caller-ns* i))
-          (host-write-string " ms)")
-          (host-newline))))
+      (with-soa-slots (n ns) (prof-wait-caller i)
+        (let ((cnt n))
+          (declare (type u64 cnt))
+          (when (> cnt 0)
+            (host-write-string "prof:   wait caller ")
+            (host-write-udec i)
+            (host-write-string ": ")
+            (host-write-udec cnt)
+            (host-write-string " (")
+            (prof-write-ms ns)
+            (host-write-string " ms)")
+            (host-newline)))))
     ;; Per-slot phase breakdown
     (dotimes (i +prof-max-phases+)
-      (let ((n (aref *prof-phase-n* i)))
-        (declare (type u64 n))
-        (when (> n 0)
-          (host-write-string "prof:   phase ")
-          (host-write-udec i)
-          (host-write-string ": ")
-          (host-write-udec n)
-          (host-write-string " (")
-          (prof-write-ms (aref *prof-phase-ns* i))
-          (host-write-string " ms, max ")
-          (prof-write-ms (aref *prof-phase-max-ns* i))
-          (host-write-string " ms)")
-          (host-newline))))
+      (with-soa-slots (n ns max-ns) (prof-phase i)
+        (let ((cnt n))
+          (declare (type u64 cnt))
+          (when (> cnt 0)
+            (host-write-string "prof:   phase ")
+            (host-write-udec i)
+            (host-write-string ": ")
+            (host-write-udec cnt)
+            (host-write-string " (")
+            (prof-write-ms ns)
+            (host-write-string " ms, max ")
+            (prof-write-ms max-ns)
+            (host-write-string " ms)")
+            (host-newline)))))
     (counter-say-stats))
   nil)
 

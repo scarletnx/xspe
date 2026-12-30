@@ -287,14 +287,9 @@
     ;; started unit workers and live guest host threads, then wait for guest host threads to exit
     ;; before a new run (or calibration probe) reuses their slots
     (dotimes (w 6)
-      (let ((bits (logior (aref *sched-stop-parked-mask* w)
-                          (aref *sched-world-parked-mask* w))))
-        (declare (type (unsigned-byte 64) bits))
-        (loop while (/= bits 0) do
-          (let ((who (+ (* w 64) (ctz 64 bits))))
-            (declare (type (unsigned-byte 32) who))
-            (setq bits (logand bits (- bits 1)))
-            (host-sched-signal who)))))
+      (do-bits (b (bitset-union (aref *sched-stop-parked-mask* w)
+                                (aref *sched-world-parked-mask* w)))
+        (host-sched-signal (+ (* w 64) b))))
     (dotimes (u unit-max)
       (when (= (aref *unit-host* u) 1)
         (host-sched-signal (+ thread-max 1 u))))
