@@ -441,6 +441,30 @@
       (when (cdr out) (error "~A puts more than one GPR in flight (~S)" (insn-name i) out))
       (and out (mips-field-code (car out) i))))
 
+  (defun quad-rows (isa prefix access)
+    "of ISA's DEFMIPS-QUADs of ACCESS (:load or :store): (k bits address value high) for each, as LOAD-DEFS and
+     STORE-DEFS collect them: the address is LW's or SW's plan for the same base and offset (a quad's offset field is
+     the word's, its two low bits its own), the value the state's four words, moved as two halves"
+    (loop for (name kind . keys) in (reverse isa.mips::*mips-quads*)
+          for i = (and (eq kind access) (find name (isa-insn-list isa) :key #'insn-name))
+          when i
+            collect (flet ((code (e)
+                             (loop for (f pos w) in (insn-fields i)
+                                   do (setq e (subst `(ldb (byte ,w ,pos) insn) f e)))
+                             e))
+                      (let ((off `(+ (slot-offset isa.mips::mips isa.mips::vfr) (* 4 ,(code (getf keys :first)))))
+                            (load (eq access :load)))
+                        (list (insn-index i)
+                              `(if ,(code (getf keys :when)) 128 0)
+                              `(,(mips-rec-name prefix (if load "LOAD-ADDR/" "STORE-ADDR/") (if load "LW" "SW"))
+                                (logior ,(if load #x8C000000 #xAC000000) (logand insn #x03E0FFFC)) emit)
+                              (if load
+                                  `(when emit (rec-state-out ,off 64 (aref *rec-loaded* 0)))
+                                  `(if emit
+                                       (rec-keep 1 (rec-state-in ,off 64))
+                                       (setq *rec-temps-max* (max *rec-temps-max* 1))))
+                              `(+ ,off 8))))))
+
   (defun load-defs (isa prefix)
     "the loads a block runs natively (the pair's :loads plans), PREFIX's:
      P-LOAD-BITS (the access's bits, 0 none), P-LOAD-ADDR (the address
@@ -475,6 +499,11 @@
                                      (if (= r 0) 0 (+ (slot-offset isa.mips::mips ,(second high)) (* 8 r)))))
                               `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,reg))))
                           highs))))))))
+      (loop for (k n addr value high) in (quad-rows isa prefix :load)
+            do (push `(,k ,n) bits)
+               (push `(,k ,addr) addrs)
+               (push `(,k ,value) values)
+               (push `(,k ,high) highs))
       `(,@(nreverse defs)
         (defun ,(mips-rec-name prefix "LOAD-HIGH") (insn)
           "a 128-bit load's high 64 bits: the state offset of the register they go to (MIPS-LOAD-INFO's :high),
@@ -519,6 +548,11 @@
                 (when high
                   (push `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,(mips-field-code (third high) i))))
                         highs)))))))
+      (loop for (k n addr value high) in (quad-rows isa prefix :store)
+            do (push `(,k ,n) bits)
+               (push `(,k ,addr) addrs)
+               (push `(,k ,value) values)
+               (push `(,k ,high) highs))
       `(,@(nreverse defs)
         (defun ,(mips-rec-name prefix "STORE-BITS") (insn)
           (declare (type u32 insn))

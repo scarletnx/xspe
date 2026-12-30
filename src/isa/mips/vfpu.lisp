@@ -231,6 +231,16 @@
     (if (/= (wrap 4 a) 0)
         (raise :address-error :access :store)
         (dotimes (i 4) (set-mem 32 (+ a (* 4 i)) (vfr (vfpu-lane v 4 i)))))))
+;; the quads whose lanes are a column, four singles side by side in mips-vfr: a recompiler moves them as one
+;; 16-byte-aligned access at LW's address (src/rec/mips.lisp, QUAD-DEFS). (name :load-or-:store (:first E :when C)):
+;; E the first single in mips-vfr, C where the lanes are contiguous, both of the instruction's fields; where C fails
+;; (a row) the interpreter runs it
+(defvar *mips-quads* nil "((name access . keys) ...): DEFMIPS-QUAD")
+(defmacro defmips-quad (name access &rest keys)
+  `(progn (setq *mips-quads* (cons (list* ',name ',access ',keys) (remove ',name *mips-quads* :key #'first)))
+          ',name))
+(defmips-quad lv.q :load :first (vfpu-lane (logior vnl (ash vnh 5)) 4 0) :when (= vnh 0))
+(defmips-quad sv.q :store :first (vfpu-lane (logior vnl (ash vnh 5)) 4 0) :when (= vnh 0))
 ;; LVL.Q: the words from the quad's start up to A into the vector's last lanes (A's word last);
 ;; LVR.Q: the words from A to the quad's end into its first lanes [PPSSPP] Int_SVQ
 (defmips lvl.q (:only :allegrex) (:asm "lvl.q" vnl (simm voffset) rs vnh) (:doc "Load Quad Left")
