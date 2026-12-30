@@ -19,6 +19,9 @@
 
 (soft53-define sm53soft (:spv-float-flush :spv-float) (:nan-preserve))
 (soft53-define sm53sofa (:spv-float-flush-fma :spv-float-fma) (:nan-preserve :denorm-preserve :denorm-flush :fma :fma64))
+;; a device with shaderFloat64 but no VK_KHR_shader_fma: FFMA goes through binary64 round to odd
+(soft53-define sm53f64 (:spv-float-flush :spv-float)
+  (:nan-preserve :denorm-preserve :denorm-flush :float64))
 
 (defun soft53-ops (words n)
   "WORDS[0..N)'s operations that compute with floats, and all its instructions"
@@ -45,6 +48,7 @@
 
 (defvar *sm53soft* (make-sm53soft-xl))
 (defvar *sm53sofa* (make-sm53sofa-xl))
+(defvar *sm53f64* (make-sm53f64-xl))
 
 (defmacro soft53-io (name x)
   "a vertex program's attribute 0 and position"
@@ -58,6 +62,7 @@
 
 (soft53-io sm53soft *sm53soft*)
 (soft53-io sm53sofa *sm53sofa*)
+(soft53-io sm53f64 *sm53f64*)
 
 (dolist (c '(("fmul.ftz" (fmul-r :rd 4 :ra 6 :rb 7 :fmz 1))
              ("fmul" (fmul-r :rd 4 :ra 6 :rb 7))
@@ -118,4 +123,6 @@
   (soft53-run sm53soft *sm53soft* (rest c) (if (eql 0 (search "ipa" (first c))) 0 1))
   (format t "; every mode")
   (soft53-run sm53sofa *sm53sofa* (rest c) (if (eql 0 (search "ipa" (first c))) 0 1))
+  (format t "; f64")
+  (soft53-run sm53f64 *sm53f64* (rest c) (if (eql 0 (search "ipa" (first c))) 0 1))
   (format t "~%"))
