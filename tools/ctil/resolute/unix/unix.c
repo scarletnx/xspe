@@ -2044,10 +2044,9 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 
 		pthread_once(&cbc_futex_once, cbc_futex_init);
 		pthread_mutex_lock(&cbc_futex_tbl[b].mu);
-		if (a1 <= 1)
-			pthread_cond_signal(&cbc_futex_tbl[b].cv);
-		else
-			pthread_cond_broadcast(&cbc_futex_tbl[b].cv);
+		/* all of them, whatever a1 says: a bucket holds the waiters of several addresses, and one signal
+		 * may go to another address's. A futex wait may return with no wake, so its caller looks again. */
+		pthread_cond_broadcast(&cbc_futex_tbl[b].cv);
 		pthread_mutex_unlock(&cbc_futex_tbl[b].mu);
 		return (int64_t)a1;
 #endif

@@ -2,7 +2,9 @@
 /* threads_sockets.c: end-to-end test of B3 (pthreads, futex mutex/cond, MT malloc,
  * per-thread __thread + pthread_key destructors, pthread_once, getauxval) and B8
  * (BSD TCP/UDP/UNIX sockets, sendmsg/recvmsg, setsockopt/getsockopt, select,
- * inet_pton/inet_ntop, getaddrinfo/getnameinfo) under xcc -o (cbcaot --exec). */
+ * inet_pton/inet_ntop, getaddrinfo/getnameinfo) under xcc -o (cbcaot --exec).
+ * And a futex-wake of one waiter reaches the waiter of its own address, also where the
+ * host keeps the waiters of several addresses in one queue. */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netdb.h>
@@ -18,6 +20,7 @@
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+#include <xcc/sys.h>
 
 #define NWORKERS 4
 #define ITERS 250
@@ -184,6 +187,71 @@ test_threads(void)
 	return 0;
 }
 
+/* Two addresses 256 bytes apart in one KiB: one bucket of the hashed queues of a host with no futex of its own */
+#define FUTEX_APART 64
+static uint32_t g_word[1024] __attribute__((aligned(4096)));
+static int g_woken[2];
+
+static void
+nap(long usec)
+{
+	struct timespec ts = { 0, usec * 1000L };
+
+	nanosleep(&ts, NULL);
+}
+
+static void *
+futex_waiter(void *arg)
+{
+	int i = (int)(intptr_t)arg;
+	uint32_t *u = &g_word[i * FUTEX_APART];
+
+	while (__atomic_load_n(u, __ATOMIC_ACQUIRE) == 0)
+		(void)__xcc_sys(XCC_SYS_FUTEX_WAIT, (long long)(uintptr_t)u, 0, 0, 0, 0, 0);
+	__atomic_store_n(&g_woken[i], 1, __ATOMIC_RELEASE);
+	return NULL;
+}
+
+static void
+futex_set_wake(int i, int count)
+{
+	__atomic_store_n(&g_word[i * FUTEX_APART], 1, __ATOMIC_RELEASE);
+	(void)__xcc_sys(XCC_SYS_FUTEX_WAKE, (long long)(uintptr_t)&g_word[i * FUTEX_APART], count, 0, 0, 0, 0);
+}
+
+/* Each address in turn has the newer waiter; one waiter of address 1 is woken, and must come within a second */
+static int
+test_futex_two_words(void)
+{
+	int round;
+
+	for (round = 0; round < 8; round++) {
+		pthread_t th[2];
+		int first = round & 1, i, came;
+
+		g_word[0] = g_word[FUTEX_APART] = 0;
+		g_woken[0] = g_woken[1] = 0;
+		for (i = 0; i < 2; i++) {
+			int w = i ^ first;
+
+			if (pthread_create(&th[w], NULL, futex_waiter, (void *)(intptr_t)w) != 0)
+				return 16;
+			nap(20000); /* so that it sleeps before the next one comes */
+		}
+		futex_set_wake(1, 1);
+		for (i = 0; i < 1000 && !__atomic_load_n(&g_woken[1], __ATOMIC_ACQUIRE); i++)
+			nap(1000);
+		came = __atomic_load_n(&g_woken[1], __ATOMIC_ACQUIRE);
+		futex_set_wake(0, 2);
+		futex_set_wake(1, 2);
+		if (pthread_join(th[0], NULL) != 0 || pthread_join(th[1], NULL) != 0)
+			return 17;
+		if (!came)
+			return 18;
+	}
+	return 0;
+}
+
 static int
 test_sockets(void)
 {
@@ -328,6 +396,11 @@ main(void)
 
 	if (rc != 0) {
 		fprintf(stderr, "threads failed: %d (errno=%d)\n", rc, errno);
+		return rc;
+	}
+	rc = test_futex_two_words();
+	if (rc != 0) {
+		fprintf(stderr, "a wake of one of two words failed: %d\n", rc);
 		return rc;
 	}
 	rc = test_sockets();

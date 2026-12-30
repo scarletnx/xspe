@@ -792,6 +792,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DRUN_HOST=ON -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_sysctl -P ${cc_t}/sysctl.cmake)
         add_test(NAME xcc_threads_sockets
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/threads_sockets.c
+                -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_threads_sockets -P ${cc_t}/threads_sockets.cmake)
         add_test(NAME xcc_tls_align
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/tls_align.c
