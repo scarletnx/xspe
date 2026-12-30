@@ -288,6 +288,17 @@
   (want "  c1 excl-on cleared by snoop" (a64-excl-on c1) 0)
   (want "  c1 event set by snoop" (a64-event c1) 1)
   (want "  *a64-excl-mask* bit 1 cleared" (logand *a64-excl-mask* 2) 0)
+  ;; c1's ldxr x0, [x1] and ldxp x0, x2, [x1] of a page that is not there: a Data Abort, with nothing else done
+  (loop for (name word) in '(("ldxr" #xC85F7C20) ("ldxp" #xC87F0820)) do
+    (wmem-write 32 #x10060 word :le)
+    (setf (aref (a64-x c1) 0) #x5A (aref (a64-x c1) 1) #x24000 (aref (a64-x c1) 2) #x5B
+          (a64-pc c1) #x10060 (a64-npc c1) #x10060)
+    (a64-step c1)
+    (want (format nil "c1 ~A of an unmapped page: a Data Abort" name)
+          (ash (aref (a64-sr c1) (if (= (a64-el c1) 3) +sr-esr-el3+ +sr-esr-el1+)) -26) #x25)
+    (want "  excl-on and *a64-excl-mask* stay clear" (logior (a64-excl-on c1) (logand *a64-excl-mask* 2)) 0)
+    (want "  the first register is kept" (aref (a64-x c1) 0) #x5A)
+    (want "  X2 is kept" (aref (a64-x c1) 2) #x5B))
   ;; Subsequent c0 write resumes direct fast path (0 new bus writes)
   (setf (aref (a64-x c0) 0) #x30 (a64-pc c0) #x10004 (a64-npc c0) #x10004)
   (a64-step c0)

@@ -1202,7 +1202,8 @@
                                                   (order :le))
     "declare that a call (FUNCTION cpu ...) of ISA's is an access of SIZE bytes at the virtual address ADDRESS (the
      arguments' positions, 0 the CPU), a store of the argument VALUE or, without it, a load, whose page of 2^PAGE-BITS
-     bytes is looked up in the table of ENTRIES (a power of 2) at AT, an expression of the state"
+     bytes is looked up in the table of ENTRIES (a power of 2) at AT, an expression of the state. SIZE nil: no access, the
+     call's value is the physical address"
     `(eval-when (:compile-toplevel :load-toplevel :execute)
        (declare-guest-address-map
         '(,isa ,function ,address ,size
@@ -1211,15 +1212,29 @@
   (defmacro define-guest-left-call (isa function)
     "declare that an instruction of ISA's that calls FUNCTION is the interpreter's: what leads to the call is a guard"
     `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (declare-guest-address-map '(,isa ,function 0 nil :left))))
+       (declare-guest-address-map '(,isa ,function 0 nil (:value nil nil nil)))))
+
+  (defmacro define-guest-call-value (isa (function &rest params) value &key (when t))
+    "declare that a call (FUNCTION PARAMS) of ISA's is the form VALUE of its arguments where WHEN, a test of them, holds;
+     elsewhere it is the interpreter's"
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (declare-guest-address-map '(,isa ,function 0 nil (:value ,params ,value ,when)))))
+
+  (defun guest-call-value-expr (map args guard)
+    "a call with ARGS as MAP (:value params value when) declares it"
+    (destructuring-bind (params value when) (cdr map)
+      (flet ((of (form) (sublis (mapcar #'cons params args) form)))
+        (cond ((null when) (and guard '(core::raise :address-map)))
+              ((and guard (not (eq when t))) `(if (not ,(of when)) (core::raise :address-map) ,(of value)))
+              (t (of value))))))
 
   (defun guest-page-map-expr (map va bytes args guard)
     "the access of BYTES at VA by a call with ARGS through the table that MAP (:pages ...) is"
     (destructuring-bind (&key value at entries page-bits order) (cdr map)
-      (let* ((v 'va) (e 'entry) (n (* 8 bytes)) (value (and value (nth value args))) (row (* 16 (1- entries)))
+      (let* ((v 'va) (e 'entry) (n (* 8 (or bytes 0))) (value (and value (nth value args))) (row (* 16 (1- entries)))
              (pa `(wrap 64 (+ ,v (wmem-read 64 (wrap 64 (+ ,e 8)) :le))))
-             (access (if value `(wmem-write ,n ,pa (wrap ,n ,value) ,order) `(wmem-read ,n ,pa ,order)))
-             (bits (logior (- (ash 1 64) (ash 1 page-bits)) (1- bytes))))
+             (access (cond ((null bytes) pa) (value `(wmem-write ,n ,pa (wrap ,n ,value) ,order)) (t `(wmem-read ,n ,pa ,order))))
+             (bits (logior (- (ash 1 64) (ash 1 page-bits)) (1- (or bytes 1)))))
         `(let* ((,v ,va) (,e (wrap 64 (+ ,at (logand (ash ,v ,(- 4 page-bits)) ,row)))))
            ,(if guard
                 `(if (not (= (wmem-read 64 ,e :le) (logand ,v ,bits))) (core::raise :address-map) ,access)
