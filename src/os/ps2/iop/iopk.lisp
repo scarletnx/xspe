@@ -367,8 +367,10 @@
 (defparameter *iop-hi16-at* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun iop-relocate (elf base size)
-  "apply the SHT_REL sections of the ELF at flat ELF to the image at IOP address BASE (SIZE bytes) -> 0, or
-   -201 for a relocation of a type the loader has not, out of the image, or a HI16 with no LO16 after it"
+  "apply the SHT_REL sections of the ELF at flat ELF to the image at IOP address BASE (SIZE bytes in memory) -> 0, or
+   -201 for a relocation of a type the loader has not, out of the image, or a HI16 with no LO16 after it. An IRX whose
+   sections have a gap between them may count its file bytes without the gap: its last words are then past them, and
+   the console's loader relocates them all the same"
   (declare (type (unsigned-byte 32) elf base size))
   (let ((shoff (ram-read32 (+ elf 32))) (shnum (ram-read16 (+ elf 48))) (hi-n 0) (img (iop-flat base)))
     (declare (type (unsigned-byte 32) shoff shnum hi-n img))
@@ -488,7 +490,7 @@
         (return-from iop-load-module +ke-no-memory+))
       (guest-move (iop-flat base) (+ elf (ram-read32 (+ load 4))) filesz)
       (guest-zero (+ (iop-flat base) filesz) (- memsz filesz))
-      (let ((r (iop-relocate elf base filesz)))
+      (let ((r (iop-relocate elf base memsz)))
         (unless (= r 0) (iop-free base) (return-from iop-load-module r)))
       (let ((r (iop-link-imports base filesz (+ iopmod 26))))
         (unless (= r 0) (iop-free base) (return-from iop-load-module r)))

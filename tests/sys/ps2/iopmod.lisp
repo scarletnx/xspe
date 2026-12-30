@@ -134,6 +134,13 @@
   (let ((base (aref *iop-mod-base* 2)))
     (check "its start: 0" (start 3) 0)
     (check "its registration refused: KE_LIBRARY_FOUND" (iop-ram (+ base #x8014)) (wrap 32 -212)))
+  ;; an IRX whose header counts its file bytes short, as one with a gap before its last section does: the pointer in
+  ;; its last word is past them, in its memory, and is relocated; one past its memory still refuses the module
+  (check "a relocation past its file bytes, in its memory: it loads"
+         (load-file (make-irx '(#x03E00008 0) #() 16 '((12 . 2)) "testE" #x0101)) 4)
+  (check "that word: its base" (iop-ram (+ (aref *iop-mod-base* 3) 12)) (aref *iop-mod-base* 3))
+  (check "a relocation past its memory: it does not load"
+         (load-file (make-irx '(#x03E00008 0) #() 16 '((16 . 2)) "testF" #x0101)) -201)
   (check "not an IRX: it does not load" (load-file (bytes-of "not an elf file at all, no, not at all....")) -201)
   nil)
 
