@@ -2,10 +2,10 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Every first register 0..31, with addresses aligned and not, across a 32-byte GX block, a 256-byte code line and a
-;;;; 4 KiB page, at and across the end of MEM1, with RA among the registers loaded and RA = 0; and stores that end on the
-;;;; first byte of the block's own code line, short of it, and over the block itself. All registers, the pc and the memory
-;;;; around the address are compared. For each kind of address, the cases that a block did not run natively, whole, are
-;;;; counted, so the golden says which the recompiler takes and which it leaves to the interpreter.
+;;;; 4 KiB page, at and across the end of MEM1, with RA among the registers loaded and RA = 0; and stores that end on
+;;;; the first byte of the block's own code line, short of it, and over the block itself. All registers, the pc and the
+;;;; memory around the address are compared. For each kind of address, the cases that a block did not run natively,
+;;;; whole, are counted, so the golden says which the recompiler takes and which it leaves to the interpreter.
 
 (in-package :rec)
 
@@ -135,7 +135,7 @@
   nil)
 
 (defun mult-address (k)
-  "the K-th address: aligned, the three ways not to be, across a GX block, a code line and a page, and around MEM1's end"
+  "the K-th address: aligned, the three ways not to be, across a GX block, a code line and a page, around MEM1's end"
   (declare (type u32 k))
   (let ((data (+ #x80000000 +mult-data+))
         (end (+ #x80000000 sys.gc::+mem1-size+)))
