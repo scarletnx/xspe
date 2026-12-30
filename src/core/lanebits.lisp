@@ -250,7 +250,8 @@
        a lane that is 0, as one that is not above it;
        a rotate of fewer bits than the lane, as its two shifts cut to its width;
        a saturation flag (SATS-P, SATU-P), as 1 where the number is past either bound;
-       a 64-bit arithmetic right shift, as the logical one with the sign taken back by an xor and a subtraction"
+       a 64-bit arithmetic right shift, as the logical one with the sign taken back by an xor and a subtraction;
+       a word's leading zeros, read off a conversion to a float"
     (let ((out nil) (inner (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr)) (= (length (third expr)) 3) (third expr)))
           (test (and (consp expr) (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)) (= (length (second expr)) 3) (second expr))))
       (when (and (consp expr) (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (< (second expr) w)
@@ -267,6 +268,13 @@
             (let* ((n (if (integerp by) (- by) (let ((c (second by))) `(if (> ,c ,(1- w)) ,(1- w) ,c))))
                    (shifted `(wrap ,w (ash ,x (- ,n)))) (m `(wrap ,w (ash ,(ash 1 (1- w)) (- ,n)))))
               (push `(wrap ,w (- (logxor ,shifted ,m) ,m)) out)))))
+      ;; a word's leading zeros as the exponent of its highest bit, which a conversion from a signed word finds: the
+      ;; bit below it cleared, so that rounding cannot carry into the exponent; a set top bit leaves the sign in the
+      ;; difference, which the maximum takes to 0
+      (when (and (consp expr) (eq (car expr) 'clz) (eql (second expr) w) (= w 32))
+        (let* ((x (third expr)) (y `(logand ,x (logxor (wrap ,w (ash ,x -1)) ,(1- (ash 1 w))))))
+          (push `(max 0 (sext ,w (wrap ,w (min 32 (sext ,w (wrap ,w (- 158 (ash (int-to-f :f32 :rne (sext ,w ,y)) -23))))))))
+                out)))
       (when (and (consp expr) (member (car expr) '(sats-p satu-p)) (= (length expr) 3) (integerp (second expr)))
         (let* ((k (second expr)) (x (third expr)) (signed (eq (car expr) 'sats-p))
                (lo (if signed (- (ash 1 (1- k))) 0)) (hi (1- (ash 1 (if signed (1- k) k)))))
