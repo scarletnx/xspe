@@ -42,11 +42,12 @@
     (check "expr-undef-to-zero leaves if test intact"
            (equal (expr-undef-to-zero '(if (= (undefined 32) 0) 1 2))
                   '(if (= (undefined 32) 0) 1 2)))
-    ;; a form that holds its part twice at each of 64 levels is 2^64 parts as a tree
-    (check "expr-undef-to-zero ends at a search's budget"
-           (let ((x '(:reg a)))
-             (dotimes (i 64) (setq x (list 'logior x x)))
-             (eq (with-effort (1000) (expr-undef-to-zero x)) :past-budget)))
+    ;; a form that holds its part twice at each of 64 levels is 2^64 parts as a tree, and 65 forms: each is a step
+    (let ((x '(:reg a)))
+      (dotimes (i 64) (setq x (list 'logior x x)))
+      (check "expr-undef-to-zero reads a shared form once" (eq (with-effort (1000) (expr-undef-to-zero x)) x))
+      (check "expr-undef-to-zero ends at a search's budget"
+             (eq (with-effort (32) (expr-undef-to-zero x)) :past-budget)))
 
     ;; 3. Direct prove-same soundness: guest (undefined w) may be refined by any w-bit host value,
     ;;    while host (undefined w) never covers a defined guest value, and out-of-width or

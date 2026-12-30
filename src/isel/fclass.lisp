@@ -92,3 +92,8 @@
 (defrewrite b2i-fzero-p-64-is-magnitude-zero (x)
   (b2i (fzero-p :f64 x))
   (b2i (= (logand x #x7FFFFFFFFFFFFFFF) 0)))
+
+;; a value in a register that is no zero, as B2I reads it (a flag of a result that underflowed: the R5900's U)
+(defrewrite b2i-not-fzero-p-64-is-magnitude-above-zero (x)
+  (b2i (not (fzero-p :f64 (:call-result x 64))))
+  (b2i (> (logand (:call-result x 64) #x7FFFFFFFFFFFFFFF) 0)))

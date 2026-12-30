@@ -1729,7 +1729,7 @@
                    (t (let ((u (and *range-leaf* (funcall *range-leaf* x))))
                         (and u (values 0 (1- (ash 1 u)))))))))
           ((not (consp x)) nil)
-          ((and (member (car x) '(:reg :rf :slot aref)) *uwidth-leaf* (funcall *uwidth-leaf* x))
+          ((and (member (car x) '(:reg :rf :slot :call-result aref)) *uwidth-leaf* (funcall *uwidth-leaf* x))
            (let ((u (funcall *uwidth-leaf* x)))
              (values 0 (1- (ash 1 u)))))
           ((and (eq (car x) 'sext) (integerp (second x)))

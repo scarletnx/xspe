@@ -728,9 +728,7 @@
 
   (defun expr-undefined-p (v)
     "does V contain an architectural (undefined ...) form (docs/norm.md, topic 6)?"
-    (and (consp v)
-         (or (and (symbolp (car v)) (string= (symbol-name (car v)) "UNDEFINED"))
-             (some #'expr-undefined-p (cdr v)))))
+    (dag-some (lambda (y) (and (symbolp (car y)) (string= (symbol-name (car y)) "UNDEFINED"))) v))
 
   (defun expr-never-equal-p (a b field-widths)
     "do static field expressions A and B differ for every value of the fields

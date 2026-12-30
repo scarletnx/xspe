@@ -278,19 +278,22 @@
      gives no width passes)? The engines prove with registers of 64 bits: an
      SPU's 128-bit register read there had its preferred word read as 0, and
      bi's npc proved to be 0"
-    (labels ((ok (x)
-               (cond ((atom x) t)
-                     ((eq (car x) 'quote) t)
-                     ((member (car x) '(:reg :rf :slot :fpr))
-                      (let ((w (and *uwidth-leaf* (funcall *uwidth-leaf* x))))
-                        (or (not (integerp w)) (<= w 64))))
-                     (t (every #'ok (cdr x))))))
-      (ok expr)))
+    (not (dag-some (lambda (x)
+                     (and (member (car x) '(:reg :rf :slot :fpr)) *uwidth-leaf*
+                          (let ((w (funcall *uwidth-leaf* x))) (and (integerp w) (> w 64)))))
+                   expr)))
+
+  (defparameter *tree-beside-shared-forms* 1000000
+    "the most forms, read as a tree, of an expression that COVER-SHARED covers as a tree too where its shared cover has a
+     plan: a tree cover's memory goes with them (the R5900's MUL.S has 937,446, its MADD.S 39 million)")
 
   (defun cover-shared (expr kind memo)
     "COVER-WHOLE of EXPR, its forms read two or more times each a temporary where it is large (core's
      DAG-COVER, #2949): a value of a known width of at most 64 bits (unsigned, as its :call-result says),
-     no test, no place and not static, read as a register (:call-result (%dag k) w), w its width. Where
+     no test, no place and not static, read as a register (:call-result (%dag k) w), w its width, or
+     (:call-result (%dag k z) w) where its low z bits are 0 (LOW-ZERO-BITS: a double's sign beside its
+     exponent, which DOUBLE-FACTS reads). A third and a fourth value then: the tree cover's cost and plan,
+     cheaper at times (a temporary is no part of its reader's tile), up to *TREE-BESIDE-SHARED-FORMS*. Where
      the shared cover finds no plan (a temporary hides a fact a tile needs, as a float operand's finite
      range), the tree cover; and where that finds none, a fused single by the steps of its rounding to odd
      (fexact.lisp's FP-SINGLE-RULE-ALTERNATIVES)"
@@ -299,8 +302,12 @@
           (dag-cover expr kind #'whole
                      (lambda (y) (and (not (keywordp (car y))) (not (member (car y) '(= /= < <= > >= and or not if)))
                                       (not (static-p y)) (let ((w (uwidth y))) (and w (<= w 64)))))
-                     (lambda (y k) (list :call-result (list '%dag k) (uwidth y))))
-        (multiple-value-bind (c p) (if (or (eq how :tree) (null p)) (whole expr kind) (values c p))
+                     (lambda (y k) (let ((z (low-zero-bits y)))
+                                     (list :call-result (if (> z 0) (list '%dag k z) (list '%dag k)) (uwidth y)))))
+        (when (and p (not (eq how :tree)))
+          (multiple-value-bind (c2 p2) (if (dag-larger-p expr *tree-beside-shared-forms*) (values nil nil) (whole expr kind))
+            (return-from cover-shared (values (if *plan-cost* (funcall *plan-cost* p kind) c) p (and p2 c2) p2))))
+        (multiple-value-bind (c p) (whole expr kind)
           (multiple-value-bind (top steps)
               (and (null c) (dag-replace (lambda (x) (fp-single-rule-alternatives x :steps)) expr))
             (if top (dag-cover-steps top steps kind #'whole) (values c p)))))))
@@ -335,10 +342,12 @@
             (let* ((store (eq kind :effect))
                    (w (if (eq (car target) :slot) (third target) 64))
                    (raw (simp (if store e `(wrap ,(if (eq kind :v128) 128 64) ,e))))
-                   (expr (static-split (or (and guards (lane-index-fields raw) (static-split-lanes raw (funcall guards) t)) raw))))
+                   (expr (static-split (or (and guards (lane-index-fields raw) (static-split-lanes raw (funcall guards) t)) raw)))
+                   (tree-c nil) (tree-p nil))   ; the tree cover beside a shared one: CASE-VARIANT keeps the cheaper set
               (multiple-value-bind (best-c best-p)
                   (multiple-value-bind (c p)
-                      (multiple-value-bind (c p) (cover-shared expr kind memo)
+                      (multiple-value-bind (c p c2 p2) (cover-shared expr kind memo)
+                        (setq tree-c c2 tree-p p2)
                         ;; no cover: try substituting guard-fixed fields first (avoids splitting
                         ;; remaining lane index fields when the host takes them directly), then
                         ;; STATIC-SPLIT-LANES over any remaining small lane-index fields
@@ -371,10 +380,11 @@
                             ;; a next pc: also its spellings of branchsel.lisp, the cheaper kept
                             (cover-next-pc c p expr kind memo target))))))
                 (cond
-                  ;; the engines' pieces model integers of 64 bits or less and main memory's stores
+                  ;; the engines' pieces model integers of 64 bits or less and main memory's stores, and cover their
+                  ;; candidates as trees: not for an expression that COVER-SHARED took by its shared forms
                   ((and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p)
                         (or (eq kind :i64) (eq (car target) :store))
-                        (engine-leaves-p expr))
+                        (not (dag-larger-p expr)) (engine-leaves-p expr))
                    (multiple-value-bind (c p)
                        (port-improve-cover expr kind w best-c best-p
                                            :memo memo :fields *field-widths*
@@ -390,8 +400,8 @@
                        (port-imm-improve expr kind 128 best-c best-p
                                          :memo memo :fields *field-widths* :slots (or slots (port-active-slots))
                                          :isa *prove-isa* :guards-fn guards)
-                     (values c p best-c best-p)))
-                  (t (values best-c best-p))))))))))
+                     (values c p (or tree-c best-c) (or tree-p best-p))))
+                  (t (values best-c best-p tree-c tree-p))))))))))
 
   (defun normal-cover-strategy (leaves)
     "the tree cover as a strategy for a front whose expressions are already

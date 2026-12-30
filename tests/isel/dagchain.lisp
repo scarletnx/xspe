@@ -10,6 +10,10 @@
 ;;;;    core SUBLIS-SHARED);
 ;;;;  - STATIC-FOLD walks each form once.
 ;;;; Before, each of these copied the tree and filled the cons container.
+;;;;
+;;;; What reads a whole expression, in core, in the search and in the prover, asks each shared form once: a chain of
+;;;; 60 values, each read twice (2^60 nodes as a tree), is read here by each of them, and what it asks is counted. The
+;;;; R5900's MADD.S has 39 and 468 million nodes as trees and some hundred shared forms.
 
 (in-package :core)
 
@@ -106,3 +110,82 @@
             (<= (chn-dag-size folded) 400) (not (mentions-p folded '(fpscr))) (eq folded (seed-fold folded seeds)))
     (format t "cond-as-if: ~:[over~;at most~] 400 conses, ~:[a COND is left~;no COND is left~], ~:[another~;the same~] form again~%"
             (<= (chn-dag-size ifs) 400) (not (mentions-p ifs '(cond))) (eq ifs (cond-as-if ifs)))))
+
+;; Each reader of a whole form on a chain of 60 values, 2^60 nodes as a tree and 241 forms: what it gives, and how often it
+;; asked what it asks of a form, where that can be counted.
+(defun chain-60 (leaf &optional (one 1))
+  (let ((v leaf)) (dotimes (i 60 v) (setq v `(wrap 32 (logxor ,v (+ (ash ,v 1) ,one)))))))
+
+(let* ((asked 0) (x (chain-60 '(:reg ra))) (undefined (chain-60 '(core::undefined 32))) (divided (chain-60 '(floor (:reg ra) (:reg rb))))
+       (count (lambda (v) (lambda (y) (declare (ignore y)) (incf asked) v))))
+  (flet ((show (what value) (format t "~A: ~S, ~D asked~%" what value asked) (setq asked 0)))
+    (show "dag-some" (dag-some (funcall count nil) x))
+    (let ((seen (make-hash-table :test 'eq)))
+      (dag-some (funcall count nil) x seen)
+      (setq asked 0)
+      (show "dag-some, again with its table" (dag-some (funcall count nil) x seen)))
+    (show "dag-some, nothing below the first" (dag-some (lambda (y) (declare (ignore y)) (incf asked) (values nil t)) x))
+    (let ((*uwidth-leaf* (funcall count 64))) (show "engine-leaves-p" (engine-leaves-p x)))
+    (let ((*uwidth-leaf* (funcall count 128))) (show "engine-leaves-p of a wide register" (engine-leaves-p x)))
+    (show "image-leaves" (chn-dag-size (image-leaves x (funcall count '(:reg rb)))))
+    (show "abstract-pure-calls" (length (third (multiple-value-list (core::abstract-pure-calls x x (funcall count nil))))))
+    (show "port-unstatic" (chn-dag-size (port-unstatic (chain-60 '(:static (= ra 0) 1 (:reg ra))))))
+    (show "expr-undefined-p" (list (and (core::expr-undefined-p x) t) (and (core::expr-undefined-p undefined) t)))
+    (show "division-form-p" (list (and (core::division-form-p x) t) (and (core::division-form-p divided) t)))
+    (show "expr-undef-to-zero" (let ((v '(core::undefined 32)))
+                                 (dotimes (i 60) (setq v `(logior (ash ,v 1) (if (= ra 0) ,v 1))))
+                                 (let ((z (core::expr-undef-to-zero v))) (list (chn-dag-size z) (and (core::expr-undefined-p z) t)))))
+    (show "mentions-form-p" (list (and (core::mentions-form-p x '(:reg rb)) t) (and (core::mentions-form-p x '(:reg ra)) t)))
+    (show "poly-subst-raw" (let ((y (poly-subst-raw `(let ((q ,x)) (+ q q)) nil))) (list (eq (second y) (third y)) (eq (second y) x))))))
+
+;; PROVE-SAME blasts a closed form once (KEPT-ON-PATH), and its own steps before it are readers as those above
+(flet ((shown (what a b) (format t "~A: ~(~A~)~%" what (car (prove-same a b :fields '((ra . 5)))))))
+  (shown "the chain and itself written apart" (chain-60 '(:reg ra)) (chain-60 '(:reg ra)))
+  (shown "the chain and one of other spellings" (chain-60 '(:reg ra))
+         (let ((v '(:reg ra))) (dotimes (i 60 v) (setq v `(wrap 32 (logxor (- (+ ,v ,v) -1) ,v))))))
+  (shown "the chain and one of another start" (chain-60 '(wrap 32 (:reg ra))) (chain-60 '(wrap 16 (:reg ra)))))
+
+;; PROVE-SAME looks for a call of a function it does not know in each side as a form: a plan's whole value may be one, and
+;; the guest's an atom beside it
+(defpackage :dagchain-guest (:use))
+(defun dagchain-guest::odd-of (x) (logior (* 2 x) 1))
+(flet ((shown (what a b) (format t "~A: ~(~S~)~%" what (car (prove-same a b :fields '((ra . 5)))))))
+  (shown "a constant and a call" 7 '(dagchain-guest::odd-of (:reg ra)))
+  (shown "a call and a constant" '(dagchain-guest::odd-of (:reg ra)) 7)
+  (shown "a call and itself" '(dagchain-guest::odd-of (:reg ra)) (list 'dagchain-guest::odd-of (list :reg 'ra))))
+
+(let ((table (make-hash-table :test 'eq)) (made 0) (x '(f)) (y '(g)))
+  (labels ((kept (form key path asks &optional inner)
+             (let ((core::*path-asked* nil))
+               (let ((v (core::kept-on-path table form key path
+                                            (lambda ()
+                                              (when inner (funcall inner))
+                                              (when asks (setq core::*path-asked* asks))
+                                              (incf made)))))
+                 (list v core::*path-asked*)))))
+    (format t "kept-on-path: ~S ~S, another key ~S~%" (kept x '(8) 1 nil) (kept x '(8) 2 nil) (kept x '(16) 1 nil))
+    (format t "  one that asked its path: ~S ~S, on another ~S~%" (kept x '(24) 1 :path) (kept x '(24) 1 :path) (kept x '(24) 2 :path))
+    (format t "  one that is new each time: ~S ~S~%" (kept x '(32) 1 :new) (kept x '(32) 1 :new))
+    ;; what a form asks, the form that reads it asks too, also where its answer was kept
+    (format t "  a form over one that asked: ~S~%"
+            (second (kept y '(8) 1 nil (lambda () (core::kept-on-path table x '(24) 1 (lambda () (error "it was kept")))))))))
+
+;; a product on each side beside a sum of doubles: by congruence of the products (*PROVE-MUL-MEMO*), no multiplier is asked
+;; about. Where the two registers are one, the factors are equal only by that, and two multipliers are past the budget
+(let* ((a '(logior 8388608 (wrap 23 (:reg ra)))) (b '(logior 8388608 (wrap 23 (:reg rb))))
+       (sum '(fadd :f64 :rne (ash (wrap 11 (:reg ra)) 45) (ash (wrap 11 (:reg rb)) 45)))
+       (*prove-budget* 20000))
+  (flet ((shown (what assume x y)
+           (format t "~A: ~(~A~)~%" what
+                   (car (prove-same `(wrap 64 (logxor ,sum (* ,a ,b))) `(wrap 64 (logxor ,sum (* ,x ,y)))
+                                    :fields '((ra . 5) (rb . 5)) :assume assume)))))
+    (shown "a product beside a sum of doubles, its factors changed over" nil b a)
+    (shown "the square of one of them, where they are one register" '(= ra rb) b b)
+    (shown "the square of one of them" nil b b)))
+
+;; a temporary of the shared cover (COVER-SHARED) keeps the two facts its reader's tile asks for: its width as a range, and in
+;; its name the low bits that are 0 (a double's sign, which stands beside its exponent and significand)
+(let ((*uwidth-leaf* (lambda (x) (and (eq (car x) :call-result) (third x)))))
+  (flet ((facts (x) (list (low-zero-bits x) (multiple-value-list (double-facts x)) (multiple-value-list (const-range x)))))
+    (format t "a temporary of 64 bits: ~S~%  whose low 63 are 0: ~S~%  of 11 bits: ~S~%" (facts '(:call-result (%dag 1) 64))
+            (facts '(:call-result (%dag 1 63) 64)) (facts '(:call-result (%dag 1) 11)))))

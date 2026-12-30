@@ -334,10 +334,8 @@
                (walk (y facts)
                  (if (or (atom y) (eq (car y) 'quote))
                      y
-                     (let ((hit (assoc facts (gethash y memo) :test #'eq)))
-                       (if hit
-                           (cdr hit)
-                           (let ((r (walk-1 y facts))) (push (cons facts r) (gethash y memo)) r)))))
+                     (let ((known (or (gethash facts memo) (setf (gethash facts memo) (make-hash-table :test 'eq)))))
+                       (or (gethash y known) (setf (gethash y known) (walk-1 y facts))))))
                (walk-1 (y facts)
                  (cond ((and (eq (car y) 'if) (= (length y) 4))
                         (destructuring-bind (test a b) (cdr y)
@@ -646,12 +644,51 @@
                         (when (> r res) (setq res r)))))))))
       (walk root nil)))
 
+  (defun abstract-pure-calls (a b pure-p)
+    "-> A and B with each distinct call of a pure function (PURE-P form) - or (nth-value k ...) of one -
+     a fresh variable of 64 bits, the variables ((name . 64) ...), and the test that two calls of one function
+     (at the same value index) on equal arguments are equal (Ackermann's): the same function applied the same
+     way gives the same value on both sides, whatever it computes; inner calls first"
+    (let ((terms nil) (n 0))
+      (labels ((intern-term (key)
+                 (let ((hit (assoc key terms :test #'equal)))
+                   (if hit
+                       (cdr hit)
+                       (let ((v (intern (format nil "%CALL~D" (incf n)) :core)))
+                         (push (cons key v) terms)
+                         v))))
+               (term (x walk)
+                 (cond ;; a plan's LET (its tiles' operands bound, PLAN-EXPR) put in, so that a call's arguments
+                       ;; are the values themselves on both sides; a plan node marks no value
+                       ((and (member (car x) '(let let*)) (consp (cdr x)) (consp (cddr x)) (null (cdddr x)))
+                        (let ((env nil))
+                          (dolist (bnd (second x))
+                            (let ((v (if (consp bnd) (car bnd) bnd)) (e (if (consp bnd) (second bnd) nil)))
+                              (push (cons v (if (and env (eq (car x) 'let*)) (dag-sublis env e) e)) env)))
+                          (values (funcall walk (dag-sublis env (third x))) t)))
+                       ((eq (car x) '%plan-node) (values (funcall walk (third x)) t))
+                       ((and (eq (car x) 'nth-value) (= (length x) 3) (integerp (second x)) (>= (second x) 0)
+                             (consp (third x)) (funcall pure-p (third x)))
+                        (let ((k (second x)) (call (third x)))
+                          (values (intern-term (cons (if (= k 0) (car call) (cons (car call) k)) (mapcar walk (cdr call)))) t)))
+                       ((funcall pure-p x) (values (intern-term (cons (car x) (mapcar walk (cdr x)))) t)))))
+        (let* ((a2 (dag-rewrite #'term a)) (b2 (dag-rewrite #'term b))
+               (vars (mapcar (lambda (tv) (cons (cdr tv) 64)) terms))
+               (same (loop for (t1 . v1) in terms
+                           append (loop for (t2 . v2) in terms
+                                        when (and (string< (symbol-name v1) (symbol-name v2)) (equal (car t1) (car t2))
+                                                  (= (length t1) (length t2)))
+                                          collect `(or (not (and ,@(mapcar (lambda (x y) `(= ,x ,y)) (cdr t1) (cdr t2))))
+                                                       (= ,v1 ,v2))))))
+          (values a2 b2 vars (and same `(and ,@same)))))))
+
   (defun abstract-common-field-exprs (a b assume fields simp-fn range-fn)
     "Replace large pure field subexpressions common to A and B (up to SIMP-FN) with sound bounded
      fresh input tags (:abs-common-u id w) / (:abs-common-s id w). Returns (values a' b' assume' count)."
     (when (null fields) (return-from abstract-common-field-exprs (values a b assume 0)))
     (let ((in-a (make-hash-table :test 'equal))
           (repl (make-hash-table :test 'equal))
+          (seen-a (make-hash-table :test 'eq)) (seen-b (make-hash-table :test 'eq))
           (next 0))
       (labels ((bounds-of (ea eb)
                  (cond
@@ -677,8 +714,9 @@
                                        (let ((w (1+ (max (integer-length lo) (integer-length hi)))))
                                          (if (<= w 128) (values :abs-common-s w) (values nil nil))))))
                               (values nil nil)))))))
+               (new-p (e seen) (and (consp e) (not (gethash e seen)) (setf (gethash e seen) t)))
                (collect-a (e)
-                 (when (consp e)
+                 (when (new-p e seen-a)
                    (if (symbolp (car e))
                        (multiple-value-bind (ok sz) (pure-field-expr-p e fields)
                          (if (and ok (>= sz 16))
@@ -687,7 +725,7 @@
                                (dolist (c (cdr e)) (collect-a c)))))
                        (progn (collect-a (car e)) (collect-a (cdr e))))))
                (find-b (e)
-                 (when (consp e)
+                 (when (new-p e seen-b)
                    (if (symbolp (car e))
                        (multiple-value-bind (ok sz) (pure-field-expr-p e fields)
                          (let ((ea (and ok (>= sz 16) (gethash (funcall simp-fn e) in-a))))
@@ -716,8 +754,9 @@
 
   (defun expr-has-float-or-unknown-p (x)
     "True when X contains :unknown, plan wrappers, or any float operator."
-    (cond ((atom x) (eq x :unknown))
-          ((member (car x) '(:unknown %plan-node let let*
+    (if (atom x) (eq x :unknown)
+        (dag-some (lambda (y)
+                    (or (member :unknown y) (member (car y) '(%plan-node let let*
                              fadd fsub fmul fdiv fsqrt ffma ffma-scale frem fcmp fcvt
                              feq flt fle funord fcmp-signals
                              fcvt-to-int fcvt-from-int int-to-f fflags
@@ -725,14 +764,13 @@
                              fround fround-int fround-parts fnan fneg fabs fcopysign
                              fquiet fdefault-nan fcanon fdaz fftz finfinity
                              fnan-p fsnan-p finf-p fzero-p fsubnormal-p fsign fsig funit-exp
-                             frecip frsqrt)) t)
-          (t (or (expr-has-float-or-unknown-p (car x)) (expr-has-float-or-unknown-p (cdr x))))))
+                             frecip frsqrt)))) x)))
 
   (defun expr-trivial-same-p (a b simp-fn)
     "Fast-path syntactic identity check before invoking SAT (pure non-float expressions only)."
     (and (not (expr-has-float-or-unknown-p a))
          (not (expr-has-float-or-unknown-p b))
-         (or (equal a b) (equal (funcall simp-fn a) (funcall simp-fn b)))))
+         (or (same-dag-p a b) (same-dag-p (funcall simp-fn a) (funcall simp-fn b)))))
 
   (defvar *prove-small-split* t "when non-nil, PROVE-SMALL-FIELD-SPLIT splits <=2-bit IF selector fields")
   (defvar *prove-bit-split-depth* 3 "max remaining recursive 1-bit field splits in PROVE-SMALL-FIELD-SPLIT")
@@ -748,22 +786,14 @@
                 (assoc (second lhs) fields)
                 (integerp (third lhs)) (>= (third lhs) 0)))))
 
+  (defun if-test-some (fn x)
+    "the first value, not nil, that FN gives for a form inside the test of an IF of X (DAG-SOME)"
+    (let ((asked (make-hash-table :test 'eq)))
+      (dag-some (lambda (y) (and (eq (car y) 'if) (= (length y) 4) (dag-some fn (second y) asked))) x)))
+
   (defun find-bit-split-test (x fields)
     "First 1-bit field test (= (bit-at f bit) k) for a symbol F in FIELDS inside an IF test of X."
-    (let ((seen (make-hash-table :test 'eq)))
-      (labels ((in-cond (c)
-                 (cond ((atom c) nil)
-                       ((bit-split-test-p c fields) c)
-                       (t (or (in-cond (car c)) (in-cond (cdr c))))))
-               (walk (y)
-                 (when (and (consp y) (not (eq (car y) 'quote)) (not (gethash y seen)))
-                   (setf (gethash y seen) t)
-                   (cond ((and (eq (car y) 'if) (consp (cdr y)) (consp (cddr y)) (consp (cdddr y)) (null (cddddr y)))
-                          (or (in-cond (second y)) (walk (third y)) (walk (fourth y))))
-                         ((member (car y) '(let let*))
-                          (or (some (lambda (b) (and (consp b) (walk (second b)))) (second y)) (some #'walk (cddr y))))
-                         (t (some #'walk (cdr y)))))))
-        (walk x))))
+    (if-test-some (lambda (c) (and (bit-split-test-p c fields) c)) x))
 
   (defun subst-test-fold (x test val simp-fn)
     "Substitute boolean VAL (T or NIL) for subexpressions EQUAL to TEST in DAG X, folding constant IFs via SIMP-FN."
@@ -789,23 +819,10 @@
 
   (defun find-small-split-field (x fields)
     "First <=2-bit field entry (sym . w) in FIELDS appearing in (= sym k) inside an IF test of X."
-    (let ((seen (make-hash-table :test 'eq)))
-      (labels ((in-cond (c)
-                 (cond ((atom c) nil)
-                       ((and (eq (car c) '=) (consp (cdr c)) (consp (cddr c)) (null (cdddr c))
-                             (symbolp (second c)) (integerp (third c))
-                             (let ((fe (assoc (second c) fields))) (and fe (<= (cdr fe) 2))))
-                        (assoc (second c) fields))
-                       (t (or (in-cond (car c)) (in-cond (cdr c))))))
-               (walk (y)
-                 (when (and (consp y) (not (eq (car y) 'quote)) (not (gethash y seen)))
-                   (setf (gethash y seen) t)
-                   (cond ((and (eq (car y) 'if) (consp (cdr y)) (consp (cddr y)) (consp (cdddr y)) (null (cddddr y)))
-                          (or (in-cond (second y)) (walk (third y)) (walk (fourth y))))
-                         ((member (car y) '(let let*))
-                          (or (some (lambda (b) (and (consp b) (walk (second b)))) (second y)) (some #'walk (cddr y))))
-                         (t (some #'walk (cdr y)))))))
-        (walk x))))
+    (if-test-some (lambda (c)
+                    (and (eq (car c) '=) (= (length c) 3) (symbolp (second c)) (integerp (third c))
+                         (let ((fe (assoc (second c) fields))) (and fe (<= (cdr fe) 2) fe))))
+                  x))
 
   (defun subst-field-fold (x f k simp-fn)
     "Substitute integer K for symbol F in DAG X, folding constant IF conditions via SIMP-FN."

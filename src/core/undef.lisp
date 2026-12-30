@@ -89,9 +89,7 @@
 
   (defun division-form-p (x)
     "does X divide (TRUNCATE, REM, FLOOR, MOD) by a divisor that is no constant? (A LET's bindings too)"
-    (and (consp x) (not (eq (car x) 'quote))
-         (or (and (member (car x) '(truncate rem floor mod)) (= (length x) 3) (not (integerp (third x))))
-             (some #'division-form-p (if (symbolp (car x)) (cdr x) x)))))
+    (dag-some (lambda (y) (and (member (car y) '(truncate rem floor mod)) (= (length y) 3) (not (integerp (third y))))) x))
 
   (defun undef-form-p (x)
     "is X an architectural (undefined ...) or (undefined-behavior) form?"
@@ -109,39 +107,25 @@
   (defun expr-undef-to-zero (x)
     "materialize architectural (undefined w) forms in transparent bit-placement
      and control-choice positions of X to 0 (the reference value, docs/norm.md
-     topic 6), leaving (undefined-behavior) and non-transparent positions intact.
-     Each part made is a step of the search under way: a form that shares its parts is made as a tree, and that of
-     one instruction of a guest's geometry unit is past 40 million conses"
-    (cond
-      ((atom x) x)
-      ((and (symbolp (car x)) (string= (symbol-name (car x)) "UNDEFINED") (= (length x) 2)) 0)
-      ((not (symbolp (car x))) x)
-      (t
+     topic 6), leaving (undefined-behavior) and non-transparent positions intact; a shared form once, and
+     each a step of the search under way"
+    (dag-rewrite
+     (lambda (x walk)
        (effort-check)
-       (let ((op (car x)) (args (cdr x)))
-         (cond
-           ((and (eq op 'if) (<= 2 (length args) 3))
-            `(if ,(first args) ,(expr-undef-to-zero (second args))
-                 ,@(when (cddr args) (list (expr-undef-to-zero (third args))))))
-           ((and (eq op 'wrap) (= (length args) 2))
-            `(wrap ,(first args) ,(expr-undef-to-zero (second args))))
-           ((and (eq op 'ldb) (= (length args) 2) (consp (first args))
-                 (eq (caar args) 'byte) (eql (third (first args)) 0))
-            `(ldb ,(first args) ,(expr-undef-to-zero (second args))))
-           ((and (eq op 'dpb) (= (length args) 3) (consp (second args))
-                 (eq (caadr args) 'byte)
-                 (integerp (second (second args))) (integerp (third (second args))))
-            `(dpb ,(expr-undef-to-zero (first args)) ,(second args)
-                  ,(expr-undef-to-zero (third args))))
-           ((and (eq op 'ash) (= (length args) 2) (integerp (second args)) (>= (second args) 0))
-            `(ash ,(expr-undef-to-zero (first args)) ,(second args)))
-           ((eq op 'logior) `(logior ,@(mapcar #'expr-undef-to-zero args)))
-           ((and (member op '(let let*)) (consp (cdr args)))
-            `(,op ,(first args) ,@(butlast (cdr args)) ,(expr-undef-to-zero (car (last args)))))
-           ((and (eq op 'progn) (consp args))
-            `(progn ,@(butlast args) ,(expr-undef-to-zero (car (last args)))))
-           ((and (eq op 'the) (= (length args) 2))
-            `(the ,(first args) ,(expr-undef-to-zero (second args))))
-           ((and (eq op 'model-choice) (consp args))
-            `(model-choice ,(expr-undef-to-zero (first args)) ,@(cdr args)))
-           (t x)))))))
+       (let* ((op (car x)) (args (cdr x)) (n (length args)) (b (find-if (lambda (a) (and (consp a) (eq (car a) 'byte))) args)))
+         (flet ((at (&rest places)      ; X with the operands at PLACES rewritten, the others as they are
+                  (let ((new (loop for a in args for i from 0 collect (if (member i places) (funcall walk a) a))))
+                    (values (if (every #'eq new args) x (cons op new)) t))))
+           (cond
+             ((not (symbolp op)) (values x t))
+             ((and (string= (symbol-name op) "UNDEFINED") (= n 1)) (values 0 t))
+             ((and (eq op 'if) (<= 2 n 3)) (at 1 2))
+             ((and (member op '(wrap the)) (= n 2)) (at 1))
+             ((and (eq op 'ldb) (= n 2) (eq b (first args)) (eql (third b) 0)) (at 1))
+             ((and (eq op 'dpb) (= n 3) (eq b (second args)) (integerp (second b)) (integerp (third b))) (at 0 2))
+             ((and (eq op 'ash) (= n 2) (integerp (second args)) (>= (second args) 0)) (at 0))
+             ((eq op 'logior) (values nil nil))      ; every operand
+             ((or (and (member op '(let let*)) (> n 1)) (and (eq op 'progn) args)) (at (1- n)))
+             ((and (eq op 'model-choice) args) (at 0))
+             (t (values x t))))))
+     x)))

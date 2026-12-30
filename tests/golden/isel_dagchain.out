@@ -11,4 +11,33 @@ dag-replace: at most 400 conses, the form is gone, more (MORE), 49 forms asked
 cond-as-if: (IF (= A 1) 2 3), a clause of its test alone (IF (= A 1) (= A 1) (= B 2))
 seed-fold: at most 400 conses, the field is gone, the same form again
 cond-as-if: at most 400 conses, no COND is left, the same form again
+dag-some: NIL, 303 asked
+dag-some, again with its table: NIL, 0 asked
+dag-some, nothing below the first: NIL, 1 asked
+engine-leaves-p: T, 1 asked
+engine-leaves-p of a wide register: NIL, 1 asked
+image-leaves: 762, 8 asked
+abstract-pure-calls: 0, 482 asked
+port-unstatic: 729, 0 asked
+expr-undefined-p: (NIL T), 0 asked
+division-form-p: (NIL T), 0 asked
+expr-undef-to-zero: (780 NIL), 0 asked
+mentions-form-p: (NIL T), 0 asked
+poly-subst-raw: (T T), 0 asked
+the chain and itself written apart: proved
+the chain and one of other spellings: proved
+the chain and one of another start: refuted
+a constant and a call: :refuted
+a call and a constant: :refuted
+a call and itself: :proved
+kept-on-path: (1 NIL) (1 NIL), another key (2 NIL)
+  one that asked its path: (3 :PATH) (3 :PATH), on another (4 :PATH)
+  one that is new each time: (5 :NEW) (6 :NEW)
+  a form over one that asked: :PATH
+a product beside a sum of doubles, its factors changed over: proved
+the square of one of them, where they are one register: proved
+the square of one of them: refuted
+a temporary of 64 bits: (0 (NIL) (0 18446744073709551615))
+  whose low 63 are 0: (63 (52 NIL NIL) (0 18446744073709551615))
+  of 11 bits: (0 (NIL) (0 2047))
 [exit 0]

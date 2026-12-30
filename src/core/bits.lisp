@@ -428,8 +428,7 @@
   (defun mentions-form-p (x form)
     "does X hold FORM (EQUAL)?"
     (or (equal x form)
-        (and (consp x) (not (eq (car x) 'quote))
-             (some (lambda (y) (mentions-form-p y form)) (if (symbolp (car x)) (cdr x) x)))))
+        (dag-some (lambda (y) (some (lambda (z) (equal z form)) (if (symbolp (car y)) (cdr y) y))) x)))
 
   (defun guest-proof-guard-implied-p (g guards)
     "is static guard G present in GUARDS, or equivalent via (not (= a b)) <-> (/= a b)?"

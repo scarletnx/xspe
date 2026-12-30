@@ -132,6 +132,8 @@
             ((member (car x) '(logior logxor)) (reduce #'min (mapcar #'low-zero-bits (cdr x))))
             ((eq (car x) 'logand) (reduce #'max (mapcar #'low-zero-bits (cdr x))))
             ((and (eq (car x) 'if) (= (length x) 4)) (min (low-zero-bits (third x)) (low-zero-bits (fourth x))))
+            ;; a shared form's temporary (search.lisp's COVER-SHARED) says it in its name
+            ((and (eq (car x) :call-result) (consp (second x)) (eq (car (second x)) '%dag)) (or (third (second x)) 0))
             (t 0))))
 
   (defun fexact-lane-width (x)
@@ -238,7 +240,9 @@
           ((and (consp x) (eq (car x) 'ash) (eql (third x) 52)) (double-facts-1 (list 'logior x)))
           ;; the sign cleared or flipped, however spelled: the same magnitude
           (sign (double-facts operand))
-          ((and (consp x) (eq (car x) 'ash) (eql (third x) 63)) (values 52 nil nil))
+          ((and (consp x) (or (and (eq (car x) 'ash) (eql (third x) 63))
+                              (and (eq (car x) :call-result) (eql (third x) 64) (>= (low-zero-bits x) 63))))
+           (values 52 nil nil))
           ;; binary64 arithmetic exponent bounds (core's F64-OP-FACTS)
           ((and (consp x) (member (car x) '(fmul fadd fsub fdiv)) (eq (second x) :f64) (= (length x) 5))
            (core::f64-op-facts (car x) (fourth x) (fifth x) #'double-facts

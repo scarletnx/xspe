@@ -21,24 +21,24 @@
       = /= < > <= >= zerop plusp minusp logbitp logtest
       not null and or mem-read le-mem word-mem bit-at byte the progn))
 
-  (defun poly-subst-raw (x raw-env)
+  (defun poly-subst-raw (x raw-env &optional (closed (make-hash-table :test 'eq)))
     "Substitute LET-bound variables in X using RAW-ENV so opaque atoms match
-     structurally even across LET bindings."
-    (cond
-      ((symbolp x)
-       (let ((hit (assoc x raw-env)))
-         (if hit (cdr hit) x)))
-      ((atom x) x)
-      ((member (car x) '(quote byte)) x)
-      ((member (car x) '(let let*))
-       (let ((cur raw-env))
-         (dolist (b (second x))
-           (let* ((var (if (consp b) (car b) b))
-                  (init (if (consp b) (second b) nil))
-                  (sv (poly-subst-raw init (if (eq (car x) 'let*) cur raw-env))))
-             (push (cons var sv) cur)))
-         (poly-subst-raw (car (last (cddr x))) cur)))
-      (t (cons (car x) (mapcar (lambda (y) (poly-subst-raw y raw-env)) (cdr x))))))
+     structurally even across LET bindings. CLOSED keeps what is read under no
+     variable (a plan's operands, however often each is read)."
+    (flet ((new ()
+             (if (member (car x) '(let let*))
+                 (let ((cur raw-env))
+                   (dolist (b (second x) (poly-subst-raw (car (last (cddr x))) cur closed))
+                     (push (cons (if (consp b) (car b) b)
+                                 (poly-subst-raw (if (consp b) (second b) nil) (if (eq (car x) 'let*) cur raw-env) closed))
+                           cur)))
+                 (keep-same x (cons (car x) (mapcar (lambda (y) (poly-subst-raw y raw-env closed)) (cdr x)))))))
+      (cond
+        ((symbolp x) (let ((hit (assoc x raw-env))) (if hit (cdr hit) x)))
+        ((or (atom x) (member (car x) '(quote byte))) x)
+        (raw-env (new))
+        ((gethash x closed))
+        (t (setf (gethash x closed) (new))))))
 
   (defun poly-total-p (x &optional (depth 0))
     "Return T iff core expression X is guaranteed total (defined on all inputs,

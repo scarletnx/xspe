@@ -119,12 +119,10 @@
 
   (defun port-unstatic (x)
     "Convert (:static test a b) choices back to (if test a b) for PROVE-SAME."
-    (cond
-      ((atom x) x)
-      ((member (car x) '(quote byte)) x)
-      ((and (eq (car x) :static) (= (length x) 4))
-       (list 'if (port-unstatic (second x)) (port-unstatic (third x)) (port-unstatic (fourth x))))
-      (t (cons (car x) (mapcar #'port-unstatic (cdr x))))))
+    (dag-rewrite (lambda (y walk)
+                   (cond ((eq (car y) 'byte) (values y t))
+                         ((and (eq (car y) :static) (= (length y) 4)) (values (cons 'if (mapcar walk (cdr y))) t))))
+                 x))
 
   (defun port-prove-plan (orig-expr kind width cand-plan &key fields reg-width slots isa guards-fn)
     "Prove CAND-PLAN's host semantics equal to ORIG-EXPR via PROVE-SAME (or

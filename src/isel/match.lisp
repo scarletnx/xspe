@@ -932,8 +932,9 @@
          +simp-fold-bits+)))
 
   (defun simp (x)
-    "X simplified (SIMP-1), kept in *SIMP-MEMO* with a global entry cap across all contexts"
-    (cond ((atom x) x) ((null *simp-memo*) (simp-1 x))
+    "X simplified (SIMP-1), kept in *SIMP-MEMO* with a global entry cap across all contexts; where no search runs, in a
+     table of this call's: a form read twice is simplified once"
+    (cond ((atom x) x) ((null *simp-memo*) (let ((*simp-memo* (list nil)) (*simp-lane-leaves* (list nil))) (simp x)))
           (t (let ((tab (simp-memo-table)))
                (multiple-value-bind (hit found) (gethash x tab)
                  (if found hit (core::lru-ctx-put *simp-memo* tab x (simp-1 x tab) (min *memo-limit* 65536) #'simp-drop-hcons)))))))

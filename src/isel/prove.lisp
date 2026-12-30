@@ -945,8 +945,13 @@
              (push (cons x v) *prove-inputs*)
              v)))
       ((not (symbolp (car x))) (unprovable "not a form" x))
-      (t (let ((read (single-read-spelling x)))
-           (if read (blast read env need) (blast-form x env need))))))
+      (t (flet ((new () (let ((read (single-read-spelling x))) (if read (blast read env need) (blast-form x env need)))))
+           (if (or env *prove-undef-target*) (new) (blast-once x (list need *prove-host*) #'new))))))
+
+  (defun blast-once (x key new)
+    "NEW's vector or literal of closed form X, a shared form's once and not once for each way to it (KEPT-ON-PATH)"
+    (core::kept-on-path (or (gethash :forms *prove-node-memo*) (setf (gethash :forms *prove-node-memo*) (make-hash-table :test 'eq)))
+                        x key *blast-path* new))
 
   (defun single-read-spelling (x)
     "X, a reader of single precision of a quotient toward zero, as the reader
@@ -1128,22 +1133,16 @@
                    w)))
         ((eq op 'if)
          (let ((c (blast-bool (first args) env)))
-           (cond ((eql c 1) (blast (second args) env need))
-                 ((eql c 0) (blast (or (third args) 0) env need))
-                 ((and (or (undef-form-p (second args))
-                           (and (not (eql *blast-path* 1)) (null env) (fboundp 'static-p) (static-p (first args))))
-                       (eq (aig-sat (aig-and *blast-path* c) 10000) :unsat))
-                  (blast (or (third args) 0) env need))
-                 ((and (or (undef-form-p (third args))
-                           (and (not (eql *blast-path* 1)) (null env) (fboundp 'static-p) (static-p (first args))))
-                       (eq (aig-sat (aig-and *blast-path* (logxor 1 c)) 10000) :unsat))
-                  (blast (second args) env need))
-                 (t (bv-mux c
-                            (let ((*blast-path* (aig-and *blast-path* c)))
-                              (blast (second args) env need))
-                            (let ((*blast-path* (aig-and *blast-path* (logxor 1 c))))
-                              (blast (or (third args) 0) env need))
-                            need)))))
+           (flet ((dead-p (arm lit)
+                    (and (or (undef-form-p arm) (and (null env) (fboundp 'static-p) (static-p (first args))))
+                         (setq core::*path-asked* (or core::*path-asked* :path))
+                         (or (undef-form-p arm) (not (eql *blast-path* 1)))
+                         (eq (aig-sat (aig-and *blast-path* lit) 10000) :unsat)))
+                  (arm (x lit) (let ((*blast-path* (aig-and *blast-path* lit))) (blast (or x 0) env need))))
+             (cond ((eql c 1) (blast (second args) env need))
+                   ((or (eql c 0) (dead-p (second args) c)) (blast (or (third args) 0) env need))
+                   ((dead-p (third args) (logxor 1 c)) (blast (second args) env need))
+                   (t (bv-mux c (arm (second args) c) (arm (third args) (logxor 1 c)) need))))))
         ((member op '(let let*))
          (multiple-value-bind (new names) (blast-bindings op (first args) env)
            (let ((*fexact-bindings* names)) (blast-body (cdr args) new need))))
@@ -1305,6 +1304,7 @@
         ;; an undefined result is any W-bit value; on the guest side, match the host's bits (docs/norm.md, topic 6)
         ((and name (string= name "UNDEFINED"))
          (when *prove-run* (throw 'prove-run "an undefined value"))
+         (setq core::*path-asked* :new)
          (let ((w (or (const-int (first args) nil) 64)))
            (if (and (not *prove-host*) *prove-undef-target*)
                (bv-low (if (> *prove-undef-shift* 0) (bv-shr-const *prove-undef-target* *prove-undef-shift*) *prove-undef-target*) w)
@@ -1385,8 +1385,8 @@
                                   (bv-shl-var v (bv-low cv (length cv)) need (logxor 1 sign))
                                   need)))))))))
 
-  (defun blast-bool (x env)
-    "the literal of test X"
+  (defun blast-bool (x env &optional anew)
+    "the literal of test X; a closed one's is kept (BLAST-ONCE) but for ANEW"
     (let ((*prove-undef-target* nil))
       (cond
       ((eq x t) 1)
@@ -1395,6 +1395,7 @@
       ((symbolp x)
        (unprovable "a variable as a test" x))
       ((atom x) (unprovable "a test" x))
+      ((not (or env anew)) (blast-once x (list :test *prove-host*) (lambda () (blast-bool x nil t))))
       (t
        (let ((op (car x)) (args (cdr x)))
          (cond
@@ -1676,7 +1677,7 @@
                           (c (bv-constant v)))
                      (cond (c (and (<= 0 c 4) c))
                            (*prove-run* nil)
-                           ((eq (aig-sat (aig-and *blast-path*
+                           ((eq (aig-sat (aig-and (progn (setq core::*path-asked* (or core::*path-asked* :path)) *blast-path*)
                                                   (aig-or (bv-lt v (bv-const 0))
                                                           (bv-lt (bv-const 4) v)))
                                          10000)
@@ -2386,11 +2387,12 @@
 
   (defun prove-poly-fast (a b)
     "When A and B are explicitly compared modulo 2^W (1 <= W <= 64), try exact
-     modular polynomial identity testing (POLY-IDENTITY-P). Returns T iff proved."
+     modular polynomial identity testing (POLY-IDENTITY-P), which reads them as trees. Returns T iff proved."
     (flet ((wrap-p (x)
              (and (consp x) (eq (car x) 'wrap) (= (length x) 3)
                   (integerp (second x)) (<= 1 (second x) 64))))
       (cond
+        ((or (dag-larger-p a) (dag-larger-p b)) nil)
         ((and (wrap-p a) (wrap-p b) (= (second a) (second b)))
          (poly-identity-p (third a) (third b) (second a)))
         ((and (wrap-p a) (integerp b) (>= b 0) (< b (ash 1 (second a))))
@@ -2406,50 +2408,6 @@
          (let ((p (symbol-package (car x))))
            (and p (not (member (package-name p) '("COMMON-LISP" "CORE" "ISEL") :test #'string=))))
          (pure-definition-p (car x))))
-
-  (defun abstract-pure-calls (a b)
-    "-> A and B with each distinct call of a pure function (PURE-CALL-TERM-P) — or (nth-value k ...) of one —
-     a fresh variable of 64 bits, the variables ((name . 64) ...), and the test that two calls of one function
-     (at the same value index) on equal arguments are equal (Ackermann's): the same function applied the same
-     way gives the same value on both sides, whatever it computes; inner calls first"
-    (let ((terms nil) (n 0))
-      (labels ((intern-term (key)
-                 (let ((hit (assoc key terms :test #'equal)))
-                   (if hit
-                       (cdr hit)
-                       (let ((v (intern (format nil "%CALL~D" (incf n)) :isel)))
-                         (push (cons key v) terms)
-                         v))))
-               (walk (x)
-                 (cond ((atom x) x)
-                       ((eq (car x) 'quote) x)
-                       ;; a plan's LET (its tiles' operands bound, PLAN-EXPR) put in, so that a call's arguments
-                       ;; are the values themselves on both sides; a plan node marks no value
-                       ((and (member (car x) '(let let*)) (consp (cdr x)) (consp (cddr x)) (null (cdddr x)))
-                        (let ((env nil))
-                          (dolist (bnd (second x))
-                            (let ((v (if (consp bnd) (car bnd) bnd)) (e (if (consp bnd) (second bnd) nil)))
-                              (push (cons v (sublis (if (eq (car x) 'let*) env nil) e)) env)))
-                          (walk (sublis env (third x)))))
-                       ((eq (car x) '%plan-node) (walk (third x)))
-                       ((and (eq (car x) 'nth-value) (= (length x) 3) (integerp (second x)) (>= (second x) 0)
-                             (consp (third x)) (pure-call-term-p (third x)))
-                        (let* ((k (second x))
-                               (call (third x))
-                               (args (mapcar #'walk (cdr call)))
-                               (fn-key (if (= k 0) (car call) (cons (car call) k))))
-                          (intern-term (cons fn-key args))))
-                       (t (let ((y (cons (car x) (mapcar #'walk (cdr x)))))
-                            (if (pure-call-term-p y) (intern-term y) y))))))
-        (let* ((a2 (walk a)) (b2 (walk b))
-               (vars (mapcar (lambda (tv) (cons (cdr tv) 64)) terms))
-               (same (loop for (t1 . v1) in terms
-                           append (loop for (t2 . v2) in terms
-                                        when (and (string< (symbol-name v1) (symbol-name v2)) (equal (car t1) (car t2))
-                                                  (= (length t1) (length t2)))
-                                          collect `(or (not (and ,@(mapcar (lambda (x y) `(= ,x ,y)) (cdr t1) (cdr t2))))
-                                                       (= ,v1 ,v2))))))
-          (values a2 b2 vars (and same `(and ,@same)))))))
 
   (defvar *prove-abstract-common* t)
 
@@ -2550,12 +2508,11 @@
                           (va (let ((*prove-undef-target* vb0) (*prove-undef-shift* 0)) (blast a nil nil)))
                           (vb (or vb0 (let ((*prove-host* t)) (blast b nil nil)))))
                      (dolist (e (nreverse pre-exact)) (pushnew e *prove-exact* :test #'string=))
-                     (when abstract
-                       (when (or (if (member abstract '(:divs :rems :divmuls))
-                                     (null (car *prove-div-abstract*))
-                                     (and (zerop *prove-mul-hits*) (< (length *prove-mul-entries*) 2)))
-                                 *prove-floats* *prove-exact*)
-                         (return-from attempt (list :unknown))))
+                     (when (and abstract
+                                (if (member abstract '(:divs :rems :divmuls))
+                                    (null (car *prove-div-abstract*))
+                                    (and (zerop *prove-mul-hits*) (< (length *prove-mul-entries*) 2))))
+                       (return-from attempt (list :unknown)))
                      (let* ((sides (lambda () (list (bv-constant (blast a nil nil))
                                                     (let ((*prove-host* t)) (bv-constant (blast b nil nil))))))
                             (differ (logxor 1 (bv-eq va vb)))
@@ -2566,12 +2523,11 @@
                                      (let* ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-cross-facts) (aig-and (float-facts) (aig-and (bv-div-ackermann) (bv-mul-ackermann))))))))
                                             (goal (aig-and (logxor 1 (bv-eq va vb)) context))
                                             (sat (aig-sat-memo goal *prove-budget*)))
-                                       (cond ((eq sat :unsat) (list :proved))
-                                             ((> (max (length va) (length vb)) 32)
-                                              (if (eq (prove-slices va vb context 32 sides assume nil) :unsat)
-                                                  (list :proved)
-                                                  (list :unknown)))
-                                             (t (list :unknown)))))
+                                       (if (or (eq sat :unsat)
+                                               (and (> (max (length va) (length vb)) 32)
+                                                    (eq (prove-slices va vb context 32 sides assume nil) :unsat)))
+                                           (miter-result context)
+                                           (list :unknown))))
                                    (let ((quick (miter differ pre :assume-test assume :sides sides :quick t)))
                                      (cond ((not (eq (car quick) :unknown)) quick)
                                            ((parts-proved-p va vb (funcall facts)) (miter-result (funcall facts)))
@@ -2596,9 +2552,9 @@
                        (and (eq (car mr) :proved) mr)))
                 (attempt a b fields assume nil))))
         ;; unsupported, and a pure function the prover does not know is called: again, one variable per
-        ;; distinct call (ABSTRACT-PURE-CALLS, a tree walk: 40 s for 20 nodes); a proof with the calls stays as it was
-        (when (and (eq (car r) :unsupported) (core:dag-some #'pure-call-term-p (cons a b)))
-          (multiple-value-bind (a2 b2 vars same) (abstract-pure-calls a b)
+        ;; distinct call (ABSTRACT-PURE-CALLS) where there is one; a proof with the calls stays as it was
+        (when (and (eq (car r) :unsupported) (core:dag-some #'pure-call-term-p (list a b)))
+          (multiple-value-bind (a2 b2 vars same) (core::abstract-pure-calls a b #'pure-call-term-p)
             (when vars
               (setq a a2 b b2 fields (append fields vars)
                     assume (if assume (if same `(and ,assume ,same) assume) same)

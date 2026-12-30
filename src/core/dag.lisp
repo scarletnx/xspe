@@ -31,7 +31,10 @@
                                 (min limit (1+ (loop for z in (cdr y) sum (size z)))))))))
         (size x))))
 
-  (defun dag-larger-p (x limit)
+  (defparameter *dag-cover-forms* 50000
+    "the most forms of an expression, read as a tree, that a cover reads as a tree: DAG-COVER takes a larger one by its shared forms")
+
+  (defun dag-larger-p (x &optional (limit *dag-cover-forms*))
     "has X, read as a tree, more than LIMIT forms?"
     (> (dag-tree-size x (1+ limit)) limit))
 
@@ -117,6 +120,20 @@
         (mapc #'walk (reverse plans))
         out)))
 
+  (defun dag-some (fn x &optional seen)
+    "the first value, not nil, that FN gives for a form of X, from the top: X, or an operand of one (a LET's bindings too),
+     but no atom and nothing quoted. FN is asked once for each form however often it is read (SEEN: an EQ table of the
+     forms not to ask for, for several calls), and where its second value is true, for nothing below the form"
+    (let ((n 0))
+      (labels ((walk (y)
+                 (unless (or (atom y) (eq (car y) 'quote) (and seen (gethash y seen)))
+                   ;; the table for a form past a few dozen conses: a small one is walked alone
+                   (when (and (null seen) (> (setq n (1+ n)) 64)) (setq seen (make-hash-table :test 'eq)))
+                   (when seen (setf (gethash y seen) t))
+                   (multiple-value-bind (v stop) (funcall fn y)
+                     (or v (and (not stop) (some #'walk (if (consp (car y)) y (cdr y)))))))))
+        (walk x))))
+
   (defun dag-mentions-p (x forms)
     "does X hold a form that FORMS (an EQUAL hash table) holds?"
     (let ((seen (make-hash-table :test 'eq)))
@@ -126,7 +143,7 @@
                        (t (setf (gethash y seen) t) (some #'walk y)))))
         (walk x))))
 
-  (defun dag-cover (x kind cover keep-p name &optional (limit 50000))
+  (defun dag-cover (x kind cover keep-p name &optional (limit *dag-cover-forms*))
     "-> X's plan at KIND as COVER (x kind -> cost, plan) gives it, with each shared form KEEP-P takes a
      temporary (DAG-HOIST, DAG-PLAN-FILL) when X read as a tree has more than LIMIT forms; nil, nil when a
      temporary has no plan at a kind it is read at, or a leaf of a plan holds one. The cost is the parts'
@@ -178,6 +195,27 @@
           (let ((whole (and c (dag-plan-fill p kind #'fill))))
             (if whole (values (+ c total) whole) (values nil nil))))))))
 
+;;; ---- a value of a shared form computed once --------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *path-asked* nil
+    "what the value under way asked besides its form (KEPT-ON-PATH): nil nothing, :path under which choices it is read, :new
+     something that is another at each reading")
+
+  (defun kept-on-path (table x key path compute)
+    "COMPUTE's value for form X read as KEY (a list), once however often X is read: TABLE, an EQ one, keeps it for each KEY,
+     and where COMPUTE set *PATH-ASKED* to :path, for each PATH (an integer) too; where to :new, not at all"
+    (let ((kept (find-if (lambda (e) (and (equal (first e) key) (or (null (second e)) (eql (second e) path)))) (gethash x table))))
+      (if kept
+          (progn (when (and (second kept) (null *path-asked*)) (setq *path-asked* :path)) (cddr kept))
+          (let ((asked nil))
+            (prog1 (let ((*path-asked* nil))
+                     (let ((v (funcall compute)))
+                       (setq asked *path-asked*)
+                       (unless (eq asked :new) (push (list* key (and asked path) v) (gethash x table)))
+                       v))
+              (when (and asked (not (eq *path-asked* :new))) (setq *path-asked* asked))))))))
+
 ;;; ---- a form rewritten as the DAG it is ------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -198,11 +236,6 @@
                               (when memo (setf (gethash x memo) r))
                               r))))))
         (walk tree))))
-
-  (defun dag-some (test x)
-    "has X, a form, a part that TEST holds for? Each shared part is looked at once"
-    (dag-walk (lambda (y) (if (funcall test y) (return-from dag-some t) (values nil nil))) x)
-    nil)
 
   (defun dag-rewrite (fn form &optional (memo (make-hash-table :test 'eq)))
     "FORM with each subform (head . operands) rewritten: (FN x walk) gives its value and true, or nil and

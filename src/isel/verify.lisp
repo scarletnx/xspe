@@ -151,12 +151,9 @@
   (defun image-leaves (x image)
     "X with each guest register leaf (:reg r) as its IMAGE (a form -> the form of its value as the host
      holds it), or X when IMAGE is nil"
-    (cond ((null image) x)
-          ((atom x) x)
-          ((eq (car x) :reg) (funcall image x))
-          ((eq (car x) 'quote) x)
-          ;; every element, the operator's place too: a LET's first binding is a list there
-          (t (mapcar (lambda (y) (image-leaves y image)) x))))
+    (if image
+        (dag-walk (lambda (y) (case (and (consp y) (car y)) (:reg (values (funcall image y) t)) (quote (values y t)))) x)
+        x))
 
   (defun image-function (image)
     "IMAGE (a form -> form, or a value -> value) as a function of values, as VERIFY-PLANS takes it"

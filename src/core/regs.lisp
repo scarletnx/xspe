@@ -860,19 +860,12 @@
   (defun state-leaves (x)
     "the reads of state in X ((:reg r), (:rf F n), (:slot s), (:fpr n), (:flag ...)), each once"
     (let ((out nil))
-      (labels ((walk (y)
-                 (cond ((atom y) nil)
-                       ((eq (car y) 'quote) nil)
-                       ((member (car y) '(:reg :rf :slot :fpr :flag)) (pushnew y out :test #'equal))
-                       (t (mapc #'walk (if (symbolp (car y)) (cdr y) y))))))
-        (walk x))
+      (dag-some (lambda (y) (when (member (car y) '(:reg :rf :slot :fpr :flag)) (pushnew y out :test #'equal) (values nil t))) x)
       out))
 
   (defun division-by-state-p (x)
     "does X divide (TRUNCATE, REM, FLOOR, MOD) by a value that reads the state?"
-    (and (consp x) (not (eq (car x) 'quote))
-         (or (and (member (car x) '(truncate rem floor mod)) (= (length x) 3) (state-leaves (third x)) t)
-             (some #'division-by-state-p (if (symbolp (car x)) (cdr x) x)))))
+    (dag-some (lambda (y) (and (member (car y) '(truncate rem floor mod)) (= (length y) 3) (state-leaves (third y)) t)) x))
 
   (defun register-count-shift (expr)
     "the first shift (ASH, ROTL, ROTR) in EXPR whose count reads a register or a slot, else nil"

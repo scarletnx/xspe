@@ -66,3 +66,16 @@
       (setf (fdefinition 'pure-call-term-p) (lambda (y) (incf looks) (funcall pure y)))
       (format t "~(~S~), ~:[a look at every use~;a look at each part~]~%" (prove-same x '(:reg 5)) (< looks 1000))
       (setf (fdefinition 'pure-call-term-p) pure))))
+
+;; a large expression is covered by its shared forms (COVER-SHARED), at the price of the whole plan, and up to a size as a tree
+;; too: the variant takes the cheaper. The chain's values are read twice each
+(let ((*field-widths* nil) (*uwidth-leaf* (lambda (x) (and (consp x) (case (car x) (:reg 64) (:call-result (third x)))))))
+  (with-isel-host ((isel-host :x86))
+    (dolist (n '(4 14 40))
+      (let ((v '(:reg 5)))
+        (dotimes (i n) (setq v `(wrap 64 (+ ,v (logxor ,v ,(+ 3 i))))))
+        (multiple-value-bind (c p tree-c tree-p) (funcall (cover-strategy (make-hash-table :test 'equal)) '(:gpr 1) v nil nil)
+          (format t "a chain of ~D values, ~:[at most~;over~] 50000 forms as a tree: its price ~:[another than~;that of~] its plan, ~:[no other plan~;the tree's beside it~], the variant's cost ~:[not ~;~]the lower~%"
+                  n (dag-larger-p v) (eql c (funcall *plan-cost* p :i64)) (and tree-p (dag-larger-p v))
+                  (eql (first (case-variant (list (list '(:gpr 1) c p (or tree-c c) (if tree-c tree-p p) nil)) nil nil nil nil))
+                       (min c (or tree-c c)))))))))
