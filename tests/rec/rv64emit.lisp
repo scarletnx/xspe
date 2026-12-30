@@ -134,6 +134,31 @@
     (error "gen-plan mismatch: add=~D mul=~D sub=~D sltu=~D" r-add r-mul r-sub r-sltu))
   (format t "gen-plan DEFINSN tiles: add=~D mul=~D sub=~D sltu=~D (bit-exact)~%" r-add r-mul r-sub r-sltu))
 
+;; 3b. Verify leaf-remat-cost / spill-key-price / spill-order / multi-use :leaf execution on RV64
+(let* ((isel::*prove-isa* 'isa.cbc::cbc)
+       (ws (list (cons '(:gpr 2)
+                       (list :op 'isa.rv64::add :i64 '(:i64 :i64)
+                             (list :op 'isa.rv64::add :i64 '(:i64 :i64) '(:leaf (:reg 0)) '(:leaf 17))
+                             (list :op 'isa.rv64::mul :i64 '(:i64 :i64) '(:leaf (:reg 1)) '(:leaf 17))))))
+       (kinds (spill-kinds ws))
+       (uses (spill-uses ws kinds))
+       (roots (spill-roots ws kinds))
+       (order (spill-order ws kinds uses roots)))
+  (when (spill-applies-p ws) (error "expected spill-applies-p nil on RV64"))
+  (unless (= (spill-key-price :i64 2) 2)
+    (error "expected RV64 spill-key-price :i64 2 = 2, got ~D" (spill-key-price :i64 2)))
+  (unless (some (lambda (k) (equal (cdr k) '(:leaf 17))) order)
+    (error "expected repeated :leaf 17 in RV64 spill-order, got ~S" order))
+  (unless (spill-key-remat-p '(:i64 . (:leaf 17)) uses 2)
+    (error "expected :leaf 17 to be cheap to remat on RV64"))
+  (let ((got (rv64emit-run-plan
+              (:op isa.rv64::add :i64 (:i64 :i64)
+                   (:op isa.rv64::add :i64 (:i64 :i64) (:leaf (:reg 0)) (:leaf 17))
+                   (:op isa.rv64::mul :i64 (:i64 :i64) (:leaf (:reg 1)) (:leaf 17)))
+              '((24 . 10) (25 . 3)))))
+    (unless (= got (+ (+ 10 17) (* 3 17)))
+      (error "RV64 multi-use :leaf execution mismatch: got ~D expected ~D" got (+ (+ 10 17) (* 3 17))))))
+
 ;; 4. Execute RV64A atomics (fence, 64-bit amoadd, 32-bit CAS, 8-bit sub-word CAS) on isa.rv64!
 (let ((ctx #x20000) (mem #x30000))
   ;; guest r0 (addr) = #x100, r1 (val) = 7, r2 (expected) = #x55

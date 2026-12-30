@@ -80,8 +80,8 @@
        (defun fixed-temps (op) (declare (ignore op)) nil)
        (defun implicit-result-p (op) (declare (ignore op)) nil)
        (defun spill-key-price (kind reads)
-         (declare (ignore kind))
-         (+ 1 (max 0 (1- reads))))
+         (multiple-value-bind (store load) (host-spill-store-load kind)
+           (+ store (* (max 0 (1- reads)) load))))
        ,@(unless tied
            '((defun result-in-operand-p (plan) (declare (ignore plan)) nil)
              (defun tied-operand (plan) (declare (ignore plan)) nil)))))
@@ -532,6 +532,87 @@
 
   (defun pool-leaf-value (p)
     (if (mem-leaf-p p) (second (second p)) (second p)))
+
+  (defvar *host-spill-store-load-cache* (make-hash-table :test 'equal)
+    "((host-key cost-cpu . class) -> (store-units . load-units)) memoizing GLUE-COVER spill costs")
+
+  (defun rec-isel-host ()
+    "the table isel has of the host this recompiler writes for; nil where it has none"
+    (let ((key (host-layer (rec-host-key) :isel-host)))
+      (and key (isel::isel-host key))))
+
+  (defun host-spill-store-load (kind)
+    "-> (values store-units load-units) for spilling a value of KIND on the active isel host,
+     derived via isel:glue-cover (:store/:load or :v128-store/:v128-load) and scaled by KIND-SLOTS,
+     falling back to :i64 or (1 . 1) when no memory glue covers."
+    (let* ((cls (kind-class kind))
+           (slots (kind-slots kind))
+           (hkey (rec-host-key))
+           (cpu (and (boundp '*cost-cpu*) *cost-cpu*))
+           (ckey (list* hkey cpu cls))
+           (pair (or (gethash ckey *host-spill-store-load-cache*)
+                     (setf (gethash ckey *host-spill-store-load-cache*)
+                           (let* ((host (rec-isel-host))
+                                  (w (or (host-layer hkey :word-bits) 64)))
+                             (flet ((cover-cost (goal width)
+                                      (and host (fboundp 'isel::glue-cover) (fboundp 'isel::glue-goal-at)
+                                           (let ((isel::*walk-shared-ids* nil))
+                                             (multiple-value-bind (c p)
+                                                 (isel::glue-cover (isel::glue-goal-at goal w width '((isel::d . 16))) w host)
+                                               (and p (integerp c) (> c 0) c))))))
+                               (let ((s (or (and (eq cls :v128) (cover-cost :v128-store 128))
+                                            (cover-cost :store w)
+                                            1))
+                                     (l (or (and (eq cls :v128) (cover-cost :v128-load 128))
+                                            (cover-cost :load w)
+                                            1)))
+                                 (cons s l))))))))
+      (values (* slots (car pair)) (* slots (cdr pair)))))
+
+  (defun spill-load-units (kind)
+    "host cost-model units of a single spill reload for KIND"
+    (- (spill-key-price kind 2) (spill-key-price kind 1)))
+
+  (defun rematable-leaf-p (p)
+    "t when subplan P is a (:leaf EXPR) whose value can be safely rematerialized at each use
+     (a constant or guest-state read; never :call-result or a transient host register :vreg)."
+    (and (consp p) (eq (car p) :leaf)
+         (let ((expr (second p)))
+           (or (not (consp expr))
+               (word0-slot-leaf-p expr)
+               (and (member (car expr) '(:reg :word :fpr :slot :rf)) t)))))
+
+  (defun leaf-remat-cost (expr kind)
+    "host cost-model units to rematerialize leaf (:leaf EXPR) of KIND once, derived from the active
+     isel host's :leaf-cost and spill reload cost."
+    (let* ((host (rec-isel-host))
+           (lfn (and host (isel::host-entry host :leaf-cost nil)))
+           (hc (and lfn (let ((isel::*walk-shared-ids* nil)) (funcall lfn expr kind)))))
+      (cond ((and (consp expr)
+                  (or (member (car expr) '(:reg :slot :fpr :rf :word))
+                      (word0-slot-leaf-p expr)))
+             (max (or hc 0) (spill-load-units kind)))
+            (hc hc)
+            (t 1))))
+
+  (defun spill-leaf-remat-price (key count)
+    "extra host cost-model units to rematerialize :leaf KEY COUNT times instead of pinning it in a register"
+    (* (max 0 (1- count)) (leaf-remat-cost (second (cdr key)) (car key))))
+
+  (defun spill-key-remat-p (key uses &optional count)
+    "t when KEY (kind . subplan) is a rematable :leaf whose rematerialization cost is at most its spill
+     store+reload cost (SPILL-KEY-PRICE), so evicting it rematerializes with 0 spill slots."
+    (and (rematable-leaf-p (cdr key))
+         (let ((n (or count (cdr (assoc key uses :test #'equal)) 2)))
+           (<= (spill-leaf-remat-price key n) (spill-key-price (car key) n)))))
+
+  (defun spill-key-evict-price (key uses &optional count)
+    "extra host cost-model units when KEY is evicted from persistent registers: the lesser of
+     rematerializing (for a rematable :leaf) and spilling to the spill area (SPILL-KEY-PRICE)."
+    (let ((n (or count (cdr (assoc key uses :test #'equal)) 2)))
+      (if (rematable-leaf-p (cdr key))
+          (min (spill-leaf-remat-price key n) (spill-key-price (car key) n))
+          (spill-key-price (car key) n))))
 
 
 
@@ -1696,8 +1777,8 @@
           (values peak deepest)))))
 
   (defun spill-order (writes kinds uses roots)
-    "WRITES' repeated subplans the spill may keep in the spill area (SPILL-KEY-P), (kind . subplan), in the
-     order they are first computed"
+    "WRITES' repeated subplans the spill may keep in the spill area or rematerialize (:leaf),
+     (kind . subplan), in the order they are first computed"
     (let* ((ids (or *shared-temps-ids* (isel::plan-id-table (mapcar #'cdr writes))))
            (isel::*walk-shared-ids* ids)
            (use-by-kk (make-hash-table :test 'eql))
@@ -1714,7 +1795,9 @@
                          (lambda (p kind first args)
                            (declare (ignore args))
                            (when (and first (not (eq first :static))
-                                      (member (kind-class kind) '(:i64 :v128)) (not (eq (car p) :leaf)))
+                                      (member (kind-class kind) '(:i64 :v128))
+                                      (or (not (eq (car p) :leaf)) (rematable-leaf-p p))
+                                      (not (pool-leaf-p p kind)))
                              (let* ((kk (plan-kkey kind (gethash p ids)))
                                     (e (gethash kk use-by-kk)))
                                (when (and e (> (cdr e) 1) (not (gethash kk root-kks)) (not (gethash kk seen-kk)))
@@ -1752,12 +1835,13 @@
         (let ((all (or all (needs (length order)))))
           (if (not (fits all))
               (values nil (first all) (second all) nil)
-              ;; the fewest that fit: a search over how many, from the first computed
-              (let ((lo 0) (hi (length order)) (best all))
-                (loop while (< lo hi)
-                      do (let* ((mid (floor (+ lo hi) 2)) (n (needs mid)))
-                           (if (fits n) (setq hi mid best n) (setq lo (1+ mid)))))
-                (values (subseq order 0 hi) (first best) (second best) t)))))))
+              ;; the fewest that fit: scan from 0 (evicting a key read twice by one node can raise peak, so
+              ;; prefix feasibility is not strictly monotonic)
+              (loop for k from 0 below (length order)
+                    for n = (needs k)
+                    when (fits n)
+                      do (return (values (subseq order 0 k) (first n) (second n) t))
+                    finally (return (values order (first all) (second all) t))))))))
 
   (defun spill-applies-p (writes)
     "may WRITES' plans take the spill: the guest's state has a spill area, the host supports spill
@@ -2239,10 +2323,10 @@
               keys)))
 
   (defun spill-key-cost (key uses copies &optional count)
-    "the price of KEY kept in the spill area over its price held in a register: its store and loads
-     (SPILL-KEY-PRICE) less the COPIES of it that tied forms take in a register (COPY-UNITS each), which the
-     spill area does not need (each read loads a register of its own); at least 1"
-    (max 1 (- (spill-key-price (car key) (or count (cdr (assoc key uses :test #'equal))))
+    "the price of KEY evicted from persistent registers (rematerialized if cheap :leaf, else kept in
+     the spill area) over its price held in a register, less the COPIES of it that tied forms take in
+     a register (COPY-UNITS each), which eviction avoids; at least 1"
+    (max 1 (- (spill-key-evict-price key uses count)
               (* copies (copy-units (car key))))))
 
   (defun spill-choose (writes kinds uses roots &optional (ncap (rec-gen-nscratch)) (vcap +rec-nvscratch+) problem prices none all)
@@ -2320,18 +2404,29 @@
                      :ktemps ktemps
                      :values (length reads) :loads loads :slots (length consts))))))
     (when (= level 1)
-      ;; only as many repeated subplans as the registers need kept in the spill area, the others
-      ;; held in their registers as the shared plans hold them
+      ;; only as many repeated subplans as the registers need evicted (rematerialized if cheap :leaf,
+      ;; else kept in the spill area), the others held in their registers as the shared plans hold them
       (return-from variant-spill-need-1
         (multiple-value-bind (keys temps vtemps fit) (spill-choose writes kinds uses roots)
-          (let ((n (+ (length consts) (loop for k in keys sum (kind-slots (car k))))))
-            (list :share :uses uses :defs nil :spill 1 :spill-keys keys :roots roots :consts consts
+          (let* ((remat-keys (loop for k in keys when (spill-key-remat-p k uses) collect k))
+                 (spill-keys (loop for k in keys unless (spill-key-remat-p k uses) collect k))
+                 (n (+ (length consts) (loop for k in spill-keys sum (kind-slots (car k)))))
+                 (all-slots (if fit n
+                                (+ (length consts)
+                                   (loop for e in uses
+                                         when (and (> (cdr e) 1)
+                                                   (member (kind-class (caar e)) '(:i64 :v128))
+                                                   (not (member (car e) roots :test #'equal))
+                                                   (not (spill-key-remat-p (car e) uses (cdr e))))
+                                           sum (kind-slots (caar e)))))))
+            (list :share :uses uses :defs nil :spill 1 :spill-keys spill-keys :remat-keys remat-keys
+                  :roots roots :consts consts
                   :next (length consts) :opbase n :opnext n
                   :temps temps :vtemps (max vtemps (if consts 1 0))
                   :ktemps ktemps
                   :values (length reads) :loads loads
-                  ;; none of them is enough: its needs are those with all of them kept there
-                  :slots (if fit n (+ (length consts) shared)))))))
+                  ;; none of them is enough: its needs are those with all spillable keys kept there
+                  :slots (if fit n all-slots))))))
     (multiple-value-bind (temps deep) (spill-temps writes kinds roots :i64 level)
       (multiple-value-bind (vtemps vdeep) (spill-temps writes kinds roots :v128 level)
         (declare (ignore vdeep))
@@ -2383,11 +2478,14 @@
   (defun spill-op-count (once spill)
     "about how many host operations SPILL (VARIANT-SPILL's of writes that are ONCE operations with each value
      computed once) writes: those, a store for each value kept in the spill area and a load for each time it is
-     read again; at level 2 a store and a load for an operand of each form"
+     read again, plus extra leaf materializations for rematerialized :leaf keys; at level 2 a store and a
+     load for an operand of each form"
     (+ once
        (case (getf (cdr spill) :spill)
-         (1 (loop for k in (getf (cdr spill) :spill-keys)
-                  sum (or (cdr (assoc k (getf (cdr spill) :uses) :test #'equal)) 2)))
+         (1 (+ (loop for k in (getf (cdr spill) :spill-keys)
+                     sum (or (cdr (assoc k (getf (cdr spill) :uses) :test #'equal)) 2))
+               (loop for k in (getf (cdr spill) :remat-keys)
+                     sum (max 0 (1- (or (cdr (assoc k (getf (cdr spill) :uses) :test #'equal)) 2))))))
          (2 (* 2 once))
          (t 0))))
 
@@ -2595,10 +2693,12 @@
       (let* ((plans (append (mapcar #'cdr writes)
                             (mapcar #'cdar (getf (cdr share) :uses))
                             (mapcar #'cdr (getf (cdr share) :spill-keys))
+                            (mapcar #'cdr (getf (cdr share) :remat-keys))
                             (mapcar #'cdr (getf (cdr share) :roots))))
              (ids (or (getf (cdr share) :ids) (isel::plan-id-table plans)))
              (uses-ht (make-hash-table :test 'eql))
              (spill-ht (make-hash-table :test 'eql))
+             (remat-ht (make-hash-table :test 'eql))
              (roots-ht (make-hash-table :test 'eql))
              (defs-ht (make-hash-table :test 'eql)))
         (dolist (e (getf (cdr share) :uses))
@@ -2607,12 +2707,16 @@
         (dolist (k (getf (cdr share) :spill-keys))
           (let ((id (gethash (cdr k) ids)))
             (when id (setf (gethash (plan-kkey (car k) id) spill-ht) t))))
+        (dolist (k (getf (cdr share) :remat-keys))
+          (let ((id (gethash (cdr k) ids)))
+            (when id (setf (gethash (plan-kkey (car k) id) remat-ht) t))))
         (dolist (r (getf (cdr share) :roots))
           (let ((id (gethash (cdr r) ids)))
             (when id (setf (gethash (plan-kkey (car r) id) roots-ht) t))))
         (setf (getf (cdr share) :ids) ids
               (getf (cdr share) :uses-ht) uses-ht
               (getf (cdr share) :spill-ht) spill-ht
+              (getf (cdr share) :remat-ht) remat-ht
               (getf (cdr share) :roots-ht) roots-ht
               (getf (cdr share) :defs-ht) defs-ht)
         ;; the pool values' copies are the first definitions, made before any plan (no path), numbered as their slots
@@ -2687,6 +2791,7 @@
            (s-ids (and share (getf (cdr share) :ids)))
            (s-uses (and share (getf (cdr share) :uses-ht)))
            (s-spill (and share (getf (cdr share) :spill-ht)))
+           (s-remat (and share (getf (cdr share) :remat-ht)))
            (s-roots (and share (getf (cdr share) :roots-ht)))
            (s-defs (and share (getf (cdr share) :defs-ht)))
            (last-repeat nil))
@@ -2788,133 +2893,130 @@
                    (let* ((r (and p (node p kind want))) (mine (nreverse forms)))
                      (setq forms saved)
                      (values mine r))))
-               (node (p kind want)
-                 (let* ((pid (and s-ids (gethash p s-ids)))
-                        (kk (and pid (plan-kkey kind pid)))
-                        (uses (and kk (member (kind-class kind) share-kinds) (not (eq (car p) :static))
-                                   (not (pool-leaf-p p kind))
-                                   (gethash kk s-uses)))
-                        ;; under the spill a leaf is read again where it lives, held by no register
-                        (shared (and uses (> uses 1) (not (and (eql spill 2) (eq (car p) :leaf)))))
-                        (spilled (and shared
-                                      (case spill
-                                        (1 (gethash kk s-spill))
-                                        (2 (and (member (kind-class kind) '(:i64 :v128))
-                                                (not (eq (car p) :leaf))
-                                                (not (gethash kk s-roots)))))))
-                        (kdefs (and shared (gethash kk s-defs)))
-                        (def (and kdefs
-                                  (find-if (lambda (d)
-                                             (or (null (second d)) (loop for x on path thereis (eq x (second d)))))
-                                           kdefs))))
-                   (when def (share-read share (fifth def) path))
-                   (cond ((and spilled def)
-                          (let ((v (new-var 'u8)))
-                            (push `(setq ,v ,(spill-in-form (third def) kind)) forms)
-                            (setq last-repeat t)
-                            v))
-                         (spilled
-                          (let* ((frame (list nil nil))
-                                 (r (progn (push frame frames)
-                                           (prog1 (node-1 p kind want) (pop frames)))))
-                            (dolist (du (nreverse (second frame)))
-                              (let ((dk (car du)) (dr (cdr du)))
-                                (push `(,(ecase (kind-class dk) (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin)) ,dr) forms)
-                                (push `(,(ecase (kind-class dk) (:v128 'rec-vtemp-free) (:k64 'rec-ktemp-free) (:i64 'rec-temp-free))
-                                        ,dr ,(if (and r (eq (kind-class dk) (kind-class kind))) r 255))
-                                      forms)))
-                            ;; computed where no definition reaches (one made in a static choice's other
-                            ;; branch, or in a branch before this place): this is the one of the readers after
-                            ;; it, as WALK-SHARED counts them, in the slot the value has already
-                            (let* ((old (first (gethash kk s-defs)))
-                                   (slot (if old (third old) (getf (cdr share) :next)))
-                                   (entry (list (cons kind p) path slot :spill (share-hold share path))))
-                              (unless old (setf (getf (cdr share) :next) (+ slot (kind-slots kind))))
-                              (push `(,@(spill-out-form slot kind r) :held ,(fifth entry)) forms)
-                              (push entry (gethash kk s-defs))
-                              (push entry (getf (cdr share) :defs)))
-                            (setq last-repeat nil)
-                            r))
-                         (def
-                          (when path (setf (fourth def) nil))
-                          (when (fourth def)
-                            (decf (fourth def))
-                            (when (= (fourth def) 0)
-                              (let ((outer (find-if (lambda (f) (member kk (first f) :test #'eql)) frames :from-end t)))
-                                (if outer
-                                    (progn
-                                      (setf (fourth def) nil)
-                                      (push (cons kind (third def)) (second outer)))
-                                    (push `(,(ecase (kind-class kind) (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
-                                            ,(third def))
-                                          forms)))))
-                          (when (and shared frames) (push kk (first (first frames))))
-                          (setq last-repeat t)
-                          (third def))
-                         (t
-                          (let* ((frame (list nil nil))
-                                 (r (progn (push frame frames)
-                                           (prog1 (node-1 p kind (if (and shared (not share-want-p)) 255 want))
-                                             (pop frames)))))
-                            (dolist (du (nreverse (second frame)))
-                              (let ((dk (car du)) (dr (cdr du)))
-                                (push `(,(ecase (kind-class dk) (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin)) ,dr) forms)
-                                (push `(,(ecase (kind-class dk) (:v128 'rec-vtemp-free) (:k64 'rec-ktemp-free) (:i64 'rec-temp-free))
-                                        ,dr ,(if (and r (eq (kind-class dk) (kind-class kind))) r 255))
-                                      forms)))
-                            (when (and shared frames) (push kk (first (first frames))))
-                            ;; a definition of its own here too, where none reaches (above)
-                            (when shared
-                              (let ((entry (list (cons kind p) path r (and (null path) (1- uses)) (share-hold share path))))
-                                (push `(,(ecase (kind-class kind) (:v128 'rec-vpin) (:k64 'rec-kpin) (:i64 'rec-pin)) ,r
-                                        :held ,(fifth entry))
-                                      forms)
-                                (push entry (gethash kk s-defs))
-                                (push entry (getf (cdr share) :defs))))
-                            (setq last-repeat nil)
-                            r)))))
-               (drop-use (p kind)
-                 (let* ((pid (and s-ids (gethash p s-ids)))
-                        (kk (and pid (plan-kkey kind pid)))
-                        (uses (and kk (member (kind-class kind) share-kinds) (not (eq (car p) :static))
-                                   (not (pool-leaf-p p kind))
-                                   (gethash kk s-uses)))
-                        (shared (and uses (> uses 1) (not (and (eql spill 2) (eq (car p) :leaf)))))
-                        (spilled (and shared
-                                      (case spill
-                                        (1 (gethash kk s-spill))
-                                        (2 (and (member (kind-class kind) '(:i64 :v128))
-                                                (not (eq (car p) :leaf))
-                                                (not (gethash kk s-roots)))))))
-                        (kdefs (and shared (not spilled) (gethash kk s-defs)))
-                        (def (and kdefs
-                                  (find-if (lambda (d)
-                                             (or (null (second d)) (loop for x on path thereis (eq x (second d)))))
-                                           kdefs))))
-                   (when def
-                     (when path (setf (fourth def) nil))
-                     (when (fourth def)
-                       (decf (fourth def))
-                       (when (= (fourth def) 0)
-                         (let ((outer (find-if (lambda (f) (member kk (first f) :test #'eql)) frames :from-end t)))
-                           (if outer
-                               (progn
-                                 (setf (fourth def) nil)
-                                 (push (cons kind (third def)) (second outer)))
-                               (progn
-                                 (push `(,(ecase (kind-class kind) (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
-                                         ,(third def))
-                                       forms)
-                                 (push `(,(ecase (kind-class kind) (:v128 'rec-vtemp-free) (:k64 'rec-ktemp-free) (:i64 'rec-temp-free))
-                                         ,(third def) 255)
-                                       forms)))))))))
-               (shared-p (p kind)
+               (shared-key-p (p kind)
                  (let* ((pid (and s-ids (gethash p s-ids)))
                         (kk (and pid (plan-kkey kind pid)))
                         (uses (and kk (member (kind-class kind) share-kinds) (not (eq (car p) :static))
                                    (not (pool-leaf-p p kind))
                                    (gethash kk s-uses))))
-                   (and uses (> uses 1) t)))
+                   (when (and uses (> uses 1)
+                              (not (and (eql spill 2) (eq (car p) :leaf)))
+                              (not (and s-remat (gethash kk s-remat))))
+                     (values kk uses))))
+               (node (p kind want)
+                 (multiple-value-bind (kk uses) (shared-key-p p kind)
+                   (let* ((shared (and kk t))
+                          (spilled (and shared
+                                        (case spill
+                                          (1 (gethash kk s-spill))
+                                          (2 (and (member (kind-class kind) '(:i64 :v128))
+                                                  (not (eq (car p) :leaf))
+                                                  (not (gethash kk s-roots)))))))
+                          (kdefs (and shared (gethash kk s-defs)))
+                          (def (and kdefs
+                                    (find-if (lambda (d)
+                                               (or (null (second d)) (loop for x on path thereis (eq x (second d)))))
+                                             kdefs))))
+                     (when def (share-read share (fifth def) path))
+                     (cond ((and spilled def)
+                            (let ((v (new-var 'u8)))
+                              (push `(setq ,v ,(spill-in-form (third def) kind)) forms)
+                              (setq last-repeat t)
+                              v))
+                           (spilled
+                            (let* ((frame (list nil nil))
+                                   (r (progn (push frame frames)
+                                             (prog1 (node-1 p kind want) (pop frames)))))
+                              (dolist (du (nreverse (second frame)))
+                                (let ((dk (car du)) (dr (cdr du)))
+                                  (push `(,(ecase (kind-class dk) (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin)) ,dr) forms)
+                                  (push `(,(ecase (kind-class dk) (:v128 'rec-vtemp-free) (:k64 'rec-ktemp-free) (:i64 'rec-temp-free))
+                                          ,dr ,(if (and r (eq (kind-class dk) (kind-class kind))) r 255))
+                                        forms)))
+                              ;; computed where no definition reaches (one made in a static choice's other
+                              ;; branch, or in a branch before this place): this is the one of the readers after
+                              ;; it, as WALK-SHARED counts them, in the slot the value has already
+                              (let* ((old (first (gethash kk s-defs)))
+                                     (slot (if old (third old) (getf (cdr share) :next)))
+                                     (entry (list (cons kind p) path slot :spill (share-hold share path))))
+                                (unless old (setf (getf (cdr share) :next) (+ slot (kind-slots kind))))
+                                (push `(,@(spill-out-form slot kind r) :held ,(fifth entry)) forms)
+                                (push entry (gethash kk s-defs))
+                                (push entry (getf (cdr share) :defs)))
+                              (setq last-repeat nil)
+                              r))
+                           (def
+                            (when path (setf (fourth def) nil))
+                            (when (fourth def)
+                              (decf (fourth def))
+                              (when (= (fourth def) 0)
+                                (let ((outer (find-if (lambda (f) (member kk (first f) :test #'eql)) frames :from-end t)))
+                                  (if outer
+                                      (progn
+                                        (setf (fourth def) nil)
+                                        (push (cons kind (third def)) (second outer)))
+                                      (push `(,(ecase (kind-class kind) (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
+                                              ,(third def))
+                                            forms)))))
+                            (when (and shared frames) (push kk (first (first frames))))
+                            (setq last-repeat t)
+                            (third def))
+                           (t
+                            (let* ((frame (list nil nil))
+                                   (r (progn (push frame frames)
+                                             (prog1 (node-1 p kind (if (and shared (not share-want-p)) 255 want))
+                                               (pop frames)))))
+                              (dolist (du (nreverse (second frame)))
+                                (let ((dk (car du)) (dr (cdr du)))
+                                  (push `(,(ecase (kind-class dk) (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin)) ,dr) forms)
+                                  (push `(,(ecase (kind-class dk) (:v128 'rec-vtemp-free) (:k64 'rec-ktemp-free) (:i64 'rec-temp-free))
+                                          ,dr ,(if (and r (eq (kind-class dk) (kind-class kind))) r 255))
+                                        forms)))
+                              (when (and shared frames) (push kk (first (first frames))))
+                              ;; a definition of its own here too, where none reaches (above)
+                              (when shared
+                                (let ((entry (list (cons kind p) path r (and (null path) (1- uses)) (share-hold share path))))
+                                  (push `(,(ecase (kind-class kind) (:v128 'rec-vpin) (:k64 'rec-kpin) (:i64 'rec-pin)) ,r
+                                          :held ,(fifth entry))
+                                        forms)
+                                  (push entry (gethash kk s-defs))
+                                  (push entry (getf (cdr share) :defs))))
+                              (setq last-repeat nil)
+                              r))))))
+               (drop-use (p kind)
+                 (multiple-value-bind (kk uses) (shared-key-p p kind)
+                   (declare (ignore uses))
+                   (let* ((shared (and kk t))
+                          (spilled (and shared
+                                        (case spill
+                                          (1 (gethash kk s-spill))
+                                          (2 (and (member (kind-class kind) '(:i64 :v128))
+                                                  (not (eq (car p) :leaf))
+                                                  (not (gethash kk s-roots)))))))
+                          (kdefs (and shared (not spilled) (gethash kk s-defs)))
+                          (def (and kdefs
+                                    (find-if (lambda (d)
+                                               (or (null (second d)) (loop for x on path thereis (eq x (second d)))))
+                                             kdefs))))
+                     (when def
+                       (when path (setf (fourth def) nil))
+                       (when (fourth def)
+                         (decf (fourth def))
+                         (when (= (fourth def) 0)
+                           (let ((outer (find-if (lambda (f) (member kk (first f) :test #'eql)) frames :from-end t)))
+                             (if outer
+                                 (progn
+                                   (setf (fourth def) nil)
+                                   (push (cons kind (third def)) (second outer)))
+                                 (progn
+                                   (push `(,(ecase (kind-class kind) (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
+                                           ,(third def))
+                                         forms)
+                                   (push `(,(ecase (kind-class kind) (:v128 'rec-vtemp-free) (:k64 'rec-ktemp-free) (:i64 'rec-temp-free))
+                                           ,(third def) 255)
+                                         forms))))))))))
+               (shared-p (p kind)
+                 (and (shared-key-p p kind) t))
                (node-1 (p kind want)
                  (cond
                    ((eq (car p) :leaf) (leaf (second p) kind want))
@@ -4267,11 +4369,6 @@
     "the SPEC of the (host-mode SPEC) guard in GUARDS, or nil when none (reset mode)"
     (let ((g (find-if #'host-mode-guard-p guards)))
       (and g (second g))))
-
-  (defun rec-isel-host ()
-    "the table isel has of the host this recompiler writes for; nil where it has none"
-    (let ((key (host-layer (rec-host-key) :isel-host)))
-      (and key (isel::isel-host key))))
 
   (defun rec-host-mode-word (spec)
     "the u32 host FP control word for mode SPEC, :any for any mode, or nil when unsupported on this host"
