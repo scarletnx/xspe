@@ -708,8 +708,9 @@ if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
         set(XSPE_HOST_WHY_XSPE_AUDIO_HOST_${xspe_ah} "a system audio library (not available with xcc; use tinyalsa, oss, or none)")
     endforeach()
 endif()
-# auto (the default): raw/lightweight first on native builds, widest coverage on CI/non-native builds, falling back to none;
-# pcm stays as an alias (on DOS it is the concrete runtime-detected Sound Blaster / GUS host).
+# auto (the default): raw/lightweight first on native builds, widest coverage on CI/non-native builds, falling back to none
+# (the device of the menu that shows the picture, where one does: XSPE_WINDOW_HOST=menu); pcm stays as an alias (on DOS it
+# is the concrete runtime-detected Sound Blaster / GUS host).
 if(XSPE_PLATFORM STREQUAL "dos")
     set(xspe_pcm_plats dos)
     set(xspe_audio_auto =pcm,none)
@@ -735,6 +736,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "NetBSD")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
     set(xspe_pcm_plats =sndio,pulse,sdl3,none)
     set(xspe_audio_auto ${xspe_pcm_plats})
+elseif(XSPE_MENU_SCREEN OR XSPE_WINDOW_HOST STREQUAL "menu") # as asked: the window host resolves further down
+    set(xspe_pcm_plats =menu)
+    set(xspe_audio_auto =menu)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(xspe_pcm_plats =pipewire,alsa,tinyalsa,pulse,oss,sdl3,none)
     # Native-first on all Linux builds (native and non-native/CI): zero SDL 3 required
@@ -781,8 +785,9 @@ xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUM
     "tinyalsa|android+root,unix:Linux|ring|an ALSA PCM through the kernel's ioctls alone, no alsa-lib (tinyalsa's way): the hw device's buffer mapped as the ring, its position read from the mapped status page (unix/tinyalsa.c)"
     "lv2_audio|lv2|store|a stereo port of the PS3's cellAudio, 48 kHz: each period a block of the port, stored into as floats (tools/ctil/resolute/lv2/audlv2.c)"
     "horizon_audout|horizon|store|an audio output of the Switch's audout, stereo s16 at 48 kHz: each period a buffer of the program's, stored into (tools/ctil/resolute/horizon/audhz.c)"
+    "menu|unix:Linux|store|the sound device of the menu that shows the kit's picture: a period ring in the shared memory of XSPE_WINDOW_HOST=menu (tools/ctil/resolute/unix/menuaud.c)"
     "none|unix,dos,android,win32,lv2,horizon|ring|no audio device: KIT_AUDIO_OUT's file alone")
-foreach(xspe_ah opl2 opl3 speaker sdl3 audio4 sndio oss alsa pulse pipewire coreaudio wasapi wasapi_low wasapi_excl ks_raw waveout asio aaudio opensles tinyalsa none)
+foreach(xspe_ah opl2 opl3 speaker sdl3 audio4 sndio oss alsa pulse pipewire coreaudio wasapi wasapi_low wasapi_excl ks_raw waveout asio aaudio opensles tinyalsa menu none)
     string(TOUPPER ${xspe_ah} xspe_ah_u)
     if(DEFINED CACHE{XSPE_AUDIO_${xspe_ah_u}})
         message(FATAL_ERROR "XSPE_AUDIO_${xspe_ah_u} follows XSPE_AUDIO_HOST: give -DXSPE_AUDIO_HOST=${xspe_ah}")
@@ -820,6 +825,7 @@ xspe_switch(audio-asio VAR XSPE_AUDIO_ASIO DOC "the audio host is an ASIO driver
 xspe_switch(audio-aaudio VAR XSPE_AUDIO_AAUDIO DOC "the audio host is an AAudio stream (XSPE_AUDIO_HOST=aaudio, Android 8.0 apps)")
 xspe_switch(audio-opensles VAR XSPE_AUDIO_OPENSLES DOC "the audio host is an OpenSL ES buffer queue (XSPE_AUDIO_HOST=opensles, Android 5.0 to 7.1 apps)")
 xspe_switch(audio-tinyalsa VAR XSPE_AUDIO_TINYALSA DOC "the audio host is an ALSA PCM on the kernel's ioctls (XSPE_AUDIO_HOST=tinyalsa: rooted Android, Linux)")
+xspe_switch(audio-menu VAR XSPE_AUDIO_MENU DOC "the audio host is the sound device of the menu that shows the kit's picture (XSPE_AUDIO_HOST=menu)")
 xspe_switch(audio-none VAR XSPE_AUDIO_NONE DOC "the build has no audio host (XSPE_AUDIO_HOST=none)")
 # The media host (docs/media.md, "Back ends"): the back end of the abstract media state (src/lib/media.lisp,
 # tools/ctil/resolute/media), the decoders of every codec the machines' HLE use. One a build, chosen here and
@@ -1404,6 +1410,10 @@ endif()
 if(XSPE_WINDOW_HOST_IS STREQUAL "menu" AND NOT XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|adreno|sw)$")
     message(FATAL_ERROR "XSPE_WINDOW_HOST=menu with XSPE_GPU=${XSPE_GPU}: the menu shows pictures in memory, and "
         "${XSPE_GPU} shows its own on a window: -DXSPE_GPU=adreno or sw, or another window host")
+endif()
+if(XSPE_AUDIO_HOST_IS STREQUAL "menu" AND NOT XSPE_WINDOW_HOST_IS STREQUAL "menu")
+    message(FATAL_ERROR "XSPE_AUDIO_HOST=menu plays in the menu's shared screen, and the window host is "
+        "${XSPE_WINDOW_HOST_IS}: -DXSPE_WINDOW_HOST=menu, or another audio host")
 endif()
 foreach(xspe_wh ${XSPE_WINDOW_HOST_NAMES})
     string(TOUPPER ${xspe_wh} xspe_wh_u)

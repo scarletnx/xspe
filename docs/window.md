@@ -607,6 +607,8 @@ window and for the input. It builds on Linux, so a test needs no phone.
   in the GPU's memory (`SCM_RIGHTS`), which nothing uses yet.
 - **Input.** The menu writes its gamepads, the keyboard, the fingers and the mouse into the same memory, and
   `XSPE_INPUT_HOST=menu` reads them in place ([hid.md](hid.md)).
+- **Sound.** `XSPE_AUDIO_HOST=menu` (`auto`'s choice with this window) stores the mixed periods into a ring in the same
+  memory, and the thread of the menu's own sound device takes them from there ([audio.md](audio.md)).
 - **Pause and exit** are two flags of the menu's (`MENUSCR_PAUSE`, `MENUSCR_EXIT`). While the first is set the machine
   stands still at its next turn and its window is still tended (`run-paused`, src/run/machine.lisp). The second is the
   window's close: the run ends, its files are written, the process exits.

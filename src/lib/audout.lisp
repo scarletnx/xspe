@@ -390,7 +390,7 @@
   :when (:os :unix))
 (define-host-setting "AUDIO_MIX" "os"
   "os: the ring at the machine's own rate, the host's mixer resamples it (default ref: the reference resamples)"
-  :when (:all (:os :unix) (:any :audio-sdl3 :audio-audio4 :audio-sndio :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-coreaudio :audio-tinyalsa :audio-aaudio :audio-opensles)))
+  :when (:all (:os :unix) (:any :audio-sdl3 :audio-audio4 :audio-sndio :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-coreaudio :audio-tinyalsa :audio-menu :audio-aaudio :audio-opensles)))
 (define-host-setting "AUDIO" "HOST"
   "none or the build's host by name (XSPE_AUDIO_HOST; docs/audio.md): none, no audio; the host, played through it even when --audio-out is given, and in a build with no wait (XSPE_AUDIO_PACE=free) only then (default: the build's host, or the file alone when --audio-out is given)"
   :when (:not (:os :dos)))
@@ -405,4 +405,4 @@
   :when :audio-sdl3)
 (define-host-setting "AUDIO_STRETCH" "MODE"
   "pitch-preserving WSOLA time-stretching on live playback when slower than real time: auto, on or off (default auto)"
-  :when (:all (:os :unix) (:any :audio-sdl3 :audio-audio4 :audio-sndio :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-coreaudio :audio-tinyalsa :audio-aaudio :audio-opensles)))
+  :when (:all (:os :unix) (:any :audio-sdl3 :audio-audio4 :audio-sndio :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-coreaudio :audio-tinyalsa :audio-menu :audio-aaudio :audio-opensles)))

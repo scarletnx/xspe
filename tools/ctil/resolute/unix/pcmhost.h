@@ -1,5 +1,5 @@
 /* pcmhost.h - the unix resolute's audio device host, chosen when the kit is built (XSPE_AUDIO_HOST,
- * cmake/switch.cmake; docs/audio.md, "Hosts"): one of oss.c, alsa.c, pulse.c, pipewire.c, tinyalsa.c or (Android)
+ * cmake/switch.cmake; docs/audio.md, "Hosts"): one of oss.c, alsa.c, pulse.c, pipewire.c, tinyalsa.c, menuaud.c or (Android)
  * android/aaudio.c is compiled, and
  * PCM(name) is its function. No pointer to a function, no switch at run time: the build has one host.
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -96,6 +96,14 @@ typedef struct pwo_out pcm_out;
 #define PCM_STORE 1
 #define PCM_DELAY_HOLDS_RING 1   /* ca_delay counts the ring and CoreAudio HAL hardware latency */
 typedef struct ca_out pcm_out;
+#elif defined(CTIL_AUDIO_MENU)
+#include "menuaud.h"
+#define PCM(f) mna_##f
+#define PCM_HOST "menu"
+#define PCM_WRITTEN_INTO "the ring that the menu lends"
+#define PCM_STORE 1
+#define PCM_DELAY_HOLDS_RING 1   /* mna_delay counts the ring alone */
+typedef struct mna_out pcm_out;
 #elif defined(CTIL_AUDIO_TINYALSA)
 #include "tinyalsa.h"
 #define PCM(f) tna_##f

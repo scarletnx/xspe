@@ -267,6 +267,7 @@ table says the platforms each value builds on.
 | `aaudio` | Android 8.0 (API 26) and later, an app | an AAudio stream (`android/aaudio.c`), exclusive and low latency, MMAP NOIRQ where the HAL has it; its data callback reads the ring ([docs/android.md](android.md#audio)) |
 | `opensles` | Android API 21 to 25, an app | an OpenSL ES buffer queue (`android/opensles.c`) whose buffers are the ring's periods, enqueued in place |
 | `tinyalsa` | rooted Android (every level), Linux | an ALSA PCM on the kernel's ioctls alone (`unix/tinyalsa.c`), no alsa-lib; the PCM's buffer mapped as the ring |
+| `menu` | Linux, a kit with `XSPE_WINDOW_HOST=menu` | the sound device of the menu that shows the kit's picture (`unix/menuaud.c`): a period ring in the memory that the menu lends, kept by the host; what the menu's device does not take (the app in the background, no device) is dropped at the clock's rate, said once ([window.md](window.md#the-menus-screen)) |
 | `none` | all | no device: `--audio-out`'s file on unix and Windows, no output on DOS and LV2 |
 
 Only the chosen host's file is compiled into the kit (`CTIL_AUDIO_<HOST>`),
@@ -287,9 +288,9 @@ build's host plays and writes the file both (a check); `--audio-dev`
 names the host's device. The switches `audio-sdl3`, `audio-coreaudio`, `audio-audio4`, `audio-sndio`, `audio-oss`,
 `audio-alsa`, `audio-pulse`, `audio-pipewire`, `audio-wasapi`,
 `audio-wasapi-low`, `audio-wasapi-excl`, `audio-ks-raw`, `audio-waveout`,
-`audio-asio` and `audio-none` tell the
+`audio-asio`, `audio-menu` and `audio-none` tell the
 builds apart in `gen/build.lisp`; `audio-store` is on for the hosts that
-keep the ring (coreaudio, audio4, sndio, alsa, pulse, pipewire, wasapi_low, wasapi_excl, ks_raw,
+keep the ring (coreaudio, menu, audio4, sndio, alsa, pulse, pipewire, wasapi_low, wasapi_excl, ks_raw,
 waveout, asio, lv2_audio), and `audio-free` in a build
 with no wait ([Pacing](#pacing)).
 
