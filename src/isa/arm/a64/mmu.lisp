@@ -234,7 +234,15 @@
 ;; does not have, an address that is not aligned and an SP that is not are left to the interpreter, which keeps the page
 (define-guest-page-map a64 a64-read :at (a64-load-pages cpu))
 (define-guest-page-map a64 a64-write :value 3 :at (a64-store-pages cpu))
+(define-guest-page-map a64 a64-load-pa :size nil :at (a64-load-pages cpu))
+(define-guest-page-map a64 a64-store-pa :size nil :at (a64-store-pages cpu))
+(define-guest-call-value a64 (a64-check-aligned cpu va bytes acc) 0 :when (= (logand va (- bytes 1)) 0))
 (define-guest-left-call a64 a64-sp-misaligned)
+;; the exclusives: the core's own monitor is its state, and what the others have to know of it (*A64-EXCL-MASK*) they are
+;; told when the block is left (A64-EXCL-NOTE). A store-exclusive that fails is the interpreter's
+(define-guest-call-value a64 (a64-excl-set cpu) (setf (a64-excl-on cpu) 1))
+(define-guest-call-value a64 (a64-excl-clear cpu) (setf (a64-excl-on cpu) 0))
+(define-guest-left-call a64 a64-excl-lost)
 
 (declaim (notinline a64-code-page-p a64-page-keep))
 (defun a64-code-page-p (pa)
@@ -263,7 +271,7 @@
 (defmacro a64-code-note (pa bytes)
   `(when (/= *a64-code-watch* 0) (a64-code-written ,pa ,bytes)))
 
-(declaim (inline a64-core-slot a64-excl-set a64-excl-clear))
+(declaim (inline a64-core-slot a64-excl-set a64-excl-clear a64-excl-note a64-excl-lost))
 (defun a64-core-slot (cpu)
   (declare (type a64 cpu))
   (let ((m (a64-mpidr cpu)))
@@ -282,6 +290,17 @@
   (declare (type a64 cpu))
   (setf (a64-excl-on cpu) 0)
   (setq *a64-excl-mask* (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 (a64-core-slot cpu))))))
+  nil)
+
+(defun a64-excl-note (cpu slot)
+  "CPU's bit, SLOT's, in *A64-EXCL-MASK* says what its monitor is"
+  (declare (type a64 cpu) (type u32 slot))
+  (setq *a64-excl-mask* (logior (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 slot)))) (ash (a64-excl-on cpu) slot)))
+  nil)
+
+(defun a64-excl-lost (cpu)
+  "CPU's store-exclusive does not store"
+  (declare (type a64 cpu) (ignore cpu))
   nil)
 
 (defun a64-fetch-flush-all ()
@@ -807,6 +826,16 @@
     (if (/= (logand p +xl-fault+) 0)
         (progn (a64-abort cpu va (logand p 63) acc) 0)
         (logand p #x1FFFFFFFFFFFF))))
+
+(defun a64-load-pa (cpu va)
+  "the PA of a load at VA; a fault pending (0)"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va))
+  (logand (a64-pa-of cpu va 0) #xFFFFFFFFFFFF))
+
+(defun a64-store-pa (cpu va)
+  "the PA of a store at VA; a fault pending (0)"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va))
+  (logand (a64-pa-of cpu va +acc-write+) #xFFFFFFFFFFFF))
 
 (declaim (notinline a64-fetch-miss))
 (defun a64-fetch-miss (cpu pc slot key)

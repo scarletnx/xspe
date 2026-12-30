@@ -1,20 +1,20 @@
-el3-el1-el0 cold: 64 steps, state F96AA65C01DF8274 same
-el3-el1-el0 warm: 64 steps, state F96AA65C01DF8274 same
-el3-el1-el0 budget3: 64 steps, state F96AA65C01DF8274 same
-el1 chained loop: 100 steps, state 879D82A81F347A60 same
-el0-svc epoch reuse: 200 steps, state 32FCD9A4C5907817 same
-exc mid-block dabort: 9 steps, state FA6BAF6E134CDD68 same
-exc mid-block undef: 8 steps, state C09C08B8B1547F62 same
-exc inst abort: 8 steps, state A5661A4A4E7C7802 same
-exc pc align: 9 steps, state 3F8D655025D9F201 same
-exc sp align: 7 steps, state 2A9F9FFE6E7B206E same
-irq daifclr boundary: 11 steps, state D92BB1371E589157 same
-irq mid-block mmio: 13 steps, state 40F38F5278D8F89F same
-irq virtual + wfi: 7 steps, state C98302DFCA27B16F same
-mmu remap + tlbi: 17 steps, state E0965C150E292F72 same
-code inv store: 14 steps, state 7C7DBCDBC7101738 same
-code inv ic-ivau: 14 steps, state 7C7DBCDBC7101738 same
-code inv ic-iallu: 14 steps, state 7C7DBCDBC7101738 same
+el3-el1-el0 cold: 64 steps, state 4C7B7B4A42D7B1C0 same
+el3-el1-el0 warm: 64 steps, state 4C7B7B4A42D7B1C0 same
+el3-el1-el0 budget3: 64 steps, state 4C7B7B4A42D7B1C0 same
+el1 chained loop: 100 steps, state 164FE53018428A5D same
+el0-svc epoch reuse: 200 steps, state 8B775A28EE900201 same
+exc mid-block dabort: 9 steps, state 85FD29CAB3DD9835 same
+exc mid-block undef: 8 steps, state E37E5D111253B350 same
+exc inst abort: 8 steps, state E7476747553A9B2B same
+exc pc align: 9 steps, state 56E9F269D78D41DB same
+exc sp align: 7 steps, state D5E0A0724E06A111 same
+irq daifclr boundary: 11 steps, state D69CCF3CE0750938 same
+irq mid-block mmio: 13 steps, state 38C61E7E2FFD263A same
+irq virtual + wfi: 7 steps, state DA748190B70CE02E same
+mmu remap + tlbi: 17 steps, state 147D5D3F874D68E1 same
+code inv store: 14 steps, state 540988404123B360 same
+code inv ic-ivau: 14 steps, state 540988404123B360 same
+code inv ic-iallu: 14 steps, state 540988404123B360 same
 store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
 code of another core, turns of 1: 38 counted, then 9 same
 code of another core, turns of 3: 38 counted, then 9 same
@@ -29,26 +29,29 @@ a page seen in a new place before the TLBI: the context ends with the TLBI ok
 a branch that goes both ways, in three address spaces and in the first again: 64, 64, 64, 64 ok
 a space whose place another core gave away: the pages there are the new one's alone ok
 the upper half's links: one context for all processes, one for each once a page is not global ok
-fp-trap cpacr_el1: 11 steps, state 8D4964B95F3BACE5 same
-fp-trap cptr_el3: 9 steps, state 3D1F2DA235651690 same
-simd zero-fallback: 25 steps, state B246D1CCF01283C6 same
+fp-trap cpacr_el1: 11 steps, state 76F7F752ADE7ECF1 same
+fp-trap cptr_el3: 9 steps, state 720F960FEDD87389 same
+simd zero-fallback: 25 steps, state 3BE4A8E4C9E370EF same
 simd plan coverage: native 25, ran-native 25, fallback 0 ok
 data pages: another page after a TLBI, and after a state is loaded, code on a page stored to, EL0 after EL1, an address no page has same
 data pages: of 21 loads and 21 stores of pairs 0 stepped, with another core's monitor armed 21 ok
 random a57 programs: 12 x 3 passes, failures 0
 a loop that fills 4000 bytes same
 a block that clears 168 bytes same
-rec: a64 ld1-mult1 at 0000000040000010 holds more registers at once than the map's 8 general scratch registers: interpreted
-rec: a64 ld1-mult2 at 0000000040000014 holds more registers at once than the map's 8 general scratch registers: interpreted
-rec: a64 ld1-mult2-post at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
-rec: a64 ld1-mult3 at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld1-mult3 is stepped
-rec: a64 ld1-mult3-post at 0000000040000018 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult1 at 000000004000001C holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult2 at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
+ld1-mult2 is stepped
+rec: a64 ld1-mult2-post at 000000004000000C holds more registers at once than the map's 8 general scratch registers: interpreted
+ld1-mult2-post is stepped
+rec: a64 ld1-mult3 at 000000004000000C holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult3-post at 0000000040000008 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult4 at 0000000040000008 holds more registers at once than the map's 8 general scratch registers: interpreted
 ld1-mult4 is stepped
-rec: a64 ld1-mult4-post at 0000000040000010 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult4-post at 0000000040000008 holds more registers at once than the map's 8 general scratch registers: interpreted
 ld1-mult4-post is stepped
-rec: a64 ld2-advsimd-mult at 000000004000000C holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld2-advsimd-mult at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
 ld2-advsimd-mult is stepped
-each load and store with a plan, 164 of them in 12 forms, pages found or not: 0 differ, 4 stepped
-rec: a64 ld1-mult1-post at 000000004000004C holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld2-advsimd-mult-post-inc at 0000000040000004 holds more registers at once than the map's 8 general scratch registers: interpreted
+ld2-advsimd-mult-post-inc is stepped
+each load and store with a plan, 196 of them in 12 forms, pages found or not: 0 differ, 6 stepped
 400 blocks of 24 loads, stores and sums mixed: 0 differ, most native

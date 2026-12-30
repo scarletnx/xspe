@@ -105,6 +105,8 @@
           h (mix64 h (a64-wait cpu))
           h (mix64 h (a64-exc cpu))
           h (mix64 h (a64-refused cpu))
+          h (mix64 h (logior (ash *a64-excl-mask* 16) (ash (a64-excl-size cpu) 1) (a64-excl-on cpu)))
+          h (mix64 h (a64-excl-addr cpu))
           h (mix64 h (aref (a64-sr cpu) +sr-esr-el1+))
           h (mix64 h (aref (a64-sr cpu) +sr-elr-el1+))
           h (mix64 h (aref (a64-sr cpu) +sr-far-el1+))
@@ -1250,16 +1252,23 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun a57-access-word (insn n)
     "the N-th of an access's forms: its base x27 (or SP) and its index x26 are ones that keep the address in the data,
-     its registers and what else it has any"
+     its registers and what else it has any. Before each store-exclusive its load, at the same address"
     (let* ((name (insn-name insn)) (taken nil)
-           (scaled (search "UIMM" (symbol-name name))))
+           (scaled (search "UIMM" (symbol-name name)))
+           ;; two loads of one FP register in a pair: which of them stays the architecture leaves open
+           (fp (search "FPSIMD" (symbol-name name)))
+           (sc (or (search "XR" (symbol-name name)) (search "XP" (symbol-name name)))))
+      (when (and sc (eql 0 (search "ST" (symbol-name name))) (evenp n))
+        (setq name (intern (concatenate 'string "LD" (subseq (symbol-name name) sc)) :isa.a64)
+              insn (find-insn 'isa.a64::a64 name)))
+      (when sc (setq n (logior n 1)))
       (apply #'isa-encode 'isa.a64::a64 name
              (loop for f in (insn-fields insn)
                    for k = (intern (symbol-name (first f)) :keyword)
                    append (list k (case k
                                     (:rn (if (= (mod n 4) 3) 31 27))
                                     (:rm 26)
-                                    ((:rt :rt2) (let ((r (if (= n 1) 31 (loop for r = (a57-lcg 20)
+                                    ((:rt :rt2 :rs) (let ((r (if (and (= n 1) (not (and taken fp))) 31 (loop for r = (a57-lcg 20)
                                                                               until (/= r (or taken 32)) finally (return r)))))
                                                   (setq taken r)
                                                   r))
