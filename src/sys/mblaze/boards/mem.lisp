@@ -22,7 +22,9 @@
                                         :when (with-machine-model (mblaze) (model-has :ml605)))
      (ml-flash    #x86000000 #x01000000 :read xflash-read :write xflash-write
                                         :when (with-machine-model (mblaze) (model-has :ml605)))
-     (ml-u16550   #x83E01000 #x00001000 :read x16550-read :write x16550-write
+     (ml-u16550   #x83E01000 #x00001000 :read (uart-read *axi-uart* off)
+                                        :write (uart-write *axi-uart* off (logand v #xFF))
+                                        :after-write (x16550-sync-irq)
                                         :when (with-machine-model (mblaze) (model-has :uart16550)))
      ;; ---- Shared XPS/AXI INTC, Timer and UARTLite ----
      (xps-intc    #x81800000 #x00010000 :read xintc-read :write xintc-write

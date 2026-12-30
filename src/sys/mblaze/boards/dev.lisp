@@ -20,7 +20,7 @@
          (type u8 *mbz-stop*))
 
 (defparameter *cpu* (make-microblaze))
-(defparameter *axi-uart* (make-uart))
+(defparameter *axi-uart* (make-uart :stride 4 :console 1))
 (defparameter *cfi-flash* (make-pflash))
 (defparameter *mbz-cycles* 0)
 (defparameter *mbz-insns* 0)
@@ -189,18 +189,7 @@
 
 ;;; ---- Xilinx AXI UART16550 (ML605, stride 4 over dev.io.uart) ---------------
 
-(defun x16550-read (off bytes)
-  (declare (type u32 off bytes) (ignorable bytes))
-  (uart-read *axi-uart* (logand (ash off -2) 7)))
-
-(defun x16550-write (off bytes v)
-  (declare (type u32 off bytes v) (ignorable bytes))
-  (uart-write *axi-uart* (logand (ash off -2) 7) (logand v #xFF))
-  (let ((sent (uart-take-sent *axi-uart*)))
-    (declare (type u32 sent))
-    (when (/= sent 0)
-      (host-write-char (logand sent #xFF))
-      (setq *mbz-tx-chars* (wrap 64 (+ *mbz-tx-chars* 1)))))
+(defun x16550-sync-irq ()
   (when (/= (uart-line *axi-uart*) 0)
     (xintc-raise (with-machine-model (mblaze) (model-value :uart-irq))))
   nil)
@@ -302,6 +291,7 @@
   (dotimes (i 4)
     (setf (aref *iom-pit-pre* i) 0 (aref *iom-pit-cnt* i) 0 (aref *iom-pit-ctrl* i) 0))
   (uart-reset *axi-uart*)
+  (setf (uart-chars *axi-uart*) 0)
   (pflash-attach *cfi-flash* +flash-backing+ +flash-size+ 0)
   (pflash-reset *cfi-flash*)
   nil)

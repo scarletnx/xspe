@@ -39,7 +39,7 @@
 (defparameter *pic-s* (make-i8259 :slave-p 1))
 (defparameter *pit* (make-i8254))
 (defparameter *rtc* (make-rtc))
-(defparameter *uart* (make-uart))
+(defparameter *uart* (make-uart :console 1))
 (defparameter *smi-pending* 0)        ; 1: an SMI waits for the next instruction boundary
 (defparameter *rtc-index* 0)
 (defparameter *rtc-index2* 0)
@@ -239,9 +239,6 @@
 (defun com1-port-write (port size v)
   (declare (type u32 port size v) (ignorable size))
   (uart-write *uart* (- port #x3F8) (logand v #xFF))
-  (let ((c (uart-take-sent *uart*)))
-    (declare (type u32 c))
-    (when (/= c 0) (host-write-char (- c 256))))
   (isa-line 4 (uart-line *uart*))
   nil)
 

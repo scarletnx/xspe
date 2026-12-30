@@ -29,7 +29,7 @@
 
 (defvar *lapic* (make-lapic))
 (defvar *ioapic* (make-ioapic))
-(defvar *uart* (make-uart))
+(defvar *uart* (make-uart :console 1))
 (defvar *rtc* (make-rtc))
 (defvar *fwcfg* (make-fwcfg))
 (defvar *blk0* (make-blk))
@@ -238,9 +238,6 @@
       (cond
         ((and (>= port up) (< port (+ up 8)))
          (uart-write *uart* (- port up) (logand val #xFF))
-         (let ((x (uart-take-sent *uart*)))
-           (declare (type u32 x))
-           (when (/= x 0) (host-write-char (logand x #xFF))))
          (mvm-sync-irqs))
         ((= port rp)
          (setq *rtc-idx* (logand val #x7F)))

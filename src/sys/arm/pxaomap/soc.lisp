@@ -18,7 +18,7 @@
          (type u32 *stop* *entry* *oscr* *ossr* *oier* *ower*))
 
 (defparameter *cpu* (make-arm))
-(defparameter *uart* (make-uart))
+(defparameter *uart* (make-uart :stride 4 :console 1))
 (defparameter *gpio* (make-gpio))
 (defparameter *flash* (make-pflash))
 (defparameter *sa-uart* (make-dev))
@@ -36,13 +36,6 @@
 (defparameter *ossr* 0)
 (defparameter *oier* 0)
 (defparameter *ower* 0)
-
-(defun pxaomap-drain-uart ()
-  (let ((ch (uart-take-sent *uart*)))
-    (declare (type u32 ch))
-    (when (/= ch 0)
-      (host-write-char (logand ch #xFF))))
-  nil)
 
 (defun pxaomap-set-irq (irq level)
   (declare (type u32 irq level))
@@ -174,7 +167,7 @@
           (#x1C 0)
           (#x20 #x04)
           (t (dev-read *sa-uart* (logand off #x3FC))))
-        (if (< off #x20) (uart-read *uart* (ash off -2)) 0))))
+        (if (< off #x20) (uart-read *uart* off) 0))))
 
 (defun pxaomap-uart-write32 (off v mask)
   (declare (type u32 off v mask))
@@ -184,8 +177,7 @@
             (host-write-char (logand v #xFF))
             (dev-store *sa-uart* (logand off #x3FC) v mask))
         (when (< off #x20)
-          (uart-write *uart* (ash off -2) (logand v #xFF))
-          (pxaomap-drain-uart))))
+          (uart-write *uart* off (logand v #xFF)))))
   nil)
 
 (defun pxaomap-timer-read32 (off)

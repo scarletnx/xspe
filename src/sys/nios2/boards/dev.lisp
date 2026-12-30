@@ -16,7 +16,7 @@
          (type u8 *n2-stop*))
 
 (defparameter *cpu* (make-nios2))
-(defparameter *n2-16550* (make-uart))
+(defparameter *n2-16550* (make-uart :stride 4 :console 1))
 (defparameter *n2-cycles* 0)
 (defparameter *n2-insns* 0)
 (defparameter *n2-frames* 0)
@@ -137,18 +137,7 @@
 
 ;;; ---- Altera 16550A UART (10m50-ghrd, stride 4 over dev.io.uart) ------------
 
-(defun n2-16550-read (off bytes)
-  (declare (type u32 off bytes) (ignorable bytes))
-  (uart-read *n2-16550* (logand (ash off -2) 7)))
-
-(defun n2-16550-write (off bytes v)
-  (declare (type u32 off bytes v) (ignorable bytes))
-  (uart-write *n2-16550* (logand (ash off -2) 7) (logand v #xFF))
-  (let ((sent (uart-take-sent *n2-16550*)))
-    (declare (type u32 sent))
-    (when (/= sent 0)
-      (host-write-char (logand sent #xFF))
-      (setq *n2-tx-chars* (wrap 64 (+ *n2-tx-chars* 1)))))
+(defun n2-16550-sync-irq ()
   (let ((irq (with-machine-model (nios2b) (model-value :uart-irq))))
     (if (/= (uart-line *n2-16550*) 0)
         (n2-raise-irq *cpu* irq)
@@ -196,4 +185,5 @@
         *au-ctrl* 0 *au-div* 0
         *n2-tx-chars* 0 *n2-unmapped* 0)
   (uart-reset *n2-16550*)
+  (setf (uart-chars *n2-16550*) 0)
   nil)

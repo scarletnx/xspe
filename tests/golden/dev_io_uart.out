@@ -1,0 +1,14 @@
+ok default reset state
+ok DLAB divisor latch at 0 and 1
+ok THR write holds sent byte until UART-TAKE-SENT
+ok IER THRI with OUT2 raises line and reports IIR 2
+ok RX FIFO ready and drains in order
+ok loopback routes THR to RBR without UART-TAKE-SENT
+ok stride 4 SCR at +1Ch and LSR at +14h
+ok stride 4 DLAB DLL/DLM at +00h/+04h
+ok stride 4 THR at +00h queues sent byte
+ok stride 8 SCR at +38h preserves config across reset
+OK
+ok console drain empties sent and increments uart-chars
+ok console mode still skips console in loopback
+[exit 0]

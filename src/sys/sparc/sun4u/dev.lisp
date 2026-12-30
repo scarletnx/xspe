@@ -10,7 +10,7 @@
          (type pci-cfg *sabre-cfg* *simba-a-cfg* *simba-b-cfg* *ebus-cfg* *cmd646-cfg*)
          (type u64 *pbm-ctrl* *pbm-iommu-ctrl* *pbm-iommu-tsb* *iob-ctrl*)
          (type u8 *rtc-idx*))
-(defvar *uart0* (make-uart))
+(defvar *uart0* (make-uart :console 1))
 (defvar *rtc* (make-rtc))
 (defvar *ata0* (make-ata))
 (defvar *prom* (make-pflash))
@@ -41,12 +41,6 @@
   (pci-cfg-init *ebus-cfg* #x108E #x1000 0 #x068000 #x0007)
   (pci-cfg-init *cmd646-cfg* #x1095 #x0646 0 #x01018F #x0007)
   (setq *pbm-ctrl* 0 *pbm-iommu-ctrl* 0 *pbm-iommu-tsb* 0 *iob-ctrl* 0 *rtc-idx* 0)
-  nil)
-
-(defun sun4u-uart-drain ()
-  (let ((c (uart-take-sent *uart0*)))
-    (declare (type u32 c))
-    (when (/= c 0) (host-write-char (wrap 8 (- c 256)))))
   nil)
 
 (defun sun4u-pil ()
@@ -122,8 +116,7 @@
   (declare (type u32 port size val))
   (cond
     ((and (>= port #x3F8) (<= port #x3FF))
-     (uart-write *uart0* (- port #x3F8) (wrap 8 val))
-     (sun4u-uart-drain))
+     (uart-write *uart0* (- port #x3F8) (wrap 8 val)))
     ((= port #x70) (setq *rtc-idx* (logand val #x7F)))
     ((= port #x71) (rtc-write *rtc* *rtc-idx* (wrap 8 val)))
     ((and (>= port #x1F0) (<= port #x1F7)) (ata-write *ata0* (- port #x1F0) (min size 4) val))

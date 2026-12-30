@@ -1680,6 +1680,7 @@ foreach(area
         dev/io/m6522
         dev/io/m6821
         dev/io/pl011
+        dev/io/uart
         dev/irq/aia
         dev/irq/gic
         dev/net/bt

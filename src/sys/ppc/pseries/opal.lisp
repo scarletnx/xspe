@@ -12,7 +12,7 @@
          (type u64 *psi-bar* *psi-cr* *psi-irr* *psi-xivr* *lpc-err-status* *tod-ctrl*)
          (type (simple-array u64 (32)) *xscom-scratch*)
          (type (simple-array u32 (16)) *tima-words*))
-(defvar *lpc-uart* (make-uart))
+(defvar *lpc-uart* (make-uart :console 1))
 (defvar *pnor* (make-pflash))
 (defvar *ata0* (make-ata))
 (defparameter *psi-bar* 0)
@@ -33,14 +33,6 @@
         *lpc-err-status* 0 *tod-ctrl* 0)
   (dotimes (i 32) (setf (aref *xscom-scratch* i) 0))
   (dotimes (i 16) (setf (aref *tima-words* i) 0))
-  nil)
-
-(defun opal-uart-drain ()
-  "Emit any pending character transmitted by the PowerNV LPC NS16550A UART."
-  (let ((c (uart-take-sent *lpc-uart*)))
-    (declare (type u32 c))
-    (when (/= c 0)
-      (host-write-char (wrap 8 (- c 256)))))
   nil)
 
 (defun opal-lpc-irq-p ()
@@ -109,8 +101,7 @@
   (declare (type u32 off size) (type u64 val))
   (cond
     ((and (>= off #xD00103F8) (<= off #xD00103FF))
-     (uart-write *lpc-uart* (- off #xD00103F8) (wrap 8 val))
-     (opal-uart-drain))
+     (uart-write *lpc-uart* (- off #xD00103F8) (wrap 8 val)))
     ((>= off #xF0000000)
      (pflash-write *pnor* (- off #xF0000000) (min size 4) (wrap 32 val)))
     (t nil))

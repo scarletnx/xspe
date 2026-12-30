@@ -5,4 +5,4 @@
   (:use :cl :core :lib :dev)
   (:export
     #:uart #:make-uart #:uart-reset #:uart-read #:uart-write #:uart-line #:uart-sent #:uart-take-sent
-    #:uart-receive #:uart-chars))
+    #:uart-receive #:uart-chars #:uart-stride #:uart-console))

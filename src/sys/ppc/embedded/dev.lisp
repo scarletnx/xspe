@@ -15,8 +15,8 @@
 (defvar *mpic* (make-mpic))
 (defvar *pic-m* (make-i8259))
 (defvar *pic-s* (make-i8259))
-(defvar *uart0* (make-uart))
-(defvar *uart1* (make-uart))
+(defvar *uart0* (make-uart :console 1))
+(defvar *uart1* (make-uart :console 1))
 (defvar *rtc* (make-rtc))
 (defvar *ata0* (make-ata))
 (defvar *flash* (make-pflash))
@@ -39,6 +39,7 @@
   (i8259-reset *pic-s*)
   (setf (i8259-slave-p *pic-s*) 1)
   (uart-reset *uart0*)
+  (setf (uart-stride *uart0*) (with-machine-model (ppcemb) (model-value :uart-stride)))
   (uart-reset *uart1*)
   (rtc-reset *rtc*)
   (rtc-set-epoch *rtc* 1767225600)                      ; 2026-01-01 00:00:00 UTC
@@ -48,13 +49,6 @@
   (setq *pci-cfg-addr* 0 *uic-sr* 0 *uic-er* 0 *uic-cr* 0
         *xps-isr* 0 *xps-ier* 0 *xps-mer* 0 *xps-tcsr* 0 *xps-tlr* 0 *xps-tcr* 0
         *rtc-idx* 0)
-  nil)
-
-(defun emb-uart-drain (u)
-  (declare (type uart u))
-  (let ((c (uart-take-sent u)))
-    (declare (type u32 c))
-    (when (/= c 0) (host-write-char (wrap 8 (- c 256)))))
   nil)
 
 (defun emb-sync-irqs ()
@@ -129,9 +123,9 @@
     ((= port #x70) (setq *rtc-idx* (logand val #x7F)))
     ((= port #x71) (rtc-write *rtc* *rtc-idx* (wrap 8 val)))
     ((and (>= port #x3F8) (<= port #x3FF))
-     (uart-write *uart0* (- port #x3F8) (wrap 8 val)) (emb-uart-drain *uart0*))
+     (uart-write *uart0* (- port #x3F8) (wrap 8 val)))
     ((and (>= port #x2F8) (<= port #x2FF))
-     (uart-write *uart1* (- port #x2F8) (wrap 8 val)) (emb-uart-drain *uart1*))
+     (uart-write *uart1* (- port #x2F8) (wrap 8 val)))
     ((and (>= port #x1F0) (<= port #x1F7)) (ata-write *ata0* (- port #x1F0) (min size 4) val))
     ((= port #x3F6) (ata-write *ata0* 8 1 val))
     (t nil))

@@ -33,7 +33,7 @@
 (defvar *cpu* (make-rv64))
 (defvar *clint* (make-clint))
 (defvar *plic* (make-plic))
-(defvar *uart* (make-uart))
+(defvar *uart* (make-uart :console 1))
 (defvar *rtc* (make-goldfish-rtc))
 (defvar *sftest* (make-sftest))
 (defvar *fwcfg* (make-fwcfg))
@@ -112,12 +112,6 @@
   nil)
 
 ;;; ---- UART & HTIF helpers -----------------------------------------------------------------------
-
-(defun rv-drain-uart ()
-  (let ((x (uart-take-sent *uart*)))
-    (declare (type u32 x))
-    (when (/= x 0) (host-write-char (logand x #xFF))))
-  nil)
 
 (defun sifive-uart-read (off)
   (declare (type u32 off))
@@ -205,7 +199,6 @@
           (clb (model-value :clint-base))
           (plb (model-value :plic-base))
           (ub (model-value :uart-base))
-          (ush (model-value :uart-shift))
           (vb (model-value :virtio-base))
           (vstr (model-value :virtio-stride))
           (vcnt (model-value :virtio-count))
@@ -216,8 +209,7 @@
           (ecam (model-value :ecam-base))
           (esz (model-value :ecam-size))
           (htif (model-value :htif-base)))
-      (declare (type u64 sfb rtcb clb plb ub vb vstr vcnt fwc pf0 pf1 pfsz ecam esz htif)
-               (type u32 ush))
+      (declare (type u64 sfb rtcb clb plb ub vb vstr vcnt fwc pf0 pf1 pfsz ecam esz htif))
       (cond
         ((and (> sfb 0) (>= pa sfb) (< pa (+ sfb #x1000)))
          (sftest-read *sftest* (wrap 32 (- pa sfb))))
@@ -234,7 +226,7 @@
            (feature-case
              (:sifive-uart (sifive-uart-read off))
              (:shakti-uart (shakti-uart-read off))
-             (t (uart-read *uart* (logand (ash off (- ush)) 7))))))
+             (t (uart-read *uart* off))))))
         ((and (> vcnt 0) (>= pa vb) (< pa (+ vb (* vcnt vstr))))
          (let* ((rel (wrap 32 (- pa vb)))
                 (slot (floor rel (wrap 32 vstr)))
@@ -265,7 +257,6 @@
           (clb (model-value :clint-base))
           (plb (model-value :plic-base))
           (ub (model-value :uart-base))
-          (ush (model-value :uart-shift))
           (vb (model-value :virtio-base))
           (vstr (model-value :virtio-stride))
           (vcnt (model-value :virtio-count))
@@ -279,7 +270,7 @@
           (v32 (ldb (byte 32 0) val))
           (mask (case size (1 #xFF) (2 #xFFFF) (t #xFFFFFFFF))))
       (declare (type u64 sfb rtcb clb plb ub vb vstr vcnt fwc pf0 pf1 pfsz ecam esz htif)
-               (type u32 ush v32 mask))
+               (type u32 v32 mask))
       (cond
         ((and (> sfb 0) (>= pa sfb) (< pa (+ sfb #x1000)))
          (sftest-write *sftest* (wrap 32 (- pa sfb)) v32 mask)
@@ -301,8 +292,7 @@
            (feature-case
              (:sifive-uart (sifive-uart-write off v32))
              (:shakti-uart (shakti-uart-write off v32))
-             (t (uart-write *uart* (logand (ash off (- ush)) 7) (logand v32 #xFF))
-                (rv-drain-uart)
+             (t (uart-write *uart* off (logand v32 #xFF))
                 (rv-sync-irqs)))))
         ((and (> vcnt 0) (>= pa vb) (< pa (+ vb (* vcnt vstr))))
          (let* ((rel (wrap 32 (- pa vb)))
@@ -439,6 +429,7 @@
   (clint-reset *clint*)
   (plic-reset *plic*)
   (uart-reset *uart*)
+  (setf (uart-stride *uart*) (ash 1 (with-machine-model (virt_riscv) (model-value :uart-shift))))
   (goldfish-rtc-reset *rtc*)
   (sftest-reset *sftest*)
   (fwcfg-reset *fwcfg*)

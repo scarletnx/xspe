@@ -19,7 +19,9 @@
                                     :when (with-machine-model (nios2b) (model-has :m50ghrd)))
   (m50-timer  #x18001440 #x00000020 :read atmr-read :write atmr-write
                                     :when (with-machine-model (nios2b) (model-has :m50ghrd)))
-  (m50-u16550 #x18001600 #x00000100 :read n2-16550-read :write n2-16550-write
+  (m50-u16550 #x18001600 #x00000100 :read (uart-read *n2-16550* off)
+                                    :write (uart-write *n2-16550* off (logand v #xFF))
+                                    :after-write (n2-16550-sync-irq)
                                     :when (with-machine-model (nios2b) (model-has :m50ghrd)))
   ;; ---- Generic No-MMU (nommu) ----
   (nm-sdram   #x00000000 #x02000000 :ram +ram-backing+

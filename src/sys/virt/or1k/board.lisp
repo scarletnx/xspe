@@ -26,7 +26,7 @@
          (type u8 *stop-why* *disk-present*))
 
 (defvar *cpu* (make-or1k))
-(defvar *uart* (make-uart))
+(defvar *uart* (make-uart :console 1))
 (defvar *rtc* (make-goldfish-rtc))
 (defvar *sftest* (make-sftest))
 (defvar *blk0* (make-blk))
@@ -183,9 +183,6 @@
       (cond
         ((and (>= pa ub) (< pa (+ ub 8)))
          (uart-write *uart* (- pa ub) (logand val #xFF))
-         (let ((x (uart-take-sent *uart*)))
-           (declare (type u32 x))
-           (when (/= x 0) (host-write-char (logand x #xFF))))
          (or1k-sync-irqs))
         ((and (> rtcb 0) (>= pa rtcb) (< pa (+ rtcb #x1000)))
          (goldfish-rtc-write *rtc* (- pa rtcb) val mask)

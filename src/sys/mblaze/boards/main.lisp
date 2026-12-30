@@ -101,7 +101,7 @@
 (defun machine-summary (real-us)
   (declare (type u64 real-us) (ignorable real-us))
   (say 1 "run: insns " (udec *mbz-insns*) " cycles " (udec *mbz-cycles*)
-       " tx " (udec *mbz-tx-chars*) " pc " (hex (mb-pc *cpu*) 8))
+       " tx " (udec (+ *mbz-tx-chars* (uart-chars *axi-uart*))) " pc " (hex (mb-pc *cpu*) 8))
   (when (= *opt-regs* 1)
     (dotimes (i 32)
       (host-write-string "r") (host-write-udec i) (host-write-string " ")

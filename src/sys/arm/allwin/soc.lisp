@@ -20,7 +20,7 @@
 
 (defparameter *cpu* (make-arm))
 (defparameter *gic* (make-gic))
-(defparameter *uart0* (make-uart))
+(defparameter *uart0* (make-uart :stride 4 :console 1))
 (defparameter *sdhci* (make-sdhci))
 (defparameter *ccu* (make-dev))
 (defparameter *emac* (make-dev))
@@ -38,13 +38,6 @@
 (defparameter *tmr-ctrl* 0)
 (defparameter *tmr-intv* 0)
 (defparameter *tmr-cur* 0)
-
-(defun allwin-drain-uart ()
-  (let ((ch (uart-take-sent *uart0*)))
-    (declare (type u32 ch))
-    (when (/= ch 0)
-      (host-write-char (logand ch #xFF))))
-  nil)
 
 (defun allwin-pic-set-irq (irq level)
   (declare (type u32 irq level))
@@ -157,7 +150,7 @@
         ;; DW-APB 16550A UART0 (reg-shift 2)
         ((= page (model-value :uart0-base))
          (cond
-           ((< off #x20) (uart-read *uart0* (ash off -2)))
+           ((< off #x20) (uart-read *uart0* off))
            ((= off #x7C) #x06) ; USR: TX FIFO not full & empty
            (t 0)))
         ;; Allwinner Timer
@@ -196,8 +189,7 @@
          (allwin-pic-write32 off v mask))
         ((= page (model-value :uart0-base))
          (when (< off #x20)
-           (uart-write *uart0* (ash off -2) (logand v #xFF))
-           (allwin-drain-uart)))
+           (uart-write *uart0* off (logand v #xFF))))
         ((= page (model-value :timer-base))
          (case off
            (#x00 (setq *tmr-ien* (dev-merge *tmr-ien* v mask)))

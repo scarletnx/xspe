@@ -12,7 +12,7 @@
     #:pseries-clock-usec
     ;; sPAPR / PowerNV subsystems (spapr.lisp, opal.lisp)
     #:spapr-reset #:spapr-hcall #:spapr-rtas-call #:spapr-irq-pending-p #:spapr-raise-irq
-    #:opal-reset #:opal-lpc-irq-p #:opal-uart-drain
+    #:opal-reset #:opal-lpc-irq-p
     ;; Bus, boot, and execution (bus.lisp, boot.lisp, loop.lisp)
     #:pseries-phys-read #:pseries-phys-write #:pseries-bus-reset
     #:pseries-load-image #:pseries-load-rom #:pseries-power-on #:pseries-run-slice))

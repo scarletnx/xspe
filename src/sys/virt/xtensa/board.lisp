@@ -24,7 +24,7 @@
          (type u8 *stop-why* *disk-present*))
 
 (defvar *cpu* (make-xtensa))
-(defvar *uart* (make-uart))
+(defvar *uart* (make-uart :stride 4 :console 1))
 (defvar *pflash* (make-pflash))
 (defvar *blk0* (make-blk))
 (defvar *vblk* (make-virtblk))
@@ -126,7 +126,7 @@
       (declare (type u32 ub fpga pf pfsz vb vstr vcnt ecam esz))
       (cond
         ((and (> ub 0) (>= pa ub) (< pa (+ ub 32)))
-         (uart-read *uart* (logand (ash (- pa ub) -2) 7)))
+         (uart-read *uart* (- pa ub)))
         ((and (> fpga 0) (>= pa fpga) (< pa (+ fpga #x1000)))
          (fpga-reg-read (- pa fpga)))
         ((and (> pfsz 0) (> pf 0) (>= pa pf) (< pa (+ pf pfsz)))
@@ -157,10 +157,7 @@
       (declare (type u32 ub fpga pf pfsz vb vstr vcnt ecam esz mask))
       (cond
         ((and (> ub 0) (>= pa ub) (< pa (+ ub 32)))
-         (uart-write *uart* (logand (ash (- pa ub) -2) 7) (logand val #xFF))
-         (let ((x (uart-take-sent *uart*)))
-           (declare (type u32 x))
-           (when (/= x 0) (host-write-char (logand x #xFF))))
+         (uart-write *uart* (- pa ub) (logand val #xFF))
          (xt-sync-irqs))
         ((and (> fpga 0) (>= pa fpga) (< pa (+ fpga #x1000)))
          (fpga-reg-write (- pa fpga) val))

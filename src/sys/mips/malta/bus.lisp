@@ -28,7 +28,7 @@
            (t (mem-read 32 pa :be))))
         ;; MMIO NS16550A UART (Malta CBUS, Jazz, Boston, Loongson3-virt)
         ((and (/= ubase 0) (>= pa ubase) (< pa (+ ubase (* 8 ustride))))
-         (uart-read *cbus-uart* (floor (- pa ubase) ustride)))
+         (uart-read *cbus-uart* (- pa ubase)))
         ;; Malta / Boston FPGA platform registers
         ((and (/= fpga 0) (>= pa fpga) (< pa (+ fpga #x1000)))
          (fpga-read32 (- pa fpga)))
@@ -77,8 +77,7 @@
            (2 (mem-write 16 pa (wrap 16 val) :be))
            (t (mem-write 32 pa val :be))))
         ((and (/= ubase 0) (>= pa ubase) (< pa (+ ubase (* 8 ustride))))
-         (uart-write *cbus-uart* (floor (- pa ubase) ustride) (wrap 8 val))
-         (mips-uart-drain *cbus-uart*)
+         (uart-write *cbus-uart* (- pa ubase) (wrap 8 val))
          (mips-sync-irqs))
         ((and (/= fpga 0) (>= pa fpga) (< pa (+ fpga #x1000)))
          (fpga-write32 (- pa fpga) val))

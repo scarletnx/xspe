@@ -3,10 +3,13 @@
 ;;;;
 ;;;; From [PC16550D] (National Semiconductor's PC16550D datasheet): eight
 ;;;; registers at offsets 0-7, the divisor latch at 0 and 1 while LCR's
-;;;; DLAB (bit 7) is set. A byte written to THR is sent at once: the machine
-;;;; takes it (UART-TAKE-SENT) and writes it to its console, and THR and the
-;;;; shift register are empty again (LSR's THRE and TEMT always set). The
-;;;; received data comes from the machine (UART-RECEIVE) into a FIFO of 16.
+;;;; DLAB (bit 7) is set. A byte written to THR is sent at once: when :console
+;;;; is non-zero, UART-WRITE drains it via UART-TAKE-SENT to the host console;
+;;;; otherwise the machine takes it (UART-TAKE-SENT), and THR and the shift
+;;;; register are empty again (LSR's THRE and TEMT always set). :stride scales
+;;;; byte offsets to register indices (1 by default, 4 for 32-bit-aligned
+;;;; buses). The received data comes from the machine (UART-RECEIVE) into a
+;;;; FIFO of 16.
 ;;;;
 ;;;; The interrupt (UART-LINE: its INTR, with MCR's OUT2 gating it as a PC
 ;;;; does) has IIR's priorities: receiver line status (not raised: no error
@@ -23,7 +26,9 @@
   (sent 0 :type u32)          ; the byte sent + 256, 0 for none (the machine takes it)
   (rx (make-array 16 :element-type 'u8 :initial-element 0) :type (simple-array u8 (16)))
   (rxn 0 :type u32) (rxh 0 :type u32)
-  (chars 0 :type u64))        ; bytes sent
+  (chars 0 :type u64)         ; bytes sent
+  (stride 1 :type u32)        ; byte stride between registers (1 default, 4 for 32-bit aligned, ...)
+  (console 0 :type u8))       ; 1: drain transmitted bytes to the host console inside UART-WRITE
 
 (defun uart-receive (u b)
   "byte B arrives on the receive line -> 1, or 0 when the FIFO is full (the byte is lost: an overrun)"
@@ -104,7 +109,30 @@
 (defdevreg uart lsr 5 :access :ro :read (logior #x60 (if (> (uart-rxn u) 0) 1 0)))
 (defdevreg uart msr 6 :access :ro :read (msr u))
 (defdevreg uart scr 7 :reset 0)
-(define-device-access uart)
+(define-device-access uart :read uart-reg-read :write uart-reg-write)
+
+(defun uart-reg-off (u off)
+  "register index for byte offset OFF under U's :stride"
+  (declare (type uart u) (type u32 off))
+  (let ((s (uart-stride u)))
+    (declare (type u32 s))
+    (if (<= s 1) off (floor off s))))
+
+(defun uart-read (u off)
+  "the byte read from U at byte offset OFF (scaled by :stride)"
+  (declare (type uart u) (type u32 off))
+  (uart-reg-read u (uart-reg-off u off)))
+
+(defun uart-write (u off word)
+  "byte WORD written to U at byte offset OFF (scaled by :stride); drains to console when :console is set"
+  (declare (type uart u) (type u32 off) (type u8 word))
+  (uart-reg-write u (uart-reg-off u off) word)
+  (when (/= (uart-console u) 0)
+    (let ((c (uart-take-sent u)))
+      (declare (type u32 c))
+      (when (/= c 0)
+        (host-write-char (logand c #xFF)))))
+  nil)
 
 (defun uart-reset (u)
   (declare (type uart u))

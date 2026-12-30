@@ -19,7 +19,7 @@
 (defparameter *pit* (make-i8254))
 (defparameter *rtc* (make-rtc))
 (defparameter *isadma* (make-isadma))
-(defparameter *uart* (make-uart))
+(defparameter *uart* (make-uart :console 1))
 (defparameter *kbc* (dev.input.ps2:make-kbc))
 (defparameter *smi-pending* 0)
 (defparameter *rtc-index* 0)

@@ -28,7 +28,7 @@
          (type u8 *stop-why* *disk-present*))
 
 (defvar *cpu* (make-loongarch))
-(defvar *uart* (make-uart))
+(defvar *uart* (make-uart :console 1))
 (defvar *rtc* (make-goldfish-rtc))
 (defvar *fwcfg* (make-fwcfg))
 (defvar *pflash0* (make-pflash))
@@ -283,9 +283,6 @@
                    ((= off #x14) (fwcfg-dma-write *fwcfg* 0 (bswap 32 v32))))))
           ((and (>= pa ub) (< pa (+ ub 8)))
            (uart-write *uart* (wrap 32 (- pa ub)) (logand v32 #xFF))
-           (let ((x (uart-take-sent *uart*)))
-             (declare (type u32 x))
-             (when (/= x 0) (host-write-char (logand x #xFF))))
            (la-sync-irqs))
           ((and (>= pa ecam) (< pa (+ ecam esz)))
            (let ((off (wrap 32 (- pa ecam))))

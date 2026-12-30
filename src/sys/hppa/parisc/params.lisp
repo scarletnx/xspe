@@ -18,7 +18,7 @@
          (type u64 *ticks* *insns* *ram-size* *entry-pc*)
          (type u32 *fw-base* *fw-ea* *fw-size* *opt-bios* *opt-mem* *opt-vgabios* *opt-board* *vga-ready*))
 (defparameter *cpu* (make-hppa))
-(defparameter *uart* (make-uart))
+(defparameter *uart* (make-uart :console 1))
 (defparameter *kbc* (dev.input.ps2:make-kbc))
 (defparameter *vga* (dev.video.vga:make-vga))
 (defparameter *ticks* 0)
