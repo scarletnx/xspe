@@ -242,3 +242,30 @@ endif()
 
 # tar tf outputs CRLF on Windows stdout: accept LF and CRLF, reject non-plan names and bare CR
 want("tar tf names: LF, CRLF, non-plan, bare CR" "" -DCHECK_NAMES=1 -DXSPE_PLAN_SET=OFF -Dxspe_plan_set_judges=)
+
+# reads.tsv content matching (#6197): a squashed/unrelated commit whose reads.tsv hashes match is chosen over an older ancestor,
+# while one with a differing hash is rejected and falls back to the nearest ancestor
+file(REMOVE ${index})
+publish(${head} m-hle-x86-64-v3 a.lisp)
+set(sq_match eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee)
+set(sq_diff  ffffffffffffffffffffffffffffffffffffffff)
+string(SUBSTRING ${sq_match} 0 9 s_sq_match)
+publish(${sq_match} m-hle-x86-64-v3 a.lisp b-2.lisp)
+publish(${sq_diff} m-hle-x86-64-v3 a.lisp b-2.lisp c.lisp)
+file(SHA256 ${OUT}/tree/src/tiles.lisp h_tiles)
+file(SHA256 ${OUT}/tree/src/guest.lisp h_guest)
+set(reads ${OUT}/release/plan-sets/reads.tsv)
+file(WRITE ${reads}
+    "m-hle-x86-64-v3\t# ${sq_match}\n"
+    "m-hle-x86-64-v3\tsrc/tiles.lisp\t${h_tiles}\n"
+    "m-hle-x86-64-v3\tsrc/guest.lisp\t${h_guest}\n"
+    "m-hle-x86-64-v3\t# ${sq_diff}\n"
+    "m-hle-x86-64-v3\tsrc/tiles.lisp\t0000000000000000000000000000000000000000000000000000000000000000\n"
+    "m-hle-x86-64-v3\tsrc/guest.lisp\t${h_guest}\n")
+want("reads.tsv: squashed matching set chosen over mismatched newer set and older ancestor"
+    "m-hle-x86-64-v3-${s_sq_match}, the plans of 2 searches, each proved here before it is used; branch/group commit, files match" ${v3})
+file(WRITE ${reads}
+    "m-hle-x86-64-v3\t# ${sq_diff}\n"
+    "m-hle-x86-64-v3\tsrc/tiles.lisp\t0000000000000000000000000000000000000000000000000000000000000000\n")
+want("reads.tsv: mismatched set rejected, falls back to nearest ancestor"
+    "m-hle-x86-64-v3-${short}, the plans of 1 searches, each proved here before it is used; it is 2 commits behind this tree, files differ (fallback), and src/tiles.lisp changed since" ${v3})

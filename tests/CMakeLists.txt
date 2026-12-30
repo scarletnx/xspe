@@ -1518,6 +1518,9 @@ add_test(NAME cmake_regex_semicolon COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SO
 add_test(NAME cmake_win_tls_probe COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -DBIN=${CMAKE_CURRENT_BINARY_DIR}/win_tls_probe -DCC=${CMAKE_C_COMPILER}
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/win_tls_probe.cmake)
+# XSPE_PLAN_SET=auto content matching via reads.tsv (#6197): squashed branch sets, hash mismatch, ancestor fallback
+add_test(NAME cmake_planset_reads COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/planset_reads -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/planset_reads.cmake)
 # XSPE_CORE_PLAN / XSPE_CORE_EXT split: non-CPU core files and GPU-only handles.lisp stay out of CPU plan searches (#3969 item 4)
 add_test(NAME cmake_core_plan_split COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
          "-DPLAN=${XSPE_CORE_PLAN}" "-DEXT=${XSPE_CORE_EXT}" "-DCORE=${XSPE_CORE}"
