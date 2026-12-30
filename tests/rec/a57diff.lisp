@@ -1062,7 +1062,7 @@
       (isa.a64::a64-tlb-flush-asid *b* 0)
       ;; a state is loaded: the tables are in it as another run left them, what this run knows of them is not; then as above
       (loop-at +org+ 3 rec-p)
-      (dotimes (i 64) (setf (aref isa.a64::*a64-pages-kept* i) 0))
+      (dotimes (i 8192) (setf (aref isa.a64::*a64-pages-kept* i) 0))
       (rec-reset)
       (map-page page other)
       (isa.a64::a64-tlb-flush-asid *b* 0)
@@ -1120,7 +1120,16 @@
 (defmacro dolist-u32 ((v values) &body body)
   `(let ((,v 0)) (declare (type u32 ,v)) ,@(loop for x in values append (cons `(setq ,v ,x) body))))
 
-;;; ---- 7c. Accesses that are not aligned ----------------------
+;;; ---- 7c. EL0's pages of each address space, and accesses that are not aligned ----------------------
+(defconstant +spaces+ 40 "more than a core keeps pages of")
+(defmacro space-pt (k) `(+ +pt+ #x4000 (* #x3000 ,k)))
+(defmacro space-page (k) `(+ +data+ #x10000 (* #x1000 ,k)))
+
+(defun map-in-space (k va pa el0)
+  "the page VA of the 16 at +ORG+ is PA in the K-th space, Normal, not global, EL0's too with EL0 1"
+  (declare (type u32 k el0) (type u64 va pa))
+  (wmem-write 64 (+ (space-pt k) #x2000 (* 8 (ash (- va +org+) -12))) (logior pa #xF07 (ash el0 6)) :le))
+
 (defun put-accesses (pc ld st)
   "at PC a load of x1 and a store of x2, x2 the sum of the loads, round for ever"
   (declare (type u64 pc) (type u32 ld st))
@@ -1130,8 +1139,58 @@
   (put-word (+ pc 12) (a64w isa.a64::b-uncond :imm26 (wrap 26 -3)))
   nil)
 
+(defun space-turn (k pc rec-p)
+  "a turn of *B* at PC in the K-th space, whose TTBR0_EL1 it writes first, its ASID K + 1"
+  (declare (type u32 k) (type u64 pc) (type boolean rec-p))
+  (setf (aref (a64-sr *b*) +sr-ttbr0-el1+) (logior (space-pt k) (ash (the u64 (+ k 1)) 48))
+        (a64-pc *b*) pc (a64-npc *b*) pc)
+  (isa.a64::a64-tlb-switch-lower *b*)
+  (one-turn *b* 64 rec-p)
+  nil)
+
 (declaim (type u32 *found-steps*))
 (defparameter *found-steps* 0 "the interpreter's steps where each page had been found before")
+
+(defun spaces-run (rec-p)
+  "-> all that a loop at EL0 saw of a page that each space has elsewhere, in one hash"
+  (declare (type boolean rec-p))
+  (let ((page (+ +org+ #x3000)) (h 0) (n0 0))
+    (declare (type u64 page h) (type u32 n0))
+    (macrolet ((saw () '(setq h (mix64 h (cpu-hash *b*))))
+               (found (&body body) `(progn (setq n0 (all-stepped)) ,@body
+                                           (setq *found-steps* (+ *found-steps* (- (all-stepped) n0))))))
+      (rec-reset)
+      (setup-pt +org+)
+      (clear-data)
+      (dotimes (k +spaces+)
+        (wmem-write 64 (+ (space-pt k) 8) (logior (+ (space-pt k) #x1000) 3) :le)
+        (wmem-write 64 (+ (space-pt k) #x1000) (logior (+ (space-pt k) #x2000) 3) :le)
+        (dotimes (i 16) (wmem-write 64 (+ (space-pt k) #x2000 (* 8 i)) (wmem-read 64 (+ +pt+ #x2000 (* 8 i)) :le) :le))
+        (map-in-space k page (space-page k) 1)
+        (dotimes (i 512) (wmem-write 64 (+ (space-page k) (* 8 i)) (+ k 1) :le)))
+      (put-accesses +org+ (a64w isa.a64::ldr-64-uimm :rt 1 :rn 27 :imm12 0) (a64w isa.a64::str-64-uimm :rt 2 :rn 27 :imm12 8))
+      (init-el1-mmu *b* +org+ 1)
+      (setf (aref (a64-x *b*) 27) page)
+      ;; three spaces: what each found, the next turn in the space has
+      (isa.a64::a64-set-pstate *b* #x3C0)
+      (dotimes (i 2) (dotimes (k 3) (space-turn k +org+ rec-p) (saw)))
+      (found (dotimes (k 3) (space-turn k +org+ rec-p) (saw)))
+      ;; the second space's page is another, with a TLBI of its ASID: the first space's stays found
+      (map-in-space 1 page (space-page 39) 1)
+      (isa.a64::a64-tlb-flush-asid *b* 2)
+      (found (space-turn 0 +org+ rec-p))
+      (space-turn 1 +org+ rec-p)
+      (saw)
+      ;; a TLBI of all empties each space's
+      (map-in-space 0 page (space-page 38) 1)
+      (isa.a64::a64-tlb-flush *b*)
+      (space-turn 0 +org+ rec-p)
+      (saw)
+      ;; more spaces than there are tables, each one twice
+      (dotimes (i 2) (loop for k of-type u32 from 2 below +spaces+ do (space-turn k +org+ rec-p) (saw)))
+      (dotimes (k +spaces+)
+        (dolist-u32 (d (64 128 192)) (setq h (mix64 h (wmem-read 64 (+ (space-page k) d) :le))))))
+    h))
 
 (defun say-found (what same)
   "WHAT's line, whose runs were the SAME, and *FOUND-STEPS*, which has to be 0"
@@ -1139,6 +1198,11 @@
   (unless (and same (= *found-steps* 0)) (setq *fail-count* (+ *fail-count* 1)))
   (format t "~A: ~A, ~D stepped where the page was found before~%" what (if same "same" "DIFFER") *found-steps*)
   nil)
+
+(defun test-spaces ()
+  (let ((h (spaces-run nil)))
+    (setq *found-steps* 0)
+    (say-found "a page that 40 spaces have elsewhere, at EL0" (= h (spaces-run t)))))
 
 (defun unaligned-run (rec-p)
   "-> what loads and stores at odd addresses saw: inside a page, over its end into one that is elsewhere and into none,
@@ -1540,6 +1604,7 @@
   (test-fp-trap)
   (test-simd-zero-fallback)
   (test-data-pages)
+  (test-spaces)
   (test-unaligned)
   (test-random)
   (test-fill)

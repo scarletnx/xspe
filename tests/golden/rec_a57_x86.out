@@ -35,6 +35,7 @@ simd zero-fallback: 25 steps, state 55DCA4A77DEEE385 same
 simd plan coverage: native 25, ran-native 25, fallback 0 ok
 data pages: another page after a TLBI, and after a state is loaded, code on a page stored to, EL0 after EL1, an address no page has same
 data pages: of 21 loads and 21 stores of pairs 0 stepped, with another core's monitor armed 21 ok
+a page that 40 spaces have elsewhere, at EL0: same, 0 stepped where the page was found before
 accesses at odd addresses, in a page, over its end and with SCTLR_EL1.A: same, 0 stepped where the page was found before
 random a57 programs: 12 x 3 passes, failures 0
 a loop that fills 4000 bytes same

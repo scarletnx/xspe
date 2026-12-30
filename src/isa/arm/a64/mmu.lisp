@@ -68,10 +68,11 @@
 ;;;; come often (a system's kernel, tens of times a frame) and take less:
 ;;;; ASIDE1 the ASID's entries with nG, and a write of TTBR0_EL1 the lower
 ;;;; half's; both take all once the upper half had a page with nG.
-;;;; The TLB is the only place a translation is kept: a fetch looks in it as
-;;;; a load does. A TLBI that reaches the Inner Shareable domain (the ...IS
-;;;; forms, and at Non-secure EL1 the others too under HCR_EL2.FB, sys.lisp)
-;;;; empties the other cores' TLBs through A64-TLB-FLUSH-OTHERS, the
+;;;; The TLB is the only place a translation is kept, but for what
+;;;; recompiled code finds (The data pages): EL0's pages stay their space's
+;;;; when TTBR0_EL1 is written, up to a TLBI. A TLBI that reaches the
+;;;; Inner Shareable domain (the ...IS forms, and at Non-secure EL1 the
+;;;; others too under HCR_EL2.FB, sys.lisp) empties the other cores' TLBs through A64-TLB-FLUSH-OTHERS, the
 ;;;; machine's, before the instruction ends.
 ;;;;
 ;;;; In a body, the core's MEM and SET-MEM become A64-VA-READ8 ..
@@ -181,72 +182,139 @@
 (defparameter *a64-dw-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 ;;; ---- The data pages ----
 ;;; The pages of the caches above that are plain memory, once more in the wide space, where recompiled code finds one
-;;; with a load of its own (DEFINE-GUEST-PAGE-MAP, below): 64 entries by the page, each of two words, the page's VA (all ones:
-;;; no page) and what makes a VA of it its PA when added. A table for each core slot, EL0 and EL1, loads and stores: the
-;;; code that runs reads the two of its core and EL at A64-LOAD-PAGES and A64-STORE-PAGES. A page is in the stores' only
-;;; while no block is made of it and no watch is set, so a store found there tells nobody. +A64-NO-PAGES+ is a table
-;;; without a page: EL2's and EL3's, all while SCTLR_EL1.A asks for the alignment that a look-up does not test, and the
-;;; stores' while another core has its exclusive monitor armed. The place is the
-;;; top of the wide space, 39 bits or the build's fewer, where no machine of this model has memory
+;;; with a load of its own (DEFINE-GUEST-PAGE-MAP, below): a table of +A64-PAGE-ENTRIES+ by the page, each of two words,
+;;; the page's VA (all ones: no page) and what makes a VA of it its PA when added. A core slot has +A64-PAGE-SPACES+ pairs
+;;; of tables, loads and stores: the first is EL1's, each other one EL0's in an address space, named by its TTBR0_EL1,
+;;; which finds its pages as it left them when it comes back: a TLBI empties them, as the architecture has it, and not the
+;;; switch. The code that runs reads its core's and EL's at A64-LOAD-PAGES and A64-STORE-PAGES, (A64-PAGES-SET).
+;;; A page is in the stores' only while no block is
+;;; made of it and no watch is set, so a store found there tells nobody. +A64-NO-PAGES+ is a table without a page: EL2's
+;;; and EL3's, all while SCTLR_EL1.A asks for the alignment that a look-up does not test, and the stores' while another
+;;; core has its exclusive monitor armed. The place is the end of the wide space, 39 bits or the build's fewer, where no
+;;; machine of this model has memory, below its last 256 KiB, which are the machine's other processors'
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defconstant +a64-page-entries+ 64))
-(defconstant +a64-page-tables+ 64)
-(defconstant +a64-pages-at+ (- (ash 1 (build-value :guest-space-bits 39)) #x20000))
-(defconstant +a64-no-pages+ (+ +a64-pages-at+ (* 1024 +a64-page-tables+)))
-(declaim (type (simple-array (unsigned-byte 64) (64)) *a64-pages-kept*))
-(defparameter *a64-pages-kept* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-  "of each table the entries that have a page, a bit each")
-(define-run-variables *a64-pages-kept*)
+  (defconstant +a64-page-entries+ 512)
+  (defconstant +a64-page-spaces+ 32))
+(defconstant +a64-pages-bytes+ (* 16 +a64-page-entries+) "of a table")
+(defconstant +a64-page-tables+ (* 16 +a64-page-spaces+ 2))
+(defconstant +a64-no-pages+ (- (ash 1 (build-value :guest-space-bits 39)) #x40000 +a64-pages-bytes+))
+(defconstant +a64-pages-at+ (- +a64-no-pages+ (* +a64-page-tables+ +a64-pages-bytes+)))
+(declaim (type (simple-array (unsigned-byte 64) (8192)) *a64-pages-kept*)
+         (type (simple-array (unsigned-byte 64) (512)) *a64-space-of*)
+         (type (simple-array (unsigned-byte 32) (512)) *a64-space-asid*)
+         (type (simple-array (unsigned-byte 32) (16)) *a64-space-now* *a64-space-next*))
+(defparameter *a64-pages-kept* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0)
+  "of each table the entries that have a page, a bit each in 8 words")
+(defparameter *a64-space-of* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+  "whose each pair of a slot's tables is: TTBR0_EL1 with bit 0 set, 2 for EL1's, 0 nobody's, its tables' words any")
+(defparameter *a64-space-asid* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0) "that space's ASID")
+(defparameter *a64-space-now* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+  "of each slot the last one asked for")
+(defparameter *a64-space-next* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+  "of each slot the last one given away")
+(define-run-variables *a64-pages-kept* *a64-space-of* *a64-space-asid* *a64-space-now* *a64-space-next*)
 
-(declaim (inline a64-pages-table))
-(defun a64-pages-table (slot el store)
-  "the table of core SLOT at EL (0 or 1) for its loads (STORE 0) or stores (1)"
-  (declare (type u32 slot el store))
-  (the u64 (+ +a64-pages-at+ (ash (the u64 (logior (ash slot 2) (ash el 1) store)) 10))))
+(defmacro a64-pages-table (pair store)
+  "the place of the table of PAIR, 32 * the core slot + the space, for its loads (STORE 0) or stores (1)"
+  `(the u64 (+ +a64-pages-at+ (* +a64-pages-bytes+ (the u64 (logior (ash (the u64 ,pair) 1) ,store))))))
 
 ;; for another CPU of the machine that keeps pages of the same memory: they go with these
 (declaim (type u64 *a64-pages-gen*))
 (defparameter *a64-pages-gen* 1 "raised when the tables lose every page, or the stores' theirs")
 (define-run-variables *a64-pages-gen*)
 
-(defun a64-pages-clear ()
-  "no table has a page: at first, and where memory or the tables in it are others"
-  (setq *a64-pages-gen* (wrap 64 (+ *a64-pages-gen* 1)))
-  ;; +A64-NO-PAGES+ is the table after the last
-  (dotimes (i (* 64 (+ +a64-page-tables+ 1))) (wmem-write 64 (+ +a64-pages-at+ (* 16 i)) #xFFFFFFFFFFFFFFFF :le))
-  (dotimes (i +a64-page-tables+) (setf (aref *a64-pages-kept* i) 0))
+(defun a64-pages-empty (at)
+  "the table at AT has no page, whatever its words were"
+  (declare (type u64 at))
+  (dotimes (i +a64-page-entries+) (wmem-write 64 (+ at (* 16 i)) #xFFFFFFFFFFFFFFFF :le))
   nil)
 
 (defun a64-pages-forget (table all)
   "TABLE's pages go: ALL 1 every one, 0 those of the lower half"
   (declare (type u32 table all))
-  (let ((kept (aref *a64-pages-kept* table)) (left 0) (at (+ +a64-pages-at+ (ash (the u64 table) 10))))
-    (declare (type u64 kept left at))
-    (loop
-      (when (= kept 0) (return))
-      (let* ((i (ctz 64 kept)) (e (+ at (* 16 i))))
-        (declare (type u32 i) (type u64 e))
-        (setq kept (logand kept (- kept 1)))
-        (if (or (= all 1) (= (bit-at (wmem-read 64 e :le) 55) 0))
-            (wmem-write 64 e #xFFFFFFFFFFFFFFFF :le)
-            (setq left (logior left (ash (the u64 1) i))))))
-    (setf (aref *a64-pages-kept* table) left))
+  (dotimes (w 8)
+    (let ((kept (aref *a64-pages-kept* (+ (* 8 table) w))) (left 0)
+          (at (+ +a64-pages-at+ (* +a64-pages-bytes+ (the u64 table)) (* 1024 w))))
+      (declare (type u64 kept left at))
+      (unless (= kept 0)
+        (loop
+          (when (= kept 0) (return))
+          (let* ((i (ctz 64 kept)) (e (+ at (* 16 i))))
+            (declare (type u32 i) (type u64 e))
+            (setq kept (logand kept (- kept 1)))
+            (if (or (= all 1) (= (bit-at (wmem-read 64 e :le) 55) 0))
+                (wmem-write 64 e #xFFFFFFFFFFFFFFFF :le)
+                (setq left (logior left (ash (the u64 1) i))))))
+        (setf (aref *a64-pages-kept* (+ (* 8 table) w)) left))))
   nil)
 
 (defun a64-store-pages-forget ()
   "no core stores through a kept page: a page got a block's code or a mark"
   (setq *a64-pages-gen* (wrap 64 (+ *a64-pages-gen* 1)))
-  (dotimes (k 32) (a64-pages-forget (+ (* 2 k) 1) 1))
+  (dotimes (p 512) (when (/= (aref *a64-space-of* p) 0) (a64-pages-forget (+ (* 2 p) 1) 1)))
   nil)
+
+(defun a64-pages-clear ()
+  "no table has a page: at first, and where memory or the tables in it are others"
+  (setq *a64-pages-gen* (wrap 64 (+ *a64-pages-gen* 1)))
+  (dotimes (p 512)
+    (when (/= (aref *a64-space-of* p) 0)
+      (a64-pages-forget (* 2 p) 1)
+      (a64-pages-forget (+ (* 2 p) 1) 1)
+      (setf (aref *a64-space-of* p) 0)))
+  (a64-pages-empty +a64-no-pages+)
+  nil)
+
+(defun a64-space-take (pair of asid)
+  "PAIR's tables are OF's from now on, with no page"
+  (declare (type u32 pair asid) (type u64 of))
+  (setf (aref *a64-space-of* pair) of (aref *a64-space-asid* pair) asid)
+  (dotimes (i 16) (setf (aref *a64-pages-kept* (+ (* 16 pair) i)) 0))
+  (a64-pages-empty (a64-pages-table pair 0))
+  (a64-pages-empty (a64-pages-table pair 1))
+  nil)
+
+(declaim (notinline a64-space-find))
+(defun a64-space-find (cpu slot of)
+  "the pair of tables of CPU's EL0 in the space OF: its own, else one that is nobody's, else the next in turn"
+  (declare (type a64 cpu) (type u32 slot) (type u64 of))
+  (let ((at 0) (first (* slot +a64-page-spaces+)))
+    (declare (type u32 at first))
+    (loop for i of-type u32 from 1 below +a64-page-spaces+ do
+      (let ((there (aref *a64-space-of* (+ first i))))
+        (declare (type u64 there))
+        (when (= there of) (setq at i) (return))
+        (when (and (= there 0) (= at 0)) (setq at i))))
+    (when (= at 0)
+      (setq at (+ 1 (mod (aref *a64-space-next* slot) (- +a64-page-spaces+ 1))))
+      (setf (aref *a64-space-next* slot) at))
+    (unless (= (aref *a64-space-of* (+ first at)) of) (a64-space-take (+ first at) of (a64-asid cpu)))
+    (setf (aref *a64-space-now* slot) at)
+    (+ first at)))
+
+(declaim (inline a64-pages-pair))
+(defun a64-pages-pair (cpu slot el)
+  "the pair of tables of CPU, whose slot is SLOT, for accesses of EL (0 or 1)"
+  (declare (type a64 cpu) (type u32 slot el))
+  (if (= el 1)
+      (let ((pair (* slot +a64-page-spaces+)))
+        (declare (type u32 pair))
+        (when (= (aref *a64-space-of* pair) 0) (a64-space-take pair 2 0))
+        pair)
+      (let ((pair (+ (* slot +a64-page-spaces+) (aref *a64-space-now* slot)))
+            (of (logior (sreg ttbr0-el1) 1)))
+        (declare (type u32 pair) (type u64 of))
+        (if (= (aref *a64-space-of* pair) of) pair (a64-space-find cpu slot of)))))
 
 (defun a64-pages-set (cpu slot)
   "where the code that CPU, whose slot is SLOT, runs next finds its pages"
   (declare (type a64 cpu) (type u32 slot))
-  (let* ((el (a64-el cpu)) (on (and (< el 2) (= (bit-at (sreg sctlr-el1) 1) 0))))
-    (declare (type u32 el))
-    (setf (a64-load-pages cpu) (if on (a64-pages-table slot el 0) +a64-no-pages+)
+  (let* ((el (a64-el cpu)) (on (and (< el 2) (= (bit-at (sreg sctlr-el1) 1) 0)))
+         (own (if on (a64-pages-table (a64-pages-pair cpu slot el) 0) +a64-no-pages+)))
+    (declare (type u32 el) (type u64 own))
+    (setf (a64-load-pages cpu) own
           (a64-store-pages cpu) (if (and on (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 slot)))) 0))
-                                    (a64-pages-table slot el 1)
+                                    (+ own +a64-pages-bytes+)
                                     +a64-no-pages+)))
   nil)
 
@@ -351,12 +419,13 @@
   "the plain page at PA PAGE that an access of VA at EL (a store: STORE 1) found: kept in the core's table"
   (declare (type a64 cpu) (type u64 va page) (type u32 el store))
   (unless (or (> el 1) (and (= store 1) (or (/= (logior *a64-watch-va* *a64-watch-pa*) 0) (a64-code-page-p page))))
-    (let* ((slot (a64-core-slot cpu)) (i (wrap 32 (logand (ash va -12) 63))) (k (logior (ash slot 2) (ash el 1) store))
-           (e (+ (a64-pages-table slot el store) (* 16 i))) (vp (logand va #xFFFFFFFFFFFFF000)))
-      (declare (type u32 slot i k) (type u64 e vp))
+    (let* ((pair (a64-pages-pair cpu (a64-core-slot cpu) el)) (i (wrap 32 (logand (ash va -12) (- +a64-page-entries+ 1))))
+           (e (+ (a64-pages-table pair store) (* 16 i))) (w (+ (* 16 pair) (* 8 store) (ash i -6)))
+           (vp (logand va #xFFFFFFFFFFFFF000)))
+      (declare (type u32 pair i w) (type u64 e vp))
       (wmem-write 64 e vp :le)
       (wmem-write 64 (+ e 8) (wrap 64 (- page vp)) :le)
-      (setf (aref *a64-pages-kept* k) (logior (aref *a64-pages-kept* k) (ash (the u64 1) i)))))
+      (setf (aref *a64-pages-kept* w) (logior (aref *a64-pages-kept* w) (ash (the u64 1) (logand i 63))))))
   nil)
 
 ;; A generation of what the tables map, for every core: whoever keeps a translation by the values of the translation's
@@ -387,7 +456,7 @@
   nil)
 
 (defun a64-pages-drop (cpu all)
-  "CPU's kept pages go: ALL 1 every one, 0 those of the lower half"
+  "CPU's kept pages go: ALL 1 every one, 0 those of the lower half, but EL0's tables stay each space's"
   (declare (type a64 cpu) (type u32 all))
   (let* ((slot (a64-core-slot cpu)) (base (ash slot 6)))
     (declare (type u32 slot base))
@@ -398,7 +467,12 @@
         (declare (type u32 d))
         (when (or (= all 1) (= (bit-at (aref *a64-dr-tag* d) 55) 0)) (setf (aref *a64-dr-tag* d) 0))
         (when (or (= all 1) (= (bit-at (aref *a64-dw-tag* d) 55) 0)) (setf (aref *a64-dw-tag* d) 0))))
-    (dotimes (k 4) (a64-pages-forget (+ (ash slot 2) k) all)))
+    (dotimes (i (if (= all 1) +a64-page-spaces+ 1))
+      (let ((pair (+ (* slot +a64-page-spaces+) i)))
+        (declare (type u32 pair))
+        (when (/= (aref *a64-space-of* pair) 0)
+          (a64-pages-forget (* 2 pair) all)
+          (a64-pages-forget (+ (* 2 pair) 1) all)))))
   nil)
 
 (defun a64-tlb-switch (cpu)
@@ -434,6 +508,12 @@
         (dotimes (i 64)
           (let ((c (aref (a64-tlb-ctx cpu) i)))
             (when (and (= (bit-at c 3) 1) (= (bit-field c 16 8) at)) (setf (aref (a64-tlb-va cpu) i) 0))))
+        (loop for i of-type u32 from 1 below +a64-page-spaces+ do
+          (let ((pair (+ (* (a64-core-slot cpu) +a64-page-spaces+) i)))
+            (declare (type u32 pair))
+            (when (and (/= (aref *a64-space-of* pair) 0) (= (logand (aref *a64-space-asid* pair) 255) at))
+              (a64-pages-forget (* 2 pair) 1)
+              (a64-pages-forget (+ (* 2 pair) 1) 1))))
         (when (= (logand (a64-asid cpu) 255) at) (a64-pages-drop cpu 0))))
   nil)
 
