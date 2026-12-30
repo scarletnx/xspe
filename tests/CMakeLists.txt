@@ -1025,6 +1025,11 @@ xspe_eval_test(core_concplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo
     ${PROJECT_SOURCE_DIR}/src/hostisa/wait/ntsync.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp
     ${xspe_tests}/core/concplan.lisp)
+# a sleep on a word (src/hostisa/wait/wordform.lisp): its steps in every order of the threads, no wake lost, and the broken
+# variants found
+xspe_eval_test(core_waitmodel ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/hostisa/wait/futex.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/wait/umtx.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/wait/wordform.lisp
+    ${xspe_tests}/core/waitmodel.lisp)
 # declarative command-stream, syncpoint, stall-prevention & CPU/GPU pair-split multiplexing resolver (src/core/streamplan.lisp)
 xspe_eval_test(core_streamplan ${XSPE_CORE} ${xspe_tests}/core/streamplan.lisp)
 # declarative command-effect solver: ordering, cache invalidation, initial context state & verification (src/core/cmdplan.lisp)
