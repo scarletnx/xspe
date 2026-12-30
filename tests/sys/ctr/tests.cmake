@@ -137,6 +137,11 @@ if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
     xspe_eval_test(ctr_lle_pica200_cmdlist ${ctr_lle_lisp} ${ctr_t}/lle/pica200_cmdlist.lisp)
     xspe_eval_test(ctr_lle_low ${ctr_lle_lisp} ${ctr_t}/lle/low.lisp ${ctr_t}/lle/run.lisp)
     xspe_lower_test(ctr_lle_low ${ctr_lle_lisp} ${ctr_t}/lle/low.lisp)
+    # the ARM11's recompiled blocks against its interpreter, as the machine code they are, with the kit's plans
+    if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$" AND kit_plans_a32x86)
+        xspe_lower_run(ctr_lle_rec ctr_lle_rec NO_ECL ${ctr_lle_lisp} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE}
+            ${XSPE_ISEL_X86} ${XSPE_ISEL_A32X86} ${kit_plans_a32x86} ${XSPE_REC} ${ctr_t}/lle/rec.lisp)
+    endif()
     if(TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
         find_package(Python3 COMPONENTS Interpreter QUIET)
         if(Python3_Interpreter_FOUND)

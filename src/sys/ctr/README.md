@@ -46,6 +46,9 @@ Mii data archive (0004009B00010202), whose CFL_Res.dat a game builds its Miis' h
 | `src/sys/ctr/lle` | lle | Dual-CPU + DSP low-level hardware (`arm11` + `arm946e` via `XSPE_A32_MODELS`, `isa.ceva` XpertTeak DSP, `dev.irq.gic`, `dev.bus.i2c` + `dev.timer.rtc`, `dev.storage.sdhci`, CFG9/11, PXI, AES/SHA/RSA, NDMA, PDC/GPU bridge, `FIRM` loader and `--boot9`/`--boot11`) |
 
 `XSPE_MODE=lle` runs raw ARM11, ARM946E-S, and CEVA XpertTeak hardware via `src/sys/ctr/lle` (`FIRM` binary or `--boot9`/`--boot11` ROMs), sharing the existing PICA200 LCD/GPU presenter (`gpu.lisp`, `gpulcd.lisp`).
+There the ARM11's first core runs recompiled while the ARM9 and its second core sleep (docs/rec.md, "The 3DS's ARM11
+in lle"); `--interp` interprets it. A new way to write the AXI WRAM or the FCRAM other than the bus tells the
+recompiler with `code-stored-range` (`lle/state.lisp`).
 
 ## The CPU
 

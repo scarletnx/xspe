@@ -129,4 +129,5 @@
                      (when (<= rd 0) (return))
                      (setq off (+ off rd))))
           (host-file-close fd)
+          (code-stored-range dst off)
           to-read))))

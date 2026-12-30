@@ -35,6 +35,14 @@
 (defparameter *lle-stop*      0)
 (defparameter *lle-fault*     0)
 
+;; --- the ARM11's running block (loop.lisp, src/rec/ctrlle.lisp) ---
+(declaim (type u8 *lle-leave* *lle-block-touched* *lle-block-bytes*) (type u32 *lle-block-pc*))
+(defparameter *lle-leave*         0 "1: the block ends behind the instruction that runs")
+(defparameter *lle-block-touched* 0 "1: that one reached a device, and the time of those before it has passed")
+(defparameter *lle-block-bytes*   0 "the bytes of each of its instructions, 0 while none runs")
+(defparameter *lle-block-pc*      0)
+(define-run-variables *lle-leave* *lle-block-touched* *lle-block-bytes* *lle-block-pc*)
+
 ;; --- u64 counters ---
 (declaim (type u64 *lle-insns* *lle-arm9-insns* *lle-dsp-insns*
                    *lle-ticks* *lle-next-vblank* *lle-unmapped*))
@@ -70,7 +78,17 @@
 (declaim (type rtc *rtc*))
 (defparameter *rtc* (make-rtc))
 
-;;;; 3. Zero-fill helper
+;;;; 3. The memory the ARM11 runs recompiled blocks from (src/rec/ctrlle.lisp): the AXI WRAM and the FCRAM, whose places
+;;;;    here are their physical addresses. Every write there tells the lines it reaches: the bus's (bus.lisp), the
+;;;;    GPU's (CTR-GPU-WROTE) and the loaders' below; a loaded save state drops every block (main.lisp)
+
+(define-code-watch :base #x1FF80000 :bytes #x10080000 :queue 255 :views (0) :stored t) ; +AXI-WRAM+ to the FCRAM's end
+
+(defmacro code-store (pa) "PA was written" `(build-case (:interp nil) (t (code-line-check ,pa))))
+(defmacro code-stored-range (pa bytes) "BYTES from PA were written"
+  `(build-case (:interp nil) (t (code-range-check ,pa ,bytes))))
+
+;;;; 4. Zero-fill helper
 
 (defun lle-zero-range (base bytes)
   "Zero out a range of physical memory in 4-byte aligned steps."
@@ -79,4 +97,5 @@
     (declare (type u32 n))
     (dotimes (i n)
       (mem-write 32 (+ base (* i 4)) 0 :le)))
+  (code-stored-range base bytes)
   nil)

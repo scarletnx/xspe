@@ -60,12 +60,22 @@
     (declare (type u32 va))
     (if (= va 0) 0 (mem-read 32 va :le))))
 
+;; an lle machine's CPU may run recompiled code from memory that the GPU writes (sys/ctr/lle/bus.lisp defines it again)
+(declaim (notinline ctr-gpu-wrote))
+(defun ctr-gpu-wrote (va bytes)
+  "the GPU wrote BYTES at VA"
+  (declare (type u32 va bytes) (ignore va bytes))
+  nil)
+(defmacro gpu-wrote (va bytes) `(build-case (:devices (ctr-gpu-wrote ,va ,bytes)) (t nil)))
+
 (defun isa.pica:pica-write32 (pa v)
   "the PICA's write of physical PA: dropped where the process sees none"
   (declare (type u32 pa v))
   (let ((va (ctr-paddr->vaddr pa)))
     (declare (type u32 va))
-    (unless (= va 0) (mem-write 32 va v :le)))
+    (unless (= va 0)
+      (mem-write 32 va v :le)
+      (gpu-wrote va 4)))
   nil)
 
 (defun ctr-gsp-va->pa (va)
@@ -203,7 +213,8 @@
         (dotimes (i count)
           (setf (isa.ctrxfer:at-x p) i)
           (isa.ctrxfer:xfer-at-step p isa.ctrxfer:+dst-linear+)
-          (va-write (wrap 32 (+ a (isa.ctrxfer:at-dst p))) n value)))))
+          (va-write (wrap 32 (+ a (isa.ctrxfer:at-dst p))) n value)))
+      (gpu-wrote a (- b a))))
   nil)
 
 (defun xfer-program (in-fmt out-fmt linear flip no-swizzle scaling)
@@ -283,7 +294,8 @@
             (isa.ctrxfer:at-bpp-in p) in-bpp (isa.ctrxfer:at-bpp-out p) out-bpp (isa.ctrxfer:at-skew p) skew
             (isa.ctrxfer:at-hs p) hs (isa.ctrxfer:at-vs p) vs))
     (xfer-program in-fmt out-fmt linear flip no-swizzle scaling)
-    (xfer-rows in out out-w out-h))
+    (xfer-rows in out out-w out-h)
+    (gpu-wrote out (+ (* ow oh out-bpp) skew)))
   1)
 
 (defun gpu-texture-copy (in out size in-line out-line)
@@ -305,7 +317,9 @@
     (dotimes (i (floor remaining 4))
       (setf (isa.ctrxfer:xc-at p) i)
       (isa.ctrxfer:xcopy-step p isa.ctrxfer:+copy-place+)
-      (mem-write 32 (wrap 32 (+ out (isa.ctrxfer:xc-dst p))) (mem-read 32 (wrap 32 (+ in (isa.ctrxfer:xc-src p))) :le) :le)))
+      (mem-write 32 (wrap 32 (+ out (isa.ctrxfer:xc-dst p))) (mem-read 32 (wrap 32 (+ in (isa.ctrxfer:xc-src p))) :le) :le))
+    ;; to the end of the last line, with the gaps, whose bytes stay
+    (gpu-wrote out (+ remaining (* out-gap (floor (- remaining 1) out-width)))))
   nil)
 
 (defun gpu-run-list (pa size)

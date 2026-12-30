@@ -108,9 +108,12 @@ if(xspe_rec_pairs)
             xspe_rec_auto_guest(XSPE_LISP "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${guest}" "${XSPE_HOST}")
         endif()
     endforeach()
-    # the machine's half (DEFINE-REC-MACHINE), after that of the machine it is built on (the Wii has the GameCube's):
-    # XSPE_REC_MACHINE, which a test that loads the recompiler without the machine leaves out
-    foreach(p ${XSPE_MACHINE_BASE} sys/${XSPE_MACHINE})
+    # the machine's half (DEFINE-REC-MACHINE), after that of the machine it is built on (the Wii has the GameCube's),
+    # and that of one of its modes alone (ctrlle.lisp): XSPE_REC_MACHINE, which a test that loads the recompiler
+    # without the machine leaves out
+    set(_rec_halves ${XSPE_MACHINE_BASE} sys/${XSPE_MACHINE} sys/${XSPE_MACHINE}${XSPE_MODE})
+    list(REMOVE_DUPLICATES _rec_halves)
+    foreach(p ${_rec_halves})
         string(REGEX REPLACE "^sys/" "" p "${p}")
         if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${p}.lisp)
             list(APPEND XSPE_REC_MACHINE ${CMAKE_CURRENT_LIST_DIR}/${p}.lisp)

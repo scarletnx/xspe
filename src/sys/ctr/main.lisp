@@ -132,7 +132,7 @@
   (declare (type u64 real-us))
   (core:units-rest)
   (if (= *lle-active* 1)
-      (ctr-lle-summary real-us)
+      (progn (rec-say-summary) (ctr-lle-summary real-us))
       (progn
         (when (>= *fmt-verbose* 2) (say-trail))
         (hle-say-summary)

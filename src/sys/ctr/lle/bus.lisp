@@ -36,9 +36,9 @@
   ;; I/O without a device gives 0, and is not counted as unmapped
   (io       #x10000000 #x8000000 :read 0 :write :ignored)
   (vram     #x18000000 #x600000 :ram +vram-base+)
-  (axi-wram #x1FF80000 #x80000 :ram +axi-wram+)
-  (fcram    #x20000000 #x8000000 :ram #x20000000)
-  (fcram-new #x28000000 #x8000000 :ram #x28000000 :when (logbitp 2 *cfg11-socinfo*)))
+  (axi-wram #x1FF80000 #x80000 :ram +axi-wram+ :after-write (code-store a))
+  (fcram    #x20000000 #x8000000 :ram #x20000000 :after-write (code-store a))
+  (fcram-new #x28000000 #x8000000 :ram #x28000000 :after-write (code-store a) :when (logbitp 2 *cfg11-socinfo*)))
 
 ;;; ---- the ARM9's bus: its devices, its TCMs where CP15 puts them, its own memory, then what the two share ----------
 
@@ -68,11 +68,11 @@
   (io-otp   #x10012000 #x100 :write :ignored)
   (io       #x10012100 #x7FEDF00 :map both-bus)
   ;; the DTCM lies over the ITCM, and neither goes round the top of the address space
-  (dtcm     0 #x100000000 :ram +arm9-dtcm+ :mirror #x4000
+  (dtcm     0 #x100000000 :ram +arm9-dtcm+ :mirror #x4000 :after-write nil
             :window ((arm-tcm-base (cp15-9 +cp15-dtcm+))
                      (min (wrap 32 (arm-tcm-size (cp15-9 +cp15-dtcm+))) (- #x100000000 (arm-tcm-base (cp15-9 +cp15-dtcm+)))))
             :when (and (logbitp 16 (cp15-9 +cp15-control+)) (>= (ldb (byte 5 1) (cp15-9 +cp15-dtcm+)) 3)))
-  (itcm     0 #x100000000 :ram +arm9-itcm+ :mirror #x8000
+  (itcm     0 #x100000000 :ram +arm9-itcm+ :mirror #x8000 :after-write nil
             :window (0 (wrap 32 (arm-tcm-size (cp15-9 +cp15-itcm+))))
             :when (and (logbitp 18 (cp15-9 +cp15-control+)) (>= (ldb (byte 5 1) (cp15-9 +cp15-itcm+)) 3)))
   (wram     #x08000000 #x100000 :ram +arm9-wram+)
@@ -147,6 +147,18 @@
 
 ;;; ---- either processor's access: the ARM9 by physical address, the ARM11 through its tables --------------------------
 
+(defun lle-device-p (pa)
+  "is PA of the ARM11's something else than plain memory that only its programs read (the video memory, the AXI WRAM,
+   the FCRAM)?"
+  (declare (type u32 pa))
+  (and (or (< pa #x1FF80000) (>= pa #x30000000))
+       (or (< pa #x18000000) (>= pa #x18600000))))
+
+;; what comes before an access of the ARM11's: LLE-DEVICE-TOUCHED (loop.lisp) for a device's
+(declaim (notinline lle-device-touched))
+(defun lle-device-touched () nil)
+(defmacro before-device (pa) `(build-case (:interp nil) (t (when (lle-device-p ,pa) (lle-device-touched)))))
+
 (defmacro on-bus (arm9 arm11)
   "the access ARM9, or ARM11 at the physical address PA, which nothing answers where the tables map no page"
   `(if (= arm9-p 1)
@@ -155,7 +167,10 @@
          (declare (type s64 pa))
          (if (< pa 0)
              (bus-nobody)
-             (let ((pa (wrap 32 pa))) (declare (type u32 pa)) ,arm11)))))
+             (let ((pa (wrap 32 pa)))
+               (declare (type u32 pa))
+               (before-device pa)
+               ,arm11)))))
 
 (defun lle-read8 (arm9-p addr)
   (declare (type u8 arm9-p) (type u32 addr))
@@ -229,6 +244,15 @@
     (lle-write32 m (wrap 32 (+ addr 4)) (logand (ash val -32) #xFFFFFFFF)))
   nil)
 
+;; the GPU sees the memory where the processors' physical addresses are
+(defun sys.ctr::ctr-gpu-wrote (va bytes)
+  (declare (type u32 va bytes))
+  (code-stored-range va bytes)
+  nil)
+
 (defun arm-cp15-written (c key v)
+  "a block of the ARM11's ends at a write of CP15: its tables, their control or the TLB may translate the next pc
+   otherwise"
   (declare (type arm c) (type u32 key v) (ignore c key v))
+  (setq *lle-leave* 1)
   nil)

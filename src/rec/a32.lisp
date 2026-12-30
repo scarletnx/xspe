@@ -34,7 +34,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-board (name) (and (find-package :sys.gbads) (find-symbol name :sys.gbads)))
   (defun rec-a32-watch (name)
-    (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ngage :sys.zeebo))))
+    (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ngage :sys.zeebo)))
+  (defun rec-a32-system (name)
+    "the symbol NAME of the machine whose operating system runs in blocks, in a build of one (ctrlle.lisp), else nil"
+    (and (find-package :sys.ctr.lle) (find-symbol name :sys.ctr.lle))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-board-bus-counts-p ()
@@ -164,11 +167,12 @@
 
 (defmacro rec-code-read (bits addr)
   "BITS of code at ADDR: guest memory's, or on the board of the GBA and the DS its bus's read of them with no
-   cycles counted and no device read (PEEK), its line marked (CODE-MARK)"
+   cycles counted and no device read (PEEK), its line marked (CODE-MARK); a system's, through its tables"
   (cond ((rec-board "PEEK")
          `(progn (,(rec-board "CODE-MARK") (wrap 32 ,addr)) (,(rec-board "PEEK") ,bits (wrap 32 ,addr))))
         ((rec-a32-watch "CODE-MARK")
          `(progn (,(rec-a32-watch "CODE-MARK") (wrap 32 ,addr)) (mem-read ,bits ,addr :le)))
+        ((rec-a32-system "LLE-CODE-READ") `(,(rec-a32-system "LLE-CODE-READ") ,bits (wrap 32 ,addr)))
         (t `(mem-read ,bits ,addr :le))))
 
 ;; An interpreted instruction that only loads (REC-PURE-LOAD-P) changes nothing the board's loop looks at between
@@ -195,12 +199,13 @@
 (defmacro rec-board-ends-p (insn)
   "on the board of the GBA and the DS: does INSN (at *REC-INSN-PC*), counted, end its block? An interpreted
    instruction does, but one that only loads (REC-PURE-LOAD-P), and so does one before code a block may not hold
-   (CODE-BLOCK-P); elsewhere nil"
-  (if (rec-board "CODE-BLOCK-P")
-      `(or (and (= *rec-last-native* 0)
-                (let ((set (rec-set-of ,insn))) (not (rec-pure-load-p set (wrap 32 (rec-decode set ,insn))))))
-           (not (,(rec-board "CODE-BLOCK-P") (wrap 32 (+ *rec-insn-pc* (rec-insn-bytes ,insn))))))
-      nil))
+   (CODE-BLOCK-P). A system's block ends with its 4 KiB page, as the next one is mapped by itself; elsewhere nil"
+  (cond ((rec-board "CODE-BLOCK-P")
+         `(or (and (= *rec-last-native* 0)
+                   (let ((set (rec-set-of ,insn))) (not (rec-pure-load-p set (wrap 32 (rec-decode set ,insn))))))
+              (not (,(rec-board "CODE-BLOCK-P") (wrap 32 (+ *rec-insn-pc* (rec-insn-bytes ,insn)))))))
+        ((rec-a32-system "LLE-CODE-READ") `(= (logand (+ *rec-insn-pc* (rec-insn-bytes ,insn)) #xFFF) 0))
+        (t nil)))
 
 ;;; ---- the board of the GBA and the DS in a block's interpreted instructions ----------------------
 ;;; Below, "The GBA's and the DS's board": the loop runs a block whose native instructions take no step of their
@@ -357,6 +362,7 @@
 (defmacro rec-board-step-after (cpu bytes)
   (cond ((rec-board "CPU-BLOCK") `(rec-board-after ,cpu ,bytes))
         ((rec-a32-watch "*CODE-STORED*") `(/= ,(rec-a32-watch "*CODE-STORED*") 0))
+        ((rec-a32-system "LLE-BLOCK-LEFT-P") `(,(rec-a32-system "LLE-BLOCK-LEFT-P") ,cpu))
         (t nil)))
 
 (defmacro rec-board-outside-p (insn)
@@ -369,6 +375,34 @@
 (defmacro rec-idle-unknown-p (c insn)
   "INSN has internal cycles and a condition C: whether they pass is known as it runs, so its step counts them"
   (if (build-has :a32-cycles) `(and (< ,c 14) (/= (rec-insn-idle ,insn) 0)) nil))
+
+;; An instruction that writes the CPSR as a whole and not some of its flags (CPS) may let in an interrupt that waits, so
+;; on a system it is the interpreter's, after which the block may end (REC-BOARD-STEP-AFTER). The others that change
+;; what lets an interrupt in or stops the CPU (MSR, RFE, WFI) call the machine or write its own state, so they have
+;; no plan
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-writes-cpsr-p (insn)
+    (labels ((walk (x)
+               (and (consp x)
+                    (or (and (eq (car x) 'setf) (equal (second x) '(:rf isa.a32::cpsr)))
+                        (walk (car x)) (walk (cdr x))))))
+      (walk (isel::insn-canon insn)))))
+(defmacro define-cpsr-writers ()
+  (when (rec-a32-system "LLE-BLOCK-LEFT-P")
+    `(defun rec-cpsr-writer-p (set idx)
+       "does instruction IDX of SET write the CPSR as a whole?"
+       (declare (type u8 set) (type u32 idx))
+       (case set
+         ,@(loop for (isa . keys) in (core::control-sets 'arm)
+                 for writers = (loop for i in (isa-insn-list isa) when (rec-writes-cpsr-p i) collect (insn-index i))
+                 when writers collect `(,(getf keys :code) (case idx (,writers t) (t nil))))
+         (t nil)))))
+(define-cpsr-writers)
+(defmacro rec-a32-refuse-p (c insn)
+  "INSN of condition C is the interpreter's though it has a plan"
+  (if (rec-a32-system "LLE-BLOCK-LEFT-P")
+      `(let ((set (rec-set-of ,insn))) (rec-cpsr-writer-p set (wrap 32 (rec-decode set ,insn))))
+      `(rec-idle-unknown-p ,c ,insn)))
 
 (defmacro define-a32-rec-idiom ()
   (when (and (not (rec-board "CPU-BLOCK"))
@@ -385,10 +419,10 @@
 
 (defmacro define-a32-guest ()
   `(define-rec-sets-guest :a32
-     :read rec-code-read :begin rec-idle-begin :refuse-p rec-idle-unknown-p :done rec-idle-note
+     :read rec-code-read :begin rec-idle-begin :refuse-p rec-a32-refuse-p :done rec-idle-note
      :outside-p rec-board-outside-p :ends-p rec-board-ends-p
      :before rec-board-step-before :after rec-board-step-after :counted isa.a32::a32-counted
-     :chain ,(and (not (rec-board "CPU-BLOCK")) (not (rec-a32-watch "*CODE-STORED*")))))
+     :chain ,(not (or (rec-board "CPU-BLOCK") (rec-a32-watch "*CODE-STORED*") (rec-a32-system "LLE-CODE-READ")))))
 
 (define-a32-guest)
 
@@ -401,7 +435,7 @@
 ;; instructions at the pc) runs a block (and the blocks its exits link to)
 (defmacro define-cpu-steps ()
   (let ((name (some (lambda (p) (and (find-package p) (find-symbol "CPU-STEPS" p))) '(:sys.vita :sys.ctr))))
-    (when name
+    (when (and name (not (rec-a32-system "LLE-ARM11-BLOCKS"))) ; whose loop runs blocks itself (ctrlle.lisp)
       `(defun ,name (cpu max)
          (declare (type arm cpu) (type u64 max))
          (if (= *rec-enabled* 0)

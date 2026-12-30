@@ -63,7 +63,7 @@ plan calls the interpreter. So coverage only changes speed, never results.
 | `spumap.lisp` | the register map of that unit on the SPU, derived (`define-auto-regmap`) |
 | `spulink.lisp` | that unit run by an SPU, in a kit on LV2: its pages, its jobs, its programs, the account that gives work back where jobs do not pay, the comparison with the machine's own steps. It names no unit; the thread itself is [src/os/lv2](../src/os/lv2/README.md)'s |
 | `guest.lisp` | `define-rec-guest`, `define-rec-auto-guest`, `define-rec-block-guest`, `define-rec-sets-guest` (several instruction sets on one state): a guest's interface (its emitters, block ends and hooks, interpreter entries, translator and lookup) made from its declarations, one form a guest; `rec-only-memory-p` and `rec-access-of`: which instructions are one access of memory, and of what, read from their bodies; `define-rec-access-emitter`: a machine's native accesses (`:emit-mem`) from these facts, the machine writes only the code of an access |
-| `sys.lisp` | `define-rec-sys-table`: the block table of a CPU that runs a system (the PS3's lle PPU): blocks by their code's physical page, a list of blocks a page, the drop of the pages written; `define-rec-sys-ctx`: the numbers that tell the links of one translation of addresses from another's |
+| `sys.lisp` | `define-rec-sys-table`: the block table of a CPU that runs a system (the PS3's lle PPU, the 3DS's ARM11 in lle): blocks by their code's physical page, a list of blocks a page, the drop of the pages written; `define-rec-sys-ctx`: the numbers that tell the links of one translation of addresses from another's |
 | `a32.lisp` | AArch32 (below): `define-rec-sets-guest` on its declarations, and the GBA's and the DS's board |
 | `a64.lisp` | the A64 guest's host-neutral glue (below, "A64"): its register map is derived via `define-auto-regmap`, its memory the wide space |
 | `place.lisp` | `define-place-prices`, `define-placement`: each instruction's price on the CPU host and on the GPU, and a program priced whole to choose where it runs |
@@ -1320,6 +1320,30 @@ of main memory and of the ITCM where the DTCM does not lie, and a change of
 CP15's TCMs drops every block, as it changes what an address fetches. The
 plans are searched for the build's first AArch32 model, the ARM9's
 (arm946e); the ARM7's program, when the card runs one, stays interpreted.
+
+**The 3DS's ARM11 in lle.** There the operating system runs too: the first
+core's pc goes through its translation tables, and any of three processors,
+the DMA engines and the GPU may write its code. `src/rec/ctrlle.lisp` keeps
+its blocks in the table of `sys.lisp`: a block's key is the pc, T and the
+physical page, it is read from that page and ends where the page does, so a
+page mapped otherwise gives other blocks with nothing dropped. The memory it
+runs from (the AXI WRAM and the FCRAM) has 256-byte lines
+(`define-code-watch`): the bus, the GPU and the loaders tell each write, a
+write of a line with code ends the running block, and before the next one all
+blocks of that page go. Loads and stores are interpreted, through the bus.
+A block ends after an interpreted instruction that wrote CP15, sleeps or lets
+in an interrupt that waits; one that writes the CPSR whole (CPS) is always
+interpreted (`rec-a32-refuse-p`).
+
+The loop (`src/sys/ctr/lle/loop.lisp`) lets blocks run only while the ARM9 and
+the second core sleep, and within the instructions after which the first timer
+acts or the frame ends (`lle-quiet-insns`). An access of a device first lets
+the time of the block's instructions before it pass (`lle-device-touched`) and
+ends the block. So interrupts, timers and what a store wakes come at the same
+instruction as in the interpreter, which `ctr_lle_rec` compares; only an
+interrupt of the running DSP may come up to 64 instructions later. The blocks
+do not link yet, and the ARM9, the second core and what the first runs beside
+them are interpreted.
 
 ## The VR4300 on IA-32 (the N64)
 
