@@ -1,4 +1,4 @@
-;;;; statever.lisp - verify GameCube/Wii save state version 10 accepts matching states and refuses older ones (#4194).
+;;;; statever.lisp - verify GameCube/Wii save state version 11 accepts matching states and refuses older ones (#4194).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.gc.main)
@@ -11,12 +11,12 @@
 (check "state-version included in define-state"
        (not (null (member '*state-version* core::*ctil-state*)))
        t)
-(check "gc-state-version is 10" gc-state-version 10)
+(check "gc-state-version is 11" gc-state-version 11)
 
-;; Saving writes version 10; loading a matching version-10 state passes
+;; Saving writes version 11; loading a matching version-11 state passes
 (machine-before-save)
-(check "before-save sets *state-version* to 10" *state-version* 10)
-(check "matching version 10 state is accepted" (machine-state-check 0) 0)
+(check "before-save sets *state-version* to 11" *state-version* 11)
+(check "matching version 11 state is accepted" (machine-state-check 0) 0)
 
 ;; Loading a state from before ARAM moved (no *state-version* in file -> stays 0 after before-load) is refused by name
 (machine-before-load)
@@ -31,7 +31,8 @@
 ;; version 6 predates HID2 in its own CPU state slot,
 ;; version 7 predates EXI memory card slots,
 ;; version 8 lacks the RVZ staging buffer's address and size,
-;; and version 9 predates the declarative JAudio DSP HLE state
+;; version 9 predates the declarative JAudio DSP HLE state,
+;; and version 10 marked the kept copies by 4 KiB
 (setq *state-version* 4)
 (check "version 4 state is refused" (machine-state-check 0) -4)
 (setq *state-version* 5)
@@ -44,6 +45,8 @@
 (check "version 8 state is refused" (machine-state-check 0) -4)
 (setq *state-version* 9)
 (check "version 9 state is refused" (machine-state-check 0) -4)
+(setq *state-version* 10)
+(check "version 10 state is refused" (machine-state-check 0) -4)
 
 ;; Host load failure stays rejected
 (machine-before-save)

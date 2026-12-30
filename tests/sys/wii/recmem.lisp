@@ -16,6 +16,9 @@
       ;; MEM1: a kept copy of 1020h bytes from 60000h ends inside its second page
       (#x61000 (setq *writebacks* (logior *writebacks* 4)))
       (#x61040 (setq *writebacks* (logior *writebacks* 8)))))
+  ;; no mark is near MEM1's last bytes
+  (when (= pa #x017FFFF0)
+    (setq *writebacks* (logior *writebacks* 16)))
   nil)
 
 (defmacro ram-program ()
@@ -49,6 +52,8 @@
           (aref pages (isa.gx::gx-page-idx #x10043000)) 1)
     (mem-write 32 #x10041FFE #x12345678)
     (sys.gc::code-mark #x50000)
+    (sys.gc::gc-gx-touch-range #x017FFFF0 #x100)
+    (sys.gc::gc-gx-touch-range #x20000000 #x100)
     (ram-program)
     (setq *rec-enabled* 1 sys.gc::*cpi* 1)
     (unless (and (rec-translated-p cpu) (= *rec-gc-mem2* 1)
