@@ -1705,3 +1705,4 @@ m68020   rtm t1: caller sp+4                  00008004
 m68020   rtm t1: a5 restored                  AABBCCDD
 m68000   undescribed encodings (all 15 models) 00000000
 1706 checks, 0 wrong
+[exit 0]
