@@ -356,7 +356,7 @@ endif()
 # and loaded by the tests that search with them, instead of each test sampling every flag pair again
 set(isel_x86_tiles ${CMAKE_CURRENT_BINARY_DIR}/x86tiles.lisp)
 set(isel_x86_tiles_rsp ${CMAKE_CURRENT_BINARY_DIR}/x86tiles.rsp)
-set(isel_x86_tiles_in ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
+set(isel_x86_tiles_in ${XSPE_CORE_PLAN} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
 xspe_write_rsp(${isel_x86_tiles_rsp} ${isel_x86_tiles_in})
 add_custom_command(OUTPUT ${isel_x86_tiles}
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DINPUT_RSP=${isel_x86_tiles_rsp}
@@ -374,7 +374,7 @@ add_custom_target(isel_x86_tiles ALL DEPENDS ${isel_x86_tiles})
 set(isel_ppu_start ${PROJECT_SOURCE_DIR}/src/sys/ps3/start.lisp)
 set(isel_ppu_plans ${CMAKE_CURRENT_BINARY_DIR}/ppcx86pl.lisp)
 set(isel_ppu_plans_rsp ${CMAKE_CURRENT_BINARY_DIR}/ppcx86pl.rsp)
-set(isel_ppu_plans_in ${XSPE_CORE} ${isel_ppu_start} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles}
+set(isel_ppu_plans_in ${XSPE_CORE_PLAN} ${isel_ppu_start} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles}
     ${XSPE_ISEL_PPCX86})
 xspe_write_rsp(${isel_ppu_plans_rsp} ${isel_ppu_plans_in})
 add_custom_command(OUTPUT ${isel_ppu_plans}
@@ -1483,6 +1483,14 @@ add_test(NAME cmake_regex_semicolon COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SO
 add_test(NAME cmake_win_tls_probe COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -DBIN=${CMAKE_CURRENT_BINARY_DIR}/win_tls_probe -DCC=${CMAKE_C_COMPILER}
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/win_tls_probe.cmake)
+# XSPE_CORE_PLAN / XSPE_CORE_EXT split: non-CPU core files and GPU-only handles.lisp stay out of CPU plan searches (#3969 item 4)
+add_test(NAME cmake_core_plan_split COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+         "-DPLAN=${XSPE_CORE_PLAN}" "-DEXT=${XSPE_CORE_EXT}" "-DCORE=${XSPE_CORE}"
+         "-DISEL_CORE=${XSPE_ISEL_CORE}" "-DJUDGES=${xspe_plan_set_judges}"
+         "-DX86=${XSPE_X86}" "-DPPC=${XSPE_PPC}" "-DSPU=${XSPE_SPU}" "-DMIPS=${XSPE_MIPS}"
+         "-DVU=${XSPE_VU}" "-DA64=${XSPE_A64}" "-DISEL_X86=${XSPE_ISEL_X86}"
+         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/core_plan_split
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/core_plan_split.cmake)
 # the PS2's GS on a graphics chip, for the tests of each of its hosts: what makes a shader of a pixel's rules, the nodes of the GS's
 # (written once, tests/present/gsnodes.lisp), its shaders and its queue
 set(xspe_gs_nodes ${CMAKE_CURRENT_BINARY_DIR}/gsnodes.lisp)
