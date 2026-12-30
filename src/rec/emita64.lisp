@@ -1019,10 +1019,12 @@
   (rec-a64-bcond (a64-cond :eq)))
 
 (defun rec-a64-add64-imm (dst src imm)
-  "Xdst = Xsrc + IMM (u32): elides 0 when DST=SRC, 1-word ADD imm12 when < 4096, else mov-imm IP0 + ADD"
+  "Xdst = Xsrc + IMM (u32): elides 0 when DST=SRC, 1-word ADD imm12 when < 4096 or 4096-aligned < 16 MiB, else mov-imm IP0 + ADD"
   (declare (type u8 dst src) (type u32 imm))
   (cond ((= imm 0) (rec-mov dst src))
         ((< imm 4096) (rec-a64 (a64-add-word 64 dst src imm)))
+        ((and (= (logand imm 4095) 0) (< (ash imm -12) 4096))
+         (rec-a64 (a64w add-addsub-imm-64 :rd dst :rn src :sh 1 :imm12 (ash imm -12))))
         (t (rec-mov-imm +a64-ip0+ imm)
            (rec-a64 (a64w add-addsub-shift-64 :rd dst :rn src :rm +a64-ip0+ :shift 0 :imm6 0))))
   nil)
