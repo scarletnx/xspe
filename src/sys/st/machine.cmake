@@ -3,7 +3,7 @@
 # bus-cycle callbacks via XSPE_M68K_BUS), 512 KiB-4 MiB ST RAM, optional TOS ROM
 # ($FC0000 / $E00000), ST Shifter (320x200x16, 640x200x4, 640x400 mono), MC68901 MFP
 # timers and vectored IRQs, YM2149 PSG (src/dev/audio/ay8910), ACIA stubs, and GEMDOS .PRG/.TOS loader.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Atari ST")
 set(XSPE_MACHINE_MAKER "Atari")
 set(XSPE_MACHINE_KIND computer)

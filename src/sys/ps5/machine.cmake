@@ -8,7 +8,7 @@
 # PS5 share (src/os/orbis, loaded first, XSPE_MACHINE_BASE), with the PS5's
 # differences here. No recompiler and no isel pair yet: the guests run in
 # their interpreters.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PlayStation 5")
 set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND home)

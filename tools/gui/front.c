@@ -732,7 +732,7 @@ void fe_title(const MachInfo *m, char *out, size_t size)
 	}
 }
 
-/* a mode in plain words: friendly accuracy label and explanation (docs/direction.md, docs/relaxations.md) */
+/* a mode in plain words: friendly accuracy label and explanation (docs/project/direction.md, docs/relaxations.md) */
 const char *fe_mode_title(const char *m)
 {
 	const AccuracyPreset *p = fe_accuracy_preset(m);

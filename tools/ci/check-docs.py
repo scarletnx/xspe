@@ -35,16 +35,17 @@ so a new machine is held from the commit that adds it.
   it; on another file, #L<n> or #L<n>-L<m>, lines the file has
 - paths: in README.md, AGENTS.md, docs/ and .claude/, a code span that is a path under a folder of ours
   (`src/isa/...`, `cmake/x.cmake`) names a file or folder that is there. Not held: docs/refs.md (other projects'
-  sources), docs/handoffs and docs/todo (history and what is still to be written), and the plans of PLANS. What is
+  sources), docs/todo (history and what is still to be written), and the plans of PLANS. What is
   left is in tools/ci/doc-paths-left.txt, DOCUMENT PATH a line, which may only shrink: a line that is no longer
   needed is a failure too
-- indexes: a document of docs/ (the notes of docs/handoffs aside) over 100 lines with 3 or more ## and ###
+- indexes: a document of docs/ (docs/todo aside) over 100 lines with 3 or more ## and ###
   sections has an ## Index of them, and any such document's ## Index lists its sections as they are. --index
   writes them
-- the front page: README.md links every document of docs/ (docs/handoffs aside)
-- processors: in docs/processors.md, a row whose In xspe cell says no (a new ISA area needed) for a processor
+- the front page: README.md links docs/README.md, which links every document of docs/ in whatever folder (docs/todo.md
+  lists those of docs/todo)
+- processors: in docs/systems/processors.md, a row whose In xspe cell says no (a new ISA area needed) for a processor
   named after a folder of src/isa says yes or model, or names that folder in a code span with the reason
-- tools: each folder of tools/ has a row in docs/tools.md, whose first cell is the code span `tools/<name>`, and
+- tools: each folder of tools/ has a row in docs/project/tools.md, whose first cell is the code span `tools/<name>`, and
   each such row names a folder that is there
 
 With --kit, a built binary's --help is held to the two pages too (test kit_help_docs): each option and
@@ -66,15 +67,16 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN_DOC = 'docs/run.md'
+DOCS_INDEX = 'docs/README.md'  # every document of docs/, by subject
 SHARED = 'src/run/machine.lisp'
 LINKED = ('README.md', 'docs', 'src', 'tools', 'tests')  # the documents whose links are held
 MENTIONS = ('README.md', 'docs/run.md', 'docs/tests.md', 'src/sys')  # the documents whose option mentions are held
 RESOLUTES = 'tools/ctil/resolute'
-TOOLS_DOC = 'docs/tools.md'
-PROCESSORS_DOC = 'docs/processors.md'
+TOOLS_DOC = 'docs/project/tools.md'
+PROCESSORS_DOC = 'docs/systems/processors.md'
 TOOL_ROW = re.compile(r'^\|\s*`tools/([^`/\s]+)`\s*\|')
 PATHS = ('README.md', 'AGENTS.md', 'docs', '.claude')  # the documents whose paths in code spans are held
-PATHS_NOT = ('docs/refs.md', 'docs/handoffs/', 'docs/todo/', '.claude/skills/ste100/test/')
+PATHS_NOT = ('docs/refs.md', 'docs/todo/', '.claude/skills/ste100/test/')
 PLANS = ('docs/ps3-host.md',)  # it names what is to be made
 PATHS_LEFT = 'tools/ci/doc-paths-left.txt'
 INDEX_LINES = 100  # a document longer than this carries an ## Index
@@ -119,6 +121,7 @@ OTHER_OPTIONS = {
     '--accept': 'tools/ci/run-tests.py',
     '--no-build': 'tools/ci/run-tests.py',
     '--dry-run': 'tools/ci/run-tests.py',
+    '--no-build': 'tools/ci/run-tests.py',
     '--wrap': 'tools/ci/run-tests.py',
     '--timeout': 'tools/ci/run-tests.py and ctest',
     '--tests-from-file': 'ctest',
@@ -449,16 +452,33 @@ def check_indexes(root, docs, failures, write):
             )
 
 
-def check_front_page(root, failures):
-    index = root / 'README.md'
-    linked = set()
-    for _, target in links(index.read_text(encoding='utf-8')):
+def subject_docs(root):
+    """the documents of docs/ and of its folders, docs/todo's lists aside"""
+    docs = root / 'docs'
+    return in_order(p for p in docs.rglob('*.md') if p.is_file() and p.relative_to(docs).parts[0] != 'todo')
+
+
+def linked_files(page):
+    """the files that a Markdown page links"""
+    out = set()
+    for _, target in links(page.read_text(encoding='utf-8')):
         path = unquote(target.partition('#')[0])
         if path and not SCHEME.match(path):
-            linked.add((index.parent / path).resolve())
-    for doc in in_order((root / 'docs').glob('*.md')):
-        if doc.resolve() not in linked:
-            failures.add('README.md', 0, f'does not link {doc.relative_to(root).as_posix()}')
+            out.add((page.parent / path).resolve())
+    return out
+
+
+def check_front_page(root, failures):
+    index = root / DOCS_INDEX
+    if not index.is_file():
+        failures.add(DOCS_INDEX, 0, 'is missing: it links every document of docs/')
+        return
+    if index.resolve() not in linked_files(root / 'README.md'):
+        failures.add('README.md', 0, f'does not link {DOCS_INDEX}')
+    linked = linked_files(index)
+    for doc in subject_docs(root):
+        if doc != index and doc.resolve() not in linked:
+            failures.add(DOCS_INDEX, 0, f'does not link {doc.relative_to(root).as_posix()}')
 
 
 def check_tools(root, failures):
@@ -1024,7 +1044,7 @@ def check_mentions(root, decl, failures):
 
 
 def check_processors(root, failures):
-    """docs/processors.md's rows against src/isa: a processor named after an ISA folder is not 'no' unnamed"""
+    """docs/systems/processors.md's rows against src/isa: a processor named after an ISA folder is not 'no' unnamed"""
     path, isa_dir = root / PROCESSORS_DOC, root / 'src/isa'
     if not path.is_file():
         return
@@ -1106,7 +1126,7 @@ def main():
     ap.add_argument(
         '--docs-only',
         action='store_true',
-        help='check links, paths, indexes, README front page, docs/processors.md and docs/tools.md only',
+        help='check links, paths, indexes, the front page, docs/systems/processors.md and docs/project/tools.md only',
     )
     ap.add_argument('--kit', help='a built binary: its --help against docs/run.md')
     ap.add_argument('--machine', help='with --kit: the machine it was built for (XSPE_MACHINE)')
@@ -1120,7 +1140,7 @@ def main():
     if args.docs_only:
         check_links(root, documents(root, LINKED), failures)
         check_paths(root, documents(root, PATHS), failures)
-        check_indexes(root, in_order((root / 'docs').glob('*.md')), failures, args.index)
+        check_indexes(root, subject_docs(root), failures, args.index)
         check_front_page(root, failures)
         check_processors(root, failures)
         check_tools(root, failures)
@@ -1144,7 +1164,7 @@ def main():
             check_mentions(root, decl, failures)
             check_links(root, documents(root, LINKED), failures)
             check_paths(root, documents(root, PATHS), failures)
-            check_indexes(root, in_order((root / 'docs').glob('*.md')), failures, args.index)
+            check_indexes(root, subject_docs(root), failures, args.index)
             check_front_page(root, failures)
             check_processors(root, failures)
             check_tools(root, failures)

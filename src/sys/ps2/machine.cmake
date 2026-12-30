@@ -6,7 +6,7 @@
 # --interp or the interp switch interprets it; IA-32 has no map for it),
 # and the IOP's R3000A beside it (--iop-interp interprets it); the vector
 # units and the GS are interpreted.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PlayStation 2")
 set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND home)

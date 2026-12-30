@@ -5,7 +5,7 @@
 # with 4 KiB page tables, station processor channel / console I/O (virtual page 240)
 # and monitor EXJ interface, and hex parcel/word loader.
 # No GPU, no display: runs in the interpreter; lle is the only mode.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "CDC Cyber 205")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)

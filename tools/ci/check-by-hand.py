@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """check-by-hand.py - what is still written by hand only gets less.
 
-A place that is written by hand where a description is wanted has a line that says so (docs/landing.md):
+A place that is written by hand where a description is wanted has a line that says so (docs/project/landing.md):
 
     ;;; BY HAND (#1259): the bus decode. Wanted: DEFBUSMAP.
 
@@ -18,7 +18,7 @@ form by now (DEFBUSMAP, DEFDEVICE). Then the work is done and the line goes, or 
   check-by-hand.py --update [ROOT]   write the numbers of the tree as it is into this file
 
 A number goes up for one reason: the place was there before and nobody had said so. Then --update, and the commit's message
-names the place. New code by hand is no reason (docs/landing.md).
+names the place. New code by hand is no reason (docs/project/landing.md).
 """
 
 import collections
@@ -153,7 +153,7 @@ def main(argv) -> int:
             print(f'  {place}')
     if over:
         print('Write the description that the issue wants. A place that was there before and that nobody had named: '
-              'check-by-hand.py --update, and name it in the commit (docs/landing.md).')
+              'check-by-hand.py --update, and name it in the commit (docs/project/landing.md).')
     if over or wrong:
         return 1
     total = sum(map(len, found.values()))

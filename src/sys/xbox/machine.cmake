@@ -6,7 +6,7 @@
 # sys/xbox/kernel (docs/design.md, "HLE, MLE and LLE"): mle, a traditional emulator, answers the kernel; the
 # hooks of the XDK's libraries (hle) are not written yet.
 # the NV2A (src/isa/nv2a: its MMIO, the pusher, Kelvin) is the machine's GPU on the bus (bus.lisp)
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Xbox")
 set(XSPE_MACHINE_MAKER "Microsoft")
 set(XSPE_MACHINE_KIND home)

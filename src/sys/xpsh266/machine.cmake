@@ -3,7 +3,7 @@
 # PIIX3, 72-pin EDO SIMMs in two banks, the firmware the user gives (Dell's BIOS). A full system: lle only. The
 # CPU's modes are IA-32's (src/isa/x86/ia32: real-address, protected and virtual-8086 mode, paging, SMM) on the
 # pentium2 model; interpreted.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Dimension XPS H266")
 set(XSPE_MACHINE_MAKER "Dell")
 set(XSPE_MACHINE_KIND computer)

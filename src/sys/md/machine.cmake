@@ -6,7 +6,7 @@
 #
 # The console has no firmware the games call (a TMSS console's boot ROM only shows a licence screen): the machine
 # starts the cartridge as the 68000's reset does. Its one mode is hle.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Sega Mega Drive / Genesis")
 set(XSPE_MACHINE_MAKER "Sega")
 set(XSPE_MACHINE_KIND home)

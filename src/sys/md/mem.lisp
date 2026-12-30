@@ -27,7 +27,7 @@
 ;;;;
 ;;;; The 68000 reaches the Z80's space when it has the Z80's bus; a word
 ;;;; read there gives the byte twice, a word write writes its high byte
-;;;; [GPGX] *(unverified)*. The Z80 is not described (docs/processors.md):
+;;;; [GPGX] *(unverified)*. The Z80 is not described (docs/systems/processors.md):
 ;;;; it never runs, so its RAM keeps what the 68000 wrote, and the bus is the
 ;;;; 68000's whenever it asks for it (this description's choice; the
 ;;;; console grants it when the Z80 releases it). A Z80 let out of reset with

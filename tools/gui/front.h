@@ -27,7 +27,7 @@
 /* the three modes, in the order of the radio buttons */
 extern const char *const mode_name[3];
 
-/* friendly accuracy preset for a mode (docs/direction.md, "Accuracy: hle, mle and lle"; docs/relaxations.md) */
+/* friendly accuracy preset for a mode (docs/project/direction.md, "Accuracy: hle, mle and lle"; docs/relaxations.md) */
 typedef struct {
 	const char *mode;        /* "hle", "mle", or "lle" */
 	const char *title;       /* "Fast (HLE)", "Balanced (MLE)", or "Accurate (LLE)" */

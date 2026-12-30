@@ -114,7 +114,7 @@ writer that they make.
 
 `tools/ci/access-sweep.py` compares a table or a device with the code that it replaces, over addresses, sizes and states, in
 the evaluator. It says that both answer the same. That the machine builds with it is `tools/ci/check-machines.py`'s to say.
-`git grep '(defbusmap'` lists the maps. What is by hand yet has a line that says so ([landing.md](landing.md#written-by-hand)).
+`git grep '(defbusmap'` lists the maps. What is by hand yet has a line that says so ([landing.md](project/landing.md#written-by-hand)).
 
 With `:state STATE` among the options the map is for a CPU whose accesses compare the devices' window in place (below). Its
 lines are `(NAME BASE SIZE :read FN :write FN [:share S])`, `(FN offset bytes)` and `(FN offset bytes value)`, and

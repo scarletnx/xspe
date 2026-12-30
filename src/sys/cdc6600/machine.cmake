@@ -6,7 +6,7 @@
 # The machine has no firmware: the deadstart panel's words and the deadstart tape
 # are the program, and hle, mle and lle are the same machine. Both processors run
 # in their interpreters.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "CDC 6600")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)

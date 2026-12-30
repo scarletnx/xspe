@@ -6,7 +6,7 @@
 # DRAM working set, 32 MiB ESRAM). No GPU yet (GCN command streams to come).
 # The HLE area answers a title's D3D12 calls on the dx12 model's reference state (src/os/xbox/hle/xd3d12.lisp), so dx12
 # is a guest here too, at its default feature level.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Xbox One")
 set(XSPE_MACHINE_MAKER "Microsoft")
 set(XSPE_MACHINE_KIND home)

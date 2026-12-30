@@ -9,7 +9,7 @@
 # services switch: XSPE_MODE=hle and mle), and sys/nds/arm7, an SDK card's ARM7 program answered over the IPC FIFO
 # in its place (the firmware, the clock, the touch screen, the power chip, the microphone, the save memory, the
 # sound driver; the hle switch: XSPE_MODE=hle, the default). In mle every card's own ARM7 program runs.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo DS")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND handheld)

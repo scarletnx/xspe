@@ -4,7 +4,7 @@
 # map via XSPE_PPC_BUS), MEM1 (32 MiB eDRAM), MEM2 (DDR3), MEM0 (3 MiB SRAM), Latte / Hollywood
 # MMIO and IPC mailboxes, Cafe OS RPX/RPL (zlib-compressed sections, RPL imports and relocations)
 # and ELF32 loader, Cafe OS HLE (coreinit, gx2, vpad, proc_ui), and TV framebuffer scan-out.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo Wii U")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)

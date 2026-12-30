@@ -3,7 +3,7 @@
 # 29 m68k Macintosh revisions (XSPE_MAC_MODELS, default quadra800) covering Compact
 # 68000 (128K..Classic), 68020/68030 (SE/30, Classic II, Mac II..IIsi, LC..LC III),
 # 68040 Quadra/Centris (610..950), and 68k PowerBooks (100..540).
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Macintosh Quadra 800")
 set(XSPE_MACHINE_MAKER "Apple")
 set(XSPE_MACHINE_KIND computer)

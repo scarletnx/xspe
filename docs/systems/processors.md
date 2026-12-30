@@ -4,12 +4,13 @@
 ## Index
 
 * [How to read the tables](#how-to-read-the-tables)
-* [Machines with code](#machines-with-code)
-* [Skeletons](#skeletons)
+* [The newer consoles and the first machines](#the-newer-consoles-and-the-first-machines)
+* [The other consoles, computers and phones](#the-other-consoles-computers-and-phones)
   * [Nintendo](#nintendo)
   * [Microsoft](#microsoft)
   * [Sega, SNK, NEC, Atari, Commodore and others](#sega-snk-nec-atari-commodore-and-others)
   * [Phones](#phones)
+* [Boards, computers and arcade machines](#boards-computers-and-arcade-machines)
 * [What Amberlith already runs on](#what-amberlith-already-runs-on)
 * [Machines to come](#machines-to-come)
 * [Sources](#sources)
@@ -18,7 +19,7 @@
 Every processor of every machine of `src/sys`: the CPUs, the GPUs and their shader ISAs, the DSPs and
 audio processors, the vector units and geometry engines, the command processors and the other
 coprocessors. For each, whether xspe describes it, and if not, the public source that does, its licence,
-whether `cpmfile.json` can pin it and whether a generator can read it ([isa.md](isa.md), "Generating from
+whether `cpmfile.json` can pin it and whether a generator can read it ([isa.md](../isa.md), "Generating from
 a specification"). The machines' own facts (clocks, chips) are their READMEs', which are not checked
 against a source yet; the sources below were each fetched or found on 2026-12-06, and the licence is the
 one the file or its repository states. A source marked *(unverified)* was found but not downloaded.
@@ -34,11 +35,11 @@ one the file or its repository states. A source marked *(unverified)* was found 
 | **gen** | a machine-readable source exists: a generator can read it (an opcode table, an XML or JSON file, a PDF's tables through `pdftotext`) |
 | **hand** | only prose or scans: the description is written by hand, citing them |
 
-Projects read as facts references (the emulators) follow [refs.md](refs.md)'s rule: their facts are
+Projects read as facts references (the emulators) follow [refs.md](../refs.md)'s rule: their facts are
 used, their code is never translated or copied. A generator reads a specification, a manual, or a table
 whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 
-## Machines with code
+## The newer consoles and the first machines
 
 | Machine | Processor | Kind | In xspe | Source if missing |
 |---|---|---|---|---|
@@ -73,14 +74,14 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `nds` | 2D engines, 3D engine | GPU | yes: `nds2d`, `ndsgx` | |
 | `ctr` | ARM11 MPCore, ARM946E-S, ARM7TDMI | CPUs | yes: `a32`, models `arm11`, `arm946e`, `arm7tdmi` | |
 | `ctr` | PICA200 | GPU | yes: `pica` | |
-| `ctr` | the DSP (XpertTeak, a Teak-family core) | DSP | **no** (the machine's named gap: `dsp::DSP`) | Teakra's `src/decoder.h` (MIT): 443 patterns with their operand fields, gen; its `src/*.md` notes (MIT) |
+| `ctr` | the DSP (XpertTeak, a Teak-family core) | DSP | yes: `ceva`, model `xpertteak` (a guest of the `lle` build; in `hle` the DSP's firmware is not loaded and nothing plays) | |
 | `a2600` | 6507 | CPU | yes: `m6502`, model `mos6507` | |
 | `nes` | 2A03 (NMOS 6502 core, no decimal mode) | CPU | yes: `m6502`, model `rp2a03` | |
 | `nes` | 2C02 PPU, 2A03 APU | video, sound | device: `src/sys/nes/ppu.lisp`, `apu.lisp` | |
 | `md` | 68000 | CPU | yes: `m68k`, model `m68000` | |
 | `md` | Z80 | sound CPU | yes: `z80` | |
 | `md` | 315-5313 VDP, YM2612, SN76489 PSG | video, sound | device: `src/sys/md/vdp.lisp`, `ym.lisp`; `src/dev/audio/sn76489` | |
-| `q35` | x86-64 (`qemu64`) | CPU | yes: `i386` (with 64-bit mode) / `x86` | |
+| `q35` | x86-64 (`qemu64`) | CPU | yes: `x86`, IA-32 model `qemu64` | |
 | `cbc` | C bitcode | bytecode | yes: `cbc` | |
 | `jvm` | the JVM | bytecode | yes: `jvm` | |
 | `flash` | AVM1, AVM2 | bytecode | yes: `avm1`, `avm2` | |
@@ -91,7 +92,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `cy18` | CDC Cyber 18 (16-bit) | CPU | yes: `cdc16` | |
 | `win32` | x86-64 | CPU | yes: `x86` | |
 
-## Skeletons
+## The other consoles, computers and phones
 
 ### Nintendo
 
@@ -113,7 +114,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 
 | Machine | Processor | Kind | In xspe | Source if missing |
 |---|---|---|---|---|
-| `x360` | Xenon (PowerPC with VMX128) | CPU | model: `ppc` has VMX, not VMX128 | Xenia's `tools/ppc-instructions.xml` (BSD-3-Clause), gen |
+| `x360` | Xenon (PowerPC with VMX128) | CPU | yes: `ppc`, model `xenon` (`cellhv` in `lle`), with VMX and without VMX128 (`vr32` to `vr127`) | Xenia's `tools/ppc-instructions.xml` (BSD-3-Clause), gen |
 | `x360` | Xenos shaders | shaders | **no** | Xenia's `src/xenia/gpu/ucode.h` (BSD-3-Clause); Mesa's freedreno `ir2` (a2xx, Xenos' descendant, MIT); hand or gen from the C structs |
 | `x360` | XMA | audio decoder | device: FFmpeg decodes XMA | |
 | `xbox` | Pentium III | CPU | yes: `i386`, model `i686` | |
@@ -134,28 +135,28 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `dreamcast` | AICA's DSP | effects DSP (microprogram) | **no** | MAME's `aicadsp.cpp` (BSD-3-Clause, facts); hand |
 | `saturn` | two SH-2, the CD block's SH-1 | CPUs | yes: `sh`, models `sh2`, `sh1` | |
 | `saturn` | 68EC000 | sound CPU | yes: `m68k`, model `m68000` | |
-| `saturn` | the SCU's DSP | DSP | **no** | Sega's *SCU User's Manual* (ST-097-R5), chapter 4 *(unverified)*; MAME's `scudsp` (BSD-3-Clause, facts); hand |
+| `saturn` | the SCU's DSP | DSP | device: `src/sys/saturn/scudsp.lisp` (its instructions run there; no area of `src/isa`) | |
 | `saturn` | the SCSP's DSP | effects DSP (microprogram) | **no** | Sega's *SCSP User's Manual* (ST-077-R2) *(unverified)*; MAME's `scspdsp.cpp` (BSD-3-Clause, facts); hand |
 | `saturn` | VDP1 | GPU commands (command tables) | its drawing: `satvdp`; the command table is read in `src/sys/saturn/vdp.lisp` | Sega's *VDP1 User's Manual* (ST-013-R3) *(unverified)*; hand |
 | `neogeo` | 68000 | CPU | yes: `m68k`, model `m68000` | |
 | `neogeo` | Z80 | sound CPU | yes: `z80` | |
-| `pce` | HuC6280 (a 65C02 with block moves, an MMU, ST0-ST2) | CPU | model: `m6502` has no HuC6280 model | MAME's `h6280` (BSD-3-Clause, facts); hand (a model) |
+| `pce` | HuC6280 (a 65C02 with block moves, an MMU, ST0-ST2) | CPU | yes: `m6502`, model `huc6280` | |
 | `pcfx` | V810 | CPU | yes: `v810`, model `v810` | |
 | `vb` | V810 + VUE (Nintendo Virtual Boy) | CPU | yes: `v810`, model `v810vue` | |
 | `jaguar` | 68000 | CPU | yes: `m68k`, model `m68000` | |
 | `jaguar` | Tom's GPU and Jerry's DSP (JRISC) | RISC coprocessors | **no** | Atari's *Tom & Jerry Software Reference Manual*, Revision 8 (2001) *(unverified)*; MAME's `jaguar` (BSD-3-Clause, facts); hand (64 opcodes, one description for both) |
 | `jaguar` | Tom's object processor | display list | yes: `jagtom` | the same manual; hand |
 | `amiga` | 68000 | CPU | yes: `m68k` | |
-| `amiga` | the Copper | coprocessor (3 instructions) | **no** | the Amiga Hardware Reference Manual; hand |
+| `amiga` | the Copper | coprocessor (3 instructions) | device: `src/sys/amiga/custom.lisp` (its command list a `defcommands`) | |
 | `st`, `mac` | 68000, 68040 | CPU | yes: `m68k`, models `m68000`, `m68040` | |
 | `mac` | Apple Silicon (M1–M5) | CPU, GPU | yes: `a64`, `agx`, `mtl`, `air` | |
-| `towns` | 386SX | CPU | model: `i386` has `i486`, `i586`, `i686` | |
+| `towns` | 386SX | CPU | model: `x86` has `i486` (which the machine runs), `i586`, `i686` | |
 | `c64` | 6510, the 1541's 6502 | CPUs | yes: `m6502`, models `mos6510`, `mos6502` | |
 | `threedo` | ARM60 (ARMv3) | CPU | yes: `a32`, model `arm7di` | |
-| `threedo` | MADAM's CEL engine | GPU commands (cel control blocks) | no | the 3DO's Portfolio documentation; hand |
+| `threedo` | MADAM's CEL engine | GPU commands (cel control blocks) | device: `src/sys/threedo/madam.lisp`, the uncoded 16-bit cels alone | the 3DO's Portfolio documentation; hand |
 | `threedo` | CLIO's DSP (DSPP) | audio DSP | **no** | MAME's `dspp.cpp` (BSD-3-Clause, facts); hand |
-| `ngage` | ARM920T (ARMv4T with an MMU) | CPU | model: `a32` | |
-| `zeebo` | ARM1136EJ-S, ARM926EJ-S | CPUs | model: `a32` (`arm926ej` is there; `arm11` is ARMv6K, not ARM1136EJ-S) | |
+| `ngage` | ARM920T (ARMv4T with an MMU) | CPU | model: `a32` (the machine runs `arm7tdmi`, ARMv4T with no MMU, in its place) | |
+| `zeebo` | ARM1136EJ-S, ARM926EJ-S | CPUs | model: `a32` (`arm926ej` is there; the machine runs `arm11`, ARMv6K, in the ARM1136EJ-S's place) | |
 | `zeebo` | Adreno 130 | GPU (fixed function) | no: `adreno` describes the a6xx to a8xx | no public ISA (no shaders: OpenGL ES 1.x) |
 
 ### Phones
@@ -163,10 +164,105 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | Machine | Processor | Kind | In xspe | Source if missing |
 |---|---|---|---|---|
 | `android` | ARMv8 cores (e.g. Kryo 585) | CPU | yes: `a64` | |
-| `android` | Adreno 650 | shaders (ir3) | model: `adreno` (`a610`, `a830` modelled; 198/249 ir3 semantics described), `a650` is not | Mesa's freedreno isaspec, `src/freedreno/isa/ir3-cat*.xml` (MIT): gen |
+| `android` | Adreno 650 | shaders (ir3) | model: `adreno` (`a610`, `a830`, `a850` modelled; 198/249 ir3 semantics described), `a650` is not | Mesa's freedreno isaspec, `src/freedreno/isa/ir3-cat*.xml` (MIT): gen |
 | `android` | Hexagon 698 with HVX | DSP | yes: `hexagon` (V5-V85 and HVX described, 2446/2446) | QEMU's `target/hexagon/imported/*.def` and `*.idef` (GPL-2.0-or-later): gen |
 | `android` | Hexagon Tensor Accelerator | NPU | no (`hexagon` is the DSP beside it: this NPU has no public ISA) | no public ISA |
 | `ios` | Apple A-series | CPU, GPU | yes: `a64`, `a32`, `agx`, `mtl`, `air` | |
+
+## Boards, computers and arcade machines
+
+The machines of `src/sys` that the tables above do not have. For each, the CPU model that a default build
+runs (`XSPE_MACHINE_CPU` of its `machine.cmake`) and the areas of `src/isa` that the build takes as guests
+(`XSPE_GUESTS`: its CPUs, then its video chips). `arm` is A64, A32 and Thumb, and `x86` is IA-32 and x86-64.
+All of these are described. What a board has besides them (timers, serial ports, disks) is a device of
+`src/dev` or of the machine's own folder, and its README lists it.
+
+| Machine | What it is | CPU model | ISA areas |
+|---|---|---|---|
+| `a5200` | Atari 5200 | `mos6502` | `m6502` |
+| `a7800` | Atari 7800 | `mos6502` | `m6502` |
+| `alpha/clipper` | Alpha Clipper | `ev67` | `alpha`, `vga` |
+| `android/arm64` | Android arm64 | `a57`, `el0` | `arm` |
+| `apple2` | Apple II | `mos6502` | `m6502`, `apple2video` |
+| `arcadia` | Arcadia 2001 | `s2650` | `s2650`, `s2637` |
+| `arm/allwin` | Allwinner Boards | `a9sys` | `arm` |
+| `arm/aspeed` | ASPEED BMC | `a9sys` | `arm` |
+| `arm/cortexm` | ARM Cortex-M Boards | `a9sys` | `arm` |
+| `arm/imx` | NXP i.MX Boards | `a9sys` | `arm` |
+| `arm/pxaomap` | ARM Handheld & Legacy SoCs | `a9sys` | `arm` |
+| `arm/qcom` | Qualcomm Snapdragon (SM8975) | `oryon3` | `arm` |
+| `arm/raspi` | Raspberry Pi | `a57` | `arm` |
+| `arm/versatil` | ARM Versatile | `a9sys` | `arm` |
+| `arm/vexpress` | ARM Versatile Express | `a9sys` | `arm` |
+| `arm/xilinx` | Xilinx Zynq/Versal | `a57` | `arm` |
+| `atari800` | Atari 800 | `mos6502` | `m6502`, `antic` |
+| `avr/arduino` | Arduino (AVR) | `avrxmegau` | `avr` |
+| `bbcmicro` | BBC Micro | `mos6502` | `m6502`, `bbcvula` |
+| `cave` | CAVE 1st Gen | `m68000` | `m68k`, `cavevid` |
+| `cdc1604` | CDC 1604 | `cdc1604` | `cdc48` |
+| `cdc3300` | CDC 3300 | `cdc3300` | `cdc48` |
+| `cdc3600` | CDC 3600 | `cdc3600` | `cdc48` |
+| `cdi` | Philips CD-i | `scc68070` | `m68k` |
+| `coco` | TRS-80 Color Computer | `m6809` | `m6809`, `mc6847` |
+| `coleco` | ColecoVision | `z80` | `z80`, `tms9918a` |
+| `cpc` | Amstrad CPC | `z80` | `z80`, `cpcga` |
+| `cps1` | CPS-1 | `m68000` | `m68k`, `z80`, `cps1ppu` |
+| `cris/axis` | Axis CRIS DevBoard | `crisv32` | `cris` |
+| `cy180` | CDC Cyber 180 | `cy180` | `cy180` |
+| `cy205` | CDC Cyber 205 | `cy205` | `cy200` |
+| `cy865` | CDC Cyber 170-865 | `cyber865` | `cdc12`, `cdc60` |
+| `dkong` | TKG4 Arcade | `z80` | `z80`, `mcs48`, `dkvid` |
+| `galaxian` | Galaxian Hardware | `z80` | `z80`, `galvid` |
+| `gamecom` | Game.com | `sm8521` | `sm8500` |
+| `hppa/parisc` | HP PA-RISC | `hppa32` | `hppa`, `vga` |
+| `hyperscan` | Mattel HyperScan | `score7` | `score` |
+| `intv` | Intellivision | `cp1610` | `cp1610` |
+| `lm32/boards` | LatticeMico32 Boards | `lm32` | `lm32` |
+| `lynx` | Lynx | `g65sc02` | `m6502` |
+| `m68k/boards` | m68k ColdFire & NeXT | `m68040` | `m68k` |
+| `mac/quadra800` | Macintosh Quadra 800 | `m68040` | `m68k`, `dafbvid` |
+| `mblaze/boards` | MicroBlaze Boards | `mbeb` | `microblaze` |
+| `mc10` | TRS-80 MC-10 | `m6800` | `m6800`, `mc6847` |
+| `midway8080` | Midway 8080 | `z80` | `z80`, `mw8080` |
+| `mips/malta` | MIPS Boards | `vr4300` | `mips`, `vga` |
+| `msx1` | MSX1 | `z80` | `z80`, `tms9918a` |
+| `next` | NeXTcube / NeXTstation | `m68040` | `m68k` |
+| `nios2/boards` | Nios II Boards | `r1` | `nios2` |
+| `odyssey2` | Odyssey 2 | `mcs48` | `mcs48`, `i8244` |
+| `pacman` | Namco Z80 Arcade | `z80` | `z80`, `pacvid` |
+| `pc/i440fx` | PC (i440FX / ISA) | `qemu64` | `x86`, `vga` |
+| `pdp11` | DEC PDP-11 | `pdp1170f` | `pdp11` |
+| `pippin` | Apple Bandai Pippin | `gekko` | `ppc` |
+| `ppc/embedded` | PowerPC Embedded/PReP | `broadway` | `ppc` |
+| `ppc/pseries` | PowerPC pSeries/PowerNV | `cellhv` | `ppc` |
+| `rx/gdbsim` | Renesas RX GDBSim | `rxv1` | `rx` |
+| `s390` | IBM System/370 | `s370` | `s390` |
+| `segas16` | System 16B | `m68000` | `m68k`, `z80`, `s16bvid` |
+| `sg1000` | SG-1000 | `z80` | `z80`, `tms9918a` |
+| `sh/r2d` | SuperH R2D / SHIX | `sh4` | `sh` |
+| `sms` | Master System | `z80` | `z80`, `segavdp` |
+| `sparc/sun4m` | SPARC sun4m / LEON3 | `sparcv8` | `sparc` |
+| `sparc/sun4u` | SPARC64 sun4u / sun4v | `sparcv9` | `sparc`, `vga` |
+| `taitof2` | Taito F2 | `m68000` | `m68k`, `z80`, `tf2vid` |
+| `ti99` | TI-99/4A | `tms9900` | `tms9900`, `tms9918a` |
+| `toaplan1` | Toaplan 1 | `m68000` | `m68k`, `z80`, `tp1vid` |
+| `tricore/triboard` | TriCore TriBoard | `tc162` | `tricore` |
+| `vax` | DEC VAX | `nvax` | `vax` |
+| `vectrex` | Vectrex | `m6809` | `m6809`, `vecbeam` |
+| `virt/arm` | ARM Virt | `a57` | `arm` |
+| `virt/loong` | LoongArch Virt | `la464` | `loongarch` |
+| `virt/m68k` | m68k Virt | `m68040` | `m68k` |
+| `virt/microvm` | x86 MicroVM | `qemu64` | `x86` |
+| `virt/or1k` | OpenRISC Virt | `or32` | `or1k` |
+| `virt/riscv` | RISC-V Virt | `rv32g`, `rv64g` | `rv64` |
+| `virt/s390x` | s390x CCW Virt | `zarch` | `s390` |
+| `virt/xtensa` | Xtensa Virt | `de233` | `xtensa` |
+| `wasm` | WebAssembly |  | `wasm` |
+| `williams` | Williams 6809 | `m6809` | `m6809`, `wmsvid` |
+| `wswan` | WonderSwan | `i486` | `x86` |
+| `xegs` | Atari XEGS | `mos6502` | `m6502` |
+| `xpsh266` | Dimension XPS H266 | `pentium2` | `x86`, `vga` |
+| `zxspec` | ZX Spectrum 48K | `z80` | `z80`, `zxula` |
 
 ## What Amberlith already runs on
 
@@ -177,7 +273,7 @@ SceGxm), the 3DS (the ARM11 and its VFP), the DS (the ARM9 and the ARM7), the GB
 GameCube (the Gekko) and Android. Where it runs, its cases are the check of a processor's description, beside per-instruction
 data such as SingleStepTests; a new description starts from them. No processor this census lists as
 missing has Amberlith cases yet: the Wii, Wii U, Xbox, Xbox 360, Saturn and Dreamcast have no
-Amberlith build, and on the 3DS it runs on the ARM11, not the DSP.
+Amberlith build.
 
 ## Machines to come
 

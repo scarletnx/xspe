@@ -5,7 +5,7 @@
 # registers and minimal synchronous IOS HLE over IPC). The CPU is recompiled (src/sys/gc/loop.lisp; the
 # interp switch or --interp interprets it); every access goes through the memory map behind Broadway's BATs
 # (the ppc-bus switch, src/isa/ppc/bus.lisp); the presenter shows the VI's picture.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo Wii")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)

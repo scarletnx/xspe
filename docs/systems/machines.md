@@ -7,12 +7,10 @@
 * [Directory layout and OS layers](#directory-layout-and-os-layers)
 * [Skeletons](#skeletons)
 * [The names](#the-names)
-* [Shared work across the skeletons](#shared-work-across-the-skeletons)
+* [Work that several machines share](#work-that-several-machines-share)
 
-Every machine of `src/sys`, and how far it is. A **skeleton** is future planning work: a
-README that says what the machine is, what xspe has for it and where work can start, and a
-`machine.cmake` that stops a build of it and names what is missing (`tests/sys/skeleton.cmake`
-checks that it does). Replace both when the machine's first area is written.
+Every machine of `src/sys`, and how far it is. All of them have code: a build of each one makes a
+kit. How much of the hardware or of the system it has is in the machine's README.
 
 ## Machines with code
 
@@ -22,7 +20,7 @@ checks that it does). Replace both when the machine's first area is written.
 | PlayStation 2 | `ps2` | `src/sys/ps2`, `src/os/ps2` |
 | PlayStation 3 | `ps3` | `src/sys/ps3` |
 | PlayStation 4 | `ps4` | `src/sys/ps4`, `src/os/orbis` |
-| PlayStation 5 (CPU-drawn programs; no GPU) | `ps5` | `src/sys/ps5`, `src/os/orbis` |
+| PlayStation 5 (programs that draw with the CPU; the GPU's command buffers and RDNA shaders to colour target 0; depth and block-compressed textures not yet) | `ps5` | `src/sys/ps5`, `src/os/orbis` |
 | Microsoft Xbox Series X\|S (PE32+ titles load and run on the CPU; XMem and XGameRuntime's start; no GPU) | `xsx` | `src/sys/xsx`, `src/os/xbox` |
 | Microsoft Xbox One (Gen8 profile on `src/os/xbox` and `src/sys/x64`: PE32+ titles, XMem and XGameRuntime HLE; no GPU) | `xone` | `src/sys/xone`, `src/os/xbox` |
 | Windows x64 (WIP: PE32+ programs load with the virtual DLLs and DLL overrides; transpiles, not yet run or tested) | `win32` | `src/sys/win32`, `src/os/win32` |
@@ -89,8 +87,8 @@ checks that it does). Replace both when the machine's first area is written.
 | TRS-80 MC-10 (MC6803 with 128-byte internal RAM & 16-bit timer/OCF IRQ, MC6847 VDG 256x192 9-colour renderer, 1-bit sound DAC, 20 KiB RAM, `MC10`/ROM loader) | `mc10` | `src/sys/mc10` |
 | Texas Instruments TI-99/4A (TMS9900 16-bit workspace CPU, TMS9918A VDP 256x192, SN76489 PSG, TMS5220 LPC-10 speech synthesizer, 256 B scratchpad + 32 KiB expansion RAM, TMS9901 CRU I/O, flat / `TI99` loader) | `ti99` | `src/sys/ti99` |
 | Emerson Arcadia 2001 (Signetics 2650, Signetics 2637 UVI 128x208 8-colour tile/UDG/sprite renderer & 3-channel tone/noise audio, VRLE VBlank Sense & IRQ, 4/8 KiB cartridge ROM loader) | `arcadia` | `src/sys/arcadia` |
-| Toaplan 1 arcade board (68000 + Z80, Yamaha YM3812 OPL2 9-ch 2-op FM on the Z80's ports, sound map from MAME, [refs](refs.md), 320x240 4-layer scrolling tilemaps + 128 16x16 sprites + 1024-colour RGB555 palette, flat / `TP1!` loader) | `toaplan1` | `src/sys/toaplan1` |
-| CAVE 1st-Generation arcade board (14 MHz 68000, OKI MSM6295 4-ch ADPCM, one board's map from MAME, [refs](refs.md), 320x240, one scrolling tilemap + 256 16x16 sprites + 16384-colour RGB555 palette, flat / `CAVE` loader) | `cave` | `src/sys/cave` |
+| Toaplan 1 arcade board (68000 + Z80, Yamaha YM3812 OPL2 9-ch 2-op FM on the Z80's ports, sound map from MAME, [refs](../refs.md), 320x240 4-layer scrolling tilemaps + 128 16x16 sprites + 1024-colour RGB555 palette, flat / `TP1!` loader) | `toaplan1` | `src/sys/toaplan1` |
+| CAVE 1st-Generation arcade board (14 MHz 68000, OKI MSM6295 4-ch ADPCM, one board's map from MAME, [refs](../refs.md), 320x240, one scrolling tilemap + 256 16x16 sprites + 16384-colour RGB555 palette, flat / `CAVE` loader) | `cave` | `src/sys/cave` |
 | NEC TurboGrafx-16 / PC Engine (HuC6280 with 21-bit MPR MMU, HuC6270 VDC tiles/sprites/DMA, HuC6260 VCE palette, `.pce` HuCard loader) | `pce` | `src/sys/pce` |
 | NEC PC-FX (V810 with separate memory/I/O bus, 2 MiB RAM, dual HuC6270 VDCs, HuC6261 YUV compositor, HuC6272 KING KRAM, priority ICU/Timer, BIOS/ELF32/flat loader) | `pcfx` | `src/sys/pcfx` |
 | Nintendo Virtual Boy (V810 VUE at 20 MHz, 64 KiB WRAM, 64 KiB SRAM, VIP stereo 384x224 dual-eye Worlds/BGs/Affine/OBJ, VSU 6-ch wavetable+noise audio, Timer, dual-D-pad controller, `.vb` ROM loader) | `vb` | `src/sys/vb` |
@@ -133,6 +131,7 @@ checks that it does). Replace both when the machine's first area is written.
 | ASPEED & Nuvoton BMC Boards (`palmetto`, `romulus`, `wspoon`, `ast2500`, `ast2600`, `rainier`, `fuji`, `bletchl`, `ast1030`, `fby35`, `npcm750`: VIC/GIC/NVIC, 16550A UART, SCU/GCR, Timer, I2C, SPI/FMC flash) | `arm/aspeed` | `src/sys/arm/aspeed` |
 | AMD/Xilinx Zynq / ZynqMP / Versal (`zynqa9`, `zcu102`, `versal`: GIC, Cadence/PL011 UART, TTC timer, SLCR/CRL, OCM, SDHCI) | `arm/xilinx` | `src/sys/arm/xilinx` |
 | ARM Handheld & Legacy SoCs (`mainst`, `spitz`, `akita`, `borzoi`, `terrier`, `tosa`, `connex`, `verdex`, `musicpal`, `n800`, `n810`, `sx1`, `cheetah`, `collie`, `z2`: PXA255/270, OMAP1/2, SA-1110, Marvell MV88W8618) | `arm/pxaomap` | `src/sys/arm/pxaomap` |
+| Qualcomm Snapdragon (`sm8975`: Oryon CPU, Adreno 850, GICv3) | `arm/qcom` | `src/sys/arm/qcom` |
 | IBM PowerPC pSeries / PowerNV (`pseries` sPAPR hypercalls/VIO VTY/RTAS/XICS/XIVE/PHB, `powernv8`, `powernv9`, `powernv10` OPAL/XSCOM/PSI/LPC UART/PNOR) | `ppc/pseries` | `src/sys/ppc/pseries` |
 | Apple PowerPC Mac (`mac99` Core99 UniNorth/KeyLargo/OpenPIC/PMU/ADB/ESCC/ATA/VGA, `g3beige` Grackle/Heathrow/CUDA/ADB/ESCC/ATA/VGA) | `ppc/mac` | `src/sys/ppc/mac` |
 | PowerPC Embedded / PReP (`ppce500`, `mpc8544`, `prep40p`, `bamboo`, `ref405ep`, `sam460ex`, `ml507`, `amigaone`, `pegasos2`: MPIC/i8259/UIC/XPS INTC, NS16550A, RTC, PCI, ATA, CFI flash) | `ppc/embedded` | `src/sys/ppc/embedded` |
@@ -152,6 +151,8 @@ checks that it does). Replace both when the machine's first area is written.
 | Axis CRIS DevBoard (`dev88` Axis DevBoard 88 / ETRAX FS; CRISv32, PIC, Timer0/1, SER0 UART, NAND/GPIO, Ethernet MAC, Flash/SRAM/DDR) | `cris/axis` | `src/sys/cris/axis` |
 | LatticeMico32 Boards (`evr` lm32-evr, `uclinux` lm32-uclinux, `milkymst` Milkymist One SoC; LM32/Milkymist UART, Timers, SysCtl, CFI Flash, SDRAM) | `lm32/boards` | `src/sys/lm32/boards` |
 | C bitcode (`src/isa/cbc` runner for `tools/xcc` programs) | `cbc` | `src/sys/cbc` |
+| DEC PDP-11 (19 models, the 11/03 to the 11/94; the 11/70 by default: `XSPE_PDP11SYS_MODELS`) | `pdp11` | `src/sys/pdp11` |
+| DEC VAX (13 models of the VAX, MicroVAX and VAXstation; the MicroVAX 3900 by default: `XSPE_VAXSYS_MODELS`) | `vax` | `src/sys/vax` |
 
 ## Directory layout and OS layers
 
@@ -169,12 +170,15 @@ families can be grouped incrementally without moving unrelated boards:
   flat C/Lisp/binary-safe `XSPE_MACHINE_ID` (`<board>` when unique across `src/sys`, or `<family>_<board>` when a board
   name is shared).
 - **ISA-parametric OS/HLE layers:** OS personalities live in `src/os/<os>/` (see
-  [src/os/README.md](../src/os/README.md)), exposed via `XSPE_OS_DIR`, `xspe_os_dir(<out> <os>)`, and
+  [src/os/README.md](../../src/os/README.md)), exposed via `XSPE_OS_DIR`, `xspe_os_dir(<out> <os>)`, and
   `XSPE_MACHINE_OS` so physical hardware boards in `src/sys/` compose with OS layers declaratively.
 
 ## Skeletons
 
-None — every machine under `src/sys` is active.
+A machine that is only planned is a **skeleton**: a README that says what the machine is, what xspe has for it
+and where work can start, and a `machine.cmake` that stops a build of it and names what is missing
+(`tests/sys/skeleton.cmake` checks that it does). Replace both when the machine's first area is written.
+No machine of the tree is a skeleton now.
 
 ## The names
 
@@ -195,13 +199,13 @@ name in the details. The build does not read these variables.
 of its bar. A new kind goes in that file, not in a front end. A machine of a kind that the file does not declare
 is in the last group, and `xmb` says so.
 
-## Shared work across the skeletons
+## Work that several machines share
 
-Work that more than one skeleton waits on, so it is worth doing once:
+What more than one machine waits on, so it is worth doing once, and what is there of it:
 
 - **ARM models of `src/isa/arm/a32`:** ARMv3 (`arm7di`: `threedo`, `dreamcast` AICA), ARMv4T (`arm7tdmi`: `gba`, `nds`
   ARM7), ARMv5TE (`arm946e`: `nds`/`ctr` ARM9), ARMv5TEJ (`arm926ej`: `wii` Starlet, `wiiu` Starbuck, `zeebo`)
-  and ARMv6K (`arm11`: `ctr`) are there; ARM920T (`ngage`) and ARM1136EJ-S (`zeebo`) remain to come.
+  and ARMv6K (`arm11`: `ctr`) are there; ARM920T (`ngage`, which runs `arm7tdmi`) and ARM1136EJ-S (`zeebo`, which runs `arm11`) remain to come.
 - **The 32-bit PowerPC 750 of `src/isa/ppc`** (paired singles and OEA) has `gekko` (`src/sys/gc`), `broadway`
   (`wii`, 8 IBAT/8 DBAT) and `espresso` (`wiiu`, tri-core, HID5/PIR); `src/sys/gc`'s devices are the `wii` base.
 - **The x86's system level** (real mode, segments, paging, interrupts): FM Towns Marty, Q35, the Xbox's LLE

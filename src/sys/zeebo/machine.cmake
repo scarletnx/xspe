@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Zeebo (README.md): ARM1136EJ-S (ARMv6K + VFPv2 via src/isa/a32 arm11 + XSPE_A32_BUS),
 # 32 MiB SDRAM, 2 MiB MDP framebuffer VRAM, MSM7201A/Adreno 130 MMIO, and BREW vtable + SWI HLE.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Zeebo")
 set(XSPE_MACHINE_MAKER "Zeebo")
 set(XSPE_MACHINE_KIND home)

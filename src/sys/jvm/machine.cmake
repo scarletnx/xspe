@@ -5,7 +5,7 @@
 # No GPU and no display. The class library is HLE (hle/, an HLE area): in
 # lle the class loads and runs, and its first reference to the library
 # stops the run with the class's name.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Java")
 set(XSPE_MACHINE_KIND program)
 set(XSPE_GUESTS jvm)

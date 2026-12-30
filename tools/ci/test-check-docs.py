@@ -118,16 +118,17 @@ FILES = {
     'tools/ctil/resolute/unix/unix.c': RESOLUTE,
     'docs/run.md': RUN,
     'docs/other.md': '# Other\n\n## A section\n\ntext\n',
-    'docs/tools.md': '# Tools\n\n| Tool | What it does |\n|---|---|\n| `tools/ctil` | the transpiler |\n',
-    'README.md': '# x\n\n[run](docs/run.md) [other](docs/other.md) [tools](docs/tools.md)\n',
+    'docs/project/tools.md': '# Tools\n\n| Tool | What it does |\n|---|---|\n| `tools/ctil` | the transpiler |\n',
+    'docs/README.md': '# Docs\n\n[run](run.md) [other](other.md) [tools](project/tools.md)\n',
+    'README.md': '# x\n\n[documents](docs/README.md)\n',
 }
 LONG = '# Long\n\n## One\n\n## Two\n\n### Two a\n\n' + 'line\n\n' * 60
-# docs/processors.md, linked from the front page, with an ISA area under src/isa
+# docs/systems/processors.md, linked from docs/README.md, with an ISA area under src/isa
 PROCESSORS = {
-    'docs/processors.md': '# Processors\n\n| Machine | Processor | Kind | In xspe | Source if missing |\n'
-                          '|---|---|---|---|---|\n| `aa` | ZZ80 | CPU | **no** | a manual |\n',
+    'docs/systems/processors.md': '# Processors\n\n| Machine | Processor | Kind | In xspe | Source if missing |\n'
+                                  '|---|---|---|---|---|\n| `aa` | ZZ80 | CPU | **no** | a manual |\n',
     'src/isa/zz80/package.lisp': '(defpackage :isa.zz80)\n',
-    'README.md': ('[tools](docs/tools.md)', '[tools](docs/tools.md) [processors](docs/processors.md)'),
+    'docs/README.md': ('[tools](project/tools.md)', '[tools](project/tools.md) [processors](systems/processors.md)'),
 }
 # a machine that runs another's main.lisp (as the Game Boy Color runs the Game Boy's): its page has its modes
 RUNNER = {
@@ -197,7 +198,7 @@ CASES = [
             'docs/other.md': '# Other\n\n## A section\n\n`src/sys/bb/main.lisp`, `src/sys/bb/`, `src/parse.c`, `src/sys/.../main.lisp`, '
                              '`src/sys/old.lisp`\n\n```\n`src/sys/gone.lisp`\n```\n',
             'tools/ci/doc-paths-left.txt': '# why\ndocs/other.md src/sys/old.lisp\n',
-            'docs/tools.md': ('| `tools/ctil` | the transpiler |\n', '| `tools/ctil` | the transpiler |\n| `tools/ci` | checks |\n'),
+            'docs/project/tools.md': ('| `tools/ctil` | the transpiler |\n', '| `tools/ctil` | the transpiler |\n| `tools/ci` | checks |\n'),
         },
         '',
     ),
@@ -205,7 +206,7 @@ CASES = [
         'a line of the paths\' list that nothing needs',
         {
             'tools/ci/doc-paths-left.txt': 'docs/other.md src/sys/old.lisp\n',
-            'docs/tools.md': ('| `tools/ctil` | the transpiler |\n', '| `tools/ctil` | the transpiler |\n| `tools/ci` | checks |\n'),
+            'docs/project/tools.md': ('| `tools/ctil` | the transpiler |\n', '| `tools/ctil` | the transpiler |\n| `tools/ci` | checks |\n'),
         },
         'tools/ci/doc-paths-left.txt:1: docs/other.md names no missing src/sys/old.lisp: drop the line',
     ),
@@ -296,14 +297,14 @@ CASES = [
     (
         'a processor that says no, and src/isa has it',
         PROCESSORS,
-        'docs/processors.md:5: ZZ80 says no, and src/isa/zz80 is there: yes or model, or a no that names `zz80` with the reason',
+        'docs/systems/processors.md:5: ZZ80 says no, and src/isa/zz80 is there: yes or model, or a no that names `zz80` with the reason',
     ),
     (
         'a processor that says no and names the ISA area with the reason',
-        {**PROCESSORS, 'docs/processors.md': PROCESSORS['docs/processors.md'].replace('**no**', 'no: `zz80` is its cousin')},
+        {**PROCESSORS, 'docs/systems/processors.md': PROCESSORS['docs/systems/processors.md'].replace('**no**', 'no: `zz80` is its cousin')},
         '',
     ),
-    ('a processor that says yes', {**PROCESSORS, 'docs/processors.md': PROCESSORS['docs/processors.md'].replace('**no**', '**yes**: `zz80`')}, ''),
+    ('a processor that says yes', {**PROCESSORS, 'docs/systems/processors.md': PROCESSORS['docs/systems/processors.md'].replace('**no**', '**yes**: `zz80`')}, ''),
     (
         'a setting read and not declared',
         {'tools/ctil/resolute/unix/unix.c': RESOLUTE + 'const char *d = getenv(CTIL_ENV("NEW_ONE"));\n'},
@@ -412,7 +413,7 @@ CASES = [
     ),
     (
         'a link to a file that is gone',
-        {'docs/other.md': None, 'README.md': '# x\n\n[run](docs/run.md) [tools](docs/tools.md)\n'},
+        {'docs/other.md': None, 'docs/README.md': '# Docs\n\n[run](run.md) [tools](project/tools.md)\n'},
         'docs/run.md:30: other.md#a-section: other.md is not there',
     ),
     (
@@ -426,24 +427,48 @@ CASES = [
         'docs/other.md: over 100 lines with 3 or more sections and no ## Index: run tools/ci/check-docs.py --index',
     ),
     (
-        'a document the front page does not link',
+        'a document docs/README.md does not link',
         {'docs/new.md': '# New\n'},
-        'README.md: does not link docs/new.md',
+        'docs/README.md: does not link docs/new.md',
+    ),
+    (
+        'a document of a folder that docs/README.md does not link',
+        {'docs/subject/new.md': '# New\n'},
+        'docs/README.md: does not link docs/subject/new.md',
+    ),
+    ('a list of docs/todo, which docs/todo.md links', {'docs/todo/new.md': '# New\n'}, ''),
+    (
+        'a long document of a folder without an index',
+        {
+            'docs/subject/new.md': LONG,
+            'docs/README.md': ('[tools](project/tools.md)', '[tools](project/tools.md) [new](subject/new.md)'),
+        },
+        'docs/subject/new.md: over 100 lines with 3 or more sections and no ## Index: run tools/ci/check-docs.py --index',
+    ),
+    (
+        'a front page that does not link docs/README.md',
+        {'README.md': '# x\n'},
+        'README.md: does not link docs/README.md',
+    ),
+    (
+        'no docs/README.md',
+        {'docs/README.md': None, 'README.md': '# x\n'},
+        'docs/README.md: is missing: it links every document of docs/',
     ),
     (
         'a new tool with no row',
         {'tools/newgen/newgen.c': '/* newgen */\n'},
-        'docs/tools.md: has no row for tools/newgen (a table row whose first cell is `tools/newgen`)',
+        'docs/project/tools.md: has no row for tools/newgen (a table row whose first cell is `tools/newgen`)',
     ),
     (
         'a row for a tool that is gone',
-        {'docs/tools.md': ('| `tools/ctil` | the transpiler |', '| `tools/ctil` | the transpiler |\n| `tools/oldgen` | gone |')},
-        'docs/tools.md:6: has a row for tools/oldgen, and there is no folder tools/oldgen',
+        {'docs/project/tools.md': ('| `tools/ctil` | the transpiler |', '| `tools/ctil` | the transpiler |\n| `tools/oldgen` | gone |')},
+        'docs/project/tools.md:6: has a row for tools/oldgen, and there is no folder tools/oldgen',
     ),
     (
         'the tools page gone',
-        {'docs/tools.md': None, 'README.md': ('[tools](docs/tools.md)', 'tools')},
-        'docs/tools.md: is missing: each folder of tools/ has its row there (ctil)',
+        {'docs/project/tools.md': None, 'docs/README.md': ('[tools](project/tools.md)', 'tools')},
+        'docs/project/tools.md: is missing: each folder of tools/ has its row there (ctil)',
     ),
 ]
 

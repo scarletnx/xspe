@@ -259,7 +259,7 @@ int mach_list(const char *src, MachInfo **out)
 			const char *colon = strstr(err, "): ");
 			snprintf(mi->refused, sizeof mi->refused, "%s", colon ? colon + 3 : err);
 		}
-		/* the names for the front ends (docs/machines.md, "The names"); they are set before a skeleton stops */
+		/* the names for the front ends (docs/systems/machines.md, "The names"); they are set before a skeleton stops */
 		const char *v;
 		if ((v = cmk_get(m, "XSPE_MACHINE_NAME")) != NULL)
 			snprintf(mi->sname, sizeof mi->sname, "%s", v);

@@ -4,7 +4,7 @@
 # and CPU shared with the PS5 (src/os/orbis), the PS4's own parts
 # (src/sys/ps4). The binary interprets the CPU (no x86 -> x86 pair yet) and
 # never jumps into guest code (src/sys/ps4/README.md).
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PlayStation 4")
 set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND home)

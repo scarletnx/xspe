@@ -3,7 +3,7 @@
 # (src/isa/a32, model arm7di with XSPE_A32_BUS), 2 MiB DRAM, 1 MiB VRAM, 32 KiB NVRAM,
 # optional 1 MiB BIOS ROM ($03000000), MADAM (SPORT fill/copy, DMA/CEL stubs), CLIO
 # (timers, INT0/INT1 IRQ/FIQ, VCNT), VDL RGB555 display scan-out, and AIF/Opera/raw loader.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "3DO Interactive Multiplayer")
 set(XSPE_MACHINE_MAKER "Panasonic")
 set(XSPE_MACHINE_KIND home)

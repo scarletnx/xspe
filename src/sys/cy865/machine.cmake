@@ -4,7 +4,7 @@
 # 21-bit RA/FL, RX/WX, microsecond clock 016, nowrap) on the shared mainframe of
 # src/sys/cyber (XSPE_MACHINE_BASE) with the 865's model (model.lisp), SCR model
 # bits on channels 16/36, and the 800-series maintenance channel on channel 17.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "CDC Cyber 170-865")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)

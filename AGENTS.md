@@ -5,7 +5,7 @@ specification. At build time, ctil (`tools/ctil/`, C99 bootstrap in `tools/btil/
 builds a recompiler with `src/isel`. The binary (`build/kit.ps3.cell.hle`, `<prefix>.<console>.<model>.<mode>`) holds
 no Lisp runtime.
 
-The default machine is the PS3. `docs/machines.md` lists all machines. The Switch (`nx`) and Switch 2 (`ounce`) share
+The default machine is the PS3. `docs/systems/machines.md` lists all machines. The Switch (`nx`) and Switch 2 (`ounce`) share
 `src/os/horizon/`, and the PS4 and PS5 share `src/os/orbis/`. Read `README.md` for the document index and
 `docs/design.md` for decisions and layout. Path-scoped rules for host back ends, build models, Horizon ports and
 benchmarks live in `.claude/rules/`.
@@ -47,7 +47,7 @@ benchmarks live in `.claude/rules/`.
 - **Declare the meaning, never hand-write translations.** Special cases for one pair or game are wrong (PRs #44, #46,
   #54). Put shared identities in `src/core/` or the generic matcher. Keep each host isel file small, build host tiles
   from `DEFINSN` through `guest-writes` with a SAT proof, and put shared passes in new files, not in `tile.lisp`.
-- **Read each touched area's README before you edit.** Read `AGENTS.md`, `docs/direction.md` and each touched area's
+- **Read each touched area's README before you edit.** Read `AGENTS.md`, `docs/project/direction.md` and each touched area's
   `README.md` before you change code. Obey that area's boundary, name and exclusion rules. Do not copy a pattern from
   another area when a local README forbids it.
   - Read each `README.md` from the touched directory up to the root. A rule can be in a directory above.
@@ -77,7 +77,7 @@ benchmarks live in `.claude/rules/`.
   any fallback value (`docs/design.md`, "Decisions").
 - **Golden files are not proofs.** Check new output against the manual, `llvm-mc`, `qemu-aarch64` or hardware, and
   review every line of `git diff tests/`.
-- **Prove each formula that you write by hand with ucas** (`scarletnx/ucas`, [docs/tools.md](docs/tools.md)). This is
+- **Prove each formula that you write by hand with ucas** (`scarletnx/ucas`, [docs/project/tools.md](docs/project/tools.md)). This is
   for integer and bit formulas: a mask, a shift count, a carry, a saturation, an address or pitch sum, a rewrite. Ask
   if the formula and its definition are equal on the full domain (`equiv f g`, with `ftz` or `noftz` for floats). Do
   this before you open the PR. Put the statement and the answer in the PR body, one line for each formula.
@@ -120,7 +120,7 @@ benchmarks live in `.claude/rules/`.
     user data or hang a machine.
   - After a rebase without a conflict, run no test again. After a conflict, run the tests of the files in conflict.
   - `docs/tests.md`, "Who can test on what", tells whom to ask for hardware. Do not build the same kit two times.
-- **Read [docs/landing.md](docs/landing.md) for how a change lands.** The reader writes `lands at <commit>` and adds `train-next`. The train
+- **Read [docs/project/landing.md](docs/project/landing.md) for how a change lands.** The reader writes `lands at <commit>` and adds `train-next`. The train
   takes it at once.
   - Plan searches read `src/isel/`, most of `src/core/`, the descriptions in `src/isa/` and ctil.
   - A change to one of these gets the label `plan-group` and goes into the next release candidate.

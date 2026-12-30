@@ -51,7 +51,7 @@ This takes about six minutes. There is no hour to wait for. With few changes a d
 
 ## Plan groups: the release candidates
 
-A kit's translations are not written, they are searched for and proved ([isel.md](isel.md)). A search is kept under the names of all that it read. So
+A kit's translations are not written, they are searched for and proved ([isel.md](../isel.md)). A search is kept under the names of all that it read. So
 a change in one such file, a comment is sufficient, makes the searches of its machines run again, for everybody who builds. Ten such changes on ten
 days cost ten searches. In a group they cost one.
 

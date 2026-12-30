@@ -31,7 +31,7 @@ yet run on a device); BC1-7 and E5B9G9R9 decoders match. Open:
    drops it in `src/isel/grvi915.lisp` (any NaN payload), keeping `0x7FC00000` / `0x7E00` in exact builds.
    Verified on the EU guest (`-2` instructions per float op across `i915_grvf` / `isel_grvi915_unsafe`);
    not yet measured on the device.
-5. **The plan for transcoding** (ASTC ↔ BC as a solver problem) is in docs/transcode.md, not started.
+5. **The plan for transcoding** (ASTC ↔ BC as a solver problem) is in docs/graphics/transcode.md, not started.
 
 ## Windows and present
 

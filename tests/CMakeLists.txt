@@ -1985,7 +1985,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/hostisa/d3d8/tests.cmake)
 if(NOT "dx12" IN_LIST XSPE_ISAS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/isa/dx12/tests.cmake)
     include(${CMAKE_CURRENT_SOURCE_DIR}/isa/dx12/tests.cmake)
 endif()
-# the skeleton machines stop a build and name their README (docs/machines.md)
+# the skeleton machines stop a build and name their README (docs/systems/machines.md)
 include(${CMAKE_CURRENT_SOURCE_DIR}/sys/skeleton.cmake)
 
 # an input a test needs (a disc, a ROM, a suite's checkout): empty leaves the test out and says so,
@@ -3417,8 +3417,8 @@ if(Python3_Interpreter_FOUND)
     # "No getenv"): the tree against the reads still to remove (tools/ci/getenv-left.txt), and the check on small trees
     add_test(NAME getenv_ban COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-getenv.py ${PROJECT_SOURCE_DIR})
     add_test(NAME ci_check_getenv COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-getenv.py)
-    # what is still written by hand only gets less (tools/ci/check-by-hand.py, docs/landing.md "Written by hand"): the
-    # BY HAND lines and the places without one against a number for each issue, and the check on small trees
+    # what is still written by hand only gets less (tools/ci/check-by-hand.py, docs/project/landing.md "Written by hand"):
+    # the BY HAND lines and the places without one against a number for each issue, and the check on small trees
     add_test(NAME by_hand_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-by-hand.py ${PROJECT_SOURCE_DIR})
     add_test(NAME ci_check_by_hand COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-by-hand.py)
     # shrinks-only ratchet for (lock-allow ...) entries in src/ (tools/ci/check-lock-allows.py, #5210)

@@ -4,7 +4,7 @@
 # addresses, ARM-compatible semihosting through trap0(#0) as QEMU's hexagon machines answer it.
 # The L2VIC and the QTimer at the cDSP's addresses (dev.lisp, *unverified* for the aDSP). The
 # interpreter runs it.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Snapdragon aDSP")
 set(XSPE_MACHINE_MAKER "Qualcomm")
 set(XSPE_MACHINE_KIND chip)

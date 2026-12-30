@@ -11,7 +11,7 @@
 # is Turing's (src/isa/nvmme, model mme2), and its shaders are SM86
 # (src/isa/nvsass, model sm86). -DXSPE_DEV_GPU_NVGPU_MODEL=gm20b switches to
 # GM20B on MME + SM53.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo Switch 2")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)

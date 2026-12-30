@@ -237,7 +237,7 @@ the left.
 The groups of machines come from the tree, not from the GUI: each
 `machine.cmake` gives its kind (`XSPE_MACHINE_KIND`), and
 `cmake/kinds.cmake` gives the order of the kinds, the words of each kind's
-group and its icon (docs/machines.md, "The names"). The groups now are Home
+group and its icon (docs/systems/machines.md, "The names"). The groups now are Home
 consoles, Handhelds, Arcade, Computers, Phones and Miscellaneous (programs
 and chips). A group with no machine is not shown. A machine of a kind that
 the file does not declare is in the last group, and its item says so. A

@@ -1,7 +1,7 @@
 ;;;; xd3gfx.lisp - D3D12_XS's first frame path: render target clears and the flip, on the abstract graphics state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The design is docs/xbox-gfx.md. ID3D12GraphicsCommandList::ClearRenderTargetView (list slot 48) makes the clear of
+;;;; The design is docs/graphics/xbox-gfx.md. ID3D12GraphicsCommandList::ClearRenderTargetView (list slot 48) makes the clear of
 ;;;; the abstract state *xd3g-gfx* (core:gfx): the pass, colour attachment 0 and the clear event, as the defdx12 body of
 ;;;; ClearRenderTargetView (src/isa/dx12/sem.lisp) states them. The machine's hooks (src/sys/xsx/main.lisp) record the
 ;;;; clear in the presenter and show a target. With no presenter the hooks do nothing.
@@ -16,7 +16,7 @@
 ;;;;   95: a method on an object that is no command list
 ;;;;   96: a clear of a resource whose format is not 28 (one index a message: each index is named once)
 ;;;; The Vulkan-free rule: nothing here names a host API; the presenter's surface is the machine's hooks.
-;;;; Layout facts (the list's vtable slots, the flip's plane) are *unverified*: see docs/xbox-gfx.md.
+;;;; Layout facts (the list's vtable slots, the flip's plane) are *unverified*: see docs/graphics/xbox-gfx.md.
 
 (in-package :os.xbox)
 
@@ -141,7 +141,7 @@
                (declare (type u32 res))
                (if (/= (aref (isa.dx12::dx12-state-resource-format *xd3-dx12*) res) +xd3g-dxgi-rgba8+)
                    (xd3-refuse +xd3g-i-format+
-                               "d3d12_xs: ClearRenderTargetView of a format other than DXGI_FORMAT_R8G8B8A8_UNORM refused (ignored): the other formats need their surface mapping (docs/xbox-gfx.md)"
+                               "d3d12_xs: ClearRenderTargetView of a format other than DXGI_FORMAT_R8G8B8A8_UNORM refused (ignored): the other formats need their surface mapping (docs/graphics/xbox-gfx.md)"
                                0)
                    (xd3g-clear-target res rgba prects num)))))
     nil))

@@ -6,7 +6,7 @@
 # console typewriter (6-bit BCD and 7-bit ASCII), paper tape reader/punch, card reader, and
 # multi-bank octal core image loader.
 # No GPU, no display: runs in the interpreter; lle is the only mode.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "CDC 3600")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)

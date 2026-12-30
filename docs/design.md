@@ -13,9 +13,9 @@
 * [Data-Oriented idioms](#data-oriented-idioms)
 * [Layout](#layout)
 
-xspe is a kit for emulators ([why.md](why.md) says what it is for,
-[direction.md](direction.md) where it is going, and
-[machines.md](machines.md) lists its machines). An emulator is not written
+xspe is a kit for emulators ([why.md](project/why.md) says what it is for,
+[direction.md](project/direction.md) where it is going, and
+[machines.md](systems/machines.md) lists its machines). An emulator is not written
 in C. It is written as a **machine behaviour
 description** in Common Lisp: for the PS3, the Cell PPU and SPUs, the MFC,
 the RSX, LV2, the HLE firmware libraries and their hooks, the instruction
@@ -69,7 +69,7 @@ executables when they load. See [meta.md](meta.md).
 
 ## Guests, hosts and machines
 
-The PS3 is one guest system among many ([machines.md](machines.md)). The
+The PS3 is one guest system among many ([machines.md](systems/machines.md)). The
 kit is organised by what things are, not by the PS3:
 
 * **ISAs, not guests or hosts.** Every instruction set has one description,
@@ -816,7 +816,7 @@ src/sys/nes       the NES: the 2A03 (m6502's rp2a03) on its bus, twelve master c
 src/sys/gb        the Nintendo Game Boy: the GBSM83's bus, an M-cycle of every device per access (timer, serial,
                   OAM DMA, PPU, APU over src/dev/audio/psg, the cartridge's MBC and clock); main.lisp
 src/sys/<other>   25 skeletons (3DO to Q35): a README each, future planning work, and a
-                  machine.cmake that stops a build; docs/machines.md lists them
+                  machine.cmake that stops a build; docs/systems/machines.md lists them
 src/dev/timer/rcnt      root counters described once, a bank the PS1 and the PS2's IOP each make (their
                   XSPE_MACHINE_BASE); the clocks, events and lines stay the machine's
 src/dev/audio/spu       the voices of the PlayStation sound chips described once (ADPCM, interpolation, ADSR,

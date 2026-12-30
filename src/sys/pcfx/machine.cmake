@@ -5,7 +5,7 @@
 # 64 sprites, VRAM/SATB DMA, RCR & VBlank IRQs), HuC6261 VCE (512x16-bit YUV844 palette and
 # priority compositor), HuC6272 KING (512 KiB KRAM & SCSI/BG/ADPCM register bank), HuC6271
 # RAINBOW / HuC6230 SoundBox stubs, 7-source priority ICU, programmable Timer, and BIOS/ELF32/flat loader.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "NEC PC-FX")
 set(XSPE_MACHINE_MAKER "NEC")
 set(XSPE_MACHINE_KIND home)
