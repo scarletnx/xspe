@@ -36,13 +36,6 @@ tests/sys/ps3/cellbench/ps3_main.c
 tests/sys/ps3/cellbench/rt_dispatch_entry.lisp
 tests/sys/ps3/cellbench/spu_runner.c
 
-# Pre-existing unwired unit/regression tests (wire into CMake or retire, then drop from here)
-tests/core/gfx_wb_batch.lisp
-tests/present/test_nx_show_buffer_parity.py
-tests/resolute/dx12_null_rtv_test.py
-tests/resolute/win32_host_dev_now_test.py
-tests/resolute/win32_rec_counts_tls_uaf_test.py
-
 # How test data was made; run by hand to make it again
 tests/media/data/make.sh
 tests/media/data/mfx/jpeg/make.sh
