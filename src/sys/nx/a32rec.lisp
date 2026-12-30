@@ -1,8 +1,9 @@
-;;;; nxa32.lisp - the Switch's A32 programs recompiled: the kit's second recompiler (docs/rec.md, "Two recompilers in one
-;;;; kit"), beside the A64's and the main one for such a program (sys/nx/main.lisp sets rec-kit:*main*).
+;;;; a32rec.lisp - the Switch's A32 programs recompiled: what its kernel asks of the kit's second recompiler, A32's
+;;;; (docs/rec.md, "Two recompilers in one kit"), which is the main one for such a program (main.lisp sets
+;;;; rec-kit:*main*).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Loaded after a32.lisp, in the second recompiler's package.
+;;;; In that recompiler's package, loaded after src/rec/a32.lisp.
 
 (in-package :rec)
 

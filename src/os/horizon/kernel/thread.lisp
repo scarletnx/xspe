@@ -236,7 +236,7 @@
                nil))
 
            ;; a thread's A32 code, as OS-RUN its A64's: the interpreter here, blocks where a recompiler of A32
-           ;; defines it again (src/rec/nxa32.lisp)
+           ;; defines it again (src/sys/nx/a32rec.lisp)
            (declaim (notinline os-run-arm))
            (defun os-run-arm (arm max)
              (declare (type ,arm-t arm) (type (unsigned-byte 32) max))
