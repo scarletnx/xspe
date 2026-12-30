@@ -17,15 +17,20 @@
                  for k = (intern (symbol-name f) :keyword)
                  append (list k (or (getf given k) (if (string= (symbol-name f) "COND") 14 0)))))))
 
+(defun setup-one (cpu cpsr fpscr r0 r1 r2 r3 d0 d1 d2)
+  (declare (type arm cpu) (type u32 cpsr fpscr r0 r1 r2 r3) (type u64 d0 d1 d2))
+  (dotimes (i 16) (setf (aref (arm-r cpu) i) 0))
+  (dotimes (i 16) (setf (aref (arm-d cpu) i) 0))
+  (setf (arm-cpsr cpu) cpsr (arm-fpscr cpu) fpscr (arm-pc cpu) +org+ (arm-exc cpu) 0
+        (aref (arm-r cpu) 0) r0 (aref (arm-r cpu) 1) r1
+        (aref (arm-r cpu) 2) r2 (aref (arm-r cpu) 3) r3
+        (aref (arm-d cpu) 0) d0 (aref (arm-d cpu) 1) d1 (aref (arm-d cpu) 2) d2)
+  nil)
+
 (defun setup-cpus (cpsr fpscr r0 r1 r2 r3 d0 d1 d2)
   (declare (type u32 cpsr fpscr r0 r1 r2 r3) (type u64 d0 d1 d2))
-  (dolist (cpu (list *ref* *jit*))
-    (dotimes (i 16) (setf (aref (arm-r cpu) i) 0))
-    (dotimes (i 16) (setf (aref (arm-d cpu) i) 0))
-    (setf (arm-cpsr cpu) cpsr (arm-fpscr cpu) fpscr (arm-pc cpu) +org+ (arm-exc cpu) 0
-          (aref (arm-r cpu) 0) r0 (aref (arm-r cpu) 1) r1
-          (aref (arm-r cpu) 2) r2 (aref (arm-r cpu) 3) r3
-          (aref (arm-d cpu) 0) d0 (aref (arm-d cpu) 1) d1 (aref (arm-d cpu) 2) d2))
+  (setup-one *ref* cpsr fpscr r0 r1 r2 r3 d0 d1 d2)
+  (setup-one *jit* cpsr fpscr r0 r1 r2 r3 d0 d1 d2)
   nil)
 
 (defun check-diff (label nwords)
@@ -47,47 +52,45 @@
         (setq *fails* (+ *fails* 1)))))
   nil)
 
-(defun put-prog (words)
-  (let ((off 0))
-    (declare (type u32 off))
-    (dolist (w words)
-      (mem-write 32 (+ +org+ off) w :le)
-      (setq off (+ off 4)))
-    (mem-write 32 (+ +org+ off) (enc32 b-a1 :imm24 #xFFFFFE) :le))
-  nil)
+(defmacro put-prog (&rest words)
+  `(progn
+     ,@(loop for w in words for off from 0 by 4
+             collect `(mem-write 32 (+ +org+ ,off) ,w :le))
+     (mem-write 32 (+ +org+ ,(* 4 (length words))) (enc32 b-a1 :imm24 #xFFFFFE) :le)
+     nil))
 
 (define-entry main "main" ()
   ;; 1. DSP + sticky Q-flag: non-saturating (Q=0), saturating (Q=1), non-saturating keeps Q=1
-  (put-prog (list (enc32 ssat-a1 :rd 4 :rn 0 :sat-imm 7 :imm5 0 :sh 0)
-                  (enc32 ssat-a1 :rd 5 :rn 1 :sat-imm 7 :imm5 0 :sh 0)
-                  (enc32 usat-a1 :rd 6 :rn 2 :sat-imm 8 :imm5 0 :sh 0)
-                  (enc32 ssat16-a1 :rd 7 :rn 3 :sat-imm 7)
-                  (enc32 usat16-a1 :rd 8 :rn 3 :sat-imm 8)))
+  (put-prog (enc32 ssat-a1 :rd 4 :rn 0 :sat-imm 7 :imm5 0 :sh 0)
+            (enc32 ssat-a1 :rd 5 :rn 1 :sat-imm 7 :imm5 0 :sh 0)
+            (enc32 usat-a1 :rd 6 :rn 2 :sat-imm 8 :imm5 0 :sh 0)
+            (enc32 ssat16-a1 :rd 7 :rn 3 :sat-imm 7)
+            (enc32 usat16-a1 :rd 8 :rn 3 :sat-imm 8))
   (setup-cpus #x10 0 100 300 #xFFFFFFFB #xFF00012C 0 0 0)
   (check-diff "dsp-sat-q" 5)
 
   ;; Sticky Q preserved across non-saturating SSAT + QDADD/QDSUB/USAD8/USADA8
-  (put-prog (list (enc32 ssat-a1 :rd 4 :rn 0 :sat-imm 7 :imm5 0 :sh 0)
-                  (enc32 qdadd-a1 :rd 5 :rm 1 :rn 2)
-                  (enc32 qdsub-a1 :rd 6 :rm 1 :rn 2)
-                  (enc32 usad8-a1 :rd 7 :rn 0 :rm 3)
-                  (enc32 usada8-a1 :rd 8 :rn 0 :rm 3 :ra 1)))
+  (put-prog (enc32 ssat-a1 :rd 4 :rn 0 :sat-imm 7 :imm5 0 :sh 0)
+            (enc32 qdadd-a1 :rd 5 :rm 1 :rn 2)
+            (enc32 qdsub-a1 :rd 6 :rm 1 :rn 2)
+            (enc32 usad8-a1 :rd 7 :rn 0 :rm 3)
+            (enc32 usada8-a1 :rd 8 :rn 0 :rm 3 :ra 1))
   (setup-cpus #x08000010 0 50 #x80000000 #x50000000 #x01FF1020 0 0 0)
   (check-diff "dsp-qd-usad" 5)
 
   ;; 2. VFP arithmetic + NaN/Inf/+-0 + VCVT + VCMP
-  (put-prog (list (enc32 vadd-f-a2 :size 2 :vd 0 :d 0 :vn 0 :n 1 :vm 1 :m 0)
-                  (enc32 vsub-f-a2 :size 2 :vd 1 :d 1 :vn 0 :n 1 :vm 1 :m 0)
-                  (enc32 vmul-f-a2 :size 2 :vd 2 :d 0 :vn 0 :n 1 :vm 1 :m 0)
-                  (enc32 vdiv-a1 :size 2 :vd 2 :d 1 :vn 1 :n 0 :vm 0 :m 1)
-                  (enc32 vmla-f-a2 :size 2 :op 0 :vd 3 :d 0 :vn 0 :n 1 :vm 1 :m 0)
-                  (enc32 vnmla-a1 :size 2 :op 1 :vd 3 :d 1 :vn 0 :n 1 :vm 1 :m 0)
-                  (enc32 vnmla-a2 :size 2 :op 1 :vd 4 :d 0 :vn 0 :n 1 :vm 1 :m 0)
-                  (enc32 vsqrt-a1 :size 2 :vd 4 :d 1 :vm 0 :m 1)
-                  (enc32 vcmp-a1 :size 2 :e 0 :vd 0 :d 0 :vm 0 :m 1)
-                  (enc32 vcmp-a2 :size 2 :e 0 :vd 0 :d 1)
-                  (enc32 vcvt-ds-a1 :vd 5 :d 0 :vm 0 :m 1)
-                  (enc32 vcvt-iv-a1 :size 2 :opc2 0 :op 1 :vd 6 :d 0 :vm 0 :m 1)))
+  (put-prog (enc32 vadd-f-a2 :size 2 :vd 0 :d 0 :vn 0 :n 1 :vm 1 :m 0)
+            (enc32 vsub-f-a2 :size 2 :vd 1 :d 1 :vn 0 :n 1 :vm 1 :m 0)
+            (enc32 vmul-f-a2 :size 2 :vd 2 :d 0 :vn 0 :n 1 :vm 1 :m 0)
+            (enc32 vdiv-a1 :size 2 :vd 2 :d 1 :vn 1 :n 0 :vm 0 :m 1)
+            (enc32 vmla-f-a2 :size 2 :op 0 :vd 3 :d 0 :vn 0 :n 1 :vm 1 :m 0)
+            (enc32 vnmla-a1 :size 2 :op 1 :vd 3 :d 1 :vn 0 :n 1 :vm 1 :m 0)
+            (enc32 vnmla-a2 :size 2 :op 1 :vd 4 :d 0 :vn 0 :n 1 :vm 1 :m 0)
+            (enc32 vsqrt-a1 :size 2 :vd 4 :d 1 :vm 0 :m 1)
+            (enc32 vcmp-a1 :size 2 :e 0 :vd 0 :d 0 :vm 0 :m 1)
+            (enc32 vcmp-a2 :size 2 :e 0 :vd 0 :d 1)
+            (enc32 vcvt-ds-a1 :vd 5 :d 0 :vm 0 :m 1)
+            (enc32 vcvt-iv-a1 :size 2 :opc2 0 :op 1 :vd 6 :d 0 :vm 0 :m 1))
   (setup-cpus #x10 0 #xFFFFFFFB 0 0 0 #x3F8000003FC00000 #x4010000040800000 #x3F800000BF800000)
   (check-diff "vfp-normal" 12)
 
