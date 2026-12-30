@@ -11,6 +11,10 @@ if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "psp")
         message(FATAL_ERROR "XSPE_TEST_PSPAUTOTESTS=${XSPE_TEST_PSPAUTOTESTS} has no tests/cpu/cpu_alu/cpu_alu.prx: it is not a pspautotests checkout")
     endif()
 endif()
+# a CPU's state of the layout before the VFPU's prefix slots is refused (statever.lisp)
+if(XSPE_MACHINE STREQUAL "psp")
+    xspe_eval_test(psp_statever ${XSPE_LISP} ${XSPE_MACHINE_MAIN} ${CMAKE_CURRENT_LIST_DIR}/statever.lisp)
+endif()
 # Every program of the suite's tests/cpu, as <folder>/<name>
 set(psp_auto_cpu
     cop0/eret cpu_alu/allegrex_encodings cpu_alu/branch_link_ra cpu_alu/cpu_alu cpu_alu/cpu_branch

@@ -13,9 +13,10 @@
 
 (define-machine-options "IMAGE: a PSP program: an EBOOT.PBP, a PRX or an ELF")
 
-;; Version 1: isa.mips:mips moves rec-spill ahead of ictag, changing the byte layout of *cpu*
+;; Version 1: isa.mips:mips moves rec-spill ahead of ictag, changing the byte layout of *cpu*. Version 2: the VFPU's
+;; prefixes have slots of their own; a state before it keeps them in vfc and would load with none
 (define-state :packages (:sys.psp) :variables (*state-version*))
-(define-state-version 1)
+(define-state-version 2)
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
