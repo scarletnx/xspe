@@ -19,6 +19,7 @@
          (smpc-vblank)
          (vdp2-render-frame)
          (vdp1-vblank-in)
+         (saturn-scsp-flush)
          (setq *frames* (+ *frames* 1)
                *frame-done* 1)
          (saturn-frame)
@@ -38,6 +39,7 @@
   nil)
 
 (defun saturn-reset ()
+  (saturn-units-reset)
   (setq *now* 0 *insns* 0 *sh2-insns* 0 *frames* 0 *scanline* 0 *saturn-stop* 0 *frame-done* 0
         *active-sh2* 0 *ssh2-on* 0 *bios-loaded* 0
         *code-ndirty* 0 *code-overflow* 0)

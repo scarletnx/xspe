@@ -7,11 +7,15 @@
 if(NOT DEFINED XSPE_SATURNHW_MODEL_FILES)
     xspe_machine_revisions(saturnhw ${CMAKE_CURRENT_LIST_DIR} ntsc_u)
 endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/soundchip.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_UNIT}
+    ${XSPE_CORE_UNIT_WINDOWS}
     ${XSPE_SATURNHW_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/units.lisp
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/scu.lisp
@@ -24,4 +28,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bios.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/loop.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/runs.lisp)

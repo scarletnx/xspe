@@ -19,14 +19,32 @@
 
 (define-state :packages (:sys.saturn))
 
+(defun machine-deterministic-p ()
+  "T when Saturn runs completely on the main thread (--deterministic, no host threads, or 1-thread host)."
+  (or (= *opt-deterministic* 1)
+      (not (build-has :threads-host))
+      (= (sched:sched-conc-units-default-p) 0)))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
         *hash-every* *opt-hash*)
+  (build-case (:threads-host
+               (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
+               (sched:sched-host-set (if (machine-deterministic-p) 0 1))))
   nil)
 
 (defun virtual-usec () (saturn-clock-usec))
 (defun machine-size () (saturn-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+  :loaded ((saturn-units-sync) (apply-options) (saturn-units-start)))
+
+(defun machine-before-save ()
+  (saturn-units-sync)
+  nil)
+
+(defun machine-before-load ()
+  (saturn-units-sync)
+  nil)
 
 (defun machine-peek (address)
   (declare (type u32 address))
@@ -40,7 +58,9 @@
     (let ((br (saturn-load-bios *opt-bios*)))
       (when (/= br 0) (return-from machine-boot br))))
   (let ((r (saturn-load-file *opt-image*)))
-    (when (= r 0) (saturn-boot))
+    (when (= r 0)
+      (saturn-boot)
+      (saturn-units-start))
     r))
 
 (defun machine-open ()
@@ -50,6 +70,7 @@
 (define-machine-frame saturn-run-frame *saturn-stop* *frame-limit* *insn-limit*)
 
 (defun machine-status ()
+  (saturn-units-sync)
   (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*)
        " line " (udec *scanline*) " pc " (hex (sh-pc *msh2*) 8)
        " ssh2 " (udec *ssh2-on*))
@@ -67,6 +88,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (saturn-units-sync)
   (let ((virtual (virtual-usec)))
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", vdp1 " (udec *vdp1-cmds-run*) ", dma " (udec *scu-dma-count*)

@@ -35,6 +35,9 @@
     #:*screen-w* #:*screen-h* #:*vdp1-cmds-run* #:*vdp1-swaps* #:*vdp2-tvmd*
     #:vdp1-vblank-in #:vdp1-vblank-out
     #:saturn-size #:screen-pixel #:saturn-frame-hash #:saturn-show #:saturn-frame #:*hash-every*
+    ;; concplan stream units (units.lisp, runs.lisp)
+    #:saturn-units-start #:saturn-units-sync #:saturn-units-reset
+    #:saturn-vdp-sync-all #:saturn-scsp-sync-all
     ;; loader (loader.lisp)
     #:*sat-entry* #:*sat-load-addr* #:*sat-image-kind*
     #:saturn-load-bytes #:saturn-load-bios #:saturn-load-file #:saturn-boot))

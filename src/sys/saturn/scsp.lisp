@@ -117,12 +117,14 @@
 (defparameter *scsp-rs* (make-aud-rs))
 
 (defun scsp-cdda-clear ()
+  (saturn-scsp-sync-all)
   (setq *scsp-cdda-rd* 0 *scsp-cdda-wr* 0 *scsp-exts-l* 0 *scsp-exts-r* 0)
   nil)
 
 (defun scsp-cdda-push (sector-ea)
   "Push 588 stereo little-endian s16 CD-DA frames (2352 bytes) from SECTOR-EA into SCSP EXTS ring."
   (declare (type u32 sector-ea))
+  (saturn-scsp-sync-all)
   (dotimes (i 588)
     (let* ((off (+ sector-ea (ash i 2)))
            (ul (mem-read 16 off :le))
@@ -138,6 +140,7 @@
   nil)
 
 (defun scsp-reset ()
+  (saturn-scsp-sync-all)
   (setq *m68k-insns* 0 *scsp-samp-acc* 0 *scsp-sample-cnt* 0 *scsp-key-on* 0
         *scsp-dma-cnt* 0 *scsp-dmea* 0 *scsp-drga* 0 *scsp-dtlg* 0 *scsp-dma-ctl* 0
         *scsp-mslc* 0 *scsp-scieb* 0 *scsp-scipd* 0 *scsp-scilv0* 0 *scsp-scilv1* 0 *scsp-scilv2* 0
@@ -187,7 +190,7 @@
   (let ((mc-line (if (/= (logand *scsp-mcipd* *scsp-mcieb*) 0) 1 0)))
     (declare (type u8 mc-line))
     (when (and (= mc-line 1) (= *scsp-mc-irq-line* 0))
-      (scu-raise-irq +scu-irq-sound+))
+      (saturn-scsp-irq-leave))
     (setq *scsp-mc-irq-line* mc-line))
   nil)
 
@@ -923,6 +926,7 @@
 
 (defun scsp-snd-on ()
   "SMPC 06h SNDON: release M68EC000 reset (fetches SSP from 000000h and PC from 000004h)."
+  (saturn-scsp-sync-all)
   (setq *smpc-snd-on* 1)
   (isa.m68k::m68000-reset *m68k*)
   (scsp-update-irqs)
@@ -930,8 +934,21 @@
 
 (defun scsp-snd-off ()
   "SMPC 07h SNDOFF: assert M68EC000 reset and halt sound CPU."
+  (saturn-scsp-sync-all)
   (setq *smpc-snd-on* 0)
   nil)
+
+(defun scsp-ensure-out ()
+  "Open host audio output once on the main thread before pushing SCSP samples to a worker."
+  (when (= *scsp-out* 0)
+    (setq *scsp-out* (if (and (= *audio-on* 1) (= (aout-start 44100) 1)) 1 2))
+    (when (= *scsp-out* 1) (aud-rs-set *scsp-rs* 44100 (aout-rate) (aout-rule 0))))
+  nil)
+
+(defun scsp-mc-irq-armed-p ()
+  "T when SCSP can assert an unmasked SH-2 SCU Sound Request IRQ (requires synchronous scanline delivery)."
+  (and (not (logbitp 6 *scu-ims*))
+       (or (/= *scsp-mcieb* 0) (= *smpc-snd-on* 1))))
 
 (defun scsp-tick-sample ()
   "Advance SCSP by one 44.1 kHz sample: timers, M68EC000, 32-slot synth + CD-DA, MVOL, core:audio."
@@ -969,17 +986,47 @@
     (setq *scsp-last-l* (scsp-mvol-apply (scsp-mix-left) mvol)
           *scsp-last-r* (scsp-mvol-apply (scsp-mix-right) mvol)))
   (when (= *scsp-out* 0)
-    (setq *scsp-out* (if (and (= *audio-on* 1) (= (aout-start 44100) 1)) 1 2))
-    (when (= *scsp-out* 1) (aud-rs-set *scsp-rs* 44100 (aout-rate) (aout-rule 0))))
+    (scsp-ensure-out))
   (when (= *scsp-out* 1)
     (aud-rs-feed (*scsp-rs* *scsp-last-l* *scsp-last-r* ol or)
       (aout-frame ol or)))
   nil)
 
+(defun saturn-scsp-step (samples)
+  "SATURN-SCSP :STREAM unit item body: advance SCSP by SAMPLES 44.1 kHz ticks on the unit's thread."
+  (declare (type u64 samples))
+  (let ((n (wrap 32 samples)))
+    (declare (type u32 n))
+    (dotimes (k n) (scsp-tick-sample)))
+  nil)
+
+(defun saturn-scsp-step-batch (n a0)
+  "SATURN-SCSP :STREAM unit bulk batch body: coalesce N staged scanline counts and run sequentially."
+  (declare (type u32 n)
+           (type (simple-array u64 (16)) a0))
+  (let ((total 0))
+    (declare (type u32 total))
+    (dotimes (i n)
+      (setq total (wrap 32 (+ total (wrap 32 (aref a0 i))))))
+    (dotimes (k total) (scsp-tick-sample)))
+  nil)
+
 (defun scsp-scanline ()
   "Called once per scanline (15,734 Hz): emit exact 44,100 Hz SCSP samples."
-  (setq *scsp-samp-acc* (+ *scsp-samp-acc* 44100))
-  (loop while (>= *scsp-samp-acc* 15734) do
-    (setq *scsp-samp-acc* (- *scsp-samp-acc* 15734))
-    (scsp-tick-sample))
+  (let ((samples 0))
+    (declare (type u32 samples))
+    (setq *scsp-samp-acc* (+ *scsp-samp-acc* 44100))
+    (loop while (>= *scsp-samp-acc* 15734) do
+      (setq *scsp-samp-acc* (- *scsp-samp-acc* 15734)
+            samples (+ samples 1)))
+    (when (> samples 0)
+      (scsp-ensure-out)
+      (if (not (scsp-mc-irq-armed-p))
+          (progn
+            (when (saturn-scsp-threaded-p)
+              (setq *scsp-async-dirty* 1))
+            (saturn-scsp-stage samples))
+          (progn
+            (saturn-scsp-sync-all)
+            (saturn-scsp-step samples)))))
   nil)

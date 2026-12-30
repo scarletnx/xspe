@@ -10,6 +10,16 @@ if(XSPE_MACHINE STREQUAL "saturn")
     xspe_picture_tests(saturn ${sat_lisp})
     xspe_eval_test(saturn_vdp2 ${sat_lisp} ${xspe_tests}/grv/picstates.lisp ${sat_t}/picture.lisp ${sat_t}/vdp2_before.lisp ${sat_t}/vdp2.lisp ${sat_t}/vdp2_run.lisp)
     xspe_lower_test(saturn_vdp2 ${sat_lisp} ${xspe_tests}/grv/picstates.lisp ${sat_t}/picture.lisp ${sat_t}/vdp2_before.lisp ${sat_t}/vdp2.lisp)
+    xspe_eval_test(saturn_concplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/platform/dos.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp
+        ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_M68K} ${XSPE_SATVDP} ${XSPE_SYS_SATURN}
+        ${sat_t}/concplan.lisp)
+    xspe_lower_test(saturn_concplan WORD_WAIT ${sat_lisp} ${sat_t}/concrun.lisp)
     xspe_eval_test(saturn_dev ${sat_lisp} ${sat_t}/dev.lisp)
     xspe_eval_test(saturn_dmacscsp ${sat_lisp} ${sat_t}/dmacscsp.lisp ${sat_t}/run.lisp)
     xspe_lower_test(saturn_dmacscsp ${sat_lisp} ${sat_t}/dmacscsp.lisp)

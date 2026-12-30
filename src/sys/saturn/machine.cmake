@@ -18,6 +18,9 @@ set(XSPE_MACHINE_REC sh)
 set(XSPE_MACHINE_REC_SLOT_BITS 16)
 set(XSPE_SH_BUS ON)
 set(XSPE_M68K_BUS ON)
+# VDP1/VDP2 video and SCSP audio run as :stream units planned by CORE:CONCPLAN (units.lisp);
+# automatically off on threadless/CTIL_ONE_THREAD hosts and --deterministic runs
+set(XSPE_THREADS_HOST ON)
 set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU sh2)
 set(XSPE_MACHINE_PIXELS satvdp:vdp2)

@@ -151,6 +151,11 @@
   (scu-update-irq)
   nil)
 
+(defun scu-raise-sound-irq ()
+  "Raise SCU Sound Request IRQ (bit 6); invoked directly or from SATURN-SCSP deferred :LEAVES."
+  (scu-raise-irq +scu-irq-sound+)
+  nil)
+
 (defun scu-dma-copy (ch src dst n sstep dstep)
   (declare (type u8 ch) (type u32 src dst n sstep dstep))
   (let ((left n))
@@ -209,11 +214,18 @@
 ;; the SCU's registers are words: an access that is not at a multiple of 4 reads 0 and writes nothing
 (defun scu-read32 (off)
   (declare (type u32 off))
-  (if (= (logand off 3) 0) (scu-word-read off) 0))
+  (when (= (logand off 3) 0)
+    (when (= off #xA4)
+      (saturn-scsp-sync-all))
+    (return-from scu-read32 (scu-word-read off)))
+  0)
 
 (defun scu-write32 (off v)
   (declare (type u32 off v))
-  (when (= (logand off 3) 0) (scu-word-write off v))
+  (when (= (logand off 3) 0)
+    (when (and (or (= off #xA0) (= off #xA4)) (not (logbitp 6 v)))
+      (saturn-scsp-sync-all))
+    (scu-word-write off v))
   nil)
 
 ;;; ---- SMPC INTBACK protocol (Phase A status + Phase B peripheral stream) ------------------
