@@ -30,6 +30,14 @@ c0 write snooped via bus (1 bus wr)                0000000000000001
   c1 excl-on cleared by snoop                      0000000000000000
   c1 event set by snoop                            0000000000000001
   *a64-excl-mask* bit 1 cleared                    0000000000000000
+c1 ldxr of an unmapped page: a Data Abort          0000000000000025
+  excl-on and *a64-excl-mask* stay clear           0000000000000000
+  the first register is kept                       000000000000005A
+  X2 is kept                                       000000000000005B
+c1 ldxp of an unmapped page: a Data Abort          0000000000000025
+  excl-on and *a64-excl-mask* stay clear           0000000000000000
+  the first register is kept                       000000000000005A
+  X2 is kept                                       000000000000005B
 c0 write resumes direct path after snoop           0000000000000001
   stored value visible in memory                   0000000000000030
 non-IS tlbi: c0 reads remapped PA (#xBBBB)         000000000000BBBB
