@@ -1,0 +1,11 @@
+ok the CGA's window
+ok 80 columns of text
+ok a cell after the start address
+ok the memory repeats after 16 KiB
+ok the cursor's register reads back
+ok in the picture
+ok in the vertical sync
+ok 640 x 200 dots
+ok the MDA's window and ports
+ok 80 columns
+[exit 0]

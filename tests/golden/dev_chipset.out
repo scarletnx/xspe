@@ -1,0 +1,17 @@
+ok a chip nothing describes
+ok :I440FX is described and fits
+ok :PIIX3 is described and fits
+ok the host bridge's ID
+ok no device of another kind
+ok F0000h is the firmware's after reset
+ok PAM0 30h: RAM both ways
+ok PAM1 02h: writes alone
+ok the PIIX3 at its own place
+ok the ID does not take a write
+ok (:FDC37C6XX :FDC37C665) is described and fits
+ok closed
+ok open after 55h 55h
+ok the index reads back
+ok closed after AAh
+ok 184 descriptions power on
+[exit 0]
