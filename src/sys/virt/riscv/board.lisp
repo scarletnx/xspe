@@ -226,7 +226,7 @@
            (feature-case
              (:sifive-uart (sifive-uart-read off))
              (:shakti-uart (shakti-uart-read off))
-             (t (uart-read *uart* off))))))
+             (t (uart-read *uart* off)))))
         ((and (> vcnt 0) (>= pa vb) (< pa (+ vb (* vcnt vstr))))
          (let* ((rel (wrap 32 (- pa vb)))
                 (slot (floor rel (wrap 32 vstr)))
