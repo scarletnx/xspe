@@ -26,7 +26,8 @@
 ;; half alone) and LQ and SQ at r29 drawn among them. Then the FPU's programs (*FPU-NAMES*: its arithmetic, whose
 ;; flags are FCR31's, its compares and conversions), on singles drawn near one another, near the ends of the range and
 ;; at random (FPU-SINGLE), moved in from GPRs that change each round; the FPU's registers, ACC and FCR31 are compared
-;; too. Each line says how many times blocks were entered
+;; too. MADD.S, MSUB.S, MADDA.S and MSUBA.S then run alone on every triple of the values at the ends of the range
+;; (DEFINE-ACCUMULATES). Each line says how many times blocks were entered
 ;; from the run loop and how many of those runs went on into another block through a link. The last line counts
 ;; the interpreter calls a block makes through the step that fetches and decodes again: none, since every word of
 ;; the programs decodes, so each call goes to its instruction's own entry (src/rec/mips.lisp,
@@ -473,6 +474,96 @@
               (host-write-hex (aref *was* i) 16) (host-write-string "/") (host-write-hex (aref *got* i) 16)))))
     (host-newline)))
 
+;; ACC = ACC + FS * FT and its three kin on every triple of these values, one at a time: the FPU has no infinity and no
+;; denormal, so what it does at the ends of the range is what a host's own arithmetic does otherwise
+(defmacro define-accumulates (&rest names)
+  (let ((values '(0 #x80000000 1 #x807FFFFF #x00800000 #x80800001 ; zeros, denormals, the least that are none
+                  #x3F800000 #xBF800001 #x34000000 #xCB000001     ; 1 and near it, what a sum with 1 rounds away
+                  #x7F000000 #x7F7FFFFF #x7F800000 #xFF800001 #x7FFFFFFF #xFFFFFFFF ; exponents 254 and 255, the ends
+                  #x60000000 #xDFFFFFFF #x1F800000 #x9F000001)))  ; whose products are out of range before the sum
+    `(progn
+       (defconstant +nedges+ ,(length values))
+       (defconstant +ntriples+ ,(expt (length values) 3))
+       (defconstant +naccumulates+ ,(length names))
+       (declaim (type (simple-array u32 (,(length values))) *edges*)
+                (type (simple-array u32 (,(* 3 (length names)))) *accumulates*)
+                (type (simple-array u32 (,(* 3 (expt (length values) 3)))) *edge-got* *edge-was*))
+       (defparameter *edges* (make-array ,(length values) :element-type '(unsigned-byte 32) :initial-contents ',values))
+       (defparameter *accumulates*
+         (make-array ,(* 3 (length names)) :element-type '(unsigned-byte 32)
+                     :initial-contents ',(loop for n in names
+                                               append (isa.mips::mips-assemble
+                                                       :r5900 `((,n ,@(unless (find #\A (symbol-name n) :start 4) '(4)) 1 2) (j ,+org+) (sll 0 0 0))
+                                                       +org+)))
+         "each instruction on f1 and f2 (to f4, or to ACC), then J back to it and a NOP")
+       (defparameter *edge-got* (make-array ,(* 3 (expt (length values) 3)) :element-type '(unsigned-byte 32) :initial-element 0)
+         "f4, ACC and FCR31 after each triple")
+       (defparameter *edge-was* (make-array ,(* 3 (expt (length values) 3)) :element-type '(unsigned-byte 32) :initial-element 0))
+       (defun say-accumulate (i)
+         (declare (type u32 i))
+         (case i ,@(loop for n in names for i from 0 collect `(,i (host-write-string ,(string-downcase (symbol-name n))))))
+         nil))))
+
+(define-accumulates madd.s msub.s madda.s msuba.s)
+
+(defun edge-arm (i on)
+  "instruction I of *ACCUMULATES* on every triple (ACC, f1, f2) of *EDGES*, every second one with FCR31's sticky flags
+   set before, with the recompiler ON or off: *EDGE-GOT*"
+  (declare (type u32 i on))
+  (machine-start +org+ -1)
+  (dotimes (w 3) (isa.mips::mips-bus-write32 (+ +org+ (* 4 w)) (aref *accumulates* (+ (* 3 i) w))))
+  (setq *rec-enabled* on)
+  (let ((cpu sys.ps2:*ee*))
+    (dotimes (k +ntriples+)
+      (setf (isa.mips::mips-facc cpu) (aref *edges* (floor k (* +nedges+ +nedges+)))
+            (aref (isa.mips::mips-fpr cpu) 1) (aref *edges* (mod (floor k +nedges+) +nedges+))
+            (aref (isa.mips::mips-fpr cpu) 2) (aref *edges* (mod k +nedges+))
+            (aref (isa.mips::mips-fpr cpu) 4) 0
+            (isa.mips::mips-fcr31 cpu) (if (= (logand k 1) 1) #x0083C078 0))
+      (machine-run 3)
+      (setf (aref *edge-got* (* 3 k)) (aref (isa.mips::mips-fpr cpu) 4)
+            (aref *edge-got* (+ (* 3 k) 1)) (isa.mips::mips-facc cpu)
+            (aref *edge-got* (+ (* 3 k) 2)) (isa.mips::mips-fcr31 cpu))))
+  (setq *rec-enabled* 1)
+  nil)
+
+(defun compare-edges (i)
+  "instruction I's triples interpreted, then recompiled: a hash, how many overflowed and underflowed, and whether they
+   agree, else how many do not and the first of them, interpreted then recompiled"
+  (declare (type u32 i))
+  (edge-arm i 0)
+  (dotimes (k (* 3 +ntriples+)) (setf (aref *edge-was* k) (aref *edge-got* k)))
+  (let ((e0 (rec-entered)) (c0 *rec-calls-run*) (h 0) (over 0) (under 0) (differ 0) (first 0))
+    (declare (type u64 e0 c0 h) (type u32 over under differ first))
+    (edge-arm i 1)
+    (dotimes (k +ntriples+)
+      (let ((flags (aref *edge-was* (+ (* 3 k) 2))) (same t))
+        (declare (type u32 flags))
+        (setq over (+ over (ldb (byte 1 15) flags)) under (+ under (ldb (byte 1 14) flags)))
+        (dotimes (j 3)
+          (setq h (mix h (aref *edge-was* (+ (* 3 k) j))))
+          (unless (= (aref *edge-was* (+ (* 3 k) j)) (aref *edge-got* (+ (* 3 k) j))) (setq same nil)))
+        (unless same
+          (when (= differ 0) (setq first k))
+          (setq differ (+ differ 1)))))
+    (say-accumulate i)
+    (host-write-string " on ") (host-write-dec +ntriples+) (host-write-string " triples of edge values: state ")
+    (host-write-hex h 16) (host-write-string ", ") (host-write-udec over) (host-write-string " overflow, ")
+    (host-write-udec under) (host-write-string " underflow")
+    (if (= differ 0)
+        (host-write-string ": same")
+        (progn
+          (host-write-string ": DIFFER ") (host-write-udec differ) (host-write-string " times, first ACC ")
+          (host-write-hex (aref *edges* (floor first (* +nedges+ +nedges+))) 8) (host-write-string " f1 ")
+          (host-write-hex (aref *edges* (mod (floor first +nedges+) +nedges+)) 8) (host-write-string " f2 ")
+          (host-write-hex (aref *edges* (mod first +nedges+)) 8)
+          (dotimes (j 3)
+            (host-write-string " ") (host-write-hex (aref *edge-was* (+ (* 3 first) j)) 8)
+            (host-write-string "/") (host-write-hex (aref *edge-got* (+ (* 3 first) j)) 8))))
+    (host-write-string ", entered ") (host-write-udec (- (rec-entered) e0))
+    (host-write-string " times, interpreter calls ") (host-write-udec (- *rec-calls-run* c0)) (host-newline))
+  nil)
+
 (defmacro fpu-stepped ()
   "the line that names the FPU instructions drawn that a block calls the interpreter for: no plan, or one that fits the
    registers in no way"
@@ -658,6 +749,7 @@
       (say-fpu)
       (host-write-string ", interpreter calls ") (host-write-udec (- *rec-calls-run* c0)) (host-newline)))
   (host-write-string (fpu-stepped)) (host-newline)
+  (dotimes (i +naccumulates+) (compare-edges i))
   (host-write-string "instructions that write nothing")
   (let ((c0 *rec-calls-run*))
     (declare (type u64 c0))
