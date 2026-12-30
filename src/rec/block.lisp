@@ -668,6 +668,83 @@
               ((and (= at 1) (= free +rec-slots+)) (setq free s))))
       (setq s (logand (+ s 1) (- +rec-slots+ 1))))))
 
+;;; The links' table: a guest whose table keys a block by more than its address (the A57: the physical page too) knows
+;;; at an exit only what its links compare, the pc with a context in it (rec-link-ctx-p). The table probe of such a
+;;; guest looks that key up here, in the first slots of a table laid out as the blocks' (the probe's stub is the same).
+;;; The run loop puts the block it goes on into there where it fills a cell, and the entry holds as long as the cell
+;;; would: a block that goes empties it. One host thread runs such a guest's blocks.
+
+(defconstant +rec-links-bits+ (min 14 (rec-slot-bits)))   ; its slots are the first of arrays as long as the blocks'
+
+(defmacro define-rec-link-table ()
+  "the links' table, and the probe's stub that reads it"
+  (flet ((pad (n w) (if (fboundp 'dram-decorrelated-length) (dram-decorrelated-length n w) n)))
+    (let ((n (ash 1 (rec-slot-bits))))
+      `(progn
+         (declaim (type (simple-array u64 (,(pad n 8))) *rec-links-tag*)
+                  (type (simple-array u32 (,(pad n 4))) *rec-links-entry*)
+                  (type (simple-array u8 (,(pad n 1))) *rec-links-len* *rec-links-hook*)
+                  (type (simple-array u32 (,(ash 1 (- +rec-links-bits+ 1)))) *rec-links-at*)
+                  (type u32 *rec-links-n*))
+         (defparameter *rec-links-tag* (make-array ,(pad n 8) :element-type '(unsigned-byte 64) :initial-element 0)
+           "a link's key + 1 in each slot, 0 for none")
+         (defparameter *rec-links-entry* (make-array ,(pad n 4) :element-type '(unsigned-byte 32) :initial-element 0)
+           "its block's *REC-ENTRY*")
+         (defparameter *rec-links-len* (make-array ,(pad n 1) :element-type '(unsigned-byte 8) :initial-element 0)
+           "its block's *REC-LEN*")
+         (defparameter *rec-links-hook* (make-array ,(pad n 1) :element-type '(unsigned-byte 8) :initial-element 0)
+           "0: a link goes to no hook")
+         (defparameter *rec-links-at* (make-array ,(ash 1 (- +rec-links-bits+ 1)) :element-type '(unsigned-byte 32)
+                                                                                    :initial-element 0)
+           "the slots that hold one, the first *REC-LINKS-N*")
+         (defparameter *rec-links-n* 0)
+
+         (defun rec-links-clear ()
+           "no link: a block went"
+           (dotimes (i *rec-links-n*) (setf (aref *rec-links-tag* (aref *rec-links-at* i)) 0))
+           (setq *rec-links-n* 0)
+           nil)
+
+         (defun rec-links-slot (key)
+           "the slot of KEY's link, or the empty one it would take"
+           (declare (type u64 key))
+           (let ((s (ash (wrap 64 (* (ash key (- (rec-slot-shift))) #x9E3779B97F4A7C15)) (- +rec-links-bits+ 64))))
+             (declare (type u32 s))
+             (loop
+               (let ((at (aref *rec-links-tag* s)))
+                 (when (or (= at 0) (= at (wrap 64 (+ key 1)))) (return s)))
+               (setq s (logand (+ s 1) ,(- (ash 1 +rec-links-bits+) 1))))))
+
+         (defun rec-links-put (key slot)
+           "an exit whose links' key is KEY goes on into the block in SLOT; at most half full, then empty again"
+           (declare (type u64 key) (type u32 slot))
+           (let ((s (rec-links-slot key)))
+             (declare (type u32 s))
+             (when (= (aref *rec-links-tag* s) 0)
+               (when (= *rec-links-n* ,(ash 1 (- +rec-links-bits+ 1)))
+                 (rec-links-clear)
+                 (setq s (rec-links-slot key)))
+               (setf (aref *rec-links-at* *rec-links-n*) s)
+               (setq *rec-links-n* (+ *rec-links-n* 1)))
+             (setf (aref *rec-links-entry* s) (aref *rec-entry* slot)
+                   (aref *rec-links-len* s) (aref *rec-len* slot)
+                   (aref *rec-links-tag* s) (wrap 64 (+ key 1))))
+           nil)
+
+         (defun rec-links-reference (cell key left)
+           "the reference of the probe of the exit whose first cell is CELL: does it go on through KEY's link?"
+           (declare (type u32 cell left) (type u64 key))
+           (let ((s (rec-links-slot key)))
+             (declare (type u32 s))
+             (and (= (aref *ref-link-probe* cell) 1) (/= (aref *rec-links-tag* s) 0)
+                  (<= (aref *rec-links-len* s) left))))
+
+         (defun rec-probe-stub-write ()
+           "table probe stub for the links' table in *rec-code* from 0 -> its length"
+           (rec-probe-stub-write-at (host-rec-tags-at *rec-links-tag*) (host-rec-entries-at *rec-links-entry*)
+                                    (host-rec-bytes-at *rec-links-len*) (host-rec-bytes-at *rec-links-hook*)
+                                    (host-code-base) (rec-slot-shift) +rec-links-bits+))))))
+
 (defun rec-cell-detach (cell)
   "remove CELL from its current target slot's reverse-link list, if linked"
   (declare (type u32 cell))

@@ -427,8 +427,9 @@
 ;; memory, against a model of block.lisp's REC-SLOT and the run loop's tests (no hook, 0 < length <= the budget
 ;; left): a key at its home, keys past other keys, past a tombstone (tag 1) and around the end of the table, a key
 ;; with no block, a hook, a length of 0, a length one past the budget and one equal to it. Then an exit's call of the
-;; stub (rec-emit-link-probe): on to its hit with the entry in X10, or on past the call where the stub said 0. The
-;; words are printed for llvm-mc -disassemble -triple=aarch64 (LDAR X14, [X14] the tag's load).
+;; stub (rec-emit-link-probe): on to its hit with the entry in X10, or on past the call where the stub said 0. The key
+;; is in X14 alone, as an exit has it: the context holds none. The words are printed for llvm-mc -disassemble
+;; -triple=aarch64 (LDAR X14, [X14] the tag's load).
 (defconstant +probe-bits+ 4)
 (defconstant +probe-shift+ 2)
 (defun probe-home (key)
@@ -466,9 +467,9 @@
              ;; the first 4-aligned key from FROM whose home is H
              (loop for k from from by 4 when (= (probe-home k) h) return k))
            (run-stub (key left)
-             (poke (+ ctx-base 512) 64 key)
              (poke (+ rec 4) 32 left)
-             (setf (aref (isa.a64:a64-x a64) ctx) ctx-base (aref (isa.a64:a64-x a64) 15) rec
+             (setf (aref (isa.a64:a64-x a64) +a64-t5+) key
+                   (aref (isa.a64:a64-x a64) ctx) ctx-base (aref (isa.a64:a64-x a64) 15) rec
                    (aref (isa.a64:a64-x a64) 9) #x5A5A (aref (isa.a64:a64-x a64) 10) #xDEAD
                    (aref (isa.a64:a64-x a64) 30) ret-pc (aref (isa.a64:a64-x a64) 31) sp-base
                    (isa.a64:a64-pc a64) stub-at)
@@ -529,9 +530,9 @@
         (rec-a64 (a64w ret :rn 21)))
       (load-code exit-at)
       (flet ((run-exit (key)
-               (poke (+ ctx-base 512) 64 key)
                (poke (+ rec 4) 32 10)
-               (setf (aref (isa.a64:a64-x a64) ctx) ctx-base (aref (isa.a64:a64-x a64) 15) rec
+               (setf (aref (isa.a64:a64-x a64) +a64-t5+) key
+                     (aref (isa.a64:a64-x a64) ctx) ctx-base (aref (isa.a64:a64-x a64) 15) rec
                      (aref (isa.a64:a64-x a64) 30) ret-pc (aref (isa.a64:a64-x a64) 31) sp-base
                      (isa.a64:a64-pc a64) exit-at)
                (isa.a64:a64-run a64 ret-pc 10000)
@@ -593,9 +594,9 @@
              (poke (+ tags (* 8 s)) 64 (+ k 1))
              (poke (+ lens s) 8 len) (poke (+ hooks s) 8 hook) (poke (+ entries (* 4 s)) 32 entry))
            (run-ibtc (key left)
-             (poke (+ ctx-base 512) 64 key)
              (poke (+ rec 4) 32 left)
-             (setf (aref (isa.a64:a64-x a64) ctx) ctx-base (aref (isa.a64:a64-x a64) 15) rec
+             (setf (aref (isa.a64:a64-x a64) +a64-t5+) key
+                   (aref (isa.a64:a64-x a64) ctx) ctx-base (aref (isa.a64:a64-x a64) 15) rec
                    (aref (isa.a64:a64-x a64) 9) #x5A5A (aref (isa.a64:a64-x a64) 10) #xDEAD
                    (aref (isa.a64:a64-x a64) 30) ret-pc (aref (isa.a64:a64-x a64) 31) sp-base
                    (isa.a64:a64-pc a64) stub-at)

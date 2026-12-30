@@ -784,12 +784,15 @@
 ;;
 ;; The lookup is one stub for the run (REC-PROBE-STUB-ENSURE, in the stubs' memory no drop resets: host-code-stub),
 ;; a leaf the exit calls with BLR (the stubs' memory and the region are separate mappings, which a BL's 128 MiB may
-;; not reach): the guest's pc from the context, X15 the chain record -> X10 the block's entry, counted in the chain
+;; not reach): the exit's key in X14, X15 the chain record -> X10 the block's entry, counted in the chain
 ;; record (u32 at 36), or 0. It takes X10 to X14, X16, X17 and X30, as the exit's own code does (X30 is in the
 ;; block's frame, the pops take it back), and keeps X9 (the cell the run loop fills where it misses) and X15.
 
 (define-rec-probe-stub
   :ctx rec-a64-ctx :key +a64-t2+ :tbl +a64-t4+
+  ;; the key the exit compared with its cells, a context in it where the links have one: the stub is made before the first
+  ;; block's translation says where that is
+  :load-key (rec-mov +a64-t2+ +a64-t5+)
   :ibtc-probe-align (progn (rec-a64 (a64w ands-log-imm-32 :rd +a64-zr+ :rn +a64-t2+ :n 0 :immr 0 :imms (- shift 1)))
                            (rec-a64-bcond (a64-cond :ne)))
   :ibtc-probe-tag (progn (rec-a64 (a64w ubfm-64 :rd +a64-t3+ :rn +a64-t2+ :n 1 :immr shift :imms (+ shift 10)))

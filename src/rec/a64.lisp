@@ -341,8 +341,13 @@
 ;; A64 as a guest of the recompiler (guest.lisp): its emitters from (rec-host-tilings 'a64 'a64), its block
 ;; ends, an interpreter entry per instruction (rec_step_<index>: a direct call the host predicts),
 ;; its translator and lookup. Under el0/a78c blocks are keyed by address alone with :probe t;
-;; under a57 blocks are keyed on (pc, pa-page, ns) with :keyed t, :step-pos t, :stop-p rec-stop-p,
+;; under a57 its exits probe the links' table (block.lisp) and blocks are keyed on (pc, pa-page, ns) with :keyed t, :step-pos t, :stop-p rec-stop-p,
 ;; :no-chain-p a64-no-chain-p, and :link-ctx isa.a64::link-ctx.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-links-host-p ()
+    "does the host's probe look a link's key up (emitx86.lisp, emita64.lisp)?"
+    (and (member (rec-host-key) '(:x86-64 :a64)) t)))
+
 (defmacro define-a64-guest ()
   (if (isa.a64::a64-has :el3)
       `(progn
@@ -352,7 +357,7 @@
            :plans (rec-host-tilings 'a64 'a64) :ends-block-p a64-ends-block-p :no-chain-p a64-no-chain-p
            :hook-p a64-hook-p :step a64-step-body :step-default rec-step
            :stop-p rec-stop-p :keyed t :step-pos t
-           :chain ,(not (rec-i386-p))
+           :chain ,(not (rec-i386-p)) :probe ,(rec-links-host-p)
            :link-ctx isa.a64::link-ctx))
       '(define-rec-guest :a64 :isa a64 :prefix rec :decode a64-decode :fetch rec-fetch
          :plans (rec-host-tilings 'a64 'a64) :ends-block-p a64-ends-block-p :hook-p a64-hook-p
@@ -436,6 +441,8 @@
            (declaim (type u8 *rec-a57-pages-ready*))
            (defparameter *rec-a57-pages-ready* 0 "1 once the tables of the data pages are there (A64-PAGES-CLEAR)")
 
+           ,@(when (rec-links-host-p) '((define-rec-link-table)))
+
            (defun rec-reset-others ()
              "clear a57 per-page block lists, link contexts, pending link cells and code watch on rec-reset; the data pages'
               tables, which a state that was loaded has as they were in another run, are made afresh"
@@ -445,6 +452,7 @@
              (dotimes (i 128)
                (setf (aref *rec-a57-ctx-tag* i) #xFFFFFFFFFFFFFFFF))
              (dotimes (i 256) (setf (aref *rec-a57-spaces* (* 10 i)) 0))
+             ,@(when (rec-links-host-p) '((rec-links-clear)))
              (setq *rec-a57-found-gen* (wrap 32 (+ *rec-a57-found-gen* 1))
                    *rec-a57-ctx-next* 1 *a64-code-watch* 0 *rec-a57-pages-ready* 0
                    *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0)
@@ -491,6 +499,7 @@
                                (rec-drop (aref *rec-a57-key* s))
                                (setq head next)))))
                        (rec-unlink-dropped)
+                       ,@(when (rec-links-host-p) '((rec-links-clear)))
                        (dotimes (k 16) (setf (aref *rec-a57-pend-cell* k) +code-full+))))
                  (setq *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0))
                (host-rec-unlock)
@@ -724,6 +733,7 @@
                       (rec-drop key)
                       (setq *rec-a57-found-gen* (wrap 32 (+ *rec-a57-found-gen* 1)))
                       (rec-unlink-dropped)
+                      ,@(when (rec-links-host-p) '((rec-links-clear)))
                       (dotimes (k 16) (setf (aref *rec-a57-pend-cell* k) +code-full+))
                       (host-rec-unlock)
                       (rec-resume-world))
@@ -731,6 +741,8 @@
                       (setq *rec-a57-pa-page* (logand tag-pa #xFFFFFFFFF000)
                             *rec-a57-ns* (wrap 8 (bit-at tag-pa 48))
                             *rec-a57-direct* direct)
+                      ;; the lock is held here, which the translator would take for the stub
+                      ,@(when (rec-links-host-p) '((rec-probe-stub-ensure-locked)))
                       (rec-translate-compile pc)
                       (unless (rec-no-room-p *rec-pos* 0)
                         (let ((has-fp 0))
@@ -821,7 +833,12 @@
                             (if (and (/= e1 0) (= (aref *ref-link-pc* c1) lkey)
                                      (<= (aref *ref-link-len* c1) *ref-chain-left*))
                                 (setq slot (rec-a57-slot-of-cpu cpu))
-                                (progn (setq *ref-chain-last* c1) (return *ref-chain-total*)))))))))))
+                                (if ,(if (rec-links-host-p)
+                                         '(and (/= e1 0) (/= (aref *ref-link-pc* c1) lkey)
+                                               (rec-links-reference cell lkey *ref-chain-left*))
+                                         nil)
+                                    (setq slot (rec-a57-slot-of-cpu cpu))
+                                    (progn (setq *ref-chain-last* c1) (return *ref-chain-total*))))))))))))
 
            (defun rec-a57-block (cpu stop max)
              "try to run a recompiled block (or chain within MAX, stopping before STOP) at CPU's PC ->
@@ -893,6 +910,7 @@
                                       (= lkey (aref *rec-a57-pend-key* k))
                                       (= (aref *rec-a57-pend-gen* k) *rec-gen*))
                              (rec-a57-ctx-note cpu ctx (logand hi20 1) pc fe)
+                             ,@(when (rec-links-host-p) '((rec-links-put lkey slot)))
                              (rec-link-fill pcell slot lkey len))
                            (setf (aref *rec-a57-pend-cell* k) +code-full+
                                  (a64-link-ctx cpu) ctx)

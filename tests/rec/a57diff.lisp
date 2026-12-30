@@ -778,6 +778,33 @@
             one two three again (if ok "ok" "NOT FOLLOWED")))
   nil)
 
+(defun returns-run (rec-p)
+  "a routine called from four places in a loop, its code changed on the way -> the state"
+  (declare (type boolean rec-p))
+  (rec-reset)
+  (setup-pt +org+)
+  (dotimes (i 4) (put-word (+ +org+ (* 4 i)) (logior (a64w isa.a64::bl :imm26 0) (- 8 i))))
+  (put-word (+ +org+ 16) (a64w isa.a64::b-uncond :imm26 (wrap 26 -4)))
+  (put-word (+ +org+ 32) (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+  (put-word (+ +org+ 36) (a64w isa.a64::ret :rn 30))
+  (init-el1-mmu *b* +org+ 1)
+  (dotimes (i 40) (one-turn *b* 64 rec-p))
+  (put-word (+ +org+ 32) (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1000 :sh 0))
+  (isa.a64::a64-code-changed (+ +org+ 32))
+  (dotimes (i 40) (one-turn *b* 64 rec-p))
+  (cpu-hash *b*))
+
+(defun test-returns ()
+  ;; its return has four targets and two cells: the links' table has the others, and a burst goes on to its end
+  (let* ((same (= (returns-run nil) (returns-run t))) (n 64))
+    (declare (type u32 n))
+    (dotimes (i 8) (setq n (min n (isa.a64::a64-rec-burst *b* 64))))
+    (let ((ok (and same (> n 60))))
+      (unless ok (setq *fail-count* (+ *fail-count* 1)))
+      (format t "a routine's returns to four places, its code changed on the way: ~A, bursts ~A~%"
+              (if same "same" "DIFFER") (if (> n 60) "whole" "CUT"))))
+  nil)
+
 (defun test-link-of-another-space ()
   ;; two blocks of two instructions that go round for ever, linked in one space, then in others, then in the first again: a
   ;; burst of 64 goes on from block to block in each. An exit has cells for two: the third takes one that names the block
@@ -1370,6 +1397,7 @@
   (test-code-invalidation)
   (test-store-beside-code)
   (test-code-of-another-core)
+  (test-returns)
   (test-link-of-another-space)
   (test-space-given-away)
   (test-upper-half-not-global)

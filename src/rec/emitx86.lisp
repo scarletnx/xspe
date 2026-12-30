@@ -1173,7 +1173,7 @@
 ;; its start, one instruction at least and no more than is left of the budget. A tag is written after the block's
 ;; other fields (host-rec-tag-set), and x86-64 keeps the order of loads, so a tag read here vouches for them.
 ;; The lookup is one stub for the run (REC-PROBE-STUB-ENSURE, in the stubs' memory no drop resets: host-code-stub),
-;; a leaf the exit calls: the guest's pc from the context, RCX the chain record -> RAX the block's entry, counted in
+;; a leaf the exit calls: the exit's key in RSI, RCX the chain record -> RAX the block's entry, counted in
 ;; the chain record (u32 at 36), or 0. It takes RAX, RSI, RDI and R8, as the exit's own code does, and keeps RCX and
 ;; RDX (the cell the run loop fills where it misses). The exit goes on itself, as its pops are its own.
 
@@ -1187,9 +1187,7 @@
 (define-rec-probe-stub
   :wrap x86-64-only-u32 :prelude (rec-probe-regs-check)
   :key 8 :tbl 7 :mul-reg 6 :load-imm x86-mov-imm64
-  :load-key (if (< *rec-link-ctx-off* 0)
-                (rec-mov 8 6)
-                (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 8 (rec-pc-off)))
+  :load-key (rec-mov 8 6)
   :ibtc-probe-align (progn (rec-x86 (rec-form test.r/m32.imm32) 0 8 0 (- (ash 1 shift) 1))
                            (rec-x86 (rec-form jne.rel32) 0 0 0 0)
                            *rec-pos*)

@@ -2694,8 +2694,10 @@
            (rec-cell-repatch-at *rec-cell-imm2* (+ cell 1)))))
 
      ,@(when write-from-at
-         `((defun rec-probe-stub-write ()
-             "table probe stub for block.lisp's table in *rec-code* from 0 -> its length"
+         `((declaim (notinline rec-probe-stub-write))
+           (defun rec-probe-stub-write ()
+             "table probe stub for block.lisp's table in *rec-code* from 0 -> its length; a guest whose exits look
+              their links' keys up (DEFINE-REC-LINK-TABLE) has it read that table"
              (rec-probe-stub-write-at (host-rec-tags-at *rec-tag*) (host-rec-entries-at *rec-entry*)
                                       (host-rec-bytes-at *rec-len*) (host-rec-bytes-at *rec-hook*) (host-code-base)
                                       (rec-slot-shift) +rec-slot-bits+

@@ -1646,7 +1646,8 @@
                         '((setq *rec-native* (+ *rec-native* *rec-comp-native*)
                                 *rec-fallback* (+ *rec-fallback* *rec-comp-fallback*))))
                     ,@(when (and chain probe (not local))
-                        `((when (and (/= slot +rec-no-room+) (= *rec-blk-need-cell* 1) (> *rec-blk-exit-n* 0))
+                        `((when (and (/= slot +rec-no-room+) (= *rec-blk-need-cell* 1) (> *rec-blk-exit-n* 0)
+                                     (not (rec-link-ctx-p)))
                             (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
                                                 ,(if (rec-i386-p) 1 '(if (= *rec-blk-known* 1) 1 2))
                                                 ,(if prelink-attach 1 0) ,(if mode '*rec-blk-key-hi* 0) *rec-blk-dual-direct*))

@@ -78,7 +78,7 @@ A64 tiles priced as written: 1700, not checked: 142
 A64 tied V tiles with the operand in a live alias, priced as written with one copy of 377 units: 87
 A64 vslot aliasing: read-first, write-first, and banned checks ok
 the table probe's stub, 40 words:
-F941028B
+AA0E03EB
 D342FD6C
 D28F82AD
 F2AFE94D
