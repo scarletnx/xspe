@@ -43,6 +43,21 @@
       (setf (aref *arm-pages-kept* k) 0)))
   nil)
 
+(defun arm-store-page-forget (page bits)
+  "the stores' pages kept go whose memory's address is as PAGE in BITS"
+  (declare (type u64 page bits))
+  (let ((kept (aref *arm-pages-kept* 1)))
+    (declare (type u64 kept))
+    (loop
+      (when (= kept 0) (return))
+      (let* ((i (ctz 64 kept)) (e (+ +arm-pages-at+ 1024 (* 16 i))))
+        (declare (type u32 i) (type u64 e))
+        (when (= (logand (logxor page (wrap 64 (+ (wmem-read 64 e :le) (wmem-read 64 (+ e 8) :le)))) bits) 0)
+          (wmem-write 64 e #xFFFFFFFFFFFFFFFF :le)
+          (setf (aref *arm-pages-kept* 1) (logand (aref *arm-pages-kept* 1) (lognot (ash (the u64 1) i)))))
+        (setq kept (logand kept (- kept 1))))))
+  nil)
+
 (defun arm-page-keep (va page store)
   "the page of VA is the plain memory at PAGE of the wide space, for loads (STORE 0) or stores (1)"
   (declare (type u32 va store) (type u64 page))

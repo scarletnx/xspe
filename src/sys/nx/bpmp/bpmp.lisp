@@ -409,18 +409,14 @@
 (defun bpmp-run-beside (most)
   "the main cores and an ADSP that works, up to MOST ticks, to a change of *SOC-HALT-GEN* or until the ADSP is seen to
    wait (ADSP-STEP-LOOKING) -> the ticks done. In turns (at most *CCPLEX-QUANTUM* ticks), as a BPMP at work has them
-   (BPMP-RUN-TURN): the ADSP's steps, to the one that changes what a core asks for (*SOC-TOUCH-GEN*), then the cores' for
-   those ticks"
+   (BPMP-RUN-TURN): the ADSP's (ADSP-TURN), to the step that changes what a core asks for (*SOC-TOUCH-GEN*), then
+   the cores' for those ticks"
   (declare (type u32 most))
   (let ((hgen *soc-halt-gen*) (ran 0) (k (max 1 *ccplex-rate*)))
     (declare (type u64 hgen) (type u32 ran k))
     (loop
-      (let ((touch *soc-touch-gen*) (n 0) (turn (min *ccplex-quantum* (- most ran))))
-        (declare (type u64 touch) (type u32 n turn))
-        (loop
-          (adsp-step-looking)
-          (setq n (+ n 1))
-          (when (or (>= n turn) (/= *soc-touch-gen* touch) (/= *soc-halt-gen* hgen) (= *adsp-look* 2)) (return)))
+      (let ((n (adsp-turn (min *ccplex-quantum* (- most ran)))))
+        (declare (type u32 n))
         (if (= n 1) (bpmp-ccplex-tick) (ccplex-run-tick (* n k)))
         (setq ran (+ ran n)))
       (when (or (>= ran most) (/= *soc-halt-gen* hgen) (= *adsp-look* 2)) (return)))

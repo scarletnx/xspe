@@ -14,4 +14,5 @@
   (rec-say-chains)
   (host-write-string "), dropped for a store to their page's code ") (host-write-udec *rec-sys-dropped*)
   (host-newline)
+  (rec-say-region-waits)
   nil)
