@@ -31,7 +31,7 @@
 
 (defun block-words (slot cpu)
   "the words the block in SLOT was made of: memory's at its first run, which its translation comes right before"
-  (let ((key (cons rec::*rec-gen* (aref rec::*rec-entry* slot))) (pa (logand (aref rec::*rec-hw-pa* slot) #xFFFFFFFF)))
+  (let ((key (cons rec::*rec-gen* (aref rec::*rec-entry* slot))) (pa (logand (aref rec::*rec-sys-pa* slot) #xFFFFFFFF)))
     (declare (ignorable cpu))
     (or (gethash key *words*)
         (setf (gethash key *words*)
@@ -61,7 +61,7 @@
 (defun chain-run (entry cpu left)
   "HOST-CODE-RUN-CHAIN-WIDE: the block at ENTRY and those its exits' cells name, within LEFT instructions"
   (let* ((pc (if (logbitp 63 (ppu-msr cpu)) (ppu-pc cpu) (wrap 32 (ppu-pc cpu)))) (total 0)
-         (slot (rec::rec-slot (rec::rec-hw-key pc (hw-code-block-p cpu pc)))))
+         (slot (rec::rec-slot (rec::rec-sys-key pc (hw-code-block-p cpu pc)))))
     (unless (= (aref rec::*rec-entry* slot) entry) (error "no block at ~X has the entry ~D" pc entry))
     (setq rec::*ref-chain-last* rec::+code-full+ rec::*ref-chain-native* 0 *runs* (+ *runs* 1))
     (loop
@@ -303,15 +303,15 @@
     (dolist (a at) (place (list #x38630001 +b-self+) a))
     (flet ((look (a more)
              (let ((pa (hw-code-block-p c a)))
-               (rec::rec-hw-lookup a (rec::rec-hw-key a pa) (ash pa -12)
+               (rec::rec-sys-lookup a (rec::rec-sys-key a pa) (ash pa -12)
                                    (logior pa (ash (+ (aref *hw-page-gen* (ash pa -12)) more) 32)))))
            (held (a)
-             (let ((k (rec::rec-hw-key a a))) (= (aref rec::*rec-tag* (rec::rec-slot k)) (+ k 1)))))
+             (let ((k (rec::rec-sys-key a a))) (= (aref rec::*rec-tag* (rec::rec-slot k)) (+ k 1)))))
       (let ((slots (mapcar (lambda (a) (look a 0)) at)))
         (out "a block of three in a page made again: in the slot it had, the three in the table"
              (if (= (look (second at) 1) (second slots)) 1 0) (count-if #'held at)))
       (phys-write (first at) 4 #x38630002)
-      (rec::rec-hw-check-dirty)
+      (rec::rec-sys-check-dirty)
       (out "the page written: of its blocks in the table (expect 0)" (count-if #'held at)))))
 
 ;;; ---- both threads at once, a host thread each
@@ -347,11 +347,11 @@
     (setq *on-link* nil)
     (out "links that run followed after it" after))
   ;; the page of the code moves, with tlbie, after its block was looked up and before it is entered
-  (let ((c (aref *threads* 0)) (k #xC000000000001000) (look (symbol-function 'rec::rec-hw-lookup)) (armed nil))
+  (let ((c (aref *threads* 0)) (k #xC000000000001000) (look (symbol-function 'rec::rec-sys-lookup)) (armed nil))
     (virtual-run 1 (lambda (c) c))
     (place (list #x38C60001 +b-self+) #x10000)
     (place (list #x38E70001 +b-self+) #x30000)
-    (setf (symbol-function 'rec::rec-hw-lookup)
+    (setf (symbol-function 'rec::rec-sys-lookup)
           (lambda (&rest a)
             (let ((slot (apply look a)))
               (when armed
@@ -365,7 +365,7 @@
     (thread-run 0 4)
     (setf (ppu-pc c) k armed t (aref (ppu-gpr c) 6) 0 (aref (ppu-gpr c) 7) 0)
     (thread-run 0 4)
-    (setf (symbol-function 'rec::rec-hw-lookup) look)
+    (setf (symbol-function 'rec::rec-sys-lookup) look)
     (out "a page moved between a block's lookup and its run: additions of the old page, of the new (expect 0 1)"
          (aref (ppu-gpr c) 6) (aref (ppu-gpr c) 7)))
   ;; the wait: thread 1 is inside, and comes out at the third look
