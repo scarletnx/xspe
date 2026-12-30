@@ -7,6 +7,13 @@ m68000   addx.l ccr X Z C                     00000015
 m68000   addx.l 1+1 clears Z                  00000000
 m68000   negx.b d0                            000000FF
 m68000   negx.b ccr X N C                     00000019
+m68000   negx.b 80                            00000080
+m68000   negx.b ccr X N V C                   0000001B
+m68000   negx.b 0 keeps Z                     00000004
+m68000   subx.b 80-1                          0000007F
+m68000   subx.b ccr V                         00000002
+m68000   subx.b 0-0-1                         000000FF
+m68000   subx.b ccr X N C                     00000019
 m68000   cmp.l ccr X N C                      00000019
 m68000   cmp.l d0 unchanged                   00000005
 m68000   divu.w d1,d0                         00032710
@@ -30,10 +37,24 @@ m68000   lsr.l #32: d0                        00000000
 m68000   lsr.l #32: ccr X Z C                 00000015
 m68000   sbcd 00-01-1                         00000098
 m68000   sbcd X C                             00000011
+m68000   sbcd 50-50                           00000000
+m68000   sbcd 50-50 Z kept                    00000004
 m68000   abcd 45+38                           00000083
 m68000   abcd X C                             00000000
 m68000   nbcd 01                              00000099
 m68000   nbcd X C                             00000011
+m68000   nbcd 00                              00000000
+m68000   nbcd 00 ccr                          00000004
+m68000   roxl.b #8,d0                         000000D2
+m68000   roxl.b #8 ccr X N C                  00000019
+m68000   roxr.b #8,d0                         0000004B
+m68000   roxr.b #8 ccr X C                    00000011
+m68000   roxl.l #33,d0                        12345678
+m68000   roxl.l #33 ccr X C                   00000011
+m68000   asl.l #32,d0                         00000000
+m68000   asl.l #32 ccr X Z V C                00000017
+m68000   asr.l #40,d0                         FFFFFFFF
+m68000   asr.l #40 ccr X N C                  00000019
 m68000   move.w d0,(a0)+: memory              00008001
 m68000   move.w: a0 + 2                       00003002
 m68000   move.w ccr N                         00000008
@@ -71,6 +92,13 @@ m68008   addx.l ccr X Z C                     00000015
 m68008   addx.l 1+1 clears Z                  00000000
 m68008   negx.b d0                            000000FF
 m68008   negx.b ccr X N C                     00000019
+m68008   negx.b 80                            00000080
+m68008   negx.b ccr X N V C                   0000001B
+m68008   negx.b 0 keeps Z                     00000004
+m68008   subx.b 80-1                          0000007F
+m68008   subx.b ccr V                         00000002
+m68008   subx.b 0-0-1                         000000FF
+m68008   subx.b ccr X N C                     00000019
 m68008   cmp.l ccr X N C                      00000019
 m68008   cmp.l d0 unchanged                   00000005
 m68008   divu.w d1,d0                         00032710
@@ -94,10 +122,24 @@ m68008   lsr.l #32: d0                        00000000
 m68008   lsr.l #32: ccr X Z C                 00000015
 m68008   sbcd 00-01-1                         00000098
 m68008   sbcd X C                             00000011
+m68008   sbcd 50-50                           00000000
+m68008   sbcd 50-50 Z kept                    00000004
 m68008   abcd 45+38                           00000083
 m68008   abcd X C                             00000000
 m68008   nbcd 01                              00000099
 m68008   nbcd X C                             00000011
+m68008   nbcd 00                              00000000
+m68008   nbcd 00 ccr                          00000004
+m68008   roxl.b #8,d0                         000000D2
+m68008   roxl.b #8 ccr X N C                  00000019
+m68008   roxr.b #8,d0                         0000004B
+m68008   roxr.b #8 ccr X C                    00000011
+m68008   roxl.l #33,d0                        12345678
+m68008   roxl.l #33 ccr X C                   00000011
+m68008   asl.l #32,d0                         00000000
+m68008   asl.l #32 ccr X Z V C                00000017
+m68008   asr.l #40,d0                         FFFFFFFF
+m68008   asr.l #40 ccr X N C                  00000019
 m68008   move.w d0,(a0)+: memory              00008001
 m68008   move.w: a0 + 2                       00003002
 m68008   move.w ccr N                         00000008
@@ -135,6 +177,13 @@ m68010   addx.l ccr X Z C                     00000015
 m68010   addx.l 1+1 clears Z                  00000000
 m68010   negx.b d0                            000000FF
 m68010   negx.b ccr X N C                     00000019
+m68010   negx.b 80                            00000080
+m68010   negx.b ccr X N V C                   0000001B
+m68010   negx.b 0 keeps Z                     00000004
+m68010   subx.b 80-1                          0000007F
+m68010   subx.b ccr V                         00000002
+m68010   subx.b 0-0-1                         000000FF
+m68010   subx.b ccr X N C                     00000019
 m68010   cmp.l ccr X N C                      00000019
 m68010   cmp.l d0 unchanged                   00000005
 m68010   divu.w d1,d0                         00032710
@@ -158,10 +207,24 @@ m68010   lsr.l #32: d0                        00000000
 m68010   lsr.l #32: ccr X Z C                 00000015
 m68010   sbcd 00-01-1                         00000098
 m68010   sbcd X C                             00000011
+m68010   sbcd 50-50                           00000000
+m68010   sbcd 50-50 Z kept                    00000004
 m68010   abcd 45+38                           00000083
 m68010   abcd X C                             00000000
 m68010   nbcd 01                              00000099
 m68010   nbcd X C                             00000011
+m68010   nbcd 00                              00000000
+m68010   nbcd 00 ccr                          00000004
+m68010   roxl.b #8,d0                         000000D2
+m68010   roxl.b #8 ccr X N C                  00000019
+m68010   roxr.b #8,d0                         0000004B
+m68010   roxr.b #8 ccr X C                    00000011
+m68010   roxl.l #33,d0                        12345678
+m68010   roxl.l #33 ccr X C                   00000011
+m68010   asl.l #32,d0                         00000000
+m68010   asl.l #32 ccr X Z V C                00000017
+m68010   asr.l #40,d0                         FFFFFFFF
+m68010   asr.l #40 ccr X N C                  00000019
 m68010   move.w d0,(a0)+: memory              00008001
 m68010   move.w: a0 + 2                       00003002
 m68010   move.w ccr N                         00000008
@@ -199,6 +262,13 @@ m68ec020 addx.l ccr X Z C                     00000015
 m68ec020 addx.l 1+1 clears Z                  00000000
 m68ec020 negx.b d0                            000000FF
 m68ec020 negx.b ccr X N C                     00000019
+m68ec020 negx.b 80                            00000080
+m68ec020 negx.b ccr X N V C                   0000001B
+m68ec020 negx.b 0 keeps Z                     00000004
+m68ec020 subx.b 80-1                          0000007F
+m68ec020 subx.b ccr V                         00000002
+m68ec020 subx.b 0-0-1                         000000FF
+m68ec020 subx.b ccr X N C                     00000019
 m68ec020 cmp.l ccr X N C                      00000019
 m68ec020 cmp.l d0 unchanged                   00000005
 m68ec020 divu.w d1,d0                         00032710
@@ -222,10 +292,24 @@ m68ec020 lsr.l #32: d0                        00000000
 m68ec020 lsr.l #32: ccr X Z C                 00000015
 m68ec020 sbcd 00-01-1                         00000098
 m68ec020 sbcd X C                             00000011
+m68ec020 sbcd 50-50                           00000000
+m68ec020 sbcd 50-50 Z kept                    00000004
 m68ec020 abcd 45+38                           00000083
 m68ec020 abcd X C                             00000000
 m68ec020 nbcd 01                              00000099
 m68ec020 nbcd X C                             00000011
+m68ec020 nbcd 00                              00000000
+m68ec020 nbcd 00 ccr                          00000004
+m68ec020 roxl.b #8,d0                         000000D2
+m68ec020 roxl.b #8 ccr X N C                  00000019
+m68ec020 roxr.b #8,d0                         0000004B
+m68ec020 roxr.b #8 ccr X C                    00000011
+m68ec020 roxl.l #33,d0                        12345678
+m68ec020 roxl.l #33 ccr X C                   00000011
+m68ec020 asl.l #32,d0                         00000000
+m68ec020 asl.l #32 ccr X Z V C                00000017
+m68ec020 asr.l #40,d0                         FFFFFFFF
+m68ec020 asr.l #40 ccr X N C                  00000019
 m68ec020 move.w d0,(a0)+: memory              00008001
 m68ec020 move.w: a0 + 2                       00003002
 m68ec020 move.w ccr N                         00000008
@@ -265,6 +349,13 @@ m68020   addx.l ccr X Z C                     00000015
 m68020   addx.l 1+1 clears Z                  00000000
 m68020   negx.b d0                            000000FF
 m68020   negx.b ccr X N C                     00000019
+m68020   negx.b 80                            00000080
+m68020   negx.b ccr X N V C                   0000001B
+m68020   negx.b 0 keeps Z                     00000004
+m68020   subx.b 80-1                          0000007F
+m68020   subx.b ccr V                         00000002
+m68020   subx.b 0-0-1                         000000FF
+m68020   subx.b ccr X N C                     00000019
 m68020   cmp.l ccr X N C                      00000019
 m68020   cmp.l d0 unchanged                   00000005
 m68020   divu.w d1,d0                         00032710
@@ -288,10 +379,24 @@ m68020   lsr.l #32: d0                        00000000
 m68020   lsr.l #32: ccr X Z C                 00000015
 m68020   sbcd 00-01-1                         00000098
 m68020   sbcd X C                             00000011
+m68020   sbcd 50-50                           00000000
+m68020   sbcd 50-50 Z kept                    00000004
 m68020   abcd 45+38                           00000083
 m68020   abcd X C                             00000000
 m68020   nbcd 01                              00000099
 m68020   nbcd X C                             00000011
+m68020   nbcd 00                              00000000
+m68020   nbcd 00 ccr                          00000004
+m68020   roxl.b #8,d0                         000000D2
+m68020   roxl.b #8 ccr X N C                  00000019
+m68020   roxr.b #8,d0                         0000004B
+m68020   roxr.b #8 ccr X C                    00000011
+m68020   roxl.l #33,d0                        12345678
+m68020   roxl.l #33 ccr X C                   00000011
+m68020   asl.l #32,d0                         00000000
+m68020   asl.l #32 ccr X Z V C                00000017
+m68020   asr.l #40,d0                         FFFFFFFF
+m68020   asr.l #40 ccr X N C                  00000019
 m68020   move.w d0,(a0)+: memory              00008001
 m68020   move.w: a0 + 2                       00003002
 m68020   move.w ccr N                         00000008
@@ -331,6 +436,13 @@ m68ec030 addx.l ccr X Z C                     00000015
 m68ec030 addx.l 1+1 clears Z                  00000000
 m68ec030 negx.b d0                            000000FF
 m68ec030 negx.b ccr X N C                     00000019
+m68ec030 negx.b 80                            00000080
+m68ec030 negx.b ccr X N V C                   0000001B
+m68ec030 negx.b 0 keeps Z                     00000004
+m68ec030 subx.b 80-1                          0000007F
+m68ec030 subx.b ccr V                         00000002
+m68ec030 subx.b 0-0-1                         000000FF
+m68ec030 subx.b ccr X N C                     00000019
 m68ec030 cmp.l ccr X N C                      00000019
 m68ec030 cmp.l d0 unchanged                   00000005
 m68ec030 divu.w d1,d0                         00032710
@@ -354,10 +466,24 @@ m68ec030 lsr.l #32: d0                        00000000
 m68ec030 lsr.l #32: ccr X Z C                 00000015
 m68ec030 sbcd 00-01-1                         00000098
 m68ec030 sbcd X C                             00000011
+m68ec030 sbcd 50-50                           00000000
+m68ec030 sbcd 50-50 Z kept                    00000004
 m68ec030 abcd 45+38                           00000083
 m68ec030 abcd X C                             00000000
 m68ec030 nbcd 01                              00000099
 m68ec030 nbcd X C                             00000011
+m68ec030 nbcd 00                              00000000
+m68ec030 nbcd 00 ccr                          00000004
+m68ec030 roxl.b #8,d0                         000000D2
+m68ec030 roxl.b #8 ccr X N C                  00000019
+m68ec030 roxr.b #8,d0                         0000004B
+m68ec030 roxr.b #8 ccr X C                    00000011
+m68ec030 roxl.l #33,d0                        12345678
+m68ec030 roxl.l #33 ccr X C                   00000011
+m68ec030 asl.l #32,d0                         00000000
+m68ec030 asl.l #32 ccr X Z V C                00000017
+m68ec030 asr.l #40,d0                         FFFFFFFF
+m68ec030 asr.l #40 ccr X N C                  00000019
 m68ec030 move.w d0,(a0)+: memory              00008001
 m68ec030 move.w: a0 + 2                       00003002
 m68ec030 move.w ccr N                         00000008
@@ -397,6 +523,13 @@ m68030   addx.l ccr X Z C                     00000015
 m68030   addx.l 1+1 clears Z                  00000000
 m68030   negx.b d0                            000000FF
 m68030   negx.b ccr X N C                     00000019
+m68030   negx.b 80                            00000080
+m68030   negx.b ccr X N V C                   0000001B
+m68030   negx.b 0 keeps Z                     00000004
+m68030   subx.b 80-1                          0000007F
+m68030   subx.b ccr V                         00000002
+m68030   subx.b 0-0-1                         000000FF
+m68030   subx.b ccr X N C                     00000019
 m68030   cmp.l ccr X N C                      00000019
 m68030   cmp.l d0 unchanged                   00000005
 m68030   divu.w d1,d0                         00032710
@@ -420,10 +553,24 @@ m68030   lsr.l #32: d0                        00000000
 m68030   lsr.l #32: ccr X Z C                 00000015
 m68030   sbcd 00-01-1                         00000098
 m68030   sbcd X C                             00000011
+m68030   sbcd 50-50                           00000000
+m68030   sbcd 50-50 Z kept                    00000004
 m68030   abcd 45+38                           00000083
 m68030   abcd X C                             00000000
 m68030   nbcd 01                              00000099
 m68030   nbcd X C                             00000011
+m68030   nbcd 00                              00000000
+m68030   nbcd 00 ccr                          00000004
+m68030   roxl.b #8,d0                         000000D2
+m68030   roxl.b #8 ccr X N C                  00000019
+m68030   roxr.b #8,d0                         0000004B
+m68030   roxr.b #8 ccr X C                    00000011
+m68030   roxl.l #33,d0                        12345678
+m68030   roxl.l #33 ccr X C                   00000011
+m68030   asl.l #32,d0                         00000000
+m68030   asl.l #32 ccr X Z V C                00000017
+m68030   asr.l #40,d0                         FFFFFFFF
+m68030   asr.l #40 ccr X N C                  00000019
 m68030   move.w d0,(a0)+: memory              00008001
 m68030   move.w: a0 + 2                       00003002
 m68030   move.w ccr N                         00000008
@@ -463,6 +610,13 @@ m68ec040 addx.l ccr X Z C                     00000015
 m68ec040 addx.l 1+1 clears Z                  00000000
 m68ec040 negx.b d0                            000000FF
 m68ec040 negx.b ccr X N C                     00000019
+m68ec040 negx.b 80                            00000080
+m68ec040 negx.b ccr X N V C                   0000001B
+m68ec040 negx.b 0 keeps Z                     00000004
+m68ec040 subx.b 80-1                          0000007F
+m68ec040 subx.b ccr V                         00000002
+m68ec040 subx.b 0-0-1                         000000FF
+m68ec040 subx.b ccr X N C                     00000019
 m68ec040 cmp.l ccr X N C                      00000019
 m68ec040 cmp.l d0 unchanged                   00000005
 m68ec040 divu.w d1,d0                         00032710
@@ -486,10 +640,24 @@ m68ec040 lsr.l #32: d0                        00000000
 m68ec040 lsr.l #32: ccr X Z C                 00000015
 m68ec040 sbcd 00-01-1                         00000098
 m68ec040 sbcd X C                             00000011
+m68ec040 sbcd 50-50                           00000000
+m68ec040 sbcd 50-50 Z kept                    00000004
 m68ec040 abcd 45+38                           00000083
 m68ec040 abcd X C                             00000000
 m68ec040 nbcd 01                              00000099
 m68ec040 nbcd X C                             00000011
+m68ec040 nbcd 00                              00000000
+m68ec040 nbcd 00 ccr                          00000004
+m68ec040 roxl.b #8,d0                         000000D2
+m68ec040 roxl.b #8 ccr X N C                  00000019
+m68ec040 roxr.b #8,d0                         0000004B
+m68ec040 roxr.b #8 ccr X C                    00000011
+m68ec040 roxl.l #33,d0                        12345678
+m68ec040 roxl.l #33 ccr X C                   00000011
+m68ec040 asl.l #32,d0                         00000000
+m68ec040 asl.l #32 ccr X Z V C                00000017
+m68ec040 asr.l #40,d0                         FFFFFFFF
+m68ec040 asr.l #40 ccr X N C                  00000019
 m68ec040 move.w d0,(a0)+: memory              00008001
 m68ec040 move.w: a0 + 2                       00003002
 m68ec040 move.w ccr N                         00000008
@@ -529,6 +697,13 @@ m68lc040 addx.l ccr X Z C                     00000015
 m68lc040 addx.l 1+1 clears Z                  00000000
 m68lc040 negx.b d0                            000000FF
 m68lc040 negx.b ccr X N C                     00000019
+m68lc040 negx.b 80                            00000080
+m68lc040 negx.b ccr X N V C                   0000001B
+m68lc040 negx.b 0 keeps Z                     00000004
+m68lc040 subx.b 80-1                          0000007F
+m68lc040 subx.b ccr V                         00000002
+m68lc040 subx.b 0-0-1                         000000FF
+m68lc040 subx.b ccr X N C                     00000019
 m68lc040 cmp.l ccr X N C                      00000019
 m68lc040 cmp.l d0 unchanged                   00000005
 m68lc040 divu.w d1,d0                         00032710
@@ -552,10 +727,24 @@ m68lc040 lsr.l #32: d0                        00000000
 m68lc040 lsr.l #32: ccr X Z C                 00000015
 m68lc040 sbcd 00-01-1                         00000098
 m68lc040 sbcd X C                             00000011
+m68lc040 sbcd 50-50                           00000000
+m68lc040 sbcd 50-50 Z kept                    00000004
 m68lc040 abcd 45+38                           00000083
 m68lc040 abcd X C                             00000000
 m68lc040 nbcd 01                              00000099
 m68lc040 nbcd X C                             00000011
+m68lc040 nbcd 00                              00000000
+m68lc040 nbcd 00 ccr                          00000004
+m68lc040 roxl.b #8,d0                         000000D2
+m68lc040 roxl.b #8 ccr X N C                  00000019
+m68lc040 roxr.b #8,d0                         0000004B
+m68lc040 roxr.b #8 ccr X C                    00000011
+m68lc040 roxl.l #33,d0                        12345678
+m68lc040 roxl.l #33 ccr X C                   00000011
+m68lc040 asl.l #32,d0                         00000000
+m68lc040 asl.l #32 ccr X Z V C                00000017
+m68lc040 asr.l #40,d0                         FFFFFFFF
+m68lc040 asr.l #40 ccr X N C                  00000019
 m68lc040 move.w d0,(a0)+: memory              00008001
 m68lc040 move.w: a0 + 2                       00003002
 m68lc040 move.w ccr N                         00000008
@@ -595,6 +784,13 @@ m68040   addx.l ccr X Z C                     00000015
 m68040   addx.l 1+1 clears Z                  00000000
 m68040   negx.b d0                            000000FF
 m68040   negx.b ccr X N C                     00000019
+m68040   negx.b 80                            00000080
+m68040   negx.b ccr X N V C                   0000001B
+m68040   negx.b 0 keeps Z                     00000004
+m68040   subx.b 80-1                          0000007F
+m68040   subx.b ccr V                         00000002
+m68040   subx.b 0-0-1                         000000FF
+m68040   subx.b ccr X N C                     00000019
 m68040   cmp.l ccr X N C                      00000019
 m68040   cmp.l d0 unchanged                   00000005
 m68040   divu.w d1,d0                         00032710
@@ -618,10 +814,24 @@ m68040   lsr.l #32: d0                        00000000
 m68040   lsr.l #32: ccr X Z C                 00000015
 m68040   sbcd 00-01-1                         00000098
 m68040   sbcd X C                             00000011
+m68040   sbcd 50-50                           00000000
+m68040   sbcd 50-50 Z kept                    00000004
 m68040   abcd 45+38                           00000083
 m68040   abcd X C                             00000000
 m68040   nbcd 01                              00000099
 m68040   nbcd X C                             00000011
+m68040   nbcd 00                              00000000
+m68040   nbcd 00 ccr                          00000004
+m68040   roxl.b #8,d0                         000000D2
+m68040   roxl.b #8 ccr X N C                  00000019
+m68040   roxr.b #8,d0                         0000004B
+m68040   roxr.b #8 ccr X C                    00000011
+m68040   roxl.l #33,d0                        12345678
+m68040   roxl.l #33 ccr X C                   00000011
+m68040   asl.l #32,d0                         00000000
+m68040   asl.l #32 ccr X Z V C                00000017
+m68040   asr.l #40,d0                         FFFFFFFF
+m68040   asr.l #40 ccr X N C                  00000019
 m68040   move.w d0,(a0)+: memory              00008001
 m68040   move.w: a0 + 2                       00003002
 m68040   move.w ccr N                         00000008
@@ -661,6 +871,13 @@ m68ec060 addx.l ccr X Z C                     00000015
 m68ec060 addx.l 1+1 clears Z                  00000000
 m68ec060 negx.b d0                            000000FF
 m68ec060 negx.b ccr X N C                     00000019
+m68ec060 negx.b 80                            00000080
+m68ec060 negx.b ccr X N V C                   0000001B
+m68ec060 negx.b 0 keeps Z                     00000004
+m68ec060 subx.b 80-1                          0000007F
+m68ec060 subx.b ccr V                         00000002
+m68ec060 subx.b 0-0-1                         000000FF
+m68ec060 subx.b ccr X N C                     00000019
 m68ec060 cmp.l ccr X N C                      00000019
 m68ec060 cmp.l d0 unchanged                   00000005
 m68ec060 divu.w d1,d0                         00032710
@@ -684,10 +901,24 @@ m68ec060 lsr.l #32: d0                        00000000
 m68ec060 lsr.l #32: ccr X Z C                 00000015
 m68ec060 sbcd 00-01-1                         00000098
 m68ec060 sbcd X C                             00000011
+m68ec060 sbcd 50-50                           00000000
+m68ec060 sbcd 50-50 Z kept                    00000004
 m68ec060 abcd 45+38                           00000083
 m68ec060 abcd X C                             00000000
 m68ec060 nbcd 01                              00000099
 m68ec060 nbcd X C                             00000011
+m68ec060 nbcd 00                              00000000
+m68ec060 nbcd 00 ccr                          00000004
+m68ec060 roxl.b #8,d0                         000000D2
+m68ec060 roxl.b #8 ccr X N C                  00000019
+m68ec060 roxr.b #8,d0                         0000004B
+m68ec060 roxr.b #8 ccr X C                    00000011
+m68ec060 roxl.l #33,d0                        12345678
+m68ec060 roxl.l #33 ccr X C                   00000011
+m68ec060 asl.l #32,d0                         00000000
+m68ec060 asl.l #32 ccr X Z V C                00000017
+m68ec060 asr.l #40,d0                         FFFFFFFF
+m68ec060 asr.l #40 ccr X N C                  00000019
 m68ec060 move.w d0,(a0)+: memory              00008001
 m68ec060 move.w: a0 + 2                       00003002
 m68ec060 move.w ccr N                         00000008
@@ -727,6 +958,13 @@ m68lc060 addx.l ccr X Z C                     00000015
 m68lc060 addx.l 1+1 clears Z                  00000000
 m68lc060 negx.b d0                            000000FF
 m68lc060 negx.b ccr X N C                     00000019
+m68lc060 negx.b 80                            00000080
+m68lc060 negx.b ccr X N V C                   0000001B
+m68lc060 negx.b 0 keeps Z                     00000004
+m68lc060 subx.b 80-1                          0000007F
+m68lc060 subx.b ccr V                         00000002
+m68lc060 subx.b 0-0-1                         000000FF
+m68lc060 subx.b ccr X N C                     00000019
 m68lc060 cmp.l ccr X N C                      00000019
 m68lc060 cmp.l d0 unchanged                   00000005
 m68lc060 divu.w d1,d0                         00032710
@@ -750,10 +988,24 @@ m68lc060 lsr.l #32: d0                        00000000
 m68lc060 lsr.l #32: ccr X Z C                 00000015
 m68lc060 sbcd 00-01-1                         00000098
 m68lc060 sbcd X C                             00000011
+m68lc060 sbcd 50-50                           00000000
+m68lc060 sbcd 50-50 Z kept                    00000004
 m68lc060 abcd 45+38                           00000083
 m68lc060 abcd X C                             00000000
 m68lc060 nbcd 01                              00000099
 m68lc060 nbcd X C                             00000011
+m68lc060 nbcd 00                              00000000
+m68lc060 nbcd 00 ccr                          00000004
+m68lc060 roxl.b #8,d0                         000000D2
+m68lc060 roxl.b #8 ccr X N C                  00000019
+m68lc060 roxr.b #8,d0                         0000004B
+m68lc060 roxr.b #8 ccr X C                    00000011
+m68lc060 roxl.l #33,d0                        12345678
+m68lc060 roxl.l #33 ccr X C                   00000011
+m68lc060 asl.l #32,d0                         00000000
+m68lc060 asl.l #32 ccr X Z V C                00000017
+m68lc060 asr.l #40,d0                         FFFFFFFF
+m68lc060 asr.l #40 ccr X N C                  00000019
 m68lc060 move.w d0,(a0)+: memory              00008001
 m68lc060 move.w: a0 + 2                       00003002
 m68lc060 move.w ccr N                         00000008
@@ -793,6 +1045,13 @@ m68060   addx.l ccr X Z C                     00000015
 m68060   addx.l 1+1 clears Z                  00000000
 m68060   negx.b d0                            000000FF
 m68060   negx.b ccr X N C                     00000019
+m68060   negx.b 80                            00000080
+m68060   negx.b ccr X N V C                   0000001B
+m68060   negx.b 0 keeps Z                     00000004
+m68060   subx.b 80-1                          0000007F
+m68060   subx.b ccr V                         00000002
+m68060   subx.b 0-0-1                         000000FF
+m68060   subx.b ccr X N C                     00000019
 m68060   cmp.l ccr X N C                      00000019
 m68060   cmp.l d0 unchanged                   00000005
 m68060   divu.w d1,d0                         00032710
@@ -816,10 +1075,24 @@ m68060   lsr.l #32: d0                        00000000
 m68060   lsr.l #32: ccr X Z C                 00000015
 m68060   sbcd 00-01-1                         00000098
 m68060   sbcd X C                             00000011
+m68060   sbcd 50-50                           00000000
+m68060   sbcd 50-50 Z kept                    00000004
 m68060   abcd 45+38                           00000083
 m68060   abcd X C                             00000000
 m68060   nbcd 01                              00000099
 m68060   nbcd X C                             00000011
+m68060   nbcd 00                              00000000
+m68060   nbcd 00 ccr                          00000004
+m68060   roxl.b #8,d0                         000000D2
+m68060   roxl.b #8 ccr X N C                  00000019
+m68060   roxr.b #8,d0                         0000004B
+m68060   roxr.b #8 ccr X C                    00000011
+m68060   roxl.l #33,d0                        12345678
+m68060   roxl.l #33 ccr X C                   00000011
+m68060   asl.l #32,d0                         00000000
+m68060   asl.l #32 ccr X Z V C                00000017
+m68060   asr.l #40,d0                         FFFFFFFF
+m68060   asr.l #40 ccr X N C                  00000019
 m68060   move.w d0,(a0)+: memory              00008001
 m68060   move.w: a0 + 2                       00003002
 m68060   move.w ccr N                         00000008
@@ -859,6 +1132,13 @@ cpu32    addx.l ccr X Z C                     00000015
 cpu32    addx.l 1+1 clears Z                  00000000
 cpu32    negx.b d0                            000000FF
 cpu32    negx.b ccr X N C                     00000019
+cpu32    negx.b 80                            00000080
+cpu32    negx.b ccr X N V C                   0000001B
+cpu32    negx.b 0 keeps Z                     00000004
+cpu32    subx.b 80-1                          0000007F
+cpu32    subx.b ccr V                         00000002
+cpu32    subx.b 0-0-1                         000000FF
+cpu32    subx.b ccr X N C                     00000019
 cpu32    cmp.l ccr X N C                      00000019
 cpu32    cmp.l d0 unchanged                   00000005
 cpu32    divu.w d1,d0                         00032710
@@ -882,10 +1162,24 @@ cpu32    lsr.l #32: d0                        00000000
 cpu32    lsr.l #32: ccr X Z C                 00000015
 cpu32    sbcd 00-01-1                         00000098
 cpu32    sbcd X C                             00000011
+cpu32    sbcd 50-50                           00000000
+cpu32    sbcd 50-50 Z kept                    00000004
 cpu32    abcd 45+38                           00000083
 cpu32    abcd X C                             00000000
 cpu32    nbcd 01                              00000099
 cpu32    nbcd X C                             00000011
+cpu32    nbcd 00                              00000000
+cpu32    nbcd 00 ccr                          00000004
+cpu32    roxl.b #8,d0                         000000D2
+cpu32    roxl.b #8 ccr X N C                  00000019
+cpu32    roxr.b #8,d0                         0000004B
+cpu32    roxr.b #8 ccr X C                    00000011
+cpu32    roxl.l #33,d0                        12345678
+cpu32    roxl.l #33 ccr X C                   00000011
+cpu32    asl.l #32,d0                         00000000
+cpu32    asl.l #32 ccr X Z V C                00000017
+cpu32    asr.l #40,d0                         FFFFFFFF
+cpu32    asr.l #40 ccr X N C                  00000019
 cpu32    move.w d0,(a0)+: memory              00008001
 cpu32    move.w: a0 + 2                       00003002
 cpu32    move.w ccr N                         00000008
@@ -923,6 +1217,13 @@ scc68070 addx.l ccr X Z C                     00000015
 scc68070 addx.l 1+1 clears Z                  00000000
 scc68070 negx.b d0                            000000FF
 scc68070 negx.b ccr X N C                     00000019
+scc68070 negx.b 80                            00000080
+scc68070 negx.b ccr X N V C                   0000001B
+scc68070 negx.b 0 keeps Z                     00000004
+scc68070 subx.b 80-1                          0000007F
+scc68070 subx.b ccr V                         00000002
+scc68070 subx.b 0-0-1                         000000FF
+scc68070 subx.b ccr X N C                     00000019
 scc68070 cmp.l ccr X N C                      00000019
 scc68070 cmp.l d0 unchanged                   00000005
 scc68070 divu.w d1,d0                         00032710
@@ -946,10 +1247,24 @@ scc68070 lsr.l #32: d0                        00000000
 scc68070 lsr.l #32: ccr X Z C                 00000015
 scc68070 sbcd 00-01-1                         00000098
 scc68070 sbcd X C                             00000011
+scc68070 sbcd 50-50                           00000000
+scc68070 sbcd 50-50 Z kept                    00000004
 scc68070 abcd 45+38                           00000083
 scc68070 abcd X C                             00000000
 scc68070 nbcd 01                              00000099
 scc68070 nbcd X C                             00000011
+scc68070 nbcd 00                              00000000
+scc68070 nbcd 00 ccr                          00000004
+scc68070 roxl.b #8,d0                         000000D2
+scc68070 roxl.b #8 ccr X N C                  00000019
+scc68070 roxr.b #8,d0                         0000004B
+scc68070 roxr.b #8 ccr X C                    00000011
+scc68070 roxl.l #33,d0                        12345678
+scc68070 roxl.l #33 ccr X C                   00000011
+scc68070 asl.l #32,d0                         00000000
+scc68070 asl.l #32 ccr X Z V C                00000017
+scc68070 asr.l #40,d0                         FFFFFFFF
+scc68070 asr.l #40 ccr X N C                  00000019
 scc68070 move.w d0,(a0)+: memory              00008001
 scc68070 move.w: a0 + 2                       00003002
 scc68070 move.w ccr N                         00000008
@@ -1389,5 +1704,4 @@ m68020   rtm t1: cal restored                 00000060
 m68020   rtm t1: caller sp+4                  00008004
 m68020   rtm t1: a5 restored                  AABBCCDD
 m68000   undescribed encodings (all 15 models) 00000000
-1391 checks, 0 wrong
-[exit 0]
+1706 checks, 0 wrong
