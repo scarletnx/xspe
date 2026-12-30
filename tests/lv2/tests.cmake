@@ -64,6 +64,18 @@ if(UNIX)
     add_test(NAME lv2_wait_word COMMAND lv2_wait_word)
 endif()
 
+# lv2_wait_loop: the shared loop's ticks, its reads of the clock and how late it ends, on a made-up clock
+add_executable(lv2_wait_loop ${CMAKE_CURRENT_LIST_DIR}/waitloop.c)
+target_include_directories(lv2_wait_loop PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+add_test(NAME lv2_wait_loop COMMAND lv2_wait_loop)
+# lv2_wait_pause: the same with the Cell's looks to a read of the clock, and the pause in the code of a kit for LV2 and
+# in a POWER's
+if(UNIX AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    add_test(NAME lv2_wait_pause COMMAND ${CMAKE_COMMAND} ${lv2_ctil}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_wait_pause.rsp -DCC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_wait_pause -P ${CMAKE_CURRENT_LIST_DIR}/pause.cmake)
+endif()
+
 find_program(XSPE_PYTHON3 python3)
 if(XSPE_PYTHON3)
     # the packer (tools/lv2/lv2pack.py): a known program gives known bytes, and what is none is refused

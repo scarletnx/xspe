@@ -1331,6 +1331,7 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 #define CTIL_LINE_YIELD() LV2_SC(sys_timer_usleep, 50u)
 #endif
 #include "../common/linestripe.h"
+#include "../common/waitword.h"
 
 /* ---- wait lateness & spin/sleep waits (src/core/wait.lisp) ---- */
 
@@ -1367,6 +1368,13 @@ uint64_t CTIL_N(host_wait_late)(void)
 	return lv2_wait_late_ns;
 }
 
+static uint8_t never_changed(const void *what, uint32_t was)
+{
+	(void)what;
+	(void)was;
+	return 0u;
+}
+
 void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 {
 	uint64_t end;
@@ -1375,18 +1383,20 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 		CTIL_N(host_sleep_usec)((ns + 999u) / 1000u);
 		return;
 	}
-	end = CTIL_N(host_dev_now_ns)() + ns;
+	end = ctil_wait_end(lv2_ticks(), ns, lv2_tick_hz);
 	if (way == 4 || way == 5) {
 		uint64_t late = CTIL_N(host_wait_late)();
 		if (ns > late)
 			CTIL_N(host_sleep_usec)((ns - late) / 1000u);
 	}
-	while (CTIL_N(host_dev_now_ns)() < end)
-		__asm__ __volatile__("or 27,27,27" : : : "memory");
-	__asm__ __volatile__("or 2,2,2" : : : "memory");
+	ctil_wait_loop(never_changed, NULL, 0, end, lv2_ticks);
 }
 
-#include "../common/waitword.h"
+/* a word of guest memory that no host address has as a whole */
+static uint8_t guest_word_changed(const void *ea, uint32_t was)
+{
+	return CTIL_N(host_mem_read32)(*(const uint32_t *)ea) != was;
+}
 
 uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint8_t way, uint32_t mhz)
 {
@@ -1399,22 +1409,13 @@ uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint
 		CTIL_N(host_sleep_usec)((ns + 999u) / 1000u);
 		return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
 	}
-	end = CTIL_N(host_dev_now_ns)() + ns;
+	end = ctil_wait_end(lv2_ticks(), ns, lv2_tick_hz);
 	if ((ea & 3u) == 0u && CTIL_MEM_FITS(ea, 4u)) {
 		uint8_t *sp = CTIL_N(mem_span)(ea, 4u);
 		if (CTIL_MEM_SPAN_OK(sp))
-			return ctil_wait_word_ns_loop((const uint32_t *)(const void *)sp, CTIL_MEM_BE32(expected), end,
-			                              CTIL_N(host_dev_now_ns));
+			return ctil_wait_loop(ctil_wait_word_changed, sp, CTIL_MEM_BE32(expected), end, lv2_ticks);
 	}
-	while (CTIL_N(host_dev_now_ns)() < end) {
-		if (CTIL_N(host_mem_read32)(ea) != expected) {
-			ctil_wait_word_done();
-			return 1u;
-		}
-		ctil_wait_word_pause();
-	}
-	ctil_wait_word_done();
-	return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+	return ctil_wait_loop(guest_word_changed, &ea, expected, end, lv2_ticks);
 }
 
 /* ---- /dev/ntsync multi-object syncpoints: none on LV2 ---- */

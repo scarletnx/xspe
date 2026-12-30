@@ -19,11 +19,12 @@
 #                               start.c, lv2nums.h and lv2imp.S made beside it
 # There is no C library, which __STDC_HOSTED__ 0 says to the files that ask, but not by -ffreestanding: that takes from
 # the compiler what it knows of memcpy, trunc and the others too, and each word of guest memory is a memcpy of 4 bytes,
-# which was then a call that copied byte by byte
+# which was then a call that copied byte by byte.
+# CTIL_CELL_PPE: LV2 runs on the Cell's PPE alone, which no macro of the compiler says for a 970's code (waitword.h)
 get_filename_component(xspe_lv2_inc ${CMAKE_CURRENT_LIST_DIR}/../ctil/resolute/common/inc ABSOLUTE)
-set(XSPE_LV2_CFLAGS --target=powerpc64-unknown-none-elf -mabi=elfv2 -mcpu=970 -U__STDC_HOSTED__ -D__STDC_HOSTED__=0
-    -Wno-builtin-macro-redefined -fno-pic -fno-stack-protector -ftls-model=local-exec -nostdlibinc
-    -isystem ${xspe_lv2_inc})
+set(XSPE_LV2_CFLAGS --target=powerpc64-unknown-none-elf -mabi=elfv2 -mcpu=970 -DCTIL_CELL_PPE
+    -U__STDC_HOSTED__ -D__STDC_HOSTED__=0 -Wno-builtin-macro-redefined
+    -fno-pic -fno-stack-protector -ftls-model=local-exec -nostdlibinc -isystem ${xspe_lv2_inc})
 
 function(xspe_lv2_ldflags out ld)
     # LV2 maps a program's segments in pages of 64 KiB
@@ -34,7 +35,7 @@ function(xspe_lv2_nums out src)
     set(${out}
         ${src}/src/core/package.lisp ${src}/src/core/types.lisp ${src}/src/core/bits.lisp
         ${src}/src/lib/package.lisp ${src}/src/core/crypto/sha1.lisp
-        ${src}/src/os/svcdef.lisp ${src}/src/os/lv2/package.lisp ${src}/src/os/lv2/svc.lisp
+        ${src}/src/os/svcdef.lisp ${src}/src/os/lv2/package.lisp ${src}/src/os/lv2/svc.lisp ${src}/src/os/lv2/wait.lisp
         ${src}/tools/lv2/lv2nums.lisp ${src}/src/sys/ps3/lv2/nid.lisp ${src}/src/sys/ps3/gen/funcs.lisp PARENT_SCOPE)
 endfunction()
 

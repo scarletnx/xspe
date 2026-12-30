@@ -2,12 +2,13 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The build of a kit for LV2 (cmake/lv2plat.cmake) runs it by tools/isagen/buildgen.cmake, with the files that
-;;;; tools/lv2/lv2prog.cmake (xspe_lv2_nums) names: SHA-1, LV2's calls (src/os/lv2/svc.lisp), this file,
+;;;; tools/lv2/lv2prog.cmake (xspe_lv2_nums) names: SHA-1, LV2's calls and waits (src/os/lv2), this file,
 ;;;; src/sys/ps3/lv2/nid.lisp and src/sys/ps3/gen/funcs.lisp, whose two forms this file defines. The header goes to
 ;;;; standard output (<build>/gen/lv2nums.h):
 ;;;;   LV2_NR_sys_tty_write    a call's number (r11 at the sc)
 ;;;;   LV2_ARGS_sys_tty_write  how many arguments it takes, which LV2_SC (lv2sc.h) checks
 ;;;;   LV2_NID_cellPadInit     a PRX function's NID, the word an import table names it by (nid.lisp, compute-nid)
+;;;;   LV2_WAIT_LOOKS          the looks of a wait between two reads of the clock (src/os/lv2/wait.lisp)
 ;;;; so the resolute that calls LV2 (tools/ctil/resolute/lv2) and the description that answers it (src/sys/ps3/lv2)
 ;;;; have one table. A call that src/os/lv2/svc.lisp does not declare has no line: a use of it does not compile.
 
@@ -20,6 +21,7 @@
 (defvar *nid-seen* (make-hash-table :test #'equal) "the PRX functions that have their line")
 
 (format t "/* lv2nums.h - LV2's calls and PRX NIDs, made by tools/lv2/lv2nums.lisp: do not edit. */~%")
+(format t "#define LV2_WAIT_LOOKS ~D~%" (os.lv2:ppe-wait-looks))
 (dolist (d os.lv2:*svc-decls*)
   (format t "#define LV2_NR_~A ~D~%#define LV2_ARGS_~A ~D~%" (third d) (first d) (third d) (length (getf (fourth d) :args))))
 

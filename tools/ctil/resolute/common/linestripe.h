@@ -12,6 +12,8 @@
 
 #include <stdint.h>
 
+#include "waitword.h"
+
 #define LINE_STRIPES 4096u
 
 #ifndef CTIL_ONE_THREAD
@@ -25,7 +27,7 @@ static inline void ctil_line_spin_pause(void)
 #elif defined(__aarch64__) || defined(__arm__)
 	__asm__ __volatile__("yield" : : : "memory");
 #elif defined(__powerpc__) || defined(__powerpc64__)
-	__asm__ __volatile__("or 27,27,27" : : : "memory");
+	ctil_wait_word_pause();
 #else
 	__asm__ __volatile__("" : : : "memory");
 #endif
@@ -33,9 +35,7 @@ static inline void ctil_line_spin_pause(void)
 
 static inline void ctil_line_spin_done(void)
 {
-#if defined(__powerpc__) || defined(__powerpc64__)
-	__asm__ __volatile__("or 2,2,2" : : : "memory");
-#endif
+	ctil_wait_word_done();
 }
 
 #ifndef CTIL_LINE_YIELD

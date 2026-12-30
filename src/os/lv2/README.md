@@ -8,6 +8,7 @@ LV2 is the PS3's kernel (GameOS). xspe is on both sides of it: the PS3 machine a
 - `svc.lisp`: the calls, one `defsvc-decl` each: number, name, result and arguments. The form is that of
   [`src/os/svcdef.lisp`](../svcdef.lisp), which Horizon's table uses too.
 - `struct.lisp`: the structs of those calls.
+- `wait.lisp`: what a wait that watches a word costs on the PPE, measured, and how often its loop reads the clock.
 - `host.lisp`: host functions of a kit on LV2, in Lisp over the calls (`lv2-call`, which reads a call's declaration): a
   host layer ([docs/ctil.md](../../../docs/ctil.md#resolutes)). The host files, and what a menu needs: a folder's names, a
   file written, another program started. `-DXSPE_LV2_LISP_HOST=ON` puts them in the place of the C ones, where there are
