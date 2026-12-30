@@ -293,7 +293,7 @@ if(XSPE_ADSP AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         list(APPEND nx_adsp_rec_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_second_guest(nx_adsp_rec_second ${nx_adsp_rec_gen} a32 x86 nxadsp)
-    xspe_lower_run(nx_adsp_rec nx_adsp_rec NO_ECL DROP "^of these, stepped:" ${nx_adsp_rec_lisp}
+    xspe_lower_run(nx_adsp_rec nx_adsp_rec NO_ECL DROP "^(of these, stepped|run: most interpreted):" ${nx_adsp_rec_lisp}
         --package-alias rec=rec-a32 ${nx_adsp_rec_second} ${CMAKE_CURRENT_LIST_DIR}/adsp_rec.lisp
         --package-alias-clear ${CMAKE_CURRENT_LIST_DIR}/adsp_rec_main.lisp)
     xspe_search_fixture(nx_adsp_rec_search TESTS nx_adsp_rec INPUT ${nx_adsp_rec_search_lisp})

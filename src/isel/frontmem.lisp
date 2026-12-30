@@ -34,7 +34,7 @@
       (declare (ignore fn))
       (let* ((args (cdr form))
              (va (nth address args))
-             (bytes (and size (nth size args))))
+             (bytes (if (consp size) (second size) (and size (nth size args)))))
         (case (car ranges)
           (:value (return-from guest-address-map-call (guest-call-value-expr ranges args guard)))
           (:pages (return-from guest-address-map-call

@@ -1199,15 +1199,17 @@
   ;; alignment is part of the look-up's one comparison: the low bits of the address that must be 0 are kept in what
   ;; the page's word is compared with. Who fills the table answers for what an entry says
   (defmacro define-guest-page-map (isa function &key (address 1) (size 2) value at (entries 64) (page-bits 12)
-                                                  (order :le))
+                                                  (order :le) unaligned)
     "declare that a call (FUNCTION cpu ...) of ISA's is an access of SIZE bytes at the virtual address ADDRESS (the
-     arguments' positions, 0 the CPU), a store of the argument VALUE or, without it, a load, whose page of 2^PAGE-BITS
-     bytes is looked up in the table of ENTRIES (a power of 2) at AT, an expression of the state. SIZE nil: no access, the
-     call's value is the physical address"
+     arguments' positions, 0 the CPU; SIZE (:bytes N): N in every call), a store of the argument VALUE or, without it,
+     a load, whose page of 2^PAGE-BITS bytes is looked up in the table of ENTRIES (a power of 2) at AT, an expression
+     of the state. SIZE nil: no access, the call's value is the physical address. UNALIGNED t: the machine takes an
+     address that is no multiple of the size, and so does the access, inside the one page"
     `(eval-when (:compile-toplevel :load-toplevel :execute)
        (declare-guest-address-map
         '(,isa ,function ,address ,size
-          (:pages :value ,value :at ,at :entries ,entries :page-bits ,page-bits :order ,order)))))
+          (:pages :value ,value :at ,at :entries ,entries :page-bits ,page-bits :order ,order
+                  :unaligned ,unaligned)))))
 
   (defmacro define-guest-left-call (isa function)
     "declare that an instruction of ISA's that calls FUNCTION is the interpreter's: what leads to the call is a guard"
@@ -1230,14 +1232,18 @@
 
   (defun guest-page-map-expr (map va bytes args guard)
     "the access of BYTES at VA by a call with ARGS through the table that MAP (:pages ...) is"
-    (destructuring-bind (&key value at entries page-bits order) (cdr map)
+    (destructuring-bind (&key value at entries page-bits order unaligned) (cdr map)
       (let* ((v 'va) (e 'entry) (n (* 8 (or bytes 0))) (value (and value (nth value args))) (row (* 16 (1- entries)))
              (pa `(wrap 64 (+ ,v (wmem-read 64 (wrap 64 (+ ,e 8)) :le))))
              (access (cond ((null bytes) pa) (value `(wmem-write ,n ,pa (wrap ,n ,value) ,order)) (t `(wmem-read ,n ,pa ,order))))
-             (bits (logior (- (ash 1 64) (ash 1 page-bits)) (1- (or bytes 1)))))
+             (page (- (ash 1 64) (ash 1 page-bits))) (past (1- (or bytes 1)))
+             ;; the last byte's page: in the next page it is another entry's, which this one is not
+             (tag (if (and unaligned (> past 0))
+                      `(logand (wrap 64 (+ ,v ,past)) ,page)
+                      `(logand ,v ,(logior page past)))))
         `(let* ((,v ,va) (,e (wrap 64 (+ ,at (logand (ash ,v ,(- 4 page-bits)) ,row)))))
            ,(if guard
-                `(if (not (= (wmem-read 64 ,e :le) (logand ,v ,bits))) (core::raise :address-map) ,access)
+                `(if (not (= (wmem-read 64 ,e :le) ,tag)) (core::raise :address-map) ,access)
                 access)))))
 
   (defun guest-address-map-sample (maps)

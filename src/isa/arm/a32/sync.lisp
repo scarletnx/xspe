@@ -80,7 +80,7 @@
 ;; STREX ... ([instrs32] STREX_Op_A): DATA (SIZE bytes) at Rn + IMM32 where
 ;; the monitor passes; Rd 0 when stored, else 1; the monitor cleared
 (defmacro strex-op (size d n imm32 data)
-  (if (and (build-has :threads-host) (getf (find-mem 'arm nil) :space))
+  (if (and (build-has :threads-host) (getf (find-mem 'arm nil) :space) (not (a32-pages-p)))
       `(let ((addr (wrap 32 (+ (r ,n) ,imm32))))
          (if (/= (logand addr ,(- size 1)) 0)
              (raise :alignment)
