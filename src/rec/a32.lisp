@@ -174,6 +174,7 @@
         ((rec-a32-watch "CODE-MARK")
          `(progn (,(rec-a32-watch "CODE-MARK") (wrap 32 ,addr)) (mem-read ,bits ,addr :le)))
         ((rec-a32-system "LLE-CODE-READ") `(,(rec-a32-system "LLE-CODE-READ") ,bits (wrap 32 ,addr)))
+        ((getf (core::find-mem 'arm nil) :space) `(wmem-read ,bits (ldb (byte 32 0) ,addr))) ; the wide space
         (t `(mem-read ,bits ,addr :le))))
 
 ;; An interpreted instruction that only loads (REC-PURE-LOAD-P) changes nothing the board's loop looks at between
