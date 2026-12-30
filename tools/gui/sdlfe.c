@@ -7,12 +7,18 @@
 
 #include <SDL3/SDL.h>
 
+#include "../ctil/resolute/sdl3/padsdl.h"
+#include "../ctil/resolute/window/winfit.h"
+
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <sys/socket.h>
+#endif
 
 #if defined(SDL_PLATFORM_ANDROID)
 #include <jni.h>
@@ -30,7 +36,7 @@
    direction (xp_render_scale); below 1 the canvas is always REN's, and the GPU scales TEX up with a linear filter
    (the renderer's logical size is the canvas's, so the pointer comes in the canvas's dots). BLIT: neither (no
    renderer): OWN is converted to the window's surface each picture, as the line on stderr says. PAD: the gamepad,
-   PADX and PADY: its left stick's direction now */
+   PADX and PADY: its left stick's direction now. PLAY: the game whose picture has the window (xp_play) */
 struct XpView {
 	SDL_Window *win;
 	Canvas cv;
@@ -45,6 +51,19 @@ struct XpView {
 	int vsync;
 	SDL_Gamepad *pad;
 	int padx, pady;
+	struct {
+		GScreen *g;		/* the game's, between the first xp_play and xp_play_end */
+		int front;		/* its picture is on the window, not the menu */
+		SDL_Texture *tex;	/* its newest picture, W x H */
+		int w, h;
+		SDL_Thread *reader;	/* blocked in the kit's socket: an SDL event at each picture */
+		SDL_AtomicInt posted;	/* that event is on its way: one at a time */
+		SDL_Gamepad *pads[CTIL_HID_SLOTS];
+		SDL_FingerID finger[10];
+		int down[10];
+		uint32_t mouse;		/* its buttons held (menuscr.h's) */
+		SDL_AudioStream *snd;	/* its sound, on the default device */
+	} play;
 };
 
 const char xp_name[] = "SDL 3";
@@ -380,6 +399,374 @@ void xp_present(XpView *v, Rect r)
 	}
 	SDL_UpdateWindowSurfaceRects(v->win, &rows, 1);
 }
+
+/* ---- a game's picture (gscreen.h) ---- */
+
+static Uint32 play_event; /* the kit has shown a picture, or has ended */
+
+GScreen *xp_lend(XpView *v, char *msg, size_t msgsize)
+{
+	int w = 0, h = 0;
+	if (!v->ren && !use_renderer(v, "a game's picture is drawn by a renderer")) {
+		snprintf(msg, msgsize, "SDL has no renderer for the game's picture: %s", SDL_GetError());
+		return NULL;
+	}
+	if (!SDL_GetWindowSizeInPixels(v->win, &w, &h)) {
+		snprintf(msg, msgsize, "SDL gives no size of the window: %s", SDL_GetError());
+		return NULL;
+	}
+	/* a picture larger than the renderer's textures could not be shown */
+	int side = (int)SDL_GetNumberProperty(SDL_GetRendererProperties(v->ren), SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0);
+	if (side <= 0) {
+		side = 8192;
+		fprintf(stderr, "xmb: the renderer %s does not say its largest texture: %d is taken\n",
+			SDL_GetRendererName(v->ren), side);
+	}
+	float scale = SDL_GetWindowDisplayScale(v->win);
+	return gs_open(w, h, xp_refresh_mhz(v), scale > 0 ? (int)(scale * 160 + 0.5f) : 0, side, msg, msgsize);
+}
+
+#ifdef __linux__
+static void play_post(XpView *v)
+{
+	SDL_Event e;
+	if (!SDL_CompareAndSwapAtomicInt(&v->play.posted, 0, 1))
+		return;
+	SDL_zero(e);
+	e.type = play_event;
+	SDL_PushEvent(&e);
+}
+
+static int SDLCALL play_read(void *arg)
+{
+	XpView *v = arg;
+	struct menuscr_msg m;
+	ssize_t n;
+	while ((n = recv(gs_sock(v->play.g), &m, sizeof m, 0)) > 0 || (n < 0 && errno == EINTR))
+		play_post(v);
+	play_post(v);
+	return 0;
+}
+
+/* the app goes behind another or comes back: SDL stops this thread there until then (Android), so the kit is told from
+   the event's own place */
+static bool SDLCALL play_watch(void *arg, SDL_Event *e)
+{
+	XpView *v = arg;
+	if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_WINDOW_MINIMIZED)
+		gs_flags(v->play.g, MENUSCR_FOCUS, MENUSCR_BACKGROUND);
+	else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND || e->type == SDL_EVENT_WINDOW_RESTORED)
+		gs_flags(v->play.g, MENUSCR_BACKGROUND, MENUSCR_FOCUS);
+	return true;
+}
+
+/* SDL's audio thread asks for AMOUNT bytes more */
+static void SDLCALL play_more(void *arg, SDL_AudioStream *snd, int amount, int total)
+{
+	GScreen *g = arg;
+	const uint8_t *p;
+	unsigned want = amount > 0 ? ((unsigned)amount + 3) & ~3u : 0, n; /* whole frames of either size */
+	(void)total;
+	while (want && (n = gs_sound_get(g, &p, want)) > 0) {
+		SDL_PutAudioStreamData(snd, p, (int)n);
+		gs_sound_taken(g, n, 0);
+		want -= n;
+	}
+	if (want)
+		gs_sound_taken(g, 0, 1);
+}
+
+/* the kit's sound, when it opened its ring or ended it */
+static void play_sound(XpView *v)
+{
+	static const SDL_AudioFormat formats[4] = {SDL_AUDIO_S16LE, SDL_AUDIO_S16BE, SDL_AUDIO_S8, SDL_AUDIO_U8};
+	int rate, format, frames = 0;
+	SDL_AudioSpec spec, dev;
+	if (!gs_sound(v->play.g, &rate, &format))
+		return;
+	if (v->play.snd)
+		SDL_DestroyAudioStream(v->play.snd); /* its device with it */
+	v->play.snd = NULL;
+	if (!rate)
+		return;
+	spec.freq = rate, spec.format = formats[format], spec.channels = 2;
+	if (!SDL_InitSubSystem(SDL_INIT_AUDIO) ||
+	    !(v->play.snd = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, play_more, v->play.g))) {
+		gs_sound_device(v->play.g, 0, SDL_GetError());
+		return;
+	}
+	if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(v->play.snd), &dev, &frames) || dev.freq <= 0)
+		frames = 0;
+	gs_sound_device(v->play.g, frames ? (int)((int64_t)frames * 1000000 / dev.freq) : 0, NULL);
+	SDL_ResumeAudioStreamDevice(v->play.snd);
+}
+
+static int play_pad_slot(XpView *v, SDL_JoystickID id)
+{
+	for (int i = 0; i < CTIL_HID_SLOTS; i++)
+		if (v->play.pads[i] && SDL_GetGamepadID(v->play.pads[i]) == id)
+			return i;
+	return -1;
+}
+
+static void play_pad(XpView *v, int i)
+{
+	int16_t axis[MENUSCR_AXES] = {0};
+	uint32_t d = v->play.pads[i] ? ctil_sdl_pad(v->play.pads[i], axis) : 0;
+	gs_pad(v->play.g, i, v->play.pads[i] != NULL, d, axis);
+}
+
+static void play_pad_open(XpView *v, SDL_JoystickID id)
+{
+	if (play_pad_slot(v, id) >= 0)
+		return;
+	for (int i = 0; i < CTIL_HID_SLOTS; i++)
+		if (!v->play.pads[i]) {
+			v->play.pads[i] = SDL_OpenGamepad(id);
+			play_pad(v, i);
+			return;
+		}
+}
+
+/* the game's picture takes the window */
+static void play_front(XpView *v)
+{
+	int n = 0;
+	v->play.front = 1;
+	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"); /* it brings the menu, not the end of the app */
+	SDL_DisableScreenSaver();
+	SDL_HideCursor();
+	SDL_SetRenderLogicalPresentation(v->ren, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+	SDL_JoystickID *ids = SDL_GetGamepads(&n);
+	for (int i = 0; ids && i < n; i++)
+		play_pad_open(v, ids[i]);
+	SDL_free(ids);
+	for (int i = 0; i < CTIL_HID_SLOTS; i++)
+		if (v->play.pads[i])
+			play_pad(v, i);
+	gs_flags(v->play.g, 0, MENUSCR_FOCUS);
+}
+
+/* the menu has the window again; the game keeps its screen, and nothing is pressed in it */
+static void play_behind(XpView *v)
+{
+	if (!v->play.front)
+		return;
+	v->play.front = 0;
+	gs_flags(v->play.g, MENUSCR_FOCUS, 0);
+	gs_release(v->play.g);
+	memset(v->play.down, 0, sizeof v->play.down);
+	v->play.mouse = 0;
+	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "0");
+	SDL_EnableScreenSaver();
+	SDL_ShowCursor();
+	/* xp_begin makes the canvas's texture again, with its own coordinates: the whole menu is drawn */
+	if (v->tex)
+		SDL_DestroyTexture(v->tex), v->tex = NULL;
+}
+
+static void play_draw(XpView *v)
+{
+	int w = 0, h = 0;
+	uint32_t r[4];
+	SDL_SetRenderDrawColor(v->ren, 0, 0, 0, 255);
+	SDL_RenderClear(v->ren);
+	if (v->play.tex && SDL_GetCurrentRenderOutputSize(v->ren, &w, &h)) {
+		win_fit_rect((uint32_t)w, (uint32_t)h, (uint32_t)v->play.w, (uint32_t)v->play.h, r);
+		SDL_FRect to = {(float)r[0], (float)r[1], (float)r[2], (float)r[3]};
+		SDL_RenderTexture(v->ren, v->play.tex, NULL, &to);
+	}
+	SDL_RenderPresent(v->ren);
+}
+
+static int play_picture(XpView *v, const uint32_t *px, int w, int h, char *msg, size_t msgsize)
+{
+	if (!v->play.tex || w != v->play.w || h != v->play.h) {
+		if (v->play.tex)
+			SDL_DestroyTexture(v->play.tex);
+		v->play.tex = SDL_CreateTexture(v->ren, SDL_PIXELFORMAT_RGBX32, SDL_TEXTUREACCESS_STREAMING, w, h);
+		if (!v->play.tex) {
+			snprintf(msg, msgsize, "no texture for the game's picture of %dx%d: %s", w, h, SDL_GetError());
+			return 0;
+		}
+		SDL_SetTextureBlendMode(v->play.tex, SDL_BLENDMODE_NONE);
+		SDL_SetTextureScaleMode(v->play.tex, SDL_SCALEMODE_LINEAR);
+		v->play.w = w, v->play.h = h;
+	}
+	if (!SDL_UpdateTexture(v->play.tex, NULL, px, w * 4)) {
+		snprintf(msg, msgsize, "the game's picture of %dx%d is not taken: %s", w, h, SDL_GetError());
+		return 0;
+	}
+	return 1;
+}
+
+/* an event while the game has the window -> an XP_PLAY_ value; *REDRAW: its picture must be drawn again */
+static int play_take(XpView *v, SDL_Event *e, int *redraw)
+{
+	GScreen *g = v->play.g;
+	int w = 0, h = 0, k;
+	/* the window's coordinates (a finger's: shares of it) to its pixels */
+	SDL_ConvertEventToRenderCoordinates(v->ren, e);
+	switch (e->type) {
+	case SDL_EVENT_QUIT:
+	case SDL_EVENT_WINDOW_CLOSE_REQUESTED: return XP_PLAY_QUIT;
+	case SDL_EVENT_KEY_DOWN:
+	case SDL_EVENT_KEY_UP:
+		if (e->key.key == SDLK_AC_BACK)
+			return e->key.down ? XP_PLAY_BACK : XP_PLAY_ON;
+		if (!e->key.repeat && e->key.scancode != SDL_SCANCODE_UNKNOWN && (unsigned)e->key.scancode <= 0xE7)
+			gs_event(g, MENUSCR_EV_KEY, (uint32_t)e->key.scancode | (e->key.down ? 1u << 16 : 0) |
+				 ctil_sdl_mods(e->key.mod) << 24, 0, 0);
+		return XP_PLAY_ON;
+	case SDL_EVENT_FINGER_DOWN:
+	case SDL_EVENT_FINGER_MOTION:
+	case SDL_EVENT_FINGER_UP:
+	case SDL_EVENT_FINGER_CANCELED:
+		if (e->tfinger.touchID == SDL_MOUSE_TOUCHID)
+			return XP_PLAY_ON;
+		for (k = 0; k < 10 && !(v->play.down[k] && v->play.finger[k] == e->tfinger.fingerID); k++)
+			;
+		if (e->type == SDL_EVENT_FINGER_DOWN && k == 10) {
+			for (k = 0; k < 10 && v->play.down[k]; k++)
+				;
+			if (k < 10)
+				v->play.down[k] = 1, v->play.finger[k] = e->tfinger.fingerID;
+		}
+		if (k == 10)
+			return XP_PLAY_ON; /* an eleventh finger, or one that was down before the game had the window */
+		if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED)
+			v->play.down[k] = 0;
+		gs_event(g, e->type == SDL_EVENT_FINGER_DOWN     ? MENUSCR_EV_TOUCH_DOWN
+			    : e->type == SDL_EVENT_FINGER_MOTION ? MENUSCR_EV_TOUCH_MOVE
+								 : MENUSCR_EV_TOUCH_UP,
+			 (uint32_t)k, (int)e->tfinger.x, (int)e->tfinger.y);
+		return XP_PLAY_ON;
+	case SDL_EVENT_MOUSE_BUTTON_DOWN:
+	case SDL_EVENT_MOUSE_BUTTON_UP: {
+		uint32_t bit = e->button.button == SDL_BUTTON_LEFT ? 1 : e->button.button == SDL_BUTTON_MIDDLE ? 2
+			       : e->button.button == SDL_BUTTON_RIGHT ? 4 : 0;
+		if (e->button.which == SDL_TOUCH_MOUSEID)
+			return XP_PLAY_ON;
+		v->play.mouse = e->button.down ? v->play.mouse | bit : v->play.mouse & ~bit;
+		gs_event(g, MENUSCR_EV_MOUSE, v->play.mouse, (int)e->button.x, (int)e->button.y);
+		return XP_PLAY_ON;
+	}
+	case SDL_EVENT_MOUSE_MOTION:
+		if (e->motion.which != SDL_TOUCH_MOUSEID)
+			gs_event(g, MENUSCR_EV_MOUSE, v->play.mouse, (int)e->motion.x, (int)e->motion.y);
+		return XP_PLAY_ON;
+	case SDL_EVENT_GAMEPAD_ADDED: play_pad_open(v, e->gdevice.which); return XP_PLAY_ON;
+	case SDL_EVENT_GAMEPAD_REMOVED:
+		k = play_pad_slot(v, e->gdevice.which);
+		if (k >= 0) {
+			SDL_CloseGamepad(v->play.pads[k]);
+			v->play.pads[k] = NULL;
+			play_pad(v, k);
+		}
+		if (v->pad && SDL_GetGamepadID(v->pad) == e->gdevice.which)
+			SDL_CloseGamepad(v->pad), v->pad = NULL;
+		return XP_PLAY_ON;
+	case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+	case SDL_EVENT_GAMEPAD_BUTTON_UP:
+	case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+		k = play_pad_slot(v, e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION ? e->gaxis.which : e->gbutton.which);
+		if (k >= 0)
+			play_pad(v, k);
+		return XP_PLAY_ON;
+	case SDL_EVENT_WINDOW_FOCUS_LOST:
+		gs_flags(g, MENUSCR_FOCUS, 0);
+		gs_release(g);
+		memset(v->play.down, 0, sizeof v->play.down);
+		v->play.mouse = 0;
+		return XP_PLAY_ON;
+	case SDL_EVENT_WINDOW_FOCUS_GAINED: gs_flags(g, 0, MENUSCR_FOCUS); return XP_PLAY_ON;
+	case SDL_EVENT_RENDER_DEVICE_RESET: /* its textures are gone: the kit's next picture makes one */
+		if (v->play.tex)
+			SDL_DestroyTexture(v->play.tex), v->play.tex = NULL;
+		*redraw = 1;
+		return XP_PLAY_ON;
+	case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+	case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+	case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+		if (SDL_GetWindowSizeInPixels(v->win, &w, &h))
+			gs_display(g, w, h, xp_refresh_mhz(v));
+		*redraw = 1;
+		return XP_PLAY_ON;
+	case SDL_EVENT_WINDOW_EXPOSED:
+	case SDL_EVENT_WINDOW_SHOWN:
+	case SDL_EVENT_WINDOW_RESTORED:
+	case SDL_EVENT_DID_ENTER_FOREGROUND:
+	case SDL_EVENT_RENDER_TARGETS_RESET: *redraw = 1; return XP_PLAY_ON;
+	}
+	return XP_PLAY_ON;
+}
+
+int xp_play(XpView *v, GScreen *g, int ms, char *msg, size_t msgsize)
+{
+	SDL_Event e;
+	int redraw = 0, w, h, r = XP_PLAY_ON, n;
+	const uint32_t *px;
+	if (!v->play.g) {
+		if (!play_event)
+			play_event = SDL_RegisterEvents(1);
+		v->play.g = g;
+		SDL_SetAtomicInt(&v->play.posted, 0);
+		v->play.reader = SDL_CreateThread(play_read, "xspe-screen", v);
+		if (!v->play.reader) {
+			snprintf(msg, msgsize, "no thread for the game's pictures: %s", SDL_GetError());
+			v->play.g = NULL;
+			return XP_PLAY_BAD;
+		}
+		SDL_AddEventWatch(play_watch, v);
+	}
+	if (!v->play.front) {
+		play_front(v);
+		redraw = 1;
+		ms = 0;
+	}
+	for (n = SDL_WaitEventTimeout(&e, ms); n && r == XP_PLAY_ON; n = r == XP_PLAY_ON && SDL_PollEvent(&e))
+		r = play_take(v, &e, &redraw);
+	/* a picture that comes after this one is taken posts again */
+	SDL_SetAtomicInt(&v->play.posted, 0);
+	play_sound(v);
+	n = gs_take(g, &px, &w, &h, msg, msgsize);
+	if (n > 0 && !play_picture(v, px, w, h, msg, msgsize))
+		n = -1;
+	if (n < 0)
+		r = XP_PLAY_BAD;
+	else if (n > 0 || redraw)
+		play_draw(v);
+	if (r != XP_PLAY_ON)
+		play_behind(v);
+	return r;
+}
+
+void xp_play_end(XpView *v, GScreen *g)
+{
+	if (v->play.g != g || !g)
+		return;
+	play_behind(v);
+	SDL_RemoveEventWatch(play_watch, v);
+	shutdown(gs_sock(g), SHUT_RDWR); /* the reader's wait ends */
+	SDL_WaitThread(v->play.reader, NULL);
+	if (v->play.snd)
+		SDL_DestroyAudioStream(v->play.snd);
+	for (int i = 0; i < CTIL_HID_SLOTS; i++)
+		if (v->play.pads[i])
+			SDL_CloseGamepad(v->play.pads[i]);
+	if (v->play.tex)
+		SDL_DestroyTexture(v->play.tex);
+	memset(&v->play, 0, sizeof v->play);
+}
+#else
+int xp_play(XpView *v, GScreen *g, int ms, char *msg, size_t msgsize)
+{
+	(void)v, (void)g, (void)ms;
+	snprintf(msg, msgsize, "no game's picture comes to this window on this system");
+	return XP_PLAY_BAD;
+}
+void xp_play_end(XpView *v, GScreen *g) { (void)v, (void)g; }
+#endif
 
 /* ---- the file dialogs ---- */
 

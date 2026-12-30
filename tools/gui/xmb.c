@@ -71,7 +71,7 @@ typedef struct {
 
 /* what an item or a row does */
 enum {
-	A_NONE, A_PICK_GAMES, A_GAME, A_STOP_GAME, A_CONSOLE, A_ALLCONS, A_TO_CONSOLES, A_LOG, A_BUILD_STOP,
+	A_NONE, A_PICK_GAMES, A_GAME, A_RESUME, A_STOP_GAME, A_CONSOLE, A_ALLCONS, A_TO_CONSOLES, A_LOG, A_BUILD_STOP,
 	A_BUILD_AGAIN, A_LOG_CLEAR, A_JOBS, A_VK, A_CC, A_SYNC, A_QUIT, A_FOLDERS, A_LOOK, A_MINE, A_BRANCH, A_RSCALE,
 	A_PICKER,
 	/* the rows of a panel */
@@ -83,7 +83,7 @@ enum {
 enum { PN_NONE, PN_CONSOLE, PN_PLAY, PN_LOG, PN_FOLDERS, PN_LOOK, PN_BRANCH, PN_BROWSE };
 /* what is being changed (App.ed) */
 enum { ED_NONE, ED_ITEM, ED_ROW };
-enum { DL_NONE, DL_QUIT, DL_MSG, DL_NEED, DL_SYNC, DL_GDIR, DL_DISK };
+enum { DL_NONE, DL_QUIT, DL_MSG, DL_NEED, DL_SYNC, DL_GDIR, DL_DISK, DL_GAME };
 /* the buttons of DL_DISK */
 enum { DB_CHOOSE, DB_COMMIT, DB_RW, DB_REMOVE, DB_CANCEL };
 /* the glyphs of the items that are not a game or a console */
@@ -197,6 +197,7 @@ typedef struct {
 	Row rows[MAXROW];
 	FtWrapView logv;
 
+	int behind; /* the game that draws in this window runs behind the menu (f.screen, play) */
 	int dlg, dsel, ndbtn, dlg_arg; /* dlg_arg: the folder of DL_GDIR, the disk of DL_DISK (DISK_ARG) */
 	int dbtn[6];                   /* DL_DISK: the DB_ of each button */
 	int mine;                      /* the user's own machine of the panel (mine.N), when f.owner is set */
@@ -1166,11 +1167,20 @@ static void make_items(App *a, int cat)
 	switch (catk(a, cat)) {
 	case C_GAMES:
 		if (f->r.pid) {
+			int shown = f->screen && gs_shown(f->screen);
+			if (shown) {
+				Item *it = add(a, A_RESUME, 0, IK_GLYPH, G_GAMES);
+				snprintf(it->title, sizeof it->title, "Back to %.190s", f->rgame);
+				snprintf(it->val, sizeof it->val, "Running");
+				it->val_col = X_MINT;
+				snprintf(it->sub, sizeof it->sub, "Running on %s, behind this menu.", f->rcons);
+			}
 			Item *it = add(a, A_STOP_GAME, 0, IK_GLYPH, G_STOP);
 			snprintf(it->title, sizeof it->title, "Stop %.190s", f->rgame);
-			snprintf(it->val, sizeof it->val, "Running");
+			snprintf(it->val, sizeof it->val, f->rstop ? "Stopping" : f->screen && !shown ? "Starting" : "Running");
 			it->val_col = X_CORAL;
-			snprintf(it->sub, sizeof it->sub, "Running on %s.", f->rcons);
+			snprintf(it->sub, sizeof it->sub, f->screen && !shown ? "Started on %s: no picture has come yet. Messages has "
+				 "what it says." : "Running on %s.", f->rcons);
 		}
 		for (int i = 0; i < f->ng; i++) {
 			Item *it = add(a, A_GAME, i, IK_GAME, 0);
@@ -2549,9 +2559,11 @@ static void act_item(App *a, const Item *it)
 		f->gsel = it->arg;
 		open_panel(a, PN_PLAY, it->arg);
 		break;
+	case A_RESUME:
+		a->behind = 0;
+		break;
 	case A_STOP_GAME:
-		if (f->r.pid)
-			child_kill(f->r.pid);
+		fe_game_stop(f);
 		break;
 	case A_CONSOLE:
 		fe_choose(f, it->arg);
@@ -2862,6 +2874,9 @@ static int dlg_buttons(const App *a, const char **b)
 		return 4;
 	case DL_DISK:
 		return disk_buttons((App *)a, b);
+	case DL_GAME:
+		b[0] = "Keep playing", b[1] = "Stop the game", b[2] = "Menu";
+		return 3;
 	}
 	return 0;
 }
@@ -2871,6 +2886,10 @@ static void dlg_press(App *a, int i)
 	Fe *f = &a->f;
 	if (a->dlg == DL_QUIT && i == 0)
 		a->quit = 1;
+	if (a->dlg == DL_QUIT ? i == 1 : a->dlg == DL_GAME && i == 0)
+		a->behind = 0; /* its picture has the window again (play) */
+	if (a->dlg == DL_GAME && i == 1)
+		fe_game_stop(f);
 	if (a->dlg == DL_NEED) {
 		int pick = fe_need_pick_mode(f);
 		int settings_i = pick == MO_PICK_EITHER ? 2 : 1;
@@ -3787,6 +3806,9 @@ static void draw_dialog(App *a, const Lay *l)
 			 : f->b.pid	      ? "An emulator is being made now. Quitting stops it; what is made so far stays."
 			 : f->r.pid	      ? "A game is running now. Quitting stops it."
 					      : "Your choices are kept for the next time.");
+	} else if (a->dlg == DL_GAME) {
+		snprintf(title, sizeof title, "%.120s", f->rgame);
+		snprintf(body, sizeof body, "It goes on behind this menu. Games brings it back.");
 	} else if (a->dlg == DL_NEED) {
 		int pick = fe_need_pick_mode(f);
 		snprintf(title, sizeof title,
@@ -4420,6 +4442,51 @@ static void say(void *ui, const char *s, int kind)
 	a->toast_t = a->t;
 }
 
+/* a screen for a kit that has no window of its own (front.h), and its end */
+static struct GScreen *lend(void *ui, char *msg, size_t msgsize)
+{
+	App *a = ui;
+	a->behind = 0;
+	return xp_lend(a->v, msg, msgsize);
+}
+
+static void give_back(void *ui, struct GScreen *g)
+{
+	App *a = ui;
+	xp_play_end(a->v, g);
+	gs_close(g);
+	if (a->dlg == DL_GAME)
+		a->dlg = DL_NONE;
+	a->redraw = 1;
+}
+
+/* the game that draws in this window has it, from its first picture until it ends or the user wants the menu -> 1 when
+   it had it: the menu is drawn again */
+static int play(App *a)
+{
+	Fe *f = &a->f;
+	int had = 0;
+	while (f->screen && !a->behind && !a->quit && gs_shown(f->screen)) {
+		char m[400], s[480];
+		int r = xp_play(a->v, f->screen, 33, m, sizeof m);
+		had = 1;
+		fe_read_children(f);
+		if (r == XP_PLAY_ON || !f->screen)
+			continue;
+		a->behind = 1;
+		if (r == XP_PLAY_BACK) {
+			open_dialog(a, DL_GAME);
+		} else if (r == XP_PLAY_QUIT) {
+			open_dialog(a, DL_QUIT);
+		} else {
+			snprintf(s, sizeof s, "== the game's picture cannot be shown: %s", m);
+			fe_log_add(f, s);
+			child_kill(f->r.pid);
+		}
+	}
+	return had;
+}
+
 /* --key NAME: the key that nav takes, or -1 */
 static int key_named(const char *s)
 {
@@ -4510,6 +4577,11 @@ static int run(App *a, const char *shot, int wait_ms)
 		if (a->quit)
 			break;
 		pend |= fe_read_children(&a->f);
+		if (play(a)) {
+			whole = 1, a->last = xp_now();
+			if (a->quit)
+				break;
+		}
 		if (a->tree_wait && xp_job_done(a->tree_job)) {
 			/* the consoles landed: the bar gets their groups, and the category of the last time comes back */
 			a->tree_wait = 0, a->tree_job = NULL;
@@ -4744,7 +4816,7 @@ int main(int argc, char **argv)
 		cols[ncol++] = theme_flat(i);
 	xp_colours(a->v, cols, ncol);
 	a->shot = o.shot != NULL;
-	a->f.say = say, a->f.ui = a;
+	a->f.say = say, a->f.ui = a, a->f.lend = lend, a->f.give_back = give_back;
 	fe_init(&a->f, "xmb", o.self, o.srcbuf, o.conf, !o.shot || o.conf || o.save, !o.shot || o.save, o.games);
 	a->f.xcc_libc = o.xcc_libc;
 	/* the consoles: at once for --shot, --bench and the options that name a console or a screen; else on a job,

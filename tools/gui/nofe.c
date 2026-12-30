@@ -37,6 +37,19 @@ const uint32_t *xp_mark(XpView *v, int *w, int *h) { return (void)v, *w = *h = 0
 int xp_job_done(XpJob *j) { return (void)j, 1; }
 Rect xp_safe_area(XpView *v) { return (Rect){0, 0, v->cv.w, v->cv.h}; }
 double xp_scale(XpView *v, double override_scale) { return (void)v, override_scale > 0 ? override_scale : 1; }
+GScreen *xp_lend(XpView *v, char *msg, size_t msgsize)
+{
+	(void)v;
+	snprintf(msg, msgsize, "this build has no window");
+	return NULL;
+}
+int xp_play(XpView *v, GScreen *g, int ms, char *msg, size_t msgsize)
+{
+	(void)v, (void)g, (void)ms;
+	snprintf(msg, msgsize, "this build has no window");
+	return XP_PLAY_BAD;
+}
+void xp_play_end(XpView *v, GScreen *g) { (void)v, (void)g; }
 int xp_refresh_mhz(XpView *v) { return (void)v, 0; }
 int xp_vsync(XpView *v) { return (void)v, 0; }
 int xp_window_state(XpView *v) { return (void)v, 0; }

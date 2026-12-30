@@ -23,13 +23,15 @@ GUI_VER_SH = git rev-list --count HEAD -- . >/dev/null 2>&1 && printf 'r%s-%s' "
 FILE_SPEC_COMPLIANT = 0
 CFLAGS = -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -DXSPE_FILE_SPEC_COMPLIANT=$(FILE_SPEC_COMPLIANT)
 STATEH = ../state/state.h ../ctil/resolute/statedir.h
-CORE = front.o build.o cmk.o mach.o rx.o sexp.o mopts.o proc.o sync.o state.o
+# the screen that a kit without a window of its own gets (gscreen.h)
+MENUSCR = ../ctil/resolute/window/menuscr.h
+CORE = front.o build.o cmk.o gscreen.o mach.o rx.o sexp.o mopts.o proc.o sync.o state.o
 # the tools of the command line (cli.c): xmb runs them before it opens its window
 CLIOBJS = cli.o isa.o
 # xmb on MS-DOS: the back end dosfe.c, the 8x8 letters of bfont.c, the flat look (XMB_FLAT); ui.c (ctil0 on this
 # machine) is compiled on its own, as ui.o is
 XMBDOSSRCS = xmb.c uihost.c xargs.c dosfe.c bfont.c ftlay.c draw.c metro.c icons.c wave.c front.c build.c cmk.c mach.c \
-	rx.c sexp.c mopts.c proc.c sync.c cli.c isa.c spawn.c ../state/state.c
+	rx.c sexp.c mopts.c gscreen.c proc.c sync.c cli.c isa.c spawn.c ../state/state.c
 DJGPP = i586-pc-msdosdjgpp-gcc
 FONTDIR = /usr/local/share/fonts/misc
 PKG_CONFIG = pkg-config
@@ -54,7 +56,7 @@ UILISP = ../../src/core/package.lisp ../../src/core/types.lisp ../../src/core/bi
 
 all: xmb
 
-front.o: front.c port.h front.h sync.h build.h cmk.h mach.h spawn.h mopts.h proc.h $(STATEH)
+front.o: front.c port.h front.h gscreen.h $(MENUSCR) sync.h build.h cmk.h mach.h spawn.h mopts.h proc.h $(STATEH)
 	$(CC) $(CFLAGS) -DGUI_SRC=\"`cd ../.. && pwd`\" -c front.c
 state.o: ../state/state.c $(STATEH)
 	$(CC) $(CFLAGS) -c ../state/state.c
@@ -74,6 +76,8 @@ sexp.o: sexp.c port.h sexp.h cmk.h
 	$(CC) $(CFLAGS) -c sexp.c
 mopts.o: mopts.c port.h mopts.h sexp.h cmk.h
 	$(CC) $(CFLAGS) -c mopts.c
+gscreen.o: gscreen.c port.h gscreen.h $(MENUSCR)
+	$(CC) $(CFLAGS) -c gscreen.c
 proc.o: proc.c port.h proc.h
 	$(CC) $(CFLAGS) -c proc.c
 isa.o: isa.c port.h isa.h sexp.h cmk.h
@@ -91,14 +95,14 @@ xmbtools: $(XMBTOBJS)
 xmbflat: $(XMBFOBJS)
 	$(CC) $(CFLAGS) -o xmbflat $(XMBFOBJS) `$(PKG_CONFIG) --libs sdl3` \
 		`test "$(USE_LIBGIT2)" != 0 && $(PKG_CONFIG) --exists libgit2 && $(PKG_CONFIG) --libs libgit2` -lm
-xmbflat.o: xmb.c port.h front.h proc.h cmk.h mach.h draw.h metro.h ftext.h icons.h mopts.h xplat.h wave.h ui/xmbhost.h $(STATEH)
+xmbflat.o: xmb.c port.h front.h proc.h cmk.h mach.h draw.h metro.h ftext.h icons.h mopts.h xplat.h gscreen.h $(MENUSCR) wave.h ui/xmbhost.h $(STATEH)
 	$(CC) $(CFLAGS) -DXMB_FLAT=1 -o xmbflat.o -c xmb.c
 
-xmb.o: xmb.c port.h front.h proc.h cmk.h mach.h draw.h metro.h ftext.h icons.h mopts.h xplat.h wave.h ui/xmbhost.h $(STATEH)
+xmb.o: xmb.c port.h front.h proc.h cmk.h mach.h draw.h metro.h ftext.h icons.h mopts.h xplat.h gscreen.h $(MENUSCR) wave.h ui/xmbhost.h $(STATEH)
 	$(CC) $(CFLAGS) -c xmb.c
-xargs.o: xargs.c port.h xplat.h draw.h front.h cli.h cmk.h $(STATEH)
+xargs.o: xargs.c port.h xplat.h gscreen.h $(MENUSCR) draw.h front.h cli.h cmk.h $(STATEH)
 	$(CC) $(CFLAGS) -c xargs.c
-nofe.o: nofe.c port.h xplat.h draw.h front.h
+nofe.o: nofe.c port.h xplat.h gscreen.h $(MENUSCR) draw.h front.h
 	$(CC) $(CFLAGS) -c nofe.c
 ftlay.o: ftlay.c port.h ftext.h draw.h
 	$(CC) $(CFLAGS) -c ftlay.c
@@ -141,7 +145,8 @@ xspe_icon.h: ../../dist/mascot.svg
 		rm -f xspe_icon.h; \
 	fi
 
-sdlfe.o: sdlfe.c port.h xplat.h front.h draw.h ftext.h xspe_icon.h
+sdlfe.o: sdlfe.c port.h xplat.h gscreen.h $(MENUSCR) ../ctil/resolute/window/winfit.h ../ctil/resolute/sdl3/padsdl.h \
+		../ctil/resolute/hid/hidbits.h front.h draw.h ftext.h xspe_icon.h
 	$(CC) $(CFLAGS) `$(PKG_CONFIG) --cflags sdl3` `test -f xspe_icon.h && echo -DGUI_HAVE_ICON` -c sdlfe.c
 ftext.o: ftext.c port.h ftext.h metro.h draw.h
 	$(CC) $(CFLAGS) `$(PKG_CONFIG) --cflags freetype2` \
@@ -160,7 +165,7 @@ xmb.exe: $(XMBDOSSRCS) ui.c *.h ui/xmbhost.h $(STATEH)
 WINCC = x86_64-w64-mingw32-gcc
 WINRC = $(patsubst %-clang,%-windres,$(patsubst %-gcc,%-windres,$(WINCC)))
 WINPKG = x86_64-w64-mingw32-pkg-config
-WINCORE = front.c build.c cmk.c proc.c sync.c mach.c rx.c sexp.c mopts.c cli.c isa.c win/winport.c ../state/state.c
+WINCORE = front.c build.c cmk.c gscreen.c proc.c sync.c mach.c rx.c sexp.c mopts.c cli.c isa.c win/winport.c ../state/state.c
 WINFLAGS = $(CFLAGS) -Iwin -DGUI_SRC=\"\" -DGUI_VERSION=\"`$(GUI_VER_SH)`\"
 
 win-xmb: w64/xmb.exe

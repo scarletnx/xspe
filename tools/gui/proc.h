@@ -27,6 +27,10 @@ const char *proc_status_text(int st, int win, char *buf, size_t n);
 /* ARGV started in DIR (NULL: here), its stdin the null device. OUT, ERR not NULL: the read end of a pipe of its
    stdout, its stderr (a descriptor that read() and proc_poll take). -> the child, or 0 with the reason in MSG */
 Proc proc_start(char *const argv[], const char *dir, int flags, int *out, int *err, char *msg, size_t msgsize);
+/* the same, and the child inherits the NKEEP descriptors of KEEP by their numbers (above 2), which close at an exec
+   (FD_CLOEXEC) in every other child */
+Proc proc_start_fds(char *const argv[], const char *dir, int flags, int *out, int *err, const int *keep, int nkeep,
+		    char *msg, size_t msgsize);
 /* the child's status once it ended: its exit code, 128 + the signal that ended it (POSIX), or -1; on Windows the
    whole 32 bits of its code */
 int proc_wait(Proc p);

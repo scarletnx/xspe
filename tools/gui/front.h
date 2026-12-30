@@ -180,6 +180,11 @@ typedef struct Fe {
 
 	Child r; /* the game that runs */
 	char rgame[256], rcons[128];
+	/* the screen that the window lends to a kit with none of its own (gscreen.h), while it runs: LEND gives one or
+	   says why not, GIVE_BACK takes it when the game has ended. RSTOP: when its end was asked for (ms, 0 not) */
+	struct GScreen *screen, *(*lend)(void *ui, char *msg, size_t msgsize);
+	void (*give_back)(void *ui, struct GScreen *g);
+	uint64_t rstop;
 
 	LogLine *log;
 	int nlog, logtop, follow;
@@ -331,6 +336,9 @@ void fe_game_start(Fe *a, int g, const char *kit, const char *console);
    overlay, -1 none */
 int fe_overlay(const char *image, long long *blocks);
 void fe_child_stop(Child *c);
+/* the game that runs asked to end, as its window's close asks it; one that has not ended GAME_STOP_MS later, or that is
+   asked again, or whose window is its own, is stopped */
+void fe_game_stop(Fe *a);
 void fe_opts_request(Fe *a);
 void fe_mo_refresh(Fe *a, const MachInfo *m, const char *mode, const char *kit);
 int fe_play_choices(const Fe *a, const Game *g, int *out, int max, int *hinted_n);

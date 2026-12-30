@@ -3,6 +3,7 @@
 #include "port.h"
 #include "prog.h"
 #include "front.h"
+#include "gscreen.h"
 #include "mopts.h"
 #include "build.h"
 #include "cmk.h"
@@ -1646,6 +1647,24 @@ void fe_build_stop(Fe *a)
 static int fe_mo_read(Fe *a, const char *machine, const char *kit, char *const *feat, MOpts *out, char *err,
 		   size_t errsz);
 
+static void fe_kit_dir(const char *kit, char *out, size_t size);
+
+/* KIT's window host by its build's features (gen/build.lisp: window-menu, window-x11-raw ...) into OUT, "" when they do
+   not say it -> 1 when it is the menu's screen */
+static int fe_kit_window(const char *kit, char *out, size_t size)
+{
+	char d[PATH_MAX], bl[PATH_MAX + 32], **own = NULL;
+	fe_kit_dir(kit, d, sizeof d);
+	snprintf(bl, sizeof bl, "%s/gen/build.lisp", d);
+	out[0] = 0;
+	if (mopts_features(bl, &own) > 0)
+		for (int i = 0; own[i]; i++)
+			if (!strncmp(own[i], "window-", 7) && strcmp(own[i], "window-mux"))
+				snprintf(out, size, "%s", own[i] + 7);
+	mopts_features_free(own);
+	return !strcmp(out, "menu");
+}
+
 /* the first option that KIT's mode needs (its :needs) and that has no value -> 1 with it in A->need */
 static int fe_kit_needs(Fe *a, const char *kit)
 {
@@ -1860,6 +1879,29 @@ static int shared_kit(const char *path)
 }
 #endif
 
+/* the screen that the game had is the window's again */
+static void fe_screen_back(Fe *a)
+{
+	if (a->screen && a->give_back)
+		a->give_back(a->ui, a->screen);
+	a->screen = NULL;
+}
+
+/* the kit's end writes its saves: some of them take a while on a slow storage */
+enum { GAME_STOP_MS = 5000 };
+
+void fe_game_stop(Fe *a)
+{
+	if (!a->r.pid)
+		return;
+	if (a->screen && !a->rstop) {
+		a->rstop = proc_monotonic_ms() | 1;
+		gs_ask_close(a->screen);
+		return;
+	}
+	child_kill(a->r.pid);
+}
+
 void fe_game_start(Fe *a, int g, const char *kit, const char *console)
 {
 	if (a->r.pid || g < -1 || g >= a->ng)
@@ -1871,6 +1913,33 @@ void fe_game_start(Fe *a, int g, const char *kit, const char *console)
 		a->ask = FE_ASK_NEED;
 		return;
 	}
+	/* a kit that shows its picture in this program's window gets its screen; on Android no other kit has a window */
+	char win[48], err[512] = "", s[512], lent[32];
+	int keep[2], nkeep = 0;
+	int menu = fe_kit_window(kit, win, sizeof win);
+	snprintf(a->rgame, sizeof a->rgame, "%s", g >= 0 ? a->gv[g].name : console);
+	snprintf(a->rcons, sizeof a->rcons, "%s", console);
+#ifdef __ANDROID__
+	if (!menu) {
+		snprintf(s, sizeof s, "== %.300s has the window host %s, which has no window in this app: make the emulator again "
+			 "here, with XSPE_WINDOW_HOST=menu", kit, win[0] ? win : "(not known: no gen/build.lisp beside it)");
+		fe_log_add(a, s);
+		a->say(a->ui, "This emulator cannot show its picture in this app. Make it again: Messages has the reason.",
+		       FE_SAY);
+		return;
+	}
+#endif
+	if (menu) {
+		a->screen = a->lend ? a->lend(a->ui, err, sizeof err) : NULL;
+		if (!a->screen) {
+			snprintf(s, sizeof s, "== no screen for the game: %.400s", a->lend ? err : "this program has no window");
+			fe_log_add(a, s);
+			a->say(a->ui, "The game did not start. Messages has the reason.", FE_SAY);
+			return;
+		}
+		gs_child_fds(a->screen, keep);
+		nkeep = 2;
+	}
 	/* the kit's options from the configuration: opt.<machine>.<mode>.<option>, a flag's value "1" */
 	char km[48], mach[32] = "", mode[8] = "", pre[112];
 	kit_machine(kit, km, sizeof km);
@@ -1880,7 +1949,7 @@ void fe_game_start(Fe *a, int g, const char *kit, const char *console)
 	fe_conf_again(a);
 	fe_disk_one(a, pre);
 	a->conf_hold = 1;
-	char **argv = xmalloc((size_t)(2 * a->nconf + 8) * sizeof *argv);
+	char **argv = xmalloc((size_t)(2 * a->nconf + 10) * sizeof *argv);
 	char **made = xmalloc((size_t)(a->nconf + 1) * sizeof *made); /* the option names cut at '#' */
 	int na = 0, nmade = 0;
 #if defined(__ANDROID__) && defined(__aarch64__)
@@ -1890,6 +1959,10 @@ void fe_game_start(Fe *a, int g, const char *kit, const char *console)
 	}
 #endif
 	argv[na++] = (char *)kit;
+	if (nkeep) {
+		snprintf(lent, sizeof lent, "%d,%d", keep[0], keep[1]);
+		argv[na++] = "--menu-screen", argv[na++] = lent;
+	}
 	for (int i = 0; i < a->nconf; i++)
 		if (!strncmp(a->ckey[i], pre, strlen(pre))) {
 			/* an option given more than once (-device#sb16, -device#ne2k): its name before '#' */
@@ -1917,19 +1990,25 @@ void fe_game_start(Fe *a, int g, const char *kit, const char *console)
 		k += (size_t)snprintf(cmd + k, k < sizeof cmd ? sizeof cmd - k : 0, "%s%s", i ? " " : "$ ", argv[i]);
 	fe_log_add(a, "");
 	fe_log_add(a, cmd);
-	char err[256] = "";
-	a->r.fd = spawn_piped(argv, &a->r.pid, err, sizeof err);
+	a->rstop = 0;
+	if (nkeep) {
+		a->r.fd = -1;
+		a->r.pid = proc_start_fds(argv, NULL, PROC_GROUP | PROC_MERGE, &a->r.fd, NULL, keep, nkeep, err, sizeof err);
+		if (!a->r.pid)
+			a->r.fd = -1;
+		gs_child_started(a->screen);
+	} else {
+		a->r.fd = spawn_piped(argv, &a->r.pid, err, sizeof err);
+	}
 	free(argv);
 	a->conf_hold = 0;
 	while (nmade)
 		free(made[--nmade]);
 	free(made);
 	a->r.npart = 0;
-	snprintf(a->rgame, sizeof a->rgame, "%s", g >= 0 ? a->gv[g].name : console);
-	snprintf(a->rcons, sizeof a->rcons, "%s", console);
-	char s[512];
 	if (a->r.fd < 0) {
 		a->r.pid = 0;
+		fe_screen_back(a);
 		fe_log_add(a, err);
 		snprintf(s, sizeof s, "The game did not start. Messages has the reason.");
 	} else {
@@ -1943,10 +2022,11 @@ static void fe_game_end(Fe *a)
 	int st = 0;
 	child_wait(a->r.pid, &st);
 	a->r.pid = 0;
+	fe_screen_back(a);
 	char s[512];
-	if (st == 0)
+	if (st == 0 && !a->rstop)
 		snprintf(s, sizeof s, "%s has stopped.", a->rgame);
-	else if (st == PROC_STOPPED)
+	else if (st == 0 || st == PROC_STOPPED)
 		snprintf(s, sizeof s, "%s was stopped.", a->rgame);
 	else
 		snprintf(s, sizeof s, "%s stopped with a problem. Messages has the details.", a->rgame);
@@ -2467,6 +2547,13 @@ int fe_read_children(Fe *a)
 		fe_find_games(a);
 		got = 1;
 	}
+	if (a->r.pid && a->rstop && a->screen && proc_monotonic_ms() - a->rstop > GAME_STOP_MS) {
+		char s[160];
+		snprintf(s, sizeof s, "== the game has not ended %d ms after it was asked to: it is stopped", (int)GAME_STOP_MS);
+		fe_log_add(a, s);
+		a->rstop = proc_monotonic_ms() | 1;
+		child_kill(a->r.pid);
+	}
 	Child *cs[4] = {&a->b, &a->r, &a->o, &a->s};
 	for (int k = 0; k < 4; k++) {
 		Child *ch = cs[k];
@@ -2606,6 +2693,7 @@ void fe_quit(Fe *a)
 		child_kill(a->r.pid);
 		child_wait(a->r.pid, &st);
 		a->r.pid = 0;
+		fe_screen_back(a);
 	}
 	fe_child_stop(&a->o);
 #ifdef XSPE_SYNC_THREADED

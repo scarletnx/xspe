@@ -725,6 +725,8 @@ Without the menu (no `--menu-screen`) such a kit runs only without a picture
 - `cmake_host_auto` checks Cocoa selection on Darwin and refusals on Linux and with xcc.
 - `window_sdl3_{1,2}`: the same on SDL's offscreen driver (no readback).
 - `window_menuscr_layout`: the place of every word of the menu's screen, and its three slots.
+- `window_menuscr`: both sides of the menu's screen in two processes (tools/gui/gscreen.c, winmenu.c, hidmenu.c): the
+  newest picture, the devices, a kit that dies in a picture, a menu that dies, the background, pause and exit, other versions.
 - `window_win_raw_{1,2}`: the same for win_raw, built by winegcc and run by wine on an Xvfb of its own
   (`XSPE_TEST_WIN_WINEPREFIX`; without it, compiled only). The GDI's pixels are read back (GetPixel), the close is a
   WM_CLOSE from another thread, and 1000 pumps after an SC_MOVE must each return within 1 ms. No Vulkan check.

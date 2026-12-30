@@ -9,6 +9,7 @@
 
 #include "draw.h"
 #include "front.h"
+#include "gscreen.h"
 
 #include <limits.h>
 
@@ -108,6 +109,16 @@ double xp_render_scale(XpView *v, double rs);
 Rect xp_safe_area(XpView *v);
 /* the display's scale, or OVERRIDE when it is above 0 */
 double xp_scale(XpView *v, double override_scale);
+/* a screen for a kit that has no window of its own (gscreen.h), of this window's size -> NULL with the reason in MSG */
+GScreen *xp_lend(XpView *v, char *msg, size_t msgsize);
+/* the game that draws in G has the window: up to MS milliseconds for its next picture, which is shown over the whole
+   window in its aspect, and the devices given to it meanwhile -> XP_PLAY_ON; XP_PLAY_BACK: the user wants the menu
+   (the system's back button); XP_PLAY_QUIT: the window is closed; XP_PLAY_BAD with what is wrong in MSG. After any but
+   the first the next xp_play goes on where this one was, and meanwhile xp_begin says 1 */
+enum { XP_PLAY_ON, XP_PLAY_BACK, XP_PLAY_QUIT, XP_PLAY_BAD };
+int xp_play(XpView *v, GScreen *g, int ms, char *msg, size_t msgsize);
+/* G is closed after this: nothing of the back end uses it any more */
+void xp_play_end(XpView *v, GScreen *g);
 /* the display's refresh rate in millihertz (0 when unknown), whether xp_present blocks on vertical sync (1/0),
    and the window's visibility state (GUI_PACE_FRONT, GUI_PACE_BACK, GUI_PACE_MINIMISED) */
 int xp_refresh_mhz(XpView *v);

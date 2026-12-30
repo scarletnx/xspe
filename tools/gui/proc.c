@@ -180,7 +180,18 @@ int proc_exec(char *const argv[])
 
 Proc proc_start(char *const argv[], const char *dir, int flags, int *out, int *err, char *msg, size_t msgsize)
 {
+	return proc_start_fds(argv, dir, flags, out, err, NULL, 0, msg, msgsize);
+}
+
+Proc proc_start_fds(char *const argv[], const char *dir, int flags, int *out, int *err, const int *keep, int nkeep,
+		    char *msg, size_t msgsize)
+{
 	int po[2] = {-1, -1}, pe[2] = {-1, -1};
+	for (int i = 0; i < nkeep; i++)
+		if (keep[i] <= 2) {
+			snprintf(msg, msgsize, "descriptor %d cannot be handed on: 0 to 2 are the child's own", keep[i]);
+			return 0;
+		}
 	if ((out && pipe(po)) || (err && pipe(pe))) {
 		snprintf(msg, msgsize, "pipe: %s", strerror(errno));
 		if (po[0] >= 0)
@@ -220,6 +231,9 @@ Proc proc_start(char *const argv[], const char *dir, int flags, int *out, int *e
 			close(pe[0]), close(pe[1]);
 		if (nul > 2)
 			close(nul);
+		/* closed at an exec everywhere else, and in this child alone not */
+		for (int i = 0; i < nkeep; i++)
+			fcntl(keep[i], F_SETFD, 0);
 		if (dir && *dir && chdir(dir)) {
 			fprintf(stderr, "%s: %s\n", dir, strerror(errno));
 			_exit(127);
@@ -596,4 +610,17 @@ int proc_exec(char *const argv[])
 	return proc_wait(p);
 }
 
+#endif
+
+#if defined(_WIN32) || defined(__DJGPP__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+Proc proc_start_fds(char *const argv[], const char *dir, int flags, int *out, int *err, const int *keep, int nkeep,
+		    char *msg, size_t msgsize)
+{
+	(void)keep;
+	if (nkeep) {
+		snprintf(msg, msgsize, "no child inherits a descriptor on this system");
+		return 0;
+	}
+	return proc_start(argv, dir, flags, out, err, msg, msgsize);
+}
 #endif

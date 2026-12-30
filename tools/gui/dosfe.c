@@ -301,6 +301,19 @@ int xp_poll(XpView *v, XpEv *e)
 	return key_event(e) || mouse_event(v, e);
 }
 
+GScreen *xp_lend(XpView *v, char *msg, size_t msgsize)
+{
+	(void)v;
+	snprintf(msg, msgsize, "a game has MS-DOS's whole screen itself");
+	return NULL;
+}
+int xp_play(XpView *v, GScreen *g, int ms, char *msg, size_t msgsize)
+{
+	(void)v, (void)g, (void)ms;
+	snprintf(msg, msgsize, "a game has MS-DOS's whole screen itself");
+	return XP_PLAY_BAD;
+}
+void xp_play_end(XpView *v, GScreen *g) { (void)v, (void)g; }
 int xp_refresh_mhz(XpView *v) { return (void)v, 70000; }
 int xp_vsync(XpView *v) { return (void)v, 0; }
 int xp_window_state(XpView *v) { return (void)v, 0; }
