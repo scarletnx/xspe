@@ -3118,6 +3118,14 @@
                             (setq m (logior m (if f (ash (1- (ash 1 (third f))) (second f)) mask)))))
                         (list c (if (zerop m) mask m)))))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-guest-wide-p (state)
+    "is STATE's memory, as recompiled code reaches it, the wide space (DEFMEM :space with no :slot)?"
+    (let ((m (core::find-mem state nil))) (and (getf m :space) (null (getf m :slot)) t)))
+  (defun rec-guest-run-fn (state)
+    "the host's function that runs one block of a guest of STATE (hosts.lisp)"
+    (if (rec-guest-wide-p state) 'host-code-run-wide 'host-code-run)))
+
 (core:defmacro-cached define-rec-sets-guest "rec-sets-guest:v1"
     (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted most (chain nil))
   "derive from GUEST's DEFCONTROL :sets, DEFPREDICATE and bodies the emitters, block.lisp's hooks and the run of one
@@ -3228,6 +3236,8 @@
                                         (logior (ash unit ,bits) ,(code bits `(wrap ,aw (+ addr ,(unit v)))))
                                         unit))
                                  (code bits 'addr))))))
+
+             ,@(when (rec-guest-wide-p state) `((define-rec-wide-space ,state)))
 
              ;; the emitters: the predicate's part that is the state's, then each set's
              ,@(rec-predicate-emitters (first lead) state prefix :part :shared)
@@ -3426,7 +3436,7 @@
                             0)))          ; a model none of whose instructions sets it
              ;; a block's code: uint32_t (*)(state *cpu, uint8_t *mem) -> the instructions run. A Lisp runs no machine
              ;; code: the reference steps the interpreter through the block's instructions with the block's exit rules
-             (defhost host-code-run ((entry u32) (cpu ,state)) u32
+             (defhost ,(rec-guest-run-fn state) ((entry u32) (cpu ,state)) u32
                (rec-reference-run entry cpu))
              (define-rec-reference-run ,state ,(pc) (rec-key cpu) (rec-step cpu 0))
              ,@(when chain

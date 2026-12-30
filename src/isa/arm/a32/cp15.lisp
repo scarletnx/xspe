@@ -210,7 +210,17 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun v6-align-p (env) (a32-has-in env :armv6 :cp15)))
 (defmacro sctlr-u () `(ldb (byte 1 22) (aref (arm-cp15 cpu) +cp15-control+)))
-(defmacro sctlr-a () `(ldb (byte 1 1) (aref (arm-cp15 cpu) +cp15-control+)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun a32-pages-p ()
+    "are the pages kept for recompiled code (pages.lisp)?"
+    (let ((m (find-mem 'arm nil))) (and (getf m :bus) (getf m :space) t))))
+(defmacro sctlr-a ()
+  (if (a32-pages-p) '(arm-alignment-asked cpu) '(ldb (byte 1 1) (aref (arm-cp15 cpu) +cp15-control+))))
+;; with those pages a call, whose value recompiled code has from the machine: it runs blocks only while the bit is 0
+(defun arm-alignment-asked (cpu)
+  "SCTLR.A"
+  (declare (type arm cpu))
+  (ldb (byte 1 1) (aref (arm-cp15 cpu) +cp15-control+)))
 
 ;; a TCM region register's base and size in bytes
 (defmacro arm-tcm-base (reg) `(logand ,reg #xFFFFF000))

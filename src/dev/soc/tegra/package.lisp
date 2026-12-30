@@ -21,7 +21,7 @@
     ;; MC and EMC (mc.lisp)
     #:tegra-mc #:make-tegra-mc #:tmc-reset #:tmc-read #:tmc-write #:tmc-write-ns #:tmc-dram-denied-p
     #:tmc-dram-mib #:tmc-translate #:tmc-translate-checked #:tmc-entry-address #:tmc-ptb #:tmc-tlb-flushes #:tmc-ptc-flushes
-    #:tmc-tlb-drop
+    #:tmc-tlb-drop #:*tmc-tlb-gen*
     #:+tmc-dir-compat+ #:+tmc-dir-read+ #:+tmc-dir-write+ #:+tmc-fault+
     #:tegra-emc #:make-tegra-emc #:temc-reset #:temc-read #:temc-write
     ;; DC (dc.lisp)

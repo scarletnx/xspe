@@ -214,6 +214,14 @@
 
 (define-code-watch :base #x80000000 :bytes #x100000000 :queue 255 :views (0) :stored t) ; +DRAM+, 4 GiB
 
+;; what the pages kept for the blocks' loads and stores (ADSP-PAGE-FOUND) are of
+(declaim (type u64 *adsp-pages-gen* *adsp-pages-of*) (type u32 *adsp-pages-mc* *adsp-pages-ptb*))
+(defparameter *adsp-pages-gen* 0)       ; *A64-PAGES-GEN* as they were kept; 0: there are none, and no tables yet
+(defparameter *adsp-pages-of* 0)        ; the SMMU's switch, the ADSP's ASID register and whether it is User mode
+(defparameter *adsp-pages-mc* 0)        ; *TMC-TLB-GEN*
+(defparameter *adsp-pages-ptb* 0)       ; the ASID's directory
+(define-run-variables *adsp-pages-gen* *adsp-pages-of* *adsp-pages-mc* *adsp-pages-ptb*)
+
 (defun soc-marked-code-written (pa bytes)
   "a store of BYTES at physical PA, to a page with a mark of the ADSP's code"
   (declare (type u64 pa) (type u32 bytes))
@@ -223,7 +231,11 @@
   "every block of the ADSP's is dropped before the next one runs"
   (setq *code-overflow* 1 *code-stored* 1)
   nil)
-(defun soc-marked-code-replaced () (adsp-code-all-gone))
+(defun soc-marked-code-replaced ()
+  "RAM's bytes are others: no block stays, and the tables of the pages kept, which are in the wide space too, are made
+   anew"
+  (setq *adsp-pages-gen* 0)
+  (adsp-code-all-gone))
 
 (declaim (type u32 *lle-leave* *lle-in-block* *lle-block-touched* *lle-block-pc*) (type u64 *lle-code-at*))
 (defparameter *lle-leave* 0)            ; 1: the block ends with the instruction that runs
@@ -347,8 +359,48 @@
 ;; a save state has the held sections and not the TLB, which the state's load empties (ADSP-WAIT-DROP)
 (define-run-variables *adsp-mmu-pt-tlb* *adsp-mmu-pt-tlb-gen*)
 
+;; What a block's interpreted access found is kept for the blocks' own loads and stores (ARM-PAGE-KEEP,
+;; src/isa/arm/a32/pages.lisp): DRAM that has no other effect, a store's only while no page's mark or block has to hear
+;; of it, whoever's. The pages go with the ADSP's TLB, and before a block where the SMMU's translation of the ADSP, its
+;; TLB, the mode's rights or what the main cores keep of the same memory is another (ADSP-PAGES-CHECK).
+(defmacro adsp-with-pages (&body body)
+  "BODY where the build keeps the ADSP's pages (the switch a32-pages)"
+  (when (a32-pages-p) `(progn ,@body)))
+
+(defun adsp-page-found (va pa store)
+  "an access of the ADSP's at VA, with every right it needs, is one at PA before the SMMU"
+  (declare (type u32 va pa store) (ignorable va pa store))
+  (adsp-with-pages
+    (when (and (= *lle-in-block* 1) (not (adsp-direct-p pa)))
+      (let ((a (tmc-translate-checked *mc* #xAB8 (logand pa #xFFFFF000) +tmc-dir-compat+)))
+        (declare (type u64 a))
+        (when (and (/= a +tmc-fault+) (>= a +dram+) (= (soc-ram-fetch-direct-p a 1) 1)
+                   (or (= store 0) (and (= (soc-marked-p a) 0) (not (isa.a64:a64-code-page-p a)))))
+          (arm-page-keep va a store)))))
+  nil)
+
+(defun adsp-pages-gone ()
+  "the ADSP's MMU may translate another way"
+  (adsp-with-pages (unless (= *adsp-pages-gen* 0) (arm-pages-forget)))
+  nil)
+
+(defun adsp-pages-check ()
+  "before a block: the pages kept are still right, or go"
+  (adsp-with-pages
+    (let* ((asid (dev-reg *mc* #xAB8)) (ptb (aref (tmc-ptb *mc*) (logand asid 127)))
+           (of (logior (ash (the u64 asid) 32) (ash (logand (dev-reg *mc* #x10) 1) 1)
+                       (if (= (logand (arm-cpsr *adsp*) #x1F) #x10) 1 0))))
+      (declare (type u32 asid ptb) (type u64 of))
+      (unless (and (= *adsp-pages-gen* isa.a64:*a64-pages-gen*) (= *adsp-pages-of* of)
+                   (= *adsp-pages-mc* *tmc-tlb-gen*) (= *adsp-pages-ptb* ptb))
+        (if (= *adsp-pages-gen* 0) (arm-pages-clear) (arm-pages-forget))
+        (setq *adsp-pages-gen* isa.a64:*a64-pages-gen* *adsp-pages-of* of
+              *adsp-pages-mc* *tmc-tlb-gen* *adsp-pages-ptb* ptb))))
+  nil)
+
 (defun adsp-tlb-drop-all ()
   (pt-invalidate adsp-mmu)
+  (adsp-pages-gone)
   nil)
 
 (defun adsp-mmu-translate (va write-p user-p)
@@ -380,9 +432,9 @@
       (multiple-value-bind (pa fs)
           (adsp-mmu-translate a nil (= (logand (arm-cpsr *adsp*) #x1F) #x10))
         (if (= fs 0)
-            (adsp-phys-read pa size)
+            (progn (adsp-page-found a pa 0) (adsp-phys-read pa size))
             (progn (adsp-mmu-fault a nil fs) 0)))
-      (adsp-phys-read a size)))
+      (progn (adsp-page-found a a 0) (adsp-phys-read a size))))
 
 (defun adsp-write (a size v)
   "SIZE bytes (1, 2, 4) of V to the ADSP's address A (aligned to SIZE)"
@@ -391,9 +443,9 @@
       (multiple-value-bind (pa fs)
           (adsp-mmu-translate a t (= (logand (arm-cpsr *adsp*) #x1F) #x10))
         (if (= fs 0)
-            (adsp-phys-write pa size v)
+            (progn (adsp-page-found a pa 1) (adsp-phys-write pa size v))
             (adsp-mmu-fault a t fs)))
-      (adsp-phys-write a size v))
+      (progn (adsp-page-found a a 1) (adsp-phys-write a size v)))
   nil)
 
 (defun adsp-read-any (a size)
@@ -439,12 +491,14 @@
         (setf (aref cp isa.a32::+cp15-par+)
               (if (= fs 0) (logand pa #xFFFFF000) (logior 1 (ash fs 1)))))))
   (when (= (logand key #xFF00) #x0800)
+    (adsp-pages-gone)
     (case (logand key 7)
       (0 (adsp-tlb-drop-all))
       ((1 3) (pt-invalidate adsp-mmu value))
       (t (pt-tlb-drop adsp-mmu))))              ; 2, by ASID: the held are global
   (when (case (ash key -8) ((1 2 3) t) (13 (< (logand key #xFF) 2)) (t nil))
-    (pt-tlb-drop adsp-mmu))
+    (pt-tlb-drop adsp-mmu)
+    (adsp-pages-gone))
   nil)
 
 ;;; ---- the step ------------------------------------------------------------------------------------------
@@ -516,9 +570,10 @@
   (adsp-ran))
 
 (defun lle-blocks-run-p ()
-  "may the ADSP run a block? Not in a look for a wait, which asks of each instruction"
+  "may the ADSP run a block? Not in a look for a wait, which asks of each instruction, nor where SCTLR.A asks that each
+   address is aligned, which a block's own accesses do not see"
   (and (= *adsp-run* 1) (= *adsp-stop* 0) (/= *adsp-look* 1) (= (arm-halted *adsp*) 0)
-       (let ((cpu *adsp*)) (with-isa (isa.a32::a32) (not (interrupt-p))))))
+       (= (isa.a32::arm-alignment-asked *adsp*) 0) (let ((cpu *adsp*)) (with-isa (isa.a32::a32) (not (interrupt-p))))))
 
 (defun lle-quiet-insns (most)
   "how many instructions, up to MOST, the ADSP may run at once before a timer of its own has its event"
@@ -529,6 +584,7 @@
   "a block of the ADSP's runs from its pc"
   (setq *lle-leave* 0 *lle-block-touched* 0 *lle-in-block* 1 *lle-block-pc* (arm-pc *adsp*)
         *ape-master* 1)
+  (adsp-pages-check)
   nil)
 
 (defun lle-block-end (ran)
@@ -543,7 +599,9 @@
 (defun lle-block-left-p (cpu)
   (declare (type arm cpu))
   (or (= *lle-leave* 1) (/= *code-stored* 0) (/= (arm-halted cpu) 0)
-      (with-isa (isa.a32::a32) (interrupt-p))))
+      (with-isa (isa.a32::a32) (interrupt-p))
+      ;; the pages kept are the mode's that the block began in
+      (/= (if (= (logand (arm-cpsr cpu) #x1F) #x10) 1 0) (logand *adsp-pages-of* 1))))
 
 (defun lle-code-page (va)
   "the page of DRAM that holds the ADSP's code at VA, counted from the first; all ones for a VA with none"
@@ -659,13 +717,16 @@
   (defun adsp-t16-expanded (form) (arm-wait-expanded 'isa.a32::t16 form)))
 
 ;; ARM-EXCEPTION-RETURN stands in every instruction that writes a register given by its number: one that takes it
-;; changes the mode, which ADSP-STEP-LOOKING sees
+;; changes the mode, which ADSP-STEP-LOOKING sees. ARM-ALIGNMENT-ASKED reads a register that no such instruction writes
 (define-wait-insns adsp-a32-waits-p isa.a32::a32 :files (gpr cpsr)
-  :decode isa.a32::a32-word-decode :expand adsp-a32-expanded :calls (isa.a32::arm-exception-return))
+  :decode isa.a32::a32-word-decode :expand adsp-a32-expanded
+  :calls (isa.a32::arm-exception-return isa.a32::arm-alignment-asked))
 (define-wait-insns adsp-t32-waits-p isa.a32::t32 :files (gpr cpsr)
-  :decode isa.a32::t32-decode :expand adsp-t32-expanded :calls (isa.a32::arm-exception-return))
+  :decode isa.a32::t32-decode :expand adsp-t32-expanded
+  :calls (isa.a32::arm-exception-return isa.a32::arm-alignment-asked))
 (define-wait-insns adsp-t16-waits-p isa.a32::t16 :files (gpr cpsr)
-  :decode isa.a32::t16-decode :expand adsp-t16-expanded :calls (isa.a32::arm-exception-return))
+  :decode isa.a32::t16-decode :expand adsp-t16-expanded
+  :calls (isa.a32::arm-exception-return isa.a32::arm-alignment-asked))
 
 (defconstant +adsp-wait-most+ 16)
 (defconstant +adsp-wait-row+ 18)          ; R0-R14, the pc, the next pc, CPSR
@@ -709,7 +770,8 @@
   nil)
 
 (defun adsp-look-begin ()
-  "the next step is the first of a look"
+  "the next step is the first of a look, which marks the pages it reads: none is kept for stores"
+  (adsp-pages-gone)
   (setq *adsp-look* 1 *adsp-look-broken* 0 *adsp-wait-n* 0 *adsp-wait-at* 0
         *adsp-wait-watch* *soc-watch-gen* *adsp-wait-touch* *soc-touch-gen*)
   nil)

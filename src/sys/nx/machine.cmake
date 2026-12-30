@@ -85,6 +85,7 @@ if(XSPE_MODE STREQUAL "lle")
     list(APPEND XSPE_GUESTS tegradc)
     set(XSPE_MACHINE_PIXELS tegradc:dcp)
     set(XSPE_A32_BUS ON)
+    set(XSPE_A32_PAGES ON)
     set(XSPE_BOOT_DIRECT ON)
     # no Horizon program is loaded, for the console's own software runs: of src/os/horizon the package and the
     # parameters alone (the wide space's size, +aspace-bits+)

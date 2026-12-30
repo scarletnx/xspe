@@ -514,7 +514,7 @@
                                  len (aref *rec-len* slot) *rec-block-most* +rec-max-insns+)))
                        (when (= len 0) (return total))
                        (,(g "LLE-BLOCK-BEGIN"))
-                       (let ((ran (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu))))
+                       (let ((ran (rec-count-run slot (,(rec-guest-run-fn 'arm) (aref *rec-entry* slot) cpu))))
                          (declare (type u32 ran))
                          (,(g "LLE-BLOCK-END") ran)
                          (setq total (+ total ran) left (- left ran))

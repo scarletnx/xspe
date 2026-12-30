@@ -219,6 +219,8 @@ xspe_switch(mips-bus VAR XSPE_MIPS_BUS
     DOC "the MIPS models' loads, stores and fetches go through the machine's memory map (src/isa/mips/bus.lisp)")
 xspe_switch(a32-bus VAR XSPE_A32_BUS
     DOC "AArch32's loads, stores and fetches go through the machine's memory map (src/isa/arm/a32/bus.lisp)")
+xspe_switch(a32-pages VAR XSPE_A32_PAGES
+    DOC "with a32-bus: the machine keeps the plain pages its AArch32 CPU's MMU found where recompiled loads and stores look them up (src/isa/arm/a32/pages.lisp)")
 xspe_switch(a32-cycles VAR XSPE_A32_CYCLES HLE OFF MLE OFF LLE OFF
     DOC "AArch32's internal cycles and its branches' two more fetches are counted (src/isa/arm/a32/cycles.lisp)")
 xspe_switch(m68k-bus VAR XSPE_M68K_BUS

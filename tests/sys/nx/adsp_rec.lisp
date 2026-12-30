@@ -5,9 +5,9 @@
 ;;;; program is random A32 and Thumb-2 in three virtual pages that are not contiguous in memory, in a loop. Its
 ;;;; instructions are of a pool: random words of every instruction with a plan and of the loads and stores, those that
 ;;;; the interpreter itself runs with no exception and that leave the pc and the registers the loop needs alone. Between
-;;;; them is what a system does besides: SVC, CPS and MSR of the interrupt mask, WFI, accesses of the private timer,
-;;;; the global timer and a semaphore of the APE's, a store over an instruction, a function moved to another page by its
-;;;; table's entry. The timers interrupt it. A program runs in turns of random length (ADSP-RUN), once with the
+;;;; them is what a system does besides: SVC, CPS and MSR of the interrupt mask, WFI, accesses of the timers, a store
+;;;; over an instruction, a page moved by its table's entry, a function in it; now and then the SMMU has all of the ADSP's
+;;;; memory elsewhere. The timers interrupt it. A program runs in turns of random length (ADSP-RUN), once with the
 ;;;; recompiler off and once on: after each turn the two must have the same registers, banks, CP15, timers, count of
 ;;;; instructions and memory. The instructions that the interpreter ran for the recompiler are counted: most must be
 ;;;; native.
@@ -22,11 +22,12 @@
 (defconstant +irqs+ #x2AEAC "the handler's count of the interrupts, in the page of its stack")
 (defconstant +each+ 6 "the words of one instruction in a pool")
 
-(declaim (type u64 *seed*) (type u32 *at* *slot-a* *rec-steps* *interrupts*)
+(declaim (type u64 *seed*) (type u32 *at* *slot-a* *rec-steps* *interrupts* *ram*)
          (type (simple-array u64 (1920)) *left*))
 (defparameter *seed* 1)
 (defparameter *at* 0 "the virtual address the next instruction goes to")
 (defparameter *slot-a* 0)
+(defparameter *ram* +f+ "where the SMMU has what the ADSP finds at +F+: there, or 4 MiB above")
 (defparameter *rec-steps* 0 "the instructions of the runs with blocks that ADSP-RUN stepped")
 (defparameter *interrupts* 0)
 (defparameter *left* (make-array 1920 :element-type 'u64 :initial-element 0)
@@ -108,7 +109,7 @@
 (defun code-pa (va)
   "the code's three pages, 8000h to AFFFh"
   (declare (type u32 va))
-  (+ +f+ (case (ash va -12) (8 #x13000) (9 #x11000) (t #x17000)) (logand va #xFFF)))
+  (+ *ram* (case (ash va -12) (8 #x13000) (9 #x11000) (t #x17000)) (logand va #xFFF)))
 
 (defun a32 (w)
   (declare (type u32 w))
@@ -122,11 +123,27 @@
   nil)
 (defun t32 (w) (declare (type u32 w)) (t16 (ash w -16)) (t16 w))
 
+(defun t16-access (h)
+  "what of the T16 word H are an access's registers: 0 none, 1 a base in bits 3 to 5, 2 an index in bits 6 to 8 too"
+  (declare (type u32 h))
+  (case (ash h -12) (5 2) ((6 7 8) 1) (t 0)))
+(defun t16-pool (h)
+  "a word of the pool: an access of T16, whose registers are r0 to r7, first has its base from r8 and a small index"
+  (declare (type u32 h))
+  (let ((access (t16-access h)))
+    (declare (type u32 access))
+    (when (= access 2) (t16 (logior #x2000 (ash (ldb (byte 3 6) h) 8) (rnd 256)))) ; movs rm,#n
+    (when (> access 0) (t16 (logior #x4640 (ldb (byte 3 3) h))))                   ; mov rn,r8
+    (t16 h)))
+
 (defun word-runs-p (w bytes thumb flags)
   "does the interpreter run W with no exception, going on to the next instruction, and leave r8 to r14 alone?"
   (declare (type u32 w bytes thumb flags))
   (let* ((c *adsp*) (r (arm-r c)) (good t))
     (dotimes (i 8) (setf (aref r i) (rnd #xFFFFFFFF)))
+    (when (= bytes 2)
+      (when (= (t16-access w) 2) (setf (aref r (ldb (byte 3 6) w)) (rnd 256)))
+      (when (> (t16-access w) 0) (setf (aref r (ldb (byte 3 3) w)) #x20700)))
     (setf (aref r 8) #x20700 (arm-pc c) #x8000 (arm-npc c) #x8000 (arm-exc c) 0
           (arm-cpsr c) (logior #xD3 (ash thumb 5) (ash flags 28)))
     (setq *at* #x8000)
@@ -173,8 +190,10 @@
     (8 (a32 #xE3A00FFA) (a32 #xE5890600))                            ; mov r0,#1000; str r0,[the private timer's load]
     (9 (a32 #xE22CC002) (a32 #xE58AC000))                            ; eor r12,r12,#2; str r12,[slot A]
     ;; the function's entry in the table toggled between two pages, and the TLB flushed
-    (10 (a32 #xE3A00C0F) (a32 #xE890000E) (a32 #xE5914000) (a32 #xE0244002) (a32 #xE5814000) (a32 #xEE084F17)
-     (call-function))
+    ;; a word of the page read before and after it
+    (10 (a32 #xE3A06A0B) (a32 #xE5967004)                            ; mov r6,#B000h; ldr r7,[r6,#4]
+     (a32 #xE3A00C0F) (a32 #xE890000E) (a32 #xE5914000) (a32 #xE0244002) (a32 #xE5814000) (a32 #xEE084F17)
+     (a32 #xE5965004) (call-function))                               ; ldr r5,[r6,#4]
     (11 (a32 (logior #xE10F0000 (ash (rnd 8) 12))))                  ; mrs
     (t (call-function)))
   nil)
@@ -193,7 +212,7 @@
     ;; over the end of a page, a 32-bit instruction in both now and then
     (loop while (< *at* #xA100) do
       (case (rnd 12)
-        ((0 1 2 3 4) (t16 (aref *pool-t16* (rnd *n-t16*))))
+        ((0 1 2 3 4) (t16-pool (aref *pool-t16* (rnd *n-t16*))))
         (5 (t16 (logior #xD000 (ash (rnd 14) 8) (rnd 2)))            ; b<cond> over the next one or two
          (dotimes (i 2) (t16 (logior #x3000 (ash (rnd 8) 8) (rnd 256)))))
         (6 (t16 (logior #xBF08 (ash (rnd 14) 4)))                    ; it, and one under it
@@ -254,9 +273,33 @@
     (put (+ #x30020 (* k #x1000)) #xE12FFF1E))
   nil)
 
+(defun put-smmu ()
+  "the 4 MiB that the ADSP finds +F+ in are those of *RAM*, by the SMMU, whose old translation is dropped"
+  (soc-write32 (+ +f+ #x80800) (logior #xE0000000 (ash (- *ram* #x100000) -12)) #xFFFFFFFF)
+  (soc-write32 #x70019030 0 #xFFFFFFFF)
+  nil)
+
+(defun move-ram ()
+  "the main cores move the ADSP's memory to the SMMU's other place, and use what was its data's page"
+  (let ((from *ram*))
+    (declare (type u32 from))
+    (setq *ram* (if (= from +f+) (+ +f+ #x400000) +f+))
+    (loop for i of-type u32 from 0 below +hashed+ by 4
+          do (soc-write32 (+ *ram* i) (soc-read32 (+ from i)) #xFFFFFFFF))
+    (loop for i of-type u32 from #x20000 below #x21000 by 4
+          do (soc-write32 (+ from i) (wrap 32 (* i #x01010101)) #xFFFFFFFF))
+    (put-smmu))
+  nil)
+
 (defun start-adsp ()
   "the ADSP out of its reset, at nothing"
   (soc-reset)
+  (setq *ram* +f+)
+  (soc-write32 #x7001901C 5 #xFFFFFFFF)         ; ASID 5: its directory, the ADSP is of it, the SMMU on
+  (soc-write32 #x70019020 (logior #xE0000000 (ash (+ +f+ #x80000) -12)) #xFFFFFFFF)
+  (put-smmu)
+  (soc-write32 #x70019AB8 #x80000005 #xFFFFFFFF)
+  (soc-write32 #x70019010 1 #xFFFFFFFF)
   (adsp-power-reset)
   (soc-write32 #x600062A8 #x80 #xFFFFFFFF) (adsp-step)
   (soc-write32 #x6000629C #x80 #xFFFFFFFF) (soc-write32 #x600062AC #x80 #xFFFFFFFF)
@@ -314,7 +357,9 @@
         (22 (dotimes (i 8)
               (setq h (mix (mix h (dev-reg *adsp-scu* (+ #x200 (* 4 i)))) (dev-reg *adsp-scu* (+ #x600 (* 4 i))))))
          (mix (mix h *adsp-ptmr-div*) *adsp-gtmr-div*))
-        (23 (loop for a of-type u32 from +f+ below (+ +f+ +hashed+) by 8 do (setq h (mix h (wmem-read 64 a :le)))) h)
+        (23 (loop for a of-type u32 from *ram* below (+ *ram* +hashed+) by 8
+                  do (setq h (mix h (wmem-read 64 a :le))))
+         h)
         (t (aref (arm-r c) j))))))
 
 (defun run-way (way seed)
@@ -328,6 +373,7 @@
       (when (= *adsp-stop* 0) (setq *rec-steps* (+ *rec-steps* (* way n)))))
     ;; another CPU writes over the instruction that the program writes too
     (when (= (rnd 4) 0) (soc-write32 (code-pa *slot-a*) (logior #xE2800000 (rnd 256)) #xFFFFFFFF))
+    (when (= (rnd 8) 0) (move-ram))
     (let ((bad 0))
       (declare (type u32 bad))
       (dotimes (j +values+)
@@ -365,7 +411,7 @@
         (when (= p (- +programs+ 4)) (setq rec::*rec-region-limit* #x28000))
         (run-way 0 seed)
         (when (or (/= *adsp-stop* 0) (> *at* #xB000)) (say 0 "program " (udec p) " is not one"))
-        (setq *interrupts* (+ *interrupts* (soc-read32 (+ +f+ +irqs+)))
+        (setq *interrupts* (+ *interrupts* (soc-read32 (+ *ram* +irqs+)))
               insns (+ insns *adsp-insns*)
               same (run-way 1 seed))
         (if (= same +turns+)
@@ -376,5 +422,6 @@
     (say 0 "interrupts taken: " (udec *interrupts*) ", instructions: " (udec insns))
     ;; the numbers are the build's: which instructions have a plan is by the host's processor
     (say 0 "of these, stepped: " (udec *rec-steps*) " by the loop, " (udec (stepped)) " in all")
+    (rec::rec-say-interp-top10)
     (say 0 "of ten instructions more than five native: " (udec (if (< (* 10 (stepped)) (* 5 insns)) 1 0))))
   nil)

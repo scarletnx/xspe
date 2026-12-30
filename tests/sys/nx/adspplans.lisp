@@ -1,4 +1,4 @@
-;;;; adspplans.lisp - nx_adsp_rec's plans: those of the integer instructions and the branches its programs have.
+;;;; adspplans.lisp - nx_adsp_rec's plans: its programs' integer instructions, branches, loads and stores.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded before the recompilers' glue (src/rec/a32.lisp, a64.lisp), which asks a pair for every plan it has not been
@@ -8,9 +8,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *adsp-heads*
-    '("ADC" "ADD" "ADR" "AND" "ASR" "B" "BFC" "BFI" "BIC" "BL" "BLX" "BX" "CBNZ" "CBZ" "CLZ" "CMN" "CMP" "EOR" "LSL"
-      "LSR" "MLA" "MLS" "MOV" "MOVT" "MUL" "MVN" "ORN" "ORR" "REV" "REV16" "ROR" "RSB" "RSC" "SBC" "SBFX" "SMULL" "SUB"
-      "SXTB" "SXTH" "TEQ" "TST" "UBFX" "UMULL" "UXTB" "UXTH")
+    '("ADC" "ADD" "ADR" "AND" "ASR" "B" "BFC" "BFI" "BIC" "BL" "BLX" "BX" "CBNZ" "CBZ" "CLZ" "CMN" "CMP" "EOR" "IT" "LDR"
+      "LDRB" "LDRD" "LDRH" "LDRSB" "LDRSH" "LSL" "LSR" "MLA" "MLS" "MOV" "MOVT" "MUL" "MVN" "ORN" "ORR" "REV" "REV16"
+      "ROR" "RSB" "RSC" "SBC" "SBFX" "SMULL" "STR" "STRB" "STRD" "STRH" "SUB" "SXTB" "SXTH" "TEQ" "TST" "UBFX" "UMULL"
+      "UXTB" "UXTH")
     "the mnemonics, what an instruction's name has before its first hyphen")
   (defun adsp-insns (isa)
     "the instructions of ISA with those mnemonics, by name"

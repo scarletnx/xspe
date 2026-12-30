@@ -784,7 +784,7 @@
     (cond ((eq x 'cpu) t)
           ((atom x) nil)
           ((eq (car x) 'quote) nil)
-          ((member (car x) '(:reg :rf :flag :slot :fpr)) t)
+          ((member (car x) '(:reg :rf :flag :slot :fpr mem-read wmem-read smem-read)) t)
           (t (or (sx-reads-state-p (car x)) (sx-reads-state-p (cdr x))))))
 
   (defun sx-trap (test w)

@@ -202,8 +202,14 @@
   (declare (type u32 slot el store))
   (the u64 (+ +a64-pages-at+ (ash (the u64 (logior (ash slot 2) (ash el 1) store)) 10))))
 
+;; for another CPU of the machine that keeps pages of the same memory: they go with these
+(declaim (type u64 *a64-pages-gen*))
+(defparameter *a64-pages-gen* 1 "raised when the tables lose every page, or the stores' theirs")
+(define-run-variables *a64-pages-gen*)
+
 (defun a64-pages-clear ()
   "no table has a page: at first, and where memory or the tables in it are others"
+  (setq *a64-pages-gen* (wrap 64 (+ *a64-pages-gen* 1)))
   ;; +A64-NO-PAGES+ is the table after the last
   (dotimes (i (* 64 (+ +a64-page-tables+ 1))) (wmem-write 64 (+ +a64-pages-at+ (* 16 i)) #xFFFFFFFFFFFFFFFF :le))
   (dotimes (i +a64-page-tables+) (setf (aref *a64-pages-kept* i) 0))
@@ -227,6 +233,7 @@
 
 (defun a64-store-pages-forget ()
   "no core stores through a kept page: a page got a block's code or a mark"
+  (setq *a64-pages-gen* (wrap 64 (+ *a64-pages-gen* 1)))
   (dotimes (k 32) (a64-pages-forget (+ (* 2 k) 1) 1))
   nil)
 
