@@ -816,6 +816,23 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                         -DPYTHON=${Python3_EXECUTABLE} -P ${cc_t}/x1_nostdlib.cmake)
             endif()
         endif()
+
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME xcc_link_deps
+                COMMAND ${Python3_EXECUTABLE} ${cc_t}/linkdeps.py ${CMAKE_CTEST_COMMAND} ${PROJECT_BINARY_DIR})
+        endif()
+
+        # These drivers link with xcc's sibling cbcaot without passing its path to CTest.
+        foreach(name IN ITEMS
+                c2host cas128_wait ccline constant_saves divwidths dwarf dynelf_custom dynelf_system exec
+                exec_said float_home fp_loop_res frame frame_values goto_loop hostos_waitprobe ir_inline_sqrt
+                itimer_stat_dir ldsink local_color mainret noreturn opt qsort_malloc randprog range realpath
+                runtime_above_image stream_lex switch switchgen sys_ext sysctl tail thread tls_align weak)
+            if(TEST xcc_${name})
+                set_property(TEST xcc_${name} APPEND PROPERTY LABELS build:cbcaot)
+            endif()
+        endforeach()
     endif()
     # the same for AArch64 (cbcaot_a64 and its runtime, XSPE_XCC_A64_CC: N3, N6): the executable and its headers
     # here; with XSPE_XCC_A64_RUN, a command that runs an AArch64 executable with its arguments
