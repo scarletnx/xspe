@@ -1,5 +1,5 @@
-a64: 841 instructions, 841 priced
-kind alu: 185
+a64: 843 instructions, 843 priced
+kind alu: 187
 kind atomic: 24
 kind bitcnt: 12
 kind branch: 11

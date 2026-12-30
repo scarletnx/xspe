@@ -529,6 +529,22 @@
 (defa64 csdb (:doc "csdb") (:feature :csdb) nil)
 (defa64 dgh (:doc "dgh") (:feature :dgh) nil)
 (defa64 gcsb (:doc "gcsb") (:feature :gcs) nil)
+;; Explicit wait/hint DEFINSNs (YIELD, WFE, and Armv8.7 FEAT_WFxT WFET) so
+;; host wait helpers derive directly from DEFINSN encodings (STEP-INSN-C).
+;; WFE keeps the a57 EL0-EL3 event/trap semantics above because its 32-bit
+;; fixed encoding matches before HINT in the decode tree.
+(defa64 yield (:doc "yield") nil)
+(defa64 wfe (:doc "wfe")
+  (feature-case
+    (:el3
+     (if (= (a64-event cpu) 1)
+         (setf (a64-event cpu) 0)
+         (let ((tel (a64-wfx-trap cpu 1)))
+           (if (/= tel 0)
+               (raise-sync +ec-wfx+ #x1E00001 :el tel)
+               (setf (a64-wait cpu) 2)))))
+    (t nil)))
+(defa64 wfet (:doc "wfet") (:feature :wfxt) (progn (xreg rd 64) nil))
 ;; The barriers, by what they order for the other threads (core's order.lisp). CRm's low two bits are the accesses
 ;; ([a64.sail] MBReqTypes): 1 loads before and any after, 2 stores before and stores after, else all; the domain, its
 ;; high two bits, is every thread's here. DSB waits too, which no other thread can tell from DMB (its CRm 0 and 4 are the

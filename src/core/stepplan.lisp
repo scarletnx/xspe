@@ -28,7 +28,8 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-step-host define-kernel-as step-asks-p step-allowed step-floor step-find step-finds step-plan step-plans
-            step-plans-hosts step-plans-insns step-insn-host step-write-lisp step-write-c step-random step-sides step-price))
+            step-plans-hosts step-plans-insns step-insn-host step-effect-parts step-insn-c step-insn-c-none
+            step-write-lisp step-write-c step-random step-sides step-price))
 
   ;; ---- an instruction as a function ---------------------------------------------------------------
 
@@ -171,6 +172,55 @@
                               ((/= (length out) 1) (list nil :results))
                               (t (list (loop for n in regs for e = (assoc n met) when (third e) collect (funcall part e))
                                        (funcall part (car out)) imms form))))))))))))
+
+  (defun step-effect-parts (insn &optional (bits (step-insn-bits insn)))
+    "INSN as a no-result effect or hint instruction: (inputs nil immediates form), an input (name . width),
+     supporting zero or more register operands (including fixed general registers on asm-text ISAs and zero
+     or one 5-bit register field on word-encoded ISAs). Or (nil why). Kept apart from STEP-INSN-PARTS so
+     STEP-FIND never considers effect instructions as value tiles."
+    (let ((ops (insn-operands insn)) (body (cons 'progn (insn-body insn))) (isa (insn-isa insn))
+          (asm-p (stringp (getf (insn-props insn) :asm))))
+      (if asm-p
+          (let* ((regs (remove-if (lambda (o) (same-name-p (third o) 'imm)) ops))
+                 (out (remove-if-not (lambda (o) (member (fifth o) '(:w :rw))) regs))
+                 (imms (loop for o in ops when (same-name-p (third o) 'imm) collect (cons (first o) (ash 1 (min 8 (fourth o)))))))
+            (if (and (null out)
+                     (notany (lambda (o) (and (same-name-p (third o) 'imm) (getf (cdddr (cddr o)) :sext))) ops)
+                     (every (lambda (o) (or (and (same-name-p (third o) 'vec) (eql (fourth o) bits))
+                                            (same-name-p (third o) 'gpr)))
+                            regs))
+                (list (mapcar (lambda (o) (cons (first o) (fourth o))) regs) nil imms body)
+                (list nil :operands)))
+          (let* ((files (step-files isa)) (fields (insn-fields insn))
+                 (five (loop for f in fields when (= (third f) 5) collect (first f)))
+                 (rest (loop for (n nil w) in fields unless (= w 5) collect (cons n (ash 1 w)))))
+            (cond
+              ((or (null files) (cdr five) (> (reduce #'* (mapcar #'cdr rest) :initial-value 1) 256))
+               (list nil :operands))
+              ((null five)
+               (list nil nil rest body))
+              (t
+               (let* ((*step-registers* nil)
+                      (form (catch 'step-impure (step-pure-form body isa files five (mapcar #'car rest))))
+                      (met (reverse *step-registers*))
+                      (out (remove-if-not #'fourth met)))
+                 (if out
+                     (list nil :results)
+                     (let* ((e (assoc (car five) met))
+                            (gpr-rf (find-if (lambda (rf) (eq (rf-role rf) :gpr)) (find-regs isa nil)))
+                            (w (or (and e (cdr (assoc (second e) files)))
+                                   (and gpr-rf (rf-width gpr-rf))
+                                   64)))
+                       (list (list (cons (car five) w)) nil rest
+                             (if (and (consp form) (eq (car form) :impure)) body form)))))))))))
+
+  (defun step-c-parts (insn)
+    "Parts of INSN for STEP-INSN-C: STEP-INSN-PARTS for a value instruction, else STEP-EFFECT-PARTS for a no-result one."
+    (let ((p (step-insn-parts insn)))
+      (if (and (consp (second p)) (integerp (cdr (second p))))
+          p
+          (let ((e (step-effect-parts insn)))
+            (if (and (= (length e) 4) (null (second e))) e p)))))
 
   (defun step-insn-fn (insn)
     "INSN as (inputs output immediates (lambda (input ... immediate ...) result)), or nil; the function gives nil for an
@@ -690,7 +740,8 @@
   (defun step-insn-head (insn ops out)
     "the name, the parameters and the type of INSN's DEFHOST"
     (flet ((type-of-part (o) `(unsigned-byte ,(if (>= (cdr o) 128) (cdr o) 64))))
-      (list (step-insn-name insn) (mapcar (lambda (o) (list (car o) (type-of-part o))) ops) (type-of-part out))))
+      (list (step-insn-name insn) (mapcar (lambda (o) (list (car o) (type-of-part o))) ops)
+            (and out (type-of-part out)))))
 
   ;; ---- an instruction in C ------------------------------------------------------------------------
 
@@ -700,13 +751,19 @@
 
   (defun step-asm-text (i refs values)
     "instruction I in the assembler of an ISA whose DEFINSN has its text (:asm), operands last to first (AT&T's order):
-     REFS ((operand . C's reference) ...), VALUES the immediates"
-    (let* ((text (getf (insn-props i) :asm)) (space (position #\Space text)))
-      (format nil "\"~A ~{~A~^, ~}\"" (string-downcase (subseq text 0 space))
-              (reverse (loop for o in (insn-operands i)
-                             collect (if (assoc (first o) values)
-                                         (format nil "$~D" (cdr (assoc (first o) values)))
-                                         (cdr (assoc (first o) refs))))))))
+     REFS ((operand . C's reference) ...), VALUES the immediates. Fixed general registers are implicit in the
+     constraint list and omitted from the assembly operand list; zero-operand forms emit the mnemonic alone."
+    (let* ((text (getf (insn-props i) :asm))
+           (space (position #\Space text))
+           (mnem (string-downcase (subseq text 0 space)))
+           (args (reverse (loop for o in (insn-operands i)
+                                unless (and (eq (second o) :fixed) (same-name-p (third o) 'gpr))
+                                  collect (if (assoc (first o) values)
+                                              (format nil "$~D" (cdr (assoc (first o) values)))
+                                              (cdr (assoc (first o) refs)))))))
+      (if args
+          (format nil "\"~A ~{~A~^, ~}\"" mnem args)
+          (format nil "\"~A\"" mnem))))
 
   (defun step-asm-word (i refs values)
     "instruction I as its word: the numbers of its registers are the assembler's to fill in"
@@ -722,46 +779,78 @@
   (defun step-c-letter (o) (cond ((< (cdr o) 128) "\"r\"") ((= (cdr o) 512) "CTIL_STEP_R512") (t "CTIL_STEP_R")))
 
   (defun step-insn-c (isa insn)
-    "the inline C function of INSN's DEFHOST"
-    (let* ((l (if (consp insn) insn (list insn))) (i (find-insn isa (car l))))
-      (destructuring-bind (ops out imms form) (step-insn-parts i)
+    "the inline C function of INSN's DEFHOST (value-producing or no-result effect/hint)"
+    (let* ((l (if (consp insn) insn (list insn))) (i (find-insn isa (car l)))
+           (asm-p (stringp (getf (insn-props i) :asm))))
+      (destructuring-bind (ops out imms form) (step-c-parts i)
         (declare (ignore form))
         (let* ((values (loop for (n) in imms for v in (cdr l) collect (cons n v)))
-               (in (assoc (car out) ops))       ; the result's register is an input too
-               (all (cons out (remove (car out) ops :key #'car)))
-               ;; an ISA whose DEFINSN has its text names a general register by the operand's width
-               (refs (loop for o in all for k from 0
-                           collect (cons (car o) (format nil "%~A~D" (if (and (insn-operands i) (< (cdr o) 128)) (ecase (cdr o) (64 "q") (32 "k") (16 "w") (8 "b")) "")
-                                                         k))))
                (c (lambda (o) (substitute #\_ #\% (string-downcase (symbol-name (car o))))))
-               (value (lambda (o) (if (>= (cdr o) 128) (format nil "~A(~A)" (step-c-vector o "step_in") (funcall c o)) (funcall c o)))))
-          (format nil "CTIL_INLINE ~A CTIL_N(~A)(~{~A~^, ~})~%{~%	~A r~A;~%	~
-                       __asm__(~A : \"~A\" ~A (r)~{ : ~A~});~%	return ~A;~%}~%"
-                  (step-c-type out) (step-c-name insn) (mapcar (lambda (o) (format nil "~A ~A" (step-c-type o) (funcall c o))) ops)
-                  (if (>= (cdr out) 128) (step-c-vector out "stepv") "uint64_t")
-                  (if in (format nil " = ~A" (funcall value in)) "")
-                  (if (insn-operands i) (step-asm-text i refs values) (step-asm-word i refs values))
-                  (if in "+" "=") (step-c-letter out)
-                  (when (cdr all)
-                    (list (format nil "~{~A~^, ~}"
-                                  (loop for o in (cdr all)
-                                        for fixed = (getf (cdddr (cddr (find (car o) (insn-operands i) :key #'first))) :fixed)
-                                        collect (format nil "~A (~A)"
-                                                        (if fixed (step-fixed-letter fixed) (step-c-letter o))
-                                                        (funcall value o))))))
-                  (if (>= (cdr out) 128) (format nil "~A(r)" (step-c-vector out "step_out")) "r"))))))
+               (value (lambda (o) (if (>= (cdr o) 128) (format nil "~A(~A)" (step-c-vector o "step_in") (funcall c o)) (funcall c o))))
+               (params (if ops
+                           (format nil "~{~A~^, ~}" (mapcar (lambda (o) (format nil "~A ~A" (step-c-type o) (funcall c o))) ops))
+                           "void")))
+          (if (null out)
+              (let* ((refs (loop for o in ops for k from 0
+                                 collect (cons (car o) (format nil "%~A~D" (if (and asm-p (< (cdr o) 128)) (ecase (cdr o) (64 "q") (32 "k") (16 "w") (8 "b")) "")
+                                                               k))))
+                     (asm (if asm-p (step-asm-text i refs values) (step-asm-word i refs values)))
+                     (ins (loop for o in ops
+                                for fixed = (getf (cdddr (cddr (find (car o) (insn-operands i) :key #'first))) :fixed)
+                                collect (format nil "~A (~A)"
+                                                (if fixed (step-fixed-letter fixed (cdr o)) (step-c-letter o))
+                                                (funcall value o)))))
+                (format nil "CTIL_INLINE void CTIL_N(~A)(~A)~%{~%	__asm__ __volatile__(~A : :~@[ ~{~A~^, ~}~] : \"memory\");~%}~%"
+                        (step-c-name insn) params asm ins))
+              (let* ((in (assoc (car out) ops))       ; the result's register is an input too
+                     (all (cons out (remove (car out) ops :key #'car)))
+                     ;; an ISA whose DEFINSN has its text names a general register by the operand's width
+                     (refs (loop for o in all for k from 0
+                                 collect (cons (car o) (format nil "%~A~D" (if (and asm-p (< (cdr o) 128)) (ecase (cdr o) (64 "q") (32 "k") (16 "w") (8 "b")) "")
+                                                               k)))))
+                (format nil "CTIL_INLINE ~A CTIL_N(~A)(~A)~%{~%	~A r~A;~%	~
+                             __asm__(~A : \"~A\" ~A (r)~{ : ~A~});~%	return ~A;~%}~%"
+                        (step-c-type out) (step-c-name insn) params
+                        (if (>= (cdr out) 128) (step-c-vector out "stepv") "uint64_t")
+                        (if in (format nil " = ~A" (funcall value in)) "")
+                        (if asm-p (step-asm-text i refs values) (step-asm-word i refs values))
+                        (if in "+" "=") (step-c-letter out)
+                        (when (cdr all)
+                          (list (format nil "~{~A~^, ~}"
+                                        (loop for o in (cdr all)
+                                              for fixed = (getf (cdddr (cddr (find (car o) (insn-operands i) :key #'first))) :fixed)
+                                              collect (format nil "~A (~A)"
+                                                              (if fixed (step-fixed-letter fixed (cdr o)) (step-c-letter o))
+                                                              (funcall value o))))))
+                        (if (>= (cdr out) 128) (format nil "~A(r)" (step-c-vector out "step_out")) "r"))))))))
 
-  (defun step-fixed-letter (n)
+  (defun step-fixed-letter (n &optional (bits 128))
     "the C compiler's letters for the one register N that an instruction reads whatever its fields say"
-    (if (eql n 0) "\"Yz\"" (error "STEP-INSN-C: no letter for a vector register ~S that is fixed" n)))
+    (if (>= bits 128)
+        (if (eql n 0) "\"Yz\"" (error "STEP-INSN-C: no letter for a vector register ~S that is fixed" n))
+        (case n
+          (0 "\"a\"")
+          (1 "\"c\"")
+          (2 "\"d\"")
+          (3 "\"b\"")
+          (otherwise (error "STEP-INSN-C: no letter for a general register ~S that is fixed" n)))))
 
   (defun step-insn-c-none (isa insn)
     "the same for a C compiler that cannot take it, which never runs it (HOST-STEP-ASM)"
-    (destructuring-bind (ops out &rest rest) (step-insn-parts (find-insn isa (if (consp insn) (car insn) insn)))
+    (destructuring-bind (ops out &rest rest) (step-c-parts (find-insn isa (if (consp insn) (car insn) insn)))
       (declare (ignore rest))
-      (format nil "CTIL_INLINE ~A CTIL_N(~A)(~{~A~^, ~}) { ~{(void)a~D; ~}return ~A; }~%"
-              (step-c-type out) (step-c-name insn) (loop for o in ops for i from 0 collect (format nil "~A a~D" (step-c-type o) i))
-              (loop for nil in ops for i from 0 collect i) (if (>= (cdr out) 128) (format nil "CTIL_N(mk~D)(~{~D~^, ~})" (cdr out) (make-list (floor (cdr out) 64) :initial-element 0)) "0"))))
+      (let ((params (if ops
+                        (format nil "~{~A~^, ~}" (loop for o in ops for i from 0 collect (format nil "~A a~D" (step-c-type o) i)))
+                        "void")))
+        (if (null out)
+            (format nil "CTIL_INLINE void CTIL_N(~A)(~A) { ~{(void)a~D; ~}}~%"
+                    (step-c-name insn) params (loop for nil in ops for i from 0 collect i))
+            (format nil "CTIL_INLINE ~A CTIL_N(~A)(~A) { ~{(void)a~D; ~}return ~A; }~%"
+                    (step-c-type out) (step-c-name insn) params
+                    (loop for nil in ops for i from 0 collect i)
+                    (if (>= (cdr out) 128)
+                        (format nil "CTIL_N(mk~D)(~{~D~^, ~})" (cdr out) (make-list (floor (cdr out) 64) :initial-element 0))
+                        "0"))))))
 
   (defun step-write-c (isa plans)
     "stepgen.h: the C of the instructions of PLANS, to *STANDARD-OUTPUT*"

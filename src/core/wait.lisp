@@ -24,16 +24,20 @@
 ;;;; How the time is spent is chosen among candidates, each priced (WAIT-PLAN):
 ;;;;
 ;;;;   sleep          the OS's sleep: no CPU, late by what the resolute measured
-;;;;   spin pause     a loop of lfence, rdtsc, pause: the core busy, late by up
-;;;;                  to one turn
-;;;;   spin mwaitx    a loop of lfence, rdtsc, monitorx and mwaitx with its timer
-;;;;                  (AMD): the core idle between the reads
+;;;;   spin           a bounded counter-and-pause loop: the core busy, late by
+;;;;                  up to one turn (capped at the measured wake time)
+;;;;   timed          a low-power hardware timed/event wait loop: the core idle
+;;;;                  between counter checks (capped at the measured wake time)
 ;;;;   sleep + spin   the sleep until the OS's lateness before the deadline,
-;;;;                  then a spin
+;;;;                  then a bounded spin
+;;;;   sleep + timed  the sleep until the OS's lateness before the deadline,
+;;;;                  then a low-power timed/event wait
 ;;;;
 ;;;; A candidate costs its lateness times the wait's :late-weight plus the CPU
 ;;;; time it keeps busy, in nanoseconds (a strong wait's weight makes lateness
-;;;; dearer than any CPU). The turns are the host cost model's (core's generic
+;;;; dearer than any CPU). A pure spin or timed wait is never chosen when the
+;;;; wait exceeds the machine's measured wake time, and an unpriced model (0)
+;;;; always selects sleep. The turns are the host cost model's (core's generic
 ;;;; kinds :pause, :timestamp, :fence and :timedwait, resolved through
 ;;;; DEFCOSTKINDS and :kinds) at the model's declared clock (:wait-clock-mhz
 ;;;; or :clock-mhz); a model with no declared clock prices no spin.
@@ -44,10 +48,16 @@
   "The waits: ((name :clock f :strength k :late-weight w) ...).")
 
 (defconstant wait-way-sleep 1)          ; the OS's sleep
-(defconstant wait-way-spin-pause 2)     ; a loop of lfence, rdtsc, pause
-(defconstant wait-way-spin-mwaitx 3)    ; a loop of lfence, rdtsc, monitorx, mwaitx
-(defconstant wait-way-sleep-pause 4)    ; the sleep, then the pause loop
-(defconstant wait-way-sleep-mwaitx 5)   ; the sleep, then the mwaitx loop
+(defconstant wait-way-spin 2)           ; bounded CPU spin loop
+(defconstant wait-way-timed 3)          ; low-power hardware timed/event wait loop
+(defconstant wait-way-sleep-spin 4)     ; sleep until wake ceiling, then spin
+(defconstant wait-way-sleep-timed 5)    ; sleep until wake ceiling, then low-power timed/event wait
+
+;; Temporary aliases kept while callers migrate to the neutral WAIT-WAY-* names.
+(defconstant wait-way-spin-pause wait-way-spin)
+(defconstant wait-way-spin-mwaitx wait-way-timed)
+(defconstant wait-way-sleep-pause wait-way-sleep-spin)
+(defconstant wait-way-sleep-mwaitx wait-way-sleep-timed)
 
 (defconstant wait-strong-late-weight 1000000) ; a nanosecond late costs a millisecond of CPU
 
@@ -93,18 +103,18 @@
           (setq sum (+ sum (cost-rtp e)))))))
 
   (defun wait-prices ()
-    "-> (pause-ns mwaitx-ns mwaitx-busy-permille mhz) for the host's model: a
-     turn of each spin in nanoseconds (0: that spin is not priced) and the
-     share of a timed-wait turn the core is busy"
+    "-> (spin-ns timed-ns timed-busy-permille mhz) for the host's model: a turn
+     of each spin/timed-wait in nanoseconds (0: not priced) and the share of a
+     low-power timed/event wait turn the core is busy, in thousandths"
     (let* ((model (and *cost-cpu* (find-cost-model *cost-cpu* nil)))
            (mhz (wait-clock-mhz model))
            (read (wait-turn-cycles '(:fence :timestamp)))
-           (pause (wait-turn-cycles '(:fence :timestamp :pause)))
-           (mwaitx (wait-turn-cycles '(:fence :timestamp :timedwait))))
+           (spin (wait-turn-cycles '(:fence :timestamp :pause)))
+           (timed (wait-turn-cycles '(:fence :timestamp :timedwait))))
       (if (and mhz read)
-          (list (if pause (ceiling (* 1000 pause) mhz) 0)
-                (if mwaitx (ceiling (* 1000 mwaitx) mhz) 0)
-                (if mwaitx (ceiling (* 1000 read) mwaitx) 1000)
+          (list (if spin (ceiling (* 1000 spin) mhz) 0)
+                (if timed (ceiling (* 1000 timed) mhz) 0)
+                (if timed (min 1000 (ceiling (* 1000 read) timed)) 1000)
                 mhz)
           (list 0 0 1000 0)))))
 
@@ -124,15 +134,15 @@
        ',name)))
 
 (defmacro wait-price ((name) key)
-  "a constant of the wait NAME's plan: :late-weight, :pause-ns, :mwaitx-ns,
-   :mwaitx-busy or :mhz"
+  "a constant of the wait NAME's plan: :late-weight, :spin-ns/:pause-ns,
+   :timed-ns/:mwaitx-ns, :timed-busy/:mwaitx-busy or :mhz"
   (let ((w (find-wait name `(wait-price (,name) ,key))))
-    (destructuring-bind (pause mwaitx busy mhz) (wait-prices)
+    (destructuring-bind (spin timed busy mhz) (wait-prices)
       (ecase key
         (:late-weight (getf (cdr w) :late-weight))
-        (:pause-ns pause)
-        (:mwaitx-ns mwaitx)
-        (:mwaitx-busy busy)
+        ((:spin-ns :pause-ns) spin)
+        ((:timed-ns :mwaitx-ns) timed)
+        ((:timed-busy :mwaitx-busy) busy)
         (:mhz mhz)))))
 
 (defmacro wait-until ((name) deadline)
@@ -143,8 +153,8 @@
          (let ((ns (* 1000 (min (- ,d ,now) #xFFFFFFFF))))
            (declare (type (unsigned-byte 64) ns))
            (host-wait-run ns (wait-plan ns (wait-price (,name) :late-weight) (host-wait-late)
-                                        (wait-price (,name) :pause-ns) (wait-price (,name) :mwaitx-ns)
-                                        (wait-price (,name) :mwaitx-busy))
+                                        (wait-price (,name) :spin-ns) (wait-price (,name) :timed-ns)
+                                        (wait-price (,name) :timed-busy))
                           (wait-price (,name) :mhz))))
        nil)))
 
@@ -154,32 +164,38 @@
   (let ((w (find-wait name `(wait-for (,name)))))
     `(wait-until (,name) (+ (,(getf (cdr w) :clock)) ,usec))))
 
-(defun wait-plan (ns late-weight late pause-ns mwaitx-ns mwaitx-busy)
+(defun wait-plan (ns late-weight late spin-ns timed-ns timed-busy)
   "-> the WAIT-WAY- that waits NS nanoseconds at the least cost: lateness x
-   LATE-WEIGHT plus the CPU kept busy. LATE is how late the OS's sleep ends,
-   PAUSE-NS and MWAITX-NS a turn of each spin (0: not priced), MWAITX-BUSY the
-   share of a mwaitx turn the core works, in thousandths. A tie keeps the
-   candidate tried first: sleep, spin pause, sleep + pause, spin mwaitx,
-   sleep + mwaitx"
-  (declare (type (unsigned-byte 64) ns late) (type (unsigned-byte 32) late-weight pause-ns mwaitx-ns mwaitx-busy))
+   LATE-WEIGHT plus the CPU kept busy. LATE is how late the OS's sleep ends
+   and the wake ceiling: a pure spin or timed wait is never chosen when NS >
+   LATE or LATE = 0, so spinning never exceeds the machine's measured wake
+   time. SPIN-NS and TIMED-NS are one turn of each wait in nanoseconds (0: not
+   priced -> WAIT-WAY-SLEEP), TIMED-BUSY the share of a timed-wait turn the
+   core works, in thousandths."
+  (declare (type (unsigned-byte 64) ns late) (type (unsigned-byte 32) late-weight spin-ns timed-ns timed-busy))
   (let* ((late (min late #xFFFFFFFF))
          (ns (min ns #xFFFFFFFFFF))
          (best wait-way-sleep)
          (cost (* late-weight late))
          (c 0))
     (declare (type (unsigned-byte 64) late ns best cost c))
-    (unless (= pause-ns 0)
-      (setq c (+ ns (* late-weight (floor pause-ns 2))))
-      (when (< c cost) (setq best wait-way-spin-pause cost c))
-      (when (> ns late)
-        (setq c (+ late (* late-weight (floor pause-ns 2))))
-        (when (< c cost) (setq best wait-way-sleep-pause cost c))))
-    (unless (= mwaitx-ns 0)
-      (setq c (+ (floor (* ns mwaitx-busy) 1000) (* late-weight (floor mwaitx-ns 2))))
-      (when (< c cost) (setq best wait-way-spin-mwaitx cost c))
-      (when (> ns late)
-        (setq c (+ (floor (* late mwaitx-busy) 1000) (* late-weight (floor mwaitx-ns 2))))
-        (when (< c cost) (setq best wait-way-sleep-mwaitx cost c))))
+    (when (> late 0)
+      (unless (= spin-ns 0)
+        (if (<= ns late)
+            (progn
+              (setq c (+ ns (* late-weight (floor spin-ns 2))))
+              (when (< c cost) (setq best wait-way-spin cost c)))
+            (progn
+              (setq c (+ late (* late-weight (floor spin-ns 2))))
+              (when (< c cost) (setq best wait-way-sleep-spin cost c)))))
+      (unless (= timed-ns 0)
+        (if (<= ns late)
+            (progn
+              (setq c (+ (floor (* ns timed-busy) 1000) (* late-weight (floor timed-ns 2))))
+              (when (< c cost) (setq best wait-way-timed cost c)))
+            (progn
+              (setq c (+ (floor (* late timed-busy) 1000) (* late-weight (floor timed-ns 2))))
+              (when (< c cost) (setq best wait-way-sleep-timed cost c))))))
     best))
 
 ;; how late the OS's sleep ends on this host, nanoseconds (the resolute

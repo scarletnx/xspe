@@ -69,11 +69,12 @@
     ;; the unsigned ones (EVEX only) priced as the signed: an estimate, ucas names only those
     (:cvti2f cvtsi2ss cvtsi2sd cvtusi2ss cvtusi2sd)
     (:cvtf2i cvttss2si cvttsd2si cvtss2si cvtsd2si cvtss2usi cvtsd2usi)
-    ;; waiting (monitorx and mwaitx, AMD's, have no form here: only the waits price :mwaitx)
+    ;; waiting (PAUSE, RDTSC/RDTSCP, LFENCE, and timed waits MONITORX/MWAITX/TPAUSE)
     (:pause pause)
     (:rdtsc rdtsc)
     (:rdtscp rdtscp)
     (:lfence lfence)
+    (:mwaitx monitorx mwaitx tpause)
     ;; MXCSR loaded and stored, the float flag tiles' (src/isel/x86flags.lisp; VLDMXCSR and VSTMXCSR
     ;; too): tools/costgen's own classes, as ucas has none
     (:ldmxcsr ldmxcsr)

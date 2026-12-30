@@ -59,7 +59,7 @@
 (want "  after it, kept" (m64 #x8040) #x1111111111111111)
 (run-word #xD50B752F 'sys) (run-word #xD50B7E2F 'sys)
 (want "ic ivau, dc civac: no exception" (a64-exc *cpu*) 0)
-(run-word #xD503201F 'hint) (run-word #xD503203F 'hint)
+(run-word #xD503201F 'hint) (run-word #xD503203F 'yield) (run-word #xD503205F 'wfe)
 (run-word #xD5033BBF 'dmb) (run-word #xD5033F9F 'dsb) (run-word #xD5033FDF 'isb)
 (want "nop, yield, dmb, dsb, isb: no exception" (a64-exc *cpu*) 0)
 ;; undefined at EL0
