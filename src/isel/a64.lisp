@@ -295,7 +295,7 @@
                                                        (some (lambda (sf) (tree-has (list :reg sf) rhs)) (rest same))))
                                            collect f)))
                      (params (loop for i below (+ (length regs) (length imms))
-                                   collect (intern (format nil "S~D" i) :isel)))
+                                   collect (svref #.(core:made-names "S" 32 :isel) i)))
                      (sub (append (loop for f in regs for p in params collect (cons (list :reg f) p))
                                   (loop for f in (rest same)
                                         collect (cons (list :reg f) (second (assoc (first same) (mapcar #'list regs params)))))

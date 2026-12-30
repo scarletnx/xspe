@@ -535,6 +535,13 @@
       (search-entry-keep what file text took)
       value))
 
+  ;; An INTERN is a lookup that ctil notes for its digests. Code that a memo can spare (a tile: built after a search's
+  ;; miss, taken as kept after a hit) interns in one process and not in the next, and the keys after it differ
+  ;; (rec_keptemit). Its names are made at load, with #. in the place of the INTERN
+  (defun made-names (prefix count package)
+    "a vector of COUNT symbols of PACKAGE: PREFIX0, PREFIX1 ..."
+    (coerce (loop for i below count collect (intern (format nil "~A~D" prefix i) package)) 'vector))
+
   ;; A search leaves notes of what it read and looked up, and a result taken from the cache leaves none: without this, a
   ;; key depends on which searches before it in the same process were hits (ctil's %NOTES-MARK, docs/ctil.md)
   (defmacro with-own-notes (&body body)
