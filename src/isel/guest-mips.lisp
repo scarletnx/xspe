@@ -217,7 +217,7 @@
                             :value (subst (if (>= n 64) `(:reg ,+loaded-reg+) `(wrap ,n (:reg ,+loaded-reg+)))
                                           form v :test #'equal)
                             :inflight (and ldr t) :traps traps
-                            :high (or (and high (second (car high))) (and (= n 128) (second (car rt)))))))))))))))
+                            :high (or (and high (second (car high))) (and (= n 128) (second (car rt))))))))))))))))
 
   (defun mips-base (va)
     "the base register field of address VA, (+ (:reg f) static) under 32/64-bit wraps, else nil"
@@ -839,7 +839,7 @@
                                            (list (multiple-value-bind (r us)
                                                      (timed (mips-rec-prove-writes key guest insn (third vv)
                                                                                    (mips-rec-value-want key guest dest v) dest v))
-                                                   (list (format nil "~A value" tag) r us)))))))
+                                                   (list (format nil "~A value" tag) r us)))))))))
 
   (defun prove-mips-rec-stores (key guest rows)
     "((name status microseconds) ...): each store's plans proved, in host KEY's registers"
@@ -879,7 +879,7 @@
                                            (list (multiple-value-bind (r us)
                                                      (timed (mips-rec-prove-writes key guest insn (third vv)
                                                                                    (lambda (target) (declare (ignore target)) `(wrap ,bits ,v))))
-                                                   (list (format nil "~A register" tag) r us)))))))
+                                                   (list (format nil "~A register" tag) r us)))))))))
 
   (defun prove-mips-rec-windows (key guest rows)
     "((name status microseconds) ...): each window access's plans proved
