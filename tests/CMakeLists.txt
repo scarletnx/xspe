@@ -1279,10 +1279,12 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 # RESOLUTES list: ctil's -R (unix,step), where the program needs more than the unix resolute
 # the layer by which a kit of this host has its threads sleep on a word (src/hostisa/wait, cmake/kit.cmake), with the facts
-# of the host's headers, and what tells the resolute of it (ctil --emit-host-h): for the tests with host threads
+# of the host's headers, and what tells the resolute of it (ctil --emit-host-h): for the tests with host threads. They run
+# here: a build for another system or processor has the facts of that one, so its tests keep the condition variables
 set(xspe_word_wait_layer)
 set(xspe_word_wait_h)
-if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+if(XSPE_PLATFORM STREQUAL "unix" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$"
+        AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
     include(${PROJECT_SOURCE_DIR}/cmake/hostos.cmake)
     set(xspe_wordwait_facts ${CMAKE_CURRENT_BINARY_DIR}/wordwait_hostos.lisp)
     xspe_write_hostos(${xspe_wordwait_facts} none)
