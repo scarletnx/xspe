@@ -73,10 +73,20 @@
             cp-set sr0 cp0 (sys.gc::gc-read16 #x0C000000) (pi-bit sys.gc::+int-cp+))))
 
 ;; 4. PE TOKEN/FINISH IRQs (+int-pe-token+ / +int-pe-finish+) via GX WGP (0C008000h) & W1C ack.
+;; Link the PI writer to the CP ring drained in step 2. Step 3 left GPRead disabled.
+(sys.gc::gc-write32 #x0C00300C #x10008000)
+(sys.gc::gc-write32 #x0C003010 #x100080E0)
+(sys.gc::gc-write32 #x0C003014 (cp-rd32 #x0C000034))
+(sys.gc::gc-write16 #x0C000002 #x0011) ; GPReadEnable | GPLinkEnable
+(defun write-bp-burst (word)
+  (sys.gc::gc-write8 #x0C008000 #x61)
+  (sys.gc::gc-write32 #x0C008000 word)
+  ;; Finish the 32-byte gather line with GX NOPs before sampling the interrupt.
+  (dotimes (i (- 32 5)) (sys.gc::gc-write8 #x0C008000 0)))
+
 (sys.gc::gc-write16 #x0C00100A #x0003) ; enable TOKEN and FINISH IRQs
 (sys.gc::gc-write32 #x0C003000 #xFFFFFFFF)
-(sys.gc::gc-write8 #x0C008000 #x61)
-(sys.gc::gc-write32 #x0C008000 #x48005678) ; BP 48h TokenInt = 5678h
+(write-bp-burst #x48005678) ; BP 48h TokenInt = 5678h
 (let ((tok-val (sys.gc::gc-read16 #x0C00100E))
       (pe-tok (sys.gc::gc-read16 #x0C00100A))
       (t-on (pi-bit sys.gc::+int-pe-token+))
@@ -84,8 +94,7 @@
   (sys.gc::gc-write16 #x0C00100A #x0007) ; W1C TOKEN_STATUS
   (let ((pe-tclr (sys.gc::gc-read16 #x0C00100A))
         (t-clr (pi-bit sys.gc::+int-pe-token+)))
-    (sys.gc::gc-write8 #x0C008000 #x61)
-    (sys.gc::gc-write32 #x0C008000 #x45000002) ; BP 45h DrawDone
+    (write-bp-burst #x45000002) ; BP 45h DrawDone
     (let ((pe-fin (sys.gc::gc-read16 #x0C00100A))
           (f-on (pi-bit sys.gc::+int-pe-finish+)))
       (sys.gc::gc-write16 #x0C00100A #x000B) ; W1C FINISH_STATUS
