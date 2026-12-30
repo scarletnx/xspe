@@ -14,4 +14,5 @@
   (unless (string= (cost-key *cost-cpu*) "GENERIC-CPU")
     (error "tests/sched/spinpriced.lisp: the CPU cost model is ~A, not the generic one it prices" *cost-cpu*))
   (let ((m (find-cost-model *cost-cpu*)))
-    (setf (costm-props m) (list* :wait-clock-mhz 5240 (costm-props m)))))
+    (setf (costm-props m) (list* :wait-clock-mhz 5240 (costm-props m)))
+    (overlay-cost-rows (costm-classes m) '((:timedwait (:x 1100 1100 1 "" :test))))))

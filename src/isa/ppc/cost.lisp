@@ -121,11 +121,22 @@
         (:vload 5 0.25 "LSU0 LSU1 LSU2 LSU3") (:vstore 1 0.5 "LSU0 LSU1")))))
 
   (defun register-ppc-cost (name unit doc props base-rows &optional extra-aliases)
-    "Register a PPC cost model in core without clobbering the build's *COST-CPU*."
-    (let ((cpu *cost-cpu*)
-          (rows (derive-cpu-cost-rows base-rows :extra-aliases extra-aliases :derived-src nil)))
+    "Register a PPC cost model in core. Select it as *COST-CPU* when the build's
+     CPU host is :PPC (or *COST-CPU* is already a :PPC model) and no non-generic
+     foreign-host model is active; otherwise preserve *COST-CPU*."
+    (let* ((cpu *cost-cpu*)
+           (cur (and cpu (find-cost-model cpu nil)))
+           (host (getf (find-model 'build nil) :rec-host))
+           (select (and (or (eq host :ppc)
+                            (and cur (eq (costm-isa cur) :ppc)))
+                        (or (null cur)
+                            (eq (costm-isa cur) :generic)
+                            (eq (costm-isa cur) :ppc))))
+           (rows (derive-cpu-cost-rows base-rows :extra-aliases extra-aliases :derived-src nil)))
       (core::register-cost-model name :ppc :cpu unit doc props rows)
-      (setq *cost-cpu* cpu *ppc-cost* name)
+      (unless select
+        (setq *cost-cpu* cpu))
+      (setq *ppc-cost* name)
       name)))
 
 (defmacro def-ppc-gcc-models (&body specs)
@@ -344,6 +355,10 @@
      (:load     (:x 2    1.0    1 "LSU"   :cbeph))
      (:store    (:x 1    1.0    1 "LSU"   :cbeph))
      (:atomic   (:x 30   24.0   1 "LSU"   :est))
+     ;; Synchronization, SMT low-priority pause hint (or 27,27,27), and timebase read (mftb)
+     (:fence    (:x 12   12.0   1 "LSU"   :cbeph))
+     (:pause    (:x 8    8.0    1 "FXU"   :cbeph))
+     (:timestamp (:x 6   4.0    1 "FXU"   :cbeph))
      ;; Scalar floating-point unit (FPU: 10-cycle pipeline, unpipelined div/sqrt)
      (:fadd     (:x 10   1.0    1 "FPU"   :cbeph))
      (:fdiv32   (:x 56   56.0   1 "FPU"   :cbeph))
