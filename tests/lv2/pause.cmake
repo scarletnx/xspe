@@ -3,6 +3,8 @@
 # waitloop.c on this machine with the Cell's looks to a read of the clock (src/os/lv2/wait.lisp).
 #   cmake -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DSRC=<source> -DOUT=<dir> -P pause.cmake
 # SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.28)
+
 include(${SRC}/tools/lv2/lv2prog.cmake)
 file(MAKE_DIRECTORY ${OUT})
 xspe_lv2_nums(input ${SRC})
