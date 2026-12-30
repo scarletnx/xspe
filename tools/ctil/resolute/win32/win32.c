@@ -8163,6 +8163,42 @@ int32_t CTIL_N(host_user_dir)(uint32_t which, uint32_t ea, uint32_t max)
 	return n;
 }
 
+/* OS UI preferences bitmask (src/lib/hosts.lisp):
+ * bit 0 = dark mode, bit 1 = high contrast, bit 2 = reduced motion, bits 8..15 = text scale %.
+ * Dynamically queries advapi32 so xspe.exe keeps zero extra link dependencies. */
+uint32_t CTIL_N(host_ui_prefs)(void)
+{
+	uint32_t flags = 0u, scale = 0u;
+	HIGHCONTRASTW hc;
+	BOOL anim = TRUE;
+	HMODULE adv;
+	memset(&hc, 0, sizeof hc);
+	hc.cbSize = sizeof hc;
+	if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON))
+		flags |= 2u;
+	if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) && !anim)
+		flags |= 4u;
+	adv = LoadLibraryW(L"advapi32.dll");
+	if (adv) {
+		typedef LONG (WINAPI *reg_get_fn)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+		reg_get_fn rget = (reg_get_fn)GetProcAddress(adv, "RegGetValueW");
+		if (rget) {
+			DWORD val = 1, sz = sizeof val;
+			if (rget(HKEY_CURRENT_USER,
+			         L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+			         L"AppsUseLightTheme", 0x00000010u, NULL, &val, &sz) == 0 && val == 0)
+				flags |= 1u;
+			val = 100; sz = sizeof val;
+			if (rget(HKEY_CURRENT_USER,
+			         L"Software\\Microsoft\\Accessibility",
+			         L"TextScaleFactor", 0x00000010u, NULL, &val, &sz) == 0 && val >= 100 && val <= 225)
+				scale = (uint32_t)(val > 200 ? 200 : val);
+		}
+		FreeLibrary(adv);
+	}
+	return flags | ((scale & 0xFFu) << 8);
+}
+
 /* 1 when the host path of LEN bytes at PATH is an existing non-directory file, 0 else (src/lib/hosts.lisp) */
 uint32_t CTIL_N(host_file_exec_p)(uint32_t path, uint32_t len)
 {

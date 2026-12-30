@@ -408,6 +408,14 @@
 (defhost host-user-dir ((which u32) (ea u32) (max u32)) s32
   (progn which ea max -1))
 
+;; OS UI accessibility and appearance preferences bitmask:
+;; bit 0 = dark mode, bit 1 = high contrast, bit 2 = reduced motion, bits 8..15 = text scale % (0 = default 100%).
+(defconstant ui-pref-dark 1)
+(defconstant ui-pref-contrast 2)
+(defconstant ui-pref-reduced-motion 4)
+(defhost host-ui-prefs () u32
+  0)
+
 ;; 1 when the host path of LEN bytes at PATH is an existing executable regular file (POSIX: stat + S_ISREG +
 ;; 0111; Windows: an existing non-directory file), 0 otherwise
 (defhost host-file-exec-p ((path u32) (len u32)) u32

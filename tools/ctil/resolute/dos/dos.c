@@ -681,6 +681,12 @@ int32_t CTIL_N(host_self_dir)(uint32_t ea, uint32_t max)
 	return (int32_t)n;
 }
 
+/* OS UI preferences bitmask (src/lib/hosts.lisp): MS-DOS uses default light/flat palette */
+uint32_t CTIL_N(host_ui_prefs)(void)
+{
+	return 0u;
+}
+
 /* 1 when the host file of LEN bytes at PATH can be opened read-only, 0 else (src/lib/hosts.lisp) */
 uint32_t CTIL_N(host_file_exec_p)(uint32_t path, uint32_t len)
 {

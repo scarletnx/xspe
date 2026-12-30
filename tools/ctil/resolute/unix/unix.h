@@ -65,6 +65,7 @@ int32_t CTIL_N(host_program)(uint32_t ea, uint32_t max);
 int32_t CTIL_N(host_self_dir)(uint32_t ea, uint32_t max);
 uint64_t CTIL_N(host_stack_reserve)(uint64_t want);
 int32_t CTIL_N(host_user_dir)(uint32_t which, uint32_t ea, uint32_t max);
+uint32_t CTIL_N(host_ui_prefs)(void);
 uint32_t CTIL_N(host_file_exec_p)(uint32_t path, uint32_t len);
 int32_t CTIL_N(host_exec_run)(uint32_t ea, uint32_t len);
 int32_t CTIL_N(host_child_start)(uint32_t slot, uint32_t ea, uint32_t len);

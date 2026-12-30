@@ -394,6 +394,7 @@
 
 ;; a console has no users' folders: the menu's settings are beside it
 (defhost-body lib:host-user-dir (which ea max) (progn which ea max -1))
+(defhost-body lib:host-ui-prefs () 0)
 
 ;; no program runs beside another one here
 (defhost-body lib:host-child-start (slot ea len) (progn slot ea len -3))

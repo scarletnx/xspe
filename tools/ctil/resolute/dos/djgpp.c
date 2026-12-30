@@ -411,6 +411,11 @@ uint32_t CTIL_N(host_file_confined_p)(uint32_t root, uint32_t rlen, uint32_t pat
 	return (pl == rl || r[rl - 1] == '/' || r[rl - 1] == '\\' || p[rl] == '/' || p[rl] == '\\') ? 1u : 0u;
 }
 
+uint32_t CTIL_N(host_ui_prefs)(void)
+{
+	return 0u;
+}
+
 uint32_t CTIL_N(host_file_exec_p)(uint32_t path, uint32_t len)
 {
 	char name[1024];

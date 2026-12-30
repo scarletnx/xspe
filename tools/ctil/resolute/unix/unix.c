@@ -3255,6 +3255,144 @@ int32_t CTIL_N(host_user_dir)(uint32_t which, uint32_t ea, uint32_t max)
 	return n;
 }
 
+/* OS UI preferences bitmask (src/lib/hosts.lisp):
+ * bit 0 = dark mode, bit 1 = high contrast, bit 2 = reduced motion, bits 8..15 = text scale % (0 = 100%).
+ * Probed from native OS settings without external library dependencies. */
+#if !defined(__APPLE__) && !defined(__ANDROID__)
+static int ui_ci_contains(const char *hay, const char *needle)
+{
+	size_t nl = strlen(needle);
+	if (nl == 0)
+		return 1;
+	for (; *hay; hay++) {
+		size_t i = 0;
+		while (i < nl && hay[i]) {
+			char a = hay[i], b = needle[i];
+			if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+			if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+			if (a != b) break;
+			i++;
+		}
+		if (i == nl)
+			return 1;
+	}
+	return 0;
+}
+
+static void ui_scan_ini(const char *path, uint32_t *flags, uint32_t *scale)
+{
+	FILE *f = fopen(path, "r");
+	char line[512];
+	if (!f)
+		return;
+	while (fgets(line, sizeof line, f)) {
+		char *eq = strchr(line, '=');
+		char *val;
+		if (!eq)
+			continue;
+		*eq = 0;
+		val = eq + 1;
+		while (*val == ' ' || *val == '\t')
+			val++;
+		if (ui_ci_contains(line, "gtk-application-prefer-dark-theme")) {
+			if (val[0] == '1' || ui_ci_contains(val, "true"))
+				*flags |= 1u;
+		} else if (ui_ci_contains(line, "gtk-theme-name") || ui_ci_contains(line, "colorscheme")) {
+			if (ui_ci_contains(val, "highcontrast") || ui_ci_contains(val, "high-contrast"))
+				*flags |= 2u;
+			if (ui_ci_contains(val, "dark"))
+				*flags |= 1u;
+		} else if (ui_ci_contains(line, "gtk-enable-animations")) {
+			if (val[0] == '0' || ui_ci_contains(val, "false"))
+				*flags |= 4u;
+		} else if (ui_ci_contains(line, "animationdurationfactor")) {
+			if (val[0] == '0' && (val[1] == '\0' || val[1] == '\n' || val[1] == '\r' ||
+			                      (val[1] == '.' && val[2] == '0')))
+				*flags |= 4u;
+		} else if (ui_ci_contains(line, "gtk-xft-dpi")) {
+			long dpi = strtol(val, NULL, 10);
+			if (dpi > 98304) {
+				uint32_t pct = (uint32_t)((dpi * 100L) / 98304L);
+				if (pct > 200u) pct = 200u;
+				if (pct > *scale) *scale = pct;
+			}
+		}
+	}
+	fclose(f);
+}
+#endif
+
+uint32_t CTIL_N(host_ui_prefs)(void)
+{
+#if defined(__ANDROID__)
+	return atomic_load_explicit(&ctil_android_app.ui_prefs, memory_order_acquire);
+#elif defined(__APPLE__)
+	/* macOS / iOS: query CFPreferences dynamically so CLI targets need no CoreFoundation link flag. */
+	uint32_t flags = 0u;
+	void *cf = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY);
+	if (cf) {
+		typedef const void *(*cf_str_fn)(const void *, const char *, uint32_t);
+		typedef const void *(*cf_pref_fn)(const void *, const void *);
+		typedef uint8_t (*cf_bool_fn)(const void *);
+		typedef uint8_t (*cf_cstr_fn)(const void *, char *, long, uint32_t);
+		typedef void (*cf_rel_fn)(const void *);
+		cf_str_fn mkstr = (cf_str_fn)dlsym(cf, "CFStringCreateWithCString");
+		cf_pref_fn getpref = (cf_pref_fn)dlsym(cf, "CFPreferencesCopyAppValue");
+		cf_bool_fn getbool = (cf_bool_fn)dlsym(cf, "CFBooleanGetValue");
+		cf_cstr_fn getcstr = (cf_cstr_fn)dlsym(cf, "CFStringGetCString");
+		cf_rel_fn rel = (cf_rel_fn)dlsym(cf, "CFRelease");
+		const void **any_app = (const void **)dlsym(cf, "kCFPreferencesAnyApplication");
+		if (mkstr && getpref && getbool && getcstr && rel && any_app) {
+			const void *k_style = mkstr(NULL, "AppleInterfaceStyle", 0x08000100u);
+			const void *v_style = k_style ? getpref(k_style, *any_app) : NULL;
+			if (v_style) {
+				char buf[32] = {0};
+				if (getcstr(v_style, buf, (long)sizeof buf, 0x08000100u) && strcmp(buf, "Dark") == 0)
+					flags |= 1u;
+				rel(v_style);
+			}
+			if (k_style) rel(k_style);
+			const void *dom = mkstr(NULL, "com.apple.universalaccess", 0x08000100u);
+			const void *k_hc = mkstr(NULL, "increaseContrast", 0x08000100u);
+			const void *k_rm = mkstr(NULL, "reduceMotion", 0x08000100u);
+			if (dom && k_hc) {
+				const void *v = getpref(k_hc, dom);
+				if (v) { if (getbool(v)) flags |= 2u; rel(v); }
+			}
+			if (dom && k_rm) {
+				const void *v = getpref(k_rm, dom);
+				if (v) { if (getbool(v)) flags |= 4u; rel(v); }
+			}
+			if (k_rm) rel(k_rm);
+			if (k_hc) rel(k_hc);
+			if (dom) rel(dom);
+		}
+		dlclose(cf);
+	}
+	return flags;
+#else
+	const char *home = getenv("HOME"), *xdg = getenv("XDG_CONFIG_HOME");
+	char path[4096];
+	uint32_t flags = 0u, scale = 0u;
+	if (xdg && xdg[0]) {
+		if (snprintf(path, sizeof path, "%s/gtk-4.0/settings.ini", xdg) < (int)sizeof path)
+			ui_scan_ini(path, &flags, &scale);
+		if (snprintf(path, sizeof path, "%s/gtk-3.0/settings.ini", xdg) < (int)sizeof path)
+			ui_scan_ini(path, &flags, &scale);
+		if (snprintf(path, sizeof path, "%s/kdeglobals", xdg) < (int)sizeof path)
+			ui_scan_ini(path, &flags, &scale);
+	} else if (home && home[0]) {
+		if (snprintf(path, sizeof path, "%s/.config/gtk-4.0/settings.ini", home) < (int)sizeof path)
+			ui_scan_ini(path, &flags, &scale);
+		if (snprintf(path, sizeof path, "%s/.config/gtk-3.0/settings.ini", home) < (int)sizeof path)
+			ui_scan_ini(path, &flags, &scale);
+		if (snprintf(path, sizeof path, "%s/.config/kdeglobals", home) < (int)sizeof path)
+			ui_scan_ini(path, &flags, &scale);
+	}
+	return flags | ((scale & 0xFFu) << 8);
+#endif
+}
+
 /* 1 when the host path of LEN bytes at PATH is a regular file with an execute bit, 0 else (src/lib/hosts.lisp) */
 uint32_t CTIL_N(host_file_exec_p)(uint32_t path, uint32_t len)
 {

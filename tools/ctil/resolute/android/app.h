@@ -31,6 +31,7 @@ struct ctil_android_app {
 	_Atomic uint32_t pic_rect[4];           /* the picture's x, y, width, height in the window's pixels, as the
 	                                           window back end shows it (its aspect kept); width 0: the window */
 	int api;                                /* the device's API level (AConfiguration's SDK version) */
+	_Atomic uint32_t ui_prefs;              /* OS UI prefs bitmask (bit 0=dark, 1=contrast, 2=reduced-motion, 8..15=scale%) */
 };
 extern struct ctil_android_app ctil_android_app;
 

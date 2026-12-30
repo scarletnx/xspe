@@ -172,6 +172,9 @@ __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActi
 	ctil_android_app.activity = a;
 	AConfiguration_fromAssetManager(c, a->assetManager);
 	ctil_android_app.api = AConfiguration_getSdkVersion(c);
+	atomic_store_explicit(&ctil_android_app.ui_prefs,
+	                      AConfiguration_getUiModeNight(c) == ACONFIGURATION_UI_MODE_NIGHT_YES ? 1u : 0u,
+	                      memory_order_release);
 	AConfiguration_delete(c);
 	a->callbacks->onNativeWindowCreated = on_window_created;
 	a->callbacks->onNativeWindowDestroyed = on_window_destroyed;
