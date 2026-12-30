@@ -629,16 +629,27 @@
 
 ;;; ---- Periodic playback tick (called from scanline-event) ---------------------------------
 
+(defun cdb-audio-fad-p (fad)
+  "Return 1 if FAD lies in an audio track or in an inter-track POSTGAP after one, else 0."
+  (declare (type u32 fad))
+  (let ((tr (cdisc-track-of fad)))
+    (declare (type u32 tr))
+    (when (and (= tr 0) (< fad *cdisc-end*))
+      (loop for i from 1 to *cdisc-tracks* do
+        (when (and (= (cdisc-track-present-p i) 1)
+                   (<= (cdisc-track-end i) fad))
+          (setq tr i))))
+    (if (and (/= tr 0) (= (cdisc-track-type tr) +cdisc-tr-audio+)) 1 0)))
+
 (defun cdb-tick ()
   "Advance CD Block periodic subcode Q (~75 Hz in PAUSE/PLAY), 1x CD-DA audio, and 2x data playback."
   (when (= *cdisc-open* 1)
     (cond
       ((= *cdb-status* +cdb-stat-play+)
        (setq *cdb-play-lines* (+ *cdb-play-lines* 1))
-       (let* ((tr (cdisc-track-of *cdb-fad*))
-              (is-audio (if (and (/= tr 0) (= (cdisc-track-type tr) +cdisc-tr-audio+)) 1 0))
+       (let* ((is-audio (cdb-audio-fad-p *cdb-fad*))
               (period (if (= is-audio 1) 210 100)))
-         (declare (type u32 tr) (type u8 is-audio) (type u16 period))
+         (declare (type u8 is-audio) (type u16 period))
          (when (>= *cdb-play-lines* period)
            (setq *cdb-play-lines* 0)
            (if (<= *cdb-fad* *cdb-play-end*)
@@ -686,9 +697,13 @@
        (let ((tr (logand (ash raw -8) #xFF)))
          (declare (type u32 tr))
          (if (or (= tr 0) (> tr *cdisc-tracks*))
-             (if (= is-end 1) *cdisc-end* 150)
              (if (= is-end 1)
-                 (+ (cdisc-track-start tr) (cdisc-track-sectors tr))
+                 (if (> *cdisc-end* +cdisc-pregap+) (- *cdisc-end* 1) +cdisc-pregap+)
+                 150)
+             (if (= is-end 1)
+                 (let ((end (cdisc-track-end tr)))
+                   (declare (type u32 end))
+                   (if (> end 0) (- end 1) 0))
                  (cdisc-track-start tr))))))))
 
 ;;; ---- Declarative CD Block command ISA (CR1[15:8]) ----------------------------------------

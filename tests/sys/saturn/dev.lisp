@@ -225,6 +225,123 @@
     (setq *cdisc-open* saved-open *cdb-status* +cdb-stat-nodisc+ *cdb-cddev-con* #xFF))
   (sat-write16 #x25890018 #x48FC) (sat-write16 #x2589001C 0) (sat-write16 #x25890020 #xFF00) (sat-write16 #x25890024 0)
 
+  ;; 3f. CD Block track-end play bounds (pregap exclusion) and audio-speed POSTGAP playback
+  (macrolet ((put-str (dst s)
+               (let ((n (length s)))
+                 `(progn
+                    ,@(loop for i below n collect `(mem-write 8 (+ ,dst ,i) ,(char-code (char s i))))
+                    ,n))))
+    (macrolet ((write-tmp (path-buf name-str data-buf data-len)
+                 `(let* ((nlen (put-str ,path-buf ,name-str))
+                         (h (host-file-create ,path-buf nlen)))
+                    (declare (type u32 nlen) (type s32 h))
+                    (when (>= h 0)
+                      (host-file-write h 0 ,data-buf ,data-len)
+                      (host-file-close h))
+                    nil))
+               (rm-tmp (path-buf name-str)
+                 `(let ((nlen (put-str ,path-buf ,name-str)))
+                    (declare (type u32 nlen))
+                    (host-file-remove ,path-buf nlen)
+                    nil)))
+      (let* ((saved-top *stage-top*)
+             (path (stage-alloc 512))
+             (txt (stage-alloc 2048))
+             (zbuf (stage-alloc (* 2 2352))))
+        (declare (type u32 saved-top path txt zbuf))
+        (guest-zero zbuf (* 2 2352))
+        (write-tmp path "satdev-t1.bin" zbuf 2352)
+        (write-tmp path "satdev-t2.bin" zbuf (* 2 2352))
+        (write-tmp path "satdev-t3.bin" zbuf 2352)
+        (let ((clen (put-str txt
+                      "FILE \"satdev-t1.bin\" BINARY
+  TRACK 01 MODE1/2352
+    INDEX 01 00:00:00
+FILE \"satdev-t2.bin\" BINARY
+  TRACK 02 AUDIO
+    PREGAP 00:00:02
+    INDEX 01 00:00:00
+FILE \"satdev-t3.bin\" BINARY
+  TRACK 03 AUDIO
+    INDEX 01 00:00:00
+")))
+          (declare (type u32 clen))
+          (write-tmp path "satdev-pg.cue" txt clen))
+        (let ((nlen (put-str path "satdev-pg.cue")))
+          (declare (type u32 nlen))
+          (chk "cdb-pg-cue-open" (wrap 32 (cdisc-open-path path nlen)) 0))
+        ;; Play Track 2 to end of Track 2: excludes Track 2 pregap and stops at inclusive last sector (154)
+        (sat-write16 #x25890018 #x1000) (sat-write16 #x2589001C #x0201)
+        (sat-write16 #x25890020 #x0000) (sat-write16 #x25890024 #x02FF)
+        (chk "cdb-play-tr2-start" *cdb-play-start* 153)
+        (chk "cdb-play-tr2-end"   *cdb-play-end* 154)
+        ;; Play to lead-out (#xAA): stops at inclusive last disc sector (*cdisc-end* - 1 = 155)
+        (sat-write16 #x25890018 #x1000) (sat-write16 #x2589001C #x0101)
+        (sat-write16 #x25890020 #x0000) (sat-write16 #x25890024 #xAA00)
+        (chk "cdb-play-leadout-end" *cdb-play-end* 155)
+        (cdisc-close)
+
+        ;; Audio POSTGAP (FAD 153..154 between Track 2 Audio and Track 3 Audio) runs at 210 lines/sec without BFUL
+        (let ((glen (put-str txt
+                      "3
+1 0 4 2352 satdev-t1.bin 0
+2 1 0 2352 satdev-t2.bin 0
+3 5 0 2352 satdev-t3.bin 0
+")))
+          (declare (type u32 glen))
+          (write-tmp path "satdev-gap.gdi" txt glen))
+        (let ((nlen (put-str path "satdev-gap.gdi")))
+          (declare (type u32 nlen))
+          (chk "cdb-gap-gdi-open" (wrap 32 (cdisc-open-path path nlen)) 0))
+        (chk "cdb-gap-tr153" (cdisc-track-of 153) 0)
+        (sat-write16 #x25890018 #x6400) (sat-write16 #x2589001C 0)
+        (sat-write16 #x25890020 #x0000) (sat-write16 #x25890024 200)
+        (sat-write16 #x25890018 #x0600) (sat-write16 #x2589001C 0) (sat-write16 #x25890020 0) (sat-write16 #x25890024 0)
+        (sat-write16 #x25890008 #x0000)
+        (setq *cdb-status* +cdb-stat-play+ *cdb-cddev-con* 0
+              *cdb-fad* 153 *cdb-play-end* 155 *cdb-play-lines* 99)
+        (cdb-tick)
+        (chk "cdb-postgap-hold100"   *cdb-fad* 153)
+        (chk "cdb-postgap-nobful100" (logand *cdb-hirq* +hirq-bful+) 0)
+        (setq *cdb-play-lines* 209)
+        (cdb-tick)
+        (chk "cdb-postgap-adv210"    *cdb-fad* 154)
+        (chk "cdb-postgap-nobful210" (logand *cdb-hirq* +hirq-bful+) 0)
+        ;; Lead-out (>= *cdisc-end*) still uses data speed / BFUL backpressure
+        (setq *cdb-fad* 156 *cdb-play-end* 160 *cdb-play-lines* 99)
+        (cdb-tick)
+        (chk "cdb-leadout-hold" *cdb-fad* 156)
+        (chk "cdb-leadout-bful" (logand *cdb-hirq* +hirq-bful+) +hirq-bful+)
+        (cdisc-close)
+
+        ;; Gap after a DATA track (Track 1 Data -> gap -> Track 2 Audio) still uses data speed / BFUL
+        (let ((glen (put-str txt
+                      "2
+1 0 4 2352 satdev-t1.bin 0
+2 3 0 2352 satdev-t3.bin 0
+")))
+          (declare (type u32 glen))
+          (write-tmp path "satdev-dgap.gdi" txt glen))
+        (let ((nlen (put-str path "satdev-dgap.gdi")))
+          (declare (type u32 nlen))
+          (chk "cdb-dgap-gdi-open" (wrap 32 (cdisc-open-path path nlen)) 0))
+        (sat-write16 #x25890008 #x0000)
+        (setq *cdb-status* +cdb-stat-play+ *cdb-cddev-con* 0
+              *cdb-fad* 151 *cdb-play-end* 153 *cdb-play-lines* 99)
+        (cdb-tick)
+        (chk "cdb-dgap-hold" *cdb-fad* 151)
+        (chk "cdb-dgap-bful" (logand *cdb-hirq* +hirq-bful+) +hirq-bful+)
+        (cdisc-close)
+
+        (cdb-reset)
+        (rm-tmp path "satdev-t1.bin")
+        (rm-tmp path "satdev-t2.bin")
+        (rm-tmp path "satdev-t3.bin")
+        (rm-tmp path "satdev-pg.cue")
+        (rm-tmp path "satdev-gap.gdi")
+        (rm-tmp path "satdev-dgap.gdi")
+        (setq *cdisc-sec-buf* 0 *stage-top* saved-top))))
+
   ;; 4. SCU DMA Channel 0 synchronous transfer + SCU VER
   (chk "scu-ver" (sat-read32 #x25FE00C8) 4)
   (sat-write32 #x06010000 #x11223344)

@@ -118,7 +118,7 @@ FILE \"cdisc-t2.bin\" BINARY
       (let ((clen (cd-put-str cue
                     "FILE \"cdisc-iso.bin\" BINARY
   TRACK 01 MODE1/2048
-    PREGAP 00:00:02
+    PREGAP 00:02:02
     INDEX 01 00:00:00
 ")))
         (declare (type u32 clen))
@@ -386,6 +386,161 @@ FILE \"cdisc-t2.bin\" BINARY
           (cdisc-close)
           (cd-chk "chd-close-gdrom" *chd-is-gdrom* 0)))
 
+      ;; 14. Track 1 PREGAP <= 00:02:00 (150 sectors) does not shift data or Track 2+
+      (let ((pg17 (stage-alloc (* 17 2352))))
+        (declare (type u32 pg17))
+        (guest-zero pg17 (* 17 2352))
+        (cdisc-make-raw-header 150 pg17 2)
+        (mem-write 32 (+ pg17 24) #x50473030)
+        (cdisc-make-raw-header 166 (+ pg17 (* 16 2352)) 2)
+        (mem-write 8 (+ pg17 (* 16 2352) 24) 1)
+        (cd-put-str (+ pg17 (* 16 2352) 25) "CD001")
+        (cd-write-file "cdisc-pg17.bin" pg17 (* 17 2352))
+        (let ((clen (cd-put-str cue
+                      "FILE \"cdisc-pg17.bin\" BINARY
+  TRACK 01 MODE2/2352
+    PREGAP 00:02:00
+    INDEX 01 00:00:00
+FILE \"cdisc-t2.bin\" BINARY
+  TRACK 02 AUDIO
+    INDEX 00 00:00:00
+    INDEX 01 00:00:01
+")))
+          (declare (type u32 clen))
+          (cd-write-file "cdisc-pg2.cue" cue clen))
+        (let ((nlen (cd-put-str *cd-path* "cdisc-pg2.cue")))
+          (declare (type u32 nlen))
+          (cd-chk "pg2-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+        (cd-chk "pg2-t1-idx0" (cdisc-track-index0 1) 150)
+        (cd-chk "pg2-t1-start" (cdisc-track-start 1) 150)
+        (cd-chk "pg2-t1-end" (cdisc-track-end 1) 167)
+        (cd-chk "pg2-t2-idx0" (cdisc-track-index0 2) 167)
+        (cd-chk "pg2-t2-start" (cdisc-track-start 2) 168)
+        (cd-chk "pg2-end" *cdisc-end* 169)
+        (cd-chk "pg2-u150" (cdisc-read-user 150 out) 1)
+        (cd-chk "pg2-u150-magic" (mem-read 32 out) #x50473030)
+        (cd-chk "pg2-u166" (cdisc-read-user 166 out) 1)
+        (cd-chk "pg2-pvd-type" (mem-read 8 out) 1)
+        (cd-chk "pg2-pvd-id0" (mem-read 8 (+ out 1)) 67)
+        (cd-chk "pg2-pvd-id4" (mem-read 8 (+ out 5)) 49)
+        (cd-chk "pg2-a168" (cdisc-read-audio 168 out) 2)
+        (cd-chk "pg2-a168-pcm" (mem-read 16 out :le) #xBEEF)
+        (cdisc-close)
+
+        ;; Single-BIN Track 1 PREGAP 00:02:00 keeps Track 1 at FAD 150 and Track 2 intact
+        (let ((clen (cd-put-str cue
+                      "FILE \"cdisc-sb.bin\" BINARY
+  TRACK 01 MODE2/2352
+    PREGAP 00:02:00
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    INDEX 00 00:00:02
+    INDEX 01 00:00:03
+")))
+          (declare (type u32 clen))
+          (cd-write-file "cdisc-pgsb2.cue" cue clen))
+        (let ((nlen (cd-put-str *cd-path* "cdisc-pgsb2.cue")))
+          (declare (type u32 nlen))
+          (cd-chk "pgsb2-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+        (cd-chk "pgsb2-t1-start" (cdisc-track-start 1) 150)
+        (cd-chk "pgsb2-t1-end" (cdisc-track-end 1) 152)
+        (cd-chk "pgsb2-t2-idx0" (cdisc-track-index0 2) 152)
+        (cd-chk "pgsb2-t2-start" (cdisc-track-start 2) 153)
+        (cd-chk "pgsb2-end" *cdisc-end* 154)
+        (cd-chk "pgsb2-u150" (cdisc-read-user 150 out) 1)
+        (cd-chk "pgsb2-u150-magic" (mem-read 32 out) #x50533131)
+        (cd-chk "pgsb2-a153" (cdisc-read-audio 153 out) 2)
+        (cd-chk "pgsb2-a153-pcm" (mem-read 16 out :le) #xBABE)
+        (cdisc-close)
+
+        ;; Track 1 PREGAP < 150 sectors (00:01:00 = 75) also yields 0 extra sectors
+        (let ((clen (cd-put-str cue
+                      "FILE \"cdisc-t1.bin\" BINARY
+  TRACK 01 MODE1/2352
+    PREGAP 00:01:00
+    INDEX 01 00:00:00
+")))
+          (declare (type u32 clen))
+          (cd-write-file "cdisc-pg1.cue" cue clen))
+        (let ((nlen (cd-put-str *cd-path* "cdisc-pg1.cue")))
+          (declare (type u32 nlen))
+          (cd-chk "pg1-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+        (cd-chk "pg1-t1-idx0" (cdisc-track-index0 1) 150)
+        (cd-chk "pg1-t1-start" (cdisc-track-start 1) 150)
+        (cd-chk "pg1-t1-end" (cdisc-track-end 1) 152)
+        (cd-chk "pg1-u150" (cdisc-read-user 150 out) 1)
+        (cd-chk "pg1-u150-magic" (mem-read 32 out) #x53415431)
+        (cdisc-close))
+
+      ;; 15. Track 1 PREGAP > 00:02:00 (00:03:00 = 225 -> 75 excess sectors) in multi-BIN and single-BIN
+      (let ((clen (cd-put-str cue
+                    "FILE \"cdisc-t1.bin\" BINARY
+  TRACK 01 MODE1/2352
+    PREGAP 00:03:00
+    INDEX 01 00:00:00
+FILE \"cdisc-t2.bin\" BINARY
+  TRACK 02 AUDIO
+    INDEX 00 00:00:00
+    INDEX 01 00:00:01
+")))
+        (declare (type u32 clen))
+        (cd-write-file "cdisc-pg3.cue" cue clen))
+      (let ((nlen (cd-put-str *cd-path* "cdisc-pg3.cue")))
+        (declare (type u32 nlen))
+        (cd-chk "pg3-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+      (cd-chk "pg3-t1-idx0" (cdisc-track-index0 1) 150)
+      (cd-chk "pg3-t1-start" (cdisc-track-start 1) 225)
+      (cd-chk "pg3-t1-end" (cdisc-track-end 1) 227)
+      (cd-chk "pg3-t2-idx0" (cdisc-track-index0 2) 227)
+      (cd-chk "pg3-t2-start" (cdisc-track-start 2) 228)
+      (cd-chk "pg3-end" *cdisc-end* 229)
+      (cd-chk "pg3-tr-150" (cdisc-track-of 150) 1)
+      (cd-chk "pg3-tr-224" (cdisc-track-of 224) 1)
+      (cd-chk "pg3-tr-225" (cdisc-track-of 225) 1)
+      (cd-chk "pg3-tr-227" (cdisc-track-of 227) 2)
+      (mem-write 32 out #xDEADBEEF)
+      (cd-chk "pg3-u150" (cdisc-read-user 150 out) 1)
+      (cd-chk "pg3-u150-zero" (mem-read 32 out) 0)
+      (cd-chk "pg3-r224" (cdisc-read-raw 224 out) 1)
+      (cd-chk "pg3-r224-mode" (mem-read 8 (+ out 15)) 1)
+      (cd-chk "pg3-r224-zero" (mem-read 32 (+ out 16)) 0)
+      (cd-chk "pg3-u225" (cdisc-read-user 225 out) 1)
+      (cd-chk "pg3-u225-magic" (mem-read 32 out) #x53415431)
+      (cd-chk "pg3-u226" (cdisc-read-user 226 out) 1)
+      (cd-chk "pg3-u226-magic" (mem-read 32 out) #x53454332)
+      (cd-chk "pg3-a228" (cdisc-read-audio 228 out) 2)
+      (cd-chk "pg3-a228-pcm" (mem-read 16 out :le) #xBEEF)
+      (cdisc-close)
+
+      (let ((clen (cd-put-str cue
+                    "FILE \"cdisc-sb.bin\" BINARY
+  TRACK 01 MODE2/2352
+    PREGAP 00:03:00
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    INDEX 00 00:00:02
+    INDEX 01 00:00:03
+")))
+        (declare (type u32 clen))
+        (cd-write-file "cdisc-pgsb3.cue" cue clen))
+      (let ((nlen (cd-put-str *cd-path* "cdisc-pgsb3.cue")))
+        (declare (type u32 nlen))
+        (cd-chk "pgsb3-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+      (cd-chk "pgsb3-t1-idx0" (cdisc-track-index0 1) 150)
+      (cd-chk "pgsb3-t1-start" (cdisc-track-start 1) 225)
+      (cd-chk "pgsb3-t1-end" (cdisc-track-end 1) 227)
+      (cd-chk "pgsb3-t2-idx0" (cdisc-track-index0 2) 227)
+      (cd-chk "pgsb3-t2-start" (cdisc-track-start 2) 228)
+      (cd-chk "pgsb3-end" *cdisc-end* 229)
+      (mem-write 32 out #xDEADBEEF)
+      (cd-chk "pgsb3-u150" (cdisc-read-user 150 out) 1)
+      (cd-chk "pgsb3-u150-zero" (mem-read 32 out) 0)
+      (cd-chk "pgsb3-u225" (cdisc-read-user 225 out) 1)
+      (cd-chk "pgsb3-u225-magic" (mem-read 32 out) #x50533131)
+      (cd-chk "pgsb3-a228" (cdisc-read-audio 228 out) 2)
+      (cd-chk "pgsb3-a228-pcm" (mem-read 16 out :le) #xBABE)
+      (cdisc-close)
+
       ;; 13. cdisc-open-arg rewind and cdisc-sec-buf reallocation on failure / stage rewind
       (let ((saved-top *stage-top*))
         (declare (type u32 saved-top))
@@ -425,5 +580,11 @@ FILE \"cdisc-t2.bin\" BINARY
   (cd-rm-file "cdisc-cd45k.cue")
   (cd-rm-file "cdisc-cd.chd")
   (cd-rm-file "cdisc-gd.chd")
+  (cd-rm-file "cdisc-pg17.bin")
+  (cd-rm-file "cdisc-pg2.cue")
+  (cd-rm-file "cdisc-pgsb2.cue")
+  (cd-rm-file "cdisc-pg1.cue")
+  (cd-rm-file "cdisc-pg3.cue")
+  (cd-rm-file "cdisc-pgsb3.cue")
   (host-write-string "lib_cdisc: ") (host-write-udec *cd-fails*) (host-write-string " failures") (host-newline)
   *cd-fails*)

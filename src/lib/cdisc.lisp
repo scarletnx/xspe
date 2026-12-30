@@ -306,8 +306,13 @@
           ((and (>= llen 7) (bytes-ci= s "PREGAP "))
            (when (> track 0)
              (let* ((q (cdisc-skip-space (+ s 7) e))
-                    (pg (cdisc-msf q e)))
-               (declare (type u32 q pg))
+                    (raw-pg (cdisc-msf q e))
+                    ;; Track 1's standard 00:02:00 lead-in pregap is already implicit in +cdisc-pregap+;
+                    ;; only any excess above 150 sectors shifts data and subsequent tracks.
+                    (pg (if (= track 1)
+                            (if (> raw-pg +cdisc-pregap+) (- raw-pg +cdisc-pregap+) 0)
+                            raw-pg)))
+               (declare (type u32 q raw-pg pg))
                (setq pending-pg (+ pending-pg pg)
                      file-base (+ file-base pg)
                      base file-base)
