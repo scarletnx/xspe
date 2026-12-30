@@ -58,6 +58,7 @@
 
 (defun ps2-picture ()
   "make the picture when it may have changed -> 1 when a new one was made"
+  (ps2-gs-sync-all)
   (let ((key (pic-key)))
     (when (and (= key *pic-key*) (/= *pictures* 0))
       (return-from ps2-picture 0))
@@ -116,6 +117,10 @@
   "does the trace say the GIF's quadwords now?"
   (and (= *gif-trace* 1) (< *vblanks* *gs-trace-until*)))
 
+(defun gs-any-tracing-p ()
+  "does the control mode trace either GIF quadwords or GS primitives on this frame?"
+  (< *vblanks* *gs-trace-until*))
+
 (defun gif-traced (path lo hi)
   "--trace-gif: a quadword about to go on PATH"
   (declare (type (unsigned-byte 8) path) (type (unsigned-byte 64) lo hi))
@@ -125,6 +130,7 @@
 
 (defun gif-vsync-traced ()
   "--trace-gif: a vertical blank, the privileged registers before it"
+  (ps2-gs-sync-all)
   (dotimes (k 32)
     (host-write-string "gs priv ") (host-write-udec k) (host-write-string " ")
     (host-write-hex (aref (gsm-priv *gsm*) k) 16) (host-newline))

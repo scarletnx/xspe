@@ -92,6 +92,10 @@
 ;; this run's own image as they are
 (define-run-variables *gs-mode* *pic-cpu* *gs-image* *gs-mark*)
 
+(defun ps2-gs-hw-p ()
+  "1 when the GS runs on the GPU host presenter (--gs gpu or --gs check), keeping PS2-GS inline"
+  (if (= *gs-mode* 0) 0 1))
+
 ;;; ---- GS local-memory ownership via core:*gpuown* (512 x 8 KiB pages, page-size = 0) -----------------
 
 (defun gs-own-reset ()

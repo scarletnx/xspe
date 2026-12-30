@@ -27,6 +27,7 @@
 (define-sound-out iop-spu2-frame (:rate 48000) (:full 32768))
 
 (defun iop-spu2-reset ()
+  (ps2-spu2-sync)
   (spu2-reset *spu2*)
   (setq *spu2-last* *iop-cycles* *spu2-event* #xFFFFFFFFFFFFFFFF)
   nil)
@@ -38,22 +39,39 @@
   (setf (spu2-out-n *spu2*) 0)
   nil)
 
+(defun ps2-spu2-ensure-out ()
+  "allocate the host audio staging block on the main thread before pushing SPU2 work to a worker"
+  (when (= lib::*sound-block* 0)
+    (setq lib::*sound-block* (stage-alloc lib:+sound-block-bytes+))
+    (when (= lib::*sound-block* 0)
+      (setq lib::*sound-block* 1)
+      (say 0 "sound: the staging area is full, no sound is heard")))
+  nil)
+
+(defun ps2-spu2-step (samples)
+  "PS2-SPU2 :STREAM unit item body: synthesize SAMPLES 48 kHz stereo frames and emit completed 256-frame blocks"
+  (declare (type (unsigned-byte 64) samples))
+  (let ((n samples))
+    (declare (type (unsigned-byte 64) n))
+    (loop while (> n 0) do
+      (let ((k (wrap 32 (min n (- 256 (spu2-out-n *spu2*))))))
+        (declare (type (unsigned-byte 32) k))
+        (spu2-advance *spu2* k)
+        (setq n (- n k))
+        (when (= (spu2-out-n *spu2*) 256) (iop-spu2-out)))))
+  nil)
+
 (defun iop-spu2-sync ()
   "the SPU2 brought up to the IOP's clock in whole samples, its output given to the platform a block at a time; the
    DMAs that ended done, its interrupt raised, its next event set"
   (with-time-bucket-void (:audio)
+    (ps2-spu2-sync)
     ;; the IOP's clock starts again at its kernel's reset
     (when (< *iop-cycles* *spu2-last*) (setq *spu2-last* *iop-cycles*))
     (let ((n (floor (- *iop-cycles* *spu2-last*) +spu2-cycles+)))
       (declare (type (unsigned-byte 64) n))
       (setq *spu2-last* (+ *spu2-last* (* n +spu2-cycles+)))
-      ;; a block of output at a time: its frames taken before the SPU2 makes more
-      (loop while (> n 0) do
-        (let ((k (wrap 32 (min n (- 256 (spu2-out-n *spu2*))))))
-          (declare (type (unsigned-byte 32) k))
-          (spu2-advance *spu2* k)
-          (setq n (- n k))
-          (when (= (spu2-out-n *spu2*) 256) (iop-spu2-out)))))
+      (when (> n 0) (ps2-spu2-step n)))
     (let ((e (spu2-take-dma-ends *spu2*)) (i (spu2-take-irq *spu2*)) (w (spu2-to-event *spu2*)))
       (declare (type (unsigned-byte 32) e i w))
       (when (logbitp 0 e) (iop-dma-done 4))
@@ -61,6 +79,35 @@
       (unless (= i 0) (iop-intc-raise +iop-spu2-line+))
       (setq *spu2-event* (if (= w +spu2-never+) #xFFFFFFFFFFFFFFFF (+ *spu2-last* (* w +spu2-cycles+)))))
     (icnt-next-update))
+  nil)
+
+(defun iop-spu2-tick ()
+  "SPU2 event due from ICNT-DUE: drain any previous async batch, stop if all voices/AutoDMA became idle,
+   and dispatch the next 48 kHz sample batch asynchronously on PS2-SPU2 when safe (no armed IRQ, no pending AutoDMA)"
+  (with-time-bucket-void (:audio)
+    (ps2-spu2-sync)
+    (when (< *iop-cycles* *spu2-last*) (setq *spu2-last* *iop-cycles*))
+    (let ((prev-w (spu2-to-event *spu2*)))
+      (declare (type (unsigned-byte 32) prev-w))
+      (when (= prev-w +spu2-never+)
+        (setq *spu2-event* #xFFFFFFFFFFFFFFFF)
+        (icnt-next-update)
+        (return-from iop-spu2-tick nil)))
+    (let ((n (floor (- *iop-cycles* *spu2-last*) +spu2-cycles+)))
+      (declare (type (unsigned-byte 64) n))
+      (if (and (ps2-spu2-threaded-p)
+               (> n 0)
+               (= (dev.audio.spu2::irq-active-mask *spu2*) 0)
+               (= (aref (spu2-pending *spu2*) 0) 0)
+               (= (aref (spu2-pending *spu2*) 1) 0))
+          (let ((out-after (logand (+ (spu2-out-n *spu2*) (wrap 32 (logand n 255))) 255)))
+            (declare (type (unsigned-byte 32) out-after))
+            (setq *spu2-last* (+ *spu2-last* (* n +spu2-cycles+)))
+            (ps2-spu2-ensure-out)
+            (ps2-spu2-push n)
+            (setq *spu2-event* (+ *spu2-last* (* (- 256 out-after) +spu2-cycles+)))
+            (icnt-next-update))
+          (iop-spu2-sync))))
   nil)
 
 (defun iop-spu2-read16 (off)

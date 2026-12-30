@@ -1,0 +1,2 @@
+ps2_concplan: units=2 syncs=5 desktop=:THREAD 2core=:HYBRID(2w) 1core=:FIBER dos=:FIBER lv2=:FIBER det=:FIBER PASS
+[exit 0]

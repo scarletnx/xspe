@@ -407,6 +407,7 @@
   (when (or (= *in-irq* 1) (not (interrupts-enabled-p)))
     (return-from kern-interrupts nil))
   ;; the GS's events are level: CSR and IMR assert line 0
+  (when (= *ps2-gs-event-pending* 1) (ps2-gs-sync-all))
   (when (gs-interrupt-p *gsm*) (intc-raise 0))
   (when (dmac-interrupt-p)
     (let ((pending (logand (d-stat) (ash (d-stat) -16) #x63FF)))

@@ -31,6 +31,9 @@ set(XSPE_MACHINE_AREAS)
 # defines src/isa/mips/bus.lisp's functions again); the presenter
 # (src/present) shows the GS's picture (present.lisp)
 set(XSPE_MIPS_BUS ON)
+# GS GIF rasterization and SPU2 audio mixing run as :stream units planned by CORE:CONCPLAN
+# (ps2unit.lisp, src/core/sched/unit.lisp); automatically off on LV2/DOS
+set(XSPE_THREADS_HOST ON)
 # the IOP's root counters, a bank of the shared description (src/dev/timer/rcnt); the
 # SPU2 (src/dev/audio/spu2), its voices two banks of the sound chips' (src/dev/audio/spu); the
 # USB host controller (src/dev/usb/ohci, on the baseline device src/dev/dev)
