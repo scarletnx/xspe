@@ -61,7 +61,7 @@
 ;; the other spellings that a host without the form is covered with (LANE-VALUE-ALTERNATIVES), each proved equal
 ;; to what it spells
 (flet ((spelled (name e w)
-         (let ((alts (lane-value-alternatives e w (lambda (x k) (declare (ignore x k)) nil) (constantly nil))))
+         (let ((alts (lane-value-alternatives e w (constantly nil) (constantly nil))))
            (format t "~A: ~D spelling~:P, ~{~(~A~)~^ ~}~%" name (length alts)
                    (loop for a in alts collect (car (prove-same e a :reg-width w)))))))
   (spelled "leading zeros through a float" '(clz 32 (:reg a)) 32)
