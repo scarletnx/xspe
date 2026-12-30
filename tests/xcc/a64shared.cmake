@@ -61,6 +61,33 @@ if(rc EQUAL 0 OR NOT err MATCHES "conflicts with -static")
     message(FATAL_ERROR "expected a shared input with -static and no --own-libc to be refused (rc=${rc}):\n${out}${err}")
 endif()
 
+# A host call's words past X0..X7 lie at [SP] up, SP 16-byte aligned (AAPCS64): sub sp, sp, #16; str x16, [sp, #8],
+# the last one first; str x16, [sp]; the call; add sp, sp, #16. A float past the registers is refused by name.
+execute_process(COMMAND "${PYTHON}" "${SRC}/tests/xcc/elfstub.py" "${OUT}/libwide.so" libwide.so fixture_ten fixture_nine
+    COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+file(WRITE "${OUT}/ten.c" [=[
+int fixture_ten(int, int, int, int, int, int, int, int, int, int);
+int main(void) { return fixture_ten(1, 2, 3, 4, 5, 6, 7, 8, 9, 10); }
+]=])
+set(wide_link "${XCC}" -t aarch64-aapcs -static --aot-shared --cbcaot-a64 "${CBCAOT_A64}" --own-libc "${OUT}/libwide.so")
+execute_process(COMMAND ${wide_link} "${OUT}/ten.c" -o "${OUT}/ten.so" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 120)
+file(READ "${OUT}/ten.so" code HEX)
+# little-endian words: ff4300d1, f00700f9, f00300f9, ff430091
+foreach(word ff4300d1 f00700f9 f00300f9 ff430091)
+    if(NOT code MATCHES "${word}")
+        message(FATAL_ERROR "no ${word} in ${OUT}/ten.so: the ten-argument host call did not use the stack")
+    endif()
+endforeach()
+file(WRITE "${OUT}/nine.c" [=[
+int fixture_nine(double, double, double, double, double, double, double, double, double);
+int main(void) { return fixture_nine(1, 2, 3, 4, 5, 6, 7, 8, 9); }
+]=])
+execute_process(COMMAND ${wide_link} "${OUT}/nine.c" -o "${OUT}/nine.so" OUTPUT_VARIABLE out ERROR_VARIABLE err
+    RESULT_VARIABLE rc TIMEOUT 120)
+if(rc EQUAL 0 OR NOT "${out}${err}" MATCHES "arguments exceed host register count")
+    message(FATAL_ERROR "expected nine doubles to be refused (rc=${rc}):\n${out}${err}")
+endif()
+
 # 2. Custom --needed override
 set(so_custom "${OUT}/libcustom.so")
 execute_process(COMMAND "${CBCAOT_A64}" --needed libcustom_rt.so --shared "${so_custom}" "${img}"

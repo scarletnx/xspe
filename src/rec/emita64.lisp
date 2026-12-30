@@ -1135,7 +1135,36 @@
 
 (defun rec-aot-jump-len () 4)
 
-(define-rec-fixed-frame-aot +a64-ip1+)
+(define-rec-fixed-frame-aot +a64-ip1+ :custom-stack-args t)
+
+;; a host call's words past X0..X7: 8 bytes each from [SP] up, SP kept 16-byte aligned. AOT-EMIT-HOST-STACK-ARGS asks
+;; for COUNT, then pushes the last argument first
+(declaim (type u32 *a64-stack-slot*))
+(defparameter *a64-stack-slot* 0 "the slot above the next word to push")
+
+(defun rec-a64-stack-bytes (count)
+  (declare (type u32 count))
+  (wrap 32 (* 16 (ceiling count 2))))
+
+(defun rec-aot-stack-arg-pad (count)
+  (declare (type u32 count))
+  (setq *a64-stack-slot* count)
+  (when (> count 0)
+    (rec-a64 (a64w sub-addsub-imm-64 :rd +a64-zr+ :rn +a64-zr+ :sh 0 :imm12 (rec-a64-stack-bytes count))))
+  nil)
+
+(defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
+  (declare (type u16 g deref-bytes) (type u8 indirect wide) (ignore indirect deref-bytes wide))
+  (setq *a64-stack-slot* (- *a64-stack-slot* 1))
+  (rec-load-gpr +a64-ip0+ g)
+  (rec-a64-base-mem 8 0 +a64-ip0+ +a64-zr+ (* 8 *a64-stack-slot*))
+  nil)
+
+(defun rec-aot-drop-args (count)
+  (declare (type u32 count))
+  (when (> count 0)
+    (rec-a64 (a64w add-addsub-imm-64 :rd +a64-zr+ :rn +a64-zr+ :sh 0 :imm12 (rec-a64-stack-bytes count))))
+  nil)
 
 (define-rec-aot-dense-indirect
   :ctx rec-a64-ctx :ip1 +a64-ip1+ :a0 +a64-a0+

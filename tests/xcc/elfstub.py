@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""elfstub.py OUT SONAME SYMBOL: an AArch64 ELF64 shared object that only says what it exports.
+"""elfstub.py OUT SONAME SYMBOL...: an AArch64 ELF64 shared object that only says what it exports.
 
 What a link reads of a shared input (tools/xcc/src/main.lisp, shared-elf): the dynamic symbols, their strings and
 DT_SONAME. No code, so a test needs no AArch64 toolchain."""
 import struct
 import sys
 
-out, soname, symbol = sys.argv[1:4]
-strs = b"\0" + soname.encode() + b"\0" + symbol.encode() + b"\0"
-syms = bytes(24) + struct.pack("<IBBHQQ", len(soname) + 2, 0x12, 0, 1, 0, 0)
+out, soname, *symbols = sys.argv[1:]
+strs = b"\0" + soname.encode() + b"\0"
+syms = bytes(24)
+for symbol in symbols:
+    syms += struct.pack("<IBBHQQ", len(strs), 0x12, 0, 1, 0, 0)
+    strs += symbol.encode() + b"\0"
 dynamic = struct.pack("<qQqQ", 14, 1, 0, 0)
 off_str = 64
 off_sym = off_str + (len(strs) + 7) // 8 * 8

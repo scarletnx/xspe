@@ -327,7 +327,9 @@ with both; one with variable arguments has an entry a signature, all of them
 the one host symbol. A call of a host function that takes a `va_list`
 (`vprintf`, `vsnprintf` and the others) is refused by name: xcc's `va_list`
 is not the host's. Host calls accept up to 12 scalar arguments on x86-64 SysV
-and 8 on other targets. The x86-64 SysV caller uses CBC registers r0
+and 8 on other targets. On AArch64, ahead of time, the words past the eighth
+(integers and pointers) go on the stack too; floats and aggregates there, and
+Mach-O, are refused. The x86-64 SysV caller uses CBC registers r0
 through r11 and places excess integer or floating arguments on the native
 stack. A call with variable arguments has its own arguments' classes, when
 those are integers and pointers (`syscall`); with a floating one it is
