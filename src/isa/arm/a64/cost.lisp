@@ -118,21 +118,12 @@
         (:vload 4 0.33 "LD0 LD1 LD2") (:vstore 1 0.5 "ST0 ST1") (:crc 2 0.33 "CRC")))))
 
   (defun register-a64-cost (name unit doc props base-rows &optional extra-aliases)
-    "Register an A64 CPU cost model in core. Select it as *COST-CPU* when the build's
-     CPU host is :A64 (or *COST-CPU* is already an :A64 model) and no non-generic
-     foreign-host model is active; otherwise preserve *COST-CPU*."
-    (let* ((cpu *cost-cpu*)
-           (cur (and cpu (find-cost-model cpu nil)))
-           (host (getf (find-model 'build nil) :rec-host))
-           (select (and (or (eq host :a64)
-                            (and cur (eq (costm-isa cur) :a64)))
-                        (or (null cur)
-                            (eq (costm-isa cur) :generic)
-                            (eq (costm-isa cur) :a64))))
-           (rows (derive-cpu-cost-rows base-rows :extra-aliases extra-aliases)))
+    "Register an A64 CPU cost model in core without overwriting *COST-CPU*
+     (all four silicon models load unconditionally; per-CPU host selection lands with buildmodel.cmake in PR 2B)."
+    (let ((cpu *cost-cpu*)
+          (rows (derive-cpu-cost-rows base-rows :extra-aliases extra-aliases)))
       (core::register-cost-model name :a64 :cpu unit doc props rows)
-      (unless select
-        (setq *cost-cpu* cpu))
+      (setq *cost-cpu* cpu)
       (pushnew name *a64-cost-models*)
       name)))
 
