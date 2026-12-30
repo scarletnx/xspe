@@ -176,6 +176,11 @@ ctil's `--set`), once however often it is read. Not where a plan set is
 (`plan-set`: [isel.md](isel.md#plan-sets)), and not the
 path of a file loaded: the same bytes from another file are the same input.
 
+* `(%notes-mark)` ... `(%notes-reset)` take back the notes made between them.
+  Every search runs so (`core:with-own-notes`): a search reads and looks up
+  things, a result taken from the cache does not, and without the mark a key
+  depended on which searches before it in the same process were hits
+  (`isel_keynotes`).
 * `(%input-digest NAME)` is SHA-256 of ctil's identity, the notes so far and
   NAME, as 64 hex digits. Two evaluations that read the same things before
   they ask give the same digest.

@@ -13,6 +13,8 @@
  *                            binary: /proc/self/exe, else the path it was started by)
  *   (%input-last)          -> (COUNT . LAST): how many files and settings were read so far, and the last one, a
  *                            string of its kind and its name; a name looked up is none of them
+ *   (%notes-mark)          remember the notes; (%notes-reset) puts them back as they were, so that a search leaves
+ *                            none: what comes after it has the same name whether it ran or a cache gave its result
  *   (%export-digest)       -> the digest of the package files read so far (a file of DEFPACKAGE alone) as 64 hex
  *                            digits: %INPUT-DIGEST holds an export of theirs only once it was looked up, and who keeps
  *                            what an evaluation still to come gives has to name them all
@@ -787,6 +789,56 @@ struct pkg_note_ent {
 static struct pkg_note_ent *pkg_notes;
 static size_t pkg_notes_cap, pkg_notes_n;
 
+enum { CTIL_SETTINGS_NOTED = 128 };
+static char *settings[CTIL_SETTINGS_NOTED];
+static size_t nsettings;
+
+/* (%notes-mark) ... (%notes-reset): the notes as they stood when a search began, put back when it ends, so that
+ * what comes after it has the name it has when a cache gave the search's result back. The table of looked-up names
+ * is copied at the first change after the mark: most marks see none */
+typedef struct notes_mark {
+	struct notes_mark *prev;
+	sha256 inputs, exports, plain, read_sha, form_sha, seg_sha;
+	int inputs_begun, exports_begun, plain_n, read_active, read_any, form_has, form_hashed, seg_has, copied;
+	long inputs_read, seg, form;
+	size_t nsegs, nsettings, cap, n;
+	struct pkg_note_ent *pkg;
+	char last[1024];
+} notes_mark;
+static notes_mark *marks;
+
+static char *bytes_copy(const char *p, size_t n)
+{
+	char *q = malloc(n ? n : 1);
+	if (q)
+		memcpy(q, p, n);
+	return q;
+}
+
+/* before the table changes: every mark that has no copy of it yet takes one */
+static int marks_keep_pkg(void)
+{
+	notes_mark *m;
+	size_t i;
+	for (m = marks; m && !m->copied; m = m->prev) {
+		m->pkg = calloc(pkg_notes_cap ? pkg_notes_cap : 1, sizeof *m->pkg);
+		if (!m->pkg)
+			return 0;
+		for (i = 0; i < pkg_notes_cap; i++)
+			if (pkg_notes[i].key) {
+				m->pkg[i] = pkg_notes[i];
+				m->pkg[i].key = bytes_copy(pkg_notes[i].key, pkg_notes[i].len);
+				m->pkg[i].val = bytes_copy(pkg_notes[i].val, pkg_notes[i].vlen);
+				if (!m->pkg[i].key || !m->pkg[i].val)
+					return 0;
+			}
+		m->cap = pkg_notes_cap;
+		m->n = pkg_notes_n;
+		m->copied = 1;
+	}
+	return 1;
+}
+
 static uint64_t fnv64(const void *p, size_t n)
 {
 	const unsigned char *b = (const unsigned char *)p;
@@ -804,6 +856,16 @@ static int pkg_lookup_changed(const char *lhs, size_t len, const char *rhs, size
 {
 	uint64_t h = fnv64(lhs, len);
 	size_t mask, i;
+	/* found and the same: nothing changes, and no mark needs a copy */
+	for (i = pkg_notes_cap ? (size_t)(h & (pkg_notes_cap - 1)) : 0; pkg_notes_cap && pkg_notes[i].key;
+	     i = (i + 1) & (pkg_notes_cap - 1))
+		if (pkg_notes[i].hash == h && pkg_notes[i].len == len && !memcmp(pkg_notes[i].key, lhs, len)) {
+			if (pkg_notes[i].vlen == rlen && !memcmp(pkg_notes[i].val, rhs, rlen))
+				return 0;
+			break;
+		}
+	if (!marks_keep_pkg())
+		ctil_error(ABSENT, "%%notes-mark: no memory for a copy of %lu looked-up names", (unsigned long)pkg_notes_n);
 	if (pkg_notes_n * 2 >= pkg_notes_cap) {
 		size_t ncap = pkg_notes_cap ? pkg_notes_cap * 2 : 512;
 		struct pkg_note_ent *nt = calloc(ncap, sizeof *nt);
@@ -943,15 +1005,12 @@ void ctil_note_probe(const char *path, int there)
  * cache gave back has not, and what comes after both must have one name (CTIL_SETTINGS_NOTED: past it, noted again) */
 static int setting_noted(const char *name)
 {
-	enum { CTIL_SETTINGS_NOTED = 128 };
-	static char *noted[CTIL_SETTINGS_NOTED];
-	static size_t n;
 	size_t i, len = strlen(name) + 1;
-	for (i = 0; i < n; i++)
-		if (!strcmp(noted[i], name))
+	for (i = 0; i < nsettings; i++)
+		if (!strcmp(settings[i], name))
 			return 1;
-	if (n < CTIL_SETTINGS_NOTED && (noted[n] = malloc(len)))
-		memcpy(noted[n++], name, len);
+	if (nsettings < CTIL_SETTINGS_NOTED && (settings[nsettings] = malloc(len)))
+		memcpy(settings[nsettings++], name, len);
 	return 0;
 }
 
@@ -1827,8 +1886,75 @@ bad:
 	return NIL;
 }
 
+DEF(p_notes_mark)
+{
+	notes_mark *m = calloc(1, sizeof *m);
+	form_note *f = cur_note();
+	(void)args;
+	if (!m)
+		ctil_error(form, "%%notes-mark: no memory");
+	m->inputs = inputs, m->inputs_begun = inputs_begun, m->inputs_read = inputs_read;
+	m->exports = exports, m->exports_begun = exports_begun;
+	m->plain = plain, m->plain_n = plain_n;
+	m->read_sha = read_pkg_sha, m->read_active = read_pkg_active, m->read_any = read_pkg_any;
+	memcpy(m->last, input_last, sizeof m->last);
+	m->nsegs = nsegs, m->nsettings = nsettings;
+	m->seg = m->form = -1;
+	if (f) {
+		m->seg = cur_seg, m->form = cur_form;
+		m->form_has = f->has_pkg, m->form_hashed = f->hashed, m->form_sha = f->pkg_sha;
+		m->seg_has = segs[cur_seg].has_pkg, m->seg_sha = segs[cur_seg].pkg_sha;
+	}
+	m->prev = marks;
+	marks = m;
+	return T;
+}
+
+DEF(p_notes_reset)
+{
+	notes_mark *m = marks;
+	size_t i, j;
+	(void)args;
+	if (!m)
+		ctil_error(form, "%%notes-reset: no %%notes-mark is open");
+	marks = m->prev;
+	inputs = m->inputs, inputs_begun = m->inputs_begun, inputs_read = m->inputs_read;
+	exports = m->exports, exports_begun = m->exports_begun;
+	plain = m->plain, plain_n = m->plain_n;
+	read_pkg_sha = m->read_sha, read_pkg_active = m->read_active, read_pkg_any = m->read_any;
+	memcpy(input_last, m->last, sizeof input_last);
+	for (i = m->nsegs; i < nsegs; i++) {
+		for (j = 0; j < segs[i].nforms; j++) {
+			int k;
+			for (k = 0; k < segs[i].forms[j].ntags; k++)
+				free(segs[i].forms[j].tags[k]);
+			free(segs[i].forms[j].tags);
+			free(segs[i].forms[j].owned);
+		}
+		free(segs[i].forms);
+	}
+	nsegs = m->nsegs;
+	while (nsettings > m->nsettings)
+		free(settings[--nsettings]);
+	if (m->seg >= 0) {
+		form_note *f = &segs[m->seg].forms[m->form];
+		f->has_pkg = m->form_has, f->hashed = m->form_hashed, f->pkg_sha = m->form_sha;
+		segs[m->seg].has_pkg = m->seg_has, segs[m->seg].pkg_sha = m->seg_sha;
+	}
+	if (m->copied) {
+		for (i = 0; i < pkg_notes_cap; i++)
+			free(pkg_notes[i].key), free(pkg_notes[i].val);
+		free(pkg_notes);
+		pkg_notes = m->pkg, pkg_notes_cap = m->cap, pkg_notes_n = m->n;
+	}
+	free(m);
+	return T;
+}
+
 void digest_init(void)
 {
+	defprim("%NOTES-MARK", p_notes_mark, 0, 0);
+	defprim("%NOTES-RESET", p_notes_reset, 0, 0);
 	defprim("%FORM-LINES", p_form_lines, 1, 1);
 	defprim("%FORM-LINES-SET", p_form_lines_set, 2, 2);
 	defprim("%CACHE-NAMES", p_cache_names, 1, 1);

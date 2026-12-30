@@ -535,14 +535,22 @@
       (search-entry-keep what file text took)
       value))
 
+  ;; A search leaves notes of what it read and looked up, and a result taken from the cache leaves none: without this, a
+  ;; key depends on which searches before it in the same process were hits (ctil's %NOTES-MARK, docs/ctil.md)
+  (defmacro with-own-notes (&body body)
+    "BODY's value, and ctil's notes for its digests as they were before it"
+    #+ctil `(progn (%notes-mark) (unwind-protect (progn ,@body) (%notes-reset)))
+    #-ctil `(progn ,@body))
+
   (defun kept-search (what file search &key (doubt #'search-entry-doubt-p))
     "SEARCH's result, from FILE of the search cache when it has it (nil: nothing is kept), kept there when not.
      DOUBT, of the file and its text: whether to search all the same and hold the entry to it"
-    (let ((text (and file (%cache-read file))) (t0 (get-internal-real-time)))
+    (with-own-notes
+     (let ((text (and file (%cache-read file))) (t0 (get-internal-real-time)))
       (cond ((not file) (funcall search))
             ((not text) (let ((new (funcall search))) (search-entry-new (format nil "~A plans" what) file new (search-seconds t0))))
             ((funcall doubt file text) (let ((new (funcall search))) (search-entry-check what file text new (search-seconds t0))))
-            (t (search-cache-plans text)))))
+            (t (search-cache-plans text))))))
 
   (defvar *plan-files* nil "while KEYED-PLANS searches: ((name . file) ...), each name's file of the search cache")
 

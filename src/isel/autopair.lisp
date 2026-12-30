@@ -251,37 +251,39 @@
         (values (sort (loop for c in combined append (car c)) #'< :key #'at)
                 (sort (loop for c in combined append (cdr c)) #'< :key #'at)))))
 
-  (defun auto-pair-plans (what isa host &key (part 0) (parts 1) names (seeds (guest-seeds isa)) (strategy :cover)
+  (defun auto-pair-plans (what isa host &key (part 0) (parts 1) names (seeds nil seeds-p) (strategy :cover)
                                             (limit *auto-pair-limit*) (cache-file nil cache-file-p)
                                             slots files extra-readers fpr-compat addr-slots narrow-scalar)
     "GUEST-PLANS of ISA on HOST (of NAMES, or every instruction) with STRATEGY, LIMIT and NARROW-SCALAR, from
      the build's search cache under WHAT (and the part) when it has them (PAIR-SEARCH): (plans . refusals).
      Each instruction has its own limit, not the pair's"
-    (let* ((one (auto-pair-what what :strategy strategy :limit limit :addr-slots addr-slots
-                                     :narrow-scalar narrow-scalar))
-           (what (if (= parts 1) one (format nil "~A, part ~D of ~D" one (1+ part) parts)))
-           (set (plan-set-read what))
-           (file (if cache-file-p cache-file (search-cache-file (plan-set-search what set))))
-           (options (list :slots slots :files files :extra-readers extra-readers :fpr-compat fpr-compat :addr-slots addr-slots))
-           ;; each instruction kept apart too, under what ctil read but the other instructions' forms: an edit of one searches
-           ;; that one again (KEYED-PLANS, INSN-FORM-TAG), and another build's entry of the whole pair is held to those
-           (r (kept-search what file
-                           (lambda ()
-                             (when (and set (> (worker-count) 1) (host-entry host :tiles nil))
-                               (funcall (host-entry host :tiles)))
-                             (plan-set-plans what set (insn-part-names isa part parts names) limit
-                                             (lambda (n from)
-                                               (and file (search-cache-form-file (plan-set-search (stoke-count-name one) from) (insn-form-tag isa n))))
-                                             (lambda (e) ; a set's plans, checked as a search's own
-                                               (let ((*trap-guests* (adjoin isa *trap-guests*)))
-                                                 (with-isel-host (host) (catch 'unprovable (apply #'auto-pair-check isa host e options)))))
-                                             (lambda (todo)
-                                               (multiple-value-call #'cons
-                                                 (apply #'guest-plans isa host :names todo :seeds seeds :strategy strategy
-                                                        :limit limit :narrow-scalar narrow-scalar options)))))
-                           :doubt (lambda (f text) (declare (ignore f)) (search-entry-foreign-p text)))))
-      (unless names (plan-set-write what r))
-      r))
+    (core:with-own-notes
+     (let* ((one (auto-pair-what what :strategy strategy :limit limit :addr-slots addr-slots
+                                      :narrow-scalar narrow-scalar))
+            (what (if (= parts 1) one (format nil "~A, part ~D of ~D" one (1+ part) parts)))
+            (set (plan-set-read what))
+            (file (if cache-file-p cache-file (search-cache-file (plan-set-search what set))))
+            (seeds (if seeds-p seeds (guest-seeds isa))) ; under the mark: it looks up names
+            (options (list :slots slots :files files :extra-readers extra-readers :fpr-compat fpr-compat :addr-slots addr-slots))
+            ;; each instruction kept apart too, under what ctil read but the other instructions' forms: an edit of one searches
+            ;; that one again (KEYED-PLANS, INSN-FORM-TAG), and another build's entry of the whole pair is held to those
+            (r (kept-search what file
+                            (lambda ()
+                              (when (and set (> (worker-count) 1) (host-entry host :tiles nil))
+                                (funcall (host-entry host :tiles)))
+                              (plan-set-plans what set (insn-part-names isa part parts names) limit
+                                              (lambda (n from)
+                                                (and file (search-cache-form-file (plan-set-search (stoke-count-name one) from) (insn-form-tag isa n))))
+                                              (lambda (e) ; a set's plans, checked as a search's own
+                                                (let ((*trap-guests* (adjoin isa *trap-guests*)))
+                                                  (with-isel-host (host) (catch 'unprovable (apply #'auto-pair-check isa host e options)))))
+                                              (lambda (todo)
+                                                (multiple-value-call #'cons
+                                                  (apply #'guest-plans isa host :names todo :seeds seeds :strategy strategy
+                                                         :limit limit :narrow-scalar narrow-scalar options)))))
+                            :doubt (lambda (f text) (declare (ignore f)) (search-entry-foreign-p text)))))
+       (unless names (plan-set-write what r))
+       r)))
 
   (defun print-auto-pair (title isa plans refusals &key (part 0) (parts 1))
     "the coverage of PLANS and REFUSALS (AUTO-PAIR-PLANS's) of ISA: the counts, then each refusal by its reason.

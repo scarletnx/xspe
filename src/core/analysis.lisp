@@ -1174,7 +1174,7 @@
       (flet ((back (text) #+ctil (%form-lines-set (worker-read text) nil) #-ctil (worker-read text)))
         (if kept
             (back kept)
-            (let ((val (funcall thunk)))
+            (let ((val (with-own-notes (funcall thunk))))
               (if file
                   (let ((text (worker-print val)))
                     (%cache-write file text)
@@ -1214,9 +1214,11 @@
                  #-ctil (first entry))))
         (if kept
             (back #+ctil (input-entry-text file kept) #-ctil kept)
-            (let* (#+ctil (before (car (%input-last))) (val (funcall thunk)))
-              #+ctil (when (and file (/= before (car (%input-last))))
-                       (error "~A: the body read an input that its key lacks (:keyed): ~A" what (cdr (%input-last))))
+            (let ((val (with-own-notes
+                         (let* (#+ctil (before (car (%input-last))) (val (funcall thunk)))
+                           #+ctil (when (and file (/= before (car (%input-last))))
+                                    (error "~A: the body read an input that its key lacks (:keyed): ~A" what (cdr (%input-last))))
+                           val))))
               (if file
                   (let ((text (worker-print (list val #+ctil (%form-lines val) #-ctil ""))))
                     (%cache-write file (format nil "~D ~A" (length text) text))
