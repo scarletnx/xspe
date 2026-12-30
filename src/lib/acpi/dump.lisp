@@ -31,7 +31,7 @@
           ((< *src-count* +src-max+)
            (setf (aref *src-ea* *src-count*) ea (aref *src-len* *src-count*) len)
            (setq *src-count* (+ *src-count* 1)))
-          (t (host-write-string "acpi: more than 64 tables in the set") (host-newline) (setq *form-bad* 1))))
+          (t (format t "acpi: more than 64 tables in the set~%") (setq *form-bad* 1))))
   nil)
 
 (defun fadt-repoint (f flen lo hi s)
@@ -75,7 +75,7 @@
               ((= s (sig "XSDT")) (setq m-xsdt t1))
               ((= replace 0) (src-add t1 (le-read (+ t1 4) 4) 0)))))
     (cond ((or (= blob 0) (< (acpi-input-load ea len) 0) (= *in-count* 0))
-           (host-write-string "acpi: the dumped tables cannot be read") (host-newline) (setq *form-bad* 1))
+           (format t "acpi: the dumped tables cannot be read~%") (setq *form-bad* 1))
           (t
            (dotimes (k *in-count*)
              (let* ((t1 (in-table-ea k)) (n (in-table-len k)) (s (le-read t1 4)))
@@ -127,7 +127,7 @@
                          (setf (aref *st-ea* *st-count*) at (aref *st-sig* *st-count*) s)
                          (setq *st-count* (+ *st-count* 1))))))))
              (setq *set-tables-size* (- *ao-pos* blob))
-             (when (= *ao-full* 1) (host-write-string "acpi: the tables do not fit") (host-newline) (setq *form-bad* 1))
+             (when (= *ao-full* 1) (format t "acpi: the tables do not fit~%") (setq *form-bad* 1))
              ;; the RSDP made again: revision 2 with an XSDT; the dump's OEM ID when it has an RSDP
              (let ((p *set-rsdp*) (n (if (= x 1) 36 20)))
                (declare (type u32 p n))

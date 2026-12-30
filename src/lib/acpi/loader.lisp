@@ -54,7 +54,7 @@
   "a new zeroed command -> its address, or 0 when the script is full (said)"
   (declare (type u32 command))
   (if (> (+ *ld-pos* +loader-entry+) *ld-end*)
-      (progn (host-write-string "acpi: the table-loader script is full") (host-newline) (setq *form-bad* 1) 0)
+      (progn (format t "acpi: the table-loader script is full~%") (setq *form-bad* 1) 0)
       (let ((ea *ld-pos*))
         (declare (type u32 ea))
         (dotimes (k +loader-entry+) (mem-write 8 (+ ea k) 0))
@@ -179,7 +179,7 @@
     (declare (type u32 sx blob rsdp ld tn rn rsdp-form rsdt-form xsdt-form))
     (setq *form-bad* 0 *st-count* 0 *fx-count* 0 *set-active* 1 *set-tn* tn *set-rn* rn)
     (cond ((or (= blob 0) (= rsdp 0) (= ld 0) (= rn 0))
-           (host-write-string "acpi: the staging area is full") (host-newline) (setq *form-bad* 1))
+           (format t "acpi: the staging area is full~%") (setq *form-bad* 1))
           ((not (sx-sym= (sx-head sx) "ACPI-TABLES")) (sx-fail sx "(acpi-tables ...) was expected"))
           (t
            (setq *set-tables* blob *set-rsdp* rsdp)
@@ -213,7 +213,7 @@
            (when (and (/= rsdt-form 0) (= (le-read (+ rsdp 16) 4) 0)) (set-fix-sig (+ rsdp 16) 4 (sig "RSDT")))
            (when (and (/= xsdt-form 0) (= *set-rsdp-size* 36) (= (le-read (+ rsdp 24) 8) 0))
              (set-fix-sig (+ rsdp 24) 8 (sig "XSDT")))
-           (when (= *ao-full* 1) (host-write-string "acpi: the tables do not fit") (host-newline) (setq *form-bad* 1))
+           (when (= *ao-full* 1) (format t "acpi: the tables do not fit~%") (setq *form-bad* 1))
            (when (= *form-bad* 0) (set-link tn rn ld))))
     (setq *set-active* 0)
     ;; a dumped set the command line names, over the machine's or in its place (dump.lisp)

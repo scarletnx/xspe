@@ -115,8 +115,7 @@
 
 (defun rows-more (what most given)
   (declare (type string what) (type u32 most given))
-  (host-write-string "picture rows: ") (host-write-string what) (host-write-string " has room for ") (host-write-udec most)
-  (host-write-string " and is given ") (host-write-udec given) (host-write-string ": the rest is left out") (host-newline)
+  (format t "picture rows: ~A has room for ~D and is given ~D: the rest is left out~%" what most given)
   nil)
 
 (defmacro rows-given (what most given said)
@@ -130,14 +129,13 @@
 
 (defun rows-wide (what most given)
   (declare (type string what) (type u32 most given))
-  (host-write-string "picture rows: ") (host-write-string what) (host-write-string " holds ") (host-write-hex most 8)
-  (host-write-string " at most and is given ") (host-write-hex given 8) (host-write-string ": its low bits are taken") (host-newline)
+  (format t "picture rows: ~A holds ~8,'0X at most and is given ~8,'0X: its low bits are taken~%" what most given)
   nil)
 
 (defun rows-late (what y next)
   (declare (type string what) (type u32 y next))
-  (host-write-string "picture rows: ") (host-write-string what) (host-write-string " is given line ") (host-write-udec y)
-  (host-write-string " where line ") (host-write-udec next) (host-write-string " comes next: the picture stays as it is from there on") (host-newline)
+  (format t "picture rows: ~A is given line ~D where line ~D comes next: the picture stays as it is from there ~
+            on~%" what y next)
   nil)
 
 (defmacro mark-picture-page (marks page place)

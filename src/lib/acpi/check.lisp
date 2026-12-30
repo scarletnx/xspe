@@ -126,6 +126,5 @@
                       (when (= *in-mapped* 1)
                         (dotimes (j (floor (- len 36) w)) (chk-points k (le-read (+ ea 36 (* j w)) w) 0 2))))))))
       (when (= before *chk-problems*)
-        (host-write-string "  ") (if rsdp (host-write-string "RSDP") (put-sig s 4)) (host-write-string ": ok, ") (host-write-dec len)
-        (host-write-string " bytes") (host-newline))))
+        (host-write-string "  ") (if rsdp (host-write-string "RSDP") (put-sig s 4)) (format t ": ok, ~D bytes~%" len))))
   *chk-problems*)

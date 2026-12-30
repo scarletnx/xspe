@@ -115,7 +115,7 @@
 (defun put-hex (v)
   "V as #xN, N with no leading zeros"
   (declare (type u64 v))
-  (host-write-string "#x") (host-write-hex v 0)
+  (format t "#x~0,'0X" v)
   nil)
 
 (defun put-0x (v digits)
@@ -140,7 +140,7 @@
         (cond ((= c 0) (return-from run nil))
               ((or (= c 34) (= c 92)) (host-write-char 92) (host-write-char c))
               ((and (>= c 32) (< c 127)) (host-write-char c))
-              (t (host-write-string "\\x") (host-write-hex c 2))))))
+              (t (format t "\\x~2,'0X" c))))))
   (host-write-char 34)
   nil)
 
@@ -154,6 +154,6 @@
       (cond ((= (ash v (- (* 8 k))) 0) nil)    ; NUL padding to the end: not shown (the reader pads again)
             ((or (= c 34) (= c 92)) (host-write-char 92) (host-write-char c))
             ((and (>= c 32) (< c 127)) (host-write-char c))
-            (t (host-write-string "\\x") (host-write-hex c 2)))))
+            (t (format t "\\x~2,'0X" c)))))
   (host-write-char 34)
   nil)

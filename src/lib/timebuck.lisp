@@ -116,8 +116,7 @@
                             (host-write-char (logand (wrap 32 b) #xFF))
                             (setq k (wrap 32 (+ k 1))))
                           (when (>= k 64) (return))))
-                      (host-write-string "' is not 0 or 1; using 0")
-                      (host-newline))))))
+                      (format t "' is not 0 or 1; using 0~%"))))))
          nil)
 
        (defun time-bucket-enter (id)
@@ -229,15 +228,11 @@
        (defun tb-write-bucket (label ns calls total)
          "Write one 'LABEL MSms (PCT%, CALLSx)' entry."
          (declare (type string label) (type u64 ns calls total))
-         (host-write-string " ")
-         (host-write-string label)
-         (host-write-string " ")
+         (format t " ~A " label)
          (prof-write-ms ns)
          (host-write-string "ms (")
          (tb-write-tenths (tb-pct10 ns total))
-         (host-write-string "%, ")
-         (host-write-udec calls)
-         (host-write-string "x)")
+         (format t "%, ~Dx)" calls)
          nil)
 
        (defun time-buckets-summary ()
@@ -259,12 +254,9 @@
                (prof-write-ms probe-ns)
                (host-write-string "ms (")
                (tb-write-tenths (tb-pct10 probe-ns total))
-               (host-write-string "%, ")
-               (host-write-udec *tb-probes*)
-               (host-write-string "x")
+               (format t "%, ~Dx" *tb-probes*)
                (tb-write-tenths *tb-probe-ns-x10*)
-               (host-write-string "ns)")
-               (host-newline))))
+               (format t "ns)~%"))))
          nil))))
 
 (define-time-buckets

@@ -120,7 +120,7 @@
   "say ITEMS (SAY's) about node I with its line, and mark the form bad"
   `(progn (host-write-string "acpi: line ") (host-write-dec (sx-line ,i)) (host-write-string ": ")
           ,@(mapcar (lambda (x) (if (stringp x) `(host-write-string ,x) x)) items)
-          (host-write-string " (") (sx-put-text ,i) (host-write-string ")") (host-newline)
+          (host-write-string " (") (sx-put-text ,i) (format t ")~%")
           (setq *form-bad* 1)))
 
 ;;; ---- the reader ---------------------------------------------------------------------------------
@@ -128,7 +128,7 @@
 (defun sx-new (kind)
   (declare (type u8 kind))
   (if (>= *sx-count* +sx-cap+)
-      (progn (when (= *sx-bad* 0) (host-write-string "acpi: the form has too many nodes") (host-newline))
+      (progn (when (= *sx-bad* 0) (format t "acpi: the form has too many nodes~%"))
              (setq *sx-bad* 1) 0)
       (let ((i *sx-count*))
         (declare (type u32 i))

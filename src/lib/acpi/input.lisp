@@ -42,7 +42,7 @@
     (when (= *in-mapped* 1)
       (dotimes (k *in-count*) (when (= (aref *in-addr* k) addr) (setq dup 1))))
     (cond ((= dup 1) 0)
-          ((>= *in-count* +in-max+) (host-write-string "acpi: more than 256 tables") (host-newline) -1)
+          ((>= *in-count* +in-max+) (format t "acpi: more than 256 tables~%") -1)
           (t (setf (aref *in-ea* *in-count*) ea (aref *in-len* *in-count*) len (aref *in-addr* *in-count*) addr)
              (setq *in-count* (+ *in-count* 1))
              0))))
@@ -184,8 +184,7 @@
             (setq ok 0)
             (progn (in-add (+ ea p) n p) (setq p (+ p n))))))
     (when (= ok 0)
-      (host-write-string "acpi: not a table at offset ") (put-hex p) (host-write-string " of the file")
-      (host-newline))
+      (host-write-string "acpi: not a table at offset ") (put-hex p) (format t " of the file~%"))
     (= ok 1)))
 
 (defun acpi-input-load (ea len)

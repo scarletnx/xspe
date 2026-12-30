@@ -240,9 +240,7 @@
           (dotimes (i 8)
             (host-write-hex (ldb (byte 16 (* 16 (- 3 (mod i 4)))) (if (< i 4) *net-a6-hi* *net-a6-lo*)) 4)
             (when (< i 7) (host-write-string ":"))))
-      (host-write-string " port ")
-      (host-write-dec *net-port*)
-      (host-newline)))
+      (format t " port ~D~%" *net-port*)))
   nil)
 
 (defun net-host-to (id)
@@ -251,8 +249,8 @@
   (declare (type u32 id) (ignorable id))
   (cond ((/= *net-sub* 0)
          (when (net-say-once 3)
-           (host-write-string "net: a sub-port (the Vita's P2P virtual port) has no host form: refused on --net lan and host")
-           (host-newline))
+           (format t "net: a sub-port (the Vita's P2P virtual port) has no host form: refused on --net lan and ~
+                     host~%"))
          (net-fail +e-opnotsupp+))
         ((and (= *net-mode* +net-mode-lan+) (not (net-host-lan-reach-p))) (net-fail +e-netunreach+))
         (t (net-host-say-out) 0)))

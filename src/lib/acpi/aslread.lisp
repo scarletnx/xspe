@@ -57,7 +57,7 @@
   (cond ((= *tk-kind* +tk-eof+) (host-write-string "the end"))
         ((= *tk-kind* +tk-int+) (put-0x *tk-val* 2))
         ((= *tk-kind* +tk-punct+)
-         (if (< *tk-val* 256) (host-write-char *tk-val*) (progn (host-write-string "operator ") (host-write-dec *tk-val*))))
+         (if (< *tk-val* 256) (host-write-char *tk-val*) (progn (format t "operator ~D" *tk-val*))))
         (t (put-chars *tk-buf* (min *tk-len* 64))))
   (host-write-char 41)
   nil)
@@ -65,7 +65,7 @@
 (defmacro asr-fail (&rest items)
   "say ITEMS with the token's line (the first failure only), and mark the form bad"
   `(progn (when (= *form-bad* 0)
-            (host-write-string "acpi: line ") (host-write-dec *tk-line*) (host-write-string ": ")
+            (format t "acpi: line ~D: " *tk-line*)
             ,@(mapcar (lambda (x) (if (stringp x) `(host-write-string ,x) x)) items)
             (asr-put-token) (host-newline))
           (setq *form-bad* 1)))

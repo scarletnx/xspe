@@ -738,7 +738,7 @@
   (let ((pool (stage-alloc n)))
     (declare (type u32 pool))
     (if (or (= ea 0) (= pool 0))
-        (progn (host-write-string "acpi: the staging area is full") (host-newline) 0)
+        (progn (format t "acpi: the staging area is full~%") 0)
         (sx-read ea n pool))))
 
 (defmacro define-acpi-form (name (&rest params) &body forms)

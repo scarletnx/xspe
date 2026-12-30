@@ -47,7 +47,9 @@ def forms(source):
             start, parts = starts.pop(), stack.pop()
             stack[-1].append(Form(start, match.end(), source[start:match.end()], parts))
         elif not token.startswith(';'):
-            if '#|' in token or source.startswith('#;', match.start()) or token.startswith('|'):
+            if (not token.startswith('"') and '#|' in token) or token.startswith('|') or source.startswith(
+                '#;', match.start()
+            ):
                 raise ValueError('unsupported reader syntax at ' + str(match.start()))
             stack[-1].append(Form(match.start(), match.end(), token, []))
     if starts:

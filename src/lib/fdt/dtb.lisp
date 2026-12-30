@@ -48,7 +48,7 @@
   "the start of a refusal's message: the offset in the blob"
   (declare (type u32 off))
   (when (= *fdt-err* 0)
-    (host-write-string "fdt: malformed blob at offset 0x") (host-write-hex off 1) (host-write-string ": "))
+    (format t "fdt: malformed blob at offset 0x~1,'0X: " off))
   nil)
 
 (defmacro dtb-refuse (fn off &rest say)
@@ -78,10 +78,8 @@
     (setq *fdt-dtb-version* version *fdt-dtb-last-comp* last)
     (when (or (< version 16) (> last 17))
       (when (= *fdt-err* 0)
-        (host-write-string "fdt: blob version ") (host-write-udec version)
-        (host-write-string " (last compatible ") (host-write-udec last)
-        (host-write-string "): this reader takes version 16 and later versions compatible with 17")
-        (host-newline))
+        (format t "fdt: blob version ~D (last compatible ~D): this reader takes version 16 and later versions ~
+                  compatible with 17~%" version last))
       (fdt-fail fdt-e-version)
       (return-from fdt-dtb-check-header nil))
     (let ((hsize (if (>= version 17) 40 36)))

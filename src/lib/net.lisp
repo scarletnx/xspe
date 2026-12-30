@@ -453,8 +453,7 @@
            ;; no loopnet socket: see NET-RAW-P. On `lan' and `host' too: the host gives raw sockets to its
            ;; administrator alone
            (when (and (>= *net-mode* +net-mode-lan+) (net-say-once 4))
-             (host-write-string "net: a raw socket stays the console's own: nothing it sends leaves the machine")
-             (host-newline))
+             (format t "net: a raw socket stays the console's own: nothing it sends leaves the machine~%"))
            (let ((id (net-new domain type proto +net-loop+ +loopnet-sockets+)))
              (declare (type u32 id))
              (if (= id +net-sockets+) (net-fail +e-mfile+) id)))

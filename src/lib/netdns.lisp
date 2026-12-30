@@ -157,8 +157,8 @@
                (progn (setf (aref *net-addrs* 0) (if (logbitp 0 flags) 0 #x7F000001) *net-naddr* 1) 0)))
           ((net-name-blocked-p)
            (when (net-say-once 5)
-             (host-write-string "net: a blocked name (the console's servers and others that refuse an emulated console): EAI_AGAIN")
-             (host-newline))
+             (format t "net: a blocked name (the console's servers and others that refuse an emulated console): ~
+                       EAI_AGAIN~%"))
            +eai-again+)
           ((< v4 #x100000000) (setf (aref *net-addrs* 0) v4 *net-naddr* 1) 0)
           ((logbitp 2 flags) +eai-noname+)

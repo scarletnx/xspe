@@ -44,7 +44,7 @@
   "a new node of opcode OP, or 0 when there is no room (said once)"
   (declare (type u32 op))
   (if (>= *an-count* +aml-cap+)
-      (progn (when (= *aml-bad* 0) (host-write-string "acpi: too many AML nodes") (host-newline))
+      (progn (when (= *aml-bad* 0) (format t "acpi: too many AML nodes~%"))
              (setq *aml-bad* 1) 0)
       (let ((i *an-count*))
         (declare (type u32 i))
@@ -79,7 +79,7 @@
   "N bytes of the pool -> their address, or 0 when it is full (said once)"
   (declare (type u32 n))
   (if (> (+ *pool-pos* n) *pool-end*)
-      (progn (when (= *aml-bad* 0) (host-write-string "acpi: the AML pool is full") (host-newline))
+      (progn (when (= *aml-bad* 0) (format t "acpi: the AML pool is full~%"))
              (setq *aml-bad* 1) 0)
       (let ((ea *pool-pos*))
         (declare (type u32 ea))
@@ -132,7 +132,7 @@
     (declare (type u32 e))
     (cond ((/= e +ns-none+) e)
           ((>= *ns-count* (- +ns-cap+ 1))
-           (when (= *aml-bad* 0) (host-write-string "acpi: the namespace is full") (host-newline))
+           (when (= *aml-bad* 0) (format t "acpi: the namespace is full~%"))
            (setq *aml-bad* 1)
            +ns-none+)
           (t (let ((n *ns-count*) (h (ns-slot parent seg)))

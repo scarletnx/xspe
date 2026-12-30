@@ -123,7 +123,7 @@
    deep"
   (declare (type u32 base len name nlen))
   (when (>= *src-top* +dts-srcs+)
-    (host-write-string "fdt: /include/ nested deeper than ") (host-write-udec +dts-srcs+) (host-newline)
+    (format t "fdt: /include/ nested deeper than ~D~%" +dts-srcs+)
     (fdt-fail fdt-e-syntax)
     (return-from src-push nil))
   (let ((s *src-top*))
@@ -237,9 +237,7 @@
   (let ((s (- *src-top* 1)))
     (declare (type u32 s))
     (fdt-say-bytes (aref *src-name* s) (aref *src-nlen* s))
-    (host-write-string ":") (host-write-udec (aref *src-line* s))
-    (host-write-string ":") (host-write-udec (+ 1 (- (aref *src-pos* s) (aref *src-lstart* s))))
-    (host-write-string ": "))
+    (format t ":~D:~D: " (aref *src-line* s) (+ 1 (- (aref *src-pos* s) (aref *src-lstart* s)))))
   nil)
 
 ;; (dts-error fn value item...): an error at the current place: said (the items: string literals or forms), the
@@ -644,9 +642,8 @@
            (when (and (> v mask) (> (wrap 64 (lognot v)) mask))
              (setq *dts-warnings* (+ *dts-warnings* 1))
              (when (= *fdt-quiet* 0)
-               (dts-where) (host-write-string "warning: the value 0x") (host-write-hex v 16)
-             (host-write-string " is cut to ") (host-write-udec bits) (host-write-string " bits, 0x")
-             (host-write-hex (logand v mask) 1) (host-newline)))
+               (dts-where) (format t "warning: the value 0x~16,'0X is cut to ~D bits, 0x~1,'0X~%" v bits
+                                     (logand v mask))))
            (case bits
              (8 (fdt-val-u8 (logand v #xFF)))
              (16 (fdt-val-u16 (logand v #xFFFF)))
@@ -944,9 +941,7 @@
   (let ((s (aref *ref-src* r)))
     (declare (type u32 s))
     (fdt-say-bytes (aref *src-name* s) (aref *src-nlen* s))
-    (host-write-string ":") (host-write-udec (aref *ref-line* r))
-    (host-write-string ":") (host-write-udec (aref *ref-col* r))
-    (host-write-string ": "))
+    (format t ":~D:~D: " (aref *ref-line* r) (aref *ref-col* r)))
   nil)
 
 (defun dts-path-target (ea len)
@@ -973,10 +968,9 @@
   "R names no node: said -> NIL"
   (declare (type u32 r))
   (when (= *fdt-err* 0)
-    (ref-where r) (host-write-string "error: reference to ")
-    (host-write-string (if (= (aref *ref-path* r) 1) "the path " "the label "))
+    (ref-where r) (format t "error: reference to ~A" (if (= (aref *ref-path* r) 1) "the path " "the label "))
     (fdt-say-bytes (aref *ref-ea* r) (aref *ref-len* r))
-    (host-write-string ", which no node has") (host-newline))
+    (format t ", which no node has~%"))
   (fdt-fail fdt-e-ref)
   nil)
 
@@ -1269,8 +1263,7 @@
             (when (/= ok 1)
               (when (= *fdt-err* 0)
                 (host-write-string "fdt: the name property of ") (fdt-say-path n)
-                (host-write-string (if (= ok 0) " is not one string" " is not the node's name without its unit address"))
-                (host-newline))
+                (format t "~A~%" (if (= ok 0) " is not one string" " is not the node's name without its unit address")))
               (fdt-fail fdt-e-value)
               (return-from fdt-name-props nil))
             (fdt-prop-delete n id))))
