@@ -18,7 +18,7 @@ again without a new reason.
 ## Where the numbers are from
 
 ScarletNX, a hand-written recompiler for one console family, measured its
-own Vulkan renderer in the last days of November 2026 ([refs.md](refs.md),
+own Vulkan renderer in the last days of November 2026 ([refs.md](../refs.md),
 [SCARLETNX-DRAWS]). **Nothing on this page was measured in xspe.** The
 counts of the first part are facts about what a title sends, and hold for
 any presenter of the same title. The times are ScarletNX's code on one

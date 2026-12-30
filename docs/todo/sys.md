@@ -4,6 +4,21 @@
 
 Back to [docs/todo.md](../todo.md).
 
+## PS4
+
+From the last PS4 rounds (the machine's page is [src/sys/ps4](../../src/sys/ps4/README.md)). The game was not run
+again when this list was made, so look before starting an item.
+
+1. **The title screen goes black after a button press.** The game (Rain World) boots to its title. After a press of
+   cross it draws nothing more and logs no error. Its `ProcessManager.IsReadyToSwitchProcess(0)` waits every frame
+   for a start-up state to reach 12, and the state stays 0. Next: find what writes that state and which HLE answer it
+   waits for (likely NpToolkit, save data or trophies, whose unknown calls return 0).
+2. **GCN shaders:** atomics (`ds_add`, buffer and image atomics), more than 4 render targets, 3D, array and cube
+   images, storage images' mip levels.
+3. **Write-back.** What the GPU draws is not written to guest memory, but for flipped buffers with
+   `-DXSPE_PS4_WRITE_BACK=ON`. A game that reads a render target or a storage image on the CPU sees old bytes.
+4. **HTILE.** Any fill of a depth buffer's HTILE counts as a clear of all of it; partial clears are not modelled.
+
 ## PS5
 
 The Unity game (CRYMELIGHT, /tank/ps5/PPSA37954-app) loads, runs 1500 frames and shows nothing (all black); it

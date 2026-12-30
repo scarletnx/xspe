@@ -2,7 +2,7 @@
 # src/sys/mac: Macintosh hardware family
 
 `src/sys/mac/` groups Macintosh hardware boards across CPU generations under the 2-level
-`src/sys/<family>/<board>/` layout ([docs/machines.md](../../../docs/machines.md#directory-layout-and-os-layers)).
+`src/sys/<family>/<board>/` layout ([docs/systems/machines.md](../../../docs/systems/machines.md#directory-layout-and-os-layers)).
 
 ## Boards
 

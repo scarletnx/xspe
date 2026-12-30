@@ -4,7 +4,7 @@
 
 (in-package :os.xbox)
 
-;;; ---- the D3D12 frame path's hooks (src/os/xbox/hle/xd3gfx.lisp, docs/xbox-gfx.md) ----------------------
+;;; ---- the D3D12 frame path's hooks (src/os/xbox/hle/xd3gfx.lisp, docs/graphics/xbox-gfx.md) ----------------------
 ;;; The HLE calls these; the presenter is the run layer's (src/run/machine.lisp opens it for every machine). With
 ;;; no presenter open they do nothing, so a --no-gpu run counts the clears and flips and shows nothing.
 

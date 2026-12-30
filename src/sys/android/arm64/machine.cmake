@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Android arm64 target (src/sys/android/arm64/README.md): AArch64 EL0 (src/isa/arm/a64,
 # model el0) composed with the ISA-parametric Android OS/HLE layer (src/os/android).
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Android arm64")
 set(XSPE_MACHINE_KIND phone)
 set(XSPE_GUESTS arm)

@@ -5,7 +5,7 @@
 # dual-bank palette RAM), backup RAM, watchdog, controller/DIP registers, and P-ROM / .neo loader.
 # Both CPUs run in their interpreters by default; on x86-64 the 68000 runs in recompiled
 # blocks (src/rec/m68k.lisp, neogeo.lisp; --interp or -DXSPE_MACHINE_INTERP=ON interprets it).
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "SNK Neo Geo")
 set(XSPE_MACHINE_MAKER "SNK")
 set(XSPE_MACHINE_KIND arcade)

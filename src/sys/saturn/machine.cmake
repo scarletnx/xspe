@@ -4,7 +4,7 @@
 # on-chip peripherals, 2 MiB Work RAM (WRAM-L + WRAM-H), SCU DMA/interrupts/timers, SMPC
 # (SSHON/SSHOFF/INTBACK), VDP1 command processor & framebuffer, VDP2 CRAM/NBG0/back-screen
 # compositor, and raw binary / IP.BIN / ELF32 loader.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Sega Saturn")
 set(XSPE_MACHINE_MAKER "Sega")
 set(XSPE_MACHINE_KIND home)

@@ -4,7 +4,7 @@
 # and basic-compressed basefile, ordinal imports; encrypted and LZX/delta sections refused by
 # name) + ELF64/flat big-endian PPC64 loader, xboxkrnl.exe / xam.xex ordinal HLE dispatch,
 # and VdSwap display framebuffer scan-out.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Xbox 360")
 set(XSPE_MACHINE_MAKER "Microsoft")
 set(XSPE_MACHINE_KIND home)

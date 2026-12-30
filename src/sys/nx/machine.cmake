@@ -5,7 +5,7 @@
 # macros (src/isa/nvmme, before sm53, which uses it). Horizon's shared
 # area (src/os/horizon: the loader, later the kernel and the services) comes
 # first, XSPE_MACHINE_BASE, with its parameters (src/os/horizon/params.lisp, XSPE_HORIZON_PARAMS).
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo Switch")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)

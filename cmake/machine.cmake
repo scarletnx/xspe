@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Machine and OS-layer discovery (docs/machines.md, src/os/README.md).
+# Machine and OS-layer discovery (docs/systems/machines.md, src/os/README.md).
 #
 # Supports both 1-level machines (src/sys/<board>/machine.cmake) and 2-level
 # family machines (src/sys/<family>/<board>/machine.cmake), plus unique short

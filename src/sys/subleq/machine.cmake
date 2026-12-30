@@ -3,7 +3,7 @@
 # XSPE_SUBLEQ_MODELS runs a program of number files ([SQRUN]'s form), its
 # output the binary's standard output, its input a file. No GPU, no display,
 # no HLE, no recompiler: the interpreter runs it.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "SUBLEQ")
 set(XSPE_MACHINE_KIND program)
 set(XSPE_GUESTS subleq)

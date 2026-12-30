@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # horizonplat.cmake: the emulator binary for the Switch's Horizon, an NRO for the homebrew loader
-# (XSPE_PLATFORM=horizon, XSPE_HOST=a64; docs/nx-host.md), included by cmake/kit.cmake in place of the unix binary.
+# (XSPE_PLATFORM=horizon, XSPE_HOST=a64; docs/guides/nx-host.md), included by cmake/kit.cmake in place of the
+# unix binary.
 # As for the PS3 (cmake/lv2plat.cmake), the build stays the building system's own and only the kit is compiled for the
 # console, with no SDK: clang, ld.lld and llvm-objcopy. The machine is lowered with the horizon resolute
 # (tools/ctil/resolute/horizon), whose SVCs and IPC requests tools/horizon/hzgen.lisp makes from src/os/horizon.

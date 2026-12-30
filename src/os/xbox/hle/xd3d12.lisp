@@ -22,7 +22,7 @@
 ;;;;   GetFrameStatisticsX reads them; AdvanceFrameBoundary counts the frame; SuspendX and ResumeX set the flag.
 ;;;; - D3D12XboxPresentX: the shim's checks (a null plane -1, an unknown device -2, a suspended device -4). A flip is
 ;;;;   counted and its token kept, and it shows the target of the last ClearRenderTargetView through the machine's hook
-;;;;   (src/os/xbox/hle/xd3gfx.lisp, docs/xbox-gfx.md); with no presenter the hook shows nothing.
+;;;;   (src/os/xbox/hle/xd3gfx.lisp, docs/graphics/xbox-gfx.md); with no presenter the hook shows nothing.
 ;;;; - D3D12XboxSetTextureSwizzleMode: the mode 1, 5 or 9 is kept for the process (state-wide, not per resource: the
 ;;;;   resource argument is only checked for null); another mode is -1 and counted.
 ;;;; - The pacing stats get and reset. The counts are the flips and the refused presents; the timing fields (missed and

@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The HLE counts the clears and the flips (src/os/xbox/hle/xd3gfx.lisp); with this host there is no frame to show,
-;;;; so the hooks do nothing. The software host's own path is a later slice (docs/xbox-gfx.md).
+;;;; so the hooks do nothing. The software host's own path is a later slice (docs/graphics/xbox-gfx.md).
 
 (in-package :os.xbox)
 

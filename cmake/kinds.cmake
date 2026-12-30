@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The kinds of machine (docs/machines.md, "The names"): each machine.cmake gives its own XSPE_MACHINE_KIND, and
+# The kinds of machine (docs/systems/machines.md, "The names"): each machine.cmake gives its own XSPE_MACHINE_KIND, and
 # this file gives each kind's group for the front ends (tools/gui: xmb shows each group as a category of its
 # bar). The build does not read it.
 #

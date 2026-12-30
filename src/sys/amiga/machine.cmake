@@ -4,7 +4,7 @@
 # and Slow RAM, OCS custom chips at DFF000h (Agnus Copper & Blitter, Denise 6-bitplane/RGB444
 # scanline renderer, Paula DMACON/INTENA/INTREQ), dual 8520 CIA-A/CIA-B timers, and AmigaDOS
 # Hunk executable / raw binary / Kickstart ROM loader.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Commodore Amiga")
 set(XSPE_MACHINE_MAKER "Commodore")
 set(XSPE_MACHINE_KIND computer)

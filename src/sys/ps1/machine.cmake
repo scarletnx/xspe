@@ -9,7 +9,7 @@
 # its interpreter; every CPU access goes through the PS1's memory map (the
 # mips-bus switch, src/isa/mips/bus.lisp); the presenter (src/present)
 # draws its GPU's primitives and shows its display area (present.lisp).
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PlayStation")
 set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND home)

@@ -83,28 +83,28 @@ flowchart TD
 ### One description, two roles
 
 Every instruction set has one description in `src/isa/<isa>`, written from
-its specification in one vocabulary ([norm.md](norm.md)): what each
+its specification in one vocabulary ([norm.md](../norm.md)): what each
 instruction reads, what it writes, what it raises. Guest and host are
 roles a build gives a description, not kinds of description: the same text
 is decoded and interpreted as a guest, and gives the matcher its tiles,
 the emitter its encodings and the planner its costs as a host
-([design.md](design.md), "Guests, hosts and machines"). The encodings come
+([design.md](../design.md), "Guests, hosts and machines"). The encodings come
 from the specification by a generator where one can be read: the Intel
 SDM's tables for x86-64, binutils' opcode tables, riscv-opcodes, the Sail
 of the Arm architecture ([tools.md](tools.md)).
 
 `src/isa` has 49 instruction sets: CPUs from the PDP-11, the 6502 and the
 680x0 to AArch64 and x86-64, and the GPUs' command sets and shader
-languages, which are instruction sets too ([processors.md](processors.md)).
+languages, which are instruction sets too ([processors.md](../systems/processors.md)).
 
 ### ctil: the description becomes C
 
-ctil ([ctil.md](ctil.md)) is a transpiler in C99 that runs only when xspe
+ctil ([ctil.md](../ctil.md)) is a transpiler in C99 that runs only when xspe
 is built. It runs the Lisp that works at build time (macros, the searches,
 the proofs) and lowers the rest, a static subset with fixed-width
 integers, structs and arrays, to C99. The binary holds no Lisp runtime and
 no dispatch on the machine or the CPU model: every choice a build makes is
-a constant of the generated code ([design.md](design.md), "Zero cost").
+a constant of the generated code ([design.md](../design.md), "Zero cost").
 The lowered description is already an interpreter, and it stays the
 reference a recompiled run is held to.
 
@@ -115,19 +115,19 @@ Nobody writes "this guest instruction becomes these host instructions".
 value it writes as an expression in the core vocabulary, and searches the
 host's instructions, described in the same vocabulary, for the cheapest
 sequence that computes that expression under the build's cost model
-([isel.md](isel.md), [meta.md](meta.md), [cost.md](cost.md)). Each result
+([isel.md](../isel.md), [meta.md](../meta.md), [cost.md](../cost.md)). Each result
 on integers then goes to a SAT solver, which proves it equal to the
 guest's semantics for every input, or refutes it. The methods are known
 ones, each cited where it is used: tiling as in [BURS88], superoptimization
 as in [MASS87] and [BA06], selectors generated from descriptions as in
-[DR10], equality saturation as in [EGG21] ([refs.md](refs.md)).
+[DR10], equality saturation as in [EGG21] ([refs.md](../refs.md)).
 
 What a search cannot reach is a gap to name and fix in a description, not
 a special case to write for one pair or one game.
 
 ### The recompiler
 
-`src/rec` ([rec.md](rec.md)) makes host code from the plans the search
+`src/rec` ([rec.md](../rec.md)) makes host code from the plans the search
 found: blocks of guest code, a map of guest registers onto host registers,
 a code cache, links between blocks. Its core names no instruction set. An
 instruction with no plan calls the interpreter's own code for that
@@ -139,10 +139,10 @@ interpreted one at any point.
 
 A machine (`src/sys/<machine>`) is described the same way: its memory map,
 its devices, its loader and its system software, at one of three levels of
-detail (`hle`, `mle`, `lle`: [design.md](design.md), "HLE, MLE and LLE").
+detail (`hle`, `mle`, `lle`: [design.md](../design.md), "HLE, MLE and LLE").
 What two machines share is written once: a CPU family's description, a
 device in `src/dev`, the thread machinery in `src/core/sched`, the formats in
-`src/lib`. [machines.md](machines.md) lists the 20 machines with code and
+`src/lib`. [machines.md](../systems/machines.md) lists the 20 machines with code and
 the 22 planned.
 
 ### The judge: Amberlith
@@ -152,7 +152,7 @@ A translator that is proved still has to be the machine. Amberlith
 every case works out the answer it expects and writes a report that a
 console and an emulator, or two builds, can be compared by. xspe pins one
 release of it and holds each machine that has a build of it to its report
-([tests.md](tests.md), "Discs: Amberlith"). No game is part of any test.
+([tests.md](../tests.md), "Discs: Amberlith"). No game is part of any test.
 
 ## What it gives today
 
@@ -205,8 +205,8 @@ last column is the interpreter's time divided by the recompiler's.
 | Machine | What ran | Interpreted | Recompiled | Times as fast | Stated in |
 |---|---|---|---|---|---|
 | PS1 | a game from boot, 3000 frames | 222.3 frames a second | 411.4 | 1.85 | pull request #654, `src/sys/ps1/README.md` |
-| N64 | a game's title and demo, 1800 frames | 16.97 frames a second | 36.49 | 2.15 | [rec.md](rec.md), "The VR4300 on x86-64" |
-| N64, the CPU recompiled in both | a game, the RSP interpreted against the RSP recompiled | 71.55 frames a second | 79.07 | 1.11 | [rec.md](rec.md), "The RSP on x86-64" |
+| N64 | a game's title and demo, 1800 frames | 16.97 frames a second | 36.49 | 2.15 | [rec.md](../rec.md), "The VR4300 on x86-64" |
+| N64, the CPU recompiled in both | a game, the RSP interpreted against the RSP recompiled | 71.55 frames a second | 79.07 | 1.11 | [rec.md](../rec.md), "The RSP on x86-64" |
 | GameCube | Amberlith's GameCube build to its end | 86.85 s | 63.50 s | 1.37 | pull request #706 |
 | GBA | Amberlith's GBA build, 1200 frames | 1328 ms | 1307 ms | 1.02 | pull request #655 |
 | GBA | a loop of 30 additions, 1200 frames | 1231 ms | 670 ms | 1.84 | pull request #655 |
@@ -235,7 +235,7 @@ looks right:
 | PS1 | a game from boot, 3000 frames | the 30 frame hashes the same, 780590760 instructions both ways, 93% of the instructions in blocks native | pull request #654 |
 | GBA | Amberlith's GBA build | 75 passed, 0 failed, 8 skipped, the same state hash, frame hashes, instructions and cycles | pull request #655 |
 | GameCube | Amberlith's GameCube build, 400 frames | 126 passed, 2 skipped both ways; the same lines, picture hashes and instruction count | pull request #706 |
-| every pair | random programs, recompiled against interpreted | the same final state: 81 of 81 (VR4300), 128 of 128 (RSP), 25 of 25 (R3000A) | [rec.md](rec.md), pull request #654 |
+| every pair | random programs, recompiled against interpreted | the same final state: 81 of 81 (VR4300), 128 of 128 (RSP), 25 of 25 (R3000A) | [rec.md](../rec.md), pull request #654 |
 
 ## What it does not do yet
 
@@ -245,25 +245,25 @@ looks right:
   #706). That is why Amberlith's GBA build gains 2% and a loop of one
   instruction loses 17%.
 * Stores, the multipliers and the coprocessors of the MIPS CPUs, and the
-  Gekko's floating point, call the interpreter ([rec.md](rec.md)).
+  Gekko's floating point, call the interpreter ([rec.md](../rec.md)).
 * One PowerPC covering's proof ends unknown, and float coverings are
   proved by derivation and checked on samples, not by SAT
-  ([meta.md](meta.md), "Proofs").
+  ([meta.md](../meta.md), "Proofs").
 * The recompiler's CPU hosts are x86-64 and IA-32 (the pair files of
   `src/rec`). The other descriptions can play the host, and no machine's
   recompiler has one yet.
 * 22 of the 42 machines are skeletons: a page and a build that stops and
-  names what is missing ([machines.md](machines.md)).
+  names what is missing ([machines.md](../systems/machines.md)).
 
 ## Where to read next
 
 | To | Read |
 |---|---|
-| build and run a machine | [run.md](run.md) |
-| see the decisions and the layout | [design.md](design.md) |
+| build and run a machine | [run.md](../run.md) |
+| see the decisions and the layout | [design.md](../design.md) |
 | see where xspe is going | [direction.md](direction.md) |
-| add an instruction set | [isa.md](isa.md), [lisp.md](lisp.md), [norm.md](norm.md) |
-| follow the search and the proofs | [meta.md](meta.md), [isel.md](isel.md) |
-| follow the recompiler | [rec.md](rec.md) |
+| add an instruction set | [isa.md](../isa.md), [lisp.md](../lisp.md), [norm.md](../norm.md) |
+| follow the search and the proofs | [meta.md](../meta.md), [isel.md](../isel.md) |
+| follow the recompiler | [rec.md](../rec.md) |
 | know what each tool makes | [tools.md](tools.md) |
-| run the tests | [tests.md](tests.md) |
+| run the tests | [tests.md](../tests.md) |

@@ -15,7 +15,7 @@
 * [For contributors](#for-contributors)
 
 Where xspe is going, as the maintainer set it out. [why.md](why.md) says
-what xspe gives today and [design.md](design.md) the decisions it is built
+what xspe gives today and [design.md](../design.md) the decisions it is built
 on; this page says what the work is for. Each section marks what is in the
 tree and what is direction: an item marked direction is not done.
 
@@ -33,12 +33,12 @@ Each line says what is in the tree today; the rest is direction.
 
 | Resource or behaviour | In the tree | Direction |
 |---|---|---|
-| CPU instruction sets | the generic matcher and search ([isel.md](isel.md), [meta.md](meta.md)); the pairs [rec.md](rec.md) lists | every ISA on every ISA (an A64 guest on x86-64, as the PowerPC is today) |
-| GPU command sets and shaders | the RSX, the GS and others on Vulkan and raw GPU hosts ([gfx.md](gfx.md), [shade.md](shade.md)) | every GPU on every GPU host |
-| Host calls, waits and dispatching | host APIs as command ISAs; the solver orders the calls and chooses for each wait a block, a helper thread, a fiber or interleaved polls ([hostisa.md](hostisa.md)) | the same for every host API |
+| CPU instruction sets | the generic matcher and search ([isel.md](../isel.md), [meta.md](../meta.md)); the pairs [rec.md](../rec.md) lists | every ISA on every ISA (an A64 guest on x86-64, as the PowerPC is today) |
+| GPU command sets and shaders | the RSX, the GS and others on Vulkan and raw GPU hosts ([gfx.md](../gfx.md), [shade.md](../shade.md)) | every GPU on every GPU host |
+| Host calls, waits and dispatching | host APIs as command ISAs; the solver orders the calls and chooses for each wait a block, a helper thread, a fiber or interleaved polls ([hostisa.md](../hostisa.md)) | the same for every host API |
 | Thread models | guest threads on one machinery, `src/core/sched` | the solver chooses the model for each build: native threads, fibers, semi-threads, cooperative scheduling and others |
-| Syscalls and `defhost` | host interfaces declared with `defhost` and implemented by resolutes ([ctil.md](ctil.md)) | a resolute that is mostly host calls becomes a command ISA the solver plans |
-| ABIs, thunks and hooks | ABI-aware argument places for hooks (`hook-layout`, [design.md](design.md), "Hooking is shared"); the solver follows an import thunk's GOT load ([relaxations.md](relaxations.md)) | dethunking and ABI-aware contexts as solver strategies for every pair |
+| Syscalls and `defhost` | host interfaces declared with `defhost` and implemented by resolutes ([ctil.md](../ctil.md)) | a resolute that is mostly host calls becomes a command ISA the solver plans |
+| ABIs, thunks and hooks | ABI-aware argument places for hooks (`hook-layout`, [design.md](../design.md), "Hooking is shared"); the solver follows an import thunk's GOT load ([relaxations.md](../relaxations.md)) | dethunking and ABI-aware contexts as solver strategies for every pair |
 | NPUs, TPUs, DMA engines, crypto engines, DSPs | the TPU v1 described as an ISA (`src/isa/tpu`); the pass planner's open capability tags for these domains (`src/core/passplan.lisp`) | each one a host the solver places work on, when it pays |
 | Fixed-function units as arithmetic units | none | a raw video or texture unit used for arithmetic: a bilinear filter unit computes weighted sums, chosen when the transfer cost is low enough and the solver proves the result and the gain |
 | Batching and SIMD | none in general | the solver splits work into batches and makes it SIMD by itself, with no tiling written into a description. The model case is the PS3's PPU and SPUs: x86-64 vector code on a PS3 almost at native speed. Not done |
@@ -55,7 +55,7 @@ meant. None of them runs today, and the table above says what does.
   PS2, Zeebo -> Atari 7800, PS1 -> Mac Quadra 800. A hand-written
   emulator has shown that last pairing at 30 frames a second with
   UltraHLE-like techniques; xspe gets part of such techniques today
-  through its superoptimisation ([meta.md](meta.md)), not all of them.
+  through its superoptimisation ([meta.md](../meta.md)), not all of them.
 
 ## Contextual semantic optimisations
 
@@ -94,9 +94,9 @@ path by hand.
 * **Glue waste is the solver's to remove.** Copies, conversions and moves
   between two parts are removed by the generic solver, never by a hack for
   one target.
-* **The build never looks at a game** ([meta.md](meta.md), "A general
+* **The build never looks at a game** ([meta.md](../meta.md), "A general
   recompiler"). Rules come from the descriptions alone.
-* **No hardcoded choice** ([design.md](design.md#decisions)). Describe a
+* **No hardcoded choice** ([design.md](../design.md#decisions)). Describe a
   host fact once or measure it at start or in the run so the planners
   choose; only a console fact stays fixed, and a fallback logs its value.
 
@@ -104,27 +104,27 @@ path by hand.
 
 | Layer | In the tree | Direction |
 |---|---|---|
-| Preconfigured machines: the user picks "PS3" and does not wire the PPU, the six SPUs and the RSX by hand | each machine of `src/sys` with its processors, chosen with `XSPE_MACHINE` or in the kit builder ([machines.md](machines.md), `tools/gui`) | every machine preconfigured so |
-| An OS-specific contextual acceleration layer | the shared hooks (`src/core/hook.lisp`, [design.md](design.md), "Hooking is shared") and the HLE areas, such as the PS1 BIOS HLE (`src/os/ps1/bios`) | the solver uses each such layer as context |
-| A known ABI beforehand (commercial games on most consoles share one ABI) | each platform names its ABI for its hooks (`hook-layout`); the platform's rules given to the solver as facts ([relaxations.md](relaxations.md)) | the ABI as context for every strategy, not only for hooks |
+| Preconfigured machines: the user picks "PS3" and does not wire the PPU, the six SPUs and the RSX by hand | each machine of `src/sys` with its processors, chosen with `XSPE_MACHINE` or in the kit builder ([machines.md](../systems/machines.md), `tools/gui`) | every machine preconfigured so |
+| An OS-specific contextual acceleration layer | the shared hooks (`src/core/hook.lisp`, [design.md](../design.md), "Hooking is shared") and the HLE areas, such as the PS1 BIOS HLE (`src/os/ps1/bios`) | the solver uses each such layer as context |
+| A known ABI beforehand (commercial games on most consoles share one ABI) | each platform names its ABI for its hooks (`hook-layout`); the platform's rules given to the solver as facts ([relaxations.md](../relaxations.md)) | the ABI as context for every strategy, not only for hooks |
 
 ## Accuracy: hle, mle and lle
 
 Accuracy is a choice of the build: `hle`, `mle` or `lle` (`XSPE_MODE`;
-[design.md](design.md), "HLE, MLE and LLE", gives what each one is for).
+[design.md](../design.md), "HLE, MLE and LLE", gives what each one is for).
 In the tree: the three modes as build switches, and a friendly accuracy
 selector (**Fast (HLE)**, **Balanced (MLE)**, **Accurate (LLE)**) in the
 kit builder (`tools/gui`) that reads each machine's supported modes from
 its `machine.cmake` and maps them to `XSPE_MODE` and its relaxations
-([relaxations.md](relaxations.md)).
+([relaxations.md](../relaxations.md)).
 
 ## Costs paid at build time
 
 Each cost that can move to build time moves there: the search, the proofs,
 the tables, the cost models and the facts of the building system
-([meta.md](meta.md), "Build time pays, run time does not"). The run time
+([meta.md](../meta.md), "Build time pays, run time does not"). The run time
 only matches what the build proved. This is in the tree for the pairs that
-[rec.md](rec.md) lists, and it is the rule for every new strategy.
+[rec.md](../rec.md) lists, and it is the rule for every new strategy.
 
 ## Searches that resume
 
@@ -132,7 +132,7 @@ Direction. As the solver takes on more, ctil's solve times grow from
 minutes to hours, and for heavy systems perhaps days. A search therefore
 must be restartable: a user runs it at an effort they choose, keeps the
 result, and later resumes it to find more gains (each one smaller than the
-last). The rule cache ([meta.md](meta.md), "Rule cache"), keyed by the
+last). The rule cache ([meta.md](../meta.md), "Rule cache"), keyed by the
 inputs of a rule set, is the start of this; a search that resumes from
 its own state at a higher effort is not done.
 

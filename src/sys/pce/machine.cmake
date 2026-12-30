@@ -4,7 +4,7 @@
 # Work RAM, 8 KiB Backup RAM, HuC6270 VDC (64 KiB VRAM, 8x8 4bpp BG tiles, 64 sprites, VRAM/SATB
 # DMA, RCR & VBlank IRQs), HuC6260 VCE (512x9-bit GRB333 palette), HuC6280 Timer/PSG/IRQ/Joypad
 # hardware page, and .pce HuCard loader.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PC Engine / TurboGrafx-16")
 set(XSPE_MACHINE_MAKER "NEC")
 set(XSPE_MACHINE_KIND home)

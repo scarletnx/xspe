@@ -10,7 +10,7 @@
 # memory map with a physical address (the mips-bus switch,
 # src/isa/mips/bus.lisp); the presenter (src/present) shows the VI's
 # picture (present.lisp, show.lisp).
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo 64")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)

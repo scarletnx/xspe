@@ -5,7 +5,7 @@
 # byte offset) MMU with ring brackets and 4 KiB page tables, console/maintenance
 # channel MMIO (segment 15) and monitor syscall interface, and hex image loader.
 # No GPU, no display: runs in the interpreter; lle is the only mode.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "CDC Cyber 180")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)

@@ -2,7 +2,7 @@
 # N-Gage (src/sys/ngage/README.md): ARM920T / ARMv4T at 104 MHz (src/isa/a32, model arm7tdmi with
 # XSPE_A32_BUS), 16 MiB SDRAM, 176x208 LCD framebuffer (RGB444/RGB565/XRGB8888), keypad & audio
 # MMIO, Symbian OS 6.1 (EKA1) executive SWI HLE, and Symbian E32 / ARM ELF32 / raw binary loader.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nokia N-Gage")
 set(XSPE_MACHINE_MAKER "Nokia")
 set(XSPE_MACHINE_KIND handheld)

@@ -67,7 +67,7 @@ endif()
 # The horizon resolute (XSPE_PLATFORM=horizon, tools/ctil/resolute/horizon): a program of its own with a test's main
 # in place of a kit's machine (hzhost/fstest.c), built as cmake/horizonplat.cmake builds a kit, with the SVCs and
 # requests that tools/horizon/hzgen.lisp makes. The NRO is built with Clang, ld.lld and llvm-objcopy only: a build with
-# GNU cc registers neither this test nor those of a Switch kit that runs the NRO (docs/nx-host.md, "Tests").
+# GNU cc registers neither this test nor those of a Switch kit that runs the NRO (docs/guides/nx-host.md, "Tests").
 # (-DRUN_CACHE=OFF: ctil only writes hzsys.h, a second's work, as in a kit's build)
 find_program(XSPE_LLVM_OBJCOPY_T NAMES llvm-objcopy llvm-objcopy-23)
 find_program(XSPE_LLVM_OBJDUMP_T NAMES llvm-objdump llvm-objdump-23)

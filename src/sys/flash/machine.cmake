@@ -2,7 +2,7 @@
 # Flash Player (src/sys/flash/README.md): supports both AVM1 (SWF 3..8+)
 # and AVM2 (ABC v46.16, SWF 9+). Headless script VM; no vector GPU/display
 # list yet.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Adobe Flash Player")
 set(XSPE_MACHINE_MAKER "Adobe")
 set(XSPE_MACHINE_KIND program)

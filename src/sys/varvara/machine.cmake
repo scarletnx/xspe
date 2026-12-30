@@ -4,7 +4,7 @@
 # and its vectors run: the reset vector, then the console's, the screen's 60 times a second,
 # the controller's and the mouse's. The machine has no firmware: the ROM is the program, so
 # lle is the one mode. The interpreter runs Uxn (no recompiler).
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Varvara")
 set(XSPE_MACHINE_MAKER "Hundred Rabbits")
 set(XSPE_MACHINE_KIND computer)

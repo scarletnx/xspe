@@ -4,7 +4,7 @@
 # Boot ROM ($E00000-$E1FFFF), Tom ($F00000: MEMCON1/2, VMODE, BG, BORD1/2, VI/VC, INT1/2,
 # PIT0/1, OLP Object Processor RGB16/CRY16 320x240, Blitter, GPU SRAM/refusal), Jerry
 # ($F10000: JPIT1/2, J_INT, JOYSTICK/JOYBUTS, DSP SRAM/refusal), and Cartridge/ABS/binary loader.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Atari Jaguar")
 set(XSPE_MACHINE_MAKER "Atari")
 set(XSPE_MACHINE_KIND home)

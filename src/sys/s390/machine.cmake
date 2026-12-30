@@ -6,7 +6,7 @@
 # (src/dev/net/c3705), configured from a Hercules configuration file.
 # It boots MVS 3.8j (TK4-). The machine has no firmware: the IPL is the operator's, and lle is
 # its only mode. The CPU runs in its interpreter.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "IBM System/370")
 set(XSPE_MACHINE_MAKER "IBM")
 set(XSPE_MACHINE_KIND computer)

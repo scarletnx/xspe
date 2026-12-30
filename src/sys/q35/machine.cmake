@@ -4,7 +4,7 @@
 # IA-32's (src/isa/x86/ia32), its 64-bit mode x86-64's (src/isa/x86), on one system level
 # (src/isa/x86/ia32: sys.lisp, paging.lisp, long.lisp: real-address, protected and IA-32e mode, paging,
 # interrupts); interpreted.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PC (Q35)")
 set(XSPE_MACHINE_KIND computer)
 set(XSPE_GUESTS x86 vga)

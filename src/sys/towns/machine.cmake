@@ -2,7 +2,7 @@
 # FM Towns Marty (README.md): IA-32 CPU (src/isa/x86/ia32 with XSPE_I386_BUS and XSPE_I386_SYSTEM),
 # 4 MiB main RAM, 512 KiB two-layer VRAM, 128 KiB sprite RAM, CRTC/palette/joypad/timer/PIC/audio I/O,
 # and Towns OS / Phar Lap INT 21h + TBIOS INT 90h HLE over real x86 IDT trap gates.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "FM Towns Marty")
 set(XSPE_MACHINE_MAKER "Fujitsu")
 set(XSPE_MACHINE_KIND home)

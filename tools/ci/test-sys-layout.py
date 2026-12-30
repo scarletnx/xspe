@@ -397,8 +397,9 @@ def test_check_docs_2level(bad):
         'src/os/horizon/README.md': '# Horizon\n',
         'tools/ctil/resolute/unix/unix.c': '/* none */\n',
         'docs/run.md': run_doc,
-        'docs/tools.md': '# Tools\n\n| Tool | What it does |\n|---|---|\n| `tools/ctil` | transpiler |\n',
-        'README.md': '# x\n\n[run](docs/run.md) [tools](docs/tools.md)\n',
+        'docs/project/tools.md': '# Tools\n\n| Tool | What it does |\n|---|---|\n| `tools/ctil` | transpiler |\n',
+        'docs/README.md': '# Docs\n\n[run](run.md) [tools](project/tools.md)\n',
+        'README.md': '# x\n\n[docs](docs/README.md)\n',
     }
 
     def run_docs(root, *extra):

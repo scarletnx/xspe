@@ -3,7 +3,7 @@
 # binary module, a WASI command, on the ISA's executor (src/isa/wasm) through
 # the store of instances (link.lisp, run.lisp), its WASI preview 1 imports
 # answered by the host (wasi.lisp). No GPU, no display, no recompiler.
-# the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
+# the machine's short name, its maker and its kind, for the front ends (docs/systems/machines.md, "The names")
 set(XSPE_MACHINE_NAME "WebAssembly")
 set(XSPE_MACHINE_KIND program)
 set(XSPE_GUESTS wasm)

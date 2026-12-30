@@ -17,7 +17,7 @@
 A build with `-DXSPE_PLATFORM=horizon` makes a kit that runs on the Switch's Horizon as homebrew: `<kit>.nro`. The
 build uses clang, `ld.lld` and `llvm-objcopy` only. It needs no SDK.
 
-Nothing here ran on a console. The tests run the NRO in a PC kit of the `nx` machine ([tests.md](tests.md)).
+Nothing here ran on a console. The tests run the NRO in a PC kit of the `nx` machine ([tests.md](../tests.md)).
 
 ## Build
 
@@ -70,7 +70,7 @@ The loader must say that the program may call these (the config's hint of SVCs).
 program alone, for the loader's heap is still lent. Horizon gives no auxiliary vector, so the host's crypto
 instructions are not used.
 
-The `nx` kit maps the two views as the same pages (the `codemem-alias` switch, [design.md](design.md)), though its
+The `nx` kit maps the two views as the same pages (the `codemem-alias` switch, [design.md](../design.md)), though its
 recompiler does not hear of code changed in place yet (#4571). Without `codemem-alias`, a view is a copy and this
 kit's code would not run there.
 

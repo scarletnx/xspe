@@ -14,7 +14,7 @@ template [`sample`](sample/README.md)) kept separate from physical hardware boar
   backend.
 - **`src/sys/<board>/` and `src/sys/<family>/<board>/`** model physical hardware boards and SoCs (CPUs, buses, MMIO,
   timers, display scan-out, and board wiring), composing declaratively with any OS layer in `src/os/<os>/`
-  ([docs/machines.md](../../docs/machines.md#directory-layout-and-os-layers)).
+  ([docs/systems/machines.md](../../docs/systems/machines.md#directory-layout-and-os-layers)).
 
 ## Layout and contract
 
@@ -22,7 +22,7 @@ template [`sample`](sample/README.md)) kept separate from physical hardware boar
 answers it and for a kit that makes it; `define-svc-table` gives each system a table of its own.
 
 A kit that runs on a system takes its calls from the same declarations: `tools/horizon/hzgen.lisp` writes C from
-`horizon/`'s SVCs, IPC commands, wire fields and constants ([docs/nx-host.md](../../docs/nx-host.md)). Its trap
+`horizon/`'s SVCs, IPC commands, wire fields and constants ([docs/guides/nx-host.md](../../docs/guides/nx-host.md)). Its trap
 functions (`tools/ostrap/trapc.lisp`) name no system.
 
 Each OS layer lives in a single folder `src/os/<os>/` and follows these rules (checked by

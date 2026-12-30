@@ -995,7 +995,7 @@ selects its backend for the whole run, and a run's second line says it:
 | `host` | the host's network, to each address |
 
 `lan` and `host` need a build with the host's network: `-DXSPE_NET_HOST` names its back end, one a build
-(docs/vnet.md, "Back ends"). `auto` (the default everywhere) takes the platform's best that builds: on native
+(docs/systems/vnet.md, "Back ends"). `auto` (the default everywhere) takes the platform's best that builds: on native
 Linux `io_uring_raw` (when the kernel and headers allow it), then `sockets`; on non-native/CI
 Linux and other unix systems `sockets`; on Windows `wsapoll`; on MS-DOS, Android and i386 `none`. A build without it refuses `lan` and
 `host`, and says why. With no `--net`, no host socket opens, and the run calls no host network
@@ -1433,7 +1433,7 @@ dos resolute does not read FILE.
 This document has what every machine's binary shares. What is a machine's
 own is in the machine's page, `src/sys/<machine>/README.md`, under "The
 command line": its modes, its own options with their defaults, and its own
-settings. docs/machines.md lists the machines. No list of machines is kept
+settings. docs/systems/machines.md lists the machines. No list of machines is kept
 here: a new machine brings its page, and the check ("Keeping this document
 current") finds the machine by its `src/sys/<machine>/main.lisp` and holds
 the page to it from that commit on.
@@ -2262,9 +2262,9 @@ its page:
 * the words of a run's first line are the ones this document uses;
 * an option named in this document, in README.md, in docs/tests.md or in a
   machine's README is one a machine declares;
-* links resolve, and a long document of docs/ has its `## Index`
-  (`tools/ci/check-docs.py --index` writes it);
-* each folder of `tools/` has its row in [tools.md](tools.md).
+* links resolve, docs/README.md links every document of docs/, and a long
+  document there has its `## Index` (`tools/ci/check-docs.py --index` writes it);
+* each folder of `tools/` has its row in [tools.md](project/tools.md).
 
 The test `kit_help_docs` runs the build's own binary: each option and
 setting its `--help` lists has its row here or in its machine's page. The

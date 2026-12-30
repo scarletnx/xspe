@@ -412,7 +412,7 @@ they belong to.
   strict double multiply and divide on the x87 scale an operand by 2^-15360
   and the result by 2^+15360 (`_fpu_subnormal_bias1`, `_fpu_subnormal_bias2`),
   so that a subnormal result is rounded once. The evidence for the x87
-  sequences of an IEEE double product and quotient (docs/handoffs/i386.md).
+  sequences of an IEEE double product and quotient.
 - **[FIGUEROA95]** S. A. Figueroa. "When is double rounding innocuous?",
   *ACM SIGNUM Newsletter* 30(3), 1995, doi:10.1145/221332.221334: a single's
   + - * / and square root computed at 53 bits and rounded again to 24 give
@@ -2385,7 +2385,7 @@ they belong to.
   ("Measurements"), `docs/dev/gpu-draw-path.md` ("The problem", "Tried and
   dropped") and `docs/dev/draw-templates.md` ("The problem", the runs of the
   continuation draws, "Tried and dropped"), read 2026-12-23: the counts, the
-  times and the dropped tries of docs/draw-facts.md, said again in our words.
+  times and the dropped tries of docs/graphics/draw-facts.md, said again in our words.
   Its commits named there are in the same repository.
 - **[SCARLETNX-ANDROID]** ScarletNX, https://github.com/scarletnx/ScarletNX, commit
   `0f247545850ba123ba0e30045d08fa2c74bbc99e` (2026-12-14), GPL-3.0-or-later:
@@ -2656,7 +2656,7 @@ they belong to.
   a Switch 2-only command (`:layout` names the dump; `:note` gives where the
   two firmwares differ). Not tracked either.
 - **[SWITCHBREW]** Switchbrew, https://switchbrew.org/wiki. For the Switch as
-  a host (docs/nx-host.md, tools/ctil/resolute/horizon), read 2026-12-24:
+  a host (docs/guides/nx-host.md, tools/ctil/resolute/horizon), read 2026-12-24:
   "Homebrew ABI" (the entry registers, the config's keys, the mandatory flag
   and its result, ProcessHandle as key 10), "SVC" (SetHeapSize's 2 MiB units,
   what SetProcessMemoryPermission refuses), "Thread Local Storage" and libnx's

@@ -3,7 +3,7 @@
 
 `src/sys/android/` groups Android target boards across architectures and form factors under the
 2-level `src/sys/<family>/<board>/` layout
-([docs/machines.md](../../../docs/machines.md#directory-layout-and-os-layers)). All Android boards
+([docs/systems/machines.md](../../../docs/systems/machines.md#directory-layout-and-os-layers)). All Android boards
 compose declaratively with the ISA-parametric OS/HLE layer in
 [src/os/android](../../os/android/README.md) (`set(XSPE_MACHINE_OS android)`).
 

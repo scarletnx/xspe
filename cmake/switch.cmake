@@ -302,9 +302,9 @@ elseif(XSPE_PLATFORM STREQUAL "horizon")
     endif()
     if(NOT XSPE_GPU STREQUAL "sw")
         message(FATAL_ERROR "XSPE_PLATFORM=horizon needs XSPE_GPU=sw, not ${XSPE_GPU}: the Maxwell is no GPU host "
-            "yet (docs/nx-host.md)")
+            "yet (docs/guides/nx-host.md)")
     endif()
-    # host threads are asked for (-DXSPE_THREADS_HOST=ON): one of them runs recompiled code (docs/nx-host.md)
+    # host threads are asked for (-DXSPE_THREADS_HOST=ON): one of them runs recompiled code (docs/guides/nx-host.md)
     if(NOT DEFINED CACHE{XSPE_THREADS_HOST} OR NOT "$CACHE{XSPE_THREADS_HOST}")
         set(XSPE_THREADS_HOST OFF)
     endif()
@@ -431,7 +431,7 @@ function(xspe_host_option var default doc)
     endforeach()
     set(${var}_NAMES ${names} PARENT_SCOPE)
 endfunction()
-# The network host (docs/run.md, "Network"; docs/vnet.md): the back end under the network state's host sockets
+# The network host (docs/run.md, "Network"; docs/systems/vnet.md): the back end under the network state's host sockets
 # (src/lib/nethost.lisp), for --net lan and host, one a build. none: no host network (a run has loop and off alone).
 # sockets: the console's sockets as host BSD sockets, non-blocking, polled by poll(2) on the machine's tick
 # (tools/ctil/resolute/unix/net.c). wsapoll: the same on Winsock, WSAPoll (win32/net.c). The others are declared rows,
@@ -531,10 +531,10 @@ elseif(CMAKE_C_COMPILER_LOADED)
         set(xspe_have_uring_hdr OFF)
     endif()
 endif()
-# declared, not written yet (docs/vnet.md, "Steps")
+# declared, not written yet (docs/systems/vnet.md, "Steps")
 foreach(h raw iocp rio)
     set(XSPE_HOST_AVAIL_XSPE_NET_HOST_${h} OFF)
-    set(XSPE_HOST_WHY_XSPE_NET_HOST_${h} "its back end, which is declared and not written yet (docs/vnet.md, \"Steps\")")
+    set(XSPE_HOST_WHY_XSPE_NET_HOST_${h} "its back end, which is declared and not written yet (docs/systems/vnet.md, \"Steps\")")
 endforeach()
 # io_uring is Linux's alone: on another system it is not available, and no test of it is built
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
