@@ -2417,6 +2417,11 @@
     (declare (ignore kind))
     (cond ((eq op :bitcast) 0) ((and (consp op) (eq (car op) :soft)) 80) (t 1)))
 
+  (defun grv-u16-float-tile ()
+    "Every u16 converts exactly to zero or a normal f32, independent of NaN and denormal modes."
+    '(:op "u2f" :rkind :f32 :params (a) :okinds (:u32) :lanes 1 :u16-input t
+      :body (int-to-f :f32 :rne a)))
+
   (defun grv-gpu-i2f-alternatives (expr kind)
     "Widen sub-32-bit signed integers in int-to-f to 32-bit sext so i2f/i2d match."
     (declare (ignore kind))
@@ -2673,7 +2678,7 @@
                 define-grv-tables grvxl-window-load64 grvxl-window-store64 *grvxl-atomic-mem* grvxl-window-atomic64 grvxl-lds-atomic grvxl-atomic
                 grvxl-corner-coord grvxl-in-i32-p grvxl-out-slot-klim grvxl-out-default-imm grvxl-init-out-defaults
                 grvxl-tex-invalid-p grvxl-array-at-cbank
-                grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
+                grv-daz-flushed-p grv-gpu-cost grv-u16-float-tile grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
                 grv-gpu-float-kind-sig grvxl-denorm-flush-p grvxl-exact-hosts grv-gpu-soft-tiles grvxl-call-form grvxl-needs-swflush-p grvxl-host-specs
                 grvxl-modes grvxl-array-banks grvxl-array-cost
                 grvxl-float-op-p grvxl-f32-exact-op-p grvxl-combine-for

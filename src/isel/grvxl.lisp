@@ -202,7 +202,8 @@
     (let ((base (gpu-scalar-bind-target tile p k target)))
       (when (eq base :reject) (return-from grv-gpu-bind-target :reject))
       (let ((op (getf tile :op)))
-        (cond ((and (member p (getf tile :daz-inputs)) (not (grv-daz-flushed-p base)))
+        (cond ((and (getf tile :u16-input) (> (or (uwidth base) 32) 16)) :reject)
+              ((and (member p (getf tile :daz-inputs)) (not (grv-daz-flushed-p base)))
                :reject)
               ((or (equal op "trunc64") (equal op "hi64"))
                (if (or (mentions-p base '(:f64))
@@ -351,8 +352,7 @@
     :memory (:order :le :read le-mem :write le-store :address-width 32))
 
   (defun grv-gpu-spv-tiles ()
-    "Integer + 32/64-bit window + texture tiles (no float tiles): fallback host when float modes are unavailable."
-    (append (grv-gpu-mem64-tiles) (grv-gpu-tex-tiles)))
+    (cons (grv-u16-float-tile) (append (grv-gpu-mem64-tiles) (grv-gpu-tex-tiles))))
 
   (define-isel-host :grv-gpu-spv
     :tiles grv-gpu-spv-tiles :leaf-p grv-gpu-leaf-p :cost grv-gpu-cost
