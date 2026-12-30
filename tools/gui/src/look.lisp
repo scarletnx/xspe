@@ -307,7 +307,7 @@
          (step (+ *grid-tile* *grid-gap*))
          (dx (- ix *grid-x*)) (dy (- iy *grid-y*)))
     (declare (type s32 ix iy step dx dy))
-    (when (or (< dx 0) (< dy 0)) (return-from grid-tile-at -1))
+    (when (or (<= step 0) (< dx 0) (< dy 0)) (return-from grid-tile-at -1))
     (let ((col (floor dx step)) (row (floor dy step))
           (cx (mod dx step)) (cy (mod dy step)))
       (declare (type s32 col row cx cy))

@@ -61,6 +61,7 @@
 #include <sys/cpuset.h>
 #endif
 #if defined(__APPLE__)
+#include <dlfcn.h>
 #include <libkern/OSCacheControl.h>
 #include <mach-o/dyld.h>
 #include <pthread/qos.h>
@@ -3286,35 +3287,40 @@ static void ui_scan_ini(const char *path, uint32_t *flags, uint32_t *scale)
 	if (!f)
 		return;
 	while (fgets(line, sizeof line, f)) {
-		char *eq = strchr(line, '=');
-		char *val;
+		char *p = line;
+		char *eq, *val;
+		while (*p == ' ' || *p == '\t')
+			p++;
+		if (*p == '#' || *p == ';' || *p == '[' || *p == '\0' || *p == '\n' || *p == '\r')
+			continue;
+		eq = strchr(p, '=');
 		if (!eq)
 			continue;
 		*eq = 0;
 		val = eq + 1;
 		while (*val == ' ' || *val == '\t')
 			val++;
-		if (ui_ci_contains(line, "gtk-application-prefer-dark-theme")) {
+		if (ui_ci_contains(p, "gtk-application-prefer-dark-theme")) {
 			if (val[0] == '1' || ui_ci_contains(val, "true"))
 				*flags |= 1u;
-		} else if (ui_ci_contains(line, "gtk-theme-name") || ui_ci_contains(line, "colorscheme")) {
+		} else if (ui_ci_contains(p, "gtk-theme-name") || ui_ci_contains(p, "colorscheme")) {
 			if (ui_ci_contains(val, "highcontrast") || ui_ci_contains(val, "high-contrast"))
 				*flags |= 2u;
 			if (ui_ci_contains(val, "dark"))
 				*flags |= 1u;
-		} else if (ui_ci_contains(line, "gtk-enable-animations")) {
+		} else if (ui_ci_contains(p, "gtk-enable-animations")) {
 			if (val[0] == '0' || ui_ci_contains(val, "false"))
 				*flags |= 4u;
-		} else if (ui_ci_contains(line, "animationdurationfactor")) {
+		} else if (ui_ci_contains(p, "animationdurationfactor")) {
 			if (val[0] == '0' && (val[1] == '\0' || val[1] == '\n' || val[1] == '\r' ||
 			                      (val[1] == '.' && val[2] == '0')))
 				*flags |= 4u;
-		} else if (ui_ci_contains(line, "gtk-xft-dpi")) {
-			long dpi = strtol(val, NULL, 10);
+		} else if (ui_ci_contains(p, "gtk-xft-dpi")) {
+			int64_t dpi = (int64_t)strtoll(val, NULL, 10);
 			if (dpi > 98304) {
-				uint32_t pct = (uint32_t)((dpi * 100L) / 98304L);
-				if (pct > 200u) pct = 200u;
-				if (pct > *scale) *scale = pct;
+				uint64_t pct = ((uint64_t)dpi * 100ULL) / 98304ULL;
+				if (pct > 200ULL) pct = 200ULL;
+				if ((uint32_t)pct > *scale) *scale = (uint32_t)pct;
 			}
 		}
 	}
@@ -3322,32 +3328,62 @@ static void ui_scan_ini(const char *path, uint32_t *flags, uint32_t *scale)
 }
 #endif
 
+#if defined(__ANDROID__)
+static uint32_t unix_ui_prefs_val = 0u;
+void ctil_unix_set_ui_prefs(uint32_t v)
+{
+	__atomic_store_n(&unix_ui_prefs_val, v, __ATOMIC_RELEASE);
+}
+#endif
+
 uint32_t CTIL_N(host_ui_prefs)(void)
 {
 #if defined(__ANDROID__)
-	return atomic_load_explicit(&ctil_android_app.ui_prefs, memory_order_acquire);
+	return __atomic_load_n(&unix_ui_prefs_val, __ATOMIC_ACQUIRE);
 #elif defined(__APPLE__)
 	/* macOS / iOS: query CFPreferences dynamically so CLI targets need no CoreFoundation link flag. */
 	uint32_t flags = 0u;
 	void *cf = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY);
 	if (cf) {
+		typedef unsigned long cf_tid_t;
 		typedef const void *(*cf_str_fn)(const void *, const char *, uint32_t);
 		typedef const void *(*cf_pref_fn)(const void *, const void *);
+		typedef cf_tid_t (*cf_get_tid_fn)(const void *);
+		typedef cf_tid_t (*cf_type_id_fn)(void);
 		typedef uint8_t (*cf_bool_fn)(const void *);
+		typedef uint8_t (*cf_num_fn)(const void *, long, void *);
 		typedef uint8_t (*cf_cstr_fn)(const void *, char *, long, uint32_t);
 		typedef void (*cf_rel_fn)(const void *);
-		cf_str_fn mkstr = (cf_str_fn)dlsym(cf, "CFStringCreateWithCString");
-		cf_pref_fn getpref = (cf_pref_fn)dlsym(cf, "CFPreferencesCopyAppValue");
-		cf_bool_fn getbool = (cf_bool_fn)dlsym(cf, "CFBooleanGetValue");
-		cf_cstr_fn getcstr = (cf_cstr_fn)dlsym(cf, "CFStringGetCString");
-		cf_rel_fn rel = (cf_rel_fn)dlsym(cf, "CFRelease");
+		cf_str_fn mkstr = NULL;
+		cf_pref_fn getpref = NULL;
+		cf_get_tid_fn get_tid = NULL;
+		cf_type_id_fn str_tid = NULL, bool_tid = NULL, num_tid = NULL;
+		cf_bool_fn getbool = NULL;
+		cf_num_fn getnum = NULL;
+		cf_cstr_fn getcstr = NULL;
+		cf_rel_fn rel = NULL;
 		const void **any_app = (const void **)dlsym(cf, "kCFPreferencesAnyApplication");
-		if (mkstr && getpref && getbool && getcstr && rel && any_app) {
+#define CF_LOAD(dst, sym) do { void *_s = dlsym(cf, sym); memcpy(&(dst), &_s, sizeof (dst)); } while (0)
+		CF_LOAD(mkstr, "CFStringCreateWithCString");
+		CF_LOAD(getpref, "CFPreferencesCopyAppValue");
+		CF_LOAD(get_tid, "CFGetTypeID");
+		CF_LOAD(str_tid, "CFStringGetTypeID");
+		CF_LOAD(bool_tid, "CFBooleanGetTypeID");
+		CF_LOAD(num_tid, "CFNumberGetTypeID");
+		CF_LOAD(getbool, "CFBooleanGetValue");
+		CF_LOAD(getnum, "CFNumberGetValue");
+		CF_LOAD(getcstr, "CFStringGetCString");
+		CF_LOAD(rel, "CFRelease");
+#undef CF_LOAD
+		if (mkstr && getpref && get_tid && str_tid && bool_tid && num_tid &&
+		    getbool && getnum && getcstr && rel && any_app) {
+			cf_tid_t tid_str = str_tid(), tid_bool = bool_tid(), tid_num = num_tid();
 			const void *k_style = mkstr(NULL, "AppleInterfaceStyle", 0x08000100u);
 			const void *v_style = k_style ? getpref(k_style, *any_app) : NULL;
 			if (v_style) {
 				char buf[32] = {0};
-				if (getcstr(v_style, buf, (long)sizeof buf, 0x08000100u) && strcmp(buf, "Dark") == 0)
+				if (get_tid(v_style) == tid_str &&
+				    getcstr(v_style, buf, (long)sizeof buf, 0x08000100u) && strcmp(buf, "Dark") == 0)
 					flags |= 1u;
 				rel(v_style);
 			}
@@ -3357,11 +3393,23 @@ uint32_t CTIL_N(host_ui_prefs)(void)
 			const void *k_rm = mkstr(NULL, "reduceMotion", 0x08000100u);
 			if (dom && k_hc) {
 				const void *v = getpref(k_hc, dom);
-				if (v) { if (getbool(v)) flags |= 2u; rel(v); }
+				if (v) {
+					cf_tid_t vt = get_tid(v);
+					int nv = 0;
+					if ((vt == tid_bool && getbool(v)) || (vt == tid_num && getnum(v, 9L, &nv) && nv != 0))
+						flags |= 2u;
+					rel(v);
+				}
 			}
 			if (dom && k_rm) {
 				const void *v = getpref(k_rm, dom);
-				if (v) { if (getbool(v)) flags |= 4u; rel(v); }
+				if (v) {
+					cf_tid_t vt = get_tid(v);
+					int nv = 0;
+					if ((vt == tid_bool && getbool(v)) || (vt == tid_num && getnum(v, 9L, &nv) && nv != 0))
+						flags |= 4u;
+					rel(v);
+				}
 			}
 			if (k_rm) rel(k_rm);
 			if (k_hc) rel(k_hc);
@@ -3374,20 +3422,21 @@ uint32_t CTIL_N(host_ui_prefs)(void)
 	const char *home = getenv("HOME"), *xdg = getenv("XDG_CONFIG_HOME");
 	char path[4096];
 	uint32_t flags = 0u, scale = 0u;
+	int n;
 	if (xdg && xdg[0]) {
-		if (snprintf(path, sizeof path, "%s/gtk-4.0/settings.ini", xdg) < (int)sizeof path)
-			ui_scan_ini(path, &flags, &scale);
-		if (snprintf(path, sizeof path, "%s/gtk-3.0/settings.ini", xdg) < (int)sizeof path)
-			ui_scan_ini(path, &flags, &scale);
-		if (snprintf(path, sizeof path, "%s/kdeglobals", xdg) < (int)sizeof path)
-			ui_scan_ini(path, &flags, &scale);
+		n = snprintf(path, sizeof path, "%s/gtk-4.0/settings.ini", xdg);
+		if (n > 0 && n < (int)sizeof path) ui_scan_ini(path, &flags, &scale);
+		n = snprintf(path, sizeof path, "%s/gtk-3.0/settings.ini", xdg);
+		if (n > 0 && n < (int)sizeof path) ui_scan_ini(path, &flags, &scale);
+		n = snprintf(path, sizeof path, "%s/kdeglobals", xdg);
+		if (n > 0 && n < (int)sizeof path) ui_scan_ini(path, &flags, &scale);
 	} else if (home && home[0]) {
-		if (snprintf(path, sizeof path, "%s/.config/gtk-4.0/settings.ini", home) < (int)sizeof path)
-			ui_scan_ini(path, &flags, &scale);
-		if (snprintf(path, sizeof path, "%s/.config/gtk-3.0/settings.ini", home) < (int)sizeof path)
-			ui_scan_ini(path, &flags, &scale);
-		if (snprintf(path, sizeof path, "%s/.config/kdeglobals", home) < (int)sizeof path)
-			ui_scan_ini(path, &flags, &scale);
+		n = snprintf(path, sizeof path, "%s/.config/gtk-4.0/settings.ini", home);
+		if (n > 0 && n < (int)sizeof path) ui_scan_ini(path, &flags, &scale);
+		n = snprintf(path, sizeof path, "%s/.config/gtk-3.0/settings.ini", home);
+		if (n > 0 && n < (int)sizeof path) ui_scan_ini(path, &flags, &scale);
+		n = snprintf(path, sizeof path, "%s/.config/kdeglobals", home);
+		if (n > 0 && n < (int)sizeof path) ui_scan_ini(path, &flags, &scale);
 	}
 	return flags | ((scale & 0xFFu) << 8);
 #endif
