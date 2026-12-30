@@ -321,7 +321,7 @@
 
   (defun mips-auto-native-variants (row)
     "ROW's (MIPS-AUTO-ROWS) variants whose writes a native emitter commits, a GPR's word, a state slot's
-     (REC-STATE-OFF) and the trap conditions (:trap), and whose plans read the block's state; nil when one
+     (REC-STATE-OFF), a declared call and the trap conditions (:trap), and whose plans read the block's state; nil when one
      of its variants writes anything else (a store, a branch's goal: the block's glue)"
     (let ((ok (lambda (v)
                 (every (lambda (w)
@@ -330,8 +330,10 @@
                                 ;; a register of a file of the state, or of a :join view (gprq: GEN-JOIN)
                                 (:rf (mips-plan-leaves-ok-p (list :leaf (car w))))
                                 (:slot (and (not (mips-plan-place (second (car w)))) (mips-slot-known-p (second (car w)))))
+                                ;; a call the semantics declares (DEFCALL), and its arguments (GEN-VARIANT)
+                                ((:call :call-arg) t)
                                 (t nil))
-                              (mips-plan-leaves-ok-p (cdr w))))
+                              (or (eq (caar w) :call) (mips-plan-leaves-ok-p (cdr w)))))
                        (third v)))))
       (and (every ok (cdr row)) (cdr row))))
 

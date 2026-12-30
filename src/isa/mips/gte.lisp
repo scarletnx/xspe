@@ -56,8 +56,8 @@
 ;;;; against (tests/isa/mips/gtediff.c: xps1emu's gte.c, derived from psxe).
 ;;;;
 ;;;; Every step of a command is a DEFSEMANTICS body (docs/isa.md), so that symexec and isel read the commands
-;;;; as they read the other instructions. The pair search refuses the 22 commands for now (their bodies are
-;;;; larger than its bound, or no covering is found): a recompiler calls the interpreter's step for them.
+;;;; as they read the other instructions.  A command's own body is larger than a plan search follows: the
+;;;; instruction calls it, declared (DEF-GTE-COMMAND), and the recompiler calls the same function.
 
 (in-package :isa.mips)
 
@@ -385,7 +385,18 @@
                                           ((> ,i0 #x1000) (gte-setflag 12) #x1000)
                                           (t (wrap 16 ,i0))))))))))))
 
-(defsemantics r3000a gte-rtps ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+;; A command's work is some hundred operations, more than a plan search follows.  The interpreter runs the function
+;; of its semantics; the instruction calls the same function, declared (DEFCALL) with what it reads and writes
+(defmacro def-gte-command (name (&rest params) &body body)
+  "the command's semantics NAME (DEFSEMANTICS) and the call of it that its instruction makes, NAME-CALL"
+  `(progn
+     (defsemantics r3000a ,name ,params ,@body)
+     (defcall ,(intern (format nil "~A-CALL" (symbol-name name)) (symbol-package name)) (cpu mips) ,params nil
+         (:memory nil :channels nil :blocking nil :registers (:read (cop2d cop2c) :write (cop2d cop2c))
+          :flags nil :end-block nil)
+       (,name cpu ,@(mapcar #'first params)))))
+
+(def-gte-command gte-rtps ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "RTPS on V0 with depth cue"
   (let* ((w0 (gte-c 0)) (w1 (gte-c 1)) (w2 (gte-c 2)) (w3 (gte-c 3))
          (rt11 (sext 16 w0)) (rt12 (sext 16 (ash w0 -16))) (rt13 (sext 16 w1))
@@ -403,7 +414,7 @@
                (sext 16 v0) (sext 16 (ash v0 -16)) (sext 16 (gte-d 1))
                sf lm 1 19 14 1)))
 
-(defsemantics r3000a gte-rtpt ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+(def-gte-command gte-rtpt ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "RTPT on V0, V1, V2 with depth cue on V2; loads RT/TR/OF/H once and writes FIFOs directly"
   (let* ((w0 (gte-c 0)) (w1 (gte-c 1)) (w2 (gte-c 2)) (w3 (gte-c 3))
          (rt11 (sext 16 w0)) (rt12 (sext 16 (ash w0 -16))) (rt13 (sext 16 w1))
@@ -420,7 +431,7 @@
     (gte-rtp-v rt11 rt12 rt13 rt21 rt22 rt23 rt31 rt32 rt33 trx try trz ofx ofy h
                (sext 16 v2) (sext 16 (ash v2 -16)) (sext 16 (gte-d 5)) sf lm 1 19 14 1)))
 
-(defsemantics r3000a gte-nclip ()
+(def-gte-command gte-nclip ()
   "MAC0 = SX0*SY1 + SX1*SY2 + SX2*SY0 - SX0*SY2 - SX1*SY0 - SX2*SY1"
   (let ((x0 (sext 16 (gte-d 12))) (y0 (sext 16 (ash (gte-d 12) -16)))
         (x1 (sext 16 (gte-d 13))) (y1 (sext 16 (ash (gte-d 13) -16)))
@@ -428,7 +439,7 @@
     (set-reg cop2d 24 (wrap 32 (gte-mac0 cpu (- (+ (* x0 y1) (* x1 y2) (* x2 y0))
                                                 (+ (* x0 y2) (* x1 y0) (* x2 y1))))))))
 
-(defsemantics r3000a gte-avsz ((zsf (signed-byte 16)) (sum (unsigned-byte 18)))
+(def-gte-command gte-avsz ((zsf (signed-byte 16)) (sum (unsigned-byte 18)))
   "MAC0 = ZSFn*(SZ...); OTZ = MAC0/1000h (saturated to 0..FFFFh, FLAG 18)"
   (let* ((m0 (gte-mac0 cpu (* zsf sum))) (o (sext 32 (ash m0 -12))))
     (set-reg cop2d 24 (wrap 32 m0))
@@ -438,7 +449,7 @@
 
 ;;; ---- general purpose commands ("GTE General Purpose Calculation Commands") ---------------
 
-(defsemantics r3000a gte-mvmva ((sf (unsigned-byte 1)) (mx (unsigned-byte 2)) (v (unsigned-byte 2))
+(def-gte-command gte-mvmva ((sf (unsigned-byte 1)) (mx (unsigned-byte 2)) (v (unsigned-byte 2))
                                   (cv (unsigned-byte 2)) (lm (unsigned-byte 1)))
   "MAC1 = (Tx1*1000h + Mx11*Vx1 + Mx12*Vx2 + Mx13*Vx3) SAR (sf*12) ...
    [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]; with cv=2 (FC, \"not added correctly
@@ -462,7 +473,7 @@
             (gte-set-ir cpu 3 mac3 lm)))
         (gte-mvm cpu mx cv x y z sf lm))))
 
-(defsemantics r3000a gte-sqr ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+(def-gte-command gte-sqr ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = [IR1*IR1,IR2*IR2,IR3*IR3] SHR (sf*12); [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]"
   (let* ((i1 (gte-ir cpu 1)) (i2 (gte-ir cpu 2)) (i3 (gte-ir cpu 3))
          (m1 (gte-set-mac-nocheck cpu 1 (* i1 i1) sf))
@@ -472,7 +483,7 @@
     (gte-set-ir cpu 2 m2 lm)
     (gte-set-ir cpu 3 m3 lm)))
 
-(defsemantics r3000a gte-op ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+(def-gte-command gte-op ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = [IR3*D2-IR2*D3, IR1*D3-IR3*D1, IR2*D1-IR1*D2] SAR (sf*12),
    D1-D3 = RT11, RT22, RT33; [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]"
   (let* ((d1 (sext 16 (gte-c 0))) (d2 (sext 16 (gte-c 2))) (d3 (sext 16 (gte-c 4)))
@@ -484,7 +495,7 @@
     (gte-set-ir cpu 2 m2 lm)
     (gte-set-ir cpu 3 m3 lm)))
 
-(defsemantics r3000a gte-gpf ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+(def-gte-command gte-gpf ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = ([IR1,IR2,IR3] * IR0) SAR (sf*12); Color FIFO, IR"
   (let* ((ir0 (gte-ir cpu 0))
          (m1 (gte-set-mac-nocheck cpu 1 (* (gte-ir cpu 1) ir0) sf))
@@ -495,7 +506,7 @@
     (gte-set-ir cpu 3 m3 lm)
     (gte-push-color-vals cpu m1 m2 m3)))
 
-(defsemantics r3000a gte-gpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+(def-gte-command gte-gpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = (([IR1,IR2,IR3] * IR0) + [MAC1,MAC2,MAC3] SHL (sf*12)) SAR (sf*12)"
   (let* ((ir0 (gte-ir cpu 0))
          (sh (* 12 sf))
@@ -553,7 +564,7 @@
                  (set-reg cop2d 11 (wrap 32 ,fi3))))
            (gte-pack-color cpu ,sm1 ,sm2 ,sm3 ,code))))))
 
-(defsemantics r3000a gte-dpc ((r (unsigned-byte 8)) (g (unsigned-byte 8)) (b (unsigned-byte 8))
+(def-gte-command gte-dpc ((r (unsigned-byte 8)) (g (unsigned-byte 8)) (b (unsigned-byte 8))
                                 (sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "DPCS on the colour R G B: [MAC1,MAC2,MAC3] = [R,G,B] SHL 16, interpolated, Color FIFO"
   (let* ((rfc (sext 32 (gte-c 21))) (gfc (sext 32 (gte-c 22))) (bfc (sext 32 (gte-c 23)))
@@ -563,7 +574,7 @@
     (set-reg cop2d 21 (gte-d 22))
     (set-reg cop2d 22 rgb)))
 
-(defsemantics r3000a gte-dpct ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+(def-gte-command gte-dpct ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "DPCT: depth cueing triple on RGB0, RGB1, RGB2"
   (let ((rfc (sext 32 (gte-c 21))) (gfc (sext 32 (gte-c 22))) (bfc (sext 32 (gte-c 23)))
         (ir0 (gte-ir cpu 0)) (code (logand (gte-d 6) #xFF000000))
@@ -575,7 +586,7 @@
     (set-reg cop2d 22 (gte-interp-rgb (ash (bit-field c2 0 8) 16) (ash (bit-field c2 8 8) 16) (ash (bit-field c2 16 8) 16)
                                       rfc gfc bfc ir0 code sf lm 1))))
 
-(defsemantics r3000a gte-intpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+(def-gte-command gte-intpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = [IR1,IR2,IR3] SHL 12, interpolated, Color FIFO"
   (let* ((rfc (sext 32 (gte-c 21))) (gfc (sext 32 (gte-c 22))) (bfc (sext 32 (gte-c 23)))
          (ir0 (gte-ir cpu 0)) (code (logand (gte-d 6) #xFF000000))
@@ -585,7 +596,7 @@
     (set-reg cop2d 21 (gte-d 22))
     (set-reg cop2d 22 rgb)))
 
-(defsemantics r3000a gte-dcpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+(def-gte-command gte-dcpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = [R*IR1,G*IR2,B*IR3] SHL 4, interpolated, Color FIFO"
   (let* ((rgbc (gte-d 6))
          (rfc (sext 32 (gte-c 21))) (gfc (sext 32 (gte-c 22))) (bfc (sext 32 (gte-c 23)))
@@ -660,7 +671,7 @@
                                   ,rfc ,gfc ,bfc ,ir0 ,code ,sf ,lm ,write-mac)))))))
 
 (defmacro def-gte-nc (name do-light kind)
-  `(defsemantics r3000a ,name ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+  `(def-gte-command ,name ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
      (let* (,@(when (= do-light 1)
                 '((lw0 (gte-c 8)) (lw1 (gte-c 9)) (lw2 (gte-c 10)) (lw3 (gte-c 11))
                   (l11 (sext 16 lw0)) (l12 (sext 16 (ash lw0 -16))) (l13 (sext 16 lw1))
@@ -692,7 +703,7 @@
        (set-reg cop2d 22 rgb))))
 
 (defmacro def-gte-nct (name kind)
-  `(defsemantics r3000a ,name ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
+  `(def-gte-command ,name ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
      (let* ((lw0 (gte-c 8)) (lw1 (gte-c 9)) (lw2 (gte-c 10)) (lw3 (gte-c 11))
             (l11 (sext 16 lw0)) (l12 (sext 16 (ash lw0 -16))) (l13 (sext 16 lw1))
             (l21 (sext 16 (ash lw1 -16))) (l22 (sext 16 lw2)) (l23 (sext 16 (ash lw2 -16)))
@@ -758,10 +769,10 @@
 (defmipsenc ncct  "0100101 ..... sf:1 ...... .. lm:1 .... 111111" :in (:r3000a) :args "" :pinfo (:cp))
 
 ;; a command: SR.CU2, FLAG cleared before, its bit 31 after
-(defmacro gte-command (&body body)
+(defmacro gte-command ((name &rest args))
   `(if (r3k-cop2-usable)
        (progn (set-reg cop2c 31 0)
-              ,@body
+              (,(intern (format nil "~A-CALL" (symbol-name name)) (symbol-package name)) ,@args)
               (set-reg cop2c 31 (gte-flag-word (gte-c 31))))
        (raise-cpu 2)))
 
