@@ -44,8 +44,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # as an ahead-of-time kit's (kitc_check.cmake), with the kit's own
     # definitions and include directories
     if(TARGET ${XSPE_PREFIX} AND XSPE_PLATFORM STREQUAL "unix")
+        # CTIL_HOST_H is read through ctilrt.h. In a split build the header and the single C file have different producers.
         add_test(NAME xcc_kitc
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DKITC=${PROJECT_BINARY_DIR}/${XSPE_PREFIX}.c
+                -DKIT_HOST_H=${PROJECT_BINARY_DIR}/${XSPE_PREFIX}_host.h
                 "-DINC=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},INCLUDE_DIRECTORIES>,|>"
                 "-DDEFS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},COMPILE_DEFINITIONS>,|>" -DLIMIT=600
                 -P ${cc_t}/kitc_check.cmake)
