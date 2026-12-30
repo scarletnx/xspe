@@ -19,8 +19,8 @@
 
 (let ((cpu (make-mips)))
   (mips-reset cpu #x08800000)
-  (flet ((s (k) (aref (mips-vfr cpu) k))
-         (sets (k v) (setf (aref (mips-vfr cpu) k) v))
+  (flet ((s (k) (aref (mips-vfr cpu) (vfpu-slot k)))
+         (sets (k v) (setf (aref (mips-vfr cpu) (vfpu-slot k)) v))
          (setr (n v) (setf (aref (mips-gpr cpu) n) (ldb (byte 32 0) v))))
     (vf-want "reset: the S prefix none" (mips-pfxs cpu) #xE4)
     ;; ---- lanes: column C000 is S000 S001 S002 S003 (singles 0 32 64 96); row R100 (bit 5) singles 4 5 6 7

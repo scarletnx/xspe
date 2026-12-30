@@ -16,4 +16,6 @@
 (check "a state from before is refused" (machine-state-check 0) -4)
 (setq *state-version* 1)
 (check "a state with the prefixes in vfc is refused" (machine-state-check 0) -4)
+(setq *state-version* 2)
+(check "a state with the singles by their numbers is refused" (machine-state-check 0) -4)
 (check "a host load error stays" (machine-state-check -1) -1)
