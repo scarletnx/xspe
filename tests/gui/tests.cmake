@@ -64,6 +64,8 @@ add_custom_target(gui_test_options ALL
 add_test(NAME gui_options_same
     COMMAND ${CMAKE_COMMAND} -DGOT=${CMAKE_CURRENT_BINARY_DIR}/gui-options-t1.lisp
         -DWANT=${PROJECT_SOURCE_DIR}/tools/gui/tests/mopts.txt -P ${CMAKE_CURRENT_LIST_DIR}/options.cmake)
+# GOT names an output to affected-tests.py, which builds nothing for it: the target is named
+set_tests_properties(gui_options_same PROPERTIES LABELS build:gui_test_options)
 set(gui_choice_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/choice.lisp)
 xspe_eval_test(gui_choice ${gui_choice_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_test(gui_choice ${gui_choice_in})
