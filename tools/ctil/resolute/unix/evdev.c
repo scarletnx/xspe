@@ -41,6 +41,12 @@
 #else
 #include <linux/input.h>
 #endif
+/* A 32-bit target with a 64-bit time_t has no member `time` in struct input_event: these two names are the
+   members, whatever their spelling. Headers older than Linux 4.16 and FreeBSD's may lack them. */
+#ifndef input_event_sec
+#define input_event_sec time.tv_sec
+#define input_event_usec time.tv_usec
+#endif
 
 #include "../hid/hid.h"
 #include "../common/setting.h" /* --input-dev, --input-grab: the platform's store */
@@ -495,7 +501,7 @@ static void evdev_pump_impl(void)
 		while ((r = read(ev.fd[i], e, sizeof e)) > 0) {
 			size_t k, n = (size_t)r / sizeof e[0];
 			for (k = 0; k < n; k++) {
-				uint64_t ns = (uint64_t)e[k].time.tv_sec * 1000000000u + (uint64_t)e[k].time.tv_usec * 1000u;
+				uint64_t ns = (uint64_t)e[k].input_event_sec * 1000000000u + (uint64_t)e[k].input_event_usec * 1000u;
 				if (e[k].type == EV_KEY)
 					evdev_key(i, e[k].code, e[k].value, ns);
 				else if (e[k].type == EV_ABS)

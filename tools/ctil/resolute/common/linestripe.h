@@ -24,7 +24,7 @@ static inline void ctil_line_spin_pause(void)
 	YieldProcessor();
 #elif defined(__x86_64__) || defined(__i386__)
 	__asm__ __volatile__("pause" : : : "memory");
-#elif defined(__aarch64__) || defined(__arm__)
+#elif defined(__aarch64__) || (defined(__ARM_ARCH) && __ARM_ARCH >= 7)
 	__asm__ __volatile__("yield" : : : "memory");
 #elif defined(__powerpc__) || defined(__powerpc64__)
 	ctil_wait_word_pause();

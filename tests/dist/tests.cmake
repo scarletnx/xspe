@@ -13,6 +13,15 @@ if(CMAKE_HOST_UNIX)
         add_test(NAME dist_djgpp_dirent COMMAND dist_djgpp_dirent WORKING_DIRECTORY "${dist_fixture}")
     endif()
 
+    # The spin pauses, assembled for dist.sh's oldest ARM (armel): a Clang can, whatever this host is.
+    if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+        add_test(NAME dist_armel_pause COMMAND ${CMAKE_C_COMPILER} --target=armv5te-linux-gnueabi -ffreestanding
+            -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+            -c ${CMAKE_CURRENT_LIST_DIR}/armpause.c -o ${CMAKE_CURRENT_BINARY_DIR}/armpause.o)
+    else()
+        message(STATUS "dist_armel_pause is not run: it needs a Clang, not ${CMAKE_C_COMPILER_ID}")
+    endif()
+
     set(dist_sdk_test ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/win_sdk.py)
     add_test(NAME dist_win_sdk COMMAND ${dist_sdk_test})
     # Exercise the unpacked dist.sh pin when available. Never fetch a toolchain for this test.

@@ -50,6 +50,25 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(window_touch_evdev PRIVATE CTIL_PREFIX=t)
     target_compile_options(window_touch_evdev PRIVATE -Wall -Wextra -Werror)
     add_test(NAME window_touch_evdev COMMAND window_touch_evdev)
+    # evdev.c as a 32-bit target with a 64-bit time_t reads it (armhf, m68k, ppc: struct input_event has no `time`
+    # there). This host's compiler checks it, where it can make such a unit at all.
+    set(evdev_time64 -m32 -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64)
+    include(CheckCSourceCompiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    string(JOIN " " CMAKE_REQUIRED_FLAGS ${evdev_time64})
+    check_c_source_compiles("#include <linux/input.h>
+#include <time.h>
+_Static_assert(sizeof(long) == 4 && sizeof(time_t) == 8, \"\");
+int main(void) { return 0; }" XSPE_CC_HAS_32BIT_TIME64)
+    cmake_pop_check_state()
+    if(XSPE_CC_HAS_32BIT_TIME64)
+        add_test(NAME window_evdev_time64 COMMAND ${CMAKE_C_COMPILER} ${evdev_time64} -fsyntax-only -Werror
+            -DCTIL_PREFIX=t -I${window_rt}/../hid -I${window_rt}/../common ${window_rt}/../unix/evdev.c)
+    else()
+        message(STATUS "window_evdev_time64 is not run: ${CMAKE_C_COMPILER} makes no 32-bit unit with a 64-bit time_t")
+    endif()
 endif()
 # a machine's screens as definitions (cmake/window.cmake) come through the shell as they are (screendefs.cmake)
 add_test(NAME window_screen_defs COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${window_t}/screendefs.cmake)

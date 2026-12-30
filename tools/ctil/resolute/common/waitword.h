@@ -39,7 +39,7 @@ static inline void ctil_wait_word_pause(void)
 	YieldProcessor();
 #elif defined(__x86_64__) || (defined(__i386__) && defined(__SSE2__))
 	__asm__ __volatile__("pause" : : : "memory");
-#elif defined(__aarch64__) || defined(__arm__)
+#elif defined(__aarch64__) || (defined(__ARM_ARCH) && __ARM_ARCH >= 7)
 	__asm__ __volatile__("yield" : : : "memory");
 #elif (defined(__powerpc__) || defined(__powerpc64__)) && defined(CTIL_CELL_PPE)
 	__asm__ __volatile__("or 31,31,31; or 31,31,31; or 31,31,31; or 31,31,31" : : : "memory");
