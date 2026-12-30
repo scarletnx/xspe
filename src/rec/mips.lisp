@@ -455,7 +455,7 @@
                       (let ((off `(+ (slot-offset isa.mips::mips isa.mips::vfr) (* 4 ,(code (getf keys :first)))))
                             (load (eq access :load)))
                         (list (insn-index i)
-                              `(if ,(code (getf keys :when)) 128 0)
+                              `(if (and ,(code (getf keys :when)) (= (rec-word-bits) 64)) 128 0)
                               `(,(mips-rec-name prefix (if load "LOAD-ADDR/" "STORE-ADDR/") (if load "LW" "SW"))
                                 (logior ,(if load #x8C000000 #xAC000000) (logand insn #x03E0FFFC)) emit)
                               (if load
