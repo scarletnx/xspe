@@ -1710,12 +1710,14 @@
       (declare (type u32 off) (type u64 v))
       (if (= *rec-pc-bytes* 8)
           (rec-store-u64 off v)
-          (rec-store-state-imm off 32 (wrap 32 v))))
+          (let ((bits (wrap 8 (ash *rec-pc-bytes* 3))))
+            (declare (type u8 bits))
+            (rec-store-state-imm off bits (wrap 32 v)))))
 
     (defun rec-store-next-pc (r)
       "store the delayed PC without marking the block's main path as writing NPC on a side exit"
       (declare (type u8 r))
-      (rec-ctx-access 4 0 r (rec-npc-off)))
+      (rec-ctx-access *rec-pc-bytes* 0 r (rec-npc-off)))
 
     (defun rec-load-npc (r)
       "load [context + npc] into host GPR R at *rec-pc-bytes* (capped to host word width, endian-aware)"

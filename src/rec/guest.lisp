@@ -2839,17 +2839,57 @@
                   (not (rec-plan-reads-memory-p (cdr w)))))
            (third variant)))
 
+  (defun rec-non-mem-variant-p (variant)
+    "does VARIANT write registers, state places, or npc only, with no memory reads and no trap?"
+    (every (lambda (w)
+             (and (member (caar w) '(:gpr :gpr-then :rf :slot :field :npc))
+                  (not (rec-plan-reads-memory-p (cdr w)))))
+           (third variant)))
+
+  (defun rec-filter-block-plans (isa plans &key multi-unit require-cycles)
+    "keep non-memory variants of PLANS for DEFINE-REC-BLOCK-GUEST;
+     MULTI-UNIT allows multi-unit encodings and :npc writes;
+     REQUIRE-CYCLES requires positive integer :cycles when ISA declares :cycles props"
+    (let ((has-cycles-prop (and require-cycles
+                                (some (lambda (i) (getf (insn-props i) :cycles))
+                                      (isa-insn-list isa)))))
+      (loop for (name . variants) in plans
+            for insn = (find-insn isa name)
+            for cyc = (and insn (getf (insn-props insn) :cycles))
+            for kept = (and insn
+                            (or multi-unit (rec-one-unit-p insn))
+                            (or (not has-cycles-prop) (and (integerp cyc) (> cyc 0)))
+                            (remove-if-not (if multi-unit #'rec-non-mem-variant-p #'rec-reg-only-variant-p)
+                                           variants))
+            when kept collect (cons name kept))))
+
   (defun rec-filter-one-unit-plans (isa plans)
     "keep only single-unit register/state-only variants of PLANS for variable-length ISA"
-    (loop for (name . variants) in plans
-          for kept = (and (rec-one-unit-p (find-insn isa name))
-                          (remove-if-not #'rec-reg-only-variant-p variants))
-          when kept collect (cons name kept))))
+    (rec-filter-block-plans isa plans))
 
-(defmacro define-rec-block-guest (guest &optional (host :x86) &key (prefix 'rec))
-  "derive emitters and block.lisp hooks for variable-length or machine-loop GUEST on HOST"
-  (declare (ignore host))
-  (multiple-value-bind (key isa state) (rec-resolve-guest guest)
+  (defun rec-prop-case-clauses (isa prop default)
+    "group ISA instruction indices by integer DEFINSN property PROP (omitting DEFAULT) for CASE on decode"
+    (let ((groups nil))
+      (dolist (i (isa-insn-list isa))
+        (let ((v (getf (insn-props i) prop)))
+          (when (and (integerp v) (/= v default))
+            (let ((cell (assoc v groups)))
+              (if cell
+                  (push (insn-index i) (cdr cell))
+                  (push (list v (insn-index i)) groups))))))
+      (loop for (v . idxs) in (sort groups #'< :key #'car)
+            collect `(,(nreverse idxs) ,v)))))
+
+(defmacro define-rec-block-guest (guest &rest args)
+  "derive emitters and block.lisp hooks for variable-length or machine-loop GUEST;
+   accepts an optional positional HOST before keywords :PREFIX, :INSN-BYTES (:props or fn),
+   :CYCLES (:props or fn), :EXTRA (prop keyword or fn), and :OUTSIDE-P (fn or form)"
+  (let ((host :x86))
+    (when (and args (not (member (car args) '(:prefix :insn-bytes :cycles :extra :outside-p))))
+      (setq host (pop args)))
+    (destructuring-bind (&key (prefix 'rec) insn-bytes cycles extra outside-p) args
+      (declare (ignore host))
+      (multiple-value-bind (key isa state) (rec-resolve-guest guest)
     (let* ((pkg (symbol-package isa))
            (decode (find-symbol (format nil "~A-DECODE" (symbol-name isa)) pkg))
            (ctrl (find-control state))
@@ -2872,10 +2912,13 @@
            (pred-state (and carried (rec-guest-name prefix "PRED-STATE")))
            (carried-done (and carried (rec-guest-name prefix "CARRIED-DONE")))
            (carried-sync (and carried (rec-guest-name prefix "CARRIED-SYNC")))
-           (ends-fn (rec-guest-name prefix "ENDS-BLOCK-P")))
+           (ends-fn (rec-guest-name prefix "ENDS-BLOCK-P"))
+           (multi-unit (and insn-bytes t))
+           (per-insn-cyc (and cycles t)))
       `(progn
          (define-rec-emitters ,key :isa ,isa :prefix ,prefix :decode ,decode
-           :plans (rec-filter-one-unit-plans ',isa (rec-host-tilings ',isa ',state))
+           :plans (rec-filter-block-plans ',isa (rec-host-tilings ',isa ',state)
+                                          :multi-unit ,multi-unit :require-cycles ,per-insn-cyc)
            :step (rec-step-address (wrap 32 insn)) :native-p t)
          (defun ,ends-fn (insn)
            (declare (type ,wt insn))
@@ -2908,11 +2951,48 @@
                            (not (,native-p-fn word))))
                     `(not (,native-p-fn insn)))))
          (defun rec-insn-bytes (insn)
-           (declare (type ,wt insn) (ignore insn))
-           ,align)
+           (declare (type ,wt insn) ,@(unless insn-bytes '((ignore insn))))
+           ,(cond ((null insn-bytes) align)
+                  ((eq insn-bytes :props)
+                   `(case (,decode insn)
+                      ,@(rec-prop-case-clauses isa :insn-bytes align)
+                      (t ,align)))
+                  (t `(,insn-bytes insn))))
+         ,@(when per-insn-cyc
+             `((declaim (type u32 *rec-cur-cyc* *rec-cur-extra*)
+                        (type (simple-array u32 (#.+rec-slots+)) *rec-slot-cost*))
+               (define-tls *rec-cur-cyc* *rec-cur-extra*)
+               (defparameter *rec-cur-cyc* 0 "cumulative cycles of leading native instructions in pass-2 block")
+               (defparameter *rec-cur-extra* 0 "cumulative extra counter of leading native instructions in pass-2 block")
+               (defparameter *rec-slot-cost* (make-array +rec-slots+ :element-type 'u32 :initial-element 0)
+                 "per-slot packed leading-native totals: bits 0..15 cycles, bits 16..31 extra counter")
+               (defun rec-insn-cycles (insn)
+                 (declare (type ,wt insn))
+                 ,(if (eq cycles :props)
+                      `(case (,decode insn)
+                         ,@(rec-prop-case-clauses isa :cycles 0)
+                         (t 0))
+                      `(,cycles insn)))
+               (defun rec-insn-extra (insn)
+                 (declare (type ,wt insn) ,@(unless extra '((ignore insn))))
+                 ,(cond ((null extra) 0)
+                        ((keywordp extra)
+                         `(case (,decode insn)
+                            ,@(rec-prop-case-clauses isa extra 0)
+                            (t 0)))
+                        (t `(,extra insn))))
+               (defun rec-slot-filled (slot)
+                 "save packed leading-native cycles and extra counter totals for the block committed into SLOT"
+                 (declare (type u32 slot))
+                 (setf (aref *rec-slot-cost* slot)
+                       (logior (logand *rec-cur-cyc* #xFFFF)
+                               (ash (logand *rec-cur-extra* #xFFFF) 16)))
+                 nil)))
          (defun rec-block-begin (key)
            (declare (type u64 key) ,@(unless carried '((ignore key))))
            (,begin-fn)
+           ,@(when per-insn-cyc
+               '((setq *rec-cur-cyc* 0 *rec-cur-extra* 0)))
            ,@(when carried
                `((setq ,pred-now (ldb (byte ,(getf carried :width) ,(or (getf ctrl :addr-width) 32)) key)
                        ,pred-slot ,pred-now)))
@@ -2924,8 +3004,10 @@
            (declare (type ,wt insn) (ignore insn))
            nil)
          (defun rec-outside-p (insn)
-           (declare (type ,wt insn) (ignore insn))
-           nil)
+           (declare (type ,wt insn) ,@(unless outside-p '((ignore insn))))
+           ,(cond ((null outside-p) nil)
+                  ((symbolp outside-p) `(,outside-p insn))
+                  (t outside-p)))
          (defun rec-count-one (insn)
            (declare (type ,wt insn))
            (unless ,(if guarded-native
@@ -2936,7 +3018,11 @@
          (defun rec-emit-one (at i insn)
            (declare (type u64 at) (type u32 i) (type ,wt insn))
            (if ,(if guarded-native `(,guarded-native at insn t) `(,native-fn insn t))
-               t
+               ,(if per-insn-cyc
+                    '(progn (setq *rec-cur-cyc* (+ *rec-cur-cyc* (rec-insn-cycles insn))
+                                  *rec-cur-extra* (+ *rec-cur-extra* (rec-insn-extra insn)))
+                            t)
+                    t)
                (progn ,@(when carried-sync `((,carried-sync)))
                       (rec-emit-fallback at i insn (rec-step-address (wrap 32 insn)))
                       nil)))
@@ -2951,7 +3037,7 @@
            n)
          (defun rec-block-end-pc (at)
            (declare (type u64 at) (ignore at))
-           nil)))))
+           nil)))))))
 
 ;;; ---- a guest of several instruction sets on one state ---------------------------------------------------------
 ;;; (define-rec-sets-guest GUEST ...): everything block.lisp and a run loop ask of the recompiler's glue, for a state
@@ -4643,20 +4729,26 @@
 ;;;   (rec-say-runs [INSNS])   for the summary: blocks run, instructions, native ones, what of INSNS was stepped
 
 (defmacro define-rec-prefix-run (state &key step cost charge stops)
-  "the run of a block whose native instructions cost COST each (above)"
-  (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state)))
-    (unless charge (error "define-rec-prefix-run: ~S gives no :charge (a form that charges N native instructions)" state))
+  "the run of a block whose native instructions cost COST each, or :PER-INSN for variable per-instruction costs"
+  (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
+        (per-insn (eq cost :per-insn)))
+    (unless charge (error "define-rec-prefix-run: ~S gives no :charge (a form that charges native instructions)" state))
     `(progn
-       (declaim (type u32 *rec-blk-native* *rec-charged*))
+       (declaim (type u32 *rec-blk-native* *rec-charged* ,@(when per-insn '(*rec-blk-cyc* *rec-blk-extra*))))
        (define-rec-switch)
        (defparameter *rec-blk-native* 0 "leading native instructions in the running block")
        (defparameter *rec-charged* 0 "native instructions already charged in the running block")
+       ,@(when per-insn
+           '((defparameter *rec-blk-cyc* 0 "cycles to charge for the running block's fitted native prefix")
+             (defparameter *rec-blk-extra* 0 "extra counter to charge for the running block's fitted native prefix")))
        (defun rec-account (cpu upto)
          "charge the running block's native instructions from *REC-CHARGED* to UPTO"
          (declare (type ,state cpu) (type u32 upto) (ignorable cpu))
          (when (> upto *rec-charged*)
-           (let ((n (- upto *rec-charged*)))
-             (declare (type u32 n))
+           (let ((n (- upto *rec-charged*))
+                 ,@(when per-insn '((cycles *rec-blk-cyc*) (extra *rec-blk-extra*))))
+             (declare (type u32 n ,@(when per-insn '(cycles extra)))
+                      (ignorable n ,@(when per-insn '(cycles extra))))
              (setq *rec-charged* upto)
              ,charge))
          nil)
@@ -4684,22 +4776,66 @@
            ;; the interpreter charged them all
            (setq *rec-charged* (min n *rec-blk-native*))
            n))
-       (defun rec-run-prefix (cpu slot budget room)
-         "the block in SLOT within BUDGET and ROOM -> the instructions run (above)"
-         (declare (type ,state cpu) (type u32 slot) (type u64 budget room))
-         (let* ((len (aref *rec-len* slot)) (k (logcount (aref *rec-mask* slot)))
-                ;; all of the block when its native instructions all end in time, else those that do (its prefix exit)
-                (natives (rec-fit budget))
-                (fit (min (if (= room 0) len (min len room)) (if (>= natives k) len natives))))
-           (declare (type u32 len k natives fit))
-           (if (or (= k 0) (= fit 0))
-               0
-               (progn
-                 (setq *rec-blk-native* k *rec-charged* 0 *rec-entered* (+ *rec-entered* 1))
-                 (let ((ran (host-code-run-upto (aref *rec-entry* slot) cpu fit)))
-                   (declare (type u32 ran))
-                   (rec-account cpu (min ran k))
-                   (rec-count-run slot ran)))))))))
+       ,(if per-insn
+            `(defun rec-run-prefix (cpu slot budget room)
+               "the block in SLOT within BUDGET and ROOM -> the instructions run (per-instruction variable costs)"
+               (declare (type ,state cpu) (type u32 slot) (type u64 budget room))
+               (let* ((len (aref *rec-len* slot))
+                      (k (logcount (aref *rec-mask* slot))))
+                 (declare (type u32 len k))
+                 (if (or (= k 0) (= budget 0))
+                     0
+                     (let* ((packed (aref *rec-slot-cost* slot))
+                            (tot-cyc (logand packed #xFFFF))
+                            (tot-ext (ash packed -16))
+                            (fit 0)
+                            (blk-cyc tot-cyc)
+                            (blk-ext tot-ext))
+                       (declare (type u32 packed tot-cyc tot-ext fit blk-cyc blk-ext))
+                       (if (and (< tot-cyc budget) (or (= room 0) (>= room k)))
+                           (setq fit (if (or (= room 0) (>= room len)) len (wrap 32 room)))
+                           (let ((a ,pc)
+                                 (lim (if (and (/= room 0) (< room k)) (wrap 32 room) k))
+                                 (m 0) (cc 0) (ce 0))
+                             (declare (type u64 a) (type u32 lim m cc ce))
+                             (loop while (< m lim) do
+                               (let* ((w (rec-fetch a))
+                                      (nc (+ cc (rec-insn-cycles w))))
+                                 (declare (type u32 w nc))
+                                 (when (>= nc budget) (return))
+                                 (setq cc nc
+                                       ce (+ ce (rec-insn-extra w))
+                                       a (wrap 64 (+ a (rec-insn-bytes w)))
+                                       m (+ m 1))))
+                             (setq fit m blk-cyc cc blk-ext ce)))
+                       (if (= fit 0)
+                           0
+                           (progn
+                             (setq *rec-blk-native* k
+                                   *rec-blk-cyc* blk-cyc
+                                   *rec-blk-extra* blk-ext
+                                   *rec-charged* 0
+                                   *rec-entered* (+ *rec-entered* 1))
+                             (let ((ran (host-code-run-upto (aref *rec-entry* slot) cpu fit)))
+                               (declare (type u32 ran))
+                               (rec-account cpu (min ran k))
+                               (rec-count-run slot ran))))))))
+            `(defun rec-run-prefix (cpu slot budget room)
+               "the block in SLOT within BUDGET and ROOM -> the instructions run (above)"
+               (declare (type ,state cpu) (type u32 slot) (type u64 budget room))
+               (let* ((len (aref *rec-len* slot)) (k (logcount (aref *rec-mask* slot)))
+                      ;; all of the block when its native instructions all end in time, else those that do (its prefix exit)
+                      (natives (rec-fit budget))
+                      (fit (min (if (= room 0) len (min len room)) (if (>= natives k) len natives))))
+                 (declare (type u32 len k natives fit))
+                 (if (or (= k 0) (= fit 0))
+                     0
+                     (progn
+                       (setq *rec-blk-native* k *rec-charged* 0 *rec-entered* (+ *rec-entered* 1))
+                       (let ((ran (host-code-run-upto (aref *rec-entry* slot) cpu fit)))
+                         (declare (type u32 ran))
+                         (rec-account cpu (min ran k))
+                         (rec-count-run slot ran))))))))))
 
 (defmacro rec-say-runs (&optional insns)
   `(progn (host-write-string "; ran ") (host-write-udec *rec-entered*) (host-write-string " blocks, ")

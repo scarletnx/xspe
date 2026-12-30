@@ -1424,13 +1424,14 @@
   `(progn
      (defun rec-prefix-exit-p () t)
      (defun rec-prefix-room-p () (rec-room-p))
-     (defun rec-fit (budget)
-       "the native instructions, each its machine's COST, that end before BUDGET of its time passes: at most a
-        block's"
-       (declare (type u64 budget))
-       (let ((n (if (= budget 0) 0 (floor (- budget 1) ,cost))))
-         (declare (type u64 n))
-         (if (> n +rec-max-insns+) +rec-max-insns+ n)))))
+     ,@(unless (eq cost :per-insn)
+         `((defun rec-fit (budget)
+             "the native instructions, each its machine's COST, that end before BUDGET of its time passes: at most a
+              block's"
+             (declare (type u64 budget))
+             (let ((n (if (= budget 0) 0 (floor (- budget 1) ,cost))))
+               (declare (type u64 n))
+               (if (> n +rec-max-insns+) +rec-max-insns+ n)))))))
 
 (declaim (type (simple-array u32 (#.+rec-max-insns+)) *rec-prefix-jump* *rec-prefix-ran* *rec-prefix-vdirty* *rec-prefix-fp*)
          (type (simple-array u64 (#.+rec-max-insns+)) *rec-prefix-pc* *rec-prefix-dirty*))
