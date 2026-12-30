@@ -1,194 +1,138 @@
 {
   "source": "sample",
-  "commit": "sample-static",
-  "note": "Hand-written sample matching tools/pencil/README.md kit and follow-*.json schemas so tools/pencil/web/ opens standalone without running the generator.",
+  "complete": false,
+  "commit": "example-data",
+  "note": "Made-up example data matching tools/pencil/README.md schemas so tools/pencil/web/ opens standalone without real findings.",
   "kits": [
     {
-      "kit": "ps3",
-      "title": "PlayStation 3",
-      "maker": "Sony",
+      "kit": "example-a",
+      "title": "Example Console A",
+      "maker": "Example",
       "kind": "home",
-      "modes": ["hle", "mle", "lle"],
-      "guests": ["ppc", "spu", "rsx"],
-      "rec": ["ppc", "spu"],
-      "boards": ["cell"],
+      "modes": ["hle", "mle"],
+      "guests": ["cpu-a", "gpu-a"],
+      "rec": ["cpu-a"],
+      "boards": ["rev1"],
       "mode": "hle",
-      "commit": "sample-static",
+      "commit": "example-data",
       "files": [
-        "src/sys/ps3/main.lisp",
-        "src/sys/ps3/lv2/sched.lisp",
-        "src/isa/ppc/int.lisp",
-        "src/isa/spu/int.lisp",
-        "src/isa/rsx/fifo.lisp",
-        "src/core/grv.lisp",
-        "src/core/ucasopt.lisp",
-        "src/core/grvenc.lisp",
-        "src/present/vkgfx.lisp",
-        "src/isa/vk/cmd.lisp",
-        "src/dev/usb/ohci.lisp"
+        "example/sys/console-a/main.lisp",
+        "example/sys/console-a/kernel.lisp",
+        "example/isa/cpu-a/int.lisp",
+        "example/core/hook-example.lisp",
+        "example/core/macro-helper.lisp",
+        "example/present/host-gpu.lisp",
+        "example/dev/unused-port.lisp"
       ],
       "nodes": [
-        { "id": "cpu:ppu", "kind": "processor", "group": "console", "label": "Cell PPU (ppc)", "file": "src/isa/ppc/state.lisp", "line": 12 },
-        { "id": "cpu:spu", "kind": "processor", "group": "console", "label": "Cell SPU (spu)", "file": "src/isa/spu/state.lisp", "line": 14 },
-        { "id": "dev:rsx", "kind": "device", "group": "console", "label": "RSX NV47 (rsx)", "file": "src/isa/rsx/state.lisp", "line": 18 },
-        { "id": "mem:main", "kind": "memory", "group": "console", "label": "256 MiB XDR RAM", "file": "src/sys/ps3/mem.lisp", "line": 22 },
-        { "id": "dir:src/sys/ps3", "kind": "folder", "group": "own", "label": "sys/ps3", "file": "src/sys/ps3/main.lisp", "line": 1 },
-        { "id": "dir:src/sys/ps3/lv2", "kind": "folder", "group": "own", "label": "sys/ps3/lv2", "file": "src/sys/ps3/lv2/sched.lisp", "line": 1 },
-        { "id": "dir:src/isel", "kind": "folder", "group": "shared", "label": "isel", "file": "src/isel/ppc.lisp", "line": 1 },
-        { "id": "dir:src/rec", "kind": "folder", "group": "shared", "label": "rec", "file": "src/rec/ppc.lisp", "line": 1 },
-        { "id": "dir:src/present", "kind": "folder", "group": "shared", "label": "present", "file": "src/present/vkgfx.lisp", "line": 1 },
-        { "id": "dir:src/isa/vk", "kind": "folder", "group": "pc", "label": "isa/vk (Vulkan)", "file": "src/isa/vk/cmd.lisp", "line": 1 },
-        { "id": "dir:resolute/vulkan", "kind": "folder", "group": "pc", "label": "resolute/vulkan", "file": "tools/ctil/resolute/vulkan/vk.c", "line": 1 },
-        { "id": "registered:src/core/ucasopt.lisp", "kind": "file", "group": "registered", "label": "core/ucasopt.lisp", "file": "src/core/ucasopt.lisp", "line": 15, "name": "ucas-perm-select-fuse", "by": "register-identity-rewrite-hook" },
-        { "id": "loose:src/dev/usb/ohci.lisp", "kind": "file", "group": "loose", "label": "dev/usb/ohci.lisp", "file": "src/dev/usb/ohci.lisp", "line": 19 },
-        { "id": "loose:src/core/grvenc.lisp", "kind": "file", "group": "loose", "label": "core/grvenc.lisp", "file": "src/core/grvenc.lisp", "line": 27, "own_macro": true }
+        { "id": "cpu:main", "kind": "processor", "group": "console", "label": "Example CPU A", "file": "example/isa/cpu-a/state.lisp", "line": 10 },
+        { "id": "dev:gpu", "kind": "device", "group": "console", "label": "Example GPU A", "file": "example/isa/gpu-a/state.lisp", "line": 12 },
+        { "id": "mem:ram", "kind": "memory", "group": "console", "label": "Main RAM", "file": "example/sys/console-a/mem.lisp", "line": 14 },
+        { "id": "dir:example/sys/console-a", "kind": "folder", "group": "own", "label": "sys/console-a", "file": "example/sys/console-a/main.lisp", "line": 1 },
+        { "id": "dir:example/isel", "kind": "folder", "group": "shared", "label": "isel (example)", "file": "example/isel/cpu-a.lisp", "line": 1 },
+        { "id": "dir:example/rec", "kind": "folder", "group": "shared", "label": "rec (example)", "file": "example/rec/cpu-a.lisp", "line": 1 },
+        { "id": "dir:example/present", "kind": "folder", "group": "shared", "label": "present (example)", "file": "example/present/host-gpu.lisp", "line": 1 },
+        { "id": "dir:example/host/gpu", "kind": "folder", "group": "pc", "label": "host/gpu (example)", "file": "example/host/gpu/cmd.lisp", "line": 1 },
+        { "id": "registered:example/core/hook-example.lisp", "kind": "file", "group": "registered", "label": "core/hook-example.lisp", "file": "example/core/hook-example.lisp", "line": 15, "name": "example-rewrite-hook", "by": "register-example-hook" },
+        { "id": "loose:example/dev/unused-port.lisp", "kind": "file", "group": "loose", "label": "dev/unused-port.lisp", "file": "example/dev/unused-port.lisp", "line": 19 },
+        { "id": "loose:example/core/macro-helper.lisp", "kind": "file", "group": "loose", "label": "core/macro-helper.lisp", "file": "example/core/macro-helper.lisp", "line": 27, "own_macro": true }
       ],
       "links": [
-        { "from": "dir:src/sys/ps3", "to": "cpu:ppu", "how": "declared", "n": 1 },
-        { "from": "dir:src/sys/ps3", "to": "cpu:spu", "how": "declared", "n": 1 },
-        { "from": "dir:src/sys/ps3", "to": "dev:rsx", "how": "declared", "n": 1 },
-        { "from": "dir:src/sys/ps3", "to": "mem:main", "how": "declared", "n": 1 },
-        { "from": "dir:src/sys/ps3", "to": "dir:src/sys/ps3/lv2", "how": "called", "n": 48 },
-        { "from": "cpu:ppu", "to": "dir:src/isel", "how": "called", "n": 24 },
-        { "from": "cpu:ppu", "to": "dir:src/rec", "how": "called", "n": 31 },
-        { "from": "cpu:spu", "to": "dir:src/rec", "how": "called", "n": 19 },
-        { "from": "dev:rsx", "to": "dir:src/present", "how": "called", "n": 64 },
-        { "from": "dir:src/present", "to": "dir:src/isa/vk", "how": "called", "n": 165 },
-        { "from": "dir:src/isa/vk", "to": "dir:resolute/vulkan", "how": "called", "n": 42 },
-        { "from": "dir:src/isel", "to": "registered:src/core/ucasopt.lisp", "how": "declared", "n": 1 },
-        { "from": "dir:src/sys/ps3", "to": "loose:src/dev/usb/ohci.lisp", "how": "declared", "n": 0 },
-        { "from": "dir:src/present", "to": "loose:src/core/grvenc.lisp", "how": "declared", "n": 0 }
+        { "from": "dir:example/sys/console-a", "to": "cpu:main", "how": "declared", "n": 1 },
+        { "from": "dir:example/sys/console-a", "to": "dev:gpu", "how": "declared", "n": 1 },
+        { "from": "dir:example/sys/console-a", "to": "mem:ram", "how": "declared", "n": 1 },
+        { "from": "cpu:main", "to": "dir:example/isel", "how": "called", "n": 24 },
+        { "from": "cpu:main", "to": "dir:example/rec", "how": "called", "n": 31 },
+        { "from": "dev:gpu", "to": "dir:example/present", "how": "called", "n": 40 },
+        { "from": "dir:example/present", "to": "dir:example/host/gpu", "how": "called", "n": 82 },
+        { "from": "dir:example/isel", "to": "registered:example/core/hook-example.lisp", "how": "declared", "n": 1 },
+        { "from": "dir:example/sys/console-a", "to": "loose:example/dev/unused-port.lisp", "how": "declared", "n": 0 },
+        { "from": "dir:example/present", "to": "loose:example/core/macro-helper.lisp", "how": "declared", "n": 0 }
       ],
-      "registered": ["registered:src/core/ucasopt.lisp"],
-      "loose": ["loose:src/dev/usb/ohci.lisp", "loose:src/core/grvenc.lisp"]
+      "registered": ["registered:example/core/hook-example.lisp"],
+      "loose": ["loose:example/dev/unused-port.lisp", "loose:example/core/macro-helper.lisp"]
     },
     {
-      "kit": "nx",
-      "title": "Nintendo Switch",
-      "maker": "Nintendo",
-      "kind": "home",
+      "kit": "example-b",
+      "title": "Example Handheld B",
+      "maker": "Example",
+      "kind": "handheld",
       "modes": ["hle", "mle", "lle"],
-      "guests": ["arm", "nvmme", "nvsass"],
-      "rec": ["a64"],
-      "boards": ["erista", "mariko"],
+      "guests": ["cpu-b", "gpu-b"],
+      "rec": ["cpu-b"],
+      "boards": ["rev1", "rev2"],
       "mode": "hle",
-      "commit": "sample-static",
+      "commit": "example-data",
       "files": [
-        "src/sys/nx/main.lisp",
-        "src/os/horizon/svc.lisp",
-        "src/isa/arm/a64/int.lisp",
-        "src/isa/nvsass/sm53-state.lisp",
-        "src/core/grv.lisp",
-        "src/core/grvenc.lisp",
-        "src/present/vkgfx.lisp",
-        "src/isa/vk/cmd.lisp"
+        "example/sys/handheld-b/main.lisp",
+        "example/isa/cpu-b/int.lisp",
+        "example/core/macro-helper.lisp",
+        "example/present/host-gpu.lisp"
       ],
       "nodes": [
-        { "id": "cpu:a57", "kind": "processor", "group": "console", "label": "Cortex-A57 (a64)", "file": "src/isa/arm/a64/state.lisp", "line": 10 },
-        { "id": "dev:gm20b", "kind": "device", "group": "console", "label": "Maxwell GM20B (nvsass)", "file": "src/isa/nvsass/sm53-state.lisp", "line": 12 },
-        { "id": "mem:lpddr4", "kind": "memory", "group": "console", "label": "4 GiB LPDDR4", "file": "src/sys/nx/mem.lisp", "line": 16 },
-        { "id": "dir:src/sys/nx", "kind": "folder", "group": "own", "label": "sys/nx", "file": "src/sys/nx/main.lisp", "line": 1 },
-        { "id": "dir:src/os/horizon", "kind": "folder", "group": "shared", "label": "os/horizon", "file": "src/os/horizon/svc.lisp", "line": 1 },
-        { "id": "dir:src/isel", "kind": "folder", "group": "shared", "label": "isel", "file": "src/isel/a64.lisp", "line": 1 },
-        { "id": "dir:src/rec", "kind": "folder", "group": "shared", "label": "rec", "file": "src/rec/a64.lisp", "line": 1 },
-        { "id": "dir:src/present", "kind": "folder", "group": "shared", "label": "present", "file": "src/present/vkgfx.lisp", "line": 1 },
-        { "id": "dir:src/isa/vk", "kind": "folder", "group": "pc", "label": "isa/vk (Vulkan)", "file": "src/isa/vk/cmd.lisp", "line": 1 },
-        { "id": "dir:resolute/vulkan", "kind": "folder", "group": "pc", "label": "resolute/vulkan", "file": "tools/ctil/resolute/vulkan/vk.c", "line": 1 },
-        { "id": "loose:src/core/grvenc.lisp", "kind": "file", "group": "loose", "label": "core/grvenc.lisp", "file": "src/core/grvenc.lisp", "line": 27, "own_macro": true }
+        { "id": "cpu:b", "kind": "processor", "group": "console", "label": "Example CPU B", "file": "example/isa/cpu-b/state.lisp", "line": 10 },
+        { "id": "dev:gpu-b", "kind": "device", "group": "console", "label": "Example GPU B", "file": "example/isa/gpu-b/state.lisp", "line": 12 },
+        { "id": "mem:ram-b", "kind": "memory", "group": "console", "label": "Unified RAM", "file": "example/sys/handheld-b/mem.lisp", "line": 16 },
+        { "id": "dir:example/sys/handheld-b", "kind": "folder", "group": "own", "label": "sys/handheld-b", "file": "example/sys/handheld-b/main.lisp", "line": 1 },
+        { "id": "dir:example/isel", "kind": "folder", "group": "shared", "label": "isel (example)", "file": "example/isel/cpu-b.lisp", "line": 1 },
+        { "id": "dir:example/rec", "kind": "folder", "group": "shared", "label": "rec (example)", "file": "example/rec/cpu-b.lisp", "line": 1 },
+        { "id": "dir:example/present", "kind": "folder", "group": "shared", "label": "present (example)", "file": "example/present/host-gpu.lisp", "line": 1 },
+        { "id": "dir:example/host/gpu", "kind": "folder", "group": "pc", "label": "host/gpu (example)", "file": "example/host/gpu/cmd.lisp", "line": 1 },
+        { "id": "loose:example/core/macro-helper.lisp", "kind": "file", "group": "loose", "label": "core/macro-helper.lisp", "file": "example/core/macro-helper.lisp", "line": 27, "own_macro": true }
       ],
       "links": [
-        { "from": "dir:src/sys/nx", "to": "cpu:a57", "how": "declared", "n": 1 },
-        { "from": "dir:src/sys/nx", "to": "dev:gm20b", "how": "declared", "n": 1 },
-        { "from": "dir:src/sys/nx", "to": "mem:lpddr4", "how": "declared", "n": 1 },
-        { "from": "dir:src/sys/nx", "to": "dir:src/os/horizon", "how": "called", "n": 72 },
-        { "from": "cpu:a57", "to": "dir:src/isel", "how": "called", "n": 34 },
-        { "from": "cpu:a57", "to": "dir:src/rec", "how": "called", "n": 41 },
-        { "from": "dev:gm20b", "to": "dir:src/present", "how": "called", "n": 58 },
-        { "from": "dir:src/present", "to": "dir:src/isa/vk", "how": "called", "n": 165 },
-        { "from": "dir:src/isa/vk", "to": "dir:resolute/vulkan", "how": "called", "n": 42 },
-        { "from": "dir:src/present", "to": "loose:src/core/grvenc.lisp", "how": "declared", "n": 0 }
+        { "from": "dir:example/sys/handheld-b", "to": "cpu:b", "how": "declared", "n": 1 },
+        { "from": "dir:example/sys/handheld-b", "to": "dev:gpu-b", "how": "declared", "n": 1 },
+        { "from": "dir:example/sys/handheld-b", "to": "mem:ram-b", "how": "declared", "n": 1 },
+        { "from": "cpu:b", "to": "dir:example/isel", "how": "called", "n": 18 },
+        { "from": "cpu:b", "to": "dir:example/rec", "how": "called", "n": 21 },
+        { "from": "dev:gpu-b", "to": "dir:example/present", "how": "called", "n": 30 },
+        { "from": "dir:example/present", "to": "dir:example/host/gpu", "how": "called", "n": 82 },
+        { "from": "dir:example/present", "to": "loose:example/core/macro-helper.lisp", "how": "declared", "n": 0 }
       ],
       "registered": [],
-      "loose": ["loose:src/core/grvenc.lisp"]
+      "loose": ["loose:example/core/macro-helper.lisp"]
     }
   ],
   "presenters": [
     {
-      "id": "present:vk",
-      "label": "Vulkan 1.3",
+      "id": "example:gpu-host",
+      "label": "Example GPU Host",
       "tier": "primary",
-      "sharedCoreGfx": 24,
-      "presentSpecific": 23,
-      "platforms": ["Linux", "Windows", "Android", "FreeBSD"],
-      "resolutes": ["resolute/vulkan", "resolute/window", "resolute/common"],
-      "capabilities": ["GRV FP", "Guest Mem"]
-    },
-    {
-      "id": "present:dx12",
-      "label": "Direct3D 12",
-      "tier": "primary",
-      "sharedCoreGfx": 13,
-      "presentSpecific": 9,
-      "platforms": ["Windows"],
-      "resolutes": ["resolute/dx12", "resolute/win32", "resolute/common"],
-      "capabilities": ["GRV FP"]
-    },
-    {
-      "id": "present:mtl",
-      "label": "Metal 4",
-      "tier": "primary",
-      "sharedCoreGfx": 9,
+      "sharedCoreGfx": 12,
       "presentSpecific": 8,
-      "platforms": ["macOS", "iOS"],
-      "resolutes": ["resolute/metal", "resolute/window", "resolute/common"],
-      "capabilities": ["GRV FP", "Clears-only path"]
+      "platforms": ["Linux", "Windows", "macOS"],
+      "resolutes": ["example/resolute/gpu"],
+      "capabilities": ["Example data"]
     },
     {
-      "id": "present:sw",
-      "label": "Software Rasteriser",
+      "id": "example:sw",
+      "label": "Example Software Host",
       "tier": "fallback",
-      "sharedCoreGfx": 3,
-      "presentSpecific": 7,
-      "platforms": ["Linux", "Windows", "macOS", "FreeBSD", "Android", "iOS", "DOS"],
-      "resolutes": ["resolute/screen", "resolute/console", "resolute/dos", "resolute/common"],
-      "capabilities": ["SW Raster", "GRV FP"]
+      "sharedCoreGfx": 4,
+      "presentSpecific": 5,
+      "platforms": ["All"],
+      "resolutes": ["example/resolute/screen"],
+      "capabilities": ["Example data"]
     }
   ],
   "follows": [
     {
       "instruction": "add",
-      "guest": "isa.ppc::ppu",
+      "guest": "example::cpu-a",
       "host": "wasm",
-      "commit": "sample-static",
+      "commit": "example-data",
       "steps": [
         {
-          "title": "Guest encoding (OE=0, Rc=0)",
-          "text": ["XO-form opcode 31, RT=3, RA=4, RB=5", "word = 0x7C642A14"],
-          "file": "src/isa/ppc/gen/enc.lisp",
-          "line": 42
+          "title": "Example DEFINSN semantics",
+          "text": ["(set-reg (gpr rd) (wrap 64 (+ (reg (gpr ra)) (reg (gpr rb)))))"],
+          "file": "example/isa/cpu-a/int.lisp",
+          "line": 12
         },
         {
-          "title": "DEFINSN semantics",
-          "text": ["(set-reg (gpr rt) (wrap 64 (+ (reg (gpr ra)) (reg (gpr rb)))))"],
-          "file": "src/isa/ppc/int.lisp",
-          "line": 31
-        },
-        {
-          "title": "Symexec normal form",
-          "text": ["((:gpr rt) . (wrap 64 (+ (reg (gpr ra)) (reg (gpr rb)))))"],
-          "file": "src/isel/symexec.lisp",
-          "line": 1
-        },
-        {
-          "title": "ISel cover + SAT proof -> Wasm",
-          "text": ["tile: wasm.i64.add", "SAT proved equivalent for all 2^128 inputs"],
-          "file": "src/isel/prove.lisp",
-          "line": 1
-        },
-        {
-          "title": "WebAssembly emission",
+          "title": "Example WebAssembly emission",
           "text": ["(func (export \"f\") (param i64 i64) (result i64)", "  local.get 0  local.get 1  i64.add)"],
-          "file": "src/rec/emitwasm.lisp",
+          "file": "example/rec/emitwasm.lisp",
           "line": 1
         }
       ],
@@ -198,53 +142,10 @@
         "params": ["i64", "i64"],
         "result": "i64"
       }
-    },
-    {
-      "instruction": "addu",
-      "guest": "isa.mips::r3000a",
-      "host": "x86-64",
-      "commit": "sample-static",
-      "steps": [
-        {
-          "title": "DEFINSN semantics",
-          "text": ["(set-reg (gpr rd) (wrap 32 (+ (reg (gpr rs)) (reg (gpr rt)))))"],
-          "file": "src/isa/mips/int.lisp",
-          "line": 22
-        },
-        {
-          "title": "Published x86-64 plan",
-          "text": ["tile: ADD.r32.r/m32 (or LEA.r32.m)", "SAT proved equivalent on 32-bit GPR lanes"],
-          "file": "src/isel/x86.lisp",
-          "line": 1
-        }
-      ]
-    },
-    {
-      "instruction": "addu",
-      "guest": "isa.mips::vr4300",
-      "host": "a64",
-      "commit": "sample-static",
-      "steps": [
-        {
-          "title": "DEFINSN semantics",
-          "text": ["(set-reg (gpr rd) (sext 32 64 (wrap 32 (+ (reg (gpr rs)) (reg (gpr rt))))))"],
-          "file": "src/isa/mips/int.lisp",
-          "line": 22
-        },
-        {
-          "title": "Published A64 plan",
-          "text": ["tile: ADD.w + SXTW", "SAT proved equivalent on 64-bit sign-extended result"],
-          "file": "src/isel/a64.lisp",
-          "line": 1
-        }
-      ]
     }
   ],
   "instruction_paths": [
-    { "isa": "ppc", "kind": "cpu-guest+host", "isel": ["isel/ppc", "isel/guest-ppc"], "rec": ["rec/ppc"], "models": ["cell", "broadway", "gekko"], "machines": ["ps3", "wii", "gc", "wiiu", "x360"] },
-    { "isa": "a64", "kind": "cpu-guest+host", "isel": ["isel/a64"], "rec": ["rec/a64"], "models": ["a57", "oryon"], "machines": ["nx", "ounce"] },
-    { "isa": "spu", "kind": "cpu-guest", "isel": ["isel/spugrv"], "rec": ["rec/spu"], "models": ["cell-spu"], "machines": ["ps3"] },
-    { "isa": "rsx", "kind": "gpu", "isel": ["isel/rsxgrv", "isel/rsxfp"], "rec": [], "models": ["nv47"], "machines": ["ps3"] },
-    { "isa": "nvsass", "kind": "gpu", "isel": ["isel/grvnv"], "rec": [], "models": ["sm53", "sm86"], "machines": ["nx", "ounce"] }
+    { "isa": "cpu-a", "kind": "cpu-guest", "isel": ["example/isel/cpu-a"], "rec": ["example/rec/cpu-a"], "models": ["rev1"], "machines": ["example-a"] },
+    { "isa": "cpu-b", "kind": "cpu-guest", "isel": ["example/isel/cpu-b"], "rec": ["example/rec/cpu-b"], "models": ["rev1", "rev2"], "machines": ["example-b"] }
   ]
 }

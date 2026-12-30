@@ -15,7 +15,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const state = {
   source: 'sample',
-  commit: 'sample-static',
+  commit: 'example',
+  indexComplete: false,
   kits: [],
   kitCache: new Map(),
   crossLoose: new Map(), // file/id -> Set(kitId)
@@ -144,22 +145,25 @@ function rebuildCrossKitLoose() {
   }
   const derived = [];
   const totalLoaded = kitsLoaded.length;
+  const totalIndexed = state.kits.length || totalLoaded;
+  const allIndexedLoaded = state.indexComplete && totalIndexed > 0 && totalLoaded >= totalIndexed;
   for (const g of kitsLoaded) {
     for (const n of g.nodes) {
       if (!n.loose) continue;
       const key = n.file || n.id;
       const hits = state.crossLoose.get(key)?.size || 1;
-      const inAll = totalLoaded > 1 && hits === totalLoaded;
+      const inAll = allIndexedLoaded && hits === totalIndexed;
       const cert = !n.ownMacro && inAll ? 'certain' : 'to_be_checked';
+      const looked = `${totalLoaded} of ${totalIndexed} kits looked at`;
       const note = n.ownMacro
-        ? 'Nothing in this kit calls it, and it calls a macro of its own as it loads (own_macro). It may still be in use.'
+        ? `Nothing in this kit (${g.kit}) calls it, and it calls a macro of its own as it loads (own_macro). It may still be in use (${looked}).`
         : inAll
-          ? `Nothing in any loaded kit (${hits}/${totalLoaded}) calls it. Loaded is not the same as used in a game; tests may still use it.`
-          : `Nothing in this kit (${g.kit}) calls it. Another console's kit or tests may use the file.`;
+          ? `Nothing in any kit (${hits}/${totalIndexed}, complete index) calls it. Loaded is not the same as used in a game; tests may still use it.`
+          : `Nothing in this kit (${g.kit}) calls it (${hits} of ${totalLoaded} loaded; ${looked}). Another console's kit or tests may use the file.`;
       derived.push({
         id: `L-${g.kit}-${n.id}`,
         certainty: cert,
-        area: inAll ? 'Loose across all loaded kits' : 'Loose in this kit',
+        area: inAll ? 'Loose across every kit' : 'Loose in this kit',
         code: n.ownMacro ? 'LOOSE_OWN_MACRO' : inAll ? 'LOOSE_ALL_KITS' : 'LOOSE_IN_KIT',
         targetId: n.id,
         targetLabel: n.file || n.label,
@@ -225,6 +229,7 @@ async function loadDataset() {
   if (index && Array.isArray(index.kits)) {
     state.source = 'generated';
     state.commit = index.commit || 'main';
+    state.indexComplete = Boolean(index.complete);
     state.kits = index.kits;
     state.presenters = index.presenters || [];
     state.instructionPaths = index.instruction_paths || [];
@@ -245,8 +250,9 @@ async function loadDataset() {
     state.follows = follows;
   } else {
     if (!sample) throw new Error('Could not load data/index.json or sample.json');
-    state.source = sample.source || 'sample';
-    state.commit = sample.commit || 'sample-static';
+    state.source = 'sample';
+    state.commit = sample.commit || 'example';
+    state.indexComplete = false;
     state.kits = sample.kits || [];
     for (const k of state.kits) {
       if (k.nodes) state.kitCache.set(`${k.kit}:${k.mode || 'hle'}`, normalizeKitGraph(k));
@@ -257,8 +263,12 @@ async function loadDataset() {
     state.instructionPaths = sample.instruction_paths || [];
   }
 
-  $('#source-label').textContent = state.source;
+  const isSample = state.source === 'sample';
+  $('#source-label').textContent = isSample ? 'example data' : state.source;
   $('#commit-hash').textContent = state.commit;
+  $('#sample-banner').classList.toggle('hidden', !isSample);
+  const dot = $('#repo-pill .status-dot');
+  if (dot) dot.classList.toggle('sample', isSample);
   $('#badge-machines').textContent = String(countAllMachines());
   $('#badge-presenters').textContent = String(state.presenters.length);
 
@@ -315,7 +325,9 @@ function initTheme() {
   if (!saved) {
     try { saved = localStorage.getItem('pencil-theme'); } catch {}
   }
-  setTheme(['paper', 'day', 'dusk'].includes(saved) ? saved : 'dusk');
+  const sysDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const fallback = sysDark ? 'dusk' : 'day';
+  setTheme(['paper', 'day', 'dusk'].includes(saved) ? saved : fallback);
   $$('.theme-btn').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.theme)));
 }
 
@@ -717,14 +729,16 @@ function renderAudit() {
   const certain = state.audit.filter((f) => (f.certainty || f.status) === 'certain').length;
   const check = state.audit.length - certain;
   const totalLoaded = state.kitCache.size;
-  const looseAll = totalLoaded > 1
-    ? [...state.crossLoose.values()].filter((s) => s.size === totalLoaded).length
+  const totalIndexed = state.kits.length || totalLoaded;
+  const allIndexedLoaded = state.indexComplete && totalIndexed > 0 && totalLoaded >= totalIndexed;
+  const looseAll = allIndexedLoaded
+    ? [...state.crossLoose.values()].filter((s) => s.size === totalIndexed).length
     : state.crossLoose.size;
   const kpis = [
     { label: 'Total Findings', value: state.audit.length, cls: '' },
-    { label: 'Certain', value: certain, cls: 'warn' },
+    { label: 'Certain', value: certain, cls: certain ? 'warn' : 'ok' },
     { label: 'To Be Checked', value: check, cls: '' },
-    { label: totalLoaded > 1 ? `Loose in all ${totalLoaded} kits` : 'Loose in kit', value: looseAll, cls: looseAll ? 'warn' : 'ok' },
+    { label: allIndexedLoaded ? `Loose in all ${totalIndexed} kits` : `Kits looked at`, value: allIndexedLoaded ? looseAll : `${totalLoaded} / ${totalIndexed}`, cls: allIndexedLoaded && looseAll ? 'warn' : '' },
   ];
   $('#audit-kpis').innerHTML = kpis
     .map((k) => `<div class="kpi-card"><div class="kpi-label">${esc(k.label)}</div><div class="kpi-value ${k.cls}">${k.value}</div></div>`)
@@ -1093,7 +1107,7 @@ async function main() {
   });
 
   await loadDataset();
-  await loadKitGraph('ps3');
+  await loadKitGraph(state.kits[0]?.kit || 'example-a');
 }
 
 main().catch((err) => { console.error(err); });
