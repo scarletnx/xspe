@@ -106,14 +106,9 @@
           h (mix64 h (a64-exc cpu))
           h (mix64 h (a64-refused cpu))
           h (mix64 h (logior (ash *a64-excl-mask* 16) (ash (a64-excl-size cpu) 1) (a64-excl-on cpu)))
-          h (mix64 h (a64-excl-addr cpu))
-          h (mix64 h (aref (a64-sr cpu) +sr-esr-el1+))
-          h (mix64 h (aref (a64-sr cpu) +sr-elr-el1+))
-          h (mix64 h (aref (a64-sr cpu) +sr-far-el1+))
-          h (mix64 h (aref (a64-sr cpu) isa.a64::+sr-spsr-el1+))
-          h (mix64 h (aref (a64-sr cpu) +sr-esr-el3+))
-          h (mix64 h (aref (a64-sr cpu) +sr-elr-el3+))
-          h (mix64 h (aref (a64-sr cpu) isa.a64::+sr-spsr-el3+)))
+          h (mix64 h (a64-excl-addr cpu)))
+    (dotimes (i 128) (setq h (mix64 h (aref (a64-sr cpu) i))))
+    (setq h (mix64 (mix64 h (isa.a64::a64-tpidr cpu)) (isa.a64::a64-tpidrro cpu)))
     h))
 
 (defun state-same-p (a b)
@@ -1333,6 +1328,52 @@
             +accesses+ +each-words+ bad still))
   nil)
 
+;;; ---- 9b. MRS and MSR of each register that has a form of its own, at EL1 with either SP and at EL0 ----------
+(defmacro define-sysreg-words ()
+  (let ((words (loop for n in isel::*a57diff-sysregs* for k from 1
+                     collect (isa-encode 'isa.a64::a64 n :rt (if (= (mod k 5) 0) 31 (mod k 20))))))
+    `(progn
+       (declaim (type (simple-array u32 (,(length words))) *sysreg-words*))
+       (defparameter *sysreg-words* (make-array ,(length words) :element-type 'u32 :initial-contents ',words))
+       (defconstant +sysregs+ ,(length words)))))
+(define-sysreg-words)
+
+(defun sysreg-run (k pstate rec-p)
+  "the K-th form between two instructions of arithmetic -> the state in one hash"
+  (declare (type u32 k pstate) (type boolean rec-p))
+  (rec-reset)
+  (setup-pt +org+)
+  (put-word +org+ (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+  (put-word (+ +org+ 4) (aref *sysreg-words* k))
+  (put-word (+ +org+ 8) (a64w isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 3 :sh 0))
+  (put-word (+ +org+ 12) (a64w isa.a64::b-uncond :imm26 0))
+  (init-el1-mmu *b* +org+ 1)
+  (dotimes (r 31) (setf (aref (a64-x *b*) r) (wrap 64 (* (+ k r 1) #x9E3779B97F4A7C15))))
+  (macrolet ((fill (&rest names)
+               `(progn ,@(loop for n in names for i from 7
+                               collect `(setf (aref (a64-sr *b*) ,n) (wrap 64 (* (+ k ,i) #xBF58476D1CE4E5B9)))))))
+    (fill isa.a64::+sr-elr-el1+ isa.a64::+sr-spsr-el1+ isa.a64::+sr-esr-el1+ isa.a64::+sr-far-el1+ isa.a64::+sr-par-el1+
+          isa.a64::+sr-tpidr-el1+ isa.a64::+sr-contextidr-el1+ isa.a64::+sr-mdscr-el1+))
+  (isa.a64::a64-set-pstate *b* pstate)
+  (one-turn *b* 4 rec-p)
+  (cpu-hash *b*))
+
+(defun test-each-sysreg ()
+  (let ((bad 0) (n0 0) (n 0))
+    (declare (type u32 bad n0 n))
+    (dotimes (m 3)
+      (let ((p (case m (0 #x3C5) (1 #x3C4) (t #x3C0))))
+        (declare (type u32 p))
+        (setq n0 (all-stepped))
+        (dotimes (k +sysregs+)
+          (unless (= (sysreg-run k p nil) (sysreg-run k p t))
+            (setq bad (+ bad 1) *fail-count* (+ *fail-count* 1))
+            (format t "sysreg ~D at PSTATE ~D DIFFERS~%" k p)))
+        (when (= m 0) (setq n (- (all-stepped) n0)))))
+    (unless (= n 0) (setq *fail-count* (+ *fail-count* 1)))
+    (format t "MRS and MSR of a register, ~D forms at EL1h, EL1t and EL0: ~D differ, ~D stepped at EL1h~%" +sysregs+ bad n))
+  nil)
+
 ;;; ---- 10. The same among each other and among arithmetic, in one block --------------------------------------
 (defconstant +mix-words+ 24)
 (defconstant +mixes+ 400)
@@ -1417,6 +1458,7 @@
   (test-fill)
   (test-clear)
   (test-each-access)
+  (test-each-sysreg)
   (test-mixes)
   (if (= *fail-count* 0) 0 1))
 

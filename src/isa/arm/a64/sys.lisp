@@ -123,6 +123,8 @@
     (case rule
       (:el0 nil)
       (:el1 '(when (< el 1) (raise :illegal)))
+      ;; SP_EL0: UNDEFINED where it is the SP, too
+      (:el1-spsel '(when (or (< el 1) (= (logand (a64-pstate cpu) 1) 0)) (raise :illegal)))
       (:el2 '(when (< el 2) (raise :illegal)))
       (:el3 '(when (< el 3) (raise :illegal)))
       (:el0-uct (el0-ctl 'sctlr-el1 15))
@@ -169,7 +171,7 @@
                            16 0)))
       (:ccsidr (let ((c (model-prop (isa-model 'a64) :ccsidr)))
                  `(case (logand (sreg csselr-el1) 15) (0 ,(first c)) (1 ,(second c)) (2 ,(third c)) (t 0))))
-      (:sp-el0 '(if (= (logand (a64-pstate cpu) 1) 0) (progn (raise :illegal) 0) (aref (a64-sp cpu) 0)))
+      (:sp-el0 '(aref (a64-sp cpu) 0))
       (:sp-el1 '(a64-sp-of cpu 1))
       (:sp-el2 '(a64-sp-of cpu 2))
       (:spsel '(logand (a64-pstate cpu) 1))
@@ -219,7 +221,7 @@
          (t `(progn (setf (sreg ,name) v)
                     ,@(when (sr-prop entry :flush)
                         (case name (ttbr0-el1 '((a64-tlb-switch-lower cpu))) (ttbr1-el1 '((a64-tlb-switch cpu))) (t '((a64-tlb-flush cpu)))))))))
-      (:sp-el0 '(if (= (logand (a64-pstate cpu) 1) 0) (raise :illegal) (setf (aref (a64-sp cpu) 0) v)))
+      (:sp-el0 '(setf (aref (a64-sp cpu) 0) v))
       (:sp-el1 '(a64-set-sp-of cpu 1 v))
       (:sp-el2 '(a64-set-sp-of cpu 2 v))
       (:spsel '(a64-set-pstate cpu (logior (logand (a64-pstate cpu) #xFFFFFFFE) (logand v 1))))
@@ -345,6 +347,30 @@
              ((= key (sysreg 3 4 4 1)) (set-reg fpsr (logand (wrap 32 v) +a57-fpsr-mask+)))
              ((= key (sysreg 3 13 0 2)) (set-reg tpidr v))
              (t (raise :illegal)))))))
+
+;;; ---- the registers of the table that are instructions of their own (a57) ---------------
+;; MRS and MSR of one register (its :FORM, sreg.lisp), as the general ones above have them: what the recompiler has a plan
+;; for, where the general form is a table of every register
+(defmacro define-a57-sysreg-forms ()
+  `(progn
+     ,@(loop for e in *a57-sysregs* for form = (sr-prop e :form)
+             append (flet ((name (op) (intern (format nil "~A-~A" op (symbol-name (car e))) :isa.a64))
+                           (doc (op) (format nil "~A ~(~A~)" op (car e))))
+                      ;; the fields that are fixed, which a trap's ISS names
+                      (let ((fixes (mapcar #'list '(o0 op1 crn crm op2) (cons (- (first (second e)) 2) (cdr (second e))))))
+                        `(,@(when (member form '(:r :rw))
+                              `((defa64x ,(name "MRS") mrs ,fixes (:doc ,(doc "mrs"))
+                                  (let ((el (pstate-el)) ,@fixes)
+                                    (declare (ignorable el o0 op1 crn crm op2))
+                                    (sr-check ,(sr-access e) t)
+                                    (set-x rt 64 ,(sr-read-form e))))))
+                          ,@(when (member form '(:w :rw))
+                              `((defa64x ,(name "MSR") msr-reg ,fixes (:doc ,(doc "msr"))
+                                  (let ((el (pstate-el)) (v (xreg rt 64)) ,@fixes)
+                                    (declare (ignorable el o0 op1 crn crm op2))
+                                    (sr-check ,(sr-access e) nil)
+                                    ,(sr-write-form e)))))))))))
+(when-a64-has (:el3) (define-a57-sysreg-forms))
 
 ;;; ---- MSR (immediate): PSTATE's SPSel, DAIFSet, DAIFClr (a57) --------------------------
 ;; op1 0 op2 5 SPSel (UNDEFINED at EL0); op1 3 op2 6 DAIFSet, 7 DAIFClr (at EL0

@@ -7,7 +7,7 @@
 ;;;; IMPLEMENTATION DEFINED ones of [A57TRM] 4.3 *(unverified)*, as QEMU's
 ;;;; target/arm/cortex-regs.c has them). A line:
 ;;;;
-;;;;   (name (op0 op1 crn crm op2) access [kind] [:reset v] [:flush t] [:ro t] [:wo t])
+;;;;   (name (op0 op1 crn crm op2) access [kind] [:reset v] [:flush t] [:ro t] [:wo t] [:form f])
 ;;;;
 ;;;; ACCESS is who reaches it (sys.lisp, A64-SR-ACCESS):
 ;;;;
@@ -25,7 +25,9 @@
 ;;;; software writes it reads back); :const a model property or 0; a
 ;;;; keyword of its own (:nzcv, :daif, :spsel ...), which sys.lisp reads
 ;;;; and writes. :flush: a write empties the TLB (mmu.lisp). :ro: MSR is
-;;;; UNDEFINED; :wo: MRS is. :reset: the value at reset (A64-RESET), else 0.
+;;;; UNDEFINED; :wo: MRS is. :form: MRS (:r), MSR (:w) or both (:rw) of it
+;;;; are instructions of their own (sys.lisp), for the recompiler: a write
+;;;; there changes nothing before the next exception, ERET or MRS. :reset: the value at reset (A64-RESET), else 0.
 ;;;; Every other encoding is UNDEFINED, except the ID space op0 3, op1 0,
 ;;;; CRn 0, CRm 1-7, which reads as zero at EL1 [SAILARM] (the ID
 ;;;; registers not allocated in ARMv8.0, RAZ).
@@ -87,7 +89,7 @@
       ;; control
       (sctlr-el1 (3 0 1 0 0) :el1 :store :flush t)
       (actlr-el1 (3 0 1 0 1) :el1)
-      (cpacr-el1 (3 0 1 0 2) :el1)
+      (cpacr-el1 (3 0 1 0 2) :el1 :form :r)
       (sctlr-el2 (3 4 1 0 0) :el2 :store :flush t)
       (actlr-el2 (3 4 1 0 1) :el2)
       (hcr-el2 (3 4 1 1 0) :el2 :store :flush t)
@@ -113,13 +115,13 @@
       (tcr-el3 (3 6 2 0 2) :el3 :store :flush t)
       (dacr32-el2 (3 4 3 0 0) :el2)
       ;; PSTATE and the exception state
-      (spsr-el1 (3 0 4 0 0) :el1)
-      (elr-el1 (3 0 4 0 1) :el1)
-      (sp-el0 (3 0 4 1 0) :el1 :sp-el0)
+      (spsr-el1 (3 0 4 0 0) :el1 :form :rw)
+      (elr-el1 (3 0 4 0 1) :el1 :form :rw)
+      (sp-el0 (3 0 4 1 0) :el1-spsel :sp-el0 :form :rw)
       (spsel (3 0 4 2 0) :el1 :spsel)
       (currentel (3 0 4 2 2) :el1 :currentel :ro t)
       (nzcv (3 3 4 2 0) :el0 :nzcv)
-      (daif (3 3 4 2 1) :el0-uma :daif)
+      (daif (3 3 4 2 1) :el0-uma :daif :form :r)
       (fpcr (3 3 4 4 0) :el0-fp :fpcr)
       (fpsr (3 3 4 4 1) :el0-fp :fpsr)
       (spsr-el2 (3 4 4 0 0) :el2)
@@ -134,9 +136,9 @@
       (sp-el2 (3 6 4 1 0) :el3 :sp-el2)
       ;; faults
       (ifsr32-el2 (3 4 5 0 1) :el2)
-      (afsr0-el1 (3 0 5 1 0) :el1)
-      (afsr1-el1 (3 0 5 1 1) :el1)
-      (esr-el1 (3 0 5 2 0) :el1)
+      (afsr0-el1 (3 0 5 1 0) :el1 :form :rw)
+      (afsr1-el1 (3 0 5 1 1) :el1 :form :rw)
+      (esr-el1 (3 0 5 2 0) :el1 :form :rw)
       (afsr0-el2 (3 4 5 1 0) :el2)
       (afsr1-el2 (3 4 5 1 1) :el2)
       (esr-el2 (3 4 5 2 0) :el2)
@@ -144,11 +146,11 @@
       (afsr0-el3 (3 6 5 1 0) :el3)
       (afsr1-el3 (3 6 5 1 1) :el3)
       (esr-el3 (3 6 5 2 0) :el3)
-      (far-el1 (3 0 6 0 0) :el1)
+      (far-el1 (3 0 6 0 0) :el1 :form :rw)
       (far-el2 (3 4 6 0 0) :el2)
       (hpfar-el2 (3 4 6 0 4) :el2)
       (far-el3 (3 6 6 0 0) :el3)
-      (par-el1 (3 0 7 4 0) :el1)
+      (par-el1 (3 0 7 4 0) :el1 :form :rw)
       ;; the PMU, as state (no events counted)
       (pmintenset-el1 (3 0 9 14 1) :el1 :pmint-set)
       (pmintenclr-el1 (3 0 9 14 2) :el1 :pmint-clr)
@@ -174,17 +176,17 @@
       (mair-el3 (3 6 10 2 0) :el3 :store :flush t)
       (amair-el3 (3 6 10 3 0) :el3)
       ;; vectors, reset
-      (vbar-el1 (3 0 12 0 0) :el1)
+      (vbar-el1 (3 0 12 0 0) :el1 :form :rw)
       (isr-el1 (3 0 12 1 0) :el1 :isr :ro t)
       (vbar-el2 (3 4 12 0 0) :el2)
       (vbar-el3 (3 6 12 0 0) :el3)
       (rvbar-el3 (3 6 12 0 1) :el3 :rvbar :ro t)
       (rmr-el3 (3 6 12 0 2) :el3 :rmr :reset 1)
       ;; thread and context identifiers
-      (contextidr-el1 (3 0 13 0 1) :el1)
-      (tpidr-el1 (3 0 13 0 4) :el1)
-      (tpidr-el0 (3 3 13 0 2) :el0 :tpidr)
-      (tpidrro-el0 (3 3 13 0 3) :el0-tpidrro :tpidrro)
+      (contextidr-el1 (3 0 13 0 1) :el1 :form :rw)
+      (tpidr-el1 (3 0 13 0 4) :el1 :form :rw)
+      (tpidr-el0 (3 3 13 0 2) :el0 :tpidr :form :w)
+      (tpidrro-el0 (3 3 13 0 3) :el0-tpidrro :tpidrro :form :w)
       (tpidr-el2 (3 4 13 0 2) :el2)
       (tpidr-el3 (3 6 13 0 2) :el3)
       ;; the generic timer
@@ -218,7 +220,7 @@
       ;; debug, as state
       (osdtrrx-el1 (2 0 0 0 2) :el1)
       (mdccint-el1 (2 0 0 2 0) :el1)
-      (mdscr-el1 (2 0 0 2 2) :el1)
+      (mdscr-el1 (2 0 0 2 2) :el1 :form :rw)
       (osdtrtx-el1 (2 0 0 3 2) :el1)
       (oseccr-el1 (2 0 0 6 2) :el1)
       (dbgbvr0-el1 (2 0 0 0 4) :el1) (dbgbcr0-el1 (2 0 0 0 5) :el1)
@@ -250,12 +252,15 @@
     (logior (ash (- op0 2) 14) (ash op1 11) (ash crn 7) (ash crm 3) op2))
 
   (defun sr-has-kind (entry)
-    (let ((k (fourth entry))) (and k (not (member k '(:ro :wo :reset :flush))))))
+    (let ((k (fourth entry))) (and k (not (member k '(:ro :wo :reset :flush :form))))))
   (defun sr-kind (entry) (if (sr-has-kind entry) (fourth entry) :store))
   (defun sr-access (entry) (third entry))
   (defun sr-prop (entry key) (getf (if (sr-has-kind entry) (cddddr entry) (cdddr entry)) key))
   ;; a register with a slot of A64-SR: :store, and a timer's CTL (its ENABLE and
   ;; IMASK; ISTATUS computed when read)
+  (defun sr-quiet-write-p (index)
+    "is INDEX, +SR-<name>+, a register's whose MSR is an instruction of its own (:FORM)?"
+    (some (lambda (e) (and (member (sr-prop e :form) '(:w :rw)) (string= (format nil "+SR-~A+" (car e)) (string index)))) *a57-sysregs*))
   (defun sr-stored (entry) (member (sr-kind entry) '(:store :ctl-p :ctl-v :ctl-hp :ctl-ps :rmr)))
 
   (defun sr-const-name (entry) (intern (format nil "+SR-~A+" (symbol-name (car entry))) :isa.a64))
