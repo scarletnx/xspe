@@ -77,20 +77,38 @@
 
 ;;; ---- registers -----------------------------------------------------------------------
 
-(defsemantics r3000a gte-orgb ()
+;; macros, so that a store of a register holds its read (a store's value is planned as written)
+(defmacro gte-ir-5bit (i)
+  "data register I (an IR) divided by 80h, saturated to 0..1Fh"
+  `(saturate 0 #x1F (ash (sext 32 (gte-d ,i)) -7)))
+(defmacro gte-orgb-value ()
   "ORGB: IR1-3 divided by 80h, saturated to 0..1Fh, as 5:5:5 bits"
-  (logior (saturate 0 #x1F (ash (sext 32 (gte-d 9)) -7))
-          (ash (saturate 0 #x1F (ash (sext 32 (gte-d 10)) -7)) 5)
-          (ash (saturate 0 #x1F (ash (sext 32 (gte-d 11)) -7)) 10)))
+  `(logior (gte-ir-5bit 9) (ash (gte-ir-5bit 10) 5) (ash (gte-ir-5bit 11) 10)))
+
+(defmacro gte-register (r)
+  "the value of GTE register R (0-63) as mfc2/cfc2/swc2 read it"
+  `(cond ((= ,r 15) (gte-d 14))
+         ((or (= ,r 28) (= ,r 29)) (gte-orgb-value))
+         ((< ,r 32) (gte-d ,r))
+         (t (gte-c (- ,r 32)))))
 
 (defsemantics r3000a gte-read ((r (unsigned-byte 6)))
   "the value mfc2/cfc2/swc2 read from GTE register R (0-63)"
-  (cond ((= r 15) (gte-d 14))
-        ((or (= r 28) (= r 29)) (gte-orgb cpu))
-        ((< r 32) (gte-d r))
-        (t (gte-c (- r 32)))))
+  (gte-register r))
 
-(defsemantics r3000a gte-write ((r (unsigned-byte 6)) (v (unsigned-byte 32)))
+;; A GTE command is some hundred operations, more than a plan search follows, and a write of register R has cases
+;; that may name one another.  The interpreter runs the function
+;; of the semantics; the instruction calls the same function, declared (DEFCALL) with what it reads and writes
+(defmacro def-gte-command (name (&rest params) &body body)
+  "the command's semantics NAME (DEFSEMANTICS) and the call of it that its instruction makes, NAME-CALL"
+  `(progn
+     (defsemantics r3000a ,name ,params ,@body)
+     (defcall ,(intern (format nil "~A-CALL" (symbol-name name)) (symbol-package name)) (cpu mips) ,params nil
+         (:memory nil :channels nil :blocking nil :registers (:read (cop2d cop2c) :write (cop2d cop2c))
+          :flags nil :end-block nil)
+       (,name cpu ,@(mapcar #'first params)))))
+
+(def-gte-command gte-write ((r (unsigned-byte 6)) (v (unsigned-byte 32)))
   "mtc2/ctc2/lwc2: write V to GTE register R (0-63)"
   (case r
     ((1 3 5 8 9 10 11) (set-reg cop2d r (wrap 32 (sext 16 v))))
@@ -121,25 +139,23 @@
 
 ;; MTC2: "cop2datRd = rt"
 (defmips mtc2 (:only :r3000a) (:asm "mtc2" rt rd) (:doc "Move To Coprocessor 2 (GTE data)")
-  (if (r3k-cop2-usable) (gte-write cpu rd (wrap 32 (reg gpr rt))) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (gte-write-call cpu rd (wrap 32 (reg gpr rt))) (raise-cpu 2)))
 
 ;; CTC2: "cop2cntRd = rt"
 (defmips ctc2 (:only :r3000a) (:asm "ctc2" rt rd) (:doc "Move Control To Coprocessor 2 (GTE control)")
-  (if (r3k-cop2-usable) (gte-write cpu (+ rd 32) (wrap 32 (reg gpr rt))) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (gte-write-call cpu (+ rd 32) (wrap 32 (reg gpr rt))) (raise-cpu 2)))
 
 ;; LWC2: "cop2dat_rt = [rs+imm]", a word, aligned (rt names the GTE data register)
 (defmips lwc2 (:only :r3000a) (:asm "lwc2" rt (simm imm) rs) (:doc "Load Word to Coprocessor 2 (GTE data)")
-  (let ((a (vaddr rs imm)))
-    (cond ((not (r3k-cop2-usable)) (raise-cpu 2))
-          ((/= (wrap 2 a) 0) (raise :address-error :address a :access :load))
-          (t (gte-write cpu rt (mem 32 a))))))
+  (if (r3k-cop2-usable)
+      (with-vaddr (a (vaddr rs imm) :load 4) (gte-write-call cpu rt (mem 32 a)))
+      (raise-cpu 2)))
 
 ;; SWC2: "[rs+imm] = cop2dat_rt"
 (defmips swc2 (:only :r3000a) (:asm "swc2" rt (simm imm) rs) (:doc "Store Word from Coprocessor 2 (GTE data)")
-  (let ((a (vaddr rs imm)))
-    (cond ((not (r3k-cop2-usable)) (raise-cpu 2))
-          ((/= (wrap 2 a) 0) (raise :address-error :address a :access :store))
-          (t (set-mem 32 a (gte-read cpu rt))))))
+  (if (r3k-cop2-usable)
+      (with-vaddr (a (vaddr rs imm) :store 4) (set-mem 32 a (gte-register rt)))
+      (raise-cpu 2)))
 
 ;; BC2F/BC2T: "jt cop2flg,dest ;-jump never ... jf cop2flg,dest ;-jump
 ;; always ... flag seems to be always false"
@@ -384,17 +400,6 @@
                    (set-reg cop2d 8 (cond ((< ,i0 0) (gte-setflag 12) 0)
                                           ((> ,i0 #x1000) (gte-setflag 12) #x1000)
                                           (t (wrap 16 ,i0))))))))))))
-
-;; A command's work is some hundred operations, more than a plan search follows.  The interpreter runs the function
-;; of its semantics; the instruction calls the same function, declared (DEFCALL) with what it reads and writes
-(defmacro def-gte-command (name (&rest params) &body body)
-  "the command's semantics NAME (DEFSEMANTICS) and the call of it that its instruction makes, NAME-CALL"
-  `(progn
-     (defsemantics r3000a ,name ,params ,@body)
-     (defcall ,(intern (format nil "~A-CALL" (symbol-name name)) (symbol-package name)) (cpu mips) ,params nil
-         (:memory nil :channels nil :blocking nil :registers (:read (cop2d cop2c) :write (cop2d cop2c))
-          :flags nil :end-block nil)
-       (,name cpu ,@(mapcar #'first params)))))
 
 (def-gte-command gte-rtps ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "RTPS on V0 with depth cue"
