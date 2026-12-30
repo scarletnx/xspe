@@ -54,6 +54,17 @@ def draw(ctil, files, facts, work, names_lisp, timeout):
     return c.stdout[a:b + 6] + '\n', data
 
 
+def base_commit():
+    """the tree that is read: where HEAD left origin/main, or HEAD itself where git cannot say that (a shallow clone)"""
+    git = lambda *a: subprocess.run(['git', '-C', str(ROOT), *a], capture_output=True, text=True)
+    base = git('merge-base', 'HEAD', 'origin/main')
+    at = base.stdout.strip() if base.returncode == 0 else 'HEAD'
+    short = git('rev-parse', '--short=10', at).stdout.strip()
+    if base.returncode:
+        print(f'pencil: no merge base of HEAD with origin/main: the commit written is HEAD, {short}', file=sys.stderr)
+    return short
+
+
 def list_machines(cm):
     """print [{"machine", "mode"}] from each src/sys/**/machine.cmake's XSPE_MACHINE_MODES"""
     machines = sorted(p.parent.relative_to(ROOT / 'src/sys').as_posix() for p in (ROOT / 'src/sys').rglob('machine.cmake'))
@@ -88,8 +99,7 @@ def main():
     spec.loader.exec_module(cm)
     if args.list:
         return list_machines(cm)
-    git = lambda *a: subprocess.run(['git', '-C', str(ROOT), *a], capture_output=True, text=True, check=True).stdout.strip()
-    commit = git('rev-parse', '--short=10', git('merge-base', 'HEAD', 'origin/main'))  # the tree that is read
+    commit = base_commit()
     with tempfile.TemporaryDirectory(prefix='pencil-') as tmp:
         work = Path(tmp)
         script = work / 'resolve.cmake'
@@ -103,9 +113,10 @@ def main():
         rel = [os.path.relpath(os.path.realpath(f), ROOT) for f in files]
         rel = [f for f in rel if f.startswith('src/')]
         areas = [f'sys/{args.machine}'] + words('MACHINE_AREAS') + words('MACHINE_BASE') + [f'os/{a}' for a in words('MACHINE_OS')]
-        name = v['MACHINE_NAME'].replace(v['MACHINE_MAKER'] + ' ', '') or args.machine
+        maker = v['MACHINE_MAKER']  # not every machine declares one
+        name = (v['MACHINE_NAME'].replace(maker + ' ', '') if maker else v['MACHINE_NAME']) or args.machine
         facts = {'*w-root*': q(str(ROOT) + '/'), '*w-files*': ql(rel), '*w-own*': ql([f'src/{a}/' for a in areas]),
-                 '*w-own-first*': q(f'src/sys/{args.machine}/'), '*w-guests*': ql(words('GUESTS')), '*w-title*': q(name),
+                 '*w-own-first*': q(f'src/sys/{args.machine}/'), '*w-guests*': ql(words('GUESTS')), '*w-title*': q(name), '*w-maker*': q(maker),
                  '*w-mode*': q(args.mode), '*w-kit*': q(args.machine), '*w-commit*': q(commit)}
         svg, data = draw(args.ctil, files, facts, work, cm.NAMES_LISP, args.timeout)
     args.out.parent.mkdir(parents=True, exist_ok=True)

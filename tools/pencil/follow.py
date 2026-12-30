@@ -21,6 +21,9 @@ import tempfile
 import textwrap
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # no __pycache__ in the tree for the import below
+from kit import base_commit  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 GLOSS = {'sbfm-64/ext32': 'sign extension: bit 31 copied up through bit 63'}  # BY HAND: a host op's name in words
 
@@ -43,26 +46,30 @@ def test_files(build, test):
     raise SystemExit(f'follow: {build} has no test {test}')
 
 
+# what a paren count steps over whole (strings, ; and #| |# comments, escaped letters as in #\(), or a paren
+TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|;[^\n]*|#\|.*?\|#|\\.|[()]', re.S)
+
+
+def form_end(text, start):
+    """the index past the form that opens at START"""
+    depth = 0
+    for t in TOKEN.finditer(text, start):
+        depth += (t[0] == '(') - (t[0] == ')')
+        if depth == 0:
+            return t.end()
+    raise SystemExit(f'follow: the form at line {text.count(chr(10), 0, start) + 1} does not close')
+
+
 def source(name, isa_dir):
-    """(path, line, text) of the form that defines the instruction NAME under src/isa/ISA_DIR"""
-    for f in sorted((ROOT / 'src/isa' / isa_dir).glob('*.lisp')):
-        text = f.read_text()
-        m = re.search(rf'(?m)^\(def[a-z]+ {re.escape(name)}(?=[\s(])', text)
-        if m:
-            depth, i, quoted = 0, m.start(), False
-            while i < len(text):
-                c = text[i]
-                if c == '\\':
-                    i += 1
-                elif c == '"':
-                    quoted = not quoted
-                elif not quoted:
-                    depth += (c == '(') - (c == ')')
-                    if depth == 0:
-                        break
-                i += 1
-            return f.relative_to(ROOT).as_posix(), text.count('\n', 0, m.start()) + 1, text[m.start():i + 1]
-    raise SystemExit(f'follow: no form of src/isa/{isa_dir} defines {name}')
+    """(path, line, text) of the form that defines the instruction NAME under a folder ISA_DIR of src/isa"""
+    isa = ROOT / 'src/isa'
+    for d in sorted(d for d in [isa / isa_dir, *isa.glob(f'*/{isa_dir}')] if d.is_dir()):  # isa.a64 is arm/a64
+        for f in sorted(d.glob('*.lisp')):
+            text = f.read_text()
+            m = re.search(rf'(?m)^\(def[a-z0-9]+ {re.escape(name)}(?=[\s(])', text)
+            if m:
+                return f.relative_to(ROOT).as_posix(), text.count('\n', 0, m.start()) + 1, text[m.start():form_end(text, m.start())]
+    raise SystemExit(f'follow: no form under src/isa defines {name} of {isa_dir}')
 
 
 def ctil_run(ctil, files, isa, name, wasm):
@@ -177,8 +184,7 @@ def main():
         raise SystemExit('follow: give ISA INSN TEST')
     args.out.mkdir(parents=True, exist_ok=True)
     cases = [args.pairs[i:i + 3] for i in range(0, len(args.pairs), 3)]
-    git = lambda *a: subprocess.run(['git', '-C', str(ROOT), *a], capture_output=True, text=True, check=True).stdout.strip()
-    commit = git('rev-parse', '--short=10', git('merge-base', 'HEAD', 'origin/main'))  # the tree that is read
+    commit = base_commit()
     columns = []
     for isa, name, test in cases:
         said = ctil_run(args.ctil, test_files(args.build, test), isa, name, args.how == 'wasm')

@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+import follow
 import kit
 
 TREE = {
@@ -40,7 +41,7 @@ def main():
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(text, encoding='utf-8')
         facts = {'*w-root*': kit.q(str(root) + '/'), '*w-files*': kit.ql(list(TREE)), '*w-own*': "'()",
-                 '*w-own-first*': kit.q('src/sys/toy/'), '*w-guests*': "'()", '*w-title*': kit.q('Toy'),
+                 '*w-own-first*': kit.q('src/sys/toy/'), '*w-guests*': "'()", '*w-maker*': kit.q(''), '*w-title*': kit.q('A\tToy\r\x01\x1f'),
                  '*w-mode*': kit.q('hle'), '*w-kit*': kit.q('toy'), '*w-commit*': kit.q('0')}
         svg, data = kit.draw(ctil, [root / n for n in TREE], facts, work, 'tools/ci/undefined-names.lisp', 60)
     got = json.loads(data)
@@ -51,6 +52,14 @@ def main():
         bad.append(f'the registered node says {hooked}')
     if 'registered by toy-register' not in svg:
         bad.append('the SVG does not name the registrar')
+    if got['title'] != 'A\tToy\r\x01\x1f':  # json.loads above refuses a control character written as it is
+        bad.append(f'the title reads back as {got["title"]!r}')
+    links = [(x['from'], x['to'], x['how']) for x in got['links']]
+    if links != sorted(links):
+        bad.append(f'the links are not in order: {links}')
+    form = '(definsn x ; a ( in a comment\n  #| and ) |# (when (eql c #\\() ")" \\)))'
+    if follow.form_end(form + ' (next)', 0) != len(form):
+        bad.append(f'follow.form_end stops at {follow.form_end(form + " (next)", 0)}, not {len(form)}')
     if bad:
         raise SystemExit('test_kit: ' + '; '.join(bad))
     print('test_kit: ok')

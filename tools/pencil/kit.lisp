@@ -301,11 +301,18 @@ runs when called, not as the file loads."
 (defun w-link (from to how n)
   (push (list from to how n) *w-links*))
 
+(defun w-entries (table)
+  "TABLE's (key . value)s in the order of their printed keys, so that two runs write the same file"
+  (let ((all nil))
+    (maphash (lambda (k v) (push (cons (format nil "~S" k) (cons k v)) all)) table)
+    (mapcar #'cdr (sort all #'string< :key #'car))))
+
 (defun w-str (s)
   (if s
       (format nil "\"~{~A~}\"" (loop for i below (length s)
                                      for c = (char s i)
-                                     collect (case c (#\" "\\\"") (#\\ "\\\\") (#\Newline " ") (t c))))
+                                     collect (case c (#\" "\\\"") (#\\ "\\\\") (#\Newline " ")
+                                                (t (if (< (char-code c) 32) (format nil "\\u00~2,'0X" (char-code c)) c)))))
       "null"))
 
 (defun w-gid (group)
@@ -321,7 +328,7 @@ runs when called, not as the file loads."
              (format t "~:[~;,~]{\"id\":~A,\"kind\":~A,\"group\":~A,\"label\":~A,\"file\":~A,\"line\":~A~A}~%"
                      (> i 0) (w-str id) (w-str kind) (w-str group) (w-str label) (w-str file) (if line (format nil "~D" line) "null") more)))
   (format t "],~%\"links\":[~%")
-  (loop for x in (reverse *w-links*)
+  (loop for x in (sort (copy-list *w-links*) #'string< :key (lambda (x) (format nil "~{~A ~}" x)))
         for i from 0
         do (destructuring-bind (from to how n) x
              (format t "~:[~;,~]{\"from\":~A,\"to\":~A,\"how\":~A,\"n\":~D}~%" (> i 0) (w-str from) (w-str to) (w-str how) n)))
@@ -377,9 +384,13 @@ runs when called, not as the file loads."
 
 (defun w-strip (s)
   "a console maker's name is not written"
-  (dolist (maker '("Nintendo " "Sony " "Microsoft ") s)
-    (let ((at (search maker s)))
-      (when at (setf s (concatenate 'string (subseq s 0 at) (subseq s (+ at (length maker)))))))))
+  (if (string= *w-maker* "")
+      s
+      (let* ((maker (concatenate 'string *w-maker* " "))
+             (at (search maker s)))
+        (if at
+            (w-strip (concatenate 'string (subseq s 0 at) (subseq s (+ at (length maker)))))
+            s))))
 
 (defun w-mhz (hz)
   (if hz (format nil "~,2F MHz" (/ hz 1000000.0)) "clock not declared in the model"))
@@ -499,7 +510,7 @@ runs when called, not as the file loads."
           (incf left-y 40)))
       (setf boxes (nreverse boxes))
       (setf height (max height left-y))
-      (maphash (lambda (edge count) (w-link (w-gid (car edge)) (w-gid (cdr edge)) "called" count)) calls)
+      (loop for (edge . count) in (w-entries calls) do (w-link (w-gid (car edge)) (w-gid (cdr edge)) "called" count))
       (dolist (k dead)
         (let ((id (format nil "loose:~A" (aref paths k))))
           (w-node id "file" "loose" (subseq (aref paths k) 4) (aref paths k) (gethash k *w-first*)
@@ -513,14 +524,13 @@ runs when called, not as the file loads."
                             (w-str (and registrar (string-downcase registrar))))))
           (push id *w-registered*)))
       ;; the lines from each node
-      (maphash (lambda (edge count)
-                 (let ((a (car edge)) (b (cdr edge)))
-                   (let ((pa (gethash a row)) (pb (gethash b row)))
-                     (when (and pa pb (< (first pa) (first pb)) (not (w-common-p b)))
-                       (push (w-curve (+ (nth (first pa) xs) (nth (first pa) ws)) (+ (second pa) 15)
-                                      (nth (first pb) xs) (+ (second pb) 15) "walk" count)
-                             (gethash a out))))))
-               calls)
+      (loop for (edge . count) in (w-entries calls)
+            do (let ((a (car edge)) (b (cdr edge)))
+                 (let ((pa (gethash a row)) (pb (gethash b row)))
+                   (when (and pa pb (< (first pa) (first pb)) (not (w-common-p b)))
+                     (push (w-curve (+ (nth (first pa) xs) (nth (first pa) ws)) (+ (second pa) 15)
+                                    (nth (first pb) xs) (+ (second pb) 15) "walk" count)
+                           (gethash a out))))))
       ;; the folded-away list at the bottom
       (let* ((per 3)
              (dead-y (+ height 40))

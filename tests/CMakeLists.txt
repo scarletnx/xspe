@@ -3161,11 +3161,11 @@ if(Python3_Interpreter_FOUND)
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/madename.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/madename
             -P ${xspe_tests}/ctil/madename.cmake)
         add_test(NAME ctil_image_size COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/imagesize.py $<TARGET_FILE:ctil> ${CMAKE_NM})
+        # the picture of a kit (tools/pencil/kit.lisp) on a made-up tree: a file called, one registered, one loose
+        add_test(NAME tools_pencil_kit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_kit.py
+            $<TARGET_FILE:ctil>)
     endif()
     add_test(NAME ci_suite_set COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-suite-set.py)
-    # the picture of a kit (tools/pencil/kit.lisp) on a made-up tree: a file called, one registered, one loose
-    add_test(NAME tools_pencil_kit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_kit.py
-        $<TARGET_FILE:ctil>)
     include(${xspe_tests}/dist/tests.cmake)
     # what a release of tools/dist/publish.py keeps, takes out and refuses
     add_test(NAME ci_dist_publish COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-dist-publish.py)
