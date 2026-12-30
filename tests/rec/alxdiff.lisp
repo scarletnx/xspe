@@ -135,17 +135,20 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *vfpu-names*
     '("VADD.S" "VADD.P" "VADD.T" "VADD.Q" "VSUB.S" "VSUB.Q" "VMOV.S" "VMOV.Q" "VABS.Q" "VNEG.P" "VZERO.Q" "VIDT.Q"
-      "VCST.S" "VIIM.S" "VFIM.S" "VI2F.Q" "VMMOV.Q" "VCMP.S" "VCMP.Q" "VPFXS" "VPFXT" "VPFXD" "MFVC" "MTVC" "ADDIU"))
+      "VCST.S" "VIIM.S" "VFIM.S" "VI2F.Q" "VMMOV.Q" "VCMP.S" "VCMP.Q" "VPFXS" "VPFXT" "VPFXD" "MFVC" "MTVC" "LV.S" "SV.S" "ADDIU"))
   (defparameter *vfpu-edges*
     #(#x00000000 #x80000000 #x3F800000 #xBF800000 #x7F800000 #xFF800000 #x7F800001 #xFFC00000 #x7F7FFFFF #xFF7FFFFF
       #x00800000 #x00000001 #x807FFFFF #x00800001 #x4B000000 #x3EAAAAAB))
   (defun vfpu-insn ()
-    (let ((insn (find-insn 'isa.mips::allegrex (intern (nth (lcg (length *vfpu-names*)) *vfpu-names*) :isa.mips))))
+    (let* ((insn (find-insn 'isa.mips::allegrex (intern (nth (lcg (length *vfpu-names*)) *vfpu-names*) :isa.mips)))
+           (mem (member (symbol-name (insn-name insn)) '("LV.S" "SV.S") :test #'string=)))
       (apply #'isa-encode 'isa.mips::allegrex (insn-name insn)
              (loop for (f nil w) in (insn-fields insn)
                    for n = (symbol-name f)
                    append (list (intern n :keyword)
-                                (cond ((member n '("RS" "RT" "RD") :test #'string=) (1+ (lcg 25)))
+                                (cond ((and mem (string= n "RS")) (if (= (lcg 6) 0) 27 29))
+                                      ((string= n "VOFFSET") (lcg 64))
+                                      ((member n '("RS" "RT" "RD") :test #'string=) (1+ (lcg 25)))
                                       ;; a single, or a control register (the prefixes and the conditions among them)
                                       ((string= n "VCD") (if (= (lcg 4) 0) (+ 128 (lcg 4)) (lcg 128)))
                                       (t (lcg (ash 1 w)))))))))
