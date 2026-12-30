@@ -53,7 +53,7 @@
 (defun soc-state-resume ()
   "the user's keys back where a save or a load left them out"
   (soc-rail-resume)
-  (soc-ram-replaced)
+  (soc-ram-changed)
   (tdc-scanout *dc*)
   (tdc-scanout *dcb*)
   (when (/= *soc-user-out* 0)
