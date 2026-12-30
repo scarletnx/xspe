@@ -13,7 +13,9 @@
 
 (define-machine-options "IMAGE: a PSP program: an EBOOT.PBP, a PRX or an ELF")
 
-(define-state :packages (:sys.psp))
+;; Version 1: isa.mips:mips moves rec-spill ahead of ictag, changing the byte layout of *cpu*
+(define-state :packages (:sys.psp) :variables (*state-version*))
+(define-state-version 1)
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 

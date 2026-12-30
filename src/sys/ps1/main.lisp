@@ -63,8 +63,10 @@
   (:setting "--gpu-record" "PS1_GPU_RECORD" "FILE" "write every GPU port word to FILE as a Lisp form (w PORT WORD), for a replay (default: none written)"))
 
 ;; the machine's state, for save states: the R3000A and the HLE BIOS, the
-;; devices and the GPU (VRAM in it), RAM in guest memory
-(define-state :packages (:sys.ps1 :sys.ps1.bios))
+;; devices and the GPU (VRAM in it), RAM in guest memory.
+;; Version 1: isa.mips:mips moves rec-spill ahead of ictag, changing the byte layout of *cpu*
+(define-state :packages (:sys.ps1 :sys.ps1.bios) :variables (*state-version*))
+(defconstant ps1-state-version 1)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
@@ -255,12 +257,18 @@
   (sys.ps1::cards-note)
   (when (= sys.ps1::*vk-raster* 1)
     (sys.ps1::ps1-vram-readback 0 0 1024 512 sys.ps1::+ps1-rb-save+))
+  (setq *state-version* ps1-state-version)
   nil)
 
 (defun machine-before-load ()
   (units-rest)
   (setq sys.ps1::*gpu-sh-dirty* 0)
+  (setq *state-version* 0)
   nil)
+
+(defun machine-state-check (r)
+  (declare (type (signed-byte 32) r))
+  (state-version-check r ps1-state-version))
 
 (defun machine-loaded ()
   "a state was loaded: the options again; the presenter's VRAM from the machine's, the mode told to it again; the
