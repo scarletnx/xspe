@@ -9,4 +9,6 @@ dag-plan-fill: a shared plan stays shared
 dag-replace: at most 400 conses, the form is gone, more (MORE), 49 forms asked
   a form not there: NIL
 cond-as-if: (IF (= A 1) 2 3), a clause of its test alone (IF (= A 1) (= A 1) (= B 2))
+seed-fold: at most 400 conses, the field is gone, the same form again
+cond-as-if: at most 400 conses, no COND is left, the same form again
 [exit 0]

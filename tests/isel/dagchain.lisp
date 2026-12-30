@@ -97,3 +97,12 @@
 ;; COND-AS-IF: a clause that is its test alone gives what the test gives, as COND does.
 (format t "cond-as-if: ~S, a clause of its test alone ~S~%" (cond-as-if '(cond ((= a 1) 2) (t 3)))
         (cond-as-if '(cond ((= a 1)) (t (= b 2)))))
+
+;; SEED-FOLD and COND-AS-IF on a chain of 24 values, each read twice, leave it a DAG, and one with nothing to fold as it is.
+(let ((x '(logior (bit-field (:slot fpscr) 0 2) (cond ((= a 1) 2) (t 3)))) (seeds '((fpscr 0 2 1))))
+  (dotimes (i 24) (setq x (list 'logand (list 'logior 3 x) x)))
+  (let* ((folded (seed-fold x seeds)) (ifs (cond-as-if folded)))
+    (format t "seed-fold: ~:[over~;at most~] 400 conses, ~:[the field is left~;the field is gone~], ~:[another~;the same~] form again~%"
+            (<= (chn-dag-size folded) 400) (not (mentions-p folded '(fpscr))) (eq folded (seed-fold folded seeds)))
+    (format t "cond-as-if: ~:[over~;at most~] 400 conses, ~:[a COND is left~;no COND is left~], ~:[another~;the same~] form again~%"
+            (<= (chn-dag-size ifs) 400) (not (mentions-p ifs '(cond))) (eq ifs (cond-as-if ifs)))))

@@ -791,15 +791,17 @@
 
   (defun seed-fold (x seeds)
     "X with each read of a seed's field, (bit-field (:slot SLOT) POS WIDTH), or
-     (bit-at (:slot SLOT) POS) of a field of one bit, its value"
-    (cond ((atom x) x)
-          ((and (member (car x) '(bit-field bit-at)) (consp (second x)) (eq (car (second x)) :slot))
-           (let ((sd (find-if (lambda (sd) (and (same-name-p (first sd) (second (second x)))
-                                                (eql (second sd) (seed-position (third x)))
-                                                (eql (third sd) (if (eq (car x) 'bit-at) 1 (fourth x)))))
-                              seeds)))
-             (if sd (fourth sd) x)))
-          (t (cons (seed-fold (car x) seeds) (mapcar (lambda (y) (seed-fold y seeds)) (cdr x))))))
+     (bit-at (:slot SLOT) POS) of a field of one bit, its value. A shared form is folded once: a float's flags
+     are 700 conses, and 2 million as a tree"
+    (dag-walk (lambda (x)
+                (if (and (consp x) (member (car x) '(bit-field bit-at)) (consp (cdr x)) (consp (second x)) (eq (car (second x)) :slot))
+                    (let ((sd (find-if (lambda (sd) (and (same-name-p (first sd) (second (second x)))
+                                                         (eql (second sd) (seed-position (third x)))
+                                                         (eql (third sd) (if (eq (car x) 'bit-at) 1 (fourth x)))))
+                                       seeds)))
+                      (values (if sd (fourth sd) x) t))
+                    (values nil nil)))
+              x))
 
   (defun seed-guard-p (g)
     (and (consp g) (eq (car g) 'seed)))

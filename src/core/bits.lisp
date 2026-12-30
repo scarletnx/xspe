@@ -300,19 +300,23 @@
 
   (defun cond-as-if (x)
     "X with each COND a chain of IFs. A clause that is its test alone gives what the test gives; one of several forms is
-     no value: what the others do would be lost"
-    (cond ((atom x) x)
-          ((eq (car x) 'quote) x)
-          ((eq (car x) 'cond)
-           (let ((clauses (cdr x)))
-             (if (null clauses) 0
-                 (let* ((c (first clauses)) (v (if (rest c) (second c) (first c))))
-                   (when (cddr c) (error "a COND's clause of more than one form is no value: ~S" c))
-                   (if (eq (first c) t)
-                       (cond-as-if v)
-                       (let ((then (cond-as-if v)) (else (cond-as-if (cons 'cond (rest clauses)))))
-                         (if (equal then else) then `(if ,(cond-as-if (first c)) ,then ,else))))))))
-          (t (cons (cond-as-if (car x)) (mapcar #'cond-as-if (cdr x))))))
+     no value: what the others do would be lost. A DAG stays one"
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (x) (if (or (atom x) (eq (car x) 'quote)) x (or (gethash x memo) (setf (gethash x memo) (walk1 x)))))
+               (chain (clauses)
+                 (if (null clauses) 0
+                     (let* ((c (first clauses)) (v (if (rest c) (second c) (first c))))
+                       (when (cddr c) (error "a COND's clause of more than one form is no value: ~S" c))
+                       (if (eq (first c) t)
+                           (walk v)
+                           (let ((then (walk v)) (else (chain (rest clauses))))
+                             (if (equal then else) then `(if ,(walk (first c)) ,then ,else)))))))
+               (walk1 (x)
+                 (if (eq (car x) 'cond)
+                     (chain (cdr x))
+                     (let ((a (walk (car x))) (d (mapcar #'walk (cdr x))))
+                       (if (and (eq a (car x)) (every #'eq d (cdr x))) x (cons a d))))))
+        (walk x))))
 
   (defun let-inline (x)
     "X with each LET and LET* of it replaced by its body, the bound values
