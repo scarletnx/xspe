@@ -611,7 +611,9 @@ exactly the solver's.
 | right stick | T F G H |
 | L1 R1, L2 R2, L3 R3 | R U, 4 8, V N |
 | start, select | Enter, Backspace |
+| home, misc1 (Capture, Share) | B, Y |
 
 Against the table written by hand before (arrows, X C Z V, Q E, 1 3,
-F H, W A S D, I J K L), 10 of 24 controls are on the same keys: the d-pad,
-the left stick, start and select. `lib_hidkeys` lists the rest.
+F H, W A S D, I J K L), 10 of 26 controls are on the same keys: the d-pad,
+the left stick, start and select. It had none for home and misc1.
+`lib_hidkeys` lists the rest.

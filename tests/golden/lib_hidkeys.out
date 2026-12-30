@@ -17,5 +17,7 @@ cluster rstick: keys 17 09 0A 0B
   r2     solved 25, by hand 20
   l3     solved 19, by hand 09
   r3     solved 11, by hand 0B
-10 of 24 controls on the same key as by hand
+  home   solved 05, by hand NIL
+  misc1  solved 1C, by hand NIL
+10 of 26 controls on the same key as by hand
 [exit 0]

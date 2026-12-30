@@ -121,7 +121,7 @@
         (walk cl nil 0 nil))
       best))
 
-  (defparameter *hid-key-singles* '(l1 r1 l2 r2 l3 r3 start select))
+  (defparameter *hid-key-singles* '(l1 r1 l2 r2 l3 r3 start select home misc1))
 
   (defun hid-solve-keypad ()
     "the keyboard as slot 0's pad -> ((usage . abstract-control-name) ...), the clusters' then the singles'"

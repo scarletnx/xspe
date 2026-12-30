@@ -28,4 +28,6 @@ static const struct {
 	{0x11, 0, 2}, /* r3 */
 	{0x28, 0, 3}, /* start */
 	{0x2A, 0, 0}, /* select */
+	{0x05, 0, 16}, /* home */
+	{0x1C, 0, 17}, /* misc1 */
 };
