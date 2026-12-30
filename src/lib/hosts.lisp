@@ -362,13 +362,15 @@
      bit 5 (#x20): AVX512BW  CPUID.7.0:EBX[30] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
      bit 6 (#x40): AVX512VL  CPUID.7.0:EBX[31] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
      bit 7 (#x80): VPCLMULQDQ CPUID.7.0:ECX[10] + OSXSAVE + XCR0[2:1]=11b
-   KIND 2 (AArch64): Linux/Android AT_HWCAP[3] AES.
-   Uses a single cached bit-test (zero runtime CPUID/XGETBV). Returns nil in reference Lisp."
+   KIND 2 (AArch64): the AES bit of HOST-A64-FEATURES (Linux, FreeBSD, Apple, Windows).
+   Uses a single cached bit-test (zero runtime CPUID/XGETBV). REQ 0 (the build's CPU
+   model promises it) holds anywhere; else nil where the host cannot be asked (reference Lisp)."
   (declare (type u32 kind req))
   (let ((mask (host-crypto-mask kind)))
     (declare (type u64 mask))
-    (and (/= mask 0)
-         (= (logand mask (the u64 req)) (the u64 req)))))
+    (or (= req 0)
+        (and (/= mask 0)
+             (= (logand mask (the u64 req)) (the u64 req))))))
 
 ;;; ---- console -----------------------------------------------------------------------
 

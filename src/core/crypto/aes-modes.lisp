@@ -354,9 +354,9 @@
 (define-aes-bufs defparameter 36 u32 #xFFFFFFFF *aes-ctr-hw-entry*)
 
 (defun aes-ctr-hw-select ()
-  "Dynamic/portable builds only: test the startup-cached host feature bitmask across
-   generated tiers (widest -> narrowest). Native/fixed-model builds pre-activate tier 0
-   at build time (*aes-ctr-hw-static* = 1) with zero runtime feature checks."
+  "Test the startup-cached host feature bitmask across the generated tiers (widest ->
+   narrowest). Where the build's CPU model promises the widest, the table has it alone,
+   pre-activated (*aes-ctr-hw-static* = 1) with no runtime check (cmake/aesctr.lisp)."
   (when (= *aes-ctr-hw-static* 1)
     (setq *aes-ctr-hw-checked* 1 *aes-ctr-hw-ok* 1 *aes-ctr-hw-active* 0)
     (return-from aes-ctr-hw-select 1))
@@ -379,6 +379,13 @@
           (return-from aes-ctr-hw-select 1)))
       (setq i (+ i 1))))
   0)
+
+(defun aes-say-software ()
+  "a run's line when this kit has AES kernels and none runs on this host, so AES is software"
+  (when (and (/= *aes-ctr-hw-kind* 0) (= (aes-ctr-hw-select) 0))
+    (host-write-string "run: AES in software: none of this kit's AES kernels runs here (the CPU lacks the instructions, or cannot be asked)")
+    (host-newline))
+  nil)
 
 (defun aes-mode-hw-entry (mode)
   "Resolve and commit native AES kernel entry for MODE (0=CTR, 1=CBC-DEC, 2=XTS-ENC, 3=XTS-DEC)

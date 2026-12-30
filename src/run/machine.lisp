@@ -490,6 +490,7 @@
   (host-newline)
   (say-weakenings "run: this build weakens: ")
   (say-exact)
+  (aes-say-software)
   nil)
 
 ;;; ---- the window's title ------------------------------------------------------------------------

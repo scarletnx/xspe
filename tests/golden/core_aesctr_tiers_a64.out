@@ -1,0 +1,3 @@
+armv8-a: kind 2 tiers 1 static 0 req 1
+armv8-a+aes: kind 2 tiers 1 static 1 req 0
+[exit 0]
