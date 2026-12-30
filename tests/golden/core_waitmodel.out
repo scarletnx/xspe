@@ -58,5 +58,7 @@ ok   BROKEN: the word read after the lock is let go, one waiter: 48 states, a wa
 ok   BROKEN: the wake does not count the word, one waiter: 27 states, a wake is lost
 ok   BROKEN: the waiter enters after the lock is let go, one waiter: 61 states, a wake is lost
 ok   BROKEN: the permit is given without the lock, one waiter: 73 states, a wake is lost
+ok   two wakers, the count in two steps under the lock: 115 states, no wake is lost
+ok   BROKEN: two wakers, the count in two steps without the lock: 406 states, no wake is lost, a count is lost
 waitmodel: 0 wrong
 [exit 0]

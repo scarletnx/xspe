@@ -62,7 +62,15 @@
   (defun ww-host (name)
     "the symbol of the build's DEFHOST NAME, answered in Lisp or not"
     (or (find name (append (mapcar #'first *ctil-hosts*) *ctil-host-bodies*) :key #'symbol-name :test #'string=)
-        (error "wordbody.lisp: no DEFHOST ~A" name))))
+        (error "wordbody.lisp: no DEFHOST ~A" name)))
+
+  (defun ww-has-host (name)
+    "non-nil when the build has a DEFHOST NAME (answered in Lisp or not)"
+    (find name (append (mapcar #'first *ctil-hosts*) *ctil-host-bodies*) :key #'symbol-name :test #'string=)))
+
+(defmacro ww-host-call (name &rest args)
+  "a call of the build's DEFHOST NAME, whatever its package"
+  `(,(ww-host name) ,@args))
 
 (defmacro ww-when (test &body body) (when (eval test) `(progn ,@body)))
 
@@ -140,10 +148,18 @@ all: a loop around it would only burn the CPU, so it ends the program"
   (defvar *ww-refused* (let ((a (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
                              (text "the scheduler's sleep on a word, refused by the system"))
                          (dotimes (i (length text) a) (setf (aref a i) (char-code (char text i))))))
-  (define-cold ww-refused)
+  (define-cold ww-refused ww-unlocked)
   (defun ww-refused ()
     "a call on a word that the system does not do: no thread could sleep or wake again, so the program ends, the cause said"
     (ww-perror (host-buf-addr *ww-refused* 0))
+    (ww-abort)
+    nil)
+  (defun ww-unlocked ()
+    "a wake on a word without the machine lock held would lose a count: end the program"
+    (host-console-error 1)
+    (host-write-string "wordbody.lisp: ww-count called without the machine lock")
+    (host-newline)
+    (host-console-error 0)
     (ww-abort)
     nil)
 
@@ -188,12 +204,10 @@ all: a loop around it would only burn the CPU, so it ends the program"
   (defun ww-count (who)
     "WHO's word, one more: who read it before goes to no sleep"
     (declare (type (integer 0 280) who))
+    (ww-when (ww-has-host "HOST-SCHED-HELD")
+      (when (= (ww-host-call "HOST-SCHED-HELD") 0) (ww-unlocked)))
     (host-atomic-store32 (ww-word-at who) (wrap 32 (+ (host-atomic-load32 (ww-word-at who)) 1)))
     nil))
-
-(defmacro ww-host-call (name &rest args)
-  "a call of the build's DEFHOST NAME, whatever its package"
-  `(,(ww-host name) ,@args))
 
 (ww-when *ww-wait*
   ;; the names that the host's C calls (gpuown_mbox.h)

@@ -14,7 +14,7 @@
 (in-package :core)
 
 (defconstant +wm-words+ 2)
-(defconstant +wm-base+ 5) ; lock, 2 permits, 2 words
+(defconstant +wm-base+ 7) ; lock, 2 permits, 2 words, 2 expected counts
 (defconstant +wm-each+ 7) ; a thread: pc, word read, asleep, watch, count not yet seen, waiters read, deadline passed
 (defconstant +wm-bits+ 5)
 
@@ -46,10 +46,12 @@
   `(aref ,s (+ +wm-base+ (* ,i +wm-each+) ,(position field '(pc seen asleep watch buffered count late)))))
 (defmacro wm-permits (s w) `(aref ,s (+ 1 ,w)))
 (defmacro wm-word (s w) `(aref ,s (+ 3 ,w)))
+(defmacro wm-counts (s w) `(aref ,s (+ 5 ,w)))
 
-(defun wm-store-seen (s threads w)
-  "the count of word W reaches the others: watches of it go off, sleepers that a write ends come awake"
-  (setf (wm-word s w) (mod (+ (wm-word s w) 1) 32))
+(defun wm-store-seen (s threads w &optional val)
+  "the count of word W reaches the others (VAL, or one more than now): watches of it go off, sleepers that a write ends
+   come awake"
+  (setf (wm-word s w) (or val (mod (+ (wm-word s w) 1) 32)))
   (loop for th in threads for i from 0
         when (and (eq (first th) :waiter) (= (third th) w))
           do (when (= (wm-th s i watch) 1) (setf (wm-th s i watch) 2))
@@ -121,7 +123,14 @@
                             (or (position-if (lambda (o) (not (and (consp o) (eql (second o) w) (not (eq (first o) :give)))))
                                              code :start pc)
                                 (- (length code) 1)))))
-            (:count-word (to (lambda (n) (wm-flush n threads i) (setf (wm-th n i buffered) (+ w 1)))))
+            (:count-word (to (lambda (n)
+                               (wm-flush n threads i)
+                               (setf (wm-counts n w) (mod (+ (wm-counts n w) 1) 32)
+                                     (wm-th n i buffered) (+ w 1)))))
+            (:count-load (to (lambda (n) (setf (wm-th n i seen) (wm-word n w)))))
+            (:count-store (to (lambda (n)
+                                (setf (wm-counts n w) (mod (+ (wm-counts n w) 1) 32))
+                                (wm-store-seen n threads w (mod (+ (wm-th n i seen) 1) 32)))))
             ((:wake-one-if-waiters :wake-all-if-waiters)
              ;; the count of waiters is read before the call's own barrier
              (if (= (wm-waiters s threads w) 0)
@@ -137,9 +146,9 @@
       out)))
 
 (defun wm-run (threads)
-  "every order of THREADS: (states lost stuck counted), LOST the first state where a wake is lost or nil"
+  "every order of THREADS: (states lost stuck counted count-lost), LOST the first state where a wake is lost or nil"
   (let* ((n (length threads)) (seen (make-hash-table :test 'equal)) (todo nil) (states 0) (lost nil) (stuck nil)
-         (counted nil))
+         (counted nil) (count-lost nil))
     (flet ((add (s)
              (let ((k (wm-key s)))
                (unless (gethash k seen) (setf (gethash k seen) t) (incf states) (push s todo)))))
@@ -154,20 +163,24 @@
                            ((and (= (wm-th s i asleep) 0) (not (eq (aref (fifth th) (wm-th s i pc)) :end)))
                             (setq stuck (or stuck s)))
                            ;; who sleeps is counted, who went is not
-                           ((/= (wm-th s i asleep) (wm-th s i count)) (setq counted (or counted s)))))))))
-    (list states lost stuck counted)))
+                           ((/= (wm-th s i asleep) (wm-th s i count)) (setq counted (or counted s)))))
+            (dotimes (w +wm-words+)
+              (when (/= (wm-word s w) (wm-counts s w))
+                (setq count-lost (or count-lost s))))))))
+    (list states lost stuck counted count-lost)))
 
 ;;; ---- the checks ----------------------------------------------------------------------------------
 
 (defvar *wm-bad* 0)
 
 (defun wm-expect (what want threads)
-  "WANT is :none (no wake is lost) or :lost (the model must find one)"
-  (destructuring-bind (states lost stuck counted) (wm-run threads)
-    (let ((ok (and (null stuck) (null counted) (eq (if lost :lost :none) want))))
+  "WANT is :none (no wake or count is lost) or :lost (the model must find one)"
+  (destructuring-bind (states lost stuck counted count-lost) (wm-run threads)
+    (let ((ok (and (null stuck) (null counted) (eq (if (or lost count-lost) :lost :none) want))))
       (unless ok (incf *wm-bad*))
-      (format t "~A ~A: ~D states, ~A~A~A~%" (if ok "ok  " "FAIL") what states
+      (format t "~A ~A: ~D states, ~A~A~A~A~%" (if ok "ok  " "FAIL") what states
               (if lost "a wake is lost" "no wake is lost")
+              (if count-lost ", a count is lost" "")
               (if stuck ", a thread is stuck" "") (if counted ", the waiters' count is wrong" "")))))
 
 (defparameter *wm-kernel* '(:check :kernel :queue :word :ends (:wake :time :any)))
@@ -218,6 +231,17 @@
   (wm-scenes "BROKEN: the waiter enters after the lock is let go" *wm-kernel* '("one waiter")
              :wait '(:read-word :unlock :enter :sleep :lock :leave) :signal :after)
   (wm-scenes "BROKEN: the permit is given without the lock" *wm-kernel* '("one waiter") :signal :never-locked)
+  ;; two wakers and the count in two steps (load then store): safe with the lock, loses a count without it
+  (let ((wait (word-wait-steps *wm-kernel*))
+        (two-step '(:count-load :count-store :wake-one-if-waiters)))
+    (wm-expect "two wakers, the count in two steps under the lock" :none
+               (list (wm-waiter *wm-kernel* 0 wait)
+                     (wm-waker *wm-kernel* (list (list 0 two-step)) :signal :locked)
+                     (wm-waker *wm-kernel* (list (list 0 two-step)) :signal :locked)))
+    (wm-expect "BROKEN: two wakers, the count in two steps without the lock" :lost
+               (list (wm-waiter *wm-kernel* 0 wait)
+                     (wm-waker *wm-kernel* (list (list 0 two-step)) :signal :after)
+                     (wm-waker *wm-kernel* (list (list 0 two-step)) :signal :after))))
   (format t "waitmodel: ~D wrong~%" *wm-bad*)
   (when (> *wm-bad* 0) (error "waitmodel: ~D wrong" *wm-bad*)))
 
