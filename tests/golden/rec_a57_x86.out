@@ -16,6 +16,12 @@ code inv store: 14 steps, state 7C7DBCDBC7101738 same
 code inv ic-ivau: 14 steps, state 7C7DBCDBC7101738 same
 code inv ic-iallu: 14 steps, state 7C7DBCDBC7101738 same
 store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
+code of another core, turns of 1: 38 counted, then 9 same
+code of another core, turns of 3: 38 counted, then 9 same
+code of another core, turns of 7: 39 counted, then 9 same
+code of another core, turns of 16: 41 counted, then 9 same
+code of another core, turns of 64: 55 counted, then 9 same
+links in three address spaces and in the first again: bursts of 64, 64, 64, 64 ok
 fp-trap cpacr_el1: 11 steps, state 8D4964B95F3BACE5 same
 fp-trap cptr_el3: 9 steps, state 3D1F2DA235651690 same
 simd zero-fallback: 25 steps, state B246D1CCF01283C6 same

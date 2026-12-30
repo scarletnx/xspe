@@ -9,7 +9,9 @@
 ;;;;   3. Interrupts taken between instructions: masked IRQ unmasked by MSR DAIFClr, mid-block
 ;;;;      MMIO-triggered IRQ, virtual IRQ (HCR_EL2.IMO + a64-virq), and WFI wake.
 ;;;;   4. MMU page-table remap at the same virtual PC (TLBI VMALLE1 + TTBR0_EL1 switch).
-;;;;   5. Self-modifying code: direct guest store over code page, IC IVAU, and IC IALLU.
+;;;;   5. Self-modifying code: direct guest store over code page, IC IVAU, and IC IALLU; and by another core
+;;;;      (store, IC IVAU, DSB, a flag; the reader's ISB), the cores in turns of several lengths;
+;;;;      and a block's links refreshed in another address space.
 ;;;;   6. FP trapped by CPACR_EL1.FPEN and CPTR_EL3.TFP at block entry, then enabled by ERET.
 ;;;;   7. Plan-covered Advanced SIMD block asserted to compile with zero *REC-FALLBACK*.
 ;;;;   8. Deterministic randomized programs (ALU, branches, SIMD, loads/stores, LDTR/STTR) under
@@ -620,6 +622,97 @@
             (if after "drops" "keeps") (if far "drops" "keeps") (if inside "drops" "keeps") (if gone "drops" "keeps")))
   nil)
 
+;;; ---- 5b. Another core writes the code (B2.2.5: store, IC IVAU, DSB ISH, a flag; the reader's ISB) -------------
+(defun two-cores-setup ()
+  "core 0 (*A*) at +ORG+ + 2000h changes the callee at +ORG+ and raises the flag at +DATA+; core 1 (*B*) at
+   +ORG+ + 1000h calls it until it sees the flag, then once after an ISB (-> X11)"
+  (setup-pt +org+)
+  (clear-data)
+  (wmem-write 64 +data+ 0 :le)
+  (let ((r (+ +org+ #x1000)) (w (+ +org+ #x2000)))
+    (put-word +org+       (a64w isa.a64::movz-64 :rd 0 :imm16 1 :hw 0))
+    (put-word (+ +org+ 4) (a64w isa.a64::ret :rn 30))
+    (put-word r        (a64w isa.a64::blr :rn 9))
+    (put-word (+ r 4)  (a64w isa.a64::add-addsub-shift-64 :rd 10 :rn 10 :rm 0 :shift 0 :imm6 0))
+    (put-word (+ r 8)  (a64w isa.a64::ldr-64-uimm :rt 1 :rn 28 :imm12 0))
+    (put-word (+ r 12) (a64w isa.a64::subs-addsub-imm-64 :rd 2 :rn 1 :imm12 1 :sh 0))
+    (put-word (+ r 16) (a64w isa.a64::b-cond :cond 3 :imm19 (wrap 19 -4)))
+    (put-word (+ r 20) (a64w isa.a64::isb :crm 15))
+    (put-word (+ r 24) (a64w isa.a64::blr :rn 9))
+    (put-word (+ r 28) (a64w isa.a64::add-addsub-shift-64 :rd 11 :rn 31 :rm 0 :shift 0 :imm6 0))
+    (put-word (+ r 32) (a64w isa.a64::b-uncond :imm26 0))
+    (put-word w        (a64w isa.a64::str-32-uimm :rt 5 :rn 9 :imm12 0))
+    (put-word (+ w 4)  (a64w isa.a64::sys :op1 3 :crn 7 :crm 5 :op2 1 :rt 9))
+    (put-word (+ w 8)  (a64w isa.a64::dsb :crm 11))
+    (put-word (+ w 12) (a64w isa.a64::str-64-uimm :rt 9 :rn 28 :imm12 0))
+    (put-word (+ w 16) (a64w isa.a64::b-uncond :imm26 0))
+    (init-el1-mmu *a* w 1)
+    (init-el1-mmu *b* r 1))
+  (setf (a64-mpidr *b*) #x80000001
+        (aref (a64-x *a*) 5) +new-movz-9+ (aref (a64-x *a*) 9) +org+ (aref (a64-x *b*) 9) +org+)
+  (a64-tlb-flush *b*)
+  nil)
+
+(defun one-turn (cpu n rec-p)
+  "N instructions of CPU, as a machine's scheduler gives a core its turn: recompiled bursts, a step where there is none"
+  (declare (type isa.a64::a64 cpu) (type u32 n))
+  (let ((ran 0))
+    (declare (type u32 ran))
+    (loop
+      (when (>= ran n) (return nil))
+      (let ((b (if rec-p (isa.a64::a64-rec-burst cpu (- n ran)) 0)))
+        (declare (type u32 b))
+        (when (= b 0) (a64-step cpu) (setq b 1))
+        (setq ran (+ ran b))))))
+
+(defun two-cores-run (turn rec-p)
+  "both cores in turns of TURN instructions, the writer from the 200th on -> both states in one hash"
+  (declare (type u32 turn))
+  (two-cores-setup)
+  (loop for n of-type u32 from 0 below 400 by turn do
+    (one-turn *b* turn rec-p)
+    (when (>= n 200) (one-turn *a* turn rec-p)))
+  (mix64 (cpu-hash *a*) (cpu-hash *b*)))
+
+(defun test-code-of-another-core ()
+  (dotimes (k 5)
+    (rec-reset)
+    (let* ((turn (case k (0 1) (1 3) (2 7) (3 16) (t 64)))
+           (ha (two-cores-run turn nil)) (ca (aref (a64-x *b*) 10))
+           (hb (two-cores-run turn t)) (ok (and (= ha hb) (= (aref (a64-x *b*) 11) 9))))
+      (declare (type u32 turn) (type u64 ha ca hb))
+      (unless ok (setq *fail-count* (+ *fail-count* 1)))
+      (format t "code of another core, turns of ~D: ~D counted, then ~D ~A~%"
+              turn ca (aref (a64-x *b*) 11) (if ok "same" "DIFFER"))))
+  nil)
+
+;;; ---- 5c. A link made in one address space and refreshed in another ---------------------------
+(defun burst-length (asid)
+  "the instructions of one burst of the loop in the address space ASID (TTBR0_EL1's bits 63-48), after two that fill its links"
+  (declare (type u64 asid))
+  (setf (aref (a64-sr *b*) +sr-ttbr0-el1+) (logior +pt+ (ash asid 48)))
+  (isa.a64::a64-tlb-switch *b*)
+  (dotimes (i 4) (isa.a64::a64-rec-burst *b* 64))
+  (isa.a64::a64-rec-burst *b* 64))
+
+(defun test-link-of-another-space ()
+  ;; two blocks of two instructions that go round for ever, linked in one space, then in others, then in the first again: a
+  ;; burst of 64 goes on from block to block in each. An exit has cells for two: the third takes one that names the block
+  (rec-reset)
+  (setup-pt +org+)
+  (put-word +org+        (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+  (put-word (+ +org+ 4)  (a64w isa.a64::b-uncond :imm26 3))
+  (put-word (+ +org+ 16) (a64w isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0))
+  (put-word (+ +org+ 20) (a64w isa.a64::b-uncond :imm26 (wrap 26 -5)))
+  (init-el1-mmu *b* +org+ 1)
+  (let* ((one (burst-length 1)) (two (burst-length 2)) (three (burst-length 3)) (again (burst-length 1))
+         (ok (and (= one 64) (= two 64) (= three 64) (= again 64))))
+    (declare (type u32 one two three again))
+    (unless ok (setq *fail-count* (+ *fail-count* 1)))
+    (format t "links in three address spaces and in the first again: bursts of ~D, ~D, ~D, ~D ~A~%"
+            one two three again (if ok "ok" "NOT FOLLOWED")))
+  nil)
+
 ;;; ---- 6. FP trapped by CPACR_EL1 and CPTR_EL3 at block entry -------------------------------
 (defun test-fp-trap ()
   (setup-pt +org+)
@@ -830,6 +923,8 @@
   (test-mmu-remap)
   (test-code-invalidation)
   (test-store-beside-code)
+  (test-code-of-another-core)
+  (test-link-of-another-space)
   (test-fp-trap)
   (test-simd-zero-fallback)
   (test-random)
