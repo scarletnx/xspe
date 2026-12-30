@@ -136,8 +136,22 @@ def watch_tree(names, watched='foo'):
     }
 
 
+# the same machine with a page table whose TLB the macro makes; its state names NAMES
+def table_tree(names, options=':tlb-bits 6'):
+    return {
+        **names_tree(names, home='foo'),
+        'src/sys/foo/mmu.lisp': f'(in-package :foo)\n(defpt mmu :form :fine\n  {options})\n(defun other () :tlb-bits)\n',
+    }
+
+
 def main():
     cases = [
+        expect_case("a page table's TLB", table_tree('*mmu-pt-tlb* *mmu-pt-tlb-gen*'), ''),
+        expect_case(
+            "a page table's TLB that it does not have",
+            table_tree('*mmu-pt-tlb*', ':fault stop'),
+            '*mmu-pt-tlb* here is a name of foo that no variable has',
+        ),
         expect_case('a state name of the own package', names_tree('*disc-buffer*', home='foo'), ''),
         expect_case('a state name that its package gives out', names_tree('*disc-buffer*', exports='#:*disc-buffer*'), ''),
         expect_case(

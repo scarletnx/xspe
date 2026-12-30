@@ -372,7 +372,7 @@
       (0 (adsp-tlb-drop-all))
       ((1 3) (pt-invalidate adsp-mmu value))
       (t (pt-tlb-drop adsp-mmu))))              ; 2, by ASID: the held are global
-  (when (case (ash key -8) ((1 2 3) t) (13 (/= (logand key #xFF) 3)) (t nil))
+  (when (case (ash key -8) ((1 2 3) t) (13 (< (logand key #xFF) 2)) (t nil))
     (pt-tlb-drop adsp-mmu))
   nil)
 

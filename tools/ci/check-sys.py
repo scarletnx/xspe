@@ -385,6 +385,7 @@ def _check_state_names(root, failures):
     # DEFINE-CODE-WATCH makes its variables in the package that it is written in: their names are read from the macro
     watch = raw.get(src / 'core' / 'mem.lisp', '').partition('(defmacro define-code-watch')[2].partition('\n(def')[0]
     watch = set(_WATCH_NAME_RE.findall(watch))
+    # so does DEFPT for a table with a :tlb-bits (core/pt.lisp's PT-FINE-TLB-DEFS): *NAME-PT-TLB* and *NAME-PT-TLB-GEN*
     for path, text in raw.items():
         if '(defpackage' in text:
             clean = strip_lisp_comments_and_strings(text)
@@ -400,6 +401,10 @@ def _check_state_names(root, failures):
             elif m.group(1) == 'define-code-watch':
                 for name in watch:
                     homes.setdefault(name, set()).add(package)
+            elif m.group(1) == 'defpt':
+                if ':tlb-bits' in text[m.start():].split('\n(', 1)[0]:
+                    for part in ('tlb', 'tlb-gen'):
+                        homes.setdefault(f'*{m.group(2)}-pt-{part}*', set()).add(package)
             elif m.group(2).startswith('*') and m.group(1) != 'define-run-variables': # which names and makes none
                 homes.setdefault(m.group(2), set()).add(package)
     for path, text in raw.items():
