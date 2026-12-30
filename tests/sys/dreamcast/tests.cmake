@@ -10,7 +10,17 @@
 if(XSPE_MACHINE STREQUAL "dreamcast")
     set(dreamcast_t ${CMAKE_CURRENT_LIST_DIR})
     set(dreamcast_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_PVR2} ${XSPE_SCANOUT} ${XSPE_FBPICTURE} ${XSPE_DREAMCAST})
-    xspe_eval_test(dreamcast_concplan ${dreamcast_lisp} ${XSPE_HOSTISA} ${dreamcast_t}/concplan.lisp)
+    set(dreamcast_concplan_in ${dreamcast_lisp})
+    foreach(f ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+              ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+              ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+              ${PROJECT_SOURCE_DIR}/src/hostisa/platform/dos.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2.lisp
+              ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp)
+        if(NOT "${f}" IN_LIST dreamcast_concplan_in)
+            list(APPEND dreamcast_concplan_in ${f})
+        endif()
+    endforeach()
+    xspe_eval_test(dreamcast_concplan ${dreamcast_concplan_in} ${dreamcast_t}/concplan.lisp)
     xspe_lower_test(dreamcast_concplan WORD_WAIT ${dreamcast_lisp} ${dreamcast_t}/concrun.lisp)
     xspe_eval_test(dreamcast_dev ${dreamcast_lisp} ${dreamcast_t}/dev.lisp)
     xspe_picture_tests(dreamcast ${dreamcast_lisp})

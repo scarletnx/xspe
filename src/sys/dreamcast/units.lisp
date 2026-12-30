@@ -34,8 +34,10 @@
   :syncs ((pvr-vblank :wait-ns 15000 :late-weight 3)
           (pvr-vram   :wait-ns 15000 :late-weight 2)))
 
+;; 44,100 Hz / 60 Hz = 735 samples/frame -> :items 1024 holds a full frame without ring-full stalls
+;; when sharing a worker thread with DC-PVR on 2-core hosts; :batch 64 coalesces ~1.45 ms per lock acquire.
 (defunit dc-aica
-  :body dc-aica-step :batch-body dc-aica-step-batch :items 128 :batch 16 :arity 1
+  :body dc-aica-step :batch-body dc-aica-step-batch :items 1024 :batch 64 :arity 1
   :role :io-wait :switches 1
   :reads (aica-ram) :writes (aica-ram pcm)
   :syncs ((aica-reg :wait-ns 10000 :late-weight 2)

@@ -858,7 +858,7 @@
 
 (defun dc-aica-step-batch (n a0)
   "DC-AICA :STREAM unit batch body: coalesce N staged sample counts into one contiguous synthesis loop."
-  (declare (type u32 n) (type (simple-array u64 (16)) a0))
+  (declare (type u32 n) (type (simple-array u64 (64)) a0))
   (let ((total 0))
     (declare (type u32 total))
     (dotimes (i n)
