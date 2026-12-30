@@ -4,7 +4,7 @@
 ;;;; Loaded before src/rec/a64.lisp in tests/rec/tests.cmake (rec_a57_x86): searches,
 ;;;; samples and proves the plans of the scalar, branch, SIMD and FP instructions
 ;;;; exercised by a57diff.lisp under the a57 model, and its loads and stores through the
-;;;; pages that the MMU keeps (src/isel/guest-a64.lisp).
+;;;; pages that the MMU keeps (src/isa/arm/a64/mmu.lisp).
 
 (in-package :isel)
 

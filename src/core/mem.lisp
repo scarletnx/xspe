@@ -1150,17 +1150,20 @@
   (defvar *guest-address-maps* nil
     "((isa function address-arg size-arg ranges when) ...): DEFINE-GUEST-ADDRESS-MAP's declarations")
 
+  (defun declare-guest-address-map (map)
+    "MAP is the one of its ISA's function"
+    (setq *guest-address-maps*
+          (cons map (remove-if (lambda (m) (and (eq (first m) (first map)) (eq (second m) (second map))))
+                               *guest-address-maps*)))
+    (second map))
+
   (defmacro define-guest-address-map (isa function &key (address 1) size ranges (when t))
     "declare that a call (FUNCTION cpu ...) of ISA's, its argument ADDRESS (0 the CPU) a virtual address
      VA and its argument SIZE the access's bytes (a constant at each call), is in each of RANGES ((low
      high physical) ...: LOW <= VA <= HIGH) the expression PHYSICAL of VA (the symbol VA), with no effect,
      where VA is a multiple of the size and WHEN holds: a test of the state in the description's terms"
     `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *guest-address-maps*
-             (cons (list ',isa ',function ,address ,size ',ranges ',when)
-                   (remove-if (lambda (m) (and (eq (first m) ',isa) (eq (second m) ',function)))
-                              *guest-address-maps*)))
-       ',function))
+       (declare-guest-address-map '(,isa ,function ,address ,size ,ranges ,when))))
 
   (defun guest-address-maps (isa)
     "ISA's declared address maps"
@@ -1186,7 +1189,59 @@
                              ,@(and bytes (> bytes 1) (list `(= (logand ,v ,(1- bytes)) 0)))))
                    (core::raise :address-map)
                    ,phys))
-            `(let ((,v ,va)) ,phys))))))
+            `(let ((,v ,va)) ,phys)))))
+
+  ;; A guest with an MMU has no such range: which page is where is the run's. Its interpreter keeps the pages it
+  ;; walked in a table, and a build declares that table (DEFINE-GUEST-PAGE-MAP): of two 64-bit words an entry in the
+  ;; wide space, the page's virtual address (all ones in an empty entry) and what makes a virtual address of that page
+  ;; its physical one when added. An access that finds its page there is one of the wide space at that address, with no
+  ;; other effect; each other one (another page, an address that is not a multiple of the size) is left as above. The
+  ;; alignment is part of the look-up's one comparison: the low bits of the address that must be 0 are kept in what
+  ;; the page's word is compared with. Who fills the table answers for what an entry says
+  (defmacro define-guest-page-map (isa function &key (address 1) (size 2) value at (entries 64) (page-bits 12)
+                                                  (order :le))
+    "declare that a call (FUNCTION cpu ...) of ISA's is an access of SIZE bytes at the virtual address ADDRESS (the
+     arguments' positions, 0 the CPU), a store of the argument VALUE or, without it, a load, whose page of 2^PAGE-BITS
+     bytes is looked up in the table of ENTRIES (a power of 2) at AT, an expression of the state"
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (declare-guest-address-map
+        '(,isa ,function ,address ,size
+          (:pages :value ,value :at ,at :entries ,entries :page-bits ,page-bits :order ,order)))))
+
+  (defmacro define-guest-left-call (isa function)
+    "declare that an instruction of ISA's that calls FUNCTION is the interpreter's: what leads to the call is a guard"
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (declare-guest-address-map '(,isa ,function 0 nil :left))))
+
+  (defun guest-page-map-expr (map va bytes args guard)
+    "the access of BYTES at VA by a call with ARGS through the table that MAP (:pages ...) is"
+    (destructuring-bind (&key value at entries page-bits order) (cdr map)
+      (let* ((v 'va) (e 'entry) (n (* 8 bytes)) (value (and value (nth value args))) (row (* 16 (1- entries)))
+             (pa `(wrap 64 (+ ,v (wmem-read 64 (wrap 64 (+ ,e 8)) :le))))
+             (access (if value `(wmem-write ,n ,pa (wrap ,n ,value) ,order) `(wmem-read ,n ,pa ,order)))
+             (bits (logior (- (ash 1 64) (ash 1 page-bits)) (1- bytes))))
+        `(let* ((,v ,va) (,e (wrap 64 (+ ,at (logand (ash ,v ,(- 4 page-bits)) ,row)))))
+           ,(if guard
+                `(if (not (= (wmem-read 64 ,e :le) (logand ,v ,bits))) (core::raise :address-map) ,access)
+                access)))))
+
+  (defun guest-address-map-sample (maps)
+    "an address that an access through one of MAPS may have: in its first range, or any where it is a table's"
+    (let ((ranges (fifth (or (find-if #'fourth maps) (first maps)))))
+      (+ (if (consp (car ranges)) (first (first ranges)) 0) #x1000)))
+
+  (defun guest-address-map-start (isa body)
+    "BODY, an instruction's with such a call in it: it starts with no exception pending"
+    (let ((exc (find-exceptions isa nil)))
+      (if exc (cons `(setf ,(core::exct-place exc) 0) body) body)))
+
+  (defun guest-address-map-writes (isa w)
+    "W (symexec's writes) without the exceptions' place's write of 0, the front's prefix"
+    (let* ((exc (find-exceptions isa nil))
+           (place (and exc (list :place (core::exct-place exc)))))
+      (if place
+          (remove-if (lambda (p) (and (equal (car p) place) (eql (cdr p) 0))) w)
+          w))))
 
 ;;; ---- fixed-layout guest/wire structures (DEFMEM-STRUCT) -----------------------------------------
 ;;;

@@ -16,58 +16,15 @@
 ;;;; runs the function (an address error, a TLB miss, an address of another segment). The proof holds the
 ;;;; plans to the guest's semantics with each call so read: the declaration is the build's axiom, not
 ;;;; proved here. At the start of an instruction no exception is pending, so the exceptions' place reads
-;;;; 0 (the front's prefix), as GUEST-FLOW reads it.
-;;;;
-;;;; A guest with an MMU has no such range: which page is where is the run's. Its interpreter keeps the pages it
-;;;; walked in a table, and a build declares that table (DEFINE-GUEST-PAGE-MAP): of two 64-bit words an entry in the
-;;;; wide space, the page's virtual address (all ones in an empty entry) and what makes a virtual address of that page
-;;;; its physical one when added. An access that finds its page there is one of the wide space at that address, with no
-;;;; other effect; each other one (another page, an address that is not a multiple of the size) is left as above. The
-;;;; alignment is part of the look-up's one comparison: the low bits of the address that must be 0 are kept in what
-;;;; the page's word is compared with. Who fills the table answers for what an entry says
+;;;; 0 (the front's prefix), as GUEST-FLOW reads it. An MMU's pages: DEFINE-GUEST-PAGE-MAP (core's mem.lisp)
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-guest-address-map guest-address-maps guest-address-map-body guest-address-map-writes
-            guest-address-map-sampling define-guest-page-map
-            define-guest-left-call)))
+            guest-address-map-sampling)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-
-  (defmacro define-guest-page-map (isa function &key (address 1) (size 2) value at (entries 64) (page-bits 12) (order :le))
-    "declare that a call (FUNCTION cpu ...) of ISA's is an access of SIZE bytes at the virtual address ADDRESS (the
-     arguments' positions, 0 the CPU), a store of the argument VALUE or, without it, a load, whose page of 2^PAGE-BITS
-     bytes is looked up in the table of ENTRIES (a power of 2) at AT, an expression of the state (the header)"
-    `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *guest-address-maps*
-             (cons (list ',isa ',function ,address ,size
-                         '(:pages :value ,value :at ,at :entries ,entries :page-bits ,page-bits :order ,order))
-                   (remove-if (lambda (m) (and (eq (first m) ',isa) (eq (second m) ',function)))
-                              *guest-address-maps*)))
-       ',function))
-
-  (defmacro define-guest-left-call (isa function)
-    "declare that an instruction of ISA's that calls FUNCTION is the interpreter's: what leads to the call is a guard"
-    `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *guest-address-maps*
-             (cons (list ',isa ',function 0 nil :left)
-                   (remove-if (lambda (m) (and (eq (first m) ',isa) (eq (second m) ',function)))
-                              *guest-address-maps*)))
-       ',function))
-
-  (defun guest-page-map-expr (va bytes value guard &key at entries page-bits order &allow-other-keys)
-    "the access of BYTES at VA (a store of VALUE, or nil) through the table of DEFINE-GUEST-PAGE-MAP"
-    (let ((v (intern "VA" :isel)) (e (intern "ENTRY" :isel)) (n (* 8 bytes)))
-      `(let* ((,v ,va)
-              (,e (wrap 64 (+ ,at (logand (ash ,v ,(- 4 page-bits)) ,(* 16 (1- entries)))))))
-         ,(let ((access (let ((pa `(wrap 64 (+ ,v (wmem-read 64 (wrap 64 (+ ,e 8)) :le)))))
-                          (if value `(wmem-write ,n ,pa (wrap ,n ,value) ,order) `(wmem-read ,n ,pa ,order)))))
-            (if guard
-                `(if (not (= (wmem-read 64 ,e :le) (logand ,v ,(logior (- (ash 1 64) (ash 1 page-bits)) (1- bytes)))))
-                     (core::raise :address-map)
-                     ,access)
-                access)))))
 
   (defun guest-address-map-call (map form &optional env (guard t))
     "FORM, a call of MAP's function, as the header's guarded expression, or nil when its size is not a
@@ -81,9 +38,7 @@
         (when (eq ranges :left) (return-from guest-address-map-call (and guard '(core::raise :address-map))))
         (when (eq (car ranges) :pages)
           (return-from guest-address-map-call
-            (and va (integerp bytes)
-                 (apply #'guest-page-map-expr va bytes (and (getf (cdr ranges) :value) (nth (getf (cdr ranges) :value) args))
-                        guard (cdr ranges)))))
+            (and va (integerp bytes) (guest-page-map-expr ranges va bytes args guard))))
         ;; an address of the pc and the fields alone (a branch's target) is the translator's: the call stays,
         ;; and the translator runs it (frontflow.lisp)
         (when (and va (or (null size) (integerp bytes))
@@ -92,7 +47,8 @@
 
   (defun guest-address-map-body (isa body &optional (guard t))
     "BODY (forms) with each call (or :mem access) of ISA's declared address maps read as its guarded
-     expression; BODY itself when ISA declares none or no form is rewritten. A second value: true when one was"
+     expression, with no exception pending at its start; BODY itself when ISA declares none or no form is
+     rewritten. A second value: true when one was. GUARD nil: the expressions alone"
     (let* ((maps (guest-address-maps isa)) (mem-map (find :mem maps :key #'second)) (hit nil))
       (if (null maps)
           (values body nil)
@@ -128,22 +84,7 @@
                                        (subseq x 0 (1+ (position '(core::raise :address-map) x :test #'equal))))
                                       (t x)))))))
             (let ((out (mapcar (lambda (y) (walk y nil)) body)))
-              (values out hit))))))
-
-  (defun guest-address-map-canon (isa canon)
-    "-> (values body mapped-p): GUEST-ADDRESS-MAP-BODY of an instruction's body CANON; one with such a call starts
-     with no exception pending"
-    (multiple-value-bind (body hit) (guest-address-map-body isa canon)
-      (let ((exc (and hit (find-exceptions isa nil))))
-        (values (if exc (cons `(setf ,(core::exct-place exc) 0) body) body) hit))))
-
-  (defun guest-address-map-writes (isa w)
-    "W (symexec's writes) without the exceptions' place's write of 0, the front's prefix (header)"
-    (let* ((exc (find-exceptions isa nil))
-           (place (and exc (list :place (core::exct-place exc)))))
-      (if place
-          (remove-if (lambda (p) (and (equal (car p) place) (eql (cdr p) 0))) w)
-          w)))
+              (values (if (and hit guard) (guest-address-map-start isa out) out) hit))))))
 
   (defun guest-address-map-sampling (isa insn)
     "-> (values canon base) for the samples of INSN (VERIFY-PLANS's :canon and *VERIFY-BASE*) when ISA
@@ -153,5 +94,4 @@
       (when maps
         (multiple-value-bind (canon hit) (guest-address-map-body isa (insn-canon insn) nil)
           (when hit
-            (let ((ranges (fifth (or (find-if #'fourth maps) (first maps)))))
-              (values canon (+ (if (consp (car ranges)) (first (first ranges)) 0) #x1000)))))))))
+            (values canon (guest-address-map-sample maps))))))))

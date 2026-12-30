@@ -29,7 +29,7 @@
 ;;;; two instructions) is declared through the same DEFINE-REC-GUEST with
 ;;;; :keyed, :step-pos, :stop-p and :link-ctx (following PS3 LLE in ppc.lisp),
 ;;;; keyed on (pc, pa-page, ns). Its loads and stores of plain memory are plans
-;;;; as el0's are, through the pages that the MMU keeps (src/isel/guest-a64.lisp);
+;;;; as el0's are, through the pages that the MMU keeps (src/isa/arm/a64/mmu.lisp);
 ;;;; the rest goes through the interpreter's own access functions (a64-read,
 ;;;; a64-write).
 
