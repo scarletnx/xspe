@@ -1,9 +1,10 @@
 ;;;; memfacts.lisp - an access of memory as a machine's emitter gets it (DEFINE-REC-ACCESS-EMITTER, src/rec/guest.lisp)
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; One word of every instruction that is one access or a run of them, with another number in each field and the displacement below 0,
-;;; given to an emitter that only lists what it is bound to: a fact in another one's place is a wrong register or a
-;;;; wrong address in native code. An instruction that is no longer here became the interpreter's, which is only slower.
+;;;; One word of every instruction that is one access or a run of them, with another number in each field and the
+;;;; displacement below 0, given to an emitter that only lists what it is bound to: a fact in another one's place is a
+;;;; wrong register or a wrong address in native code. An instruction that is no longer here became the interpreter's,
+;;;; which is only slower.
 
 (in-package :rec)
 
