@@ -39,3 +39,22 @@
             (vec-whole-plan `(vmap 64 (lambda (q) (ash q -32)) ,x) (list (cons x '(:leaf (:reg a)))))
             (vec-whole-plan `(logior ,x (vmap 64 (lambda (q) (wrap 64 (ash q 32))) ,y))
                             (list (cons x '(:leaf (:reg a))) (cons y '(:leaf (:reg b))))))))
+;; the pieces of VEC-SPLIT-PLAN put together, by themselves: the lane is a negation at 64 bits, whose result for
+;; a 1 has every bit past 32 set; it must not reach the lane above (whose 0 gives 0). Plans are expressions here:
+;; WHOLE-PLAN-FN writes the holes' plans in, and the lane's one form is the negation
+(labels ((sp-expr (p)
+           (cond ((atom p) p)
+                 ((eq (car p) :leaf) (second p))
+                 ((eq (car p) :op)
+                  `(vmap 64 (lambda (s u) (wrap 64 (- s u))) ,@(mapcar #'sp-expr (cddddr p))))
+                 (t p))))
+  (let* ((a #x00000007000000010000000000000002)
+         (plan (vec-split-plan 32 '(x) 'x '(:op :negate :lane64 (:lane64 :lane64) (:leaf 0) (:leaf x))
+                               (list (cons 'x a))
+                               :width-fn (lambda (body w params) (declare (ignore body params)) w)
+                               :whole-plan-fn (lambda (e holes)
+                                                (sublis (mapcar (lambda (h) (cons (car h) (sp-expr (cdr h)))) holes)
+                                                        e :test #'equal))))
+         (got (eval (sp-expr plan)))
+         (want (loop for at below 128 by 32 sum (ash (ldb (byte 32 0) (- (ldb (byte 32 at) a))) at))))
+    (format t "split lanes negated: ~(~32,'0X~), wanted ~(~32,'0X~): ~:[DIFFER~;equal~]~%" got want (eql got want))))
