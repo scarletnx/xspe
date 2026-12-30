@@ -213,7 +213,7 @@ of its checks).
 ## Lowering (ctil)
 
 ctil recognizes the primitives by name (CORE's macros) before they expand
-(`tools/btil/src/lower.c`, `lw_ieee`). With a constant `:rne` and `:f32` or
+(`tools/ctil/c/floats.c`, `lw_ieee`). With a constant `:rne` and `:f32` or
 `:f64`, `fadd` `fsub` `fmul` `fdiv` `fsqrt` `ffma` (C's `fmaf`/`fma`),
 `fcvt` between f32 and f64 (f32 to f64 in any mode: it is exact), `int-to-f`
 of an integer of at most 64 bits, and the quiet comparisons lower to the

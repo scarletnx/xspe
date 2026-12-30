@@ -1,6 +1,6 @@
 ;;;; recog_gate.lisp - shared-state classification gate (Phase 1.5 #2497 Step 1):
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;; Tests automatic cross-iteration dependence recognition (tools/btil/src/recog.inc) with no
+;; Tests automatic cross-iteration dependence recognition (tools/ctil/c/recog.c) with no
 ;; (declare (independent)) annotations on shared-state patterns:
 ;;   rcg-effort      global commutative effort/count reductions -> independent (per-worker _gred merged)
 ;;   rcg-memo        pure-function memo table via lookup-or-fill helper -> independent (atomic memo)

@@ -30,27 +30,42 @@
   * [Resolutes](#resolutes)
 
 ctil (Clisp TranspILer) is the build-time tool that turns the description
-into C99. It is C99 itself (`tools/btil/src`).
+into C99. It is built in two parts:
 
-| File | Role |
+* **btil** (`tools/btil/src`, C99) is the bootstrap: the reader, the evaluator, the printer and a plain lowering
+  of the static subset. It lowers ctil's own Lisp, the engines, and nothing else needs it.
+* **ctil** is btil's objects with the engines (`tools/ctil/src`, `src/isel`), the passes that make the lowered C
+  better, and the services of a build: the workers, the caches, the GPU. The passes are to be Lisp in the static
+  subset; those that are C still are in `tools/ctil/c`, and its [README](../tools/ctil/c/README.md) lists them.
+
+The lowering (`lower.c`) is one object in both. It calls the passes through `pass.h`; btil links `none.c`, where they
+do nothing.
+
+| File of `tools/btil/src` | Role |
 |---|---|
 | `lisp.h` | Object model (conses, symbols, 1024-bit integers, floats, strings, vectors, packed vectors, structs, hash tables, streams) and the GC interface |
 | `ival.c` | Exact 1024-bit integer arithmetic for transpile-time constants |
 | `obj.c` | Cells, symbols, lists, errors, and the mark-and-sweep garbage collector |
 | `reader.c` | The standard CL reader: `#+`/`#-` (feature `:ctil`), radix integers, backquote, `#n=` and `#n#` (no circular object), `#.` (evaluated as read; refused under `*read-eval*` nil) |
 | `print.c` | `prin1` / `princ`, with `*print-circle*` labels and `*print-readably*` (an error for an object that does not read back) |
-| `worker.c` | Worker processes for a long search (below) |
-| `digest.c` | The digest of what an evaluation read, for the search cache (below) |
-| `pack.c` | The kept searches in one file (below) |
-| `runcache.c` | A whole run kept in a cache outside the tree, `--cache` (below) |
-| `mux.c`, `mux.h` | Shared-prefix multiplexer (`--mux`), loading common Lisp prefixes once and running jobs in parallel CoW workers (Usage) |
-| `engine.c`, `engine.h` | The engines: ctil's own parts written in the static subset, lowered into ctil and run as C (below) |
-| `paths.c` | Where the build's tree has the prelude and the symbols' file |
 | `eval.c` | The evaluator: special operators, non-local exits, lambda lists, multiple values |
 | `builtin.c` | Built-in functions: numbers, lists, strings, hash tables, structs, `format`, streams |
-| `lower.c` | Lowering of the static subset to C99 |
-| `../lisp/prelude.lisp` | The standard CL macros and functions written in Lisp (`setf`, `loop`, `defstruct`, ...) |
-| `../resolute/` | C99 implementations of the host interfaces, per platform |
+| `lower.c`, `lowint.h` | The plain lowering of the static subset to C99, and what the passes see of it |
+| `pass.h`, `none.c` | Where a pass adds to the lowering, and the empty passes of btil |
+| `main.c`, `file.c`, `engfile.c`, `paths.c` | btil's command line, whole files, the file an engine is in, and where the build's tree has the prelude and the symbols' file |
+
+| File of `tools/ctil` | Role |
+|---|---|
+| `src/` | ctil in Lisp: the planner of loops and kernels, and the reader, evaluator and lowering that will replace btil's |
+| `c/passes.c` and the passes it names | The passes that are C still |
+| `c/engine.c`, `c/engine.h` | The engines: ctil's own parts written in the static subset, lowered into ctil and run as C (below) |
+| `c/worker.c` | Worker processes for a long search (below) |
+| `c/digest.c` | The digest of what an evaluation read, for the search cache (below) |
+| `c/pack.c` | The kept searches in one file (below) |
+| `c/runcache.c` | A whole run kept in a cache outside the tree, `--cache` (below) |
+| `c/mux.c`, `c/mux.h` | Shared-prefix multiplexer (`--mux`), loading common Lisp prefixes once and running jobs in parallel CoW workers (Usage) |
+| `lisp/prelude.lisp` | The standard CL macros and functions written in Lisp (`setf`, `loop`, `defstruct`, ...) |
+| `resolute/` | C99 implementations of the host interfaces, per platform |
 
 ## Memory
 
@@ -190,7 +205,7 @@ path of a file loaded: the same bytes from another file are the same input.
   (`cmake/ctilid.cmake`): its evaluator C, the Lisp it loads first, the
   containers' bounds a flag gives (`CTIL_SOURCES_ID`), and the stage-2 C
   digests of its eval engines (`CTIL_ENGINES_ID`, excluding `plancore`).
-  Lowerer-only C (`lower.c`, `lower_cbc.c`, `kern.inc`, `recog.inc`),
+  Lowerer-only C (`lower.c`, the passes of `tools/ctil/c`, `lower_cbc.c`),
   `runcache.c`, GPU dispatch, and `package.lisp` export churn that does not
   change an eval engine's lowered C stay out of it; the compiler, its flags
   and the build CPU's cost model are not in it either. One commit has one
@@ -493,15 +508,15 @@ typed arrays, whose capacities the engine's file gives.
   kernels](#gpu-kernels)).
 
 ctil is built in three stages (`tools/ctil/CMakeLists.txt`), as a compiler
-that compiles itself: `ctil1` has no engine and lowers them into `ctil2`;
+that compiles itself: `btil` has no engine and lowers them into `ctil2`;
 `ctil2` lowers them again into `ctil`, the one every other step runs. The
 lowering asks one engine, plancore, for the plan of each independent loop
-(declared or recognised, below), which `ctil1` does not have: its C differs
+(declared or recognised, below), which `btil` does not have: its C differs
 there, and the third stage is the one built with the engines' plans. `ctil`
 lowers each engine again, and its C must be the bytes `ctil2` gave (the
 fixed point; `ctil_stages_<engine>`, `tools/ctil/stages.cmake`). The engines
 are lowered with `--recognise` (below); a kit is not yet. `kernplan` and `kerngfx9` are lowered only in stage
-2->3 (after `ctil2` proves each compute target's `core:grv` plans), leaving `ctil1` and `ctil2`
+2->3 (after `ctil2` proves each compute target's `core:grv` plans), leaving `btil` and `ctil2`
 free of them. The build lists the stage-2/3 engines with each one's C prefix
 and the files it is lowered from (`ctil_engines`, `ctil_engine_prefix_<name>`,
 `ctil_engine_lisp_<name>`).
@@ -819,7 +834,7 @@ that lock is held (such as `:file`, `:gpu-wait`, `:compile`, `:audio-wait`,
   applies only to `FN`'s subtree; any other caller reaching the same callee
   is still refused.
 * Before emitting C, ctil walks every lowered program entry unconditionally
-  (`refuse_lock_nevers` in `tools/btil/src/lower.c`), tracking `:take` /
+  (`refuse_lock_nevers` in `tools/ctil/c/locks.c`), tracking `:take` /
   `:release` and their may-acquire / must-release wrappers, `without-lock`,
   `weak-section`, and `strongly` (upgrading only inside an active
   `weak-section` on a weakened lock), and refuses any unlisted call chain
@@ -883,7 +898,7 @@ own (`__thread`): another thread, which may store, is not in the scope.
 
 A `DOTIMES` over a contiguous byte array (plain `(aref a (+ base i))` or power-of-two wrapping
 `(aref a (logand (+ base i) mask))`) or with a loop-invariant branch is lowered through general
-rewrites in `lower.c` so the description keeps its byte-wise form:
+rewrites in `tools/ctil/c/loops.c` so the description keeps its byte-wise form:
 
 * **Loop unswitching** (`loop_unswitch_rewrite`): when a `DOTIMES` body within 256 conses has no
   raw `TAGBODY` labels and contains an `IF`, `WHEN`, or `UNLESS` whose test is pure, trap-free,
@@ -922,7 +937,7 @@ Tests: `lower_memcopy`, `lower_memcopy_c`, `lower_loopopts`, `lower_loopopts_c`,
 
 `(declare (independent))` (`src/core/par.lisp`) is a fact of the algorithm, not a plan: the
 tiles of a picture, the pixels of a row. The evaluator and ECL run the loop as the `DOTIMES`
-it is. ctil's planner (`lw_independent`, `lower.c`) maps it onto the host:
+it is. ctil's planner (`lw_independent`, `tools/ctil/c/indep.c`) maps it onto the host:
 
 | Plan | When | C |
 |---|---|---|
@@ -968,7 +983,7 @@ envelope against the pick of every count), `isel_gpudispatch`.
 ### Sequence views and folded predicates
 
 Standard Common Lisp sequence pipelines (`reverse`, `subseq`, `map`, `remove-if-not`,
-`remove-if`) are lowered in `tools/btil/src/lower.c` as compile-time views rather than
+`remove-if`) are lowered in `tools/ctil/c/seqviews.c` as compile-time views rather than
 allocating intermediate buffers:
 
 * `(reverse (reverse seq))` cancels out completely; `(reverse (map 'vector f (reverse seq)))`
@@ -1018,7 +1033,7 @@ Tests: `core_seq_fusion`, `lower_seq_fusion`, `lower_seq_fusion_c`, `reject_seq_
 ### Recognised loops
 
 With `ctil --recognise` (the engines' build has it; a kit's not yet), a `DOTIMES` with no
-`(declare (independent))` is walked before it is lowered (`tools/ctil/c/recog.inc`): its body
+`(declare (independent))` is walked before it is lowered (`tools/ctil/c/recog.c`): its body
 and the functions it calls, as an abstract interpreter over integers. A value is `A x i + (terms
 the iterations share) + [LO, HI]`, i the loop's variable; an array is known by where it lives (a
 struct slot of a global, a global, or an array the iteration makes, which is its own). Every read
@@ -1063,7 +1078,7 @@ Lisp) or via dynamic runtime selection (`ctil_passplan_pick`), plancore may plan
 (`tools/ctil/src/kernplan.lisp`) and `kerngfx9` (`tools/ctil/src/kerngfx9.lisp`), sharing the RVSDG graph
 builder in `tools/ctil/src/kernbase.lisp`, lower from the arch-neutral RVSDG core (`src/core/grv.lisp`,
 `src/core/grvpass.lisp`, `src/core/grvpeep.lisp`) across each engine's declarative `*KERN-TARGETS*` table
-(enumerated in `ctil_engines[]` order by `tools/ctil/c/kern.inc`) into multi-target blobs:
+(enumerated in `ctil_engines[]` order by `tools/ctil/c/kern.c`) into multi-target blobs:
 
 * **`"vk"` (`src/isel/grvspv.lisp`):** GLCompute SPIR-V with specialization-constant workgroup
   size (`SpecId 0`), dispatched through Vulkan 1.x compute with `DEVICE_LOCAL` VRAM buffers and persistent
@@ -1126,7 +1141,7 @@ rate the dispatcher takes, `op_fs` as the per-item price and ops × `lane_fs` as
 may give the GPU a run of counts. The plans of a `--gpu-plan` run are its probes', which no run cache key has:
 such a run takes nothing from the cache and keeps nothing there.
 
-Transfer amortization and VRAM residency (`tools/ctil/c/gpudisp.h`, `tools/ctil/c/kern.inc`):
+Transfer amortization and VRAM residency (`tools/ctil/c/gpudisp.h`, `tools/ctil/c/kern.c`):
 
 * **Slice-N transfers (`CTIL_GPU_BUF_SLICE_N`):** when every kernel access to a buffer indexes the exact iteration
   `gid` (`0..n-1`), the dispatcher stages and reads back only `min(n, len)` elements instead of the full fixed
@@ -1174,7 +1189,7 @@ like, whatever the probes say on another run. The dispatcher runs every
 iteration on one side, so it compares the whole batch on each slot that can run the kernel, and takes the
 cheapest, with the whole batch on the CPU.
 
-The kernel lowering (`tools/ctil/c/kern.inc`) walks the body into kernplan's graph:
+The kernel lowering (`tools/ctil/c/kern.c`) walks the body into kernplan's graph:
 
 * A call of a function of the program is inlined, with the types of the specialisation the C lowering made
   for such arguments; a form the C lowered rewritten (a recognised loop) is walked as the C lowered it. A
@@ -1215,7 +1230,7 @@ byte-identical parity), `isel_stoke_elastic`, `isel_stokepin`, `isel_stokeworker
 
 `WRITE-STRING`, `WRITE-LINE`, `WRITE-CHAR`, `TERPRI`, `FRESH-LINE`, `PRINC` and `FORMAT` to
 `*standard-output*` (or `T`) are in the static subset, with a static control string. ECL runs
-them as they are. ctil (`text_rewrite`, `lower.c`) joins each run of them in one body into one
+them as they are. ctil (`text_rewrite`, `tools/ctil/c/text.c`) joins each run of them in one body into one
 form:
 
 * The constant parts become one `memcpy` into a buffer on the stack. A run with no variable

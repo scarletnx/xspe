@@ -270,8 +270,7 @@ cmake -B build "-DXSPE_BE_CC=clang;--target=powerpc64-linux-musl;--sysroot=<root
   `XSPE_FDT_LINUX_STEP`-th arm64, riscv and arm board through cpp, compiled by both.
 * **ctil's stages** (`ctil_stages_<engine>`, `tools/ctil/stages.cmake`): each engine lowered again by `ctil`
   must be the C `ctil2` lowered it to, byte for byte (the fixed point of a compiler that compiles itself;
-  docs/ctil.md, "Engines"). `ctil1`'s C is not compared: it has no plan engine, so its independent loops'
-  plans differ.
+  docs/ctil.md, "Engines"). `btil`'s C is not compared: it is plain, with no pass of ctil's.
 * `rec_bench` is a build target, not a test (`ninja rec_bench`): it prints the recompiler's speed against
   the interpreter's and fails when a loop recompiled ends in another state than interpreted ("DIFFER"),
   the check `rec_diff` makes on more programs; `rec_bench_differ` holds the target to that failure.

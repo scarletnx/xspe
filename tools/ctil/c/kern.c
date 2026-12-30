@@ -1,7 +1,7 @@
-/* kern.inc - an independent loop's body as a multi-target GPU kernel: kernplan's graph of it, its calls inlined
+/* kern.c - an independent loop's body as a multi-target GPU kernel: kernplan's graph of it, its calls inlined
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Included by lower.c, after the workers' plan (docs/ctil.md, "Independent loops", "GPU kernels").
+ * Called after the workers' plan (docs/ctil.md, "Independent loops", "GPU kernels").
  *
  * With a calibrated GPU (--gpu-plan) or --multi-target, plancore may plan an independent loop +PLNK-GPU+: its body
  * as a kernel, one invocation an iteration, that kernplan (tools/ctil/src/kernplan.lisp) compiles across all proved
@@ -32,6 +32,12 @@
  * facts plancore prices, kn_inspect), then with their final words for the kernel itself (kn_emit). A walk that
  * meets what it cannot lower says why (--plan-debug and the GPU's refusal print it); the loop stays on the
  * CPU. */
+#include "passes.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* ---- kernplan's entries (tools/ctil/src/kernplan.lisp) ----------------------------------------------------- */
 
@@ -69,7 +75,7 @@ enum {
 #define KN_TRAP_BIT UINT32_C(0x80000000) /* of the counter word: an iteration failed a check (gpudisp.c) */
 
 /* the entry NAME of registered kernel engine ENG (NULL defaults to "KERNPLAN"), or NULL in a ctil built
- * without it (ctil1, ctil2); the (engine, entry) pairs asked are few */
+ * without it (ctil2, a ctil with no engine); the (engine, entry) pairs asked are few */
 static const struct ctil_engine_entry *kern_entry_on(const char *eng, const char *name)
 {
 	static const char *seen_eng[128];
@@ -3094,7 +3100,7 @@ static uint32_t kn_compile_target(kctx *k, L form, uint32_t local_tid, int requi
 /* the facts of the GPU of the independent loop FORM of LVAR (type IT) and BODY, into GI: its buffers and
  * parameters, PLNK_FLAG_KERNEL when kernplan compiles the required target (with PLNK_FLAG_INT64 when it needs
  * 64-bit integers), else PLNK_FLAG_NO_KERNEL and why. Nothing when neither calibrated nor --multi-target. */
-static void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *gi)
+void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *gi)
 {
 	kern_target_ref trefs[GPU_MAX_TARGETS];
 	kctx *k;
@@ -3176,7 +3182,7 @@ static void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *g
 /* the GPU plan (or machine-independent multi-target runtime passplan) of the independent loop FORM:
  * emits the compiled target blobs from all registered kernel engines' declarative target tables, its buffers'
  * and parameters' descriptors, and either CTIL_GPU_FOR_KERNEL (when multi_target == 0) or CTIL_PASSPLAN_PICK. */
-static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv, gpu_loop_info *gi,
+void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv, gpu_loop_info *gi,
 			 const pfacts *pf, uint64_t gpu_launch, uint64_t gpu_per, uint64_t gpu_lat, uint64_t cpu_per,
 			 int multi_target, const char *serial_c, int base_ind, int small_plan,
 			 uint64_t cpu_small_mc, uint64_t cpu_wrk_start_mc, uint64_t cpu_wrk_per_mc, uint32_t wrk_avail)
@@ -3339,7 +3345,7 @@ static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const 
 	emit(c, "}");
 }
 
-static void kn_emit(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv, gpu_loop_info *gi, const pfacts *pf,
+void kn_emit(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv, gpu_loop_info *gi, const pfacts *pf,
 		    uint64_t gpu_launch, uint64_t gpu_per, uint64_t gpu_lat, uint64_t cpu_per)
 {
 	kn_emit_core(c, form, lvar, body, capt, it, nv, gi, pf, gpu_launch, gpu_per, gpu_lat, cpu_per,

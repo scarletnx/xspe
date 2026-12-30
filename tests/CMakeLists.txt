@@ -2414,7 +2414,7 @@ add_test(NAME lower_memcopy_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/memcopy.lisp"
         "-DMATCH=_host_mem_get\\(;_host_mem_put\\(" -P ${xspe_tests}/cmatch.cmake)
 # loop unswitching, loop fission for bulk host_mem_get fusion, and 64-bit byte-compare widening
-# (loop_unswitch_rewrite, loop_fission_rewrite, loop_widen_rewrite in tools/btil/src/lower.c):
+# (loop_unswitch_rewrite, loop_fission_rewrite, loop_widen_rewrite in tools/ctil/c/loops.c):
 # positive equivalence and negative soundness checks (lower_loopopts), plus C pattern checks (lower_loopopts_c)
 xspe_lower_test(loopopts ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loopopts.lisp)
 add_test(NAME lower_loopopts_c
@@ -2422,7 +2422,7 @@ add_test(NAME lower_loopopts_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/loopopts.lisp"
         "-DMATCH=_host_mem_get\\(;_host_mem_put\\(;_be_word64\\(;_host_mem_read64\\("
         -P ${xspe_tests}/cmatch.cmake)
-# loop-invariant array-element scalar promotion (loop_scalar_promo_rewrite in tools/btil/src/lower.c, #5319):
+# loop-invariant array-element scalar promotion (loop_scalar_promo_rewrite in tools/ctil/c/promote.c, #5319):
 # positive promotion (global/macrolet/narrow/f32/early-return/return-from), aliasing & impure-call bailouts,
 # and zero-trip/untaken-branch trap safety (lower_loop_scalar_promo), plus C emission check (lower_loop_scalar_promo_c)
 xspe_lower_test(loop_scalar_promo ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loop_scalar_promo.lisp)
@@ -2458,7 +2458,7 @@ add_test(NAME lower_narrow_c
         "-DMATCH=\\(uint32_t\\)\\(.*\\) << \\(;\\(int32_t\\)\\(.*\\) >> \\(;\\(int32_t\\)\\(.*\\) >> 5\\)"
         "-DNOMATCH=CTIL_PAR_FOR\\(f_core__nw_heavy"
         -P ${xspe_tests}/cmatch.cmake)
-# independent loops recognised from their accesses (tools/ctil/c/recog.inc), with no (declare (independent)): the
+# independent loops recognised from their accesses (tools/ctil/c/recog.c), with no (declare (independent)): the
 # sums as the ordinary loops' (lower_recog; its golden is the program lowered without --recognise), and in the C the
 # recognised loops' plans and the hybrid guard of a count, a reduction's parts, none for the dependent loops, and
 # what --indep-debug says of each loop: static, hybrid with the bound the search found, the reductions, or dependent
@@ -2473,7 +2473,7 @@ add_test(NAME lower_recog_c
         "-DERRMATCH=RC-ROWS:[0-9]+: independent \\(static\\);RC-GATHER:[0-9]+: independent \\(static\\);RC-CHAINS:[0-9]+: independent \\(hybrid: count <= 64\\);RC-SCRATCH:[0-9]+: independent \\(hybrid: \\(%STRUCT-REF CORE::[*]RCS[*] 'CORE::RCS 0\\) <= 12\\);RC-SUM:[0-9]+: dependent: writes a value every iteration shares;RC-SHIFT:[0-9]+: dependent: two iterations meet at once;RC-LINES:[0-9]+: dependent: calls a builtin that changes something;RC-TERPRI:[0-9]+: dependent: calls a builtin that changes something;RC-WINDOW:[0-9]+: dependent: two iterations meet at once;RC-REDUCE:[0-9]+: independent \\(static; reductions: HITS [+] BITS logior TOP max\\);RC-UNREDUCE:[0-9]+: dependent: assigns a variable of the function around it"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_ctil_opts(TESTS lower_recog_c OPTS --recognise --indep-debug)
-# shared-state classification gate (tools/ctil/c/recog.inc): global commutative reductions (effort counters)
+# shared-state classification gate (tools/ctil/c/recog.c): global commutative reductions (effort counters)
 # and pure-function memo tables classified safe with deterministic merge / atomic worker access, while
 # unclassified/impure shared writes stay conservatively dependent (lower_recog_gate, lower_recog_gate_c)
 xspe_lower_test(recog_gate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/recog_gate.lisp)
@@ -2912,10 +2912,10 @@ xspe_lower_test(texfmt ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK_PINNED} ${CMAKE_CURREN
 xspe_lower_test(depth24 ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/depth24.lisp)
 xspe_lower_test(bytes ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/bytes.lisp)
 # a loop gathering bytes big-endian, wrapping at the array's end, lowered to one load where it does not wrap
-# (be_gather_rewrite in tools/btil/src/lower.c), against the same gather unmatched
+# (be_gather_rewrite in tools/ctil/c/loops.c), against the same gather unmatched
 xspe_lower_test(begather ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/begather.lisp)
 # a loop storing bytes big-endian, wrapping at the array's end, lowered to one store where it does not wrap
-# (be_scatter_rewrite in tools/btil/src/lower.c), against the same store unmatched
+# (be_scatter_rewrite in tools/ctil/c/loops.c), against the same store unmatched
 xspe_lower_test(bescatter ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/bescatter.lisp)
 xspe_lower_test(case ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/case.lisp)
 xspe_lower_test(recurse ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/recurse.lisp)

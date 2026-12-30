@@ -36,7 +36,7 @@
  *   --gc-stats         each collection on stderr;  --gc-stress N  a collection every N allocations
  *   --independent P    the plans an independent loop may have: serial, workers, lanes, gpu or all (default)
  *   --indep-debug      each independent loop's checks;  --plan-debug  each one's facts and plan
- *   --recognise        a DOTIMES proved independent from its accesses is planned as one (recog.inc)
+ *   --recognise        a DOTIMES proved independent from its accesses is planned as one (recog.c)
  *   --multi-target     emit machine-independent CPU+GPU blobs with dynamic runtime passplan (default off)
  *   --gpu-plan         calibrate CPU/GPU probes for plancore +PLNK-GPU+ dispatch (default off: CPU)
  *   --gpu-cal FILE     the same, from FILE's measures (ctil --gpu-calibrate FILE writes them), not this run's
@@ -306,7 +306,7 @@ static int run_taken(const char *cache, long cache_max, const char *mode, const 
 	all[0] = (char *)prelude, all[1] = (char *)ctil_lisp_paths[1];
 	for (k = 0; k < nfiles; k++)
 		all[2 + k] = files[k];
-	/* --gpu-cal's file: its measures are the plans' (lower.c) */
+	/* --gpu-cal's file: its measures are the plans' (indep.c) */
 	if (ctil_opt.gpu_cal)
 		all[2 + nfiles++] = (char *)ctil_opt.gpu_cal;
 	taken = runcache_take(cache, cache_max, mode, out, res, prefix, nfiles + 2, all);
@@ -842,7 +842,7 @@ static int run(int argc, char **argv)
 			snprintf(mode, sizeof mode, "emit%s%.80s%s", engine ? " --engine " : "", engine ? engine : "",
 				 ctil_opt.emit_host_h ? " --emit-host-h" : "");
 			verify_needs(cache);
-			/* --gpu-plan's plans are the probes' of this run (lower.c's plan_calibrate_gpu): no key has them, so
+			/* --gpu-plan's plans are the probes' of this run (indep.c's plan_calibrate_gpu): no key has them, so
 			 * such a run takes nothing from the cache and keeps nothing there. --gpu-cal's are its file's, one
 			 * of the key's files (run_taken) */
 			if (!worker_is_child() && !ctil_opt.profile && (!ctil_opt.gpu_plan || ctil_opt.gpu_cal) &&

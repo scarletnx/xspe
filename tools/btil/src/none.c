@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "engine.h"
-#include "gpudisp.h"
-#include "lisp.h"
+#include "pass.h"
 
 #include <string.h>
 
@@ -70,12 +69,79 @@ L prof_stack[PROF_DEPTH];
 int ctil_time_on;
 void ctil_time_note(const char *step, const char *what, uint64_t us) { (void)step, (void)what, (void)us; }
 
-/* gpudisp.c */
-uint32_t ctil_gpu_discover(struct ctil_gpu_slot *out, uint32_t max_slots) { (void)out, (void)max_slots; return 0; }
-uint32_t ctil_gpu_probe(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_t max_slots)
+/* pass.h: each form is lowered the plain way */
+int pass_form(fctx *c, L form, int want, cv *out) { (void)c, (void)form, (void)want, (void)out; return 0; }
+L pass_body(fctx *c, L body) { (void)c; return body; }
+const char *pass_mv_struct(const lt *t) { (void)t; return "void"; }
+void pass_args(fctx *c, L fsym, L forms) { (void)c, (void)fsym, (void)forms; }
+int pass_call(fctx *c, spec *s, cv *v, lt **plt, int n, char *t, L form)
 {
-	(void)slot_index, (void)out, (void)max_slots;
+	(void)c, (void)s, (void)v, (void)plt, (void)n, (void)t, (void)form;
 	return 0;
 }
-void ctil_cpu_probe(struct ctil_cpu_probe *out) { memset(out, 0, sizeof *out); }
-uint64_t ctil_gpu_kernel_key(const uint32_t *words, uint32_t nwords) { (void)words, (void)nwords; return 0; }
+int pass_host_call(fctx *c, L h, L form, cv *v, int n, cv *out)
+{
+	(void)c, (void)h, (void)form, (void)v, (void)n, (void)out;
+	return 0;
+}
+char *pass_load(fctx *c, L af, const char *lv, lt *elem) { (void)c, (void)af, (void)lv, (void)elem; return NULL; }
+int pass_store(fctx *c, L af, const char *lv, const char *e, lt *elem)
+{
+	(void)c, (void)af, (void)lv, (void)e, (void)elem;
+	return 0;
+}
+void pass_stored(fctx *c, L af) { (void)c, (void)af; }
+void pass_bind(fctx *c, var *v, L init) { (void)c, (void)v, (void)init; }
+void pass_fn_begin(spec *s) { (void)s; }
+void pass_fn_pass(spec *s) { (void)s; }
+void pass_fn_done(spec *s) { (void)s; }
+void pass_fn_end(void) {}
+void pass_spec_done(spec *s) { (void)s; }
+
+/* no fact is counted */
+static const pf_at nowhere;
+void pf_mem(lt *t, int store) { (void)t, (void)store; }
+void pf_mod(L form, int n) { (void)form, (void)n; }
+void pf_form(L form, int handled, lt *t) { (void)form, (void)handled, (void)t; }
+void pf_host(void) {}
+void pf_call(const spec *s) { (void)s; }
+pf_at pf_loop(uint64_t count) { (void)count; return nowhere; }
+pf_at pf_tagbody(int ntags) { (void)ntags; return nowhere; }
+void pf_next_loop(uint64_t count) { (void)count; }
+void pf_leave(pf_at at) { (void)at; }
+struct pfacts *pf_save(void) { return NULL; }
+void pf_restore(struct pfacts *f) { (void)f; }
+
+/* no host's variable, no thread's, no saved state; a global declares its type */
+lt *pass_type(L spec) { (void)spec; return NULL; }
+const char *pass_struct_cname(L sname) { (void)sname; return NULL; }
+char *pass_field_cname(L sname, L slot) { (void)sname, (void)slot; return NULL; }
+int pass_struct(L name, const char *def) { (void)name, (void)def; return 0; }
+int pass_gvar_name(gvar *g) { (void)g; return 0; }
+lt *pass_gvar_type(gvar *g, L ty, L form)
+{
+	if (ty == NIL)
+		ctil_error(form, "declaim the type of %s: btil takes none from a value", SYM_NAME(g->sym));
+	return NULL;
+}
+int pass_in_state(const gvar *g) { (void)g; return 0; }
+
+/* one engine, as one C file */
+L pass_entries(void) { ctil_error(ABSENT, "btil lowers an engine alone (--engine)"); }
+void pass_program_begin(void) {}
+int pass_program(FILE *out, lowered *p) { (void)out, (void)p; return 0; }
+void pass_mark(void) {}
+const char *pass_entry_abi(const lowered *p, int k) { (void)p, (void)k; return ""; }
+const char *pass_spec_attr(const spec *s) { (void)s; return ""; }
+const char *pass_gvar_align(const gvar *g, char *buf, size_t n) { (void)g, (void)buf, (void)n; return ""; }
+void pass_includes(FILE *out) { (void)out; }
+void pass_preamble(FILE *out) { fputc('\n', out); }
+int pass_gvar(FILE *out, sbuf *ginit, const gvar *g, const char *storage)
+{
+	(void)out, (void)ginit, (void)g, (void)storage;
+	return 0;
+}
+void pass_tls(FILE *out) { (void)out; }
+int pass_zeroed(sbuf *ginit, const gvar *g) { (void)ginit, (void)g; return 0; }
+void pass_constructor(FILE *out, sbuf *ginit) { (void)out, (void)ginit; }
+int pass_engine_loops(FILE *out) { (void)out; return 0; }

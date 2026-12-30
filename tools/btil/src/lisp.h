@@ -754,10 +754,10 @@ struct ctil_opts {
 	int gc_stats;            /* --gc-stats: each collection on stderr (obj.c) */
 	long gc_stress;          /* --gc-stress N: a collection every N allocations (0: none forced) */
 	const char *independent; /* --independent serial|workers|lanes|gpu|all: the plans an independent loop may have */
-	int indep_debug;         /* --indep-debug: each independent loop's checks on stderr (lower.c) */
-	int recognise;           /* --recognise: a DOTIMES proved independent from its accesses is one (recog.inc) */
-	int plan_debug;          /* --plan-debug: each independent loop's facts and plan on stderr (lower.c) */
-	int gpu_plan;            /* --gpu-plan: calibrate CPU/GPU probes for plancore +PLNK-GPU+ (lower.c) */
+	int indep_debug;         /* --indep-debug: each independent loop's checks on stderr */
+	int recognise;           /* --recognise: a DOTIMES proved independent from its accesses is one (tools/ctil/c/recog.c) */
+	int plan_debug;          /* --plan-debug: each independent loop's facts and plan on stderr */
+	int gpu_plan;            /* --gpu-plan: calibrate CPU/GPU probes for plancore +PLNK-GPU+ */
 	int multi_target;        /* --multi-target: emit machine-independent CPU+GPU blobs with runtime passplan */
 	const char *gpu_cal;     /* --gpu-cal FILE: plancore's GPU slots and kernels from ctil --gpu-calibrate's FILE */
 	const char *gpu_backends; /* --gpu-backends LIST: GPU back ends allowed to open devices (gpudisp.c) */

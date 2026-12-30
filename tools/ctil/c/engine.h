@@ -25,7 +25,7 @@ struct ctil_engine_entry {
 };
 
 /* an independent loop of an engine as plancore priced it with a calibration that has an effort step's price
- * (ctil --gpu-cal, lower.c): plancore's table of the loop, so that the Lisp can pick a count with the same solve
+ * (ctil --gpu-cal, indep.c): plancore's table of the loop, so that the Lisp can pick a count with the same solve
  * (%LOOP-PRICES, passplan's PP-RT-ITEMS-WITHIN); prices in the build CPU model's thousandths of a cycle */
 #define CTIL_LOOP_DOMS 8
 struct ctil_loop_prices {
@@ -85,7 +85,7 @@ __attribute__((noreturn))
 #endif
 void ctil_engine_trap(const char *engine, const char *what, const char *where);
 
-/* an engine's loop of the workers plan (lower.c's lw_independent): its iterations on ctil's pool
+/* an engine's loop of the workers plan (indep.c's lw_independent): its iterations on ctil's pool
  * (pool.c); CTIL_PAR_WORKER() the number of the worker that runs the caller. A trap in an iteration
  * ends it (ctil_engine_pool_trap does not return there; elsewhere it gives 0), and the loop's caller
  * signals it when the workers are back */

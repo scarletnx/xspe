@@ -1,7 +1,7 @@
 ;;;; plancore.lisp - ctil's plan of an independent loop, from the build CPU's cost model, in the static subset.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; ctil's lowering (tools/btil/src/lower.c, lw_independent) maps a loop declared (independent)
+;;;; ctil's lowering (tools/ctil/c/indep.c, lw_independent) maps a loop declared (independent)
 ;;;; onto the host (docs/ctil.md, "Independent loops"). lower.c decides nothing by cost: it counts
 ;;;; the facts of the loop and asks this engine, which decides from the cost model of the BUILD CPU
 ;;;; (the CPU that runs ctil: cmake/hostcpu.cmake's model) and the pool's measured costs
@@ -39,7 +39,7 @@
 ;;;; count where n * (small - item / threads - pool item) > start.
 ;;;;
 ;;;; This file is an engine (docs/ctil.md, "Engines"): ctil lowers the entries (PLNG-...) into
-;;;; ctil2 and ctil, and lower.c calls their C through the engine table. ctil1 has none and keeps
+;;;; ctil2 and ctil, and lower.c calls their C through the engine table. btil has none and keeps
 ;;;; the fixed plan (a leaf: lanes; the outermost other: workers; else serial). Its load-time part
 ;;;; (the prices, from the model and the pool's entry) runs once, when ctil lowers this file: the
 ;;;; entries read only the integers it leaves.
@@ -52,7 +52,7 @@
 ;;;; clock probe (ctil_cpu_probe's cycle_fs, fs per core cycle = 1000 thousandths of a cycle) turns
 ;;;; femtoseconds into the model's thousandths of a cycle, the unit of the table. Uncalibrated (no slot),
 ;;;; the table has the CPU's two domains: the plans are those of before. The body is the kernel
-;;;; lower.c's kernel lowering (tools/btil/src/kern.inc) makes, its calls inlined: the facts priced are
+;;;; lower.c's kernel lowering (tools/ctil/c/kern.c) makes, its calls inlined: the facts priced are
 ;;;; the calls' too.
 
 (in-package :isel)
@@ -104,7 +104,7 @@
 (defconstant +plnk-gpu-kernel+ 12 "the kernel lowering refused the body (lower.c says why)")
 (defconstant +plnk-gpu-price+ 13 "CPU is cheaper than GPU at loop count/type")
 
-;; Loop GPU-eligibility flags bitmask (PLNG-GPU-FLAGS), from the kernel lowering (tools/btil/src/kern.inc)
+;; Loop GPU-eligibility flags bitmask (PLNG-GPU-FLAGS), from the kernel lowering (tools/ctil/c/kern.c)
 (defconstant +plnk-flag-f64+ 1)
 (defconstant +plnk-flag-struct+ 2)
 (defconstant +plnk-flag-global+ 4)
@@ -503,7 +503,7 @@
          (gpu-p (plnk-gpu-eligible-p))
          ;; a loop inside a worker runs there: no workers; nor on one thread
          (wrk-p (if (and (= +plnk-measured+ 1) (= (plnkg nest) 0) (> +plnk-threads+ 1)) 1 0))
-         ;; the pool not measured: the fixed rule (ctil1's) where one thread's plan is the CPU's
+         ;; the pool not measured: the fixed rule (btil's) where one thread's plan is the CPU's
          (one-plan (if (= +plnk-measured+ 1)
                        small-plan
                        (cond ((= (plnkg leaf) 1) +plnk-lanes+) ((= (plnkg nest) 0) +plnk-workers+) (t +plnk-serial+))))

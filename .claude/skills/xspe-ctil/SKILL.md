@@ -15,9 +15,9 @@ description to get past it. The description must stay readable, and it must load
 | --- | --- | --- |
 | `ctil: <file>:<line>: ...` from `--read` | the reader | `tools/btil/src/reader.c` |
 | an error from `--eval` (undefined function, wrong type, macro error) | the evaluator, the builtins or the prelude | `eval.c`, `builtin.c`, `tools/ctil/lisp/prelude.lisp` |
-| a refusal from `--emit` (`... at run time needs ...`) | the lower | `lower.c` |
-| the C does not compile, or has a warning | the lower, or a resolute | `lower.c`, `tools/ctil/resolute/` |
-| the C runs and differs from `--eval`, or traps | the lower, or `ctilrt.h` | `lower.c`, `tools/ctil/resolute/common/ctilrt.h` |
+| a refusal from `--emit` (`... at run time needs ...`) | the lower, or a pass | `tools/btil/src/lower.c`, `tools/ctil/c/` |
+| the C does not compile, or has a warning | the lower, a pass, or a resolute | `tools/btil/src/lower.c`, `tools/ctil/c/`, `tools/ctil/resolute/` |
+| the C runs and differs from `--eval`, or traps | the lower, a pass, or `ctilrt.h` | `tools/btil/src/lower.c`, `tools/ctil/c/`, `tools/ctil/resolute/common/ctilrt.h` |
 | a crash of ctil itself | the GC or a root | `obj.c`, `ctil --gc-stress N` |
 
 First decide if the Lisp is in the static subset. A closure as a value, `flet`, `labels`, a special binding,
@@ -81,4 +81,4 @@ cmake -B build -DXSPE_ECL_ORACLE=ON && ctest --test-dir build -L oracle -j12
 
 - Run the oracle after each change to the evaluator or to the semantics of a Common Lisp form.
 - A golden file of a lowering test that changes must change for a reason that you can name. Read each line.
-- Measure the time of the lower of the binary before and after a change to `lower.c` (`xspe-profile`).
+- Measure the time of the lower of the binary before and after a change to `lower.c` or a pass (`xspe-profile`).

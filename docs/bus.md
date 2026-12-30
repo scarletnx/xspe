@@ -216,7 +216,7 @@ three mechanisms behind the remaining delta:
    `v68_commit`, yielding 2,499 `hex_bus_write` sites and +71,371 lines (+3 MiB) of generated C.
    On GCC 16.2.1 that unit growth pushes `v68_check_int` and `v68_execute` out of `run_thread`'s
    inline budget (1.8072 s no-bus vs 1.9491 s bus, +7.85%, +276 M instructions).
-3. **`notinline` not lowered to C `noinline` (`tools/btil/src/lower.c`, follow-up):** `static`
+3. **`notinline` not lowered to C `noinline` (ctil's lowering, `tools/btil/src/lower.c`, follow-up):** `static`
    `hex_bus_write8/16/64` carry no C `noinline` attribute, so Clang inlines their 5-device decode
    into `v68_commit` (+30.7% code size: 3,820 to 4,991 bytes) and load handlers (`l2_loadri_io`
    +79.6%: 663 to 1,191 bytes), adding callee-saved register spills and `vzeroupper` around the

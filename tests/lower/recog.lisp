@@ -1,7 +1,7 @@
 ;;;; recog.lisp - loops ctil recognises as independent from their accesses, and loops it does not
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; No loop here says (declare (independent)). With --recognise, ctil proves from the code which loops
-;; have iterations that touch apart elements (tools/btil/src/recog.inc) and plans those as independent
+;; have iterations that touch apart elements (tools/ctil/c/recog.c) and plans those as independent
 ;; loops; --indep-debug says each answer (lower_recog_debug). The sums are ECL's: the recognised loops
 ;; compute what the ordinary loops do (lower_recog).
 ;;   rc-rows      row I of a 16-wide table, each element of it: static

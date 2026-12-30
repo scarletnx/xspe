@@ -1,0 +1,46 @@
+# ctil's C beside the bootstrap
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+btil ([tools/btil](../../btil/README.md)) is the reader, the evaluator, the printer and a plain lowering.
+ctil is the same objects with the files of this folder, the engines and `../src`. All of this C is
+transitional: each file goes when Lisp in the static subset does its work with the same output.
+
+## The passes
+
+`lower.c` calls the functions of `tools/btil/src/pass.h`. btil links `none.c`, where they do nothing. ctil
+links these files. `passes.c` gives each form to the pass that takes it. `passes.h` has what the passes share.
+
+| File | Pass |
+|---|---|
+| `passes.c` | Which pass takes a form or a body |
+| `arrays.c` | Arrays that other threads read: memo arrays, the GPU's epochs, atomic elements |
+| `facts.c` | The facts of a body for the plan of a loop, and a function's section |
+| `floats.c` | The IEEE primitives on the host's floats |
+| `forms.c` | `FLET` and `LABELS`, multiple values, arrays of a block |
+| `hostcalls.c` | `DEFOS-CALL`, `DEFHOST-ABI`, `DEFINE-HOST-VAR` |
+| `hostprims.c` | The primitives of the Lisp host layers |
+| `indep.c` | The plans of independent loops: workers, lanes, the GPU |
+| `kern.c` | A loop's body as a GPU kernel |
+| `kit.c` | A kit as C files: parts, thread-local and host globals, large zeroed globals |
+| `locks.c` | Weak waits, weak sections, and what a held lock forbids |
+| `loops.c` | Byte gathers, scatters and copies, fission, widening, unswitching |
+| `paged.c` | Calls once for each page |
+| `promote.c` | Loop-invariant array elements kept in variables |
+| `recog.c` | Independent loops recognised from the code |
+| `seqviews.c` | Sequence views as fused loops |
+| `text.c` | The console's text |
+| `vmap.c` | Lane maps that share their operands |
+
+A pass that Lisp takes over must be in an engine that btil lowers: `ctil2` lowers the engines of the next stage
+with it, so that stage 3 is the fixed point.
+
+## The rest
+
+- `lower_cbc.c`, `bc.inc`: the back end that writes the bitcode of `src/isa/cbc`.
+- `main.c`, `mux.c`, `worker.c`, `pool.c`: the command line, the shared prefix, the workers, the pool.
+- `runcache.c`, `digest.c`, `pack.c`: the caches.
+- `engine.c`, `engine.h`, `engines0.c`: the engines, and a ctil with none (the first of `tools/gui`).
+- `gpudisp.c`, `gpudisp.h`, `gpuback.h`, `builtin_gpu.c`: the GPU.
+- `eval.c`, `natives.c`, `builtin_env.c`, `builtin_file.c`, `timing.c`, `prof.c`: what the evaluator has in ctil
+  and not in btil.

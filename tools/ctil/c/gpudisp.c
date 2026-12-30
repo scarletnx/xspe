@@ -7010,7 +7010,7 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 		if (ok && ops->readback && !ops->readback(handle, &req))
 			ok = 0;
 		if (ok && kdesc->has_exec_counter) {
-			/* the work groups that ran, and bit 31: an iteration failed a check its C makes (kern.inc) */
+			/* the work groups that ran, and bit 31: an iteration failed a check its C makes (kern.c) */
 			uint32_t cnt = ops->counter ? ops->counter(handle, &req) : buf_words[0];
 			req.exec_counter_out = cnt;
 			if (cnt & UINT32_C(0x80000000))

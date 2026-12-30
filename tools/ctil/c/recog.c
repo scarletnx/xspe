@@ -1,7 +1,7 @@
-/* recog.inc - independent loops recognised from the code: the accesses of each iteration, proved apart
+/* recog.c - independent loops recognised from the code: the accesses of each iteration, proved apart
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Included by lower.c, before lw_independent (docs/ctil.md, "Independent loops", "Recognised loops").
+ * Called before lw_independent (docs/ctil.md, "Independent loops", "Recognised loops").
  *
  * A DOTIMES whose body names no (declare (independent)) is walked here, before it is lowered: the body and
  * the functions it calls, as an abstract interpreter over integers. Each value is A x i + [LO, HI], i the
@@ -34,6 +34,12 @@
  * value still growing after three passes widened to its type's range. The walk is bounded: a body (and its
  * callees) of more than RG_BUDGET forms, or calls nested more than RG_MAXCALL deep, is not proved. Nothing
  * here decides a plan: a recognised loop goes to lw_independent, where the plan engine prices it. */
+#include "passes.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define RG_INF INT64_MAX
 #define RG_NINF INT64_MIN
@@ -42,8 +48,6 @@
 #define RG_MAXACC 4096
 #define RG_MAXATOM 32
 #define RG_MAXT 3 /* loop-invariant terms of a value */
-#define RG_MAXCAP 4
-#define RG_MEMO 40 /* memo_get tag: a DOTIMES form -> its recognition (NIL: none) */
 
 enum { RG_TOP, RG_INT, RG_ARR, RG_OBJ };
 
@@ -75,14 +79,6 @@ typedef struct {
 	rgv ix;
 	L form;
 } rgacc;
-
-typedef struct {
-	L base;         /* a global, a struct's global, or the variable (an outer one) */
-	int slot;       /* -1000 - the struct slot, -2 the global, -3 a variable of the function around */
-	int64_t lo, hi; /* its type's range, capped */
-	int64_t tlo, thi; /* its type's range */
-	L form;         /* a form that reads it before the loop */
-} rgatom;
 
 typedef struct rgblk {
 	struct rgblk *next;
@@ -2369,21 +2365,6 @@ static int64_t rg_apart(rgctx *x, int64_t count_hi)
 	return bound;
 }
 
-/* ---- recognition ------------------------------------------------------------------------------------ */
-
-typedef struct {
-	int ok;           /* 1 independent */
-	int64_t count_max; /* RG_INF, or the guard count <= count_max */
-	int64_t count_hi;  /* the largest count the loop may have (under the caps) */
-	int ncaps;
-	rgatom caps[RG_MAXCAP]; /* hi: the guard atom <= hi */
-	const char *why;
-	L why_form;
-	L reds;  /* ((sym . op) ...): local reductions, each worker's part merged after it */
-	L greds; /* ((sym . op) ...): global scalar reductions, each worker's part merged after it */
-	L memos; /* ((base . slot) ...): pure-function memo arrays, race-free atomic in workers */
-} rgres;
-
 static int rg_run(fctx *c, L form, const rgatom *caps, int ncaps, rgres *out, rgctx *keep)
 {
 	rgctx x;
@@ -2440,7 +2421,7 @@ static int rg_run(fctx *c, L form, const rgatom *caps, int ncaps, rgres *out, rg
 }
 
 /* the loop FORM recognised: proved for every count, or under the guards the search finds -> 1 */
-static int rg_recognise(fctx *c, L form, rgres *res)
+int rg_recognise(fctx *c, L form, rgres *res)
 {
 	rgctx seen;
 	rgatom caps[RG_MAXCAP];
@@ -2552,7 +2533,7 @@ static void rg_say_reds(const rgres *r)
 }
 
 /* --indep-debug: what the recognition says of the loop FORM, DECLARED when it has (declare (independent)) */
-static void rg_say(L form, int declared, const rgres *r)
+void rg_say(L form, int declared, const rgres *r)
 {
 	char w[256];
 	int i;
@@ -2591,7 +2572,7 @@ static void rg_say(L form, int declared, const rgres *r)
 
 /* the loop FORM as the plan engine's, under the guards: (let ((n count)) (if guard (independent) (ordinary)))
  * -> the form to lower, or ABSENT when it is not recognised (or APPLY is 0: a ctil with no plan engine) */
-static L rg_rewrite(fctx *c, L form, int apply)
+L rg_rewrite(fctx *c, L form, int apply)
 {
 	L r = memo_get(form, RG_MEMO), spec, decls, nn, indep, plain, guard = NIL, body;
 	rgres res;
@@ -2612,7 +2593,7 @@ static L rg_rewrite(fctx *c, L form, int apply)
 	}
 	rg_say(form, 0, &res);
 	if (!apply)
-		return ABSENT; /* a ctil with no plan engine (ctil1): said, not planned */
+		return ABSENT; /* a ctil with no plan engine (tools/gui): said, not planned */
 	spec = car(CDR(form));
 	decls = NIL;
 	body = parse_body(CDR(CDR(form)), &decls, NULL);

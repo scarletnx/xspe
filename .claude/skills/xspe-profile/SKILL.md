@@ -87,7 +87,7 @@ before and after. A change to the cost model or to the cover changes the plans. 
 ### ctil
 
 The emit of the PS3 kit takes about 74 s, and the C compile about 57 s (a 16-core Zen 5, cold search cache). A
-change to `tools/btil/src/lower.c`, `eval.c`, an engine or a macro that many bodies use can change that time.
+change to `tools/btil/src/lower.c`, `eval.c`, a pass (`tools/ctil/c`), an engine or a macro that many bodies use can change that time.
 
 ```sh
 ninja -C build -t commands kit.c | tail -1                # the exact ctil command of the emit

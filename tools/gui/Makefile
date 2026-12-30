@@ -52,7 +52,10 @@ CTIL0SRCS = $(BTIL)/obj.c $(BTIL)/names.c $(BTIL)/ival.c $(BTIL)/reader.c $(BTIL
 	$(BTIL)/engfile.c $(BTIL)/lower.c $(BTIL)/paths.c $(CTILC)/main.c $(CTILC)/mux.c $(CTILC)/eval.c $(CTILC)/natives.c \
 	$(CTILC)/builtin_env.c $(CTILC)/builtin_file.c $(CTILC)/builtin_gpu.c $(CTILC)/timing.c $(CTILC)/lower_cbc.c \
 	$(CTILC)/engine.c $(CTILC)/worker.c $(CTILC)/pool.c $(CTILC)/gpudisp.c $(CTILC)/prof.c $(CTILC)/digest.c $(CTILC)/pack.c \
-	$(CTILC)/runcache.c $(CTILC)/engines0.c
+	$(CTILC)/runcache.c $(CTILC)/engines0.c $(CTILC)/passes.c $(CTILC)/arrays.c $(CTILC)/facts.c $(CTILC)/floats.c \
+	$(CTILC)/forms.c $(CTILC)/hostcalls.c $(CTILC)/hostprims.c $(CTILC)/indep.c $(CTILC)/kern.c $(CTILC)/kit.c \
+	$(CTILC)/locks.c $(CTILC)/loops.c $(CTILC)/paged.c $(CTILC)/promote.c $(CTILC)/recog.c $(CTILC)/seqviews.c \
+	$(CTILC)/text.c $(CTILC)/vmap.c
 CTILRT = ../ctil/resolute/common
 UILISP = ../../src/core/package.lisp ../../src/core/types.lisp ../../src/core/bits.lisp ../../src/core/host.lisp \
 	ui/package.lisp ui/edit.lisp ui/pace.lisp

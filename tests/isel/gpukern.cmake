@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The engines' own loops as GPU kernels (tools/ctil/c/kern.inc): a kit of holecore's and stokecore's functions
+# The engines' own loops as GPU kernels (tools/ctil/c/kern.c): a kit of holecore's and stokecore's functions
 # (tests/isel/gpukern.lisp) lowered with --recognise, each loop plancore may plan on the GPU planned there
 # (--independent gpu), the kernels' bodies their calls inlined; gpukern_run.c runs each search on the CPU and on
 # the GPU and compares the answers bit for bit.

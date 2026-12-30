@@ -1,6 +1,6 @@
 ;;;; loopopts.lisp - loop unswitching, loop fission for bulk host_mem_get, and 64-bit compare widening
 ;; SPDX-License-Identifier: GPL-3.0-or-later
-;; Tests all three DOTIMES rewrites in tools/btil/src/lower.c:
+;; Tests all three DOTIMES rewrites in tools/ctil/c/loops.c:
 ;;   1. loop_unswitch_rewrite: hoists pure, trap-free, loop-invariant IF/WHEN/UNLESS out of DOTIMES
 ;;      (including nested inside LET, struct-slot conditions, result forms, and unlocking bulk copies),
 ;;      and refuses conditions whose variable, slot, or loop index varies inside the body.

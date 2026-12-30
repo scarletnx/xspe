@@ -9,7 +9,7 @@
 
 (in-package :isel)
 
-;;; ---- C ABI constants (mirrored in tools/btil/src/kern.inc) -------------------------------------
+;;; ---- C ABI constants (mirrored in tools/ctil/c/kern.c) ---------------------------------------
 
 (defconstant +krnp-bindings+ 16 "storage buffer bindings 0..15 (matches +GS-BINDINGS+)")
 (defconstant +krnp-max-loads+ 64 "pending loads buffered per binding before auto-joining")

@@ -37,7 +37,13 @@ foreach(f obj names ival reader print builtin file engfile lower)
     list(APPEND btil_core_src ${btil_src}/${f}.c)
 endforeach()
 set(ctil_c ${CMAKE_CURRENT_SOURCE_DIR}/c)
-set(ctil_c_src)
+# the passes of the lowering (tools/btil/src/pass.h) that are C as yet
+set(ctil_c_passes)
+foreach(f passes arrays facts floats forms hostcalls hostprims indep kern kit locks loops paged promote recog seqviews
+        text vmap)
+    list(APPEND ctil_c_passes ${ctil_c}/${f}.c)
+endforeach()
+set(ctil_c_src ${ctil_c_passes})
 foreach(f main mux eval natives builtin_env builtin_file builtin_gpu timing lower_cbc engine worker pool gpudisp prof digest
         pack runcache)
     list(APPEND ctil_c_src ${ctil_c}/${f}.c)
@@ -189,7 +195,7 @@ set(ctil_engine_lisp_covercore
     ${PROJECT_SOURCE_DIR}/src/core/types.lisp
     ${PROJECT_SOURCE_DIR}/src/core/host.lisp
     ${PROJECT_SOURCE_DIR}/src/core/covercore.lisp)
-# plancore, the plan of an independent loop (lower.c's lw_independent asks it), prices with the cost model
+# plancore, the plan of an independent loop (tools/ctil/c/indep.c asks it), prices with the cost model
 # of the BUILD CPU, the one that runs ctil: cmake/hostcpu.cmake's XSPE_BUILD_COST_CPU (not XSPE_COST_CPU,
 # the model of the kit's host, which another build can set to another CPU), the model file as it is,
 # with what it needs of core, and the pool's measured costs (src/core/cost/pool.lisp); its domains are a
@@ -241,8 +247,8 @@ set(ctil_engine_lisp_ctilcore
 # searches whose engines' C stays the same. The run cache (runcache.c) still hashes the whole binary (ctil_self_digest).
 file(GLOB ctil_id_files CONFIGURE_DEPENDS ${btil_src}/*.c ${btil_src}/*.h ${btil_src}/*.def ${ctil_c}/*.c ${ctil_c}/*.h ${ctil_c}/*.inc)
 list(REMOVE_ITEM ctil_id_files
-    ${btil_src}/lower.c ${btil_src}/lower.h ${btil_src}/main.c ${btil_src}/none.c ${ctil_c}/lower_cbc.c
-    ${ctil_c}/kern.inc ${ctil_c}/recog.inc ${ctil_c}/runcache.c
+    ${btil_src}/lower.c ${btil_src}/lower.h ${btil_src}/lowint.h ${btil_src}/pass.h ${btil_src}/main.c ${btil_src}/none.c
+    ${ctil_c_passes} ${ctil_c}/passes.h ${ctil_c}/lower_cbc.c ${ctil_c}/runcache.c
     ${ctil_c}/gpudisp.c ${ctil_c}/gpudisp.h ${ctil_c}/gpuback.h)
 list(APPEND ctil_id_files ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common/ctilrt.h ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common/ctilpool.h
     ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp)

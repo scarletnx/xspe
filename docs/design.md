@@ -891,7 +891,7 @@ src/run           around a machine in the emulator binary: the command line, set
                   shorthands (QEMU's --hda..--hdz, --cdrom, --bios, --vgabios ...): one catalog,
                   each machine declaring the ones it takes and what each becomes there, the
                   others refused by name (docs/run.md, "Shorthands")
-tools/btil        the bootstrap transpiler (C99): src/, built as the target ctil
+tools/btil        the bootstrap (C99): src/, the plain compiler that lowers ctil's own Lisp
 tools/ctil        the transpiler: lisp/prelude.lisp, resolute/, the engines; in Lisp, part by part
 tools/xcc         the C, C++ and Rust compiler to the C bitcode, in Lisp, and its C library; built with
                   -DXSPE_BUILD_XCC=ON (docs/guides/cross-compiler.md)

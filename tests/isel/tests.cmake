@@ -607,7 +607,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_gpudispatch_gpu
             -P ${CMAKE_CURRENT_LIST_DIR}/gpudispatch_gpu.cmake)
     set_tests_properties(isel_gpudispatch_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
-    # the engines' own loops as GPU kernels, their calls inlined (tools/ctil/c/kern.inc): holecore's hole fits
+    # the engines' own loops as GPU kernels, their calls inlined (tools/ctil/c/kern.c): holecore's hole fits
     # and STOKE's chains, each search on the CPU and on the GPU, the answers compared bit for bit
     add_test(NAME isel_gpukern
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}

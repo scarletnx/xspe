@@ -11,7 +11,7 @@
 ;;;;     top-level, gamma (if/else), and theta (loop) regions; dirty bindings' final states are rooted at
 ;;;;     KERN-COMPILE-TARGET.
 ;;;;   - KERN-TARGET-COUNT / KERN-TARGET-NAME-BYTE / KERN-TARGET-MAX-PARAMS / KERN-TARGET-REQUIRED advertise the
-;;;;     proved compute targets declaratively to tools/btil/src/kern.inc with zero hardcoded backend names or
+;;;;     proved compute targets declaratively to tools/ctil/c/kern.c with zero hardcoded backend names or
 ;;;;     magic numbers in C.
 ;;;;   - KERN-COMPILE-TARGET compiles the current graph for target TID and exposes the resulting u32 blob
 ;;;;     (including any 2-word ISA header) through KERN-WORD-COUNT / KERN-WORD / KERN-WHY / KERN-WHY-KIND /
