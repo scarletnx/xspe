@@ -23,4 +23,5 @@ ok mmu tlb: a section stays over writes of TTBR0, TTBR1, TTBCR and SCTLR
 ok mmu tlb: and over a load of a save state, which has it
 ok mmu tlb: a supersection goes by any address in it
 ok mmu tlb: a small page stays until TLBIALL, TLBIMVA, TLBIASID or a write of TTBR0, DACR or CONTEXTIDR
+ok mmu tlb: a small page goes at the load of a save state, which does not have the TLB
 [exit 0]

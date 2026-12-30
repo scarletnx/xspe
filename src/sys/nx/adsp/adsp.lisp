@@ -29,8 +29,8 @@
 ;;;; The TLB keeps the global sections read by a walk until their invalidation (c8, by MVA or all): the firmware
 ;;;; puts an empty second-level table over the section its own code runs in and fills the table then ([ARMARM7]
 ;;;; B3.9 and B3.10: a translation may be held until then; faults never are). The architecture lets any entry
-;;;; go earlier: that they all stay, and that pages, which are walked each time, do
-;;;; not, are this model's choices.
+;;;; go earlier: that they all stay is this model's choice. The pages are in a TLB of 64 places, which any of
+;;;; them may leave.
 ;;;; Cacheability/shareability/XN attributes and SCTLR.AFE are *unverified* against live audio firmware.
 ;;;; The timers count the ADSP's instructions (its PERIPHCLK here), divided by their prescalers: the global
 ;;;; timer is interrupt 27, the private timer 29, the watchdog 30, of the A9's controller, edge-triggered
@@ -277,6 +277,8 @@
 (defpt adsp-mmu :format arm-short :storage (:bus adsp-walk 32) :form :fine :root (:by adsp-walk-root)
   :env ((dacr (aref (arm-cp15 *adsp*) +cp15-dacr+)) (afe (ldb (byte 1 29) (aref (arm-cp15 *adsp*) +cp15-control+))))
   :hold (*adsp-tlb* ng) :tlb-bits 6 :fault adsp-mmu-stop)
+;; a save state has the held sections and not the TLB, which the state's load empties (ADSP-WAIT-DROP)
+(define-run-variables *adsp-mmu-pt-tlb* *adsp-mmu-pt-tlb-gen*)
 
 (defun adsp-tlb-drop-all ()
   (pt-invalidate adsp-mmu)
@@ -539,7 +541,9 @@
            (unless (= (aref *adsp-wait-rows* i) (aref (arm-r c) i)) (return nil))))))
 
 (defun adsp-wait-drop ()
-  "forget any ADSP wait proof or in-progress look (e.g. before loading a save state)"
+  "before a save state is loaded: forget any ADSP wait proof or look in progress, and what the TLB has of the machine
+   that was"
+  (pt-tlb-drop adsp-mmu)
   (setq *adsp-look* 0)
   nil)
 
