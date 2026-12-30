@@ -77,6 +77,29 @@
                        out))))
     (reverse out)))
 
+(defun xg-flush (word)
+  "WORD as a device that flushes reads it as an f32: a subnormal is a zero of its sign"
+  (if (and (= (ldb (byte 8 23) word) 0) (/= (ldb (byte 23 0) word) 0)) (logand word #x80000000) word))
+
+(defun xg-subnormal-lanes (name words inputs outputs)
+  "NAME.sub (gpurun): the output words that change when the interpreter reads every subnormal of the registers
+   and the constant banks as zero.  A module that names no denorm mode may be flushed by the device, and one
+   without shaderDenormPreserveFloat32 does not say what it does: there those words are counted, not compared"
+  (let* ((cb isa.nvsass:*sm53-cb*) (kept (copy-seq cb)) (flushed nil) (lanes 0))
+    (dotimes (i (length cb)) (setf (aref cb i) (xg-flush (aref cb i))))
+    (setq flushed (xg-run words (loop for in in inputs collect (mapcar #'xg-flush in))))
+    (dotimes (i (length cb)) (setf (aref cb i) (aref kept i)))
+    (xg-write name "sub"
+              (loop for in in inputs for o in outputs for z in flushed
+                    append (let ((mask (make-list 64 :initial-element 0)))
+                             (loop for a in o for b in z for k from 0
+                                   unless (or (= a b) (= a (nth k in)))
+                                     do (setf (nth (+ 32 (floor k 4)) mask)
+                                              (logior (nth (+ 32 (floor k 4)) mask) (ash 1 (mod k 4))))
+                                        (incf lanes))
+                             mask)))
+    (format t "~A: ~D words hang on a subnormal~%" name lanes)))
+
 (defun xg-translate (any n harness)
   "the program in the code of *XG-X* (ANY nil), *XG-XA* (ANY t) or *XG-XF* (ANY :fma), N words, translated ->
    its words, or (values nil why pc op)"
@@ -136,7 +159,10 @@
                 (loop for i below +xg-bank-words+ collect (aref isa.nvsass:*sm53-cb* (+ (* bank 16384) i)))))
     (let* ((inputs (xg-inputs)) (outputs (xg-run words inputs)))
       (xg-write name "in" (loop for in in inputs append in append (make-list 128 :initial-element 0)))
-      (xg-write name "want" (loop for in in inputs for o in outputs append in append o)))
+      (xg-write name "want" (loop for in in inputs for o in outputs append in append o))
+      ;; the programs that read registers as f32; in the others a subnormal pattern is a small integer
+      (when (member name '("float" "f2i") :test #'string=)
+        (xg-subnormal-lanes name words inputs outputs)))
     (push (format nil "~A ~D ~8,'0X -1 0" name +xg-n+ #xFFFFFFFF) *xg-cases*)))
 
 (dolist (p (xl-programs)) (xg-case (car p) (cdr p)))
