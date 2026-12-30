@@ -56,16 +56,18 @@
   (error "FAIL nvgpu helper sanity check"))
 
 ;; 6. Silent regression checks for 3D dirty tracking (GM20B/GA10F) and DRAW_TEXTURE channel invalidation
-(unless (and (= (mx-3d-method-dirty-bits (mxr :3d set-index-buffer-a)) 0)
-             (= (mx-3d-method-dirty-bits (mxr :3d set-index-buffer-b)) 0)
+(unless (and (= (mx-3d-method-dirty-bits (mxr :3d set-index-buffer-f)) 0)
+             (= (mx-3d-method-dirty-bits (mxr :3d set-global-base-vertex-index)) 0)
+             (= (mx-3d-method-dirty-bits (mxr :3d set-index-buffer-a)) #x200)
+             (= (mx-3d-method-dirty-bits (mxr :3d set-index-buffer-b)) #x200)
              (= (mx-3d-method-dirty-bits
                  (mx-model-case (:ga10f (mxr :3d set-index-buffer-size-a))
                                 (t (mxr :3d set-index-buffer-c))))
-                0)
+                #x200)
              (= (mx-3d-method-dirty-bits
                  (mx-model-case (:ga10f (mxr :3d set-index-buffer-size-b))
                                 (t (mxr :3d set-index-buffer-d))))
-                0)
+                #x200)
              (= (mx-3d-method-dirty-bits (mxr :3d bind-group-constant-buffer 0)) #x40)
              (= (mx-3d-method-dirty-bits (mxr :3d bind-group-constant-buffer 4)) #x40)
              (= (mx-3d-method-dirty-bits (mxr :3d set-ct-select)) #x01)
@@ -77,8 +79,8 @@
              (= (mx-3d-method-dirty-bits (mxr :3d set-blend 1)) #x10)
              (= (mx-3d-method-dirty-bits (mxr :3d set-blend 7)) #x10)
              (= (mx-3d-method-dirty-bits (mxr :3d set-stream-output)) #x20)
-             (= (mx-3d-method-dirty-bits 1) #xFF)
-             (= (mx-3d-method-dirty-bits 4096) #xFF))
+             (= (mx-3d-method-dirty-bits 1) #xFFFF)
+             (= (mx-3d-method-dirty-bits 4096) #xFFFF))
   (error "FAIL nvgpu mx-3d-method-dirty-bits check"))
 
 (maxwell-reset)
@@ -93,12 +95,15 @@
              (= *mx-3d-last-ch* 0)
              (= (gfx-ref *mx-gfx* depth test) 1))
   (error "FAIL nvgpu initial derive-dirty check"))
-;; Input-only method leaves dirty bits clear; CB bind marks #x40
-(mx-3d-method 0 (mxr :3d set-index-buffer-a) 0 1)
+;; Draw-only method leaves dirty bits clear; index-buffer write marks #x200; CB bind marks #x40
+(mx-3d-method 0 (mxr :3d set-index-buffer-f) 1 1)
 (unless (= (aref *mx-3d-dirty* 0) 0)
-  (error "FAIL nvgpu input-only method dirtied state"))
+  (error "FAIL nvgpu draw-only method dirtied state"))
+(mx-3d-method 0 (mxr :3d set-index-buffer-a) 1 1)
+(unless (= (aref *mx-3d-dirty* 0) #x200)
+  (error "FAIL nvgpu index-buffer method dirty bit check"))
 (mx-3d-method 0 (mxr :3d bind-group-constant-buffer 4) 0 1)
-(unless (= (aref *mx-3d-dirty* 0) #x40)
+(unless (= (aref *mx-3d-dirty* 0) #x240)
   (error "FAIL nvgpu cb bind dirty bit check"))
 (mx-3d-derive-dirty 0 (gfx-code topology triangle-list))
 (unless (and (= (aref *mx-3d-dirty* 0) 0)
@@ -115,7 +120,7 @@
   (error "FAIL nvgpu channel 0 did not re-derive after draw-texture"))
 (mx-draw-reset)
 (unless (and (= *mx-3d-last-ch* #xFFFFFFFF)
-             (= (aref *mx-3d-dirty* 0) #xFF)
+             (= (aref *mx-3d-dirty* 0) #xFFFF)
              (= *mx-3d-dyn-dirty* 63))
   (error "FAIL nvgpu mx-draw-reset did not reset dirty state"))
 
