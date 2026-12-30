@@ -1142,7 +1142,7 @@
          (d2 (if (or (= sl cl) (= sl 2)) sine 0)) (d3 (if (or (= sl cl) (= sl 3)) sine 0))
          (cosv (let ((hit -1))
                  (when (= (ldb (byte 3 2) vd) (ldb (byte 3 2) vs))
-                   (dotimes (i %n) (when (and (< hit 0) (= (vfpu-lane vd %n i) vs)) (setq hit i))))
+                   (dotimes (i %n) (when (and (< hit 0) (= (vfpu-lane vd %n i) (vfpu-slot vs))) (setq hit i))))
                  (if (< hit 0) (vfpu-cos x) (vfpu-cos (vfpu-pick hit d0 d1 d2 d3))))))
     (dotimes (i %n)
       (if (= i cl)

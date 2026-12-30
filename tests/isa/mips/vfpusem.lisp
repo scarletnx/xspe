@@ -184,6 +184,15 @@
     (vf-run cpu 'vsbn.s :vd 5 :vs 4 :vt 6) (vf-want "vsbn.s 10, -1: 1.25 * 2^-1" (s 5) #x3F200000)
     (vf-run cpu 'vwbn.s :vd 5 :vs 4 :vwrap 128)                ; the significand 1.25 shifted left 2: its bits wrap out
     (vf-want "vwbn.s 10 (1.25 * 2^3) to exponent 128: 2.0" (s 5) #x40000000)
+    ;; ---- VROT: vs a lane of vd gives the cosine of that lane's value [pspautotests cpu/vfpu/vrot, a PSP's];
+    ;; S010 (number 1) is no lane of C000, though lane 1's place in the register file is 1
+    (sets 32 #x3E99999A)                                          ; 0.3 in S001, lane 1 of C000
+    (vf-run cpu 'vrot.t :vd 0 :vs 32 :vrot 0)
+    (vf-want "vrot.t vs = lane 1: cosine of the lane's sine" (s 0) #x3F419E34)
+    (vf-want "vrot.t vs = lane 1: the sine" (s 32) #x3EE8716C)
+    (sets 1 #x3E99999A)
+    (vf-run cpu 'vrot.t :vd 0 :vs 1 :vrot 0)
+    (vf-want "vrot.t vs = S010, no lane: cosine of the angle" (s 0) #x3F641900)
     (vf-run cpu 'mfc2 :rt 1 :rd 0)
     (vf-want "mfc2 (no VFPU instruction): refused" (mips-why cpu) +alx-why-vfpu+)))
 
