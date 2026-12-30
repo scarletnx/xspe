@@ -11,6 +11,7 @@
 ;;;; either side of a midpoint's square, each subnormal's leading bit and the significand's ends. f2i also against
 ;;;; values written down here, at the ends of i32's range. The product, sum, FFMA and comparisons that a host without the denormal mode
 ;;;; or the rounding gets (GRVX-FMUL and the others of GRV-GPU-SOFT-TILES) against core's own, to nearest and toward zero.
+;;;; Last, every expansion on operands not known: each node's operands have the types of its kind.
 
 (in-package :isel)
 
@@ -410,6 +411,54 @@
       (host-newline))
     (grv-reset)))
 
+;; A constant folds whatever its type, so the cases above see no operand of a wrong one: a back end would write it
+(defmacro gx-okind-table ()
+  "a kind's K-th operand's type at 4 * its number + K, 0 where it says none"
+  (let ((v (make-array 1024 :initial-element 0)))
+    (dolist (k (grv-kind-list))
+      (loop for ok in (grv-kind-prop (first k) :okinds) for i below 4
+            do (setf (aref v (+ i (* 4 (grv-kind-number (first k)))))
+                     (case ok (:u32 +grv-u32+) (:bool +grv-bool+) (:u64 +grv-u64+) (t 0)))))
+    `'#(,@(coerce v 'list))))
+(declaim (type (simple-array u32 (1024)) *gx-okinds*))
+(defparameter *gx-okinds* (make-array 1024 :element-type 'u32 :initial-contents (gx-okind-table)))
+
+(defun gx-typed (name x)
+  "the nodes that X's expansion made, each operand's type against its kind's: says and counts the wrong ones"
+  (declare (type string name) (type u32 x))
+  (let ((bad 0))
+    (declare (type u32 bad))
+    (grv-root x)
+    (grv-dead)
+    (dotimes (y *grv-n*)
+      (when (grv-live-p y)
+        (dotimes (k (min 4 (aref *grv-nargs* y)))
+          (let ((want (aref *gx-okinds* (+ k (* 4 (aref *grv-kind* y))))))
+            (declare (type u32 want))
+            (unless (or (= want 0) (= want (aref *grv-type* (grv-arg-of y k)))) (setq bad (+ bad 1)))))))
+    (when (> bad 0)
+      (host-write-string "  ") (host-write-string name) (host-write-string ": operands of another type ")
+      (host-write-udec bad) (host-newline))
+    (grv-reset)
+    bad))
+
+(defmacro gx-typed-all ()
+  "every expansion, and each integer form, on operands not known -> the operands of a wrong type"
+  `(+ ,@(loop for k in (sort (copy-list (append core::*grv-expansions* core::*grv-bounded-expansions*)) #'string<)
+              collect `(let ,(loop for v in '(a b c) for i from 0
+                                   collect `(,v ,(if (eq (nth i (grv-kind-prop k :okinds)) :u64)
+                                                     `(grv "pack64" (grv "param" :imm ,(* 2 i)) (grv "param" :imm ,(+ 1 (* 2 i))))
+                                                     `(grv "param" :imm ,(* 2 i)))))
+                         (declare (type u32 a b c))
+                         (gx-typed ,k (grv-expand (grv-kind ,k) a b c))))
+      ,@(loop for (name op rz) in '(("fmul in integers" 0 0) ("fmul in integers, toward zero" 0 1)
+                                    ("fadd in integers" 1 0) ("fadd in integers, toward zero" 1 1)
+                                    ("ffma in integers" 2 0) ("ffma in integers, toward zero" 2 1)
+                                    ("feq in integers" 3 0) ("flt in integers" 4 0) ("fle in integers" 5 0)
+                                    ("fmin in integers" 6 0) ("fmax in integers" 7 0))
+              collect `(gx-typed ,name (gx-soft-node ,op ,rz (grv "param" :imm 0) (grv "param" :imm 2)
+                                                     (grv "param" :imm 4))))))
+
 (defun gx-test ()
   (grv-reset)
   (gx-int-kind "udiv" (grv-kind "udiv") 2)
@@ -504,6 +553,12 @@
     (declare (type u32 p u8 r16 s4 sr4 mn mx ne0 fast-ok))
     (host-write-string "fast-path non-const pow2 and self-identities: ")
     (host-write-udec fast-ok)
+    (host-newline))
+  (grv-reset)
+  (let ((bad (gx-typed-all)))
+    (declare (type u32 bad))
+    (host-write-string "every expansion on operands not known: operands of another type than their kind's ")
+    (host-write-udec bad)
     (host-newline))
   nil)
 

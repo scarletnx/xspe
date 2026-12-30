@@ -365,7 +365,11 @@
 (defparameter *grvx-e* 0 "GRVX-NORM's exponent")
 (defparameter *grvx-r* 0 "GRVX-DIV-STEP's remainder")
 
-(defun grvx-sel (c a b) (declare (type u32 c a b)) (grv "select" c a b))
+(defun grvx-sel (c a b) "word A or B" (declare (type u32 c a b)) (grv "select" c a b))
+(defun grvx-bsel (c a b)
+  "truth A or B: a bool is no operand of the kind select"
+  (declare (type u32 c a b))
+  (grv "bor" (grv "band" c a) (grv "band" (grv "bnot" c) b)))
 
 (defun grvx-norm (x)
   "the significand of the finite nonzero float X normalized to [2^23, 2^24) -> its node; the exponent
@@ -509,9 +513,9 @@
                                    (grv "or" (grv "shr" l-lo k1) (grv "shl" l-hi rk1))
                                    (grvx-sel d-lt64 (grv "shr" l-hi k2) (gx 0)))))
          (st-mid (grv "bor" (grv "ne" l-lo (gx 0)) (grv "band" k2-nz (grv "ne" (grv "shl" l-hi rk2) (gx 0)))))
-         (st (grvx-sel d0 (grv "ne" (gx 0) (gx 0))
-                       (grvx-sel d-lt32 (grv "ne" (grv "shl" l-lo rk1) (gx 0))
-                                 (grvx-sel d-lt64 st-mid (grv "bor" (grv "ne" l-hi (gx 0)) (grv "ne" l-lo (gx 0)))))))
+         (st (grv "band" (grv "bnot" d0)
+                  (grvx-bsel d-lt32 (grv "ne" (grv "shl" l-lo rk1) (gx 0))
+                             (grvx-bsel d-lt64 st-mid (grv "bor" (grv "ne" l-hi (gx 0)) (grv "ne" l-lo (gx 0)))))))
          ;; 64-bit add or subtract (with sticky borrow on subtract)
          (add-lo (grv "add" b-lo s-lo))
          (add-hi (grv "add" (grv "add" b-hi s-hi) (grvx-sel (grv "ult" add-lo b-lo) (gx 1) (gx 0))))
@@ -538,7 +542,7 @@
          (n-lo-l (grvx-sel lsh0 r-lo (grvx-sel lsh-lt32 (grv "shl" r-lo ls1) (gx 0))))
          (n-hi (grvx-sel ovf1 (grv "shr" r-hi (gx 1)) n-hi-l))
          (n-lo (grvx-sel ovf1 (grv "or" (grv "shr" r-lo (gx 1)) (grv "shl" r-hi (gx 31))) n-lo-l))
-         (n-st (grvx-sel ovf1 (grv "bor" st (grv "ne" (grv "and" r-lo (gx 1)) (gx 0))) st))
+         (n-st (grv "bor" st (grv "band" ovf1 (grv "ne" (grv "and" r-lo (gx 1)) (gx 0)))))
          (ne (grvx-sel ovf1 (grv "add" e-top (gx 1)) (grv "sub" e-top lsh)))
          ;; extract 26-bit [2^25, 2^26) + sticky and round to nearest even (same as grvx-fdiv)
          (m26 (grv "shr" n-hi (gx 5)))
