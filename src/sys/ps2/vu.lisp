@@ -176,9 +176,10 @@
   (let ((u *vu0*) (c (mips-cop2c *ee*)))
     (setf (aref (mips-vflo *ee*) 0) 0 (aref (mips-vfhi *ee*) 0) #x3F80000000000000)
     (loop for r from 1 below 32
-          for v = (aref (isa.vu:vu-vf u) r)
-          do (setf (aref (mips-vflo *ee*) r) (ldb (byte 64 0) v)
-                   (aref (mips-vfhi *ee*) r) (ldb (byte 64 64) v)))
+          do (let ((v (aref (isa.vu:vu-vf u) r)))
+               (declare (type (unsigned-byte 128) v))
+               (setf (aref (mips-vflo *ee*) r) (ldb (byte 64 0) v)
+                     (aref (mips-vfhi *ee*) r) (ldb (byte 64 64) v))))
     (setf (mips-vacc *ee*) (isa.vu:vu-acc u))
     (dotimes (i 16) (setf (aref c i) (aref (isa.vu:vu-vi u) i)))
     (setf (aref c 16) (isa.vu:vu-status u) (aref c 17) (isa.vu:vu-mac u) (aref c 18) (isa.vu:vu-clip u)
