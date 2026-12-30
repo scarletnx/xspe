@@ -474,9 +474,23 @@ function getFilteredGraph() {
   return { nodes, edges };
 }
 
+function viewportW() {
+  return (typeof window !== 'undefined' && window.innerWidth) || state.wrapRect.width;
+}
+
+function viewportH() {
+  return (typeof window !== 'undefined' && window.innerHeight) || state.wrapRect.height;
+}
+
+function isCompactViewport() {
+  const w = viewportW();
+  return w > 0 && w <= 820;
+}
+
 function isPortraitLayout() {
-  const r = state.wrapRect;
-  return r.width > 0 && r.width <= 720 && r.height > r.width;
+  const w = viewportW();
+  const h = viewportH();
+  return w > 0 && w <= 720 && h > w;
 }
 
 function computeLayout(nodes) {
@@ -819,7 +833,7 @@ function fitGraph() {
   const rect = refreshWrapRect();
   if (!rect.width || !rect.height) return;
   const vertical = state.layout.orientation === 'vertical';
-  const compact = rect.width <= 820;
+  const compact = isCompactViewport();
   if (vertical) {
     const padX = 8, padT = 8, padB = 56;
     const availW = Math.max(120, rect.width - padX * 2);
@@ -864,14 +878,15 @@ function centerOnNode(id) {
   const pos = state.layout.nodes.get(id);
   if (!pos) return;
   const rect = refreshWrapRect();
-  const k = Math.max(state.transform.k, rect.width <= 820 ? 0.72 : 0.95);
-  const yBias = rect.width <= 820 ? rect.height * 0.28 : rect.height / 2;
+  const compact = isCompactViewport();
+  const k = Math.max(state.transform.k, compact ? 0.72 : 0.95);
+  const yBias = compact ? rect.height * 0.28 : rect.height / 2;
   state.transform = { k, x: rect.width / 2 - (pos.x + pos.w / 2) * k, y: yBias - (pos.y + pos.h / 2) * k };
   applyTransform();
 }
 
 function renderMinimap() {
-  if (state.wrapRect.width && state.wrapRect.width <= 820) return;
+  if (isCompactViewport()) return;
   const svg = $('#minimap-svg');
   const w = state.layout.width || 1000, h = state.layout.height || 600;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -887,7 +902,7 @@ function renderMinimap() {
 }
 
 function renderMinimapViewport() {
-  if (state.wrapRect.width && state.wrapRect.width <= 820) return;
+  if (isCompactViewport()) return;
   const vp = $('#minimap-vp');
   if (!vp) return;
   const rect = state.wrapRect;
@@ -1343,17 +1358,18 @@ function initInteractions() {
   let lastTap = { t: 0, x: 0, y: 0 };
 
   if (typeof ResizeObserver === 'function' && wrap) {
+    let lastCompact = isCompactViewport();
     new ResizeObserver(() => {
-      const prevCompact = state.wrapRect.width <= 820;
       const prevOrient = state.layout.orientation;
       refreshWrapRect();
-      const nowCompact = state.wrapRect.width <= 820;
+      const nowCompact = isCompactViewport();
       const wantOrient = isPortraitLayout() ? 'vertical' : 'horizontal';
       if (state.activeTab === 'graph' && state.graph) {
         if (prevOrient !== wantOrient) renderGraph(true);
-        else if (prevCompact !== nowCompact) renderMinimap();
+        else if (lastCompact !== nowCompact) renderMinimap();
         else renderMinimapViewport();
       }
+      lastCompact = nowCompact;
     }).observe(wrap);
   }
 
@@ -1445,6 +1461,7 @@ function initInteractions() {
   });
 
   const endPointer = (e) => {
+    if (!pointers.has(e.pointerId)) return;
     const wasTap = !moved && pointers.size === 1 && e.type === 'pointerup';
     pointers.delete(e.pointerId);
     if (pointers.size === 1) {

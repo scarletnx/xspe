@@ -111,13 +111,15 @@ const out = vm.runInContext(`(() => {
   highlightTrace('a');
   document.querySelectorAll = origQSA;
 
-  // GPU CSS transform on #graph-svg (no SVG attribute churn) + portrait vertical layout
-  state.wrapRect = { left: 0, top: 0, width: 1200, height: 800 };
+  // GPU CSS transform on #graph-svg (no SVG attribute churn) + viewport-aligned layout orientation
+  window.innerWidth = 1080; window.innerHeight = 800;
+  state.wrapRect = { left: 0, top: 0, width: 650, height: 800 }; // narrow canvas with desktop inspector open
   const sampleNodes = [
     { id: 'n1', layer: 'console', label: 'CPU' },
     { id: 'n2', layer: 'own', label: 'Main' },
   ];
   const deskLayout = computeLayout(sampleNodes);
+  window.innerWidth = 390; window.innerHeight = 844;
   state.wrapRect = { left: 0, top: 0, width: 390, height: 700 };
   const phoneLayout = computeLayout(sampleNodes);
   state.layout = { nodes: phoneLayout.positions, edges: [], orientation: phoneLayout.orientation, width: phoneLayout.width, height: phoneLayout.height };
