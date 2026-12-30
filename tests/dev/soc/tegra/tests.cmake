@@ -21,6 +21,11 @@ if(XSPE_TEGRA)
         ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA} ${CMAKE_CURRENT_LIST_DIR}/apbdma_wrap.lisp)
     xspe_eval_test(dev_tegra_spi_dma ${XSPE_CORE} ${XSPE_LIB} ${XSPE_DEV} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_GPIO} ${XSPE_FB}
         ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA} ${CMAKE_CURRENT_LIST_DIR}/spi_dma.lisp)
+    # BAR1 through a guest's GMMU tables that lie behind the SMMU: both big page sizes, evaluated and lowered
+    set(tegra_bar1 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_DEV} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_GPIO} ${XSPE_FB}
+        ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA} ${CMAKE_CURRENT_LIST_DIR}/bar1.lisp)
+    xspe_eval_test(dev_tegra_bar1 ${tegra_bar1} ${xspe_tests}/core/run.lisp)
+    xspe_lower_test(dev_tegra_bar1 ${tegra_bar1})
 endif()
 # Tegra's UART (uart.lisp) on a serial line (src/dev/io/serial) with its far end driven by hand: the reset values,
 # Horizon's sequence on UART-D, the FIFOs and their triggers, RTS/CTS flow control, the RX timeout and EORD,

@@ -101,12 +101,8 @@
 ;;;; word 128 holds the page directory's target (1:0), the big page size
 ;;;; (11: 0 128 KiB, 1 64 KiB) and its address 31:12, word 129 its bits
 ;;;; 39:32 ([NVGPU] hw_ram_gm20b.h). The walk is the GM20B GMMU's two
-;;;; levels (src/dev/gpu/nvgpu/mmu.lisp, src/dev/gpu/nvgpu/gen/gmmu.lisp: an 8-byte dual PDE, its
-;;;; big table's aperture 1:0 and address 31:4, its small table's 33:32
-;;;; and 63:36; an 8-byte PTE, VALID 0, address 31:4, each address >> 12;
-;;;; the directory's index va 39:27 with 128 KiB big pages, 39:26 with 64
-;;;; KiB, the small table's down to 12, the big one's down to 17 or 16,
-;;;; [NOUVEAU-VMM]); the big page's entry is read first. Every address the
+;;;; levels, the big page's entry first (their format:
+;;;; src/dev/gpu/nvgpu/gmmufmt.lisp). Every address the
 ;;;; GPU reads or makes is a device address of the SMMU's GPU client
 ;;;; (GPUB, src/dev/soc/tegra/mc.lisp). An access to an unmapped page reads 0
 ;;;; and drops a write (said once). The apertures (video or system memory,
@@ -223,7 +219,7 @@
 (defparameter *gm20b-runlist-n* 0)
 (defconstant +gm20b-channels+ 512)
 
-;; 1: a context's save was asked for, and the machine, which has the memory controller, does it at once
+;; 1: a context's save was asked for, and the machine does it at once (TGM20B-CTX-SAVE)
 (declaim (type u8 *gm20b-ctx-save*))
 (defparameter *gm20b-ctx-save* 0)
 
@@ -423,68 +419,77 @@
         *gm20b-ctx-save* 0 *gm20b-chan-event* 0 *gm20b-runlist* 0 *gm20b-runlist-n* 0)
   nil)
 
-(defmacro tgm20b-dev-read32 (m iova) `(dev-dma-read32 (tmc-translate ,m #xAAC ,iova)))
+;; The GPU's own addresses are device addresses: the machine translates them (the T210's SMMU, src/sys/nx/soc).
+;; TGM20B-IOVA is declared notinline so a machine defines it again: here an address is physical.
+(declaim (notinline tgm20b-iova))
+(defun tgm20b-iova (a)
+  "the physical address of the GPU's device address A, +TMC-FAULT+ when it has none"
+  (declare (type u64 a))
+  a)
 
-(defun tgm20b-gmmu-pa (m inst off)
+(defun tgm20b-pa (a)
+  "the physical address of the GPU's device address A, and A itself on a fault, as TMC-TRANSLATE"
+  (declare (type u64 a))
+  (let ((pa (tgm20b-iova a)))
+    (declare (type u64 pa))
+    (if (= pa +tmc-fault+) a pa)))
+(defmacro tgm20b-dev-read32 (a) `(dev-dma-read32 (tgm20b-pa ,a)))
+
+(defun tgm20b-pt-read64 (pa) (declare (type u64 pa)) (wmem-read 64 pa :le))
+(defun tgm20b-no-page (va access level reason)
+  "the fault hook of a guest's GMMU tables: no fault is raised"
+  (declare (type u64 va) (type u8 access level reason) (ignore va access level reason))
+  +gm20b-bar1-none+)
+
+;; the guest's tables of the address space that TGM20B-GMMU-PA was given, its directory's device address in
+;; *TGM20B-DIR*. The layouts by index: 0 big pages of 64 KiB, 1 of 128 KiB
+(declaim (type u64 *tgm20b-dir*))
+(defparameter *tgm20b-dir* 0)
+(defpt tgm20b-gmmu :format (dev.gpu.nvgpu:gm20b-gmmu-64k dev.gpu.nvgpu:gm20b-gmmu-128k) :storage (:bus tgm20b-pt)
+  :via (tgm20b-pa 12) :root *tgm20b-dir* :form :fine :fault tgm20b-no-page)
+(define-run-variables *tgm20b-dir*)     ; set for each walk, as the layout is
+
+(defun tgm20b-gmmu-pa (inst off)
   "the physical address of the GPU virtual address OFF, in the address space of the instance block at the device
-   address INST, through the GMMU and the SMMU (MC M), or +GM20B-BAR1-NONE+"
-  (declare (type tegra-mc m) (type u64 inst off))
-  (let* ((w128 (tgm20b-dev-read32 m (+ inst #x200)))
-         (w129 (tgm20b-dev-read32 m (+ inst #x204)))
-         (pdb (logior (ash (ldb (byte 8 0) w129) 32) (logand w128 #xFFFFF000)))
-         (big64 (logbitp 11 w128))
-         (pdshift (if big64 26 27))
-         (bigshift (if big64 16 17))
-         (pde (+ pdb (* 8 (logand (ash off (- pdshift)) (- (ash 1 (- 40 pdshift)) 1)))))
-         (pd0 (tgm20b-dev-read32 m pde))
-         (pd1 (tgm20b-dev-read32 m (+ pde 4)))
-         (pa +gm20b-bar1-none+))
-    ;; the big page's entry first
-    (when (/= (ldb (byte 2 0) pd0) 0)
-      (let* ((pte (+ (ash (ldb (byte 28 4) pd0) 12)
-                     (* 8 (logand (ash off (- bigshift)) (- (ash 1 (- pdshift bigshift)) 1)))))
-             (e (tgm20b-dev-read32 m pte)))
-        (when (logbitp 0 e)
-          (setq pa (+ (ash (ldb (byte 28 4) e) 12) (logand off (- (ash 1 bigshift) 1)))))))
-    (when (and (= pa +gm20b-bar1-none+) (/= (ldb (byte 2 0) pd1) 0))
-      (let* ((pte (+ (ash (ldb (byte 28 4) pd1) 12)
-                     (* 8 (logand (ash off -12) (- (ash 1 (- pdshift 12)) 1)))))
-             (e (tgm20b-dev-read32 m pte)))
-        (when (logbitp 0 e)
-          (setq pa (+ (ash (ldb (byte 28 4) e) 12) (ldb (byte 12 0) off))))))
-    (if (= pa +gm20b-bar1-none+)
-        pa
-        (tmc-translate m #xAAC pa))))
+   address INST, through the GMMU and the SMMU, or +GM20B-BAR1-NONE+. The permissions of a page are not checked"
+  (declare (type u64 inst off))
+  (let ((w128 (tgm20b-dev-read32 (+ inst #x200)))
+        (w129 (tgm20b-dev-read32 (+ inst #x204))))
+    (declare (type u32 w128 w129))
+    (setq *tgm20b-dir* (logior (ash (the u64 (ldb (byte 8 0) w129)) 32) (logand w128 #xFFFFF000)))
+    (pt-set-layout tgm20b-gmmu (if (logbitp 11 w128) 0 1))
+    (let ((pa (pt-translate tgm20b-gmmu off 0)))
+      (declare (type u64 pa))
+      (if (= pa +gm20b-bar1-none+) pa (tgm20b-pa pa)))))
 
-(defun tgm20b-bar1-pa (m off)
-  "the physical address of BAR1's byte offset OFF through the GMMU and the SMMU (MC M), or +GM20B-BAR1-NONE+"
-  (declare (type tegra-mc m) (type u64 off))
+(defun tgm20b-bar1-pa (off)
+  "the physical address of BAR1's byte offset OFF through the GMMU and the SMMU, or +GM20B-BAR1-NONE+"
+  (declare (type u64 off))
   (let ((blk (tgm20b-word #x1704)))
     (if (not (logbitp 31 blk))
         (progn (when (= *gm20b-bar1-said* 0)
                  (setq *gm20b-bar1-said* 1)
                  (say 1 "tegra gm20b: BAR1 in physical mode is not described: reads 0"))
                +gm20b-bar1-none+)
-        (let ((pa (tgm20b-gmmu-pa m (ash (ldb (byte 28 0) blk) 12) off)))
+        (let ((pa (tgm20b-gmmu-pa (ash (the u64 (ldb (byte 28 0) blk)) 12) off)))
           (when (and (= pa +gm20b-bar1-none+) (= (logand *gm20b-bar1-said* 2) 0))
             (setq *gm20b-bar1-said* (logior *gm20b-bar1-said* 2))
             (say 1 "tegra gm20b: BAR1 offset " (hex off 6) " is not mapped: reads 0 (said once)"))
           pa))))
 
-(defun tgm20b-ctx-save (m)
+(defun tgm20b-ctx-save ()
   "FECS (HLE) switches the bound context out: PGRAPH's registers saved in its image (the header), CURRENT_CTX no
    longer valid"
-  (declare (type tegra-mc m))
   (let* ((inst (ash (ldb (byte 28 0) (tgm20b-word #x409B00)) 12))
-         (va (logior (ash (ldb (byte 8 0) (tgm20b-dev-read32 m (+ inst #x214))) 32)
-                     (logand (tgm20b-dev-read32 m (+ inst #x210)) #xFFFFF000)))
+         (va (logior (ash (ldb (byte 8 0) (tgm20b-dev-read32 (+ inst #x214))) 32)
+                     (logand (tgm20b-dev-read32 (+ inst #x210)) #xFFFFF000)))
          (at #x100) (page +gm20b-bar1-none+) (missing 0))
     (declare (type u64 inst va page) (type u32 at missing))
     (setq *gm20b-ctx-save* 0)
     (dotimes (bank 2)
       (dotimes (i #x1000)
         (when (or (= at #x100) (= (logand at #xFFF) 0))
-          (setq page (tgm20b-gmmu-pa m inst (logand (+ va at) #xFFFFFFF000)))
+          (setq page (tgm20b-gmmu-pa inst (logand (+ va at) #xFFFFFFF000)))
           (when (= page +gm20b-bar1-none+) (setq missing 1)))
         (unless (= page +gm20b-bar1-none+)
           (dev-dma-write32 (+ page (logand at #xFFF)) (tgm20b-word (+ (if (= bank 0) #x404000 #x418000) (* 4 i)))))
@@ -495,15 +500,15 @@
     (tgm20b-set #x409B00 (logand (tgm20b-word #x409B00) #x7FFFFFFF)))
   nil)
 
-(defun tgm20b-bar1-read (m off)
+(defun tgm20b-bar1-read (off)
   "the word at BAR1's byte offset OFF (aligned)"
-  (declare (type tegra-mc m) (type u64 off))
-  (let ((pa (tgm20b-bar1-pa m off)))
+  (declare (type u64 off))
+  (let ((pa (tgm20b-bar1-pa off)))
     (if (= pa +gm20b-bar1-none+) 0 (dev-dma-read32 pa))))
 
-(defun tgm20b-bar1-write (m off v mask)
-  (declare (type tegra-mc m) (type u64 off) (type u32 v mask))
-  (let ((pa (tgm20b-bar1-pa m off)))
+(defun tgm20b-bar1-write (off v mask)
+  (declare (type u64 off) (type u32 v mask))
+  (let ((pa (tgm20b-bar1-pa off)))
     (unless (= pa +gm20b-bar1-none+) (dev-dma-write32 pa (dev-merge (dev-dma-read32 pa) v mask))))
   ;; the doorbell: GP_PUT, word 35 of a channel's USERD
   (let ((base (tgm20b-word #x2254)))

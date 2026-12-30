@@ -1,0 +1,18 @@
+big pages of 64 KiB
+ok a big page: 00000001
+ok a big page over a small one: 00000002
+ok the big page 511: 00000003
+ok a small page: 00000006
+ok written: 000000AB
+ok a page that the SMMU does not have: 00000007
+tegra gm20b: BAR1 offset 027004 is not mapped: reads 0 (said once)
+ok no page: 00000000
+ok the big page 512, of a whole table: 00000004
+ok a half has the big page 511: 00000003
+ok and not 512: 00000000
+ok a quarter has not 511: 00000000
+big pages of 128 KiB
+ok the same entry covers 20000h on: 00000002
+ok and the small page is there: 00000005
+ok BAR1's last big page is not mapped: 00000004
+[exit 0]

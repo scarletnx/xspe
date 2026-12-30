@@ -836,10 +836,10 @@
     (dev-dma-write32 #x80400004 #x12345678)
     (tgm20b-write #x1704 (logior #x80000000 (ash #x80100000 -12)) +all+)
     (check "gm20b: BAR1: a small page and a big page through the GMMU"
-           (list (tgm20b-bar1-read m #x10000) (tgm20b-bar1-read m #x40004)) '(#xDEADBEEF #x12345678))
-    (tgm20b-bar1-write m #x10000 #x55 #xFF)
+           (list (tgm20b-bar1-read #x10000) (tgm20b-bar1-read #x40004)) '(#xDEADBEEF #x12345678))
+    (tgm20b-bar1-write #x10000 #x55 #xFF)
     (check "gm20b: BAR1: a write's lane reaches memory" (dev-dma-read32 #x80200000) #xDEADBE55)
-    (check "gm20b: BAR1: an unmapped page reads 0" (tgm20b-bar1-read m #x11000) 0)
+    (check "gm20b: BAR1: an unmapped page reads 0" (tgm20b-bar1-read #x11000) 0)
     ;; the bound context saved: its image at 4_0000h, in the big page; NEW_CTX still valid asks for nothing
     (dev-dma-write32 (+ #x80100000 #x210) #x40004)
     (dev-dma-write32 (+ #x80100000 #x214) 0)
@@ -854,7 +854,7 @@
     (tgm20b-write #x409B04 0 +all+)
     (tgm20b-write #x409000 #x100 +all+)
     (let ((asked *gm20b-ctx-save*))
-      (tgm20b-ctx-save m)
+      (tgm20b-ctx-save)
       (check "gm20b: FECS (HLE): the context saved, its header left, CURRENT_CTX no longer valid"
              (list asked *gm20b-ctx-save* (tgm20b-read #x409B00) (dev-dma-read32 #x80400004)
                    (dev-dma-read32 #x80400100) (dev-dma-read32 #x804080FC))

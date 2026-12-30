@@ -2202,10 +2202,10 @@
   nil)
 
 (defun soc-gpu-write (off v mask)
-  "a write to the GPU's BAR0; a context's save that it asks for is done with the memory controller"
+  "a write to the GPU's BAR0; a context's save that it asks for is done at once"
   (declare (type u32 off v mask))
   (tgm20b-write off v mask)
-  (when (= *gm20b-ctx-save* 1) (tgm20b-ctx-save *mc*))
+  (when (= *gm20b-ctx-save* 1) (tgm20b-ctx-save))
   nil)
 
 (defun soc-tsec-write (off v mask)
@@ -2327,8 +2327,8 @@
      :read tgm20b-read
      :write (soc-gpu-write off v mask))
   (gm20b-bar1 #x58000000 #x1000000
-     :read (tgm20b-bar1-read *mc* off)
-     :write (tgm20b-bar1-write *mc* off v mask))
+     :read (tgm20b-bar1-read off)
+     :write (tgm20b-bar1-write off v mask))
   (res-sema #x60001000 #x1000
      :read res-sema-read
      :write res-sema-write)
@@ -2657,6 +2657,11 @@
    fault; the TSEC's (no client) as it is"
   (declare (type tegra-falcon f) (type u64 a) (type u32 dir))
   (if (= (tfalcon-client f) 0) a (tmc-translate-checked *mc* (tfalcon-client f) a dir)))
+
+(defun tgm20b-iova (a)
+  "the GPU's device address through the MC's SMMU (MC_SMMU_GPU_ASID, AACh, [T210TRM] 18), +TMC-FAULT+ on a fault"
+  (declare (type u64 a))
+  (tmc-translate-checked *mc* #xAAC a +tmc-dir-compat+))
 
 (defun th1x-iova (h a)
   "host1x's own bus address through the MC's SMMU (MC_SMMU_HC_ASID, 250h, [LINUXHOST1X] tegra210.c)"
