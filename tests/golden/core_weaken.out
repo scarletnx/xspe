@@ -1,5 +1,6 @@
 (a-nan :what (:value :nan-payload) :when :always :checked-by nil :switch nil :page "a nan")
 (first-flag :what (:field cpu flag) :when :unless-read-by-program :checked-by :rec-cpu :switch nil :page "the first flag")
+(ftz-tininess :what (:value float ftz-tininess) :when :always :checked-by nil :switch nil :page "flush-to-zero tininess before vs after rounding")
 no build model: NIL
 hle: T T
 mle: NIL NIL
@@ -25,5 +26,5 @@ flagcpu mle: ((nzcv dead-fields nzcv 15))
 flagcpu lle: ((nzcv dead-fields nzcv 15))
 shcpu: nil
 guards stripped: ((= a 1)), masks: ((mac . 65535) (flag . 4095))
-ctil: <src>/src/core/weaken.lisp:<line>: no weakening THIRD-FLAG is declared (DEFWEAKENING): there are a-lock, a-nan, first-flag: (ERROR "no weakening ~S is declared (DEFWEAKENING): there ~:[are~;is~] ~{~(~A~)~^, ~}" NAME (= (LENGTH *WEAKENINGS*) 1) (OR (MAPCAR #'CAR *WEAKENINGS*) '(NONE)))
+ctil: <src>/src/core/weaken.lisp:<line>: no weakening THIRD-FLAG is declared (DEFWEAKENING): there are a-lock, a-nan, first-flag, ftz-tininess: (ERROR "no weakening ~S is declared (DEFWEAKENING): there ~:[are~;is~] ~{~(~A~)~^, ~}" NAME (= (LENGTH *WEAKENINGS*) 1) (OR (MAPCAR #'CAR *WEAKENINGS*) '(NONE)))
 [exit 1]
