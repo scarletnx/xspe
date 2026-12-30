@@ -695,6 +695,26 @@
   (dotimes (i 4) (isa.a64::a64-rec-burst *b* 64))
   (isa.a64::a64-rec-burst *b* 64))
 
+(defun test-both-ways ()
+  ;; a branch that goes each way in turn, in one address space after another: both of its exit's cells name blocks of the
+  ;; space before, and both are filled again
+  (rec-reset)
+  (setup-pt +org+)
+  (put-word +org+        (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+  (put-word (+ +org+ 4)  (a64w isa.a64::tbz :b5 0 :b40 0 :imm14 3 :rt 1))
+  (put-word (+ +org+ 8)  (a64w isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0))
+  (put-word (+ +org+ 12) (a64w isa.a64::b-uncond :imm26 (wrap 26 -3)))
+  (put-word (+ +org+ 16) (a64w isa.a64::add-addsub-imm-64 :rd 3 :rn 3 :imm12 1 :sh 0))
+  (put-word (+ +org+ 20) (a64w isa.a64::b-uncond :imm26 (wrap 26 -5)))
+  (init-el1-mmu *b* +org+ 1)
+  (let* ((one (burst-length 1)) (two (burst-length 2)) (three (burst-length 3)) (again (burst-length 1))
+         (ok (and (= one 64) (= two 64) (= three 64) (= again 64))))
+    (declare (type u32 one two three again))
+    (unless ok (setq *fail-count* (+ *fail-count* 1)))
+    (format t "a branch that goes both ways, in three address spaces and in the first again: ~D, ~D, ~D, ~D ~A~%"
+            one two three again (if ok "ok" "NOT FOLLOWED")))
+  nil)
+
 (defun test-link-of-another-space ()
   ;; two blocks of two instructions that go round for ever, linked in one space, then in others, then in the first again: a
   ;; burst of 64 goes on from block to block in each. An exit has cells for two: the third takes one that names the block
@@ -720,6 +740,7 @@
         (declare (type u32 own made))
         (unless good (setq *fail-count* (+ *fail-count* 1)))
         (format t "after a TLBI of another ASID a burst of ~D, of its own ~D, then ~D ~A~%" other own made (if good "ok" "WRONG")))))
+  (test-both-ways)
   nil)
 
 ;;; ---- 5d. The upper half's links when its first page that is not global shows up ----------------

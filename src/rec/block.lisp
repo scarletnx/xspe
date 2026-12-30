@@ -118,13 +118,17 @@
          (n64 (if pad-fn (funcall pad-fn n 8) n))
          (n32 (if pad-fn (funcall pad-fn n 4) n))
          (n8  (if pad-fn (funcall pad-fn n 1) n))
+         (m64 (if pad-fn (funcall pad-fn m 8) m))
          (m32 (if pad-fn (funcall pad-fn m 4) m))
+         (m8  (if pad-fn (funcall pad-fn m 1) m))
          (h (ash n -1)))
     `(progn
        (declaim (type (simple-array u64 (,n64)) *rec-tag* *rec-mask*)
                 (type (simple-array u32 (,n32)) *rec-entry* *rec-cell* *rec-slot-in-head* *rec-tr-span*)
                 (type (simple-array u32 (,h)) *rec-held-at*)
                 (type (simple-array u32 (,m32)) *rec-cell-to* *rec-cell-in-prev* *rec-cell-in-next*)
+                (type (simple-array u64 (,m64)) *rec-cell-key*)
+                (type (simple-array u8 (,m8)) *rec-cell-way*)
                 (type (simple-array u8 (,n8)) *rec-len* *rec-hook*))
        ,@(when (fboundp 'define-aligned)
            '((define-aligned *rec-ibtc* 64)
@@ -162,7 +166,11 @@
        (defparameter *rec-cell-in-prev* (make-array ,m32 :element-type '(unsigned-byte 32) :initial-element 0)
          "previous cell + 1 in its target slot's reverse-link list, 0 if head or unlinked")
        (defparameter *rec-cell-in-next* (make-array ,m32 :element-type '(unsigned-byte 32) :initial-element 0)
-         "next cell + 1 in its target slot's reverse-link list, 0 if tail or unlinked"))))
+         "next cell + 1 in its target slot's reverse-link list, 0 if tail or unlinked")
+       (defparameter *rec-cell-key* (make-array ,m64 :element-type '(unsigned-byte 64) :initial-element 0)
+         "the key that each cell that names a block was filled with, where a context is in it (rec-link-ctx-p)")
+       (defparameter *rec-cell-way* (make-array ,m8 :element-type '(unsigned-byte 8) :initial-element 0)
+         "there too: 1 for a pair's second cell; 2 for a pair's first while the second was filled last (rec-link-place)"))))
 
 (define-rec-table)
 (defconstant +rec-dropped-cap+ 256
@@ -704,6 +712,7 @@
     (host-code-link c +code-full+ 0 0)
     (host-code-link-probe-set c 0)
     (rec-cell-detach c)
+    (when (rec-link-ctx-p) (setf (aref *rec-cell-way* c) 0))
     c))
 
 (defun rec-new-cell-pair ()
@@ -720,6 +729,7 @@
     (host-code-link-probe-set c 0)
     (rec-cell-detach c)
     (rec-cell-detach (+ c 1))
+    (when (rec-link-ctx-p) (setf (aref *rec-cell-way* c) 0 (aref *rec-cell-way* (+ c 1)) 1))
     c))
 
 (defun rec-new-cells (n)
@@ -1485,6 +1495,26 @@
   (declare (type u64 pc) (type u32 n) (ignore pc))
   n)
 
+(defun rec-link-place (cell key)
+  "the cell of an exit to fill for KEY, a context in its bits from 40 on, where the exit left from CELL: an exit with
+   two leaves from the second when neither names KEY. The first is as good: an empty one goes before a full one, one of
+   another context (which may be gone for good) before one of this, and else the one that was filled before the other"
+  (declare (type u32 cell) (type u64 key))
+  (unless (and (/= (aref *rec-cell-to* cell) 0) (= (aref *rec-cell-way* cell) 1))
+    (return-from rec-link-place cell))
+  (let ((first (- cell 1)))
+    (declare (type u32 first))
+    (flet ((mine (c)
+             (declare (type u32 c))
+             (if (and (/= (aref *rec-cell-to* c) 0) (= (ash (aref *rec-cell-key* c) -40) (ash key -40))) 1 0)))
+      (let ((m0 (mine first)) (m1 (mine cell)))
+        (declare (type u32 m0 m1))
+        (when (or (= (aref *rec-cell-to* first) 0) (< m0 m1)
+                  (and (= m0 m1) (= (aref *rec-cell-way* first) 2)))
+          (setq cell first)))
+      (setf (aref *rec-cell-way* first) (if (= cell first) 0 2))))
+  cell)
+
 (defun rec-link-fill (cell slot pc need)
   "cell CELL, an exit's, names the block in SLOT at guest address PC (or its key), which a run goes on into when
    NEED is at most what is left of its budget
@@ -1495,9 +1525,16 @@
    The exit compares the cell's address with the guest's pc. Where a key is more than the address
    (rec-link-pc-only-p nil: A32's T bit), the guest's own link guard has compared the whole key, and the cell
    holds the address alone: with the mode's bits it would equal no pc, and no exit into that mode would link.
-   Where the exit compares the pc with a context in it (rec-link-ctx-p), PC is that value, kept whole"
+   Where the exit compares the pc with a context in it (rec-link-ctx-p), PC is that value, kept whole, and the exit's
+   cell to fill is REC-LINK-PLACE's; one that names the block by this key already was left for want of budget"
   (declare (type u32 cell slot need) (type u64 pc))
   (unless (or (rec-link-pc-only-p) (rec-link-ctx-p)) (setq pc (wrap 32 pc)))
+  (when (rec-link-ctx-p)
+    (when (and (= (aref *rec-cell-to* cell) (+ slot 1)) (= (aref *rec-cell-key* cell) pc))
+      (return-from rec-link-fill nil))
+    (unless (= (aref *rec-len* slot) 0)
+      (setq cell (rec-link-place cell pc))
+      (setf (aref *rec-cell-key* cell) pc)))
   (unless (= (aref *rec-len* slot) 0)
     (let ((to (aref *rec-cell-to* cell)))
       (declare (type u32 to))
