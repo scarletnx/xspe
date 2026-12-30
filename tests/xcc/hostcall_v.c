@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* A host function with variable arguments (hostcall.cmake): the integers and pointers of the call are its signature; a
- * floating one (-DFLT) is refused, and so is a second call with others (-DTWO) */
+/* A host function with variable arguments (hostcall.cmake): each argument list has its own signature, including
+ * a double (-DFLT) or a second call with fewer integer arguments (-DTWO). */
 long host_sys(long nr, ...);
 
 int
