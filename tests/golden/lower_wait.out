@@ -22,3 +22,6 @@ wait 1000000 ns, late weight 1: way 5
 wait 2000 ns, late weight 1000000: way 2
 wait 1000000 ns, late weight 1000000: way 4
 no spin priced: wait 2000 ns, late weight 1000000: way 1
+neutral ways: 1
+wake ceiling ns>late busy=0: wait 100000 ns, late weight 1: way 5
+wake ceiling late=0: wait 2000 ns, late weight 1000000: way 1
