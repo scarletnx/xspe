@@ -91,8 +91,11 @@
                (store-static-test '(logior (if (= (ldb (byte 1 0) dest) 1) (:reg a) (:reg b)) 0) fs)
                '(= (ldb (byte 1 0) dest) 1)))
   ;; #6123: assume-implies-p matches stronger conjunctions for *prove-write-memo* reuse
+  ;; while preserving nested NIL inside (and ...) as a false conjunct
   (set-check "assume-implies-p matches superset conjunctions"
              (list (core::assume-implies-p '(and (not (= fs 0)) (not (= ft 0))) '(not (= fs 0)))
                    (core::assume-implies-p '(not (= fs 0)) '(and (not (= fs 0)) (not (= ft 0))))
-                   (core::assume-implies-p '(not (= fs 0)) nil))
-             '(t nil t)))
+                   (core::assume-implies-p '(not (= fs 0)) nil)
+                   (core::assume-implies-p '(and) '(and nil))
+                   (core::assume-implies-p '(not (= fs 0)) '(and (not (= fs 0)) nil)))
+             '(t nil t nil nil)))

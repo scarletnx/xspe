@@ -834,10 +834,13 @@
         (w x))))
 
   (defun assume-conjuncts (expr)
-    "Flatten nested (and ...) conjuncts of EXPR into a list; NIL for NIL or T."
-    (cond ((or (null expr) (eq expr t)) nil)
-          ((and (consp expr) (eq (car expr) 'and)) (mapcan #'assume-conjuncts (cdr expr)))
-          (t (list expr))))
+    "Flatten nested (and ...) conjuncts of EXPR into a list; top-level NIL or T means empty,
+     while NIL nested inside (and ...) is preserved as a false conjunct."
+    (labels ((walk (e)
+               (cond ((eq e t) nil)
+                     ((and (consp e) (eq (car e) 'and)) (mapcan #'walk (cdr e)))
+                     (t (list e)))))
+      (when expr (walk expr))))
 
   (defun assume-implies-p (stronger weaker)
     "True when every conjunct of WEAKER appears verbatim in STRONGER (so STRONGER => WEAKER)."

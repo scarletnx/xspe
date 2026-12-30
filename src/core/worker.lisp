@@ -47,24 +47,28 @@
    aggregated across workers via *WORKER-COUNTS* and printed by SAY-SEARCH-TIMES")
 (pushnew '*search-times* *worker-counts*)
 
+(defun elapsed-ms (t0)
+  "elapsed milliseconds since internal real time T0"
+  (floor (* (- (get-internal-real-time) t0) 1000) internal-time-units-per-second))
+
 (defun note-unknown-time (r t0)
   "if SAT result R is :UNKNOWN, add elapsed ms since T0 to :UNKNOWN-MS in *SEARCH-TIMES*; return R"
   (when (eq r :unknown)
-    (incf (gethash :unknown-ms *search-times* 0) (floor (- (get-internal-real-time) t0) 1000)))
+    (incf (gethash :unknown-ms *search-times* 0) (elapsed-ms t0)))
   r)
 
 (defun say-search-times (what)
   "on stderr, the ten slowest items of WHAT (seconds) and time spent in out-of-budget SAT calls"
   (let ((unk (gethash :unknown-ms *search-times* 0)) (items nil))
-    (maphash (lambda (k v) (when (and (symbolp k) (not (keywordp k)) (> v 0)) (push (cons k v) items)))
+    (maphash (lambda (k v) (when (and k (symbolp k) (not (keywordp k)) (> v 0)) (push (cons k v) items)))
              *search-times*)
     (when (or items (> unk 0))
       (let* ((sorted (sort items #'> :key #'cdr))
              (top (subseq sorted 0 (min 10 (length sorted)))))
-        #+ctil (%say (format nil "isel: ~A: ~D slowest:~{ ~(~A~) ~,1Fs~^,~}; out-of-budget SAT: ~,1Fs"
+        #+ctil (%say (format nil "isel: ~A: ~D slowest:~{ ~(~A~) ~D.~Ds~^,~}; out-of-budget SAT: ~D.~Ds"
                              what (length top)
-                             (loop for (k . v) in top collect k collect (/ v 1000.0))
-                             (/ unk 1000.0))))))
+                             (loop for (k . v) in top collect k collect (floor v 1000) collect (floor (mod v 1000) 100))
+                             (floor unk 1000) (floor (mod unk 1000) 100))))))
   (clrhash *search-times*))
 
 ;;; ---- an effort budget ------------------------------------------------------------
@@ -143,8 +147,8 @@
                              (result nil)
                              (output (with-output-to-string (*standard-output*)
                                        (setq result (funcall fn item)))))
-                        (when (and (symbolp nm) (not (keywordp nm)))
-                          (incf (gethash nm *search-times* 0) (floor (- (get-internal-real-time) t0) 1000)))
+                        (when (and nm (symbolp nm) (not (keywordp nm)))
+                          (incf (gethash nm *search-times* 0) (elapsed-ms t0)))
                         (list* i (worker-print result) output)))
         (mapcar (lambda (s)
                   (let ((counts nil))
@@ -197,8 +201,8 @@
         ((<= (min (worker-count) (length items)) 1)
          (mapcar (lambda (item)
                    (let* ((nm (and name (funcall name item))) (t0 (get-internal-real-time)) (r (funcall fn item)))
-                     (when (and (symbolp nm) (not (keywordp nm)))
-                       (incf (gethash nm *search-times* 0) (floor (- (get-internal-real-time) t0) 1000)))
+                     (when (and nm (symbolp nm) (not (keywordp nm)))
+                       (incf (gethash nm *search-times* 0) (elapsed-ms t0)))
                      r))
                  items))
         (t (worker-map-1 fn items what name limit))))

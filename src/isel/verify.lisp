@@ -171,7 +171,7 @@
       (if (member (car target) '(:gpr :reg)) (max 64 w) w)))
 
   (defvar *prove-write-memo* nil
-    "nil, or an EQUAL hash table memoizing proved (target guest plan assume image) sub-writes across an instruction's variants")
+    "nil, or an EQUAL hash table mapping (target guest plan image) to ((assume . result) ...) across an instruction's variants")
 
   (defun prove-write (target guest plan &key host fields slots assume isa image)
     "-> the status of one write: GUEST, what ISA's instruction writes to
