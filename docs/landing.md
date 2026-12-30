@@ -65,11 +65,17 @@ files that the searches of that machine read. Do not change such a file in a pul
 A group has a closing time, and it closes when what fits is ready. It does not wait for the slowest change. A change without its reader or its tests at
 that time goes into the next group.
 
+**One group for each reach.** `reads.tsv`, beside the published plan sets, lists the files that each kit's searches read, and so the machines that a member
+reaches. Members that reach a few machines only (a description in `src/isa/`, for example) go into a group of those machines, and it lands when they are
+searched. It does not wait for the kits of all the others. Members that reach every machine (`src/isel/`, most of `src/core/`, ctil) go together into
+one group. Two groups can be on their way at once.
+
 ### From the closing to `main`
 
 1. **The sum:** all members on today's `main`, in an order that conflicts least. What needs its author goes back.
-2. **The search:** GitHub's machines search the plans of all kits for each processor that has prices, and a second machine with an empty cache builds
-   from the result and must get the same bytes.
+2. **The search:** GitHub's machines search the plans of the kits that the group reaches, and a second machine with an empty cache builds from the result
+   and must get the same bytes. **The landing waits for one processor only, `x86-64-v3`:** each kit is built and checked once with it. The run of `main`
+   after the landing finds those sets up to date and searches the other processors. If one of them fails there, `main` is red and that goes first.
 3. **Before and after:** the plans of each machine against those of `main`. A plan that is lost or dearer has one cause, and that cause is named.
    Some instructions lost for a description in place of handwork are accepted, and stand in an issue.
 4. **The tests** of the sum, with those of guests that share the changed files.
