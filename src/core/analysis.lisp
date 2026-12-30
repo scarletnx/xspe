@@ -1140,14 +1140,22 @@
                                 rs)))
               (when hi (push (list (first lo) (first hi) (funcall simp-fn `(wrap 64 ,base))) out))))))))
 
+  (defun seed-position (x)
+    "the position X of a field read: an integer, or the sum or product of such (a lane's (+ 8 I) with I
+     folded); else X"
+    (if (and (consp x) (member (car x) '(+ *)))
+        (let ((args (mapcar #'seed-position (cdr x))))
+          (if (every #'integerp args) (apply (car x) args) x))
+        x))
+
   (defun seed-fold-rf-call (call seeds used-box)
     "If CALL is (bit-at (:rf R) pos) or (bit-field (:rf R) pos w) matching an entry in SEEDS,
      record the entry in USED-BOX and return its seeded value; else return CALL."
     (if (and seeds (member (car call) '(bit-at bit-field))
              (consp (second call)) (eq (car (second call)) :rf) (null (cddr (second call)))
-             (integerp (third call)) (or (eq (car call) 'bit-at) (integerp (fourth call))))
+             (integerp (seed-position (third call))) (or (eq (car call) 'bit-at) (integerp (fourth call))))
         (let* ((r (second (second call)))
-               (pos (third call))
+               (pos (seed-position (third call)))
                (w (if (eq (car call) 'bit-at) 1 (fourth call)))
                (sd (find-if (lambda (s) (and (same-name-p (first s) r) (eql (second s) pos) (eql (third s) w)))
                             seeds)))

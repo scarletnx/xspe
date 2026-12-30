@@ -406,7 +406,7 @@
     #:dioph-simplify #:dioph-equiv-p
     #:dioph-match-div-ir #:dioph-float-bithack-alternatives
     ;; float modes: where an ISA leaves IEEE 754, as data (fmode.lisp)
-    #:deffloat-mode #:float-mode #:float-mode-depends #:float-mode-stale-at-fault #:float-mode-key #:float-mode-default-nan
+    #:deffloat-mode #:float-mode #:float-mode-depends #:float-mode-stale-at-fault #:float-mode-key #:float-mode-control-fields #:float-mode-default-nan
     #:*float-modes*
     ;; DEC's floating formats F, D, G, H (decflt.lisp, docs/float.md)
     #:*dec-float-formats* #:dec-canon #:dec-sign #:dec-exp #:dec-frac #:dec-zero-p #:dec-reserved-p
