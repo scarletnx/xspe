@@ -148,7 +148,8 @@
        (defhost host-rec-lines-at ((lines (simple-array u8 (#x100000)))) u64
          (declare (ignore lines))
          0)
-       (define-rec-access-emitter (rec-hw-mem at i insn step-addr) ppu (:decode ppu-decode :when (rec-emit-tlb-mem-p) :temps 5)
+       (define-rec-access-emitter (rec-hw-mem at i insn step-addr) ppu
+           (:decode ppu-decode :without (:count) :when (rec-emit-tlb-mem-p) :temps 5)
          ;; the host's own order is little-endian: it swaps what the access does not
          (rec-emit-tlb-mem at i insn step-addr store width signed (if (or (= swap 1) (= width 8)) 0 1) update base-zero
                            base index indexed disp value
@@ -308,7 +309,7 @@
                        :marks ((:table (host-rec-lines-at ,lines) :base 0 :shift 8 :stores-only t :single-grain-max 8)))
                  ,@(when w-ov-ident
                      `((:row :overlay :mask #xFFFFFFFF :base ,w-ov :size ,w-ov-sz :pa :keep)))))
-         (define-rec-access-emitter (rec-gc-mem-access at i insn step-addr) ppu (:decode ppu-decode :temps 4)
+         (define-rec-access-emitter (rec-gc-mem-access at i insn step-addr) ppu (:decode ppu-decode :without (:count) :temps 4)
            (with-rec-guarded-insn (:fallback (rec-emit-fallback at i insn step-addr)
                                    :inline-flush t :vdirty t :begin-insn t :always t)
              (let ((ea (rec-temp)) (pa (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp))

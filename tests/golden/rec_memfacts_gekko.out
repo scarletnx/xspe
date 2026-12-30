@@ -30,4 +30,8 @@ LHBRX: 16 bits swapped, r3 at (r4 or 0) + r5
 LWBRX: 32 bits swapped, r3 at (r4 or 0) + r5
 STHBRX: 16 bits store swapped, r3 at (r4 or 0) + r5
 STWBRX: 32 bits store swapped, r3 at (r4 or 0) + r5
+LMW: 32 bits, r3 at (r4 or 0) + FFFFFFF9
+  a run of 29 from r3
+STMW: 32 bits store, r3 at (r4 or 0) + FFFFFFF9
+  a run of 29 from r3
 [exit 0]

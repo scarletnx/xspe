@@ -2116,6 +2116,9 @@
                               do (unless (or (eq (car x) 'setq) (place-ok-p p)) (setq ok nil)) (walk v)))
                        ((eq (car x) 'case) (walk (second x)) (dolist (c (cddr x)) (mapc #'walk (cdr c))))
                        ((eq (car x) 'cond) (dolist (c (cdr x)) (mapc #'walk c)))
+                       ;; a run's loop (REC-ACCESS-OF); another loop stays what it was
+                       ((and (eq (car x) 'dotimes) (getf (rec-access-of insn state) :count))
+                        (mapc #'walk (cddr x)))
                        ((symbolp (car x))
                         (cond ((member (car x) accesses) (setq any t))
                               ((string= (symbol-name (car x)) "RAISE"))
@@ -2134,9 +2137,34 @@
     "is one of the symbols NAMES anywhere in X?"
     (if (consp x) (or (rec-names-p names (car x)) (rec-names-p names (cdr x))) (and (member x names) t)))
 
+  (defun rec-run-of (forms)
+    "the body FORMS with its DOTIMES, where it is their one form (in LETs or not), replaced by one pass of it, and the
+     loop's (VAR COUNT); FORMS and nil without one"
+    (let ((f (and (null (cdr forms)) (consp (car forms)) (car forms))))
+      (cond ((and f (eq (car f) 'dotimes) (null (cddr (second f)))) (values (cddr f) (second f)))
+            ((and f (member (car f) '(let let*)))
+             (multiple-value-bind (body run) (rec-run-of (cddr f))
+               (values (list (list* (car f) (second f) body)) run)))
+            (t (values forms nil)))))
+
+  (defun rec-loop-of (forms)
+    "the DOTIMES that REC-RUN-OF takes a pass from"
+    (let ((f (car forms)))
+      (cond ((eq (car f) 'dotimes) f)
+            (t (rec-loop-of (cddr f))))))
+
+  (defun rec-count-of (head x)
+    "the forms in X that begin with HEAD"
+    (if (consp x)
+        (+ (if (eq (car x) head) 1 0) (loop for y on x while (consp y) sum (rec-count-of head (car y))))
+        0))
+
   (defun rec-access-of (insn state)
-    "the one access of memory that INSN is, by what it writes (GUEST-WRITES), nil for any other instruction:
-     (:width BITS :store S :signed S :swap S :value F :base F :base-zero Z :index F :disp FORM :update U).
+    "the one access of memory that INSN is, by what it writes (GUEST-WRITES), or the run of them, nil for any other
+     instruction: (:width BITS :store S :signed S :swap S :value F :base F :base-zero Z :index F :disp FORM :update U
+     :count FORM). A body that is a DOTIMES over k (REC-RUN-OF) whose count the fields alone give, its pass one access
+     of the register :value's field + k at the address + k * the access's bytes, is a run of :count accesses (PowerPC's
+     lmw and stmw), with no update; any other loop is no access, and an instruction without a loop has no :count.
      The register of :value's field is loaded or stored, its low bits, their bytes the other way about with :swap; a
      loaded one is 0 above them, with :signed only above the bits of an address, up to which their sign goes. The address
      is :base's register, with :base-zero 0 where that field is 0, plus :index's register or :disp, a form of the fields;
@@ -2150,8 +2178,14 @@
            (reg-bits (or (core::static-file-width state :gpr) (error "rec-access-of: ~S's :gpr has no one width" state)))
            (word (min reg-bits ea-bits))
            ;; (what a body without an access writes is not asked: a float operation's takes seconds to work out)
-           (acts (let ((w (when (rec-names-p (append reads writes) (isel::insn-canon insn))
-                            (let ((isel::*pure-fns* (isel::guest-readers state))) (isel::guest-writes insn nil)))))
+           (canon (and (rec-names-p (append reads writes) (isel::insn-canon insn)) (isel::insn-canon insn)))
+           (parts (multiple-value-list (rec-run-of canon)))
+           (run (second parts))
+           (pass (first run))
+           (times (second run))
+           (acts (let ((w (when canon
+                            (let ((isel::*pure-fns* (isel::guest-readers state)))
+                              (isel::guest-writes insn nil :canon (first parts))))))
                    (if (rassoc :unknown w) nil w)))
            (access (cdr (find-if (lambda (w) (and (eq (caar w) :effect) (or (member (cadar w) reads) (member (cadar w) writes))))
                                  acts)))
@@ -2167,10 +2201,19 @@
                (static-p (x) (cond ((consp x) (and (not (member (car x) '(:reg :rf :slot))) (every #'static-p (cdr x))))
                                    ((symbolp x) (assoc x (insn-fields insn)))
                                    (t t)))
-               (one (op width x) (and (consp x) (eq (car x) op) (eql (second x) width))))
-        (let* ((sum (and (consp access) (bare (second access) ea-bits)))
+               (one (op width x) (and (consp x) (eq (car x) op) (eql (second x) width)))
+               ;; X without the pass's own part: (+ REST STEP), STEP the pass times ITS
+               (at-pass (x its) (and (consp x) (eq (car x) '+) (= (length x) 3)
+                                     (let ((step (bare (third x) ea-bits)))
+                                       (if (eql its 1)
+                                           (eq step pass)
+                                           (and (consp step) (eq (car step) '*) (= (length step) 3)
+                                                (member its (cdr step)) (member pass (cdr step)))))
+                                     (second x))))
+        (let* ((address (and (consp access) (bare (second access) ea-bits)))
                (store (and access (member (car access) writes) t))
                (width (and access (nth (position (car access) (if store writes reads)) sizes)))
+               (sum (if run (and width (bare (at-pass address (floor width 8)) ea-bits)) address))
                (update (find-if (lambda (w) (multiple-value-bind (x n) (gets w) (and (= n word) (equal x sum)))) regs))
                (value (find-if-not (lambda (w) (eq w update)) regs))
                (base (and (consp sum) (eq (car sum) '+) (= (length sum) 3) (second sum)))
@@ -2178,26 +2221,38 @@
                           (equal (second base) `(= ,(reg-of (fourth base)) 0))))
                (field (reg-of (if zero (fourth base) base)))
                (index (and field (reg-of (bare (third sum) ea-bits))))
-               (x (if store (bare (third access) width) (and value (gets value)))) (signed nil) (swap nil))
+               (x (if store (bare (third access) width) (and value (gets value)))) (signed nil) (swap nil)
+               (stored nil) (loaded nil))
           (when (and access value (not store))
             (let ((n (nth-value 1 (gets value))))
               (if (one 'sext width x)
                   (setq signed t x (and (= n word) (bare (third x) width)))
                   (when (< n width) (setq x nil)))))
           (when (one 'bswap width x) (setq swap t x (bare (third x) width)))
+          ;; the register stored or loaded: a field's; in a run, the field's + the pass
+          (if run
+              (setq stored (and store (consp x) (eq (car x) :reg) (at-pass (second x) 1))
+                    loaded (and value (at-pass (cadar value) 1)))
+              (setq stored (and store (reg-of x))
+                    loaded (and value (cadar value))))
           (and field (= (length acts) (+ 1 (length regs))) (= (length regs) (+ (if update 1 0) (if store 0 1)))
                (or index (static-p (third sum)))
-               (if store (reg-of x) (equal x access))
+               (if store stored (and loaded (equal x access)))
                (or (null update) (and (not zero) (eq (cadar update) field)))
-               (list :width width :store store :signed signed :swap swap
-                     :value (if store (reg-of x) (cadar value)) :base field :base-zero zero
-                     :index index :disp (if index 0 (third sum)) :update (and update t))))))))
+               ;; a run's address is taken before its loop: a load's pass names no register but the one it writes,
+               ;; which may be the address's
+               (or (null run) (and (not update) (static-p times) (or store (= (rec-count-of :reg (cddr (rec-loop-of canon))) 1))))
+               (append (list :width width :store store :signed signed :swap swap
+                             :value (if store stored loaded) :base field :base-zero zero
+                             :index index :disp (if index 0 (third sum)) :update (and update t))
+                       (and run (list :count times)))))))))
 
 ;;; (define-rec-access-emitter (NAME at i insn step-addr) ISA :decode D [:without (KEY ...)] [:when TEST] :temps N
 ;;; EMIT ...): the machine's way to run an instruction that is one access of memory (REC-ACCESS-OF) as native code, for
 ;;; DEFINE-REC-GUEST's :emit-mem; D is the ISA's decoder. EMIT writes it, at AT, for the instruction INSN, the I-th,
 ;;; whose interpreter is at STEP-ADDR, with the access's facts bound: WIDTH, STORE SIGNED SWAP UPDATE BASE-ZERO INDEXED
-;;; (0 or 1), VALUE BASE INDEX (register numbers) and DISP (its low 32 bits). An access that has one of :without's facts,
+;;; (0 or 1), VALUE BASE INDEX (register numbers) and DISP (its low 32 bits), and PASSES, a run's :count (1 for one
+;;; access): a run's pass k has register VALUE + k at the address + k * the bytes. An access that has one of :without's facts,
 ;;; and any while TEST is false, stays the interpreter's. N: the registers that EMIT asks for.
 
 (defmacro define-rec-access-emitter ((name at i insn step-addr) isa (&key decode without when temps) &body emit)
@@ -2206,23 +2261,25 @@
     (dolist (n (isa-insn-list isa))
       (let ((a (and (rec-only-memory-p n state nil :stores t) (rec-access-of n state))))
         (when (and a (notany (lambda (k) (getf a k)) without))
-          (flet ((field (f) (let ((d (assoc f (insn-fields n)))) `(ldb (byte ,(third d) ,(second d)) ,insn)))
-                 (bit (k) (if (getf a k) 1 0)))
+          (labels ((field (f) (let ((d (assoc f (insn-fields n)))) `(ldb (byte ,(third d) ,(second d)) ,insn)))
+                   (of-fields (x) (sublis (mapcar (lambda (d) (cons (first d) (field (first d)))) (insn-fields n)) x))
+                   (bit (k) (if (getf a k) 1 0)))
             (let ((facts `(setq width ,(getf a :width) store ,(bit :store) signed ,(bit :signed) swap ,(bit :swap)
                                 update ,(bit :update) base-zero ,(bit :base-zero) indexed ,(bit :index)
                                 value ,(field (getf a :value)) base ,(field (getf a :base))
                                 index ,(if (getf a :index) (field (getf a :index)) 0)
-                                disp ,(sublis (mapcar (lambda (d) (cons (first d) (field (first d)))) (insn-fields n))
-                                              (if (eql (getf a :disp) 0) 0 `(wrap 32 ,(getf a :disp)))))))
+                                disp ,(of-fields (if (eql (getf a :disp) 0) 0 `(wrap 32 ,(getf a :disp))))
+                                passes ,(of-fields (or (getf a :count) 1)))))
               (let ((c (find facts cases :key #'second :test #'equal)))
                 (if c (push (insn-index n) (first c)) (push (list (list (insn-index n)) facts) cases))))))))
     (unless cases (error "define-rec-access-emitter: no instruction of ~S is one access of memory without ~S" isa without))
     `(defun ,name (,at ,i ,insn ,step-addr emit)
        "the access of memory INSN as native code, or with EMIT nil the registers it takes; nil: not one of these"
        (declare (type u64 ,at ,step-addr) (type u32 ,i ,insn))
-       (let ((width 0) (store 0) (signed 0) (swap 0) (update 0) (base-zero 0) (indexed 0) (value 0) (base 0) (index 0) (disp 0))
-         (declare (type u8 store signed swap update base-zero indexed value base index) (type u32 width disp)
-                  (ignorable signed swap indexed index))
+       (let ((width 0) (store 0) (signed 0) (swap 0) (update 0) (base-zero 0) (indexed 0) (value 0) (base 0) (index 0) (disp 0)
+             (passes 1))
+         (declare (type u8 store signed swap update base-zero indexed value base index passes) (type u32 width disp)
+                  (ignorable signed swap indexed index passes))
          ,@(if when
                `((when ,when (case (,decode ,insn) ,@(nreverse cases) (t nil))))
                `((case (,decode ,insn) ,@(nreverse cases) (t nil))))
@@ -2230,7 +2287,7 @@
                (emit ,@emit t)
                (t (unless (and (= base-zero 1) (= base 0)) (rec-count base))
                   (when (= indexed 1) (rec-count index))
-                  (rec-count value)
+                  (dotimes (k passes) (rec-count (+ value k)))
                   (rec-note-feat (if (= store 1) +rec-feat-store+ +rec-feat-load+))
                   (rec-need-temps ,temps)
                   t))))))
