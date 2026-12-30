@@ -49,6 +49,16 @@
   ;; NEGX.B D0: 0 - 1 - 0 = #xFF, borrow, negative
   (t1 m '(#x4000) "negx.b" :d '((0 . 1))
       :check (lambda (c) (want m "negx.b d0" (dreg c 0) #xFF) (want m "negx.b ccr X N C" (ccr c) #x19)))
+  ;; NEGX.B D0: 0 - #x80 - 0 = #x80, overflow V; 0 - 0 - 0 = 0 preserves Z
+  (t1 m '(#x4000) "negx.b ovf" :d '((0 . #x80))
+      :check (lambda (c) (want m "negx.b 80" (dreg c 0) #x80) (want m "negx.b ccr X N V C" (ccr c) #x1B)))
+  (t1 m '(#x4000) "negx.b zero" :d '((0 . 0)) :ccr #x04
+      :check (lambda (c) (want m "negx.b 0 keeps Z" (ccr c) #x04)))
+  ;; SUBX.B D1,D0: #x80 - 1 - 0 = #x7F, overflow V, clears Z; 0 - 0 - 1 = #xFF, X N C
+  (t1 m '(#x9101) "subx.b ovf" :d '((0 . #x80) (1 . 1)) :ccr #x04
+      :check (lambda (c) (want m "subx.b 80-1" (dreg c 0) #x7F) (want m "subx.b ccr V" (ccr c) #x02)))
+  (t1 m '(#x9101) "subx.b borrow" :d '((0 . 0) (1 . 0)) :ccr #x14
+      :check (lambda (c) (want m "subx.b 0-0-1" (dreg c 0) #xFF) (want m "subx.b ccr X N C" (ccr c) #x19)))
   ;; CMP.L D1,D0: 5 - 7: N C, X kept
   (t1 m '(#xB081) "cmp.l" :d '((0 . 5) (1 . 7)) :ccr #x10
       :check (lambda (c) (want m "cmp.l ccr X N C" (ccr c) #x19) (want m "cmp.l d0 unchanged" (dreg c 0) 5)))
@@ -86,12 +96,30 @@
   ;; SBCD D1,D0: #x00 - #x01 - X(1) = #x98, borrow
   (t1 m '(#x8101) "sbcd" :d '((0 . 0) (1 . 1)) :ccr #x10
       :check (lambda (c) (want m "sbcd 00-01-1" (dreg c 0) #x98) (want m "sbcd X C" (logand (ccr c) #x11) #x11)))
+  ;; SBCD D1,D0: #x50 - #x50 - 0 = #x00, no borrow, Z preserved
+  (t1 m '(#x8101) "sbcd zero" :d '((0 . #x50) (1 . #x50)) :ccr #x04
+      :check (lambda (c) (want m "sbcd 50-50" (dreg c 0) 0) (want m "sbcd 50-50 Z kept" (logand (ccr c) #x15) #x04)))
   ;; ABCD D1,D0: #x45 + #x38 = #x83
   (t1 m '(#xC101) "abcd" :d '((0 . #x45) (1 . #x38))
       :check (lambda (c) (want m "abcd 45+38" (dreg c 0) #x83) (want m "abcd X C" (logand (ccr c) #x11) 0)))
-  ;; NBCD D0: 0 - #x01 = #x99, borrow
+  ;; NBCD D0: 0 - #x01 = #x99, borrow; 0 - 0 = 0 no borrow
   (t1 m '(#x4800) "nbcd" :d '((0 . 1))
       :check (lambda (c) (want m "nbcd 01" (dreg c 0) #x99) (want m "nbcd X C" (logand (ccr c) #x11) #x11)))
+  (t1 m '(#x4800) "nbcd 00" :d '((0 . 0)) :ccr #x04
+      :check (lambda (c) (want m "nbcd 00" (dreg c 0) 0) (want m "nbcd 00 ccr" (logand (ccr c) #x15) #x04)))
+  ;; ROXL.B #8,D0 / ROXR.B #8,D0 (q=0 -> 8) and ROXL.L D1,D0 by 33 (33 mod 33 = 0)
+  (t1 m '(#xE110) "roxl.b #8" :d '((0 . #xA5)) :ccr #x10
+      :check (lambda (c) (want m "roxl.b #8,d0" (logand (dreg c 0) #xFF) #xD2) (want m "roxl.b #8 ccr X N C" (ccr c) #x19)))
+  (t1 m '(#xE010) "roxr.b #8" :d '((0 . #xA5)) :ccr #x10
+      :check (lambda (c) (want m "roxr.b #8,d0" (logand (dreg c 0) #xFF) #x4B) (want m "roxr.b #8 ccr X C" (ccr c) #x11)))
+  (t1 m '(#xE3B0) "roxl.l #33" :d '((0 . #x12345678) (1 . 33)) :ccr #x10
+      :check (lambda (c) (want m "roxl.l #33,d0" (dreg c 0) #x12345678) (want m "roxl.l #33 ccr X C" (ccr c) #x11)))
+  ;; ASL.L D1,D0 by 32: result 0, C=X=bit0, V=(d0 /= 0)
+  (t1 m '(#xE3A0) "asl.l #32" :d '((0 . 1) (1 . 32))
+      :check (lambda (c) (want m "asl.l #32,d0" (dreg c 0) 0) (want m "asl.l #32 ccr X Z V C" (ccr c) #x17)))
+  ;; ASR.L D1,D0 by 40: all sign bits, X=C=1
+  (t1 m '(#xE2A0) "asr.l #40" :d '((0 . #x80000000) (1 . 40))
+      :check (lambda (c) (want m "asr.l #40,d0" (dreg c 0) #xFFFFFFFF) (want m "asr.l #40 ccr X N C" (ccr c) #x19)))
   ;; MOVE.W D0,(A0)+
   (t1 m '(#x30C0) "move.w" :d '((0 . #x8001)) :a '((0 . #x3000))
       :check (lambda (c) (want m "move.w d0,(a0)+: memory" (mem-read 16 #x3000) #x8001)

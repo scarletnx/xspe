@@ -33,13 +33,13 @@
      (setq r (+ r (logand ,s #xF0) (logand ,d #xF0)))
      (if (> r #x99) (logior #x100 (wrap 8 (- r #xA0))) (wrap 8 r))))
 
-;; D - S - X decimal -> the byte, with the borrow at bit 8; the steps
-;; modulo 2^32 and the comparisons unsigned, as the adjust is described
+;; D - S - X decimal -> the byte, with the borrow at bit 8; biased by #x200
+;; so every intermediate stays bounded and unsigned
 (defmacro bcd-sub (s d xin)
-  `(let ((r (wrap 32 (- (logand ,d 15) (logand ,s 15) ,xin))))
-     (when (> r 9) (setq r (wrap 32 (- r 6))))
-     (setq r (wrap 32 (+ r (- (logand ,d #xF0) (logand ,s #xF0)))))
-     (if (> r #x99) (logior #x100 (wrap 8 (+ r #xA0))) (wrap 8 r))))
+  `(let* ((r1 (- (+ #x200 (logand ,d 15)) (+ (logand ,s 15) ,xin)))
+          (adj (if (or (< r1 #x200) (> r1 #x209)) (- r1 6) r1))
+          (r2 (- (+ adj (logand ,d #xF0)) (logand ,s #xF0))))
+     (if (or (< r2 #x200) (> r2 #x299)) (logior #x100 (wrap 8 (+ r2 #xA0))) (wrap 8 r2))))
 
 (defmacro bcd-codes (r cy)
   `(set-reg-fields sr x ,cy c ,cy n (undefined 1) v (undefined 1)
@@ -68,10 +68,10 @@
           (loc-write 8 ld r)
           (bcd-codes r bw))))))
 (defm68k nbcd.ea (:doc "NBCD <ea>: 0 - <ea> - X")
-  ;; [MUSASHI] "nbcd": #x9A - <ea> - X, the low digit #xA carried; a
-  ;; result of #x9A (<ea> + X is 0 modulo 256) is no borrow, <ea> unchanged
+  ;; [MUSASHI] "nbcd": #x9A - <ea> - X (biased by #x100 so intermediate stays non-negative),
+  ;; the low digit #xA carried; a result of #x9A (<ea> + X is 0 modulo 256) is no borrow, <ea> unchanged
   (with-ea (loc ea 1)
-    (let ((r (wrap 8 (- #x9A (loc-read 8 loc) (reg-field sr x)))))
+    (let ((r (wrap 8 (- #x19A (+ (loc-read 8 loc) (reg-field sr x))))))
       (if (= r #x9A)
           (set-reg-fields sr x 0 c 0 n (undefined 1) v (undefined 1))
           (let ((q (wrap 8 (if (= (logand r 15) #xA) (+ (logand r #xF0) #x10) r))))
