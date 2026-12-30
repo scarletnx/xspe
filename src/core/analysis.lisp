@@ -833,6 +833,41 @@
                               (setf (gethash y memo) r)))))))
         (w x))))
 
+  (defun assume-conjuncts (expr)
+    "Flatten nested (and ...) conjuncts of EXPR into a list; top-level NIL or T means empty,
+     while NIL nested inside (and ...) is preserved as a false conjunct."
+    (labels ((walk (e)
+               (cond ((eq e t) nil)
+                     ((and (consp e) (eq (car e) 'and)) (mapcan #'walk (cdr e)))
+                     (t (list e)))))
+      (when expr (walk expr))))
+
+  (defun assume-implies-p (stronger weaker)
+    "True when every conjunct of WEAKER appears verbatim in STRONGER (so STRONGER => WEAKER)."
+    (let ((have (assume-conjuncts stronger)))
+      (every (lambda (c) (member c have :test #'equal)) (assume-conjuncts weaker))))
+
+  (defun nested-static-if-test (x test-pred static-pred)
+    "Walk DAG X for a nested (if TEST THEN ELSE) whose TEST satisfies TEST-PRED.
+     For compound test expressions (CONSP (SECOND TEST)), skip pure-static leaves where both
+     THEN and ELSE satisfy STATIC-PRED (such as constant bitmask blends), so proofs do not
+     split exponentially on static mask bits."
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((walk (y)
+                 (when (and (consp y) (not (eq (car y) 'quote)) (not (gethash y seen)))
+                   (setf (gethash y seen) t)
+                   (cond ((and (eq (car y) 'if) (= (length y) 4) (funcall test-pred (second y))
+                               (or (symbolp (second (second y)))
+                                   (not (and static-pred
+                                             (funcall static-pred (third y))
+                                             (funcall static-pred (fourth y))))))
+                          (second y))
+                         ((member (car y) '(let let*))
+                          (or (some (lambda (b) (and (consp b) (walk (second b)))) (second y))
+                              (some #'walk (cddr y))))
+                         (t (some #'walk (cdr y)))))))
+        (walk x))))
+
   (defun prove-small-field-split (a b fields assume simp-fn unsat-fn prove-fn merge-fn)
     "If A or B branches on a <=2-bit field in FIELDS, prove each value k in 0..2^w-1 via PROVE-FN.
      Otherwise, if *PROVE-BIT-SPLIT-DEPTH* > 0 and A or B branches on a 1-bit (= (bit-at f bit) k)

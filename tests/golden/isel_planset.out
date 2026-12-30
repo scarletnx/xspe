@@ -14,10 +14,17 @@ ok one that does not hold and one that the set does not name have the plans of a
 ok and the others the set's
 ok a set that cannot be read: the plans of a search
 ok one that the set says has no plan has none, with the set's reason
+ok plan-set-held names failing instructions with reasons
+ok store-static-test skips compound static-leaf mask
+ok store-static-test still splits plain field mask
+ok store-static-test still splits compound test with dynamic branches
+ok assume-implies-p matches superset conjunctions
+ok prove-write memo isolates host float modes
 ctil: unreadable: the plan set's file <bin>/tests/planset/unreadable.lisp cannot be read here, so every plan of it is searched: ?:1: read error: symbol NO-SUCH-SYMBOL is not external in package CORE
 ctil: r5900 -> x86, every instruction: the plan set: plans of 5 instructions proved here, 0 without a plan, 0 kept from before; left to the search: 0 whose plan does not hold here, 0 it does not name
 ctil: r5900 -> x86, every instruction: the plan set: plans of 1 instructions proved here, 0 without a plan, 4 kept from before; left to the search: 0 whose plan does not hold here, 0 it does not name
-ctil: r5900 -> x86, every instruction: the plan set: plans of 0 instructions proved here, 0 without a plan, 4 kept from before; left to the search: 1 whose plan does not hold here, 0 it does not name
+ctil: r5900 -> x86, every instruction: the plan set: plans of 0 instructions proved here, 0 without a plan, 4 kept from before; left to the search: 1 whose plan does not hold here: and, 0 it does not name
+ctil: r5900 -> x86, every instruction: the plan set: and did not hold: :NO-PLAN is not a list: :NO-PLAN
 ctil: r5900 -> x86, every instruction: the plan set's file <bin>/tests/planset/r5900-x86-every-instruction.lisp cannot be read here, so every plan of it is searched: ?:1: read error: symbol NO-SUCH-SYMBOL is not external in package CORE
 ctil: r5900 -> x86, every instruction: the plan set: plans of 0 instructions proved here, 1 without a plan, 4 kept from before; left to the search: 0 whose plan does not hold here, 0 it does not name
 [exit 0]

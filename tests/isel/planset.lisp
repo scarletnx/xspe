@@ -69,4 +69,43 @@
     (set-check "a set that cannot be read: the plans of a search" (same-plans-p (auto-pair-plans what isa host :names names) found) t)
     (let ((r (funcall taken (cons (car (funcall without two 'isa.mips::lui)) (list none)))))
       (set-check "one that the set says has no plan has none, with the set's reason" (list (funcall plan-of r 'isa.mips::lui) (equal (cdr r) (list none)))
-                 '(nil t)))))
+                 '(nil t))))
+  ;; #6123: plan-set-held reports failing instruction names and reasons
+  (multiple-value-bind (held failed)
+      (plan-set-held (spoil found 'isa.mips::addu (lambda (e) (subst (intern "NO-SUCH-TILE" :isa.x86) (intern "ADD.R/M32.R32" :isa.x86) e)))
+                     names check 60)
+    (declare (ignore held))
+    (set-check "plan-set-held names failing instructions with reasons"
+               (list (mapcar #'car failed) (and (stringp (cdar failed)) (> (length (cdar failed)) 0)))
+               '((isa.mips::addu) t)))
+  ;; #6123: store-static-test skips compound static-leaf masks (e.g. DEST bit-mask blends)
+  ;; while still splitting plain field tests and compound tests with dynamic branches
+  (let ((fs '((bc . 2) (dest . 4))))
+    (set-check "store-static-test skips compound static-leaf mask"
+               (store-static-test '(logior (if (= (ldb (byte 1 (- 3 0)) dest) 1) 4294967295 0) (:reg a)) fs)
+               nil)
+    (set-check "store-static-test still splits plain field mask"
+               (store-static-test '(logior (if (= bc 0) 1 2) (:reg a)) fs)
+               '(= bc 0))
+    (set-check "store-static-test still splits compound test with dynamic branches"
+               (store-static-test '(logior (if (= (ldb (byte 1 0) dest) 1) (:reg a) (:reg b)) 0) fs)
+               '(= (ldb (byte 1 0) dest) 1)))
+  ;; #6123: assume-implies-p matches stronger conjunctions for *prove-write-memo* reuse
+  ;; while preserving nested NIL inside (and ...) as a false conjunct
+  (set-check "assume-implies-p matches superset conjunctions"
+             (list (core::assume-implies-p '(and (not (= fs 0)) (not (= ft 0))) '(not (= fs 0)))
+                   (core::assume-implies-p '(not (= fs 0)) '(and (not (= fs 0)) (not (= ft 0))))
+                   (core::assume-implies-p '(not (= fs 0)) nil)
+                   (core::assume-implies-p '(and) '(and nil))
+                   (core::assume-implies-p '(not (= fs 0)) '(and (not (= fs 0)) nil)))
+             '(t nil t nil nil))
+  ;; #6123: *prove-write-memo* isolates proofs across distinct host float modes
+  (let ((*prove-write-memo* (make-hash-table :test #'equal))
+        (h-rz (list :mode '(:round :zero) :operand (lambda (k h) (declare (ignore k)) h) :tiles (lambda () nil)))
+        (h-rn (list :mode nil :operand (lambda (k h) (declare (ignore k)) h) :tiles (lambda () nil))))
+    (setf (gethash (list '(:gpr isa.mips::rd) 0 '(:leaf 1) nil '(:round :zero)) *prove-write-memo*)
+          (list (cons nil '(:proved))))
+    (set-check "prove-write memo isolates host float modes"
+               (list (car (prove-write '(:gpr isa.mips::rd) 0 '(:leaf 1) :host h-rz :isa 'isa.mips::r5900))
+                     (eq (car (prove-write '(:gpr isa.mips::rd) 0 '(:leaf 1) :host h-rn :isa 'isa.mips::r5900)) :proved))
+               '(:proved nil))))

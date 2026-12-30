@@ -635,13 +635,39 @@
       (let ((plans (mine (car set))) (notes (mine (cdr set))))
         (and (or plans notes) (search-cache-text (equal-lists-once (cons plans notes)))))))
 
+  (defun plan-set-reason (message)
+    "shorten a worker error MESSAGE for a plan-set diagnostic: drop file/line prefix and trailing form"
+    (let* ((s (let ((k (search ".lisp:" message)))
+                (if k
+                    (let ((c (position #\: message :start (+ k 6))))
+                      (if c (string-left-trim " " (subseq message (1+ c))) message))
+                    message)))
+           (form (search ": (" s)))
+      (let ((s (if form (subseq s 0 form) s)))
+        (if (> (length s) 120) (subseq s 0 120) s))))
+
   (defun plan-set-held (set names check limit)
-    "((name . (plans . refusals)) ...) of those of NAMES whose every plan in SET holds here (PLAN-SET-HOLDS): CHECK, of the
-     set's (name plan ...), gives CHECKED-PLANS' list. A check that ends in an error, or takes LIMIT seconds, holds nothing"
-    (remove nil (worker-map (lambda (e) (plan-set-holds set e (funcall check e)))
-                            (loop for n in names for e = (assoc n (car set)) when e collect e)
-                            :what "the plan set's proofs" :name #'first :limit limit
-                            :failed (lambda (e message) (declare (ignore e message)) nil))))
+    "-> (values held failed): HELD is ((name . (plans . refusals)) ...) of those of NAMES whose every plan
+     in SET holds here (PLAN-SET-HOLDS); FAILED is ((name . reason) ...) of those in SET that did not hold.
+     CHECK, of the set's (name plan ...), gives CHECKED-PLANS' list. A check that ends in an error, or takes
+     LIMIT seconds, holds nothing"
+    (let ((held nil) (failed nil))
+      (dolist (r (worker-map (lambda (e)
+                               (let* ((chk (funcall check e))
+                                      (ok (plan-set-holds set e chk)))
+                                 (if ok
+                                     (cons :ok ok)
+                                     (list :fail (first e)
+                                           (cond ((and (consp chk) (third chk)) (first (third chk)))
+                                                 ((and (consp chk) (eq (car chk) :unsupported)) (or (second chk) "unsupported"))
+                                                 (t "did not hold"))))))
+                             (loop for n in names for e = (assoc n (car set)) when e collect e)
+                             :what "the plan set's proofs" :name #'first :limit limit
+                             :failed (lambda (e message) (list :fail (first e) (plan-set-reason message)))))
+        (if (eq (car r) :ok)
+            (push (cdr r) held)
+            (push (cons (second r) (third r)) failed)))
+      (values (nreverse held) (nreverse failed))))
 
   (defun search-cache-form-file (name tag)
     "the search cache's file of the search NAME, after what ctil read so far less the forms of other tags than TAG; nil without a cache"
@@ -651,23 +677,27 @@
   (defun plan-set-plans (what set names limit file-of check search)
     "(plans . refusals) of NAMES for the search WHAT: with a SET those that hold (PLAN-SET-HELD: CHECK, LIMIT), none for a
      name that SET says has none (it runs in the interpreter, which is right whoever says so), and SEARCH's (KEYED-PLANS')
-     for the others, which are counted. FILE-OF: a name's file of the search cache, of it and of SET's entry for it, nil
+     for the others, which are counted and named. FILE-OF: a name's file of the search cache, of it and of SET's entry for it, nil
      for a search's own"
     (flet ((searched (names) (keyed-plans names (lambda (n) (funcall file-of n nil)) search)))
       (if (null set)
           (searched names)
           (keyed-plans names (lambda (n) (funcall file-of n (plan-set-entry set n)))
                        (lambda (todo)
-                         (let* ((held (plan-set-held set todo check limit))
-                                (none (loop for x in (cdr set) when (and (member (first x) todo) (not (assoc (first x) (car set)))) collect x))
-                                (left (remove-if (lambda (n) (or (assoc n held) (assoc n none))) todo))
-                                (bad (count-if (lambda (n) (assoc n (car set))) left))
-                                (new (if left (searched left) (cons nil nil))))
-                           #+ctil
-                           (%say (format nil "~A: the plan set: plans of ~D instructions proved here, ~D without a plan, ~D kept from before; left to the search: ~D whose plan does not hold here, ~D it does not name"
-                                         what (length held) (length none) (- (length names) (length todo)) bad (- (length left) bad)))
-                           (cons (append (loop for h in held append (second h)) (car new))
-                                 (append none (loop for h in held append (cddr h)) (cdr new))))))))))
+                         (multiple-value-bind (held failed) (plan-set-held set todo check limit)
+                           (let* ((none (loop for x in (cdr set) when (and (member (first x) todo) (not (assoc (first x) (car set)))) collect x))
+                                  (left (remove-if (lambda (n) (or (assoc n held) (assoc n none))) todo))
+                                  (bad (count-if (lambda (n) (assoc n (car set))) left))
+                                  (new (if left (searched left) (cons nil nil))))
+                             #+ctil
+                             (%say (format nil "~A: the plan set: plans of ~D instructions proved here, ~D without a plan, ~D kept from before; left to the search: ~D whose plan does not hold here~@[:~{ ~(~A~)~}~], ~D it does not name"
+                                           what (length held) (length none) (- (length names) (length todo))
+                                           bad (and failed (mapcar #'car failed)) (- (length left) bad)))
+                             #+ctil
+                             (dolist (f failed)
+                               (%say (format nil "~A: the plan set: ~(~A~) did not hold: ~A" what (car f) (cdr f))))
+                             (cons (append (loop for h in held append (second h)) (car new))
+                                   (append none (loop for h in held append (cddr h)) (cdr new)))))))))))
 
 ;; 128-bit byte-bitgather expression matchers: pure syntax over core bit forms
 (eval-when (:compile-toplevel :load-toplevel :execute)

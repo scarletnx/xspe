@@ -42,6 +42,35 @@
   "the symbols of the hash tables of counts (key -> integer) that a search
    adds to, so that the counts of the workers come back to ctil")
 
+(defvar *search-times* (make-hash-table)
+  "per-item milliseconds (symbol -> ms) and :unknown-ms spent in out-of-budget SAT calls;
+   aggregated across workers via *WORKER-COUNTS* and printed by SAY-SEARCH-TIMES")
+(pushnew '*search-times* *worker-counts*)
+
+(defun elapsed-ms (t0)
+  "elapsed milliseconds since internal real time T0"
+  (floor (* (- (get-internal-real-time) t0) 1000) internal-time-units-per-second))
+
+(defun note-unknown-time (r t0)
+  "if SAT result R is :UNKNOWN, add elapsed ms since T0 to :UNKNOWN-MS in *SEARCH-TIMES*; return R"
+  (when (eq r :unknown)
+    (incf (gethash :unknown-ms *search-times* 0) (elapsed-ms t0)))
+  r)
+
+(defun say-search-times (what)
+  "on stderr, the ten slowest items of WHAT (seconds) and time spent in out-of-budget SAT calls"
+  (let ((unk (gethash :unknown-ms *search-times* 0)) (items nil))
+    (maphash (lambda (k v) (when (and k (symbolp k) (not (keywordp k)) (> v 0)) (push (cons k v) items)))
+             *search-times*)
+    (when (or items (> unk 0))
+      (let* ((sorted (sort items #'> :key #'cdr))
+             (top (subseq sorted 0 (min 10 (length sorted)))))
+        #+ctil (%say (format nil "isel: ~A: ~D slowest:~{ ~(~A~) ~D.~Ds~^,~}; out-of-budget SAT: ~D.~Ds"
+                             what (length top)
+                             (loop for (k . v) in top collect k collect (floor v 1000) collect (floor (mod v 1000) 100))
+                             (floor unk 1000) (floor (mod unk 1000) 100))))))
+  (clrhash *search-times*))
+
 ;;; ---- an effort budget ------------------------------------------------------------
 ;;; A search that may not end is cut at a count of its own steps, not at a time: each step calls
 ;;; EFFORT-CHECK, which counts it (isel: a form symexec runs, a SIMP it computes, a static split, a
@@ -101,7 +130,7 @@
     (values (read-from-string s))))
 
 #+ctil
-(defun worker-run (fn items &optional limit)
+(defun worker-run (fn items &optional limit name)
   "in a worker: (((i result . output) ...) counts) for each item I that the
    worker takes: its result as WORKER-PRINT gives it, what FN writes to
    *STANDARD-OUTPUT*, and the counts of *WORKER-COUNTS* (an alist each)
@@ -112,9 +141,14 @@
     (clrhash (symbol-value s)))
   (list (loop for i = (if limit (%worker-next limit) (%worker-next))
               while i
-              collect (let* ((result nil)
+              collect (let* ((item (nth i items))
+                             (nm (and name (funcall name item)))
+                             (t0 (get-internal-real-time))
+                             (result nil)
                              (output (with-output-to-string (*standard-output*)
-                                       (setq result (funcall fn (nth i items))))))
+                                       (setq result (funcall fn item)))))
+                        (when (and nm (symbolp nm) (not (keywordp nm)))
+                          (incf (gethash nm *search-times* 0) (elapsed-ms t0)))
                         (list* i (worker-print result) output)))
         (mapcar (lambda (s)
                   (let ((counts nil))
@@ -164,11 +198,17 @@
   #+ctil
   (cond ((and failed (plusp (%worker-count)))
          (worker-map-isolated fn items what name limit failed))
-        ((<= (min (worker-count) (length items)) 1) (mapcar fn items))
+        ((<= (min (worker-count) (length items)) 1)
+         (mapcar (lambda (item)
+                   (let* ((nm (and name (funcall name item))) (t0 (get-internal-real-time)) (r (funcall fn item)))
+                     (when (and nm (symbolp nm) (not (keywordp nm)))
+                       (incf (gethash nm *search-times* 0) (elapsed-ms t0)))
+                     r))
+                 items))
         (t (worker-map-1 fn items what name limit))))
 
 #+ctil
-(defun worker-map-round (fn items limit keep)
+(defun worker-map-round (fn items limit keep &optional name)
   "one round of workers over ITEMS -> (results bad): RESULTS a vector of (result-text . output) by item,
    nil for an item no worker gave; BAD the failed workers' (status item . text)"
   (let ((n (min (worker-count) (length items))))
@@ -176,7 +216,7 @@
       ;; in a worker, which ends in %WORKER-DONE: a THROW or a RETURN-FROM
       ;; of FN to a place outside the map would run the rest of ctil's
       ;; program in the worker too
-      (unwind-protect (%worker-done (worker-print (worker-run fn items limit)))
+      (unwind-protect (%worker-done (worker-print (worker-run fn items limit name)))
         (error "the function left the map with a throw or a return-from, which a worker cannot follow")))
     (let ((results (if keep (%worker-results t) (%worker-results)))
           (done (make-array (length items) :initial-element nil))
@@ -194,7 +234,7 @@
 #+ctil
 (defun worker-map-1 (fn items what name limit)
   "WORKER-MAP in workers: a worker that fails is the map's error"
-  (destructuring-bind (done bad) (worker-map-round fn items limit nil)
+  (destructuring-bind (done bad) (worker-map-round fn items limit nil name)
     (when bad
       (destructuring-bind (status item . text) (first bad)
         (worker-failure what (mapcar name items) (min (worker-count) (length items)) status item text)))
@@ -215,7 +255,7 @@
     (loop for round from 1
           while todo
           do (let ((sub (mapcar (lambda (i) (nth i items)) todo)))
-               (destructuring-bind (done bad) (worker-map-round fn sub limit t)
+               (destructuring-bind (done bad) (worker-map-round fn sub limit t name)
                  (loop for i in todo for k from 0
                        when (aref done k) do (setf (aref out i) (cons :done (aref done k))))
                  (dolist (b bad)

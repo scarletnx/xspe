@@ -267,7 +267,9 @@
            ;; that one again (KEYED-PLANS, INSN-FORM-TAG), and another build's entry of the whole pair is held to those
            (r (kept-search what file
                            (lambda ()
-                             (plan-set-plans what set (insn-part-names isa part parts names) *auto-pair-limit*
+                             (when (and set (> (worker-count) 1) (host-entry host :tiles nil))
+                               (funcall (host-entry host :tiles)))
+                             (plan-set-plans what set (insn-part-names isa part parts names) limit
                                              (lambda (n from)
                                                (and file (search-cache-form-file (plan-set-search (stoke-count-name one) from) (insn-form-tag isa n))))
                                              (lambda (e) ; a set's plans, checked as a search's own
