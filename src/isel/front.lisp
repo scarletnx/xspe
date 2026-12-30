@@ -530,11 +530,10 @@
            ;; the calls of a declared address map read as their guarded expressions (frontmem.lisp), an
            ;; instruction then starting with no exception pending
            (body-canon (or canon (guest-predicate-canon isa insn carried)))
-           (mapped (multiple-value-list (guest-address-map-canon isa body-canon)))
-           (body (let ((b (first mapped)))
-                   (if (and npc-place def-npc)
-                       (cons `(setf ,npc-place ,def-npc) b)
-                       b)))
+           (mapped (multiple-value-list (guest-address-map-body isa body-canon)))
+           (body (if (and npc-place def-npc)
+                     (cons `(setf ,npc-place ,def-npc) (first mapped))
+                     (first mapped)))
            ;; a register written whole in one branch and by fields in the other is one value
            ;; (symexec.lisp, SX-FOLD-REGISTERS)
            (w (flet ((run ()
@@ -1220,17 +1219,16 @@
                                                                   (flet ((writes (i a)
                                                                            ;; read as GUEST-EFFECTS reads the body: a test of fields alone
                                                                            ;; decided, its raising branch left out (A64's register-offset STR,
-                                                                           ;; undefined for option<1> = 0), a trap on data a trap condition.
-                                                                           ;; Raw, such a store is :UNKNOWN whatever the fields, so no change
-                                                                           ;; of one (Rt the zero register) would make a guard; so is one
-                                                                           ;; through a declared address map (frontmem.lisp). The split
+                                                                           ;; undefined for option<1> = 0), a trap on data a trap condition,
+                                                                           ;; a mapped address as mapped. Raw, a store is :UNKNOWN whatever the fields, so no change
+                                                                           ;; of one (Rt the zero register) would make a guard. The split
                                                                            ;; fields stay their values: their guards are the variant's own
                                                                            (let ((*field-widths* (guest-field-widths isa i))
                                                                                  (*static-test-p* #'static-p) (*static-guards* nil)
-                                                                                 (*trap-place* (and (member isa *trap-guests*) *guest-trap-place*))
-                                                                                 (canon (guest-predicate-canon isa i cv-val)))
+                                                                                 (*trap-place* (and (member isa *trap-guests*) *guest-trap-place*)))
                                                                              (guest-writes i (append sp a) :static-pc t
-                                                                               :canon (values (guest-address-map-canon isa canon))))))
+                                                                               :canon (values (guest-address-map-body
+                                                                                               isa (guest-predicate-canon isa i cv-val)))))))
                                                                     (append cg
                                                                             (mapcar (lambda (f) `(= ,(car f) ,(cdr f))) sp)
                                                                             (guest-guards insn #'writes a)

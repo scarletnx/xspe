@@ -182,7 +182,7 @@
 (defparameter *a64-dw-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 ;;; ---- The data pages ----
 ;;; The pages of the caches above that are plain memory, once more in the wide space, where recompiled code finds one
-;;; with a load of its own (src/isel/guest-a64.lisp): 64 entries by the page, each of two words, the page's VA (all ones:
+;;; with a load of its own (DEFINE-GUEST-PAGE-MAP, below): 64 entries by the page, each of two words, the page's VA (all ones:
 ;;; no page) and what makes a VA of it its PA when added. A table for each core slot, EL0 and EL1, loads and stores: the
 ;;; code that runs reads the two of its core and EL at A64-LOAD-PAGES and A64-STORE-PAGES. A page is in the stores' only
 ;;; while no block is made of it and no watch is set, so a store found there tells nobody. +A64-NO-PAGES+ is a table
@@ -229,6 +229,12 @@
   "no core stores through a kept page: a page got a block's code or a mark"
   (dotimes (k 32) (a64-pages-forget (+ (* 2 k) 1) 1))
   nil)
+
+;; What recompiled code takes them for: a call of A64-READ or A64-WRITE is an access through its table. What the table
+;; does not have, an address that is not aligned and an SP that is not are left to the interpreter, which keeps the page
+(define-guest-page-map a64 a64-read :at (a64-load-pages cpu))
+(define-guest-page-map a64 a64-write :value 3 :at (a64-store-pages cpu))
+(define-guest-left-call a64 a64-sp-misaligned)
 
 (declaim (notinline a64-code-page-p a64-page-keep))
 (defun a64-code-page-p (pa)
