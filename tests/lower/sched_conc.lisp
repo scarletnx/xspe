@@ -282,6 +282,7 @@
                  (= (aref *thr-waiting-bits* 2) 0) (= (aref *thr-waiting-bits* 3) 0)) 605)
 
   ;; Block slots across words 0, 1, and 3 on the same sync object; verify FIFO and deadline tracking
+  (host-sched-lock)
   (sched-block 1 4 #x1234 5000)
   (sched-block 65 4 #x1234 2000)
   (sched-block 195 4 #x1234 0)
@@ -308,6 +309,7 @@
   (sched-block 2 4 #x5678 0)
   (sched-block 130 4 #x5678 0)
   (sched-kill-all)
+  (host-sched-unlock)
   (sc-check (and (= (aref *thr-waiting-bits* 0) 0) (= (aref *thr-waiting-bits* 1) 0)
                  (= (aref *thr-waiting-bits* 2) 0) (= (aref *thr-waiting-bits* 3) 0)) 621)
 

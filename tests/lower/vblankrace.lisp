@@ -45,6 +45,7 @@
           (aref *thr-state* 1) thread-waiting
           (aref *thr-wait* 1) wait-sleep
           (aref *thr-deadline* 1) (- vb-at 50))
+    (host-sched-lock)
     (let ((d1 (if (plat-vblank-defer-p (+ vb-at 10) vb-at) 1 0))
           (woke (if (= (aref *thr-state* 1) thread-ready) 1 0)))
       (declare (type (unsigned-byte 8) d1 woke))
@@ -68,6 +69,7 @@
             (declare (type (unsigned-byte 8) d-cap-dl d-cap d-vb2))
             (setq *gcm-vblank-handler* 0 *plat-vb-deferred-until* 0)
             (setf (aref *thr-state* 1) thread-free)
+            (host-sched-unlock)
             (show-word "defer before step" d1)
             (show-word "sleeper woken by defer" woke)
             (show-word "still deferred after 1 insn" d-one)
