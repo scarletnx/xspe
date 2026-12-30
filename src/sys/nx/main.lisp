@@ -126,7 +126,7 @@
 
 ;; an lle build's hooks: the board's (src/sys/nx/soc/state.lisp). Raise the version when a state gains or loses a part
 ;; of the machine
-(defconstant +nx-state-version+ 3)
+(defconstant +nx-state-version+ 4)
 (defmacro nx-define-state-hooks ()
   (when (build-has :devices)
     (let* ((of (lambda (n) (or (find-symbol n "SYS.NX.SOC") (error "no ~A in SYS.NX.SOC" n))))
