@@ -236,8 +236,21 @@
   (dotimes (i +a64-data-total+) (setf (aref *a64-dw-tag* i) 0))
   nil)
 
+;; A generation of what the tables map, for every core: whoever keeps a translation by the values of the translation's
+;; registers (the recompiler's links between blocks) keeps it while this stands. A write of TTBR0_EL1 or TTBR1_EL1
+;; empties a core's TLB here, which has no ASIDs, and is no change of a table: a table's change asks for a TLBI
+(declaim (type u64 *a64-map-gen*))
+(defparameter *a64-map-gen* 1)
+(define-run-variables *a64-map-gen*)
+
 (defun a64-tlb-flush (cpu)
   "the TLB empty (every TLBI; a write of the translation's registers)"
+  (declare (type a64 cpu))
+  (setq *a64-map-gen* (wrap 64 (+ *a64-map-gen* 1)))
+  (a64-tlb-switch cpu))
+
+(defun a64-tlb-switch (cpu)
+  "the TLB empty, the tables as they were: another address space"
   (declare (type a64 cpu))
   (let* ((slot (a64-core-slot cpu))
          (base (ash slot 6)))
