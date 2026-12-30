@@ -8,8 +8,8 @@
 ;;;; Supports:
 ;;;;   - MAME CHD v3/v4/v5 (src/lib/chd.lisp), multi-track CHT2/CHTR/CHCD and single-track;
 ;;;;   - CUE sheets (.cue) with single-BIN or multi-BIN (Redump) tracks, MODE1/2352,
-;;;;     MODE1/2048, MODE2/2352, MODE2/2048, AUDIO, INDEX 00/01, PREGAP and GD-ROM
-;;;;     REM HIGH-DENSITY AREA;
+;;;;     MODE1/2048, MODE2/2352, MODE2/2336, MODE2/2048, AUDIO, INDEX 00/01, PREGAP and
+;;;;     GD-ROM REM HIGH-DENSITY AREA;
 ;;;;   - Dreamcast .gdi track sheets;
 ;;;;   - Single-track raw 2352-byte .bin (Mode 1 or Mode 2 auto-detected) and 2048-byte .iso.
 ;;;;
@@ -31,7 +31,7 @@
 (defconstant +cdisc-tr-mode1+ 1)        ; CD-ROM Mode 1 (user data at +16)
 (defconstant +cdisc-tr-audio+ 2)        ; CD-DA 16-bit stereo 44.1 kHz PCM
 
-(declaim (type u8 *cdisc-open* *cdisc-chd*)
+(declaim (type u8 *cdisc-open* *cdisc-chd* *cdisc-default-type*)
          (type u32 *cdisc-tracks* *cdisc-hd-start* *cdisc-end* *cdisc-sd-end* *cdisc-sec-buf*)
          (type (simple-array s32 (100)) *cdisc-tr-file*)
          (type (simple-array u32 (100)) *cdisc-tr-start* *cdisc-tr-index0* *cdisc-tr-file-fad*
@@ -40,6 +40,7 @@
 
 (defparameter *cdisc-open* 0)
 (defparameter *cdisc-chd* 0)
+(defparameter *cdisc-default-type* +cdisc-tr-mode1+)
 (defparameter *cdisc-tracks* 0)
 (defparameter *cdisc-hd-start* 1)
 (defparameter *cdisc-end* 150)
@@ -98,6 +99,23 @@
   "Q-subchannel control nibble for track TR: 4 for data, 0 for CD-DA audio."
   (declare (type u32 tr))
   (if (= (aref *cdisc-tr-type* (min tr +cdisc-max-tracks+)) +cdisc-tr-audio+) 0 4))
+
+(defun cdisc-track-present-p (tr)
+  "Return 1 when track TR (1..99) has an open backing file or CHD entry, else 0."
+  (declare (type u32 tr))
+  (if (and (>= tr 1) (<= tr +cdisc-max-tracks+) (>= (aref *cdisc-tr-file* tr) 0)) 1 0))
+
+(defun cdisc-track-end (tr)
+  "Return the first FAD past track TR (1..99)."
+  (declare (type u32 tr))
+  (let ((k (min tr +cdisc-max-tracks+)))
+    (declare (type u32 k))
+    (if (= k 0)
+        +cdisc-pregap+
+        (+ (if (= *cdisc-chd* 1)
+               (aref *cdisc-tr-file-fad* k)
+               (aref *cdisc-tr-index0* k))
+           (aref *cdisc-tr-sectors* k)))))
 
 (defun cdisc-close ()
   "Close all open track file handles and clear the optical disc track table."
@@ -255,11 +273,14 @@
                   (is-audio (if (and (>= tlen 5) (bytes-ci= ty "AUDIO")) 1 0))
                   (is-m1 (if (and (>= tlen 5) (bytes-ci= ty "MODE1")) 1 0))
                   (is-2048 (if (and (>= tlen 10)
-                                    (or (bytes-ci= ty "MODE1/2048") (bytes-ci= ty "MODE2/2048"))) 1 0)))
-             (declare (type u32 q tr ty tlen) (type u8 is-audio is-m1 is-2048))
+                                    (or (bytes-ci= ty "MODE1/2048") (bytes-ci= ty "MODE2/2048"))) 1 0))
+                  (is-2336 (if (and (>= tlen 10) (bytes-ci= ty "MODE2/2336")) 1 0)))
+             (declare (type u32 q tr ty tlen) (type u8 is-audio is-m1 is-2048 is-2336))
              (setq track tr)
              (when (>= tr 1)
-               (setq cur-sec-sz (if (= is-2048 1) +cdisc-user-sector+ +cdisc-raw-sector+))
+               (setq cur-sec-sz (cond ((= is-2048 1) +cdisc-user-sector+)
+                                      ((= is-2336 1) 2336)
+                                      (t +cdisc-raw-sector+)))
                (when (and (= in-hd 1) (= *cdisc-hd-start* 0))
                  (setq *cdisc-hd-start* tr))
                (setf (aref *cdisc-tr-file* tr) file
@@ -268,6 +289,7 @@
                      (aref *cdisc-tr-sec-size* tr) cur-sec-sz
                      (aref *cdisc-tr-sec-skip* tr) (cond ((= is-audio 1) 0)
                                                          ((= is-2048 1) 0)
+                                                         ((= is-2336 1) 8)
                                                          ((= is-m1 1) 16)
                                                          (t 24))
                      (aref *cdisc-tr-type* tr) (cond ((= is-audio 1) +cdisc-tr-audio+)
@@ -398,6 +420,8 @@
                        (type u32 frames idx0 idx1 file-fad skip))
               (when (and (>= idx1 +cdisc-hd-fad+) (= *cdisc-hd-start* 0))
                 (setq *cdisc-hd-start* tr))
+              (when (and (>= idx1 +cdisc-hd-fad+) (< idx0 +cdisc-hd-fad+))
+                (setq idx0 idx1))
               (setf (aref *cdisc-tr-file* tr) h
                     (aref *cdisc-tr-index0* tr) idx0
                     (aref *cdisc-tr-start* tr) idx1
@@ -415,8 +439,9 @@
                   (setq *cdisc-sd-end* (max *cdisc-sd-end* (+ file-fad frames)))))))
         ;; Single-track raw/ISO CHD without CD track metadata
         (let* ((cooked (if (= *chd-unitbytes* +cdisc-user-sector+) 1 0))
-               (secs (wrap 32 (floor *chd-logicalbytes* (max 1 *chd-unitbytes*)))))
-          (declare (type u8 cooked) (type u32 secs))
+               (secs (wrap 32 (floor *chd-logicalbytes* (max 1 *chd-unitbytes*))))
+               (def-type *cdisc-default-type*))
+          (declare (type u8 cooked def-type) (type u32 secs))
           (setq *cdisc-tracks* 1
                 *cdisc-end* (+ +cdisc-pregap+ secs)
                 *cdisc-sd-end* (+ +cdisc-pregap+ secs))
@@ -425,10 +450,10 @@
                 (aref *cdisc-tr-start* 1) +cdisc-pregap+
                 (aref *cdisc-tr-file-fad* 1) +cdisc-pregap+
                 (aref *cdisc-tr-sec-size* 1) (if (= cooked 1) +cdisc-user-sector+ +cdisc-raw-sector+)
-                (aref *cdisc-tr-sec-skip* 1) (if (= cooked 1) 0 16)
+                (aref *cdisc-tr-sec-skip* 1) (if (= cooked 1) 0 (if (= def-type +cdisc-tr-mode2+) 24 16))
                 (aref *cdisc-tr-sectors* 1) secs
                 (aref *cdisc-tr-chd-frame* 1) 0
-                (aref *cdisc-tr-type* 1) +cdisc-tr-mode1+
+                (aref *cdisc-tr-type* 1) def-type
                 (aref *cdisc-tr-cooked* 1) cooked))))
   (when (= *cdisc-hd-start* 0) (setq *cdisc-hd-start* 1))
   (setq *cdisc-chd* 1)
@@ -447,7 +472,7 @@
     (guest-zero buf 32)
     (host-file-read h (* 16 +cdisc-user-sector+) buf 8)
     (if (and (= (mem-read 8 buf) 1) (bytes= (+ buf 1) "CD001"))
-        (setq cooked 1 tr-type +cdisc-tr-mode1+ skip 0)
+        (setq cooked 1 tr-type *cdisc-default-type* skip 0)
         (progn
           ;; Raw 2352-byte sector: inspect sector 0 mode byte (offset 15) and sector 16 PVD
           (guest-zero buf 32)
@@ -459,9 +484,12 @@
                 (t
                  (guest-zero buf 16)
                  (host-file-read h 0 buf 16)
-                 (if (= (mem-read 8 (+ buf 15)) 2)
-                     (setq tr-type +cdisc-tr-mode2+ skip 24)
-                     (setq tr-type +cdisc-tr-mode1+ skip 16))))))
+                 (let ((m (mem-read 8 (+ buf 15))))
+                   (declare (type u8 m))
+                   (cond ((= m 2) (setq tr-type +cdisc-tr-mode2+ skip 24))
+                         ((= m 1) (setq tr-type +cdisc-tr-mode1+ skip 16))
+                         (t (setq tr-type *cdisc-default-type*
+                                  skip (if (= *cdisc-default-type* +cdisc-tr-mode2+) 24 16)))))))))
     (let* ((secsz (if (= cooked 1) +cdisc-user-sector+ +cdisc-raw-sector+))
            (secs (wrap 32 (floor size secsz))))
       (declare (type u32 secsz secs))
@@ -484,7 +512,7 @@
   "Open a .chd, .cue, .gdi, raw .bin or .iso disc image named by LEN guest bytes at NAME -> 0 or error."
   (declare (type u32 name len))
   (cdisc-close)
-  (when (= *cdisc-sec-buf* 0)
+  (when (or (= *cdisc-sec-buf* 0) (> (+ *cdisc-sec-buf* +cdisc-raw-sector+) *stage-top*))
     (setq *cdisc-sec-buf* (stage-alloc +cdisc-raw-sector+))
     (when (= *cdisc-sec-buf* 0) (return-from cdisc-open-path fmt-e-io)))
   (let ((h (host-file-open name len)))
@@ -533,11 +561,17 @@
     (when (= name 0)
       (setq *stage-top* saved-top)
       (return-from cdisc-open-arg fmt-e-io))
-    (let* ((len (host-arg path-arg name 4000))
-           (r (if (<= len 0) fmt-e-io (cdisc-open-path name (wrap 32 len)))))
-      (declare (type s32 len r))
-      (setq *stage-top* saved-top)
-      r)))
+    (let ((len (host-arg path-arg name 4000)))
+      (declare (type s32 len))
+      (when (<= len 0)
+        (setq *stage-top* saved-top)
+        (return-from cdisc-open-arg fmt-e-io))
+      ;; Do not rewind *stage-top* across CDISC-OPEN-PATH: CHD/sector buffers are
+      ;; persistently allocated on the staging arena during open.
+      (let ((r (cdisc-open-path name (wrap 32 len))))
+        (declare (type s32 r))
+        (when (/= r 0) (setq *stage-top* saved-top))
+        r))))
 
 (defun cdisc-arg-p (path-arg)
   "Return 1 if CLI argument PATH-ARG ends with .chd, .cue, .gdi or .iso, else 0."
@@ -657,12 +691,18 @@
                    (guest-zero (+ dst-ea skip n) (- +cdisc-user-sector+ n)))))))
           (t
            (let* ((h (aref *cdisc-tr-file* tr))
-                  (got (host-file-read h (* (the u64 rel) +cdisc-raw-sector+) dst-ea +cdisc-raw-sector+)))
-             (declare (type s32 h got))
-             (when (< got +cdisc-raw-sector+)
-               (let ((n (if (< got 0) 0 (wrap 32 got))))
-                 (declare (type u32 n))
-                 (guest-zero (+ dst-ea n) (- +cdisc-raw-sector+ n))))))))
+                  (secsz (aref *cdisc-tr-sec-size* tr))
+                  (dst (if (= secsz 2336) (+ dst-ea 16) dst-ea))
+                  (want (if (= secsz 2336) 2336 +cdisc-raw-sector+)))
+             (declare (type s32 h) (type u32 secsz dst want))
+             (when (= secsz 2336)
+               (cdisc-make-raw-header fad dst-ea 2))
+             (let ((got (host-file-read h (* (the u64 rel) secsz) dst want)))
+               (declare (type s32 got))
+               (when (< got want)
+                 (let ((n (if (< got 0) 0 (wrap 32 got))))
+                   (declare (type u32 n))
+                   (guest-zero (+ dst n) (- want n)))))))))
       tr)))
 
 (defun cdisc-read-user (fad dst-ea)

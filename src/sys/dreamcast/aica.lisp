@@ -183,12 +183,6 @@
 (defdevreg aica-rtc en 8 :var *aica-rtc-en* :keep 1)
 (define-device-access aica-rtc :parts (aica-rtc-part-read aica-rtc-part-write))
 
-(declaim (notinline dc-disc-read-audio-sector))
-(defun dc-disc-read-audio-sector (fad dst-ea)
-  (declare (type u32 fad dst-ea) (ignore fad))
-  (dotimes (i 2352) (mem-write 8 (+ dst-ea i) 0))
-  0)
-
 ;;; GD-ROM CDDA streaming state (44.1 kHz stereo s16le mixed into AICA output)
 (declaim (type u8 *cdda-playing*)
          (type u32 *cdda-fad* *cdda-start* *cdda-end* *cdda-repeat* *cdda-pos* *cdda-buf*))
@@ -703,10 +697,10 @@
               (progn
                 (when (< *cdda-repeat* 15) (setq *cdda-repeat* (- *cdda-repeat* 1)))
                 (setq *cdda-fad* *cdda-start* *cdda-pos* 0)
-                (dc-disc-read-audio-sector *cdda-fad* *cdda-buf*))
+                (cdisc-read-audio *cdda-fad* *cdda-buf*))
               (setq *cdda-playing* 3))
           (progn
-            (dc-disc-read-audio-sector *cdda-fad* *cdda-buf*)
+            (cdisc-read-audio *cdda-fad* *cdda-buf*)
             (setq *cdda-fad* (+ *cdda-fad* 1) *cdda-pos* 0))))
     (when (and (= *cdda-playing* 1) (< *cdda-pos* 588))
       (let* ((off (* *cdda-pos* 4))

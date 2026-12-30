@@ -154,7 +154,7 @@
   (setq *cd-mode* 0 *cd-state* 0 *cd-npend* 0 *cd-if* 0)
   ;; ---- a read without a new Setloc ([PSXSPX] "Seek Commands"): paused, it starts again at the sector it delivered
   ;; last; with a Setloc it seeks there; reading, it goes on; after SeekL it starts at the seek's sector
-  (setq *disc-open* 1 *cd-state* 0 *cd-mode* 0 *cd-npend* 0 *cd-if* 0)
+  (setq *cdisc-open* 1 *cd-state* 0 *cd-mode* 0 *cd-npend* 0 *cd-if* 0)
   (flet ((command (c &rest params)
            (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F)   ; acknowledge what came before
            (bus-write8 #x1F801800 0)
@@ -179,7 +179,7 @@
     (advance 300000)
     (command #x1B)                                ; ReadS without a new Setloc
     (say-hex "SeekL to 00:20:00, then ReadS: the sector it reads first, Setloc's" *cd-lba*))
-  (setq *disc-open* 0 *cd-state* 0 *cd-next-sector* ev-never *cd-npend* 0 *cd-if* 0)
+  (setq *cdisc-open* 0 *cd-state* 0 *cd-next-sector* ev-never *cd-npend* 0 *cd-if* 0)
   (sched-at ev-cdrom ev-never)
   ;; ---- interrupts in the order they fall due: GetStat sent while Init's second response (INT2, 81102 cycles after
   ;; its INT3) is still to come gets its INT3 at its own time, before that INT2 (a program that reads GetTN and
@@ -200,7 +200,7 @@
     ;; ---- Init aborts every command ([PSXSPX] "Init"): the INT2 a Pause of a read still owes (1185415 cycles on)
     ;; goes, so none comes after Init's own (a program that paused, then sent Init, took that late INT2 for its next
     ;; Setloc's answer and sent SeekL before the Setloc ran)
-    (setq *disc-open* 1 *cd-state* 2 *cd-mode* #x80 *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
+    (setq *cdisc-open* 1 *cd-state* 2 *cd-mode* #x80 *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
     (ack)
     (bus-write8 #x1F801801 #x09)                  ; Pause
     (advance 60000)
@@ -426,7 +426,7 @@
                (list (- *cd-ready-n* n) *cd-state*))))
   (setq *cd-read-speed* 0)
   (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F) (bus-write8 #x1F801800 0)
-  (setq *disc-open* 0 *cd-state* 0 *cd-mode* 0 *cd-motor* 1 *cd-next-sector* ev-never *cd-npend* 0 *cd-if* 0)
+  (setq *cdisc-open* 0 *cd-state* 0 *cd-mode* 0 *cd-motor* 1 *cd-next-sector* ev-never *cd-npend* 0 *cd-if* 0)
   (sched-at ev-cdrom ev-never)
   ;; ---- DMA4 into the SPU takes the access time of the SPU's Delay/Size register ([PSXSPX] "Memory Control"): 15
   ;; cycles a word with the BIOS's 200931E1h and COM_DELAY 00031125h, so 100h words in blocks of 10h end 3840 cycles
@@ -507,7 +507,7 @@
   (setq *mdec-out-n* 0 *mdec-out-pos* 0)
   ;; ---- the next interrupt waits 2000 cycles after an acknowledge: MotorOn's INT2, due while its INT3 is
   ;; unacknowledged, comes then, so a handler that clears I_STAT after HINTSTS sees it as a new edge
-  (setq *disc-open* 1 *cd-state* 0 *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
+  (setq *cdisc-open* 1 *cd-state* 0 *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
   (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F)
   (bus-write8 #x1F801800 0) (bus-write8 #x1F801801 7)     ; MotorOn
   (advance 200000)                                         ; its INT3
@@ -521,7 +521,7 @@
         (say-hex "MotorOn: its INT, then after the acknowledge at once, 1999 cycles on, 2000 on"
                  (list first at-once before (logand *cd-if* 7))))))
   (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F)
-  (setq *disc-open* 0 *cd-state* 0 *cd-next-sector* ev-never *cd-npend* 0 *cd-if* 0)
+  (setq *cdisc-open* 0 *cd-state* 0 *cd-next-sector* ev-never *cd-npend* 0 *cd-if* 0)
   (sched-at ev-cdrom ev-never)
   ;; ---- SIO0: the pad's sequence 01h 42h 00h 00h 00h -> FFh 41h 5Ah switches
   (bus-write16 #x1F80104A #x40)            ; reset

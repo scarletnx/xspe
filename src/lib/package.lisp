@@ -305,9 +305,10 @@
     ;; Multi-track optical disc images (cdisc.lisp)
     #:+cdisc-max-tracks+ #:+cdisc-raw-sector+ #:+cdisc-user-sector+ #:+cdisc-pregap+
     #:+cdisc-hd-lba+ #:+cdisc-hd-fad+ #:+cdisc-tr-mode2+ #:+cdisc-tr-mode1+ #:+cdisc-tr-audio+
-    #:*cdisc-open* #:*cdisc-chd* #:*cdisc-tracks* #:*cdisc-hd-start* #:*cdisc-end* #:*cdisc-sd-end*
+    #:*cdisc-open* #:*cdisc-chd* #:*cdisc-default-type* #:*cdisc-tracks* #:*cdisc-hd-start* #:*cdisc-end* #:*cdisc-sd-end*
     #:cdisc-bcd #:cdisc-fad-min #:cdisc-fad-sec #:cdisc-fad-frame #:cdisc-msf-to-fad
     #:cdisc-track-start #:cdisc-track-index0 #:cdisc-track-sectors #:cdisc-track-type #:cdisc-track-ctrl
+    #:cdisc-track-present-p #:cdisc-track-end
     #:cdisc-track-of #:cdisc-make-raw-header #:cdisc-close #:cdisc-open-path #:cdisc-open-arg #:cdisc-arg-p
     #:cdisc-read-raw #:cdisc-read-user #:cdisc-read-audio
     ;; XDVDFS, the Xbox's discs (xdvdfs.lisp)

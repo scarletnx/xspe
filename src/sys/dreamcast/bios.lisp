@@ -206,16 +206,13 @@
     (cond
       ;; 16 = PIOREAD, 17 = DMAREAD: p0=start_fad, p1=num_sectors, p2=dst_addr
       ((or (= cmd 16) (= cmd 17))
-       (let ((dst-off (logand p2 #x00FFFFFF))
-             (sec-buf *dc-disc-buf*))
-         (declare (type u32 dst-off sec-buf))
+       (let ((dst-off (logand p2 #x00FFFFFF)))
+         (declare (type u32 dst-off))
          (dotimes (i p1)
            (let ((cur-off (logand (+ dst-off (* i 2048)) #x00FFFFFF)))
              (declare (type u32 cur-off))
-             (if (= *dc-disc-open* 1)
-                 (progn
-                   (dc-disc-read-sector (+ p0 i) sec-buf)
-                   (guest-move (+ +ram+ cur-off) sec-buf 2048))
+             (if (= *cdisc-open* 1)
+                 (cdisc-read-user (+ p0 i) (+ +ram+ cur-off))
                  (progn
                    (gdrom-read-sector (+ p0 i))
                    (dotimes (b 2048)
@@ -229,7 +226,7 @@
       ((or (= cmd 18) (= cmd 19))
        (let ((dst (bios-ram-ea p1)))
          (declare (type u32 dst))
-         (if (= *dc-disc-open* 1)
+         (if (= *cdisc-open* 1)
              (dc-disc-fill-toc p0 dst)
              (progn
                (dotimes (i 102) (mem-write 32 (+ dst (* i 4)) #xFFFFFFFF :le))
@@ -242,21 +239,20 @@
       ;; 20=PLAY (track range), 21=PLAY2 (FAD range)
       ((or (= cmd 20) (= cmd 21))
        (let ((sfad (if (= cmd 20)
-                       (aref *dc-tr-fad* (max 1 (min *dc-disc-tracks* p0)))
+                       (cdisc-track-start (max 1 (min *cdisc-tracks* p0)))
                        p0))
              (efad (if (= cmd 20)
-                       (let ((t2 (max 1 (min *dc-disc-tracks* p1))))
-                         (declare (type u32 t2))
-                         (+ (aref *dc-tr-file-fad* t2) (aref *dc-tr-sectors* t2)))
-                       p1)))
-         (declare (type u32 sfad efad))
-         (when (< efad sfad) (setq efad *dc-disc-end*))
+                       (cdisc-track-end (max 1 (min *cdisc-tracks* p1)))
+                       p1))
+             (end-fad (if (= *cdisc-open* 1) *cdisc-end* 549300)))
+         (declare (type u32 sfad efad end-fad))
+         (when (< efad sfad) (setq efad end-fad))
          (setq *cdda-start* sfad
                *cdda-fad* sfad
                *cdda-end* efad
                *cdda-repeat* (logand p2 #xF)
                *cdda-pos* 588
-               *cdda-playing* (if (and (= *dc-disc-open* 1) (> efad sfad)) 1 0)))
+               *cdda-playing* (if (and (= *cdisc-open* 1) (> efad sfad)) 1 0)))
        (gdc-alloc-req 0 0))
 
       ;; 22=PAUSE, 23=RELEASE, 36=STOP
@@ -291,7 +287,7 @@
              (mem-write 8 dst 0)
              (mem-write 8 (+ dst 1) ast))
            (when (and (= p0 1) (>= sz 14))
-             (let ((tr (max 1 (dc-disc-track-of *cdda-fad*))))
+             (let ((tr (max 1 (cdisc-track-of *cdda-fad*))))
                (declare (type u32 tr))
                (mem-write 8 (+ dst 4) #x01)
                (mem-write 8 (+ dst 5) (wrap 8 tr))
@@ -304,17 +300,19 @@
       ;; 34 = GETSES: p0=session (0=count, 1=session1, 2=session2), p1=dst_addr
       ((= cmd 34)
        (when (/= p1 0)
-         (let ((dst (bios-ram-ea p1)))
-           (declare (type u32 dst))
+         (let ((dst (bios-ram-ea p1))
+               (end-fad (if (= *cdisc-open* 1) *cdisc-end* 549300))
+               (hd-tr (if (= *cdisc-open* 1) (max 1 *cdisc-hd-start*) 3)))
+           (declare (type u32 dst end-fad hd-tr))
            ;; 6 bytes: [status, 0, session_or_track, fad_hi, fad_mid, fad_lo]
            (cond
              ((= p0 0)
               (mem-write 8 dst 2) ; pause/ready
               (mem-write 8 (+ dst 1) 0)
               (mem-write 8 (+ dst 2) 2) ; 2 sessions
-              (mem-write 8 (+ dst 3) (ldb (byte 8 16) *dc-disc-end*))
-              (mem-write 8 (+ dst 4) (ldb (byte 8 8) *dc-disc-end*))
-              (mem-write 8 (+ dst 5) (ldb (byte 8 0) *dc-disc-end*)))
+              (mem-write 8 (+ dst 3) (ldb (byte 8 16) end-fad))
+              (mem-write 8 (+ dst 4) (ldb (byte 8 8) end-fad))
+              (mem-write 8 (+ dst 5) (ldb (byte 8 0) end-fad)))
              ((= p0 1)
               (mem-write 8 dst 2)
               (mem-write 8 (+ dst 1) 0)
@@ -323,11 +321,11 @@
               (mem-write 8 (+ dst 4) 0)
               (mem-write 8 (+ dst 5) 150))
              (t
-              (let ((fad (aref *dc-tr-fad* (max 1 *dc-disc-hd-start*))))
+              (let ((fad (if (= *cdisc-open* 1) (cdisc-track-start hd-tr) 0)))
                 (declare (type u32 fad))
                 (mem-write 8 dst 2)
                 (mem-write 8 (+ dst 1) 0)
-                (mem-write 8 (+ dst 2) (wrap 8 (max 1 *dc-disc-hd-start*)))
+                (mem-write 8 (+ dst 2) (wrap 8 hd-tr))
                 (mem-write 8 (+ dst 3) (ldb (byte 8 16) fad))
                 (mem-write 8 (+ dst 4) (ldb (byte 8 8) fad))
                 (mem-write 8 (+ dst 5) (ldb (byte 8 0) fad)))))))

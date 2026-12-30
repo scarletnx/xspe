@@ -38,10 +38,10 @@
          (progn
            (isa.sh::sh4-start *cpu* #xA0000000 0)
            (setf (sh-vbr *cpu*) 0))
-         (let ((sp (if (/= *dc-disc-open* 0) #x8C00F400 #x8CFFFF00)))
+         (let ((sp (if (/= *cdisc-open* 0) #x8C00F400 #x8CFFFF00)))
            (declare (type u32 sp))
            (isa.sh::sh4-start *cpu* *entry* sp)
-           (setf (sh-vbr *cpu*) (if (/= *dc-disc-open* 0) #x8C00F400 #x8C000000))
+           (setf (sh-vbr *cpu*) (if (/= *cdisc-open* 0) #x8C00F400 #x8C000000))
            (bios-install-hle)))))
   nil)
 

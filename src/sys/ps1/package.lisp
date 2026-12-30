@@ -15,7 +15,7 @@
     #:*idle-skip* #:*idle-skips* #:*idle-insns*
     #:io-read32 #:io-read16 #:io-read8 #:io-write32 #:io-write16 #:io-write8
     ;; the disc (disc.lisp)
-    #:disc-open #:disc-read-sector #:disc-read-user #:*disc-tracks* #:*disc-open* #:disc-track-start
+    #:disc-open #:disc-read-sector #:disc-read-user #:disc-track-start
     #:disc-track-type #:disc-end-lba #:disc-root
     ;; pads and cards (sio.lisp)
     #:cd-bios-read #:ps1-pad #:pad-buttons #:card-insert #:card-open #:card-flush #:*card-on* #:card-bytes #:*card-data* #:card-save-frame #:card-frame-checksum

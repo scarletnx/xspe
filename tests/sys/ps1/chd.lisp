@@ -173,7 +173,7 @@
 ;; Open via PS1's disc-open and verify ISO 9660 + CD-DA audio byte-swap!
 (setq *ref-host-args* (list "/t/ps1game.chd"))
 (check "ps1 disc-open chd" (disc-open 0) 0)
-(check "ps1 chd tracks" *disc-tracks* 2)
+(check "ps1 chd tracks" *cdisc-tracks* 2)
 (check "ps1 tr1 start" (disc-track-start 1) 150)
 (check "ps1 tr1 type mode2" (disc-track-type 1) 0)
 (check "ps1 tr2 start" (disc-track-start 2) 170)

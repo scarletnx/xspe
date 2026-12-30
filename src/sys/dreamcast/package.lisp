@@ -61,12 +61,9 @@
    #:scif-rx-push
    #:flash-reset
    #:maple-vblank-trigger
-   #:*dc-disc-open*
    #:*bios-call-count*
    #:*gdc-read-count*
-   #:dc-disc-open-arg
    #:dc-disc-boot-image
-   #:dc-disc-arg-p
    #:bios-reset
    #:bios-install-hle
    #:dc-bios-syscall
