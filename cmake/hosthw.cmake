@@ -66,16 +66,13 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     set(_hosthw_manifest ${XSPE_GEN_DIR}/hosthw.bulk)
     set(_hosthw_m "")
 
-    # 0: AES-CTR (static or dynamic per XSPE_CPU_MODEL)
+    # 0: AES-CTR (static or probing as the build's CPU model says, cmake/aesctr.lisp)
     string(APPEND _hosthw_m "OUT|${XSPE_AESCTR_PLANS}\n")
     string(APPEND _hosthw_m "LOAD|${_hosthw_dir}/aesctr.lisp\n")
-    if(DEFINED XSPE_CPU_MODEL AND XSPE_CPU_MODEL STREQUAL "dynamic")
-        string(APPEND _hosthw_m "LOAD|${PROJECT_SOURCE_DIR}/cmake/aesctr_dyn.lisp\n")
-    endif()
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/aesctr.lisp\n")
     string(APPEND _hosthw_m "END\n")
 
-    # 1: AES-CTR dynamic tiered
+    # 1: AES-CTR with every tier asked for, whatever the model promises (tests)
     string(APPEND _hosthw_m "OUT|${XSPE_AESCTR_PLANS_DYN}\n")
     string(APPEND _hosthw_m "RELOAD|${PROJECT_SOURCE_DIR}/cmake/aesctr_dyn.lisp\n")
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/aesctr.lisp\n")

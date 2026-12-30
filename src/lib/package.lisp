@@ -142,7 +142,7 @@
     #:*aes-ctr-hw-kind* #:*aes-ctr-hw-tiers* #:*aes-ctr-hw-static* #:*aes-ctr-hw-req*
     #:*aes-ctr-hw-width* #:*aes-ctr-hw-pad* #:*aes-ctr-hw-bpv* #:*aes-ctr-hw-active*
     #:*aes-ctr-hw-tier-req* #:*aes-ctr-hw-tier-bpv* #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok*
-    #:aes-ctr-hw-select #:aes-xts #:aes-xts-bits #:aes-xts-sw
+    #:aes-ctr-hw-select #:aes-say-software #:aes-xts #:aes-xts-bits #:aes-xts-sw
     ;; CRCs (width 8/16/32) and GHASH (core/crypto/crc-modes.lisp)
     #:crc32-update #:crc32-bytes #:crc32-byte #:crc32-array #:crc32-update-array #:crc32-bytes-array
     #:crc32c #:crc32c-update #:crc32c-bytes #:crc32c-byte #:crc32c-array #:crc32c-update-array #:crc32c-bytes-array

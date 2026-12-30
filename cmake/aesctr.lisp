@@ -7,6 +7,12 @@
 ;;;; emits ordered fallback tiers for all 4 parallel AES modes:
 ;;;;   mode 0 = AES-CTR, mode 1 = AES-CBC-DEC, mode 2 = AES-XTS-ENC, mode 3 = AES-XTS-DEC
 ;;;; packed into an 8-byte-aligned u64 code pool (*aes-ctr-hw-pool64*).
+;;;;
+;;;; The one place that says whether a kit asks its CPU: where the build's CPU model
+;;;; promises every feature of the widest tier that the ISA has, that tier alone is
+;;;; emitted (*aes-ctr-hw-static* 1). Everywhere else all the tiers are, and the
+;;;; program probes at start (AES-CTR-HW-SELECT); a tier that the model promises
+;;;; asks nothing (req 0), so a host that cannot ask still runs it.
 
 (in-package :core)
 
@@ -88,9 +94,15 @@
           ((and g4 (find-model g4 nil)) g4)
           (t nil))))
 
+(defun aes-ctr-a64-host-aes-p ()
+  "True when the build CPU model (isa.a64::host) promises the AES instructions."
+  (let ((host-sym (aes-ctr-sym "HOST" :isa.a64)))
+    (and host-sym (find-model host-sym nil) (model-has-all host-sym '(:aes)))))
+
 (defun aes-ctr-emit-generated ()
   (let* ((kind 0) (ntiers 0) (pool-used 0)
-         (dynamic-p (not (null (aes-ctr-emit-dynamic-p))))
+         (forced-p (not (null (aes-ctr-emit-dynamic-p))))
+         (dynamic-p forced-p)
          (tier-limit (if dynamic-p +aes-ctr-max-tiers+ 1))
          (tier-req (make-array +aes-ctr-max-tiers+ :element-type '(unsigned-byte 32) :initial-element 0))
          (tier-width (make-array +aes-ctr-max-tiers+ :element-type '(unsigned-byte 32) :initial-element 0))
@@ -116,7 +128,7 @@
                        (setf (aref pool (+ off i)) (aref bytes i)))
                      (setq pool-used (+ off len))
                      t))))
-             (append-tier (t-kind e10 e12 e14 d10 d12 d14 ctr-fn cbc-fn xts-enc-fn xts-dec-fn)
+             (append-tier (t-kind promised e10 e12 e14 d10 d12 d14 ctr-fn cbc-fn xts-enc-fn xts-dec-fn)
                (when (< ntiers tier-limit)
                  (multiple-value-bind (c10 n10 r10 w10 pd10) (funcall ctr-fn e10)
                    (multiple-value-bind (c12 n12 r12 w12 pd12) (funcall ctr-fn e12)
@@ -159,7 +171,7 @@
                                  (declare (ignore w pd))
                                  (when (store-kernel 3 tidx s b n)
                                    (setq req-acc (logior req-acc r))))))
-                           (setf (aref tier-req tidx) req-acc)
+                           (setf (aref tier-req tidx) (if (and promised (not forced-p)) 0 req-acc))
                            (incf ntiers)))))))))
       (cond
         ((and x86-ctr-sym (fboundp x86-ctr-sym))
@@ -175,6 +187,11 @@
                    (d10s (aes-counter-plan-tiers isa-sym model :rounds 10 :direction :decrypt))
                    (d12s (aes-counter-plan-tiers isa-sym model :rounds 12 :direction :decrypt))
                    (d14s (aes-counter-plan-tiers isa-sym model :rounds 14 :direction :decrypt)))
+               (when (and e10s e12s e14s
+                          (not (every #'aes-ctr-x86-plan-authorized-p
+                                      (remove nil (list (first e10s) (first e12s) (first e14s)
+                                                        (first d10s) (first d12s) (first d14s))))))
+                 (setq dynamic-p t tier-limit +aes-ctr-max-tiers+))
                (loop for e10 in e10s for e12 in e12s for e14 in e14s do
                  (let* ((bpv (getf e10 :blocks-per-vec 1))
                         (d10 (find bpv d10s :key (lambda (p) (getf p :blocks-per-vec 1))))
@@ -195,7 +212,10 @@
                                        (luops (or (getf p :loop-uops) 256))
                                        (la (hot-section-loop-align model lbytes luops)))
                                   (if (plusp la) (list* :loop-align la p) p)))))
-                       (append-tier 1 (with-lalign e10) (with-lalign e12) (with-lalign e14)
+                       (append-tier 1 (every #'aes-ctr-x86-plan-authorized-p
+                                              (remove nil (list e10 e12 e14 (and inv-ok d10)
+                                                                (and inv-ok d12) (and inv-ok d14))))
+                                    (with-lalign e10) (with-lalign e12) (with-lalign e14)
                                     (and inv-ok (with-lalign d10))
                                     (and inv-ok (with-lalign d12))
                                     (and inv-ok (with-lalign d14))
@@ -215,9 +235,12 @@
                    (d10s (aes-counter-plan-tiers isa-sym model :rounds 10 :direction :decrypt))
                    (d12s (aes-counter-plan-tiers isa-sym model :rounds 12 :direction :decrypt))
                    (d14s (aes-counter-plan-tiers isa-sym model :rounds 14 :direction :decrypt)))
+               (unless (aes-ctr-a64-host-aes-p)
+                 (setq dynamic-p t tier-limit +aes-ctr-max-tiers+))
                (loop for e10 in e10s for e12 in e12s for e14 in e14s
                      for d10 in d10s for d12 in d12s for d14 in d14s do
-                 (append-tier 2 e10 e12 e14 d10 d12 d14 ctr-fn cbc-fn xts-fn xts-fn))))))))
+                 (append-tier 2 (aes-ctr-a64-host-aes-p)
+                              e10 e12 e14 d10 d12 d14 ctr-fn cbc-fn xts-fn xts-fn))))))))
     (let ((static-ok (if (and (not dynamic-p) (> ntiers 0)) 1 0)))
       (format t ";;;; aesctrpl.lisp - generated ~A native AES kernels (cmake/aesctr.lisp).~%"
               (if dynamic-p "dynamic tiered" "static"))
@@ -251,4 +274,6 @@
       (when (> pool-used 0)
         (emit-aes-ctr-pool64-form "*aes-ctr-hw-pool64*" pool pool-used)))))
 
-(aes-ctr-emit-generated)
+;; tests/core/aesctr_tiers.lisp reads the table for CPU models of its own
+(unless (and (boundp '*aes-ctr-no-emit*) (symbol-value '*aes-ctr-no-emit*))
+  (aes-ctr-emit-generated))

@@ -301,7 +301,8 @@ uint64_t CTIL_N(host_a64_features)(void) { return 0; }
 /* Startup-cached crypto feature bitmask (probed once at process start; zero serializing CPUID on hot paths):
  *   kind 1 (x86-64): bit 0 AES, bit 1 AVX+XCR0[2:1], bit 2 AVX2+YMM, bit 3 VAES+YMM,
  *                    bit 4 AVX512F+XCR0[7:5,2:1], bit 5 AVX512BW+ZMM, bit 6 AVX512VL+ZMM, bit 63 valid.
- *   kind 2 (AArch64): bit 0 AES (AT_HWCAP[3]), bit 63 valid. */
+ *   kind 2 (AArch64): bit 0 AES (host_a64_features bit 18: hwcap, sysctl or
+ *                    IsProcessorFeaturePresent), bit 63 valid. */
 static uint64_t ctil_crypto_mask_x86_cached;
 static uint64_t ctil_crypto_mask_a64_cached;
 
@@ -330,11 +331,9 @@ static void ctil_crypto_mask_init(void)
 		if (zmm_ok && ((ebx7 >> 31) & 1U)) m |= 1ULL << 6;
 		ctil_crypto_mask_x86_cached = m;
 	}
-	if (CTIL_N(host_auxv_ok)()) {
-		m = 1ULL << 63;
-		if ((CTIL_N(host_auxv_hwcap)(0) >> 3) & 1ULL) m |= 1ULL << 0;
-		ctil_crypto_mask_a64_cached = m;
-	}
+	m = 1ULL << 63;
+	if ((CTIL_N(host_a64_features)() >> 18) & 1ULL) m |= 1ULL << 0;
+	ctil_crypto_mask_a64_cached = m;
 }
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -354,7 +353,7 @@ uint64_t CTIL_N(host_crypto_mask)(uint32_t kind)
 	}
 	if (kind == 2U) {
 		uint64_t m = ctil_crypto_mask_a64_cached;
-		if (!m && CTIL_N(host_auxv_ok)()) {
+		if (!m) {
 			ctil_crypto_mask_init();
 			m = ctil_crypto_mask_a64_cached;
 		}

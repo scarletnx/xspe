@@ -1,0 +1,4 @@
+x86-64-v3: kind 1 tiers 3 static 0 req (187 143 1)
+v3 with AES-NI: kind 1 tiers 3 static 0 req (187 143 0)
+v4 with VAES: kind 1 tiers 1 static 1 req (0 0 0)
+[exit 0]
