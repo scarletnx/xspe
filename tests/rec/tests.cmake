@@ -652,7 +652,7 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge genx86 block guest memwin mips ps2)
         list(APPEND rec_ee_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
-    # which FPU instructions have a plan follows the host too: RSQRT.S and CVT.S.W have one with AVX-512 only. One
+    # which FPU instructions have a plan follows the host too: CVT.S.W has one with AVX-512 only. One
     # golden file for each, as rec_vu1_x86's
     set(rec_r5900_golden rec_r5900_ps2)
     if(NOT XSPE_REC_V4)

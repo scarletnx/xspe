@@ -690,9 +690,9 @@ swc1 register: proved
 sq address: proved
 sq register: proved
 r5900 -> x86-64, stores: 20 coverings, 20 proved, 0 refuted, 0 unknown, 0 unsupported
-r5900 -> x86-64: 280 of 418 instructions with a proved plan (416 variants), 3 of them partial; 6 with only plans that write nothing (6 variants); 132 refused; 6 proved given a case that is sampled, not proved: finite results by the operands' facts (6)
+r5900 -> x86-64: 284 of 418 instructions with a proved plan (420 variants), 3 of them partial; 6 with only plans that write nothing (6 variants); 128 refused; 10 proved given a case that is sampled, not proved: finite results by the operands' facts (10)
   72 no case: a write it cannot take: (:EFFECT ISA.MIPS::VU0-SET-MAC): vadd vaddi vaddq vaddx vaddy vaddz vaddw vadda vaddai vaddaq vaddax vadday vaddaz vaddaw vsub vsubi vsubq vsubx vsuby vsubz vsubw vsuba vsubai vsubaq vsubax vsubay vsubaz vsubaw vmul vmuli vmulq vmulx vmuly vmulz vmulw vmula vmulai vmulaq vmulax vmulay vmulaz vmulaw vmadd vmaddi vmaddq vmaddx vmaddy vmaddz vmaddw vmadda vmaddai vmaddaq vmaddax vmadday vmaddaz vmaddaw vmsub vmsubi vmsubq vmsubx vmsuby vmsubz vmsubw vmsuba vmsubai vmsubaq vmsubax vmsubay vmsubaz vmsubaw vopmula.xyz vopmsub.xyz
-  6 warning: proved given finite results by the operands' facts: add.s sub.s sqrt.s rsqrt.s adda.s suba.s
+  10 warning: proved given finite results by the operands' facts: add.s sub.s sqrt.s rsqrt.s adda.s suba.s madd.s msub.s madda.s msuba.s
   4 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): viswr.x viswr.y viswr.z viswr.w
   4 trivial: no covering of one of its cases: a write to (:RF ISA.MIPS::GPRQ ISA.MIPS::RD): qfsrv pmfhl.lw pmfhl.slw pmfhl.lh
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-CPCOND0): bc0f bc0t bc0fl bc0tl
