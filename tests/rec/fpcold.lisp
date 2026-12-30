@@ -33,8 +33,9 @@
   #xBFB999999999999A #x3FF0000010000000 #x3FF0000030000000 #x3FF0000000000001 #x3690000000000000 #x3810000000000000
   #x380FFFFFFFFFFFFF #x0010000000000000 #x800FFFFFFFFFFFFF 1 #x47EFFFFFE0000000 #xC7EFFFFFF0000000 #x7FEFFFFFFFFFFFFF
   #x7FF0000000000000 #xFFF0000000000000 #x7FF8000000000123 #xFFF0000000000042)
-;; none; what earlier results leave (XX and FX, then every flag); the other rounding modes; the non-IEEE bit; two enables
-(fc-table *fc-fpscrs* u32 0 #x82000000 #xBFF9F000 1 2 3 4 #x40 #x8)
+;; none; what earlier results leave (XX and FX, then every flag); the other rounding modes, then each after an inexact
+;; result; the non-IEEE bit; two enables
+(fc-table *fc-fpscrs* u32 0 #x82000000 #xBFF9F000 1 2 3 #x82000001 #x82000002 #x82000003 4 #x40 #x8)
 
 (declaim (type (simple-array u64 (7)) *fc-n*))
 ;; runs, exact zeros, ordinary results; then the wrong ones: another state, zeros and ordinary results interpreted, loops
@@ -80,15 +81,20 @@
 
 (defun fc-case (r before after)
   "R, a result, with the FPSCR BEFORE and AFTER it: 1 an exact zero, 2 an ordinary result, else 0. An inexact result is
-   the interpreter's until XX (bit 25) is set, which it then stays; so is each one in another mode (RN, NI, the enables)"
+   the interpreter's until XX (bit 25) is set, which it then stays; so is each one with NI or an enable set"
   (declare (type u64 r) (type u32 before after))
-  (cond ((/= (logand before #x7F) 0) 0)
+  (cond ((/= (logand before #x7C) 0) 0)
         ((and (= (logand r #x7FFFFFFFFFFFFFFF) 0) (not (logbitp 17 after))) 1)
         ((and (< #x3A0 (ldb (byte 11 52) r) #x460) (or (logbitp 25 before) (not (logbitp 17 after)))) 2)
         (t 0)))
 
+(defun fc-cases (cases fpscr)
+  "how many trapped cases the plans have under FPSCR's RN; CASES: two bits for each value of it"
+  (declare (type u8 cases) (type u32 fpscr))
+  (logand (ash cases (- (* 2 (logand fpscr 3)))) 3))
+
 (defun fc-check (name index cases fpscr a b c)
-  "the loaded program from this state both ways; INDEX: the float's number, CASES: its plans' trapped cases"
+  "the loaded program from this state both ways; INDEX: the float's number, CASES: its plans' trapped cases (FC-CASES)"
   (declare (type string name) (type u32 index fpscr) (type u8 cases) (type u64 a b c))
   (fc-init *fc-a* fpscr a b c)
   (fc-init *fc-b* fpscr a b c)
@@ -104,7 +110,7 @@
     (when (and (> first 0) (> second 0) (fc-finite-p a) (fc-finite-p b) (fc-finite-p c))
       (let ((zero (or (= first 1) (= second 1))))
         (setf (aref *fc-n* (if zero 1 2)) (wrap 64 (+ (aref *fc-n* (if zero 1 2)) 1)))
-        (when (and (> steps 0) (>= cases (if zero 2 1))) (fc-wrong name (if zero 4 5) a b c fpscr))))
+        (when (and (> steps 0) (>= (fc-cases cases fpscr) (if zero 2 1))) (fc-wrong name (if zero 4 5) a b c fpscr))))
     nil))
 
 (defun fc-values-loop (name index cases operands)
@@ -153,7 +159,7 @@
                           (not (fc-finite-p c)))
                   (setq left (+ left 1)))
                 (setq before after)))
-            (when (and (>= cases 2) (> steps left)) (fc-wrong name 6 steps left c fpscr))))))
+            (when (and (>= (fc-cases cases fpscr) 2) (> steps left)) (fc-wrong name 6 steps left c fpscr))))))
     nil))
 
 (defmacro fc-load (&rest program)
@@ -168,7 +174,8 @@
              for name = (string-downcase (symbol-name insn))
              for args = (loop for f from 1 to operands collect f)
              for index = (insn-index (find-insn 'isa.ppc::ppu insn))
-             for cases = (isel::fpcold-cases insn)
+             for each = (isel::fpcold-cases insn)
+             for cases = (loop for c in each for rn from 0 sum (ash c (* 2 rn)))
              collect `(progn
                         ;; the plain form, its FPSCR kept, a pointer moved around it, then the result as an operand
                         (fc-load (addi 7 7 1) (,insn 4 ,@args) (mffs 5) (addi 7 7 2) (,insn 6 ,@(subst 4 1 args)) (addi 7 7 4))
@@ -189,8 +196,8 @@
                         (host-newline)
                         (setq wrong (wrap 64 (+ wrong (aref *fc-n* 3) (aref *fc-n* 4) (aref *fc-n* 5) (aref *fc-n* 6))))
                         (dotimes (i 7) (setf (aref *fc-n* i) 0))
-                        ;; how many cases this processor's plans have
-                        (host-write-string ,(format nil "plans: ~A has ~D trapped" name cases))
+                        ;; how many cases this processor's plans have for each RN
+                        (host-write-string ,(format nil "plans: ~A has ~{~D~^ ~} trapped" name each))
                         (host-newline)))))
 
 (define-entry main "main" ()

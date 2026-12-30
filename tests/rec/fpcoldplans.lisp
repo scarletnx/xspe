@@ -18,6 +18,13 @@
   (defun ppu-x86-tilings () *fpcold-plans*)
 
   (defun fpcold-cases (name)
-    "the trapped variants of NAME's plans that stand under one's guards: 2 where exact zeros have a case of their own"
-    (let ((traps (remove-if-not (lambda (v) (assoc '(:trap) (third v) :test #'equal)) (rest (assoc name *fpcold-plans*)))))
-      (reduce #'max (mapcar (lambda (v) (count (second v) traps :key #'second :test #'equal)) traps) :initial-value 0))))
+    "for each value of RN, the trapped variants of NAME's plans that stand under one's guards: 2 where exact zeros have a
+     case of their own. 0 for a value with fewer than to nearest: which of the two it has is not known here"
+    (flet ((under (rn)
+             (let ((traps (remove-if-not (lambda (v)
+                                           (and (assoc '(:trap) (third v) :test #'equal)
+                                                (notany (lambda (g) (and (seed-guard-p g) (equal (subseq g 2 4) '(0 2)) (/= (fifth g) rn)))
+                                                        (second v))))
+                                         (rest (assoc name *fpcold-plans*)))))
+               (reduce #'max (mapcar (lambda (v) (count (second v) traps :key #'second :test #'equal)) traps) :initial-value 0))))
+      (loop with nearest = (under 0) for rn below 4 for n = (under rn) collect (if (< n nearest) 0 n)))))
