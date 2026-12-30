@@ -16,6 +16,7 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
 * [Several threads](#several-threads)
 * [Links between blocks](#links-between-blocks)
   * [The table probe](#the-table-probe)
+  * [The heatmap](#the-heatmap)
   * [A guest through block.lisp's hooks](#a-guest-through-blocklisps-hooks)
   * [The machine's half](#the-machines-half)
   * [Two recompilers in one kit](#two-recompilers-in-one-kit)
@@ -965,6 +966,31 @@ loop is one run, and code written over and gone is reached) and
 its home, past other keys, past a tombstone, around the end, a hook, a
 length of 0, the budget; an exit's call on to its hit or past it).
 
+### The heatmap
+
+In a build with `-DXSPE_GUEST_PROFILE=ON` the blocks count which instructions ran
+(block.lisp, `define-rec-heat`; docs/run.md says what the run prints). Nothing in a
+block counts its entries otherwise: a linked block adds its length to the run's
+chain record, a sum that does not say which block it was. So each block that
+`define-rec-guest`'s translator writes begins with a call that adds one to the
+block's own count, after the prologue, where the run loop, the links and the table
+probe all come in. It is the call that `rec-emit-fallback` writes on every host.
+What each instruction is, native or not, and the price of its plan (the variant's,
+which `gen-emitter` knows) are kept beside it, and entries x instructions are added
+up when every block is dropped and at the summary. A block dropped alone keeps its
+count until then. The room for blocks and instructions is bounded: without room for
+one more, every block is dropped, as with a full table. Chains have 2^16 places, and
+the runs of those that found none are said.
+
+What it does not do: a block left early counts whole, and the summary says how far
+the sum is from what the exits say; two host threads that enter one block at once
+can lose an entry; such a kit writes no diamonds, idioms or in-block loops, whose
+parts do not run once for each entry, and keeps no block in the disk cache, so its
+speed is not the kit's. Loads and stores that a glue's own emitter writes
+(`:emit-mem`) have no price. Guests through block.lisp's hooks (below) are not
+counted. `tools/prof/guest_cost.py` measures a kit as it is, on hosts that have its
+sampling.
+
 ### A guest through block.lisp's hooks
 
 A guest whose glue gives block.lisp's hooks (the MIPS CPUs: the PS1's, the
@@ -1161,6 +1187,7 @@ native whichever way its test takes.
 | `rec_machform` | `define-rec-machine` on two machines made up in the test, with blocks made by hand: which of a block's instructions run, with links and without, and the word and the time charged where the code memory's size is no power of two |
 | `lower_rec_ppu_gc` (a GameCube build) | the same for the Gekko: 32 programs with the decrementer's and the VI's interrupts, system calls, writes of the BATs and of the MSR, stores into the program's own code, through both views of MEM1 |
 | `rec_a64_x86`, `rec_a64_a64` | A64 recompiled against its interpreter, on an x86-64 and on an AArch64 host (below, "A64") |
+| `rec_a57_heat` | the heatmap: a program with a call in a loop, its instructions as its blocks count them against the interpreter's, through links and after a drop of every block; the chains; one entry too many seen; a full table said |
 | `rec_indbr` | the table probe ("The table probe"): returns to four call sites and a jump table, A64 on x86-64, against the interpreter whole and in small budgets; the warm loop one run from C; code written over and gone reached |
 
 ## Speed

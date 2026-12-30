@@ -194,6 +194,7 @@
      that PLANS need. Their search is not the cached body's (DEFMACRO-CACHED); which instructions need one is kept"
     (let ((inputs (list plans *rec-statics* *rec-note-slots* *rec-weakening-tests* *rec-gen-store-watch*
                         *rec-gen-held-temps* *rec-mode-p*)))
+      (when (rec-heat-p) (setq inputs (append inputs '(:heat))))
       (list* plans
              (when (and (member :cbc-native (core::build-features))
                         (fboundp 'host-baseline-variants))
@@ -966,7 +967,8 @@
 
   (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
-                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info mode mode-past flag-track)
+                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info
+                                 mode mode-past flag-track heat)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -1000,7 +1002,9 @@
            (compile (and (not explore) (intern (format nil "~A-COMPILE" (symbol-name translate)) :rec)))
            (commit (and (not explore) (intern (format nil "~A-COMMIT" (symbol-name translate)) :rec)))
            (lookup-as (and (not explore) (not local) keyed (intern (format nil "~A-AS" (symbol-name lookup)) :rec)))
-           (id-emit (and idiom (not local) (not explore)
+           ;; a kit that counts instructions runs each as its own plan: no idiom's loop, no diamond of two ways
+           (heat (and (not explore) heat))
+           (id-emit (and idiom (not local) (not explore) (not heat)
                          (intern (format nil "~A-TRY-EMIT" (symbol-name idiom)) :rec)))
            (tr-fn (and trace-info (not explore) (not local) (first trace-info)))
            (tr-link (if (and trace-info (not explore) (not local)) (second trace-info) 255))
@@ -1208,7 +1212,7 @@
                           (when (> (+ off ,ib) hi) (setq hi (+ off ,ib)))))
                       (setq *rec-blk-tr-span* (logior lo (ash hi 12)))))))
             ;; Host-neutral forward-skip & two-way if/else/join diamond region probe (same 4 KiB page, span <= 64)
-            ,@(when (and chain (not local) (not explore) (not (rec-i386-p)) (not p-guarded) (not p-cwidth))
+            ,@(when (and chain (not local) (not explore) (not heat) (not (rec-i386-p)) (not p-guarded) (not p-cwidth))
                 `((when (and end (= *rec-aot* 0) (= first-hook 0) (= *rec-blk-trace* 0) (rec-diamond-host-p) (rec-link-pc-only-p)
                              (not (rec-prefix-exit-p)) (= *rec-exit-ntargets* 2) (< n ,(- +rec-max-insns+ 2)))
                     (let* ((ft ,(funcall at 'n))
@@ -1356,12 +1360,16 @@
                     ,@(when flag-track '((fl-try 0))))
                 (declare (type u32 taken-jmp vd0 fp0 end-limit) (type u64 d0) (type u8 reg-ok ,@(when flag-track '(fl-try)))
                          (ignorable taken-jmp d0 vd0 fp0 reg-ok))
+              ,@(when heat '((when (= *rec-aot* 0) (rec-heat-begin (host-rec-shared-tls)))))
               (loop
                 (setq *rec-vdirty* 0 *rec-blk-idiom* 0
                       entry (rec-emit-prologue) mask 0 i 0 bnat 0 bfall 0)
                 ,@(when mode
                     `((when (and (= *rec-mode-check* 1) (= *rec-aot* 0) (= (ash ,base-pc -32) 0))
                         (rec-emit-fallback ,base-pc 0 (ash *rec-blk-key-hi* -32) (entry-address ,mode)))))
+                ,@(when heat
+                    `((when (= *rec-aot* 0)
+                        (rec-emit-fallback ,(if local 'pc base-pc) 0 *rec-heat-id* (entry-address ,(first heat))))))
                 ,@(when id-emit `((when (and (= *rec-blk-trace* 0) (,id-emit ,(if mode base-pc 'pc) n))
                                     (setq *rec-blk-idiom* 1))))
                 (loop
@@ -1383,6 +1391,7 @@
                         '((setq *rec-dead-fields* (if (and (= *rec-aot* 0) (< i +rec-max-insns+))
                                                       (aref *rec-dead-fields-at* i)
                                                       0))))
+                    ,@(when heat '((setq *rec-heat-price* (if (= tk 1) 1 0)))) ; a jump the trace took away is free
                     ;; block.lisp's counts are the address guest's (the PPU's
                     ;; summary line); a local table counts its runs (lcode-count-run)
                     ;; an ahead-of-time block writes some instructions itself (rec-aot-own-p), through the fallback
@@ -1410,6 +1419,7 @@
                                    ,@(unless local '((setq bfall (+ bfall 1))))
                                    ,@(when p-done `((,p-done insn 1))))))
                     ,@(when flag-track '((setq *rec-dead-fields* 0)))
+                    ,@(when heat `((,(second heat) i insn (if (logbitp i mask) 1 0))))
                     (when (= *rec-aot* 1)
                       (rec-aot-post-insn insn)
                       (when (> *rec-aot-fused* 0)
@@ -1624,7 +1634,7 @@
                               (return-from ,commit +rec-no-room+))
                             (rec-cell-repatch-at *rec-reg-cell-imm* reg-cell)
                             (host-code-link-probe-set reg-cell *rec-exit-probes*)))))
-                  ,@(when (and chain (not local) (not emit-mem) (null *rec-gen-store-watch*))
+                  ,@(when (and chain (not local) (not emit-mem) (not heat) (null *rec-gen-store-watch*))
                       '((when (and (= *rec-aot-cache-rec* 1) (= *rec-aot* 0) (= *rec-blk-region* 0)
                                    (= *rec-blk-trace* 0) (= *rec-blk-host-addr* 0)
                                    (= *rec-comp-fallback* 0) (= *rec-tcold-n* 0)
@@ -1642,6 +1652,7 @@
                                    '(lcode-commit inst mem pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*)
                                    '(rec-commit-block pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*))))
                     (declare (type u32 slot))
+                    ,@(when heat '((when (/= slot +rec-no-room+) (rec-heat-keep *rec-blk-n*))))
                     ,@(when mode
                         '((when (and (/= slot +rec-no-room+) (/= *rec-blk-key-hi* 0))
                             (rec-key-mode-seen (ash *rec-blk-key-hi* -32)))))
@@ -1882,7 +1893,8 @@
            (flag-track (and flag-raw (list state (second flag-raw) (third flag-raw) fl-words fl-pcs fl-skip)))
            (tr-kind (rec-guest-name prefix "TRACE-KIND"))
            (tr-link 255)
-           (tr-cases nil))
+           (tr-cases nil)
+           (heat (and (rec-heat-p) (list (funcall n "HEAT-ENTER") (funcall n "HEAT-NOTE") (funcall n "SAY-HEAT")))))
       (when (and chain (eq table :address) (not (rec-i386-p)) (null pred)
                  (= (regmap-value :npc-step 0) 0))
         (multiple-value-setq (tr-link tr-cases)
@@ -1956,7 +1968,11 @@
                      ,@(nreverse guarded)
                      (t nil))))))
          (define-rec-interp-counts ,prefix
-           ,(loop for i in insns collect (cons (insn-index i) (string-downcase (symbol-name (insn-name i))))))
+           ,(loop for i in insns collect (cons (insn-index i) (string-downcase (symbol-name (insn-name i)))))
+           ,@(when heat `(:also ((,(third heat))))))
+         ,@(when heat
+             `((define-rec-heat-guest ,prefix ,state ,wt ,decode ,(if (eq table :local) 1 0)
+                 ,(reduce #'max insns :key #'insn-index))))
          ,@(let ((counts (intern (format nil "*~A-INTERP-COUNTS*" (symbol-name prefix)) :rec)))
              (loop for i in insns
                    for idx = (insn-index i)
@@ -2016,7 +2032,7 @@
                                  emit-mem no-probe-in-p prelink-attach
                                  (and tr-cases (list tr-kind tr-link wt)) mode-check
                                  (and mode-check (> (or (getf (find-control state) :addr-width) 32) 32))
-                                 flag-track)
+                                 flag-track heat)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

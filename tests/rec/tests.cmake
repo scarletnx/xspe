@@ -1079,6 +1079,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_BYTES)
     set_tests_properties(rec_a57_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a57_x86 "${rec_a57_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a57diff.lisp")
     xspe_ctil_opts(TESTS rec_a57_x86 OPTS --workers ${xspe_rec_workers})
+    # the heatmap (block.lisp): a program's instructions and chains as its blocks count them, through links too, against
+    # the interpreter's. rec_a57_x86's files in a build with the guest-profile switch, with the plans of its own few
+    # instructions
+    list(LENGTH XSPE_CORE at)
+    string(REPLACE "${CMAKE_CURRENT_LIST_DIR}/a57plans.lisp" "${CMAKE_CURRENT_LIST_DIR}/a57heatplans.lisp"
+        rec_a57_heat_lisp "${rec_a57_x86_lisp}")
+    list(INSERT rec_a57_heat_lisp ${at} ${PROJECT_SOURCE_DIR}/tests/core/gpbuild.lisp)
+    xspe_lower_run(rec_a57_heat rec_a57_heat NO_ECL DROP "most cost" ${rec_a57_heat_lisp}
+        ${CMAKE_CURRENT_LIST_DIR}/a57heat.lisp)
     xspe_rec_sharded_search(rec_a57_x86_search 4 TESTS rec_a57_x86 INPUT ${rec_a57_x86_search_lisp})
 endif()
 

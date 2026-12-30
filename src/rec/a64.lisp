@@ -744,6 +744,7 @@
                             *rec-a57-direct* direct)
                       ;; the lock is held here, which the translator would take for the stub
                       ,@(when (rec-links-host-p) '((rec-probe-stub-ensure-locked)))
+                      ,@(when (rec-heat-p) '((rec-heat-begin 1) (setq *rec-heat-given* 1)))
                       (rec-translate-compile pc)
                       (unless (rec-no-room-p *rec-pos* 0)
                         (let ((has-fp 0))

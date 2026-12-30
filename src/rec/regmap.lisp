@@ -588,6 +588,10 @@
            (want (if (integerp guest) guest (or host-cap 20))))
       (if (and (integerp host-cap) (> want host-cap)) host-cap want))))
 (defmacro rec-slot-bits () (rec-slot-bits-value))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-heat-p ()
+    "T in a kit with the guest-profile switch: its blocks count the instructions they run (block.lisp, the heatmap)"
+    (and (member :guest-profile (core::build-features)) t)))
 (defmacro rec-pc-bits () (regmap-value :pc-bits 64))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

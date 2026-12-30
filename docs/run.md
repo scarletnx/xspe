@@ -1273,10 +1273,20 @@ pad already), the rest as usual.
   instructions, 19993 in all; the last, `b23`, has no upper end), and `loop #1` to
   `#10` are the waiting loops that took the most. It tells what skipping waits can
   win before anybody writes it. The PlayStation 2's EE and IOP, the GameCube's
-  Gekko, the Wii's Broadway and the Switch's boot processor (lle) have it; blocks
-  run recompiled are not seen, so run with
+  Gekko, the Wii's Broadway and the Switch's boot processor (lle) have it; these
+  classes do not see blocks run recompiled, so run with
   `--interp`. A processor is declared with `DEFINE-GUEST-PROF-CPU`
   (src/core/guestprof.lisp).
+* the same build, run recompiled, says which instructions the blocks ran: for each
+  processor whose recompiler is a `DEFINE-REC-GUEST` (docs/rec.md, "The heatmap"),
+  after `most interpreted`, `run: NAME blocks entered E times, whole N instructions;
+  their exits say M, D fewer (blocks left early)`, then the ten highest by times run
+  (`most run`) and by cost (`most cost`, in cycles: times run x the price of the plan
+  that was taken), of the instructions, and of the `pairs` and `triples` that follow
+  each other in a block. `--heatmap FILE` writes every count as JSON lines (`cost` in
+  thousandths of a cycle, `interpreted` the runs in the interpreter, `unpriced` those
+  in code that is no plan's: neither has a cost), which `tools/prof/heatmap.py FILE`
+  turns into tables, and into a chart with `--svg OUT`.
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.
 * `--log 4` on Horizon (the Switch and the Switch 2, a build with the
   kernel: the `hle` and `mle` modes): the IPC trace. One line for each

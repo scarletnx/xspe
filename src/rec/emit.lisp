@@ -2970,9 +2970,10 @@
             store-word)
        nil)))
 
-(defmacro define-rec-interp-counts (prefix entries)
+(defmacro define-rec-interp-counts (prefix entries &key also)
   "Per-instruction interpreter-fallback counters and top-10 summary printer for PREFIX.
-   ENTRIES is a list of (flat-index . lowercase-name) pairs; zero overhead on native instructions."
+   ENTRIES is a list of (flat-index . lowercase-name) pairs; zero overhead on native instructions.
+   ALSO: forms that the summary's printer ends with."
   (let* ((p (symbol-name prefix))
          (counts (intern (format nil "*~A-INTERP-COUNTS*" p) :rec))
          (top10 (intern (format nil "*~A-INTERP-TOP10*" p) :rec))
@@ -3031,4 +3032,5 @@
                  (host-write-string " ")
                  (host-write-udec (aref ,counts idx))))
              (host-newline))
+           ,@also
            nil)))))

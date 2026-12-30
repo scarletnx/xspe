@@ -4849,6 +4849,8 @@
                                          (rec-begin-insn)
                                          ,@(first ordered)
                                          ,@(and contract '((setq *rec-contract-natives* (+ *rec-contract-natives* 1))))
+                                         ,@(and (rec-heat-p) (integerp (first v))
+                                                `((setq *rec-heat-price* ,(+ 1 (min #xFFFFFFFE (max 0 (first v)))))))
                                          ,@(and (variant-vec-p v) '((rec-vec-begin)))
                                          ,@(if fold-rd
                                                `((if (and (= *rec-aot* 0) (rec-const-sure-p)

@@ -109,6 +109,19 @@
   0)
 (host-does :blobcache host-blobcache-kit-get host-blobcache-kit-put)
 
+(define-host-setting "HEATMAP" "FILE"
+  "write which guest instructions and chains of them the recompiled blocks ran, as JSON lines, to FILE (docs/run.md)"
+  :when :guest-profile)
+
+;; the console text that follows goes to the file the setting NAME gives (ON 1; made at the first call, then added to)
+;; -> 1, or 0 when there is none; or the text is the run's again (ON 0)
+(defmacro define-rec-heat-hosts ()
+  (when (rec-heat-p)
+    '(defhost host-console-file ((name string) (on u8)) u8
+       (declare (ignore name on))
+       0)))
+(define-rec-heat-hosts)
+
 (defhost host-mem-base () u32
   0)
 
