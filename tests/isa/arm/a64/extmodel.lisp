@@ -4,7 +4,7 @@
 (in-package :isa.a64)
 
 (defmodel extfeat :family a64 :isa a64
-  :doc "A64 test model with HBC, BF16, JSCVT, FRINTTS, BTI, CHK, CLRBHB, CSDB, DGH, GCS and PAuth"
+  :doc "A64 test model with HBC, BF16, JSCVT, FRINTTS, BTI, CHK, CLRBHB, CSDB, DGH, GCS, WFXT and PAuth"
   :features (:lor :rcpc :rcpc2 :lse :rdm :dotprod :fp16 :flagm :ras :pauth :pauth2 :qarma5
-             :hbc :bf16 :jscvt :frintts :bti :chk :clrbhb :csdb :dgh :gcs)
+             :hbc :bf16 :jscvt :frintts :bti :chk :clrbhb :csdb :dgh :gcs :wfxt)
   :va-bits 39)
