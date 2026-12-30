@@ -6,4 +6,6 @@ a product and a sum of doubles: as given, xmm mulsd.xmm.xmm/m64, xmm addsd.xmm.x
 questions to the prover: 0
 a sum and a difference: as given, add.r/m64.r64, sub.r/m64.r64
 questions to the prover: 2
+two that hold neither beside them: cheaper, sub.r/m32.r32, shr.r/m32.imm8 of sub.r/m32.r32, , add.r/m32.imm32
+writes walked: 1
 [exit 0]

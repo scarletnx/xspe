@@ -137,6 +137,20 @@
                                       (if (integerp v) (ldb (byte 32 0) v) v))))
         expr))
 
+  (defun write-ids (holds w ids)
+    "the IDs (PLAN-ID-TABLE) of the plans in write W ((target . plan)), a table of them, kept in HOLDS"
+    (or (gethash w holds)
+        (setf (gethash w holds)
+              (let ((set (make-hash-table :test 'eql)) (seen (make-hash-table :test 'eq)))
+                (labels ((walk (x)
+                           (when (and (consp x) (not (gethash x seen)))
+                             (setf (gethash x seen) t)
+                             (let ((id (gethash x ids))) (when id (setf (gethash id set) t)))
+                             (walk (car x))
+                             (walk (cdr x)))))
+                  (walk (cdr w)))
+                set))))
+
   (defun writes-one-form (cost costs writes)
     "-> COST and WRITES, or a cheaper set of the same values. Each write took its cheapest plan alone, so two of
      them may compute one thing in two forms (a 32-bit and a 64-bit SUB of the same registers, the result and its
@@ -146,7 +160,8 @@
      of, so it answers :unknown, and after a second of a single-precision instruction's circuit. COSTS: the writes' own"
     (loop
       (let ((ids (plan-id-table (mapcar #'cdr writes))) (seen (make-hash-table :test 'eql))
-            (keys (make-hash-table :test 'equal)) (groups nil) (won nil) (tiles nil))
+            (keys (make-hash-table :test 'equal)) (groups nil) (won nil) (tiles nil)
+            (holds (make-hash-table :test 'eq)))
         (labels ((walk (p)
                    (unless (or (null p) (member (car p) '(:leaf :call)) (gethash (gethash p ids) seen))
                      (setf (gethash (gethash p ids) seen) t)
@@ -161,14 +176,16 @@
                            (mapc #'walk (cddddr p))))))
                  (whole-p (w) (eq (write-kind (car w)) :i64))
                  (with-form (p q)
-                   (mapcar (lambda (w)
-                             (if (whole-p w)
-                                 (cons (car w) (core:dag-walk (lambda (x) (if (and (consp x) (eql (gethash x ids) (gethash p ids)))
-                                                                              (values q t)
-                                                                              (values nil nil)))
-                                                              (cdr w)))
-                                 w))
-                           writes))
+                   (let ((id (gethash p ids)))
+                     (mapcar (lambda (w)
+                               ;; a write that does not hold P stays as it is: no walk to find that out again
+                               (if (and (whole-p w) (gethash id (write-ids holds w ids)))
+                                   (cons (car w) (core:dag-walk (lambda (x) (if (and (consp x) (eql (gethash x ids) id))
+                                                                                (values q t)
+                                                                                (values nil nil)))
+                                                                (cdr w)))
+                                   w))
+                             writes)))
                  (proved-p (new old)
                    (let ((h (catch 'unprovable (host-plan-expr old *isel-host*))))
                      (and (not (and (consp h) (eq (car h) :unsupported)))

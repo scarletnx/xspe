@@ -53,4 +53,10 @@
       (one-show "a sum and a difference" (one-op2 'isa.x86::add.r/m64.r64 (one-reg 5) (one-reg 6))
                 (one-op2 'isa.x86::sub.r/m64.r64 (one-reg 5) (one-reg 6)))
       (format t "questions to the prover: ~D~%" asked)
-      (setf (fdefinition 'prove-same) prove))))
+      (setf (fdefinition 'prove-same) prove))
+    ;; a form is written into the writes that hold the one it replaces, and no other write is walked for it
+    (let ((walked 0) (walk (fdefinition 'core:dag-walk)))
+      (setf (fdefinition 'core:dag-walk) (lambda (&rest a) (incf walked) (apply walk a)))
+      (one-show "two that hold neither beside them" sub32 (one-sign sub64) (one-reg 7) (one-add '(wrap 32 (- (+ imm 1)))))
+      (format t "writes walked: ~D~%" walked)
+      (setf (fdefinition 'core:dag-walk) walk))))
