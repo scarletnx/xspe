@@ -381,6 +381,7 @@ set(XSPE_CORE_GRV
     ${CMAKE_CURRENT_LIST_DIR}/core/grvpeep.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvcover.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvenc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/grvdecl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvalloc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvpack.lisp)

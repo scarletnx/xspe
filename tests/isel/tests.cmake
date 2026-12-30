@@ -691,6 +691,9 @@ xspe_eval_test(isel_grvenc ${XSPE_CORE} ${XSPE_RSX} ${XSPE_ADRENO_A610} ${XSPE_I
     ${CMAKE_CURRENT_LIST_DIR}/grvenc.lisp)
 xspe_lower_run(isel_grvenc_low isel_grvenc_low ${XSPE_CORE} ${XSPE_ADRENO_A610} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
     ${CMAKE_CURRENT_LIST_DIR}/grvenclow.lisp NO_ECL)
+# shared declarative GPU backend derivation (src/core/grvdecl.lisp): DEFREGS/DEFINSN introspection across CUDA, DXBC, SM89, Adreno
+xspe_eval_test(isel_grvdecl ${XSPE_CORE} ${XSPE_CUDA} ${XSPE_DXBC} ${XSPE_NVSASS_SM89} ${XSPE_ADRENO_A610} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${CMAKE_CURRENT_LIST_DIR}/grvdecl.lisp)
 # RSX fragment programs as grv graphs (src/isel/rsxgrv.lisp): FP-RUN against GRVRUN bit for bit, on random and
 # structured programs; the cover's identities proved
 xspe_eval_test(isel_rsxgrv ${XSPE_CORE} ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
@@ -1964,6 +1967,7 @@ endif()
 # the exact float model), straight-line graphs compiled to PTX modules
 set(grvcuda_plans ${CMAKE_CURRENT_BINARY_DIR}/grvcudapl.lisp)
 set(grvcuda_plans_in ${XSPE_CORE} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CUDA} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/core/grvenc.lisp ${PROJECT_SOURCE_DIR}/src/core/grvdecl.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvcuda.lisp)
 add_custom_command(OUTPUT ${grvcuda_plans}
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${grvcuda_plans_in}"
@@ -1973,8 +1977,9 @@ add_custom_command(OUTPUT ${grvcuda_plans}
     COMMENT "isel: grv's plans on CUDA/PTX, the exact float model"
     VERBATIM)
 add_custom_target(grvcuda_plans ALL DEPENDS ${grvcuda_plans})
-set(grvcuda_grv ${grvspv_grv_exact} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvcuda.lisp
-    ${grvcuda_plans} ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp)
+set(grvcuda_grv ${grvspv_grv_exact} ${PROJECT_SOURCE_DIR}/src/core/grvenc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvdecl.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvcuda.lisp ${grvcuda_plans} ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp)
 xspe_eval_test(isel_grvcuda ${XSPE_CORE} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CUDA} ${grvcuda_grv}
     ${CMAKE_CURRENT_LIST_DIR}/grvcuda.lisp)
 # SPIR-V -> CUDA/PTX through grv: each SPIR-V operation's plan on grv's kinds (grvop.lisp), lowered by grvcuda.lisp
