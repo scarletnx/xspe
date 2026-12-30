@@ -557,6 +557,16 @@
                                                   (lambda (target) (declare (ignore target)) :v128))
                                          plan)))))))))))))))))
 
+  (defun vec-lane-insert (expr)
+    "a register with one lane replaced at a place known at run time alone, (wrap 128 (set-lane-le w x at v)), as
+     the map of its lanes: V where the lane's place is AT, X's lane elsewhere; nil for any other"
+    (let ((inner (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) 128) (third expr))))
+      (when (and (consp inner) (eq (car inner) 'set-lane-le) (member (second inner) '(8 16 32))
+                 (not (integerp (fourth inner))))
+        (destructuring-bind (w x at v) (cdr inner)
+          (list 'vmap w (list 'lambda '(%a %k) (list 'if (list '= '%k (list 'wrap w at)) (list 'wrap w v) '%a)) x
+                (loop for k below (floor 128 w) sum (ash k (* k w))))))))
+
   (defun vec-narrow-split (expr)
     "a map of W-bit lanes, each F of one lane of 2W bits picked by the lane's place (a saturating pack, its flags), as
      -> (values PICK MAPS): the same map with each source register a hole and F gone, a byte gather, and ((hole . F
@@ -600,6 +610,10 @@
       (when sc (return-from vec-lane-cover-1 (values sc splan))))
     (multiple-value-bind (gc gplan) (funcall (getf ops :perm-cover) tiles expr kind leaves memo)
       (when gc (return-from vec-lane-cover-1 (values gc gplan))))
+    (let ((insert (and (eq kind :v128) (vec-lane-insert expr))))
+      (when insert
+        (multiple-value-bind (c plan) (funcall (getf ops :cover) (funcall (getf ops :simp) insert) kind leaves memo)
+          (when c (return-from vec-lane-cover-1 (values c plan))))))
     (when (eq kind :v128)
       (multiple-value-bind (gather maps) (vec-narrow-split expr)
         (when gather
