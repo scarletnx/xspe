@@ -1008,6 +1008,11 @@
   (declare (type a64 cpu) (type (unsigned-byte 32) max))
   (a64-run cpu 0 max))
 
+;; the run summary's lines of that second recompiler: none here
+(declaim (notinline os-arm-say-summary))
+(defun os-arm-say-summary ()
+  nil)
+
 ;; The code at [A, A + SIZE) is gone (ldr:ro's unload of an NRO, src/os/horizon/service/ldr.lisp; a view of code
 ;; unmapped, codemem.lisp): other code can come to the same addresses later. The interpreter keeps nothing of guest code; the recompiler
 ;; (src/rec/a64x86.lisp) defines this again, to drop its blocks before the next run.

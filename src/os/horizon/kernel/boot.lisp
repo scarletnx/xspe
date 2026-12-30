@@ -264,6 +264,7 @@
   "the kernel's lines in the summary of a run, whatever ended it: the services the kit does not serve, the heap
    the program set"
   (os.horizon.ipc:not-served-say)
-  (vm-say-heap))
+  (vm-say-heap)
+  (os-arm-say-summary))
 
 (defun horizon-clock () (clock-now))
