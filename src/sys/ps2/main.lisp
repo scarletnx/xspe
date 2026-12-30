@@ -47,12 +47,14 @@
 ;; and IOP HLE, the devices; RAM in guest memory.
 ;; Version 1: isa.mips:mips moves rec-spill ahead of ictag and isa.vu:vu moves rec-spill ahead of dc-words,
 ;; changing the byte layout of *ee*, *iop*, *vu0*, and *vu1*
+;; Version 2: isa.mips:mips splits vf into vflo/vfhi (32x64 each) and widens vacc to u128 (16-byte aligned;
+;; fields before vflo and from rspvr onward keep their exact offsets, so PS1/PSP/N64 are unaffected)
 (define-state :packages (:sys.ps2)
               :variables (*state-version*)
               :except (sys.ps2::*iop-blocks*
                        ;; the pictures whose hashes the device layer makes later (show.lisp): the run's, not the machine's
                        sys.ps2::*gs-hash-pics* sys.ps2::*gs-hash-sizes* sys.ps2::*gs-hash-head* sys.ps2::*gs-hash-n*))
-(defconstant ps2-state-version 1)
+(defconstant ps2-state-version 2)
 
 ;; VU1's recompiler (src/rec/ps2x86.lisp), in a build that has it: on unless --interp or --vu1-interp
 (defmacro ps2-vu1-rec-options ()
