@@ -2,10 +2,13 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;; what the recompilers of a kit share (docs/rec.md, "Two recompilers in one kit"): --interp's switch, and how the
-;; second asks the first to empty the region
+;; second asks the first to empty the region (block.lisp, DEFINE-REC-REGION-WISH)
 (defpackage :rec-kit
   (:use :cl :core)
-  (:export #:*rec-enabled* #:region-empty))
+  (:export #:*rec-enabled* #:*region-full* #:*shared*))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar rec-kit:*shared* nil "true in a kit whose region has the blocks of two recompilers (second.lisp)"))
 
 (defpackage :rec
   (:use :cl :core :isel)

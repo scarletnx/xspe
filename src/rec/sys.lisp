@@ -124,7 +124,6 @@
              (rec-sys-drain-dirty)
              (host-rec-unlock)
              (rec-resume-world))
-           (rec-region-following)
            nil)
 
          ,@(if smp
@@ -203,6 +202,7 @@
                     under rec-lock when translator TLS is shared) and publishes metadata before host-rec-tag-set
                     release under rec-lock so concurrent SMP readers never see stale data"
                    (declare (type u64 pc key tag-pa) (type u32 pg))
+                   (rec-region-following)
                    (let ((slot (rec-slot key)) (tag (wrap 64 (+ key 1))))
                      (declare (type u32 slot) (type u64 tag))
                      (when (and (= (host-rec-tag *rec-tag* slot) tag)
@@ -255,6 +255,7 @@
                    "the slot of the block of KEY, at PC in page PG, made if there is none. KEY is never 0, the key of
                     a dropped block's place, nor all ones, an empty one's"
                    (declare (type u64 pc key) (type u32 pg))
+                   (rec-region-following)
                    (let ((slot (rec-slot key)))
                      (declare (type u32 slot))
                      (if (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
@@ -262,7 +263,9 @@
                          ;; a full region drops every block first, and the lists with them (rec-reset-others)
                          (let ((s (rec-lookup-key pc key)))
                            (declare (type u32 s))
-                           ,@enlist
+                           ,@(if (rec-second-p) ; no block where the region is full (REC-NO-BLOCK): none to put in a list
+                                 `((when (= (aref *rec-tag* s) (wrap 64 (+ key 1))) ,@enlist))
+                                 enlist)
                            s))))))))))
 
 ;;; (define-rec-sys-ctx :low-bit B :max N :first F :on-reset FORM): the numbers are in the bits from B up, each used

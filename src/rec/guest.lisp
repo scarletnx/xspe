@@ -1723,6 +1723,7 @@
                 "the slot of the block at virtual PC stored under KEY: compiled lock-free outside rec-lock
                  (or serialized under rec-lock when translator TLS is shared)"
                 (declare (type u64 pc key))
+                (rec-region-following)
                 (let ((slot (rec-slot key)) (tag (wrap 64 (+ key 1))))
                   (if (= (host-rec-tag *rec-tag* slot) tag)
                       slot
@@ -1762,6 +1763,7 @@
                  rec-lock (or serialized under rec-lock when translator TLS is shared),
                  then deduplicated and published under rec-lock (block.lisp)"
                 (declare (type u64 pc))
+                (rec-region-following)
                 (let ((slot (rec-slot pc)) (key (wrap 64 (+ pc 1))))
                   (if (= (host-rec-tag *rec-tag* slot) key)
                       slot

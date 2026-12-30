@@ -615,14 +615,28 @@
 (declaim (type u32 *rec-region-resets*))
 (defparameter *rec-region-resets* 0 "the region's resets (host-code-resets) that this table's blocks are of")
 
+(defmacro define-rec-region-wish ()
+  "what a kit's second recompiler (docs/rec.md) asks of the first, the region's owner. The second runs on the owner's host
+   thread, and that may be from inside one of the owner's blocks: a device's access that lets the other CPU catch up. So it
+   never empties the region, which has the block that the access returns to. It leaves the wish, and interprets what has
+   no block; the owner grants it before its next lookup, where it empties the region for itself too"
+  (when (and rec-kit:*shared* (not (rec-second-p)))
+    '(progn (declaim (type u8 rec-kit:*region-full*))
+            (defparameter rec-kit:*region-full* 0 "1: a block of the second recompiler did not fit in the region"))))
+(define-rec-region-wish)
+
 (defmacro rec-region-reset ()
   "the region emptied, by the recompiler that owns it: a kit's second one has its blocks there too, and only drops its
    table (REC-REGION-FOLLOW)"
-  (if (rec-second-p) nil '(host-code-reset)))
+  (cond ((rec-second-p) nil)
+        (rec-kit:*shared* '(progn (host-code-reset) (setq rec-kit:*region-full* 0)))
+        (t '(host-code-reset))))
 
 (defmacro rec-region-following ()
-  "in a kit's second recompiler, before a block is looked up: REC-REGION-FOLLOW"
-  (when (rec-second-p) '(rec-region-follow)))
+  "in a kit with two recompilers, before a block is looked up, no lock held: the second's REC-REGION-FOLLOW, the owner's
+   REC-REGION-GRANT"
+  (cond ((rec-second-p) '(rec-region-follow))
+        (rec-kit:*shared* '(rec-region-grant))))
 
 (defun rec-reset ()
   "drop every block, of every table in the region (no other thread running
@@ -883,9 +897,40 @@
         ((= local 1) 3)
         (t 0)))
 
-(defmacro rec-region-give-up (cause)
-  "in a kit's second recompiler: the region, full (CAUSE 1), is emptied by its owner"
-  (when (rec-second-p) `(when (= ,cause 1) (rec-kit:region-empty))))
+(defmacro rec-region-wait (fn key)
+  "in a kit's second recompiler, in the function FN, whose block of KEY did not fit: when it is the region that is full, FN
+   leaves the wish to the region's owner and returns no block"
+  (when (rec-second-p)
+    `(when (= (rec-full-cause *rec-pos* 0) 1)
+       (setq rec-kit:*region-full* 1)
+       (return-from ,fn (rec-no-block ,key)))))
+
+(defmacro rec-region-waiting (fn key)
+  "there too, where FN found no block of KEY: while the wish waits none is translated"
+  (when (rec-second-p)
+    `(when (= rec-kit:*region-full* 1) (return-from ,fn (rec-no-block ,key)))))
+
+(defmacro define-rec-no-block ()
+  (when (rec-second-p)
+    '(progn
+      (declaim (type u64 *rec-region-waits*))
+      (defparameter *rec-region-waits* 0 "lookups that found no block and made none, as the region was full")
+      (defun rec-no-block (key)
+       "the slot that the block of KEY would take, with no instruction in it: the run loops interpret. Its tag stays, so the
+        next lookup finds no block either"
+       (declare (type u64 key))
+       (let ((slot (rec-slot key)))
+         (declare (type u32 slot))
+         (setq *rec-region-waits* (+ *rec-region-waits* 1))
+         (setf (aref *rec-len* slot) 0 (aref *rec-mask* slot) 0 (aref *rec-hook* slot) 0)
+         slot)))))
+(define-rec-no-block)
+
+(defmacro rec-say-region-waits ()
+  (when (rec-second-p)
+    '(unless (= *rec-region-waits* 0)
+      (host-write-string "run: interpreted for want of room, until the region's owner emptied it: ")
+      (host-write-udec *rec-region-waits*) (host-write-string " lookups") (host-newline))))
 
 (defun rec-reset-for (cause)
   "every block dropped for CAUSE (rec-full-cause), counted with its numbers"
@@ -895,14 +940,13 @@
         ((= cause 4) (setq *rec-resets-cells* (+ *rec-resets-cells* 1)))
         (t (setq *rec-resets-local* (+ *rec-resets-local* 1))))
   (setq *rec-resets* (+ *rec-resets* 1))
-  ;; a kit's second recompiler has the region's owner empty it
-  (rec-region-give-up cause)
   (rec-reset))
 
 (defun rec-say-cache ()
   "the code cache's lines of a run's summary: the resets by cause with the
    numbers of the last of each, when there was one, and the room in use at
    the end, which tells a run with no reset how near one it came"
+  (rec-say-region-waits)
   (unless (= *rec-resets* 0)
     (host-write-string "run: code cache resets: region full ") (host-write-udec *rec-resets-region*)
     (host-write-string " (at the last, ") (host-write-udec (floor *rec-reset-used* 1024))
@@ -950,15 +994,15 @@
   (rec-resume-world)
   nil)
 
-;; what a kit's second recompiler (docs/rec.md) asks of the first, the region's owner. The second runs on the owner's
-;; host thread, between its runs, and holds no lock
-(defmacro define-rec-region-owner ()
-  (unless (rec-second-p)
-    `(defun rec-kit:region-empty ()
-       "the region is full: it is emptied, the owner's table with it"
-       (rec-room *rec-gen* 1)
+(defmacro define-rec-region-grant ()
+  (when (and rec-kit:*shared* (not (rec-second-p)))
+    '(defun rec-region-grant ()
+       "the region emptied, this table with it, when the second recompiler wished it (DEFINE-REC-REGION-WISH)"
+       (let ((gen *rec-gen*))            ; read first: another thread may grant it meanwhile
+         (declare (type u32 gen))
+         (unless (= rec-kit:*region-full* 0) (rec-room gen 1)))
        nil)))
-(define-rec-region-owner)
+(define-rec-region-grant)
 
 (declaim (type u8 *rec-stale* *rec-gone-all*) (type u32 *rec-gone-n* *rec-told*) (type u64 *rec-lines-gone*)
          (type (simple-array u64 (64)) *rec-gone-at* *rec-gone-len*) (type (simple-array u64 (16)) *rec-made-at*)
@@ -1544,6 +1588,7 @@
       ;; the drop giving the one its code names to the next block
       (let ((slot (rec-commit-block key n entry mask cell)))
         (when (and (= slot +rec-no-room+) (= drop 1))
+          (rec-region-wait rec-translate-key key)
           (rec-reset-for (rec-full-cause *rec-pos* 0))
           (when (= *rec-chain* 1)
             (setq cell (if (or (= *rec-blk-known* 1) (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
@@ -1587,7 +1632,8 @@
   (let ((slot (rec-slot key)))
     (if (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
         slot
-        (rec-with-translate-bucket (rec-translate-key pc key)))))
+        (progn (rec-region-waiting rec-lookup-key key)
+               (rec-with-translate-bucket (rec-translate-key pc key))))))
 
 (declaim (notinline rec-lookup)) ; a define-rec-guest guest makes its own (ppcx86.lisp)
 (defun rec-lookup (pc)

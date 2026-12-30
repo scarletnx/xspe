@@ -528,6 +528,7 @@ if(XSPE_MACHINE STREQUAL "md" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64
     # and beside it the Z80's, a kit's second recompiler (docs/rec.md, "Two recompilers in one kit"), both in one region
     xspe_rec_second_guest(rec_second_z80 "${rec_auto_gen}" z80 x86)
     set(rec_second_lisp ${rec_m68k_lisp})
+    xspe_rec_shared(rec_second_lisp)
     list(APPEND rec_second_lisp ${CMAKE_CURRENT_LIST_DIR}/m68kdiff.lisp)
     list(FIND rec_second_lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp at)
     list(INSERT rec_second_lisp ${at} ${XSPE_ISEL_Z80X86})

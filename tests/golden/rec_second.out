@@ -15,7 +15,12 @@ md: nothing answers at 4EF866 (pc 000204): reads 0 and writes nothing, counted
 m68kdiff: 17 programs, 0 failures, code lines dropped 98
 m68kdiff: 16 register-mode programs, 0 failures, native instructions run 171933
 rec_z80_x86: OK
-the 68000's recompiler emptied the region for the Z80's: 1
+the region while the Z80's blocks did not fit: emptied 0, its owner asked to 1
+rec_z80_x86: OK
+translated for nothing while it waits: 0
+emptied at the owner's next lookup: 1
+rec_z80_x86: OK
+and the Z80's blocks are made again: 1
 md: nothing answers at 5165E8 (pc 000212): reads 0 and writes nothing, counted
 md: nothing answers at 5165E8 (pc 000212): reads 0 and writes nothing, counted
 md: nothing answers at 8B8DB0 (pc 00021A): reads 0 and writes nothing, counted
@@ -33,24 +38,11 @@ md: nothing answers at 4EF866 (pc 000204): reads 0 and writes nothing, counted
 m68kdiff: 17 programs, 0 failures, code lines dropped 197
 m68kdiff: 16 register-mode programs, 0 failures, native instructions run 431053
 rec_z80_x86: OK
-the 68000's recompiler emptied the region for the Z80's: 1
-md: nothing answers at 5165E8 (pc 000212): reads 0 and writes nothing, counted
-md: nothing answers at 5165E8 (pc 000212): reads 0 and writes nothing, counted
-md: nothing answers at 8B8DB0 (pc 00021A): reads 0 and writes nothing, counted
-md: nothing answers at 8B8DB0 (pc 00021A): reads 0 and writes nothing, counted
-md: nothing answers at D42AB4 (pc 00022C): reads 0 and writes nothing, counted
-md: nothing answers at D42AB4 (pc 00022C): reads 0 and writes nothing, counted
-md: nothing answers at 42F03A (pc 000248): reads 0 and writes nothing, counted
-md: nothing answers at 42F03A (pc 000248): reads 0 and writes nothing, counted
-md: nothing answers at B26C5C (pc 00021E): reads 0 and writes nothing, counted
-md: nothing answers at B26C5C (pc 00021E): reads 0 and writes nothing, counted
-md: nothing answers at C057AA (pc 00025C): reads 0 and writes nothing, counted
-md: nothing answers at C057AA (pc 00025C): reads 0 and writes nothing, counted
-md: nothing answers at 4EF866 (pc 000204): reads 0 and writes nothing, counted
-md: nothing answers at 4EF866 (pc 000204): reads 0 and writes nothing, counted
-m68kdiff: 17 programs, 0 failures, code lines dropped 296
-m68kdiff: 16 register-mode programs, 0 failures, native instructions run 690173
+the region while the Z80's blocks did not fit: emptied 0, its owner asked to 1
 rec_z80_x86: OK
-the 68000's recompiler emptied the region for the Z80's: 1
+translated for nothing while it waits: 0
+emptied at the owner's next lookup: 1
+rec_z80_x86: OK
+and the Z80's blocks are made again: 1
 blocks made and native instructions counted by each: 1
 the Z80's switch after the 68000's is off: 0
