@@ -195,7 +195,7 @@ def test_cmake_area_added(cmake_exe, bad):
         ('one after it', 'core;form;a', 'pkg;form;b', 'form;pkg;b'),
         ('one that does not name it', 'core;form;a', 'pkg;b', 'pkg;b'),
         ('another file twice is the first area\'s', 'core;save;form', 'save;b', 'b'),
-        ('both forms', 'core;form;map', 'map;form;b', 'form;map;b'),
+        ('both forms, in the area\'s order', 'core;form;map', 'map;form;b', 'map;form;b'),
         ('nothing', 'core;form', '', ''),
     ):
         rc, out = run_cmake_probe(

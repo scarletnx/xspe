@@ -31,7 +31,7 @@
     #:mx-gob-x #:mx-gob-y #:mx-bl-gobs-x #:mx-bl-block-rows #:mx-bl-block-size
     #:mx-bl-x #:mx-bl-yz #:mx-bl-offset #:mx-bl-size #:mx-mip-bh #:mx-mip-bd
     #:mx-band-step #:mx-stage-bl-gob-rows #:mx-stage-bl-slice
-    ;; GMMU page tables (gen/gmmu.lisp, mmu.lisp)
+    ;; GMMU page tables (gen/gmmu.lisp, gmmufmt.lisp, mmu.lisp)
     #:+gmmu-va-bits+ #:+gmmu-va-limit+ #:+gmmu-page+ #:+gmmu-kind-pitch+ #:mx-valid-va-p
     #:gm20b-gmmu-64k #:gm20b-gmmu-128k #:gm20b-pde #:gm20b-pte
     #:gmmu #:gmmu-reset #:gmmu-map #:gmmu-unmap #:gmmu-set-kind #:gmmu-translate #:gmmu-translate-run #:gmmu-kind #:gmmu-set-big-page

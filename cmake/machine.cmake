@@ -156,7 +156,7 @@ endfunction()
 #
 # The files that an area appended to the list <before_var>, which is <now_var> since: those that no area before it had,
 # and each <form> that it names (the file of a form that many areas use: src/core/devreg.lisp), also when an area before
-# it named that one too. A test loads core and one area, and needs the form then.
+# it named that one too, in the area's order. A test loads core and one area, and needs the form then.
 function(xspe_area_added out_var before_var now_var)
     set(_added ${${now_var}})
     list(REMOVE_ITEM _added ${${before_var}})
@@ -164,11 +164,13 @@ function(xspe_area_added out_var before_var now_var)
     list(LENGTH ${now_var} _has)
     if(_has GREATER _had)
         list(SUBLIST ${now_var} ${_had} -1 _named)
-        foreach(_form ${ARGN})
-            if(_form IN_LIST _named AND NOT _form IN_LIST _added)
-                list(PREPEND _added ${_form})
+        set(_forms)
+        foreach(_form ${_named})
+            if(_form IN_LIST ARGN AND NOT _form IN_LIST _added)
+                list(APPEND _forms ${_form})
             endif()
         endforeach()
+        list(PREPEND _added ${_forms})
     endif()
     set(${out_var} ${_added} PARENT_SCOPE)
 endfunction()

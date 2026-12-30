@@ -644,7 +644,8 @@ foreach(area ${xspe_areas})
     elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
         set(before ${XSPE_LISP})
         include(${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
-        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_DEVREG} ${XSPE_CORE_DOD} ${XSPE_CORE_PATHNAME} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT})
+        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_DEVREG} ${XSPE_CORE_DOD} ${XSPE_CORE_PATHNAME} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT}
+            ${XSPE_DEV_GPU_NVGPU_GMMUFMT})
         list(REMOVE_DUPLICATES XSPE_LISP)
         # an area with an ISA's name (dev/audio/spu, the sound chips' voices, beside isa/spu, the Cell's SPU)
         # takes its folder's name in front, XSPE_DEV_AUDIO_SPU: XSPE_SPU stays the ISA's files

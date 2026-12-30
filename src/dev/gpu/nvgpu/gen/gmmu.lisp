@@ -18,7 +18,7 @@
 ;;;;   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ;;;;
 ;;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_gmmu_regen checks this file
-;;;; against a fresh run. src/dev/gpu/nvgpu/mmu.lisp gives the fields their classes (src/core/pt.lisp):
+;;;; against a fresh run. src/dev/gpu/nvgpu/gmmufmt.lisp gives the fields their classes (src/core/pt.lisp):
 ;;;; (defptentry ENTRY (FIELD HI LO [:values ((:VALUE N)...)])...), bits of the 64-bit entry, LSB-0.
 
 (in-package :dev.gpu.nvgpu)

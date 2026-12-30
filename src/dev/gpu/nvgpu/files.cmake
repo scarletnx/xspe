@@ -17,6 +17,12 @@ if(NOT XSPE_DEV_GPU_NVGPU_MODEL IN_LIST xspe_nvgpu_models)
     message(FATAL_ERROR "XSPE_DEV_GPU_NVGPU_MODEL=${XSPE_DEV_GPU_NVGPU_MODEL}: no such model (${xspe_nvgpu_models})")
 endif()
 
+# the format of the GMMU's page tables, which needs core alone: a guest's tables are of it too (src/dev/soc/tegra)
+set(XSPE_DEV_GPU_NVGPU_GMMUFMT
+    ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/gmmu.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gmmufmt.lisp)
+
 foreach(m ${xspe_nvgpu_models})
     foreach(p methods qmd macro)
         file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/model/${m}.lisp xspe_nvgpu_${p} REGEX ":${p} :[a-z0-9]+")
@@ -40,6 +46,7 @@ foreach(m ${xspe_nvgpu_models})
         ${CMAKE_CURRENT_LIST_DIR}/syncpt.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gob.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/gmmu.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/gmmufmt.lisp
         ${CMAKE_CURRENT_LIST_DIR}/mmu.lisp
         ${XSPE_CORE_STREAMBRIDGE}
         ${CMAKE_CURRENT_LIST_DIR}/stream.lisp

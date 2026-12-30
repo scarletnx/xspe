@@ -50,7 +50,7 @@
 ;;;;   define-mx-sph, from cla097sph.h (version 3) and clc797sph.h (version 4), one form for each type of header
 ;;;;   (1 the vertex, tessellation and geometry programs', 2 the pixel programs') of each version.
 ;;;;
-;;;;   part gmmu (gen/gmmu.lisp; mmu.lisp reads them): the GMMU's page directory and page table entries, from
+;;;;   part gmmu (gen/gmmu.lisp; gmmufmt.lisp reads them): the GMMU's page directory and page table entries, from
 ;;;;   nvgpu's hw_gmmu_<chip>.h ([NVGPU], MIT):
 ;;;;     (defptentry CHIP-pde (FIELD HI LO [:values ((:VALUE N) ...)]) ...)
 ;;;;     (defptentry CHIP-pte ...)
@@ -542,7 +542,7 @@
              (emit-line))
             ((string= part "gmmu")
              (made "maxwell_gmmu_regen") (emit-line "")
-             (emit-line ";;;; against a fresh run. src/dev/gpu/nvgpu/mmu.lisp gives the fields their classes (src/core/pt.lisp):")
+             (emit-line ";;;; against a fresh run. src/dev/gpu/nvgpu/gmmufmt.lisp gives the fields their classes (src/core/pt.lisp):")
              (emit-line ";;;; (defptentry ENTRY (FIELD HI LO [:values ((:VALUE N)...)])...), bits of the 64-bit entry, LSB-0.")
              (emit-line))
             ((string= part "tex")

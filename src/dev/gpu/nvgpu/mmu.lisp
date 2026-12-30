@@ -6,22 +6,12 @@
 ;;;;
 ;;;; The GPU reads and writes guest memory through its own address space:
 ;;;; 40 bits (the characteristics' gpu_va_bit_count, 0x28), pages of 4 KiB
-;;;; and big pages of 64 KiB or 128 KiB. The GM20B's tables have two levels:
-;;;; a page directory whose entry is dual (a table of small pages and one of
-;;;; big pages for the same range), and the page tables. The entries' bits
-;;;; are nvgpu's hw_gmmu_gm20b.h ([NVGPU], gen/gmmu.lisp, tools/isagen/mx.lisp
-;;;; --gmmu); nouveau's GM200 and GM20B code ([NOUVEAU-VMM], vmmgf100.c,
-;;;; vmmgm200.c, vmmgm20b.c) writes the same bits, and gives the index bits
-;;;; of each level for each big page size (its desc tables: a directory of
-;;;; 2^13 entries over 2^15 small or 2^10 big pages with 128 KiB pages,
-;;;; 2^14 over 2^14 or 2^10 with 64 KiB pages). A program picks the big
-;;;; page size at ALLOC_AS_EX: both layouts are in the build, and the table
-;;;; takes one (PT-SET-LAYOUT) while it is empty (the maintainer's answer
-;;;; to question 3 of C3). The walk reads the big page's entry first:
-;;;; nouveau writes an invalid big entry with PRIV set to tell the MMU to
-;;;; ignore the small entries under it (vmmgk104.c, gk104_vmm_lpt_invalid),
-;;;; so the MMU reads the big entry before the small ones. The kit never
-;;;; writes that entry, and keeps one size mapped at a page.
+;;;; and big pages of 64 KiB or 128 KiB, in tables of the GM20B's format
+;;;; (gmmufmt.lisp). A program picks the big page size at ALLOC_AS_EX: both
+;;;; layouts are in the build, and the table takes one (PT-SET-LAYOUT) while
+;;;; it is empty (the maintainer's answer to question 3 of C3). The kit never
+;;;; writes an invalid big entry over small ones, and keeps one size mapped
+;;;; at a page.
 ;;;;
 ;;;; The build chooses the form (src/core/pt.lisp): the fine form keeps the
 ;;;; GM20B's words and checks the permissions, with the fault hook; the
@@ -66,36 +56,6 @@
   "1 when ADDR is a non-zero 40-bit Maxwell GMMU virtual address, else 0."
   (declare (type (unsigned-byte 64) addr))
   (if (and (/= addr 0) (< addr +gmmu-va-limit+)) 1 0))
-
-;; The classes of the generated fields. The tables and the pages are in
-;; system memory, not coherent, as nvgpu maps them on a Tegra *(unverified)*.
-(defptfmt gm20b-gmmu-64k
-  :va-bits 40 :entry-bytes 8 :order :le
-  :page-sizes ((:small 12) (:big 16))
-  :walk-order (:big :small)
-  :levels ((:pd :entry gm20b-pde :index (39 26))
-           (:pt :entry gm20b-pte :index ((:small 25 12) (:big 25 16))))
-  :classes ((gm20b-pde (aperture-big :present :page :big :set :sys-mem-ncoh)
-                       (address-big-sys :next :page :big :shift 12)
-                       (vol-big :attr :page :big)
-                       (aperture-small :present :page :small :set :sys-mem-ncoh)
-                       (address-small-sys :next :page :small :shift 12)
-                       (vol-small :attr :page :small))
-            (gm20b-pte (valid :present)
-                       (privilege :perm :denies (:user))
-                       (read-only :perm :denies (:write))
-                       (write-disable :perm :denies (:write))
-                       (read-disable :perm :denies (:read))
-                       (address-sys :target :shift 12)
-                       (aperture :attr :default :sys-mem-ncoh)
-                       (kind :attr)))
-  :sparse-attrs (kind))
-
-(defptfmt gm20b-gmmu-128k
-  :like gm20b-gmmu-64k
-  :page-sizes ((:small 12) (:big 17))
-  :levels ((:pd :entry gm20b-pde :index (39 27))
-           (:pt :entry gm20b-pte :index ((:small 26 12) (:big 26 17)))))
 
 (defun gmmu-full ()
   (say 0 "maxwell: the GPU's page tables are full (they map " (udec (ash +gmmu-cover+ -30))

@@ -10315,7 +10315,16 @@ code is never translated or copied. Cite the file and the commit.
   fields; the index bits of each level (a directory of 2^13 entries with
   128 KiB big pages, 2^14 with 64 KiB; 2^15 or 2^14 small and 2^10 big
   entries under it); the MMU reads the big page's entry before the small
-  ones. src/dev/gpu/nvgpu/mmu.lisp and tests/isa/sm53/gmmu.lisp.
+  ones. src/dev/gpu/nvgpu/gmmufmt.lisp and tests/isa/sm53/gmmu.lisp.
+
+- **[NVMMU-GM107]** NVIDIA. *open-gpu-kernel-modules*, tag `620.85.02`,
+  commit `f6913565e860631c94879f463d0f3e0a7e7da9e2`:
+  `src/common/inc/swref/published/maxwell/gm107/dev_mmu.h` (SHA-256
+  `4ebbac412cc763498fa0e79ceb9a87a9c22d20d80b95ac19b0533faa4dd42573`), MIT
+  licence. Read as facts, nothing ported: NV_MMU_PDE_SIZE, bits 3:2 of the
+  directory's entry, which says how much of the big pages' table there is
+  (FULL 0, HALF 1, QUARTER 2, EIGHTH 3). The entry's other fields are
+  [NVGPU]'s for the GM20B. src/dev/gpu/nvgpu/gmmufmt.lisp.
 
 - **[XPS1EMU]** xps1emu, the PS1 emulator of the xpos project (its emulation
   core derived from psxe, https://github.com/allkern/psxe, by L. Alarcón,
