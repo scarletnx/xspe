@@ -48,3 +48,10 @@ ok another's invalidation leaves it: 00100000
 ok its own: FFFFFFFF
 ok the four stay: 005ABCDE
 ok and go by any address in them: FFFFFFFF
+held, and a TLB
+ok a page of the first level: 001ABCDE
+ok one of the second: 00041234
+ok changed, the TLB has it: 00041234
+ok the TLB dropped: 00051234
+ok what is held stays: 001ABCDE
+ok until an invalidation: FFFFFFFF

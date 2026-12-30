@@ -402,7 +402,8 @@ def _check_state_names(root, failures):
                 for name in watch:
                     homes.setdefault(name, set()).add(package)
             elif m.group(1) == 'defpt':
-                if ':tlb-bits' in text[m.start():].split('\n(', 1)[0]:
+                clean = strip_lisp_comments_and_strings(text)
+                if ':tlb-bits' in clean[m.start():_form_end(clean, m.start())]:
                     for part in ('tlb', 'tlb-gen'):
                         homes.setdefault(f'*{m.group(2)}-pt-{part}*', set()).add(package)
             elif m.group(2).startswith('*') and m.group(1) != 'define-run-variables': # which names and makes none
