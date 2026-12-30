@@ -132,8 +132,11 @@
                                  (and (every #'cdr args) (lane-plan-v128 lane (lane-kind w2) w2 args))))))
           (when (every #'identity pieces)
             ;; a lane plan may leave its piece's bits past W set (a signed saturation's sign): cleared below the top
-            ;; one, whose own are shifted out. The bytes' two halves stand as they were proved
-            (unless (and (= w 8) (= parts 2))
+            ;; one, whose own are shifted out. The bytes' two halves, and 32-bit lanes that saturate nowhere (the
+            ;; float patterns), stand as they were proved: a plan there pays for no mask that it never needed
+            (unless (or (and (= w 8) (= parts 2))
+                        (and (= w 32) (not (labels ((saturates (e) (and (consp e) (or (eq (car e) 'sats) (some #'saturates e)))))
+                                             (saturates body)))))
               (setq pieces (loop for (p . more) on pieces
                                  collect (if more (funcall whole-plan-fn `(logand ,x (vsplat ,w2 ,mask)) (list (cons x p))) p))))
             (let ((acc (first pieces)))

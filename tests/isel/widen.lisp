@@ -49,7 +49,7 @@
                   `(vmap 64 (lambda (s u) (wrap 64 (- s u))) ,@(mapcar #'sp-expr (cddddr p))))
                  (t p))))
   (let* ((a #x00000007000000010000000000000002)
-         (plan (vec-split-plan 32 '(x) 'x '(:op :negate :lane64 (:lane64 :lane64) (:leaf 0) (:leaf x))
+         (plan (vec-split-plan 32 '(x) '(sats 32 x) '(:op :negate :lane64 (:lane64 :lane64) (:leaf 0) (:leaf x))
                                (list (cons 'x a))
                                :width-fn (lambda (body w params) (declare (ignore body params)) w)
                                :whole-plan-fn (lambda (e holes)
