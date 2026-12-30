@@ -58,3 +58,15 @@
          (got (eval (sp-expr plan)))
          (want (loop for at below 128 by 32 sum (ash (ldb (byte 32 0) (- (ldb (byte 32 at) a))) at))))
     (format t "split lanes negated: ~(~32,'0X~), wanted ~(~32,'0X~): ~:[DIFFER~;equal~]~%" got want (eql got want))))
+;; the other spellings that a host without the form is covered with (LANE-VALUE-ALTERNATIVES), each proved equal
+;; to what it spells
+(flet ((spelled (name e w)
+         (let ((alts (lane-value-alternatives e w (lambda (x k) (declare (ignore x k)) nil))))
+           (format t "~A: ~D spelling~:P, ~{~(~A~)~^ ~}~%" name (length alts)
+                   (loop for a in alts collect (car (prove-same e a :reg-width w)))))))
+  (spelled "leading zeros through a float" '(clz 32 (:reg a)) 32)
+  (spelled "an unsigned word to a single" '(int-to-f :f32 :rne (:reg a)) 32)
+  (spelled "a 64-bit arithmetic shift" '(wrap 64 (ash (sext 64 (:reg a)) -7)) 64)
+  (spelled "a 64-bit arithmetic shift by a count" '(wrap 64 (ash (sext 64 (:reg a)) (- (wrap 7 (:reg b))))) 64)
+  (spelled "a rotate narrower than its lane" '(rotl 8 (:reg a) (:reg b)) 32)
+  (spelled "a saturation flag" '(satu-p 32 (:reg a)) 64))
