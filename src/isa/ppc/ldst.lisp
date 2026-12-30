@@ -142,19 +142,18 @@
 
 ;;; multiple and string
 
+;; rt..r31 with the words at EA, EA+4, ...: a DOTIMES whose count is the fields' alone, with register field + k at EA + 4k
+;; in pass k, which the recompiler reads as one run of accesses (REC-ACCESS-OF, src/rec/guest.lisp). With RA in rT..r31
+;; (an invalid form) EA is taken first and RA gets the word loaded
 (defppu lmw ((46 6) "rt:5 ra:5 d:16") (:asm "lmw" rt d ra) (:doc "Load Multiple Word")
-  (let ((ea (ea-d ra d)) (r rt))
-    (loop
-      (ppu-commit (set-reg gpr r (mem 32 ea)))           ; after a fault no register changes
-      (when (= r 31) (return))
-      (setq r (+ r 1) ea (xwrap (+ ea 4))))))
+  (let ((ea (ea-d ra d)))
+    (dotimes (k (- 32 rt))
+      (ppu-commit (set-reg gpr (+ rt k) (mem 32 (xwrap (+ ea (* 4 k)))))))))   ; after a fault no register changes
 
 (defppu stmw ((47 6) "rs:5 ra:5 d:16") (:asm "stmw" rs d ra) (:doc "Store Multiple Word")
-  (let ((ea (ea-d ra d)) (r rs))
-    (loop
-      (set-mem 32 ea (reg gpr r))
-      (when (= r 31) (return))
-      (setq r (+ r 1) ea (xwrap (+ ea 4))))))
+  (let ((ea (ea-d ra d)))
+    (dotimes (k (- 32 rs))
+      (set-mem 32 (xwrap (+ ea (* 4 k))) (reg gpr (+ rs k))))))
 
 ;; n bytes from ea into rt, rt+1, ... (wrapping after r31), four per
 ;; register, filling bits 32..63 from the most significant end; bits 0..31

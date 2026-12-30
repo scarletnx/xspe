@@ -22,8 +22,8 @@
   (let ((i (find n (isa-insn-list 'isa.ppc::ppu) :key (lambda (i) (symbol-name (insn-name i))) :test #'string=)))
     (format t "~A: ~A~%" n (if i (rec-only-memory-p i 'isa.ppc::ppu '(fpr ppu-ps1) :stores t) "no such instruction"))))
 
-;; the access as an emitter gets it: a fact wrong here is a wrong address or a wrong register in native code. LMW is
-;; many accesses, LFD's register is not of :gpr alone, ADD none
+;; the access as an emitter gets it: a fact wrong here is a wrong address or a wrong register in native code. LMW and
+;; STMW are runs (:count), LFD's register is not of :gpr alone, ADD none
 (dolist (i (isa-insn-list 'isa.ppc::ppu))
   (let ((a (rec-access-of i 'isa.ppc::ppu)))
     (cond (a (format t "~A:~{ ~(~A~)~}~%" (insn-name i)
@@ -34,7 +34,8 @@
 (define-rec-access-emitter (onlymem-emit at i insn step-addr) isa.ppc::ppu
     (:decode isa.ppc:ppu-decode :temps 4)
   (format t "w=~D st=~D sgn=~D swp=~D upd=~D b0=~D idx=~D val=~D base=~D ix=~D disp=~X~%"
-          width store signed swap update base-zero indexed value base index disp))
+          width store signed swap update base-zero indexed value base index disp)
+  (unless (= passes 1) (format t "  passes=~D~%" passes)))
 
 (defun onlymem-d (op r a d)
   (logior (ash op 26) (ash r 21) (ash a 16) (logand d #xFFFF)))
@@ -54,6 +55,9 @@
                      (list "stwu"   (onlymem-d  37 17 18 -16))
                      (list "stwbrx" (onlymem-x  31 19 20 21 662))
                      (list "lmw"    (onlymem-d  46  3  4  0))
+                     (list "lmw31"  (onlymem-d  46 31  4  8))
+                     (list "lmw0"   (onlymem-d  46  0  0  4))
+                     (list "stmw"   (onlymem-d  47 29  1 -12))
                      (list "add"    (onlymem-x  31  3  4  5 266)))
                (when (isa.ppc::ppu-model-has :ppc64)
                  (list (list "ld"     (onlymem-ds 58  3  5 24 0))
@@ -114,6 +118,31 @@
     (core::mem-cas 32 ea 0 1)
     (ppu-commit (set-reg gpr rt (mem 32 ea)))))
 (in-package :rec)
+(defmacro define-runs (&rest bodies)
+  `(progn ,@(loop for (name . body) in bodies for k from 0
+                  collect `(isa.ppc::defppu ,name ((4 6) "rt:5 ra:5 rb:5" (,k 11)) (:asm ,(string-downcase (symbol-name name)) rt ra rb)
+                             (:doc "a loop of this test") ,@body))))
+(in-package :isa.ppc)
+(rec::define-runs
+  ;; each a loop that is no run: a stride that is not the access's bytes, one register in every pass, the registers
+  ;; downwards, an address read again in each pass (which a load into RA would move), a count that a register gives, the
+  ;; base written back, two accesses a pass
+  (run-stride (let ((ea (reg gpr ra))) (dotimes (k (- 32 rt)) (set-mem 32 (wrap 32 (+ ea (* 8 k))) (reg gpr (+ rt k))))))
+  (run-one-register (let ((ea (reg gpr ra))) (dotimes (k (- 32 rt)) (set-mem 32 (wrap 32 (+ ea (* 4 k))) (reg gpr rt)))))
+  (run-downwards (let ((ea (reg gpr ra))) (dotimes (k (+ rt 1)) (set-mem 32 (wrap 32 (+ ea (* 4 k))) (reg gpr (- rt k))))))
+  (run-address-inside (dotimes (k (- 32 rt)) (set-reg gpr (+ rt k) (mem 32 (wrap 32 (+ (reg gpr ra) (* 4 k)))))))
+  (run-count-register (let ((ea (reg gpr ra))) (dotimes (k (logand (reg gpr rb) 7)) (set-mem 32 (wrap 32 (+ ea (* 4 k))) (reg gpr (+ rt k))))))
+  (run-update (let ((ea (reg gpr ra))) (dotimes (k (- 32 rt)) (set-mem 32 (wrap 32 (+ ea (* 4 k))) (reg gpr (+ rt k)))) (set-reg gpr ra ea)))
+  (run-two (let ((ea (reg gpr ra)))
+             (dotimes (k (- 32 rt))
+               (set-mem 32 (wrap 32 (+ ea (* 4 k))) (reg gpr (+ rt k)))
+               (set-mem 32 (wrap 32 (+ ea (* 4 k))) (reg gpr (+ rt k)))))))
+(in-package :rec)
+(dolist (n '("LSWI" "LSWX" "STSWI" "STSWX" "RUN-STRIDE" "RUN-ONE-REGISTER" "RUN-DOWNWARDS" "RUN-ADDRESS-INSIDE"
+             "RUN-COUNT-REGISTER" "RUN-UPDATE" "RUN-TWO"))
+  (let ((i (find n (isa-insn-list 'isa.ppc::ppu) :key (lambda (i) (symbol-name (insn-name i))) :test #'string=)))
+    (when i
+      (format t "~A: ~:[no run~;a run~]~%" n (rec-access-of i 'isa.ppc::ppu)))))
 (dolist (n '(cut-nothing cut-no-sign cut-loaded cut-stored cut-swapped cut-address cut-index cut-update cut-sign long-sign
              long-update))
   (format t "~A: ~:[no one access~;one access~]~%" n
