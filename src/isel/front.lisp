@@ -530,9 +530,8 @@
            ;; the calls of a declared address map read as their guarded expressions (frontmem.lisp), an
            ;; instruction then starting with no exception pending
            (body-canon (or canon (guest-predicate-canon isa insn carried)))
-           (mapped (multiple-value-list (guest-address-map-body isa body-canon)))
-           (body (let* ((exc (and (second mapped) (find-exceptions isa nil)))
-                        (b (if exc (cons `(setf ,(core::exct-place exc) 0) (first mapped)) (first mapped))))
+           (mapped (multiple-value-list (guest-address-map-canon isa body-canon)))
+           (body (let ((b (first mapped)))
                    (if (and npc-place def-npc)
                        (cons `(setf ,npc-place ,def-npc) b)
                        b)))
@@ -1223,13 +1222,15 @@
                                                                            ;; decided, its raising branch left out (A64's register-offset STR,
                                                                            ;; undefined for option<1> = 0), a trap on data a trap condition.
                                                                            ;; Raw, such a store is :UNKNOWN whatever the fields, so no change
-                                                                           ;; of one (Rt the zero register) would make a guard. The split
+                                                                           ;; of one (Rt the zero register) would make a guard; so is one
+                                                                           ;; through a declared address map (frontmem.lisp). The split
                                                                            ;; fields stay their values: their guards are the variant's own
                                                                            (let ((*field-widths* (guest-field-widths isa i))
                                                                                  (*static-test-p* #'static-p) (*static-guards* nil)
-                                                                                 (*trap-place* (and (member isa *trap-guests*) *guest-trap-place*)))
-                                                                             (guest-writes i (append sp a) :canon (guest-predicate-canon isa i cv-val)
-                                                                                           :static-pc t))))
+                                                                                 (*trap-place* (and (member isa *trap-guests*) *guest-trap-place*))
+                                                                                 (canon (guest-predicate-canon isa i cv-val)))
+                                                                             (guest-writes i (append sp a) :static-pc t
+                                                                               :canon (values (guest-address-map-canon isa canon))))))
                                                                     (append cg
                                                                             (mapcar (lambda (f) `(= ,(car f) ,(cdr f))) sp)
                                                                             (guest-guards insn #'writes a)

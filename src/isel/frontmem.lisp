@@ -122,9 +122,20 @@
                                                                       (fifth mem-map) (if (nthcdr 5 mem-map) (sixth mem-map) t)
                                                                       guard (intern "VA" :isel))
                                               (cdddr x)))
+                                      ;; what follows a call that is left never runs
+                                      ((and (eq (car x) 'when)
+                                            (position '(core::raise :address-map) x :test #'equal))
+                                       (subseq x 0 (1+ (position '(core::raise :address-map) x :test #'equal))))
                                       (t x)))))))
             (let ((out (mapcar (lambda (y) (walk y nil)) body)))
               (values out hit))))))
+
+  (defun guest-address-map-canon (isa canon)
+    "-> (values body mapped-p): GUEST-ADDRESS-MAP-BODY of an instruction's body CANON; one with such a call starts
+     with no exception pending"
+    (multiple-value-bind (body hit) (guest-address-map-body isa canon)
+      (let ((exc (and hit (find-exceptions isa nil))))
+        (values (if exc (cons `(setf ,(core::exct-place exc) 0) body) body) hit))))
 
   (defun guest-address-map-writes (isa w)
     "W (symexec's writes) without the exceptions' place's write of 0, the front's prefix (header)"

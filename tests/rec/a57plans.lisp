@@ -27,12 +27,18 @@
       "MUL-ADVSIMD-VEC" "MLA-ADVSIMD-VEC" "DUP-ADVSIMD-GEN"
       "SHL-ADVSIMD-LEFT-SIMD" "USHR-ADVSIMD-RIGHT-SIMD" "SSHR-ADVSIMD-RIGHT-SIMD"
       "FABS-ADVSIMD" "FNEG-ADVSIMD"
-      "FADD-FLOAT" "FSUB-FLOAT" "FMUL-FLOAT"
-      "LDR-32-UIMM" "LDR-64-UIMM" "LDR-64-POST" "LDR-64-PRE" "LDR-64-REG" "LDRB-UIMM" "LDRH-UIMM" "LDRSW-UIMM"
-      "STR-32-UIMM" "STR-64-UIMM" "STR-64-POST" "STR-64-PRE" "STR-64-REG" "STRB-UIMM" "STRH-UIMM"
-      "LDP-64-OFF" "LDP-64-POST" "STP-64-OFF" "STP-64-PRE"))
+      "FADD-FLOAT" "FSUB-FLOAT" "FMUL-FLOAT"))
 
-  (let ((names (mapcar (lambda (n) (intern n :isa.a64)) *a57diff-names*))
+  (defparameter *a57diff-accesses*
+    (loop for i in (isa-insn-list 'isa.a64::a64)
+          for n = (symbol-name (insn-name i))
+          when (and (some (lambda (p) (eql 0 (search p n)))
+                          '("LDR" "STR" "LDP" "STP" "LDUR" "STUR" "LDNP" "STNP" "LD1" "ST1" "LD2" "ST2"))
+                    (not (search "UNPRIV" n)))
+            collect (insn-name i))
+    "the loads and stores with an immediate or a register offset, a literal's too, and the pairs: general, SIMD and FP")
+
+  (let ((names (append *a57diff-accesses* (mapcar (lambda (n) (intern n :isa.a64)) *a57diff-names*)))
         (what "a64 (a57) -> x86-64, rec_a57_x86's instructions"))
     (run-sharded-plans
      (list (list :key "a57x86" :what what :isa 'isa.a64::a64 :parts 4 :auto t

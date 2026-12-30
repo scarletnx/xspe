@@ -32,6 +32,22 @@ fp-trap cpacr_el1: 11 steps, state 8D4964B95F3BACE5 same
 fp-trap cptr_el3: 9 steps, state 3D1F2DA235651690 same
 simd zero-fallback: 25 steps, state B246D1CCF01283C6 same
 simd plan coverage: native 25, ran-native 25, fallback 0 ok
-data pages: another page after a TLBI, code on a page stored to, EL0 after EL1, an address no page has same
+data pages: another page after a TLBI, and after a state is loaded, code on a page stored to, EL0 after EL1, an address no page has same
 data pages: of 21 loads and 21 stores of pairs 0 stepped, with another core's monitor armed 21 ok
 random a57 programs: 12 x 3 passes, failures 0
+a loop that fills 4000 bytes same
+a block that clears 168 bytes same
+rec: a64 ld1-mult1 at 0000000040000010 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult2 at 0000000040000014 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult2-post at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
+rec: a64 ld1-mult3 at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
+ld1-mult3 is stepped
+rec: a64 ld1-mult3-post at 0000000040000018 holds more registers at once than the map's 8 general scratch registers: interpreted
+ld1-mult4 is stepped
+rec: a64 ld1-mult4-post at 0000000040000010 holds more registers at once than the map's 8 general scratch registers: interpreted
+ld1-mult4-post is stepped
+rec: a64 ld2-advsimd-mult at 000000004000000C holds more registers at once than the map's 8 general scratch registers: interpreted
+ld2-advsimd-mult is stepped
+each load and store with a plan, 164 of them in 12 forms, pages found or not: 0 differ, 4 stepped
+rec: a64 ld1-mult1-post at 000000004000004C holds more registers at once than the map's 8 general scratch registers: interpreted
+400 blocks of 24 loads, stores and sums mixed: 0 differ, most native
