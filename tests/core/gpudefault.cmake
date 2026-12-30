@@ -92,6 +92,17 @@ foreach(machine gc wii)
     check_case(mac-native-${machine}-vk      vk     unix    Darwin  native ${sys_empty} ${no_kgsl}   ON  ON  OFF "${auto_gpus}" "${gc_guests}" "")
 endforeach()
 
+foreach(machine towns zeebo)
+    xspe_machine_list(m_gpus XSPE_MACHINE_GPUS "${SRC}/src/sys/${machine}/machine.cmake" "")
+    if(NOT m_gpus STREQUAL "vk;sw")
+        message(FATAL_ERROR "${machine} XSPE_MACHINE_GPUS must be vk;sw, got '${m_gpus}'")
+    endif()
+    xspe_machine_list(m_guests XSPE_GUESTS "${SRC}/src/sys/${machine}/machine.cmake" "")
+    check_case(${machine}-android-kgsl       adreno android Linux   native ${sys_amd}   ${fake_kgsl} ON  OFF OFF "${m_gpus}" "${m_guests}" "")
+    check_case(${machine}-linux-nv-vk        vk     unix    Linux   native ${sys_nv}    ${no_kgsl}   ON  OFF OFF "${m_gpus}" "${m_guests}" "")
+    check_case(${machine}-linux-novk-sw      sw     unix    Linux   native ${sys_nv}    ${no_kgsl}   OFF OFF OFF "${m_gpus}" "${m_guests}" "")
+endforeach()
+
 # PS3 XSPE_MACHINE_AUTO_GPUS restricts XSPE_GPU=auto to hosts with complete RSX 3D lowering. Read by the function
 # that cmake/gpuslots.cmake reads it with: the default mode's list, not the lle's sw (issue #3007)
 xspe_machine_list(ps3_auto_gpus XSPE_MACHINE_AUTO_GPUS "${SRC}/src/sys/ps3/machine.cmake" "")
@@ -185,4 +196,4 @@ check_case(lv2-gc-sw              sw     lv2     Linux   native  ${sys_amd}   ${
 if(failed)
     message(FATAL_ERROR "gpudefault:${failed}")
 endif()
-message(STATUS "cmake_gpu_default: all 45 cases passed")
+message(STATUS "cmake_gpu_default: all 51 cases passed")
