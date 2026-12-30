@@ -390,7 +390,8 @@
                     (type (simple-array u8 (,n)) *rec-a57-has-fp*)
                     (type (simple-array u32 (65536)) *rec-a57-pg-head*)
                     (type (simple-array u32 (16)) *rec-a57-pend-cell* *rec-a57-pend-gen*)
-                    (type (simple-array u64 (16)) *rec-a57-pend-key* *rec-a57-ctx-tag* *rec-a57-ctx-val*)
+                    (type (simple-array u64 (16)) *rec-a57-pend-key*)
+                    (type (simple-array u64 (64)) *rec-a57-ctx-tag* *rec-a57-ctx-val*)
                     (type u32 *rec-a57-ctx-next*))
            (defparameter *rec-a57-pc* (make-array ,n :element-type 'u64 :initial-element 0))
            (defparameter *rec-a57-pa* (make-array ,n :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
@@ -401,16 +402,17 @@
            (defparameter *rec-a57-pend-cell* (make-array 16 :element-type 'u32 :initial-element +code-full+))
            (defparameter *rec-a57-pend-gen* (make-array 16 :element-type 'u32 :initial-element 0))
            (defparameter *rec-a57-pend-key* (make-array 16 :element-type 'u64 :initial-element 0))
-           (defparameter *rec-a57-ctx-tag* (make-array 16 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
-           (defparameter *rec-a57-ctx-val* (make-array 16 :element-type 'u64 :initial-element 0))
+           (defparameter *rec-a57-ctx-tag* (make-array 64 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
+           (defparameter *rec-a57-ctx-val* (make-array 64 :element-type 'u64 :initial-element 0))
            (defparameter *rec-a57-ctx-next* 1)
 
            (defun rec-reset-others ()
              "clear a57 per-page block lists and pending link cells whenever rec-reset runs"
              (dotimes (i 65536) (setf (aref *rec-a57-pg-head* i) 0))
              (dotimes (k 16)
-               (setf (aref *rec-a57-pend-cell* k) +code-full+
-                     (aref *rec-a57-ctx-tag* k) #xFFFFFFFFFFFFFFFF))
+               (setf (aref *rec-a57-pend-cell* k) +code-full+))
+             (dotimes (i 64)
+               (setf (aref *rec-a57-ctx-tag* i) #xFFFFFFFFFFFFFFFF))
              (setq *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0)
              nil)
 
@@ -504,18 +506,20 @@
                      (return (ash (wrap 64 e) 40))))))
 
            (defun rec-a57-link-ctx (cpu)
-             "per-core link-context epoch: changes on any MMU flush/change, EL change, or FP-trap change"
+             "per-(core, EL) link-context epoch: reused across EL switches while MMU gen and FP-trap state hold"
              (declare (type a64 cpu))
              (let* ((k (isa.a64::a64-core-slot cpu))
+                    (el (a64-el cpu))
+                    (idx (logior (ash k 2) el))
                     (fp-ok (if (= (a64-fp-trap cpu) 0) 1 0))
                     (tag (logior (ash (logand (a64-mmu-gen cpu) #x1FFFFFFFFFFFFFFF) 3)
-                                 (ash (a64-el cpu) 1)
+                                 (ash el 1)
                                  fp-ok)))
-               (declare (type u32 k) (type u64 tag))
-               (unless (= (aref *rec-a57-ctx-tag* k) tag)
-                 (setf (aref *rec-a57-ctx-tag* k) tag
-                       (aref *rec-a57-ctx-val* k) (rec-a57-alloc-ctx)))
-               (aref *rec-a57-ctx-val* k)))
+               (declare (type u32 k el idx) (type u64 tag))
+               (unless (= (aref *rec-a57-ctx-tag* idx) tag)
+                 (setf (aref *rec-a57-ctx-tag* idx) tag
+                       (aref *rec-a57-ctx-val* idx) (rec-a57-alloc-ctx)))
+               (aref *rec-a57-ctx-val* idx)))
 
            (defun rec-a57-page-forget (s)
              "remove slot S from its physical page bucket list before rec-drop"
