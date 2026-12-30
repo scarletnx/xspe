@@ -105,6 +105,111 @@
           (when (and (equal package (second m)) (eql 0 (search (first m) name)))
             (return (third m)))))))
 
+;;; ---- what a file does as it loads ------------------------------------------------------------------
+;;; A function handed on at load (#'F, 'F, a LAMBDA that calls F) is called later through a table the walk cannot
+;;; see. ctil has no READ: the forms are read here as lists of words, which is enough to see what a form does.
+
+(defvar *w-text* "")
+(defvar *w-pos* 0)
+
+(defun w-peek (&optional (ahead 0))
+  (let ((i (+ *w-pos* ahead)))
+    (and (< i (length *w-text*)) (char *w-text* i))))
+
+(defun w-skip ()
+  "pass blanks and comments"
+  (loop for c = (w-peek)
+        while c
+        do (cond ((member c '(#\Space #\Tab #\Newline #\Return #\Page)) (incf *w-pos*))
+                 ((eql c #\;) (loop while (and (w-peek) (not (eql (w-peek) #\Newline))) do (incf *w-pos*)))
+                 ((and (eql c #\#) (eql (w-peek 1) #\|))
+                  (let ((depth 0))
+                    (loop do (cond ((and (eql (w-peek) #\#) (eql (w-peek 1) #\|)) (incf depth) (incf *w-pos* 2))
+                                   ((and (eql (w-peek) #\|) (eql (w-peek 1) #\#)) (decf depth) (incf *w-pos* 2))
+                                   (t (incf *w-pos*)))
+                          while (and (> depth 0) (w-peek)))))
+                 (t (return)))))
+
+(defun w-read ()
+  "the next form: a word, :STRING, a list, (:Q form) for ' and (:F form) for #'"
+  (w-skip)
+  (let ((c (w-peek)))
+    (cond ((null c) nil)
+          ((eql c #\()
+           (incf *w-pos*)
+           (let ((out nil))
+             (loop do (w-skip)
+                   while (and (w-peek) (not (eql (w-peek) #\))))
+                   do (push (w-read) out))
+             (incf *w-pos*)
+             (nreverse out)))
+          ((eql c #\)) (incf *w-pos*) nil)
+          ((eql c #\') (incf *w-pos*) (list :q (w-read)))
+          ((and (eql c #\#) (eql (w-peek 1) #\')) (incf *w-pos* 2) (list :f (w-read)))
+          ((or (eql c #\`) (eql c #\,))
+           (incf *w-pos*)
+           (when (eql (w-peek) #\@) (incf *w-pos*))
+           (w-read))
+          ((eql c #\")
+           (incf *w-pos*)
+           (loop while (and (w-peek) (not (eql (w-peek) #\")))
+                 do (incf *w-pos* (if (eql (w-peek) #\\) 2 1)))
+           (incf *w-pos*)
+           :string)
+          ((and (eql c #\#) (eql (w-peek 1) #\\))
+           (incf *w-pos* 3)
+           (loop while (and (w-peek) (not (w-delim (w-peek))) (not (eql (w-peek) #\Newline))) do (incf *w-pos*))
+           :char)
+          (t (let ((start *w-pos*))
+               (incf *w-pos*)
+               (loop while (and (w-peek) (not (w-delim (w-peek))) (not (member (w-peek) '(#\Newline #\;))))
+                     do (incf *w-pos*))
+               (let ((word (subseq *w-text* start *w-pos*)))
+                 (if (member word '("#" "#." "#+" "#-") :test #'equal) (w-read) word)))))))
+
+(defun w-op (form)
+  (and (consp form) (stringp (car form)) (w-bare (car form))))
+
+(defun w-functions (form out)
+  "the names of the functions FORM defines, at any depth"
+  (cond ((atom form) out)
+        ((and (member (w-op form) '("DEFUN" "DEFGENERIC") :test #'equal) (stringp (cadr form)))
+         (cons (w-bare (cadr form)) out))
+        (t (dolist (x form out) (setf out (w-functions x out))))))
+
+(defun w-handed (form own registrar handed)
+  "the first name of OWN that FORM hands on or calls, as (name . the form's operator), or nil. A definition's body
+runs when called, not as the file loads."
+  (cond ((atom form) (and handed (stringp form) (member (w-bare form) own :test #'equal) (cons (w-bare form) registrar)))
+        ((member (w-op form) '("DEFUN" "DEFMACRO" "DEFGENERIC" "DEFMETHOD" "DEFPACKAGE" "IN-PACKAGE" "EXPORT" "IMPORT"
+                               "DECLAIM" "DECLARE" "PROCLAIM" "SHADOW" "USE-PACKAGE" "DEFTYPE" "DEFSTRUCT") :test #'equal)
+         nil)
+        ((member (car form) '(:q :f)) (w-handed (cadr form) own registrar t))
+        ((member (w-op form) own :test #'equal) (cons (w-op form) nil))
+        (t (let* ((op (w-op form))
+                  (lambda-p (equal op "LAMBDA"))
+                  (at (if (and op (not lambda-p)) (car form) registrar)))
+             (dolist (x form nil)
+               (let ((hit (w-handed x own at (or handed lambda-p))))
+                 (when hit (return hit))))))))
+
+(defun w-at-load (path)
+  "(name registrar line) when a top-level form of PATH hands on or runs a function of PATH's own; REGISTRAR nil: run"
+  (let ((*w-text* (with-open-file (in path)
+                    (format nil "~{~A~%~}" (loop for line = (read-line in nil) while line collect line))))
+        (*w-pos* 0)
+        (forms nil))
+    (loop do (w-skip)
+          while (w-peek)
+          do (let ((at *w-pos*))
+               (push (cons (1+ (count #\Newline (subseq *w-text* 0 at))) (w-read)) forms)))
+    (setf forms (nreverse forms))
+    (let ((own nil))
+      (dolist (f forms) (setf own (w-functions (cdr f) own)))
+      (dolist (f forms nil)
+        (let ((hit (w-handed (cdr f) own nil nil)))
+          (when hit (return (list (car hit) (cdr hit) (car f)))))))))
+
 ;;; ---- the walk ----------------------------------------------------------------------------------------
 
 (defun un-name (name local)
@@ -174,6 +279,7 @@
 (defvar *w-nodes* nil "(id kind group label file line), the last first")
 (defvar *w-links* nil "(from to how n), the last first")
 (defvar *w-loose* nil "ids")
+(defvar *w-registered* nil "ids")
 
 (defun w-node (id kind group label &optional file line)
   (push (list id kind group label file line) *w-nodes*))
@@ -204,7 +310,8 @@
         for i from 0
         do (destructuring-bind (from to how n) x
              (format t "~:[~;,~]{\"from\":~A,\"to\":~A,\"how\":~A,\"n\":~D}~%" (> i 0) (w-str from) (w-str to) (w-str how) n)))
-  (format t "],~%\"loose\":[~{~A~^,~}]}~%JSON-END~%" (mapcar #'w-str (reverse *w-loose*))))
+  (format t "],~%\"registered\":[~{~A~^,~}]" (mapcar #'w-str (reverse *w-registered*)))
+  (format t ",~%\"loose\":[~{~A~^,~}]}~%JSON-END~%" (mapcar #'w-str (reverse *w-loose*))))
 
 ;;; ---- SVG -------------------------------------------------------------------------------------------------
 
@@ -279,7 +386,8 @@
          (out (make-hash-table :test 'equal))
          (calls (make-hash-table :test 'equal))
          (callers (make-hash-table))
-         (dead nil))
+         (dead nil)
+         (loaded nil))
     (dotimes (k n)
       (let ((g (w-group (aref paths k) fold)))
         (setf (aref group-of k) g)
@@ -299,6 +407,12 @@
       (when (and (gethash k *w-first*) (not (gethash k callers)) (not (gethash k *w-mentioned*)) (not (gethash k *w-main*)))
         (push k dead)))
     (setf dead (nreverse dead))
+    ;; of those, the ones that hand a function on, or run one, as they load
+    (let ((truly nil))
+      (dolist (k dead)
+        (let ((hit (w-at-load (concatenate 'string *w-root* (aref paths k)))))
+          (if hit (push (cons k hit) loaded) (push k truly))))
+      (setf dead (nreverse truly) loaded (nreverse loaded)))
     (let* ((columns (loop for c in '(2 3 4)
                           collect (sort (remove-if-not (lambda (g) (= (w-column g) c)) (copy-list order)) #'string<)))
            (mine (first columns)) (shared (second columns)) (host (third columns))
@@ -375,6 +489,10 @@
         (let ((id (format nil "loose:~A" (aref paths k))))
           (w-node id "file" "loose" (subseq (aref paths k) 4) (aref paths k) (gethash k *w-first*))
           (push id *w-loose*)))
+      (dolist (x loaded)
+        (let ((id (format nil "registered:~A" (aref paths (car x)))))
+          (w-node id "file" "registered" (subseq (aref paths (car x)) 4) (aref paths (car x)) (fourth x))
+          (push id *w-registered*)))
       ;; the lines from each node
       (maphash (lambda (edge count)
                  (let ((a (car edge)) (b (cdr edge)))
@@ -388,7 +506,9 @@
       (let* ((per 3)
              (dead-y (+ height 40))
              (dead-h (+ 40 (* 17 (ceiling (max 1 (length dead)) per))))
-             (total (+ dead-y dead-h 100)))
+             (load-y (+ dead-y dead-h 12))
+             (load-h (+ 40 (* 17 (max 1 (length loaded)))))
+             (total (+ load-y load-h 100)))
         (format t "<?xml version=\"1.0\" encoding=\"UTF-8\"?>~%")
         (format t "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1280 ~D\" width=\"1280\" height=\"~D\" font-family=\"system-ui,sans-serif\">~%" total total)
         (format t "<rect fill=\"#fff\" x=\"0\" y=\"0\" width=\"1280\" height=\"~D\"/>~%" total)
@@ -446,9 +566,19 @@
                            (w-esc (w-url (aref paths k) line)) x y
                            (w-esc (w-cut (format nil "~A :~D~:[~; *~]" (subseq (aref paths k) 4) line (gethash k *w-self*)) 60)) (aref paths k) line)))
         (when (null dead) (w-text 20 (+ dead-y 40) "none"))
-        (w-text 10 (+ dead-y dead-h 26) "Not drawn: lines into src/core and src/lib (nearly everything uses them), interrupts, calls through a table of addresses.")
-        (w-text 10 (+ dead-y dead-h 46) "Lines inside one column are in the hover text. Files that only call each other count as called.")
-        (w-text 10 (+ dead-y dead-h 66) "* this file also runs something by itself as it loads, so it may be in use after all.")
+        (format t "<rect x=\"10\" y=\"~D\" width=\"1260\" height=\"~D\" fill=\"none\" stroke=\"#000\"/>~%" load-y load-h)
+        (w-text 20 (+ load-y 20) (format nil "Not called by name, but registered or run as it loads: ~D files" (length loaded)) "c")
+        (loop for x in loaded
+              for i from 0
+              do (destructuring-bind (k name registrar line) x
+                   (format t "<a href=\"~A\">~%<text x=\"20\" y=\"~D\" font-size=\"13\">~A</text>~%</a>~%"
+                           (w-esc (w-url (aref paths k) line)) (+ load-y 40 (* 17 i))
+                           (w-esc (format nil "~A :~D  ~(~A~) ~:[is run~;registered by ~:*~(~A~)~]"
+                                          (subseq (aref paths k) 4) line name registrar)))))
+        (when (null loaded) (w-text 20 (+ load-y 40) "none"))
+        (w-text 10 (+ load-y load-h 26) "Not drawn: lines into src/core and src/lib (nearly everything uses them), interrupts, calls through a table of addresses.")
+        (w-text 10 (+ load-y load-h 46) "Lines inside one column are in the hover text. Files that only call each other count as called.")
+        (w-text 10 (+ load-y load-h 66) "* this file calls a macro of its own as it loads, which is not followed here: it may be in use after all.")
         (format t "</svg>~%")
         (w-json)))))
 
