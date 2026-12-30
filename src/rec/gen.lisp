@@ -2965,6 +2965,14 @@
       (declare (ignore fits))
       (with-operand-order (order) (gen-variant-1 ordered plan cold-exact-p conservative-p early-trap))))
 
+  (defun plan-far-access-p (p)
+    "is the plan node P an access of memory that is not the guest's state: where the trap conditions hold its address
+     may be any, and the host's memory ends"
+    (and (consp (second p))
+         (case (car (second p))
+           (:mem t)
+           (:smem (let ((m (and isel::*prove-isa* (core::find-mem isel::*prove-isa* nil)))) (null (getf m :slot)))))))
+
   (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p conservative-p early-trap)
     "GEN-VARIANT in the operand order bound"
     (let* ((writes (writes-pool-operands writes))
@@ -3000,7 +3008,7 @@
                                                             (declare (ignore kind))
                                                             (and (eq (car p) :op)
                                                                  (or (host-tile-traps-p (second p))
-                                                                     (and (consp (second p)) (eq (car (second p)) :mem))))))
+                                                                     (plan-far-access-p p)))))
                                       0))
                                  writes))))
            (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))

@@ -1045,6 +1045,11 @@
       (loop-at +org+ 3 rec-p)
       (isa.a64::a64-set-pstate *b* #x3C0)
       (loop-at +org+ 1 rec-p)
+      (saw)
+      ;; an address that no page has and no memory of the host's: the fault, not an access
+      (isa.a64::a64-set-pstate *b* #x3C5)
+      (setf (aref (a64-x *b*) 27) #xFFFFFF9000000000)
+      (loop-at +org+ 1 rec-p)
       (saw))
     h))
 
@@ -1052,7 +1057,7 @@
   (let* ((ha (pages-run nil)) (hb (pages-run t)) (ok (= ha hb)))
     (declare (type u64 ha hb))
     (unless ok (setq *fail-count* (+ *fail-count* 1)))
-    (format t "data pages: another page after a TLBI, code on a page stored to, EL0 after EL1 ~A~%" (if ok "same" "DIFFER")))
+    (format t "data pages: another page after a TLBI, code on a page stored to, EL0 after EL1, an address no page has ~A~%" (if ok "same" "DIFFER")))
   ;; the pages found, no step of the interpreter runs a load or a store; with another core's monitor armed it runs each store
   (rec-reset)
   (setup-pt +org+)
