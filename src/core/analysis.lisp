@@ -1004,6 +1004,15 @@
       (when (>= (hash-table-count tab) cap) (clrhash tab))
       tab))
 
+  (defun ctx-tables-used (tables ctx limit)
+    "TABLES, ((context . EQUAL table) ...) by their last use, with the table of CTX (elementwise EQ) first: its own where
+     TABLES has one, else a new one, and then the one used longest ago is dropped where TABLES has LIMIT"
+    (let ((e (find-if (lambda (b) (every #'eq (car b) ctx)) tables)))
+      (cond ((and e (eq e (car tables))) tables)
+            (e (cons e (remove e tables :test #'eq)))
+            (t (cons (cons ctx (make-hash-table :test 'equal))
+                     (if (>= (length tables) limit) (subseq tables 0 (1- limit)) tables))))))
+
   (defun plan-cost-fast-table (box kind model bypass regs held-leaves)
     "Return an EQL hash table for scalar/lane/vector KIND within BOX = (nil (kind fc tab) ...),
      clearing only KIND's table when its (MODEL BYPASS REGS HELD-LEAVES) context changes."
