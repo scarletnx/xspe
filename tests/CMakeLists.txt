@@ -621,7 +621,7 @@ xspe_eval_test(core_mem_struct ${XSPE_CORE} ${xspe_tests}/core/mem_struct.lisp $
 add_test(NAME core_mem_struct_err
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_mem_struct_err.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/mem_struct_err.lisp)
 set_tests_properties(core_mem_struct_err PROPERTIES WILL_FAIL FALSE
-    PASS_REGULAR_EXPRESSION "DEFMEM-STRUCT BAD-UNALIGNED-BF: bitfields do not end on a byte boundary \\(3 bits; add \\(:pad-bits 5\\)\\)")
+    PASS_REGULAR_EXPRESSION "DEFMEM-STRUCT BAD-UNALIGNED-BF: bitfields do not end on a byte boundary \\(3 bits[;] add \\(:pad-bits 5\\)\\)")
 xspe_eval_test(core_vecmem ${XSPE_CORE} ${xspe_tests}/core/vecmem.lisp)
 xspe_eval_test(core_wmem ${XSPE_CORE} ${xspe_tests}/core/wmem.lisp ${xspe_tests}/core/run.lisp)
 # two views of the same pages of the flat memory (src/core/mem.lisp, HOST-FMEM-ALIAS): the reference
