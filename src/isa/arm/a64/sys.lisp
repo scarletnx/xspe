@@ -385,7 +385,8 @@
 ;;
 ;; What reaches the other cores ([ARMARM] D5.10.2 *(unverified: the section's number)*): the ...IS
 ;; forms, whatever they select (all of a regime, by VA, ASID or VMID, by IPA). Each empties the whole
-;; TLB, which is more than it selects and allowed: an entry may go at any time. It is done when the
+;; TLB, which is more than it selects and allowed: an entry may go at any time; but ASIDE1, which takes
+;; its ASID's entries alone (A64-TLB-FLUSH-ASID). It is done when the
 ;; instruction ends, so the DSB ISH after it, which waits until every core has done it and has ended
 ;; the accesses that used the old entries, has nothing to wait for: a machine steps whole
 ;; instructions. IC IALLUIS, IC IVAU and DC by VA reach the other cores as well, and find no cache.

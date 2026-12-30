@@ -722,6 +722,29 @@
         (format t "after a TLBI of another ASID a burst of ~D, of its own ~D, then ~D ~A~%" other own made (if good "ok" "WRONG")))))
   nil)
 
+;;; ---- 5d. The upper half's links when its first page that is not global shows up ----------------
+(defun upper-context (ttbr0)
+  "the link context of *B*'s upper half at EL1 with this TTBR0_EL1"
+  (declare (type u64 ttbr0))
+  (setf (aref (a64-sr *b*) +sr-ttbr0-el1+) ttbr0)
+  (isa.a64::a64-tlb-switch-lower *b*)
+  (rec-a57-link-ctx *b* 1))
+
+(defun test-upper-half-not-global ()
+  (init-el1-mmu *b* +org+ 1)
+  (let* ((s1 (logior +pt+ (ash 1 48))) (s2 (logior +pt+ (ash 2 48)))
+         (none (upper-context 0)) (one (upper-context s1)) (two (upper-context s2)))
+    (declare (type u64 s1 s2 none one two))
+    (setq isa.a64::*a64-upper-ng* 1)            ; as the walk leaves it: no core's TLB empties
+    (let* ((now (rec-a57-link-ctx *b* 1)) (other (upper-context s1)) (zero (upper-context 0))
+           (ok (and (= none one) (= one two) (/= now two) (/= other two) (/= other now) (/= zero none))))
+      (declare (type u64 now other zero))
+      (setq isa.a64::*a64-upper-ng* 0)
+      (unless ok (setq *fail-count* (+ *fail-count* 1)))
+      (format t "the upper half's links: one context for all processes, one for each once a page is not global ~A~%"
+              (if ok "ok" "WRONG"))))
+  nil)
+
 ;;; ---- 6. FP trapped by CPACR_EL1 and CPTR_EL3 at block entry -------------------------------
 (defun test-fp-trap ()
   (setup-pt +org+)
@@ -934,6 +957,7 @@
   (test-store-beside-code)
   (test-code-of-another-core)
   (test-link-of-another-space)
+  (test-upper-half-not-global)
   (test-fp-trap)
   (test-simd-zero-fallback)
   (test-random)

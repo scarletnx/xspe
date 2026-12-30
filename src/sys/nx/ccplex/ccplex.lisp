@@ -259,6 +259,7 @@
 (defun soc-ram-replaced ()
   "RAM holds other bytes (a reset, a loaded state): the recompiled code goes too"
   (a64-code-changed #xFFFFFFFFFFFFFFFF)
+  (setq *a64-upper-ng* 0)               ; SOC-RAM-CHANGED finds it again in the TLBs, now and after a load
   (soc-ram-changed))
 
 ;;; ---- reset and the step ----------------------------------------------------------------------------

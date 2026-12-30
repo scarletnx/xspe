@@ -68,6 +68,12 @@ ldr x0, [x1] through the table               000000000000AAAA
   the table changed, no TLBI: the TLB's      000000000000AAAA
   tlbi vmalle1: the new one                  000000000000BBBB
 ldr x0, [x1] of the EL1 page at EL1          000000000000CCCC
+  of the upper half, global                  000000000000CCCC
+    every process's half                     0000000000000000
+    and so says its TLB                      0000000000000000
+  of the upper half, nG                      000000000000CCCC
+    no longer every process's                0000000000000001
+    and so says its TLB                      0000000000000001
 ldtr x0, [x1] there: Permission fault, l3    000000009400000F
 TG0 64 KiB: refused, the granule             0000000000000002
   the step stopped on it                     0000000000000005

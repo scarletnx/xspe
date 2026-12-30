@@ -112,7 +112,10 @@
                                                         (find-symbol "A64-ERET" :isa.a64)
                                                         (find-symbol "A64-TLB-FLUSH" :isa.a64)
                                                         (find-symbol "A64-TLB-SWITCH" :isa.a64)
+                                                        (find-symbol "A64-TLB-SWITCH-LOWER" :isa.a64)
                                                         (find-symbol "A64-TLB-FLUSH-OTHERS" :isa.a64)
+                                                        (find-symbol "A64-TLB-FLUSH-ASID" :isa.a64)
+                                                        (find-symbol "A64-TLB-FLUSH-ASID-OTHERS" :isa.a64)
                                                         (find-symbol "A64-AT" :isa.a64)
                                                         (find-symbol "A64-DC-ZVA" :isa.a64)
                                                         (find-symbol "A64-SEND-EVENT" :isa.a64)
@@ -539,8 +542,9 @@
 
            (defun rec-a57-space-ctx (cpu high fp-ok)
              "the link context of CPU's address space, its upper half with HIGH 1: the same one each time that the
-              translation's registers have these values, on any core, while no table changed (*A64-MAP-GEN*). The kernel's
-              half at EL1 is that of every process: TTBR0 is no part of it"
+              translation's registers have these values, on any core, while no table changed (*A64-MAP-GEN*, and *A64-ASID-GEN*
+              of its ASID). The kernel's half at EL1 is that of every process, TTBR0 no part of it, while all its pages are
+              global (*A64-UPPER-NG*)"
              (declare (type a64 cpu) (type u32 high fp-ok))
              (let* ((el (a64-el cpu)) (sr (a64-sr cpu))
                     (kernel (and (= el 1) (= high 1) (= *a64-upper-ng* 0)))
@@ -554,7 +558,7 @@
                     (sctlr (case el (2 (aref sr isa.a64::+sr-sctlr-el2+)) (3 (aref sr isa.a64::+sr-sctlr-el3+))
                              (t (aref sr isa.a64::+sr-sctlr-el1+))))
                     (scr (aref sr isa.a64::+sr-scr-el3+)) (hcr (aref sr isa.a64::+sr-hcr-el2+))
-                    (how (logior (ash el 2) (ash high 1) fp-ok))
+                    (how (logior (if kernel 16 0) (ash el 2) (ash high 1) fp-ok))
                     (at (* 9 (logand (logxor (ash t0 -12) (ash t0 -20) (ash t0 -48) (ash how 4)) 255))))
                (declare (type u64 gen t0 t1 tcr sctlr scr hcr) (type u32 el how at))
                (unless (and (/= (aref *rec-a57-spaces* at) 0)
@@ -573,12 +577,12 @@
 
            (defun rec-a57-link-ctx (cpu high)
              "the link context of CPU's address space (REC-A57-SPACE-CTX), asked again when its core's TLB emptied, its EL or its
-              FP trap is another"
+              FP trap is another, or the upper half is no longer every process's (*A64-UPPER-NG*)"
              (declare (type a64 cpu) (type u32 high))
              (let* ((el (a64-el cpu))
                     (idx (logior (ash (isa.a64::a64-core-slot cpu) 3) (ash high 2) el))
                     (fp-ok (if (= (a64-fp-trap cpu) 0) 1 0))
-                    (tag (logior (ash (logand (a64-mmu-gen cpu) #x7FFFFFFFFFFFFFFF) 1) fp-ok)))
+                    (tag (logior (ash (logand (a64-mmu-gen cpu) #x3FFFFFFFFFFFFFFF) 2) (ash *a64-upper-ng* 1) fp-ok)))
                (declare (type u32 el idx fp-ok) (type u64 tag))
                (unless (= (aref *rec-a57-ctx-tag* idx) tag)
                  (let ((ctx (rec-a57-space-ctx cpu high fp-ok)))
