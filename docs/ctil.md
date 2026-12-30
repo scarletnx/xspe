@@ -369,7 +369,8 @@ besides: a setting (`--set`), a file that it opens, loads or probes.
   `FILE_FLAG_DELETE_ON_CLOSE` on Windows), so a killed run leaves no capture
   file behind. Combined `stdout` and `stderr` capture is capped at 256 MiB
   (clamped to `--cache-max` when smaller) and recorded inputs (`notes`) at
-  64 MiB (likewise clamped). Past either limit, capture fails open: the
+  64 MiB (likewise clamped); an input that a process reads again is recorded
+  once. Past either limit, capture fails open: the
   scratch file is truncated at once, every byte of both streams still
   reaches the caller, and the run ends unkept with the limit named.
   Emitted files (`--emit`) stay outside the stream cap and are bounded only

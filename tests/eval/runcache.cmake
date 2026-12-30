@@ -666,6 +666,26 @@ if(cnw_left)
 endif()
 message("worker notes cap (--workers 2): fail-open (${cnw1_why}), output preserved, 0 files left")
 
+# ---- one input read again and again, by ctil and by its workers: noted once, so the run is kept ----
+file(WRITE ${OUT}/cap-again.lisp
+    "(in-package :core)
+(flet ((again () (dotimes (i 20000) (%setting \"probe\"))))
+  (again)
+  (format t \"~S ~A~%\" (worker-map (lambda (w) (again) w) '(1 2)) (%setting \"probe\")))\n")
+file(REMOVE_RECURSE ${OUT}/cap-again-cache)
+file(MAKE_DIRECTORY ${OUT}/cap-again-cache)
+foreach(r "1;x;KEPT" "2;x;TAKEN" "3;y;KEPT" "4;x;TAKEN")
+    list(GET r 0 n)
+    list(GET r 1 v)
+    list(GET r 2 want)
+    run(ca${n} OPTS --workers 2 --set probe=${v} ARGS --eval --cache ${OUT}/cap-again-cache --cache-max 1 ${CORE} ${OUT}/cap-again.lisp)
+    if(NOT ca${n}_rc EQUAL 0 OR NOT ca${n}_said STREQUAL want OR NOT ca${n}_out STREQUAL "(1 2) ${v}\n")
+        message(FATAL_ERROR "an input read 60000 times, run ${n}: exit ${ca${n}_rc}, ${ca${n}_said} (${ca${n}_why}), not ${want}; "
+            "stdout '${ca${n}_out}'")
+    endif()
+endforeach()
+message("an input read 60000 times: noted once, kept and taken; another value of it is another run")
+
 # ---- --emit over --cache-max: outside stream cap, fail-open before writing .run ----
 file(WRITE ${OUT}/emit-big.lisp
     "(in-package :core)

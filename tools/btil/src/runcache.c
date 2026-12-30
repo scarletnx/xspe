@@ -612,6 +612,7 @@ struct mux_loaded_file {
 };
 static struct mux_loaded_file *mux_loaded;
 static size_t mux_loaded_n, mux_loaded_cap;
+static void noted_clear(void);
 
 void runcache_mux_record_start(void)
 {
@@ -622,6 +623,7 @@ void runcache_mux_record_start(void)
 	}
 	mux_loaded_n = 0;
 	mux_notes_len = 0;
+	noted_clear();
 	mux_rec = 1;
 }
 
@@ -647,6 +649,57 @@ static void mux_notes_append(const char *line, size_t n)
 
 int runcache_notes(void) { return rc.on || mux_rec; }
 
+/* The lines that this process has noted, in an open-addressed table: a plan search reads the setting of its cache at
+ * each question to the solver, hundreds of thousands of times, and runcache_keep takes each line once. A forked worker
+ * goes on with what ctil had noted before the fork */
+static char **noted;
+static size_t noted_cap, noted_n;
+
+static void noted_clear(void)
+{
+	size_t i;
+	for (i = 0; i < noted_cap; i++)
+		free(noted[i]);
+	free(noted);
+	noted = NULL;
+	noted_cap = noted_n = 0;
+}
+
+static size_t noted_at(char *const *t, size_t cap, const char *line)
+{
+	uint64_t h = 14695981039346656037ULL;
+	const char *p;
+	size_t i;
+	for (p = line; *p; p++)
+		h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+	for (i = (size_t)(h ^ (h >> 32)) & (cap - 1); t[i] && strcmp(t[i], line); i = (i + 1) & (cap - 1))
+		;
+	return i;
+}
+
+static int noted_before(const char *line) { return noted_cap && noted[noted_at(noted, noted_cap, line)]; }
+
+/* LINE, malloc'd, into the table that keeps it. With no memory for the table it is dropped, and may be noted again */
+static void noted_add(char *line)
+{
+	if (2 * noted_n >= noted_cap) {
+		size_t cap = noted_cap ? 2 * noted_cap : 1024, i;
+		char **t = calloc(cap, sizeof *t);
+		if (!t) {
+			free(line);
+			return;
+		}
+		for (i = 0; i < noted_cap; i++)
+			if (noted[i])
+				t[noted_at(t, cap, noted[i])] = noted[i];
+		free(noted);
+		noted = t;
+		noted_cap = cap;
+	}
+	noted[noted_at(noted, noted_cap, line)] = line;
+	noted_n++;
+}
+
 static void note_cap_hit(void)
 {
 	rc.notes_capped = 1;
@@ -668,6 +721,7 @@ void runcache_note(const char *kind, const char *name, const char *state)
 {
 	size_t n;
 	char *line;
+	int once;
 	if (!rc.on && !mux_rec)
 		return;
 	if (rc.on && rc.notes_capped)
@@ -676,9 +730,19 @@ void runcache_note(const char *kind, const char *name, const char *state)
 		kind = "unkept", state = "-", name = "it read a name with a newline in it";
 	}
 	n = strlen(kind) + strlen(state) + strlen(name) + 3;
+	line = malloc(n + 1);
+	if (!line)
+		die("--cache %s: out of memory recording note %s", rc.dir ? rc.dir : "(mux)", name);
+	snprintf(line, n + 1, "%s\t%s\t%s\n", kind, state, name);
+	once = strcmp(kind, "search") != 0; /* the kept searches are counted, each time */
+	if (once && noted_before(line)) {
+		free(line);
+		return;
+	}
 	if (rc.on) {
 		if ((uint64_t)n > rc.notes_cap || rc.notes_bytes > rc.notes_cap - (uint64_t)n) {
 			note_cap_hit();
+			free(line);
 			return;
 		}
 		if (rc.notes_bytes - rc.notes_checked >= 65536) {
@@ -686,23 +750,22 @@ void runcache_note(const char *kind, const char *name, const char *state)
 			rc.notes_checked = rc.notes_bytes;
 			if (fd_size(rc.notes_fd, &sz) == 0 && (sz > rc.notes_cap || (uint64_t)n > rc.notes_cap - sz)) {
 				note_cap_hit();
+				free(line);
 				return;
 			}
 		}
 	}
-	line = malloc(n + 1);
-	if (!line)
-		die("--cache %s: out of memory recording note %s", rc.dir ? rc.dir : "(mux)", name);
-	snprintf(line, n + 1, "%s\t%s\t%s\n", kind, state, name);
 	if (mux_rec && !rc.on) {
 		mux_notes_append(line, n);
-		free(line);
-		return;
+	} else {
+		if (write_all_fd(rc.notes_fd, line, n) < 0)
+			die("--cache %s: cannot write %s", rc.dir, rc.notes_path);
+		rc.notes_bytes += (uint64_t)n;
 	}
-	if (write_all_fd(rc.notes_fd, line, n) < 0)
-		die("--cache %s: cannot write %s", rc.dir, rc.notes_path);
-	rc.notes_bytes += (uint64_t)n;
-	free(line);
+	if (once)
+		noted_add(line);
+	else
+		free(line);
 }
 
 void runcache_static_load(void) { rc.static_next = 1; }
@@ -1533,6 +1596,7 @@ static void start_capture(const char *dir, long max_mib, const char *shared_note
 #endif
 	rc.stream_cap = cap_bytes(RUNCACHE_STREAM_MAX_MIB, max_mib);
 	rc.notes_cap = cap_bytes(RUNCACHE_NOTES_MAX_MIB, max_mib);
+	noted_clear();
 	rc.notes_bytes = 0;
 	rc.notes_checked = 0;
 	rc.notes_capped = 0;
