@@ -407,7 +407,7 @@
                     (type (simple-array u64 (262144)) *rec-a57-ctx-pages*)
                     (type (simple-array u32 (128)) *rec-a57-ctx-at*)
                     (type (simple-array u8 (256)) *rec-a57-ctx-full*)
-                    (type (simple-array u64 (32768)) *rec-a57-found*)
+                    (type (simple-array u64 (262144)) *rec-a57-found*)
                     (type u32 *rec-a57-ctx-next* *rec-a57-found-gen*))
            (defparameter *rec-a57-pc* (make-array ,n :element-type 'u64 :initial-element 0))
            (defparameter *rec-a57-pa* (make-array ,n :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
@@ -433,8 +433,8 @@
              "1 for a space whose context the next TLBI ends: a page found no room there, or was seen in two places")
            (defparameter *rec-a57-ctx-at* (make-array 128 :element-type 'u32 :initial-element 0)
              "where in *REC-A57-SPACES* the context in *REC-A57-CTX-VAL* is from")
-           (defparameter *rec-a57-found* (make-array 32768 :element-type 'u64 :initial-element 0)
-             "the blocks a core entered last, 512 by address for each of 16 cores: pc, A64-FETCH-PA's answer, generation and
+           (defparameter *rec-a57-found* (make-array 262144 :element-type 'u64 :initial-element 0)
+             "the blocks a core entered last, 4096 by address for each of 16 cores: pc, A64-FETCH-PA's answer, generation and
               entry, slot and length (bits 39-32) and whether it has FP (bit 40)")
            (defparameter *rec-a57-found-gen* 1 "raised when a block goes: no word of *REC-A57-FOUND* holds then")
 
@@ -865,7 +865,7 @@
                                      (or (= hi20 0) (= hi20 #xFFFFF))))
                         (fp-trap (a64-fp-trap cpu))
                         (ctx ,(if chain-ok '(if ctx-ok (rec-a57-link-ctx cpu (logand hi20 1)) 0) 0))
-                        (at (* 4 (logior (ash k 9) (logand (logxor (ash pc -2) (ash pc -11)) 511))))
+                        (at (* 4 (logior (ash k 12) (logand (logxor (ash pc -2) (ash pc -14)) 4095))))
                         (w2 (aref *rec-a57-found* (+ at 2))) (w3 (aref *rec-a57-found* (+ at 3))))
                    (declare (type u64 tag-pa ctx w2 w3) (type u8 direct) (type u32 hi20 fp-trap at))
                    (unless (and (= (aref *rec-a57-found* at) pc) (= (aref *rec-a57-found* (+ at 1)) fe)
