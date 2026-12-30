@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -68,16 +69,20 @@ def base_commit():
 def list_machines(cm):
     """print [{"machine", "mode"}] from each src/sys/**/machine.cmake's XSPE_MACHINE_MODES"""
     machines = sorted(p.parent.relative_to(ROOT / 'src/sys').as_posix() for p in (ROOT / 'src/sys').rglob('machine.cmake'))
-    out = []
     with tempfile.TemporaryDirectory(prefix='pencil-') as tmp:
         script = Path(tmp) / 'resolve.cmake'
         script.write_text(cm.RESOLVE_CMAKE, encoding='utf-8')
-        for m in machines:
+
+        def first(m):
             _, lines, why = cm.resolve(ROOT, 'cmake', Path(tmp), script, m, 'auto', 240, modes=True)
             count, *modes = lines[0].split() if lines else ['0']
             if why or not modes:
                 raise SystemExit(f'pencil: {m}: {why or "no XSPE_MACHINE_MODES"}')
-            out.append({'machine': m, 'mode': modes[0].split(':')[0]})
+            return {'machine': m, 'mode': modes[0].split(':')[0]}
+
+        # one cmake a machine, each writing under its own name: they run beside each other
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            out = list(pool.map(first, machines))
     print(json.dumps(out))
     return 0
 

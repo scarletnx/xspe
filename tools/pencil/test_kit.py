@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """test_kit.py CTIL - kit.lisp on a made-up tree: a file that is called, one that registers its function through a
-hook as it loads, one that nothing uses. The JSON says which is which."""
+hook as it loads, one that nothing uses. The JSON says which is which. Then the tree itself: every machine of
+kit.py --list loads as far as its files, and one kit whose lists were once too much for the walk is drawn whole."""
 
+import contextlib
+import importlib.util
+import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -30,6 +37,27 @@ TREE = {
 (defun toy-lonely () "called by (toy-lonely) nowhere" 2)
 ''',
 }
+
+
+def machines_load(work):
+    """-> what is wrong with the tree's machines: each one's files must resolve in the mode kit.py --list names"""
+    spec = importlib.util.spec_from_file_location('check_machines', kit.ROOT / 'tools/ci/check-machines.py')
+    cm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm)
+    listed = io.StringIO()
+    with contextlib.redirect_stdout(listed):
+        kit.list_machines(cm)
+    script = work / 'resolve.cmake'
+    script.write_text(cm.RESOLVE_CMAKE, encoding='utf-8')
+
+    def load(row):
+        machine, mode = row['machine'], row['mode']
+        _, files, why = cm.resolve(kit.ROOT, 'cmake', work, script, machine, f'auto+{mode}+default', 240)
+        return f'{machine} {mode}: {why or "no files"}' if why or not files else None
+
+    rows = json.loads(listed.getvalue())
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        return [bad for bad in pool.map(load, rows) if bad]
 
 
 def main():
@@ -60,6 +88,13 @@ def main():
     form = '(definsn x ; a ( in a comment\n  #| and ) |# (when (eql c #\\() ")" \\)))'
     if follow.form_end(form + ' (next)', 0) != len(form):
         bad.append(f'follow.form_end stops at {follow.form_end(form + " (next)", 0)}, not {len(form)}')
+    with tempfile.TemporaryDirectory(prefix='pencil-test-') as tmp:
+        bad += machines_load(Path(tmp))
+        # this kit has a 3-byte format whose big-endian read the walk could not expand
+        drawn = subprocess.run([sys.executable, str(Path(kit.__file__)), '--ctil', str(ctil), 'ctr', 'hle',
+                                str(Path(tmp) / 'ctr.svg')], capture_output=True, text=True)
+        if drawn.returncode:
+            bad.append(f'kit.py ctr hle exited {drawn.returncode}: {drawn.stderr[-600:]}')
     if bad:
         raise SystemExit('test_kit: ' + '; '.join(bad))
     print('test_kit: ok')
