@@ -105,6 +105,29 @@ foreach(tok
     endif()
 endforeach()
 
+# 2a. the A64 header is C: the strings of CTIL_STEP_WORD stand alone, and a Clang, which knows arm64 on any machine,
+# reads it
+foreach(h a64_base_h a64_h)
+    string(FIND "${${h}}" "#define CTIL_STEP_WORD(w) \\\n\".ifndef .Lstep_v31\\n.irp n," pos)
+    if(pos EQUAL -1)
+        message(FATAL_ERROR "waitc.lisp (${h}): CTIL_STEP_WORD does not start with its string:\n${${h}}")
+    endif()
+endforeach()
+if(CC AND CC_ID STREQUAL "Clang")
+    file(MAKE_DIRECTORY "${waitc_out}/a64")
+    file(WRITE "${waitc_out}/a64/waitgen.h" "${a64_h}")
+    file(WRITE "${waitc_out}/a64/words.c" "#include <stdint.h>\n#define CTIL_N(x) x\n#define CTIL_INLINE static inline\n"
+        "#include \"waitgen.h\"\nvoid words(uint64_t t);\n"
+        "void words(uint64_t t) { host_step_yield(); host_step_wfe(); host_step_wfet(t); }\n")
+    list(GET CC 0 a64_cc)  # without this machine's -march
+    execute_process(COMMAND ${a64_cc} --target=aarch64-linux-gnu -ffreestanding -std=c99 -Wall -Wextra -Werror
+            -fsyntax-only "${waitc_out}/a64/words.c"
+        RESULT_VARIABLE rc ERROR_VARIABLE a64_cc_err)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "waitgen.h (a64) does not compile (${rc}):\n${a64_cc_err}")
+    endif()
+endif()
+
 # 2b. Compile and run waitspin_rt.c against generated waitgen.h (CTIL_STEP_ASM default and 0)
 if(UNIX AND NOT CROSS AND CC AND NOT CC_ID STREQUAL "XCC")
     set(rt_hdr "")
