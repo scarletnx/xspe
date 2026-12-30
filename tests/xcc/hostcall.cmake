@@ -6,8 +6,8 @@
 # variable arguments has their classes, and a second shape has an entry of its
 # own; without --native, a call of
 # a function no file defines is refused as before. hostobj.c's object no file
-# defines is the host's, an entry of signature *; a host thread-local and an
-# initialiser with a host object's address are refused by name.
+# defines is the host's, an entry of signature *; a thread-local is refused, while a static
+# pointer to the host object is populated by the initializer.
 # cmake -DXCC=... -DSRC=<the source tree> -P hostcall.cmake
 cmake_minimum_required(VERSION 3.28)
 set(t ${SRC}/tests/xcc)
@@ -47,9 +47,11 @@ if(rc EQUAL 0 OR NOT e MATCHES "the host's thread-local object host_tls: each ho
     string(APPEND bad "a host thread-local gave ${rc}:\n${o}${e}\n")
 endif()
 execute_process(COMMAND ${XCC} --native --bitcode -DINIT ${t}/hostobj.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
-if(rc EQUAL 0 OR NOT e MATCHES "the address of the host object host_count, which is known only when the program runs")
-    string(APPEND bad "an initialiser with a host object's address gave ${rc}:\n${o}${e}\n")
-endif()
+foreach(want "object where " "host 0 host_count \\*," "function __xcc_c_host_init " "st(32|64) ")
+    if(NOT rc EQUAL 0 OR NOT o MATCHES "${want}")
+        string(APPEND bad "host address initializer (${rc}): missing '${want}' in\n${o}${e}\n")
+    endif()
+endforeach()
 if(bad)
     message(FATAL_ERROR "${bad}")
 endif()
