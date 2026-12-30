@@ -1110,6 +1110,93 @@
             (- n1 n0) (- n2 n1) (if ok "ok" "WRONG")))
   nil)
 
+(defun all-stepped ()
+  "the instructions the interpreter ran for the recompiler: those a block left to it and those no block had"
+  (let ((n *turn-steps*))
+    (declare (type u32 n))
+    (dotimes (i (length *rec-interp-counts*) n)
+      (setq n (wrap 32 (+ n (aref *rec-interp-counts* i)))))))
+
+(defmacro dolist-u32 ((v values) &body body)
+  `(let ((,v 0)) (declare (type u32 ,v)) ,@(loop for x in values append (cons `(setq ,v ,x) body))))
+
+;;; ---- 7c. Accesses that are not aligned ----------------------
+(defun put-accesses (pc ld st)
+  "at PC a load of x1 and a store of x2, x2 the sum of the loads, round for ever"
+  (declare (type u64 pc) (type u32 ld st))
+  (put-word pc ld)
+  (put-word (+ pc 4) st)
+  (put-word (+ pc 8) (a64w isa.a64::add-addsub-shift-64 :rd 2 :rn 2 :rm 1 :shift 0 :imm6 0))
+  (put-word (+ pc 12) (a64w isa.a64::b-uncond :imm26 (wrap 26 -3)))
+  nil)
+
+(declaim (type u32 *found-steps*))
+(defparameter *found-steps* 0 "the interpreter's steps where each page had been found before")
+
+(defun say-found (what same)
+  "WHAT's line, whose runs were the SAME, and *FOUND-STEPS*, which has to be 0"
+  (declare (type simple-string what) (type boolean same))
+  (unless (and same (= *found-steps* 0)) (setq *fail-count* (+ *fail-count* 1)))
+  (format t "~A: ~A, ~D stepped where the page was found before~%" what (if same "same" "DIFFER") *found-steps*)
+  nil)
+
+(defun unaligned-run (rec-p)
+  "-> what loads and stores at odd addresses saw: inside a page, over its end into one that is elsewhere and into none,
+   and with SCTLR_EL1.A"
+  (declare (type boolean rec-p))
+  (let ((page (+ +org+ #x3000)) (next (+ +org+ #x4000)) (q (+ +org+ #x100)) (h 0))
+    (declare (type u64 page next q h))
+    (macrolet ((saw () '(setq h (mix64 (mix64 h (cpu-hash *b*)) (data-hash)))))
+      (rec-reset)
+      (setup-pt +org+)
+      (clear-data)
+      (map-page page +data+)
+      (map-page next (+ +data+ #x800000))
+      (dotimes (i 8) (wmem-write 64 (+ +data+ #x800000 (* 8 i)) (wrap 64 (* i #x0123456789ABCDEF)) :le))
+      (put-accesses +org+ (a64w isa.a64::ldr-64-unscaled :rt 1 :rn 27 :imm9 3) (a64w isa.a64::str-32-unscaled :rt 2 :rn 27 :imm9 17))
+      (put-accesses q (a64w isa.a64::ldr-v-q-unscaled :rt 1 :rn 27 :imm9 9) (a64w isa.a64::stp-64-off :rt 1 :rt2 2 :rn 27 :imm7 4))
+      (init-el1-mmu *b* +org+ 1)
+      (setf (aref (a64-x *b*) 27) (+ page 5))
+      ;; turns of whole blocks, that no step ends one
+      (dotimes (i 2)
+        (setq *found-steps* (all-stepped))
+        (setf (a64-pc *b*) +org+ (a64-npc *b*) +org+)
+        (one-turn *b* 64 rec-p)
+        (setf (a64-pc *b*) q (a64-npc *b*) q)
+        (one-turn *b* 64 rec-p))
+      (setq *found-steps* (- (all-stepped) *found-steps*))
+      (saw)
+      (dolist-u32 (d (4090 4084 4079 4077 4071 4063 4056 4050))
+        (setf (aref (a64-x *b*) 27) (+ page d))
+        (loop-at +org+ 1 rec-p)
+        (saw)
+        (loop-at q 1 rec-p)
+        (saw))
+      (dotimes (i 8) (setq h (mix64 h (wmem-read 64 (+ +data+ #x800000 (* 8 i)) :le))))
+      ;; no page after it: the bytes before the fault are written
+      (wmem-write 64 (+ +pt+ #x2000 (* 8 4)) 0 :le)
+      (a64-tlb-flush *b*)
+      (dolist-u32 (d (5 4078 4092 4060))
+        (setf (aref (a64-x *b*) 27) (+ page d))
+        (loop-at +org+ 1 rec-p)
+        (saw)
+        (loop-at q 1 rec-p)
+        (saw))
+      ;; the alignment asked for: a fault where the page was found
+      (setf (aref (a64-x *b*) 27) (+ page 5))
+      (loop-at +org+ 1 rec-p)
+      (setf (aref (a64-sr *b*) isa.a64::+sr-sctlr-el1+) (logior (aref (a64-sr *b*) isa.a64::+sr-sctlr-el1+) 2))
+      (a64-tlb-flush *b*)
+      (dolist-u32 (d (5 13))
+        (setf (aref (a64-x *b*) 27) (+ page d))
+        (loop-at +org+ 2 rec-p)
+        (saw)))
+    h))
+
+(defun test-unaligned ()
+  (let ((h (unaligned-run nil)))
+    (say-found "accesses at odd addresses, in a page, over its end and with SCTLR_EL1.A" (= h (unaligned-run t)))))
+
 ;;; ---- 8. Deterministic randomized differential programs under a57 MMU ----------------------
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *a57-seed* 20261230)
@@ -1234,13 +1321,6 @@
     (format t "a block that clears 168 bytes ~A~%" (if ok "same" "DIFFER")))
   nil)
 
-(defun all-stepped ()
-  "the instructions the interpreter ran for the recompiler: those a block left to it and those no block had"
-  (let ((n *turn-steps*))
-    (declare (type u32 n))
-    (dotimes (i (length *rec-interp-counts*) n)
-      (setq n (wrap 32 (+ n (aref *rec-interp-counts* i)))))))
-
 ;;; ---- 9. Each load and store that has a plan, against the interpreter --------------------------------------
 (defconstant +each-words+ 12 "the forms of one instruction that run, in one block")
 
@@ -1269,8 +1349,12 @@
                                                   r))
                                     (:option (nth (a57-lcg 4) '(2 3 6 7)))
                                     (:imm12 (if scaled (a57-lcg 8) 0))
-                                    (:imm9 (logand (* 16 (- (a57-lcg 8) 4)) 511))
-                                    (:imm7 (logand (* 2 (- (a57-lcg 8) 4)) 127))
+                                    ;; the SP stays one that is aligned; the others need not
+                                    (:imm9 (logand (if (= (mod n 4) 3) (* 16 (- (a57-lcg 8) 4)) (- (a57-lcg 128) 64)) 511))
+                                    (:opc (a57-lcg 3))  ; the FP pairs': 3 is no instruction
+                                    (:imm7 (logand (* (if (= (mod n 4) 3) 4 2) (- (a57-lcg 8) 4)) 127))
+                                    ;; of a Q register 0 alone is an instruction
+                                    (:size (if (search "-V-Q-" (symbol-name name)) 0 (a57-lcg (ash 1 (third f)))))
                                     (:imm19 (+ 32 (* 4 (a57-lcg 8))))
                                     (t (a57-lcg (ash 1 (third f)))))))))))
 
@@ -1298,13 +1382,15 @@
   (let ((h 0))
     (declare (type u64 h))
     (dotimes (pass 3)
+      (when (= pass 1) (setq *found-steps* (all-stepped)))
       (dotimes (r 20) (setf (aref (a64-x *b*) r) (wrap 64 (* (+ k r pass 1) #x9E3779B97F4A7C15))))
       (dotimes (v 32) (setf (aref (a64-v *b*) v) (logior (wrap 64 (* (+ k v pass 3) #x9E3779B97F4A7C15))
                                                          (ash (wrap 64 (* (+ k v 7) #xBF58476D1CE4E5B9)) 64))))
-      (setf (aref (a64-x *b*) 26) 32 (aref (a64-x *b*) 27) (+ +data+ #x200) (aref (a64-x *b*) 31) (+ +data+ #x400)
+      (setf (aref (a64-x *b*) 26) (+ 32 (* 3 pass)) (aref (a64-x *b*) 27) (+ +data+ #x200) (aref (a64-x *b*) 31) (+ +data+ #x400)
             (a64-pc *b*) +org+ (a64-npc *b*) +org+)
       (one-turn *b* (+ +each-words+ 1) rec-p)
       (setq h (mix64 (mix64 h (cpu-hash *b*)) (data-hash))))
+    (setq *found-steps* (- (all-stepped) *found-steps*))
     h))
 
 (defun test-each-access ()
@@ -1316,15 +1402,15 @@
       (dotimes (i 128) (put-word (+ +org+ (* 4 i)) (wrap 32 (* (+ i 3) #x9E3779B9))))
       (dotimes (i +each-words+) (put-word (+ +org+ (* 4 i)) (aref *access-words* (+ (* k +each-words+) i))))
       (put-word (+ +org+ (* 4 +each-words+)) (a64w isa.a64::b-uncond :imm26 0))
-      (let ((h (accesses-run k nil)) (n0 (all-stepped)))
+      (let ((h (accesses-run k nil)))
         (unless (= h (accesses-run k t))
           (setq bad (+ bad 1) *fail-count* (+ *fail-count* 1))
           (format t "~A DIFFERS~%" (access-name k)))
-        ;; the block ran, and was not stepped the three times
-        (when (>= (- (all-stepped) n0) (* 3 +each-words+))
+        ;; the pages found, the steps are those of forms with no plan
+        (when (/= *found-steps* 0)
           (setq still (+ still 1))
-          (format t "~A is stepped~%" (access-name k)))))
-    (format t "each load and store with a plan, ~D of them in ~D forms, pages found or not: ~D differ, ~D stepped~%"
+          (format t "~A: ~D of ~D stepped~%" (access-name k) *found-steps* (* 2 (+ +each-words+ 1))))))
+    (format t "each load and store with a plan, ~D of them in ~D forms, pages found or not: ~D differ, ~D stepped in part~%"
             +accesses+ +each-words+ bad still))
   nil)
 
@@ -1454,6 +1540,7 @@
   (test-fp-trap)
   (test-simd-zero-fallback)
   (test-data-pages)
+  (test-unaligned)
   (test-random)
   (test-fill)
   (test-clear)
