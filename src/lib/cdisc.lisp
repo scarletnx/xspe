@@ -35,7 +35,8 @@
          (type u32 *cdisc-tracks* *cdisc-hd-start* *cdisc-end* *cdisc-sd-end* *cdisc-sec-buf*)
          (type (simple-array s32 (100)) *cdisc-tr-file*)
          (type (simple-array u32 (100)) *cdisc-tr-start* *cdisc-tr-index0* *cdisc-tr-file-fad*
-               *cdisc-tr-sec-size* *cdisc-tr-sec-skip* *cdisc-tr-sectors* *cdisc-tr-chd-frame*)
+               *cdisc-tr-data-fad* *cdisc-tr-sec-size* *cdisc-tr-sec-skip* *cdisc-tr-sectors*
+               *cdisc-tr-chd-frame*)
          (type (simple-array u8 (100)) *cdisc-tr-type* *cdisc-tr-cooked*))
 
 (defparameter *cdisc-open* 0)
@@ -50,6 +51,7 @@
 (defparameter *cdisc-tr-start* (make-array 100 :element-type 'u32 :initial-element 0))
 (defparameter *cdisc-tr-index0* (make-array 100 :element-type 'u32 :initial-element 0))
 (defparameter *cdisc-tr-file-fad* (make-array 100 :element-type 'u32 :initial-element 0))
+(defparameter *cdisc-tr-data-fad* (make-array 100 :element-type 'u32 :initial-element 0))
 (defparameter *cdisc-tr-sec-size* (make-array 100 :element-type 'u32 :initial-element 2352))
 (defparameter *cdisc-tr-sec-skip* (make-array 100 :element-type 'u32 :initial-element 16))
 (defparameter *cdisc-tr-sectors* (make-array 100 :element-type 'u32 :initial-element 0))
@@ -142,6 +144,7 @@
           (aref *cdisc-tr-start* i) 0
           (aref *cdisc-tr-index0* i) 0
           (aref *cdisc-tr-file-fad* i) 0
+          (aref *cdisc-tr-data-fad* i) 0
           (aref *cdisc-tr-sec-size* i) +cdisc-raw-sector+
           (aref *cdisc-tr-sec-skip* i) 16
           (aref *cdisc-tr-sectors* i) 0
@@ -202,7 +205,9 @@
   "Fill missing INDEX 00 entries and compute per-track sector counts."
   (loop for i from 1 to *cdisc-tracks* do
     (when (= (aref *cdisc-tr-index0* i) 0)
-      (setf (aref *cdisc-tr-index0* i) (aref *cdisc-tr-start* i))))
+      (setf (aref *cdisc-tr-index0* i) (aref *cdisc-tr-start* i)))
+    (when (= (aref *cdisc-tr-data-fad* i) 0)
+      (setf (aref *cdisc-tr-data-fad* i) (aref *cdisc-tr-file-fad* i))))
   (loop for i from 1 to *cdisc-tracks* do
     (when (= (aref *cdisc-tr-sectors* i) 0)
       (let* ((tr-start (aref *cdisc-tr-index0* i))
@@ -225,9 +230,9 @@
   (declare (type u32 cue len dir dlen))
   (let* ((saved-top *stage-top*)
          (path (stage-alloc 4096))
-         (p cue) (end (+ cue len)) (file -1) (base 0) (file-base 0) (track 0)
+         (p cue) (end (+ cue len)) (file -1) (base 0) (file-base 0) (track 0) (pending-pg 0)
          (in-hd 0) (just-hd 0) (cur-sec-sz +cdisc-raw-sector+))
-    (declare (type u32 saved-top path p end base file-base track cur-sec-sz)
+    (declare (type u32 saved-top path p end base file-base track pending-pg cur-sec-sz)
              (type s32 file) (type u8 in-hd just-hd))
     (when (= path 0)
       (setq *stage-top* saved-top)
@@ -276,7 +281,7 @@
                                     (or (bytes-ci= ty "MODE1/2048") (bytes-ci= ty "MODE2/2048"))) 1 0))
                   (is-2336 (if (and (>= tlen 10) (bytes-ci= ty "MODE2/2336")) 1 0)))
              (declare (type u32 q tr ty tlen) (type u8 is-audio is-m1 is-2048 is-2336))
-             (setq track tr)
+             (setq track tr pending-pg 0)
              (when (>= tr 1)
                (setq cur-sec-sz (cond ((= is-2048 1) +cdisc-user-sector+)
                                       ((= is-2336 1) 2336)
@@ -302,8 +307,8 @@
              (let* ((q (cdisc-skip-space (+ s 7) e))
                     (pg (cdisc-msf q e)))
                (declare (type u32 q pg))
-               (setf (aref *cdisc-tr-index0* track) (+ +cdisc-pregap+ file-base))
-               (setq file-base (+ file-base pg)
+               (setq pending-pg (+ pending-pg pg)
+                     file-base (+ file-base pg)
                      base file-base)
                (setf (aref *cdisc-tr-file-fad* track) (+ +cdisc-pregap+ file-base)))))
           ((and (>= llen 6) (bytes-ci= s "INDEX "))
@@ -313,8 +318,13 @@
                   (at (+ +cdisc-pregap+ file-base msf)))
              (declare (type u32 q n msf at))
              (when (> track 0)
+               (when (> pending-pg 0)
+                 (setf (aref *cdisc-tr-data-fad* track) at
+                       (aref *cdisc-tr-index0* track) (- at pending-pg))
+                 (setq pending-pg 0))
                (when (= n 1) (setf (aref *cdisc-tr-start* track) at))
-               (when (= n 0) (setf (aref *cdisc-tr-index0* track) at))))))
+               (when (and (= n 0) (= (aref *cdisc-tr-index0* track) 0))
+                 (setf (aref *cdisc-tr-index0* track) at))))))
         (setq p (+ e 1))))
     (when (>= file 0)
       (let ((secs (wrap 32 (floor (max 0 (host-file-size file)) cur-sec-sz))))
@@ -570,7 +580,9 @@
       ;; persistently allocated on the staging arena during open.
       (let ((r (cdisc-open-path name (wrap 32 len))))
         (declare (type s32 r))
-        (when (/= r 0) (setq *stage-top* saved-top))
+        (when (/= r 0)
+          (when (>= *cdisc-sec-buf* saved-top) (setq *cdisc-sec-buf* 0))
+          (setq *stage-top* saved-top))
         r))))
 
 (defun cdisc-arg-p (path-arg)
@@ -648,10 +660,11 @@
       (guest-zero dst-ea +cdisc-raw-sector+)
       (return-from cdisc-read-raw 0))
     (let ((file-fad (aref *cdisc-tr-file-fad* tr))
+          (data-fad (aref *cdisc-tr-data-fad* tr))
           (tr-type (aref *cdisc-tr-type* tr))
           (cooked (aref *cdisc-tr-cooked* tr)))
-      (declare (type u32 file-fad) (type u8 tr-type cooked))
-      (when (< fad file-fad)
+      (declare (type u32 file-fad data-fad) (type u8 tr-type cooked))
+      (when (< fad data-fad)
         ;; Unbacked silent pregap (e.g. PREGAP directive or CHD pregap not in file)
         (guest-zero dst-ea +cdisc-raw-sector+)
         (when (/= tr-type +cdisc-tr-audio+)
@@ -714,10 +727,11 @@
       (guest-zero dst-ea +cdisc-user-sector+)
       (return-from cdisc-read-user 0))
     (let ((file-fad (aref *cdisc-tr-file-fad* tr))
+          (data-fad (aref *cdisc-tr-data-fad* tr))
           (cooked (aref *cdisc-tr-cooked* tr))
           (skip (aref *cdisc-tr-sec-skip* tr)))
-      (declare (type u32 file-fad skip) (type u8 cooked))
-      (when (< fad file-fad)
+      (declare (type u32 file-fad data-fad skip) (type u8 cooked))
+      (when (< fad data-fad)
         (guest-zero dst-ea +cdisc-user-sector+)
         (return-from cdisc-read-user tr))
       (let ((rel (- fad file-fad)))
