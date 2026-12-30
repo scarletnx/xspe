@@ -83,7 +83,7 @@
         (logxor base (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15))))))
 
 (defun mx-comp-tic-surf-fmt (ch handle &optional (stage (gfx-code shade-stage compute)))
-  "Map TIC header at HANDLE's low 20-bit index to storage-image format id (1..11), or 0 if unsupported."
+  "Map TIC header at HANDLE's low 20-bit index to storage-image format id (1..14), or 0 if unsupported."
   (declare (type (unsigned-byte 32) ch handle) (type (unsigned-byte 8) stage))
   (let* ((idx (logand handle #xFFFFF))
          (use-comp (and (= stage (gfx-code shade-stage compute)) (/= *mx-launch-tex-pool* 0)))
@@ -117,6 +117,36 @@
                 ((and (= comps 1) (= tr t-si) (= tg t-si) (= tb t-si) (= ta t-si)) 9)   ; R32G32B32A32_SINT -> Rgba32i
                 ((and (= comps 3) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui)) 10)  ; R16G16B16A16_UINT -> Rgba16ui
                 ((and (= comps 8) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui)) 11)  ; R8G8B8A8_UINT -> Rgba8ui
+                ((= (present:present-storage-fmtless-ok) 0) 0)
+                ;; Format-less storage-image kinds: 12 float/norm, 13 uint, 14 sint
+                ((or (and (= comps #x21) (= tr t-fl) (= tg t-fl) (= tb t-fl))           ; R11G11B10_FLOAT
+                     (and (= comps #x09) (= tr t-un) (= tg t-un) (= tb t-un) (= ta t-un)) ; R10G10B10A2_UNORM
+                     (and (= comps 3) (or (and (= tr t-un) (= tg t-un) (= tb t-un) (= ta t-un))
+                                          (and (= tr t-sn) (= tg t-sn) (= tb t-sn) (= ta t-sn))))
+                     (and (= comps #x04) (= tr t-fl) (= tg t-fl))                       ; R32G32_FLOAT
+                     (and (= comps #x0C) (or (and (= tr t-fl) (= tg t-fl))
+                                             (and (= tr t-un) (= tg t-un))
+                                             (and (= tr t-sn) (= tg t-sn))))            ; R16G16_{FLOAT,UNORM,SNORM}
+                     (and (= comps #x1B) (or (= tr t-fl) (= tr t-un) (= tr t-sn)))      ; R16_{FLOAT,UNORM,SNORM}
+                     (and (= comps #x18) (or (and (= tr t-un) (= tg t-un))
+                                             (and (= tr t-sn) (= tg t-sn))))            ; R8G8_{UNORM,SNORM}
+                     (and (= comps #x1D) (or (= tr t-un) (= tr t-sn))))                 ; R8_{UNORM,SNORM}
+                 12)
+                ((or (and (= comps #x09) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui))
+                     (and (= comps #x04) (= tr t-ui) (= tg t-ui))
+                     (and (= comps #x0C) (= tr t-ui) (= tg t-ui))
+                     (and (= comps #x1B) (= tr t-ui))
+                     (and (= comps #x18) (= tr t-ui) (= tg t-ui))
+                     (and (= comps #x1D) (= tr t-ui)))
+                 13)
+                ((or (and (= comps 3) (= tr t-si) (= tg t-si) (= tb t-si) (= ta t-si))
+                     (and (= comps 8) (= tr t-si) (= tg t-si) (= tb t-si) (= ta t-si))
+                     (and (= comps #x04) (= tr t-si) (= tg t-si))
+                     (and (= comps #x0C) (= tr t-si) (= tg t-si))
+                     (and (= comps #x1B) (= tr t-si))
+                     (and (= comps #x18) (= tr t-si) (= tg t-si))
+                     (and (= comps #x1D) (= tr t-si)))
+                 14)
                 (t 0))))))
 
 (defmacro mx-comp-resolve-surf-formats (gfx ch idx surf-used &optional (stage '(gfx-code shade-stage compute)))
