@@ -632,8 +632,8 @@
                                   (< dest (+ (aref *gxs-xfb-dest* i) (aref *gxs-xfb-span* i)))
                                   (< (aref *gxs-xfb-dest* i) (+ dest span)))
                          (gxs-xfb-write-back g i)))
-                     (when (and (= (aref *gxs-xfb-used* pick) 1)
-                                (or (/= (aref *gxs-xfb-dest* pick) dest) (/= (aref *gxs-xfb-span* pick) span)))
+                     ;; a slot's memory is counted once, however often the same copy is kept again
+                     (when (= (aref *gxs-xfb-used* pick) 1)
                        (isa.gx:gx-host-pages-mark g (aref *gxs-xfb-dest* pick) (aref *gxs-xfb-span* pick) 0))
                      (when (= (,sw-copy +gxs-efb+ isa.gx:+efb-width+ isa.gx:+efb-height+ +gxs-color-code+
                                         (gxs-xfb-addr pick) x0 y0 w h) 0)
