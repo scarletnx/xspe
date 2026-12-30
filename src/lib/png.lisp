@@ -68,54 +68,10 @@
 (defmacro png-fail (code &rest items)
   `(progn (say 0 "png: " ,@items) ,code))
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun png-make-crc-tables ()
-    (let ((t0 (make-array 256 :element-type 'u32 :initial-element 0))
-          (t1 (make-array 256 :element-type 'u32 :initial-element 0))
-          (t2 (make-array 256 :element-type 'u32 :initial-element 0))
-          (t3 (make-array 256 :element-type 'u32 :initial-element 0)))
-      (dotimes (i 256)
-        (let ((c i))
-          (dotimes (k 8)
-            (setq c (if (logbitp 0 c) (logxor (ash c -1) #xEDB88320) (ash c -1))))
-          (setf (aref t0 i) c)))
-      (dotimes (i 256)
-        (let* ((c0 (aref t0 i))
-               (c1 (logxor (ash c0 -8) (aref t0 (logand c0 #xFF))))
-               (c2 (logxor (ash c1 -8) (aref t0 (logand c1 #xFF))))
-               (c3 (logxor (ash c2 -8) (aref t0 (logand c2 #xFF)))))
-          (setf (aref t1 i) c1 (aref t2 i) c2 (aref t3 i) c3)))
-      (list (coerce t0 'list) (coerce t1 'list) (coerce t2 'list) (coerce t3 'list)))))
-
-(defmacro define-png-crc-tables ()
-  (destructuring-bind (l0 l1 l2 l3) (png-make-crc-tables)
-    `(progn
-       (declaim (type (simple-array u32 (256)) *png-crc0* *png-crc1* *png-crc2* *png-crc3*))
-       (defparameter *png-crc0* (make-array 256 :element-type 'u32 :initial-contents ',l0))
-       (defparameter *png-crc1* (make-array 256 :element-type 'u32 :initial-contents ',l1))
-       (defparameter *png-crc2* (make-array 256 :element-type 'u32 :initial-contents ',l2))
-       (defparameter *png-crc3* (make-array 256 :element-type 'u32 :initial-contents ',l3)))))
-
-(define-png-crc-tables)
-
 (defun png-crc (ea n)
-  "the CRC-32 (ISO 3309, as PNG uses it) of the N bytes at EA (slicing-by-4)"
+  "the CRC-32 (ISO 3309, as PNG uses it) of the N bytes at EA"
   (declare (type u32 ea n))
-  (let ((c #xFFFFFFFF) (i 0) (n4 (logand n #xFFFFFFFC)))
-    (declare (type u32 c i n4))
-    (loop while (< i n4) do
-      (let ((d (logxor c (mem-read 32 (+ ea i) :le))))
-        (declare (type u32 d))
-        (setq c (logxor (aref *png-crc3* (logand d #xFF))
-                        (aref *png-crc2* (logand (ash d -8) #xFF))
-                        (aref *png-crc1* (logand (ash d -16) #xFF))
-                        (aref *png-crc0* (ash d -24)))
-              i (+ i 4))))
-    (loop while (< i n) do
-      (setq c (logxor (ash c -8)
-                      (aref *png-crc0* (logand (logxor c (mem-read 8 (+ ea i))) #xFF)))
-            i (+ i 1)))
-    (logxor c #xFFFFFFFF)))
+  (crc32 ea n))
 
 (defun png-channels ()
   (case *png-ctype* (0 1) (2 3) (3 1) (4 2) (t 4)))

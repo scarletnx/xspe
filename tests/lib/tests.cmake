@@ -60,6 +60,11 @@ xspe_lower_run(lower_lib_cipher lib_cipher ${lib_cipher})
 set(lib_civil ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/civil.lisp)
 xspe_eval_test(lib_civil ${lib_civil} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_civil lib_civil ${lib_civil})
+# Unified CRC definitions (src/core/crypto/crc-modes.lisp): width 8/16/32, reflected (:lsb) and non-reflected (:msb),
+# guest memory and arrays against standard "123456789" and edge-case vectors; evaluated and lowered (both print the same)
+set(lib_crc ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/crc.lisp)
+xspe_eval_test(lib_crc ${lib_crc} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_crc lib_crc ${lib_crc})
 # Lowered native hardware AES-CTR execution (core:aes-counter-plan -> <build>/gen/aesctrpl.lisp): runs the emitted
 # host DEFINSN kernel on the host CPU and verifies bit-exactness against software aes-ctr-sw across AES-128/192/256,
 # unaligned/partial buffers, 32/64/128-bit counter wraparound, sequential IV continuity, and runtime feature fallback.

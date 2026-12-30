@@ -183,20 +183,10 @@
         nil
         (progn (setf (aref (jc-said jc) w) (logior (aref (jc-said jc) w) (ash 1 b))) t))))
 
-(defmacro jc-crc-step (crc b)
-  "CRC, the CRC-8 of the bytes so far, taken over byte B"
-  `(progn
-     (setq ,crc (logxor ,crc ,b))
-     (dotimes (bit 8)
-       (setq ,crc (if (logbitp 7 ,crc) (logxor (logand (ash ,crc 1) #xFF) #x8D) (logand (ash ,crc 1) #xFF))))))
-
 (defun jc-crc8 (jc from n)
-  "the CRC-8 (8Dh, from 0) of N bytes of OUT"
+  "the CRC-8 of N bytes of OUT"
   (declare (type joycon jc) (type u32 from n))
-  (let ((crc 0))
-    (declare (type u32 crc))
-    (dotimes (i n) (jc-crc-step crc (aref (jc-out jc) (+ from i))))
-    crc))
+  (crc8-jc-array (jc-out jc) from n))
 
 ;;; ---- the flash -------------------------------------------------------------------------------------
 
@@ -443,15 +433,9 @@
   nil)
 
 (defun jc-crc8-7 (jc n)
-  "the CRC-8 (polynomial 7, from 0) of the answer's first N bytes: the NFC controller's own"
+  "the CRC-8 of the answer's first N bytes: the NFC controller's own"
   (declare (type joycon jc) (type u32 n))
-  (let ((crc 0))
-    (declare (type u32 crc))
-    (dotimes (i n)
-      (setq crc (logxor crc (aref (jc-rep jc) i)))
-      (dotimes (bit 8)
-        (setq crc (if (logbitp 7 crc) (logxor (logand (ash crc 1) #xFF) 7) (logand (ash crc 1) #xFF)))))
-    crc))
+  (crc8-smbus-array (jc-rep jc) 0 n))
 
 (defcommands jc-command
   :width 8 :state (joycon jc) :answers u32 :unknown (0)

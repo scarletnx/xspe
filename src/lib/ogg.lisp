@@ -25,18 +25,6 @@
 
 (defconstant +ogg-rejects+ 16)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun ogg-crc-table ()
-    (let ((v (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)))
-      (dotimes (i 256 v)
-        (let ((r (ash i 24)))
-          (dotimes (k 8)
-            (setq r (logand (if (logbitp 31 r) (logxor (ash r 1) #x04C11DB7) (ash r 1)) #xFFFFFFFF)))
-          (setf (aref v i) r))))))
-
-(declaim (type (simple-array (unsigned-byte 32) (256)) *ogg-crc*))
-(defvar *ogg-crc* #.(ogg-crc-table))
-
 (defstruct (ogg (:conc-name og-))
   (at 0 :type (unsigned-byte 32))          ; the next page
   (end 0 :type (unsigned-byte 32))         ; past the data
@@ -93,18 +81,15 @@
 
 (defun ogg-crc-bytes (ea n crc)
   (declare (type u32 ea n crc))
-  (dotimes (i n)
-    (setq crc (logxor (wrap 32 (ash crc 8))
-                      (aref *ogg-crc* (logxor (ash crc -24) (mem-read 8 (+ ea i)))))))
-  crc)
+  (crc32-ogg-bytes crc ea n))
 
 (defun ogg-page-crc (ea size)
   "the CRC of the page of SIZE bytes at EA, its CRC field read as 0"
   (declare (type u32 ea size))
-  (let ((crc (ogg-crc-bytes ea 22 0)))
+  (let ((crc (crc32-ogg-bytes 0 ea 22)))
     (declare (type u32 crc))
-    (dotimes (i 4) (setq crc (logxor (wrap 32 (ash crc 8)) (aref *ogg-crc* (ash crc -24)))))
-    (ogg-crc-bytes (+ ea 26) (- size 26) crc)))
+    (dotimes (i 4) (setq crc (crc32-ogg-byte crc 0)))
+    (crc32-ogg-bytes crc (+ ea 26) (- size 26))))
 
 (defun ogg-capture-p (ea)
   (declare (type u32 ea))

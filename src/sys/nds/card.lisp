@@ -100,15 +100,10 @@
 (defmacro hdr16 (off) `(mem-read 16 (+ +card-base+ ,off) :le))
 
 (defun crc16 (crc ea n)
-  "the BIOS's CRC-16 (the polynomial A001h, reflected) of the N guest bytes at EA, from CRC (GBATEK
+  "the BIOS's CRC-16 of the N guest bytes at EA, from CRC (GBATEK
    \"BIOS Misc Functions\", GetCRC16 *(unverified)*; [SCARLETNX-NDS] nds_crc16)"
   (declare (type u16 crc) (type u32 ea n))
-  (let ((c crc))
-    (declare (type u16 c))
-    (dotimes (i n)
-      (setq c (logxor c (mem-read 8 (+ ea i))))
-      (dotimes (b 8) (setq c (if (logbitp 0 c) (logxor (ash c -1) #xA001) (ash c -1)))))
-    c))
+  (crc16-ibm-bytes crc ea n))
 
 ;;; ---- the backwards LZ of the SDK's programs and overlays -----------------------------------------
 

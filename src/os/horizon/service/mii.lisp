@@ -220,13 +220,9 @@
 (defparameter *mii-st* (make-array 68 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun mii-crc16 (n crc)
-  "CRC-16/XMODEM (polynomial 1021h) of the first N bytes of *MII-ST*, from CRC"
+  "CRC-16/XMODEM of the first N bytes of *MII-ST*, from CRC"
   (declare (type (unsigned-byte 32) n crc))
-  (dotimes (i n)
-    (setq crc (logxor crc (ash (aref *mii-st* i) 8)))
-    (dotimes (j 8)
-      (setq crc (logand (logxor (ash crc 1) (if (logbitp 15 crc) #x1021 0)) #xFFFF))))
-  crc)
+  (crc16-xmodem-bytes-array crc *mii-st* 0 n))
 
 (defun mii-store-build ()
   "*MII-ST*: *MII-CI* as StoreData, its two CRC-16s big-endian; the device's from the CRC of the console's Mii author

@@ -135,34 +135,6 @@
               (logand (rtl8139-erbcr-cr r) #xFEFFFFFF))))
   nil)
 
-(defun rtl-crc32 (buf len)
-  "IEEE 802.3 Ethernet CRC-32 (reflected polynomial 0xEDB88320)."
-  (declare (type (simple-array u8 (4096)) buf) (type u32 len))
-  (let ((crc #xFFFFFFFF))
-    (declare (type u32 crc))
-    (dotimes (i len)
-      (setq crc (logxor crc (aref buf i)))
-      (dotimes (b 8)
-        (if (logbitp 0 crc)
-            (setq crc (logxor (ash crc -1) #xEDB88320))
-            (setq crc (ash crc -1)))))
-    (wrap 32 (lognot crc))))
-
-(defun rtl-mcast-hash (buf)
-  "RTL8139 6-bit multicast hash: top 6 bits of big-endian CRC-32 over 6-byte destination MAC."
-  (declare (type (simple-array u8 (4096)) buf))
-  (let ((crc #xFFFFFFFF))
-    (declare (type u32 crc))
-    (dotimes (i 6)
-      (let ((byte (aref buf i)))
-        (declare (type u32 byte))
-        (dotimes (b 8)
-          (let ((bit (logxor (logand (ash crc -31) 1) (logand (ash byte (- b)) 1))))
-            (declare (type u32 bit))
-            (setq crc (wrap 32 (ash crc 1)))
-            (when (= bit 1) (setq crc (logxor crc #x04C11DB7)))))))
-    (ldb (byte 6 26) crc)))
-
 ;;; ---- 93C46 Serial EEPROM ([RTL8139] 5.14) ---------------------------------------------------
 
 (defun rtl-eeprom-init (r)
@@ -241,7 +213,7 @@
          (setq hdr-flags (logior hdr-flags +rx-mar+))
          (when (logbitp 0 rcr) (setq accept 1))
          (when (and (= accept 0) (logbitp 2 rcr))
-           (let ((h (rtl-mcast-hash buf)))
+           (let ((h (bitrev 6 (logand (crc32-bytes-array #xFFFFFFFF buf 0 6) #x3F))))
              (declare (type u32 h))
              (when (logbitp (logand h 31) (if (< h 32) (rtl8139-mar03 r) (rtl8139-mar47 r)))
                (setq accept 1)))))
@@ -265,7 +237,7 @@
         (rtl-raise-irq r +isr-rxovw+)
         (return-from rtl8139-receive 0))
       (let ((base (rtl8139-rbstart r))
-            (crc (rtl-crc32 buf len))
+            (crc (crc32-array buf 0 len))
             (pos cbr))
         (declare (type u64 base) (type u32 crc pos))
         ;; Write 4-byte RTL8139 RX header (status lo/hi, pkt-len lo/hi)

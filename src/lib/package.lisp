@@ -143,8 +143,18 @@
     #:*aes-ctr-hw-width* #:*aes-ctr-hw-pad* #:*aes-ctr-hw-bpv* #:*aes-ctr-hw-active*
     #:*aes-ctr-hw-tier-req* #:*aes-ctr-hw-tier-bpv* #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok*
     #:aes-ctr-hw-select #:aes-xts #:aes-xts-bits #:aes-xts-sw
-    ;; CRC-32, CRC-32C, and GHASH (core/crypto/crc-modes.lisp)
-    #:crc32-update #:crc32-bytes #:crc32c #:crc32c-update #:crc32c-bytes #:crc32c-kernel
+    ;; CRCs (width 8/16/32) and GHASH (core/crypto/crc-modes.lisp)
+    #:crc32-update #:crc32-bytes #:crc32-byte #:crc32-array #:crc32-update-array #:crc32-bytes-array
+    #:crc32c #:crc32c-update #:crc32c-bytes #:crc32c-byte #:crc32c-array #:crc32c-update-array #:crc32c-bytes-array
+    #:crc32c-kernel
+    #:crc32-ogg #:crc32-ogg-update #:crc32-ogg-bytes #:crc32-ogg-byte #:crc32-ogg-array #:crc32-ogg-update-array #:crc32-ogg-bytes-array
+    #:crc16-ccitt #:crc16-ccitt-update #:crc16-ccitt-bytes #:crc16-ccitt-byte #:crc16-ccitt-array #:crc16-ccitt-update-array #:crc16-ccitt-bytes-array
+    #:crc16-xmodem #:crc16-xmodem-update #:crc16-xmodem-bytes #:crc16-xmodem-byte #:crc16-xmodem-array #:crc16-xmodem-update-array #:crc16-xmodem-bytes-array
+    #:crc16-x25 #:crc16-x25-update #:crc16-x25-bytes #:crc16-x25-byte #:crc16-x25-array #:crc16-x25-update-array #:crc16-x25-bytes-array
+    #:crc16-ibm #:crc16-ibm-update #:crc16-ibm-bytes #:crc16-ibm-byte #:crc16-ibm-array #:crc16-ibm-update-array #:crc16-ibm-bytes-array
+    #:crc16-umts #:crc16-umts-update #:crc16-umts-bytes #:crc16-umts-byte #:crc16-umts-array #:crc16-umts-update-array #:crc16-umts-bytes-array
+    #:crc8-smbus #:crc8-smbus-update #:crc8-smbus-bytes #:crc8-smbus-byte #:crc8-smbus-array #:crc8-smbus-update-array #:crc8-smbus-bytes-array
+    #:crc8-jc #:crc8-jc-update #:crc8-jc-bytes #:crc8-jc-byte #:crc8-jc-array #:crc8-jc-update-array #:crc8-jc-bytes-array
     #:ghash-set-key #:ghash-reset #:ghash-update #:ghash-update-sw #:ghash-blocks #:ghash-finish #:ghash #:ghash-sw
     #:*ghash-hw-rk* #:*ghash-state*
     ;; Adler-32 (adlerhw.lisp)

@@ -140,32 +140,15 @@
   (logior (ash (the u64 (chd-be16 ea)) 32) (the u64 (chd-be32 (+ ea 2)))))
 (defun chd-be64 (ea) (declare (type u32 ea)) (mem-read 64 ea :be))
 
-;;; ---- CRC-16-CCITT (poly 0x1021, init 0xFFFF, unreflected) -----------------------------------
-
-(declaim (type (simple-array (unsigned-byte 16) (256)) *chd-crc16-tab*))
-
-(defmacro chd-make-crc16-table ()
-  `(let ((tab (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0)))
-     (dotimes (i 256 tab)
-       (let ((c (ash i 8)))
-         (dotimes (b 8)
-           (setq c (if (/= (logand c #x8000) 0)
-                       (logand (logxor (ash c 1) #x1021) #xFFFF)
-                       (logand (ash c 1) #xFFFF))))
-         (setf (aref tab i) c)))))
-
-(defvar *chd-crc16-tab* (chd-make-crc16-table))
+;;; ---- CRC-16-CCITT (via shared define-crc) ----------------------------------------------------
 
 (defun chd-crc16-byte (crc b)
   (declare (type (unsigned-byte 16) crc) (type u8 b))
-  (logand (logxor (ash crc 8) (aref *chd-crc16-tab* (logxor (ash crc -8) b))) #xFFFF))
+  (crc16-ccitt-byte crc b))
 
 (defun chd-crc16 (ea len)
   (declare (type u32 ea len))
-  (let ((crc #xFFFF))
-    (declare (type (unsigned-byte 16) crc))
-    (dotimes (i len crc)
-      (setq crc (chd-crc16-byte crc (mem-read 8 (wrap 32 (+ ea i))))))))
+  (crc16-ccitt ea len))
 
 ;;; ---- MAME canonical Huffman decoder (for v5 map and huff codec) -----------------------------
 

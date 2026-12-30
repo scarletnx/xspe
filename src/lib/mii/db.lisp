@@ -239,11 +239,5 @@
   nil)
 
 (defun mii-ctr-crc ()
-  "CRC-16/XMODEM (polynomial 1021h, from 0) of *MII-CTR* and the two bytes of zeros after it: the Mii's checksum"
-  (let ((crc 0))
-    (declare (type (unsigned-byte 32) crc))
-    (dotimes (i (+ mii-ctr-size 2))
-      (setq crc (logxor crc (ash (aref *mii-ctr* i) 8)))
-      (dotimes (j 8)
-        (setq crc (logand (logxor (ash crc 1) (if (logbitp 15 crc) #x1021 0)) #xFFFF))))
-    crc))
+  "CRC-16/XMODEM (from 0) of *MII-CTR* and the two bytes of zeros after it: the Mii's checksum"
+  (crc16-xmodem-array *mii-ctr* 0 (+ mii-ctr-size 2)))

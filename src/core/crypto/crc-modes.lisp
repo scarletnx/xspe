@@ -1,25 +1,21 @@
-;;;; crc-modes.lisp - runtime CRC-32 (IEEE), CRC-32C (Castagnoli), and GHASH (NIST SP 800-38D).
+;;;; crc-modes.lisp - runtime CRCs (width 8/16/32, reflected and non-reflected, guest memory and arrays) and GHASH.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Over guest memory, in the static Lisp subset (docs/lisp.md). Each is one text for every host (core/step.lisp) in the
-;;;; steps of crcstep.lisp: carry-less products and a CRC of eight bytes where the build found an instruction for them,
-;;;; tables where it did not: 8x256 words for a CRC (slicing by 8, core:crc32-slice8-table), Shoup's 4-bit method for
-;;;; GHASH. The constants that a fold multiplies by are made of the polynomial when the kernel is read
-;;;; (core:crc32-fold-const).
+;;;; Over guest memory and arrays, in the static Lisp subset (docs/lisp.md). 32-bit reflected kernels use the steps of
+;;;; crcstep.lisp (carry-less products and an eight-byte CRC instruction where the host has them, 8x256 slicing-by-8
+;;;; tables where it does not, core:crc32-slice8-table); width 8, 16, and non-reflected CRCs use 256-entry byte tables;
+;;;; GHASH uses Shoup's 4-bit method. The constants that a fold multiplies by are made of the polynomial when the
+;;;; kernel is read (core:crc32-fold-const).
 
 (in-package :lib)
 
-(declaim (type (simple-array u32 (2048)) *crc32-s8* *crc32c-s8*)
-         (type (simple-array (unsigned-byte 8) (240)) *ghash-hw-rk*)
+(declaim (type (simple-array (unsigned-byte 8) (240)) *ghash-hw-rk*)
          (type (simple-array (unsigned-byte 8) (16)) *ghash-state* *ghash-h* *ghash-blk*)
          (type (simple-array u64 (128)) *ghash-powers*) (type u32 *ghash-far*)
          (type (simple-array u64 (16)) *ghash-sw-hi* *ghash-sw-lo*)
          (type (simple-array u32 (16)) *ghash-red-tbl*)
          (type u32 *ghash-key-ready*)
          (type u64 *ghash-mul-hi* *ghash-mul-lo*))
-
-(defvar *crc32-s8*       (crc32-slice8-table #xEDB88320))
-(defvar *crc32c-s8*      (crc32-slice8-table #x82F63B78))
 
 (defparameter *ghash-state*  (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ghash-h*      (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -46,7 +42,31 @@
             (setq r (logxor r (ash #xE100 (- (- 3 b)))))))
         (setf (aref v i) (logand r #xFFFF))))))
 
-;;; ---- CRC-32 and CRC-32C ---------------------------------------------------------------------
+;;; ---- CRCs (width 8/16/32, :lsb/:msb order, guest memory & arrays) --------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun crc-table (width poly order)
+    "Build a 256-entry byte lookup table for WIDTH (8/16/32), normal generator POLY, and ORDER (:lsb or :msb)."
+    (let* ((elem (case width (8 'u8) (16 'u16) (t 'u32)))
+           (mask (- (ash 1 width) 1))
+           (p (logand poly mask))
+           (tbl (make-array 256 :element-type elem :initial-element 0)))
+      (if (eq order :lsb)
+          (let ((pref (crc32-bitrev p width)))
+            (dotimes (i 256 tbl)
+              (let ((c i))
+                (dotimes (b 8)
+                  (declare (ignore b))
+                  (setq c (if (logbitp 0 c) (logxor (ash c -1) pref) (ash c -1))))
+                (setf (aref tbl i) (logand c mask)))))
+          (let ((top (ash 1 (- width 1)))
+                (sh (- width 8)))
+            (dotimes (i 256 tbl)
+              (let ((c (ash i sh)))
+                (dotimes (b 8)
+                  (declare (ignore b))
+                  (setq c (logand (if (/= (logand c top) 0) (logxor (ash c 1) p) (ash c 1)) mask)))
+                (setf (aref tbl i) c))))))))
 
 ;; the CRC of the eight bytes X after those of C: the instruction, or eight tables
 (defmacro crc32-next8 (step table c x)
@@ -87,51 +107,117 @@
                                   (loop for h = (floor m 2) then (floor h 2) while (>= h less)
                                         collect (fold xs h (words (nthcdr (* 2 h) xs) h)))))))))))
 
-;; the kernel NAME of (crc ea n): the CRC of the N bytes at EA after those of CRC, neither inverted. STEP is the
-;; polynomial's step for eight bytes, TABLE its eight tables, POLY33 it itself with its highest bit, not reflected
-(defmacro define-crc32 (name step table poly33)
-  `(define-kernel ,name (crc ea n)
-     (declare (type u32 crc ea n))
-     (let ((c crc) (p ea) (rem n))
-       (declare (type u32 c p rem))
-       (if-step clmul-low
-         (with-step-side (n clmul-fold)
-           `(let ((have 0) ,@(mapcar (lambda (x) (list x 0)) (step-names "X" (* 2 n))))
-              (declare (type u32 have) (type u64 ,@(step-names "X" (* 2 n))))
-              ,(crc32-folds n ,poly33)
-              (when (= have 1)
-                (setq c (crc32-next8 ,',step ,',table 0 x0))
-                (setq c (crc32-next8 ,',step ,',table c x1)))))
-         nil)
-       (loop while (>= rem 8) do
-         (setq c (crc32-next8 ,step ,table c (mem-read 64 p :le)) p (+ p 8) rem (- rem 8)))
-       (loop while (> rem 0) do
-         (setq c (logxor (aref ,table (logand (logxor c (mem-read 8 p)) #xFF)) (ash c -8)) p (+ p 1) rem (- rem 1)))
-       c)))
+;; Define CRC NAME of WIDTH (8/16/32), normal generator POLY, ORDER (:lsb reflected or :msb non-reflected),
+;; initial value START, and final XOR END. Optional :STEP names a 64-bit host step for 32-bit reflected kernels.
+(defmacro define-crc (name width poly order start end &key step)
+  (ecase width ((8 16 32) nil))
+  (ecase order ((:lsb :msb) nil))
+  (let* ((pkg (find-package :lib))
+         (sname (symbol-name name))
+         (tab-sym (intern (format nil "*~A-TAB*" sname) pkg))
+         (byte-fn (intern (format nil "~A-BYTE" sname) pkg))
+         (bytes-fn (intern (format nil "~A-BYTES" sname) pkg))
+         (update-fn (intern (format nil "~A-UPDATE" sname) pkg))
+         (bytes-arr-mac (intern (format nil "~A-BYTES-ARRAY" sname) pkg))
+         (update-arr-mac (intern (format nil "~A-UPDATE-ARRAY" sname) pkg))
+         (arr-mac (intern (format nil "~A-ARRAY" sname) pkg))
+         (mask (- (ash 1 width) 1))
+         (p0 (logand poly mask))
+         (s0 (logand start mask))
+         (e0 (logand end mask))
+         (slice8-p (and (= width 32) (eq order :lsb) step))
+         (elem-type (case width (8 'u8) (16 'u16) (t 'u32)))
+         (tab-len (if slice8-p 2048 256))
+         (poly33 (logior (ash 1 32) p0))
+         (poly-ref (crc32-bitrev p0 width))
+         (update-arr-body
+           (if (= e0 0)
+               `(list ',bytes-arr-mac crc arr off len)
+               `(list 'logxor ,e0
+                      (list ',bytes-arr-mac (list 'logxor ,e0 (list 'logand crc ,mask)) arr off len))))
+         (arr-body
+           (if (= e0 0)
+               `(list ',bytes-arr-mac ,s0 arr off len)
+               `(list 'logxor ,e0 (list ',bytes-arr-mac ,s0 arr off len)))))
+    `(progn
+       (declaim (type (simple-array ,elem-type (,tab-len)) ,tab-sym))
+       (defvar ,tab-sym ,(if slice8-p
+                             `(crc32-slice8-table ,poly-ref)
+                             `(crc-table ,width ,p0 ,order)))
+       (defun ,byte-fn (crc b)
+         (declare (type u32 crc b))
+         ,(cond
+            ((= width 8)
+             `(aref ,tab-sym (logand (logxor crc b) #xFF)))
+            ((eq order :lsb)
+             `(logxor (aref ,tab-sym (logand (logxor crc b) #xFF))
+                      ,(if (= width 16) `(logand (ash crc -8) #xFF) `(ash crc -8))))
+            ((= width 16)
+             `(logand (logxor (ash crc 8)
+                              (aref ,tab-sym (logand (logxor (ash crc -8) b) #xFF)))
+                      #xFFFF))
+            (t
+             `(logxor (wrap 32 (ash crc 8))
+                      (aref ,tab-sym (logand (logxor (ash crc -24) b) #xFF))))))
+       ,(if slice8-p
+            `(define-kernel ,bytes-fn (crc ea n)
+               (declare (type u32 crc ea n))
+               (let ((c crc) (p ea) (rem n))
+                 (declare (type u32 c p rem))
+                 (if-step clmul-low
+                   (with-step-side (n clmul-fold)
+                     `(let ((have 0) ,@(mapcar (lambda (x) (list x 0)) (step-names "X" (* 2 n))))
+                        (declare (type u32 have) (type u64 ,@(step-names "X" (* 2 n))))
+                        ,(crc32-folds n ,poly33)
+                        (when (= have 1)
+                          (setq c (crc32-next8 ,',step ,',tab-sym 0 x0))
+                          (setq c (crc32-next8 ,',step ,',tab-sym c x1)))))
+                   nil)
+                 (loop while (>= rem 8) do
+                   (setq c (crc32-next8 ,step ,tab-sym c (mem-read 64 p :le)) p (+ p 8) rem (- rem 8)))
+                 (loop while (> rem 0) do
+                   (setq c (logxor (aref ,tab-sym (logand (logxor c (mem-read 8 p)) #xFF)) (ash c -8)) p (+ p 1) rem (- rem 1)))
+                 c))
+            `(defun ,bytes-fn (crc ea n)
+               (declare (type u32 crc ea n))
+               (let ((c (logand crc ,mask)) (p ea) (rem n))
+                 (declare (type u32 c p rem))
+                 (loop while (> rem 0) do
+                   (setq c (,byte-fn c (mem-read 8 p))
+                         p (wrap 32 (+ p 1))
+                         rem (- rem 1)))
+                 c)))
+       (defun ,update-fn (crc ea n)
+         (declare (type u32 crc ea n))
+         ,(if (= e0 0)
+              `(,bytes-fn (logand crc ,mask) ea n)
+              `(logxor ,e0 (,bytes-fn (logxor ,e0 (logand crc ,mask)) ea n))))
+       (defun ,name (ea n)
+         (declare (type u32 ea n))
+         ,(if (= e0 0)
+              `(,bytes-fn ,s0 ea n)
+              `(logxor ,e0 (,bytes-fn ,s0 ea n))))
+       (defmacro ,bytes-arr-mac (crc arr off len)
+         (let ((c (gensym "C")) (base (gensym "BASE")) (cnt (gensym "CNT")) (i (gensym "I")))
+           (list 'let (list (list c (list 'logand crc ,mask)) (list base off) (list cnt len) (list i 0))
+                 (list 'declare (list 'type 'u32 c base cnt i))
+                 (list 'loop 'while (list '< i cnt) 'do
+                       (list 'setq c (list ',byte-fn c (list 'aref arr (list '+ base i)))
+                             i (list '+ i 1)))
+                 c)))
+       (defmacro ,update-arr-mac (crc arr off len) ,update-arr-body)
+       (defmacro ,arr-mac (arr off len) ,arr-body))))
 
-(define-crc32 crc32-bytes crc32-word8 *crc32-s8* #x104C11DB7)
-(define-crc32 crc32c-bytes crc32c-word8 *crc32c-s8* #x11EDC6F41)
-
-(defun crc32-update (crc ea n)
-  "Incremental IEEE CRC-32 (#xEDB88320, pre/post inverted) of N bytes at guest EA starting from CRC."
-  (declare (type u32 crc ea n))
-  (logxor #xFFFFFFFF (crc32-bytes (logxor #xFFFFFFFF crc) ea n)))
-
-(defun crc32 (ea n)
-  "The CRC-32 of the N bytes at EA, as zip and gzip check their members: the reflected
-   polynomial EDB88320h, kept and given back inverted [APPNOTE 4.4.7]."
-  (declare (type u32 ea n))
-  (crc32-update 0 ea n))
-
-(defun crc32c-update (crc ea n)
-  "Incremental Castagnoli CRC-32C (#x82F63B78, pre/post inverted) of N bytes at guest EA starting from CRC."
-  (declare (type u32 crc ea n))
-  (logxor #xFFFFFFFF (crc32c-bytes (logxor #xFFFFFFFF crc) ea n)))
-
-(defun crc32c (ea n)
-  "Castagnoli CRC-32C (#x82F63B78, pre/post inverted) of N bytes at guest EA."
-  (declare (type u32 ea n))
-  (crc32c-update 0 ea n))
+(define-crc crc32        32 #x04C11DB7 :lsb #xFFFFFFFF #xFFFFFFFF :step crc32-word8)
+(define-crc crc32c       32 #x1EDC6F41 :lsb #xFFFFFFFF #xFFFFFFFF :step crc32c-word8)
+(define-crc crc32-ogg    32 #x04C11DB7 :msb 0          0)
+(define-crc crc16-ccitt  16 #x1021     :msb #xFFFF     0)
+(define-crc crc16-xmodem 16 #x1021     :msb 0          0)
+(define-crc crc16-x25    16 #x1021     :lsb #xFFFF     #xFFFF)
+(define-crc crc16-ibm    16 #x8005     :lsb 0          0)
+(define-crc crc16-umts   16 #x8005     :msb 0          0)
+(define-crc crc8-smbus    8 #x07       :msb 0          0)
+(define-crc crc8-jc       8 #x8D       :msb 0          0)
 
 ;; for a caller that has a faster way than the tables where there is no instruction (core/gfx/common.lisp, by its name)
 (defun crc32c-kernel (ea n)

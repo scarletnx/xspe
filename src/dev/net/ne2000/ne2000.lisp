@@ -129,33 +129,6 @@
       (setf (aref (ne2000-sram n) (- a +ne-sram-base+)) (logand v #xFF))))
   nil)
 
-(defun ne-crc32 (buf len)
-  (declare (type (simple-array u8 (2048)) buf) (type u32 len))
-  (let ((crc #xFFFFFFFF))
-    (declare (type u32 crc))
-    (dotimes (i len)
-      (setq crc (logxor crc (aref buf i)))
-      (dotimes (b 8)
-        (if (logbitp 0 crc)
-            (setq crc (logxor (ash crc -1) #xEDB88320))
-            (setq crc (ash crc -1)))))
-    (wrap 32 (lognot crc))))
-
-(defun ne-mcast-hash (buf)
-  "DP8390 6-bit multicast hash: top 6 bits of big-endian CRC-32 over 6-byte destination MAC."
-  (declare (type (simple-array u8 (2048)) buf))
-  (let ((crc #xFFFFFFFF))
-    (declare (type u32 crc))
-    (dotimes (i 6)
-      (let ((byte (aref buf i)))
-        (declare (type u32 byte))
-        (dotimes (b 8)
-          (let ((bit (logxor (logand (ash crc -31) 1) (logand (ash byte (- b)) 1))))
-            (declare (type u32 bit))
-            (setq crc (wrap 32 (ash crc 1)))
-            (when (= bit 1) (setq crc (logxor crc #x04C11DB7)))))))
-    (ldb (byte 6 26) crc)))
-
 ;;; ---- Remote DMA Data Port (10h) ([DP8390] Remote DMA) ---------------------------------------
 
 (defun ne-dma-advance (n bytes)
@@ -221,7 +194,7 @@
          (setq rsr (logior rsr +rsr-phy+))
          (when (logbitp 4 rcr) (setq accept 1))
          (when (and (= accept 0) (logbitp 3 rcr))
-           (let ((h (ne-mcast-hash buf)))
+           (let ((h (bitrev 6 (logand (crc32-bytes-array #xFFFFFFFF buf 0 6) #x3F))))
              (declare (type u32 h))
              (when (logbitp (logand h 7) (aref (ne2000-mar n) (ash h -3)))
                (setq accept 1)))))
@@ -249,7 +222,7 @@
           (return-from ne2000-receive 0))
         (let* ((next-page (+ curr pages))
                (wrapped-next (if (>= next-page pstop) (+ pstart (- next-page pstop)) next-page))
-               (crc (ne-crc32 buf len))
+               (crc (crc32-array buf 0 len))
                (addr (ash curr 8)))
           (declare (type u32 next-page wrapped-next crc addr))
           ;; 4-byte DP8390 RX header: RSR, next page, total-lo, total-hi

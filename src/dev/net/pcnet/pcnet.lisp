@@ -137,19 +137,6 @@
   (declare (type pcnet p))
   (dev-irq p))
 
-(defun pcnet-mcast-hash (buf)
-  "AMD LANCE/PCnet 6-bit multicast hash: top 6 bits of IEEE CRC-32 over destination MAC."
-  (declare (type (simple-array u8 (4096)) buf))
-  (let ((crc #xFFFFFFFF))
-    (declare (type u32 crc))
-    (dotimes (i 6)
-      (setq crc (logxor crc (aref buf i)))
-      (dotimes (b 8)
-        (if (logbitp 0 crc)
-            (setq crc (logxor (ash crc -1) #xEDB88320))
-            (setq crc (ash crc -1)))))
-    (ldb (byte 6 26) crc)))
-
 ;;; ---- Initialization Block ([AMD-PCNET] 6.1) -------------------------------------------------
 
 (defun pcnet-init-block (p)
@@ -231,7 +218,7 @@
       (return-from pcnet-rx-accept-p (not (logbitp 14 mode)))) ; DRBA
     ;; Multicast via LADRF (CSR8..11)
     (when (logbitp 0 (aref buf 0))
-      (let* ((h (pcnet-mcast-hash buf))
+      (let* ((h (ldb (byte 6 26) (crc32-bytes-array #xFFFFFFFF buf 0 6)))
              (reg (aref (pcnet-csr p) (+ 8 (ash h -4)))))
         (declare (type u32 h reg))
         (return-from pcnet-rx-accept-p (logbitp (logand h 15) reg))))

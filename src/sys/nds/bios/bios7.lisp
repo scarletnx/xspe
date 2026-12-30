@@ -33,14 +33,12 @@
 (defconstant +bios7-intr-wait+ #x0348)
 
 (defun bios-crc16 (crc at n)
-  "GetCRC16: the CRC-16 (polynomial A001h, reflected) from CRC over the N bytes at AT"
+  "GetCRC16: the CRC-16 from CRC over the N bytes at AT"
   (declare (type u32 crc at n))
   (let ((c (logand crc #xFFFF)))
     (declare (type u32 c))
-    (dotimes (i n)
-      (setq c (logxor c (cr8 (wrap 32 (+ at i)))))
-      (dotimes (b 8) (setq c (if (logbitp 0 c) (logxor (ash c -1) #xA001) (ash c -1)))))
-    c))
+    (dotimes (i n c)
+      (setq c (crc16-ibm-byte c (cr8 (wrap 32 (+ at i))))))))
 
 (define-swi-hook-macro defnds7-swi
   :abi :aapcs32

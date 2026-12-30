@@ -134,15 +134,7 @@
         (mem-write 8 (+ b1 7) 1) ; English
         (mem-write 8 (+ b1 8) 0) ; Stereo
         (mem-write 8 (+ b1 9) 1) ; Autostart
-        (let ((crc #xFFFF))
-          (declare (type u32 crc))
-          (dotimes (i 62)
-            (setq crc (logxor crc (ash (mem-read 8 (+ b1 i)) 8)))
-            (dotimes (bit 8)
-              (setq crc (if (/= (logand crc #x8000) 0)
-                            (logand (logxor (ash crc 1) #x1021) #xFFFF)
-                            (logand (ash crc 1) #xFFFF)))))
-          (mem-write 16 (+ b1 62) (wrap 16 crc) :le))
+        (mem-write 16 (+ b1 62) (wrap 16 (crc16-ccitt b1 62)) :le)
         ;; Partition 2 bitmap block (block 255 at 0x1FFC0): mark block 1 allocated
         (mem-write 8 (+ +flash+ #x1FFC0) #x7F))
       (setq *flash-size* +flash-max+))

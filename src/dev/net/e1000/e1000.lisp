@@ -325,19 +325,6 @@
             (aref buf (+ cso 1)) (logand cs #xFF))))
   nil)
 
-(defun eth-crc32 (buf len)
-  "Standard IEEE 802.3 Ethernet FCS (CRC-32, reflected polynomial 0xEDB88320)."
-  (declare (type (simple-array u8 (16384)) buf) (type u32 len))
-  (let ((crc #xFFFFFFFF))
-    (declare (type u32 crc))
-    (dotimes (i len)
-      (setq crc (logxor crc (aref buf i)))
-      (dotimes (b 8)
-        (if (logbitp 0 crc)
-            (setq crc (logxor (ash crc -1) #xEDB88320))
-            (setq crc (ash crc -1)))))
-    (wrap 32 (lognot crc))))
-
 ;;; ---- Receive path ([INTEL-E1000] 3.2, 13.4.23) ----------------------------------------------
 
 (defun e1000-rx-buf-size (rctl)
@@ -396,7 +383,7 @@
     ;; Append 4-byte FCS unless RCTL.SECRC (bit 26) is set
     (let* ((fcs-add (if (logbitp 26 rctl) 0 4))
            (total (+ len fcs-add))
-           (fcs (if (= fcs-add 4) (eth-crc32 buf len) 0))
+           (fcs (if (= fcs-add 4) (crc32-array buf 0 len) 0))
            (ndesc (ash rdlen -4))
            (bsize (e1000-rx-buf-size rctl))
            (base (logior (logand (e1000-rdbal e) #xFFFFFFF0) (ash (e1000-rdbah e) 32)))
