@@ -17,3 +17,14 @@
 (defmach-linux "mipsel" (4001 4003 4004 4005 4288 4006 4019 4010 4294 4045 4020 4263)
   :mops "mipsel" :machine 8 :flags #x1000 :page 65536
   :trap (#x0C 0 0 0) :args (x0 x1 x2 x3 x4) :results (x0 x4 x7) :err :flag)
+
+;; [M68K-ABI]: EM_68K 4. trap #0: d0 the number, d1 to d5; d0 the result, -errno
+(defmach-linux "m68k" (1 3 4 5 288 6 19 10 294 45 20 260)
+  :mops "m68k" :machine 4 :page 8192
+  :trap (#x4E #x40) :args (t0 t1 t2 x0 x1) :results (t0 t0 x3) :err :negative)
+
+;; [PPC-ABI]: EM_PPC 20. sc: r0 the number, r3 to r8; r3 the result, CR0's SO the flag, which mfcr r4 and
+;; rlwinm r4,r4,4,31,31 [PPC-ISA] put in a register
+(defmach-linux "ppc32" (1 3 4 5 286 6 19 10 292 45 20 246)
+  :mops "ppc32" :machine 20 :page 65536
+  :trap (#x44 0 0 2 #x7C #x80 0 #x26 #x54 #x84 #x27 #xFE) :args (x0 x1 x2 x3 x4) :results (x1 x2 x7) :err :flag)
