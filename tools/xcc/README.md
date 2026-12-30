@@ -464,6 +464,9 @@ levels in 8 MiB.
 
 ## The cc command line
 
+To build and use it as a cross-compiler: [docs/guides/cross-compiler.md](../../docs/guides/cross-compiler.md),
+[cross-compiling.md](../../docs/guides/cross-compiling.md) and [canadian-cross.md](../../docs/guides/canadian-cross.md).
+
 The aim: xcc is the C compiler of a kit's build, so that a user needs no
 toolchain to make a kit. The maintainer chose a `cc` driver in xcc (`-c`,
 `-o`, the link) that runs cbcaot, and a linker that xspe owns. This section
@@ -519,11 +522,11 @@ unit's C after the preprocessor.
 | Host | Object | Now | Not there |
 | --- | --- | --- | --- |
 | x86-64 | ELF | the link: the program and the library to an image, then `cbcaot --exec` | L1, P1, R3 |
-| x86-64 | PE/COFF (Windows) | none | N2, N4 |
+| x86-64 | PE/COFF (Windows) | the link with `-t x86_64-win64`, when the build made the Windows runtime (`XSPE_XCC_WIN64_CC`) | |
 | x86-64 | Mach-O (macOS on Intel) | `cbcaot --format=macho` (`.o`, `src/rec/machout.lisp`) and `cbcaot --macho` (`MH_EXECUTE` with `LC_CODE_SIGNATURE`, `tools/cbcaot/machoexe.lisp`, N5) | N2 |
-| arm64 | ELF (Linux, Android) | the link with `-t aarch64-aapcs` on an x86-64 build host, and on the device itself with `xcc-a64/`: the program and the library to an image, then `cbcaot_a64 --exec` ("AArch64") | N2b, B1 to B8 |
+| arm64 | ELF (Linux, Android) | the link with `-t aarch64-aapcs` on an x86-64 build host, and on the device itself with `xcc-a64/`: the program and the library to an image, then `cbcaot_a64 --exec` ("AArch64") | |
 | arm64 | Mach-O (macOS, iOS) | `cbcaot_a64 --format=macho` (`.o`, `src/rec/machout.lisp`) and `cbcaot_a64 --macho` (16 KiB-aligned `MH_EXECUTE` with ad-hoc SHA-256 `LC_CODE_SIGNATURE`, `tools/cbcaot/machoexe.lisp`, N5) | N2, N3 |
-| arm64 | PE/COFF (Windows on Arm) | none | N2, N3, N4 |
+| arm64 | PE/COFF (Windows on Arm) | the link with `-t aarch64-win64`, when the build made that runtime (`XSPE_XCC_WINARM64_CC`) | |
 
 xcc lowers a whole program at once (a name with external linkage stands for
 its definition in another file), and cbcaot translates that program's
@@ -644,7 +647,7 @@ GCC's is.
 - A core name is that of one of the tree's CPU cost models (#1895):
   `cpumodel.cmake` writes `cpumodel.h` from `src/isa/x86/cost` (each
   `defcostmodel`, the core of its `:alias` and its `:features`),
-  `src/isa/a64/cost.lisp` (`a64-aNN` is the core `cortex-aNN`),
+  `src/isa/arm/a64/cost.lisp` (`a64-aNN` is the core `cortex-aNN`),
   `src/core/cost/generic.lisp` (`generic-cpu`, the model of `generic`) and
   `cmake/costauto.cmake` (`xspe_cost_cpu_gcc`: GCC's other core names and the
   model of each, the table `XSPE_COST_CPU=auto` reads), so no model is
@@ -861,7 +864,9 @@ runs it on a state of its own (the last slot), one at a time
 lowered in place, as `setjmp` is. ctil built by `xcc -o` with this library,
 and no system cc, passes `xcc_ctil_kit` and `xcc_ctil_workkill`.
 
-What they call that the library does not have yet, for Linux and x86-64
+What they call that the library did not have when this was planned. B1 to
+B8 are in the library now ("Roadmap status"); the table stays for the names,
+which the text uses. The plan was for Linux and x86-64
 first (the unix resolute `unix.c`, `alsa.c`, `evdev.c` and cbcaot's
 `runtime.c`, from the names their objects leave to the C library):
 
@@ -977,7 +982,7 @@ which xcc does not compile yet:
 
 | File | Where it stops | Name |
 | --- | --- | --- |
-| `tools/ctil/resolute/unix/netaddr.h` (from `unix.c`) | `<netdb.h>` and BSD socket headers are now built in (`xcc_posix_resolute`); the link still needs the C library's resolver/socket calls | B8 |
+| `tools/ctil/resolute/unix/netaddr.h` (from `unix.c`) | nothing now: the headers are built in (`xcc_posix_resolute`), and the library has the calls | B8 |
 | `tools/ctil/resolute/unix/pipewire.h` (from `unix.c`), `sdl3/sdl3.c` | the headers of PipeWire and SDL 3, which the configure found on the disk and xcc does not read | H1, K1 |
 | `tools/ctil/resolute/vulkan/` | compiles, `vulkan.c` and `present.c` too, when `-I` names a directory with `vulkan/` and `vk_video/` (2026-12-30, `md`); xcc reads no system directory by itself | H1, K1 |
 
@@ -985,8 +990,7 @@ which xcc does not compile yet:
 `#include` whose macro gives a `"file"` ([C99] 6.10.2p4), and refuses by
 name one that gives anything else (`xcc_ccline`).
 
-Past them is the link of the kit: the resolutes' calls that the library has
-not (B1 to B8). The CMake path (`-DCMAKE_C_COMPILER=xcc`) now archives static
+The CMake path (`-DCMAKE_C_COMPILER=xcc`) now archives static
 libraries with `xcc --ar` (`cmake/Compiler/XCC-C.cmake`, `xcc_ar`), so CMake
 works with no system `ar` or `ranlib` on `PATH`.
 

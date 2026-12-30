@@ -205,7 +205,7 @@ unnamed, and its stub says so. Two decode functions of one name are told
 apart by the last words of their names (`ldr-imm-gen-pre-idx`). The stubs
 hold the decode and execute functions and the norm form of each primitive
 they reach. The integer data-processing group is written by hand
-(src/isa/a64/int.lisp); src/isa/a64/README.md lists the primitives the
+(src/isa/arm/a64/int.lisp); src/isa/arm/a64/README.md lists the primitives the
 core cannot express yet.
 
 ## Open questions

@@ -2056,7 +2056,7 @@ model whose features name `:sve` or `:sve2` and whose vector length the build kn
 
 Where it stands: the host table is derived under the build's A64 model (`XSPE_A64_MODEL`, `el0` by default),
 which has no SVE, so the table holds no SVE form. Under `g4` the ISA declares SVE's predicate registers
-(`defregs`'s `:when`, src/isa/a64/state.lisp), and nothing in `src/isel` yet tells an SVE form apart from an
+(`defregs`'s `:when`, src/isa/arm/a64/state.lisp), and nothing in `src/isel` yet tells an SVE form apart from an
 Advanced SIMD one of the same work: that rule is the policy's open part.
 
 ## A64 (the Switch and the Switch 2)
@@ -2130,7 +2130,7 @@ their reason:
 | only the variant that writes nothing | ASRV, RORV (32 and 64), BFM, SBFM and UBFM (32), SMOV, UMOV, CRC32 and CRC32C (32 and 64), the float to integer conversions FCVTNS ... FCVTZU (the rest of the case has no covering) |
 
 The floats: the front reads A64's FP functions as their expansions
-(src/isa/a64/fp.lisp, DEFFP-1; `*canon-expand-calls*`), and FPCR's RMode,
+(src/isa/arm/a64/fp.lisp, DEFFP-1; `*canon-expand-calls*`), and FPCR's RMode,
 FZ, DN, AHP and FZ16 are seeds, each planned at 0 (`*a64-seeds*`): the
 recompiled code tests those bits and runs the interpreter in another
 mode (`seeded-emit`), except that variants whose plan ops are proved

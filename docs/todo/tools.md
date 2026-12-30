@@ -41,6 +41,15 @@ Harness in `~/.cache/ctildod` on fbsd-srv: `runkit.sh` (the kit step with any ct
 
 See [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https://github.com/scarletnx/xspe/issues/967) for self-hosting `ctil` with `xcc`.
 
+Found while the [cross-compiler guide](../guides/cross-compiler.md) was written:
+
+- **A block with no code in a standalone program.** `xcc --standalone` of a C++ program with a virtual call links
+  with no message and ends at run time with status 1 or 2: no block starts at the called address, and a standalone
+  program has no interpreter. The link should refuse it, or make the block.
+- **`pthread_create` in a standalone program** gives an error; with the runtime it works.
+- **`cbcaot_mips`** refuses the C library's atomics (`unsupported atomic opcode`), so no program with the library
+  becomes a MIPS object.
+
 Open decisions for the maintainer:
 
 - **S1, the form of the new system calls** (the bitcode's `sys` numbers 14 to 31: fork, wait, pipe, exec and the
@@ -67,7 +76,6 @@ calls). This gap has no name yet.
 - [#773](https://github.com/scarletnx/xspe/issues/773) — rec_spuenc: ctil hits access violation (0xC0000005) on main (Windows 11 / AVX-512) (`tests/rec/spuenc.lisp`)
 - [#846](https://github.com/scarletnx/xspe/issues/846) — ctil: a worker of rec_a64_x86's a64 plan search died with signal 11 once (`src/core/worker.lisp:94`)
 - [#851](https://github.com/scarletnx/xspe/issues/851) — cbcaot: what the ahead-of-time path does not do yet (`tools/cbcaot`)
-- [#877](https://github.com/scarletnx/xspe/issues/877) — docs/systems/processors.md: md, nes, cbc and q35 have no rows (`docs/systems/processors.md`, `src/sys`, `src/isa`)
 - [#963](https://github.com/scarletnx/xspe/issues/963) — cbcaot, xcc: copies between registers, 27% of a twin's hot cycles
 - [#964](https://github.com/scarletnx/xspe/issues/964) — cbcaot: cbc registers through the state past a frame's five aliases, 22% of a twin's hot cycles
 - [#965](https://github.com/scarletnx/xspe/issues/965) — cbcaot, xcc: a compare made into 0 or 1, then branched on, 14% of a twin's hot cycles

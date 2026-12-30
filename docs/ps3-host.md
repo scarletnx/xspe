@@ -2,7 +2,7 @@
 
 # PS3 as a host
 
-xspe plans to build kits that run directly on Cell Broadband Engine (PS3) hardware with `-DXSPE_PLATFORM=lv2` (or
+xspe builds kits that run directly on Cell Broadband Engine (PS3) hardware with `-DXSPE_PLATFORM=lv2` (or
 `-DXSPE_PLATFORM=unix` on OtherOS Linux `ppc64be`). `XSPE_HOST` is derived automatically from the platform and
 [src/isa/ppc/cpuhost.cmake](../src/isa/ppc/cpuhost.cmake) (`ppc`) — never hand-wired by the user.
 
@@ -12,6 +12,16 @@ The long-term goal is **zero hand-written glue and zero external SDK/compiler lo
 - Bootstrap Phase 1 with freestanding Clang + `ld.lld` (the same pattern as `cmake/dosplat.cmake`), then retire
   the Clang dependency in Phase 2 once `src/rec/emitppc.lisp` enables `XSPE_KIT_CC=xcc` + `cbcaot_ppc64` for
   self-contained cross-target builds to any PPC64 system.
+
+What is there of the plan below:
+
+| Phase | In the tree |
+|---|---|
+| 1 | `cmake/lv2plat.cmake` and `tools/ctil/resolute/lv2` (the screen, pads, sound, files, threads, code memory). A `ps1` kit builds on an x86-64 machine with clang and `ld.lld` alone ([Build configuration](#build-configuration)) |
+| 2 | the recompiler writes PowerPC 64 code (`src/rec/emitppc.lisp`, `src/rec/genppc.lisp`; `XSPE_CPU_HOST_REC_FAMILY_ppc` is `ppc`). There is no `cbcaot_ppc64`, so a kit for the PS3 needs clang |
+| 3 | `XSPE_GPU=rsx`: the presenter on the RSX (`src/present/rsxraster.lisp`, `src/present/rsxpixel.lisp`, `cmake/grvrsx.lisp`) and shader work on the SPUs (`cmake/grvspurt.lisp`, `spugrv.c`) |
+
+The phases' text is the plan as it was written.
 
 ## Index
 
@@ -199,21 +209,23 @@ runs the RSP by itself for a while; the log's end says how often.
 
 ## Build configuration
 
-Planned CMake invocation (`XSPE_HOST` resolves automatically to `ppc` from `XSPE_PLATFORM=lv2`):
+`XSPE_HOST` resolves automatically to `ppc` from `XSPE_PLATFORM=lv2`:
 
 ```sh
-# Phase 1 bootstrap (freestanding Clang + ld.lld, interpreted SW bring-up)
-cmake -S . -B build-lv2 -G Ninja \
+# clang and ld.lld; run on FreeBSD/amd64 with clang 23 (the kit was not run on a console there)
+cmake -S . -B build-lv2 -G Ninja -DCMAKE_C_COMPILER=clang \
   -DXSPE_PLATFORM=lv2 -DXSPE_GPU=sw -DXSPE_MACHINE_INTERP=ON \
   -DXSPE_MACHINE=ps1 -DXSPE_MODE=hle
 cmake --build build-lv2 --target kit
 
-# Phase 2+ target (self-contained xcc + cbcaot_ppc64, no Clang required)
+# planned, refused today: xcc and cbcaot_ppc64, no clang
 cmake -S . -B build-lv2-xcc -G Ninja \
   -DXSPE_PLATFORM=lv2 -DXSPE_KIT_CC=xcc -DXSPE_GPU=sw \
   -DXSPE_MACHINE=gc -DXSPE_MODE=hle
 cmake --build build-lv2-xcc --target kit
 ```
+
+The `subleq` machine does not build for this platform: it declares no `(OWN-STAGING BYTES)` (src/core/guestram.lisp).
 
 | Cache variable | Default | Meaning |
 |---|---|---|

@@ -324,9 +324,9 @@ they belong to.
   325383-093US. PDF SHA-256
   `d137a7887787bbb06c1a8b8bafd51958d8d2e16b4dff987a03226c845cca1516`. Every
   x86-64 form in src/isa/x86/gen (tools/sdmgen; cpmfile `intel-sdm-vol2`),
-  and every IA-32 form in src/isa/i386/gen (`sdmgen --mode 32`: the rows
+  and every IA-32 form in src/isa/x86/ia32/gen (`sdmgen --mode 32`: the rows
   whose "Compat/Leg Mode" column is Valid). The IA-32 models' features
-  (src/isa/i386/model.lisp) quote the instruction pages: BSWAP, CMPXCHG,
+  (src/isa/x86/ia32/model.lisp) quote the instruction pages: BSWAP, CMPXCHG,
   XADD, INVD, INVLPG, WBINVD ("introduced in the Intel486 processor
   family"), CPUID, CMPXCHG8B (CPUID.01H:EDX.CX8), RDTSC (.TSC), RDMSR and
   WRMSR (.MSR), CMOVcc and FCMOVcc (.CMOV), FCOMI/FUCOMI, RDPMC ("introduced
@@ -336,7 +336,7 @@ they belong to.
   x87 forms (src/isa/x86/x87stack.lisp, x87forms.lisp, x87.lisp) are
   the FPU pages' Operation sections and results tables, among them FBLD
   and FBSTP (Table 3-21, the packed BCD indefinite); the MMX forms
-  (src/isa/i386/mmx.lisp) the MMX pages and the SSE pages whose rows name
+  (src/isa/x86/ia32/mmx.lisp) the MMX pages and the SSE pages whose rows name
   mm registers; MOV's A0H-A3H rows (moffs8/16/32, its note 3, the
   address-size offset) the MOV page. Vol. 1 (253665) and Vol. 3A (325384)
   are not pinned: the sections the code cites from them (Vol. 1, 8.5.4 and
@@ -346,7 +346,7 @@ they belong to.
   other transcendentals' pages name; Vol. 3A, Table 6-1, the exception
   vectors, whose #MF 16 and #XM 19 the pinned pages name) are marked
   unverified there, and the x87 and MMX facts are checked against the
-  host's x87 (tests/isa/i386/x87diff.c).
+  host's x87 (tests/isa/x86/ia32/x87diff.c).
 - **[CLANGAMM]** LLVM Project. Clang 19.1.7 (llvmorg-19.1.7,
   cd708029e0b2), `clang/lib/Headers/ammintrin.h`, as installed at
   /usr/lib/clang/19/include/ammintrin.h on FreeBSD (SHA-256
@@ -367,7 +367,7 @@ they belong to.
   https://www.agner.org/optimize/instruction_tables.pdf, PDF SHA-256
   `6b9b58d1177884f9dcb5b88fbb4ac43135565a4295e76101464d1a5d286fe25a`
   (cpmfile `agner-instruction-tables`). The IA-32 cost models
-  src/isa/i386/cost/p5.lisp ("Intel Pentium and Pentium MMX", pages
+  src/isa/x86/ia32/cost/p5.lisp ("Intel Pentium and Pentium MMX", pages
   178-180: clocks and U/V pairability, MMX's on page 180) and p6.lisp
   ("Intel Pentium II and Pentium III", pages 182-185: uops per port,
   latency, reciprocal throughput, the integer MMX instructions on page
@@ -388,7 +388,7 @@ they belong to.
   `75bcd395680df4742a3e7200a61525400bc98ca4927cad50cd17dadc7273df5e`
   (cpmfile `agner-microarchitecture`). The machines of the IA-32 cost
   models' simulated blocks: the P5's U and V pipes and their pairing (4.1,
-  4.5) in src/isa/i386/cost/p5.lisp, the P6's register alias table, reorder
+  4.5) in src/isa/x86/ia32/cost/p5.lisp, the P6's register alias table, reorder
   buffer and reservation station (6.4, 6.6) in p6.lisp.
 - **[UOPSINFO]** Andreas Abel and Jan Reineke. uops.info: the measured
   latency, throughput and port usage of x86 instructions,
@@ -404,7 +404,7 @@ they belong to.
   PDF SHA-256
   `d86207aaebd9b10464f2058efc61559e6141d3b072db100e89bfe17c8187e143`
   (cpmfile `intel-i486-prm`). The IA-32 cost model
-  src/isa/i386/cost/i486.lisp: Table 10.1 "Intel486 Microprocessor Integer
+  src/isa/x86/ia32/cost/i486.lisp: Table 10.1 "Intel486 Microprocessor Integer
   Clock Count Summary" (appendix E) and the clocks of the chapter 26
   instruction pages.
 - **[HOTSPOT]** OpenJDK, tag `jdk-17-ga`,
@@ -2322,7 +2322,7 @@ they belong to.
   ported from Eden's `native_tiling`, GPL-2.0-or-later: the T239's GOB
   swaps bits 5 and 6 of a byte's offset in a GOB, in
   src/dev/gpu/nvgpu/gob.lisp and tests/isa/sm53/blref.c).
-  src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
+  src/isa/arm/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/nvsass/gen/sm86-enc.lisp (355 sailscaf forms plus `bra`,
   `dsetp-rr`, and `exit` aligned with [DOCUMENTSASS] `sidl-sm86.lisp`, 358
   forms total) as committed are what sailscaf writes from this commit, byte
@@ -2398,14 +2398,14 @@ they belong to.
   [SCARLETNX]'s `a64.sail` is the part of it that its subsets reach, copied
   as it is. The A64 decode clauses (the encodings of src/isa/a64/gen) and
   the pseudocode the semantics in src/isa/a64 are written from. The A64
-  FP and Advanced SIMD rules of src/isa/a64/fp.lisp are `v8_base.sail`'s
+  FP and Advanced SIMD rules of src/isa/arm/a64/fp.lisp are `v8_base.sail`'s
   FPUnpack, FPProcessNaN(s), FPRoundBase (tininess before rounding, the
   FZ flush with IDC and UFC, round to odd), FPMulAdd, FPMulX, FPRecpX,
   FPRoundInt, FPToFixed, FixedToFP, FPConvert, FPRecipEstimate,
   FPRSqrtEstimate, FPRecipStepFused, FPRSqrtStepFused,
   UnsignedRecipEstimate, UnsignedRSqrtEstimate, AdvSIMDExpandImm and
   Reduce, read at this commit. For the
-  a57 model (src/isa/a64/el.lisp, mmu.lisp, sys.lisp, sreg.lisp):
+  a57 model (src/isa/arm/a64/el.lisp, mmu.lisp, sys.lisp, sreg.lisp):
   `v8_base.sail`'s AArch64.TakeException, ExceptionClass,
   AArch64.ExceptionReturn and IllegalExceptionReturn, the
   TakePhysical*/Virtual* interrupt functions and
@@ -2417,7 +2417,7 @@ they belong to.
   sets OSLSR_EL1.OSLK and RMR_EL3.AA64, a warm one keeps them: the warm
   reset, el.lisp) and `stubs.sail`'s ClearExclusiveByAddress and
   SendEvent (empty: the system's, src/sys/nx/ccplex).
-  For PAuth with keys (src/isa/a64/pauth.lisp): `v8_base.sail`'s
+  For PAuth with keys (src/isa/arm/a64/pauth.lisp): `v8_base.sail`'s
   ComputePAC, ComputePACQARMA (the round constants, Alpha, PACSub,
   PACInvSub, PACMult, RotCell, PACCellShuffle, PACCellInvShuffle,
   TweakShuffle, TweakInvShuffle, TweakCellRot, TweakCellInvRot), AddPAC,
@@ -2438,14 +2438,14 @@ they belong to.
   `de0b1bae6461f67243282555475f88b2384a1eb9`): QEMU's pauth_computepac
   with key.hi w0 and key.lo k0. The paper itself was not read (eprint
   refused the fetch): the vector is the reference code's
-  *(unverified against the paper)*. tests/isa/a64/pacsem.lisp checks
+  *(unverified against the paper)*. tests/isa/arm/a64/pacsem.lisp checks
   ComputePAC against it.
 - **[QEMU-SYS]** qemu-system-aarch64 11.1.2 (FreeBSD package), `-M
   virt,secure=on,virtualization=on -cpu cortex-a57`: the a57 model's
   cross-check (tests/isa/a64/qsys); from the [QEMU-M68K] tree,
   `target/arm/cpu-max.c`'s `aarch64_aa32_a57_init` (from `cpu64.c`'s
   `aarch64_a57_initfn`) and `cortex-regs.c` give the ID and IMPDEF register values
-  of src/isa/a64/model/a57.lisp (QEMU's MIDR is r1p0, #x411FD070; the
+  of src/isa/arm/a64/model/a57.lisp (QEMU's MIDR is r1p0, #x411FD070; the
   Switch's r1p1, #x411FD071, *(unverified)*; QEMU's L1 data cache
   CCSIDR has 4 ways, [A57TRM]'s 2 *(unverified)*).
 - **[EDEN]** Eden, https://git.eden-emu.dev/eden-emu/eden, commit
@@ -3047,13 +3047,13 @@ they belong to.
   `arm-v9.4-a/src/instrs32.sail` at [SAILARM]'s commit
   `5416ef6b43e9527c38dc71fb752259c1d01a47e1` (copyright Arm Limited and its
   authors, BSD-3-Clause-Clear). The decode clauses `tools/sailscaf --arm32`
-  makes src/isa/a32/gen/enc.lisp from (1020 encodings: the roots of
+  makes src/isa/arm/a32/gen/enc.lisp from (1020 encodings: the roots of
   `tools/sailscaf/a32.roots`), and the decode and execute functions the
   semantics are written from, which gen/stubs.lisp quotes.
 - **[ARMARM7]** Arm Limited. *ARM Architecture Reference Manual, ARMv7-A
   and ARMv7-R edition*, ARM DDI 0406C.d, 2018.
   https://developer.arm.com/documentation/ddi0406/cd/. The ARMv7-A the a9
-  model is (src/isa/a32/model/a9.lisp): PL0's CP15 registers (B4.1), the
+  model is (src/isa/arm/a32/model/a9.lisp): PL0's CP15 registers (B4.1), the
   VFPv3 and Advanced SIMD pseudocode where ARMv8 changed it (FPRecipStep,
   FPRSqrtStep not fused: A2.7.6; the FPSCR's Len and Stride: A2.7.4), the
   exclusive monitors (A3.4).
@@ -3061,7 +3061,7 @@ they belong to.
   A-profile architecture*, ARM DDI 0487 (the AArch32 chapters, G and
   J1; [INSTRS32] is its Armv9.4-A pseudocode in Sail).
   https://developer.arm.com/documentation/ddi0487/. The a57 model's ARMv8.0
-  AArch32 (src/isa/a32/model/a57.lisp).
+  AArch32 (src/isa/arm/a32/model/a57.lisp).
 - **[A9TRM]** Arm Limited. *Cortex-A9 Technical Reference Manual*, revision
   r4p1, ARM DDI 0388I, 2012.
   https://developer.arm.com/documentation/ddi0388/i/. The Cortex-A9's
@@ -3571,7 +3571,7 @@ they belong to.
   package), https://www.mpfr.org: correctly rounded arbitrary precision.
   tests/core/extdiff.c takes the 680x0 extended format's reference values
   from it; tests/core/x144diff.c those of :ext144, and
-  tests/isa/i386/x87trans.c those of the x87's transcendental instructions
+  tests/isa/x86/ia32/x87trans.c those of the x87's transcendental instructions
   (MPFR 4.2.2 on Gentoo Linux as well).
 - **[QEMU-M68K]** QEMU, version 11.1.90, commit
   `6883fb508cb7a93e2e7b44c0582bfd9fc2196d4d` (~/QEMU): `target/m68k`
@@ -4881,17 +4881,17 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   The S-box and its inverse, the GF(2^8) products of MixColumns and
   InvMixColumns and the transformations, one definition all the users below
   share (src/core/crypto/aes.lisp). SELF and disc sector decryption (src/core/crypto/aes-modes.lisp). The A64 AESE, AESD,
-  AESMC, AESIMC (src/isa/a64/crypto.lisp) and their A32 forms
-  (src/isa/a32/crypto.lisp); the transformations x86's
+  AESMC, AESIMC (src/isa/arm/a64/crypto.lisp) and their A32 forms
+  (src/isa/arm/a32/crypto.lisp); the transformations x86's
   AES-NI pages name (src/isa/x86/aes.lisp, checked against the host CPU
-  by x86_hostdiff); tests/isa/a64/vsem.lisp
+  by x86_hostdiff); tests/isa/arm/a64/vsem.lisp
   checks AESE and AESMC on Appendix B's first round (the input, the first
   round key, the state after ShiftRows and after MixColumns) *(unverified:
   the bytes written from memory; the result agrees with them, and
   a64_qemu_vec agrees with qemu-aarch64 on other states)*.
 - **[FIPS180]** NIST. *Secure Hash Standard (SHS)*. FIPS PUB 180-4, 2015.
   The A64 SHA1C, SHA1P, SHA1M, SHA1H, SHA1SU0, SHA1SU1, SHA256H, SHA256H2,
-  SHA256SU0, SHA256SU1 (src/isa/a64/crypto.lisp) follow its round
+  SHA256SU0, SHA256SU1 (src/isa/arm/a64/crypto.lisp) follow its round
   functions through [SAILARM]'s SHA1hash and SHA256hash.
   SHA-1 for NIDs (src/core/crypto/sha1.lisp) and at run time (src/core/crypto/sha1blocks.lisp);
   SHA-256 at run time, section 6.2 with
@@ -5235,7 +5235,7 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
 - **[SDM3]** Intel Corporation. *Intel 64 and IA-32 Architectures Software
   Developer's Manual, Volume 3: System Programming Guide*, order number
   325384-093US *unverified* (read from memory of that edition; no PDF is
-  pinned yet, so no SHA-256). src/isa/i386/sys.lisp, paging.lisp and
+  pinned yet, so no SHA-256). src/isa/x86/ia32/sys.lisp, paging.lisp and
   sysforms.lisp: real-address and protected mode (9.1, Table 9-1's reset
   state), segment descriptors and their loads (3.4-3.5, 5.5-5.8), interrupt
   and exception delivery through the IVT and IDT with the stack switch and
@@ -5244,7 +5244,7 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   (Vol. 4, *unverified* numbers IA32_TIME_STAMP_COUNTER 10h, IA32_APIC_BASE
   1Bh, IA32_SYSENTER_CS/ESP/EIP 174h-176h, IA32_PAT 277h), and SMM (34.3-34.5,
   Table 34-1's IA-32 state save map, Table 34-4's entry state). IA-32e mode
-  (src/isa/i386/long.lisp, x86/sysforms.lisp, the 4-level part of
+  (src/isa/x86/ia32/long.lisp, x86/sysforms.lisp, the 4-level part of
   paging.lisp): IA32_EFER's SCE, LME, LMA, NXE (2.2.1), its activation
   (10.8.5), 4-level paging and XD (5.5, 5.6.2), canonical addresses (Vol. 1,
   3.3.7.1), the 64-bit IDT gates, IST and stack frame (7.14), the 16-byte LDT
@@ -5287,7 +5287,7 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   2193FBFDh; 80000002h-80000004h "QEMU Virtual CPU version 2.5+"; 80000005h
   01FF01FFh 01FF01FFh 40020140h 40020140h; 80000006h 0 42004200h 02008140h
   00808140h; 80000008h EAX 3028h; leaves 7, Dh, 80000007h 0. The qemu64 model
-  of src/isa/i386/model/qemu64.lisp and sys.lisp's I386-CPUID (less the
+  of src/isa/x86/ia32/model/qemu64.lisp and sys.lisp's I386-CPUID (less the
   features named there).
 - **[QEMU-PFLASH]** QEMU 11.1.91 sources (the tree of the Nephrite fork, read, not
   copied): `hw/block/pflash_cfi01.c`, the Intel command set as QEMU models it
@@ -10453,7 +10453,7 @@ code is never translated or copied. Cite the file and the commit.
 - **[LLVMMC-A64]** LLVM 19.1.7, `llvm-mc --triple=aarch64
   -mattr=+neon,+crypto,+crc -show-encoding` (the FreeBSD package
   `llvm19-19.1.7_4`, `/usr/local/bin/llvm-mc`): the words of
-  tests/isa/a64/vsem.lisp and vprog.lisp, and the assembler of
+  tests/isa/arm/a64/vsem.lisp and vprog.lisp, and the assembler of
   tests/isa/a64/qemu's simd.s and vec.s.
 - **[QEMU-A64]** QEMU 11.1.2, `qemu-aarch64 -cpu cortex-a57` (the FreeBSD
   package `qemu-11.1.2_1`, `/usr/local/bin/qemu-aarch64`): the independent
@@ -10463,7 +10463,7 @@ code is never translated or copied. Cite the file and the commit.
 - **[CRCCAT]** G. Cook. *Catalogue of parametrised CRC algorithms*,
   https://reveng.sourceforge.io/crc-catalogue/: the check values of
   "123456789", CBF43926h for CRC-32/ISO-HDLC and E3069283h for
-  CRC-32/ISCSI (CRC-32C), which tests/isa/a64/vsem.lisp expects of CRC32B
+  CRC-32/ISCSI (CRC-32C), which tests/isa/arm/a64/vsem.lisp expects of CRC32B
   and CRC32CB from all ones, inverted at the end *(unverified: from
   memory; the implementation gives them)*.
 - **[LLVMMC]** LLVM 23.1.2, `llvm-mc --triple=riscv64 -show-encoding` (the
@@ -10477,7 +10477,7 @@ code is never translated or copied. Cite the file and the commit.
   its mips1 has no rfe, cfc2, ctc2, bc2f, bc2t: those are checked against
   [PSXSPX]'s encoding table. And LLVM 19.1.7, `llvm-mc -triple=i386 -x86-asm-syntax=intel
   -show-encoding` and `llvm-mc -disassemble -triple=i386` (the FreeBSD
-  package `llvm19`): the IA-32 bytes of tests/isa/i386/enc.lisp, step.lisp
+  package `llvm19`): the IA-32 bytes of tests/isa/x86/ia32/enc.lisp, step.lisp
   and lower.lisp, apart from the SDM's tables that sdmgen reads.
   `--triple=mips -mcpu=mips3` gives the N64 RSP's scalar words of
   tests/isa/mips/rsp.lisp (the RSP's own vector words come from
