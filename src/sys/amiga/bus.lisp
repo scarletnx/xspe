@@ -3,10 +3,8 @@
 
 (in-package :sys.amiga)
 
-(declaim (type u64 *ami-unmapped*)
-         (type u8 *kick-loaded*))
+(declaim (type u64 *ami-unmapped*))
 (defparameter *ami-unmapped* 0)
-(defparameter *kick-loaded* 0)
 
 (defun bus-reset ()
   (setq *ami-unmapped* 0)
@@ -23,10 +21,16 @@
   (if (= bytes 2) (custom-write16 (logand off #x1FE) v) (ami-unmapped))
   nil)
 
+(defun ami-chip-written (off)
+  (declare (type u32 off))
+  (denise-mark-chip off)
+  (code-line-check off)
+  nil)
+
 ;; CIA-A is on the low byte of a word and CIA-B on the high one; chip RAM is +CHIP-SIZE+ long
 (defbusmap ami-map (:bits 24 :sizes (8 16) :order :be :aligned :even :default (:read (ami-unmapped) :write (ami-unmapped)))
   (overlay #x000000 #x040000 :rom +kick-rom+ :when (and (= *ciaa-ovl* 1) (= *kick-loaded* 1)))
-  (chip    #x000000 #x100000 :ram +chip-ram+ :after-write (denise-mark-chip off))
+  (chip    #x000000 #x100000 :ram +chip-ram+ :after-write (ami-chip-written off))
   (slow    #xC00000 #x080000 :ram +slow-ram+)
   (kick    #xF80000 #x080000 :rom +kick-rom+)
   (kick-w  #xF80000 #x080000 :write :ignored)
@@ -37,9 +41,10 @@
   (custom  #xDFF000 #x001000 :read (ash (custom-read16 (logand off #x1FE)) (- (* 8 (- 2 bytes (logand off 1)))))
                              :write ami-custom-write))
 
-;; a peek of memory has no effect and sees no overlay; elsewhere it is a read (the CIAs' and the counter's effects)
+;; a peek of memory has no effect and sees the Kickstart overlay when OVL is set; elsewhere it is a read
 (defbusmap ami-mem-peek (:bits 24 :sizes (8 16) :order :be :access :ro :aligned :even :default (:read (ami-read16 a)))
-  (chip #x000000 #x100000 :ram +chip-ram+)
+  (overlay #x000000 #x040000 :rom +kick-rom+ :when (and (= *ciaa-ovl* 1) (= *kick-loaded* 1)))
+  (chip #x000000 #x100000 :ram +chip-ram+ :after-write nil)
   (slow #xC00000 #x080000 :ram +slow-ram+)
   (kick #xF80000 #x080000 :rom +kick-rom+))
 

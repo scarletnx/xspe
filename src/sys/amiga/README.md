@@ -45,6 +45,11 @@ ctest --test-dir build-amiga -R '^(amiga_.*|lower_amiga_.*)$' --output-on-failur
 <!-- modes -->
 Modes: `hle` (`-DXSPE_MODE`).
 
+On x86-64 the shared 68000 recompiler runs code in 1 MiB Chip RAM and in a loaded Kickstart ROM
+(`F80000h..FFFFFFh`, plus the `000000h..03FFFFh` CIA-A `OVL` overlay). CPU and Blitter writes to
+Chip RAM and `OVL` toggles invalidate translated code. Blocks stop before the next scanline event.
+Use `--interp` to run the same image with the interpreter.
+
 <!-- options -->
 | Option | Default | |
 |---|---|---|

@@ -21,13 +21,16 @@
 (defconstant +screen+     #x02000000)   ; 320x256 XRGB8888 output framebuffer
 (defconstant +stage-base+ #x03000000)   ; Hunk/ROM loader staging buffer
 
+(define-code-watch :bytes +chip-size+ :views (0))
+
 (declaim (type m68k *cpu*)
-         (type u8 *amiga-stop* *frame-done*)
+         (type u8 *amiga-stop* *frame-done* *kick-loaded*)
          (type u32 *scanline*)
          (type u64 *insns* *frames* *frame-limit* *insn-limit*))
 (defvar *cpu* (make-m68k))
 (defparameter *amiga-stop* 0)           ; 0: running, 1: limit, 2: fault
 (defparameter *frame-done* 0)
+(defparameter *kick-loaded* 0)
 (defparameter *scanline* 0)
 (defparameter *insns* 0)
 (defparameter *frames* 0)
@@ -46,3 +49,5 @@
   (when (>= *now* *next-event*)
     (run-events))
   nil)
+
+(define-access-costs :fixed :cycles +bus-clocks+ :charge-fn ami-cycles)

@@ -149,7 +149,8 @@
             (mem-write 8 (+ +kick-rom+ #x40000 i) b)))
         (dotimes (i #x80000)
           (mem-write 8 (+ +kick-rom+ i) (mem-read 8 (+ +stage-base+ i)))))
-    (setq *kick-loaded* 1)
+    (setq *kick-loaded* 1
+          *code-ndirty* 0 *code-overflow* 1)
     fmt-ok))
 
 (defun amiga-boot ()

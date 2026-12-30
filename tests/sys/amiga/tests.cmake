@@ -2,7 +2,8 @@
 # The Amiga 500 (OCS) machine (src/sys/amiga), in a build of it (XSPE_MACHINE=amiga):
 # - amiga_dev: Chip/Slow RAM, Paula SET/CLR & IPL, CIA-A timer IRQ, Agnus Blitter & Copper, Denise bitplanes;
 # - amiga_low / lower_amiga_low: real 68000 code runs Blitter fill, Copper raster splits, Denise bitplane & VERTB IRQ;
-# - amiga_kit_hunk: loads a 2-hunk AmigaDOS executable (HUNK_CODE + HUNK_RELOC32 + HUNK_DATA Copper list) in kit.amiga.m68000.hle.
+# - amiga_kit_hunk: loads a 2-hunk AmigaDOS executable (HUNK_CODE + HUNK_RELOC32 + HUNK_DATA Copper list) in kit.amiga.m68000.hle;
+# - amiga_rec: compares 300 frames with CPU and Blitter SMC plus 256/512 KiB Kickstart ROM and CIA-A OVL toggles.
 if(XSPE_MACHINE STREQUAL "amiga")
     set(ami_t ${CMAKE_CURRENT_LIST_DIR})
     set(ami_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_DENISE} ${XSPE_AMIGA})
@@ -23,5 +24,8 @@ if(XSPE_MACHINE STREQUAL "amiga" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
                 --frame-hash 1 --peek 0x030000 ${ami_out}/test.exe)
         set_tests_properties(amiga_kit_hunk PROPERTIES FIXTURES_REQUIRED amiga_mkimg
             PASS_REGULAR_EXPRESSION "size 320x256.*peek 00030000 00FF0000\npeek 00030004 600D600D")
+        if(XSPE_MACHINE_REC_PAIRS AND NOT XSPE_MACHINE_INTERP)
+            add_test(NAME amiga_rec COMMAND ${Python3_EXECUTABLE} ${ami_t}/rec.py $<TARGET_FILE:${XSPE_PREFIX}>)
+        endif()
     endif()
 endif()

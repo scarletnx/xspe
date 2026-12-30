@@ -26,6 +26,7 @@
   nil)
 
 (defun amiga-reset ()
+  (setq *code-ndirty* 0 *code-overflow* 1)
   (setq *now* 0 *insns* 0 *frames* 0 *scanline* 0 *amiga-stop* 0 *frame-done* 0)
   (sched-reset)
   (bus-reset)
@@ -43,10 +44,16 @@
     (ami-cycles (max +bus-clocks+ (- *next-event* *now*))))
   nil)
 
+(declaim (notinline amiga-step-block))
+(defun amiga-step-block (cpu)
+  "One instruction unless the host supplies the block runner."
+  (declare (type m68k cpu))
+  (amiga-step cpu))
+
 (defun amiga-run ()
   "run until a frame ends, a limit is reached, or the 68000 halts/refuses"
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (run-until-frame-end (*amiga-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (m68k-step-or-fault cpu (amiga-step cpu) ami-peek16 *amiga-stop*)))
+        (m68k-step-or-fault cpu (amiga-step-block cpu) ami-peek16 *amiga-stop*)))
   nil)

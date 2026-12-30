@@ -32,9 +32,20 @@
 (defparameter *cia-tb-latch* (make-array 2 :element-type '(unsigned-byte 16) :initial-element #xFFFF))
 (defparameter *cia-tod*      (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
 
+(defun cia-set-ovl (v)
+  "Update CIA-A OVL (bit 0) and invalidate any cached code in the $000000..$03FFFF overlay window."
+  (declare (type u8 v))
+  (let ((nv (logand v 1)))
+    (declare (type u8 nv))
+    (when (/= nv *ciaa-ovl*)
+      (setq *ciaa-ovl* nv)
+      (when (= *kick-loaded* 1)
+        (code-range-check 0 #x040000))))
+  nil)
+
 (defun cia-reset (with-ovl)
   (declare (type u8 with-ovl))
-  (setq *ciaa-ovl* with-ovl)
+  (cia-set-ovl with-ovl)
   (dotimes (i 2)
     (setf (aref *cia-pra* i) (if (and (= i 0) (= with-ovl 1)) #xFF #xFE)
           (aref *cia-prb* i) #xFF (aref *cia-ddra* i) 0 (aref *cia-ddrb* i) 0
@@ -107,7 +118,7 @@
 
 (defdevice cia8520 :size #x20 :width 8)
 (defdevreg cia8520 pra  (0  :count 2 :stride 16) :place (aref *cia-pra* i)
-  :write ((when (= i 0) (setq *ciaa-ovl* (logand v 1)))))
+  :write ((when (= i 0) (cia-set-ovl v))))
 (defdevreg cia8520 prb  (1  :count 2 :stride 16) :place (aref *cia-prb* i))
 (defdevreg cia8520 ddra (2  :count 2 :stride 16) :place (aref *cia-ddra* i))
 (defdevreg cia8520 ddrb (3  :count 2 :stride 16) :place (aref *cia-ddrb* i))

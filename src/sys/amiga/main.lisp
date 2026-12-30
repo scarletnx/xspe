@@ -24,11 +24,13 @@
 
 (defun virtual-usec () (amiga-clock-usec))
 (defun machine-size () (amiga-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun machine-peek (address)
   (declare (type u32 address))
   (ami-peek32 address))
+
+(defun machine-image-optional-p () (/= *opt-kick* arg-none))
 
 (defun machine-boot ()
   (apply-options)
@@ -37,9 +39,12 @@
     (declare (type (signed-byte 32) r))
     (when (/= *opt-kick* arg-none)
       (setq r (amiga-load-kickstart *opt-kick*)))
-    (when (= r 0)
+    (when (and (= r 0) (/= *opt-image* arg-none))
       (setq r (amiga-load-file *opt-image*)))
-    (when (= r 0) (amiga-boot))
+    (when (= r 0)
+      (when (and (= *opt-image* arg-none) (= *kick-loaded* 1))
+        (setq *ami-image-kind* 3))
+      (amiga-boot))
     r))
 
 (defun machine-open ()
@@ -60,7 +65,8 @@
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", blits " (udec *blits-run*) ", copper " (udec *cop-insns*)
          ", pc " (hex (m68k-pc *cpu*) 6))
-    (say-run-times virtual real-us *frames* *insns*))
+    (say-run-times virtual real-us *frames* *insns*)
+    (run::rec-summary-if-any))
   nil)
 
 (define-machine-entry)
