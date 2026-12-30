@@ -2227,11 +2227,13 @@ L eval_null_env(L form)
 /* ctil --time: each file's own time (without the files it loads) on stderr (ctil_time_*, builtin.c) */
 static uint64_t load_nested_us; /* the time of the files the current file loaded */
 
-/* Fast check whether BUF begins (after comments/whitespace) with a (defpackage ...) form */
-static int buf_starts_with_defpackage(const char *buf, size_t n)
+/* Side-effect-free lexical helpers to check whether a file consists strictly of pure static
+ * (defpackage ...) forms with no reader macros (#., #+, #-, #=, ##), no package-qualified tokens,
+ * string-only :documentation, and no-intern :export designators (#:name, :name, or "name"). */
+static void dp_skip_ws(const char *buf, size_t n, size_t *ip)
 {
-	size_t i = 0;
-	for (;;) {
+	size_t i = *ip;
+	while (i < n) {
 		while (i < n && (buf[i] == ' ' || buf[i] == '\t' || buf[i] == '\r' || buf[i] == '\n' || buf[i] == '\f'))
 			i++;
 		if (i < n && buf[i] == ';') {
@@ -2252,27 +2254,202 @@ static int buf_starts_with_defpackage(const char *buf, size_t n)
 				} else
 					i++;
 			}
+			if (depth > 0) {
+				*ip = n;
+				return;
+			}
 			continue;
 		}
 		break;
 	}
-	if (i + 12 >= n || buf[i] != '(')
+	*ip = i;
+}
+
+static int dp_is_ident_char(unsigned char c)
+{
+	if (c <= ' ' || c == '(' || c == ')' || c == '\'' || c == '"' || c == ';' ||
+	    c == ',' || c == '`' || c == '#' || c == '|' || c == '\\' || c == ':')
+		return 0;
+	return 1;
+}
+
+static int dp_ieq(const char *p, size_t len, const char *lit)
+{
+	size_t k;
+	if (strlen(lit) != len)
+		return 0;
+	for (k = 0; k < len; k++) {
+		char c = p[k];
+		if (c >= 'a' && c <= 'z')
+			c = (char)(c - 'a' + 'A');
+		if (c != lit[k])
+			return 0;
+	}
+	return 1;
+}
+
+/* Scan one static string literal "..." */
+static int dp_scan_string(const char *buf, size_t n, size_t *ip)
+{
+	size_t i = *ip;
+	if (i >= n || buf[i] != '"')
 		return 0;
 	i++;
+	while (i < n) {
+		if (buf[i] == '\\') {
+			i += 2;
+			if (i > n)
+				return 0;
+			continue;
+		}
+		if (buf[i] == '"') {
+			*ip = i + 1;
+			return 1;
+		}
+		i++;
+	}
+	return 0;
+}
+
+/* Scan one static designator token; allow_bare=0 forbids bare interning symbols (required for :export). */
+static int dp_scan_desig(const char *buf, size_t n, size_t *ip, int allow_bare)
+{
+	size_t i = *ip, start;
+	if (i >= n)
+		return 0;
+	if (buf[i] == '"')
+		return dp_scan_string(buf, n, ip);
+	if (buf[i] == '#') {
+		if (i + 2 >= n || buf[i + 1] != ':')
+			return 0;
+		i += 2;
+	} else if (buf[i] == ':') {
+		i++;
+	} else if (!allow_bare) {
+		return 0;
+	}
+	start = i;
+	while (i < n && dp_is_ident_char((unsigned char)buf[i]))
+		i++;
+	if (i == start)
+		return 0;
+	/* Reject dotted pairs (bare ".") and trailing colons/escapes/sharps */
+	if (i - start == 1 && buf[start] == '.')
+		return 0;
+	if (i < n && (buf[i] == ':' || buf[i] == '|' || buf[i] == '\\' || buf[i] == '#'))
+		return 0;
+	*ip = i;
+	return 1;
+}
+
+static int dp_scan_head_defpackage(const char *buf, size_t n, size_t *ip)
+{
+	size_t i = *ip, s1, e1;
+	while (i < n && dp_is_ident_char((unsigned char)buf[i]))
+		i++;
+	s1 = *ip;
+	e1 = i;
+	if (e1 == s1)
+		return 0;
+	if (i < n && buf[i] == ':') {
+		size_t s2 = i + 1, e2;
+		if (s2 < n && buf[s2] == ':')
+			return 0; /* keep single-colon CL:DEFPACKAGE / COMMON-LISP:DEFPACKAGE only */
+		i = s2;
+		while (i < n && dp_is_ident_char((unsigned char)buf[i]))
+			i++;
+		e2 = i;
+		if (i < n && (buf[i] == ':' || buf[i] == '|' || buf[i] == '\\' || buf[i] == '#'))
+			return 0;
+		if (!(dp_ieq(buf + s1, e1 - s1, "CL") || dp_ieq(buf + s1, e1 - s1, "COMMON-LISP")))
+			return 0;
+		if (!dp_ieq(buf + s2, e2 - s2, "DEFPACKAGE"))
+			return 0;
+		*ip = i;
+		return 1;
+	}
+	if (i < n && (buf[i] == '|' || buf[i] == '\\' || buf[i] == '#'))
+		return 0;
+	if (!dp_ieq(buf + s1, e1 - s1, "DEFPACKAGE"))
+		return 0;
 	{
-		static const char kw[] = "defpackage";
-		size_t k;
-		for (k = 0; k < 10; k++) {
-			char c = buf[i + k];
-			if (c >= 'A' && c <= 'Z')
-				c = (char)(c - 'A' + 'a');
-			if (c != kw[k])
+		int st = 0;
+		L sym = pkg_find_symbol(cur_pkg(), "DEFPACKAGE", 10, &st);
+		if (sym == ABSENT || SYM_HOME(sym) != pkg_cl)
+			return 0;
+	}
+	*ip = i;
+	return 1;
+}
+
+static int buf_is_pure_defpackage_file(const char *buf, size_t n)
+{
+	size_t i = 0;
+	int count = 0;
+	for (;;) {
+		dp_skip_ws(buf, n, &i);
+		if (i >= n)
+			return count > 0;
+		if (buf[i] != '(')
+			return 0;
+		i++;
+		dp_skip_ws(buf, n, &i);
+		if (!dp_scan_head_defpackage(buf, n, &i))
+			return 0;
+		dp_skip_ws(buf, n, &i);
+		if (!dp_scan_desig(buf, n, &i, 1))
+			return 0;
+		for (;;) {
+			size_t ks, ke;
+			int is_export = 0, is_doc = 0, nargs = 0;
+			dp_skip_ws(buf, n, &i);
+			if (i >= n)
+				return 0;
+			if (buf[i] == ')') {
+				i++;
+				break;
+			}
+			if (buf[i] != '(')
+				return 0;
+			i++;
+			dp_skip_ws(buf, n, &i);
+			if (i >= n || buf[i] != ':')
+				return 0;
+			ks = i;
+			i++;
+			while (i < n && dp_is_ident_char((unsigned char)buf[i]))
+				i++;
+			ke = i;
+			if (ke == ks + 1 || (i < n && (buf[i] == ':' || buf[i] == '|' || buf[i] == '\\' || buf[i] == '#')))
+				return 0;
+			if (dp_ieq(buf + ks, ke - ks, ":EXPORT"))
+				is_export = 1;
+			else if (dp_ieq(buf + ks, ke - ks, ":DOCUMENTATION"))
+				is_doc = 1;
+			else if (!dp_ieq(buf + ks, ke - ks, ":NICKNAMES") && !dp_ieq(buf + ks, ke - ks, ":USE") &&
+				 !dp_ieq(buf + ks, ke - ks, ":SHADOW") && !dp_ieq(buf + ks, ke - ks, ":IMPORT-FROM") &&
+				 !dp_ieq(buf + ks, ke - ks, ":SHADOWING-IMPORT-FROM"))
+				return 0;
+			for (;;) {
+				dp_skip_ws(buf, n, &i);
+				if (i >= n)
+					return 0;
+				if (buf[i] == ')') {
+					i++;
+					break;
+				}
+				if (is_doc) {
+					if (nargs > 0 || !dp_scan_string(buf, n, &i))
+						return 0;
+				} else if (!dp_scan_desig(buf, n, &i, !is_export)) {
+					return 0;
+				}
+				nargs++;
+			}
+			if (is_doc && nargs != 1)
 				return 0;
 		}
-		{
-			char sep = buf[i + 10];
-			return sep == ' ' || sep == '\t' || sep == '\r' || sep == '\n';
-		}
+		count++;
 	}
 }
 
@@ -2287,13 +2464,18 @@ static const char *pkg_desig_name(L x)
 	return NULL;
 }
 
-/* True if X is a pure (defpackage name clause...) form with only standard static clauses */
+/* True if X is a pure (defpackage name clause...) form with only standard static clauses,
+ * string-only :DOCUMENTATION, no-intern :EXPORT designators, a new package name, and no
+ * :EXPORT re-exporting a symbol listed in :IMPORT-FROM / :SHADOWING-IMPORT-FROM. */
 static int is_pure_defpackage(L x)
 {
-	L o, a;
+	L o, a, o2, a2;
+	const char *nm;
 	if (!CONSP(x) || !SYMBOLP(CAR(x)) || SYM_HOME(CAR(x)) != pkg_cl || strcmp(SYM_NAME(CAR(x)), "DEFPACKAGE"))
 		return 0;
-	if (!CONSP(CDR(x)) || !pkg_desig_name(CAR(CDR(x))))
+	if (!CONSP(CDR(x)) || !(nm = pkg_desig_name(CAR(CDR(x)))))
+		return 0;
+	if (pkg_find_raw(pkg_alias_resolve_form(x, nm)) != NULL)
 		return 0;
 	for (o = CDR(CDR(x)); CONSP(o); o = CDR(o)) {
 		L cl = CAR(o);
@@ -2301,19 +2483,38 @@ static int is_pure_defpackage(L x)
 		if (!CONSP(cl) || !SYMBOLP(CAR(cl)))
 			return 0;
 		k = SYM_NAME(CAR(cl));
+		if (!strcmp(k, ":DOCUMENTATION")) {
+			if (!CONSP(CDR(cl)) || CDR(CDR(cl)) != NIL || !STRP(CAR(CDR(cl))))
+				return 0;
+			continue;
+		}
 		if (strcmp(k, ":NICKNAMES") && strcmp(k, ":USE") && strcmp(k, ":EXPORT") &&
-		    strcmp(k, ":SHADOW") && strcmp(k, ":IMPORT-FROM") && strcmp(k, ":SHADOWING-IMPORT-FROM") &&
-		    strcmp(k, ":DOCUMENTATION"))
+		    strcmp(k, ":SHADOW") && strcmp(k, ":IMPORT-FROM") && strcmp(k, ":SHADOWING-IMPORT-FROM"))
 			return 0;
 		for (a = CDR(cl); CONSP(a); a = CDR(a)) {
 			L item = CAR(a);
-			if (!pkg_desig_name(item))
+			const char *iname = pkg_desig_name(item);
+			if (!iname)
 				return 0;
 			/* Require :EXPORT names to be uninterned (#:x), keywords (:x), or strings ("X")
 			 * so reading them does not intern symbols into *PACKAGE*. */
-			if (!strcmp(k, ":EXPORT") && SYMBOLP(item) && !(SYM_FLAGS(item) & SF_UNINTERNED) &&
-			    SYM_NAME(item)[0] != ':')
-				return 0;
+			if (!strcmp(k, ":EXPORT")) {
+				if (SYMBOLP(item) && !(SYM_FLAGS(item) & SF_UNINTERNED) && SYM_NAME(item)[0] != ':')
+					return 0;
+				/* Reject re-exporting any symbol from :IMPORT-FROM / :SHADOWING-IMPORT-FROM:
+				 * SF_EXTERNAL lives on the shared symbol and would mutate its home package. */
+				for (o2 = CDR(CDR(x)); CONSP(o2); o2 = CDR(o2)) {
+					L cl2 = CAR(o2);
+					const char *k2 = CONSP(cl2) && SYMBOLP(CAR(cl2)) ? SYM_NAME(CAR(cl2)) : "";
+					if (!strcmp(k2, ":IMPORT-FROM") || !strcmp(k2, ":SHADOWING-IMPORT-FROM")) {
+						for (a2 = CONSP(CDR(cl2)) ? CDR(CDR(cl2)) : NIL; CONSP(a2); a2 = CDR(a2)) {
+							const char *in2 = pkg_desig_name(CAR(a2));
+							if (in2 && !strcmp(in2, iname))
+								return 0;
+						}
+					}
+				}
+			}
 		}
 		if (a != NIL)
 			return 0;
@@ -2325,9 +2526,13 @@ static void sb_append(char **buf, size_t *len, size_t *cap, const void *data, si
 {
 	if (*len + n > *cap) {
 		size_t ncap = *cap ? *cap * 2 : 512;
+		char *nb;
 		while (ncap < *len + n)
 			ncap *= 2;
-		*buf = realloc(*buf, ncap);
+		nb = realloc(*buf, ncap);
+		if (!nb)
+			ctil_error(ABSENT, "defpackage digest: out of memory");
+		*buf = nb;
 		*cap = ncap;
 	}
 	memcpy(*buf + *len, data, n);
@@ -2370,6 +2575,7 @@ static void append_defpackage_struct(L x, char **buf, size_t *len, size_t *cap)
 void load_file(const char *path)
 {
 	L pk = intern("*PACKAGE*"), saved = SYM_VALUE(pk);
+	ctil_read_pkg_state saved_rpkg;
 	uint64_t t0 = ctil_time_on ? ctil_now_us() : 0, outer_nested = load_nested_us;
 	load_nested_us = 0;
 	FILE *f = fopen(path, "rb");
@@ -2391,18 +2597,31 @@ void load_file(const char *path)
 	}
 	fclose(f);
 	id = ctil_add_file(path);
+	ctil_read_pkg_save(&saved_rpkg);
 	/* Pure defpackage-only files (e.g. src/core/package.lisp) are digested by their structural
-	 * clauses plus the exports later forms actually read, not by raw file bytes. */
-	if (buf_starts_with_defpackage(buf, (size_t)sz)) {
+	 * clauses plus the exports later forms actually read, not by raw file bytes. The pre-check
+	 * is purely lexical so non-pure files never run reader macros or intern symbols twice. */
+	if (buf_is_pure_defpackage_file(buf, (size_t)sz)) {
 		reader pr;
-		L plist = NIL, p;
+		L plist = NIL, p, q;
 		int pure = 1;
 		reader_init(&pr, buf, (size_t)sz, id);
+		pr.no_pkg_note = 1;
 		while (read_form(&pr, &x)) {
 			if (!is_pure_defpackage(x)) {
 				pure = 0;
 				break;
 			}
+			for (q = plist; CONSP(q); q = CDR(q)) {
+				const char *na = pkg_alias_resolve_form(x, pkg_desig_name(CAR(CDR(x))));
+				const char *nb = pkg_alias_resolve_form(CAR(q), pkg_desig_name(CAR(CDR(CAR(q)))));
+				if (!strcmp(na, nb)) {
+					pure = 0;
+					break;
+				}
+			}
+			if (!pure)
+				break;
 			plist = cons(x, plist);
 		}
 		if (pure && CONSP(plist)) {
@@ -2425,6 +2644,7 @@ void load_file(const char *path)
 			}
 			load_file_id = outer_id;
 			load_toplevel = outer_top;
+			ctil_read_pkg_restore(&saved_rpkg);
 			free(buf);
 			SYM_VALUE(pk) = saved;
 			if (ctil_time_on) {
@@ -2439,7 +2659,6 @@ void load_file(const char *path)
 	seg = ctil_form_seg();
 	ctil_form_file_start(seg, buf);
 	reader_init(&r, buf, (size_t)sz, id);
-	r.from_load = 1;
 	{
 		/* a LOAD inside a file's form loads another file and comes back to this one */
 		int outer_id = load_file_id;
@@ -2460,6 +2679,7 @@ void load_file(const char *path)
 		load_toplevel = outer_top;
 	}
 	ctil_form_file_end(seg);
+	ctil_read_pkg_restore(&saved_rpkg);
 	free(buf);
 	SYM_VALUE(pk) = saved;
 	if (ctil_time_on) {

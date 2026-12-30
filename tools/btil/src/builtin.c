@@ -1907,6 +1907,9 @@ DEF(p_intern)
 	pkg *p = CDR(args) != NIL ? pkg_designator(A1, form) : cur_pkg();
 	int st;
 	L sym = pkg_find_symbol(p, s, strlen(s), &st);
+	if (p->export_deferred || p->uses_deferred)
+		ctil_note_pkg_lookup(p->name, s, sym != ABSENT && SYM_HOME(sym) ? SYM_HOME(sym)->name : "",
+				     pkg_lookup_st(sym, st));
 	if (sym != ABSENT)
 		return call_values(list2(sym, status_kw(st)));
 	return call_values(list2(pkg_intern(p, s, strlen(s)), NIL));
@@ -1925,7 +1928,8 @@ DEF(p_find_symbol)
 	} else
 		sym = pkg_find_symbol(p, s, strlen(s), &st);
 	if (p->export_deferred || p->uses_deferred)
-		ctil_note_pkg_lookup(p->name, s, sym != ABSENT && SYM_HOME(sym) ? SYM_HOME(sym)->name : "", st);
+		ctil_note_pkg_lookup(p->name, s, sym != ABSENT && SYM_HOME(sym) ? SYM_HOME(sym)->name : "",
+				     pkg_lookup_st(sym, st));
 	return call_values(list2(sym != ABSENT ? sym : NIL, status_kw(st)));
 }
 
@@ -2027,6 +2031,9 @@ DEF(p_defpackage)
 		const char *sn = str_arg(CAR(l), form);
 		int st;
 		L s = pkg_find_symbol(p, sn, strlen(sn), &st);
+		if (p->export_deferred || p->uses_deferred)
+			ctil_note_pkg_lookup(p->name, sn, s != ABSENT && SYM_HOME(s) ? SYM_HOME(s)->name : "",
+					     pkg_lookup_st(s, st));
 		if (s == ABSENT || st == 3) {
 			L ns = make_symbol(sn);
 			SYM_FLAGS(ns) &= ~SF_UNINTERNED;
@@ -2044,7 +2051,8 @@ DEF(p_defpackage)
 			if (s == ABSENT)
 				ctil_error(form, "symbol %s not found in %s", nm, from->name);
 			if (from->export_deferred || from->uses_deferred)
-				ctil_note_pkg_lookup(from->name, nm, SYM_HOME(s) ? SYM_HOME(s)->name : "", st);
+				ctil_note_pkg_lookup(from->name, nm, SYM_HOME(s) ? SYM_HOME(s)->name : "",
+						     pkg_lookup_st(s, st));
 			pkg_import(p, s);
 		}
 	}
@@ -2052,7 +2060,14 @@ DEF(p_defpackage)
 		pkg_use(p, pkg_designator(CAR(l), form));
 	for (l = exports; CONSP(l); l = CDR(l)) {
 		const char *en = str_arg(CAR(l), form);
-		pkg_export(p, pkg_intern(p, en, strlen(en)));
+		int st;
+		L s = pkg_find_symbol(p, en, strlen(en), &st);
+		if (p->export_deferred || p->uses_deferred)
+			ctil_note_pkg_lookup(p->name, en, s != ABSENT && SYM_HOME(s) ? SYM_HOME(s)->name : "",
+					     pkg_lookup_st(s, st));
+		if (s == ABSENT)
+			s = pkg_intern(p, en, strlen(en));
+		pkg_export(p, s);
 	}
 	return p->obj;
 }
@@ -2284,7 +2299,7 @@ DEF(p_read_from_string)
 {
 	const char *s = str_arg(A0, form);
 	size_t used;
-	L x = read_from_string(s, strlen(s), &used);
+	L x = read_from_string_opts(s, strlen(s), &used, str_no_pkg_note(A0));
 	return call_values(list2(x, mk_int64((int64_t)used)));
 }
 
@@ -2296,9 +2311,13 @@ DEF(p_subseq)
 	int start = small_int(A1, form);
 	if (STRP(x)) {
 		int end = CDR(CDR(args)) != NIL && A2 != NIL ? small_int(A2, form) : (int)STR_N(x);
+		L r;
 		if (start < 0 || end > (int)STR_N(x) || start > end)
 			ctil_error(form, "SUBSEQ bounds");
-		return mk_str(STR_P(x) + start, (size_t)(end - start));
+		r = mk_str(STR_P(x) + start, (size_t)(end - start));
+		if (str_no_pkg_note(x))
+			str_set_no_pkg_note(r);
+		return r;
 	}
 	if (KIND(x) == K_VEC) {
 		int end = CDR(CDR(args)) != NIL && A2 != NIL ? small_int(A2, form) : (int)VEC_N(x);

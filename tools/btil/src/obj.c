@@ -1531,6 +1531,27 @@ L mk_flt(double v, int dbl)
 	return o;
 }
 
+static unsigned char *str_no_pkg_bits;
+
+void str_set_no_pkg_note(L o)
+{
+	if (!STRP(o))
+		return;
+	if (!str_no_pkg_bits) {
+		str_no_pkg_bits = calloc((CTIL_MAX_STRINGS + 7) / 8, 1);
+		if (!str_no_pkg_bits)
+			return;
+	}
+	str_no_pkg_bits[H_IDX(o) >> 3] |= (unsigned char)(1u << (H_IDX(o) & 7));
+}
+
+int str_no_pkg_note(L o)
+{
+	if (!STRP(o) || !str_no_pkg_bits)
+		return 0;
+	return (str_no_pkg_bits[H_IDX(o) >> 3] & (1u << (H_IDX(o) & 7))) != 0;
+}
+
 L mk_str(const char *p, size_t n)
 {
 	/* the characters copied before the object is made: making it may collect, and P may be the storage of
@@ -1546,6 +1567,8 @@ L mk_str(const char *p, size_t n)
 	o = new_obj(K_STR);
 	STR_P(o) = q;
 	STR_N(o) = n;
+	if (str_no_pkg_bits)
+		str_no_pkg_bits[H_IDX(o) >> 3] &= (unsigned char)~(1u << (H_IDX(o) & 7));
 	return o;
 }
 
