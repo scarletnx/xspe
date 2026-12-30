@@ -14,6 +14,7 @@ ok pl310: ID/type read-only, ctrl writable
 ok pl310: maintenance and sync read 0
 ok mmu ap: AFE=0 kernel and user permissions
 ok mmu ap: AFE=1 access flag fault when AP[0]=0
+ok mmu ap: AFE=1 a clear access flag comes before the domain, a manager's and a closed one's; a set one leaves it to the domain
 ok mmu translate: AP=010 allows kernel write and user read, faults user write
 ok mmu translate: AP=101 allows kernel read, faults user read and kernel write
 ok mmu tlb: a section stays until its invalidation by MVA, then the table is walked

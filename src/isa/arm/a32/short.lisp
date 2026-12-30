@@ -3,8 +3,9 @@
 ;;;;
 ;;;; The format as data for DEFPT (src/core/pt.lisp), a machine's table by its CPU's CP15. The first level has an entry
 ;;;; for each MiB: a section, a supersection (16 MiB, the entry written 16 times) or a table; the second one for each
-;;;; 4 KiB: a small page or a large one (64 KiB, 16 times). [ARMARM7] B3.5, the order of the faults B3.12
-;;;; *(unverified: from memory)*.
+;;;; 4 KiB: a small page or a large one (64 KiB, 16 times). [ARMARM7] B3.5 *(unverified: from memory)*. The faults'
+;;;; order is the architecture's pseudocode's: the walk (TranslationTableWalkSD) faults on a clear access flag itself,
+;;;; whatever the domain, a manager's too; then CheckDomain; then, for a client alone, CheckPermission.
 ;;;;
 ;;;; The table's :env gives DACR, and AFE (SCTLR.AFE, 0 on a CPU without the access flag). What is left out: the
 ;;;; physical address bits 32 to 39 of a supersection, and before SCTLR.XP the four AP of a page of the older format.

@@ -146,6 +146,15 @@
              (ap-pair 0 3 t t t)
              (ap-pair 1 3 t t t))
        '((nil t) (t nil) (nil nil)))
+(check "mmu ap: AFE=1 a clear access flag comes before the domain, a manager's and a closed one's; a set one leaves it to the domain"
+       (let ((cp (arm-cp15 *adsp*)))
+         (setf (aref cp +cp15-control+) (ash 1 29))
+         (prog1 (loop for (ap10 dacr) in '((2 3) (2 0) (3 3) (3 0))
+                      do (setf (aref cp +cp15-dacr+) dacr
+                               (aref sys.nx.adsp::*adsp-tlb* 0) (logior 2 (ash ap10 10)))
+                      collect (nth-value 1 (sys.nx.adsp::adsp-mmu-translate 0 t t)))
+           (setf (aref sys.nx.adsp::*adsp-tlb* 0) 0 (aref cp +cp15-control+) 0)))
+       '(3 3 0 9))
 
 (let ((cp (arm-cp15 *adsp*))
       (l1 #x80100000))
