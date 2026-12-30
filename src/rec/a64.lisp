@@ -130,6 +130,8 @@
     "under a57, does INSN perform a guest memory access?"
     (a64-canon-calls-p insn (remove nil (list (find-symbol "A64-READ" :isa.a64)
                                               (find-symbol "A64-WRITE" :isa.a64)
+                                              (find-symbol "A64-READ-Q" :isa.a64)
+                                              (find-symbol "A64-WRITE-Q" :isa.a64)
                                               (find-symbol "A64-DC-ZVA" :isa.a64)
                                               (find-symbol "A64-BUS-READ8" :isa.a64)
                                               (find-symbol "A64-BUS-READ16" :isa.a64)
@@ -893,14 +895,7 @@
                    (when (= *rec-a57-pages-ready* 0)
                      (isa.a64::a64-data-flush-all)
                      (setq *rec-a57-pages-ready* 1))
-                   (let ((el (a64-el cpu)))
-                     (declare (type u32 el))
-                     (setf (isa.a64::a64-load-pages cpu)
-                           (if (< el 2) (isa.a64::a64-pages-table k el 0) isa.a64::+a64-no-pages+)
-                           (isa.a64::a64-store-pages cpu)
-                           (if (and (< el 2) (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 k)))) 0))
-                               (isa.a64::a64-pages-table k el 1)
-                               isa.a64::+a64-no-pages+)))
+                   (isa.a64::a64-pages-set cpu k)
                    (setq *rec-a57-watch0* *a64-watch-n*
                          ,@(when cc-ok
                              `(*rec-a57-touch0* ,touch

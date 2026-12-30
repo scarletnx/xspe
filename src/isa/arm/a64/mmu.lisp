@@ -133,15 +133,14 @@
 ;; a Q register's 16 bytes: two accesses of 8, the low one first (single-copy
 ;; atomic in 64-bit parts [SAILARM]); SCTLR_ELx.A checks each against 8
 (defmacro a64-va-read128 (a)
-  (let ((va (gensym "VA")) (lo (gensym "LO")))
-    `(let* ((,va ,a) (,lo (a64-va-read 8 ,va)))
-       (logior ,lo (ash (a64-va-read 8 (wrap 64 (+ ,va 8))) 64)))))
+  (let ((v (gensym "V")))
+    `(let ((,v (a64-read-q cpu ,a)))
+       (when (/= (a64-exc cpu) 0) (return-from a64-sem 0))
+       ,v)))
 (defmacro a64-va-write128 (a v)
-  (let ((va (gensym "VA")) (x (gensym "X")))
-    `(let ((,va ,a) (,x ,v))
-       (a64-va-write 8 ,va (wrap 64 ,x))
-       (a64-va-write 8 (wrap 64 (+ ,va 8)) (wrap 64 (ash ,x -64))))))
-
+  `(progn (a64-write-q cpu ,a ,v)
+          (when (/= (a64-exc cpu) 0) (return-from a64-sem 0))
+          nil))
 (when-a64-has (:mmu)
 
 ;;; the access's kind, bits of ACC
@@ -186,8 +185,11 @@
 ;;; no page) and what makes a VA of it its PA when added. A table for each core slot, EL0 and EL1, loads and stores: the
 ;;; code that runs reads the two of its core and EL at A64-LOAD-PAGES and A64-STORE-PAGES. A page is in the stores' only
 ;;; while no block is made of it and no watch is set, so a store found there tells nobody. +A64-NO-PAGES+ is a table
-;;; without a page: EL2's and EL3's, and the stores' while another core has its exclusive monitor armed. The place is the
+;;; without a page: EL2's and EL3's, all while SCTLR_EL1.A asks for the alignment that a look-up does not test, and the
+;;; stores' while another core has its exclusive monitor armed. The place is the
 ;;; top of the wide space, 39 bits or the build's fewer, where no machine of this model has memory
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +a64-page-entries+ 64))
 (defconstant +a64-page-tables+ 64)
 (defconstant +a64-pages-at+ (- (ash 1 (build-value :guest-space-bits 39)) #x20000))
 (defconstant +a64-no-pages+ (+ +a64-pages-at+ (* 1024 +a64-page-tables+)))
@@ -237,12 +239,28 @@
   (dotimes (k 32) (a64-pages-forget (+ (* 2 k) 1) 1))
   nil)
 
-;; What recompiled code takes them for: a call of A64-READ or A64-WRITE is an access through its table. What the table
-;; does not have, an address that is not aligned and an SP that is not are left to the interpreter, which keeps the page
-(define-guest-page-map a64 a64-read :at (a64-load-pages cpu))
-(define-guest-page-map a64 a64-write :value 3 :at (a64-store-pages cpu))
-(define-guest-page-map a64 a64-load-pa :size nil :at (a64-load-pages cpu))
-(define-guest-page-map a64 a64-store-pa :size nil :at (a64-store-pages cpu))
+(defun a64-pages-set (cpu slot)
+  "where the code that CPU, whose slot is SLOT, runs next finds its pages"
+  (declare (type a64 cpu) (type u32 slot))
+  (let* ((el (a64-el cpu)) (on (and (< el 2) (= (bit-at (sreg sctlr-el1) 1) 0))))
+    (declare (type u32 el))
+    (setf (a64-load-pages cpu) (if on (a64-pages-table slot el 0) +a64-no-pages+)
+          (a64-store-pages cpu) (if (and on (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 slot)))) 0))
+                                    (a64-pages-table slot el 1)
+                                    +a64-no-pages+)))
+  nil)
+
+;; What recompiled code takes them for: a call of A64-READ or A64-WRITE is an access through its table, one that is not
+;; aligned too, inside a page. What the table does not have, and an SP that is not aligned, are left to the interpreter,
+;; which keeps the page
+(defmacro define-a64-page-maps (&rest maps)
+  "(function at &rest more) each: FUNCTION's accesses go through the table at the state's slot AT"
+  `(progn ,@(loop for (fn at . more) in maps
+                  collect `(define-guest-page-map a64 ,fn :entries ,+a64-page-entries+ :unaligned t :at (,at cpu) ,@more))))
+(define-a64-page-maps
+  (a64-read a64-load-pages) (a64-write a64-store-pages :value 3)
+  (a64-read-q a64-load-pages :size (:bytes 16)) (a64-write-q a64-store-pages :size (:bytes 16) :value 2)
+  (a64-load-pa a64-load-pages :size nil) (a64-store-pa a64-store-pages :size nil))
 (define-guest-call-value a64 (a64-check-aligned cpu va bytes acc) 0 :when (= (logand va (- bytes 1)) 0))
 (define-guest-left-call a64 a64-sp-misaligned)
 ;; the exclusives: the core's own monitor is its state, and what the others have to know of it (*A64-EXCL-MASK*) they are
@@ -626,6 +644,15 @@
 
 (declaim (notinline a64-read-miss a64-read-unaligned a64-write-miss a64-write-slow))
 
+(defun a64-unaligned-keep (cpu va p store)
+  "the page of an unaligned access at VA, whose first byte A64-TRANSLATE found at P, kept as an aligned access keeps it"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va p) (type u32 store))
+  (let ((el (acc-el)) (page (logand p #xFFFFFFFFF000)))
+    (when (and (/= *a64-code-watch* 0) (= (bit-at p 49) 0) (< el 2) (= (bit-at (sreg sctlr-el1) 0) 1)
+               (= (bit-at (sreg hcr-el2) 27) 0) (/= (a64-bus-data-direct-p page (bit-at p 48) store) 0))
+      (a64-page-keep cpu va page el store)))
+  nil)
+
 (defun a64-read-unaligned (cpu va bytes)
   "slow path of A64-READ for unaligned accesses (strict alignment fault or byte-by-byte)"
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes))
@@ -639,7 +666,8 @@
               (when (/= (logand p +xl-fault+) 0)
                 (a64-abort cpu a (logand p 63) 0)
                 (return-from rd 0))
-              (setq v (logior v (ash (a64-bus-read8 (logand p #xFFFFFFFFFFFF) (bit-at p 48)) (* 8 i))))))
+              (setq v (logior v (ash (a64-bus-read8 (logand p #xFFFFFFFFFFFF) (bit-at p 48)) (* 8 i))))
+              (when (= i 0) (a64-unaligned-keep cpu va p 0))))
           v))))
 
 (defun a64-read-miss (cpu va bytes idx key)
@@ -736,6 +764,7 @@
                 (let ((bpa (logand p #xFFFFFFFFFFFF)))
                   (a64-watch-check cpu a bpa 1 (wrap 8 (ash v (- (* 8 i)))))
                   (a64-bus-write8 bpa (bit-at p 48) (wrap 8 (ash v (- (* 8 i)))))
+                  (when (= i 0) (a64-unaligned-keep cpu va p 1))
                   (a64-code-note bpa 1)))))))
   nil)
 
@@ -818,6 +847,22 @@
                        (a64-code-note pa bytes))))))
             (a64-unless-plain (a64-write-miss cpu va bytes v core idx key))))
       (a64-unless-plain (a64-write-slow cpu va bytes v)))
+  nil)
+
+;; the accesses of 16 bytes: two of 8, the low one first
+(defun a64-read-q (cpu va)
+  "a data read of 16 bytes at VA, as A64-READ's"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va))
+  (let ((lo (a64-read cpu va 8)))
+    (declare (type (unsigned-byte 64) lo))
+    (the (unsigned-byte 128)
+         (if (/= (a64-exc cpu) 0) 0 (logior lo (ash (the (unsigned-byte 128) (a64-read cpu (wrap 64 (+ va 8)) 8)) 64))))))
+
+(defun a64-write-q (cpu va v)
+  "a data write of the 16 bytes V at VA, as A64-WRITE's"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 128) v))
+  (a64-write cpu va 8 (wrap 64 v))
+  (when (= (a64-exc cpu) 0) (a64-write cpu (wrap 64 (+ va 8)) 8 (wrap 64 (ash v -64))))
   nil)
 
 (defun a64-check-aligned (cpu va bytes acc)
