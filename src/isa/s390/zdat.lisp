@@ -341,3 +341,78 @@
 ;; the storage operand of the current program, for an instruction that itself needs the translated address
 (defmacro z-current-asce (space ar store va)
   `(let ((zasce (z-asce cpu ,space ,ar ,store ,va (z-mode)))) (x-exit) zasce))
+
+(defun z-ifetch-space (cpu)
+  "the address space of an instruction fetch: primary in primary, secondary and AR mode; home in home mode; real with DAT off"
+  (declare (type s390 cpu))
+  (let ((sp (z-space cpu)))
+    (declare (type (unsigned-byte 3) sp))
+    (the (unsigned-byte 3)
+         (cond ((= sp +sp-real+) +sp-real+)
+               ((= sp +sp-home+) +sp-home+)
+               (t +sp-primary+)))))
+
+(defun z-ifetch (cpu a n z)
+  "the N-bit value from instruction space at logical address A -> value, or 0 with the exception set"
+  (declare (type s390 cpu) (type (unsigned-byte 64) a) (type (unsigned-byte 8) n) (type (unsigned-byte 1) z))
+  (let* ((sp (z-ifetch-space cpu))
+         (asce (if (= sp +sp-real+) 0 (z-asce cpu sp 0 0 a z))))
+    (declare (type (unsigned-byte 3) sp) (type (unsigned-byte 64) asce))
+    (if (/= (s390-exc cpu) 0) 0 (z-vread cpu sp asce a n (z-psw-key) z))))
+
+(defun z-read (cpu ar a n z)
+  "the N-bit value at logical address A with access register AR -> value, or 0 with the exception set"
+  (declare (type s390 cpu) (type (unsigned-byte 4) ar) (type (unsigned-byte 64) a) (type (unsigned-byte 8) n)
+           (type (unsigned-byte 1) z))
+  (let ((sp (z-space cpu)))
+    (declare (type (unsigned-byte 3) sp))
+    (if (= sp +sp-real+)
+        (z-vread cpu +sp-real+ 0 a n (z-psw-key) z)
+        (let ((asce (z-asce cpu sp ar 0 a z)))
+          (declare (type (unsigned-byte 64) asce))
+          (if (/= (s390-exc cpu) 0) 0 (z-vread cpu sp asce a n (z-psw-key) z))))))
+
+(defun z-write (cpu ar a n v z)
+  "store the N-bit V at logical address A with access register AR; nothing stored when an exception is set"
+  (declare (type s390 cpu) (type (unsigned-byte 4) ar) (type (unsigned-byte 64) a v) (type (unsigned-byte 8) n)
+           (type (unsigned-byte 1) z))
+  (let ((sp (z-space cpu)))
+    (declare (type (unsigned-byte 3) sp))
+    (if (= sp +sp-real+)
+        (z-vwrite cpu +sp-real+ 0 a n v (z-psw-key) z)
+        (let ((asce (z-asce cpu sp ar 1 a z)))
+          (declare (type (unsigned-byte 64) asce))
+          (when (= (s390-exc cpu) 0) (z-vwrite cpu sp asce a n v (z-psw-key) z)))))
+  nil)
+
+(defun z-probe (cpu ar a len acc z)
+  "check that the LEN bytes at logical address A with access register AR may be accessed (ACC),
+   before an instruction changes storage: 0, or 1 with the exception set"
+  (declare (type s390 cpu) (type (unsigned-byte 4) ar) (type (unsigned-byte 64) a)
+           (type (unsigned-byte 32) len) (type (unsigned-byte 8) acc) (type (unsigned-byte 1) z))
+  (when (= len 0) (return-from z-probe 0))
+  (let* ((sp (z-space cpu))
+         (store (if (= acc +acc-store+) 1 0))
+         (asce (if (= sp +sp-real+) 0 (z-asce cpu sp ar store a z))))
+    (declare (type (unsigned-byte 3) sp) (type (unsigned-byte 1) store) (type (unsigned-byte 64) asce))
+    (when (/= (s390-exc cpu) 0) (return-from z-probe 1))
+    (let ((key (z-psw-key))
+          (p a)
+          (end (s390-mask-addr cpu (wrap 64 (+ a len -1)))))
+      (declare (type (unsigned-byte 4) key) (type (unsigned-byte 64) p end))
+      (loop
+        (when (= (z-access cpu sp asce p acc key z) +z-no+) (return-from z-probe 1))
+        (when (= (ash p -12) (ash end -12)) (return))
+        (setq p (s390-mask-addr cpu (wrap 64 (logand (+ p #x1000) #xFFFFFFFFFFFFF000)))))
+      0)))
+
+(defun z-probe-byte (cpu ar a acc z)
+  "check that byte A with access register AR may be accessed (ACC): 0, or 1 with the exception set"
+  (declare (type s390 cpu) (type (unsigned-byte 4) ar) (type (unsigned-byte 64) a)
+           (type (unsigned-byte 8) acc) (type (unsigned-byte 1) z))
+  (let* ((sp (z-space cpu))
+         (store (if (= acc +acc-store+) 1 0))
+         (asce (if (= sp +sp-real+) 0 (z-asce cpu sp ar store a z))))
+    (declare (type (unsigned-byte 3) sp) (type (unsigned-byte 1) store) (type (unsigned-byte 64) asce))
+    (when (/= (s390-exc cpu) 0) (return-from z-probe-byte 1))
+    (if (= (z-access cpu sp asce a acc (z-psw-key) z) +z-no+) 1 0)))

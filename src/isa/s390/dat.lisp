@@ -308,16 +308,23 @@
 ;;; nothing.
 
 (defmacro crosses-block-p (a len)
-  "true when the LEN bytes at logical address A are not in one 2K block"
-  `(> (+ (logand ,a #x7FF) ,len) #x800))
+  "true when the LEN bytes at logical address A are not in one page/block"
+  `(feature-case
+     (:s370xa (> (+ (logand ,a #xFFF) ,len) #x1000))
+     (t (> (+ (logand ,a #x7FF) ,len) #x800))))
 
 (defmacro probe-operand (a len acc)
-  "leave the instruction with the exception when an operand of LEN bytes (0 to 4096) at A that crosses a 2K block may
+  "leave the instruction with the exception when an operand of LEN bytes (0 to 4096) at A that crosses a block may
    not be accessed whole"
   (if *s390-bus-on*
       (let ((av (gensym "A")) (n (gensym "N")))
         `(let ((,av ,a) (,n ,len))
-           (when (and (crosses-block-p ,av ,n) (/= (s370-probe cpu ,av ,n ,acc) 0)) (return-from s390-sem 0))))
+           (when (and (crosses-block-p ,av ,n)
+                      (/= (feature-case
+                            (:s370xa (z-probe cpu (s390-cur-ar) ,av ,n ,acc (z-mode)))
+                            (t (s370-probe cpu ,av ,n ,acc)))
+                          0))
+             (return-from s390-sem 0))))
       nil))
 
 (defmacro probe-store (a len) "PROBE-OPERAND of an operand that is stored" `(probe-operand ,a ,len +acc-store+))
@@ -326,18 +333,31 @@
 (defmacro try-fetch (a)
   "in a trial execution ([S370POP] 5-12): leave the instruction with the exception when byte A may not be fetched"
   (if *s390-bus-on*
-      `(when (= (s370-access cpu ,a +acc-fetch+) +no-addr+) (return-from s390-sem 0))
+      `(when (/= (feature-case
+                   (:s370xa (z-probe-byte cpu (s390-cur-ar) ,a +acc-fetch+ (z-mode)))
+                   (t (if (= (s370-access cpu ,a +acc-fetch+) +no-addr+) 1 0)))
+                 0)
+         (return-from s390-sem 0))
       nil))
 
-(defmacro try-unit (started (a1 acc1 more1) (a2 acc2 more2) &body save)
+(defmacro try-unit (started (a1 acc1 more1 ar1) (a2 acc2 more2 ar2) &body save)
   "in an interruptible instruction (MVCL, CLCL), before each byte of the operands at A1 and A2: at the first (STARTED
-   0) and at a new 2K block of either, leave the instruction when one that has bytes left (MORE1, MORE2) may not be
+   0) and at a new block of either, leave the instruction when one that has bytes left (MORE1, MORE2) may not be
    accessed (ACC1, ACC2), with SAVE's registers at the byte reached, where it then goes on ([S370POP] 5-10, 7-25)"
   (if *s390-bus-on*
-      `(when (or (= (logand ,a1 #x7FF) 0) (= (logand ,a2 #x7FF) 0) (= ,started 0))
-         (setq ,started 1)
-         (when (or (and ,more2 (= (s370-access cpu ,a2 ,acc2) +no-addr+))
-                   (and ,more1 (= (s370-access cpu ,a1 ,acc1) +no-addr+)))
-           ,@save
-           (return-from s390-sem 0)))
+      `(feature-case
+         (:s370xa
+          (when (or (= (logand ,a1 #xFFF) 0) (= (logand ,a2 #xFFF) 0) (= ,started 0))
+            (setq ,started 1)
+            (when (or (and ,more2 (/= (z-probe-byte cpu ,ar2 ,a2 ,acc2 (z-mode)) 0))
+                      (and ,more1 (/= (z-probe-byte cpu ,ar1 ,a1 ,acc1 (z-mode)) 0)))
+              ,@save
+              (return-from s390-sem 0))))
+         (t
+          (when (or (= (logand ,a1 #x7FF) 0) (= (logand ,a2 #x7FF) 0) (= ,started 0))
+            (setq ,started 1)
+            (when (or (and ,more2 (= (s370-access cpu ,a2 ,acc2) +no-addr+))
+                      (and ,more1 (= (s370-access cpu ,a1 ,acc1) +no-addr+)))
+              ,@save
+              (return-from s390-sem 0)))))
       `(setq ,started 1)))

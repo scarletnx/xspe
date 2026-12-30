@@ -109,9 +109,9 @@
 (defs390 lmd (:since :zarch) (:doc "Load Multiple Disjoint: high words from the second operand, low from the fourth")
   (let ((ah (ea-bd b1 d1)) (al (ea-bd b2 d2)))
     (probe-fetch ah (* 4 (+ (logand (- r2 r1) 15) 1)))
-    (probe-fetch al (* 4 (+ (logand (- r2 r1) 15) 1)))
+    (with-ar b2 (probe-fetch al (* 4 (+ (logand (- r2 r1) 15) 1))))
     (each-reg (r k)
-      (set-g64 r (logior (ash (mem 32 (ea+ ah (* 4 k))) 32) (mem 32 (ea+ al (* 4 k))))))))
+      (set-g64 r (logior (ash (mem 32 (ea+ ah (* 4 k))) 32) (with-ar b2 (mem 32 (ea+ al (* 4 k)))))))))
 
 (defmacro set-la (r v)
   "R gets address V as LOAD ADDRESS places it: in the 64-bit mode the whole register, else bits 32-63 only"
@@ -255,7 +255,7 @@
      (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)))
        (align-or-spec a1 ,(- (/ w 8) 1))
        (align-or-spec a2 ,(- (/ w 8) 1))
-       (let ((va (mem ,w a1)) (vb (mem ,w a2)))
+       (let ((va (mem ,w a1)) (vb (with-ar b2 (mem ,w a2))))
          ,@(if (= w 32)
                '((set-g32 r1 va) (set-g32 (logior r1 1) vb))
                '((set-g64 r1 va) (set-g64 (logior r1 1) vb)))
@@ -274,7 +274,7 @@
            (if (= v1 ,(if (= w1 32) '(g32 r1) '(g64 r1)))
                (progn
                  (align-or-spec a2 ,(- (/ w2 8) 1))
-                 ,(if (= w2 32) '(set-g32 r1 (mem 32 a2)) '(set-g64 r1 (mem 64 a2)))
+                 ,(if (= w2 32) '(set-g32 r1 (with-ar b2 (mem 32 a2))) '(set-g64 r1 (with-ar b2 (mem 64 a2))))
                  (set-cc 0))
                (progn
                  ,(if (= w2 32) '(set-g32 r1 v1) '(set-g64 r1 v1))
@@ -520,17 +520,17 @@
 
 (defs390 mvcin (:since :s370xa) (:doc "Move Inverse: the second-operand address is of its rightmost byte ([S370POP] 7-24)")
   (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)))
-    (probe-fetch (s390-mask-addr cpu (wrap 64 (- a2 l))) n)
+    (with-ar b2 (probe-fetch (s390-mask-addr cpu (wrap 64 (- a2 l))) n))
     (probe-store a1 n)
     (dotimes (k n)
-      (set-mem 8 (ea+ a1 k) (mem 8 (s390-mask-addr cpu (wrap 64 (- a2 k))))))))
+      (set-mem 8 (ea+ a1 k) (with-ar b2 (mem 8 (s390-mask-addr cpu (wrap 64 (- a2 k)))))))))
 
 (defs390 mvcrl (:since :zarch) (:doc "Move Right to Left: the length less one in bits 56-63 of GR0")
   (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (l (wrap 8 (g64 0))))
-    (probe-fetch a2 (+ l 1))
+    (with-ar b2 (probe-fetch a2 (+ l 1)))
     (probe-store a1 (+ l 1))
     (loop for k from l downto 0 do
-      (set-mem 8 (ea+ a1 k) (mem 8 (ea+ a2 k))))))
+      (set-mem 8 (ea+ a1 k) (with-ar b2 (mem 8 (ea+ a2 k)))))))
 
 ;;; ---- Hints ---------------------------------------------------------------------------------------
 ;;; They tell the CPU what a later instruction will do; no register, storage or condition code changes

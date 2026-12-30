@@ -820,13 +820,13 @@
 
 ;; the address of the instruction being run: an EXECUTE's target is where its operand says
 (defmacro zl-insn-address ()
-  '(let* ((pc (s390-mask-addr cpu (s390-pc cpu))) (h (mem 16 pc)) (at pc))
+  '(let* ((pc (s390-mask-addr cpu (s390-pc cpu))) (h (with-ifetch (mem 16 pc))) (at pc))
      (declare (type (unsigned-byte 64) pc at))
      (cond ((= (ash h -8) #x44)
-            (let ((w (mem 16 (s390-mask-addr cpu (wrap 64 (+ pc 2))))))
+            (let ((w (with-ifetch (mem 16 (s390-mask-addr cpu (wrap 64 (+ pc 2)))))))
               (setq at (ea-xbd (logand h 15) (ash w -12) (logand w #xFFF)))))
            ((= (logand h #xFF0F) #xC600)
-            (let ((d (mem 32 (s390-mask-addr cpu (wrap 64 (+ pc 2))))))
+            (let ((d (with-ifetch (mem 32 (s390-mask-addr cpu (wrap 64 (+ pc 2)))))))
               (setq at (s390-mask-addr cpu (wrap 64 (+ pc (* 2 (sext 32 d)))))))))
      at))
 
@@ -878,11 +878,11 @@
 
 (defs390 rp (:since :esa390) (:doc "Resume Program")
   ;; the parameter list follows the instruction itself, not an EXECUTE of it
-  (let* ((list (s390-mask-addr cpu (wrap 64 (+ (zl-insn-address) 4)))) (p0 (mem 64 list)) (a (ea-bd b1 d1)) (options (bit-field p0 48 3))
+  (let* ((list (s390-mask-addr cpu (wrap 64 (+ (zl-insn-address) 4)))) (p0 (with-ifetch (mem 64 list))) (a (ea-bd b1 d1)) (options (bit-field p0 48 3))
          (long (bit-at options 2)) (r (bit-at options 1)) (d (logand options 1)))
     (declare (type (unsigned-byte 64) p0))
     (when (/= (bit-field p0 51 13) 0) (raise :specification))
-    (let* ((p1 (if (and (= r 1) (= d 1)) (mem 16 (ea+ list 8)) 0))
+    (let* ((p1 (if (and (= r 1) (= d 1)) (with-ifetch (mem 16 (ea+ list 8))) 0))
            (pa (ea+ a (bit-field p0 32 16))) (hi (mem 64 pa)) (ia (if (= long 1) (mem 64 (ea+ pa 8)) (logand hi #x7FFFFFFF)))
            (ar (mem 32 (ea+ a (bit-field p0 16 16)))) (ga (ea+ a (logand p0 #xFFFF)))
            (g (cond ((= r 0) (logior (logand (g64 b1) #xFFFFFFFF00000000) (mem 32 ga)))

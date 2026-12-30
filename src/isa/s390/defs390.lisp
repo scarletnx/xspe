@@ -54,6 +54,27 @@
        (setf (gethash ',name *s390-enc-by-name*) entry))
      ',name))
 
+(defmacro s390-cur-ar ()
+  "access register number of the current storage access (0 = primary)"
+  0)
+
+(defmacro with-ar (r &body body)
+  "evaluate BODY with access register R as the current storage access register"
+  (if (or (integerp r) (symbolp r))
+      `(macrolet ((s390-cur-ar () ',r)) ,@body)
+      (let ((ar (gensym "AR")))
+        `(let ((,ar ,r))
+           (declare (type (unsigned-byte 4) ,ar))
+           (macrolet ((s390-cur-ar () ',ar)) ,@body)))))
+
+(defmacro s390-ifetch-mode ()
+  "non-nil inside WITH-IFETCH when reading instruction space"
+  nil)
+
+(defmacro with-ifetch (&body body)
+  "evaluate BODY reading instruction space (primary or home) instead of data space"
+  `(macrolet ((s390-ifetch-mode () t)) ,@body))
+
 (defmacro defs390 (name &rest options-and-body)
   (let ((opts nil) (since nil) (until nil) (body options-and-body))
     (loop while (and (consp (car body)) (keywordp (caar body)))
@@ -67,8 +88,10 @@
       (let* ((enc (second e))
              (len (third e))
              (modes (sixth e))
+             (has-b1 (search "b1:" enc))
              (min-arch (or since (if (member :esa modes) :s360 :zarch)))
-             (min-rank (s390-arch-rank min-arch)))
+             (min-rank (s390-arch-rank min-arch))
+             (wrapped (if has-b1 `((macrolet ((s390-cur-ar () 'b1)) ,@body)) body)))
         `(progn
            (eval-when (:compile-toplevel :load-toplevel :execute)
              (setf (gethash ',name *s390-described*) t))
@@ -78,5 +101,5 @@
                                  (<= (s390-arch-rank (s390-model-prop m :arch)) (s390-arch-rank until)))
                              (s390-enc-in-model-p m e))
                      collect `(definsn ,(s390-model-isa m len) ,name ,enc ,@opts
-                                (block s390-sem ,@body 0)))
+                                (block s390-sem ,@wrapped 0)))
            ',name)))))

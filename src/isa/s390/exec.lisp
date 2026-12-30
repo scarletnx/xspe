@@ -14,7 +14,9 @@
   "the halfword of instructions at A: through the machine's storage when it has a bus (bus.lisp, an
    instruction fetch: translated, its key checked, the exception set and 0 when refused)"
   (if *s390-bus-on*
-      `(wrap 16 (s370-vread cpu ,a 16 +acc-ifetch+))
+      `(wrap 16 (feature-case
+                  (:s370xa (z-ifetch cpu ,a 16 (z-mode)))
+                  (t (s370-vread cpu ,a 16 +acc-ifetch+))))
       `(mem 16 ,a)))
 
 (defmacro define-s390-cpu (m)

@@ -14,7 +14,7 @@ One description for the IBM System/360 through z/Architecture lineage (package `
 | `gen/opcodes.lisp` | Generated canonical encodings from GNU binutils `opcodes/s390-opc.txt` and `opcodes/s390-opc.c` (`tools/isagen/s390.lisp`, target `s390-regen`) |
 | `s370enc.lisp` | The S/370 instructions binutils lacks (SIO, SIOF, TIO, CLRIO, HIO, HDV, TCH, CLRCH, STIDC, SSK, ISK, RRB), from [S370POP] appendix B, kept to the S/360 and S/370 models (`:archs`) |
 | `dat.lisp` | S/370 storage: DAT (2K/4K pages, 64K/1M segments), prefixing, the main storage's size, key-controlled and low-address protection, the R and C bits (`s370-access`, `s370-vread`, `s370-vwrite`), what an instruction tries before it changes anything (`probe-fetch`, `probe-store`, `try-fetch`, `try-unit`), `privileged` |
-| `bus.lisp` | Only with `XSPE_S390_BUS` (the s390 machine): every `mem`/`set-mem` of an instruction through `dat.lisp`, an access exception ending the instruction |
+| `bus.lisp` | Only with `XSPE_S390_BUS` (`src/sys/s390`, `src/sys/virt/s390x`, `s390_bus370`, `s390_busz`): every `mem`/`set-mem` of an instruction through `dat.lisp` (`s360`/`s370`) or `zdat.lisp` (`s370xa`/`esa390`/`zarch`), an access exception ending the instruction |
 | `psw.lisp` | The S/370 BC- and EC-mode PSW, the program, SVC, external (clock comparator, CPU timer, interval timer, interrupt key) and I/O interruptions with their assigned storage locations |
 | `io.lisp` | The S/370 channel I/O instructions over the machine's channels (`s390-io-start` and the others, notinline: no channels here, CC 3) |
 | `ctl370.lisp` | The S/370 control instructions (LPSW, SSM, STNSM, STOSM, SPKA, SSK, ISK, RRB, TPROT, LRA, PTLB, SPX, STPX, STIDP, STAP, SIGP, the clocks, MC, DIAG), TS and EX; `:until :s370` keeps the S/370 forms off the later models |
@@ -76,7 +76,7 @@ These answer their query, which shows nothing else as installed; another functio
 
 Transactions: the CPU has the transactional-execution facility with the ineffective-nonconstrained-transaction facility. TBEGIN sets condition code 1, and nothing is ever in a transaction ([ZPOP] 7-463).
 
-Not done: PER events, machine checks, the enhanced monitor, instruction-execution protection, multiple epochs. The operands of ordinary instructions of the `s370xa`, `esa390` and `zarch` models are at their effective address in the flat storage: only the control instructions translate (`zdat.lisp`).
+Not done: PER events, machine checks, the enhanced monitor, instruction-execution protection, multiple epochs. Without `XSPE_S390_BUS` the operands of ordinary instructions run on the flat storage (and only the control instructions translate through `zdat.lisp`); with `XSPE_S390_BUS`, ordinary loads, stores and instruction fetches on `s370xa`, `esa390` and `zarch` also translate through `zdat.lisp` (primary, secondary, home and access-register modes, 4K keys and prefixing).
 
 Where the manual leaves a choice to the model, one fixed result is given. The long instructions do at most 4096 bytes and then set condition code 3. In the vector facility the elements that a single-element control leaves out and the bytes that VLBB does not load are zeros, a VLGV or VLVG index counts modulo the elements, and VSCHP and VSCSHP use the low three bits of their scale.
 

@@ -108,7 +108,8 @@
            (set-g64 0 (logior (logand (g64 0) #x0000FFFFFFFFFFFF) (ash 2 48)))
            (set-cc 1))
           (t (spec-unless (= (logand a 7) 0))
-             (probe-store a 256)
-             (dotimes (k 32)
-               (set-mem 64 (dec-addr a (* 8 k)) (case k (0 (ash 1 63)) (9 (ash #x6000 48)) (t 0))))
+             (with-ar 1
+               (probe-store a 256)
+               (dotimes (k 32)
+                 (set-mem 64 (dec-addr a (* 8 k)) (case k (0 (ash 1 63)) (9 (ash #x6000 48)) (t 0)))))
              (set-cc 0)))))

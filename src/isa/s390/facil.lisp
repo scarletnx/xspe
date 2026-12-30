@@ -43,7 +43,8 @@
     (set-cc (if (< n have) 3 0))))
 
 (defs390 ectg (:since :zarch) (:doc "Extract CPU Time")
-  (let* ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (a3 (s390-mask-addr cpu (g64 r1))) (v1 (mem 64 a1)) (v2 (mem 64 a2)) (v3 (mem 64 a3)))
+  (let* ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (a3 (s390-mask-addr cpu (g64 r1)))
+         (v1 (mem 64 a1)) (v2 (with-ar b2 (mem 64 a2))) (v3 (with-ar r1 (mem 64 a3))))
     (set-g64 0 (wrap 64 (- v1 (s390-cpt cpu))))
     (set-g64 1 v2)
     (set-g64 r1 v3)))
@@ -53,7 +54,7 @@
 (defmacro transactional-control () "the transactional-execution control, CR0 bit 8"
   '(when (= (cr-bit 0 8) 0) (raise :special-operation)))
 (defmacro no-execute-target () "TBEGIN, TABORT and TEND may not be the target of an EXECUTE"
-  '(let ((op (mem 16 (s390-mask-addr cpu (s390-pc cpu)))))
+  '(let ((op (with-ifetch (mem 16 (s390-mask-addr cpu (s390-pc cpu))))))
      (when (or (= (ash op -8) #x44) (= (logand op #xFF0F) #xC600)) (raise :execute))))
 (defs390 tbegin (:since :zarch) (:doc "Transaction Begin: every transaction is aborted at once, CC 1")
   (no-execute-target)
@@ -89,11 +90,12 @@
 (defmacro query-alone (interface-sizes) "function 0 of GR0 stores the 32-byte query block at GR1; another is not installed"
   `(let ((fc (logand (g64 0) #x7F)) (a (s390-mask-addr cpu (g64 1))))
      (when (or (/= fc 0) (/= (logand a 7) 0)) (raise :specification))
-     (probe-store a 32)
-     (set-mem 64 a #x8000000000000000)
-     (set-mem 64 (ea+ a 8) 0)
-     (set-mem 64 (ea+ a 16) ,interface-sizes)
-     (set-mem 64 (ea+ a 24) #x8000000000000000)
+     (with-ar 1
+       (probe-store a 32)
+       (set-mem 64 a #x8000000000000000)
+       (set-mem 64 (ea+ a 8) 0)
+       (set-mem 64 (ea+ a 16) ,interface-sizes)
+       (set-mem 64 (ea+ a 24) #x8000000000000000))
      (set-cc 0)))
 (defmacro even-not-zero (r) `(when (or (= ,r 0) (= (logand ,r 1) 1)) (raise :specification)))
 ;; [ZPOP] 26-19 to 26-24

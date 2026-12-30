@@ -257,7 +257,7 @@
   "run the instruction at ADDR, its second byte ORed with bits 24-31 (56-63) of R1 (not with R0)"
   `(let ((a ,addr))
      (align-or-spec a 1)
-     (let* ((hw0 (mem 16 a)) (top2 (bit-field hw0 14 2)))
+     (let* ((hw0 (with-ifetch (mem 16 a))) (top2 (bit-field hw0 14 2)))
        (feature-case
          (:g64 (when (or (= (bit-field hw0 8 8) #x44) (= (logand hw0 #xFF0F) #xC600)) (raise :execute)))
          (t (when (= (bit-field hw0 8 8) #x44) (raise :execute))))
@@ -265,10 +265,10 @@
          (setq hw0 (logior hw0 (logand (g32 r1) #xFF))))
        (cond ((= top2 0) (s390-ex-target hw0 2))
              ((< top2 3)
-              (s390-ex-target (logior (ash hw0 16) (mem 16 (wrap 64 (+ a 2)))) 4))
+              (s390-ex-target (logior (ash hw0 16) (with-ifetch (mem 16 (wrap 64 (+ a 2))))) 4))
              (t
-              (s390-ex-target (logior (ash hw0 32) (ash (mem 16 (wrap 64 (+ a 2))) 16)
-                                      (mem 16 (wrap 64 (+ a 4))))
+              (s390-ex-target (logior (ash hw0 32) (ash (with-ifetch (mem 16 (wrap 64 (+ a 2)))) 16)
+                                      (with-ifetch (mem 16 (wrap 64 (+ a 4)))))
                               6))))))
 
 (defs390 ex (:since :s360) (:doc "Execute")
