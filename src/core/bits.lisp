@@ -542,6 +542,12 @@
     "a vector of COUNT symbols of PACKAGE: PREFIX0, PREFIX1 ..."
     (coerce (loop for i below count collect (intern (format nil "~A~D" prefix i) package)) 'vector))
 
+  (defun first-names (n names prefix package)
+    "a list of the first N names, of NAMES (MADE-NAMES of PREFIX and PACKAGE) while it lasts; past its end each is made
+     here. NAMES' length bounds what costs no INTERN, not N"
+    (loop for i below n
+          collect (if (< i (length names)) (svref names i) (intern (format nil "~A~D" prefix i) package))))
+
   ;; A search leaves notes of what it read and looked up, and a result taken from the cache leaves none: without this, a
   ;; key depends on which searches before it in the same process were hits (ctil's %NOTES-MARK, docs/ctil.md)
   (defmacro with-own-notes (&body body)

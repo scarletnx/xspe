@@ -382,8 +382,7 @@
                                        (let ((vw (a64-vreg-operand-width f rhs)))
                                          (list (list f (list :rf 'isa.a64::vreg f)
                                                      (or (a64-fp-kind-of-width vw) :v128) vw))))))))
-                         (params (loop for i below (length src-specs)
-                                       collect (svref #.(core:made-names "S" 32 :isel) i)))
+                         (params (core:first-names (length src-specs) #.(core:made-names "S" 32 :isel) "S" :isel))
                          ;; Substitute both wrapped (wrap fw (:rf vreg f)) and bare (:rf vreg f) / (:reg f)
                          (sub (loop for (f pat kind vw) in src-specs for p in params
                                     append (if (member kind '(:f32 :f64))
@@ -893,8 +892,7 @@
                                        (some (lambda (sf) (tree-has (list :rf 'isa.a64::vreg sf) rhs1)) (rest same)))
                                    (list (list f (list :rf 'isa.a64::vreg f) :v128)))))))
                      (nregs (length src-specs))
-                     (params (loop for i below (+ nregs (length imms))
-                                   collect (svref #.(core:made-names "S" 32 :isel) i)))
+                     (params (core:first-names (+ nregs (length imms)) #.(core:made-names "S" 32 :isel) "S" :isel))
                      (src-kinds (append (mapcar #'third src-specs)
                                         (loop for f in imms
                                               collect (list :imm (or (cdr (assoc f widths)) (a64-field-width insn f)) :zext))))

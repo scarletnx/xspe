@@ -1,0 +1,5 @@
+2 operands: names %l0 to %l1, 2 distinct, the operands last first, the sum the same
+32 operands: names %l0 to %l31, 32 distinct, the operands last first, the sum the same
+33 operands: names %l0 to %l32, 33 distinct, the operands last first, the sum the same
+49 operands: names %l0 to %l48, 49 distinct, the operands last first, the sum the same
+[exit 0]

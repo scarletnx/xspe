@@ -948,7 +948,7 @@
            (effort-check)
            (let* ((w (second x)) (params (second (third x))) (old-args (cdddr x)) (old-body (third (third x)))
                   (args (mapcar #'simp old-args)) (ordered (core:vmap-param-order params old-body))
-                  (canon-params (loop for i below (length ordered) collect (svref #.(core:made-names "%L" 32 :isel) i)))
+                  (canon-params (core:first-names (length ordered) #.(core:made-names "%L" 32 :isel) "%L" :isel))
                   (same-p (equal ordered canon-params)) ; else renamed, as its arguments move
                   (reordered-args (if (equal ordered params) args
                                       (mapcar (lambda (p) (nth (position p params) args)) ordered)))
