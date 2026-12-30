@@ -251,7 +251,8 @@
        a rotate of fewer bits than the lane, as its two shifts cut to its width;
        a saturation flag (SATS-P, SATU-P), as 1 where the number is past either bound;
        a 64-bit arithmetic right shift, as the logical one with the sign taken back by an xor and a subtraction;
-       a word's leading zeros, read off a conversion to a float"
+       a word's leading zeros, read off a conversion to a float; an unsigned word's conversion to a single
+       through the signed one"
     (let ((out nil) (inner (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr)) (= (length (third expr)) 3) (third expr)))
           (test (and (consp expr) (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)) (= (length (second expr)) 3) (second expr))))
       (when (and (consp expr) (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (< (second expr) w)
@@ -275,6 +276,16 @@
         (let* ((x (third expr)) (y `(logand ,x (logxor (wrap ,w (ash ,x -1)) ,(1- (ash 1 w))))))
           (push `(max 0 (sext ,w (wrap ,w (min 32 (sext ,w (wrap ,w (- 158 (ash (int-to-f :f32 :rne (sext ,w ,y)) -23))))))))
                 out)))
+      ;; an unsigned word to a single through the signed conversion: with the top bit set, the half (its lost bit
+      ;; kept as the rounding's) converted and its exponent raised by one
+      (when (and (consp expr) (eq (car expr) 'int-to-f) (= w 32) (= (length expr) 4) (eq (second expr) :f32)
+                 (not (and (consp (fourth expr)) (eq (car (fourth expr)) 'sext))))
+        (let ((rm (third expr)) (x (fourth expr)))
+          (when (eq rm :rne)
+            (push `(if (< (sext 32 ,x) 0)
+                       (wrap 32 (+ (int-to-f :f32 :rne (sext 32 (logior (ash ,x -1) (logand ,x 1)))) 8388608))
+                       (int-to-f :f32 :rne (sext 32 ,x)))
+                  out))))
       (when (and (consp expr) (member (car expr) '(sats-p satu-p)) (= (length expr) 3) (integerp (second expr)))
         (let* ((k (second expr)) (x (third expr)) (signed (eq (car expr) 'sats-p))
                (lo (if signed (- (ash 1 (1- k))) 0)) (hi (1- (ash 1 (if signed (1- k) k)))))
