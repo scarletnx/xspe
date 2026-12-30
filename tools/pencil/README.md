@@ -19,7 +19,8 @@ tools/pencil/follow.py --ctil CTIL --build DIR OUTDIR plan isa.mips::r3000a addu
 (nothing in it needs to be built): the file lists come from its tests. `wasm` also needs node, which checks the module.
 A test name is a test of that tree; the last argument is `ISA INSN TEST`, three words for each instruction.
 
-Most of the time of a kit is ctil loading its files. A few seconds are Pencil's own.
+Most of the time of a kit is ctil loading its files (minutes where one file builds GPU code as it loads); Pencil's
+own walk takes under half a minute.
 
 ## The kit's JSON
 
