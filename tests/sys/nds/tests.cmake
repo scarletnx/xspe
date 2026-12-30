@@ -112,7 +112,7 @@ if(XSPE_MACHINE STREQUAL "nds")
         ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp
         ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/concplan.lisp)
-    xspe_lower_test(nds_concplan ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+    xspe_lower_test(nds_concplan WORD_WAIT ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
         ${nds2d_before} ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/concrun.lisp)
     # the BIOS7's sound tables through its calls (bios7snd.lisp): the BIOSes that xspe answers for
     if(XSPE_SERVICES)

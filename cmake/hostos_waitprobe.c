@@ -27,8 +27,8 @@ XABIS(eintr, "eintr", EINTR);
 XABIS(etimedout, "etimedout", ETIMEDOUT);
 
 /* src/hostisa/wait/futex.lisp. SYS_futex takes the kernel's old timespec, two longs; a machine whose kernel has the call
- * with 64-bit times alone has no SYS_futex. */
-#if defined(__linux__) && defined(SYS_futex) && defined(FUTEX_WAIT_PRIVATE) && defined(FUTEX_WAKE_PRIVATE)
+ * with 64-bit times alone has no SYS_futex. xcc's built-in <sys/syscall.h> gives x86-64 numbers on every target. */
+#if defined(__linux__) && !(defined(__xspe_cc__) && !defined(__x86_64__)) && defined(SYS_futex) && defined(FUTEX_WAIT_PRIVATE) && defined(FUTEX_WAKE_PRIVATE)
 XABIS(nr_futex, "nr-futex", SYS_futex);
 XABIU(futex_wait, "futex-wait-private", FUTEX_WAIT_PRIVATE);
 XABIU(futex_wake, "futex-wake-private", FUTEX_WAKE_PRIVATE);

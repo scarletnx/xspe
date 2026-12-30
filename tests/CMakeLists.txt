@@ -1302,8 +1302,7 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # here: a build for another system or processor has the facts of that one, so its tests keep the condition variables
 set(xspe_word_wait_layer)
 set(xspe_word_wait_h)
-if(XSPE_PLATFORM STREQUAL "unix" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$"
-        AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+if(XSPE_PLATFORM STREQUAL "unix" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$")
     include(${PROJECT_SOURCE_DIR}/cmake/hostos.cmake)
     set(xspe_wordwait_facts ${CMAKE_CURRENT_BINARY_DIR}/wordwait_hostos.lisp)
     xspe_write_hostos(${xspe_wordwait_facts} none)
@@ -2167,6 +2166,18 @@ if(xspe_word_wait_layer)
                 ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
         set_tests_properties(lower_wordwait_word_i486 PROPERTIES LABELS golden)
         xspe_ctil_opts(TESTS lower_wordwait_word_i486 OPTS --word-bits 32)
+    endif()
+    if(NOT (CMAKE_C_COMPILER_ID STREQUAL "XCC" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"))
+        xspe_lower_test(wordwait_unlocked NO_ECL WORD_WAIT
+            ${xspe_wordwait} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait_unlocked.lisp
+            ${CMAKE_CURRENT_SOURCE_DIR}/lower/ontrap.c)
+        set_tests_properties(lower_wordwait_unlocked PROPERTIES TIMEOUT 60)
+        xspe_lower_run(lower_wordwait_unlocked_broadcast wordwait_unlocked_broadcast NO_ECL WORD_WAIT
+            GOLDEN ${XSPE_GOLDEN_DIR}/lower_wordwait_unlocked.out
+            ${xspe_wordwait} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait_unlocked.lisp
+            ${CMAKE_CURRENT_SOURCE_DIR}/lower/ontrap.c
+            ARGS broadcast)
+        set_tests_properties(lower_wordwait_unlocked_broadcast PROPERTIES TIMEOUT 60)
     endif()
 endif()
 # Targeted stop/resume/world-stop wakeups (zero thundering-herd broadcast in sched-loop-host / sched-resume-world)

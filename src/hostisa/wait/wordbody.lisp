@@ -59,20 +59,24 @@
           when (and s (boundp s) (/= (symbol-value s) value))
             do (error "wordbody.lisp: ~A is ~D in the scheduler and ~D here" name (symbol-value s) value)))
 
-  (defun ww-host (name)
-    "the symbol of the build's DEFHOST NAME, answered in Lisp or not"
-    (or (find name (append (mapcar #'first *ctil-hosts*) *ctil-host-bodies*) :key #'symbol-name :test #'string=)
-        (error "wordbody.lisp: no DEFHOST ~A" name)))
-
   (defun ww-has-host (name)
     "non-nil when the build has a DEFHOST NAME (answered in Lisp or not)"
-    (find name (append (mapcar #'first *ctil-hosts*) *ctil-host-bodies*) :key #'symbol-name :test #'string=)))
+    (find name (append (mapcar #'first *ctil-hosts*) *ctil-host-bodies*) :key #'symbol-name :test #'string=))
+
+  (defun ww-host (name)
+    "the symbol of the build's DEFHOST NAME, answered in Lisp or not"
+    (or (ww-has-host name) (error "wordbody.lisp: no DEFHOST ~A" name))))
 
 (defmacro ww-host-call (name &rest args)
   "a call of the build's DEFHOST NAME, whatever its package"
   `(,(ww-host name) ,@args))
 
 (defmacro ww-when (test &body body) (when (eval test) `(progn ,@body)))
+
+(defmacro ww-require-lock ()
+  "trap when HOST-SCHED-HELD is present and 0"
+  '(ww-when (ww-has-host "HOST-SCHED-HELD")
+     (when (= (ww-host-call "HOST-SCHED-HELD") 0) (ww-unlocked))))
 
 (defmacro ww-call (row &key word seen time count)
   "the call of ROW: its operands by name, its facts as numbers"
@@ -204,8 +208,7 @@ all: a loop around it would only burn the CPU, so it ends the program"
   (defun ww-count (who)
     "WHO's word, one more: who read it before goes to no sleep"
     (declare (type (integer 0 280) who))
-    (ww-when (ww-has-host "HOST-SCHED-HELD")
-      (when (= (ww-host-call "HOST-SCHED-HELD") 0) (ww-unlocked)))
+    (ww-require-lock)
     (host-atomic-store32 (ww-word-at who) (wrap 32 (+ (host-atomic-load32 (ww-word-at who)) 1)))
     nil))
 
@@ -239,6 +242,7 @@ all: a loop around it would only burn the CPU, so it ends the program"
     nil)
 
   (defhost-if "HOST-SCHED-BROADCAST" ()
+    (ww-require-lock)
     (dotimes (w 5)
       (let ((m (aref *ww-mask* w)))
         (declare (type u64 m))

@@ -106,7 +106,7 @@ if(XSPE_MACHINE STREQUAL "ps1")
     xspe_eval_test(ps1_chd ${ps1_lisp} ${ps1_t}/chd.lisp)
     # PS1 :STREAM units (PS1-GPU & PS1-SPU) via CORE:CONCPLAN: bit-exact parity across inline, threaded, apart=0, and 1-core
     xspe_eval_test(ps1_units ${ps1_lisp} ${ps1_t}/units.lisp)
-    xspe_lower_run(lower_ps1_units ps1_units ${ps1_lisp} ${ps1_t}/units.lisp)
+    xspe_lower_run(lower_ps1_units ps1_units WORD_WAIT ${ps1_lisp} ${ps1_t}/units.lisp)
     # PS1-GPU (:pass-op :gfx-raster) LV2/Cell pass-planner domain choice, fallback, and startup log
     set(ps1_passplan_lisp ${XSPE_CORE} ${ps1_t}/rsxfill_build.lisp ${XSPE_LIB}
         ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2_CELLPLAN}

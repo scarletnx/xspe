@@ -470,6 +470,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_consttab_cross}
                     -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_consttab_lut
                     -P ${cc_t}/consttab_lut.cmake)
+            set(cc_waitprobe_a64)
+            if(TARGET cbcaot_a64_runtime)
+                set(cc_waitprobe_a64 -DA64=ON)
+            endif()
+            add_test(NAME xcc_hostos_waitprobe
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCPU=${CMAKE_SYSTEM_PROCESSOR}
+                    ${cc_waitprobe_a64} -DSRC=${PROJECT_SOURCE_DIR}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_hostos_waitprobe -P ${cc_t}/hostos_waitprobe.cmake)
         endif()
         if(NOT WIN32)
             add_test(NAME xcc_dead_gc

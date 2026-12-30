@@ -9,6 +9,9 @@
 #include <ftw.h>
 #include <ifaddrs.h>
 #include <immintrin.h>
+#ifdef __linux__
+#include <linux/futex.h>
+#endif
 #include <linux/udmabuf.h>
 #include <net/if.h>
 #include <netdb.h>
@@ -50,6 +53,13 @@ _Static_assert(PR_SET_TIMERSLACK == 29, "PR_SET_TIMERSLACK");
 _Static_assert(MAP_FIXED == 0x10, "MAP_FIXED");
 _Static_assert(SYS_sched_setaffinity == 203, "SYS_sched_setaffinity");
 _Static_assert(SYS_memfd_create == 319, "SYS_memfd_create");
+#ifdef __linux__
+_Static_assert(FUTEX_WAIT == 0, "FUTEX_WAIT");
+_Static_assert(FUTEX_WAKE == 1, "FUTEX_WAKE");
+_Static_assert(FUTEX_PRIVATE_FLAG == 128, "FUTEX_PRIVATE_FLAG");
+_Static_assert(FUTEX_WAIT_PRIVATE == 128, "FUTEX_WAIT_PRIVATE");
+_Static_assert(FUTEX_WAKE_PRIVATE == 129, "FUTEX_WAKE_PRIVATE");
+#endif
 
 static int ftw_cb(const char *p, const struct stat *st, int t, struct FTW *f)
 {

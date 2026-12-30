@@ -47,7 +47,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND XSPE_MODE STREQUAL "lle")
                 set(ps3_hwsmp_plans ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp
                     ${CMAKE_CURRENT_LIST_DIR}/hwrecplans.lisp)
             endif()
-            xspe_lower_run(ps3_hwsmp ps3_hwsmp NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE}
+            xspe_lower_run(ps3_hwsmp ps3_hwsmp NO_ECL WORD_WAIT ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE}
                 ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${ps3_hwsmp_plans} ${xspe_ps3_dev} ${XSPE_HW}
                 ${XSPE_REC} ${CMAKE_CURRENT_LIST_DIR}/hwsmp.lisp)
         endif()

@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The steps are those of src/hostisa/wait/wordform.lisp, which the kit's functions are made of. The model has waiters
-;;;; and one waker. A waiter takes the lock, looks for a permit of its word, sleeps by the wait's steps while there is none,
+;;;; and one or two wakers. A waiter takes the lock, looks for a permit of its word, sleeps by the wait's steps while there is none,
 ;;;; then takes the permit and lets the lock go. The waker gives permits one by one under the lock, and wakes. One step of
 ;;;; one thread at a time, in every order; a sleeper may also end its sleep by its deadline, and a word's count may stay
 ;;;; unseen by the others until something orders it (an A64 store passes a later load).
