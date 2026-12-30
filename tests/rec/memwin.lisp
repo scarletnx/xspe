@@ -240,7 +240,9 @@
     (mw-check "append 1B" (and (= (mw-run-span e1 #xCC008000 #xAA) 0) (= (aref r 6) #xCC008000)))
     (mw-check "append 2B" (and (= (mw-run-span e2 #xCC008010 #xBBCC) 0) (= (aref r 6) #xCC008010)))
     (mw-check "append 4B" (and (= (mw-run-span e4 #xCC0080FC #x11223344) 0) (= (aref r 6) #xCC0080FC)))
-    (mw-check "append 8B" (and (= (mw-run-span e8 #xCC008000 #x0102030405060708) 0) (= (aref r 6) #xCC008000)))
+    (mw-check "append 8B" (and (= (mw-run-span e8 #xCC008FF8 #x0102030405060708) 0) (= (aref r 6) #xCC008FF8)))
+    (mw-check "append cross-end 8B fallback" (and (= (mw-run-span e8 #xCC008FFC #x0102030405060708) 1)
+                                                  (= (aref *mw-wgp* 32) 15)))
     (mw-check "append count=15" (= (aref *mw-wgp* 32) 15))
     (mw-check "append bytes big-endian"
               (and (= (aref *mw-wgp* 0) #xAA)

@@ -226,7 +226,7 @@
              (setq ram-ok (rec-emit-skip))
              (setq ,hit-sym (rec-emit-skip)))
          (rec-patch-rel32 amiss)
-         (setq amiss (rec-emit-range-guard ,t1 ,ea ,mask ,base ,size 0))
+         (setq amiss (rec-emit-range-guard ,t1 ,ea ,mask ,base (- ,size ,bytes) 1))
          (rec-mov-imm ,t2 ,open)
          (rec-emit-stack-access ,t2 1 8 ,t1 0)
          (rec-guard-miss (rec-emit-test-u32-z ,t1 #xFF))
