@@ -25,6 +25,7 @@ links in three address spaces and in the first again: bursts of 64, 64, 64, 64 o
 after a TLBI of another ASID a burst of 64, of its own 64 ok
 a page of the loop mapped to another, with a TLBI: 96080016 counted, recompiled 96080016 same
 a branch that goes both ways, in three address spaces and in the first again: 64, 64, 64, 64 ok
+a space whose place another core gave away: the pages there are the new one's alone ok
 the upper half's links: one context for all processes, one for each once a page is not global ok
 fp-trap cpacr_el1: 11 steps, state 8D4964B95F3BACE5 same
 fp-trap cptr_el3: 9 steps, state 3D1F2DA235651690 same

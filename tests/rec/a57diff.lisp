@@ -779,6 +779,37 @@
   (test-both-ways)
   nil)
 
+;;; ---- 5c2. A space whose place another core gave away -----------------------------------------
+(defun space-context (cpu k)
+  "the link context of CPU in the K-th of the spaces of ASID 1 that have one hash: TTBR0_EL1's bits 63-56, no part of an
+   ASID of 8 bits"
+  (declare (type isa.a64::a64 cpu) (type u32 k))
+  (setf (aref (a64-sr cpu) +sr-ttbr0-el1+) (logior +pt+ (ash (the u64 (+ 1 (* 256 k))) 48)))
+  (isa.a64::a64-tlb-switch cpu)
+  (rec-a57-link-ctx cpu 0))
+
+(defun test-space-given-away ()
+  ;; core 1 is in the first of nine spaces with one hash; core 0 goes through the other eight, the last of which takes the
+  ;; first's place. A link that core 1 makes then is none of the last space's
+  (rec-reset)
+  (setup-pt +org+)
+  (init-el1-mmu *a* +org+ 1)
+  (init-el1-mmu *b* +org+ 1)
+  (setf (a64-mpidr *b*) #x80000001)
+  (let ((first (space-context *b* 0)) (last 0))
+    (declare (type u64 first last))
+    (loop for k of-type u32 from 1 to 8 do (setq last (space-context *a* k)))
+    (let* ((e (aref *rec-a57-ctx-at* (rec-a57-ctx-idx *a* 0))) (fe (isa.a64::a64-fetch-pa *a* +org+))
+           (shared (= e (aref *rec-a57-ctx-at* (rec-a57-ctx-idx *b* 0)))))
+      (declare (type u32 e) (type u64 fe))
+      (rec-a57-ctx-note *a* last 0 +org+ fe)
+      (rec-a57-ctx-note *b* first 0 +org+ (+ fe #x1000))
+      (let ((ok (and shared (= (rec-a57-ctx-stands-p *a* e) 1))))
+        (unless ok (setq *fail-count* (+ *fail-count* 1)))
+        (format t "a space whose place another core gave away: the pages there are the new one's alone ~A~%"
+                (if ok "ok" "WRONG")))))
+  nil)
+
 ;;; ---- 5d. The upper half's links when its first page that is not global shows up ----------------
 (defun upper-context (ttbr0)
   "the link context of *B*'s upper half at EL1 with this TTBR0_EL1"
@@ -1014,6 +1045,7 @@
   (test-store-beside-code)
   (test-code-of-another-core)
   (test-link-of-another-space)
+  (test-space-given-away)
   (test-upper-half-not-global)
   (test-fp-trap)
   (test-simd-zero-fallback)

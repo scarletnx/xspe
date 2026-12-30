@@ -554,13 +554,16 @@
              "CPU's place, in this half and at its EL, in *REC-A57-CTX-TAG* and what goes with it"
              `(logior (ash (isa.a64::a64-core-slot ,cpu) 3) (ash ,high 2) (a64-el ,cpu)))
 
-           (defun rec-a57-ctx-note (cpu high pc fe)
-             "a link in the context of CPU's space goes to PC, whose page A64-FETCH-PA says is FE"
-             (declare (type a64 cpu) (type u32 high) (type u64 pc fe))
+           (defun rec-a57-ctx-note (cpu ctx high pc fe)
+             "a link in the context CTX of CPU's space goes to PC, whose page A64-FETCH-PA says is FE. Another core may have
+              given the space's place to another: then CTX is no space's any more and never comes back, and the pages
+              there are the other's"
+             (declare (type a64 cpu) (type u32 high) (type u64 ctx pc fe))
              (let* ((e (aref *rec-a57-ctx-at* (rec-a57-ctx-idx cpu high)))
                     (page (logior (logand pc #xFFFFFFFFFFFFF000) 1))
                     (h (wrap 32 (logand (logxor (ash pc -12) (ash pc -21)) 511))))
                (declare (type u32 e h) (type u64 page))
+               (unless (= (aref *rec-a57-spaces* (* 9 e)) ctx) (return-from rec-a57-ctx-note nil))
                (dotimes (i 64)
                  (let* ((at (+ (* 1024 e) (* 2 (logand (+ h i) 511)))) (there (aref *rec-a57-ctx-pages* at)))
                    (declare (type u32 at) (type u64 there))
@@ -861,7 +864,7 @@
                            (when (and ctx-ok (/= pcell +code-full+)
                                       (= lkey (aref *rec-a57-pend-key* k))
                                       (= (aref *rec-a57-pend-gen* k) *rec-gen*))
-                             (rec-a57-ctx-note cpu (logand hi20 1) pc fe)
+                             (rec-a57-ctx-note cpu ctx (logand hi20 1) pc fe)
                              (rec-link-fill pcell slot lkey len))
                            (setf (aref *rec-a57-pend-cell* k) +code-full+
                                  (a64-link-ctx cpu) ctx)
