@@ -9,13 +9,13 @@
 
 (defvar *names* (let ((v (make-array isa.x86::+x86-forms+ :initial-element nil)))
                   (dolist (f (x86-form-list) v) (setf (aref v (x86f-index f)) (x86f-name f)))))
-;; between the plans' forms: a GPR's load, store or constant, and a 128-bit register's (a VR, a constant from
+;; between the plans' forms: a GPR's load, store or constant, and a vector register's (a VR, a constant from
 ;; the block's pool) load, store or copy before a two-address form, the recompiler's moves on each kind of host
-;; (vec.lisp's *REC-VMOVE-FORMS*), named as X86-FORM-INDEX finds them
+;; and those of 256 bits (*REC-VMOVE-FORMS*, *REC-WIDE-MOVE-FORMS*), named as X86-FORM-INDEX finds them
 (defvar *moves* (append '(isa.x86::mov.r64.r/m64 isa.x86::mov.r/m64.r64 isa.x86::mov.r64.imm64
                           isa.x86::mov.r32.imm32 isa.x86::mov.r/m64.imm32
                           isa.x86::mov.r32.r/m32 isa.x86::mov.r/m32.r32)
-                        (loop for tier in *rec-vmove-forms*
+                        (loop for tier in (append *rec-vmove-forms* (list (cons :wide *rec-wide-move-forms*)))
                               append (loop for k in (cdr tier)
                                            collect (x86f-name (or (x86-form-named (cdr k))
                                                                   (error "rec_enc: the move ~S is no x86 form"
