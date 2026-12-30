@@ -137,7 +137,7 @@ xspe_eval_test(present_kept ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT
 xspe_eval_test(present_deferclear ${XSPE_CORE} ${present_t}/deferclearfmt.lisp ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
     ${present_t}/deferclear.lisp)
 # PR 10 Vulkan hazard-driven barriers (:vk-pages bufplan-barrier, sx write classification, pre-pass barrier trace)
-xspe_eval_test(present_vk_barriers ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_barriers.lisp)
+xspe_eval_test(present_vk_barriers ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/vk_barriers.lisp)
 # Calibrated *cost-gpu* pass-host & *vk-cost-hook* wiring in frame.lisp and vkgfx.lisp
 xspe_eval_test(present_vk_cost_hook ${XSPE_CORE} ${XSPE_SPIRV}
     ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
