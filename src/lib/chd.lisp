@@ -88,7 +88,7 @@
 ;;; ---- state ----------------------------------------------------------------------------------
 
 (declaim (type s32 *chd-handle*)
-         (type u8 *chd-open* *chd-version* *chd-is-cd* *chd-cache-next*)
+         (type u8 *chd-open* *chd-version* *chd-is-cd* *chd-is-gdrom* *chd-cache-next*)
          (type u32 *chd-hunks* *chd-hunkbytes* *chd-unitbytes* *chd-map-ea* *chd-src-ea* *chd-tmp-ea*
                *chd-tracks* *chd-total-frames*)
          (type u64 *chd-logicalbytes* *chd-metaoffset*)
@@ -102,6 +102,7 @@
 (defparameter *chd-open* 0)
 (defparameter *chd-version* 0)
 (defparameter *chd-is-cd* 0)
+(defparameter *chd-is-gdrom* 0)
 (defparameter *chd-hunks* 0)
 (defparameter *chd-hunkbytes* 0)
 (defparameter *chd-unitbytes* 0)
@@ -756,7 +757,7 @@
 (defun chd-read-metadata (h)
   "Walk the CHD metadata linked list and parse any CD track metadata."
   (declare (type s32 h))
-  (setq *chd-tracks* 0 *chd-is-cd* 0 *chd-total-frames* 0)
+  (setq *chd-tracks* 0 *chd-is-cd* 0 *chd-is-gdrom* 0 *chd-total-frames* 0)
   (let* ((top *stage-top*)
          (mhdr (stage-alloc 16))
          (mbuf (stage-alloc 4096))
@@ -777,7 +778,8 @@
           (when (= (host-file-read h (+ off 16) mbuf len) len)
             (if (= tag +chd-meta-chcd+)
                 (when (= *chd-tracks* 0) (chd-parse-chcd mbuf len))
-                (chd-parse-ascii-track mbuf len))))
+                (when (and (chd-parse-ascii-track mbuf len) (= tag +chd-meta-chgd+))
+                  (setq *chd-is-gdrom* 1)))))
         (setq off next)))
     (setq *stage-top* top)
     (when (> *chd-tracks* 0) (chd-finalize-tracks))
@@ -976,7 +978,7 @@
 (defun chd-open-handle (h)
   "Open CHD v3, v4 or v5 image from open host file H -> 0 or negative FMT-E-*."
   (declare (type s32 h))
-  (setq *chd-open* 0 *chd-handle* -1 *chd-tracks* 0 *chd-is-cd* 0)
+  (setq *chd-open* 0 *chd-handle* -1 *chd-tracks* 0 *chd-is-cd* 0 *chd-is-gdrom* 0)
   (let* ((hdr-top *stage-top*)
          (hdr (stage-alloc 128)))
     (declare (type u32 hdr-top hdr))

@@ -178,7 +178,7 @@
     #:+chd-codec-huff+ #:+chd-codec-cdzl+ #:+chd-codec-cdzs+ #:+chd-codec-cdlz+ #:+chd-codec-cdfl+
     #:+chd-cd-sector+ #:+chd-cd-subcode+ #:+chd-cd-frame+ #:+chd-cd-track-pad+
     #:+chd-tr-mode2-raw+ #:+chd-tr-mode1-raw+ #:+chd-tr-audio+ #:+chd-tr-mode1+ #:+chd-tr-mode2-form1+ #:+chd-tr-mode2-form2+
-    #:*chd-handle* #:*chd-open* #:*chd-version* #:*chd-is-cd* #:*chd-hunks* #:*chd-hunkbytes* #:*chd-unitbytes*
+    #:*chd-handle* #:*chd-open* #:*chd-version* #:*chd-is-cd* #:*chd-is-gdrom* #:*chd-hunks* #:*chd-hunkbytes* #:*chd-unitbytes*
     #:*chd-logicalbytes* #:*chd-tracks* #:*chd-total-frames*
     #:chd-crc16 #:chd-ecc-generate #:chd-probe-handle #:chd-open-handle #:chd-read-bytes #:chd-read-cd-frame
     #:chd-track-count #:chd-track-type #:chd-track-frames #:chd-track-pregap #:chd-track-chd-frame

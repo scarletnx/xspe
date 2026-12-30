@@ -29,8 +29,7 @@
 (defun disc-read-user (lba ea)
   "the 2048 user bytes of data sector LBA (absolute) to EA -> its track, 0 when absent"
   (declare (type u32 lba ea))
-  (cdisc-read-user lba ea)
-  nil)
+  (cdisc-read-user lba ea))
 
 ;; the ISO 9660 reader's sectors are the file system's: absolute LBA - 150
 (defun iso-read (lba n ea)

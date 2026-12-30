@@ -96,7 +96,7 @@
             0))))
 
 (defun image-load (path-arg)
-  "Load a Dreamcast .cue/.gdi/.chd GD-ROM disc, ELF32 or 1ST_READ.BIN from CLI arg PATH-ARG."
+  "Load a Dreamcast .cue/.gdi/.chd/.iso GD-ROM disc, ELF32 or 1ST_READ.BIN from CLI arg PATH-ARG."
   (declare (type u32 path-arg))
   (if (= (cdisc-arg-p path-arg) 1)
       (let ((r (cdisc-open-arg path-arg)))

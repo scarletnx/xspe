@@ -18,9 +18,12 @@
 (defparameter *dc-disc-buf* 0)
 
 (defun dc-disc-scratch ()
-  "Return a 2352-byte staging scratch buffer for GD-ROM sector and TOC transfers."
-  (when (= *dc-disc-buf* 0)
-    (setq *dc-disc-buf* (stage-alloc +cdisc-raw-sector+)))
+  "Return a 2352-byte staging scratch buffer for GD-ROM sector and TOC transfers, or 0."
+  (when (or (= *dc-disc-buf* 0) (> (+ *dc-disc-buf* +cdisc-raw-sector+) *stage-top*))
+    (setq *dc-disc-buf* (stage-alloc +cdisc-raw-sector+))
+    (when (= *dc-disc-buf* 0)
+      (say 0 "dreamcast: out of staging space for disc scratch buffer")
+      (return-from dc-disc-scratch 0)))
   *dc-disc-buf*)
 
 (defun dc-disc-fill-toc (session dst-ea)
@@ -85,6 +88,7 @@
          (ip-fad (cdisc-track-start hd-tr))
          (sec (dc-disc-scratch)))
     (declare (type u32 hd-tr ip-fad sec))
+    (when (= sec 0) (return-from dc-disc-boot-image fmt-e-space))
     ;; Copy 16 sectors (32 KiB) of IP.BIN to 0x8C008000
     (dotimes (s 16)
       (cdisc-read-user (+ ip-fad s) (+ +ram+ #x8000 (* s +cdisc-user-sector+))))

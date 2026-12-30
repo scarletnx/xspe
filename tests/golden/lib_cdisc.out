@@ -1,2 +1,5 @@
+chd: v5, 1 hunks of 2448 bytes, 2 CD tracks
+chd: v5, 1 hunks of 2448 bytes, 2 CD tracks
+cdisc: cannot open cdisc-missing.cue
 lib_cdisc: 0 failures
 [exit 0]

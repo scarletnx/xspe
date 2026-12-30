@@ -132,7 +132,8 @@
             (setf (aref *cdisc-tr-file* j) -1))))))
   (when (= *cdisc-chd* 1)
     (setq *chd-open* 0
-          *chd-handle* -1))
+          *chd-handle* -1
+          *chd-is-gdrom* 0))
   (setq *cdisc-open* 0
         *cdisc-chd* 0
         *cdisc-tracks* 0
@@ -386,6 +387,7 @@
                             (aref *cdisc-tr-start* tr) fad
                             (aref *cdisc-tr-index0* tr) fad
                             (aref *cdisc-tr-file-fad* tr) fad
+                            (aref *cdisc-tr-data-fad* tr) fad
                             (aref *cdisc-tr-sec-size* tr) sz
                             (aref *cdisc-tr-sec-skip* tr) (if (and (= sz +cdisc-raw-sector+) (/= ctrl 0)) 16 0)
                             (aref *cdisc-tr-sectors* tr) secs
@@ -428,14 +430,15 @@
                                (t 24))))
               (declare (type u8 ct in-file is-audio is-m1 cooked)
                        (type u32 frames idx0 idx1 file-fad skip))
-              (when (and (>= idx1 +cdisc-hd-fad+) (= *cdisc-hd-start* 0))
+              (when (and (= *chd-is-gdrom* 1) (>= idx1 +cdisc-hd-fad+) (= *cdisc-hd-start* 0))
                 (setq *cdisc-hd-start* tr))
-              (when (and (>= idx1 +cdisc-hd-fad+) (< idx0 +cdisc-hd-fad+))
+              (when (and (= *chd-is-gdrom* 1) (>= idx1 +cdisc-hd-fad+) (< idx0 +cdisc-hd-fad+))
                 (setq idx0 idx1))
               (setf (aref *cdisc-tr-file* tr) h
                     (aref *cdisc-tr-index0* tr) idx0
                     (aref *cdisc-tr-start* tr) idx1
                     (aref *cdisc-tr-file-fad* tr) file-fad
+                    (aref *cdisc-tr-data-fad* tr) file-fad
                     (aref *cdisc-tr-sec-size* tr) (if (= cooked 1) +cdisc-user-sector+ +cdisc-raw-sector+)
                     (aref *cdisc-tr-sec-skip* tr) skip
                     (aref *cdisc-tr-sectors* tr) frames
@@ -444,7 +447,7 @@
                                                     ((= is-m1 1) +cdisc-tr-mode1+)
                                                     (t +cdisc-tr-mode2+))
                     (aref *cdisc-tr-cooked* tr) cooked)
-              (if (>= idx1 +cdisc-hd-fad+)
+              (if (and (= *chd-is-gdrom* 1) (>= idx1 +cdisc-hd-fad+))
                   (setq *cdisc-end* (max *cdisc-end* (+ file-fad frames)))
                   (setq *cdisc-sd-end* (max *cdisc-sd-end* (+ file-fad frames)))))))
         ;; Single-track raw/ISO CHD without CD track metadata
@@ -459,6 +462,7 @@
                 (aref *cdisc-tr-index0* 1) +cdisc-pregap+
                 (aref *cdisc-tr-start* 1) +cdisc-pregap+
                 (aref *cdisc-tr-file-fad* 1) +cdisc-pregap+
+                (aref *cdisc-tr-data-fad* 1) +cdisc-pregap+
                 (aref *cdisc-tr-sec-size* 1) (if (= cooked 1) +cdisc-user-sector+ +cdisc-raw-sector+)
                 (aref *cdisc-tr-sec-skip* 1) (if (= cooked 1) 0 (if (= def-type +cdisc-tr-mode2+) 24 16))
                 (aref *cdisc-tr-sectors* 1) secs
@@ -511,6 +515,7 @@
             (aref *cdisc-tr-index0* 1) +cdisc-pregap+
             (aref *cdisc-tr-start* 1) +cdisc-pregap+
             (aref *cdisc-tr-file-fad* 1) +cdisc-pregap+
+            (aref *cdisc-tr-data-fad* 1) +cdisc-pregap+
             (aref *cdisc-tr-sec-size* 1) secsz
             (aref *cdisc-tr-sec-skip* 1) skip
             (aref *cdisc-tr-sectors* 1) secs
@@ -622,6 +627,8 @@
         (setq n i)))
     (when (and (> n 0) (> *cdisc-hd-start* 1)
                (< n *cdisc-hd-start*) (>= fad *cdisc-sd-end*))
+      (return-from cdisc-track-of 0))
+    (when (and (> n 0) (>= fad (cdisc-track-end n)))
       (return-from cdisc-track-of 0))
     n))
 
