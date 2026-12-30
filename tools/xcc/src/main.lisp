@@ -1529,12 +1529,17 @@
     (mem-write 8 (+ +io+ pos n) 0)
     (+ pos n 1)))
 
+(defun pe-out-p (a64)
+  "1 when the link of this target writes a PE executable"
+  (declare (type (unsigned-byte 32) a64))
+  (if (or (= (mn tg) +tg-x86-64-win64+) (and (= a64 1) (= (mn host-os) 3) (not (tg-darwin-p (mn tg))))) 1 0))
+
 (defun cc-link-exec (image out a64 &optional (obj-only 0))
   "IMAGE to executable OUT (cbcaot --exec) or relocatable object OUT (cbcaot --obj when OBJ-ONLY=1) -> 1 or 0"
   (declare (type (unsigned-byte 32) image out a64 obj-only))
   (let* ((cb (if (= a64 1) (mn cbcaot-a64) (mn cbcaot)))
          (darwin (if (tg-darwin-p (mn tg)) 1 0))
-         (pe-out (if (or (= (mn tg) +tg-x86-64-win64+) (and (= a64 1) (= (mn host-os) 3) (= darwin 0))) 1 0))
+         (pe-out (pe-out-p a64))
          (rt 0))
     (declare (type (unsigned-byte 32) cb darwin pe-out rt))
     (when (and (= (mn aot-shared) 1) (or (= a64 0) (= darwin 1) (= pe-out 1) (= (mn standalone) 1)))
@@ -2107,7 +2112,7 @@
       (when (/= r #xFFFFFFFF) (return-from run r)))
     (when (/= (tx full) 0) (return-from run (say-full)))
     (setf (mn to-given) (mn to))
-    (when (and (/= (mn stack-flag) 0) (/= (mn tg) +tg-x86-64-win64+) (/= (mn host-os) 3))
+    (when (and (/= (mn stack-flag) 0) (= (pe-out-p (if (= (tg-x86 (mn tg)) 0) 1 0)) 0))
       (say "xcc: " (:st (mn stack-flag)) " is not taken: an option of the linker: only a PE executable's stack is set yet " :doc)
       (return-from run 2))
     (when (/= (mn want-q) (mn want-help-target))

@@ -146,7 +146,7 @@
                    (setq *aot-march-mask* #xFFFFFFFFFFFFFFFF *aot-march-known* 1))
                   (t (setq *aot-march-known* 0)))))))
 
-(declaim (type u64 *aot-march-mask*) (type u8 *aot-march-known*))
+(declaim (type u64 *aot-march-mask* *aot-stack*) (type u8 *aot-march-known*))
 (defparameter *aot-march-mask* 0 "feature bitmask derived from standalone --march=; without one the baseline's")
 (defparameter *aot-march-known* 1 "0 when --march= matched no built-in architecture level")
 
@@ -284,6 +284,37 @@
             0
             (progn (host-write-string "cbcaot: the standalone executable's bytes do not write") (host-newline) 2))))))
 
+(defun aot-le (at n)
+  "the N bytes at AT, little-endian as all of a PE file"
+  (declare (type u64 at) (type u32 n))
+  (let ((v 0))
+    (declare (type u64 v))
+    (dotimes (k n) (setq v (logior v (ash (mem-read 8 (+ at k)) (* 8 k)))))
+    v))
+
+(defun aot-pe-stack (size)
+  "write *aot-stack* as the SizeOfStackReserve of the SIZE bytes of PE at +aot-out+ -> 1, or 0 after saying why.
+   PE32+ only (optional header magic 20Bh): the field is 8 bytes there, 4 in a PE32, where 8 would clobber the commit"
+  (declare (type u64 size))
+  (let* ((opt (if (>= size #x40) (+ (aot-le (+ +aot-out+ #x3c) 4) 24) size))
+         (at (+ +aot-out+ opt))
+         (magic (if (<= (+ opt 88) size) (aot-le at 2) 0)))
+    (declare (type u64 opt at magic))
+    (when (/= magic #x20b)
+      (host-write-string "cbcaot: --stack= needs a PE32+ optional header (magic 523); this executable's is ")
+      (host-write-udec magic) (host-newline)
+      (return-from aot-pe-stack 0))
+    ;; the loader refuses an image that commits more than it reserves
+    (let ((commit (aot-le (+ at 80) 8)))
+      (declare (type u64 commit))
+      (when (< *aot-stack* commit)
+        (host-write-string "cbcaot: --stack=") (host-write-udec *aot-stack*)
+        (host-write-string " is less than the runtime's stack commit of ") (host-write-udec commit)
+        (host-write-string " bytes") (host-newline)
+        (return-from aot-pe-stack 0)))
+    (dotimes (k 8) (mem-write 8 (+ at 72 k) (ldb (byte 8 (* 8 k)) *aot-stack*)))
+    1))
+
 (defun aot-exec (out)
   "the executable (or relocatable object with --obj, shared library with --shared, DOS COFF with --dos, Mach-O with --macho, or zero-runtime ELF with --standalone) into OUT -> status"
   (declare (type u32 out))
@@ -331,13 +362,8 @@
         (declare (type u64 page limit size))
         (when (= size 0)
           (return-from aot-exec 2))
-        ;; PE32+: e_lfanew (4 bytes, little-endian, as all of the file), the signature and the COFF header (24 bytes),
-        ;; then SizeOfStackReserve at 72 of the optional header
-        (when (/= *aot-stack* 0)
-          (let ((at (+ +aot-out+ 24 72)))
-            (declare (type u64 at))
-            (dotimes (k 4) (incf at (ash (mem-read 8 (+ +aot-out+ #x3c k)) (* 8 k))))
-            (dotimes (k 8) (mem-write 8 (+ at k) (ldb (byte 8 (* 8 k)) *aot-stack*)))))
+        (when (and (/= *aot-stack* 0) (= (aot-pe-stack size) 0))
+          (return-from aot-exec 2))
         (let* ((pn (lib::host-arg out +aot-stage+ 4000)) (w (lib::host-file-create +aot-stage+ (wrap 32 pn))))
           (declare (type s32 pn w))
           (when (or (<= pn 0) (< w 0))

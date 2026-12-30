@@ -131,6 +131,12 @@ if(NOT WIN32)
         string(APPEND bad "-Wl,--stack,8388608 gave ${rc}:\n${e}\n")
     endif()
 endif()
+# nor where the host is Windows and the target is no PE
+execute_process(COMMAND ${XCC} --os=windows -t x86_64-sysv -Wl,--stack,8388608 -c ${t}/ccline.c -o ${OUT}/no.o
+    ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(rc EQUAL 0 OR NOT e MATCHES "-Wl,--stack,8388608 is not taken")
+    string(APPEND bad "--os=windows -t x86_64-sysv -Wl,--stack gave ${rc}:\n${e}\n")
+endif()
 # the flags that change nothing xcc makes are taken; -Wall and -Wextra too, with no warning (docs/todo.md, "xcc")
 execute_process(COMMAND ${XCC} -O2 -Os -w -Werror -Wall -Wextra -Wno-unused-variable -ffp-contract=off -std=gnu99
     -fPIC -fpie -fno-strict-aliasing -fno-common -pipe -x c

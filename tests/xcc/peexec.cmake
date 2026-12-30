@@ -84,6 +84,12 @@ assert len(a) == len(b) and a[:at] == b[:at] and a[at + 8:] == b[at + 8:], "--st
         string(APPEND bad "--stack= header check failed (${vrc}):\n${vo}${ve}\n")
     endif()
 endif()
+# less than the runtime's commit (peexec.py's: 4096): refused, both named
+execute_process(COMMAND "${CBCAOT}" --format=coff --runtime "${OUT}/tpl_x64_dyn.exe" --stack=1000
+    --exec "${OUT}/no.exe" "${img_x64}" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+if(rc EQUAL 0 OR NOT "${o}${e}" MATCHES "--stack=1000 is less than the runtime's stack commit of 4096 bytes")
+    string(APPEND bad "cbcaot took a reserve under the commit (${rc}):\n${o}${e}\n")
+endif()
 foreach(flags "--stack=0" "--stack=12x" "--format=elf;--stack=4096")
     execute_process(COMMAND "${CBCAOT}" ${flags} --exec "${OUT}/no.exe" "${img_x64}"
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
