@@ -25,6 +25,7 @@ void reader_init(reader *r, const char *text, size_t n, int file)
 	r->file = file;
 	r->line = 1;
 	r->suppress = 0;
+	r->no_pkg_note = 0;
 	r->labels = NIL;
 }
 
@@ -369,19 +370,47 @@ static L token_to_obj(reader *r, char *buf, size_t n, int escaped)
 		}
 		if (p == pkg_kw)
 			return pkg_intern(pkg_kw, rest, strlen(rest));
-		if (dbl || p == pkg_cl) /* every COMMON-LISP symbol is external */
+		if (dbl || p == pkg_cl) { /* every COMMON-LISP symbol is external */
+			if (!r->no_pkg_note && p != pkg_cl && (p->export_deferred || p->uses_deferred)) {
+				sym = pkg_find_symbol(p, rest, strlen(rest), &st);
+				if (sym == ABSENT) {
+					sym = pkg_intern(p, rest, strlen(rest));
+					st = 0;
+				}
+				ctil_note_pkg_lookup(p->name, rest, SYM_HOME(sym) ? SYM_HOME(sym)->name : "",
+						     pkg_lookup_st(sym, st));
+				return sym;
+			}
 			return pkg_intern(p, rest, strlen(rest));
+		}
 		sym = pkg_find_symbol(p, rest, strlen(rest), &st);
 		if (sym == ABSENT || (st != 2 && !(SYM_FLAGS(sym) & SF_EXTERNAL))) {
 			char msg[600];
 			snprintf(msg, sizeof msg, "symbol %s is not external in package %s", rest, p->name);
 			rerr(r, msg);
 		}
+		if (!r->no_pkg_note && (p->export_deferred || p->uses_deferred))
+			ctil_note_pkg_lookup(p->name, rest, SYM_HOME(sym) ? SYM_HOME(sym)->name : "",
+					     pkg_lookup_st(sym, st));
 		return sym;
 	}
 	if (n && buf[0] == ':')
 		return pkg_intern(pkg_kw, buf, n);
-	return pkg_intern(cur_pkg(), buf, n);
+	{
+		pkg *cp = cur_pkg();
+		if (!r->no_pkg_note && (cp->export_deferred || cp->uses_deferred)) {
+			int st = 0;
+			L sym = pkg_find_symbol(cp, buf, n, &st);
+			if (sym == ABSENT) {
+				sym = pkg_intern(cp, buf, n);
+				st = 0;
+			}
+			ctil_note_pkg_lookup(cp->name, buf, SYM_HOME(sym) ? SYM_HOME(sym)->name : "",
+					     pkg_lookup_st(sym, st));
+			return sym;
+		}
+		return pkg_intern(cp, buf, n);
+	}
 }
 
 static int feature_true(L e)
@@ -670,6 +699,8 @@ static int read1(reader *r, L *out)
 			buf[n++] = (char)c;
 		}
 		*out = mk_str(buf, n);
+		if (r->no_pkg_note)
+			str_set_no_pkg_note(*out);
 		free(buf);
 		return 1;
 	}
@@ -702,16 +733,22 @@ int read_form(reader *r, L *out)
 	}
 }
 
-L read_from_string(const char *s, size_t n, size_t *consumed)
+L read_from_string_opts(const char *s, size_t n, size_t *consumed, int no_pkg_note)
 {
 	reader r;
 	L x = NIL;
 	reader_init(&r, s, n, 0);
+	r.no_pkg_note = no_pkg_note;
 	if (!read_form(&r, &x))
 		ctil_error(ABSENT, "end of string while reading");
 	if (consumed)
 		*consumed = (size_t)(r.p - s);
 	return x;
+}
+
+L read_from_string(const char *s, size_t n, size_t *consumed)
+{
+	return read_from_string_opts(s, n, consumed, 0);
 }
 
 L read_file(const char *path)

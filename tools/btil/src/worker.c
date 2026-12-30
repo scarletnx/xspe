@@ -940,8 +940,11 @@ DEF(p_worker_results)
 	}
 	for (k = n - 1; k >= 0; k--) {
 		const char *p = buf[k] ? buf[k] : "";
+		L s = status[k] == 0 && done[k] ? mk_str(p, len[k]) : NIL;
+		if (s != NIL)
+			str_set_no_pkg_note(s);
 		L r = !done[k]       ? cons(NIL, cons(NIL, mk_str("", 0)))
-		      : status[k] == 0 ? cons(mk_int64(0), cons(NIL, mk_str(p, len[k])))
+		      : status[k] == 0 ? cons(mk_int64(0), cons(NIL, s))
 				       : failure(status[k], p, len[k]);
 		out = cons(r, out);
 		free(buf[k]);
@@ -1406,9 +1409,14 @@ static L win_hist_read(L form)
 			}
 			buf[len] = 0;
 		}
-		items_out[k] = !done     ? cons(NIL, cons(NIL, mk_str("", 0)))
-			     : st == 0   ? cons(mk_int64(0), cons(NIL, mk_str(buf ? buf : "", (size_t)len)))
-					 : failure(st, buf ? buf : "", (size_t)len);
+		{
+			L s = done && st == 0 ? mk_str(buf ? buf : "", (size_t)len) : NIL;
+			if (s != NIL)
+				str_set_no_pkg_note(s);
+			items_out[k] = !done     ? cons(NIL, cons(NIL, mk_str("", 0)))
+				     : st == 0   ? cons(mk_int64(0), cons(NIL, s))
+						 : failure(st, buf ? buf : "", (size_t)len);
+		}
 		free(buf);
 	}
 	for (k = count; k > 0; k--)
@@ -1521,8 +1529,11 @@ DEF(p_worker_results)
 		win_hist_append(n, seen, rd);
 	for (k = n - 1; k >= 0; k--) {
 		const char *p = rd[k].buf ? rd[k].buf : "";
+		L s = seen[k] && rd[k].status == 0 ? mk_str(p, rd[k].len) : NIL;
+		if (s != NIL)
+			str_set_no_pkg_note(s);
 		L r = !seen[k]          ? cons(NIL, cons(NIL, mk_str("", 0)))
-		      : rd[k].status == 0 ? cons(mk_int64(0), cons(NIL, mk_str(p, rd[k].len)))
+		      : rd[k].status == 0 ? cons(mk_int64(0), cons(NIL, s))
 					  : failure(rd[k].status, p, rd[k].len);
 		out = cons(r, out);
 		free(rd[k].buf);

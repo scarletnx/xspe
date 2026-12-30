@@ -167,7 +167,9 @@ stderr.
 ## The input digest
 
 A search's result follows from what ctil read before it, and from ctil
-itself. `digest.c` notes each input in order: the bytes of each file loaded,
+itself. `digest.c` notes each input in order: the bytes of each file loaded
+(except pure `defpackage`-only files, which count by their structural
+clauses plus the exports later forms actually read),
 the path and the bytes of each file opened for reading, the path of a probed
 file and whether it is there, each setting the Lisp reads (`%setting`,
 ctil's `--set`), once however often it is read. Not where a plan set is
@@ -177,14 +179,18 @@ path of a file loaded: the same bytes from another file are the same input.
 * `(%input-digest NAME)` is SHA-256 of ctil's identity, the notes so far and
   NAME, as 64 hex digits. Two evaluations that read the same things before
   they ask give the same digest.
-* The identity is that of ctil's sources (`cmake/ctilid.cmake`): its C, the
-  Lisp it loads first, its engines' Lisp and the containers' bounds a flag
-  gives. One commit has one identity on every machine, so a search that one
-  machine did serves the others. The compiler, its flags and the build CPU's
-  cost model (which picks how an engine's loop runs) are not in it: they
-  change the time of a result and not the result. A build that makes no
-  identity (`tools/gui`) has the binary's digest in its place. `eval_digest`
-  checks it with another build of the same sources.
+* The identity is that of ctil's evaluator sources and eval engines
+  (`cmake/ctilid.cmake`): its evaluator C, the Lisp it loads first, the
+  containers' bounds a flag gives (`CTIL_SOURCES_ID`), and the stage-2 C
+  digests of its eval engines (`CTIL_ENGINES_ID`, excluding `plancore`).
+  Lowerer-only C (`lower.c`, `lower_cbc.c`, `kern.inc`, `recog.inc`),
+  `runcache.c`, GPU dispatch, and `package.lisp` export churn that does not
+  change an eval engine's lowered C stay out of it; the compiler, its flags
+  and the build CPU's cost model are not in it either. One commit has one
+  identity on every machine, so a search that one machine did serves the
+  others. A build that makes no identity (`tools/gui`) has the binary's
+  digest in its place. `eval_digest` checks it with another build of the
+  same sources.
 * `(%ctil-build)` names the build that runs: the first digits of the
   binary's own digest, the system and the processor. An entry of
   the search cache ends with a line of it for each build that found it. One

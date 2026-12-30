@@ -127,7 +127,7 @@
 
 (defun worker-read (s)
   (let ((*package* (find-package :keyword)))
-    (values (read-from-string s))))
+    (values (#+ctil %read-from-string-no-note #-ctil read-from-string s))))
 
 #+ctil
 (defun worker-run (fn items &optional limit name)

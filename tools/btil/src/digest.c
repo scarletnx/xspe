@@ -33,6 +33,7 @@
  */
 #define _POSIX_C_SOURCE 200809L /* rename, getpid: ctil is C99 */
 #include "lisp.h"
+#include "engine.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -169,8 +170,9 @@ static int inputs_begun;
 #define FORM_DEFS 16 /* past these, a form defines too much to own: no tag drops it */
 typedef struct {
 	unsigned char d[32];
+	sha256 pkg_sha;
 	size_t off, len;
-	int hashed;
+	int hashed, has_pkg, done;
 	char **tags;
 	int ntags;
 	unsigned *owned, ndefs, defs[FORM_DEFS];
@@ -179,8 +181,10 @@ typedef struct {
 typedef struct {
 	int load; /* 0: notes between loads (d), 1: a file loaded (d: its bytes; forms) */
 	int has_tags; /* 1 once any form in this segment called %FORM-TAG */
+	int has_pkg;  /* 1 once any form in this segment noted a deferred package lookup */
 	const unsigned char *buf; /* live file bytes while LOAD runs, NULL afterwards */
 	unsigned char d[32];
+	sha256 pkg_sha;
 	form_note *forms;
 	size_t nforms, cap;
 } seg_note;
@@ -189,6 +193,9 @@ static size_t nsegs, capsegs;
 static sha256 plain; /* the notes since the last load */
 static int plain_n;
 static long cur_seg = -1, cur_form = -1; /* the form LOAD evaluates now */
+static int read_pkg_active, read_pkg_any;
+static sha256 read_pkg_sha;
+static const ctil_read_pkg_state *read_pkg_stack;
 
 static void note_into(sha256 *s, const char *kind, const void *a, size_t na, const void *b, size_t nb)
 {
@@ -238,15 +245,58 @@ void ctil_note_input(const char *kind, const void *a, size_t na, const void *b, 
 	note_into(&plain, kind, a, na, b, nb);
 }
 
-static void hash_form_note(const seg_note *g, form_note *f)
+static form_note *cur_note(void);
+
+static void hash_form_note(const seg_note *g, form_note *f, unsigned char out[32])
 {
 	sha256 s;
-	if (f->hashed || !g->buf)
+	if (f->hashed) {
+		memcpy(out, f->d, 32);
 		return;
+	}
+	if (!g->buf) {
+		memcpy(out, f->d, 32);
+		return;
+	}
 	ctil_sha_init(&s);
 	ctil_sha_add(&s, g->buf + f->off, f->len);
-	ctil_sha_end(&s, f->d);
-	f->hashed = 1;
+	if (f->has_pkg) {
+		sha256 pt = f->pkg_sha;
+		unsigned char pd[32];
+		ctil_sha_end(&pt, pd);
+		ctil_sha_add(&s, "P", 1);
+		ctil_sha_add(&s, pd, 32);
+	}
+	ctil_sha_end(&s, out);
+	if (f->done) {
+		memcpy(f->d, out, 32);
+		f->hashed = 1;
+	}
+}
+
+void ctil_read_form_begin(void)
+{
+	read_pkg_active = 1;
+	read_pkg_any = 0;
+}
+
+void ctil_read_pkg_save(ctil_read_pkg_state *st)
+{
+	st->active = read_pkg_active;
+	st->any = read_pkg_any;
+	st->sha = read_pkg_sha;
+	st->prev = read_pkg_stack;
+	read_pkg_stack = st;
+	read_pkg_active = 0;
+	read_pkg_any = 0;
+}
+
+void ctil_read_pkg_restore(const ctil_read_pkg_state *st)
+{
+	read_pkg_active = st->active;
+	read_pkg_any = st->any;
+	read_pkg_sha = st->sha;
+	read_pkg_stack = st->prev;
 }
 
 void ctil_form_file_start(long seg, const void *buf)
@@ -259,13 +309,57 @@ void ctil_form_file_end(long seg)
 {
 	seg_note *g;
 	size_t j;
+	int tail_pkg = read_pkg_active && read_pkg_any;
+	unsigned char tail_pd[32];
+	if (tail_pkg)
+		ctil_sha_end(&read_pkg_sha, tail_pd);
+	read_pkg_active = 0;
+	read_pkg_any = 0;
 	if (seg < 0 || (size_t)seg >= nsegs)
 		return;
 	g = &segs[seg];
 	if (g->has_tags) {
-		for (j = 0; j < g->nforms; j++)
-			hash_form_note(g, &g->forms[j]);
+		unsigned char tmp[32];
+		for (j = 0; j < g->nforms; j++) {
+			g->forms[j].done = 1;
+			hash_form_note(g, &g->forms[j], tmp);
+		}
+		if (tail_pkg) {
+			form_note *f;
+			sha256 s;
+			if (g->nforms == g->cap) {
+				form_note *q = realloc(g->forms, (g->cap = g->cap ? 2 * g->cap : 64) * sizeof *g->forms);
+				if (!q)
+					ctil_error(ABSENT, "%%form-digest: no memory for trailing read notes");
+				g->forms = q;
+			}
+			f = &g->forms[g->nforms++];
+			memset(f, 0, sizeof *f);
+			ctil_sha_init(&s);
+			ctil_sha_add(&s, "R", 1);
+			ctil_sha_add(&s, tail_pd, 32);
+			ctil_sha_end(&s, f->d);
+			f->done = 1;
+			f->hashed = 1;
+		}
 	} else {
+		if (tail_pkg) {
+			if (!g->has_pkg) {
+				ctil_sha_init(&g->pkg_sha);
+				g->has_pkg = 1;
+			}
+			ctil_sha_add(&g->pkg_sha, tail_pd, 32);
+		}
+		if (g->has_pkg) {
+			unsigned char pd[32];
+			sha256 s;
+			ctil_sha_end(&g->pkg_sha, pd);
+			ctil_sha_init(&s);
+			ctil_sha_add(&s, g->d, 32);
+			ctil_sha_add(&s, "P", 1);
+			ctil_sha_add(&s, pd, 32);
+			ctil_sha_end(&s, g->d);
+		}
 		free(g->forms);
 		g->forms = NULL;
 		g->nforms = g->cap = 0;
@@ -278,6 +372,10 @@ long ctil_form_begin(long seg, const void *bytes, size_t n)
 	long prev = cur_seg < 0 ? -1 : cur_seg * 0x100000L + cur_form;
 	seg_note *g;
 	form_note *f;
+	int had_pkg = read_pkg_active && read_pkg_any;
+	sha256 rsha = read_pkg_sha;
+	read_pkg_active = 0;
+	read_pkg_any = 0;
 	if (seg < 0 || (size_t)seg >= nsegs)
 		return prev;
 	g = &segs[seg];
@@ -290,6 +388,18 @@ long ctil_form_begin(long seg, const void *bytes, size_t n)
 	}
 	f = &g->forms[g->nforms];
 	memset(f, 0, sizeof *f);
+	if (had_pkg) {
+		sha256 pt = rsha;
+		unsigned char pd[32];
+		ctil_sha_end(&pt, pd);
+		f->has_pkg = 1;
+		f->pkg_sha = rsha;
+		if (!g->has_pkg) {
+			ctil_sha_init(&g->pkg_sha);
+			g->has_pkg = 1;
+		}
+		ctil_sha_add(&g->pkg_sha, pd, 32);
+	}
 	if (g->buf) {
 		f->off = (size_t)((const unsigned char *)bytes - g->buf);
 		f->len = n;
@@ -298,6 +408,13 @@ long ctil_form_begin(long seg, const void *bytes, size_t n)
 		sha256 s;
 		ctil_sha_init(&s);
 		ctil_sha_add(&s, bytes, n);
+		if (f->has_pkg) {
+			sha256 pt = f->pkg_sha;
+			unsigned char pd[32];
+			ctil_sha_end(&pt, pd);
+			ctil_sha_add(&s, "P", 1);
+			ctil_sha_add(&s, pd, 32);
+		}
 		ctil_sha_end(&s, f->d);
 		f->hashed = 1;
 	}
@@ -307,6 +424,9 @@ long ctil_form_begin(long seg, const void *bytes, size_t n)
 
 void ctil_form_end(long prev)
 {
+	form_note *cf = cur_note();
+	if (cf)
+		cf->done = 1;
 	cur_seg = prev < 0 ? -1 : prev / 0x100000L;
 	cur_form = prev < 0 ? -1 : prev % 0x100000L;
 }
@@ -617,6 +737,158 @@ void ctil_note_load(const char *path, const void *bytes, size_t n)
 	ctil_sha_end(&s, push_seg(1)->d);
 	if (runcache_notes())
 		runcache_note_load(path, bytes, n);
+}
+
+void ctil_note_pkg_file(const char *path, const void *bytes, size_t n, const void *struct_bytes, size_t sn)
+{
+	sha256 s;
+	if (!inputs_begun) {
+		ctil_sha_init(&inputs);
+		inputs_begun = 1;
+	}
+	note_into(&inputs, "pkgfile", "", 0, struct_bytes, sn);
+	flush_plain();
+	ctil_sha_init(&s);
+	note_into(&s, "pkgfile", "", 0, struct_bytes, sn);
+	ctil_sha_end(&s, push_seg(1)->d);
+	if (runcache_notes())
+		runcache_note_load(path, bytes, n);
+}
+
+/* open-addressed map from (pkg_name, sym_name) -> most recent (home_name, status) noted in inputs */
+struct pkg_note_ent {
+	char *key; /* "pkg\0sym" */
+	size_t len;
+	char *val; /* "home\0status" */
+	size_t vlen;
+	uint64_t hash;
+};
+static struct pkg_note_ent *pkg_notes;
+static size_t pkg_notes_cap, pkg_notes_n;
+
+static uint64_t fnv64(const void *p, size_t n)
+{
+	const unsigned char *b = (const unsigned char *)p;
+	uint64_t h = 14695981039346656037ULL;
+	size_t i;
+	for (i = 0; i < n; i++) {
+		h ^= b[i];
+		h *= 1099511628211ULL;
+	}
+	return h ? h : 1;
+}
+
+/* Return 1 if (lhs -> rhs) is new or changed since the last note for lhs; 0 if unchanged */
+static int pkg_lookup_changed(const char *lhs, size_t len, const char *rhs, size_t rlen)
+{
+	uint64_t h = fnv64(lhs, len);
+	size_t mask, i;
+	if (pkg_notes_n * 2 >= pkg_notes_cap) {
+		size_t ncap = pkg_notes_cap ? pkg_notes_cap * 2 : 512;
+		struct pkg_note_ent *nt = calloc(ncap, sizeof *nt);
+		if (!nt)
+			return 1;
+		for (i = 0; i < pkg_notes_cap; i++) {
+			if (!pkg_notes[i].key)
+				continue;
+			size_t j = (size_t)(pkg_notes[i].hash & (ncap - 1));
+			while (nt[j].key)
+				j = (j + 1) & (ncap - 1);
+			nt[j] = pkg_notes[i];
+		}
+		free(pkg_notes);
+		pkg_notes = nt;
+		pkg_notes_cap = ncap;
+	}
+	mask = pkg_notes_cap - 1;
+	for (i = (size_t)(h & mask); pkg_notes[i].key; i = (i + 1) & mask)
+		if (pkg_notes[i].hash == h && pkg_notes[i].len == len && !memcmp(pkg_notes[i].key, lhs, len)) {
+			if (pkg_notes[i].vlen == rlen && !memcmp(pkg_notes[i].val, rhs, rlen))
+				return 0; /* same resolution as last time */
+			{
+				char *nv = malloc(rlen);
+				if (nv) {
+					memcpy(nv, rhs, rlen);
+					free(pkg_notes[i].val);
+					pkg_notes[i].val = nv;
+					pkg_notes[i].vlen = rlen;
+				}
+			}
+			return 1;
+		}
+	pkg_notes[i].key = malloc(len);
+	pkg_notes[i].val = malloc(rlen);
+	if (!pkg_notes[i].key || !pkg_notes[i].val) {
+		free(pkg_notes[i].key);
+		free(pkg_notes[i].val);
+		pkg_notes[i].key = NULL;
+		pkg_notes[i].val = NULL;
+		return 1;
+	}
+	memcpy(pkg_notes[i].key, lhs, len);
+	memcpy(pkg_notes[i].val, rhs, rlen);
+	pkg_notes[i].len = len;
+	pkg_notes[i].vlen = rlen;
+	pkg_notes[i].hash = h;
+	pkg_notes_n++;
+	return 1;
+}
+
+void ctil_note_pkg_lookup(const char *pkg_name, const char *sym_name, const char *home_name, int status)
+{
+	size_t pl = strlen(pkg_name), sl = strlen(sym_name), hl = strlen(home_name);
+	char lstack[256], rstack[256];
+	char *lhs = pl + 1 + sl <= sizeof lstack ? lstack : malloc(pl + 1 + sl);
+	char *rhs = hl + 2 <= sizeof rstack ? rstack : malloc(hl + 2);
+	size_t ll = pl + 1 + sl, rl = hl + 2;
+	form_note *cf;
+	if (!lhs || !rhs) {
+		if (lhs != lstack) free(lhs);
+		if (rhs != rstack) free(rhs);
+		return;
+	}
+	memcpy(lhs, pkg_name, pl);
+	lhs[pl] = 0;
+	memcpy(lhs + pl + 1, sym_name, sl);
+	memcpy(rhs, home_name, hl);
+	rhs[hl] = 0;
+	rhs[hl + 1] = (char)('0' + (status & 7));
+	if (read_pkg_active) {
+		if (!read_pkg_any) {
+			ctil_sha_init(&read_pkg_sha);
+			read_pkg_any = 1;
+		}
+		note_into(&read_pkg_sha, "pkg", lhs, ll, rhs, rl);
+	} else if ((cf = cur_note()) != NULL) {
+		seg_note *cg = &segs[cur_seg];
+		if (!cf->has_pkg) {
+			ctil_sha_init(&cf->pkg_sha);
+			cf->has_pkg = 1;
+		}
+		note_into(&cf->pkg_sha, "pkg", lhs, ll, rhs, rl);
+		cf->hashed = 0;
+		if (!cg->has_pkg) {
+			ctil_sha_init(&cg->pkg_sha);
+			cg->has_pkg = 1;
+		}
+		note_into(&cg->pkg_sha, "pkg", lhs, ll, rhs, rl);
+	} else {
+		if (!plain_n)
+			ctil_sha_init(&plain);
+		plain_n++;
+		note_into(&plain, "pkg", lhs, ll, rhs, rl);
+	}
+	if (pkg_lookup_changed(lhs, ll, rhs, rl)) {
+		if (!inputs_begun) {
+			ctil_sha_init(&inputs);
+			inputs_begun = 1;
+		}
+		note_into(&inputs, "pkg", lhs, ll, rhs, rl);
+	}
+	if (lhs != lstack)
+		free(lhs);
+	if (rhs != rstack)
+		free(rhs);
 }
 
 void ctil_note_file(const char *path)
@@ -990,6 +1262,10 @@ static int ctil_id_add(sha256 *s)
 	unsigned char self[32];
 	if (ctil_sources_id[0]) {
 		ctil_sha_add(s, ctil_sources_id, strlen(ctil_sources_id));
+		if (ctil_engines_id[0]) {
+			ctil_sha_add(s, "\0", 1);
+			ctil_sha_add(s, ctil_engines_id, strlen(ctil_engines_id));
+		}
 		return 1;
 	}
 	if (!ctil_self_digest(self))
@@ -1108,16 +1384,29 @@ DEF(p_form_digest)
 		seg_note *g = &segs[i];
 		if (!g->has_tags) {
 			ctil_sha_add(&s, g->load ? "L" : "N", 1);
-			ctil_sha_add(&s, g->d, 32);
+			if (g->buf && g->has_pkg) {
+				sha256 pt = g->pkg_sha, gt;
+				unsigned char pd[32], gd[32];
+				ctil_sha_end(&pt, pd);
+				ctil_sha_init(&gt);
+				ctil_sha_add(&gt, g->d, 32);
+				ctil_sha_add(&gt, "P", 1);
+				ctil_sha_add(&gt, pd, 32);
+				ctil_sha_end(&gt, gd);
+				ctil_sha_add(&s, gd, 32);
+			} else {
+				ctil_sha_add(&s, g->d, 32);
+			}
 			continue;
 		}
 		/* the forms kept, each with how many were kept before it: where it stands among them */
 		ctil_sha_add(&s, "F", 1);
 		for (j = 0, kept = 0; j < g->nforms; j++)
 			if (!form_other(&g->forms[j], tag, nt)) {
-				hash_form_note(g, &g->forms[j]);
+				unsigned char fd[32];
+				hash_form_note(g, &g->forms[j], fd);
 				ctil_sha_add(&s, &kept, sizeof kept);
-				ctil_sha_add(&s, g->forms[j].d, 32);
+				ctil_sha_add(&s, fd, 32);
 				kept++;
 			}
 		ctil_sha_add(&s, &kept, sizeof kept);
@@ -1127,6 +1416,22 @@ DEF(p_form_digest)
 		ctil_sha_end(&t, d);
 		ctil_sha_add(&s, "N", 1);
 		ctil_sha_add(&s, d, 32);
+	}
+	{
+		const ctil_read_pkg_state *st;
+		for (st = read_pkg_stack; st; st = st->prev)
+			if (st->active && st->any) {
+				t = st->sha;
+				ctil_sha_end(&t, d);
+				ctil_sha_add(&s, "R", 1);
+				ctil_sha_add(&s, d, 32);
+			}
+		if (read_pkg_active && read_pkg_any) {
+			t = read_pkg_sha;
+			ctil_sha_end(&t, d);
+			ctil_sha_add(&s, "R", 1);
+			ctil_sha_add(&s, d, 32);
+		}
 	}
 	if (!ctil_id_add(&s))
 		ctil_error(form, "%%form-digest: ctil cannot read its own binary (/proc/self/exe, nor %s): no digest for %.*s",
@@ -1184,6 +1489,7 @@ DEF(p_cache_read)
 		return NIL;
 	runcache_search_hit(path);
 	r = mk_str((const char *)p, n);
+	str_set_no_pkg_note(r);
 	free(p);
 	return r;
 }

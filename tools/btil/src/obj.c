@@ -1531,6 +1531,27 @@ L mk_flt(double v, int dbl)
 	return o;
 }
 
+static unsigned char *str_no_pkg_bits;
+
+void str_set_no_pkg_note(L o)
+{
+	if (!STRP(o))
+		return;
+	if (!str_no_pkg_bits) {
+		str_no_pkg_bits = calloc((CTIL_MAX_STRINGS + 7) / 8, 1);
+		if (!str_no_pkg_bits)
+			return;
+	}
+	str_no_pkg_bits[H_IDX(o) >> 3] |= (unsigned char)(1u << (H_IDX(o) & 7));
+}
+
+int str_no_pkg_note(L o)
+{
+	if (!STRP(o) || !str_no_pkg_bits)
+		return 0;
+	return (str_no_pkg_bits[H_IDX(o) >> 3] & (1u << (H_IDX(o) & 7))) != 0;
+}
+
 L mk_str(const char *p, size_t n)
 {
 	/* the characters copied before the object is made: making it may collect, and P may be the storage of
@@ -1546,6 +1567,8 @@ L mk_str(const char *p, size_t n)
 	o = new_obj(K_STR);
 	STR_P(o) = q;
 	STR_N(o) = n;
+	if (str_no_pkg_bits)
+		str_no_pkg_bits[H_IDX(o) >> 3] &= (unsigned char)~(1u << (H_IDX(o) & 7));
 	return o;
 }
 
@@ -2109,6 +2132,23 @@ void pkg_use(pkg *p, pkg *u)
 		p->use = realloc(p->use, (size_t)p->usecap * sizeof *p->use);
 	}
 	p->use[p->nuse++] = u;
+	if (u->export_deferred)
+		p->uses_deferred = 1;
+}
+
+void pkg_mark_export_deferred(pkg *p)
+{
+	pkg *q;
+	int i;
+	if (!p)
+		return;
+	p->export_deferred = 1;
+	for (q = packages; q; q = q->next)
+		for (i = 0; i < q->nuse; i++)
+			if (q->use[i] == p) {
+				q->uses_deferred = 1;
+				break;
+			}
 }
 
 L pkg_all(void)

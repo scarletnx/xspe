@@ -443,6 +443,8 @@ struct pkg {
 	size_t cap, count;
 	pkg **use;
 	int nuse, usecap;
+	int export_deferred; /* defined by a defpackage-only file whose exports are noted on read */
+	int uses_deferred;   /* uses a package with export_deferred */
 	pkg *next;
 };
 
@@ -465,6 +467,7 @@ L pkg_intern(pkg *p, const char *name, size_t n);
 void pkg_import(pkg *p, L sym);
 void pkg_export(pkg *p, L sym);
 void pkg_use(pkg *p, pkg *u);
+void pkg_mark_export_deferred(pkg *p);
 L pkg_all(void);                        /* list of package objects */
 void pkg_seal_cl(L names);             /* strings: COMMON-LISP's external names */
 L sym_in(const char *pkgname, const char *name); /* existing symbol or NULL */
@@ -528,6 +531,7 @@ typedef struct reader {
 	int file;
 	unsigned line;
 	int suppress; /* *READ-SUPPRESS*: skipping a #+/#- form */
+	int no_pkg_note; /* 1 when deserializing %cache-read / worker IPC strings: skip deferred package noting */
 	L labels;     /* #n= labels of the form: an EQL table n -> object (the table while it is read), or NIL */
 } reader;
 
@@ -537,6 +541,13 @@ int read_form(reader *r, L *out);
 /* reads a whole file; returns list of forms */
 L read_file(const char *path);
 L read_from_string(const char *s, size_t n, size_t *consumed);
+L read_from_string_opts(const char *s, size_t n, size_t *consumed, int no_pkg_note);
+void str_set_no_pkg_note(L o);
+int str_no_pkg_note(L o);
+static inline int pkg_lookup_st(L sym, int st)
+{
+	return (st & 3) | ((sym != ABSENT && (SYM_FLAGS(sym) & SF_EXTERNAL)) ? 4 : 0);
+}
 
 /* features for #+ / #- */
 void add_feature(const char *kw);
@@ -595,6 +606,22 @@ void ctil_note_input(const char *kind, const void *a, size_t na, const void *b, 
 /* ... and of the run cache: a file loaded (its bytes), opened for reading (read whole here), probed, an
  * environment value read (NULL: not set) */
 void ctil_note_load(const char *path, const void *bytes, size_t n);
+typedef struct {
+	uint32_t h[8];
+	uint64_t n;
+	unsigned char buf[64];
+	unsigned used;
+} ctil_sha256;
+typedef struct ctil_read_pkg_state {
+	int active, any;
+	ctil_sha256 sha;
+	const struct ctil_read_pkg_state *prev;
+} ctil_read_pkg_state;
+void ctil_note_pkg_file(const char *path, const void *bytes, size_t n, const void *struct_bytes, size_t sn);
+void ctil_note_pkg_lookup(const char *pkg_name, const char *sym_name, const char *home_name, int status);
+void ctil_read_form_begin(void);
+void ctil_read_pkg_save(ctil_read_pkg_state *st);
+void ctil_read_pkg_restore(const ctil_read_pkg_state *st);
 void ctil_note_file(const char *path);
 void ctil_note_probe(const char *path, int there);
 void ctil_note_setting(const char *name, const char *value);
@@ -614,12 +641,6 @@ const char *ctil_canon_path(const char *path, char *buf, size_t cap);
 const char *ctil_canon_file_path(const char *path, char *buf, size_t cap);
 const char *ctil_uncanon_path(const char *path, char *buf, size_t cap);
 /* digest.c: SHA-256 (FIPS 180-4) */
-typedef struct {
-	uint32_t h[8];
-	uint64_t n; /* bytes so far */
-	unsigned char buf[64];
-	unsigned used;
-} ctil_sha256;
 void ctil_sha_init(ctil_sha256 *s);
 void ctil_sha_add(ctil_sha256 *s, const void *data, size_t n);
 void ctil_sha_end(ctil_sha256 *s, unsigned char out[32]);

@@ -465,7 +465,7 @@
       (prin1-to-string plans)))
 
   (defun search-cache-plans (text)
-    (let ((*package* (find-package :keyword))) (read-from-string text)))
+    (let ((*package* (find-package :keyword))) (#+ctil %read-from-string-no-note #-ctil read-from-string text)))
 
   (defvar *keyed-plans-kept* 0 "how many names KEYED-PLANS took from the search cache")
   (defvar *keyed-plans-searched* nil "the names KEYED-PLANS searched, the last first")
