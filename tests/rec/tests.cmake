@@ -1860,7 +1860,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         endif()
         set(rec_pgfault_kit ${rec_kit})
         list(FILTER rec_pgfault_kit EXCLUDE REGEX "/(spu|place)\\.lisp$")
-        xspe_lower_run(rec_pgfault rec_pgfault NO_ECL
+        xspe_lower_run(rec_pgfault rec_pgfault NO_ECL WORD_WAIT
             ${rec_isel} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp
             ${XSPE_LIB} ${XSPE_RSX} ${rec_pgfault_lv2} ${rec_pgfault_kit}
             ${PROJECT_SOURCE_DIR}/tests/sys/ps3/lv2/schedprg.lisp ${rec_t}/pgfault.lisp)

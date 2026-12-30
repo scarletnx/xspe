@@ -12,7 +12,7 @@ xspe_eval_test(rsx_tile ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/til
 # what the SPUs read and wrote in the memory of the surfaces
 xspe_eval_test(rsx_shared ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/shared.lisp)
 # and while the RSX's thread takes what an SPU's notes, on two host threads
-xspe_lower_test(rsx_sharedconc NO_ECL ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB}
+xspe_lower_test(rsx_sharedconc NO_ECL WORD_WAIT ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp

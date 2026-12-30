@@ -288,21 +288,21 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     add_test(NAME lower_horizon_kernel_host
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_horizon_kernel_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_BINARY_DIR}/tests/lower
-            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp;${XSPE_LIB};${XSPE_A64_EL0};${hz_area_svc};${hz_kernel};${hz_out}/kpaths.lisp;${hz_t}/kernprog.lisp;${hz_t}/kernhost.lisp"
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp;${XSPE_LIB};${XSPE_A64_EL0};${hz_area_svc};${hz_kernel};${hz_out}/kpaths.lisp;${hz_t}/kernprog.lisp;${hz_t}/kernhost.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
             -DNAME=horizon_kernel_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_horizon_kernel_host.out ${xspe_golden_args}
             ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(lower_horizon_kernel_host PROPERTIES LABELS golden TIMEOUT 300 FIXTURES_REQUIRED horizon_fix)
     add_test(NAME lower_horizon_kernel_weak
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_horizon_kernel_weak.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_BINARY_DIR}/tests/lower
-            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostweak.lisp;${XSPE_LIB};${XSPE_A64_EL0};${hz_area_svc};${hz_kernel};${hz_out}/kpaths.lisp;${hz_t}/kernprog.lisp;${hz_t}/kernweak.lisp"
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostweak.lisp;${XSPE_LIB};${XSPE_A64_EL0};${hz_area_svc};${hz_kernel};${hz_out}/kpaths.lisp;${hz_t}/kernprog.lisp;${hz_t}/kernweak.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
             -DNAME=horizon_kernel_weak -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_horizon_kernel_weak.out ${xspe_golden_args}
             ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(lower_horizon_kernel_weak PROPERTIES LABELS golden TIMEOUT 300 FIXTURES_REQUIRED horizon_fix)
     add_test(NAME lower_horizon_nn_weak
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_horizon_nn_weak.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_BINARY_DIR}/tests/lower
-            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostweak.lisp;${XSPE_LIB};${XSPE_A64_EL0};${hz_area_svc};${hz_kernel};${hz_nn};${hz_out}/npaths.lisp;${hz_t}/nnweak.lisp"
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostweak.lisp;${XSPE_LIB};${XSPE_A64_EL0};${hz_area_svc};${hz_kernel};${hz_nn};${hz_out}/npaths.lisp;${hz_t}/nnweak.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
             -DNAME=horizon_nn_weak -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_horizon_nn_weak.out ${xspe_golden_args}
             ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(lower_horizon_nn_weak PROPERTIES LABELS golden TIMEOUT 300 FIXTURES_REQUIRED horizon_fix)
@@ -311,7 +311,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     add_test(NAME lower_horizon_stop_host
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_horizon_stop_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_BINARY_DIR}/tests/lower
-            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp;${XSPE_LIB};${XSPE_A64_EL0};${hz_area_svc};${hz_kernel};${hz_out}/kpaths.lisp;${hz_t}/kernprog.lisp;${hz_t}/stophost.lisp"
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp;${XSPE_LIB};${XSPE_A64_EL0};${hz_area_svc};${hz_kernel};${hz_out}/kpaths.lisp;${hz_t}/kernprog.lisp;${hz_t}/stophost.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
             -DNAME=horizon_stop_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_horizon_stop_host.out ${xspe_golden_args}
             ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(lower_horizon_stop_host PROPERTIES LABELS golden TIMEOUT 300 FIXTURES_REQUIRED horizon_fix)
@@ -325,7 +325,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     add_test(NAME a64_lse_host
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/a64_lse_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_BINARY_DIR}/tests/lower
-            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp;${XSPE_LIB};${XSPE_A64_A78C};${hz_area_svc};${hz_kernel};${hz_out}/kpaths.lisp;${hz_t}/lsekern.lisp;${hz_t}/lsehost.lisp"
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp;${XSPE_LIB};${XSPE_A64_A78C};${hz_area_svc};${hz_kernel};${hz_out}/kpaths.lisp;${hz_t}/lsekern.lisp;${hz_t}/lsehost.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
             -DNAME=a64_lse_host -DEXPECTED=${XSPE_GOLDEN_DIR}/a64_lse_host.out ${xspe_golden_args}
             ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(a64_lse_host PROPERTIES LABELS golden TIMEOUT 300 FIXTURES_REQUIRED horizon_fix)
@@ -517,15 +517,15 @@ xspe_eval_test(horizon_layeredfs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_a
 xspe_lower_run(lower_horizon_sysdata horizon_sysdata ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
     ${hz_kernel_ipc} ${hz_t}/sysdata.lisp NO_ECL)
 # compiled host-thread concurrency test for unlocked audren-tick / maxwell-run, IPC suspend/restore, and services-drain
-xspe_lower_run(lower_horizon_sched_unlock_host horizon_sched_unlock_host ${XSPE_CORE}
+xspe_lower_run(lower_horizon_sched_unlock_host horizon_sched_unlock_host WORD_WAIT ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
     ${hz_kernel_ipc} ${hz_t}/schedunlockhost.lisp NO_ECL)
 # compiled :threads-host test for dedicated 5 ms audren host thread (+audren-unit+), concurrent RequestUpdate, and clean teardown
-xspe_lower_run(lower_horizon_audren_thread_host horizon_audren_thread_host ${XSPE_CORE}
+xspe_lower_run(lower_horizon_audren_thread_host horizon_audren_thread_host WORD_WAIT ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
     ${hz_kernel_ipc} ${hz_t}/audrenthreadhost.lisp NO_ECL)
 # compiled :threads-host test for active device sink unlocked ard-host-end, *audio-volume* gain, ExecuteAudioRendererRendering, and concurrent audout-tick
-xspe_lower_run(lower_horizon_audren_sink_host horizon_audren_sink_host ${XSPE_CORE}
+xspe_lower_run(lower_horizon_audren_sink_host horizon_audren_sink_host WORD_WAIT ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
     ${hz_kernel_ipc} ${hz_t}/audrensinkhost.lisp NO_ECL)
 # user-supplied firmware archives (src/os/horizon/loader/firmware.lisp): registered .nca, system/archives/<id>.romfs,

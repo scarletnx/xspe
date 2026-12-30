@@ -12,13 +12,19 @@ endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY ${OUT})
-execute_process(COMMAND ${CTIL} --emit ${OUT}/dumphost.c ${ctil_cache_args} ${ctil_prefix} ${INPUT} ERROR_VARIABLE err RESULT_VARIABLE rc)
+set(host_h_arg)
+set(host_h_cflags)
+if(HOST_H)
+    set(host_h_arg --emit-host-h ${OUT}/dumphost_host.h)
+    set(host_h_cflags -I${OUT} "-DCTIL_HOST_H=\"dumphost_host.h\"")
+endif()
+execute_process(COMMAND ${CTIL} --emit ${OUT}/dumphost.c ${host_h_arg} ${ctil_cache_args} ${ctil_prefix} ${INPUT} ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()
 xspe_cc_build(${OUT}/dumphost${host_exe}
     FLAGS -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
-        -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix} ${host_inc}
+        -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix} ${host_inc} ${host_h_cflags}
     SOURCES ${OUT}/dumphost.c ${host_src}
     LINK ${host_libs})
 execute_process(COMMAND ${OUT}/dumphost${host_exe} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)

@@ -2001,7 +2001,7 @@ xspe_lower_run(lower_core_gfx_state core_gfx_state NO_ECL ${XSPE_CORE} ${PROJECT
 # the walks over a program's blocks in a compiled caller: the evaluator takes an array type without a size, the compiler doesn't
 xspe_lower_run(lower_core_dtree_cfg core_dtree_cfg ${XSPE_CORE} ${xspe_tests}/core/dtree_cfg.lisp)
 xspe_lower_run(lower_wmem_guard wmem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_guard.lisp)
-xspe_lower_run(lower_wmem_guard_mbox lower_wmem_guard_mbox NO_ECL ${XSPE_CORE}
+xspe_lower_run(lower_wmem_guard_mbox lower_wmem_guard_mbox NO_ECL WORD_WAIT ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_guard_mbox.lisp)
 # a large global that is mostly zeros: its values (lower_gzero), and in the C no initialiser for it,
@@ -2081,7 +2081,7 @@ xspe_lower_test(sched_conc WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sc
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched_conc.lisp)
 # :STREAM unit (src/core/unit.lisp + src/core/sched/unit.lisp) over real OS threads with CORE:CONCPLAN
-xspe_lower_test(unit_stream ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+xspe_lower_test(unit_stream WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
     ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2094,7 +2094,7 @@ xspe_lower_test(unit_stream ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostm
     ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/unit_stream.lisp)
 # LIB:LIB-SOUND-OUT :STREAM unit (src/lib/sound.lisp) over real OS threads with CORE:CONCPLAN
-xspe_lower_test(sound_stream ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+xspe_lower_test(sound_stream WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
     ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2979,7 +2979,7 @@ xspe_lower_test(flipvsync ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSP
 xspe_lower_test(fstime ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/fstime.lisp)
 # Overlapping FS-WITH-LOCK-KEPT across host threads must never leave *FS-KEEP-LOCK* stuck (#5852)
-xspe_lower_test(audit_fskeep NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+xspe_lower_test(audit_fskeep NO_ECL WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
     ${CMAKE_CURRENT_SOURCE_DIR}/audit/fskeep.lisp)
 set_tests_properties(lower_audit_fskeep PROPERTIES TIMEOUT 30)
 # the same programs in the host mode (src/core/sched/host.lisp): a host thread for
@@ -3012,6 +3012,7 @@ set_tests_properties(lower_sched_weak PROPERTIES LABELS golden TIMEOUT 300)
 set(xspe_lwm_test HOSTFILE;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/lwmprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/lwmutex.lisp)
 foreach(v "" host weak)
     set(lwm_inputs ${xspe_lwm_test})
+    set(lwm_word_wait_h)
     if(v STREQUAL "")
         list(REMOVE_ITEM lwm_inputs HOSTFILE)
         set(lwm_name lwmutex)
@@ -3022,13 +3023,15 @@ foreach(v "" host weak)
             set(lwm_model hostweak)
         endif()
         list(TRANSFORM lwm_inputs REPLACE "^HOSTFILE$" ${CMAKE_CURRENT_SOURCE_DIR}/sched/${lwm_model}.lisp)
+        list(APPEND lwm_inputs ${xspe_word_wait_layer})
+        set(lwm_word_wait_h ${xspe_word_wait_h})
         set(lwm_name lwmutex_${v})
     endif()
     add_test(NAME lower_${lwm_name}
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_${lwm_name}.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             "-DINPUT=${XSPE_CORE};${lwm_inputs}" -DNAME=${lwm_name}
-            -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_${lwm_name}.out ${xspe_golden_args}
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_${lwm_name}.out ${lwm_word_wait_h} ${xspe_golden_args}
             ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(lower_${lwm_name} PROPERTIES LABELS golden TIMEOUT 300)
 endforeach()
@@ -3037,6 +3040,7 @@ endforeach()
 set(xspe_prxweak_test HOSTFILE;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/prxweak.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/prxweak.lisp)
 foreach(v "" host weak)
     set(pw_inputs ${xspe_prxweak_test})
+    set(pw_word_wait_h)
     if(v STREQUAL "")
         list(REMOVE_ITEM pw_inputs HOSTFILE)
         set(pw_name prxweak)
@@ -3047,13 +3051,15 @@ foreach(v "" host weak)
             set(pw_model hostweak)
         endif()
         list(TRANSFORM pw_inputs REPLACE "^HOSTFILE$" ${CMAKE_CURRENT_SOURCE_DIR}/sched/${pw_model}.lisp)
+        list(APPEND pw_inputs ${xspe_word_wait_layer})
+        set(pw_word_wait_h ${xspe_word_wait_h})
         set(pw_name prxweak_${v})
     endif()
     add_test(NAME lower_${pw_name}
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_${pw_name}.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             "-DINPUT=${XSPE_CORE};${pw_inputs}" -DNAME=${pw_name}
-            -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_${pw_name}.out ${xspe_golden_args}
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_${pw_name}.out ${pw_word_wait_h} ${xspe_golden_args}
             ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(lower_${pw_name} PROPERTIES LABELS golden TIMEOUT 300)
 endforeach()
@@ -3062,7 +3068,7 @@ endforeach()
 set(xspe_pgf_test ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/pgfprg.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/pgfault.lisp)
 xspe_lower_test(pgfault ${XSPE_CORE} ${xspe_pgf_test})
-xspe_lower_run(lower_pgfault_host pgfault_host NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${xspe_pgf_test})
+xspe_lower_run(lower_pgfault_host pgfault_host NO_ECL WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${xspe_pgf_test})
 set_tests_properties(lower_pgfault_host PROPERTIES TIMEOUT 300)
 # a producer and a consumer hand items over under a mutex and a condition variable on host threads, the run in
 # short slices whose starts wake every thread (tests/sys/ps3/lv2/condwake.lisp), each timed wait planned as a
@@ -3080,7 +3086,7 @@ set_tests_properties(lower_condwake_host PROPERTIES LABELS golden TIMEOUT 300)
 add_test(NAME lower_lr_wake
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_lr_wake.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/lrwake.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/lrwake.lisp"
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/lrwake.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/lrwake.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         -DNAME=lr_wake -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_lr_wake.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_lr_wake PROPERTIES LABELS golden TIMEOUT 300)
@@ -3088,7 +3094,7 @@ set_tests_properties(lower_lr_wake PROPERTIES LABELS golden TIMEOUT 300)
 add_test(NAME lower_put_wake
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_put_wake.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/lrwake.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/putwake.lisp"
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/lrwake.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/putwake.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         -DNAME=put_wake -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_put_wake.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_put_wake PROPERTIES LABELS golden TIMEOUT 120)
@@ -3096,7 +3102,7 @@ set_tests_properties(lower_put_wake PROPERTIES LABELS golden TIMEOUT 120)
 add_test(NAME lower_audio_host
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_audio_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/audiohost.lisp"
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/audiohost.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         -DNAME=audio_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_audio_host.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_audio_host PROPERTIES LABELS golden TIMEOUT 300)
@@ -3104,7 +3110,7 @@ set_tests_properties(lower_audio_host PROPERTIES LABELS golden TIMEOUT 300)
 add_test(NAME lower_vblankrace_host
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_vblankrace_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/vblankrace.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/vblankrace.lisp"
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/vblankrace.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/vblankrace.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         "-DMEMBERS=^(rsx label-64|due sleeper) trials judged "
         "-DMEMBERS_OK=^(rsx label-64|due sleeper) trials judged [0-9A-Fa-f]+$"
         -DMEMBERS_COUNT=2
@@ -3115,7 +3121,7 @@ set_tests_properties(lower_vblankrace_host PROPERTIES LABELS golden TIMEOUT 300 
 add_test(NAME lower_stop_world
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_stop_world.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/stopworld.lisp"
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/stopworld.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         -DNAME=stop_world -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_stop_world.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_stop_world PROPERTIES LABELS golden TIMEOUT 300)
@@ -3123,15 +3129,15 @@ set_tests_properties(lower_stop_world PROPERTIES LABELS golden TIMEOUT 300)
 add_test(NAME lower_dump_host
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_dump_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower/dumphost
-        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/dumphost.lisp"
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/dumphost.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/sched/dumphost.cmake)
 set_tests_properties(lower_dump_host PROPERTIES TIMEOUT 300)
 xspe_lower_test(gcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm.lisp)
 # the RSX's signal after an acquire waits for the SPUs that have code to run, on host threads
-xspe_lower_test(rsxlead ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+xspe_lower_test(rsxlead WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/rsxlead.lisp)
 # Track D (#5169): PS3 RSX gcm-service offloaded outside sched_lock on a :STREAM unit worker thread
-xspe_lower_test(gcm_stream NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm_stream.lisp)
+xspe_lower_test(gcm_stream NO_ECL WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm_stream.lisp)
 # cellJpgDec over the media layer on FFmpeg, in a build that has it (cmake/ffmpeg.cmake)
 if(TARGET FFmpeg::avcodec)
     set(xspe_lower_media -DCTIL_MEDIA_FFMPEG "-I$<TARGET_PROPERTY:FFmpeg::avutil,INTERFACE_INCLUDE_DIRECTORIES>"

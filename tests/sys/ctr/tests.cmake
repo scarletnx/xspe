@@ -43,7 +43,7 @@ xspe_eval_test(ctr_lcd_fb ${XSPE_CORE} ${XSPE_LIB} ${core_unitwin_sched} ${XSPE_
     ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp
     ${ctr_t}/lcdfb.lisp)
 # Lowered C99 threaded-vs-inline comparison for CTR-GX :STREAM unit (queued fills + texture copies + IRQ timing)
-xspe_lower_run(lower_ctr_gx_stream ctr_gx_stream NO_ECL
+xspe_lower_run(lower_ctr_gx_stream ctr_gx_stream NO_ECL WORD_WAIT
     ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${core_unitwin_sched}
     ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CTRXFER} ${ctr_t}/lcdfix.lisp
     ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP}
