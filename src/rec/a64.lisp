@@ -64,9 +64,11 @@
       (walk (isel::insn-canon insn))))
 
   (defun a64-canon-writes-place-p (insn accessors)
-    "does INSN's canonical body contain a SETF to a place headed by one of ACCESSORS (or an AREF thereof)?"
+    "does INSN's canonical body contain a SETF to a place headed by one of ACCESSORS (or an AREF thereof), other than a
+     system register whose write changes nothing before the next exception, ERET or MRS (SR-QUIET-WRITE-P)?"
     (labels ((place-hit (p)
                (and (consp p)
+                    (not (and (eq (car p) 'aref) (symbolp (third p)) (isa.a64::sr-quiet-write-p (third p))))
                     (or (member (car p) accessors :test #'eq)
                         (and (eq (car p) 'aref) (consp (second p))
                              (member (caadr p) accessors :test #'eq)))))

@@ -47,8 +47,8 @@
       (sp (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
        :type (simple-array (unsigned-byte 64) (4)))
       ;; the system registers kept as they are written (sreg.lisp, +SR-<NAME>+)
-      (sr (make-array ,(symbol-value (quote +a57-nsr+)) :element-type '(unsigned-byte 64) :initial-element 0)
-       :type (simple-array (unsigned-byte 64) (,(symbol-value (quote +a57-nsr+)))))
+      (sr (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0)
+       :type (simple-array (unsigned-byte 64) (128)))   ; +A57-NSR+ of them are registers
       ;; set by the machine: MPIDR_EL1 (core n of the cluster), RVBAR_EL3 (the reset vector)
       (mpidr #x80000000 :type (unsigned-byte 64))
       (rvbar 0 :type (unsigned-byte 64))
@@ -169,7 +169,11 @@
   (excl-hi :width 64 :slot a64-excl-hi)
   (:when (model-has-all (isa-model 'a64) '(:mmu))
     (load-pages :width 64 :slot a64-load-pages)
-    (store-pages :width 64 :slot a64-store-pages))
+    (store-pages :width 64 :slot a64-store-pages)
+    ;; the system registers (sreg.lisp), the banked SPs and PSTATE
+    (sysreg :count 128 :width 64 :slot a64-sr)
+    (banked-sp :count 4 :width 64 :slot a64-sp)
+    (pstate :width 32 :slot a64-pstate))
   ;; SVE's predicate registers P0-P15 and FFR, only in a model that has SVE: VL/8 bits each, one a byte of
   ;; the vector (the 128-bit vector length described is 16; sve.lisp refuses another)
   (:when (model-has-all (isa-model 'a64) '(:sve))
