@@ -97,14 +97,15 @@
               *ps1-wait-vtimes* 0
               *ps1-wait-vkeep* (* 2 *ps1-wait-vkeep*))))
     (setq *fetch-cycles* 1 *data-cycles* 0 *fetch-word* 0)
-    (if (= (r3000a-interrupt cpu) 0)
-        (progn
-          (isa.mips::r3000a-step cpu)
-          (unless (= (mips-exc cpu) 0)
-            (setq *wait-broken* 1)
-            (r3000a-take-exception cpu)))
-        (setq *wait-broken* 1))
-    (ps1-cpu-charge cpu)
+    (keeping-load-old (cpu)
+      (if (= (r3000a-interrupt cpu) 0)
+          (progn
+            (isa.mips::r3000a-step cpu)
+            (unless (= (mips-exc cpu) 0)
+              (setq *wait-broken* 1)
+              (r3000a-take-exception cpu)))
+          (setq *wait-broken* 1))
+      (ps1-cpu-charge cpu))
     (setq *insns* (+ *insns* 1))
     ;; A cached fetch that missed filled an icache line, so the next turn would take fewer cycles:
     ;; break this cold turn so only steady-state (all hits, or uncached fetches) loops are counted.

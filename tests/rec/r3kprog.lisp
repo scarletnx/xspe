@@ -221,6 +221,8 @@
                             (multu ,r 8) (mfhi 13) (addu 12 12 13) (mflo 11)
                             (mult ,r 8) (addu 10 10 8) (addu 10 10 8) (addu 10 10 8) (addu 10 10 8) (addu 10 10 8)
                             (addu 10 10 8) (addu 10 10 8) (mflo 11) (addu 12 12 11)))
+             ;; a load lands as the multiply runs: the multiply takes the old value, 6 cycles and not 13
+             '((sw 5 #x200 0) (lw 2 #x200 0) (mult 2 8) (mflo 17) (addu 12 12 17) (addiu 2 0 #x7FF))
              '((divu 8 2) (addu 10 10 8) (mflo 14) (div 8 6) (mfhi 15) (addu 12 12 15)
                (mult 7 8) (mult 2 8) (mflo 16) (addu 12 12 16)
                (j on) (mult 5 8)
