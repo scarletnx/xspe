@@ -366,8 +366,9 @@
     #:frame-shown #:host-setting-set #:host-console-error #:host-exit-status #:*own-command-line* #:settings-parse-form
     #:*ref-host-args* #:*ref-host-settings* #:*ref-exit-status* #:*ref-console-error*
     ;; the waits (wait.lisp)
-    #:defwait #:wait-until #:wait-for #:wait-plan #:wait-price #:host-wait-late #:host-wait-run
-    #:wait-way-sleep #:wait-way-spin-pause #:wait-way-spin-mwaitx #:wait-way-sleep-pause #:wait-way-sleep-mwaitx
+    #:defwait #:wait-until #:wait-for #:wait-plan #:wait-price #:wait-prices #:host-wait-late #:host-wait-run
+    #:wait-way-sleep #:wait-way-spin #:wait-way-timed #:wait-way-sleep-spin #:wait-way-sleep-timed
+    #:wait-way-spin-pause #:wait-way-spin-mwaitx #:wait-way-sleep-pause #:wait-way-sleep-mwaitx
     #:find-model #:isa-model #:model-prop #:model-features #:model-has-all #:family-models #:*models*
     #:define-model-family #:with-family-models #:model-isa-of
     #:+model-select-max+ #:*model-select* #:model-select-id #:set-model-select-id
