@@ -497,6 +497,8 @@ and the files it is lowered from (`ctil_engines`, `ctil_engine_prefix_<name>`,
 
 ## Cross builds
 
+How to make one, step by step: [guides/cross-compiling.md](guides/cross-compiling.md#a-kit-for-another-host).
+
 ctil runs during the build: every step that lowers Lisp to C (the kit,
 the plans, the tables, the tests' ctil) runs `$<TARGET_FILE:ctil>`. In a
 cross build (a toolchain file, `CMAKE_CROSSCOMPILING`) the build's C
