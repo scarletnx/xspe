@@ -216,17 +216,18 @@
     (let ((m (find-mem 'arm nil))) (and (getf m :bus) (getf m :space) t))))
 (defmacro sctlr-a ()
   (if (a32-pages-p) '(arm-alignment-asked cpu) '(ldb (byte 1 1) (aref (arm-cp15 cpu) +cp15-control+))))
-;; with those pages a call, whose value recompiled code has from the machine: it runs blocks only while the bit is 0
-(defun arm-alignment-asked (cpu)
-  "SCTLR.A"
-  (declare (type arm cpu))
-  (ldb (byte 1 1) (aref (arm-cp15 cpu) +cp15-control+)))
-
 ;; a TCM region register's base and size in bytes
 (defmacro arm-tcm-base (reg) `(logand ,reg #xFFFFF000))
 (defmacro arm-tcm-size (reg) `(ash 512 (logand (ash ,reg -1) 31)))
 
 (when-a32-has (:cp15)
+
+;; SCTLR-A with the pages kept: a call, whose value recompiled code has from the machine, as it runs blocks only
+;; while the bit is 0. Here as ARM-CP15 is a model's with CP15 alone
+(defun arm-alignment-asked (cpu)
+  "SCTLR.A"
+  (declare (type arm cpu))
+  (ldb (byte 1 1) (aref (arm-cp15 cpu) +cp15-control+)))
 
 (declaim (notinline arm-cp15-written))
 (defun arm-cp15-written (cpu key value)
