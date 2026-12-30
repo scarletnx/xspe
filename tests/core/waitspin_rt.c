@@ -26,6 +26,13 @@
 #include <sys/auxv.h>
 #elif defined(__aarch64__) && defined(__APPLE__)
 #include <sys/sysctl.h>
+#endif
+
+#if defined(__FreeBSD__)
+#include <sys/param.h>
+#endif
+
+#if defined(__APPLE__)
 static inline void ctil_mach_sleep_ns(uint64_t ns)
 {
 	struct timespec ts;

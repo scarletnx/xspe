@@ -180,12 +180,16 @@ int main(void)
     return 0;
 }
 #elif defined(__aarch64__) && defined(__FreeBSD__)
+#include <sys/param.h>
 #include <sys/auxv.h>
 #ifndef AT_HWCAP
 #define AT_HWCAP 25
 #endif
 #ifndef AT_HWCAP2
 #define AT_HWCAP2 26
+#endif
+#ifndef HWCAP2_WFXT
+#define HWCAP2_WFXT (1UL << 31)
 #endif
 #define BIT(w, n) (((w) >> (n)) & 1UL)
 
@@ -197,7 +201,8 @@ static unsigned long fbsd_auxv(int which)
 
 static int fbsd_a64_isar2_wfxt(unsigned long h1)
 {
-#if !defined(__xspe_cc__) && (defined(__GNUC__) || defined(__clang__))
+#if !defined(__xspe_cc__) && (defined(__GNUC__) || defined(__clang__)) && \
+    (!defined(__FreeBSD__) || (defined(__FreeBSD_version) && __FreeBSD_version >= 1400000))
     if (BIT(h1, 11)) {
         unsigned long isar2 = 0;
         __asm__ volatile("mrs %0, S3_0_C0_C6_2" : "=r"(isar2));
@@ -233,7 +238,7 @@ int main(void)
     F(BIT(h2, 12) || BIT(h2, 14), "bf16");
     F(BIT(h2, 17), "bti");
     F(BIT(h2, 18), "mte");
-    F(BIT(h2, 31) || fbsd_a64_isar2_wfxt(h1), "wfxt");
+    F((h2 & HWCAP2_WFXT) || fbsd_a64_isar2_wfxt(h1), "wfxt");
     F(BIT(h2, 8), "frintts");
     F(BIT(h2, 15), "dgh");
     F(BIT(h1, 3), "aes");

@@ -25,10 +25,14 @@ enum {
 
 #ifndef CTIL_WAITGEN_H
 /* Standalone fallback when compiled without <build>/gen/waitgen.h (e.g. xcc / unit tests). */
+#ifdef CTIL_STEP_ASM
+#define CTIL_WAIT_STEP_ASM CTIL_STEP_ASM
+#else
 #if defined(__GNUC__) && !defined(__xspe_cc__) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(__AARCH64EB__)
 #define CTIL_WAIT_STEP_ASM 1
 #else
 #define CTIL_WAIT_STEP_ASM 0
+#endif
 #endif
 #if CTIL_WAIT_STEP_ASM && defined(__x86_64__)
 CTIL_INLINE void CTIL_N(host_step_pause)(void)
@@ -120,7 +124,7 @@ uint64_t CTIL_N(host_wait_late)(void)
 #if defined(__x86_64__) || (defined(__i386__) && defined(__SSE2__))
 #define WAIT_SPIN_X86 1
 #define WAIT_SPIN_A64 0
-#elif defined(__aarch64__) && !defined(__AARCH64EB__) && !defined(__xspe_cc__)
+#elif defined(__aarch64__) && !defined(__AARCH64EB__) && CTIL_WAIT_STEP_ASM
 #define WAIT_SPIN_X86 0
 #define WAIT_SPIN_A64 1
 #else
@@ -137,7 +141,7 @@ static int wait_has_waitpkg;      /* CPUID 7.0 ECX[5]: TPAUSE */
 
 static inline void wait_x86_pause(void)
 {
-#if defined(__x86_64__) && !defined(__xspe_cc__)
+#if defined(__x86_64__) && CTIL_WAIT_STEP_ASM
 	CTIL_N(host_step_pause)();
 #else
 	_mm_pause();
@@ -186,7 +190,7 @@ static void spin_until_x86(uint64_t end_ns, int timed)
 			return;
 		if (timed) {
 			if (wait_has_waitpkg) {
-#if defined(__x86_64__) && !defined(__xspe_cc__)
+#if defined(__x86_64__) && CTIL_WAIT_STEP_ASM
 				CTIL_N(host_step_tpause)(0ULL, (uint32_t)(dl_tsc >> 32), (uint32_t)dl_tsc);
 				continue;
 #endif
@@ -196,7 +200,7 @@ static void spin_until_x86(uint64_t end_ns, int timed)
 				uint32_t cap = left > 0xFFFFFFFFULL ? 0xFFFFFFFFu : (uint32_t)left;
 #ifdef __xspe_cc__
 				__builtin_cbc_wait(line, cap);
-#elif defined(__x86_64__)
+#elif defined(__x86_64__) && CTIL_WAIT_STEP_ASM
 				CTIL_N(host_step_monitorx)((uint64_t)(uintptr_t)line, 0ULL, 0ULL);
 				CTIL_N(host_step_mwaitx)(0xf0ULL, (uint64_t)cap, 2ULL);
 #else
@@ -231,19 +235,20 @@ static uint8_t wait_word_x86_loop(const uint32_t *p, uint32_t exp_raw, uint64_t 
 			return __atomic_load_n(p, __ATOMIC_ACQUIRE) != exp_raw ? 1u : 0u;
 		if (timed && wait_has_mwaitx) {
 			uint64_t left = ticks - k;
-			uint32_t cap = left > 0xFFFFFFFFULL ? 0xFFFFFFFFu : (uint32_t)left;
 			void *mon = (void *)((uintptr_t)p & ~(uintptr_t)63u);
 #ifdef __xspe_cc__
+			uint32_t cap = left > 1000u ? 1000u : (uint32_t)left;
 			__builtin_cbc_wait((volatile uint64_t *)mon, cap);
-#elif defined(__x86_64__)
+#elif defined(__x86_64__) && CTIL_WAIT_STEP_ASM
+			uint32_t cap = left > 0xFFFFFFFFULL ? 0xFFFFFFFFu : (uint32_t)left;
 			/* Arm MONITORX on the cache line first, then re-check the word before MWAITX. */
 			CTIL_N(host_step_monitorx)((uint64_t)(uintptr_t)mon, 0ULL, 0ULL);
 			if (__atomic_load_n(p, __ATOMIC_ACQUIRE) != exp_raw)
 				return 1u;
 			CTIL_N(host_step_mwaitx)(0xf0ULL, (uint64_t)cap, 2ULL);
 #else
+			(void)left;
 			(void)mon;
-			(void)cap;
 			wait_x86_pause();
 #endif
 		} else {
@@ -332,11 +337,13 @@ static int wait_a64_probe_wfxt(uint64_t *evtstrm_out)
 	*evtstrm_out = (h1 >> 2) & 1ULL; /* HWCAP_EVTSTRM */
 	if ((h2 >> 31) & 1ULL)            /* HWCAP2_WFXT */
 		return 1;
+#if !defined(__FreeBSD__) || (defined(__FreeBSD_version) && __FreeBSD_version >= 1400000)
 	if ((h1 >> 11) & 1ULL) {          /* HWCAP_CPUID: ID_AA64ISAR2_EL1.WFxT [3:0] >= 2 */
 		uint64_t isar2 = 0;
 		__asm__ __volatile__("mrs %0, S3_0_C0_C6_2" : "=r"(isar2));
 		return (isar2 & 0xfULL) >= 2ULL;
 	}
+#endif
 #endif
 	(void)h1;
 	(void)h2;
@@ -410,6 +417,8 @@ static void spin_until_a64(uint64_t ns, int timed)
 static uint8_t wait_word_a64_loop(const uint32_t *p, uint32_t exp_raw, uint64_t ns, int timed)
 {
 	uint64_t frq, ticks, dl;
+	const int has_wfxt = wait_a64_has_wfxt;
+	const uint64_t wfe_period = wait_a64_wfe_period_ns;
 	if (__atomic_load_n(p, __ATOMIC_ACQUIRE) != exp_raw)
 		return 1u;
 	if (ns == 0u)
@@ -431,17 +440,21 @@ static uint8_t wait_word_a64_loop(const uint32_t *p, uint32_t exp_raw, uint64_t 
 		if ((int64_t)(now - dl) >= 0)
 			return __atomic_load_n(p, __ATOMIC_ACQUIRE) != exp_raw ? 1u : 0u;
 		if (timed) {
-			uint64_t rem_ns = wait_a64_ticks_to_ns(dl - now, frq);
-			if (wait_a64_has_wfxt || rem_ns >= wait_a64_wfe_period_ns) {
-				/* Arm exclusive monitor with LDAXR first, check word, then WFET/WFE. */
+			if (has_wfxt) {
+				/* Arm exclusive monitor with LDAXR first, check word, then WFET (no load between). */
 				if (wait_a64_ldaxr32(p) != exp_raw) {
 					wait_a64_clrex();
 					return 1u;
 				}
-				if (wait_a64_has_wfxt)
-					CTIL_N(host_step_wfet)(dl);
-				else
-					CTIL_N(host_step_wfe)();
+				CTIL_N(host_step_wfet)(dl);
+				continue;
+			} else if (wait_a64_ticks_to_ns(dl - now, frq) >= wfe_period) {
+				/* Arm exclusive monitor with LDAXR first, check word, then WFE (no load between). */
+				if (wait_a64_ldaxr32(p) != exp_raw) {
+					wait_a64_clrex();
+					return 1u;
+				}
+				CTIL_N(host_step_wfe)();
 				continue;
 			}
 		}
@@ -466,7 +479,7 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 		__atomic_store_n(&wait_declared, mhz, __ATOMIC_RELAXED);
 		pthread_once(&wait_tsc_once, wait_check_tsc);
 		if (timed && !wait_has_mwaitx && !wait_has_waitpkg) {
-			if (!said_timed++)
+			if (!__atomic_exchange_n(&said_timed, 1u, __ATOMIC_RELAXED))
 				fprintf(stderr, CTIL_NAME ": a wait priced timed wait, which this core lacks "
 				        "(no MONITORX or TPAUSE): it spins on PAUSE\n");
 			timed = 0;
@@ -495,11 +508,9 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 #else
 	{
 		static uint8_t said_spin;
-		if (!said_spin) {
-			said_spin = 1;
+		if (!__atomic_exchange_n(&said_spin, 1u, __ATOMIC_RELAXED))
 			fprintf(stderr, CTIL_NAME ": a wait priced a spin (way %u), which this build's target cannot do: "
 			        "it sleeps\n", (unsigned)way);
-		}
 	}
 	(void)end;
 	(void)late;

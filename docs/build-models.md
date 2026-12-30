@@ -113,9 +113,9 @@ the forms' lists leave them out. `-mtune=generic` goes with each level. The `x86
 repo before this work: each is the worst of Skylake, Golden Cove and Zen 4 per class (`docs/cost.md`, "The generic
 models"); `x86-64-v1` has no level model, so it takes core's generic-cpu (the median of ucas's eight cores).
 
-AArch64: `armv8.0-a`, `armv8.2-a`, `armv9.0-a` set `-march=<level> -mtune=generic` [ARMARM]; `apple-m1` sets
-`-mcpu=apple-m1`. The A64 host has no cost model of its own yet (`src/isa/arm/a64/cost.lisp`: generic-cpu), so the
-level changes only the C compiler's code for now.
+AArch64: `armv8.0-a`, `armv8.2-a`, `armv9.0-a` set `-march=<level> -mtune=generic` [ARMARM] and price with
+`generic` (`generic-cpu`); `apple-m1` sets `-mcpu=apple-m1` and selects `a64-apple-m1-gcc` on A64 hosts
+(`src/isa/arm/a64/cost.lisp` provides both hardware-calibrated A64 models and GCC `-mcpu=` baselines).
 
 **Dynamic CPU** is the processor's first level (`x86-64-v1`, or `armv8.0-a` on AArch64), with **no run-time
 dispatch**. The recompilers' x86 forms gated by AVX2 or AVX-512, and the C of the kit, are compiled for the floor.

@@ -18,11 +18,11 @@ class on one machine. The build loads one model per host ISA:
 
 | CMake cache variable | Default | Models | Files |
 |---|---|---|---|
-| `XSPE_COST_CPU` | `auto` | `znver1`..`znver5`, `skl`, `skx`, `glc`, `rpl`, `x86v2`..`x86v4`, `core2`, `nocona`; `generic` | `src/isa/x86/cost/<model>.lisp`; `src/core/cost/generic.lisp` |
+| `XSPE_COST_CPU` | `auto` | `znver1`..`znver5`, `skl`, `skx`, `glc`, `rpl`, `x86v2`..`x86v4`, `core2`, `nocona`; `a64-a53`, `a64-a73`, `a64-oryon-perf`, `a64-oryon-prime`, `a64-*-gcc`; `generic` | `src/isa/x86/cost/<model>.lisp`; `src/isa/arm/a64/cost.lisp`; `src/core/cost/generic.lisp` |
 | `XSPE_COST_GPU` | `auto` | `gp108`, `gp107`, `sm75`, `ga104`, `ad102`, `raven`, `renoir`, `vangogh`, `navi22`, `raphael`, `navi44`, `g715`, `m5`; `generic`; `vkdesk`, `vkmobile`, `applegpu` | `src/isa/spirv/cost/<vendor>/<family>/<chip>.lisp`; `src/isa/spirv/cost/generic.lisp`; `src/isa/spirv/cost/generic/<name>.lisp` |
 
 A build model ([build-models.md](build-models.md)) sets both defaults: `auto` for a native CPU or GPU, the level's
-model for a CPU baseline (`x86v2`..`x86v4`, `generic` for `x86-64-v1` and AArch64), the API family's generic
+model for a CPU baseline (`x86v2`..`x86v4`, `a64-apple-m1-gcc` for `apple-m1` on AArch64, `generic` for `x86-64-v1` and AArch64 architecture levels), the API family's generic
 model for a GPU baseline (below), `generic` for a dynamic GPU.
 
 ```sh
