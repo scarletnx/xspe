@@ -383,7 +383,7 @@
                                          (list (list f (list :rf 'isa.a64::vreg f)
                                                      (or (a64-fp-kind-of-width vw) :v128) vw))))))))
                          (params (loop for i below (length src-specs)
-                                       collect (intern (format nil "S~D" i) :isel)))
+                                       collect (svref #.(core:made-names "S" 32 :isel) i)))
                          ;; Substitute both wrapped (wrap fw (:rf vreg f)) and bare (:rf vreg f) / (:reg f)
                          (sub (loop for (f pat kind vw) in src-specs for p in params
                                     append (if (member kind '(:f32 :f64))
@@ -894,7 +894,7 @@
                                    (list (list f (list :rf 'isa.a64::vreg f) :v128)))))))
                      (nregs (length src-specs))
                      (params (loop for i below (+ nregs (length imms))
-                                   collect (intern (format nil "S~D" i) :isel)))
+                                   collect (svref #.(core:made-names "S" 32 :isel) i)))
                      (src-kinds (append (mapcar #'third src-specs)
                                         (loop for f in imms
                                               collect (list :imm (or (cdr (assoc f widths)) (a64-field-width insn f)) :zext))))
