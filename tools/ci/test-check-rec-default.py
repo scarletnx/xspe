@@ -171,6 +171,22 @@ def main() -> int:
         live_errs == []
         and all(e['issues'] for e in live_entries))
 
+    # 11. Undefined variables in bare if(VAR) evaluate False (matching CMake)
+    _, rows_undef = with_tree({
+        'src/sys/undef/machine.cmake': (
+            'if(UNDEF_FEATURE_FLAG)\n'
+            '    set(XSPE_MACHINE_REC wrong)\n'
+            'endif()\n'
+            'if(NOT UNDEF_FEATURE_FLAG)\n'
+            '    set(XSPE_MACHINE_REC a32)\n'
+            'endif()\n'
+        ),
+    }, checker.build_matrix)
+    add('undefined if(VAR) is False and if(NOT VAR) is True',
+        len(rows_undef) == 1
+        and rows_undef[0]['rec'] == ['a32']
+        and rows_undef[0]['cells']['x86']['status'] == 'recompiled')
+
     fails = 0
     for name, ok in cases:
         if not ok:

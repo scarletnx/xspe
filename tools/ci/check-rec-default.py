@@ -248,8 +248,19 @@ def eval_cond(raw: str, env: dict[str, list[str]], cache: dict[str, list[str]]) 
                 return bool(re.search(val_of(rhs_tok, rhs_q), lhs))
             return lhs in env.get(rhs_tok, ())
         pos += 1
+        if not q and '$' not in tok:
+            if tok in env:
+                v = ';'.join(env[tok])
+                return bool(v) and v.upper() not in BOOL_FALSE and not v.upper().endswith('-NOTFOUND')
+            u = tok.upper()
+            if u in ('1', 'ON', 'YES', 'TRUE', 'Y'):
+                return True
+            try:
+                return float(tok) != 0.0
+            except ValueError:
+                return False
         v = val_of(tok, q)
-        return v.upper() not in BOOL_FALSE
+        return bool(v) and v.upper() not in BOOL_FALSE and not v.upper().endswith('-NOTFOUND')
 
     return parse_or()
 
@@ -478,7 +489,11 @@ def check_rec_on_request(root: Path, declared_hosts: list[str]) -> tuple[list[di
                 continue
 
             host = var[len(REC_ON_REQUEST_PREFIX):]
-            vals = [a for a, _ in args[1:]]
+            vals: list[str] = []
+            for a, q in args[1:]:
+                if not q and a == 'CACHE':
+                    break
+                vals.append(a)
             if not vals:
                 continue  # explicit unset via set(VAR)
 
@@ -541,9 +556,10 @@ def build_matrix(root: Path) -> tuple[list[str], list[dict]]:
             for host in rules.hosts:
                 pairs = rules.rec_pairs(host, cpu, rec) if rec else []
                 on_req_reason = ' '.join(env.get(f'{REC_ON_REQUEST_PREFIX}{host}', ())).strip()
+                on_req_active = bool(on_req_reason) and on_req_reason.upper() not in BOOL_FALSE
                 if interp_forced:
                     status = 'forced_interp'
-                elif pairs and on_req_reason:
+                elif pairs and on_req_active:
                     status = 'on_request'
                 elif pairs:
                     status = 'recompiled'
