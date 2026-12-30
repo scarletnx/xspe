@@ -702,7 +702,8 @@ class FileListResolver:
         self._initialized = True
 
     def _extract_core_cmake_block(self) -> str:
-        """Extract the XSPE_CORE block from src/files.cmake verbatim."""
+        """Extract the XSPE_CORE block from src/files.cmake verbatim, and its one-line XSPE_CORE_<NAME> file lists,
+        which src/isel/files.cmake inserts."""
         fc = self.repo_root / "src" / "files.cmake"
         text = fc.read_text(encoding="utf-8", errors="replace")
         start = text.find("set(XSPE_LISP\n")
@@ -711,6 +712,8 @@ class FileListResolver:
             raise RuntimeError("could not locate XSPE_CORE block in src/files.cmake")
         block = text[start:end + len("set(XSPE_CORE ${XSPE_LISP})")]
         src_dir = (self.repo_root / "src").as_posix()
+        named = re.findall(r"^set\(XSPE_CORE_\w+ \$\{CMAKE_CURRENT_LIST_DIR\}[^\n]*\)$", text, re.M)
+        block = "\n".join([block, *named])
         return block.replace("${CMAKE_CURRENT_LIST_DIR}", src_dir)
 
     def _resolve_via_cmake(self, gen_dir: Path) -> None:
@@ -742,8 +745,6 @@ set(XSPE_GUESTS "")
 set(XSPE_GPU "vk")
 set(XSPE_GPU_ISAS "spirv;vk")
 set(XSPE_WITH_EXPLORE OFF)
-set(XSPE_CORE_FMODEL_EXACT "{repo_posix}/src/core/fmodelexact.lisp")
-set(XSPE_CORE_FMODEL_UNSAFE "{repo_posix}/src/core/fmodelunsafe.lisp")
 set(XSPE_CORE_GRV "")
 set(xspe_cpu_hosts a64 a32 i386 ppc rv64 x86)
 macro(set_property)
