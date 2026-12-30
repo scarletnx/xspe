@@ -128,17 +128,52 @@
              '(far (addiu 3 3 1) (addu 5 4 3) (sw 5 #x10 20) (addu 7 7 6) (j loop) (sll 0 0 0)))
      #x08904000)))
 
+;; The VFPU's programs, drawn from a seed of their own (the programs above and their registers stay as they are): the
+;; vector instructions with a plan, the prefixes among them (one pending sends the next instruction to the
+;; interpreter), no branches. The singles start as the values of *VFPU-EDGES*.
+(defconstant +nvfpu+ 8)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *vfpu-names*
+    '("VADD.S" "VADD.P" "VADD.T" "VADD.Q" "VSUB.S" "VSUB.Q" "VMOV.S" "VMOV.Q" "VABS.Q" "VNEG.P" "VZERO.Q" "VIDT.Q"
+      "VCST.S" "VIIM.S" "VFIM.S" "VI2F.Q" "VMMOV.Q" "VCMP.S" "VCMP.Q" "VPFXS" "VPFXT" "VPFXD" "MFVC" "MTVC" "ADDIU"))
+  (defparameter *vfpu-edges*
+    #(#x00000000 #x80000000 #x3F800000 #xBF800000 #x7F800000 #xFF800000 #x7F800001 #xFFC00000 #x7F7FFFFF #xFF7FFFFF
+      #x00800000 #x00000001 #x807FFFFF #x00800001 #x4B000000 #x3EAAAAAB))
+  (defun vfpu-insn ()
+    (let ((insn (find-insn 'isa.mips::allegrex (intern (nth (lcg (length *vfpu-names*)) *vfpu-names*) :isa.mips))))
+      (apply #'isa-encode 'isa.mips::allegrex (insn-name insn)
+             (loop for (f nil w) in (insn-fields insn)
+                   for n = (symbol-name f)
+                   append (list (intern n :keyword)
+                                (cond ((member n '("RS" "RT" "RD") :test #'string=) (1+ (lcg 25)))
+                                      ;; a single, or a control register (the prefixes and the conditions among them)
+                                      ((string= n "VCD") (if (= (lcg 4) 0) (+ 128 (lcg 4)) (lcg 128)))
+                                      (t (lcg (ash 1 w)))))))))
+  (defun vfpu-programs ()
+    (let ((*seed* 20261230))
+      (loop for k below +nvfpu+
+            collect (append (loop repeat (- +rlen+ 2) collect (vfpu-insn))
+                            (isa.mips::mips-assemble :allegrex (list (list 'j (program-org k)) '(sll 0 0 0))
+                                                     (+ (program-org k) (* 4 (- +rlen+ 2)))))))))
+
 (defmacro define-programs ()
-  (let* ((progs (all-programs)) (words (append (apply #'append progs) *selfmod* *selfmod-far*)))
+  (let* ((progs (all-programs)) (words (append (apply #'append progs) *selfmod* *selfmod-far*))
+         (vfpu (apply #'append (vfpu-programs))))
     `(progn
        (defconstant +nprogs+ ,(length progs))
        (defconstant +selfmod-at+ ,(* +rlen+ (length progs)) "where the self-modifying loop's words are in *WORDS*")
        (defconstant +selfmod-len+ ,(length *selfmod*))
        (defconstant +selfmod-far-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*)) "and the far one's")
        (defconstant +selfmod-far-len+ ,(length *selfmod-far*))
-       (declaim (type (simple-array u32 (,(length words))) *words*)
+       (defconstant +vfpu-at+ ,(length words) "where the VFPU's programs are in *WORDS*")
+       (defconstant +nedges+ ,(length *vfpu-edges*))
+       (declaim (type (simple-array u32 (,(length *vfpu-edges*))) *edges*))
+       (defparameter *edges* (make-array ,(length *vfpu-edges*) :element-type '(unsigned-byte 32)
+                                         :initial-contents ',(coerce *vfpu-edges* 'list)))
+       (declaim (type (simple-array u32 (,(+ (length words) (length vfpu)))) *words*)
                 (type (simple-array u32 (,(* 32 (length progs)))) *init*))
-       (defparameter *words* (make-array ,(length words) :element-type '(unsigned-byte 32) :initial-contents ',words))
+       (defparameter *words* (make-array ,(+ (length words) (length vfpu)) :element-type '(unsigned-byte 32)
+                                   :initial-contents ',(append words vfpu)))
        (defparameter *init*
          (make-array ,(* 32 (length progs)) :element-type '(unsigned-byte 32)
                      :initial-contents ',(loop repeat (* 32 (length progs)) collect (lcg (ash 1 32))))))))
@@ -163,12 +198,15 @@
     (setf (isa.mips::mips-slotk cpu) 0 (isa.mips::mips-slota cpu) 0 (isa.mips::mips-fcch cpu) 0
           (isa.mips::mips-hi cpu) 0 (isa.mips::mips-lo cpu) 0 (isa.mips::mips-fcr31 cpu) 0)
     (dotimes (i 32)
-      (setf (aref (isa.mips::mips-gpr cpu) i) (if (< k 0) 0 (aref *init* (+ (* 32 k) i)))
+      (setf (aref (isa.mips::mips-gpr cpu) i) (if (< k 0) 0 (aref *init* (+ (* 32 (mod k +nprogs+)) i)))
             (aref (isa.mips::mips-fpr cpu) i) 0))
     (setf (aref (isa.mips::mips-gpr cpu) 0) 0
           (aref (isa.mips::mips-gpr cpu) 27) #x00010000
           (aref (isa.mips::mips-gpr cpu) 28) #x04000000
           (aref (isa.mips::mips-gpr cpu) 29) +data+)
+    (dotimes (i 128)
+      (setf (aref (isa.mips::mips-vfr cpu) i) (aref *edges* (mod (* (+ i 1) (+ (mod k +nvfpu+) 3)) +nedges+))))
+    (setf (aref (isa.mips::mips-vfc cpu) 3) #x3F)
     nil))
 
 (declaim (type u64 *ran*))
@@ -188,10 +226,10 @@
   (wrap 64 (+ (* h 31) (logxor x (ash h -17)))))
 
 ;; the state compared, a part a value: the CPU's registers, its other slots, the data
-(defconstant +parts+ 55)
-(declaim (type (simple-array u64 (55)) *got* *was*))
-(defparameter *got* (make-array 55 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *was* (make-array 55 :element-type '(unsigned-byte 64) :initial-element 0))
+(defconstant +parts+ 56)
+(declaim (type (simple-array u64 (56)) *got* *was*))
+(defparameter *got* (make-array 56 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *was* (make-array 56 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun state-parts ()
   "*GOT* = the state, a part a value: 0-31 the GPRs, then hi lo pc npc nnpc bd jmp exc slotk slota fcch llbit
@@ -215,14 +253,21 @@
     (dotimes (i 256) (setq h (mix h (isa.mips::mips-bus-read32 (+ #x00010000 (* 4 i))))))
     (setf (aref *got* 51) h)
     (setf (aref *got* 52) (isa.mips::mips-lfr cpu) (aref *got* 53) (isa.mips::mips-ldr cpu)
-          (aref *got* 54) (isa.mips::mips-bt cpu)))
+          (aref *got* 54) (isa.mips::mips-bt cpu))
+    ;; the VFPU's singles, conditions and prefixes
+    (setq h 0)
+    (dotimes (i 128) (setq h (mix h (aref (isa.mips::mips-vfr cpu) i))))
+    (setq h (mix (mix (mix (mix h (aref (isa.mips::mips-vfc cpu) 3)) (isa.mips::mips-pfxs cpu)) (isa.mips::mips-pfxt cpu))
+                 (isa.mips::mips-pfxd cpu)))
+    (setf (aref *got* 55) h))
   nil)
 
 (defun parts-hash (a)
-  (declare (type (simple-array u64 (55)) a))
+  "of the parts but the VFPU's, which SAY-VFPU prints of its programs"
+  (declare (type (simple-array u64 (56)) a))
   (let ((h 0))
     (declare (type u64 h))
-    (dotimes (i +parts+) (setq h (mix h (aref a i))))
+    (dotimes (i 55) (setq h (mix h (aref a i))))
     h))
 
 (defun say-part (i)
@@ -236,7 +281,7 @@
         ((= i 44) (host-write-string "fpr0")) ((= i 45) (host-write-string "fpr1")) ((= i 46) (host-write-string "fcr31"))
         ((= i 47) (host-write-string "fcco")) ((= i 48) (host-write-string "ran")) ((= i 49) (host-write-string "data"))
         ((= i 50) (host-write-string "vram")) ((= i 51) (host-write-string "scratchpad")) ((= i 52) (host-write-string "lfr"))
-        ((= i 53) (host-write-string "ldr")) (t (host-write-string "bt")))
+        ((= i 53) (host-write-string "ldr")) ((= i 54) (host-write-string "bt")) (t (host-write-string "vfpu")))
   nil)
 
 (defun arm (pc from n k on)
@@ -283,6 +328,9 @@
   (dotimes (k +nprogs+)
     (host-write-string "prog ") (host-write-dec k)
     (compare (+ (if (= (mod k 3) 2) #x80000000 0) +org+) (* k +rlen+) +rlen+ k))
+  (dotimes (k +nvfpu+)
+    (host-write-string "vfpu ") (host-write-dec k) (host-write-string " ")
+    (compare (+ (if (= (mod k 3) 2) #x80000000 0) +org+) (+ +vfpu-at+ (* k +rlen+)) +rlen+ (+ +nprogs+ k)))
   (host-write-string "self-modifying loop")
   (compare #x08902000 +selfmod-at+ +selfmod-len+ -1)
   (host-write-string "a loop rewritten from another line")
