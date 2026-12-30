@@ -638,7 +638,8 @@ table a host in `src/hostisa/<option>/<host>.lisp`.
 **One vocabulary.** A call's waits are the same fields wherever it is
 described: `src/core/cost.lisp`'s `defapicall` (`*api-call-fields*`:
 `:kind :on :operands :reads :writes :gives :takes :holds :fd :splits
-:on-mode :cost :price :p99 :after :late`). `defhostcmd` is `defapicall`
+:on-mode :cost :price :p99 :after :late`, and for a sleep on a word
+`:word :check :queue :ends :wakes :timeout :call :arm :fails :needs`). `defhostcmd` is `defapicall`
 under the host ISA's API, plus a grv node kind (`defgrv-kind "isa.cmd"
 :set :isa :effect t`); a src/isa API's call says `:price (MODEL GROUP)`,
 its CPU a cost model's measured `defvkcost` fit (lavapipe's:

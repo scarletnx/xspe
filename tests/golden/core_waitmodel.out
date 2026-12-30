@@ -1,0 +1,62 @@
+ok   futex FUTEX_WAIT_PRIVATE, one waiter: 33 states, no wake is lost
+ok   futex FUTEX_WAIT_PRIVATE, one waiter with a deadline: 58 states, no wake is lost
+ok   futex FUTEX_WAIT_PRIVATE, two waiters of one word: 341 states, no wake is lost
+ok   futex FUTEX_WAIT_PRIVATE, two of one word, one with a deadline: 576 states, no wake is lost
+ok   futex FUTEX_WAIT_PRIVATE, two words, one is woken: 127 states, no wake is lost
+ok   futex FUTEX_WAIT_PRIVATE, two words, all are woken: 325 states, no wake is lost
+ok   umtx UMTX_OP_WAIT_UINT_PRIVATE, one waiter: 33 states, no wake is lost
+ok   umtx UMTX_OP_WAIT_UINT_PRIVATE, one waiter with a deadline: 58 states, no wake is lost
+ok   umtx UMTX_OP_WAIT_UINT_PRIVATE, two waiters of one word: 341 states, no wake is lost
+ok   umtx UMTX_OP_WAIT_UINT_PRIVATE, two of one word, one with a deadline: 576 states, no wake is lost
+ok   umtx UMTX_OP_WAIT_UINT_PRIVATE, two words, one is woken: 127 states, no wake is lost
+ok   umtx UMTX_OP_WAIT_UINT_PRIVATE, two words, all are woken: 325 states, no wake is lost
+ok   the kernel compares, one waiter: 33 states, no wake is lost
+ok   the kernel compares, one waiter with a deadline: 58 states, no wake is lost
+ok   the kernel compares, two waiters of one word: 341 states, no wake is lost
+ok   the kernel compares, two of one word, one with a deadline: 576 states, no wake is lost
+ok   the kernel compares, two words, one is woken: 127 states, no wake is lost
+ok   the kernel compares, two words, all are woken: 325 states, no wake is lost
+ok   the kernel compares, the wake after the lock, one waiter: 51 states, no wake is lost
+ok   the kernel compares, the wake after the lock, one waiter with a deadline: 99 states, no wake is lost
+ok   the kernel compares, the wake after the lock, two waiters of one word: 701 states, no wake is lost
+ok   the kernel compares, the wake after the lock, two of one word, one with a deadline: 1233 states, no wake is lost
+ok   the kernel compares, the wake after the lock, two words, one is woken: 241 states, no wake is lost
+ok   the kernel compares, the wake after the lock, two words, all are woken: 549 states, no wake is lost
+ok   one queue for several words, one waiter: 33 states, no wake is lost
+ok   one queue for several words, one waiter with a deadline: 58 states, no wake is lost
+ok   one queue for several words, two waiters of one word: 309 states, no wake is lost
+ok   one queue for several words, two of one word, one with a deadline: 544 states, no wake is lost
+ok   one queue for several words, two words, one is woken: 143 states, no wake is lost
+ok   one queue for several words, two words, all are woken: 353 states, no wake is lost
+ok   one queue for several words, the wake after the lock, one waiter: 51 states, no wake is lost
+ok   one queue for several words, the wake after the lock, one waiter with a deadline: 99 states, no wake is lost
+ok   one queue for several words, the wake after the lock, two waiters of one word: 649 states, no wake is lost
+ok   one queue for several words, the wake after the lock, two of one word, one with a deadline: 1181 states, no wake is lost
+ok   one queue for several words, the wake after the lock, two words, one is woken: 255 states, no wake is lost
+ok   one queue for several words, the wake after the lock, two words, all are woken: 668 states, no wake is lost
+ok   a watch, then a second look, one waiter: 42 states, no wake is lost
+ok   a watch, then a second look, one waiter with a deadline: 64 states, no wake is lost
+ok   a watch, then a second look, two waiters of one word: 661 states, no wake is lost
+ok   a watch, then a second look, two of one word, one with a deadline: 997 states, no wake is lost
+ok   a watch, then a second look, two words, one is woken: 258 states, no wake is lost
+ok   a watch, then a second look, two words, all are woken: 681 states, no wake is lost
+ok   a watch, then a second look, the wake after the lock, one waiter: 49 states, no wake is lost
+ok   a watch, then a second look, the wake after the lock, one waiter with a deadline: 83 states, no wake is lost
+ok   a watch, then a second look, the wake after the lock, two waiters of one word: 960 states, no wake is lost
+ok   a watch, then a second look, the wake after the lock, two of one word, one with a deadline: 1525 states, no wake is lost
+ok   a watch, then a second look, the wake after the lock, two words, one is woken: 341 states, no wake is lost
+ok   a watch, then a second look, the wake after the lock, two words, all are woken: 928 states, no wake is lost
+ok   a condition variable, one waiter: 19 states, no wake is lost
+ok   a condition variable, one waiter with a deadline: 39 states, no wake is lost
+ok   a condition variable, two waiters of one word: 145 states, no wake is lost
+ok   a condition variable, two of one word, one with a deadline: 278 states, no wake is lost
+ok   a condition variable, two words, one is woken: 53 states, no wake is lost
+ok   a condition variable, two words, all are woken: 115 states, no wake is lost
+ok   BROKEN: a watch without the second look, one waiter: 38 states, a wake is lost
+ok   BROKEN: a wake of one in a queue of several words, two words, one is woken: 153 states, a wake is lost
+ok   BROKEN: the word read after the lock is let go, one waiter: 48 states, a wake is lost
+ok   BROKEN: the wake does not count the word, one waiter: 27 states, a wake is lost
+ok   BROKEN: the waiter enters after the lock is let go, one waiter: 61 states, a wake is lost
+ok   BROKEN: the permit is given without the lock, one waiter: 73 states, a wake is lost
+waitmodel: 0 wrong
+[exit 0]

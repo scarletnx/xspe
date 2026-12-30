@@ -2,7 +2,7 @@
 # hostos.cmake - write (defmodel host-os :role :facts ...) for Lisp host layers (src/hostisa/netbody.lisp).
 # Extracts OS ABI constants, struct offsets, errno/GAI/sockopt maps directly from the target C compiler's
 # system headers via a compile-only probe (cmake/hostos_probe.c) so cross-compiles work without executing
-# target binaries. Loaded only after plan searches (xspe_host_layers), so host OS facts never bust caches.
+# target binaries; the wait's (src/hostisa/wait/futex.lisp, umtx.lisp) by cmake/hostos_waitprobe.c. Loaded only after plan searches (xspe_host_layers), so host OS facts never bust caches.
 
 set(_XSPE_HOSTOS_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
@@ -71,6 +71,52 @@ function(_xspe_hostos_parse_probe probe_obj out_var)
     set(${out_var}
         "  :abi (${_abi_items})\n  :errno-map (${_err_items})\n  :gai-map (${_gai_items})\n  :sockopt-map (${_opt_items})"
         PARENT_SCOPE)
+endfunction()
+
+# _xspe_hostos_wait(<sys> <out var>): the facts of a sleep on a word (cmake/hostos_waitprobe.c) as :wait-abi (...), empty
+# where the kit's system SYS is none that has a row in src/hostisa/wait. A kit for Android asks the NDK's compiler, as its
+# own C does, on whatever system the build runs
+function(_xspe_hostos_wait sys out_var)
+    set(${out_var} "" PARENT_SCOPE)
+    if(XSPE_PLATFORM STREQUAL "android")
+        set(sys android)
+    elseif(NOT sys MATCHES "^(linux|freebsd)$" OR CMAKE_C_COMPILER_ID STREQUAL "XCC")
+        return()
+    endif()
+    set(_src "${_XSPE_HOSTOS_DIR}/hostos_waitprobe.c")
+    if(XSPE_PLATFORM STREQUAL "android")
+        set(_prop XSPE_HOSTOS_WAITPROBE_android)
+    else()
+        set(_prop XSPE_HOSTOS_WAITPROBE)
+    endif()
+    get_property(_facts GLOBAL PROPERTY ${_prop})
+    if(NOT _facts)
+        set(_dir "${CMAKE_BINARY_DIR}/CMakeFiles/hostos_waitprobe")
+        set(_obj "${_dir}/hostos_waitprobe.a")
+        file(MAKE_DIRECTORY "${_dir}")
+        if(XSPE_PLATFORM STREQUAL "android")
+            execute_process(COMMAND ${XSPE_ANDROID_LAUNCHER} cc -c ${_src} -o ${_obj}
+                RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
+            if(_rc EQUAL 0)
+                set(_ok TRUE)
+            else()
+                set(_ok FALSE)
+            endif()
+        else()
+            set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+            try_compile(_ok "${_dir}" SOURCES ${_src} COPY_FILE "${_obj}" OUTPUT_VARIABLE _out)
+        endif()
+        if(NOT _ok)
+            message(FATAL_ERROR "hostos.cmake: ${_src} does not compile for ${sys}:\n${_out}")
+        endif()
+        _xspe_hostos_parse_probe("${_obj}" _facts)
+        if(NOT _facts MATCHES ":abi \\(([^)]*:etimedout [^)]*)\\)")
+            message(FATAL_ERROR "hostos.cmake: ${_obj} has no @XABI records")
+        endif()
+        set(_facts "${CMAKE_MATCH_1}")
+        set_property(GLOBAL PROPERTY ${_prop} "${_facts}")
+    endif()
+    set(${out_var} "\n  :wait-abi (${_facts})" PARENT_SCOPE)
 endfunction()
 
 function(xspe_write_hostos out_path net_host_val)
@@ -179,12 +225,13 @@ function(xspe_write_hostos out_path net_host_val)
         set(_extra "\n${_cached}")
     endif()
 
+    _xspe_hostos_wait(${_sys} _wait)
     get_filename_component(_dir "${out_path}" DIRECTORY)
     file(MAKE_DIRECTORY "${_dir}")
     file(WRITE "${out_path}.new"
         ";;;; hostos.lisp - host OS, arch, net-host and header-probed ABI facts (cmake/hostos.cmake). GENERATED.\n"
         "(in-package :core)\n"
         "(defmodel host-os :role :facts\n"
-        "  :sys :${_sys} :arch :${_arch} :ptr-bytes ${_ptr} :net-host :${_nh}${_extra})\n")
+        "  :sys :${_sys} :arch :${_arch} :ptr-bytes ${_ptr} :net-host :${_nh}${_extra}${_wait})\n")
     configure_file("${out_path}.new" "${out_path}" COPYONLY)
 endfunction()
