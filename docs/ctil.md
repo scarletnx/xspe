@@ -186,6 +186,13 @@ path of a file loaded: the same bytes from another file are the same input.
 * `(%input-digest NAME)` is SHA-256 of ctil's identity, the notes so far and
   NAME, as 64 hex digits. Two evaluations that read the same things before
   they ask give the same digest.
+* A file that is being loaded counts as far as the form that is evaluated
+  now: what is behind it has not been read, so nothing can follow from it. An
+  edit of a file's later forms (a recompiler's run loops) leaves the keys that
+  its earlier ones ask for (the recompiler's emitters). While a form is being
+  read (`#.`), its own bytes are not known yet, and the rest of the file
+  counts. `(%input-digest NAME t)` counts the file whole: for a digest that is
+  kept and names what later forms of the same file do.
 * The identity is that of ctil's evaluator sources and eval engines
   (`cmake/ctilid.cmake`): its evaluator C, the Lisp it loads first, the
   containers' bounds a flag gives (`CTIL_SOURCES_ID`), and the stage-2 C

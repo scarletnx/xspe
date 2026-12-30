@@ -9,8 +9,11 @@
  * files it loads first (ctil_lisp_paths): their bytes are inputs as loads, so the ctil of another
  * tree built the same from the same sources is the same ctil.
  *
- *   (%input-digest NAME)   -> the digest as 64 hex digits (an error when ctil cannot read its own
- *                            binary: /proc/self/exe, else the path it was started by)
+ *   (%input-digest NAME [WHOLE]) -> the digest as 64 hex digits (an error when ctil cannot read its own
+ *                            binary: /proc/self/exe, else the path it was started by). A file that is being
+ *                            loaded counts as far as the form that is evaluated now: nothing has read what is
+ *                            behind it. With WHOLE true it counts whole: for who keeps the digest and asks with it
+ *                            for what later forms of the same file do
  *   (%input-last)          -> (COUNT . LAST): how many files and settings were read so far, and the last one, a
  *                            string of its kind and its name; a name looked up is none of them
  *   (%notes-mark)          remember the notes; (%notes-reset) puts them back as they were, so that a search leaves
@@ -738,6 +741,54 @@ const char *ctil_uncanon_path(const char *path, char *buf, size_t cap)
 	return path;
 }
 
+/* the files that are being loaded, the innermost last: what of each LOAD has not read yet. An error that leaves a LOAD
+ * leaves its entry (and its bytes) too; the next form of an outer file drops it */
+typedef struct {
+	const char *at, *end;
+	int reading; /* a form from AT on is being read (its #. are evaluated), and is not noted yet */
+} load_frame;
+static load_frame *loads;
+static int nloads, capload;
+
+int ctil_load_begin(const char *bytes, size_t n)
+{
+	if (nloads == capload) {
+		load_frame *q = realloc(loads, (size_t)(capload = capload ? 2 * capload : 16) * sizeof *loads);
+		if (!q)
+			ctil_error(ABSENT, "%%input-digest: no memory for the notes of %d files", nloads);
+		loads = q;
+	}
+	loads[nloads].at = bytes;
+	loads[nloads].end = bytes + n;
+	loads[nloads].reading = 0;
+	return nloads++;
+}
+
+void ctil_load_reading(int load)
+{
+	nloads = load + 1;
+	loads[load].reading = 1;
+}
+
+/* the form that ends at NEXT was read: a note, before it is evaluated */
+void ctil_load_form(int load, const char *next)
+{
+	load_frame *f = &loads[load];
+	nloads = load + 1;
+	note_into(&inputs, "form", "", 0, f->at, (size_t)(next - f->at));
+	f->at = next;
+	f->reading = 0;
+}
+
+/* the end of the file: what stands behind its last form */
+void ctil_load_end(int load)
+{
+	load_frame *f = &loads[load];
+	note_into(&inputs, "end", "", 0, f->at, (size_t)(f->end - f->at));
+	nloads = load;
+}
+
+/* a file is loaded: its forms' bytes are noted as they are read (ctil_load_form) */
 void ctil_note_load(const char *path, const void *bytes, size_t n)
 {
 	sha256 s;
@@ -747,7 +798,7 @@ void ctil_note_load(const char *path, const void *bytes, size_t n)
 	}
 	inputs_read++;
 	snprintf(input_last, sizeof input_last, "load %s", path);
-	note_into(&inputs, "load", "", 0, bytes, n);
+	note_into(&inputs, "load", "", 0, "", 0);
 	flush_plain();
 	ctil_sha_init(&s);
 	note_into(&s, "load", "", 0, bytes, n);
@@ -1378,11 +1429,15 @@ DEF(p_input_digest)
 	sha256 s;
 	unsigned char d[32];
 	char hex[65];
+	int i;
 	if (!inputs_begun) {
 		ctil_sha_init(&inputs);
 		inputs_begun = 1;
 	}
 	s = inputs; /* the notes go on after this digest */
+	for (i = 0; i < nloads; i++)
+		if (loads[i].reading || (CONSP(CDR(args)) && A1 != NIL))
+			note_into(&s, "rest", "", 0, loads[i].at, (size_t)(loads[i].end - loads[i].at));
 	if (!ctil_id_add(&s))
 		ctil_error(form, "%%input-digest: ctil cannot read its own binary (/proc/self/exe, nor %s): no digest for %.*s",
 			   ctil_argv0 ? ctil_argv0 : "a path it was started by", (int)nn, name);
@@ -1973,7 +2028,7 @@ void digest_init(void)
 	defprim("%FORM-LINES", p_form_lines, 1, 1);
 	defprim("%FORM-LINES-SET", p_form_lines_set, 2, 2);
 	defprim("%CACHE-NAMES", p_cache_names, 1, 1);
-	defprim("%INPUT-DIGEST", p_input_digest, 1, 1);
+	defprim("%INPUT-DIGEST", p_input_digest, 1, 2);
 	defprim("%CTIL-BUILD", p_ctil_build, 0, 0);
 	defprim("%CACHE-READ", p_cache_read, 1, 2);
 	defprim("%INPUT-LAST", p_input_last, 0, 0);

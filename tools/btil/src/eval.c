@@ -2607,7 +2607,7 @@ void load_file(const char *path)
 	long sz;
 	reader r;
 	L x;
-	int id;
+	int id, load;
 	long seg, prev = -1;
 	if (!f)
 		ctil_error(ABSENT, "cannot open %s", path);
@@ -2677,7 +2677,8 @@ void load_file(const char *path)
 			return;
 		}
 	}
-	ctil_note_load(path, buf, (size_t)sz); /* an input of %INPUT-DIGEST (digest.c): its bytes */
+	ctil_note_load(path, buf, (size_t)sz); /* an input of %INPUT-DIGEST (digest.c) */
+	load = ctil_load_begin(buf, (size_t)sz);
 	seg = ctil_form_seg();
 	ctil_form_file_start(seg, buf);
 	reader_init(&r, buf, (size_t)sz, id);
@@ -2689,8 +2690,10 @@ void load_file(const char *path)
 		for (;;) {
 			const char *at = r.p;
 			ctil_read_form_begin();
+			ctil_load_reading(load);
 			if (!read_form(&r, &x))
 				break;
+			ctil_load_form(load, r.p);
 			/* each form's bytes for %FORM-DIGEST (digest.c), with the blank and comments before it */
 			prev = ctil_form_begin(seg, at, (size_t)(r.p - at));
 			load_toplevel = x;
@@ -2700,6 +2703,7 @@ void load_file(const char *path)
 		load_file_id = outer_id;
 		load_toplevel = outer_top;
 	}
+	ctil_load_end(load);
 	ctil_form_file_end(seg);
 	ctil_read_pkg_restore(&saved_rpkg);
 	free(buf);

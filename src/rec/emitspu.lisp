@@ -314,11 +314,11 @@
 
   (defvar *spu-kept*
     #+ctil (let ((dir (core::%setting "search-cache")))
-             (and dir (string/= dir "") (format nil "~A/~A" dir (subseq (core::%input-digest "values of the SPU, 1") 0 48))))
+             (and dir (string/= dir "") (format nil "~A/~A" dir (subseq (core::%input-digest "values of the SPU, 1" t) 0 48))))
     #-ctil nil
     "where the build's search cache keeps what this file finds (KEPT-SEARCH), the name's begin: the digest of all that was
-     read before it (the SPU's description, the tiles, the cover, the prover), which is what a plan follows from. The
-     number is this file's own way to ask them")
+     read before it (the SPU's description, the tiles, the cover, the prover), which is what a plan follows from, and
+     of this file whole, whose later forms ask them")
 
   (defun spu-kept (key find)
     "FIND's value for KEY, a form, from the build's search cache when it has it"

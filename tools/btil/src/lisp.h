@@ -606,6 +606,12 @@ void ctil_note_input(const char *kind, const void *a, size_t na, const void *b, 
 /* ... and of the run cache: a file loaded (its bytes), opened for reading (read whole here), probed, an
  * environment value read (NULL: not set) */
 void ctil_note_load(const char *path, const void *bytes, size_t n);
+/* ... whose N BYTES LOAD now reads (they stay until it ends) -> its number for the others: before each form is read,
+ * when it was read up to NEXT and is to be evaluated, and at the end */
+int ctil_load_begin(const char *bytes, size_t n);
+void ctil_load_reading(int load);
+void ctil_load_form(int load, const char *next);
+void ctil_load_end(int load);
 typedef struct {
 	uint32_t h[8];
 	uint64_t n;
