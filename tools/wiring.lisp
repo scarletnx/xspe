@@ -1,0 +1,449 @@
+;;;; wiring.lisp - one kit as a net, written as SVG (tools/wiring-map.py kit).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Loaded last, after a machine's files, tools/ci/undefined-names.lisp and the case's facts (*W-FILES*, the files
+;;;; loaded, and names that wiring-map.py takes from the case). It reads what the kit declared (*DEVICES*, *BUSMAPS*,
+;;;; *MODELS*, *UNITS*, *API-CALLS*) and walks every function (undefined-names.lisp's walk, macros expanded) to see which
+;;;; file calls which. Nothing of the machine runs and no name of a machine or device is written here.
+;;;; It prints the SVG between the lines "<?xml" and "</svg>".
+
+(in-package :core)
+
+(defvar *w-def* (make-hash-table :test 'eq) "function symbol -> file index")
+(defvar *w-line* (make-hash-table :test 'eq) "function symbol -> line")
+(defvar *w-made* nil "(prefix package file) of the functions a form makes under a prefix")
+(defvar *w-dev* (make-hash-table :test 'equal) "device name -> (file . line)")
+(defvar *w-bus* (make-hash-table :test 'equal) "bus map name -> (file . line)")
+(defvar *w-names* (make-hash-table :test 'equal) "name of a definition -> the files that define it")
+(defvar *w-first* (make-hash-table) "file -> line of its first function")
+(defvar *w-called* (make-hash-table :test 'equal) "(from . to) -> calls, between files; FROM -1: a generated function")
+(defvar *w-mentioned* (make-hash-table) "file -> another file writes one of its names")
+(defvar *w-main* (make-hash-table) "file -> it holds the machine's entry")
+
+;;; ---- reading the files -----------------------------------------------------------------------------
+
+(defun w-delim (c)
+  (member c '(#\Space #\Tab #\( #\) #\' #\` #\, #\" #\Return)))
+
+(defun w-tokens (line)
+  "the words of LINE before its comment"
+  (let ((end (or (position #\; line) (length line))) (start nil) (out nil))
+    (dotimes (i end)
+      (if (w-delim (char line i))
+          (when start (push (subseq line start i) out) (setf start nil))
+          (unless start (setf start i))))
+    (when start (push (subseq line start end) out))
+    (nreverse out)))
+
+(defun w-bare (token)
+  "TOKEN without its package, upper case"
+  (let ((at (position #\: token :from-end t)))
+    (string-upcase (if at (subseq token (1+ at)) token))))
+
+(defun w-indent (line)
+  (let ((n (position-if-not (lambda (c) (char= c #\Space)) line))) (or n 0)))
+
+(defun w-define (k package name line)
+  (let ((s (and (find-package package) (find-symbol name (find-package package)))))
+    (when (and s (fboundp s) (not (macro-function s)) (not (gethash s *w-def*)))
+      (setf (gethash s *w-def*) k (gethash s *w-line*) line))))
+
+(defun w-scan (k path)
+  "the definitions of the file PATH, number K"
+  (with-open-file (in path)
+    (let ((package "CL-USER") (n 0))
+      (loop for line = (read-line in nil)
+            while line
+            do (incf n)
+               (let* ((tok (and (< (w-indent line) 5) (< (w-indent line) (length line))
+                                (char= (char line (w-indent line)) #\() (w-tokens line)))
+                      (op (and tok (string-downcase (first tok))))
+                      (name (and tok (rest tok) (w-bare (second tok)))))
+                 (cond ((null name))
+                       ((equal op "in-package") (setf package (string-upcase (string-trim "#:\"" (second tok)))))
+                       ((equal op "define-device-access")
+                        (push (list (concatenate 'string name "-") package k) *w-made*)
+                        (setf (gethash name *w-dev*) (cons k n))
+                        (unless (gethash k *w-first*) (setf (gethash k *w-first*) n)))
+                       ((equal op "defbusmap")
+                        (push (list (concatenate 'string name "-") package k) *w-made*)
+                        (setf (gethash name *w-bus*) (cons k n))
+                        (unless (gethash k *w-first*) (setf (gethash k *w-first*) n)))
+                       ((equal op "define-machine-entry") (setf (gethash k *w-main*) t))
+                       ((and (>= (length op) 3) (equal (subseq op 0 3) "def"))
+                        (when (member op '("defun" "defdevice" "defdevreg" "defunit" "defhle") :test #'equal)
+                          (cond ((equal op "defdevice") (unless (gethash name *w-dev*) (setf (gethash name *w-dev*) (cons k n))))
+                                ((equal op "defdevreg"))
+                                (t (unless (gethash k *w-first*) (setf (gethash k *w-first*) n)))))
+                        (w-define k package name n)
+                        (unless (member k (gethash name *w-names*)) (push k (gethash name *w-names*))))
+                       ((equal op "define-machine-options") (setf (gethash k *w-main*) t))))))))
+
+(defun w-mentions (k path)
+  "mark the files whose names PATH writes"
+  (with-open-file (in path)
+    (loop for line = (read-line in nil)
+          while line
+          do (dolist (token (w-tokens line))
+               (dolist (g (gethash (w-bare token) *w-names*))
+                 (unless (= g k) (setf (gethash g *w-mentioned*) t)))))))
+
+(defun w-file-of (s)
+  "the file that defines the function S, or nil"
+  (or (gethash s *w-def*)
+      (let ((name (symbol-name s)) (package (and (symbol-package s) (package-name (symbol-package s)))))
+        (dolist (m *w-made* nil)
+          (when (and (equal package (second m)) (eql 0 (search (first m) name)))
+            (return (third m)))))))
+
+;;; ---- the walk ----------------------------------------------------------------------------------------
+
+(defun un-name (name local)
+  "undefined-names.lisp's, and the call noted"
+  (cond ((or (not (symbolp name)) (member name local) (macro-function name)) nil)
+        ((fboundp name)
+         (un-push name)
+         (let ((to (w-file-of name)) (from (or (and *un-owner* (w-file-of *un-owner*)) -1)))
+           (when (and to (/= to from))
+             (incf (gethash (cons from to) *w-called* 0)))))
+        (t nil)))
+
+(defun w-walk ()
+  (maphash (lambda (s k) (declare (ignore k)) (un-push s)) *w-def*)
+  ;; a macro that refuses its form would end the walk: none is expected in a kit that check-machines passes
+  (setf *standard-output* *standard-output*)
+  (loop while *un-queue*
+        do (let* ((f (pop *un-queue*)) (def (%fn-lambda f)))
+             (when def
+               (setf *un-owner* f *un-guarded* nil *un-missed* nil)
+               (un-guards (cdr def))
+               (un-walk-lambda (car def) (cdr def) nil nil)))))
+
+;;; ---- the groups ----------------------------------------------------------------------------------------
+
+(defun w-split (path)
+  (loop with start = 0
+        for at = (position #\/ path :start start)
+        collect (subseq path start at)
+        while at
+        do (setf start (1+ at))))
+
+(defun w-join (parts)
+  (format nil "~{~A~^/~}" parts))
+
+(defun w-own-p (path)
+  (dolist (p *w-own* nil)
+    (when (eql 0 (search p path)) (return t))))
+
+(defun w-host-p (path)
+  (eql 0 (search "src/hostisa/" path)))
+
+(defun w-group (path fold)
+  "the node that the file PATH belongs to: itself for a console's own file (its folder when FOLD), else its folder"
+  (let* ((p (w-split path)) (n (length p)))
+    (cond ((w-own-p path) (if (and fold (> n 4)) (w-join (subseq p 0 4)) path))
+          ((<= n 3) (w-join (subseq p 0 (1- n))))
+          (t (w-join (subseq p 0 3))))))
+
+(defun w-pc-isa-p (group)
+  "the instruction set of the PC or its card: an src/isa folder that is no processor of the console"
+  (and (eql 0 (search "src/isa/" group))
+       (notany (lambda (g) (equal group (format nil "src/isa/~A" g))) *w-guests*)))
+
+(defun w-column (group)
+  (cond ((w-own-p (concatenate 'string group "/")) 2)
+        ((w-host-p (concatenate 'string group "/")) 4)
+        ((w-pc-isa-p group) 4)
+        (t 3)))
+
+(defun w-common-p (group)
+  "called by nearly everything: its lines would hide the rest"
+  (or (eql 0 (search "src/core" group)) (eql 0 (search "src/lib" group))))
+
+;;; ---- JSON ---------------------------------------------------------------------------------------------------
+
+(defvar *w-nodes* nil "(id kind group label file line), the last first")
+(defvar *w-links* nil "(from to how n), the last first")
+(defvar *w-loose* nil "ids")
+
+(defun w-node (id kind group label &optional file line)
+  (push (list id kind group label file line) *w-nodes*))
+
+(defun w-link (from to how n)
+  (push (list from to how n) *w-links*))
+
+(defun w-str (s)
+  (if s
+      (format nil "\"~{~A~}\"" (loop for i below (length s)
+                                     for c = (char s i)
+                                     collect (case c (#\" "\\\"") (#\\ "\\\\") (#\Newline " ") (t c))))
+      "null"))
+
+(defun w-gid (group)
+  "the id of the node of a file or folder"
+  (format nil "~A:~A" (if (search ".lisp" group) "file" "dir") group))
+
+(defun w-json ()
+  (format t "JSON-BEGIN~%{\"kit\":~A,\"mode\":~A,\"commit\":~A,~%\"nodes\":[~%" (w-str *w-kit*) (w-str *w-mode*) (w-str *w-commit*))
+  (loop for x in (reverse *w-nodes*)
+        for i from 0
+        do (destructuring-bind (id kind group label file line) x
+             (format t "~:[~;,~]{\"id\":~A,\"kind\":~A,\"group\":~A,\"label\":~A,\"file\":~A,\"line\":~A}~%"
+                     (> i 0) (w-str id) (w-str kind) (w-str group) (w-str label) (w-str file) (if line (format nil "~D" line) "null"))))
+  (format t "],~%\"links\":[~%")
+  (loop for x in (reverse *w-links*)
+        for i from 0
+        do (destructuring-bind (from to how n) x
+             (format t "~:[~;,~]{\"from\":~A,\"to\":~A,\"how\":~A,\"n\":~D}~%" (> i 0) (w-str from) (w-str to) (w-str how) n)))
+  (format t "],~%\"loose\":[~{~A~^,~}]}~%JSON-END~%" (mapcar #'w-str (reverse *w-loose*))))
+
+;;; ---- SVG -------------------------------------------------------------------------------------------------
+
+(defun w-esc (s)
+  (if (notany (lambda (c) (member c '(#\& #\< #\> #\"))) s)
+      s
+      (format nil "~{~A~}" (loop for i below (length s)
+                                 for c = (char s i)
+                                 collect (case c (#\& "&amp;") (#\< "&lt;") (#\> "&gt;") (#\" "&quot;") (t c))))))
+
+(defun w-cut (s n)
+  (if (> (length s) n) (concatenate 'string (subseq s 0 (- n 2)) "..") s))
+
+(defun w-url (path &optional line)
+  (format nil "https://github.com/scarletnx/xspe/blob/~A/~A~@[#L~D~]" *w-commit* path line))
+
+(defun w-text (x y s &optional (class "t") (anchor "start"))
+  (format t "<text x=\"~D\" y=\"~D\" class=\"~A\" text-anchor=\"~A\">~A</text>~%" x y class anchor (w-esc s)))
+
+(defun w-box (x y w h class label sub title url &optional (edges nil))
+  "one node, its lines to others inside its group, so that pointing at it shows them"
+  (format t "<g class=\"n\">~%")
+  (dolist (e edges) (format t "~A~%" e))
+  (when url (format t "<a href=\"~A\">~%" (w-esc url)))
+  (format t "<rect x=\"~D\" y=\"~D\" width=\"~D\" height=\"~D\" rx=\"4\" class=\"~A\"/>~%" x y w h class)
+  (format t "<title>~A</title>~%" (w-esc title))
+  (w-text (+ x 8) (+ y 14) label)
+  (when sub (w-text (+ x 8) (+ y 27) sub "s"))
+  (when url (format t "</a>~%"))
+  (format t "</g>~%"))
+
+(defun w-curve (x1 y1 x2 y2 class count)
+  (let ((mid (floor (+ x1 x2) 2)))
+    (format nil "<path class=\"~A\" d=\"M~D ~D C~D ~D ~D ~D ~D ~D\" stroke-width=\"~,1F\"/>"
+            class x1 y1 mid y1 mid y2 x2 y2 (min 4.0 (+ 0.8 (/ count 12.0))))))
+
+;;; ---- the picture -------------------------------------------------------------------------------------------
+
+(defun w-strip (s)
+  "a console maker's name is not written"
+  (dolist (maker '("Nintendo " "Sony " "Microsoft ") s)
+    (let ((at (search maker s)))
+      (when at (setf s (concatenate 'string (subseq s 0 at) (subseq s (+ at (length maker)))))))))
+
+(defun w-mhz (hz)
+  (if hz (format nil "~,2F MHz" (/ hz 1000000.0)) "clock not declared in the model"))
+
+(defun w-symbols (x out)
+  (cond ((consp x) (w-symbols (cdr x) (w-symbols (car x) out)))
+        ((and x (symbolp x) (not (keywordp x)) (fboundp x) (w-file-of x)) (adjoin (w-file-of x) out))
+        (t out)))
+
+(defun w-draw ()
+  (let* ((n (length *w-files*))
+         (paths (coerce *w-files* 'vector))
+         (own-count (count-if #'w-own-p *w-files*))
+         (fold (> own-count 45))
+         (group-of (make-array n))
+         (members (make-hash-table :test 'equal))
+         (order nil)
+         (row (make-hash-table :test 'equal))
+         (out (make-hash-table :test 'equal))
+         (calls (make-hash-table :test 'equal))
+         (callers (make-hash-table))
+         (dead nil))
+    (dotimes (k n)
+      (let ((g (w-group (aref paths k) fold)))
+        (setf (aref group-of k) g)
+        (unless (gethash g members) (push g order))
+        (push k (gethash g members))))
+    (setf order (nreverse order))
+    (maphash (lambda (edge count)
+               (let ((from (car edge)) (to (cdr edge)))
+                 (setf (gethash to callers) t)
+                 (when (>= from 0)
+                   (let ((a (aref group-of from)) (b (aref group-of to)))
+                     (unless (equal a b)
+                       (incf (gethash (cons a b) calls 0) count))))))
+             *w-called*)
+    ;; loaded, has functions, and no other file calls or even writes one of its names
+    (dotimes (k n)
+      (when (and (gethash k *w-first*) (not (gethash k callers)) (not (gethash k *w-mentioned*)) (not (gethash k *w-main*)))
+        (push k dead)))
+    (setf dead (nreverse dead))
+    (let* ((columns (loop for c in '(2 3 4)
+                          collect (sort (remove-if-not (lambda (g) (= (w-column g) c)) (copy-list order)) #'string<)))
+           (mine (first columns)) (shared (second columns)) (host (third columns))
+           (xs '(0 0 350 700 1055)) (ws '(0 270 230 250 215))
+           (top 120)
+           (boxes nil) (left-y top) (height 0))
+      ;; where each node stands
+      (loop for column in columns
+            for c from 2
+            do (let ((y (if (= c 4) (+ top 0) top)))
+                 (dolist (g column)
+                   (setf (gethash g row) (list c y))
+                   (incf y 34))
+                 (setf height (max height y))))
+      ;; the console: processors, memory maps, devices
+      (dolist (m (reverse *models*))
+        (when (eq (getf (cdr m) :role) :machine)
+          (w-node (format nil "proc:~A" (car m)) "processor" "console" (w-strip (string (car m))))
+          (push (list left-y 34 "con" (w-strip (string (car m))) (w-mhz (getf (cdr m) :clock-hz))
+                      (w-strip (or (getf (cdr m) :doc) "")) nil nil)
+                boxes)
+          (incf left-y 40)))
+      (dolist (g *w-guests*)
+        (let ((files (loop for k below n when (eql 0 (search (format nil "src/isa/~A/" g) (aref paths k))) collect k)))
+          (w-node (format nil "proc:~A" g) "processor" "console" g (format nil "src/isa/~A" g))
+          (when files (w-link (format nil "proc:~A" g) (w-gid (aref group-of (first files))) "declared" 1))
+          (push (list left-y 34 "con" (format nil "processor: ~A" g) (format nil "~D files of its instructions" (length files))
+                      (format nil "declared guest ~A" g) nil
+                      (let ((to (and files (aref group-of (first files)))))
+                        (and to (list (list to 1 "dec")))))
+                boxes)
+          (incf left-y 40)))
+      (dolist (b (reverse *busmaps*))
+        (let* ((name (symbol-name (first b)))
+               (where (gethash name *w-bus*))
+               (lines (third b))
+               (to nil))
+          (dolist (l lines) (setf to (w-symbols (cdddr l) to)))
+          (w-node (format nil "map:~(~A~)" name) "memory" "console" (format nil "~(~A~)" name)
+                  (and where (aref paths (car where))) (and where (cdr where)))
+          (let* ((shown (subseq lines 0 (min 14 (length lines))))
+                 (h (+ 22 (* 12 (length shown)) (if (> (length lines) 14) 12 0)))
+                 (links nil))
+            (dolist (k to)
+              (let* ((g (aref group-of k)) (at (assoc g links :test #'equal)))
+                (if at (incf (second at)) (push (list g 1 "dec") links))))
+            (dolist (l links) (w-link (format nil "map:~(~A~)" name) (w-gid (first l)) "declared" (second l)))
+            (push (list left-y h "bus" (format nil "memory map: ~(~A~)" name) nil
+                        (format nil "~A~@[: ~A~]~%~{~(~A~)~^, ~}" name (and where (format nil "~A line ~D" (aref paths (car where)) (cdr where)))
+                                (mapcar #'first lines))
+                        (and where (w-url (aref paths (car where)) (cdr where)))
+                        links
+                        (append (mapcar (lambda (l) (format nil "~(~A~)  ~A" (first l) (if (integerp (second l)) (format nil "~8,'0X" (second l)) ""))) shown)
+                                (and (> (length lines) 14) (list (format nil "... and ~D more" (- (length lines) 14))))))
+                  boxes)
+            (incf left-y (+ h 6)))))
+      (dolist (d (reverse *devices*))
+        (let* ((name (symbol-name (car d)))
+               (where (gethash name *w-dev*))
+               (regs (length (getf (cdr d) :regs))))
+          (w-node (format nil "dev:~(~A~)" name) "device" "console" (format nil "~(~A~)" name)
+                  (and where (aref paths (car where))) (and where (cdr where)))
+          (when where (w-link (format nil "dev:~(~A~)" name) (w-gid (aref group-of (car where))) "declared" 1))
+          (push (list left-y 34 "dev" (format nil "device: ~(~A~)" name) (format nil "~D registers" regs)
+                      (if where (format nil "~A declared in ~A line ~D" name (aref paths (car where)) (cdr where)) name)
+                      (and where (w-url (aref paths (car where)) (cdr where)))
+                      (and where (list (list (aref group-of (car where)) 1 "dec"))))
+                boxes)
+          (incf left-y 40)))
+      (setf boxes (nreverse boxes))
+      (setf height (max height left-y))
+      (maphash (lambda (edge count) (w-link (w-gid (car edge)) (w-gid (cdr edge)) "called" count)) calls)
+      (dolist (k dead)
+        (let ((id (format nil "loose:~A" (aref paths k))))
+          (w-node id "file" "loose" (subseq (aref paths k) 4) (aref paths k) (gethash k *w-first*))
+          (push id *w-loose*)))
+      ;; the lines from each node
+      (maphash (lambda (edge count)
+                 (let ((a (car edge)) (b (cdr edge)))
+                   (let ((pa (gethash a row)) (pb (gethash b row)))
+                     (when (and pa pb (< (first pa) (first pb)) (not (w-common-p b)))
+                       (push (w-curve (+ (nth (first pa) xs) (nth (first pa) ws)) (+ (second pa) 15)
+                                      (nth (first pb) xs) (+ (second pb) 15) "walk" count)
+                             (gethash a out))))))
+               calls)
+      ;; the folded-away list at the bottom
+      (let* ((per 3)
+             (dead-y (+ height 40))
+             (dead-h (+ 40 (* 17 (ceiling (max 1 (length dead)) per))))
+             (total (+ dead-y dead-h 90)))
+        (format t "<?xml version=\"1.0\" encoding=\"UTF-8\"?>~%")
+        (format t "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1280 ~D\" width=\"1280\" height=\"~D\" font-family=\"system-ui,sans-serif\">~%" total total)
+        (format t "<style>~%.bg{fill:#fff}.t{font-size:12px;fill:#191919}.s{font-size:10px;fill:#555}.h{font-size:18px;font-weight:700;fill:#191919}.c{font-size:13px;font-weight:700;fill:#191919}
+rect{stroke-width:1}.con{fill:#eef4fd;stroke:#257de0}.bus{fill:#eef4fd;stroke:#257de0}.dev{fill:#f4f4f4;stroke:#777}.own{fill:#e9f8f4;stroke:#00886a}.sh{fill:#f6f6f6;stroke:#999}.pc{fill:#fdf1ea;stroke:#c65a1e}.dead{fill:#fff4f4;stroke:#c62828;stroke-dasharray:5 3}
+path{fill:none;opacity:.38}.walk{stroke:#1c4f91}.dec{stroke:#7a3fb0;stroke-dasharray:6 4}
+.n:hover path{opacity:1;stroke-width:2.5}.n:hover rect{stroke-width:2.5}
+</style>~%")
+        (format t "<rect class=\"bg\" x=\"0\" y=\"0\" width=\"1280\" height=\"~D\"/>~%" total)
+        (w-text 10 26 (format nil "xspe wiring: ~A, mode ~A" *w-title* *w-mode*) "h")
+        (w-text 10 46 (format nil "Made from commit ~A (~A). ~D Lisp files are in this kit's list. A file that is loaded is not the same as a file that is used when a game runs."
+                              *w-commit* *w-date* n))
+        (w-text 10 64 "Solid line: a function of one file calls a function of the other (the compiler's reading, macros expanded). Dashed line: the kit declares the link. Thicker: more calls.")
+        (w-text 10 80 "Point at a box to light its lines; click to open the file. Calls into src/core and src/lib are not drawn: nearly everything uses them. Calls inside one column are in the hover text.")
+        (w-text 10 106 "1. The console (declared)" "c")
+        (w-text 350 106 "2. Its own code in xspe" "c")
+        (w-text 700 106 "3. Code shared with other consoles" "c")
+        (w-text 1055 106 "4. Toward the PC" "c")
+        ;; the console's boxes
+        (dolist (bx boxes)
+          (destructuring-bind (y h class label sub title url links &optional lines) bx
+            (let ((edges (loop for (g count kind) in links
+                               for p = (gethash g row)
+                               when p collect (w-curve 280 (+ y 15) (nth (first p) xs) (+ (second p) 15) kind count))))
+              (format t "<g class=\"n\">~%")
+              (dolist (e edges) (format t "~A~%" e))
+              (when url (format t "<a href=\"~A\">~%" (w-esc url)))
+              (format t "<rect x=\"10\" y=\"~D\" width=\"270\" height=\"~D\" rx=\"4\" class=\"~A\"/>~%<title>~A</title>~%" y h class (w-esc title))
+              (w-text 18 (+ y 14) (w-cut label 40))
+              (when sub (w-text 18 (+ y 27) sub "s"))
+              (loop for l in lines
+                    for i from 0
+                    do (w-text 24 (+ y 28 (* 12 i)) (w-cut l 46) "s"))
+              (when url (format t "</a>~%"))
+              (format t "</g>~%"))))
+        ;; the files and folders
+        (dolist (g (append mine shared host))
+          (destructuring-bind (c y) (gethash g row)
+            (let* ((ks (reverse (gethash g members)))
+                   (file (and (null (rest ks)) (equal g (aref paths (first ks)))))
+                   (in (loop for e being the hash-keys of calls when (equal (cdr e) g) collect (car e)))
+                   (to (loop for e being the hash-keys of calls when (equal (car e) g) collect (cdr e)))
+                   (name (if (eql 0 (search (if (= c 2) *w-own-first* "src/") g))
+                             (subseq g (length (if (= c 2) *w-own-first* "src/")))
+                             (subseq g 4))))
+              (w-node (w-gid g) (if file "file" "folder") (case c (2 "own") (3 "shared") (t "pc")) name g)
+              (w-box (nth c xs) y (nth c ws) 30
+                     (case c (2 "own") (3 "sh") (t "pc"))
+                     (w-cut name 34)
+                     (format nil "~:[~D files, ~;~*~]called by ~D, calls ~D~:[~; (lines not drawn)~]" file (length ks) (length in) (length to) (w-common-p g))
+                     (format nil "~A~%~:[files: ~{~A~^, ~}~%~;~*~]called by: ~{~A~^, ~}~%calls: ~{~A~^, ~}" g file
+                             (mapcar (lambda (k) (car (last (w-split (aref paths k))))) ks)
+                             (sort in #'string<) (sort to #'string<))
+                     (if file (w-url g) (format nil "https://github.com/scarletnx/xspe/tree/~A/~A" *w-commit* g))
+                     (gethash g out)))))
+        ;; loaded, and nobody calls it
+        (format t "<rect x=\"10\" y=\"~D\" width=\"1260\" height=\"~D\" rx=\"6\" class=\"dead\"/>~%" dead-y dead-h)
+        (w-text 20 (+ dead-y 20) (format nil "! Loaded, and nobody calls it: ~D files with functions that no other file of this kit calls or even names" (length dead)) "c")
+        (loop for k in dead
+              for i from 0
+              do (let ((x (+ 20 (* 420 (mod i per)))) (y (+ dead-y 40 (* 17 (floor i per)))) (line (gethash k *w-first*)))
+                   (format t "<a href=\"~A\">~%<text x=\"~D\" y=\"~D\" class=\"t\">~A<title>~A line ~D</title></text>~%</a>~%"
+                           (w-esc (w-url (aref paths k) line)) x y
+                           (w-esc (w-cut (format nil "~A :~D" (subseq (aref paths k) 4) line) 60)) (aref paths k) line)))
+        (when (null dead) (w-text 20 (+ dead-y 40) "none"))
+        (w-text 10 (+ dead-y dead-h 30) (format nil "~D processing units are declared (their own thread or card): ~{~(~A~)~^, ~}" (length *units*) (mapcar #'car *units*)))
+        (w-text 10 (+ dead-y dead-h 48) (format nil "~D calls of the computer's graphics and system interfaces are declared with their costs." (length *api-calls*)))
+        (w-text 10 (+ dead-y dead-h 66) "Not shown: who raises an interrupt, and calls made only through a table of addresses. A ring of files that only call each other counts as called.")
+        (format t "</svg>~%")
+        (w-json)))))
+
+(defun w-run ()
+  (let ((k -1))
+    (dolist (f *w-files*) (w-scan (incf k) (concatenate 'string *w-root* f)))
+    (setf k -1)
+    (dolist (f *w-files*) (w-mentions (incf k) (concatenate 'string *w-root* f))))
+  (w-walk)
+  (w-draw))
