@@ -2,19 +2,20 @@ el3-el1-el0 cold: 64 steps, state F96AA65C01DF8274 same
 el3-el1-el0 warm: 64 steps, state F96AA65C01DF8274 same
 el3-el1-el0 budget3: 64 steps, state F96AA65C01DF8274 same
 el1 chained loop: 100 steps, state 879D82A81F347A60 same
-exc mid-block dabort: 9 steps, state E7A16FC6ECFBA3A7 same
-exc mid-block undef: 8 steps, state FA555E1849473495 same
-exc inst abort: 8 steps, state 133F72EB9240F8EE same
-exc pc align: 9 steps, state 04A9FC4359ACF630 same
-exc sp align: 7 steps, state 530F0B8944E13A63 same
-irq daifclr boundary: 11 steps, state A8C430A8ADA84CDB same
-irq mid-block mmio: 13 steps, state 736A3E55D6E52933 same
-irq virtual + wfi: 7 steps, state DBEF0FA29F0A3F34 same
-mmu remap + tlbi: 17 steps, state 0EB6A01C381A3459 same
-code inv store: 14 steps, state 1A37FF46D2BE355F same
-code inv ic-ivau: 14 steps, state 1A37FF46D2BE355F same
-code inv ic-iallu: 14 steps, state 1A37FF46D2BE355F same
-fp-trap cpacr_el1: 11 steps, state 6E67B3CAAE5C6EB7 same
+el0-svc epoch reuse: 200 steps, state 32FCD9A4C5907817 same
+exc mid-block dabort: 9 steps, state FA6BAF6E134CDD68 same
+exc mid-block undef: 8 steps, state C09C08B8B1547F62 same
+exc inst abort: 8 steps, state A5661A4A4E7C7802 same
+exc pc align: 9 steps, state 3F8D655025D9F201 same
+exc sp align: 7 steps, state 2A9F9FFE6E7B206E same
+irq daifclr boundary: 11 steps, state D92BB1371E589157 same
+irq mid-block mmio: 13 steps, state 40F38F5278D8F89F same
+irq virtual + wfi: 7 steps, state C98302DFCA27B16F same
+mmu remap + tlbi: 17 steps, state E0965C150E292F72 same
+code inv store: 14 steps, state 7C7DBCDBC7101738 same
+code inv ic-ivau: 14 steps, state 7C7DBCDBC7101738 same
+code inv ic-iallu: 14 steps, state 7C7DBCDBC7101738 same
+fp-trap cpacr_el1: 11 steps, state 8D4964B95F3BACE5 same
 fp-trap cptr_el3: 9 steps, state 3D1F2DA235651690 same
 simd zero-fallback: 25 steps, state B246D1CCF01283C6 same
 simd plan coverage: native 25, ran-native 25, fallback 0 ok

@@ -259,9 +259,13 @@
   nil)
 
 ;; a CPU that keeps pages it may store to without asking the bus (the main cores') does not keep a marked one
-(declaim (notinline soc-watch-added))
+(declaim (notinline soc-watch-added soc-code-written))
 (defun soc-watch-added ()
   "hook called when a page gets its mark; overridden by CCPLEX"
+  nil)
+(defun soc-code-written (pa)
+  "hook called when any bus master (BPMP, ADSP, APB-DMA) writes RAM at physical PA; overridden by CCPLEX"
+  (declare (type u64 pa) (ignorable pa))
   nil)
 
 (declaim (inline soc-watch soc-watched-p soc-watch-store))
@@ -280,6 +284,7 @@
   "a store to memory at physical PA"
   (declare (type u64 pa))
   (when (/= (aref *soc-watch* (ldb (byte 12 12) pa)) 0) (soc-watch-drop))
+  (soc-code-written pa)
   nil)
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
 ;; words 0-3 the TSEC key (slot 12), 4-7 the TSEC root key (slot 13), from --keys (soc/boot.lisp); words

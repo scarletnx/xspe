@@ -226,6 +226,12 @@
   "a page got its mark: no core goes on storing to it without the bus"
   (a64-data-write-flush-all))
 
+(defun soc-code-written (pa)
+  "a bus master (BPMP, ADSP, APB-DMA) wrote RAM at PA: drop any cached A57 block on its page"
+  (declare (type u64 pa))
+  (when (/= *a64-code-watch* 0) (a64-code-written pa))
+  nil)
+
 (defun ccplex-sync-excl-mask ()
   "rebuild *A64-EXCL-MASK* from the four cores' A64-EXCL-ON flags (after reset or state load)"
   (setq *a64-excl-mask* 0)
