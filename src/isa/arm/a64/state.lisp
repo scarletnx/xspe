@@ -89,7 +89,10 @@
       (pmint 0 :type (unsigned-byte 32))
       ;; recompiler per-address-space link context tag (src/rec/a64.lisp) and MMU generation (mmu.lisp)
       (link-ctx 0 :type (unsigned-byte 64))
-      (mmu-gen 0 :type (unsigned-byte 64)))))
+      (mmu-gen 0 :type (unsigned-byte 64))
+      ;; where the wide space holds the pages that a load and a store of now find at once (mmu.lisp, "The data pages")
+      (load-pages 0 :type (unsigned-byte 64))
+      (store-pages 0 :type (unsigned-byte 64)))))
 
 ;; SVE's predicate registers (sve.lisp): P0-P15 and FFR, VL/8 bits each, one bit a vector byte (the
 ;; 128-bit vector length described is 16)
@@ -164,6 +167,9 @@
   (excl-size :width 8 :slot a64-excl-size)
   (excl-lo :width 64 :slot a64-excl-lo)
   (excl-hi :width 64 :slot a64-excl-hi)
+  (:when (model-has-all (isa-model 'a64) '(:mmu))
+    (load-pages :width 64 :slot a64-load-pages)
+    (store-pages :width 64 :slot a64-store-pages))
   ;; SVE's predicate registers P0-P15 and FFR, only in a model that has SVE: VL/8 bits each, one a byte of
   ;; the vector (the 128-bit vector length described is 16; sve.lisp refuses another)
   (:when (model-has-all (isa-model 'a64) '(:sve))
@@ -187,7 +193,7 @@
 (defmacro define-a64-mem ()
   (if (a64-has :mmu)
       ;; a57: every access a body makes is a virtual address, translated (mmu.lisp's A64-VA-READ8 ..)
-      '(defmem a64 :order :le :addr-width 64 :bus a64-va)
+      '(defmem a64 :order :le :addr-width 64 :bus a64-va :space 64)
       `(defmem a64 :order :le :addr-width 64 :space ,(if (build-has :hle) 64 39) :fastmem ,(and (build-has :hle) t))))
 (define-a64-mem)
 

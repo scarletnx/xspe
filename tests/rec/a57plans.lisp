@@ -3,8 +3,8 @@
 ;;;;
 ;;;; Loaded before src/rec/a64.lisp in tests/rec/tests.cmake (rec_a57_x86): searches,
 ;;;; samples and proves the plans of the scalar, branch, SIMD and FP instructions
-;;;; exercised by a57diff.lisp under the a57 model (with :bus a64-va memory left to
-;;;; the interpreter's own access functions).
+;;;; exercised by a57diff.lisp under the a57 model, and its loads and stores through the
+;;;; pages that the MMU keeps (src/isel/guest-a64.lisp).
 
 (in-package :isel)
 
@@ -27,7 +27,10 @@
       "MUL-ADVSIMD-VEC" "MLA-ADVSIMD-VEC" "DUP-ADVSIMD-GEN"
       "SHL-ADVSIMD-LEFT-SIMD" "USHR-ADVSIMD-RIGHT-SIMD" "SSHR-ADVSIMD-RIGHT-SIMD"
       "FABS-ADVSIMD" "FNEG-ADVSIMD"
-      "FADD-FLOAT" "FSUB-FLOAT" "FMUL-FLOAT"))
+      "FADD-FLOAT" "FSUB-FLOAT" "FMUL-FLOAT"
+      "LDR-32-UIMM" "LDR-64-UIMM" "LDR-64-POST" "LDR-64-PRE" "LDR-64-REG" "LDRB-UIMM" "LDRH-UIMM" "LDRSW-UIMM"
+      "STR-32-UIMM" "STR-64-UIMM" "STR-64-POST" "STR-64-PRE" "STR-64-REG" "STRB-UIMM" "STRH-UIMM"
+      "LDP-64-OFF" "LDP-64-POST" "STP-64-OFF" "STP-64-PRE"))
 
   (let ((names (mapcar (lambda (n) (intern n :isa.a64)) *a57diff-names*))
         (what "a64 (a57) -> x86-64, rec_a57_x86's instructions"))

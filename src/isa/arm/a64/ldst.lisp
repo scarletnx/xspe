@@ -36,13 +36,9 @@
 ;; (CheckSPAlignment); nothing in el0
 (defmacro sp-align-check ()
   (if (a64-has :el3)
-      '(when (and (= rn 31) (/= (logand (aref (a64-x cpu) 31) 15) 0)
-                  (= (bit-at (let ((el (a64-el cpu)))
-                               (case el (0 (ash (sreg sctlr-el1) -1)) (1 (sreg sctlr-el1)) (2 (sreg sctlr-el2))
-                                     (t (sreg sctlr-el3))))
-                             3)
-                     1))
-        (raise-sync +ec-sp-align+ 0))
+      '(when (and (= rn 31) (/= (logand (reg gpr 31) 15) 0))
+        (a64-sp-misaligned cpu)
+        (when (/= (a64-exc cpu) 0) (return-from a64-sem 0)))
       nil))
 
 ;; a57: an access that must be aligned to BYTES (an exclusive, an acquire, a

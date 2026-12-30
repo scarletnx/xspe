@@ -180,6 +180,62 @@
 (defparameter *a64-dr-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *a64-dw-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *a64-dw-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+;;; ---- The data pages ----
+;;; The pages of the caches above that are plain memory, once more in the wide space, where recompiled code finds one
+;;; with a load of its own (src/isel/guest-a64.lisp): 64 entries by the page, each of two words, the page's VA (all ones:
+;;; no page) and what makes a VA of it its PA when added. A table for each core slot, EL0 and EL1, loads and stores: the
+;;; code that runs reads the two of its core and EL at A64-LOAD-PAGES and A64-STORE-PAGES. A page is in the stores' only
+;;; while no block is made of it and no watch is set, so a store found there tells nobody. +A64-NO-PAGES+ is a table
+;;; without a page: EL2's and EL3's, and the stores' while another core has its exclusive monitor armed. The place is the
+;;; top of the wide space, 39 bits or the build's fewer, where no machine of this model has memory
+(defconstant +a64-page-tables+ 64)
+(defconstant +a64-pages-at+ (- (ash 1 (build-value :guest-space-bits 39)) #x20000))
+(defconstant +a64-no-pages+ (+ +a64-pages-at+ (* 1024 +a64-page-tables+)))
+(declaim (type (simple-array (unsigned-byte 64) (64)) *a64-pages-kept*))
+(defparameter *a64-pages-kept* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+  "of each table the entries that have a page, a bit each")
+(define-run-variables *a64-pages-kept*)
+
+(declaim (inline a64-pages-table))
+(defun a64-pages-table (slot el store)
+  "the table of core SLOT at EL (0 or 1) for its loads (STORE 0) or stores (1)"
+  (declare (type u32 slot el store))
+  (the u64 (+ +a64-pages-at+ (ash (the u64 (logior (ash slot 2) (ash el 1) store)) 10))))
+
+(defun a64-pages-clear ()
+  "no table has a page: at first, and where memory or the tables in it are others"
+  ;; +A64-NO-PAGES+ is the table after the last
+  (dotimes (i (* 64 (+ +a64-page-tables+ 1))) (wmem-write 64 (+ +a64-pages-at+ (* 16 i)) #xFFFFFFFFFFFFFFFF :le))
+  (dotimes (i +a64-page-tables+) (setf (aref *a64-pages-kept* i) 0))
+  nil)
+
+(defun a64-pages-forget (table all)
+  "TABLE's pages go: ALL 1 every one, 0 those of the lower half"
+  (declare (type u32 table all))
+  (let ((kept (aref *a64-pages-kept* table)) (left 0) (at (+ +a64-pages-at+ (ash (the u64 table) 10))))
+    (declare (type u64 kept left at))
+    (loop
+      (when (= kept 0) (return))
+      (let* ((i (ctz 64 kept)) (e (+ at (* 16 i))))
+        (declare (type u32 i) (type u64 e))
+        (setq kept (logand kept (- kept 1)))
+        (if (or (= all 1) (= (bit-at (wmem-read 64 e :le) 55) 0))
+            (wmem-write 64 e #xFFFFFFFFFFFFFFFF :le)
+            (setq left (logior left (ash (the u64 1) i))))))
+    (setf (aref *a64-pages-kept* table) left))
+  nil)
+
+(defun a64-store-pages-forget ()
+  "no core stores through a kept page: a page got a block's code or a mark"
+  (dotimes (k 32) (a64-pages-forget (+ (* 2 k) 1) 1))
+  nil)
+
+(declaim (notinline a64-code-page-p a64-page-keep))
+(defun a64-code-page-p (pa)
+  "is a recompiled block made of the page at PA? Redefined by src/rec/a64.lisp"
+  (declare (type u64 pa) (ignore pa))
+  nil)
+
 ;; Bitmask of core slots (0..15) that currently have an armed local exclusive monitor (a64-excl-on = 1).
 ;; Allows A64-WRITE's direct RAM fast path to skip bus snooping when no other core holds a monitor.
 (defparameter *a64-excl-mask* 0)
@@ -232,11 +288,25 @@
   (dotimes (i +a64-data-total+)
     (setf (aref *a64-dr-tag* i) 0
           (aref *a64-dw-tag* i) 0))
+  (a64-pages-clear)
   nil)
 
 (defun a64-data-write-flush-all ()
   "invalidate every core's L0 data write page cache"
   (dotimes (i +a64-data-total+) (setf (aref *a64-dw-tag* i) 0))
+  (a64-store-pages-forget)
+  nil)
+
+(defun a64-page-keep (cpu va page el store)
+  "the plain page at PA PAGE that an access of VA at EL (a store: STORE 1) found: kept in the core's table"
+  (declare (type a64 cpu) (type u64 va page) (type u32 el store))
+  (unless (or (> el 1) (and (= store 1) (or (/= (logior *a64-watch-va* *a64-watch-pa*) 0) (a64-code-page-p page))))
+    (let* ((slot (a64-core-slot cpu)) (i (wrap 32 (logand (ash va -12) 63))) (k (logior (ash slot 2) (ash el 1) store))
+           (e (+ (a64-pages-table slot el store) (* 16 i))) (vp (logand va #xFFFFFFFFFFFFF000)))
+      (declare (type u32 slot i k) (type u64 e vp))
+      (wmem-write 64 e vp :le)
+      (wmem-write 64 (+ e 8) (wrap 64 (- page vp)) :le)
+      (setf (aref *a64-pages-kept* k) (logior (aref *a64-pages-kept* k) (ash (the u64 1) i)))))
   nil)
 
 ;; A generation of what the tables map, for every core: whoever keeps a translation by the values of the translation's
@@ -277,7 +347,8 @@
       (let ((d (+ base i)))
         (declare (type u32 d))
         (when (or (= all 1) (= (bit-at (aref *a64-dr-tag* d) 55) 0)) (setf (aref *a64-dr-tag* d) 0))
-        (when (or (= all 1) (= (bit-at (aref *a64-dw-tag* d) 55) 0)) (setf (aref *a64-dw-tag* d) 0)))))
+        (when (or (= all 1) (= (bit-at (aref *a64-dw-tag* d) 55) 0)) (setf (aref *a64-dw-tag* d) 0))))
+    (dotimes (k 4) (a64-pages-forget (+ (ash slot 2) k) all)))
   nil)
 
 (defun a64-tlb-switch (cpu)
@@ -559,6 +630,7 @@
                      (direct (a64-bus-data-direct-p pa-page ns 0)))
                 (setf (aref *a64-dr-tag* idx) key
                       (aref *a64-dr-pa* idx) (logior pa-page (ash ns 48) (ash direct 49)))
+                (when (and (/= direct 0) (/= *a64-code-watch* 0)) (a64-page-keep cpu va pa-page el 0))
                 (if (/= direct 0)
                     (case bytes
                       (1 (wmem-read 8 pa :le))
@@ -589,11 +661,13 @@
                    (pa (logior (logand e #xFFFFFFFFF000) (logand va #xFFF))))
               (declare (type u64 e pa))
               (if (/= (bit-at e 49) 0)
-                  (case bytes
-                    (1 (wmem-read 8 pa :le))
-                    (2 (wmem-read 16 pa :le))
-                    (4 (wmem-read 32 pa :le))
-                    (t (wmem-read 64 pa :le)))
+                  (progn
+                    (when (/= *a64-code-watch* 0) (a64-page-keep cpu va (logand e #xFFFFFFFFF000) (acc-el) 0))
+                    (case bytes
+                      (1 (wmem-read 8 pa :le))
+                      (2 (wmem-read 16 pa :le))
+                      (4 (wmem-read 32 pa :le))
+                      (t (wmem-read 64 pa :le))))
                   (let ((ns (bit-at e 48)))
                     (a64-unless-plain
                      (case bytes
@@ -653,6 +727,7 @@
                      (direct (a64-bus-data-direct-p pa-page ns 1)))
                 (setf (aref *a64-dw-tag* idx) key
                       (aref *a64-dw-pa* idx) (logior pa-page (ash ns 48) (ash direct 49)))
+                (when (and (/= direct 0) (/= *a64-code-watch* 0)) (a64-page-keep cpu va pa-page el 1))
                 (if (and (/= direct 0)
                          (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 core)))) 0))
                     (case bytes
@@ -697,7 +772,9 @@
                       (2 (wmem-write 16 pa (wrap 16 v) :le))
                       (4 (wmem-write 32 pa (wrap 32 v) :le))
                       (t (wmem-write 64 pa v :le)))
-                    (a64-code-note pa bytes))
+                    (when (/= *a64-code-watch* 0)
+                      (a64-page-keep cpu va (logand e #xFFFFFFFFF000) (acc-el) 1)
+                      (a64-code-written pa bytes)))
                   (let ((ns (bit-at e 48)))
                     (a64-unless-plain
                      (progn
