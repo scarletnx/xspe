@@ -26,6 +26,7 @@
 ;;;;                             HOOK-RET-PLACE (src/core/hook.lisp):
 ;;;;                               :int-tag KEYWORD        single integer register place tag (default :r)
 ;;;;                               :pair-tag KEYWORD       64-bit integer pair place tag on 32-bit ABIs (default :rr)
+;;;;                               :ptr-tag KEYWORD        pointer register place tag when :ptr is declared (default :p)
 ;;;;                               :float-tag KEYWORD      float register place tag (default :f)
 ;;;;                               :double-tag KEYWORD     paired double register place tag (nil: use :float-tag)
 ;;;;                               :float-mode KEYWORD     :independent (default), :paired (back-filled single/double
@@ -41,13 +42,15 @@
 ;;;;     :fp REG                 the frame pointer, nil when the ABI names none
 ;;;;     :fp-optional T          a compiler may omit it (the CFI says, per function, whether it did)
 ;;;;     :link REG-or-:stack     where a call leaves the return address
-;;;;     :args (:int (REG...) :float (REG...) :vec (REG...))
+;;;;     :args (:int (REG...) :ptr (REG...) :float (REG...) :vec (REG...))
+;;;;                             register arguments per class (:ptr only when the ABI gives pointers their own
+;;;;                             register file and counter, e.g. TriCore's A4-A7; when absent, pointers use :int)
 ;;;;     :arg-slots :positional  when integer and float arguments share one positional counter (slot K uses
 ;;;;                             int reg K or float reg K; nil means independent counters per class)
 ;;;;     :fp-shadow-int T        when float arguments in register slots are also shadowed in the matching
 ;;;;                             integer argument register (variadic/unprototyped calls)
 ;;;;     :fp-consumes-int-slot T when each float argument also consumes one integer parameter register slot
-;;;;     :results (:int (REG...) :float (REG...))
+;;;;     :results (:int (REG...) :ptr (REG...) :float (REG...) :vec (REG...))
 ;;;;     :struct-result REG      where the caller gives the address a struct or union result goes to, when the
 ;;;;                             convention passes it outside :args
 ;;;;     :stack-args REG         where the caller gives the address of the arguments its registers do not
@@ -166,9 +169,49 @@
        (setq *abi-isas* (acons ',isa (list :gprs ',gprs :dwarf ',dwarf) (remove ',isa *abi-isas* :key #'car)))
        ',isa))
 
+  (defparameter *abi-arg-classes* '(:int :ptr :float :vec)
+    "register classes accepted by DEFABI :args and :results")
+
+  (defun abi-check-reg-classes (name isa key tbl)
+    "validate DEFABI :args / :results plist TBL for ABI NAME of ISA"
+    (when tbl
+      (unless (and (listp tbl) (evenp (length tbl)))
+        (error "DEFABI ~S: ~S ~S is not a property list" name key tbl))
+      (let* ((entry (and isa (cdr (assoc isa *abi-isas* :test (lambda (a b) (string= (symbol-name a) (symbol-name b)))))))
+             (gprs (getf entry :gprs))
+             (seen-classes nil)
+             (int-regs nil)
+             (ptr-regs nil))
+        (loop for (cls regs) on tbl by #'cddr
+              do (unless (member cls *abi-arg-classes*)
+                   (error "DEFABI ~S: ~S names unknown register class ~S (expected one of ~{~S~^ ~})"
+                          name key cls *abi-arg-classes*))
+                 (when (member cls seen-classes)
+                   (error "DEFABI ~S: ~S repeats register class ~S" name key cls))
+                 (push cls seen-classes)
+                 (unless (and (listp regs) (every #'stringp regs))
+                   (error "DEFABI ~S: ~S ~S ~S is not a list of register names" name key cls regs))
+                 (let ((seen nil))
+                   (dolist (r regs)
+                     (when (member r seen :test #'string-equal)
+                       (error "DEFABI ~S: ~S ~S repeats register ~S" name key cls r))
+                     (push r seen)))
+                 (when (eq cls :int) (setq int-regs regs))
+                 (when (eq cls :ptr) (setq ptr-regs regs)))
+        (when (member :ptr seen-classes)
+          (when entry
+            (dolist (r ptr-regs)
+              (unless (member r gprs :test #'string-equal)
+                (error "DEFABI ~S: ~S :ptr names ~S, not a general register of ~S" name key r isa))))
+          (dolist (r ptr-regs)
+            (when (member r int-regs :test #'string-equal)
+              (error "DEFABI ~S: ~S :ptr register ~S duplicates :int" name key r)))))))
+
   (defmacro defabi (name &rest plist)
     "the ABI NAME (header)"
     `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (abi-check-reg-classes ',name (getf ',plist :isa) :args (getf ',plist :args))
+       (abi-check-reg-classes ',name (getf ',plist :isa) :results (getf ',plist :results))
        (setq *abis* (acons ',name ',plist (remove ',name *abis* :key #'car)))
        ',name))
 
@@ -281,12 +324,30 @@
     (or (position (string reg) (abi-isa-names (abi name :isa) :dwarf) :test #'string-equal)
         (error "~S has no DWARF number in ~S's ISA" reg name)))
 
+  (defun abi-class-regs (plist key class)
+    "registers of CLASS (:int :ptr :float :vec) in PLIST under KEY (:args or :results);
+     :ptr falls back to :int when :ptr is absent"
+    (unless (member class *abi-arg-classes*)
+      (error "unknown ABI register class ~S (expected one of ~{~S~^ ~})" class *abi-arg-classes*))
+    (let* ((tbl (getf plist key))
+           (val (getf tbl class :absent)))
+      (cond ((not (eq val :absent)) val)
+            ((eq class :ptr) (getf tbl :int))
+            (t nil))))
+
+  (defun abi-has-ptr-p (name &optional (which :args))
+    "true when ABI NAME declares a separate :ptr register list in WHICH (:args or :results)"
+    (not (eq (getf (abi name which) :ptr :absent) :absent)))
+
   (defun abi-args (name class)
-    "the registers ABI NAME passes arguments of CLASS (:int :float :vec) in, in order"
-    (getf (abi name :args) class))
+    "the registers ABI NAME passes arguments of CLASS (:int :ptr :float :vec) in, in order;
+     :ptr falls back to :int when the ABI does not declare :ptr separately"
+    (abi-class-regs (abi-plist name) :args class))
 
   (defun abi-results (name class)
-    (getf (abi name :results) class))
+    "the registers ABI NAME returns results of CLASS (:int :ptr :float :vec) in, in order;
+     :ptr falls back to :int when the ABI does not declare :ptr separately"
+    (abi-class-regs (abi-plist name) :results class))
 
   (defun abi-reserved (name role)
     "the register ABI NAME reserves for ROLE (:toc :tls :gp :platform ...), nil for none"

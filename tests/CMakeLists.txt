@@ -1215,6 +1215,24 @@ if(UNIX)
 endif()
 # the calling conventions (src/core/abi.lisp): every ABI's facts, as the HLEs, the CFI reader and the register map read them
 xspe_eval_test(core_abi ${XSPE_CORE} ${xspe_tests}/core/abi.lisp)
+# DEFABI :ptr register class, fallback to :int, hook layout, ABI bridge, solver facts, and validation refusals
+xspe_eval_test(core_abi_ptr ${XSPE_CORE} ${xspe_tests}/core/abi_ptr.lisp)
+add_test(NAME core_abi_err_reg
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_abi_err_reg.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/abierr_reg.lisp)
+set_tests_properties(core_abi_err_reg PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "DEFABI BAD-PTR-REG: :ARGS :ptr names \"Z9\", not a general register of BAD-PTR-ISA")
+add_test(NAME core_abi_err_dup
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_abi_err_dup.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/abierr_dup.lisp)
+set_tests_properties(core_abi_err_dup PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "DEFABI BAD-DUP-PTR: :ARGS :PTR repeats register \"A0\"")
+add_test(NAME core_abi_err_overlap
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_abi_err_overlap.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/abierr_overlap.lisp)
+set_tests_properties(core_abi_err_overlap PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "DEFABI BAD-OVL-PTR: :ARGS :ptr register \"D0\" duplicates :int")
+add_test(NAME core_abi_err_class
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_abi_err_class.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/abierr_class.lisp)
+set_tests_properties(core_abi_err_class PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "DEFABI BAD-CLS-ABI: :ARGS names unknown register class :BOGUS")
 # the C++ object model readers (src/core/rtti.lisp) on hand-built Itanium, Arm, PS3 and MSVC images: classes, vtables,
 # hierarchy, devirtualisation, the slots a :via :vtable hook rewrites
 xspe_eval_test(core_rtti ${XSPE_CORE} ${xspe_tests}/core/rtti.lisp)

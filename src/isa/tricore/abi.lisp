@@ -17,10 +17,6 @@
 ;; arguments, are on the stack from SP + 0. Results: D2, E2 or, for a pointer, A2; a struct of over 64 bits
 ;; at the address the caller gives in A4. CALL saves the upper context, D8-D15 and A10-A15, in a CSA and RET
 ;; restores it. A0 and A1 are the small and literal data pointers, A8 and A9 the system's.
-;;
-;; DEFABI has no class for pointers: :args and :results here are the data registers, and a pointer's place
-;; (A4-A7, A2) is not described to their readers. A list with both files would put a fifth integer in A4 and
-;; a first pointer in D4.
 (defabi tricore-eabi :isa tricore :ref "[TCEABI]"
   :unwind :flag
   :frame (:linkage 0 :param-save 0)
@@ -28,8 +24,8 @@
   :u64-arg-align t
   :sp "A10" :grows :down :align 8 :red-zone 0
   :fp "A14" :fp-optional t :link "A11"
-  :args (:int ("D4" "D5" "D6" "D7"))
-  :results (:int ("D2" "D3"))
+  :args (:int ("D4" "D5" "D6" "D7") :ptr ("A4" "A5" "A6" "A7"))
+  :results (:int ("D2" "D3") :ptr ("A2"))
   :struct-result "A4"
   :callee-saved ("D8" "D9" "D10" "D11" "D12" "D13" "D14" "D15" "A12" "A13" "A14" "A15")
   :reserved ((:sda "A0") (:sda2 "A1") (:platform "A8") (:platform "A9"))

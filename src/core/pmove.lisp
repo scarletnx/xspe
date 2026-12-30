@@ -181,18 +181,24 @@
   (defun abi-bridge-facts (src-abi dst-abi)
     "static calling-convention facts of a call from SRC-ABI to DST-ABI, derived purely from DEFABI"
     (let* ((si (abi-arg-numbers src-abi :int))
+           (sp (abi-arg-numbers src-abi :ptr))
            (sf (mapcar #'abi-float-reg-number (abi-args src-abi :float)))
            (di (abi-arg-numbers dst-abi :int))
+           (dp (abi-arg-numbers dst-abi :ptr))
            (df (mapcar #'abi-float-reg-number (abi-args dst-abi :float)))
            (s-va (abi src-abi :stack-args))
            (s-sret (abi src-abi :struct-result))
            (s-ri (first (abi-results src-abi :int)))
+           (s-rp (first (abi-results src-abi :ptr)))
            (s-rf (first (abi-results src-abi :float)))
            (d-ri (first (abi-results dst-abi :int)))
+           (d-rp (first (abi-results dst-abi :ptr)))
            (d-rf (first (abi-results dst-abi :float))))
       (list :src-abi src-abi
             :dst-abi dst-abi
             :src-int-regs si
+            :src-ptr-regs sp
+            :src-has-ptr (abi-has-ptr-p src-abi :args)
             :src-float-regs sf
             :src-unified-fp (null sf)
             :src-positional (eq (abi src-abi :arg-slots) :positional)
@@ -200,8 +206,11 @@
             :src-stack-args (and s-va (abi-reg-number src-abi s-va))
             :src-struct-result (and s-sret (abi-reg-number src-abi s-sret))
             :src-ret-int (and s-ri (abi-reg-number src-abi s-ri))
+            :src-ret-ptr (and s-rp (abi-reg-number src-abi s-rp))
             :src-ret-float (and s-rf (abi-float-reg-number s-rf))
             :dst-int-regs di
+            :dst-ptr-regs dp
+            :dst-has-ptr (abi-has-ptr-p dst-abi :args)
             :dst-float-regs df
             :dst-positional (eq (abi dst-abi :arg-slots) :positional)
             :dst-fp-shadow-int (and (abi dst-abi :fp-shadow-int) t)
@@ -210,48 +219,62 @@
             :dst-word-bytes (floor (or (abi dst-abi :word-bits) 64) 8)
             :dst-align (or (abi dst-abi :align) 16)
             :dst-ret-int (and d-ri (abi-reg-number dst-abi d-ri))
+            :dst-ret-ptr (and d-rp (abi-reg-number dst-abi d-rp))
             :dst-ret-float (and d-rf (abi-float-reg-number d-rf)))))
 
   (defun plan-abi-bridge (src-abi dst-abi sig &key scratch float-scratch allow-swap (ret :int))
     "derive a two-ABI call transfer plan from SRC-ABI to DST-ABI for signature list SIG
-     (each element :int, :float, :double, :i64, or (:deref bytes)). Returns a plist with
+     (each element :int, :ptr, :float, :double, :i64, or (:deref bytes)). Returns a plist with
      :int-moves and :float-moves (ordered by PLAN-PARALLEL-MOVE), :cross-moves (cross-class,
      deref, shadowed-FP, or indirect stack-arg loads), :spills (right-to-left stack arguments),
      :stack-words, :stack-pad, :home-space, and :ret."
     (let* ((f (abi-bridge-facts src-abi dst-abi))
            (si (getf f :src-int-regs))
+           (sp (getf f :src-ptr-regs))
+           (s-has-ptr (getf f :src-has-ptr))
            (sf (getf f :src-float-regs))
            (s-uni (getf f :src-unified-fp))
            (s-pos (getf f :src-positional))
            (s-fpi (getf f :src-fp-consumes-int))
            (s-va (getf f :src-stack-args))
            (di (getf f :dst-int-regs))
+           (dp (getf f :dst-ptr-regs))
+           (d-has-ptr (getf f :dst-has-ptr))
            (df (getf f :dst-float-regs))
            (d-pos (getf f :dst-positional))
            (d-shd (getf f :dst-fp-shadow-int))
            (d-fpi (getf f :dst-fp-consumes-int))
            (d-wb (getf f :dst-word-bytes))
            (d-align (getf f :dst-align))
-           (s-ni 0) (s-nf 0) (s-sp 0)
-           (d-ni 0) (d-nf 0) (d-words 0)
+           (s-ni 0) (s-np 0) (s-nf 0) (s-sp 0)
+           (d-ni 0) (d-np 0) (d-nf 0) (d-words 0)
            (int-raw nil) (flt-raw nil) (cross nil) (spills nil))
       (loop for arg in sig for idx from 0 do
         (let* ((is-flt (or (eq arg :float) (eq arg :double)))
+               (is-ptr (eq arg :ptr))
+               (s-use-ptr (and is-ptr s-has-ptr))
+               (d-use-ptr (and is-ptr d-has-ptr))
                (is-i64 (eq arg :i64))
                (deref (if (and (consp arg) (eq (first arg) :deref)) (second arg) 0))
                (nwords (if (and (= d-wb 4) (or is-i64 (eq arg :double))) 2 1))
                (src-loc
                  (cond
                    (s-pos
-                    (if (< idx (length si))
-                        (if is-flt (list :float-reg (nth idx sf)) (list :int-reg (nth idx si)))
-                        (prog1 (list :stack-in s-sp) (incf s-sp))))
+                    (let ((sregs (if s-use-ptr sp si)))
+                      (if (< idx (length sregs))
+                          (if is-flt (list :float-reg (nth idx sf)) (list :int-reg (nth idx sregs)))
+                          (prog1 (list :stack-in s-sp) (incf s-sp)))))
                    ((and is-flt (not s-uni))
                     (if (< s-nf (length sf))
                         (prog1 (list :float-reg (nth s-nf sf))
                           (incf s-nf)
                           (when s-fpi (incf s-ni)))
                         (prog1 (list :stack-in s-sp) (incf s-sp))))
+                   (s-use-ptr
+                    (if (< s-np (length sp))
+                        (prog1 (list :int-reg (nth s-np sp)) (incf s-np))
+                        (prog1 (if s-va (list :va-slot s-va s-sp) (list :stack-in s-sp))
+                          (incf s-sp))))
                    (t
                     (if (< s-ni (length si))
                         (prog1 (list :int-reg (nth s-ni si)) (incf s-ni))
@@ -259,24 +282,25 @@
                           (incf s-sp)))))))
           (cond
             (d-pos
-             (if (< idx (length di))
-                 (let ((dr (nth idx di)))
-                   (cond
-                     (is-flt
-                      (let ((dfr (nth idx df)))
-                        (if (eq (first src-loc) :float-reg)
-                            (progn (push (cons dfr (second src-loc)) flt-raw)
-                                   (when d-shd (push (list :fp-shadow arg dr dfr) cross)))
-                            (push (list :load-fp arg dfr src-loc (and d-shd dr)) cross))))
-                     ((> deref 0)
-                      (push (list :load-deref deref dr src-loc) cross))
-                     ((eq (first src-loc) :int-reg)
-                      (push (cons dr (second src-loc)) int-raw))
-                     (t
-                      (push (list :load-int dr src-loc) cross))))
-                 (progn
-                   (push (list :spill idx arg src-loc d-words nwords) spills)
-                   (incf d-words nwords))))
+             (let ((dregs (if d-use-ptr dp di)))
+               (if (< idx (length dregs))
+                   (let ((dr (nth idx dregs)))
+                     (cond
+                       (is-flt
+                        (let ((dfr (nth idx df)))
+                          (if (eq (first src-loc) :float-reg)
+                              (progn (push (cons dfr (second src-loc)) flt-raw)
+                                     (when d-shd (push (list :fp-shadow arg dr dfr) cross)))
+                              (push (list :load-fp arg dfr src-loc (and d-shd dr)) cross))))
+                       ((> deref 0)
+                        (push (list :load-deref deref dr src-loc) cross))
+                       ((eq (first src-loc) :int-reg)
+                        (push (cons dr (second src-loc)) int-raw))
+                       (t
+                        (push (list :load-int dr src-loc) cross))))
+                   (progn
+                     (push (list :spill idx arg src-loc d-words nwords) spills)
+                     (incf d-words nwords)))))
             (is-flt
              (if (< d-nf (length df))
                  (let ((dfr (nth d-nf df)))
@@ -285,6 +309,16 @@
                    (if (eq (first src-loc) :float-reg)
                        (push (cons dfr (second src-loc)) flt-raw)
                        (push (list :load-fp arg dfr src-loc nil) cross)))
+                 (progn
+                   (push (list :spill idx arg src-loc d-words nwords) spills)
+                   (incf d-words nwords))))
+            (d-use-ptr
+             (if (< d-np (length dp))
+                 (let ((dr (nth d-np dp)))
+                   (incf d-np)
+                   (if (eq (first src-loc) :int-reg)
+                       (push (cons dr (second src-loc)) int-raw)
+                       (push (list :load-int dr src-loc) cross)))
                  (progn
                    (push (list :spill idx arg src-loc d-words nwords) spills)
                    (incf d-words nwords))))
@@ -301,7 +335,8 @@
                    (incf d-words nwords)))))))
       (let* ((raw-bytes (* d-words d-wb))
              (aligned-bytes (if (> raw-bytes 0) (pmove-round-up raw-bytes d-align) 0))
-             (ret-fp (or (eq ret :float) (eq ret :double))))
+             (ret-fp (or (eq ret :float) (eq ret :double)))
+             (ret-ptr (eq ret :ptr)))
         (list :src-abi src-abi
               :dst-abi dst-abi
               :int-moves (plan-parallel-move (nreverse int-raw) :scratch scratch :allow-swap allow-swap)
@@ -314,8 +349,10 @@
               :ret (list :kind ret
                          :src (cond ((eq ret :void) nil)
                                     (ret-fp (list :float-reg (getf f :dst-ret-float)))
+                                    (ret-ptr (list :int-reg (getf f :dst-ret-ptr)))
                                     (t (list :int-reg (getf f :dst-ret-int))))
                          :dst (cond ((eq ret :void) nil)
                                     ((and ret-fp (not s-uni)) (list :float-reg (getf f :src-ret-float)))
+                                    (ret-ptr (list :int-reg (getf f :src-ret-ptr)))
                                     (t (list :int-reg (getf f :src-ret-int))))
                          :struct-result-reg (getf f :src-struct-result)))))))

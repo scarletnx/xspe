@@ -9,6 +9,7 @@ xspe_tricore_files(tricore_all_l "tc13;tc131;tc16;tc161;tc162")
 xspe_eval_test(tricore_enc ${XSPE_CORE} ${tricore_all_l} ${tricore_t}/enc.lisp)
 xspe_eval_test(tricore_sem ${XSPE_CORE} ${tricore_all_l} ${tricore_t}/sem.lisp)
 xspe_eval_test(tricore_traps ${XSPE_CORE} ${tricore_all_l} ${tricore_t}/traps.lisp)
+xspe_eval_test(tricore_abi ${XSPE_CORE} ${tricore_all_l} ${tricore_t}/abi.lisp)
 set(tricore_cases ${tricore_t}/image.lisp ${tricore_t}/qcases.lisp ${tricore_t}/hcases.lisp)
 xspe_eval_test(tricore_cases ${XSPE_CORE} ${tricore_all_l} ${tricore_cases} ${tricore_t}/cases.lisp)
 # The same cases as ELF files, tricore_elf/NAME.elf in the build folder, for

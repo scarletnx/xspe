@@ -38,7 +38,7 @@
 ;;;; into a read of its CPU's state. Both functions derive all placement
 ;;;; rules generically from each ABI's DEFABI properties (:word-bits, :args,
 ;;;; :u64-arg-align and :hook-layout in src/core/abi.lisp), producing places
-;;;; such as (<int-tag> N), (<pair-tag> N), (<float-tag> N), (<double-tag> N),
+;;;; such as (<int-tag> N), (<pair-tag> N), (<ptr-tag> N), (<float-tag> N), (<double-tag> N),
 ;;;; or (:stack OFFSET-OR-SLOT). Any DEFABI with :word-bits works automatically.
 ;;;;
 ;;;; A typed argument is read as its type says (HOOK-NARROW): a uN
@@ -382,6 +382,7 @@
   (defun hook-clobbers (where abi plist)
     "the guest registers (names) a hook of ABI declared by PLIST may change (header: Registers)"
     (let ((c (getf plist :clobbers :absent)) (ret (getf plist :ret)) (int (abi-results abi :int))
+          (ptr (abi-results abi :ptr))
           (flt (abi-results abi :float)))
       (cond ((eq c :abi) (hook-abi-caller-saved abi))
             ((eq c :all) (append (hook-abi-gprs abi) (abi-args abi :float) (abi-results abi :float)))
@@ -391,7 +392,7 @@
                (dolist (r c c)
                  (unless (and (stringp r) (or (null known) (member r known :test #'string-equal)))
                    (error "~A: :clobbers names ~S, not a register of the ABI ~S (src/core/abi.lisp)" where r abi)))))
-            ((and (null int) (null flt))
+            ((and (null int) (null ptr) (null flt))
              (error "~A: the ABI ~S gives no result registers to infer what the hook changes: declare :clobbers"
                     where abi))
             ((not (eq c :absent)) (error "~A: :clobbers ~S is not a list of registers nor :abi" where c))
@@ -400,6 +401,10 @@
              (error "~A: the ABI ~S gives no float result register for ~S: declare :clobbers" where abi ret))
             ((and (eq ret :f64) (eql (abi abi :float-bits) 32)) (list (first flt) (second flt)))
             ((hook-float-p ret) (list (first flt)))
+            ((and (eq ret :addr) (abi-has-ptr-p abi :results))
+             (unless ptr
+               (error "~A: the ABI ~S gives no pointer result register for ~S: declare :clobbers" where abi ret))
+             (list (first ptr)))
             ((and (member ret '(:u64 :i64)) (eql (abi abi :word-bits) 32)) (list (first int) (second int)))
             (t (list (first int))))))
 
@@ -447,26 +452,29 @@
   ;; ---- the ABIs: each argument's place
 
   (defun hook-abi-count (abi class)
-    "how many registers ABI (DEFABI's) passes arguments of CLASS (:int :float) in"
+    "how many registers ABI (DEFABI's) passes arguments of CLASS (:int :ptr :float) in"
     (length (abi-args abi class)))
 
-  (defun hook-layout-unified (abi args wb u64-align int-tag pair-tag float-tag double-tag
-                              float-mode stack-unit variadic variadic-soft)
+  (defun hook-layout-unified (abi args wb u64-align int-tag pair-tag ptr-tag float-tag double-tag
+                              float-mode stack-unit variadic variadic-soft has-ptr)
     "Place ARGS in an ABI whose argument registers and stack share one positional slot sequence."
     (let* ((word-bytes (ash wb -3))
            (n (hook-abi-count abi :int))
+           (np (if has-ptr (hook-abi-count abi :ptr) 0))
            (stride (if (eq stack-unit :slots) 1 word-bytes))
            (slot 0))
       (mapcar
        (lambda (a)
          (let* ((ty (second a))
                 (flt (hook-float-p ty))
-                (use-float (and flt (not (and variadic variadic-soft)))))
+                (use-float (and flt (not (and variadic variadic-soft))))
+                (use-ptr (and has-ptr (eq ty :addr))))
            (when (and use-float (eq float-mode :unsupported))
              (error "hook-layout: ~S's float arguments are not placed yet" abi))
            (cond
              ((= wb 64)
-              (prog1 (cond ((>= slot n) (list :stack (* slot stride)))
+              (prog1 (cond (use-ptr (if (>= slot np) (list :stack (* slot stride)) (list ptr-tag slot)))
+                           ((>= slot n) (list :stack (* slot stride)))
                            (use-float (list float-tag slot))
                            (t (list int-tag slot)))
                 (incf slot)))
@@ -480,18 +488,20 @@
                                  (use-float (list float-tag slot))
                                  (t (list pair-tag slot)))
                       (incf slot 2))
-                    (prog1 (cond ((>= slot n) (list :stack (* slot stride)))
+                    (prog1 (cond (use-ptr (if (>= slot np) (list :stack (* slot stride)) (list ptr-tag slot)))
+                                 ((>= slot n) (list :stack (* slot stride)))
                                  (use-float (list float-tag slot))
                                  (t (list int-tag slot)))
                       (incf slot))))))))
        args)))
 
-  (defun hook-layout-independent (abi args wb u64-align int-tag pair-tag float-tag double-tag
-                                  float-mode stack-unit variadic variadic-soft)
-    "Place ARGS in an ABI with separate integer and floating-point register pools."
+  (defun hook-layout-independent (abi args wb u64-align int-tag pair-tag ptr-tag float-tag double-tag
+                                  float-mode stack-unit variadic variadic-soft has-ptr)
+    "Place ARGS in an ABI with separate integer, optional pointer, and floating-point register pools."
     (let* ((word-bytes (ash wb -3))
-           (ni 0) (nf 0) (nsaa 0)
+           (ni 0) (np 0) (nf 0) (nsaa 0)
            (maxi (hook-abi-count abi :int))
+           (maxp (if has-ptr (hook-abi-count abi :ptr) 0))
            (maxf (hook-abi-count abi :float))
            (paired-fp (eq float-mode :paired))
            (free (when paired-fp (make-list maxf :initial-element t)))
@@ -511,7 +521,8 @@
          (lambda (a)
            (let* ((ty (second a))
                   (flt (hook-float-p ty))
-                  (use-float (and flt (not (and variadic variadic-soft)))))
+                  (use-float (and flt (not (and variadic variadic-soft))))
+                  (use-ptr (and has-ptr (eq ty :addr))))
              (cond
                ((and use-float (eq float-mode :unsupported))
                 (error "hook-layout: ~S's float arguments are not placed yet" abi))
@@ -534,6 +545,10 @@
                 (if (< nf maxf)
                     (prog1 (list float-tag nf) (incf nf))
                     (on-stack ty)))
+               (use-ptr
+                (if (< np maxp)
+                    (prog1 (list ptr-tag np) (incf np))
+                    (on-stack ty)))
                ((and (= wb 32) (member ty '(:u64 :i64 :f64)))
                 (when u64-align
                   (setq ni (logand (+ ni 1) (lognot 1))))
@@ -553,21 +568,23 @@
            (u64-align (abi abi :u64-arg-align))
            (int-tag (or (getf hl :int-tag) :r))
            (pair-tag (or (getf hl :pair-tag) :rr))
+           (ptr-tag (or (getf hl :ptr-tag) :p))
            (float-tag (or (getf hl :float-tag) :f))
            (double-tag (getf hl :double-tag))
            (float-mode (or (getf hl :float-mode) :independent))
            (slots (or (getf hl :slots) :independent))
            (stack-unit (or (getf hl :stack-unit) :bytes))
-           (variadic-soft (getf hl :variadic-soft-float)))
+           (variadic-soft (getf hl :variadic-soft-float))
+           (has-ptr (abi-has-ptr-p abi :args)))
       (unless wb
         (error "hook-layout: ABI ~S gives no :word-bits" abi))
       (ecase slots
         (:unified
-         (hook-layout-unified abi args wb u64-align int-tag pair-tag float-tag double-tag
-                              float-mode stack-unit variadic variadic-soft))
+         (hook-layout-unified abi args wb u64-align int-tag pair-tag ptr-tag float-tag double-tag
+                              float-mode stack-unit variadic variadic-soft has-ptr))
         (:independent
-         (hook-layout-independent abi args wb u64-align int-tag pair-tag float-tag double-tag
-                                  float-mode stack-unit variadic variadic-soft)))))
+         (hook-layout-independent abi args wb u64-align int-tag pair-tag ptr-tag float-tag double-tag
+                                  float-mode stack-unit variadic variadic-soft has-ptr)))))
 
   (defun hook-ret-place (abi ret &optional variadic)
     "the place of a result of type RET in ABI's call, NIL for :void,
@@ -578,10 +595,12 @@
                   (hl (abi abi :hook-layout))
                   (int-tag (or (getf hl :int-tag) :r))
                   (pair-tag (or (getf hl :pair-tag) :rr))
+                  (ptr-tag (or (getf hl :ptr-tag) :p))
                   (float-tag (or (getf hl :float-tag) :f))
                   (double-tag (getf hl :double-tag))
                   (float-mode (or (getf hl :float-mode) :independent))
                   (variadic-soft (getf hl :variadic-soft-float))
+                  (has-ptr (and (abi-has-ptr-p abi :results) (not (null (abi-results abi :ptr)))))
                   (use-float (and (hook-float-p ret)
                                   (not (eq float-mode :unsupported))
                                   (not (and variadic variadic-soft)))))
@@ -589,6 +608,7 @@
                (error "hook-ret-place: ABI ~S gives no :word-bits" abi))
              (cond ((and use-float (eq ret :f64) double-tag) (list double-tag 0))
                    (use-float (list float-tag 0))
+                   ((and has-ptr (eq ret :addr)) (list ptr-tag 0))
                    ((and (= wb 32) (member ret '(:u64 :i64 :f64))) (list pair-tag 0))
                    (t (list int-tag 0)))))))
 
