@@ -32,6 +32,12 @@ if(DEFINED CACHE{XSPE_GPU})
 else()
     set(xspe_gpu_host auto)
 endif()
+if(xspe_gpu_host STREQUAL "none")
+    # older front ends (e.g. xmbtools rebuilding xcc) pass XSPE_GPU=none for a build with no GPU presenter
+    message(STATUS "XSPE_GPU=none (an older menu): there is no such host, sw is built")
+    set(xspe_gpu_none_logged ON)
+    set(xspe_gpu_host sw)
+endif()
 
 # auto: the list for this machine
 set(xspe_slots ${XSPE_GPUS})

@@ -30,7 +30,13 @@ set(XSPE_HOST "${xspe_default_cpu_host}" CACHE STRING "the CPU host ISA: src/isa
 set_property(CACHE XSPE_HOST PROPERTY STRINGS ${xspe_cpu_hosts})
 set(XSPE_GPU auto CACHE STRING "the GPU host: auto (raw GPUs first on native builds, widest API on non-native/CI, falling back to sw), vk (Vulkan + SPIR-V), mtl (Metal 4 + AIR), vk-cuda (Vulkan + SPIR-V + CUDA), cuda (CUDA standalone, emulated ROPs), vk-cuda-rop (Vulkan + CUDA only, emulated ROPs), vk-rocm (Vulkan + SPIR-V + ROCm: RDNA code objects for compute, Vulkan's ROPs), rocm (ROCm standalone, emulated ROPs), d3dkmt_nv (Windows NVIDIA WDDM D3DKMT + nvlddmkm.sys), nvrm (Linux NVIDIA RM /dev/nvidia*: raw compute, the pictures drawn by the CPU's software rasterizer), voodoo (a 3dfx Voodoo), sgx (the Vita's SGX: SceGxm and USSE), pica (the 3DS's PICA200), dx12 (Direct3D 12 + DXIL), i915 (an Intel GPU through the freebsd-drm host: src/isa/i915/drm.lisp), amdgpu (an AMD GPU through Linux's amdgpu driver, no Mesa, libdrm or ROCm: src/isa/rdna/kmd.lisp), sw (the CPU: the software rasterizer, src/present/swraster.lisp), dx8 (Direct3D 8 on Windows: its fixed-function calls planned, src/hostisa/d3d8), adreno, rsx or agx")
 set_property(CACHE XSPE_GPU PROPERTY STRINGS auto vk mtl vk-cuda cuda vk-cuda-rop vk-rocm rocm d3dkmt_nv nvrm voodoo sgx pica dx12 i915 amdgpu sw dx8 adreno rsx agx)
-if(XSPE_GPU STREQUAL "auto")
+if(XSPE_GPU STREQUAL "none")
+    # older front ends pass XSPE_GPU=none for a build with no GPU presenter
+    if(NOT xspe_gpu_none_logged)
+        message(STATUS "XSPE_GPU=none (an older menu): there is no such host, sw is built")
+    endif()
+    set(XSPE_GPU sw)
+elseif(XSPE_GPU STREQUAL "auto")
     # fallback resolution when src/files.cmake is included standalone without cmake/gpuslots.cmake
     include(${CMAKE_CURRENT_LIST_DIR}/../cmake/gpudefault.cmake)
     set(xspe_f_plat unix)
