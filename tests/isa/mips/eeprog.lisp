@@ -99,7 +99,7 @@
     (host-write-string "vf3 vf4")
     (dotimes (i 8)
       (host-write-string " ")
-      (host-write-hex (aref (mips-vf cpu) (+ 12 i)) 8))
+      (host-write-hex (ldb (byte 32 (* 32 (logand i 3))) (aref (mips-vf cpu) (+ 3 (ash i -2)))) 8))
     (host-newline)
     (host-write-string "sq at 20020, sqc2 at 20060 ")
     (dotimes (i 16) (host-write-hex (mem-read 8 (+ #x20020 i)) 2))

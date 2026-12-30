@@ -530,6 +530,111 @@
              1)
             (t 0)))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *vu0-names*
+    '("VADD" "VADDI" "VADDQ" "VADDX" "VADDY" "VADDZ" "VADDW" "VADDA" "VADDAI" "VADDAQ" "VADDAX" "VADDAY" "VADDAZ" "VADDAW"
+      "VSUB" "VSUBI" "VSUBQ" "VSUBX" "VSUBY" "VSUBZ" "VSUBW" "VSUBA" "VSUBAI" "VSUBAQ" "VSUBAX" "VSUBAY" "VSUBAZ" "VSUBAW"
+      "VMUL" "VMULI" "VMULQ" "VMULX" "VMULY" "VMULZ" "VMULW" "VMULA" "VMULAI" "VMULAQ" "VMULAX" "VMULAY" "VMULAZ" "VMULAW"
+      "VMADD" "VMADDI" "VMADDQ" "VMADDX" "VMADDY" "VMADDZ" "VMADDW" "VMADDA" "VMADDAI" "VMADDAQ" "VMADDAX" "VMADDAY" "VMADDAZ" "VMADDAW"
+      "VMSUB" "VMSUBI" "VMSUBQ" "VMSUBX" "VMSUBY" "VMSUBZ" "VMSUBW" "VMSUBA" "VMSUBAI" "VMSUBAQ" "VMSUBAX" "VMSUBAY" "VMSUBAZ" "VMSUBAW"
+      "VOPMULA.XYZ" "VOPMSUB.XYZ"
+      "VDIV" "VSQRT" "VRSQRT"
+      "VMAX" "VMAXI" "VMAXX" "VMAXY" "VMAXZ" "VMAXW" "VMINI" "VMINII" "VMINIX" "VMINIY" "VMINIZ" "VMINIW"
+      "VABS" "VMOVE" "VMR32" "VFTOI0" "VFTOI4" "VFTOI12" "VFTOI15" "VITOF0" "VITOF4" "VITOF12" "VITOF15" "VCLIPW.XYZ"
+      "VIADD" "VISUB" "VIADDI" "VIAND" "VIOR" "VMFIR" "VMTIR" "VRINIT" "VRXOR" "VRGET" "VRNEXT"
+      "LQC2" "SQC2" "VLQI" "VLQD" "VSQI" "VSQD"
+      "VILWR.X" "VILWR.Y" "VILWR.Z" "VILWR.W" "VISWR.X" "VISWR.Y" "VISWR.Z" "VISWR.W"
+      "QMFC2" "QMFC2.I" "QMTC2" "QMTC2.I"
+      "MFIAB" "MFIABM" "MFDAB" "MFDABM" "MFDVB" "MFDVBM" "MTIAB" "MTIABM" "MTDAB" "MTDABM" "MTDVB" "MTDVBM"))
+
+  (defvar *vu0-seed* 20261230)
+  (defun vu0-lcg (n)
+    (setq *vu0-seed* (ldb (byte 64 0) (+ (* *vu0-seed* 6364136223846793005) 1442695040888963407)))
+    (mod (ash *vu0-seed* -24) n))
+
+  (defun vu0-random-insn ()
+    (let* ((name (nth (vu0-lcg (length *vu0-names*)) *vu0-names*))
+           (insn (find-insn 'isa.mips::r5900 (intern name :isa.mips)))
+           (mem-p (member name '("LQC2" "SQC2") :test #'string=)))
+      (apply #'isa-encode 'isa.mips::r5900 (insn-name insn)
+             (loop for (f nil w) in (insn-fields insn)
+                   for fn = (symbol-name f)
+                   append (list (intern fn :keyword)
+                                (cond ((and mem-p (string= fn "RS")) 29)
+                                      ((and mem-p (string= fn "IMM")) (* 16 (vu0-lcg 32)))
+                                      ((member fn '("RS" "RT" "RD") :test #'string=)
+                                       (if (= (vu0-lcg 6) 0) 0 (1+ (vu0-lcg 20))))
+                                      ((member fn '("FD" "FS" "FT") :test #'string=)
+                                       (if (= (vu0-lcg 8) 0) 0 (1+ (vu0-lcg 12))))
+                                      ((member fn '("ID" "IS" "IT") :test #'string=)
+                                       (if (= (vu0-lcg 6) 0) 0 (1+ (vu0-lcg 7))))
+                                      (t (vu0-lcg (ash 1 w)))))))))
+
+  (defun vu0-programs ()
+    (loop for k below 4
+          for org = (+ (if (= (mod k 3) 2) #x80000000 0) #x00906000)
+          collect (append (loop repeat 46 collect (vu0-random-insn))
+                          (isa.mips::mips-assemble :r5900 (list (list 'j org) '(sll 0 0 0)) (+ org (* 4 46)))))))
+
+(defparameter *vu0-words*
+  (make-array 192 :element-type '(unsigned-byte 32) :initial-contents '#.(apply #'append (vu0-programs))))
+
+(defun vu0-state-hash ()
+  (let ((cpu sys.ps2:*ee*) (h 0))
+    (declare (type u64 h))
+    (dotimes (i 32)
+      (setq h (mix h (aref (isa.mips::mips-gpr cpu) i)))
+      (setq h (mix h (aref (isa.mips::mips-gprhi cpu) i)))
+      (let ((v (aref (isa.mips::mips-vf cpu) i)))
+        (setq h (mix h (ldb (byte 64 0) v)))
+        (setq h (mix h (ldb (byte 64 64) v))))
+      (setq h (mix h (aref (isa.mips::mips-cop2c cpu) i))))
+    (let ((a (isa.mips::mips-vacc cpu)))
+      (setq h (mix h (ldb (byte 64 0) a)))
+      (setq h (mix h (ldb (byte 64 64) a))))
+    (dotimes (i 16) (setq h (mix h (aref (isa.mips::mips-cop0x cpu) i))))
+    (dotimes (i 512) (setq h (mix h (isa.mips::mips-bus-read32 (+ +data+ (* 4 i))))))
+    (dotimes (i 128) (setq h (mix h (mem-read 32 (+ #x11004000 (* 4 i)) :le))))
+    (setq h (mix h (isa.mips::mips-pc cpu)))
+    (setq h (mix h (isa.mips::mips-retired cpu)))
+    (mix h (isa.mips::mips-exc cpu))))
+
+(defun vu0-arm (pc from on)
+  (declare (type u32 pc from on))
+  (let ((cpu sys.ps2:*ee*))
+    (machine-start pc 0)
+    (fill (isa.vu:vu-vf sys.ps2::*vu1*) 0)
+    (fill (isa.vu:vu-vi sys.ps2::*vu1*) 0)
+    (setf (isa.vu:vu-acc sys.ps2::*vu1*) 0 (isa.vu:vu-mac sys.ps2::*vu1*) 0 (isa.vu:vu-status sys.ps2::*vu1*) 0
+          (isa.vu:vu-clip sys.ps2::*vu1*) 0 (isa.vu:vu-q sys.ps2::*vu1*) 0 (isa.vu:vu-i sys.ps2::*vu1*) 0
+          (isa.vu:vu-r sys.ps2::*vu1*) #x3F800000 (isa.vu:vu-preg sys.ps2::*vu1*) 0)
+    (dotimes (i 32)
+      (setf (aref (isa.mips::mips-vf cpu) i)
+            (if (= i 0)
+                #x3F800000000000000000000000000000
+                (logior (aref *init* i) (ash (aref *init* (+ 32 i)) 64))))
+      (setf (aref (isa.mips::mips-cop2c cpu) i) (if (= i 0) 0 (logand i 15))))
+    (setf (isa.mips::mips-vacc cpu) (logior #x3F800000 (ash #x40000000 32) (ash #x40400000 64) (ash #x40800000 96)))
+    (setf (aref (isa.mips::mips-cop2c cpu) 21) #x3F000000 (aref (isa.mips::mips-cop2c cpu) 22) #x40000000)
+    (dotimes (i 128) (mem-write 32 (+ #x11004000 (* 4 i)) (wrap 32 (* (+ i 3) #x3F800000)) :le))
+    (dotimes (i 48) (isa.mips::mips-bus-write32 (+ (logand pc #x1FFFFFFF) (* 4 i)) (aref *vu0-words* (+ from i))))
+    (setq *rec-enabled* on)
+    (machine-run 1000)
+    (setq *rec-enabled* 1)
+    (vu0-state-hash)))
+
+(defun check-vu0 ()
+  "differential check of VU0 macro mode + COP0 debug moves (0 on match, 1 on failure)"
+  (dotimes (k 4 0)
+    (let* ((pc (+ (if (= (mod k 3) 2) #x80000000 0) #x00906000))
+           (w (vu0-arm pc (* k 48) 0))
+           (g (vu0-arm pc (* k 48) 1)))
+      (declare (type u32 pc) (type u64 w g))
+      (unless (= w g)
+        (host-write-string "vu0 prog ") (host-write-dec k) (host-write-string " DIFFER ")
+        (host-write-hex w 16) (host-write-string "/") (host-write-hex g 16) (host-newline)
+        (return-from check-vu0 1)))))
+
 (define-entry main "main" ()
   (unless (vu0-starts-outside-p)
     (host-write-string "VCALLMS or VCALLMSR held by a block, not stepped by the run loop") (host-newline))
@@ -586,6 +691,8 @@
   (ee-needs-sa)
   (ee-needs-sv)
   (unless (= (check-lq-r0) 0)
+    (return-from main 1))
+  (unless (= (check-vu0) 0)
     (return-from main 1)))
 
 #-ctil (main)
