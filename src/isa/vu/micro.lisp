@@ -435,12 +435,14 @@
 (deflower fmor "0011011 .... it:5 is:5 ..........." (:asm "fmor" it is) (set-vi it (logior (reg mac-seen) (vi is))))
 (deflower fcget "0011100 .... it:5 ..... ..........." (:asm "fcget" it) (set-vi it (logand (reg clip-seen) #xFFF)))
 ;; branches: the target is the next pair + imm11 pairs; BAL/JALR link the pair after the delay slot
+;; JR and JALR go where the register says now: only a branch with a condition reads the VI as it was before the pair
+;; ahead (VIB). A program that sets VI14 and calls through it in the next pair is common
 (deflower b "0100000 .... ..... ..... imm:11" (:asm "b" imm) (branch-to (branch-rel)))
 (deflower bal "0100001 .... it:5 ..... imm:11" (:asm "bal" it imm)
   (set-vi it (ash (link-address) -3)) (branch-to (branch-rel)))
-(deflower jr "0100100 .... ..... is:5 ..........." (:asm "jr" is) (branch-to (* 8 (vib is))))
+(deflower jr "0100100 .... ..... is:5 ..........." (:asm "jr" is) (branch-to (* 8 (vi is))))
 (deflower jalr "0100101 .... it:5 is:5 ..........." (:asm "jalr" it is)
-  (let ((target (* 8 (vib is)))) (set-vi it (ash (link-address) -3)) (branch-to target)))
+  (let ((target (* 8 (vi is)))) (set-vi it (ash (link-address) -3)) (branch-to target)))
 (deflower ibeq "0101000 .... it:5 is:5 imm:11" (:asm "ibeq" it is imm) (when (= (vib it) (vib is)) (branch-to (branch-rel))))
 (deflower ibne "0101001 .... it:5 is:5 imm:11" (:asm "ibne" it is imm) (when (/= (vib it) (vib is)) (branch-to (branch-rel))))
 (deflower ibltz "0101100 .... ..... is:5 imm:11" (:asm "ibltz" is imm) (when (< (sext 16 (vib is)) 0) (branch-to (branch-rel))))
@@ -893,6 +895,18 @@
 ;; the most pairs a program runs: VU-RUN stops after this many
 (defconstant +vu-program-max+ #x1000000)
 
+(declaim (type (unsigned-byte 32) *vu-endless*))
+(defparameter *vu-endless* 0 "programs stopped at +VU-PROGRAM-MAX+")
+
+(defun vu-program-endless (cpu pc)
+  "the program at PC did not end in +VU-PROGRAM-MAX+ pairs: the first eight are said, with where each stood"
+  (declare (type vu cpu) (type (unsigned-byte 32) pc))
+  (when (< *vu-endless* 8)
+    (format t "vu~D: the program at ~4,'0X did not end in ~D pairs and is stopped at ~4,'0X~%"
+            (vu-id cpu) pc +vu-program-max+ (vu-tpc cpu)))
+  (setq *vu-endless* (wrap 32 (+ *vu-endless* 1)))
+  nil)
+
 (defun vu-run (cpu pc)
   "run the micro program at PC (bytes) to its end (at most +vu-program-max+ pairs)"
   (declare (type vu cpu) (type (unsigned-byte 32) pc))
@@ -900,6 +914,7 @@
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (loop
-      (when (or (= (vu-step cpu) 1) (>= n (- +vu-program-max+ 1))) (return))
+      (when (= (vu-step cpu) 1) (return))
+      (when (>= n (- +vu-program-max+ 1)) (vu-program-endless cpu pc) (return))
       (setq n (+ n 1))))
   (vu-program-end))

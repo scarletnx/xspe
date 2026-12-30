@@ -287,6 +287,19 @@
 (vu-run *u* 0)
 (check "branch the pair after FMAND: the new VI" (vis 1 2) '(0 0))
 
+;; a jump through a register goes where the register says now: IADDIU vi1 = 8 from 6, then JALR vi3, vi1 (its link the
+;; pair after its slot) or JR vi1 in the next pair. The pair at 8 is run, not the one at 6
+(defun lw-jr (is) (logior (lo #x24) (ash is 11)))
+(defun lw-jalr (it is) (logior (lo #x25) (ash it 16) (ash is 11)))
+(dolist (jump (list (list "JALR" (lw-jalr 3 1) 6) (list "JR" (lw-jr 1) 0)))
+  (setf (aref (vu-vi *u*) 1) 6 (aref (vu-vi *u*) 2) 0 (aref (vu-vi *u*) 3) 0)
+  (put-program (list (list +lnop+ (uw)) (list +lnop+ (uw)) (list +lnop+ (uw))
+                     (list (lw-iaddiu 1 0 8) (uw)) (list (second jump) (uw)) (list +lnop+ (uw))
+                     (list (lw-iaddiu 2 0 1) (uw :e 1)) (list +lnop+ (uw))
+                     (list (lw-iaddiu 2 0 2) (uw :e 1)) (list +lnop+ (uw))))
+  (vu-run *u* 0)
+  (check (format nil "~A the pair after IADDIU: the new VI" (first jump)) (vis 1 2 3) (list 8 2 (third jump))))
+
 ;; ---- the stalls (micro.lisp's pipeline), counted in cycles
 (defun run-stalls (pairs)
   "the cycles PAIRS waited, run as a program"

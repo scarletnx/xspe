@@ -1229,7 +1229,8 @@
               (when (= slot +lcode-none+) (setq *vu-rec-no-room* (wrap 64 (+ *vu-rec-no-room* 1))))
               (setq *vu-rec-stepped* (wrap 64 (+ *vu-rec-stepped* 1)))
               (isa.vu:vu-step cpu)
-              (setq ran (+ ran 1)))))))
+              (setq ran (+ ran 1))))))
+    (unless (= (isa.vu:vu-running cpu) 0) (isa.vu::vu-program-endless cpu pc)))
   (isa.vu::vu-program-end))
 
 (defun vu-rec-say-ways ()
