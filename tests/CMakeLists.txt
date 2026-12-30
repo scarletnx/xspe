@@ -1597,6 +1597,20 @@ xspe_eval_test(core_aesgcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
 xspe_eval_test(core_steps ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C} ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/stephost.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/stephost.lisp
     ${xspe_tests}/core/steps.lisp)
+# wait/hint DEFINSNs (pause, monitorx, mwaitx, tpause, yield, wfe, wfet), no-result step-insn-c, host *cost-cpu*
+# selection, wake-ceiling wait-plan invariants, and unpriced concplan defaults
+set(core_wait_plan_a64 ${XSPE_A64})
+list(TRANSFORM core_wait_plan_a64 REPLACE "/model/${XSPE_A64_MODEL}\\.lisp$" "/../../../../tests/isa/arm/a64/extmodel.lisp")
+xspe_eval_test(core_wait_plan ${XSPE_CORE} ${XSPE_X86}
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/x86v4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver5.lisp
+    ${XSPE_PPC} ${core_wait_plan_a64}
+    ${PROJECT_SOURCE_DIR}/src/core/step.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp
+    ${xspe_tests}/core/wait_plan.lisp)
 set(core_a64hwset_kernels aesctr aesgcm)
 list(TRANSFORM core_a64hwset_kernels REPLACE "(.+)" "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/\\1.lisp")
 xspe_eval_test(core_a64hwset ${XSPE_CORE} ${XSPE_A64_A78C} ${core_a64hwset_kernels} ${xspe_tests}/core/a64hwset.lisp)

@@ -1,0 +1,7 @@
+step-insn-c wait/hint: 7 ok
+wait-plan invariants: ok
+cost-model wait-prices: ok
+host *cost-cpu* selection: ok
+concplan unpriced default: ok
+core_wait_plan: PASS
+[exit 0]
