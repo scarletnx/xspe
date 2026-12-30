@@ -77,6 +77,7 @@
           :simp #'simp
           :cover-lane-body #'cover-lane-body
           :perm-plan #'perm-plan
+          :whole-plan #'vec-whole-plan
           :perm-cover #'perm-cover
           :perm-split-cover #'perm-split-cover
           :perm-gather-bytes #'perm-gather-bytes
