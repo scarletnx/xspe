@@ -177,8 +177,10 @@
              for each = (isel::fpcold-cases insn)
              for cases = (loop for c in each for rn from 0 sum (ash c (* 2 rn)))
              collect `(progn
-                        ;; the plain form, its FPSCR kept, a pointer moved around it, then the result as an operand
-                        (fc-load (addi 7 7 1) (,insn 4 ,@args) (mffs 5) (addi 7 7 2) (,insn 6 ,@(subst 4 1 args)) (addi 7 7 4))
+                        ;; the plain form over its first operand, its FPSCR kept, a pointer moved around it, then over its
+                        ;; last one with that result as an operand: a plan that loads a source again reads the old value
+                        (fc-load (addi 7 7 1) (,insn 1 ,@args) (fmr 4 1) (mffs 5) (addi 7 7 2)
+                                 (,insn ,operands ,@args) (fmr 6 ,operands) (addi 7 7 4))
                         (fc-values-loop ,name ,index ,cases ,operands)
                         ;; the record form
                         (fc-load (addi 7 7 1) (,(intern (format nil "~A." (symbol-name insn)) :rec) 4 ,@args) (mffs 5) (addi 7 7 2))
