@@ -47,6 +47,10 @@ addi [1002] when (/= rt 0)
   (gpr rt): (%1 add-addsub-shift-32 (reg rs) (wrap 32 (sext 16 imm)))
 sub [501] when (/= rd 0)
   (gpr rd): (%1 sub-addsub-shift-32 (reg rs) (reg rt))
+lb [5139] when (/= rt 0)
+  (gpr rt): (%1 add-addsub-shift-64 (reg rs) imm) (%2 and-log-shift-32 %1 4095) (%3 add-addsub-shift-64 +rsp-dmem+ %2) (%4 (mem load 8) %3) (%5 fmov-float-gen-x2d/v128 %4) (%6 tbl-advsimd/q1-len0 %5 21351050473470648687898014583954083840) (%7 smov-advsimd/q0-i1 %6)
+lbu [5139] when (/= rt 0)
+  (gpr rt): (%1 add-addsub-shift-64 (reg rs) imm) (%2 and-log-shift-32 %1 4095) (%3 add-addsub-shift-64 +rsp-dmem+ %2) (%4 (mem load 8) %3) (%5 fmov-float-gen-x2d/v128 %4) (%6 tbl-advsimd/q1-len0 %5 21351050473470648687898014583954083840) (%7 umov-advsimd/q1-i8 %6)
 lh [6890] when (/= rt 0)
   (gpr rt): (%1 add-addsub-shift-64 (reg rs) imm) (%2 and-log-shift-32 %1 4095) (%3 add-addsub-shift-64 +rsp-dmem+ %2) (%4 (mem load 8) %3) (%5 sbfm-64/shl8 %4) (%6 add-addsub-imm-64 %2 1) (%7 and-log-shift-32 %6 4095) (%8 add-addsub-shift-64 +rsp-dmem+ %7) (%9 (mem load 8) %8) (%10 orr-log-shift-32 %5 %9) (%11 sbfm-32/ext16 %10)
 lhu [6389] when (/= rt 0)
@@ -60,7 +64,6 @@ mfc2 [3011] when (/= rt 0)
 cfc2 [501] when (/= rt 0)
   (gpr rt): (%1 sbfm-32/ext16 (slot rspvco)) (%2 sbfm-32/ext16 (slot rspvcc)) (%3 static (eql (wrap 2 vs) '1) %2 (slot rspvce)) (%4 static (eql (wrap 2 vs) '0) %1 %3)
 rsp: 32 instructions with one GPR result, 32 covered
-covered as window loads (their plans below): lb lbu
 not covered:
 to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu add addi sub lb lbu lh lhu lw lwu mfc2 cfc2
 addu: proved
@@ -111,7 +114,9 @@ addi: proved
 addi/r0: proved
 sub: proved
 sub/r0: proved
+lb: proved
 lb/r0: proved
+lbu: proved
 lbu/r0: proved
 lh: proved
 lh/r0: proved
@@ -125,7 +130,7 @@ mfc2: proved
 mfc2/r0: proved
 cfc2: proved
 cfc2/r0: proved
-rsp -> a64: 62 coverings, 62 proved, 0 refuted, 0 unknown, 0 unsupported
+rsp -> a64: 64 coverings, 64 proved, 0 refuted, 0 unknown, 0 unsupported
 beq: when (= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
 bne: when (/= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
 blez: when (<= (sext 32 (:reg isa.mips::rs)) 0), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
