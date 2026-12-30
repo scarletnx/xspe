@@ -247,9 +247,15 @@
        a comparison of a narrower number read with its sign, as of the lane that it fills;
        a constant added past half the lane, as the negative number of the same bits, which an immediate may be;
        a sum of two lanes past the largest lane, as the sum cut to the lane below either;
-       a lane that is 0, as one that is not above it"
+       a lane that is 0, as one that is not above it;
+       a rotate of fewer bits than the lane, as its two shifts cut to its width"
     (let ((out nil) (inner (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr)) (= (length (third expr)) 3) (third expr)))
           (test (and (consp expr) (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)) (= (length (second expr)) 3) (second expr))))
+      (when (and (consp expr) (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (< (second expr) w)
+                 (= (logcount (second expr)) 1))
+        (destructuring-bind (k x n) (cdr expr)
+          (let ((x (list 'wrap k x)) (m (if (integerp n) (mod n k) (list 'logand n (1- k)))))
+            (push `(wrap ,k (logior (wrap ,k (ash ,x ,m)) (ash ,x (- (- ,k ,m))))) out))))
       (when (and inner (eq (car inner) '*))
         (let ((a (lane-factor (second inner) w fits)) (b (lane-factor (third inner) w fits)) (n (floor w 2)))
           (unless (equal (list a b) (cdr inner)) (push `(wrap ,w (* ,a ,b)) out))
