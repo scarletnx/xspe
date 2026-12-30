@@ -38,6 +38,9 @@ Some subjects have a folder. The others are in `docs/` itself, because the sourc
 |---|---|
 | [run.md](run.md) | The emulator binary: building, modes, time, options, settings, keys, save states, each machine's page |
 | [build-models.md](build-models.md) | What a build knows of its host: native, a baseline or dynamic, per family |
+| [guides/cross-compiler.md](guides/cross-compiler.md) | Making a cross-compiler for C, C++ and Rust with `xcc` and `cbcaot`; what each language and target can do |
+| [guides/cross-compiling.md](guides/cross-compiling.md) | Cross-compiling a program with that compiler, and a kit or xspe's tools for another host |
+| [guides/canadian-cross.md](guides/canadian-cross.md) | A compiler built here, run there, for programs of a third machine |
 
 ## Machines and systems
 

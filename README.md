@@ -28,6 +28,7 @@ repository, shows how much of each ISA and machine is described.
 | [docs/systems/machines.md](docs/systems/machines.md) | The machines; each has its page, `src/sys/<machine>/README.md` |
 | [docs/design.md](docs/design.md) | The design and the repository's layout |
 | [docs/isa.md](docs/isa.md) | Adding an ISA |
+| [docs/guides/cross-compiler.md](docs/guides/cross-compiler.md) | A cross-compiler for C, C++ and Rust from this tree |
 | [docs/todo.md](docs/todo.md), [#6078](https://github.com/scarletnx/xspe/issues/6078) | Open work; the plan, a pinned issue with its tracks and their owners |
 | [AGENTS.md](AGENTS.md), [.claude/](.claude/) | The rules, skills and hooks for agents |
 
