@@ -255,7 +255,8 @@
 ;; keep pages which they store to (SOC-WATCH-ADDED); from then on they keep it no more, so the next marks tell nobody:
 ;; bit 0 of its byte is the mark, bit 1 that it had one. Bit 2 is of code that another CPU than the main cores runs
 ;; recompiled (SOC-WATCH-CODE): it stays when the marks go, and each store to such a page is told
-;; (SOC-MARKED-CODE-WRITTEN).
+;; (SOC-MARKED-CODE-WRITTEN). Bit 3 is of a page that such a CPU stores to without the bus while it has no mark
+;; (SOC-STORE-KEPT): it is told of the page's next mark, whichever that is (SOC-KEPT-PAGE-MARKED).
 (declaim (type (simple-array (unsigned-byte 8) (4096)) *soc-watch*) (type u64 *soc-watch-gen*))
 (defparameter *soc-watch* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *soc-watch-gen* 0)
@@ -263,7 +264,7 @@
 
 (defun soc-watch-drop ()
   "a page watched may have changed: every mark goes, and what was kept with it"
-  (dotimes (i 4096) (setf (aref *soc-watch* i) (logand (aref *soc-watch* i) 6)))
+  (dotimes (i 4096) (setf (aref *soc-watch* i) (logand (aref *soc-watch* i) 14)))
   (setq *soc-watch-gen* (wrap 64 (+ *soc-watch-gen* 1)))
   (soc-halt-bump)
   nil)
@@ -286,32 +287,44 @@
 (defun soc-marked-code-replaced ()
   "hook called when RAM's bytes change all at once (reset, state load); overridden by the ADSP"
   nil)
+(declaim (notinline soc-kept-page-marked))
+(defun soc-kept-page-marked (pa)
+  "hook called when a page of SOC-STORE-KEPT gets a mark, before anything is kept by it; overridden by the ADSP"
+  (declare (type u64 pa) (ignore pa))
+  nil)
 
-(declaim (inline soc-watch soc-watch-code soc-watched-p soc-marked-p soc-watch-store))
+(declaim (inline soc-watch soc-watch-code soc-watched-p soc-marked-p soc-store-kept soc-watch-store))
 (defun soc-watched-p (pa)
   "1 when the page of physical PA has or had a mark: a store to it goes through the bus"
   (declare (type u64 pa))
-  (if (/= (aref *soc-watch* (ldb (byte 12 12) pa)) 0) 1 0))
+  (if (/= (logand (aref *soc-watch* (ldb (byte 12 12) pa)) 7) 0) 1 0))
 (defun soc-marked-p (pa)
-  "1 when the page of physical PA has a mark now, of either kind: who marks the pages itself (the ADSP) may keep the
-   others, and lets them go before it marks one"
+  "1 when the page of physical PA has a mark now, of either kind: no CPU stores to it without the bus"
   (declare (type u64 pa))
   (if (/= (logand (aref *soc-watch* (ldb (byte 12 12) pa)) 5) 0) 1 0))
+(defun soc-store-kept (pa)
+  "the ADSP stores to the page of physical PA, which has no mark (SOC-MARKED-P), without the bus from now on"
+  (declare (type u64 pa))
+  (let ((i (ldb (byte 12 12) pa)))
+    (setf (aref *soc-watch* i) (logior (aref *soc-watch* i) 8)))
+  nil)
 (defun soc-watch (pa)
   "the page of physical PA is read by something that is kept"
   (declare (type u64 pa))
   (let ((was (aref *soc-watch* (ldb (byte 12 12) pa))))
     (declare (type u8 was))
-    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) (logior was 3))
-    (when (= was 0) (soc-watch-added)))
+    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) (logior (logand was 7) 3))
+    (when (logbitp 3 was) (soc-kept-page-marked pa))
+    (when (= (logand was 7) 0) (soc-watch-added)))
   nil)
 (defun soc-watch-code (pa)
   "a recompiled block is made of the page of physical PA"
   (declare (type u64 pa))
   (let ((was (aref *soc-watch* (ldb (byte 12 12) pa))))
     (declare (type u8 was))
-    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) (logior was 4))
-    (when (= was 0) (soc-watch-added)))
+    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) (logior (logand was 7) 4))
+    (when (logbitp 3 was) (soc-kept-page-marked pa))
+    (when (= (logand was 7) 0) (soc-watch-added)))
   nil)
 (defun soc-watch-store (pa bytes)
   "a store of BYTES to memory at physical PA"

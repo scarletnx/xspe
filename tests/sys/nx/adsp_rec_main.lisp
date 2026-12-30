@@ -17,6 +17,8 @@
     (rec-run c (+ +org+ 12) 100000)
     (aref (a64-x c) 0)))
 
+(defun sys.nx.adsp::cores-turn () (a57-sum 2) nil)
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   (sys.nx.soc:soc-reset)

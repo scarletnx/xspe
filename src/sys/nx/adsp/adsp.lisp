@@ -361,8 +361,9 @@
 
 ;; What a block's interpreted access found is kept for the blocks' own loads and stores (ARM-PAGE-KEEP,
 ;; src/isa/arm/a32/pages.lisp): DRAM that has no other effect, a store's only while no page's mark or block has to hear
-;; of it, whoever's. The pages go with the ADSP's TLB, and before a block where the SMMU's translation of the ADSP, its
-;; TLB, the mode's rights or what the main cores keep of the same memory is another (ADSP-PAGES-CHECK).
+;; of it, whoever's (SOC-KEPT-PAGE-MARKED). The pages go with the ADSP's TLB, and before a block where the SMMU's
+;; translation of the ADSP, its TLB, the mode's rights or what the main cores keep of the same memory is another
+;; (ADSP-PAGES-CHECK).
 (defmacro adsp-with-pages (&body body)
   "BODY where the build keeps the ADSP's pages (the switch a32-pages)"
   (when (a32-pages-p) `(progn ,@body)))
@@ -376,7 +377,15 @@
         (declare (type u64 a))
         (when (and (/= a +tmc-fault+) (>= a +dram+) (= (soc-ram-fetch-direct-p a 1) 1)
                    (or (= store 0) (and (= (soc-marked-p a) 0) (not (isa.a64:a64-code-page-p a)))))
+          (when (= store 1) (soc-store-kept a))
           (arm-page-keep va a store)))))
+  nil)
+
+(defun soc-kept-page-marked (pa)
+  "something is kept by the page of physical PA from now on (a wait's proof, a block): the ADSP's blocks store to it by
+   the bus again. A mark is of every page with the same 12 low bits of its number"
+  (declare (type u64 pa) (ignorable pa))
+  (adsp-with-pages (unless (= *adsp-pages-gen* 0) (arm-store-page-forget pa #xFFF000)))
   nil)
 
 (defun adsp-pages-gone ()
@@ -558,7 +567,7 @@
                (hex pc 8) " after " (udec *adsp-insns*) " instructions")
           (adsp-say-regs))
         (when (= (arm-take-exception c) 0)
-          (setq *adsp-stop* 1)
+          (setq *adsp-stop* 1 *adsp-quiet-valid* 1 *adsp-quiet-gen* *soc-halt-gen*)
           (say 0 "nx adsp: stopped at " (hex pc 8) " (an UNPREDICTABLE step)")
           (adsp-say-regs)))))
   nil)
@@ -569,10 +578,18 @@
   (adsp-ptmr-tick)
   (adsp-ran))
 
+(declaim (type u64 *adsp-turn-touch* *adsp-turn-halt*))
+(defparameter *adsp-turn-touch* 0)      ; *SOC-TOUCH-GEN* and *SOC-HALT-GEN* as the turn began
+(defparameter *adsp-turn-halt* 0)
+(define-run-variables *adsp-turn-touch* *adsp-turn-halt*)
+(defun adsp-turn-over-p ()
+  "did the ADSP change what another CPU asks for, or something wake one, since its turn began?"
+  (or (/= *adsp-turn-touch* *soc-touch-gen*) (/= *adsp-turn-halt* *soc-halt-gen*)))
+
 (defun lle-blocks-run-p ()
   "may the ADSP run a block? Not in a look for a wait, which asks of each instruction, nor where SCTLR.A asks that each
-   address is aligned, which a block's own accesses do not see"
-  (and (= *adsp-run* 1) (= *adsp-stop* 0) (/= *adsp-look* 1) (= (arm-halted *adsp*) 0)
+   address is aligned, which a block's own accesses do not see, nor once something ended the turn (ADSP-TURN)"
+  (and (not (adsp-turn-over-p)) (= *adsp-run* 1) (= *adsp-stop* 0) (/= *adsp-look* 1) (= (arm-halted *adsp*) 0)
        (= (isa.a32::arm-alignment-asked *adsp*) 0) (let ((cpu *adsp*)) (with-isa (isa.a32::a32) (not (interrupt-p))))))
 
 (defun lle-quiet-insns (most)
@@ -598,7 +615,7 @@
 
 (defun lle-block-left-p (cpu)
   (declare (type arm cpu))
-  (or (= *lle-leave* 1) (/= *code-stored* 0) (/= (arm-halted cpu) 0)
+  (or (= *lle-leave* 1) (adsp-turn-over-p) (/= *code-stored* 0) (/= (arm-halted cpu) 0)
       (with-isa (isa.a32::a32) (interrupt-p))
       ;; the pages kept are the mode's that the block began in
       (/= (if (= (logand (arm-cpsr cpu) #x1F) #x10) 1 0) (logand *adsp-pages-of* 1))))
@@ -636,9 +653,8 @@
   (declare (type u64 most) (ignore most))
   0)
 
-(defun adsp-step ()
-  "one step of the ADSP when it runs; its reset followed"
-  (when (= (adsp-quiet-p) 1) (return-from adsp-step nil))
+(defun adsp-follow-reset ()
+  "the ADSP's reset as the CAR has it: 1 while it is out of it"
   (when (logbitp 7 (dev-reg *car* #x2A4)) (setq *adsp-armed* 1))
   (let ((run (if (and (= *adsp-armed* 1) (logbitp 7 (dev-reg *car* #x298)) (not (logbitp 7 (dev-reg *car* #x2A4))))
                  1 0)))
@@ -649,6 +665,12 @@
                  (say 1 "nx adsp: out of reset, its reset vector " (hex (dev-reg *amc* #x720) 8)))
           (progn (ape-adsp-wfi 0)
                  (say 1 "nx adsp: held in reset after " (udec *adsp-insns*) " instructions"))))
+    run))
+
+(defun adsp-step ()
+  "one step of the ADSP when it runs; its reset followed"
+  (when (= (adsp-quiet-p) 1) (return-from adsp-step nil))
+  (let ((run (adsp-follow-reset)))
     (when (and (= run 1) (= *adsp-stop* 0))
       (let ((c *adsp*))
         (adsp-lines)
@@ -660,23 +682,6 @@
         (setq *adsp-quiet-valid* 1 *adsp-quiet-gen* *soc-halt-gen*)
         (setq *adsp-quiet-valid* 0)))
   nil)
-
-(defun adsp-run (n)
-  "N steps of the ADSP in a row, in blocks where it may -> how many were single steps"
-  (declare (type u32 n))
-  (let ((steps 0))
-    (declare (type u32 steps))
-    (loop
-      (when (= n 0) (return steps))
-      (let ((ran 0))
-        (declare (type u32 ran))
-        (when (= (adsp-quiet-p) 0)
-          (adsp-lines)
-          (setq ran (wrap 32 (lle-blocks n))))
-        (when (= ran 0)
-          (adsp-step)
-          (setq ran 1 steps (+ steps 1)))
-        (setq n (- n ran))))))
 
 ;;; ---- waiting (core/waitturn.lisp's proof, a step at a time) --------------------------------------------
 
@@ -732,15 +737,16 @@
 (defconstant +adsp-wait-row+ 18)          ; R0-R14, the pc, the next pc, CPSR
 (declaim (type (simple-array (unsigned-byte 32) (288)) *adsp-wait-rows*)
          (type u32 *adsp-wait-n* *adsp-wait-at*)
-         (type u64 *adsp-wait-watch* *adsp-wait-touch* *adsp-waited*))
+         (type u64 *adsp-wait-watch* *adsp-wait-touch* *adsp-waited* *adsp-stepped*))
 (defparameter *adsp-wait-rows* (make-array 288 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *adsp-wait-n* 0)            ; the steps kept; proven: the turn's
 (defparameter *adsp-wait-at* 0)           ; proven: the step of the turn that comes next
 (defparameter *adsp-wait-watch* 0)        ; *SOC-WATCH-GEN* and *SOC-TOUCH-GEN* as the look began
 (defparameter *adsp-wait-touch* 0)
 (defparameter *adsp-waited* 0)            ; the steps counted and not run
+(defparameter *adsp-stepped* 0)           ; those a turn ran outside blocks
 (define-run-variables *adsp-look* *adsp-look-broken* *adsp-look-insn* *adsp-wait-rows* *adsp-wait-n* *adsp-wait-at*
-  *adsp-wait-watch* *adsp-wait-touch* *adsp-waited*)
+  *adsp-wait-watch* *adsp-wait-touch* *adsp-waited* *adsp-stepped*)
 
 (defun adsp-wait-keep (k)
   "the registers as they are, in row K"
@@ -770,8 +776,7 @@
   nil)
 
 (defun adsp-look-begin ()
-  "the next step is the first of a look, which marks the pages it reads: none is kept for stores"
-  (adsp-pages-gone)
+  "the next step is the first of a look"
   (setq *adsp-look* 1 *adsp-look-broken* 0 *adsp-wait-n* 0 *adsp-wait-at* 0
         *adsp-wait-watch* *soc-watch-gen* *adsp-wait-touch* *soc-touch-gen*)
   nil)
@@ -810,6 +815,31 @@
                    (cond ((adsp-wait-back-p) (setq *adsp-look* 2))
                          ((= *adsp-wait-n* +adsp-wait-most+) (setq *adsp-look* 0))))))))
   nil)
+
+(defun adsp-look-left ()
+  "how many instructions the ADSP runs, the last one the one after which ADSP-STEP-LOOKING begins its next look; it
+   begins one after a halt besides, which ends a block"
+  (- 64 (logand *adsp-insns* 63)))
+
+(defun adsp-turn (most)
+  "ADSP-STEP-LOOKING up to MOST times (at least once), to the step that ends the ADSP's turn (ADSP-TURN-OVER-P) or
+   proves a wait -> how many. What is no look runs in blocks where it may: they end where the steps would"
+  (declare (type u32 most))
+  (let ((c *adsp*) (n 0))
+    (declare (type u32 n))
+    (setq *adsp-turn-touch* *soc-touch-gen* *adsp-turn-halt* *soc-halt-gen*)
+    (loop
+      (let ((ran 0))
+        (declare (type u32 ran))
+        (when (and (= *adsp-look* 0) (= (adsp-quiet-p) 0) (= (adsp-follow-reset) 1) (= *adsp-stop* 0))
+          (adsp-lines)
+          (setq ran (wrap 32 (lle-blocks (min (- most n) (adsp-look-left)))))
+          (when (and (> ran 0) (or (/= (arm-halted c) 0) (= (adsp-look-left) 64))) (adsp-look-begin)))
+        (when (= ran 0)
+          (adsp-step-looking)
+          (setq ran 1 *adsp-stepped* (+ *adsp-stepped* 1)))
+        (setq n (+ n ran)))
+      (when (or (>= n most) (= *adsp-look* 2) (adsp-turn-over-p)) (return n)))))
 
 (defun adsp-down-left (base div)
   "the steps before the one in which the down-counter at BASE (ADSP-DOWN-TICK) reaches its event"

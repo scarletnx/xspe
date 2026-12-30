@@ -1,53 +1,66 @@
-;;;; adsp_rec.lisp - the Switch's audio DSP: its blocks as machine code against the interpreter, to the instruction.
+;;;; adsp_rec.lisp - the Switch's audio DSP: its blocks as machine code against the interpreter, to the instruction
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The ADSP's recompiler is a kit's second one (src/rec/nxadsp.lisp), beside the main cores', and both are here. Each
-;;;; program is random A32 and Thumb-2 in three virtual pages that are not contiguous in memory, in a loop. Its
+;;;; The ADSP's recompiler is a kit's second one (src/rec/nxadsp.lisp), beside the main cores', and both are here.
+;;;; Each program is random A32 and Thumb-2 in three virtual pages that are not contiguous in memory, in a loop. Its
 ;;;; instructions are of a pool: random words of every instruction with a plan and of the loads and stores, those that
-;;;; the interpreter itself runs with no exception and that leave the pc and the registers the loop needs alone. Between
-;;;; them is what a system does besides: SVC, CPS and MSR of the interrupt mask, WFI, accesses of the timers, a store
-;;;; over an instruction, a page moved by its table's entry, a function in it; now and then the SMMU has all of the ADSP's
-;;;; memory elsewhere. The timers interrupt it. A program runs in turns of random length (ADSP-RUN), once with the
-;;;; recompiler off and once on: after each turn the two must have the same registers, banks, CP15, timers, count of
-;;;; instructions and memory. The instructions that the interpreter ran for the recompiler are counted: most must be
-;;;; native.
+;;;; the interpreter itself runs with no exception and that leave the pc and the registers the loop needs alone.
+;;;; Between them is what a system does besides: SVC, CPS and MSR of the interrupt mask, WFI, accesses of the timers,
+;;;; a store over an instruction, a page moved by its table's entry, a function in it; now and then the SMMU has all
+;;;; of the ADSP's memory elsewhere, or keeps something by a page of its data. The timers interrupt it. A program runs
+;;;; in stretches of random length, once a step at a time (ADSP-STEP-LOOKING) and once in turns with blocks
+;;;; (ADSP-TURN), a wait that is proven counted in both: after each stretch the two must have the same registers,
+;;;; banks, CP15, timers, count of instructions, memory, look for a wait, and pages kept by which a store was told of.
+;;;; The instructions that the interpreter ran for the recompiler are counted: most must be native.
+;;;; Small programs after them have each one rule of the blocks that chance does not reach (DEFINE-CASE).
 
 (in-package :sys.nx.adsp)
 
 (defconstant +f+ #x80100000 "the DRAM the test has, its first page a table")
 (defconstant +programs+ 24)
 (defconstant +turns+ 80)
-(defconstant +values+ 24)
+(defconstant +values+ 26)
 (defconstant +hashed+ #x40000 "the bytes from +F+ that a turn's memory is compared by")
 (defconstant +irqs+ #x2AEAC "the handler's count of the interrupts, in the page of its stack")
 (defconstant +each+ 6 "the words of one instruction in a pool")
 
-(declaim (type u64 *seed*) (type u32 *at* *slot-a* *rec-steps* *interrupts* *ram*)
-         (type (simple-array u64 (1920)) *left*))
+(declaim (type u64 *seed*) (type u32 *at* *slot-a* *rec-steps* *waited* *interrupts* *ram*)
+         (type (simple-array u64 (2080)) *left*))
 (defparameter *seed* 1)
 (defparameter *at* 0 "the virtual address the next instruction goes to")
 (defparameter *slot-a* 0)
 (defparameter *ram* +f+ "where the SMMU has what the ADSP finds at +F+: there, or 4 MiB above")
-(defparameter *rec-steps* 0 "the instructions of the runs with blocks that ADSP-RUN stepped")
+(defparameter *rec-steps* 0 "the instructions of the runs with blocks that ADSP-TURN stepped")
+(defparameter *waited* 0 "those of its proven waits, which are counted and not run")
 (defparameter *interrupts* 0)
-(defparameter *left* (make-array 1920 :element-type 'u64 :initial-element 0)
+(declaim (type u32 *masterless*))
+(defparameter *masterless* 0 "accesses that the bus would not take as the ADSP's, and turns that leave it so")
+(defparameter *left* (make-array 2080 :element-type 'u64 :initial-element 0)
   "what the interpreter left after each turn")
 
 ;; the machine's bus is the BPMP's file's (sys/nx/bpmp), which asks who the master is
-(defun arm-bus-read8 (a) (declare (type u32 a)) (adsp-read-any a 1))
-(defun arm-bus-read16 (a) (declare (type u32 a)) (adsp-read-any a 2))
-(defun arm-bus-read32 (a) (declare (type u32 a)) (adsp-read-any a 4))
+(defun bus-read (a size)
+  (declare (type u32 a size))
+  (unless (= *ape-master* 1) (setq *masterless* (+ *masterless* 1)))
+  (adsp-read-any a size))
+(defun bus-write (a size v)
+  (declare (type u32 a size v))
+  (unless (= *ape-master* 1) (setq *masterless* (+ *masterless* 1)))
+  (adsp-write-any a size v)
+  nil)
+(defun arm-bus-read8 (a) (declare (type u32 a)) (bus-read a 1))
+(defun arm-bus-read16 (a) (declare (type u32 a)) (bus-read a 2))
+(defun arm-bus-read32 (a) (declare (type u32 a)) (bus-read a 4))
 (defun arm-bus-read64 (a)
   (declare (type u32 a))
-  (logior (adsp-read-any a 4) (ash (adsp-read-any (wrap 32 (+ a 4)) 4) 32)))
-(defun arm-bus-write8 (a v) (declare (type u32 a) (type u8 v)) (adsp-write-any a 1 v) nil)
-(defun arm-bus-write16 (a v) (declare (type u32 a) (type u16 v)) (adsp-write-any a 2 v) nil)
-(defun arm-bus-write32 (a v) (declare (type u32 a v)) (adsp-write-any a 4 v) nil)
+  (logior (bus-read a 4) (ash (bus-read (wrap 32 (+ a 4)) 4) 32)))
+(defun arm-bus-write8 (a v) (declare (type u32 a) (type u8 v)) (bus-write a 1 v))
+(defun arm-bus-write16 (a v) (declare (type u32 a) (type u16 v)) (bus-write a 2 v))
+(defun arm-bus-write32 (a v) (declare (type u32 a v)) (bus-write a 4 v))
 (defun arm-bus-write64 (a v)
   (declare (type u32 a) (type u64 v))
-  (adsp-write-any a 4 (ldb (byte 32 0) v))
-  (adsp-write-any (wrap 32 (+ a 4)) 4 (ldb (byte 32 32) v))
-  nil)
+  (bus-write a 4 (ldb (byte 32 0) v))
+  (bus-write (wrap 32 (+ a 4)) 4 (ldb (byte 32 32) v)))
 
 (defun rnd (n)
   (declare (type u32 n))
@@ -311,6 +324,8 @@
     (setf (arm-exc c) 0 (arm-halted c) 0 (arm-cpsr c) #xD3
           (aref (arm-cp15 c) +cp15-ttbr0+) +f+ (aref (arm-cp15 c) +cp15-dacr+) 1
           (aref (arm-cp15 c) +cp15-control+) 1 (arm-vbase c) 0))
+  (adsp-wait-drop)
+  (setq *soc-watch-gen* 0 *adsp-waited* 0 *adsp-stepped* 0)
   (setq *adsp-insns* 0 *adsp-said* 64)         ; the exceptions, which are many, are not said
   nil)
 
@@ -360,7 +375,28 @@
         (23 (loop for a of-type u32 from *ram* below (+ *ram* +hashed+) by 8
                   do (setq h (mix h (wmem-read 64 a :le))))
          h)
+        (24 *soc-watch-gen*)
+        (25 (logior *adsp-look* (if (= *adsp-look* 0) 0 (logior (ash *adsp-wait-n* 2) (ash *adsp-wait-at* 8)))
+                    (ash *adsp-waited* 16)))
         (t (aref (arm-r c) j))))))
+
+(defun run-for (n way)
+  "N instructions of the ADSP as the machine's loop runs them (BPMP-RUN-BESIDE, BPMP-RUN-HALTED)"
+  (declare (type u32 n way))
+  (loop
+    (when (= n 0) (return nil))
+    (let ((ran (adsp-wait-left n)))
+      (declare (type u32 ran))
+      (cond ((> ran 0) (adsp-wait-count ran))
+            ((= way 0) (adsp-step-looking) (setq ran 1))
+            (t (setq ran (adsp-turn (min n (+ 1 (logand n 127)))))))
+      (unless (= *ape-master* 0) (setq *masterless* (+ *masterless* 1)))
+      (setq n (- n ran)))))
+
+(declaim (notinline cores-turn))
+(defun cores-turn ()
+  "the main cores run a block of theirs, whose recompiler has the region (adsp_rec_main.lisp)"
+  nil)
 
 (defun run-way (way seed)
   "WAY 0: interpreted, what each turn leaves kept; 1: with blocks, compared -> the turns that ran alike"
@@ -368,12 +404,13 @@
   (put-machine seed)
   (setq rec::*rec-enabled* way)
   (dotimes (s +turns+ +turns+)
-    (let ((n (adsp-run (+ 1 (rnd 1200)))))
-      (declare (type u32 n))
-      (when (= *adsp-stop* 0) (setq *rec-steps* (+ *rec-steps* (* way n)))))
+    (run-for (+ 1 (rnd 1200)) way)
     ;; another CPU writes over the instruction that the program writes too
     (when (= (rnd 4) 0) (soc-write32 (code-pa *slot-a*) (logior #xE2800000 (rnd 256)) #xFFFFFFFF))
     (when (= (rnd 8) 0) (move-ram))
+    ;; and one keeps something by the data's page
+    (when (= (rnd 3) 0) (soc-watch (+ *ram* #x20000)))
+    (when (and (= way 1) (= (logand s 7) 7)) (cores-turn))
     (let ((bad 0))
       (declare (type u32 bad))
       (dotimes (j +values+)
@@ -388,40 +425,180 @@
                 (setq bad (+ bad 1))))))
       (when (> bad 0) (return s)))))
 
-(defun stepped ()
-  "the instructions the interpreter ran for the recompiler: those of its blocks and those no block had"
-  (let ((n *rec-steps*))
+(defun interpreted ()
+  "the instructions of its blocks that the recompiler's interpreter ran"
+  (let ((n 0))
     (declare (type u32 n))
     (dotimes (i (length rec::*rec-interp-counts*) n)
       (setq n (wrap 32 (+ n (aref rec::*rec-interp-counts* i)))))))
+
+;;; ---- the cases ----------------------------------------------------------------------------------------------------
+;;; a program of a few instructions at 8000h with no timer: r7 the page 21h, r8 the data, r10 the code's page as data
+
+(defun case-start (way)
+  (declare (type u32 way))
+  (start-adsp)
+  (setq rec::*rec-enabled* way)
+  (loop for a of-type u32 from #x10000 below +hashed+ by 4 do (put a #x01010101))
+  (put-tables)
+  (put-handlers)
+  (let ((r (arm-r *adsp*)))
+    (setf (aref r 7) #x21A00 (aref r 8) #x20700 (aref r 10) #x38000 (aref r 13) #x21E00
+          (arm-pc *adsp*) #x8000 (arm-npc *adsp*) #x8000))
+  (setq *at* #x8000)
+  nil)
+
+(defmacro program (&rest words) `(progn ,@(loop for w in words collect `(a32 ,w))))
+
+(defun case-left (way)
+  "WAY 0: what the program left is kept; 1: compared -> how much of it is another"
+  (declare (type u32 way))
+  (let ((bad 0))
+    (declare (type u32 bad))
+    (dotimes (j +values+ bad)
+      (let ((v (if (= j 22)             ; no timer runs: the SMMU's interrupt status and its first error instead
+                   (logior (soc-read32 #x70019000) (ash (the u64 (soc-read32 #x70019008)) 32))
+                   (value j))))
+        (declare (type u64 v))
+        (cond ((= way 0) (setf (aref *left* j) v))
+              ((/= v (aref *left* j)) (setq bad (+ bad 1))))))))
+
+(defmacro define-case (name (way) says &body body)
+  "NAME: SAYS, and 1 when BODY leaves the same with blocks (WAY 1) as one step at a time (0) and is not NIL then"
+  `(defun ,name ()
+     (let ((good t))
+       (dotimes (,way 2)
+         (case-start ,way)
+         (let ((kept (progn ,@body)))
+           (unless (and (= (case-left ,way) 0) (or (= ,way 0) kept)) (setq good nil))))
+       (say 0 ,says ": " (udec (if good 1 0))))
+     nil))
+
+(define-case case-turn-end (way)
+    "a turn that ends where the SMMU has no page yet leaves no fault, and the cores then give it one"
+  (put (* 4 #x802) #x80500C02)
+  (put #x80804 0)
+  (put-smmu)
+  (dotimes (i 200) (a32 #xE5881000))                ; str r1,[r8]
+  (program #xE3A00102 #xE3800602 #xE12FFF10)        ; mov r0,#80000000h; orr r0,r0,#200000h; bx r0
+  (run-for 203 way)
+  (let ((fault (soc-read32 #x70019000)))
+    (declare (type u32 fault))
+    (soc-write32 (+ +f+ #x800000) #xE2811001 #xFFFFFFFF)                             ; add r1,r1,#1; b .-4
+    (soc-write32 (+ +f+ #x800004) #xEAFFFFFD #xFFFFFFFF)
+    (put #x80804 #xE0080800)
+    (soc-write32 #x70019030 0 #xFFFFFFFF)
+    (run-for 200 way)
+    (and (= fault 0) (= (aref (arm-r *adsp*) 1) 100))))
+
+(define-case case-data-by-code (way)
+    "a store beside code drops no block, one to a line of code does"
+  (let ((dropped rec::*rec-sys-dropped*) (beside 0))
+    (declare (type u64 dropped beside))
+    (program #xE58A1800 #xE2811001 #xEAFFFFFC)      ; str r1,[r10,#800h]; add r1,r1,#1; b
+    (run-for 3000 way)
+    (setq beside (- rec::*rec-sys-dropped* dropped))
+    (setq *at* #x8000)
+    (program #xE58A1080)                            ; str r1,[r10,#80h]
+    (run-for 3000 way)
+    (and (= beside 0) (> rec::*rec-sys-dropped* (+ dropped 100)))))
+
+(define-case case-loads (way)
+    "of ten plain loads and stores at most one is interpreted"
+  (let ((n (interpreted)))
+    (declare (type u32 n))
+    (program #xE5981000 #xE2811001 #xE5881004       ; ldr r1,[r8]; add r1,r1,#1; str r1,[r8,#4]
+             #xE1D820B2 #xE5C82008 #xEAFFFFF9)      ; ldrh r2,[r8,#2]; strb r2,[r8,#8]; b
+    (run-for 6000 way)
+    (< (* 10 (- (interpreted) n)) 4000)))
+
+(defun put-mode-handler ()
+  "SVC goes on in User mode from Supervisor mode, and back; the page 21h is not User mode's"
+  (put (+ #x4000 (* 4 #x21)) (logior +f+ #x2A000 #x12))
+  (put #x10100 #xE14F5000) (put #x10104 #xE2255003)         ; mrs r5,spsr; eor r5,r5,#3
+  (put #x10108 #xE161F005) (put #x1010C #xE1B0F00E)         ; msr spsr_c,r5; movs pc,lr
+  nil)
+
+(define-case case-user-svc (way)
+    "User mode has its own rights to the pages kept"
+  (put-mode-handler)
+  (program #xE3A01000 #xE5971000 #xE0822001 #xEF000000      ; mov r1,#0; ldr r1,[r7]; add r2,r2,r1; svc
+           #xE3A01000 #xE5971000 #xE0822081 #xE5872008      ; in User mode, and add r2,r2,r1,lsl #1; str r2,[r7,#8]
+           #xEF000000 #xE5872004 #xEAFFFFF4)                ; svc; str r2,[r7,#4]; b
+  (run-for 6000 way)
+  (> (aref (arm-r *adsp*) 2) 0))
+
+(define-case case-user-msr (way)
+    "and has them from the instruction after the MSR that enters it"
+  (put-mode-handler)
+  (program #xE3A01000 #xE5971000 #xE0822001 #xE321F0D0      ; the same, by msr cpsr_c,#D0h
+           #xE3A01000 #xE5971000 #xE0822081 #xE5872008
+           #xEF000000 #xE5872004 #xEAFFFFF4)
+  (run-for 6000 way)
+  (> (aref (arm-r *adsp*) 2) 0))
+
+(define-case case-device-code (way)
+    "code that a device wrote runs once the instruction cache lets go of the old, all of it or its line"
+  (dotimes (k 2 t)
+    (setq *at* #x8000)
+    ;; add r1,r1,#1; mcr p15,0,r0,c7,c5,0 (ICIALLU) or 1 (ICIMVAU) with r0 its address; b
+    (program #xE2811001 (if (= k 0) #xEE070F15 #xEE070F35) #xEAFFFFFC)
+    (setf (aref (arm-r *adsp*) 0) #x8000 (arm-pc *adsp*) #x8000 (arm-npc *adsp*) #x8000)
+    (run-for 1501 way)
+    (wmem-write 32 (code-pa #x8000) #xE2811003 :le)
+    (run-for 1500 way)))
+
+(defun say-native (insns)
+  "how much of the INSNS instructions up to here was native"
+  (declare (type u64 insns))
+  (let* ((stepped *rec-steps*) (ran (- insns *waited*)) (all (+ (the u64 stepped) (interpreted))))
+    (declare (type u32 stepped) (type u64 ran all))
+    ;; the numbers are the build's: which instructions have a plan is by the host's processor
+    (say 0 "instructions before the region is full: " (udec insns) ", stepped: " (udec stepped) " by the loop, "
+         (udec all) " in all, and in waits " (udec *waited*))
+    (rec::rec-say-interp-top10)
+    (say 0 "of ten instructions more than six native: " (udec (if (> (* 10 (- ran all)) (* 6 ran)) 1 0)))
+    (say 0 "fewer than one in five stepped by the loop: " (udec (if (< (* 5 stepped) ran) 1 0))))
+  nil)
 
 (define-entry adsp-rec-test "adsp_rec_test" ()
   (setq *fmt-verbose* 0)
   (start-adsp)
   (put-tables)
+  (setq *ape-master* 1)
   (setq *n-a32* (sift *pool-a32* 4 0) *n-t32* (sift *pool-t32* 4 1) *n-t16* (sift *pool-t16* 2 1))
   (say 0 "words of the pools the interpreter runs, more than 200 of each: "
        (udec (if (and (> *n-a32* 200) (> *n-t32* 200) (> *n-t16* 100)) 1 0)))
+  (setq *ape-master* 0 *masterless* 0)
   (let ((good 0) (insns 0))
     (declare (type u32 good) (type u64 insns))
     (dotimes (p +programs+)
       (let ((seed (+ #x9E3779B97F4A7C15 (* p 977))) (same 0))
         (declare (type u64 seed) (type u32 same))
-        ;; the last ones with a region that is full again and again: its owner is the other recompiler
-        (when (= p (- +programs+ 4)) (setq rec::*rec-region-limit* #x28000))
+        ;; the last ones with a region that is full again and again, until its owner, the main cores' recompiler, runs
+        (when (= p (- +programs+ 4))
+          (say-native insns)
+          (setq rec::*rec-region-limit* #x28000))
         (run-way 0 seed)
         (when (or (/= *adsp-stop* 0) (> *at* #xB000)) (say 0 "program " (udec p) " is not one"))
         (setq *interrupts* (+ *interrupts* (soc-read32 (+ *ram* +irqs+)))
               insns (+ insns *adsp-insns*)
-              same (run-way 1 seed))
+              same (run-way 1 seed)
+              *rec-steps* (+ *rec-steps* *adsp-stepped*) *waited* (+ *waited* *adsp-waited*))
         (if (= same +turns+)
             (setq good (+ good 1))
             (say 0 "program " (udec p) ": the same up to turn " (udec same)))))
     (setq rec::*rec-region-limit* rec::+code-size+)
+    (cores-turn)
     (say 0 "random programs as the interpreter, to the instruction: " (udec good) " of " (udec +programs+))
-    (say 0 "interrupts taken: " (udec *interrupts*) ", instructions: " (udec insns))
-    ;; the numbers are the build's: which instructions have a plan is by the host's processor
-    (say 0 "of these, stepped: " (udec *rec-steps*) " by the loop, " (udec (stepped)) " in all")
-    (rec::rec-say-interp-top10)
-    (say 0 "of ten instructions more than five native: " (udec (if (< (* 10 (stepped)) (* 5 insns)) 1 0))))
+    (say 0 "blocks that found no room, until the cores' recompiler made some: "
+         (udec (if (> rec::*rec-region-waits* 0) 1 0)))
+    (say 0 "interrupts taken: " (udec *interrupts*) ", instructions: " (udec insns)))
+  (case-turn-end)
+  (case-data-by-code)
+  (case-loads)
+  (case-user-svc)
+  (case-user-msr)
+  (case-device-code)
+  (say 0 "accesses without the ADSP as the bus's master: " (udec *masterless*))
   nil)

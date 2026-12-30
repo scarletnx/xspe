@@ -1,7 +1,16 @@
 an A57's sum before: 5050
 words of the pools the interpreter runs, more than 200 of each: 1
+of ten instructions more than six native: 1
+fewer than one in five stepped by the loop: 1
 random programs as the interpreter, to the instruction: 24 of 24
-interrupts taken: 1062, instructions: 1148480
-of ten instructions more than five native: 1
+blocks that found no room, until the cores' recompiler made some: 1
+interrupts taken: 1075, instructions: 1166245
+a turn that ends where the SMMU has no page yet leaves no fault, and the cores then give it one: 1
+a store beside code drops no block, one to a line of code does: 1
+of ten plain loads and stores at most one is interpreted: 1
+User mode has its own rights to the pages kept: 1
+and has them from the instruction after the MSR that enters it: 1
+code that a device wrote runs once the instruction cache lets go of the old, all of it or its line: 1
+accesses without the ADSP as the bus's master: 0
 and after: 500500
 the A57's recompiler emptied the region for the ADSP's: 1
