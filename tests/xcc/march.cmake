@@ -73,7 +73,7 @@ foreach(c
         "-t mipsel-o32 -march=x86-64|xcc knows the CPUs of the x86 and AArch64 targets only, and the target is mipsel-o32"
         "-t aarch64-aapcs -march=x86-64|-march=x86-64: for aarch64-aapcs, xcc takes native and armv8-a"
         "-t aarch64-aapcs -march=armv9-a|-march=armv9-a: for aarch64-aapcs, xcc takes native and armv8-a"
-        "-t mipsel-o32 -mtune=znver4|xcc knows cost models for x86, a64, ppc, rv64, spu targets only"
+        "-t mipsel-o32 -mtune=znver4|xcc knows cost models for x86, a64, ppc, rv64, spu, wasm targets only"
         "-t riscv64-lp64d -mtune=bogus|-mtune=bogus: no cost model's core of that name. xcc takes native, generic"
         "-t ppc64-elf -mtune=bogus|-mtune=bogus: no cost model's core of that name. xcc takes native, generic, cell-ppu"
         "-mtune=x86-64-v3|-mtune=x86-64-v3: no cost model's core of that name"
