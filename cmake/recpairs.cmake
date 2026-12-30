@@ -25,8 +25,7 @@ set(XSPE_REC_NO_HOST_sh   i386 a64)
 set(XSPE_REC_NO_HOST_spu  ppc)
 set(XSPE_REC_NO_HOST_vu   i386 a64 ppc)
 set(XSPE_REC_NO_HOST_z80  i386 ppc)
-set(XSPE_REC_AUTO_REGMAP_a32x86
-    ":key :a32 :pins ((:vec-scratch (xmm0) \"the AArch32 bring-up's one vector temporary\") (:vec-alias (xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15) \"the AArch32 bring-up's vector aliases\")) :keys ((:gpr-bits 32) (:pc-bits 32) (:slot-shift 1))")
+set(XSPE_REC_AUTO_REGMAP_a32x86 ":key :a32 :keys ((:gpr-bits 32) (:pc-bits 32) (:slot-shift 1))")
 # SuperH's guest stack takes the generic way on PowerPC
 set(XSPE_REC_AUTO_REGMAP_shppc ":stack-host nil")
 set(XSPE_REC_AUTO_REGMAP_a32ppc ":key :a32 :keys ((:gpr-bits 32) (:pc-bits 32) (:slot-shift 1))")
