@@ -15,7 +15,7 @@ set(XSPE_GUESTS arm usse gxm)
 set(XSPE_ARM_MODES a32)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A32's, src/rec/a32<host>.lisp
 set(XSPE_MACHINE_REC a32)
-# onto PowerPC the interpreter is the default, and why (cmake/switch.cmake)
+# onto PowerPC the interpreter is the default, and why (cmake/switch.cmake; #6170)
 set(XSPE_MACHINE_REC_ON_REQUEST_ppc "it has not run on a PowerPC machine yet")
 # the Vita's CPU model: the Cortex-A9's ARMv7-A, VFPv3-D32 and NEON (src/isa/a32/model/a9.lisp), unless the
 # user's -DXSPE_A32_MODELS says otherwise

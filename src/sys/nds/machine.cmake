@@ -20,7 +20,7 @@ set(XSPE_ARM_MODES a32)
 set(XSPE_MACHINE_REC a32)
 # block-table cap for 4 MiB main RAM + 32 KiB ITCM (2^16 slots, 2^15 blocks; host limit stays upper bound)
 set(XSPE_MACHINE_REC_SLOT_BITS 16)
-# onto PowerPC the interpreter is the default, and why (cmake/switch.cmake)
+# onto PowerPC the interpreter is the default, and why (cmake/switch.cmake; #6170)
 set(XSPE_MACHINE_REC_ON_REQUEST_ppc "it has not run on a PowerPC machine yet")
 set(XSPE_A32_BUS ON)
 # the 3D rasteriser stream unit on a host thread via CORE:CONCPLAN, unless --deterministic (units.lisp);

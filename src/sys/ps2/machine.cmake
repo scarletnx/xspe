@@ -24,7 +24,7 @@ set(XSPE_MACHINE_REC mips)
 set(XSPE_MACHINE_REC_SLOT_BITS 18)
 # and the model of its second CPU, the IOP, whose blocks the same recompiler makes (cmake/switch.cmake)
 set(XSPE_MACHINE_REC_ALSO r3000a)
-# onto PowerPC the interpreter is the default, and why (cmake/switch.cmake)
+# onto PowerPC the interpreter is the default, and why (cmake/switch.cmake; #6170)
 set(XSPE_MACHINE_REC_ON_REQUEST_ppc "it has not run on a PowerPC machine yet")
 set(XSPE_MACHINE_AREAS)
 # the EE's loads, stores and fetches go through its memory map (mem.lisp

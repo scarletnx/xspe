@@ -3345,6 +3345,10 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME hostisa_boundary_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-hostisa-boundary.py)
     add_test(NAME ci_check_hostisa_boundary COMMAND ${Python3_EXECUTABLE}
         ${PROJECT_SOURCE_DIR}/tools/ci/test-check-hostisa-boundary.py)
+    # XSPE_MACHINE_REC_ON_REQUEST_<host> requires an issue reference (tools/ci/check-rec-default.py, #6170)
+    add_test(NAME rec_default_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-rec-default.py)
+    add_test(NAME ci_check_rec_default COMMAND ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/tools/ci/test-check-rec-default.py)
     # one-command host cost measurement driver (tools/measure-host.py: --dry-run, flag/parser/summary unit tests)
     add_test(NAME measure_host_dryrun COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/test-measure-host.py)
     # live host-silicon cost calibrator unit tests (tools/placecal/: --mock JSON/Lisp, SPIR-V builder, --cpu-only)
