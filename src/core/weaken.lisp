@@ -103,18 +103,29 @@
 
   (defun register-contracts (isa slot-of)
     "((slot . contract) ...) for ISA's registers whose write a block may leave out whole, SLOT-OF a register's name its
-     slot: (weakened ...) for one that this build weakens, and beside it (dead-fields ...) for those that every writer
-     writes whole (DEFREGS' :whole). None where the build weakens none: a plan without the VU's MAC alone is 7 of 2252
-     bytes shorter, as status is computed from MAC's bits"
-    (let* ((files (remove-if #'rf-count (find-regs isa nil)))
+     slot: (weakened ...) for one that this build weakens, (dead-fields ...) beside it for those that every writer
+     writes whole (DEFREGS' :whole), and (dead-fields ...) in every build for a pure condition-code register
+     (DEFREGS :role :flags :codes t, width 1..32, non-scratch) of a non-shader ISA. None for :whole alone where the
+     build weakens none: a plan without the VU's MAC alone is 7 of 2252 bytes shorter, as status is computed from
+     MAC's bits"
+    (let* ((all (find-regs isa nil))
+           (shader-p (some (lambda (r) (member (rf-role r) '(:end :lane :discard))) all))
+           (files (remove-if #'rf-count all))
            (names (mapcar (lambda (f) (register-weakening-name isa (rf-name f))) files))
+           (weak-p (some #'identity names))
            (*isa-context* isa))
-      (when (some #'identity names)
-        (loop for f in files for name in names
-              for slot = (funcall slot-of (rf-name f))
-              when (or name (rf-whole f))
-                collect (append (list slot) (if name (list 'weakened name) (list 'dead-fields))
-                                (list slot (1- (ash 1 (or (rf-storage f) (static-value (rf-width f) nil))))))))))
+      (loop for f in files for name in names
+            for slot = (funcall slot-of (rf-name f))
+            for vw = (static-value (rf-width f) nil)
+            for pure-flag-p = (and (not shader-p) (not (rf-scratch f))
+                                   (eq (rf-role f) :flags) (eq (rf-codes f) t)
+                                   (integerp vw) (> vw 0) (<= vw 32))
+            when (or name (and weak-p (rf-whole f)) pure-flag-p)
+              collect (let ((bits (if (or name (and weak-p (rf-whole f)))
+                                      (or (rf-storage f) vw)
+                                      vw)))
+                        (append (list slot) (if name (list 'weakened name) (list 'dead-fields))
+                                (list slot (1- (ash 1 bits))))))))
 
   (defun note-weakening (name)
     "something of this build takes the weakening NAME, which has to count in it"
