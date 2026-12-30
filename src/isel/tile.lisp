@@ -1509,6 +1509,13 @@
     "one plan as SSA (WRITES-SSA of it alone, a value in a general register)"
     (first (writes-ssa (list (cons '(:gpr nil) plan)) (lambda (target) (declare (ignore target)) :i64))))
 
+  (defun plan-ops (plan)
+    "the host operations of PLAN, in post order (both branches of a static choice)"
+    (cond ((null plan) nil)
+          ((member (car plan) '(:leaf :call)) nil)
+          ((eq (car plan) :static) (append (plan-ops (third plan)) (plan-ops (fourth plan))))
+          (t (append (mapcan (lambda (o) (plan-ops (second o))) (ordered-operands plan)) (list (second plan))))))
+
   (defun plan-static-guards (plan)
     "the conditions under which PLAN has a cover, each once: for each static choice with a missing branch, along the
      choices that lead to it. PLAN is a DAG: a shared subplan is walked once for each path to it, not for each way"
