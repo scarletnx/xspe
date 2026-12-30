@@ -837,6 +837,14 @@
             0))
       0))
 
+(defun raw-init-element (start k esz)
+  "Element K in the parser's packed bytes, before the target's byte order is applied."
+  (declare (type (unsigned-byte 32) start k esz))
+  (let ((ev 0) (p (+ start (* k esz))))
+    (declare (type (unsigned-byte 64) ev) (type (unsigned-byte 32) p))
+    (dotimes (j esz ev)
+      (setq ev (logior ev (ash (u64 (ca raw (+ p j))) (* 8 j)))))))
+
 (defun init-data (t0 n off)
   "an initialiser of an object with static storage: constants, by position"
   (declare (type (unsigned-byte 32) t0 n off))
@@ -854,11 +862,7 @@
         (declare (type (unsigned-byte 32) start cnt esz) (type (signed-byte 64) lim))
         (when (> cnt lim) (setq cnt (ldb (byte 32 0) lim)))
         (dotimes (k cnt)
-          (let ((ev 0) (p (+ start (* k esz))))
-            (declare (type (unsigned-byte 64) ev) (type (unsigned-byte 32) p))
-            (dotimes (j esz)
-              (setq ev (logior ev (ash (u64 (ca raw (+ p j))) (* 8 j)))))
-            (ir-data-put ev esz (+ off (* k esz)) (lw in-tls))))
+          (ir-data-put (raw-init-element start k esz) esz (+ off (* k esz)) (lw in-tls)))
         (return-from init-data 0)))
     (when (and (= (ct kind t1) +ct-array+) (= (ca kind n) +ca-str+))
       (let* ((aesz (ct size (ct-unqual (ct base t1))))
