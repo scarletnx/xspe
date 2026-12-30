@@ -49,6 +49,7 @@
                       (append (and (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) '(:nan-preserve))
                               (and (isa.vk:vk-limit isa.vk::shader-denorm-preserve-float32) '(:denorm-preserve))
                               (and (isa.vk:vk-limit isa.vk::shader-denorm-flush-to-zero-float32) '(:denorm-flush))
+                              (and (isa.vk:vk-feature isa.vk::shader-float64) '(:float64))
                               (and ext (isa.vk:vk-feature isa.vk::shader-fma-float32) '(:fma))
                               (and ext (isa.vk:vk-feature isa.vk::shader-fma-float64) '(:fma64))))
      :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p

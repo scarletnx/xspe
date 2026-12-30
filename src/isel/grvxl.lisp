@@ -739,7 +739,7 @@
                  (fma (if (= has-fl 0) 0
                           (case env
                             ,@(loop for e in entries for k from 0
-                                    collect `(,k ,(case (getf (third e) :fma) ((t) 3) (:f32 1) (:f64 2) (otherwise 0))))
+                                    collect `(,k ,(grvxl-fma-word (getf (third e) :fma) device-modes)))
                             (otherwise 0))))
                  (rel ,(if any-nan-envs
                            `(if (or ,@(mapcar (lambda (e) `(= env ,e)) any-nan-envs)) 1 0)

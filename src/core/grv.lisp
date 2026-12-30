@@ -2531,6 +2531,12 @@
     (append (and (eq (getf fenv :nan) :preserve) '(:nan-preserve))
             (case (getf fenv :denorm) (:preserve '(:denorm-preserve)) (:flush '(:denorm-flush)))))
 
+  (defun grvxl-fma-word (fma device-modes)
+    "The SPIR-V fma capability word of an fenv :FMA mode and DEVICE-MODES: bit 0 f32 FMA, bit 1 f64 FMA,
+     bit 2 an f32 FFMA emulated through binary64 round to odd (device has :float64 and no f32 FMA)."
+    (let ((w (case fma ((t) 3) (:f32 1) (:f64 2) (otherwise 0))))
+      (if (and (member :float64 device-modes) (= (logand w 1) 0)) (logior w 4) w)))
+
   (defun grvxl-array-banks (decl max-banks &optional spv-p)
     (let ((n (or (getf (cdr decl) :banks) (if spv-p 64 max-banks))))
       (and (integerp n) (<= 1 n (if spv-p 64 18)) n)))
@@ -2680,7 +2686,7 @@
                 grvxl-tex-invalid-p grvxl-array-at-cbank
                 grv-daz-flushed-p grv-gpu-cost grv-u16-float-tile grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
                 grv-gpu-float-kind-sig grvxl-denorm-flush-p grvxl-exact-hosts grv-gpu-soft-tiles grvxl-call-form grvxl-needs-swflush-p grvxl-host-specs
-                grvxl-modes grvxl-array-banks grvxl-array-cost
+                grvxl-modes grvxl-array-banks grvxl-array-cost grvxl-fma-word
                 grvxl-float-op-p grvxl-f32-exact-op-p grvxl-combine-for
                 grv-gpu-int-extra-tiles grv-gpu-window-tiles grv-gpu-window64-tiles grv-gpu-mesh-tiles
                 grv-stage-input-v-p grv-stage-barrier-p grv-stage-single-vertex-out-p grv-mark-out-words-used grv-zero-handle-p grv-tcs-main-uses-ocp-p grv-tess-patch-slot-ok-p grv-stage-out-slot-ok-p)))
