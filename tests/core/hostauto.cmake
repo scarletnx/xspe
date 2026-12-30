@@ -215,6 +215,29 @@ check_refused(linux-kms-sdl-in
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WINDOW_HOST=linux_kms;-DXSPE_INPUT_HOST=sdl3;-DXSPE_WITH_SDL3=ON;${yes_sdl}"
     "XSPE_INPUT_HOST=sdl3 with XSPE_WINDOW_HOST=linux_kms")
 
+# A kit made by a menu that shows its picture itself (the Android app's: build.c says XSPE_MENU_SCREEN): that menu's screen
+# and devices, on the raw GPU host of the phone and on the CPU's; the same system without it keeps its own window host
+foreach(gpu adreno sw)
+    check_hosts(linux-menu-screen-${gpu}
+        "-DTEST_SYS=Linux;-DTEST_CPU=arm64;-DTEST_GPU=${gpu};-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_MENU_SCREEN=1;${no_sdl};${yes_wl}"
+        "HOSTS: win=menu in=menu aud=menu ")
+endforeach()
+check_refused(linux-menu-screen-vk
+    "-DTEST_SYS=Linux;-DTEST_CPU=arm64;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_MENU_SCREEN=1;${no_sdl};${no_wl}"
+    "XSPE_WINDOW_HOST=menu with XSPE_GPU=vk: the menu shows pictures in memory")
+check_refused(linux-menu-screen-evdev
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WINDOW_HOST=menu;-DXSPE_INPUT_HOST=evdev;${no_sdl}"
+    "XSPE_INPUT_HOST=evdev with XSPE_WINDOW_HOST=menu: the devices are the menu's")
+check_refused(linux-menu-input-alone
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WINDOW_HOST=x11_raw;-DXSPE_INPUT_HOST=menu;${no_sdl}"
+    "XSPE_INPUT_HOST=menu reads the menu's shared screen, and the window host is x11_raw")
+check_refused(linux-menu-audio-alone
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WINDOW_HOST=x11_raw;-DXSPE_AUDIO_HOST=menu;${no_sdl}"
+    "XSPE_AUDIO_HOST=menu plays in the menu's shared screen, and the window host is")
+check_refused(menu-screen-fbsd
+    "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WINDOW_HOST=menu;${no_sdl}"
+    "XSPE_WINDOW_HOST=menu does not build here")
+
 # Windows native (dx12) default (XSPE_WITH_SDL3 defaults to OFF on Windows): raw Win32 window + rawinput_hid_xinput + wasapi + d3d12video + iocp + wsapoll
 check_hosts(win-native-dx12
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl}"

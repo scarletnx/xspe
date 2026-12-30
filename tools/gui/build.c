@@ -1837,6 +1837,8 @@ static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 	cmk_set(m, "PROJECT_NAME", "xspe");
 	cmk_set(m, "CMAKE_COMMAND", o->self);
 #ifdef __ANDROID__
+	/* the kit is this app's child and links none of Android's libraries: its window is this program's (cmake/switch.cmake) */
+	cmk_set(m, "XSPE_MENU_SCREEN", "1");
 	size_t parent, last;
 	char tool[PATH_MAX];
 	path_split(o->self, 0, &parent, &last);

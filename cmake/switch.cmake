@@ -1324,8 +1324,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND xspe_gpu_wayland_ok)
         set(xspe_linux_prefer_wayland ON)
     endif()
 endif()
+# XSPE_MENU_SCREEN: set by a builder whose program shows the kit's picture itself (the Android app's menu, tools/gui's
+# build.c): the kit is that program's child and has no window of its own there, whatever the system's name says.
 if(XSPE_PLATFORM STREQUAL "dos")
     set(xspe_window_auto =none)
+elseif(XSPE_MENU_SCREEN)
+    set(xspe_window_auto =menu)
 elseif(XSPE_PLATFORM STREQUAL "android")
     set(xspe_window_auto =android_sc,android_ndk,android_kms,android_fbdev,none)
 elseif(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
