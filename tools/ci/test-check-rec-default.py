@@ -165,12 +165,10 @@ def main() -> int:
         and lle['cells']['x86']['status'] == 'no_rec'
         and plain['cells']['x86']['status'] == 'no_rec')
 
-    # 10. Real repository passes and includes the 5 existing REC_ON_REQUEST entries
+    # 10. Real repository passes (without pinning today's machine list so fixing one stays green)
     live_entries, live_errs = checker.check_repo(ROOT)
-    live_machines = {e['machine'] for e in live_entries}
-    add('live repo passes with expected 5 REC_ON_REQUEST entries',
+    add('live repo passes with issue refs on all REC_ON_REQUEST entries',
         live_errs == []
-        and live_machines == {'ctr', 'gba', 'nds', 'ps2', 'vita'}
         and all(e['issues'] for e in live_entries))
 
     fails = 0
