@@ -19,6 +19,12 @@
     (when (= r +absent+) (setq r (widen-rewrite form)))
     r))
 
+(define-engine-entry passcore pas-promo "promo" (form)
+  "the form that FORM, a DOTIMES, is lowered as when it keeps array elements in variables, or ABSENT"
+  (declare (type u32 form))
+  (pass-names-ready)
+  (promo-rewrite form))
+
 (define-engine-entry passcore pas-let "let" (form)
   "the form that FORM, a LET*, is lowered as, or ABSENT for itself"
   (declare (type u32 form))

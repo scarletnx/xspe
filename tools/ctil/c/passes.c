@@ -198,7 +198,7 @@ static cv pass_macro(fctx *c, L form, int want, int *handled)
 		if (r == ABSENT)
 			r = paged_scope_rewrite(c, form);
 		if (r == ABSENT)
-			r = loop_scalar_promo_rewrite(c, form);
+			r = pass_promo(c, form); /* tools/ctil/src/passpromo.lisp */
 		if (r == ABSENT && ctil_opt.recognise)
 			r = rg_rewrite(c, form, plan_entry("PLNG-BEGIN") != NULL);
 	} else if (NV_EQ(nv, NV(OR)) && SYM_HOME(op) == pkg_cl)

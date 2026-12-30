@@ -27,7 +27,6 @@ links these files. `passes.c` gives each form to the pass that takes it. `passes
 | `loops.c` | The primitives that the loop rewritings leave: a big-endian load or store, a copy |
 | `passhost.c` | The other side of `../src/passheap.lisp`: the reader's objects for the passes in Lisp |
 | `paged.c` | Calls once for each page |
-| `promote.c` | Loop-invariant array elements kept in variables |
 | `recog.c` | Independent loops recognised from the code |
 | `seqviews.c` | Sequence views as fused loops |
 | `text.c` | The console's text |
@@ -40,6 +39,7 @@ These passes are Lisp, in the engine `passcore` (`../src/passcore.lisp`):
 | `passpure.lisp` | Which forms have no effect, through the functions they call |
 | `passloop.lisp` | Byte gathers, scatters and copies, fission, widening, unswitching |
 | `passvmap.lisp` | Lane maps that share their operands |
+| `passpromo.lisp` | Loop-invariant array elements kept in variables |
 
 A ctil without engines has none of them: its loops and lane maps are lowered as they are written, and no
 form counts as free of effects there.

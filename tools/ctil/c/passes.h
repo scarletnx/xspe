@@ -164,41 +164,6 @@ typedef struct seq_view {
 	int nstages;
 	seq_stage stages[16];
 } seq_view;
-#define LSP_MAX_ARRS 32
-#define LSP_MAX_SLOTS 64
-typedef struct {
-	L sym;
-	lt *elem;
-	int64_t len;
-	int is_global;
-	int written;
-	int has_base;
-	L base;
-	int multi_base;
-	int bad;
-} lsp_arr;
-typedef struct {
-	int arr_i;
-	L base;
-	int64_t off;
-	int reads;
-	int writes;
-	int uncond;
-	int uncond_write;
-	int promote;
-	L ksym;
-	L ssym;
-} lsp_slot;
-typedef struct {
-	fctx *c;
-	L mut_vars;
-	lsp_arr arrs[LSP_MAX_ARRS];
-	int narrs;
-	lsp_slot slots[LSP_MAX_SLOTS];
-	int nslots;
-	int has_non_sym_write;
-	int arr_overflow;
-} lsp_ctx;
 /* ---- independent loops: workers and lanes (docs/ctil.md, "Independent loops") ---------------------------
  *
  * (dotimes (i n) (declare (independent)) body): the description says that no iteration reads what another
@@ -383,12 +348,7 @@ int seq_is_find_pos(L x, int *is_pos, int *invert);
 L seq_or_rewrite(fctx *c, L form);
 L seq_find_pos_bool_memo(fctx *c, L expr, int is_pos, int invert);
 cv lw_seq_prim(fctx *c, L form, int want, int *handled);
-int lsp_pure_form(L form, L fenv, L bound, L visited, int depth);
-int lsp_pass1_form(lsp_ctx *ctx, L form, L fenv, L bound, int depth);
-void lsp_pass2_form(lsp_ctx *ctx, L form, L fenv, L bound, L lalias, int *uncond, int *may_exit, int depth);
-L lsp_rw_form(lsp_ctx *ctx, L form, L fenv, L bound, L inner_blks, L lalias, L lsp_blk, int has_written,
-		     int *changed, int depth);
-L loop_scalar_promo_rewrite(fctx *c, L form);
+L pass_promo(fctx *c, L form);
 const struct ctil_engine_entry *plan_entry(const char *name);
 extern uint32_t gpu_cal_wg_size;
 extern uint32_t gpu_cal_nslots;

@@ -2425,7 +2425,7 @@ add_test(NAME lower_loopopts_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/loopopts.lisp"
         "-DMATCH=_host_mem_get\\(;_host_mem_put\\(;_be_word64\\(;_host_mem_read64\\("
         -P ${xspe_tests}/cmatch.cmake)
-# loop-invariant array-element scalar promotion (loop_scalar_promo_rewrite in tools/ctil/c/promote.c, #5319):
+# loop-invariant array-element scalar promotion (promo-rewrite in tools/ctil/src/passpromo.lisp, #5319):
 # positive promotion (global/macrolet/narrow/f32/early-return/return-from), aliasing & impure-call bailouts,
 # and zero-trip/untaken-branch trap safety (lower_loop_scalar_promo), plus C emission check (lower_loop_scalar_promo_c)
 xspe_lower_test(loop_scalar_promo ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loop_scalar_promo.lisp)

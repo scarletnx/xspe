@@ -1,6 +1,6 @@
 ;;;; loop_scalar_promo.lisp - loop-invariant array-element scalar promotion
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Tests loop_scalar_promo_rewrite in tools/ctil/c/promote.c (Issue #5319):
+;;;; Tests promo-rewrite in tools/ctil/src/passpromo.lisp (Issue #5319):
 ;;;;   1. Normal read-only and read-write promotion across DOTIMES (global, local,
 ;;;;      single parameter array, macrolet/let index aliases, narrow u8/s32/f32).
 ;;;;   2. Zero-trip (n = 0) and untaken-branch trap safety with out-of-bounds index.

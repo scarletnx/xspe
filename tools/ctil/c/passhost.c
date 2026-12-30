@@ -24,10 +24,17 @@ uint32_t pasc_host_hp_int(int64_t v) { return mk_int64(v); }
 uint32_t pasc_host_hp_int_is(uint32_t h, int64_t v) { return INTP(h) && iv_eq(INT_IV(h), iv_from_i64(v)); }
 uint32_t pasc_host_hp_u64_p(uint32_t h) { return INTP(h) && !iv_negp(INT_IV(h)) && iv_fits_u64(INT_IV(h)); }
 uint64_t pasc_host_hp_u64(uint32_t h) { return iv_lo(INT_IV(h)); }
+/* H is an integer of 64 bits whose negation is one too */
+uint32_t pasc_host_hp_s64_p(uint32_t h)
+{
+	return INTP(h) && iv_fits_i64(INT_IV(h)) && iv_to_i64(INT_IV(h)) != INT64_MIN;
+}
+int64_t pasc_host_hp_s64(uint32_t h) { return iv_to_i64(INT_IV(h)); }
 uint32_t pasc_host_hp_equal(uint32_t a, uint32_t b) { return equal(a, b) != 0; }
 uint32_t pasc_host_sym_name(uint32_t h) { return SYMBOLP(h) ? SYM_NV(h).pos : 0; }
 uint32_t pasc_host_sym_flags(uint32_t h) { return SYMBOLP(h) ? SYM_FLAGS(h) : 0; }
 uint32_t pasc_host_sym_fn(uint32_t h) { return SYM_FN(h); }
+uint32_t pasc_host_sym_value(uint32_t h) { return SYM_VALUE(h); }
 uint32_t pasc_host_sym_keyword_p(uint32_t h) { return is_keyword(h) != 0; }
 uint32_t pasc_host_fn_params(uint32_t h) { return FN_PARAMS(h); }
 uint32_t pasc_host_fn_body(uint32_t h) { return FN_BODY(h); }
@@ -150,6 +157,106 @@ uint64_t pasc_host_byte_array_size(uint32_t form, uint32_t static_only)
 		return 0;
 	return (uint64_t)a.t->n;
 }
+/* the variant of the function that is being lowered: its number */
+uint32_t pasc_host_cur_variant(void) { return mk_int64(cur->sp ? (int64_t)cur->sp->id : 0); }
+uint32_t pasc_host_decl_types(uint32_t decls)
+{
+	L types = NIL;
+	decl_types(decls, &types);
+	return types;
+}
+uint32_t pasc_host_decl_type(uint32_t types, uint32_t sym) { return decl_type_of(types, sym); }
+
+/* cells for what a pass keeps past one variable: roots of the collector */
+#define PASS_CELLS 512
+static L pass_cells[PASS_CELLS];
+static void pass_cells_mark(void)
+{
+	int i;
+	for (i = 0; i < PASS_CELLS; i++)
+		gc_mark(pass_cells[i]);
+}
+uint32_t pasc_host_pass_cell(uint32_t i) { return pass_cells[i]; }
+void pasc_host_pass_cell_put(uint32_t i, uint32_t h)
+{
+	static int rooted;
+	if (!rooted) {
+		rooted = 1;
+		gc_root_fn(pass_cells_mark);
+	}
+	if (i >= PASS_CELLS)
+		ctil_error(ABSENT, "passcore: cell %u of %d", (unsigned)i, PASS_CELLS);
+	pass_cells[i] = h;
+}
+
+static int weak_global(L sym)
+{
+	L g;
+	for (g = core_value("*CTIL-WEAK-GLOBALS*"); CONSP(g); g = CDR(g))
+		if (CONSP(CAR(g)) && CAR(CAR(g)) == sym)
+			return 1;
+	return 0;
+}
+
+static L element_type(lt *elem)
+{
+	if (!elem)
+		return ABSENT;
+	if (elem->k == LT_F32)
+		return cl_sym("SINGLE-FLOAT");
+	if (elem->k == LT_F64)
+		return cl_sym("DOUBLE-FLOAT");
+	if (elem->k == LT_INT && elem->bits >= 1 && elem->bits <= 64)
+		return list2(cl_sym(elem->sgn ? "SIGNED-BYTE" : "UNSIGNED-BYTE"), mk_int64(elem->bits));
+	return ABSENT;
+}
+
+/* (element-type length global) of the array variable SYM where this function alone reads and writes its elements, LENGTH
+ * -1 for one known at run time; ABSENT for another */
+uint32_t pasc_host_array_facts(uint32_t sym)
+{
+	fctx *c = cur;
+	var *v;
+	lt *t = NULL;
+	int is_glob = 0;
+	if (!SYMBOLP(sym))
+		return ABSENT;
+	if (indep_is_memo_arr(c, sym, c->fenv) || gpu_epoch_of_form(c, sym, c->fenv))
+		return ABSENT;
+	v = find_var(c, sym);
+	if (v) {
+		if (!v->t || v->t->k != LT_ARRAY)
+			return ABSENT;
+		t = v->t;
+	} else if ((SYM_FLAGS(sym) & SF_SPECIAL) && !(SYM_FLAGS(sym) & SF_CONST)) {
+		gvar *g;
+		if (weak_global(sym))
+			return ABSENT;
+		g = get_gvar(sym, sym);
+		if (!g || !g->t || g->t->k != LT_ARRAY || g->is_host_var || g->is_volatile)
+			return ABSENT;
+		t = g->t;
+		is_glob = 1;
+	} else
+		return ABSENT;
+	if (!t->elem || element_type(t->elem) == ABSENT)
+		return ABSENT;
+	return list3(element_type(t->elem), mk_int64(t->ne ? -1 : (int64_t)t->n), mk_int64(is_glob));
+}
+
+/* the variable SYM, the function's or a global, holds an array */
+uint32_t pasc_host_array_var_p(uint32_t sym)
+{
+	var *v = find_var(cur, sym);
+	gvar *g;
+	if (v)
+		return v->t && v->t->k == LT_ARRAY;
+	if (!(SYM_FLAGS(sym) & SF_SPECIAL) || (SYM_FLAGS(sym) & SF_CONST))
+		return 0;
+	g = get_gvar(sym, sym);
+	return g && g->t && g->t->k == LT_ARRAY;
+}
+
 uint32_t pasc_host_struct_parent(uint32_t name) { return struct_parent(name); }
 uint32_t pasc_host_struct_slots(uint32_t name) { return struct_slots(name); }
 uint32_t pasc_host_defhost_entry(uint32_t sym) { return host_entry(sym); }
@@ -187,6 +294,7 @@ static L pass_rewrite(fctx *c, const char *name, L form)
 	return pass_run(c, name, a, ABSENT);
 }
 L pass_loop(fctx *c, L form) { return pass_rewrite(c, "PAS-LOOP", form); }
+L pass_promo(fctx *c, L form) { return pass_rewrite(c, "PAS-PROMO", form); }
 L pass_let(fctx *c, L form) { return pass_rewrite(c, "PAS-LET", form); }
 
 /* evaluating FORM changes nothing and reaches nothing outside (passpure.lisp); BOUND: the variables bound around it */

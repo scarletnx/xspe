@@ -7,7 +7,7 @@
 ;;;; place and the passes stay as they are.
 ;;;;
 ;;;; The collector finds a handle on the stack, in a cell and in the memo, not in a store: a pass keeps what it
-;;;; holds in variables and lists, never in a DEFSTORE.
+;;;; holds in variables, lists and its cells (PASS-CELL), never in a DEFSTORE.
 
 (in-package :ctil)
 
@@ -39,10 +39,13 @@
 (defhost hp-int-is ((h u32) (v s64)) u32)
 (defhost hp-u64-p ((h u32)) u32)
 (defhost hp-u64 ((h u32)) u64)
+(defhost hp-s64-p ((h u32)) u32)
+(defhost hp-s64 ((h u32)) s64)
 (defhost hp-equal ((a u32) (b u32)) u32)
 (defhost sym-name ((h u32)) u32)
 (defhost sym-flags ((h u32)) u32)
 (defhost sym-fn ((h u32)) u32)
+(defhost sym-value ((h u32)) u32)
 (defhost sym-keyword-p ((h u32)) u32)
 (defhost fn-params ((h u32)) u32)
 (defhost fn-body ((h u32)) u32)
@@ -60,6 +63,14 @@
 (defhost memo-put ((form u32) (tag u32) (value u32)) nil)
 (defhost cur-fenv () u32)
 (defhost cur-var ((sym u32)) u32)
+(defhost cur-variant () u32)
+(defhost decl-types ((decls u32)) u32)
+(defhost decl-type ((types u32) (sym u32)) u32)
+(defhost array-facts ((sym u32)) u32)
+(defhost array-var-p ((sym u32)) u32)
+;; cells of the pass that runs, which the collector sees
+(defhost pass-cell ((i u32)) u32)
+(defhost pass-cell-put ((i u32) (h u32)) nil)
 (defhost mexpand ((form u32) (fenv u32)) u32)
 (defhost mexpand1 ((form u32) (fenv u32)) u32)
 (defhost fenv-macrolet ((defs u32) (fenv u32)) u32)
@@ -87,21 +98,21 @@
   (defparameter *pass-names*
     '("<" ">" "<=" ">=" "=" "/=" "+" "-" "*" "AND" "ASH" "AREF" "BLOCK" "BYTE" "DOTIMES" "EQ" "EQL" "EVENP" "EVAL"
       "APPLY" "SET" "EVAL-WHEN" "FLET" "FUNCALL" "GO" "HOST-MEM-READ8" "HOST-MEM-READ64" "HOST-MEM-WRITE8" "IF"
-      "INTEGER-LENGTH" "LABELS" "LDB" "LET" "LET*" "LOCALLY" "LOGAND" "LOGBITP" "LOGCOUNT" "LOGIOR" "LOGNOT" "LOGTEST"
-      "LAMBDA" "LOGXOR" "MACROLET" "MINUSP" "MULTIPLE-VALUE-BIND" "MULTIPLE-VALUE-PROG1" "MULTIPLE-VALUE-CALL"
-      "NOT" "NULL" "ODDP" "PLUSP" "PROGN"
-      "QUOTE" "FUNCTION" "DECLARE" "RETURN" "RETURN-FROM" "SETF" "SETQ" "T" "TAGBODY" "THE" "TYPE"
-      "UNLESS" "UNSIGNED-BYTE" "VALUES" "VMAP" "WHEN"
-      "WRAP" "ZEROP" "%STRUCT-REF" "%STRUCT-SET" "(SETF AREF)" "(SETF SVREF)" "(SETF ELT)" "*CTIL-STORELESS-HOSTS*"
-      "HOST-MEM-READ" "HOST-MEM-WRITE" "HOST-WMEM-READ" "HOST-WMEM-WRITE"
-      "%BE-GATHER" "%BE-SCATTER" "%BE-WORD64" "%MEM-GET" "%MEM-PUT"
+      "INTEGER-LENGTH" "LABELS" "LDB" "LET" "LET*" "LOCALLY" "LOGAND" "LOGBITP" "LOGCOUNT" "LOGIOR" "LOGNOT"
+      "LOGTEST" "LAMBDA" "LOGXOR" "MACROLET" "MINUSP" "MULTIPLE-VALUE-BIND" "MULTIPLE-VALUE-PROG1"
+      "MULTIPLE-VALUE-CALL" "NOT" "NULL" "ODDP" "PLUSP" "PROGN" "QUOTE" "FUNCTION" "DECLARE" "RETURN" "RETURN-FROM"
+      "SETF" "SETQ" "T" "TAGBODY" "THE" "TYPE" "UNLESS" "UNSIGNED-BYTE" "VALUES" "VMAP" "WHEN" "WRAP" "ZEROP"
+      "%STRUCT-REF" "%STRUCT-SET" "(SETF AREF)" "(SETF SVREF)" "(SETF ELT)" "*CTIL-STORELESS-HOSTS*" "HOST-MEM-READ"
+      "HOST-MEM-WRITE" "HOST-WMEM-READ" "HOST-WMEM-WRITE" "%BE-GATHER" "%BE-SCATTER" "%BE-WORD64" "%MEM-GET"
+      "%MEM-PUT" "&" "SVREF" "ELT" "ROW-MAJOR-AREF" "%SET-SVREF" "STRONGLY" "WEAK-SECTION" "/" "1+" "1-" "MOD"
+      "TRUNCATE" "FLOOR" "CEILING" "ABS" "MIN" "MAX" "FLOAT" "DPB" "EXPT" "SQRT" "LENGTH" "ARRAY-TOTAL-SIZE"
       ;; the names of gensyms
-      "A" "B" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "SHARED" "W")
+      "A" "B" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "SHARED" "W" "LSP-BLK" "LSP-K" "LSP-N" "LSP-S")
     "every string that NM and CLS take")
   (defun pass-name-index (s)
     (or (position s *pass-names* :test #'string=) (error "~S is not in *PASS-NAMES*" s))))
 
-(defconstant +pn-max+ 128)
+(defconstant +pn-max+ 192)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defconstant +pn-text+ (reduce #'+ *pass-names* :key (lambda (s) (+ (length s) 1))) "bytes of the names, a 0 after each"))
 (defmacro pass-name-text ()
