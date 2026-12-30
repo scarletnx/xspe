@@ -25,7 +25,7 @@
                     (lambda (cpu)
                       (setf (ppu-fpscr cpu) #x00000222
                             (aref (ppu-fpr cpu) 1) #xABCD0003)))))
-  (check-eq "mtfsf #x05 partial mask" (ppu-fpscr cpu) #x00000203))
+  (check-eq "mtfsf #x05 partial mask" (ppu-fpscr cpu) #x00000023))
 
 (let ((cpu (run-esp '((mtfsf. #xFF 1))
                     (lambda (cpu) (setf (aref (ppu-fpr cpu) 1) #x01000080)))))
