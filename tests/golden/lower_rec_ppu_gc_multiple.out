@@ -30,6 +30,7 @@ gc: bus +1800030: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800034: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800038: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +180003C: a 32-bit read is not described, it gives 0 (pc 80010000)
+NOT NATIVE lmw r0 address 8 ran 2 native 2
 gc: bus +1800000: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800004: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800008: a 32-bit read is not described, it gives 0 (pc 80010000)
@@ -92,6 +93,7 @@ gc: bus +180006C: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800070: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800074: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800078: a 32-bit read is not described, it gives 0 (pc 80010000)
+NOT NATIVE lmw r0 address 9 ran 2 native 2
 gc: bus +1800000: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800004: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800008: a 32-bit read is not described, it gives 0 (pc 80010000)
@@ -156,6 +158,8 @@ gc: bus +1800070: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800074: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800078: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +180007C: a 32-bit read is not described, it gives 0 (pc 80010000)
+NOT NATIVE lmw r0 address 10 ran 2 native 2
+NOT NATIVE lmw r0 address 12 ran 2 native 2
 gc: bus +1800000: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800004: a 32-bit read is not described, it gives 0 (pc 80010000)
 gc: bus +1800008: a 32-bit read is not described, it gives 0 (pc 80010000)
@@ -502,4 +506,24 @@ gc: bus +1800018: a 32-bit write of 3D5B79D3 is not described, no register holds
 gc: bus +180001C: a 32-bit write of 3F5E7DDA is not described, no register holds it (pc 80010000)
 gc: bus +1800000: a 32-bit write of 3F5E7DDA is not described, no register holds it (pc 80010000)
 gc: bus +1800000: a 32-bit write of 3F5E7DDA is not described, no register holds it (pc 80010000)
-672 cases, 0 failures
+NOT NATIVE stmw r0 address 14 ran 2 native 2
+NOT NATIVE stmw r0 address 15 ran 1 native 0
+gc: the access at 4800000C maps through no DBAT (MSR 0000B032, pc 80010004): the page table walk is not described, the run stops
+gc: the access at 4800000C maps through no DBAT (MSR 0000B032, pc 80010004): the page table walk is not described, the run stops
+address 0: 64 cases, 0 not native
+address 1: 64 cases, 0 not native
+address 2: 64 cases, 0 not native
+address 3: 64 cases, 0 not native
+address 4: 64 cases, 0 not native
+address 5: 64 cases, 0 not native
+address 6: 64 cases, 0 not native
+address 7: 8 cases, 0 not native
+address 8: 8 cases, 2 not native
+address 9: 8 cases, 6 not native
+address 10: 8 cases, 8 not native
+address 11: 128 cases, 0 not native
+address 12: 64 cases, 64 not native
+address 13: 32 cases, 0 not native
+address 14: 32 cases, 32 not native
+address 15: 32 cases, 32 not native
+768 cases, 0 failures
