@@ -187,7 +187,7 @@ cover `XSPE_ECL_ORACLE`, `XSPE_REGEN` and external-tool tests.
   - Do not mix a fix with a speed change. A fix can make the kit slower, and it lands.
   - Do not mix files that plan searches read with files that they do not read. The first ones need a `plan-group`.
   - Two fixes in the same file do not need two PRs.
-- **Finish before you open.** If you have about five open PRs, finish one or read the PR of another agent before you open
+- **Finish before you open.** If you have about six open PRs, finish one or read the PR of another agent before you open
   the next. This is a guide, and no check counts them. Drafts count, because they are easy to forget. Do not count an
   approved PR that waits to land. Do not count a plan group, a fix for a red `main` or work that a person asked for.
 - Mark a draft with `[wip]` in the title while you write it, and do not ask for a review then. A draft without `[wip]` is
