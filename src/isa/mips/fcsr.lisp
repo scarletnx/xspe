@@ -17,15 +17,17 @@
 (defconstant +fcsr-v+ 16)               ; invalid
 (defconstant +fcsr-cause+ #x3F000)      ; Cause, with the VR4300's E (unimplemented)
 
-(defun mips-fp-raise (cpu bits)
-  "signal the IEEE conditions BITS (I U O Z V): each sets its Cause bit;
-   the enabled ones raise the FPE (-> 1), the others set their Flag (-> 0)"
-  (declare (type mips cpu) (type (unsigned-byte 8) bits))
-  (let* ((f (mips-fcr31 cpu)) (enabled (bit-field f 7 5)))
-    (setf (mips-fcr31 cpu) (logior f (ash bits 12) (ash (logand bits (wrap 5 (lognot enabled))) 2)))
-    (if (/= (logand bits enabled) 0)
-        (progn (with-isa (mips) (raise :float)) 1)
-        0)))
+(defmacro mips-fp-signal (bits &body body)
+  "signal the IEEE conditions BITS (I U O Z V): each sets its Cause bit; an
+   enabled one raises the FPE, the others set their Flag and BODY runs. The
+   writes and the trap are the instruction's own, so that symexec and isel
+   read them as state"
+  (let ((b (gensym "BITS")) (f (gensym "F")) (en (gensym "EN")))
+    `(let* ((,b ,bits) (,f (mips-fcr31 cpu)) (,en (bit-field ,f 7 5)))
+       (setf (mips-fcr31 cpu) (logior ,f (ash ,b 12) (ash (logand ,b (wrap 5 (lognot ,en))) 2)))
+       (if (/= (logand ,b ,en) 0)
+           (raise :float)
+           (progn ,@body)))))
 
 (defmacro mips-fp-flags (flags)
   "core's IEEE flags (float.lisp: invalid 1, divide 2, overflow 4,

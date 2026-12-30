@@ -55,7 +55,7 @@
 (in-package :isa.mips)
 
 ;;; ---- FCR31 ------------------------------------------------------------------------
-;;; (fcsr.lisp: the conditions I U O Z V, Cause, MIPS-FP-RAISE, MIPS-FP-FLAGS, FP-RM)
+;;; (fcsr.lisp: the conditions I U O Z V, Cause, MIPS-FP-SIGNAL, MIPS-FP-FLAGS, FP-RM)
 
 (defconstant +f4-e+ 32)                 ; unimplemented (Cause only)
 (defconstant +f4-c+ #x800000)           ; the condition
@@ -325,7 +325,7 @@
                       `(or (>= v ,(ash 1 31)) (< v ,(- (ash 1 31))))
                       `(or (>= v ,(ash 1 53)) (<= v ,(- (ash 1 53)))))
                  (vr4300-fp-unimplemented cpu)
-                 (when (or (= (feq ,fmt r a) 1) (= (mips-fp-raise cpu +fcsr-i+) 0))
+                 (mips-fp-signal (if (= (feq ,fmt r a) 1) 0 +fcsr-i+)
                    (setf (aref (mips-fpd cpu) fd) (wrap ,width v)))))))))
 
 (defmacro define-fp-to-ints ()
