@@ -1459,7 +1459,63 @@ static void xcc_tool_dir(const char *out, char *buf, size_t size)
 		snprintf(buf, size, "%s/gui/xcc-host", out);
 }
 
-/* When tools/xcc in O->src is newer than BUNDLED_CC, reuse or rebuild xcc in a shared sibling tool folder.
+/* xcc.srcid, beside a packaged xcc (tools/xcc/srcid.cmake, tools/dist/dist.sh): "<sha256>  <path in the tree>" of
+   each source that xcc was made from. Checks TREE against the file ID -> 0 the same, 1 another (WHY says which file),
+   -1 no such file or a line that is not of that form (said). With TO, writes TREE's own hashes of ID's paths there. */
+static int xcc_id_check(const char *id, const char *tree, const char *to, char *why, size_t why_sz)
+{
+	FILE *f = fopen(id, "r");
+	if (!f)
+		return -1;
+	FILE *w = to ? fopen(to, "w") : NULL;
+	char line[PATH_MAX + 80];
+	int r = 0, n = 0;
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (!line[0])
+			continue;
+		if (strlen(line) < 67 || line[64] != ' ' || line[65] != ' ') {
+			printf("-- xcc: %s holds a line that is not \"<sha256>  <path>\": %s\n", id, line);
+			r = -1;
+			break;
+		}
+		char p[PATH_MAX], hex[65];
+		int k = snprintf(p, sizeof p, "%s/%s", tree, line + 66);
+		int got = k > 0 && (size_t)k < sizeof p && sha256_file(p, hex) == 0;
+		n++;
+		if (w)
+			fprintf(w, "%s  %s\n", got ? hex : "0000000000000000000000000000000000000000000000000000000000000000",
+				line + 66);
+		if (!r && (!got || strncmp(hex, line, 64))) {
+			r = 1;
+			if (why)
+				snprintf(why, why_sz, "%s", line + 66);
+			if (!w)
+				break;
+		}
+	}
+	fclose(f);
+	if (w && fclose(w) != 0)
+		printf("-- xcc: %s does not write: the next build makes xcc again\n", to);
+	if (!r && !n) {
+		printf("-- xcc: %s names no source\n", id);
+		r = -1;
+	}
+	return r;
+}
+
+static void xcc_id_path(const char *cc, char *buf, size_t size)
+{
+	size_t parent, last;
+	path_split(cc, GUI_PATH_DOS, &parent, &last);
+	if (parent > 0)
+		snprintf(buf, size, "%.*s%sxcc.srcid", (int)parent, cc, path_sep(cc[parent - 1], GUI_PATH_DOS) ? "" : "/");
+	else
+		snprintf(buf, size, "xcc.srcid");
+}
+
+/* When O->src holds other sources of xcc than BUNDLED_CC was made from, reuse or rebuild xcc in a shared sibling tool
+   folder. That is read by content where xcc.srcid lies beside BUNDLED_CC, else by the files' times.
    Returns 1 with OUT_CC set to the rebuilt xcc, 0 to keep BUNDLED_CC, or -1 on rebuild failure. */
 static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int allow_build, char *out_cc, size_t out_sz)
 {
@@ -1472,13 +1528,24 @@ static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int all
 	if (k < 0 || (size_t)k >= sizeof reb)
 		return 0;
 	int reb_ok = mtime(reb, &reb_ts) == 0 && (cc_is_shared_elf(reb) || prog_runs(reb));
-	if (reb_ok && !newer(src_ts, reb_ts) && !newer(bun_ts, reb_ts)) {
+	char id[PATH_MAX], reb_id[PATH_MAX], why[PATH_MAX] = "";
+	xcc_id_path(bundled_cc, id, sizeof id);
+	xcc_id_path(reb, reb_id, sizeof reb_id);
+	int differs = xcc_id_check(id, o->src, NULL, why, sizeof why);
+	if (differs == 0)
+		return 0;
+	if (differs == 1 ? reb_ok && xcc_id_check(reb_id, o->src, NULL, NULL, 0) == 0 && !newer(bun_ts, reb_ts)
+			 : reb_ok && !newer(src_ts, reb_ts) && !newer(bun_ts, reb_ts)) {
 		snprintf(out_cc, out_sz, "%s", reb);
 		return 1;
 	}
-	if (!newer(src_ts, bun_ts) || !allow_build)
+	if (!(differs == 1 || newer(src_ts, bun_ts)) || !allow_build)
 		return 0;
-	printf("-- xcc: %s/tools/xcc is newer than %s; rebuilding xcc in %s\n", o->src, bundled_cc, xdir);
+	if (differs == 1)
+		printf("-- xcc: %s/%s is not what %s was made from; rebuilding xcc in %s\n", o->src, why, bundled_cc, xdir);
+	else
+		printf("-- xcc: %s/tools/xcc is newer than %s (no %s: judged by the files' times); rebuilding xcc in %s\n",
+		       o->src, bundled_cc, id, xdir);
 	fflush(stdout);
 	if (out_folder(xdir, "gui") != 0 || out_folder(xdir, "CMakeFiles") != 0) {
 		printf("error: %s\n", conf_err);
@@ -1529,6 +1596,8 @@ static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int all
 	free(xcc_cc);
 	free(defs);
 	xcc_bootstrapping = 0;
+	if (rc == 0 && differs == 1)
+		xcc_id_check(id, o->src, reb_id, NULL, 0);
 	return rc == 0 ? 1 : -1;
 }
 

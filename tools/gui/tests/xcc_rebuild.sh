@@ -160,6 +160,55 @@ if grep -q "rebuilding xcc\|using rebuilt xcc" "$tmp/log3"; then
 	exit 1
 fi
 
+# 3b. With xcc.srcid beside the bundled xcc the content decides, not the times: the same sources with newer times make
+# no rebuild, another content with older times makes one, which the next build reuses.
+rm -rf "$tmp/build/.xcc-host"
+for f in tools/xcc/CMakeLists.txt tools/xcc/src/main.lisp tools/xcc/rebuilt_xcc.c; do
+	printf '%s  %s\n' "$(sha256sum "$tmp/src/$f" | cut -d' ' -f1)" "$f"
+done > "$tmp/dist/xcc.srcid"
+touch -t 202001010000 "$tmp/dist/xcc"
+touch "$tmp/src/tools/xcc/CMakeLists.txt" "$tmp/src/tools/xcc/src/main.lisp"
+# the bundled fake fails on kit.c: a build that keeps it ends with its message
+if "$builder" --src "$tmp/src" --build t1 hle --out "$tmp/build/t3b.hle" \
+		-D "CMAKE_C_COMPILER=$tmp/dist/xcc" > "$tmp/log3b" 2>&1; then
+	cat "$tmp/log3b"
+	echo "FAIL: 3b: not built by the bundled xcc"
+	exit 1
+fi
+if grep -q "rebuilding xcc\|using rebuilt xcc" "$tmp/log3b"; then
+	cat "$tmp/log3b"
+	echo "FAIL: rebuilt xcc from the sources it was made from, whose times are newer"
+	exit 1
+fi
+echo ';; changed' >> "$tmp/src/tools/xcc/src/main.lisp"
+touch -t 201901010000 "$tmp/src/tools/xcc/CMakeLists.txt" "$tmp/src/tools/xcc/src/main.lisp" "$tmp/src/tools/xcc/rebuilt_xcc.c"
+for n in 3c 3d; do
+	if ! "$builder" --src "$tmp/src" --build t1 hle --out "$tmp/build/t$n.hle" \
+			-D "CMAKE_C_COMPILER=$tmp/dist/xcc" > "$tmp/log$n" 2>&1; then
+		cat "$tmp/log$n"
+		exit 1
+	fi
+	grep -q "using rebuilt xcc" "$tmp/log$n" || { cat "$tmp/log$n"; echo "FAIL: $n: changed source, older times: no rebuilt xcc"; exit 1; }
+done
+grep -q "tools/xcc/src/main.lisp is not what" "$tmp/log3c" || { cat "$tmp/log3c"; echo "FAIL: the differing file is not named"; exit 1; }
+if grep -q "rebuilding xcc in" "$tmp/log3d"; then
+	cat "$tmp/log3d"
+	echo "FAIL: made the rebuilt xcc again for the same sources"
+	exit 1
+fi
+rm "$tmp/dist/xcc.srcid"
+
+# 3e. What tools/xcc/srcid.cmake writes for this tree is read as this tree's.
+if command -v cmake >/dev/null 2>&1; then
+	tree=$(cd "$(dirname "$0")/../../.." && pwd)
+	cmake -DSRC="$tree" -DOUT="$tmp/dist/xcc.srcid" -P "$tree/tools/xcc/srcid.cmake" > "$tmp/log3e" 2>&1 || { cat "$tmp/log3e"; exit 1; }
+	[ "$(grep -c '  tools/xcc/src/main.lisp$' "$tmp/dist/xcc.srcid")" = 1 ] || { echo "FAIL: srcid.cmake names no main.lisp"; exit 1; }
+	(cd "$tree" && sha256sum -c --quiet "$tmp/dist/xcc.srcid") || { echo "FAIL: srcid.cmake's sums are not the tree's"; exit 1; }
+	rm "$tmp/dist/xcc.srcid"
+else
+	echo "xcc_rebuild.sh: 3e is not run: no cmake"
+fi
+
 # 4. cmk.c execute_process wrapping with __gui_cc_runkit=1 + __gui_xcc_libc + __gui_xcc_cbcaot
 cat > "$tmp/echo_self" <<'EOF'
 #!/bin/sh
