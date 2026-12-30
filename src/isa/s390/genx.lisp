@@ -82,14 +82,14 @@
   (check-even-reg r1)
   (let ((a (ea-xby x2 b1 dl dh)))
     (align-or-spec a 15)
-    (let ((hi (mem 64 a)) (lo (mem 64 (wrap 64 (+ a 8)))))
+    (let ((hi (mem 64 a)) (lo (mem 64 (s390-mask-addr cpu (wrap 64 (+ a 8))))))
       (set-g64 r1 hi) (set-g64 (logior r1 1) lo))))
 (defs390 stpq (:since :zarch) (:doc "Store Pair To Quadword")
   (check-even-reg r1)
   (let ((a (ea-xby x2 b1 dl dh)))
     (align-or-spec a 15)
     (set-mem 64 a (g64 r1))
-    (set-mem 64 (wrap 64 (+ a 8)) (g64 (logior r1 1)))))
+    (set-mem 64 (s390-mask-addr cpu (wrap 64 (+ a 8))) (g64 (logior r1 1)))))
 
 ;; the first operand's number goes up from R1 to R3, 15 followed by 0
 (defmacro each-reg ((r k) &body body)

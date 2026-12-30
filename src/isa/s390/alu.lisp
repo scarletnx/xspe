@@ -595,7 +595,7 @@
      (dotimes (k 4)
        (when (and (= cc 0) (/= (logand ,mask (ash 8 (- k))) 0))
          (let ((rb (bit-field r (* (- 3 k) 8) 8))
-               (mb (mem 8 (wrap 64 (+ a off)))))
+               (mb (mem 8 (s390-mask-addr cpu (wrap 64 (+ a off))))))
            (incf off)
            (cond ((< rb mb) (setq cc 1))
                  ((> rb mb) (setq cc 2))))))

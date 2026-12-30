@@ -318,7 +318,7 @@
    not be accessed whole"
   (if *s390-bus-on*
       (let ((av (gensym "A")) (n (gensym "N")))
-        `(let ((,av ,a) (,n ,len))
+        `(let ((,av ,a) (,n (wrap 32 ,len)))
            (when (and (crosses-block-p ,av ,n)
                       (/= (feature-case
                             (:s370xa (z-probe cpu (s390-cur-ar) ,av ,n ,acc (z-mode)))
@@ -336,6 +336,16 @@
       `(when (/= (feature-case
                    (:s370xa (z-probe-byte cpu (s390-cur-ar) ,a +acc-fetch+ (z-mode)))
                    (t (if (= (s370-access cpu ,a +acc-fetch+) +no-addr+) 1 0)))
+                 0)
+         (return-from s390-sem 0))
+      nil))
+
+(defmacro try-store (a)
+  "leave the instruction with the exception when byte A may not be stored"
+  (if *s390-bus-on*
+      `(when (/= (feature-case
+                   (:s370xa (z-probe-byte cpu (s390-cur-ar) ,a +acc-store+ (z-mode)))
+                   (t (if (= (s370-access cpu ,a +acc-store+) +no-addr+) 1 0)))
                  0)
          (return-from s390-sem 0))
       nil))

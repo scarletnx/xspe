@@ -147,6 +147,7 @@
   `(let ((ad ,a)) (declare (type u64 ad)) (logior (ash (mem 64 ad) 64) (mem 64 (ea+ ad 8)))))
 (defmacro set-be128 (a v)
   `(let ((ad ,a) (x ,v)) (declare (type u64 ad) (type u128 x))
+     (probe-store ad 16)
      (set-mem 64 ad (bit-field x 64 64)) (set-mem 64 (ea+ ad 8) (wrap 64 x))))
 (defmacro le128 (a) "the 16 bytes at A as an AES state" `(let ((be (be128 ,a))) (declare (type u128 be)) (bswap 128 be)))
 (defmacro set-le128 (a v) `(let ((le ,v)) (declare (type u128 le)) (set-be128 ,a (bswap 128 le))))
@@ -371,6 +372,7 @@
                              (setq sq 2)
                              (dotimes (q (- 127 i)) (setq sq (xts-mul sq sq)))
                              (setq p (xts-mul p sq))))
+                         (probe-store (ea+ at2 32) 32)
                          (set-le128 (ea+ at2 48) p) (set-be128 (ea+ at2 32) 128) (set-cc 0)))))))))))
 
 (defs390 pckmo (:since :zarch) (:doc "Perform Cryptographic Key Management Operation")

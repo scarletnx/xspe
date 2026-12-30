@@ -243,7 +243,7 @@
 
 ;; Nullification + re-execution after page fault on ordinary STG:
 ;; Step 1: STG at #x1000 targeting VA #x7000 (invalid page 7) faults (+exc-page+).
-;; z-program-interrupt saves #x1000 in program old PSW (#x150..#x15F) and jumps to #x3300.
+;; z-program-interrupt saves #x1000 in program old PSW (#x150..#x15F) and jumps to #x1400.
 ;; Handler maps page 7 to #x25000, returns via LPSWE to #x1000, STG re-runs and writes #x25000!
 (let ((cpu (make-s390)))
   (bz-tables)
@@ -292,5 +292,161 @@
 (t1 'xa-dat-page-fault '(l :r1 1 :x2 0 :b1 2 :d1 0)
     '((:psw #x0408000000000000) (:cr 0 #xB00000) (:cr 1 #xA000) (:g 1 #x99) (:g 2 0))
     '((:exc #x11) (:g 1 #x99)) :model :s370xa)
+
+;;; ---- 11. Real-address control instructions with DAT on -----------------------
+
+;; CSP / CSPG access operand 2 as a real address (ignores low 2/3 bits), bypassing DAT
+(bz1 csp-real-dat (csp :r1 4 :r2 2)
+     '((:psw #x0400000000000000) (:g 2 #x2003) (:g 4 5) (:g 5 6)
+       (:m 32 #x2000 5) (:m 32 #x20000 99))
+     '((:cc 0) (:m 32 #x2000 6) (:m 32 #x20000 99)))
+(bz1 cspg-real-dat (cspg :r1 4 :r2 2)
+     '((:psw #x0400000000000000) (:g 2 #x2007) (:g 4 #x11) (:g 5 #x22)
+       (:m 64 #x2000 #x11) (:m 64 #x20000 #x99))
+     '((:cc 0) (:m 64 #x2000 #x22) (:m 64 #x20000 #x99)))
+(bz1 cspg-key-prot (cspg :r1 4 :r2 2)
+     '((:psw #x0420000000000000) (:g 2 #x2000) (:g 4 #x11) (:g 5 #x22)
+       (:key #x2000 #x50) (:m 64 #x2000 #x11))
+     '((:exc 4) (:m 64 #x2000 #x11)))
+(z-set-key #x2000 0)
+
+;; STRAG stores operand 1 as a real address, bypassing DAT and AR[b1]
+(bz1 strag-real-ar-dat (strag :b1 3 :d1 0 :b2 2 :d2 0)
+     '((:psw #x0400400000000000) (:ar 3 2) (:g 3 #x2000) (:g 2 #x3456)
+       (:m 64 #x2000 0) (:m 64 #x20000 0) (:m 64 #x34000 0))
+     '((:m 64 #x2000 #x21456) (:m 64 #x20000 0) (:m 64 #x34000 0)))
+
+;; LASP loads operand 1 as a real address even though DAT is on
+(bz1 lasp-real-dat (lasp :b1 2 :d1 0 :b2 0 :d2 2)
+     '((:psw #x0400000000000000) (:g 2 #x2000) (:cr 3 #x00050007) (:cr 4 #x00010007) (:cr 14 #x80000)
+       (:m 64 #x2000 #x1234000700090007) (:m 64 #x20000 #xFFFFFFFFFFFFFFFF))
+     '((:cc 0) (:cr 3 #x12340007) (:cr 4 #x00090007)))
+(bz1 lasp-real-reuse-dat (lasp :b1 2 :d1 0 :b2 0 :d2 2)
+     '((:psw #x0400000000000000) (:g 2 #x2000) (:cr 0 #x80000) (:cr 3 #x00050007) (:cr 4 #x00010007) (:cr 14 #x80000)
+       (:m 64 #x2000 #x0000000056780007) (:m 64 #x2008 #x0000000000090007) (:m 128 #x20000 0))
+     '((:cc 0) (:cr 3 #x56780007) (:cr 4 #x00090007)))
+
+;;; ---- 12. Addressing-mode masking and address wrap ----------------------------
+
+;; zdat entry points mask unmasked 24/31-bit addresses on entry
+(let ((cpu (make-s390)))
+  (bz-tables)
+  (esa390-start cpu #x1000)
+  (setf (aref (s390-cr cpu) 0) #x10B40000)
+  (s390-store 32 #x100 #xAABBCCDD)
+  (z-write cpu 0 #x80000100 32 #x11223344 0)
+  (unless (and (= (s390-exc cpu) +exc-protection+) (= (s390-teid cpu) #x480) (= (s390-load 32 #x100) #xAABBCCDD))
+    (error "FAIL z-write 31-bit low-addr mask: exc ~X teid ~X mem ~X" (s390-exc cpu) (s390-teid cpu) (s390-load 32 #x100)))
+  (setf (s390-exc cpu) 0 (s390-teid cpu) 0
+        (aref (s390-cr cpu) 0) #x02B40000
+        (s390-psw-hi cpu) #x0020000000000000)
+  (z-set-key 0 #x58)
+  (let ((v (z-read cpu 0 #x80000100 32 0)))
+    (unless (and (= (s390-exc cpu) 0) (= v #xAABBCCDD))
+      (error "FAIL z-read 31-bit fetch-override mask: exc ~X v ~X" (s390-exc cpu) v)))
+  (z-set-key 0 0)
+  (setf (aref (s390-cr cpu) 0) #x10B40000 (s390-psw-hi cpu) 0)
+  (unless (and (= (z-probe-byte cpu 0 #x80000100 +acc-store+ 0) 1)
+               (= (s390-exc cpu) +exc-protection+) (= (s390-teid cpu) #x480))
+    (error "FAIL z-probe-byte 31-bit mask: exc ~X teid ~X" (s390-exc cpu) (s390-teid cpu)))
+  (setf (s390-exc cpu) 0 (s390-teid cpu) 0
+        (s390-psw-hi cpu) #x0408000000000000
+        (aref (s390-cr cpu) 0) #xB40000
+        (aref (s390-cr cpu) 1) #xA000)
+  (unless (and (= (z-probe cpu 0 #x80003000 4 +acc-store+ 0) 1)
+               (= (s390-exc cpu) +exc-protection+) (= (s390-teid cpu) #x3404))
+    (error "FAIL z-probe 31-bit mask: exc ~X teid ~X" (s390-exc cpu) (s390-teid cpu)))
+  (s370xa-start cpu #x1000)
+  (setf (s390-amode cpu) 24)
+  (s390-store 32 #x1800 #x12345678)
+  (let ((iv (z-ifetch cpu #xFF001800 32 0)))
+    (unless (and (= (s390-exc cpu) 0) (= iv #x12345678))
+      (error "FAIL z-ifetch 24-bit mask: exc ~X iv ~X" (s390-exc cpu) iv))))
+
+;; EXECUTE target halfword wrap in 24-bit, 31-bit and 64-bit addressing modes
+(let ((l-bytes (nth-value 0 (s390-encode 'l :r1 1 :x2 0 :b1 2 :d1 0))))
+  (t1 'ex-wrap-24 '(ex :r1 0 :x2 0 :b1 4 :d1 0)
+      `((:am 24) (:g 2 #x2000) (:g 4 #x00FFFFFE) (:m 32 #x2000 #xCAFEBABE)
+        (:m 16 #x00FFFFFE ,(ash l-bytes -16)) (:m 16 #x00000000 ,(logand l-bytes #xFFFF)))
+      '((:g 1 #xCAFEBABE)) :model :s370xa)
+  (t1 'ex-wrap-31 '(ex :r1 0 :x2 0 :b1 4 :d1 0)
+      `((:am 31) (:g 2 #x2000) (:g 4 #x7FFFFFFE) (:m 32 #x2000 #x13579BDF)
+        (:m 16 #x7FFFFFFE ,(ash l-bytes -16)) (:m 16 #x00000000 ,(logand l-bytes #xFFFF)))
+      '((:g 1 #x13579BDF)) :model :esa390)
+  (s390-store 32 #x0 0))
+
+;; 64-bit EX wrap across #xFFFFFFFFFFFFFFFE -> #x0 -> #x2 through 4-level DAT tables
+(let ((lg-insn (nth-value 0 (s390-encode 'lg :r1 1 :x2 0 :b1 2 :dl 0 :dh 0))))
+  ;; RFT #x10000 -> RST #x14000 -> RTT #x18000 -> ST #x1C000
+  ;; index 2047: VA #xFFFFFFFFFFFFF000 -> #x24000; index 0: VA #x0 -> #x25000, VA #x1000 -> #x1000
+  (bz-w64 #x13FF8 #x1400F) (bz-w64 #x17FF8 #x1800B) (bz-w64 #x1BFF8 #x1C007) (bz-w64 #x1FFF8 #x28000)
+  (bz-w64 #x287F8 #x24000)
+  (bz-w64 #x10000 #x1400F) (bz-w64 #x14000 #x1800B) (bz-w64 #x18000 #x1C007) (bz-w64 #x1C000 #x29000)
+  (bz-w64 #x29000 #x25000 #x1000)
+  (t1 'ex-wrap-64 '(ex :r1 0 :x2 0 :b1 4 :d1 0)
+      `((:psw #x0400000000000000) (:cr 1 #x1000F) (:g 2 #x8) (:g 4 #xFFFFFFFFFFFFFFFE)
+        (:m 64 #x25008 #x0102030405060708)
+        (:m 16 #x24FFE ,(logand (ash lg-insn -32) #xFFFF))
+        (:m 16 #x25000 ,(logand (ash lg-insn -16) #xFFFF))
+        (:m 16 #x25002 ,(logand lg-insn #xFFFF)))
+      '((:g 1 #x0102030405060708)))
+  (bz-tables))
+
+;; ICM / STCM / CLM sequential byte wrap in 24-bit and 31-bit modes
+(t1 'stcm-icm-wrap-24 '((stcm :r1 1 :m2 #xF :b1 2 :d1 0) (icm :r1 3 :m2 #xF :b1 2 :d1 0))
+    '((:am 24) (:g 1 #x11223344) (:g 2 #x00FFFFFE) (:g 3 0)
+      (:m 16 #x00FFFFFE 0) (:m 16 #x00000000 0))
+    '((:m 16 #x00FFFFFE #x1122) (:m 16 #x00000000 #x3344) (:g 3 #x11223344) (:cc 2))
+    :model :s370xa :steps 2)
+(t1 'clm-wrap-31 '(clm :r1 1 :m2 #xF :b1 2 :d1 0)
+    '((:am 31) (:g 1 #x55667788) (:g 2 #x7FFFFFFE)
+      (:m 16 #x7FFFFFFE #x5566) (:m 16 #x00000000 #x7789))
+    '((:cc 1)) :model :esa390)
+(s390-store 32 #x0 0)
+
+;;; ---- 13. Multi-operand AR mode and cross-page fault atomicity --------------
+
+;; PLO in AR mode with AR[b1] /= AR[b2] (fc=5: compare-and-swap 8 bytes in parameter list)
+(bz1 plo-ar-match (plo :r1 2 :r2 6 :b1 4 :d1 0 :b2 5 :d2 0)
+     '((:psw #x0400400000000000) (:g 0 5) (:g 4 #x2000) (:ar 4 1) (:g 5 #x2000) (:ar 5 2)
+       (:m 64 #x30000 #x1111222233334444) (:m 64 #x34000 #x9999999999999999)
+       (:m 64 #x34008 #x1111222233334444) (:m 64 #x34018 #x5555666677778888))
+     '((:cc 0) (:m 64 #x30000 #x5555666677778888) (:m 64 #x34000 #x9999999999999999)))
+(bz1 plo-ar-mismatch (plo :r1 2 :r2 6 :b1 4 :d1 0 :b2 5 :d2 0)
+     '((:psw #x0400400000000000) (:g 0 5) (:g 4 #x2000) (:ar 4 1) (:g 5 #x2000) (:ar 5 2)
+       (:m 64 #x30000 #xAAAABBBBCCCCDDDD) (:m 64 #x34000 #x9999999999999999)
+       (:m 64 #x34008 #x1111222233334444) (:m 64 #x34018 #x5555666677778888))
+     '((:cc 1) (:m 64 #x34008 #xAAAABBBBCCCCDDDD) (:m 64 #x30000 #xAAAABBBBCCCCDDDD)))
+
+;; CSST where operand 2 (a2) faults leaves operand 1 (a1) untouched
+(bz1 csst-a2-fault (csst :r1 4 :b1 2 :d1 0 :b2 3 :d2 0)
+     '((:psw #x0400000000000000) (:g 0 #x0201) (:g 1 #x2000) (:g 2 #x3000) (:g 3 #x4000) (:g 4 #x77)
+       (:m 64 #x21000 #x77) (:m 64 #x20000 #x1111) (:m 64 #x20010 #x2222) (:m 32 #x22000 #x9999))
+     '((:exc 4) (:teid #x4404) (:m 64 #x21000 #x77) (:m 32 #x22000 #x9999)))
+
+;; Guarded-load (LGG) with GSEPLA crossing into invalid page 7 leaves page 6 untouched
+(bz1 lgg-gsepla-cross-fault ((lgsc :r1 0 :x2 0 :b1 2 :dl 0 :dh 0) (lgg :r1 1 :x2 0 :b1 3 :dl 0 :dh 0))
+     '((:psw #x0400000000000000) (:cr 2 16) (:g 1 #x55) (:g 2 #x2000) (:g 3 #x3000)
+       (:m 64 #x20008 25) (:m 64 #x20010 #x4000000000000000) (:m 64 #x20018 #x6FF0)
+       (:m 64 #x21000 #x80010)
+       (:m 64 #x23FF0 #xAAAAAAAAAAAAAAAA) (:m 64 #x23FF8 #xBBBBBBBBBBBBBBBB))
+     '((:exc #x11) (:teid #x7400) (:g 1 #x55)
+       (:m 64 #x23FF0 #xAAAAAAAAAAAAAAAA) (:m 64 #x23FF8 #xBBBBBBBBBBBBBBBB))
+     :steps 2)
+
+;; PCC CMAC and XTS parameter block cross-page store faults leave page 3 untouched
+(bz1 pcc-cmac-cross-fault (pcc)
+     '((:psw #x0400000000000000) (:g 0 #x12) (:g 1 #x3FE0)
+       (:m 64 #x21FE0 0) (:m 64 #x21FE8 0) (:m 64 #x21FF0 0)
+       (:m 64 #x21FF8 #x123456789ABCDEF0) (:m 64 #x22000 #x0FEDCBA987654321)
+       (:m 64 #x22008 #x2B7E151628AED2A6) (:m 64 #x22010 #xABF7158809CF4F3C))
+     '((:exc 4) (:teid #x4404) (:m 64 #x21FF8 #x123456789ABCDEF0)))
+(bz1 pcc-xts-cross-fault (pcc)
+     '((:psw #x0400000000000000) (:g 0 #x32) (:g 1 #x3FB8)
+       (:m 64 #x21FB8 #xE4624C055C6A2AEF) (:m 64 #x21FC0 #x254310544DD19A96)
+       (:m 64 #x21FC8 #xF13FA60DE6281C5F) (:m 64 #x21FD0 #x78DE3F618B1A923F)
+       (:m 64 #x21FD8 0) (:m 64 #x21FE0 3) (:m 64 #x21FE8 0) (:m 64 #x21FF0 0)
+       (:m 64 #x21FF8 #xCAFEBABEDEADBEEF) (:m 64 #x22000 #x1122334455667788))
+     '((:exc 4) (:teid #x4404) (:m 64 #x21FF0 0) (:m 64 #x21FF8 #xCAFEBABEDEADBEEF)))
 
 (t1-end 's390_busz)
