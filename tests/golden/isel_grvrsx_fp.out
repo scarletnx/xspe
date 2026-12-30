@@ -1,16 +1,17 @@
 a constant colour, 1 temporaries: 1E010100 48021C9C C8000001 C8000001 00003F80 00003F00 00000000 00000000
 a varying, 1 temporaries: 9E010100 C8011C9D C8000001 C8003FE1
-each operation alone: 278 programs of 368 came back the same; 2350 slots as 3192; 0 of 6672 fragments killed
-random: 194 programs of 600 came back the same; 2149 slots as 1730; 399 of 4656 fragments killed
-with samples: 272 programs of 324 came back the same; 2769 slots as 4427; 768 of 6528 fragments killed
+each operation alone: 276 programs of 368 came back the same; 2333 slots as 3171; 0 of 6624 fragments killed
+random: 193 programs of 600 came back the same; 2129 slots as 1677; 384 of 4632 fragments killed
+with samples: 265 programs of 324 came back the same; 2695 slots as 4258; 744 of 6360 fragments killed
 45 refused: no form of and
-18 refused: no form of shl
-130 refused: no form of shr
-185 refused: no form of ult
+17 refused: no form of shl
+128 refused: no form of shr
+20 refused: no form of ne
+179 refused: no form of ult
 66 refused: no form of ule
 13 refused: no form of ftrunc
 38 refused: no form of fround
-53 refused: no form of fpow
+52 refused: no form of fpow
 a flat texture: s t, 4 slots
 divided: s t q, 5 slots
 in texels: s t, 4 slots
