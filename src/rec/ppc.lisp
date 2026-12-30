@@ -309,27 +309,36 @@
                        :marks ((:table (host-rec-lines-at ,lines) :base 0 :shift 8 :stores-only t :single-grain-max 8)))
                  ,@(when w-ov-ident
                      `((:row :overlay :mask #xFFFFFFFF :base ,w-ov :size ,w-ov-sz :pa :keep)))))
-         (define-rec-access-emitter (rec-gc-mem-access at i insn step-addr) ppu (:decode ppu-decode :without (:count) :temps 4)
+         (define-rec-access-emitter (rec-gc-mem-access at i insn step-addr) ppu (:decode ppu-decode :temps 4)
            (with-rec-guarded-insn (:fallback (rec-emit-fallback at i insn step-addr)
                                    :inline-flush t :vdirty t :begin-insn t :always t)
              (let ((ea (rec-temp)) (pa (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp))
                    (bytes (ash width -3)) (big (- 1 swap)))
                (declare (type u8 ea pa t1 t2 big) (type u32 bytes))
                (rec-gc-ea ea t1 base-zero base indexed index disp update)
-               (if (= store 0)
-                   (progn
-                     (rec-gc-guard ea pa 0 bytes t1 t2)
-                     (rec-emit-window-access 0 width t1 pa 0 big)
-                     (when (= signed 1)
-                       ;; The guest has 32-bit GPRs. Subtract 2^width only for negative loads.
-                       (let ((positive (rec-emit-cmp-u32-branch t1 (ash 1 (- width 1)) 0)))
-                         (declare (type u32 positive))
-                         (rec-emit-sub-u32-imm t1 (ash 1 width))
-                         (rec-patch-rel32 positive)))
-                     (rec-gpr-out value t1))
-                   (with-rec-mem-append (rec-gc-guard ea pa bytes big t1 t2 :val t1
-                                                      :prepare (rec-gc-input t1 value))
-                     (rec-emit-window-access 1 width t1 pa 0 big)))
+               ;; PASSES registers from VALUE (a run, lmw and stmw) under one test of the whole span: every pass
+               ;; has its address in memory, or the instruction is the interpreter's and no register has changed
+               (cond ((= store 0)
+                      (rec-gc-guard ea pa 0 (* passes bytes) t1 t2)
+                      (dotimes (k passes)
+                        (rec-emit-window-access 0 width t1 pa (* k bytes) big)
+                        (when (= signed 1)
+                          ;; The guest has 32-bit GPRs. Subtract 2^width only for negative loads.
+                          (let ((positive (rec-emit-cmp-u32-branch t1 (ash 1 (- width 1)) 0)))
+                            (declare (type u32 positive))
+                            (rec-emit-sub-u32-imm t1 (ash 1 width))
+                            (rec-patch-rel32 positive)))
+                        (rec-gpr-out (+ value k) t1)))
+                     ((= passes 1)
+                      (with-rec-mem-append (rec-gc-guard ea pa bytes big t1 t2 :val t1
+                                                         :prepare (rec-gc-input t1 value))
+                        (rec-emit-window-access 1 width t1 pa 0 big)))
+                     (t
+                      ;; not WITH-REC-MEM-APPEND, whose row would take a run short enough and write one register
+                      (rec-gc-guard ea pa 1 (* passes bytes) t1 t2)
+                      (dotimes (k passes)
+                        (rec-gc-input t1 (+ value k))
+                        (rec-emit-window-access 1 width t1 pa (* k bytes) big))))
                (when (= update 1) (rec-gpr-out base ea)))))
          ,@(when fpr-cases
              (let ((fp-mask (ash 1 isa.ppc::+msr-fp+)))
