@@ -787,25 +787,30 @@ machine's kit: a file of `(plans . refusals)` for each search
 a build takes (`cmake/planset.cmake`):
 
 * `auto` (the default): the published set of the machine, the mode and the
-  processor, of the nearest commit that HEAD holds. A build for its own
-  processor takes that processor's set, whose plans are those of a search
-  here, else that of the highest x86-64 level the processor has. With no net,
-  the build takes the set that an earlier build here fetched. With none, it
-  searches. The configure step waits 5 seconds at most for the list of the
-  sets, and 10 for a set;
+  processor: the newest set whose searched files (`reads.tsv`) match this
+  source tree (by recorded SHA-256 or git diff, regardless of branch or
+  squash ancestry), else the nearest commit that HEAD holds, else the last
+  one published. A build for its own processor takes that processor's set,
+  whose plans are those of a search here, else that of the highest x86-64
+  level the processor has. With no net, the build takes the set that an
+  earlier build here fetched. With none, it searches. The configure step waits
+  5 seconds at most for `index.tsv` and `reads.tsv`, and 10 for a set;
 * `OFF`: none, each plan is searched here. A build that has to be the same
   with no net says so (`tools/dist`, xspe-ci's searches), and so does a
   race of two kits;
 * a folder: that set.
 
-In short: a build of `main` takes the last published set, proves each plan of
-it again, and searches only an instruction that the set does not name or whose
-plan does not hold here. The set may be some commits old. Only a tree that
-itself changes a file that a search reads searches more (below).
+In short: a build of `main` or of a branch/group takes the newest published
+set whose searched files match, proves each plan of it again, and searches
+only an instruction that the set does not name or whose plan does not hold
+here. When no set matches, `auto` falls back to the nearest ancestor commit.
+Only a tree that itself changes a file that a search reads searches more
+(below).
 
-The configure step says which set a build took, how many commits it is
-behind, and whether a file that decides a plan's price changed since; or why
-it took none.
+The configure step says which set a build took, whether `reads.tsv` matched
+or fell back (or `no reads.tsv` when unavailable), how many commits it is
+behind (or that it is a branch/group commit), and whether a file that decides
+a plan's price changed since; or why it took none.
 
 No plan of a set is used on its word. `AUTO-PAIR-PLANS` proves and samples
 each as it does a search's own, with this build's instructions, tiles and

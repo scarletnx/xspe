@@ -15,8 +15,16 @@ if(STEP)
     set(xspe_x86_level_4 avx2 avx512f)
     set(xspe_search_cache ${OUT}/cache)
     set(xspe_ctil_rsp_text "--set \"a=b\"\n")
-    set(xspe_plan_set_judges ${OUT}/tree/src/tiles.lisp ${OUT}/tree/src/ctil.lisp)
-    set(xspe_plan_set_guests ${OUT}/tree/src/guest.lisp)
+    if(NOT DEFINED xspe_plan_set_judges)
+        set(xspe_plan_set_judges ${OUT}/tree/src/tiles.lisp ${OUT}/tree/src/ctil.lisp)
+        if(NEW_JUDGE)
+            list(APPEND xspe_plan_set_judges ${OUT}/tree/src/newjudge.lisp)
+        endif()
+        if(NORM_JUDGES)
+            set(xspe_plan_set_judges src/tiles.lisp ${OUT}/tree/src/../src/ctil.lisp)
+        endif()
+        set(xspe_plan_set_guests ${OUT}/tree/src/guest.lisp)
+    endif()
     include(${SRC}/cmake/planset.cmake)
     return()
 endif()
@@ -232,3 +240,77 @@ configure_check("2-col reads.tsv matches local group commit" TRUE ${v4})
 expect_substr("2-col match" "${cfg_out}" "m-hle-x86-64-v4-${s_grp}, the plans of 2 searches")
 expect_substr("2-col match" "${cfg_out}" "branch/group commit, files match")
 message(STATUS "ok 2-col reads.tsv matches local non-ancestor branch commit")
+
+# 5b. Normalized/relative judge paths in xspe_plan_set_judges still match reads.tsv entries
+configure_check("normalized judge paths match reads.tsv" TRUE ${v4} -DNORM_JUDGES=1)
+expect_substr("norm judges match" "${cfg_out}" "m-hle-x86-64-v4-${s_grp}, the plans of 2 searches")
+expect_substr("norm judges match" "${cfg_out}" "branch/group commit, files match")
+message(STATUS "ok normalized/relative judge paths match reads.tsv")
+
+# 6. Malformed 3rd column (tab with empty / - / non-hex / short-hex) MUST NOT match even when commit is a matching git commit
+foreach(bad_col IN ITEMS "" "-" "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" "deadbeef")
+    file(WRITE ${reads}
+        "m-hle-x86-64-v4\t# ${c_grp}\n"
+        "m-hle-x86-64-v4\tsrc/tiles.lisp\t${bad_col}\n"
+        "m-hle-x86-64-v4\tsrc/guest.lisp\n"
+        "m-hle-x86-64-v4\tsrc/ctil.lisp\n")
+    configure_check("malformed 3rd col (${bad_col}) rejected" TRUE ${v4})
+    expect_substr("malformed 3rd col (${bad_col})" "${cfg_out}" "files differ (fallback)")
+    expect_not_substr("malformed 3rd col (${bad_col})" "${cfg_out}" "branch/group commit, files match")
+endforeach()
+message(STATUS "ok malformed 3rd column (empty, -, non-hex, short-hex) rejected")
+
+# 7. Truncated section missing an existing judge or guest file MUST NOT match
+file(WRITE ${reads}
+    "m-hle-x86-64-v3\t# ${c_sq2}\n"
+    "m-hle-x86-64-v3\tsrc/tiles.lisp\t${h_tiles}\n"
+    "m-hle-x86-64-v3\tsrc/guest.lisp\t${h_guest}\n")
+configure_check("truncated 3-col missing judge rejected" TRUE ${v3})
+expect_substr("truncated missing judge" "${cfg_out}" "m-hle-x86-64-v3-${s_mid}")
+expect_substr("truncated missing judge" "${cfg_out}" "files differ (fallback)")
+expect_not_substr("truncated missing judge" "${cfg_out}" "${s_sq2}")
+
+file(WRITE ${reads}
+    "m-hle-x86-64-v3\t# ${c_sq2}\n"
+    "m-hle-x86-64-v3\tsrc/tiles.lisp\t${h_tiles}\n"
+    "m-hle-x86-64-v3\tsrc/ctil.lisp\t${h_ctil}\n")
+configure_check("truncated 3-col missing guest rejected" TRUE ${v3})
+expect_substr("truncated missing guest" "${cfg_out}" "m-hle-x86-64-v3-${s_mid}")
+expect_substr("truncated missing guest" "${cfg_out}" "files differ (fallback)")
+expect_not_substr("truncated missing guest" "${cfg_out}" "${s_sq2}")
+
+file(WRITE ${reads}
+    "m-hle-x86-64-v4\t# ${c_grp}\n"
+    "m-hle-x86-64-v4\tsrc/tiles.lisp\n"
+    "m-hle-x86-64-v4\tsrc/ctil.lisp\n")
+configure_check("truncated 2-col missing guest rejected" TRUE ${v4})
+expect_substr("truncated 2-col missing guest" "${cfg_out}" "files differ (fallback)")
+expect_not_substr("truncated 2-col missing guest" "${cfg_out}" "branch/group commit, files match")
+message(STATUS "ok truncated sections missing judge or guest rejected")
+
+# 8. Missing reads.tsv logs "no reads.tsv" in configure status
+file(REMOVE ${reads})
+configure_check("missing reads.tsv logs no reads.tsv" TRUE ${v3})
+expect_substr("missing reads.tsv" "${cfg_out}" "m-hle-x86-64-v3-${s_mid}")
+expect_substr("missing reads.tsv" "${cfg_out}" "no reads.tsv")
+message(STATUS "ok missing reads.tsv logged clearly")
+
+# 9. 3-col section when a new judge file exists in the tree (committed on branch, then on main) MUST NOT match
+file(WRITE ${OUT}/tree/src/newjudge.lisp "nj1\n")
+git(add src/newjudge.lisp)
+git(commit -q -m "add new judge")
+file(WRITE ${reads}
+    "m-hle-x86-64-v3\t# ${c_sq2}\n"
+    "m-hle-x86-64-v3\tsrc/tiles.lisp\t${h_tiles}\n"
+    "m-hle-x86-64-v3\tsrc/guest.lisp\t${h_guest}\n"
+    "m-hle-x86-64-v3\tsrc/ctil.lisp\t${h_ctil}\n")
+configure_check("new judge file on branch rejects old 3-col reads.tsv" TRUE ${v3} -DNEW_JUDGE=1)
+expect_substr("new judge on branch" "${cfg_out}" "none, every plan is searched here: src/newjudge.lisp")
+expect_not_substr("new judge on branch" "${cfg_out}" "${s_sq2}")
+
+git(update-ref refs/remotes/origin/main HEAD)
+configure_check("new judge file on main rejects old 3-col reads.tsv" TRUE ${v3} -DNEW_JUDGE=1)
+expect_substr("new judge on main" "${cfg_out}" "m-hle-x86-64-v3-${s_mid}")
+expect_substr("new judge on main" "${cfg_out}" "files differ (fallback)")
+expect_not_substr("new judge on main" "${cfg_out}" "${s_sq2}")
+message(STATUS "ok new committed judge file (branch and main) rejects 3-col section that omits it")
