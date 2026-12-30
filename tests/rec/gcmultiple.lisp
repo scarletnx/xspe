@@ -72,6 +72,10 @@
       (let ((pa (wrap 32 (+ (- (logand ea #x0FFFFFFF) 32) (* 4 k)))))
         (when (<= pa (- sys.gc::+mem1-size+ 4))
           (sys.gc::gc-write32 pa (wrap 32 (+ #xA5000000 (* k #x10101)))))))
+    ;; words behind MEM1's end, in the flat memory, that no access may reach: the interpreter reads 0 there, so a
+    ;; guard that lets a load through brings these into the registers
+    (dotimes (k 32)
+      (mem-write 32 (+ sys.gc::+mem1-size+ (* 4 k)) (logior #xBEEF0000 k)))
     (sys.gc::gc-write32 +mult-code+ (mult-d (if (= op 0) 46 47) rt ra disp))    ; lmw, stmw
     (sys.gc::gc-write32 (+ +mult-code+ 4) (mult-d 18 0 0 0))
     (setq sys.gc::*next-event* #x100000000
