@@ -1038,15 +1038,18 @@ What the machine does itself:
 * A name of the second in the machine's own files is written `rec-<guest>::name`, in a file loaded after it, or
   better not at all: the glue defines a function of the machine's package that the loop calls.
 
-Both keep their blocks in one region, which is the first one's. The second may run from inside a block of the first (an
-access of a device that lets the other CPU catch up), so it never empties the region. When a block of its does not fit,
-it leaves a wish (`rec-kit:*region-full*`) and interprets what has no block. The first empties the region before its next
-lookup (`rec-region-grant`), as it does when it needs the room itself, and the second sees before its own next lookup
-that its blocks went (`rec-region-follow`). The first must therefore go on looking blocks up, and must never run from
-inside a block of the second. The summary of a run says how often the second interpreted for want of room. `--interp` turns both off (they share `*rec-enabled*`), and each counts its own runs.
+Both keep their blocks in one region, which is the main one's, as are the link cells: the first's, or the second's
+where the machine sets `rec-kit:*main*` to 1, once, before the first block, as for a program that runs wholly on the
+second guest. The other may run from inside a block of the main one (an access of a device that lets the other CPU catch
+up), so it never empties the region. When a block of its does not fit, it leaves a wish (`rec-kit:*region-full*`) and
+interprets what has no block. The main one empties the region before its next lookup (`rec-region-grant`), as it does
+when it needs the room itself, and the other sees before its own next lookup that its blocks went
+(`rec-region-follow`). The main one must therefore go on looking blocks up, and must never run from inside a block of the
+other. The summary of a run says how often the other interpreted for want of room. `--interp` turns both off (they share
+`*rec-enabled*`), and each counts its own runs.
 
-The limits: two recompilers at the most (so none beside the PS3's SPU); the second's blocks do not link, as the
-link cells are the region's; it runs on the host thread that runs the first; and its guest goes
+The limits: two recompilers at the most (so none beside the PS3's SPU); only the main one's blocks link; both run on one
+host thread; and the second's guest goes
 through block.lisp's hooks (above), not `define-rec-guest`, which says so. `rec_second` runs the 68000 and the Z80
 this way.
 

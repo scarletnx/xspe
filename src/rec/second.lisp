@@ -6,3 +6,6 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (setq rec-kit:*shared* t))
+
+(declaim (type core:u8 rec-kit:*main*))
+(defparameter rec-kit:*main* 0 "which recompiler owns the region and the link cells: 0 the first, 1 the second")

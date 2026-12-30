@@ -612,6 +612,15 @@
   "how many blocks were made in each of *REC-MODES* but the start's, which has the rest")
 (defparameter *rec-modes-n* 1 "how many of *REC-MODES* there are")
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-two-p ()
+    "are there two guests' recompilers in the kit (second.lisp)?"
+    rec-kit:*shared*))
+
+(defmacro rec-main-p ()
+  "in a kit with two, is this recompiler the main one?"
+  `(= rec-kit:*main* ,(if (rec-second-p) 1 0)))
+
 (declaim (type u32 *rec-region-resets*))
 (defparameter *rec-region-resets* 0 "the region's resets (host-code-resets) that this table's blocks are of")
 
@@ -620,23 +629,22 @@
    thread, and that may be from inside one of the owner's blocks: a device's access that lets the other CPU catch up. So it
    never empties the region, which has the block that the access returns to. It leaves the wish, and interprets what has
    no block; the owner grants it before its next lookup, where it empties the region for itself too"
-  (when (and rec-kit:*shared* (not (rec-second-p)))
+  (when (and (rec-two-p) (not (rec-second-p)))
     '(progn (declaim (type u8 rec-kit:*region-full*))
             (defparameter rec-kit:*region-full* 0 "1: a block of the second recompiler did not fit in the region"))))
 (define-rec-region-wish)
 
 (defmacro rec-region-reset ()
-  "the region emptied, by the recompiler that owns it: a kit's second one has its blocks there too, and only drops its
-   table (REC-REGION-FOLLOW)"
-  (cond ((rec-second-p) nil)
-        (rec-kit:*shared* '(progn (host-code-reset) (setq rec-kit:*region-full* 0)))
-        (t '(host-code-reset))))
+  "the region emptied, by the recompiler that owns it: in a kit with two the other has its blocks there too, and only
+   drops its table (REC-REGION-FOLLOW)"
+  (if (rec-two-p)
+      '(when (rec-main-p) (host-code-reset) (setq rec-kit:*region-full* 0))
+      '(host-code-reset)))
 
 (defmacro rec-region-following ()
-  "in a kit with two recompilers, before a block is looked up, no lock held: the second's REC-REGION-FOLLOW, the owner's
-   REC-REGION-GRANT"
-  (cond ((rec-second-p) '(rec-region-follow))
-        (rec-kit:*shared* '(rec-region-grant))))
+  "in a kit with two, before a block is looked up, no lock held: the owner's REC-REGION-GRANT, the other's
+   REC-REGION-FOLLOW"
+  (when (rec-two-p) '(if (rec-main-p) (rec-region-grant) (rec-region-follow))))
 
 (defun rec-reset ()
   "drop every block, of every table in the region (no other thread running
@@ -827,9 +835,9 @@
   nil)
 
 (defmacro rec-no-cell (fn)
-  "in a kit's second recompiler FN gives no cell: they are the region's, given out by its owner, so the second's
-   blocks do not link"
-  (when (rec-second-p) `(return-from ,fn +code-full+)))
+  "in a kit with two FN gives the one that does not own the region no cell: they are the region's, so its blocks do
+   not link"
+  (when (rec-two-p) `(unless (rec-main-p) (return-from ,fn +code-full+))))
 
 (defun rec-new-cell ()
   "a link cell for the block being written, emptied; +code-full+ when exhausted"
@@ -898,20 +906,20 @@
         (t 0)))
 
 (defmacro rec-region-wait (fn key)
-  "in a kit's second recompiler, in the function FN, whose block of KEY did not fit: when it is the region that is full, FN
+  "in the recompiler of two that does not own the region, in the function FN, whose block of KEY did not fit: when it is the region that is full, FN
    leaves the wish to the region's owner and returns no block"
-  (when (rec-second-p)
-    `(when (= (rec-full-cause *rec-pos* 0) 1)
+  (when (rec-two-p)
+    `(when (and (not (rec-main-p)) (= (rec-full-cause *rec-pos* 0) 1))
        (setq rec-kit:*region-full* 1)
        (return-from ,fn (rec-no-block ,key)))))
 
 (defmacro rec-region-waiting (fn key)
   "there too, where FN found no block of KEY: while the wish waits none is translated"
-  (when (rec-second-p)
-    `(when (= rec-kit:*region-full* 1) (return-from ,fn (rec-no-block ,key)))))
+  (when (rec-two-p)
+    `(when (and (not (rec-main-p)) (= rec-kit:*region-full* 1)) (return-from ,fn (rec-no-block ,key)))))
 
 (defmacro define-rec-no-block ()
-  (when (rec-second-p)
+  (when (rec-two-p)
     '(progn
       (declaim (type u64 *rec-region-waits*))
       (defparameter *rec-region-waits* 0 "lookups that found no block and made none, as the region was full")
@@ -927,7 +935,7 @@
 (define-rec-no-block)
 
 (defmacro rec-say-region-waits ()
-  (when (rec-second-p)
+  (when (rec-two-p)
     '(unless (= *rec-region-waits* 0)
       (host-write-string "run: interpreted for want of room, until the region's owner emptied it: ")
       (host-write-udec *rec-region-waits*) (host-write-string " lookups") (host-newline))))
@@ -995,9 +1003,9 @@
   nil)
 
 (defmacro define-rec-region-grant ()
-  (when (and rec-kit:*shared* (not (rec-second-p)))
+  (when (rec-two-p)
     '(defun rec-region-grant ()
-       "the region emptied, this table with it, when the second recompiler wished it (DEFINE-REC-REGION-WISH)"
+       "the region emptied, this table with it, when the other recompiler wished it (DEFINE-REC-REGION-WISH)"
        (let ((gen *rec-gen*))            ; read first: another thread may grant it meanwhile
          (declare (type u32 gen))
          (unless (= rec-kit:*region-full* 0) (rec-room gen 1)))

@@ -1,11 +1,11 @@
 ;;;; package.lisp - the REC package: the recompiler (guest code -> x86-64 machine code).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-;; what the recompilers of a kit share (docs/rec.md, "Two recompilers in one kit"): --interp's switch, and how the
-;; second asks the first to empty the region (block.lisp, DEFINE-REC-REGION-WISH)
+;; what the recompilers of a kit share (docs/rec.md, "Two recompilers in one kit"): --interp's switch, which of the two
+;; is the main one, and how the other asks it to empty the region (block.lisp, DEFINE-REC-REGION-WISH)
 (defpackage :rec-kit
   (:use :cl :core)
-  (:export #:*rec-enabled* #:*region-full* #:*shared*))
+  (:export #:*rec-enabled* #:*region-full* #:*shared* #:*main*))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar rec-kit:*shared* nil "true in a kit whose region has the blocks of two recompilers (second.lisp)"))

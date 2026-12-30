@@ -1688,6 +1688,7 @@
                  parallel outside rec-lock (or serialized under rec-lock when translator TLS is shared),
                  then deduplicated and published under rec-lock"
                 (declare (type u32 inst pc) (type ,*lcode-mem-type* mem))
+                (rec-region-following)
                 (let ((slot (lcode-find inst mem pc)))
                   (if (= slot +lcode-none+)
                       (loop
