@@ -17,8 +17,10 @@
 ;;; the host's (little-endian). The read is zero-extended, as the value's
 ;;; plans take it (:reg +LOADED-REG+).
 (define-rec-ram-read :align (:mask #x1FFFFFFF) (:in #x08000000 #x0A000000)) ; sys.psp:+ram-base+, +ram-end+
-;; a store through the map: none (mips.lisp, DEFINE-REC-RAM-WRITE: RAM holds code)
-(define-rec-ram-write)
+;; A store to RAM: the same address, then the code lines' test (mips.lisp, DEFINE-REC-RAM-WRITE: RAM holds code; a
+;; line that holds a block's code goes the interpreter's way, whose store drops the blocks: bus.lisp's CODE-WRITE).
+;; VRAM, the scratchpad and a bus error are the interpreter's, as a load's.
+(define-rec-ram-write :align (:mask #x1FFFFFFF) (:in #x08000000 #x0A000000) (:code :sys.psp))
 
 (define-rec-machine :sys.psp isa.mips::allegrex
   :step isa.mips::allegrex-step :run isa.mips::allegrex-run

@@ -10,7 +10,7 @@
 ;; access, an overflow: the PSP stops its run there): the instructions of *DRAWN-NAMES* (a fixed list, not
 ;; the plans a build has), loads with
 ;; a native way at r29 (RAM, 08A00000h, aligned and at times not), at r28 (VRAM, 04000000h) and at r27 (the
-;; scratchpad, 00010000h), stores at r29 and r27, LWL and LWR, the multiplier (MADD too), CLZ, SEB, SEH, MTC1
+;; scratchpad, 00010000h), stores at r29 and r27 (SB, SH, SW, SWL, SWR, SWC1), LWL and LWR, the multiplier (MADD too), CLZ, SEB, SEH, MTC1
 ;; and C.EQ.S (its hazard, fcch), ADD and ADDI (an overflow at times), forward branches and jumps of 1 to 4 words,
 ;; likely ones too (never in a delay slot), random register fields (r0 among them, and equal fields) of r1 to
 ;; r25, random immediates. The registers start as random 32-bit values. Then a program that rewrites an
@@ -34,7 +34,7 @@
     (setq *seed* (ldb (byte 64 0) (+ (* *seed* 6364136223846793005) 1442695040888963407)))
     (mod (ash *seed* -24) n))
 
-  (defparameter *mem-names* '("LW" "LB" "LBU" "LH" "LHU" "LWL" "LWR" "SW" "SB" "SH"))
+  (defparameter *mem-names* '("LW" "LB" "LBU" "LH" "LHU" "LWL" "LWR" "SW" "SB" "SH" "SWL" "SWR" "SWC1"))
   (defparameter *other-names* '("MULT" "MULTU" "DIV" "DIVU" "MFHI" "MFLO" "MTHI" "MTLO" "MADD" "ADD" "ADDI" "SRAV"
                                 "CLZ" "SEB" "SEH" "MTC1" "C.EQ.S"))
 
@@ -51,7 +51,7 @@
     (append *drawn-names* *mem-names* *mem-names* *other-names*))
 
   (defun mem-size (n)
-    (cond ((member n '("LW" "SW" "LWL" "LWR") :test #'string=) 4)
+    (cond ((member n '("LW" "SW" "LWL" "LWR" "SWL" "SWR" "SWC1") :test #'string=) 4)
           ((member n '("LH" "LHU" "SH") :test #'string=) 2)
           (t 1)))
 
