@@ -1671,6 +1671,14 @@ xspe_eval_test(core_aesctr_hw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A7
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/aesctr.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/aesctr.lisp
     ${xspe_tests}/core/aesctr_hw.lisp)
+# which table cmake/aesctr.lisp gives a kit: probed at start unless the CPU model promises the widest tier
+xspe_eval_test(core_aesctr_tiers ${XSPE_CORE} ${XSPE_X86}
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/aesctr.lisp ${xspe_tests}/core/aesctr_noemit.lisp
+    ${PROJECT_SOURCE_DIR}/cmake/aesctr.lisp ${xspe_tests}/core/aesctr_tiers.lisp)
+xspe_eval_test(core_aesctr_tiers_a64 ${XSPE_CORE} ${XSPE_A64_A78C}
+    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/aesctr.lisp ${xspe_tests}/core/aesctr_noemit.lisp
+    ${PROJECT_SOURCE_DIR}/cmake/aesctr.lisp ${xspe_tests}/core/aesctr_tiers_a64.lisp)
 # native stitched single-pass AES-GCM kernels emitted from core:aes-gcm-plan (src/core/crypto/gcmplan.lisp +
 # src/isa/{x86,a64}/aesgcm.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4 512-bit ZMM VAES +
 # VPCLMULQDQ Karatsuba, :skl 128-bit AES-NI + PCLMULQDQ, :core2 fallback), A64 AESE+AESMC+PMULL kernels
