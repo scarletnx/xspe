@@ -43,7 +43,7 @@ See [docs/isa.md](../../../docs/isa.md) for the general recipe.
 | `model/allegrex.lisp` | the PSP's CPU: MIPS II, 32-bit, little-endian, no load delay (not a default model: its own tests) |
 | `alxenc.lisp` | the Allegrex's MADD and MADDU marked its own (`:own t`): HI:LO alone, where the R5900's write a register too |
 | `cop1.lisp` | coprocessor 1's moves, loads, stores and branches on 32 single registers, the R5900's and the Allegrex's (the R5900's BC1F and BC1T in a taken branch's delay slot replace it) |
-| `fcsr.lisp` | FCR31's conditions, Cause, Enables and Flags (`mips-fp-raise`, `mips-fp-flags`, `fp-rm`, `fp-clear-cause`), the VR4300's and the Allegrex's |
+| `fcsr.lisp` | FCR31's conditions, Cause, Enables and Flags (`mips-fp-signal`, `mips-fp-flags`, `fp-rm`, `fp-clear-cause`), the VR4300's and the Allegrex's |
 | `allegrex.lisp` | the Allegrex's own instructions, its IEEE single-precision FPU, its refusals [MIPS32R2] [PPSSPP] |
 | `vfpu.lisp` | the Allegrex's VFPU (coprocessor 2): lanes of vectors and matrices, the prefixes, moves, loads and stores, the measured arithmetic and dot product, compares, conversions, matrices; the rest refused by name [PPSSPP] |
 | `model/vr4300.lisp` | the N64's CPU: MIPS III, 64-bit, big-endian, `:translate`, `:fpu64`, `:caches` (not a default model: its own tests) |
@@ -378,7 +378,7 @@ CPU and its Media Engine's. Not a default model: its own tests (`mips_alx*`), ov
 * **Shared, not copied:** MIPS I from `mips1.lisp` (with the R3000A's `mult`, `multu`, `div` and `lwr`,
   the 32-bit ones), MIPS II's branch-likely, `movz`, `movn` and `sync` from `mips3.lisp`, coprocessor 1's
   moves, loads, stores and branches with the R5900 (`cop1.lisp`), FCR31's Cause, Enables and Flags with
-  the VR4300 (`fcsr.lisp`: `mips-fp-raise`, `mips-fp-flags`, `fp-rm`).
+  the VR4300 (`fcsr.lisp`: `mips-fp-signal`, `mips-fp-flags`, `fp-rm`).
 * **Its own** (`allegrex.lisp`): `clo` `clz` `min` `max` `seb` `seh` `wsbh` `wsbw` `bitrev` `ror` `rorv`
   `ext` `ins`, HI:LO's `madd` `maddu` `msub` `msubu` (`alxenc.lisp` marks the first two its own: the
   R5900's write a register too), `divu` by zero (LO FFFFh for a dividend up to FFFFh [PPSSPP]), `ll`/`sc`,

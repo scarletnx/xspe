@@ -16,7 +16,7 @@
 ;;;;
 ;;;; The FPU [MIPS32R2] "FPU": IEEE 754 single precision, core's primitives
 ;;;; (docs/float.md) in FCR31's rounding mode; each arithmetic operation
-;;;; clears Cause and signals its conditions (MIPS-FP-RAISE: an enabled one
+;;;; clears Cause and signals its conditions (MIPS-FP-SIGNAL: an enabled one
 ;;;; raises the FPE, its destination unwritten [PPSSPP]: "Hardware takes the
 ;;;; trap here, leaving fd alone and not setting the sticky flag"). The
 ;;;; kernel starts a thread with FCR31 = 00000E00h (invalid, divide by zero
@@ -201,7 +201,7 @@
   (let ((vars (mapcar (lambda (a) (declare (ignore a)) (gensym "A")) args)) (rm (gensym "RM")))
     `(let* ((,rm (fp-rm)) ,@(mapcar (lambda (v a) `(,v ,a)) vars args))
        (fp-clear-cause)
-       (when (= (mips-fp-raise cpu (mips-fp-flags (fflags ,op :f32 ,rm ,@vars))) 0)
+       (mips-fp-signal (mips-fp-flags (fflags ,op :f32 ,rm ,@vars))
          (set-reg fpr fd (cond ,@(loop for v in vars collect `((fnan-p :f32 ,v) (fquiet :f32 ,v)))
                                ((or ,@(loop for v in vars collect `(fzero-p :f32 ,v)))
                                 (,op :f32 ,rm ,@vars))
@@ -227,14 +227,14 @@
 (defmips cvt.s.w (:only :allegrex) (:asm "cvt.s.w" fd fs) (:doc "Floating Point Convert to Single, from word")
   (let ((rm (fp-rm)) (i (sext 32 (reg fpr fs))))
     (fp-clear-cause)
-    (when (= (mips-fp-raise cpu (mips-fp-flags (fflags int-to-f :f32 rm i))) 0)
+    (mips-fp-signal (mips-fp-flags (fflags int-to-f :f32 rm i))
       (set-reg fpr fd (int-to-f :f32 rm i)))))
 
 ;; a conversion to a word in rounding RM (core's code), saturated, a NaN 7FFFFFFFh (header)
 (defmacro alx-to-word (rm)
   `(let* ((r ,rm) (a (reg fpr fs)))
      (fp-clear-cause)
-     (when (= (mips-fp-raise cpu (mips-fp-flags (fflags fcvt-to-int :f32 r a #x-80000000 #x7FFFFFFF))) 0)
+     (mips-fp-signal (mips-fp-flags (fflags fcvt-to-int :f32 r a #x-80000000 #x7FFFFFFF))
        (set-reg fpr fd (if (fnan-p :f32 a) #x7FFFFFFF (wrap 32 (fcvt-to-int :f32 r a #x-80000000 #x7FFFFFFF)))))))
 (defmips cvt.w.s (:only :allegrex) (:asm "cvt.w.s" fd fs) (:doc "Floating Point Convert to Word, in FCR31's rounding")
   (alx-to-word (fp-rm)))
@@ -260,7 +260,7 @@
                         (:doc "Floating Point Compare, single")
                         (let* ((a (reg fpr fs)) (b (reg fpr ft)) (un (funord :f32 a b)))
                           (fp-clear-cause)
-                          (when (= (mips-fp-raise cpu ,(if (>= cond 8) '(if (= un 1) +fcsr-v+ 0) 0)) 0)
+                          (mips-fp-signal ,(if (>= cond 8) '(if (= un 1) +fcsr-v+ 0) 0)
                             (setf (mips-fcco cpu) (reg-field fcr31 c) (mips-fcch cpu) 2)
                             (set-reg-field fcr31 c
                                            (logior ,(if (logbitp 0 cond) 'un 0)
