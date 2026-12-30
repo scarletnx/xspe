@@ -215,9 +215,9 @@
   "FIQ, else IRQ, where its line is 1 and CPSR.F or CPSR.I is 0: entered before the
    instruction at the pc -> 1; else 0"
   (declare (type arm cpu))
-  (let ((c (arm-cpsr cpu)) (link (wrap 32 (+ (arm-pc cpu) 4))))
-    (cond ((and (= (arm-fiq-line cpu) 1) (= (logand c #x40) 0)) (of-model arm-enter-exception cpu +vec-fiq+ link) 1)
-          ((and (= (arm-irq-line cpu) 1) (= (logand c #x80) 0)) (of-model arm-enter-exception cpu +vec-irq+ link) 1)
+  (let ((link (wrap 32 (+ (arm-pc cpu) 4))))
+    (cond ((with-isa (a32) (interrupt-p :fiq)) (of-model arm-enter-exception cpu +vec-fiq+ link) 1)
+          ((with-isa (a32) (interrupt-p :irq)) (of-model arm-enter-exception cpu +vec-irq+ link) 1)
           (t 0))))
 
 (defun arm-exception-return (cpu)

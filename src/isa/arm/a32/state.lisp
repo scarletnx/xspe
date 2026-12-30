@@ -165,7 +165,10 @@
 ;; leaves the choice to the machine
 (defexceptions arm :place (arm-exc cpu)
   :kinds ((:illegal +exc-illegal+) (:unpredictable +exc-unpredictable+) (:syscall +exc-syscall+)
-          (:breakpoint +exc-breakpoint+) (:alignment +exc-alignment+)))
+          (:breakpoint +exc-breakpoint+) (:alignment +exc-alignment+))
+  ;; those of a :privileged model, the FIQ first (mode.lisp)
+  :interrupts ((:fiq (and (= (arm-fiq-line cpu) 1) (= (logand (arm-cpsr cpu) #x40) 0)))
+               (:irq (and (= (arm-irq-line cpu) 1) (= (logand (arm-cpsr cpu) #x80) 0)))))
 ;; the length is the step's (2 or 4 bytes): LINK-ADDRESS is the next instruction's address
 ;; CPSR.T picks the set (Arm ARM E1.2); Thumb's first halfword says which of its two the instruction is of. ITSTATE is
 ;; Thumb's (0 in A32)

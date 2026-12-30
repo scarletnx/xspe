@@ -160,21 +160,14 @@
   (if (= *lle-block-touched* 1) (lle-others-step) (lle-pass ran))
   nil)
 
-(defun lle-interrupt-p (cpu)
-  "does an interrupt wait that CPU lets in?"
-  (declare (type arm cpu))
-  (let ((c (arm-cpsr cpu)))
-    (declare (type u32 c))
-    (or (and (= (arm-irq-line cpu) 1) (not (logbitp 7 c)))
-        (and (= (arm-fiq-line cpu) 1) (not (logbitp 6 c))))))
-
 (defun lle-block-left-p (cpu)
   (declare (type arm cpu))
-  (or (= *lle-leave* 1) (/= *code-stored* 0) (/= (arm-halted cpu) 0) (lle-interrupt-p cpu)))
+  (or (= *lle-leave* 1) (/= *code-stored* 0) (/= (arm-halted cpu) 0)
+      (with-isa (isa.a32::a32) (interrupt-p))))
 
 (defun lle-blocks-run-p ()
   "may the first core run a block?"
-  (and (= (arm-halted *arm11-0*) 0) (not (lle-interrupt-p *arm11-0*)) (asleep-p *arm9*)
+  (and (= (arm-halted *arm11-0*) 0) (let ((cpu *arm11-0*)) (with-isa (isa.a32::a32) (not (interrupt-p)))) (asleep-p *arm9*)
        (or (= *arm11-1-awake* 0) (asleep-p *arm11-1*))))
 
 ;; the page a block's code is read from (src/rec/a32.lisp, LLE-CODE-READ): the pc's, translated once for the block,

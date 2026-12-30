@@ -36,8 +36,9 @@
   (defun rec-a32-watch (name)
     (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ngage :sys.zeebo)))
   (defun rec-a32-system (name)
-    "the symbol NAME of the machine whose operating system runs in blocks, in a build of one (ctrlle.lisp), else nil"
-    (and (find-package :sys.ctr.lle) (find-symbol name :sys.ctr.lle))))
+    "the symbol NAME of the machine whose system's code runs in blocks (DEFINE-A32-SYSTEM-BLOCKS), in a build of one,
+     else nil"
+    (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ctr.lle))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-board-bus-counts-p ()
@@ -204,7 +205,7 @@
          `(or (and (= *rec-last-native* 0)
                    (let ((set (rec-set-of ,insn))) (not (rec-pure-load-p set (wrap 32 (rec-decode set ,insn))))))
               (not (,(rec-board "CODE-BLOCK-P") (wrap 32 (+ *rec-insn-pc* (rec-insn-bytes ,insn)))))))
-        ((rec-a32-system "LLE-CODE-READ") `(= (logand (+ *rec-insn-pc* (rec-insn-bytes ,insn)) #xFFF) 0))
+        ((rec-a32-system "LLE-CODE-READ") `(>= (+ (logand *rec-insn-pc* #xFFF) (rec-insn-bytes ,insn)) #x1000))
         (t nil)))
 
 ;;; ---- the board of the GBA and the DS in a block's interpreted instructions ----------------------
@@ -367,10 +368,13 @@
 
 (defmacro rec-board-outside-p (insn)
   "on the board of the GBA and the DS: is INSN a word no instruction of the block's set decodes to? Its step
-   would fetch it again through the bus (REC-STEP), so the board's loop steps it; elsewhere nil"
-  (if (rec-board "CODE-BLOCK-P")
-      `(let ((set (rec-set-of ,insn))) (= (wrap 32 (rec-decode set ,insn)) #xFFFFFFFF))
-      nil))
+   would fetch it again through the bus (REC-STEP), so the board's loop steps it. A system steps an instruction whose
+   second half is in another page, which is mapped by itself; elsewhere nil"
+  (cond ((rec-board "CODE-BLOCK-P")
+         `(let ((set (rec-set-of ,insn))) (= (wrap 32 (rec-decode set ,insn)) #xFFFFFFFF)))
+        ((rec-a32-system "LLE-CODE-READ")
+         `(> (+ (logand *rec-insn-pc* #xFFF) (rec-insn-bytes ,insn)) #x1000))
+        (t nil)))
 
 (defmacro rec-idle-unknown-p (c insn)
   "INSN has internal cycles and a condition C: whether they pass is known as it runs, so its step counts them"
@@ -442,6 +446,59 @@
              (rec-run-chain cpu max))))))
 
 (define-cpu-steps)
+
+;;; ---- a system's blocks: the 3DS's ARM11 (ctrlle.lisp) ----------------------------------------------------------------
+;;; The machine's loop says when its CPU may run blocks and for how long, and what ends one; the glue above asks it.
+;;; The machine's package has, by these names:
+;;;
+;;;   (lle-blocks-run-p)       may the CPU run a block now?
+;;;   (lle-quiet-insns until)  how many instructions may run at once
+;;;   (lle-code-page pc)       the page of the code at PC, translated once for the block, counted from the first of its
+;;;                            DEFINE-CODE-WATCH; all ones: of none that a block may be of
+;;;   (lle-code-read bits va)  the code in that page, its line marked
+;;;   (lle-block-begin) (lle-block-end ran)
+;;;   (lle-block-left-p cpu)   after an interpreted instruction: must the block be left? *LLE-LEAVE* is 1 after one that
+;;;                            must
+;;;
+;;; Blocks do not link: an exit would have to translate the next pc.
+(defmacro define-a32-system-blocks (machine run cpu &key first)
+  "the function RUN of MACHINE's package, (RUN until) -> the instructions run, 0 where the CPU must step: runs blocks of
+   the arm in the variable CPU, FIRST done before; and their table (sys.lisp), by the machine's DEFINE-CODE-WATCH"
+  (let ((watch (cdr (assoc (package-name (find-package machine)) core::*code-watches* :test #'string=))))
+    (flet ((g (n) (or (find-symbol n machine) (error "define-a32-system-blocks: ~S has no ~A" machine n))))
+      `(progn
+         (define-rec-sys-table :pages ,(ash (getf watch :bytes) -12) :threads 1
+           :dirty (,(g "*CODE-STORED*") ,(g "*CODE-OVERFLOW*") ,(g "*CODE-NDIRTY*") ,(g "*CODE-DIRTY*")
+                   ,(- 12 (getf watch :line-shift))))
+
+         ;; one host thread runs the machine, and it does not enter SCHED-LOOP (as the board below)
+         (defun ,run (until)
+           (declare (type u64 until))
+           (if (or (= *rec-enabled* 0) (not (,(g "LLE-BLOCKS-RUN-P"))))
+               0
+               (let ((cpu ,cpu) (left (,(g "LLE-QUIET-INSNS") until)) (total 0))
+                 (declare (type arm cpu) (type u32 left total))
+                 ,@(when first (list first))
+                 (loop
+                   (rec-sys-check-dirty)
+                   (let* ((pc (arm-pc cpu)) (page (,(g "LLE-CODE-PAGE") pc)))
+                     (declare (type u32 pc page))
+                     ;; the step says what a pc is that is no word's (A32) or halfword's (Thumb)
+                     (when (or (= page #xFFFFFFFF) (/= (logand pc (if (logbitp 5 (arm-cpsr cpu)) 1 3)) 0))
+                       (return total))
+                     ;; the page above the pc and what REC-KEY has with it (41 bits): one key for one block. The page
+                     ;; counts from 1, as no key is 0 (sys.lisp): the first page mapped at address 0 has a pc of 0 too
+                     (let* ((slot (rec-sys-lookup pc (logior (rec-key cpu) (ash (the u64 (+ page 1)) 41)) page))
+                            (len (aref *rec-len* slot)))
+                       (declare (type u32 slot len))
+                       (when (or (= len 0) (> len left)) (return total))
+                       (,(g "LLE-BLOCK-BEGIN"))
+                       (let ((ran (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu))))
+                         (declare (type u32 ran))
+                         (,(g "LLE-BLOCK-END") ran)
+                         (setq total (+ total ran) left (- left ran))
+                         (when (or (/= (arm-exc cpu) 0) (= ,(g "*LLE-LEAVE*") 1) (not (,(g "LLE-BLOCKS-RUN-P"))))
+                           (return total)))))))))))))
 
 ;;; ---- the GBA's and the DS's board ----------------------------------------------------------------
 ;;; src/sys/gbads's loop (cpu.lisp, CPU-STEPS) asks CPU-BLOCK to run the block at the pc. A block there holds native
