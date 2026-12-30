@@ -599,6 +599,53 @@
                           (loop for h in holes for s in sources
                                 collect (cons h (list 'vmap w2 (list 'lambda '(%v) (list 'wrap w2 f)) s))))))))))))
 
+  (defun vec-product-split (expr)
+    "a map of 32-bit lanes that adds products of halves, as -> (values SUM MAPS): the same map reading each product
+     from a register of its own (a hole), and ((hole . the map of that product) ...). A product of two 16-bit values,
+     both signed or both not, is exact in its 32-bit lane; nil for any other map"
+    (when (and (consp expr) (eq (car expr) 'vmap) (eql (second expr) 32) (= (length expr) 4)
+               (consp (third expr)) (eq (car (third expr)) 'lambda) (= (length (second (third expr))) 1)
+               (integerp (fourth expr)))
+      ;; the holes are maps over the same lane numbers, so the sum reads each at the lane's own place: the number
+      ;; itself, or 3 less it where the numbers run downward
+      (let* ((i (first (second (third expr)))) (products nil)
+             (place (cond ((= (fourth expr) #x00000003000000020000000100000000) i)
+                          ((= (fourth expr) #x00000000000000010000000200000003) (list '- 3 i)))))
+        (unless place (return-from vec-product-split nil))
+        (labels ((half (x) (and (consp x) (= (length x) 3) (eql (second x) 16)
+                                (cond ((eq (car x) 'sext) :signed) ((member (car x) '(lane-le wrap)) :unsigned))))
+                 (exact (x) (and (consp x) (eq (car x) '*) (= (length x) 3) (half (second x))
+                                 (eq (half (second x)) (half (third x)))))
+                 (walk (x)
+                   (cond ((exact x)
+                          (let* ((at (or (position x products :test #'equal)
+                                         (prog1 (length products) (setq products (append products (list x))))))
+                                 (read (list 'lane-le 32 (nth at '((:reg %product-x) (:reg %product-y))) place)))
+                            (when (> at 1) (return-from vec-product-split nil))
+                            (if (eq (half (second x)) :signed) (list 'sext 32 read) read)))
+                         ((atom x) x)
+                         (t (mapcar #'walk x)))))
+          (let ((body (walk (third (third expr)))))
+            (when products
+              (values (list 'vmap 32 (list 'lambda (list i) body) (fourth expr))
+                      (loop for x in products for h in '((:reg %product-x) (:reg %product-y))
+                            collect (cons h (list 'vmap 32 (list 'lambda (list i) (list 'wrap 32 x)) (fourth expr)))))))))))
+
+  (defun vec-held-cover (ops whole maps leaves memo)
+    "-> cost and plan of WHOLE over the holes of MAPS ((hole . expr) ...), each map covered by itself and put where
+     WHOLE's plan reads its hole; nil when one has no cover"
+    (let ((held (loop with total = 0
+                      for (h . e) in maps
+                      do (multiple-value-bind (c p) (funcall (getf ops :cover) e :v128 leaves memo)
+                           (unless c (return nil))
+                           (incf total c)
+                           (setf e p))
+                      collect (cons h e) into plans
+                      finally (return (cons total plans)))))
+      (when held
+        (multiple-value-bind (plan c) (funcall (getf ops :whole-plan) (funcall (getf ops :simp) whole) (cdr held))
+          (when plan (values (+ c (car held)) plan))))))
+
   (defun vec-lane-cover-1 (ops tiles lane-widths splat-tiles-fn special-tiles-fn byte-lookup-fn
                            width-tiles-fn leaf-cost-fn alts-fn wide-tiles-fn expr kind leaves memo
                            &key static-vmap-leaf widened-tile-filter widened-bind-target
@@ -617,17 +664,8 @@
     (when (eq kind :v128)
       (multiple-value-bind (gather maps) (vec-narrow-split expr)
         (when gather
-          (let ((held (loop with total = 0
-                            for (h . e) in maps
-                            do (multiple-value-bind (c p) (funcall (getf ops :cover) e :v128 leaves memo)
-                                 (unless c (return nil))
-                                 (incf total c)
-                                 (setf e p))
-                            collect (cons h e) into plans
-                            finally (return (cons total plans)))))
-            (when held
-              (multiple-value-bind (plan c) (funcall (getf ops :whole-plan) (funcall (getf ops :simp) gather) (cdr held))
-                (when plan (return-from vec-lane-cover-1 (values (+ c (car held)) plan)))))))))
+          (multiple-value-bind (c plan) (vec-held-cover ops gather maps leaves memo)
+            (when c (return-from vec-lane-cover-1 (values c plan)))))))
     (when (and (eq kind :v128) (consp expr) (member (car expr) '(dpb logior ash ldb bit-field wrap)))
       (multiple-value-bind (gc gplan) (funcall (getf ops :perm-split-cover) tiles expr leaves memo)
         (when gc (return-from vec-lane-cover-1 (values gc gplan)))))
@@ -680,4 +718,9 @@
                   (multiple-value-bind (look oob) (funcall byte-lookup-fn)
                     (multiple-value-setq (best-c best-p)
                       (vec-nibble-cover ops look oob parts leaves memo))))
+                (unless best-c
+                  ;; last: the lane sums what only a map of its own computes
+                  (multiple-value-bind (sum maps) (vec-product-split expr)
+                    (when sum
+                      (multiple-value-setq (best-c best-p) (vec-held-cover ops sum maps leaves memo)))))
                 (if best-c (values best-c best-p) (values nil nil))))))))))
