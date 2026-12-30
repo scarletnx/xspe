@@ -28,7 +28,7 @@ ok 32b cfi Q: 00510051
 ok 32b cfi R: 00520052
 ok 32b cfi Y: 00590059
 ok 32b cfi size 16M: 00170017
-ok 32b cfi wbuf: 000B000B
+ok 32b cfi wbuf: 000A000A
 ok 32b cfi regions: 00010001
 ok 32b cfi blocks-1: 003F003F
 ok 32b cfi sec hi: 00020002
@@ -49,5 +49,16 @@ ok 32b erased end: FFFFFFFF
 ok 32b sec0 kept: 11223344
 ok 4x8b status 32: 80808080
 ok 4x8b status 16: 00008080
+pflash: write-to-buffer count 0200 exceeds buffer
+ok 32b buf overflow status: 00900090
+ok 16b buf overflow status: 00000090
+pflash: write-to-buffer write at 00000400 outside buffer
+ok 8b buf oow status: 00000090
+ok 8b buf oow confirm: 00000090
+ok 8b buf oow target kept: 0000005A
+ok 8b cfi npot size 1M: 00000014
+ok 32b cfi npot size 4M: 00160016
+ok invalid dw status: 00800080
+ok status size 8: 00800080
 failures: 0
 [exit 0]

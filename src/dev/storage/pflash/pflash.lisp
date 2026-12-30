@@ -63,10 +63,16 @@
 (defun pflash-configure (f sector-size bank-width device-width)
   "Configure F's erase SECTOR-SIZE (bytes), BANK-WIDTH (1, 2, 4 bytes) and DEVICE-WIDTH (0, 1, 2, 4 bytes)"
   (declare (type pflash f) (type u32 sector-size) (type u8 bank-width device-width))
-  (setf (pflash-sector-size f) (if (= sector-size 0) +default-block+ sector-size)
-        (pflash-bank-width f) (if (or (= bank-width 1) (= bank-width 2) (= bank-width 4)) bank-width 1)
-        (pflash-device-width f) device-width
-        (pflash-max-device-width f) device-width)
+  (let* ((bw (if (or (= bank-width 1) (= bank-width 2) (= bank-width 4)) bank-width 1))
+         (dw (if (and (or (= device-width 0) (= device-width 1) (= device-width 2) (= device-width 4))
+                      (<= device-width bw))
+                 device-width
+                 0)))
+    (declare (type u8 bw dw))
+    (setf (pflash-sector-size f) (if (= sector-size 0) +default-block+ sector-size)
+          (pflash-bank-width f) bw
+          (pflash-device-width f) dw
+          (pflash-max-device-width f) dw))
   nil)
 
 (defun pflash-reset (f)
@@ -103,14 +109,14 @@
 (defun replicate-width (val unit-bytes total-bytes)
   "replicate the low UNIT-BYTES bytes of VAL across TOTAL-BYTES (1, 2, 4)"
   (declare (type u32 val) (type u8 unit-bytes total-bytes))
-  (let ((res val)
-        (u (if (= unit-bytes 0) 1 unit-bytes)))
-    (declare (type u32 res) (type u8 u))
+  (let* ((u (if (= unit-bytes 0) 1 unit-bytes))
+         (mask (if (>= u 4) #xFFFFFFFF (- (ash 1 (* 8 u)) 1)))
+         (unit-val (logand val mask))
+         (res unit-val))
+    (declare (type u8 u) (type u32 mask unit-val res))
     (when (< u total-bytes)
-      (let* ((mask (if (= u 4) #xFFFFFFFF (- (ash 1 (* 8 u)) 1)))
-             (unit-val (logand val mask))
-             (shift (* 8 u)))
-        (declare (type u32 mask unit-val) (type u8 shift))
+      (let ((shift (* 8 u)))
+        (declare (type u8 shift))
         (loop while (<= (+ shift (* 8 u)) (* 8 total-bytes)) do
           (setq res (logior res (ash unit-val shift)))
           (setq shift (+ shift (* 8 u))))))
@@ -138,9 +144,12 @@
       (#x1D #x00) (#x1E #x00)                    ; Vpp none
       (#x1F #x07) (#x20 #x07) (#x21 #x0A) (#x22 #x00)
       (#x23 #x04) (#x24 #x04) (#x25 #x04) (#x26 #x00)
-      (#x27 (ctz32-pos dev-len))                 ; device size = 2^N bytes
+      (#x27 (if (<= dev-len 1) 0 (- 32 (clz 32 (- dev-len 1))))) ; device size = 2^N bytes
       (#x28 #x02) (#x29 #x00)                    ; x8/x16 interface
-      (#x2A (writeblock-log2 f))                 ; max multi-byte write = 2^N bytes
+      (#x2A (let ((wlog (writeblock-log2 f))
+                  (dlog (ctz32-pos ndev)))
+              (declare (type u32 wlog dlog))
+              (if (> wlog dlog) (- wlog dlog) 0))) ; max multi-byte write per device = 2^N bytes
       (#x2B #x00)
       (#x2C #x01)                                ; 1 erase block region
       (#x2D (logand bminus1 #xFF))
@@ -182,7 +191,7 @@
   (declare (type pflash f) (type u32 size))
   (let ((s (pflash-status f))
         (dw (pflash-device-width f))
-        (w (wrap 8 size)))
+        (w (min 4 (wrap 8 size))))
     (declare (type u8 s dw w))
     (cond ((and (/= dw 0) (> w dw)) (replicate-width s dw w))
           ((and (= dw 0) (> size 2)) (logior s (ash s 16)))
@@ -246,14 +255,18 @@
          (w (if (/= dw 0) dw bw))
          (mask (if (= w 4) #xFFFFFFFF (- (ash 1 (* 8 w)) 1)))
          (cnt (logand v mask))
-         (limit (writeblock-size f)))
+         (limit (floor (writeblock-size f) bw)))
     (declare (type u8 dw bw w) (type u32 mask cnt limit))
     (if (< cnt limit)
         (setf (pflash-buf-left f) cnt)
         (progn
           (dev-refuse f +rf-buffer+ "pflash: write-to-buffer count " (hex cnt 4) " exceeds buffer")
-          (setf (pflash-status f) (logior (pflash-status f) #x90))
-          (read-array f))))
+          (setf (pflash-status f) (logior (pflash-status f) #x90)
+                (pflash-wcycle f) 0
+                (pflash-buf-left f) 0
+                (pflash-buf-base f) 0
+                (pflash-buf-bytes f) 0
+                (pflash-buf-active f) 0))))
   nil)
 
 (defun buf-data (f off size v)
@@ -273,13 +286,18 @@
                       (if (< (+ base k) (pflash-size f))
                           (mem-read 8 (+ (pflash-ea f) base k))
                           #xFF)))))
-          (when (and (>= off (pflash-buf-base f)) (< (- off (pflash-buf-base f)) wb))
-            (let ((rel (- off (pflash-buf-base f))))
-              (declare (type u32 rel))
-              (dotimes (k size)
-                (when (and (< (+ rel k) wb) (< (+ (pflash-buf-base f) rel k) (pflash-size f)))
-                  (setf (aref (pflash-buf f) (+ rel k)) (ldb (byte 8 (* 8 k)) v))
-                  (setf (pflash-buf-bytes f) (+ (pflash-buf-bytes f) 1))))))))
+          (let ((base (pflash-buf-base f)))
+            (declare (type u32 base))
+            (if (and (>= off base) (< (- off base) wb) (<= (+ (- off base) size) wb))
+                (let ((rel (- off base)))
+                  (declare (type u32 rel))
+                  (dotimes (k size)
+                    (when (< (+ base rel k) (pflash-size f))
+                      (setf (aref (pflash-buf f) (+ rel k)) (ldb (byte 8 (* 8 k)) v))
+                      (setf (pflash-buf-bytes f) (+ (pflash-buf-bytes f) 1)))))
+                (progn
+                  (dev-refuse f +rf-buffer+ "pflash: write-to-buffer write at " (hex off 8) " outside buffer")
+                  (setf (pflash-status f) (logior (pflash-status f) #x10)))))))
     (setf (pflash-status f) (logior (pflash-status f) #x80)))
   nil)
 

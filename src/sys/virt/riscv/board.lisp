@@ -191,6 +191,26 @@
 
 ;;; ---- Unified MMIO decode -----------------------------------------------------------------------
 
+(defun rv-pflash-read (pf off size)
+  "Read SIZE bytes (1, 2, 4, or 8 split into two 4-byte reads) from pflash PF at OFF."
+  (declare (type pflash pf) (type u32 off size))
+  (if (= size 8)
+      (let ((lo (pflash-read pf off 4))
+            (hi (pflash-read pf (wrap 32 (+ off 4)) 4)))
+        (declare (type u32 lo) (type u64 hi))
+        (logior lo (ash hi 32)))
+      (the u64 (pflash-read pf off size))))
+
+(defun rv-pflash-write (pf off size val)
+  "Write SIZE bytes (1, 2, 4, or 8 split into two 4-byte writes) of VAL to pflash PF at OFF."
+  (declare (type pflash pf) (type u32 off size) (type u64 val))
+  (if (= size 8)
+      (progn
+        (pflash-write pf off 4 (ldb (byte 32 0) val))
+        (pflash-write pf (wrap 32 (+ off 4)) 4 (ldb (byte 32 32) val)))
+      (pflash-write pf off size (ldb (byte 32 0) val)))
+  nil)
+
 (defun rv-mmio-read (pa size)
   (declare (type u64 pa) (type u32 size))
   (with-machine-model (virt_riscv)
@@ -239,9 +259,9 @@
                  ((= off #x14) (bswap 32 (fwcfg-dma-read *fwcfg* 0)))
                  (t 0))))
         ((and (> pfsz 0) (> pf0 0) (>= pa pf0) (< pa (+ pf0 pfsz)))
-         (pflash-read *pflash0* (wrap 32 (- pa pf0)) size))
+         (rv-pflash-read *pflash0* (wrap 32 (- pa pf0)) size))
         ((and (> pfsz 0) (> pf1 0) (>= pa pf1) (< pa (+ pf1 pfsz)))
-         (pflash-read *pflash1* (wrap 32 (- pa pf1)) size))
+         (rv-pflash-read *pflash1* (wrap 32 (- pa pf1)) size))
         ((and (> esz 0) (>= pa ecam) (< pa (+ ecam esz)))
          (let ((off (wrap 32 (- pa ecam))))
            (if (< off 256) (aref *ecam-host-cfg* (ash off -2)) #xFFFFFFFF)))
@@ -305,9 +325,9 @@
                  ((= off #x10) (fwcfg-dma-write *fwcfg* 1 (bswap 32 v32)))
                  ((= off #x14) (fwcfg-dma-write *fwcfg* 0 (bswap 32 v32))))))
         ((and (> pfsz 0) (> pf0 0) (>= pa pf0) (< pa (+ pf0 pfsz)))
-         (pflash-write *pflash0* (wrap 32 (- pa pf0)) size v32))
+         (rv-pflash-write *pflash0* (wrap 32 (- pa pf0)) size val))
         ((and (> pfsz 0) (> pf1 0) (>= pa pf1) (< pa (+ pf1 pfsz)))
-         (pflash-write *pflash1* (wrap 32 (- pa pf1)) size v32))
+         (rv-pflash-write *pflash1* (wrap 32 (- pa pf1)) size val))
         ((and (> esz 0) (>= pa ecam) (< pa (+ ecam esz)))
          (let ((off (wrap 32 (- pa ecam))))
            (when (and (>= off 4) (< off 256))

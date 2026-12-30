@@ -499,8 +499,8 @@ boots to the UEFI shell, q35_long64 and q35_pm86 pass.
    byte count limit in the FIS's LBA-mid expansion byte, so the limit is 0 and the ATAPI device aborts it, as
    QEMU's validate_bcl does (QEMU 11.1.2 itself does not boot this ISO). Proposal: keep the device as it is.
 3. **Not done:** compatibility-mode SYSCALL, 1G pages, LA57, VME/PVI, IA-32e mode's 16-byte call gates (refused);
-   SMM keeps the IA-32 state map; the OVMF vars flash is not written back to its file and pflash has no E8
-   command; LOOP/INS/OUTS in 64-bit mode ignore address-size and segment-override prefixes; RAM top 128 GiB.
+   SMM keeps the IA-32 state map; the OVMF vars flash is not written back to its file;
+   LOOP/INS/OUTS in 64-bit mode ignore address-size and segment-override prefixes; RAM top 128 GiB.
 4. **Unverified:** the 16-bit TSS switch keeps the upper halves of EFLAGS and the general registers; the [SDM3]
    sections used for call gates, VM86 and the I/O bit map.
 
