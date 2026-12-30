@@ -28,6 +28,11 @@ ok A again: id 3
 iop: module 3's start returned 00000000
 ok its start: 0
 ok its registration refused: KE_LIBRARY_FOUND
+iop: module 4 testE at 00020200, 16 bytes
+ok a relocation past its file bytes, in its memory: it loads
+ok that word: its base
+iop: a relocation at 00000010 is past the module's 16 bytes: the module does not load (-201)
+ok a relocation past its memory: it does not load
 iop: a module that is not an IRX (an ELF of type #xFF80 for MIPS): it does not load (-201)
 ok not an IRX: it does not load
 [exit 0]
