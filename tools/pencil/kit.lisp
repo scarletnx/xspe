@@ -58,7 +58,7 @@
             do (incf n)
                (let* ((tok (and (< (w-indent line) 5) (< (w-indent line) (length line))
                                 (char= (char line (w-indent line)) #\() (w-tokens line)))
-                      (op (and tok (string-downcase (first tok))))
+                      (op (and tok (string-downcase (w-bare (first tok))))) ; CORE:DEFX is a DEFX
                       (name (and tok (rest tok) (w-bare (second tok)))))
                  ;; a file that calls its own macro at top level runs by itself as it loads
                  (when (and op (= (w-indent line) 0) (member (string-right-trim ")" op) macros :test #'equal))
@@ -170,27 +170,40 @@
 (defun w-op (form)
   (and (consp form) (stringp (car form)) (w-bare (car form))))
 
+(defun w-macro-definer-p (op)
+  "DEFMACRO and its kin: the body is a template, whose names are not the file's own"
+  (and op (or (eql 0 (search "DEFMACRO" op)) (equal op "DEFINE-COMPILER-MACRO"))))
+
+(defun w-exported (form out)
+  "the variables that FORM passes to EXPORT: a list kept in one of them publishes names and hands nothing on"
+  (cond ((atom form) out)
+        ((and (equal (w-op form) "EXPORT") (stringp (cadr form))) (cons (w-bare (cadr form)) out))
+        (t (dolist (x form out) (setf out (w-exported x out))))))
+
 (defun w-functions (form out)
   "the names of the functions FORM defines, at any depth"
-  (cond ((atom form) out)
+  (cond ((or (atom form) (w-macro-definer-p (w-op form))) out)
         ((and (member (w-op form) '("DEFUN" "DEFGENERIC") :test #'equal) (stringp (cadr form)))
          (cons (w-bare (cadr form)) out))
         (t (dolist (x form out) (setf out (w-functions x out))))))
 
-(defun w-handed (form own registrar handed)
+(defun w-handed (form own registrar handed exported)
   "the first name of OWN that FORM hands on or calls, as (name . the form's operator), or nil. A definition's body
 runs when called, not as the file loads."
   (cond ((atom form) (and handed (stringp form) (member (w-bare form) own :test #'equal) (cons (w-bare form) registrar)))
-        ((member (w-op form) '("DEFUN" "DEFMACRO" "DEFGENERIC" "DEFMETHOD" "DEFPACKAGE" "IN-PACKAGE" "EXPORT" "IMPORT"
+        ((or (w-macro-definer-p (w-op form))
+             ;; a LET binding of a variable that the form exports
+             (and (stringp (car form)) (member (w-bare (car form)) exported :test #'equal))) nil)
+        ((member (w-op form) '("DEFUN" "DEFGENERIC" "DEFMETHOD" "DEFPACKAGE" "IN-PACKAGE" "EXPORT" "IMPORT"
                                "DECLAIM" "DECLARE" "PROCLAIM" "SHADOW" "USE-PACKAGE" "DEFTYPE" "DEFSTRUCT") :test #'equal)
          nil)
-        ((member (car form) '(:q :f)) (w-handed (cadr form) own registrar t))
+        ((member (car form) '(:q :f)) (w-handed (cadr form) own registrar t exported))
         ((member (w-op form) own :test #'equal) (cons (w-op form) nil))
         (t (let* ((op (w-op form))
                   (lambda-p (equal op "LAMBDA"))
                   (at (if (and op (not lambda-p)) (car form) registrar)))
              (dolist (x form nil)
-               (let ((hit (w-handed x own at (or handed lambda-p))))
+               (let ((hit (w-handed x own at (or handed lambda-p) exported)))
                  (when hit (return hit))))))))
 
 (defun w-at-load (path)
@@ -207,7 +220,7 @@ runs when called, not as the file loads."
     (let ((own nil))
       (dolist (f forms) (setf own (w-functions (cdr f) own)))
       (dolist (f forms nil)
-        (let ((hit (w-handed (cdr f) own nil nil)))
+        (let ((hit (w-handed (cdr f) own nil nil (w-exported (cdr f) nil))))
           (when hit (return (list (car hit) (cdr hit) (car f)))))))))
 
 ;;; ---- the walk ----------------------------------------------------------------------------------------

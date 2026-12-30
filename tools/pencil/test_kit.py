@@ -24,7 +24,8 @@ TREE = {
   (defun toy-fuse (x) (if (eql x #\\() x nil))
   (toy-register :fuse #'toy-fuse))
 ''',
-    'src/core/loose.lisp': '''(in-package :core)\n(export '(toy-lonely))
+    'src/core/loose.lisp': '''(in-package :core)\n(let ((syms '(toy-lonely)))
+  (export syms))
 (defun toy-lonely () "called by (toy-lonely) nowhere" 2)
 ''',
 }
