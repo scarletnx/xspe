@@ -6,5 +6,4 @@ a private timer made faster: interpreted 3, blocks 3
 a watchdog made faster: interpreted 3, blocks 3
 a timer's interrupt let through late: interpreted 11, blocks 11
 a timer of the ARM9's made faster: interpreted 250, blocks 250
-  and no block ran
 the end of a tiled picture: interpreted 1505, blocks 1505
