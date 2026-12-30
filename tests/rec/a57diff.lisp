@@ -721,6 +721,25 @@
     (one-turn *b* 64 rec-p)
     (+ (* 1000000 (aref (a64-x *b*) 1)) (* 1000 (aref (a64-x *b*) 2)) (aref (a64-x *b*) 3))))
 
+(defun test-page-moved-in-two-steps ()
+  ;; the same, but the second page is seen in its new place before the TLBI, so links of one context go to both places
+  (rec-reset)
+  (setup-pt +org+)
+  (init-el1-mmu *b* +org+ 1)
+  (let* ((far (+ +org+ #x1000)) (ctx (rec-a57-link-ctx *b* 0)) (e (aref *rec-a57-ctx-at* (rec-a57-ctx-idx *b* 0)))
+         (old (isa.a64::a64-fetch-pa *b* far)))
+    (declare (type u64 far ctx old) (type u32 e))
+    (rec-a57-ctx-note *b* ctx 0 far old)
+    (let ((stood (rec-a57-ctx-stands-p *b* e)))
+      (declare (type u32 stood))
+      (map-page far (+ +org+ #x2000))
+      (isa.a64::a64-tlb-switch *b*)                       ; as if other pages had pushed it out of the TLB
+      (rec-a57-ctx-note *b* ctx 0 far (isa.a64::a64-fetch-pa *b* far))
+      (let ((ok (and (= stood 1) (= (rec-a57-ctx-stands-p *b* e) 0))))
+        (unless ok (setq *fail-count* (+ *fail-count* 1)))
+        (format t "a page seen in a new place before the TLBI: the context ends with the TLBI ~A~%" (if ok "ok" "WRONG")))))
+  nil)
+
 (defun test-page-moved ()
   (rec-reset)
   (let* ((ha (two-pages-run nil)) (hb (two-pages-run t)) (ok (= ha hb)))
@@ -776,6 +795,7 @@
         (unless good (setq *fail-count* (+ *fail-count* 1)))
         (format t "after a TLBI of another ASID a burst of ~D, of its own ~D ~A~%" other own (if good "ok" "WRONG")))))
   (test-page-moved)
+  (test-page-moved-in-two-steps)
   (test-both-ways)
   nil)
 
