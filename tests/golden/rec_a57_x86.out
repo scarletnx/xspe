@@ -22,7 +22,8 @@ code of another core, turns of 7: 39 counted, then 9 same
 code of another core, turns of 16: 41 counted, then 9 same
 code of another core, turns of 64: 55 counted, then 9 same
 links in three address spaces and in the first again: bursts of 64, 64, 64, 64 ok
-after a TLBI of another ASID a burst of 64, of its own 2, then 64 ok
+after a TLBI of another ASID a burst of 64, of its own 64 ok
+a page of the loop mapped to another, with a TLBI: 96080016 counted, recompiled 96080016 same
 a branch that goes both ways, in three address spaces and in the first again: 64, 64, 64, 64 ok
 the upper half's links: one context for all processes, one for each once a page is not global ok
 fp-trap cpacr_el1: 11 steps, state 8D4964B95F3BACE5 same

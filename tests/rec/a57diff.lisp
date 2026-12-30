@@ -695,6 +695,41 @@
   (dotimes (i 4) (isa.a64::a64-rec-burst *b* 64))
   (isa.a64::a64-rec-burst *b* 64))
 
+(defun map-page (va pa)
+  "the page VA of the 16 at +ORG+ is PA, Normal, not global (nG)"
+  (declare (type u64 va pa))
+  (wmem-write 64 (+ +pt+ #x2000 (* 8 (ash (- va +org+) -12))) (logior pa #xF07) :le))
+
+(defun two-pages-run (rec-p)
+  "a loop over two pages, 64 instructions of it; then the second page's entry names another page, whose code counts in
+   x3 and not x2, with a TLBI of the ASID, and 64 more -> x1, x2 and x3 in one number"
+  (declare (type boolean rec-p))
+  (let ((far (+ +org+ #x1000)) (other (+ +org+ #x2000)))
+    (declare (type u64 far other))
+    (setup-pt +org+)
+    (map-page far far)
+    (put-word +org+       (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+    (put-word (+ +org+ 4) (a64w isa.a64::b-uncond :imm26 1023))
+    (put-word far         (a64w isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0))
+    (put-word other       (a64w isa.a64::add-addsub-imm-64 :rd 3 :rn 3 :imm12 1 :sh 0))
+    (put-word (+ far 4)   (a64w isa.a64::b-uncond :imm26 (wrap 26 -1025)))
+    (put-word (+ other 4) (a64w isa.a64::b-uncond :imm26 (wrap 26 -1025)))
+    (init-el1-mmu *b* +org+ 1)
+    (dotimes (i 5) (one-turn *b* 64 rec-p))
+    (map-page far other)
+    (isa.a64::a64-tlb-flush-asid *b* 0)
+    (one-turn *b* 64 rec-p)
+    (+ (* 1000000 (aref (a64-x *b*) 1)) (* 1000 (aref (a64-x *b*) 2)) (aref (a64-x *b*) 3))))
+
+(defun test-page-moved ()
+  (rec-reset)
+  (let* ((ha (two-pages-run nil)) (hb (two-pages-run t)) (ok (= ha hb)))
+    (declare (type u64 ha hb))
+    (unless ok (setq *fail-count* (+ *fail-count* 1)))
+    (format t "a page of the loop mapped to another, with a TLBI: ~D counted, recompiled ~D ~A~%"
+            ha hb (if ok "same" "DIFFER")))
+  nil)
+
 (defun test-both-ways ()
   ;; a branch that goes each way in turn, in one address space after another: both of its exit's cells name blocks of the
   ;; space before, and both are filled again
@@ -731,15 +766,16 @@
     (unless ok (setq *fail-count* (+ *fail-count* 1)))
     (format t "links in three address spaces and in the first again: bursts of ~D, ~D, ~D, ~D ~A~%"
             one two three again (if ok "ok" "NOT FOLLOWED"))
-    ;; a TLBI of one ASID ends that one's links alone
+    ;; a TLBI of an ASID leaves the links whose pages are mapped as they were, of the others and of its own
     (isa.a64::a64-tlb-flush-asid *b* 2)
     (let ((other (isa.a64::a64-rec-burst *b* 64)))
       (declare (type u32 other))
       (isa.a64::a64-tlb-flush-asid *b* 1)
-      (let* ((own (isa.a64::a64-rec-burst *b* 64)) (made (burst-length 1)) (good (and (= other 64) (< own 64) (= made 64))))
-        (declare (type u32 own made))
+      (let* ((own (isa.a64::a64-rec-burst *b* 64)) (good (and (= other 64) (= own 64))))
+        (declare (type u32 own))
         (unless good (setq *fail-count* (+ *fail-count* 1)))
-        (format t "after a TLBI of another ASID a burst of ~D, of its own ~D, then ~D ~A~%" other own made (if good "ok" "WRONG")))))
+        (format t "after a TLBI of another ASID a burst of ~D, of its own ~D ~A~%" other own (if good "ok" "WRONG")))))
+  (test-page-moved)
   (test-both-ways)
   nil)
 

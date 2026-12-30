@@ -398,6 +398,9 @@
                     (type (simple-array u64 (16)) *rec-a57-pend-key*)
                     (type (simple-array u64 (128)) *rec-a57-ctx-tag* *rec-a57-ctx-val*)
                     (type (simple-array u64 (2304)) *rec-a57-spaces*)
+                    (type (simple-array u64 (262144)) *rec-a57-ctx-pages*)
+                    (type (simple-array u32 (128)) *rec-a57-ctx-at*)
+                    (type (simple-array u8 (256)) *rec-a57-ctx-full*)
                     (type (simple-array u64 (32768)) *rec-a57-found*)
                     (type u32 *rec-a57-ctx-next* *rec-a57-found-gen*))
            (defparameter *rec-a57-pc* (make-array ,n :element-type 'u64 :initial-element 0))
@@ -417,6 +420,13 @@
            (defparameter *rec-a57-spaces* (make-array 2304 :element-type 'u64 :initial-element 0)
              "the address spaces that have a link context, 256 by a hash: the context (0 none), then what makes the space
               (REC-A57-SPACE-CTX)")
+           (defparameter *rec-a57-ctx-pages* (make-array 262144 :element-type 'u64 :initial-element 0)
+             "of each space in *REC-A57-SPACES* the pages that its links go to, 512 by a hash of two words each: the
+              page's address with bit 0 set (0 none) and A64-FETCH-PA's answer")
+           (defparameter *rec-a57-ctx-full* (make-array 256 :element-type 'u8 :initial-element 0)
+             "1 for a space with a page that found no room there")
+           (defparameter *rec-a57-ctx-at* (make-array 128 :element-type 'u32 :initial-element 0)
+             "where in *REC-A57-SPACES* the context in *REC-A57-CTX-VAL* is from")
            (defparameter *rec-a57-found* (make-array 32768 :element-type 'u64 :initial-element 0)
              "the blocks a core entered last, 512 by address for each of 16 cores: pc, A64-FETCH-PA's answer, generation and
               entry, slot and length (bits 39-32) and whether it has FP (bit 40)")
@@ -540,11 +550,46 @@
                      (host-rec-unlock)
                      (return (ash (wrap 64 e) 40))))))
 
+           (defmacro rec-a57-ctx-idx (cpu high)
+             "CPU's place, in this half and at its EL, in *REC-A57-CTX-TAG* and what goes with it"
+             `(logior (ash (isa.a64::a64-core-slot ,cpu) 3) (ash ,high 2) (a64-el ,cpu)))
+
+           (defun rec-a57-ctx-note (cpu high pc fe)
+             "a link in the context of CPU's space goes to PC, whose page A64-FETCH-PA says is FE"
+             (declare (type a64 cpu) (type u32 high) (type u64 pc fe))
+             (let* ((e (aref *rec-a57-ctx-at* (rec-a57-ctx-idx cpu high)))
+                    (page (logior (logand pc #xFFFFFFFFFFFFF000) 1))
+                    (h (wrap 32 (logand (logxor (ash pc -12) (ash pc -21)) 511))))
+               (declare (type u32 e h) (type u64 page))
+               (dotimes (i 64)
+                 (let* ((at (+ (* 1024 e) (* 2 (logand (+ h i) 511)))) (there (aref *rec-a57-ctx-pages* at)))
+                   (declare (type u32 at) (type u64 there))
+                   (when (or (= there page) (= there 0))
+                     (setf (aref *rec-a57-ctx-pages* at) page (aref *rec-a57-ctx-pages* (+ at 1)) fe)
+                     (return-from rec-a57-ctx-note nil))))
+               (setf (aref *rec-a57-ctx-full* e) 1))
+             nil)
+
+           (defun rec-a57-ctx-stands-p (cpu e)
+             "1 while each page that a link in the context of space E, CPU's, goes to is mapped as it was. The tables say so,
+              not CPU's TLB, which may hold what another core's TLBI retired: it empties first"
+             (declare (type a64 cpu) (type u32 e))
+             (when (/= (aref *rec-a57-ctx-full* e) 0) (return-from rec-a57-ctx-stands-p 0))
+             (dotimes (i 64) (setf (aref (isa.a64::a64-tlb-va cpu) i) 0))
+             (setf (aref isa.a64::*a64-fetch-tag* (isa.a64::a64-core-slot cpu)) 0)
+             (dotimes (i 512)
+               (let* ((at (+ (* 1024 e) (* 2 i))) (page (aref *rec-a57-ctx-pages* at)))
+                 (declare (type u32 at) (type u64 page))
+                 (unless (or (= page 0) (= (a64-fetch-pa cpu (- page 1)) (aref *rec-a57-ctx-pages* (+ at 1))))
+                   (return-from rec-a57-ctx-stands-p 0))))
+             1)
+
            (defun rec-a57-space-ctx (cpu high fp-ok)
              "the link context of CPU's address space, its upper half with HIGH 1: the same one each time that the
-              translation's registers have these values, on any core, while no table changed (*A64-MAP-GEN*, and *A64-ASID-GEN*
-              of its ASID). The kernel's half at EL1 is that of every process, TTBR0 no part of it, while all its pages are
-              global (*A64-UPPER-NG*)"
+              translation's registers have these values, on any core. When a TLBI may have changed the space (its
+              generation), it stands only if the pages that its links go to are mapped as they were: a process that maps
+              and unmaps its data keeps its code's links. The kernel's half at EL1 is that of every process,
+              TTBR0 no part of it, while all its pages are global (*A64-UPPER-NG*)"
              (declare (type a64 cpu) (type u32 high fp-ok))
              (let* ((el (a64-el cpu)) (sr (a64-sr cpu))
                     (kernel (and (= el 1) (= high 1) (= *a64-upper-ng* 0)))
@@ -561,18 +606,37 @@
                     (how (logior (if kernel 16 0) (ash el 2) (ash high 1) fp-ok))
                     (at (* 9 (logand (logxor (ash t0 -12) (ash t0 -20) (ash t0 -48) (ash how 4)) 255))))
                (declare (type u64 gen t0 t1 tcr sctlr scr hcr) (type u32 el how at))
-               (unless (and (/= (aref *rec-a57-spaces* at) 0)
-                            (= (aref *rec-a57-spaces* (+ at 1)) gen) (= (aref *rec-a57-spaces* (+ at 2)) t0)
-                            (= (aref *rec-a57-spaces* (+ at 3)) t1) (= (aref *rec-a57-spaces* (+ at 4)) tcr)
-                            (= (aref *rec-a57-spaces* (+ at 5)) sctlr) (= (aref *rec-a57-spaces* (+ at 6)) scr)
-                            (= (aref *rec-a57-spaces* (+ at 7)) hcr) (= (aref *rec-a57-spaces* (+ at 8)) how))
-                 (let ((ctx (rec-a57-alloc-ctx)))
-                   (declare (type u64 ctx))
-                   (setf (aref *rec-a57-spaces* at) ctx
-                         (aref *rec-a57-spaces* (+ at 1)) gen (aref *rec-a57-spaces* (+ at 2)) t0
-                         (aref *rec-a57-spaces* (+ at 3)) t1 (aref *rec-a57-spaces* (+ at 4)) tcr
-                         (aref *rec-a57-spaces* (+ at 5)) sctlr (aref *rec-a57-spaces* (+ at 6)) scr
-                         (aref *rec-a57-spaces* (+ at 7)) hcr (aref *rec-a57-spaces* (+ at 8)) how)))
+               (flet ((same (a)
+                        (declare (type u32 a))
+                        (and (/= (aref *rec-a57-spaces* a) 0)
+                             (= (aref *rec-a57-spaces* (+ a 2)) t0) (= (aref *rec-a57-spaces* (+ a 3)) t1)
+                             (= (aref *rec-a57-spaces* (+ a 4)) tcr) (= (aref *rec-a57-spaces* (+ a 5)) sctlr)
+                             (= (aref *rec-a57-spaces* (+ a 6)) scr) (= (aref *rec-a57-spaces* (+ a 7)) hcr)
+                             (= (aref *rec-a57-spaces* (+ a 8)) how))))
+                 ;; the space's place, or the first free one, of the eight from its hash on; the first when others have all
+                 (let ((home (floor at 9)))
+                   (declare (type u32 home))
+                   (dotimes (w 8)
+                     (let ((a (* 9 (logand (+ home w) 255))))
+                       (declare (type u32 a))
+                       (when (or (= (aref *rec-a57-spaces* a) 0) (same a))
+                         (setq at a)
+                         (return)))))
+                 (let ((e (floor at 9)))
+                   (declare (type u32 e))
+                   (setf (aref *rec-a57-ctx-at* (rec-a57-ctx-idx cpu high)) e)
+                   (if (and (same at)
+                            (or (= (aref *rec-a57-spaces* (+ at 1)) gen) (= (rec-a57-ctx-stands-p cpu e) 1)))
+                       (setf (aref *rec-a57-spaces* (+ at 1)) gen)
+                       (let ((ctx (rec-a57-alloc-ctx)))
+                         (declare (type u64 ctx))
+                         (dotimes (i 1024) (setf (aref *rec-a57-ctx-pages* (+ (* 1024 e) i)) 0))
+                         (setf (aref *rec-a57-ctx-full* e) 0
+                               (aref *rec-a57-spaces* at) ctx
+                               (aref *rec-a57-spaces* (+ at 1)) gen (aref *rec-a57-spaces* (+ at 2)) t0
+                               (aref *rec-a57-spaces* (+ at 3)) t1 (aref *rec-a57-spaces* (+ at 4)) tcr
+                               (aref *rec-a57-spaces* (+ at 5)) sctlr (aref *rec-a57-spaces* (+ at 6)) scr
+                               (aref *rec-a57-spaces* (+ at 7)) hcr (aref *rec-a57-spaces* (+ at 8)) how)))))
                (aref *rec-a57-spaces* at)))
 
            (defun rec-a57-link-ctx (cpu high)
@@ -580,7 +644,7 @@
               FP trap is another, or the upper half is no longer every process's (*A64-UPPER-NG*)"
              (declare (type a64 cpu) (type u32 high))
              (let* ((el (a64-el cpu))
-                    (idx (logior (ash (isa.a64::a64-core-slot cpu) 3) (ash high 2) el))
+                    (idx (rec-a57-ctx-idx cpu high))
                     (fp-ok (if (= (a64-fp-trap cpu) 0) 1 0))
                     (tag (logior (ash (logand (a64-mmu-gen cpu) #x3FFFFFFFFFFFFFFF) 2) (ash *a64-upper-ng* 1) fp-ok)))
                (declare (type u32 el idx fp-ok) (type u64 tag))
@@ -797,6 +861,7 @@
                            (when (and ctx-ok (/= pcell +code-full+)
                                       (= lkey (aref *rec-a57-pend-key* k))
                                       (= (aref *rec-a57-pend-gen* k) *rec-gen*))
+                             (rec-a57-ctx-note cpu (logand hi20 1) pc fe)
                              (rec-link-fill pcell slot lkey len))
                            (setf (aref *rec-a57-pend-cell* k) +code-full+
                                  (a64-link-ctx cpu) ctx)
