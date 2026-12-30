@@ -28,6 +28,7 @@
  * written at each question) and a write that goes round the page tables: a card's into memory that it was given, a disk's
  * into a page (O_DIRECT). Whoever starts one tells it when it is done (page_watch_note). Whoever maps memory anew inside
  * the mapping tells that too: the asking form sees it by itself, the faulting one does not.
+ * A processor with no atomic access to 8 bytes has the asking form alone.
  *
  * The caller holds a lock around each call but page_watch_fault, page_watch_let, page_watch_done and page_watch_look, which
  * any thread makes at any time. Included by unix.c and by tests/hostisa/page_watch.c.
@@ -70,6 +71,24 @@ struct page_watch {
 
 #define PAGE_WATCH_LOAD(at)       __atomic_load_n((at), __ATOMIC_ACQUIRE)
 #define PAGE_WATCH_STORE(at, v)   __atomic_store_n((at), (v), __ATOMIC_RELEASE)
+
+/* The generations and the count of looks are 8 bytes. A processor with no atomic access to 8 (an i486, 32-bit PowerPC
+ * and MIPS) reads and stores them plainly, which is right for the asking form, whose table is touched under the caller's
+ * lock alone. The faulting form reads them with no lock while its handler stores one, so it is refused there. (32 bits
+ * would be no way out: they wrap, and a wrapped generation says "not written") */
+#if defined(__GCC_ATOMIC_LLONG_LOCK_FREE) && __GCC_ATOMIC_LLONG_LOCK_FREE != 2
+#define PAGE_WATCH_PLAIN            1
+#define PAGE_WATCH_NO_FAULTS        "a store's fault cannot tell on a processor with no atomic access to 8 bytes"
+#define PAGE_WATCH_ALSO             "; " PAGE_WATCH_NO_FAULTS
+#define PAGE_WATCH_GEN_LOAD(at)     (*(at))
+#define PAGE_WATCH_GEN_STORE(at, v) ((void)(*(at) = (v)))
+#define PAGE_WATCH_COUNT(at)        ((void)(*(at) += 1))
+#else
+#define PAGE_WATCH_ALSO             ""
+#define PAGE_WATCH_GEN_LOAD(at)     PAGE_WATCH_LOAD(at)
+#define PAGE_WATCH_GEN_STORE(at, v) PAGE_WATCH_STORE(at, v)
+#define PAGE_WATCH_COUNT(at)        __atomic_store_n((at), __atomic_load_n((at), __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED)
+#endif
 
 static inline void page_watch_enter(struct page_watch *w)
 {
@@ -133,7 +152,7 @@ static inline void page_watch_written(struct page_watch *w, uint64_t first, uint
 	for (p = first; p <= last; p++)
 		if (w->gen[p] != PAGE_WATCH_UNKNOWN) {
 			w->known += w->gen[p] == 0;
-			PAGE_WATCH_STORE(&w->gen[p], gen);
+			PAGE_WATCH_GEN_STORE(&w->gen[p], gen);
 		}
 }
 
@@ -178,10 +197,10 @@ static inline void page_watch_twice(struct page_watch *w, uint64_t at, uint64_t 
 		uint64_t g = w->gen[p];
 		if (on) {
 			w->known -= g != 0 && g != PAGE_WATCH_UNKNOWN;
-			PAGE_WATCH_STORE(&w->gen[p], PAGE_WATCH_UNKNOWN);
+			PAGE_WATCH_GEN_STORE(&w->gen[p], PAGE_WATCH_UNKNOWN);
 		} else if (g != 0) {
 			w->known += g == PAGE_WATCH_UNKNOWN;
-			PAGE_WATCH_STORE(&w->gen[p], w->clock);
+			PAGE_WATCH_GEN_STORE(&w->gen[p], w->clock);
 		}
 	}
 	page_watch_leave(w);
@@ -395,11 +414,16 @@ static void page_watch_weigh(struct page_watch *w, uint64_t spent, uint64_t othe
 }
 
 /* change over to the form FORM: until all is ready each page is open and none is in a form, so a question waits its turn;
- * then each known page has a new generation, for what was written meanwhile */
-static void page_watch_change(struct page_watch *w, int form)
+ * then each known page has a new generation, for what was written meanwhile -> NULL, or why FORM is refused, and
+ * nothing changes */
+static const char *page_watch_change(struct page_watch *w, int form)
 {
 	struct page_watch_range q;
 	uint64_t p;
+#if defined(PAGE_WATCH_PLAIN)
+	if (form == PAGE_WATCH_FAULTS)
+		return PAGE_WATCH_NO_FAULTS;
+#endif
 	q.start = (uint64_t)(uintptr_t)w->base;
 	q.len = w->pages * w->page;
 	page_watch_enter(w);
@@ -415,13 +439,14 @@ static void page_watch_change(struct page_watch *w, int form)
 	++w->clock;
 	for (p = 0; p < w->pages; p++)
 		if (w->gen[p] != 0 && w->gen[p] != PAGE_WATCH_UNKNOWN)
-			PAGE_WATCH_STORE(&w->gen[p], w->clock);
+			PAGE_WATCH_GEN_STORE(&w->gen[p], w->clock);
 	w->looks = w->lifts = 0;
 	w->regret = 0;
 	w->wish = PAGE_WATCH_NONE;
 	w->changes++;
 	PAGE_WATCH_STORE(&w->form, form);
 	page_watch_leave(w);
+	return NULL;
 }
 
 /* the generation of the pages [first, last] in the faulting form. Any thread, at any time */
@@ -430,11 +455,11 @@ static uint64_t page_watch_look(struct page_watch *w, uint64_t first, uint64_t l
 	uint64_t p, q, g, gen = 0, shuts = 0;
 	int open = 0;
 	for (p = first; p <= last; p++) {
-		if (PAGE_WATCH_LOAD(&w->gen[p]) == PAGE_WATCH_UNKNOWN)
+		if (PAGE_WATCH_GEN_LOAD(&w->gen[p]) == PAGE_WATCH_UNKNOWN)
 			return PAGE_WATCH_UNKNOWN;
 		open |= !PAGE_WATCH_LOAD(&w->shut[p]);
 	}
-	__atomic_store_n(&w->looks, __atomic_load_n(&w->looks, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED);
+	PAGE_WATCH_COUNT(&w->looks);
 	if (open) {
 		page_watch_enter(w);
 		if (w->form != PAGE_WATCH_FAULTS) {
@@ -469,7 +494,7 @@ static uint64_t page_watch_look(struct page_watch *w, uint64_t first, uint64_t l
 		page_watch_leave(w);
 	}
 	for (p = first; p <= last; p++)
-		if ((g = PAGE_WATCH_LOAD(&w->gen[p])) > gen)
+		if ((g = PAGE_WATCH_GEN_LOAD(&w->gen[p])) > gen)
 			gen = g;
 	return gen;
 }
@@ -524,9 +549,10 @@ static void page_watch_weigh(struct page_watch *w, uint64_t spent, uint64_t othe
 	(void)w, (void)spent, (void)other;
 }
 
-static void page_watch_change(struct page_watch *w, int form)
+static const char *page_watch_change(struct page_watch *w, int form)
 {
 	(void)w, (void)form;
+	return NULL;
 }
 
 static void page_watch_close(struct page_watch *w)
@@ -712,22 +738,27 @@ static const char *page_watch_open(struct page_watch *w, int handler)
 	int form = PAGE_WATCH_NONE;
 	w->uffd = page_watch_uffd(PAGE_WATCH_FEATURES);
 	if (w->uffd < 0)
-		why = "the kernel's userfaultfd has no asynchronous write protection (Linux 6.7 has), or is refused";
+		why = "the kernel's userfaultfd has no asynchronous write protection (Linux 6.7 has), or is refused" PAGE_WATCH_ALSO;
 	else if ((w->pagemap = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC)) < 0)
-		why = "/proc/self/pagemap cannot be opened";
+		why = "/proc/self/pagemap cannot be opened" PAGE_WATCH_ALSO;
 	else if (!page_watch_try(w, PAGE_WATCH_ASKS))
-		why = "a try of PAGEMAP_SCAN does not tell the pages that were written";
+		why = "a try of PAGEMAP_SCAN does not tell the pages that were written" PAGE_WATCH_ALSO;
 	else
 		form = PAGE_WATCH_ASKS;
 	if (form == PAGE_WATCH_NONE && w->uffd >= 0) {
 		close(w->uffd);
 		w->uffd = -1;
 	}
+#if defined(PAGE_WATCH_PLAIN)
+	(void)handler;          /* the faulting form is refused: PAGE_WATCH_NO_FAULTS */
+	w->trap = -1;
+#else
 	w->trap = handler ? page_watch_uffd(PAGE_WATCH_TRAPS) : -1;
 	if (w->trap >= 0 && !page_watch_try(w, PAGE_WATCH_FAULTS)) {
 		close(w->trap);
 		w->trap = -1;
 	}
+#endif
 	if (form == PAGE_WATCH_NONE && w->trap >= 0)
 		form = PAGE_WATCH_FAULTS;
 	if (form == PAGE_WATCH_NONE) {

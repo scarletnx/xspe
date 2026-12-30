@@ -32,7 +32,11 @@ static volatile int opened_was_shut;
 static int seen_ioctl(int fd, unsigned long req, void *arg)
 {
 	if (opened) {
+#if __GCC_ATOMIC_LLONG_LOCK_FREE == 2
 		opened_gen = __atomic_load_n(opened, __ATOMIC_ACQUIRE);
+#else
+		opened_gen = *opened;   /* the faulting form, which alone sets OPENED, is refused here */
+#endif
 		opened_was_shut = __atomic_load_n(opened_shut, __ATOMIC_ACQUIRE);
 	}
 	return ioctl(fd, req, arg);
@@ -239,15 +243,15 @@ static void kinds(const char *name, uint8_t *m, int form)
 	printf("%s, %s: %s\n", name, form == PAGE_WATCH_FAULTS ? "a fault tells" : "the kernel is asked", bad == before ? "ok" : "NOT ok");
 }
 
-static uint64_t *cell;
+static uintptr_t *cell;   /* what the machine stores at once */
 static int stop;
 
 static void *writer(void *unused)
 {
-	uint64_t i;
+	uintptr_t i;
 	(void)unused;
 	for (i = 1; !__atomic_load_n(&stop, __ATOMIC_RELAXED); i++)
-		__atomic_store_n(cell + (i % CELLS) * (page / 8), i, __ATOMIC_RELEASE);
+		__atomic_store_n(cell + (i % CELLS) * (page / sizeof *cell), i, __ATOMIC_RELEASE);
 	return NULL;
 }
 
@@ -286,7 +290,7 @@ static uint64_t race(uint64_t questions, int control, int form)
 	int k;
 	uint8_t *m = mmap(NULL, CELLS * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	memset(m, 0, CELLS * page);
-	cell = (uint64_t *)(void *)m;
+	cell = (uintptr_t *)(void *)m;
 	if (open_as(&w, m, CELLS * page, form) != 0)
 		return 0;
 	obvious = control && form == PAGE_WATCH_FAULTS;
@@ -299,7 +303,7 @@ static uint64_t race(uint64_t questions, int control, int form)
 		pthread_create(&t[k], NULL, writer, NULL);
 	for (i = 1; i <= questions && !(control && lost); i++) {
 		for (k = 0; k < CELLS; k++)
-			seen[k] = __atomic_load_n(cell + (uint64_t)k * (page / 8), __ATOMIC_ACQUIRE);
+			seen[k] = __atomic_load_n(cell + (uint64_t)k * (page / sizeof *cell), __ATOMIC_ACQUIRE);
 		if (control && !obvious)
 			two_steps(&w);
 		else
@@ -308,7 +312,7 @@ static uint64_t race(uint64_t questions, int control, int form)
 			uint64_t g = control && !obvious ? w.gen[k] : page_watch_ask(&w, (uint64_t)k * page, page, (uint32_t)i);
 			if (g != gen[k]) {
 				gen[k] = g;
-				copy[k] = __atomic_load_n(cell + (uint64_t)k * (page / 8), __ATOMIC_ACQUIRE);
+				copy[k] = __atomic_load_n(cell + (uint64_t)k * (page / sizeof *cell), __ATOMIC_ACQUIRE);
 			} else {
 				clean++;
 				lost += seen[k] != copy[k];   /* written before the question, and the answer is "not written" */
@@ -446,6 +450,10 @@ int main(void)
 	}
 	have[0] = w.uffd >= 0;
 	have[1] = w.trap >= 0;
+#if defined(PAGE_WATCH_PLAIN)
+	want(!have[1] && page_watch_change(&w, PAGE_WATCH_FAULTS) != NULL && page_watch_only(&w, PAGE_WATCH_FAULTS) == PAGE_WATCH_NONE &&
+		w.form == PAGE_WATCH_ASKS, "with no atomic access to 8 bytes a store's fault is refused");
+#endif
 	fprintf(stderr, "ns: a question %llu, a look %llu, shutting a page %llu, a fault %llu, reading a page %llu\n", (unsigned long long)w.ns_ask,
 		(unsigned long long)w.ns_look, (unsigned long long)w.ns_shut, (unsigned long long)w.ns_fault, (unsigned long long)w.ns_read);
 	page_watch_close(&w);

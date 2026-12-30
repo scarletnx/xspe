@@ -7371,7 +7371,7 @@ static int mem_watch_ready(void)
 			fprintf(stderr, CTIL_NAME ": guest memory's written pages: %s first, %s (ns: a question %u, a look at shut "
 				"pages %u, shutting a page %u, the fault of a store to it %u, reading it %u)\n",
 				mem_watch.form == PAGE_WATCH_ASKS ? "the kernel is asked" : "a store's fault tells",
-				mem_watch.uffd >= 0 && mem_watch.trap >= 0 ? "and what costs less from then on" : "the one form this host has",
+				mem_watch.uffd >= 0 && mem_watch.trap >= 0 ? "and what costs less from then on" : "the one form this host has" PAGE_WATCH_ALSO,
 				(unsigned)mem_watch.ns_ask, (unsigned)mem_watch.ns_look, (unsigned)mem_watch.ns_shut,
 				(unsigned)mem_watch.ns_fault, (unsigned)mem_watch.ns_read);
 	}
