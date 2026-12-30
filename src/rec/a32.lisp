@@ -421,10 +421,19 @@
 
 (define-a32-rec-idiom)
 
+;; the most instructions the block being made may have: a machine that runs up to a point known beforehand has shorter
+;; blocks of the same code for what is left before it (DEFINE-A32-SYSTEM-BLOCKS)
+(defmacro define-block-most ()
+  (when (rec-a32-system "LLE-CODE-READ")
+    '(progn (declaim (type u32 *rec-block-most*))
+            (defparameter *rec-block-most* +rec-max-insns+))))
+(define-block-most)
+
 (defmacro define-a32-guest ()
   `(define-rec-sets-guest :a32
      :read rec-code-read :begin rec-idle-begin :refuse-p rec-a32-refuse-p :done rec-idle-note
      :outside-p rec-board-outside-p :ends-p rec-board-ends-p
+     :most ,(when (rec-a32-system "LLE-CODE-READ") '*rec-block-most*)
      :before rec-board-step-before :after rec-board-step-after :counted isa.a32::a32-counted
      :chain ,(not (or (rec-board "CPU-BLOCK") (rec-a32-watch "*CODE-STORED*") (rec-a32-system "LLE-CODE-READ")))))
 
@@ -461,10 +470,14 @@
 ;;;                            must
 ;;;
 ;;; Blocks do not link: an exit would have to translate the next pc.
+;;; A block that is longer than what may run at once gives way to one of the same code that has 16, 4 or 1 of its
+;;; instructions at the most (*REC-BLOCK-MOST*; 1, 2 or 3 in the key's highest two bits), so that the CPU steps nothing
+;;; before a timer's event or its turn's end.
 (defmacro define-a32-system-blocks (machine run cpu &key first)
   "the function RUN of MACHINE's package, (RUN until) -> the instructions run, 0 where the CPU must step: runs blocks of
    the arm in the variable CPU, FIRST done before; and their table (sys.lisp), by the machine's DEFINE-CODE-WATCH"
   (let ((watch (cdr (assoc (package-name (find-package machine)) core::*code-watches* :test #'string=))))
+    (assert (<= (+ 1 (ash (getf watch :bytes) -12)) (ash 1 21)) () "~S has pages past the key's 21 bits of them" machine)
     (flet ((g (n) (or (find-symbol n machine) (error "define-a32-system-blocks: ~S has no ~A" machine n))))
       `(progn
          (define-rec-sys-table :pages ,(ash (getf watch :bytes) -12) :threads 1
@@ -480,6 +493,8 @@
                  (declare (type arm cpu) (type u32 left total))
                  ,@(when first (list first))
                  (loop
+                   ;; first: another master may act before the next pc is fetched, so it is not translated yet
+                   (when (= left 0) (return total))
                    (rec-sys-check-dirty)
                    (let* ((pc (arm-pc cpu)) (page (,(g "LLE-CODE-PAGE") pc)))
                      (declare (type u32 pc page))
@@ -488,10 +503,16 @@
                        (return total))
                      ;; the page above the pc and what REC-KEY has with it (41 bits): one key for one block. The page
                      ;; counts from 1, as no key is 0 (sys.lisp): the first page mapped at address 0 has a pc of 0 too
-                     (let* ((slot (rec-sys-lookup pc (logior (rec-key cpu) (ash (the u64 (+ page 1)) 41)) page))
-                            (len (aref *rec-len* slot)))
-                       (declare (type u32 slot len))
-                       (when (or (= len 0) (> len left)) (return total))
+                     (let* ((key (logior (rec-key cpu) (ash (the u64 (+ page 1)) 41)))
+                            (slot (rec-sys-lookup pc key page)) (len (aref *rec-len* slot)))
+                       (declare (type u64 key) (type u32 slot len))
+                       (when (> len left)
+                         (let ((class (cond ((>= left 16) 1) ((>= left 4) 2) (t 3))))
+                           (declare (type u32 class))
+                           (setq *rec-block-most* (ash +rec-max-insns+ (* -2 class))
+                                 slot (rec-sys-lookup pc (logior key (ash (the u64 class) 62)) page)
+                                 len (aref *rec-len* slot) *rec-block-most* +rec-max-insns+)))
+                       (when (= len 0) (return total))
                        (,(g "LLE-BLOCK-BEGIN"))
                        (let ((ran (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu))))
                          (declare (type u32 ran))

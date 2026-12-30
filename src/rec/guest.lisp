@@ -3100,6 +3100,7 @@
 ;;;   :done (M insn)           INSN was native
 ;;;   :outside-p (M insn)      no block may hold the word INSN
 ;;;   :ends-p (M insn)         the block ends after INSN, *P-LAST-NATIVE* saying whether it is native
+;;;   :most form               the instructions the block being made may have at the most, less than +REC-MAX-INSNS+
 ;;;   :before, :after (M cpu bytes)  around an interpreted instruction of BYTES: :after true leaves the block
 ;;;   :counted F               a function of the instruction (an insn-info), a model and the form that runs it ->
 ;;;                            the form with the machine's count
@@ -3118,7 +3119,7 @@
                         (list c (if (zerop m) mask m)))))))
 
 (core:defmacro-cached define-rec-sets-guest "rec-sets-guest:v1"
-    (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted (chain nil))
+    (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted most (chain nil))
   "derive from GUEST's DEFCONTROL :sets, DEFPREDICATE and bodies the emitters, block.lisp's hooks and the run of one
    block (above)"
   (:keyed (idioms (and (boundp '*rec-guest-idiom*) (symbol-value '*rec-guest-idiom*))))
@@ -3382,7 +3383,7 @@
                "after the first pass read N instructions: the flags dead after each (REC-FIELDS-BACKWARD); then each
                 instruction counted under its dead flags -> the block's instructions"
                (declare (type u32 n))
-               (let* ((carried ,now) (end (rec-fields-backward n)))
+               (let* ((carried ,now) (end (rec-fields-backward ,(if most `(min n ,most) 'n))))
                  (declare (type u32 carried end))
                  (dotimes (k end)
                    (unless (rec-field-probe k (aref *rec-dead-fields-at* k))

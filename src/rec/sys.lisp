@@ -61,6 +61,8 @@
            "the next slot in its page's list, plus one; 0 at the end")
          (defparameter *rec-sys-pg-head* (make-array ,pages :element-type 'u32 :initial-element 0)
            "each page's first slot, plus one; 0 for a page with no block")
+         (declaim (type u64 *rec-sys-dropped*))
+         (defparameter *rec-sys-dropped* 0 "the blocks dropped as their page was written")
          ,@(when smp
              `((declaim (type (simple-array u64 (,n)) *rec-sys-pc* *rec-sys-pa*)
                         (type (simple-array u32 (,threads)) *rec-sys-pend-cell* *rec-sys-pend-gen*)
@@ -109,6 +111,7 @@
                            (declare (type u32 s next))
                            (setf (aref *rec-sys-pg-next* s) 0)
                            (rec-drop (aref *rec-sys-key* s))
+                           (setq *rec-sys-dropped* (+ *rec-sys-dropped* 1))
                            (setq head next)))))
                    (rec-unlink-dropped)))
              (setq ,flag 0
