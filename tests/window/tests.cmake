@@ -74,12 +74,13 @@ int main(void) { return 0; }" XSPE_CC_HAS_32BIT_TIME64)
     target_include_directories(window_menuscr_layout PRIVATE ${window_rt})
     target_compile_options(window_menuscr_layout PRIVATE -Wall -Wextra -Werror)
     add_test(NAME window_menuscr_layout COMMAND window_menuscr_layout)
-    # the menu's screen (winmenu.c, hidmenu.c; tools/gui/gscreen.c): both sides, the kit's in a child, no window
+    # the menu's screen (winmenu.c, hidmenu.c, menuaud.c; tools/gui/gscreen.c): both sides, the kit's in a child, no window
     add_executable(window_menuscr ${window_t}/menuscr.c ${window_rt}/window.c ${window_rt}/winmenu.c
-        ${window_rt}/../hid/hidmenu.c ${PROJECT_SOURCE_DIR}/tools/gui/gscreen.c ${PROJECT_SOURCE_DIR}/tools/gui/proc.c)
+        ${window_rt}/../hid/hidmenu.c ${window_rt}/../unix/menuaud.c ${PROJECT_SOURCE_DIR}/tools/gui/gscreen.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/proc.c)
     target_include_directories(window_menuscr PRIVATE ${window_rt} ${window_rt}/../hid ${window_rt}/../common)
     target_compile_definitions(window_menuscr PRIVATE CTIL_PREFIX=t_ CTIL_WINDOW_HOST="menu" CTIL_WIN_N=1
-        CTIL_WINDOW_MENU CTIL_WINDOW_NO_VULKAN CTIL_INPUT_MENU CTIL_INPUT_EXTERN)
+        CTIL_WINDOW_MENU CTIL_WINDOW_NO_VULKAN CTIL_INPUT_MENU CTIL_INPUT_EXTERN CTIL_AUDIO_MENU)
     target_compile_options(window_menuscr PRIVATE -Wall -Wextra -Werror)
     add_test(NAME window_menuscr COMMAND window_menuscr)
 endif()

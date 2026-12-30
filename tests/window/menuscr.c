@@ -17,6 +17,7 @@
 
 #include "window.h"
 #include "hid.h"
+#include "../unix/menuaud.h"
 #include "../../tools/gui/gscreen.h"
 #include "../../tools/gui/proc.h"
 
@@ -56,6 +57,29 @@ static int kit_show(uint32_t w, uint32_t h, uint32_t first)
 	for (i = 0; i < w * h; i++)
 		p[i] = first + i;
 	return CTIL_N(win_pic_show)(0, w, h);
+}
+
+/* N frames of a count that goes on in *AT, a period at a time as the mixer stores them -> the periods that found no room
+   and were waited for, or -1 */
+static int kit_sound(struct mna_out *o, uint64_t *put, uint16_t *at, unsigned periods)
+{
+	int waits = 0;
+	while (periods--) {
+		uint8_t *b = mna_begin(o, o->frag);
+		if (!b) {
+			waits++;
+			mna_wait(o, *put + o->frag - o->bytes, *put, 1000);
+			b = mna_begin(o, o->frag);
+		}
+		if (!b)
+			return -1;
+		for (unsigned i = 0; i < o->frag; i += 4, ++*at)
+			b[i] = (uint8_t)*at, b[i + 1] = (uint8_t)(*at >> 8), b[i + 2] = b[i], b[i + 3] = b[i + 1];
+		if (mna_commit(o, o->frag))
+			return -1;
+		*put += o->frag;
+	}
+	return waits;
 }
 
 static int kit(const char *what)
@@ -116,6 +140,36 @@ static int kit(const char *what)
 		while (CTIL_N(host_win_get)(0, CTIL_WIN_GET_FLAGS) & CTIL_WIN_PAUSED)
 			CTIL_N(hidb_pump)(), usleep(1000);
 		printf("goes on\n");
+		kit_wait(CTIL_WIN_EV_CLOSE);
+	} else if (!strcmp(what, "sound")) {
+		static struct mna_out o;
+		static uint8_t silence[4 * 4800];
+		uint64_t put = 0, t;
+		uint16_t at = 0;
+		printf("named %d", mna_open(&o, "hw:0", 0, 48000, 480, 4));
+		printf(" %s\n", o.why);
+		printf("sound %d\n", mna_open(&o, NULL, 0, 48000, 480, 4));
+		mna_start(&o);
+		r = kit_sound(&o, &put, &at, 100); /* 1 s through a ring of 40 ms: the menu's device paces it */
+		printf("waited %d\n", r > 0);
+		while (mna_taken(&o, put) != put)
+			usleep(1000);
+		printf("all taken, underruns %d\n", mna_driver_underruns(&o));
+		/* the menu stops taking here: 0.5 s of sound go in 0.5 s, not for ever, and not at once */
+		kit_wait(CTIL_WIN_EV_MINIMISE);
+		t = CTIL_N(win_now_ns)();
+		for (i = 0; i < 5; i++)
+			mna_write(&o, silence, sizeof silence);
+		t = (CTIL_N(win_now_ns)() - t) / 1000000;
+		printf("ran on %d\n", t > 300 && t < 5000);
+		printf("rate %d\n", mna_set_rate(&o, 44100));
+		at = 0, put = 0;
+		kit_wait(CTIL_WIN_EV_MINIMISE);
+		printf("again %d\n", kit_sound(&o, &put, &at, 50) >= 0);
+		while (mna_taken(&o, put) != put)
+			usleep(1000);
+		mna_close(&o);
+		printf("closed\n");
 		kit_wait(CTIL_WIN_EV_CLOSE);
 	} else if (!strcmp(what, "away")) {
 		kit_show(64, 48, 0);
@@ -181,6 +235,39 @@ static GScreen *screen(int side)
 	return g;
 }
 
+/* the menu's device: BYTES taken in bites of BITE, each frame the count that goes on in *AT -> 0, or -1 with none for 5 s */
+static int listen_to(GScreen *g, unsigned bytes, unsigned bite, uint16_t *at)
+{
+	int idle = 0;
+	while (bytes) {
+		const uint8_t *b = NULL;
+		unsigned n = gs_sound_get(g, &b, bytes < bite ? bytes : bite), i;
+		if (!n) {
+			if (++idle == 5000)
+				return -1;
+			usleep(1000);
+			continue;
+		}
+		for (idle = 0, i = 0; i < n; i += 4, ++*at)
+			if ((b[i] | b[i + 1] << 8) != *at || (b[i + 2] | b[i + 3] << 8) != *at) {
+				CHECK(0, "frame %u of the sound is %d %d", *at, b[i] | b[i + 1] << 8, b[i + 2] | b[i + 3] << 8);
+				return -1;
+			}
+		gs_sound_taken(g, n, 0);
+		bytes -= n;
+	}
+	return 0;
+}
+
+/* the kit's next ring -> its rate */
+static int ring(GScreen *g, int *format)
+{
+	int rate = -1;
+	for (int i = 0; i < 5000 && !gs_sound(g, &rate, format); i++)
+		usleep(1000);
+	return rate;
+}
+
 static void words_poke(GScreen *g, uint32_t version, uint32_t head)
 {
 	int keep[2];
@@ -203,6 +290,7 @@ int main(int argc, char **argv)
 		return kit(argv[2]);
 	}
 	self = argv[0];
+	setvbuf(stdout, NULL, _IOLBF, 0); /* what failed is said even when the alarm ends a wait */
 	signal(SIGALRM, SIG_DFL);
 	alarm(60);
 
@@ -326,6 +414,37 @@ int main(int argc, char **argv)
 	gs_flags(g, 0, MENUSCR_EXIT);
 	hear(fd, NULL);
 	CHECK((st = proc_wait(p)) == 0, "exit %d", st);
+	close(fd);
+	gs_close(g);
+
+	/* the sound: every frame once and in order, at the menu's pace; no device that stands still holds the machine */
+	g = screen(1024);
+	p = start(g, "sound", &fd);
+	{
+		uint16_t at = 0;
+		int f = -1;
+		CHECK((n = ring(g, &f)) == 48000 && f == 0, "the ring's rate %d, format %d", n, f);
+		gs_sound_device(g, 10000, NULL);
+		CHECK(!listen_to(g, 100 * 480 * 4, 1000, &at), "the sound stopped at frame %u", at);
+		hear(fd, "underruns 0\n");
+		gs_flags(g, MENUSCR_FOCUS, MENUSCR_BACKGROUND);
+		hear(fd, "rate 0\n");
+		CHECK((n = ring(g, &f)) == 44100 && f == 0, "the second ring's rate %d, format %d", n, f);
+		gs_sound_device(g, 10000, NULL);
+		gs_flags(g, MENUSCR_BACKGROUND, MENUSCR_FOCUS);
+		at = 0;
+		CHECK(!listen_to(g, 50 * 480 * 4, 4096, &at), "the second ring stopped at frame %u", at);
+		hear(fd, "closed\n");
+		CHECK((n = ring(g, &f)) == 0, "the ended sound's rate %d", n);
+	}
+	gs_ask_close(g);
+	hear(fd, NULL);
+	SAYS("named -1 the menu's sound device has no name to choose by (--audio-dev hw:0)");
+	SAYS("sound 0\nwaited 1\n");
+	SAYS("the app is in the background: the menu's sound device stands still: the machine runs on without sound");
+	SAYS("ran on 1\n");
+	SAYS("again 1\n");
+	CHECK((st = proc_wait(p)) == 0, "exit %d: %s", st, said);
 	close(fd);
 	gs_close(g);
 
