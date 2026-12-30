@@ -2961,7 +2961,7 @@
                   (t `(,insn-bytes insn))))
          ,@(when per-insn-cyc
              `((declaim (type u32 *rec-cur-cyc* *rec-cur-extra*)
-                        (type (simple-array u32 (#.+rec-slots+)) *rec-slot-cost*))
+                        (type (simple-array u32 (,+rec-slots+)) *rec-slot-cost*))
                (define-tls *rec-cur-cyc* *rec-cur-extra*)
                (defparameter *rec-cur-cyc* 0 "cumulative cycles of leading native instructions in pass-2 block")
                (defparameter *rec-cur-extra* 0 "cumulative extra counter of leading native instructions in pass-2 block")
