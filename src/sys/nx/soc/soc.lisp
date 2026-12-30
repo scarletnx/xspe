@@ -253,7 +253,9 @@
 ;; which who keeps such a thing keeps too. A mark stands for each page with the same 12 low bits of its number: a
 ;; store to another such page only makes the proof be made again. The first mark of a page is told to the CPUs that
 ;; keep pages which they store to (SOC-WATCH-ADDED); from then on they keep it no more, so the next marks tell nobody:
-;; bit 0 of its byte is the mark, bit 1 that it had one.
+;; bit 0 of its byte is the mark, bit 1 that it had one. Bit 2 is of code that another CPU than the main cores runs
+;; recompiled (SOC-WATCH-CODE): it stays when the marks go, and each store to such a page is told
+;; (SOC-MARKED-CODE-WRITTEN).
 (declaim (type (simple-array (unsigned-byte 8) (4096)) *soc-watch*) (type u64 *soc-watch-gen*))
 (defparameter *soc-watch* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *soc-watch-gen* 0)
@@ -261,7 +263,7 @@
 
 (defun soc-watch-drop ()
   "a page watched may have changed: every mark goes, and what was kept with it"
-  (dotimes (i 4096) (setf (aref *soc-watch* i) (logand (aref *soc-watch* i) 2)))
+  (dotimes (i 4096) (setf (aref *soc-watch* i) (logand (aref *soc-watch* i) 6)))
   (setq *soc-watch-gen* (wrap 64 (+ *soc-watch-gen* 1)))
   (soc-halt-bump)
   nil)
@@ -276,23 +278,48 @@
   (declare (type u64 pa) (type u32 bytes) (ignorable pa bytes))
   nil)
 
-(declaim (inline soc-watch soc-watched-p soc-watch-store))
+(declaim (notinline soc-marked-code-written soc-marked-code-replaced))
+(defun soc-marked-code-written (pa bytes)
+  "hook called when a store reaches a page with a mark of SOC-WATCH-CODE's; overridden by the ADSP"
+  (declare (type u64 pa) (type u32 bytes) (ignorable pa bytes))
+  nil)
+(defun soc-marked-code-replaced ()
+  "hook called when RAM's bytes change all at once (reset, state load); overridden by the ADSP"
+  nil)
+
+(declaim (inline soc-watch soc-watch-code soc-watched-p soc-marked-p soc-watch-store))
 (defun soc-watched-p (pa)
   "1 when the page of physical PA has or had a mark: a store to it goes through the bus"
   (declare (type u64 pa))
   (if (/= (aref *soc-watch* (ldb (byte 12 12) pa)) 0) 1 0))
+(defun soc-marked-p (pa)
+  "1 when the page of physical PA has a mark now, of either kind: who marks the pages itself (the ADSP) may keep the
+   others, and lets them go before it marks one"
+  (declare (type u64 pa))
+  (if (/= (logand (aref *soc-watch* (ldb (byte 12 12) pa)) 5) 0) 1 0))
 (defun soc-watch (pa)
   "the page of physical PA is read by something that is kept"
   (declare (type u64 pa))
   (let ((was (aref *soc-watch* (ldb (byte 12 12) pa))))
     (declare (type u8 was))
-    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) 3)
+    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) (logior was 3))
+    (when (= was 0) (soc-watch-added)))
+  nil)
+(defun soc-watch-code (pa)
+  "a recompiled block is made of the page of physical PA"
+  (declare (type u64 pa))
+  (let ((was (aref *soc-watch* (ldb (byte 12 12) pa))))
+    (declare (type u8 was))
+    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) (logior was 4))
     (when (= was 0) (soc-watch-added)))
   nil)
 (defun soc-watch-store (pa bytes)
   "a store of BYTES to memory at physical PA"
   (declare (type u64 pa) (type u32 bytes))
-  (when (logbitp 0 (aref *soc-watch* (ldb (byte 12 12) pa))) (soc-watch-drop))
+  (let ((m (aref *soc-watch* (ldb (byte 12 12) pa))))
+    (declare (type u8 m))
+    (when (logbitp 0 m) (soc-watch-drop))
+    (when (logbitp 2 m) (soc-marked-code-written pa bytes)))
   (soc-code-written pa bytes)
   nil)
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
@@ -523,6 +550,7 @@
         *soc-wait-hint* 0)
   (soc-watch-drop)
   (soc-ram-replaced)
+  (soc-marked-code-replaced)
   nil)
 
 ;; the GPU's channels: sys/nx/gpuchan, which has the puller, defines these again

@@ -38,7 +38,7 @@
   (defun rec-a32-system (name)
     "the symbol NAME of the machine whose system's code runs in blocks (DEFINE-A32-SYSTEM-BLOCKS), in a build of one,
      else nil"
-    (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ctr.lle))))
+    (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ctr.lle :sys.nx.adsp))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-board-bus-counts-p ()
@@ -456,7 +456,7 @@
 
 (define-cpu-steps)
 
-;;; ---- a system's blocks: the 3DS's ARM11 (ctrlle.lisp) ----------------------------------------------------------------
+;;; ---- a system's blocks: the 3DS's ARM11 (ctrlle.lisp), the ADSP of the Switch's (nxadsp.lisp) --------------------
 ;;; The machine's loop says when its CPU may run blocks and for how long, and what ends one; the glue above asks it.
 ;;; The machine's package has, by these names:
 ;;;

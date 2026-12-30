@@ -275,6 +275,29 @@ if(XSPE_ADSP)
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_JOYCON} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_HDA} ${XSPE_TEGRA}
         ${XSPE_SOC} ${XSPE_CCPLEX} ${XSPE_ADSP} ${CMAKE_CURRENT_LIST_DIR}/ccplex_ape_adsp_mailbox_irq.lisp)
 endif()
+# The ADSP's blocks as machine code against its interpreter, its recompiler the second one of the program, in any lle
+# build: with the plans of the integer instructions alone (adspplans.lisp), which are searched ahead
+if(XSPE_ADSP AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
+    set(nx_adsp_rec_gen ${CMAKE_CURRENT_BINARY_DIR}/gen/nxrec)
+    set(nx_adsp_rec_search_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_A32} ${XSPE_HORIZON} ${nx_t_machine}
+        ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_JOYCON} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_HDA} ${XSPE_TEGRA}
+        ${XSPE_SOC} ${XSPE_CCPLEX} ${XSPE_ADSP} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
+        ${XSPE_ISEL_A32X86} ${CMAKE_CURRENT_LIST_DIR}/adspplans.lisp)
+    set(nx_adsp_rec_lisp ${nx_adsp_rec_search_lisp})
+    foreach(f package regmap)
+        list(APPEND nx_adsp_rec_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(nx_adsp_rec_lisp ${nx_adsp_rec_gen} a64 x86)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge genx86 block lcode ../isel/liveness
+            guest a64)
+        list(APPEND nx_adsp_rec_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_second_guest(nx_adsp_rec_second ${nx_adsp_rec_gen} a32 x86 nxadsp)
+    xspe_lower_run(nx_adsp_rec nx_adsp_rec NO_ECL DROP "^of these, stepped:" ${nx_adsp_rec_lisp}
+        --package-alias rec=rec-a32 ${nx_adsp_rec_second} ${CMAKE_CURRENT_LIST_DIR}/adsp_rec.lisp
+        --package-alias-clear ${CMAKE_CURRENT_LIST_DIR}/adsp_rec_main.lisp)
+    xspe_search_fixture(nx_adsp_rec_search TESTS nx_adsp_rec INPUT ${nx_adsp_rec_search_lisp})
+endif()
 # The BPMP (src/sys/nx/bpmp): ARM7TDMI execution from IRAM, FLOW_CTLR COP halt/wake,
 # LIC COP IRQ delivery and EVP vector dispatch (UNVERIFIED live boot).
 if(XSPE_BPMP)

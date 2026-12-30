@@ -464,6 +464,9 @@
            (arm-cp15-written cpu key value))
           ;; the cache operations (c7), and the arm11's TLB operations (c8): no cache, no TLB here; the
           ;; a9sys's TLB operations and the rest of its c9 and c15 told to the machine's hook
+          ;; and the a9sys's instruction cache's, all of it or a line (c7, c1 and c5, 0 and 1)
+          ((model-case (:a9sys (or (= key #x0710) (= key #x0750) (= key #x0751))) (t nil))
+           (arm-cp15-written cpu key value))
           ((and (= crn 7) (< key #x1000)) nil)
           ((model-case ((:arm926ej :arm11) (and (= crn 8) (< key #x1000))) (t nil))
            (arm-cp15-written cpu key value))

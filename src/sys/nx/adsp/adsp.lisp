@@ -92,6 +92,7 @@
   (gic-ppi-edge *adsp-gic* 0 30)
   (dev-reset *adsp-scu*)
   (adsp-tlb-drop-all)
+  (adsp-code-all-gone)
   (ape-adsp-wfi 0)
   nil)
 
@@ -198,11 +199,72 @@
 (defdevreg pl310 clean-invalidate-way #x7FC :place (dev-reg *pl310* #x7FC) :read 0)
 (define-device-access pl310 :read pl310-read :write pl310-write :reset pl310-registers-reset)
 
+;;; ---- blocks of its code (src/rec/nxadsp.lisp) --------------------------------------------------------
+;;; A kit with the recompiler runs the ADSP's code from DRAM in blocks, by the names that src/rec/a32.lisp's
+;;; DEFINE-A32-SYSTEM-BLOCKS says. A block is what so many ADSP-STEPs in a row do:
+;;;   - its instructions are at most those before a timer of the ADSP's own has its event (ADSP-TIMERS-LEFT), and the
+;;;     timers count them after it;
+;;;   - an access of a device finds the timers and *ADSP-INSNS* as its step would, those of the instructions before it
+;;;     counted first, and is the block's last instruction (LLE-DEVICE-TOUCHED), as is one that writes CP15 or the
+;;;     code, waits for an interrupt or lets one in (LLE-BLOCK-LEFT-P);
+;;;   - the interrupt lines are the first instruction's: only a device or a timer changes them.
+;;; A store of a CPU's to a page with a block goes through the bus (SOC-WATCH-CODE), and to a line of 256 bytes that a
+;;; block has code of it drops the page's blocks: data beside the code does not. What a device writes by itself is seen
+;;; when the ADSP is reset or invalidates its instruction cache.
+
+(define-code-watch :base #x80000000 :bytes #x100000000 :queue 255 :views (0) :stored t) ; +DRAM+, 4 GiB
+
+(defun soc-marked-code-written (pa bytes)
+  "a store of BYTES at physical PA, to a page with a mark of the ADSP's code"
+  (declare (type u64 pa) (type u32 bytes))
+  (code-range-check pa bytes)
+  nil)
+(defun adsp-code-all-gone ()
+  "every block of the ADSP's is dropped before the next one runs"
+  (setq *code-overflow* 1 *code-stored* 1)
+  nil)
+(defun soc-marked-code-replaced () (adsp-code-all-gone))
+
+(declaim (type u32 *lle-leave* *lle-in-block* *lle-block-touched* *lle-block-pc*) (type u64 *lle-code-at*))
+(defparameter *lle-leave* 0)            ; 1: the block ends with the instruction that runs
+(defparameter *lle-in-block* 0)
+(defparameter *lle-block-touched* 0)    ; 1: the instructions before the one that runs are counted
+(defparameter *lle-block-pc* 0)
+(defparameter *lle-code-at* 0)          ; the page of the block's code in DRAM
+(define-run-variables *lle-leave* *lle-in-block* *lle-block-touched* *lle-block-pc* *lle-code-at*)
+
+(defun lle-pass (n)
+  "N instructions of a block are counted; no timer has an event in them"
+  (declare (type u32 n))
+  (when (> n 0)
+    (setq *adsp-insns* (+ *adsp-insns* n))
+    (adsp-timers-count n))
+  nil)
+
+(defun lle-block-before ()
+  "how many instructions of the block are before the one at the pc: Thumb's are of two lengths"
+  (let ((pc (arm-pc *adsp*)) (at *lle-block-pc*) (n 0))
+    (declare (type u32 pc at n))
+    (if (logbitp 5 (arm-cpsr *adsp*))
+        (loop
+          (when (>= at pc) (return n))
+          (let ((first (wmem-read 16 (logior *lle-code-at* (logand at #xFFF)) :le)))
+            (setq at (+ at (if (isa.a32::thumb32-first-p first) 4 2))
+                  n (+ n 1))))
+        (ash (- pc at) -2))))
+
+(defun lle-device-touched ()
+  (when (and (= *lle-in-block* 1) (= *lle-block-touched* 0))
+    (setq *lle-leave* 1 *lle-block-touched* 1)
+    (lle-pass (lle-block-before)))
+  nil)
+
 ;;; ---- the bus ----------------------------------------------------------------------------------------
 
 (defun adsp-word-read (a)
   "the word at the ADSP's A (aligned) outside DRAM"
   (declare (type u32 a))
+  (lle-device-touched)
   (cond ((< a #x40) (ape-read32 (+ #x702EF700 a)))
         ((< a #x400000)
          (when (= *adsp-rom-said* 0)
@@ -217,6 +279,7 @@
 
 (defun adsp-word-write (a v mask)
   (declare (type u32 a v mask))
+  (lle-device-touched)
   (cond ((< a #x40) (ape-write32 (+ #x702EF700 a) v mask))
         ((< a #xC00000) (aram-write32 a v mask))
         ((< a #xC02000) (adsp-periph-write (logand a #x1FFC) v mask))
@@ -248,6 +311,7 @@
       (let ((a (tmc-translate-checked *mc* #xAB8 pa +tmc-dir-compat+)))
         (declare (type u64 a))
         (when (= a +tmc-fault+) (setq a pa *adsp-look-broken* 1))
+        (when (< a +dram+) (lle-device-touched))
         (when (and (= *adsp-look* 1) (= *adsp-wait-watch* *soc-watch-gen*)) (adsp-look-read pa a))
         (soc-read a size))))
 
@@ -256,7 +320,10 @@
   (declare (type u32 pa size v))
   (if (adsp-direct-p pa)
       (adsp-word-write (logand pa #xFFFFFFFC) (wrap 32 (ash v (dev-lane-shift pa))) (dev-lane-mask pa size))
-      (soc-write (tmc-translate *mc* #xAB8 pa) size v))
+      (let ((a (tmc-translate *mc* #xAB8 pa)))
+        (declare (type u64 a))
+        (when (< a +dram+) (lle-device-touched))
+        (soc-write a size v)))
   nil)
 
 (defun adsp-walk-read32 (a) (declare (type u32 a)) (adsp-phys-read a 4))
@@ -359,8 +426,12 @@
 
 (defun arm-cp15-written (cpu key value)
   "the ADSP's CP15: update PAR on stage-1 AT translations (c7, c8, 0..3) when the MMU is enabled; the TLB's
-   maintenance (c8), and what the walk reads (c1, c2, c3, and c13's ASID)"
+   maintenance (c8), and what the walk reads (c1, c2, c3, and c13's ASID); and the instruction cache's maintenance (c7,
+   c1 and c5): code that a device wrote to memory by itself is seen from there on, as on the A9. A block ends with such
+   a write (LLE-BLOCK-LEFT-P)"
   (declare (type arm cpu) (type (unsigned-byte 16) key) (type (unsigned-byte 32) value) (ignore cpu))
+  (setq *lle-leave* 1)
+  (when (or (= key #x0710) (= key #x0750) (= key #x0751)) (adsp-code-all-gone))
   (let ((cp (arm-cp15 *adsp*)))
     (when (and (= (logand key #xFFFC) #x0780) (logbitp 0 (aref cp +cp15-control+)))
       (multiple-value-bind (pa fs)
@@ -420,6 +491,93 @@
   "1 while the ADSP runs, a step of it in each step of the machine"
   (if (and (= *adsp-run* 1) (= *adsp-stop* 0)) 1 0))
 
+(defun adsp-ran ()
+  "after what the ADSP ran: whether it waits for an interrupt, told, and an exception that it raised, taken"
+  (let ((c *adsp*))
+    (ape-adsp-wfi (arm-halted c))
+    (unless (= (arm-exc c) 0)
+      (setq *adsp-look-broken* 1)
+      (let ((e (arm-exc c)) (pc (arm-pc c)))
+        (when (< *adsp-said* 64)
+          (setq *adsp-said* (+ *adsp-said* 1))
+          (say 1 "nx adsp: exception " (udec e) " (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at "
+               (hex pc 8) " after " (udec *adsp-insns*) " instructions")
+          (adsp-say-regs))
+        (when (= (arm-take-exception c) 0)
+          (setq *adsp-stop* 1)
+          (say 0 "nx adsp: stopped at " (hex pc 8) " (an UNPREDICTABLE step)")
+          (adsp-say-regs)))))
+  nil)
+
+(defun adsp-step-done ()
+  "the instruction that ran is counted"
+  (setq *adsp-insns* (+ *adsp-insns* 1))
+  (adsp-ptmr-tick)
+  (adsp-ran))
+
+(defun lle-blocks-run-p ()
+  "may the ADSP run a block? Not in a look for a wait, which asks of each instruction"
+  (and (= *adsp-run* 1) (= *adsp-stop* 0) (/= *adsp-look* 1) (= (arm-halted *adsp*) 0)
+       (let ((cpu *adsp*)) (with-isa (isa.a32::a32) (not (interrupt-p))))))
+
+(defun lle-quiet-insns (most)
+  "how many instructions, up to MOST, the ADSP may run at once before a timer of its own has its event"
+  (declare (type u64 most))
+  (wrap 32 (min most #xFFFFFFFF (adsp-timers-left))))
+
+(defun lle-block-begin ()
+  "a block of the ADSP's runs from its pc"
+  (setq *lle-leave* 0 *lle-block-touched* 0 *lle-in-block* 1 *lle-block-pc* (arm-pc *adsp*)
+        *ape-master* 1)
+  nil)
+
+(defun lle-block-end (ran)
+  "the block ran RAN instructions"
+  (declare (type u32 ran))
+  (setq *lle-in-block* 0 *ape-master* 0)
+  (if (= *lle-block-touched* 1)
+      (adsp-step-done)                  ; those before the access of a device are counted
+      (progn (lle-pass ran) (adsp-ran)))
+  nil)
+
+(defun lle-block-left-p (cpu)
+  (declare (type arm cpu))
+  (or (= *lle-leave* 1) (/= *code-stored* 0) (/= (arm-halted cpu) 0)
+      (with-isa (isa.a32::a32) (interrupt-p))))
+
+(defun lle-code-page (va)
+  "the page of DRAM that holds the ADSP's code at VA, counted from the first; all ones for a VA with none"
+  (declare (type u32 va))
+  (let ((pa va) (fs 0))
+    (declare (type u32 pa fs))
+    (when (logbitp 0 (aref (arm-cp15 *adsp*) +cp15-control+))
+      (multiple-value-setq (pa fs) (adsp-mmu-translate va nil (= (logand (arm-cpsr *adsp*) #x1F) #x10))))
+    (if (or (/= fs 0) (adsp-direct-p pa))
+        #xFFFFFFFF
+        (let ((a (tmc-translate-checked *mc* #xAB8 pa +tmc-dir-compat+)))
+          (declare (type u64 a))
+          (if (or (= a +tmc-fault+) (< a +dram+) (>= (- a +dram+) #x100000000)
+                  (= (soc-ram-fetch-direct-p (logand a #xFFFFFFFFFFFFF000) *soc-ns*) 0))
+              #xFFFFFFFF
+              (progn (setq *lle-code-at* (logand a #xFFFFFFFFFFFFF000))
+                     (wrap 32 (ash (- a +dram+) -12))))))))
+
+(defun lle-code-read (bits va)
+  "BITS (16 or 32) of a block's code at VA, in the page LLE-CODE-PAGE found; that page then holds code"
+  (declare (type u32 bits va))
+  (let ((p (logior *lle-code-at* (logand va #xFFF))))
+    (declare (type u64 p))
+    (code-mark p)
+    (soc-watch-code p)
+    (if (= bits 16) (wmem-read 16 p :le) (wmem-read 32 p :le))))
+
+(declaim (notinline lle-blocks))
+(defun lle-blocks (most)
+  "run blocks of the ADSP, up to MOST instructions or until something else has to happen; -> the instructions run, 0
+   where it must step (the recompiler's glue defines it, src/rec/nxadsp.lisp)"
+  (declare (type u64 most) (ignore most))
+  0)
+
 (defun adsp-step ()
   "one step of the ADSP when it runs; its reset followed"
   (when (= (adsp-quiet-p) 1) (return-from adsp-step nil))
@@ -439,25 +597,28 @@
         (setq *ape-master* 1)
         (arm-step c)
         (setq *ape-master* 0)
-        (setq *adsp-insns* (+ *adsp-insns* 1))
-        (adsp-ptmr-tick)
-        (ape-adsp-wfi (arm-halted c))
-        (unless (= (arm-exc c) 0)
-          (setq *adsp-look-broken* 1)
-          (let ((e (arm-exc c)) (pc (arm-pc c)))
-            (when (< *adsp-said* 64)
-              (setq *adsp-said* (+ *adsp-said* 1))
-              (say 1 "nx adsp: exception " (udec e) " (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at "
-                   (hex pc 8) " after " (udec *adsp-insns*) " instructions")
-              (adsp-say-regs))
-            (when (= (arm-take-exception c) 0)
-              (setq *adsp-stop* 1)
-              (say 0 "nx adsp: stopped at " (hex pc 8) " (an UNPREDICTABLE step)")
-              (adsp-say-regs))))))
+        (adsp-step-done)))
     (if (or (= *adsp-run* 0) (/= *adsp-stop* 0))
         (setq *adsp-quiet-valid* 1 *adsp-quiet-gen* *soc-halt-gen*)
         (setq *adsp-quiet-valid* 0)))
   nil)
+
+(defun adsp-run (n)
+  "N steps of the ADSP in a row, in blocks where it may -> how many were single steps"
+  (declare (type u32 n))
+  (let ((steps 0))
+    (declare (type u32 steps))
+    (loop
+      (when (= n 0) (return steps))
+      (let ((ran 0))
+        (declare (type u32 ran))
+        (when (= (adsp-quiet-p) 0)
+          (adsp-lines)
+          (setq ran (wrap 32 (lle-blocks n))))
+        (when (= ran 0)
+          (adsp-step)
+          (setq ran 1 steps (+ steps 1)))
+        (setq n (- n ran))))))
 
 ;;; ---- waiting (core/waitturn.lisp's proof, a step at a time) --------------------------------------------
 
@@ -675,7 +836,13 @@
                 (arm-cpsr c) (aref *adsp-wait-rows* (+ b 17)))))))
   nil)
 
+(declaim (notinline lle-blocks-say))
+(defun lle-blocks-say ()
+  "the blocks' line of the summary (src/rec/nxadsp.lisp)"
+  nil)
+
 (defun adsp-say-summary ()
   (when (> *adsp-insns* 0)
     (say 0 "nx adsp: instructions " (udec *adsp-insns*) ", pc " (hex (arm-pc *adsp*) 8) ", stopped "
-         (udec *adsp-stop*) ", waiting for an interrupt " (udec (arm-halted *adsp*)))))
+         (udec *adsp-stop*) ", waiting for an interrupt " (udec (arm-halted *adsp*)))
+    (lle-blocks-say)))

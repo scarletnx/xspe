@@ -848,6 +848,7 @@
              "try to run a recompiled block (or chain within MAX, stopping before STOP) at CPU's PC ->
               instructions run, or 0 when the caller should step via A64-STEP"
              (declare (type a64 cpu) (type u64 stop) (type u32 max))
+             (rec-region-following)     ; before *REC-A57-FOUND* is asked, which needs no lookup
              (when (/= *rec-a57-code-dirty* 0) (rec-a57-drain-dirty))
              (let ((k (isa.a64::a64-core-slot cpu)) (pc (a64-pc cpu)))
                (declare (type u32 k) (type u64 pc))
