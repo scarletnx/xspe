@@ -6,6 +6,7 @@
 # - ctil --eval loads XSPE_CORE_PLAN + CPU ISAs + XSPE_ISEL_CORE + XSPE_ISEL_X86 cleanly without XSPE_CORE_EXT,
 #   with the shared scalar float helpers (fconst, fexp2, flog2, fsin, fcos, fapprox, fpow, fsat, fmax2, fmin2, fclamp) defined in :core.
 cmake_minimum_required(VERSION 3.28)
+include("${CMAKE_CURRENT_LIST_DIR}/../caches.cmake")
 foreach(v CTIL PLAN EXT CORE ISEL_CORE JUDGES X86 PPC SPU MIPS VU A64 ISEL_X86 OUT)
     if(NOT DEFINED ${v})
         message(FATAL_ERROR "core_plan_split.cmake: -D${v}=... is required")
@@ -65,16 +66,34 @@ file(WRITE "${OUT}/check.lisp" "(in-package :core)
   (error \"core_plan_split: fconst :f32 1.0 mismatch\"))
 (unless (= (fclamp (fconst :f32 2.0) (fconst :f32 0.0) (fconst :f32 1.0)) #x3F800000)
   (error \"core_plan_split: fclamp mismatch\"))
+(unless (find-cost-model 'generic-cpu nil)
+  (error \"core_plan_split: generic-cpu missing from XSPE_CORE_PLAN\"))
+(format t \"hooks: ~S~%\" (mapcar #'car *identity-rewrite-hooks*))
 (format t \"core_plan_split: ok~%\")
 ")
 
 set(inputs ${PLAN} ${X86} ${PPC} ${SPU} ${MIPS} ${VU} ${A64} ${ISEL_CORE} ${ISEL_X86} "${OUT}/check.lisp")
 list(REMOVE_DUPLICATES inputs)
-execute_process(COMMAND ${CTIL} --eval ${inputs}
+execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${inputs}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "core_plan_split: ctil --eval failed (${rc}):\n${err}\n${out}")
 endif()
 if(NOT out MATCHES "core_plan_split: ok")
     message(FATAL_ERROR "core_plan_split: unexpected output:\n${out}")
+endif()
+
+# Every core:identity-rewrite hook loaded by XSPE_CORE must also be loaded by XSPE_CORE_PLAN
+file(WRITE "${OUT}/hooks.lisp" "(in-package :core)
+(format t \"hooks: ~S~%\" (mapcar #'car *identity-rewrite-hooks*))
+")
+execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${CORE} "${OUT}/hooks.lisp"
+    OUTPUT_VARIABLE full_out ERROR_VARIABLE full_err RESULT_VARIABLE full_rc)
+if(NOT full_rc EQUAL 0)
+    message(FATAL_ERROR "core_plan_split: full XSPE_CORE hooks check failed (${full_rc}):\n${full_err}\n${full_out}")
+endif()
+string(REGEX MATCH "hooks: [^\n]*" plan_hooks "${out}")
+string(REGEX MATCH "hooks: [^\n]*" full_hooks "${full_out}")
+if(NOT plan_hooks OR NOT plan_hooks STREQUAL full_hooks)
+    message(FATAL_ERROR "core_plan_split: identity-rewrite hooks mismatch:\n  XSPE_CORE_PLAN: ${plan_hooks}\n  XSPE_CORE:      ${full_hooks}")
 endif()

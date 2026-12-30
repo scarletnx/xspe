@@ -1484,7 +1484,7 @@ add_test(NAME cmake_win_tls_probe COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOUR
          -DBIN=${CMAKE_CURRENT_BINARY_DIR}/win_tls_probe -DCC=${CMAKE_C_COMPILER}
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/win_tls_probe.cmake)
 # XSPE_CORE_PLAN / XSPE_CORE_EXT split: non-CPU core files and GPU-only handles.lisp stay out of CPU plan searches (#3969 item 4)
-add_test(NAME cmake_core_plan_split COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+add_test(NAME cmake_core_plan_split COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
          "-DPLAN=${XSPE_CORE_PLAN}" "-DEXT=${XSPE_CORE_EXT}" "-DCORE=${XSPE_CORE}"
          "-DISEL_CORE=${XSPE_ISEL_CORE}" "-DJUDGES=${xspe_plan_set_judges}"
          "-DX86=${XSPE_X86}" "-DPPC=${XSPE_PPC}" "-DSPU=${XSPE_SPU}" "-DMIPS=${XSPE_MIPS}"
