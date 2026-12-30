@@ -4643,12 +4643,7 @@
            (ctx (list leaf-cost-fn alternatives-fn bind-target *bind-target* *plan-cost* *tile-cost*
                       *unify-hook* *rewrites* *uwidth-leaf* *tile-local-choice* *isel-host*
                       *cover-retry-cycles* core:*cost-cpu* *field-widths* *sized-forms*))
-           (buckets (gethash ctiles *lane-body-memo*))
-           (bucket (find-if (lambda (b) (every #'eq (car b) ctx)) buckets))
-           (tab (if bucket (cdr bucket)
-                    (let ((h (make-hash-table :test 'equal)))
-                      (setf (gethash ctiles *lane-body-memo*)
-                            (cons (cons ctx h) (if (>= (length buckets) 32) (subseq buckets 0 31) buckets))) h)))
+           (tab (cdar (setf (gethash ctiles *lane-body-memo*) (core::ctx-tables-used (gethash ctiles *lane-body-memo*) ctx 32))))
            (env-key (list :env width params leaf-width constant-lanes lifted-widths
                           *whole-leaves* *length-ties* *local-choices-off* hl rf bf))
            (key (cons body (cdr env-key))))
