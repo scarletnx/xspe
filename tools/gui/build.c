@@ -1489,7 +1489,8 @@ static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int all
 	const char *base_defs[] = {cc_def,
 				   "XSPE_BUILD_XCC=ON",
 				   "XSPE_PLAN_SET=OFF",
-				   "XSPE_GPU=none",
+				   "XSPE_GPU=sw",
+				   "XSPE_GPUS=sw",
 				   "XSPE_WINDOW_HOST=none",
 				   "XSPE_AUDIO_HOST=none",
 				   "XSPE_INPUT_HOST=none",
@@ -1509,7 +1510,7 @@ static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int all
 	defs[nd] = NULL;
 	BuildOpts xo = *o;
 	xo.machine = "cbc";
-	xo.mode = "hle";
+	xo.mode = "lle";
 	xo.out = xdir;
 	xo.defs = defs;
 	xo.configure_only = 0;
