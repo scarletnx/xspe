@@ -720,19 +720,17 @@
         (let ((lr (aref (a64-x (aref *k-cpu* *thr-current*)) 30)))
           (declare (type (unsigned-byte 64) lr))
           (setq *nvn-zero* (wrap 64 (+ *nvn-zero* 1)))
-          (host-write-string "nvn: [trace] thread ")
-          (host-write-udec (aref *k-id* *thr-current*))
-          (host-write-string (if (= loader 0) ", nvnBootstrapLoader " ", nvnDeviceGetProcAddress "))
+          (format t "nvn: [trace] thread ~D~A" (aref *k-id* *thr-current*)
+                    (if (= loader 0) ", nvnBootstrapLoader " ", nvnDeviceGetProcAddress "))
           (if (= name-addr 0) (host-write-string "(no name)") (say-wide-name name-addr))
-          (host-write-string " -> 0, lr ")
-          (host-write-hex lr 10)
+          (format t " -> 0, lr ~10,'0X" lr)
           (say-module-at lr)
-          (host-write-string (case *hook-resolve-why*
-                               (1 ": the name's address is 0")
-                               (2 ": no hook has the name")
-                               (3 ": its hook has no body")
-                               (t ": no hook site is free")))
-          (host-newline))))
+          (format t "~A~%"
+                    (case *hook-resolve-why*
+                      (1 ": the name's address is 0")
+                      (2 ": no hook has the name")
+                      (3 ": its hook has no body")
+                      (t ": no hook site is free"))))))
   stub)
 
 (defmacro hook-attach-match-p (addr h len)

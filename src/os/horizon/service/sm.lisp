@@ -59,8 +59,7 @@
 
 (defun sm-say-name (w)
   (declare (type (unsigned-byte 64) w))
-  (host-write-string "0x")
-  (host-write-hex w 16)
+  (format t "0x~16,'0X" w)
   nil)
 
 (defun sm-tipc-shaped ()

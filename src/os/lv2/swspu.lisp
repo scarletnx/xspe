@@ -130,9 +130,6 @@
 
 (defun swg-spu-status ()
   "print Cell SPU compute offload counts"
-  (host-write-string ", spu ") (host-write-udec *swg-spu-dispatches*)
-  (host-write-string " dispatches (") (host-write-udec *swg-spu-n*)
-  (host-write-string " SPUs, ") (host-write-udec *swg-spu-pipes-ok*)
-  (host-write-string " ok, ") (host-write-udec *swg-spu-pipes-refused*)
-  (host-write-string " ppu-fallback)")
+  (format t ", spu ~D dispatches (~D SPUs, ~D ok, ~D ppu-fallback)" *swg-spu-dispatches* *swg-spu-n* *swg-spu-pipes-ok*
+            *swg-spu-pipes-refused*)
   nil)

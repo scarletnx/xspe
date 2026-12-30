@@ -185,12 +185,7 @@
   (declare (type (unsigned-byte 32) k) (type (unsigned-byte 64) a0 a1 a2 a3 caller))
   (host-write-string "hooks: ")
   (hook-say-name k)
-  (host-write-string " (x0 ") (host-write-hex a0 10)
-  (host-write-string ", x1 ") (host-write-hex a1 10)
-  (host-write-string ", x2 ") (host-write-hex a2 10)
-  (host-write-string ", x3 ") (host-write-hex a3 10)
-  (host-write-string ", called from ") (host-write-hex caller 10)
-  (host-write-string ")")
+  (format t " (x0 ~10,'0X, x1 ~10,'0X, x2 ~10,'0X, x3 ~10,'0X, called from ~10,'0X)" a0 a1 a2 a3 caller)
   nil)
 
 (defun hook-verify-run (cpu site k)

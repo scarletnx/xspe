@@ -35,7 +35,7 @@
     (4 (host-write-string "audio"))
     (5 (host-write-string "Operamath"))
     (15 (host-write-string "International"))
-    (t (host-write-string "folio ") (host-write-udec folio))))
+    (t (format t "folio ~D" folio))))
 
 (declaim (notinline pf-say-name))
 
@@ -48,8 +48,7 @@
         (host-write-string " vector -")
         (host-write-udec (* 4 (logand n #xFFFF))))
       (progn
-        (host-write-string "SWI ")
-        (host-write-hex n 6)))
+        (format t "SWI ~6,'0X" n)))
   (host-write-string " ")
   (pf-say-name n)
   nil)
@@ -60,8 +59,7 @@
   (when (>= *fmt-verbose* 0)
     (host-write-string "portfolio: refused: ")
     (pf-say-call n)
-    (host-write-string " is not implemented")
-    (host-newline))
+    (format t " is not implemented~%"))
   (pf-halt +pf-halt-refused+ n)
   nil)
 

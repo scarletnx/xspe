@@ -220,15 +220,8 @@
   (declare (type (unsigned-byte 64) addr lr) (type (unsigned-byte 32) w))
   (when (< *lock-taken-said* 8)
     (setq *lock-taken-said* (+ *lock-taken-said* 1))
-    (host-write-string "nx: note: the lock word ")
-    (host-write-hex addr 10)
-    (host-write-string " says ")
-    (host-write-hex w 8)
-    (host-write-string ", whose tag is no thread of ours: taken in ")
-    (host-write-string where)
-    (host-write-string ", lr ")
-    (host-write-hex lr 10)
-    (host-newline)))
+    (format t "nx: note: the lock word ~10,'0X says ~8,'0X, whose tag is no thread of ours: taken in ~A, lr ~
+              ~10,'0X~%" addr w where lr)))
 
 (defsvc arbitrate-lock
   (let ((r (check-word address)))

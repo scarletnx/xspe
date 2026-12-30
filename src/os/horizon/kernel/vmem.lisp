@@ -523,10 +523,9 @@
   (declare (type (unsigned-byte 64) n))
   (let ((kib (ldb (byte 10 10) n)) (b (ldb (byte 10 0) n)))
     (declare (type (unsigned-byte 32) kib b))
-    (host-write-udec (ash n -20))
-    (host-write-string " MiB")
-    (when (/= kib 0) (host-write-string " ") (host-write-udec kib) (host-write-string " KiB"))
-    (when (/= b 0) (host-write-string " ") (host-write-udec b) (host-write-string " bytes")))
+    (format t "~D MiB" (ash n -20))
+    (when (/= kib 0) (format t " ~D KiB" kib))
+    (when (/= b 0) (format t " ~D bytes" b)))
   nil)
 
 (defun vm-say-heap ()
@@ -538,8 +537,7 @@
     (vm-say-size (vm-total))
     (host-write-string " it was told; ")
     (vm-say-size (max 0 (- (vm-budget) *vm-heap* *vm-phys*)))
-    (host-write-string " of that total left for its physical memory")
-    (host-newline))
+    (format t " of that total left for its physical memory~%"))
   nil)
 
 ;; svcSetHeapSize: a heap of whole units
