@@ -27,31 +27,41 @@
 ;; SSAT, USAT ([instrs32] SSAT_Op_A, USAT_Op_A): Rn shifted (LSL or ASR,
 ;; DecodeImmShift(sh:'0', imm5)), read signed, saturated to SAT bits
 (defmacro ssat-op (d n sat shift-type shift-amount &key unsigned)
-  (let ((x (gensym "X")) (v (gensym "V")))
+  (let ((x (gensym "X")) (lo (gensym "LO")) (hi (gensym "HI")))
     `(let* ((,x (sext 32 (shift-value (r ,n) ,shift-type ,shift-amount (reg-field cpsr c))))
-            (,v ,(if unsigned `(sat-unsigned ,sat ,x) `(sat-signed ,sat ,x))))
-       (set-r ,d (wrap 32 ,v))
-       (when (/= ,v ,x) (set-reg-field cpsr q 1)))))
+            (,lo ,(if unsigned 0 `(- (ash 1 (- ,sat 1)))))
+            (,hi ,(if unsigned `(- (ash 1 ,sat) 1) `(- (ash 1 (- ,sat 1)) 1))))
+       (set-r ,d (wrap 32 (saturate ,lo ,hi ,x)))
+       (when (or (< ,x ,lo) (> ,x ,hi)) (set-reg-field cpsr q 1)))))
 
 ;; SSAT16, USAT16 ([instrs32] SSAT16_Op_A, USAT16_Op_A): each halfword
 (defmacro ssat16-op (d n sat &key unsigned)
-  (let ((lo (gensym "LO")) (hi (gensym "HI")) (slo (gensym "SLO")) (shi (gensym "SHI")))
+  (let ((lo (gensym "LO")) (hi (gensym "HI"))
+        (lbound (gensym "LB")) (hbound (gensym "HB")))
     `(let* ((,lo (sext 16 (r ,n))) (,hi (sext 16 (ash (r ,n) -16)))
-            (,slo ,(if unsigned `(sat-unsigned ,sat ,lo) `(sat-signed ,sat ,lo)))
-            (,shi ,(if unsigned `(sat-unsigned ,sat ,hi) `(sat-signed ,sat ,hi))))
-       (set-r ,d (logior (ash (wrap 16 ,shi) 16) (wrap 16 ,slo)))
-       (when (or (/= ,slo ,lo) (/= ,shi ,hi)) (set-reg-field cpsr q 1)))))
+            (,lbound ,(if unsigned 0 `(- (ash 1 (- ,sat 1)))))
+            (,hbound ,(if unsigned `(- (ash 1 ,sat) 1) `(- (ash 1 (- ,sat 1)) 1))))
+       (set-r ,d (logior (ash (wrap 16 (saturate ,lbound ,hbound ,hi)) 16)
+                         (wrap 16 (saturate ,lbound ,hbound ,lo))))
+       (when (or (< ,lo ,lbound) (> ,lo ,hbound) (< ,hi ,lbound) (> ,hi ,hbound))
+         (set-reg-field cpsr q 1)))))
 
 ;; QADD, QSUB, QDADD, QDSUB ([instrs32] QADD_Op_A ...): Rm plus or minus
 ;; Rn (doubled, saturated, for QDADD and QDSUB), saturated to 32 bits
 (defmacro qadd-op (d m n &key sub double)
   (let ((b (gensym "B")) (v (gensym "V")) (x (gensym "X")))
-    `(let* ((,b ,(if double `(sats 32 (* 2 (sext 32 (r ,n)))) `(sext 32 (r ,n))))
-            (,x (,(if sub '- '+) (sext 32 (r ,m)) ,b))
-            (,v (sats 32 ,x)))
-       (set-r ,d (wrap 32 ,v))
-       (when (or (/= ,v ,x) ,@(when double `((= (sats-p 32 (* 2 (sext 32 (r ,n)))) 1))))
-         (set-reg-field cpsr q 1)))))
+    (if double
+        `(let* ((,b (sext 32 (wrap 32 (sats 32 (ash (sext 32 (r ,n)) 1)))))
+                (,x (,(if sub '- '+) (sext 32 (r ,m)) ,b))
+                (,v (sats 32 ,x)))
+           (set-r ,d (wrap 32 ,v))
+           (when (or (= (sats-p 32 ,x) 1) (= (sats-p 32 (ash (sext 32 (r ,n)) 1)) 1))
+             (set-reg-field cpsr q 1)))
+        `(let* ((,b (sext 32 (r ,n)))
+                (,x (,(if sub '- '+) (sext 32 (r ,m)) ,b))
+                (,v (sats 32 ,x)))
+           (set-r ,d (wrap 32 ,v))
+           (when (/= ,v ,x) (set-reg-field cpsr q 1))))))
 
 ;; the parallel instructions ([instrs32] SADD16_Op_A ... UHSUB8_Op_A): lane
 ;; I of Rn and Rm (W bits), read signed or not; OPS the operation of each
@@ -112,7 +122,10 @@
 (defmacro usad8-op (d n m a)
   `(set-r ,d (wrap 32 (+ ,(if a `(r ,a) 0)
                          ,@(loop for i below 4
-                                 collect `(absdiff 8 (bit-field (r ,n) ,(* 8 i) 8) (bit-field (r ,m) ,(* 8 i) 8)))))))
+                                 for x = (gensym "A") for y = (gensym "B")
+                                 collect `(let ((,x (bit-field (r ,n) ,(* 8 i) 8))
+                                                (,y (bit-field (r ,m) ,(* 8 i) 8)))
+                                            (if (< ,x ,y) (- ,y ,x) (- ,x ,y))))))))
 
 ;; PKHBT, PKHTB ([instrs32] PKH_Op_A): Rm shifted (LSL for BT, ASR for TB);
 ;; BT keeps Rn's low half and the shifted value's high half, TB the other way
