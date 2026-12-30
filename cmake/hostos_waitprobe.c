@@ -51,3 +51,7 @@ XABIU(time_nsec_bits, "time-nsec-bits", 8 * sizeof(((struct _umtx_time *)0)->_ti
 XABIU(time_clock, "time-clock", offsetof(struct _umtx_time, _clockid));
 XABIU(clock_monotonic, "clock-monotonic", CLOCK_MONOTONIC);
 #endif
+
+#if defined(XSPE_PROBE_MAIN)
+int main(void) { return 0; }
+#endif

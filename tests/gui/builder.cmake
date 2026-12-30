@@ -105,11 +105,8 @@ exec '${CC}' \"$@\"
         message(FATAL_ERROR "xcc with --xcc-libc: ${rc}\n${text}")
     endif()
     file(READ ${OUT}/xcc/answers.txt got)
-    # an xcc isn't asked for the facts of a sleep on a word yet (cmake/hostos.cmake, _xspe_hostos_wait), and its kit waits on
-    # condition variables: they are missing there, and nothing else is
-    string(REGEX REPLACE "\n +:wait-abi \\([^)]*\\)" "" want_xcc "${want}")
-    if(NOT got STREQUAL want_xcc)
-        message(FATAL_ERROR "xcc with --xcc-libc:\n--- CMake\n${want_xcc}--- the builder\n${got}")
+    if(NOT got STREQUAL want)
+        message(FATAL_ERROR "xcc with --xcc-libc:\n--- CMake\n${want}--- the builder\n${got}")
     endif()
 endif()
 if(NEXT_CC)
