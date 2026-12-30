@@ -1,6 +1,5 @@
 ;;;; i9frame.lisp - the presenter where an Intel GPU is the GPU host (XSPE_GPU=i915): the GPU fills guest memory; pictures shown, shot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#6102): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; The GPU is reached through the freebsd-drm host (src/isa/i915/drm.lisp): its render node only, no
 ;;;; mode setting, no register of the device written. Two buffers: the batch (buffer 0) and the fill
@@ -27,32 +26,36 @@
 
 (in-package :present)
 
-(defconstant +i9-pic-max+ 2073600 "1920 x 1080")
 (defconstant +i9-buffer-bytes+ #x1000000 "each buffer: 16 MiB")
 (defconstant +i9-wc-read-factor+ (erratum-price (isa-model 'isa.i915::i915) :wc-read-factor 1)
   "CPU readback cost factor of a write-combined map over a cached map, derived from the model's errata rows")
 (declaim (type u32 *i9-batch-pixels*))
 (defparameter *i9-batch-pixels* 262144 "a batch's pixels at most: 131072 commands of 5 dwords, 2.5 MiB")
 
-(declaim (type u8 *i9-open* *i9-screen* *i9-gpu*) (type u32 *i9-pic-w* *i9-pic-h* *i9-shown-w* *i9-shown-h*)
-         (type u64 *i9-frames* *i9-fills* *i9-batches* *i9-pixels* *i9-failed*))
-(defparameter *i9-open* 0)
-(defparameter *i9-screen* 0)
+(declaim (type u8 *i9-gpu*)
+         (type u64 *i9-fills* *i9-batches* *i9-pixels* *i9-failed*))
 (defparameter *i9-gpu* 0 "1 while the device takes batches")
-(defparameter *i9-pic-w* 0)
-(defparameter *i9-pic-h* 0)
-(defparameter *i9-shown-w* 640)
-(defparameter *i9-shown-h* 480)
-(defparameter *i9-frames* 0)
 (defparameter *i9-fills* 0)
 (defparameter *i9-batches* 0)
 (defparameter *i9-pixels* 0)
 (defparameter *i9-failed* 0)
 
-(declaim (type (simple-array u32 (2073600)) *i9-pic*))
-(defvar *i9-pic* (make-array 2073600 :element-type 'u32 :initial-element 0))
 (defvar *i9* (make-i915-drm))
 (declaim (type i915-drm *i9*))
+
+(declaim (notinline present-i9-raster-close))
+(defun present-i9-raster-close ()
+  "overridden by i9raster.lisp to settle in-flight ring slots, print raster counts, and reset state on close"
+  nil)
+
+(define-screen-frame i9
+  :max-w 1920 :max-pixels 2073600
+  :sw-zpass t :pair-summary t
+  :after-open ((setq *i9-gpu* (i9-gpu-open)))
+  :before-close ((present-i9-raster-close)
+                 (present-i9-status))
+  :close-device ((i915-drm-close *i9*)
+                 (setq *i9-gpu* 0)))
 
 (defun i9-gpu-open ()
   "the device, a context, the batch and the target buffer -> 1, or 0 (said why)"
@@ -72,27 +75,6 @@
           (host-newline)
           (i915-drm-close d)
           0))))
-
-(declaim (notinline present-pair-summary present-i9-raster-close present-sw-zpass-reset))
-(defun present-sw-zpass-reset ()
-  "reset software rasterizer ZPASS occlusion query state on presenter open/close (defined in swraster.lisp)"
-  nil)
-
-(defun present-open (width height mode)
-  "the platform's screen: MODE 0 a window if there is a display, 1 a window, 2 offscreen -> 0, or negative"
-  (declare (type u32 width height mode))
-  (when (= *i9-open* 1)
-    (return-from present-open 0))
-  (let ((r (host-scr-open width height (logand mode 3))))
-    (declare (type s32 r))
-    (unless (= r 0)
-      (return-from present-open r)))
-  (setq *i9-open* 1 *i9-screen* 1 *i9-frames* 0)
-  (setf (pr-open *present*) 1 (pr-frames *present*) 0)
-  (present-sw-zpass-reset)
-  (present-pair-reset)
-  (setq *i9-gpu* (i9-gpu-open))
-  0)
 
 (defun present-i9-gpu () "1 while the GPU takes batches" *i9-gpu*)
 
@@ -169,83 +151,4 @@
   (host-write-string ", failed ") (host-write-udec *i9-failed*)
   (host-write-string ", frames shown ") (host-write-udec *i9-frames*)
   (host-newline)
-  nil)
-
-(defun present-poll ()
-  "1 once the window was asked to close"
-  (if (= *i9-screen* 1) (if (= (host-scr-poll) 1) 1 0) 0))
-
-(defun present-picture (width height)
-  "begin a WIDTH x HEIGHT picture -> 1, or 0 when the presenter is closed or the picture is empty or
-   larger than 1920 x 1080 pixels"
-  (declare (type u32 width height))
-  (if (or (= *i9-open* 0) (= width 0) (= height 0) (> width 1920) (> (* width height) +i9-pic-max+))
-      0
-      (progn (setq *i9-pic-w* width *i9-pic-h* height) 1)))
-
-(defmacro present-picture-put (i rgba)
-  "pixel I of the picture (rows packed): R in the low byte, alpha in the top"
-  `(setf (aref *i9-pic* ,i) (wrap 32 ,rgba)))
-
-(defun present-picture-guest (ea)
-  "the picture's pixels from guest memory at EA, R G B A bytes, rows packed"
-  (declare (type u32 ea))
-  (dotimes (i (* *i9-pic-w* *i9-pic-h*))
-    (setf (aref *i9-pic* i) (mem-read 32 (wrap 32 (+ ea (* 4 i))) :le)))
-  nil)
-
-(defun i9-screen-show (w h)
-  (declare (type u32 w h))
-  (setq *i9-shown-w* w *i9-shown-h* h *i9-frames* (+ *i9-frames* 1))
-  (setf (pr-frames *present*) *i9-frames*)
-  (frame-shown)
-  (when (= *i9-screen* 1)
-    (host-scr-show w h))
-  nil)
-
-(defun present-show ()
-  "the picture to the screen"
-  (when (= *i9-open* 1)
-    (host-scr-begin *i9-pic-w* *i9-pic-h*)
-    (dotimes (i (* *i9-pic-w* *i9-pic-h*))
-      (host-scr-put i (aref *i9-pic* i)))
-    (i9-screen-show *i9-pic-w* *i9-pic-h*))
-  nil)
-
-(defun present-show-black ()
-  "a black picture of the size shown last (a display turned off)"
-  (when (= *i9-open* 1)
-    (host-scr-begin *i9-shown-w* *i9-shown-h*)
-    (dotimes (i (* *i9-shown-w* *i9-shown-h*))
-      (host-scr-put i #xFF000000))
-    (i9-screen-show *i9-shown-w* *i9-shown-h*))
-  nil)
-
-(defun present-shot (path)
-  "the picture shown last as a PPM file at PATH -> 0, or negative"
-  (declare (type string path))
-  (cond ((= *i9-open* 0) -1)
-        ((= *i9-screen* 0) -2)
-        ((= (host-scr-dump path) 0) 0)
-        (t -2)))
-
-(defun present-pair-summary ()
-  "the machine's pair summary, overridden by the machine when it has one"
-  nil)
-(defun present-i9-raster-close ()
-  "overridden by i9raster.lisp to settle in-flight ring slots, print raster counts, and reset state on close"
-  nil)
-
-(defun present-close ()
-  "the summary; the GPU's buffers and node closed; the screen closed"
-  (when (= *i9-open* 1)
-    (present-i9-raster-close)
-    (present-i9-status)
-    (present-sw-zpass-reset)
-    (present-pair-reset)
-    (present-pair-summary)
-    (i915-drm-close *i9*)
-    (when (= *i9-screen* 1) (host-scr-close))
-    (setq *i9-open* 0 *i9-screen* 0 *i9-gpu* 0)
-    (setf (pr-open *present*) 0))
   nil)

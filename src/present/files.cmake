@@ -203,6 +203,7 @@ set(XSPE_PRESENT_A8
     ${CMAKE_CURRENT_LIST_DIR}/swpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prof.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a8hosts.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp

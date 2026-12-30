@@ -1,6 +1,5 @@
 ;;;; nvframe.lisp - the presenter of a raw NVIDIA card, for every system (XSPE_GPU=nvrm, XSPE_GPU=d3dkmt_nv).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#6102): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; The card, its memory, its channel and the end of its work come through src/core/gfx/gpucard.lisp alone. What a system
 ;;;; gives beside them is a page of constants, loaded before this: nvrmframe.lisp (Linux), d3dkmtframe.lisp (Windows).
@@ -11,7 +10,6 @@
 
 (in-package :present)
 
-(defconstant +nv-pic-max+ 4194304 "2048 x 2048")
 (defconstant +nv-card+ 0 "the slot of the card that shows (docs/multigpu.md)")
 (defconstant +nv-qring-slots+ 16 "multi-dispatch batch slots before the processor waits")
 (defconstant +nv-qring-stride+ #x400 "1 KiB per batch slot: CB0[0..255], QMD[256..511] and PB[512..1023],
@@ -21,23 +19,16 @@ or Blackwell's QMD[256..639] and PB[640..1023]")
 (define-nvrm-sm89-builders nv-sm89 nv-words-get32 nv-words-set32)
 (define-nvrm-sm61-kernels nv-sm61 nv-words-set32)
 
-(declaim (type u8 *nv-open* *nv-screen* *nv-gpu* *nv-exec-open* *nv-tex-said*)
-         (type u32 *nv-pic-w* *nv-pic-h* *nv-shown-w* *nv-shown-h*
-               *nv-video-w* *nv-video-h* *nv-aspect-w* *nv-aspect-h*
+(declaim (type u8 *nv-gpu* *nv-exec-open* *nv-tex-said*)
+         (type u32 *nv-video-w* *nv-video-h* *nv-aspect-w* *nv-aspect-h*
                *nv-clears* *nv-gpu-clears* *nv-fallback-clears*
                *nv-draws* *nv-gpu-draws* *nv-fallback-draws*
                *nv-slot* *nv-pending* *nv-heap* *nv-staging*
                *nv-dispatches* *nv-skipped* *nv-uploads*)
-         (type u64 *nv-frames* *nv-in-place* *nv-last*))
-(defparameter *nv-open* 0)
-(defparameter *nv-screen* 0)
+         (type u64 *nv-last*))
 (defparameter *nv-gpu* 0)
 (defparameter *nv-exec-open* 0)
 (defparameter *nv-tex-said* 0)       ; 1 once a refused textured draw has been named
-(defparameter *nv-pic-w* 0)
-(defparameter *nv-pic-h* 0)
-(defparameter *nv-shown-w* 640)
-(defparameter *nv-shown-h* 480)
 (defparameter *nv-video-w* 0)
 (defparameter *nv-video-h* 0)
 (defparameter *nv-aspect-w* 0)
@@ -56,16 +47,30 @@ or Blackwell's QMD[256..639] and PB[640..1023]")
 (defparameter *nv-dispatches* 0)
 (defparameter *nv-skipped* 0)
 (defparameter *nv-uploads* 0)
-(defparameter *nv-frames* 0)
-(defparameter *nv-in-place* 0)
 
-(declaim (type (simple-array u32 (4194304)) *nv-pic*))
-(defvar *nv-pic* (make-array 4194304 :element-type 'u32 :initial-element 0))
 (declaim (type u64 *nv-fill-gpu* *nv-blit-gpu* *nv-tri-gpu*))
 ;; the GPU addresses of the presenter's own kernels in their block, 0 while the channel is closed
 (defparameter *nv-fill-gpu* 0)
 (defparameter *nv-blit-gpu* 0)
 (defparameter *nv-tri-gpu* 0)
+
+(define-screen-frame nv
+  :max-w 2048 :max-pixels 4194304
+  :guest-in-place t
+  :sw-zpass t :pair-summary t
+  :after-open ((setq *nv-video-w* 0 *nv-video-h* 0 *nv-aspect-w* 0 *nv-aspect-h* 0
+                     *nv-clears* 0 *nv-gpu-clears* 0 *nv-fallback-clears* 0
+                     *nv-draws* 0 *nv-gpu-draws* 0 *nv-fallback-draws* 0
+                     *nv-slot* 0 *nv-pending* 0 *nv-last* 0
+                     *nv-dispatches* 0 *nv-skipped* 0 *nv-uploads* 0 *nv-tex-said* 0)
+               (setf (pr-draws *present*) 0 (pr-skipped *present*) 0 (pr-uploads *present*) 0)
+               (setq *nv-gpu* (nv-gpu-open)))
+  :before-close ((when (> *nv-pending* 0) (present-nv-sync))
+                 (present-nv-status)
+                 (nv-draws-status))
+  :close-device (;; a hung dispatch may still run from the blocks: CARD-CLOSE stops the channel before it frees them
+                 (when (= *nv-gpu* 1) (card-close +nv-card+))
+                 (setq *nv-exec-open* 0 *nv-fill-gpu* 0 *nv-blit-gpu* 0 *nv-tri-gpu* 0 *nv-gpu* 0)))
 
 (defun present-nv-gpu ()
   "Return 1 when the card and its compute channel are open, else 0."
@@ -500,33 +505,6 @@ Blackwell, which runs neither's words."
     (host-newline)
     1))
 
-(declaim (notinline present-sw-zpass-reset))
-(defun present-sw-zpass-reset ()
-  "reset software rasterizer ZPASS occlusion query state on presenter open/close (defined in swraster.lisp)"
-  nil)
-
-(defun present-open (width height mode)
-  "Open screen and the card's compute channel -> 0, or negative screen error."
-  (declare (type u32 width height mode))
-  (when (= *nv-open* 1)
-    (return-from present-open 0))
-  (let ((r (host-scr-open width height (logand mode 3))))
-    (declare (type s32 r))
-    (unless (= r 0)
-      (return-from present-open r)))
-  (setq *nv-open* 1 *nv-screen* 1 *nv-frames* 0 *nv-in-place* 0
-        *nv-video-w* 0 *nv-video-h* 0 *nv-aspect-w* 0 *nv-aspect-h* 0
-        *nv-clears* 0 *nv-gpu-clears* 0 *nv-fallback-clears* 0
-        *nv-draws* 0 *nv-gpu-draws* 0 *nv-fallback-draws* 0
-        *nv-slot* 0 *nv-pending* 0 *nv-last* 0
-        *nv-dispatches* 0 *nv-skipped* 0 *nv-uploads* 0 *nv-tex-said* 0)
-  (setf (pr-open *present*) 1 (pr-frames *present*) 0
-        (pr-draws *present*) 0 (pr-skipped *present*) 0 (pr-uploads *present*) 0)
-  (present-sw-zpass-reset)
-  (present-pair-reset)
-  (setq *nv-gpu* (nv-gpu-open))
-  0)
-
 (defun present-nv-clear (p gfx)
   "Execute linear 32-bit/16-bit colour and/or depth/stencil clears from GFX on the card when supported, else count fallback."
   (declare (type present p) (type gfx gfx) (ignore p))
@@ -884,7 +862,7 @@ Blackwell, which runs neither's words."
     (present-nv-sync))
   nil)
 
-(declaim (notinline present-pair-summary present-nv-status))
+(declaim (notinline present-nv-status))
 (defun present-nv-status ()
   "Print the compute and clear counters."
   (host-write-string "present: ") (host-write-string (nv-label)) (host-write-string ": gpu ")
@@ -900,10 +878,6 @@ Blackwell, which runs neither's words."
   (host-newline)
   nil)
 
-(defun present-pair-summary ()
-  "What a machine's pair says when the presenter closes: it defines this again."
-  nil)
-
 (defun present-mode-apply (width height aspect-w aspect-h)
   "Record active video mode dimensions and display aspect ratio."
   (declare (type u32 width height aspect-w aspect-h))
@@ -913,83 +887,4 @@ Blackwell, which runs neither's words."
         *nv-aspect-h* aspect-h)
   (when (and (> width 0) (> height 0))
     (setq *nv-shown-w* width *nv-shown-h* height))
-  nil)
-
-(defun present-poll ()
-  (if (= *nv-screen* 1) (if (= (host-scr-poll) 1) 1 0) 0))
-
-(defun present-picture (width height)
-  (declare (type u32 width height))
-  (if (or (= *nv-open* 0) (= width 0) (= height 0) (> width 2048) (> (* width height) +nv-pic-max+))
-      0
-      (progn (setq *nv-pic-w* width *nv-pic-h* height) 1)))
-
-(defmacro present-picture-put (i rgba)
-  `(setf (aref *nv-pic* ,i) (wrap 32 ,rgba)))
-
-(defun present-picture-guest (ea)
-  (declare (type u32 ea))
-  (dotimes (i (* *nv-pic-w* *nv-pic-h*))
-    (setf (aref *nv-pic* i) (mem-read 32 (wrap 32 (+ ea (* 4 i))) :le)))
-  nil)
-
-(defun nv-screen-show (w h)
-  (declare (type u32 w h))
-  (setq *nv-shown-w* w *nv-shown-h* h *nv-frames* (+ *nv-frames* 1))
-  (setf (pr-frames *present*) *nv-frames*)
-  (frame-shown)
-  (when (= *nv-screen* 1)
-    (host-scr-show w h))
-  nil)
-
-(defun present-show-guest (ea width height pitch fourcc buf)
-  "Show guest display buffer BUF (WIDTH x HEIGHT at EA) in place when the window supports it -> 1, or 0."
-  (declare (type u32 ea width height pitch fourcc buf))
-  (if (and (= *nv-open* 1) (= *nv-screen* 1) (= (host-scr-guest ea width height pitch fourcc buf) 1))
-      (progn
-        (setq *nv-shown-w* width *nv-shown-h* height *nv-frames* (+ *nv-frames* 1)
-              *nv-in-place* (+ *nv-in-place* 1))
-        (setf (pr-frames *present*) *nv-frames*)
-        (frame-shown)
-        1)
-      0))
-
-(defun present-show ()
-  (when (= *nv-open* 1)
-    (host-scr-begin *nv-pic-w* *nv-pic-h*)
-    (dotimes (i (* *nv-pic-w* *nv-pic-h*))
-      (host-scr-put i (aref *nv-pic* i)))
-    (nv-screen-show *nv-pic-w* *nv-pic-h*))
-  nil)
-
-(defun present-show-black ()
-  (when (= *nv-open* 1)
-    (host-scr-begin *nv-shown-w* *nv-shown-h*)
-    (dotimes (i (* *nv-shown-w* *nv-shown-h*))
-      (host-scr-put i #xFF000000))
-    (nv-screen-show *nv-shown-w* *nv-shown-h*))
-  nil)
-
-(defun present-shot (path)
-  (declare (type string path))
-  (cond ((= *nv-open* 0) -1)
-        ((= *nv-screen* 0) -2)
-        ((= (host-scr-dump path) 0) 0)
-        (t -2)))
-
-(defun present-close ()
-  (when (= *nv-open* 1)
-    (when (> *nv-pending* 0)
-      (present-nv-sync))
-    (present-nv-status)
-    (nv-draws-status)
-    (present-sw-zpass-reset)
-    (present-pair-reset)
-    (present-pair-summary)
-    ;; a hung dispatch may still run from the blocks: CARD-CLOSE stops the channel before it frees them
-    (when (= *nv-gpu* 1) (card-close +nv-card+))
-    (setq *nv-exec-open* 0 *nv-fill-gpu* 0 *nv-blit-gpu* 0 *nv-tri-gpu* 0)
-    (when (= *nv-screen* 1) (host-scr-close))
-    (setq *nv-open* 0 *nv-screen* 0 *nv-gpu* 0)
-    (setf (pr-open *present*) 0))
   nil)

@@ -1,6 +1,5 @@
 ;;;; swframe.lisp - the presenter where the CPU is the GPU host (XSPE_GPU=sw): pictures to the platform's screen, shown, shot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#6102): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; The frames the rasterizer draws (swraster.lisp) and the pictures a machine makes itself go to the
 ;;;; platform's screen (vdhosts.lisp, tools/ctil/resolute/screen: a window, or offscreen for --shot,
@@ -12,18 +11,6 @@
 ;;;;   (present-shot path)           the picture shown last as a PPM -> 0, or negative
 
 (in-package :present)
-
-(defconstant +sw-pic-max+ 4194304 "2048 x 2048 pixels")
-
-(declaim (type u8 *sw-open* *sw-screen*) (type u32 *sw-pic-w* *sw-pic-h* *sw-shown-w* *sw-shown-h*)
-         (type u64 *sw-frames*))
-(defparameter *sw-open* 0)
-(defparameter *sw-screen* 0)
-(defparameter *sw-pic-w* 0)
-(defparameter *sw-pic-h* 0)
-(defparameter *sw-shown-w* 640)
-(defparameter *sw-shown-h* 480)
-(defparameter *sw-frames* 0)
 
 (defun present-vic-multi-reset ()
   "SW presenter stub: multi-slot VIC fallback to CPU."
@@ -74,97 +61,7 @@
   nil)
 
 
-(declaim (notinline present-pair-summary present-sw-raster-close present-sw-zpass-reset))
-(defun present-sw-zpass-reset ()
-  "reset software rasterizer ZPASS occlusion query state on presenter open/close (defined in swraster.lisp)"
-  nil)
-
-(defun present-open (width height mode)
-  "the platform's screen: MODE 0 a window if there is a display, 1 a window, 2 offscreen -> 0, or negative"
-  (declare (type u32 width height mode))
-  (when (= *sw-open* 1)
-    (return-from present-open 0))
-  (let ((r (host-scr-open width height (logand mode 3))))
-    (declare (type s32 r))
-    (unless (= r 0)
-      (return-from present-open r)))
-  (setq *sw-open* 1 *sw-screen* 1 *sw-frames* 0)
-  (setf (pr-open *present*) 1 (pr-frames *present*) 0)
-  (present-sw-zpass-reset)
-  (present-pair-reset)
-  0)
-
-(defun present-poll ()
-  "1 once the window was asked to close"
-  (if (= *sw-screen* 1) (if (= (host-scr-poll) 1) 1 0) 0))
-
-(defun present-picture (width height)
-  "begin a WIDTH x HEIGHT picture -> 1, or 0 when the presenter is closed or the picture is empty or too large"
-  (declare (type u32 width height))
-  (if (or (= *sw-open* 0) (= width 0) (= height 0) (> width 2048) (> (* width height) +sw-pic-max+))
-      0
-      (progn (setq *sw-pic-w* width *sw-pic-h* height)
-             ;; the screen's memory for it: the window's own (an X11 SHM segment, a DIB section, a texture), which
-             ;; the pixels are stored into in place (docs/window.md, "Present paths")
-             (host-scr-begin width height)
-             1)))
-
-(declaim (notinline present-picture present-picture-put present-show present-show-black present-close))
-(defun present-picture-put (i rgba)
-  "pixel I of the picture (rows packed): R in the low byte, alpha in the top; stored in the screen's memory, in
-   place (the screen resolute's inline HOST-SCR-PUT)"
-  (declare (type u32 i rgba))
-  (host-scr-put i (wrap 32 rgba))
-  nil)
-
-(defun present-picture-guest (ea)
-  "the picture's pixels from guest memory at EA, R G B A bytes, rows packed"
-  (declare (type u32 ea))
-  (host-scr-put-guest 0 ea (* *sw-pic-w* *sw-pic-h*))
-  nil)
-
-(defun sw-screen-show (w h)
-  (declare (type u32 w h))
-  (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1))
-  (setf (pr-frames *present*) *sw-frames*)
-  (frame-shown)
-  (when (= *sw-screen* 1)
-    (maybe-prof-phase-void 2 (maybe-prof-finish-void 3 (host-scr-show w h))))
-  (maybe-prof-present 0)
-  nil)
-
-(defmacro maybe-touch-overlay-sw (w h (idx col) &body body)
-  (let ((sym (and (find-package :lib) (find-symbol "TOUCH-OVERLAY-PUT" :lib))))
-    (if sym `(,sym ,w ,h (,idx ,col) ,@body) nil)))
-
-(defun present-show ()
-  "the picture to the screen: its pixels are there already"
-  (when (= *sw-open* 1)
-    (maybe-touch-overlay-sw *sw-pic-w* *sw-pic-h* (idx col)
-      (host-scr-put idx col))
-    (sw-screen-show *sw-pic-w* *sw-pic-h*))
-  nil)
-
-(defun present-show-black ()
-  "a black picture of the size shown last (a display turned off)"
-  (when (= *sw-open* 1)
-    (host-scr-begin *sw-shown-w* *sw-shown-h*)
-    (dotimes (i (* *sw-shown-w* *sw-shown-h*))
-      (host-scr-put i #xFF000000))
-    (sw-screen-show *sw-shown-w* *sw-shown-h*))
-  nil)
-
-(defun present-shot (path)
-  "the picture shown last as a PPM file at PATH -> 0, or negative"
-  (declare (type string path))
-  (cond ((= *sw-open* 0) -1)
-        ((= *sw-screen* 0) -2)
-        ((= (host-scr-dump path) 0) 0)
-        (t -2)))
-
-(defun present-pair-summary ()
-  "the machine's pair's counts when the presenter closes: a pair defines it again"
-  nil)
+(declaim (notinline present-sw-raster-close))
 (defun present-sw-raster-close ()
   "overridden by swgrvraster.lisp to settle in-flight ring slots and reset tracker state on close"
   nil)
@@ -197,15 +94,10 @@
            (ignore p addr lo hi four-words fallback-ts))
   0)
 
-(defun present-close ()
-  "the summary; the screen closed"
-  (when (= *sw-open* 1)
-    (present-sw-raster-close)
-    (present-sw-status)
-    (present-sw-zpass-reset)
-    (present-pair-reset)
-    (present-pair-summary)
-    (when (= *sw-screen* 1) (host-scr-close))
-    (setq *sw-open* 0 *sw-screen* 0)
-    (setf (pr-open *present*) 0))
-  nil)
+(define-screen-frame sw
+  :max-w 2048 :max-pixels 4194304
+  :direct t :notinline-picture t
+  :touch-overlay t :prof t
+  :sw-zpass t :pair-summary t
+  :before-close ((present-sw-raster-close)
+                 (present-sw-status)))

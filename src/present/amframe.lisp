@@ -1,6 +1,5 @@
 ;;;; amframe.lisp - the presenter where an AMD GPU is the GPU host (XSPE_GPU=amdgpu): the GPU fills guest memory; pictures shown, shot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#6102): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; The card, its memory, its channel and the end of its work come through src/core/gfx/gpucard.lisp alone, here by
 ;;;; src/hostisa/amdgpu/card.lisp: Linux's amdgpu driver, with no Mesa, libdrm or ROCm, and the render node of the
@@ -79,7 +78,6 @@
 (defconstant +am-args+ 3 "their arguments' block")
 (define-words am)
 
-(defconstant +am-pic-max+ 2073600 "1920 x 1080")
 (defconstant +am-target-bytes+ #x1000000 "the fill target: 16 MiB")
 (defconstant +am-target-pixels+ #x400000 "its pixels, 4 bytes each: a multiple of a group's 64")
 (declaim (type u32 *am-job-pixels*))
@@ -208,18 +206,9 @@
 (defconstant +am-copy-at+ 256 "the copy kernel's offset in the kernels' block")
 (defconstant +am-copy-args+ 3072 "the copy's arguments' offset in their block (the clears' are at 16 bytes each from 0)")
 
-(declaim (type u8 *am-open* *am-screen* *am-gpu*) (type u32 *am-pic-w* *am-pic-h* *am-shown-w* *am-shown-h*)
-         (type u64 *am-frames* *am-fills* *am-jobs* *am-pixels* *am-copied* *am-failed*))
-(defparameter *am-open* 0)
-(defparameter *am-screen* 0)
+(declaim (type u8 *am-gpu*)
+         (type u64 *am-fills* *am-jobs* *am-pixels* *am-copied* *am-failed*))
 (defparameter *am-gpu* 0 "1 while the device takes jobs")
-(defparameter *am-pic-w* 0)
-(defparameter *am-pic-h* 0)
-(defparameter *am-shown-w* 640)
-(defparameter *am-shown-h* 480)
-(defparameter *am-frames* 0)
-(defvar *am-in-place* 0 "frames shown in place: a display buffer of guest memory, no copy (present-show-guest)")
-(declaim (type u64 *am-in-place*))
 (defparameter *am-fills* 0)
 (defparameter *am-jobs* 0)
 (defparameter *am-pixels* 0)
@@ -237,8 +226,6 @@
 (defvar *am-b-at* (make-array 128 :element-type 'u32 :initial-element 0))
 (defparameter *am-failed* 0)
 
-(declaim (type (simple-array u32 (2073600)) *am-pic*))
-(defvar *am-pic* (make-array 2073600 :element-type 'u32 :initial-element 0))
 (defmacro am-device ()
   "the card's own device, for amraster.lisp and am3d.lisp: its place, as a variable of that value would be a copy in C"
   '(hostisa.amdgpu::cd-g gpucard::*card-0*))
@@ -261,6 +248,26 @@
 (defparameter *am-job-bytes* 0 "and of the last job's, which still lie in block 1 (the tests read them)")
 (defparameter *am-fill-target* 0 "the fills' target, a block in the card's own memory, or 0: not made")
 (defparameter *am-fill-out* 0 "their readback, or 0")
+
+(declaim (notinline present-am-raster-close present-am-3d-close))
+(defun present-am-raster-close ()
+  "overridden by amraster.lisp to print raster counts and release raster BOs on close"
+  nil)
+(defun present-am-3d-close ()
+  "overridden by am3d.lisp to flush/release 3D compute rasterizer BOs on close"
+  nil)
+
+(define-screen-frame am
+  :max-w 1920 :max-pixels 2073600
+  :touch-overlay t :guest-in-place t
+  :sw-zpass t :pair-summary t
+  :after-open ((setq *am-gpu* (am-gpu-open)))
+  :before-close ((present-am-submit)
+                 (present-am-status)
+                 (present-am-raster-close)
+                 (present-am-3d-close))
+  :close-device ((card-close +am-card+)
+                 (setq *am-gpu* 0 *am-fill-target* 0 *am-fill-out* 0)))
 
 (declaim (notinline am-fill-needed-p))
 (defun am-fill-needed-p ()
@@ -374,27 +381,6 @@
   (host-write-string "; the RSX's clears filled by the GPU, its draws not yet")
   (host-newline)
   1)
-
-(declaim (notinline present-sw-zpass-reset))
-(defun present-sw-zpass-reset ()
-  "reset software rasterizer ZPASS occlusion query state on presenter open/close (defined in swraster.lisp)"
-  nil)
-
-(defun present-open (width height mode)
-  "the platform's screen: MODE 0 a window if there is a display, 1 a window, 2 offscreen -> 0, or negative"
-  (declare (type u32 width height mode))
-  (when (= *am-open* 1)
-    (return-from present-open 0))
-  (let ((r (host-scr-open width height (logand mode 3))))
-    (declare (type s32 r))
-    (unless (= r 0)
-      (return-from present-open r)))
-  (setq *am-open* 1 *am-screen* 1 *am-frames* 0)
-  (setf (pr-open *present*) 1 (pr-frames *present*) 0)
-  (present-sw-zpass-reset)
-  (present-pair-reset)
-  (setq *am-gpu* (am-gpu-open))
-  0)
 
 (defun present-am-gpu () "1 while the GPU takes jobs" *am-gpu*)
 
@@ -557,110 +543,6 @@
   (host-write-string ", frames shown ") (host-write-udec *am-frames*)
   (host-write-string " (in place ") (host-write-udec *am-in-place*) (host-write-string ")")
   (host-newline)
-  nil)
-
-(defun present-poll ()
-  "1 once the window was asked to close"
-  (if (= *am-screen* 1) (if (= (host-scr-poll) 1) 1 0) 0))
-
-(defun present-picture (width height)
-  "begin a WIDTH x HEIGHT picture -> 1, or 0 when the presenter is closed or the picture is empty or
-   larger than 1920 x 1080 pixels"
-  (declare (type u32 width height))
-  (if (or (= *am-open* 0) (= width 0) (= height 0) (> width 1920) (> (* width height) +am-pic-max+))
-      0
-      (progn (setq *am-pic-w* width *am-pic-h* height) 1)))
-
-(defmacro present-picture-put (i rgba)
-  "pixel I of the picture (rows packed): R in the low byte, alpha in the top"
-  `(setf (aref *am-pic* ,i) (wrap 32 ,rgba)))
-
-(defun present-picture-guest (ea)
-  "the picture's pixels from guest memory at EA, R G B A bytes, rows packed"
-  (declare (type u32 ea))
-  (dotimes (i (* *am-pic-w* *am-pic-h*))
-    (setf (aref *am-pic* i) (mem-read 32 (wrap 32 (+ ea (* 4 i))) :le)))
-  nil)
-
-(defun am-screen-show (w h)
-  (declare (type u32 w h))
-  (setq *am-shown-w* w *am-shown-h* h *am-frames* (+ *am-frames* 1))
-  (setf (pr-frames *present*) *am-frames*)
-  (frame-shown)
-  (when (= *am-screen* 1)
-    (host-scr-show w h))
-  nil)
-
-(defun present-show-guest (ea width height pitch fourcc buf)
-  "display buffer BUF of guest memory, WIDTH x HEIGHT at EA, rows of PITCH bytes, its pixels the DRM format FOURCC,
-   shown in place by the screen (the window samples guest memory: no copy) -> 1, or 0: the caller shows it as a
-   picture"
-  (declare (type u32 ea width height pitch fourcc buf))
-  (if (and (= *am-open* 1) (= *am-screen* 1) (= (host-scr-guest ea width height pitch fourcc buf) 1))
-      (progn
-        (setq *am-shown-w* width *am-shown-h* height *am-frames* (+ *am-frames* 1) *am-in-place* (+ *am-in-place* 1))
-        (setf (pr-frames *present*) *am-frames*)
-        (frame-shown)
-        1)
-      0))
-
-(defmacro maybe-touch-overlay-am (w h (idx col) &body body)
-  (let ((sym (and (find-package :lib) (find-symbol "TOUCH-OVERLAY-PUT" :lib))))
-    (if sym `(,sym ,w ,h (,idx ,col) ,@body) nil)))
-
-(defun present-show ()
-  "the picture to the screen"
-  (when (= *am-open* 1)
-    (host-scr-begin *am-pic-w* *am-pic-h*)
-    (dotimes (i (* *am-pic-w* *am-pic-h*))
-      (host-scr-put i (aref *am-pic* i)))
-    (maybe-touch-overlay-am *am-pic-w* *am-pic-h* (idx col)
-      (host-scr-put idx col))
-    (am-screen-show *am-pic-w* *am-pic-h*))
-  nil)
-
-(defun present-show-black ()
-  "a black picture of the size shown last (a display turned off)"
-  (when (= *am-open* 1)
-    (host-scr-begin *am-shown-w* *am-shown-h*)
-    (dotimes (i (* *am-shown-w* *am-shown-h*))
-      (host-scr-put i #xFF000000))
-    (am-screen-show *am-shown-w* *am-shown-h*))
-  nil)
-
-(defun present-shot (path)
-  "the picture shown last as a PPM file at PATH -> 0, or negative"
-  (declare (type string path))
-  (cond ((= *am-open* 0) -1)
-        ((= *am-screen* 0) -2)
-        ((= (host-scr-dump path) 0) 0)
-        (t -2)))
-
-(declaim (notinline present-pair-summary present-am-raster-close present-am-3d-close))
-(defun present-pair-summary ()
-  "the machine's pair summary, overridden by the machine when it has one"
-  nil)
-(defun present-am-raster-close ()
-  "overridden by amraster.lisp to print raster counts and release raster BOs on close"
-  nil)
-(defun present-am-3d-close ()
-  "overridden by am3d.lisp to flush/release 3D compute rasterizer BOs on close"
-  nil)
-
-(defun present-close ()
-  "the summary; the GPU's buffers, context and node closed; the screen closed"
-  (when (= *am-open* 1)
-    (present-am-submit)
-    (present-am-status)
-    (present-am-raster-close)
-    (present-am-3d-close)
-    (present-sw-zpass-reset)
-    (present-pair-reset)
-    (present-pair-summary)
-    (card-close +am-card+)
-    (when (= *am-screen* 1) (host-scr-close))
-    (setq *am-open* 0 *am-screen* 0 *am-gpu* 0 *am-fill-target* 0 *am-fill-out* 0)
-    (setf (pr-open *present*) 0))
   nil)
 
 ;;; ---- guest-agnostic compute-only core:gfx stream replay & kernel dispatch ----
