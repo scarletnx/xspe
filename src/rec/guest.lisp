@@ -3750,7 +3750,7 @@
          nil))))
 
 ;;; (define-rec-costed-step LOOP MACHINE ISA :one ONE :insns N :now NOW :next-event NEXT :fetch (F RUN MOST) :load L
-;;;                         [:waits (MOST P ...)] [:each E] :record (FETCH DATA WORD) :charge CHARGE [:takes T]):
+;;;                         [:waits (MOST P ...)] [:units (U P)] [:each E] :record (FETCH DATA WORD) :charge CHARGE [:takes T]):
 ;;; (LOOP cpu), the machine's step: the block at the pc and those it links to, else ONE's one instruction. A recompiled
 ;;; run takes the interpreter's time, instruction for instruction:
 ;;;
@@ -3758,8 +3758,10 @@
 ;;;                        most. (RUN pc physical n): what each of N fetches from there takes when that is one number
 ;;;                        and none changes anything, 0 when it is not
 ;;;   L                    what a load of the machine's plain memory adds. Which instructions load, their semantics say
-;;;   (P word)             1 for an instruction that may wait for a unit, MOST more at the most. Blocks hold none
-;;;                        natively, nor one that keeps a unit busy
+;;;   (P word)             1 for an instruction that may wait for a unit, MOST more at the most
+;;;   (U cpu word at)      with :units (U P), P saying of a word whether it has any: the waits of the word's units, issued at AT, and the units it keeps busy. A
+;;;                        block that runs such an instruction natively calls rec-unit-step after it, which charges
+;;;                        the run up to it and then its units
 ;;;   E                    a variable: where it is not 0, each instruction takes E and nothing else counts
 ;;;   FETCH DATA WORD      where the interpreter's step leaves its fetch's cycles, its loads' and its word; 1 0 0 before
 ;;;                        it. (CHARGE cpu) adds the cycles of the instruction just interpreted to NOW, by them
@@ -3812,7 +3814,7 @@
   (defconstant +rec-sp-generic-key+ (ash 1 33)
     "block-table key bit for generic-stack blocks coexisting with direct-stack blocks (:stack-ram)"))
 
-(defmacro define-rec-costed-step (name machine isa &key one insns now next-event fetch load waits each record charge takes)
+(defmacro define-rec-costed-step (name machine isa &key one insns now next-event fetch load waits units each record charge takes)
   "NAME, a machine's step through blocks whose instructions each have their own time (above)"
   (let* ((state (isa-state (find-isa isa)))
          (pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
@@ -4091,6 +4093,23 @@
                    (declare (type u32 w))
                    (when (rec-word-loads-p ,isa w) (setq loads (logior loads (ash 1 j))))))
                loads))
+
+           ,@(when units
+               `((define-entry rec-unit-step "rec_unit_step" (cpu insn pos)
+                   ;; after a unit's instruction run natively: the run charged up to it, then its units, as its step
+                   ;; would have (the free times are set at AT, the cycle its fetch ended in less one)
+                   (declare (type ,state cpu) (type u32 insn pos))
+                   (rec-account (+ pos 1))
+                   (when ,(if each `(= ,each 0) t)
+                     (setq ,now (wrap 64 (+ ,now (,(first units) cpu insn
+                                                        (wrap 64 (- ,now (+ (if (rec-word-loads-p ,isa insn) ,load 0) 1))))))))
+                   nil)
+                 (defun rec-emit-units (insn)
+                   "after INSN's native code: the call that charges its units (REC-UNIT-STEP)"
+                   (declare (type u32 insn))
+                   (when (,(second units) insn)
+                     (rec-emit-unit-call (entry-address rec-unit-step) insn))
+                   nil)))
 
            (defun rec-worst (pc len)
              "the most cycles the first LEN - 1 instructions of the block at PC may take"

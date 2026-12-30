@@ -2361,6 +2361,22 @@
           (rec-fp-after-c-to saved-fp))
         nil)
 
+      (defun rec-emit-unit-call (addr insn)
+        "after the native code of the block's instruction *REC-INSN-INDEX*, INSN: the entry at ADDR with the word
+         and the instructions of the run before it. The entry reads no pc, and no trace hook sees it."
+        (declare (type u64 addr) (type u32 insn))
+        (let ((w (rec-temp)) (p (rec-temp))
+              (exact *rec-pc-exact*) (hook *rec-call-hook-on*))
+          (declare (type u8 w p exact hook))
+          (rec-mov-imm w insn)
+          ,(if chain-pos
+               `(if (= *rec-chain* 1) (,chain-pos p *rec-insn-index*) (rec-mov-imm p *rec-insn-index*))
+               `(rec-mov-imm p *rec-insn-index*))
+          (setq *rec-pc-exact* 1 *rec-call-hook-on* 0)
+          (rec-emit-call addr 0 0 0 2 w p 255 255 255)
+          (setq *rec-pc-exact* exact *rec-call-hook-on* hook))
+        nil)
+
       (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
         "save arguments across the hook, call the entry and reload the aliases"
         (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
