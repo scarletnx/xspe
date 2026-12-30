@@ -208,7 +208,7 @@
           (aref (isa.mips::mips-gpr cpu) 28) #x04000000
           (aref (isa.mips::mips-gpr cpu) 29) +data+)
     (dotimes (i 128)
-      (setf (aref (isa.mips::mips-vfr cpu) i) (aref *edges* (mod (* (+ i 1) (+ (mod k +nvfpu+) 3)) +nedges+))))
+      (setf (aref (isa.mips::mips-vfr cpu) (isa.mips::vfpu-slot i)) (aref *edges* (mod (* (+ i 1) (+ (mod k +nvfpu+) 3)) +nedges+))))
     (setf (aref (isa.mips::mips-vfc cpu) 3) #x3F)
     nil))
 
@@ -259,7 +259,7 @@
           (aref *got* 54) (isa.mips::mips-bt cpu))
     ;; the VFPU's singles, conditions and prefixes
     (setq h 0)
-    (dotimes (i 128) (setq h (mix h (aref (isa.mips::mips-vfr cpu) i))))
+    (dotimes (i 128) (setq h (mix h (aref (isa.mips::mips-vfr cpu) (isa.mips::vfpu-slot i)))))
     (setq h (mix (mix (mix (mix h (aref (isa.mips::mips-vfc cpu) 3)) (isa.mips::mips-pfxs cpu)) (isa.mips::mips-pfxt cpu))
                  (isa.mips::mips-pfxd cpu)))
     (setf (aref *got* 55) h))

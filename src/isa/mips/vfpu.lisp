@@ -8,8 +8,9 @@
 ;;;; MIPSVFPUUtils.cpp, read for facts; the hardware test it names follows a
 ;;;; value). Every DEFMIPS here is (:only :allegrex).
 ;;;;
-;;;; Registers (mips-vfr): 128 singles, numbered as the encodings number a
-;;;; single, S<m><c><r> = m*4 + c + r*32 (matrix m, column c, row r). A vector
+;;;; Registers (mips-vfr): 128 singles, single S<m><c><r> (matrix m, column c,
+;;;; row r) at m*16 + c*4 + r, so that a column vector's lanes lie next to each
+;;;; other. The encodings number a single m*4 + c + r*32 (VFPU-SLOT). A vector
 ;;;; of N lanes is named by its first single and a transposition bit (bit 5,
 ;;;; N above 1): lane i of a column vector is the single of row r+i, of a row
 ;;;; vector the single of column r+i (VFPU-LANE). A matrix of side N is N
@@ -54,6 +55,11 @@
   `(defmacro ,name ,args
      (list 'let (list ,@(mapcar (lambda (a) `(list ',a ,a)) (remove 'cpu args))) ',(if (cdr body) `(progn ,@body) (car body)))))
 
+;; where the single an encoding numbers N lies in mips-vfr (header)
+(define-vfpu-inline vfpu-slot (n)
+  (logior (ash (logand n #x1C) 2) (ash (logand n 3) 2) (ash n -5)))
+(defmacro vfs (n) `(vfr (vfpu-slot ,n)))
+
 ;; the single of lane I of the N-lane vector REG (header)
 (define-vfpu-inline vfpu-lane (reg n i)
   (let* ((mtx (ldb (byte 3 2) reg)) (col (ldb (byte 2 0) reg))
@@ -61,8 +67,8 @@
          (row (case n (1 (ldb (byte 2 5) reg)) (3 (ldb (byte 1 6) reg)) (t (logand (ldb (byte 2 5) reg) 2))))
          (r (logand (+ row i) 3)))
     (if (= tr 1)
-        (+ (* mtx 4) r (* col 32))
-        (+ (* mtx 4) col (* r 32)))))
+        (+ (* mtx 16) (* r 4) col)
+        (+ (* mtx 16) (* col 4) r))))
 
 ;; the single of row I, column J of the side-N matrix REG
 (define-vfpu-inline vfpu-mlane (reg n i j)
@@ -71,8 +77,8 @@
          (row (case n (1 (ldb (byte 2 5) reg)) (3 (ldb (byte 1 6) reg)) (t (logand (ldb (byte 2 5) reg) 2))))
          (r (logand (+ row i) 3)) (c (logand (+ col j) 3)))
     (if (= tr 1)
-        (+ (* mtx 4) r (* c 32))
-        (+ (* mtx 4) c (* r 32)))))
+        (+ (* mtx 16) (* r 4) c)
+        (+ (* mtx 16) (* c 4) r))))
 
 ;; the prefixes' constants, by swizzle + 4 * abs [PPSSPP] vfpuPrefixConstants
 (define-vfpu-inline vfpu-pfx-const (k)
@@ -183,19 +189,19 @@
 ;; MFVC and MTVC's 8-bit field: below 128 a single (binutils' mfv and mtv), 128 to 143 a control
 ;; register, above nothing read or written (rt kept) [PPSSPP] Int_Mftv
 (defmips mfvc (:only :allegrex) (:asm "mfvc" rt vcd) (:doc "Move from VFPU, a single or a control register")
-  (cond ((< vcd 128) (set-reg gpr rt (vfr vcd)))
+  (cond ((< vcd 128) (set-reg gpr rt (vfs vcd)))
         ((< vcd 144) (set-reg gpr rt (vfc-read (- vcd 128))))))
 (defmips mtvc (:only :allegrex) (:asm "mtvc" rt vcd) (:doc "Move to VFPU, a single or a control register")
-  (cond ((< vcd 128) (setf (vfr vcd) (wrap 32 (reg gpr rt))))
+  (cond ((< vcd 128) (setf (vfs vcd) (wrap 32 (reg gpr rt))))
         ((< vcd 144) (vfpu-ctrl-write cpu (- vcd 128) (wrap 32 (reg gpr rt))))))
 ;; VMFVC, VMTVC: a control register and a single (the 7-bit number of VMFVC's 8-bit field; past 15 a
 ;; zero read, nothing written) [PPSSPP] Int_Vmfvc, Int_Vmtvc
 (defmips vmfvc (:only :allegrex) (:asm "vmfvc" vd vcs) (:doc "Move a VFPU control register to a single")
   (let ((k (logand vcs #x7F)))
-    (setf (vfr vd) (if (< k 16) (vfc-read k) 0))))
+    (setf (vfs vd) (if (< k 16) (vfc-read k) 0))))
 (defmips vmtvc (:only :allegrex) (:asm "vmtvc" vcd vs) (:doc "Move a single to a VFPU control register")
   (let ((k (logand vcd #x7F)))
-    (when (< k 16) (vfpu-ctrl-write cpu k (vfr vs)))))
+    (when (< k 16) (vfpu-ctrl-write cpu k (vfs vs)))))
 
 ;; VSYNC (VNOP and VFLUSH among its codes): nothing a program reads changes
 (defmips vsync (:only :allegrex) (:asm "vsync" imm) (:doc "VFPU synchronize") nil)
@@ -209,12 +215,12 @@
   (let ((a (vfpu-addr)))
     (if (/= (wrap 2 a) 0)
         (raise :address-error :access :load)
-        (set-reg vfr (logior vml (ash vmh 5)) (mem 32 a)))))
+        (set-reg vfr (vfpu-slot (logior vml (ash vmh 5))) (mem 32 a)))))
 (defmips sv.s (:only :allegrex) (:asm "sv.s" vml (simm voffset) rs vmh) (:doc "Store a single")
   (let ((a (vfpu-addr)))
     (if (/= (wrap 2 a) 0)
         (raise :address-error :access :store)
-        (set-mem 32 a (reg vfr (logior vml (ash vmh 5)))))))
+        (set-mem 32 a (reg vfr (vfpu-slot (logior vml (ash vmh 5))))))))
 (defmips lv.q (:only :allegrex) (:asm "lv.q" vnl (simm voffset) rs vnh) (:doc "Load a quad, 16-byte aligned")
   (let ((a (vfpu-addr)) (v (logior vnl (ash vnh 5))))
     (if (/= (wrap 4 a) 0)
@@ -430,7 +436,7 @@
                  (let* ((abs (bit-field tp (+ 8 i) 1))
                         (v (if (= (bit-field tp (+ 12 i) 1) 1)
                                (vfpu-pfx-const (+ tl (* 4 abs)))
-                               (let ((x (vfr vt))) (if (= abs 1) (logand x #x7FFFFFFF) x)))))
+                               (let ((x (vfs vt))) (if (= abs 1) (logand x #x7FFFFFFF) x)))))
                    (if (= (bit-field tp (+ 16 i) 1) 1) (logxor v #x80000000) v))))))
 
 ;;; ---- compares, minimum and maximum, the condition codes ------------------------------
@@ -625,7 +631,7 @@
 ;; VMSCL: every element times the single vt; the last column's through the S prefix, and vt through the
 ;; T prefix's abs, negation and constants per row [PPSSPP] Int_Vmscl
 (defvfpu vmscl (:p :t :q) (vd vs vt) "Matrix Scale"
-  (let ((k (vfr vt)) (tp (reg pfxt)) (tl (ldb (byte 2 5) vt)))
+  (let ((k (vfs vt)) (tp (reg pfxt)) (tl (ldb (byte 2 5) vt)))
     (vfpu-mtx %n (r c)
               (if (= c (- %n 1))
                   (vfpu-ieee fmul (vfpu-srcm cpu (reg pfxs) vs %n c r)
@@ -1125,7 +1131,7 @@
 ;; the cosine is that lane's value's [PPSSPP] Int_Vrot
 (defmacro vfpu-pick (i d0 d1 d2 d3) `(case ,i (0 ,d0) (1 ,d1) (2 ,d2) (t ,d3)))
 (defvfpu vrot (:p :t :q) (vd vs vrot) "Vector Rotation Matrix Row"
-  (let* ((x (vfr vs)) (sp (reg pfxs)) (sl (ldb (byte 2 2) vrot)) (cl (ldb (byte 2 0) vrot))
+  (let* ((x (vfs vs)) (sp (reg pfxs)) (sl (ldb (byte 2 2) vrot)) (cl (ldb (byte 2 0) vrot))
          (sine (if (= sp #xE4)
                    (if (logbitp 4 vrot) (logxor (vfpu-sin x) #x80000000) (vfpu-sin x))
                    (if (vfpu-past1 sp)

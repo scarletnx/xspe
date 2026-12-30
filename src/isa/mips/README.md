@@ -391,7 +391,7 @@ CPU and its Media Engine's. Not a default model: its own tests (`mips_alx*`), ov
 * **Refused** (`mips-why`, `+exc-unsupported+`): coprocessor 0 (`mfc0` ... `eret`, the TLB
   instructions: the kernel's, which the PSP machine describes), `c1`, binutils' generic coprocessor 2
   encodings the VFPU's leave (`mfc2` `mtc2` `cfc2` `ctc2` `c2`).
-* **The VFPU** (`vfpu.lisp`): 128 singles (`mips-vfr`, numbered as an encoding numbers a single) seen
+* **The VFPU** (`vfpu.lisp`): 128 singles (`mips-vfr`, matrix, column, row, so that a column lies in 16 bytes; `vfpu-slot` places the number an encoding gives a single) seen
   as vectors and matrices, 16 control registers (`mips-vfc`: CC ...; the three prefixes are the slots `mips-pfxs`, `mips-pfxt` and `mips-pfxd`, the unit's float mode, which plans hold at none); the S, T and D
   prefixes (swizzle, constants, abs, negation; saturation, mask), the "last lane" rule of VDIV; the
   moves (`mfvc`/`mtvc`, binutils' `mfv`/`mtv` among them), the loads and stores (`lv.s` `lv.q`
