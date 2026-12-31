@@ -327,28 +327,12 @@
     (gs-pull))
   nil)
 
-(defun gs-own-draw-new-p (fbp fbw fpsm z zbp zpsm x0 y0 x1 y1)
-  "1 when the primitive that draws pixels X0..X1, Y0..Y1 into FRAME (FBP, FBW, FPSM) and, with Z 1, into ZBUF
-   (ZBP, ZPSM) touches a page *GS-OWNED* does not hold, else 0"
-  (declare (type u32 fbp fbw z zbp x0 y0 x1 y1) (type u8 fpsm zpsm))
-  (let ((new 0))
-    (declare (type u8 new))
-    (do-gs-pages (p fbp fbw fpsm x0 y0 x1 y1)
-      (when (= (aref *gs-owned* p) 0) (setq new 1)))
-    (when (= z 1)
-      (do-gs-pages (p zbp fbw zpsm x0 y0 x1 y1)
-        (when (= (aref *gs-owned* p) 0) (setq new 1))))
-    new))
-
-(defun gs-own-draw (fbp fbw fpsm z zbp zpsm x0 y0 x1 y1)
-  "the card drew these pixels: their pages are its own in core:*gpuown* (registered only when one is new:
+(defun gs-own-draw ()
+  "the card drew its last primitive's pixels: their pages are its own in core:*gpuown* (registered only when one is new:
    a page stays held until a reset, GS-OWN-LAND-RUN or GS-OWN-DROP-PAGE takes it)"
-  (declare (type u32 fbp fbw z zbp x0 y0 x1 y1) (type u8 fpsm zpsm))
-  (when (= (gs-own-draw-new-p fbp fbw fpsm z zbp zpsm x0 y0 x1 y1) 1)
+  (when (= (gsvk:gsvk-drawn-new *gs-owned*) 1)
     (dotimes (p 512) (setf (aref *gs-mark* p) 0))
-    (gsvk:gsvk-pages-of *gs-mark* fbp fbw fpsm x0 y0 x1 y1 1)
-    (when (= z 1)
-      (gsvk:gsvk-pages-of *gs-mark* zbp fbw zpsm x0 y0 x1 y1 1))
+    (gsvk:gsvk-drawn-pages *gs-mark* 1)
     (gs-own-begin-mask *gs-mark* +gs-own-draw+))
   nil)
 
@@ -363,10 +347,7 @@
         (if (= (gsvk:gsvk-draw g) 1)
             (progn
               (when (and (= *gs-mode* 1) (<= (gsvk:gsvk-drawn-x0) (gsvk:gsvk-drawn-x1)))
-                (let ((x0 (gsvk:gsvk-drawn-x0)) (y0 (gsvk:gsvk-drawn-y0)) (x1 (gsvk:gsvk-drawn-x1))
-                      (y1 (gsvk:gsvk-drawn-y1)))
-                  (gs-own-draw (gsvk:gsvk-drawn-fbp) (gsvk:gsvk-drawn-fbw) (gsvk:gsvk-drawn-fpsm) (gsvk:gsvk-drawn-z)
-                               (gsvk:gsvk-drawn-zbp) (gsvk:gsvk-drawn-zpsm) x0 y0 x1 y1)))
+                (gs-own-draw)))
               (if (= *gs-mode* 1) 1 2))
             ;; declined: the reference draws it, over the device's newest pages of what it reads and writes
             (progn

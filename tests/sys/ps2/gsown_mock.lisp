@@ -21,7 +21,7 @@
            #:*mock-fbp* #:*mock-z* #:*mock-zbp*
            #:gsvk-open #:gsvk-clut-put #:gsvk-clut-load #:gsvk-clut-read
            #:gsvk-upload-pages #:gsvk-read-older-pages #:gsvk-xfer-pages
-           #:gsvk-pages-of #:gsvk-pages-needed #:gsvk-draw #:gsvk-forget
+           #:gsvk-pages-of #:gsvk-pages-needed #:gsvk-draw #:gsvk-forget #:gsvk-drawn-new #:gsvk-drawn-pages
            #:gsvk-drawn-x0 #:gsvk-drawn-y0 #:gsvk-drawn-x1 #:gsvk-drawn-y1
            #:gsvk-drawn-fbp #:gsvk-drawn-fbw #:gsvk-drawn-fpsm
            #:gsvk-drawn-z #:gsvk-drawn-zbp #:gsvk-drawn-zpsm
@@ -80,6 +80,21 @@
 (defun gsvk-pages-needed (want)
   (declare (type (simple-array (unsigned-byte 8) (512)) want) (ignore want)) nil)
 (defun gsvk-draw (g) (declare (type gsm g) (ignore g)) 1)
+(defun gsvk-drawn-pages (pages val)
+  "of the primitive of *MOCK-FBP*, *MOCK-Z* and *MOCK-ZBP*: 64 by 32 pixels"
+  (declare (type (simple-array (unsigned-byte 8) (512)) pages) (type u8 val))
+  (gs-pages-of pages *mock-fbp* 1 0 0 0 63 31 val)
+  (when (= *mock-z* 1) (gs-pages-of pages *mock-zbp* 1 0 0 0 63 31 val))
+  nil)
+(defvar *mock-drawn* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
+(defun gsvk-drawn-new (held)
+  (declare (type (simple-array (unsigned-byte 8) (512)) held))
+  (let ((new 0))
+    (declare (type u8 new))
+    (dotimes (p 512) (setf (aref *mock-drawn* p) 0))
+    (gsvk-drawn-pages *mock-drawn* 1)
+    (dotimes (p 512) (when (and (= (aref *mock-drawn* p) 1) (= (aref held p) 0)) (setq new 1)))
+    new))
 (defun gsvk-drawn-x0 () 0)
 (defun gsvk-drawn-y0 () 0)
 (defun gsvk-drawn-x1 () 63)

@@ -95,6 +95,31 @@
 (defun gsvk-pages-of (pages bp bw psm x0 y0 x1 y1 value)
   (declare (type (simple-array (unsigned-byte 8) (512)) pages) (type u32 bp bw x0 y0 x1 y1 value) (type u8 psm))
   (gs-pages-of pages bp bw psm x0 y0 x1 y1 value))
+(defmacro gsq-drawn-pages ((p list count) &body body)
+  "BODY for each page P of LIST's first COUNT: the pages of FRAME (GV-FPL) or ZBUF (GV-ZPL) that GSVK-DRAW marked
+   for the primitive it drew last, each once"
+  (let ((j (gensym "J")))
+    `(dotimes (,j ,count) (let ((,p (aref ,list ,j))) (declare (type u32 ,p)) ,@body))))
+
+(defun gsvk-drawn-new (held)
+  "1 when the primitive drawn last has a page of FRAME, or of a written ZBUF, that HELD does not, else 0"
+  (declare (type (simple-array (unsigned-byte 8) (512)) held))
+  (let ((v *gv*) (new 0))
+    (declare (type u8 new))
+    (gsq-drawn-pages (p (gv-fpl v) (gv-fpn v)) (when (= (aref held p) 0) (setq new 1)))
+    (when (= (gv-zw v) 1)
+      (gsq-drawn-pages (p (gv-zpl v) (gv-zpn v)) (when (= (aref held p) 0) (setq new 1))))
+    new))
+
+(defun gsvk-drawn-pages (pages value)
+  "PAGES takes VALUE at those pages"
+  (declare (type (simple-array (unsigned-byte 8) (512)) pages) (type u8 value))
+  (let ((v *gv*))
+    (gsq-drawn-pages (p (gv-fpl v) (gv-fpn v)) (setf (aref pages p) value))
+    (when (= (gv-zw v) 1)
+      (gsq-drawn-pages (p (gv-zpl v) (gv-zpn v)) (setf (aref pages p) value))))
+  nil)
+
 (defun gsvk-page-mark (pages pl n bp bw psm x0 y0 x1 y1)
   (declare (type (simple-array (unsigned-byte 8) (512)) pages) (type (simple-array (unsigned-byte 32) (512)) pl)
            (type u32 n bp bw x0 y0 x1 y1) (type u8 psm))
@@ -898,10 +923,12 @@
                   " texels " (:u (gv-tu0 v)) "," (:u (gv-tv0 v)) " to " (:u (gv-tu1 v)) "," (:u (gv-tv1 v))
                   (if (= tme 1) "" " (not textured)"))))
           (return-from gsvk-draw 0))
-        (gs-pages-of (gv-page-kind v) fbp fbw fpsm px0 py0 px1 py1
-                     (case fpsm ((#x02 #x0A) 1) ((#x32 #x3A) 3) ((#x30 #x31) 2) (t 0)))
-        (when (= zw 1)
-          (gs-pages-of (gv-page-kind v) zbp fbw zpsm px0 py0 px1 py1 (if (or (= zpsm #x32) (= zpsm #x3A)) 3 2)))
+        ;; what each page holds now, over the pages marked above (a written ZBUF's test marks them: ZW implies ZT)
+        (let ((kind (gv-page-kind v)) (of-frame (case fpsm ((#x02 #x0A) 1) ((#x32 #x3A) 3) ((#x30 #x31) 2) (t 0))))
+          (gsq-drawn-pages (p fl (gv-fpn v)) (setf (aref kind p) of-frame))
+          (when (= zw 1)
+            (let ((of-z (if (or (= zpsm #x32) (= zpsm #x3A)) 3 2)))
+              (gsq-drawn-pages (p zl (gv-zpn v)) (setf (aref kind p) of-z)))))
         (gsvk-xfer-flush)
         (when (= (gv-snap v) 1) (batch-flush v +why-copy+) (gsq-copy-pages v))
         (if (or (/= (gv-banded v) 0) (= top (gfx-code topology line-list)))
