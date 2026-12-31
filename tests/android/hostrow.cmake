@@ -185,6 +185,17 @@ foreach(c "arm64-v8a|-mcpu=cortex-a76|no leading" "arm64-v8a|cortex-a76 -O3|no l
 endforeach()
 xspe_android_cpu_flags(arm64-v8a "cortex-a76\;id" "" out err)
 want_match("CPU with semicolon on arm64-v8a" "${err}" "no leading")
+# a kit that an Android package builds shows its picture in the package's menu, never in a window of its own: the
+# builder says so (XSPE_MENU_SCREEN), or is of before that and is known by its ctil, a package's lib*.so
+foreach(c "1||ON" "1|/data/app/x/lib/arm64/libctil.so|ON" "|/data/app/x/lib/arm64/libctil.so|ON" "||OFF"
+        "|/opt/xspe/ctil|OFF" "|/usr/lib/libctil.so.1|OFF" "0|/opt/xspe/ctil|OFF")
+    string(REPLACE "|" ";" c "${c}")
+    list(GET c 0 asked)
+    list(GET c 1 ctil)
+    list(GET c 2 expect)
+    xspe_menu_screen(got "${asked}" "${ctil}")
+    want("the menu's screen, asked \"${asked}\", ctil \"${ctil}\"" ${got} ${expect})
+endforeach()
 if(fails)
     message(FATAL_ERROR "hostrow: ${fails} cases failed")
 endif()

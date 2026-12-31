@@ -45,7 +45,11 @@ if(xspe_search_cache)
 else()
     set(xspe_ctil_rsp_text "")
 endif()
+# xspe_ctil_lisp_args: where a packaged ctil (an app's own: it holds no path of a source tree) finds its Lisp files. In
+# the response files, and named by a command that takes none of them (tools/xcc's, whose output no search cache touches)
+set(xspe_ctil_lisp_args)
 if(__gui_ctil)
+    set(xspe_ctil_lisp_args --lisp-dir ${PROJECT_SOURCE_DIR}/tools/ctil/lisp)
     set(xspe_ctil_rsp_text "--lisp-dir \"${PROJECT_SOURCE_DIR}/tools/ctil/lisp\"\n${xspe_ctil_rsp_text}")
 endif()
 # STOKE's chains in the build's searches (src/isel/port.lisp, ISEL-STOKE-CHAINS): XSPE_ISEL_STOKE_CHAINS pins

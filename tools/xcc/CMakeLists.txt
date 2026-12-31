@@ -97,7 +97,7 @@ endforeach()
 list(GET xcc_c_srcs 0 xcc_part0)
 set(XSPE_XCC_GEN_FILES ${xcc_c_srcs} ${xcc_shared_h} PARENT_SCOPE)
 add_custom_command(OUTPUT ${xcc_c_srcs} ${xcc_shared_h}
-    COMMAND $<TARGET_FILE:${xcc_ctil}> ${xcc_set} --emit ${xcc_part0} --emit-parts ${xcc_parts_n}
+    COMMAND $<TARGET_FILE:${xcc_ctil}> ${xspe_ctil_lisp_args} ${xcc_set} --emit ${xcc_part0} --emit-parts ${xcc_parts_n}
         ${xspe_ctil_cache_args} --prefix xcc ${xcc_lisp}
     DEPENDS ${xcc_ctil} ${xcc_lisp}
     COMMENT "ctil: tools/xcc (Lisp) to C (${xcc_parts_n} parts)"

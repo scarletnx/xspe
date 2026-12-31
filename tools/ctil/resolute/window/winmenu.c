@@ -91,7 +91,8 @@ static int menu_connect(void)
 	wm.tried = 1;
 	if (!s)
 		return refuse("this kit shows its picture in the menu that starts it, and none gave it a screen "
-			      "(--menu-screen): start it from the xspe app's menu, or give --headless");
+			      "(--menu-screen): start it from the xspe app's menu (an app older than the kit's sources "
+			      "has no such screen: install a newer one), or give --headless");
 	fd = strtol(s, &end, 10);
 	sock = end != s && *end == ',' ? strtol(end + 1, &end, 10) : -1;
 	if (*end || fd < 0 || sock < 0 || fd > 0x7FFFFFFF || sock > 0x7FFFFFFF) {

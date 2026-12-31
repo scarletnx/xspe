@@ -241,6 +241,7 @@ xspe_switch(ppc-bus VAR XSPE_PPC_BUS
 xspe_switch(sh-bus VAR XSPE_SH_BUS
     DOC "SuperH's loads, stores and fetches go through the machine's memory map (src/isa/sh/bus.lisp)")
 include(${CMAKE_CURRENT_LIST_DIR}/hostrow.cmake)
+xspe_menu_screen(XSPE_MENU_SCREEN "${XSPE_MENU_SCREEN}" "${__gui_ctil}")
 # the platform the binary runs on: unix (a POSIX system), dos (MS-DOS under the loader XSPE.COM,
 # tools/dosload; cmake/dosplat.cmake), android (Android: the unix resolute and the android back
 # ends, the kit alone compiled by the NDK's clang; cmake/android.cmake, docs/android.md) or win32 (Windows: the
@@ -1324,8 +1325,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND xspe_gpu_wayland_ok)
         set(xspe_linux_prefer_wayland ON)
     endif()
 endif()
-# XSPE_MENU_SCREEN: set by a builder whose program shows the kit's picture itself (the Android app's menu, tools/gui's
-# build.c): the kit is that program's child and has no window of its own there, whatever the system's name says.
+# XSPE_MENU_SCREEN: the builder's program shows the kit's picture itself (the Android app's menu, tools/gui's build.c,
+# or an older app's: xspe_menu_screen, cmake/hostrow.cmake): the kit is that program's child and has no window of its
+# own there, whatever the system's name says.
 if(XSPE_PLATFORM STREQUAL "dos")
     set(xspe_window_auto =none)
 elseif(XSPE_MENU_SCREEN)

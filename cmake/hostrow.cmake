@@ -74,3 +74,15 @@ function(xspe_host_row_ok toks platform system api rooted ok_var why_var)
     set(${ok_var} ${ok} PARENT_SCOPE)
     set(${why_var} "${whys}" PARENT_SCOPE)
 endfunction()
+
+# xspe_menu_screen(OUT ASKED CTIL)  OUT: ON where the program that builds the kit shows its picture itself (the Android
+# app's menu): ASKED, its own word for it (XSPE_MENU_SCREEN), or CTIL (__gui_ctil), the ctil that it runs, when that is
+# a package's: Android installs a program as lib*.so and no other system does. An app of before XSPE_MENU_SCREEN names
+# only the second. Its kits took an X window that nothing on the phone shows; the menu's window says so at the start.
+function(xspe_menu_screen out asked ctil)
+    if(asked OR ctil MATCHES "/libctil[.]so$")
+        set(${out} ON PARENT_SCOPE)
+    else()
+        set(${out} OFF PARENT_SCOPE)
+    endif()
+endfunction()
