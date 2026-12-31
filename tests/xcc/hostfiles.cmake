@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # cbcaot_host_files: X86 and I386, the Lisp files of cbcaot and cbcaot_i386, have none of a machine's guest side;
 # the IA-32 model is i686 and has no machine's features, unless HOST, the build's host, is i386
+cmake_minimum_required(VERSION 3.28)
 set(guest "/x86/(bus|guest|sysforms)[.]lisp$|/x86/ia32/(bus|sys|paging|sysforms|guest|long)[.]lisp$")
 if(NOT HOST STREQUAL "i386")
     string(APPEND guest "|/i386feat[.]lisp$")

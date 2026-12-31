@@ -2,6 +2,7 @@
 # <build>/gen/waitgen.h holds the instructions of the machine that made it. A compiler for another machine, such as the
 # one that cross-builds an AArch64 runtime in an x86-64 tree (XSPE_XCC_A64_CC), must read nothing from it and take
 # tools/ctil/resolute/unix/waitspin.h's own.
+cmake_minimum_required(VERSION 3.28)
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     file(READ ${HEADER} text)
     if(text MATCHES "\n#if defined\\(__x86_64__\\)")
