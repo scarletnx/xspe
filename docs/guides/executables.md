@@ -68,6 +68,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `clipper` | 32-bit, 127 | little | passes `all.c` on xspe's own step function |
 | `tricore` | 32-bit, 44 | little | passes `all.c` on xspe's own step function |
 | `c6x` | 32-bit, 140 | little | passes `all.c` on xspe's own step function |
+| `cy180` | 64-bit, 0 | big | passes `all.c` on xspe's own step function; its `short` is of 32 bits, so the C library, which needs `int16_t`, is not built |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
 passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that

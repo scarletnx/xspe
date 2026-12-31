@@ -51,6 +51,7 @@ endforeach()
 
 # machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
+    "cy180|cy180-nosve|own|alone"
     "c6x|tic6x-eabi|own"
     "clipper|clipper-elf|own"
     "videocore|vc4-elf|own"
@@ -103,6 +104,8 @@ if(TARGET cbcaot_mop)
         endif()
         list(GET m 1 target)
         list(GET m 2 how)
+        list(LENGTH m alone) # a fourth word: all.c only
+        math(EXPR alone "${alone} / 4")
         set(run)
         set(own)
         if(how STREQUAL "own")
@@ -119,7 +122,7 @@ if(TARGET cbcaot_mop)
         endif()
         add_test(NAME mop_run_${n}
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DMOP=$<TARGET_FILE:cbcaot_mop> -DTARGET=${target} "-DRUN=${run}"
-                -DCTIL=$<TARGET_FILE:ctil> -DNAME=${n} "-DOWN=${own}" -DSOLVE=${mop_d}/solve/${n}.lisp
+                -DCTIL=$<TARGET_FILE:ctil> -DNAME=${n} -DALONE=${alone} "-DOWN=${own}" -DSOLVE=${mop_d}/solve/${n}.lisp
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mop_run_${n} -P ${mop_t}/run.cmake)
         set_tests_properties(mop_run_${n} PROPERTIES TIMEOUT 300)
     endforeach()
