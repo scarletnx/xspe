@@ -1978,11 +1978,11 @@
           (aref (ppu-spr c) 536) 0
           (aref (ppu-spr c) 537) 0))
 
-  ;; translate-ea fast path: bypasses BAT lookup when MSR[DR]/MSR[IR] is 0, translates when 1
+  ;; ppc-translate-or-ea in real mode: no BAT is asked when MSR[DR] (a data address) or MSR[IR] (a fetch) is 0
   (let ((c (cur-cpu)))
     (setf (ppu-msr c) (logand (ppu-msr c) (lognot #x30)))
-    (chk "tea-real-dr0" (sys.wiiu::translate-ea #x10001234 0) #x10001234)
-    (chk "tea-real-ir0" (sys.wiiu::translate-ea #x02000100 1) #x02000100))
+    (chk "tea-real-dr0" (isa.ppc::ppc-translate-or-ea c #x10001234 0) #x10001234)
+    (chk "tea-real-ir0" (isa.ppc::ppc-translate-or-ea c #x02000100 1) #x02000100))
 
   (format t "wiiu_dev: ~D failures~%" *fail*))
 
