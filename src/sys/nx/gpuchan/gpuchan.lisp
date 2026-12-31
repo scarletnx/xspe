@@ -33,6 +33,8 @@
 ;;;; change of a table, as it has to for the GPU's TLB; a change of the SMMU's tables alone is not seen *(assumed: a
 ;;;; driver unmaps a buffer from the GPU first)*. Work of another address space loads that one, and waits (said once)
 ;;;; while a channel of the loaded one still waits.
+;;;; Of the loaded space only what changed is compared: a directory entry whose tables, and whose pages' SMMU regions, are
+;;;; what they were at its last walk is passed over (GPUCHAN-ENTER). Both are told by digests.
 ;;;; The permissions of a page (read only, privileged) are not kept.
 ;;;;
 ;;;; Not here: the channels' interrupts and errors, the group's and the channel's time slices, ENGINE_STATUS and
@@ -64,7 +66,25 @@
 (defparameter *gpuchan-refused* 0)      ; 1: a load found the puller's GMMU full
 (defparameter *gpuchan-pd-on* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0)
   "1 for each entry of the loaded directory that had a table")
-(define-run-variables *gpuchan-loaded* *gpuchan-refused* *gpuchan-pd-on*)
+(defconstant +gpuchan-region-words+ 16)
+(declaim (type (simple-array (unsigned-byte 64) (16384)) *gpuchan-sum*)
+         (type (simple-array (unsigned-byte 64) (262144)) *gpuchan-regions*)
+         (type (simple-array (unsigned-byte 64) (4096)) *gpuchan-smmu*)
+         (type (simple-array (unsigned-byte 64) (16)) *gpuchan-moved*)
+         (type u32 *gpuchan-entry* *gpuchan-walks*))
+(defparameter *gpuchan-sum* (make-array 16384 :element-type '(unsigned-byte 64) :initial-element 0)
+  "for each entry of the loaded directory a digest of its tables as they were at its last walk, 0 for none")
+(defparameter *gpuchan-regions* (make-array 262144 :element-type '(unsigned-byte 64) :initial-element 0)
+  "for each entry +GPUCHAN-REGION-WORDS+ words, a bit for each SMMU region (4 MiB, by address bits 31:22) that its pages
+   point to")
+(defparameter *gpuchan-smmu* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
+  "for each 4 MiB of the GPU's 16 GiB of device addresses a digest of the SMMU's tables at the last load")
+(defparameter *gpuchan-moved* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the SMMU regions that translate otherwise than at the load before, bits as in *GPUCHAN-REGIONS*")
+(defparameter *gpuchan-entry* 0)        ; the directory's entry that is walked
+(defparameter *gpuchan-walks* 0)        ; how many the last load walked
+(define-run-variables *gpuchan-loaded* *gpuchan-refused* *gpuchan-pd-on* *gpuchan-sum* *gpuchan-regions* *gpuchan-smmu*
+  *gpuchan-moved* *gpuchan-entry* *gpuchan-walks*)
 
 ;; the puller's and the engines' part of a save state (sys/nx/main.lisp): the channels' registers and the work that
 ;; waits. Not the GMMU, which is read again from the guest's tables after a load, nor what a presenter keeps
@@ -186,6 +206,10 @@
   "the guest's tables have device address IOVA with KIND at the 4 KiB page VA, or nothing (IOVA +PT-NO-ROOT+): the page
    when it differs in the puller's GMMU. EMPTY 1: that has nothing there yet"
   (declare (type u64 va iova) (type u32 kind) (type u8 empty))
+  (when (/= iova +pt-no-root+)
+    (let ((w (+ (* *gpuchan-entry* +gpuchan-region-words+) (ldb (byte 4 28) iova))))
+      (declare (type u32 w))
+      (setf (aref *gpuchan-regions* w) (logior (aref *gpuchan-regions* w) (wrap 64 (ash 1 (ldb (byte 6 22) iova)))))))
   (let ((pa (if (= iova +pt-no-root+) +tmc-fault+ (tgm20b-iova iova))) (was (if (= empty 1) 0 (gmmu-translate va))))
     (declare (type u64 pa was))
     (if (= pa +tmc-fault+)
@@ -193,28 +217,78 @@
         (when (or (/= was pa) (/= (gmmu-kind va) kind)) (gpuchan-page va pa kind))))
   nil)
 
+(defun gpuchan-tables-digest (i)
+  "a digest of the tables under the directory's entry I, never 0"
+  (declare (type u32 i))
+  (let ((h 1))
+    (declare (type u64 h))
+    (pt-do-tables (gpuchan-gmmu i (at bytes))
+      (setq h (dev-digest-mix h bytes))
+      (unless (= at +pt-no-root+) (setq h (dev-dma-digest h at bytes))))
+    (if (= h 0) 1 h)))
+
+(defun gpuchan-smmu-scan ()
+  "find the SMMU's regions that translate otherwise than at the last load"
+  (dotimes (w +gpuchan-region-words+) (setf (aref *gpuchan-moved* w) 0))
+  (let ((any 0))
+    (declare (type u8 any))
+    (dotimes (r 4096)
+      (let ((d (soc-gpu-region-digest (ash (the u64 r) 22))) (w (ldb (byte 4 6) r)))
+        (declare (type u64 d) (type u32 w))
+        (when (/= d (aref *gpuchan-smmu* r))
+          (setf (aref *gpuchan-smmu* r) d
+                (aref *gpuchan-moved* w) (logior (aref *gpuchan-moved* w) (wrap 64 (ash 1 (ldb (byte 6 0) r))))
+                any 1))))
+    ;; a translation that the SMMU's TLB still has may be older than the tables just read
+    (when (= any 1) (tmc-tlb-drop)))
+  nil)
+
+(defun gpuchan-moved-p (i)
+  "1 when a page under the directory's entry I pointed, at its last walk, to a region that the SMMU has elsewhere now"
+  (declare (type u32 i))
+  (let ((hit 0))
+    (declare (type u64 hit))
+    (dotimes (w +gpuchan-region-words+)
+      (setq hit (logior hit (logand (aref *gpuchan-moved* w)
+                                    (aref *gpuchan-regions* (+ (* i +gpuchan-region-words+) w))))))
+    (if (= hit 0) 0 1)))
+
+(defun gpuchan-forget ()
+  "each entry of the directory is walked at the next load"
+  (dotimes (i 16384) (setf (aref *gpuchan-sum* i) 0))
+  nil)
+
 (defun gpuchan-enter (i on)
-  "the pages of the directory's entry I come next, ON 1 when it has a table -> 1 when it has one, or had one at the last
-   load. What the entry before it changed is done first"
+  "the pages of the directory's entry I come next, ON 1 when it has a table -> 1 when they are to be looked at: it has
+   one, or had one at the last load, and they may differ from that load's. What the entry before it changed is done first"
   (declare (type u32 i) (type u8 on))
   (gpuchan-run-end)
-  (let ((was (aref *gpuchan-pd-on* i)))
-    (declare (type u8 was))
+  (let ((was (aref *gpuchan-pd-on* i)) (sum (if (= on 1) (gpuchan-tables-digest i) 0)))
+    (declare (type u8 was) (type u64 sum))
     (setf (aref *gpuchan-pd-on* i) on)
-    (logior on was)))
+    (cond ((= (logior on was) 0) 0)
+          ((and (/= sum 0) (= sum (aref *gpuchan-sum* i)) (= (gpuchan-moved-p i) 0)) 0)
+          (t (setf (aref *gpuchan-sum* i) sum)
+             (dotimes (w +gpuchan-region-words+) (setf (aref *gpuchan-regions* (+ (* i +gpuchan-region-words+) w)) 0))
+             (setq *gpuchan-entry* i *gpuchan-walks* (+ *gpuchan-walks* 1))
+             1))))
 
 (defun gpuchan-load-directory (as empty)
   "each entry of the directory AS that has a table, or had one at the last load"
   (declare (type u64 as) (type u8 empty))
-  (setq *gpuchan-as* as *gpuchan-refused* 0 *gpuchan-pages* 0 *gpuchan-run-n* 0)
+  (setq *gpuchan-as* as *gpuchan-refused* 0 *gpuchan-pages* 0 *gpuchan-run-n* 0 *gpuchan-walks* 0)
   (pt-set-layout gpuchan-gmmu (if (logbitp 11 as) 0 1))
   (when (= empty 1)
     (gmmu-reset)
     (gmmu-set-big-page (if (logbitp 11 as) 16 17))
-    (dotimes (i 16384) (setf (aref *gpuchan-pd-on* i) 0)))
+    (dotimes (i 16384) (setf (aref *gpuchan-pd-on* i) 0))
+    (gpuchan-forget))
+  (gpuchan-smmu-scan)
   (pt-do-pages (gpuchan-gmmu (va iova e) :enter ((i on) (gpuchan-enter i on)))
     (gpuchan-look va iova (pt-field gpuchan-gmmu e 'kind) empty))
   (gpuchan-run-end)
+  ;; what had no room is missing in the puller's GMMU, whatever the tables say
+  (when (= *gpuchan-refused* 1) (gpuchan-forget))
   nil)
 
 (defun gpuchan-load-as (as)
@@ -228,7 +302,8 @@
     (gpuchan-load-directory as empty)
     ;; pages that came before others went may not have had room
     (when (and (= *gpuchan-refused* 1) (= empty 0)) (gpuchan-load-directory as 1)))
-  (say 3 "nx gpu: the page tables at " (hex (logand as #xFFFFFFF000) 10) ": " (udec *gpuchan-pages*) " pages changed")
+  (say 3 "nx gpu: the page tables at " (hex (logand as #xFFFFFFF000) 10) ": " (udec *gpuchan-pages*) " pages changed, "
+       (udec *gpuchan-walks*) " directory entries read")
   nil)
 
 ;;; ---- the channels --------------------------------------------------------------------------------

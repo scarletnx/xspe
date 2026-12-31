@@ -1,21 +1,28 @@
 ok the first load has every page
 ok no invalidate, no load
 ok an invalidate with nothing changed
+ok no table was walked for it
 ok a page elsewhere: that one
+ok its table alone was walked
 ok what the presenter has goes to the old page
 ok a page of another kind
 ok a page that goes
 ok a table that comes
+ok and not the other one
 ok another table in its place
 ok a table that goes
 ok a big page hides the small one under it
 ok both tables, nothing changed
+ok neither is walked
 ok a big pages' table that is a half now
 ok without the big page the small one shows
 ok a page in the SMMU's second 4 MiB
 ok the SMMU's page is elsewhere
+ok found by the one table that points there, its entry as it was
 tegra mc: an SMMU fault: client AAC ASID 01 device address 440400000 (said once)
 ok the SMMU's page is gone
+ok and there again: a page that had nothing is found too
+ok and gone
 ok a big page the SMMU has nothing for: nothing, not the small one
 ok and the small one again without it
 ok another directory with a table of the first

@@ -78,6 +78,8 @@
     (soc-advance 20)
     sys.nx.gpuchan::*gpuchan-pages*))
 
+(defun walks () "the directory entries whose pages the last load looked at" sys.nx.gpuchan::*gpuchan-walks*)
+
 (defun start ()
   (soc-reset)
   (dev-dma-write32 (+ #x82000000 (* 4 #x100)) (logior #xE0000000 (ash +pa+ -12)))
@@ -115,11 +117,13 @@
 (check "no invalidate, no load" (list (work #x12) *flushed* (m #x08000)) '(0 nil #x12))
 (invalidate)
 (check "an invalidate with nothing changed" (list (work #x13) (m #x08000)) '(0 #x13))
+(check "no table was walked for it" (walks) 0)
 
 ;; one page
 (pte +tab+ 2 #x0A000)
 (invalidate)
 (check "a page elsewhere: that one" (list (work #x22) (m #x08000) (m #x0A000)) '(1 #x13 #x22))
+(check "its table alone was walked" (walks) 1)
 (check "what the presenter has goes to the old page" *flushed* (pa #x08000))
 (pte +tab+ 3 #x09000 #xFE)
 (invalidate)
@@ -134,6 +138,7 @@
 (pde +dir+ 2 :small +tab2+)
 (invalidate)
 (check "a table that comes" (list (work #x25) (at +va2+) (at (+ +va2+ #x5000))) (list 2 (pa #x0B000) (pa #x0C000)))
+(check "and not the other one" (walks) 1)
 (pte +tab3+ 5 #x0D000)
 (pde +dir+ 2 :small +tab3+)
 (invalidate)
@@ -156,6 +161,7 @@
        (list 65 (pa #x160000) #xDB (pa #x17F000) (pa #x0C000) 0 (pa #x180000)))
 (invalidate)
 (check "both tables, nothing changed" (work #x29) 0)
+(check "neither is walked" (walks) 0)
 (pde +dir+ 3 :small +tab3+ :big +big3+ :size 1)
 (invalidate)
 (check "a big pages' table that is a half now" (list (work #x2A) (at (+ +va3+ (* 512 #x20000)))) '(32 0))
@@ -172,9 +178,16 @@
 (smmu-second (logior #xE0000000 (ash #x82800000 -12)))
 (invalidate)
 (check "the SMMU's page is elsewhere" (list (work #x32) (at +va-extra+)) '(1 #x82800000))
+(check "found by the one table that points there, its entry as it was" (walks) 1)
 (smmu-second 0)
 (invalidate)
 (check "the SMMU's page is gone" (list (work #x33) (at +va-extra+)) '(1 0))
+(smmu-second (logior #xE0000000 (ash #x82800000 -12)))
+(invalidate)
+(check "and there again: a page that had nothing is found too" (list (work #x36) (at +va-extra+) (walks)) '(1 #x82800000 1))
+(smmu-second 0)
+(invalidate)
+(check "and gone" (list (work #x37) (at +va-extra+)) '(1 0))
 
 ;; a big page whose memory the SMMU does not have still hides the small one
 (pte +big3+ 0 #x400000 #xDB)
@@ -199,7 +212,10 @@
 (soc-gpu-loaded)
 (check "a load of a state empties the puller's GMMU first" (list (work #x51) (m #x0A000) (at #x30000000)) '(5 #x51 0))
 (check "none of it is in a state" (remove-if (lambda (v) (member v core:*ctil-state-run*))
-                                             '(sys.nx.gpuchan::*gpuchan-loaded* sys.nx.gpuchan::*gpuchan-pd-on*))
+                                             '(sys.nx.gpuchan::*gpuchan-loaded* sys.nx.gpuchan::*gpuchan-pd-on*
+                                               sys.nx.gpuchan::*gpuchan-sum* sys.nx.gpuchan::*gpuchan-regions*
+                                               sys.nx.gpuchan::*gpuchan-smmu* sys.nx.gpuchan::*gpuchan-moved*
+                                               sys.nx.gpuchan::*gpuchan-entry* sys.nx.gpuchan::*gpuchan-walks*))
        nil)
 
 ;; no room for a page that changed: all is read again, into empty tables
