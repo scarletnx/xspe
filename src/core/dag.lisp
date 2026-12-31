@@ -120,6 +120,45 @@
         (mapc #'walk (reverse plans))
         out)))
 
+  (defun plan-form-p (plan fn memo)
+    "whether FN is true of a form of PLAN. MEMO, an EQ table, keeps the answer of each node: a subplan is walked once
+     for all the plans that hold it"
+    (labels ((walk (p)
+               (if (or (atom p) (member (car p) '(:leaf :call)))
+                   nil
+                   (multiple-value-bind (hit found) (gethash p memo)
+                     (if found
+                         hit
+                         (setf (gethash p memo)
+                               (if (eq (car p) :static)
+                                   (or (walk (third p)) (walk (fourth p)))
+                                   (or (and (funcall fn p) t) (some #'walk (cddddr p))))))))))
+      (walk plan)))
+
+  (defun plan-form-sum (plan kind fn ids shared price)
+    "the sum of FN over the forms of PLAN, read at KIND, that its straight-line code has: a subplan (one number of IDS,
+     a PLAN-ID-TABLE) read again at the same kind counts once where the kind is one of SHARED; of a static choice only
+     the dearer branch by PRICE (a plan and its kind) counts, and what only one branch or a :when's effect has worked
+     out is not there for the forms after it"
+    (let ((seen (make-hash-table :test 'equal)) (added nil))
+      (labels ((alone (p k)
+                 (let ((mark added))
+                   (prog1 (walk p k) (loop until (eq added mark) do (remhash (pop added) seen)))))
+               (walk (p k)
+                 (if (or (atom p) (member (car p) '(:leaf :call)))
+                     0
+                     (if (eq (car p) :static)
+                         (let ((a (third p)) (b (fourth p)))
+                           (alone (cond ((null a) b) ((null b) a) ((>= (funcall price a k) (funcall price b k)) a) (t b)) k))
+                         (let ((key (and (member k shared) (cons k (gethash p ids)))))
+                           (cond ((and key (gethash key seen)) 0)
+                                 (t (when key (push key added) (setf (gethash key seen) t))
+                                    (+ (funcall fn p)
+                                       (if (eq (second p) :when)
+                                           (+ (walk (fifth p) :i64) (alone (sixth p) :effect))
+                                           (loop for c in (cddddr p) for ck in (fourth p) sum (walk c ck)))))))))))
+        (walk plan kind))))
+
   (defun dag-some (fn x &optional seen)
     "the first value, not nil, that FN gives for a form of X, from the top: X, or an operand of one (a LET's bindings too),
      but no atom and nothing quoted. FN is asked once for each form however often it is read (SEEN: an EQ table of the

@@ -1325,7 +1325,7 @@
      6970 plans; fm's search: 18659 prices, 13579 of a plan priced before)")
 
   (defconstant +x86-plan-memo-entries+ 65536
-    "Max entries in a plan memo of one scope (*X86-PLAN-COSTS*, *X86-PLAN-BLOCKS*, *X86-PLAN-NODE-SUMS*).")
+    "Max entries in a plan memo of one scope (*X86-PLAN-COSTS*, *X86-PLAN-BLOCKS*, *X86-PLAN-EXTRA-NODES*).")
 
   (defun x86-plan-cost (plan &optional (kind :i64) (model *cost-cpu*))
     "Whole-plan cost in matcher units under MODEL using block/DAG MCA. Falls back per unpriced form to scalar."
@@ -1340,7 +1340,8 @@
                                (cons (list nil nil nil nil) nil)))))
       (let* ((tab (third memo)) (eq-ids (fifth memo)) (s-ids (sixth memo)) (nxt (seventh memo))
              (fast-box (eighth memo)))
-        (when (>= (hash-table-count eq-ids) (* 4 +x86-plan-memo-entries+)) (clrhash eq-ids))
+        ;; not by a price that another asks for (a static choice's branches): that one reads its nodes' ids
+        (when (and (not *x86-plan-eq-ids*) (>= (hash-table-count eq-ids) (* 4 +x86-plan-memo-entries+))) (clrhash eq-ids))
         (let* ((pid (core:plan-node-id plan eq-ids s-ids nxt))
                (ftab (core::plan-cost-fast-table fast-box kind model *x86-domain-bypass-cycles*
                                                  *x86-plan-registers* *held-leaves*))
@@ -1354,54 +1355,44 @@
                 (let* ((cell (list nil))
                        (price (let ((*x86-mca-noting* (cons cell *x86-mca-noting*)) (*x86-plan-eq-ids* eq-ids))
                                 (x86-plan-cost-1 plan kind model))))
-                  (when (>= (hash-table-count use-tab) +x86-plan-memo-entries+)
+                  (when (and (not *x86-plan-eq-ids*) (>= (hash-table-count use-tab) +x86-plan-memo-entries+))
                     (clrhash tab) (dolist (p (cdr fast-box)) (clrhash (third p))) (clrhash s-ids) (clrhash eq-ids))
                   (setf (gethash key use-tab) (cons price (reverse (car cell))))
                   price)))))))
 
-  (defvar *x86-plan-node-sums* nil
-    "(key penalties bypasses): EVEX-penalty/BYPASS sums per EQ plan node, kept within *PLAN-COST-SCOPE*.")
+  (defvar *x86-plan-extra-nodes* nil
+    "(key table): of each plan node (EQ) whether a form in it adds to a price (X86-FORM-EXTRA), kept within *PLAN-COST-SCOPE*.")
 
-  (defun x86-plan-node-sums (which)
-    "The *X86-PLAN-NODE-SUMS* table named by WHICH, for the current forms/host/bypass/scope."
+  (defun x86-form-extra (p)
+    "what the form of plan node P adds beside its simulated block: the bypass of a float-domain form among integer
+     values, and the encoding tie-breaker (EVEX before VEX before legacy SSE, X86-VEC-ENCODING-PENALTY)"
+    (+ (if (and (not (member (third p) '(:f32 :f64))) (x86-float-domain-p (second p))) (round *x86-domain-bypass-cycles*) 0)
+       (x86-vec-encoding-penalty (second p))))
+
+  (defun x86-plan-extras-p (plan)
+    "whether a form of PLAN adds to its price; a subplan is walked once for all the plans that hold it"
     (let ((key (list isa.x86::*x86-form-list* (isa.x86:model-has-all 'isa.x86::host '(:avx))
                      (isa.x86:model-has-all 'isa.x86::host '(:avx512f :avx512vl)) *x86-domain-bypass-cycles*
-                     *plan-cost-scope*))
-          (m *x86-plan-node-sums*))
-      (unless (and m (every #'eql key (first m)))
-        (setq m (setq *x86-plan-node-sums*
-                      (list key (make-hash-table :test 'eq) (make-hash-table :test 'eq)))))
-      (let ((cell (if (eq which :penalty) (cdr m) (cddr m))))
-        (when (>= (hash-table-count (car cell)) +x86-plan-memo-entries+)
-          (setf (car cell) (make-hash-table :test 'eq)))
-        (car cell))))
+                     *plan-cost-scope*)))
+      (unless (and *x86-plan-extra-nodes* (every #'eql key (first *x86-plan-extra-nodes*))
+                   (< (hash-table-count (second *x86-plan-extra-nodes*)) +x86-plan-memo-entries+))
+        (setq *x86-plan-extra-nodes* (list key (make-hash-table :test 'eq))))
+      (plan-form-p plan (lambda (p) (/= (x86-form-extra p) 0)) (second *x86-plan-extra-nodes*))))
 
-  (defun x86-plan-evex-penalty (plan)
-    "Plan encoding tie-breaker: prefer EVEX when AVX-512VL is present and VEX
-     over legacy SSE when AVX is present."
-    (if (not (isa.x86:model-has-all 'isa.x86::host '(:avx)))
-        0
-        ;; a subplan the plan holds more than once counts each time, as a tree's walk counts it, but is
-        ;; walked once, and once for all the plans that hold it (X86-PLAN-NODE-SUMS)
-        (let ((memo (x86-plan-node-sums :penalty)))
-          (labels ((walk (p)
-                     (cond ((or (null p) (eq (car p) :leaf)) 0)
-                           (t (multiple-value-bind (hit found) (gethash p memo)
-                                (if found
-                                    hit
-                                    (setf (gethash p memo)
-                                          (if (eq (car p) :static)
-                                              (max (walk (third p)) (walk (fourth p)))
-                                              (+ (x86-vec-encoding-penalty (second p))
-                                                 (loop for c in (cddddr p) sum (walk c)))))))))))
-            (walk plan)))))
+  (defun x86-plan-extras (plan kind model)
+    "the sum of X86-FORM-EXTRA over the forms that PLAN's block has, reached as X86-LOWER-MCA reaches them: a subplan
+     that the block computes once counts once, and of a static choice the branch that the block has"
+    (if (x86-plan-extras-p plan)
+        (plan-form-sum plan kind #'x86-form-extra (or *x86-plan-eq-ids* (plan-id-table (list plan)))
+                       '(:i64 :v128 :v256 :k64 :lane8 :lane16 :lane32 :lane64) (lambda (p k) (x86-plan-cost p k model)))
+        0))
 
   (defun x86-plan-cost-1 (plan kind model)
     (let ((*cost-cpu* model))
       (multiple-value-bind (units extra) (x86-plan-block-units plan kind model)
         (if (null units)
             extra
-            (+ units extra (x86-plan-bypass plan) (x86-plan-evex-penalty plan))))))
+            (+ units extra (x86-plan-extras plan kind model))))))
 
   (defvar *x86-plan-blocks* nil
     "(form-list cost-memo table scope): X86-PLAN-BLOCK-UNITS answers by BLOCK-KEY within *PLAN-COST-SCOPE*.")
@@ -1457,24 +1448,6 @@
                   (when (>= (hash-table-count tab) +x86-plan-memo-entries+) (clrhash tab) (clrhash bnodes))
                   (setf (gethash key tab) (list* units extra (reverse (car cell))))
                   (values units extra))))))))
-
-  (defun x86-plan-bypass (plan)
-    "Bypass cycles charged to float-domain forms among integer values in PLAN (max across static branches)."
-    (let ((memo (x86-plan-node-sums :bypass)))
-      (labels ((walk (p)
-                 (cond ((or (null p) (member (car p) '(:leaf :call))) 0)
-                       (t (multiple-value-bind (hit found) (gethash p memo)
-                            (if found
-                                hit
-                                (setf (gethash p memo)
-                                      (if (eq (car p) :static)
-                                          (max (walk (third p)) (walk (fourth p)))
-                                          (+ (if (and (not (member (third p) '(:f32 :f64)))
-                                                      (x86-float-domain-p (second p)))
-                                                 (round *x86-domain-bypass-cycles*)
-                                                 0)
-                                             (loop for c in (cddddr p) sum (walk c)))))))))))
-        (walk plan))))
 
   (defun x86-plan-mca (plan &optional (kind :i64) (model *cost-cpu*))
     "Full cycle-level MCA simulation of PLAN under MODEL.
