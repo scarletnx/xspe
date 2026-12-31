@@ -8,4 +8,5 @@ android-safe-bot ok
 android-no-build-copy ok
 waves-and-reduced-motion ok
 exts-sms-pce-prg ok
+mscr-resume-row ok
 [exit 0]

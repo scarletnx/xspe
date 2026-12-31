@@ -697,6 +697,9 @@
   (macrolet ((item (&rest r) `(row *items* ,@r)))
     (cond
       ((= c cat-games)
+       (when (and (= 1 *running*) (= 1 *mscr-on*) (= 0 *mscr-front*))
+         (item (act-run-resume) icon-games ("Back to " (add-running-name ui)) ("Running")
+               ("Running behind this menu.") :mark mark-good))
        (when (= 1 *running*)
          (item (act-run-stop) icon-stop ("Stop " (add-running-name ui)) ("Running") ("It runs beside this menu.")
                :mark mark-needed))
@@ -1081,6 +1084,7 @@
             ((= act act-clear) (log-clear))
             ((= act act-make-stop) (make-stop))
             ((= act act-run-stop) (run-stop))
+            ((= act act-run-resume) (run-resume ui))
             ((= act act-make-again) (make-start ui *made* *made-mode*))
             ((= act act-to-machines)
              (dotimes (k *bar-n*)

@@ -27,8 +27,11 @@ extern void CTIL_N(mem_copy_from)(uint8_t *dst, uint32_t ea, uint32_t n);
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #endif
+
+enum { MSCR_STOP_MS = 5000 };
 
 static GScreen *mscr_g = NULL;
 #ifdef __linux__
@@ -36,6 +39,16 @@ static pid_t mscr_pid = 0;
 static int mscr_pfd = -1;
 static int mscr_reaped = 0;
 static int mscr_reaped_st = 0;
+static uint64_t mscr_stop_ms = 0;
+static int mscr_killed = 0;
+
+static uint64_t mscr_now_ms(void)
+{
+	struct timespec ts;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 1;
+	return ((uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000l)) | 1u;
+}
 #endif
 
 static void mscr_copy_msg(uint32_t dst_ea, uint32_t dst_max, const char *msg)
@@ -160,6 +173,8 @@ int32_t CTIL_N(host_mscr_start)(uint32_t ea, uint32_t len)
 	mscr_pfd = pfd[0];
 	mscr_reaped = 0;
 	mscr_reaped_st = 0;
+	mscr_stop_ms = 0;
+	mscr_killed = 0;
 	return 0;
 #else
 	(void)ea, (void)len;
@@ -189,27 +204,67 @@ int32_t CTIL_N(host_mscr_read)(uint32_t ea, uint32_t max)
 #endif
 }
 
+void CTIL_N(host_mscr_stop)(void);
+
 int32_t CTIL_N(host_mscr_end)(void)
 {
 #ifdef __linux__
 	int st = 0;
 	if (mscr_pid <= 0)
 		return -1;
+	if (mscr_reaped) {
+		st = mscr_reaped_st;
+		mscr_reaped = 0;
+	} else if (mscr_stop_ms != 0) {
+		/* Menu exit / stop path: keep stdout pipe open and drained while the kit flushes saves
+		 * so it does not hit SIGPIPE or block on a full pipe during its MSCR_STOP_MS window. */
+		for (;;) {
+			if (mscr_pfd >= 0) {
+				uint8_t sink[1024];
+				while (read(mscr_pfd, sink, sizeof sink) > 0)
+					;
+			}
+			pid_t r = waitpid(mscr_pid, &st, WNOHANG);
+			if (r == mscr_pid)
+				break;
+			if (r < 0 && errno != EINTR) {
+				if (mscr_pfd >= 0) {
+					close(mscr_pfd);
+					mscr_pfd = -1;
+				}
+				mscr_pid = 0;
+				mscr_stop_ms = 0;
+				mscr_killed = 0;
+				return -1;
+			}
+			CTIL_N(host_mscr_stop)();
+			if (mscr_reaped) {
+				st = mscr_reaped_st;
+				mscr_reaped = 0;
+				break;
+			}
+			usleep(5000);
+		}
+	} else {
+		while (waitpid(mscr_pid, &st, 0) < 0)
+			if (errno != EINTR) {
+				if (mscr_pfd >= 0) {
+					close(mscr_pfd);
+					mscr_pfd = -1;
+				}
+				mscr_pid = 0;
+				mscr_stop_ms = 0;
+				mscr_killed = 0;
+				return -1;
+			}
+	}
 	if (mscr_pfd >= 0) {
 		close(mscr_pfd);
 		mscr_pfd = -1;
 	}
-	if (mscr_reaped) {
-		st = mscr_reaped_st;
-		mscr_reaped = 0;
-	} else {
-		while (waitpid(mscr_pid, &st, 0) < 0)
-			if (errno != EINTR) {
-				mscr_pid = 0;
-				return -1;
-			}
-	}
 	mscr_pid = 0;
+	mscr_stop_ms = 0;
+	mscr_killed = 0;
 	return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
 #else
 	return -1;
@@ -218,23 +273,34 @@ int32_t CTIL_N(host_mscr_end)(void)
 
 void CTIL_N(host_mscr_stop)(void)
 {
+#ifdef __linux__
+	if (mscr_pid <= 0 || mscr_reaped)
+		return;
+	if (mscr_stop_ms == 0) {
+		mscr_stop_ms = mscr_now_ms();
+		if (mscr_g)
+			gs_ask_close(mscr_g);
+	}
+	{
+		int st = 0;
+		pid_t r = waitpid(mscr_pid, &st, WNOHANG);
+		if (r == mscr_pid) {
+			mscr_reaped = 1;
+			mscr_reaped_st = st;
+			return;
+		}
+	}
+	{
+		uint64_t now = mscr_now_ms();
+		if (now - mscr_stop_ms >= (uint64_t)MSCR_STOP_MS) {
+			(void)kill(-mscr_pid, mscr_killed ? SIGKILL : SIGTERM);
+			mscr_killed = 1;
+			mscr_stop_ms = now;
+		}
+	}
+#else
 	if (mscr_g)
 		gs_ask_close(mscr_g);
-#ifdef __linux__
-	if (mscr_pid > 0 && !mscr_reaped) {
-		/* Give the kit a short window to notice MENUSCR_EXIT and flush saves cleanly. */
-		for (int i = 0; i < 40; i++) {
-			int st = 0;
-			pid_t r = waitpid(mscr_pid, &st, WNOHANG);
-			if (r == mscr_pid) {
-				mscr_reaped = 1;
-				mscr_reaped_st = st;
-				return;
-			}
-			usleep(5000);
-		}
-		(void)kill(-mscr_pid, SIGTERM);
-	}
 #endif
 }
 

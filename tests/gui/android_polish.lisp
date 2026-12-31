@@ -111,5 +111,16 @@
         (host-file-write (wrap 32 h) 0 p clen)
         (host-file-close (wrap 32 h))))
     (xmb-init ui root 10 conf 20)
-    (ap-say-check "exts-sms-pce-prg" (if (= (ui-games ui) 3) 1 0)))
+    (ap-say-check "exts-sms-pce-prg" (if (= (ui-games ui) 3) 1 0))
+
+    ;; Paused menuscr game exposes "Back to <game>" (act-run-resume) on HOME and resumes *mscr-front* = 1
+    (setq *running* 1 *mscr-on* 1 *mscr-front* 0)
+    (setf (ui-category ui) 1)
+    (lists-make ui)
+    (let ((has-resume (if (and (> (tb-n *items*) 0) (= (aref (tb-act *items*) 0) act-run-resume)) 1 0)))
+      (declare (type u32 has-resume))
+      (setf (aref (ui-cursor ui) (+ cat-games 1)) 1)
+      (xmb-event ui key-enter)
+      (ap-say-check "mscr-resume-row" (if (and (= has-resume 1) (= *mscr-front* 1)) 1 0))
+      (setq *running* 0 *mscr-on* 0 *mscr-front* 0)))
   0)

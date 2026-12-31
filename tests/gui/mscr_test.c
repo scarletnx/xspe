@@ -15,7 +15,16 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
+
+static uint64_t test_now_ms(void)
+{
+	struct timespec ts;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0;
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000l);
+}
 #endif
 
 /* Minimal guest staging memory mock matching ctilrt.h for mscr.c (CTIL_PREFIX=mtest). */
@@ -75,13 +84,14 @@ static int child_main(const char *arg)
 	m->sound.frame_bytes = 4;
 	m->sound.ring_bytes = 4096;
 	menuscr_store(&m->sound.serial, 1);
-	/* Wait until menu clears FOCUS (behind menu) or asks EXIT. */
+	/* Wait until menu asks EXIT, then simulate a 60 ms save flush before exiting cleanly. */
 	for (int i = 0; i < 200; i++) {
 		uint32_t f = menuscr_load(&m->flags);
 		if (f & MENUSCR_EXIT)
 			break;
 		usleep(5000);
 	}
+	usleep(60000);
 	printf("child_ok\n");
 	fflush(stdout);
 	munmap(m, (size_t)st.st_size);
@@ -144,11 +154,20 @@ int main(int argc, char **argv)
 		mtest_host_mscr_close();
 		return 1;
 	}
-	/* Exercise Rule 1 (sound stop + device response) and Rule 3 (front=0 drops focus + release). */
+	/* Exercise Rule 1 (sound stop + device response), Rule 3 (front=0 drops focus + release),
+	 * and non-blocking host_mscr_stop() (must return immediately while child flushes saves). */
 	mtest_host_mscr_sound();
 	mtest_host_mscr_sync(320, 240, 60000, 0, 0, 1);
 	mtest_host_mscr_release();
+	uint64_t t0 = test_now_ms();
 	mtest_host_mscr_stop();
+	uint64_t stop_ms = test_now_ms() - t0;
+	if (stop_ms >= 50) {
+		fprintf(stderr, "host_mscr_stop blocked for %llu ms\n", (unsigned long long)stop_ms);
+		mtest_host_mscr_end();
+		mtest_host_mscr_close();
+		return 1;
+	}
 	int32_t st = mtest_host_mscr_end();
 	int32_t nr = mtest_host_mscr_read(out_ea, 255);
 	(void)nr;

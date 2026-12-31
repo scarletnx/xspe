@@ -26,7 +26,7 @@
   act-layout act-vision act-motion act-tscale act-artfetch act-art-fetch
   act-use act-up act-enter act-messages act-clear act-all act-mode act-make act-play act-driver act-flag act-path
   act-path-folder act-path-clear act-take act-make-stop act-make-again act-progress act-memory act-card
-  act-disk act-disk-add act-boot act-mine act-mine-save act-mine-remove act-run-stop
+  act-disk act-disk-add act-boot act-mine act-mine-save act-mine-remove act-run-stop act-run-resume
   act-branches-again act-branch-take)
 
 ;;; the settings with a few values each (lists.lisp)

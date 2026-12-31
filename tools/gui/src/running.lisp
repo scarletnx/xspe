@@ -8,9 +8,11 @@
 (in-package :gui.xmb)
 
 (defconstant run-slot 1 "the game's place among the children")
-(declaim (type u32 *running* *run-stopped*))
+(declaim (type u32 *running* *run-stopped* *mscr-on* *mscr-front*))
 (defparameter *running* 0)
 (defparameter *run-stopped* 0)          ; 1: from the menu
+(defparameter *mscr-on* 0)              ; 1: game runs on the menu's shared screen (mscr.lisp)
+(defparameter *mscr-front* 0)           ; 1: shared-screen game is in front of the menu
 
 (defun add-running-name (ui) (declare (type xmb ui)) (add-text (slot-address ui run-name-slot)) nil)
 
@@ -66,7 +68,17 @@
     (if (= r child-quiet) 0 1)))
 
 (defun run-stop ()
-  (when (= 1 *running*) (setq *run-stopped* 1) (host-child-stop run-slot))
+  (when (= 1 *running*)
+    (setq *run-stopped* 1)
+    (when (= 0 *mscr-on*) (host-child-stop run-slot)))
+  nil)
+
+(defun run-resume (ui)
+  "Bring a paused shared-screen (menuscr) game back to the front of the menu."
+  (declare (type xmb ui))
+  (when (and (= 1 *running*) (= 1 *mscr-on*))
+    (setq *mscr-front* 1)
+    (setf (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1))))
   nil)
 
 (defun children-quit ()
