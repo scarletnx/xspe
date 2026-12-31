@@ -30,6 +30,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `alpha` | 64-bit, 0x9026 | little | passes in `qemu-system-alpha -M none` (EV67), on page tables the runner writes |
 | `microblaze` | 32-bit, 189 | big | passes in `qemu-system-microblaze -M none` |
 | `arm` | 32-bit, 40 | little | passes in Unicorn |
+| `hppa32` | 32-bit, PA-RISC 1.1, 15 | big | passes in QEMU (`qemu-system-hppa`, no kernel) |
 | `s390x` | 64-bit, 22 | big | declared, table not solved yet |
 | `sparc32` | 32-bit, 2 | big | passes in Unicorn; the runner itself does the `addx` after a trap, since Unicorn gives no access to the carry |
 
