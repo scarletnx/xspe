@@ -1064,10 +1064,13 @@ static int run_graph(Graph *g, Node *root, int jobs)
 					: n->out ? n->out
 					: n->src ? n->src
 					: (n->next < n->ncmds && n->cmds[n->next].n ? n->cmds[n->next].v[0] : "command");
-				if (st >= 0 && st <= 128)
-					printf("error: %s failed (exit %d)\n", who, st);
-				else
-					printf("error: %s ended by signal %d\n", who, st - 128);
+				char how[40];
+#ifdef _WIN32
+				const int win = 1;
+#else
+				const int win = 0;
+#endif
+				printf("error: %s %s\n", who, proc_status_text(st, win, how, sizeof how));
 				n->state = S_FAILED;
 				failed = 1;
 				break;

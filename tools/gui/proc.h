@@ -21,10 +21,14 @@ enum {
 /* the status of a child that proc_kill stopped: 128 + SIGTERM, as a shell says it */
 #define PROC_STOPPED (128 + 15)
 
+/* how a status that is not 0 is said, in BUF of N bytes -> BUF. WIN: the status is a Windows one */
+const char *proc_status_text(int st, int win, char *buf, size_t n);
+
 /* ARGV started in DIR (NULL: here), its stdin the null device. OUT, ERR not NULL: the read end of a pipe of its
    stdout, its stderr (a descriptor that read() and proc_poll take). -> the child, or 0 with the reason in MSG */
 Proc proc_start(char *const argv[], const char *dir, int flags, int *out, int *err, char *msg, size_t msgsize);
-/* the child's status once it ended: its exit code, 128 + the signal that ended it, or -1 */
+/* the child's status once it ended: its exit code, 128 + the signal that ended it (POSIX), or -1; on Windows the
+   whole 32 bits of its code */
 int proc_wait(Proc p);
 /* the first of the N children that ends, with its status in *ST; 0 on an error */
 Proc proc_wait_any(const Proc *ps, int n, int *st);

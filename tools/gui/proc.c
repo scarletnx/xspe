@@ -17,6 +17,17 @@ unsigned long proc_win_creation_flags(int flags, int has_console)
 	return cf;
 }
 
+const char *proc_status_text(int st, int win, char *buf, size_t n)
+{
+	if (win && (st < 0 || st > 255))
+		snprintf(buf, n, "ended with 0x%08X", (unsigned)st);
+	else if (!win && st > 128 && st <= 255)
+		snprintf(buf, n, "ended by signal %d", st - 128);
+	else
+		snprintf(buf, n, "failed (exit %d)", st);
+	return buf;
+}
+
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
@@ -489,7 +500,7 @@ static int status_of(HANDLE h)
 	DWORD code;
 	if (!GetExitCodeProcess(h, &code))
 		return -1;
-	return code > 255 ? (int)(code & 0xff) : (int)code;
+	return (int)code; /* whole: an exception's code has its class in the high bytes */
 }
 
 int proc_wait(Proc p)

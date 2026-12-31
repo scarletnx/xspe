@@ -7,6 +7,11 @@ add_test(NAME gui_ctil0_sources
 if((CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32) AND NOT CMAKE_CROSSCOMPILING)
     include(${PROJECT_SOURCE_DIR}/tools/gui/src/builder.cmake)
     xspe_gui_builder(gui_test_builder)
+    add_executable(gui_status_text ${CMAKE_CURRENT_LIST_DIR}/status_text.c ${PROJECT_SOURCE_DIR}/tools/gui/proc.c)
+    target_include_directories(gui_status_text PRIVATE ${PROJECT_SOURCE_DIR}/tools/gui)
+    add_test(NAME gui_builder_status_text COMMAND gui_status_text)
+    add_test(NAME gui_builder_winstack
+        COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/winstack.cmake)
     add_test(NAME gui_builder_hostinfo
         COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder>
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-hostinfo
