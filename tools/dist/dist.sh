@@ -46,7 +46,7 @@
 # The pins are cpmfile.json's: sdl3, freetype, libgit2, mbedtls, android-ndk, android-build-tools, android-platform,
 # llvm-mingw, djgpp, and ia64-{gcc,libc,libc-dev,linux-headers}. They go to the package cache (CPM_SOURCE_CACHE, else
 # <source>/.cache/cpm), checked by SHA-512 (tools/dist/fetch.cmake). It needs cmake, git, make, pkg-config, tar
-# and a C compiler; zip for the zip archives; for Android also javac, java, keytool and unzip; for macOS and iOS
+# and a C compiler; zip for the zip archives; for Android also java, keytool and unzip; for macOS and iOS
 # Xcode; for linux-ia64 also ar and python3.
 #
 # The environment: CC (the C compiler of a native Linux or macOS target, cc), CC_FOR_BUILD or HOSTCC (the compiler
@@ -959,11 +959,11 @@ if [ "$target" = android-arm64 ]; then
 		git2_cflags="-DXSPE_HAVE_LIBGIT2 $($pkgc --cflags libgit2)"
 		git2_libs=$($pkgc --libs libgit2)
 	fi
-	echo "dist.sh: $cc -O2 @xmb-android/builder.rsp + climain.o -> libxspe_cli.so"
+	echo "dist.sh: $cc -O2 climain.o @xmb-android/builder.rsp -> libxspe_cli.so"
 	# shellcheck disable=SC2086
 	$cc -std=c99 -O2 -c "$here/climain.c" -o "$work/climain.o"
 	# shellcheck disable=SC2086
-	$cc -O2 -Dmain=xspe_gui_main "@$xmba/xmb-android/builder.rsp" "$work/climain.o" \
+	$cc -O2 -Dmain=xspe_gui_main "$work/climain.o" "@$xmba/xmb-android/builder.rsp" \
 		$git2_cflags $git2_libs '-Wl,-rpath,$ORIGIN' -o "$work/libxspe_cli.so"
 fi
 

@@ -7,8 +7,8 @@
 #   4. Checks builder.rsp embeds the tools/gui git SHA, -ldl, and zero SDL3/FreeType
 #   5. Checks tools/dist/dist.sh Android manifest and file list (NativeActivity, hasCode=false, rotation, fullscreen,
 #      12 configChanges, Back key, MANAGE_EXTERNAL_STORAGE, xcc.srcid/xcc.commit, throw-away key name, zero SDL3/DEX)
-#   6. Compiles and runs tools/ctil/resolute/android/app.c with -DCTIL_ANDROID_MENU_APP against host NDK fakes
-# cmake -DSRC=... -DBIN=... -DCC=... -DOUT=... -P android_release.cmake
+#   6. On Linux hosts (LINUX=1), compiles and runs tools/ctil/resolute/android/app.c with -DCTIL_ANDROID_MENU_APP against host NDK fakes
+# cmake -DSRC=... -DBIN=... -DCC=... -DOUT=... -DLINUX=0|1 -P android_release.cmake
 cmake_minimum_required(VERSION 3.28)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
@@ -77,7 +77,8 @@ if(dist_sh MATCHES "SDLActivity|libSDL3\\.so|classes\\.dex")
     message(FATAL_ERROR "tools/dist/dist.sh still references SDLActivity, libSDL3.so, or classes.dex")
 endif()
 
-# Compile and run app.c with -DCTIL_ANDROID_MENU_APP against host NDK fakes to verify libc unpack, games.0 seed, and argv.
+# On Linux hosts, compile and run app.c with -DCTIL_ANDROID_MENU_APP against host NDK fakes (app.c uses <linux/futex.h>).
+if(LINUX)
 foreach(h asset_manager configuration log looper native_activity native_window)
     file(WRITE ${OUT}/ndk/android/${h}.h "")
 endforeach()
@@ -256,4 +257,5 @@ execute_process(COMMAND ${OUT}/menu_boot_test ${OUT}/run
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "menu_boot_test failed (${rc}):\n${out}${err}")
+endif()
 endif()

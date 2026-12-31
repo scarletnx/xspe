@@ -208,9 +208,14 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
             -P ${CMAKE_CURRENT_LIST_DIR}/macos_release.cmake)
     set_tests_properties(gui_macos_release PROPERTIES RUN_SERIAL TRUE)
     xspe_xmb_release_add(android)
+    set(_gui_android_linux 0)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(_gui_android_linux 1)
+    endif()
     add_test(NAME gui_android_release
         COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_BINARY_DIR}
             -DCC=${CMAKE_C_COMPILER} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-android-release
+            -DLINUX=${_gui_android_linux}
             -P ${CMAKE_CURRENT_LIST_DIR}/android_release.cmake)
     set_tests_properties(gui_android_release PROPERTIES RUN_SERIAL TRUE)
 endif()
