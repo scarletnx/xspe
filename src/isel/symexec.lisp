@@ -398,7 +398,7 @@
       ((and (eq (car form) 'nth-value) (= (length form) 3))
        (multiple-value-bind (idx w1) (sx (second form) env w)
          (multiple-value-bind (v w2) (sx (third form) env w1)
-           (let ((n (let ((x (sublis *assume* (sx-primary idx)))) (and (integerp x) (>= x 0) x))))
+           (let ((n (let ((x (sx-assumed (sx-primary idx)))) (and (integerp x) (>= x 0) x))))
              (if n
                  (values (sx-nth-value n v) w2)
                  (throw 'unsupported :unsupported))))))
@@ -452,7 +452,10 @@
       ((eq (car form) 'if)
        (multiple-value-bind (tv w1) (sx (second form) env w)
          (setq tv (sx-primary tv))
-         (case (fold-test tv)
+         (case (let ((r (fold-test tv)))
+                 (when *sx-decided*
+                   (case r (:true (push tv (car *sx-decided*))) (:false (push `(not ,tv) (car *sx-decided*)))))
+                 r)
            (:true (sx (third form) env w1))
            (:false (sx (fourth form) env w1))
            (t
@@ -588,7 +591,7 @@
          (let ((new (sx-writes-after w base)))
            (when (and new *sx-fold-lane-writes*)
              (let* ((fwd (reverse args))
-                    (n (if (= k 2) (sublis *assume* (second fwd)) (and (integerp (first fwd)) (floor 128 (first fwd)))))
+                    (n (if (= k 2) (sx-assumed (second fwd)) (and (integerp (first fwd)) (floor 128 (first fwd)))))
                     (lanes (and (integerp n) (> n 0) n)))
                (setq w (sx-lane-writes new base (list var) lanes (lambda (i) (list (cons var i)))))
                ;; the value, its body now pure, as CANON reads a pure VLANES-LE (match.lisp): a lane map of
@@ -835,6 +838,17 @@
     "the static tests (or their negations) symexec took for granted, leaving
      out a branch with an effect")
 
+  (defvar *sx-decided* nil
+    "a list whose first gets each test that the assumed fields decided, as it holds: what the assumptions of
+     another symexec must decide the same way to go the same way (the front's forms that raise). Nil: not kept")
+
+  (defun sx-assumed (x)
+    "X with the assumed fields' values in it. Where that makes it a number, what follows is chosen by those fields
+     with no test: the number is kept as one (*SX-DECIDED*)"
+    (let ((v (sublis *assume* x)))
+      (when (and *sx-decided* (integerp v) (not (integerp x))) (push `(= ,x ,v) (car *sx-decided*)))
+      v))
+
   (defun lone-effect-p (wx wy base)
     "does the branch whose writes are WX do an effect (a host call) that the
      branch with WY does not?"
@@ -917,7 +931,7 @@
       ;; table (the Switch 2 plan's H7)
       ((and (member (car call) '(lut3 lut3-bits)) (= (length call) 6) (integerp (second call))
             (integerp (sublis *assume* (third call))) (<= 0 (sublis *assume* (third call)) 255))
-       (lut3-expression (second call) (sublis *assume* (third call)) (fourth call) (fifth call) (sixth call)))
+       (lut3-expression (second call) (sx-assumed (third call)) (fourth call) (fifth call) (sixth call)))
       (t call)))
 
   (defun sx-choose (test a b)

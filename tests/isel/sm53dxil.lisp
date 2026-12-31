@@ -62,7 +62,7 @@
     isa.nvsass::p2r-r isa.nvsass::p2r-c isa.nvsass::p2r-i isa.nvsass::r2p-r isa.nvsass::r2p-c isa.nvsass::r2p-i
     isa.nvsass::ldg isa.nvsass::stg))
 
-(defparameter *tilings* (guest-search *isa* *host* :names *names*))
+(defparameter *tilings* (guest-search *isa* *host* :names *names* :combine nil))
 (defparameter *int-rows* (prove-guest-tilings *isa* *host* *tilings*))
 
 (defparameter *float-names*
@@ -74,7 +74,7 @@
 (defparameter *float-results*
   (loop for h in '(:dxil-float :dxil-float-any)
         collect (let* ((host (isel-host h))
-                       (tilings (guest-search *isa* host :names *float-names*))
+                       (tilings (guest-search *isa* host :names *float-names* :combine nil))
                        (*prove-fdir32* t)
                        (rows (prove-guest-tilings *isa* host tilings)))
                   (list h tilings rows))))
@@ -110,7 +110,7 @@
   (format t "sm53 on dxil: ~D coverings~{, ~(~A~) ~D~}~%" (length *int-rows*) counts))
 
 ;; 4. Coverage summary.
-(let ((front (guest-front *isa* *host*)) (rows nil))
+(let ((front (guest-front *isa* *host* :combine nil)) (rows nil))
   (dolist (x *tilings*)
     (let* ((insn (find-insn *isa* (car x)))
            (variants (funcall front insn))

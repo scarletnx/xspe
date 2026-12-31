@@ -31,6 +31,16 @@
           ((every trivial-p kept) (format nil "trivial: ~A" reason))
           (t (format nil "partial: ~A" reason)))))
 
+(defun uncovered-text (uncovered)
+  "what a search lost of an instruction, UNCOVERED (the last loss first), as one text: the target of a write that
+   it had no plan for, and (:form changes why), a form of the instruction without a case, the first of each;
+   nil when it lost nothing"
+  (let* ((losses (reverse uncovered)) (form (find :form losses :key #'car)) (write (find :form losses :key #'car :test-not #'eq))
+         (parts (append (and write (list (format nil "no covering of one of its cases: a write to ~S" write)))
+                        (and form (list (format nil "no case for one of its forms, ~:[~{~(~A~) ~A~^, ~}~;the plainest~*~]: ~A" (null (second form))
+                                                (loop for (f . v) in (second form) collect f collect v) (third form)))))))
+    (and parts (format nil "~{~A~^; ~}" parts))))
+
 (defun static-sides-proved (r1 r2)
   "the status of a proof in two parts (a static test's two values, two writes), R1 and R2 the status of each: the
    first not proved, else (:proved) with what both trust (:exact, :assume) and the first :lemma of either"

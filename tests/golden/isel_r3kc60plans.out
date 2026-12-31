@@ -1,4 +1,4 @@
-r3000a -> cdc6600, instruction by instruction: 24 of 115 instructions with a proved plan (40 variants), 1 of them partial; 9 with only plans that write nothing (9 variants); 82 refused
+r3000a -> cdc6600, instruction by instruction: 24 of 115 instructions with a proved plan (40 variants), 2 of them partial; 9 with only plans that write nothing (9 variants); 82 refused
   64 no covering: the host's tiles cover none of its cases: addi mult multu div divu bne blez bgtz bltz bgez bltzal bgezal jal rfe c0 lwc0 swc0 mfc1 mtc1 cfc1 ctc1 bc1f bc1t lwc1 swc1 c1 mfc3 mtc3 cfc3 ctc3 bc3f bc3t lwc3 swc3 c3 mfc2 cfc2 mtc2 ctc2 bc2f bc2t rtps rtpt nclip avsz3 avsz4 mvmva sqr op gpf gpl dpcs dpct intpl dcpl ncs nct nccs ncct ncds ncdt cc cdp c2
   6 trivial: no covering of one of its cases: a write to (:GPR ISA.MIPS::RD): sll sra sllv srav slt sltu
   4 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc0f bc0t
@@ -8,6 +8,7 @@ r3000a -> cdc6600, instruction by instruction: 24 of 115 instructions with a pro
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lw lwc2
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ16): lh lhu
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ8): lb lbu
+  1 partial: no case for one of its forms, the plainest: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-LDV CPU)): mfc0
   1 partial: no covering of one of its cases: a write to (:GPR ISA.MIPS::RD): jalr
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE16): sh
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE8): sb

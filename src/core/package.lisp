@@ -315,7 +315,7 @@
     ;; undefined values and a model's choices (undef.lisp): docs/norm.md, topic 6
     #:undefined #:undefined-behavior #:model-choice #:unsourced #:no-core-body #:*undefined*
     ;; why a searched instruction is refused, and what a kept plan's proof trusts (refusal.lisp)
-    #:refusal-reason #:static-sides-proved #:proof-trusts #:trust-note #:note-trusts #:trust-summary #:say-trusts #:plan-verdict
+    #:refusal-reason #:uncovered-text #:static-sides-proved #:proof-trusts #:trust-note #:note-trusts #:trust-summary #:say-trusts #:plan-verdict
     ;; arithmetic helpers moved from the ISAs (bits.lisp): docs/norm.md, topic 7
     #:borrow-out #:sub-overflow #:even-parity #:sats #:satu #:sats-p #:satu-p #:as-int
     #:avgr #:absdiff #:cls #:bitrev #:mulh #:lut3 #:lut3-bits #:lut3-expression
@@ -654,6 +654,7 @@
     #:mentions-slot-p #:seed #:seed-fold #:seed-guard-p #:seeds-read-p #:seed-slots #:every-seed-value #:tiling-sets
     #:state-leaves #:division-by-state-p #:register-count-shift #:modular-width
     #:guest-flag-field-p #:load-delay-place #:guest-mode-field-p #:guest-mode-field-modes
+    #:single-changes #:ask-untaken-forms #:+form-bits+
     #:guest-insn-bytes #:guest-default-npc
     #:guest-predicate-field #:guest-predicate-own-p #:guest-predicate-carried-field-p
     #:carried-body-reads-p #:carried-field-value #:carried-fold-canon

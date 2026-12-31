@@ -36,7 +36,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(guest-register-fields guest-register-specials guest-split-registers guest-flag-field-p
-            guest-tested-flag-fields guest-mode-field-p guest-assumptions
+            guest-mode-field-p guest-assumptions
             guest-variant-assumptions guest-combined-assumptions guest-writes guest-guards field-position
             guest-pc-width guest-static-pc guest-static-field-widths
             merge-field-writes
@@ -195,15 +195,6 @@
                        :test #'string=)
                       #'string<)))))
 
-  (defun guest-tested-flag-fields (insn)
-    "1-bit flag fields of INSN (excluding split high-register bits) that INSN's
-     canonical body tests in IF/WHEN/UNLESS/CASE/ECASE/COND"
-    (let ((regs (guest-register-fields insn)))
-      (remove-if-not (lambda (f)
-                       (and (not (member f regs))
-                            (guest-flag-field-p insn f)))
-                     (tested-insn-fields (mapcar #'first (insn-fields insn)) (insn-canon insn)))))
-
   (defun guest-assumptions (insn)
     "the base assumptions ((field . value) ...), in INSN's field order: a
      register field its value (the place of its name among the ISA's
@@ -221,49 +212,9 @@
                    collect (cons (first f) (first (guest-mode-field-modes insn (first f)))))))
 
   (defun guest-variant-assumptions (insn)
-    "the assumptions plans are made under: the base ones, each with one
-     field changed (a flag field set, a register field set to each special
-     constant it tests, e.g. 0 for PowerPC (RA|0) or 31 for A64 XZR, a mode
-     field set to each other mode of its register field: the 680x0's An),
-     and each split high-register pair set together to each special constant
-     it tests (e.g. Thumb16 d:1 + rd:3 = 15)"
-    (let* ((base (guest-assumptions insn))
-           (specials (guest-register-specials insn))
-           (thresholds (guest-register-thresholds insn))
-           (singles
-             (cons base
-                   (loop for a in base
-                         append (cond ((guest-flag-field-p insn (car a))
-                                       (list (cons (cons (car a) 1) (remove a base))))
-                                      ((guest-mode-field-p insn (car a))
-                                       (loop for k in (guest-mode-field-modes insn (car a))
-                                             unless (= k (cdr a))
-                                               collect (cons (cons (car a) k) (remove a base))))
-                                      (t
-                                       (let* ((ks (cdr (assoc (car a) specials)))
-                                              (ts (loop for tk in (cdr (assoc (car a) thresholds))
-                                                        for alt = (if (< (cdr a) tk) tk (1- tk))
-                                                        unless (or (= alt (cdr a)) (member alt ks))
-                                                          collect alt)))
-                                         (loop for k in (remove-duplicates (append ks ts))
-                                               collect (cons (cons (car a) k) (remove a base)))))))))
-           (splits nil))
-      (dolist (sp (guest-split-registers insn))
-        (destructuring-bind ((hi shift lo) . ks) sp
-          (let ((bh (assoc hi base)) (bl (assoc lo base))
-                (wh (third (find hi (insn-fields insn) :key #'first)))
-                (wl (third (find lo (insn-fields insn) :key #'first))))
-            (when (and bh bl (integerp wh) (integerp wl))
-              (dolist (k ks)
-                (let ((kh (ash k (- shift)))
-                      (kl (ldb (byte shift 0) k)))
-                  (when (and (< -1 kh (ash 1 wh)) (< -1 kl (ash 1 wl))
-                             (not (and (eql (cdr bh) kh) (eql (cdr bl) kl))))
-                    (let ((cand (cons (cons hi kh) (cons (cons lo kl) (remove bh (remove bl base))))))
-                      (unless (or (member cand singles :test #'equal)
-                                  (member cand splits :test #'equal))
-                        (push cand splits))))))))))
-      (append singles (nreverse splits) (regs-zero-pair-assumptions base specials))))
+    "the assumptions plans are made under: the base ones and each change of one field alone (core's SINGLE-CHANGES)"
+    (single-changes insn (guest-assumptions insn) (guest-register-specials insn) (guest-register-thresholds insn)
+                    (guest-split-registers insn)))
 
   (defvar *state-fields* (make-hash-table :test 'eq) "an ISA -> its STATE-FIELDS")
 

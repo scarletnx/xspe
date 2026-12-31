@@ -1,0 +1,54 @@
+vec:
+  case (q . 0) (sz . 0), guards (= sz 0)
+  case (q . 1) (sz . 1), guards (= q 1)
+  lost: nothing; asked 8
+rec:
+  case (oe . 0) (rc . 0), guards (= oe 0) (= rc 0)
+  case (oe . 1) (rc . 0), guards (= oe 1) (= rc 0)
+  case (rc . 1) (oe . 0), guards (= rc 1) (= oe 0)
+  case (oe . 1) (rc . 1), guards (= oe 1) (= rc 1)
+  lost: nothing; asked 10
+dep:
+  case (a . 0) (b . 0) (c . 0), guards (= a 0)
+  case (b . 1) (a . 1) (c . 0), guards (= b 1) (= a 1) (= c 0)
+  case (a . 1) (b . 1) (c . 1), guards (= a 1) (= b 1) (= c 1)
+  lost: nothing; asked 8
+und:
+  case (a . 0) (b . 0) (c . 0) (d . 0), guards (= a 0) (= c 0) (= d 0)
+  case (c . 1) (a . 0) (b . 0) (d . 0), guards (= c 1) (= a 0)
+  case (d . 1) (a . 0) (b . 0) (c . 0), guards (= d 1) (= a 0) (= c 0)
+  case (b . 1) (a . 1) (c . 0) (d . 0), guards (= b 1) (= c 0) (= d 0)
+  case (b . 1) (a . 1) (c . 1) (d . 0), guards (= b 1) (= c 1)
+  case (b . 1) (a . 1) (c . 0) (d . 1), guards (= b 1) (= c 0) (= d 1)
+  lost: nothing; asked 10
+gap:
+  case (q . 0) (sz . 0), guards (= sz 0)
+  lost: ((:form ((core::q . 1) (core::sz . 1)) "unsourced: [key]: what two doubles do is not said")); asked 7
+cnt:
+  case (n . 0) (q . 0) (sz . 0), guards (= n 0) (= sz 0)
+  case (n . 1) (q . 0) (sz . 0), guards (= n 1) (= sz 0)
+  case (n . 2) (q . 0) (sz . 0), guards (= n 2) (= sz 0)
+  case (n . 3) (q . 0) (sz . 0), guards (= n 3)
+  case (sz . 1) (q . 0), guards (= sz 1) (= q 0) (= n 3)
+  case (n . 0) (q . 1) (sz . 1), guards (= n 0) (= q 1)
+  case (n . 1) (q . 1) (sz . 1), guards (= n 1) (= q 1)
+  case (n . 2) (q . 1) (sz . 1), guards (= n 2) (= q 1)
+  lost: nothing; asked 22
+twi:
+  case (h . 0) (s . 0), guards (= s 0)
+  case (s . 1) (h . 0), guards (= s 1)
+  lost: nothing; asked 6
+cyc:
+  case (n . 0) (q . 0) (sz . 0), guards (= n 0) (= q 0)
+  case (q . 1) (n . 0) (sz . 0), guards (= q 1) (= n 0)
+  lost: nothing; asked 6
+sel:
+  case (n . 0) (q . 0) (sz . 0), guards (= n 0) (= q 0)
+  case (q . 1) (n . 0) (sz . 0), guards (= q 1) (= n 0)
+  lost: nothing; asked 6
+vec :combine ((core::sz)):
+  case (q . 0) (sz . 0), guards (= sz 0)
+  lost: ((:form ((core::q . 1) (core::sz . 1)) "none of the sets that are combined")); asked 7
+a64 fneg-advsimd: planned where ((= q 1) (= sz 0)) ((= q 1) (= sz 1))
+  refusal: partial: no covering of one of its cases: a write to (:RF VREG ISA.A64::RD)
+[exit 0]

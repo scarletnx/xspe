@@ -54,7 +54,7 @@
     isa.nvsass::pset isa.nvsass::psetp isa.nvsass::cset isa.nvsass::csetp
     isa.nvsass::p2r-r isa.nvsass::p2r-c isa.nvsass::p2r-i isa.nvsass::r2p-r isa.nvsass::r2p-c isa.nvsass::r2p-i))
 
-(defparameter *tilings* (guest-search *isa* *host* :names *names*))
+(defparameter *tilings* (guest-search *isa* *host* :names *names* :combine nil))
 
 (with-isel-host (*host*)
   (let ((*print-pretty* nil) (*prove-isa* *isa*))
@@ -81,7 +81,7 @@
   (format t "sm53 on rdna: ~D coverings~{, ~(~A~) ~D~}~%" (length rows) counts))
 
 ;; 3. The report: the encodings with a plan, and the others by their reason (isel_sm53spv's).
-(let ((front (guest-front *isa* *host*)) (rows nil))
+(let ((front (guest-front *isa* *host* :combine nil)) (rows nil))
   (dolist (x *tilings*)
     (let* ((insn (find-insn *isa* (car x)))
            (variants (funcall front insn))

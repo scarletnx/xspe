@@ -162,7 +162,7 @@
 ;;    be proved: the prover's floats are free values, so only an hle build's
 ;;    sampled inputs refute it, and an lle build's proof is unknown.
 (let* ((host (isel-host :spv-float))
-       (tilings (guest-search *isa* host :names '(isa.nvsass::fadd-r isa.nvsass::rro-r)))
+       (tilings (guest-search *isa* host :names '(isa.nvsass::fadd-r isa.nvsass::rro-r) :combine nil))
        (*prove-fdir32* t))
   (with-isel-host (host)
     (let* ((*prove-isa* *isa*)
@@ -195,7 +195,7 @@
 ;;    14 bits (refuted) and at the next word (refuted).
 (let* ((arrays '((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18)))
        (host (gpuxl-array-host *host* arrays (lambda (d) (if (getf (cdr d) :storage) 30 1000000))))
-       (tilings (guest-search *isa* host :names '(isa.nvsass::ldc))))
+       (tilings (guest-search *isa* host :names '(isa.nvsass::ldc) :combine nil)))
   (format t "array tiles:~{ ~(~S~)~}~%" (mapcar (lambda (x) (getf x :op)) (gpuxl-array-tiles arrays)))
   (with-isel-host (host)
     (let ((*print-pretty* nil) (*prove-isa* *isa*))
@@ -270,11 +270,11 @@
                                         (every (lambda (f) (equal (assoc (car f) (fourth v)) f)) fields))
                                       (cdr (assoc name (guest-search *isa* host :names (list name)
                                                                                 :combine combine))))))
-           (one (funcall matching 1))
+           (one (funcall matching nil))
            (two (funcall matching isa.nvsass::*sm53-modifier-sets*)))
       (with-isel-host (host)
         (let ((*print-pretty* nil) (*prove-isa* *isa*))
-          (format t "~(~A~)~{ ~(~A~)=~D~} on ~(~S~): combine 1 ~D variants, the sets ~D~{; ~A~}~%"
+          (format t "~(~A~)~{ ~(~A~)=~D~} on ~(~S~): each change alone ~D variants, the sets ~D~{; ~A~}~%"
                   name (loop for f in fields append (list (car f) (cdr f))) h (length one) (length two)
                   (let ((*seed* (guest-sample-seed name)))
                     (mapcar (lambda (v)

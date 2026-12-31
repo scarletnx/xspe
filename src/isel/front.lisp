@@ -445,7 +445,8 @@
      :role :flags slots are dropped too. A guest of *TRAP-GUESTS* that raises
      on what it reads writes (:trap) first, the conditions or'ed (above).
      MEMORY-MODEL translates guest accesses to HOST's (default:
-     HOST-MEMORY-MODEL; the prover passes #'identity)."
+     HOST-MEMORY-MODEL; the prover passes #'identity). A form that raises whatever it reads (an
+     undefined encoding) is (values :fail :raises tests), TESTS those on fields that led there."
     (let* ((sl (or slots (guest-slots isa)))
            (fl (if files files (guest-files isa)))
            (scratch (guest-scratch-registers isa))
@@ -465,6 +466,7 @@
            (*pure-fns* (guest-readers isa :extra extra-readers))
            (*static-test-p* #'static-p)
            (*static-guards* nil)
+           (*sx-decided* (list nil))
            (*trap-place* (and (member isa *trap-guests*) *guest-trap-place*))
            ;; the calls of a declared address map read as their guarded expressions (frontmem.lisp), an
            ;; instruction then starting with no exception pending
@@ -504,6 +506,10 @@
                                                          (getf host :memory)
                                                          (second mapped) (cdr (first cas-entries))))))
            (seen nil) (out nil) (trap nil) (guards (reverse *static-guards*)))
+      (when (and (not *guest-effects-each*)
+                 (some (lambda (p) (and (equal (car p) '(:effect raise)) (trap-raise-p (cdr p)))) w))
+        (guest-effects-fail "a write it cannot take: (:EFFECT RAISE)")
+        (return-from guest-effects (values :fail :raises (remove-duplicates (append guards (car *sx-decided*)) :test #'equal))))
       (when (> (length call-entries) 1)
         (return-from guest-effects (guest-effects-fail "two or more calls of the ISA's functions in one instruction")))
       (when (and call-entry
@@ -1089,37 +1095,67 @@
      are (= field value), and a value whose effects the front takes none of
      (an encoding that raises) is no variant: the interpreter runs it. COMBINE:
      the most field changes one variant makes. At 1, each change alone (a flag
-     set, a register its special); above, also every set of up to COMBINE of
+     set, a register its special), then each form that none of those takes
+     (ASK-UNTAKEN-FORMS); above, instead of the forms, every set of up to COMBINE of
      the changes that alone give other effects than the base's (an SM53 FFMA
      with neg-b and sat), after those, so the variants of 1 keep their order.
      COMBINE may instead be lists of field names, the sets the pair plans
-     together: then only a set of changes that one list holds all the fields of"
+     together (nil: none): then only a set of changes that one list holds all the fields of.
+     A form with a meaning and no case goes to *SEARCH-UNCOVERED*"
     (let* ((sl (or slots (guest-slots isa)))
            (fl (if files files (guest-files isa)))
            (pred (find-predicate isa))
            (cname (and pred (getf pred :carried) (guest-predicate-carried-sym pred))))
       (lambda (insn)
-        (let* ((seen nil) (out nil)
+        (let* ((seen nil) (out nil) (lost nil)
                (singles (guest-variant-assumptions insn))
                (base (first singles))
                (most (if (listp combine) (reduce #'max (mapcar #'length combine) :initial-value 1) combine))
                (combine-ok (and (listp host) (getf host :combine-ok))))
-          (dolist (cv (guest-predicate-carried-cases isa insn) (nreverse out))
+          (dolist (cv (guest-predicate-carried-cases isa insn)
+                      (progn (when (and out *search-uncovered*)
+                               (dolist (x (reverse lost)) (pushnew x (car *search-uncovered*) :test #'equal)))
+                             (nreverse out)))
             (destructuring-bind (cval cguards) cv
-              (let ((changes nil) (base-effects :fail) (single-effects nil))
-                (labels ((variant (assume &optional split (depth 0))
+              (let ((changes nil) (base-effects :fail) (single-effects nil)
+                    (tried (make-hash-table :test #'equal)) (raised nil))
+                (labels ((full (assume) (if cval (append assume (list (cons cname cval))) assume))
+                         (raises-p (at)
+                           ;; does the form AT, a FULL one, raise as one of RAISED did? No test: nothing is known of what led there
+                           (let ((*assume* at))
+                             (some (lambda (tests) (and tests (every (lambda (g) (eq (fold-test g) :true)) tests))) raised)))
+                         (tried-p (assume)
+                           ;; was ASSUME asked before (it is from now on), or does it raise?
+                           (let ((key (loop for f in (insn-fields insn) collect (cdr (assoc (first f) assume)))))
+                             (or (gethash key tried)
+                                 (progn (setf (gethash key tried) t) (raises-p (full assume))))))
+                         (takes-p (case at)
+                           ;; do CASE's guards (of SEEN) hold for the form AT, a FULL one?
+                           (let* ((gs (funcall (cdr case))) (*assume* at))
+                             (every (lambda (g) (not (eq (fold-test g) :false))) gs)))
+                         (taken-p (assume)
+                           ;; does a case take the form, or does it raise, at each value of the split fields that the cases have?
+                           (and seen (every (lambda (sp) (let ((at (full (append sp assume))))
+                                                           (or (some (lambda (e) (takes-p e at)) seen) (raises-p at))))
+                                            (remove-duplicates (mapcar #'cadar seen) :test #'equal))))
+                         (variant (assume &optional split (depth 0))
                            ;; ASSUME's effects (:fail for none), a variant when no other had them. SPLIT ((field .
                            ;; value) ...): the fields the variant is planned at one value each, its guards
                            ;; (FRONT-SPLIT-FIELDS: a test of them chooses how many times it stores)
-                           (multiple-value-bind (effects static-guards seed-guards alt-effects tests alias-fail)
+                           (multiple-value-bind (effects static-guards seed-guards alt-effects tests alias-fail raises)
                                (let ((keys (list :host host :slots sl :files fl :extra-readers extra-readers
                                                  :drop-flags drop-flags :fpr-compat fpr-compat :carried cval))
                                      (at (append split assume))
                                      (*sx-count-tests* (list nil))
-                                     (*sx-alias-fail* (list nil)))
+                                     (*sx-alias-fail* (list nil))
+                                     (raises nil))
                                  (multiple-value-bind (e st alt) (apply #'guest-effects isa insn at keys)
+                                   (when (and (eq e :fail) (eq st :raises))
+                                     (setq raises t)
+                                     (pushnew alt raised :test #'equal))
                                    (multiple-value-bind (e st sg alt)
-                                       (cond ((and (eq e :fail) seeds)
+                                       (cond (raises (values e nil nil nil))
+                                             ((and (eq e :fail) seeds)
                                               (apply #'guest-seeded-effects isa insn at seeds keys))
                                              ;; a seed's slot the pair holds (the SPU's FPSCR, its moves native): an
                                              ;; instruction reading it only through the seeds' fields is planned under them
@@ -1128,7 +1164,7 @@
                                                   (apply #'guest-seeded-effects isa insn at seeds keys)
                                                 (if (eq se :fail) (values e st nil alt) (values se sst sg nil))))
                                              (t (values e st nil alt)))
-                                     (values e st sg alt (car *sx-count-tests*) (car *sx-alias-fail*)))))
+                                     (values e st sg alt (car *sx-count-tests*) (car *sx-alias-fail*) raises))))
                              (let* ((more (front-split-fields insn tests assume split))
                                     (small (and (null more)
                                                 (front-small-split-field insn assume split effects alias-fail depth))))
@@ -1153,16 +1189,12 @@
                                   ;; a split variant is new where no other of its split values had its effects
                                   ;; under guards that already cover this assumption
                                   (let* ((key (list* cval split effects))
-                                         (full (let ((f (append split assume)))
-                                                 (if cval (append f (list (cons cname cval))) f)))
+                                         (full (full (append split assume)))
                                          (dup (and (not (eq effects :fail))
-                                                   (some (lambda (e)
-                                                           (and (equal (car e) key)
-                                                                (let* ((gs (funcall (cdr e)))
-                                                                       (*assume* full))
-                                                                  (every (lambda (g) (not (eq (fold-test g) :false)))
-                                                                         gs))))
-                                                         seen))))
+                                                   (some (lambda (e) (and (takes-p e full) (alpha-equal (car e) key))) seen))))
+                                    ;; a form that has a meaning and no case is told (GUEST-SEARCH-ENTRY)
+                                    (when (and (eq effects :fail) (not raises))
+                                      (push (list :form (set-difference full base :test #'equal) *guest-effects-why*) lost))
                                     (unless (or (eq effects :fail)
                                                 dup
                                                 (and no-stores (assoc :store effects :test #'equal)))
@@ -1194,49 +1226,18 @@
                                         (push (if alt-effects (list full effects gfn seed-guards alt-effects)
                                                   (list full effects gfn seed-guards)) out))))
                                   effects))))))
-                  (let ((tried (copy-list singles)))
-                    (dolist (assume singles)
-                      (let ((effects (variant assume)))
-                        ;; which changes alter the effects: only where sets of them are tried
-                        (when (> most 1)
-                          (cond ((eq assume base) (setq base-effects effects))
-                                ((and (regs-single-diff-p assume base)
-                                      (or (not (equal effects base-effects))
-                                          (and (listp combine) (some (lambda (set) (member (caar assume) set)) combine))))
-                                 (unless (eq effects :fail)
-                                   (push (cons (car assume) effects) single-effects))
-                                 (when (or (not (eq effects :fail)) (eq base-effects :fail))
-                                   (push (car assume) changes)))))))
-                    ;; for predicated ISAs (e.g. A32/Thumb P/U/W and R15 + S/P/U/W combos),
-                    ;; try tested flag combinations and pair them with register-special assumptions
-                    (when (and pred (getf pred :field))
-                      (let* ((tflags (guest-tested-flag-fields insn))
-                             (nflags (length tflags))
-                             (flag-combos
-                               (when (<= 1 nflags 5)
-                                 (loop for bits from 1 below (ash 1 nflags)
-                                       collect (loop for f in tflags for k from 0
-                                                     when (logbitp k bits) collect (cons f 1)))))
-                             (special-diffs
-                               (loop for s in (cdr singles)
-                                     for diff = (remove-if (lambda (a)
-                                                             (let ((b (assoc (car a) base)))
-                                                               (and b (eql (cdr a) (cdr b)))))
-                                                           s)
-                                     when (and diff (not (some (lambda (d) (member (car d) tflags)) diff)))
-                                       collect diff))
-                             (extras nil))
-                        (dolist (fc flag-combos)
-                          (when (cdr fc)
-                            (push (append fc (remove-if (lambda (a) (assoc (car a) fc)) base)) extras)))
-                        (dolist (sd special-diffs)
-                          (dolist (fc flag-combos)
-                            (let ((over (append sd fc)))
-                              (push (append over (remove-if (lambda (a) (assoc (car a) over)) base)) extras))))
-                        (dolist (assume (nreverse extras))
-                          (unless (member assume tried :test #'equal)
-                            (push assume tried)
-                            (variant assume))))))
+                  (dolist (assume singles)
+                    (let ((effects (if (tried-p assume) :fail (variant assume))))
+                      ;; which changes alter the effects: only where sets of them are tried
+                      (when (> most 1)
+                        (cond ((eq assume base) (setq base-effects effects))
+                              ((and (regs-single-diff-p assume base)
+                                    (or (not (equal effects base-effects))
+                                        (and (listp combine) (some (lambda (set) (member (caar assume) set)) combine))))
+                               (unless (eq effects :fail)
+                                 (push (cons (car assume) effects) single-effects))
+                               (when (or (not (eq effects :fail)) (eq base-effects :fail))
+                                 (push (car assume) changes)))))))
                   (when (> most 1)
                     (dolist (assume (guest-combined-assumptions base (reverse changes) most
                                                                 (and (listp combine) combine)))
@@ -1246,7 +1247,22 @@
                                                            (and b (eql (cdr a) (cdr b)))))
                                                        assume)))
                                   (funcall combine-ok diff base-effects single-effects)))
-                        (variant assume))))))))))))
+                        (unless (tried-p assume) (variant assume)))))
+                  ;; ... and each form that none of these cases takes (core's insnforms.lisp): A64's vectors of doubles
+                  ;; (SZ 1 alone is undefined), its LD1 of whole registers with the address after (Q 1 and RM 31). A caller
+                  ;; that says what is combined (COMBINE) is asked no more: the first such form that has a meaning is told
+                  (when (or (eql combine 1) *search-uncovered*)
+                    (let ((bits (ask-untaken-forms insn singles (lambda () (loop for e in seen append (funcall (cdr e))))
+                                  (lambda (assume) (or (tried-p assume) (taken-p assume)))
+                                  (lambda (assume)
+                                    (if (eql combine 1) (progn (variant assume) nil)
+                                        (multiple-value-bind (effects why tests)
+                                            (guest-effects isa insn assume :host host :slots sl :files fl :extra-readers extra-readers
+                                                                           :drop-flags drop-flags :fpr-compat fpr-compat :carried cval)
+                                          (if (and (eq effects :fail) (eq why :raises)) (progn (pushnew tests raised :test #'equal) nil)
+                                              (push (list :form (set-difference assume base :test #'equal) "none of the sets that are combined")
+                                                    lost))))))))
+                      (when bits (push (list :form nil (format nil "~D bits of flags and modes, asked up to ~D" bits +form-bits+)) lost))))))))))))
 
   (defvar *guest-tile-sets* nil "((tiles wide space . kept) ...): GUEST-TILES's results")
 
@@ -1441,17 +1457,14 @@
 
   (defun guest-search-entry (name why items variants &optional uncovered)
     "GUEST-SEARCH's entry of instruction NAME: (name variant ...), or with WHY and no variant (name :refused
-     reason), ITEMS the front's cases. With WHY and UNCOVERED, the targets of the writes the search had no
-     plan for (*SEARCH-UNCOVERED*), an instruction that lost a case that way, or one UNSOURCED, is (name
-     :uncovered reason variant ...): its variants cover only some of its cases"
-    (cond ((and variants why (or uncovered (eql 0 (search "unsourced: " (or *guest-effects-why* ""))) (eql 0 (search "no-core-body: " (or *guest-effects-why* "")))))
-           (list* name :uncovered
-                  (if uncovered (format nil "no covering of one of its cases: a write to ~S" (car (last uncovered)))
-                      *guest-effects-why*)
-                  variants))
-          ((or variants (not why)) (cons name variants))
-          (t
-           (let ((lost (car (last uncovered))))
+     reason), ITEMS the front's cases. With WHY and UNCOVERED, what the search lost (*SEARCH-UNCOVERED*: the
+     targets of the writes it had no plan for, and (:form changes why) for a form of the instruction that the
+     front made no case of), an instruction that lost a case that way, or one UNSOURCED, is (name :uncovered
+     reason variant ...): its variants cover only some of its cases"
+    (let ((told (uncovered-text uncovered)) (lost (find :form (reverse uncovered) :key #'car :test-not #'eq)))
+      (cond ((and variants why told) (list* name :uncovered told variants))
+            ((or variants (not why)) (cons name variants))
+            (t
              (list name :refused
                    (cond ((some (lambda (it) (some (lambda (e) (and (or (null lost) (equal (car e) lost)) (register-count-shift (cdr e))))
                                                    (second it)))

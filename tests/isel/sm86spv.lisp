@@ -35,7 +35,7 @@
 
 (defparameter *tilings*
   (let ((*seed* *seed*))
-    (pair-search "sm86spv int" (lambda () (guest-search *isa* *host* :names *int-names*)))))
+    (pair-search "sm86spv int" (lambda () (guest-search *isa* *host* :names *int-names* :combine nil)))))
 
 (with-isel-host (*host*)
   (let ((*print-pretty* nil) (*prove-isa* *isa*))
@@ -77,7 +77,7 @@
     (let* ((host (isel-host h))
            (tilings (let ((*seed* *seed*))
                       (pair-search (format nil "sm86spv ~(~A~)" h)
-                                   (lambda () (guest-search *isa* host :names names)))))
+                                   (lambda () (guest-search *isa* host :names names :combine nil)))))
            (*prove-fdir32* t))
       (format t "== ~(~S~)~%" h)
       (with-isel-host (host)
@@ -133,7 +133,7 @@
 (let* ((names '(isa.nvsass::bar isa.nvsass::membar isa.nvsass::ldg isa.nvsass::ldg-nou isa.nvsass::lds
                 isa.nvsass::ldl isa.nvsass::stg-nou))
        (tilings (let ((*seed* *seed*))
-                  (pair-search "sm86spv wave2-mem" (lambda () (guest-search *isa* *host* :names names)))))
+                  (pair-search "sm86spv wave2-mem" (lambda () (guest-search *isa* *host* :names names :combine nil)))))
        (total 0) (proved 0))
   (format t "== wave2 memory and barriers~%")
   (sm86-check-stores tilings)
@@ -154,7 +154,7 @@
                                (lambda (a) (declare (ignore a)) 500)))
        (names '(isa.nvsass::txq isa.nvsass::txq-b isa.nvsass::txq-u))
        (tilings (let ((*seed* *seed*))
-                  (pair-search "sm86spv wave2-tex" (lambda () (guest-search *isa* host :names names))))))
+                  (pair-search "sm86spv wave2-tex" (lambda () (guest-search *isa* host :names names :combine nil))))))
   (format t "== wave2 textures~%")
   (dolist (x tilings)
     (let ((covered (remove-if-not #'third (cdr x))))
@@ -180,7 +180,7 @@
                 isa.nvsass::imad-wide-ir isa.nvsass::imad-wide-cr
                 isa.nvsass::imad-wide-ur isa.nvsass::imad-wide-ru))
        (tilings (let ((*seed* *seed*))
-                  (pair-search "sm86spv wide-int" (lambda () (guest-search *isa* *host* :names names))))))
+                  (pair-search "sm86spv wide-int" (lambda () (guest-search *isa* *host* :names names :combine nil))))))
   (format t "== wide int pairs~%")
   (with-isel-host (*host*)
     (let ((*print-pretty* nil) (*prove-isa* *isa*))

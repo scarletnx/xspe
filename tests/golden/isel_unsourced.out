@@ -15,10 +15,10 @@ guest part0: (((= m 1)) (minus))
 guest value: (((= m 0)) (minus))
 guest ncb-part: (((= m 0)) (minus))
 refused whole: no case: unsourced: [KEY]: name and encoding only
-refused part: partial: unsourced: [KEY]: what M 1 does is not said
-refused part0: partial: unsourced: [KEY]: what M 0 does is not said
-refused value: partial: unsourced: [KEY]: M 1's value is not said
+refused part: partial: no case for one of its forms, m 1: unsourced: [KEY]: what M 1 does is not said
+refused part0: partial: no case for one of its forms, the plainest: unsourced: [KEY]: what M 0 does is not said
+refused value: partial: no case for one of its forms, m 1: unsourced: [KEY]: M 1's value is not said
 refused state: no case: a value symexec cannot follow: (:EFFECT UNSOURCED)
 refused ncb-whole: no case: no-core-body: [KEY]: described, no core body yet
-refused ncb-part: partial: no-core-body: [KEY]: M 1 has no core body yet
+refused ncb-part: partial: no case for one of its forms, m 1: no-core-body: [KEY]: M 1 has no core body yet
 [exit 0]
