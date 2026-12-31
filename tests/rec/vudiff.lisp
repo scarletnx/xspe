@@ -292,6 +292,7 @@
   (dotimes (k +nprogs+) (put-program k) (run-one k))
   (host-write-string "blocks ") (host-write-udec *lcode-blocks*)
   (host-write-string ", pairs ") (host-write-udec *vu-rec-pairs-made*)
+  (host-write-string ", in the slow ways ") (host-write-udec *vu-rec-slow-made*)
   (host-write-string ", run ") (host-write-udec (lcode-entered)) (host-write-string ", the slow way ")
   (host-write-udec *vu-rec-slow*) (host-write-string ", stepped ")
   (host-write-udec *vu-rec-stepped*) (host-write-string "; ")

@@ -386,8 +386,10 @@
 ;;; entry tests that: a lane written before the block is readable by the cycle each of the first pairs that
 ;;; reads it issues at (one written before the block is readable at C0 + 3 at the latest, which VF-READY-MAX
 ;;; tells), and so is an FDIV result on its way, and an EFU one, for the first pair that waits for it. Else the slow way:
-;;; each pair the two entries that run its whole timing (VU-REC-UP/, VU-REC-LO/). Either way the state after
-;;; each pair is VU-STEP's, its flags ring, VF-READY, Q's and P's landing and the branch rule's window included.
+;;; each pair the two entries that run its whole timing (VU-REC-UP/, VU-REC-LO/), up to the last pair that such a test
+;;; is for. There the block is left, and the pairs after it are a block of their own, on its fast way. Either way the
+;;; state after each pair is VU-STEP's, its flags ring, VF-READY, Q's and P's landing and the branch rule's window
+;;; included.
 ;;;
 ;;; The block: rbx the state, r12 C0, 32 bytes of the frame the upper's destination kept for the lower (the
 ;;; header), and guest memory (the block's second argument) for a lower's plan. It returns the pairs run in eax.
@@ -448,15 +450,17 @@
         (setq at (+ now 1)))))
   nil)
 
-(declaim (type (simple-array u32 (1024)) *vu-rec-checks*) (type u32 *vu-rec-nchecks*))
+(declaim (type (simple-array u32 (1024)) *vu-rec-checks*) (type u32 *vu-rec-nchecks* *vu-rec-nslow*))
 (defparameter *vu-rec-checks* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
   "the ends of the entry tests' jumps to the slow way")
 (defparameter *vu-rec-nchecks* 0)
+(defparameter *vu-rec-nslow* 0 "the pairs the slow way runs: up to the last one with an entry test")
 
-(defun vu-rec-note-check (at)
-  (declare (type u32 at))
+(defun vu-rec-note-check (at j)
+  "the entry test whose jump ends at AT is for the block's J-th pair"
+  (declare (type u32 at j))
   (setf (aref *vu-rec-checks* *vu-rec-nchecks*) at)
-  (setq *vu-rec-nchecks* (+ *vu-rec-nchecks* 1))
+  (setq *vu-rec-nchecks* (+ *vu-rec-nchecks* 1) *vu-rec-nslow* (max *vu-rec-nslow* (+ j 1)))
   nil)
 
 (defun vu-rec-emit-checks (n)
@@ -464,9 +468,9 @@
    patched by VU-REC-PATCH-CHECKS); C0 in r12"
   (declare (type u32 n))
   (dotimes (l 128) (setf (aref *vu-rec-ready* l) 0))       ; 1: the block wrote the lane before
-  (setq *vu-rec-nchecks* 0)
+  (setq *vu-rec-nchecks* 0 *vu-rec-nslow* 0)
   ;; every lane written before the block readable from C0 + 3
-  (vu-rec-note-check (rec-sched-cmp-base-gt (vu-off vf-ready-max) 3))
+  (vu-rec-note-check (rec-sched-cmp-base-gt (vu-off vf-ready-max) 3) 0)
   (let ((fdiv 0) (efu 0))
     (declare (type u8 fdiv efu))
     (dotimes (j n)
@@ -480,20 +484,20 @@
                 (dotimes (l 4)
                   (let ((i (+ (* 4 (ash x -4)) l)))
                     (when (and (logbitp (- 3 l) x) (= (aref *vu-rec-ready* i) 0))
-                      (vu-rec-note-check (rec-sched-cmp-base-gt (+ (vu-off vf-ready) (* 8 i)) now)))))))))
+                      (vu-rec-note-check (rec-sched-cmp-base-gt (+ (vu-off vf-ready) (* 8 i)) now) j))))))))
         ;; the first pair that waits for an FDIV result before the block issues one: one on its way is
         ;; there by then
         (when (and (= fdiv 0) (logbitp 54 s))
           (setq fdiv 1)
           (let ((skip (rec-sched-cmp-u8-ne (vu-off q-pending) 1)))
-            (vu-rec-note-check (rec-sched-cmp-base-gt (vu-off q-ready) now))
+            (vu-rec-note-check (rec-sched-cmp-base-gt (vu-off q-ready) now) j)
             (rec-patch-rel32 skip)))
         (unless (= (vu-rec-fdiv-latency-form (vu-rec-lower-index (aref *vu-rec-w* j))) 0) (setq fdiv 1))
         ;; the EFU's the same; its pair waits for the cycle before the result lands (every EFU op's pair waits)
         (when (and (= efu 0) (logbitp 55 s))
           (setq efu 1)
           (let ((skip (rec-sched-cmp-u8-ne (vu-off p-pending) 1)))
-            (vu-rec-note-check (rec-sched-cmp-base-gt (vu-off p-ready) (+ now 1)))
+            (vu-rec-note-check (rec-sched-cmp-base-gt (vu-off p-ready) (+ now 1)) j)
             (rec-patch-rel32 skip)))
         (dotimes (k 2)
           (let ((x (ldb (byte 9 (+ 36 (* 9 k))) s)))
@@ -931,8 +935,9 @@
     (rec-patch-rel32 stay))
   nil)
 
-(declaim (type u64 *vu-rec-pairs-made*))
+(declaim (type u64 *vu-rec-pairs-made* *vu-rec-slow-made*))
 (defparameter *vu-rec-pairs-made* 0 "pairs translated")
+(defparameter *vu-rec-slow-made* 0 "pairs in the slow ways of the blocks translated")
 
 (defun vu-rec-translate (inst mem key)
   "translate the block at KEY (its address in micro memory, and +VU-REC-NO-STATUS-BIT+ where it may leave status out)
@@ -984,13 +989,14 @@
       ;; the slow way
       (dotimes (k *vu-rec-nchecks*) (rec-patch-rel32 (aref *vu-rec-checks* k)))
       (rec-sched-call1 (entry-address vu-rec-count-slow))
-      (dotimes (j n) (vu-rec-emit-slow-pair j (aref *vu-rec-w* j) (aref *vu-rec-s* j)))
-      (rec-sched-exit n)
+      (dotimes (j *vu-rec-nslow*) (vu-rec-emit-slow-pair j (aref *vu-rec-w* j) (aref *vu-rec-s* j)))
+      (rec-sched-exit *vu-rec-nslow*)
       ;; the constants the plans read
       (rec-pool-flush)
       (let ((slot (lcode-commit inst mem key n entry 0)))
         (declare (type u32 slot))
-        (unless (= slot +rec-no-room+) (setq *vu-rec-pairs-made* (wrap 64 (+ *vu-rec-pairs-made* n))))
+        (unless (= slot +rec-no-room+) (setq *vu-rec-pairs-made* (wrap 64 (+ *vu-rec-pairs-made* n))
+                                               *vu-rec-slow-made* (wrap 64 (+ *vu-rec-slow-made* *vu-rec-nslow*))))
         slot))))
 
 ;;; ---- finding a block ------------------------------------------------------------------------
