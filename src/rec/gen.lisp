@@ -3865,7 +3865,13 @@
                                     (setq cur (fourth cur)))
                                   (unless (slot-ref-p cur env)
                                     (setq acc (logior acc (walk cur env)))))
-                                (setq acc (logior acc (walk v env)))))
+                                (progn
+                                  (when (consp p)
+                                    (dolist (arg (cond ((eq (car p) :rf) (cddr p))
+                                                       ((eq (car p) :flag) (cdddr p))
+                                                       (t (cdr p))))
+                                      (setq acc (logior acc (walk arg env)))))
+                                  (setq acc (logior acc (walk v env))))))
                           acc))
                        ((and (member (car e) '(let let*)) (listp (second e)))
                         (let ((acc 0) (nenv env))
@@ -4080,14 +4086,19 @@
                                 (or (decomposable-flag-write-p w)
                                     (and (rmw-flag-write-p w) (rmw-defines-shared-op-p w orig-order orig-share)))
                                 (not (write-in-flag-vals-p w orig-fv)))))
-           (order (writes-tests-first
-                   (append (remove-if defer-flag-p main-non-store)
-                           (remove-if-not defer-flag-p main-non-store)
-                           (remove-if-not (lambda (w) (eq (caar w) :store)) main)
-                           (remove-if-not #'then-write-p rest-writes))))
-           (reordered-p (not (equal order orig-order)))
+           (cand-order (writes-tests-first
+                        (append (remove-if defer-flag-p main-non-store)
+                                (remove-if-not defer-flag-p main-non-store)
+                                (remove-if-not (lambda (w) (eq (caar w) :store)) main)
+                                (remove-if-not #'then-write-p rest-writes))))
+           (cand-reordered-p (not (equal cand-order orig-order)))
+           (cand-plan (and cand-reordered-p (writes-plan cand-order)))
+           (reordered-p (and cand-reordered-p
+                             (not (eq cand-plan :none))
+                             (not (and (consp cand-plan) (getf (cdr cand-plan) :spill)))))
+           (order (if reordered-p cand-order orig-order))
            (share (if reordered-p
-                      (let ((p (writes-plan order))) (if (eq p :none) nil (share-ensure-index p order)))
+                      (share-ensure-index cand-plan cand-order)
                       orig-share))
            ;; a trap condition (isel's (:trap) write): its value's register once its plan ran,
            ;; its register class (:i64 or :v128), and where its test's jump to the cold/interpreter way is
@@ -4886,23 +4897,23 @@
                       (loop for w in writes
                             for tgt = (car w)
                             for s = (second tgt)
-                            for m = (and (member s *rec-note-slots*)
-                                         (case (car tgt)
-                                           (:field (ash (- (ash 1 (fourth tgt)) 1) (third tgt)))
-                                           (:slot
-                                            (let* ((wd (third tgt))
-                                                   (raw (cond ((plan-rmw-tree-p (cdr w) s wd)
-                                                               (plan-rmw-write-mask (cdr w) s wd))
-                                                              ((and (> wd 0) (<= wd 32))
-                                                               (1- (ash 1 wd)))
-                                                              ((> wd 32) #xFFFFFFFF))))
-                                              (when raw
-                                                (if trap-safe
-                                                    (let ((mw (canon-slot-must-write-mask *rec-gen-cur-insn* s)))
-                                                      (cond ((= mw 0) nil)
-                                                            ((integerp raw) (let ((v (logand raw mw))) (and (/= v 0) v)))
-                                                            (t `(wrap 32 (logand ,raw ,mw)))))
-                                                    raw))))))
+                            for raw = (and (member s *rec-note-slots*)
+                                           (case (car tgt)
+                                             (:field (ash (- (ash 1 (fourth tgt)) 1) (third tgt)))
+                                             (:slot
+                                              (let ((wd (third tgt)))
+                                                (cond ((plan-rmw-tree-p (cdr w) s wd)
+                                                       (plan-rmw-write-mask (cdr w) s wd))
+                                                      ((and (> wd 0) (<= wd 32))
+                                                       (1- (ash 1 wd)))
+                                                      ((> wd 32) #xFFFFFFFF))))))
+                            for m = (when raw
+                                      (if trap-safe
+                                          (let ((mw (canon-slot-must-write-mask *rec-gen-cur-insn* s)))
+                                            (cond ((= mw 0) nil)
+                                                  ((integerp raw) (let ((v (logand raw mw))) (and (/= v 0) v)))
+                                                  (t `(wrap 32 (logand ,raw ,mw)))))
+                                          raw))
                             when m
                               collect (let ((same (plan-same (cdr w) tgt))
                                             (note `(rec-note-field-write (rec-state-off ,s) ,m)))
