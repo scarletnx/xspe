@@ -136,3 +136,40 @@
         `(when ,active
            (,fn (logand ,reason 7)))
         nil)))
+
+;; Shared program/shader creation time counters (u64 ns, cumulative + per-frame + last completed frame).
+;; Kept here so early-loaded shader creation helpers (shader.lisp, dx12gfx.lisp) record into one place
+;; regardless of progs.lisp load order.
+(declaim (type u64 *present-prog-create-ns* *present-prog-frame-create-ns* *present-prog-last-create-ns*))
+(defparameter *present-prog-create-ns* 0)
+(defparameter *present-prog-frame-create-ns* 0)
+(defparameter *present-prog-last-create-ns* 0)
+
+(defun present-prog-note-create-ns (ns)
+  "Accumulate NS nanoseconds of backend shader module creation time into cumulative and frame counters."
+  (declare (type u64 ns))
+  (setq *present-prog-create-ns* (wrap 64 (+ *present-prog-create-ns* ns))
+        *present-prog-frame-create-ns* (wrap 64 (+ *present-prog-frame-create-ns* ns)))
+  nil)
+
+(defun present-prog-create-ns-roll ()
+  "Snapshot current frame shader create-ns into last-frame and reset frame accumulator."
+  (setq *present-prog-last-create-ns* *present-prog-frame-create-ns*
+        *present-prog-frame-create-ns* 0)
+  nil)
+
+(defun present-prog-create-ns-reset ()
+  "Zero cumulative, frame, and last-frame shader create-ns counters."
+  (setq *present-prog-create-ns* 0
+        *present-prog-frame-create-ns* 0
+        *present-prog-last-create-ns* 0)
+  nil)
+
+(defmacro maybe-prof-cache-report (p &optional with-progs)
+  "Emit periodic cache stats every *PROF-ENABLED* frames when --stats is active; zero overhead when off."
+  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib))))
+    (if en
+        `(when (and (/= ,en 0) (> (pr-frames ,p) 0) (= (mod (pr-frames ,p) ,en) 0))
+           (present-pipe-say ,p)
+           ,@(when with-progs `((progs-say))))
+        nil)))

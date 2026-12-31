@@ -185,6 +185,11 @@
         (pr-pass-depth p) 0 (pr-pass-width p) 0 (pr-pass-height p) 0
         (pr-target-made p) 0 (pr-target-evicted p) 0 (pr-target-lost p) 0 (pr-target-forgotten p) 0 (pr-target-relayered p) 0
         (pr-pipe-count p) 0 (pr-pipe-next p) 0 (pr-pipeline p) 0 (pr-frames p) 0 (pr-uploads p) 0
+        (pr-pipe-hits p) 0 (pr-pipe-misses p) 0 (pr-pipe-created p) 0 (pr-pipe-evicted p) 0 (pr-pipe-create-ns p) 0
+        (pr-pipe-frame-hits p) 0 (pr-pipe-frame-misses p) 0 (pr-pipe-frame-created p) 0
+        (pr-pipe-frame-evicted p) 0 (pr-pipe-frame-create-ns p) 0
+        (pr-pipe-last-hits p) 0 (pr-pipe-last-misses p) 0 (pr-pipe-last-created p) 0
+        (pr-pipe-last-evicted p) 0 (pr-pipe-last-create-ns p) 0
         (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-dyn-draws p) 0 (pr-dyn-emitted p) 0 (pr-dyn-skipped p) 0
         (pr-pic-image p) 0 (pr-pic-width p) 0
         (pr-pic-height p) 0 (pr-aspect-w p) 0 (pr-aspect-h p) 0
@@ -786,21 +791,106 @@
                           (e (present-pipe-hash-bucket (aref (pr-pipe-key p) e))))
   nil)
 
-(defun present-pipeline-find (p key)
-  "Find cached pipeline handle matching KEY -> handle or 0"
+(defun present-pipe-note-hit (p)
+  "Count a pipeline cache hit in cumulative and current-frame counters on P."
+  (declare (type present p))
+  (setf (pr-pipe-hits p) (wrap 64 (+ (pr-pipe-hits p) 1))
+        (pr-pipe-frame-hits p) (wrap 64 (+ (pr-pipe-frame-hits p) 1)))
+  nil)
+
+(defun present-pipe-note-miss (p)
+  "Count a pipeline cache miss in cumulative and current-frame counters on P."
+  (declare (type present p))
+  (setf (pr-pipe-misses p) (wrap 64 (+ (pr-pipe-misses p) 1))
+        (pr-pipe-frame-misses p) (wrap 64 (+ (pr-pipe-frame-misses p) 1)))
+  nil)
+
+(defun present-pipe-note-created (p ns)
+  "Count a newly created host pipeline taking NS nanoseconds on P."
+  (declare (type present p) (type u64 ns))
+  (setf (pr-pipe-created p) (wrap 64 (+ (pr-pipe-created p) 1))
+        (pr-pipe-frame-created p) (wrap 64 (+ (pr-pipe-frame-created p) 1))
+        (pr-pipe-create-ns p) (wrap 64 (+ (pr-pipe-create-ns p) ns))
+        (pr-pipe-frame-create-ns p) (wrap 64 (+ (pr-pipe-frame-create-ns p) ns)))
+  nil)
+
+(defun present-pipe-note-evicted (p)
+  "Count an evicted cached pipeline in cumulative and current-frame counters on P."
+  (declare (type present p))
+  (setf (pr-pipe-evicted p) (wrap 64 (+ (pr-pipe-evicted p) 1))
+        (pr-pipe-frame-evicted p) (wrap 64 (+ (pr-pipe-frame-evicted p) 1)))
+  nil)
+
+(defun present-pipe-frame-roll (p)
+  "Snapshot current-frame pipeline counters into last-frame and reset per-frame accumulators."
+  (declare (type present p))
+  (setf (pr-pipe-last-hits p) (pr-pipe-frame-hits p)
+        (pr-pipe-last-misses p) (pr-pipe-frame-misses p)
+        (pr-pipe-last-created p) (pr-pipe-frame-created p)
+        (pr-pipe-last-evicted p) (pr-pipe-frame-evicted p)
+        (pr-pipe-last-create-ns p) (pr-pipe-frame-create-ns p)
+        (pr-pipe-frame-hits p) 0
+        (pr-pipe-frame-misses p) 0
+        (pr-pipe-frame-created p) 0
+        (pr-pipe-frame-evicted p) 0
+        (pr-pipe-frame-create-ns p) 0)
+  nil)
+
+(defun present-pipe-say (p)
+  "Write cumulative and last-frame pipeline cache counters on P."
+  (declare (type present p))
+  (host-write-string "present: pipelines ") (host-write-udec (pr-pipe-count p))
+  (host-write-string " of ") (host-write-udec (present-pipelines))
+  (host-write-string ", hits ") (host-write-udec (pr-pipe-hits p))
+  (host-write-string ", misses ") (host-write-udec (pr-pipe-misses p))
+  (host-write-string ", created ") (host-write-udec (pr-pipe-created p))
+  (host-write-string ", evicted ") (host-write-udec (pr-pipe-evicted p))
+  (host-write-string ", create_ns ") (host-write-udec (pr-pipe-create-ns p))
+  (host-write-string " (frame: hits ") (host-write-udec (pr-pipe-last-hits p))
+  (host-write-string ", misses ") (host-write-udec (pr-pipe-last-misses p))
+  (host-write-string ", created ") (host-write-udec (pr-pipe-last-created p))
+  (host-write-string ", evicted ") (host-write-udec (pr-pipe-last-evicted p))
+  (host-write-string ", create_ns ") (host-write-udec (pr-pipe-last-create-ns p))
+  (host-write-string ")") (host-newline)
+  nil)
+
+(defmacro present-with-pipe-create ((p handle-var) create-form &body body)
+  "Time CREATE-FORM with HOST-DEV-NOW-NS, bind HANDLE-VAR, record pipeline creation when non-zero, and run BODY."
+  (let ((pv (gensym "P")) (t0 (gensym "T0")) (t1 (gensym "T1")))
+    `(let* ((,pv ,p)
+            (,t0 (host-dev-now-ns))
+            (,handle-var ,create-form)
+            (,t1 (host-dev-now-ns)))
+       (declare (type u64 ,t0 ,t1 ,handle-var))
+       (unless (= ,handle-var 0)
+         (present-pipe-note-created ,pv (if (>= ,t1 ,t0) (wrap 64 (- ,t1 ,t0)) 0)))
+       ,@body)))
+
+(defun present-pipeline-find-raw (p key)
+  "Find cached pipeline handle matching KEY without updating hit/miss counters -> handle or 0"
   (declare (type present p) (type u64 key))
   (let ((hint (pr-pipe-last p)))
     (declare (type u32 hint))
     (when (and (< hint (pr-pipe-count p))
                (/= (aref (pr-pipe-handle p) hint) 0)
                (= (aref (pr-pipe-key p) hint) key))
-      (return-from present-pipeline-find (aref (pr-pipe-handle p) hint))))
+      (return-from present-pipeline-find-raw (aref (pr-pipe-handle p) hint))))
   (do-present-ht-probe (i (pr-pipe-ht p) (present-pipe-hash-bucket key)
                         (present-pipe-ht-cap) (present-pipe-ht-mask) (present-pipelines))
     (when (and (/= (aref (pr-pipe-handle p) i) 0) (= (aref (pr-pipe-key p) i) key))
       (setf (pr-pipe-last p) i)
-      (return-from present-pipeline-find (aref (pr-pipe-handle p) i))))
+      (return-from present-pipeline-find-raw (aref (pr-pipe-handle p) i))))
   0)
+
+(defun present-pipeline-find (p key)
+  "Find cached pipeline handle matching KEY and record hit/miss -> handle or 0"
+  (declare (type present p) (type u64 key))
+  (let ((h (present-pipeline-find-raw p key)))
+    (declare (type u64 h))
+    (if (= h 0)
+        (present-pipe-note-miss p)
+        (present-pipe-note-hit p))
+    h))
 
 (defun present-pipeline-room-p (p)
   "T when the cache can take one more pipeline in this frame"
@@ -814,6 +904,7 @@
   (gfx-ring-alloc-slot slot (pr-pipe-count p) (pr-pipe-next p) (present-pipelines)
       (unless (= (aref (pr-pipe-handle p) slot) 0)
         (present-pipe-ht-remove p slot (aref (pr-pipe-key p) slot))
+        (present-pipe-note-evicted p)
         (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) slot)
               (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)))
     (setf (aref (pr-pipe-key p) slot) key (aref (pr-pipe-handle p) slot) handle

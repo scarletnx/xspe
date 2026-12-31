@@ -303,8 +303,13 @@
               (progn
                 (present-spv-rebind-input-attachment words n)
                 (dotimes (i n) (vk-set a "uint32_t" (vk-elt "uint32_t" code i) (aref words i)))
-                (let ((h (vk-emit-shader-module a device code (* 4 n))))
+                (let* ((t0 (host-dev-now-ns))
+                       (h (vk-emit-shader-module a device code (* 4 n)))
+                       (t1 (host-dev-now-ns)))
+                  (declare (type u64 t0 h t1))
                   (vka-reset a)
+                  (unless (= h 0)
+                    (present-prog-note-create-ns (if (>= t1 t0) (wrap 64 (- t1 t0)) 0)))
                   h)))))))
 
 (defun present-vk-storage-format (vk)

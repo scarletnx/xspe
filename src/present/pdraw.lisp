@@ -799,10 +799,10 @@
        ,(gfx-key-form (present-key-fields) #'field-expr))))
 (define-present-draw-key-fn)
 
-(defun present-pipeline-by-key (p gfx key)
+(defun present-pipeline-by-key (p gfx key &optional (skip-find 0))
   "find or create pipeline for state GFX under precomputed KEY -> handle, 0 on failure"
-  (declare (type present p) (type gfx gfx) (type u64 key))
-  (let ((cached (present-pipeline-find p key)))
+  (declare (type present p) (type gfx gfx) (type u64 key) (type u8 skip-find))
+  (let ((cached (if (= skip-find 0) (present-pipeline-find p key) 0)))
     (declare (type u64 cached))
     (unless (= cached 0)
       (return-from present-pipeline-by-key cached))
@@ -817,7 +817,8 @@
                (= (host-vkp-geom-ok) 0))
       (return-from present-pipeline-by-key 0))
     (present-note-depth-clip-control gfx)
-    (let ((handle (vk-emit-graphics-pipeline *present-arena* (pr-device p) (pr-layout p) gfx (present-dynamic))))
+    (present-with-pipe-create (p handle)
+        (vk-emit-graphics-pipeline *present-arena* (pr-device p) (pr-layout p) gfx (present-dynamic))
       (vka-reset *present-arena*)
       (unless (= handle 0)
         (present-pipeline-store p key handle
@@ -1430,6 +1431,7 @@
                (= (pr-kept-vs p) vs) (= (pr-kept-fs p) fs) (/= (pr-kept-pipeline p) 0))
           (progn
             (setq pipeline (pr-kept-pipeline p))
+            (present-pipe-note-hit p)
             (setf (pr-cont-taken p) (+ (pr-cont-taken p) 1)))
           (let ((why (cond ((= (pr-kept-valid p) 0) 0)
                            ((/= (pr-kept-pass-serial p) (pr-pass-serial p)) 1)
@@ -1441,7 +1443,7 @@
               (let ((swhy (present-draw-state p pg gfx vs fs tcs tes gs)))
                 (declare (type u32 swhy))
                 (unless (= swhy 0) (return-from present-draw (present-draw-skip p swhy))))
-              (setq pipeline (present-pipeline-by-key p pg key))
+              (setq pipeline (present-pipeline-by-key p pg key 1))
               (when (= pipeline 0) (return-from present-draw (present-draw-skip p 4))))
             (when (and (= tcs 0) (= tes 0) (= gs 0))
               (setf (pr-kept-valid p) 1 (pr-kept-key p) key (pr-kept-pipeline p) pipeline

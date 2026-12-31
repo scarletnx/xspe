@@ -79,6 +79,10 @@
   (count 0 :type u32) (next 0 :type u32)
   (hits 0 :type u32) (made 0 :type u32) (failed 0 :type u32) (written 0 :type u32) (evicted 0 :type u32)
   (hash-hits 0 :type u32) (prestored 0 :type u32)
+  ;; cumulative, current-frame, and last-completed-frame u64 counters
+  (total-hits 0 :type u64) (total-misses 0 :type u64) (total-created 0 :type u64) (total-evicted 0 :type u64)
+  (frame-hits 0 :type u64) (frame-misses 0 :type u64) (frame-created 0 :type u64) (frame-evicted 0 :type u64)
+  (last-hits 0 :type u64) (last-misses 0 :type u64) (last-created 0 :type u64) (last-evicted 0 :type u64)
   (:arr last 6 u32 512) (:arr ht 1024 u32 512) (:arr hash-ht 1024 u32 512)
   (:arr why-counts 256 u32)
   (gen 1 :type u64) (submit-gen 1 :type u64) (reset-gen 1 :type u32) (code-gen 1 :type u32)
@@ -214,6 +218,66 @@
       (when (= (aref handles j) h)
         (return-from progs-handle-first-p 0)))))
 
+(defun progs-note-hit ()
+  "Record a program cache hit in cumulative and current-frame u64 counters."
+  (let ((c *progs*))
+    (setf (pgc-total-hits c) (wrap 64 (+ (pgc-total-hits c) 1))
+          (pgc-frame-hits c) (wrap 64 (+ (pgc-frame-hits c) 1))))
+  nil)
+
+(defun progs-note-miss ()
+  "Record a program cache miss in cumulative and current-frame u64 counters."
+  (let ((c *progs*))
+    (setf (pgc-total-misses c) (wrap 64 (+ (pgc-total-misses c) 1))
+          (pgc-frame-misses c) (wrap 64 (+ (pgc-frame-misses c) 1))))
+  nil)
+
+(defun progs-note-created ()
+  "Record a newly created program module in cumulative and current-frame u64 counters."
+  (let ((c *progs*))
+    (setf (pgc-total-created c) (wrap 64 (+ (pgc-total-created c) 1))
+          (pgc-frame-created c) (wrap 64 (+ (pgc-frame-created c) 1))))
+  nil)
+
+(defun progs-note-evicted ()
+  "Record an evicted program slot in cumulative and current-frame u64 counters."
+  (let ((c *progs*))
+    (setf (pgc-total-evicted c) (wrap 64 (+ (pgc-total-evicted c) 1))
+          (pgc-frame-evicted c) (wrap 64 (+ (pgc-frame-evicted c) 1))))
+  nil)
+
+(defun progs-note-create-ns (ns)
+  "Accumulate NS nanoseconds of backend program/shader module creation time."
+  (declare (type u64 ns))
+  (present-prog-note-create-ns ns)
+  nil)
+
+(defun progs-create-ns ()
+  "Cumulative nanoseconds spent creating backend program/shader modules."
+  *present-prog-create-ns*)
+
+(defun progs-frame-create-ns ()
+  "Current-frame nanoseconds spent creating backend program/shader modules."
+  *present-prog-frame-create-ns*)
+
+(defun progs-last-create-ns ()
+  "Last completed frame nanoseconds spent creating backend program/shader modules."
+  *present-prog-last-create-ns*)
+
+(defun progs-frame-roll ()
+  "Snapshot current-frame program counters into last-frame and reset per-frame accumulators."
+  (let ((c *progs*))
+    (setf (pgc-last-hits c) (pgc-frame-hits c)
+          (pgc-last-misses c) (pgc-frame-misses c)
+          (pgc-last-created c) (pgc-frame-created c)
+          (pgc-last-evicted c) (pgc-frame-evicted c)
+          (pgc-frame-hits c) 0
+          (pgc-frame-misses c) 0
+          (pgc-frame-created c) 0
+          (pgc-frame-evicted c) 0))
+  (present-prog-create-ns-roll)
+  nil)
+
 (defun progs-reset ()
   (let ((c *progs*))
     (dotimes (i (+progs-entries+))
@@ -228,8 +292,12 @@
     (dotimes (w 256) (setf (aref (pgc-why-counts c) w) 0))
     (setf (pgc-count c) 0 (pgc-next c) 0 (pgc-hits c) 0 (pgc-made c) 0 (pgc-failed c) 0 (pgc-written c) 0
           (pgc-evicted c) 0 (pgc-hash-hits c) 0 (pgc-prestored c) 0
+          (pgc-total-hits c) 0 (pgc-total-misses c) 0 (pgc-total-created c) 0 (pgc-total-evicted c) 0
+          (pgc-frame-hits c) 0 (pgc-frame-misses c) 0 (pgc-frame-created c) 0 (pgc-frame-evicted c) 0
+          (pgc-last-hits c) 0 (pgc-last-misses c) 0 (pgc-last-created c) 0 (pgc-last-evicted c) 0
           (pgc-gen c) (+ (pgc-gen c) 1) (pgc-submit-gen c) 1
           (pgc-reset-gen c) (wrap 32 (+ (pgc-reset-gen c) 1)) (pgc-code-gen c) 1))
+  (present-prog-create-ns-reset)
   nil)
 
 (defun progs-submit-gen ()
@@ -263,24 +331,33 @@
              (= (texcache-range-valid (aref (pgc-start c) i) (aref (pgc-bytes c) i)
                                       (aref (pgc-serial c) i))
                 1))
-        (progn (setf (pgc-hits c) (+ (pgc-hits c) 1)) 1)
+        (progn (setf (pgc-hits c) (+ (pgc-hits c) 1)) (progs-note-hit) 1)
         0)))
 
-(defun progs-find (address prefix stage key)
-  "the entry of this key -> its index, or +PROGS-ENTRIES+ when there is none"
+(defun progs-find-raw (address prefix stage key)
+  "Lookup entry of (ADDRESS, PREFIX, STAGE, KEY) without updating hit/miss counters -> index or +PROGS-ENTRIES+."
   (declare (type u64 address prefix key) (type u8 stage))
   (let* ((c *progs*) (k (logxor key stage)) (s (if (< stage 6) stage 0))
          (hint (aref (pgc-last c) s)))
     (declare (type u64 k) (type u32 s hint))
     (when (and (< hint (pgc-count c)) (= (aref (pgc-address c) hint) address)
                (= (aref (pgc-prefix c) hint) prefix) (= (aref (pgc-key c) hint) k))
-      (return-from progs-find hint))
+      (return-from progs-find-raw hint))
     (do-progs-ht-probe (i (pgc-ht c) (progs-hash-bucket address prefix k)
                         (+progs-ht-cap+) (+progs-ht-mask+) (+progs-entries+) (+progs-entries+))
       (when (and (= (aref (pgc-address c) i) address) (= (aref (pgc-prefix c) i) prefix)
                  (= (aref (pgc-key c) i) k))
         (setf (aref (pgc-last c) s) i)
-        (return-from progs-find i)))))
+        (return-from progs-find-raw i)))))
+
+(defun progs-find (address prefix stage key)
+  "the entry of this key -> its index, or +PROGS-ENTRIES+ when there is none"
+  (declare (type u64 address prefix key) (type u8 stage))
+  (let ((i (progs-find-raw address prefix stage key)))
+    (declare (type u32 i))
+    (when (= i (+progs-entries+))
+      (progs-note-miss))
+    i))
 
 (defun progs-check (i hash &optional (hashed-bytes #xFFFFFFFFFFFFFFFF))
   "1 when entry I is good now for bytes hashing to HASH.
@@ -297,18 +374,22 @@
     (cond
       ((/= (aref (pgc-hash c) i) hash)
        (setf (pgc-written c) (+ (pgc-written c) 1))
+       (progs-note-miss)
        0)
       ((= valid 1)
        (setf (aref (pgc-entry-gen c) i) (pgc-code-gen c)
              (pgc-hits c) (+ (pgc-hits c) 1))
+       (progs-note-hit)
        1)
       ((<= bytes hashed-bytes)
        (setf (aref (pgc-serial c) i) (texcache-range-now start bytes)
              (aref (pgc-entry-gen c) i) (pgc-code-gen c)
              (pgc-hits c) (+ (pgc-hits c) 1))
+       (progs-note-hit)
        1)
       (t
        (setf (pgc-written c) (+ (pgc-written c) 1))
+       (progs-note-miss)
        0))))
 
 (defun progs-note-refusal (address prefix stage why mask)
@@ -362,12 +443,13 @@
    reads (MASK), a word of the machine's (EXTRA: what it hashed) -> its index; *PROGS-EVICTED* the handle of the
    entry it took over (0 when still referenced by another slot)"
   (declare (type u64 address prefix key hash start bytes handle mask extra) (type u8 stage))
-  (let* ((c *progs*) (found (progs-find address prefix stage key))
+  (let* ((c *progs*) (found (progs-find-raw address prefix stage key))
          (evicting (and (= found (+progs-entries+)) (>= (pgc-count c) (+progs-entries+))))
          (i (cond ((< found (+progs-entries+)) found)
                   ((< (pgc-count c) (+progs-entries+)) (prog1 (pgc-count c) (setf (pgc-count c) (+ (pgc-count c) 1))))
                   (t (prog1 (pgc-next c)
-                       (setf (pgc-next c) (mod (+ (pgc-next c) 1) (+progs-entries+)) (pgc-evicted c) (+ (pgc-evicted c) 1))))))
+                       (setf (pgc-next c) (mod (+ (pgc-next c) 1) (+progs-entries+)) (pgc-evicted c) (+ (pgc-evicted c) 1))
+                       (progs-note-evicted)))))
          (k (logxor key stage))
          (old-h (aref (pgc-handle c) i)))
     (declare (type u32 found i) (type u64 k old-h))
@@ -396,7 +478,9 @@
     (setf (pgc-gen c) (+ (pgc-gen c) 1))
     (if (= handle 0)
         (setf (pgc-failed c) (+ (pgc-failed c) 1))
-        (setf (pgc-made c) (+ (pgc-made c) 1)))
+        (progn
+          (setf (pgc-made c) (+ (pgc-made c) 1))
+          (progs-note-created)))
     i))
 
 (defun progs-find-by-hash (hash stage key)
@@ -429,7 +513,8 @@
                 (prog1 (pgc-count c) (setf (pgc-count c) (+ (pgc-count c) 1)))
                 (prog1 (pgc-next c)
                   (setf (pgc-next c) (mod (+ (pgc-next c) 1) (+progs-entries+))
-                        (pgc-evicted c) (+ (pgc-evicted c) 1)))))
+                        (pgc-evicted c) (+ (pgc-evicted c) 1))
+                  (progs-note-evicted))))
          (k (logxor key stage))
          (old-h (aref (pgc-handle c) i)))
     (declare (type u32 i) (type u64 k old-h))
@@ -454,6 +539,7 @@
     (setf (pgc-prestored c) (+ (pgc-prestored c) 1)
           (pgc-made c) (+ (pgc-made c) 1)
           (pgc-gen c) (+ (pgc-gen c) 1))
+    (progs-note-created)
     i))
 
 (defun progs-adopt-hash (src-idx address prefix stage key start bytes)
@@ -470,7 +556,7 @@
               (/= (aref (pgc-key c) src-idx) k))
       (setf *progs-evicted* 0)
       (return-from progs-adopt-hash (+progs-entries+)))
-    (let ((found (progs-find address prefix stage key)))
+    (let ((found (progs-find-raw address prefix stage key)))
       (declare (type u32 found))
       (when (and (= (aref (pgc-address c) src-idx) 0)
                  (= found (+progs-entries+)))
@@ -483,6 +569,7 @@
               *progs-evicted* 0
               (pgc-hash-hits c) (+ (pgc-hash-hits c) 1)
               (pgc-gen c) (+ (pgc-gen c) 1))
+        (progs-note-hit)
         (progs-ht-insert c src-idx address prefix k)
         (when (< stage 6) (setf (aref (pgc-last c) stage) src-idx))
         (return-from progs-adopt-hash src-idx))
@@ -494,6 +581,7 @@
               *progs-evicted* 0
               (pgc-hash-hits c) (+ (pgc-hash-hits c) 1)
               (pgc-gen c) (+ (pgc-gen c) 1))
+        (progs-note-hit)
         (when (< stage 6) (setf (aref (pgc-last c) stage) src-idx))
         (return-from progs-adopt-hash src-idx))
       ;; Cross-VA alias (or updating an existing VA entry): avoid evicting src-idx itself.
@@ -517,10 +605,15 @@
           (dotimes (u 32)
             (setf (aref (pgc-units c) (+ (* 32 dst) u)) (aref (pgc-units c) (+ (* 32 src-idx) u))
                   (aref (pgc-unit-bindless c) (+ (* 32 dst) u)) (aref (pgc-unit-bindless c) (+ (* 32 src-idx) u)))))
-        ;; progs-store incremented pgc-made; aliasing reused an existing translation.
+        ;; progs-store incremented pgc-made/created; aliasing reused an existing translation.
         (when (> (pgc-made c) 0)
           (setf (pgc-made c) (- (pgc-made c) 1)))
+        (when (> (pgc-total-created c) 0)
+          (setf (pgc-total-created c) (wrap 64 (- (pgc-total-created c) 1))))
+        (when (> (pgc-frame-created c) 0)
+          (setf (pgc-frame-created c) (wrap 64 (- (pgc-frame-created c) 1))))
         (setf (pgc-hash-hits c) (+ (pgc-hash-hits c) 1))
+        (progs-note-hit)
         dst))))
 
 (defmacro define-progs-slot-accessors (&rest specs)
@@ -588,10 +681,17 @@
     (host-write-string " of ") (host-write-udec (+progs-entries+))
     (host-write-string ", made ") (host-write-udec (pgc-made c))
     (host-write-string ", failed ") (host-write-udec (pgc-failed c))
-    (host-write-string ", hits ") (host-write-udec (pgc-hits c))
+    (host-write-string ", hits ") (host-write-udec (pgc-total-hits c))
+    (host-write-string ", misses ") (host-write-udec (pgc-total-misses c))
     (host-write-string ", written over ") (host-write-udec (pgc-written c))
-    (host-write-string ", taken over ") (host-write-udec (pgc-evicted c))
-    (host-newline))
+    (host-write-string ", taken over ") (host-write-udec (pgc-total-evicted c))
+    (host-write-string ", create_ns ") (host-write-udec (progs-create-ns))
+    (host-write-string " (frame: hits ") (host-write-udec (pgc-last-hits c))
+    (host-write-string ", misses ") (host-write-udec (pgc-last-misses c))
+    (host-write-string ", created ") (host-write-udec (pgc-last-created c))
+    (host-write-string ", evicted ") (host-write-udec (pgc-last-evicted c))
+    (host-write-string ", create_ns ") (host-write-udec (progs-last-create-ns))
+    (host-write-string ")") (host-newline))
   nil)
 
 ;;;; Persistent on-disk program cache helpers (host-API-agnostic & guest-address-independent).

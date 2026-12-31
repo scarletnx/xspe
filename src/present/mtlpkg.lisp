@@ -47,6 +47,12 @@
     #:pr-target-address #:pr-target-count #:pr-target-format #:pr-target-width #:pr-target-height
     #:pr-target-image #:pr-target-use #:pr-target-stamp #:pr-target-lost-reads
     #:pr-pipe-key #:pr-pipe-handle #:pr-pipe-count #:pr-pipe-retired #:pr-pipe-retired-count
+    #:pr-pipe-hits #:pr-pipe-misses #:pr-pipe-created #:pr-pipe-evicted #:pr-pipe-create-ns
+    #:pr-pipe-frame-hits #:pr-pipe-frame-misses #:pr-pipe-frame-created #:pr-pipe-frame-evicted #:pr-pipe-frame-create-ns
+    #:pr-pipe-last-hits #:pr-pipe-last-misses #:pr-pipe-last-created #:pr-pipe-last-evicted #:pr-pipe-last-create-ns
+    #:present-pipe-note-hit #:present-pipe-note-miss #:present-pipe-note-created #:present-pipe-note-evicted
+    #:present-pipe-frame-roll #:present-pipe-say
+    #:present-prog-note-create-ns #:present-prog-create-ns-roll #:present-prog-create-ns-reset
     #:pr-frames #:pr-uploads #:pr-draws #:pr-clears #:pr-skipped #:pr-skip-why
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+

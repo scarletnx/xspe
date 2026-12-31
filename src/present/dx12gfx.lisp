@@ -401,9 +401,14 @@
 
 (defun present-dx12gfx-make-shader (words len)
   (declare (type (simple-array (unsigned-byte 8) (1048576)) words) (type u32 len))
-  (let ((h (host-dx12p-shader-make words len)))
-    (declare (type u64 h))
-    (when (/= h 0) (present-register-shader h len nil)) h))
+  (let* ((t0 (host-dev-now-ns))
+         (h (host-dx12p-shader-make words len))
+         (t1 (host-dev-now-ns)))
+    (declare (type u64 t0 h t1))
+    (when (/= h 0)
+      (progs-note-create-ns (if (>= t1 t0) (wrap 64 (- t1 t0)) 0))
+      (present-register-shader h len nil))
+    h))
 
 (defun present-dx12gfx-store-prog (b a stage key hash handle bank-mask extra)
   (declare (type u64 b a key hash handle bank-mask extra) (type u8 stage))

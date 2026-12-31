@@ -151,6 +151,10 @@
     #:progs-gen #:progs-handle #:progs-mask
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-in-mask #:progs-set-in-mask #:progs-iface-attr-mask #:progs-prune-attrs #:progs-start #:progs-bytes #:progs-unit #:progs-unit-mask #:progs-set-unit
     #:progs-unit-bindless #:progs-set-unit-bindless #:progs-note-refusal #:progs-say
+    #:progs-note-create-ns #:progs-create-ns #:progs-frame-create-ns #:progs-last-create-ns #:progs-frame-roll
+    #:pgc-total-hits #:pgc-total-misses #:pgc-total-created #:pgc-total-evicted
+    #:pgc-frame-hits #:pgc-frame-misses #:pgc-frame-created #:pgc-frame-evicted
+    #:pgc-last-hits #:pgc-last-misses #:pgc-last-created #:pgc-last-evicted
     #:pgc-why-counts
     #:+progs-disk-cap+ #:+progs-disk-payload-cap+ #:+progs-disk-hdr-bytes+ #:+progs-disk-hdr-version+
     #:*progs-disk-buf* #:*progs-disk-payload* #:*progs-disk-meta*
@@ -211,6 +215,12 @@
     #:pr-target-pitch #:pr-target-new #:pr-target-offset #:pr-target-lost #:pr-target-lost-reads #:pr-target-made #:pr-target-evicted
     #:present-target-drawn #:present-target-drop #:present-target-oldest #:present-target-lose #:present-target-find
     #:pr-target-image #:pr-target-use #:pr-target-stamp #:pr-frames #:pr-uploads #:pr-draws #:pr-clears #:pr-skipped #:pr-skip-why
+    #:pr-pipe-hits #:pr-pipe-misses #:pr-pipe-created #:pr-pipe-evicted #:pr-pipe-create-ns
+    #:pr-pipe-frame-hits #:pr-pipe-frame-misses #:pr-pipe-frame-created #:pr-pipe-frame-evicted #:pr-pipe-frame-create-ns
+    #:pr-pipe-last-hits #:pr-pipe-last-misses #:pr-pipe-last-created #:pr-pipe-last-evicted #:pr-pipe-last-create-ns
+    #:present-pipe-note-hit #:present-pipe-note-miss #:present-pipe-note-created #:present-pipe-note-evicted
+    #:present-pipe-frame-roll #:present-pipe-say
+    #:present-prog-note-create-ns #:present-prog-create-ns-roll #:present-prog-create-ns-reset
     #:pr-pass-serial #:pr-pass-hits #:pr-kept-valid #:pr-kept-key #:pr-kept-pipeline
     #:pr-cont-taken #:pr-cont-why #:pr-ib-binds #:pr-ib-kept #:pr-ib-why #:pr-zpass-count
     #:pr-pp-clears-folded #:pr-pp-clears-dead #:pr-pp-barriers-surgical #:pr-pp-barriers-elided

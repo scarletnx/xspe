@@ -439,6 +439,8 @@
   (setf (pr-cb p) 0 (pr-enc p) 0 (pr-pipeline p) 0 (pr-depth-stencil p) 0 (pr-depth-clip p) 0
         (pr-frames p) (+ (pr-frames p) 1))
   (frame-shown)
+  (present-pipe-frame-roll p)
+  (maybe-prof-cache-report p)
   (maybe-prof-present 0)
   (when (= (host-mtlp-poll) 1)
     (setf (pr-quit p) 1))
@@ -1183,7 +1185,8 @@
       (return-from present-pipeline cached))
     (unless (present-pipeline-room-p p)
       (return-from present-pipeline 0))
-    (let ((handle (mtl-emit-render-pipeline *present-arena* (pr-device p) gfx)))
+    (present-with-pipe-create (p handle)
+        (mtl-emit-render-pipeline *present-arena* (pr-device p) gfx)
       (mtla-reset *present-arena*)
       (unless (= handle 0)
         (present-pipeline-store p key handle))
