@@ -139,6 +139,13 @@
     (check "the whole state opens over it" (present-pass p g +present-pass-whole+) 1)
     (check "with the colour image" (> (aref (pr-pass-color p) 0) 0) t)
 
+    ;; 8. the key of a state's targets holds their size, which the pass's corner is part of
+    (present-end-pass p)
+    (let ((at-zero (gfx-pass-targets-key g 0 0)))
+      (setf (gfx-ref g pass x) 16)
+      (check "another corner, another key" (= (gfx-pass-targets-key g 0 0) at-zero) nil)
+      (setf (gfx-ref g pass x) 0 (gfx-ref g pass y) 16)
+      (check "another row, another key" (= (gfx-pass-targets-key g 0 0) at-zero) nil))
 
     (present-close)))
 

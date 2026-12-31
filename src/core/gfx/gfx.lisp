@@ -1794,7 +1794,7 @@
   "64-bit FNV-1a key of GFX render target addresses, formats, dimensions, and target ring cursors."
   (declare (type gfx gfx) (type u32 target-count target-next))
   (let* ((n (min 4 (gs color-target count)))
-         (h (gfx-mix +gfx-fnv-offset+ (logior (ash n 48) (ash (gs pass width) 24) (gs pass height)))))
+         (h (gfx-mix +gfx-fnv-offset+ (logior (ash n 48) (ash (gfx-pass-right gfx) 24) (gfx-pass-bottom gfx)))))
     (declare (type u32 n) (type u64 h))
     (setq h (gfx-mix h (logior target-count (ash target-next 32))))
     (dotimes (i n)
