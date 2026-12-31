@@ -882,9 +882,9 @@
 
 (defmacro bare-names ()
   "the string table: a 0, __cbcrt_console at 1, __cbcrt_console_n at 17, __cbcrt_status at 35, .symtab at 50, .strtab at 58"
-  `(progn ,@(loop for c across (format nil "~A__cbcrt_console~A__cbcrt_console_n~A__cbcrt_status~A.symtab~A.strtab~A"
-                                       #\Nul #\Nul #\Nul #\Nul #\Nul #\Nul)
-                  collect `(file-put ,(char-code c) 1))))
+  `(progn ,@(loop for name in '("" "__cbcrt_console" "__cbcrt_console_n" "__cbcrt_status" ".symtab" ".strtab")
+                  append (loop for c across name collect `(file-put ,(char-code c) 1))
+                  collect '(file-put 0 1))))
 
 (defun section-header (n name kind offset size link info align entry)
   "[ELF] 'Section Header', with N-byte words"
