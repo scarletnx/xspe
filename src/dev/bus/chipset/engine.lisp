@@ -307,7 +307,7 @@
              (declare (type u32 b))
              (setf (aref *chip-second* c) 0)
              (if (= b 255) #xFF (aref *reg* (+ (* 256 b) (aref *chip-ip* c))))))
-          ((= port (ix c 1)) (aref *chip-ip* c))
+          ((and (= port (ix c 1)) (= (aref *chip-open* c) 1)) (aref *chip-ip* c))
           (t #xFF))))
 
 (defun index-write (c v)

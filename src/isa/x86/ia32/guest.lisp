@@ -451,18 +451,30 @@
       (setf (i386-eflags cpu) (aref *i386-snap* 8))
       nil)
 
-    ;; the 8086 shifts by all of CL (D2h, D3h): a count past 31 is the shift by 31 of a byte or a word (SHL, SHR, SAR),
-    ;; which leaves the same; the rotates' counts repeat with their masks
+    ;; the 8086 shifts and rotates by all of CL (D2h, D3h): a shift (/4, /5, /7) past 31 is a shift by 31; a rotate
+    ;; (/0../3) repeats with period 8/16 (ROL/ROR) or 9/17 (RCL/RCR), reduced to 1..P so CF updates at multiples of 32
     (declaim (type u32 *i386-count-cx*) (type u8 *i386-count-kept*))
     (defparameter *i386-count-cx* 0)
     (defparameter *i386-count-kept* 0)
-    (defun i386-count-in (cpu e)
-      (declare (type i386 cpu) (type u64 e))
+    (defun i386-count-in (cpu e memp m)
+      (declare (type i386 cpu) (type u64 e) (type u8 memp m))
       (setq *i386-count-kept* 0)
-      (when (and (= (i386e map e) 0) (= (logand (i386e opc e) #xFE) #xD2)
-                 (>= (ldb (byte 8 0) (aref (i386-gprs cpu) 1)) 32))
-        (setq *i386-count-kept* 1 *i386-count-cx* (aref (i386-gprs cpu) 1))
-        (setf (aref (i386-gprs cpu) 1) (logior (logand *i386-count-cx* #xFFFFFF00) 31)))
+      (let ((cl (ldb (byte 8 0) (aref (i386-gprs cpu) 1))) (opc (i386e opc e)) (mr (i386e modrm e)))
+        (declare (type u8 cl opc mr))
+        (when (and (= (i386e map e) 0) (= (logand opc #xFE) #xD2) (>= cl 32))
+          (cond
+            ((>= mr 5)
+             (setq *i386-count-kept* (if (and (= memp 0) (= m 1)) 2 1)
+                   *i386-count-cx* (aref (i386-gprs cpu) 1))
+             (setf (aref (i386-gprs cpu) 1)
+                   (logior (logand *i386-count-cx* #xFFFFFF00) (logand cl #x80) 31)))
+            ((and (>= mr 1) (<= mr 4) (not (and (= memp 0) (= m 1))))
+             (let* ((p (+ (if (= opc #xD2) 8 16) (if (>= mr 3) 1 0)))
+                    (c (+ (mod (- cl 1) p) 1)))
+               (declare (type u8 p c))
+               (setq *i386-count-kept* 1 *i386-count-cx* (aref (i386-gprs cpu) 1))
+               (setf (aref (i386-gprs cpu) 1)
+                     (logior (logand *i386-count-cx* #xFFFFFF00) c)))))))
       nil)
     (defun i386-count-out (cpu)
       (declare (type i386 cpu))
@@ -528,7 +540,7 @@
                  (i386-snap-take cpu)
                  (when (logbitp 0 hi) (i386-hi-in cpu r))
                  (when (and (logbitp 1 hi) (or (not (logbitp 0 hi)) (/= m r))) (i386-hi-in cpu m))
-                 (when (i386-has-p :no-186) (i386-count-in cpu e))
+                 (when (i386-has-p :no-186) (i386-count-in cpu e memp m))
                  (if (and (/= (aref *ic-rep* i) 0) (i386-string-opc-p e))
                      ;; REP/REPE/REPNE: the count is CX or ECX by the address size; each repetition done is kept
                      (loop while (and (= st 0) (/= (if (= a16 1) (logand (aref (i386-gprs cpu) 1) #xFFFF) (aref (i386-gprs cpu) 1)) 0)

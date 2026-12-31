@@ -190,7 +190,9 @@
                 (dolist (s (row-prop row :pci-slots))
                   (destructuring-bind (dev kind &optional (a 0) (b 0) (c 0) (d 0)) s
                     (push (logior dev (ash (pci-slot-kind kind) 8)) slots)
-                    (push (logior a (ash b 4) (ash c 8) (ash d 12)) slots)
+                    (push (logior (logand a #xFF) (ash (logand b #xFF) 8)
+                                  (ash (logand c #xFF) 16) (ash (logand d #xFF) 24))
+                          slots)
                     (incf ln)))
                 (dolist (c (row-chips row)) (push c chips) (incf cn))
                 (dolist (x (list (str (first row)) (str (second row)) (str (format nil "~{~A~^ ~}" missing))

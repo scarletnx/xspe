@@ -224,19 +224,21 @@
 
 (defmacro roms-file-load (name at bytes)
   "BYTES of --roms's file NAME from offset AT in staging memory: their address, 0 with no such file"
-  `(let* ((p (stage-alloc 4096)) (n (host-arg *opt-roms* p 3000)))
-     (declare (type u32 p) (type (signed-byte 32) n))
-     (if (<= n 0)
-         0
-         (progn (put-chars (+ p n) ,name)
-                (mem-write 8 (+ p n ,(length name)) 0)
-                (let ((h (host-file-open p (+ (wrap 32 n) ,(length name)))) (ea 0))
-                  (declare (type (signed-byte 32) h) (type u32 ea))
-                  (when (>= h 0)
-                    (setq ea (stage-alloc ,bytes))
-                    (host-file-read h ,at ea ,bytes)
-                    (host-file-close h))
-                  ea)))))
+  `(if (= *opt-roms* #xFFFFFFFF)
+       0
+       (let* ((p (stage-alloc 4096)) (n (host-arg *opt-roms* p 3000)))
+         (declare (type u32 p) (type (signed-byte 32) n))
+         (if (<= n 0)
+             0
+             (progn (put-chars (+ p n) ,name)
+                    (mem-write 8 (+ p n ,(length name)) 0)
+                    (let ((h (host-file-open p (+ (wrap 32 n) ,(length name)))) (ea 0))
+                      (declare (type (signed-byte 32) h) (type u32 ea))
+                      (when (>= h 0)
+                        (setq ea (stage-alloc ,bytes))
+                        (host-file-read h ,at ea ,bytes)
+                        (host-file-close h))
+                      ea))))))
 
 (defun board-video-rom ()
   "the display card's ROM: IBM's PS/2 Display Adapter's BIOS (its file starts with 8 KiB of fonts' copy), or the

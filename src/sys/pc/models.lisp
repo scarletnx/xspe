@@ -2784,7 +2784,7 @@
   :ide :ide-cmd640-pci-single-channel
   :devices (:nvr-at :phoenix-486-jumper-pci :i420ex (:fdc37c6xx :fdc37c665 :fdc37c6xx-ide-sec))
   :pci-config :type-1
-  :pci-slots ((#x05 :northbridge) (#x0B :ide 0xfe 0xff 0 0) (#x08 :normal 1 2 1 2) (#x09 :normal 2 1 2 1) (#x0A :normal 1 2 1 2))
+  :pci-slots ((#x05 :northbridge) (#x0B :ide #xFE #xFF 0 0) (#x08 :normal 1 2 1 2) (#x09 :normal 2 1 2 1) (#x0A :normal 1 2 1 2))
   :bios ((nil nil (:linear #xE0000 #x20000 "bat4ip3e/404C.ROM"))))
 
 (defpc "486ap4" "[i420EX] ASUS PVI-486AP4"
@@ -3263,7 +3263,7 @@
   :kbc-p1 #xCF0
   :devices (:stpc-serial (:w83977 :w83977f :w83977-370 :w83977-ami :w83977-uart-force-sec) :stpc-atlas :sst-flash-29ee020)
   :pci-config :type-1
-  :pci-slots ((#x0B :northbridge) (#x0C :southbridge) (#x0D :southbridge_ide) (#x0E :southbridge_usb 1 2 3 4) (#x13 :normal 1 2 3 4))
+  :pci-slots ((#x0B :northbridge) (#x0C :southbridge) (#x0D :southbridge-ide) (#x0E :southbridge-usb 1 2 3 4) (#x13 :normal 1 2 3 4))
   :bios ((nil nil (:linear #xC0000 #x40000 "pcm5330/5330_13b.bin"))))
 
 (defpc "pat45pv" "[OPTi 571] TMC PAT45PV"
@@ -4402,7 +4402,7 @@
   :kbc (:kbc-at :kbc-ven-ami #x5200) :kbc-p1 #x44F0
   :devices (:sis-5511 (:fdc37c6xx :fdc37c665) :intel-flash-bxt)
   :pci-config :type-1flag-trc-controls-cpurst
-  :pci-slots ((#x00 :northbridge) (#x01 :southbridge 0xFE 0xFF 0 0) (#x0A :normal 1 2 3 4) (#x0B :normal 2 3 4 1) (#x0C :normal 3 4 1 2) (#x0D :normal 4 1 2 3))
+  :pci-slots ((#x00 :northbridge) (#x01 :southbridge #xFE #xFF 0 0) (#x0A :normal 1 2 3 4) (#x0B :normal 2 3 4 1) (#x0C :normal 3 4 1 2) (#x0D :normal 4 1 2 3))
   :bios ((nil nil (:linear #xE0000 #x20000 "amis727/S727p.rom")))
   :aliases ("AMI S727"))
 
@@ -4456,7 +4456,7 @@
   :kbc (:kbc-at :kbc-ven-ami #x4800) :kbc-p1 #xCF0
   :devices (:sis-5511 (:w837x7 :w83787f :w837x7-key-88) :sst-flash-29ee010)
   :pci-config :type-1flag-trc-controls-cpurst
-  :pci-slots ((#x00 :northbridge) (#x01 :southbridge 0xFE 0xFF 0 0) (#x10 :normal 1 2 3 4) (#x11 :normal 4 1 2 3) (#x12 :normal 3 4 1 2) (#x0F :normal 2 3 4 1))
+  :pci-slots ((#x00 :northbridge) (#x01 :southbridge #xFE #xFF 0 0) (#x10 :normal 1 2 3 4) (#x11 :normal 4 1 2 3) (#x12 :normal 3 4 1 2) (#x0F :normal 2 3 4 1))
   :bios (("ms5124" "AMI WinBIOS (101094) - Revision AG77" (:linear #xE0000 #x20000 "ms5124/AG77.ROM"))
          ("ms5124_451pg" "AwardBIOS v4.51PG - Revision WG72P" (:linear #xE0000 #x20000 "ms5124/WG72P.BIN")))
   :aliases ("Premio 219E" "Premio 219F"))
@@ -4484,7 +4484,7 @@
   :kbc-p1 #xCF0
   :devices (:ali1531 :ali1543)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge 1 2 3 4) (#x02 :southbridge 1 2 3 4) (#x0B :southbridge_ide 1 2 3 4) (#x0C :southbridge_pmu 1 2 3 4) (#x0F :southbridge_usb 1 2 3 4) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3))
+  :pci-slots ((#x00 :northbridge 1 2 3 4) (#x02 :southbridge 1 2 3 4) (#x0B :southbridge-ide 1 2 3 4) (#x0C :southbridge-pmu 1 2 3 4) (#x0F :southbridge-usb 1 2 3 4) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3))
   :spd (:spd-type-sdram #x3 #x40)
   :bios (("m5ata" "AwardBIOS v4.51PG - Revision 05/27/98" (:linear #xE0000 #x20000 "m5ata/ATA0527B.BIN"))
          ("m5ata_1223" "AwardBIOS v4.51PG - Revision 12/23/97" (:linear #xE0000 #x20000 "m5ata/ATA1223.BIN"))))
@@ -4498,7 +4498,7 @@
   :kbc-p1 #xCF0
   :devices (:ali1531 :ali1543 :sst-flash-29ee010)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x02 :southbridge 1 2 3 4) (#x0B :southbridge_ide 5 6 0 0) (#x0C :southbridge_pmu 1 2 3 4) (#x0F :southbridge_usb 1 2 3 4) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3) (#x07 :normal 1 2 3 4))
+  :pci-slots ((#x00 :northbridge) (#x02 :southbridge 1 2 3 4) (#x0B :southbridge-ide 5 6 0 0) (#x0C :southbridge-pmu 1 2 3 4) (#x0F :southbridge-usb 1 2 3 4) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3) (#x07 :normal 1 2 3 4))
   :spd (:spd-type-sdram #x3 #x100)
   :bios ((nil nil (:linear #xE0000 #x20000 "ms5164/W564MS43.005"))))
 
@@ -4511,7 +4511,7 @@
   :kbc-p1 #xCF0
   :devices (:ali1531 :ali1543 :sst-flash-29ee010)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x02 :southbridge 1 2 3 4) (#x0B :southbridge_ide 1 2 3 4) (#x0C :southbridge_pmu 1 2 3 4) (#x0F :southbridge_usb 1 2 3 4) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3))
+  :pci-slots ((#x00 :northbridge) (#x02 :southbridge 1 2 3 4) (#x0B :southbridge-ide 1 2 3 4) (#x0C :southbridge-pmu 1 2 3 4) (#x0F :southbridge-usb 1 2 3 4) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3))
   :spd (:spd-type-sdram #x3 #x100)
   :bios ((nil nil (:linear #xE0000 #x20000 "m560/5600410s.ami"))))
 
@@ -4527,7 +4527,7 @@
   :net :rtl8139c-plus-onboard
   :devices (:cyrix-gxm :cs5530 (:w83977 :w83977f :w83977-ami) (:w83977 :w83977ef :w83977-no-nvr) :sst-flash-29ee020)
   :pci-config :type-1flag-trc-controls-cpurst
-  :pci-slots ((#x00 :northbridge) (#x12 :southbridge) (#x13 :southbridge_usb 1 0 0 0) (#x0D :network 1 2 3 4) (#x09 :normal 1 2 3 4) (#x0A :normal 2 3 4 1) (#x0B :normal 3 4 1 2))
+  :pci-slots ((#x00 :northbridge) (#x12 :southbridge) (#x13 :southbridge-usb 1 0 0 0) (#x0D :network 1 2 3 4) (#x09 :normal 1 2 3 4) (#x0A :normal 2 3 4 1) (#x0B :normal 3 4 1 2))
   :bios ((nil nil (:linear #xC0000 #x40000 "awp601/P601-A1.BIN"))))
 
 (defpc "p5gxm" "[Cyrix MediaGX MMX] ECS P5GX-M"
@@ -4541,7 +4541,7 @@
   :sound :cs5530-xpressaudio
   :devices (:cyrix-gxm :cs5530 (:pc97317 :pcx730x-15c :pcx730x-ami :pcx7307-pc97317) :sst-flash-29ee020)
   :pci-config :type-1flag-trc-controls-cpurst
-  :pci-slots ((#x00 :northbridge) (#x12 :southbridge) (#x13 :southbridge_usb 1 0 0 0) (#x0E :normal 2 3 4 1) (#x0F :normal 3 4 1 2))
+  :pci-slots ((#x00 :northbridge) (#x12 :southbridge) (#x13 :southbridge-usb 1 0 0 0) (#x0E :normal 2 3 4 1) (#x0F :normal 3 4 1 2))
   :bios ((nil nil (:linear #xC0000 #x40000 "p5gxm/p5gx-m.bin"))))
 
 (defpc "msc655b" "[Cyrix MediaGX MMX] Maxan Systems MSC-655B"
@@ -4556,7 +4556,7 @@
   :net :rtl8139c-plus-onboard
   :devices (:cyrix-gxm :cs5530 (:pc97317 :pcx730x-02e :pcx730x-ami :pcx7307-pc97317) (:w83977 :w83977ef :w83977-no-nvr :w83977-secondary) :sst-flash-29ee020)
   :pci-config :type-1flag-trc-controls-cpurst
-  :pci-slots ((#x00 :northbridge) (#x12 :southbridge) (#x13 :southbridge_usb 1 0 0 0) (#x0D :network 1 2 3 4))
+  :pci-slots ((#x00 :northbridge) (#x12 :southbridge) (#x13 :southbridge-usb 1 0 0 0) (#x0D :network 1 2 3 4))
   :bios ((nil nil (:linear #xC0000 #x40000 "msc655b/msc-655b.bin"))))
 
 (defpc "t3032" "[Cyrix MediaGX MMX] Tatung T3032"
@@ -4570,7 +4570,7 @@
   :sound :cs5530-xpressaudio
   :devices ((:cyrix-gxm :gxm-keep-memory-on-cpu-reset) :cs5530 (:pc97317 :pcx730x-02e :pcx730x-phoenix-42i :pcx7307-pc97317) :sst-flash-29ee020)
   :pci-config :type-1flag-trc-controls-cpurst
-  :pci-slots ((#x00 :northbridge) (#x12 :southbridge) (#x13 :southbridge_usb 1 0 0 0) (#x0E :normal 2 3 4 1) (#x0F :normal 3 4 1 2) (#x10 :normal 4 1 2 3) (#x11 :normal 1 2 3 4))
+  :pci-slots ((#x00 :northbridge) (#x12 :southbridge) (#x13 :southbridge-usb 1 0 0 0) (#x0E :normal 2 3 4 1) (#x0F :normal 3 4 1 2) (#x10 :normal 4 1 2 3) (#x11 :normal 1 2 3 4))
   :bios ((nil nil (:linear #xC0000 #x40000 "t3032/au000.rom")))
   :aliases ("Cyrix Unicorn"))
 
@@ -5347,7 +5347,7 @@
   :sound :ess-solo1-onboard
   :devices (:ali1541 :ali1543c :sst-flash-39sf020 :w83781d-p5a)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x0C :normal 1 2 3 4) (#x0B :normal 2 3 4 1) (#x0A :normal 3 4 1 2) (#x09 :normal 4 1 2 3) (#x0D :normal 4 1 2 3) (#x06 :sound 3 4 1 2))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x0C :normal 1 2 3 4) (#x0B :normal 2 3 4 1) (#x0A :normal 3 4 1 2) (#x09 :normal 4 1 2 3) (#x0D :normal 4 1 2 3) (#x06 :sound 3 4 1 2))
   :spd (:spd-type-sdram #x7 #x200)
   :bios ((nil nil (:linear #xC0000 #x40000 "p5a/1011.005"))))
 
@@ -5362,7 +5362,7 @@
   :scsi :ncr53c875-onboard-pci
   :devices (:ali1541 :ali1543c :intel-flash-e28f0xx-cobalt3k :lm77-0-48 (:hd44780-cobalt3k :model->device->local))
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x0E :scsi 4 1 2 3) (#x10 :network 3 4 1 2) (#x12 :network 2 3 4 1) (#x14 :normal 1 2 3 4))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x0E :scsi 4 1 2 3) (#x10 :network 3 4 1 2) (#x12 :network 2 3 4 1) (#x14 :normal 1 2 3 4))
   :spd (:spd-type-sdram #x3 #x100)
   :bios (("cobalt3k" "2.3.39" (:linear #x00000 #x100000 "cobalt3k/2.3.39.rom"))
          ("cobalt3k_2102" "2.10.2" (:linear #x00000 #x100000 "cobalt3k/cobalt-2.10.2-1M.rom"))
@@ -5381,7 +5381,7 @@
   :scsi :ncr53c875-onboard-pci
   :devices (:ali1541 :ali1543c :intel-flash-e28f0xx-cobalt3k :lm77-0-48 (:hd44780-cobalt3k :model->device->local))
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x0E :scsi 4 1 2 3) (#x10 :network 3 4 1 2) (#x12 :network 2 3 4 1) (#x14 :normal 1 2 3 4))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x0E :scsi 4 1 2 3) (#x10 :network 3 4 1 2) (#x12 :network 2 3 4 1) (#x14 :normal 1 2 3 4))
   :spd (:spd-type-sdram #x3 #x100)
   :bios (("cobalt3k" "2.3.39" (:linear #x00000 #x100000 "cobalt3k/2.3.39.rom"))
          ("cobalt3k_2102" "2.10.2" (:linear #x00000 #x100000 "cobalt3k/cobalt-2.10.2-1M.rom"))
@@ -5400,7 +5400,7 @@
   :sound :es1373-onboard
   :devices (:ali1541 :ali1543c :sst-flash-39sf020 :cs4297)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0E :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x0F :sound 1 2 3 4) (#x14 :normal 2 3 4 1) (#x12 :normal 3 4 1 2) (#x10 :normal 4 1 2 3))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0E :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x0F :sound 1 2 3 4) (#x14 :normal 2 3 4 1) (#x12 :normal 3 4 1 2) (#x10 :normal 4 1 2 3))
   :spd (:spd-type-sdram #x7 #x200)
   :bios ((nil nil (:linear #xC0000 #x40000 "gwlucas/gw2kboot.rom")))
   :aliases ("MSI MS-5185" "Gateway ATX Select 366" "Gateway ATX Select 400"))
@@ -5414,7 +5414,7 @@
   :kbc-p1 #xCF0
   :devices (:ali1541 :ali1543c :sst-flash-29ee010)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x08 :normal 1 2 3 4) (#x09 :normal 2 3 4 1) (#x0A :normal 3 4 1 2))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x08 :normal 1 2 3 4) (#x09 :normal 2 3 4 1) (#x0A :normal 3 4 1 2))
   :spd (:spd-type-sdram #x7 #x200)
   :bios ((nil nil (:linear #xE0000 #x20000 "5aa/GA-5AA.F7b"))))
 
@@ -5427,7 +5427,7 @@
   :kbc-p1 #xCF0
   :devices (:ali1541 :ali1543c :sst-flash-29ee010)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x08 :normal 1 2 3 4) (#x09 :normal 2 3 4 1) (#x0A :normal 3 4 1 2) (#x0B :normal 4 1 2 3) (#x0C :normal 1 2 3 4))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x08 :normal 1 2 3 4) (#x09 :normal 2 3 4 1) (#x0A :normal 3 4 1 2) (#x0B :normal 4 1 2 3) (#x0C :normal 1 2 3 4))
   :spd (:spd-type-sdram #x7 #x200)
   :bios (("5ax" "AwardBIOS v4.51PG - Revision F4" (:linear #xE0000 #x20000 "5ax/5AX.F4"))
          ("5ax_600pg" "AwardBIOS v6.00PG - Release 4.1 (by eSupport)" (:linear #xE0000 #x20000 "5ax/6Z5KKG09.bin"))))
@@ -5441,7 +5441,7 @@
   :kbc-p1 #xCF0
   :devices (:ali1541 :ali1543c :winbond-flash-w29c010)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x0E :normal 4 1 2 3) (#x10 :normal 3 4 1 2) (#x12 :normal 2 3 4 1) (#x14 :normal 1 2 3 4))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x0E :normal 4 1 2 3) (#x10 :normal 3 4 1 2) (#x12 :normal 2 3 4 1) (#x14 :normal 1 2 3 4))
   :spd (:spd-type-sdram #x7 #x200)
   :bios (("ms5169" "AMIBIOS 6 (071595) - Revision 3.8 B3 (Beta)" (:linear #xE0000 #x20000 "ms5169/5169.rom"))
          ("ms5169v11" "AMIBIOS 6 (071595) - Revision 1.1 (Simplified Chinese)" (:linear #xE0000 #x20000 "ms5169/A569C311.ROM"))
@@ -5460,7 +5460,7 @@
   :kbc-p1 #xCF0
   :devices (:ali1541 :ali1543c :sst-flash-29ee010)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x10 :normal 3 4 1 2) (#x12 :normal 2 3 4 1) (#x14 :normal 1 2 3 4))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x10 :normal 3 4 1 2) (#x12 :normal 2 3 4 1) (#x14 :normal 1 2 3 4))
   :spd (:spd-type-sdram #x7 #x200)
   :bios ((nil nil (:linear #xE0000 #x20000 "m579/MS6260S_Socket7_ALi_M1542_AMI.BIN")))
   :aliases ("Matsonic MS-6260S"))
@@ -5653,7 +5653,7 @@
   :ide :ide-cmd646
   :devices (:nvr-at :i450kx :sio-zb (:fdc37c6xx :fdc37c665) :sst-flash-29ee010)
   :pci-config :type-1
-  :pci-slots ((#x19 :northbridge) (#x14 :northbridge_sec) (#x02 :southbridge) (#x07 :ide 0xFE 0xFF 0 0) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3))
+  :pci-slots ((#x19 :northbridge) (#x14 :northbridge-sec) (#x02 :southbridge) (#x07 :ide #xFE #xFF 0 0) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3))
   :bios ((nil nil (:linear #xE0000 #x20000 "ap61/ap61r120.bin"))))
 
 (defpc "aurora" "[i450KX] Intel Performance/AU"
@@ -5665,7 +5665,7 @@
   :kbc-p1 #x44F0
   :devices (:i450kx :piix (:pc87306 :pcx730x-ami) :intel-flash-bxt-ami)
   :pci-config :type-1
-  :pci-slots ((#x19 :northbridge) (#x14 :northbridge_sec) (#x02 :southbridge) (#x06 :normal 1 2 3 4) (#x0A :normal 4 1 2 3) (#x0C :normal 3 4 1 2) (#x0E :normal 2 3 4 1))
+  :pci-slots ((#x19 :northbridge) (#x14 :northbridge-sec) (#x02 :southbridge) (#x06 :normal 1 2 3 4) (#x0A :normal 4 1 2 3) (#x0C :normal 3 4 1 2) (#x0E :normal 2 3 4 1))
   :bios (("aurora" "Intel AMIBIOS - Revision 1.00.09.CG0" (:intel-inverted #x40000 "aurora/1009CG0_.BIO"))
          ("bravomst6150" "Intel AMIBIOS - Revision 1.00.01.CG0Q (AST Bravo MS-T 6150)" (:intel-inverted #x40000 "aurora/1001CG0Q.BIO"))
          ("prolinea6xxxe" "Intel AMIBIOS - Revision 1.00.01.CG0P (Compaq ProLinea 6___e)" (:intel-inverted #x40000 "aurora/1001CG0P.BIO"))
@@ -5685,7 +5685,7 @@
   :ide :ide-cmd646
   :devices (:nvr-at :i450gx :sio-zb (:fdc37c6xx :fdc37c665) :intel-flash-bxt)
   :pci-config :type-1
-  :pci-slots ((#x19 :northbridge) (#x14 :northbridge_sec) (#x02 :southbridge) (#x08 :ide) (#x07 :normal 1 2 3 4) (#x06 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x04 :normal 4 1 2 3))
+  :pci-slots ((#x19 :northbridge) (#x14 :northbridge-sec) (#x02 :southbridge) (#x08 :ide) (#x07 :normal 1 2 3 4) (#x06 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x04 :normal 4 1 2 3))
   :bios ((nil nil (:linear #xE0000 #x20000 "p6rp4/OR6I0106.SMC"))))
 
 (defpc "ficpo6000" "[i450GX] FIC PO-6000"
@@ -5698,7 +5698,7 @@
   :ide :ide-cmd646
   :devices (:i450gx :sio-zb (:pc87306 :pcx730x-phoenix-42) :intel-flash-bxt)
   :pci-config :type-1
-  :pci-slots ((#x19 :northbridge) (#x14 :northbridge_sec) (#x02 :southbridge) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3) (#x0C :ide))
+  :pci-slots ((#x19 :northbridge) (#x14 :northbridge-sec) (#x02 :southbridge) (#x03 :normal 1 2 3 4) (#x04 :normal 2 3 4 1) (#x05 :normal 3 4 1 2) (#x06 :normal 4 1 2 3) (#x0C :ide))
   :bios (("405F05C" "PhoenixBIOS 4.05 - Revision 405F05C (No CD-ROM Boot support)" (:linear #xE0000 #x20000 "ficpo6000/405F05C.ROM"))
          ("405F03C" "PhoenixBIOS 4.05 - Revision 405F03C (CD-ROM Boot support)" (:linear #xE0000 #x20000 "ficpo6000/405F03C.ROM"))))
 
@@ -5846,7 +5846,7 @@
   :kbc-p1 #xCF0
   :devices (:ali1621 :ali1543c :winbond-flash-w29c010)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x14 :normal 1 2 3 4) (#x12 :normal 2 3 4 1) (#x10 :normal 3 4 1 2))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x14 :normal 1 2 3 4) (#x12 :normal 2 3 4 1) (#x10 :normal 3 4 1 2))
   :spd (:spd-type-sdram #x7 #x200)
   :bios ((nil nil (:linear #xE0000 #x20000 "m729/M729NEW.BIN"))))
 
@@ -6645,7 +6645,7 @@
   :sound :cmi8738-onboard
   :devices (:ali1621 :ali1543c :sst-flash-29ee010)
   :pci-config :type-1
-  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge_ide 1 2 3 4) (#x03 :southbridge_pmu 1 2 3 4) (#x02 :southbridge_usb 1 2 3 4) (#x0C :sound 2 3 0 0) (#x0E :normal 4 1 2 3) (#x10 :normal 3 4 1 2) (#x12 :normal 2 3 4 1))
+  :pci-slots ((#x00 :northbridge) (#x01 :agpbridge 1 2 0 0) (#x07 :southbridge 1 2 3 4) (#x0F :southbridge-ide 1 2 3 4) (#x03 :southbridge-pmu 1 2 3 4) (#x02 :southbridge-usb 1 2 3 4) (#x0C :sound 2 3 0 0) (#x0E :normal 4 1 2 3) (#x10 :normal 3 4 1 2) (#x12 :normal 2 3 4 1))
   :spd (:spd-type-sdram #x7 #x200)
   :bios (("m726mrt_1204" "AMIBIOS 6 (071595) - Revision 12/04/1999 S" (:linear #xE0000 #x20000 "m726mrt/991204S.ROM"))
          ("m726mrt_0816" "AMIBIOS 6 (071595) - Revision 08/16/1999 S" (:linear #xE0000 #x20000 "m726mrt/990816s.rom"))))

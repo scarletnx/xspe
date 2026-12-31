@@ -25,6 +25,7 @@
   "firmware file S (a string of *PC-STR*, below --roms's machines/), or -1 with its name said; LAST, when not 0,
    stands for the name's last character"
   (declare (type u32 s last))
+  (when (= *opt-roms* #xFFFFFFFF) (return-from roms-file-open -1))
   (let* ((p (stage-alloc 4096)) (n (host-arg *opt-roms* p 3000)) (k 0)
          (o (aref *pc-str* (* 2 s))) (l (str-len s)))
     (declare (type u32 p k o l) (type (signed-byte 32) n))
