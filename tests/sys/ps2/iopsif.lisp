@@ -18,8 +18,12 @@
 ;;;;    call after it: both funcs start on the stack the loop calls from;
 ;;;;  - a call whose func waits on an event flag (another thread sets it)
 ;;;;    before it answers: the RPC_END is that call's own;
+;;;;  - calls to the queue's two servers, both sent before the IOP runs;
 ;;;;  - an IOP reset leaves no module, server or thread, and sysmem as it was
 ;;;;    before the module; a bind of the module's server is then none.
+;;;; All of it again with the loop the module's own: sceSifGetNextRequest,
+;;;; sceSifExecRequest, else SleepThread. Then a call that comes after
+;;;; GetNextRequest gave none and before the SleepThread: it is not lost.
 
 (in-package :sys.ps2)
 
@@ -43,6 +47,7 @@
     (:call GetThreadId) (:la 4 qd) (addu 5 2 0) (:call sceSifSetRpcQueue)
     (sw 0 16 29) (sw 0 20 29) (:la 8 qd) (sw 8 24 29)
     (:la 4 sd) (:li 5 #x12345) (:la 6 func) (:la 7 rbuf) (:call sceSifRegisterRpc)
+    (:la 4 sd2) (:li 5 #x12346) (:la 6 func) (:la 7 rbuf) (:call sceSifRegisterRpc)
     (:la 4 qd) (:call sceSifRpcLoop)
     (lw 31 36 29) (addiu 29 29 40) (jr 31) (sll 0 0 0)
     ;; func(number, buffer, size): call 5 first waits in DelayThread inside a frame of its own; call 6 first waits
@@ -67,9 +72,10 @@
     (:load 4 efid) (addiu 5 0 1) (:call SetEventFlag)
     (lw 31 20 29) (addiu 29 29 24) (jr 31) (addiu 2 0 0)
     (:import "thevent" #x0101 (4 CreateEventFlag) (6 SetEventFlag) (10 WaitEventFlag))
-    (:import "thbase" #x0101 (4 CreateThread) (6 StartThread) (20 GetThreadId) (33 DelayThread))
+    (:import "thbase" #x0101 (4 CreateThread) (6 StartThread) (20 GetThreadId) (24 SleepThread) (33 DelayThread))
     (:import "sifman" #x0101 (7 sceSifSetDma))
-    (:import "sifcmd" #x0101 (12 sceSifSendCmd) (17 sceSifRegisterRpc) (19 sceSifSetRpcQueue) (22 sceSifRpcLoop))
+    (:import "sifcmd" #x0101 (12 sceSifSendCmd) (17 sceSifRegisterRpc) (19 sceSifSetRpcQueue) (20 sceSifGetNextRequest) (21 sceSifExecRequest)
+            (22 sceSifRpcLoop))
     thS #x02000000 0 (:ptr srvmain) #x800 30
     thE #x02000000 0 (:ptr emain) #x800 20
     efp 0 0 0
@@ -81,7 +87,18 @@
     fsp 0
     qd 0 0 0 0 0 0
     sd 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    sd2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
     rbuf 0 0 0 0 0 0 0 0))
+
+(defun own-loop-items (before-sleep)
+  "*SIF-ITEMS* with a loop of the module's own in sceSifRpcLoop's place, BEFORE-SLEEP's instructions before its
+   SleepThread"
+  (let ((i (position '(:call sceSifRpcLoop) *sif-items* :test #'equal)))
+    (append (subseq *sif-items* 0 (- i 1))
+            `(own (:la 4 qd) (:call sceSifGetNextRequest) (beq 2 0 slp) (sll 0 0 0)
+                  (addu 4 2 0) (:call sceSifExecRequest) (beq 0 0 own) (sll 0 0 0)
+                  slp ,@before-sleep (:call SleepThread) (beq 0 0 own) (sll 0 0 0))
+            (subseq *sif-items* (+ i 1)))))
 
 (defun sif-packet (n)
   "the Nth packet queued for the EE from the last (0 the last): its first 12 words"
@@ -98,13 +115,18 @@
 
 (defparameter *free0* 0)                 ; sysmem's free room before the module
 
-(defun iopsif-main ()
+(defun sif-fresh ()
+  "a machine with no module, its packet queue to the EE empty"
   (stage-reset)
   (iop-cpu-reset)
   (iop-kernel-reset)
-  (setq *kern-log* 0 *sifq-head* 0 *sifq-tail* 0 *iop-bind-none* 0)
+  (setq *kern-log* 0 *sifq-head* 0 *sifq-tail* 0 *sif-busy* 0 *iop-bind-none* 0)
   (setq *free0* (iop-free-sizes 0))
-  (multiple-value-bind (words relocs labels) (irx-assemble *sif-items*)
+  nil)
+
+(defun iopsif-main (items)
+  (sif-fresh)
+  (multiple-value-bind (words relocs labels) (irx-assemble items)
     (let* ((v (make-irx words #() (* 4 (length words)) relocs "testS" #x0101))
            (id (iop-load-module #x100000 (put-file v #x100000)))
            (base (aref *iop-mod-base* 0)))
@@ -178,6 +200,15 @@
           (check "a call whose func waits on an event flag: answered, its own RPC_END"
                  (list (ee-bytes #x166000 4) (sif-packet 0))
                  (list '(46 46 46 46) (list 48 0 #x80000008 0 #xA1 #x40000 #xA2 #xA3 #x8000000A 0 0 0))))
+        ;; the queue's second server
+        (dotimes (i 4) (ram-write8 (+ #x170000 i) 50))
+        (sif-dma #x170000 (lab 'rbuf) 4 0)
+        (send-packet (list 56 0 #x8000000A 0 #xB1 #x40000 #xB2 #xB3 1 4 #x167000 4 0 (lab 'sd)))
+        (send-packet (list 56 0 #x8000000A 0 #xC1 #x40000 #xC2 #xC3 2 4 #x168000 4 0 (lab 'sd2)))
+        (iop-run 100000)
+        (check "two servers on one queue: both calls answered, in order"
+               (list (ee-bytes #x167000 4) (ee-bytes #x168000 4) (nth 4 (sif-packet 1)) (nth 4 (sif-packet 0)))
+               '((51 51 51 51) (53 53 53 53) #xB1 #xC1))
         ;; an IOP reset (SifIopReset's command, no image): the IOP starts again, empty
         (dotimes (i 16) (ram-write32 (+ #x41000 (* 4 i)) 0))
         (ram-write32 #x41008 #x80000003)
@@ -209,4 +240,30 @@
         (setq *sifq-head* 0 *sifq-tail* 0 *sif-busy* 0 *sif-ee-recv* 0))))
   nil)
 
-(iopsif-main)
+(defun iopsif-between ()
+  "a module whose loop waits 20 ms after sceSifGetNextRequest gave none, then sleeps: a call in that wait"
+  (sif-fresh)
+  (multiple-value-bind (words relocs labels)
+      (irx-assemble (own-loop-items '((addiu 4 0 20000) (:call DelayThread))))
+    (let* ((v (make-irx words #() (* 4 (length words)) relocs "testS" #x0101))
+           (base (progn (iop-load-module #x100000 (put-file v #x100000)) (aref *iop-mod-base* 0))))
+      (flet ((lab (l) (+ base (irx-label labels l))))
+        (mem-write 8 #x180010 109) (mem-write 8 #x180011 0)
+        (iop-start-module 1 #x180010 1 0 0)
+        (iop-run 100000)
+        (setq *iop-lle-on* 1)
+        (let ((th (aref *rq-thread* 0)))
+          (check "the server is in its wait before the sleep" (aref *ithr-wtype* th) +tsw-delay+)
+          (dotimes (i 4) (ram-write8 (+ #x170000 i) 60))
+          (sif-dma #x170000 (lab 'rbuf) 4 0)
+          (send-packet (list 56 0 #x8000000A 0 #xD1 #x40000 #xD2 #xD3 1 4 #x169000 4 0 (lab 'sd)))
+          (check "the call there: a wakeup counted" (aref *ithr-wakeups* th) 1)
+          (iop-run 2000000)
+          (check "and answered: the sleep takes that wakeup" (list (ee-bytes #x169000 4) (nth 4 (sif-packet 0)))
+                 '((61 61 61 61) #xD1))))))
+  nil)
+
+(iopsif-main *sif-items*)
+(format t "-- the module's own loop --~%")
+(iopsif-main (own-loop-items '()))
+(iopsif-between)

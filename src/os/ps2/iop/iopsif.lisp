@@ -41,13 +41,14 @@
 (declaim (type (unsigned-byte 8) *iop-lle-on*))
 (defparameter *iop-lle-on* 0)             ; 1: IOP modules run here
 
-;; servers: sd (IOP), sid, func, buf, the queue's index
+;; servers: sd (IOP), sid, func, buf, the queue's index. Queues: qd (IOP), thread, and 1 while that thread serves it
+;; (sifrpc.c's active: from a GetNextRequest that gave a request to one that gives none)
 (declaim (type (simple-array (unsigned-byte 32) (64)) *srv-sd* *srv-sid* *srv-func* *srv-buf* *srv-q*)
-         (type (simple-array (unsigned-byte 32) (32)) *rq-qd* *rq-thread*)
+         (type (simple-array (unsigned-byte 32) (32)) *rq-qd* *rq-thread* *rq-active*)
          (type (unsigned-byte 32) *srvs* *rqs*))
 (defmacro defsrv (name n) `(defparameter ,name (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)))
 (defsrv *srv-sd* 64) (defsrv *srv-sid* 64) (defsrv *srv-func* 64) (defsrv *srv-buf* 64) (defsrv *srv-q* 64)
-(defsrv *rq-qd* 32) (defsrv *rq-thread* 32)
+(defsrv *rq-qd* 32) (defsrv *rq-thread* 32) (defsrv *rq-active* 32)
 (defparameter *srvs* 0)
 (defparameter *rqs* 0)
 
@@ -148,14 +149,20 @@
     best))
 
 (defun iop-rpc-wake (q)
-  "a call for queue Q: its thread, waiting in sceSifRpcLoop, runs the server's func"
+  "a call queued for queue Q, as [PS2SDK] sifrpc.c's _request_call: unless the queue's thread serves it now, that
+   thread is woken, whatever loop it runs. One waiting in sceSifRpcLoop runs the server's func at once"
   (declare (type (unsigned-byte 32) q))
   (let ((th (aref *rq-thread* q)))
-    (when (and (> th 0) (< th +iop-thr-max+) (= (aref *ithr-status* th) +ths-wait+)
-               (= (aref *ithr-wtype* th) +tsw-rpc+) (= (aref *ithr-wid* th) q))
-      (iop-rpc-start-func th (iop-call-next q) +iop-trap-rpc-return+)
-      (iop-ready th 0)
-      (setf (aref *ithr-wtype* th) 0)))
+    (when (and (= (aref *rq-active* q) 0) (> th 0) (< th +iop-thr-max+) (/= (aref *ithr-status* th) 0)
+               (/= (aref *ithr-status* th) +ths-dormant+))
+      (cond ((not (and (= (aref *ithr-status* th) +ths-wait+) (= (aref *ithr-wtype* th) +tsw-rpc+)))
+             (iop-wakeup th))
+            ;; in the loop of another queue, the console's thread would wake, find that one empty and sleep again
+            ((= (aref *ithr-wid* th) q)
+             (setf (aref *rq-active* q) 1)
+             (iop-rpc-start-func th (iop-call-next q) +iop-trap-rpc-return+)
+             (iop-ready th 0)
+             (setf (aref *ithr-wtype* th) 0)))))
   nil)
 
 (defun iop-rpc-start-func (th k ra)
@@ -196,8 +203,11 @@
   (let ((th *iop-cur*) (k (iop-call-next q)))
     (declare (type (unsigned-byte 32) th k))
     (iop-set-gpr 29 sp)
+    (setf (aref *rq-active* q) (if (= k 32) 0 1))
     (if (= k 32)
-        (progn (iop-thr-save th)
+        ;; the console's loop sleeps here, and takes each wakeup it was given before it stays asleep
+        (progn (setf (aref *ithr-wakeups* th) 0)
+               (iop-thr-save th)
                (setf (aref *iop-ctx* (+ (* th 40) 29)) sp (aref *ithr-status* th) +ths-wait+
                      (aref *ithr-wtype* th) +tsw-rpc+ (aref *ithr-wid* th) q)
                (iop-schedule))
@@ -525,10 +535,11 @@
                   (iop-rpcc-send k #x8000000A buf ssize (logand a2 1))))))
       (("sceSifCheckStatRpc") (iop-return (iop-rpcc-check a0)))                                 ; CheckStatRpc(cd)
       (("sceSifSetRpcQueue") (if (>= (iop-queue-index a0) 0)                                   ; SetRpcQueue(qd, thread)
-              (progn (setf (aref *rq-thread* (iop-queue-index a0)) a1) (iop-return 0))
+              (progn (setf (aref *rq-thread* (iop-queue-index a0)) a1 (aref *rq-active* (iop-queue-index a0)) 0)
+                     (iop-return 0))
               (if (>= *rqs* 32)
                   (progn (say 0 "iop: more than 32 RPC queues") (iop-return 0))
-                  (progn (setf (aref *rq-qd* *rqs*) a0 (aref *rq-thread* *rqs*) a1)
+                  (progn (setf (aref *rq-qd* *rqs*) a0 (aref *rq-thread* *rqs*) a1 (aref *rq-active* *rqs*) 0)
                          (iop-mem-write32 a0 a1) (iop-mem-write32 (+ a0 4) 0)
                          (setq *rqs* (+ *rqs* 1)) (iop-return 0)))))
       (("sceSifGetNextRequest") (let ((qi (iop-queue-index a0)))                                  ; GetNextRequest(qd) -> sd or 0
@@ -536,6 +547,7 @@
             (if (< qi 0)
                 (iop-return 0)
                 (let ((k (iop-call-next qi)))
+                  (setf (aref *rq-active* qi) (if (= k 32) 0 1))
                   (if (= k 32)
                       (iop-return 0)
                       (progn (setf (aref *call-used* k) 3)                  ; taken, kept for ExecRequest

@@ -259,6 +259,15 @@
   (iop-ready id 0)
   nil)
 
+(defun iop-wakeup (id)
+  "a wakeup for thread ID, which is not dormant: its SleepThread ends -> 1, or it is counted -> 0"
+  (declare (type (unsigned-byte 32) id))
+  (cond ((and (= (aref *ithr-status* id) +ths-wait+) (= (aref *ithr-wtype* id) +tsw-sleep+))
+         (iop-release id 0)
+         1)
+        (t (setf (aref *ithr-wakeups* id) (+ (aref *ithr-wakeups* id) 1))
+           0)))
+
 (defun iop-first-waiter (wtype wid by-prio)
   "the thread first in the queue of the object WID of WTYPE (by arrival, or by priority then arrival) -> its id or 0"
   (declare (type (unsigned-byte 32) wtype wid by-prio))
@@ -608,9 +617,9 @@
                  (cond ((or (= a0 0) (and (= fn 25) (= t0 c))) (iop-return (wrap 32 +ke-illegal-thid+)))
                        ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
                        ((= (aref *ithr-status* t0) +ths-dormant+) (iop-return (wrap 32 +ke-dormant+)))
-                       ((and (= (aref *ithr-status* t0) +ths-wait+) (= (aref *ithr-wtype* t0) +tsw-sleep+))
-                        (iop-release t0 0) (iop-return 0) (when (= fn 25) (iop-preempt)))
-                       (t (setf (aref *ithr-wakeups* t0) (+ (aref *ithr-wakeups* t0) 1)) (iop-return 0)))))
+                       (t (let ((woke (iop-wakeup t0)))
+                            (iop-return 0)
+                            (when (and (= woke 1) (= fn 25)) (iop-preempt)))))))
       (("CancelWakeupThread" "iCancelWakeupThread") (let ((t0 (iop-thr-id a0)))                              ; CancelWakeupThread
                  (if (= t0 0)
                      (iop-return (wrap 32 +ke-unknown-thid+))
