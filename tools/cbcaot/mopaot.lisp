@@ -597,15 +597,19 @@
 ;;; ---- memory -----------------------------------------------------------------------------------
 
 (defun step-a (v)
-  "A = A + V, in as many equal steps, and one for the rest, as the machine's constants need (FR has 4 bits and a sign)"
+  "A = A + V, in as many equal steps, and one for the rest, as the machine's constants need (FR has 4 bits and a sign,
+   Am29000 one instruction for up and one for down)"
   (declare (type u64 v))
-  (let* ((neg (ldb (byte 1 63) v)) (left (if (= neg 1) (wrap 64 (- 0 v)) v)) (size left))
-    (declare (type u64 neg left size))
-    (loop (when (or (<= size 1) (= (op-const-p (op addi a) (if (= neg 1) (wrap 64 (- 0 size)) size)) 1)) (return))
+  (let* ((neg (ldb (byte 1 63) v)) (left (if (= neg 1) (wrap 64 (- 0 v)) v)) (size left) (o (op addi a)))
+    (declare (type u64 neg left size) (type u32 o))
+    (loop (let ((c (if (= neg 1) (wrap 64 (- 0 size)) size))) (declare (type u64 c))
+            (when (= (op-const-p (op addi a) c) 1) (return))
+            (when (= (op-const-p (op subi a) c) 1) (setq o (op subi a)) (return))
+            (when (<= size 1) (return)))
           (setq size (ash size -1)))
     (loop (when (= left 0) (return))
           (when (< left size) (setq size left))
-          (op-put (op addi a) (if (= neg 1) (wrap 64 (- 0 size)) size))
+          (op-put o (if (= neg 1) (wrap 64 (- 0 size)) size))
           (setq left (- left size)))))
 
 (defun at-offset (o i)

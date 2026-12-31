@@ -23,7 +23,7 @@
             '((ldc t0) (ldc t1) (ldc t2) (ldc a) (stc t0) (stc t1) (stc t2)
               (ld t0 a) (ld t1 a) (st t0 a) (st t1 a) (ldb t0 a) (ldb t1 a) (stb t0 a) (stb t1 a)
               (jr t0) (li t0) (li t1) (li t2) (lif t0) (lif t1) (lif t2) (lif c) (addi t0) (addi a) (mov a t0) (nop) (trap)
-              (ldx 0) (ldx 1) (ldx 2) (ldx 3) (ldx 4) (ldx 5) (ldx 6) (stx 0) (stx 1) (stx 2)))
+              (ldx 0) (ldx 1) (ldx 2) (ldx 3) (ldx 4) (ldx 5) (ldx 6) (stx 0) (stx 1) (stx 2) (subi a)))
     "the operations of a translator, by number; then come the shifts, (shl d k) and (shr d k)")
 
   (defun mope-fits (e v w)
@@ -158,6 +158,7 @@
           (lif (or (mop-full-li name d w 31)
                    (and (eq d 'c) (mope-seq w (cons (mop-full-li name 't0 w 31) 1) (or (e 'mov 'c 't0))))))
           (addi (e 'addi d))
+          (subi (or (e 'subi d) (make-mope))) ; only where there is one
           (ldx (let ((r (nth d (getf mach :args)))) (if r (mop-need-x mach 'ld r wb) (make-mope))))
           (stx (let ((r (nth d (getf mach :results)))) (if r (mop-need-x mach 'st r wb) (make-mope))))
           (t (error "MOP-NEED: ~S" key))))))
