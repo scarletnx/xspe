@@ -270,6 +270,93 @@
       (host-newline))
     rc))
 
+;; Each command of the GTE, native against interpreted.  A program is one command eight times, of random fields, each
+;; followed by a read of FLAG that r2 collects (OR) and r3 adds up; it runs from +GTE-SETS+ random states of the unit's
+;; registers (of random sizes, so that some saturate and some do not), then with SR.CU2 off, where every one traps and
+;; none may change the unit
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *gte-commands*
+    (loop for insn in (isa-insn-list 'isa.mips::r3000a)
+          for bits = (isa.mips::mips-encoding (insn-name insn) :r3000a)
+          when (and bits (eql 0 (search "0100101" bits)) (not (eq (insn-name insn) 'isa.mips::c2)))
+            collect insn)))
+
+(defmacro define-gte-programs ()
+  (let* ((org #x80024000) (sets 6)
+         (progs (loop for insn in *gte-commands*
+                      collect (append
+                               (loop repeat 8
+                                     collect (apply #'isa-encode 'isa.mips::r3000a (insn-name insn)
+                                                    (loop for (f nil w) in (insn-fields insn)
+                                                          append (list (intern (symbol-name f) :keyword) (lcg (ash 1 w)))))
+                                     append (isa.mips::mips-assemble :r3000a '((cfc2 1 31) (sll 0 0 0) (or 2 2 1) (addu 3 3 1)) 0))
+                               (isa.mips::mips-assemble :r3000a `((j ,org) (sll 0 0 0)) (+ org 160)))))
+         (words (apply #'append progs))
+         (regs (loop repeat (* 64 sets) collect (ash (lcg (ash 1 32)) (- (lcg 28))))))
+    `(progn
+       (defconstant +gte-org+ ,org)
+       (defconstant +gte-sets+ ,sets)
+       (defconstant +gte-n+ ,(length progs))
+       (defconstant +gte-len+ ,(length (first progs)))
+       (declaim (type (simple-array u32 (,(length words))) *gte-words*) (type (simple-array u32 (,(length regs))) *gte-regs*))
+       (defparameter *gte-words* (make-array ,(length words) :element-type '(unsigned-byte 32) :initial-contents ',words))
+       (defparameter *gte-regs* (make-array ,(length regs) :element-type '(unsigned-byte 32) :initial-contents ',regs))
+       (defun say-gte-command (k)
+         (declare (type u32 k))
+         (cond ,@(loop for insn in *gte-commands* for k from 0
+                       collect `((= k ,k) (host-write-string ,(string-downcase (symbol-name (insn-name insn)))))))
+         nil))))
+
+(define-gte-programs)
+
+(defun gte-arm (k set sr on)
+  "program K from state SET of the unit under SR, with the recompiler ON or off: its state in *GOT*"
+  (declare (type u32 k set sr on))
+  (let ((cpu sys.ps1::*cpu*))
+    (machine-start +gte-org+ -1)
+    (dotimes (i +gte-len+)
+      (isa.mips::mips-bus-write32 (+ +gte-org+ (* 4 i)) (aref *gte-words* (+ (* k +gte-len+) i))))
+    (setf (aref (isa.mips::mips-cop0 cpu) 12) sr)
+    ;; by the unit's own writes, which keep each register to its width; IRGB (28) first, for it writes IR1 to IR3
+    (isa.mips::gte-write cpu 28 (aref *gte-regs* (+ (* 64 set) 28)))
+    (dotimes (r 64)
+      (unless (= r 28)
+        (isa.mips::gte-write cpu r (aref *gte-regs* (+ (* 64 set) r)))))
+    (setq *rec-enabled* on)
+    (machine-run 400)
+    (setq *rec-enabled* 1)
+    (state-parts)))
+
+(defun check-gte ()
+  "each command's line: the FLAG bits it set, and whether both ways agree on every part of the state; 1 if one does not"
+  (let ((rc 0))
+    (declare (type u32 rc))
+    (dotimes (k +gte-n+)
+      (let ((flags 0) (same t) (e0 0))
+        (declare (type u32 flags) (type u64 e0))
+        (dotimes (j (* 2 +gte-sets+))
+          (let ((set (ash j -1)) (sr (if (= (logand j 1) 0) #x40000000 0)))
+            (declare (type u32 set sr))
+            (gte-arm k set sr 0)
+            (dotimes (i +parts+) (setf (aref *was* i) (aref *got* i)))
+            (setq flags (logior flags (wrap 32 (aref *was* 2))) e0 (rec-entered))
+            (gte-arm k set sr 1)
+            (dotimes (i +parts+)
+              (unless (= (aref *was* i) (aref *got* i))
+                (setq same nil rc 1)
+                (host-write-string "gte ") (say-gte-command k)
+                (host-write-string (if (= sr 0) " with the unit off" ""))
+                (host-write-string " set ") (host-write-udec set)
+                (host-write-string " DIFFER ") (say-part i) (host-write-string " ")
+                (host-write-hex (aref *was* i) 8) (host-write-string "/") (host-write-hex (aref *got* i) 8)
+                (host-newline)))
+            (when (= (- (rec-entered) e0) 0) (setq rc 1 same nil) (host-write-string "gte: no block entered") (host-newline))))
+        (host-write-string "gte ") (say-gte-command k)
+        (host-write-string ": FLAG bits ") (host-write-hex flags 8)
+        (host-write-string (if same ", same" ", DIFFER"))
+        (host-newline)))
+    rc))
+
 (define-entry main "main" ()
   ;; The decoded NOP must have an entry of its own, even on a model with slot state.
   (when (= (rec-step-address 0) (entry-address rec-step))
@@ -322,6 +409,8 @@
   (unless (= (check-slot-overflow-flush) 0)
     (return-from main 1))
   (unless (= (check-scratchpad-rmw) 0)
+    (return-from main 1))
+  (unless (= (check-gte) 0)
     (return-from main 1)))
 
 #-ctil (main)

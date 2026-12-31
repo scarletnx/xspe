@@ -39,3 +39,25 @@ planned, not native: MTC0, writes COP0
 planned, not native: RFE, writes COP0
 branches 86718 (native slots 86490); device exits 14117, lines dropped 49715, stepped for an event 1707, cells emptied for a dropped block 55825
 through sp: loads 0, stores 0 direct, 0 generic; sp ranges changed 0
+gte rtps: FLAG bits 81C7F000, same
+gte rtpt: FLAG bits 81C7F000, same
+gte nclip: FLAG bits 00000000, same
+gte avsz3: FLAG bits 80040000, same
+gte avsz4: FLAG bits 80058000, same
+gte mvmva: FLAG bits 81C00000, same
+gte sqr: FLAG bits 81C00000, same
+gte op: FLAG bits 81C00000, same
+gte gpf: FLAG bits 81F80000, same
+gte gpl: FLAG bits FFF80000, same
+gte dpcs: FLAG bits 81F80000, same
+gte dpct: FLAG bits 81F80000, same
+gte intpl: FLAG bits 81F80000, same
+gte dcpl: FLAG bits 81F80000, same
+gte ncs: FLAG bits 81F80000, same
+gte nct: FLAG bits 81F80000, same
+gte nccs: FLAG bits 81F80000, same
+gte ncct: FLAG bits 81F80000, same
+gte ncds: FLAG bits 81F80000, same
+gte ncdt: FLAG bits 81F80000, same
+gte cc: FLAG bits 81F80000, same
+gte cdp: FLAG bits 81F80000, same

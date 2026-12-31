@@ -1,11 +1,9 @@
 r3000a -> cdc6600, instruction by instruction: 24 of 115 instructions with a proved plan (40 variants), 1 of them partial; 9 with only plans that write nothing (9 variants); 82 refused
-  47 no covering: the host's tiles cover none of its cases: addi mult multu div divu bne blez bgtz bltz bgez bltzal bgezal jal rfe c0 lwc0 swc0 mfc1 mtc1 cfc1 ctc1 bc1f bc1t lwc1 swc1 c1 mfc3 mtc3 cfc3 ctc3 bc3f bc3t lwc3 swc3 c3 mfc2 cfc2 bc2f bc2t nclip avsz3 avsz4 sqr op gpf gpl c2
-  15 past the effort budget of 1000000 search steps: rtps rtpt mvmva dpcs dpct intpl dcpl ncs nct nccs ncct ncds ncdt cc cdp
+  64 no covering: the host's tiles cover none of its cases: addi mult multu div divu bne blez bgtz bltz bgez bltzal bgezal jal rfe c0 lwc0 swc0 mfc1 mtc1 cfc1 ctc1 bc1f bc1t lwc1 swc1 c1 mfc3 mtc3 cfc3 ctc3 bc3f bc3t lwc3 swc3 c3 mfc2 cfc2 mtc2 ctc2 bc2f bc2t rtps rtpt nclip avsz3 avsz4 mvmva sqr op gpf gpl dpcs dpct intpl dcpl ncs nct nccs ncct ncds ncdt cc cdp c2
   6 trivial: no covering of one of its cases: a write to (:GPR ISA.MIPS::RD): sll sra sllv srav slt sltu
   4 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc0f bc0t
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): sw swl swr swc2
   3 trivial: no covering of one of its cases: a write to (:GPR ISA.MIPS::RT): addiu slti sltiu
-  2 no case: two writes to register file slots that may alias: mtc2 ctc2
   2 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-LFV): lwl lwr
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lw lwc2
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ16): lh lhu

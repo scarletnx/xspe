@@ -3011,6 +3011,24 @@
       (declare (ignore fits))
       (with-operand-order (order) (gen-variant-1 ordered plan cold-exact-p conservative-p early-trap))))
 
+  (defun call-after-trap-p (writes)
+    "do WRITES hold a declared call (an atomic access has a keyword for its name) and trap conditions that read nothing
+     it leaves (its result, a slot or a register file it writes)?"
+    (let* ((call (find-if (lambda (w) (and (eq (caar w) :call) (not (keywordp (second (car w)))))) writes))
+           (trap (find :trap writes :key #'caar))
+           (info (and call (core:find-call (second (car call)) t)))
+           (files (and info (core:call-writes-regs info)))
+           (gpr (and files (find :gpr (core:find-regs (core:call-state-type info) nil) :key #'core::rf-role)))
+           (gpr-p (and gpr (member (core::rf-name gpr) files :test #'core::same-name-p)))
+           (names (and info (append (core:call-writes-slots info) files))))
+      (labels ((reads-it (x)
+                 (cond ((eq x :call-result) t)
+                       ;; a plan names the general registers by :reg, the other files by their name
+                       ((eq x :reg) gpr-p)
+                       ((symbolp x) (and x (member x names :test #'core::same-name-p)))
+                       ((consp x) (or (reads-it (car x)) (reads-it (cdr x)))))))
+        (and call trap (not (reads-it (cdr trap)))))))
+
   (defun plan-far-access-p (p)
     "is the plan node P an access of memory that is not the guest's state: where the trap conditions hold its address
      may be any, and the host's memory ends"
@@ -3047,8 +3065,11 @@
            (pre-fp (and trap (gensym "PFP")))
            ;; a host form that traps itself where the instruction's conditions hold (x86's DIV: isel's
            ;; :traps tiles) runs only once they are tested: the trap condition's plan first, and its test
+           ;; (EARLY). They come before the call too where they read nothing that it leaves (CALL-TRAP): an
+           ;; instruction that traps does not make it
+           (call-trap (call-after-trap-p writes))
            (early (and trap
-                       (or early-trap
+                       (or early-trap call-trap
                            (some (lambda (w)
                                    (> (plan-count (cdr w) (lambda (p kind)
                                                             (declare (ignore kind))
@@ -3191,7 +3212,14 @@
                                              (same `(unless ,same ,@out))
                                              (t `(progn ,@out)))
                                        commit)))))
-                       root)))))
+                       root))))
+               (emit-trap-first ()
+                 "the trap conditions' value and its test, before what may not run where they hold"
+                 (emit-write (find :trap order :key #'caar))
+                 (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
+                 (push (if (eq trap-kind :v128) `(rec-vtemp-free ,trap-root 255) `(rec-temp-free ,trap-root 255)) emit)
+                 (setq trap-tested t)))
+        (when call-trap (emit-trap-first))
         (when calls
           (let* ((arg-roots (mapcar (lambda (w) (emit-write w :no-commit t)) arg-writes))
                  (call-plan (cdr (first calls)))
@@ -3225,17 +3253,14 @@
                            emit))))
         (let ((*rec-gen-store-slow* slow2)
               (*rec-gen-flag-vals* flag-vals))
-          (dolist (w (if early (cons (find :trap order :key #'caar) (remove :trap order :key #'caar)) order))
+          (when (and early (not trap-tested)) (emit-trap-first))
+          (dolist (w (if early (remove :trap order :key #'caar) order))
             ;; the trap conditions are tested once every value is computed, before the first store; first,
             ;; where a host form would trap itself (EARLY), and their register is free again then
             (when (and trap (eq (caar w) :store) (not trap-tested))
               (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
               (setq trap-tested t))
-            (emit-write w)
-            (when (and early (eq (caar w) :trap))
-              (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
-              (push (if (eq trap-kind :v128) `(rec-vtemp-free ,trap-root 255) `(rec-temp-free ,trap-root 255)) emit)
-              (setq trap-tested t)))))
+            (emit-write w))))
       (let* ((gpr-reads (remove-duplicates
                          (append (loop for w in writes
                                        when (and (member (caar w) '(:gpr-then :gpr-seq)) (eq (plan-kind (car w) (cdr w)) :i64))

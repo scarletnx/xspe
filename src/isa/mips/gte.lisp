@@ -96,19 +96,30 @@
   "the value mfc2/cfc2/swc2 read from GTE register R (0-63)"
   (gte-register r))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun gte-call-name (name) (intern (format nil "~A-CALL" (symbol-name name)) (symbol-package name))))
+
 ;; A GTE command is some hundred operations, more than a plan search follows, and a write of register R has cases
 ;; that may name one another.  The interpreter runs the function
 ;; of the semantics; the instruction calls the same function, declared (DEFCALL) with what it reads and writes
+(defmacro def-gte-call (name (&rest params) &body body)
+  "the call NAME-CALL that an instruction makes, of BODY: what it does to the unit's registers, all of it (a plan makes
+   its call before its own writes)"
+  `(defcall ,(gte-call-name name) (cpu mips) ,params nil
+       (:memory nil :channels nil :blocking nil :registers (:read (cop2d cop2c) :write (cop2d cop2c))
+        :flags nil :end-block nil)
+     (with-isa (r3000a) ,@body)))
+
 (defmacro def-gte-command (name (&rest params) &body body)
-  "the command's semantics NAME (DEFSEMANTICS) and the call of it that its instruction makes, NAME-CALL"
+  "the command's semantics NAME (DEFSEMANTICS) and its call: FLAG cleared, the command, FLAG's bit 31"
   `(progn
      (defsemantics r3000a ,name ,params ,@body)
-     (defcall ,(intern (format nil "~A-CALL" (symbol-name name)) (symbol-package name)) (cpu mips) ,params nil
-         (:memory nil :channels nil :blocking nil :registers (:read (cop2d cop2c) :write (cop2d cop2c))
-          :flags nil :end-block nil)
-       (,name cpu ,@(mapcar #'first params)))))
+     (def-gte-call ,name ,params
+       (set-reg cop2c 31 0)
+       (,name cpu ,@(mapcar #'first params))
+       (set-reg cop2c 31 (gte-flag-word (gte-c 31))))))
 
-(def-gte-command gte-write ((r (unsigned-byte 6)) (v (unsigned-byte 32)))
+(defsemantics r3000a gte-write ((r (unsigned-byte 6)) (v (unsigned-byte 32)))
   "mtc2/ctc2/lwc2: write V to GTE register R (0-63)"
   (case r
     ((1 3 5 8 9 10 11) (set-reg cop2d r (wrap 32 (sext 16 v))))
@@ -126,6 +137,7 @@
         (set-reg cop2d 31 (if (= (bit-at v 31) 1) (clz 32 (lognot v)) (clz 32 v))))
     (63 (set-reg cop2c 31 (gte-flag-word (logand v #x7FFFF000))))
     (t (if (< r 32) (set-reg cop2d r v) (set-reg cop2c (- r 32) v)))))
+(def-gte-call gte-write ((r (unsigned-byte 6)) (v (unsigned-byte 32))) (gte-write cpu r v))
 
 ;;; ---- the moves ([PSXSPX] "CPU Coprocessor Opcodes", "GTE Operation") ------------------
 
@@ -444,9 +456,10 @@
     (set-reg cop2d 24 (wrap 32 (gte-mac0 cpu (- (+ (* x0 y1) (* x1 y2) (* x2 y0))
                                                 (+ (* x0 y2) (* x1 y0) (* x2 y1))))))))
 
-(def-gte-command gte-avsz ((zsf (signed-byte 16)) (sum (unsigned-byte 18)))
-  "MAC0 = ZSFn*(SZ...); OTZ = MAC0/1000h (saturated to 0..FFFFh, FLAG 18)"
-  (let* ((m0 (gte-mac0 cpu (* zsf sum))) (o (sext 32 (ash m0 -12))))
+(def-gte-command gte-avsz ((zsf (unsigned-byte 16)) (sum (unsigned-byte 18)))
+  "MAC0 = ZSFn*(SZ...); OTZ = MAC0/1000h (saturated to 0..FFFFh, FLAG 18). ZSF is the register's 16 bits, signed here:
+   a call's argument comes with zeros above its bits"
+  (let* ((m0 (gte-mac0 cpu (* (sext 16 zsf) sum))) (o (sext 32 (ash m0 -12))))
     (set-reg cop2d 24 (wrap 32 m0))
     (set-reg cop2d 7 (cond ((< o 0) (gte-setflag 18) 0)
                           ((> o #xFFFF) (gte-setflag 18) #xFFFF)
@@ -773,13 +786,9 @@
 (defmipsenc gpl   "0100101 ..... sf:1 ...... .. lm:1 .... 111110" :in (:r3000a) :args "" :pinfo (:cp))
 (defmipsenc ncct  "0100101 ..... sf:1 ...... .. lm:1 .... 111111" :in (:r3000a) :args "" :pinfo (:cp))
 
-;; a command: SR.CU2, FLAG cleared before, its bit 31 after
+;; a command: SR.CU2, then its call
 (defmacro gte-command ((name &rest args))
-  `(if (r3k-cop2-usable)
-       (progn (set-reg cop2c 31 0)
-              (,(intern (format nil "~A-CALL" (symbol-name name)) (symbol-package name)) ,@args)
-              (set-reg cop2c 31 (gte-flag-word (gte-c 31))))
-       (raise-cpu 2)))
+  `(if (r3k-cop2-usable) (,(gte-call-name name) ,@args) (raise-cpu 2)))
 
 (defmips rtps (:only :r3000a) (:asm "rtps" sf lm) (:doc "GTE: Perspective Transformation single")
   (gte-command (gte-rtps cpu sf lm)))
@@ -788,9 +797,9 @@
 (defmips nclip (:only :r3000a) (:asm "nclip" sf lm) (:doc "GTE: Normal clipping")
   (gte-command (gte-nclip cpu)))
 (defmips avsz3 (:only :r3000a) (:asm "avsz3" sf lm) (:doc "GTE: Average of three Z values")
-  (gte-command (gte-avsz cpu (sext 16 (gte-c 29)) (+ (gte-d 17) (gte-d 18) (gte-d 19)))))
+  (gte-command (gte-avsz cpu (wrap 16 (gte-c 29)) (+ (gte-d 17) (gte-d 18) (gte-d 19)))))
 (defmips avsz4 (:only :r3000a) (:asm "avsz4" sf lm) (:doc "GTE: Average of four Z values")
-  (gte-command (gte-avsz cpu (sext 16 (gte-c 30)) (+ (gte-d 16) (gte-d 17) (gte-d 18) (gte-d 19)))))
+  (gte-command (gte-avsz cpu (wrap 16 (gte-c 30)) (+ (gte-d 16) (gte-d 17) (gte-d 18) (gte-d 19)))))
 (defmips mvmva (:only :r3000a) (:asm "mvmva" sf mx v cv lm) (:doc "GTE: Multiply vector by matrix and add vector")
   (gte-command (gte-mvmva cpu sf mx v cv lm)))
 (defmips sqr (:only :r3000a) (:asm "sqr" sf lm) (:doc "GTE: Square of vector IR")
