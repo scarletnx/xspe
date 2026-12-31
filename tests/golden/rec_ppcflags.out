@@ -1,0 +1,12 @@
+1. fm-active=1
+2. dead-cr0-add.: dead=(F0000000,00000000) same-as-add=1 bad=0
+3. dead-cr0-cr7: mask-bad=0 size-bad=0 bad=0
+4. cr-readers: crand-dead=00500000 mfcr-dead=00000000 bad=0
+5. cr-succ: dead0=D0000000 live0=00000000 smaller=1 bad=0
+6. dead-fpscr: ok=1 bad=0
+7. stale-at-fault-lwz: ok=1 cr=00000000 xer=00000000 bad=0
+8. fpscr-readers: ok=1 bad=0
+9. dead-xer-ca: mask-bad=0 same-as-addi=1 bad=0
+10. live-xer-ca: mask-bad=0 bad=0
+11. multi-slot: ok=1 bad=0
+12. fences: twi-dead=00000000 trunc-dead=00000000 bad=0

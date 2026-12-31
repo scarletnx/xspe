@@ -885,7 +885,10 @@
   (let ((decl (rec-ppc-declared-p))
         (hw (rec-hw "HW-CPU-BLOCK"))
         (gc-mem (and (or (rec-gc "GC-STEPS") (rec-wiiu "WIIU-STEPS"))
-                     (fboundp 'rec-emit-window-access) (not (rec-i386-p)))))
+                     (fboundp 'rec-emit-window-access) (not (rec-i386-p))))
+        (fpscr-mask (or (cdr (assoc 'isa.ppc::fpscr (core:float-mode-stale-at-fault 'isa.ppc::ppu :mle)
+                                    :test #'core::same-name-p))
+                        0)))
     `(progn
        ,@(when hw '((defun rec-link-pc-only-p () nil) (defun rec-link-ctx-p () t)))
        (define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
@@ -905,6 +908,10 @@
          ;; the LLE keys a block by its physical address too, and a declared machine has a run loop of its own: theirs
          ;; know the start's mode alone
          :mode ,(not (or decl hw))
+         ;; CR (CR0..CR7), FPSCR single-op fields (FPRF/FI/FR, :stale-at-fault in MLE), and XER.CA
+         :live-flags ((isa.ppc::cr t)
+                      ,@(when (/= fpscr-mask 0) `((isa.ppc::fpscr ,fpscr-mask)))
+                      (isa.ppc::xer isa.ppc::ca))
          ;; --explore's assembler (src/rec/explore.lisp): the PPU's own (src/isa/ppc/asm.lisp)
          :asm (isa.ppc::ppu-explore-asm-entries)))))
 

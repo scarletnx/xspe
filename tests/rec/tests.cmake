@@ -1694,6 +1694,17 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
         ${rec_core}/ppc.lisp ${rec_t}/fpcold.lisp)
     xspe_search_fixture(rec_fpcold_search TESTS rec_fpcold INPUT ${rec_fpcold_plans})
+    # PowerPC backward flag liveness (CR, FPSCR FR/FI/FPRF via :stale-at-fault, XER.CA) with fault-map active (#6632)
+    set(rec_ppcflags_plans ${XSPE_CORE} ${rec_fpcold_isa} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_ppu_start}
+        ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp ${rec_t}/ppcflagsplans.lisp)
+    xspe_lower_run(rec_ppcflags rec_ppcflags NO_ECL DROP "^measure: " ${rec_ppcflags_plans}
+        ${rec_t}/ppclv2.lisp
+        ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+        ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp
+        ${rec_core}/block.lisp ${rec_core}/lcode.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
+        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/ppc.lisp ${rec_t}/ppcflags.lisp)
+    xspe_search_fixture(rec_ppcflags_search TESTS rec_ppcflags INPUT ${rec_ppcflags_plans})
 endif()
 # PS3 (PPU + SPU) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64),
 # verifying emitter coverage/decode and bit-exact differential execution through isa.a64
