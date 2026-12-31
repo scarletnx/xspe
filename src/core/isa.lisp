@@ -636,6 +636,17 @@
                          (lambda (i) `(,(insn-fn i) cpu insn))
                          (if illegal `(,illegal cpu insn) nil))))))
 
+(defmacro insn-in-line (isa name machine (high width) value)
+  "the semantics of ISA's instruction NAME in line on MACHINE, with no decode and no call: the word in two parts, as
+   DEFINE-EXECUTOR's PARTS has it, HIGH its top WIDTH bits and VALUE the rest"
+  (let* ((i (find-insn isa name)) (info (find-isa isa)) (low (- (isa-word-bits info) width))
+         (top (make-symbol "HIGH")) (rest (make-symbol "LOW")))
+    `(let ((cpu ,machine) (,top ,high) (,rest ,value))
+       (declare (type ,(isa-state info) cpu) (type (unsigned-byte ,width) ,top) (type (unsigned-byte ,low) ,rest)
+                (ignorable cpu ,top ,rest))
+       ,(on-word-parts (insn-semantics isa name (insn-fields i) (insn-body i))
+                       (list (list top width) (list rest low)) (list isa name)))))
+
 (defmacro define-index-executor (name isa &key illegal)
   "(NAME cpu index insn): run INSN's semantics as the instruction INDEX (DEFINE-DECODER's index, which a
    decode cache keeps), with no decode. ILLEGAL names a function (cpu insn) called for -1."

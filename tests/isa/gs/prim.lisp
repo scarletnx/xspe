@@ -24,7 +24,8 @@
                 #:gsm-vx #:gsm-vy #:gsm-vz #:gsm-vc #:gsm-vf #:gsm-vu #:gsm-vv #:gsm-vs #:gsm-vt #:gsm-vq #:gsm-owned #:gsm-whole #:gsm-x #:gsm-y
                 #:gsm-x0 #:gsm-x1 #:gsm-y0 #:gsm-y1 #:gsm-first #:gsm-past
                 #:gs-prim-run #:gs-prim-pixels #:gs-setup-program #:gs-row-program #:gs-pixel-program #:*gs-setup-program* #:*gs-row-program* #:*gs-pixel-program*
-                #:gs-setup-step #:gs-row-step #:gs-pixel-step)
+                #:gs-setup-step #:gs-row-step #:gs-pixel-step #:gs-setup-run
+                #:gsm-i1 #:gsm-i2 #:gsm-tall #:gsm-side #:gsm-em #:gsm-eq #:gsm-eqy #:gsm-er #:gsm-ery #:gsm-ef #:gsm-efy #:gsm-pq #:gsm-pqy #:gsm-pr #:gsm-pry #:gsm-pf #:gsm-pfy #:gsm-aqx #:gsm-arx #:gsm-afx #:gsm-ep #:gsm-epy #:gsm-ewx #:gsm-fs #:gsm-ft #:gsm-fq #:gsm-ff)
   (:import-from :isel #:define-judge #:judge-below #:judge-random #:judge-give #:judge-left-out-p))
 
 (in-package :gs-prim-test)
@@ -164,6 +165,30 @@
       (gs-run-program g gs-pixel-step *gs-pixel-program* n)))
   nil)
 
+(defparameter *other* 0)      ; primitives whose set-up at once and by its words left a register apart
+(declaim (type u32 *other*))
+
+(defmacro setup-sum (g)
+  "a sum of all the registers that a set-up writes, each with its place"
+  `(let ((sum 0))
+     (declare (type u64 sum))
+     (macrolet ((one (v) `(setq sum (wrap 64 (+ (wrap 64 (* sum 1099511628211)) ,v)))))
+       (one (gsm-y0 ,g)) (one (gsm-y1 ,g)) (one (gsm-x0 ,g)) (one (gsm-x1 ,g)) (one (gsm-i1 ,g)) (one (gsm-i2 ,g)) (one (gsm-whole ,g)) (one (gsm-tall ,g))
+       (dotimes (k 3) (one (aref (gsm-side ,g) k)) (one (aref (gsm-em ,g) k)) (one (aref (gsm-eq ,g) k)) (one (aref (gsm-eqy ,g) k)) (one (aref (gsm-er ,g) k)) (one (aref (gsm-ery ,g) k)) (one (aref (gsm-ef ,g) k)) (one (aref (gsm-efy ,g) k)) (one (aref (gsm-ep ,g) k)) (one (aref (gsm-epy ,g) k)) (one (aref (gsm-ewx ,g) k)) (one (aref (gsm-fs ,g) k)) (one (aref (gsm-ft ,g) k)) (one (aref (gsm-fq ,g) k)) (one (aref (gsm-ff ,g) k)))
+       (dotimes (k 7) (one (aref (gsm-pq ,g) k)) (one (aref (gsm-pqy ,g) k)) (one (aref (gsm-pr ,g) k)) (one (aref (gsm-pry ,g) k)) (one (aref (gsm-pf ,g) k)) (one (aref (gsm-pfy ,g) k)) (one (aref (gsm-aqx ,g) k)) (one (aref (gsm-arx ,g) k)) (one (aref (gsm-afx ,g) k))))
+     sum))
+
+(defun both-set-ups (g)
+  "GS-SETUP-RUN, then the words on what it left: the words must change no register"
+  (declare (type gsm g))
+  (gs-setup-run g *attr*)
+  (let ((at-once (setup-sum g)))
+    (declare (type u64 at-once))
+    (let ((n (gs-setup-program g *attr*)))
+      (gs-run-program g gs-setup-step *gs-setup-program* n))
+    (unless (= at-once (setup-sum g)) (setq *other* (+ *other* 1))))
+  nil)
+
 (defun by-rules (g every)
   "the primitive into G by its programs, as GS-PRIM-RUN (src/isa/gs/prim.lisp) does it, but for the instruction that is left out"
   (declare (type gsm g) (type (unsigned-byte 1) every))
@@ -201,6 +226,7 @@
     (when (= (gsm-owned *b*) 1)
       (setq *owned* (+ *owned* 1))
       (gs-own-pages *b* *gd* (gs-prim-vertices kind)))
+    (both-set-ups *b*)
     (by-rules *b* (if (and (>= kind 3) (>= (logand (aref (gsm-reg *b*) (+ #x40 ctx)) 2047) *wx*) (chance 6)) 1 0))
     (setq *wide* (+ *wide* (ash (gsm-whole *b*) -31))))
   nil)
@@ -243,8 +269,9 @@
     (host-write-udec +states+) (host-write-string " primitives, ") (host-write-udec shown) (host-write-string " of them wrote a colour, ")
     (host-write-udec owned) (host-write-string " may read their own target, ") (host-write-udec wide) (host-write-string " are wide; colours ")
     (host-write-udec (wrap 32 colours)) (host-write-string "; words of local memory apart ") (host-write-udec apart) (host-newline)
+    (host-write-string "set-ups at once and by their words apart: ") (host-write-udec *other*) (host-newline)
     (let ((bad (gs-prim-judge)))
       (declare (type u32 bad))
       (host-write-string "primitives, each instruction's own among them: ") (host-write-udec *drawn*) (host-newline)
-      (if (= (+ bad apart (gsm-unknown *b*)) 0) 0 1))))
+      (if (= (+ bad apart *other* (gsm-unknown *b*)) 0) 0 1))))
 #-ctil (isel::main)

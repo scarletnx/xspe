@@ -714,7 +714,7 @@
   (let ((attr (gd-attr *gd*)) (way (gv-banded v)) (ph (gs-page-h (gv-fpsm v))))
     (declare (type u32 attr ph) (type u8 way))
     (setf (gsm-owned gs) (gv-snap v))
-    (gs-run-program gs gs-setup-step *gs-setup-program* (gs-setup-program gs attr))
+    (gs-setup-run gs attr)
     ;; the rows' and pixels' programs and their match are of the registers, the copy and the CLUT row alone
     (unless (and (= (gv-mserial v) (gd-serial *gd*)) (= (gv-msnap v) (gv-snap v)) (= (gv-mcrow v) (gv-crow v)))
       (setf (gv-mserial v) 0 (gv-fresh v) 1)

@@ -209,26 +209,52 @@
             (if (and triangle (= (gs-field PRIM iip attr) 1)) #b11110 0)
             (if (and (not line) (/= kind 0) (= (gs-field PRIM tme attr) 1) (= (gs-field PRIM fst attr) 1)) #b1100000 0))))
 
-(defmacro define-gs-program (name isa (&rest arguments) doc &body body)
-  "(NAME g attr ...) -> how many words of ISA it put into *NAME*: BODY calls (stage name word), or (stage name word N) for name0 on by N"
-  `(defun ,name (g attr ,@arguments)
-     ,doc
-     (declare (type gsm g) (type (unsigned-byte 32) attr))
-     (let* ((n 0) (kind (gs-field PRIM prim attr)) (ctx (gs-field PRIM ctxt attr)) (values (gs-values g attr))
+(defmacro gs-each ((k n) &body body)
+  "BODY N times with K each number below N in it: a stage (name word K) is one instruction, known where it stands"
+  `(progn ,@(loop for i below n append (subst i k body))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun gs-program-form (stage body)
+    "BODY of a program of the primitive whose attributes are in ATTR and machine in G, STAGE the local macro that a stage is"
+    `(let* ((kind (gs-field PRIM prim attr)) (ctx (gs-field PRIM ctxt attr)) (values (gs-values g attr))
             (textured (= (gs-field PRIM tme attr) 1)) (uv (= (gs-field PRIM fst attr) 1)) (fogged (= (gs-field PRIM fge attr) 1))
             (weighed (or fogged (and textured (not uv)))))
-       (declare (type (unsigned-byte 32) n values) (ignorable ctx uv weighed))
-       (macrolet ((stage (name word &optional k)
-                    `(setf (aref ,',(intern (format nil "*~A*" name) :isa.gs) n)
-                           (logior ,(if k
-                                        `(ash (the (unsigned-byte 128) (+ ,(ash (insn-match (find-insn ',isa (intern (format nil "~A0" name) :isa.gs))) -64) ,k)) 64)
-                                        (insn-match (find-insn ',isa name)))
-                                   (the (unsigned-byte 64) ,word))
-                           n (+ n 1))))
-         ,@body)
-       n)))
+       (declare (type (unsigned-byte 32) values) (ignorable ctx uv weighed))
+       (macrolet (,stage) ,@body))))
 
-(define-gs-program gs-setup-program gs-setup ()
+(defmacro define-gs-program (names isa (&rest arguments) doc &body body)
+  "(NAME g attr ...) -> how many words of ISA it put into *NAME*: BODY calls (stage name word), or (stage name word N) for
+   name0 on by N, N a number (GS-EACH). NAMES is NAME, or (NAME RUN): (RUN g attr ...) then does at once what those words
+   do, each stage's instruction in line"
+  (destructuring-bind (name &optional run) (if (consp names) names (list names))
+    `(progn
+       (defun ,name (g attr ,@arguments)
+         ,doc
+         (declare (type gsm g) (type (unsigned-byte 32) attr))
+         (let ((n 0))
+           (declare (type (unsigned-byte 32) n))
+           ,(gs-program-form
+             `(stage (stage word &optional k)
+                     (let ((full (if k (intern (format nil "~A~D" stage k) :isa.gs) stage)))
+                       `(setf (aref ,',(intern (format nil "*~A*" name) :isa.gs) n)
+                              (logior (insn-match (find-insn ',',isa ',full)) (the (unsigned-byte 64) ,word))
+                              n (+ n 1))))
+             body)
+           n))
+       ,@(when run
+           `((defun ,run (g attr ,@arguments)
+               ,doc
+               (declare (type gsm g) (type (unsigned-byte 32) attr))
+               ,(gs-program-form
+                 `(stage (stage word &optional k)
+                         (let* ((full (if k (intern (format nil "~A~D" stage k) :isa.gs) stage))
+                                (match (insn-match (find-insn ',isa full))))
+                           `(insn-in-line ,',isa ,full g (,(ash match -64) 8)
+                                          (logior ,(ldb (byte 64 0) match) (the (unsigned-byte 64) ,word)))))
+                 body)
+               nil))))))
+
+(define-gs-program (gs-setup-program gs-setup-run) gs-setup ()
     "the set-up of a primitive of attributes ATTR, whose vertices are queued"
   (case kind
     (0 (stage dot attr) (stage clip (greg scissor ctx)))
@@ -239,8 +265,8 @@
        (if uv (progn (stage give-u attr) (stage give-v attr)) (progn (stage give-s attr) (stage give-t attr) (stage give-q attr)))))
     ((3 4 5)
      (stage wind attr) (stage edge0 attr) (stage edge1 attr) (stage edge2 attr) (stage clip (greg scissor ctx))
-     (dotimes (k 7) (when (logbitp k values) (stage plane attr k)))
-     (when weighed (dotimes (k 3) (stage weight attr k)))
+     (gs-each (k 7) (when (logbitp k values) (stage plane attr k)))
+     (when weighed (gs-each (k 3) (stage weight attr k)))
      (when fogged (stage give-fog attr))
      (when (and textured (not uv)) (stage give-s attr) (stage give-t attr) (stage give-q attr)))
     (6
@@ -253,8 +279,8 @@
   (let ((triangle (<= 3 kind 5)))
     (stage row attr)
     (when triangle (stage bound0 attr) (stage bound1 attr) (stage bound2 attr))
-    (dotimes (k 7) (when (logbitp k values) (stage value attr k)))
-    (when (and triangle weighed) (dotimes (k 3) (stage weighed attr k)))
+    (gs-each (k 7) (when (logbitp k values) (stage value attr k)))
+    (when (and triangle weighed) (gs-each (k 3) (stage weighed attr k)))
     (when (and (= kind 6) textured (not uv)) (stage weighed0 attr) (stage weighed1 attr) (stage level (greg tex0 ctx)))))
 
 (defmacro gs-run-program (g step program n)
@@ -291,8 +317,7 @@
 (defun gs-prim-run (g attr)
   "the primitive whose vertices are queued, of attributes ATTR, is drawn. OWNED says already whether its texels are from BEFORE"
   (declare (type gsm g) (type (unsigned-byte 32) attr))
-  (let ((n (gs-setup-program g attr)))
-    (gs-run-program g gs-setup-step *gs-setup-program* n))
+  (gs-setup-run g attr)
   (let ((rows (gs-row-program g attr)))
     (gs-prim-pixels g attr rows (gs-pixel-program g attr 0)))
   nil)

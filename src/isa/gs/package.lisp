@@ -19,7 +19,7 @@
     ;; drawing (draw.lisp)
     #:gs-state-forget #:gs-kick #:gs-draw-prim #:gs-top-left-p #:*gd* #:gd-attr #:gd-serial
     ;; a primitive's programs, for who draws it elsewhere (prim.lisp, pixel.lisp)
-    #:gs-setup-program #:gs-row-program #:gs-pixel-program #:gs-run-program #:gs-setup-step
+    #:gs-setup-program #:gs-setup-run #:gs-row-program #:gs-pixel-program #:gs-run-program #:gs-setup-step
     #:*gs-setup-program* #:*gs-row-program* #:*gs-pixel-program* #:gsm-owned #:gsm-x0 #:gsm-y0 #:gsm-x1 #:gsm-y1
     ;; transfers (xfer.lisp)
     #:gs-hwreg #:gs-hwreg-bulk #:gs-xfer-read #:gsm-xfer-dir #:gsm-xfer-there
