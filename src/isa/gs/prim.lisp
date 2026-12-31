@@ -235,9 +235,10 @@
            (declare (type (unsigned-byte 32) n))
            ,(gs-program-form
              `(stage (stage word &optional k)
-                     (let ((full (if k (intern (format nil "~A~D" stage k) :isa.gs) stage)))
+                     (let* ((full (if k (intern (format nil "~A~D" stage k) :isa.gs) stage))
+                            (match (insn-match (find-insn ',isa full))))
                        `(setf (aref ,',(intern (format nil "*~A*" name) :isa.gs) n)
-                              (logior (insn-match (find-insn ',',isa ',full)) (the (unsigned-byte 64) ,word))
+                              (logior ,match (the (unsigned-byte 64) ,word))
                               n (+ n 1))))
              body)
            n))
