@@ -460,6 +460,24 @@ if(XSPE_MACHINE STREQUAL "ps1" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
         xspe_ctil_opts(TESTS rec_bytes_r3000a OPTS --workers ${xspe_rec_workers})
     endif()
 endif()
+# The same onto A64 (src/rec/files.cmake with XSPE_HOST=a64: the derived pair mipsa64 and its register map), on an A64
+# machine: the code made is entered as it is, so no other host can run it
+if(XSPE_MACHINE STREQUAL "ps1" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+    block(PROPAGATE rec_r3k_a64_rec)
+        set(XSPE_LISP)
+        set(XSPE_HOST a64)
+        set(XSPE_MACHINE_INTERP OFF)
+        xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${PROJECT_SOURCE_DIR}/src/rec a64 r3000a mips)
+        include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
+        set(rec_r3k_a64_rec ${XSPE_LISP})
+    endblock()
+    xspe_lower_run(rec_r3000a_a64 rec_r3000a_a64 NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/r3kps1.lisp ${XSPE_LIB}
+        ${XSPE_MIPS} ${XSPE_PSXGPU} ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_PS1} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
+        ${XSPE_ISEL_A64} ${XSPE_ISEL_MIPSA64} ${rec_r3k_a64_rec} ${CMAKE_CURRENT_LIST_DIR}/r3kprog.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/r3kdiff.lisp)
+    set_tests_properties(rec_r3000a_a64 PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
+    xspe_ctil_opts(TESTS rec_r3000a_a64 OPTS --workers ${XSPE_CTIL_WORKERS})
+endif()
 # The PS1's R3000A recompiled onto IA-32 (src/rec/mips.lisp, ps1.lisp, mipsi386m.lisp: a 32-bit model's register in
 # a host register) against its interpreter, the same programs (r3kdiff.lisp), in a PS1 build: lowered to C with -m32
 # for a Pentium M (the i686 model with MMX and SSE, featsse.lisp, priced by pentm.lisp), the build the Windows 98
