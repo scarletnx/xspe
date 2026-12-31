@@ -57,6 +57,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `amd29k` | 32-bit, 0 | big | passes `all.c` on xspe's own step function |
 | `ns32k` | 32-bit, 97 | little | passes `all.c` on xspe's own step function |
 | `la32` | 32-bit, 258 | little | passes `all.c` on xspe's own step function |
+| `ppc64` | 64-bit, 21 | big | passes in `qemu-system-ppc64 -M none` |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
 passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that

@@ -13,6 +13,7 @@ Q = {"sh4": ("sh4", "sh7751r", bytes([0x13, 0xC3]), 16, 15, 3, [4, 5, 6, 7], 0, 
      "hppa32": ("hppa", "pa-7300lc", bytes([0xE4, 0, 0x82, 0, 8, 0, 2, 0x40]), 33, 30, 20, [26, 25, 24, 23], 28, None, OLD, FLAGS_MIPS),
      "hexagon": ("hexagon", "v73", bytes([4, 0xC0, 0, 0x54]), 41, 29, 6, [0, 1, 2, 3, 4], 0, None, NEW32, FLAGS),
      "xtensa": ("xtensa", "lx106", bytes([0, 0x50, 0]), 16, 1, 2, [6, 3, 4, 5], 2, None, XTENSA, FLAGS),
+     "ppc64": ("ppc64", "970", bytes([0x44, 0, 0, 2]), 64, 1, 0, [3, 4, 5, 6], 3, "cr", OLD, FLAGS),
      "la64": ("loongarch64", "la464", bytes([0, 0, 0x2B, 0]), 33, 3, 11, [4, 5, 6, 7], 4, None, NEW, FLAGS)}
 qemu, cpu, trap, PC, SP, NR, ARGS, RES, FLAG, NUMBERS, OPEN = Q[sys.argv[1]]
 f = open(sys.argv[2], "rb").read(); c64, be = f[4] == 2, f[5] == 2; E = ">" if be else "<"; O = "big" if be or qemu == "microblaze" else "little"  # QEMU gives the registers in its own order
@@ -29,7 +30,9 @@ for i in range(struct.unpack_from(E + "H", f, 56 if c64 else 44)[0]):
 port = 20000 + os.getpid() % 20000
 p = subprocess.Popen(["qemu-system-" + qemu, "-M", "virt" if qemu == "hexagon" else "none",  # its CPU wants a board's TLB
                       "-cpu", cpu, "-m", "256M", "-S", "-display", "none", "-monitor", "none",
-                      "-serial", "none", "-gdb", "tcp:127.0.0.1:%d" % port], stderr=subprocess.PIPE)
+                      "-serial", "none", "-gdb", "tcp:127.0.0.1:%d" % port]
+                     # -M none resets no CPU, and Xtensa's region protection is set by the reset: the loader does one
+                     + (["-device", "loader,addr=%d,cpu-num=0" % entry] if qemu == "xtensa" else []), stderr=subprocess.PIPE)
 status = None
 try:
     for _ in range(100):
@@ -61,6 +64,7 @@ try:
     def go(a):
         wr(PC, a)
         if qemu == "hppa": wr(35, a + 4)  # the instruction address queue's second entry
+    if qemu == "ppc64": wr(65, 1 << 63 | 1 << 60)  # the MSR: SF, 64-bit addresses, and HV, real addresses that are memory's
     for a, d in segs: put(a, d)
     S = 0x0F000000; put(S, start(E, n, S, [b"prog"] + [a.encode() for a in sys.argv[3:]]))
     C = Calls(E, NUMBERS, OPEN, get, put, (top + 0xFFFFF) & ~0xFFFFF, S - 65536)
@@ -76,7 +80,8 @@ try:
         try: v = C.call(nr, [rr(k) for k in ARGS])
         except Exit: status = C.status; break
         if v is None: print("qr: call", nr, file=sys.stderr); status = 254; break
-        if FLAG is not None: wr(FLAG, int(v < 0)); v = abs(v)
+        if FLAG == "cr": wr(66, rr(66) & ~0x10000000 | (0x10000000 if v < 0 else 0)); v = abs(v)  # CR0's SO
+        elif FLAG is not None: wr(FLAG, int(v < 0)); v = abs(v)
         wr(RES, v); go(pc + len(trap))
     print("status", status, "%.2f s" % (time.time() - t0), file=sys.stderr)
 finally:
