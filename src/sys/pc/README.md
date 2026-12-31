@@ -72,7 +72,10 @@ Modes: `lle` (`-DXSPE_MODE`).
 | `--cmos-blank` | off | a board's CMOS RAM starts empty, as after a new battery; else its standard part is set up |
 | `--card N` | by class | a board's display card: 1 CGA, 2 MDA, 3 VGA |
 | `--fda FILE` | none | a board's floppy drive A, 160 KiB to 2.88 MiB (read, not written back) |
-| `--press N` | none | press the key of HID usage N every two seconds until a disk is read |
+| `--press N` | none | press the key of HID usage N every two seconds until a disk is read; up to 8 keys, a byte each, in turn |
+| `--trace N` | none | print the registers before each instruction from the Nth, `--trace-count` times |
+| `--trace-pc A` | none | print the registers each time the instruction at linear address A runs, `--trace-count` times at most |
+| `--trace-count N` | 400 | how many times the two above print |
 | `--text` | off | print the text screen at the end |
 | `--cdrom FILE` | none | ISO image on the secondary IDE channel's master |
 | `--commit [NAME]` | none | commit disk overlays into their images before the run |
