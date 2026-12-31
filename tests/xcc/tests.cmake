@@ -254,6 +254,12 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} "-DX86=${cc_host_files_x86}" "-DI386=${cc_host_files_i386}" -DHOST=${XSPE_HOST}
                 -P ${cc_t}/hostfiles.cmake)
     endif()
+    # the translators are those of the recompiler's hosts (tools/cbcaot/CMakeLists.txt, xspe_rec_hosts): a plain
+    # build makes each, and none for an ISA that only has a C ABI
+    string(REGEX MATCHALL "cbcaot[a-z0-9_]*\\|[a-z0-9]+" cc_translators "${XSPE_CBCAOT_TARGETS}")
+    string(REGEX REPLACE "cbcaot[a-z0-9_]*\\|" "" cc_translators "${cc_translators}")
+    list(SORT cc_translators)
+    add_test(NAME cbcaot_hosts COMMAND ${CMAKE_COMMAND} "-DHOSTS=${cc_translators}" -P ${cc_t}/cbcaothosts.cmake)
     # an image the host enters through its thunks (tools/cbcaot): aotlib.c with aothost.c, a resolute whose
     # main calls the image's kit_main, as a kit's C would be
     if(TARGET cbcaot)

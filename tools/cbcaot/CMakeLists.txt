@@ -143,9 +143,48 @@ function(xspe_cbcaot_backend target host)
     set(cbcaot_backends "${_all}" PARENT_SCOPE)
 endfunction()
 
-# Auto-discover cbcaot backends for every ELF C target declared in src/isa/*/cabi.cmake.
+# the hosts that the recompiler knows, as src/rec/regmap.lisp's rec-host-by-tag does: the :cmake-host of its
+# *rec-host-layers*, and the key (:host-key, else :isa) of each DEFABI that declares :host (src/core/abi.lisp's
+# abi-hosts). A target for any other ISA stops in ctil with "no recompiler host layer matches"
+function(xspe_rec_hosts out)
+    set(_regmap ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp)
+    file(GLOB_RECURSE _abis CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/isa/abi.lisp)
+    list(APPEND _abis ${PROJECT_SOURCE_DIR}/src/core/abi.lisp)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_regmap} ${_abis})
+    file(STRINGS ${_regmap} _layers REGEX ":cmake-host :[a-z0-9]+")
+    set(_hosts)
+    foreach(_line IN LISTS _layers)
+        string(REGEX MATCH ":cmake-host :([a-z0-9]+)" _ "${_line}")
+        list(APPEND _hosts ${CMAKE_MATCH_1})
+    endforeach()
+    foreach(_f IN LISTS _abis)
+        file(READ ${_f} _text)
+        # without comments, and without what CMake's lists read as their own
+        string(REGEX REPLACE ";[^\n]*" "" _text "${_text}")
+        string(REGEX REPLACE "[][\\]" " " _text "${_text}")
+        string(REPLACE "\n(" ";(" _forms "\n${_text}")
+        foreach(_form IN LISTS _forms)
+            if(_form MATCHES "^\\((core::?)?defabi " AND _form MATCHES "[ \t\n]:host[ \t\n]+[t:]")
+                # (one if each: CMake evaluates both sides of an OR, and the later match would win)
+                if(_form MATCHES ":host-key ([a-z0-9]+)")
+                    list(APPEND _hosts ${CMAKE_MATCH_1})
+                elseif(_form MATCHES ":isa ([a-z0-9]+)")
+                    list(APPEND _hosts ${CMAKE_MATCH_1})
+                endif()
+            endif()
+        endforeach()
+    endforeach()
+    list(REMOVE_DUPLICATES _hosts)
+    # the SPU is the host of a unit beside another one (src/rec/spurun.lisp): src/isel has no host table for it, so it
+    # has no translator of its own
+    list(REMOVE_ITEM _hosts spu)
+    set(${out} "${_hosts}" PARENT_SCOPE)
+endfunction()
+xspe_rec_hosts(cbcaot_rec_hosts)
+
+# Auto-discover cbcaot backends for every ELF C target that src/isa/*/cabi.cmake declares on such a host.
 # Hosts with specialized emit<host>/gen<host> keep their existing vec/opt/eh flags; every other
-# DEFINSN host automatically derives its emitter and plan generator via emitisa.lisp + genisa.lisp.
+# one derives its emitter and plan generator from its DEFINSNs via emitisa.lisp + genisa.lisp.
 set(cbcaot_x86_host_exe OFF)
 if(NOT cbcaot_host_a64 AND NOT cbcaot_host_rv64)
     set(cbcaot_x86_host_exe ON)
@@ -170,7 +209,8 @@ macro(xspe_cabi_target name)
         else()
             set(_cb_target "cbcaot_${_cb_host}")
         endif()
-        if(NOT TARGET ${_cb_target} AND NOT "${_cb_target}" IN_LIST cbcaot_backends)
+        if(_cb_host IN_LIST cbcaot_rec_hosts AND NOT TARGET ${_cb_target}
+                AND NOT "${_cb_target}" IN_LIST cbcaot_backends)
             set(_cb_model "${TG_AOT_MODEL}")
             if(NOT _cb_model AND TG_DEFISA MATCHES "^model/(.+)\\.lisp$")
                 set(_cb_model "${CMAKE_MATCH_1}")
@@ -237,9 +277,6 @@ macro(xspe_cabi_target name)
                 endif()
                 xspe_cbcaot_backend(${_cb_target} ${_cb_host} ${_cb_flags}
                     ISA_FILES ${_cb_isa_files} ISEL_FILES ${_cb_isel_files})
-                if(NOT _cb_host MATCHES "^(x86|i386|a64|a32|rv64|ppc|ppc32|mips|m68k|sh)$" AND NOT XSPE_CBCAOT_ALL)
-                    set(cbcaot_opt_${_cb_target} ON)
-                endif()
                 list(APPEND cbcaot_discovered_targets "${_cb_target}|${_cb_host}|${name}|${TG_ABI}")
             endif()
         endif()
@@ -318,13 +355,8 @@ foreach(t ${cbcaot_backends})
     target_compile_definitions(${t}_objs PRIVATE CTIL_PREFIX=${cbcaot_prefix_${t}} "CTIL_ENV_PREFIX=\"${env}_\"")
     target_include_directories(${t}_objs PRIVATE ${cbcaot_objs_inc})
     target_compile_options(${t}_objs PRIVATE ${XSPE_HOST_C_FLAGS})
-    if(cbcaot_opt_${t})
-        add_executable(${t} EXCLUDE_FROM_ALL $<TARGET_OBJECTS:${t}_objs> $<TARGET_OBJECTS:cbcaot_res_objs>
-            ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.c)
-    else()
-        add_executable(${t} $<TARGET_OBJECTS:${t}_objs> $<TARGET_OBJECTS:cbcaot_res_objs>
-            ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.c)
-    endif()
+    add_executable(${t} $<TARGET_OBJECTS:${t}_objs> $<TARGET_OBJECTS:cbcaot_res_objs>
+        ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.c)
     target_compile_definitions(${t} PRIVATE CTIL_PREFIX=${cbcaot_prefix_${t}} "CTIL_ENV_PREFIX=\"${env}_\""
         "CBCAOT_EXE_PATH=\"${cbcaot_exe_path_${t}}\"")
     target_include_directories(${t} PRIVATE ${cbcaot_res_inc})
