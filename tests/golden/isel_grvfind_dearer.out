@@ -1,0 +1,3 @@
+the same price: taken
+ctil: <src>/src/core/grv.lisp:<line>: grv: the found rule ("bnot" (("ult" CORE::A CORE::B)) (:NODE "ule" CORE::B CORE::A)) makes NV dearer where its inner node is read elsewhere too, and it has no GRV-P-AGAIN: 3, and without it 1: (ERROR "grv: the found rule ~S makes ~A dearer~:[~; where its inner node is read elsewhere too, and it has no GRV-P-AGAIN~]: ~A, and without it ~A" (FIRST CORE::D) CORE::HOST CORE::READ-TWICE (OR (SECOND CORE::D) "no plan") (THIRD CORE::D))
+[exit 1]

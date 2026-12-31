@@ -576,22 +576,25 @@
                 (fits (cons (first r) (second r)) term))))
           (grv-active-rule-list)))
 
-  (defun grv-found-dearer (plans)
+  (defun grv-found-dearer (plans &optional read-twice)
     "the found rules that cost a back end more, whose plans are ((kind price plan) ...): ((rule price-with price-without) ...), the
-     first nil when it has no plan for what the rule makes. A rule of a kind that it has no price for is no rule of its"
+     first nil when it has no plan for what the rule makes. A rule of a kind that it has no price for is no rule of its. READ-TWICE:
+     another node reads the inner one, so that it is there with the rule and without it, and only the outer one goes"
     (labels ((price (x)
                (cond ((or (atom x) (eq (first x) :const)) 0)
                      ((eq (first x) :node) (price (rest x)))
                      (t (let ((own (second (assoc (first x) plans :test #'string=))) (rest (mapcar #'price (rest x))))
                           (and own (notany #'null rest) (reduce #'+ rest :initial-value own)))))))
       (loop for r in *grv-found*
-            for from = (price (cons (first r) (second r))) for to = (price (third r))
+            for both = (price (cons (first r) (second r))) for to = (price (third r))
+            for from = (and both (if read-twice (price (list (first r))) both))
             when (and from (or (null to) (> to from))) collect (list r to from))))
 
-  (defun grv-check-found-prices (host plans)
+  (defun grv-check-found-prices (host plans &optional read-twice)
     "an error when a found rule costs back end HOST more (GRV-FOUND-DEARER), with both prices"
-    (dolist (d (grv-found-dearer plans))
-      (error "grv: the found rule ~S makes ~A dearer: ~A, and without it ~A" (first d) host (or (second d) "no plan") (third d)))))
+    (dolist (d (grv-found-dearer plans read-twice))
+      (error "grv: the found rule ~S makes ~A dearer~:[~; where its inner node is read elsewhere too, and it has no GRV-P-AGAIN~]: ~A, and without it ~A"
+             (first d) host read-twice (or (second d) "no plan") (third d)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-wildcard-p (p)

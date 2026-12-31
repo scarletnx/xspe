@@ -104,6 +104,12 @@
           (dearer '(("bnot" 1 nil) ("ult" 3 nil) ("ule" 3 nil))) (dearer '(("bnot" 0 nil) ("ult" 3 nil) ("ule" 3 nil)))
           (dearer '(("bnot" 1 nil) ("ult" 3 nil) ("ule" 5 nil))) (dearer '(("bnot" 1 nil) ("ult" 3 nil)))
           (dearer '(("ult" 3 nil)))))
+;; and where the inner node is read elsewhere too it stays, so that the made one is paid against the outer one alone. A back end that
+;; fuses mends that once the uses are known (isel_grvagain); one that does not is refused (isel_grvfind_dearer)
+(flet ((twice (plans) (mapcar #'rest (core:grv-found-dearer plans t))))
+  (format t "read twice: even ~S, dearer ~S, no price for the pattern ~S~%"
+          (twice '(("bnot" 3 nil) ("ult" 3 nil) ("ule" 3 nil))) (twice '(("bnot" 1 nil) ("ult" 3 nil) ("ule" 3 nil)))
+          (twice '(("bnot" 1 nil)))))
 
 ;; 10. what a back end needs no fused form of
 (gft-say "a found rule takes the fusion's place" (core:grv-rules-take-p '("bnot" ("ult" 0 1))))

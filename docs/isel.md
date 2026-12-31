@@ -894,7 +894,8 @@ becomes the outer kind on that node again when
   `s_orn2_b32`), where the outer kind costs no more than the made one.
 
 Then the fusions are looked for once more. `isel_grvagain` holds it on random graphs: the same values, and no
-graph dearer.
+graph dearer. A back end without fusions never counts its uses, so a found rule must not cost it more there either:
+`define-grv-plans` asks for that price too, and refuses the back end's plans.
 
 `isel_grvfind` holds what is found against the rules that were by hand before (#6028): the negation of the twelve
 integer comparisons. The next set has a region inside (a γ whose arms are 0 and 1), which is a term with a binder.

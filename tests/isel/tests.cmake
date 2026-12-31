@@ -261,6 +261,8 @@ xspe_eval_test(isel_grvfind ${XSPE_CORE} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PR
 # ... and grv.lisp in a list that lacks their file: refused (exit 1)
 xspe_eval_test(isel_grvfind_missing EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_CORE_FMODEL_EXACT}
     ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${CMAKE_CURRENT_LIST_DIR}/grvfindbad.lisp)
+# ... and a back end that never counts its uses and to which a found rule costs more where they are two: refused (exit 1)
+xspe_eval_test(isel_grvfind_dearer EXPECT_NONZERO ${XSPE_CORE} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvfinddear.lisp)
 # ... and the build's step again with no cache: what a proof calls, its list of files has (cmake/grvlisp.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/grvlisp.cmake)
 add_test(NAME isel_grvfind_cold COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${XSPE_GRV_FOUND_IN}"

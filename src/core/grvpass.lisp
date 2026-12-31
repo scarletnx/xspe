@@ -663,13 +663,15 @@
                                  extra-clauses (populate t)
                                  extra-var leaf-fn leaf-key)
   "Define <PREFIX>-EMIT-KIND (or EMIT-NAME), optionally populate *<PREFIX>-EXPANDED* and backend cost
-   tables, and optionally emit <PREFIX>-FUSE-* switches from proved KINDS, FUSIONS, and EXPAND."
+   tables, and optionally emit <PREFIX>-FUSE-* switches from proved KINDS, FUSIONS, and EXPAND. A back end that
+   does not fuse never counts a node's uses: no found rule may cost it more where the inner node is read twice."
   (let* ((pkg (symbol-package prefix))
          (exp-sym (intern (format nil "*~A-EXPANDED*" prefix) pkg))
          (fn-sym (or emit-name (intern (format nil "~A-EMIT-KIND" prefix) pkg)))
          (x-sym (intern "X" pkg))
          (k-sym (gensym "K"))
          (eff-fuse (if (eq fuse-fn :default) emit-fn fuse-fn)))
+    (unless eff-fuse (grv-check-found-prices backend kinds t))
     `(progn
        ,@(when populate
            `((grv-populate-backend-tables ,exp-sym ,backend ,kinds ,expand
