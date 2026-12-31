@@ -1083,7 +1083,7 @@
 
 (defun rec-chain-arg ()
   "where a linked block's chain record's address is, from the stack pointer after the entry (derived from DEFABI):
-   at +X86-CALL-AREA+ on register-arg ABIs (0 on SysV x86-64, 32 on Win64), or arg 2 on the caller's stack on IA-32"
+   at +X86-CALL-AREA+ on register-arg ABIs (0 on SysV x86-64), or arg 2 on the caller's stack on IA-32"
   (if (rec-x86-has-reg-args-p)
       +x86-call-area+
       (+ (rec-stack-pad) (* +x86-slot-bytes+ *rec-npush*) +x86-entry-misalign+ (* 2 +x86-slot-bytes+))))
