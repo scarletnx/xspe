@@ -157,7 +157,7 @@
     (check "a ps2 build's title and a ps3 build's, whole"
            (title-of 50)
            (cond ((string= machine "ps2")
-                  (format nil "ps2-r5900-hle (50 FPS) - paced, deterministic scheduler, 0000000, ~A, the reference device~A" host cost))
+                  (format nil "ps2-r5900-hle (50 FPS) - paced, host threads, 0000000, ~A, the reference device~A" host cost))
                  ((string= machine "ps3")
                   (format nil "ps3-cell-~A (50 FPS) - paced, host threads, 0000000, ~A, the reference device~A" mode host cost))
                  (t (title-of 50))))
