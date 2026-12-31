@@ -77,9 +77,14 @@
   nil)
 
 ;;; ---- the drawing state of a primitive ---------------------------------------------------------
-;;; Decoded once per primitive from the context's registers.
+;;; Decoded from the context's registers into *GD* and said in the abstract graphics state, both only when what they are
+;;; made of changed: PRIM's attributes, or one of the registers that the decoding reads (DEFINE-GS-DECODE takes them out
+;;; of its own forms, so none is listed by hand). Values are compared, not writes counted: a game writes the same values
+;;; again and again, primitive after primitive. The vertices are said for each primitive (GS-STATE).
 
 (defstruct (gd (:conc-name gd-))
+  (kept 0 :type (unsigned-byte 8))      ; 1: decoded, and the abstract state said from it (GS-STATE-FORGET: 0)
+  (ofx 0 :type (unsigned-byte 32)) (ofy 0 :type (unsigned-byte 32))
   (attr 0 :type (unsigned-byte 32))     ; PRIM's bits as they count for it
   (fbp 0 :type (unsigned-byte 32)) (fbw 0 :type (unsigned-byte 32)) (fpsm 0 :type (unsigned-byte 8))
   (fbmsk 0 :type (unsigned-byte 32))
@@ -111,14 +116,50 @@
 ;; that crosses a line or a page gives its value to no load
 (define-aligned *gd* 64)
 
-(defun gs-setup (g attr)
-  "decode the registers of the primitive's context into *GD*"
-  (declare (type gsm g) (type (unsigned-byte 32) attr))
-  (let* ((d *gd*) (ctx (gs-field PRIM ctxt attr))
-         (frame (greg frame ctx)) (zbuf (greg zbuf ctx)) (test (greg test ctx)) (alpha (greg alpha ctx))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun gs-register-forms (form found)
+    "FOUND with the (GREG ...) forms of FORM that it does not have"
+    (cond ((atom form) found)
+          ((eq (car form) 'greg) (if (member form found :test #'equal) found (cons form found)))
+          (t (gs-register-forms (cdr form) (gs-register-forms (car form) found))))))
+
+(defmacro define-gs-decode (name (g attr ctx d) doc &body body)
+  "(NAME G ATTR) -> 1 after BODY, with CTX the context of ATTR's and D *GD*; 0, and no BODY, when ATTR and every
+   register that BODY reads by GREG are those of the last time. *GD* and the abstract state are of the one GS that
+   draws: GS-RESET and GS-STATE-FORGET make the next primitive decode and say them again"
+  (let* ((forms (reverse (gs-register-forms body nil)))
+         (vars (loop for i below (length forms) collect (intern (format nil "IN~D" i) :isa.gs)))
+         (seen (intern (format nil "*~A-IN*" name) :isa.gs)))
+    `(progn
+       (defvar ,seen (make-array ,(length forms) :element-type '(unsigned-byte 64) :initial-element 0))
+       (declaim (type (simple-array (unsigned-byte 64) (,(length forms))) ,seen))
+       (defun ,name (,g ,attr)
+         ,doc
+         (declare (type gsm ,g) (type (unsigned-byte 32) ,attr))
+         (let* ((,d *gd*) (,ctx (gs-field PRIM ctxt ,attr))
+                ,@(mapcar #'list vars forms))
+           (declare (type (unsigned-byte 64) ,@vars))
+           (if (and (= (gd-kept ,d) 1) (= (gd-attr ,d) ,attr)
+                    ,@(loop for v in vars for i from 0 collect `(= ,v (aref ,seen ,i))))
+               0
+               (progn
+                 (setf (gd-kept ,d) 1 ,@(loop for v in vars for i from 0 append `((aref ,seen ,i) ,v)))
+                 ,@(sublis (mapcar #'cons forms vars) body :test #'equal)
+                 1)))))))
+
+(defun gs-state-forget ()
+  "the next primitive decodes and says its registers again: a loaded save state has another abstract state, and
+   another GS its own"
+  (setf (gd-kept *gd*) 0)
+  nil)
+
+(define-gs-decode gs-setup (g attr ctx d)
+  "decode the registers of the primitive's context into *GD* -> 1; 0 when it already is their decoding"
+  (let* ((frame (greg frame ctx)) (zbuf (greg zbuf ctx)) (test (greg test ctx)) (alpha (greg alpha ctx))
          (tex0 (greg tex0 ctx)) (clamp (greg clamp ctx)) (sc (greg scissor ctx)) (texa (greg texa))
-         (fpsm (gs-field FRAME psm frame)))
+         (off (greg xyoffset ctx)) (fpsm (gs-field FRAME psm frame)))
     (setf (gd-attr d) attr
+          (gd-ofx d) (ldb (byte 16 0) off) (gd-ofy d) (ldb (byte 16 32) off)
           (gd-fbp d) (* 32 (gs-field FRAME fbp frame)) (gd-fbw d) (gs-field FRAME fbw frame) (gd-fpsm d) fpsm
           (gd-fbmsk d) (gs-field FRAME fbmsk frame)
           (gd-zbp d) (* 32 (gs-field ZBUF zbp zbuf)) (gd-zpsm d) (logior #x30 (gs-field ZBUF psm zbuf))
@@ -146,16 +187,16 @@
           (gd-mmag d) (gs-field TEX1 mmag (greg tex1 ctx))
           (gd-scx0 d) (gs-field SCISSOR scax0 sc) (gd-scx1 d) (gs-field SCISSOR scax1 sc)
           (gd-scy0 d) (gs-field SCISSOR scay0 sc) (gd-scy1 d) (gs-field SCISSOR scay1 sc)
-          (gd-scanmsk d) (logand (greg scanmsk) 3)))
-  nil)
+          (gd-scanmsk d) (logand (greg scanmsk) 3))))
 
 ;;; ---- the abstract graphics state of a primitive ----------------------------------------------
 ;;; What the context's registers mean for the primitive about to be drawn,
 ;;; said in the abstract graphics state (src/core/gfx.lisp, docs/gfx.md),
-;;; so that a presenter draws it as the reference below does: written per
-;;; primitive, from *GD*, since the two contexts' registers are only
-;;; chosen when a primitive is drawn (PRIM.CTXT). Each kick is one
-;;; primitive: the queue already resolved strips and fans.
+;;; so that a presenter draws it as the reference below does: written from
+;;; *GD* when that was decoded anew (GS-STATE-REGISTERS), since the two
+;;; contexts' registers are only chosen when a primitive is drawn
+;;; (PRIM.CTXT), and the vertices for each primitive (GS-STATE). Each kick
+;;; is one primitive: the queue already resolved strips and fans.
 
 (defun gs-psm-format (psm)
   "the texel format code of PSM (src/core/texfmt.lisp)"
@@ -197,23 +238,17 @@
     (0 (gfx-code address-mode repeat)) (1 (gfx-code address-mode clamp-to-edge))
     (2 (gfx-code address-mode region-clamp)) (t (gfx-code address-mode region-repeat))))
 
-(defun gs-state (g attr)
-  "the primitive of attributes ATTR, its queued vertices and *GD*'s registers as the abstract state; its draw"
+(defun gs-state-registers (g attr)
+  "what the primitive of attributes ATTR takes from *GD*'s registers, as the abstract state"
   (declare (type gsm g) (type (unsigned-byte 32) attr))
   (let* ((gfx (gsm-gfx g)) (d *gd*) (p (logand attr 7)) (n (gs-prim-vertices p))
-         (off (greg xyoffset (gs-field PRIM ctxt attr))) (fpsm (gd-fpsm d)) (indexed (gs-indexed-p (gd-tpsm d))))
+         (fpsm (gd-fpsm d)) (indexed (gs-indexed-p (gd-tpsm d))))
     (setf (gs primitive topology) (case p
                                     (0 (gfx-code topology point-list)) ((1 2) (gfx-code topology line-list))
                                     (6 (gfx-code topology rectangle-list)) (t (gfx-code topology triangle-list)))
           (gs immediate count) n
-          (gs coordinates offset-x) (- (ldb (byte 16 0) off)) (gs coordinates offset-y) (- (ldb (byte 16 32) off))
+          (gs coordinates offset-x) (- (gd-ofx d)) (gs coordinates offset-y) (- (gd-ofy d))
           (gs coordinates xy-fraction) 4 (gs coordinates uv-fraction) 4 (gs coordinates perspective) (- 1 (gd-fst d)))
-    (dotimes (i n)
-      (setf (gs immediate i x) (aref (gsm-vx g) i) (gs immediate i y) (aref (gsm-vy g) i)
-            (gs immediate i z) (aref (gsm-vz g) i) (gs immediate i color) (aref (gsm-vc g) i)
-            (gs immediate i u) (aref (gsm-vu g) i) (gs immediate i v) (aref (gsm-vv g) i)
-            (gs immediate i s) (aref (gsm-vs g) i) (gs immediate i tt) (aref (gsm-vt g) i)
-            (gs immediate i q) (aref (gsm-vq g) i) (gs immediate i fog) (aref (gsm-vf g) i)))
     ;; where it lands
     (setf (gs scissor count) 1 (gs scissor 0 x) (gd-scx0 d) (gs scissor 0 y) (gd-scy0 d)
           (gs scissor 0 width) (if (>= (gd-scx1 d) (gd-scx0 d)) (+ 1 (- (gd-scx1 d) (gd-scx0 d))) 0)
@@ -261,10 +296,23 @@
           (gs sampler 0 region-v0) (gd-minv d) (gs sampler 0 region-v1) (gd-maxv d)
           (gs sampler 0 mag-filter) (if (= (gd-mmag d) 1) (gfx-code filter linear) (gfx-code filter nearest))
           (gs sampler 0 min-filter) (if (= (gd-mmag d) 1) (gfx-code filter linear) (gfx-code filter nearest))
-          (gs sampler 0 mipmap-mode) (gfx-code mipmap-mode none))
+          (gs sampler 0 mipmap-mode) (gfx-code mipmap-mode none)))
+  nil)
+
+(defun gs-state (g attr)
+  "the primitive of attributes ATTR, whose registers GS-STATE-REGISTERS said, and its queued vertices; its draw"
+  (declare (type gsm g) (type (unsigned-byte 32) attr))
+  (let* ((gfx (gsm-gfx g)) (d *gd*) (n (gs-prim-vertices (logand attr 7))))
+    (dotimes (i n)
+      (setf (gs immediate i x) (aref (gsm-vx g) i) (gs immediate i y) (aref (gsm-vy g) i)
+            (gs immediate i z) (aref (gsm-vz g) i) (gs immediate i color) (aref (gsm-vc g) i)
+            (gs immediate i u) (aref (gsm-vu g) i) (gs immediate i v) (aref (gsm-vv g) i)
+            (gs immediate i s) (aref (gsm-vs g) i) (gs immediate i tt) (aref (gsm-vt g) i)
+            (gs immediate i q) (aref (gsm-vq g) i) (gs immediate i fog) (aref (gsm-vf g) i)))
     ;; the CLUT buffer, when an indexed texture reads it and a load changed it since it was last said (not
     ;; while a presenter holds it: said when it comes back)
-    (when (and indexed (= (gd-tme d) 1) (/= (gsm-clut-said g) (gsm-clut-loads g)) (= (gsm-clut-there g) 0))
+    (when (and (= (gd-tme d) 1) (gs-indexed-p (gd-tpsm d)) (/= (gsm-clut-said g) (gsm-clut-loads g))
+               (= (gsm-clut-there g) 0))
       (dotimes (i 256) (setf (gs clut i value) (aref (gsm-clut g) i)))
       (setf (gsm-clut-said g) (gsm-clut-loads g)))
     (gfx-draw gfx (gfx-code draw-kind direct) n 1 0 0 0))
@@ -361,7 +409,8 @@
 (defun gs-draw-prim (g attr)
   "draw the primitive whose vertices are queued, with attributes ATTR"
   (declare (type gsm g) (type (unsigned-byte 32) attr))
-  (gs-setup g attr)
+  (when (= (gs-setup g attr) 1)
+    (gs-state-registers g attr))
   (gs-state g attr)
   (gs-traced g attr)
   (setf (gsm-prims g) (wrap 64 (+ (gsm-prims g) 1)))
