@@ -25,7 +25,9 @@
 ;;;; Encodings are strings of bytes as they lie in memory. After one, SETTLE more steps (of the ISA's no-op) may
 ;;;; have to go by before its result is there: a branch's or a load's delay slots, part of the encoding found.
 ;;;;
-;;;; What an ISA says (MOP-SOLVE): its step function, the constructor and the mode of its state, the registers.
+;;;; What an ISA says (MOP-SOLVE): its step function, the constructor and the mode of its state, the registers. These
+;;;; are the files tools/cbcaot/solve/<name>.lisp; what comes out, as a DEFMOPS, is tools/cbcaot/mops/<name>.lisp. With
+;;;; that table loaded before the declaration nothing is searched: each of its entries is run and checked (MOP-CHECK).
 
 (in-package :core)
 
@@ -217,6 +219,8 @@
         (li (d const)) (addi (d (+ x const))) (ori (d (logior x const))) (xori (d (logxor x const))))
       (values after nil nil))))
 
+(defun mop-pages () (+ (hash-table-count *guest-memory*) (hash-table-count *guest-wide-memory*)))
+
 (defun mop-holds (m key const bytes steps)
   "do BYTES do KEY, from fresh states?"
   (prog1 (mop-holds-1 m key const bytes steps)
@@ -253,15 +257,21 @@
         (when (member (first key) '(ld ldb ldbs ldbm st stb))
           (let ((ea (logand (1- (ash 1 (mopm-word m)))
                             (+ const (nth (position (third key) (mopm-names m)) before)))))
-            (when (or (> ea #xFFFFF) (< (- (mopm-code m) 64) ea (+ (mopm-code m) 128))) (return nil))
+            (when (> ea #xFFFFF) (return nil))
+            ;; on the code itself: the code goes elsewhere
+            (when (< (- (mopm-code m) 64) ea (+ (mopm-code m) 128))
+              (setf (mopm-code m) (+ (mopm-code m) #x200))
+              (mop-put-code m bytes))
             (dotimes (i wb) (mop-poke (+ ea i) (mop-random 8)))))
         (multiple-value-bind (after pc store) (mop-expect m key const before)
           (let* ((places (append (mop-data-places m before) (mop-data-places m after))) (there nil))
           ;; not 0, or a semaphore that clears them is not seen (the machine's own places are below 10000h)
           (dolist (a places) (when (and (>= a #x10000) (= (mop-byte a) 0)) (mop-put8 a (logior 1 (mop-random 8)))))
           (setq there (mapcar #'mop-byte places))
-          (multiple-value-bind (got gpc) (mop-run m bytes before steps t (= n 0))
+          (let ((pages (mop-pages))) (multiple-value-bind (got gpc) (mop-run m bytes before steps t (= n 0))
             (let ((ok (and got (equal got after)
+                           ;; no access where another register points: the memory has no new page
+                           (= pages (mop-pages))
                            (or store (equal there (mapcar #'mop-byte places)))
                            (= gpc (or pc (+ (mopm-code m) (length bytes) (* (1- steps) (length (mopm-nop m))))))
                            (if store
@@ -272,7 +282,7 @@
                 (unless (and store (<= (first store) a (+ (first store) (second store) -1))) (setq stray t))
                 (mop-restore (list a)))
               (when store (loop for i below wb do (mop-restore (list (+ (first store) i)))))
-              (unless (and ok (not stray)) (return nil))))))))))
+              (unless (and ok (not stray)) (return nil)))))))))))
 
 ;;; ---- slots -----------------------------------------------------------------------------------
 
@@ -329,6 +339,13 @@
 (defun mop-sum (base weights bits mask) "the constant with the slot's BITS (a list of 0 and 1) flipped"
   (logand mask (+ base (loop for (nil . w) in weights for b in bits sum (if (= b 1) w 0)))))
 
+(defun mop-settings (n more)
+  "settings (lists of 0 and 1) to check a slot of N bits with: every one of a short slot, whose field may stand for 8
+   where it is 0 (M68K's ADDQ), else the result of MORE, called with the count 0, 1, 2"
+  (if (<= n 6)
+      (loop for v below (ash 1 n) collect (loop for i below n collect (logand 1 (ash v (- i)))))
+      (loop for k below 3 collect (funcall more k))))
+
 (defun mop-slot (m key bytes steps base)
   "((bit . weight) ...) of the constant of KEY in BYTES; the weights of the bits as they are flipped from BYTES'"
   (let* ((mask (1- (ash 1 (mopm-word m)))) (half (ash 1 (1- (mopm-word m)))) (out nil))
@@ -344,8 +361,8 @@
       (dolist (x out keep)
         (let ((try (append keep (list x))))
           (when (and (not (find (cdr x) keep :key #'cdr))
-                     (dotimes (n 3 t)
-                       (let* ((bits (loop for y in try collect (if (or (= n 0) (eq y x)) 1 (mop-random 1)))) (b bytes)
+                     (dolist (bits (mop-settings (length try) (lambda (n) (loop for y in try collect (if (or (= n 0) (eq y x)) 1 (mop-random 1))))) t)
+                       (let* ((b bytes)
                               (c (mop-sum base try bits mask)))
                          (loop for (bit . nil) in try for v in bits when (= v 1) do (setq b (mop-flip b bit)))
                          (unless (if (member (first key) '(ld ldb ldbs ldbm st stb))
@@ -396,7 +413,9 @@
             ;; a load of a constant's high part (LUI) is another operation than one of its low part
             (when (and (eq (first key) 'li) w (>= (reduce #'min w) 256))
               (setq key (list 'lih (second key)) old (cdr (assoc key *mop-found* :test #'equal))))
-            (when (or (null old) (mop-better-p new old))
+            ;; checked as a table's entry is, twice, before a better one goes for it
+            (when (and (or (null old) (mop-better-p new old))
+                       (mop-entry-holds m (cons key new)) (mop-entry-holds m (cons key new)))
               (setq *mop-found* (cons (cons key new) (remove key *mop-found* :key #'car :test #'equal))))))))))
 
 (defun mop-try (m bytes)
@@ -555,13 +574,40 @@
                            (dotimes (d 3)
                              (loop for k from 1 below w do (mop-coupled-try m isa i regs free d k)))))))))))))
 
+(defun mop-table (name)
+  "the DEFMOPS that is loaded for NAME, or nil"
+  (let ((v (find-symbol "*MOPS*" :core))) (and v (boundp v) (gethash name (symbol-value v)))))
+
 (defun mop-report (m)
-  (let ((all (sort (copy-list *mop-found*) #'string< :key (lambda (x) (prin1-to-string (car x))))))
-    (format t "~&(~S ~S ~S~%" (mopm-name m) (mopm-word m) (mopm-order m))
-    (dolist (x all) (let ((*package* (find-package :core)))
-                      (format t " ~S~%" (append (butlast x) (list (string (car (last x))))))))
-    (format t " )~%")
+  "the operations found, as mopcomp.lisp's DEFMOPS"
+  (let ((all (sort (copy-list *mop-found*) #'string< :key (lambda (x) (prin1-to-string (car x))))) (*package* (find-package :core)))
+    (format t "~&(in-package :core)~%(defmops ~S ~D ~(~S~) ~(~S~)" (mopm-name m) (mopm-word m) (mopm-order m) (mopm-nop m))
+    (dolist (x all) (format t "~% ~(~S~)" (append (butlast x) (list (string (car (last x)))))))
+    (format t ")~%")
     all))
+
+(defun mop-entry-holds (m x)
+  "does the entry X of a table do what it says, with its constant as found and with settings of its slot?"
+  (destructuring-bind (key bytes settle base slot insn) x
+    (declare (ignore insn))
+    (let ((key (if (eq (first key) 'lih) (list 'li (second key)) key)) (mask (1- (ash 1 (mopm-word m)))))
+      (flet ((near (c) (or (not (member (first key) '(ld ldb ldbs ldbm st stb))) (< c #x4000) (> c (- mask #x4000)))))
+        (and (mop-holds m key base bytes (1+ settle))
+             (or (null slot)
+                 (dolist (bits (mop-settings (length slot) (lambda (n) (if (= n 0) (loop for nil in slot collect 1) (loop for nil in slot collect (mop-random 1))))) t)
+                   (let* ((c (mop-sum base slot bits mask)) (b bytes))
+                     (loop for (bit . nil) in slot for v in bits when (= v 1) do (setq b (mop-flip b bit)))
+                     (when (and (near c) (not (mop-holds m key c b (1+ settle)))) (return nil))))))))))
+
+(defun mop-check (m table)
+  "every entry of TABLE, a DEFMOPS' (word order nop . entries), run again; an error names those that do not hold"
+  (mop-fill m)
+  (let ((bad nil))
+    (unless (and (eql (first table) (mopm-word m)) (eq (second table) (mopm-order m)) (equal (third table) (mopm-nop m)))
+      (error "~A: the table's word, order or no-op is not the declaration's" (mopm-name m)))
+    (dolist (x (cdddr table)) (mop-forget-pages) (unless (mop-entry-holds m x) (push (list (first x) (sixth x)) bad)))
+    (format t "~A: ~D operations, ~D wrong~%" (mopm-name m) (length (cdddr table)) (length bad))
+    (when bad (error "~A: operations that do not hold: ~S" (mopm-name m) (nreverse bad)))))
 
 (defun mop-missing (m)
   "print the operations that the translation takes and were not found"
@@ -626,9 +672,14 @@
                  :exc (lambda (,cpu) (if (and (eql ,(or exc (exct-place (find-exceptions state))) 0) (eql ,(or stop 0) 0)) 0 1))
                  :regw ,regw :main ,(if via 6 5) :align ,align :pad ,pad :settle ,settle :nop ',nop :fix ',fix :tail ',tail :units ,units :only ',only)))
          (setq *mopm* m *mop-wide* ,wide *mop-found* nil *mop-tries* (make-hash-table :test 'equal))
-         (let ((n (mop-search m)))
-           (mop-shifts m)
-           (mop-coupled-shifts m)
-           (format t "~&; ~D candidates, ~D operations~%" n (length *mop-found*)))
-         (mop-missing m)
-         (mop-report m)))))
+         (cond ((mop-table ,name) (mop-check m (mop-table ,name)))
+               (t (format t ";;;; ~A.lisp - what MOP-SOLVE found for ~A (src/rec/mopsolv.lisp): generated, not edited.~%" ,name ,name)
+                  (format t ";;;; SPDX-License-Identifier: GPL-3.0-or-later~%")
+                  (let ((n (mop-search m)))
+                    (mop-shifts m)
+                    (mop-coupled-shifts m)
+                    (format t "~&; ~D candidates, ~D operations~%" n (length *mop-found*)))
+                  ;; once more with other samples: what held by chance goes
+                  (setq *mop-found* (remove-if-not (lambda (x) (mop-entry-holds m x)) *mop-found*))
+                  (mop-missing m)
+                  (mop-report m)))))))

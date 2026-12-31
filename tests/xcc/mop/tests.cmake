@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# cbcaot_mop (docs/guides/executables.md).
+# mop_table_NAME: each entry of tools/cbcaot/mops/NAME.lisp run on the ISA's own step function, as solve/NAME.lisp says.
+# mop_solve_NAME: a target, not in `all`: the search again, into mops/NAME.lisp (some minutes to half an hour).
+# mop_run_NAME: all.c and prog.c linked by xcc for the machine, then run where a runner is installed: uc.py with Python's
+# `unicorn` module, qr.py with the machine's qemu-system.
+set(mop_t ${CMAKE_CURRENT_LIST_DIR})
+set(mop_d ${PROJECT_SOURCE_DIR}/tools/cbcaot)
+
+# the files of the ISA in src/isa/DIR for MODEL, with no machine's bus
+function(mop_isa_files out dir model)
+    get_filename_component(b ${dir} NAME)
+    if(b STREQUAL "ppc" OR b STREQUAL "mips")
+        cmake_language(CALL xspe_${b}_files l ${model} OFF)
+    elseif(model AND COMMAND xspe_${b}_files)
+        cmake_language(CALL xspe_${b}_files l ${model})
+    else()
+        string(TOUPPER ${b} u)
+        set(l ${XSPE_${u}})
+    endif()
+    set(${out} "${l}" PARENT_SCOPE)
+endfunction()
+
+file(GLOB mop_solves CONFIGURE_DEPENDS ${mop_d}/solve/*.lisp)
+foreach(f ${mop_solves})
+    get_filename_component(n ${f} NAME_WE)
+    file(READ ${f} text LIMIT 500)
+    if(NOT text MATCHES "; isa: ([^ \n]+) ?([^\n]*)\n")
+        message(FATAL_ERROR "${f}: no line with isa: DIR MODEL")
+    endif()
+    set(dir ${CMAKE_MATCH_1})
+    set(model ${CMAKE_MATCH_2})
+    mop_isa_files(files ${dir} "${model}")
+    set(in ${XSPE_CORE} ${files} ${PROJECT_SOURCE_DIR}/src/rec/mopsolv.lisp)
+    if(EXISTS ${mop_d}/mops/${n}.lisp)
+        set(l ${in} ${PROJECT_SOURCE_DIR}/src/rec/mopcomp.lisp ${mop_d}/mops/${n}.lisp ${f})
+        list(REMOVE_DUPLICATES l)
+        add_test(NAME mop_table_${n} COMMAND ctil --eval ${l})
+        set_tests_properties(mop_table_${n} PROPERTIES TIMEOUT 300)
+    endif()
+    list(APPEND in ${f})
+    list(REMOVE_DUPLICATES in)
+    add_custom_target(mop_solve_${n}
+        COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:ctil>;--eval;${in}" -DOUT=${mop_d}/mops/${n}.lisp -P ${mop_t}/solve.cmake
+        DEPENDS ctil COMMENT "MOP-SOLVE: ${n}" VERBATIM)
+endforeach()
+
+# machine, target of xcc, runner: "uc", or the qemu-system
+set(mop_machines
+    "mipsel|mipsel-o32|uc" "m68k|m68k-sysv|uc" "ppc32|ppc32-sysv|uc" "arm|arm-aapcs|uc" "rv32|riscv32-ilp32|uc"
+    "rv64|riscv64-lp64|uc" "sparc32|sparc-sysv|uc" "sh4|sh-elf|sh4" "la64|loongarch64-lp64d|loongarch64"
+    "or1k|or1k-elf|or1k" "alpha|alpha-sysv|alpha" "microblaze|microblaze-elf|microblaze" "hppa32|hppa32-sysv|hppa")
+if(TARGET cbcaot_mop)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND AND NOT DEFINED XSPE_PY_UNICORN)
+        execute_process(COMMAND ${Python3_EXECUTABLE} -c "import unicorn" RESULT_VARIABLE r OUTPUT_QUIET ERROR_QUIET)
+        if(r EQUAL 0)
+            set(r ON)
+        else()
+            set(r OFF)
+        endif()
+        set(XSPE_PY_UNICORN ${r} CACHE BOOL "Python has the module unicorn (tests/xcc/mop/uc.py)")
+    endif()
+    foreach(m ${mop_machines})
+        string(REPLACE "|" ";" m "${m}")
+        list(GET m 0 n)
+        list(GET m 1 target)
+        list(GET m 2 how)
+        set(run)
+        if(how STREQUAL "uc")
+            if(XSPE_PY_UNICORN)
+                set(run ${Python3_EXECUTABLE} ${mop_t}/uc.py)
+            endif()
+        elseif(Python3_Interpreter_FOUND)
+            find_program(XSPE_QEMU_SYSTEM_${how} qemu-system-${how})
+            if(XSPE_QEMU_SYSTEM_${how})
+                set(run ${Python3_EXECUTABLE} ${mop_t}/qr.py ${n})
+            endif()
+        endif()
+        add_test(NAME mop_run_${n}
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DMOP=$<TARGET_FILE:cbcaot_mop> -DTARGET=${target} "-DRUN=${run}"
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mop_run_${n} -P ${mop_t}/run.cmake)
+        set_tests_properties(mop_run_${n} PROPERTIES TIMEOUT 300)
+    endforeach()
+endif()
