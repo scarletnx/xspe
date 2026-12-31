@@ -19,7 +19,6 @@
 (in-package :dev.irq.i8259)
 
 (defconstant +rf-sfnm+ 0)
-(defconstant +rf-smm+ 1)
 (defconstant +rf-8080+ 2)
 
 (defstruct (i8259 (:include dev) (:conc-name i8259-))
@@ -36,13 +35,21 @@
   (read-isr 0 :type u8)       ; OCW3: a read at A0 0 gives ISR (1) or IRR (0)
   (poll 0 :type u8)           ; OCW3's poll: the next read at A0 0 is the poll word
   (rotate-aeoi 0 :type u8)
+  (special-mask 0 :type u8)   ; OCW3's special mask mode: an input in service that is masked holds up no other
   (slave-p 0 :type u8))       ; 1: the machine's slave (for its log)
 
 (defun i8259-reset (c)
   (declare (type i8259 c))
   (setf (i8259-irr c) 0 (i8259-isr c) 0 (i8259-imr c) 0 (i8259-lines c) 0 (i8259-base c) 0 (i8259-lowest c) 7
         (i8259-icw c) 0 (i8259-icw1 c) 0 (i8259-icw4 c) 0 (i8259-read-isr c) 0 (i8259-poll c) 0
-        (i8259-rotate-aeoi c) 0)
+        (i8259-rotate-aeoi c) 0 (i8259-special-mask c) 0)
+  nil)
+
+(defun i8259-withdraw (c n)
+  "input IRn went low before its acknowledge: an edge's request goes too ([8259A], \"Interrupt Triggered by Edge\": the
+   input stays high until the first INTA); for a machine whose sources give pulses"
+  (declare (type i8259 c) (type u32 n))
+  (setf (i8259-irr c) (logand (i8259-irr c) (wrap 8 (lognot (ash 1 n)))))
   nil)
 
 (defun level-p (c n)
@@ -83,7 +90,9 @@
   "the input whose request the chip would give the CPU now (INT high), or -1"
   (declare (type i8259 c))
   (let ((req (highest c (logand (i8259-irr c) (wrap 8 (lognot (i8259-imr c))))))
-        (svc (highest c (i8259-isr c))))
+        (svc (highest c (if (= (i8259-special-mask c) 1)
+                            (logand (i8259-isr c) (wrap 8 (lognot (i8259-imr c))))
+                            (i8259-isr c)))))
     (declare (type u32 req svc))
     (cond ((or (= req 8) (/= (i8259-icw c) 0)) -1)
           ((or (= svc 8) (< (prio c req) (prio c svc))) req)
@@ -114,7 +123,7 @@
   "ICW1: the sequence starts; the edge detection, IMR and ISR start over ([8259A], \"Initialization\")"
   (declare (type i8259 c) (type u8 v))
   (setf (i8259-icw1 c) v (i8259-icw c) 2 (i8259-imr c) 0 (i8259-isr c) 0 (i8259-irr c) 0 (i8259-lowest c) 7
-        (i8259-read-isr c) 0 (i8259-poll c) 0 (i8259-lines c) 0)
+        (i8259-read-isr c) 0 (i8259-poll c) 0 (i8259-lines c) 0 (i8259-special-mask c) 0)
   (unless (logbitp 0 v) (setf (i8259-icw4 c) 0))
   nil)
 
@@ -139,7 +148,7 @@
   (declare (type i8259 c) (type u8 v))
   (when (logbitp 1 v) (setf (i8259-read-isr c) (logand v 1)))
   (when (logbitp 2 v) (setf (i8259-poll c) 1))
-  (when (logbitp 6 v) (dev-refuse c +rf-smm+ "i8259: the special mask mode (OCW3 " (hex v 2) ") is not described"))
+  (when (logbitp 6 v) (setf (i8259-special-mask c) (ldb (byte 1 5) v)))
   nil)
 
 (defun i8259-poll-word (c)

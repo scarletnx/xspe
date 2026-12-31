@@ -16,7 +16,7 @@
 ;;;; program set. The calendar is [CIVIL]'s days_from_civil and
 ;;;; civil_from_days. Registers:
 ;;;;
-;;;;   A  bit 7 UIP (never set: an update is instantaneous here), bits 6:4
+;;;;   A  bit 7 UIP (an update is instantaneous here: set before it where the machine asks, UIP-TICKS), bits 6:4
 ;;;;      the divider, 3:0 the periodic rate (1 and 2 are 256 and 128 Hz,
 ;;;;      3-15 are 32768 >> (rate - 1) Hz)
 ;;;;   B  bit 7 SET (the time stops; the registers take writes), 6 PIE, 5 AIE,
@@ -40,7 +40,16 @@
   (now 0 :type u64)            ; the last NOW given, 32.768 kHz ticks
   (held 0 :type u64)           ; the time when SET was raised, in seconds since 1970
   (pseen 0 :type u64)          ; periodic periods taken
-  (useen 0 :type u64))         ; seconds taken (update-ended)
+  (useen 0 :type u64)          ; seconds taken (update-ended)
+  (uip-ticks 0 :type u32))     ; how long before a second register A shows UIP, 0: never (a machine sets it)
+
+(defconstant +uip-ticks+ 73)   ; [MC146818]: tBUC, 244 us, then the update cycle tUC, 1984 us, at 32.768 kHz
+(defun uip (r)
+  "register A's UIP: 80h while an update is near, unless SET holds the clock"
+  (declare (type rtc r))
+  (if (and (> (+ (mod (rtc-now r) +rtc-hz+) (rtc-uip-ticks r)) +rtc-hz+) (not (logbitp 7 (aref (rtc-ram r) #xB))))
+      #x80
+      0))
 
 (defun rtc-reset (r)
   "the clock at power-on (CMOS RAM is battery backed: the machine fills it): register A 26h, B 02h (24-hour, BCD), D 80h"
@@ -167,7 +176,8 @@
 (defdevreg mc146818 alarm (#x01 :count 3 :stride 2) :place (aref (rtc-ram r) (+ 1 (* 2 i))))
 (defdevreg mc146818 date  (#x06 :count 4) :keep 0 :read (time-field r (+ 6 i))
   :write ((when (logbitp 7 (aref (rtc-ram r) #xB)) (set-field r (+ 6 i) v))))
-(defdevreg mc146818 register-a #x0A :place (aref (rtc-ram r) #xA) :read (logand (aref (rtc-ram r) #xA) #x7F))   ; UIP: never
+(defdevreg mc146818 register-a #x0A :place (aref (rtc-ram r) #xA)
+  :read (logior (logand (aref (rtc-ram r) #xA) #x7F) (uip r)))
 (defdevreg mc146818 register-b #x0B :place (aref (rtc-ram r) #xB)
   :write ((when (and (logbitp 7 v) (not (logbitp 7 old))) (setf (rtc-held r) (clock r)))
           (when (and (logbitp 7 old) (not (logbitp 7 v)))
