@@ -88,6 +88,11 @@
 (defun eu-neg (o) "operand O negated" (declare (type u64 o)) (logior o (ash 1 28)))
 (defun eu-abs (o) "the absolute value of operand O" (declare (type u64 o)) (logior o (ash 1 29)))
 
+(defun eu-cmod-swapped (cmod)
+  "the condition of a comparison whose sources change places: g (3) and l (5), ge (4) and le (6); z, nz and none (below 3) stay"
+  (declare (type u32 cmod))
+  (cond ((< cmod 3) cmod) ((< cmod 5) (+ cmod 2)) (t (- cmod 2))))
+
 (defun eu-ctl (pred inv nomask cmod flag sat eot)
   "a control word: predicate control PRED (0 none, 1 normal), INV, NOMASK, the condition modifier CMOD,
    the flag register FLAG (0 f0.0, 1 f1.0 ...: register 1 bit, subregister 1 bit), SAT, EOT"

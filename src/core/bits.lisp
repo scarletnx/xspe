@@ -267,6 +267,15 @@
           ((consp x) (and (not (eq (car x) 'quote)) (some (lambda (y) (mentions-name-p y name)) x)))
           (t nil)))
 
+  (defun bitwise-on-a-bit (form)
+    "FORM, a bitwise operation on words of any width, on one bit of each: its complement is an XOR with 1. An
+     operation whose bits are not each their own (a sum) is refused"
+    (cond ((atom form) form)
+          ((member (car form) '(logand logior logxor)) (cons (car form) (mapcar #'bitwise-on-a-bit (cdr form))))
+          ((and (eq (car form) 'wrap) (consp (third form)) (eq (car (third form)) 'lognot))
+           `(logxor ,(bitwise-on-a-bit (second (third form))) 1))
+          (t (error "bitwise-on-a-bit: ~S is no bitwise operation" form))))
+
   (defun bool-expr-p (expr)
     "true when EXPR yields a Lisp boolean (or NIL) rather than an integer value"
     (cond ((or (null expr) (eq expr t)) t)

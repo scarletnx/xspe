@@ -318,7 +318,7 @@
     ;; arithmetic helpers moved from the ISAs (bits.lisp): docs/norm.md, topic 7
     #:borrow-out #:sub-overflow #:even-parity #:sats #:satu #:sats-p #:satu-p #:as-int
     #:avgr #:absdiff #:cls #:bitrev #:mulh #:lut3 #:lut3-bits #:lut3-expression
-    #:tree-unfolds-past-p #:mentions-name-p #:bool-expr-p
+    #:tree-unfolds-past-p #:mentions-name-p #:bitwise-on-a-bit #:bool-expr-p
     #:bitgather-flatten-logior #:bitgather-source #:bitgather-term #:bitgather-match
     #:make-hcons #:hcons-key #:hcons-record #:hcons-clear
     #:lognot-expr-p #:commute-pair-needed-p #:narrow-wrap-form #:low-bits-only-p #:wrap-mask-redundant-p #:wrap-as-mask-p
