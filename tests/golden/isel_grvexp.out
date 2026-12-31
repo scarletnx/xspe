@@ -48,4 +48,6 @@ fpack-unorm8: cases 826, differ 0
 fdiv of every 64th 16-bit integer by 65535 and 32767: differ 0
 fast-path non-const pow2 and self-identities: 1
 every expansion on operands not known: operands of another type than their kind's 0
+ffma through f64 edges and 10x10x10 specials: cases 1027, differ 0
+ffma through f64 random: cases 7960, differ 0
 [exit 0]
