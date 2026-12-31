@@ -14,7 +14,7 @@
 #
 # All actions are pinned by commit SHA; external toolchains and dependencies (SDL 3, FreeType, libgit2, mbedTLS,
 # Android NDK/SDK, llvm-mingw, DJGPP, and the IA-64 toolchain/sysroot) are pinned by SHA-512 in cpmfile.json.
-# Nothing here reads a game, a firmware or a key.
+# Nothing here reads a game or a firmware; Android release signing uses secrets.DIST_KEYSTORE in android-* only.
 name: dist
 
 on:
@@ -161,11 +161,82 @@ jobs:
           path: .cache/dist/xcc-${{ matrix.target }}
           key: dist-xcc-${{ matrix.target }}-${{ hashFiles('tools/xcc/**') }}
 
-      # the runner's image sets ANDROID_NDK to its own NDK, which dist.sh would take over cpmfile.json's: empty is the pin
       - name: The archive
+        if: "!startsWith(matrix.target, 'android-')"
+        run: sh tools/dist/dist.sh -t ${{ matrix.target }} -o dist -j 4 -x .cache/dist/xcc-${{ matrix.target }}
+
+      # the runner's image sets ANDROID_NDK to its own NDK, which dist.sh would take over cpmfile.json's: empty is the pin.
+      # DIST_KEYSTORE (base64 PKCS12, alias xspe) and DIST_KEYPASS are scoped strictly to android-* targets;
+      # when unset (e.g. forks), dist.sh falls back to a throw-away key and names the APK xspe-new-key.apk.
+      - name: The archive (Android)
+        if: startsWith(matrix.target, 'android-')
         env:
           ANDROID_NDK: ""
-        run: sh tools/dist/dist.sh -t ${{ matrix.target }} -o dist -j 4 -x .cache/dist/xcc-${{ matrix.target }}
+          DIST_KEYSTORE_B64: ${{ secrets.DIST_KEYSTORE }}
+          DIST_KEYPASS: ${{ secrets.DIST_KEYPASS }}
+          DIST_CERT_SHA256: ${{ vars.DIST_CERT_SHA256 }}
+        run: |
+          set -eu
+          ks=""
+          vdir=""
+          cleanup() {
+            if [ -n "$ks" ]; then rm -f "$ks"; fi
+            if [ -n "$vdir" ]; then rm -rf "$vdir"; fi
+          }
+          trap cleanup EXIT INT TERM
+          if [ -n "$DIST_KEYSTORE_B64" ]; then
+            umask 077
+            ks="$RUNNER_TEMP/xspe-dist.keystore"
+            printf '%s' "$DIST_KEYSTORE_B64" | tr -d ' \t\r\n' | base64 -d > "$ks"
+            export DIST_KEYSTORE="$ks"
+          else
+            unset DIST_KEYSTORE DIST_KEYPASS || true
+          fi
+          unset DIST_KEYSTORE_B64
+          sh tools/dist/dist.sh -t "${{ matrix.target }}" -o dist -j 4 -x ".cache/dist/xcc-${{ matrix.target }}"
+          if [ -n "$ks" ]; then
+            rm -f "$ks"
+            ks=""
+            [ -n "$DIST_CERT_SHA256" ] || {
+              echo "dist.yml: DIST_KEYSTORE is set but vars.DIST_CERT_SHA256 is empty" >&2
+              exit 1
+            }
+            btver=$(cmake -DJSON=cpmfile.json -DKEY=android-build-tools -DFIELD=version -P tools/dist/pin.cmake)
+            apksigner=""
+            for p in ".cache/cpm/android/build-tools-$btver"/*/apksigner; do
+              if [ -x "$p" ]; then
+                apksigner="$p"
+                break
+              fi
+            done
+            [ -n "$apksigner" ] || {
+              echo "dist.yml: pinned apksigner not found under .cache/cpm/android/build-tools-$btver" >&2
+              exit 1
+            }
+            zipf=""
+            for z in dist/xspe-*-"${{ matrix.target }}".zip; do
+              if [ -f "$z" ]; then
+                zipf="$z"
+                break
+              fi
+            done
+            [ -n "$zipf" ] || {
+              echo "dist.yml: Android archive not found in dist/" >&2
+              exit 1
+            }
+            vdir=$(mktemp -d "$RUNNER_TEMP/xspe-apk-verify.XXXXXX")
+            unzip -q "$zipf" xspe.apk -d "$vdir"
+            verify_out=$("$apksigner" verify --print-certs "$vdir/xspe.apk")
+            got=$(printf '%s\n' "$verify_out" \
+              | sed -n 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' \
+              | head -n 1 | tr 'A-F' 'a-f' | tr -d ':\r\n ')
+            want=$(printf '%s' "$DIST_CERT_SHA256" | tr 'A-F' 'a-f' | tr -d ':\r\n ')
+            if [ -z "$got" ] || [ "$got" != "$want" ]; then
+              echo "dist.yml: APK signer SHA-256 mismatch (got '$got', want '$want')" >&2
+              exit 1
+            fi
+            echo "dist.yml: verified xspe.apk signer SHA-256 matches DIST_CERT_SHA256"
+          fi
 
       # actions/upload-artifact v7.0.2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
