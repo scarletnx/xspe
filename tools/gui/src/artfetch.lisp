@@ -759,6 +759,16 @@
       (mem-write 8 (+ out k) 0)
       k)))
 
+(defun art-url-safe-p (ea len)
+  "1 when EA..EA+LEN begins with \"https://\" and holds only printable non-space ASCII (33..126)."
+  (declare (type u32 ea len))
+  (when (or (<= len 8) (not (bytes= ea "https://"))) (return-from art-url-safe-p 0))
+  (dotimes (i len)
+    (let ((c (mem-read 8 (+ ea i))))
+      (declare (type u32 c))
+      (when (or (<= c 32) (>= c 127)) (return-from art-url-safe-p 0))))
+  1)
+
 (defun art-parse-sgdb-url (buf len out cap)
   "Extract first \"url\":\"https://...\" (unescaping \\/ to /) from SteamGridDB JSON -> length, or 0."
   (declare (type u32 buf len out cap))
@@ -778,6 +788,9 @@
                  (mem-write 8 (+ out k) 47) (setq k (+ k 1) p (+ p 2)))
                 (t (mem-write 8 (+ out k) c) (setq k (+ k 1) p (+ p 1))))))
       (mem-write 8 (+ out k) 0)
+      (when (= 0 (art-url-safe-p out k))
+        (mem-write 8 out 0)
+        (return-from art-parse-sgdb-url 0))
       k)))
 
 ;;; ---- cache directory helpers and child execution --------------------------------------------
@@ -864,7 +877,10 @@
 (defun art-spawn-download (url-len)
   "Launch host curl/fetch asynchronously in ART-SLOT to download *AF-URL* into *AF-TMP* -> 1 or 0."
   (declare (type u32 url-len))
-  (when (or (= *af-tool-kind* 0) (= url-len 0) (= *af-tmp-len* 0)) (return-from art-spawn-download 0))
+  (when (or (= *af-tool-kind* 0) (= url-len 0) (= *af-tmp-len* 0)
+            (= 0 (art-url-safe-p *af-url* url-len))
+            (and (= *af-auth* 1) (= *af-tool-kind* 2)))
+    (return-from art-spawn-download 0))
   (host-file-remove *af-tmp* *af-tmp-len*)
   (let ((k 0))
     (declare (type u32 k))
@@ -884,15 +900,19 @@
                       (setq k (+ k al 1))))))
       (arg-mem *af-tool-ea* *af-tool-len*)
       (if (= *af-tool-kind* 1)
-          ;; curl -fsSL --max-time 12 [-H Authorization...] -o <tmp> <url>
+          ;; curl -fsSL --max-time 12 --proto =https --proto-redir =https [-H Authorization...] -o <tmp> -- <url>
           (progn (arg-lit "-fsSL") (arg-lit "--max-time") (arg-lit "12")
+                 (arg-lit "--proto") (arg-lit "=https")
+                 (arg-lit "--proto-redir") (arg-lit "=https")
                  (when (and (= *af-auth* 1) (> *af-sgdb-hdr-len* 0))
                    (arg-lit "-H") (arg-mem *af-sgdb-hdr* *af-sgdb-hdr-len*))
                  (arg-lit "-o") (arg-mem *af-tmp* *af-tmp-len*)
+                 (arg-lit "--")
                  (arg-mem *af-url* url-len))
-          ;; FreeBSD fetch -q -T 12 -o <tmp> <url>
+          ;; FreeBSD fetch -q -T 12 -o <tmp> -- <url>
           (progn (arg-lit "-q") (arg-lit "-T") (arg-lit "12")
                  (arg-lit "-o") (arg-mem *af-tmp* *af-tmp-len*)
+                 (arg-lit "--")
                  (arg-mem *af-url* url-len))))
     (if (= 0 (host-child-start art-fetch-slot *af-argv* k))
         (progn (setq *af-child* 1) 1)

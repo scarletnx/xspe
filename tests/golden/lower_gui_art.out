@@ -30,6 +30,7 @@ lb-logo: https://images.launchbox-app.com/lg-t.png
 lb-fan-fb: https://images.launchbox-app.com/fan-hd.jpg
 sgdb-id: 4242
 sgdb-url: https://cdn2.steamgriddb.com/hero/abc.png
+url-guard: 1 0 0 0 0 0 0
 drawn: 1 220,30,60
 ban-drawn: 1 40,120,230
 after-rescan: hit 2x2 220,30,60
