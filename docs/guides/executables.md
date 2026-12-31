@@ -22,7 +22,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `mipsel` | 32-bit, 8 | little | passes in Unicorn |
 | `m68k` | 32-bit, 4 | big | passes in Unicorn (68040) |
 | `sh4` | 32-bit, 42 | little | passes in `qemu-system-sh4 -M none` |
-| `ppc32` | 32-bit, 20 | big | passes in Unicorn with one wrong table entry taken out; its table is being solved again |
+| `ppc32` | 32-bit, 20 | big | passes in Unicorn |
 | `rv32`, `rv64`, `arm`, `la64` | 243, 243, 40, 258 | little | declared, table not solved yet |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files.

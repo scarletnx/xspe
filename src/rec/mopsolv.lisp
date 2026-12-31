@@ -264,12 +264,12 @@
   (let ((k (floor bit 8)) (i -1))
     (mapcar (lambda (b) (if (= (incf i) k) (logxor b (ash 1 (mod bit 8))) b)) bytes)))
 
-(defun mop-const (m key bytes steps)
-  "the constant with which BYTES do KEY, or nil"
+(defun mop-const (m key bytes steps &optional base)
+  "the constant with which BYTES do KEY, or nil; nil too where one run shows that it is BASE, which a slot has no use for"
   (let* ((mask (1- (ash 1 (mopm-word m)))) (before (mop-state m)) (op (first key))
          (bi (and (third key) (position (third key) (mopm-names m))))
          (wb (/ (mopm-word m) 8)))
-    (flet ((try (c) (and c (mop-holds m key c bytes steps) c)))
+    (flet ((try (c) (and c (not (eql c base)) (mop-holds m key c bytes steps) c)))
       (mop-fill m) (mop-put-code m bytes)
       (case op
         ((li addi ori xori)
@@ -280,13 +280,28 @@
                   (try (ecase op (li y) (addi (logand mask (- y x))) (ori (and (= y (logior x (logxor x y))) (mop-or-const m bytes steps d before)))
                          (xori (logxor x y))))))))
         ((ld ldb ldbs ldbm st stb)
-         ;; where it reaches is seen by the address moving: a displacement is tried at each power of two
-         (let ((b (nth bi before)))
-           (declare (ignorable b))
-           (loop for k from -1 to 19
-                 do (dolist (c (if (< k 0) '(0) (list (ash 1 k) (- (ash 1 k)))))
-                      (when (and (or (member op '(ldb ldbs ldbm stb)) (zerop (mod c wb))) (> (+ b c) 0) (try c))
-                        (return-from mop-const (logand mask c)))))
+         ;; where it reaches: every displacement of a power of two has other bytes, so one run shows which it is
+         (let* ((b (nth bi before)) (di (position (second key) (mopm-names m))) (x (nth di before))
+                (cs (loop for k from -1 to 19
+                          append (remove-if-not (lambda (c) (and (or (member op '(ldb ldbs ldbm stb)) (zerop (mod c wb))) (> (+ b c) 0)))
+                                                (if (< k 0) (list 0) (list (ash 1 k) (- (ash 1 k))))))))
+           (dolist (c cs) (dotimes (i wb) (mop-poke (+ b c i) (mop-random 8))))
+           (mop-put-code m bytes)
+           (let* ((got (mop-run m bytes before steps)) (y (and got (nth di got)))
+                  (hits (and got
+                             (remove-if-not
+                              (lambda (c)
+                                (let ((ea (+ b c)))
+                                  (ecase op
+                                    (ld (= y (mop-mem m ea wb)))
+                                    ((ldb ldbm) (= (logand y 255) (mop-byte ea)))
+                                    (ldbs (= (logand y 255) (mop-byte ea)))
+                                    (st (= x (mop-mem m ea wb)))
+                                    (stb (/= (mop-byte ea) (gethash ea *mop-back*))))))
+                              cs))))
+             (dolist (c cs) (dotimes (i wb) (mop-restore (list (+ b c i)))))
+             (dolist (c hits)
+               (when (try c) (return-from mop-const (logand mask c)))))
            nil))))))
 
 (defun mop-or-const (m bytes steps d before)
@@ -302,7 +317,7 @@
   "((bit . weight) ...) of the constant of KEY in BYTES; the weights of the bits as they are flipped from BYTES'"
   (let* ((mask (1- (ash 1 (mopm-word m)))) (half (ash 1 (1- (mopm-word m)))) (out nil))
     (dotimes (bit (* 8 (length bytes)))
-      (let ((c (mop-const m key (mop-flip bytes bit) steps)))
+      (let ((c (mop-const m key (mop-flip bytes bit) steps base)))
         (when (and c (/= c base))
           (let* ((d (logand mask (- c base))) (v (if (>= d half) (- d mask 1) d)))
             ;; a bit of a constant weighs a power of two; another turns the operation into one with another constant
@@ -395,11 +410,13 @@
       (setq out (loop for b in set append (mapcar (lambda (x) (cons b x)) out))))))
 
 (defun mop-active-p (m isa i vals tails)
-  "does instruction I do anything to a register, memory or the pc in 24 random settings? Most do not: other files'"
-  (dotimes (n 24 nil)
+  "does instruction I do anything to a register, memory or the pc in 160 random settings? Most do not: other files'.
+   A field is 0 a third of the time: a store shows only where all parts of its displacement are"
+  (dotimes (n 160 nil)
     (let ((word (insn-match i)))
       (loop for v in vals for f in (insn-fields i)
-            do (setq word (logior word (ash (nth (mod (mop-random 16) (length v)) v) (second f)))))
+            do (unless (and (member 0 v) (= 0 (mod (mop-random 16) 3)))
+                 (setq word (logior word (ash (nth (mod (mop-random 16) (length v)) v) (second f))))))
       (let ((bytes (append (mop-word-bytes m isa word) (nth (mod (mop-random 16) (length tails)) tails)
                            (make-list (mopm-pad m) :initial-element 0))) (before (mop-state m)))
         (mop-put-code m bytes)
