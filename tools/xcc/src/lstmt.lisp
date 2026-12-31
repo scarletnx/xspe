@@ -385,6 +385,7 @@
              (setf (lw floc) floc))))
         ((= k +ca-expr+) (when (/= a 0) (gen a (lw db))))
         ((or (= k +ca-empty+) (= k +ca-typedef+)) 0)
+        ((and (= k +ca-asm+) (= (ca iv n) 2)) (ir-fence +fence-signal+))
         ((= k +ca-asm+)
          (if (= (ca iv n) 1)
              (let* ((db (lw db)) (leaf (ca lst a)) (sub (ca lst (+ a 1)))

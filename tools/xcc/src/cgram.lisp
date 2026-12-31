@@ -64,13 +64,35 @@
   (declare (type (unsigned-byte 32) i))
   (or (is-at i "volatile") (is-at i "__volatile__") (is-at i "__volatile") (is-at i "inline") (is-at i "goto")))
 
+(defun asm-hint-p (i)
+  "is token I an asm's template that says nothing to do: the empty one, \"yield\" or \"pause\"?"
+  (declare (type (unsigned-byte 32) i))
+  (and (= (tkk i) +ck-str+)
+       (or (= (tk len (+ (ps tb0) i)) 2)
+           (tok-is (+ (ps tb0) i) "\"yield\"") (tok-is (+ (ps tb0) i) "\"pause\""))))
+
 (defun asm-nop-p ()
-  "an asm with an empty template, or one of \"yield\" or \"pause\" alone, and no operands"
+  "an asm of such a template alone, no operands and no clobbers"
   (let ((i (ps i)))
     (declare (type (unsigned-byte 32) i))
-    (and (is-at i "(") (= (tkk (+ i 1)) +ck-str+) (is-at (+ i 2) ")") (is-at (+ i 3) ";")
-         (or (= (tk len (+ (ps tb0) i 1)) 2)
-             (tok-is (+ (ps tb0) i 1) "\"yield\"") (tok-is (+ (ps tb0) i 1) "\"pause\"")))))
+    (and (is-at i "(") (asm-hint-p (+ i 1)) (is-at (+ i 2) ")") (is-at (+ i 3) ";"))))
+
+(defun asm-barrier-p ()
+  "an asm of such a template with no operands and a list of clobbers (: : : \"memory\"): it holds the compiler's own
+   reads and writes of memory at their side of it, as __atomic_signal_fence does"
+  (let ((i (ps i)) (colons 0))
+    (declare (type (unsigned-byte 32) i colons))
+    (unless (and (is-at i "(") (asm-hint-p (+ i 1))) (return-from asm-barrier-p nil))
+    (setq i (+ i 2))
+    (loop while (< colons 3)
+          do (cond ((is-at i ":") (setq colons (+ colons 1)))
+                   ((is-at i "::") (setq colons (+ colons 2)))
+                   (t (return-from asm-barrier-p nil)))
+             (setq i (+ i 1)))
+    (loop while (and (= colons 3) (= (tkk i) +ck-str+))
+          do (setq i (+ i 1))
+             (when (and (is-at i ",") (= (tkk (+ i 1)) +ck-str+)) (setq i (+ i 1))))
+    (and (= colons 3) (is-at i ")") (is-at (+ i 1) ";"))))
 
 (defun asm-cpuid-p ()
   "an asm with template \"cpuid\" followed by ':' operands"
@@ -208,6 +230,7 @@
 (defpred q-in-init (and (ps-ok) (not (is "}"))))
 (defpred q-asm-qual (and (ps-ok) (at-asm-qual (ps i))))
 (defpred q-asm-nop (asm-nop-p))
+(defpred q-asm-barrier (asm-barrier-p))
 (defpred q-asm-cpuid (asm-cpuid-p))
 (defpred q-cpuid-op (and (ps-ok) (= (tkk (ps i)) +ck-str+)))
 
@@ -520,6 +543,7 @@
 (defact a-default-node (setq n (node +ca-default+ t0)))
 (defact a-adv (cg-advance))
 (defact a-asm (setq *v* (node +ca-asm+ t0)))
+(defact a-asm-barrier (setq *v* (node +ca-asm+ t0)) (setf (ca iv *v*) 2))
 (defact a-asm-bad (perr "expected '(' after asm"))
 (defact a-cpuid0 (setq cp-ok 1 cp-reg #xFFFFFFFF cp-leaf 0 cp-sub 0 cp-a 0 cp-b 0 cp-c 0 cp-d 0))
 (defact a-cpuid-out-con (setq cp-reg (asm-cpuid-reg (ps i) 1)) (cg-advance))
@@ -1348,6 +1372,7 @@ statement-in = < a-s-at > attributes < a-s0 >
   | 'default' ':' < a-default-node > ( ~ ? q-at-rbrace ? < a-empty-here > | ~ statement ) < a-labelled >
   | 'asm' { ~ ? q-asm-qual ? < a-adv > }
         ( ? q-asm-nop ? '(' < a-adv > ')' ';' < a-s-empty >
+        | ? q-asm-barrier ? '(' balanced ')' ';' < a-asm-barrier >
         | ? q-asm-cpuid ? '(' < a-adv > ':' < a-cpuid0 >
               [ ~ ? q-cpuid-op ? < a-cpuid-out-con > '(' expression ')' < a-cpuid-out >
                   { ',' < a-cpuid-out-con > '(' expression ')' < a-cpuid-out > } ]

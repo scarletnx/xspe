@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* cas128_wait.c: end-to-end test of __builtin_cbc_cas128 (single-thread match/mismatch
  * and 4-thread contended 128-bit atomic counter), __builtin_cbc_wait, __rdtsc,
- * _mm_lfence, _mm_pause and the other names of that hint under xcc -o (cbcaot --exec). */
+ * _mm_lfence, _mm_pause and the other names of that hint, alone and with a clobber, under
+ * xcc -o (cbcaot --exec). */
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -28,6 +29,15 @@ cas128_worker(void *arg)
 			/* exp[] was updated with current value by cas128 */
 		}
 	}
+	return NULL;
+}
+
+static int g_flag;	/* not volatile: what makes a loop read it again is the barrier in it */
+
+static void *
+flag_worker(void *arg)
+{
+	__atomic_store_n(&g_flag, (int)(uintptr_t)arg, __ATOMIC_RELEASE);
 	return NULL;
 }
 
@@ -107,6 +117,22 @@ main(void)
 		fprintf(stderr, "rdtsc went backwards: %llu -> %llu\n",
 		    (unsigned long long)t0, (unsigned long long)t1);
 		return 10;
+	}
+
+	/* 6. The hints and an empty template with clobbers: no instruction to miss, and memory is read anew behind them */
+	for (i = 1; i <= 3; i++) {
+		if (pthread_create(&th[0], NULL, flag_worker, (void *)(uintptr_t)i) != 0)
+			return 11;
+		while (g_flag != i) {
+			if (i == 1)
+				__asm__ __volatile__("yield" : : : "memory");
+			else if (i == 2)
+				__asm__ __volatile__("pause" ::: "memory");
+			else
+				__asm__ __volatile__("" : : : "memory", "cc");
+		}
+		if (pthread_join(th[0], NULL) != 0)
+			return 12;
 	}
 
 	puts("cas128_wait ok");
