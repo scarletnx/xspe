@@ -916,12 +916,17 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_ROCM_DIR}/include)
         target_link_libraries(${XSPE_PREFIX} PRIVATE ${CMAKE_DL_LIBS})
     endif()
-    # the checkout's commit for the window's title, looked up at each build (cmake/commit.cmake)
+    # the checkout's commit for the window's title, looked up at each build (cmake/commit.cmake). The commit
+    # string is in xspe_commit.c alone: xspe_commit.h is a stable prototype, so a new commit compiles that one
+    # small C file and relinks; the presenter TUs include only the stable header and do not compile again
+    set(xspe_commit_c ${XSPE_GEN_DIR}/xspe_commit.c)
     add_custom_target(${XSPE_PREFIX}_commit
         COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${XSPE_GEN_DIR}/xspe_commit.h
-            -P ${PROJECT_SOURCE_DIR}/cmake/commit.cmake
-        BYPRODUCTS ${XSPE_GEN_DIR}/xspe_commit.h VERBATIM)
+            -DOUT_C=${xspe_commit_c} -P ${PROJECT_SOURCE_DIR}/cmake/commit.cmake
+        BYPRODUCTS ${XSPE_GEN_DIR}/xspe_commit.h ${xspe_commit_c} VERBATIM)
     add_dependencies(${XSPE_PREFIX} ${XSPE_PREFIX}_commit)
+    set_source_files_properties(${xspe_commit_c} PROPERTIES GENERATED TRUE)
+    target_sources(${XSPE_PREFIX} PRIVATE ${xspe_commit_c})
     if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915" OR XSPE_GPU STREQUAL "amdgpu" OR XSPE_GPU STREQUAL "d3dkmt_nv" OR XSPE_GPU STREQUAL "nvrm" OR XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "dx8" OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "rsx" OR XSPE_GPU STREQUAL "mtl" OR XSPE_GPU STREQUAL "dx12"
             OR xspe_gpu_none)
         # the window without a Vulkan surface (also with no presenter at all: XSPE_WITH_VULKAN=OFF) (tools/ctil/resolute/sdl3/sdl3.c, tools/ctil/resolute/window)

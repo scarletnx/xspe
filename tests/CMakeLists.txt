@@ -2028,6 +2028,12 @@ set_tests_properties(cmake_ctr_fontgen PROPERTIES PASS_REGULAR_EXPRESSION "PASS"
 add_test(NAME cmake_pl_font
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/plfont
         -P ${CMAKE_CURRENT_SOURCE_DIR}/plfont.cmake)
+# the checkout's commit is a stable xspe_commit.h prototype plus a volatile xspe_commit.c accessor, so a new
+# commit recompiles that one file alone (cmake/commit.cmake)
+add_test(NAME cmake_commit
+    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/commit
+        -DCC=${CMAKE_C_COMPILER} -DCC_ID=${CMAKE_C_COMPILER_ID}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/commit.cmake)
 # cmake/ctr.cmake in two differently named build trees makes identical gen/ctrfont.lisp and lowered C (#816); with
 # no run cache (-DRUN_CACHE=OFF), which would give the second tree the first one's C
 add_test(NAME cmake_ctr_repro

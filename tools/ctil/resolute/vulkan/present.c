@@ -4315,10 +4315,8 @@ void CTIL_N(host_vkp_set_flip_v)(uint32_t flip)
 #if defined(__has_include)
 #if __has_include("xspe_commit.h")
 #include "xspe_commit.h"
+#define XSPE_PRESENT_HAS_COMMIT 1
 #endif
-#endif
-#ifndef XSPE_COMMIT
-#define XSPE_COMMIT "no commit"
 #endif
 
 /* a fact to the title being written: WHICH 1 the Vulkan device's name (before a device: "no device"), 2 the
@@ -4335,7 +4333,11 @@ void CTIL_N(host_vkp_title_fact)(uint32_t which)
 			s = pp.deviceName;
 		}
 	} else if (which == 2) {
-		s = XSPE_COMMIT;
+#ifdef XSPE_PRESENT_HAS_COMMIT
+		s = xspe_commit_string();
+#else
+		s = "no commit";
+#endif
 	}
 	for (; *s; ++s)
 		CTIL_N(host_vkp_title)((uint32_t)(unsigned char)*s);

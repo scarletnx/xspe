@@ -41,10 +41,8 @@ static void win_pixel_size(uint32_t *width, uint32_t *height)
 #if defined(__has_include)
 #if __has_include("xspe_commit.h")
 #include "xspe_commit.h"
+#define XSPE_PRESENT_HAS_COMMIT 1
 #endif
-#endif
-#ifndef XSPE_COMMIT
-#define XSPE_COMMIT "no commit"
 #endif
 
 #define MTLP_MAX_IMPORTS 64u
@@ -585,7 +583,11 @@ void CTIL_N(host_mtlp_title_fact)(uint32_t which)
 	if (which == 1)
 		s = P.dev ? [[P.dev name] UTF8String] : "no device";
 	else if (which == 2)
-		s = XSPE_COMMIT;
+#ifdef XSPE_PRESENT_HAS_COMMIT
+		s = xspe_commit_string();
+#else
+		s = "no commit";
+#endif
 	for (; *s; s++)
 		CTIL_N(host_mtlp_title)((uint32_t)(unsigned char)*s);
 }

@@ -73,10 +73,8 @@
 #if defined(__has_include)
 #if __has_include("xspe_commit.h")
 #include "xspe_commit.h"
+#define XSPE_PRESENT_HAS_COMMIT 1
 #endif
-#endif
-#ifndef XSPE_COMMIT
-#define XSPE_COMMIT "no commit"
 #endif
 
 #ifdef CTIL_HAVE_HOST_VAR_DX12_STATE
@@ -3046,7 +3044,11 @@ void CTIL_N(host_dx12p_title_fact)(uint32_t which)
 	if (which == 1)
 		s = P.adapter_name[0] ? P.adapter_name : "no device";
 	else if (which == 2)
-		s = XSPE_COMMIT;
+#ifdef XSPE_PRESENT_HAS_COMMIT
+		s = xspe_commit_string();
+#else
+		s = "no commit";
+#endif
 	for (; *s; s++)
 		CTIL_N(host_dx12p_title)((uint32_t)(unsigned char)*s);
 }
