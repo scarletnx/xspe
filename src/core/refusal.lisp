@@ -88,11 +88,12 @@
 
 (defun plan-set-features ()
   "list of host feature keywords (or :none) declared for the active plan set (*PLAN-SET-FEATURES*), or nil"
-  (when (eq *plan-set-features* :unbound)
-    (setq *plan-set-features*
-          #+ctil (parse-plan-set-features (%setting "plan-set-features"))
-          #-ctil nil))
-  *plan-set-features*)
+  ;; the setting is read at every call: PLAN-SET-READ calls this under a search's own notes, and a value read once in a
+  ;; process would be in the first search's key alone
+  (let ((s #+ctil (%setting "plan-set-features") #-ctil nil))
+    (when (eq *plan-set-features* :unbound)
+      (setq *plan-set-features* (parse-plan-set-features s)))
+    *plan-set-features*))
 
 (defun plan-set-host-model ()
   "plist of the loaded :role :host model, or nil when none is loaded"
