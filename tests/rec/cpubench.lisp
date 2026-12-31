@@ -1598,7 +1598,12 @@
              (when (= kind 2)
                (setq mem-ok (and (= m0 (,mem-read-u8 ,data))
                                  (= m1 (,mem-read-u8 (+ ,data (min 255 (- smoke-n 1))))))))
-             (setq parity (if (and (= na nb) (>= na smoke-n) mem-ok (,fn-same ,v-ca ,v-cb)) 1 0)))
+             (setq parity (if (and (= na nb) (>= na smoke-n) mem-ok (,fn-same ,v-ca ,v-cb)) 1 0))
+             ;; "DIFFER" alone hides that the two stopped in the same state, short of the count.
+             (when (and (= na nb) (< na smoke-n) (,fn-same ,v-ca ,v-cb))
+               (host-write-string wname) (host-write-string ": both stopped after ") (host-write-udec na)
+               (host-write-string " of ") (host-write-udec smoke-n) (host-write-string ", exc ")
+               (host-write-udec (,exc-accessor ,v-ca)) (host-newline)))
            ;; 3. Warm JIT run (steady-state on already-translated blocks)
            (,fn-init ,v-cb kind warm-n)
            (host-bench-pmu-begin)

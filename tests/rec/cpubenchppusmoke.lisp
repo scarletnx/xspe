@@ -16,6 +16,17 @@
   (mem-write 32 (wrap 32 addr) val)
   nil)
 
+;; The call_ind kernel loads its table of targets at the PPU's address width: 4 bytes on a PS3 tree (Cell under
+;; LV2), 8 where the model keeps all 64 bits.  The store has to be as wide.
+(defmacro ppub-store-ptr (addr val)
+  (let ((bits (isa.ppc::ppu-addr-width)))
+    `(mem-write ,bits (wrap 32 ,addr) (wrap ,bits ,val))))
+
+(defun ppub-wptr (addr val)
+  (declare (type u64 addr val))
+  (ppub-store-ptr addr val)
+  nil)
+
 (defun ppub-w8 (addr val)
   (declare (type u64 addr) (type u8 val))
   (mem-write 8 (wrap 32 addr) val)
@@ -47,7 +58,7 @@
   :code-write ppub-w32
   :mem-write-u8 ppub-w8
   :mem-read-u8 ppub-r8
-  :mem-write-ptr ppub-w32
+  :mem-write-ptr ppub-wptr
   :org #x10000
   :data #x80000
   :smoke-iters 200
