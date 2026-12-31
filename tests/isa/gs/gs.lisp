@@ -458,3 +458,40 @@
   (check "another GS, reset" (list (gs-setup other attr) (gs-setup other attr)) '(1 0))
   (gs-state-forget)
   (check "after a load" (gs-setup other attr) 1))
+
+;;; ---- both read circuits, each with its rectangle -----------------------------------------------
+
+;; FBP 0, FBW 1, PSMCT32: line Y holds red 16 Y. Circuit 1 reads from DBY 1 and is a line shorter, the
+;; flicker filter titles set up; ALP #x80 gives it 128 / 255, and the last line is circuit 2's alone
+(dotimes (y 5) (dotimes (x 8) (gs-write-pixel *g* +psmct32+ 0 1 x y (* 16 y))))
+(gs-priv-write *g* #x0020 0 64)
+(gs-priv-write *g* #x0000 (logior 3 (ash 1 5) (ash #x80 8)) 64)
+(gs-priv-write *g* #x0070 (logior (ash 1 9) (ash 1 43)) 64)       ; DISPFB1: DBY 1
+(gs-priv-write *g* #x0080 (logior (ash 7 32) (ash 2 44)) 64)      ; DISPLAY1: 8 x 3
+(gs-priv-write *g* #x0090 (ash 1 9) 64)
+(gs-priv-write *g* #x00A0 (logior (ash 7 32) (ash 3 44)) 64)      ; DISPLAY2: 8 x 4
+(check "two circuits, size" (gs-display-size *g*) (logior 8 (ash 4 16)))
+(check "two circuits, lines" (loop for y below 4 collect (logand (gs-display-pixel *g* 0 y) 255)) '(8 24 40 48))
+;; circuit 1 four pixels to the right of circuit 2: left of it circuit 2 alone
+(gs-priv-write *g* #x0080 (logior 4 (ash 3 32) (ash 2 44)) 64)    ; DISPLAY1: DX 4, 4 x 3
+(gs-priv-write *g* #x00A0 (logior (ash 3 32) (ash 3 44)) 64)      ; DISPLAY2: 4 x 4
+(check "two circuits side by side, size" (gs-display-size *g*) (logior 8 (ash 4 16)))
+(check "left is circuit 2's, right circuit 1's share over black"
+       (list (logand (gs-display-pixel *g* 0 1) 255) (logand (gs-display-pixel *g* 4 1) 255)) '(16 16))
+
+;;; ---- a GIF tag of no loops -----------------------------------------------------------------------
+
+(gif-reset *f*)
+(gs-write *g* #x00 3)
+(setf (gsm-packed-q *g*) 2.0)
+(send-tag 0 1 0 1 14 :pre 1 :prim 6)
+(check "NLOOP 0 writes neither PRIM nor Q" (list (aref (gsm-reg *g*) 0) (gsm-packed-q *g*)) (list 3 2.0))
+(check "NLOOP 0 with EOP ends the packet" (gif-idle-p *f*) t)
+
+;;; ---- what the GS here does not have is said ------------------------------------------------------
+
+(setq *gs-lacks* 0)
+(gs-priv-write *g* #x1010 #x1400 64)                              ; IMR: HSINT and EDWINT masked
+(check "masked events say nothing" *gs-lacks* 0)
+(gs-priv-write *g* #x1010 0 64)
+(check "unmasked HSINT is said" (logand *gs-lacks* 1) 1)

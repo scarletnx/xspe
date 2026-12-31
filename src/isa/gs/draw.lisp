@@ -189,7 +189,10 @@
           (gd-mmag d) (gs-field TEX1 mmag (greg tex1 ctx))
           (gd-scx0 d) (gs-field SCISSOR scax0 sc) (gd-scx1 d) (gs-field SCISSOR scax1 sc)
           (gd-scy0 d) (gs-field SCISSOR scay0 sc) (gd-scy1 d) (gs-field SCISSOR scay1 sc)
-          (gd-scanmsk d) (logand (greg scanmsk) 3))))
+          (gd-scanmsk d) (logand (greg scanmsk) 3))
+    (let ((tex1 (greg tex1 ctx)))
+      (when (and (= (gd-tme d) 1) (> (gs-field TEX1 mxl tex1) 0) (>= (gs-field TEX1 mmin tex1) 2))
+        (gs-lacks 8 "a texture is mipmapped: level 0 alone is read")))))
 
 ;;; ---- the abstract graphics state of a primitive ----------------------------------------------
 ;;; What the context's registers mean for the primitive about to be drawn,

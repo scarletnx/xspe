@@ -32,8 +32,10 @@
 
 ;; transfer shader: upload chunk offsets for words, chunk records, and row-to-record table
 (define-sx-params (96 :gx-words) :gx-recs :gx-rows)
-;; picture shader: raw GS privileged registers PMODE, DISPFB1, DISPFB2, and interlaced field/halves
-(define-sx-params (96 :gp-pmode) :gp-fb1-lo :gp-fb1-hi :gp-fb2-lo :gp-fb2-hi :gp-field :gp-halves)
+;; picture shader: raw GS privileged registers PMODE, DISPFB1, DISPFB2, interlaced field/halves, and each
+;; circuit's rectangle in the picture (GS-CIRCUIT-AT, GS-CIRCUIT-ROOM)
+(define-sx-params (96 :gp-pmode) :gp-fb1-lo :gp-fb1-hi :gp-fb2-lo :gp-fb2-hi :gp-field :gp-halves
+  :gp-at1 :gp-size1 :gp-at2 :gp-size2)
 ;; page snapshot copy: first VRAM row and destination row offset (+SNAP-ROW+)
 (define-sx-params (96 :gk-row) :gk-to)
 ;; CLUT load: CSM, GS entry format PSM, base block, width, CSM2 corner, 16-entry flag, base index, dest & prev CLUT rows
@@ -149,19 +151,32 @@
     (setq core:*pixel-merge* 0))
   (sx-end))
 
+(defmacro gs-picture-circuit (step at size fb-lo fb-hi mask)
+  "circuit STEP reads the pixel of the picture at (X, Y) less the corner AT; MASK is set to 1 inside SIZE"
+  `(let* ((ax (sx (logand (param ,at) #xFFFF))) (ay (sx (lsr (param ,at) 16)))
+          (lx (sx (- x ax))) (ly (sx (- y ay))))
+     (setq ,mask (sx (if (and (>= x ax) (>= y ay) (< lx (logand (param ,size) #xFFFF)) (< ly (lsr (param ,size) 16)))
+                         1 0)))
+     (gs-aux-reg! x lx)
+     (gs-aux-reg! y ly)
+     (gs-aux-step pic-row)
+     (gs-aux-step ,step (sx (param ,fb-lo)) (sx (param ,fb-hi)))))
+
 (defun gsvk-picture-shader ()
   "Display-circuit picture shader derived from GS-AUX:PIC-ROW, PIC-C1, PIC-C2, PIC-MERGE (DISPFB1/2 + PMODE)."
   (sx-begin)
   (gs-aux-clear)
-  (let ((x (sx-gid 0)) (y (sx-gid 1)))
-    (gs-aux-reg! x x)
-    (gs-aux-reg! y y)
+  (let ((x (sx-gid 0)) (y (sx-gid 1)) (in1 (sx-const 0)) (in2 (sx-const 0)))
+    (declare (type u32 in1 in2))
     (gs-aux-reg! aux-field (sx (param :gp-field)))
     (gs-aux-reg! aux-halves (sx (param :gp-halves)))
     (pixel-card-memory (gs-aux-mem vram) 10 0)
-    (gs-aux-step pic-row)
-    (gs-aux-step pic-c1 (sx (param :gp-fb1-lo)) (sx (param :gp-fb1-hi)))
-    (gs-aux-step pic-c2 (sx (param :gp-fb2-lo)) (sx (param :gp-fb2-hi)))
+    (gs-picture-circuit pic-c1 :gp-at1 :gp-size1 :gp-fb1-lo :gp-fb1-hi in1)
+    (gs-picture-circuit pic-c2 :gp-at2 :gp-size2 :gp-fb2-lo :gp-fb2-hi in2)
+    ;; outside its rectangle a circuit gives nothing, and circuit 1 has no share of the merge
+    (gs-aux-reg! aux-c1 (sx (if (= in1 1) (gs-aux-reg aux-c1) 0)))
+    (gs-aux-reg! aux-c2 (sx (if (= in2 1) (gs-aux-reg aux-c2) 0)))
+    (gs-aux-reg! aux-four in1)
     (gs-aux-step pic-merge (sx (param :gp-pmode)))
     (let ((merge (sx-when-begin (sx (and (< x (param :w)) (< y (param :h)))))))
       (sx-out-write x y (gs-aux-reg c 0) (gs-aux-reg c 1) (gs-aux-reg c 2))

@@ -46,7 +46,8 @@
 
 (defgsaux pic-merge #x04 PMODE "PCRTC merge of circuits 1 and 2 by PMODE into 8-bit RGB (C 0..2)"
   (let* ((c1 (reg aux-c1)) (c2 (reg aux-c2))
-         (a (min 255 (* 2 (if (= mmod 1) alp (ldb (byte 8 24) c1)))))
+         ;; AUX-FOUR: the pixel is in circuit 1's rectangle
+         (a (if (= (reg aux-four) 1) (if (= mmod 1) alp (min 255 (* 2 (ldb (byte 8 24) c1)))) 0))
          (ia (- 255 a))
          (mr (wrap 8 (floor (+ (* a (ldb (byte 8 0) c1)) (* ia (ldb (byte 8 0) c2))) 255)))
          (mg (wrap 8 (floor (+ (* a (ldb (byte 8 8) c1)) (* ia (ldb (byte 8 8) c2))) 255)))

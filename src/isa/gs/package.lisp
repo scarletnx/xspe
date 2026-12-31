@@ -26,7 +26,7 @@
     ;; GIF packets (gif.lisp)
     #:gif #:make-gif #:gif-qword #:gif-qwords-bulk #:gif-image-bulk #:gif-reset #:gif-idle-p #:gif-eop #:gif-tags
     ;; privileged registers, the display (priv.lisp)
-    #:gs-priv-write #:gs-priv-read #:gs-vsync #:gs-interrupt-p #:gs-display-size #:gs-display-pixel
+    #:gs-priv-write #:gs-priv-read #:gs-vsync #:gs-interrupt-p #:gs-display-size #:gs-display-pixel #:gs-circuit-at #:gs-circuit-size #:gs-circuit-room #:gs-lacks
     #:gs-display-halves #:gs-display-field #:gs-display-row
     #:+gs-csr-signal+ #:+gs-csr-finish+ #:+gs-csr-vsint+
     ;; page geometry, overlap, and texel bounds (page.lisp)

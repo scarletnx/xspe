@@ -42,6 +42,19 @@
   (declare (type (unsigned-byte 32) addr))
   (if (< addr #x1000) (ldb (byte 4 4) addr) (+ 16 (ldb (byte 4 4) addr))))
 
+(declaim (type (unsigned-byte 8) *gs-lacks*))
+(defparameter *gs-lacks* 0)             ; a bit for each thing not modelled that was said
+
+(defun gs-lacks (bit what)
+  "say WHAT the GS here does not have, the first time a program asks for it"
+  (declare (type (unsigned-byte 8) bit) (type string what))
+  (when (= (logand *gs-lacks* bit) 0)
+    (setq *gs-lacks* (logior *gs-lacks* bit))
+    (host-write-string "gs: ")
+    (host-write-string what)
+    (host-newline))
+  nil)
+
 ;; (defprivreg NAME n fields doc [body]): privileged register N; the BODY in the place of the value's store
 (defmacro defprivreg (name n fields doc &body body)
   `(definsn gs-priv ,name ,(format nil "~8,'0B ~A" n (fields-encoding 64 fields))
@@ -99,13 +112,20 @@
     (unless (and high (= i 16))
       (gs-priv-put g i (cond ((= bits 64) value)
                              (high (dpb value (byte 32 32) (aref (gsm-priv g) i)))
-                             (t (dpb value (byte 32 0) (aref (gsm-priv g) i)))))))
+                             (t (dpb value (byte 32 0) (aref (gsm-priv g) i))))))
+    (when (and (= i 17) (/= (logand (gsm-imr g) #x1400) #x1400))
+      (gs-lacks 1 "IMR unmasks HSINT or EDWINT, which are never raised"))
+    (when (or (and (= i 0) (logbitp 7 (aref (gsm-priv g) 0))) (and (= i 14) (/= (aref (gsm-priv g) 14) 0)))
+      (gs-lacks 2 "BGCOLOR is not shown: black stands where no circuit is read")))
   nil)
 
 (defun gs-priv-read (g addr)
   "the value read at ADDR (an offset from #x12000000), 64 bits"
   (declare (type gsm g) (type (unsigned-byte 32) addr))
-  (aref (gsm-priv g) (gs-priv-index addr)))
+  (let ((i (gs-priv-index addr)))
+    (when (= i 16)
+      (gs-lacks 4 "CSR is read: HSINT, EDWINT and NFIELD stay 0"))
+    (aref (gsm-priv g) i)))
 
 (defun gs-vsync (g)
   "a vertical blank begins: CSR.VSINT, the field changes"
@@ -125,16 +145,47 @@
   (let ((pmode (aref (gsm-priv g) 0)))
     (cond ((logbitp 1 pmode) 2) ((logbitp 0 pmode) 1) (t 0))))
 
+(defun gs-circuit-size (g c)
+  "circuit C's rectangle: its width in the low 16 bits, its height above"
+  (declare (type gsm g) (type (unsigned-byte 8) c))
+  (let* ((disp (aref (gsm-priv g) (if (= c 2) 10 8)))
+         (w (floor (+ 1 (gs-field DISPLAY1 dw disp)) (+ 1 (gs-field DISPLAY1 magh disp))))
+         (h (floor (+ 1 (gs-field DISPLAY1 dh disp)) (+ 1 (gs-field DISPLAY1 magv disp)))))
+    (logior (min w 2048) (ash (min h 2048) 16))))
+
+(defun gs-circuit-at (g c)
+  "where circuit C's rectangle starts in the picture: X in the low 16 bits, Y above. With both circuits on
+   the picture starts at the lower DX and the lower DY; a circuit alone starts it"
+  (declare (type gsm g) (type (unsigned-byte 8) c))
+  (if (/= (logand (aref (gsm-priv g) 0) 3) 3)
+      0
+      (let* ((d1 (aref (gsm-priv g) 8)) (d2 (aref (gsm-priv g) 10))
+             (disp (if (= c 2) d2 d1))
+             (x (floor (- (gs-field DISPLAY1 dx disp) (min (gs-field DISPLAY1 dx d1) (gs-field DISPLAY1 dx d2)))
+                       (+ 1 (gs-field DISPLAY1 magh disp))))
+             (y (floor (- (gs-field DISPLAY1 dy disp) (min (gs-field DISPLAY1 dy d1) (gs-field DISPLAY1 dy d2)))
+                       (+ 1 (gs-field DISPLAY1 magv disp)))))
+        (logior (min x 2048) (ash (min y 2048) 16)))))
+
+(defun gs-circuit-room (g c)
+  "what circuit C is read in: its rectangle with both circuits on; a circuit alone, all the picture asked"
+  (declare (type gsm g) (type (unsigned-byte 8) c))
+  (if (= (logand (aref (gsm-priv g) 0) 3) 3)
+      (gs-circuit-size g c)
+      (logior 2048 (ash 2048 16))))
+
 (defun gs-display-size (g)
-  "the picture's size: width in the low 16 bits, height above (0 when no circuit is on)"
+  "the picture's size: width in the low 16 bits, height above (0 when no circuit is on); with both on,
+   what holds the two rectangles"
   (declare (type gsm g))
   (let ((c (gs-circuit g)))
-    (if (= c 0)
-        0
-        (let* ((disp (aref (gsm-priv g) (if (= c 2) 10 8)))
-               (w (floor (+ 1 (gs-field DISPLAY1 dw disp)) (+ 1 (gs-field DISPLAY1 magh disp))))
-               (h (floor (+ 1 (gs-field DISPLAY1 dh disp)) (+ 1 (gs-field DISPLAY1 magv disp)))))
-          (logior (min w 2048) (ash (min h 2048) 16))))))
+    (cond ((= c 0) 0)
+          ((/= (logand (aref (gsm-priv g) 0) 3) 3) (gs-circuit-size g c))
+          (t (let ((s1 (gs-circuit-size g 1)) (s2 (gs-circuit-size g 2))
+                   (a1 (gs-circuit-at g 1)) (a2 (gs-circuit-at g 2)))
+               (logior (min 2048 (max (+ (logand a1 #xFFFF) (logand s1 #xFFFF))
+                                      (+ (logand a2 #xFFFF) (logand s2 #xFFFF))))
+                       (ash (min 2048 (max (+ (ash a1 -16) (ash s1 -16)) (+ (ash a2 -16) (ash s2 -16)))) 16)))))))
 
 (defun gs-display-halves (g)
   "1 in interlaced frame mode (SMODE2 INT 1, FFMD 1), where a field's row is every other line of the
@@ -165,15 +216,33 @@
                                    (logand (+ (gs-field DISPFB1 dbx dispfb) x) 2047)
                                    (logand (+ (gs-field DISPFB1 dby dispfb) y) 2047)))))
 
+(defun gs-circuit-in (g c x y)
+  "1 when pixel (X, Y) of the picture is in circuit C's rectangle"
+  (declare (type gsm g) (type (unsigned-byte 8) c) (type (unsigned-byte 32) x y))
+  (let* ((at (gs-circuit-at g c)) (size (gs-circuit-room g c))
+         (ax (logand at #xFFFF)) (ay (ash at -16)))
+    (if (and (>= x ax) (>= y ay) (< (- x ax) (logand size #xFFFF)) (< (- y ay) (ash size -16))) 1 0)))
+
+(defun gs-circuit-view (g c x y)
+  "what circuit C gives pixel (X, Y) of the picture: its buffer's pixel inside its rectangle, else 0"
+  (declare (type gsm g) (type (unsigned-byte 8) c) (type (unsigned-byte 32) x y))
+  (if (= (gs-circuit-in g c x y) 0)
+      0
+      (let ((at (gs-circuit-at g c)))
+        (gs-circuit-pixel g (aref (gsm-priv g) (if (= c 2) 9 7)) (- x (logand at #xFFFF))
+                          (gs-display-row g (- y (ash at -16)))))))
+
 (defun gs-display-pixel (g x y)
   "pixel (X, Y) of the picture shown, as A8B8G8R8"
   (declare (type gsm g) (type (unsigned-byte 32) x y))
-  (let* ((pmode (aref (gsm-priv g) 0)) (en1 (logbitp 0 pmode)) (en2 (logbitp 1 pmode))
-         (row (gs-display-row g y)))
+  (let* ((pmode (aref (gsm-priv g) 0)) (en1 (logbitp 0 pmode)) (en2 (logbitp 1 pmode)))
     (cond ((and en1 en2)
-           (let* ((c1 (gs-circuit-pixel g (aref (gsm-priv g) 7) x row))
-                  (c2 (gs-circuit-pixel g (aref (gsm-priv g) 9) x row))
-                  (a (satu 8 (* 2 (if (logbitp 5 pmode) (gs-field PMODE alp pmode) (ldb (byte 8 24) c1)))))
+           (let* ((c1 (gs-circuit-view g 1 x y))
+                  (c2 (gs-circuit-view g 2 x y))
+                  ;; circuit 1's share, of 255: ALP (MMOD 1) or twice its pixel's alpha; none outside it
+                  (a (cond ((= (gs-circuit-in g 1 x y) 0) 0)
+                           ((logbitp 5 pmode) (gs-field PMODE alp pmode))
+                           (t (satu 8 (* 2 (ldb (byte 8 24) c1))))))
                   (out 0))
              (declare (type (unsigned-byte 32) out))
              (dotimes (k 3)
@@ -181,6 +250,6 @@
                  (setq out (logior out (ash (floor (+ (* a (ldb (byte 8 sh) c1)) (* (- 255 a) (ldb (byte 8 sh) c2))) 255)
                                             sh)))))
              out))
-          (en2 (gs-circuit-pixel g (aref (gsm-priv g) 9) x row))
-          (en1 (gs-circuit-pixel g (aref (gsm-priv g) 7) x row))
+          (en2 (gs-circuit-view g 2 x y))
+          (en1 (gs-circuit-view g 1 x y))
           (t 0))))

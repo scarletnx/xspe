@@ -257,9 +257,14 @@
     (declare (type u64 pmode fb1 fb2) (type u32 w h apart))
     (setf (aref (gsm-priv *ref*) 0) pmode
           (aref (gsm-priv *ref*) 7) fb1
-          (aref (gsm-priv *ref*) 9) fb2)
+          (aref (gsm-priv *ref*) 9) fb2
+          ;; DISPLAY1: DX 2, 14 x 7; DISPLAY2: 16 x 8
+          (aref (gsm-priv *ref*) 8) (logior 2 (ash 13 32) (ash 6 44))
+          (aref (gsm-priv *ref*) 10) (logior (ash 15 32) (ash 7 44)))
     (clear-params)
     (p! :gp-pmode (ldb (byte 32 0) pmode))
+    (p! :gp-at1 (gs-circuit-at *ref* 1)) (p! :gp-size1 (gs-circuit-room *ref* 1))
+    (p! :gp-at2 (gs-circuit-at *ref* 2)) (p! :gp-size2 (gs-circuit-room *ref* 2))
     (p! :gp-fb1-lo (ldb (byte 32 0) fb1)) (p! :gp-fb1-hi (ldb (byte 32 32) fb1))
     (p! :gp-fb2-lo (ldb (byte 32 0) fb2)) (p! :gp-fb2-hi (ldb (byte 32 32) fb2))
     (let ((why (dispatch-grv w h)))

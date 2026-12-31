@@ -172,4 +172,13 @@ ok other attributes
 ok the other context's registers
 ok another GS, reset
 ok after a load
+ok two circuits, size
+ok two circuits, lines
+ok two circuits side by side, size
+ok left is circuit 2's, right circuit 1's share over black
+ok NLOOP 0 writes neither PRIM nor Q
+ok NLOOP 0 with EOP ends the packet
+ok masked events say nothing
+gs: IMR unmasks HSINT or EDWINT, which are never raised
+ok unmasked HSINT is said
 [exit 0]

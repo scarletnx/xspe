@@ -83,6 +83,7 @@ ok   transfers 6
 ok   begun 3
 ok SIGNAL: SIGID under the mask 111111112222FFFF
 ok LABEL: LBLID under the mask 11111112222FFFF
+gs: CSR is read: HSINT, EDWINT and NFIELD stay 0
 ok SIGNAL's event 551B4001
 ok   is masked by IMR 0
 ok   is not, SIGMSK 0 1
@@ -98,11 +99,11 @@ ok CSR's RESET: PMODE 0
 ok   IMR FF00
 ok   CSR 551B4000
 ok   PRIM 0
-ok a tag of NLOOP 0: PRE's PRIM 7FF
+ok a tag of NLOOP 0: PRE's PRIM unwritten 0
 ok   no data to come 0
 ok FLG 3: IMAGE 2
 ok   NREG 0: 16 10
-ok   PRE unread 7FF
+ok   PRE unread 0
 ok   EOP 1
 ok   its one quadword 0
 ok PACKED ST 4000000040800000
@@ -124,6 +125,7 @@ ok an address of no register: kept 7
 ok   and counted 1
 all as wanted
 gs: 54 instructions, 864 words: the same states
+gs: a texture is mipmapped: level 0 alone is read
 gif-packed: 15 instructions, 240 words: the same states
 gs-priv: 19 instructions, 304 words: the same states
 gif: 3 instructions, 48 words: the same states

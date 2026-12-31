@@ -154,7 +154,12 @@
       (gs-priv-write *g* (+ #x70 (* 32 c)) (logior (rnd 512) (ash (+ 1 (rnd 16)) 9) (ash (display-psm) 15)
                                                   (ash (rnd 2048) 32) (ash (rnd 2048) 43))
                      64)
-      (gs-priv-write *g* (+ #x80 (* 32 c)) (logior (ash (- w 1) 32) (ash (- h 1) 44)) 64))
+      ;; each circuit's own rectangle: its corner (DX, DY) and a size of its own
+      (gs-priv-write *g* (+ #x80 (* 32 c)) (logior (rnd 16) (ash (rnd 12) 12) (ash (- w 1 (rnd 8)) 32)
+                                                   (ash (- h 1 (rnd 8)) 44))
+                     64))
+    (let ((size (gs-display-size *g*)))
+      (setq w (logand size #xFFFF) h (ash size -16)))
     (sync)
     (let ((image (gsvk-picture *g* w h)) (n 0))
       (declare (type u32 n))

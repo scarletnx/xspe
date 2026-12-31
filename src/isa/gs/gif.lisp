@@ -146,6 +146,16 @@
       (setf (gif-active f) 0)))
   nil)
 
+(defun gif-tag-begun (f g)
+  "what a tag taken does to the GS: Q is 1.0 again and PRE writes PRIM. A tag of no loops outputs nothing,
+   whatever else it says: only its EOP is heeded [EEUM] 7.2.2 \"GIFtag\""
+  (declare (type gif f) (type gsm g))
+  (when (= (gif-active f) 1)
+    (setf (gsm-packed-q g) 1.0)
+    (when (= (gif-pre f) 1)
+      (gs-write g #x00 (gif-prim f))))
+  nil)
+
 (defun gif-qword (f g lo hi)
   "the next quadword of the stream (LO the low 64 bits): a tag or its data"
   (declare (type gif f) (type gsm g) (type (unsigned-byte 64) lo hi))
@@ -153,9 +163,7 @@
   (if (= (gif-active f) 0)
       (progn
         (gif-take-tag f hi lo)
-        (setf (gsm-packed-q g) 1.0)
-        (when (= (gif-pre f) 1)
-          (gs-write g #x00 (gif-prim f))))
+        (gif-tag-begun f g))
       (case (gif-flg f)
         (0 (let ((d (ldb (byte 4 (ash (gif-ri f) 2)) (gif-regs f))))
              (declare (type (unsigned-byte 8) d))
@@ -194,9 +202,7 @@
               (setq cur (+ cur 16) done (+ done 1))
               (setf (gif-qwords f) (wrap 64 (+ (gif-qwords f) 1)))
               (gif-take-tag f hi lo)
-              (setf (gsm-packed-q g) 1.0)
-              (when (= (gif-pre f) 1)
-                (gs-write g #x00 (gif-prim f)))))
+              (gif-tag-begun f g)))
           (let ((rem (- qwc done)) (flg (gif-flg f)))
             (declare (type (unsigned-byte 32) rem) (type (unsigned-byte 8) flg))
             (case flg
