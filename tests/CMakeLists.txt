@@ -1590,6 +1590,10 @@ add_test(NAME cmake_win_tls_probe COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOUR
 # XSPE_PLAN_SET=auto content matching via reads.tsv (#6197): squashed branch sets, hash mismatch, ancestor fallback
 add_test(NAME cmake_planset_reads COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
          -DOUT=${CMAKE_CURRENT_BINARY_DIR}/planset_reads -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/planset_reads.cmake)
+# the switch list beside gen/build.lisp: a switch text edit changes build-switches.txt alone, not
+# build.lisp's bytes or its mtime (cmake/switch.cmake)
+add_test(NAME cmake_build_switches COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/build_switches -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_switches.cmake)
 # XSPE_CORE_PLAN / XSPE_CORE_EXT split: non-CPU core files and GPU-only handles.lisp stay out of CPU plan searches (#3969 item 4)
 add_test(NAME cmake_core_plan_split COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
          "-DPLAN=${XSPE_CORE_PLAN}" "-DEXT=${XSPE_CORE_EXT}" "-DCORE=${XSPE_CORE}"

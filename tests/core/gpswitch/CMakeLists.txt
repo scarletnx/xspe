@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Minimal project including cmake/switch.cmake alone, configured by gpswitch.cmake.
+# Minimal project including cmake/switch.cmake alone, configured by gpswitch.cmake and
+# tests/cmake/build_switches.cmake (the latter with a patched copy of cmake/).
 cmake_minimum_required(VERSION 3.28)
 project(gpswitch NONE)
 set(XSPE_MACHINE test)

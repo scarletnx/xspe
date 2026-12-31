@@ -221,8 +221,11 @@ its own value where the guest has them (docs/isel.md, "Seeds").
 | `mme-alu-zero` | `XSPE_MME_ALU_ZERO` | the mode (hle on, mle and lle off) | an MME ALU operation that does not exist (4 to 7, 13 to 31) gives the result 0 with its result operation, as ScarletNX does (`src/isa/nvmme/mme-insn.lisp`); off, the word is no instruction: skipped and counted (the maintainer's answer D3) |
 
 Configure prints the outcome (`-- Build switches: machine ps1, mode hle, on:
-:hle :interp :mips-bus`), and `build.lisp`'s header says where each value
-came from. A new switch is one `xspe_switch` line and a row here.
+:hle :interp :mips-bus`), and `<build>/gen/build-switches.txt` lists every
+switch with its state, its text and where its value came from; the header of
+`<build>/gen/build.lisp` points to that file. Nothing loads the list, and its
+bytes are not an input of a plan-search key, so a switch's text leaves the
+searches' keys alone. A new switch is one `xspe_switch` line and a row here.
 
 ## Guest addresses on a 32-bit host
 
