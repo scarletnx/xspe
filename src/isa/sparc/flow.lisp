@@ -145,10 +145,10 @@
   nil)
 
 (defsparc tcc-r (:asm "tcc" cond cc1 cc0 rs1 rs2) (:doc "Trap on Integer Condition Codes (register)")
-  (sparc-do-tcc cpu cond cc1 cc0 (+ (rget rs1) (rget rs2))))
+  (sparc-do-tcc cpu cond cc1 cc0 (wrap 64 (+ (rget rs1) (rget rs2)))))
 
 (defsparc tcc-i (:asm "tcci" cond cc1 cc0 rs1 swtrap) (:doc "Trap on Integer Condition Codes (immediate)")
-  (sparc-do-tcc cpu cond cc1 cc0 (+ (rget rs1) swtrap)))
+  (sparc-do-tcc cpu cond cc1 cc0 (wrap 64 (+ (rget rs1) swtrap))))
 
 ;;; ---- DONE & RETRY (v9 trap return, no delay slot) --------------------------
 

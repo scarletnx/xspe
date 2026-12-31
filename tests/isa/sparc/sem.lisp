@@ -181,6 +181,19 @@
   (check "tcc-exc" (sparc-exc cpu) +exc-trap+)
   (check "tcc-num" (sparc-trap-num cpu) 16))
 
+;; the sum past 2^64: the trap's number is its low 7 bits
+(let ((cpu (make-sparc)))
+  (run-prog cpu
+    '((addi 0 -1 2)                     ; %g2 = 0xFFFFFFFFFFFFFFFF
+      (tcci 8 0 0 2 18)))               ; TA %g2 + 18
+  (check "tcc-wrap" (sparc-exc cpu) +exc-trap+)
+  (check "tcc-wrap-num" (sparc-trap-num cpu) 17))
+(let ((cpu (make-sparc)))
+  (run-prog cpu
+    '((addi 0 -1 2)
+      (tcc-r 8 0 0 2 2)))                 ; TA %g2 + %g2
+  (check "tcc-wrap-r" (sparc-trap-num cpu) #x7E))
+
 (let ((cpu (make-sparc)))
   (setf (sparc-tl cpu) 1
         (aref (sparc-tpc cpu) 0) #x10020
