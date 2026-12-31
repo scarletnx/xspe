@@ -12,7 +12,7 @@
 
 (in-package :isel)
 
-(let ((tiles (x86-flag-tiles)))
+(let ((tiles (remove-if (lambda (tl) (cddr (getf tl :op))) (x86-flag-tiles)))) ; those toward zero below
   (format t "flag tiles of:~{ ~(~A~)~}~%"
           (sort (remove-duplicates (mapcar (lambda (tl) (format nil "~{~A~^ ~}" (getf tl :flags-of))) tiles) :test #'string=)
                 #'string<))
@@ -153,6 +153,44 @@
                   (cond ((null evex) "no EVEX tile") ((null derived) "none")
                         (t (first (prove-same evex derived)))))))
       (terpri))))
+
+;; The same host's flag tiles toward zero (x86flags.lisp): a guest's underflow before rounding is their underflow
+;; (core's TINY-TOWARD-ZERO), a fused multiply-add's too, which has no residual. Proved, and the
+;; word with it. The underflow of the tile to nearest is another flag: not proved, and an exact result just under the
+;; least normal shows it
+(let* ((directed '(:rup :rdn :rtz :rna))
+       (gpr (remove-if (lambda (tl)
+                         (labels ((has (x) (cond ((member x directed) t) ((consp x) (or (has (car x)) (has (cdr x)))) (t nil))))
+                           (has (getf tl :body))))
+                       (x86-scalar-gpr-tiles)))
+       (cut (x86-flag-tiles-of gpr (x86-flag-layout) :cut *directed-flag-ops*)) (tiles (append gpr cut))
+       (*tile-source* (lambda () tiles))
+       (*print-pretty* nil))
+  ;; which operations a host needs them for: this one; one without fused forms; one with directed ones
+  (flet ((needs (tiles) (or (remove-if-not (lambda (op) (x86-flags-cut-p op tiles)) *directed-flag-ops*) '(none))))
+    (format t "flags toward zero: ~(~{~A~^ ~}; without a fused form ~{~A~^ ~}; with directed forms ~{~A~^ ~}~)~%" (needs gpr)
+            (needs (remove-if (lambda (tl) (mentions-p (getf tl :body) '(ffma))) gpr))
+            (needs (append gpr '((:op nil :body (list (fmul :f64 :rup a b) (fdiv :f64 :rup a b) (ffma :f64 :rup a b c))))))))
+  (dolist (op '((fadd :f64 :rne a b) (fsub :f64 :rne a b) (fmul :f64 :rne a b) (fdiv :f64 :rne a b) (fsqrt :f64 :rne a)
+                (ffma :f64 :rne a b c) (ffma :f64 :rne (fneg :f64 a) b (fneg :f64 c)) (ffma :f64 :rup a b c)
+                (fadd :f32 :rne (wrap 32 a) (wrap 32 b)) (fmul :f32 :rne (wrap 32 a) (wrap 32 b))
+                (ffma :f32 :rne (wrap 32 a) (wrap 32 b) (wrap 32 c))))
+    (let* ((g `(fflags ,@(sublis '((a . (:reg a)) (b . (:reg b)) (c . (:reg c))) op) :tiny :before))
+           (test `(if (/= (logand ,g 8) 0) 8 0))
+           (alt (first (tiny-toward-zero test #'host-flags-toward-zero)))
+           (key (list (first op) (second op) :rne))
+           (tl (find key cut :key (lambda (tl) (getf tl :flags-of)) :test #'equal))
+           (own `(if (/= ,(fflags-moved (host-flag-word tl (nthcdr 4 (butlast g 2))) (getf tl :flag-layout) '(3)) 0) 8 0))
+           (word (first (fp-flag-word-alternatives g))))
+      (format t "~(~{~A~^ ~}~) underflow from the flags toward zero: ~(~A~), the word ~(~A~); from the tile's to nearest: ~(~A~)~%"
+              op (first (prove-same test alt))
+              (if word (first (prove-same g (subst alt test word :test #'equal))) "in another mode: no tile")
+              (first (prove-same test own)))))
+  ;; 2^-1022 less 2^-1100: to nearest it is the least normal, and no format of 53 bits has it
+  (let ((x (list (ash 473 52) (logior (ash 1 63) (ash 473 52)) (ash 1 52))))
+    (format t "the least normal less 2^-1100, underflow before rounding ~D, after it to nearest ~D, after it toward zero ~D~%"
+            (logand (eval `(fflags ffma :f64 :rne ,@x :tiny :before)) 8) (logand (eval `(fflags ffma :f64 :rne ,@x :tiny :after)) 8)
+            (logand (eval `(fflags ffma :f64 :rtz ,@x :tiny :after)) 8))))
 
 ;; Packed 128-bit vector flag tiles (4x f32, 2x f64, fused 4x f32 ffma, :tiny :before, A64 FMLA
 ;; NaN-arm, wrap-32 width guard): proved equal at :reg-width 128 so all 128 bits are symbolic, while

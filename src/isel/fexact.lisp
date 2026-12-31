@@ -1607,6 +1607,7 @@
             (int-conversion-flags expr #'uwidth)
             ;; an underflow before rounding from round-to-nearest tiles (fpflags.lisp)
             (fp-flag-residual-alternatives expr)
+            (tiny-toward-zero expr #'host-flags-toward-zero)
             (fp-flag-nan-arm-alternatives expr)
             (fexact-nan-blind expr)))
 
@@ -1929,6 +1930,11 @@
                  ;; after the others', which keep theirs)
                  (cons *fexact-underflow-residual-case*
                        (fexact-differences (fexact-residual-pairs '(:rne :rtz :rup :rdn))))
+                 ;; the two tininesses toward zero (core's TINY-TOWARD-ZERO)
+                 (cons *truncated-tiny-case*
+                       (fexact-differences (loop for (test) in (fexact-flag-pairs 8 '(:rtz))
+                                                 when (mentions-p test '(:rtz))
+                                                   collect (list test (subst :after :before test)))))
                  ;; a directed result from the result to nearest (FEXACT-DIRECTED-FROM-NEAREST), the same
                  ;; operands and more (the last: its samples drawn after the others')
                  (cons *fexact-directed-case* (fexact-differences (fexact-directed-pairs)))

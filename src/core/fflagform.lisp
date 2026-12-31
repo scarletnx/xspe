@@ -3,6 +3,7 @@
 ;;;;
 ;;;; (fflags OP FMT RM . ARGS [:tiny WHEN]) (float.lisp) is the five IEEE flags of an operation. A machine that has not
 ;;;; that word itself may have what gives one of its bits:
+;;;;  - underflow with tininess before rounding, from the flags of the same operation rounded toward zero (TINY-TOWARD-ZERO);
 ;;;;  - a conversion's to an integer, from its operand, its value and the inexact flag of a conversion toward zero
 ;;;;    (CONVERSION-FLAGS), and one's from an integer (INT-CONVERSION-FLAGS).
 ;;;; Each is true on any guest and host. What a machine has, the caller says by a function; the selector prices the
@@ -11,7 +12,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(fexact-flag-parts conversion-flags int-conversion-flags))
+  (export '(fexact-flag-parts *directed-flag-ops* *truncated-tiny-case* tiny-toward-zero conversion-flags int-conversion-flags))
 
   (defun fexact-flag-parts (test)
     "TEST, (/= (logand (fflags OP . ARGS) K) 0) or the same with =, K a flag's bit -> (K, the operation
@@ -25,6 +26,28 @@
           (let ((tail (member :tiny (cdr fl))))
             (list kv (subseq (cdr fl) 0 (- (length (cdr fl)) (length tail))) (if tail (second tail) :after)
                   (eq (car test) '=)))))))
+
+  ;; ---- underflow before rounding, from the flags toward zero -------------------------------------------
+
+  (defparameter *directed-flag-ops* '(fadd fsub fmul fdiv fsqrt ffma)
+    "the operations whose underflow before rounding is that of the same one toward zero (TINY-TOWARD-ZERO)")
+
+  (defparameter *truncated-tiny-case* "tininess after rounding toward zero as tininess before rounding"
+    "TINY-TOWARD-ZERO's fact, as a proof that trusts it names it")
+
+  (defun tiny-toward-zero (expr flag-of)
+    "EXPR, a choice on the underflow flag, with tininess before rounding, of an operation of *DIRECTED-FLAG-OPS* in any
+     mode -> a list of that choice on the flag, in its place, that FLAG-OF ((op fmt mode) args) has of the same operation
+     toward zero with tininess after rounding; nil where it has none.
+     Let MN be the least normal and x the exact result. Tininess before rounding is |x| < MN; tininess after it, toward
+     zero, is |t| < MN, t being x cut to the format's precision with no bound on its exponent. MN is such a value and |t|
+     is the greatest one not over |x|, so |t| < MN exactly where |x| < MN. Whether the result is inexact does not depend
+     on the mode (IEEE 754-2019 7.5, 7.6). It holds for a fused multiply-add too, whose residual is no single operation"
+    (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+      (destructuring-bind (&optional k op tiny negated) (fexact-flag-parts (second expr))
+        (when (and (eql k 8) (eq tiny :before) (member (car op) *directed-flag-ops*) (keywordp (third op)))
+          (let ((flag (funcall flag-of (subseq op 0 3) (cdddr op))))
+            (and flag (list `(if (,(if negated '= '/=) ,flag 0) ,(third expr) ,(fourth expr)))))))))
 
   ;; ---- a conversion's flags, from its values --------------------------------------------------------
 

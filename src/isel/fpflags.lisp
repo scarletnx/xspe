@@ -96,7 +96,11 @@
      rounding and one exists, else an application of its own"
     (when *prove-run* (return-from blast-fflags (run-fflags x env)))
     (destructuring-bind (op key args w tiny) (fflags-parts x)
-      (let* ((operands (mapcar (lambda (a) (bv-low (blast a env w) w)) args))
+      (let* ((truncated (and (eq tiny :after) (member op *directed-flag-ops*) (eq (third key) :rtz)))
+             ;; toward zero the two tininesses are one flag (TINY-TOWARD-ZERO), read as before rounding
+             (x (if truncated `(fflags ,@key ,@args :tiny :before) x))
+             (tiny (if truncated :before tiny))
+             (operands (mapcar (lambda (a) (bv-low (blast a env w) w)) args))
              (fcvt-p (and (eq op 'fcvt) (member (second key) '(:f32 :f64)) (member (third key) '(:f32 :f64))))
              (four-key (if fcvt-p (list 'fcvt (second key) (third key) :rne) key))
              (four (fflags-application four-key operands 4))
@@ -108,7 +112,10 @@
                         (if fcvt-tiny (aig-and (blast-bool fcvt-tiny env) (bv-bit four 3)) 0))
                        (spelled
                         (pushnew (second spelled) *prove-exact* :test #'string=)
-                        (blast-bool (first spelled) env))
+                        (when truncated (pushnew *truncated-tiny-case* *prove-exact* :test #'string=))
+                        ;; the results that spell a truncated one are the operation's, no tile's of the plan: the
+                        ;; guest's own, so that the two flags are one literal
+                        (let ((*prove-host* (and *prove-host* (not truncated)))) (blast-bool (first spelled) env)))
                        (t (bv-bit (fflags-application (append key (list tiny)) operands 1) 0)))))
         ;; an overflow in a directed mode has no spelling (FEXACT-FLAG-TEST): what it says of the result is a fact
         (let ((past (core::fdirected-overflow-fact (append key args))))
@@ -117,7 +124,7 @@
             (push (aig-or (logxor 1 of-bit) (blast-bool past env)) *prove-float-facts*)))
         ;; its other spelling, from the result and a residual: tied to it once the plan is blasted
         ;; (FFLAGS-RESIDUAL-FACTS)
-        (when (and (eq tiny :before) (not (eq op 'fcvt)) (fexact-residual-underflow (append key args)))
+        (when (and (eq tiny :before) (not truncated) (not (eq op 'fcvt)) (fexact-residual-underflow (append key args)))
           (push (list key (append key args) uf env *prove-host*) *prove-uf-before*))
         ;; IEEE 754-2019 6.2: an operation of a NaN operand signals invalid for a signaling one, and
         ;; nothing else (core's primitives: IEEE-SNAN-FLAGS)
@@ -347,10 +354,12 @@
               (when tl
                 (let* ((h (host-flag-word tl bases))
                        (same-tiny (eq tiny (getf tl :tininess)))
+                       ;; the lanes' underflow before rounding, from the tile toward zero (TINY-TOWARD-ZERO)
+                       (zero (and (not same-tiny) (host-flags-toward-zero (list :vec nlanes key) bases)))
                        (bits (loop for (name . b) in *fflag-bits*
                                    unless (and (eq name :underflow) (not same-tiny)) collect b))
                        (moved (and h (fflags-moved h (getf tl :flag-layout) bits)))
-                       (uf-terms (unless same-tiny (mapcar (lambda (x) `(if (/= (logand ,x 8) 0) 8 0)) same)))
+                       (uf-terms (if (or same-tiny zero) (and zero (list zero)) (mapcar (lambda (x) `(if (/= (logand ,x 8) 0) 8 0)) same)))
                        (rest (remove-if (lambda (x) (member x same :test #'equal)) (nreverse terms)))
                        (all (append rest (when moved (list moved)) uf-terms)))
                   (when moved (list (reduce (lambda (a b) `(logior ,a ,b)) all)))))))))))
@@ -397,9 +406,10 @@
                           (bits (loop for (name . b) in *fflag-bits*
                                       unless (and (eq name :underflow) (not same)) collect b))
                           (moved (fflags-moved h (getf tl :flag-layout) bits)))
-                     (list (cond (same moved)
-                                 (fcvt-tiny `(logior ,moved (if (if ,fcvt-tiny (/= (logand ,moved 16) 0) nil) 8 0)))
-                                 (t `(logior ,moved (if (/= (logand ,expr 8) 0) 8 0)))))))
+                     (cond (same (list moved))
+                           (fcvt-tiny (list `(logior ,moved (if (if ,fcvt-tiny (/= (logand ,moved 16) 0) nil) 8 0))))
+                           (t (let ((zero (host-flags-toward-zero key args)))
+                                (cons `(logior ,moved (if (/= (logand ,expr 8) 0) 8 0)) (and zero (list `(logior ,moved ,zero)))))))))
                   (rne-tl
                    (let* ((h (host-flag-word rne-tl args))
                           (of-test (fp-fcvt-overflow-test (second key) (third key) (fourth key) (first args)))
@@ -458,4 +468,14 @@
                                 :yes (if negated (fourth expr) (third expr))
                                 :no (if negated (third expr) (fourth expr))
                                 :edge edge)))
-                    (and sp (list sp))))))))))))
+                    (and sp (list sp)))))))))))
+
+  ;; ---- the cover: underflow before rounding from a host's flags toward zero -----------------------------
+
+  (defun host-flags-toward-zero (of args)
+    "the underflow flag, in core's place, of the host's flag tile of OF, (OP FMT RM) or (:vec N (OP FMT RM)), with
+     its mode toward zero, on ARGS; nil where the host has none"
+    (let* ((vec (eq (car of) :vec)) (key (append (subseq (if vec (third of) of) 0 2) '(:rtz)))
+           (tl (find (if vec (list :vec (second of) key) key) (host-flag-tiles) :key (lambda (tl) (getf tl :flags-of)) :test #'equal))
+           (h (and tl (= (length (getf tl :flag-args)) (length args)) (host-flag-word tl args))))
+      (and h (fflags-moved h (getf tl :flag-layout) (list (cdr (assoc :underflow *fflag-bits*))))))))

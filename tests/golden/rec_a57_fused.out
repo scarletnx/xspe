@@ -1,0 +1,18 @@
+fmadd s: native, cases 16875, underflow 964, at the least normal 110, differ 0
+fmadd d: native, cases 16875, underflow 964, at the least normal 110, differ 0
+fmsub s: native, cases 16875, underflow 956, at the least normal 114, differ 0
+fmsub d: native, cases 16875, underflow 956, at the least normal 114, differ 0
+fnmadd s: native, cases 16875, underflow 964, at the least normal 110, differ 0
+fnmadd d: native, cases 16875, underflow 964, at the least normal 110, differ 0
+fnmsub s: native, cases 16875, underflow 956, at the least normal 114, differ 0
+fnmsub d: native, cases 16875, underflow 956, at the least normal 114, differ 0
+fmla 4s: native, cases 16875, underflow 3720, at the least normal 121, differ 0
+fmla 2d: native, cases 16875, underflow 1928, at the least normal 110, differ 0
+fmls s[1]: native, cases 16875, underflow 956, at the least normal 114, differ 0
+fmls d[1]: native, cases 16875, underflow 956, at the least normal 114, differ 0
+frecps s: native, cases 1125, underflow 0, at the least normal 0, differ 0
+frecps d: native, cases 1125, underflow 0, at the least normal 0, differ 0
+frsqrts s: native, cases 1125, underflow 0, at the least normal 0, differ 0
+frsqrts d: native, cases 1125, underflow 0, at the least normal 0, differ 0
+a changed flag: seen
+all the same

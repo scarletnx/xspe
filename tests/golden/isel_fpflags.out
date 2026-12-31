@@ -57,6 +57,19 @@ fsub f32 from the tiles to nearest: rtz proved rup proved rdn proved
 fmul f32 from the tiles to nearest: rtz proved rup proved rdn proved
 fdiv f32 from the tiles to nearest: rtz proved rup proved rdn proved
 fsqrt f32 from the tiles to nearest: rtz proved rup proved rdn proved
+flags toward zero: ffma; without a fused form fmul fdiv ffma; with directed forms none
+fadd f64 rne a b underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+fsub f64 rne a b underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+fmul f64 rne a b underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+fdiv f64 rne a b underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+fsqrt f64 rne a underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+ffma f64 rne a b c underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+ffma f64 rne (fneg f64 a) b (fneg f64 c) underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+ffma f64 rup a b c underflow from the flags toward zero: proved, the word in another mode: no tile; from the tile's to nearest: unknown
+fadd f32 rne (wrap 32 a) (wrap 32 b) underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+fmul f32 rne (wrap 32 a) (wrap 32 b) underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+ffma f32 rne (wrap 32 a) (wrap 32 b) (wrap 32 c) underflow from the flags toward zero: proved, the word proved; from the tile's to nearest: unknown
+the least normal less 2^-1100, underflow before rounding 8, after it to nearest 0, after it toward zero 8
 vec 4x f32 fadd: proved
 vec 2x f64 fmul: proved
 vec 4x f32 ffma: proved

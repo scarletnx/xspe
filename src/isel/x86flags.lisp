@@ -25,6 +25,10 @@
 ;;;; after rounding); and for the emitter :status-reset, the value it loads MXCSR with. A form with
 ;;;; embedded rounding (an EVEX {er}) records no flag: it has no flag tile.
 ;;;;
+;;;; (:fpflags FORM :rtz) is the same word with MXCSR.RC toward zero, for an operation that no form of the host
+;;;; rounds in a directed mode and whose residual is no operation (X86-FLAGS-CUT-P): its underflow is tininess before
+;;;; rounding (core's TINY-TOWARD-ZERO). It loads :status-reset with that RC and :status-after once the word is read.
+;;;;
 ;;;; The glue's status goals (glue.lisp: MXCSR loaded from a state word, stored into one) take their forms
 ;;;; from X86-64-STATUS-FORMS: each form whose body reads or writes MXCSR and nothing else, over one 32-bit
 ;;;; memory operand (LDMXCSR, STMXCSR, their VEX twins), its effects read by symexec. A flag tile's price
@@ -72,11 +76,10 @@
                      (t (mapcar #'walk x)))))
       (walk (x86-flag-expand '(isa.x86::x86-fp-end) nil))))
 
-  (defun x86-flag-word (f layout)
-    "MXCSR after form F under its reset value, its flags cleared (the header), over F's operands; nil where
+  (defun x86-flag-word (f layout &optional (reset isa.x86::+mxcsr-reset+))
+    "MXCSR after form F under RESET, its flags cleared (the header), over F's operands; nil where
      symexec does not follow F's body"
     (let* ((mx (find-symbol "MXCSR" :isa.x86)) (fpx (find-symbol "FPX" :isa.x86))
-           (reset isa.x86::+mxcsr-reset+)
            (bits (1+ (reduce #'max (mapcar #'second (getf (getf (x86-flag-mode) :exceptions) :sticky)))))
            (out (gensym "MXCSR"))
            (body `((let ((,mx ,reset) (,fpx 0))
@@ -88,9 +91,14 @@
           (let ((v (cdr (assoc out w))))
             (and v (simp v)))))))
 
-  (defun x86-flag-tile (tl layout)
-    "scalar flag tile (:fpflags FORM) of GPR-hosted float tile TL, or nil"
+  (defun x86-flag-reset (rm)
+    "MXCSR with no flag set, rounding in the mode RM, its reset value's where nil"
+    (if rm (core::float-mode-word (x86-flag-mode) (list :rounding rm)) isa.x86::+mxcsr-reset+))
+
+  (defun x86-flag-tile (tl layout &optional rm)
+    "scalar flag tile (:fpflags FORM), or (:fpflags FORM RM) in the mode RM, of GPR-hosted float tile TL, or nil"
     (let* ((op (getf tl :op))
+           (reset (x86-flag-reset rm))
            (params (getf tl :params))
            (widths (getf tl :widths))
            (b (getf tl :body))
@@ -99,7 +107,7 @@
                  (or (and (getf tl :exact) (every #'identity widths) (mentions-p b '(fadd fsub fmul fdiv fsqrt ffma fcvt)))
                      cvt))
         (let* ((f (isa.x86:find-x86-form (second op)))
-               (h (and f (x86-flag-word f layout))))
+               (h (and f (x86-flag-word f layout reset))))
           (when (and h (mentions-p h '(fflags)))
             ;; the form's operands as the scalar tile reads them: a double its register, a single its low 32 bits
             (let* ((h (simp (sublis (loop for p in params for w in widths when (eql w 64) collect (cons `(wrap 64 ,p) p))
@@ -109,11 +117,30 @@
                    (parts (and fl (fflags-parts fl))))
               (when (and parts (eq (fifth parts) :after) (fflags-args-valid-p (third parts) params)
                          (fflags-body-ok-p h params))
-                (list :op (list :fpflags (second op)) :rkind :i64 :params params
+                (list :op (list* :fpflags (second op) (and rm (list rm))) :rkind :i64 :params params
                       :okinds (mapcar (lambda (p) (declare (ignore p)) :i64) params)
                       :widths widths :rwidth 32 :body h :exact t
                       :flags-of (second parts) :flag-args (third parts) :flag-layout layout
-                      :tininess (getf (x86-flag-mode) :tininess) :status-reset isa.x86::+mxcsr-reset+))))))))
+                      :tininess (getf (x86-flag-mode) :tininess) :status-reset reset
+                      :status-after (and rm isa.x86::+mxcsr-reset+)))))))))
+
+  (defun x86-flags-cut-p (op tiles)
+    "does a host of the float TILES need OP's flags toward zero for an underflow before rounding? Where one of TILES rounds
+     OP in a directed mode, or OP's result and a residual that TILES have say it (FEXACT-RESIDUAL-UNDERFLOW), that is
+     less than OP once more between two writes of MXCSR"
+    (flet ((tile-p (&rest words) (some (lambda (tl) (every (lambda (x) (mentions-p (getf tl :body) (list x))) words)) tiles)))
+      (not (or (tile-p op :rup)
+               (fexact-residual-underflow `(,op :f64 :rne a ,@(and (not (eq op 'fsqrt)) '(b)))
+                                          :fma (and (not (tile-p 'ffma :f64)) (constantly nil)))))))
+
+  (defun x86-flag-tiles-of (tiles layout &key (tile-fn #'x86-flag-tile) (cut (remove-if-not (lambda (op) (x86-flags-cut-p op tiles)) *directed-flag-ops*)))
+    "the flag tiles, TILE-FN's (TILE LAYOUT [RM]), of the float TILES: each one's, and toward zero that of an
+     operation of CUT"
+    (loop for tl in tiles
+          for nearest = (funcall tile-fn tl layout)
+          for of = (getf nearest :flags-of)
+          when nearest collect nearest
+          when (member (first (if (eq (car of) :vec) (third of) of)) cut) collect (funcall tile-fn tl layout :rtz)))
 
   (defvar *x86-flag-tiles* nil "(scalar gpr tiles . flag tiles): X86-FLAG-TILES' answer")
   (defvar *x86-vec-flag-tiles* nil "(float v128 tiles . vec flag tiles): X86-VEC-FLAG-TILES' answer")
@@ -123,31 +150,32 @@
     (let ((gpr (x86-scalar-gpr-tiles)))
       (unless (eq (car *x86-flag-tiles*) gpr)
         (let ((layout (x86-flag-layout)))
-          (setq *x86-flag-tiles* (cons gpr (remove nil (mapcar (lambda (tl) (x86-flag-tile tl layout)) gpr))))))
+          (setq *x86-flag-tiles* (cons gpr (remove nil (x86-flag-tiles-of gpr layout))))))
       (cdr *x86-flag-tiles*)))
 
-  (defun x86-vec-flag-tile (tl layout)
-    "packed 128-bit flag tile (:fpflags FORM) for a full-width :v128 float tile TL (4x f32 or 2x f64)"
-    (let* ((op (getf tl :op)) (params (getf tl :params)) (okinds (getf tl :okinds)))
+  (defun x86-vec-flag-tile (tl layout &optional rm)
+    "packed 128-bit flag tile (:fpflags FORM [RM]) for a full-width :v128 float tile TL (4x f32 or 2x f64)"
+    (let* ((op (getf tl :op)) (params (getf tl :params)) (okinds (getf tl :okinds)) (reset (x86-flag-reset rm)))
       (when (and (symbolp op) (eq (getf tl :rkind) :v128) params
                  (every (lambda (k) (eq k :v128)) okinds))
-        (let* ((f (isa.x86:find-x86-form op)) (h (and f (x86-flag-word f layout))))
+        (let* ((f (isa.x86:find-x86-form op)) (h (and f (x86-flag-word f layout reset))))
           (when (and h (mentions-p h '(fflags)))
             (let ((found (collect-fflags-forms h)))
               (multiple-value-bind (key nlanes tiny arg-params) (vec-fflags-lanes found #'fflags-parts params)
                 (when (and key (eq tiny :after) (= (length found) nlanes)
                            (= (length arg-params) (length params)) (fflags-body-ok-p h params))
-                  (list :op (list :fpflags op) :rkind :i64 :params params :okinds okinds
+                  (list :op (list* :fpflags op (and rm (list rm))) :rkind :i64 :params params :okinds okinds
                         :widths (mapcar (lambda (p) (declare (ignore p)) nil) params) :rwidth 32 :body h :exact t
                         :flags-of (list :vec nlanes key) :flag-args arg-params :flag-layout layout
-                        :tininess (getf (x86-flag-mode) :tininess) :status-reset isa.x86::+mxcsr-reset+)))))))))
+                        :tininess (getf (x86-flag-mode) :tininess) :status-reset reset
+                        :status-after (and rm isa.x86::+mxcsr-reset+))))))))))
 
   (defun x86-vec-flag-tiles ()
     "the packed 128-bit flag tiles of the :v128 float forms the build CPU runs"
     (let ((flt (x86-float-tiles)))
       (unless (eq (car *x86-vec-flag-tiles*) flt)
         (let ((layout (x86-flag-layout)))
-          (setq *x86-vec-flag-tiles* (cons flt (remove nil (mapcar (lambda (tl) (x86-vec-flag-tile tl layout)) flt))))))
+          (setq *x86-vec-flag-tiles* (cons flt (remove nil (x86-flag-tiles-of flt layout :tile-fn #'x86-vec-flag-tile))))))
       (cdr *x86-vec-flag-tiles*)))
 
   ;; ---- the status forms, a flag tile's price and schedule ------------------------------------------------
@@ -183,7 +211,7 @@
   (define-isel-host-entry :x86 :status-forms 'x86-64-status-forms)
 
   (defun x86-fp-flags-parts (op)
-    "the forms a flag tile OP, (:fpflags FORM), runs besides FORM: (moves status-load status-store), MOVES
+    "the forms a flag tile OP, (:fpflags FORM [RM]), runs besides FORM: (moves status-load status-store), MOVES
      each float operand's into an XMM register (or :rw :v128 copy; nil for an integer or non-rw :v128 operand)"
     (let* ((tile (x86-tile-of-op op))
            (host (isel-host :x86))
@@ -199,16 +227,19 @@
             (glue-status-form :status-store host 64))))
 
   (defun x86-fp-flags-cost (op)
-    "a flag tile's price (the header): form + operand moves/copies + direct pool LDMXCSR + STMXCSR + load"
+    "a flag tile's price (the header): form + operand moves/copies + direct pool LDMXCSR (two in a mode of its
+     own) + STMXCSR + load"
     (destructuring-bind (moves load store) (x86-fp-flags-parts op)
       (+ (x86-cost (second op) nil)
          (loop for m in moves when m sum (x86-cost m nil))
-         (x86-cost load nil) (x86-cost store nil) (x86-cost 'isa.x86::mov.r32.r/m32 nil))))
+         (* (if (cddr op) 2 1) (x86-cost load nil)) (x86-cost store nil) (x86-cost 'isa.x86::mov.r32.r/m32 nil))))
 
   (defun x86-fp-flags-schedule (op deps emit-form)
     "flag tile OP's forms for MCA scheduling via EMIT-FORM"
     (destructuring-bind (moves load store) (x86-fp-flags-parts op)
       (let* ((l (funcall emit-form load nil))
              (q (funcall emit-form (second op) (cons l (loop for m in moves for d in deps
-                                                              collect (if m (funcall emit-form m (list d)) d))))))
-        (funcall emit-form 'isa.x86::mov.r32.r/m32 (list (funcall emit-form store (list q))))))))
+                                                              collect (if m (funcall emit-form m (list d)) d)))))
+             (s (funcall emit-form store (list q))))
+        (when (cddr op) (funcall emit-form load (list s)))
+        (funcall emit-form 'isa.x86::mov.r32.r/m32 (list s))))))

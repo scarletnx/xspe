@@ -1204,6 +1204,10 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_BYTES)
     list(INSERT rec_a57_heat_lisp ${at} ${PROJECT_SOURCE_DIR}/tests/core/gpbuild.lisp)
     xspe_lower_run(rec_a57_heat rec_a57_heat NO_ECL DROP "most cost" ${rec_a57_heat_lisp}
         ${CMAKE_CURRENT_LIST_DIR}/a57heat.lisp)
+    # the fused multiply-adds' results and flags at the edges, on a host that asks its underflow of a rounding toward zero
+    string(REPLACE "${CMAKE_CURRENT_LIST_DIR}/a57plans.lisp" "${CMAKE_CURRENT_LIST_DIR}/a57fusedplans.lisp"
+        rec_a57_fused_lisp "${rec_a57_x86_lisp}")
+    xspe_lower_run(rec_a57_fused rec_a57_fused NO_ECL ${rec_a57_fused_lisp} ${CMAKE_CURRENT_LIST_DIR}/a57fused.lisp)
     # Declarative SAT-proved adjacent flag-producer + B.cond fusion (flagbranch.lisp + flagcc.lisp, #6703 / #2813):
     # all 16 B.cond codes x 13 A64 flag producers (dead-out elision, live-out pack4, 0 nzcv refs, self-loop, diamond),
     # pinned to x86-64-v3 (XSPE_X86_BYTES) so it runs on both AVX2 and AVX-512 hosts

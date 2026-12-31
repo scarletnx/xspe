@@ -1,0 +1,13 @@
+a64 fused multiply-adds -> x86-64 without AVX-512: 8 of 847 instructions with a proved plan (12 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused; 8 proved given a case that is sampled, not proved: underflow before rounding as an inexact directed result under the least normal (8), tininess after rounding toward zero as tininess before rounding (8), an overflow in a directed mode only past the largest finite value (7), underflow before rounding from the inexact result and its residual's sign (1), a directed result from the result to nearest and its residual's sign (1), TwoSum step (1), finite results by the operands' facts (1)
+  6 warning: proved given underflow before rounding as an inexact directed result under the least normal; tininess after rounding toward zero as tininess before rounding; an overflow in a directed mode only past the largest finite value: fmadd-float fmsub-float fnmadd-float fnmsub-float frecps-advsimd fmls-advsimd-elt
+  1 warning: proved given underflow before rounding as an inexact directed result under the least normal; tininess after rounding toward zero as tininess before rounding; underflow before rounding from the inexact result and its residual's sign; a directed result from the result to nearest and its residual's sign; TwoSum step; finite results by the operands' facts; an overflow in a directed mode only past the largest finite value: frsqrts-advsimd
+  1 warning: proved given underflow before rounding as an inexact directed result under the least normal; tininess after rounding toward zero as tininess before rounding: fmla-advsimd-vec
+fmadd-float: 65148; flag tiles 4, 2 of them toward zero
+fmsub-float: 66463; flag tiles 4, 2 of them toward zero
+fnmadd-float: 67003; flag tiles 4, 2 of them toward zero
+fnmsub-float: 65668; flag tiles 4, 2 of them toward zero
+fmla-advsimd-vec: 114724, 68835; flag tiles 4, 2 of them toward zero
+fmls-advsimd-elt: 56921, 63683; flag tiles 4, 2 of them toward zero
+frecps-advsimd: 52487, 56512; flag tiles 4, 2 of them toward zero
+frsqrts-advsimd: 127754, 137352; flag tiles 6, 2 of them toward zero
+[exit 0]
