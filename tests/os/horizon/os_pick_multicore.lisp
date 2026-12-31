@@ -1,0 +1,130 @@
+;;;; os_pick_multicore.lisp - regression tests for Horizon deterministic multi-core os-pick (#6644).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :os.horizon.kernel)
+
+(defun pick-step ()
+  "Run one deterministic os-pick and advance *SCHED-STAMP* / *THR-STAMP* as sched-slice does."
+  (let ((s (os-pick)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s thread-max)
+      (setq *sched-stamp* (+ *sched-stamp* 1))
+      (setf (aref *thr-stamp* s) *sched-stamp*))
+    s))
+
+(defun make-ready-thread (prio mask ideal)
+  (declare (type (signed-byte 32) prio ideal) (type (unsigned-byte 64) mask))
+  (let ((init-core (if (and (>= ideal 0) (< ideal +cores+)) ideal 0)))
+    (declare (type (signed-byte 32) init-core))
+    (let ((slot (thread-new #x10000 0 #x07000000 prio init-core)))
+      (declare (type (unsigned-byte 32) slot))
+      (when (= slot thread-max) (error "out of thread slots"))
+      (setf (aref *k-ideal* slot) ideal
+            (aref *thr-mask* slot) mask
+            (aref *thr-core* slot) init-core)
+      (thread-start slot)
+      slot)))
+
+(defun test-os-pick-multicore ()
+  ;; 1. Multi-core higher-priority thread (mask 0b111, prio 44) must not starve
+  ;;    lower-priority ready threads (prio 45) on the other application cores (#6644).
+  (kernel-reset)
+  (let* ((t-hi  (make-ready-thread 44 #b111 1))
+         (t-lo0 (make-ready-thread 45 #b001 0))
+         (t-lo1 (make-ready-thread 45 #b001 0))
+         (t-lo2 (make-ready-thread 45 #b100 2))
+         (c-hi 0) (c-lo0 0) (c-lo1 0) (c-lo2 0))
+    (declare (type (unsigned-byte 32) t-hi t-lo0 t-lo1 t-lo2 c-hi c-lo0 c-lo1 c-lo2))
+    (dotimes (i 12)
+      (declare (ignore i))
+      (let ((s (pick-step)))
+        (declare (type (unsigned-byte 32) s))
+        (cond ((= s t-hi)
+               (unless (= (aref *thr-core* s) 1)
+                 (error "expected t-hi on ideal core 1, got ~D" (aref *thr-core* s)))
+               (incf c-hi))
+              ((= s t-lo0)
+               (unless (= (aref *thr-core* s) 0)
+                 (error "expected t-lo0 on core 0, got ~D" (aref *thr-core* s)))
+               (incf c-lo0))
+              ((= s t-lo1)
+               (unless (= (aref *thr-core* s) 0)
+                 (error "expected t-lo1 on core 0, got ~D" (aref *thr-core* s)))
+               (incf c-lo1))
+              ((= s t-lo2)
+               (unless (= (aref *thr-core* s) 2)
+                 (error "expected t-lo2 on core 2, got ~D" (aref *thr-core* s)))
+               (incf c-lo2))
+              (t (error "unexpected slot ~D" s)))))
+    (unless (and (= c-hi 4) (= c-lo0 2) (= c-lo1 2) (= c-lo2 4))
+      (error "starvation or imbalance in scenario 1: hi=~D lo0=~D lo1=~D lo2=~D"
+             c-hi c-lo0 c-lo1 c-lo2)))
+
+  ;; 2. Spill/migration: multi-core higher-priority thread whose ideal core is 0 must
+  ;;    migrate to an idle core so a lower-priority thread pinned to core 0 can run.
+  (kernel-reset)
+  (let* ((t-hi  (make-ready-thread 44 #b111 0))
+         (t-pin (make-ready-thread 45 #b001 0))
+         (c-hi 0) (c-pin 0))
+    (declare (type (unsigned-byte 32) t-hi t-pin c-hi c-pin))
+    (dotimes (i 8)
+      (declare (ignore i))
+      (let ((s (pick-step)))
+        (declare (type (unsigned-byte 32) s))
+        (cond ((= s t-hi)
+               (when (= (aref *thr-core* s) 0)
+                 (error "expected t-hi migrated off core 0"))
+               (unless (logbitp (aref *thr-core* s) #b111)
+                 (error "t-hi placed outside mask: core ~D" (aref *thr-core* s)))
+               (incf c-hi))
+              ((= s t-pin)
+               (unless (= (aref *thr-core* s) 0)
+                 (error "expected t-pin on core 0, got ~D" (aref *thr-core* s)))
+               (incf c-pin))
+              (t (error "unexpected slot ~D" s)))))
+    (unless (and (= c-hi 4) (= c-pin 4))
+      (error "spill failed in scenario 2: hi=~D pin=~D" c-hi c-pin)))
+
+  ;; 3. Strict priority preserved when both threads are pinned to the same single core.
+  (kernel-reset)
+  (let* ((t-hi (make-ready-thread 44 #b001 0))
+         (t-lo (make-ready-thread 45 #b001 0))
+         (c-hi 0) (c-lo 0))
+    (declare (type (unsigned-byte 32) t-hi t-lo c-hi c-lo))
+    (dotimes (i 6)
+      (declare (ignore i))
+      (let ((s (pick-step)))
+        (declare (type (unsigned-byte 32) s))
+        (cond ((= s t-hi) (incf c-hi))
+              ((= s t-lo) (incf c-lo))
+              (t (error "unexpected slot ~D" s)))))
+    (unless (and (= c-hi 6) (= c-lo 0))
+      (error "single-core priority broken in scenario 3: hi=~D lo=~D" c-hi c-lo)))
+
+  ;; 4. Suspended higher-priority thread must not claim a core.
+  (kernel-reset)
+  (let* ((t-hi (make-ready-thread 40 #b111 0))
+         (t-lo (make-ready-thread 45 #b001 0)))
+    (declare (type (unsigned-byte 32) t-hi t-lo))
+    (setf (aref *k-suspended* t-hi) 1)
+    (let ((s (pick-step)))
+      (declare (type (unsigned-byte 32) s))
+      (unless (and (= s t-lo) (= (aref *thr-core* s) 0))
+        (error "suspended thread interfered in scenario 4: got slot ~D core ~D"
+               s (aref *thr-core* s)))))
+
+  ;; 5. Single ready multi-core thread stays on its ideal core across turns.
+  (kernel-reset)
+  (let ((t-only (make-ready-thread 44 #b111 2)))
+    (declare (type (unsigned-byte 32) t-only))
+    (dotimes (i 4)
+      (declare (ignore i))
+      (let ((s (pick-step)))
+        (declare (type (unsigned-byte 32) s))
+        (unless (and (= s t-only) (= (aref *thr-core* s) 2))
+          (error "single thread left ideal core 2: slot ~D core ~D"
+                 s (aref *thr-core* s))))))
+
+  (format t "horizon_os_pick_multicore: PASS~%"))
+
+(test-os-pick-multicore)

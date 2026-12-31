@@ -15,10 +15,12 @@
 ;;;;
 ;;;; The policy the machinery calls (src/core/sched/hooks.lisp):
 ;;;;
-;;;;   * os-pick: the four cores in turn, and for a core the ready thread of
-;;;;     highest priority whose core mask has the core, the least recently
-;;;;     run among equals (the deterministic mode; in the host mode the
-;;;;     host's scheduler runs every ready thread).
+;;;;   * os-pick: assigns distinct ready threads across the cores (highest
+;;;;     priority first, least recently run among equals, preferring each
+;;;;     thread's ideal core and migrating a multi-core thread to an idle core
+;;;;     when a lower-priority pinned thread needs its core), then picks the
+;;;;     next occupied core in turn (the deterministic mode; in the host mode
+;;;;     the host's scheduler runs every ready thread).
 ;;;;   * os-call: an SVC. The interpreter stops on it with the pc on the SVC
 ;;;;     (src/isa/a64/ldst.lisp); the kernel reads the number, steps past it
 ;;;;     and runs its handler (dispatch.lisp).
@@ -110,6 +112,7 @@
          (type (simple-array (unsigned-byte 64) (5376)) *k-exc-regs*)
          (type (unsigned-byte 64) *k-next-id*)
          (type (simple-array (unsigned-byte 32) (256)) *k-handle*)
+         (type (simple-array (unsigned-byte 32) (8)) *k-pick-core*)
          (type (simple-array (signed-byte 32) (256)) *k-ideal* *k-base-prio*)
          (type (simple-array (unsigned-byte 32) (256)) *k-lock-owner*)
          (type (simple-array (unsigned-byte 32) (16384)) *k-wait-objs*)
@@ -149,6 +152,7 @@
 (defparameter *k-return* 0)      ; with *k-hbl*: X30, where the loader goes on when the program returns, an ExitProcess
 (defparameter *k-loader-handles* 0) ; the handles open when the loader starts the program: its own
 (defparameter *k-turn* 0)        ; the core the next pick looks at first
+(defparameter *k-pick-core* (make-array 8 :element-type '(unsigned-byte 32) :initial-element thread-max))
 (defparameter *k-late* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: its parked request is late
 (defparameter *k-in-exc* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *k-exc-ctx* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -661,6 +665,7 @@
   (info-reset)
   (ksess-reset)
   (os-wait-reset)
+  (dotimes (c 8) (setf (aref *k-pick-core* c) thread-max))
   (setq *h-next* 1 *k-exit* 0 *k-turn* 0 *k-parked* 0 *k-todo* 0 *k-hbl* 0 *k-return* 0 *k-loader-handles* 0
         *k-next-id* #x50 *k-svc-switched* 0))
 
@@ -1414,30 +1419,119 @@
           ((= sw 2) (and (= (logand w2 (lognot sb)) 0) (= (logior w0 w1 w3) 0)))
           (t (and (= (logand w3 (lognot sb)) 0) (= (logior w0 w1 w2) 0))))))
 
+(defun os-pick-assigned-p (slot)
+  "T when SLOT is already assigned to a core in *K-PICK-CORE*"
+  (declare (type (unsigned-byte 32) slot))
+  (dotimes (c +cores+ nil)
+    (when (= (aref *k-pick-core* c) slot)
+      (return-from os-pick-assigned-p t))))
+
+(defun os-pick-choose-core (slot free-mask)
+  "a free core in FREE-MASK that SLOT may run on: its ideal core, else its current core,
+   else the first eligible free core from *K-TURN* onwards"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) free-mask))
+  (let ((elig (logand (aref *thr-mask* slot) free-mask))
+        (ideal (aref *k-ideal* slot))
+        (cur (aref *thr-core* slot)))
+    (declare (type (unsigned-byte 64) elig) (type (signed-byte 32) ideal cur))
+    (cond ((and (>= ideal 0) (< ideal +cores+) (logbitp ideal elig)) (wrap 32 ideal))
+          ((and (>= cur 0) (< cur +cores+) (logbitp cur elig)) (wrap 32 cur))
+          (t (dotimes (k +cores+ (ctz 64 elig))
+               (let ((c (+ *k-turn* k)))
+                 (declare (type (unsigned-byte 32) c))
+                 (when (>= c +cores+) (setq c (- c +cores+)))
+                 (when (logbitp c elig)
+                   (return-from os-pick-choose-core c))))))))
+
 (defun os-pick ()
-  "the next core's best ready thread (see the header), or THREAD-MAX"
+  "assign distinct ready threads across cores 0..+CORES+-1, then return the next occupied
+   core's thread in *K-TURN* order, or THREAD-MAX (see the header)"
   (when (/= *thr-ready-dirty* 0) (sched-ready-bits-sync))
-  (dotimes (k +cores+ thread-max)
-    (let ((c (+ *k-turn* k)) (best thread-max))
-      (declare (type (unsigned-byte 32) c best))
-      (when (>= c +cores+) (setq c (- c +cores+)))
-      (dotimes (word 4)
-        (let ((bits (aref *thr-ready-bits* word)))
-          (declare (type (unsigned-byte 64) bits))
-          (loop while (/= bits 0) do
-            (let ((i (+ (* word 64) (ctz 64 bits))))
-              (declare (type (unsigned-byte 32) i))
-              (setq bits (logand bits (- bits 1)))
-              (if (/= (aref *thr-state* i) thread-ready)
-                  (sched-ready-bit-clear i)
-                  (when (and (logbitp c (aref *thr-mask* i))
-                             (= (aref *k-suspended* i) 0)
-                             (or (= best thread-max) (sched-runs-before i best)))
-                    (setq best i)))))))
-      (when (< best thread-max)
-        (setf (aref *thr-core* best) c)
-        (setq *k-turn* (if (= (+ c 1) +cores+) 0 (+ c 1)))
-        (return-from os-pick best)))))
+  (let ((free-mask (wrap 64 (- (ash 1 +cores+) 1)))
+        (more 0))
+    (declare (type (unsigned-byte 64) free-mask) (type (unsigned-byte 8) more))
+    (dotimes (c +cores+)
+      (setf (aref *k-pick-core* c) thread-max))
+    ;; Pass 1: greedily assign the highest-priority unassigned ready threads onto free cores.
+    (dotimes (step +cores+)
+      (declare (ignore step))
+      (when (= free-mask 0) (return))
+      (let ((best thread-max) (unassigned 0))
+        (declare (type (unsigned-byte 32) best unassigned))
+        (dotimes (word 4)
+          (let ((bits (aref *thr-ready-bits* word)))
+            (declare (type (unsigned-byte 64) bits))
+            (loop while (/= bits 0) do
+              (let ((i (+ (* word 64) (ctz 64 bits))))
+                (declare (type (unsigned-byte 32) i))
+                (setq bits (logand bits (- bits 1)))
+                (if (/= (aref *thr-state* i) thread-ready)
+                    (sched-ready-bit-clear i)
+                    (when (and (= (aref *k-suspended* i) 0)
+                               (not (os-pick-assigned-p i)))
+                      (incf unassigned)
+                      (when (and (/= (logand (aref *thr-mask* i) free-mask) 0)
+                                 (or (= best thread-max) (sched-runs-before i best)))
+                        (setq best i))))))))
+        (when (= best thread-max)
+          (when (> unassigned 0) (setq more 1))
+          (return))
+        (let ((c (os-pick-choose-core best free-mask)))
+          (declare (type (unsigned-byte 32) c))
+          (setf (aref *k-pick-core* c) best)
+          (setq free-mask (logand free-mask (wrap 64 (lognot (ash 1 c))))))
+        (when (<= unassigned 1) (return))))
+    ;; Pass 2: if idle cores and unassigned ready threads remain, migrate an assigned multi-core
+    ;; thread onto a free core when an unassigned thread can run on its vacated core.
+    (when (and (/= more 0) (/= free-mask 0))
+      (dotimes (step +cores+)
+        (declare (ignore step))
+        (when (= free-mask 0) (return))
+        (let ((spill-mask 0))
+          (declare (type (unsigned-byte 64) spill-mask))
+          (dotimes (c +cores+)
+            (let ((t-slot (aref *k-pick-core* c)))
+              (declare (type (unsigned-byte 32) t-slot))
+              (when (and (< t-slot thread-max)
+                         (/= (logand (aref *thr-mask* t-slot) free-mask) 0))
+                (setq spill-mask (logior spill-mask (wrap 64 (ash 1 c)))))))
+          (when (= spill-mask 0) (return))
+          (let ((best thread-max) (unassigned 0))
+            (declare (type (unsigned-byte 32) best unassigned))
+            (dotimes (word 4)
+              (let ((bits (aref *thr-ready-bits* word)))
+                (declare (type (unsigned-byte 64) bits))
+                (loop while (/= bits 0) do
+                  (let ((i (+ (* word 64) (ctz 64 bits))))
+                    (declare (type (unsigned-byte 32) i))
+                    (setq bits (logand bits (- bits 1)))
+                    (when (and (= (aref *thr-state* i) thread-ready)
+                               (= (aref *k-suspended* i) 0)
+                               (not (os-pick-assigned-p i)))
+                      (incf unassigned)
+                      (when (and (/= (logand (aref *thr-mask* i) spill-mask) 0)
+                                 (or (= best thread-max) (sched-runs-before i best)))
+                        (setq best i)))))))
+            (when (= best thread-max) (return))
+            (let* ((c-busy (os-pick-choose-core best spill-mask))
+                   (moved (aref *k-pick-core* c-busy))
+                   (c-free (os-pick-choose-core moved free-mask)))
+              (declare (type (unsigned-byte 32) c-busy moved c-free))
+              (setf (aref *k-pick-core* c-free) moved
+                    (aref *k-pick-core* c-busy) best)
+              (setq free-mask (logand free-mask (wrap 64 (lognot (ash 1 c-free))))))
+            (when (<= unassigned 1) (return))))))
+    ;; Rotate across cores starting at *K-TURN* and pick the first occupied core.
+    (dotimes (k +cores+ thread-max)
+      (let ((c (+ *k-turn* k)))
+        (declare (type (unsigned-byte 32) c))
+        (when (>= c +cores+) (setq c (- c +cores+)))
+        (let ((slot (aref *k-pick-core* c)))
+          (declare (type (unsigned-byte 32) slot))
+          (when (< slot thread-max)
+            (setf (aref *thr-core* slot) c)
+            (setq *k-turn* (if (= (+ c 1) +cores+) 0 (+ c 1)))
+            (return-from os-pick slot)))))))
 
 (defun os-exit-p () (= *k-exit* 1))
 
