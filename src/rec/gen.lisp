@@ -974,6 +974,91 @@
         (dolist (w writes) (walk (cdr w))))
       (nreverse out)))
 
+  (defun static-const-eval (expr)
+    "evaluate pure constant integer expression EXPR -> (values int t), or (values nil nil) if non-constant"
+    (labels ((ev (e)
+               (cond
+                 ((integerp e) (values e t))
+                 ((and (symbolp e) (not (keywordp e)) (not (member e '(nil t)))
+                       (constantp e) (integerp (symbol-value e)))
+                  (values (symbol-value e) t))
+                 ((atom e) (values nil nil))
+                 (t (let ((op (car e)) (args (cdr e)))
+                      (case op
+                        (wrap (when (= (length args) 2)
+                                (multiple-value-bind (w ok1) (ev (first args))
+                                  (multiple-value-bind (v ok2) (ev (second args))
+                                    (when (and ok1 ok2 (>= w 0))
+                                      (values (ldb (byte w 0) v) t))))))
+                        (sext (when (= (length args) 2)
+                                (multiple-value-bind (w ok1) (ev (first args))
+                                  (multiple-value-bind (v ok2) (ev (second args))
+                                    (when (and ok1 ok2 (> w 0))
+                                      (let ((u (ldb (byte w 0) v)))
+                                        (values (if (logbitp (1- w) u) (- u (ash 1 w)) u) t)))))))
+                        (lognot (when (= (length args) 1)
+                                  (multiple-value-bind (v ok) (ev (first args))
+                                    (when ok (values (lognot v) t)))))
+                        (logand (let ((acc -1))
+                                  (dolist (a args (values acc t))
+                                    (multiple-value-bind (v ok) (ev a)
+                                      (unless ok (return (values nil nil)))
+                                      (setq acc (logand acc v))))))
+                        (logior (let ((acc 0))
+                                  (dolist (a args (values acc t))
+                                    (multiple-value-bind (v ok) (ev a)
+                                      (unless ok (return (values nil nil)))
+                                      (setq acc (logior acc v))))))
+                        (logxor (let ((acc 0))
+                                  (dolist (a args (values acc t))
+                                    (multiple-value-bind (v ok) (ev a)
+                                      (unless ok (return (values nil nil)))
+                                      (setq acc (logxor acc v))))))
+                        (ash (when (= (length args) 2)
+                               (multiple-value-bind (v ok1) (ev (first args))
+                                 (multiple-value-bind (s ok2) (ev (second args))
+                                   (when (and ok1 ok2 (<= -128 s 128))
+                                     (values (ash v s) t))))))
+                        (+ (let ((acc 0))
+                             (dolist (a args (values acc t))
+                               (multiple-value-bind (v ok) (ev a)
+                                 (unless ok (return (values nil nil)))
+                                 (setq acc (+ acc v))))))
+                        (- (cond ((= (length args) 1)
+                                  (multiple-value-bind (v ok) (ev (first args))
+                                    (when ok (values (- v) t))))
+                                 ((>= (length args) 2)
+                                  (multiple-value-bind (acc ok0) (ev (first args))
+                                    (when ok0
+                                      (dolist (a (rest args) (values acc t))
+                                        (multiple-value-bind (v ok) (ev a)
+                                          (unless ok (return (values nil nil)))
+                                          (setq acc (- acc v)))))))))
+                        (* (let ((acc 1))
+                             (dolist (a args (values acc t))
+                               (multiple-value-bind (v ok) (ev a)
+                                 (unless ok (return (values nil nil)))
+                                 (setq acc (* acc v))))))
+                        (1- (when (= (length args) 1)
+                              (multiple-value-bind (v ok) (ev (first args))
+                                (when ok (values (1- v) t)))))
+                        (1+ (when (= (length args) 1)
+                              (multiple-value-bind (v ok) (ev (first args))
+                                (when ok (values (1+ v) t)))))
+                        (bit-at (when (= (length args) 2)
+                                  (multiple-value-bind (v ok1) (ev (first args))
+                                    (multiple-value-bind (b ok2) (ev (second args))
+                                      (when (and ok1 ok2 (>= b 0))
+                                        (values (if (logbitp b v) 1 0) t))))))
+                        (bit-field (when (= (length args) 3)
+                                     (multiple-value-bind (v ok1) (ev (first args))
+                                       (multiple-value-bind (p ok2) (ev (second args))
+                                         (multiple-value-bind (w ok3) (ev (third args))
+                                           (when (and ok1 ok2 ok3 (>= p 0) (>= w 0))
+                                             (values (ldb (byte w p) v) t)))))))
+                        (t (values nil nil))))))))
+      (ev expr)))
+
   (defun safe-tile-of (op)
     "host tile plist for OP, or nil for compound/non-tile ops"
     (cond ((or (null op) (eq op :when)) nil)
@@ -982,21 +1067,88 @@
           (t (ignore-errors (tile-of op)))))
 
   (defun tile-subst-body (form okinds children &optional extra-alist)
-    "substitute constant integer immediates (and EXTRA-ALIST ((idx . expr) ...)) into FORM's tile body -> simp'd expr or nil"
+    "substitute constant integers and static leaf expressions (plus EXTRA-ALIST ((idx . expr) ...))
+     into FORM's tile body -> (values simp-body static-env)"
     (let ((tile (safe-tile-of form)))
       (when tile
-        (let ((alist nil))
+        (let ((alist nil) (static-env nil))
           (loop for x in (getf tile :params) for k in okinds for c in children for idx from 0
                 for ov = (assoc idx extra-alist)
                 do (cond (ov (push (cons x (cdr ov)) alist))
-                         ((and (consp c) (eq (car c) :leaf) (integerp (second c))
-                               (consp k) (eq (car k) :imm) (< -1 (second c) (ash 1 (1- (second k)))))
-                          (push (cons x (second c)) alist))
+                         ((static-leaf-expr-p c)
+                          (multiple-value-bind (n ok) (static-const-eval (second c))
+                            (cond
+                              ((and ok (eq k :i64))
+                               (push (cons x (ldb (byte 64 0) n)) alist))
+                              ((and ok (consp k) (eq (car k) :imm)
+                                    (let ((w (second k)) (ext (third k)))
+                                      (if (eq ext :zext)
+                                          (and (<= 0 n) (< n (ash 1 w)))
+                                          (and (<= (- (ash 1 (1- w))) n) (< n (ash 1 (1- w)))))))
+                               (push (cons x n) alist))
+                              (t
+                               (let ((s (gensym "ST")))
+                                 (push (cons x s) alist)
+                                 (push (cons s (second c)) static-env))))))
                          (t (push (cons x (gensym "A")) alist))))
-          (isel::simp (sublis alist (getf tile :body)))))))
+          (values (isel::simp (sublis alist (getf tile :body))) static-env)))))
 
-  (defun expr-var-read-mask (expr var)
-    "conservative 32-bit bitmask of bits of VAR that canonical EXPR may depend on (0 = unused, #xFFFFFFFF = any)"
+  (defun static-expr-resolve (e static-env)
+    "if E is a constant integer, static-env placeholder, or WRAP/SEXT/LOGAND-mask thereof, return (values val is-int); else (values nil nil)"
+    (cond ((integerp e) (values e t))
+          ((and (symbolp e) (assoc e static-env))
+           (values (cdr (assoc e static-env)) nil))
+          ((and (consp e) (eq (car e) 'wrap) (= (length e) 3) (integerp (second e)))
+           (multiple-value-bind (v is-int) (static-expr-resolve (third e) static-env)
+             (when (or v is-int)
+               (if is-int
+                   (values (ldb (byte (second e) 0) v) t)
+                   (values `(wrap ,(second e) ,v) nil)))))
+          ((and (consp e) (eq (car e) 'sext) (= (length e) 3) (integerp (second e)) (> (second e) 0))
+           (multiple-value-bind (v is-int) (static-expr-resolve (third e) static-env)
+             (when (or v is-int)
+               (if is-int
+                   (let* ((w (second e)) (u (ldb (byte w 0) v)))
+                     (values (if (logbitp (1- w) u) (- u (ash 1 w)) u) t))
+                   (values `(sext ,(second e) ,v) nil)))))
+          ((and (consp e) (eq (car e) 'logand) (= (length e) 3))
+           (cond
+             ((integerp (third e))
+              (multiple-value-bind (v is-int) (static-expr-resolve (second e) static-env)
+                (when (or v is-int)
+                  (if is-int
+                      (values (logand v (third e)) t)
+                      (values `(logand ,v ,(third e)) nil)))))
+             ((integerp (second e))
+              (multiple-value-bind (v is-int) (static-expr-resolve (third e) static-env)
+                (when (or v is-int)
+                  (if is-int
+                      (values (logand (second e) v) t)
+                      (values `(logand ,v ,(second e)) nil)))))
+             (t (values nil nil))))
+          (t (values nil nil))))
+
+  (defun simplify-lognot32-form (kf)
+    "simplify 32-bit bitwise-NOT of static mask form KF: (wrap 32 (lognot X)) -> (wrap 32 X)"
+    (let ((x kf))
+      (loop while (and (consp x) (eq (car x) 'wrap) (= (length x) 3) (integerp (second x)) (>= (second x) 32))
+            do (setq x (third x)))
+      (if (and (consp x) (eq (car x) 'lognot) (= (length x) 2))
+          (multiple-value-bind (n ok) (static-const-eval (second x))
+            (if ok (ldb (byte 32 0) n) `(wrap 32 ,(second x))))
+          `(wrap 32 (lognot ,kf)))))
+
+  (defun combine-mask-forms (a b)
+    "combine two compile-time 32-bit bitmask forms A and B by bitwise OR"
+    (cond ((eql a 0) b)
+          ((eql b 0) a)
+          ((or (eql a #xFFFFFFFF) (eql b #xFFFFFFFF)) #xFFFFFFFF)
+          ((and (integerp a) (integerp b)) (logand (logior a b) #xFFFFFFFF))
+          ((equal a b) a)
+          (t `(wrap 32 (logior ,a ,b)))))
+
+  (defun expr-var-read-mask (expr var &optional static-env)
+    "conservative 32-bit bitmask (integer or static u32 form) of bits of VAR that canonical EXPR may depend on"
     (labels ((strip-wrap32 (e)
                (if (and (consp e) (eq (car e) 'wrap) (= (length e) 3) (integerp (second e)) (>= (second e) 32))
                    (strip-wrap32 (third e))
@@ -1012,10 +1164,18 @@
                (cond ((eq e var) #xFFFFFFFF)
                      ((atom e) 0)
                      ((eq (car e) 'quote) 0)
-                     ((and (eq (car e) 'bit-at) (= (length e) 3) (integerp (third e)) (<= 0 (third e) 31))
+                     ((and (eq (car e) 'bit-at) (= (length e) 3))
                       (let ((sh (var-shift (second e))))
                         (if sh
-                            (let ((b (+ sh (third e)))) (if (<= 0 b 31) (ash 1 b) 0))
+                            (multiple-value-bind (pv is-int) (static-expr-resolve (third e) static-env)
+                              (cond (is-int
+                                     (let ((b (+ sh pv))) (if (<= 0 b 31) (ash 1 b) 0)))
+                                    (pv
+                                     (let ((bform (if (= sh 0) `(wrap 32 ,pv) `(wrap 32 (+ ,sh ,pv)))))
+                                       `(let ((b ,bform))
+                                          (declare (type u32 b))
+                                          (if (< b 32) (wrap 32 (ash (the u32 1) b)) 0))))
+                                    (t #xFFFFFFFF)))
                             (walk (second e)))))
                      ((and (eq (car e) 'bit-field) (= (length e) 4) (integerp (third e)) (integerp (fourth e)))
                       (let ((sh (var-shift (second e))))
@@ -1037,31 +1197,29 @@
                             (walk (third e)))))
                      ((and (eq (car e) 'logand) (= (length e) 3))
                       (let* ((a (second e)) (b (third e))
-                             (sa (and (integerp b) (var-shift a)))
-                             (sb (and (integerp a) (var-shift b))))
-                        (cond (sa (logand #xFFFFFFFF (ash (logand b #xFFFFFFFF) sa)))
-                              (sb (logand #xFFFFFFFF (ash (logand a #xFFFFFFFF) sb)))
-                              (t (logior (walk a) (walk b))))))
+                             (sa (var-shift a)) (sb (var-shift b)))
+                        (multiple-value-bind (bv b-int) (and sa (static-expr-resolve b static-env))
+                          (if (and sa (or b-int bv))
+                              (if b-int
+                                  (logand #xFFFFFFFF (ash (logand bv #xFFFFFFFF) sa))
+                                  (if (= sa 0) `(wrap 32 ,bv) `(wrap 32 (ash (wrap 32 ,bv) ,sa))))
+                              (multiple-value-bind (av a-int) (and sb (static-expr-resolve a static-env))
+                                (if (and sb (or a-int av))
+                                    (if a-int
+                                        (logand #xFFFFFFFF (ash (logand av #xFFFFFFFF) sb))
+                                        (if (= sb 0) `(wrap 32 ,av) `(wrap 32 (ash (wrap 32 ,av) ,sb))))
+                                    (combine-mask-forms (walk a) (walk b))))))))
                      ((member (car e) '(wrap sext))
                       (if (and (= (length e) 3) (integerp (second e)))
                           (let ((sh (var-shift (third e))) (w (second e)))
                             (if (and sh (<= 0 w 32) (eq (car e) 'wrap))
                                 (logand #xFFFFFFFF (ash (1- (ash 1 w)) sh))
                                 (walk (third e))))
-                          (reduce #'logior (cdr e) :key #'walk :initial-value 0)))
+                          (reduce #'combine-mask-forms (cdr e) :key #'walk :initial-value 0)))
                      ((member (car e) '(if b2i = /= - + logior logxor lognot))
-                      (reduce #'logior (cdr e) :key #'walk :initial-value 0))
+                      (reduce #'combine-mask-forms (cdr e) :key #'walk :initial-value 0))
                      (t (if (isel::mentions-p e (list var)) #xFFFFFFFF 0)))))
       (walk expr)))
-
-  (defun combine-mask-forms (a b)
-    "combine two compile-time bitmask forms A and B by bitwise OR"
-    (cond ((eql a 0) b)
-          ((eql b 0) a)
-          ((or (eql a #xFFFFFFFF) (eql b #xFFFFFFFF)) #xFFFFFFFF)
-          ((and (integerp a) (integerp b)) (logior a b))
-          ((equal a b) a)
-          (t `(logior ,a ,b))))
 
   (defun plan-slot-shift (p slot)
     "if scalar plan P computes SLOT >> k (k >= 0) with no other dependence, return k; else nil"
@@ -1088,8 +1246,8 @@
                              (t nil)))))))))
           (t nil)))
 
-  (defun writes-slot-read-mask (writes slot)
-    "compile-time bitmask form (integer or static IF/LOGIOR over fields) of bits of SLOT read by WRITES"
+  (defun plan-slot-read-mask (plan slot)
+    "compile-time bitmask form (integer or static u32 form) of bits of SLOT read by PLAN"
     (let ((memo (make-hash-table :test 'eq))
           (shift-memo (make-hash-table :test 'eq)))
       (labels ((get-shift (p)
@@ -1116,16 +1274,21 @@
                                                     (push (cons idx (if (= sh 0) var `(ash ,var ,(- sh)))) extra)
                                                     (push c rest-kids)))
                                        (let ((m (if extra
-                                                    (let ((body (tile-subst-body (second p) okinds children extra)))
-                                                      (if body (expr-var-read-mask body var) #xFFFFFFFF))
+                                                    (multiple-value-bind (body senv)
+                                                        (tile-subst-body (second p) okinds children extra)
+                                                      (if body (expr-var-read-mask body var senv) #xFFFFFFFF))
                                                     0)))
                                          (dolist (c rest-kids m)
                                            (setq m (combine-mask-forms m (walk c)))))))
                                     (t 0))))
                             (setf (gethash p memo) res))))))
-        (let ((acc 0))
-          (dolist (w writes acc)
-            (setq acc (combine-mask-forms acc (walk (cdr w)))))))))
+        (walk plan))))
+
+  (defun writes-slot-read-mask (writes slot)
+    "compile-time bitmask form (integer or static IF/LOGIOR over fields) of bits of SLOT read by WRITES"
+    (let ((acc 0))
+      (dolist (w writes acc)
+        (setq acc (combine-mask-forms acc (plan-slot-read-mask (cdr w) slot))))))
 
   (defun plan-same (plan target)
     "a static test under which PLAN's value is TARGET's own (t: always), or nil"
@@ -3082,7 +3245,7 @@
                             (setq last-repeat nil)
                             r))
                          (def
-                          (when path (setf (fourth def) nil))
+                          (when (not (equal (second def) path)) (setf (fourth def) nil))
                           (when (fourth def)
                             (decf (fourth def))
                             (when (= (fourth def) 0)
@@ -3111,7 +3274,7 @@
                             (when (and shared frames) (push kk (first (first frames))))
                             ;; a definition of its own here too, where none reaches (above)
                             (when shared
-                              (let ((entry (list (cons kind p) path r (and (null path) (1- uses)) (share-hold share path))))
+                              (let ((entry (list (cons kind p) path r (1- uses) (share-hold share path))))
                                 (push `(,(ecase (kind-class kind) (:v128 'rec-vpin) (:k64 'rec-kpin) (:i64 'rec-pin)) ,r
                                         :held ,(fifth entry))
                                       forms)
@@ -3138,7 +3301,7 @@
                                              (or (null (second d)) (loop for x on path thereis (eq x (second d)))))
                                            kdefs))))
                    (when def
-                     (when path (setf (fourth def) nil))
+                     (when (not (equal (second def) path)) (setf (fourth def) nil))
                      (when (fourth def)
                        (decf (fourth def))
                        (when (= (fourth def) 0)
@@ -3393,23 +3556,144 @@
     "conservative 64-bit mask of bits scalar plan P may set to 1, derived from tile bodies"
     (let ((all #xFFFFFFFFFFFFFFFF))
       (case (car p)
-        (:leaf (if (integerp (second p))
-                   (logand (second p) all)
-                   (let ((uw (isel::uwidth (second p))))
-                     (if (and (integerp uw) (<= 0 uw 63)) (1- (ash 1 uw)) all))))
+        (:leaf (multiple-value-bind (n ok) (if (static-leaf-expr-p p) (static-const-eval (second p)) (values nil nil))
+                 (if ok
+                     (logand n all)
+                     (let ((uw (isel::uwidth (second p))))
+                       (if (and (integerp uw) (<= 0 uw 63)) (1- (ash 1 uw)) all)))))
         (:static (logior (plan-nonzero-mask (third p)) (plan-nonzero-mask (fourth p))))
         (:op
-         (let ((tile (and (eq (third p) :i64) (safe-tile-of (second p)))) (values nil) (masks nil))
-           (if (null tile)
-               all
-               (progn
-                 (loop for x in (getf tile :params) for k in (fourth p) for c in (cddddr p)
-                       for n = (and (eq (car c) :leaf) (integerp (second c)) (second c))
-                       do (if (and n (consp k) (eq (car k) :imm) (< -1 n (ash 1 (1- (second k)))))
-                              (push (cons x n) values)
-                              (push (cons x (if (eq k :i64) (plan-nonzero-mask c) all)) masks)))
-                 (expr-nonzero-mask (isel::simp (sublis values (getf tile :body))) masks)))))
+         (if (and (consp (second p)) (member (car (second p)) '(:cfout1 :ofout1 :cfout :ofout)))
+             1
+             (let ((tile (and (eq (third p) :i64) (safe-tile-of (second p)))) (values nil) (masks nil))
+               (if (null tile)
+                   all
+                   (progn
+                     (loop for x in (getf tile :params) for k in (fourth p) for c in (cddddr p)
+                           do (multiple-value-bind (n ok) (if (static-leaf-expr-p c) (static-const-eval (second c)) (values nil nil))
+                                (cond
+                                  ((and ok (eq k :i64))
+                                   (push (cons x (ldb (byte 64 0) n)) values))
+                                  ((and ok (consp k) (eq (car k) :imm)
+                                        (let ((w (second k)) (ext (third k)))
+                                          (if (eq ext :zext)
+                                              (and (<= 0 n) (< n (ash 1 w)))
+                                              (and (<= (- (ash 1 (1- w))) n) (< n (ash 1 (1- w)))))))
+                                   (push (cons x n) values))
+                                  (t
+                                   (push (cons x (if (eq k :i64) (plan-nonzero-mask c) all)) masks)))))
+                     (expr-nonzero-mask (isel::simp (sublis values (getf tile :body))) masks))))))
         (t all))))
+
+  (defun and-mask-tile (p slot-width)
+    "if scalar plan P clears a subset of low-32 bits of one :i64 child PREV without zeroing bits 32..SLOT-WIDTH-1,
+     return (values prev clear-mask-form is-const); else nil. Derived from host tile bodies (AND/BTR)."
+    (when (and (consp p) (eq (car p) :op) (eq (third p) :i64))
+      (let* ((okinds (fourth p)) (children (cddddr p))
+             (non-static-i64 (loop for k in okinds for c in children for i from 0
+                                   when (and (eq k :i64) (not (static-leaf-expr-p c))) collect i)))
+        (when (= (length non-static-i64) 1)
+          (let* ((vi (first non-static-i64))
+                 (var (gensym "AV")))
+            (multiple-value-bind (body senv) (tile-subst-body (second p) okinds children (list (cons vi var)))
+              (when body
+                (multiple-value-bind (u tw) (tile-unwrap-expr body 64)
+                  (when (>= tw slot-width)
+                    (cond
+                      ;; (logand var mask) or (logand mask var)
+                      ((and (consp u) (eq (car u) 'logand) (= (length u) 3))
+                       (let* ((a (second u)) (b (third u))
+                              (mexpr (cond ((eq (nth-value 0 (tile-unwrap-expr a tw)) var) b)
+                                           ((eq (nth-value 0 (tile-unwrap-expr b tw)) var) a))))
+                         (when mexpr
+                           (multiple-value-bind (mv is-int) (static-expr-resolve mexpr senv)
+                             (cond
+                               (is-int
+                                (let* ((full (1- (ash 1 slot-width)))
+                                       (clr (logand (lognot mv) full)))
+                                  (when (and (/= clr 0) (= (ash clr -32) 0))
+                                    (values (nth vi children) clr t))))
+                               ((and mv (<= slot-width 32))
+                                (values (nth vi children) (simplify-lognot32-form mv) nil)))))))
+                      ;; (dpb 0 (byte 1 pos) var)  [e.g. x86 BTR]
+                      ((and (consp u) (eq (car u) 'dpb) (= (length u) 4) (eql (second u) 0)
+                            (consp (third u)) (eq (car (third u)) 'byte) (eql (second (third u)) 1)
+                            (eq (nth-value 0 (tile-unwrap-expr (fourth u) tw)) var))
+                       (multiple-value-bind (pv is-int) (static-expr-resolve (third (third u)) senv)
+                         (cond
+                           ((and is-int (<= 0 pv 31))
+                            (values (nth vi children) (ash 1 pv) t))
+                           ((and pv (<= slot-width 32))
+                            (values (nth vi children)
+                                    `(let ((b (wrap 32 ,pv)))
+                                       (declare (type u32 b))
+                                       (if (< b 32) (wrap 32 (ash (the u32 1) b)) 0))
+                                    nil)))))))))))))))
+
+  (defun shift-left-tile (p)
+    "if scalar plan P is a logical left-shift by a constant or static immediate, return (values inner sh-form is-int); else nil"
+    (when (and (consp p) (eq (car p) :op) (eq (third p) :i64))
+      (let* ((okinds (fourth p)) (children (cddddr p))
+             (non-static-i64 (loop for k in okinds for c in children for i from 0
+                                   when (and (eq k :i64) (not (static-leaf-expr-p c))) collect i)))
+        (when (= (length non-static-i64) 1)
+          (let* ((vi (first non-static-i64))
+                 (var (gensym "SV")))
+            (multiple-value-bind (body senv) (tile-subst-body (second p) okinds children (list (cons vi var)))
+              (when body
+                (multiple-value-bind (u tw) (tile-unwrap-expr body 64)
+                  (when (and (>= tw 32) (consp u) (eq (car u) 'ash) (= (length u) 3)
+                             (eq (nth-value 0 (tile-unwrap-expr (second u) tw)) var))
+                    (multiple-value-bind (sv is-int) (static-expr-resolve (third u) senv)
+                      (cond ((and is-int (<= 0 sv 31)) (values (nth vi children) sv t))
+                            (sv (values (nth vi children) sv nil)))))))))))))
+
+  (defun rmw-term-fits-mask-p (term clear-mask is-const)
+    "does scalar plan TERM only set bits inside CLEAR-MASK (integer if IS-CONST, else static u32 form)?"
+    (cond
+      ((null term) t)
+      (is-const
+       (let ((tm (plan-nonzero-mask term)))
+         (= (logand tm (lognot clear-mask)) 0)))
+      (t
+       (labels ((strip-wrap32 (e)
+                  (if (and (consp e) (eq (car e) 'wrap) (= (length e) 3) (integerp (second e)) (>= (second e) 32))
+                      (strip-wrap32 (third e))
+                      e))
+                (strip-sh (e)
+                  (cond ((and (consp e) (member (car e) '(wrap sext)) (= (length e) 3) (integerp (second e)) (>= (second e) 5))
+                         (strip-sh (third e)))
+                        ((and (consp e) (eq (car e) 'logand) (= (length e) 3) (member (third e) '(31 63)))
+                         (strip-sh (second e)))
+                        ((and (consp e) (eq (car e) 'logand) (= (length e) 3) (member (second e) '(31 63)))
+                         (strip-sh (third e)))
+                        (t e))))
+         (let ((cm (strip-wrap32 clear-mask)))
+           (or
+            ;; Term is (SAL inner sh) and clear-mask is (ash m0 sh) with nonzero(inner) subset of m0
+            (multiple-value-bind (inner sh sh-int) (shift-left-tile term)
+              (when (and inner (not sh-int)
+                         (consp cm) (eq (car cm) 'ash) (= (length cm) 3)
+                         (equal (strip-sh (third cm)) (strip-sh sh)))
+                (multiple-value-bind (m0 ok) (static-const-eval (second cm))
+                  (and ok (= (logand (plan-nonzero-mask inner) (lognot m0)) 0)))))
+            ;; Term is (AND x static-mask) with static-mask matching clear-mask
+            (when (and (consp term) (eq (car term) :op) (eq (third term) :i64))
+              (let* ((okinds (fourth term)) (children (cddddr term))
+                     (non-static (loop for k in okinds for c in children for i from 0
+                                       when (and (eq k :i64) (not (static-leaf-expr-p c))) collect i)))
+                (when (= (length non-static) 1)
+                  (let ((var (gensym "MV")))
+                    (multiple-value-bind (body senv)
+                        (tile-subst-body (second term) okinds children (list (cons (first non-static) var)))
+                      (when body
+                        (multiple-value-bind (u tw) (tile-unwrap-expr body 64)
+                          (when (and (>= tw 32) (consp u) (eq (car u) 'logand) (= (length u) 3))
+                            (let ((m (cond ((eq (nth-value 0 (tile-unwrap-expr (second u) tw)) var) (third u))
+                                           ((eq (nth-value 0 (tile-unwrap-expr (third u) tw)) var) (second u)))))
+                              (when m
+                                (multiple-value-bind (mv m-int) (static-expr-resolve m senv)
+                                  (and (not m-int) mv (equal (strip-wrap32 mv) cm)))))))))))))))))))
 
   (defun or-tile-children (p)
     "if scalar plan P is a 2-operand bitwise-OR host tile, return (values left right); else nil"
@@ -3428,6 +3712,240 @@
                       (when (and (>= wx 32) (>= wy 32)
                                  (or (and (eq x a) (eq y b)) (and (eq x b) (eq y a))))
                         (values (nth i0 children) (nth i1 children)))))))))))))
+
+  (defun plan-rmw-leaf-steps (plan slot width)
+    "if scalar PLAN for (:slot SLOT WIDTH) (1 <= WIDTH <= 64) is a bitwise RMW chain over (:leaf (:slot SLOT))
+     modifying pairwise-disjoint subsets of bits 0..31, return ((mask-form . term-or-nil) ...); else nil"
+    (when (and (integerp width) (> width 0) (<= width 64))
+      (labels ((unwind (p)
+                 (cond
+                   ((and (consp p) (eq (car p) :leaf) (consp (second p))
+                         (eq (car (second p)) :slot) (eq (second (second p)) slot))
+                    (values t nil))
+                   (t
+                    ;; Case A: OR(AND(prev, ~M), T) or OR(T, AND(prev, ~M))
+                    (multiple-value-bind (l r) (or-tile-children p)
+                      (when l
+                        (dolist (pair (list (cons l r) (cons r l)))
+                          (multiple-value-bind (prev cm is-const) (and-mask-tile (car pair) width)
+                            (when (and prev (rmw-term-fits-mask-p (cdr pair) cm is-const))
+                              (multiple-value-bind (ok steps) (unwind prev)
+                                (when ok
+                                  (return-from unwind (values t (append steps (list (cons cm (cdr pair)))))))))))))
+                    ;; Case B: AND/BTR(prev, ~M) alone (clears bits to 0)
+                    (multiple-value-bind (prev cm is-const) (and-mask-tile p width)
+                      (when prev
+                        (multiple-value-bind (ok steps) (unwind prev)
+                          (when ok
+                            (return-from unwind (values t (append steps (list (cons cm nil)))))))))
+                    (values nil nil)))))
+        (multiple-value-bind (ok steps) (unwind plan)
+          (when (and ok steps)
+            (cond
+              ((= (length steps) 1)
+               ;; Single step: may have constant or static-expression mask
+               (let* ((st (first steps)) (cm (car st)) (tm (cdr st)))
+                 ;; Reject if term references intermediate chain (trivial for 1 step; may read (:slot slot) cleanly)
+                 (declare (ignore tm))
+                 (if (integerp cm) (list st) steps)))
+              (t
+               ;; Multiple steps: require all masks constant integers, pairwise disjoint, and no later step
+               ;; reads a bit of SLOT modified by an earlier step
+               (let ((seen 0))
+                 (dolist (st steps steps)
+                   (let ((cm (car st)) (tm (cdr st)))
+                     (unless (and (integerp cm) (/= cm 0) (= (logand cm seen) 0))
+                       (return-from plan-rmw-leaf-steps nil))
+                     (when tm
+                       (let ((rm (plan-slot-read-mask tm slot)))
+                         (unless (and (integerp rm) (= (logand rm seen) 0))
+                           (return-from plan-rmw-leaf-steps nil))))
+                     (setq seen (logior seen cm))))))))))))
+
+  (defun plan-rmw-tree-p (plan slot width)
+    "does PLAN (directly or inside :STATIC arms) consist solely of RMW chains over (:leaf (:slot SLOT))?"
+    (cond ((and (consp plan) (eq (car plan) :static))
+           (and (plan-rmw-tree-p (third plan) slot width)
+                (plan-rmw-tree-p (fourth plan) slot width)))
+          (t (and (plan-rmw-leaf-steps plan slot width) t))))
+
+  (defun plan-rmw-write-mask (plan slot width)
+    "compile-time 32-bit bitmask form of bits written by RMW tree PLAN on (:slot SLOT WIDTH)"
+    (cond ((and (consp plan) (eq (car plan) :static))
+           (let ((a (plan-rmw-write-mask (third plan) slot width))
+                 (b (plan-rmw-write-mask (fourth plan) slot width)))
+             (if (equal a b) a `(if ,(second plan) ,a ,b))))
+          (t
+           (let ((steps (plan-rmw-leaf-steps plan slot width)) (acc 0))
+             (dolist (st steps acc)
+               (setq acc (combine-mask-forms acc (car st))))))))
+
+  (defun plan-rmw-read-mask (plan slot width)
+    "compile-time 32-bit bitmask form of bits of SLOT semantically read by RMW tree PLAN (excluding pass-through base)"
+    (cond ((and (consp plan) (eq (car plan) :static))
+           (let ((a (plan-rmw-read-mask (third plan) slot width))
+                 (b (plan-rmw-read-mask (fourth plan) slot width)))
+             (if (equal a b) a `(if ,(second plan) ,a ,b))))
+          (t
+           (let ((steps (plan-rmw-leaf-steps plan slot width)) (acc 0))
+             (dolist (st steps acc)
+               (when (cdr st)
+                 (setq acc (combine-mask-forms acc (plan-slot-read-mask (cdr st) slot)))))))))
+
+  (defvar *rec-note-slot-masks* nil
+    "optional alist ((slot . tracked-u32-mask) ...) bound alongside *REC-NOTE-SLOTS* by DEFINE-REC-EMITTERS")
+
+  (defun plan-root-shared-p (plan share)
+    "is PLAN itself a shared node (used by another write or twice in the variant)?"
+    (when share
+      (let* ((ids (getf (cdr share) :ids))
+             (uses (getf (cdr share) :uses-ht))
+             (pid (and ids (gethash plan ids)))
+             (kk (and pid (plan-kkey :i64 pid))))
+        (and kk (> (or (gethash kk uses) 0) 1)))))
+
+  (defun rmw-flag-write-p (w)
+    "is write W ((:slot s width) . plan) a tracked slot with an RMW chain eligible for dead-field elision?"
+    (let ((target (car w)) (plan (cdr w)))
+      (and (not (rec-i386-p)) (fboundp 'rec-emit-or64) (fboundp 'rec-emit-mask-u32)
+           (eq (car target) :slot)
+           (member (second target) *rec-note-slots*)
+           (eq (plan-kind target plan) :i64)
+           (not (plan-same plan target))
+           (plan-rmw-tree-p plan (second target) (third target))
+           (let ((wm (plan-rmw-write-mask plan (second target) (third target)))
+                 (tm (or (cdr (assoc (second target) *rec-note-slot-masks*)) #xFFFFFFFF)))
+             (or (not (integerp wm)) (/= (logand wm tm) 0))))))
+
+  (defun insn-can-exit-on-trap-p (insn)
+    "may INSN raise a guest exception or write NPC in its canonical semantics?"
+    (if (null insn)
+        t
+        (let* ((isa (insn-isa insn))
+               (exc (core:find-exceptions isa nil))
+               (exc-head (and exc (consp (core::exct-place exc)) (car (core::exct-place exc))))
+               (ctrl (core:find-control isa nil))
+               (npc-head (and ctrl (consp (getf ctrl :npc)) (car (getf ctrl :npc)))))
+          (labels ((walk (x)
+                     (cond ((or (atom x) (eq (car x) 'quote)) nil)
+                           ((and (symbolp (car x))
+                                 (or (string= (symbol-name (car x)) "RAISE")
+                                     (and exc-head (eq (car x) exc-head))
+                                     (and npc-head (eq (car x) npc-head))))
+                            t)
+                           (t (or (walk (car x)) (walk (cdr x)))))))
+            (walk (isel::insn-canon insn))))))
+
+  (defun canon-slot-read-mask (insn slot)
+    "conservative 32-bit bitmask of bits of SLOT semantically read by INSN's canonical body (excluding DPB pass-through)"
+    (if (null insn)
+        #xFFFFFFFF
+        (let ((isa (insn-isa insn)))
+          (labels ((slot-ref-p (x env)
+                     (or (and (consp x) (eq (car x) :rf) (null (cddr x)) (core::same-name-p (second x) slot))
+                         (and (symbolp x) (eq (cdr (assoc x env)) :slot))))
+                   (walk (e env)
+                     (cond
+                       ((atom e) (if (slot-ref-p e env) #xFFFFFFFF 0))
+                       ((eq (car e) 'quote) 0)
+                       ((slot-ref-p e env) #xFFFFFFFF)
+                       ((and (eq (car e) :flag) (core::same-name-p (second e) slot))
+                        (multiple-value-bind (w pos) (core:field-position isa e)
+                          (if (and (integerp w) (integerp pos) (<= 0 pos 31) (> w 0))
+                              (logand #xFFFFFFFF (ash (1- (ash 1 (min w 32))) pos))
+                              #xFFFFFFFF)))
+                       ((and (eq (car e) 'setf) (consp (cdr e)))
+                        (let ((acc 0))
+                          (loop for (p v) on (cdr e) by #'cddr do
+                            (if (and (consp p) (eq (car p) :rf) (null (cddr p)) (core::same-name-p (second p) slot))
+                                ;; Strip outer (dpb val (byte w pos) base) chains targeting this slot
+                                (let ((cur v))
+                                  (loop while (and (consp cur) (eq (car cur) 'dpb) (= (length cur) 4)) do
+                                    (setq acc (logior acc (walk (second cur) env) (walk (third cur) env)))
+                                    (setq cur (fourth cur)))
+                                  (unless (slot-ref-p cur env)
+                                    (setq acc (logior acc (walk cur env)))))
+                                (setq acc (logior acc (walk v env)))))
+                          acc))
+                       ((and (member (car e) '(let let*)) (listp (second e)))
+                        (let ((acc 0) (nenv env))
+                          (dolist (b (second e))
+                            (let ((var (if (consp b) (first b) b))
+                                  (init (and (consp b) (second b))))
+                              (if (slot-ref-p init (if (eq (car e) 'let*) nenv env))
+                                  (push (cons var :slot) nenv)
+                                  (progn
+                                    (when init (setq acc (logior acc (walk init (if (eq (car e) 'let*) nenv env)))))
+                                    (push (cons var :other) nenv)))))
+                          (dolist (f (cddr e) acc)
+                            (setq acc (logior acc (walk f nenv))))))
+                       ((and (eq (car e) 'bit-at) (= (length e) 3) (slot-ref-p (second e) env))
+                        (multiple-value-bind (b ok) (static-const-eval (third e))
+                          (if (and ok (<= 0 b 31)) (ash 1 b) #xFFFFFFFF)))
+                       ((and (eq (car e) 'bit-field) (= (length e) 4) (slot-ref-p (second e) env))
+                        (multiple-value-bind (pos ok1) (static-const-eval (third e))
+                          (multiple-value-bind (w ok2) (static-const-eval (fourth e))
+                            (if (and ok1 ok2 (<= 0 pos 31) (> w 0))
+                                (logand #xFFFFFFFF (ash (1- (ash 1 (min w 32))) pos))
+                                #xFFFFFFFF))))
+                       ((and (eq (car e) 'logand) (= (length e) 3))
+                        (cond ((slot-ref-p (second e) env)
+                               (multiple-value-bind (m ok) (static-const-eval (third e))
+                                 (if ok (logand m #xFFFFFFFF) #xFFFFFFFF)))
+                              ((slot-ref-p (third e) env)
+                               (multiple-value-bind (m ok) (static-const-eval (second e))
+                                 (if ok (logand m #xFFFFFFFF) #xFFFFFFFF)))
+                              (t (logior (walk (second e) env) (walk (third e) env)))))
+                       ((eq (car e) 'cond)
+                        (let ((acc 0))
+                          (dolist (cl (cdr e) acc)
+                            (when (consp cl)
+                              (dolist (f cl) (setq acc (logior acc (walk f env))))))))
+                       (t (let ((acc 0))
+                            (dolist (x (cdr e) acc) (setq acc (logior acc (walk x env)))))))))
+            (walk (cons 'progn (isel::insn-canon insn)) nil)))))
+
+  (defun canon-slot-must-write-mask (insn slot)
+    "32-bit bitmask of bits of SLOT unconditionally overwritten on every path of INSN's canonical body"
+    (if (null insn)
+        0
+        (let ((isa (insn-isa insn)))
+          (labels ((dpb-mask (v)
+                     (let ((acc 0) (cur v))
+                       (loop while (and (consp cur) (eq (car cur) 'dpb) (= (length cur) 4)
+                                        (consp (third cur)) (eq (car (third cur)) 'byte))
+                             do (multiple-value-bind (w ok1) (static-const-eval (second (third cur)))
+                                  (multiple-value-bind (p ok2) (static-const-eval (third (third cur)))
+                                    (when (and ok1 ok2 (<= 0 p 31) (> w 0))
+                                      (setq acc (logior acc (logand #xFFFFFFFF (ash (1- (ash 1 (min w 32))) p)))))))
+                                (setq cur (fourth cur)))
+                       acc))
+                   (walk (e)
+                     (cond
+                       ((or (atom e) (eq (car e) 'quote)) 0)
+                       ((eq (car e) 'progn)
+                        (reduce #'logior (cdr e) :key #'walk :initial-value 0))
+                       ((member (car e) '(let let*))
+                        (logior (reduce #'logior (mapcar (lambda (b) (if (consp b) (walk (second b)) 0)) (second e))
+                                        :initial-value 0)
+                                (reduce #'logior (cddr e) :key #'walk :initial-value 0)))
+                       ((eq (car e) 'if)
+                        (logior (walk (second e))
+                                (if (= (length e) 4) (logand (walk (third e)) (walk (fourth e))) 0)))
+                       ((eq (car e) 'setf)
+                        (let ((acc 0))
+                          (loop for (p v) on (cdr e) by #'cddr do
+                            (setq acc (logior acc (walk v)))
+                            (cond
+                              ((and (consp p) (eq (car p) :rf) (null (cddr p)) (core::same-name-p (second p) slot))
+                               (setq acc (logior acc (dpb-mask v))))
+                              ((and (consp p) (eq (car p) :flag) (core::same-name-p (second p) slot))
+                               (multiple-value-bind (w pos) (core:field-position isa p)
+                                 (when (and (integerp w) (integerp pos) (<= 0 pos 31) (> w 0))
+                                   (setq acc (logior acc (logand #xFFFFFFFF (ash (1- (ash 1 (min w 32))) pos)))))))))
+                          acc))
+                       (t 0))))
+            (walk (cons 'progn (isel::insn-canon insn)))))))
 
   (defun plan-disjoint-or-terms (plan width)
     "if scalar PLAN for a WIDTH-bit slot (1 <= WIDTH <= 32) is a bitwise-OR tree of >=2 pairwise-disjoint
@@ -3491,7 +4009,49 @@
           (append (remove-if #'it-p commit) (remove-if-not #'it-p commit)))
         commit))
 
-  (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p conservative-p early-trap)
+  (defun plan-contains-p (root target)
+    "does plan tree ROOT contain subnode TARGET (by EQ)?"
+    (cond ((eq root target) t)
+          ((atom root) nil)
+          ((eq (car root) :op) (some (lambda (c) (plan-contains-p c target)) (cddddr root)))
+          ((eq (car root) :static) (or (plan-contains-p (third root) target) (plan-contains-p (fourth root) target)))
+          (t nil)))
+
+  (defun write-in-flag-vals-p (w flag-vals)
+    "does write W contain a producer or consumer node of any entry in FLAG-VALS?"
+    (and flag-vals
+         (some (lambda (fv)
+                 (or (plan-contains-p (cdr w) (first fv))
+                     (plan-contains-p (cdr w) (second fv))))
+               flag-vals)))
+
+  (defun rmw-defines-shared-op-p (w order share)
+    "does write W contain a shared node (:op or :leaf) in SHARE that is also used by a later write in ORDER?"
+    (when share
+      (let ((later (cdr (member w order :test #'eq)))
+            (ids (getf (cdr share) :ids))
+            (uses (getf (cdr share) :uses-ht)))
+        (when (and later ids uses)
+          (let ((seen (make-hash-table :test 'eql)))
+            (labels ((mark (p)
+                       (when (consp p)
+                         (when (member (car p) '(:op :leaf))
+                           (let ((pid (gethash p ids)))
+                             (when (and pid (some (lambda (k) (> (or (gethash (plan-kkey k pid) uses) 0) 1))
+                                                  '(:i64 :v128 :f64 :f32 :k64)))
+                               (setf (gethash pid seen) t))))
+                         (cond ((eq (car p) :op) (dolist (c (cddddr p)) (mark c)))
+                               ((eq (car p) :static) (mark (third p)) (mark (fourth p))))))
+                     (hit (p)
+                       (when (consp p)
+                         (let ((pid (gethash p ids)))
+                           (when (and pid (gethash pid seen)) (return-from hit t)))
+                         (cond ((eq (car p) :op) (some #'hit (cddddr p)))
+                               ((eq (car p) :static) (or (hit (third p)) (hit (fourth p))))))))
+              (mark (cdr w))
+              (some (lambda (lw) (hit (cdr lw))) later)))))))
+
+  (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p conservative-p early-trap (allow-fv-split t))
     "GEN-VARIANT in the operand order bound"
     (let* ((writes (writes-pool-operands writes))
            (calls (remove-if-not (lambda (w) (eq (caar w) :call)) writes))
@@ -3505,13 +4065,30 @@
            (single (and (not calls) (= (count :gpr main :key #'caar) 1) (null (remove :gpr main :key #'caar))
                         (member (plan-kind (car (first main)) (cdr (first main))) '(:i64 :v128))))
            (main-non-store (remove :store main :key #'caar))
+           (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
+           (orig-order (writes-tests-first
+                        (append main-non-store
+                                (remove-if-not (lambda (w) (eq (caar w) :store)) main)
+                                (remove-if-not #'then-write-p rest-writes))))
+           (orig-share (let ((p (if (eq plan :compute) (writes-plan writes) plan)))
+                         (if (eq p :none) nil (share-ensure-index p writes))))
+           ;; Detect flag/value reuse pairs on original write order first so RMW flag producers (e.g. XER.CA in
+           ;; ADDIC/ADDC/SUBFC) retain single-op flag/value fusion when live while still allowing dead-flag elision!
+           (orig-fv (variant-flag-val-pairs orig-order orig-share (flag-val-headroom writes orig-order orig-share)))
+           (defer-flag-p (lambda (w)
+                           (and (not calls)
+                                (or (decomposable-flag-write-p w)
+                                    (and (rmw-flag-write-p w) (rmw-defines-shared-op-p w orig-order orig-share)))
+                                (not (write-in-flag-vals-p w orig-fv)))))
            (order (writes-tests-first
-                   (append (remove-if #'decomposable-flag-write-p main-non-store)
-                           (remove-if-not #'decomposable-flag-write-p main-non-store)
+                   (append (remove-if defer-flag-p main-non-store)
+                           (remove-if-not defer-flag-p main-non-store)
                            (remove-if-not (lambda (w) (eq (caar w) :store)) main)
                            (remove-if-not #'then-write-p rest-writes))))
-           (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
-           (share (let ((plan (if (eq plan :compute) (writes-plan writes) plan))) (if (eq plan :none) nil (share-ensure-index plan writes))))
+           (reordered-p (not (equal order orig-order)))
+           (share (if reordered-p
+                      (let ((p (writes-plan order))) (if (eq p :none) nil (share-ensure-index p order)))
+                      orig-share))
            ;; a trap condition (isel's (:trap) write): its value's register once its plan ran,
            ;; its register class (:i64 or :v128), and where its test's jump to the cold/interpreter way is
            (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-kind :i64) (trap-tested nil)
@@ -3546,7 +4123,15 @@
                                  writes))))
            (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))
            (flag-vals (variant-flag-val-pairs order share (flag-val-headroom writes order share)))
-           (decomposed-any nil)
+           (fv-split-w (and allow-fv-split (not trap) (not calls) flag-vals
+                            (not (and share (getf (cdr share) :spill)))
+                            (find-if (lambda (w)
+                                       (and (rmw-flag-write-p w)
+                                            (not (then-write-p w))
+                                            (not (plan-root-shared-p (cdr w) share))
+                                            (some (lambda (fv) (plan-contains-p (cdr w) (first fv))) flag-vals)))
+                                     main-non-store)))
+           (decomposed-temps 0)
            (staged 0)
            (emit nil) (commit nil) (vars nil))
       ;; the hook of a space held in the state (DEFMEM :slot) hears of one store an instruction; the wide
@@ -3568,11 +4153,227 @@
                         ;; a register's test is left out where the block knows its lanes
                         (test (register-test-p w))
                         (same (if test `(rec-vknown-p ,(second target)) (and (not effect) (not w0-p) (plan-same plan target))))
-                        (decomp-p (and (not no-commit) (not trap) (not calls) (not (then-write-p w))
-                                       (null flag-vals) (not (and share (getf (cdr share) :spill)))
+                        (rmw-p (and (not test) (not no-commit) (not calls) (not (then-write-p w))
+                                    (not (write-in-flag-vals-p w flag-vals))
+                                    (not (plan-root-shared-p plan share))
+                                    (rmw-flag-write-p w)))
+                        (decomp-p (and (not rmw-p) (not test) (not no-commit) (not trap) (not calls) (not (then-write-p w))
+                                       (not (write-in-flag-vals-p w flag-vals))
+                                       (not (and share (getf (cdr share) :spill)))
+                                       (not (plan-root-shared-p plan share))
                                        (decomposable-flag-write-p w))))
+                   (when rmw-p
+                     (let* ((slot (second target)) (width (third target))
+                            (off-form `(rec-state-off ,slot))
+                            (acc (gensym "RA"))
+                            (lmv (gensym "LM"))
+                            (out-fn (if (and (<= width 32) (plan-fits-p plan width)) 'rec-state-out-fits 'rec-state-out))
+                            (spilled-p (and share (getf (cdr share) :spill)))
+                            (base-temps (store-watch-temps (if reordered-p order writes)
+                                                           (if share (getf (cdr share) :temps) (writes-temps (if reordered-p order writes)))))
+                            (live-defs (and share
+                                            (remove-if-not (lambda (d)
+                                                             (and (eq (caar d) :i64)
+                                                                  (not (eql (fourth d) 0))
+                                                                  (not (eq (fourth d) :spill))))
+                                                           (getf (cdr share) :defs))))
+                            (prior-i64 (loop for pw in order until (eq pw w)
+                                             count (and (not (member (caar pw) '(:store :sstore :call :call-arg)))
+                                                        (not (then-write-p pw))
+                                                        (not (register-test-p pw))
+                                                        (eq (plan-kind (car pw) (cdr pw)) :i64)
+                                                        (not (find (cdr pw) live-defs :key #'cdar :test #'eq)))))
+                            (held-i64 (length live-defs))
+                            (live-in (+ prior-i64 held-i64)))
+                       (push (cons acc 'u8) vars)
+                       (push (cons lmv 'u32) vars)
+                       (labels ((strip-wrap32 (e)
+                                  (if (and (consp e) (eq (car e) 'wrap) (= (length e) 3) (integerp (second e)) (>= (second e) 32))
+                                      (strip-wrap32 (third e))
+                                      e))
+                                (step-temps (p)
+                                  "extra :i64 scratch regs needed to evaluate P given LIVE-DEFS already pinned in regs"
+                                  (cond
+                                    ((null p) 0)
+                                    ((null live-defs) (plan-temps p :i64))
+                                    ((find p live-defs :key #'cdar :test #'eq) 0)
+                                    ((eq (car p) :leaf) 1)
+                                    ((eq (car p) :static) (max (step-temps (third p)) (step-temps (fourth p))))
+                                    ((and (eq (car p) :op) (eq (third p) :i64))
+                                     (let* ((cs (sort (loop for c in (cddddr p) for k in (fourth p)
+                                                            when (eq k :i64) collect (step-temps c))
+                                                      #'>))
+                                            (su (loop for c in cs for i from 0 maximize (+ c i) into m finally (return (or m 0))))
+                                            (extra (cond ((fixed-temps (second p)) (fixed-temps (second p)))
+                                                         ((and (consp (second p)) (member (car (second p)) '(:cfout1 :ofout1))) 2)
+                                                         (t 1))))
+                                       (max su extra)))
+                                    (t (plan-temps p :i64))))
+                                (gen-sub (p spath)
+                                  (multiple-value-bind (tf tr tv) (gen-plan p :i64 255 share spath)
+                                    (let ((alist (mapcar (lambda (v) (cons (car v) (gensym (symbol-name (car v))))) tv)))
+                                      (setq tf (rename-vars alist tf) tr (rename-vars alist tr)
+                                            vars (append vars (mapcar (lambda (v) (cons (cdr (assoc (car v) alist)) (cdr v))) tv)))
+                                      (when share
+                                        (dolist (d (getf (cdr share) :defs))
+                                          (let ((new (cdr (assoc (third d) alist)))) (when new (setf (third d) new)))))
+                                      (values tf tr))))
+                                (shifted-or-subterms (cm term)
+                                  "if WIDTH <= 32 and TERM is (SAL inner sh) where inner has >=2 disjoint OR terms covering
+                                   EXACTLY CM (no constant-0 cleared bits outside subterms), return (values sh sh-int subterms)"
+                                  (when (and (<= width 32) term (fboundp 'rec-emit-shl64-imm))
+                                    (multiple-value-bind (inner sh sh-int) (shift-left-tile term)
+                                      (when inner
+                                        (let ((ots (plan-disjoint-or-terms inner 32)))
+                                          (when (and ots (>= (length ots) 2))
+                                            (let* ((or-m (reduce #'logior ots :key #'car :initial-value 0))
+                                                   (cm0 (strip-wrap32 cm))
+                                                   (ok (cond
+                                                         ((and sh-int (integerp cm))
+                                                          (= (logand #xFFFFFFFF (ash or-m sh)) cm))
+                                                         ((and (not sh-int) (consp cm0) (eq (car cm0) 'ash) (= (length cm0) 3))
+                                                          (multiple-value-bind (m0 ok0) (static-const-eval (second cm0))
+                                                            (and ok0 (= or-m m0) (rmw-term-fits-mask-p term cm nil))))
+                                                         (t nil))))
+                                              (when ok
+                                                (values sh sh-int
+                                                        (loop for (m0 . tp) in ots
+                                                              collect (cons (if sh-int
+                                                                                (logand #xFFFFFFFF (ash m0 sh))
+                                                                                `(wrap 32 (ash ,m0 (wrap 8 ,sh))))
+                                                                            tp)))))))))))
+                                (emit-rmw-leaf (leaf-plan steps cur-path)
+                                  (let* ((all-m (reduce #'combine-mask-forms steps :key #'car :initial-value 0))
+                                         (case1-subs (and (not spilled-p) (= (length steps) 1) (<= width 32)
+                                                          (multiple-value-list
+                                                           (shifted-or-subterms (car (first steps)) (cdr (first steps))))))
+                                         (case1-peak (and (third case1-subs)
+                                                          (+ live-in
+                                                             (max 2 (+ 1 (reduce #'max (third case1-subs)
+                                                                                 :key (lambda (st) (step-temps (cdr st)))
+                                                                                 :initial-value 0))))))
+                                         (case1-ok (and case1-peak (<= case1-peak (rec-gen-nscratch))))
+                                         (case3-peak (and (not spilled-p) (> (length steps) 1) (<= width 32)
+                                                          (+ live-in 1
+                                                             (reduce #'max steps
+                                                                     :key (lambda (st) (if (cdr st) (step-temps (cdr st)) 0))
+                                                                     :initial-value 0))))
+                                         (case3-ok (and case3-peak (<= case3-peak (rec-gen-nscratch)))))
+                                  (cond
+                                    ;; Single-step shifted OR (e.g. CMPI/ADD.: LT/GT/EQ + XER.SO) on <=32-bit slot
+                                    (case1-ok
+                                     (setq decomposed-temps (max decomposed-temps (max 0 (- case1-peak base-temps))))
+                                     (let* ((sh (first case1-subs)) (sh-int (second case1-subs)) (subterms (third case1-subs))
+                                            (sv (gensym "SV")) (nd (gensym "OR"))
+                                            (shv (and (not sh-int) (gensym "SH")))
+                                            (all-sub (reduce #'combine-mask-forms subterms :key #'car :initial-value 0))
+                                            (fpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,all-m))) 1) cur-path))
+                                            (sub-forms nil))
+                                         (push (cons sv 'u8) vars)
+                                         (push (cons nd 'u8) vars)
+                                         (when shv (push (cons shv 'u8) vars))
+                                         (multiple-value-bind (full-tf full-tr) (gen-sub leaf-plan fpath)
+                                           (dolist (st subterms)
+                                             (let* ((sm (car st)) (tp (cdr st))
+                                                    (tpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,sm))) 1) cur-path)))
+                                               (multiple-value-bind (tf tr) (gen-sub tp tpath)
+                                                 (push `(if (rec-field-dead-p ,off-form ,sm)
+                                                            (setq *rec-field-dead* (+ *rec-field-dead* 1))
+                                                            (progn
+                                                              ,@tf
+                                                              (if (= ,sv +no-reg+)
+                                                                  (setq ,sv ,tr)
+                                                                  (progn
+                                                                    (setq ,nd (rec-dest-reg 255 ,sv ,tr 255))
+                                                                    (rec-emit-or64 ,nd ,sv ,tr)
+                                                                    (rec-temp-free ,sv ,nd)
+                                                                    (rec-temp-free ,tr ,nd)
+                                                                    (setq ,sv ,nd)))))
+                                                       sub-forms))))
+                                           (list
+                                            `(progn
+                                               (setq ,lmv 0)
+                                               ,@(loop for (sm . nil) in subterms
+                                                       collect `(unless (rec-field-dead-p ,off-form ,sm)
+                                                                  (setq ,lmv (logior ,lmv ,sm))))
+                                               (if (= ,lmv 0)
+                                                   (setq *rec-field-dead* (+ *rec-field-dead* 1))
+                                                   (if (= ,lmv ,all-sub)
+                                                       (progn
+                                                         ,@full-tf
+                                                         (setq ,acc ,full-tr))
+                                                       (progn
+                                                         (setq ,sv +no-reg+)
+                                                         ,@(nreverse sub-forms)
+                                                         (setq ,acc (rec-state-in ,off-form ,width))
+                                                         (rec-emit-mask-u32 ,acc ,acc (wrap 32 (lognot ,lmv)))
+                                                         (unless (= ,sv +no-reg+)
+                                                           ,@(if sh-int
+                                                                 (when (> sh 0) `((rec-emit-shl64-imm ,sv ,sv ,sh)))
+                                                                 `((setq ,shv (wrap 8 ,sh))
+                                                                   (when (> ,shv 0) (rec-emit-shl64-imm ,sv ,sv ,shv))))
+                                                           (rec-emit-or64 ,acc ,acc ,sv)
+                                                           (rec-temp-free ,sv ,acc))))))))))
+                                    ;; Multi-step RMW on <=32-bit slot (e.g. FPSCR FR/FI/FPRF/FEX/VX):
+                                    ;; original fused plan when all live; combined mask-clear + live terms when partial!
+                                    (case3-ok
+                                     (setq decomposed-temps (max decomposed-temps (max 0 (- case3-peak base-temps))))
+                                     (let* ((fpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,all-m))) 1) cur-path))
+                                            (step-forms nil))
+                                       (multiple-value-bind (full-tf full-tr) (gen-sub leaf-plan fpath)
+                                         (dolist (st steps)
+                                           (let* ((sm (car st)) (tp (cdr st))
+                                                  (tpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,sm))) 1) cur-path)))
+                                             (if tp
+                                                 (multiple-value-bind (tf tr) (gen-sub tp tpath)
+                                                   (push `(if (rec-field-dead-p ,off-form ,sm)
+                                                              (setq *rec-field-dead* (+ *rec-field-dead* 1))
+                                                              (progn
+                                                                ,@tf
+                                                                (rec-emit-or64 ,acc ,acc ,tr)
+                                                                (rec-temp-free ,tr ,acc)))
+                                                         step-forms))
+                                                 (push `(when (rec-field-dead-p ,off-form ,sm)
+                                                          (setq *rec-field-dead* (+ *rec-field-dead* 1)))
+                                                       step-forms))))
+                                         (list
+                                          `(progn
+                                             (setq ,lmv 0)
+                                             ,@(loop for (sm . nil) in steps
+                                                     collect `(unless (rec-field-dead-p ,off-form ,sm)
+                                                                (setq ,lmv (logior ,lmv ,sm))))
+                                             (if (= ,lmv 0)
+                                                 (setq *rec-field-dead* (+ *rec-field-dead* 1))
+                                                 (if (= ,lmv ,all-m)
+                                                     (progn
+                                                       ,@full-tf
+                                                       (setq ,acc ,full-tr))
+                                                     (progn
+                                                       (setq ,acc (rec-state-in ,off-form ,width))
+                                                       (rec-emit-mask-u32 ,acc ,acc (wrap 32 (lognot ,lmv)))
+                                                       ,@(nreverse step-forms)))))))))
+                                    ;; Single-step RMW or :spill / scratch-tight fallback (0 extra temps, all-or-nothing)
+                                    (t
+                                     (let ((tpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,all-m))) 1) cur-path)))
+                                       (multiple-value-bind (tf tr) (gen-sub leaf-plan tpath)
+                                         (list `(if (rec-field-dead-p ,off-form ,all-m)
+                                                    (setq *rec-field-dead* (+ *rec-field-dead* 1))
+                                                    (progn ,@tf (setq ,acc ,tr))))))))))
+                                (emit-rmw-tree (p cur-path)
+                                  (if (and (consp p) (eq (car p) :static))
+                                      (let ((fa (emit-rmw-tree (third p) (cons (list p 1) cur-path)))
+                                            (fb (emit-rmw-tree (fourth p) (cons (list p 2) cur-path))))
+                                        (list `(if ,(second p) (progn ,@fa) (progn ,@fb))))
+                                      (emit-rmw-leaf p (plan-rmw-leaf-steps p slot width) cur-path))))
+                         (let ((body-forms (emit-rmw-tree plan nil)))
+                           (push `(progn (setq ,acc +no-reg+) ,@body-forms) emit)
+                           (push `(unless (= ,acc +no-reg+)
+                                    (,out-fn ,off-form ,width ,acc)
+                                    (rec-temp-free ,acc 255))
+                                 commit)
+                           (return-from emit-write acc)))))
                    (when decomp-p
-                     (setq decomposed-any t)
+                     (setq decomposed-temps (max decomposed-temps 1))
                      (let* ((slot (second target)) (width (third target))
                             (slot-mask (1- (ash 1 width)))
                             (off-form `(rec-state-off ,slot))
@@ -4011,7 +4812,8 @@
                                         (cons pre-dirty 'u64) (cons pre-vdirty 'u32) (cons pre-fp 'u32))
                              (and tests-root (list (cons tests-root 'u8)))
                              (and slow2 (list (cons slow2 'u32))))))
-        (values (append (and trap
+        (let ((live-emit
+                (append (and trap
                              `((setq ,use-cold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0)
                                                         (<= (+ *rec-tcold-n* +rec-insn-tcolds+) +rec-tcold-max+))
                                                    1 0))
@@ -4037,7 +4839,19 @@
                                       `((when (/= ,slow2 0)
                                           (if (= ,use-cold 1)
                                               (rec-trap-queue ,slow2 insn ,(gen-step) ,pre-dirty ,pre-vdirty ,pre-fp ,cold-kind)
-                                              (progn (rec-trap-begin) (rec-trap-join ,slow2 insn ,(gen-step))))))))))
+                                              (progn (rec-trap-begin) (rec-trap-join ,slow2 insn ,(gen-step)))))))))))
+              (out-vars vars))
+          (when fv-split-w
+            (let* ((sw-slot (second (car fv-split-w)))
+                   (sw-mask (plan-rmw-write-mask (cdr fv-split-w) sw-slot (third (car fv-split-w)))))
+              (multiple-value-bind (dead-emit dead-notes dead-vars)
+                  (gen-variant-1 (remove fv-split-w writes :test #'eq) :compute cold-exact-p conservative-p early-trap nil)
+                (declare (ignore dead-notes))
+                (setq live-emit `((if (rec-field-dead-p (rec-state-off ,sw-slot) ,sw-mask)
+                                      (progn (setq *rec-field-dead* (+ *rec-field-dead* 1)) ,@dead-emit)
+                                      (progn ,@live-emit)))
+                      out-vars (append out-vars dead-vars)))))
+        (values live-emit
                 `(,@(and trap '((setq *rec-two-ways* 1)))
                   ,@(and (some (lambda (w) (> (plan-count (cdr w) (lambda (p kind) (declare (ignore p)) (eq kind :v256))) 0)) writes)
                          '((setq *rec-wide* 1)))
@@ -4068,31 +4882,56 @@
                           when note collect note)
                   ;; the fields or whole tracked slots it writes of a slot its guest's glue follows through a block,
                   ;; and whether it reads that slot (*REC-NOTE-SLOTS*; emit.lisp, REC-NOTE-FIELD-WRITE)
-                  ,@(loop for w in writes
-                          for m = (and (member (second (car w)) *rec-note-slots*)
-                                       (case (caar w)
-                                         (:field (ash (- (ash 1 (fourth (car w))) 1) (third (car w))))
-                                         (:slot (and (> (third (car w)) 0) (<= (third (car w)) 32)
-                                                     (- (ash 1 (third (car w))) 1)))))
-                          when m
-                            collect (let ((same (plan-same (cdr w) (car w)))
-                                          (note `(rec-note-field-write (rec-state-off ,(second (car w))) ,m)))
-                                      (cond ((eq same t) nil)
-                                            (same `(unless ,same ,note))
-                                            (t note))))
-                  ,@(if (or trap calls)
-                        ;; a trapped variant or defcall may leave the block to the interpreter: every tracked flag stays live
+                  ,@(let ((trap-safe (and trap (not calls) (not (insn-can-exit-on-trap-p *rec-gen-cur-insn*)))))
+                      (loop for w in writes
+                            for tgt = (car w)
+                            for s = (second tgt)
+                            for m = (and (member s *rec-note-slots*)
+                                         (case (car tgt)
+                                           (:field (ash (- (ash 1 (fourth tgt)) 1) (third tgt)))
+                                           (:slot
+                                            (let* ((wd (third tgt))
+                                                   (raw (cond ((plan-rmw-tree-p (cdr w) s wd)
+                                                               (plan-rmw-write-mask (cdr w) s wd))
+                                                              ((and (> wd 0) (<= wd 32))
+                                                               (1- (ash 1 wd)))
+                                                              ((> wd 32) #xFFFFFFFF))))
+                                              (when raw
+                                                (if trap-safe
+                                                    (let ((mw (canon-slot-must-write-mask *rec-gen-cur-insn* s)))
+                                                      (cond ((= mw 0) nil)
+                                                            ((integerp raw) (let ((v (logand raw mw))) (and (/= v 0) v)))
+                                                            (t `(wrap 32 (logand ,raw ,mw)))))
+                                                    raw))))))
+                            when m
+                              collect (let ((same (plan-same (cdr w) tgt))
+                                            (note `(rec-note-field-write (rec-state-off ,s) ,m)))
+                                        (cond ((eq same t) nil)
+                                              (same `(unless ,same ,note))
+                                              (t note)))))
+                  ,@(if (or calls (and trap (insn-can-exit-on-trap-p *rec-gen-cur-insn*)))
+                        ;; a defcall or potentially-raising trapped variant may leave the block to the interpreter
                         (mapcar (lambda (s) `(rec-note-slot-read (rec-state-off ,s))) *rec-note-slots*)
-                        (loop for s in (intersection (writes-slot-reads writes) *rec-note-slots*)
-                              for rm = (writes-slot-read-mask writes s)
+                        (loop for s in *rec-note-slots*
+                              for plan-rm = (let ((acc 0))
+                                              (dolist (w writes acc)
+                                                (let ((rm (if (and (eq (caar w) :slot) (eq (second (car w)) s)
+                                                                   (plan-rmw-tree-p (cdr w) s (third (car w))))
+                                                              (plan-rmw-read-mask (cdr w) s (third (car w)))
+                                                              (plan-slot-read-mask (cdr w) s))))
+                                                  (setq acc (combine-mask-forms acc rm)))))
+                              for rm = (if trap
+                                           (combine-mask-forms plan-rm (canon-slot-read-mask *rec-gen-cur-insn* s))
+                                           plan-rm)
                               unless (eql rm 0)
                                 collect (if (eql rm #xFFFFFFFF)
                                             `(rec-note-slot-read (rec-state-off ,s))
                                             `(rec-note-slot-read-mask (rec-state-off ,s) ,rm))))
-                  (rec-need-temps ,(+ (store-watch-temps writes (if share (getf (cdr share) :temps) (writes-temps writes)))
+                  (rec-need-temps ,(+ (store-watch-temps (if reordered-p order writes)
+                                                         (if share (getf (cdr share) :temps) (writes-temps (if reordered-p order writes))))
                                       ;; a field's commit copies an alias to a temporary
                                       (if (find :field writes :key #'caar) 1 0)
-                                      (if decomposed-any 1 0)
+                                      decomposed-temps
                                       (length flag-vals)
                                       staged))
                   (rec-need-vtemps ,(+ (if share (getf (cdr share) :vtemps) (writes-temps writes :v128))
@@ -4130,7 +4969,7 @@
                                 (mapcar (lambda (s) `(rec-vslot-word0-write (rec-state-off ,s) (rec-state-width ,s)))
                                         (set-difference w0-writes w0-reads))))
                   ,@(mapcar (lambda (o) `(rec-vslot-ban ,o)) vslot-bans))
-                vars))))
+                out-vars)))))
 
   (defun cc-root-p (plan)
     "is PLAN's result a SETcc's (0 or 1)?"

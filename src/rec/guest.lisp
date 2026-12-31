@@ -189,8 +189,8 @@
     "what the expansion of DEFINE-REC-EMITTERS follows from beside its arguments and the files: (PLANS baseline
      variable...). The baseline: ((name variant...) ...), an AOT build's proved variants for a CPU without the features
      that PLANS need. Their search is not the cached body's (DEFMACRO-CACHED); which instructions need one is kept"
-    (let ((inputs (list plans *rec-statics* *rec-note-slots* *rec-weakening-tests* *rec-gen-store-watch*
-                        *rec-gen-held-temps* *rec-mode-p*)))
+    (let ((inputs (list plans *rec-statics* *rec-note-slots* *rec-note-slot-masks* *rec-weakening-tests*
+                        *rec-gen-store-watch* *rec-gen-held-temps* *rec-mode-p*)))
       (when (rec-heat-p) (setq inputs (append inputs '(:heat))))
       (list* plans
              (when (and (member :cbc-native (core::build-features))
@@ -626,16 +626,17 @@
                       ok)))))))))
 
   (defun rec-regfile-field-mask (isa rf names)
-    "bitmask of field NAMES (t: full width, integer: mask, list of field names: OR of declared DEFREGS fields) on RF"
+    "bitmask of field NAMES (t: full width <= 32, integer: mask, list of field names: OR of declared DEFREGS fields in bits 0..31) on RF"
     (let* ((core::*isa-context* isa)
            (w (core::static-value (core::rf-width rf) nil))
-           (full (if (and (integerp w) (> w 0) (<= w 32)) (1- (ash 1 w)) 0)))
+           (full (if (and (integerp w) (> w 0) (<= w 32)) (1- (ash 1 w)) 0))
+           (full32 (if (and (integerp w) (> w 0)) (1- (ash 1 (min w 32))) 0)))
       (cond ((eq names t) full)
-            ((integerp names) (logand names full))
-            ((consp names)
+            ((integerp names) (logand names full32))
+            ((or (consp names) (symbolp names))
              (let ((m 0))
-               (dolist (fn names m)
-                 (cond ((integerp fn) (setq m (logior m (logand fn full))))
+               (dolist (fn (if (consp names) names (list names)) m)
+                 (cond ((integerp fn) (setq m (logior m (logand fn full32))))
                        ((eq fn t) (setq m (logior m full)))
                        (t (let ((fd (find (symbol-name fn) (core::rf-fields rf)
                                           :key (lambda (x) (symbol-name (first x))) :test #'string=)))
@@ -647,7 +648,7 @@
                                 (dotimes (k cnt)
                                   (let ((pos (+ lsb (* k str))))
                                     (when (and (>= pos 0) (< pos 32))
-                                      (setq m (logior m (logand (ash (1- (ash 1 fw)) pos) full))))))))))))))
+                                      (setq m (logior m (logand (ash (1- (ash 1 fw)) pos) full32))))))))))))))
             (t 0))))
 
   (defun rec-guest-flag-tracks (isa state plans &optional live-flags)
@@ -700,7 +701,7 @@
             collect (list sl st m (logand stale m)))))
 
   (core:defmacro-cached define-rec-emitters "rec-emitters:v1"
-      (guest &key isa prefix decode plans step native-p of mode note-slots)
+      (guest &key isa prefix decode plans step native-p of mode note-slots note-slot-masks)
     "GUEST's emitter context and emitters alone (P-begin, P-native,
      P-native/NAME, P-covered-names; the file's header): what a test that
      writes its blocks itself needs. With NATIVE-P, also P-native-p: (P-native-p
@@ -735,7 +736,8 @@
       (let ((*rec-statics* (if (and csym (not (assoc csym *rec-statics*)))
                                (cons (list csym pred-state) *rec-statics*)
                                *rec-statics*))
-            (*rec-note-slots* (union note-slots (union (getf of :note-slots) *rec-note-slots*))))
+            (*rec-note-slots* (union note-slots (union (getf of :note-slots) *rec-note-slots*)))
+            (*rec-note-slot-masks* (append note-slot-masks *rec-note-slot-masks*)))
         (multiple-value-bind (defs cases names tests cold-cases chain-fp-word)
             (rec-guest-emitters guest isa prefix (first inputs) native-p step (second inputs))
           `(progn
@@ -1419,7 +1421,7 @@
                           (setf (aref ,fl-pcs k) kpc
                                 (aref ,fl-words k) kw
                                 (aref ,fl-skip k) ks)))
-                      ,@(when (and (not local) (not keyed) (not explore))
+                      ,@(when (and (not local) (not keyed) (not explore) (not step-pos))
                           `((when (and (= first-hook 0) (rec-link-pc-only-p) (> fl-n 0)
                                        (or (= fl-exn 1) (= fl-exn 2))
                                        ,@(when no-chain `((not (,no-chain (aref ,fl-words (- fl-n 1)))))))
@@ -2130,7 +2132,9 @@
       `(progn
          (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ',plans-val :mode ,(and mode-key t)
            :step (,step-address insn)
-           ,@(when flag-tracks `(:note-slots ,(mapcar #'first flag-tracks))))
+           ,@(when flag-tracks
+               `(:note-slots ,(mapcar #'first flag-tracks)
+                 :note-slot-masks ,(mapcar (lambda (e) (cons (first e) (third e))) flag-tracks))))
          ,@(when auto-fold
              `((define-rec-branch-fold ,auto-fold :isa ,isa :decode ,decode)))
          ,@(when tr-cases
