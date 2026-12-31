@@ -297,10 +297,22 @@
     (dev.storage.romflash:romflash-attach *flash* (pc-value :flash-part) (+ *rom-ea* (- #x100000 size)) size (pc-value :flash-inv)))
   nil)
 
+(defun code-in-shadow ()
+  "the page the processor runs in when that is shadow RAM, or 0"
+  (let ((pa (logand (wrap 32 (+ (aref (i386-sbase *cpu*) 1) (i386-eip *cpu*))) *a20-mask*)))
+    (declare (type u32 pa))
+    (if (and (not (logbitp 31 (i386-cr0 *cpu*))) (>= pa #xC0000) (< pa #x100000) (chips-ram-p pa 0)) (ash pa -12) 0)))
+
+(defun code-kept (page)
+  "the map changed under PAGE: is it kept?"
+  (declare (type u32 page))
+  (when (and (/= page 0) (not (chips-ram-p (ash page 12) 0))) (setq *kept-page* page))
+  nil)
+
 (defun board-shadow-read (pa)
   "C0000h-FFFFFh: RAM where the chipset says so, the display card's ROM, the firmware"
   (declare (type u32 pa))
-  (cond ((chips-ram-p pa 0) (wmem-read 8 pa))
+  (cond ((or (chips-ram-p pa 0) (< (wrap 32 (- pa *kept-pc*)) 16)) (wmem-read 8 pa))
         ((and (< pa #xC8000) (board-vga-p) (< (- pa #xC0000) (dev.video.vga::vga-romlen *vga*)))
          (dev.video.vga:vga-rom-read *vga* (- pa #xC0000)))
         ((and (< pa #xE0000) (not (pc-has :xt))) #xFF)
@@ -353,7 +365,9 @@
   (when (or (and (>= port #x40) (<= port #x43)) (= port #x61) (= port #x71)) (setq *recheck* 1))
   (cond
     ((video-port-p port) (video-port-write port v))
-    ((chips-port-p port) (chips-port-write port v) (map-changed))
+    ((chips-port-p port)
+     (let ((ran (code-in-shadow))) (chips-port-write port v) (code-kept ran))
+     (map-changed))
     ((and (/= (pc-value :strap-port) 0) (= port (pc-value :strap-port)))
      (setq *straps* (logior (logand v (pc-value :strap-and)) (pc-value :strap-or))))
     ((and (>= port #x290) (<= port #x297) (/= (pc-value :hwmon) 0))
@@ -578,7 +592,9 @@
   (let ((s (slot-target devfn)))
     (declare (type u32 s))
     (unless (= s 0)
-      (chips-pci-write (logand s #xFF) (ldb (byte 8 8) s) (logand devfn 7) reg v mask)
+      (let ((ran (code-in-shadow)))
+        (chips-pci-write (logand s #xFF) (ldb (byte 8 8) s) (logand devfn 7) reg v mask)
+        (code-kept ran))
       (map-changed)))
   nil)
 
@@ -741,6 +757,7 @@ BIOSes for the 430LX leave three bits of a table's address there while they prog
     (isadma-port-write *isadma* #xD4 0)
     (dev.input.ps2:kbc-write *kbc* #x64 #x60)
     (dev.input.ps2:kbc-write *kbc* #x60 #x41))
+  (setq *kept-page* 0 *kept-pc* #xFFFFFF00)
   (chips-clear)
   (dotimes (k (pc-row-field :chips))
     (when (= (chips-add (aref *pc-chip* (+ (pc-row-field :chip) k))) 0) (say 0 "pc: too many chips on this board")))

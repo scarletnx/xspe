@@ -94,6 +94,9 @@
         0
         (let ((p (ash pa -12)))
           (declare (type u64 p))
+          (when (and (sys.pc::pc-has :board) (/= sys.pc::*kept-page* 0))
+            (cond ((= p sys.pc::*kept-page*) (setq sys.pc::*kept-pc* (wrap 32 pa)))
+                  (t (setq sys.pc::*kept-page* 0 sys.pc::*kept-pc* #xFFFFFF00) (sys.pc::map-changed))))
           (if (< pa sys.pc::+ram-max-top+)
               (logior (ash p 39) (ash (logand sys.pc::*code-gen* #x7FFFF) 20)
                       (logand (sys.pc::code-version p) #xFFFFF))
@@ -152,6 +155,15 @@
        (or (>= (lapic-pending *lapic*) 0)
            (and (lapic-extint-p *lapic*) (>= (i8259-pending *pic-m*) 0)))))
 
+(defun code-bytes (k)
+  "four bytes of the instruction from its byte K, the first the highest; 0 where pages would have to be walked"
+  (declare (type u32 k))
+  (let ((v 0) (pc (wrap 32 (+ (aref (i386-sbase *cpu*) 1) (i386-eip *cpu*) k))))
+    (declare (type u32 v pc))
+    (unless (logbitp 31 (i386-cr0 *cpu*))
+      (dotimes (j 4) (setq v (logior (wrap 32 (ash v 8)) (logand (pc-phys-read (wrap 32 (+ pc j)) 1) #xFF)))))
+    v))
+
 (defun say-cpu ()
   (let ((c *cpu*))
     (build-case
@@ -167,7 +179,9 @@
          " eax " (hex (aref (i386-gprs c) 0) 8) " ecx " (hex (aref (i386-gprs c) 1) 8)
          " edx " (hex (aref (i386-gprs c) 2) 8) " ebx " (hex (aref (i386-gprs c) 3) 8)
          " esp " (hex (aref (i386-gprs c) 4) 8) " ss " (hex (aref (i386-sel c) 2) 4) " ds " (hex (aref (i386-sel c) 3) 4) " es " (hex (aref (i386-sel c) 0) 4)
-         " eflags " (hex (i386-eflags c) 8) " cr0 " (hex (i386-cr0 c) 8) " insn " (udec *insns*)))
+         " eflags " (hex (i386-eflags c) 8) " cr0 " (hex (i386-cr0 c) 8) " insn " (udec *insns*)
+         " ebp " (hex (aref (i386-gprs c) 5) 8) " esi " (hex (aref (i386-gprs c) 6) 8) " edi " (hex (aref (i386-gprs c) 7) 8)
+         " bytes " (hex (code-bytes 0) 8) (hex (code-bytes 4) 8)))
   nil)
 
 (defun say-stop (r)

@@ -25,6 +25,12 @@
   (setq *code-gen* (wrap 32 (+ *code-gen* 1)))
   nil)
 
+;;; The processor goes on from its cache (or its queue) when the chipset takes the shadow RAM it runs in off the bus:
+;;; AMI's BIOSes do that around a write of their flash chip. As in [86BOX] the page stays until code runs in another one.
+(declaim (type u32 *kept-page* *kept-pc*))
+(defparameter *kept-page* 0)            ; the page, 0 none
+(defparameter *kept-pc* #xFFFFFF00)     ; the instruction fetched from it now
+
 (declaim (type u32 *low-ram* *ext-top*))
 (defparameter *low-ram* #xA0000)        ; a real board's RAM below 640 KiB ends here
 (defparameter *ext-top* 0)              ; and its RAM above 1 MiB here
