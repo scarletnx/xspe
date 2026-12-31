@@ -235,8 +235,8 @@
                      ;; the top bit clear in all three: a shift by W - 1 is not the constant 1
                      (4 (1- (ash 1 (1- (mopm-word m))))) (5 1))))
         (when edge (setf (nth 0 before) edge (nth 1 before) (if (= n 1) (nth 1 before) edge) (nth 2 before) edge))
-        ;; the code too: a constant that is relative to it is none
-        (setf (mopm-code m) (+ #x4000 (* 16 (mop-random 4))))
+        ;; the code too, by some bytes and by pages: a constant that is relative to it, or to its page, is none
+        (setf (mopm-code m) (+ #x4000 (* 16 (mop-random 4)) (if (and (oddp n) (>= (mopm-word m) 32)) #x40000 0)))
         (mop-put-code m bytes)
         ;; A and C elsewhere each time: a constant that is an address by chance is none
         (setf (nth 3 before) (+ (mopm-areg m) (* 16 (mop-random 4))) (nth 4 before) (+ (mopm-creg m) (* 16 (mop-random 4))))
