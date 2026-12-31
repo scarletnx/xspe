@@ -2447,6 +2447,7 @@
                         (mx-vk-unshaded p (if (= sto-ok 0) 7 5)))
                       (progn
                         (setf (present:pr-zpass-count p) (if (= zpass 1) 1 0))
+                        (setq present::*present-win-written* *mx-vk-win-written*)
                         (present:present-dyn-hint-set *mx-3d-dyn-dirty*)
                         (let ((draw-up-gen (present:pr-uploads p))
                               (ok (present::present-draw p *mx-gfx* vs fs tcs tes gs-mod))
@@ -2466,10 +2467,12 @@
                                 (setq so-on (mx-vk-so-prepare p ch *mx-gfx*)))
                               (unless (and (/= so-hash 0) (= so-on 0))
                                 (setf (present:pr-zpass-count p) (if (= zpass 1) 1 0))
+                                (setq present::*present-win-written* *mx-vk-win-written*)
                                 (present:present-dyn-hint-set *mx-3d-dyn-dirty*)
                                 (setq ok (present::present-draw p *mx-gfx* vs fs tcs tes gs-mod)
                                       mut-vfmt (logior mut-vfmt present:*present-draw-mutated-vfmt*)))))
                           (present:present-dyn-hint-reset)
+                          (setq present::*present-win-written* 0)
                           (when (/= mut-vfmt 0)
                             (setf (aref *mx-3d-dirty* ch) (logior (aref *mx-3d-dirty* ch) #x100)))
                           (setf (present:pr-zpass-count p) 0

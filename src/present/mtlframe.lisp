@@ -268,6 +268,7 @@
 
 (defun present-close ()
   "End any active pass/frame, wait for the GPU, release Metal objects, and close the device"
+  (setq *present-win-written* 0 *present-frag-sto-mask* 0)
   (let ((p *present*))
     (when (> (texrefusal-count (pr-refusal p)) (texrefusal-said (pr-refusal p)))
       (host-write-string "present: ")
@@ -571,15 +572,20 @@
        (otherwise 0))))
 (define-mtl-stencil-format)
 
+(declaim (type u8 *present-win-written*) (type u32 *present-frag-sto-mask*))
+(defparameter *present-win-written* 0)
+(defparameter *present-frag-sto-mask* 0)
+
 (defun present-pass-with (p g clear)
   "Ensure a Metal 4 render pass is open for G's targets -> 1 or 0; CLEAR is MTL-EMIT-BEGIN-RENDERING's: 1 clears every
    attachment as the pass opens, 2 the depth attachment alone"
   (declare (type present p) (type gfx g) (type (unsigned-byte 2) clear))
   (let* ((pg *present-gfx*) (want (pr-want-color p))
          (n (min 4 (gfx-ref g color-target count)))
-         (w (gfx-pass-right g)) (h (gfx-pass-bottom g))
+         (max-dim (max 1 (wrap 32 (isa.mtl:mtl-limit isa.mtl::max-texture-dimension2d))))
+         (w (min (gfx-pass-right g) max-dim)) (h (min (gfx-pass-bottom g) max-dim))
          (depth 0) (any 0) (same (if (= clear 0) 1 0)))
-    (declare (type u32 depth) (type u1 any same))
+    (declare (type u32 max-dim w h depth) (type u1 any same))
     (when (or (= w 0) (= h 0))
       (return-from present-pass-with 0))
     (dotimes (i 4)
@@ -593,7 +599,12 @@
       (setq depth (present-target p (gfx-ref g depth-attachment address) w h (gfx-ref g depth-target format)))
       (unless (= depth 0) (setq any 1)))
     (when (= any 0)
-      (return-from present-pass-with 0))
+      (unless (and (= clear 0)
+                   (or (/= (gfx-ref g stream-out enable) 0)
+                       (/= *present-frag-sto-mask* 0)
+                       (/= *present-win-written* 0)))
+        (return-from present-pass-with 0))
+      (setq n 0))
     (unless (and (= (pr-pass-open p) 1) (= (pr-pass-count p) n) (= (pr-pass-depth p) depth)
                  (= (pr-pass-width p) w) (= (pr-pass-height p) h))
       (setq same 0))

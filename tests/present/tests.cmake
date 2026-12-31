@@ -169,6 +169,8 @@ xspe_eval_test(present_vk_marked_wb_persist ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK
 xspe_eval_test(present_vkgfx_cb ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vkgfx_cb.lisp)
 # Vk same-address RT in-place replacement and crop-cache invalidation on RT free
 xspe_eval_test(present_vk_rt_replace_crop ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_rt_replace_crop.lisp)
+# Vulkan attachmentless dynamic rendering for draws with shader/query side effects
+xspe_eval_test(present_vk_no_attach_pass ${XSPE_CORE} ${present_t}/pdrawfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/vk_no_attach_pass.lisp)
 # Vulkan null-view guards, TexPart storage-skip, replay dummy fallback, and depthBiasClamp gating
 xspe_eval_test(present_vk_null_texview ${XSPE_CORE} ${present_t}/pdrawfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/vk_null_texview.lisp)
 # Vulkan 1x1 null texture fallback pool and present-close cleanup (vkcache.lisp)
@@ -1572,6 +1574,9 @@ xspe_eval_test(present_mtl_trace ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${XSPE_A
 # what an integer colour target is cleared with, and the clear functions let go (mtlintclear.lisp)
 xspe_eval_test(present_mtl_intclear ${XSPE_CORE} ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
     ${present_t}/mtlintclear.lisp)
+# Metal attachmentless render pass parity for draws with shader side effects
+xspe_eval_test(present_mtl_no_attach_pass ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
+    ${present_t}/mtl_no_attach_pass.lisp)
 # Metal dynamic-state dirty bitmask, shared bufcache, and dirty-band texture upload parity
 xspe_eval_test(present_mtl_opt_parity ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
     ${present_t}/mtl_opt_parity.lisp)

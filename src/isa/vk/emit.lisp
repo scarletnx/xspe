@@ -91,7 +91,7 @@
    ((gs attachment i read)) is in GENERAL, the others in COLOR_ATTACHMENT_OPTIMAL"
   (declare (type vk-arena a) (type (unsigned-byte 64) cb) (type gfx gfx) (type (unsigned-byte 1) clear))
   (let* ((n (gs color-target count))
-         (colors (vk-alloc a VkRenderingAttachmentInfo n))
+         (colors (if (= n 0) 0 (vk-alloc a VkRenderingAttachmentInfo n)))
          (depth (if (= (gs depth-attachment view) 0) 0 (vk-alloc a VkRenderingAttachmentInfo)))
          (depth-only (= (gs depth-target stencil-format) 0))
          (info (vk-alloc a VkRenderingInfo))
@@ -139,7 +139,7 @@
            (type (simple-array single-float (32)) clear-rgba)
            (type single-float clear-depth) (type (unsigned-byte 32) clear-stencil))
   (let* ((n (gs color-target count))
-         (colors (vk-alloc a VkRenderingAttachmentInfo n))
+         (colors (if (= n 0) 0 (vk-alloc a VkRenderingAttachmentInfo n)))
          (has-depth (/= (gs depth-attachment view) 0))
          (depth-only (= (gs depth-target stencil-format) 0))
          (depth (if has-depth (vk-alloc a VkRenderingAttachmentInfo) 0))
@@ -437,25 +437,29 @@
               :alpha-blend-op (gfx->vk blend-op (gs blend c alpha-op))
               :color-write-mask (if (= fs 0) 0 (gs blend c write-mask)))
       (vk-set a VkBool32 (vk-elt VkBool32 writes c) (if (= fs 0) 0 (gs blend c write-enable))))
-    (vk-set a VkPipelineColorWriteCreateInfoEXT cw :attachment-count (gs blend count) :p-color-write-enables writes)
-    (vk-set a VkPipelineColorBlendStateCreateInfo cb :p-next cw
-            :logic-op-enable (gs logic-op enable) :logic-op (gfx->vk logic-op (gs logic-op op))
-            :attachment-count (gs blend count) :p-attachments atts
-            :blend-constants.0 (gs blend-constant r) :blend-constants.1 (gs blend-constant g)
-            :blend-constants.2 (gs blend-constant b) :blend-constants.3 (gs blend-constant a))
-    ;; dynamic states
-    (dotimes (bit (vk-dynamic-count))
-      (when (logbitp bit dynamic)
-        (vk-set a VkDynamicState (vk-elt VkDynamicState states nstates) (vk-dynamic-value bit))
-        (setq nstates (+ nstates 1))))
-    (vk-set a VkPipelineDynamicStateCreateInfo dyn :dynamic-state-count nstates :p-dynamic-states states)
-    ;; dynamic rendering: the attachment formats
-    (dotimes (c (gs color-target count))
-      (vk-set a VkFormat (vk-elt VkFormat formats c) (gs color-target c format)))
-    (vk-set a VkPipelineRenderingCreateInfo rend
-            :color-attachment-count (gs color-target count) :p-color-attachment-formats formats
-            :depth-attachment-format (gs depth-target format)
-            :stencil-attachment-format (gs depth-target stencil-format))
+    (let ((bc (gs blend count))
+          (cc (gs color-target count)))
+      (declare (type (unsigned-byte 32) bc cc))
+      (when (> bc 0)
+        (vk-set a VkPipelineColorWriteCreateInfoEXT cw :attachment-count bc :p-color-write-enables writes))
+      (vk-set a VkPipelineColorBlendStateCreateInfo cb :p-next (if (> bc 0) cw 0)
+              :logic-op-enable (if (> bc 0) (gs logic-op enable) 0) :logic-op (gfx->vk logic-op (gs logic-op op))
+              :attachment-count bc :p-attachments (if (> bc 0) atts 0)
+              :blend-constants.0 (gs blend-constant r) :blend-constants.1 (gs blend-constant g)
+              :blend-constants.2 (gs blend-constant b) :blend-constants.3 (gs blend-constant a))
+      ;; dynamic states
+      (dotimes (bit (vk-dynamic-count))
+        (when (logbitp bit dynamic)
+          (vk-set a VkDynamicState (vk-elt VkDynamicState states nstates) (vk-dynamic-value bit))
+          (setq nstates (+ nstates 1))))
+      (vk-set a VkPipelineDynamicStateCreateInfo dyn :dynamic-state-count nstates :p-dynamic-states states)
+      ;; dynamic rendering: the attachment formats
+      (dotimes (c cc)
+        (vk-set a VkFormat (vk-elt VkFormat formats c) (gs color-target c format)))
+      (vk-set a VkPipelineRenderingCreateInfo rend
+              :color-attachment-count cc :p-color-attachment-formats (if (> cc 0) formats 0)
+              :depth-attachment-format (gs depth-target format)
+              :stencil-attachment-format (gs depth-target stencil-format)))
     (vk-set a VkGraphicsPipelineCreateInfo info :p-next rend
             :stage-count nstage :p-stages stages
             :p-vertex-input-state vi :p-input-assembly-state ia :p-tessellation-state (if (/= tcs 0) ts 0)

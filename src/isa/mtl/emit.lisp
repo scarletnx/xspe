@@ -85,7 +85,7 @@
   (declare (type mtl-arena a) (type (unsigned-byte 64) cb) (type gfx gfx)
            (type (unsigned-byte 2) clear))
   (let* ((n (gs color-target count))
-         (colors (mtl-alloc a MtlRenderPassColorDesc n))
+         (colors (if (= n 0) 0 (mtl-alloc a MtlRenderPassColorDesc n)))
          (has-d (/= (gs depth-attachment view) 0))
          (has-s (/= (gs depth-attachment stencil-view) 0))
          (depth (if has-d (mtl-alloc a MtlRenderPassDepthDesc) 0))
@@ -222,7 +222,8 @@
              :alpha-to-coverage-enabled (gs multisample alpha-to-coverage)
              :alpha-to-one-enabled (gs multisample alpha-to-one)
              :rasterization-enabled (- 1 (gs raster discard))
-             :color-attachment-count (gs color-target count) :color-attachments atts
+             :color-attachment-count (gs color-target count)
+             :color-attachments (if (= (gs color-target count) 0) 0 atts)
              :depth-attachment-pixel-format (gs depth-target format)
              :stencil-attachment-pixel-format (if (= (gs depth-attachment stencil-view) 0)
                                                    0
