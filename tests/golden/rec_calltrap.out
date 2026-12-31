@@ -1,0 +1,9 @@
+the channel write's call leaves a slot: yes
+a trap that reads that slot: after the call
+one that reads a register beside that call: before it
+one that reads the general registers, which the call writes: after the call
+the same where the call only reads them: before it
+one that reads the result: after the call
+an atomic access: after the call
+a call with no trap: as it was
+[exit 0]

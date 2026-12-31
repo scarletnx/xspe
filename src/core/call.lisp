@@ -166,6 +166,10 @@
                who ty allow-nil))
       w))
 
+  (defun call-type-signed-p (ty)
+    "is TY, a type that CALL-TYPE-BITS takes, a signed one?"
+    (if (symbolp ty) (char= (char (symbol-name ty) 0) #\S) (eq (car ty) 'signed-byte)))
+
   (defun call-check-plist (form keys who)
     (unless (and (listp form) (evenp (length form)))
       (error "~A: expected a keyword plist with keys among ~S, got ~S" who keys form))
@@ -316,7 +320,13 @@
                (mapcar (lambda (p)
                          (unless (and (consp p) (= (length p) 2) (symbolp (first p)))
                            (error "~A: malformed parameter ~S; expected (name type)" who p))
-                         (list (first p) (second p) (call-type-bits (second p) who nil)))
+                         ;; native code passes an argument with zeros above its bits, and a compiled function counts on
+                         ;; the sign there
+                         (let ((bits (call-type-bits (second p) who nil)))
+                           (when (and (call-type-signed-p (second p)) (< bits 64))
+                             (error "~A: parameter ~S is signed and of ~D bits; an argument comes with zeros above its bits: take (~A (unsigned-byte ~D)) and extend the sign in the body ((sext ~D ~A))"
+                                    who p bits (first p) bits bits (first p)))
+                           (list (first p) (second p) bits)))
                        params))
              (res-bits (call-type-bits result who t))
              (required '(:memory :channels :blocking :registers :flags :end-block))
@@ -679,9 +689,7 @@
          (info (parse-call-spec name state-var state-type params result spec))
          (cname (call-c-name info))
          (res-bits (call-result-bits info))
-         (signed-res (and res-bits
-                          (or (and (symbolp result) (char= (char (symbol-name result) 0) #\S))
-                              (and (consp result) (eq (car result) 'signed-byte)))))
+         (signed-res (and res-bits (call-type-signed-p result)))
          (wrapped-body (cond ((null res-bits) body)
                              (signed-res `((sext ,res-bits (progn ,@body))))
                              (t `((wrap ,res-bits (progn ,@body))))))

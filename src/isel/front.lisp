@@ -622,7 +622,7 @@
                      (let ((g (static-unchanged (second place) v)))
                        (unless (eq g t) (push g guards))))
                     ((eq target :fail)
-                     (let ((why (if (member place '((:effect unsourced) (:effect no-core-body)) :test #'equal)
+                     (let ((why (if (member place '((:effect unsourced) (:effect no-core-body) (:effect call-order)) :test #'equal)
                                     (format nil "~(~A~): ~A" (second place) (second v)) (format nil "a write it cannot take: ~S" place))))
                        (if *guest-effects-each* (push (list* :refused place why) out)
                            (return-from guest-effects (guest-effects-fail why)))))
@@ -642,6 +642,12 @@
                                       (let ((d (dpb-drop-dead-base view (third target))))
                                         (if (equal d view) view `(wrap ,(third target) ,d)))
                                       view)))
+                       ;; a register that the call writes, read before it or after it: a plan reads after it
+                       (let ((f (and call-info (sx-call-file-read call-info v1))))
+                         (when f
+                           (return-from guest-effects
+                             (guest-effects-fail (format nil "call-order: ~A is read beside the call of ~A, which writes it"
+                                                         f (core:call-name call-info))))))
                        ;; state the pair names no leaf for (a register it left
                        ;; out of its slots): not native
                        (if (guest-unnamed-state-p view sl fl)

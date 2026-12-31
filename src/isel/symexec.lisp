@@ -710,6 +710,14 @@
                      (effectful-p (car form)))
              (let ((c (core:find-call (car form))))
                (when c
+                 ;; a plan makes its call first and its writes after it: a register the call may read or write that
+                 ;; was written before it has no plan
+                 (let ((f (sx-call-file-written c w)))
+                   (when f
+                     (push (cons '(:effect call-order)
+                                 (list 'call-order (format nil "~A is written before the call of ~A, which declares it"
+                                                           f (core:call-name c))))
+                           w)))
                  (let ((written (core:call-writes-slots c)))
                    (when written
                      (setq w (remove-if (lambda (p)
@@ -729,6 +737,33 @@
                                         w))))))
              (push (cons (list :effect (car form)) call) w))
            (values call w))))))
+
+  (defun sx-call-file (x c files)
+    "the one of FILES, files that call C declares, that X, a register's place or its read, is of; or nil"
+    (let ((f (and (consp x)
+                  (case (car x)
+                    (:reg (let ((g (find :gpr (core::find-regs (core::call-state-type c) nil) :key #'core::rf-role)))
+                            (and g (core::rf-name g))))
+                    ((:rf :flag) (second x))))))
+      (and f (find f files :test #'core::same-name-p))))
+
+  (defun sx-call-file-written (c w)
+    "a register file that call C reads or writes and that a write of W is of; or nil"
+    (let ((files (append (core:call-reads-regs c) (core:call-writes-regs c))))
+      (and files
+           (some (lambda (p)
+                   (and (consp (car p))
+                        (sx-call-file (if (eq (caar p) :place) (second (car p)) (car p)) c files)))
+                 w))))
+
+  (defun sx-call-file-read (c e)
+    "a register file that call C writes and the value E reads; or nil"
+    (let ((files (core:call-writes-regs c)))
+      (labels ((walk (x)
+                 (and (consp x)
+                      (or (sx-call-file x c files)
+                          (loop for y = x then (cdr y) while (consp y) thereis (walk (car y)))))))
+        (and files (walk e)))))
 
   (defvar *sx-rare-traps* nil
     "with it (SYMEXEC-TRAPS), a branch of a test on data that writes a slot the other does not is a trap

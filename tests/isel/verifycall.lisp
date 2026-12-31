@@ -45,6 +45,23 @@
   (set-reg other (wrap 2 (reg gpr ra)) (reg gpr rb))
   (set-reg gpr rd (vcall-set-aux cpu (wrap 8 (reg gpr ra)) (reg gpr rb))))
 
+;; a register the call declares, written before it; read after it; read before it for a write that a plan makes after it
+(definsn vcall cbefore "0011 rd:2 ra:2 rb:2 000000"
+  (set-reg aux 1 0)
+  (set-reg gpr rd (vcall-set-aux cpu (wrap 8 (reg gpr ra)) (reg gpr rb))))
+(definsn vcall cafter "0100 rd:2 ra:2 rb:2 000000"
+  (vcall-set-aux cpu (wrap 8 (reg gpr ra)) (reg gpr rb))
+  (set-reg gpr rd (reg aux 1)))
+(definsn vcall cheld "0101 rd:2 ra:2 rb:2 000000"
+  (let ((v (reg sr)))
+    (vcall-set-aux cpu (wrap 8 (reg gpr ra)) (reg gpr rb))
+    (set-reg gpr rd v)))
+;; a file the call does not declare, both ways, and one it declares read for its argument
+(definsn vcall cother "0110 rd:2 ra:2 rb:2 000000"
+  (set-reg other 1 0)
+  (vcall-set-aux cpu (wrap 8 (reg gpr ra)) (reg aux 2))
+  (set-reg gpr rd (reg other 2)))
+
 (in-package :isel)
 
 (let* ((*seed* 12345)
@@ -87,4 +104,14 @@
     (check "drop-call" caux drop-call-plans nil fl sl)
     ;; (c) Guest mutates undeclared register file OTHER -> fails
     (check "undeclared-reg-write" badother keep-plans nil fl sl)
+    ;; (d) A plan makes its call first: what an instruction does to the call's registers around it has none
+    (dolist (x '((core::caux nil) (core::cbefore "AUX is written before") (core::cafter "AUX is read beside")
+                 (core::cheld "SR is read beside") (core::cother nil)))
+      (let* ((*guest-effects-why* nil)
+             (insn (find-insn isa (first x)))
+             (e (guest-effects isa insn (guest-assumptions insn) :host host :slots sl :files fl))
+             (why (and (eq e :fail) (or *guest-effects-why* ""))))
+        (unless (if (second x) (and why (search "call-order: " why) (search (second x) why)) (not why))
+          (error "verifycall ~A: ~:[taken~;~:*refused, ~S~], expected ~:[taken~;~:*~S~]" (first x) why (second x)))
+        (format t "~(~A~): ~:[taken~;~:*~A~]~%" (symbol-name (first x)) why)))
     (format t "PASS~%")))

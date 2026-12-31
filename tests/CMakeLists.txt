@@ -619,6 +619,10 @@ add_test(NAME core_call_err_order
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_call_err_order.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/callerr_order.lisp)
 set_tests_properties(core_call_err_order PROPERTIES WILL_FAIL FALSE
     PASS_REGULAR_EXPRESSION "DEFCALL BAD-ORDER: its writes cannot be read from \\(ECALL5-LATER CPU\\): ECALL5-LATER is not defined yet")
+add_test(NAME core_call_err_signed
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_call_err_signed.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/callerr_signed.lisp)
+set_tests_properties(core_call_err_signed PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "DEFCALL BAD-SIGNED: parameter \\(V \\(SIGNED-BYTE 16\\)\\) is signed and of 16 bits[;].*take \\(V \\(unsigned-byte 16\\)\\)")
 add_test(NAME core_call_err_slot
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_call_err_slot.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/callerr_slot.lisp)
 set_tests_properties(core_call_err_slot PROPERTIES WILL_FAIL FALSE
