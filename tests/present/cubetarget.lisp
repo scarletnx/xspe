@@ -102,11 +102,12 @@
                                      ,(logior (ash 1 16) (ash 1 24)) ,(logior (ash 64 16) 64))
       ((NV4097_SET_TEXTURE_CONTROL3 0) 256)))
 
-  (defun levels (offset levels min-lod &key (side 64) (format #xA5) (address #x00030303) (remap #xAAE4))
+  (defun levels (offset levels min-lod &key (side 64) (format #xA5) (address #x00030303) (remap #xAAE4) (kill 0))
     "texture 0: SIDE x SIDE texels at OFFSET and LEVELS levels, 2D, nearest texel and level, rows 256 bytes apart. ADDRESS:
-     also the gamma (bits 20 up: R G B A) and the depth compare (28 up); REMAP: what each of A R G B gets"
+     also the gamma (bits 20 up: R G B A) and the depth compare (28 up); REMAP: what each of A R G B gets; KILL: the
+     alpha kill, with which a depth format is read as a value and not compared"
     `(((NV4097_SET_TEXTURE_OFFSET 0) ,offset ,(logior 1 8 (ash 2 4) (ash format 8) (ash levels 16)) ,address
-                                     ,(logior #x80000000 (ash min-lod 27) (ash #xC00 7)) ,remap
+                                     ,(logior #x80000000 (ash min-lod 27) (ash #xC00 7) (ash kill 2)) ,remap
                                      ,(logior (ash 3 16) (ash 1 24)) ,(logior (ash side 16) side))
       ((NV4097_SET_TEXTURE_CONTROL3 0) 256)))
 
@@ -162,7 +163,7 @@
       ,@(clear-target 64 #x600000 #xFF445566) ,@(show 0 28)
       ,@(levels #x608000 1 0 :format #xA8 :address #x00730303 :remap #xAAE0) ,@(show 0 29)
       ,@(clear-depth 64 #x600000 #x80402000)
-      ,@(levels #x600000 1 0 :format #xB0 :remap #x4AE4) ,@(show 0 30)
+      ,@(levels #x600000 1 0 :format #xB0 :remap #x4AE4 :kill 1) ,@(show 0 30)
       ,@(levels #x600000 1 0 :format #xB0 :remap #x4AE4 :address #x10030303) ,@(show 0 31) ,@(show 4 32)
       ,@(loop for f below 6 append (clear-depth 64 (+ #x800000 (* f 256 64)) (if (= f 2) #xC0000000 #x40000000)))
       ,@(cube #x800000 1 0 0 #xB0 #x10030303) ,@(show 1 33) ,@(show 2 34)

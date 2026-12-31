@@ -219,7 +219,8 @@
   (m NV4097_SET_TEXTURE_OFFSET 0 offset)
   (m NV4097_SET_TEXTURE_FORMAT 0 (logior 1 8 (ash 2 4) (ash (logior code (if (= swizzled 1) 0 #x20)) 8) (ash 1 16)))
   (m NV4097_SET_TEXTURE_ADDRESS 0 #x00030303)
-  (m NV4097_SET_TEXTURE_CONTROL0 0 #x80000000)
+  ;; a depth format compares (with no function: never, all zeros); with the alpha kill it gives its value
+  (m NV4097_SET_TEXTURE_CONTROL0 0 (logior #x80000000 (if (<= #x90 (logand code #x9F) #x93) 4 0)))
   (m NV4097_SET_TEXTURE_CONTROL1 0 remap)
   (m NV4097_SET_TEXTURE_FILTER 0 (logior (ash 1 16) (ash 1 24)))
   (m NV4097_SET_TEXTURE_IMAGE_RECT 0 (logior (ash width 16) height))
