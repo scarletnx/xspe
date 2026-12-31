@@ -4899,11 +4899,11 @@
   (grv-dead))
 
 (defun grv-p-fpow-positive-p (b &optional (depth 0))
-  "1 when the exponent B is above zero whatever runs: a constant, or a clamp that ends above zero"
+  "1 when the exponent B is a positive normal or +inf whatever runs: a constant, or a clamp that ends above zero"
   (declare (type u32 b depth))
   (let ((k (aref *grv-kind* b)))
     (declare (type u32 k))
-    (cond ((grv-const-p b) (if (<= 1 (grv-imm-of b) #x7F800000) 1 0))
+    (cond ((grv-const-p b) (if (<= #x00800000 (grv-imm-of b) #x7F800000) 1 0))
           ((>= depth 4) 0)
           ((= k (grv-kind "fmax"))
            (logior (grv-p-fpow-positive-p (grv-arg-of b 0) (+ depth 1))

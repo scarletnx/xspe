@@ -185,7 +185,7 @@
                                  (or (= (logand e #x7FFFFFFF) 0) (>= e #x80000000))))
                           #x12345678)     ; what an undefined Pow may give
                          (t (eval-node x pa pb))))))
-        (dolist (const-exp '(nil #xBF800000 #xC2FFFE00))
+        (dolist (const-exp '(nil #xBF800000 #xC2FFFE00 #xFF800000))
           (grv-reset)
           (let* ((s (grv "state0" :imm 0)) (a (grv "param" :imm 0))
                  (b (if const-exp (grv "const" :imm const-exp) (grv "param" :imm 1))))
@@ -195,22 +195,50 @@
             (let ((root-v (grv-arg-of (aref *grv-root* 0) 1))
                   (n1 *grv-n*))
               (dolist (a0 '(#x00000000 #x80000000))
-                (dolist (b0 (if const-exp (list const-exp) '(#xBF000000 #xBF800000 #xC0000000 #xC2FFFE00)))
+                (dolist (b0 (if const-exp (list const-exp) '(#xBF000000 #xBF800000 #xC0000000 #xC2FFFE00 #xFF800000)))
                   (let ((got (spv-node root-v a0 b0)))
                     (unless (= got #x7F800000)
                       (error "grvexp_elem: fpow(#x~8,'0X, #x~8,'0X) = #x~8,'0X at level 2, expected +inf"
                              a0 b0 got)))))
+              (when (null const-exp)
+                (dolist (tc '((#x00000000 #x00000000 #x3F800000) ; +0 ^ +0 -> 1.0
+                              (#x00000000 #x80000000 #x3F800000) ; +0 ^ -0 -> 1.0
+                              (#x80000000 #x00000000 #x3F800000) ; -0 ^ +0 -> 1.0
+                              (#x80000000 #x80000000 #x3F800000) ; -0 ^ -0 -> 1.0
+                              (#x7FC00000 #x00000000 #x3F800000) ; NaN ^ 0 -> 1.0
+                              (#x00000000 #x3F800000 #x00000000) ; +0 ^ +1 -> +0
+                              (#x00000000 #x7F800000 #x00000000) ; +0 ^ +inf -> +0
+                              (#x7F800000 #xBF800000 #x00000000) ; +inf ^ -1 -> +0
+                              (#x40000000 #xC0000000 #x3E800000))) ; 2 ^ -2 -> 0.25
+                  (let ((got (spv-node root-v (first tc) (second tc))))
+                    (unless (= got (third tc))
+                      (error "grvexp_elem: level 2 fpow(#x~8,'0X, #x~8,'0X) = #x~8,'0X, expected #x~8,'0X"
+                             (first tc) (second tc) got (third tc)))))
+                (dolist (nc '((#x00000000 #x7FC00000) (#x7FC00000 #xBF800000)))
+                  (let ((got (spv-node root-v (first nc) (second nc))))
+                    (unless (> (logand got #x7FFFFFFF) #x7F800000)
+                      (error "grvexp_elem: level 2 fpow(#x~8,'0X, #x~8,'0X) = #x~8,'0X, expected NaN"
+                             (first nc) (second nc) got)))))
               (unless (= (grv-expand-graph base 0 2) 0)
                 (error "grvexp_elem: level 2 must be idempotent"))
               (unless (= *grv-n* n1)
                 (error "grvexp_elem: second level 2 expand changed graph size"))))))
-      ;; an exponent clamped above zero needs no guard at any level
+      ;; an exponent clamped above normal zero needs no guard at any level; subnormal or unbounded below still does
       (grv-reset)
       (let* ((s (grv "state0" :imm 0)) (a (grv "param" :imm 0))
-             (b (grv "fmax" (grv "param" :imm 1) (grv "const" :imm #x3F800000))))
+             (b (grv "fmin" (grv "fmax" (grv "param" :imm 1) (grv "const" :imm #x3F000000))
+                     (grv "const" :imm #x40000000))))
         (grv-root (grv "output" s (grv "fpow" a b) :imm 0))
         (unless (= (grv-expand-graph base 0 2) 0)
           (error "grvexp_elem: a clamped positive exponent must not be guarded")))
+      (dolist (b-case (list (list "fmin-unbounded" (lambda (p) (grv "fmin" p (grv "const" :imm #x40000000))))
+                            (list "fmax-subnormal" (lambda (p) (grv "fmax" p (grv "const" :imm #x00000001))))))
+        (grv-reset)
+        (let* ((s (grv "state0" :imm 0)) (a (grv "param" :imm 0))
+               (b (funcall (second b-case) (grv "param" :imm 1))))
+          (grv-root (grv "output" s (grv "fpow" a b) :imm 0))
+          (unless (= (grv-expand-graph base 0 2) 1)
+            (error "grvexp_elem: ~A exponent must be guarded at level 2" (first b-case)))))
       ;; Re-expanding when another kind (fsub) expands does not double-guard fpow
       (let ((tbl (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))
         (setf (aref tbl (grv-kind-number "fsub")) 1)
