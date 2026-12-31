@@ -20,6 +20,7 @@ if(XSPE_MACHINE STREQUAL "ps4" OR XSPE_MACHINE STREQUAL "ps5")
             "-DINPUT=@${CMAKE_CURRENT_BINARY_DIR}/orbis_hookdecl.in.rsp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/hookdecl.cmake)
     set_tests_properties(orbis_hookdecl PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+    set_property(GLOBAL PROPERTY xspe_input_orbis_hookdecl "${orbis_hookdecl_in};${CMAKE_CURRENT_LIST_DIR}/hookdecl.lisp")
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(orbis_hidpad ${orbis_hookdecl_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
 endif()

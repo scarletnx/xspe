@@ -34,4 +34,5 @@ if(TARGET acpiasm AND XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DASM=$<TARGET_FILE:acpiasm> -DSRC=${CMAKE_CURRENT_LIST_DIR}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/acpi_options -P ${CMAKE_CURRENT_LIST_DIR}/runopt.cmake)
     set_tests_properties(acpi_options PROPERTIES TIMEOUT 600)
+    set_property(GLOBAL PROPERTY xspe_input_acpi_options "${XSPE_CORE};${XSPE_LIB};${XSPE_ACPI};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/runopt.lisp")
 endif()

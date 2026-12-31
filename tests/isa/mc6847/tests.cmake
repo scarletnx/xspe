@@ -27,4 +27,5 @@ if(XSPE_PRESENT_VK AND XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${mc6847_device}" -DEXPECTED=${mc6847_t}/device.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mc6847_device
             -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
     set_tests_properties(mc6847_device PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    set_property(GLOBAL PROPERTY xspe_input_mc6847_device "${mc6847_device}")
 endif()

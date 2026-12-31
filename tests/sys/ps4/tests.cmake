@@ -11,6 +11,7 @@ if(XSPE_PRESENT)
     add_test(NAME ps4_spec_lower
         COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/ps4_spec_lower.rsp --emit ${CMAKE_CURRENT_BINARY_DIR}/ps4_spec.c ${xspe_ctil_cache_args} -R unix,vulkan
             --prefix ${XSPE_PREFIX} ${ps4_spec_inputs} ${ps4_t}/draw.lisp)
+    set_property(GLOBAL PROPERTY xspe_input_ps4_spec_lower "${ps4_spec_inputs};${ps4_t}/draw.lisp")
 endif()
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND XSPE_PRESENT)
     add_test(NAME ps4_flip
@@ -69,6 +70,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND XSPE_PRESENT)
             -DEXPECTED=${ps4_t}/cs.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cs -DVALIDATE=ON
             -DUNORM_TOL=1 "-DUNORM_LINES=^texel " -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)  # the RGBA16F image's colours
     set_tests_properties(ps4_cs PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    foreach(_t flip draw flow tex rect state cs)
+        set_property(GLOBAL PROPERTY xspe_input_ps4_${_t} "${ps4_inputs};${ps4_t}/${_t}.lisp")
+    endforeach()
 endif()
 
 # the Orbis HLE's writable files lowered with the unix resolute, in a build of the PS4 with its HLE: "/data" below

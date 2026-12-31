@@ -185,15 +185,15 @@ endif()
 set(xspe_rocm_args -DCC=${CMAKE_C_COMPILER} -DROCM=${XSPE_ROCM_DIR} -DCTIL=$<TARGET_FILE:ctil> "${xspe_test_caches}"
     -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DRUNNER=${PROJECT_SOURCE_DIR}/tests/isel/hsarun.c)
 add_test(NAME rdna_hsa
-    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_args} -DSMOKE=ON "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX1030};${rdna_t}/hsasmoke.lisp"
+    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/rdna_hsa.rsp -DSMOKE=ON "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX1030};${rdna_t}/hsasmoke.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_hsa -P ${PROJECT_SOURCE_DIR}/tests/isel/rocmgpu.cmake)
 add_test(NAME rdna_sem_gpu
-    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_args}
+    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/rdna_sem_gpu.rsp
         "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX1030};${rdna_t}/semgpu.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_sem_gpu
         -P ${PROJECT_SOURCE_DIR}/tests/isel/rocmgpu.cmake)
 # the opcodes with a 16-bit result, both halves of the register (halfgpu.lisp)
 add_test(NAME rdna_half_gpu
-    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_args}
+    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/rdna_half_gpu.rsp
         "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX1030};${rdna_t}/halfgpu.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_half_gpu
         -P ${PROJECT_SOURCE_DIR}/tests/isel/rocmgpu.cmake)
 set_tests_properties(rdna_hsa rdna_sem_gpu rdna_half_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE TIMEOUT 600)

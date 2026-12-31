@@ -856,6 +856,7 @@ xspe_eval_test(core_devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core
 xspe_eval_test(core_guestprof ${XSPE_CORE} ${xspe_tests}/core/gpbuild.lisp ${XSPE_CORE_GUESTPROF}
     ${xspe_tests}/core/guestprof.lisp ${xspe_tests}/core/run.lisp)
 add_test(NAME core_guestprof_off COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    -DCTIL_OPTS=@${xspe_ctil_optdir}/core_guestprof_off.rsp
     "-DCORE=${core_devreg_files}" -DGPROF=${XSPE_CORE_GUESTPROF}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gpoff -P ${xspe_tests}/core/gpoff.cmake)
 # a chip's known faults, quirks and bans as rows of its model (src/core/errata.lisp): refusals, prices, substitutions,
@@ -3254,6 +3255,7 @@ if(xspe_ctil_cache AND kit_c)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/kit_runcache.rsp -DKIT=${kit_c} -DWORKERS=${XSPE_CTIL_WORKERS}
             "-DARGS=-R;${xspe_resolutes};--prefix;${XSPE_PREFIX};@${kit_rsp}"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/kitcache -P ${xspe_tests}/kitcache.cmake)
+    set_property(GLOBAL PROPERTY xspe_input_kit_runcache "${kit_lisp}")
 endif()
 
 # the host's network and --deterministic: refused, with why, before the image is read (src/run/machine.lisp; the
@@ -3279,9 +3281,10 @@ foreach(t IN LISTS xspe_be_tests)
 endforeach()
 
 # A test that loads a file which the build writes (grv's plans, the texture decoders, the host's and the kit's
-# plans, the Voodoo2's table) builds its target first, so that it runs in a tree where only ctil is built. xspe_input_<test> holds the
-# files of a ctil_golden or xspe_lower_run test. A test added by hand keeps no list, so it builds grv's plans and
-# the texture decoders, which the presenter's lists name (seconds). RESOURCE_LOCK: never two builds of the tree at once.
+# plans, the Voodoo2's table) builds its target first, so that it runs in a tree where only ctil is built.
+# xspe_input_<test> holds the files a test loads (set by ctil_golden, xspe_lower_run, xspe_search_fixture, and
+# hand-added tests that read generated files; tools/ci/check-ctil-cache.py checks that every test reading
+# grvspvpl.lisp or texdecspv.lisp carries its fixture). RESOURCE_LOCK: never two builds of the tree at once.
 get_property(xspe_all_tests DIRECTORY PROPERTY TESTS)
 set(xspe_made_texdec_grvspv_plans ${XSPE_GRVSPV_PLANS})
 set(xspe_made_texdec_spv ${XSPE_TEXDEC_SPV_LISP})
@@ -3296,12 +3299,6 @@ foreach(made texdec_grvspv_plans texdec_spv hosthw_plans kit_plans vdgfx_keys)
     set(readers)
     foreach(t IN LISTS xspe_all_tests)
         get_property(in GLOBAL PROPERTY xspe_input_${t})
-        if(NOT in AND made MATCHES "^texdec_" AND NOT t MATCHES "^ci_|^docs_check$|^getenv_ban$|boundary_check$")
-            get_property(setup TEST ${t} PROPERTY FIXTURES_SETUP)
-            if(NOT setup)
-                list(APPEND readers ${t})
-            endif()
-        endif()
         foreach(f IN LISTS xspe_made_${made})
             if("${f}" IN_LIST in)
                 list(APPEND readers ${t})

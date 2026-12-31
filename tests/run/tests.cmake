@@ -34,6 +34,8 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/boot_error_bin.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/boot_error_bin -P ${CMAKE_CURRENT_LIST_DIR}/boot_error_bin.cmake)
+    set_property(GLOBAL PROPERTY xspe_input_run_boot_error_bin
+        "${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/boot_error_bin.lisp")
 endif()
 find_library(XSPE_VULKAN_LIB vulkan)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
@@ -140,6 +142,10 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/watchdog.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vkexts -P ${CMAKE_CURRENT_LIST_DIR}/vkexts.cmake)
     set_tests_properties(run_vkexts_lack PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)  # it opens the GPU
+    foreach(_t run_stop run_padlive run_hand run_root run_stateslips run_control run_watchdog run_pace
+            run_goeson run_options run_needs run_shot run_vkexts_lack)
+        set_property(GLOBAL PROPERTY xspe_input_${_t} "${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN}")
+    endforeach()
 endif()
 
 # The build's binary, whatever its machine: it refuses what it does not take in one line on stderr, and says

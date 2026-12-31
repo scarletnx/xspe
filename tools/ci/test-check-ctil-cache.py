@@ -25,14 +25,23 @@ def script(name, text):
 
 
 READS = script('reads.cmake', 'include(caches.cmake)\nexecute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} x)\n')
+READS_OPTS = script('reads_opts.cmake', 'if(CTIL_OPTS)\n  list(APPEND CTIL ${CTIL_OPTS})\nendif()\n'
+                    'include(caches.cmake)\nexecute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} x)\n')
 DEAF = script('deaf.cmake', 'execute_process(COMMAND ${CTIL} --eval x)\n')
 
 
 def case(name, tests, want_rc, want_text=()):
     path = os.path.join(TMP, 'tests.json')
+    entries = []
+    for item in tests:
+        if len(item) == 2:
+            n, c = item
+            entries.append({'name': n, 'command': c})
+        else:
+            n, c, props = item
+            entries.append({'name': n, 'command': c, 'properties': [{'name': k, 'value': v} for k, v in props.items()]})
     with open(path, 'w') as f:
-        json.dump({'kind': 'ctestInfo', 'version': {'major': 1, 'minor': 0},
-                   'tests': [{'name': n, 'command': c} for n, c in tests]}, f)
+        json.dump({'kind': 'ctestInfo', 'version': {'major': 1, 'minor': 0}, 'tests': entries}, f)
     p = subprocess.run([sys.executable, CHECK, '--json', path], capture_output=True, text=True)
     out = p.stdout + p.stderr
     if p.returncode != want_rc or any(w not in out for w in want_text):
@@ -67,6 +76,23 @@ case('validate.cmake wrapping a script that never reads the cache',
 case('-DRUN_CACHE=OFF: without it on purpose, named',
      [('off', ['cmake', f'-DCTIL={CTIL}', '-DRUN_CACHE=OFF', '-DCC=clang', '-P', DEAF])], 0,
      ['0 with the run cache, 1 without it on purpose (-DRUN_CACHE=OFF: off)'])
+case('a script that reads CTIL_OPTS and omits -DCTIL_OPTS',
+     [('s', ['cmake', f'-DCTIL={CTIL}', *cached, '-P', READS_OPTS])], 1,
+     ['reads CTIL_OPTS but test omits -DCTIL_OPTS'])
+case('a script that reads CTIL_OPTS and passes -DCTIL_OPTS',
+     [('s', ['cmake', f'-DCTIL={CTIL}', '-DCTIL_OPTS=@s.rsp', *cached, '-P', READS_OPTS])], 0,
+     ['1 tests run ctil: 1 with the run cache'])
+case('texdec generated input missing fixture',
+     [('texdec_grvspv_plans_build', ['cmake', '--build', '/b', '--target', 'texdec_grvspv_plans'],
+       {'FIXTURES_SETUP': ['texdec_grvspv_plans_fix']}),
+      ('g', [CTIL, '@g.rsp', '--eval', '--cache', '/c', '/b/gen/grvspvpl.lisp'])], 1,
+     ['g: reads grvspvpl.lisp without FIXTURES_REQUIRED texdec_grvspv_plans_fix'])
+case('texdec generated input with fixture',
+     [('texdec_grvspv_plans_build', ['cmake', '--build', '/b', '--target', 'texdec_grvspv_plans'],
+       {'FIXTURES_SETUP': ['texdec_grvspv_plans_fix']}),
+      ('g', [CTIL, '@g.rsp', '--eval', '--cache', '/c', '/b/gen/grvspvpl.lisp'],
+       {'FIXTURES_REQUIRED': ['texdec_grvspv_plans_fix']})], 0,
+     ['1 tests run ctil: 1 with the run cache'])
 case('a test that runs no ctil', [('p', ['python3', 'x.py']), ('c', ['cmake', '-DCC=clang', '-P', DEAF]),
                                  ('g', ['cmake', '-DCTIL=/b/tests/lib_hidgame_c', '-DMODE=', '-P', DEAF])], 0,
      ['0 tests run ctil'])

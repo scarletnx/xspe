@@ -346,9 +346,10 @@ set_tests_properties(rec_waitcode_drop PROPERTIES DEPENDS rec_waitcode PASS_REGU
         ${XSPE_ISEL_VUX86} ${CMAKE_CURRENT_LIST_DIR}/vuplans.lisp)
     # the EE's MIPS glue beside VU1, as in the PS2's kit (the PS2's build, eeps2.lisp, whose CPU mips.lisp runs;
     # its isel pair; idiom.lisp and mips.lisp below): a guest file that took a shared function of emit.lisp for
-    # its own layout once wrote VU1's VI into VF
+    # its own layout once wrote VU1's VI into VF. vumipsstub.lisp pre-populates *mipsx86-auto* with one proved
+    # instruction so mips.lisp loads its full glue and layout without re-searching all 200+ R5900 instructions
     set(rec_vu1_x86_lisp ${rec_vu1_search_lisp} ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${XSPE_ISEL_MIPSX86}
-        ${PROJECT_SOURCE_DIR}/src/isel/recplans.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/vumipsstub.lisp ${PROJECT_SOURCE_DIR}/src/isel/recplans.lisp)
     foreach(f package regmap)
         list(APPEND rec_vu1_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
@@ -831,9 +832,14 @@ foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge 
     list(APPEND rec_spu_i386_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
 xspe_eval_test(rec_spui386_ends ${rec_spu_i386_lisp} ${CMAKE_CURRENT_LIST_DIR}/spui386ends.lisp)
+set_tests_properties(rec_spui386_ends PROPERTIES ${xspe_rec_props})
+xspe_ctil_opts(TESTS rec_spui386_ends OPTS --workers ${xspe_rec_workers})
 # Lowered IA-32 SPU declared-space call sequence (src/rec/space.lisp, rec-space-store-check)
 xspe_lower_run(rec_spui386_space rec_spui386_space NO_ECL ${rec_spu_i386_lisp}
     ${CMAKE_CURRENT_LIST_DIR}/spui386space.lisp)
+set_tests_properties(rec_spui386_space PROPERTIES ${xspe_rec_props})
+xspe_ctil_opts(TESTS rec_spui386_space OPTS --workers ${xspe_rec_workers})
+xspe_search_fixture(rec_spui386_search TESTS rec_spui386_ends rec_spui386_space INPUT ${rec_spu_i386_lisp})
 # A64 recompiled onto A64, rec_a64_x86's programs and golden lines on an AArch64 host: the blocks run and read the
 # wide space at its base
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" AND XSPE_HOST STREQUAL "a64")
@@ -1823,9 +1829,27 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # tests/CMakeLists.txt), so not with the kit's plans (searched in the build's) nor its mode: their own search,
     # each with its fixture
     if(XSPE_REC_BYTES)
-        set(rec_bytes_isel ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BYTES} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${XSPE_ISEL_RECPLANS})
-        xspe_lower_run(rec_bytes_ppu rec_bytes_ppu NO_ECL ONLY "^bytes " ${rec_bytes_isel} ${rec_kit} ${rec_t}/bytes.lisp
-            ${rec_t}/needs.lisp ${rec_t}/diff.lisp)
+        # PPU-only plans in the pinned x86-64-v3 selection (XSPE_X86_BYTES), searched in 8 parallel shards ahead and
+        # shared by rec_bytes_ppu and rec_spillsat_ppu (neither runs SPU code)
+        set(rec_bytes_ppu_search_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86_BYTES} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+            ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${rec_t}/ppux86plans.lisp)
+        block(PROPAGATE rec_bytes_ppu_rec)
+            set(XSPE_LISP)
+            set(XSPE_HOST x86)
+            set(XSPE_MACHINE "")
+            set(XSPE_MACHINE_BASE)
+            set(XSPE_MACHINE_INTERP OFF)
+            set(XSPE_MACHINE_REC_PAIRS ppcx86)
+            set(XSPE_MACHINE_REC_SECOND)
+            set(XSPE_REC_SPU OFF)
+            set(XSPE_WITH_EXPLORE OFF)
+            include(${rec_core}/files.cmake)
+            set(rec_bytes_ppu_rec ${XSPE_LISP})
+        endblock()
+        xspe_lower_run(rec_bytes_ppu rec_bytes_ppu NO_ECL ONLY "^bytes " ${rec_bytes_ppu_search_lisp}
+            ${XSPE_ISEL_RECPLANS} ${rec_bytes_ppu_rec} ${rec_t}/bytes.lisp ${rec_t}/needs.lisp ${rec_t}/diff.lisp)
+        set_tests_properties(rec_bytes_ppu PROPERTIES ${xspe_rec_props})
+        xspe_ctil_opts(TESTS rec_bytes_ppu OPTS --workers ${xspe_rec_workers})
         xspe_lower_run(rec_bytes_spu rec_bytes_spu NO_ECL ONLY "^bytes " ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BYTES} ${rec_spu}
             ${rec_t}/bytes.lisp ${rec_t}/spuvec.lisp)
         # the spill's choice (gen.lisp, SPILL-SELECT) and the exact 0-1 placement on satcore (src/rec/spillsat.lisp,
@@ -1834,18 +1858,15 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         xspe_eval_test(rec_spillsat ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BYTES} ${rec_spu} ${rec_core}/spillsat.lisp
             ${rec_t}/spillsat.lisp)
         xspe_search_fixture(rec_bytes_spu_search TESTS rec_bytes_spu rec_spillsat INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BYTES} ${rec_spu})
-        set(rec_spillsat_ppu_lisp ${rec_bytes_isel} ${rec_core}/package.lisp ${rec_core}/regmap.lisp)
+        set(rec_spillsat_ppu_lisp ${rec_bytes_ppu_search_lisp} ${XSPE_ISEL_RECPLANS} ${rec_core}/package.lisp ${rec_core}/regmap.lisp)
         xspe_rec_auto_regmap(rec_spillsat_ppu_lisp "${rec_auto_gen}" ppc x86)
         list(APPEND rec_spillsat_ppu_lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
             ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/spillsat.lisp ${rec_t}/spillsatppu.lisp)
         xspe_eval_test(rec_spillsat_ppu ${rec_spillsat_ppu_lisp})
-        # one search for both tests of the PPU where the plans are in the files that both begin with
-        if(XSPE_ISEL_RECPLANS)
-            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu rec_spillsat_ppu INPUT ${rec_bytes_isel})
-        else()
-            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu INPUT ${rec_bytes_isel} ${rec_kit})
-            xspe_search_fixture(rec_spillsat_ppu_search TESTS rec_spillsat_ppu INPUT ${rec_bytes_isel})
-        endif()
+        set_tests_properties(rec_spillsat_ppu PROPERTIES ${xspe_rec_props})
+        xspe_ctil_opts(TESTS rec_spillsat_ppu OPTS --workers ${xspe_rec_workers})
+        xspe_rec_sharded_search(rec_bytes_ppu_search 8 PAIR ppcx86 TESTS rec_bytes_ppu rec_spillsat_ppu
+            INPUT ${rec_bytes_ppu_search_lisp})
     endif()
     # PPU code-cache invalidation (os-code-gone: PRX unload/reload at a reclaimed address, chained blocks,
     # and lwarx/stwcx./mfocrf/bctrl lock-free queue parity against the interpreter)

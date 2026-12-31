@@ -52,6 +52,7 @@ if(XSPE_MACHINE STREQUAL "vita")
             "-DINPUT=@${CMAKE_CURRENT_BINARY_DIR}/vita_hookdecl.in.rsp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.cmake)
     set_tests_properties(vita_hookdecl PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+    set_property(GLOBAL PROPERTY xspe_input_vita_hookdecl "${vt_hookdecl_in};${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.lisp;${CMAKE_CURRENT_LIST_DIR}/hooklay.lisp")
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(vita_hidpad ${vt_hookdecl_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
     # SceAudiodec's decoders opened again after a state load, as they were made (audiodec.lisp)

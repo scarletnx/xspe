@@ -103,8 +103,9 @@ xspe_eval_test(present_texcache_unread ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${X
 xspe_eval_test(present_progs_disk_cache ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/progs_disk_cache.lisp)
 # the key of a kept shader changes with anything that makes it, read after the cache itself too (shader_cache_id.cmake)
 add_test(NAME present_shader_cache_id
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT}"
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_shader_cache_id.rsp "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT}"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/shader_cache_id -P ${present_t}/shader_cache_id.cmake)
+set_property(GLOBAL PROPERTY xspe_input_present_shader_cache_id "${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT}")
 # dirty byte-range to 2D Y-row band conversion, clamping, and full-upload fallback (texcache.lisp)
 xspe_eval_test(present_texcache_dirty_band ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texcache_dirty_band.lisp)
 # Vulkan present-tex-cache-sync partial dirty-band upload parity (texup.lisp)
@@ -262,6 +263,9 @@ if(present_rsx)
             -DVK_ICD=${XSPE_TEST_VK_ICD} -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_swgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/swgpu -P ${present_t}/swgpu.cmake)
     set_tests_properties(present_swgpu PROPERTIES RUN_SERIAL TRUE)
+    if(present_sw_vkin)
+        set_property(GLOBAL PROPERTY xspe_input_present_swgpu "${present_sw_vkin}")
+    endif()
     # the same frame with the programs as AVX2 code on the lanes (src/present/swlanes.lisp, the RSX's hooks
     # src/sys/ps3/rastergrv.lisp), where the
     # build has the CPU back end: the interpreter's output, byte for byte (its plans: the kit's, target kit)
@@ -480,6 +484,15 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_vkgfx_disk_cache.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vkgfx_disk_cache -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_vkgfx_disk_cache PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    foreach(_t present_gpu present_interleavegpu present_reusegpu present_rsxzpass_vk present_rsxpoint
+            present_rttreusegpu present_rsxshared present_cpuflipgpu present_targetevictgpu
+            present_cubetargetgpu present_texatlasgpu present_constsgpu present_indicesgpu present_texgpu
+            present_texbc present_texbc_native present_cleargpu present_viewgpu present_vkgfx_disk_cache)
+        set_property(GLOBAL PROPERTY xspe_input_${_t} "${present_lisp_pinned}")
+    endforeach()
+    foreach(_t present_gpu_dyn present_texgpu_dyn present_texgpu_dynoff)
+        set_property(GLOBAL PROPERTY xspe_input_${_t} "${present_lisp_dyn}")
+    endforeach()
 endif()
 # gpu.cmake starts the presenter with no shader an earlier run kept in its folder (gpu_shader_cache.cmake; no device)
 add_test(NAME present_gpu_shader_cache
@@ -702,6 +715,12 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${present_t}/gshashlater.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gshashlater -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_gshashlater PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    set_property(GLOBAL PROPERTY xspe_input_present_raster "${present_raster_lisp}")
+    foreach(_t present_sxgpu present_gsgpu present_gsraster present_gsclut present_gsclutd present_gsbatch
+            present_gsring present_gsxfer present_gspages present_gspsm present_gsshare present_gsfeed
+            present_gsspan present_gsspanhost present_gsmirror present_frdefer present_gshash present_gshashlater)
+        set_property(GLOBAL PROPERTY xspe_input_${_t} "${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT}")
+    endforeach()
     # GX's draws through the shared Vulkan presenter (src/present/vkgfx.lisp + src/sys/gc/gpupresent.lisp), each compared
     # with the reference rasterizer's (--raster-check 1: "raster check copy C: EFB equal") (gxgpu.lisp)
     if(XSPE_GX)
@@ -732,6 +751,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_gxcopy.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gxcopy
                 -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
         set_tests_properties(present_gxcopy PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+        foreach(_t present_gxgpu present_gxgpu_split present_gxcopy)
+            set_property(GLOBAL PROPERTY xspe_input_${_t} "${XSPE_CORE};${XSPE_LIB};${XSPE_GX};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT}")
+        endforeach()
     endif()
     # a PICA200 triangle through the shared Vulkan presenter (src/present/vkgfx.lisp + src/sys/ctr/present.lisp),
     # written back to guest memory in 8x8 tiles (picagpu.lisp)
@@ -778,6 +800,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_picalit.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/picalit
                 -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
         set_tests_properties(present_picalit PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+        foreach(_t present_picagpu present_picadep present_picaproc present_picacube present_picalit)
+            set_property(GLOBAL PROPERTY xspe_input_${_t} "${XSPE_CORE};${XSPE_LIB};${XSPE_PICA};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT}")
+        endforeach()
     endif()
     # the device layer with the SDL3 window compiles; SDL3 audio out plays
     find_path(XSPE_SDL3_INCLUDE SDL3/SDL.h)
@@ -835,6 +860,7 @@ xspe_ctil_opts(TESTS present_nx_gpu_blit_vk OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_nx_gpu_blit_vk PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: gpu_blit_offload")
+set_property(GLOBAL PROPERTY xspe_input_present_nx_gpu_blit_vk "${present_mx_blit_vk_lisp};${present_t}/gpu_blit_offload.lisp")
 add_test(NAME present_nx_indirect_vk
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_nx_indirect_vk.rsp --eval ${xspe_ctil_cache_args}
         ${present_mx_lisp} ${present_t}/nx_indirect_vk.lisp)
@@ -842,6 +868,7 @@ xspe_ctil_opts(TESTS present_nx_indirect_vk OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_nx_indirect_vk PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: nx_indirect_vk")
+set_property(GLOBAL PROPERTY xspe_input_present_nx_indirect_vk "${present_mx_lisp};${present_t}/nx_indirect_vk.lisp")
 set(present_mx_trace_kit_cases present_mxtrace present_mxdrawt present_mxcleart present_mxinput present_mxreadytrace)
 set(present_mx_trace_kit_input
     ${present_mx_lisp}
@@ -1121,6 +1148,10 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_dsaspect.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dsaspect -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_dsaspect PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    foreach(_t present_batch6_vk_gpu present_clearint present_batch4_vk_gpu present_batch5_parity_vk_gpu
+            present_vicgrv_vk_gpu present_texdec_gpu present_etc2_dyn present_etc2_dynoff present_dsaspect)
+        set_property(GLOBAL PROPERTY xspe_input_${_t} "${XSPE_CORE};${XSPE_SPIRV};${XSPE_PRESENT_VK}")
+    endforeach()
     # Switch (Maxwell/SM53) compressed texture upload path (mx-vk-texture -> mx-bl-detile -> texdec-dispatch-block);
     # disable native optional BC4/BC6H picking so texdec-dispatch-block decodes to R32_SFLOAT / RGBA16F
     _present_mx_kit_test(present_mxdec_gpu mxdecgpu ${XSPE_GOLDEN_DIR}/present_mxdecgpu.out
@@ -1175,6 +1206,7 @@ xspe_validation_test(NAME present_texdec TOOLS VAL
         "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/texdec.lisp"
         -DEXPECTED=${XSPE_GOLDEN_DIR}/present_texdec.out
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texdec -P ${present_t}/texdec.cmake)
+set_property(GLOBAL PROPERTY xspe_input_present_texdec "${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/texdec.lisp")
 # the PICA200 presenter (src/present/pcraster.lisp, XSPE_GPU=pica): the PS1's primitives of our own planned onto the
 # reference PICA200 or uploaded from the PS1's reference, the VRAMs compared. The presenter's planning (the state
 # planner, the bake, the vertex program's cover) runs in the evaluator first: about 15 minutes
@@ -1434,6 +1466,7 @@ xspe_ctil_opts(TESTS present_detile_retile_grv OPTS --workers ${XSPE_CTIL_WORKER
 set_tests_properties(present_detile_retile_grv PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: detile_retile_grv")
+set_property(GLOBAL PROPERTY xspe_input_present_detile_retile_grv "${present_detile_retile_gm20b_lisp};${present_t}/detile_retile_grv.lisp")
 
 set(present_detile_retile_ga10f_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME2}
     ${XSPE_DEV_GPU_NVGPU_GA10F} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
@@ -1446,6 +1479,7 @@ xspe_ctil_opts(TESTS present_detile_retile_grv_ga10f OPTS --workers ${XSPE_CTIL_
 set_tests_properties(present_detile_retile_grv_ga10f PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: detile_retile_grv")
+set_property(GLOBAL PROPERTY xspe_input_present_detile_retile_grv_ga10f "${present_detile_retile_ga10f_lisp};${present_t}/detile_retile_grv.lisp")
 add_test(NAME present_dx12_querybody_grv
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_dx12_querybody_grv.rsp --eval ${xspe_ctil_cache_args}
         ${present_dx12_detile_lisp} ${present_t}/dx12_querybody_grv.lisp)
@@ -1460,6 +1494,7 @@ xspe_ctil_opts(TESTS present_vk_querybody_grv OPTS --workers ${XSPE_CTIL_WORKERS
 set_tests_properties(present_vk_querybody_grv PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: vk_querybody_grv")
+set_property(GLOBAL PROPERTY xspe_input_present_vk_querybody_grv "${present_mx_blit_vk_lisp};${present_t}/vk_querybody_grv.lisp")
 set(present_astc_bc7_lisp ${present_dx12_detile_lisp} ${XSPE_SPIRV} ${XSPE_ISEL_SPV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvspvpl_exact.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp)
@@ -2118,25 +2153,31 @@ list(APPEND _batch4grv_in
 list(REMOVE_DUPLICATES _batch4grv_in)
 add_test(NAME present_batch4grv
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/present_batch4grv.rsp
         -DSPIRV_VAL=${XSPE_SPIRV_VAL} -DDXC=${_vicgrv_dxc}
         -DDXILVAL=${_vicgrv_dxilval} -DDXIL_DLL=${_vicgrv_dxil_dll}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_batch4grv
         "-DINPUT=${_batch4grv_in}" -P ${present_t}/batch4grv.cmake)
 set_tests_properties(present_batch4grv PROPERTIES LABELS "build:grvdxil_plans"
     PASS_REGULAR_EXPRESSION "PASS: present_batch4grv")
+set_property(GLOBAL PROPERTY xspe_input_present_batch4grv "${_batch4grv_in}")
 add_test(NAME present_batch6grv
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/present_batch6grv.rsp
         -DSPIRV_VAL=${XSPE_SPIRV_VAL} -DDXC=${_vicgrv_dxc}
         -DDXILVAL=${_vicgrv_dxilval} -DDXIL_DLL=${_vicgrv_dxil_dll}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_batch6grv
         "-DINPUT=${_batch6grv_in}" -P ${present_t}/batch6grv.cmake)
 set_tests_properties(present_batch6grv PROPERTIES LABELS "build:grvdxil_plans"
     PASS_REGULAR_EXPRESSION "PASS: present_batch6grv")
+set_property(GLOBAL PROPERTY xspe_input_present_batch6grv "${_batch6grv_in}")
 add_test(NAME present_vicgrv
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/present_vicgrv.rsp
         -DSPIRV_VAL=${XSPE_SPIRV_VAL} -DDXC=${_vicgrv_dxc}
         -DDXILVAL=${_vicgrv_dxilval} -DDXIL_DLL=${_vicgrv_dxil_dll}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_vicgrv
         "-DINPUT=${_vicgrv_in}" -P ${present_t}/vicgrv.cmake)
 set_tests_properties(present_vicgrv PROPERTIES LABELS "build:grvdxil_plans"
     PASS_REGULAR_EXPRESSION "PASS: present_vicgrv")
+set_property(GLOBAL PROPERTY xspe_input_present_vicgrv "${_vicgrv_in}")

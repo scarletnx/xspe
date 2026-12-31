@@ -1093,6 +1093,8 @@ xspe_eval_test(isel_liveness ${XSPE_CORE} ${isel_m65_l}
 # CDC 6600 SA-* derived word loads/stores, PPU multi-write tiles, static pc, and 6502 -> CDC 6600 coverage
 xspe_eval_test(isel_multiresult ${XSPE_CORE} ${isel_m65_l} ${isel_c60_6600} ${isel_live_ppc}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_C60} ${CMAKE_CURRENT_LIST_DIR}/multiresult.lisp)
+set_tests_properties(isel_multiresult PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_multiresult OPTS --workers ${XSPE_CTIL_WORKERS})
 xspe_eval_test(isel_r3krv64 ${XSPE_CORE} ${isel_r3k} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${CMAKE_CURRENT_LIST_DIR}/r3khost.lisp ${CMAKE_CURRENT_LIST_DIR}/r3krv64.lisp)
 # generic wide-value split (src/isel/split.lisp): limb geometry, SAT proofs for 64->2x32, 128->4x32 and 32->2x16,
@@ -1243,6 +1245,8 @@ set_property(GLOBAL PROPERTY xspe_input_isel_verify_dag "${XSPE_CORE};${isel_eeb
 xspe_mips_files(isel_alxbus allegrex ON)
 xspe_eval_test(isel_allegrexx86 ${XSPE_CORE} ${isel_alxbus} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/allegrexx86.lisp)
+set_tests_properties(isel_allegrexx86 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_allegrexx86 OPTS --workers ${XSPE_CTIL_WORKERS})
 # The N64's RSP -> x86-64 (mipsx86.lisp's :rsp: a 32-bit register in a host register's low half, as the
 # R3000A's): each instruction with one GPR result, the conditions of the branches a block holds, the loads and
 # stores of DMEM (a window, guest-mips.lisp); every plan proved. Both of the N64's models, as its build has them
@@ -1754,7 +1758,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     set(xspe_sm53rdna_vk -DGPURUN=${CMAKE_CURRENT_LIST_DIR}/gpurun.c -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB})
 endif()
 add_test(NAME isel_sm53rdna_gpu
-    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_args} ${xspe_sm53rdna_vk}
+    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_sm53rdna_gpu.rsp ${xspe_sm53rdna_vk}
         "-DINPUT=${sm53rx_lisp};${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp;${grvspv_plans_unsafe};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53rdnagpu.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm53rdnagpu -P ${CMAKE_CURRENT_LIST_DIR}/rocmgpu.cmake)
 set_tests_properties(isel_sm53rdna_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE TIMEOUT 3600)
@@ -1783,7 +1787,7 @@ add_custom_target(rocm_bench
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rocmbench -P ${CMAKE_CURRENT_LIST_DIR}/rocmbench.cmake
     DEPENDS ctil VERBATIM USES_TERMINAL)
 add_test(NAME isel_sm53rdna_bench
-    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_bench_args} "-DINPUT=${xspe_rocm_bench_input}" -DINVOCATIONS=128 -DLENGTH=64
+    COMMAND ${CMAKE_COMMAND} ${xspe_rocm_bench_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_sm53rdna_bench.rsp "-DINPUT=${xspe_rocm_bench_input}" -DINVOCATIONS=128 -DLENGTH=64
         -DITERS=4 -DROUNDS=2 -DPASSES=2 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rocmbench_small -P ${CMAKE_CURRENT_LIST_DIR}/rocmbench.cmake)
 set_tests_properties(isel_sm53rdna_bench PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE TIMEOUT 1800)
 # SM86's writes that are the same in each lane of a warp (the Switch 2 plan's H2): the generic front's
@@ -1819,7 +1823,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm86gpu
             -P ${CMAKE_CURRENT_LIST_DIR}/rsxgpu.cmake)
     xspe_ctil_opts(TESTS isel_sm86spv_gpu OPTS --workers ${XSPE_CTIL_WORKERS})
-    set_tests_properties(isel_sm86spv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    set_tests_properties(isel_sm86spv_gpu PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS} SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
 # SM86 -> SPIR-V translator core (src/isel/guest-sm86.lisp, DEFINE-SM86-TRANSLATOR): SPH v4 vertex/dual-VS/fragment interfaces,
 # combined modifiers, bindless handle tracking, and runtime refusals, validated through spirv-val
@@ -1848,6 +1852,7 @@ add_test(NAME isel_pairsearchw
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_pairsearchw.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
         ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/pairsearch.lisp)
 set_tests_properties(isel_pairsearchw PROPERTIES
+    PROCESSORS 4
     PASS_REGULAR_EXPRESSION "the spu plan search: [a-z0-9]+, in one of 4 workers, failed: [^\n]*search ran past its limit of 0 s"
     FAIL_REGULAR_EXPRESSION "not reached")
 xspe_ctil_opts(TESTS isel_pairsearchw OPTS --workers 4)
@@ -1950,6 +1955,7 @@ xspe_eval_test(isel_oneform ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_COR
 # the SPU's plans searched in 4 workers (src/core/worker.lisp) the same, byte for byte, as in one process
 xspe_eval_test(isel_workers ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
     ${CMAKE_CURRENT_LIST_DIR}/workers.lisp)
+set_tests_properties(isel_workers PROPERTIES PROCESSORS 4)
 xspe_ctil_opts(TESTS isel_workers OPTS --workers 4)
 # ... and the checks on samples and the proofs of their plans the same in 4 workers as in one process
 xspe_eval_test(isel_proofworkers ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
@@ -2132,6 +2138,8 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12_to_vk_gpu -DVALIDATE=ON
             -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
     set_tests_properties(dx12_to_vk_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    set_property(GLOBAL PROPERTY xspe_input_dx12_to_vk_gpu
+        "${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/lib/surface.lisp;${XSPE_SPIRV};${XSPE_DXIL};${XSPE_VK};${XSPE_DX12};${XSPE_PRESENT_VK};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_DXIL};${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp;${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp;${CMAKE_CURRENT_LIST_DIR}/dx12vkgpu.lisp")
 endif()
 # NV2A vertex programs (the Xbox's) -> grv -> SPIR-V (src/isel/guest-nv2a.lisp + src/isel/grvspv.lisp):
 # every lane-mapped op against the NV2A's semantics

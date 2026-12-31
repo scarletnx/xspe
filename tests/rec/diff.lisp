@@ -706,7 +706,14 @@
 
 ;; every PPU and SPU instruction's emitter within the registers its count says (needs.lisp)
 (define-needs-check ppu-needs isa.ppc::ppu rec isa.ppc:ppu-decode isa.ppc::add)
-(define-needs-check spu-needs isa.spu::spu spu-rec isa.spu:spu-decode isa.spu::fma)
+(defmacro define-spu-needs-if-loaded ()
+  (when (and (find-package :isa.spu) (fboundp 'spu-rec-native))
+    `(define-needs-check spu-needs ,(intern "SPU" :isa.spu) spu-rec
+                         ,(intern "SPU-DECODE" :isa.spu) ,(intern "FMA" :isa.spu))))
+(defmacro run-spu-needs-if-loaded ()
+  (when (and (find-package :isa.spu) (fboundp 'spu-rec-native))
+    '(spu-needs)))
+(define-spu-needs-if-loaded)
 
 (define-entry main "main" ()
   (dotimes (k +nprogs+) (run-one k 0 100000))
@@ -754,6 +761,6 @@
   (run-nans (+ +nprogs+ 4) 11 20 20)
   (needs-say-taken-back)
   (ppu-needs)
-  (spu-needs))
+  (run-spu-needs-if-loaded))
 
 #-ctil (main)

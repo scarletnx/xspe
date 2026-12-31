@@ -1202,6 +1202,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -P ${cc_t}/ctilkit.cmake)
         # ctil by xcc is slow yet (#967 item 4): ten times clang's on the ps1 kit, its search cache warm or not
         set_tests_properties(xcc_ctil_kit PROPERTIES TIMEOUT 14400)
+        set_property(GLOBAL PROPERTY xspe_input_xcc_ctil_kit "${kit_lisp}")
         # its workers end with it when it is killed (tools/btil/src/worker.c), as clang's ctil's (core_workkill)
         if(UNIX)
             add_test(NAME xcc_ctil_workkill

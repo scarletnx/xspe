@@ -161,3 +161,4 @@ xspe_validation_test(NAME vk_bans TOOLS VAL
         -DBANS=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/bans.h
         "-DVAL=${XSPE_VK_BANS_VAL}"
         -P ${vk_dir}/bans.cmake)
+set_property(GLOBAL PROPERTY xspe_input_vk_bans "${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV}")

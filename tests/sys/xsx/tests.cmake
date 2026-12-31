@@ -40,6 +40,7 @@ if(XSPE_MACHINE STREQUAL "xsx")
             "-DINPUT=@${CMAKE_CURRENT_BINARY_DIR}/xsx_hookdecl.in.rsp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.cmake)
     set_tests_properties(xsx_hookdecl PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+    set_property(GLOBAL PROPERTY xspe_input_xsx_hookdecl "${xsx_hookdecl_in};${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.lisp")
 endif()
 if(XSPE_MACHINE STREQUAL "xsx" AND TARGET ${XSPE_PREFIX})
     add_test(NAME xsx_load

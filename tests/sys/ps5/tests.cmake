@@ -62,6 +62,7 @@ if(XSPE_MACHINE STREQUAL "ps5" AND XSPE_MODE STREQUAL "hle")
             "-DINPUT=${XSPE_LISP};${CMAKE_CURRENT_LIST_DIR}/appfold.lisp" -DNAME=appfold -DARGS=${ps5_fold}
             -DEXPECTED=${XSPE_GOLDEN_DIR}/ps5_appfold.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(ps5_appfold PROPERTIES LABELS golden)
+    set_property(GLOBAL PROPERTY xspe_input_ps5_appfold "${XSPE_LISP};${CMAKE_CURRENT_LIST_DIR}/appfold.lisp")
 endif()
 # the C++ library's operators new and delete on the one heap (cxxnew.lisp)
 if(XSPE_MACHINE STREQUAL "ps5" AND XSPE_MODE STREQUAL "hle")
@@ -76,6 +77,7 @@ if(XSPE_MACHINE STREQUAL "ps5" AND XSPE_MODE STREQUAL "hle")
             "-DINPUT=${XSPE_LISP};${CMAKE_CURRENT_LIST_DIR}/ampr.lisp" -DNAME=ampr -DARGS=${ps5_fold}
             -DEXPECTED=${XSPE_GOLDEN_DIR}/ps5_ampr.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(ps5_ampr PROPERTIES LABELS golden)
+    set_property(GLOBAL PROPERTY xspe_input_ps5_ampr "${XSPE_LISP};${CMAKE_CURRENT_LIST_DIR}/ampr.lisp")
 endif()
 # libSceAgc: init, the register defaults, packets, a shader, a frame's command buffer submitted
 # and flipped (agc.lisp); the flip reaches the presenter, here the one of a build with no GPU
@@ -95,6 +97,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND XSPE_PRESENT)
             -DEXPECTED=${CMAKE_CURRENT_LIST_DIR}/cs.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps5_cs -DVALIDATE=ON
             -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
     set_tests_properties(ps5_cs PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    set_property(GLOBAL PROPERTY xspe_input_ps5_cs "${ps5_gpu_inputs};${CMAKE_CURRENT_LIST_DIR}/cs.lisp")
 endif()
 # libSceAudioOut2's queue level and pacing, libSceAjm's batch jobs and their results, libSceAudioIn's
 # silent device (audio.lisp)
