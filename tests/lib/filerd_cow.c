@@ -17,6 +17,7 @@
 #define _XOPEN_SOURCE 700
 #define _DEFAULT_SOURCE
 #define _DARWIN_C_SOURCE /* MAP_ANON beside _XOPEN_SOURCE */
+#define __BSD_VISIBLE 1  /* the same on FreeBSD */
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
