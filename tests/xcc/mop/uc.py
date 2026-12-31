@@ -5,7 +5,7 @@
 import sys, struct, time
 from calls import *
 from unicorn import *
-from unicorn import sparc_const as sc, riscv_const as rv, arm_const as ac, mips_const as mc, m68k_const as kc, ppc_const as pc_
+from unicorn import s390x_const as zc, sparc_const as sc, riscv_const as rv, arm_const as ac, mips_const as mc, m68k_const as kc, ppc_const as pc_
 LIMIT = 200
 f = open(sys.argv[1], "rb").read()
 c64, be = f[4] == 2, f[5] == 2
@@ -21,6 +21,8 @@ M = {8: (UC_ARCH_MIPS, UC_MODE_MIPS32 | (UC_MODE_BIG_ENDIAN if be else 0), mc.UC
           [rv.UC_RISCV_REG_X10 + i for i in range(5)], "a0", NEW if c64 else NEW32, FLAGS),
      40: (UC_ARCH_ARM, UC_MODE_ARM, ac.UC_ARM_REG_PC, ac.UC_ARM_REG_R13, ac.UC_ARM_REG_R7,
           [ac.UC_ARM_REG_R0 + i for i in range(4)], "a0", OLD, FLAGS),
+     22: (UC_ARCH_S390X, UC_MODE_BIG_ENDIAN, zc.UC_S390X_REG_PC, zc.UC_S390X_REG_R15, zc.UC_S390X_REG_R1,
+          [zc.UC_S390X_REG_R2 + i for i in range(4)], "a0", OLD, FLAGS),
      2: (UC_ARCH_SPARC, UC_MODE_SPARC32 | UC_MODE_BIG_ENDIAN, sc.UC_SPARC_REG_PC, sc.UC_SPARC_REG_SP, sc.UC_SPARC_REG_G1,
          [sc.UC_SPARC_REG_O0, sc.UC_SPARC_REG_O1, sc.UC_SPARC_REG_O2, sc.UC_SPARC_REG_O3], "sparc",
          OLD_BRK17, FLAGS_SPARC),
@@ -46,6 +48,7 @@ n = 8 if c64 else 4
 sp = S + 0xE0000
 u.mem_write(sp, start(E, n, sp, [b"prog"] + [a.encode() for a in sys.argv[2:]]))
 u.reg_write(SP, sp - (64 if mach == 2 else 0))  # SPARC: below it, the room for a register window
+if mach == 22: u.reg_write(zc.UC_S390X_REG_PSWM, 0x180000000)  # EA and BA: 64-bit addresses, as Linux starts it
 C = Calls(E, NUMBERS, OPEN, u.mem_read, u.mem_write, BRK0, BRK0 + (64 << 20))
 status = None
 def trap(uc, no, _):
@@ -62,6 +65,9 @@ def trap(uc, no, _):
         if arch == UC_ARCH_RISCV:
             at = uc.reg_read(PC)
             if bytes(uc.mem_read(at, 4)) == b"\x73\0\0\0": uc.reg_write(PC, at + 4)
+        if arch == UC_ARCH_S390X:
+            at = uc.reg_read(PC)
+            if bytes(uc.mem_read(at, 2)) == b"\x0a\0": uc.reg_write(PC, at + 2)
         return
     if FLAG == "sparc":  # Unicorn has no access to the carry: the ADDX after the trap is done here, not run
         uc.reg_write(ARGS[0], abs(r)); uc.reg_write(ARGS[1], int(r < 0)); at = uc.reg_read(PC)
