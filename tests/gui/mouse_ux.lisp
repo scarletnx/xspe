@@ -1,0 +1,67 @@
+;;;; Desktop mouse hover highlights, OS cursor shapes, scroll wheel accumulation, and drag spring.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+(in-package :gui.xmb)
+
+(defparameter *mx-ui* (make-xmb))
+
+(defun mx-pct-x (px)
+  (declare (type s32 px))
+  (wrap 32 (max 0 (min 1000 (truncate (* px 1000) (max 1 *cv-w*))))))
+
+(defun mx-pct-y (py)
+  (declare (type s32 py))
+  (wrap 32 (max 0 (min 1000 (truncate (* py 1000) (max 1 *cv-h*))))))
+
+(define-entry main "main" ()
+  (let ((ui *mx-ui*) (root #x2000) (conf #x3000))
+    (declare (type xmb ui) (type u32 root conf))
+    (host-file-mkdir root (put-literal root "mx-fixture"))
+    (put-literal conf "mx-fixture/xspe.conf")
+    (xmb-init ui root 10 conf 20)
+    (screen-open ui 0)
+    (screen-size 1280 720)
+    (setq *starting* 0)
+    (screen-draw ui 1d0)
+    ;; 1. Hover over HOME first-start tile 0 -> hover-tile, idx 0, pointer cursor
+    (xmb-hover ui 1 (mx-pct-x (+ *grid-x* 20)) (mx-pct-y (+ *grid-y* 20)))
+    (host-write-string "tile ") (host-write-udec *hover-kind*) (host-write-char 32)
+    (host-write-udec (wrap 32 *hover-idx*)) (host-write-char 32)
+    (host-write-udec *cursor-shape*) (host-newline)
+    ;; 2. Hover over Applet strip tab 0 -> hover-bar, idx 0, pointer cursor
+    (xmb-hover ui 1 (mx-pct-x (+ (aref *tab-x0* 0) 10)) (mx-pct-y (truncate *bar-y*)))
+    (host-write-string "bar ") (host-write-udec *hover-kind*) (host-write-char 32)
+    (host-write-udec (wrap 32 *hover-idx*)) (host-write-char 32)
+    (host-write-udec *cursor-shape*) (host-newline)
+    ;; 3. Hover over page scrubber track -> hover-scrub-trk, grab cursor
+    (when (> *scrub-trk-x1* *scrub-trk-x0*)
+      (xmb-hover ui 1 (mx-pct-x (+ *scrub-trk-x0* 10)) (mx-pct-y (floor (+ *scrub-y0* *scrub-y1*) 2)))
+      (host-write-string "scrub ") (host-write-udec *hover-kind*) (host-write-char 32)
+      (host-write-udec *cursor-shape*) (host-newline))
+    ;; 4. Leave window -> hover-none, default arrow cursor
+    (xmb-hover ui 0 0 0)
+    (host-write-string "leave ") (host-write-udec *hover-kind*) (host-write-char 32)
+    (host-write-udec *cursor-shape*) (host-newline)
+    ;; 5. Switch to Settings (flat list) and test fractional + full mouse wheel scrolling
+    (setf (ui-category ui) *bar-n*)
+    (lists-make ui)
+    (let* ((c (cat-now ui)) (r0 (aref (ui-cursor ui) (+ c 1))))
+      (declare (type u32 c r0))
+      (xmb-wheel ui 0 60)
+      (let ((r-half (aref (ui-cursor ui) (+ c 1))))
+        (declare (type u32 r-half))
+        (xmb-wheel ui 0 60)
+        (let ((r-down (aref (ui-cursor ui) (+ c 1))))
+          (declare (type u32 r-down))
+          (xmb-wheel ui 0 -120)
+          (let ((r-up (aref (ui-cursor ui) (+ c 1))))
+            (declare (type u32 r-up))
+            (host-write-string "wheel ")
+            (host-write-udec r0) (host-write-char 32)
+            (host-write-udec r-half) (host-write-char 32)
+            (host-write-udec r-down) (host-write-char 32)
+            (host-write-udec r-up) (host-newline)))))
+    ;; 6. Tactile drag spring decays back cleanly in look-step
+    (setq *drag-off-x* 10d0 *drag-step-at* 1d0)
+    (dotimes (i 20) (look-step ui (+ 1d0 (* 0.016d0 (float (+ i 1) 1d0)))))
+    (host-write-string "spring ") (host-write-udec (if (< (abs *drag-off-x*) 0.5d0) 1 0)) (host-newline))
+  0)

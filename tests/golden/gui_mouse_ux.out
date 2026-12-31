@@ -1,0 +1,7 @@
+tile 1 0 1
+bar 2 0 1
+scrub 5 2
+leave 0 0
+wheel 1 1 2 1
+spring 1
+[exit 0]
