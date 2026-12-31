@@ -1,0 +1,5 @@
+1. samples: count-ok=1
+2. free-atoms: closed=1 open=2
+3. cc-map: proved=8 eq=je ne=jne lo=jb hi=ja ls=jbe hs=jae al=always nv=never
+4. invert-map: count=6 je=jne jb=jae ja=jbe
+[exit 0]

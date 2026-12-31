@@ -1,0 +1,6 @@
+1. discovery: br-ok=1 prod-ok=1 sat-ok=1
+2. dead-matrix: bad=0 fused-ok=1 elided-ok=1
+3. live-matrix: bad=0 fused-ok=1 elided=0
+4. codegen: dead-nzcv-refs=0 live-nzcv-refs=1 smaller-dead=1 smaller-live=1
+5. self-loop: bad=0 fused=2 elided=1
+6. diamond: bad=0 fused=2 elided=1

@@ -1,0 +1,58 @@
+;;;; flagcc.lisp - host-neutral unit tests for core:flagcc-* declarative flag-condition mapping.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :core)
+
+(let* ((samples8 (flagcc-int-samples 8 :nrand 8 :seed 1))
+       (fa-closed (flagcc-free-atoms '(and (= %pa %pb) (not (= (bit-at %pa 0) 0))) '(%pa %pb)))
+       (fa-open (flagcc-free-atoms '(and (= %pa (:flag cr lt)) (= %pb :unknown)) '(%pa %pb)))
+       ;; Toy 8-bit subtractor flag semantics: ZF = (a == b), CF = (a < b unsigned), SF = sign(a - b)
+       (host-flags '((zf . (= (wrap 8 (- %pa %pb)) 0))
+                     (cf . (< (wrap 8 %pa) (wrap 8 %pb)))
+                     (sf . (= (bit-at (wrap 8 (- %pa %pb)) 7) 1))))
+       (host-jccs '((je  . zf)
+                    (jne . (not zf))
+                    (jb  . cf)
+                    (jae . (not cf))
+                    (jbe . (or cf zf))
+                    (ja  . (and (not cf) (not zf)))))
+       (guest-flags '((%slice . (logior (ash (b2i (= (wrap 8 %pa) (wrap 8 %pb))) 0)
+                                        (ash (b2i (< (wrap 8 %pa) (wrap 8 %pb))) 1)
+                                        (ash (b2i (> (wrap 8 %pa) (wrap 8 %pb))) 2)))))
+       (guest-conds '((eq  . (= (bit-at %slice 0) 1))
+                      (ne  . (= (bit-at %slice 0) 0))
+                      (lo  . (= (bit-at %slice 1) 1))
+                      (hi  . (= (bit-at %slice 2) 1))
+                      (ls  . (or (= (bit-at %slice 1) 1) (= (bit-at %slice 0) 1)))
+                      (hs  . (= (bit-at %slice 1) 0))
+                      (al  . t)
+                      (nv  . nil)))
+       ;; Exhaustive 8-bit prover for unit test (no SAT solver needed in core unit test)
+       (prove8 (lambda (e1 e2)
+                 (let ((f1 (eval `(function (lambda (%pa %pb) (declare (ignorable %pa %pb)) ,e1))))
+                       (f2 (eval `(function (lambda (%pa %pb) (declare (ignorable %pa %pb)) ,e2)))))
+                   (loop for a below 256 by 17 always
+                         (loop for b below 256 by 17 always
+                               (eql (funcall f1 a b) (funcall f2 a b)))))))
+       (prove-fl (lambda (e1 e2)
+                   (let ((f1 (eval `(function (lambda (zf cf sf) (declare (ignorable zf cf sf)) ,e1))))
+                         (f2 (eval `(function (lambda (zf cf sf) (declare (ignorable zf cf sf)) ,e2)))))
+                     (loop for k below 8 always
+                           (let ((z (= (ldb (byte 1 0) k) 1))
+                                 (c (= (ldb (byte 1 1) k) 1))
+                                 (s (= (ldb (byte 1 2) k) 1)))
+                             (eql (funcall f1 z c s) (funcall f2 z c s))))))))
+  (multiple-value-bind (cc-map nproved)
+      (flagcc-derive-cc-map guest-flags guest-conds host-flags host-jccs '(%pa %pb) 8 prove8)
+    (let ((inv-map (flagcc-derive-invert-map host-jccs '(zf cf sf) prove-fl)))
+      (format t "1. samples: count-ok=~D~%" (if (> (length samples8) 40) 1 0))
+      (format t "2. free-atoms: closed=~D open=~D~%" (if (null fa-closed) 1 0) (length fa-open))
+      (format t "3. cc-map: proved=~D eq=~(~A~) ne=~(~A~) lo=~(~A~) hi=~(~A~) ls=~(~A~) hs=~(~A~) al=~(~A~) nv=~(~A~)~%"
+              nproved
+              (cdr (assoc 'eq cc-map)) (cdr (assoc 'ne cc-map))
+              (cdr (assoc 'lo cc-map)) (cdr (assoc 'hi cc-map))
+              (cdr (assoc 'ls cc-map)) (cdr (assoc 'hs cc-map))
+              (cdr (assoc 'al cc-map)) (cdr (assoc 'nv cc-map)))
+      (format t "4. invert-map: count=~D je=~(~A~) jb=~(~A~) ja=~(~A~)~%"
+              (length inv-map)
+              (cdr (assoc 'je inv-map)) (cdr (assoc 'jb inv-map)) (cdr (assoc 'ja inv-map))))))

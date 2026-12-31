@@ -911,12 +911,12 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set(rec_a64_x86_search_lisp ${XSPE_CORE} ${XSPE_A64_EL0} ${CMAKE_CURRENT_LIST_DIR}/a64hz.lisp ${XSPE_X86_V4}
         ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64names.lisp
         ${CMAKE_CURRENT_LIST_DIR}/a64plans.lisp)
-    set(rec_a64_x86_lisp ${rec_a64_x86_search_lisp})
+    set(rec_a64_x86_lisp ${rec_a64_x86_search_lisp} ${XSPE_CORE_FLAGCC})
     foreach(f package regmap)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64_x86_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode guest devirt idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode emitflagbranch flagbranch guest devirt idiom emitidiom place discover a64)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64_x86
@@ -1170,12 +1170,12 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_BYTES)
     set(rec_a57_x86_search_lisp ${XSPE_CORE} ${XSPE_A64_A57} ${XSPE_X86_BYTES}
         ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
         ${CMAKE_CURRENT_LIST_DIR}/a57plans.lisp)
-    set(rec_a57_x86_lisp ${rec_a57_x86_search_lisp})
+    set(rec_a57_x86_lisp ${rec_a57_x86_search_lisp} ${XSPE_CORE_FLAGCC})
     foreach(f package regmap)
         list(APPEND rec_a57_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a57_x86_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space merge gen genx86 block lcode guest a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space merge gen genx86 block lcode emitflagbranch flagbranch guest a64)
         list(APPEND rec_a57_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a57_x86
@@ -1195,6 +1195,27 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_BYTES)
     list(INSERT rec_a57_heat_lisp ${at} ${PROJECT_SOURCE_DIR}/tests/core/gpbuild.lisp)
     xspe_lower_run(rec_a57_heat rec_a57_heat NO_ECL DROP "most cost" ${rec_a57_heat_lisp}
         ${CMAKE_CURRENT_LIST_DIR}/a57heat.lisp)
+    # Declarative SAT-proved adjacent flag-producer + B.cond fusion (flagbranch.lisp + flagcc.lisp, #6703 / #2813):
+    # all 16 B.cond codes x 13 A64 flag producers (dead-out elision, live-out pack4, 0 nzcv refs, self-loop, diamond),
+    # pinned to x86-64-v3 (XSPE_X86_BYTES) so it runs on both AVX2 and AVX-512 hosts
+    set(rec_a64_fb_lisp ${XSPE_CORE} ${XSPE_A64_EL0} ${CMAKE_CURRENT_LIST_DIR}/a64hz.lisp ${XSPE_X86_BYTES}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
+        ${CMAKE_CURRENT_LIST_DIR}/a64fbplans.lisp ${XSPE_CORE_FLAGCC})
+    foreach(f package regmap)
+        list(APPEND rec_a64_fb_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_a64_fb_lisp "${rec_auto_gen}" a64 x86)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack gen merge genx86 block lcode emitflagbranch flagbranch guest devirt idiom emitidiom place discover a64)
+        list(APPEND rec_a64_fb_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    add_test(NAME rec_a64flagbranch
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64flagbranch.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_fb_lisp};${CMAKE_CURRENT_LIST_DIR}/a64flagbranch.lisp" -DNAME=rec_a64flagbranch
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64flagbranch.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64flagbranch PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64flagbranch "${rec_a64_fb_lisp};${CMAKE_CURRENT_LIST_DIR}/a64flagbranch.lisp")
+    xspe_ctil_opts(TESTS rec_a64flagbranch OPTS --workers ${xspe_rec_workers})
     xspe_rec_sharded_search(rec_a57_x86_search 4 TESTS rec_a57_x86 INPUT ${rec_a57_x86_search_lisp})
 endif()
 
@@ -1613,6 +1634,14 @@ xspe_eval_test(rec_a64_idiom ${XSPE_CORE} ${XSPE_CBC} ${XSPE_A64_EL0} ${XSPE_ISE
     ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp
     ${rec_t}/a64idiom.lisp)
+# AArch64 host declarative flag-branch fusion (emitflagbranch.lisp + flagbranch.lisp) executed bit-exact on isa.a64
+xspe_eval_test(rec_a64host_flagbranch ${XSPE_CORE} ${XSPE_CORE_FLAGCC} ${XSPE_CBC} ${XSPE_A64_EL0}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_a64idiom_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
+    ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
+    ${rec_gen} ${rec_core}/gena64.lisp ${rec_core}/emitflagbranch.lisp ${rec_core}/flagbranch.lisp
+    ${rec_t}/a64hostfb.lisp)
 # RV64 host emitter (src/rec/emitrv64.lisp) and plan generator (src/rec/genrv64.lisp): executes emitted RV64G
 # machine words through isa.rv64's interpreter and checks AOT hooks (thunk, atomics, indirect link, hcall)
 xspe_rv64_files(rec_rv64emit_isa rv64g)
@@ -2037,6 +2066,10 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_lower_run(rec_ppcprobe rec_ppcprobe NO_ECL ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/ppcprobe.lisp)
     set_tests_properties(rec_ppcprobe PROPERTIES ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_ppcprobe OPTS --workers ${xspe_rec_workers})
+    # Declarative SAT-proved adjacent PPC cmp* + bc fusion (flagbranch.lisp + flagcc.lisp, #6703 / #2813)
+    xspe_lower_run(rec_ppcflagbranch rec_ppcflagbranch NO_ECL ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/ppcflagbranch.lisp)
+    set_tests_properties(rec_ppcflagbranch PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_ppcflagbranch OPTS --workers ${xspe_rec_workers})
     # PPU blocks that go on past an unconditional branch in their page, and an if with an else in one block
     xspe_lower_run(rec_ppctrace rec_ppctrace NO_ECL ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/ppctrace.lisp)
     set_tests_properties(rec_ppctrace PROPERTIES ${xspe_rec_props})
@@ -2214,7 +2247,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccfgflags rec_ppccodegone rec_known rec_faultmap rec_ppcprobe rec_ppctrace rec_threads rec_lcode rec_lcode_threads rec_spuclock rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
+    set(rec_search_tests rec_diff rec_ppccfgflags rec_ppccodegone rec_known rec_faultmap rec_ppcflagbranch rec_ppcprobe rec_ppctrace rec_threads rec_lcode rec_lcode_threads rec_spuclock rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
     if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_THREADS_HOST)
         # mid-block PPU page fault context (#4974): exact faulting instruction PC and live/cold GPRs
         # in both interpreter and recompiled (host-aliased + chained) code; hostmode.lisp resets

@@ -292,18 +292,20 @@
     (host-write-string "11. ands-zero-live: dead0=") (host-write-udec (aref *rec-dead-fields-at* 0))
     (host-write-string " bad=") (host-write-udec bad) (host-newline))
 
-  ;; 12. Same-page direct-exit liveness for CMP X1, X2; B.<cond> +12 across all 16 conditions when both
-  ;; successors overwrite NZCV before reading: exact dead mask, strictly smaller block, 0 mismatches vs a64-step
+  ;; 12. Same-page direct-exit per-bit liveness for non-adjacent CMP X1, X2; ADD X0, X1, #1; B.<cond> +12
+  ;; across all 16 conditions when both successors overwrite NZCV before reading: exact dead mask,
+  ;; strictly smaller block, 0 mismatches vs a64-step (adjacent CMP; B.<cond> fuses in rec_a64flagbranch).
   (let ((bad 0) (mask-bad 0) (eq-dead 0) (cs-dead 0) (eq-live 0))
     (declare (type u32 bad mask-bad eq-dead cs-dead eq-live))
     ;; Baseline: fallthrough has B.LT (reads NZCV) -> exit live
     (rec-reset)
     (wmem-write 32 (+ +org+ 0) +cmp-x1-x2+)
-    (wmem-write 32 (+ +org+ 4) (logior +bcond-12-base+ 0))  ; b.eq +16
-    (wmem-write 32 (+ +org+ 8) (logior +bcond-8-base+ 11))  ; b.lt +16 (reads N, V)
-    (wmem-write 32 (+ +org+ 12) +brk-0+)
-    (wmem-write 32 (+ +org+ 16) +adds-x2-x3-2+)
-    (wmem-write 32 (+ +org+ 20) +brk-0+)
+    (wmem-write 32 (+ +org+ 4) +add-x0-x1-1+)
+    (wmem-write 32 (+ +org+ 8) (logior +bcond-12-base+ 0))  ; b.eq +20
+    (wmem-write 32 (+ +org+ 12) (logior +bcond-8-base+ 11)) ; b.lt +20 (reads N, V)
+    (wmem-write 32 (+ +org+ 16) +brk-0+)
+    (wmem-write 32 (+ +org+ 20) +adds-x2-x3-2+)
+    (wmem-write 32 (+ +org+ 24) +brk-0+)
     (rec-lookup +org+)
     (setq eq-live *rec-pos*)
     (let ((live-d0 (aref *rec-dead-fields-at* 0))
@@ -316,15 +318,16 @@
           (when (= (check-run-to-brk a b #xA) 0) (setq rbad (+ rbad 1)))))
       (host-write-string "12. bcond-succ-reads: dead0=") (host-write-udec live-d0)
       (host-write-string " bad=") (host-write-udec rbad) (host-newline))
-    ;; Both successors kill NZCV immediately (+8: ADDS; BRK, +16: ADDS; BRK)
+    ;; Both successors kill NZCV immediately (+12: ADDS; BRK, +20: ADDS; BRK)
     (dotimes (c 16)
       (rec-reset)
       (wmem-write 32 (+ +org+ 0) +cmp-x1-x2+)
-      (wmem-write 32 (+ +org+ 4) (logior +bcond-12-base+ c))  ; b.<c> -> +16
-      (wmem-write 32 (+ +org+ 8) +adds-x2-x3-2+)
-      (wmem-write 32 (+ +org+ 12) +brk-0+)
-      (wmem-write 32 (+ +org+ 16) +adds-w5-w6-3+)
-      (wmem-write 32 (+ +org+ 20) +brk-0+)
+      (wmem-write 32 (+ +org+ 4) +add-x0-x1-1+)
+      (wmem-write 32 (+ +org+ 8) (logior +bcond-12-base+ c))  ; b.<c> -> +20
+      (wmem-write 32 (+ +org+ 12) +adds-x2-x3-2+)
+      (wmem-write 32 (+ +org+ 16) +brk-0+)
+      (wmem-write 32 (+ +org+ 20) +adds-w5-w6-3+)
+      (wmem-write 32 (+ +org+ 24) +brk-0+)
       (rec-lookup +org+)
       (let ((want (case (ash c -1) (0 11) (1 13) (2 7) (3 14) (4 9) (5 6) (6 2) (t 15))))
         (declare (type u32 want))

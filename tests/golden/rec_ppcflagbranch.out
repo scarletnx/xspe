@@ -1,0 +1,7 @@
+1. discovery: br-ok=1 prod-ok=1 sat-ok=1
+2. dead-matrix: bad=0 fused-cond=42 elided-cond=42 fused-so=0
+3. live-matrix: bad=0 fused-cond=42 elided=0 fused-so=0
+4. codegen: dead-cr-refs=0 live-cr-refs-ok=1 smaller-dead=1
+5. slices: bad=0 cr2-fused=2 cr2-elided=1 mis-fused=0
+6. ppc-loop: bad=0 fused=2 elided=1
+7. ppc-diamond: bad=0 fused=2 elided=1

@@ -108,6 +108,8 @@
             *rec-link-known* *rec-link-probe* *rec-probe-room* *rec-probe-stub* *rec-lcode-probe-stub*
             *rec-exit-varies* *rec-exit-probes* *rec-cell-per-inst* *rec-step-pos*
             *rec-exit-ntargets* *rec-exit-target0* *rec-exit-target1*
+            *rec-fused-mode* *rec-fused-jcc* *rec-fused-inv* *rec-fused-cond-reg*
+            *rec-fused-taken* *rec-fused-fall* *rec-fused-branches* *rec-fused-flag-elided*
             *rec-native-before* *rec-prefix-exit* *rec-prefix-n*
             *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact* *rec-pc-preloaded* *rec-acc-insn-i*
             *rec-br-capture* *rec-br-kept*
@@ -600,6 +602,57 @@
    2 two-target conditional branch")
 (defparameter *rec-exit-target0* 0 "first statically known exit target PC")
 (defparameter *rec-exit-target1* 0 "second statically known exit target PC")
+
+(declaim (type u8 *rec-fused-mode* *rec-fused-cond-reg*)
+         (type u32 *rec-fused-jcc* *rec-fused-inv*)
+         (type u64 *rec-fused-taken* *rec-fused-fall* *rec-fused-branches* *rec-fused-flag-elided*))
+(defparameter *rec-fused-mode* 0
+  "fused flag-producer + conditional-branch exit state: 0 none, 1 host flags live (jcc/inv),
+   2 always taken, 3 never taken, 4 condition captured in *rec-fused-cond-reg*")
+(defparameter *rec-fused-jcc* 0 "host conditional jump form index for taken branch")
+(defparameter *rec-fused-inv* 0 "host conditional jump form index for not-taken branch")
+(defparameter *rec-fused-cond-reg* +no-reg+ "host scratch register holding captured 0/1 branch condition (mode 4)")
+(defparameter *rec-fused-taken* 0 "statically known taken target PC of fused conditional branch")
+(defparameter *rec-fused-fall* 0 "statically known fallthrough target PC of fused conditional branch")
+(defparameter *rec-fused-branches* 0 "count of adjacent flag-producer + conditional-branch pairs fused")
+(defparameter *rec-fused-flag-elided* 0 "count of fused pairs where guest flag slot materialization was elided")
+
+(declaim (notinline rec-emit-host-jcc rec-emit-host-setcc rec-emit-host-cond-branch
+                    rec-emit-fused-pack4 rec-emit-fused-self-loop-backedge))
+(defun rec-emit-host-jcc (form-idx)
+  "host hook: emit conditional jump FORM-IDX reading host flags -> patch position, or 0"
+  (declare (type u32 form-idx) (ignore form-idx))
+  0)
+(defun rec-emit-host-setcc (form-idx r)
+  "host hook: set host register R to 0/1 via FORM-IDX without clobbering host flags"
+  (declare (type u32 form-idx) (type u8 r) (ignore form-idx r))
+  nil)
+(defun rec-emit-host-cond-branch (r invert)
+  "host hook: branch forward when R /= 0 (INVERT 0) or R == 0 (INVERT 1) -> patch position, or 0"
+  (declare (type u8 r invert) (ignore r invert))
+  0)
+(defun rec-emit-fused-pack4 (off width f0 f1 f2 f3 cmask)
+  "host hook: pack up to 4 host-flag bits (SETcc form indices F0..F3, 0 omitted) plus constant mask CMASK
+   into [context + OFF] (WIDTH bits) without modifying host flags"
+  (declare (type u32 off f0 f1 f2 f3) (type u8 width cmask) (ignore off width f0 f1 f2 f3 cmask))
+  nil)
+(defun rec-emit-fused-self-loop-backedge (n cost invert)
+  "host hook: emit self-loop back-edge using fused branch (INVERT 1 jumps out when not taken)
+   -> packed u64 (not-self | (short << 32)), or 0 when unavailable"
+  (declare (type u32 n cost) (type u8 invert) (ignore n cost invert))
+  0)
+
+(defun rec-emit-fused-jcc (invert)
+  "emit forward conditional jump for active fused branch (INVERT 0: taken, 1: not-taken) -> patch pos"
+  (declare (type u8 invert))
+  (if (= *rec-fused-mode* 1)
+      (rec-emit-host-jcc (if (= invert 0) *rec-fused-jcc* *rec-fused-inv*))
+      (let* ((r *rec-fused-cond-reg*)
+             (p (rec-emit-host-cond-branch r invert)))
+        (declare (type u8 r) (type u32 p))
+        (rec-temp-free r 255)
+        (setq *rec-fused-cond-reg* +no-reg+)
+        p)))
 
 (defun rec-note-exit-1 (t0)
   "record a single statically known next PC T0 for the current instruction's exit"
@@ -2076,45 +2129,85 @@
    (when 2-way) and chain->left >= 2*cost, credits (total += n, left -= cost, native += n),
    flushes dirty write-first hot GPRs (preserving iter-2+ fault-map recovery), and jumps
    straight to *REC-LOOP-BODY* with all hot GPR and vector aliases live in host registers."
-  `(defun rec-emit-self-loop-backedge (n cost)
-     (declare (type u32 n cost))
-     (let ((s0 +no-reg+) (s1 +no-reg+)
-           (blocked (logior *rec-reserved* *rec-alias-scratch*))
-           (need (if (> *rec-sl-max-cost* cost) (+ cost *rec-sl-max-cost*) (* 2 cost)))
-           (not-self 0) (short 0))
-       (declare (type u8 s0 s1) (type u32 blocked need not-self short) (ignorable need))
-       (dotimes (k +rec-nscratch+)
-         (unless (logbitp k blocked)
-           (let ((r (aref *rec-scratch* k)))
-             (declare (type u8 r))
-             (cond ((= s0 +no-reg+) (setq s0 r))
-                   ((= s1 +no-reg+) (setq s1 r))))))
-       (when (and (/= s0 +no-reg+) (/= s1 +no-reg+))
-         (when (and (= *rec-npc-set* 1) (= *rec-exit-ntargets* 2))
-           (setq not-self ,cmp-npc-ne))
-         ,load-chain
-         (setq short ,cmp-left-lt)
-         ,credit
-         (let ((ld 0))
-           (declare (type u64 ld))
-           (dotimes (g *rec-gprs-held*)
-             (let ((r (aref *rec-alias* g)))
+  `(progn
+     (defun rec-emit-self-loop-backedge (n cost)
+       (declare (type u32 n cost))
+       (let ((s0 +no-reg+) (s1 +no-reg+)
+             (blocked (logior *rec-reserved* *rec-alias-scratch*))
+             (need (if (> *rec-sl-max-cost* cost) (+ cost *rec-sl-max-cost*) (* 2 cost)))
+             (not-self 0) (short 0))
+         (declare (type u8 s0 s1) (type u32 blocked need not-self short) (ignorable need))
+         (dotimes (k +rec-nscratch+)
+           (unless (logbitp k blocked)
+             (let ((r (aref *rec-scratch* k)))
                (declare (type u8 r))
-               (when (/= r +no-reg+)
-                 (let ((slot (rec-alias-slot r)))
-                   (declare (type u8 slot))
-                   (when (logbitp slot *rec-dirty*)
-                     (if (= (aref *rec-gpr-first* g) 2)
-                         (rec-store-gpr g r)
-                         (setq ld (logior ld (ash (the u64 1) slot)))))))))
-           (setq *rec-blk-loop-dirty* (logior *rec-blk-loop-dirty* ld)
-                 *rec-blk-loop-vdirty* (logior *rec-blk-loop-vdirty* (rec-vdirty-read-first))))
-         (rec-vflush-write-first)
-         (rec-emit-jmp *rec-loop-body*)
-         (unless (= not-self 0) (rec-patch-rel32 not-self))
-         (rec-patch-rel32 short)
-         (setq *rec-blk-self-loop* 1)))
-     nil))
+               (cond ((= s0 +no-reg+) (setq s0 r))
+                     ((= s1 +no-reg+) (setq s1 r))))))
+         (when (and (/= s0 +no-reg+) (/= s1 +no-reg+))
+           (when (and (= *rec-npc-set* 1) (= *rec-exit-ntargets* 2))
+             (setq not-self ,cmp-npc-ne))
+           ,load-chain
+           (setq short ,cmp-left-lt)
+           ,credit
+           (let ((ld 0))
+             (declare (type u64 ld))
+             (dotimes (g *rec-gprs-held*)
+               (let ((r (aref *rec-alias* g)))
+                 (declare (type u8 r))
+                 (when (/= r +no-reg+)
+                   (let ((slot (rec-alias-slot r)))
+                     (declare (type u8 slot))
+                     (when (logbitp slot *rec-dirty*)
+                       (if (= (aref *rec-gpr-first* g) 2)
+                           (rec-store-gpr g r)
+                           (setq ld (logior ld (ash (the u64 1) slot)))))))))
+             (setq *rec-blk-loop-dirty* (logior *rec-blk-loop-dirty* ld)
+                   *rec-blk-loop-vdirty* (logior *rec-blk-loop-vdirty* (rec-vdirty-read-first))))
+           (rec-vflush-write-first)
+           (rec-emit-jmp *rec-loop-body*)
+           (unless (= not-self 0) (rec-patch-rel32 not-self))
+           (rec-patch-rel32 short)
+           (setq *rec-blk-self-loop* 1)))
+       nil)
+
+     (defun rec-emit-fused-self-loop-backedge (n cost invert)
+       "Host-neutral fused self-loop back-edge using REC-EMIT-FUSED-JCC directly -> (not-self | (short << 32)), or 0"
+       (declare (type u32 n cost) (type u8 invert))
+       (let ((s1 +no-reg+)
+             (blocked (logior *rec-reserved* *rec-alias-scratch*))
+             (need (if (> *rec-sl-max-cost* cost) (+ cost *rec-sl-max-cost*) (* 2 cost)))
+             (not-self 0) (short 0))
+         (declare (type u8 s1) (type u32 blocked need not-self short) (ignorable need))
+         (dotimes (k +rec-nscratch+)
+           (unless (logbitp k blocked)
+             (let ((r (aref *rec-scratch* k)))
+               (declare (type u8 r))
+               (when (and (= s1 +no-reg+) (/= r *rec-fused-cond-reg*))
+                 (setq s1 r)))))
+         (if (= s1 +no-reg+)
+             0
+             (progn
+               (setq not-self (rec-emit-fused-jcc invert))
+               ,load-chain
+               (setq short ,cmp-left-lt)
+               ,credit
+               (let ((ld 0))
+                 (declare (type u64 ld))
+                 (dotimes (g *rec-gprs-held*)
+                   (let ((r (aref *rec-alias* g)))
+                     (declare (type u8 r))
+                     (when (/= r +no-reg+)
+                       (let ((slot (rec-alias-slot r)))
+                         (declare (type u8 slot))
+                         (when (logbitp slot *rec-dirty*)
+                           (if (= (aref *rec-gpr-first* g) 2)
+                               (rec-store-gpr g r)
+                               (setq ld (logior ld (ash (the u64 1) slot)))))))))
+                 (setq *rec-blk-loop-dirty* (logior *rec-blk-loop-dirty* ld)
+                       *rec-blk-loop-vdirty* (logior *rec-blk-loop-vdirty* (rec-vdirty-read-first))))
+               (rec-vflush-write-first)
+               (rec-emit-jmp *rec-loop-body*)
+               (logior (the u64 not-self) (ash (the u64 short) 32))))))))
 
 (defun rec-prologue-begin ()
   "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset.
@@ -2123,6 +2216,8 @@
         *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
         *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0 *rec-cell-imm* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
+        *rec-fused-mode* 0 *rec-fused-jcc* 0 *rec-fused-inv* 0 *rec-fused-cond-reg* +no-reg+
+        *rec-fused-taken* 0 *rec-fused-fall* 0
         *rec-blk-known* 0 *rec-blk-dual-direct* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
         *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
         *rec-cell-imm2* 0 *rec-blk-direct-jmp2* +code-full+ *rec-blk-direct-miss2* 0 *rec-blk-direct-cmp2* +code-full+
@@ -2374,78 +2469,202 @@
         (declare (type u64 pc) (type u32 n cost))
         (when (= *rec-aot-ended* 1)
           (return-from rec-emit-end-exit nil))
-        (rec-fp-restore-chain)
-        (when (rec-self-loop-eligible-p pc n done cost)
-          (rec-emit-self-loop-backedge n cost))
-        (when (and (= *rec-sl-reg* 1) (= *rec-blk-self-loop* 1))
-          (rec-mark-all-dirty))
-        (unless (= *rec-aot-frame* 1)
-          (rec-flush-dirty))
-        (when (and (not done) (= *rec-npc-set* 0))
-          (rec-note-exit-1 pc))
-        (setq *rec-exit-varies* (if (or done (= *rec-npc-set* 1)) 1 0))
-        ;; Dual-exit direct-jmp chaining for 2-target conditional branches (same upper-32 4 GiB segment):
-        ;; splits npc into lo (cell) vs hi (cell+1) via rec-emit-npc-ge-u32, eliminating rec-copy-npc-to-pc,
-        ;; PC reload STLF stall, link-cell key/len loads, and indirect jmp rax.
-        ,@(unless (rec-i386-p)
-            '((when (and (= *rec-chain* 1) (= *rec-aot* 0) (not (rec-aot-cache-recording-p))
-                         (not done) (= *rec-npc-set* 1)
-                         (/= *rec-cell-now* +code-full+)
-                         (= *rec-exit-ntargets* 2)
-                         (/= *rec-exit-target0* *rec-exit-target1*)
-                         (= (ash *rec-exit-target0* -32) (ash *rec-exit-target1* -32))
-                         (= *rec-reg-secondary* 0) (= *rec-link-known* 0)
-                         (= *rec-cell-per-inst* 0) (< *rec-chain-guard* 0)
-                         (= *rec-link-ways* 2)
-                         (rec-diamond-host-p) (rec-link-pc-only-p) (rec-link-budget-imm8-p))
-                (let* ((t0 *rec-exit-target0*)
-                       (t1 *rec-exit-target1*)
-                       (lo (if (< t0 t1) t0 t1))
-                       (hi (if (< t0 t1) t1 t0))
-                       (c0 *rec-cell-now*)
-                       (br 0)
-                       (cimm0 0) (djmp0 +code-full+) (dmiss0 0) (dcmp0 +code-full+))
-                  (declare (type u64 t0 t1 lo hi)
-                           (type u32 c0 br cimm0 djmp0 dmiss0 dcmp0))
-                  (rec-fp-restore-chain)
-                  (setq br (rec-emit-npc-ge-u32 (wrap 32 hi)))
-                  ;; Arm 0 (npc == lo -> cell)
-                  (rec-store-pc (rec-pc-off) lo)
-                  (setq *rec-link-known* 1 *rec-blk-known* 1)
-                  (rec-emit-link n cost)
-                  (setq cimm0 *rec-cell-imm*
-                        djmp0 *rec-blk-direct-jmp*
-                        dmiss0 *rec-blk-direct-miss*
-                        dcmp0 *rec-blk-direct-cmp*)
-                  ;; Arm 1 (npc == hi -> cell + 1)
-                  (rec-patch-rel32 br)
-                  (rec-store-pc (rec-pc-off) hi)
-                  (setq *rec-cell-now* (if (= c0 +code-full+) +code-full+ (+ c0 1))
-                        *rec-cell-imm* 0
-                        *rec-blk-direct-jmp* +code-full+
-                        *rec-blk-direct-miss* 0
-                        *rec-blk-direct-cmp* +code-full+)
-                  (rec-emit-link n cost)
-                  (setq *rec-cell-imm2* *rec-cell-imm*
-                        *rec-blk-direct-jmp2* *rec-blk-direct-jmp*
-                        *rec-blk-direct-miss2* *rec-blk-direct-miss*
-                        *rec-blk-direct-cmp2* *rec-blk-direct-cmp*
-                        *rec-cell-now* c0
-                        *rec-cell-imm* cimm0
-                        *rec-blk-direct-jmp* djmp0
-                        *rec-blk-direct-miss* dmiss0
-                        *rec-blk-direct-cmp* dcmp0
-                        *rec-link-known* 0
-                        *rec-blk-known* 0
-                        *rec-blk-dual-direct* 1
-                        *rec-blk-exit-n* 2
-                        *rec-blk-exit-t0* lo
-                        *rec-blk-exit-t1* hi))
-                (return-from rec-emit-end-exit nil))))
+        (let ((fused-const-p 0))
+          (declare (type u8 fused-const-p))
+        (when (or (= *rec-fused-mode* 2) (= *rec-fused-mode* 3))
+          (let ((tgt (if (= *rec-fused-mode* 2) *rec-fused-taken* *rec-fused-fall*)))
+            (declare (type u64 tgt))
+            (setq *rec-fused-mode* 0 *rec-npc-set* 1 fused-const-p 1)
+            (rec-note-exit-1 tgt)))
+        (let ((fused-dyn (or (= *rec-fused-mode* 1) (= *rec-fused-mode* 4)))
+              (dual-ok ,(if (rec-i386-p)
+                            nil
+                            '(and (= *rec-chain* 1) (= *rec-aot* 0) (not (rec-aot-cache-recording-p))
+                                  (not done) (= *rec-npc-set* 1)
+                                  (/= *rec-cell-now* +code-full+)
+                                  (= *rec-exit-ntargets* 2)
+                                  (/= *rec-exit-target0* *rec-exit-target1*)
+                                  (= *rec-reg-secondary* 0) (= *rec-link-known* 0)
+                                  (= *rec-cell-per-inst* 0) (< *rec-chain-guard* 0)
+                                  (= *rec-link-ways* 2)
+                                  (rec-diamond-host-p) (rec-link-pc-only-p) (rec-link-budget-imm8-p)))))
+          (when fused-dyn
+            (when (and (rec-self-loop-eligible-p pc n done cost) dual-ok
+                       (<= (+ *rec-pos* 220 (* 16 (+ *rec-nalias* +rec-nscratch+)) (* 24 *rec-valias-n*))
+                           *rec-code-limit*))
+              (let* ((self-is-taken (= *rec-fused-taken* *rec-blk-start-pc*))
+                     (self-pc *rec-blk-start-pc*)
+                     (other-pc (if self-is-taken *rec-fused-fall* *rec-fused-taken*))
+                     (d0 *rec-dirty*) (vd0 *rec-vdirty*))
+                (declare (type u64 self-pc other-pc) (type u64 d0) (type u32 vd0))
+                (let* ((pair (rec-emit-fused-self-loop-backedge n cost (if self-is-taken 1 0)))
+                       (not-self (the u32 (logand pair #xFFFFFFFF)))
+                       (short (the u32 (ash pair -32))))
+                  (declare (type u64 pair) (type u32 not-self short))
+                  (when (/= short 0)
+                    (let ((c0 *rec-cell-now*) (cimm0 0) (djmp0 +code-full+) (dmiss0 0) (dcmp0 +code-full+))
+                      (declare (type u32 c0 cimm0 djmp0 dmiss0 dcmp0))
+                      (setq *rec-fused-mode* 0 *rec-blk-self-loop* 1 *rec-exit-varies* 1)
+                      (rec-patch-rel32 not-self)
+                      (setq *rec-dirty* d0 *rec-vdirty* vd0)
+                      (when (= *rec-sl-reg* 1) (rec-mark-all-dirty))
+                      (unless (= *rec-aot-frame* 1) (rec-flush-dirty))
+                      ;; Arm 0 (other-pc -> cell)
+                      (rec-store-pc (rec-pc-off) other-pc)
+                      (rec-store-pc (rec-npc-off) other-pc)
+                      (rec-npc-sync other-pc)
+                      (setq *rec-link-known* 1 *rec-blk-known* 1)
+                      (rec-emit-link n cost)
+                      (setq cimm0 *rec-cell-imm* djmp0 *rec-blk-direct-jmp*
+                            dmiss0 *rec-blk-direct-miss* dcmp0 *rec-blk-direct-cmp*)
+                      ;; Arm 1 (self-pc budget exhausted -> cell + 1)
+                      (rec-patch-rel32 short)
+                      (setq *rec-dirty* d0 *rec-vdirty* vd0)
+                      (when (= *rec-sl-reg* 1) (rec-mark-all-dirty))
+                      (unless (= *rec-aot-frame* 1) (rec-flush-dirty))
+                      (rec-store-pc (rec-pc-off) self-pc)
+                      (rec-store-pc (rec-npc-off) self-pc)
+                      (rec-npc-sync self-pc)
+                      (setq *rec-cell-now* (if (= c0 +code-full+) +code-full+ (+ c0 1))
+                            *rec-cell-imm* 0 *rec-blk-direct-jmp* +code-full+
+                            *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+)
+                      (rec-emit-link n cost)
+                      (setq *rec-cell-imm2* *rec-cell-imm* *rec-blk-direct-jmp2* *rec-blk-direct-jmp*
+                            *rec-blk-direct-miss2* *rec-blk-direct-miss* *rec-blk-direct-cmp2* *rec-blk-direct-cmp*
+                            *rec-cell-now* c0 *rec-cell-imm* cimm0 *rec-blk-direct-jmp* djmp0
+                            *rec-blk-direct-miss* dmiss0 *rec-blk-direct-cmp* dcmp0
+                            *rec-link-known* 0 *rec-blk-known* 0 *rec-blk-dual-direct* 1
+                            *rec-blk-exit-n* 2 *rec-blk-exit-t0* other-pc *rec-blk-exit-t1* self-pc))
+                    (return-from rec-emit-end-exit nil)))))
+            (when (rec-self-loop-eligible-p pc n done cost)
+              ;; Non-dual-direct self-loop: materialize npc via host jcc before back-edge
+              (let ((br (rec-emit-fused-jcc 0)) (skip 0))
+                (declare (type u32 br skip))
+                (setq *rec-fused-mode* 0)
+                (rec-store-pc (rec-npc-off) *rec-fused-fall*)
+                (setq skip (rec-emit-skip))
+                (rec-patch-rel32 br)
+                (rec-store-pc (rec-npc-off) *rec-fused-taken*)
+                (rec-patch-rel32 skip))
+              (setq fused-dyn nil)))
+          (when fused-dyn
+            (when (and (= *rec-sl-reg* 1) (= *rec-blk-self-loop* 1))
+              (rec-mark-all-dirty))
+            (unless (= *rec-aot-frame* 1)
+              (rec-flush-dirty))
+            (setq *rec-exit-varies* 1)
+            (when dual-ok
+              (let ((c0 *rec-cell-now*)
+                    (br (rec-emit-fused-jcc 0))
+                    (cimm0 0) (djmp0 +code-full+) (dmiss0 0) (dcmp0 +code-full+))
+                (declare (type u32 c0 br cimm0 djmp0 dmiss0 dcmp0))
+                (setq *rec-fused-mode* 0)
+                ;; Arm 0 (fallthrough -> cell)
+                (rec-store-pc (rec-pc-off) *rec-fused-fall*)
+                (rec-store-pc (rec-npc-off) *rec-fused-fall*)
+                (rec-npc-sync *rec-fused-fall*)
+                (setq *rec-link-known* 1 *rec-blk-known* 1)
+                (rec-emit-link n cost)
+                (setq cimm0 *rec-cell-imm* djmp0 *rec-blk-direct-jmp*
+                      dmiss0 *rec-blk-direct-miss* dcmp0 *rec-blk-direct-cmp*)
+                ;; Arm 1 (taken -> cell + 1)
+                (rec-patch-rel32 br)
+                (rec-store-pc (rec-pc-off) *rec-fused-taken*)
+                (rec-store-pc (rec-npc-off) *rec-fused-taken*)
+                (rec-npc-sync *rec-fused-taken*)
+                (setq *rec-cell-now* (if (= c0 +code-full+) +code-full+ (+ c0 1))
+                      *rec-cell-imm* 0 *rec-blk-direct-jmp* +code-full+
+                      *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+)
+                (rec-emit-link n cost)
+                (setq *rec-cell-imm2* *rec-cell-imm* *rec-blk-direct-jmp2* *rec-blk-direct-jmp*
+                      *rec-blk-direct-miss2* *rec-blk-direct-miss* *rec-blk-direct-cmp2* *rec-blk-direct-cmp*
+                      *rec-cell-now* c0 *rec-cell-imm* cimm0 *rec-blk-direct-jmp* djmp0
+                      *rec-blk-direct-miss* dmiss0 *rec-blk-direct-cmp* dcmp0
+                      *rec-link-known* 0 *rec-blk-known* 0 *rec-blk-dual-direct* 1
+                      *rec-blk-exit-n* 2 *rec-blk-exit-t0* *rec-fused-fall* *rec-blk-exit-t1* *rec-fused-taken*))
+              (return-from rec-emit-end-exit nil))
+            ;; General / unchained / keyed exit: store pc and npc directly via host jcc (0 guest flag loads)
+            (let ((br (rec-emit-fused-jcc 0)) (skip 0))
+              (declare (type u32 br skip))
+              (setq *rec-fused-mode* 0)
+              (rec-store-pc (rec-pc-off) *rec-fused-fall*)
+              (rec-store-pc (rec-npc-off) *rec-fused-fall*)
+              (rec-npc-sync *rec-fused-fall*)
+              (setq skip (rec-emit-skip))
+              (rec-patch-rel32 br)
+              (rec-store-pc (rec-pc-off) *rec-fused-taken*)
+              (rec-store-pc (rec-npc-off) *rec-fused-taken*)
+              (rec-npc-sync *rec-fused-taken*)
+              (rec-patch-rel32 skip)
+              (setq done t)))
+          (unless fused-dyn
+            (rec-fp-restore-chain)
+            (when (rec-self-loop-eligible-p pc n done cost)
+              (rec-emit-self-loop-backedge n cost))
+            (when (and (= *rec-sl-reg* 1) (= *rec-blk-self-loop* 1))
+              (rec-mark-all-dirty))
+            (unless (= *rec-aot-frame* 1)
+              (rec-flush-dirty))
+            (when (and (not done) (= *rec-npc-set* 0))
+              (rec-note-exit-1 pc))
+            (setq *rec-exit-varies* (if (or done (= *rec-npc-set* 1)) 1 0))
+            ;; Dual-exit direct-jmp chaining for 2-target conditional branches (same upper-32 4 GiB segment):
+            ;; splits npc into lo (cell) vs hi (cell+1) via rec-emit-npc-ge-u32, eliminating rec-copy-npc-to-pc,
+            ;; PC reload STLF stall, link-cell key/len loads, and indirect jmp rax.
+            ,@(unless (rec-i386-p)
+                '((when (and dual-ok
+                             (= (ash *rec-exit-target0* -32) (ash *rec-exit-target1* -32)))
+                    (let* ((t0 *rec-exit-target0*)
+                           (t1 *rec-exit-target1*)
+                           (lo (if (< t0 t1) t0 t1))
+                           (hi (if (< t0 t1) t1 t0))
+                           (c0 *rec-cell-now*)
+                           (br 0)
+                           (cimm0 0) (djmp0 +code-full+) (dmiss0 0) (dcmp0 +code-full+))
+                      (declare (type u64 t0 t1 lo hi)
+                               (type u32 c0 br cimm0 djmp0 dmiss0 dcmp0))
+                      (rec-fp-restore-chain)
+                      (setq br (rec-emit-npc-ge-u32 (wrap 32 hi)))
+                      ;; Arm 0 (npc == lo -> cell)
+                      (rec-store-pc (rec-pc-off) lo)
+                      (setq *rec-link-known* 1 *rec-blk-known* 1)
+                      (rec-emit-link n cost)
+                      (setq cimm0 *rec-cell-imm*
+                            djmp0 *rec-blk-direct-jmp*
+                            dmiss0 *rec-blk-direct-miss*
+                            dcmp0 *rec-blk-direct-cmp*)
+                      ;; Arm 1 (npc == hi -> cell + 1)
+                      (rec-patch-rel32 br)
+                      (rec-store-pc (rec-pc-off) hi)
+                      (setq *rec-cell-now* (if (= c0 +code-full+) +code-full+ (+ c0 1))
+                            *rec-cell-imm* 0
+                            *rec-blk-direct-jmp* +code-full+
+                            *rec-blk-direct-miss* 0
+                            *rec-blk-direct-cmp* +code-full+)
+                      (rec-emit-link n cost)
+                      (setq *rec-cell-imm2* *rec-cell-imm*
+                            *rec-blk-direct-jmp2* *rec-blk-direct-jmp*
+                            *rec-blk-direct-miss2* *rec-blk-direct-miss*
+                            *rec-blk-direct-cmp2* *rec-blk-direct-cmp*
+                            *rec-cell-now* c0
+                            *rec-cell-imm* cimm0
+                            *rec-blk-direct-jmp* djmp0
+                            *rec-blk-direct-miss* dmiss0
+                            *rec-blk-direct-cmp* dcmp0
+                            *rec-link-known* 0
+                            *rec-blk-known* 0
+                            *rec-blk-dual-direct* 1
+                            *rec-blk-exit-n* 2
+                            *rec-blk-exit-t0* lo
+                            *rec-blk-exit-t1* hi))
+                    (return-from rec-emit-end-exit nil))))))
         (cond (done nil)
               ((and (= *rec-npc-set* 0) (rec-aot-frame-pc-p pc)) nil)
               ((and (= *rec-npc-set* 1) (= *rec-exit-ntargets* 1))
-               (rec-store-pc (rec-pc-off) *rec-exit-target0*))
+               (rec-store-pc (rec-pc-off) *rec-exit-target0*)
+               (when (= fused-const-p 1)
+                 (rec-store-pc (rec-npc-off) *rec-exit-target0*)
+                 (rec-npc-sync *rec-exit-target0*)))
               ((= *rec-npc-set* 1) (rec-copy-npc-to-pc))
               (t (rec-store-pc (rec-pc-off) pc)
                  (rec-store-pc (rec-npc-off) pc)
@@ -2466,7 +2685,7 @@
                    (setq *rec-link-known* 0))))
               ((= *rec-aot* 1) (rec-aot-end pc n))
               (t ,set-ret
-                 (rec-emit-epilogue)))
+                 (rec-emit-epilogue))))
         nil)
 
       (defun rec-fp-enter-dyn-ftz ()

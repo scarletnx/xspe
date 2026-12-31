@@ -1123,7 +1123,7 @@
   (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
                                  probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info
-                                 mode mode-past flag-track heat emit-stack stack-after-native)
+                                 mode mode-past flag-track heat emit-stack stack-after-native flag-branch)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -1169,6 +1169,9 @@
            (fl-words (and flag-track (third flag-track)))
            (fl-pcs (and flag-track (fourth flag-track)))
            (fl-skip (and flag-track (fifth flag-track)))
+           (fb-match (and flag-branch (not explore) (not local) (getf flag-branch :match-pair)))
+           (fb-count (and flag-branch (not explore) (not local) (getf flag-branch :count-pair)))
+           (fb-emit (and flag-branch (not explore) (not local) (getf flag-branch :emit-pair)))
            (flush-tcold (intern (format nil "~A-FLUSH-TCOLD" (symbol-name prefix)) :rec))
            (try-nat (lambda (pc-arg idx-arg insn-arg step-arg emit-p)
                       (let ((nform `(,native ,insn-arg ,emit-p))
@@ -1230,10 +1233,11 @@
                       ,p-slot ,p-now)))
           (let ((n 0) (first-hook 0) (end nil) (end-branch 0)
                 (reg-on 0) (reg-br 0) (reg-join 0) (reg-skip 0) (reg-else 0) (reg-taken 0)
+                ,@(when fb-match '((fb-ok 0)))
                 ,@(when flag-track '((fl-exn 0) (fl-ext0 0) (fl-ext1 0)))
                 ,@(when tr-fn `((tr-on 0) (tr-hops 0) (tr-cur ,(if local 'pc base-pc)) (tr-end-pc 0)))
                 ,@(when dv '((dvk 0) (dvt 0) (dvw 0))))
-            (declare (type u32 n reg-br reg-join reg-skip reg-else) (type u8 first-hook end-branch reg-on) (type u64 reg-taken)
+            (declare (type u32 n reg-br reg-join reg-skip reg-else) (type u8 first-hook end-branch reg-on ,@(when fb-match '(fb-ok))) (type u64 reg-taken)
                      (ignorable end-branch reg-on reg-br reg-join reg-skip reg-else reg-taken)
                      ,@(when flag-track '((type u8 fl-exn) (type u64 fl-ext0 fl-ext1) (ignorable fl-exn fl-ext0 fl-ext1)))
                      ,@(when tr-fn '((type u8 tr-on tr-hops) (type u64 tr-cur tr-end-pc)))
@@ -1492,6 +1496,23 @@
                                                   ((logbitp g wf-pre) 2)
                                                   (t 1))))
                                     (rec-vmark-all-read)))))))))))
+            ,@(when fb-match
+                `((when (and (= *rec-aot* 0) (= first-hook 0)
+                             (or (= reg-on 1) (and end (= end-branch 1))))
+                    (let ((fb-n (if (= reg-on 1) reg-br n)))
+                      (declare (type u32 fb-n))
+                      (when (>= fb-n 2)
+                        (let* ((pi (- fb-n 2)) (bi (- fb-n 1))
+                               (ppc ,(if tr-fn `(if (= tr-on 1) (aref *rec-tr-pc* pi) ,(funcall at 'pi)) (funcall at 'pi)))
+                               (pw ,(if tr-fn `(if (= tr-on 1) (the ,tr-wt (aref *rec-tr-word* pi)) ,(funcall word 'ppc)) (funcall word 'ppc)))
+                               (ptk ,(if tr-fn '(if (= tr-on 1) (aref *rec-tr-kind* pi) 0) 0))
+                               (bpc ,(if tr-fn `(if (= tr-on 1) (aref *rec-tr-pc* bi) ,(funcall at 'bi)) (funcall at 'bi)))
+                               (bw ,(if tr-fn `(if (= tr-on 1) (the ,tr-wt (aref *rec-tr-word* bi)) ,(funcall word 'bpc)) (funcall word 'bpc)))
+                               (btk ,(if tr-fn '(if (= tr-on 1) (aref *rec-tr-kind* bi) 0) 0)))
+                          (declare (type u32 pi bi) (type u8 ptk btk) (ignorable ptk btk))
+                          (when (and (= ptk 0) (= btk 0) (= (,fb-match pw ppc bw bpc) 1))
+                            (setq fb-ok 1)
+                            (,fb-count pw))))))))
             ,@(when flag-track
                 `((when (= *rec-aot* 0)
                     (let ((fl-n (if (= reg-on 1) reg-br n)))
@@ -1565,6 +1586,9 @@
                                   ;; rec-code-line-gone hits rec-dep-hits-p for any page recorded in *rec-blk-cfg-dep-pg*.
                                   (when (= any-less 1)
                                     (setq *rec-blk-cfg-dep-n* dep-n)))))))
+                      ,@(when fb-match
+                          `((when (= fb-ok 1)
+                              (setf (aref ,fl-skip (- fl-n 1)) 1))))
                       (rec-fields-backward fl-n (aref *rec-fields-exit-live* 0))
                       (rec-dead-clear)))))
             (rec-choose-hot)
@@ -1634,24 +1658,61 @@
                         ,(if local
                              '(progn (rec-vknown-pass) (setq mask (logior mask (ash 1 i))))
                              '(setq bnat (+ bnat 1) mask (logior mask (ash 1 i))))
-                        (if (and (not (and (= *rec-aot* 1) (rec-aot-own-p insn)))
-                                 ,(if p-guarded
-                                      `(,p-guarded at insn t)
-                                      (funcall try-nat 'at 'i 'insn `(,step-address insn) t)))
-                            (progn
-                              ,(if local
-                                   '(setq mask (logior mask (ash 1 i)))
-                                   '(setq bnat (+ bnat 1) mask (logior mask (ash 1 i))))
-                              ,@(when tr-fn
-                                  '((when (= tk 2)
-                                      (setq *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
-                              ,@(when p-done `((,p-done insn 0))))
-                            (progn (rec-fm-pop)
-                                   ,@(when flag-track '((rec-dead-clear)))
-                                   ,@(when p-sync `((,p-sync)))
-                                   (rec-emit-fallback at i insn (,step-address insn))
-                                   ,@(unless local '((setq bfall (+ bfall 1))))
-                                   ,@(when p-done `((,p-done insn 1))))))
+                        ,(let ((emit-one
+                                `(if (and (not (and (= *rec-aot* 1) (rec-aot-own-p insn)))
+                                          ,(if p-guarded
+                                               `(,p-guarded at insn t)
+                                               (funcall try-nat 'at 'i 'insn `(,step-address insn) t)))
+                                     (progn
+                                       ,(if local
+                                            '(setq mask (logior mask (ash 1 i)))
+                                            '(setq bnat (+ bnat 1) mask (logior mask (ash 1 i))))
+                                       ,@(when tr-fn
+                                           '((when (= tk 2)
+                                               (setq *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
+                                       ,@(when p-done `((,p-done insn 0))))
+                                     (progn (rec-fm-pop)
+                                            ,@(when flag-track '((rec-dead-clear)))
+                                            ,@(when p-sync `((,p-sync)))
+                                            (rec-emit-fallback at i insn (,step-address insn))
+                                            ,@(unless local '((setq bfall (+ bfall 1))))
+                                            ,@(when p-done `((,p-done insn 1)))))))
+                           (if fb-emit
+                               `(if (and (= fb-ok 1) (= *rec-aot* 0) (= *rec-blk-idiom* 0) (= i (- end-limit 2))
+                                         (let* ((bi (+ i 1))
+                                                (bat ,(if tr-fn `(if (= tr-on 1) (aref *rec-tr-pc* bi) ,(funcall at 'bi)) (funcall at 'bi)))
+                                                (bw ,(if tr-fn `(if (= tr-on 1) (the ,tr-wt (aref *rec-tr-word* bi)) ,(funcall word 'bat)) (funcall word 'bat))))
+                                           (declare (type u32 bi))
+                                           (= (,fb-match insn at bw bat) 1))
+                                         (let* ((bi (+ i 1))
+                                                (bat ,(if tr-fn `(if (= tr-on 1) (aref *rec-tr-pc* bi) ,(funcall at 'bi)) (funcall at 'bi)))
+                                                (bw ,(if tr-fn `(if (= tr-on 1) (the ,tr-wt (aref *rec-tr-word* bi)) ,(funcall word 'bat)) (funcall word 'bat)))
+                                                (dm ,(if flag-track
+                                                         `(let ((d 0))
+                                                            (declare (type u32 d))
+                                                            (dotimes (s *rec-track-n* d)
+                                                              (when (= (aref *rec-track-offs* s) *rec-fb-slot-off*)
+                                                                (setq d (aref *rec-dead-fields-at-v* (+ (* s ,+rec-max-insns+) i)))
+                                                                (return d))))
+                                                         0)))
+                                           (declare (type u32 bi dm))
+                                           (with-rec-undo (progn) (,fb-emit insn at bw bat dm))))
+                                    (let* ((bi (+ i 1))
+                                           (bat ,(if tr-fn `(if (= tr-on 1) (aref *rec-tr-pc* bi) ,(funcall at 'bi)) (funcall at 'bi)))
+                                           (bw ,(if tr-fn `(if (= tr-on 1) (the ,tr-wt (aref *rec-tr-word* bi)) ,(funcall word 'bat)) (funcall word 'bat))))
+                                      (declare (type u32 bi))
+                                      (rec-fm-quiet)
+                                      (setq bnat (+ bnat 2)
+                                            mask (logior mask (ash 1 i) (ash 1 bi)))
+                                      ,@(when heat `((,(second heat) i insn 1)))
+                                      (setq i bi insn bw)
+                                      (setq *rec-insn-pc* bat *rec-insn-index* bi *rec-insn-word* bw))
+                                    (progn
+                                      ,@(when flag-track
+                                          '((when (and (= fb-ok 1) (= i (- end-limit 2)))
+                                              (rec-dead-clear))))
+                                      ,emit-one))
+                               emit-one)))
                     ,@(when flag-track '((rec-dead-clear)))
                     ,@(when heat `((,(second heat) i insn (if (logbitp i mask) 1 0))))
                     (when (= *rec-aot* 1)
@@ -1674,6 +1735,7 @@
                               (dotimes (k end-limit)
                                 (setf (aref *rec-dead-fields-at-v* (+ (* s ,+rec-max-insns+) k)) 0)))
                             (dotimes (k end-limit) (setf (aref *rec-dead-fields-at* k) 0))
+                            ,@(when fb-match '((setq fb-ok 0)))
                             (setq fl-try 1 *rec-blk-cfg-dep-n* 0))
                           (return))
                      '(return)))
@@ -1684,7 +1746,12 @@
                                (or (= *rec-exit-target0* reg-taken) (= *rec-exit-target1* reg-taken))
                                (rec-room-p) (< *rec-pos* (ash *rec-code-limit* -1)))
                       (setq *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
-                            taken-jmp (rec-emit-npc-ge-u32 (wrap 32 reg-taken))
+                            taken-jmp (if (or (= *rec-fused-mode* 1) (= *rec-fused-mode* 4))
+                                          (let ((p (rec-emit-fused-jcc (if (= reg-taken *rec-fused-taken*) 0 1))))
+                                            (declare (type u32 p))
+                                            (setq *rec-fused-mode* 0)
+                                            p)
+                                          (rec-emit-npc-ge-u32 (wrap 32 reg-taken)))
                             d0 *rec-dirty* vd0 *rec-vdirty* fp0 *rec-fp-cur-word*
                             reg-ok 1)
                       ;; Emit Arm [reg-br .. reg-br + reg-skip - 1] then Join [reg-join .. n - 1] on fall-through path
@@ -2131,8 +2198,12 @@
       (error "define-rec-guest: ~S's instructions have no fixed size (DEFCONTROL :insn-bytes ~S)" guest (getf c :insn-bytes)))
     (let* ((wt (rec-word-type guest ib))
            (plans-val (eval plans))
+           (flag-branch (and (eq table :address) (null pred) (not *rec-prefix-declared*)
+                             (fboundp 'rec-flag-branch-forms)
+                             (rec-flag-branch-forms guest isa state prefix decode wt plans-val ib)))
            (flag-tracks (and (eq table :address) (null pred) (not *rec-prefix-declared*)
-                             (rec-guest-flag-tracks isa state plans-val live-flags)))
+                             (rec-guest-flag-tracks isa state plans-val
+                                                    (append live-flags (and flag-branch (getf flag-branch :track-specs))))))
            (fl-words (and flag-tracks (intern (format nil "*~A-FL-WORDS*" (symbol-name prefix)) :rec)))
            (fl-pcs (and flag-tracks (intern (format nil "*~A-FL-PCS*" (symbol-name prefix)) :rec)))
            (fl-skip (and flag-tracks (intern (format nil "*~A-FL-SKIP*" (symbol-name prefix)) :rec)))
@@ -2154,6 +2225,7 @@
            ,@(when flag-tracks
                `(:note-slots ,(mapcar #'first flag-tracks)
                  :note-slot-masks ,(mapcar (lambda (e) (cons (first e) (third e))) flag-tracks))))
+         ,@(when flag-branch (rec-guest-slots (getf flag-branch :forms) state))
          ,@(when auto-fold
              `((define-rec-branch-fold ,auto-fold :isa ,isa :decode ,decode)))
          ,@(when tr-cases
@@ -2599,7 +2671,8 @@
                                  (and tr-cases (list tr-kind tr-link wt)) mode-check
                                  (and mode-check (> (or (getf (find-control state) :addr-width) 32) 32))
                                  flag-track heat emit-stack
-                                 (and emit-stack (getf (core::find-mem state nil) :fastmem) t))
+                                 (and emit-stack (getf (core::find-mem state nil) :fastmem) t)
+                                 flag-branch)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

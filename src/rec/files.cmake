@@ -19,6 +19,7 @@ endif()
 if(xspe_rec_pairs)
     list(APPEND XSPE_LISP
         ${XSPE_CORE_ACCESSCOST}
+        ${XSPE_CORE_FLAGCC}
         ${CMAKE_CURRENT_LIST_DIR}/package.lisp
         ${CMAKE_CURRENT_LIST_DIR}/regmap.lisp)
     foreach(p ${xspe_rec_pairs})
@@ -82,6 +83,8 @@ if(xspe_rec_pairs)
         ${CMAKE_CURRENT_LIST_DIR}/block.lisp
         ${CMAKE_CURRENT_LIST_DIR}/lcode.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp  # which flags a condition reads, for guest.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/emitflagbranch.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/flagbranch.lisp
         ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
         ${CMAKE_CURRENT_LIST_DIR}/memwin.lisp
         ${CMAKE_CURRENT_LIST_DIR}/sys.lisp

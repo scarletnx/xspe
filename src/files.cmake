@@ -309,6 +309,8 @@ set(XSPE_STEPS ${CMAKE_CURRENT_LIST_DIR}/core/step.lisp ${CMAKE_CURRENT_LIST_DIR
     ${CMAKE_CURRENT_LIST_DIR}/core/crypto/crcstep.lisp ${CMAKE_CURRENT_LIST_DIR}/core/crypto/adlerstep.lisp)
 # a machine's memory, bus and pipeline access costs, declared once (core/accesscost.lisp): no plan search reads it
 set(XSPE_CORE_ACCESSCOST ${CMAKE_CURRENT_LIST_DIR}/core/accesscost.lisp)
+# declarative SAT-proved flag-condition derivation for rec branch fusion (core/flagcc.lisp): no plan search reads it
+set(XSPE_CORE_FLAGCC ${CMAKE_CURRENT_LIST_DIR}/core/flagcc.lisp)
 # a stack machine's writes read as stack slots, and byte-stack tiles (core/stackexp.lisp): the stack hosts of
 # src/isel load it before theirs, and no plan search reads it
 set(XSPE_CORE_STACKEXP ${CMAKE_CURRENT_LIST_DIR}/core/stackexp.lisp)
@@ -639,7 +641,7 @@ foreach(area ${xspe_areas})
     elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
         set(before ${XSPE_LISP})
         include(${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
-        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_DEVREG} ${XSPE_CORE_DOD} ${XSPE_CORE_PATHNAME} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT}
+        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_FLAGCC} ${XSPE_CORE_DEVREG} ${XSPE_CORE_DOD} ${XSPE_CORE_PATHNAME} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT}
             ${XSPE_DEV_GPU_NVGPU_GMMUFMT})
         list(REMOVE_DUPLICATES XSPE_LISP)
         # an area with an ISA's name (dev/audio/spu, the sound chips' voices, beside isa/spu, the Cell's SPU)
