@@ -569,9 +569,10 @@
 ;; the GPU's channels: sys/nx/gpuchan, which has the puller, defines these again
 (declaim (notinline soc-clock-read))
 (defun soc-clock-read () "a CPU read a device that tells the time. The CCPLEX's hook; here nothing" nil)
-(declaim (notinline soc-gpu-reset soc-gpu-advance soc-gpu-next-us soc-gpu-loaded))
+(declaim (notinline soc-gpu-settle soc-gpu-reset soc-gpu-advance soc-gpu-next-us soc-gpu-loaded))
 (defun soc-gpu-loaded () "a save state was loaded. Here nothing" nil)
 (defun soc-gpu-reset () "the channels as at power on. Here nothing" nil)
+(defun soc-gpu-settle () "what the GPU drew is in memory, before a state is saved or loaded. Here nothing" nil)
 (defun soc-gpu-advance () "the channels run up to *SOC-US*. Here nothing" nil)
 (defun soc-gpu-next-us (us)
   "of the next US microseconds, how many can pass at once before a channel has work. Here all"

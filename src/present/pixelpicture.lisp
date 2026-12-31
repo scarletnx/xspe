@@ -319,6 +319,7 @@
          (apart-pipe (intern (format nil "~A-APART-PIPE" name))) (keep (intern (format nil "~A-KEEP" name)))
          (sprites (when (fboundp 'present-raster-spans-begin) (getf r :sprites))) (ng (length sprites))
          (check (intern (format nil "~A-CHECK" name))) (ours (intern (format nil "~A-OURS" name)))
+         (heads 256)                    ; words before the copies of a memory with :CARD: four blocks of 256 bytes, each a dispatch's
          (fixed (* h stride)))          ; the data's words before the tables: the rows, then the fixed plain memories
     (unless (eq isa (getf r :isa)) (error "define-pixel-picture ~S: ~S are nodes of ~S, ~S has lines of ~S" name nodes isa rows (getf r :isa)))
     (destructuring-bind (*nodes* *words* *keys* *pipes* *made* *said* *of* *used* *now* *dropped* *short* *card* *processor* *most* *checked* *other* *apart* *apart-of*)
@@ -582,7 +583,7 @@
                  ,@(loop for (nil gvar nil m) in dyn
                          collect `(setq words (+ words (ceiling ,gvar ,(getf m :per)))))
                  ,@(loop for m in paged
-                         collect `(setq words (+ words (* (+ ,(getf m :bands) 1) ,(getf m :pages)) (* ,(getf m :used) ,(page-words m)))))
+                         collect `(setq words (+ words (* (+ ,(getf m :bands) 1) ,(getf m :pages)) (* ,(getf m :used) ,(page-words m)) ,(if (getf m :card) (+ heads 64) 0))))
                  (+ (* draws ,+pixel-block-bytes+) (* 4 words) 512)))
              (defun ,ready ()
                ,(format nil "1 when ~(~A~)'s rows are complete, pipelines compile, and within GPU limits, else 0" isa)
@@ -597,7 +598,7 @@
                  ,@(loop for (nil gvar pvar m) in dyn
                          append `((setq ,pvar (ceiling ,gvar ,(getf m :per)) words (+ words ,pvar))))
                  ,@(loop for m in paged
-                         collect `(setq words (+ words (* (+ ,(getf m :bands) 1) ,(getf m :pages)) (* ,(getf m :used) ,(page-words m)))))
+                         collect `(setq words (+ words (* (+ ,(getf m :bands) 1) ,(getf m :pages)) (* ,(getf m :used) ,(page-words m)) ,(if (getf m :card) (+ heads 64) 0))))
                  ;; the blocks of the tables of sprites are those after the lines'. Another picture may have asked for a size since
                  ,@(when sprites `((when (= ,*apart* 1) (present-raster-apart ,(first (getf r :size)) ,(* h ng) ,now-w ,now-h) (setq draws (+ draws ,ng)))))
                  (when (= image 0) (setq image (present-raster-output ,now-w ,now-h)))
@@ -661,9 +662,22 @@
                                         (present-raster-put32 off (aref ,(getf m :table) j))
                                         (setq off (wrap 32 (+ off 4)))))
                                     (setq copies (+ table n))
+                                    ;; they begin at a multiple of 256 bytes, behind the room for the blocks of who makes some of them
+                                    ,@(when (getf m :card)
+                                        `((setq copies (- (ash (logand (+ base (* 4 (+ copies ,heads)) 255) #xFFFFFF00) -2) (ash base -2)))))
                                     ,(if (getf m :from)
-                                         `(dotimes (c ,(getf m :used))
-                                            (pixel-put-wmem (+ base (* 4 (+ copies (* c ,(page-words m))))) (aref ,(getf m :pool) c) ,(* 4 (page-words m))))
+                                         `(let ((c 0))
+                                            (declare (type u32 c))
+                                            (loop while (< c ,(getf m :used)) do
+                                              (let ((made ,(if (getf m :card)
+                                                               (destructuring-bind ((first at) form) (getf m :card)
+                                                                 `(let ((,first c) (,at (+ base (* 4 copies)))) (declare (type u32 ,first ,at)) ,form))
+                                                               0)))
+                                                (declare (type u32 made))
+                                                (when (= made 0)
+                                                  (pixel-put-wmem (+ base (* 4 (+ copies (* c ,(page-words m))))) (aref ,(getf m :pool) c) ,(* 4 (page-words m)))
+                                                  (setq made 1))
+                                                (setq c (+ c made)))))
                                          `(pixel-put-u32-array (+ base (* 4 copies)) ,(getf m :pool) (* ,(getf m :used) ,(page-words m))))
                                     (setq words (+ copies (* ,(getf m :used) ,(page-words m))))
                                     (dotimes (d draws)

@@ -417,3 +417,8 @@
   (cond ((logbitp 0 *gm20b-chan-event*) 0)
         ((gpuchan-waits-p) (if (>= *soc-us* *gpuchan-next*) 0 (min us (- *gpuchan-next* *soc-us*))))
         (t us)))
+
+(defun soc-gpu-settle ()
+  "a state is about to be saved or loaded: what the GPU drew is in memory, and no page is guarded"
+  (mx-flush-all-targets)
+  nil)

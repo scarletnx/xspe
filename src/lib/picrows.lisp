@@ -56,6 +56,10 @@
 ;;;; :FROM (p ADDRESS) instead of :MARKS and a FORM (nil): page P is the guest's wide memory at ADDRESS, one that is not written
 ;;;; while the picture is on its way (a picture taken whole, as a surface that is shown). Nothing is copied here then: the
 ;;;; processor's picture reads it there, and a graphics chip's gets it from there.
+;;;;
+;;;; :CARD ((C AT) FORM) beside :FROM: the graphics chip may have what is on some of those pages, and memory not yet. FORM is
+;;;; asked at copy C, the first of which lies at the byte AT of the upload space, a multiple of 256: how many copies from C on
+;;;; the graphics chip makes there itself, 0 for none. Four blocks of 256 bytes before AT are the form's own.
 
 (in-package :lib)
 
@@ -66,7 +70,7 @@
 
   (defun rows-memory-wrong (name key m)
     "what is wrong with M of :MEMORIES, or nil"
-    (destructuring-bind (file count var form &key page marks seen copies a-line words still zero-unmapped from) m
+    (destructuring-bind (file count var form &key page marks seen copies a-line words still zero-unmapped from card) m
       (declare (ignore var seen))
       (let* ((all (core::rf-count (core::regs-file key file))) (width (core::rf-width (core::regs-file key file))))
         (flet ((say (fmt &rest args) (format nil "define-picture-rows ~A: the memory ~A ~?" name (symbol-name file) fmt args)))
@@ -77,6 +81,7 @@
                 ((and (null page) zero-unmapped) (say "has no pages: no :ZERO-UNMAPPED"))
                 ((and (null page) a-line) (say "has no pages: no :A-LINE"))
                 ((and from (not page)) (say "has no pages: no :FROM"))
+                ((and card (not from)) (say "is not read where it lies (:FROM): no :CARD"))
                 ((and from (or form marks zero-unmapped)) (say "is read where it lies (:FROM): no form, no :MARKS and no :ZERO-UNMAPPED"))
                 ((and from (/= width 32)) (say "has words of ~D bits, and one that is read where it lies (:FROM) has 32" width))
                 ((and copies a-line) (say "has :COPIES ~D and :A-LINE ~D: one of them says the room" copies a-line))
@@ -99,14 +104,14 @@
     "M of :MEMORIES -> a plist: its file, words, form, and for one that has pages their size, the elements of a packed word,
      how many there are, and the room"
     (let ((wrong (rows-memory-wrong name key m))) (when wrong (error "~A" wrong)))
-    (destructuring-bind (file count var form &key page marks seen copies a-line words still zero-unmapped from) m
+    (destructuring-bind (file count var form &key page marks seen copies a-line words still zero-unmapped from card) m
       (let ((width (core::rf-width (core::regs-file key file))))
         (append (list :file file :count count :var var :form form :width width :per (if (<= width 8) 4 (if (<= width 16) 2 1)))
                 (when (and words (null page)) (list :words words))
                 (when still (list :still still))
                 (when page
                   (list :page page :pages (/ (or words count) page) :marks marks :seen (or seen '(p t)) :copies (or copies (rows-room (/ (or words count) page) page lines (if a-line (eval a-line) page)))
-                        :zero-unmapped zero-unmapped :from from))))))
+                        :zero-unmapped zero-unmapped :from from :card card))))))
 
   (defun rows-values-array (values)
     "When VALUES reads (AREF ARR 0)..(AREF ARR N-1) from one array ARR, return ARR; else NIL."

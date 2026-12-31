@@ -90,7 +90,10 @@ The BPMP (sys/nx/bpmp) runs the payload: an ARM7TDMI (src/isa/a32, the
 model arm7tdmi, with the a32-bus switch) whose every access goes through the
 soc's bus, the machine's time following its instructions; a frame of the
 run is the display's, and the DC's windows A to D, composed, go to the
-presenter. A device page with no block described holds what is written to it, named once with
+presenter. What the GPU drew stays on the host's graphics chip, its pages guarded, until
+somebody touches them; the display does not: the chip writes a shown target into the
+picture's place itself (sys/nx/bpmp/cardshow.lisp, on Vulkan), and only what it cannot
+goes through memory. The end of the run says how often each happened. A device page with no block described holds what is written to it, named once with
 `--log 1`. Hekate 6.5.5's payload brings up the clocks, DRAM's controllers,
 the PMIC over I2C, the display (DSI, the panel's id, the DC) and the SD card
 (SDMMC1, FAT32 through its MBR), and shows its console; with an SD card
@@ -282,7 +285,7 @@ In `hle` and `mle` a build takes `--keys`, `--title-keys` and `--update`, for a 
 | `--a57-span US` | 64 | only in an `lle` build: microseconds that Cortex-A57 cores at work run in one go while nothing is due (1 to 4096; 1: each by itself; with `--a57-turn 1` always so). A go ends before the next known event (a device's, a core's timer, the end of the ADSP's wait, the frame), and at once where a core reaches something that the others look at, sets a timer or reads the counter, which stands still meanwhile; after a read of it the next goes start at one microsecond again and double |
 | `--hook-verify` | off | only in an `hle` build: each call of a hook that says what it may touch (`:effects`: the C library's) runs the program's own code too, and the two are compared (src/os/horizon/nn/README.md, "The judge"). The threads run on the deterministic scheduler. The end of the run says how many calls agreed |
 | `--gpuwb` | on (`hle` >1 unit / det.), off (`mle`, 1-core `hle`) | only in `hle` and `mle`: a render target or compute writeback buffer that the GPU owns is written back on demand when the CPU touches its memory, by page traps (`host-gpuown-mbox`), falling back to eager sync when page guards are unavailable; defaults on in deterministic mode and multi-unit `hle`, off in `mle` and 1-core `hle` (pass `--no-gpuwb` to disable) |
-| `--no-gpuwb` | off | only in `hle` and `mle`: disable page-trap GPU-owned render-target / compute writeback retention and force eager synchronous writeback |
+| `--no-gpuwb` | off | disable page-trap GPU-owned render-target / compute writeback retention and force eager synchronous writeback. An `lle` build has the traps on without a flag: whatever reads or writes a page, a CPU or a device, is a load or a store of this process |
 | `--no-idle-skip` | off: of a loop that only waits, one turn is run and those alike up to the slice's or burst's end are counted | run every turn, interpreted or recompiled: the reference for the other way (`core/waitturn.lisp`; applies in `--deterministic` mode and `lle`) |
 | `--ldn-addr WHERE` | iface | only in an `hle` or `mle` build: the address of local play (ldn) on `--net lan` and `host`: `iface`, the host's interface's (127.0.0.N when it has none); `loop`, 127.0.0.N with the first N that no other console on this host has, for several consoles on one host (`src/os/horizon/service/ldnlan.lisp`) |
 

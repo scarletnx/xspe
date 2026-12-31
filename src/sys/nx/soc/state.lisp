@@ -67,6 +67,7 @@
 
 (defun soc-state-note ()
   "a state is about to be saved: the images it is made with, and the user's keys taken out"
+  (soc-gpu-settle)
   (soc-state-resume)
   (blk-state-note)
   (soc-user-keep)
@@ -80,6 +81,7 @@
 
 (defun soc-state-forget ()
   "a state is about to be loaded, over a run that has booted: its own fuses are kept"
+  (soc-gpu-settle)
   (soc-state-resume)
   (soc-ram-replaced)
   (soc-marked-code-replaced)

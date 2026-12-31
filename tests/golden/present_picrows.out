@@ -32,6 +32,10 @@ present: bus-card: pictures by the graphics chip 72, by the processor 24; memory
 a memory that is still: the first picture (0 16), the second (0 0), with other paints and their number (0 16)
 its number was forgotten: missed
 pixelpicture still cache and frozen capture: 3 pictures, reads 16 -> 0 -> 16, hashes match
+of 8 pages the graphics chip has 0 from 0 on: each page is whose it is, asked for (0 1 2 3 4 5 6 7)
+of 8 pages the graphics chip has 3 from 2 on: each page is whose it is, asked for (0 1 2 5 6 7)
+of 8 pages the graphics chip has 8 from 0 on: each page is whose it is, asked for (0)
+of 8 pages the graphics chip has 1 from 7 on: each page is whose it is, asked for (0 1 2 3 4 5 6 7)
 picture rows: arr-rows's register SHIFT holds 0000003F at most and is given 00000064: its low bits are taken
 arr-rows looped values and wide-reg check: 0 mismatches
 layerrows all-lines hoist: r0 reads 1 vs 16, 0 mismatches

@@ -126,7 +126,8 @@ endif()
 # the binary only: the entry
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 if(XSPE_MODE STREQUAL "lle")
-    list(PREPEND XSPE_MACHINE_MAIN ${PROJECT_SOURCE_DIR}/src/dev/soc/tegra/dcrows.lisp ${CMAKE_CURRENT_LIST_DIR}/bpmp/show.lisp)
+    list(PREPEND XSPE_MACHINE_MAIN ${PROJECT_SOURCE_DIR}/src/dev/soc/tegra/dcrows.lisp ${CMAKE_CURRENT_LIST_DIR}/bpmp/show.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/bpmp/cardshow.lisp)
 endif()
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)
 set(XSPE_MACHINE_ABI aapcs64)

@@ -88,7 +88,8 @@
      (:number "--a57-rate" *opt-a57-rate* "K" "Cortex-A57 instructions per BPMP tick (32*K per us; a model of speed, not a cycle count; default 1)" :range (1 65536))
      (:number "--a57-turn" *opt-a57-turn* "N" "instructions a Cortex-A57 core runs before the next one at work has its turn (default 128; 1: the finest order)" :range (1 65536))
      (:number "--a57-span" *opt-a57-span* "US" "microseconds that Cortex-A57 cores at work run in one go while nothing is due (default 64; 1: each by itself)" :range (1 4096))
-     (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the next event counted)")))
+     (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the next event counted)")
+     (:flag "--no-gpuwb" *opt-no-gpuwb* "what the GPU draws goes to memory at each of its semaphores, not when somebody touches it or never")))
   (t (define-machine-options "IMAGE: a Switch program: an NRO, an NSP or XCI (read in place, with the keys), or an ExeFS folder (main.npdm, main, subsdk*)"
        (:path "--keys" *opt-keys* "FILE" "prod.keys, read in place (default: ScarletNX's, in its data folder, else ~/.switch's)")
        (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
@@ -209,7 +210,12 @@
 ;; stays OFF in LLE (:boot-direct), MLE (:gpu-thread off + :threads-host on), and 1-core HLE unless --gpuwb is given.
 (defmacro nx-apply-gpuwb ()
   (build-case
-   (:boot-direct nil)
+   ;; the console's own kernel: one thread at a time is at the presenter (sys/nx/gpuchan), and whoever touches a page is a
+   ;; load or a store of this process, so the traps hold for every master of the bus
+   (:boot-direct
+    (let ((syms (and (find-package "DEV.GPU.NVGPU")
+                     (remove nil (list (find-symbol "*MX-GPUOWN-TRAP-ENABLED*" "DEV.GPU.NVGPU") (find-symbol "*MX-GPUOWN-CWB-ENABLED*" "DEV.GPU.NVGPU"))))))
+      `(progn ,@(loop for s in syms collect `(setq ,s (if (= *opt-no-gpuwb* 1) 0 1))))))
    (t
     (let ((sym (and (find-package "DEV.GPU.NVGPU")
                     (find-symbol "*MX-GPUOWN-TRAP-ENABLED*" "DEV.GPU.NVGPU")))

@@ -26,4 +26,5 @@ define-picture-rows DOT-ROWS: the memory CELLS has pages, and :MARKS say what of
 define-picture-rows DOT-ROWS: the memory CELLS has no pages: no :FROM
 define-picture-rows DOT-ROWS: the memory CELLS is read where it lies (:FROM): no form, no :MARKS and no :ZERO-UNMAPPED
 define-picture-rows DOT-ROWS: the memory CELLS has words of 8 bits, and one that is read where it lies (:FROM) has 32
+define-picture-rows DOT-ROWS: the memory CELLS is not read where it lies (:FROM): no :CARD
 [exit 0]

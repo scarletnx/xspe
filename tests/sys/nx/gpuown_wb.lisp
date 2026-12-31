@@ -650,6 +650,41 @@
           (unless (and (= (mx-gpuown-try-arm 3 #x10000000 #x4000) 1)
                        (= (core:rtc-unowned-dirty rc) 0))
             (error "gpuown_wb: (22) mx-gpuown-try-arm fast-path did not restore rtc-owned=1"))
+          ;; A target in two pieces of memory: both are owned and guarded; a piece that cannot be guarded leaves none; a fault in
+          ;; either brings the target back and takes both guards away
+          (let ((guards nil) (refuse 0))
+            (setf (symbol-function 'core:host-wmem-guard)
+                  (lambda (a s on)
+                    (cond ((and (= on 1) (= a refuse)) -1)
+                          (t (loop for p from a below (+ a s) by #x1000 do
+                               (setq guards (if (= on 1) (adjoin p guards) (remove p guards))))
+                             0))))
+            (flet ((fresh ()
+                     (gmmu-reset)
+                     (gmmu-map #x10000000 #x100010000 #x3000 0)
+                     (gmmu-map #x10003000 #x100090000 #x1000 0)
+                     (core:gpuown-reset core:*gpuown*)
+                     (core:rtcache-reset-of rc)
+                     (core:rtcache-record-of rc 3 301 1 #x10000000 64 64 37 0 0 256 0 #x4000 0)
+                     (core:rtcache-mark-dirty 301)))
+              (dolist (fault '(#x100011000 #x100090004))
+                (fresh)
+                (let* ((armed (mx-gpuown-arm 3 #x10000000 #x4000)) (n (length guards)) (owners (core:go-owners-active core:*gpuown*))
+                       (again (mx-gpuown-try-arm 3 #x10000000 #x4000)) (wb *test-wb-calls*) (land (mx-gpuown-land fault 0)))
+                  (format t "two pieces: armed ~D, ~D pages guarded, ~D owners, again ~D; a fault in #x~X lands ~D with ~D written back, ~D guarded and ~D owned after it~%"
+                          armed n owners again fault land (- *test-wb-calls* wb) (length guards) (core:go-owners-active core:*gpuown*))))
+              (fresh)
+              (setq refuse #x100090000)
+              (format t "the second one refused: armed ~D, ~D pages guarded, ~D owners~%"
+                      (mx-gpuown-arm 3 #x10000000 #x4000) (length guards) (core:go-owners-active core:*gpuown*)))
+            (setf (symbol-function 'core:host-wmem-guard) (lambda (a s on) (declare (ignore a s on)) 0))
+            (gmmu-reset)
+            (gmmu-map #x10000000 #x100010000 #x10000 0)
+            (core:gpuown-reset core:*gpuown*)
+            (core:rtcache-reset-of rc)
+            (core:rtcache-record-of rc 3 301 1 #x10000000 64 64 37 0 0 256 0 #x4000 0)
+            (core:rtcache-mark-dirty 301)
+            (mx-gpuown-arm 3 #x10000000 #x4000))
           ;; CWB displacing RT slot 3 MUST clear rtc-owned[3]=0 and restore rtc-unowned-dirty=1
           (unless (= (mx-gpuown-cwb-try-arm #x10000000 #x2000) 1)
             (error "gpuown_wb: (22) mx-gpuown-cwb-try-arm fresh failed"))
@@ -732,6 +767,7 @@
         (orig-cwb *mx-gpuown-cwb-enabled*)
         (orig-tr (symbol-function 'gmmu-translate))
         (orig-guard (symbol-function 'core:host-wmem-guard))
+        (orig-wbn (symbol-function 'present:gfx-win-wb-count))
         (guard-fail-pa 0)
         (unmap-mid 0))
     (unwind-protect
@@ -1237,6 +1273,7 @@
              (error "nx_gpuown_wb: (n2) mx-gpuown-on-present did not reset fault counter")))
       (setf (symbol-function 'gmmu-translate) orig-tr
             (symbol-function 'core:host-wmem-guard) orig-guard
+            (symbol-function 'present:gfx-win-wb-count) orig-wbn
             *mx-gpuown-trap-enabled* orig-trap
             *mx-gpuown-cwb-enabled* orig-cwb)))
   (mx-gpuown-release-all)

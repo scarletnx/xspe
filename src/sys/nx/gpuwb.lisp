@@ -337,6 +337,14 @@
           (setq cur (wrap 64 (+ cur #x1000))))))
     pa0))
 
+(defun mx-gpuown-run (gva span pa)
+  "how many of the SPAN bytes from GVA lie one after the other in memory from PA, GVA's place, on"
+  (declare (type (unsigned-byte 64) gva span pa))
+  (let ((n (- #x1000 (logand gva #xFFF))))
+    (declare (type (unsigned-byte 64) n))
+    (loop while (and (< n span) (= (gmmu-translate (wrap 64 (+ gva n))) (wrap 64 (+ pa n)))) do (setq n (+ n #x1000)))
+    (min n span)))
+
 (defun mx-gpuown-guard-span (pa span on)
   "Arm (ON = 1) or lower (ON = 0) host-wmem-guard on the page-aligned wide-memory span [PA, PA + SPAN)."
   (declare (type (unsigned-byte 64) pa span) (type (unsigned-byte 8) on))
@@ -514,7 +522,9 @@ host page of SLOT's full span (from saved PA/span and/or GVA-HINT/SPAN-HINT), an
 sibling owners (slot, gva, span) into *MX-GPUOWN-PREP-SIB-* starting at NSIB -> new NSIB."
   (declare (type (unsigned-byte 32) slot nsib) (type (unsigned-byte 64) gva-hint span-hint))
   (let ((saved-pa (if (< slot core:+gpuown-max+) (aref *mx-gpuown-pa* slot) 0))
-        (saved-span (if (< slot core:+gpuown-max+) (aref *mx-gpuown-span* slot) 0))
+        (saved-span (if (and (< slot core:+gpuown-max+) (/= (aref *mx-gpuown-gva* slot) 0))
+                        (mx-gpuown-run (aref *mx-gpuown-gva* slot) (aref *mx-gpuown-span* slot) (aref *mx-gpuown-pa* slot))
+                        0))
         (nq 0))
     (declare (type (unsigned-byte 64) saved-pa saved-span) (type (unsigned-byte 32) nq))
     (mx-gpuown-release-slot slot)
@@ -704,36 +714,61 @@ triggering core:gpuown-touch cooldowns; respects OWN=1 :only-target CPU matching
     (core:rtcache-set-owned present:*rtcache* (aref *mx-gpuown-disp-slots* i) 0))
   nil)
 
-(defun mx-gpuown-arm (slot gva span)
-  "Claim GPU-resident ownership of RT SLOT over [GVA, GVA + SPAN) and arm host-wmem-guard.
-Releases any prior entry for SLOT first and arms host-wmem-guard before mutating core:*gpuown* so
+(defun mx-gpuown-slot-bytes (slot)
+  "how many bytes of memory SLOT owns, in all its pieces"
+  (declare (type (unsigned-byte 32) slot))
+  (let ((o core:*gpuown*) (sum 0))
+    (declare (type core:gpuown o) (type (unsigned-byte 64) sum))
+    (dotimes (i (core:go-active-count o) sum)
+      (let ((s (aref (core:go-active o) i)))
+        (declare (type (unsigned-byte 32) s))
+        (when (and (= (aref (core:go-kind o) s) core:+gpuown-kind-owner+) (= (aref (core:go-resource o) s) slot))
+          (setq sum (+ sum (aref (core:go-size o) s))))))))
+
+(defun mx-gpuown-arm-run (slot pa span)
+  "Claim ownership of the piece [PA, PA + SPAN) of RT SLOT and arm host-wmem-guard before mutating core:*gpuown*, so that
 displaced overlapping owners are never lost on guard failure. Returns 1 on success, else 0."
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) pa span))
+  (when (or (= pa 0)
+            (/= (core:gpuown-granule-cooldown-p core:*gpuown* pa span) 0)
+            (/= (mx-gpuown-adaptive-cooldown-p pa span) 0)
+            (< (mx-gpuown-guard-span pa span 1) 0))
+    (return-from mx-gpuown-arm-run 0))
+  (let ((ndisp (mx-gpuown-snapshot-overlapping-rts pa span slot)))
+    (declare (type (unsigned-byte 32) ndisp))
+    (setq *mx-gpuown-gen* (wrap 64 (+ *mx-gpuown-gen* 1)))
+    (when (= (core:gpuown-begin core:*gpuown* pa span slot 0 *mx-gpuown-gen*) 0)
+      (mx-gpuown-unguard-span pa span)
+      (return-from mx-gpuown-arm-run 0))
+    (mx-gpuown-clear-overlapping-rts ndisp))
+  1)
+
+(defconstant +mx-gpuown-pieces+ 32)     ; of memory that one target may lie in
+
+(defun mx-gpuown-arm (slot gva span)
+  "Claim GPU-resident ownership of RT SLOT over [GVA, GVA + SPAN) and arm host-wmem-guard, piece by piece of memory: the
+pages that a console's own kernel gives lie anywhere. Releases any prior entry for SLOT first. Returns 1 when all of it is
+owned, else 0, and none is."
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) gva span))
-  (when (or (= *mx-gpuown-trap-enabled* 0) (>= slot core:+gpuown-max+) (= span 0))
+  (when (or (= *mx-gpuown-trap-enabled* 0) (>= slot core:+gpuown-max+) (= span 0) (= gva 0))
     (return-from mx-gpuown-arm 0))
   (when (= *mx-gpuown-page-inited* 0)
     (mx-gpuown-init-page-size))
   (mx-gpuown-release-slot slot)
-  (let ((pa (mx-gpuown-contiguous-pa gva span)))
-    (declare (type (unsigned-byte 64) pa))
-    (when (or (= pa 0)
-              (/= (core:gpuown-granule-cooldown-p core:*gpuown* pa span) 0)
-              (/= (mx-gpuown-adaptive-cooldown-p pa span) 0))
-      (return-from mx-gpuown-arm 0))
-    (when (< (mx-gpuown-guard-span pa span 1) 0)
-      (return-from mx-gpuown-arm 0))
-    (let ((ndisp (mx-gpuown-snapshot-overlapping-rts pa span slot)))
-      (declare (type (unsigned-byte 32) ndisp))
-      (setq *mx-gpuown-gen* (wrap 64 (+ *mx-gpuown-gen* 1)))
-      (when (= (core:gpuown-begin core:*gpuown* pa span slot 0 *mx-gpuown-gen*) 0)
-        (mx-gpuown-unguard-span pa span)
-        (return-from mx-gpuown-arm 0))
-      (mx-gpuown-clear-overlapping-rts ndisp))
-    (setf (aref *mx-gpuown-gva* slot) gva
-          (aref *mx-gpuown-span* slot) span
-          (aref *mx-gpuown-pa* slot) pa)
-    (core:rtcache-set-owned present:*rtcache* slot 1)
-    1))
+  (let ((at gva) (left span) (n 0))
+    (declare (type (unsigned-byte 64) at left) (type (unsigned-byte 32) n))
+    (loop while (> left 0) do
+      (let* ((pa (gmmu-translate at)) (run (if (= pa 0) 0 (mx-gpuown-run at left pa))))
+        (declare (type (unsigned-byte 64) pa run))
+        (when (or (= pa 0) (= n +mx-gpuown-pieces+) (= (mx-gpuown-arm-run slot pa run) 0))
+          (mx-gpuown-release-slot slot)
+          (return-from mx-gpuown-arm 0))
+        (setq at (wrap 64 (+ at run)) left (- left run) n (+ n 1)))))
+  (setf (aref *mx-gpuown-gva* slot) gva
+        (aref *mx-gpuown-span* slot) span
+        (aref *mx-gpuown-pa* slot) (gmmu-translate gva))
+  (core:rtcache-set-owned present:*rtcache* slot 1)
+  1)
 
 (defun mx-gpuown-try-arm (slot gva span)
   "Ensure GPU-resident ownership + host-wmem-guard is armed for RT SLOT over [GVA, GVA + SPAN).
@@ -754,7 +789,7 @@ Returns 1 if SLOT is now GPU-owned (caller may skip eager writeback), else 0."
         (when (and (< s core:+gpuown-max+)
                    (= (aref (core:go-resource o) s) slot)
                    (= (aref (core:go-base o) s) saved-pa)
-                   (= (aref (core:go-size o) s) span))
+                   (or (= (aref (core:go-size o) s) span) (= (mx-gpuown-slot-bytes slot) span)))
           (core:rtcache-set-owned present:*rtcache* slot 1)
           (return-from mx-gpuown-try-arm 1)))))
   (mx-gpuown-arm slot gva span))
@@ -1845,7 +1880,8 @@ owners are landed and unguarded before mx-before-read."
              (setq gva (aref *mx-gpuown-gva* slot)
                    span (aref *mx-gpuown-span* slot)
                    saved-pa (aref *mx-gpuown-pa* slot)
-                   saved-span (aref *mx-gpuown-span* slot))
+                   ;; its first piece; the others are released with the target's write-back
+                   saved-span (if (= gva 0) 0 (mx-gpuown-run gva span saved-pa)))
              (setf (aref *mx-gpuown-gva* slot) 0
                    (aref *mx-gpuown-span* slot) 0
                    (aref *mx-gpuown-pa* slot) 0)

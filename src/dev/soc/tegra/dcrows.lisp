@@ -25,6 +25,13 @@
 (defparameter *tdc-r-high* 0)
 (define-run-variables *tdc-r-program* *tdc-r-pages* *tdc-r-need* *tdc-r-base* *tdc-r-wide* *tdc-r-high*)
 
+(declaim (notinline tdc-card-copies))
+(defun tdc-card-copies (c at)
+  "of the picture's copies, the first of which lies at AT in the upload space, how many from C on the graphics chip makes
+   itself, as it has what is on those pages and memory has not. Here none: a machine whose GPU draws them defines it again"
+  (declare (type u32 c at) (ignore c at))
+  0)
+
 (defmacro define-tdc-rows ()
   "the picture's rows: the registers of a window are the arrays of TDC-PREPARE's plan, whose places past *TDC-P-N* hold an older frame's"
   `(define-picture-rows tdc-rows
@@ -43,7 +50,8 @@
                       append (loop for n below 4 collect `((,r ,n) (if (< ,n *tdc-p-n*) (aref ,a ,n) 0)))))
      ;; taken once, as the picture begins: a surface that is shown is not drawn into
      :memories ((isa.tegradc::memory 4194304 i nil
-                  :page 1024 :copies 4096 :from (p (aref *tdc-r-pages* p)) :seen (p (< (logand p 1023) (aref *tdc-r-need* (ash p -10))))))))
+                  :page 1024 :copies 4096 :from (p (aref *tdc-r-pages* p)) :seen (p (< (logand p 1023) (aref *tdc-r-need* (ash p -10))))
+                  :card ((c at) (tdc-card-copies c at))))))
 (define-tdc-rows)
 
 (defun tdc-rows-reach (slot)

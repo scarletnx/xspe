@@ -315,7 +315,7 @@
     #:+rtwb-copy+ #:+rtwb-bswap32+ #:+rtwb-bswap16+
     #:+rtwb-z32f-s8+ #:+rtwb-s8-z24+ #:+rtwb-z24-s8+ #:+rtwb-z24-x8+
     #:rtwbgrv-mode-of-zcode #:rtwbgrv-mode-of-xfm #:rtwbgrv-body
-    #:rtwbgrv-close #:rtwbgrv-reset #:present-gpu-rtwb #:*present-rtwb-gpu-dispatches*
+    #:rtwbgrv-close #:rtwbgrv-reset #:present-gpu-rtwb #:present-gpu-rtwb-at #:*present-rtwb-gpu-dispatches*
     ;; shared core:grv texture format repack & stencil extraction compute shader (texrepackgrv.lisp, detile.lisp)
     #:+texrepack-stencil4+ #:+texrepack-stencil8+
     #:+texrepack-ds-s8z24+ #:+texrepack-ds-z24+

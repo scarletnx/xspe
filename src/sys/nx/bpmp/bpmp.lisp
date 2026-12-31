@@ -851,6 +851,10 @@
         (present:present-show-black)))
   nil)
 
+;; show.lisp, which a binary loads after the presenter, defines it again
+(declaim (notinline bpmp-show-say))
+(defun bpmp-show-say () "how the display's pictures got what the GPU drew. Here nothing" nil)
+
 (defun bpmp-say-summary ()
   (say 0 "bpmp: instructions " (udec *bpmp-insns*) ", machine time " (udec (floor *soc-us* 1000)) " ms, pc "
        (hex (arm-pc *bpmp*) 8) ", display frames " (udec (fb-frames *dc*)) ", unmapped accesses "
@@ -860,6 +864,7 @@
       (say 0 "bpmp: the display shows " (udec (fb-width *dc*)) " x " (udec (fb-height *dc*)) " at "
            (hex (fb-addr *dc*) 8) ", hash " (hex (tdc-hash *dc* *mc*) 8))
       (say 0 "bpmp: the display shows nothing"))
+  (bpmp-show-say)
   (let ((card (sdhci-card *sdmmc1*)))
     (when (sd-present-p card)
       (say 0 "bpmp: the SD card: " (udec (floor (* 512 (sd-blocks card)) 1048576)) " MiB, "

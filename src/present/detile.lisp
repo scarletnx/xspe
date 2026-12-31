@@ -787,6 +787,14 @@
             (host-vk-destroy-shader-module (pr-device p) mod 0))))))
   *rtwbgrv-pipe*)
 
+;; the block that RTWBGRV-BODY reads, 16 words at the upload space's byte AT; the words of SRC, AUX and DST count from there
+(defun rtwb-head (at w h src-w aux-w dst-w wb bh row-bytes mode flags src-pitch-w dst-words src-lim grid-w)
+  (declare (type u32 at w h src-w aux-w dst-w wb bh row-bytes mode flags src-pitch-w dst-words src-lim grid-w))
+  (macrolet ((put (&rest words)
+               `(progn ,@(loop for v in words for k from 0 collect `(host-vkp-put32 (+ at ,(* 4 k)) ,v)))))
+    (put w h src-w aux-w dst-w wb bh row-bytes mode flags src-pitch-w w dst-words src-lim grid-w 0))
+  nil)
+
 (defun present-gpu-rtwb (p img w h d-hbpp s-hbpp wb bh row-bytes mode flags dst-bytes)
   "Copy RT IMG (W x H) on Vulkan, dispatch shared core:grv RTWBGRV-BODY retile+pack, and read DST-BYTES into
    the presenter's readback buffer at offset 0 -> 1 on GPU hit, 0 to fall back to CPU."
@@ -850,23 +858,7 @@
           (when (> s-hbpp 0)
             (when (= (host-vkp-copy-image-to-upload img w h (+ at aux-off) 1 4) 0)
               (return-from present-gpu-rtwb 0)))
-          ;; Write 64B header (words 0..15)
-          (host-vkp-put32 at w)
-          (host-vkp-put32 (+ at 4) h)
-          (host-vkp-put32 (+ at 8) src-w)
-          (host-vkp-put32 (+ at 12) aux-w)
-          (host-vkp-put32 (+ at 16) dst-w)
-          (host-vkp-put32 (+ at 20) wb)
-          (host-vkp-put32 (+ at 24) bh)
-          (host-vkp-put32 (+ at 28) row-bytes)
-          (host-vkp-put32 (+ at 32) mode)
-          (host-vkp-put32 (+ at 36) flags)
-          (host-vkp-put32 (+ at 40) src-pitch-w)
-          (host-vkp-put32 (+ at 44) w)
-          (host-vkp-put32 (+ at 48) dst-words)
-          (host-vkp-put32 (+ at 52) src-lim)
-          (host-vkp-put32 (+ at 56) grid-w)
-          (host-vkp-put32 (+ at 60) 0)
+          (rtwb-head at w h src-w aux-w dst-w wb bh row-bytes mode flags src-pitch-w dst-words src-lim grid-w)
           (when (= (host-vkp-compute-dispatch pipe at 0 0 gx gy 1) 0)
             (return-from present-gpu-rtwb 0))
           (setf (pr-pipeline p) 0
@@ -878,6 +870,35 @@
           (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
           (setq *present-rtwb-gpu-dispatches* (+ *present-rtwb-gpu-dispatches* 1))
           1))))))
+
+(defun present-gpu-rtwb-at (p img w h hbpp wb bh row-bytes mode flags head to words)
+  "PRESENT-GPU-RTWB's work for a colour target, recorded and not waited for: WORDS of it in the guest's layout at the upload
+   space's byte TO, which a later dispatch of the same frame reads. HEAD: 64 bytes before TO for the block, at a multiple of
+   256 -> 1, or 0: nothing was recorded"
+  (declare (type present p) (type u32 img w h hbpp wb bh row-bytes mode flags head to words))
+  (let ((pipe (rtwbgrv-pipeline-of p)) (chunk (max 1 (host-vkp-upload-chunk)))
+        (src-bytes64 (* (the u64 w) h hbpp)))
+    (declare (type u64 pipe src-bytes64) (type u32 chunk))
+    (when (or (= pipe 0) (= (pr-open p) 0) (= (pr-cb p) 0) (= img 0) (= words 0) (/= (logand (* w hbpp) 3) 0) (/= (logand head 255) 0)
+              (> src-bytes64 (the u64 (present-detile-window))))
+      (return-from present-gpu-rtwb-at 0))
+    (let* ((src (logand (+ (pr-upload p) 255) (lognot 255))) (end (+ (the u64 src) src-bytes64))
+           (gx (min (ash (+ words 63) -6) 32768)) (gy (floor (+ (ash (+ words 63) -6) gx -1) gx)))
+      (declare (type u32 src gx gy) (type u64 end))
+      ;; all of it in the chunk of HEAD, and in what the shader sees from there
+      (when (or (> end (pr-upload-size p)) (/= (floor head chunk) (floor src chunk)) (> gy 65535)
+                (not (detile-block-room-p p head (wrap 32 (- end head)))))
+        (return-from present-gpu-rtwb-at 0))
+      (present-end-pass p)
+      (when (= (host-vkp-copy-image-to-upload img w h src hbpp 0) 0) (return-from present-gpu-rtwb-at 0))
+      (let ((src-w (ash (- src head) -2)) (pitch (ash (* w hbpp) -2)))
+        (declare (type u32 src-w pitch))
+        (rtwb-head head w h src-w 0 (ash (- to head) -2) wb bh row-bytes mode flags pitch words (+ src-w (* pitch h) -1) (* 64 gx)))
+      (setf (pr-upload p) (wrap 32 end) (pr-pipeline p) 0)
+      (when (= (host-vkp-compute-dispatch pipe head 0 0 gx gy 1) 0) (return-from present-gpu-rtwb-at 0))
+      ;; the picture's own dispatch reads what this one writes
+      (host-vkp-raster-barrier 2 1 1)
+      1)))
 
 ;;; ---- host-neutral grv compute texture format repack & stencil extraction (texrepackgrv.lisp) -----------------
 
