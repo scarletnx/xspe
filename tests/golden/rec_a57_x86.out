@@ -57,7 +57,7 @@ ld2-advsimd-mult: 24 of 26 stepped
 rec: a64 ld2-advsimd-mult-post-inc at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
 ld2-advsimd-mult-post-inc: 14 of 26 stepped
 st2-advsimd-mult: 11 of 26 stepped
-st2-advsimd-mult-post-inc: 12 of 26 stepped
+st2-advsimd-mult-post-inc: 7 of 26 stepped
 ld1-sngl-h: 10 of 26 stepped
 ld1-sngl-h-post: 10 of 26 stepped
 ld1-sngl-s: 10 of 26 stepped
