@@ -128,6 +128,7 @@ PREFERRED_HOST_KEYS: dict[str, list[str]] = {
     "dxil": ["dxil-scalar", "dxil-gpu"],
     "i915": ["i915-scalar"],
     "adreno": ["ir3-scalar"],
+    "usse": ["usse-float"],
 }
 
 # Custom host constructor functions in src/isel/<pair>.lisp -> (fn_name, arity_kind)
@@ -162,7 +163,6 @@ HOST_CONSTRUCTORS: dict[str, tuple[str, str]] = {
     "p11": ("p11-host", "isa"),
     "prop1": ("prop1-host", "zero"),
     "sh": ("sh-host", "isa"),
-    "usse": ("usse-host", "zero"),
 }
 
 PAIR_NAME_RE = re.compile(

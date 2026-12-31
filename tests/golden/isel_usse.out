@@ -1,3 +1,4 @@
+usse host table: 12 tiles
 mul [500] v32nmad-mul: 1 words
   08244785A0040002 v32nmad-mul swz-a=1 swz-b=1 src2-swiz=4 mask=15 swz-c=1 dest-bank=1 src1-bank=2 src2-bank=2 swz-d=8 src2-n=2
 mad [500] vmad2: 2 words
