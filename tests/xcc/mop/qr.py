@@ -27,7 +27,8 @@ for i in range(struct.unpack_from(E + "H", f, 56 if c64 else 44)[0]):
         d = f[off:off + fs]; k = d.find(trap); hits = []
         while k >= 0: hits.append(va + k); k = d.find(trap, k + 1)
 port = 20000 + os.getpid() % 20000
-p = subprocess.Popen(["qemu-system-" + qemu, "-M", "none", "-cpu", cpu, "-m", "256M", "-S", "-display", "none", "-monitor", "none",
+p = subprocess.Popen(["qemu-system-" + qemu, "-M", "virt" if qemu == "hexagon" else "none",  # its CPU wants a board's TLB
+                      "-cpu", cpu, "-m", "256M", "-S", "-display", "none", "-monitor", "none",
                       "-serial", "none", "-gdb", "tcp:127.0.0.1:%d" % port], stderr=subprocess.PIPE)
 status = None
 try:
