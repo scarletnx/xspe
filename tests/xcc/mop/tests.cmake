@@ -49,6 +49,7 @@ endforeach()
 
 # machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
+    "frv|frv-elf|own"
     "mep|mep-elf|own"
     "v810|v810-elf|own"
     "ft32|ft32-elf|own"
