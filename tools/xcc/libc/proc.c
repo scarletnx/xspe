@@ -248,6 +248,78 @@ execvp(const char *f, char *const a[])
 	return -1;
 }
 
+/* run CMD with /bin/sh -c ([POSIX] system): NULL checks whether a shell is
+ * available; otherwise ignore SIGINT/SIGQUIT and block SIGCHLD in the parent
+ * while waiting on the child (retrying waitpid on EINTR), restoring them before
+ * returning, and exit the child with 127 if exec fails */
+int
+system(const char *cmd)
+{
+	struct sigaction ign, old_int, old_quit;
+	sigset_t chld, old_mask;
+	int have_int = 0, have_quit = 0, have_mask = 0;
+	int status = -1, saved_errno = 0;
+	pid_t pid;
+
+	if (cmd == NULL) {
+		int e = errno;
+		int ok = access("/bin/sh", X_OK) == 0 ? 1 : 0;
+
+		errno = e;
+		return ok;
+	}
+	memset(&ign, 0, sizeof ign);
+	ign.sa_handler = SIG_IGN;
+	sigemptyset(&ign.sa_mask);
+	if (sigaction(SIGINT, &ign, &old_int) == 0)
+		have_int = 1;
+	if (sigaction(SIGQUIT, &ign, &old_quit) == 0)
+		have_quit = 1;
+	sigemptyset(&chld);
+	sigaddset(&chld, SIGCHLD);
+	if (sigprocmask(SIG_BLOCK, &chld, &old_mask) == 0)
+		have_mask = 1;
+
+	pid = fork();
+	if (pid == 0) {
+		char *argv[4];
+
+		if (have_int)
+			sigaction(SIGINT, &old_int, NULL);
+		if (have_quit)
+			sigaction(SIGQUIT, &old_quit, NULL);
+		if (have_mask)
+			sigprocmask(SIG_SETMASK, &old_mask, NULL);
+		argv[0] = (char *)"sh";
+		argv[1] = (char *)"-c";
+		argv[2] = (char *)cmd;
+		argv[3] = NULL;
+		execv("/bin/sh", argv);
+		_exit(127);
+	}
+	if (pid < 0) {
+		saved_errno = errno;
+	} else {
+		while (waitpid(pid, &status, 0) < 0) {
+			if (errno != EINTR) {
+				status = -1;
+				saved_errno = errno;
+				break;
+			}
+		}
+	}
+
+	if (have_int)
+		sigaction(SIGINT, &old_int, NULL);
+	if (have_quit)
+		sigaction(SIGQUIT, &old_quit, NULL);
+	if (have_mask)
+		sigprocmask(SIG_SETMASK, &old_mask, NULL);
+	if (status == -1)
+		errno = saved_errno;
+	return status;
+}
+
 /* ---- files and directories ---- */
 
 mode_t umask(mode_t m) { return (mode_t)__xcc_sys(XCC_SYS_UMASK, m, 0, 0, 0, 0, 0); }

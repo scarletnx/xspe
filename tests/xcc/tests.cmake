@@ -847,6 +847,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_sysctl
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
                 -DRUN_HOST=ON -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_sysctl -P ${cc_t}/sysctl.cmake)
+        add_test(NAME xcc_system
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/system.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_system -P ${cc_t}/system.cmake)
         add_test(NAME xcc_threads_sockets
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/threads_sockets.c
                 -DCBCAOT=$<TARGET_FILE:cbcaot>
@@ -891,7 +894,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 c2host cas128_wait ccline constant_saves divwidths dwarf dynelf_custom dynelf_own dynelf_system exec
                 exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostind hostos_waitprobe ir_inline_sqrt
                 itimer_stat_dir ldsink local_color mainret noreturn opt qsort_malloc randprog range realpath rlimit_cpuid
-                runtime_above_image stream_lex switch switchgen sys_ext sysctl tail thread tls_align weak)
+                runtime_above_image stream_lex switch switchgen sys_ext sysctl system tail thread tls_align weak)
             if(TEST xcc_${name})
                 set_property(TEST xcc_${name} APPEND PROPERTY LABELS build:cbcaot)
             endif()
