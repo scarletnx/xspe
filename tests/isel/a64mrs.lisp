@@ -1,4 +1,4 @@
-;;;; a64mrs.lisp - pure EL0 A64 MRS splits lower natively on x86-64 via the generalized solver.
+;;;; a64mrs.lisp - EL0 A64 MRS splits (slot reads, constants, and clock counter defcall) lower natively on x86-64.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isel)
@@ -8,7 +8,9 @@
                   isa.a64::mrs-nzcv
                   isa.a64::mrs-fpcr
                   isa.a64::mrs-fpsr
-                  isa.a64::mrs-cntfrq-el0))
+                  isa.a64::mrs-cntfrq-el0
+                  isa.a64::mrs-cntpct-el0
+                  isa.a64::mrs-cntvct-el0))
        (fails 0))
   (multiple-value-bind (plans refusals)
       (guest-plans 'isa.a64::a64 (isel-host :x86) :names targets)
@@ -27,5 +29,16 @@
            (direct (and (equal conds '((/= isa.a64::rt 31)))
                         (equal rhs '(((:gpr isa.a64::rt) :leaf (:slot tpidrro)))))))
       (format t "mrs-tpidrro-el0 direct slot read: ~:[FAIL~;OK~]~%" direct)
-      (unless direct (incf fails))))
+      (unless direct (incf fails)))
+    (dolist (clk '(isa.a64::mrs-cntpct-el0 isa.a64::mrs-cntvct-el0))
+      (let* ((variants (cdr (assoc clk plans)))
+             (v-reg (find '((/= isa.a64::rt 31)) variants :key #'second :test #'equal))
+             (v-zr  (find '((= isa.a64::rt 31)) variants :key #'second :test #'equal))
+             (call-ok (and v-reg
+                           (equal (car (first (third v-reg))) '(:call isa.a64::a64-read-counter))
+                           (equal (second (third v-reg))
+                                  '((:gpr isa.a64::rt) :leaf (:call-result isa.a64::a64-read-counter 64)))))
+             (zr-ok (and v-zr (null (third v-zr)))))
+        (format t "~(~A~) direct defcall + xzr no-op: ~:[FAIL~;OK~]~%" clk (and call-ok zr-ok))
+        (unless (and call-ok zr-ok) (incf fails)))))
   (format t "~:[FAIL~;PASS~]~%" (= fails 0)))

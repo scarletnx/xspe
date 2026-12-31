@@ -57,6 +57,13 @@
   (declare (type a64 cpu) (ignore cpu))
   (host-a64-counter +a64-cntfrq+))
 
+;; Declared call effect for CNTPCT_EL0 / CNTVCT_EL0 so isel and the recompiler lower clock MRS
+;; natively to a direct entry call to the machine's A64-COUNTER hook without interpreter fallback.
+(defcall a64-read-counter (cpu a64) () (unsigned-byte 64)
+  (:memory nil :channels nil :blocking nil :registers nil :flags nil :end-block nil
+   :doc "CNTPCT_EL0 / CNTVCT_EL0: read the machine's system counter (A64-COUNTER)")
+  (a64-counter cpu))
+
 ;; o0:op1:CRn:CRm:op2 as one number
 (defmacro sysreg-key (o0 op1 crn crm op2)
   `(logior (ash ,o0 14) (ash ,op1 11) (ash ,crn 7) (ash ,crm 3) ,op2))
@@ -191,8 +198,8 @@
               (logior (ash (if (and lo (= a 1)) (bit-at v 2) (a64-serror cpu)) 8)
                       (ash (if (and lo (= h 1)) (bit-at v 1) (a64-irq cpu)) 7)
                       (ash (if (and lo (= f 1)) (bit-at v 0) (a64-fiq cpu)) 6))))
-      (:cntpct '(a64-counter cpu))
-      (:cntvct '(timer-count t))
+      (:cntpct '(a64-read-counter cpu))
+      (:cntvct '(wrap 64 (- (a64-read-counter cpu) (sreg cntvoff-el2))))
       (:tval-p '(wrap 32 (- (sreg cntp-cval-el0) (timer-count nil))))
       (:tval-v '(wrap 32 (- (sreg cntv-cval-el0) (timer-count t))))
       (:tval-hp '(wrap 32 (- (sreg cnthp-cval-el2) (timer-count nil))))
@@ -302,9 +309,9 @@
              ((or (= key (sysreg 3 14 0 1)) (= key (sysreg 3 14 0 2))) (set-x rt 64 (a64-counter cpu)))
              (t (raise :illegal)))))))
 
-;; Pure EL0 MRS splits: fixed sysreg encodings match before generic MRS (decode-tree orders by mask
-;; specificity) so the generalized solver lowers them natively to guest slot reads without calling
-;; the interpreter. Side-effecting / host-hooked sysregs (CNTVCT_EL0, CNTPCT_EL0) stay in generic MRS.
+;; EL0 MRS splits: fixed sysreg encodings match before generic MRS (decode-tree orders by mask
+;; specificity) so the generalized solver lowers them natively (guest slot reads, build constants,
+;; or declared A64-READ-COUNTER calls for CNTPCT_EL0/CNTVCT_EL0) without calling the interpreter.
 (defa64x mrs-tpidrro-el0 mrs ((o0 1) (op1 3) (crn 13) (crm 0) (op2 3))
   (:doc "mrs tpidrro_el0")
   (set-x rt 64 (reg tpidrro)))
@@ -327,13 +334,20 @@
   (feature-case (:el3 (progn (fp-access-check) (set-x rt 64 (reg fpsr))))
                 (t (set-x rt 64 (reg fpsr)))))
 
-;; CNTFRQ_EL0 is a build constant at EL0 (in :el3 it is writable and gated by CNTKCTL_EL1).
+;; CNTFRQ_EL0, CNTPCT_EL0 and CNTVCT_EL0 at EL0 (in :el3, define-a57-sysreg-forms emits
+;; mrs-cntpct-el0 and mrs-cntvct-el0 with CNTKCTL_EL1 / CNTHCTL_EL2 traps and CNTVOFF_EL2).
 (defmacro when-a64-el0-only (&body forms)
   (unless (a64-has :el3) `(progn ,@forms)))
 (when-a64-el0-only
   (defa64x mrs-cntfrq-el0 mrs ((o0 1) (op1 3) (crn 14) (crm 0) (op2 0))
     (:doc "mrs cntfrq_el0")
-    (set-x rt 64 +a64-cntfrq+)))
+    (set-x rt 64 +a64-cntfrq+))
+  (defa64x mrs-cntpct-el0 mrs ((o0 1) (op1 3) (crn 14) (crm 0) (op2 1))
+    (:doc "mrs cntpct_el0")
+    (set-x rt 64 (a64-read-counter cpu)))
+  (defa64x mrs-cntvct-el0 mrs ((o0 1) (op1 3) (crn 14) (crm 0) (op2 2))
+    (:doc "mrs cntvct_el0")
+    (set-x rt 64 (a64-read-counter cpu))))
 
 (defa64 msr-reg (:doc "msr")
   (feature-case

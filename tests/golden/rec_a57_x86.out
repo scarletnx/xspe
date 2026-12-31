@@ -75,7 +75,7 @@ st2-sngl-h-post: 10 of 26 stepped
 st2-sngl-s: 11 of 26 stepped
 st2-sngl-s-post: 10 of 26 stepped
 each load and store with a plan, 213 of them in 12 forms, pages found or not: 0 differ, 28 stepped in part
-MRS and MSR of a register, 37 forms at EL1h, EL1t and EL0: 0 differ, 0 stepped at EL1h
+MRS and MSR of a register, 39 forms at EL1h, EL1t and EL0: 0 differ, 0 stepped at EL1h
 invariant MRS, 6 words: 0 differ, 0 stepped
 mpidr el3/el2/ns-el1/s-el1: 0 differ, 0 stepped
 400 blocks of 24 loads, stores and sums mixed: 0 differ, most native

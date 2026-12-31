@@ -32,8 +32,14 @@
 (declaim (type isa.a64::a64 *a* *b*))
 (defvar *a* (isa.a64::make-a64))
 (defvar *b* (isa.a64::make-a64))
-(declaim (type u8 *mmio-sel*))
+(declaim (type u8 *mmio-sel*) (type u64 *test-counter*))
 (defvar *mmio-sel* 0)
+(defparameter *test-counter* #x1000)
+
+(defun isa.a64::a64-counter (cpu)
+  (declare (type isa.a64::a64 cpu) (ignore cpu))
+  (setq *test-counter* (wrap 64 (+ *test-counter* 1)))
+  *test-counter*)
 
 ;; Redefine bus write32 so a store to +MMIO+ asserts/clears the active CPU's IRQ line mid-block.
 (defun isa.a64::a64-bus-write32 (pa ns v)
@@ -1525,7 +1531,8 @@
                `(progn ,@(loop for n in names for i from 7
                                collect `(setf (aref (a64-sr *b*) ,n) (wrap 64 (* (+ k ,i) #xBF58476D1CE4E5B9)))))))
     (fill isa.a64::+sr-elr-el1+ isa.a64::+sr-spsr-el1+ isa.a64::+sr-esr-el1+ isa.a64::+sr-far-el1+ isa.a64::+sr-par-el1+
-          isa.a64::+sr-tpidr-el1+ isa.a64::+sr-contextidr-el1+ isa.a64::+sr-mdscr-el1+))
+          isa.a64::+sr-tpidr-el1+ isa.a64::+sr-contextidr-el1+ isa.a64::+sr-mdscr-el1+ isa.a64::+sr-cntvoff-el2+))
+  (setq *test-counter* #x1000)
   (isa.a64::a64-set-pstate *b* pstate)
   (one-turn *b* 4 rec-p)
   (cpu-hash *b*))

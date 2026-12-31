@@ -5,8 +5,8 @@ the price of ADD: one for each run
 and again after a drop of every block: 18004 of 8 instructions, interpreted 2000 NOP and 0 ADD, 0 differ: same
 run: rec blocks entered 6002 times, whole 18004 instructions; their exits say 18004, 0 fewer (blocks left early)
 run: rec most run: add-addsub-imm-64 6000, sub-addsub-imm-64 4000, bl 2000, ret 2000, cbnz-64 2000, hint 2000, movz-64 2, b-uncond 2
-run: rec pairs most run: hint + add-addsub-imm-64 2000, add-addsub-imm-64 + bl 2000, add-addsub-imm-64 + sub-addsub-imm-64 2000, sub-addsub-imm-64 + cbnz-64 2000, sub-addsub-imm-64 + hint 2000, add-addsub-imm-64 + ret 2000, movz-64 + add-addsub-imm-64 2
-run: rec triples most run: hint + add-addsub-imm-64 + bl 2000, sub-addsub-imm-64 + hint + add-addsub-imm-64 2000, add-addsub-imm-64 + sub-addsub-imm-64 + hint 2000, movz-64 + add-addsub-imm-64 + sub-addsub-imm-64 2
+run: rec pairs most run: add-addsub-imm-64 + bl 2000, add-addsub-imm-64 + sub-addsub-imm-64 2000, sub-addsub-imm-64 + hint 2000, sub-addsub-imm-64 + cbnz-64 2000, add-addsub-imm-64 + ret 2000, hint + add-addsub-imm-64 2000, movz-64 + add-addsub-imm-64 2
+run: rec triples most run: sub-addsub-imm-64 + hint + add-addsub-imm-64 2000, add-addsub-imm-64 + sub-addsub-imm-64 + hint 2000, hint + add-addsub-imm-64 + bl 2000, movz-64 + add-addsub-imm-64 + sub-addsub-imm-64 2
 the file is made
 {"guest":"rec","kind":"total","entries":6002,"insns":18004,"ran":18004,"lost2":0,"lost3":0}
 {"guest":"rec","kind":"insn","names":["add-addsub-imm-64"],"runs":6000,"interpreted":0,"unpriced":0,"cost":0}
@@ -17,16 +17,16 @@ the file is made
 {"guest":"rec","kind":"insn","names":["ret"],"runs":2000,"interpreted":0,"unpriced":0,"cost":0}
 {"guest":"rec","kind":"insn","names":["cbnz-64"],"runs":2000,"interpreted":0,"unpriced":0,"cost":0}
 {"guest":"rec","kind":"insn","names":["hint"],"runs":2000,"interpreted":2000,"unpriced":0,"cost":0}
-{"guest":"rec","kind":"chain","names":["hint","add-addsub-imm-64","bl"],"runs":2000,"cost":0}
-{"guest":"rec","kind":"chain","names":["hint","add-addsub-imm-64"],"runs":2000,"cost":0}
 {"guest":"rec","kind":"chain","names":["add-addsub-imm-64","bl"],"runs":2000,"cost":0}
 {"guest":"rec","kind":"chain","names":["sub-addsub-imm-64","hint","add-addsub-imm-64"],"runs":2000,"cost":0}
 {"guest":"rec","kind":"chain","names":["add-addsub-imm-64","sub-addsub-imm-64"],"runs":2000,"cost":0}
-{"guest":"rec","kind":"chain","names":["sub-addsub-imm-64","cbnz-64"],"runs":2000,"cost":0}
-{"guest":"rec","kind":"chain","names":["sub-addsub-imm-64","hint"],"runs":2000,"cost":0}
 {"guest":"rec","kind":"chain","names":["add-addsub-imm-64","sub-addsub-imm-64","hint"],"runs":2000,"cost":0}
+{"guest":"rec","kind":"chain","names":["sub-addsub-imm-64","hint"],"runs":2000,"cost":0}
+{"guest":"rec","kind":"chain","names":["sub-addsub-imm-64","cbnz-64"],"runs":2000,"cost":0}
 {"guest":"rec","kind":"chain","names":["add-addsub-imm-64","ret"],"runs":2000,"cost":0}
 {"guest":"rec","kind":"chain","names":["movz-64","add-addsub-imm-64"],"runs":2,"cost":0}
 {"guest":"rec","kind":"chain","names":["movz-64","add-addsub-imm-64","sub-addsub-imm-64"],"runs":2,"cost":0}
+{"guest":"rec","kind":"chain","names":["hint","add-addsub-imm-64","bl"],"runs":2000,"cost":0}
+{"guest":"rec","kind":"chain","names":["hint","add-addsub-imm-64"],"runs":2000,"cost":0}
 one entry too many: 18010 of 8 instructions, interpreted 2001 NOP and 0 ADD, 5 differ: DIFFER
 100000 chains: kept or said

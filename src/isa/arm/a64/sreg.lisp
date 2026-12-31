@@ -192,8 +192,8 @@
       ;; the generic timer
       (cntkctl-el1 (3 0 14 1 0) :el1)
       (cntfrq-el0 (3 3 14 0 0) :el0-cntfrq)
-      (cntpct-el0 (3 3 14 0 1) :el0-cntpct :cntpct :ro t)
-      (cntvct-el0 (3 3 14 0 2) :el0-cntvct :cntvct :ro t)
+      (cntpct-el0 (3 3 14 0 1) :el0-cntpct :cntpct :ro t :form :r)
+      (cntvct-el0 (3 3 14 0 2) :el0-cntvct :cntvct :ro t :form :r)
       (cntp-tval-el0 (3 3 14 2 0) :el0-cntp :tval-p)
       (cntp-ctl-el0 (3 3 14 2 1) :el0-cntp :ctl-p)
       (cntp-cval-el0 (3 3 14 2 2) :el0-cntp)

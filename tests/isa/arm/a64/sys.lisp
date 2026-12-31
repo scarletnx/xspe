@@ -34,8 +34,8 @@
 ;; X31 (XZR) destination must discard the value and leave SP untouched
 (setx 31 #x0000000012345678)
 (run-word #xD53BD07F 'mrs-tpidrro-el0) (want "mrs xzr, tpidrro_el0: sp kept" (x 31) #x0000000012345678)
-(run-word #xD53BE044 'mrs)
-(run-word #xD53BE021 'mrs) (want "mrs x4, cntvct_el0; x1, cntpct_el0" (- (x 1) (x 4)) 1)
+(run-word #xD53BE044 'mrs-cntvct-el0)
+(run-word #xD53BE021 'mrs-cntpct-el0) (want "mrs x4, cntvct_el0; x1, cntpct_el0" (- (x 1) (x 4)) 1)
 (run-word #xD53BE005 'mrs-cntfrq-el0) (want "mrs x5, cntfrq_el0" (x 5) 19200000)
 (run-word #xD53B00E6 'mrs) (want "mrs x6, dczid_el0" (x 6) 4)
 (run-word #xD53B0027 'mrs) (want "mrs x7, ctr_el0" (x 7) #x8444C004)

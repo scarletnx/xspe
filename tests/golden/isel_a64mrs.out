@@ -4,6 +4,10 @@ mrs-nzcv: planned
 mrs-fpcr: planned
 mrs-fpsr: planned
 mrs-cntfrq-el0: planned
+mrs-cntpct-el0: planned
+mrs-cntvct-el0: planned
 mrs-tpidrro-el0 direct slot read: OK
+mrs-cntpct-el0 direct defcall + xzr no-op: OK
+mrs-cntvct-el0 direct defcall + xzr no-op: OK
 PASS
 [exit 0]
