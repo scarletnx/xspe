@@ -569,6 +569,8 @@
 
 (defun board-pci-write (devfn reg v mask)
   (declare (type u32 devfn reg v mask))
+  (when (>= *fmt-verbose* 4)
+    (say 4 "pc: out pci " (hex devfn 2) "." (hex reg 2) " <- " (hex v 8) "/" (hex mask 8) " at " (hex (i386-eip *cpu*) 4)))
   (let ((s (slot-target devfn)))
     (declare (type u32 s))
     (unless (= s 0)
@@ -577,10 +579,15 @@
   nil)
 
 (defun mech2-target (port)
-  "device and register of PORT, C000h-CFFFh, on bus 0 while mechanism 2 is open, or FFFFFFFFh ([PCI21] 3.7.4.2)"
+  "device and register of PORT, C000h-CFFFh, on bus 0 while mechanism 2 is open, or FFFFFFFFh ([PCI21] 3.7.4.2).  A device
+of one function (header type bit 7 clear) may answer at every function number ([PCI21] 3.7.4), and here it does: AMI's
+BIOSes for the 430LX leave three bits of a table's address there while they program the 82434LX"
   (declare (type u32 port))
   (if (and (/= (logand *mech2* #xF0) 0) (= *mech2-bus* 0))
-      (logior (ash (ldb (byte 4 8) port) 11) (ash (ldb (byte 3 1) *mech2*) 8) (logand port #xFC))
+      (let ((dev (ash (ldb (byte 4 8) port) 3)))
+        (declare (type u32 dev))
+        (logior (ash dev 8) (logand port #xFC)
+                (if (logbitp 23 (board-pci-read dev #x0C)) (ash (ldb (byte 3 1) *mech2*) 8) 0)))
       #xFFFFFFFF))
 
 (defun board-ide-p (ch)

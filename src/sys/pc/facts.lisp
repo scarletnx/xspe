@@ -111,9 +111,9 @@
 
   (defun row-div-ticks (row word)
     "what DIV by a byte or a WORD takes beyond a mean instruction: 14 and 22 clocks on the 80286 and Intel386, 16 and 24
-     on the i486 ([I486PRM], [I386PRM] *(unverified)*). Firmware times a loop of each to learn the CPU's clock"
+     on the i486, 17 and 25 on the Pentium ([I486PRM], [I386PRM] *(unverified)*). Firmware times a loop of each to learn the CPU's clock"
     (let ((k (case (row-prop row :type) ((:286 :386sx :386ex :m6117 :386dx :386dx-486 :486slc) (if word 22 14))
-               ((:socket1 :socket2 :socket3 :socket3-pci :stpc) (if word 24 16)) (t 0))))
+               ((:socket1 :socket2 :socket3 :socket3-pci :stpc) (if word 24 16)) (t (if word 25 17)))))
       (if (= k 0) 0 (max 0 (- (round (* k 100000000) (row-clock row)) (row-ticks row))))))
 
   (defun row-port-ticks (row)

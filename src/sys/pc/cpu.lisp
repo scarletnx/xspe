@@ -167,7 +167,7 @@
          " eax " (hex (aref (i386-gprs c) 0) 8) " ecx " (hex (aref (i386-gprs c) 1) 8)
          " edx " (hex (aref (i386-gprs c) 2) 8) " ebx " (hex (aref (i386-gprs c) 3) 8)
          " esp " (hex (aref (i386-gprs c) 4) 8) " ss " (hex (aref (i386-sel c) 2) 4) " ds " (hex (aref (i386-sel c) 3) 4) " es " (hex (aref (i386-sel c) 0) 4)
-         " eflags " (hex (i386-eflags c) 8) " cr0 " (hex (i386-cr0 c) 8)))
+         " eflags " (hex (i386-eflags c) 8) " cr0 " (hex (i386-cr0 c) 8) " insn " (udec *insns*)))
   nil)
 
 (defun say-stop (r)
