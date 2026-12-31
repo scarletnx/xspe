@@ -67,7 +67,7 @@ Modes: `lle` (`-DXSPE_MODE`).
 | `--bios-version ID` | the row's first | which of the board's firmware versions |
 | `--model ID` | the build's first | the PC to be |
 | `--board N` | 0 | the same by its number in the build |
-| `--list-models` | | the build's PCs: id, name, type, chipset, processors, missing devices |
+| `--list-models` | off | the build's PCs: id, name, type, chipset, processors, missing devices |
 | `--without-missing` | off | start a board without the devices xspe lacks |
 | `--card N` | by class | a board's display card: 1 CGA, 2 MDA, 3 VGA |
 | `--fda FILE` | none | a board's floppy drive A, 160 KiB to 2.88 MiB (read, not written back) |
