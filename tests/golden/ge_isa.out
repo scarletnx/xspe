@@ -1,0 +1,23 @@
+ok declared GE command count = 223
+ok every declared GE opcode is unique
+ok every declared GE command fixes bits 31..24 only
+ok all 256 opcodes classify cleanly (223 assigned, 33 unassigned)
+ok exhaustive 223x3 encode/decode/fields roundtrip
+ok exhaustive 223x3 isa-listing names command
+ok exhaustive 223x3 ge-execute records raw word
+ok DEFINSN direct fn agrees with ge-execute (223x4 words)
+ok VERTEX_TYPE matches pspsdk GU_* flags
+ok PRIM matches sceGuDrawArray
+ok SPLINE matches sceGuDrawSpline
+ok SIGNAL matches sceGuSignal
+ok BLEND_MODE matches sceGuBlendFunc
+ok ALPHA_TEST matches sceGuAlphaFunc
+ok STENCIL_OP matches sceGuStencilOp
+ok CLUT_FORMAT matches sceGuClutMode
+ok TEX_FUNC matches sceGuTexFunc
+ok CLEAR_MODE matches sceGuClear
+ok TRANSFER_SIZE matches sceGuCopyImage
+ok DITH0 matches sceGuSetDither
+ok pspsdk matrix/list enums match pspge.h
+all ge_isa checks passed
+[exit 0]

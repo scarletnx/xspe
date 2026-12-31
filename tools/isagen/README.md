@@ -42,6 +42,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 | `costmean.lisp` | The committed GPU cost models to `src/isa/spirv/cost/generic/<name>.lisp`, their mean |
 | `svcgen.lisp` | ScarletNX's `hos.svc` to `src/os/horizon/gen/svc.lisp` (with Eden's register allocation) |
 | `psp.lisp` | pspsdk's `pspkerror.h` to `src/sys/psp/gen/sce.lisp` |
+| `ge.lisp` | pspsdk's `guInternal.h`, `pspgu.h` and `pspge.h` to `src/isa/ge/gen/opcodes.lisp` |
 | The binutils generators | GNU binutils' opcode tables to each ISA's `gen/` (`targets`: each model's features): the list below |
 | `mx.lisp` | NVIDIA's open-gpu-doc class headers and nvgpu's GMMU header to `src/isa/sm53/gen/` (`part`, `model`) |
 | `nvsass.lisp` | DocumentSASS SIDL instruction tables (`sm_*_instructions.txt`) to `src/isa/nvsass/gen/sidl-sm*.lisp` (`sm75`..`sm120`) |

@@ -157,9 +157,12 @@ xspe_isagen(xtensa SOURCE xtensa.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/xtensa/g
     SETTINGS dir=${XSPE_QEMU_XTENSA_DIR} "version=commit ${xspe_qemu_version}"
         configs=de233:de233_fpu/kc705be:test_kc705_be/lx106:lx106)
 
-# The PSP's error codes: pspsdk's pspkerror.h (cmake/deps.cmake)
+# The PSP's error codes and GE opcodes/constants: pspsdk's headers (cmake/deps.cmake)
 xspe_isagen(psp_sce SOURCE psp.lisp OUT ${PROJECT_SOURCE_DIR}/src/sys/psp/gen/sce.lisp TARGET psp-regen
     SETTINGS in=${XSPE_PSPSDK_DIR}/src/user/pspkerror.h version=${XSPE_PSPSDK_VERSION})
+xspe_isagen(psp_ge SOURCE ge.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/ge/gen/opcodes.lisp TARGET psp-regen
+    SETTINGS internal=${XSPE_PSPSDK_DIR}/src/gu/guInternal.h gu=${XSPE_PSPSDK_DIR}/src/gu/pspgu.h
+        ge=${XSPE_PSPSDK_DIR}/src/ge/pspge.h version=${XSPE_PSPSDK_VERSION})
 
 # GNU binutils' opcode tables (cmake/deps.cmake). A target is MODEL:FEATURE,...; targets apart by "/".
 string(JSON xspe_binutils_version GET "${xspe_cpm_json}" binutils version)

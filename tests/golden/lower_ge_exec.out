@@ -1,0 +1,62 @@
+ok VADDR resolved 8012345
+ok IADDR resolved 8016789
+ok ORIGIN sets offset-addr 8800100
+ok JUMP resolves and aligns 880011C
+ok BJUMP not taken when visible 880011C
+ok BJUMP taken when culled 8800140
+ok CALL level 1 pc 8002000
+ok CALL level 1 sp 1
+ok CALL level 2 pc 10002020
+ok CALL level 2 sp 2
+ok RET level 2 pc 8002000
+ok RET level 2 offset 8002000
+ok RET level 1 pc 8801004
+ok RET level 1 offset 0
+ok RET level 1 sp 0
+ok SIGNAL behavior 3
+ok SIGNAL arg 64
+ok SIGNAL pending 1
+ok FINISH arg BEEF
+ok FINISH pending 1
+ok END halts 1
+ok draws counted 3
+ok transfers counted 1
+ok BONE[0] not overwritten 0
+ok BONE[95] 5F
+ok BONE idx clamped 60
+ok WORLD[0] not overwritten 0
+ok WORLD[11] B
+ok VIEW[0] not overwritten 100
+ok VIEW[11] 10B
+ok TGEN[0] not overwritten 200
+ok TGEN[11] 20B
+ok PROJ[0] wrapped to 16 10
+ok PROJ[3] wrapped to 19 13
+ok PROJ[4] kept 4 4
+ok PROJ[15] kept 15 F
+ok FB addr 4044000
+ok FB stride via ge-get 200
+ok ZB addr 4110000
+ok TEX3 addr 8220000
+ok CLUT addr 9330000
+ok XFER src 8440000
+ok XFER dst 4000000
+ok ALPHA_TEST func 6
+ok ALPHA_TEST ref 7F
+ok ALPHA_TEST mask F0
+ok BLEND_MODE src A
+ok BLEND_MODE dst 3
+ok BLEND_MODE op 1
+ok SCISSOR1 x 10
+ok SCISSOR1 y 20
+ok SCISSOR2 x 1DF
+ok SCISSOR2 y 10F
+ok float24 1.0f -> u32 3F800000
+ok u32 -0.5f -> float24 BF0000
+ok float24 2048.0f -> u32 45000000
+ok decode unassigned 03h 1
+ok decode unassigned F2h 1
+ok unknown word retained in cmds F21337F2
+ok unknowns counted 1
+ok last-unknown recorded F21337F2
+all ge_exec checks passed
