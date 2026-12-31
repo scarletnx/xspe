@@ -1,4 +1,5 @@
 20000 primitives, 8830 of them wrote a colour, 6857 may read their own target, 491 are wide; colours 4196729; words of local memory apart 0
+set-ups at once and by their words apart: 0
 gs-prim-judge: 20000 states, 40960000 pixels; differ: the instructions 0; no graph was compared
 gs-prim-judge: 62 instructions left out one by one, not missed: 0
 primitives, each instruction's own among them: 41663
