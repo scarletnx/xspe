@@ -2031,7 +2031,7 @@
   (when (/= *grv-full* 0) (gs-refuse 4 0) (return-from grvspv-compile-stage-raw 0))
   (grv-dead)
   (when (= (grv-p-outs 1 0 1) 1) (gs-refuse 4 0) (return-from grvspv-compile-stage-raw 0))
-  (grv-p-fuse grvspv-fuse-match grvspv-fuse-inner)
+  (grv-p-fuse grvspv-fuse-match grvspv-fuse-inner grvspv-fuse-again)
   (grv-p-absorb-word-addr)
   (gs-begin stage)
   (gs-region 0)
@@ -2109,7 +2109,7 @@
             (if (= (grv-p-outs 1 0 1) 1)
                 (gs-refuse 4 0)
                 (progn
-                  (grv-p-fuse grvspv-fuse-match grvspv-fuse-inner)
+                  (grv-p-fuse grvspv-fuse-match grvspv-fuse-inner grvspv-fuse-again)
   (grv-p-absorb-word-addr)
                   (gs-begin stage)
                   (gs-region 0)

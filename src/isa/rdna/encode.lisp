@@ -98,6 +98,7 @@
          (s_xor_b32          's_xor_b64)
          (s_not_b32          's_not_b64)
          (s_andn2_b32        's_andn2_b64)
+         (s_orn2_b32         's_orn2_b64)
          (s_and_saveexec_b32 's_and_saveexec_b64)
          (v_add_nc_u32       'v_add_u32)
          (v_sub_nc_u32       'v_sub_u32)
@@ -112,6 +113,7 @@
       ((>= (rdna-gfx) 11)
        (case sym
          (s_andn2_b32         's_and_not1_b32)
+         (s_orn2_b32          's_or_not1_b32)
          (v_ffbh_u32          'v_clz_i32_u32)
          (v_cvt_pkrtz_f16_f32 'v_cvt_pk_rtz_f16_f32)
          (s_load_dwordx4      's_load_b128)

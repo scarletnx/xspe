@@ -880,9 +880,21 @@ done. The search cache keeps what was found under the kinds, the rules by hand a
 are cases of the same switch, and
 no table is walked. Each back end's plan step asks its own prices: a found rule that makes a graph dearer there,
 or a node that it has no plan for, is an error (`grv-check-found-prices`). A price is that of the two nodes
-together. The switch runs as a node is made and does not know of other uses: where the inner node has one, it
-stays, and the made node takes the place of the outer one. That can cost more than it did: on RDNA a second
-compare is two dwords and `s_not_b32` one (8 dwords of 8784 in the longest of the GS shaders, #6492).
+together.
+
+The switch runs as a node is made and does not know of other uses: where the inner node has one, it stays, and
+the made node is a second one beside it. Every back end counts the uses before it looks for its fusions
+(`grv-p-fuse`), and there the found rules are read the other way (`define-grv-fuse-again`,
+`src/core/grvpass.lisp`): a live node that a rule made, whose inner node is live before it and in its sight,
+becomes the outer kind on that node again when
+
+* the back end's plan for the outer kind costs less than the made kind's, or
+* each reader takes the outer kind for nothing: a rule at the reader's place (a `select` changes its arms for a
+  `bnot`), or one of the back end's fusions that costs no more than the reader alone (RDNA's `s_andn2_b32` and
+  `s_orn2_b32`), where the outer kind costs no more than the made one.
+
+Then the fusions are looked for once more. `isel_grvagain` holds it on random graphs: the same values, and no
+graph dearer.
 
 `isel_grvfind` holds what is found against the rules that were by hand before (#6028): the negation of the twelve
 integer comparisons. The next set has a region inside (a γ whose arms are 0 and 1), which is a term with a binder.

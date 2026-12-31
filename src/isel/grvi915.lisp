@@ -417,12 +417,15 @@
       (if (= n 1)
           (when (= (be-imm-ref-p a) 1) (setq a (logior #x100000000 (be-neg-imm (be-imm-value a) ty))))
           (when (= (be-imm-ref-p b) 1) (setq b (logior #x100000000 (be-neg-imm (be-imm-value b) ty))))))
-    ;; an immediate only as the last source (math: none): a commutative form's sources swapped, else the
-    ;; immediate in a register
+    ;; an immediate only as the last source (math: none): the sources of a commutative form or a comparison
+    ;; swapped, else the immediate in a register
     (when (and (>= n 2) (= (be-imm-ref-p a) 1) (= math 0) (= (be-imm-ref-p b) 0) (= neg 0)
                (or (= op (isa.i915::eu-op "add")) (= op (isa.i915::eu-op "mul")) (= op (isa.i915::eu-op "and"))
-                   (= op (isa.i915::eu-op "or")) (= op (isa.i915::eu-op "xor"))))
-      (let ((s a)) (declare (type u64 s)) (setq a b b s)))
+                   (= op (isa.i915::eu-op "or")) (= op (isa.i915::eu-op "xor")) (= shape 1)))
+      (let ((s a)) (declare (type u64 s)) (setq a b b s))
+      ;; a comparison's condition from the other side: g and l, ge and le (z and nz are their own)
+      (when (= shape 1)
+        (setq ctl-cmod (cond ((< cmod 3) cmod) ((< cmod 5) (+ cmod 2)) (t (- cmod 2))))))
     (when (and (= (be-imm-ref-p a) 1) (or (>= n 2) (= math 1) (/= ty dty)))
       (setq tmp (be-temp 0))
       (be-mov-to tmp 0 a ity)
@@ -788,7 +791,7 @@
   (when (= (grv-p-outs 1 0 1) 1) (be-refuse 4))
   (when (/= *be-why* 0) (setq *grvi915-why* *be-why*) (return-from grvi915-compile 0))
   (grv-uniform)
-  (grv-p-fuse grvi915-fuse-match grvi915-fuse-inner)
+  (grv-p-fuse grvi915-fuse-match grvi915-fuse-inner grvi915-fuse-again)
   (be-classes)
   (grv-p-liveness-reset)
   (be-walk 0)

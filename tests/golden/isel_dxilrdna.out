@@ -3,5 +3,5 @@ dxil->grv->rdna float: 37/37 proved by SAT and lowered (0 refused, 0 bad decode)
 add, then xor 1000: 24 dwords, 15 VGPRs, 2 cases ok
 fmad: 23 dwords, 16 VGPRs, 1 cases ok
 icmp.ult: 22 dwords, 14 VGPRs, 3 cases ok
-dxil-e2e: 64 dwords, 17 VGPRs, 2 cases ok
+dxil-e2e: 63 dwords, 17 VGPRs, 2 cases ok
 [exit 0]

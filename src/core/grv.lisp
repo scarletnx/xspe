@@ -967,6 +967,33 @@
       (setf (aref *grv-table* slot) (+ x 1))
       x)))
 
+(defun grv-made (kind type a b c n r)
+  "the node KIND of TYPE on A B C (N of them, no immediate) that region R reads + 1, or 0: it is not made here"
+  (declare (type u32 kind type a b c n r))
+  (let ((slot (logand (grv-hash kind type 0 a b c n) (- +grv-table+ 1))) (cur *grv-cur*) (out 0))
+    (declare (type u32 slot cur out))
+    (setq *grv-cur* r)
+    (loop
+      (let ((e (aref *grv-table* slot)))
+        (declare (type u32 e))
+        (when (= e 0) (return))
+        (when (= (grv-same-p (- e 1) kind type 0 a b c n) 1) (setq out e) (return))
+        (setq slot (logand (+ slot 1) (- +grv-table+ 1)))))
+    (setq *grv-cur* cur)
+    out))
+
+(defun grv-remake (x kind a b c n)
+  "node X is KIND on A B C (N of them, no more than it had) from now on, of its type and at its place -> 1. For what comes after the
+   last GRV-NODE: the table of the nodes does not find X any more"
+  (declare (type u32 x kind a b c n))
+  (let ((at (aref *grv-arg0* x)))
+    (declare (type u32 at))
+    (setf (aref *grv-kind* x) kind (aref *grv-imm* x) 0 (aref *grv-nargs* x) n)
+    (when (> n 0) (setf (aref *grv-args* at) a))
+    (when (> n 1) (setf (aref *grv-args* (+ at 1)) b))
+    (when (> n 2) (setf (aref *grv-args* (+ at 2)) c)))
+  1)
+
 (defun grv-const-p (x) (declare (type u32 x)) (= (aref *grv-kind* x) (grv-kind "const")))
 (defun grv-imm-of (x) "node X's immediate's low 32 bits" (declare (type u32 x)) (wrap 32 (aref *grv-imm* x)))
 (defun grv-imm64-of (x) "node X's 64-bit immediate" (declare (type u32 x)) (aref *grv-imm* x))
@@ -2710,7 +2737,7 @@
                 *grv-kind-expand-vars* *grv-expand-next-slot* grv-reserve-expand-slot grv-expand-slot-for
                 grv-expand-table-for grv-register-expand-table grv-expand-table with-grv-expand grv-needs-expand-p
                 grv-fold-case grv-defined grv-fold grv-defined64 grv-fold64-case grv-fold64 grv-reset grv-visible-p
-                grv-hash grv-same-p grv-make grv-const-p grv-imm-of grv-imm64-of grv-const64 grv-arg-of grv-rule
+                grv-hash grv-same-p grv-make grv-made grv-remake grv-const-p grv-imm-of grv-imm64-of grv-const64 grv-arg-of grv-rule
                 grv-arm grv-node grv grv-root grv-stage grv-make-n grv-region-open grv-region-close grv-result
                 +grv-dropped+ grv-region-into grv-gamma grv-theta-open grv-arg grv-theta grv-out grv-image-store
                 grv-mesh-emit-prim grv-task-emit-mesh

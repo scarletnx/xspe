@@ -1275,7 +1275,7 @@
   (grv-dead)
   (when (= (grv-p-outs 1 1 0) 1) (gx-refuse 7))
   (if (and (= *grvx64-fuse* 1) (= *grvx64-call-out* +grv-none+))
-      (grv-p-fuse grvx64-fuse-match grvx64-fuse-inner)
+      (grv-p-fuse grvx64-fuse-match grvx64-fuse-inner grvx64-fuse-again)
       (grv-p-count-uses))
   (grv-p-liveness-reset)
   (setq *gx-theta-max* (grv-p-theta-max-carry))

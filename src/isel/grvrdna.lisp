@@ -1525,7 +1525,7 @@
   (grv-dead)
   (when (= (grv-p-outs 1 0 1) 1) (rd-refuse 4))
   (grv-uniform)
-  (grv-p-fuse grvrdna-fuse-match grvrdna-fuse-inner)
+  (grv-p-fuse grvrdna-fuse-match grvrdna-fuse-inner grvrdna-fuse-again)
   ;; Walk 0: liveness & binding scan
   (grv-p-liveness-reset)
   (dotimes (x *grv-n*) (setf (aref *rd-reg* x) 0))
@@ -1633,7 +1633,7 @@
     (grv-dead)
     (when (= (grv-p-outs 1 1 1) 1) (rd-refuse 4))
     (grv-uniform)
-    (grv-p-fuse grvrdna-fuse-match grvrdna-fuse-inner)
+    (grv-p-fuse grvrdna-fuse-match grvrdna-fuse-inner grvrdna-fuse-again)
     ;; Walk 0: liveness, input/output, TMU & memory scan
     (grv-p-liveness-reset)
     (dotimes (x *grv-n*) (setf (aref *rd-reg* x) 0))

@@ -1,0 +1,14 @@
+a rule makes the negation a compare: ok
+a select takes the negation at its place: ok
+a band takes it by a fusion: ok
+a bor does not, and the compare stays: ok
+where a compare costs more, it is a bnot: ok
+not from the other arm: ok
+from outside the arm: ok
+even: 100 random graphs, 0 too large, 89 of them cheaper, all together 11576 before and 11296 after
+  the same values: ok
+  none dearer: ok
+less: 100 random graphs, 0 too large, 91 of them cheaper, all together 15360 before and 14865 after
+  the same values: ok
+  none dearer: ok
+[exit 0]

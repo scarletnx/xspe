@@ -871,7 +871,7 @@
   (grx-by (grv-expand-graph *grvrsx-vp-expanded* +grvrsx-vp-expand-slot+) (grv-expand-graph *grvrsx-fp-expanded* +grvrsx-fp-expand-slot+))
   (when (/= *grv-full* 0) (grx-refuse 5 0) (return-from grx-compile 0))
   (grv-uniform) (grv-dead)
-  (grx-by (grv-p-fuse grvrsx-vp-fuse-match grvrsx-vp-fuse-inner) (grv-p-fuse grvrsx-fp-fuse-match grvrsx-fp-fuse-inner))
+  (grx-by (grv-p-fuse grvrsx-vp-fuse-match grvrsx-vp-fuse-inner grvrsx-vp-fuse-again) (grv-p-fuse grvrsx-fp-fuse-match grvrsx-fp-fuse-inner grvrsx-fp-fuse-again))
   (grx-mark-direct 1)
   ;; Straight-line graphs use core's shared 4-component packer (grvpack.lisp); sub-region (gamma/theta) graphs use scalar scan
   (let ((has-sub 0) (used-pack 0))

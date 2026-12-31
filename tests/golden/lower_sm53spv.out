@@ -1,6 +1,6 @@
 alu words 1236 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash D8D57A4DDB95B9C6
 nop words 328 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 321AC3CEA37168BE
-pred words 1360 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 13FB336AADA23D69
+pred words 1355 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash A645DF76B389D043
 cbuf words 878 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash E1566E0A70B847C4
 cc words 884 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 9621A3B083089F87
 iadd3-cc words 1568 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash A21FC4C048541C0A
@@ -46,7 +46,7 @@ range words 0 why 6 at 1 env 0 floats 0 relaxed 0 fallback 0 hash CBF29CE4842223
 plan words 0 why 2 at 1 env 2 floats 0 relaxed 0 fallback 0 hash CBF29CE484222325
 unlisted words 0 why 18 at 1 env 0 floats 0 relaxed 0 fallback 0 hash CBF29CE484222325
 mufu-exact words 1127 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 50C31B9890642AB6
-ffma-rz words 2443 why 0 at 0 env 2 floats 0 relaxed 0 fallback 0 hash 134CA744128B3F7B
+ffma-rz words 2437 why 0 at 0 env 2 floats 0 relaxed 0 fallback 0 hash 4124C1B2B27A6DD0
 jmp words 0 why 3 at 1 env 0 floats 0 relaxed 0 fallback 0 hash CBF29CE484222325
 brx-unknown words 0 why 14 at 1 env 0 floats 0 relaxed 0 fallback 0 hash CBF29CE484222325
 crs words 0 why 13 at 1 env 0 floats 0 relaxed 0 fallback 0 hash CBF29CE484222325

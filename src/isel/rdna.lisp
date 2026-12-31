@@ -188,6 +188,8 @@
                        ((string= op "s_or_b32")  '(logior s0 s1))
                        ((string= op "s_xor_b32") '(logxor s0 s1))
                        ((string= op "s_not_b32") '(logxor s0 1))
+                       ((string= op "s_andn2_b32") '(logand s0 (logxor s1 1)))
+                       ((string= op "s_orn2_b32")  '(logior s0 (logxor s1 1)))
                        (t (error "rdna.lisp: unknown :salu-bool form ~A" op))))
                 (t
                  (let* ((sem (or (isa.rdna:find-rdna-sem sym)

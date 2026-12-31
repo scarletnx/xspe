@@ -57,6 +57,8 @@
       ("s_or_b32"       isa.rdna::s_or_b32       :salu-bool :bool (:bool :bool))
       ("s_xor_b32"      isa.rdna::s_xor_b32      :salu-bool :bool (:bool :bool))
       ("s_not_b32"      isa.rdna::s_not_b32      :salu-bool :bool (:bool))
+      ("s_andn2_b32"    isa.rdna::s_andn2_b32    :salu-bool :bool (:bool :bool))
+      ("s_orn2_b32"     isa.rdna::s_orn2_b32     :salu-bool :bool (:bool :bool))
       ;; 32-bit float VALU (exact IEEE binary32, RNE, denormals preserved)
       ("v_add_f32"      isa.rdna::v_add_f32      :vop3 :u32 (:u32 :u32) :float t)
       ("v_sub_f32"      isa.rdna::v_sub_f32      :vop3 :u32 (:u32 :u32) :float t)

@@ -1330,7 +1330,7 @@
   (when (= (grv-p-outs 1 1 1) 1) (ad-refuse 4))
   (when (/= *ad-why* 0) (setq *grvadreno-why* *ad-why*) (return-from grvadreno-compile 0))
   (grv-uniform)
-  (grv-p-fuse grvadreno-fuse-match grvadreno-fuse-inner)
+  (grv-p-fuse grvadreno-fuse-match grvadreno-fuse-inner grvadreno-fuse-again)
   (ad-plan-out-coalesce)
   (grv-p-liveness-reset)
   (ad-walk 0)

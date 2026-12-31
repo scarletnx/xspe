@@ -1124,7 +1124,7 @@
   (when (/= *grv-full* 0) (gd-refuse 4 0) (return-from grvdxil-compile-stage 0))
   (grv-dead)
   (when (= (grv-p-outs 1 1 1) 1) (gd-refuse 4 0) (return-from grvdxil-compile-stage 0))
-  (grv-p-fuse grvdxil-fuse-match grvdxil-fuse-inner)
+  (grv-p-fuse grvdxil-fuse-match grvdxil-fuse-inner grvdxil-fuse-again)
   (when (and (= stage isa.dxil:+dxil-stage-hs+) (= *gd-use-iface* 1) (/= (grv-tcs-main-uses-ocp-p *gd-iface*) 0))
     (gd-refuse 2 (grv-kind "tess-out-load")) (return-from grvdxil-compile-stage 0))
   (gd-begin-stage stage)

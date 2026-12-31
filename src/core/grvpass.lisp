@@ -493,6 +493,103 @@
                                                   (t +grv-none+)))))
                (t +grv-none+))))))
 
+;;; A rule that the build found (*GRV-FOUND*: (bnot (ult a b)) is (ule b a)) makes one node of two as the graph is built, when
+;;; nobody knows yet whether the inner one is read elsewhere. Where it is, both are there, and reading the inner one again may
+;;; cost less than the node made: the back end's own prices say so, or every reader takes the outer kind for nothing.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun grv-p-again-in-place (outers z)
+    "the clauses, for COND, that give node Z a rule's result at its place where one of the kinds OUTERS is an operand: the rules
+     whose result is a node of Z's leaves -> (values clauses ((kind operand) ...))"
+    (let ((clauses nil) (takes nil))
+      (dolist (r (grv-active-rule-list) (values (nreverse clauses) (nreverse takes)))
+        (destructuring-bind (kind pattern result &rest model) r
+          (declare (ignore model))
+          (let ((at (position-if (lambda (p) (and (consp p) (member (first p) outers :test #'string=))) pattern)))
+            (when (and at (consp result) (eq (first result) :node) (every #'symbolp (cddr result))
+                       (<= (length (cddr result)) (length pattern))
+                       (loop for p in pattern for i from 0 always (or (= i at) (symbolp p))))
+              (multiple-value-bind (tests leaves) (grv-rule-match pattern (loop for i below (length pattern) collect `(grv-arg-of ,z ,i)))
+                (flet ((leaf (i) (let ((l (nth i (cddr result)))) (if l (cdr (assoc l leaves)) 0))))
+                  (push (list kind at) takes)
+                  (push `((and (= (aref *grv-kind* ,z) ,(grv-kind-number kind)) ,@tests)
+                          (grv-remake ,z ,(grv-kind-number (second result)) ,(leaf 0) ,(leaf 1) ,(leaf 2) ,(length (cddr result))))
+                        clauses)))))))))
+
+  (defun grv-p-again-pairs (kinds)
+    "for each rule found: (made inner operands outer less), the kind it makes, the inner node it takes with its operands as numbers
+     of the made node's, and the outer kind; LESS is 2 when KINDS ((name price plan) ...) have the outer one for less, 1 for the
+     same, else 0. A rule whose outer node has other operands beside the inner one is not read back here"
+    (flet ((price (name) (let ((k (assoc name kinds :test #'string=))) (and k (third k) (second k)))))
+      (loop for (outer pattern result) in *grv-found*
+            for inner = (first pattern)
+            when (and (= (length pattern) 1) (consp inner) (consp result) (eq (first result) :node))
+              collect (let ((at (mapcar (lambda (l) (position l (cddr result))) (rest inner))) (made (second result)))
+                        (when (member nil at) (error "grv: ~S loses an operand of ~S" result inner))
+                        (list made (first inner) at outer
+                              (cond ((not (and (price outer) (price made))) 0)
+                                    ((< (price outer) (price made)) 2)
+                                    ((= (price outer) (price made)) 1)
+                                    (t 0))))))))
+
+(defmacro define-grv-fuse-again (prefix kinds fusions)
+  "<PREFIX>-FUSE-AGAIN (x): node X is made the outer kind on the inner node that is there anyway (GRV-P-AGAIN-PAIRS) -> 1, or 0 and
+   nothing done. Done when the outer kind's plan in KINDS costs less than X's, or when each of X's readers takes it for nothing: by
+   a rule at its place, or, where it costs no more than X, by one of FUSIONS that costs no more than the reader alone and has X
+   to itself"
+  (let* ((pairs (grv-p-again-pairs kinds)) (outers (remove-duplicates (mapcar #'fourth pairs) :test #'string=))
+         (in-place (nth-value 1 (grv-p-again-in-place outers 'z)))
+         (fused (remove-duplicates
+                 (loop for (p cost) in fusions
+                       for at = (position-if (lambda (o) (and (consp o) (member (first o) outers :test #'equal))) (rest p))
+                       for leaves = (loop for o in (rest p) append (if (consp o) (rest o) (list o)))
+                       when (and at (every #'integerp leaves) (= (length leaves) (length (remove-duplicates leaves)))
+                                 (<= cost (or (second (assoc (first p) kinds :test #'string=)) 0)))
+                         collect (list (first p) at))
+                 :test #'equal)))
+    (flet ((takes (list) `(or ,@(loop for (kind at) in list collect `(and (= k ,(grv-kind-number kind)) (= i ,at))))))
+      `(defun ,(intern (format nil "~A-FUSE-AGAIN" prefix) (symbol-package prefix)) (x)
+         "1 when live node X now reads the node before it that a found rule had not seen read twice"
+         (declare (type u32 x))
+         (let ((kx (aref *grv-kind* x)) (y 0) (outer 0) (less 0) (free 0))
+           (declare (type u32 kx y outer less free))
+           (cond ,@(loop for (made inner at outer less) in pairs
+                         collect `((= kx ,(grv-kind-number made))
+                                   (setq y (grv-made ,(grv-kind-number inner) ,(grv-type-number inner)
+                                                     ,@(loop for i below 3 collect (if (nth i at) `(grv-arg-of x ,(nth i at)) 0))
+                                                     ,(length at) (aref *grv-region* x))
+                                         outer ,(grv-kind-number outer) less ,less))))
+           (when (or (= y 0) (>= (- y 1) x) (not (grv-live-p (- y 1))) (= (aref *grv-p-absorbed* (- y 1)) 1))
+             (return-from ,(intern (format nil "~A-FUSE-AGAIN" prefix) (symbol-package prefix)) 0))
+           (when (< less 2)
+             (dotimes (z *grv-n*)
+               (when (and (> z x) (grv-live-p z) (= (aref *grv-p-fuse* z) 0) (= (aref *grv-p-absorbed* z) 0))
+                 (dotimes (i (aref *grv-nargs* z))
+                   (when (= (grv-arg-of z i) x)
+                     (let ((k (aref *grv-kind* z)))
+                       (declare (type u32 k) (ignorable k))
+                       (when (or ,(takes in-place)
+                                 (and (= less 1) (= (aref *grv-p-uses* x) 1) (= (aref *grv-region* z) (aref *grv-region* x))
+                                      ,(takes fused)))
+                         (setq free (+ free 1)))))))))
+           (if (or (= less 2) (= free (aref *grv-p-uses* x)))
+               (grv-remake x outer (- y 1) 0 0 1)
+               0))))))
+
+(defmacro grv-p-again (again-fn)
+  "AGAIN-FN on each live node that no fusion has, then the readers of what it changed at their place -> 1 when it changed any"
+  (let ((outers (remove-duplicates (mapcar #'first *grv-found*) :test #'string=)))
+    `(let ((changed 0))
+       (declare (type u32 changed))
+       (dotimes (x *grv-n*)
+         (when (and (grv-live-p x) (= (aref *grv-p-absorbed* x) 0) (= (aref *grv-p-fuse* x) 0) (= (,again-fn x) 1))
+           (setq changed 1)))
+       (when (= changed 1)
+         (dotimes (z *grv-n*)
+           (when (grv-live-p z) (cond ,@(grv-p-again-in-place outers 'z))))
+         (grv-dead))
+       changed)))
+
 (defmacro define-grv-region (region node &optional why)
   "REGION: region R's live nodes in order, each written by NODE, stopped when WHY (if any) is not 0"
   `(defun ,region (r)
@@ -596,13 +693,15 @@
                  ,@extra-clauses
                  (t ,default))))
        ,@(when eff-fuse
-           `((define-grv-fuse-switches ,prefix ,fusions ,eff-fuse))))))
+           `((define-grv-fuse-switches ,prefix ,fusions ,eff-fuse)
+             (define-grv-fuse-again ,prefix ,kinds ,fusions))))))
 
-(defmacro grv-p-fuse (match-fn inner-fn)
+(defmacro grv-p-fuse (match-fn inner-fn &optional again-fn)
   "match back-end fusions across live nodes in reverse topological order; absorb single-use
-   same-region inner nodes while skipping nodes already absorbed into an outer fusion"
-  (let ((xv (gensym "X")) (fv (gensym "F")) (inv (gensym "IN")))
-    `(progn
+   same-region inner nodes while skipping nodes already absorbed into an outer fusion. AGAIN-FN
+   (DEFINE-GRV-FUSE-AGAIN's), if any, then looks at the nodes left, and what it changes is matched anew"
+  (let ((xv (gensym "X")) (fv (gensym "F")) (inv (gensym "IN")) (tv (gensym "TURN")))
+    `(dotimes (,tv 2)
        (grv-p-count-uses)
        (let ((,xv *grv-n*))
          (declare (type u32 ,xv))
@@ -619,7 +718,7 @@
                    (when (and (= (aref *grv-p-uses* ,inv) 1)
                               (= (aref *grv-region* ,inv) (aref *grv-region* ,xv)))
                      (setf (aref *grv-p-absorbed* ,inv) 1))))))))
-       nil)))
+       (when (or (= ,tv 1) (= ,(if again-fn `(grv-p-again ,again-fn) 0) 0)) (return)))))
 
 (defmacro grv-p-uses-of (x inner-fn leaf-fn use-fn)
   "record uses of X's operands (or of its fused leaves when X absorbs an inner node)"
@@ -5992,7 +6091,7 @@
                 grv-p-atomic-lds-p grv-p-atomic-cas-p grv-p-atomic-op
                 grv-p-out-type grv-p-out grv-p-read-out grv-p-own-out-p grv-p-theta-out
                 grv-p-alias grv-p-compress-aliases grv-p-outs grv-p-count-uses grv-p-fuse-pattern-tests
-                define-grv-fuse-switches define-grv-expand-table define-grv-plans define-grv-region
+                define-grv-fuse-switches define-grv-fuse-again grv-p-again define-grv-expand-table define-grv-plans define-grv-region
                 *grv-stage-kinds* grv-stage-kind-p grv-kind-makes-nan-p
                 grv-flush-form grv-flush-meaning grv-p-fuse grv-p-uses-of grv-p-shl2-base grv-p-absorb-word-addr grv-p-liveness-reset grv-p-def-pos grv-p-use-pos
                 grv-p-theta-extend grv-p-gamma-states-same-p grv-p-gamma-sel-p grv-p-theta-carry-p
