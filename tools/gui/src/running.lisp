@@ -52,7 +52,7 @@
 (defun run-poll (ui)
   "takes what the game has said by now, and its end -> 1 when that is anything: then the lists are made new"
   (declare (type xmb ui))
-  (when (= 0 *running*) (return-from run-poll 0))
+  (when (or (= 0 *running*) (= 1 *mscr-on*)) (return-from run-poll 0))
   (let ((r (child-words ui run-slot run-part-slot 0)))
     (declare (type u32 r))
     (when (= r child-ended)

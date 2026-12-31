@@ -873,7 +873,7 @@
         ;; Bottom mode footer on hero emblem
         (when (and (= hero-p 1) (>= side 86))
           (let* ((fy (- (+ y side) pad (line-height face-bold *px3*)))
-                 (g-sign (if (< m machine-total) (group-icon-of m) icon-games)))
+                 (g-sign (if (< m machine-total) (machine-icon-of m) icon-games)))
             (declare (type s32 fy) (type u32 g-sign))
             (when (= has-art 1)
               (round-box (+ x 4) (- fy 4) (- side 8) (+ (line-height face-bold *px3*) pad 1)
@@ -1083,13 +1083,15 @@
                                 (words (+ info-x pw 10) (+ my (floor (- 24 (line-height face-regular *px2*)) 2))
                                        (max 40 (- info-w pw 10)) v-at v-len face-regular *px2* (th th-ink-soft) a))))))
 
-               ;; Center: 3-Emblem Radial Stage
+               ;; Center: 3-Emblem Radial Stage (opaque dark backing under dimmed roulette cards so wave stays behind)
                (setq *rad-c-x0* ex *rad-c-x1* (+ ex es) *rad-y0* ey *rad-y1* (+ ey es))
                (when (= show-neigh 1)
                  (when (>= (the s32 (- idx step-n)) 0)
+                   (round-box lx ry rs rs 10 (th th-top) a)
                    (draw-game-emblem-card ui (- idx step-n) lx ry rs (truncate (* a 52) 100) 0)
                    (setq *rad-l-x0* lx *rad-l-x1* (+ lx rs)))
                  (when (< (+ idx step-n) n)
+                   (round-box rx ry rs rs 10 (th th-top) a)
                    (draw-game-emblem-card ui (+ idx step-n) rx ry rs (truncate (* a 52) 100) 0)
                    (setq *rad-r-x0* rx *rad-r-x1* (+ rx rs))))
                (draw-game-emblem-card ui idx ex ey es a 1)
@@ -1123,7 +1125,7 @@
                            (t (cat-accent-color c))))
               (em-icon (cond (is-empty-home icon-games)
                              (is-home-folder icon-folder)
-                             (is-machine (group-icon-of (ui-open ui)))
+                             (is-machine (machine-icon-of (ui-open ui)))
                              ((= panel panel-log) icon-messages)
                              ((= panel panel-folders) icon-folder)
                              ((= panel panel-browser) icon-folder)
@@ -1256,6 +1258,15 @@
         (declare (type u32 g k))
         (cond ((= k 1) icon-handheld) ((= k 2) icon-arcade) ((= k 3) icon-computer)
               ((= k 4) icon-phone) ((= k 5) icon-chip) (t icon-consoles)))))
+
+(defun machine-icon-of (m)
+  "Unique per-console hardware silhouette icon id for machine M, falling back to its group icon."
+  (declare (type u32 m))
+  (if (< m machine-total)
+      (let ((ci (aref *machine-icon* m)))
+        (declare (type u32 ci))
+        (if (> ci 0) (+ icon-con-switch (- ci 1)) (group-icon-of m)))
+      icon-consoles))
 
 ;;; ---- Zone 3A: Applet Icon Strip (.applet-strip) / Phone M3 Nav Bar (.m3-nav) --------------
 
@@ -1819,7 +1830,7 @@
     (when (and (> icon-a 0) (/= info 1))
       (round-box sq-x sq-y sq-sz sq-sz 5 sq-bg icon-a)
       (if (= act act-machine)
-          (draw-icon-on (if (= grey 1) (th th-ink-dim) white) sq-bg (group-icon-of arg)
+          (draw-icon-on (if (= grey 1) (th th-ink-dim) white) sq-bg (machine-icon-of arg)
                         (float (+ sq-x (floor sq-sz 2)) 1d0) (float cy 1d0) (* (float sq-sz 1d0) 0.56d0) icon-a)
           (draw-icon-on (if (= grey 1) (th th-ink-dim) white) sq-bg sign
                         (float (+ sq-x (floor sq-sz 2)) 1d0) (float cy 1d0) (* (float sq-sz 1d0) 0.56d0) icon-a)))

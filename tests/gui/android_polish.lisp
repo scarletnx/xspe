@@ -113,14 +113,34 @@
     (xmb-init ui root 10 conf 20)
     (ap-say-check "exts-sms-pce-prg" (if (= (ui-games ui) 3) 1 0))
 
-    ;; Paused menuscr game exposes "Back to <game>" (act-run-resume) on HOME and resumes *mscr-front* = 1
+    ;; Paused menuscr game survives run-poll, exposes "Back to <game>" (act-run-resume), and resumes *mscr-front* = 1
     (setq *running* 1 *mscr-on* 1 *mscr-front* 0)
+    (run-poll ui)
     (setf (ui-category ui) 1)
     (lists-make ui)
-    (let ((has-resume (if (and (> (tb-n *items*) 0) (= (aref (tb-act *items*) 0) act-run-resume)) 1 0)))
+    (let ((has-resume (if (and (= *running* 1) (> (tb-n *items*) 0) (= (aref (tb-act *items*) 0) act-run-resume)) 1 0)))
       (declare (type u32 has-resume))
       (setf (aref (ui-cursor ui) (+ cat-games 1)) 1)
       (xmb-event ui key-enter)
       (ap-say-check "mscr-resume-row" (if (and (= has-resume 1) (= *mscr-front* 1)) 1 0))
-      (setq *running* 0 *mscr-on* 0 *mscr-front* 0)))
+      (setq *running* 0 *mscr-on* 0 *mscr-front* 0))
+
+    ;; Idle flat HOME rests with screen-alive = 0 (saves battery on mobile)
+    (setf (aref *set* set-ground) 1 (aref *set* set-motion) 0 (ui-category ui) 1)
+    (screen-draw ui 1.25d0)
+    (ap-say-check "flat-home-rests" (if (= (screen-alive ui) 0) 1 0))
+    (setf (aref *set* set-ground) 0)
+
+    ;; Per-console silhouettes: distinct hardware icons assigned via *machine-icon*
+    (let ((uniq 0) (seen-bits 0))
+      (declare (type u32 uniq seen-bits))
+      (dotimes (m machine-total)
+        (let ((ci (aref *machine-icon* m)))
+          (declare (type u32 ci))
+          (when (and (> ci 0) (<= ci 30))
+            (let ((bit (ash 1 (- ci 1))))
+              (declare (type u32 bit))
+              (when (= 0 (logand seen-bits bit))
+                (setq seen-bits (logior seen-bits bit) uniq (+ uniq 1)))))))
+      (ap-say-check "unique-console-icons" (if (>= uniq 25) 1 0))))
   0)

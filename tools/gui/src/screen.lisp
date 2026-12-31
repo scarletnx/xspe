@@ -199,13 +199,12 @@
   nil)
 
 (defun screen-alive (ui)
-  "1 when a visible ground wave or subtle focus pulse moves by itself; 0 under Reduced Motion or while a game runs."
+  "1 when a visible ground wave moves by itself; 0 on flat/gradient, under Reduced Motion, or while a game runs."
   (declare (type xmb ui))
   (let ((g (ground-shown ui)))
     (if (and (= *running* 0)
              (> (resolve-motion-scale) 0d0)
-             (or (= g ground-wave) (= g ground-waves)
-                 (= (home-grid-active-p ui) 1)))
+             (or (= g ground-wave) (= g ground-waves)))
         1 0)))
 
 (defun scale-apply (v)
