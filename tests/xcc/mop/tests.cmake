@@ -51,6 +51,7 @@ endforeach()
 
 # machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
+    "la32|loongarch32-ilp32s|own"
     "ns32k|ns32k-elf|own"
     "amd29k|amd29k-elf|own"
     "i386|i386-sysv|uc"
