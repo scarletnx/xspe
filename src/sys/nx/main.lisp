@@ -66,10 +66,11 @@
 (defparameter *opt-rails* 0)                  ; 0 joycons, 1 none
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
-(declaim (type u64 *opt-hook-verify* *opt-gpuwb* *opt-no-gpuwb*))
+(declaim (type u64 *opt-hook-verify* *opt-gpuwb* *opt-no-gpuwb* *opt-no-idle-skip*))
 (defparameter *opt-hook-verify* 0)
 (defparameter *opt-gpuwb* 0)
 (defparameter *opt-no-gpuwb* 0)
+(defparameter *opt-no-idle-skip* 0)
 
 (build-case
   (:boot-direct
@@ -86,7 +87,8 @@
      (:number "--watch-pa" *opt-watch-pa* "PA" "say each CPU write to the 64 bytes from physical PA, at any EL (default 0: none)")
      (:number "--a57-rate" *opt-a57-rate* "K" "Cortex-A57 instructions per BPMP tick (32*K per us; a model of speed, not a cycle count; default 1)" :range (1 65536))
      (:number "--a57-turn" *opt-a57-turn* "N" "instructions a Cortex-A57 core runs before the next one at work has its turn (default 128; 1: the finest order)" :range (1 65536))
-     (:number "--a57-span" *opt-a57-span* "US" "microseconds that Cortex-A57 cores at work run in one go while nothing is due (default 64; 1: each by itself)" :range (1 4096))))
+     (:number "--a57-span" *opt-a57-span* "US" "microseconds that Cortex-A57 cores at work run in one go while nothing is due (default 64; 1: each by itself)" :range (1 4096))
+     (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the next event counted)")))
   (t (define-machine-options "IMAGE: a Switch program: an NRO, an NSP or XCI (read in place, with the keys), or an ExeFS folder (main.npdm, main, subsdk*)"
        (:path "--keys" *opt-keys* "FILE" "prod.keys, read in place (default: ScarletNX's, in its data folder, else ~/.switch's)")
        (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
@@ -98,6 +100,7 @@
        (:flag "--hook-verify" *opt-hook-verify* "each call of a hook that says what it may touch, the C library's first, runs the program's own code too: the differences and how many calls agreed; the threads on the deterministic scheduler")
        (:flag "--gpuwb" *opt-gpuwb* "arm live wide-memory page traps on GPU-owned render targets and compute writebacks (default: on when host-wmem-guard is supported)")
        (:flag "--no-gpuwb" *opt-no-gpuwb* "disable live wide-memory page traps for GPU-owned render targets and compute writebacks (eager writeback fallback)")
+       (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the next event counted)")
        (:word "--ldn-addr" *opt-ldn-addr* "WHERE" "the address of local play (ldn) on --net lan and host: iface, the host's interface's (127.0.0.N when it has none); loop, 127.0.0.N, the first N that no other console on this host has, for several consoles on one host (default iface)" ("iface" "loop")))))
 
 ;; ldn's address to the services (src/os/horizon/service/ldn.lisp), in a build with them: ldn's variable is
@@ -111,6 +114,32 @@
     `(setq ,(find-symbol "*CCPLEX-RATE*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-rate*)
            ,(find-symbol "*CCPLEX-QUANTUM*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-turn*)
            ,(find-symbol "*CCPLEX-SPAN*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-span*))))
+
+(defmacro nx-apply-idle-skip ()
+  (cond
+    ((build-has :boot-direct)
+     `(setq ,(find-symbol "*CCPLEX-IDLE-SKIP*" "SYS.NX.CCPLEX") (if (= *opt-no-idle-skip* 1) 0 1)))
+    ((build-has :services)
+     `(setq ,(find-symbol "*IDLE-SKIP*" "OS.HORIZON.KERNEL") (if (= *opt-no-idle-skip* 1) 0 1)))
+    (t nil)))
+
+(defmacro nx-say-idle-skip ()
+  (cond
+    ((build-has :boot-direct)
+     (let ((skips (find-symbol "*CCPLEX-WAIT-SKIPS*" "SYS.NX.CCPLEX"))
+           (insns (find-symbol "*CCPLEX-WAIT-INSNS*" "SYS.NX.CCPLEX")))
+       `(when (> ,insns 0)
+          (say 1 "run: loops that only wait, " (udec ,skips) " times, " (udec ,insns)
+               " instructions counted without running (--no-idle-skip: run); turns run " (udec *wait-turns-run*)
+               ", of them for nothing " (udec *wait-misses*)))))
+    ((build-has :services)
+     (let ((skips (find-symbol "*IDLE-SKIPS*" "OS.HORIZON.KERNEL"))
+           (insns (find-symbol "*IDLE-INSNS*" "OS.HORIZON.KERNEL")))
+       `(when (> ,insns 0)
+          (say 1 "run: loops that only wait, " (udec ,skips) " times, " (udec ,insns)
+               " instructions counted without running (--no-idle-skip: run); turns run " (udec *wait-turns-run*)
+               ", of them for nothing " (udec *wait-misses*)))))
+    (t nil)))
 
 ;; the save state: with the kernel, the thread machinery's too (sched's define-machine-state); sched is loaded
 ;; with the kernel only, so its macro is found when this expands, not named where a build without it reads it
@@ -244,6 +273,7 @@
              *program-rtti-enabled* (if (nx-rec-active-p) 1 0))))
   (nx-apply-ldn)
   (nx-apply-a57-rate)
+  (nx-apply-idle-skip)
   (nx-apply-bpmp-show)
   (nx-apply-rails)
   (setq *a64-watch-va* *opt-watch* *a64-watch-pa* *opt-watch-pa*)
@@ -643,6 +673,7 @@
   (nx-say-hook-verify)
   (nx-gpu-summary)
   (say 0 "run: instructions " (udec *nx-insns*) ", frames " (udec (nx-frames)))
+  (nx-say-idle-skip)
   (rec-say-summary))
 
 (define-machine-entry)
