@@ -345,6 +345,12 @@
         "repo": "hrydgard/pspautotests",
         "version": "e614d1e058b931a2a728923e71456ddf37449516"
     },
+    "ps2autotests": {
+        "hash": "2144676464eeadd45b0c4036f3a17ad8687bab8a9a147437a757ea8e623b2019f8709138c8a2c0a8f8b9cd043c249bfb6e67dfef38669158c5d81ebfa01caf05",
+        "package": "ps2autotests",
+        "repo": "unknownbrackets/ps2autotests",
+        "version": "97469ffbed8631277b94e28d01dabd702aa97ef3"
+    },
     "pspautotests-vfpu-exact": {
         "hash": "2f467f43360698b41f4a3ee0cf0798c38180edcf84e70f0220fa03954650922a053e0d829978bd8dade825495873263b97d4c958507a5b8e8548ab232978ddcb",
         "package": "PspautotestsVfpuExact",

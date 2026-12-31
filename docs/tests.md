@@ -332,6 +332,12 @@ cmake -B build "-DXSPE_BE_CC=clang;--target=powerpc64-linux-musl;--sysroot=<root
   the files written (`fs/`) and, on a mismatch, `got.txt` in
   `build/tests/auto/<name>/`. Known failures are listed, with the reason, in
   `tests/sys/ps3/auto/tests.cmake`.
+* **PS2 autotests** (`tests/sys/ps2/auto.cmake`, `ps2_auto_<name>`, label `ps2_auto`) run each program of
+  [ps2autotests](https://github.com/unknownbrackets/ps2autotests) that has its `.elf` and what a PS2 printed
+  (`-DXSPE_PS2AUTOTESTS_SUITE=ON` fetches the pinned suite, 4 MB; `-DXSPE_TEST_PS2AUTOTESTS=<dir>` names a
+  checkout) in a PS2 build's emulator binary, with no presenter and no card, and compare the lines. A program
+  with a known fault holds the count of its right lines in `tests/sys/ps2/auto-known.cmake`, with the reason:
+  fewer lines fail the test, and so do more, until the count there is raised.
 The autotests run the `kit` target ([run.md](run.md)), which `cmake --build
 build` builds with everything else.
 

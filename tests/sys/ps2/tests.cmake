@@ -172,6 +172,40 @@ if(TARGET ${XSPE_PREFIX} AND XSPE_GPU_HAS_VK)
     endif()
 endif()
 
+# ps2autotests' programs [PS2AUTOTESTS], prebuilt, each with what a PS2 printed in <name>.expected, run by the
+# emulator binary with no presenter and compared (auto.cmake): ps2_auto_<folders>_<name>, every program of the
+# suite that has both. XSPE_TEST_PS2AUTOTESTS names the suite's checkout (-DXSPE_PS2AUTOTESTS_SUITE=ON fetches
+# the pinned one); empty, they are not registered.
+include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
+if(TARGET ${XSPE_PREFIX})
+    xspe_test_input(XSPE_TEST_PS2AUTOTESTS PATH "an unknownbrackets/ps2autotests checkout (read only)" ps2_auto_*)
+endif()
+if(TARGET ${XSPE_PREFIX} AND XSPE_TEST_PS2AUTOTESTS_GIVEN)
+    include(${ps2_t}/auto-known.cmake)
+    set(ps2_auto_left ${ps2_auto_known})
+    set(ps2_auto_dir ${XSPE_TEST_PS2AUTOTESTS}/tests)
+    file(GLOB_RECURSE ps2_auto_expected CONFIGURE_DEPENDS RELATIVE ${ps2_auto_dir} ${ps2_auto_dir}/*.expected)
+    foreach(t ${ps2_auto_expected})
+        string(REGEX REPLACE "[.]expected$" "" t ${t})
+        if(NOT EXISTS ${ps2_auto_dir}/${t}.elf)
+            continue()
+        endif()
+        set(known ${ps2_auto_known})
+        list(FILTER known INCLUDE REGEX "^${t}=")
+        list(REMOVE_ITEM ps2_auto_left ${known})
+        list(TRANSFORM known REPLACE "^.*=" "-DLINES=")
+        string(REPLACE "/" "_" id ${t})
+        add_test(NAME ps2_auto_${id} COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+            -DPROGRAM=${ps2_auto_dir}/${t}.elf ${known} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps2_auto/${id}
+            -P ${ps2_t}/auto.cmake)
+        set_tests_properties(ps2_auto_${id} PROPERTIES TIMEOUT 300 LABELS ps2_auto)
+    endforeach()
+    if(ps2_auto_left)
+        message(FATAL_ERROR "auto-known.cmake names programs that XSPE_TEST_PS2AUTOTESTS=${XSPE_TEST_PS2AUTOTESTS} "
+            "does not have: ${ps2_auto_left}")
+    endif()
+endif()
+
 # Vib-Ripple (or another PS2 disc) in the binary, headless and deterministic:
 # kitdisc.cmake checks the boot and the pictures' hashes (tests/sys/ps2/disc.txt)
 include(${PROJECT_SOURCE_DIR}/tests/input.cmake)

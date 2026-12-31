@@ -10111,7 +10111,8 @@ code is never translated or copied. Cite the file and the commit.
   https://github.com/unknownbrackets/ps2autotests, commit
   `97469ffbed8631277b94e28d01dabd702aa97ef3` (2019-11-16), ISC. Test
   programs for the PS2 and the output a console printed for each (their
-  `.expected` files), read for what the console gives (src/isa/mips/ee.lisp's
+  `.expected` files), fetched and run as they are by the ps2_auto_* tests
+  (tests/sys/ps2/auto.cmake) and read for what the console gives (src/isa/mips/ee.lisp's
   SA; fpu.lisp's control registers, divider and multiply-add, eefloat.lisp's
   adder, each line cited where used, its cpu/ee_fpu outputs read as
   Amberlith's port carries them: https://github.com/scarletnx/amberlith, commit
