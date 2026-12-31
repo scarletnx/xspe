@@ -62,6 +62,8 @@
 (chip :28f00xbx-t #x20000)
 (w #x22F8 #xA6 #x22F9 #x97)
 (check "bytes that are no command" (r #x22F8) #x5A)
+(w #x100 #x40 #x101 #x00 #x102 #xFF)
+(check "a program command and a byte elsewhere" (list (r #x100) (r #x101)) '(#x5A #x5A))
 
 ;; Catalyst 28F010: the whole chip
 (chip :cat28f0x0 #x20000)

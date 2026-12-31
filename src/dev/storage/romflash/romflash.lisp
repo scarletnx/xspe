@@ -53,6 +53,7 @@
 (defstruct (romflash (:conc-name rf-))
   (ea 0 :type u32) (size 0 :type u32) (inv 0 :type u32)
   (kind 0 :type u32) (maker 0 :type u32) (id 0 :type u32)
+  (setup 0 :type u32)                   ; :BOOT: where a program or erase command came
   (cmd #xFF :type u32)          ; :BOOT, :BULK: the command reads answer to
   (step 0 :type u32)            ; :PAGE, :SECTOR: how far the way in is; 6 a byte or a page follows
   (id-mode 0 :type u32)
@@ -143,17 +144,28 @@
   (setf (rf-writes f) (+ (rf-writes f) 1))
   nil)
 
+(defun same-block-p (f a b)
+  "are A and B in one erase block?"
+  (declare (type romflash f) (type u32 a b))
+  (= (multiple-value-bind (x n) (top-block f (logxor a (rf-inv f))) (declare (type u32 x n) (ignore n)) x)
+     (multiple-value-bind (x n) (top-block f (logxor b (rf-inv f))) (declare (type u32 x n) (ignore n)) x)))
+
 (defun boot-write (f a v)
   (declare (type romflash f) (type u32 a) (type u8 v))
   (let ((c (rf-cmd f)))
     (declare (type u32 c))
     (cond ((= c #x20)
-           (if (= v #xD0) (erase-at f (logxor a (rf-inv f))) (setf (rf-status f) #xB0))
+           (if (and (= v #xD0) (same-block-p f a (rf-setup f)))
+               (erase-at f (logxor a (rf-inv f)))
+               (setf (rf-status f) #xB0))
            (setf (rf-cmd f) #x70))
-          ((or (= c #x40) (= c #x10)) (put f a (wrap 8 (logand v (contents f a)))) (setf (rf-cmd f) #x70))
+          ;; both cycles have the byte's address: a BIOS that writes text over its flash chip programs nothing
+          ((or (= c #x40) (= c #x10))
+           (when (= a (rf-setup f)) (put f a (wrap 8 (logand v (contents f a)))))
+           (setf (rf-cmd f) #x70))
           ((= v #x50) (setf (rf-status f) #x80))
           ;; a byte that is no command leaves the contents readable: BIOSes push onto a stack in the chip
-          (t (setf (rf-cmd f) (case v ((#x10 #x20 #x40 #x70 #x90 #xB0 #xD0) v) (t #xFF))))))
+          (t (setf (rf-setup f) a (rf-cmd f) (case v ((#x10 #x20 #x40 #x70 #x90 #xB0 #xD0) v) (t #xFF))))))
   nil)
 
 (defun bulk-write (f a v)
