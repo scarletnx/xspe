@@ -5,6 +5,7 @@ rec spu cgtb: covered by isel, no variant fits the map's 6 general scratch regis
 rec spu cgtbi: covered by isel, no variant fits the map's 6 general scratch registers (needs 7): interpreted
 rec spu clgth: covered by isel, no variant fits the map's 6 general scratch registers (needs 7): interpreted
 rec spu clgtb: covered by isel, no variant fits the map's 6 general scratch registers (needs 7): interpreted
+rec spu: of 100 instructions with proved plans 7 have none that fits, 0 have variants left out
 27 of 194 SPU instructions end a block on IA-32
   bi: npc
   bihnz: npc
