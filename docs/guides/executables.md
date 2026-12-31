@@ -24,7 +24,8 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `sh4` | 32-bit, 42 | little | passes in `qemu-system-sh4 -M none` |
 | `ppc32` | 32-bit, 20 | big | passes in Unicorn |
 | `la64` | 64-bit, 258 | little | passes in `qemu-system-loongarch64 -M none` |
-| `rv32`, `rv64`, `arm` | 243, 243, 40 | little | declared, table not solved yet |
+| `rv32` | 32-bit, 243 | little | passes in Unicorn |
+| `rv64`, `arm` | 243, 40 | little | declared, table not solved yet |
 | `sparc32` | 32-bit, 2 | big | declared, table not solved yet |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files.
