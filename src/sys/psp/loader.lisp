@@ -136,12 +136,14 @@
       (say 0 "psp: " (udec vars) " imported variables are not described: they keep the program's own values"))
     nil))
 
-;; the special stubs: a thread's return and module_start's (cpu.lisp)
+;; the special stubs: a thread's return, module_start's, and a GE callback's return (cpu.lisp)
 (defun write-special-stubs ()
   (set-g32 +stub-base+ (logior (ash +code-thread-return+ 6) #xC))
   (set-g32 (+ +stub-base+ 4) 0)
   (set-g32 (+ +stub-base+ 8) (logior (ash +code-start-return+ 6) #xC))
   (set-g32 (+ +stub-base+ 12) 0)
+  (set-g32 (+ +stub-base+ 16) (logior (ash +code-ge-cb-return+ 6) #xC))
+  (set-g32 (+ +stub-base+ 20) 0)
   nil)
 
 (defun psp-load (path len)

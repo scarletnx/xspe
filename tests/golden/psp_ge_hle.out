@@ -1,0 +1,70 @@
+ok sceGeEdramGetAddr
+ok sceGeEdramGetSize
+ok sceGeEdramSetSize valid
+ok sceGeEdramSetSize invalid
+ok sceGeEdramSetAddrTranslation initial -> 0
+ok sceGeEdramSetAddrTranslation 0 -> 2048
+ok sceGeEdramSetAddrTranslation invalid
+ok sceGeEdramSetAddrTranslation 2048 -> 1024
+ok unaligned list rejected
+ok unaligned stall rejected
+ok enqueued stalled status = STALL (3)
+ok drawsync(1) while stalled = 3
+ok first cmd ran before stall
+ok second cmd not yet run
+ok DeQueue active/stalled list returns BUSY
+ok EnQueueHead while stalled returns INVALID_VALUE
+ok Continue while stalled (not paused) returns -1
+ok UpdateStallAddr to 0 succeeds
+ok second cmd ran after unstall
+ok estimated command cycles accounted
+ok completed list sync = DONE (0)
+ok UpdateStallAddr on completed returns ALREADY
+ok DeQueue completed returns BUSY
+ok EnQueueHead starts PAUSED (4)
+ok DeQueue unstarted head succeeds
+ok sync on dequeued head returns INVALID_ID
+ok DrawSync(0) returns 0
+ok completed list freed after DrawSync(0)
+ok control-flow list completed
+ok BJUMP skipped word 4
+ok sub1 ran
+ok depth-3 hw CALL did not jump
+ok depth-3 overflow counted
+ok SIGNAL CALL got fresh hw CALL stack
+ok SIGNAL RET resumed sub2
+ok sceGeSetCallback returns slot 0
+ok SIGNAL PAUSE stopped list in PAUSED (4)
+ok SIGNAL PAUSE callback received id 0x5678
+ok SDK 0 callback $a2 = 0
+ok FINISH not yet called while paused
+ok sceGeContinue resumes paused list
+ok list DONE after continue
+ok FINISH callback received id 0xABCD
+ok SDK 0 FINISH $a2 = 0
+ok SDK 6.60 SIGNAL PAUSE $a2 = dl+24
+ok SDK 6.60 FINISH $a2 = dl+32
+ok list DONE
+ok sceGeUnsetCallback succeeds
+ok double unset returns INVALID_ID
+ok busy SaveContext returns -1
+ok busy RestoreContext returns BUSY
+ok LIGHTINGENABLE set while stalled
+ok saved context word 26 = LIGHTINGENABLE (17000000)
+ok context word 386 sentinel untouched
+ok sceGeBreak(0) returns qid
+ok second sceGeBreak(0) on paused returns BUSY
+ok SaveContext succeeds while paused
+ok sceGeContinue unpauses stalled list
+ok PspGeListArgs.context restored LIGHTINGENABLE to 17000000
+ok manual RestoreContext succeeds
+ok manual RestoreContext restored LIGHTINGENABLE to 1
+ok WORLD mtx[0] readable via sceGeGetMtx
+ok sceGeGetMtx invalid index
+ok sceGeGetCmd invalid index
+ok sceGeGetStack idle returns 0
+ok sceGeBreak invalid mode
+ok sceGeBreak invalid ptr
+ok sceGeBreak empty queue returns ALREADY
+all psp_ge_hle checks passed
+[exit 0]

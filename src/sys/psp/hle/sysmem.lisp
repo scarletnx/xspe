@@ -97,5 +97,9 @@
 (defphle #xB6D61D02 "sceKernelFreePartitionMemory" (uid) (if (= (user-free uid) 1) 0 +sce-error-unknown-uid+))
 (defphle #x9D9A5BA1 "sceKernelGetBlockHeadAddr" (uid) uid)
 ;; the firmware version a 6.60 console answers [PPSSPP]
+(declaim (type u32 *compiled-sdk-version*))
+(defparameter *compiled-sdk-version* 0)
 (defphle #x3FC9AE6A "sceKernelDevkitVersion" () #x06060010)
-(defphle #xFC114573 "sceKernelGetCompiledSdkVersion" () 0)
+(defphle #xFC114573 "sceKernelGetCompiledSdkVersion" () *compiled-sdk-version*)
+(defphle #x7591C7DB "sceKernelSetCompiledSdkVersion" (ver) (setq *compiled-sdk-version* ver) 0)
+(defphle #x358CA1BB "sceKernelSetCompiledSdkVersion606" (ver) (setq *compiled-sdk-version* ver) 0)

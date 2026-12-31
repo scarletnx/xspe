@@ -15,9 +15,9 @@
 
 ;; Version 1: isa.mips:mips moves rec-spill ahead of ictag, changing the byte layout of *cpu*. Version 2: the VFPU's
 ;; prefixes have slots of their own; a state before it keeps them in vfc and would load with none. Version 3: the
-;; VFPU's singles lie by matrix, column and row
+;; VFPU's singles lie by matrix, column and row. Version 4: GE state and display-list queue added (hle/ge.lisp).
 (define-state :packages (:sys.psp) :variables (*state-version*))
-(define-state-version 3)
+(define-state-version 4)
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
@@ -43,7 +43,7 @@
     (if (<= n 0)
         fmt-e-io
         (let ((r (psp-load p (wrap 32 n))))
-          (when (= r fmt-ok) (hle-start p (wrap 32 n)))
+          (when (= r fmt-ok) (ge-hle-reset) (hle-start p (wrap 32 n)))
           r))))
 
 (defun machine-run (until)

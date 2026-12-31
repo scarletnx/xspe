@@ -102,8 +102,6 @@
   (progn (kcore-wait-until +wt-vblank+ 0 (* (+ (floor (now-usec) +vblank-usec+) 1) +vblank-usec+)) 0))
 (defphle #x46F186C3 "sceDisplayWaitVblankStartCB" ()
   (progn (kcore-wait-until +wt-vblank+ 0 (* (+ (floor (now-usec) +vblank-usec+) 1) +vblank-usec+)) 0))
-(defphle #xE47E40E4 "sceGeEdramGetAddr" () +vram-base+)
-(defphle #x1F6752AD "sceGeEdramGetSize" () (- +vram-end+ +vram-base+))
 
 ;;; ---- system parameters --------------------------------------------------------------------
 

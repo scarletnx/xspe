@@ -34,6 +34,7 @@
          (cond
            ((= index +code-thread-return+) (thread-return))
            ((= index +code-start-return+) (start-return))
+           ((= index +code-ge-cb-return+) (setq *ge-cb-ret* 1))
            ((>= index *imp-count*)
             (say 0 "psp: a syscall of code " (hex index 5) " that no import has, at pc " (hex (mips-pc *cpu*) 8))
             (setq *cpu-stopped* 1 *cpu-faulted* 1))

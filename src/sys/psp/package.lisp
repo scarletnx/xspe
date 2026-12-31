@@ -7,7 +7,7 @@
 ;;;; (hle/, an area of its own) is in this package too.
 
 (defpackage :sys.psp
-  (:use :cl :core :lib :isa.mips)
+  (:use :cl :core :lib :isa.mips :isa.ge)
   (:export
     ;; the memory map (params.lisp)
     #:+scratch-base+ #:+scratch-end+ #:+vram-base+ #:+vram-end+ #:+ram-base+ #:+ram-end+ #:+user-base+
@@ -18,4 +18,6 @@
     ;; the loader (loader.lisp)
     #:psp-load #:*imp-count* #:*imp-known* #:*imp-unknown*
     ;; the HLE's hooks (hle/)
-    #:hle-call #:hle-tick #:hle-say-summary #:hle-start))
+    #:hle-call #:hle-tick #:hle-say-summary #:hle-start
+    ;; the GE instance and HLE reset (hle/ge.lisp)
+    #:*ge* #:ge-hle-reset))

@@ -10,7 +10,7 @@
 set(XSPE_MACHINE_NAME "PlayStation Portable")
 set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND handheld)
-set(XSPE_GUESTS mips)
+set(XSPE_GUESTS mips ge)
 xspe_machine_models(mips allegrex REQUIRE allegrex)
 set(XSPE_MACHINE_CPU allegrex)
 # the guest whose recompiler runs the Allegrex (cmake/switch.cmake, cmake/recpairs.cmake)

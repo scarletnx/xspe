@@ -40,19 +40,22 @@
 (defconstant +max-threads+ 64)
 (defconstant +cpu-go+ 0)
 (defconstant +cpu-stop+ 1)
-;; the syscall codes the machine keeps for itself, past the imports': a thread's return, module_start's
+;; the syscall codes the machine keeps for itself, past the imports': a thread's return, module_start's,
+;; and a GE guest callback's return
 (defconstant +code-thread-return+ #xFFFF0)
 (defconstant +code-start-return+ #xFFFF1)
+(defconstant +code-ge-cb-return+ #xFFFF2)
 ;; thread states
 (defconstant +th-free+ 0)
 (defconstant +th-dormant+ 1)
 (defconstant +th-ready+ 2)
 (defconstant +th-waiting+ 3)
 
-(declaim (type u64 *cpu-insns*) (type u8 *cpu-stopped* *cpu-faulted*) (type u32 *vblanks* *th-cur*))
+(declaim (type u64 *cpu-insns*) (type u8 *cpu-stopped* *cpu-faulted* *ge-cb-ret*) (type u32 *vblanks* *th-cur*))
 (defparameter *cpu-insns* 0)
 (defparameter *cpu-stopped* 0)
 (defparameter *cpu-faulted* 0)
+(defparameter *ge-cb-ret* 0)
 (defparameter *vblanks* 0)
 (defparameter *th-cur* 0)
 
@@ -296,7 +299,7 @@
   (let ((left max))
     (declare (type u32 left))
     (loop
-      (when (or (= *cpu-stopped* 1) (= left 0)) (return))
+      (when (or (= *cpu-stopped* 1) (= *ge-cb-ret* 1) (= left 0)) (return))
       (vblank-take)
       (let* ((c *cpu*) (n (cpu-steps c (min left (vblank-insns)))))
         (setq *cpu-insns* (+ *cpu-insns* n) left (- left (min left n)))
