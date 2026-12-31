@@ -42,8 +42,8 @@ program 40: pairs 6, cycles 25, stalls 0 same
 program 41: pairs 5, cycles 8, stalls 0 same
 program 42: pairs 10, cycles 13, stalls 0 same
 program 43: pairs 132, cycles 155, stalls 16 same
-blocks 129, pairs 1642, run 207, the slow way 107, stepped 0; uppers as their plans 130, lowers as theirs 1478; called: no plan 1395 and 67, no room in the buffer 0 and 0, none in the pool 0 and 0
-held: VI 374, VF and ACC 48; calls synced 1425
+blocks 129, pairs 1642, run 207, the slow way 107, stepped 0; uppers as their plans 236, lowers as theirs 1478; called: no plan 1289 and 67, no room in the buffer 0 and 0, none in the pool 0 and 0
+held: VI 374, VF and ACC 40; calls synced 1322
 program 0: pairs 55, cycles 214, stalls 131 same
 program 1: pairs 77, cycles 252, stalls 169 same
 program 2: pairs 40, cycles 58, stalls 15 same
