@@ -1,17 +1,18 @@
 # gcc.c-torture, compile: 2003 tests
-#   PASS 1596
+#   PASS 1598
 #   UNCHECKED 0
-#   FAIL 383
+#   FAIL 381
 #   SKIP 11
 #   UNSUPPORTED 13
 # causes of FAIL, most frequent first
 #   41  compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   39  compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-#   32  compile: not lowered: an object of a type with no size
+#   24  compile: not lowered: an object of a type with no size
 #   23  compile: expected 'X' before 'X'
 #   13  compile: expected a declaration
-#   13  compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
+#   12  compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 #   9  compile: a member of variable length is not taken
+#   8  compile: not lowered: a variable length array without --native
 #   7  compile: an enumeration's underlying type is a standard integer type
 #   7  compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   7  compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -33,7 +34,7 @@
 #   3  compile: a register variable with an asm label is not kept
 #   3  compile: expected a parameter type
 #   3  compile: not lowered: an initialiser of an object of type long double
-#   3  compile: xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with -c, the link or another target
+#   3  compile: xcc: -fexceptions goes with --native and -c, --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with the link or another target
 #   3  compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   3  compile: xcc: -fsave-optimization-record is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   2  compile: `__builtin___snprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
@@ -94,7 +95,6 @@
 #   1  compile: xcc: -Ofast is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
 #   1  compile: xcc: -Og is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
 #   1  compile: xcc: -S is not taken: assembly text: xcc makes C bitcode, and writes no assembly
-#   1  compile: xcc: -Warray-bounds is not taken: warnings: xcc does not know this warning flag
 #   1  compile: xcc: -Winline is not taken: warnings: xcc does not know this warning flag
 #   1  compile: xcc: -fcommon is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   1  compile: xcc: -fconserve-stack is not taken: an option of the code: xcc takes only those that change nothing it makes
@@ -163,7 +163,7 @@
 20020210-1.c FAIL compile: 'X' is not declared
 20020309-1.c FAIL compile: expected 'X' before 'X'
 20020312-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-20020807-1.c FAIL compile: not lowered: an object of a type with no size
+20020807-1.c FAIL compile: not lowered: a variable length array without --native
 20021008-1.c FAIL compile: not lowered: an initialiser of an object of type long double
 20021110.c FAIL compile: not lowered: pointer arithmetic of a type with no size
 20021204-1.c FAIL compile: expected 'X' before 'X'
@@ -206,7 +206,6 @@
 20080628-1.c FAIL compile: not lowered: an assignment to an object of type long double
 20090721-1.c FAIL compile: xcc: -fno-tree-sra is not taken: an option of the code: xcc takes only those that change nothing it makes
 20100915-1.c FAIL compile: compile/20100915-1.c: in journal_get_superblock, the call of printk stays a call: it takes variable arguments, or more than 8
-20101216-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 20111209-1.c SKIP dg-do: not this target
 20120727-1.c FAIL compile: xcc: -mfpmath=387 is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 20120727-2.c FAIL compile: xcc: -mfpmath=387 is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
@@ -271,7 +270,7 @@ complex-6.c FAIL compile: `__complex__` is not declared
 compound-literal-3.c FAIL compile: not lowered: a parameter of type float _Complex
 dce-inline-asm-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 dce-inline-asm-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-debugvlafunction-1.c FAIL compile: not lowered: an object of a type with no size
+debugvlafunction-1.c FAIL compile: not lowered: a variable length array without --native
 dll.c SKIP requires dll
 icfmatch.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 init-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
@@ -317,7 +316,7 @@ pr111059-12.c FAIL compile: an enumeration's underlying type is a standard integ
 pr111059-7.c FAIL compile: an enumeration's underlying type is a standard integer type
 pr111059-8.c FAIL compile: an enumeration's underlying type is a standard integer type
 pr111059-9.c FAIL compile: an enumeration's underlying type is a standard integer type
-pr111435-1.c FAIL compile: xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with -c, the link or another target
+pr111435-1.c FAIL compile: xcc: -fexceptions goes with --native and -c, --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with the link or another target
 pr111699-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr111911-2.c FAIL compile: an enumeration's underlying type is a standard integer type
 pr113221-1.c FAIL compile: xcc: -fno-move-loop-invariants is not taken: an option of the code: xcc takes only those that change nothing it makes
@@ -330,7 +329,7 @@ pr123069.c FAIL compile: the attribute vector_size is not one xcc keeps (it chan
 pr123365.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr123386.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr124250.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr17397.c FAIL compile: not lowered: an object of a type with no size
+pr17397.c FAIL compile: not lowered: a variable length array without --native
 pr17529.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr17913.c FAIL compile: not lowered: a goto to a, which is no label of this function
 pr19357.c FAIL compile: not lowered: a function's result of type long double
@@ -358,7 +357,7 @@ pr33614.c FAIL compile: the attribute vector_size is not one xcc keeps (it chang
 pr33617.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr33855.c FAIL compile: not lowered: an assignment to an object of type long double
 pr34334.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr34648.c FAIL compile: xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with -c, the link or another target
+pr34648.c FAIL compile: xcc: -fexceptions goes with --native and -c, --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with the link or another target
 pr34808.c FAIL compile: xcc: -fno-tree-dominator-opts is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr34856.c FAIL compile: xcc: -msse is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 pr34885.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -379,7 +378,7 @@ pr39394.c FAIL compile: not lowered: inline assembly other than an empty, a yiel
 pr39834.c FAIL compile: xcc: -Winline is not taken: warnings: xcc does not know this warning flag
 pr39928-1.c FAIL compile: xcc: -msse is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 pr39928-2.c FAIL compile: not lowered: a function's result of type float _Complex
-pr41469.c FAIL compile: xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with -c, the link or another target
+pr41469.c FAIL compile: xcc: -fexceptions goes with --native and -c, --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with the link or another target
 pr41987.c FAIL compile: not lowered: an assignment to an object of type float _Complex
 pr42196-1.c FAIL compile: expected a declaration
 pr42196-2.c FAIL compile: expected a declaration
@@ -458,8 +457,8 @@ pr77754-3.c FAIL compile: not lowered: an object of a type with no size
 pr77754-4.c FAIL compile: not lowered: an object of a type with no size
 pr77754-5.c FAIL compile: not lowered: an object of a type with no size
 pr77754-6.c FAIL compile: a member of variable length is not taken
-pr78439.c FAIL compile: not lowered: an object of a type with no size
-pr79413.c FAIL compile: not lowered: an object of a type with no size
+pr78439.c FAIL compile: not lowered: a variable length array without --native
+pr79413.c FAIL compile: not lowered: a variable length array without --native
 pr81262.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr81360.c FAIL compile: `__PRETTY_FUNCTION__` is not declared
 pr82052.c FAIL compile: not lowered: an object of a type with no size
@@ -467,7 +466,6 @@ pr82337.c FAIL compile: `__builtin_setjmp` is not declared (C99 has no implicit 
 pr82564.c FAIL compile: a member of variable length is not taken
 pr83222.c FAIL compile: not lowered: an initialiser of a static object that is not an arithmetic constant
 pr83487.c FAIL compile: not lowered: an object of a type with no size
-pr83510.c FAIL compile: xcc: -Warray-bounds is not taken: warnings: xcc does not know this warning flag
 pr83547.c UNSUPPORTED dg-error: diagnostics are not matched
 pr83575.c FAIL compile: xcc: -fno-tree-dominator-opts is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr84178-1.c FAIL compile: xcc: -fno-tree-forwprop is not taken: an option of the code: xcc takes only those that change nothing it makes
@@ -480,7 +478,7 @@ pr86636.c FAIL compile: xcc: -fsave-optimization-record is not taken: an option 
 pr86637-1.c FAIL compile: xcc: -fsave-optimization-record is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr86637-2.c FAIL compile: xcc: -floop-parallelize-all is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr86637-3.c FAIL compile: xcc: -fsave-optimization-record is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr87110.c FAIL compile: not lowered: an object of a type with no size
+pr87110.c FAIL compile: not lowered: a variable length array without --native
 pr87473.c FAIL compile: xcc: -fno-tree-ch is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr87647.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 pr88347.c SKIP dg-do: not this target
@@ -531,8 +529,8 @@ vector-6.c FAIL compile: the attribute vector_size is not one xcc keeps (it chan
 vector-align-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 vector-dup-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 vector-shift-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-vla-const-1.c FAIL compile: not lowered: an object of a type with no size
-vla-const-2.c FAIL compile: not lowered: an object of a type with no size
+vla-const-1.c FAIL compile: not lowered: a variable length array without --native
+vla-const-2.c FAIL compile: not lowered: a variable length array without --native
 zero-strct-1.c FAIL compile: not lowered: an object of a type with no size
 zero-strct-2.c FAIL compile: not lowered: an object of a type with no size
 zero-strct-3.c FAIL compile: not lowered: an object of a type with no size

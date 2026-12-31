@@ -1,7 +1,7 @@
 # gcc.c-torture, ieee: 69 tests
-#   PASS 42
+#   PASS 43
 #   UNCHECKED 0
-#   FAIL 27
+#   FAIL 26
 #   SKIP 0
 #   UNSUPPORTED 0
 # causes of FAIL, most frequent first
@@ -10,7 +10,6 @@
 #   3  compile: `__real__` is not declared
 #   2  compile: not lowered: an initialiser of an object of type long double
 #   2  compile: xcc: no shared definition of __cf_isinf
-#   1  compile: not lowered: a call of the host function sprintf, which takes variable arguments and is given one that is no integer or pointer
 #   1  compile: not lowered: a constant of type long double
 #   1  compile: not lowered: a function's result of type long double
 #   1  compile: not lowered: a value of type long double
@@ -22,7 +21,6 @@
 # each test that does not pass
 20010226-1.c FAIL compile: not lowered: a constant of type long double
 20011123-1.c FAIL compile: not lowered: an initialiser of an object of type long double
-920810-1.c FAIL compile: not lowered: a call of the host function sprintf, which takes variable arguments and is given one that is no integer or pointer
 builtin-nan-1.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
 cdivchkd.c FAIL compile: `__real__` is not declared
 cdivchkf.c FAIL compile: `__real__` is not declared

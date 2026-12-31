@@ -19,11 +19,12 @@ cmake_minimum_required(VERSION 3.28)
 
 set(triplet x86_64-pc-linux-gnu)
 # each compile and each run under a limit of its address space (ulimit -v, in KiB), so that one test that runs away
-# cannot take the machine's memory: xcc's own static stores take 2 GiB of it
+# cannot take the machine's memory. xcc reserves some 7 GiB of it for its stores as it starts, and touches what it
+# needs of them (tens of MiB for a small file); 4 GiB are left beside them
 # The compiler's stack is named too: xcc's limit of nesting follows from it (tools/xcc/README.md, "Limits of nesting"),
 # and compile/limits-caselabels.c, with 100000 "case" labels in a row, is past it: the list has the refusal, with the
 # number that 64 MiB give
-set(cap_compile sh -c "ulimit -s 65536 && ulimit -v 6291456 && exec \"$@\"" sh)
+set(cap_compile sh -c "ulimit -s 65536 && ulimit -v 11534336 && exec \"$@\"" sh)
 set(cap_run sh -c "ulimit -v 1048576 && exec \"$@\"" sh)
 # effective targets on x86_64-pc-linux-gnu, those that gcc.c-torture names
 set(et_yes int32plus int32 int128 lp64 ptr32plus size32plus size20plus longlong64 double64 double64plus label_values
