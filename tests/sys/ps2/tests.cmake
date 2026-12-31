@@ -77,6 +77,7 @@ xspe_lower_run(lower_ps2_gsown ps2_gsown ${ps2_gsown_lisp})
 xspe_eval_test(ps2_ipu ${ps2_files} ${ps2_t}/ipu.lisp)
 # a store over code that a recompiler has read, by either CPU's bus
 xspe_eval_test(ps2_codewatch ${ps2_files} ${ps2_t}/codewatch.lisp)
+# the DMAC: CPCOND0, D_STAT, fromSPR's destination chain and the interleave mode, each block where a console puts it
 xspe_eval_test(ps2_dmac ${ps2_files} ${ps2_t}/dmac.lisp)
 # bit-exact parity of GIF/DMAC hot-loop optimizations against naive per-qword reference
 xspe_eval_test(ps2_pipeopt ${ps2_files} ${ps2_t}/pipeopt.lisp)

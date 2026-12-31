@@ -12,4 +12,34 @@ ok D_STAT: two CIM turned on
 ok D_STAT: one turned off again, a third on, the second kept
 ok D_STAT: both off
 ok a word 100h past VIF0's CHCR: the channel stands, its QWC kept
+ok destination chain: cnt's, cnts's and end's data at their ADDRs
+ok ... its registers: STR clear, TAG the end tag's, MADR and SADR after the last data
+ok ... its CIS
+ok an IRQ tag with TIE: its data, then the end
+ok without TIE: the chain goes on
+ok round the scratchpad's end
+ok started with QWC 1 and an end tag in CHCR: that quadword alone
+ok ... a cnt tag in CHCR: the chain follows
+dmac: channel 8's destination chain has no end in the scratchpad's 1024 quadwords, SADR 00000000: the channel stands, STR set (said once)
+ok no end in the scratchpad: STR stays set, no CIS
+ok toSPR interleaved, skip 0, transfer 1, count 3
+ok fromSPR interleaved, skip 0, transfer 1, count 3
+ok toSPR interleaved, skip 1, transfer 1, count 3
+ok fromSPR interleaved, skip 1, transfer 1, count 3
+ok toSPR interleaved, skip 2, transfer 1, count 3
+ok fromSPR interleaved, skip 2, transfer 1, count 3
+ok toSPR interleaved, skip 1, transfer 2, count 4
+ok fromSPR interleaved, skip 1, transfer 2, count 4
+ok toSPR interleaved, skip 1, transfer 3, count 6
+ok fromSPR interleaved, skip 1, transfer 3, count 6
+ok toSPR interleaved, skip 2, transfer 2, count 6
+ok fromSPR interleaved, skip 2, transfer 2, count 6
+ok toSPR interleaved, skip 3, transfer 3, count 9
+ok fromSPR interleaved, skip 3, transfer 3, count 9
+ok toSPR interleaved, skip 14, transfer 1, count 2
+ok fromSPR interleaved, skip 14, transfer 1, count 2
+dmac: channel 8 in interleave mode with D_SQWC 00000001, TQWC 0: the channel stands, STR set (said once)
+ok transfer 0: nothing moved, STR stays set
+dmac: channel 0 started with CHCR 00000109: MOD 2 is not modelled there, it runs in normal mode (said once a channel)
+ok VIF0 with MOD 2: said
 [exit 0]

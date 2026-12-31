@@ -24,9 +24,19 @@
 ;;;;   3 ref   ADDR; next follows the tag  7 end   after the tag; then end
 ;;;;
 ;;;; With TTE a VIF channel sends the tag's upper 64 bits to the VIF
-;;;; first (the GIF never takes tags). IRQ with TIE stops the chain. A VIF
-;;;; channel stops where its VIF stalls (a code with the interrupt bit,
-;;;; vu.lisp), STR still set, MADR and QWC at the data left, and goes on
+;;;; first (the GIF never takes tags). IRQ with TIE stops the chain.
+;;;;
+;;;; fromSPR's chain is a destination chain ([PS2TEK] "Dest Chain Tag ID"):
+;;;; its tags lie in the scratchpad at SADR, each before its data, and ADDR
+;;;; is where the data go: 0 cnts (stall control), 1 cnt, 7 end. In
+;;;; interleave mode fromSPR and toSPR move TQWC quadwords (D_SQWC bits
+;;;; 16-23) and go over SQWC (0-7) in memory, in turn; MADR has gone over the
+;;;; last ones too at the end, and a TQWC of 0 never ends ([PS2AUTOTESTS]
+;;;; dma/spr/interleave). A mode that a channel has not here is said
+;;;; (DMA-MODES).
+;;;;
+;;;; A VIF channel stops where its VIF stalls (a code with the interrupt
+;;;; bit, vu.lisp), STR still set, MADR and QWC at the data left, and goes on
 ;;;; at FBRST's STC. The GIF channel stops in the same way between two
 ;;;; packets of PATH3 (below). An address with bit 31 (SPR) is the
 ;;;; scratchpad. Stall control and the MFIFO (D_CTRL STS, STD, MFD) are not
@@ -54,6 +64,8 @@
 (declaim (type (unsigned-byte 64) *dma-qwords*) (type (unsigned-byte 32) *dma-busy*))
 (defparameter *dma-qwords* 0)          ; quadwords moved, for the summary
 (defparameter *dma-busy* 0)            ; channels running (bits): a write of STR then does not start again
+(declaim (type (unsigned-byte 32) *dma-mode-said*))
+(defparameter *dma-mode-said* 0)       ; channels (bits) started in a mode they have not here, said
 (declaim (type (unsigned-byte 8) *gif-said*))
 (defparameter *gif-said* 0)            ; what was said already (bits)
 (defmacro gif-say-once (bit &rest items)
@@ -160,6 +172,84 @@
                 (2 (path3-sent 1)))
               (setq *dma-qwords* (+ *dma-qwords* 1)))))))))
 
+(defun dma-modes (ch)
+  "the modes of CHCR's MOD that channel CH has here, a bit each (0 normal, 1 chain, 2 interleave); the SIF's channels
+   have none, its data go without the DMAC (src/os/ps2/iop)"
+  (declare (type (unsigned-byte 8) ch))
+  (case ch ((0 1 2 4) #b0011) (3 #b0001) ((8 9) #b0111) (t #b0000)))
+
+(defun dma-mode-check (ch)
+  "say, once a channel, that a program starts channel CH in a mode it has not here"
+  (declare (type (unsigned-byte 8) ch))
+  (let ((chcr (d-chcr ch)))
+    (declare (type (unsigned-byte 32) chcr))
+    (when (and (not (logbitp (ldb (byte 2 2) chcr) (dma-modes ch))) (not (logbitp ch *dma-mode-said*)))
+      (setq *dma-mode-said* (logior *dma-mode-said* (ash 1 ch)))
+      (say-on 1 "dmac: channel " (udec ch) " started with CHCR " (hex chcr 8) ": MOD " (udec (ldb (byte 2 2) chcr)))
+      (if (= (dma-modes ch) 0)
+          (say 1 ", the SIF's data do not go by the DMAC here, nothing is moved (said once a channel)")
+          (say 1 " is not modelled there, it runs in normal mode (said once a channel)"))))
+  nil)
+
+(defun dma-from-spr ()
+  "channel 8's QWC quadwords from SADR in the scratchpad to MADR, in bulk; the registers follow them"
+  (let ((a (d-madr 8)) (sadr (d-sadr 8)) (qwc (d-qwc 8)))
+    (declare (type (unsigned-byte 32) a sadr qwc))
+    (loop while (> qwc 0) do
+      (let* ((rem (if (logbitp 31 a)
+                      (ash (- #x4000 (logand a #x3FF0)) -4)
+                      (ash (- +ram-size+ (logand a (- +ram-size+ 16))) -4)))
+             (srem (ash (- #x4000 (logand sadr #x3FF0)) -4))
+             (k (min qwc (min rem srem))))
+        (declare (type (unsigned-byte 32) rem srem k))
+        (guest-move (dma-flat a) (+ +spr-flat+ (logand sadr #x3FF0)) (ash k 4))
+        (setq sadr (logand (+ sadr (ash k 4)) #x3FF0)
+              a (wrap 32 (+ a (ash k 4)))
+              qwc (- qwc k))))
+    (setf (d-sadr 8) sadr (d-madr 8) a (d-qwc 8) 0))
+  nil)
+
+(defun dma-destination-chain ()
+  "run channel 8's destination chain: the tag at SADR sets MADR to its ADDR and QWC, the quadwords after it go
+   there, and the next tag follows them -> 1 at the chain's end or an IRQ tag with TIE, 0 when the tags went round
+   the scratchpad without one: the channel runs on for ever on the console, here it stands with STR set"
+  (let ((tie (logbitp 7 (d-chcr 8))) (n 0))
+    (declare (type (unsigned-byte 32) n))
+    (loop
+      (when (= n #x400)
+        (gif-say-once 8 "dmac: channel 8's destination chain has no end in the scratchpad's 1024 quadwords, SADR "
+                      (hex (d-sadr 8) 8) ": the channel stands, STR set (said once)")
+        (return 0))
+      (setq n (+ n 1))
+      (let* ((sadr (d-sadr 8)) (lo (qword-lo (+ +spr-flat+ (logand sadr #x3FF0)))))
+        (declare (type (unsigned-byte 32) sadr))
+        (setf (d-chcr 8) (dpb (ldb (byte 16 16) lo) (byte 16 16) (d-chcr 8))
+              (d-madr 8) (ldb (byte 32 32) lo)
+              (d-qwc 8) (ldb (byte 16 0) lo)
+              (d-sadr 8) (logand (+ sadr 16) #x3FF0))
+        (dma-from-spr)
+        (when (or (= (ldb (byte 3 28) lo) 7) (and tie (logbitp 31 lo))) (return 1))))))
+
+(defun dma-interleave (ch)
+  "run channel CH, 8 or 9, in interleave mode: TQWC quadwords, then MADR goes over SQWC more, after the last ones
+   too, until QWC are moved; SADR has no gaps -> 1, or 0 with a TQWC of 0, where the console's channel never ends:
+   it stands with STR set"
+  (declare (type (unsigned-byte 8) ch))
+  (let* ((sqwc (io-reg #x1000E030)) (skip (ldb (byte 8 0) sqwc)) (tqwc (ldb (byte 8 16) sqwc)))
+    (declare (type (unsigned-byte 32) sqwc skip tqwc))
+    (loop
+      (let* ((left (d-qwc ch)) (k (min left tqwc)))
+        (declare (type (unsigned-byte 32) left k))
+        (when (= left 0) (return 1))
+        (when (= k 0)
+          (gif-say-once 16 "dmac: channel " (udec ch) " in interleave mode with D_SQWC " (hex sqwc 8)
+                        ", TQWC 0: the channel stands, STR set (said once)")
+          (return 0))
+        (setf (d-qwc ch) k)
+        (if (= ch 8) (dma-from-spr) (dma-send 9))
+        (setf (d-madr ch) (wrap 32 (+ (d-madr ch) (ash skip 4)))
+              (d-qwc ch) (- left k))))))
+
 (defun dma-source-chain (ch)
   "run channel CH's source chain from TADR: each tag sets MADR and QWC to its data and TADR to the next tag (or
    leaves it at an end), then the data go -> 0 at the chain's end, 1 at an IRQ tag with TIE, 2 when what the
@@ -234,28 +324,23 @@
              ;; the quadwords left at MADR (normal mode, a chain's current tag, or what a stall left), then the
              ;; chain's next tags unless the tag they came from was its last
              (progn
-               (cond ((= (dma-send ch) 0) (setq done 0))
+               (cond ((and (= ch 9) (= mode 2)) (setq done (dma-interleave 9)))
+                     ((= (dma-send ch) 0) (setq done 0))
                      ((/= mode 1))
                      ((logbitp ch *dma-chain-last*)
                       (setq *dma-chain-last* (logand *dma-chain-last* (lognot (ash 1 ch)))))
                      ((= (dma-source-chain ch) 2) (setq done 0)))
                (when (or (= ch 1) (= ch 2))
                  (ps2-gs-flush)))))
-        (8 ;; fromSPR, normal mode: SADR to MADR in bulk chunks
-         (let ((a (d-madr 8)) (sadr (d-sadr 8)) (qwc (d-qwc 8)))
-           (declare (type (unsigned-byte 32) a sadr qwc))
-           (loop while (> qwc 0) do
-             (let* ((rem (if (logbitp 31 a)
-                             (ash (- #x4000 (logand a #x3FF0)) -4)
-                             (ash (- +ram-size+ (logand a (- +ram-size+ 16))) -4)))
-                    (srem (ash (- #x4000 (logand sadr #x3FF0)) -4))
-                    (k (min qwc (min rem srem))))
-               (declare (type (unsigned-byte 32) rem srem k))
-               (guest-move (dma-flat a) (+ +spr-flat+ (logand sadr #x3FF0)) (ash k 4))
-               (setq sadr (logand (+ sadr (ash k 4)) #x3FF0)
-                     a (wrap 32 (+ a (ash k 4)))
-                     qwc (- qwc k))))
-           (setf (d-sadr 8) sadr (d-madr 8) a (d-qwc 8) 0)))
+        (8 (case mode
+             ;; quadwords left at the start are the current tag's, CHCR's TAG: an end tag's are the chain's last
+             (1 (let ((left (d-qwc 8)))
+                  (declare (type (unsigned-byte 32) left))
+                  (dma-from-spr)
+                  (unless (and (> left 0) (= (ldb (byte 3 28) chcr) 7))
+                    (setq done (dma-destination-chain)))))
+             (2 (setq done (dma-interleave 8)))
+             (t (dma-from-spr))))
         (t (setf (d-qwc ch) 0)))
       done)))
 
@@ -267,6 +352,7 @@
    and its CIS is set; the toIPU channel goes on as the IPU takes its quadwords"
   (declare (type (unsigned-byte 8) ch))
   (when (and (dma-enabled-p) (not (logbitp ch *dma-busy*)) (not (and (= ch 2) (path3-held-p))))
+    (dma-mode-check ch)
     (cond
       ;; toIPU moves a quadword at a time, as the IPU's input FIFO takes them, and fromIPU as the IPU has output;
       ;; each ends there (ipu.lisp)
