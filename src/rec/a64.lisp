@@ -1054,11 +1054,17 @@
                  (host-name (and (find-package :os.horizon.kernel) (find-symbol "OS-RUN-HOST" :os.horizon.kernel)))
                  (weak-call (and (find-package :os.horizon.kernel) (find-symbol "OS-WEAK-CALL" :os.horizon.kernel)))
                  (gone (and (find-package :os.horizon.kernel) (find-symbol "OS-CODE-GONE" :os.horizon.kernel)))
+                 ;; the A32 programs' blocks go by the same word; a kernel that runs none has neither of these two
+                 (arm-gone (and (find-package :os.horizon.kernel) (find-symbol "OS-ARM-CODE-GONE" :os.horizon.kernel)))
+                 (arm-run (and (find-package :os.horizon.kernel) (find-symbol "OS-RUN-ARM" :os.horizon.kernel)))
                  (ios  (and (find-package :sys.ios) (find-symbol "IOS-STEPS" :sys.ios))))
              (unless (or name ios)
                (error "the A64 recompiler runs Horizon's threads (OS-RUN of src/os/horizon/kernel/thread.lisp) or a ~
                        machine step hook (src/rec/<machine>.lisp), and this build has neither (services off?): ~
                        -DXSPE_MACHINE_INTERP=ON interprets"))
+             (when (and arm-run (not arm-gone))
+               (error "Horizon's kernel runs A32 programs (OS-RUN-ARM) and has no OS-ARM-CODE-GONE to say that their code ~
+                       went (src/os/horizon/kernel/thread.lisp)"))
              (when name
                `(progn
                   ;; a thread's run first drops the blocks of code that went: it holds no lock of the kernel here, as a
@@ -1082,7 +1088,7 @@
                       `((defun ,gone (a size)
                           (declare (type (unsigned-byte 64) a size))
                           (unless (= *rec-enabled* 0) (rec-code-range-gone a size))
-                          (,(find-symbol "OS-ARM-CODE-GONE" :os.horizon.kernel) a size)
+                          ,@(when arm-gone `((,arm-gone a size)))
                           nil)))))))
          (define-os-run))))
 (define-a64-runtime)
