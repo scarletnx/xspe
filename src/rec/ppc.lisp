@@ -177,6 +177,17 @@
 
 (define-hw-mem-emitter)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-gc-host-op-units (kind)
+    "Millicycle price of scalar host operation KIND (:alu :shift :load :store :branch) derived from
+     the build's CPU cost model *COST-CPU* (falling back to GENERIC-CPU), matching COST-UNITS."
+    (let* ((m (find-cost-model (or *cost-cpu* 'generic-cpu)))
+           (classes (if (eq kind :branch) '(:branch :br) (list kind)))
+           (entry (or (some (lambda (c) (cost-class-entry m c :x)) classes)
+                      (cost-class-entry 'generic-cpu kind :x))))
+      (or (cost-units entry)
+          (error "rec-gc-host-op-units: cost model ~S lacks class ~S" (costm-name m) kind)))))
+
 (defmacro define-gc-mem-emitter ()
   "OEA-32 native integer, FPR, paired-single, and SPR emitters for GameCube/Wii and Wii U. Misses use the bus."
   (when (and (or (rec-gc "GC-STEPS") (rec-wiiu "WIIU-STEPS"))
@@ -207,6 +218,20 @@
            (mfspr-i (find 'isa.ppc::mfspr (isa-insn-list 'isa.ppc::ppu) :key #'insn-name))
            (oea-p (isa.ppc::ppu-model-has :oea))
            (ps1-p (isa.ppc::ppu-model-has :paired-singles))
+           (heat-p (rec-heat-p))
+           (host-be (eq (rec-host-key) :ppc))
+           (c-alu (and heat-p (rec-gc-host-op-units :alu)))
+           (c-shift (and heat-p (rec-gc-host-op-units :shift)))
+           (c-load (and heat-p (rec-gc-host-op-units :load)))
+           (c-store (and heat-p (rec-gc-host-op-units :store)))
+           (c-branch (and heat-p (rec-gc-host-op-units :branch)))
+           (c-bswap16 (and heat-p (if host-be 0 (if (member (rec-host-key) '(:x86-64 :i386)) c-shift c-alu))))
+           (c-bswap32 (and heat-p (if host-be 0 c-alu)))
+           (c-range (and heat-p (+ (* 3 c-alu) c-branch)))
+           (c-cross (and heat-p (+ (* 2 c-alu) c-branch)))
+           (c-mark (and heat-p (+ (* 2 c-alu) c-shift c-load c-branch)))
+           (c-s2d (and heat-p (+ (* 9 c-alu) (* 2 c-shift) (* 3 c-branch))))
+           (c-d2s (and heat-p (+ (* 5 c-alu) (* 3 c-shift) c-branch)))
           (fpr-cases
             (loop for spec in '((isa.ppc::lfs    0 32 1 0 0 1)
                                 (isa.ppc::lfsu   0 32 1 0 1 0)
@@ -309,6 +334,53 @@
                         ((/= disp 0) (rec-emit-stack-add ea disp)))))
            (when (= update 1) (rec-mov-u32 ea ea))
            nil)
+         ,@(when heat-p
+             `((defun rec-gc-heat-set (cost)
+                 "Record derived fast-path host COST (millicycles) for the current custom-emitted instruction."
+                 (declare (type u32 cost))
+                 (setq *rec-heat-price* (+ 1 (min #xFFFFFFFE cost)))
+                 nil)
+               (defun rec-gc-heat-input (g)
+                 (declare (type u8 g))
+                 (if (= (aref *rec-alias* g) +no-reg+) ,c-load ,c-alu))
+               (defun rec-gc-heat-gpr-out (g)
+                 (declare (type u8 g))
+                 (if (= (aref *rec-alias* g) +no-reg+) ,c-store ,c-alu))
+               (defun rec-gc-heat-ea (base-zero base indexed index disp update)
+                 (declare (type u8 base-zero base indexed index update) (type u32 disp))
+                 (wrap 32
+                   (cond ((and (= base-zero 1) (= base 0))
+                          (if (= indexed 1) (rec-gc-heat-input index) ,c-alu))
+                         (t
+                          (+ (rec-gc-heat-input base)
+                             (cond ((= indexed 1) (+ (rec-gc-heat-input index) ,c-alu))
+                                   ((/= disp 0) ,c-alu)
+                                   (t 0))
+                             (if (= update 1) ,c-alu 0))))))
+               (defun rec-gc-heat-mark-span (bytes shift pre-marked)
+                 (declare (type u32 bytes shift pre-marked))
+                 (let ((n (if (or (<= bytes 1) (and (> pre-marked 0) (<= bytes pre-marked)))
+                              1
+                              (wrap 32 (+ 2 (floor (- bytes 2) (ash 1 shift)))))))
+                   (declare (type u32 n))
+                   (wrap 32 (* n ,c-mark))))
+               (defun rec-gc-heat-guard (store bytes check-pre)
+                 (declare (type u8 store check-pre) (type u32 bytes) (ignorable store bytes check-pre))
+                 (wrap 32
+                   (+ ,(if wiiu-p `(if (= check-pre 1) ,(+ c-load c-alu c-branch) 0) 0)
+                      ,c-range
+                      ,(if gc-p `(if (and (> bytes 1) (<= bytes 8)) ,c-cross 0) 0)
+                      ,(if gc-p
+                           `(+ (rec-gc-heat-mark-span bytes ,gx-shift 8)
+                               (if (= store 1) (rec-gc-heat-mark-span bytes 8 8) 0))
+                           0))))
+               (defun rec-gc-heat-window (store width big)
+                 (declare (type u8 store big) (type u32 width))
+                 (wrap 32
+                   (+ (if (= store 1) ,c-store ,c-load)
+                      (if (and (= big 1) (> width 8))
+                          (if (= width 16) ,c-bswap16 ,c-bswap32)
+                          0))))))
          ,(if gc-p
               `(define-rec-mem-guard rec-gc-guard
                  (:row :mem1
@@ -372,7 +444,22 @@
                       (dotimes (k passes)
                         (rec-gc-input t1 (+ value k))
                         (rec-emit-window-access 1 width t1 pa (* k bytes) big))))
-               (when (= update 1) (rec-gpr-out base ea)))))
+               (when (= update 1) (rec-gpr-out base ea))
+               ,@(when heat-p
+                   `((let ((h (wrap 32
+                                (+ (rec-gc-heat-ea base-zero base indexed index disp update)
+                                   (rec-gc-heat-guard store (* passes bytes) 1)
+                                   (if (= update 1) (rec-gc-heat-gpr-out base) 0)
+                                   ,c-branch))))
+                       (declare (type u32 h))
+                       (dotimes (k passes)
+                         (setq h (wrap 32 (+ h (if (= store 0)
+                                                   (+ (rec-gc-heat-window 0 width big)
+                                                      (if (= signed 1) ,(+ (* 2 c-alu) c-branch) 0)
+                                                      (rec-gc-heat-gpr-out (wrap 8 (+ value k))))
+                                                   (+ (rec-gc-heat-input (wrap 8 (+ value k)))
+                                                      (rec-gc-heat-window 1 width big)))))))
+                       (rec-gc-heat-set h)))))))
          ,@(when fpr-cases
              (let ((fp-mask (ash 1 isa.ppc::+msr-fp+)))
                `((defun rec-gc-emit-s2d (val tmp aux)
@@ -491,7 +578,20 @@
                                                                    :check-pre ,(if oea-p 0 1) :val t1
                                                                    :prepare (rec-gc-fpr-store-val kind fpr-off t1 t2))
                                   (rec-emit-window-access 1 width t1 pa 0 1)))
-                            (when (= update 1) (rec-gpr-out base ea))))
+                            (when (= update 1) (rec-gpr-out base ea))
+                            ,@(when heat-p
+                                `((rec-gc-heat-set
+                                    (wrap 32
+                                      (+ ,(if oea-p (+ c-load c-alu c-branch (if wiiu-p (+ c-alu c-branch) 0)) 0)
+                                         (rec-gc-heat-ea base-zero base indexed index disp update)
+                                         (rec-gc-heat-guard store bytes ,(if oea-p 0 1))
+                                         (if (= store 0)
+                                             (if (= kind 0)
+                                                 (+ (rec-gc-heat-window 0 64 1) ,c-store)
+                                                 (+ (rec-gc-heat-window 0 32 1) ,(+ c-s2d c-store (if ps1-p c-store 0))))
+                                             (+ ,c-load (if (= kind 1) ,c-d2s 0) (rec-gc-heat-window 1 width 1)))
+                                         (if (= update 1) (rec-gc-heat-gpr-out base) 0)
+                                         ,c-branch)))))))
                         t)))))))
          ,@(when psq-cases
              (let ((fp-mask (ash 1 isa.ppc::+msr-fp+)))
@@ -573,7 +673,23 @@
                                                                    :check-pre 0 :val t1
                                                                    :prepare (rec-gc-psq-store-val w fpr-off ps1-off t1 t2 t3))
                                   (rec-emit-window-access 1 (if (= w 1) 32 64) t1 pa 0 1)))
-                            (when (= update 1) (rec-gpr-out base ea))))
+                            (when (= update 1) (rec-gpr-out base ea))
+                            ,@(when heat-p
+                                `((rec-gc-heat-set
+                                    (wrap 32
+                                      (+ ,(+ (* 3 c-load) (* 3 c-alu) (* 3 c-branch) (if wiiu-p (+ c-alu c-branch) 0))
+                                         (if (= indexed 0) ,(+ c-alu c-branch) 0)
+                                         (rec-gc-heat-ea base-zero base indexed index disp update)
+                                         (rec-gc-heat-guard store bytes 0)
+                                         (if (= store 0)
+                                             (if (= w 1)
+                                                 (+ (rec-gc-heat-window 0 32 1) ,(+ c-s2d (* 2 c-store) c-alu))
+                                                 (+ (rec-gc-heat-window 0 64 1) ,(+ (* 2 c-s2d) c-shift c-alu (* 2 c-store))))
+                                             (if (= w 1)
+                                                 (+ ,(+ c-load c-d2s) (rec-gc-heat-window 1 32 1))
+                                                 (+ ,(+ (* 2 c-load) (* 2 c-d2s) c-shift c-alu) (rec-gc-heat-window 1 64 1))))
+                                         (if (= update 1) (rec-gc-heat-gpr-out base) 0)
+                                         ,c-branch)))))))
                         t)))))))
          ,@(when (and oea-p mtspr-i mfspr-i)
              (let* ((mt-rs (assoc 'isa.ppc::rs (insn-fields mtspr-i)))
@@ -620,6 +736,8 @@
                                                           ((= n 9) (slot-offset isa.ppc::ppu isa.ppc::ctr))
                                                           (t (slot-offset isa.ppc::ppu isa.ppc::xer)))
                                                     64 t1)
+                                     ,@(when heat-p
+                                         `((rec-gc-heat-set (wrap 32 (+ (rec-gc-heat-input rs) (if (= n 1) ,c-alu 0) ,c-store)))))
                                      t))))
                             ((rec-gc-pure-mtspr-p n)
                              (let ((rs (ldb (byte ,(third mt-rs) ,(second mt-rs)) insn)))
@@ -635,6 +753,9 @@
                                          (rec-guard-miss (rec-emit-test-u32-nz t1 ,pr-mask))
                                          (rec-gc-input t1 rs)
                                          (rec-ctx-access 4 0 t1 (+ (slot-offset isa.ppc::ppu isa.ppc::spr) (* 4 n)))))
+                                     ,@(when heat-p
+                                         `((rec-gc-heat-set (wrap 32 (+ ,(+ c-load c-alu c-branch c-store c-branch)
+                                                                        (rec-gc-heat-input rs))))))
                                      t))))
                             (t nil))))
                        ((= idx ,(insn-index mfspr-i))
@@ -654,6 +775,8 @@
                                                            ((= n 9) (slot-offset isa.ppc::ppu isa.ppc::ctr))
                                                            (t (slot-offset isa.ppc::ppu isa.ppc::xer))))
                                      (rec-gpr-out rt t1)
+                                     ,@(when heat-p
+                                         `((rec-gc-heat-set (wrap 32 (+ ,c-load (rec-gc-heat-gpr-out rt))))))
                                      t))))
                             ((rec-gc-pure-mfspr-p n)
                              (let ((rt (ldb (byte ,(third mf-rt) ,(second mf-rt)) insn)))
@@ -669,6 +792,9 @@
                                          (rec-guard-miss (rec-emit-test-u32-nz t1 ,pr-mask))
                                          (rec-ctx-access 4 1 t1 (+ (slot-offset isa.ppc::ppu isa.ppc::spr) (* 4 n)))
                                          (rec-gpr-out rt t1)))
+                                     ,@(when heat-p
+                                         `((rec-gc-heat-set (wrap 32 (+ ,(+ (* 2 c-load) c-alu (* 2 c-branch))
+                                                                        (rec-gc-heat-gpr-out rt))))))
                                      t))))
                             (t nil))))
                        (t nil)))))))
@@ -697,6 +823,9 @@
                                       (rec-ctx-access 4 1 t1 (slot-offset isa.ppc::ppu isa.ppc::msr))
                                       (rec-guard-miss (rec-emit-test-u32-nz t1 ,pr-mask))
                                       (rec-gpr-out rt t1)))
+                                  ,@(when heat-p
+                                      `((rec-gc-heat-set (wrap 32 (+ ,(+ c-load c-alu (* 2 c-branch))
+                                                                     (rec-gc-heat-gpr-out rt))))))
                                   t))))
                          ((= idx ,(insn-index mtmsr-i))
                           (let ((rs (ldb (byte ,(third rs-f) ,(second rs-f)) insn)))
@@ -728,6 +857,9 @@
                                         (rec-mov-imm t1 0)
                                         (rec-guard-miss (rec-emit-code-line-check t1 0 0 irq-addr t1 t2))
                                         (rec-ctx-access 4 0 new msr-off))))
+                                  ,@(when heat-p
+                                      `((rec-gc-heat-set (wrap 32 (+ ,(+ c-load (* 4 c-alu) (* 4 c-branch) c-store)
+                                                                     (rec-gc-heat-input rs))))))
                                   t))))
                          (t nil))))
                    (defun rec-gc-mem (at i insn step-addr emit)

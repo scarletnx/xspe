@@ -101,6 +101,8 @@ if(XSPE_MACHINE STREQUAL "wii")
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/wii_keystate -P ${wii_t}/keystate.cmake)
     set_tests_properties(wii_keystate PROPERTIES FIXTURES_REQUIRED wii_keystate)
     if(XSPE_REC AND XSPE_MODE STREQUAL "hle" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+        xspe_lower_test(wii_recheat ${wii_gp_lisp} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+            ${XSPE_ISEL_PPCX86} ${XSPE_REC} ${wii_t}/../gc/recheat.lisp)
         xspe_lower_test(wii_recmem ${wii_lisp} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
             ${XSPE_ISEL_PPCX86} ${XSPE_REC} ${wii_t}/recmem.lisp)
     endif()

@@ -989,8 +989,9 @@ What it does not do: a block left early counts whole, and the summary says how f
 the sum is from what the exits say; two host threads that enter one block at once
 can lose an entry; such a kit writes no diamonds, idioms or in-block loops, whose
 parts do not run once for each entry, and keeps no block in the disk cache, so its
-speed is not the kit's. Loads and stores that a glue's own emitter writes
-(`:emit-mem`) have no price. Guests through block.lisp's hooks (below) are not
+speed is not the kit's. Custom `:emit-mem` emitters have no price unless they derive one
+from the build's CPU cost model (as `rec-gc-mem` does for GameCube/Wii/Wii U loads, stores,
+SPRs, and MSR). Guests through block.lisp's hooks (below) are not
 counted. `tools/prof/guest_cost.py` measures a kit as it is, on hosts that have its
 sampling.
 

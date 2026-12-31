@@ -65,6 +65,10 @@ if(XSPE_MACHINE STREQUAL "gc")
     xspe_eval_test(gc_low ${gc_lisp} ${gc_t}/low.lisp ${gc_t}/run.lisp)
     xspe_lower_test(gc_low ${gc_lisp} ${gc_t}/low.lisp)
     if(XSPE_REC AND XSPE_MODE STREQUAL "hle" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+        set(gc_rec_gp_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/core/gpbuild.lisp ${XSPE_LIB}
+            ${XSPE_PPC_MACHINE} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC})
+        xspe_lower_test(gc_recheat ${gc_rec_gp_lisp} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+            ${XSPE_ISEL_PPCX86} ${XSPE_REC} ${gc_t}/recheat.lisp)
         xspe_lower_test(gc_recpipe ${gc_lisp} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
             ${XSPE_ISEL_PPCX86} ${XSPE_REC} ${gc_t}/recpipe.lisp)
     endif()
