@@ -347,6 +347,14 @@ besides: a setting (`--set`), a file that it opens, loads or probes.
   in both digests: a driver of `(load "/a/tree/...")` forms makes its run and
   each plan search in it that tree's alone. The files of a run are its
   arguments, in order (`cmake/isplans.cmake`; `ctil_bulkcache`).
+* A bulk plan run (`-DBULK`, `cmake/isplans.cmake`) has one run-cache key for
+  all of its sections, so one guest's changed file throws away every
+  section's run. With `-DSEC_CACHE=DIR` the script keeps each section's output
+  under a digest of ctil, the options, the BASE files and that section's own
+  LOAD/RELOAD, SCRIPT and FORM bytes. Before ctil starts, a held section is
+  copied to its OUT and cut from the manifest; ctil runs once for the sections
+  left, and does not start when all are held. The kit passes a sub-folder of
+  the run cache (`cmake/ctilcache.cmake`); `ctil_bulksections` tests it.
 * The folder of the search cache is in the list of a run that searches
   (the setting `search-cache`, which the Lisp reads): trees that
   share the run cache share the search cache too, or the runs that search

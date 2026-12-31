@@ -430,7 +430,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         add_custom_command(OUTPUT ${kit_bulk_outs}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_plan_rsp}
                 "-DBASE=${kit_bulk_base}" -DBULK=${kit_bulk_manifest}
-                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache}
+                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} ${xspe_bulk_sec_cache}
                 -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
             DEPENDS ctil ${kit_bulk_base} ${kit_bulk_deps} ${xspe_ctil_plan_rsp} ${kit_bulk_manifest}
                 ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
