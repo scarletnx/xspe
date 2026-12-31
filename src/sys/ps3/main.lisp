@@ -422,6 +422,7 @@
    the presenter keeps in the upload space for a draw to take again are forgotten, the memory they came from being
    the state's now"
   (ps3-rec-reset)
+  (sys.ps3.lv2::spu-wait-loaded)
   (sys.ps3.lv2::page-fault-open-all)
   (lib:media-close-all)
   (sys.ps3.lv2::codec-reset)

@@ -281,4 +281,84 @@
 (swt-check-refusal "dec-two"    *swt-r-d2*     +spu-wait-why-dec-use+)
 (swt-check-refusal "dec-livein" *swt-r-dl*     +spu-wait-why-dec-use+)
 
+;; 3. Regression tests for pure spu-runnable-p, save-state load reset, and cur_dec refresh on wake
+(progn
+  (hle-reset)
+  (setq *spu-idle-skip* 1)
+  (let ((slot (spu-alloc spu-owner-none 0)))
+    (swt-load-poll slot 5000)
+    ;; Run 2 slices so the loop is proved and watched lines (A and B) are populated
+    (spu-run-slot slot 4000)
+    (spu-run-slot slot 4000)
+    (check "reg-pure-proved" (> *spu-wait-skips* 0) t)
+    ;; Enter simulated wait-sleep + register watches
+    (setf (aref *spu-wait-sleeping* slot) 1)
+    (check "reg-watch-no-wake-yet" (spu-line-watch slot) nil)
+    (check "reg-watch-nlines" (aref *spu-line-watch-n* slot) 2)
+    (check "reg-runnable-still-asleep" (spu-runnable-p slot) nil)
+    ;; Mutate Line A: spu-runnable-p must return T purely WITHOUT clearing *spu-wait-sleeping* or watch
+    (mem-write 32 +swt-ea-a+ #x11223344)
+    (check "reg-runnable-pure-true" (spu-runnable-p slot) t)
+    (check "reg-runnable-pure-sleep-kept" (aref *spu-wait-sleeping* slot) 1)
+    (check "reg-runnable-pure-watch-kept" (aref *spu-line-watch-n* slot) 2)
+    ;; spu-line-begin clears *spu-wait-sleeping* and unwatches
+    (spu-line-begin slot)
+    (check "reg-begin-clears-sleep" (aref *spu-wait-sleeping* slot) 0)
+    (check "reg-begin-clears-watch" (aref *spu-line-watch-n* slot) 0)
+    (check "reg-begin-clears-watching" *spu-line-watching* 0)))
+
+(progn
+  ;; Save-state load reset: hle-state-after-load must clear pre-load watches and wait-turn state
+  (hle-reset)
+  (setq *spu-idle-skip* 1)
+  (let* ((slot (spu-alloc spu-owner-none 0))
+         (wbase (* slot +spu-line-watch-max+))
+         (pbase (* slot +spu-wait-places+)))
+    (swt-load-poll slot 5000)
+    (spu-run-slot slot 4000)
+    (spu-run-slot slot 4000)
+    (setf (aref *spu-wait-sleeping* slot) 1
+          (aref *spu-wait-want-sleep* slot) 1
+          (aref *spu-wait-active* slot) 1)
+    (spu-line-watch slot)
+    ;; Populate valid HLE table hashes as a saved state does, then run hle-state-after-load
+    (setf (aref *hle-table* 0) hle-function-count
+          (aref *hle-table* 1) hle-table-hash
+          (aref *hle-match-table* 0) hle-match-pattern-count
+          (aref *hle-match-table* 1) hle-match-table-hash)
+    (check "reg-save-load-ok" (hle-state-after-load 0) 0)
+    (check "reg-save-clears-sleeping" (aref *spu-wait-sleeping* slot) 0)
+    (check "reg-save-clears-want-sleep" (aref *spu-wait-want-sleep* slot) 0)
+    (check "reg-save-clears-active" (aref *spu-wait-active* slot) 0)
+    (check "reg-save-clears-watching" *spu-line-watching* 0)
+    (check "reg-save-clears-watch-n" (aref *spu-line-watch-n* slot) 0)
+    (check "reg-save-clears-watch-kind" (aref *spu-line-watch-kind* slot) 0)
+    (check "reg-save-clears-watch-line" (aref *spu-line-watch* wbase) spu-no-line)
+    (check "reg-save-clears-nlines" (aref *spu-wait-nlines* slot) 0)
+    (check "reg-save-clears-place" (aref *spu-wait-place-pc* pbase) #xFFFFFFFF)))
+
+(progn
+  ;; Host-mode cur_dec refresh: fresh dec value before wrap, and prev_dec=0 after wrap so clgt catches it
+  (hle-reset)
+  (setq *spu-idle-skip* 1)
+  (let* ((slot (spu-alloc spu-owner-none 0))
+         (cpu (spu-cpu slot)))
+    (swt-load-poll slot 5000)
+    (spu-run-slot slot 4000)
+    (spu-run-slot slot 4000)
+    ;; Advance 20 us (~1596 ticks < 5000): no wrap yet -> both r14 and r80 refresh to live spu-dec-value
+    (clock-advance-to (+ (clock-now) 20))
+    (setf (aref *spu-wait-dec-pending* slot) 1)
+    (spu-wait-refresh-dec slot cpu)
+    (let ((live (isa.spu::spu-dec-value cpu)))
+      (check "reg-dec-refresh-r14" (spu-reg-word slot 14) live)
+      (check "reg-dec-refresh-r80" (spu-reg-word slot 80) live)
+      (check "reg-dec-refresh-cleared" (aref *spu-wait-dec-pending* slot) 0))
+    ;; Advance 100 us (past 0 wrap): wrap-check register r80 becomes 0 so clgt r14 > r80 still triggers
+    (clock-advance-to (+ (clock-now) 100))
+    (setf (aref *spu-wait-dec-pending* slot) 1)
+    (spu-wait-refresh-dec slot cpu)
+    (check "reg-dec-wrap-r80-zero" (spu-reg-word slot 80) 0)
+    (check "reg-dec-wrap-r14-wrapped" (> (spu-reg-word slot 14) #x80000000) t)))
+
 (format t "ok spu-wait-summary~%")

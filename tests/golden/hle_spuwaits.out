@@ -59,5 +59,30 @@ ok refuse-dec-two last-why
 ok refuse-dec-livein zero-skips
 ok refuse-dec-livein why
 ok refuse-dec-livein last-why
+ok reg-pure-proved
+ok reg-watch-no-wake-yet
+ok reg-watch-nlines
+ok reg-runnable-still-asleep
+ok reg-runnable-pure-true
+ok reg-runnable-pure-sleep-kept
+ok reg-runnable-pure-watch-kept
+ok reg-begin-clears-sleep
+ok reg-begin-clears-watch
+ok reg-begin-clears-watching
+ok reg-save-load-ok
+ok reg-save-clears-sleeping
+ok reg-save-clears-want-sleep
+ok reg-save-clears-active
+ok reg-save-clears-watching
+ok reg-save-clears-watch-n
+ok reg-save-clears-watch-kind
+ok reg-save-clears-watch-line
+ok reg-save-clears-nlines
+ok reg-save-clears-place
+ok reg-dec-refresh-r14
+ok reg-dec-refresh-r80
+ok reg-dec-refresh-cleared
+ok reg-dec-wrap-r80-zero
+ok reg-dec-wrap-r14-wrapped
 ok spu-wait-summary
 [exit 0]

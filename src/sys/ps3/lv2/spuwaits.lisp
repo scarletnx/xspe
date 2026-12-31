@@ -75,6 +75,11 @@
                           (second x))
                   (mapcar #'spu-wait-expand-form (cddr x))))
           ((eq (car x) 'declare) x)
+          ((eq (car x) 'cond)
+           (cons 'cond (mapcar (lambda (c) (mapcar #'spu-wait-expand-form c)) (cdr x))))
+          ((eq (car x) 'case)
+           (list* 'case (spu-wait-expand-form (second x))
+                  (mapcar (lambda (c) (cons (first c) (mapcar #'spu-wait-expand-form (cdr c)))) (cddr x))))
           ((eq (car x) 'lambda)
            (list* 'lambda (second x) (mapcar #'spu-wait-expand-form (cddr x))))
           (t (cons (car x) (mapcar #'spu-wait-expand-form (cdr x))))))
@@ -102,6 +107,11 @@
       (labels ((walk (x)
                  (cond ((or (atom x) (eq (car x) 'quote)) nil)
                        ((eq (car x) 'declare) nil)
+                       ((eq (car x) 'cond)
+                        (dolist (c (cdr x)) (mapc #'walk c)))
+                       ((eq (car x) 'case)
+                        (walk (second x))
+                        (dolist (c (cddr x)) (mapc #'walk (cdr c))))
                        ((member (car x) '(let let*))
                         (dolist (b (second x)) (when (consp b) (walk (second b))))
                         (mapc #'walk (cddr x)))
@@ -125,7 +135,7 @@
                        ((and (symbolp (car x)) (string= (symbol-name (car x)) "SPU-EVENT-PENDING"))
                         (setq has-evbr t)
                         (mapc #'walk (cdr x)))
-                       ((and (symbolp (car x)) (string= (symbol-name (car x)) "SPU-STOP"))
+                       ((and (symbolp (car x)) (member (symbol-name (car x)) '("SPU-STOP" "SPU-HALT") :test #'string=))
                         (setq has-stop t))
                        ((and (symbolp (car x)) (string= (symbol-name (car x)) "REG")
                              (symbolp (second x)) (string= (symbol-name (second x)) "GPR"))
@@ -177,10 +187,11 @@
                *spu-wait-sleeps*)
          (type (simple-array (unsigned-byte 64) (16)) *spu-wait-refused*
                *spu-wait-turn-skips* *spu-wait-turn-turns* *spu-wait-turn-insns* *spu-wait-turn-sleeps*
-               *spu-wait-ls-gen0* *spu-wait-dec-tb* *spu-wait-snap-lsgen*)
+               *spu-wait-ls-gen0* *spu-wait-dec-tb* *spu-wait-snap-lsgen*
+               *spu-wait-dec-lo* *spu-wait-dec-hi* *spu-wait-wrap-lo* *spu-wait-wrap-hi*)
          (type (simple-array (unsigned-byte 32) (256)) *spu-wait-turn-refused* *spu-wait-saved-u32*)
          (type (simple-array (unsigned-byte 8) (16)) *spu-wait-last-why* *spu-wait-active*
-               *spu-wait-nlines* *spu-wait-ls-n* *spu-wait-has-dec*)
+               *spu-wait-nlines* *spu-wait-ls-n* *spu-wait-has-dec* *spu-wait-dec-pending*)
          (type (simple-array (unsigned-byte 32) (16)) *spu-wait-ls-used* *spu-wait-dec-val*
                *spu-wait-snap-ev* *spu-wait-snap-cnt*)
          (type (simple-array (unsigned-byte 32) (4096)) *spu-wait-place-pc*)
@@ -228,8 +239,13 @@
 (defparameter *spu-wait-ls-buf* (make-array 32768 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defparameter *spu-wait-has-dec* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *spu-wait-dec-pending* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *spu-wait-dec-val* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *spu-wait-dec-tb* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *spu-wait-dec-lo* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *spu-wait-dec-hi* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *spu-wait-wrap-lo* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *spu-wait-wrap-hi* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *spu-wait-snap-ev* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *spu-wait-snap-cnt* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *spu-wait-snap-lsgen* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -242,7 +258,8 @@
   *spu-wait-saved-gpr* *spu-wait-saved-fpscr* *spu-wait-saved-u32* *spu-wait-ls-gen0*
   *spu-wait-nlines* *spu-wait-lines* *spu-wait-data*
   *spu-wait-ls-n* *spu-wait-ls-used* *spu-wait-ls-addr* *spu-wait-ls-len* *spu-wait-ls-off* *spu-wait-ls-buf*
-  *spu-wait-has-dec* *spu-wait-dec-val* *spu-wait-dec-tb*
+  *spu-wait-has-dec* *spu-wait-dec-pending* *spu-wait-dec-val* *spu-wait-dec-tb*
+  *spu-wait-dec-lo* *spu-wait-dec-hi* *spu-wait-wrap-lo* *spu-wait-wrap-hi*
   *spu-wait-snap-ev* *spu-wait-snap-cnt* *spu-wait-snap-lsgen*
   *spu-wait-insn-info*)
 
@@ -254,11 +271,17 @@
   (let ((pbase (* slot +spu-wait-places+)))
     (declare (type (unsigned-byte 32) pbase))
     (setf (aref *spu-wait-sleeping* slot) 0
+          (aref *spu-wait-want-sleep* slot) 0
           (aref *spu-wait-active* slot) 0
           (aref *spu-wait-nlines* slot) 0
           (aref *spu-wait-ls-n* slot) 0
           (aref *spu-wait-ls-used* slot) 0
           (aref *spu-wait-has-dec* slot) 0
+          (aref *spu-wait-dec-pending* slot) 0
+          (aref *spu-wait-dec-lo* slot) 0
+          (aref *spu-wait-dec-hi* slot) 0
+          (aref *spu-wait-wrap-lo* slot) 0
+          (aref *spu-wait-wrap-hi* slot) 0
           (aref *spu-wait-last-why* slot) +spu-wait-why-none+
           (aref *spu-wait-turn-skips* slot) 0
           (aref *spu-wait-turn-turns* slot) 0
@@ -686,22 +709,46 @@
       (setf (aref *spu-line-watch* (+ wbase k)) (aref *spu-wait-lines* (+ lbase k))))
     n))
 
+(defun spu-wait-refresh-dec (slot cpu)
+  "On host-mode wake from a proved wait turn that read SPU_RdDec, refresh GPRs holding cur_dec
+   so an exit branch preceding SPU_RdDec does not see a stale pre-sleep value. If the decrementer
+   already wrapped past 0 during sleep, keep wrap-check prev_dec registers at 0 so clgt/bg still
+   detects the wrap on the next turn."
+  (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu))
+  (when (= (aref *spu-wait-dec-pending* slot) 1)
+    (setf (aref *spu-wait-dec-pending* slot) 0)
+    (when (and (= (aref *spu-wait-has-dec* slot) 1)
+               (= (isa.spu:spu-dec-frozen cpu) 0))
+      (let* ((lo (aref *spu-wait-dec-lo* slot))
+             (hi (aref *spu-wait-dec-hi* slot))
+             (wlo (aref *spu-wait-wrap-lo* slot))
+             (whi (aref *spu-wait-wrap-hi* slot))
+             (rem (spu-wait-dec-rem-ticks slot cpu))
+             (cur (isa.spu::spu-dec-value cpu))
+             (gpr (isa.spu:spu-gpr cpu)))
+        (declare (type (unsigned-byte 64) lo hi wlo whi) (type (unsigned-byte 32) rem cur))
+        (when (/= (logior lo hi) 0)
+          (dotimes (i 128)
+            (when (sw-bit-p lo hi i)
+              (let ((v (if (and (= rem 0) (sw-bit-p wlo whi i)) 0 cur)))
+                (declare (type (unsigned-byte 32) v))
+                (setf (aref gpr i) (ash v 96)))))))))
+  nil)
+
 (defun spu-wait-wake-external (slot)
   "Wake SLOT from a proved wait-turn sleep after an external LS write (spu-far-wrote or PPU/HLE LS write)."
   (declare (type (unsigned-byte 32) slot))
   (when (= (aref *spu-wait-sleeping* slot) 1)
     (if (= (host-sched-held) 1)
         (when (= (aref *spu-wait-sleeping* slot) 1)
-          (setf (aref *spu-wait-sleeping* slot) 0
-                (aref *spu-wait-active* slot) 0)
+          (setf (aref *spu-wait-sleeping* slot) 0)
           (spu-line-unwatch slot)
           (setq *spu-wait-wakes* (wrap 64 (+ *spu-wait-wakes* 1)))
           (sched-unit-wake slot))
         (progn
           (sched-lock-enter +sched-lc-unit-wake+)
           (when (= (aref *spu-wait-sleeping* slot) 1)
-            (setf (aref *spu-wait-sleeping* slot) 0
-                  (aref *spu-wait-active* slot) 0)
+            (setf (aref *spu-wait-sleeping* slot) 0)
             (spu-line-unwatch slot)
             (setq *spu-wait-wakes* (wrap 64 (+ *spu-wait-wakes* 1)))
             (sched-unit-wake slot))
@@ -991,6 +1038,10 @@
                         (aref *spu-wait-has-dec* slot) (if (> dec-reads 0) 1 0)
                         (aref *spu-wait-dec-val* slot) dec-val
                         (aref *spu-wait-dec-tb* slot) dec-tb
+                        (aref *spu-wait-dec-lo* slot) cur-dec-lo
+                        (aref *spu-wait-dec-hi* slot) cur-dec-hi
+                        (aref *spu-wait-wrap-lo* slot) wrap-lo
+                        (aref *spu-wait-wrap-hi* slot) wrap-hi
                         (aref *spu-wait-snap-ev* slot) (isa.spu:spu-event-stat cpu)
                         (aref *spu-wait-snap-cnt* slot) (spu-wait-pack-counts cpu)
                         (aref *spu-wait-snap-lsgen* slot) (aref *spu-ls-gen* slot))
@@ -1101,9 +1152,10 @@
 
 (defun spu-wait-try-host (slot cpu budget)
   "Host-thread mode: try proving a wait turn for SLOT within BUDGET -> instructions executed.
-   On proof: runs Phase A spin; if still unchanged, sets *spu-wait-sleeping*[SLOT] = 1 so the worker
-   transitions to Phase B bounded sleep under sched_lock."
+   On proof: runs Phase A spin; if still unchanged, sets worker-private *spu-wait-want-sleep*[SLOT] = 1
+   so spu-slot-after commits *spu-wait-sleeping*[SLOT] = 1 under sched_lock."
   (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu) (type (unsigned-byte 64) budget))
+  (setf (aref *spu-wait-want-sleep* slot) 0)
   (when (or (= *spu-idle-skip* 0)
             (< budget 8)
             (not (logtest (isa.spu:spu-status cpu) isa.spu:+spu-running+)))
@@ -1120,12 +1172,15 @@
       (if (> turn 0)
           (progn
             (spu-wait-place-ended slot pc 1)
-            (setf (aref *spu-wait-turn-skips* slot) (wrap 64 (+ (aref *spu-wait-turn-skips* slot) 1)))
+            (setf (aref *spu-wait-turn-skips* slot) (wrap 64 (+ (aref *spu-wait-turn-skips* slot) 1))
+                  (aref *spu-wait-dec-pending* slot) (aref *spu-wait-has-dec* slot))
             (if (spu-wait-spin-wait slot cpu)
-                ;; Woken during spin (or stop/world-stop): clear active so rec handles the wake work fast
-                (setf (aref *spu-wait-active* slot) 0)
-                ;; Spin exhausted without change: enter Phase B bounded sleep on return to sched_lock
-                (setf (aref *spu-wait-sleeping* slot) 1
+                ;; Woken during spin (or stop/world-stop): refresh cur_dec GPRs and let rec handle the wake
+                (progn
+                  (spu-wait-refresh-dec slot cpu)
+                  (setf (aref *spu-wait-active* slot) 0))
+                ;; Spin exhausted without change: request Phase B bounded sleep (committed under sched_lock)
+                (setf (aref *spu-wait-want-sleep* slot) 1
                       (aref *spu-wait-active* slot) 0
                       (aref *spu-wait-turn-turns* slot) (wrap 64 (+ (aref *spu-wait-turn-turns* slot) 1))
                       (aref *spu-wait-turn-sleeps* slot) (wrap 64 (+ (aref *spu-wait-turn-sleeps* slot) 1))))

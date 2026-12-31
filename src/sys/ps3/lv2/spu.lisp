@@ -103,7 +103,8 @@
 (defconstant +spu-watch-lr+ 1)          ; sleeping on SPU_RdEventStat waiting for SPU_EVENT_LR
 (defconstant +spu-watch-turn+ 2)        ; sleeping on a proved wait-turn (spuwaits.lisp)
 (declaim (type (simple-array (unsigned-byte 64) (256)) *spu-line-watch*)
-         (type (simple-array (unsigned-byte 8) (16)) *spu-line-watch-n* *spu-line-watch-kind* *spu-wait-sleeping*)
+         (type (simple-array (unsigned-byte 8) (16)) *spu-line-watch-n* *spu-line-watch-kind*
+               *spu-wait-sleeping* *spu-wait-want-sleep*)
          (type (simple-array (unsigned-byte 64) (16)) *spu-line-looked* *spu-ls-gen*
                *spu-lr-spin-budget* *spu-lr-spin-hit-ns*)
          (type (simple-array (unsigned-byte 8) (16)) *spu-lr-spin-way*)
@@ -117,7 +118,9 @@
 (defparameter *spu-line-watch-kind* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
   "by SPU slot: +spu-watch-none+, +spu-watch-lr+, or +spu-watch-turn+")
 (defparameter *spu-wait-sleeping* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
-  "by SPU slot: 1 while sleeping after a proved wait-turn (spuwaits.lisp)")
+  "by SPU slot: 1 while sleeping after a proved wait-turn (spuwaits.lisp; written only under sched_lock)")
+(defparameter *spu-wait-want-sleep* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+  "by SPU slot: worker-private request set unlocked by spu-wait-try-host and committed in spu-slot-after")
 (defparameter *spu-ls-gen* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
   "by SPU slot: monotonic counter bumped on external writes into SLOT's local store")
 (defparameter *spu-line-watching* 0 "how many slots watch at least one line")
@@ -144,7 +147,7 @@
 ;; Hooks defined in spuwaits.lisp (loaded right after this file)
 (declaim (notinline spu-wait-reset spu-wait-slot-clear spu-wait-try-det spu-wait-try-host
                     spu-wait-wake-needed-p spu-wait-watch-fill spu-wait-dec-usec
-                    spu-wait-wake-external spu-wait-fold-stats))
+                    spu-wait-wake-external spu-wait-fold-stats spu-wait-refresh-dec))
 (defun spu-wait-reset () nil)
 (defun spu-wait-slot-clear (slot) (declare (type (unsigned-byte 32) slot) (ignore slot)) nil)
 (defun spu-wait-try-det (slot cpu budget)
@@ -164,6 +167,9 @@
   1000)
 (defun spu-wait-wake-external (slot) (declare (type (unsigned-byte 32) slot) (ignore slot)) nil)
 (defun spu-wait-fold-stats (slot) (declare (type (unsigned-byte 32) slot) (ignore slot)) nil)
+(defun spu-wait-refresh-dec (slot cpu)
+  (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu) (ignore slot cpu))
+  nil)
 
 (defun spu-line-unwatch (slot)
   "SLOT's SPU sleeps on no line (the machine lock held)"
@@ -179,6 +185,19 @@
       (setq *spu-line-watching* (- *spu-line-watching* 1))))
   nil)
 
+(defun spu-wait-loaded ()
+  "Clear all transient SPU line watches and wait-turn state after loading a save state."
+  (dotimes (i 256) (setf (aref *spu-line-watch* i) spu-no-line))
+  (dotimes (i spu-max)
+    (setf (aref *spu-line-watch-n* i) 0
+          (aref *spu-line-watch-kind* i) +spu-watch-none+
+          (aref *spu-wait-sleeping* i) 0
+          (aref *spu-wait-want-sleep* i) 0
+          (aref *spu-ls-gen* i) 0))
+  (setq *spu-line-watching* 0)
+  (spu-wait-reset)
+  nil)
+
 (defun spu-reset ()
   (setq *spu-ran* 0 *spu-max-raw* 0)
   (dotimes (i 4) (setf (aref *spu-printf-cb* i) 0))
@@ -186,7 +205,7 @@
   (dotimes (i spu-max)
     (setf (aref *spu-state* i) spu-free (aref *spu-owner* i) spu-owner-none (aref *spu-tag* i) 0
           (aref *spu-line-watch-n* i) 0 (aref *spu-line-watch-kind* i) +spu-watch-none+
-          (aref *spu-wait-sleeping* i) 0 (aref *spu-ls-gen* i) 0
+          (aref *spu-wait-sleeping* i) 0 (aref *spu-wait-want-sleep* i) 0 (aref *spu-ls-gen* i) 0
           (aref *spu-lr-spin-budget* i) 0 (aref *spu-lr-spin-hit-ns* i) 0
           (aref *spu-lr-spin-way* i) 0 (aref *spu-lr-spin-mhz* i) 0
           (aref *spu-lr-spin-hits-turn* i) 0))
@@ -257,7 +276,8 @@
 
 (defun spu-park (slot)
   (declare (type (unsigned-byte 32) slot))
-  (setf (aref *spu-wait-sleeping* slot) 0)
+  (setf (aref *spu-wait-sleeping* slot) 0
+        (aref *spu-wait-want-sleep* slot) 0)
   (spu-line-unwatch slot)
   (setf (aref *spu-state* slot) spu-parked))
 
@@ -410,9 +430,10 @@
   "SLOT's turn begins (the machine lock held): it sleeps on no line. The watch still set and the reservation gone, its
    line changed and no store woke it"
   (declare (type (unsigned-byte 32) slot))
-  (let ((kind (aref *spu-line-watch-kind* slot)))
+  (let ((kind (aref *spu-line-watch-kind* slot))
+        (cpu (spu-cpu slot)))
     (declare (type (unsigned-byte 8) kind))
-    (cond ((and (= kind +spu-watch-lr+) (= (isa.spu:spu-llr-valid (spu-cpu slot)) 0))
+    (cond ((and (= kind +spu-watch-lr+) (= (isa.spu:spu-llr-valid cpu) 0))
            (let ((dt (wrap 64 (- (host-sched-usec) (aref *spu-line-looked* slot)))))
              (declare (type (unsigned-byte 64) dt))
              (setq *spu-line-late* (wrap 64 (+ *spu-line-late* 1))
@@ -423,8 +444,10 @@
            (let ((dt (wrap 64 (- (host-sched-usec) (aref *spu-line-looked* slot)))))
              (declare (type (unsigned-byte 64) dt))
              (when (sched-host-mode-p)
-               (sched-conc-observe-wait (sched-conc-unit-wait-kind slot) (* 1000 (min dt #xFFFFFFFF)) 1))))))
-  (spu-line-unwatch slot)
+               (sched-conc-observe-wait (sched-conc-unit-wait-kind slot) (* 1000 (min dt #xFFFFFFFF)) 1)))))
+    (setf (aref *spu-wait-sleeping* slot) 0)
+    (spu-line-unwatch slot)
+    (spu-wait-refresh-dec slot cpu))
   nil)
 
 (defun spu-line-watch (slot)
@@ -435,6 +458,8 @@
    ready)"
   (declare (type (unsigned-byte 32) slot))
   (let ((cpu (spu-cpu slot)))
+    (when (/= (aref *spu-line-watch-n* slot) 0)
+      (spu-line-unwatch slot))
     (cond ((and (= (aref *spu-state* slot) spu-running)
                 (= (aref *spu-wait-sleeping* slot) 1))
            (setf (aref *spu-line-looked* slot) (host-sched-usec))
@@ -442,15 +467,17 @@
              (declare (type (unsigned-byte 32) n))
              (when (> n 0)
                (order-accesses :ss)
-               (when (= (aref *spu-line-watch-n* slot) 0)
-                 (setq *spu-line-watching* (+ *spu-line-watching* 1)))
                (setf (aref *spu-line-watch-kind* slot) +spu-watch-turn+
                      (aref *spu-line-watch-n* slot) (wrap 8 n))
-               ;; order watch publication before re-checking memory against concurrent bytes-stored / line-stored
-               (order-accesses :sl)))
+               (order-accesses :ss)
+               (setq *spu-line-watching* (+ *spu-line-watching* 1))))
+           ;; order watch / sleeping publication before re-checking memory and *spu-ls-gen*
+           ;; against concurrent line-stored / bytes-stored / spu-ls-external-wrote
+           (order-accesses :sl)
            (cond ((spu-wait-wake-needed-p slot cpu)
                   (setf (aref *spu-wait-sleeping* slot) 0)
                   (spu-line-unwatch slot)
+                  (spu-wait-refresh-dec slot cpu)
                   t)
                  (t nil)))
           ((and (= (aref *spu-state* slot) spu-running)
@@ -465,17 +492,17 @@
              (spu-shared-stripe line
                (setf (aref *spu-line-watch* wbase) line)
                (order-accesses :ss)
-               (when (= (aref *spu-line-watch-n* slot) 0)
-                 (setq *spu-line-watching* (+ *spu-line-watching* 1)))
                (setf (aref *spu-line-watch-kind* slot) +spu-watch-lr+
                      (aref *spu-line-watch-n* slot) 1)
+               (order-accesses :ss)
+               (setq *spu-line-watching* (+ *spu-line-watching* 1))
                ;; a put takes no stripe (bytes-stored): it sees this watch, or the look below sees its bytes
                (order-accesses :sl)
                (spu-line-lost cpu)
                0))
            (cond ((= (isa.spu:spu-llr-valid cpu) 0) (spu-line-unwatch slot) t)
                  (t nil)))
-          (t (spu-line-unwatch slot) nil))))
+          (t nil))))
 
 (defun spu-line-watches-p (slot line)
   "Under sched_lock: T when SLOT currently watches 128-byte LINE."
@@ -521,6 +548,8 @@
 (defun spu-lines-stored (first last)
   "wake who sleeps on a line that starts from FIRST to LAST"
   (declare (type (unsigned-byte 64) first last))
+  ;; order *spu-line-watching* check before *spu-line-watch-n* reads on weakly-ordered hosts (AArch64)
+  (order-accesses :ll)
   (dotimes (slot spu-max)
     (let ((n (min (aref *spu-line-watch-n* slot) +spu-line-watch-max+)))
       (declare (type (unsigned-byte 32) n))
@@ -555,6 +584,8 @@
   "A reservation store or possible HLE write touched EA."
   (declare (type (unsigned-byte 64) ea))
   (ll-note-store ea)
+  ;; order guest store / stripe unlock before reading *spu-line-watching* on weakly-ordered hosts (AArch64)
+  (order-accesses :sl)
   (let ((line (logand ea (lognot 127))))
     (declare (type (unsigned-byte 64) line))
     (unless (= *spu-line-watching* 0)
@@ -718,7 +749,7 @@
         (let ((w (spu-wait-try-host slot cpu (- budget n))))
           (declare (type (unsigned-byte 64) w))
           (setq n (+ n w))
-          (when (or (= (aref *spu-wait-sleeping* slot) 1)
+          (when (or (= (aref *spu-wait-want-sleep* slot) 1)
                     (/= *sched-stop* sched-stop-running)
                     (/= *sched-world-stop* 0))
             (return))))
@@ -759,6 +790,10 @@
           ((logtest status isa.spu:+spu-stopped+)
            (setf (aref *spu-state* slot) spu-parked)
            (spu-owner-stop slot 0)))
+    (when (= (aref *spu-wait-want-sleep* slot) 1)
+      (setf (aref *spu-wait-want-sleep* slot) 0)
+      (when (= (aref *spu-state* slot) spu-running)
+        (setf (aref *spu-wait-sleeping* slot) 1)))
     (when (= owner spu-owner-thread) (spt-turn-done slot tag))
     n))
 
@@ -770,16 +805,14 @@
 
 (defun spu-runnable-p (slot)
   "T when SLOT's SPU has code to run: it is running, not in a proved wait-turn sleep
-   (whose watched lines and wake sources are checked here), and not blocked on a
+   (whose watched lines and wake sources are checked purely here), and not blocked on a
    channel whose count is still 0, or blocked with an interrupt to take."
   (declare (type (unsigned-byte 32) slot))
   (and (= (aref *spu-state* slot) spu-running)
        (or (= (aref *unit-running* slot) 1)
            (let ((cpu (spu-cpu slot)))
              (cond ((= (aref *spu-wait-sleeping* slot) 1)
-                    (if (spu-wait-wake-needed-p slot cpu)
-                        (progn (setf (aref *spu-wait-sleeping* slot) 0) t)
-                        nil))
+                    (spu-wait-wake-needed-p slot cpu))
                    ((not (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+)) t)
                    (t
                     ;; a lost reservation is an event too, and may be the interrupt
