@@ -20,3 +20,7 @@ ok the last one's v0
 kern: TODO syscall 6 _LoadExecPS2 at 0010012C
 ok one to do counted
 instructions 2360 syscalls 18 cycles 4720
+ok the wait ended with the flag at 1
+ok two blanks later the flag's place is the program's
+ok and the CSR's place, its low word
+ok and its high word

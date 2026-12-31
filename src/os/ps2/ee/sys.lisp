@@ -30,7 +30,7 @@
   (logior (ash *osd-screen* 1) (ash *osd-video* 3)))
 
 (declaim (type (unsigned-byte 32) *vsync-flag* *vsync-csr* *boot-path* *boot-path-len*))
-(defparameter *vsync-flag* 0)          ; SetVSyncFlag's pointers: 1 and CSR at each vertical blank
+(defparameter *vsync-flag* 0)          ; SetVSyncFlag's pointers: 1 and CSR at the next vertical blank, once
 (defparameter *vsync-csr* 0)
 (defparameter *boot-path* 0)           ; the executable's path (staging), argv[0]
 (defparameter *boot-path-len* 0)

@@ -18,6 +18,8 @@
 ;;;;    EXL set (it keeps the Status it sees); main's Status after it is
 ;;;;    as before (EXL clear);
 ;;;;  - then Exit.
+;;;; A second program waits for a vertical blank as the libraries do (SetVSyncFlag with two places of its stack,
+;;;; a loop on the first), then puts other words there: two more blanks leave them.
 
 (in-package :sys.ps2)
 
@@ -40,6 +42,7 @@
 (defconstant +worker+ #x101000)
 (defconstant +handler+ #x102000)
 (defconstant +custom+ #x103000)
+(defconstant +waiter+ #x104000)
 ;; data at #x200000: +0 the sema param, +#x100 the thread param, +#x200 results, +#x300 the counter
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *main*
@@ -96,7 +99,19 @@
        (jr 31) (addiu 2 0 0))
      #x102000))
   (defparameter *custom*
-    (isa.mips:mips-assemble :r5900 '((mfc0 8 12) (lui 9 #x20) (sw 8 #x224 9) (jr 31) (addiu 2 4 22)) #x103000)))
+    (isa.mips:mips-assemble :r5900 '((mfc0 8 12) (lui 9 #x20) (sw 8 #x224 9) (jr 31) (addiu 2 4 22)) #x103000))
+  (defparameter *waiter*
+    (isa.mips:mips-assemble
+     :r5900
+     '((lui 16 #x20)
+       ;; SetVSyncFlag(flag, csr), then the loop until the flag is written
+       (addiu 4 16 #x400) (addiu 5 16 #x408) (addiu 3 0 #x73) (syscall 0)
+       wait (lw 8 #x400 16) (beq 8 0 wait) (sll 0 0 0)
+       (sw 8 #x410 16)
+       ;; the places are the stack's again: other words
+       (lui 9 #x5A5A) (ori 9 9 #x5A5A) (sw 9 #x400 16) (sw 9 #x408 16) (sw 9 #x40C 16)
+       (addiu 3 0 4) (syscall 0))
+     #x104000)))
 
 (define-entry main "main" ()
   (put *main* +org+)
@@ -136,6 +151,18 @@
   (setq *kern-log* 0)
   (check "one to do counted" *kern-todo* 1)
   (say 0 "instructions " (udec *ee-insns*) " syscalls " (udec *kern-syscalls*) " cycles " (udec *ee-cycles*))
+  (put *waiter* +waiter+)
+  (stage-reset)
+  (isa.gs:gs-reset *gsm*)
+  (dotimes (i 8) (ram-write32 (+ #x200400 (* 4 i)) 0))
+  (kern-boot +waiter+ 0)
+  (ps2-run 20000000 0 #xFFFFFFFFFFFFFFFF)
+  (check "the wait ended with the flag at 1" (ram-read32 #x200410) 1)
+  (vblank-start)
+  (vblank-start)
+  (check "two blanks later the flag's place is the program's" (ram-read32 #x200400) #x5A5A5A5A)
+  (check "and the CSR's place, its low word" (ram-read32 #x200408) #x5A5A5A5A)
+  (check "and its high word" (ram-read32 #x20040C) #x5A5A5A5A)
   nil)
 
 #-ctil (main)

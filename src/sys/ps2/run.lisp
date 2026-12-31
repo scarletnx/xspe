@@ -79,11 +79,15 @@
       (ps2-show)))
   (when (gif-tracing-p) (gif-vsync-traced))
   (gs-vsync *gsm*)
+  ;; SetVSyncFlag's pointers hold for one blank: the flag is written, the CSR beside it when both were given, and
+  ;; both are forgotten. Neither ps2tek nor ps2sdk says once: deduced from the libraries' wait for the blank, which
+  ;; passes two variables of its own stack and returns without taking them back
   (unless (= *vsync-flag* 0)
-    (poke32 *vsync-flag* 1))
-  (unless (= *vsync-csr* 0)
-    (let ((a (ee-addr *vsync-csr*)))
-      (unless (= a 0) (ram-write64 a (gsm-csr *gsm*)))))
+    (poke32 *vsync-flag* 1)
+    (unless (= *vsync-csr* 0)
+      (let ((a (ee-addr *vsync-csr*)))
+        (unless (= a 0) (ram-write64 a (gsm-csr *gsm*))))))
+  (setq *vsync-flag* 0 *vsync-csr* 0)
   (pad-update (wrap 32 (* 2 *vblanks*)))
   (mc-step)
   (mc-flush-late)
