@@ -167,6 +167,10 @@
     (when (= (ui-status ui) 26) (setf (ui-status ui) (if (< code 0) 29 0))))
   (if (= 0 (window-open)) 1 0))
 
+(defmacro presenter-blocks-fifo-p ()
+  "1 when PRESENT-SHOW blocks on vblank in FIFO mode (hardware swapchain); 0 for software screen/screen.c."
+  (if (string= (macroexpand-1 '(program-presenter)) "sw") 0 1))
+
 (defun menu-window-state ()
   "the window's visibility state for the shared pacing rule (ui/pace.lisp)"
   (let ((flags (host-win-get 0 win-flags)))
@@ -230,7 +234,10 @@
                    (refresh (the s32 (min 1000000 (host-win-get 0 win-refresh))))
                    (wstate (menu-window-state))
                    (vsync (the s32 (if (and (/= (host-win-get 0 win-host) win-host-none)
-                                            (= (host-win-get 0 win-present) win-fifo))
+                                            (= (host-win-get 0 win-present) win-fifo)
+                                            (or (= 1 (presenter-blocks-fifo-p))
+                                                (= (host-win-get 0 win-host) win-host-win)
+                                                (= (host-win-get 0 win-host) win-host-sdl)))
                                        1 0)))
                    (slow (gui.ui:pace-is-slow (the s32 (min 10000000 *last-draw-usec*)) refresh))
                    (wave (the s32 (screen-alive ui))))
