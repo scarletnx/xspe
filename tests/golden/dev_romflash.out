@@ -13,6 +13,7 @@ ok a sector
 ok a byte
 ok AMD's identification
 ok AMD's 8 KiB block
+ok bytes that are no command
 ok Catalyst's identification
 ok all of it is ones
 ok one byte

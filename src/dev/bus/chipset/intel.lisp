@@ -349,7 +349,8 @@
       (#x06 #x06 #x00 #x80) (#x07 #x07 #x00 #x02) (#x09 #x09 #x00 #x80) (#x0A #x0B #x00 #x01) (#x0D #x0D #xF0 #x00)
       (#x20 #x20 #xF0 #x01) (#x21 #x21 #xFF #x00) (#x40 #x40 #xFF #x00) (#x41 #x41 #xB3 #x00) (#x42 #x42 #xFF #x00)
       (#x43 #x43 #xB3 #x00)))
-  :out ((:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
+  :out ((:bios-write #x1 ((#x4E 2)) (#x0 #x1))
+        (:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
         (:ide1 #x0 ((#x04 0 1) (#x43 7 1)) (#x0 #x0 #x0 #x1))))
 
 (defchip (:piix-rev02)
@@ -363,7 +364,8 @@
       (#x06 #x06 #x00 #x80) (#x07 #x08 #x00 #x02) (#x09 #x09 #x00 #x80) (#x0A #x0B #x00 #x01) (#x0D #x0D #xF0 #x00)
       (#x20 #x20 #xF0 #x01) (#x21 #x21 #xFF #x00) (#x40 #x40 #xFF #x00) (#x41 #x41 #xB3 #x00) (#x42 #x42 #xFF #x00)
       (#x43 #x43 #xB3 #x00)))
-  :out ((:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
+  :out ((:bios-write #x1 ((#x4E 2)) (#x0 #x1))
+        (:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
         (:ide1 #x0 ((#x04 0 1) (#x43 7 1)) (#x0 #x0 #x0 #x1))))
 
 (defchip (:i430fx-rev02)
@@ -460,7 +462,8 @@
       (#x20 #x20 #xF0 #x01) (#x21 #x21 #xFF #x00) (#x40 #x40 #xFF #x00) (#x41 #x41 #xF3 #x00) (#x42 #x42 #xFF #x00)
       (#x43 #x43 #xF3 #x00) (#x44 #x44 #xFF #x00))
      (2 (#x00 #x3F #x00 #xFF)))
-  :out ((:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
+  :out ((:bios-write #x1 ((#x4E 2)) (#x0 #x1))
+        (:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
         (:ide1 #x0 ((#x04 0 1) (#x43 7 1)) (#x0 #x0 #x0 #x1))))
 
 (defchip (:i430vx)
@@ -572,7 +575,8 @@
       (#x6C #x6C #xFF #x00) (#x6D #x6D #x80 #x00) (#x6E #x71 #xFF #x00) (#x72 #x72 #x1F #x00) (#x74 #x74 #xFF #x00)
       (#x75 #x75 #x80 #x00) (#x77 #x79 #xFF #x00) (#x7A #x7A #x1F #x00) (#x7C #x7D #xFF #x00) (#x7E #x7E #x1F #x00)
       (#x80 #x80 #x0F #x00) (#x90 #x90 #xF0 #x01) (#x91 #x91 #xFF #x00) (#xD2 #xD2 #x0F #x00) (#xD3 #xD5 #xFF #x00)))
-  :out ((:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
+  :out ((:bios-write #x1 ((#x4E 2)) (#x0 #x1))
+        (:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
         (:ide1 #x0 ((#x04 0 1) (#x43 7 1)) (#x0 #x0 #x0 #x1))))
 
 (defchip ((:piix4 :piix4-nvr-ami-1995)
@@ -586,7 +590,8 @@
      (1 (#x00 #x00 #x00 #x86) (#x01 #x01 #x00 #x80) (#x02 #x02 #x00 #x01) (#x04 #x04 #x05 #x02) (#x06 #x06 #x00 #x80)
       (#x07 #x07 #x00 #x02) (#x09 #x09 #x00 #x80) (#x0A #x0B #x00 #x01) (#x0D #x0D #xF0 #x00) (#x20 #x20 #xF0 #x01)
       (#x21 #x21 #xFF #x00) (#x40 #x40 #xFF #x00) (#x41 #x41 #xB3 #x00) (#x42 #x42 #xFF #x00) (#x43 #x43 #xB3 #x00)))
-  :out ((:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
+  :out ((:bios-write #x1 ((#x4E 2)) (#x0 #x1))
+        (:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
         (:ide1 #x0 ((#x04 0 1) (#x43 7 1)) (#x0 #x0 #x0 #x1))))
 
 (defchip (:i450kx)
@@ -816,7 +821,8 @@
       (#x6D #x6D #x80 #x00) (#x6E #x71 #xFF #x00) (#x72 #x72 #x1F #x00) (#x74 #x74 #xFF #x00) (#x75 #x75 #x80 #x00)
       (#x77 #x79 #xFF #x00) (#x7A #x7A #x1F #x00) (#x7C #x7D #xFF #x00) (#x7E #x7E #x1F #x00) (#x80 #x80 #x0F #x00)
       (#x90 #x90 #xF0 #x01) (#x91 #x91 #xFF #x00) (#xD2 #xD2 #x0F #x00) (#xD3 #xD5 #xFF #x00)))
-  :out ((:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
+  :out ((:bios-write #x1 ((#x4E 2)) (#x0 #x1))
+        (:ide0 #x0 ((#x04 0 1) (#x41 7 1)) (#x0 #x0 #x0 #x1))
         (:ide1 #x0 ((#x04 0 1) (#x43 7 1)) (#x0 #x0 #x0 #x1))))
 
 (defchip (:i440ex)

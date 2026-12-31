@@ -152,7 +152,8 @@
            (setf (rf-cmd f) #x70))
           ((or (= c #x40) (= c #x10)) (put f a (wrap 8 (logand v (contents f a)))) (setf (rf-cmd f) #x70))
           ((= v #x50) (setf (rf-status f) #x80))
-          (t (setf (rf-cmd f) v))))
+          ;; a byte that is no command leaves the contents readable: BIOSes push onto a stack in the chip
+          (t (setf (rf-cmd f) (case v ((#x10 #x20 #x40 #x70 #x90 #xB0 #xD0) v) (t #xFF))))))
   nil)
 
 (defun bulk-write (f a v)

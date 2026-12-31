@@ -11,6 +11,7 @@
 (defconstant +banks-max+ 64)
 (defconstant +out-ide0+ 0)
 (defconstant +out-ide1+ 1)
+(defconstant +out-bios-write+ 11)       ; 1: the firmware's chip sees writes ([PIIX3] XBCS, 4Eh bit 2)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun run-words (r)
@@ -96,7 +97,7 @@
 (def-u8s *mask* 16384)
 (def-u8s *w1c* 16384)
 (def-u32s *ram-map* 8)                  ; 80000h-FFFFFh in pages: four words the CPU reads RAM, four it writes RAM
-(def-u32s *out* 11)
+(def-u32s *out* 12)
 
 (defmacro tab (i) `(aref *chip-tab* ,i))
 (defmacro bk-fn (b) `(logand (aref *bank-key* ,b) #xFF))
@@ -146,7 +147,7 @@
 (defun chips-changed ()
   "the memory map and the outputs the registers now make"
   (dotimes (k 8) (setf (aref *ram-map* k) 0))
-  (dotimes (k 11) (setf (aref *out* k) (if (< k 2) 1 0)))
+  (dotimes (k 12) (setf (aref *out* k) (if (or (< k 2) (= k 11)) 1 0)))
   (dotimes (c *chips-n*)
     (let* ((p (aref *chip-rules* c)) (nr (tab p)) (no 0))
       (declare (type u32 p nr no))

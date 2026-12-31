@@ -9,4 +9,4 @@
     #:chips-ram-p #:chips-out #:chips-smram-at #:chips-smram-to
     #:chips-pci-present-p #:chips-pci-read #:chips-pci-write #:chips-card-kind #:chips-set-reg #:chips-pci-reg
     #:chips-port-p #:chips-port-read #:chips-port-write
-    #:+out-ide0+ #:+out-ide1+))
+    #:+out-ide0+ #:+out-ide1+ #:+out-bios-write+))

@@ -281,7 +281,7 @@
 
 (defun board-rom-write (off v)
   (declare (type u32 off) (type u8 v))
-  (when (pc-has :flash)
+  (when (and (pc-has :flash) (/= (chips-out +out-bios-write+) 0))
     (say 3 "pc: flash " (hex off 5) " <- " (hex v 2))
     (dev.storage.romflash:romflash-write *flash* off v)
     ;; what was decoded from the chip may read otherwise now

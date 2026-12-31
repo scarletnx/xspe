@@ -58,6 +58,11 @@
 (w 0 #xF0 #x555 #xAA #x2AA #x55 #x555 #x80 #x555 #xAA #x2AA #x55 #x3A000 #x30)
 (check "AMD's 8 KiB block" (list (r #x39FFF) (r #x3A000) (r #x3BFFF) (r #x3C000)) '(#x5A #xFF #xFF #x5A))
 
+;; Intel's 28F001BX-T: a word pushed onto a stack in the chip is no command
+(chip :28f00xbx-t #x20000)
+(w #x22F8 #xA6 #x22F9 #x97)
+(check "bytes that are no command" (r #x22F8) #x5A)
+
 ;; Catalyst 28F010: the whole chip
 (chip :cat28f0x0 #x20000)
 (w 0 #x90)

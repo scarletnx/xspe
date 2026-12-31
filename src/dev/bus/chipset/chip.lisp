@@ -9,7 +9,7 @@
 ;;;;                                         register changes at the second write of the data port in a row; :LOCK, the
 ;;;;                                         others change only while register REG, always writable, holds V
 ;;;;     :ram ((:read BASE SIZE BITS TRUTH) (:write ..) ..)   where the CPU meets RAM and not the bus
-;;;;     :out ((OUTPUT DEFAULT BITS VALUES) ..))              SMRAM, the IDE channels
+;;;;     :out ((OUTPUT DEFAULT BITS VALUES) ..))              SMRAM, the IDE channels, writes to the firmware's chip
 ;;;;
 ;;;; A RUN is (FIRST LAST MASK RESET [W1C]): registers of the same writable bits, power-on value, bits cleared by a 1.
 ;;;; BITS are (REG BIT [FN [CARD]]), or (REG BIT :index) for the index registers of a chip with PCI ones too; TRUTH's
@@ -25,7 +25,7 @@
                          :normal :video :hangul :ide :scsi :sound :modem :network :uart :usb :bridge :agp)
     "what a PCI slot is for")
   (defvar *chip-outs* '(:ide0 :ide1 :ide0-base :ide1-base :ide0-side :ide1-side
-                        :smram :smram-host :smram-ram :smram-size :smram-open))
+                        :smram :smram-host :smram-ram :smram-size :smram-open :bios-write))
   (defun chip-key (name) (if (consp name) name (list name)))
   (defun chip-list () (reverse *chips*))
   (defun chip-index (name)

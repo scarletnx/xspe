@@ -27,6 +27,9 @@
 (check "the PIIX3 at its own place" (logand (chips-pci-read 3 0 0 0) #xFFFF) #x8086)
 (chips-pci-write 0 0 0 0 0 #xFFFFFFFF)
 (check "the ID does not take a write" (logand (chips-pci-read 0 0 0 0) #xFFFF) #x8086)
+(check "BIOSCS# is not for writes after reset" (chips-out +out-bios-write+) 0)
+(chips-pci-write 3 0 0 #x4C #x00040000 #x00FF0000)
+(check "XBCS bit 2 lets them through" (chips-out +out-bios-write+) 1)
 
 ;; a super I/O: closed until its key, closed again after AAh
 (progn

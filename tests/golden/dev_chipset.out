@@ -8,6 +8,8 @@ ok PAM0 30h: RAM both ways
 ok PAM1 02h: writes alone
 ok the PIIX3 at its own place
 ok the ID does not take a write
+ok BIOSCS# is not for writes after reset
+ok XBCS bit 2 lets them through
 ok (:FDC37C6XX :FDC37C665) is described and fits
 ok closed
 ok open after 55h 55h
