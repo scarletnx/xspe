@@ -172,9 +172,10 @@ lhu value: proved
 lw address: proved
 lw value: proved
 r3000a -> x86-64, loads: 10 coverings, 10 proved, 0 refuted, 0 unknown, 0 unsupported
-r3000a -> x86-64: 97 of 115 instructions with a proved plan (124 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 18 refused
+r3000a -> x86-64: 97 of 115 instructions with a proved plan (124 variants), 3 of them partial; 0 with only plans that write nothing (0 variants); 18 refused
   4 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc0f bc0t
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): sw swl swr swc2
+  3 partial: no case for one of its forms, the plainest: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-LDV CPU)): mfc0 mfc2 cfc2
   2 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-LFV): lwl lwr
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lw lwc2
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ16): lh lhu

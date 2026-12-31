@@ -188,9 +188,10 @@ cheaper: rlwinm 6289 < 6791, proved
 cheaper: lha 1264 < 1516, proved
 cheaper: lha 1264 < 1516, proved
 dearer: subf 5032 > 4024
+dearer: subf 8805 > 8301
 dearer: cmp 4779 > 3771
 dearer: andc 5282 > 4277
 dearer: extsb 5031 > 4023
 dearer: rldicl 5786 > 4528
-ppu e-graph tiling: 5 variants as cheap as the tree cover's, 5 cheaper, 0 new, 5 dearer, 0 lost
+ppu e-graph tiling: 5 variants as cheap as the tree cover's, 5 cheaper, 0 new, 6 dearer, 0 lost
 [exit 0]

@@ -296,7 +296,7 @@ lwc1 value: proved
 lv.s address: proved
 lv.s value: proved
 allegrex -> x86-64, loads: 18 coverings, 18 proved, 0 refuted, 0 unknown, 0 unsupported
-allegrex -> x86-64: 189 of 443 instructions with a proved plan (234 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 254 refused
+allegrex -> x86-64: 185 of 443 instructions with a proved plan (230 variants), 3 of them partial; 4 with only plans that write nothing (4 variants); 254 refused
   86 no covering: the host's tiles cover none of its cases: add.s sub.s mul.s div.s sqrt.s cvt.s.w cvt.w.s vmul.s vmul.p vmul.t vmul.q vsat1.s vsat1.p vsat1.t vsat1.q vdiv.s vdiv.p vdiv.t vdiv.q vscl.s vscl.p vscl.t vscl.q bvf bvt bvfl bvtl vmin.s vmin.p vmin.t vmin.q vmax.s vmax.p vmax.t vmax.q vsge.s vsge.p vsge.t vsge.q vslt.s vslt.p vslt.t vslt.q vscmp.s vscmp.p vscmp.t vscmp.q vsgn.s vsgn.p vsgn.t vsgn.q vf2in.s vf2in.p vf2in.t vf2in.q vf2iz.s vf2iz.p vf2iz.t vf2iz.q vf2iu.s vf2iu.p vf2iu.t vf2iu.q vf2id.s vf2id.p vf2id.t vf2id.q vmscl.p vmscl.t vmscl.q vi2uc.q vi2us.p vi2us.q vocp.s vocp.p vocp.t vocp.q vbfy1.p vbfy1.q vbfy2.q vsrt1.q vsrt2.q vsrt3.q vsrt4.q vcrs.t vlgb.s
   36 no case: a write it cannot take: (:EFFECT ISA.MIPS::VFPU-DOT): vdot.s vdot.p vdot.t vdot.q vhdp.s vhdp.p vhdp.t vhdp.q vmmul.s vmmul.p vmmul.t vmmul.q vtfm2.p vtfm3.t vtfm4.q vhtfm2.p vhtfm3.t vhtfm4.q vtfm2.t vtfm2.q vtfm3.s vtfm3.q vtfm4.s vtfm4.p vdet.s vdet.p vdet.t vdet.q vfad.p vfad.t vfad.q vavg.p vavg.t vavg.q vcrsp.t vqmul.q
   25 no case: a write it cannot take: (:EFFECT RAISE): syscall break dbreak jalx c3 c1 mfc0 mtc0 cfc0 ctc0 eret tlbp tlbr tlbwi tlbwr c0 bc0f bc0t bc0fl bc0tl mfc2 mtc2 cfc2 ctc2 c2
@@ -320,11 +320,16 @@ allegrex -> x86-64: 189 of 443 instructions with a proved plan (234 variants), 0
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS::MIPS-FCCO): bc1f bc1t bc1fl bc1tl
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS::VFPU-SWZ): vsocp.s vsocp.p
   2 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-LLBIT CPU)): ll dret
+  2 partial: no case for one of its forms, the plainest: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ16): lh lhu
+  2 trivial: no case for one of its forms, the plainest: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ8): lb lbu
   1 no case: a write it cannot take: (:PLACE (AREF (ISA.MIPS:MIPS-DR CPU) ISA.MIPS::RD)): mtdr
+  1 trivial: no case for one of its forms, the plainest: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-DR): mfdr
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-LLBIT): sc
   1 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-IC CPU)): mtic
+  1 trivial: no case for one of its forms, the plainest: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-IC): mfic
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE16): sh
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE8): sb
+  1 partial: no case for one of its forms, the plainest: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lw
 declared width of (mips-bus-read32 a): 32; of (mips-bus-read8 a): 8; of (list a): NIL
 the Allegrex's held GPR width: 32
 [exit 0]
