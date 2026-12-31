@@ -165,7 +165,10 @@
   (setq *gpuchan-first* 0 *gpuchan-n* 0 *gpuchan-waits* 0)
   ;; a machine that has not run a channel yet has nothing in the puller: its registers get their defaults with each
   ;; channel's binding
-  (when (/= *gpuchan-as* +gpuchan-no-as+) (maxwell-reset))
+  (when (/= *gpuchan-as* +gpuchan-no-as+)
+    ;; memory outlives a reset: what the presenter has still to write goes to where the tables had it
+    (mx-flush-all-targets)
+    (maxwell-reset))
   (dotimes (i 128)
     (setf (aref *gpuchan-inst* i) 0 (aref *gpuchan-id* i) 0 (aref *gpuchan-on* i) 0))
   (setq *gpuchan-as* +gpuchan-no-as+ *gpuchan-stale* 0 *gpuchan-retry* 0 *gpuchan-next* 0 *gpuchan-pages* 0

@@ -239,3 +239,11 @@
 (check "none is lost" (moved) 10)
 (setq sys.nx.gpuchan::*gpuchan-delay* 0)
 (check "zero unmapped accesses" *soc-unmapped* 0)
+;; the machine is reset, as by its PMC: what the GPU drew goes to memory while its addresses still lead there
+(defvar *flushed* nil)
+(let ((flush (symbol-function 'dev.gpu.nvgpu:mx-flush-targets)))
+  (setf (symbol-function 'dev.gpu.nvgpu:mx-flush-targets)
+        (lambda () (push (if (= (dev.gpu.nvgpu:gmmu-translate +va-sem+) 0) :lost :there) *flushed*) nil))
+  (sys.nx.gpuchan::soc-gpu-reset)
+  (setf (symbol-function 'dev.gpu.nvgpu:mx-flush-targets) flush))
+(check "a reset writes the targets back before the address space goes" (list *flushed* (dev.gpu.nvgpu:gmmu-translate +va-sem+)) '((:there) 0))

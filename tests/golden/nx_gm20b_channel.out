@@ -27,4 +27,5 @@ ok the batch's comes to it
 ok six doorbells: two had to end
 ok none is lost
 ok zero unmapped accesses
+ok a reset writes the targets back before the address space goes
 [exit 0]
