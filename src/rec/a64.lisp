@@ -1039,7 +1039,7 @@
          ;; Declarative CFG + DEFABI prologue + RTTI pre-translation engine (100% OS-agnostic)
          (define-rec-discover rec-a64-disc :isa a64 :abi core::aapcs64
            :decode a64-decode :fetch rec-fetch :lookup rec-lookup
-           :max-funcs 16384 :max-blocks 65536)
+           :max-funcs :auto :max-blocks :auto)
 
          ;; a program that writes its own code says so by IC IVAU, a line at a time (sys.lisp, CODE-LINE-GONE)
          (defmacro define-a64-icache ()

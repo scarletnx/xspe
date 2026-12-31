@@ -960,13 +960,18 @@
 (defmacro define-ppu-blocks ()
   "the PPU's guest and its run loops, but for a machine that has its own and makes the guest after its declaration"
   (unless (rec-ppc-declared-p)
-    `(progn
-       (rec-ppu-guest (rec-host-tilings 'isa.ppc::ppu))
-       (defhost host-code-run ((entry u32) (cpu ppu)) u32
-         (rec-reference-run entry cpu))
-       (defhost host-code-run-chain ((entry u32) (cpu ppu) (left u32)) u32
-         (rec-reference-chain entry cpu left))
-       (define-rec-run-loops :ppu :step ppu-step :step-pos ,(and (rec-hw "HW-CPU-BLOCK") t)))))
+    (let ((hw (rec-hw "HW-CPU-BLOCK")))
+      `(progn
+         (rec-ppu-guest (rec-host-tilings 'isa.ppc::ppu))
+         (defhost host-code-run ((entry u32) (cpu ppu)) u32
+           (rec-reference-run entry cpu))
+         (defhost host-code-run-chain ((entry u32) (cpu ppu) (left u32)) u32
+           (rec-reference-chain entry cpu left))
+         (define-rec-run-loops :ppu :step ppu-step :step-pos ,(and hw t))
+         ,@(unless hw
+             `((define-rec-discover rec-ppu-disc :isa ppu :abi core::ppc64-elf
+                 :decode ppu-decode :fetch rec-fetch :lookup rec-lookup
+                 :max-funcs :auto :max-blocks :auto)))))))
 
 (define-ppu-blocks)
 

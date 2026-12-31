@@ -9,3 +9,4 @@ changing mode: entered 33 31, r3 70
 past 32 bits: low linked, high not linked
 blocks for the file: 1 0
 rewrite: r3 375250, ok
+ppu-pretrans: ok

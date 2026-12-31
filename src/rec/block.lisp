@@ -2570,6 +2570,7 @@
                 (dotimes (i clen)
                   (setf (aref *rec-code* i) (aref *rec-aot-buf* (+ code-p i))))
                 (setq *rec-pos* clen
+                      *rec-blk-tr-span* 0
                       *rec-blk-direct-jmp* djmp
                       *rec-blk-direct-miss* dmiss
                       *rec-blk-direct-cmp* dcmp
@@ -2595,6 +2596,16 @@
                     (setq loaded (+ loaded 1)))))))))
       (setq *rec-aot-cache-loaded* (wrap 64 (+ *rec-aot-cache-loaded* loaded)))
       loaded)))
+
+(defun rec-pretrans-budget ()
+  "Derived pre-translation block budget: 50% headroom of block table and link cells,
+   also bounded by half of the active code region (assuming >= 256 B per block)."
+  (let* ((held-cap (ash +rec-held-max+ -1))
+         (cell-cap (ash +code-links+ -1))
+         (code-cap (ash (min *rec-region-limit* +code-size+) -1))
+         (code-blks (ash code-cap -8)))
+    (declare (type u32 held-cap cell-cap code-cap code-blks))
+    (min held-cap (min cell-cap (max 1 code-blks)))))
 
 (defun rec-aot-cache-load (kit key-lo key-hi ib max-budget attach)
   "Fetch and restore multi-part persistent AOT code cache blobs for (KIT, KEY-LO, KEY-HI+part) -> blocks loaded."

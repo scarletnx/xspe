@@ -350,8 +350,11 @@
 (define-machine-counters :frames (nx-frames) :insns *nx-insns* :clock (build-case (:services (horizon-clock)) (t 0))
                          :loaded ((nx-state-loaded) (apply-options) (rec-reset-if-any)))
 
-(defconstant +nx-pretrans-budget+ 32768
-  "default deterministic whole-CFG pre-translation block budget across loaded modules")
+(defmacro nx-pretrans-budget ()
+  "Derived whole-CFG pre-translation block budget from the recompiler's table and region headroom."
+  (let* ((p (find-package :rec))
+         (fn (and p (find-symbol "REC-PRETRANS-BUDGET" p))))
+    (if fn `(,fn) 0)))
 
 (defmacro nx-pretranslate-module (m tlo thi entry budget)
   "Deterministically discover & pre-translate module M at [TLO, THI) when a JIT recompiler is linked."
@@ -404,7 +407,7 @@
    (defun nx-pretranslate-modules ()
      "Deterministically discover and pre-translate A64 entrypoints (seeds, static CFG, RTTI vtables,
       and DEFABI prologues) across loaded 64-bit modules in fixed order under a bounded budget."
-     (let ((rem +nx-pretrans-budget+)
+     (let ((rem (nx-pretrans-budget))
            (total 0))
        (declare (type u32 rem total))
        (dotimes (m *mod-count*)

@@ -36,6 +36,7 @@
 (defconstant +disc-src-rtti+     2 "discovered via RTTI vtable slot")
 (defconstant +disc-src-prologue+ 3 "discovered via unvisited DEFABI prologue scan")
 (defconstant +disc-src-jtbl+     4 "discovered via static jump-table or constant-pool code pointer")
+(defconstant +disc-src-aux+      5 "discovered via secondary ABI descriptor table")
 
 (defconstant +disc-jtbl-max+     512 "hard safety cap on entries scanned per static jump table")
 (defconstant +disc-ro-max+       8   "maximum declared read-only data segments for table/pool reads")
@@ -828,9 +829,14 @@
 
 (defmacro define-rec-discover (prefix &key isa abi decode fetch lookup (max-funcs 4096) (max-blocks 16384))
   "Generate a zero-allocation, bounded, ISA-agnostic AOT function & CFG discovery engine for ISA and ABI:
-   PREFIX-BEGIN, PREFIX-SEED, PREFIX-RTTI-SEED, PREFIX-ADD-RODATA, PREFIX-RUN, PREFIX-HAS-FUNC-P,
+   PREFIX-BEGIN, PREFIX-SEED, PREFIX-RTTI-SEED, PREFIX-AUX-SEED, PREFIX-ADD-RODATA, PREFIX-RUN, PREFIX-HAS-FUNC-P,
    PREFIX-VISITED-P, PREFIX-SATURATED-P, PREFIX-NJTBL-TARGETS, and PREFIX-CLASSIFY (all pure scalar CTIL C99-safe).
-   When LOOKUP is provided, also generate PREFIX-PRETRANSLATE with 50% code-cache headroom caps."
+   When LOOKUP is provided, also generate PREFIX-PRETRANSLATE with 50% code-cache headroom caps.
+   Pass :max-blocks :auto / :max-funcs :auto to derive capacities from REC-SLOT-BITS-VALUE."
+  (when (eq max-blocks :auto)
+    (setq max-blocks (max 256 (min 65536 (ash 1 (max 8 (- (rec-slot-bits-value) 4)))))))
+  (when (eq max-funcs :auto)
+    (setq max-funcs (max 256 (ash max-blocks -2))))
   (unless (and (integerp max-funcs) (>= max-funcs 1))
     (error "define-rec-discover: :max-funcs must be a positive integer (got ~S)" max-funcs))
   (unless (and (integerp max-blocks) (>= max-blocks 1))
@@ -855,7 +861,8 @@
              (align-mask (- ib 1))
              (wt (if (= ib 8) 'u64 'u32))
              (fn-ht-sz (let ((p 16)) (loop while (< p (* 2 max-funcs)) do (setq p (* p 2))) p))
-             (vis-ht-sz (let ((p 16)) (loop while (< p (* 2 max-blocks)) do (setq p (* p 2))) p))
+             (max-vis (* 4 max-blocks))
+             (vis-ht-sz (let ((p 16)) (loop while (< p (* 2 max-vis)) do (setq p (* p 2))) p))
              (cases (disc-compile-isa-cases isa abi c-flag z-flag))
              (s-funcs (disc-sym prefix "FUNCS"))
              (s-fsrc (disc-sym prefix "FUNC-SRC"))
@@ -922,6 +929,7 @@
              (fn-drain-cfg (disc-sym prefix "DRAIN-CFG"))
              (fn-seed (disc-sym prefix "SEED"))
              (fn-rtti-seed (disc-sym prefix "RTTI-SEED"))
+             (fn-aux-seed (disc-sym prefix "AUX-SEED"))
              (fn-run (disc-sym prefix "RUN"))
              (fn-pretrans (disc-sym prefix "PRETRANSLATE"))
              (fn-nblocks (disc-sym prefix "NBLOCKS"))
@@ -938,7 +946,7 @@
                     (type (simple-array u64 (,vis-ht-sz)) ,s-vis-ht)
                     (type (simple-array u64 (,max-blocks)) ,s-work)
                     (type (simple-array u8 (,max-blocks)) ,s-work-done)
-                    (type (simple-array u32 (5)) ,s-counts)
+                    (type (simple-array u32 (6)) ,s-counts)
                     (type (simple-array u64 (,+disc-ro-max+)) ,s-ro-lo ,s-ro-hi)
                     (type (simple-array u8 (,ngprs)) ,s-vkind ,s-vtelem ,s-vtstr ,s-vtsign ,s-vtidx ,s-vtsh ,s-vextb ,s-vexts)
                     (type (simple-array u64 (,ngprs)) ,s-vval ,s-vtbase)
@@ -952,7 +960,7 @@
            (defparameter ,s-vis-ht (make-array ,vis-ht-sz :element-type '(unsigned-byte 64) :initial-element 0))
            (defparameter ,s-work (make-array ,max-blocks :element-type '(unsigned-byte 64) :initial-element 0))
            (defparameter ,s-work-done (make-array ,max-blocks :element-type '(unsigned-byte 8) :initial-element 0))
-           (defparameter ,s-counts (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+           (defparameter ,s-counts (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
            (defparameter ,s-ro-lo (make-array ,+disc-ro-max+ :element-type '(unsigned-byte 64) :initial-element 0))
            (defparameter ,s-ro-hi (make-array ,+disc-ro-max+ :element-type '(unsigned-byte 64) :initial-element 0))
            (defparameter ,s-vkind (make-array ,ngprs :element-type '(unsigned-byte 8) :initial-element 0))
@@ -1012,7 +1020,7 @@
                    ,s-cmp-valid 0 ,s-cmp-reg 0 ,s-cmp-imm 0
                    ,s-bnd-valid 0 ,s-bnd-reg 0 ,s-bnd-max 0
                    ,s-cid0 0 ,s-cid1 0 ,s-cid2 0 ,s-cid3 0 ,s-cid-valid 0)
-             (dotimes (i 5) (setf (aref ,s-counts i) 0))
+             (dotimes (i 6) (setf (aref ,s-counts i) 0))
              (dotimes (i ,fn-ht-sz) (setf (aref ,s-fn-ht i) 0))
              (dotimes (i ,vis-ht-sz) (setf (aref ,s-vis-ht i) 0))
              nil)
@@ -1280,7 +1288,7 @@
                  (declare (type u64 cur))
                  (when (= cur key) (return nil))
                  (when (= cur 0)
-                   (when (>= ,s-nvis ,max-blocks)
+                   (when (>= ,s-nvis ,max-vis)
                      (setq ,s-sat 1)
                      (return nil))
                    (setf (aref ,s-vis-ht idx) key)
@@ -1403,15 +1411,15 @@
                          ((= k +disc-kind-invalid+)
                           (return))
                          ((= k +disc-kind-call+)
-                          (when (,fn-add-func tgt +disc-src-call+ text-lo text-hi)
-                            (,fn-push-work tgt text-lo text-hi))
+                          (,fn-add-func tgt +disc-src-call+ text-lo text-hi)
+                          (,fn-push-work tgt text-lo text-hi)
                           (when (and (> next cur) (,fn-valid-p next text-lo text-hi)
                                      (/= (,fn-classify (,fetch next) next) +disc-kind-invalid+))
                             (,fn-push-work next text-lo text-hi))
                           (return))
                          ((= k +disc-kind-cond-call+)
-                          (when (,fn-add-func tgt +disc-src-call+ text-lo text-hi)
-                            (,fn-push-work tgt text-lo text-hi))
+                          (,fn-add-func tgt +disc-src-call+ text-lo text-hi)
+                          (,fn-push-work tgt text-lo text-hi)
                           (when (and (> next cur) (,fn-valid-p next text-lo text-hi)
                                      (/= (,fn-classify (,fetch next) next) +disc-kind-invalid+))
                             (,fn-push-work next text-lo text-hi))
@@ -1464,16 +1472,27 @@
            nil)
 
          (defun ,fn-rtti-seed (addr text-lo text-hi)
-           "Add one RTTI vtable method entrypoint ADDR in [TEXT-LO, TEXT-HI)."
+           "Add one secondary RTTI vtable method entrypoint ADDR in [TEXT-LO, TEXT-HI) (explored after primary seeds)."
            (declare (type u64 addr text-lo text-hi))
-           (when (,fn-add-func addr +disc-src-rtti+ text-lo text-hi)
-             (,fn-push-work addr text-lo text-hi))
+           (,fn-add-func addr +disc-src-rtti+ text-lo text-hi)
+           nil)
+
+         (defun ,fn-aux-seed (addr text-lo text-hi)
+           "Add one secondary ABI descriptor entrypoint ADDR in [TEXT-LO, TEXT-HI) (explored after primary seeds)."
+           (declare (type u64 addr text-lo text-hi))
+           (,fn-add-func addr +disc-src-aux+ text-lo text-hi)
            nil)
 
          (defun ,fn-run (text-lo text-hi)
-           "Drain static CFG BFS and run unvisited DEFABI prologue scan over [TEXT-LO, TEXT-HI) -> count."
+           "Drain primary static CFG BFS, then secondary (RTTI/descriptor) seeds, then unvisited DEFABI prologue scan over [TEXT-LO, TEXT-HI) -> count."
            (declare (type u64 text-lo text-hi))
-           (,fn-drain-cfg text-lo text-hi)
+           (let ((init-funcs ,s-nfuncs))
+             (declare (type u32 init-funcs))
+             (,fn-drain-cfg text-lo text-hi)
+             (dotimes (i init-funcs)
+               (when (/= (aref ,s-fsrc i) +disc-src-seed+)
+                 (,fn-push-work (aref ,s-funcs i) text-lo text-hi)))
+             (,fn-drain-cfg text-lo text-hi))
            (let* ((rem (logand text-lo ,align-mask))
                   (addr (if (= rem 0) text-lo (wrap 64 (+ text-lo (- ,ib rem)))))
                   (at-boundary 1))
@@ -1539,7 +1558,8 @@
                     LOOKUP, and eagerly resolve forward direct-branch links -> count."
                    (declare (type u64 text-lo text-hi) (type u32 max-budget))
                    (when (= max-budget 0) (return-from ,fn-pretrans 0))
-                   (let ((init-seeds ,s-wtail)
+                   (let ((init-funcs ,s-nfuncs)
+                         (eff-budget (min max-budget ,max-blocks))
                          (done 0)
                          (loaded 0)
                          (klo ,seed-lo)
@@ -1550,18 +1570,18 @@
                          (kit (if (/= *rec-aot-cache-kit-override* 0)
                                   *rec-aot-cache-kit-override*
                                   (rec-aot-disk-kit))))
-                     (declare (type u32 init-seeds done loaded code-cap held-cap cell-cap)
+                     (declare (type u32 init-funcs eff-budget done loaded code-cap held-cap cell-cap)
                               (type u64 klo khi kit))
                      (setq *rec-prelink-defer* 1 *rec-prelink-qn* 0 *rec-prelink-qgen* *rec-gen*)
                      ;; the file's blocks have no test of their mode (*REC-MODE-CHECK*): every block is made here then
                      (when (and (/= *rec-aot-cache-enabled* 0) (= *rec-mode-check* 0))
-                       ;; 128-bit FNV-1a key over [text-lo, text-hi), max-budget, initial seeds, and content identity
+                       ;; 128-bit FNV-1a key over [text-lo, text-hi), effective budget, initial seeds, and content identity
                        (setq klo (wrap 64 (* (logxor klo text-lo) #x100000001B3))
                              khi (wrap 64 (* (logxor khi text-hi) #x100000001B3))
-                             klo (wrap 64 (* (logxor klo (the u64 max-budget)) #x100000001B3))
-                             khi (wrap 64 (* (logxor khi (the u64 init-seeds)) #x100000001B3)))
-                       (dotimes (i init-seeds)
-                         (let ((s (aref ,s-work i)))
+                             klo (wrap 64 (* (logxor klo (the u64 eff-budget)) #x100000001B3))
+                             khi (wrap 64 (* (logxor khi (the u64 init-funcs)) #x100000001B3)))
+                       (dotimes (i init-funcs)
+                         (let ((s (aref ,s-funcs i)))
                            (declare (type u64 s))
                            (setq klo (wrap 64 (* (logxor klo s) #x100000001B3))
                                  khi (wrap 64 (* (logxor khi (logxor s (the u64 i))) #x100000001B3)))))
@@ -1585,7 +1605,7 @@
                                          khi (wrap 64 (* (logxor khi (logxor w addr)) #x100000001B3)))
                                    (when (<= next addr) (return))
                                    (setq addr next))))))
-                       (setq loaded (rec-aot-cache-load kit klo khi ,ib max-budget 0)))
+                       (setq loaded (rec-aot-cache-load kit klo khi ,ib eff-budget 0)))
                      (if (> loaded 0)
                          (progn
                            (setq *rec-prelink-defer* 0)
@@ -1600,7 +1620,7 @@
                                         (= *rec-mode-check* 0))
                                (rec-aot-cache-begin-record kit klo khi))
                              (dotimes (i nb)
-                               (when (or (>= done max-budget)
+                               (when (or (>= done eff-budget)
                                          (>= (host-code-used) code-cap)
                                          (>= *rec-held* held-cap)
                                          (>= *rec-cells* cell-cap))
