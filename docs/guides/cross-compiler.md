@@ -42,7 +42,7 @@ marked **not run**.
 | `x86_64-darwin`, `aarch64-darwin` | yes | yes | a Mach-O file is written (run); no Mac ran it here |
 | `x86_64-win64`, `aarch64-win64` | yes | not tried | yes with the Windows runtime, which needs llvm-mingw or MinGW (not run). Without it: `the runtime is not a Windows PE executable` |
 | `riscv64-lp64d` | yes | yes: `cbcaot_rv64` writes an ELF object (run) | yes, a static one for Linux ([executables.md](executables.md)) |
-| MIPS | yes | not with the C library: `cbcaot_mips` says `unsupported atomic opcode` (run) | `mipsel-o32`: yes, a static one for Linux ([executables.md](executables.md)) |
+| MIPS | yes | yes for `mipsel-o32`, of a program without atomics: its CPU is the R3000A, and MIPS I has no `ll` and `sc` ([MIPSIV]), so `cbcaot_mips` refuses them, and the C library with them, by name (run) | `mipsel-o32`: yes, atomics too, a static one of one thread for Linux ([executables.md](executables.md)) |
 | the other little-endian ones (`i386-sysv`, `arm-aapcs`, ...) | yes, C (run for these two) | no `cbcaot` | those in the matrix of [executables.md](executables.md): `i386-sysv` (`xcc -m32`), `arm-aapcs`, `loongarch64-lp64d`, ... |
 | the big-endian ones (`m68k-sysv`, `ppc64-elfv2`, ...) | C alone | no | those in the matrix: `m68k-sysv`, `ppc32-sysv`, `sparc-sysv`, ... |
 | `cdc60-cabi` and others whose `char` is not 8 bits | refused | no | no |

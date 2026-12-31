@@ -1,5 +1,12 @@
 # Executables for every ISA
 
+## Index
+
+* [Matrix](#matrix)
+* [ISAs with no executable](#isas-with-no-executable)
+* [Use](#use)
+* [Tests](#tests)
+
 Which ISAs `cbcaot` writes an executable for, and how each was checked. x86-64 and AArch64 have recompilers of their
 own (`cbcaot`, `cbcaot_a64`). Every other machine goes through `cbcaot_mop` (`tools/cbcaot/mopaot.lisp`): one
 translator and one ELF writer, which read a table of machine operations for each ISA.
@@ -61,14 +68,14 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `ppc64` | 64-bit, 21 | big | passes in `qemu-system-ppc64 -M none` |
 | `xtensa` | 32-bit, 94 | little | passes in `qemu-system-xtensa -M none` |
 | `vax` | 32-bit, 75 | little | passes `all.c` on xspe's own step function |
-| `h8300` | 32-bit, 47 | big | passes `all.c` on xspe's own step function |
 | `epiphany` | 32-bit, 0x1223 | little | passes `all.c` on xspe's own step function |
 | `tilegx` | 64-bit, 191 | little | passes `all.c` on xspe's own step function |
+| `h8300` | 32-bit, 47 | big | passes `all.c` on xspe's own step function |
 | `videocore` | 32-bit, 137 | little | passes `all.c` on xspe's own step function |
 | `clipper` | 32-bit, 127 | little | passes `all.c` on xspe's own step function |
+| `cy180` | 64-bit, 0 | big | passes `all.c` on xspe's own step function; its `short` is of 32 bits, so the C library, which needs `int16_t`, is not built |
 | `tricore` | 32-bit, 44 | little | passes `all.c` on xspe's own step function |
 | `c6x` | 32-bit, 140 | little | passes `all.c` on xspe's own step function |
-| `cy180` | 64-bit, 0 | big | passes `all.c` on xspe's own step function; its `short` is of 32 bits, so the C library, which needs `int16_t`, is not built |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
 passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that
@@ -76,6 +83,33 @@ description would not show.
 
 A machine without a system has its output in memory at the symbol `__cbcrt_console` (its length at `__cbcrt_console_n`)
 and its status at `__cbcrt_status`, all ones until the program ends. It is linked at 0x10000, all of it to be loaded.
+
+## ISAs with no executable
+
+`src/isa` has more than CPUs that a C program can be linked for. The translator's machine has byte addresses, a pointer of
+32 or 64 bits, and jumps to an address held in a register; the code of a small program, with the parts of the C library's
+runtime that every program has, is 225 to 290 KB. An ISA is left out for one of these reasons:
+
+* **Its addresses reach less than that.** 64 KiB or less of code or of data: `avr`, `cp1610`, `f8`, `gbsm83`, `i4004`,
+  `mcs48`, `ip2k`, `m6502`, `m6800`, `m6809`, `msp430`, `pdp11`, `pic`, `s2650`, `saturn`, `sm8500`, `spc700`,
+  `tms9900`, `ucom4`, `uxn`, `xstormy16`, `z80`. The models with 20 or 24 address bits (MSP430X, the 65C816, `ez80`, `stm8`)
+  reach it, but their registers do not hold the translator's 32-bit pointer in one piece.
+* **Its memory has no bytes.** `agc`, `cdc12`, `cdc16`, `cdc48`, `cdc60`, `u1100`, `u1219` and `univac1` address words of 12 to
+  72 bits, most in one's complement.
+  The compiler's `char` is a byte of 8 bits with an address.
+* **Its addresses count bits**: `cy200`. A pointer of C there is a bit's address, the translator's a byte's; to make one of
+  the other takes a shift, and its shifts take their amount from a register, which no operation of the tables does.
+* **Its program is in a memory of its own**, of some KB, that another processor fills: `spu` (a local store of 256 KB for
+  code and data, with no load or store of a byte), `pru`, `prop1` (a cog's 512 words), `ixp`, `vu`, the RSP of `mips`, `gcdsp`,
+  `ceva`.
+* **Its programs have no jump to an address, or no addresses**: `jvm`, `cil`, `dex`, `wasm`, `beam`, `avm1`, `avm2`, `bpf`,
+  `i432` (access descriptors to segments of 64 KiB). Their files are modules, not ELF images, and each needs a writer that
+  keeps the program's structure.
+* **It has no arithmetic to search for**: `bf`, `subleq`, `malbolge`.
+* **No program is loaded for it**: `crusoe` and `risc86` are the inside of x86 chips, `cbc` is what `xcc` gives this tool,
+  and `rop` and `sample` are xspe's own.
+* **It is a graphics chip, a display or a coprocessor**, whose programs a driver starts: `adreno`, `agx`, `cuda`, `gcn`, `i915`,
+  `mali`, `nvsass`, `rdna`, `tpu`, `spirv`, `dxil` and the others of their kind.
 
 ## Use
 
