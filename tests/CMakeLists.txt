@@ -165,6 +165,10 @@ if(CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32)
     add_test(NAME ctil_bulkcache COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
         -DISPLANS=${PROJECT_SOURCE_DIR}/cmake/isplans.cmake -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bulkcache
         -P ${xspe_tests}/ctil/bulkcache.cmake)
+    # a bulk manifest's per-section cache: a changed file of one guest runs that section alone (fake ctil)
+    add_test(NAME ctil_bulksections COMMAND ${CMAKE_COMMAND}
+        -DISPLANS=${PROJECT_SOURCE_DIR}/cmake/isplans.cmake -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bulksections
+        -P ${xspe_tests}/ctil/bulksections.cmake)
     # ctil --mux (tools/btil/src/mux.c): shared-prefix multiplexing, --workers, --set, --prefix, --cache, errors
     add_test(NAME ctil_mux COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mux -P ${xspe_tests}/ctil/mux.cmake)
