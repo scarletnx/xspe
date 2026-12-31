@@ -8,6 +8,7 @@ NEW32 = {**NEW, 62: "llseek"}
 OLD_BRK17 = {17 if k == 45 else k: v for k, v in OLD.items()}
 MIPS = {4000 + k: v for k, v in OLD.items()}
 ALPHA = {45 if k == 5 else k: v for k, v in OLD_BRK17.items()}
+XTENSA = {118: "exit", 12: "read", 13: "write", 8: "open", 9: "close", 38: "unlink", 15: "lseek", 120: "getpid", 83: "brk"}
 # O_CREAT, O_EXCL, O_TRUNC, O_APPEND
 FLAGS, FLAGS_MIPS, FLAGS_SPARC = (0o100, 0o200, 0o1000, 0o2000), (0x100, 0x400, 0x200, 8), (0x200, 0x800, 0x400, 8)
 

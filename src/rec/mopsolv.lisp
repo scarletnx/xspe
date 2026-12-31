@@ -233,9 +233,11 @@
   (loop for v0 in regs for k below 3 for v = (logandc2 v0 15)
         append (loop for i below 24 collect (if *mop-wide* (+ v i) (logand #xFFFFFFFF (+ v i))))))
 
+(defvar *mop-quick* nil "two samples are enough: a slot is being measured, and what comes of it is checked in full")
+
 (defun mop-holds-1 (m key const bytes steps)
   (let ((wb (/ (mopm-word m) 8)))
-    (dotimes (n (if (member (first key) '(shl shr)) 24 8) t)
+    (dotimes (n (cond (*mop-quick* 2) ((member (first key) '(shl shr)) 24) (t 8)) t)
       (let* ((before (mop-state m))
              (edge (case n (1 (1- (ash 1 (1- (mopm-word m))))) (2 (1- (ash 1 (mopm-word m)))) (3 (ash 1 (1- (mopm-word m))))
                      ;; the top bit clear in all three: a shift by W - 1 is not the constant 1
@@ -266,8 +268,9 @@
             (dotimes (i wb) (mop-poke (+ ea i) (mop-random 8)))))
         (multiple-value-bind (after pc store) (mop-expect m key const before)
           (let* ((places (append (mop-data-places m before) (mop-data-places m after))) (there nil))
-          ;; not 0, or a semaphore that clears them is not seen (the machine's own places are below 10000h)
-          (dolist (a places) (when (and (>= a #x10000) (= (mop-byte a) 0)) (mop-put8 a (logior 1 (mop-random 8)))))
+          ;; not 0, or a semaphore that clears them is not seen (the machine's own places are below 10000h). In two of
+          ;; the samples: each makes pages
+          (when (<= 6 n 7) (dolist (a places) (when (and (>= a #x10000) (= (mop-byte a) 0)) (mop-put8 a (logior 1 (mop-random 8))))))
           (setq there (mapcar #'mop-byte places))
           (let ((pages (mop-pages))) (multiple-value-bind (got gpc) (mop-run m bytes before steps t (= n 0))
             (let ((ok (and got (equal got after)
@@ -349,7 +352,7 @@
 
 (defun mop-slot (m key bytes steps base)
   "((bit . weight) ...) of the constant of KEY in BYTES; the weights of the bits as they are flipped from BYTES'"
-  (let* ((mask (1- (ash 1 (mopm-word m)))) (half (ash 1 (1- (mopm-word m)))) (out nil))
+  (let* ((*mop-quick* t) (mask (1- (ash 1 (mopm-word m)))) (half (ash 1 (1- (mopm-word m)))) (out nil))
     (dotimes (bit (* 8 (length bytes)))
       (let ((c (mop-const m key (mop-flip bytes bit) steps base)))
         (when (and c (/= c base))
@@ -402,13 +405,17 @@
   (let* ((slotp (member (first key) '(ld ldb ldbs ldbm st stb li addi ori xori)))
          (old (cdr (assoc key *mop-found* :test #'equal)))
          (n (gethash (prin1-to-string (cons *mop-insn* key)) *mop-tries* 0)))
-    ;; the count: 4 for one that holds, 1 for one that does not. A constant has more: a load of memory that is 0 is one
-    ;; too, and an instruction with many modes (M68K's MOVE) has many of those before its immediate
+    ;; the count: 16 for one that holds (4 for a constant), 1 for one that does not. A constant has more: a load of
+    ;; memory that is 0 is one too, and an instruction with many modes (M68K's MOVE) has many of those before its immediate
     (when (< n (if (eq (first key) 'li) 512 64))
-      (when (or slotp (null old) (< (+ (length bytes) (* 4 (1- steps))) (+ (length (first old)) (* 4 (second old)))))
+      (when (or (and slotp
+                     ;; a slot is dear to measure: not again for a longer encoding where a good one is known
+                     (not (and old (>= (length (fourth old)) (if (eq (first key) 'li) (mopm-word m) 12))
+                               (>= (+ (length bytes) (* 4 (1- steps))) (+ (length (first old)) (* 4 (second old)))))))
+                (null old) (< (+ (length bytes) (* 4 (1- steps))) (+ (length (first old)) (* 4 (second old)))))
         (setf (gethash (prin1-to-string (cons *mop-insn* key)) *mop-tries*) (1+ n))
         (when (mop-holds m key const bytes steps)
-          (setf (gethash (prin1-to-string (cons *mop-insn* key)) *mop-tries*) (+ n 4))
+          (setf (gethash (prin1-to-string (cons *mop-insn* key)) *mop-tries*) (+ n (if (eq (first key) 'li) 4 16)))
           (let* ((new (list bytes (1- steps) const (and slotp (mop-slot m key bytes steps const)) *mop-insn*))
                  (w (mapcar (lambda (x) (abs (cdr x))) (fourth new))))
             ;; a load of a constant's high part (LUI) is another operation than one of its low part
@@ -475,12 +482,14 @@
         (maphash (lambda (k v) (declare (ignore v)) (when (> k 15) (push k old))) h)
         (dolist (k old) (remhash k h))))))
 
+(defconstant +mop-most+ 5000 "the settings of one instruction that are tried: the four 3-bit fields of M68K's MOVE are 4096")
+
 (defun mop-search-insn (m isa i tails &optional known)
   "every setting of I's fields; -> how many. KNOWN: I does something, no need to see first"
   (setq *mop-insn* (insn-name i))
   (let* ((n 0) (fs (insn-fields i)) (vals (mapcar (lambda (f) (mop-field-values m i f)) fs)) (all (copy-list vals)))
     ;; too many settings: the widest field that has several keeps 0 (a part of a displacement), or its first
-    (loop while (> (* (length tails) (reduce #'* (mapcar #'length vals) :initial-value 1)) 10000)
+    (loop while (> (* (length tails) (reduce #'* (mapcar #'length vals) :initial-value 1)) +mop-most+)
           do (let ((p nil))
                (loop for f in fs for v in vals for k from 0
                      when (and (> (length v) 1) (or (null p) (> (third f) (third (nth p fs))))) do (setq p k))
@@ -498,7 +507,7 @@
         (unless (equal vals all)
           (let ((regs (loop for f in fs for v in all
                             collect (if (and (> (length v) 1) (not (<= 4 (third f) (mopm-regw m)))) (list (if (member 0 v) 0 (first v))) v))))
-            (when (<= (* (length tails) (reduce #'* (mapcar #'length regs) :initial-value 1)) 10000)
+            (when (<= (* (length tails) (reduce #'* (mapcar #'length regs) :initial-value 1)) +mop-most+)
               (walk fs regs (insn-match i)))))))
     n))
 

@@ -11,6 +11,8 @@ Q = {"sh4": ("sh4", "sh7751r", bytes([0x13, 0xC3]), 16, 15, 3, [4, 5, 6, 7], 0, 
      "microblaze": ("microblaze", "any", bytes([0xB9, 0xCC, 0, 8]), 32, 1, 12, [5, 6, 7, 8], 3, None, OLD, FLAGS),
      "microblazeel": ("microblaze", "any,little-endian=on", bytes([8, 0, 0xCC, 0xB9]), 32, 1, 12, [5, 6, 7, 8], 3, None, OLD, FLAGS),
      "hppa32": ("hppa", "pa-7300lc", bytes([0xE4, 0, 0x82, 0, 8, 0, 2, 0x40]), 33, 30, 20, [26, 25, 24, 23], 28, None, OLD, FLAGS_MIPS),
+     "hexagon": ("hexagon", "v73", bytes([4, 0xC0, 0, 0x54]), 41, 29, 6, [0, 1, 2, 3, 4], 0, None, NEW32, FLAGS),
+     "xtensa": ("xtensa", "lx106", bytes([0, 0x50, 0]), 16, 1, 2, [6, 3, 4, 5], 2, None, XTENSA, FLAGS),
      "la64": ("loongarch64", "la464", bytes([0, 0, 0x2B, 0]), 33, 3, 11, [4, 5, 6, 7], 4, None, NEW, FLAGS)}
 qemu, cpu, trap, PC, SP, NR, ARGS, RES, FLAG, NUMBERS, OPEN = Q[sys.argv[1]]
 f = open(sys.argv[2], "rb").read(); c64, be = f[4] == 2, f[5] == 2; E = ">" if be else "<"; O = "big" if be or qemu == "microblaze" else "little"  # QEMU gives the registers in its own order
