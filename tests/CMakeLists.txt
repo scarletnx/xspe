@@ -1570,6 +1570,9 @@ add_test(NAME cmake_guest_space COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE
 # the N64's triangles by the GPU: on where the GPU host can, refused by name where it cannot (the switch rdp-grv)
 add_test(NAME cmake_rdp_grv COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/rdp_grv.cmake)
+# a machine's picture from its rules: the processor's where the raster calls are the graph interpreter's (pixels.cmake)
+add_test(NAME cmake_pixel_pictures COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/pixel_pictures.cmake)
 # the switches that each input host's name gives (cmake/inputhost.cmake): a rawinput host's window passes the keys on
 add_test(NAME cmake_input_hosts COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/input_hosts.cmake)

@@ -1,4 +1,4 @@
-;;;; nopixelpicture.lisp - DEFINE-PIXEL-PICTURE (pixelpicture.lisp) for a GPU host that makes no picture from a machine's rules.
+;;;; nopixelpicture.lisp - DEFINE-PIXEL-PICTURE (pixelpicture.lisp) where the processor makes the picture (pixels.cmake).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -30,5 +30,5 @@
          "0: this host makes no picture from a machine's rules, the caller shows the processor's; said once"
          (when (and (= *pixel-raster* 0) (= (pr-open *present*) 1))
            (setq *pixel-raster* 1)
-           (host-write-string "present: this GPU host has no compute rasterizer: the processor makes the picture") (host-newline))
+           (host-write-string "present: no card and no SPU runs the graphs of this GPU host: the processor makes the picture") (host-newline))
          0))))

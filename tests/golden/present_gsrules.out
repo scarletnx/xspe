@@ -1,3 +1,4 @@
+present: the graph interpreter (swgrvraster.lisp) draws here, the slow reference: no SPU runs the graphs
 160 primitives, 135 of them drawn there in 137 dispatches, 4 in bands, 21 page by page or pixel by pixel, 22 from a copy of their pages, 0 left to the processor
 134 of them queued, in 55 batches; ended by a sampled page 10, a page of another layout 6
 words apart 0, in all of local memory 0

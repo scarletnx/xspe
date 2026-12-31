@@ -1,2 +1,3 @@
+present: the graph interpreter (swgrvraster.lisp) draws here, the slow reference: no SPU runs the graphs
 ok rdp_card_rules
 [exit 0]

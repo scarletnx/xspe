@@ -1,3 +1,4 @@
+present: the graph interpreter (swgrvraster.lisp) draws here, the slow reference: no SPU runs the graphs
 a change once in 1000 lines: 24 pictures, 0 pixels of the processor's differ; the graphics chip's 24 the same, 0 other, 0 not made; 1 draws and 2 bands at most
 a change once in 16 lines: 24 pictures, 0 pixels of the processor's differ; the graphics chip's 24 the same, 0 other, 0 not made; 4 draws and 6 bands at most
 present: dot-picture changed its memory more often than there is room for: the processor makes the picture

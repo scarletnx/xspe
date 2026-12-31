@@ -1,3 +1,4 @@
+present: the graph interpreter (swgrvraster.lisp) draws here, the slow reference: no SPU runs the graphs
 60 more with their texture where they draw: 13 were left to the processor for that
 a quad whose first triangle meets its texture: 0 parts drawn, 2 left, 0 pixels differ
 74 polygons, 90 rectangles, 76 lines: 0 of them wrong

@@ -1,3 +1,4 @@
+present: the graph interpreter (swgrvraster.lisp) draws here, the slow reference: no SPU runs the graphs
 raster-open: 0, pipelines 1
 upload+fill: 0 halfwords apart
 draws (tri+quad+rect+line): 0 halfwords apart (drawn 10, skipped 1)

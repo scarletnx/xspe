@@ -264,7 +264,10 @@
       (when (= (swg-ensure-slot) 0)
         (swg-reset-state)
         (return-from present-raster-memory -2))
-      (swg-spu-open)
+      ;; nobody is to land on it unseen again (#6381): the processor's compiled picture is about 50 times fewer instructions
+      (when (= (swg-spu-open) 0)
+        (host-write-string "present: the graph interpreter (swgrvraster.lisp) draws here, the slow reference: no SPU runs the graphs")
+        (host-newline))
       0)))
 
 (defun present-raster-module-failed (name)
