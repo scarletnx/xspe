@@ -736,8 +736,8 @@
                    res))))))
       ((and (consp (second p)) (member (car (second p)) '(:xmm :fpflags)))
        ;; scalar float form on values in general registers (:xmm form) or MXCSR flag tile (:fpflags form)
-       (destructuring-bind ((x name) rkind okinds &rest children) (cdr p)
-         (declare (ignore rkind children))
+       (destructuring-bind ((x name &rest mode) rkind okinds &rest children) (cdr p)
+         (declare (ignore mode rkind children))
          (let* ((tile (tile-of (second p)))
                 (params (getf tile :params))
                 (widths (getf tile :widths))
@@ -778,7 +778,10 @@
                                             (t 0))))
                                   ops)))
            (when flags
-             (funcall emit `(rec-fp-status-read ,r (rec-state-off rec-scratch))))
+             (funcall emit `(rec-fp-status-read ,r (rec-state-off rec-scratch)))
+             ;; a flag tile in a mode of its own (x86flags.lisp): the control word back at once
+             (when (getf tile :status-after)
+               (funcall emit `(rec-fp-status-clear ,r (rec-state-off rec-scratch) ,(getf tile :status-after)))))
            (unless (or to-gpr flags)
              (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
              (funcall emit (gen-x86-gpr-xmm-move nil (if (eql (getf tile :rwidth) 32) 32 64) r d)))

@@ -533,6 +533,12 @@
   (defun pool-leaf-value (p)
     (if (mem-leaf-p p) (second (second p)) (second p)))
 
+  (defun plan-status-words (p)
+    "the control words that the plan's node P, a float flag tile, loads from the block's pool, one load each"
+    (when (and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :fpflags))
+      (let ((tl (tile-of (second p))))
+        (loop for key in '(:status-reset :status-after)
+              when (and tl (getf tl key)) collect (list :fpflags-reset (getf tl key))))))
 
 
 
@@ -1763,11 +1769,9 @@
                                           (when (pool-leaf-p p kind)
                                             (incf loads)
                                             (pushnew (pool-leaf-value p) values :test #'equal))
-                                          (when (and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :fpflags))
-                                            (let ((tl (tile-of (second p))))
-                                              (when (and tl (getf tl :status-reset))
-                                                (incf loads)
-                                                (pushnew (list :fpflags-reset (getf tl :status-reset)) values :test #'equal))))
+                                          (dolist (v (plan-status-words p))
+                                            (incf loads)
+                                            (pushnew v values :test #'equal))
                                           nil))
                      (list pwrites kinds uses (length values) loads)))))
         (when *variant-share-base-memo*
@@ -1969,15 +1973,11 @@
        writes (lambda (target) (cdr (assoc target kinds :test #'equal)))
        (lambda (p kind first args)
          (declare (ignore first args))
-         (let ((v (cond ((mem-leaf-p p) (second (second p)))
-                        ((and (eq (car p) :leaf) (pool-leaf-p p kind)) (pool-leaf-value p))
-                        ((and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :fpflags))
-                         (let ((tl (tile-of (second p))))
-                           (if (and tl (getf tl :status-reset)) (list :fpflags-reset (getf tl :status-reset)) '%none)))
-                        (t '%none))))
-           (unless (eq v '%none)
-             (let ((e (assoc v out :test #'equal)))
-               (if e (incf (cdr e)) (push (cons v 1) out)))))
+         (dolist (v (cond ((mem-leaf-p p) (list (second (second p))))
+                          ((and (eq (car p) :leaf) (pool-leaf-p p kind)) (list (pool-leaf-value p)))
+                          (t (plan-status-words p))))
+           (let ((e (assoc v out :test #'equal)))
+             (if e (incf (cdr e)) (push (cons v 1) out))))
          nil)
        nil nil)
       (reverse out)))
@@ -2822,11 +2822,10 @@
                                       *operand-orders*))
                  #'needs-before)))
 
-  (defun plan-pool-read-p (p kind)
-    "does plan node P of KIND emit a literal-pool load (pool leaf or :fpflags :status-reset)?"
-    (or (pool-leaf-p p kind)
-        (and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :fpflags)
-             (let ((tl (tile-of (second p)))) (and tl (getf tl :status-reset) t)))))
+  (defun plan-pool-reads (plan)
+    "how many literal-pool loads PLAN emits as a tree: its pool leaves and its flag tiles' control words"
+    (+ (plan-count plan (lambda (p kind) (or (pool-leaf-p p kind) (plan-status-words p))))
+       (plan-count plan (lambda (p kind) (declare (ignore kind)) (rest (plan-status-words p))))))
 
   (defun gen-vlow-bounce (bounce args okinds new-var emit)
     "when BOUNCE is true, emit (setq ca (rec-vlow a)) for each :v128 arg and return the bounced arg list"
@@ -2846,7 +2845,7 @@
      read guest memory twice and another is there. As WRITES-FIT-P takes
      them, the trees' every read of the pool may be a value of its own"
     (let* ((writes (writes-pool-operands (third variant)))
-           (reads (loop for w in writes sum (plan-count (cdr w) #'plan-pool-read-p)))
+           (reads (loop for w in writes sum (plan-pool-reads (cdr w))))
            (tree (list (writes-temps writes) (writes-temps writes :v128) reads reads 0))
            (share (variant-share-need (third variant)))
            (shared (and share (list (getf (cdr share) :temps) (getf (cdr share) :vtemps)
@@ -5244,7 +5243,7 @@
            (<= (writes-temps writes :v128) +rec-nvscratch+)
            (<= (writes-temps writes :k64) 7)
            ;; as trees every read may be of a value of its own
-           (<= (loop for w in writes sum (plan-count (cdr w) #'plan-pool-read-p)) +rec-pool-insn+)
+           (<= (loop for w in writes sum (plan-pool-reads (cdr w))) +rec-pool-insn+)
            (not (trees-reread-p writes)))))
 
   (defun writes-plan (writes)
