@@ -94,7 +94,12 @@
       (load-pages 0 :type (unsigned-byte 64))
       (store-pages 0 :type (unsigned-byte 64))
       (user-load-pages 0 :type (unsigned-byte 64))
-      (user-store-pages 0 :type (unsigned-byte 64)))))
+      (user-store-pages 0 :type (unsigned-byte 64))))
+
+  ;; A64-SR holds each stored system register and, in the slot after them, +SR-MPIDR-PHYS+ (sreg.lisp)
+  (when (a64-has :el3)
+    (let ((used (+ (length (a57-stored-sysregs)) 1)) (room (second (second (assoc 'sr (a57-slots))))))
+      (when (> used room) (error "a64: A64-SR has ~D slots and its registers need ~D" room used)))))
 
 ;; SVE's predicate registers (sve.lisp): P0-P15 and FFR, VL/8 bits each, one bit a vector byte (the
 ;; 128-bit vector length described is 16)
