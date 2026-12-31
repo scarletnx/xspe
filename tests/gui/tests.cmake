@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 include(${PROJECT_SOURCE_DIR}/tools/gui/src/files.cmake)
+get_property(gui_ctil_srcs GLOBAL PROPERTY xspe_ctil_sources)
 add_test(NAME gui_ctil0_sources
-    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/ctil0_sources.cmake)
+    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} "-DCTIL_SRCS=${gui_ctil_srcs}" -P ${CMAKE_CURRENT_LIST_DIR}/ctil0_sources.cmake)
 # xspe's own builder (tools/gui: a menu's "Make it", xmb --build) reads the tree's CMake files as CMake does, and configures
 # a kit
 if((CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32) AND NOT CMAKE_CROSSCOMPILING)
