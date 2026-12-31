@@ -23,4 +23,7 @@ define-picture-rows DOT-ROWS: the memory CELLS has pages of 2 words; a power of 
 define-picture-rows DOT-ROWS: the memory CELLS has room for 3 copies, and a line may see its 4 pages
 define-picture-rows DOT-ROWS: the memory CELLS has pages of 4 words, and :WORDS 6: a number of whole pages is taken, at most 16 words
 define-picture-rows DOT-ROWS: the memory CELLS has pages, and :MARKS say what of it changed: no :STILL
+define-picture-rows DOT-ROWS: the memory CELLS has no pages: no :FROM
+define-picture-rows DOT-ROWS: the memory CELLS is read where it lies (:FROM): no form, no :MARKS and no :ZERO-UNMAPPED
+define-picture-rows DOT-ROWS: the memory CELLS has words of 8 bits, and one that is read where it lies (:FROM) has 32
 [exit 0]

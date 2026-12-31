@@ -220,7 +220,7 @@
     ;; a rasterizer's primitives drawn exactly by compute shaders (raster.lisp, sx.lisp)
     #:present-flush #:present-raster-open #:present-raster-draw #:present-raster-upload-begin
     #:present-raster-upload #:present-raster-show #:present-raster-read #:*raster* #:rs-open
-    #:present-raster-put16 #:present-raster-put32 #:present-raster-put64 #:present-raster-up-get64
+    #:present-raster-put16 #:present-raster-put32 #:present-raster-put64 #:present-raster-put-wmem #:present-raster-up-get64
     #:present-raster-put-words
     #:present-raster-put-span #:present-raster-put-pages #:present-raster-put-span64 #:present-raster-get #:present-raster-get-span
     #:present-raster-read-older-pages

@@ -627,6 +627,7 @@
          (setq ,offv (wrap 32 (+ ,offv 8))))
        (when (logbitp 0 ,cntv) (host-vkp-put32 ,offv (aref ,arr (- ,cntv 1))))
        nil)))
+(defmacro present-raster-put-wmem (at ea bytes) `(host-vkp-put-wmem ,at ,ea ,bytes))
 (defmacro present-raster-put64 (at v) `(host-vkp-put64 ,at ,v))
 (defmacro present-raster-up-get64 (at) `(host-vkp-up-get64 ,at))
 (defmacro present-raster-put-words (at words from count) `(host-vkp-put-words ,at ,words ,from ,count))

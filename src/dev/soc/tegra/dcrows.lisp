@@ -42,9 +42,8 @@
                                      (isa.tegradc::k1 *tdc-p-k1*) (isa.tegradc::k2 *tdc-p-k2*))
                       append (loop for n below 4 collect `((,r ,n) (if (< ,n *tdc-p-n*) (aref ,a ,n) 0)))))
      ;; taken once, as the picture begins: a surface that is shown is not drawn into
-     :memories ((isa.tegradc::memory 4194304 i
-                  (dev-dma-read32 (+ (aref *tdc-r-pages* (ash i -10)) (ash (logand i 1023) 2)))
-                  :page 1024 :copies 4096 :seen (p (< (logand p 1023) (aref *tdc-r-need* (ash p -10))))))))
+     :memories ((isa.tegradc::memory 4194304 i nil
+                  :page 1024 :copies 4096 :from (p (aref *tdc-r-pages* p)) :seen (p (< (logand p 1023) (aref *tdc-r-need* (ash p -10))))))))
 (define-tdc-rows)
 
 (defun tdc-rows-reach (slot)

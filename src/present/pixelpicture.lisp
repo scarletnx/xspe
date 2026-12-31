@@ -279,6 +279,16 @@
              (setq ,offv (wrap 32 (+ ,offv 4))))
            nil))))
 
+(defmacro pixel-put-wmem (at ea bytes)
+  "BYTES, whole words, of the guest's wide memory at EA into upload memory at byte offset AT"
+  (if (macro-function 'present-raster-put-wmem)
+      `(present-raster-put-wmem ,at ,ea ,bytes)
+      `(let ((off ,at) (a ,ea))
+         (declare (type u32 off) (type u64 a))
+         (dotimes (i ,(/ bytes 4))
+           (present-raster-put32 (+ off (* 4 i)) (wmem-read 32 (+ a (* 4 (the u64 i))) :le)))
+         nil)))
+
 (defun pixel-say (name what)
   (declare (type string name what))
   (host-write-string "present: ") (host-write-string name) (host-write-string what) (host-write-string ": the processor makes the picture") (host-newline)
@@ -651,7 +661,10 @@
                                         (present-raster-put32 off (aref ,(getf m :table) j))
                                         (setq off (wrap 32 (+ off 4)))))
                                     (setq copies (+ table n))
-                                    (pixel-put-u32-array (+ base (* 4 copies)) ,(getf m :pool) (* ,(getf m :used) ,(page-words m)))
+                                    ,(if (getf m :from)
+                                         `(dotimes (c ,(getf m :used))
+                                            (pixel-put-wmem (+ base (* 4 (+ copies (* c ,(page-words m))))) (aref ,(getf m :pool) c) ,(* 4 (page-words m))))
+                                         `(pixel-put-u32-array (+ base (* 4 copies)) ,(getf m :pool) (* ,(getf m :used) ,(page-words m))))
                                     (setq words (+ copies (* ,(getf m :used) ,(page-words m))))
                                     (dotimes (d draws)
                                       (present-raster-put32 (+ at (* d ,+pixel-block-bytes+) ,(* 4 (+ 8 (* 2 i)))) table)

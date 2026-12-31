@@ -52,6 +52,10 @@
 ;;;; other. Without it a line is taken to change as many words as a page has: more than a processor of 8 bits can write. :COPIES
 ;;;; gives a number instead. When the room is full, the processor makes the lines so far, and the room is free again: such a
 ;;;; picture is right, but no graphics chip makes it (*NAME-PARTLY*).
+;;;;
+;;;; :FROM (p ADDRESS) instead of :MARKS and a FORM (nil): page P is the guest's wide memory at ADDRESS, one that is not written
+;;;; while the picture is on its way (a picture taken whole, as a surface that is shown). Nothing is copied here then: the
+;;;; processor's picture reads it there, and a graphics chip's gets it from there.
 
 (in-package :lib)
 
@@ -62,8 +66,8 @@
 
   (defun rows-memory-wrong (name key m)
     "what is wrong with M of :MEMORIES, or nil"
-    (destructuring-bind (file count var form &key page marks seen copies a-line words still zero-unmapped) m
-      (declare (ignore var form marks seen))
+    (destructuring-bind (file count var form &key page marks seen copies a-line words still zero-unmapped from) m
+      (declare (ignore var seen))
       (let* ((all (core::rf-count (core::regs-file key file))) (width (core::rf-width (core::regs-file key file))))
         (flet ((say (fmt &rest args) (format nil "define-picture-rows ~A: the memory ~A ~?" name (symbol-name file) fmt args)))
           (cond ((/= count all) (say "has ~D words, ~D are given" all count))
@@ -72,6 +76,9 @@
                  (say "has pages of ~D words, and :WORDS ~S: a number of whole pages is taken, at most ~D words" page words count))
                 ((and (null page) zero-unmapped) (say "has no pages: no :ZERO-UNMAPPED"))
                 ((and (null page) a-line) (say "has no pages: no :A-LINE"))
+                ((and from (not page)) (say "has no pages: no :FROM"))
+                ((and from (or form marks zero-unmapped)) (say "is read where it lies (:FROM): no form, no :MARKS and no :ZERO-UNMAPPED"))
+                ((and from (/= width 32)) (say "has words of ~D bits, and one that is read where it lies (:FROM) has 32" width))
                 ((and copies a-line) (say "has :COPIES ~D and :A-LINE ~D: one of them says the room" copies a-line))
                 ((null page) nil)
                 ((not (and (= (logcount page) 1) (= (mod count page) 0) (<= (if (<= width 8) 4 (if (<= width 16) 2 1)) page) (<= (/ (or words count) page) 4096)))
@@ -92,14 +99,14 @@
     "M of :MEMORIES -> a plist: its file, words, form, and for one that has pages their size, the elements of a packed word,
      how many there are, and the room"
     (let ((wrong (rows-memory-wrong name key m))) (when wrong (error "~A" wrong)))
-    (destructuring-bind (file count var form &key page marks seen copies a-line words still zero-unmapped) m
+    (destructuring-bind (file count var form &key page marks seen copies a-line words still zero-unmapped from) m
       (let ((width (core::rf-width (core::regs-file key file))))
         (append (list :file file :count count :var var :form form :width width :per (if (<= width 8) 4 (if (<= width 16) 2 1)))
                 (when (and words (null page)) (list :words words))
                 (when still (list :still still))
                 (when page
                   (list :page page :pages (/ (or words count) page) :marks marks :seen (or seen '(p t)) :copies (or copies (rows-room (/ (or words count) page) page lines (if a-line (eval a-line) page)))
-                        :zero-unmapped zero-unmapped))))))
+                        :zero-unmapped zero-unmapped :from from))))))
 
   (defun rows-values-array (values)
     "When VALUES reads (AREF ARR 0)..(AREF ARR N-1) from one array ARR, return ARR; else NIL."
@@ -187,7 +194,9 @@
                     ,@(loop for m in still collect `(type u64 ,(of m "still")))
                     ,@(loop for m in paged
                             append `((type (simple-array (unsigned-byte 16) (,(* h (getf m :pages)))) ,(of m "table"))
-                                     (type (simple-array u32 (,(* (getf m :copies) (/ (getf m :page) (getf m :per))))) ,(of m "pool"))
+                                     ,(if (getf m :from)
+                                          `(type (simple-array u64 (,(getf m :copies))) ,(of m "pool"))
+                                          `(type (simple-array u32 (,(* (getf m :copies) (/ (getf m :page) (getf m :per))))) ,(of m "pool")))
                                      (type u32 ,(of m "bands") ,(of m "used")))))
            (defvar ,*state* ,state)
            (defvar ,*rows* (make-array ,(* h (max stride 1)) :element-type 'u32 :initial-element 0))     ; line: its bands, its registers
@@ -207,7 +216,9 @@
            ,@(when now `((defparameter ,*wide* 0 "the picture's pixels a line") (defparameter ,*high* 0 "and its lines")))
            ,@(loop for m in paged
                    append `((defvar ,(of m "table") (make-array ,(* h (getf m :pages)) :element-type '(unsigned-byte 16) :initial-element 0)) ; band, page: 0 or its copy and 1
-                            (defvar ,(of m "pool") (make-array ,(* (getf m :copies) (/ (getf m :page) (getf m :per))) :element-type 'u32 :initial-element 0))
+                            ,(if (getf m :from)
+                                 `(defvar ,(of m "pool") (make-array ,(getf m :copies) :element-type 'u64 :initial-element 0)) ; where each lies
+                                 `(defvar ,(of m "pool") (make-array ,(* (getf m :copies) (/ (getf m :page) (getf m :per))) :element-type 'u32 :initial-element 0)))
                             (defparameter ,(of m "bands") 0) (defparameter ,(of m "used") 0)))
            ,@(loop for m in still collect `(defparameter ,(of m "still") #xFFFFFFFFFFFFFFFF "the :STILL whose words the state has, none yet"))
            ;; made anew with each picture: no part of a state
@@ -246,7 +257,10 @@
                                                  (setf (aref (,(slot (getf m :file)) s) (+ base j)) 0)))))
                                           ((and (/= t0 #xFFFFFFFF) (= c (aref ,(of m "table") (+ t0 p)))) nil)
                                           (t (dotimes (j ,(/ (getf m :page) (getf m :per)))
-                                               (let ((v (aref ,(of m "pool") (+ (* (- c 1) ,(/ (getf m :page) (getf m :per))) j))) (at (+ (* p ,(getf m :page)) (* j ,(getf m :per)))))
+                                               (let ((v ,(if (getf m :from)
+                                                            `(wmem-read 32 (+ (aref ,(of m "pool") (- c 1)) (* 4 (the u64 j))) :le)
+                                                            `(aref ,(of m "pool") (+ (* (- c 1) ,(/ (getf m :page) (getf m :per))) j))))
+                                                     (at (+ (* p ,(getf m :page)) (* j ,(getf m :per)))))
                                                  (declare (type u32 v at))
                                                  ,@(loop for e below (getf m :per)
                                                          collect `(setf (aref (,(slot (getf m :file)) s) (+ at ,e))
@@ -281,37 +295,44 @@
              ,@(loop for m in paged for i from 0
                      collect
                      `(let ((table (* ,(of m "bands") ,(getf m :pages))) (fresh 0))
-                        (declare (type u32 table fresh))
+                        (declare (type u32 table fresh) (ignorable fresh))
                         (dotimes (,(first (getf m :seen)) ,(getf m :pages))
                           (let ((p ,(first (getf m :seen))))
                             (declare (type u32 p))
                             (when (and (or (= (aref ,(of m "table") (+ table p)) 0) ,@(when (getf m :marks) `((/= (aref ,(getf m :marks) p) 0)))) ,(second (getf m :seen)))
                               (when (= ,(of m "used") ,(getf m :copies)) (return-from ,keep 0))
-                              (let ((c ,(of m "used")) (old (aref ,(of m "table") (+ table p))) (all 0) (other 0))
-                                (declare (type u32 c old all other))
-                                (dotimes (j ,(/ (getf m :page) (getf m :per)))
-                                  (let ((v 0) (at (+ (* p ,(getf m :page)) (* j ,(getf m :per)))))
-                                    (declare (type u32 v at))
-                                    ,@(loop for e below (getf m :per)
-                                            collect `(let* ((,(getf m :var) (+ at ,e)) (word ,(getf m :form)))
-                                                       (declare (type u32 ,(getf m :var) word))
-                                                       (setq all (max all word)
-                                                             v (logior v (wrap 32 (ash (logand word ,(most m)) ,(* e (floor 32 (getf m :per)))))))))
-                                    (when (/= old 0) (setq other (logior other (logxor v (aref ,(of m "pool") (+ (* (- old 1) ,(/ (getf m :page) (getf m :per))) j))))))
-                                    (setf (aref ,(of m "pool") (+ (* c ,(/ (getf m :page) (getf m :per))) j)) v)))
-                                (when (and (> all ,(most m)) (= ,*said* 0))
-                                  (setq ,*said* 1)
-                                  (rows-wide ,(format nil "~(~A~)'s memory ~A" name (symbol-name (getf m :file))) ,(most m) all))
-                                ,@(when (getf m :marks) `((setf (aref ,(getf m :marks) p) 0)))
-                                ;; written again as it was, the page is no other one
-                                (when (or (= old 0) (/= other 0))
-                                  ;; a line above has seen this page as it was (or read 0 while unmapped when :ZERO-UNMAPPED): the band ends there
-                                  (when (and (= fresh 0) ,(if (getf m :zero-unmapped) `(or (/= old 0) (> y ,*from*)) `(/= old 0)))
-                                    (dotimes (q ,(getf m :pages))
-                                      (setf (aref ,(of m "table") (+ table ,(getf m :pages) q)) (aref ,(of m "table") (+ table q))))
-                                    (setq ,(of m "bands") (+ ,(of m "bands") 1) table (+ table ,(getf m :pages)) fresh 1))
-                                  (setf (aref ,(of m "table") (+ table p)) (+ c 1))
-                                  (setq ,(of m "used") (+ c 1)))))))
+                              ,(if (getf m :from)
+                                   `(let ((c ,(of m "used")))
+                                      (declare (type u32 c))
+                                      (when (= (aref ,(of m "table") (+ table p)) 0)
+                                        (setf (aref ,(of m "pool") c) (let ((,(first (getf m :from)) p)) (declare (type u32 ,(first (getf m :from)))) ,(second (getf m :from)))
+                                              (aref ,(of m "table") (+ table p)) (+ c 1))
+                                        (setq ,(of m "used") (+ c 1))))
+                                   `(let ((c ,(of m "used")) (old (aref ,(of m "table") (+ table p))) (all 0) (other 0))
+                                     (declare (type u32 c old all other))
+                                     (dotimes (j ,(/ (getf m :page) (getf m :per)))
+                                       (let ((v 0) (at (+ (* p ,(getf m :page)) (* j ,(getf m :per)))))
+                                         (declare (type u32 v at))
+                                         ,@(loop for e below (getf m :per)
+                                                 collect `(let* ((,(getf m :var) (+ at ,e)) (word ,(getf m :form)))
+                                                            (declare (type u32 ,(getf m :var) word))
+                                                            (setq all (max all word)
+                                                                  v (logior v (wrap 32 (ash (logand word ,(most m)) ,(* e (floor 32 (getf m :per)))))))))
+                                         (when (/= old 0) (setq other (logior other (logxor v (aref ,(of m "pool") (+ (* (- old 1) ,(/ (getf m :page) (getf m :per))) j))))))
+                                         (setf (aref ,(of m "pool") (+ (* c ,(/ (getf m :page) (getf m :per))) j)) v)))
+                                     (when (and (> all ,(most m)) (= ,*said* 0))
+                                       (setq ,*said* 1)
+                                       (rows-wide ,(format nil "~(~A~)'s memory ~A" name (symbol-name (getf m :file))) ,(most m) all))
+                                     ,@(when (getf m :marks) `((setf (aref ,(getf m :marks) p) 0)))
+                                     ;; written again as it was, the page is no other one
+                                     (when (or (= old 0) (/= other 0))
+                                       ;; a line above has seen this page as it was (or read 0 while unmapped when :ZERO-UNMAPPED): the band ends there
+                                       (when (and (= fresh 0) ,(if (getf m :zero-unmapped) `(or (/= old 0) (> y ,*from*)) `(/= old 0)))
+                                         (dotimes (q ,(getf m :pages))
+                                           (setf (aref ,(of m "table") (+ table ,(getf m :pages) q)) (aref ,(of m "table") (+ table q))))
+                                         (setq ,(of m "bands") (+ ,(of m "bands") 1) table (+ table ,(getf m :pages)) fresh 1))
+                                       (setf (aref ,(of m "table") (+ table p)) (+ c 1))
+                                       (setq ,(of m "used") (+ c 1))))))))
                         (setf (aref ,*rows* (+ (* y ,stride) ,i)) ,(of m "bands"))))
              1)
 
