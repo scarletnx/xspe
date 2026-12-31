@@ -57,9 +57,9 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `amd29k` | 32-bit, 0 | big | passes `all.c` on xspe's own step function |
 | `ns32k` | 32-bit, 97 | little | passes `all.c` on xspe's own step function |
 | `la32` | 32-bit, 258 | little | passes `all.c` on xspe's own step function |
+| `bfin` | 32-bit, 106 | little | passes `all.c` on xspe's own step function |
 | `ppc64` | 64-bit, 21 | big | passes in `qemu-system-ppc64 -M none` |
 | `xtensa` | 32-bit, 94 | little | passes in `qemu-system-xtensa -M none` |
-| `bfin` | 32-bit, 106 | little | passes `all.c` on xspe's own step function |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
 passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that
@@ -73,9 +73,10 @@ and its status at `__cbcrt_status`, all ones until the program ends. It is linke
     xcc -t sparc-sysv -o hello hello.c
 
 `xcc` adds its C library and `tools/xcc/libc/soft/cbcrt.c` and runs `cbcaot_mop --target=sparc-sysv`. The names of
-`xcc`'s targets for each machine are in `tools/cbcaot/machs.lisp` (`:targets`). For every machine above that passes, a
-program with `printf` of doubles, `qsort`, `malloc`, `strtod` and `sin` was linked this way and gave the output and the
-status of the same program built by the host's compiler.
+`xcc`'s targets for each machine are in `tools/cbcaot/machs.lisp` (`:targets`). For every machine that
+passes in Unicorn or QEMU, a program with `printf` of doubles, `qsort`, `malloc`, `strtod` and `sin` (`prog.c`) was linked
+this way and gave the output and the status of the same program built by the host's compiler. On xspe's own step function
+that program takes too long, and `all.c` alone was run.
 
 Limits:
 
@@ -91,4 +92,4 @@ calls, with files in memory.
     ctest -R mop_table_    # each entry of each table, on the ISA's own step function
     ninja mop_solve_m68k   # the search again, into tools/cbcaot/mops/m68k.lisp
 
-The machine's file in `tools/cbcaot/solve/` is all that is written by hand for a table: the ISA's step function and the registers.
+A file of `tools/cbcaot/solve` is all that is written by hand for a table: the ISA's step function and the registers.

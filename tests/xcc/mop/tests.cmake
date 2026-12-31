@@ -75,7 +75,7 @@ set(mop_machines
     "rv64|riscv64-lp64|uc" "sparc32|sparc-sysv|uc" "sh4|sh-elf|sh4" "la64|loongarch64-lp64d|loongarch64"
     "or1k|or1k-elf|or1k" "alpha|alpha-sysv|alpha" "microblaze|microblaze-elf|microblaze" "hppa32|hppa32-sysv|hppa"
     "s390x|s390x-sysv|uc" "nios2|nios2-elf|own" "sparc64|sparc64-sysv|uc"
-    "microblazeel|microblazeel-elf|microblaze" "ppc64|ppc64-elfv2|uc" "xtensa|xtensa-call0|xtensa" "hexagon|hexagon-sysv|hexagon"
+    "microblazeel|microblazeel-elf|microblaze" "ppc64|ppc64-elfv2|ppc64" "xtensa|xtensa-call0|xtensa" "hexagon|hexagon-sysv|hexagon"
     "rx|rx-elf|own" "tricore|tricore-eabi|own")
 if(TARGET cbcaot_mop)
     find_package(Python3 COMPONENTS Interpreter)
