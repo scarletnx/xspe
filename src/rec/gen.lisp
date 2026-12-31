@@ -3665,6 +3665,12 @@
                                                 (1+ depth)))))))))
       (loop for v in variants append (split v 0))))
 
+  (defun variants-fitted (variants fits-p)
+    "VARIANTS with each that does not fit (FITS-P) taken apart on its static choices (VARIANTS-STATIC-SPLIT), whose
+     parts may. Each is judged alone: that another variant fits says nothing for the operands that need this one (the
+     VU's FMACs with their flags, 407 spill slots whole and 51 a part, beside a form without flags that fits)"
+    (loop for v in variants append (if (funcall fits-p v) (list v) (variants-static-split (list v)))))
+
   (defun variant-spills-p (variant)
     "do the variant's plans fit through the spill area alone (WRITES-ORDER's :spill)?"
     (multiple-value-bind (order writes fits plan) (writes-order (third variant))
