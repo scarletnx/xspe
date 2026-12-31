@@ -108,6 +108,7 @@ extern const uint64_t cbc_aot_fns[];
 /* runtime.lisp's entry for a thunk */
 uint64_t CTIL_N(aot_call)(uint32_t slot, uint64_t pc, uint64_t sig, uint64_t regs, uint64_t fault);
 uint32_t CTIL_N(aot_tls_reset)(uint32_t slot);
+uint32_t CTIL_N(aot_handler_enter)(uint32_t slot, uint32_t k, uint64_t top);
 
 /* An object of an image that unwinds (xcc -fexceptions, src/rec/aoteh.lisp) defines cbc_aot_unwinds, and needs
  * cbc_aot_eh_runtime: this file built with -fexceptions, so that a call into the image that the host's unwinder
@@ -140,6 +141,8 @@ static void eh_leave(struct eh_guard *g)
 
 #define CBC_AOT_THREADS 256u /* runtime.lisp's +aot-threads+ */
 #define CBC_AOT_SIGNAL_SLOT (CBC_AOT_THREADS - 1) /* the state of a signal's handler (signal_run) */
+#define CBC_HANDLER_STATES 32 /* the spare states of exception handlers, past the CBC_AOT_THREADS slots */
+#define CBC_AOT_STATES (CBC_AOT_THREADS + 1 + CBC_HANDLER_STATES) /* runtime.lisp's +aot-states+ */
 
 /* the end of a call into the image (runtime.lisp's aot_call): FAULT 1 a run that ended otherwise than by the
  * function's return (said), 2 + 256 * status the program's own end (exit or _Exit below the call) */
@@ -1050,7 +1053,7 @@ static void ensure_ctors(void)
 				static const char letters[] = "v:";
 				uint64_t regs[14] = {0};
 
-				if (slot >= CBC_AOT_THREADS)
+				if (slot == CBC_AOT_THREADS)
 					exit(3);
 				for (size_t i = 0; __xcc_ctors[i] != 0; i++) {
 					uint64_t fault = 0;
@@ -2166,6 +2169,139 @@ __asm__(".text\n"
 	".size cbc_aot_overflow, .-cbc_aot_overflow\n");
 #endif
 
+/* ---- handlers that interrupt the image's code ------------------------------------------------------------
+ *
+ * An exception handler of the image's runs where the exception was, between any two host instructions: the
+ * thread's state in memory is stale there (the stack pointer lives in a host register) and its registers are
+ * live. Its call runs on a spare slot with a stack of its own (runtime.lisp, aot_handler_enter), with the
+ * thread's TLS block; the next call inside it is an ordinary callback. A handler that does not return keeps
+ * its spare slot */
+
+#define CBC_HANDLER_STACK (1u << 20)
+
+static __thread int cbc_handler_entry; /* the next call into the image is a handler's */
+static uint32_t cbc_handler_used;      /* a bit a spare state */
+static uint64_t cbc_handler_stack[CBC_HANDLER_STATES];
+
+/* FN (ARG) as a handler: FN a function of the image, as the host calls it */
+CBCAOT_EXPORT int64_t cbc_aot_on_handler(int64_t (*fn)(void *), void *arg)
+{
+	int was = cbc_handler_entry;
+	int64_t r;
+
+	cbc_handler_entry = 1;
+	r = fn(arg);
+	cbc_handler_entry = was; /* FN that is no function of the image has not taken it */
+	return r;
+}
+
+/* the thread's slot becomes a spare one until handler_drop (*SLOT: it, then the thread's own again) */
+static uint32_t handler_take(uint32_t *slot)
+{
+	uint32_t k, spare, used = __atomic_load_n(&cbc_handler_used, __ATOMIC_RELAXED);
+
+	do {
+		for (k = 0; k < CBC_HANDLER_STATES && (used >> k & 1u); k++) {
+		}
+		if (k == CBC_HANDLER_STATES) {
+			fprintf(stderr, "cbcaot: an exception handler came while %u others ran, the most there are states for\n",
+				CBC_HANDLER_STATES);
+			exit(3);
+		}
+	} while (!__atomic_compare_exchange_n(&cbc_handler_used, &used, used | 1u << k, 0, __ATOMIC_ACQUIRE,
+					      __ATOMIC_RELAXED));
+	if (cbc_handler_stack[k] == 0)
+		cbc_handler_stack[k] = CTIL_N(host_aot_map)(CBC_HANDLER_STACK);
+	spare = cbc_handler_stack[k] == 0
+			? 0
+			: CTIL_N(aot_handler_enter)(*slot, k, cbc_handler_stack[k] + CBC_HANDLER_STACK);
+	if (spare == 0) {
+		fprintf(stderr, "cbcaot: no state for an exception handler\n");
+		exit(3);
+	}
+	*slot = spare;
+	slot_1 = spare + 1;
+	return k;
+}
+
+static void handler_drop(uint32_t own, uint32_t k)
+{
+	slot_1 = own + 1;
+	__atomic_fetch_and(&cbc_handler_used, ~(1u << k), __ATOMIC_RELEASE);
+}
+
+#ifdef _WIN32
+/* What the image's imports of the three registrations are bound to (src/rec/aot.lisp, aot-host-symbol): a
+ * handler goes to Windows behind a function that calls it as a handler. Windows gives a handler no argument of
+ * the registrant's, so there is one such function an entry. SEH filters of __try are not covered (xcc has
+ * none), nor a handler looked up by GetProcAddress, nor the C library's signal () */
+typedef LONG(WINAPI *cbc_exc_fn)(EXCEPTION_POINTERS *);
+#define CBC_HANDLERS 16
+static cbc_exc_fn cbc_hfn[CBC_HANDLERS];
+
+static LONG handler_run(int i, EXCEPTION_POINTERS *e)
+{
+	int was = cbc_handler_entry;
+	LONG r;
+
+	cbc_handler_entry = 1;
+	r = cbc_hfn[i](e);
+	cbc_handler_entry = was;
+	return r;
+}
+
+#define CBC_H(i)                                                  \
+	static LONG WINAPI cbc_h##i(EXCEPTION_POINTERS *e)        \
+	{                                                         \
+		return handler_run(i, e);                         \
+	}
+CBC_H(0) CBC_H(1) CBC_H(2) CBC_H(3) CBC_H(4) CBC_H(5) CBC_H(6) CBC_H(7)
+CBC_H(8) CBC_H(9) CBC_H(10) CBC_H(11) CBC_H(12) CBC_H(13) CBC_H(14) CBC_H(15)
+static const cbc_exc_fn cbc_h[CBC_HANDLERS] = {cbc_h0, cbc_h1, cbc_h2, cbc_h3, cbc_h4, cbc_h5, cbc_h6, cbc_h7,
+					       cbc_h8, cbc_h9, cbc_h10, cbc_h11, cbc_h12, cbc_h13, cbc_h14, cbc_h15};
+
+/* the function that stands for FN, the same one each time; NULL for NULL, and when all are taken (said) */
+static cbc_exc_fn handler_wrap(cbc_exc_fn fn)
+{
+	int i;
+
+	if (fn == NULL)
+		return NULL;
+	for (i = 0; i < CBC_HANDLERS; i++) {
+		cbc_exc_fn old = NULL;
+
+		if (__atomic_compare_exchange_n(&cbc_hfn[i], &old, fn, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) ||
+		    old == fn)
+			return cbc_h[i];
+	}
+	fprintf(stderr, "cbcaot: more than %d exception handlers registered, one is refused\n", CBC_HANDLERS);
+	return NULL;
+}
+
+CBCAOT_EXPORT PVOID cbc_win_AddVectoredExceptionHandler(ULONG first, cbc_exc_fn fn)
+{
+	cbc_exc_fn h = handler_wrap(fn);
+
+	return h == NULL ? NULL : AddVectoredExceptionHandler(first, h);
+}
+
+CBCAOT_EXPORT PVOID cbc_win_AddVectoredContinueHandler(ULONG first, cbc_exc_fn fn)
+{
+	cbc_exc_fn h = handler_wrap(fn);
+
+	return h == NULL ? NULL : AddVectoredContinueHandler(first, h);
+}
+
+CBCAOT_EXPORT cbc_exc_fn cbc_win_SetUnhandledExceptionFilter(cbc_exc_fn fn)
+{
+	cbc_exc_fn h = handler_wrap(fn);
+
+	if (fn != NULL && h == NULL)
+		return NULL;
+	return SetUnhandledExceptionFilter(h);
+}
+#endif /* _WIN32 */
+
 /* a thunk's call, or cbc_aot_enter's: DESC the function's descriptor (cbc_aot_fns); REGS rdi to r9, then
  * xmm0 to xmm7, as the thunk saved them -> r0, which the thunk gives as rax and xmm0. A function whose
  * arguments the registers do not carry, or a run that ends otherwise than by the function's return, is said:
@@ -2174,7 +2310,8 @@ CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 {
 	const char *sig = (const char *)desc + 8, *c;
 	uint64_t pc, r, fault = 0;
-	uint32_t slot, ni = 0;
+	uint32_t slot, own, ni = 0, k = 0;
+	int handler = cbc_handler_entry;
 #if defined(_WIN32) && defined(__x86_64__)
 	const uint32_t max_int_args = 4;
 	uint64_t packed[14];
@@ -2198,8 +2335,9 @@ CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 	if (CTIL_N(host_aot_load)() != 0)
 		exit(2);
 	slot = CTIL_N(host_aot_slot)();
-	if (slot >= CBC_AOT_THREADS)
+	if (slot == CBC_AOT_THREADS)
 		exit(3);
+	own = slot;
 #if defined(_WIN32) && defined(__x86_64__)
 	{
 		/* Win64 x64 ABI uses shared positional slots (RCX/XMM0 .. R9/XMM3); repack into SysV order for aot_call. */
@@ -2214,6 +2352,10 @@ CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 		regs = packed;
 	}
 #endif
+	if (handler) {
+		cbc_handler_entry = 0;
+		k = handler_take(&slot);
+	}
 	{
 #ifdef CBC_AOT_EH
 		/* armed until the call comes back: an unwind through it runs eh_leave on the way */
@@ -2247,6 +2389,8 @@ CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 		g.armed = 0;
 #endif
 	}
+	if (handler)
+		handler_drop(own, k);
 	call_end(fault);
 	return r;
 }

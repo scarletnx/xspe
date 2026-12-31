@@ -6,5 +6,9 @@ EXPORTS
     aot_cbc_sys
     aot_cbc_hcall
     cbc_aot_call
+    cbc_aot_on_handler
+    cbc_win_AddVectoredExceptionHandler
+    cbc_win_AddVectoredContinueHandler
+    cbc_win_SetUnhandledExceptionFilter
     cbc_aot_link DATA
     __xcc_errno

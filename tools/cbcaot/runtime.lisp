@@ -42,19 +42,20 @@
 (defmacro aot-ch (c) (char-code c))
 
 (defconstant +aot-threads+ 256 "the host threads that may run bitcode (runtime.c's slots)")
+(defconstant +aot-states+ 289 "the slots, one that says none, and the 32 spares of handlers (aot-handler-enter)")
 (defconstant +stack-size+ (* 256 1024 1024) "a thread's stack: pages the host gives when touched")
 (defconstant +halt-room+ #x10000 "the page of a thread's halt, below its stack")
 
-(declaim (type (simple-array cbc (256)) *aot-cpus*)
-         (type (simple-array u64 (256)) *aot-halt* *aot-top*)
-         (type (simple-array u32 (256)) *aot-depth*)
+(declaim (type (simple-array cbc (289)) *aot-cpus*)
+         (type (simple-array u64 (289)) *aot-halt* *aot-top*)
+         (type (simple-array u32 (289)) *aot-depth*)
          (type u64 *aot-stepped*) (type u8 *aot-said-step*))
-(defparameter *aot-cpus* (let ((v (make-array 256))) (dotimes (i 256 v) (setf (aref v i) (make-cbc)))))
-(defparameter *aot-halt* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+(defparameter *aot-cpus* (let ((v (make-array 289))) (dotimes (i 289 v) (setf (aref v i) (make-cbc)))))
+(defparameter *aot-halt* (make-array 289 :element-type '(unsigned-byte 64) :initial-element 0)
   "each slot's halt word, 0 before its first run")
-(defparameter *aot-top* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+(defparameter *aot-top* (make-array 289 :element-type '(unsigned-byte 64) :initial-element 0)
   "each slot's stack top")
-(defparameter *aot-depth* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+(defparameter *aot-depth* (make-array 289 :element-type '(unsigned-byte 32) :initial-element 0)
   "each slot's calls in progress: a callback runs below its caller's stack")
 (defparameter *aot-stepped* 0 "the instructions interpreted where no block starts")
 (defparameter *aot-said-step* 0 "1 once the first of them was said")
@@ -141,6 +142,22 @@
 ;; host address SIG, the SysV registers the thunk saved at REGS (rdi to r9, then xmm0 to xmm7) -> r0; a
 ;; run that ends otherwise than at the halt is said, and FAULT (a host address) gets 1, or 2 + 256 * the status
 ;; for the program's own end (exit, _Exit), which runtime.c ends the process with
+;; A handler the host calls where it interrupted the program's code (an exception handler) may not use the
+;; interrupted state: blocks keep the stack pointer and more in host registers, so the state in memory is stale
+;; and its registers live. runtime.c's cbc_aot_on_handler runs it on a spare state, slot +aot-threads+ + 1 + K,
+;; with a stack of its own, TOP, and the thread's TLS block and halt -> the spare slot, 0 when the thread has none
+(define-entry aot-handler-enter "aot_handler_enter" (slot k top)
+  (declare (type u32 slot k) (type u64 top))
+  (when (= (aot-thread slot) 0)
+    (return-from aot-handler-enter 0))
+  (let ((spare (+ +aot-threads+ 1 k)))
+    (declare (type u32 spare))
+    (setf (aref (cbc-r (aref *aot-cpus* spare)) +reg-tp+) (aref (cbc-r (aref *aot-cpus* slot)) +reg-tp+)
+          (aref *aot-halt* spare) (aref *aot-halt* slot)
+          (aref *aot-top* spare) top
+          (aref *aot-depth* spare) 0)
+    spare))
+
 (define-entry aot-call "aot_call" (slot pc sig regs fault)
   (declare (type u32 slot) (type u64 pc sig regs fault))
   (when (= (aot-thread slot) 0)

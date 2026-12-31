@@ -1402,6 +1402,24 @@
       (setq *aot-blocks* (+ *aot-blocks* 1))
       1)))
 
+;; (aot-name-p a "name"): whether the image's string at A is that name
+(defmacro aot-name-p (a name)
+  `(and (= (aot-strlen ,a) ,(length name))
+        ,@(loop for c across name for i from 0 collect `(= (mem-read 8 (+ ,a ,i)) ,(char-code c)))))
+
+(defun aot-handler-symbol (name)
+  "in a PE program, the runtime's symbol for a registration of an exception handler, else 0: the handler must
+   enter on a state of its own (tools/cbcaot/runtime.c, cbc_aot_on_handler)"
+  (declare (type u64 name))
+  (cond ((not (aot-win64-active-p)) 0)
+        ((aot-name-p name "AddVectoredExceptionHandler")
+         (aot-symbol "cbc_win_AddVectoredExceptionHandler" elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1))
+        ((aot-name-p name "AddVectoredContinueHandler")
+         (aot-symbol "cbc_win_AddVectoredContinueHandler" elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1))
+        ((aot-name-p name "SetUnhandledExceptionFilter")
+         (aot-symbol "cbc_win_SetUnhandledExceptionFilter" elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1))
+        (t 0)))
+
 ;;; ---- hcall: a host function by the SysV convention --------------------------------------------------
 
 (declaim (type (simple-array u32 (65536)) *aot-host-sym*))
@@ -1433,7 +1451,9 @@
           (return)))
       (when (= (aref *aot-host-sym* k) 0)
         (let* ((nlen (aot-strlen name))
-               (hit (if (= kind elfout:+elf-tls+) (elfout:elf-find-defined-sym name nlen) 0)))
+               (hit (if (= kind elfout:+elf-tls+)
+                        (elfout:elf-find-defined-sym name nlen)
+                        (aot-handler-symbol name))))
           (declare (type u32 nlen hit))
           (setf (aref *aot-host-sym* k)
                 (if (/= hit 0)

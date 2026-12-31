@@ -302,6 +302,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_runtime_dispatch
                 -P ${cc_t}/runtime_dispatch.cmake)
         set_tests_properties(xcc_runtime_dispatch PROPERTIES TIMEOUT 300)
+        if(UNIX AND NOT APPLE)
+            add_test(NAME xcc_handler_state
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                    -DLIB=$<TARGET_FILE:cbcaot_lib> -DCC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_handler_state -P ${cc_t}/handler_state.cmake)
+            set_tests_properties(xcc_handler_state PROPERTIES TIMEOUT 300)
+        endif()
         # programs ahead of time alone, with the library (their memory is the host's, past what the
         # bitcode's own machine and its interpreter have): xcc_<name>_aot against golden/xcc_<name>.out, any
         # further arguments given to xcc
