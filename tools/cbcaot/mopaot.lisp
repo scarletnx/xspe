@@ -32,7 +32,15 @@
 ;;; ---- the tables ------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *mach-list* (reverse core::*machs*))
+  (defun mach-lack (m)
+    "why no program is written for machine M: a text, or nil"
+    (if (gethash (getf m :mops) core::*mops*)
+        (let ((x (core::mach-missing m)))
+          (when x (format nil "its instructions gave no ~{~(~A~)~^ ~}~:[~;, and ~D more~]"
+                          (if (consp (first x)) (first x) (list (first x))) (rest x) (length (rest x)))))
+        "it is declared (tools/cbcaot/machs.lisp), and has no table of operations in tools/cbcaot/mops yet"))
+  (defparameter *mach-list* (remove-if #'mach-lack (reverse core::*machs*)))
+  (defparameter *mach-lacks* (loop for m in (reverse core::*machs*) for l = (mach-lack m) when l collect (list (getf m :name) l)))
   (defparameter *err-kinds* '(:negative :flag) "how a system call says that it failed: -errno, or errno and a register that is not 0")
   (defparameter *os-kinds* '(:bare :linux))
 
@@ -929,14 +937,23 @@
 
 ;;; ---- the command line ----------------------------------------------------------------------------
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun arg-is-form (n from s)
+    "do the N bytes at +NAME+ after the first FROM spell S?"
+    `(and (= ,n ,(+ from (length s)))
+          ,@(loop for c across s for k from 0 collect `(= (mem-read 8 (+ +name+ ,(+ from k))) ,(char-code c))))))
+
 (defmacro arg-names-machine (n from)
   "the number of the machine that the N bytes at +NAME+ name after the first FROM, or #xFFFFFFFF"
-  `(cond ,@(loop for m in *mach-list* for i from 0
-                 collect (let ((s (getf m :name)))
-                           `((and (= ,n ,(+ from (length s)))
-                                  ,@(loop for c across s for k from 0 collect `(= (mem-read 8 (+ +name+ ,(+ from k))) ,(char-code c))))
-                             ,i)))
+  `(cond ,@(loop for m in *mach-list* for i from 0 collect `(,(arg-is-form n from (getf m :name)) ,i))
          (t #xFFFFFFFF)))
+
+(defmacro say-lack (n from)
+  "a machine that is declared and has not every operation: say why -> 1, or 0"
+  `(cond ,@(loop for (name why) in *mach-lacks*
+                 collect `(,(arg-is-form n from name)
+                           (host-write-string ,(format nil "cbcaot_mop: no executables for ~A: ~A" name why)) (host-newline) 1))
+         (t 0)))
 
 (defmacro list-machines () `(progn ,@(loop for m in *mach-list* collect `(progn (host-write-string ,(getf m :name)) (host-newline)))))
 
@@ -945,7 +962,8 @@
     (when (and (= n 6) (= (mem-read 8 (+ +name+ 2)) 108)) (list-machines) (run:host-exit-status 0) (return-from main nil))
     (run:host-console-error 1)
     (setq *m* (if (and (> n 10) (= (mem-read 8 (+ +name+ 2)) 109)) (arg-names-machine n 10) #xFFFFFFFF))
-    (cond ((= *m* #xFFFFFFFF)
+    (cond ((and (= *m* #xFFFFFFFF) (> n 10) (= (say-lack n 10) 1)) (run:host-exit-status 2))
+          ((= *m* #xFFFFFFFF)
            (say "usage: cbcaot_mop --machine=NAME OUT IMAGE, NAME one of cbcaot_mop --list") (host-newline)
            (run:host-exit-status 2))
           (t (run:host-exit-status (make-executable 2 1))))))

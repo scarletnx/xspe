@@ -28,9 +28,10 @@ elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
 endif()
 set(cbcaot_gen ${CMAKE_CURRENT_BINARY_DIR})
 configure_file(model.lisp.in ${cbcaot_gen}/model.lisp @ONLY)
-set(cbcaot_base ${XSPE_CORE} ${cbcaot_gen}/model.lisp ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+set(cbcaot_host_base ${XSPE_CORE} ${cbcaot_gen}/model.lisp ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${XSPE_CBC})
+    ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp)
+set(cbcaot_base ${cbcaot_host_base} ${XSPE_CBC})
 # the translators' own: the windows (window.lisp) are instructions to their decoder and their search, so they come before
 # the bitcode's executor; the runtimes have none
 set(cbcaot_tool_base ${cbcaot_base})
@@ -240,6 +241,13 @@ foreach(_cb_f IN LISTS cbcaot_cabi_files)
     include(${_cb_f})
 endforeach()
 set(XSPE_CBCAOT_TARGETS "${cbcaot_discovered_targets}" CACHE INTERNAL "Auto-discovered cbcaot backends from cabi.cmake")
+# cbcaot_mop: executables for the machines of machs.lisp, by the tables of machine operations in mops/ (mopaot.lisp;
+# docs/guides/executables.md). A machine is a table and its DEFMACH: no host ISA's files are in it
+file(GLOB cbcaot_mops CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/mops/*.lisp)
+set(cbcaot_mop_lisp ${cbcaot_host_base} ${PROJECT_SOURCE_DIR}/src/rec/mopcomp.lisp ${cbcaot_mops}
+    ${CMAKE_CURRENT_SOURCE_DIR}/machs.lisp ${CMAKE_CURRENT_SOURCE_DIR}/mopaot.lisp)
+set(cbcaot_prefix_cbcaot_mop ${XSPE_PREFIX})
+list(APPEND cbcaot_backends cbcaot_mop)
 set(cbcaot_lib_lisp ${cbcaot_base} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.lisp)
 set(cbcaot_rt_lisp ${cbcaot_lib_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/runtime-main.lisp)
 # the runtime's prefix (aot.lisp names its step aot_rec_step)

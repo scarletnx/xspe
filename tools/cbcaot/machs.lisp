@@ -64,3 +64,8 @@
 ;; [S390XABI]: EM_S390 22. svc 0: r1 the number, r2 to r7; r2 the result, -errno
 (defmach-linux "s390x" (1 3 4 5 288 6 19 10 294 45 20 260)
   :mops "s390x" :machine 22 :trap (#x0A 0) :args (x0 x1 x2 x3 x4) :results (x1 x1 x7) :err :negative)
+
+;; EM_ALPHA 0x9026. callsys (call_pal 0x83): v0 the number, a0 to a5; v0 the result, a3 not 0 and errno where it failed
+(defmach-linux "alpha" (1 3 4 45 450 6 19 10 456 17 20 420)
+  :mops "alpha" :machine #x9026 :page 65536
+  :trap (#x83 0 0 0) :args (x0 x1 x2 x3 x4) :results (x0 x4 x7) :err :flag)
