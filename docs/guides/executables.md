@@ -26,7 +26,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `la64` | 64-bit, 258 | little | passes in `qemu-system-loongarch64 -M none` |
 | `rv32` | 32-bit, 243 | little | passes in Unicorn |
 | `rv64`, `arm` | 243, 40 | little | declared, table not solved yet |
-| `sparc32` | 32-bit, 2 | big | declared, table not solved yet |
+| `sparc32` | 32-bit, 2 | big | passes in Unicorn; the runner itself does the `addx` after a trap, since Unicorn gives no access to the carry |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files.
 
