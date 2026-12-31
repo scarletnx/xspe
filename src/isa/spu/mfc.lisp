@@ -101,14 +101,17 @@
                  (core::line-committed line)
                  (mfc-line-note cpu line 128 1)
                  (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-success+))
-          (progn (mfc-line-note cpu line 128 2)
+          (progn (mfc-llr-collect cpu)
+                 (mfc-line-note cpu line 128 2)
                  (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-failure+))))
     (when (= (spu-mfc-atomic-stat cpu) +mfc-putllc-success+) (line-put line))
     (setf (spu-llr-valid cpu) 0 (spu-mfc-atomic-count cpu) 1)))
 (definsn mfc mfc-putlluc "10110000" (:doc "the line, whatever the reservation")
   (mfc-on-line (line)
+    (mfc-llr-collect cpu)
     (mfc-put-line cpu lsa line)
-    (setf (spu-mfc-atomic-stat cpu) +mfc-putlluc-success+ (spu-mfc-atomic-count cpu) 1)))
+    (setf (spu-llr-valid cpu) 0
+          (spu-mfc-atomic-stat cpu) +mfc-putlluc-success+ (spu-mfc-atomic-count cpu) 1)))
 (definsn mfc mfc-putqlluc "10111000" (:doc "the same, queued: its end is its tag's")
   (order-accesses :ls :ss)
   (mfc-on-line (line) (mfc-put-line cpu lsa line)))
@@ -394,6 +397,34 @@
   (declare (type spu cpu) (ignorable cpu))
   t)
 
+(defun mfc-llr-collect (cpu)
+  "if the lock-line reservation was lost to another store, clear it and
+   record SPU_EVENT_LR [CBEARCH 9.2]"
+  (declare (type spu cpu))
+  (when (and (= (spu-llr-valid cpu) 1)
+             (or (not (mfc-reserved-p cpu))
+                 (not (mfc-line-same cpu (spu-llr-ea cpu)))))
+    (setf (spu-llr-valid cpu) 0
+          (spu-event-stat cpu) (logior (spu-event-stat cpu) +spu-event-lr+)))
+  nil)
+
+(defun mfc-immediate-p (cmd)
+  "is CMD an immediate atomic command (getllar, putllc, putlluc), performed
+   outside the MFC DMA tag queue [CBEARCH 7.5.1]?"
+  (declare (type (unsigned-byte 8) cmd))
+  (or (= cmd +mfc-getllar+) (= cmd +mfc-putllc+) (= cmd +mfc-putlluc+)))
+
+(defun spu-tag-stat-ready (cpu)
+  "a pending tag status update request is satisfied"
+  (declare (type spu cpu))
+  (let* ((mask (spu-mfc-tag-mask cpu))
+         (done (logand mask (lognot (spu-mfc-tag-busy cpu)))))
+    (and (= (spu-mfc-tag-req cpu) 1)
+         (case (spu-mfc-tag-update cpu)
+           (1 (or (/= done 0) (= mask 0)))       ; any
+           (2 (= done mask))                     ; all
+           (t t)))))                             ; immediate
+
 (defun mfc-one (cpu get cmd size lsa ea)
   "command CMD's transfer in one piece"
   (declare (type spu cpu) (type (unsigned-byte 8) cmd) (type (unsigned-byte 32) size lsa ea))
@@ -446,16 +477,17 @@
 (defun mfc-drain (cpu)
   "perform the queued commands in order; their tag groups complete. What
    stays queued, its tag group busy: a list that stalled, the later commands
-   of its tag group, and an MFC barrier command behind a stalled list with
-   all that follows it"
+   of its tag group, and an MFC barrier, eieio or sync command behind a
+   stalled list with all that follows it"
   (declare (type spu cpu))
-  (let ((kept 0) (held 0) (all 0))
+  (let ((was-ready (spu-tag-stat-ready cpu)) (kept 0) (held 0) (all 0))
     (declare (type (unsigned-byte 5) kept) (type (unsigned-byte 32) held) (type (unsigned-byte 1) all))
     (dotimes (n (spu-mfc-qcount cpu))
       (let* ((cmd (aref (spu-mfc-qcmd cpu) n)) (tag (logand (aref (spu-mfc-qtag cpu) n) 31))
              (bit (ash 1 tag)))
         (cond ((or (= all 1) (logtest held bit) (logtest (aref (spu-mfc-qtag cpu) n) +mfc-stalled+)) nil)
-              ((and (= cmd +mfc-barrier+) (/= held 0)) (setq all 1))
+              ((and (or (= cmd +mfc-barrier+) (= cmd +mfc-eieio+) (= cmd +mfc-sync+)) (/= held 0))
+               (setq all 1))
               (t (mfc-execute cpu cmd tag (aref (spu-mfc-qsize cpu) n) (aref (spu-mfc-qlsa cpu) n)
                               (wrap 32 (aref (spu-mfc-qea cpu) n)) n)))
         (when (or (= all 1) (logtest held bit) (logtest (aref (spu-mfc-qtag cpu) n) +mfc-stalled+))
@@ -467,7 +499,7 @@
           (setq kept (+ kept 1) held (logior held bit)))))
     (setf (spu-mfc-qcount cpu) kept
           (spu-mfc-tag-busy cpu) held)
-    (when (/= (logand (spu-mfc-tag-mask cpu) (lognot held)) 0)
+    (when (and (not was-ready) (spu-tag-stat-ready cpu))
       (setf (spu-event-stat cpu) (logior (spu-event-stat cpu) +spu-event-tg+))))
   nil)
 

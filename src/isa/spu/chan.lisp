@@ -112,20 +112,12 @@
 
 (defun spu-events (cpu)
   "the pending events that the mask lets through (what SPU_RdEventStat
-   reads), the decrementer's underflow looked for first when TM is one"
+   reads), the decrementer's underflow and lock-line reservation loss looked
+   for first when TM or LR is one"
   (declare (type spu cpu))
   (when (logtest (spu-event-mask cpu) +spu-event-tm+) (spu-dec-collect cpu))
+  (when (logtest (spu-event-mask cpu) +spu-event-lr+) (mfc-llr-collect cpu))
   (logand (spu-event-stat cpu) (spu-event-mask cpu)))
-
-(defun spu-tag-stat-ready (cpu)
-  "a pending tag status update request is satisfied"
-  (let* ((mask (spu-mfc-tag-mask cpu))
-         (done (logand mask (lognot (spu-mfc-tag-busy cpu)))))
-    (and (= (spu-mfc-tag-req cpu) 1)
-         (case (spu-mfc-tag-update cpu)
-           (1 (or (/= done 0) (= mask 0)))       ; any
-           (2 (= done mask))                     ; all
-           (t t)))))                             ; immediate
 
 (defun spu-stall (cpu ch)
   "block on channel CH: the instruction is retried when the SPU resumes"
@@ -187,14 +179,27 @@
 (def-spu-ch mfc-size () :place (spu-mfc-size cpu) :keep #xFFFF)
 (def-spu-ch mfc-tagid () :place (spu-mfc-tag cpu) :keep #x1F)
 (def-spu-ch mfc-cmd ((- 16 (spu-mfc-qcount cpu))) :keep 0
-  ;; a command the system wants made again later stalls before it is queued: nothing of it happened
-  :write ((if (mfc-later-p cpu v)
-              (spu-stall cpu +mfc-cmd+)
-              (when-writable cpu +mfc-cmd+
-                (mfc-enqueue cpu v) (mfc-drain cpu)
-                (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1))))))
-(def-spu-ch mfc-wrtagmask () :place (spu-mfc-tag-mask cpu))
-(def-spu-ch mfc-wrtagupdate () :place (spu-mfc-tag-update cpu) :keep 3 :write ((setf (spu-mfc-tag-req cpu) 1)))
+  ;; immediate atomic commands execute outside the tag queue [CBEARCH 7.5.1];
+  ;; a queued command the system wants made again later stalls before it is queued
+  :write ((let ((cmd (bit-field v 0 8)))
+            (cond ((mfc-immediate-p cmd)
+                   (mfc-execute cpu cmd 0 128 (spu-mfc-lsa cpu) (spu-mfc-eal cpu) 0)
+                   (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1)))
+                  ((mfc-later-p cpu v) (spu-stall cpu +mfc-cmd+))
+                  (t (when-writable cpu +mfc-cmd+
+                       (mfc-enqueue cpu v) (mfc-drain cpu)
+                       (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1))))))))
+(def-spu-ch mfc-wrtagmask () :keep 0
+  :write ((let ((was-ready (spu-tag-stat-ready cpu)))
+            (setf (spu-mfc-tag-mask cpu) v)
+            (when (and (not was-ready) (spu-tag-stat-ready cpu))
+              (setf (spu-event-stat cpu) (logior (spu-event-stat cpu) +spu-event-tg+))
+              (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1))))))
+(def-spu-ch mfc-wrtagupdate () :place (spu-mfc-tag-update cpu) :keep 3
+  :write ((setf (spu-mfc-tag-req cpu) 1)
+          (when (spu-tag-stat-ready cpu)
+            (setf (spu-event-stat cpu) (logior (spu-event-stat cpu) +spu-event-tg+))
+            (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1)))))
 (def-spu-ch mfc-rdtagstat ((b2i (spu-tag-stat-ready cpu))) :read-acts t
   ;; what a finished GET read comes before what follows; no PUT is ordered by it (mfc.lisp)
   :read (progn (order-accesses :ll :ls)
@@ -242,12 +247,13 @@
 ;;; so static analysis and the recompiler derive lowering cleanly.
 
 (defcall spu-chan-count (cpu spu) ((ch u7)) u32
-  (:memory nil
+  (:memory (:read (:mem) :write nil)
    :channels (:read (event-stat event-mask dec dec-tb dec-frozen insn-count
+                     llr-ea llr-valid llr-monitor llr-data
                      sig1-count sig2-count mfc-qcount mfc-tag-mask mfc-tag-busy
                      mfc-tag-req mfc-tag-update mfc-stall-stat mfc-atomic-count
                      in-mbox-count out-mbox-count out-intr-mbox-count)
-              :write (event-stat dec dec-tb))
+              :write (event-stat dec dec-tb llr-valid))
    :blocking nil
    :registers nil
    :flags nil
@@ -256,13 +262,14 @@
   (spu-chcnt cpu ch))
 
 (defcall spu-chan-read (cpu spu) ((ch u7)) u32
-  (:memory nil
+  (:memory (:read (:mem) :write nil)
    :channels (:read (event-stat event-mask dec dec-tb dec-frozen insn-count ie srr0
+                     llr-ea llr-valid llr-monitor llr-data
                      sig1 sig1-count sig2 sig2-count mfc-tag-mask mfc-tag-busy
                      mfc-tag-req mfc-tag-update mfc-stall-stat mfc-atomic-stat
                      mfc-atomic-count in-mbox in-mbox-count pc)
               :write (sig1 sig1-count sig2 sig2-count mfc-tag-req mfc-stall-stat
-                      mfc-atomic-count in-mbox in-mbox-count event-stat dec dec-tb))
+                      mfc-atomic-count in-mbox in-mbox-count event-stat dec dec-tb llr-valid))
    :blocking (:stall t :halt nil :yield nil :slots (npc wait-ch status)
               :exit-mask (status +spu-waiting+))
    :registers nil
@@ -299,12 +306,13 @@
   (spu-wrch cpu ch val))
 
 ;; The pending events the mask lets through, as ctl.lisp's bisled reads them: a call into the machine, since
-;; looking for the decrementer's underflow (SPU-EVENTS) reads the time base and may record SPU_EVENT_TM.
-;; Its declaration is everything the call does to the state: no memory, no register, no stall
+;; looking for the decrementer's underflow or lock-line reservation loss (SPU-EVENTS) reads the time base and
+;; reserved line and may record SPU_EVENT_TM or SPU_EVENT_LR.
 (defcall spu-event-pending (cpu spu) () u32
-  (:memory nil
-   :channels (:read (event-stat event-mask dec dec-tb dec-frozen insn-count)
-              :write (event-stat dec-tb))
+  (:memory (:read (:mem) :write nil)
+   :channels (:read (event-stat event-mask dec dec-tb dec-frozen insn-count
+                     llr-ea llr-valid llr-monitor llr-data)
+              :write (event-stat dec-tb llr-valid))
    :blocking nil
    :registers nil
    :flags nil

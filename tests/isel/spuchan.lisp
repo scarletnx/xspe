@@ -13,15 +13,15 @@
   (print-auto-pair-proofs "spu -> x86-64" 'isa.spu::spu :x86 :names *chan-names*))
 
 ;; 1. Verify every side-effect declaration of the SPU channel call effects
-(dolist (spec `((isa.spu:spu-chan-count nil nil nil nil nil t 1 32)
-                (isa.spu:spu-chan-read nil t t nil nil t 1 32)
-                (isa.spu:spu-chan-write t t t t nil t 2 nil)
-                (isa.spu:spu-event-pending nil nil nil nil nil t 0 32)))
-  (destructuring-bind (fn rw-mem blocks stalls halts flags end-blk nargs rbits) spec
+(dolist (spec `((isa.spu:spu-chan-count t nil nil nil nil nil t 1 32)
+                (isa.spu:spu-chan-read t nil t t nil nil t 1 32)
+                (isa.spu:spu-chan-write t t t t t nil t 2 nil)
+                (isa.spu:spu-event-pending t nil nil nil nil nil t 0 32)))
+  (destructuring-bind (fn r-mem w-mem blocks stalls halts flags end-blk nargs rbits) spec
     (let ((c (core:find-call fn t)))
-      (unless (and (eq (core:call-writes-memory-p c) rw-mem)
-                   (eq (core:call-reads-memory-p c) rw-mem)
-                   (eq (core:call-space-hook-p c) rw-mem)
+      (unless (and (eq (core:call-writes-memory-p c) w-mem)
+                   (eq (core:call-reads-memory-p c) r-mem)
+                   (eq (core:call-space-hook-p c) w-mem)
                    (eq (core:call-blocks-p c) blocks)
                    (eq (core:call-stalls-p c) stalls)
                    (eq (core:call-halts-p c) halts)

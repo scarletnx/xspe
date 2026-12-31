@@ -29,7 +29,7 @@ rdch pref32 plan vs lane-1 shifted: refuted
 wrch slot32 plan vs lane-1 (bits 64..95): refuted
 tampered memory nil on spu-chan-write: refuted
 x86 model pref32: 6/6, slot32: 4/4
-spu-event-pending reads event-stat event-mask dec dec-tb dec-frozen insn-count, writes event-stat dec-tb
+spu-event-pending reads event-stat event-mask dec dec-tb dec-frozen insn-count llr-ea llr-valid llr-monitor llr-data, writes event-stat dec-tb llr-valid
 bisled's guards: nil
 bisled's npc plan as the branch taken on no event: refuted
 bisled's npc plan as the target not masked to a word address: refuted

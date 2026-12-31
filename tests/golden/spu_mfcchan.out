@@ -1,0 +1,21 @@
+ran 11 status 2 stop 51 pc 0002C
+ok wrtagupdate on idle tags raises SPU_EVENT_TG
+ran 17 status 2 stop 52 pc 00044
+ok DMA completion without WrTagUpdate does not raise SPU_EVENT_TG
+ran 35 status 2 stop 53 pc 0008C
+ok WrTagUpdate ALL gates SPU_EVENT_TG until stalled tag completes
+ran 21 status 2 stop 54 pc 00054
+ok WrTagUpdate ANY raises SPU_EVENT_TG when one masked tag is idle
+ran 23 status 2 stop 61 pc 0005C
+ok immediate atomics bypass stalled list on same MFC_TagID
+ok immediate getllar succeeds when DMA queue is full
+ran 29 status 2 stop 62 pc 00074
+ok mfc-eieio holds later tags behind stalled list until ack
+ran 29 status 2 stop 62 pc 00074
+ok mfc-sync holds later tags behind stalled list until ack
+ok failed putllc after external store preserves SPU_EVENT_LR
+ok spu-events detects lost reservation mid-slice
+ok putllc without lost reservation raises no spurious SPU_EVENT_LR
+ok mfc-list transfers 16384-byte element (15-bit LTS)
+ok putlluc unconditionally clears lock-line reservation
+[exit 0]
