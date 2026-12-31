@@ -907,19 +907,6 @@
         (:zero `(= (logand ,x ,mag) 0))
         (:exp0 `(= (logand ,x ,inf) 0)))))
 
-  (defun fexact-flag-parts (test)
-    "TEST, (/= (logand (fflags OP . ARGS) K) 0) or the same with =, K a flag's bit -> (K, the operation
-     (OP . ARGS) without its :tiny tail, that tail's word (:after when none), whether the test is the
-     negation); nil for another test"
-    (when (and (consp test) (member (car test) '(= /=)) (= (length test) 3) (eql (third test) 0)
-               (consp (second test)) (eq (car (second test)) 'logand) (= (length (second test)) 3))
-      (let* ((fl (second (second test))) (k (third (second test)))
-             (kv (cond ((integerp k) k) ((and (symbolp k) (boundp k)) (symbol-value k)) (t nil))))
-        (when (and (member kv '(1 2 4 8 16)) (consp fl) (eq (car fl) 'fflags))
-          (let ((tail (member :tiny (cdr fl))))
-            (list kv (subseq (cdr fl) 0 (- (length (cdr fl)) (length tail))) (if tail (second tail) :after)
-                  (eq (car test) '=)))))))
-
   (defun fexact-flag-test (test)
     "TEST, (/= (logand (fflags OP . ARGS) K) 0) or the same with =, K the overflow, the underflow or the
      invalid flag of a sum, difference, product, fused multiply-add or conversion in binary32 or binary64,
@@ -1616,8 +1603,8 @@
             ;; a choice on one flag, from its bit of the host's status word (fpflags.lisp)
             (fp-flag-test-alternatives expr)
             ;; a conversion's flags from its values and the inexact flag of one toward zero (fpflags.lisp)
-            (fp-cvt-flag-alternatives expr)
-            (fp-int-cvt-flag-alternatives expr)
+            (conversion-flags expr #'simp #'host-cvt-values)
+            (int-conversion-flags expr #'uwidth)
             ;; an underflow before rounding from round-to-nearest tiles (fpflags.lisp)
             (fp-flag-residual-alternatives expr)
             (fp-flag-nan-arm-alternatives expr)

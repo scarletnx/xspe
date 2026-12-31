@@ -3809,6 +3809,12 @@
         (setq *trunc-cvt-tile-cache* (cons tiles (loop for tl in tiles for info = (truncating-cvt-tile-info tl) when info collect info))))
       (cdr *trunc-cvt-tile-cache*)))
 
+  (defun host-cvt-values (fmt signedness rm a)
+    "what each host conversion tile of a FMT value in RM to 64 bits of SIGNEDNESS (TRUNCATING-CVT-TILE-INFO) gives for A"
+    (loop for (tl-fmt sign param aw body mode w) in (host-truncating-cvt-tiles)
+          when (and (eq tl-fmt fmt) (eq sign signedness) (eq mode rm) (eql w 64))
+            collect (sublis `((,param . ,(simp (if (and aw (consp a) (eq (car a) 'wrap) (eql (second a) aw)) (third a) a)))) body)))
+
   (defun saturating-cvt-alternatives (expr)
     "a FMT value converted to an integer in a mode RM, saturated to the signed or unsigned 64-bit range, 0
      for a NaN ((fcvt-to-int FMT RM A LO HI), or its 64-bit wrap), as each host conversion tile of that
@@ -3825,21 +3831,14 @@
                  (nan `(> (logand ,bits ,(1- (ash 1 (1- w))))
                           ,(if (= w 64) #x7FF0000000000000 #x7F800000))))
             (when signedness
-              (loop for entry in (host-truncating-cvt-tiles)
-                    when (and (eq (first entry) fmt) (eq (second entry) signedness) (eq (sixth entry) rm)
-                              (eql (seventh entry) 64))
-                      collect (destructuring-bind (efmt esign param aw body emode ew) entry
-                                (declare (ignore efmt esign emode ew))
-                                (let* ((reg (simp (if (and aw (consp a) (eq (car a) 'wrap) (eql (second a) aw))
-                                                      (third a) a)))
-                                       (v (sublis (list (cons param reg)) body)))
-                                  (if (eq signedness :signed)
-                                      `(if (= ,v ,(ash 1 63))
-                                           (if ,nan 0 (if (> ,bits ,(1- (ash 1 (1- w)))) ,(ash 1 63) ,(1- (ash 1 63))))
-                                           ,v)
-                                      `(if (= ,v ,(1- (ash 1 64)))
-                                           (if (> ,bits ,(if (= w 64) #x7FF0000000000000 #x7F800000)) 0 ,(1- (ash 1 64)))
-                                           ,v)))))))))))
+              (loop for v in (host-cvt-values fmt signedness rm a)
+                    collect (if (eq signedness :signed)
+                                `(if (= ,v ,(ash 1 63))
+                                     (if ,nan 0 (if (> ,bits ,(1- (ash 1 (1- w)))) ,(ash 1 63) ,(1- (ash 1 63))))
+                                     ,v)
+                                `(if (= ,v ,(1- (ash 1 64)))
+                                     (if (> ,bits ,(if (= w 64) #x7FF0000000000000 #x7F800000)) 0 ,(1- (ash 1 64)))
+                                     ,v)))))))))
 
   (defun lane-saturating-cvt-alternatives (expr w)
     "a W-bit lane converted to an integer and saturated to W bits, scaled by a power of two or not (core's
