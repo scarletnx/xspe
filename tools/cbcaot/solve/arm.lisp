@@ -1,6 +1,6 @@
 ;;;; arm.lisp - how MOP-SOLVE (src/rec/mopsolv.lisp) runs the ISA of the table mops/arm.lisp.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; isa: arm/a32 
+;;;; isa: arm/a32
 
 (in-package :isa.a32)
 (core::mop-solve "arm" :isas (a32)

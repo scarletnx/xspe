@@ -75,4 +75,4 @@ calls, with files in memory.
     ctest -R mop_table_    # each entry of each table, on the ISA's own step function
     ninja mop_solve_m68k   # the search again, into tools/cbcaot/mops/m68k.lisp
 
-`tools/cbcaot/solve/NAME.lisp` is all that is written by hand for a table: the ISA's step function and the registers.
+The machine's file in `tools/cbcaot/solve/` is all that is written by hand for a table: the ISA's step function and the registers.
