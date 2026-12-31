@@ -83,7 +83,7 @@
 ;;; again and again, primitive after primitive. The vertices are said for each primitive (GS-STATE).
 
 (defstruct (gd (:conc-name gd-))
-  (kept 0 :type (unsigned-byte 8))      ; 1: decoded, and the abstract state said from it (GS-STATE-FORGET: 0)
+  (kept 0 :type (unsigned-byte 8)) (serial 0 :type (unsigned-byte 32))      ; 1: decoded, and the abstract state said from it (GS-STATE-FORGET: 0)
   (ofx 0 :type (unsigned-byte 32)) (ofy 0 :type (unsigned-byte 32))
   (attr 0 :type (unsigned-byte 32))     ; PRIM's bits as they count for it
   (fbp 0 :type (unsigned-byte 32)) (fbw 0 :type (unsigned-byte 32)) (fpsm 0 :type (unsigned-byte 8))
@@ -126,7 +126,8 @@
 (defmacro define-gs-decode (name (g attr ctx d) doc &body body)
   "(NAME G ATTR) -> 1 after BODY, with CTX the context of ATTR's and D *GD*; 0, and no BODY, when ATTR and every
    register that BODY reads by GREG are those of the last time. *GD* and the abstract state are of the one GS that
-   draws: GS-RESET and GS-STATE-FORGET make the next primitive decode and say them again"
+   draws: GS-RESET and GS-STATE-FORGET make the next primitive decode and say them again. GD-SERIAL counts the
+   decodings: who draws elsewhere keeps what it worked out from one until it changes"
   (let* ((forms (reverse (gs-register-forms body nil)))
          (vars (loop for i below (length forms) collect (intern (format nil "IN~D" i) :isa.gs)))
          (seen (intern (format nil "*~A-IN*" name) :isa.gs)))
@@ -143,7 +144,8 @@
                     ,@(loop for v in vars for i from 0 collect `(= ,v (aref ,seen ,i))))
                0
                (progn
-                 (setf (gd-kept ,d) 1 ,@(loop for v in vars for i from 0 append `((aref ,seen ,i) ,v)))
+                 (setf (gd-kept ,d) 1 (gd-serial ,d) (wrap 32 (+ (gd-serial ,d) 1))
+                       ,@(loop for v in vars for i from 0 append `((aref ,seen ,i) ,v)))
                  ,@(sublis (mapcar #'cons forms vars) body :test #'equal)
                  1)))))))
 
