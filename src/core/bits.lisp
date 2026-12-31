@@ -74,6 +74,18 @@
 ;; population count of an n-bit value
 (defmacro popcnt (n x) `(logcount (ldb (byte ,n 0) ,x)))
 
+;; the position of the k-th set bit (k 0-based, lowest first) of the low n bits of X, 0 past the count:
+;; a register list's register at pass k when its words are at start + 4k (A32 LDM/STM)
+(defun nth-set-bit (n x k)
+  (declare (type u32 n x k))
+  (let ((seen 0))
+    (declare (type u32 seen))
+    (dotimes (i n)
+      (when (= (bit-at x i) 1)
+        (when (= seen k) (return-from nth-set-bit i))
+        (setq seen (+ seen 1))))
+    0))
+
 ;; a mask of n ones at bit pos, no step wider than the mask (ctil computes 1023 bits at most)
 (defmacro ones (n &optional (pos 0)) `(ash (lognot (ash -1 ,n)) ,pos))
 
