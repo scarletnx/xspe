@@ -147,7 +147,7 @@
 
   (defun spill-check-plans (plans isa)
     "SPILL-CHECK-WRITES on every variant of guest ISA's PLANS ((name variant ...) ...), as REC-GUEST-EMITTERS takes them
-     (split on their static choices when none fits), in each write order and operand order the emitter
+     (one that does not fit split on its static choices), in each write order and operand order the emitter
      tries -> the counts: :variants, :orders, :no-spill (the spill does not apply), :problems,
      :walk-differs, :with-keys, :most-keys, :model-inexact, :checks, :spilling (checks where the spill
      keeps a key), :differ"
@@ -156,9 +156,7 @@
                  (lambda (x)
                    (let ((s (make-hash-table :test 'eq))
                          (isel::*prove-isa* isa)
-                         (variants (rest x)))
-                     (when (and variants (notany #'variant-fits-p variants))
-                       (setq variants (variants-static-split variants)))
+                         (variants (variants-fitted (rest x) (fits-on isa))))
                      (dolist (v variants)
                        (incf (gethash :variants s 0))
                        (dolist (ws (write-orders (third v)))
