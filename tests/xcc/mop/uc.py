@@ -14,9 +14,9 @@ mach = struct.unpack_from(E + "H", f, 18)[0]
 entry, phoff = struct.unpack_from(E + ("QQ" if c64 else "II"), f, 24)
 phnum = struct.unpack_from(E + "H", f, 56 if c64 else 44)[0]
 # machine -> arch, mode, pc, sp, number, arguments, result, flag, the calls' numbers, open's flags
-M = {8: (UC_ARCH_MIPS, UC_MODE_MIPS32 | (UC_MODE_BIG_ENDIAN if be else 0), mc.UC_MIPS_REG_PC, 29 + mc.UC_MIPS_REG_0,
+M = {8: (UC_ARCH_MIPS, (UC_MODE_MIPS64 if c64 else UC_MODE_MIPS32) | (UC_MODE_BIG_ENDIAN if be else 0), mc.UC_MIPS_REG_PC, 29 + mc.UC_MIPS_REG_0,
          2 + mc.UC_MIPS_REG_0, [4 + mc.UC_MIPS_REG_0 + i for i in range(4)], 7 + mc.UC_MIPS_REG_0,
-         MIPS, FLAGS_MIPS),
+         MIPS64 if c64 else MIPS, FLAGS_MIPS),
      243: (UC_ARCH_RISCV, UC_MODE_RISCV64 if c64 else UC_MODE_RISCV32, rv.UC_RISCV_REG_PC, rv.UC_RISCV_REG_X2, rv.UC_RISCV_REG_X17,
           [rv.UC_RISCV_REG_X10 + i for i in range(5)], "a0", NEW if c64 else NEW32, FLAGS),
      3: (UC_ARCH_X86, UC_MODE_32, xc.UC_X86_REG_EIP, xc.UC_X86_REG_ESP, xc.UC_X86_REG_EAX,
@@ -52,7 +52,7 @@ n = 8 if c64 else 4
 sp = S + 0xE0000
 u.mem_write(sp, start(E, n, sp, [b"prog"] + [a.encode() for a in sys.argv[2:]]))
 u.reg_write(SP, sp - {2: 64, 43: 2175}.get(mach, 0))  # SPARC: below it, the room for a register window and the bias
-if mach == 22: u.reg_write(zc.UC_S390X_REG_PSWM, 0x180000000)  # EA and BA: 64-bit addresses, as Linux starts it
+if mach == 22: u.reg_write(zc.UC_S390X_REG_PSWM, 0x180000000 if c64 else 0x80000000)  # EA and BA, 64-bit addresses, or BA, 31
 C = Calls(E, NUMBERS, OPEN, u.mem_read, u.mem_write, BRK0, BRK0 + (64 << 20))
 status = None
 def trap(uc, no, _):

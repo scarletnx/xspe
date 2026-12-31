@@ -21,6 +21,12 @@
   :mops "mipsel" :machine 8 :flags #x1000 :page 65536 :open-flags (#x100 #x400 #x200 8)
   :trap (#x0C 0 0 0) :args (x0 x1 x2 x3 x4) :results (x0 x4 x7) :err :flag)
 
+;; the n64 ABI's numbers; e_flags: EF_MIPS_ARCH_64R2
+(defmach-linux "mips64" (5058 5000 5001 5002 5247 5003 5008 5085 5253 5012 5038 5222)
+  :targets ("mips-n64")
+  :mops "mips64" :machine 8 :flags #x80000000 :page 65536 :open-flags (#x100 #x400 #x200 8)
+  :trap (0 0 0 #x0C) :args (x0 x1 x2 x3 x4) :results (x0 x4 x7) :err :flag)
+
 ;; [SYSVI386]: EM_386 3. int 80h: eax the number, ebx ecx edx esi; eax the result, -errno
 (defmach-linux "i386" (1 3 4 5 295 6 19 10 301 45 20 265)
   :targets ("i386-sysv")
@@ -82,6 +88,11 @@
 (defmach-linux "s390x" (1 3 4 5 288 6 19 10 294 45 20 260)
   :targets ("s390x-sysv")
   :mops "s390x" :machine 22 :trap (#x0A 0) :args (x0 x1 x2 x3 x4) :results (x1 x1 x7) :err :negative)
+
+;; the 31-bit s390: the same numbers and call, a file of 32 bits
+(defmach-linux "s390" (1 3 4 5 288 6 19 10 294 45 20 260)
+  :targets ("s390-sysv")
+  :mops "s390" :machine 22 :trap (#x0A 0) :args (x0 x1 x2 x3 x4) :results (x1 x1 x7) :err :negative)
 
 ;; EM_ALPHA 0x9026. callsys (call_pal 0x83): v0 the number, a0 to a5; v0 the result, a3 not 0 and errno where it failed
 (defmach-linux "alpha" (1 3 4 45 450 6 19 10 456 17 20 420)
@@ -175,6 +186,8 @@
 (defmach "videocore" :targets ("vc4-elf") :mops "videocore" :machine 137)
 (defmach "c6x" :targets ("tic6x-eabi") :mops "c6x" :machine 140)
 (defmach "epiphany" :targets ("epiphany-elf") :mops "epiphany" :machine #x1223)
+(defmach "tilepro" :targets ("tilepro-sysv") :mops "tilepro" :machine 188)
+(defmach "hppa64" :targets ("hppa64-sysv") :mops "hppa64" :machine 15)
 (defmach "tilegx" :targets ("tilegx-sysv") :mops "tilegx" :machine 191)
 (defmach "ia64" :targets ("ia64-sysv") :mops "ia64" :machine 50)
 (defmach "vax" :targets ("vax-bsd") :mops "vax" :machine 75)

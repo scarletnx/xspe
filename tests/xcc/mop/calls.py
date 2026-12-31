@@ -7,6 +7,8 @@ NEW = {93: "exit", 63: "read", 64: "write", 56: "openat", 57: "close", 35: "unli
 NEW32 = {**NEW, 62: "llseek"}
 OLD_BRK17 = {17 if k == 45 else k: v for k, v in OLD.items()}
 MIPS = {4000 + k: v for k, v in OLD.items()}
+MIPS64 = {5058: "exit", 5000: "read", 5001: "write", 5002: "open", 5003: "close", 5085: "unlink", 5008: "lseek", 5038: "getpid",
+          5012: "brk"}
 ALPHA = {45 if k == 5 else k: v for k, v in OLD_BRK17.items()}
 XTENSA = {118: "exit", 12: "read", 13: "write", 8: "open", 9: "close", 38: "unlink", 15: "lseek", 120: "getpid", 83: "brk"}
 # O_CREAT, O_EXCL, O_TRUNC, O_APPEND
