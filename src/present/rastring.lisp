@@ -20,6 +20,7 @@
         (slot-show-fence   (rr-var prefix "-SLOT-SHOW-FENCE"))
         (slot-show-w       (rr-var prefix "-SLOT-SHOW-W"))
         (slot-show-h       (rr-var prefix "-SLOT-SHOW-H"))
+        (showing-v         (rr-var prefix "-SHOWING"))
         (chunk-hashes-v    (rr-var prefix "-CHUNK-HASHES"))
         (param-shadow-v    (rr-var prefix "-PARAM-SHADOW"))
         (open-v            (rr-var prefix "-OPEN"))
@@ -67,7 +68,8 @@
            `((declaim (type (simple-array u32 (7)) ,param-shadow-v))
              (defvar ,param-shadow-v (make-array 7 :element-type 'u32 :initial-element 0)
                "CPU-side shadow of param words 0..6 of the active block (avoids WC readback)")))
-       (declaim (type u8 ,open-v ,gpu-wrote-vram))
+       (declaim (type u8 ,open-v ,gpu-wrote-vram ,showing-v))
+       (defparameter ,showing-v 0 "1 while a slot's own picture is being shown")
        (declaim (type u32 ,mem-w ,mem-h ,mem-bits-v ,up-slot-bytes ,pic-slot-bytes
                       ,up-total ,out-total ,slot-v ,last-out-off ,track-hi
                       ,up-pos ,pending-v ,out-w ,out-h ,npipes))
@@ -153,6 +155,7 @@
         (slot-show-fence   (rr-var prefix "-SLOT-SHOW-FENCE"))
         (slot-show-w       (rr-var prefix "-SLOT-SHOW-W"))
         (slot-show-h       (rr-var prefix "-SLOT-SHOW-H"))
+        (showing-v         (rr-var prefix "-SHOWING"))
         (hash-rgb-fn       (rr-sym prefix "-HASH-RGB-AT"))
         (show-slot-fn      (rr-sym prefix "-SHOW-SLOT-PICTURE"))
         (drain-shows-fn    (rr-sym prefix "-DRAIN-SHOWS"))
@@ -197,6 +200,7 @@
                  (declare (type u8 kind) (type u32 w h))
                  (setf (aref ,slot-show-pending s) 0
                        (aref ,slot-show-fence s) 0)
+                 (setq ,showing-v 1)
                  (cond
                    ((= kind 1)
                     (if (and (= ,open-v 1) ,@(when show-guard (list show-guard))
@@ -211,7 +215,8 @@
                           (setq ,outputs (+ ,outputs 1)))
                         (present-show-black)))
                    ((= kind 2)
-                    (present-show-black))))
+                    (present-show-black)))
+                 (setq ,showing-v 0))
                nil)))
 
        (defun ,drain-shows-fn (limit)
@@ -249,6 +254,14 @@
              (return-from ,wait-all-fn ,wait-fail))
            (,drain-retired-fn)
            1))
+
+       (defun present-ring-shows ()
+         "a picture made by another way (the processor's, a black one) comes after those that the ring still holds:
+          wait for their slots and show them first"
+         (when (and (= ,open-v 1) (= ,showing-v 0)
+                    (/= 0 (logior (aref ,slot-show-pending 0) (aref ,slot-show-pending 1) (aref ,slot-show-pending 2))))
+           (,wait-all-fn))
+         nil)
 
        (defun ,poll-complete-fn (completed-fence)
          "non-blocking completion update through GPUTRACK-POLL-COMPLETE, draining any newly-retired shows"

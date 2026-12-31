@@ -677,11 +677,13 @@
     (declare (type u8 kind) (type u32 w h) (type u64 hash))
     (setf (aref *amr-slot-show-pending* s) 0
           (aref *amr-slot-show-fence* s) 0)
+    (setq *amr-showing* 1)
     (cond
       ((= kind 1)
        (setq hash (amr-show-picture s (gputrack:gputrack-slot-pic-off gputrack:*gputrack* s) w h want)))
       ((= kind 2)
        (present-show-black)))
+    (setq *amr-showing* 0)
     hash))
 
 (define-raster-ring-shows amr

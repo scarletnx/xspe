@@ -51,6 +51,7 @@
 (define-screen-frame i9
   :max-w 1920 :max-pixels 2073600
   :sw-zpass t :pair-summary t
+  :raster-ring t
   :after-open ((setq *i9-gpu* (i9-gpu-open)))
   :before-close ((present-i9-raster-close)
                  (present-i9-status))

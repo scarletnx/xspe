@@ -147,6 +147,7 @@
                                       prof
                                       sw-zpass
                                       pair-summary
+                                      raster-ring
                                       before-open
                                       after-open
                                       before-shot
@@ -166,6 +167,7 @@
          (pic-max-const (scr-frame-sym prefix "+~A-PIC-MAX+"))
          (pic-var (and (not direct) (scr-frame-sym prefix "*~A-PIC*")))
          (show-fn (or show-helper (scr-frame-sym prefix "~A-SCREEN-SHOW")))
+         (ring-first (when raster-ring '((present-ring-shows))))
          (open-w (or screen-w 'width))
          (open-h (or screen-h 'height))
          (open-mode (or screen-mode '(logand mode 3)))
@@ -201,6 +203,11 @@
            `((declaim (notinline present-pair-summary))
              (defun present-pair-summary ()
                "the machine's pair summary, overridden by the machine when it has one"
+               nil)))
+       ,@(when raster-ring
+           `((declaim (notinline present-ring-shows))
+             (defun present-ring-shows ()
+               "show the pictures that a raster ring still holds; overridden by rastring.lisp, called before any other picture"
                nil)))
        ,@(when notinline-picture
            `((declaim (notinline present-picture present-picture-put present-show present-show-black present-close))))
@@ -239,6 +246,7 @@
          (if ,size-check
              0
              (progn
+               ,@ring-first
                (setq ,pic-w-var width ,pic-h-var height)
                ,@(when direct '((host-scr-begin width height)))
                1)))
@@ -268,6 +276,7 @@
            `((defun present-show-guest (ea width height pitch fourcc buf)
                "show display buffer BUF of guest memory in place when the window supports it -> 1, or 0"
                (declare (type u32 ea width height pitch fourcc buf))
+               ,@ring-first
                (if (and (= ,open-var 1) (= ,screen-var 1) (= (host-scr-guest ea width height pitch fourcc buf) 1))
                    (progn
                      (setq ,shown-w-var width ,shown-h-var height
@@ -319,6 +328,7 @@
              (defun present-show-black ()
                "a black picture of the size shown last (a display turned off)"
                (when (= ,open-var 1)
+                 ,@ring-first
                  (let ((w (if (= ,shown-w-var 0) 640 ,shown-w-var))
                        (h (if (= ,shown-h-var 0) 480 ,shown-h-var)))
                    (declare (type u32 w h))

@@ -261,6 +261,7 @@
   :max-w 1920 :max-pixels 2073600
   :touch-overlay t :guest-in-place t
   :sw-zpass t :pair-summary t
+  :raster-ring t
   :after-open ((setq *am-gpu* (am-gpu-open)))
   :before-close ((present-am-submit)
                  (present-am-status)

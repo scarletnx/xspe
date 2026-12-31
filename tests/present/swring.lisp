@@ -1,8 +1,8 @@
 ;;;; swring.lisp - GPU-free test (sw_raster_ring): swgrvraster.lisp over gputrack.lisp verifying
 ;;;; N=2 and N=3 in-flight ring slot rotation, disjoint upload & output slices, pipelined
 ;;;; deferred FNV-1a RGB hashing (strict FIFO, duplicate refusal, sync hash-rgb flush,
-;;;; poll-complete, settle), and 4 KiB dirty-chunk upload hash-skip, contiguous coalescing,
-;;;; and post-GPU-write invalidation on grvrun.lisp.
+;;;; poll-complete, settle), 4 KiB dirty-chunk upload hash-skip, contiguous coalescing,
+;;;; and post-GPU-write invalidation on grvrun.lisp, and the order of the ring's pictures and the processor's.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -314,6 +314,36 @@
                 (if (= (present-raster-block-data #xFFFFF800) #xFFFFFFFF) 1 0) 1)
     (ring-check "ops upload-begin u32 overflow refused"
                 (if (= (present-raster-upload-begin 65536 65536) #xFFFFFFFF) 1 0) 1)))
+(present-close)
+
+;;; ---- Test 5: a picture made by another way comes after those that the ring still holds -------------
+
+(format t "--- Test 5: the pictures' order across the ring and the processor ---~%")
+(setq *swg-ring-slots* 2
+      *swg-up-bytes* 65536
+      *swg-out-bytes* 24576)
+(present-open 32 16 2)
+(ring-check "order open" (present-raster-memory 64 64 32) 0)
+(build-pic-shader)
+(let ((pipe (present-raster-module-pipeline)))
+  (present-frame-end *present* (render-pic-frame pipe #x112233 16 8))
+  (ring-check "order the ring holds its picture" *sw-frames* 0)
+  ;; the processor's picture, 20 dots wide: the ring's, 16 wide, is shown before it is begun
+  (ring-check "order the processor's picture begins" (present-picture 20 8) 1)
+  (ring-check "order the ring's is shown" *sw-frames* 1)
+  (ring-check "order it is the ring's" *sw-shown-w* 16)
+  (dotimes (i 160) (present-picture-put i #xFF102030))
+  (present-show)
+  (present-raster-hashes-settle)
+  (ring-check "order the processor's stays last" *sw-shown-w* 20)
+  (ring-check "order two pictures" *sw-frames* 2)
+  ;; a black one after two that the ring holds
+  (present-frame-end *present* (render-pic-frame pipe #x445566 16 8))
+  (present-frame-end *present* (render-pic-frame pipe #x778899 12 8))
+  (present-show-black)
+  (ring-check "order two of the ring, then the black one" *sw-frames* 5)
+  (present-raster-hashes-settle)
+  (ring-check "order nothing is shown twice" *sw-frames* 5))
 (present-close)
 
 (ring-check "total failures" *ring-fail* 0)

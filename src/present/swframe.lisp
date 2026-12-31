@@ -103,6 +103,7 @@
   :max-w 2048 :max-pixels 4194304
   :direct t :notinline-picture t
   :touch-overlay t :prof t
+  :raster-ring t
   :sw-zpass t :pair-summary t
   :before-close ((present-sw-raster-close)
                  (present-sw-status)))
