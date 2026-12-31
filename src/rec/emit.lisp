@@ -220,7 +220,8 @@
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
                     rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes rec-aot-text-align
-                    rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic rec-aot-veneer-word))
+                    rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic rec-aot-veneer-word
+                    rec-aot-callr-outside))
 (defun rec-aot-jump-notes ()
   "number of relocation notes recorded by one unconditional rec-aot-emit-jump (1 by default; 2 for 2-insn pairs)"
   1)
@@ -267,6 +268,13 @@
 (defparameter *rec-host-features* #xFFFFFFFFFFFFFFFF
   "runtime bitmask of the optional host CPU features emitted code may use (C7): a host with some gives it its build
    CPU's (emitx86.lisp)")
+
+(defun rec-aot-callr-outside (ra base ncode)
+  "before a call through a pointer: go on where the pc in the indirect target's register is outside the image (a host
+   function's address), with it written to guest GPR RA of the context -> the branch to patch for the other way, or 0
+   where the host has no such test"
+  (declare (type u16 ra) (type u64 base ncode) (ignore ra base ncode))
+  0)
 
 (defun rec-host-features-allow-p (mask)
   "true when every optional host feature bit in MASK is enabled in *REC-HOST-FEATURES*"
@@ -2808,7 +2816,7 @@
            (host-rec-unlock)))
        nil)))
 
-(defmacro define-rec-fixed-frame-aot (ind-target-reg &key custom-stack-args custom-choose-saved)
+(defmacro define-rec-fixed-frame-aot (ind-target-reg &key custom-stack-args custom-choose-saved custom-host-pointer)
   "host-neutral fixed-frame save helper and non-native-call AOT hooks shared by emit{a64,rv64,ppc}.lisp"
   `(progn
      ;; no unwind tables without the host's calls
@@ -2902,17 +2910,18 @@
        (declare (type u32 stub blk-off tramp-off) (ignore stub blk-off tramp-off)) nil)
      (defun rec-aot-emit-pcrel-addr (reg addr)
        (declare (type u8 reg) (type u64 addr) (ignore reg addr)) nil)
-     (defun rec-aot-hcall-indirect-call () nil)
      (defun rec-aot-callr-host-post () nil)
      ,@(unless custom-stack-args
          '((defun rec-aot-stack-arg-pad (count)
              (declare (type u32 count) (ignore count)) nil)
            (defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
              (declare (type u16 g deref-bytes) (type u8 indirect wide) (ignore g indirect deref-bytes wide)) nil)))
-     (defun rec-aot-hcall-va-gpr (dst g)
-       (declare (type u8 dst) (type u16 g) (ignore dst g)) nil)
-     (defun rec-aot-hcall-va-fp (double v g)
-       (declare (type u8 double v) (type u16 g) (ignore double v g)) nil)
+     ,@(unless custom-host-pointer
+         '((defun rec-aot-hcall-indirect-call () nil)
+           (defun rec-aot-hcall-va-gpr (dst g)
+             (declare (type u8 dst) (type u16 g) (ignore dst g)) nil)
+           (defun rec-aot-hcall-va-fp (double v g)
+             (declare (type u8 double v) (type u16 g) (ignore double v g)) nil)))
      (defun rec-aot-emit-ret (kept) (declare (type u8 kept) (ignore kept)) nil)
      (defun rec-aot-emit-jr-check (fn-lo fn-size far)
        (declare (type u64 fn-lo fn-size) (type u8 far) (ignore fn-lo fn-size far)) nil)))

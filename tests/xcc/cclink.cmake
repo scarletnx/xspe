@@ -23,18 +23,58 @@ function(head file)
     endforeach()
 endfunction()
 
+# the word at byte AT of F as a number: 16 hex digits of a little-endian word
+function(word_at f at out)
+    file(READ ${f} h OFFSET ${at} LIMIT 8 HEX)
+    set(v "")
+    foreach(k RANGE 7)
+        math(EXPR c "${k} * 2")
+        string(SUBSTRING "${h}" ${c} 2 byte)
+        set(v "${byte}${v}")
+    endforeach()
+    math(EXPR v "0x${v}")
+    set(${out} ${v} PARENT_SCOPE)
+endfunction()
+
+# the entries of the image F's host table that name a function, in OUT. The header's words 1, 9 and 10 are the image's
+# base, the table's address and its count; three words an entry, the first the address of its name; the words follow
+# the header's 112 bytes
+function(host_names f out)
+    word_at(${f} 8 base)
+    word_at(${f} 72 table)
+    word_at(${f} 80 n)
+    set(names)
+    if(n GREATER 0)
+        math(EXPR last "${n} - 1")
+        foreach(k RANGE ${last})
+            math(EXPR at "112 + ${table} - ${base} + 24 * ${k}")
+            word_at(${f} ${at} name)
+            math(EXPR at "112 + ${name} - ${base}")
+            file(READ ${f} first OFFSET ${at} LIMIT 1 HEX)
+            if(NOT first STREQUAL "00")
+                list(APPEND names "entry ${k}")
+            endif()
+        endforeach()
+    endif()
+    set(${out} "${names}" PARENT_SCOPE)
+endfunction()
+
 execute_process(COMMAND ${XCC} --cbcaot ${STUB} -Wall -Wextra -O2 ${t}/hello.c -o ${OUT}/hello
     ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0 OR NOT EXISTS ${OUT}/hello OR EXISTS ${OUT}/hello.img)
     string(APPEND bad "the link of hello.c gave ${rc}:\n${e}\n")
 else()
     head(${OUT}/hello)
-    # "CBCEXE04"; the entry __xcc_start; flags 3, the native memory mode with the data on its own page; no host
-    # table
+    # "CBCEXE04"; the entry __xcc_start; flags 3, the native memory mode with the data on its own page; no entry
+    # of the host table names a function of the host's (an entry without a name is a signature alone, for a call
+    # through a pointer)
     if(NOT w0 STREQUAL "4342434558453034" OR w2 STREQUAL "0000000000000000" OR NOT w4 STREQUAL "0300000000000000"
-            OR NOT w9 STREQUAL "0000000000000000" OR NOT w10 STREQUAL "0000000000000000")
-        string(APPEND bad "the image of hello.c: magic ${w0}, entry ${w2}, flags ${w4}, host table ${w9} with ${w10} "
-            "entries\n")
+            )
+        string(APPEND bad "the image of hello.c: magic ${w0}, entry ${w2}, flags ${w4}\n")
+    endif()
+    host_names(${OUT}/hello names)
+    if(names)
+        string(APPEND bad "the image of hello.c, a static link, names functions of the host's: ${names}\n")
     endif()
 endif()
 

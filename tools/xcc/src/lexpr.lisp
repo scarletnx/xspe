@@ -1235,7 +1235,9 @@
            (ir-const32 (rr (+ d nreg)) 0))
           (direct-call (setq direct (fnlabel (ca iv callee))))
           (t
-           (when (and (= (lw host) 1)
+           ;; a native-memory image (the host's, or a link's: code-page): the pointer may be to code that is not the
+           ;; program's own, a function that the program was handed or code that it wrote
+           (when (and (= (lw code-page) 1)
                       (or (not (isagg rt))
                           (let* ((win64-agg (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 0)) 1 0))
                                  (rc (host-class rt 1 win64-agg)))

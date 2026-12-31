@@ -858,10 +858,16 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${Python3_EXECUTABLE} ${cc_t}/linkdeps.py ${CMAKE_CTEST_COMMAND} ${PROJECT_BINARY_DIR})
         endif()
 
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|aarch64|arm64)$")
+            add_test(NAME xcc_hostcode
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/hostcode.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_hostcode -P ${cc_t}/hostcode.cmake)
+        endif()
+
         # These drivers link with xcc's sibling cbcaot without passing its path to CTest.
         foreach(name IN ITEMS
                 c2host cas128_wait ccline constant_saves divwidths dwarf dynelf_custom dynelf_own dynelf_system exec
-                exec_said float_home fp_loop_res frame frame_values goto_loop hostos_waitprobe ir_inline_sqrt
+                exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostos_waitprobe ir_inline_sqrt
                 itimer_stat_dir ldsink local_color mainret noreturn opt qsort_malloc randprog range realpath rlimit_cpuid
                 runtime_above_image stream_lex switch switchgen sys_ext sysctl tail thread tls_align weak)
             if(TEST xcc_${name})
@@ -883,6 +889,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         if(XSPE_XCC_A64_RUN)
             separate_arguments(cc_a64_far UNIX_COMMAND "${XSPE_XCC_A64_RUN}")
         endif()
+        add_test(NAME xcc_a64_hostcode
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/hostcode.c -DXCC_TARGET=aarch64-aapcs
+                -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64> "-DRUN=${cc_a64_far}"
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_hostcode -P ${cc_t}/hostcode.cmake)
         add_test(NAME xcc_a64_farbranch
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>
                 "-DRUN=${cc_a64_far}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_farbranch -P ${cc_t}/farbranch.cmake)

@@ -1148,7 +1148,55 @@
 
 (defun rec-aot-veneer-word () (a64w b-uncond :imm26 0))
 
-(define-rec-fixed-frame-aot +a64-ip1+ :custom-stack-args t)
+(define-rec-fixed-frame-aot +a64-ip1+ :custom-stack-args t :custom-host-pointer t)
+
+;; a call through a pointer that may be the host's: an address outside the image's words. The indirect target is in
+;; X17; the host's way reads it back from the context, past the argument registers' loads
+(declaim (type u16 *a64-callr-ra*))
+(defparameter *a64-callr-ra* 0 "the guest GPR that holds the pointer of the host call being written")
+
+(defun rec-aot-callr-outside (ra base ncode)
+  (declare (type u16 ra) (type u64 base ncode))
+  (setq *a64-callr-ra* ra)
+  (let ((high 0) (low 0) (zero 0) (over 0) (in 0))
+    (declare (type u32 high low zero over in))
+    (rec-mov-imm +a64-ip0+ (wrap 64 (+ base (* 8 ncode))))
+    (setq high (a64-branch-if :ltu 64 +a64-ip1+ +a64-ip0+ t))
+    (rec-mov-imm +a64-ip0+ base)
+    (setq low (a64-branch-if :ltu 64 +a64-ip1+ +a64-ip0+ t))
+    (setq zero (rec-aot-emit-branch-z-skip +a64-ip1+ 0))
+    (rec-a64 (a64w b-uncond :imm26 0))
+    (setq over *rec-pos*)
+    (rec-patch-rel32 low)
+    (rec-patch-rel32 zero)
+    (rec-a64 (a64w b-uncond :imm26 0))
+    (setq in *rec-pos*)
+    (rec-patch-rel32 high)
+    (rec-patch-rel32 over)
+    (rec-store-gpr ra +a64-ip1+)
+    in))
+
+(defun rec-aot-hcall-indirect-call ()
+  (rec-load-gpr +a64-ip0+ *a64-callr-ra*)
+  (rec-a64 (a64w blr :rn +a64-ip0+))
+  nil)
+
+;; an argument past the eight guest registers that goes in a host register (a call through a pointer):
+;; [state.r[9] + 8*(G-8)]
+(defun rec-aot-hcall-va-gpr (dst g)
+  (declare (type u8 dst) (type u16 g))
+  (rec-load-gpr dst (abi-number core::xcc :stack-args))
+  (rec-a64-base-mem 8 1 dst dst (* 8 (- g 8)))
+  nil)
+
+(defun rec-aot-hcall-va-fp (double v g)
+  (declare (type u8 double v) (type u16 g))
+  (rec-load-gpr +a64-ip0+ (abi-number core::xcc :stack-args))
+  (rec-a64-base-mem 8 1 +a64-ip0+ +a64-ip0+ (* 8 (- g 8)))
+  (if (= double 1)
+      (rec-a64 (a64w fmov-float-gen-x2d :ftype 1 :rd v :rn +a64-ip0+))
+      (rec-a64 (a64w fmov-float-gen-w2s :ftype 0 :rd v :rn +a64-ip0+)))
+  nil)
 
 ;; a host call's words past X0..X7: 8 bytes each from [SP] up, SP kept 16-byte aligned. AOT-EMIT-HOST-STACK-ARGS asks
 ;; for COUNT, then pushes the last argument first. The guest passes eight in registers on this host, so argument G of

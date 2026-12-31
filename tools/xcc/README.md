@@ -312,6 +312,12 @@ struct's member; both are refused.
 
 ## Calls of the host
 
+A program that xcc links, or writes with `--native`, may call through a
+pointer code that is not its own: a function the host handed it, or
+instructions that it wrote into memory (a recompiler's). Such a `callr` names
+a signature, an entry of the host table without a name, and ahead of time, on
+x86-64 and AArch64, an address outside the image is called by that signature.
+
 With `--native` (an ahead-of-time image, or a `--bitcode` listing of what it
 would hold), a call of a function that no file defines is the bitcode's
 `hcall K` (`src/isa/cbc/sys.lisp`): K is the function's entry in the image's
@@ -557,7 +563,9 @@ or other output):
    to retain this behavior when the host has shared libraries.
 2. The image is `OUT.img` (`OUT` is `a.out` without `-o`). It uses native
    memory, data from the page after the code (flags 3) and the entry
-   `__xcc_start`. Static links have no host table. Their system calls go
+   `__xcc_start`. A static link calls no function of the host's by name: its
+   host table has only the signatures of its calls through pointers ("Calls of
+   the host"). Their system calls go
    through the bitcode's `sys` (`src/isa/cbc/sys.lisp`). The separate
    `--native` option still requires `--exe` or `--bitcode`.
 
