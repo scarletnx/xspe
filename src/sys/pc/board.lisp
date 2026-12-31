@@ -166,7 +166,7 @@
 ;;; ---- i8042 keyboard/mouse sync ----
 
 (defun i8042-sync ()
-  (let ((l (if (kbc-waits-p) 0 (dev.input.ps2:kbc-lines *kbc*))))
+  (let ((l (if (pc-has :board) (kbc-board-lines) (dev.input.ps2:kbc-lines *kbc*))))
     (declare (type u32 l))
     (unless (= l *kbc-lines*)
       (unless (= (logand (logxor l *kbc-lines*) 1) 0) (pc-isa-irq 1 (logand l 1)))

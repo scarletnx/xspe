@@ -338,9 +338,14 @@
          (= port #x72) (= port #x73))
      nil)
     ((and (>= port #x40) (<= port #x43))
-     (legacy-write8 port v)
-     ;; counter 0 set up again: OUT may have fallen under a request not yet acknowledged
-     (when (= (i8254-out *pit* 0 (pit-now)) 0) (i8259-withdraw *pic-m* 0)))
+     (let ((was (i8254-out *pit* 0 (pit-now))) (now 0))
+       (declare (type u32 was now))
+       (legacy-write8 port v)
+       ;; counter 0 set up again: OUT may have fallen under a request not yet acknowledged, or risen (a control word
+       ;; of modes 1 to 5 makes it high at once)
+       (setq now (i8254-out *pit* 0 (pit-now)))
+       (cond ((= now 0) (i8259-withdraw *pic-m* 0))
+             ((= was 0) (irq-pulse 0)))))
     ((< port #x100) (legacy-write8 port v))
     (t (note-unassigned-port port 1 v)))
   nil)
@@ -545,6 +550,10 @@
         ((= port #x376) (if (board-ide-p 1) 24 255))
         (t 255)))
 
+(defun ide-empty-p (c)
+  (and (= (dev.storage.ata:ata-kind c 0) dev.storage.ata:+ata-none+)
+       (= (dev.storage.ata:ata-kind c 1) dev.storage.ata:+ata-none+)))
+
 (defun board-port-read (port size)
   (declare (type u32 port size))
   (when (pc-has :pci)
@@ -561,7 +570,11 @@
   (let ((r (board-ide-reg port)))
     (declare (type u32 r))
     (when (and (/= r 255) (or (= size 1) (= (logand r 15) 0)))
-      (return-from board-port-read (ide-port-read r size))))
+      (return-from board-port-read
+        ;; no drive on the channel: the lines float but DD7, which the host pulls down ([ATA6] *(unverified)*)
+        (if (ide-empty-p (ide-chan (ash r -4)))
+            (if (= size 1) #x7F #xFF7F)
+            (ide-port-read r size)))))
   (let ((v 0))
     (declare (type u32 v))
     (dotimes (k size)

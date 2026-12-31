@@ -179,6 +179,19 @@
     (say-cpu))
   nil)
 
+(declaim (type u32 *undecoded*))
+(defparameter *undecoded* 0)            ; the opcodes given exception 6 because no form has them
+(defun undecoded-ud ()
+  "the instruction at CS:EIP, which no form has, as an invalid opcode -> the step's result"
+  (let ((c *cpu*))
+    (setq *undecoded* (+ *undecoded* 1))
+    (when (<= *undecoded* 4)
+      (let ((pc (wrap 32 (+ (aref (i386-sbase c) 1) (i386-eip c)))))
+        (declare (type u32 pc))
+        (say 1 "pc: no form for the instruction at " (hex pc 8) " (" (hex (isa.i386::i386-lread c 32 pc) 8) "): exception 6")))
+    (setf (isa.i386::i386-fault c) 7 (isa.i386::i386-errcode c) 0 (isa.i386::i386-neip c) (i386-eip c))
+    (isa.i386::i386-fault-sys c)))
+
 (defun cpu-run (until)
   (declare (type u64 until))
   (loop
@@ -212,6 +225,9 @@
                    (let ((r (cpu-step)))
                      (declare (type u32 r))
                      (setq *ticks* (+ *ticks* (pc-value :ticks-per-insn)) *insns* (+ *insns* 1))
+                     (when (and (pc-has :board) (= r +i386-undecoded+) (> (pc-value :address-bits) 20))
+                       ;; firmware tries opcodes to learn the processor: an exception 6, said, for one nobody described
+                       (setq r (undecoded-ud)))
                      (when (and (pc-has :board) (= r +i386-shut+))
                        ;; a shutdown cycle: the board pulses RESET ([IBMAT] *(unverified)*)
                        (setq r +i386-ok+ *reset-req* 1))

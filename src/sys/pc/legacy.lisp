@@ -46,6 +46,14 @@
 (defun kbc-seen-p ()
   "is a byte in the output buffer that the program can see?"
   (and (not (kbc-waits-p)) (logbitp 0 (dev.input.ps2::kc-status *kbc*))))
+(defun kbc-board-lines ()
+  "IRQ 1 and IRQ 12 of a real board: an 8042 raises IRQ 1 with the output buffer while the command byte's bit 0 is set,
+   and its own replies come while the keyboard is off too ([IBMAT], \"Keyboard Controller\")"
+  (cond ((kbc-waits-p) 0)
+        ((and (kbc-seen-p) (logbitp 0 (dev.input.ps2::kc-mode *kbc*))
+              (not (logbitp 5 (dev.input.ps2::kc-status *kbc*))))
+         1)
+        (t (dev.input.ps2:kbc-lines *kbc*))))
 (defun kbc-later () (when (pc-has :board) (setq *kbc-due* (+ *ticks* +kbc-latency+) *recheck* 1)) nil)
 
 (defun cmos-fill ()
