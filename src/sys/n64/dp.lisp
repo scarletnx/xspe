@@ -131,18 +131,23 @@
            (setq *rdp-lle-pending* 0)))))
   nil)
 
+(defun dp-apply-sync-full ()
+  "everything drawn: the pipeline idle, the DP interrupt"
+  ;; LLE: clear TMEM/CMD/DMA busy and END_VALID along with PIPE_BUSY/START_GCLK, keeping CBUF_READY set
+  (build-case
+    (:hle (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-pipe-busy dpc-start-gclk)))))
+    (t (setq *dpc-status* (logior (logand *dpc-status*
+                                          (lognot (logior dpc-pipe-busy dpc-start-gclk dpc-tmem-busy
+                                                          dpc-cmd-busy dpc-dma-busy dpc-end-valid)))
+                                  dpc-cbuf-ready))))
+  (mi-raise +mi-dp+)
+  nil)
+
 ;; the RDP's SYNC_FULL (src/isa/rdp declares it notinline; this is the machine's)
 (defun rdp-sync-full ()
-  "everything drawn: the pipeline idle, the DP interrupt"
+  "inline path SYNC_FULL hook; suppressed in N64-RDP worker threads (TLS *N64-RDP-IN-WORKER*)"
   (when (= *n64-rdp-in-worker* 0)
-    ;; LLE: clear TMEM/CMD/DMA busy and END_VALID along with PIPE_BUSY/START_GCLK, keeping CBUF_READY set
-    (build-case
-      (:hle (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-pipe-busy dpc-start-gclk)))))
-      (t (setq *dpc-status* (logior (logand *dpc-status*
-                                            (lognot (logior dpc-pipe-busy dpc-start-gclk dpc-tmem-busy
-                                                            dpc-cmd-busy dpc-dma-busy dpc-end-valid)))
-                                    dpc-cbuf-ready))))
-    (mi-raise +mi-dp+))
+    (dp-apply-sync-full))
   nil)
 
 (defun n64-rdp-exec-word (w)
@@ -209,7 +214,7 @@
           (let ((op *rdp-sh-op*))
             (declare (type u32 op))
             (setq *rdp-sh-len* 0 *rdp-sh-need* 0)
-            (when (= op #x29) (rdp-sync-full))))))
+            (when (= op #x29) (dp-apply-sync-full))))))
     (setq *dpc-current* cur)
     (build-case
       (:hle nil)
