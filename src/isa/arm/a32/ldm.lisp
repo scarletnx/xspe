@@ -62,14 +62,16 @@
 
 ;; LDM, LDMIB, LDMDA, LDMDB ([instrs32] LDM_Op_A ...): R0-R14 of the list,
 ;; then the pc; the write-back of Rn + or - 4n
+;; the low registers (0-14) as one run: pass k is the k-th set bit of the list at start + 4k, which
+;; REC-RUN-OF reads (REC-ACCESS-OF); the pc (bit 15) is the last word and stays LoadWritePC below
 (defmacro ldm-op (n registers wback mode &environment env)
-  (let ((base (gensym "BASE")) (count (gensym "COUNT")) (addr (gensym "ADDR")) (list (gensym "LIST")))
-    `(let* ((,list ,registers) (,base (r ,n)) (,count (popcnt 16 ,list)) (,addr (list-start ,base ,count ,mode)))
+  (let ((base (gensym "BASE")) (count (gensym "COUNT")) (addr (gensym "ADDR")) (list (gensym "LIST"))
+        (k (gensym "K")) (reg (gensym "REG")))
+    `(let* ((,list ,registers) (,base (reg gpr ,n)) (,count (popcnt 16 ,list)) (,addr (list-start ,base ,count ,mode)))
        (list-aligned (,addr)
-         ,@(loop for i below 15
-                 for off = (if (= i 0) addr `(wrap 32 (+ ,addr (* 4 (popcnt ,i ,list)))))
-                 collect `(when (= (bit-at ,list ,i) 1)
-                            (set-r ,i (mem 32 ,off))))
+         (dotimes (,k (popcnt 15 ,list))
+           (let ((,reg (nth-set-bit 16 ,list ,k)))
+             (set-r ,reg (mem 32 (wrap 32 (+ ,addr (* 4 ,k)))))))
          (when ,wback
            ,(if (a32-has-in env :armv7)
                 `(set-r ,n (if (= (bit-at ,list ,n) 0) (list-wback ,base ,count ,mode) (undefined 32)))
@@ -78,16 +80,19 @@
 
 ;; STM, STMIB, STMDA, STMDB ([instrs32] STM_Op_A ...): R0-R14 of the list,
 ;; then the pc (PCStoreValue); the write-back of Rn + or - 4n
+;; the low registers (0-14) as one run, as LDM-OP; the pc (bit 15) is the last word and stores
+;; PCStoreValue; a base in the list that is not the lowest register stores UNKNOWN with write-back
 (defmacro stm-op (n registers wback mode &environment env)
-  (let ((base (gensym "BASE")) (count (gensym "COUNT")) (addr (gensym "ADDR")) (list (gensym "LIST")))
-    `(let* ((,list ,registers) (,base (r ,n)) (,count (popcnt 16 ,list)) (,addr (list-start ,base ,count ,mode)))
+  (let ((base (gensym "BASE")) (count (gensym "COUNT")) (addr (gensym "ADDR")) (list (gensym "LIST"))
+        (k (gensym "K")) (reg (gensym "REG")))
+    `(let* ((,list ,registers) (,base (reg gpr ,n)) (,count (popcnt 16 ,list)) (,addr (list-start ,base ,count ,mode)))
        (list-aligned (,addr)
-         ,@(loop for i below 15
-                 for off = (if (= i 0) addr `(wrap 32 (+ ,addr (* 4 (popcnt ,i ,list)))))
-                 collect `(when (= (bit-at ,list ,i) 1)
-                            (set-mem 32 ,off (if (and (= ,i ,n) ,wback (/= ,i (ctz 16 ,list)))
-                                                 ,(if (a32-has-in env :armv7) '(undefined 32) `(list-wback ,base ,count ,mode))
-                                                 (r ,i)))))
+         (dotimes (,k (popcnt 15 ,list))
+           (let ((,reg (nth-set-bit 16 ,list ,k)))
+             (set-mem 32 (wrap 32 (+ ,addr (* 4 ,k)))
+                      (if (and (= ,reg ,n) ,wback (/= ,reg (ctz 16 ,list)))
+                          ,(if (a32-has-in env :armv7) '(undefined 32) `(list-wback ,base ,count ,mode))
+                          (reg gpr ,reg)))))
          (when (= (bit-at ,list 15) 1) (set-mem 32 (wrap 32 (+ ,addr (* 4 (popcnt 15 ,list)))) (pc-store-value)))
          (when ,wback (set-r ,n (list-wback ,base ,count ,mode)))))))
 
