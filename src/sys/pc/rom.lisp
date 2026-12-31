@@ -170,4 +170,5 @@
     (let ((r0 (aref *pc-ver* (+ (* 4 v) 2))) (n (aref *pc-ver* (+ (* 4 v) 3))))
       (declare (type u32 r0 n))
       (dotimes (k n) (setq ok (logand ok (rom-load-form (+ r0 k))))))
+    (when (pc-has :flash) (board-flash-attach))
     ok))

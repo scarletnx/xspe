@@ -114,7 +114,7 @@
              :read (dev.storage.pflash:pflash-read *vars* off bytes)
              :write (dev.storage.pflash:pflash-write *vars* off bytes v))
   (bios      0 #x100000000 :window ((bios-window) *bios-size*)
-             :read (bios-read off bytes) :write :ignored)
+             :read (bios-read off bytes) :write (bios-write off bytes v))
   (ram-4g    #x100000000 #xFFFFF00000000 :ram #x100000000 :wide t :limit (- *ram-high* #x100000000)
              :before-write (ram-touched a bytes)))
 

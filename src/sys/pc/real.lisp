@@ -42,6 +42,12 @@
 (defparameter *recheck* 0)              ; 1: when the next event comes may have changed
 (defparameter *board-post* 0)           ; the last POST code that was not 0
 (defparameter *posts* 0)                ; how many were written
+;; the straps a board reads at a port of their own
+(declaim (type u32 *straps*))
+(defparameter *straps* 0)
+;; the firmware's flash chip
+(declaim (type dev.storage.romflash:romflash *flash*))
+(defparameter *flash* (dev.storage.romflash:make-romflash))
 (defparameter *key-usage* 0)            ; keys (HID usages, a byte each) pressed in turn, for a firmware that waits for one
 (defparameter *key-turn* 0)             ; whose turn it is
 (defparameter *cmos-filled* 0)
@@ -263,7 +269,25 @@
 (defun board-rom-read (off)
   "the firmware's byte at OFF of its last MiB"
   (declare (type u32 off))
-  (mem-read 8 (+ *rom-ea* (logand off #xFFFFF))))
+  (if (and (pc-has :flash) (not (dev.storage.romflash:romflash-array-p *flash*)))
+      (dev.storage.romflash:romflash-read *flash* off)
+      (mem-read 8 (+ *rom-ea* (logand off #xFFFFF)))))
+
+(defun board-rom-write (off v)
+  (declare (type u32 off) (type u8 v))
+  (when (pc-has :flash)
+    (say 3 "pc: flash " (hex off 5) " <- " (hex v 2))
+    (dev.storage.romflash:romflash-write *flash* off v)
+    ;; what was decoded from the chip may read otherwise now
+    (map-changed))
+  nil)
+
+(defun board-flash-attach ()
+  "the flash chip holds the end of the firmware's MiB: 128, 256 or 512 KiB"
+  (let ((size (cond ((>= *rom-low* #xE0000) #x20000) ((>= *rom-low* #xC0000) #x40000) (t #x80000))))
+    (declare (type u32 size))
+    (dev.storage.romflash:romflash-attach *flash* (pc-value :flash-part) (+ *rom-ea* (- #x100000 size)) size (pc-value :flash-inv)))
+  nil)
 
 (defun board-shadow-read (pa)
   "C0000h-FFFFFh: RAM where the chipset says so, the display card's ROM, the firmware"
@@ -276,9 +300,8 @@
 
 (defun board-shadow-write (pa v)
   (declare (type u32 pa) (type u8 v))
-  (when (chips-ram-p pa 1)
-    (code-touched pa)
-    (wmem-write 8 pa v))
+  (cond ((chips-ram-p pa 1) (code-touched pa) (wmem-write 8 pa v))
+        ((>= pa #xE0000) (board-rom-write pa v)))
   nil)
 
 ;;; ---- ports ----
@@ -289,6 +312,7 @@
   (cond
     ((video-port-p port) (video-port-read port))
     ((chips-port-p port) (chips-port-read port))
+    ((and (/= (pc-value :strap-port) 0) (= port (pc-value :strap-port))) *straps*)
     ((and (= port #x92) (pc-has :port-92)) *port92*)
     ((and (= port 8) (pc-has :xt)) (xt-refresh) (legacy-read8 port))
     ((and (pc-has :xt) (>= port #x60) (<= port #x63))
@@ -321,6 +345,8 @@
   (cond
     ((video-port-p port) (video-port-write port v))
     ((chips-port-p port) (chips-port-write port v) (map-changed))
+    ((and (/= (pc-value :strap-port) 0) (= port (pc-value :strap-port)))
+     (setq *straps* (logior (logand v (pc-value :strap-and)) (pc-value :strap-or))))
     ((and (= port #x92) (pc-has :port-92))
      (setq *port92* (logand v #xFE))
      (board-a20)
@@ -404,6 +430,10 @@
     (declare (type u32 m rev))
     (cond
       ((= v #xC0) (kbc-reply (kbc-inputs)) 1)
+      ;; without a mouse's port A9h reads a cache's state from AMI's firmware, and the others do nothing
+      ((and (not (logbitp 0 *kbc-mode*)) (or (= v #xA7) (= v #xA8) (= v #xA9) (= v #xD3) (= v #xD4)))
+       (when (and (= m +kbc-ami+) (= v #xA9)) (kbc-reply 0))
+       1)
       ;; E0h, the test inputs: bit 0 the keyboard's clock, low while it is off, bit 1 its data
       ((= v #xE0) (kbc-reply (if (logbitp 4 (dev.input.ps2::kc-mode *kbc*)) 0 3)) 1)
       ((or (and (> v #x20) (<= v #x3F)) (and (< v #x20) (/= m 0)))
@@ -656,12 +686,14 @@
 
 (defun board-reset ()
   (dotimes (k 256) (setf (aref *kbc-ram* k) 0))
-  (setq *kbc-cmd* 0 *kbc-mode* 1 *kbc-p1* #xFF *kbc-at* 0 *port92* 0 *mech2* 0 *mech2-bus* 0
+  (setq *kbc-cmd* 0 *kbc-mode* (if (pc-has :ps2-kbc) 1 0) *kbc-p1* #xFF *kbc-at* 0 *port92* 0 *mech2* 0 *mech2-bus* 0
         *xt-latch* 0 *xt-full* 0 *xt-aa-at* 0 *xt-queue* 0 *xt-queued* 0 *lpt-data* 0 *lpt-ctl* 0 *fdc-irq* 0)
   (uart-reset *uart2*)
   (dev.storage.fdc:fdc-reset *fdc*)
   (fda-attach)
   (setq *bios-ea* *rom-ea* *bios-size* (if (pc-has :xt) 0 +rom-image+))
+  (when (pc-has :flash) (dev.storage.romflash:romflash-reset *flash*))
+  (setq *straps* (pc-value :strap-reset))
   (setf (dev.video.cga:cga-mono *cga*) (if (= (video-kind) 2) 1 0))
   (dev.video.cga:cga-reset *cga*)
   (when (pc-has :xt)

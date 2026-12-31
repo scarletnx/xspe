@@ -12,6 +12,7 @@
       :qemu            ; an emulator's PC: fw_cfg, a standard VGA, 32-bit firmware at the top of 4 GiB
       :board           ; a real board: firmware files of --roms, its chipset as src/dev/bus/chipset has it
       :xt              ; PC/XT I/O map: one 8259A, 8255 at 60h-63h, no RTC of its own
+      :ps2-kbc         ; the keyboard controller has a mouse's port too: commands A7h-A9h, D3h, D4h
       :at              ; PC/AT I/O map: two 8259As, 8042 at 60h/64h, MC146818 at 70h/71h
       ;; the emulated PC's parts
       :pci :i440fx :piix3 :apic :acpi :fwcfg :vga :pflash :xen-platform :isa-only
@@ -23,7 +24,8 @@
     '((:pci-hole #xE0000000) (:ram-min 0) (:ram-max 0) (:ram-step 1) (:ram-default 0) (:nvram 128)
       (:vga-devfn 0) (:ide-devfn 0) (:pm-devfn 0) (:kbc-p1 #xFF) (:gpio #xFFFFFFFF) (:gpio-acpi #xFFFFFFFF)
       (:address-bits 32) (:ticks-per-insn 1) (:ticks-per-port 0) (:ticks-div8 0) (:ticks-div16 0)
-      (:kbc-maker 0) (:kbc-revision 0))
+      (:flash-part 0) (:flash-inv 0)
+      (:strap-port 0) (:strap-reset 0) (:strap-and 0) (:strap-or 0) (:kbc-maker 0) (:kbc-revision 0))
     "the numbers a row has (KiB for RAM), with their defaults")
 
   (defvar *pc-socket-models*
@@ -73,6 +75,7 @@
               (if (member (row-prop row :type) '(:8088 :8086 :186)) '(:xt) '(:at :rtc))
               (when (row-prop row :pci-slots) '(:pci))
               (when (row-port-92-p row) '(:port-92))
+              (when (or (member :ps2-ports (row-prop row :bus)) (row-flag-p row :ps2-kbc)) '(:ps2-kbc))
               (when (row-flag-p row :ide-pri :ide-internal) '(:ide-pri))
               (when (row-flag-p row :ide-sec) '(:ide-sec)))))
 
@@ -119,12 +122,41 @@
     (if (member (row-prop row :type) '(:8088 :8086 :186)) 0 (round 800000000 (min 8000000 (row-clock row)))))
 
   (defvar *kbc-makers* '((:kbc-ven-generic)
-                         (:kbc-ven-ami :kbc-ven-ami-trigem :kbc-ven-ali) (:kbc-ven-award) (:kbc-ven-phoenix)
+                         (:kbc-ven-ami :kbc-ven-ami-trigem :kbc-ven-ali :kbc-ven-sis :kbc-ven-umc) (:kbc-ven-award) (:kbc-ven-phoenix)
                          (:kbc-ven-holtek) (:kbc-ven-via) (:kbc-ven-chips) (:kbc-ven-quadtel) (:kbc-ven-olivetti)
                          (:kbc-ven-acer)))
+  (defvar *chip-kbcs*
+    '((:pc87306 (:pcx730x-phoenix-42 :kbc-ven-phoenix #x13700) (:pcx730x-phoenix-42i :kbc-ven-phoenix #x41600) (t :kbc-ven-ami #x3500))
+      (:pc87307 (:pcx730x-phoenix-42 :kbc-ven-phoenix #x13700) (:pcx730x-phoenix-42i :kbc-ven-phoenix #x41600) (t :kbc-ven-ami #x3500))
+      (:pc87309 (:pcx730x-phoenix-42 :kbc-ven-phoenix #x13700) (:pcx730x-phoenix-42i :kbc-ven-phoenix #x41600) (t :kbc-ven-ami #x3500))
+      (:pc97317 (:pcx730x-phoenix-42 :kbc-ven-phoenix #x13700) (:pcx730x-phoenix-42i :kbc-ven-phoenix #x41600) (t :kbc-ven-ami #x3500))
+      (:fdc37c67x (:fdc37xxx2 :kbc-ven-ami #x3500) (:fdc37xxx5 :kbc-ven-phoenix #x13800) (:fdc37xxx7 :kbc-ven-phoenix #x41600) (t :kbc-ven-generic))
+      (:fdc37c93x (:fdc37xxx2 :kbc-ven-ami #x3500) (:fdc37xxx5 :kbc-ven-phoenix #x13800) (:fdc37xxx7 :kbc-ven-phoenix #x41600) (t :kbc-ven-generic))
+      (:fdc37mx0x (:fdc37xxx2 :kbc-ven-ami #x3500) (:fdc37xxx5 :kbc-ven-phoenix #x13800) (:fdc37xxx7 :kbc-ven-phoenix #x41600) (t :kbc-ven-generic))
+      (:w83977 (:w83977-ami :kbc-ven-ami #x4800) (:w83977-phoenix :kbc-ven-phoenix #x41900))
+      (:it8661f (t :kbc-ven-ami #x4800)) (:it8671f (t :kbc-ven-ami #x4800)) (:vl82c113 (t :kbc-ven-generic))
+      (:ali1489 (t :kbc-ven-ali #x4600)) (:ali1543 (t :kbc-ven-ali #x4600)) (:ali1543c (t :kbc-ven-ali #x4600))
+      (:sis-530 (t :kbc-ven-sis #x4800)) (:sis-5571 (t :kbc-ven-sis #x4800)) (:sis-5581 (t :kbc-ven-sis #x4800))
+      (:sis-5591-1997 (t :kbc-ven-sis #x4800)) (:sis-5600 (t :kbc-ven-sis #x4800)) (:sis-620 (t :kbc-ven-sis #x4800))
+      (:umc-8886af (t :kbc-ven-umc #x4800)) (:umc-8886bf (t :kbc-ven-umc #x4800)) (:umc-8886f (t :kbc-ven-umc #x4800))
+      (:ut85c50x (t :kbc-ven-ami #x4600))
+      (:via-vt82c586b (:via-pipc-no-kbc) (t :kbc-ven-via #x444600)) (:via-vt82c596a (:via-pipc-no-kbc) (t :kbc-ven-via #x434600))
+      (:via-vt82c596b (:via-pipc-no-kbc) (t :kbc-ven-via #x444600))
+      (:via-vt82c686a (:via-pipc-no-kbc) (t :kbc-ven-via #x454600)) (:via-vt82c686b (:via-pipc-no-kbc) (t :kbc-ven-via #x454600)))
+    "the chips with a keyboard controller inside, whose firmware it runs by the chip's option (T: any), as 86Box's models
+     have them ([86BOX] src/sio, src/chipset); an option alone means none")
+
+  (defun row-kbc (row)
+    "ROW's keyboard controller: the board's own, or the one inside a chip of the board"
+    (or (row-prop row :kbc)
+        (some (lambda (d)
+                (let ((e (find-if (lambda (o) (or (eq (car o) t) (member (car o) (cdr d)))) (cdr (assoc (car d) *chip-kbcs*)))))
+                  (and (cdr e) (cons :kbc-at (cdr e)))))
+              (row-devices row))))
+
   (defun row-kbc-maker (row)
     "whose firmware the keyboard controller has: a place in *KBC-MAKERS*, 0 for the others"
-    (let ((k (row-prop row :kbc)))
+    (let ((k (row-kbc row)))
       (or (and (consp k) (position-if (lambda (m) (intersection m k)) *kbc-makers*)) 0)))
 
   (defun row-value (row key)
@@ -139,9 +171,9 @@
             ((and (row-real-p row) (eq key :ticks-per-port)) (row-port-ticks row))
             ((and (row-real-p row) (eq key :ticks-div8)) (row-div-ticks row nil))
             ((and (row-real-p row) (eq key :ticks-div16)) (row-div-ticks row t))
-            ((and (row-prop row :kbc) (eq key :kbc-maker)) (row-kbc-maker row))
-            ((and (row-prop row :kbc) (eq key :kbc-revision))
-             (or (find-if #'integerp (let ((k (row-prop row :kbc))) (if (consp k) k nil))) 0))
+            ((and (row-kbc row) (eq key :kbc-maker)) (row-kbc-maker row))
+            ((and (row-kbc row) (eq key :kbc-revision))
+             (or (find-if #'integerp (let ((k (row-kbc row))) (if (consp k) k nil))) 0))
             (t (dolist (d (row-devices row) (second (assoc key *pc-keys*)))
                  (let ((v (getf (device-facts d) key :none)))
                    (unless (eq v :none) (return v))))))))
@@ -159,7 +191,7 @@
        (loop for d in (row-devices row) for f = (device-facts d)
              when (or (null f) (getf f :missing)) collect (or (getf f :missing) (form-name (car d))))
        (when (and (row-flag-p row :video :video-only) (not (row-prop row :video))) '("on-board-video"))
-       (unless (or (row-prop row :kbc) (some (lambda (d) (member :kbc (getf (device-facts d) :features))) (row-devices row)))
+       (unless (or (row-kbc row) (some (lambda (d) (member :kbc (getf (device-facts d) :features))) (row-devices row)))
          '("keyboard-controller"))
        (when (every (lambda (rom) (null (cddr rom))) (row-prop row :bios)) '("firmware files")))))
 

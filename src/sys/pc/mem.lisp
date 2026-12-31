@@ -114,7 +114,16 @@
 
 (defun bios-byte-at (off)
   (declare (type u32 off))
-  (if (< off *bios-size*) (mem-read 8 (+ *bios-ea* off)) #xFF))
+  (cond ((>= off *bios-size*) #xFF)
+        ((pc-has :board) (board-rom-read off))
+        (t (mem-read 8 (+ *bios-ea* off)))))
+
+(defun bios-write (off bytes v)
+  "a write of the firmware's window: a flash chip's command on a board that has one"
+  (declare (type u32 off bytes v))
+  (when (pc-has :flash)
+    (dotimes (k bytes) (board-rom-write (+ off k) (ldb (byte 8 (* 8 k)) v))))
+  nil)
 
 (defun bios-read (off bytes)
   (declare (type u32 off bytes))
