@@ -5,4 +5,4 @@
   (:use :cl :core :lib :dev)
   (:export
     #:acpipm #:make-acpipm #:+acpipm-hz+ #:acpipm-reset #:acpipm-read #:acpipm-write #:acpipm-advance
-    #:acpipm-sci #:acpipm-take-sleep #:acpipm-timer #:acpipm-smien #:acpipm-smists))
+    #:acpipm-sci #:acpipm-take-sleep #:acpipm-timer #:acpipm-gen #:acpipm-smien #:acpipm-smists))

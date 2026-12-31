@@ -257,10 +257,7 @@
        (when (logbitp 0 b) (setq *reset-req* 1)))
       ((= port #xB2)
        (setq *apm-c* b)
-       (progn
-         (when (and (pc-has :acpi) (= (logand (acpipm-smien *pm*) #x21) #x21))
-           (setf (acpipm-smists *pm*) (logior (acpipm-smists *pm*) #x20))
-           (setq *smi-pending* 1))))
+       (when (apmc-smi-p) (setq *smi-pending* 1)))
       ((= port #xB3) (setq *apm-s* b))
       ((= port #xF0) nil)
       ((and (>= port #x3F8) (<= port #x3FF))

@@ -10,6 +10,11 @@
 (defparameter *ioapic* (make-ioapic))
 (defparameter *pm* (make-acpipm))
 
+(defun apmc-smi-p ()
+  "does a write to the APM control port (B2h) raise SMI#? DEVACTB's APMC_EN and, at the I/O base's 28h, GLBCTL's
+   SMI_EN (bit 0) ([PIIX4] 7.1, 7.2)"
+  (and (pc-has :acpi) (logbitp 25 (pci-cfg-read *pm-cfg* +devactb+)) (logbitp 0 (acpipm-gen *pm*))))
+
 (defun apic-deliver ()
   "Deliver pending I/O APIC interrupt messages to the Local APIC."
   (progn

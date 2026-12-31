@@ -75,6 +75,8 @@
         (logand *pm-base* #xFFC0)
         0)))
 
+(defconstant +devactb+ #x58)            ; Device Activity B ([PIIX4] 7.1): bit 25 APMC_EN
+
 (defun pm-pci-read (reg)
   (declare (type u32 reg))
   (case reg
@@ -144,6 +146,7 @@
   (setq *ide-tim0* #x8000 *ide-tim1* #x8000 *ide-sidetim* 0)
   ;; PIIX4 PM: 8086:7113, class 068000h, IRQ 9
   (pci-cfg-init *pm-cfg* #x8086 #x7113 #x03 #x068000 #x0007)
+  (pci-cfg-set *pm-cfg* +devactb+ 0 #xFFFFFFFF)
   (pci-cfg-pin *pm-cfg* 1)
   (pci-cfg-set *pm-cfg* #x3C #x00000109 #x00FF)
   (setq *pm-base* #x00000601 *pm-misc* 1 *pm-reg* 0)
