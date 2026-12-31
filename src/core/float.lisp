@@ -1402,38 +1402,22 @@
 
   (defun f64-op-facts (op a b facts-fn exact-mul-p nonzero-b-p)
     "-> (values trailing-zeros lo-exp hi-exp) for binary64 OP (fmul, fadd, fsub, fdiv, fsqrt)
-     from FACTS-FN on its operands, or nil when not bounded finite"
-    (case op
-      (fmul
-       (multiple-value-bind (za la ha) (funcall facts-fn a)
-         (multiple-value-bind (zb lb hb) (funcall facts-fn b)
-           (cond ((and za zb exact-mul-p)
-                  (values (max 0 (- (+ za zb) 53))
-                          (and la lb (if (and (>= la 1) (>= lb 1)) (max 0 (+ la lb -1023)) 0))
-                          (and ha hb (+ ha hb -1022))))
-                 ((or (and za (null ha) (null la) zb) (and zb (null hb) (null lb) za)) (values 52 nil nil))
-                 ((and ha hb)
-                  (values 0 (and la lb (if (and (>= la 1) (>= lb 1)) (max 0 (+ la lb -1023)) 0)) (+ ha hb -1021)))
-                 (t nil)))))
-      ((fadd fsub)
-       (multiple-value-bind (za la ha) (funcall facts-fn a)
-         (declare (ignore la))
-         (multiple-value-bind (zb lb hb) (funcall facts-fn b)
-           (declare (ignore lb))
-           (and za zb (if (or ha hb) (values 0 0 (1+ (max (or ha 0) (or hb 0)))) (values 52 nil nil))))))
-      (fdiv
-       (when nonzero-b-p
-         (multiple-value-bind (za la ha) (funcall facts-fn a)
-           (multiple-value-bind (zb lb hb) (funcall facts-fn b)
-             (when (and za zb lb hb (>= lb 1) (< hb 2047))
-               (cond ((and (null la) (null ha)) (values 52 nil nil))
-                     ((and la ha (< ha 2047)) (values 0 (if (>= la 1) (max 0 (+ la (- hb) 1022)) 0) (+ ha (- lb) 1024)))
-                     (t nil)))))))
-      (fsqrt
-       (multiple-value-bind (z lo hi) (funcall facts-fn a)
-         (cond ((and z (null lo) (null hi)) (values 52 nil nil))
-               ((and lo hi) (values 0 (max 0 (+ 1022 (floor (- lo 1023) 2))) (+ 1024 (ceiling (- hi 1023) 2))))
-               (t nil))))))
+     from FACTS-FN on its operands, or nil when not bounded finite: an operand may be no number, or the
+     result past the largest. A result under the normal range has exponent 0. A of an fsqrt is not negative"
+    (multiple-value-bind (za la ha) (funcall facts-fn a)
+      (multiple-value-bind (zb lb hb) (if (eq op 'fsqrt) (values 52 nil nil) (funcall facts-fn b))
+        (flet ((bounded (z lo hi) (if (< hi 2047) (values z (max 0 lo) (max 0 hi)) nil)))
+          (cond ((not (and za zb (< (max (or ha 0) (or hb 0)) 2047))) nil)
+                ((member op '(fadd fsub))
+                 (if (or ha hb) (bounded 0 0 (1+ (max (or ha 0) (or hb 0)))) (values 52 nil nil)))
+                ((and (eq op 'fdiv) (not (and nonzero-b-p lb (>= lb 1)))) nil)
+                ((not (and ha (or hb (eq op 'fsqrt)))) (values 52 nil nil)) ; a zero's product, quotient or root
+                (t (case op
+                     (fmul (bounded (if exact-mul-p (max 0 (- (+ za zb) 53)) 0)
+                                    (if (and (>= la 1) (>= lb 1)) (+ la lb -1023) 0)
+                                    (+ ha hb (if exact-mul-p -1022 -1021))))
+                     (fdiv (bounded 0 (if (>= la 1) (+ la (- hb) 1022) 0) (+ ha (- lb) 1024)))
+                     (fsqrt (bounded 0 (if (>= la 1) (+ 1022 (floor (- la 1023) 2)) 0) (+ 1024 (ceiling (- ha 1023) 2)))))))))))
 
   (defun fcvt-as-rtz (x)
     "(fcvt-to-int FMT RM A LO HI), RM :rne, :rdn or :rup, as the truncation of A rounded in RM: a list of it"

@@ -160,6 +160,32 @@
                                            (if (= (fle :f64 d ,(integer-double-bits #x-80000001)) 1) #x-80000000
                                                (sext 64 (wrap 64 (- (fadd :f64 :rne d #x4338000000000000) #x4338000000000000))))))
                                    triples '(x y z)))))
+  ;; F64-OP-FACTS against each operation, in two modes: operands of these exponents, both ends of each, with zeros,
+  ;; denormals and what is no number among them. A root is asked of no negative operand
+  (dolist (op '(fmul fadd fsub fdiv fsqrt))
+    (let ((ends '((nil nil) (0 0) (0 345) (1 60) (897 1151) (1000 1023) (1800 2000) (1000 2047))) (known 0) (tried 0) (bad 0)
+          (fns (loop for rm in '(:rne :rup)
+                     collect (eval `(function (lambda (a b) (declare (ignorable b)) (,op :f64 ,rm a ,@(if (eq op 'fsqrt) nil '(b)))))))))
+      (flet ((patterns (ends) (if (first ends)
+                                  (loop for e in ends append (loop for f in '(0 1 #xFFFFFFFFFFFFF) collect (logior (ash e 52) f)))
+                                  '(0))))
+        (dolist (p ends)
+          (dolist (q (if (eq op 'fsqrt) '((nil nil)) ends))
+            (multiple-value-bind (z lo hi)
+                (core::f64-op-facts op 'a 'b (lambda (x) (let ((e (if (eq x 'a) p q))) (values (if (first e) 0 52) (first e) (second e))))
+                                    nil (and (first q) (>= (first q) 1)))
+              (when z
+                (incf known)
+                (dolist (a (patterns p))
+                  (dolist (b (patterns q))
+                    (dolist (fn fns)
+                      (let ((v (funcall fn a b)))
+                        (incf tried)
+                        (unless (or (= (ldb (byte 63 0) v) 0) (and lo (<= lo (ldb (byte 11 52) v) (min hi 2046)))) (incf bad)))))))))))
+      (format t "facts of ~(~A~): ~D pairs of bounds known, ~D of ~D results outside~%" op known bad tried)))
+  (let ((word '(int-to-f :f64 :rne (sext 32 (:reg a)))))
+    (format t "facts of the root of a signed word: ~S; of its magnitude: ~S~%"
+            (multiple-value-list (double-facts `(fsqrt :f64 :rne ,word))) (multiple-value-list (double-facts `(fsqrt :f64 :rne (wrap 63 ,word))))))
   ;; the facts of an exact product, against the products themselves
   (multiple-value-bind (z lo hi) (double-facts `(fmul :f64 :rtz ,*wide-x* ,*wide-y*))
     (let ((fp (eval `(function (lambda (x y) (fmul :f64 :rne ,*wide-x* ,*wide-y*))))) (bad 0))
@@ -795,3 +821,7 @@
              (format t "an extended single to [~D, ~D], against its double: ~D of ~D differ~%" lo hi (car r) (cdr r))))
   (let ((c (assoc core::*fscale-case* (fexact-check) :test #'string=)))
     (format t "~A, sampled by the run: ~D of ~D differ~%" (car c) (cadr c) (cddr c))))
+
+;; the bounds of a result (F64-OP-FACTS), of each operation that the prover takes them for
+(let ((c (assoc "finite results by the operands' facts" (fexact-check) :test #'string=)))
+  (format t "~A, sampled by the run: ~D of ~D differ~%" (car c) (cadr c) (cddr c)))

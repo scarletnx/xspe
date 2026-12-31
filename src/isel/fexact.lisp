@@ -260,7 +260,7 @@
                 (fexact-product (fourth x) (fifth x)))
            (double-facts `(fadd :f64 ,(third x) (fmul :f64 :rne ,(fourth x) ,(fifth x)) ,(sixth x))))
           ;; the root of a value not negative: about half its unbiased exponent
-          ((and (consp x) (eq (car x) 'fsqrt) (eq (second x) :f64) (= (length x) 4))
+          ((and (consp x) (eq (car x) 'fsqrt) (eq (second x) :f64) (= (length x) 4) (fnonneg-finite-p (fourth x)))
            (core::f64-op-facts 'fsqrt (fourth x) nil #'double-facts nil nil))
           (t nil)))
 
@@ -1914,12 +1914,12 @@
                  (cons "finite results by the operands' facts"
                        (fexact-differences
                         (loop for e in (list `(fmul :f64 :rne ,wx ,wy) `(fadd :f64 :rne ,wx ,wy) `(fsub :f64 :rne ,wx ,wy)
-                                             `(ffma :f64 :rne ,wx ,wy ,wz))
+                                             `(ffma :f64 :rne ,wx ,wy ,wz) `(fdiv :f64 :rne ,wx ,(fourth wy)) ; no zero
+                                             `(fsqrt :f64 :rne (wrap 63 ,wx)))
                               collect (multiple-value-bind (z lo hi) (double-facts e)
                                         (declare (ignore z))
                                         (list `(let ((r ,e)) (if (= (ldb (byte 63 0) r) 0) 1
-                                                                 (b2i (and (<= ,(or lo 0) (ldb (byte 11 52) r) ,(or hi -1))
-                                                                           (< (ldb (byte 11 52) r) 2047)))))
+                                                                 (b2i (<= ,(or lo 0) (ldb (byte 11 52) r) ,(or hi -1)))))
                                               1)))))
                  ;; each reader of single precision, of 1/x and of x/y toward zero and
                  ;; of their magnitude and negation, against the one FEXACT-SINGLE-READ

@@ -40,6 +40,12 @@ a signed word converted = by its offset fraction: 1 alternative, 0 of 300 differ
 truncation to [-2147483648, 2147483647] by the magic number: 1 alternative, 0 of 300 differ; as a word: 0 of 300 differ
 truncation to [0, 4294967295] by the magic number: 1 alternative, 0 of 300 differ; as a word: 0 of 300 differ
   rounded to nearest, no step toward zero (wrong): 17 of 300 differ
+facts of fmul: 46 pairs of bounds known, 0 of 2522 results outside
+facts of fadd: 49 pairs of bounds known, 0 of 2738 results outside
+facts of fsub: 49 pairs of bounds known, 0 of 2738 results outside
+facts of fdiv: 25 pairs of bounds known, 0 of 1560 results outside
+facts of fsqrt: 7 pairs of bounds known, 0 of 74 results outside
+facts of the root of a signed word: (NIL); of its magnitude: (0 1022 1040)
 product of widened singles: 5 trailing zeros, exponents 769..1280; 0 of 300 products outside
 a product of widened singles toward zero = to nearest even: (:proved :exact ("exact product" "finite results by the operands' facts") :lemma "host float results no nan")
   its operands swapped: (:proved :exact ("exact product" "finite results by the operands' facts") :lemma "host float results no nan")
@@ -204,4 +210,5 @@ scales it takes: 2^-96 T, 2^-97 NIL, 2^126 T, 2^127 NIL, a pattern with a fracti
 an extended single to [-2147483648, 2147483647], against its double: 0 of 2000 differ
 an extended single to [0, 4294967295], against its double: 0 of 2000 differ
 a product by a power of two, sampled by the run: 0 of 800 differ
+finite results by the operands' facts, sampled by the run: 0 of 1200 differ
 [exit 0]
