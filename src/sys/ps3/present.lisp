@@ -85,7 +85,7 @@
     (declare (type u32 code) (type u16 bytes) (type u1 depth))
     (cond ((= (gfx-ref g texture u enable) 0) 0)
           ((not (or (present-replay-texture-shadow-p g u)
-                    (and (or (/= bytes 0) (= depth 1) (= code #x10094))
+                    (and (or (/= bytes 0) (= depth 1) (= code #x10094))  ; X16: a depth of 16 bits read as it
                          (present-replay-depth-target-at-p *present* g u depth))))
            0)
           ((/= bytes 0) bytes)
@@ -908,7 +908,8 @@
 ;; two targets may lie over each other in memory, where the one that was drawn last is what the memory holds. So an
 ;; older one goes there first, and what a write-back stores is nobody else's: a newer one over it is still the newer
 (defmacro define-rsx-over ()
-  (let ((n (macroexpand-1 '(present-targets))) (images (macroexpand-1 '(present-max-images))) (textures 1024))
+  (let ((n (macroexpand-1 '(present-targets))) (images (macroexpand-1 '(present-max-images)))
+        (textures (macroexpand-1 '(pair-textures))))
     ;; the RSX has no number of surfaces. So the table holds as many as there are images for, beside the pair cache's
     ;; TEXTURES (src/core/gfx/pairtab.lisp): the largest power of two (a test without a build has fewer)
     (unless (or (null (core:find-model 'core::build nil)) (= n (ash 1 (- (integer-length (- images 1 textures)) 1))))

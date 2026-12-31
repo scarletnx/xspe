@@ -94,7 +94,7 @@
     #:present-dx12gfx-dirty #:present-dx12gfx-flush #:present-dx12gfx-define-bridge
     #:present-dx12gfx-define-compute-shader
     ;; a pair's caches (core/gfx/pairtab.lisp)
-    #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close
+    #:pair-textures #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close
     #:pair-sampler #:pair-sampler-key #:pair-view-of #:pair-forget-views
     #:pair-texture-find #:pair-texture-new #:pair-texture-recheck
     #:pair-texture-ensure #:pair-texture-check
