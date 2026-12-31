@@ -4,7 +4,7 @@
 # its commands asked for (ninja -t commands):
 #   native               ctil's three stages, and the step runs <ctil>/ctil
 #   cross                no stage; ctil_host (the external project) is made before the step, which runs its ctil
-#   cross, XSPE_HOST_CTIL no stage and no ctil_host; the step runs the given program
+#   cross, XSPE_HOST_CTIL no stage and no ctil_host; the step runs the given program, which wrote grv's found rules before
 #   cross, XSPE_BUILD_CC  a value of two words is a program and its argument, as CC_FOR_BUILD's is
 #   android              ctil's own objects take no header of the kit's: cmake/android.cmake leaves the NDK's folder
 #                        in XSPE_VULKAN_INCLUDE, which the second configure of a tree finds in its cache
@@ -60,6 +60,11 @@ string(FIND "${o}" "ctil_host" host)
 string(FIND "${o}" "${BIN}/given-ctil --read" step)
 expect("cross, XSPE_HOST_CTIL: no stage, no ctil_host, the step runs the given ctil"
     ${stage2} EQUAL -1 AND ${host} EQUAL -1 AND ${step} GREATER -1)
+# the rules of grv's switch, which this tree's lists name (cmake/grvfound.cmake), come before each step by the same ctil
+string(FIND "${o}" "-DCTIL=${BIN}/given-ctil" found)
+string(FIND "${o}" "-DOUT=${BIN}/given/gen/grvfound.lisp" out)
+expect("cross: the given ctil writes this tree's grvfound.lisp before the step"
+    ${found} GREATER -1 AND ${out} GREATER ${found} AND ${step} GREATER ${out})
 
 find_program(ENV_PROGRAM env REQUIRED)
 configure(${BIN}/split -DCROSS=ON "-DXSPE_BUILD_CC=${ENV_PROGRAM} cc")

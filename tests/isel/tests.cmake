@@ -252,6 +252,17 @@ endif()
 # grvrules prover (src/isel/grvrules.lisp): nested UB stripping, rule proof checks, counterexample refutation, float contraction legality
 xspe_eval_test(isel_grvrules ${XSPE_CORE} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${CMAKE_CURRENT_LIST_DIR}/grvrules.lisp)
+# the rules that the build finds in the slotted e-graph (src/core/grvfind.lisp, #6028): held against the ones by hand, a false one refused, applied by GRV-NODE
+xspe_eval_test(isel_grvfind ${XSPE_CORE} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp
+    ${XSPE_CORE_SLEG} ${XSPE_CORE_GRVFIND} ${CMAKE_CURRENT_LIST_DIR}/grvfind.lisp)
+# ... and grv.lisp in a list that lacks their file: refused (exit 1)
+xspe_eval_test(isel_grvfind_missing EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_CORE_FMODEL_EXACT}
+    ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${CMAKE_CURRENT_LIST_DIR}/grvfindbad.lisp)
+# ... and the build's step again with no cache: what a proof calls, its list of files has (cmake/grvlisp.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/grvlisp.cmake)
+add_test(NAME isel_grvfind_cold COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${XSPE_GRV_FOUND_IN}"
+    -DROOT=${PROJECT_SOURCE_DIR} -DFOUND=${XSPE_GRV_FOUND} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvfound-cold.lisp
+    -P ${CMAKE_CURRENT_LIST_DIR}/grvfindcold.cmake)
 # grv's expansions (src/isel/grvexp.lisp): each against its kind's fold, on special and random operands; fsqrt's and
 # frsq's also expanded in a graph as a back end does and run on lanes by grvrun.lisp
 xspe_eval_test(isel_grvexp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
@@ -261,9 +272,9 @@ xspe_eval_test(isel_grvexp_elem ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/pack
 # the float model (src/isel/fmodel*.lisp, docs/float.md): FP contraction's rules in the unsafe build only, each
 # model whatever XSPE_FLOAT_MODEL the build takes
 xspe_eval_test(isel_grvfm_exact ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_FMODEL_EXACT}
-    ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp ${CMAKE_CURRENT_LIST_DIR}/grvfmodel.lisp)
+    ${XSPE_GRV_FOUND} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp ${CMAKE_CURRENT_LIST_DIR}/grvfmodel.lisp)
 xspe_eval_test(isel_grvfm_unsafe ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_FMODEL_UNSAFE}
-    ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp ${CMAKE_CURRENT_LIST_DIR}/grvfmodel.lisp)
+    ${XSPE_GRV_FOUND} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp ${CMAKE_CURRENT_LIST_DIR}/grvfmodel.lisp)
 # a graphics graph on eight lanes by its kinds' meanings (src/isel/grvrun.lisp), the CPU back end's reference
 xspe_eval_test(isel_grvrun ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${CMAKE_CURRENT_LIST_DIR}/grvrun.lisp)
@@ -278,7 +289,7 @@ xspe_eval_test(isel_grvwork ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.
 # plans and modules, its approximate forms counted (not run: they are no equality)
 foreach(model exact unsafe)
     string(TOUPPER ${model} m)
-    set(grvspv_grv_${model} ${XSPE_ISEL_FMODEL_${m}} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
+    set(grvspv_grv_${model} ${XSPE_ISEL_FMODEL_${m}} ${XSPE_GRV_FOUND} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
         ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp)
     set(grvspv_plans_${model} ${CMAKE_CURRENT_BINARY_DIR}/grvspvpl_${model}.lisp)
     set(grvspv_plans_in_${model} ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_${model}}
@@ -763,7 +774,7 @@ if(XSPE_ISEL_X86 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         VERBATIM)
     set(grvx64_unsafe_plans ${CMAKE_CURRENT_BINARY_DIR}/grvx64pl_unsafe.lisp)
     set(grvx64_grv_unsafe ${XSPE_ISEL_FMODEL_UNSAFE}
-        ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
+        ${XSPE_GRV_FOUND} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
         ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
         ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp
         ${PROJECT_SOURCE_DIR}/src/core/grvwalk.lisp
@@ -1735,7 +1746,8 @@ xspe_validation_test(NAME isel_sm53_gs TOOLS VAL DXC DXILVAL DXIL_DLL
         "-DINPUT=${sm53_gs_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_sm53_gs
         -P ${CMAKE_CURRENT_LIST_DIR}/sm53gs.cmake)
 set_tests_properties(isel_sm53_gs PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
-xspe_eval_test(isel_dxil_refusals ${sm53dxil_lisp} ${grvdxil_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/dxil_refusals.lisp)
+xspe_eval_test(isel_dxil_refusals ${sm53dxil_lisp} ${grvdxil_xl_lisp} ${xspe_grv_verify}
+    ${CMAKE_CURRENT_LIST_DIR}/dxil_refusals.lisp)
 xspe_ctil_opts(TESTS isel_dxil_refusals OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_dxil_refusals PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 set(sm53_attrdef_in ${sm53spv_lisp} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_DXIL} ${XSPE_ISEL_DXIL} ${grvspv_xl_lisp}
@@ -1984,7 +1996,7 @@ if(DEFINED XSPE_ISEL_I915)
         ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp
         ${PROJECT_SOURCE_DIR}/src/isa/i915/euexec.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/gpgpu.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_FMODEL_UNSAFE}
-        ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
+        ${XSPE_GRV_FOUND} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
         ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/core/grvwalk.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp
         ${CMAKE_CURRENT_LIST_DIR}/grvi915unsafe.lisp)

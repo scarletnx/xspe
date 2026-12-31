@@ -367,171 +367,12 @@ add_custom_command(OUTPUT ${ctil_engines_id}
     VERBATIM)
 ctil_program(ctil2 ${CMAKE_CURRENT_SOURCE_DIR}/lisp ctil_engines2)
 
+# the rules of grv's switch that the build finds: the kernel planner below, the kits and the tests load them
+include(${PROJECT_SOURCE_DIR}/cmake/grvfound.cmake)
+
 # kernplan (stage 2->3 only): ctil2 proves each compute target's core:grv plans once (cmake/grv*.lisp, cached via
 # xspe_isplans_cache) and lowers tools/ctil/src/kernplan.lisp into engine-kernplan-3.c for ctil (leaving btil /
 # engines0.c and ctil2 untouched).
-set(kernplan_lisp_base
-    ${PROJECT_SOURCE_DIR}/src/core/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/types.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/bits.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/rules.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/float.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/fmode.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/decflt.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/fwide.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/vec.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/dag.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/flagbits.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/flagform.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/modekey.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/lanebits.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/fpsingle.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/crypto/aes.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/crypto/crc.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/undef.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/refusal.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/host.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/native.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/console.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/worker.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/par.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/mem.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/isa.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/model.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/abi.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/regs.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/regplace.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/lock.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/exc.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/flow.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/call.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/analysis.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/rtti.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/hook.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/sigmatch.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/gfx/gfx.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/callplan.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/audio/audio.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/audio/adpcm.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/audio/audmix.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/texfmt.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/shade.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/cost.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/cost/generic.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/cost/gpuderive.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/passplan.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/gfx/gpustate.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/bus.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/wait.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/pt.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/kmd.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/grammar.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/gen/kinds.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/gen/insts.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/gen/glsl450.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/sem.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/int.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/flt.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/comp.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/mem.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/ext450.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/math.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/env.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/glsl.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/module.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/group.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/image.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/device.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/coop.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/ray.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/vendor.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/avc.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/emit.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/opt.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/shade.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/generic.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/spirv/costk.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/fmodelexact.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/egcore.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/satfraig.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/satcore.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/fegcore.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/fusecore.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/regcore.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/holecore.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/stokecore.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/mcacore.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/matchcore.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/coverbatch.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/match.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/mca.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/placesat.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/intdiv.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/laneplan.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/truthtable.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/veccover.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/unalign.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/tile.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/ranged.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/subadd.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/flagarith.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/fclass.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/symexec.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/guest.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/host.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/joincover.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/zeroreg.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/poly.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/fexact.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/fnan.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/ffnan.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/hostmode.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/fpflags.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/floatprove.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/lanes.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/permute.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/opmatch.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/feg.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/fuse.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/region.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/rules.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/holes.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/bytefn.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/gf2.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/veccover.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/stoke.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/verify.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/port.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/egraph.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/synth.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/branchsel.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/search.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/pair.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/flagview.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/front.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/frontflow.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/frontmem.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/seeds.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/writeplan.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/carrysh.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/split.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/frontwide.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/glue.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/autopair.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/handles.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/host-gpu.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/spv.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grvwalk.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grvalloc.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grvenc.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grvdecl.lisp)
 set(kernplan_spv_plans ${CMAKE_CURRENT_BINARY_DIR}/grvspvpl.lisp)
 set(kernplan_isplans_args)
 if(DEFINED xspe_isplans_cache)
@@ -617,7 +458,7 @@ set(kernplan_nv_extra
     ${PROJECT_SOURCE_DIR}/src/isel/sm89.lisp)
 # Generate all four kernplan grv back-end plan files in a single bulk ctil2 invocation:
 # exact-float targets (SPIR-V, i915) first, then switch *grv-float-model* to :unsafe for RDNA and Adreno.
-set(kernplan_bulk_base ${kernplan_lisp_base} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+set(kernplan_bulk_base ${XSPE_GRV_LISP} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
 set(kernplan_bulk_manifest ${CMAKE_CURRENT_BINARY_DIR}/kernplan-plans.bulk)
 set(_kp_m "")
 string(APPEND _kp_m "OUT|${kernplan_spv_plans}\n")
@@ -674,7 +515,7 @@ add_custom_command(
     JOB_POOL isel_plan
     VERBATIM)
 set(ctil_engine_lisp_kernplan
-    ${kernplan_lisp_base}
+    ${XSPE_GRV_LISP}
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp
     ${kernplan_spv_plans}
     ${kernplan_rdna_rt}
@@ -719,7 +560,7 @@ set(kernplan_gfx9_rt
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/encode.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gfx.lisp)
 set(ctil_engine_lisp_kerngfx9
-    ${kernplan_lisp_base}
+    ${XSPE_GRV_LISP}
     ${kernplan_gfx9_rt}
     ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp

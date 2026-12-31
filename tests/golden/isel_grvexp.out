@@ -34,9 +34,9 @@ ffma in integers (operations 267): cases 9367, differ 0
 ffma toward zero in integers (operations 235): cases 9282, differ 0
 feq in integers (operations 13): cases 13352, differ 0
 flt in integers (operations 13): cases 13352, differ 0
-fle in integers (operations 14): cases 13352, differ 0
-fmin in integers (operations 35): cases 13352, differ 0
-fmax in integers (operations 34): cases 13352, differ 0
+fle in integers (operations 13): cases 13352, differ 0
+fmin in integers (operations 33): cases 13352, differ 0
+fmax in integers (operations 32): cases 13352, differ 0
 frcp: cases 826, differ 0
 fsqrt: cases 826, differ 0
 fsqrt at squares, midpoints' squares, subnormals' leading bits and the significand's ends: cases 1410, differ 0

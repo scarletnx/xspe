@@ -9,6 +9,7 @@
   * [Choosing a recompiler plan](#choosing-a-recompiler-plan)
   * [The search cache](#the-search-cache)
   * [Plan sets](#plan-sets)
+  * [The rules of `grv`, found (`grvfind.lisp`)](#the-rules-of-grv-found-grvfindlisp)
   * [The generic front (`front.lisp`)](#the-generic-front-frontlisp)
   * [Lane maps on x86-64 (`x86vec.lisp`)](#lane-maps-on-x86-64-x86veclisp)
   * [A guest's float mode on the host (`hostmode.lisp`)](#a-guests-float-mode-on-the-host-hostmodelisp)
@@ -853,6 +854,38 @@ search. Two builds have the same plans when they took the same set.
 
 `XSPE_PLAN_SET_OUT` is a folder where the kit's searches write their set.
 [xspe-ci](https://github.com/DraChimeraVee/xspe-ci) makes the published ones.
+
+### The rules of `grv`, found (`grvfind.lisp`)
+
+`grv-node` asks one switch for each node it makes (`grv-rule`, `src/core/grv.lisp`): a rule says which node
+that is already there, or which cheaper one, has the same value. A `defgrv-rule` is written by hand and proved.
+A rule that says that one node does what two do is found: `src/core/grvfind.lisp` searches it in the slotted
+e-graph (`src/core/sleg.lisp`, [SLEG25]). A class there has its leaves as slots, so `(ult a b)` and `(ult b a)`
+are one class under two renamings, and one term a kind is enough.
+
+1. The terms: each integer kind of the types in question on leaves that differ, and each outer kind on such a
+   node. The outer kinds are declared (`*grv-find-outer*`: `bnot` today).
+2. The rules by hand run to their end, so that what they find already is not found again.
+3. Two terms whose values agree on every sample under a renaming of their leaves are a candidate: known by
+   congruence, or proved by SAT (`grv-prove-nested-rule`), or refused. A term that is itself under a renaming
+   gives its class that symmetry.
+4. The cheapest term of each class is read back; where it is cheaper than the term, it is a rule.
+
+The rules go to `<build>/gen/grvfound.lisp` (`XSPE_GRV_FOUND`), which every list of `grv`'s files has before
+`grv.lisp`; a list without it is an error at the first node. One step writes it (`cmake/grvfound.cmake`), run by
+ctil2 before ctil is made, because ctil's kernel planner is lowered from `grv` too, and in a cross build by the
+ctil that it is given. It reads the files that prove grv's plans for ctil's planner (`cmake/grvlisp.cmake`, one
+list), and `isel_grvfind_cold` runs it with no cache, for a file that is not there is missed only when a proof is
+done. The search cache keeps what was found under the kinds, the rules by hand and the samples. At run time they
+are cases of the same switch, and
+no table is walked. Each back end's plan step asks its own prices: a found rule that makes a graph dearer there,
+or a node that it has no plan for, is an error (`grv-check-found-prices`). A price is that of the two nodes
+together. The switch runs as a node is made and does not know of other uses: where the inner node has one, it
+stays, and the made node takes the place of the outer one. That can cost more than it did: on RDNA a second
+compare is two dwords and `s_not_b32` one (8 dwords of 8784 in the longest of the GS shaders, #6492).
+
+`isel_grvfind` holds what is found against the rules that were by hand before (#6028): the negation of the twelve
+integer comparisons. The next set has a region inside (a γ whose arms are 0 and 1), which is a term with a binder.
 
 ### The generic front (`front.lisp`)
 

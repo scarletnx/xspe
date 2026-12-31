@@ -1,0 +1,25 @@
+the build's search: found again 12, missed 0, new 0
+  terms 32, known 1, derived 17, proved 13, refused 0, symmetries 14
+the build's file has the same rules: 1
+without the 64-bit kinds: found again 6, missed 6, new 0
+  missed ("bnot" (("eq64" X Y)) (:NODE "ne64" X Y))
+  missed ("bnot" (("ne64" X Y)) (:NODE "eq64" X Y))
+  missed ("bnot" (("ult64" X Y)) (:NODE "ule64" Y X))
+  missed ("bnot" (("ule64" X Y)) (:NODE "ult64" Y X))
+  missed ("bnot" (("slt64" X Y)) (:NODE "sle64" Y X))
+  missed ("bnot" (("sle64" X Y)) (:NODE "slt64" Y X))
+nothing found twice: 1
+the leaves' names do not matter: 1
+eq is symmetric, ult is not: 1
+one class whatever the names, its slots told apart: 1
+the false rule is refused: 1
+and the true one beside it is not: 1
+false candidates are refused, the rules stay: 1
+without the proof the comparison shows it: 1
+dearer: cheaper NIL, even NIL, dearer ((5 4)), no plan ((NIL 4)), no price for the pattern NIL
+a found rule takes the fusion's place: 1
+and only that one's: 1
+run time, 32 bits: 1
+run time, 64 bits: 1
+a float comparison keeps its negation: 1
+[exit 0]

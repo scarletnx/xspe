@@ -781,28 +781,26 @@ xspe_eval_test(core_gfx_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/g
 xspe_eval_test(core_gfx_idxrepack ${XSPE_CORE} ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${xspe_tests}/core/gfx_idxrepack_env.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/statekey.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/common.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/idxrepackbody.lisp ${xspe_tests}/core/gfx_idxrepack.lisp)
 xspe_eval_test(core_perf_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/perf_gpuuma.lisp)
 set_property(TEST core_perf_gpuuma APPEND PROPERTY LABELS perf)
-# arch-neutral RVSDG core + solver-derived peephole extension hook (src/core/grv*.lisp, #2497)
-xspe_eval_test(core_grv_peephole ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_peephole.lisp)
-# automatic solver decision-tree peephole extraction + grvpass integration (src/core/grvpeep.lisp, #2497)
-xspe_eval_test(core_grv_peephole_derive ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_peephole_derive.lisp)
+# a grv graph's invariants, for the tests that make or rewrite graphs
+set(xspe_grv_verify ${xspe_tests}/core/grvverify.lisp)
 # priced RVSDG constant-bank word folding strategy & variant lifecycle (src/core/grvcbfold.lisp, Refs #4231)
-xspe_eval_test(core_grv_cbfold ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_cbfold.lisp)
+xspe_eval_test(core_grv_cbfold ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_grv_verify} ${xspe_tests}/core/grv_cbfold.lisp)
 set_property(TEST core_grv_cbfold APPEND PROPERTY LABELS perf)
 # host-neutral cost-searched four-component register and vector packer (src/core/grvpack.lisp, #3422)
 xspe_eval_test(core_grvpack ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvpack.lisp)
 # host-neutral DEFINE-GRV-RA-FEW refusal and boundary guards (src/core/grvalloc.lisp)
 xspe_eval_test(core_grvfew ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvfew.lisp)
-xspe_eval_test(core_grvbank ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvbank.lisp)
+xspe_eval_test(core_grvbank ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_grv_verify} ${xspe_tests}/core/grvbank.lisp)
 # LV2 build-time GRV pool sizing (8192 nodes on :platform :lv2; src/core/grv*.lisp)
 xspe_eval_test(core_grvlv2 ${XSPE_CORE} ${xspe_tests}/core/grvlv2b.lisp ${XSPE_CORE_GRV} ${xspe_tests}/core/grvlv2.lisp)
 # Non-LV2 128k GRV node pool and 8k region/root scaling (src/core/grv*.lisp)
 xspe_eval_test(core_grv_room_scale ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_room_scale.lisp)
 # geometry stage shade-iface fields and grv GS kinds (src/core/shade.lisp, src/core/grv.lisp)
-xspe_eval_test(core_grv_gs ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_gs.lisp)
+xspe_eval_test(core_grv_gs ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_grv_verify} ${xspe_tests}/core/grv_gs.lisp)
 # task/mesh stage shade-iface fields, built-in slots, and grv Task/Mesh kinds (src/core/shade.lisp, src/core/grv.lisp)
-xspe_eval_test(core_grv_mesh ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_mesh.lisp)
+xspe_eval_test(core_grv_mesh ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_grv_verify} ${xspe_tests}/core/grv_mesh.lisp)
 # tessellation stage shade-iface fields and grv tessellation kinds (src/core/shade.lisp, src/core/grv.lisp)
-xspe_eval_test(core_grv_tess ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_tess.lisp)
+xspe_eval_test(core_grv_tess ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_grv_verify} ${xspe_tests}/core/grv_tess.lisp)
 # the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events
 xspe_eval_test(core_audio ${XSPE_CORE} ${xspe_tests}/core/audio.lisp)
 # the ADPCM kinds (src/core/audio/adpcm.lisp): the derived steps, each clause, long runs; and what they refuse
@@ -1110,7 +1108,7 @@ set(xspe_cost_manifest_in ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/adreno/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/hexagon/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/hexagon/cost.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_GRV_FOUND} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/media/ffmpeg.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/wait/io_uring.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/input/evdev.lisp

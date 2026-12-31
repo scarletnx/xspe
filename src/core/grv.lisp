@@ -391,6 +391,12 @@
   (defun grv-rule-active-p (r)
     "true when rule R is the build's: a rule of no model always, one of :unsafe in the unsafe float model only"
     (or (null (fourth r)) (eq (fourth r) *grv-float-model*)))
+  (defun grv-add-rule (kind pattern result &optional model)
+    "the rule (DEFGRV-RULE), the last of the list; one of the same kind and pattern goes"
+    (grv-kind-number kind)
+    (setq *grv-rules* (cons (list kind pattern result model)
+                            (remove-if (lambda (r) (and (string= (first r) kind) (equal (second r) pattern))) *grv-rules*)))
+    kind)
   (defun grv-rule-list () (reverse *grv-rules*))
   (defun grv-active-rule-list () (remove-if-not #'grv-rule-active-p (grv-rule-list))))
 
@@ -435,11 +441,7 @@
    (:const n) and (:node ...) in turn. MODEL :unsafe: only under the unsafe float model (*GRV-FLOAT-MODEL*:
    a rewrite that is no equality, not proved, as FP contraction); none: every build's, proved"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (grv-kind-number ,kind)
-     (setq *grv-rules* (cons '(,kind ,pattern ,result ,model)
-                             (remove-if (lambda (r) (and (string= (first r) ,kind) (equal (second r) ',pattern)))
-                                        *grv-rules*)))
-     ,kind))
+     (grv-add-rule ,kind ',pattern ',result ,model)))
 
 ;; identities of one operand constant (proved: GRV-PROVE-RULES)
 (defgrv-rule "add" (_ 0) 0)
@@ -546,6 +548,51 @@
 (defgrv-rule "fsub64" (("fmul64" a b) c) (:node "fmad64" a b (:node "xor64" c (:const #x8000000000000000))) :model :unsafe)
 (defgrv-rule "fsub64" (c ("fmul64" a b)) (:node "fmad64" (:node "xor64" a (:const #x8000000000000000)) b c) :model :unsafe)
 
+;; the rules of two integer nodes that are one: no hand writes them. The build finds each and proves it (grvfind.lisp, cmake/grvfind.lisp)
+;; and writes them to a file that every list of grv's files has before this one (XSPE_GRV_FOUND, src/files.cmake)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *grv-found* :none "the rules that the build found, ((kind pattern result) ...), or :NONE: their file is not loaded")
+
+  (defun grv-take-found-rules (rules)
+    "RULES are the switch's too, after the ones above"
+    (setq *grv-found* rules)
+    (dolist (r rules) (apply #'grv-add-rule r)))
+
+  ;; the file's own variable: one file defines a variable, and that one is not always there
+  (when (boundp '*grv-found-rules*) (grv-take-found-rules (symbol-value '*grv-found-rules*)))
+
+  (defun grv-rules-take-p (term)
+    "true when a rule of the build's float model makes TERM another: GRV-NODE then never makes it, and a back end needs no form of
+     it. TERM is written as a back end's fusion is: a node (kind operand ...), a leaf its number, a constant (:const n)"
+    (some (lambda (r)
+            (let ((leaves nil))
+              (labels ((fits (p x)
+                         (cond ((grv-wildcard-p p) t)
+                               ((integerp p) (equal x (list :const p)))
+                               ((symbolp p) (let ((e (assoc p leaves)))
+                                              (if e (equal (cdr e) x) (progn (push (cons p x) leaves) t))))
+                               (t (and (consp x) (equal (first p) (first x)) (= (length p) (length x))
+                                       (every #'fits (rest p) (rest x)))))))
+                (fits (cons (first r) (second r)) term))))
+          (grv-active-rule-list)))
+
+  (defun grv-found-dearer (plans)
+    "the found rules that cost a back end more, whose plans are ((kind price plan) ...): ((rule price-with price-without) ...), the
+     first nil when it has no plan for what the rule makes. A rule of a kind that it has no price for is no rule of its"
+    (labels ((price (x)
+               (cond ((or (atom x) (eq (first x) :const)) 0)
+                     ((eq (first x) :node) (price (rest x)))
+                     (t (let ((own (second (assoc (first x) plans :test #'string=))) (rest (mapcar #'price (rest x))))
+                          (and own (notany #'null rest) (reduce #'+ rest :initial-value own)))))))
+      (loop for r in *grv-found*
+            for from = (price (cons (first r) (second r))) for to = (price (third r))
+            when (and from (or (null to) (> to from))) collect (list r to from))))
+
+  (defun grv-check-found-prices (host plans)
+    "an error when a found rule costs back end HOST more (GRV-FOUND-DEARER), with both prices"
+    (dolist (d (grv-found-dearer plans))
+      (error "grv: the found rule ~S makes ~A dearer: ~A, and without it ~A" (first d) host (or (second d) "no plan") (third d)))))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-wildcard-p (p)
     "true when P is a wildcard symbol named \"_\" in any package"
@@ -584,6 +631,8 @@
 
 (defmacro grv-rules-case (kind type a b c n)
   "the node a rule makes of KIND on A B C (N operands) + 1, or 0: no rule (the build's float model's)"
+  (when (eq *grv-found* :none)
+    (error "grv.lisp makes a node, and the rules that the build finds are not loaded: <build>/gen/grvfound.lisp (XSPE_GRV_FOUND, src/files.cmake) comes before grv.lisp"))
   (let ((ops (list a b c)))
     `(case ,kind
        ,@(loop for name in (remove-duplicates (mapcar #'first (grv-active-rule-list)) :test #'string= :from-end t)
@@ -2648,6 +2697,7 @@
   (let ((syms '(*grv-kinds* grv-kind-list grv-kind-number defgrv-kind +grv-u32+ +grv-bool+ +grv-state+ +grv-tuple+
                 +grv-u64+ grv-kind-prop grv-kind-table grv-kind grv-kind-wide-p grv-kw-type grv-type-number grv-type-of
                 *grv-rules* grv-rule-active-p grv-rule-list grv-active-rule-list defgrv-rule grv-wildcard-p
+                *grv-found* grv-take-found-rules grv-rules-take-p grv-found-dearer grv-check-found-prices
                 grv-rule-match grv-rule-tests grv-rule-build grv-rules-case grv-arm-case
                 +grv-nodes+ +grv-args+ +grv-table+ +grv-roots+ +grv-uniform+ +grv-live+
                 *grv-kind* *grv-region* *grv-type* *grv-flags* *grv-nargs* *grv-arg0* *grv-imm* *grv-args*

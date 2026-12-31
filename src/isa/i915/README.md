@@ -275,7 +275,7 @@ run time does not".
   binding (a barrier or an atomic takes them all). A γ whose predicate is not uniform makes its outputs
   non-uniform. `grv_bench` measures 29 ns a node.
 * `src/isel/grvrules.lisp` (build time): each kind's plan on the host's tiles and the fusions of two
-  kinds into one EU form (a compare into sel, a negated compare, `ult(a, a - b)` as `cmp.g`, compares
+  kinds into one EU form (a compare into sel, `ult(a, a - b)` as `cmp.g`, compares
   with 0 as `cmp.nz`/`cmp.z`), each proved by SAT (`src/isel/opmatch.lisp`).
   They are printed as `define-grv-host-plans`, which expands to the back end's switches; generating them
   takes about 17 s.

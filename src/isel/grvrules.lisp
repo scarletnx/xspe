@@ -1,9 +1,8 @@
 ;;;; grvrules.lisp - build time: grv's node kinds and two-node fusions on a back end's forms, each plan proved by SAT, written as the back end's tables.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Run when the kit is built (cmake/grvplans.lisp through cmake/isplans.cmake), never at run time
-;;;; (docs/meta.md, "Build time pays, run time does not"). For a scalar host table (a GPU back end's
-;;;; forms as tiles: :i915-scalar, src/isel/i915.lisp from src/isa/i915/eusem.lisp):
+;;;; Run when the kit is built (cmake/grv<host>.lisp through cmake/isplans.cmake), never at run time (docs/meta.md). For a
+;;;; scalar host table (a GPU back end's forms as tiles: :i915-scalar, src/isel/i915.lisp from src/isa/i915/eusem.lisp):
 ;;;;
 ;;;;   - each base kind of grv.lisp that has a meaning: its plan, matched by opmatch.lisp's OP-MATCH-ON
 ;;;;     (the cover, or the cheapest single form, proved equal by SAT);
@@ -282,9 +281,9 @@
                              (mapcar (lambda (x) (grv-rule-meaning x leaves)) (rest p)))
                      (grv-kind-prop (first p) :body)))))
 
-  (defun grv-prove-nested-rule (r)
-    "rule R of nested patterns or a made result: proved equal (leaves' widths from their kinds' :okinds)
-     with full nested undefined-behavior stripping and RHS definedness checking"
+  (defun grv-prove-nested-rule (r &optional try)
+    "rule R of nested patterns or a made result: proved equal (leaves' widths from their kinds' :okinds) with full nested
+     undefined-behavior stripping and RHS definedness checking -> t; one that does not hold an error, or nil with TRY"
     (grv-rule-check-kinds r)
     (destructuring-bind (kind pat res &optional model) r
       (declare (ignore model))
@@ -312,9 +311,8 @@
                 (when rhs-assume
                   (unless (eq (car (prove-same `(b2i ,rhs-assume) 1 :fields fields :assume lhs-assume)) :proved)
                     (error "grvrules: rule ~S result may introduce undefined behavior" r)))
-                (unless (eq (car (op-prove-plan-eq `(wrap ,rw ,lhs-def) `(wrap ,rw ,rhs-def) fields lhs-assume))
-                            :proved)
-                  (error "grvrules: the rule ~S does not hold" r)))))))))
+                (or (eq (car (op-prove-plan-eq `(wrap ,rw ,lhs-def) `(wrap ,rw ,rhs-def) fields lhs-assume)) :proved)
+                    (unless try (error "grvrules: the rule ~S does not hold" r))))))))))
 
   (defun grv-kind-lambda (name)
     "kind NAME's meaning as (lambda params body)"
@@ -658,7 +656,9 @@
                     (let* ((ks (grv-host-kind-plans host floats))
                            (fs (grv-host-fusions host (remove-if (lambda (k) (grv-kind-prop (first k) :float)) ks))))
                       (list ks fs (reverse *grv-host-expand*) (reverse *grv-host-none*))))))
-           (kinds (first res)) (fusions (second res)) (exp (third res)) (none (fourth res)) (*print-pretty* nil))
+           (kinds (first res)) (fusions (remove-if (lambda (f) (grv-rules-take-p (first f))) (second res))) ; no graph has what a rule rewrites
+           (exp (third res)) (none (fourth res)) (*print-pretty* nil))
+      (grv-check-found-prices name kinds)
       (format t ";;;; the grv plans of ~(~S~), written by src/isel/grvrules.lisp when the kit is built~%" name)
       (format t ";;;; grv.lisp's ~D rules proved~:[~;; the float model ~(~A~)~]~%" rules floats *grv-float-model*)
       (when floats (format t ";;;; no plan, refused:~{ ~A~}~%" none))

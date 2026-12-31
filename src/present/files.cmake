@@ -23,6 +23,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
+    ${XSPE_GEN_DIR}/grvfound.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/covshade.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/envshade.lisp
@@ -30,7 +31,6 @@ set(XSPE_PRESENT_VK
     ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grvpeep.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvcover.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp
     ${XSPE_GRVSPV_PLANS}

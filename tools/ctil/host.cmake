@@ -77,3 +77,6 @@ foreach(name ${ctil_host_names})
         add_dependencies(${name} ctil_host)
     endif()
 endforeach()
+# the rules of grv's switch, which this tree's lists of files name: the host project's are its own
+include(${PROJECT_SOURCE_DIR}/cmake/grvfound.cmake)
+add_dependencies(ctil grv_found)

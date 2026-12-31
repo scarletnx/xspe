@@ -1,0 +1,2 @@
+ctil: <src>/src/core/grv.lisp:<line>: grv.lisp makes a node, and the rules that the build finds are not loaded: <build>/gen/grvfound.lisp (XSPE_GRV_FOUND, src/files.cmake) comes before grv.lisp: (ERROR "grv.lisp makes a node, and the rules that the build finds are not loaded: <build>/gen/grvfound.lisp (XSPE_GRV_FOUND, src/files.cmake) comes before grv.lisp")
+[exit 1]

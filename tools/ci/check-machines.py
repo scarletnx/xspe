@@ -283,6 +283,10 @@ set(XSPE_GRVSPV_PLANS "${XSPE_GEN_DIR}/grvspvpl.lisp")
 _cm_write_if_changed("${XSPE_GRVSPV_PLANS}"
     "(in-package :isel)\n(define-grvspv-plans :spv () ())\n")
 
+# none of the rules that a build finds (cmake/grvfound.cmake): what grv makes is not looked at here
+_cm_write_if_changed("${XSPE_GEN_DIR}/grvfound.lisp"
+    "(in-package :core)\n(eval-when (:compile-toplevel :load-toplevel :execute) (defparameter *grv-found-rules* '()))\n")
+
 if(MACHINE STREQUAL "ps3")
     set(XSPE_PS3_FONT_LISP "${XSPE_GEN_DIR}/ps3font.lisp")
     _cm_write_if_changed("${XSPE_PS3_FONT_LISP}"

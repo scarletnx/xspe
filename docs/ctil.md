@@ -1081,7 +1081,7 @@ Lisp) or via dynamic runtime selection (`ctil_passplan_pick`), plancore may plan
 (`+PLNK-GPU+`). The body becomes a compute kernel, one invocation an iteration, which `kernplan`
 (`tools/ctil/src/kernplan.lisp`) and `kerngfx9` (`tools/ctil/src/kerngfx9.lisp`), sharing the RVSDG graph
 builder in `tools/ctil/src/kernbase.lisp`, lower from the arch-neutral RVSDG core (`src/core/grv.lisp`,
-`src/core/grvpass.lisp`, `src/core/grvpeep.lisp`) across each engine's declarative `*KERN-TARGETS*` table
+`src/core/grvpass.lisp`) across each engine's declarative `*KERN-TARGETS*` table
 (enumerated in `ctil_engines[]` order by `tools/ctil/c/kern.c`) into multi-target blobs:
 
 * **`"vk"` (`src/isel/grvspv.lisp`):** GLCompute SPIR-V with specialization-constant workgroup

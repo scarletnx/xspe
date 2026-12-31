@@ -8356,7 +8356,8 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
   in E-Graphs. *Proceedings of the ACM on Programming Languages*
   9(PLDI):1888–1910, June 2025. doi:10.1145/3729326. Build-time slotted
   e-graph core with binders, slot renamings, and Schreier-Sims symmetry
-  groups (src/core/sleg.lisp, tests/core/sleg.lisp).
+  groups (src/core/sleg.lisp, tests/core/sleg.lisp), and the search in it for
+  grv's rules (src/core/grvfind.lisp).
 - **[TATE09]** R. Tate, M. Stepp, Z. Tatlock, S. Lerner. Equality
   saturation: a new approach to optimization. *Proc. 36th ACM
   SIGPLAN-SIGACT Symposium on Principles of Programming Languages (POPL '09)*,

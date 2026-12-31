@@ -344,11 +344,13 @@ set(XSPE_CORE_GUESTPROF ${CMAKE_CURRENT_LIST_DIR}/core/guestprof.lisp)
 set(XSPE_CORE_CMDPLAN ${CMAKE_CURRENT_LIST_DIR}/core/cmdplan.lisp)
 # build-time slotted e-graph core with binders and symmetry groups (#6028, core/sleg.lisp): no plan search reads it
 set(XSPE_CORE_SLEG ${CMAKE_CURRENT_LIST_DIR}/core/sleg.lisp)
+# the search in it for the rules of grv's switch: only the step that writes XSPE_GRV_FOUND and its test load it, after grv.lisp
+set(XSPE_CORE_GRVFIND ${CMAKE_CURRENT_LIST_DIR}/core/grvfind.lisp)
 # declarative command-queue bridge into core:stream-exec / core:streamplan (core/gfx/streambridge.lisp); no plan search reads it
 set(XSPE_CORE_STREAMBRIDGE ${CMAKE_CURRENT_LIST_DIR}/core/gfx/streambridge.lisp)
 # Compressed texture block decoders (package CORE, not loaded into XSPE_CORE directly; XSPE_CORE_CODEC):
 include(${CMAKE_CURRENT_LIST_DIR}/lib/texfmt/files.cmake)
-# Arch-neutral run-time RVSDG (grv) IR core, expansions, shared passes, and solver-derived peephole hook
+# Arch-neutral run-time RVSDG (grv) IR core, expansions and shared passes
 # (package CORE, re-exported into ISEL when loaded; XSPE_CORE_GRV, not loaded into XSPE_CORE directly
 # because XSPE_FLOAT_MODEL / fmodel<model>.lisp selects build-time exact vs unsafe float contraction):
 set(XSPE_FLOAT_MODEL exact CACHE STRING "grv's float model: exact (each float kind its core meaning) or unsafe")
@@ -358,8 +360,12 @@ if(NOT XSPE_FLOAT_MODEL MATCHES "^(exact|unsafe)$")
 endif()
 set(XSPE_CORE_FMODEL_EXACT ${CMAKE_CURRENT_LIST_DIR}/core/fmodelexact.lisp)
 set(XSPE_CORE_FMODEL_UNSAFE ${CMAKE_CURRENT_LIST_DIR}/core/fmodelunsafe.lisp)
+# the rules of grv.lisp's switch that the build finds and proves (core/grvfind.lisp, #6028): written before ctil itself is made
+# (cmake/grvfound.cmake), so no build has a ctil and not this file. It comes before grv.lisp in every list of grv's files
+set(XSPE_GRV_FOUND ${XSPE_GEN_DIR}/grvfound.lisp)
 set(XSPE_CORE_GRV
     ${CMAKE_CURRENT_LIST_DIR}/core/fmodel${XSPE_FLOAT_MODEL}.lisp
+    ${XSPE_GRV_FOUND}
     ${CMAKE_CURRENT_LIST_DIR}/core/grv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/covshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/envshade.lisp
@@ -368,7 +374,6 @@ set(XSPE_CORE_GRV
     ${CMAKE_CURRENT_LIST_DIR}/core/grvpass.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvwalk.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvcbfold.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/grvpeep.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvcover.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvenc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvdecl.lisp
