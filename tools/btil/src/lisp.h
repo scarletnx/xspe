@@ -426,6 +426,7 @@ int pv_zero_at(L v, size_t i);         /* whether element I's bytes are all zero
 static inline int arrp(L x) { return KIND(x) == K_VEC || KIND(x) == K_PVEC; }
 static inline size_t arr_n(L x) { return KIND(x) == K_VEC ? VEC_N(x) : PVEC_N(x); }
 static inline L arr_ref(L x, size_t i) { return KIND(x) == K_VEC ? VEC_P(x)[i] : pv_ref(x, i); }
+void *pv_buf(L v);
 void arr_set(L v, size_t i, L x, L form);
 /* C-side interning: a name starting with ':' is a keyword, any other name a
  * COMMON-LISP symbol (ctil's own builtins live there) */

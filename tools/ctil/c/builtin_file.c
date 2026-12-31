@@ -80,7 +80,7 @@ DEF(p_read_sequence)
 	if (end > len)
 		ctil_error(form, "READ-SEQUENCE: end %zu past the length %zu", end, len);
 	if (KIND(seq) == K_PVEC && PVEC_TYPE(seq) == 8 && start <= end) { /* bytes: read in one call */
-		size_t got = fread((char *)PVEC_P(seq) + start, 1, end - start, f);
+		size_t got = fread((char *)pv_buf(seq) + start, 1, end - start, f);
 		if (got > 0)
 			PVEC_DIRTY(seq) = 1;
 		return mk_int64((int64_t)(start + got));

@@ -983,11 +983,15 @@ L btil_reverse(L x, L form)
 	if (KIND(x) == K_PVEC) {
 		L v = mk_pvec(PVEC_N(x), PVEC_TYPE(x));
 		size_t i, n = PVEC_N(x), w = pv_size(PVEC_TYPE(x));
+		char *dst;
+		const char *src;
 		if (!PVEC_DIRTY(x))
 			return v;
 		PVEC_DIRTY(v) = 1;
+		dst = (char *)pv_buf(v);
+		src = (const char *)pv_buf(x);
 		for (i = 0; i < n; i++)
-			memcpy((char *)PVEC_P(v) + i * w, (char *)PVEC_P(x) + (n - 1 - i) * w, w);
+			memcpy(dst + i * w, src + (n - 1 - i) * w, w);
 		return v;
 	}
 	for (; CONSP(x); x = CDR(x))
@@ -1012,12 +1016,14 @@ L btil_nreverse(L x, L form)
 	}
 	if (KIND(x) == K_PVEC) {
 		size_t i, n = PVEC_N(x), w = pv_size(PVEC_TYPE(x));
+		char *base;
 		if (!PVEC_DIRTY(x))
 			return x;
+		base = (char *)pv_buf(x);
 		for (i = 0; i < n / 2; i++) {
 			char tmp[8];
-			char *a = (char *)PVEC_P(x) + i * w;
-			char *b = (char *)PVEC_P(x) + (n - 1 - i) * w;
+			char *a = base + i * w;
+			char *b = base + (n - 1 - i) * w;
 			memcpy(tmp, a, w);
 			memcpy(a, b, w);
 			memcpy(b, tmp, w);
@@ -1656,7 +1662,7 @@ DEF(p_subseq)
 		v = mk_pvec((size_t)(end - start), PVEC_TYPE(x));
 		if (PVEC_DIRTY(x)) {
 			PVEC_DIRTY(v) = 1;
-			memcpy(PVEC_P(v), (char *)PVEC_P(x) + (size_t)start * w, (size_t)(end - start) * w);
+			memcpy(pv_buf(v), (const char *)pv_buf(x) + (size_t)start * w, (size_t)(end - start) * w);
 		}
 		return v;
 	}
@@ -1822,8 +1828,11 @@ DEF(p_make_packed)
 	if (pv_zero_at(v, 0))
 		return v;
 	PVEC_DIRTY(v) = 1;
-	for (w = pv_size(type), i = 1; i < (size_t)n; i++)
-		memcpy((char *)PVEC_P(v) + i * w, PVEC_P(v), w);
+	{
+		char *base = (char *)pv_buf(v);
+		for (w = pv_size(type), i = 1; i < (size_t)n; i++)
+			memcpy(base + i * w, base, w);
+	}
 	return v;
 }
 

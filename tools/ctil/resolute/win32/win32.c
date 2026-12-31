@@ -33,6 +33,7 @@
 #include "win9x.h" /* Windows 98's forms of the NT 6 calls (a build for Windows 9x alone) */
 
 #include "ctilrt.h"
+#include "ctilvalloc.h"
 #include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
 #include "cputoport.h" /* host_cputopo_* runtime cluster probe */
 #include "win32.h"

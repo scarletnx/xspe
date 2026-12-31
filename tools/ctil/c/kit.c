@@ -50,7 +50,10 @@ void ctil_part_path(const char *out, int part, char *buf, size_t cap)
 static int elt_same(L v, size_t i, size_t j, lt *t)
 {
 	if (KIND(v) == K_PVEC && pv_raw(v, t)) {
-		size_t w = pv_size(PVEC_TYPE(v));
+		size_t w;
+		if (!PVEC_DIRTY(v) || !PVEC_P(v))
+			return 1;
+		w = pv_size(PVEC_TYPE(v));
 		return !memcmp((const char *)PVEC_P(v) + i * w, (const char *)PVEC_P(v) + j * w, w);
 	}
 	return leaf_same(arr_ref(v, i), arr_ref(v, j), t);
@@ -210,7 +213,7 @@ static long gzero_stores(sbuf *b, const char *lhs, L v, lt *t, L sname, long cou
 		    !is_wide_t(t->elem)) {
 			size_t w = pv_size(PVEC_TYPE(v));
 			const unsigned char *base = (const unsigned char *)PVEC_P(v);
-			if (!PVEC_DIRTY(v))
+			if (!PVEC_DIRTY(v) || !base)
 				return count;
 			for (i = 0; i < n; i = j) {
 				const unsigned char *pi = base + (size_t)i * w;
@@ -773,7 +776,7 @@ static void emit_gvars_block(FILE *out, sbuf *ginit)
 {
 	gvar *g;
 	for (g = gvars; g; g = g->next)
-		if (!pass_gvar(out, ginit, g, "CTIL_PART_VIS "))
+		if (!g->in_valloc && !pass_gvar(out, ginit, g, "CTIL_PART_VIS "))
 			emit_gvar_def(out, ginit, g, "CTIL_PART_VIS ");
 	emit_tls(out, "CTIL_PART_VIS ", 0);
 }
@@ -796,7 +799,7 @@ int pass_zeroed(sbuf *ginit, const gvar *g)
  * initialiser in .data */
 void pass_constructor(FILE *out, sbuf *ginit)
 {
-	if (!ginit->p)
+	if (!ginit->p || ginit->n == 0)
 		return;
 	fprintf(out, "\n__attribute__((constructor)) static void ctil_globals_init(void)\n{\n"
 		     "\t__asm__ __volatile__(\"\");\n%s}\n", ginit->p);
@@ -896,9 +899,12 @@ void emit_parts(FILE *out, lowered *p)
 		}
 	}
 	fprintf(tmp, "\n");
+	emit_valloc_arena_decls(tmp, p->n_valloc_arenas, 1);
 	for (g = gvars; g; g = g->next) {
 		char abuf[32];
 		const char *apfx = pass_gvar_align(g, abuf, sizeof abuf);
+		if (g->in_valloc)
+			continue;
 		if (g->is_host_var) {
 			emit_host_var_decl(tmp, g);
 			continue;
@@ -1021,6 +1027,7 @@ void emit_parts(FILE *out, lowered *p)
 	fprintf(tmp, "#define CTIL_PART0 1\n#include \"%s\"\n\n", sh_base);
 	if (part0_defs.p)
 		fputs(part0_defs.p, tmp);
+	emit_valloc_arena_defs(tmp, p->n_valloc_arenas, 1, &p->valloc_ginit);
 	emit_gvars_block(tmp, &p->ginit);
 	pass_constructor(tmp, &p->ginit);
 	fprintf(tmp, "\n");
@@ -1090,7 +1097,9 @@ int pass_program(FILE *out, lowered *p)
 	assign_spec_sections(p->sps, p->cnames, p->n);
 	if (ctil_opt.emit_parts <= 1 || p->engine || !ctil_opt.emit_out_path)
 		return 0;
+	p->n_valloc_arenas = classify_valloc_globals(&p->valloc_ginit);
 	entry_functions(p, 0);
 	emit_parts(out, p);
+	free(p->valloc_ginit.p);
 	return 1;
 }

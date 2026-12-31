@@ -5820,7 +5820,7 @@ int value_zero(L v, lt *t)
 			if ((long)arr_n(v) != t->n)
 				return 0;
 			if (KIND(v) == K_PVEC && pv_raw(v, t->elem)) {
-				if (!PVEC_DIRTY(v))
+				if (!PVEC_DIRTY(v) || !PVEC_P(v))
 					return 1;
 				{
 					size_t bytes = arr_n(v) * pv_size(PVEC_TYPE(v)), off = 0;
@@ -6179,14 +6179,184 @@ void emit_gvar_def(FILE *out, sbuf *ginit, const gvar *g, const char *storage)
 	free(b.p);
 }
 
-/* the globals that are not in the engine's arena */
+/* the globals that are not in the engine's or valloc's arenas */
 static void emit_gvars(FILE *out, sbuf *ginit)
 {
 	gvar *g;
 	for (g = gvars; g; g = g->next)
-		if (!g->in_engine_arena && !pass_gvar(out, ginit, g, "static "))
+		if (!g->in_engine_arena && !g->in_valloc && !pass_gvar(out, ginit, g, "static "))
 			emit_gvar_def(out, ginit, g, "static ");
 	pass_tls(out);
+}
+
+#define CTIL_VALLOC_MIN_BYTES 4096u
+#define CTIL_VALLOC_ARENA_MAX ((size_t)1024u * 1024u * 1024u)
+
+static int sym_in_spec(L sym, L parts)
+{
+	for (; CONSP(parts); parts = CDR(parts)) {
+		L p = CAR(parts);
+		if (p == sym)
+			return 1;
+		if (STRP(p) && SYM_HOME(sym) && !strcmp(SYM_HOME(sym)->name, STR_P(p)))
+			return 1;
+	}
+	return 0;
+}
+
+static size_t lt_approx_bytes(const lt *t)
+{
+	if (!t)
+		return 0;
+	switch (t->k) {
+	case LT_INT:
+		if (t->bits <= 8)
+			return 1;
+		if (t->bits <= 16)
+			return 2;
+		if (t->bits <= 32)
+			return 4;
+		if (t->bits <= 64)
+			return 8;
+		return (size_t)((t->bits + 7) / 8);
+	case LT_BOOL:
+	case LT_NIL:
+		return 1;
+	case LT_F32:
+	case LT_KW:
+		return 4;
+	case LT_F64:
+		return 8;
+	case LT_STR:
+		return sizeof(void *);
+	case LT_ARRAY: {
+		size_t esz = lt_approx_bytes(t->elem), n = t->n > 0 ? (size_t)t->n : 0;
+		if (esz == 0 || n == 0)
+			return 0;
+		if (n > SIZE_MAX / esz)
+			return SIZE_MAX;
+		return n * esz;
+	}
+	case LT_STRUCT: {
+		slayout *ly = get_slayout(t->sname);
+		size_t sum = 0;
+		int i;
+		for (i = 0; i < ly->nslots; i++) {
+			size_t ssz = lt_approx_bytes(ly->slots[i].t);
+			if (ssz > SIZE_MAX - sum)
+				return SIZE_MAX;
+			sum += ssz;
+		}
+		return sum;
+	}
+	default:
+		return 0;
+	}
+}
+
+/* Standalone program globals opted into virtual-memory reservation (core:define-valloc):
+ * pack zero- or gzero-initialised aggregate globals outside *CTIL-STATE*, TLS and host vars
+ * into <= 1 GiB arena structs allocated lazily at entry via CTIL_N(valloc), keeping static .bss
+ * and PE/ELF image span tiny while staying below 2 GiB per struct (x86-64 disp32 / xcc offsets). */
+int classify_valloc_globals(sbuf *z_out)
+{
+	L va = sym_in("CORE", "*CTIL-VALLOC*");
+	L vspec = va != ABSENT && (SYM_FLAGS(va) & SF_BOUND) ? SYM_VALUE(va) : NIL;
+	gvar *g;
+	int narenas = 0;
+	size_t cur_bytes = 0;
+	unsigned cur_field = 0;
+	for (g = gvars; g; g = g->next) {
+		size_t sz;
+		g->in_valloc = 0;
+		g->valloc_arena = 0;
+		g->valloc_field = 0;
+		if (vspec == NIL || g->is_tls || g->is_host_var)
+			continue;
+		if (pass_in_state(g))
+			continue;
+		if (!sym_in_spec(g->sym, vspec))
+			continue;
+		if (g->t->k != LT_STRUCT && !(g->t->k == LT_ARRAY && g->t->elem->k != LT_ARRAY))
+			continue;
+		sz = lt_approx_bytes(g->t);
+		if (sz < CTIL_VALLOC_MIN_BYTES)
+			continue;
+		if (!value_zero(SYM_VALUE(g->sym), g->t) && !pass_zeroed(z_out, g))
+			continue;
+		if (narenas == 0) {
+			narenas = 1;
+			cur_bytes = 0;
+			cur_field = 0;
+		} else if (cur_field > 0 && (sz > CTIL_VALLOC_ARENA_MAX - cur_bytes)) {
+			narenas++;
+			cur_bytes = 0;
+			cur_field = 0;
+		}
+		g->in_valloc = 1;
+		g->valloc_arena = narenas - 1;
+		g->valloc_field = cur_field++;
+		cur_bytes = sz > SIZE_MAX - cur_bytes ? SIZE_MAX : cur_bytes + sz;
+	}
+	return narenas;
+}
+
+void emit_valloc_arena_decls(FILE *out, int narenas, int is_shared)
+{
+	int a;
+	gvar *g;
+	if (narenas <= 0)
+		return;
+	for (a = 0; a < narenas; a++) {
+		fprintf(out, "struct ctil_valloc_arena_%d {\n", a);
+		for (g = gvars; g; g = g->next) {
+			char abuf[32];
+			const char *apfx;
+			if (!g->in_valloc || g->valloc_arena != a)
+				continue;
+			apfx = pass_gvar_align(g, abuf, sizeof abuf);
+			if (g->t->k == LT_STRUCT)
+				fprintf(out, "\t%sstruct %s m_%u;\n", apfx, struct_cname(g->t->sname), g->valloc_field);
+			else
+				fprintf(out, "\t%s%s m_%u[%ld];\n", apfx,
+					g->t->elem->k == LT_STRUCT ? fmt("struct %s", struct_cname(g->t->elem->sname))
+								   : lt_ctype(g->t->elem),
+					g->valloc_field, g->t->n);
+		}
+		fprintf(out, "};\n");
+		if (is_shared)
+			fprintf(out, "extern CTIL_PART_VIS struct ctil_valloc_arena_%d *ctil_va_%d;\n", a, a);
+		else
+			fprintf(out, "static struct ctil_valloc_arena_%d *ctil_va_%d;\n", a, a);
+	}
+	for (g = gvars; g; g = g->next)
+		if (g->in_valloc)
+			fprintf(out, "#define %s (ctil_va_%d->m_%u)\n", g->cname, g->valloc_arena, g->valloc_field);
+	fprintf(out, "\n");
+}
+
+void emit_valloc_arena_defs(FILE *out, int narenas, int is_part0, sbuf *valloc_ginit)
+{
+	int a;
+	if (narenas <= 0)
+		return;
+	if (is_part0) {
+		for (a = 0; a < narenas; a++)
+			fprintf(out, "CTIL_PART_VIS struct ctil_valloc_arena_%d *ctil_va_%d;\n", a, a);
+	}
+	fprintf(out, "static int ctil_valloc_done;\n"
+		     "static void ctil_valloc_init(void)\n{\n"
+		     "\tif (ctil_valloc_done)\n\t\treturn;\n"
+		     "\tctil_valloc_done = 1;\n");
+	for (a = 0; a < narenas; a++)
+		fprintf(out, "\tctil_va_%d = (struct ctil_valloc_arena_%d *)CTIL_N(valloc)(sizeof *ctil_va_%d);\n",
+			a, a, a);
+	if (valloc_ginit->p && valloc_ginit->n > 0)
+		fputs(valloc_ginit->p, out);
+	free(valloc_ginit->p);
+	valloc_ginit->p = NULL;
+	valloc_ginit->n = valloc_ginit->cap = 0;
+	fprintf(out, "}\n\n");
 }
 
 /* Engine globals that belong in a lazy virtual-memory arena (ctil_valloc): zero-initialised or
@@ -6283,6 +6453,8 @@ void entry_functions(lowered *p, int arena)
 		sb_printf(&p->wrappers, "%s)\n{\n", i ? "" : "void");
 		if (arena)
 			sb_add(&p->wrappers, "\tif (!ctil_engine_arena_p)\n\t\tctil_engine_arena_init();\n");
+		else if (p->n_valloc_arenas > 0)
+			sb_add(&p->wrappers, "\tif (!ctil_valloc_done)\n\t\tctil_valloc_init();\n");
 		sb_printf(&p->wrappers, "\t%s%s(", vd ? "" : "return ", sp->cname);
 		for (i = 0; i < sp->nargs; i++)
 			sb_printf(&p->wrappers, "%sa%d", i ? ", " : "", i);
@@ -6298,6 +6470,7 @@ static void emit_program(FILE *final, lowered *p)
 	spec *s;
 	if (!out)
 		ctil_error(ABSENT, "cannot make a temporary file");
+	p->n_valloc_arenas = !p->engine ? classify_valloc_globals(&p->valloc_ginit) : 0;
 	entry_functions(p, arena);
 	setvbuf(out, NULL, _IOFBF, 262144);
 	setvbuf(final, NULL, _IOFBF, 262144);
@@ -6308,10 +6481,13 @@ static void emit_program(FILE *final, lowered *p)
 	for (s = specs; s; s = s->next)
 		fprintf(out, "%s%s;\n", pass_spec_attr(s), s->proto);
 	fprintf(out, "\n");
-	if (p->engine)
+	if (p->engine) {
 		(void)emit_engine_gvars_block(out, &p->ginit);
-	else
+	} else {
+		emit_valloc_arena_decls(out, p->n_valloc_arenas, 0);
+		emit_valloc_arena_defs(out, p->n_valloc_arenas, 0, &p->valloc_ginit);
 		emit_gvars(out, &p->ginit);
+	}
 	pass_constructor(out, &p->ginit);
 	fprintf(out, "\n");
 	emit_state(out);
@@ -6329,6 +6505,7 @@ static void emit_program(FILE *final, lowered *p)
 	free(p->wrappers.p);
 	free(p->protos.p);
 	free(p->ginit.p);
+	free(p->valloc_ginit.p);
 }
 
 void lower_program(FILE *out, const char *resolutes, const char *engine)

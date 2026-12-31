@@ -13,6 +13,11 @@
 
 (in-package :xcc)
 
+;; Large mutable pools live in demand-committed virtual address space (CTIL_N(valloc): mmap / VirtualAlloc)
+;; rather than static .bss so xcc stays well under 2 GiB small-code-model / PE32+ / Android image limits
+;; while keeping every explicit capacity bound intact (#6392).
+(define-valloc :packages (:xcc))
+
 ;;; ---- capacities -----------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

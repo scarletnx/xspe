@@ -20,6 +20,7 @@
 #endif
 
 #include "ctilrt.h"
+#include "ctilvalloc.h"
 #include "cpuidrt.h"
 #include "unix.h"
 

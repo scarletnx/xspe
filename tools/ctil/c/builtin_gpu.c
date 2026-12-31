@@ -304,11 +304,11 @@ DEF(p_gpu_dispatch)
 
 	memset(&desc, 0, sizeof desc);
 	desc.slot_index = (uint32_t)slot_idx;
-	desc.code = PVEC_P(av[1]);
+	desc.code = pv_buf(av[1]);
 	desc.code_bytes = (uint32_t)spv_n * (uint32_t)sizeof(uint32_t);
-	desc.u0_words = av[3] != NIL ? (const uint32_t *)PVEC_P(av[3]) : NULL;
+	desc.u0_words = av[3] != NIL ? (const uint32_t *)pv_buf(av[3]) : NULL;
 	desc.u0_word_count = (uint32_t)u0_n;
-	desc.buf_words = (uint32_t *)PVEC_P(av[5]);
+	desc.buf_words = (uint32_t *)pv_buf(av[5]);
 	desc.buf_word_count = (uint32_t)buf_n;
 	desc.groups_x = (uint32_t)groups_x;
 	desc.groups_y = 1u;

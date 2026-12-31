@@ -8,6 +8,8 @@
 
 (in-package :xcc.cxx)
 
+(define-valloc :packages (:xcc.cxx))
+
 ;;; ---- the token kinds ----------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

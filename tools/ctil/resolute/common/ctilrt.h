@@ -257,6 +257,11 @@ void CTIL_N(trap_host)(const char *what, const char *where);
 #define CTIL_TRAP_HOST(what, where) CTIL_N(trap)(what, where)
 #endif
 
+/* Demand-committed virtual-memory reservation for large zero-initialised tables
+ * (core:define-valloc): mmap(MAP_PRIVATE|MAP_ANON|MAP_NORESERVE) on POSIX,
+ * VirtualAlloc(MEM_RESERVE) + 64 KiB VEH demand-commit on Windows, calloc fallback elsewhere. */
+void *CTIL_N(valloc)(size_t bytes);
+
 /* Generated entry wrappers whose address is taken (%entry-address) are called
  * by x86-64 recompiled code with the System V AMD64 ABI, so on Windows x64
  * they must carry sysv_abi (matching win32.c's host_code_run / chain). */

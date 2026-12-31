@@ -1624,13 +1624,23 @@ size_t pv_size(int type)
 	return bits <= 8 ? 1 : bits <= 16 ? 2 : bits <= 32 ? 4 : 8;
 }
 
+void *pv_buf(L v)
+{
+	void *p = PVEC_P(v);
+	if (!p) {
+		size_t n = PVEC_N(v), w = pv_size(PVEC_TYPE(v));
+		p = calloc(n ? n : 1, w);
+		if (!p)
+			ctil_error(ABSENT, "no memory for a packed vector of %zu elements of %zu bytes", n, w);
+		PVEC_P(v) = p;
+	}
+	return p;
+}
+
 L mk_pvec(size_t n, int type)
 {
 	L o = new_obj(K_PVEC);
-	void *p = calloc(n ? n : 1, pv_size(type));
-	if (!p)
-		ctil_error(ABSENT, "no memory for a packed vector of %zu elements of %zu bytes", n, pv_size(type));
-	PVEC_P(o) = p;
+	PVEC_P(o) = NULL;
 	PVEC_N(o) = n;
 	PVEC_TYPE(o) = (signed char)type;
 	PVEC_DIRTY(o) = 0;
@@ -1692,6 +1702,8 @@ static uint64_t pv_word(L v, size_t i)
 {
 	const void *p = PVEC_P(v);
 	int type = PVEC_TYPE(v), size = (int)pv_size(type);
+	if (!p)
+		return 0;
 	switch (type < 0 ? -size : size) {
 	case 1:
 		return ((const uint8_t *)p)[i];
@@ -1718,7 +1730,10 @@ iv pv_int(L v, size_t i)
 
 double pv_float(L v, size_t i)
 {
-	return PVEC_TYPE(v) == PV_SINGLE ? (double)((const float *)PVEC_P(v))[i] : ((const double *)PVEC_P(v))[i];
+	const void *p = PVEC_P(v);
+	if (!p)
+		return 0.0;
+	return PVEC_TYPE(v) == PV_SINGLE ? (double)((const float *)p)[i] : ((const double *)p)[i];
 }
 
 L pv_ref(L v, size_t i)
@@ -1733,7 +1748,7 @@ L pv_ref(L v, size_t i)
 
 void pv_put(L v, size_t i, L x)
 {
-	void *p = PVEC_P(v);
+	void *p;
 	int type = PVEC_TYPE(v);
 	uint64_t w;
 	if (type == PV_SINGLE) {
@@ -1742,6 +1757,7 @@ void pv_put(L v, size_t i, L x)
 			PVEC_DIRTY(v) = 1;
 		else if (!PVEC_DIRTY(v))
 			return;
+		p = pv_buf(v);
 		((float *)p)[i] = f;
 		return;
 	}
@@ -1751,6 +1767,7 @@ void pv_put(L v, size_t i, L x)
 			PVEC_DIRTY(v) = 1;
 		else if (!PVEC_DIRTY(v))
 			return;
+		p = pv_buf(v);
 		((double *)p)[i] = d;
 		return;
 	}
@@ -1759,6 +1776,7 @@ void pv_put(L v, size_t i, L x)
 		PVEC_DIRTY(v) = 1;
 	else if (!PVEC_DIRTY(v))
 		return;
+	p = pv_buf(v);
 	switch (pv_size(type)) {
 	case 1:
 		((uint8_t *)p)[i] = (uint8_t)w;
@@ -1778,7 +1796,10 @@ void pv_put(L v, size_t i, L x)
 int pv_zero_at(L v, size_t i)
 {
 	size_t w = pv_size(PVEC_TYPE(v)), k;
-	const unsigned char *b = (const unsigned char *)PVEC_P(v) + i * w;
+	const unsigned char *b;
+	if (!PVEC_P(v))
+		return 1;
+	b = (const unsigned char *)PVEC_P(v) + i * w;
 	for (k = 0; k < w; k++)
 		if (b[k])
 			return 0;

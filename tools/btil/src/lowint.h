@@ -57,6 +57,9 @@ typedef struct gvar {
 	int is_host_var;
 	int is_volatile;
 	int8_t in_engine_arena;
+	int8_t in_valloc;
+	int valloc_arena;
+	unsigned valloc_field;
 	const char *host_cname;
 	struct gvar *next;
 } gvar;
@@ -147,6 +150,8 @@ typedef struct {
 	lt ***plts;
 	sbuf wrappers, protos; /* the entries' C functions */
 	sbuf ginit;	       /* stores that set the nonzero parts of large globals */
+	sbuf valloc_ginit;     /* stores that set the nonzero parts of valloc arena globals */
+	int n_valloc_arenas;
 } lowered;
 
 static inline size_t sym_hash_l(L s)
@@ -272,6 +277,9 @@ FILE *ctil_tmpfile(void);
 void emit_pfx_copy(FILE *src, FILE *dst);
 void emit_preamble(FILE *out, const char *resolutes, const char *engine);
 void emit_gvar_def(FILE *out, sbuf *ginit, const gvar *g, const char *storage);
+int classify_valloc_globals(sbuf *z_out);
+void emit_valloc_arena_decls(FILE *out, int narenas, int is_shared);
+void emit_valloc_arena_defs(FILE *out, int narenas, int is_part0, sbuf *valloc_ginit);
 void entry_functions(lowered *p, int arena);
 
 #endif

@@ -141,6 +141,10 @@
 (defvar *ctil-tls-globals* nil
   "Globals declared thread-local (each host thread gets its own copy in lowered C).")
 
+(defvar *ctil-valloc* nil
+  "Globals whose lowered C storage is demand-committed virtual address space (CTIL_N(valloc)):
+   package names (strings) and symbols.")
+
 (defvar *ctil-host-vars* nil
   "Globals shared between Lisp and the C resolutes: ((sym c-name tls-p volatile-p) ...).")
 
@@ -177,6 +181,13 @@
   "Mark global NAMES thread-local in lowered C (CTIL_TLS); each host thread owns its copy."
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (dolist (n ',names) (pushnew n *ctil-tls-globals*))
+     nil))
+
+(defmacro define-valloc (&key packages variables)
+  "Place zero- or gzero-initialised aggregate globals of PACKAGES and VARIABLES into
+   demand-committed virtual address space (CTIL_N(valloc)) instead of static .bss."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *ctil-valloc* (append ',(mapcar #'string packages) ',variables *ctil-valloc*))
      nil))
 
 ;; Declarative platform settings: each subsystem declares the settings its resolute reads, right beside its

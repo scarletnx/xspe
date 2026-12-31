@@ -39,35 +39,45 @@ elseif(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
 else()
     set(xcc_host_target_arg --set xcc-host-target=${XCC_HOST_TARGET_INDEX})
 endif()
-set(xcc_set ${xcc_host_target_arg}
-    --set xcc-text=50331648
-    --set xcc-sbuf=2097152
-    --set xcc-syn=4194304
-    --set xcc-tok-m=524288
-    --set xcc-tok-t=8388608
-    --set xcc-nodes=11534336
-    --set xcc-lists=6291456
-    --set xcc-rawinit=20971520
-    --set xcc-words=12582912
-    --set xcc-data=33554432)
+# Large xcc pools live in demand-committed virtual address space (define-valloc: mmap / VirtualAlloc), so
+# 64-bit builds across Linux, macOS and Windows share full capacities (enough for xcc to rebuild itself from
+# another tree, #6392) with near-zero static .bss and zero upfront commit charge. 32-bit hosts keep smaller
+# bounds to stay within 32-bit virtual address space.
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(xcc_set ${xcc_host_target_arg}
+        --set xcc-text=50331648
+        --set xcc-sbuf=2097152
+        --set xcc-syn=4194304
+        --set xcc-tok-m=524288
+        --set xcc-tok-t=8388608
+        --set xcc-nodes=8388608
+        --set xcc-lists=4194304
+        --set xcc-rawinit=20971520
+        --set xcc-words=12582912
+        --set xcc-data=33554432)
+else()
+    set(xcc_set ${xcc_host_target_arg}
+        --set xcc-text=134217728
+        --set xcc-sbuf=2097152
+        --set xcc-syn=16777216
+        --set xcc-tok-m=524288
+        --set xcc-tok-t=33554432
+        --set xcc-nodes=16777216
+        --set xcc-lists=8388608
+        --set xcc-syms=2097152
+        --set xcc-rawinit=20971520
+        --set xcc-words=25165824
+        --set xcc-data=67108864
+        --set xcc-cxx-nodes=4194304 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
+        --set xcc-cxx-pool=1048576 --set xcc-cxx-x=2097152 --set xcc-cxx-lp=8388608 --set xcc-cxx-str=1048576
+        --set xcc-cxx-ent2=1572864 --set xcc-cxx-n2=4194304 --set xcc-cxx-sp=262144)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND xcc_set --set xcc-host-linux=1
-        --set xcc-cxx-nodes=4194304 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
-        --set xcc-cxx-pool=1048576 --set xcc-cxx-x=2097152 --set xcc-cxx-lp=8388608 --set xcc-cxx-str=1048576
-        --set xcc-cxx-ent2=1572864 --set xcc-cxx-n2=4194304 --set xcc-cxx-sp=262144)
+    list(APPEND xcc_set --set xcc-host-linux=1)
 elseif(APPLE)
-    list(APPEND xcc_set --set xcc-host-apple=1
-        --set xcc-cxx-nodes=4194304 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
-        --set xcc-cxx-pool=1048576 --set xcc-cxx-x=2097152 --set xcc-cxx-lp=8388608 --set xcc-cxx-str=1048576
-        --set xcc-cxx-ent2=1572864 --set xcc-cxx-n2=4194304 --set xcc-cxx-sp=262144)
+    list(APPEND xcc_set --set xcc-host-apple=1)
 elseif(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
-    # Windows PE32+ loader rejects images whose SizeOfImage exceeds ~1920 MiB (WinError 193)
-    list(APPEND xcc_set --set xcc-host-win32=1
-        --set xcc-words=16777216
-        --set xcc-cxx-nodes=131072 --set xcc-cxx-tokens=131072 --set xcc-cxx-names=32768
-        --set xcc-cxx-pool=65536 --set xcc-cxx-x=65536 --set xcc-cxx-lp=131072 --set xcc-cxx-str=65536
-        --set xcc-cxx-ent2=131072 --set xcc-cxx-sc2=65536 --set xcc-cxx-n2=262144 --set xcc-cxx-sp=32768
-        --set xcc-rust-bits=131072 --set xcc-rust-tokens=131072 --set xcc-rust-pool=131072 --set xcc-rust-nodes=131072)
+    list(APPEND xcc_set --set xcc-host-win32=1)
 endif()
 
 # with XSPE_TOOLS_CC=xcc, ctil is made by xcc through cbcaot: ctil2 lowers xcc (as tools/cbcaot does)

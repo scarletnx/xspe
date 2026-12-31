@@ -124,6 +124,7 @@ static inline void wmem_armed_clear_range(uint64_t pa, uint64_t bytes)
 #ifndef MAP_NORESERVE
 #define MAP_NORESERVE 0
 #endif
+#include "ctilvalloc.h"
 
 uint8_t *CTIL_N(mem);
 uint32_t CTIL_N(sched_wait_bucket_cnt)[64];

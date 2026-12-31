@@ -8,6 +8,8 @@
 
 (in-package :xcc.rust)
 
+(define-valloc :packages (:xcc.rust))
+
 ;;; ---- the token kinds ----------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
