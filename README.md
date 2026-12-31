@@ -24,7 +24,7 @@ repository, shows how much of each ISA and machine is described.
 |---|---|
 | [docs/README.md](docs/README.md) | **Every document, by subject** |
 | [docs/run.md](docs/run.md) | Building and running a kit: modes, options, settings, keys, save states |
-| [tools/gui/README.md](tools/gui/README.md) | The kit builder: a window or a command line that builds a kit with the system's `cc` and no CMake |
+| [tools/gui/README.md](tools/gui/README.md) | The GUI and kit builder: native Lisp Console OS front end ([tools/gui/src/README.md](tools/gui/src/README.md), zero SDL 3) and `xmbtools` CMake-free builder |
 | [docs/systems/machines.md](docs/systems/machines.md) | The machines; each has its page, `src/sys/<machine>/README.md` |
 | [docs/design.md](docs/design.md) | The design and the repository's layout |
 | [docs/isa.md](docs/isa.md) | Adding an ISA |

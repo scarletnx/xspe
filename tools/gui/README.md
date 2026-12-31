@@ -8,21 +8,36 @@ shows each command that it runs and that command's output.
 
 It has these programs:
 
-- `xmb` is the GUI: SDL 3 and FreeType, with the cross bar of RetroArch's
-  legacy XMB menu (see [The cross-bar GUI](#the-cross-bar-gui)). On MS-DOS
-  it draws on the VGA itself (see [On MS-DOS](#on-ms-dos)). It also has the
-  tools of the command line (see [Without a window](#without-a-window)).
+- **The native Lisp Console OS GUI** (`tools/gui/src/`, see
+  [tools/gui/src/README.md](src/README.md)): lowered to C99 by `ctil` with
+  zero SDL 3 and zero FreeType dependencies, rendering directly onto each
+  system's native window and input host (`XSPE_XMB_RELEASE`,
+  `XSPE_BUILD_XMB_LISP`). Linux and Windows release archives ship it as
+  `xspe` (`xspe-x11`, `xspe-wayland`) and `xspe.exe` beside `xmbtools`.
+  The target names (`xspe_xmb_lisp`, `XSPE_XMB_RELEASE`) stay from when it
+  started as a Lisp rewrite of `xmb`.
+- **`xmbtools`** (`make xmbtools`, `builder.rsp`): the headless C kit builder
+  and `libgit2` source updater (`cli.c`, `nofe.c`, `build.c`, `cmk.c`) that
+  both the command line and the Lisp GUI call to build kits with no CMake
+  (see [Without a window](#without-a-window)).
+- **`xmb`** (`make xmb`, `make dos`): the legacy C cross-bar GUI on SDL 3 and
+  FreeType (see [The cross-bar GUI](#the-cross-bar-gui)), still shipped for
+  macOS, Android, iOS, and MS-DOS VGA (`dosfe.c`, see [On MS-DOS](#on-ms-dos))
+  while those targets move to `tools/gui/src/`.
 
-The window in Motif's style on X11 and Windows, and the dumb GUI, were
-removed on 2026-12-13 (the user's choice). The MS-DOS GUI (`gui.exe`, with
-the Welcome, Kit manager, Board, Viewer, ISA and Compiler Explorer tabs)
-was removed after them, when `xmb` came to MS-DOS (the maintainer's choice).
-`xmb` replaces them all.
+The window in Motif's style on X11 and Windows, the dumb GUI, and the old
+MS-DOS GUI (`gui.exe`) were removed on 2026-12-13 (the user's choice).
 
 ```sh
-cd tools/gui && make        # xmb: POSIX make, pkg-config, SDL 3 and FreeType
-./xmb                       # the GUI
-./xmb --build ps3 hle       # the same build with no window
+# Native Lisp Console OS GUI (zero SDL 3, zero FreeType; Linux example)
+cmake -S . -B build -G Ninja -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE="linux_x11;linux_wayland"
+cmake --build build --target xspe_xmb_release
+cc -O2 @build/xmb-linux_wayland/menu.rsp -o xspe-wayland
+cc -O2 @build/xmb-linux_wayland/builder.rsp -o xmbtools
+
+# Headless C kit builder / CLI only, or legacy SDL 3 xmb
+cd tools/gui && make xmbtools
+./xmbtools --build ps3 hle
 ```
 
 The program finds the source tree in this order:
@@ -692,6 +707,7 @@ Linking a target to a SHARED library directly is refused by name.
 
 | File | What it is |
 |---|---|
+| `src/` | The native Lisp Console OS GUI (`xspe_xmb_lisp`, `XSPE_XMB_RELEASE`, zero SDL 3 and zero FreeType): see [tools/gui/src/README.md](src/README.md) |
 | `cli.c`, `cli.h` | The tools of the command line: `--build`, `--options`, `--list`, `--describe`, `--machine-options`, `--accuracy`, `--isa-list`, `--sync`, `--unknown`, `-P`, `-E` |
 | `front.c`, `front.h` | What the front ends share: the program's path, the source tree and the build folder, the kits built, the children, `--build`, `--accuracy`, `--sync` and `--machine-options`; friendly accuracy presets (`Fast (HLE)` / `Balanced (MLE)` / `Accurate (LLE)`); and the shell of xmb: the consoles and kits, the games and their file extensions, the configuration, the build, source sync, a game and the options child, a file that a mode needs |
 | `sync.c`, `sync.h` | Source-tree auto-clone of one branch into `src/` (shallow by default), its update or switch to another branch, and the remote's branches, via `libgit2` (`#ifdef XSPE_HAVE_LIBGIT2`), with an offline/no-libgit2 fallback for MS-DOS and minimal builds |
