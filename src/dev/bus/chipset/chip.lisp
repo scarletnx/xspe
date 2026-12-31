@@ -3,10 +3,11 @@
 ;;;;
 ;;;;   (defchip (NAME ..)
 ;;;;     :pci (KIND CARD (FN RUN ..) ..)     a PCI device of the chip: the slot it is in (:northbridge, :southbridge ..)
-;;;;     :index (IP DP [:ldn REG] [:key-port P :keys (B ..)] [:twice t] (BANK [:rest V] RUN ..) ..)
+;;;;     :index (IP DP [:ldn REG] [:key-port P :keys (B ..)] [:twice t] [:lock (REG V)] (BANK [:rest V] RUN ..) ..)
 ;;;;                                         registers behind an index and a data port; with :LDN one bank a logical
 ;;;;                                         device; with :KEYS open after those bytes, closed after AAh; :TWICE, a
-;;;;                                         register changes at the second write of the data port in a row
+;;;;                                         register changes at the second write of the data port in a row; :LOCK, the
+;;;;                                         others change only while register REG, always writable, holds V
 ;;;;     :ram ((:read BASE SIZE BITS TRUTH) (:write ..) ..)   where the CPU meets RAM and not the bus
 ;;;;     :out ((OUTPUT DEFAULT BITS VALUES) ..))              SMRAM, the IDE channels
 ;;;;

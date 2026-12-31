@@ -30,13 +30,14 @@
                       (setq banks (append banks (bank-words kind (second v) (first f) 0 (rest f))))
                       (incf nb))))
             (:index
-             (let ((l (cddr v)) (ldn #xFFFF) (kp 0) (keys nil) (twice 0))
+             (let ((l (cddr v)) (ldn #xFFFF) (kp 0) (keys nil) (twice 0) (lock 0))
                (loop while (keywordp (car l))
                      do (ecase (car l) (:ldn (setq ldn (second l))) (:key-port (setq kp (second l)))
-                          (:keys (setq keys (second l))) (:twice (setq twice 1)))
+                          (:keys (setq keys (second l))) (:twice (setq twice 1))
+                          (:lock (setq lock (logior #x10000 (ash (second (second l)) 8) (first (second l))))))
                         (setq l (cddr l)))
                (setq index (list 1 (first v) (second v) ldn kp (length keys) twice
-                                 (or (first keys) 0) (or (second keys) 0)))
+                                 (or (first keys) 0) (or (second keys) 0) lock))
                (dolist (b l)
                  (let* ((rest (if (eq (second b) :rest) (third b) #xFF)) (runs (if (eq (second b) :rest) (cdddr b) (cdr b))))
                    (setq banks (append banks (bank-words 255 0 (first b) rest runs)))
@@ -106,7 +107,7 @@
 (defun chips-add (chip)
   "the board has the chip whose description is CHIP -> 1, or 0 when there is no room for it"
   (declare (type u32 chip))
-  (let* ((c *chips-n*) (at (aref *chip-dir* chip)) (p (+ at (if (= (tab at) 1) 9 1))) (nb (tab p)))
+  (let* ((c *chips-n*) (at (aref *chip-dir* chip)) (p (+ at (if (= (tab at) 1) 10 1))) (nb (tab p)))
     (declare (type u32 c at p nb))
     (when (or (>= c +chips-max+) (> (+ *banks-n* nb) +banks-max+)) (return-from chips-add 0))
     (setq p (+ p 1))
@@ -319,6 +320,10 @@
       (setf (aref *chip-second* c) 1)
       (return-from index-write nil))
     (setf (aref *chip-second* c) 0)
+    ;; the lock: 10000h + 100h value + register
+    (when (and (/= (ix c 9) 0) (/= r (logand (ix c 9) #xFF))
+               (/= (aref *reg* (+ (* 256 (bank-find c 255 0 0)) (logand (ix c 9) #xFF))) (ldb (byte 8 8) (ix c 9))))
+      (return-from index-write nil))
     (cond ((and (/= (ix c 3) #xFFFF) (= r (ix c 3)))
            (setf (aref *reg* (+ (* 256 (bank-find c 255 0 0)) r)) v))
           ((/= b 255) (when (= (reg-write b r v) 1) (chips-changed)))))

@@ -13,5 +13,10 @@ ok closed
 ok open after 55h 55h
 ok the index reads back
 ok closed after AAh
+ok :ALI1429 is described and fits
+ok locked: F8000h stays the firmware's
+ok unlocked: reads of F8000h from RAM
+ok and writes alone
+ok locked again
 ok 184 descriptions power on
 [exit 0]

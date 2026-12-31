@@ -39,6 +39,18 @@
   (chips-port-write #x3F0 #xAA)
   (check "closed after AAh" (chips-port-p #x3F1) nil))
 
+;; the M1429: shadowing is behind the lock in register 03h
+(defun put (r v) (chips-port-write #x22 r) (chips-port-write #x23 v))
+(board :ali1429)
+(put #x13 #x80) (put #x14 #x03)
+(check "locked: F8000h stays the firmware's" (chips-ram-p #xF8000 0) nil)
+(put #x03 #xC5) (put #x13 #x80) (put #x14 #x01)
+(check "unlocked: reads of F8000h from RAM" (list (chips-ram-p #xF8000 0) (chips-ram-p #xF8000 1) (chips-ram-p #xF0000 0)) '(t nil nil))
+(put #x14 #x02)
+(check "and writes alone" (list (chips-ram-p #xF8000 0) (chips-ram-p #xF8000 1)) '(nil t))
+(put #x03 #x00) (put #x14 #x00)
+(check "locked again" (chips-ram-p #xF8000 1) t)
+
 ;; every description fits the engine alone, and its rules run
 (dolist (c (chip-list))
   (chips-clear)
