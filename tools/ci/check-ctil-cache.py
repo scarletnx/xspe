@@ -29,8 +29,6 @@ import subprocess
 import sys
 
 MODES = ('--eval', '--emit', '--check')
-# Tracked in PR #6322 (which updates rec_bytes_r5900.out alongside adding -DCTIL_OPTS); drop once #6322 merges.
-PENDING_CTIL_OPTS = frozenset({'rec_bytes_r3000a', 'rec_bytes_r5900'})
 
 
 def is_ctil(path):
@@ -188,7 +186,7 @@ def check(tests, build_dir=None):
         if script and reads_cache(script, scripts) is False:
             refused.append((name, f'{script} is given -DRUN_CACHE and reads neither RUN_CACHE nor ctil_cache_args '
                                   '(tests/caches.cmake)'))
-        if script and reads_ctil_opts(script, scripts) is True and 'CTIL_OPTS' not in d and name not in PENDING_CTIL_OPTS:
+        if script and reads_ctil_opts(script, scripts) is True and 'CTIL_OPTS' not in d:
             refused.append((name, f'{script} reads CTIL_OPTS but test omits -DCTIL_OPTS=@${{xspe_ctil_optdir}}/{name}.rsp'))
     return refused, counts, off
 
