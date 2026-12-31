@@ -530,6 +530,9 @@
         (progn (setq *vkr-recs-b-pos* (+ at bytes)) at))))
 
 (defmacro present-raster-recs-put32 (at v) `(host-vkp-recs-put32 ,at ,v))
+(defmacro present-raster-recs-put-span (at words count)
+  "COUNT words from the start of WORDS into the records' buffer at byte AT, in one copy"
+  `(host-vkp-recs-put-span ,at ,words 0 ,count))
 
 (defun present-raster-recs-word (at)
   "u32 word index into binding 3 of recs byte offset AT"

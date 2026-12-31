@@ -35,7 +35,7 @@
     #:present-raster-up-word #:present-raster-up-same-chunk-p #:present-raster-xfer-slice-cap
     #:present-raster-recs-begin #:present-raster-recs-room-p #:present-raster-recs-flush
     #:present-raster-recs-alloc #:present-raster-recs-alloc-state
-    #:present-raster-recs-put32 #:present-raster-recs-word #:present-raster-dispatch-recs
+    #:present-raster-recs-put32 #:present-raster-recs-put-span #:present-raster-recs-word #:present-raster-dispatch-recs
     #:present-raster-dispatch #:present-raster-upload-begin #:present-raster-upload
     #:present-raster-read #:present-raster-output #:present-raster-hash-rgb
     #:present-raster-hash-later #:present-raster-hashes #:present-raster-hash-take

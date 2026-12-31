@@ -550,6 +550,9 @@
              (defun present-raster-recs-alloc (w) (declare (type u32 w) (ignore w)) #xFFFFFFFF)
              (defun present-raster-recs-alloc-state (w) (declare (type u32 w) (ignore w)) #xFFFFFFFF)
              (defun present-raster-recs-put32 (at v) (declare (type u32 at v) (ignore at v)) nil)
+             (defun present-raster-recs-put-span (at words count)
+               (declare (type u32 at count) (type (simple-array (unsigned-byte 32) (262144)) words) (ignore at words count))
+               nil)
              (defun present-raster-recs-word (at) (declare (type u32 at)) (ash at -2))
              (defun present-raster-dispatch-recs (p at w h) (declare (type u64 p) (type u32 at w h)) (present-raster-dispatch p at w h))))
 

@@ -1556,6 +1556,12 @@
     (block-write32 +am-card+ *amr-bo-recs* at v))
   nil)
 
+(defun present-raster-recs-put-span (at words count)
+  "COUNT words from the start of WORDS into *AMR-BO-RECS* at byte offset AT"
+  (declare (type u32 at count) (type (simple-array (unsigned-byte 32) (262144)) words))
+  (dotimes (i count) (present-raster-recs-put32 (+ at (* 4 i)) (aref words i)))
+  nil)
+
 (defun present-raster-recs-word (at)
   "u32 word index into binding 3 of recs byte offset AT"
   (declare (type u32 at))
