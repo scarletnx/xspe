@@ -69,8 +69,10 @@
 (in-package :isa.i386)
 
 ;; a model with IA-32e mode (:lm, model/qemu64.lisp): EFER's LME and LMA, CR8, the SYSCALL MSRs, 4-level
-;; paging (paging.lisp) and the 64-bit mode of the x86 guest (long.lisp)
-(defmacro lm-model-p () (if (member :lm (i386-model-features)) t nil))
+;; paging (paging.lisp) and the 64-bit mode of the x86 guest (long.lisp). Without the x86-sys switch that mode is not
+;; in the build: its registers are the x86 guest's (state.lisp), and the model is a processor without IA-32e mode
+(defmacro lm-model-p ()
+  (if (and (member :lm (i386-model-features)) (member :x86-sys (core::build-features))) t nil))
 
 ;; IA32_EFER's bits (Vol. 3A, 2.2.1, Table 2-1 *(unverified: Vol. 3A is not pinned)*): SCE (0, SYSCALL
 ;; and SYSRET), LME (8), LMA (10, read only: the processor's), NXE (11, the XD bit of paging)
@@ -260,7 +262,7 @@
   (declare (type i386 cpu))
   (dotimes (i 8) (setf (aref (i386-gprs cpu) i) 0))
   (p6msr-reset)
-  (setf (aref (i386-gprs cpu) 2) (if (lm-model-p) #x60FB1 +i386-signature+))
+  (setf (aref (i386-gprs cpu) 2) +i386-signature+)
   (dotimes (n 6)
     (setf (aref (i386-sel cpu) n) 0 (aref (i386-sbase cpu) n) 0 (aref (i386-slimit cpu) n) #xFFFF
           ;; present, read/write, accessed (CS: execute/read, accessed), 16-bit

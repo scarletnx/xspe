@@ -19,4 +19,5 @@
   :doc "QEMU's qemu64 (AMD family 15 model 107): the P6 base with MMX, SSE, SSE2, SSE3, CLFLUSH, SYSENTER; long mode"
   :base (:fpu :i486 :cpuid :cx8 :tsc :msr :cmov :pmc :i686 :mmx :sep :fxsr :sse :sse2 :sse3 :clfsh :lm :pat)
   :optional (:mmx :sep :fxsr :sse)
+  :signature #x60FB1
   :march ((() . "k8-sse3")))
