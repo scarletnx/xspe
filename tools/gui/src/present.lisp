@@ -179,8 +179,8 @@
   "the menu in its window until it ends -> the exit status"
   (declare (type xmb ui))
   (when (/= 0 (window-open)) (return-from show-menu (menu-refused "no window opens")))
-  (let ((status 0) (again 2) (seen 0) (shown 0))
-    (declare (type u32 status again) (type u64 seen shown))
+  (let ((status 0) (again 2) (last-size 0) (seen 0) (shown 0))
+    (declare (type u32 status again last-size) (type u64 seen shown))
     (setq *last-draw-usec* 0)
     (present:present-poll)
     (when (= 0 (start-look ui))
@@ -211,6 +211,7 @@
       ;; drawn again when something of it is another: once for each of the screen's two pictures
       (said-over ui (run:host-real-usec))
       (let* ((now (run:host-real-usec))
+             (wsize (window-size))
              (state (logior (logand #xFFFFF (ui-changes ui)) (ash (ui-status ui) 20)
                             (ash (logand 255 (aref (ui-pad ui) 1)) 32)
                             (ash (logand #xFFFF (host-win-get 0 win-head)) 40)))
@@ -221,8 +222,9 @@
                                  1 0)))
              (slow (gui.ui:pace-is-slow (the s32 (min 10000000 *last-draw-usec*)) refresh))
              (wave (the s32 (screen-alive ui))))
-        (declare (type u64 now state) (type s32 refresh wstate vsync slow wave))
-        (when (or (/= state seen) (= *moving* 1)) (setq again 2 seen state))
+        (declare (type u64 now state) (type u32 wsize) (type s32 refresh wstate vsync slow wave))
+        (when (or (/= state seen) (/= wsize last-size) (= *moving* 1))
+          (setq again 2 seen state last-size wsize))
         ;; Shared pacing rule (ui/pace.lisp): at most once per display refresh, wave at display rate in front
         ;; (or half when slow), 30 Hz when not in front, none when minimised.
         (let* ((active (the s32 (if (> again 0) 1 0)))

@@ -15,7 +15,8 @@
           icon-trash icon-jobs icon-limits icon-quit icon-more icon-disc icon-box icon-cart icon-window icon-hle
           icon-mle
           icon-lle icon-build icon-chip icon-clock icon-check icon-wrench icon-info icon-file icon-back icon-handheld
-          icon-arcade icon-computer icon-phone icon-home icon-plus icon-next icon-grid)
+          icon-arcade icon-computer icon-phone icon-home icon-plus icon-next icon-grid
+          icon-search icon-down icon-close)
 
 (defconstant white (rgb #xFFFFFF))
 (defconstant ink (rgb #x1B1322))
@@ -258,7 +259,19 @@
                     (declare (type s32 gap side radius x0 y0))
                     (dotimes (j 2)
                       (dotimes (i 2)
-                        (round-box (+ x0 (* i (+ side gap))) (+ y0 (* j (+ side gap))) side side radius *tone* a))))))))
+                        (round-box (+ x0 (* i (+ side gap))) (+ y0 (* j (+ side gap))) side side radius *tone* a)))))
+       (icon-search (let ((th (place (max 1.5d0 (* thin 1.3d0)))))
+                      (declare (type s32 th))
+                      (ring (- cx (* r 0.16d0)) (- cy (* r 0.16d0)) (* r 0.54d0) (max 1.5d0 (* thin 1.25d0)) *tone* a 0)
+                      (a-line 0.24d0 0.24d0 0.72d0 0.72d0 th)))
+       (icon-down (let ((th (place (max 1.5d0 (* thin 1.3d0)))))
+                    (declare (type s32 th))
+                    (a-line -0.44d0 -0.18d0 0d0 0.28d0 th)
+                    (a-line 0d0 0.28d0 0.44d0 -0.18d0 th)))
+       (icon-close (let ((th (place (max 1.5d0 (* thin 1.35d0)))))
+                     (declare (type s32 th))
+                     (a-line -0.44d0 -0.44d0 0.44d0 0.44d0 th)
+                     (a-line 0.44d0 -0.44d0 -0.44d0 0.44d0 th))))))
   nil)
 
 ;;; Declarative geometric game emblems (8 shapes matching xspe-ux-mockup GAME_EMBLEM_SHAPES)

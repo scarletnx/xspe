@@ -15,12 +15,140 @@
 (defconstant cat-settings (+ group-count 3))
 (defconstant cat-count (+ group-count 4))
 
-(declaim (type (simple-array u8 (16)) *cat-order* *cat-hidden* *bar*) (type u32 *bar-n* *items-of*))
+(declaim (type (simple-array u8 (16)) *cat-order* *cat-hidden* *bar*) (type u32 *bar-n* *items-of*)
+         (type u32 *lib-filter* *lib-sort* *lib-search-n* *lib-search-open*
+               *lib-menu* *lib-menu-row* *lib-menu-n*)
+         (type (simple-array u8 (64)) *lib-search*)
+         (type (simple-array u32 (4001)) *lib-order*)
+         (type (simple-array u32 (32)) *lib-menu-vals*))
 (defparameter *cat-order* (make-array 16 :element-type 'u8 :initial-element 0)) ; all of them, as they stand
 (defparameter *cat-hidden* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *bar* (make-array 16 :element-type 'u8 :initial-element 0)) ; those shown
 (defparameter *bar-n* 0)
 (defparameter *items-of* 99)            ; the category that *ITEMS* is made for
+(defparameter *lib-filter* machine-total) ; machine index, or MACHINE-TOTAL for All
+(defparameter *lib-sort* 0)             ; 0 = A-Z, 1 = System, 2 = Ready First
+(defparameter *lib-search* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *lib-search-n* 0)
+(defparameter *lib-search-open* 0)
+(defparameter *lib-menu* 0)             ; 0 = closed, 1 = Filter popover, 2 = Sort popover
+(defparameter *lib-menu-row* 0)
+(defparameter *lib-menu-n* 0)
+(defparameter *lib-menu-vals* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *lib-order* (make-array 4001 :element-type 'u32 :initial-element 0))
+
+(defun lib-reset ()
+  "Reset library console filter, sort order, quick search, and open popover."
+  (setq *lib-filter* machine-total *lib-sort* 0 *lib-search-n* 0 *lib-search-open* 0
+        *lib-menu* 0 *lib-menu-row* 0 *lib-menu-n* 0)
+  nil)
+
+(defun lib-game-machine (ui g)
+  "Resolved machine index (0..MACHINE-TOTAL-1) for 1-based game G (container sniff first), or MACHINE-TOTAL."
+  (declare (type xmb ui) (type u32 g))
+  (art-sniff-game g)
+  (let ((sn (aref *art-sys* g)))
+    (declare (type u16 sn))
+    (if (> sn 0)
+        (- sn 1)
+        (let ((fm (first-machine-for-game ui g)))
+          (declare (type u32 fm))
+          (if (> fm 0) (game-machine ui fm) machine-total)))))
+
+(defun lib-search-match-p (g)
+  "1 when 1-based game G display name contains *LIB-SEARCH* (ASCII case-insensitive), or when search is empty."
+  (declare (type u32 g))
+  (when (= *lib-search-n* 0) (return-from lib-search-match-p 1))
+  (let* ((ea (game-shown g))
+         (len (cstr-len ea slot-size))
+         (qn *lib-search-n*))
+    (declare (type u32 ea len qn))
+    (when (< len qn) (return-from lib-search-match-p 0))
+    (loop for i from 0 to (- len qn) do
+      (let ((ok 1))
+        (declare (type u32 ok))
+        (dotimes (j qn)
+          (let ((a (mem-read 8 (+ ea i j)))
+                (b (aref *lib-search* j)))
+            (declare (type u32 a b))
+            (when (and (>= a 65) (<= a 90)) (setq a (+ a 32)))
+            (when (and (>= b 65) (<= b 90)) (setq b (+ b 32)))
+            (when (/= a b) (setq ok 0) (return))))
+        (when (= ok 1) (return-from lib-search-match-p 1))))
+    0))
+
+(defun lib-filter-cycle (ui)
+  "Cycle *LIB-FILTER* across All and each console actually present in scanned games -> *LIB-FILTER*."
+  (declare (type xmb ui))
+  (let ((n (ui-games ui))
+        (cur *lib-filter*)
+        (next machine-total))
+    (declare (type u32 n cur next))
+    (when (= n 0) (setq *lib-filter* machine-total) (return-from lib-filter-cycle machine-total))
+    (let ((start (if (= cur machine-total) 0 (+ cur 1))))
+      (declare (type u32 start))
+      (dotimes (i n)
+        (let ((m (lib-game-machine ui (+ i 1))))
+          (declare (type u32 m))
+          (when (and (< m machine-total) (>= m start) (< m next))
+            (setq next m)))))
+    (setq *lib-filter* next)
+    (setf (aref (ui-cursor ui) (+ cat-games 1)) 1)
+    next))
+
+(defun lib-sort-cycle (ui)
+  "Cycle *LIB-SORT*: 0 (A-Z) -> 1 (System) -> 2 (Ready First) -> 0."
+  (declare (type xmb ui))
+  (setq *lib-sort* (if (>= *lib-sort* 2) 0 (+ *lib-sort* 1)))
+  (setf (aref (ui-cursor ui) (+ cat-games 1)) 1)
+  *lib-sort*)
+
+(defun lib-menu-open (ui kind)
+  "Open anchored Filter (KIND=1) or Sort (KIND=2) popover menu -> option count."
+  (declare (type xmb ui) (type u32 kind))
+  (setq *lib-search-open* 0 *lib-menu* kind *lib-menu-row* 0 *lib-menu-n* 0)
+  (cond
+    ((= kind 1)
+     (setf (aref *lib-menu-vals* 0) machine-total)
+     (setq *lib-menu-n* 1)
+     (let ((ng (ui-games ui)))
+       (declare (type u32 ng))
+       (dotimes (m machine-total)
+         (when (< *lib-menu-n* 32)
+           (let ((has 0))
+             (declare (type u32 has))
+             (dotimes (i ng)
+               (when (= (lib-game-machine ui (+ i 1)) m) (setq has 1) (return)))
+             (when (= has 1)
+               (when (= m *lib-filter*) (setq *lib-menu-row* *lib-menu-n*))
+               (setf (aref *lib-menu-vals* *lib-menu-n*) m)
+               (setq *lib-menu-n* (+ *lib-menu-n* 1))))))))
+    ((= kind 2)
+     (setf (aref *lib-menu-vals* 0) 0 (aref *lib-menu-vals* 1) 1 (aref *lib-menu-vals* 2) 2)
+     (setq *lib-menu-n* 3 *lib-menu-row* (min 2 *lib-sort*))))
+  *lib-menu-n*)
+
+(defun lib-menu-apply (ui idx)
+  "Apply popover menu item IDX (0-based) and close popover."
+  (declare (type xmb ui) (type u32 idx))
+  (when (< idx *lib-menu-n*)
+    (let ((v (aref *lib-menu-vals* idx)))
+      (declare (type u32 v))
+      (cond ((= *lib-menu* 1) (setq *lib-filter* v))
+            ((= *lib-menu* 2) (setq *lib-sort* v)))
+      (setf (aref (ui-cursor ui) (+ cat-games 1)) 1)))
+  (setq *lib-menu* 0)
+  nil)
+
+(defun lib-key-to-ascii (key)
+  "Map USB HID keycode KEY to lowercase ASCII byte for quick search, or 0."
+  (declare (type u32 key))
+  (cond ((and (>= key 4) (<= key 29)) (+ 97 (- key 4)))   ; a..z
+        ((and (>= key 30) (<= key 38)) (+ 49 (- key 30))) ; 1..9
+        ((= key 39) 48)                                    ; 0
+        ((= key 44) 32)                                    ; space
+        ((= key 45) 45)                                    ; '-'
+        (t 0)))
 
 (defmacro cat-word (c id name)
   "to the line: the category C's ID for the settings, or its NAME"
@@ -494,31 +622,71 @@
 (defparameter *format-value* (make-array 64 :element-type 'u32 :initial-element 0))
 (defparameter *format-about* (make-array 4160 :element-type 'u32 :initial-element 0)) ; the format, and 64 times the folder
 
+(defun emit-game-row (ui g)
+  "Append one 1-based game G into *ITEMS*."
+  (declare (type xmb ui) (type u32 g))
+  (let* ((i (- g 1)) (format (game-format g)) (folder (game-folder g)) (kind (aref *format-kinds* format))
+         (ext (slot-address ui (+ 672 format))) (n (cstr-len ext slot-size)) (k (+ format (* 64 folder))))
+    (declare (type u32 i format folder kind ext n k))
+    (when (= 0 (aref *format-value* format))
+      (line-parts "." (add-bytes ext n 1))
+      (setf (aref *format-value* format) (table-text *items*)))
+    (when (= 0 (aref *format-about* k))
+      (line-parts (cond ((= kind kind-disc) (line-more "Disc image (."))
+                        ((= kind kind-package) (line-more "Package (."))
+                        ((= kind kind-cartridge) (line-more "Cartridge (."))
+                        (t (line-more "Program (.")))
+                  (add-bytes ext n 0) ")"
+                  (when (> (ui-folders ui) 1)
+                    (line-more ", in ")
+                    (add-last-name (folder-at ui folder))))
+      (setf (aref *format-about* k) (table-text *items*)))
+    (table-row *items* act-game i
+               (cond ((= kind kind-disc) icon-disc) ((= kind kind-package) icon-box) ((= kind kind-cartridge) icon-cart) (t icon-window))
+               row-normal mark-none (game-shown g) (aref *format-value* format) (aref *format-about* k)))
+  nil)
+
 (defun game-items (ui)
-  "a row for each game"
+  "a row for each game (honouring console filter, sort order, and quick search)"
   (declare (type xmb ui))
   (dotimes (i 64) (setf (aref *format-value* i) 0))
   (dotimes (i 4160) (setf (aref *format-about* i) 0))
-  (dotimes (i (ui-games ui))
-    (let* ((g (+ i 1)) (format (game-format g)) (folder (game-folder g)) (kind (aref *format-kinds* format))
-           (ext (slot-address ui (+ 672 format))) (n (cstr-len ext slot-size)) (k (+ format (* 64 folder))))
-      (declare (type u32 g format folder kind ext n k))
-      (when (= 0 (aref *format-value* format))
-        (line-parts "." (add-bytes ext n 1))
-        (setf (aref *format-value* format) (table-text *items*)))
-      (when (= 0 (aref *format-about* k))
-        (line-parts (cond ((= kind kind-disc) (line-more "Disc image (."))
-                          ((= kind kind-package) (line-more "Package (."))
-                          ((= kind kind-cartridge) (line-more "Cartridge (."))
-                          (t (line-more "Program (.")))
-                    (add-bytes ext n 0) ")"
-                    (when (> (ui-folders ui) 1)
-                      (line-more ", in ")
-                      (add-last-name (folder-at ui folder))))
-        (setf (aref *format-about* k) (table-text *items*)))
-      (table-row *items* act-game i
-                 (cond ((= kind kind-disc) icon-disc) ((= kind kind-package) icon-box) ((= kind kind-cartridge) icon-cart) (t icon-window))
-                 row-normal mark-none (game-shown g) (aref *format-value* format) (aref *format-about* k))))
+  (let ((total (ui-games ui)))
+    (declare (type u32 total))
+    (if (and (= *lib-filter* machine-total) (= *lib-sort* 0) (= *lib-search-n* 0))
+        (dotimes (i total) (emit-game-row ui (+ i 1)))
+        (let ((cnt 0))
+          (declare (type u32 cnt))
+          ;; Collect matching 1-based game indices in stable A-Z order
+          (dotimes (i total)
+            (let ((g (+ i 1)))
+              (declare (type u32 g))
+              (when (and (= 1 (lib-search-match-p g))
+                         (or (= *lib-filter* machine-total)
+                             (= (lib-game-machine ui g) *lib-filter*)))
+                (setf (aref *lib-order* cnt) g)
+                (setq cnt (+ cnt 1)))))
+          (cond
+            ((= cnt 0)
+             (row *items* (act-none) icon-games ("No matching games") () ("Press Esc or tap Filter to clear.") :state row-info))
+            ((= *lib-sort* 1)
+             ;; Stable sort by resolved console index (0..MACHINE-TOTAL)
+             (dotimes (m (+ machine-total 1))
+               (dotimes (k cnt)
+                 (let ((g (aref *lib-order* k)))
+                   (declare (type u32 g))
+                   (when (= (lib-game-machine ui g) m) (emit-game-row ui g))))))
+            ((= *lib-sort* 2)
+             ;; Stable Ready First: kit-ready games first, then games needing build
+             (dotimes (pass 2)
+               (dotimes (k cnt)
+                 (let* ((g (aref *lib-order* k))
+                        (m (lib-game-machine ui g))
+                        (ready (if (and (< m machine-total) (/= 0 (aref *kits* m))) 1 0)))
+                   (declare (type u32 g m ready))
+                   (when (= ready (if (= pass 0) 1 0)) (emit-game-row ui g))))))
+            (t
+             (dotimes (k cnt) (emit-game-row ui (aref *lib-order* k))))))))
   nil)
 
 (defun make-items (ui c)
@@ -978,6 +1146,21 @@
                    ((= key key-end) (setf (ui-row ui) n))
                    ((= key key-enter) (press ui *rows* (- row 1)))
                    ((or (= key key-esc) (and (= key key-left) (= *upright* 0))) (close-list ui))))))
+      ((and (= (ui-panel ui) 0) (= c cat-games) (/= *lib-menu* 0))
+       (cond ((= key key-up) (when (> *lib-menu-row* 0) (setq *lib-menu-row* (- *lib-menu-row* 1))))
+             ((= key key-down) (when (< (+ *lib-menu-row* 1) *lib-menu-n*) (setq *lib-menu-row* (+ *lib-menu-row* 1))))
+             ((= key key-enter) (lib-menu-apply ui *lib-menu-row*))
+             ((or (= key key-esc) (= key key-left) (= key key-right)) (setq *lib-menu* 0))))
+      ((and (= (ui-panel ui) 0) (= c cat-games) (= *lib-search-open* 1))
+       (cond ((= key key-esc) (setq *lib-search-n* 0 *lib-search-open* 0))
+             ((= key key-enter) (setq *lib-search-open* 0))
+             ((= key 42) (when (> *lib-search-n* 0) (setq *lib-search-n* (- *lib-search-n* 1))))
+             (t (let ((ch (lib-key-to-ascii key)))
+                  (declare (type u32 ch))
+                  (when (and (> ch 0) (< *lib-search-n* 40))
+                    (setf (aref *lib-search* *lib-search-n*) ch)
+                    (setq *lib-search-n* (+ *lib-search-n* 1))
+                    (setf (aref (ui-cursor ui) (+ cat-games 1)) 1))))))
       (t (let* ((n (tb-n *items*)) (row (aref (ui-cursor ui) (+ c 1))))
            (declare (type u32 n row))
            (macrolet ((to (r) `(setf (aref (ui-cursor ui) (+ c 1)) ,r)))
@@ -986,8 +1169,15 @@
                    ((/= step 0) (to (clamped row step n)))
                    ((= key key-pgup) (to (clamped row -8 n))) ((= key key-pgdn) (to (clamped row 8 n)))
                    ((= key key-home) (to 1)) ((= key key-end) (to n))
+                   ((and (= c cat-games) (> (ui-games ui) 0) (= key 9)) (lib-filter-cycle ui))
+                   ((and (= c cat-games) (> (ui-games ui) 0) (= key 22)) (lib-sort-cycle ui))
+                   ((and (= c cat-games) (> (ui-games ui) 0) (= key 56)) (setq *lib-search-open* 1))
                    ((= key key-enter) (press ui *items* (- row 1)))
-                   ((= key key-esc) (setf (ui-dialog ui) dialog-quit (ui-dialog-row ui) 0)))))))
+                   ((= key key-esc)
+                    (if (and (= c cat-games)
+                             (or (/= *lib-filter* machine-total) (/= *lib-sort* 0) (> *lib-search-n* 0)))
+                        (progn (lib-reset) (to 1))
+                        (setf (ui-dialog ui) dialog-quit (ui-dialog-row ui) 0))))))))
     (lists-make ui))
   (ui-quit ui))
 

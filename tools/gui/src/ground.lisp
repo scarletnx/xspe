@@ -30,11 +30,11 @@
 ;;; a theme: red, green and blue at the lower left, the lower right, the upper left and the upper right
 (defparameter *corners*
   (make-array 60 :element-type 'u8 :initial-contents
-              '(1 2 67  1 73 183  1 93 194  3 162 254            ; Electric Blue
-                4 4 20  22 18 64  30 24 82  72 52 142            ; Midnight
-                2 28 12  12 92 52  14 100 60  62 168 110         ; Forest
-                40 6 30  168 52 42  118 30 72  248 140 62        ; Sunset
-                14 14 16  60 62 66  56 58 62  120 124 130)))     ; Graphite
+              '(1 2 67  1 73 183  1 93 194  3 162 254            ; 0: Daylight (Electric Blue)
+                24 8 20  48 16 38  38 12 30  76 28 58            ; 1: Plum Dark
+                28 30 36  46 50 58  38 42 50  68 74 86           ; 2: OS Dark (Neutral Charcoal)
+                205 224 214  226 238 232  218 234 224  242 248 245 ; 3: OS Light (Soft Sage)
+                14 14 16  60 62 66  56 58 62  120 124 130)))     ; 4: High Contrast (Graphite)
 
 (defmacro define-bands ()
   "how much brighter N bands make a dot, in 1/256"

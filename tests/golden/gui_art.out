@@ -34,4 +34,8 @@ drawn: 1 220,30,60
 ban-drawn: 1 40,120,230
 after-rescan: hit 2x2 220,30,60
 rescan-bumped: 1
+filter-cycles: 6 gc-hits: 2
+search-zeta: 1 after-esc: 10
+sort-cycle: 1,2,0
+popover-sort: 3 1 0
 [exit 0]

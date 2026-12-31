@@ -197,9 +197,13 @@
   nil)
 
 (defun screen-alive (ui)
-  "1 when the ground moves by itself; it stands still while a game runs"
+  "1 when the ground or subtle focus pulse moves by itself; it stands still while a game runs"
   (declare (type xmb ui))
-  (let ((g (ground-shown ui))) (if (or (= g ground-gradient) (= g ground-flat) (= *running* 1)) 0 1)))
+  (let ((g (ground-shown ui)))
+    (if (and (= *running* 0)
+             (or (and (/= g ground-gradient) (/= g ground-flat))
+                 (and (= (home-grid-active-p ui) 1) (> (resolve-motion-scale) 0d0))))
+        1 0)))
 
 (defun scale-apply (v)
   "Settings: Render scale is its V-th value now"
