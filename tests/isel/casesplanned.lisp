@@ -12,6 +12,8 @@
   ;; package, ISA, instruction, the fields asked with their values, the other fields' values
   '(;; a signed lane of 32 bits made a float, its exponent lowered by what N chooses; VF0 reads (0 0 0 1)
     ("ISA.VU" "VU-UPPER" "ITOF" (("N" 0 1 2 3) ("FT" 0 5) ("FS" 0 6)) 15)
+    ;; a product into the accumulator, whose lanes go through doubles: an operand that is VF0 is a constant there
+    ("ISA.VU" "VU-UPPER" "MULABC" (("FS" 0 6) ("FT" 0 6)) 15)
     ;; the rounded half of two signed lanes' sum; x86 has no shift of 8-bit lanes
     ("ISA.A64" "A64" "SRHADD-ADVSIMD" (("SIZE" 0 1 2) ("Q" 0 1)) 7)))
 
