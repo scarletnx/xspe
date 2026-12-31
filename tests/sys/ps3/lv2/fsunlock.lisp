@@ -314,6 +314,20 @@
              (list t 1 0 0 '(:read 1 0 0 0) (list "PRXMODULEBYTES16" 16 (prx-slot id) 1 0) 0))
       (prx-free-slot (prx-slot id))))
 
+  ;; 9c. prx-load-module-by-fd waits on *fs-disc-busy*, keeps sched_lock held, and reserves slot before reading
+  (poke-string path "/dev_hdd0/mod.sprx")
+  (call cpu fs (nid "cellFsOpen") path cell_fs_o_rdonly fdp 0 0)
+  (let ((fd (mem-read 32 fdp)) (u0 *test-unlock-count*) (r0 *test-relock-count*) (slot0-state 0))
+    (setq *test-seen-unlocked* nil *test-disc-waits* 0 *fs-disc-busy* 1 *test-prx-loaded* nil
+          *test-on-read* (lambda (h) (declare (ignore h)) (setq slot0-state (aref *prx-state* 0))))
+    (let ((id (prx-load-module-by-fd cpu fd 0 0)))
+      (check "prx-by-fd waited disc, stayed locked, reserved slot"
+             (list (/= id 0) *test-disc-waits* (- *test-unlock-count* u0) (- *test-relock-count* r0)
+                   (first *test-seen-unlocked*) slot0-state *test-prx-loaded* (fs-keep-lock-p))
+             (list t 1 0 0 '(:read 1 0 0 0) prx-loading (list "PRXMODULEBYTES16" 16 (prx-slot id) 1 0) 0))
+      (prx-free-slot (prx-slot id)))
+    (call cpu fs (nid "cellFsClose") fd))
+
   ;; 9b. *fs-keep-lock* is per-host-thread: thread 1 inside fs-with-lock-kept does not block thread 2 from unlocking
   (poke-string path "/dev_hdd0/stream.bin")
   (call cpu fs (nid "cellFsOpen") path cell_fs_o_rdonly fdp 0 0)

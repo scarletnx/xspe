@@ -100,3 +100,23 @@
 (let ((n (make-test-elf #x52000000)))
   (w64 (+ #x52000000 #x78 40) #x0D600000) ; data PT_LOAD memsz = 214 MiB
   (check "oversized ELF refused (80010004)" (ldr-load-elf #x52000000 n) ldr-e-space))
+
+;; elf-bind-imports accepts 0x24 and 0x00 (default 0x2C) libstub headers and rejects smaller sizes
+(let ((base #x00250000) (name #x00250100) (fnid1 #x00250120) (fstub1 #x00250130)
+      (fnid2 #x00250140) (fstub2 #x00250150) (bad #x00250160))
+  (dotimes (i #x190) (w8 (+ base i) 0))
+  (poke-string name "sysPrxForUser")
+  (w32 fnid1 (nid "_sys_strlen"))
+  (w32 fnid2 (nid "_sys_strcmp"))
+  (w8 base #x24) (w16 (+ base 6) 1)
+  (w32 (+ base #x10) name) (w32 (+ base #x14) fnid1) (w32 (+ base #x18) fstub1)
+  (let ((p2 (+ base #x24)))
+    (w8 p2 #x00) (w16 (+ p2 6) 1)
+    (w32 (+ p2 #x10) name) (w32 (+ p2 #x14) fnid2) (w32 (+ p2 #x18) fstub2))
+  (check "libstub sizes 0x24 and 0x00"
+         (list (elf-bind-imports base (+ base #x24 #x2C)) (mem-read 32 fstub1) (mem-read 32 fstub2))
+         (list 0
+               (hle-opd-address (hle-index "sysPrxForUser" "_sys_strlen"))
+               (hle-opd-address (hle-index "sysPrxForUser" "_sys_strcmp"))))
+  (w8 bad #x20)
+  (check "libstub size below 0x24 refused" (elf-bind-imports bad (+ bad #x20)) ldr-e-format))

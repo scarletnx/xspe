@@ -118,14 +118,17 @@
         (mem-write 32 (+ fstubs (* 4 i)) (hle-opd-address k))
         (setq *elf-imports* (+ *elf-imports* 1))))))
 
+(defconstant libstub-min-size #x24)
+
 (defun elf-bind-imports (start end)
   "bind every library of the libstub table [START, END) -> 0 or an error"
   (declare (type u32 start end))
   (let ((p start))
     (declare (type u32 p))
     (loop while (< p end) do
-      (let ((size (guest-ref libstub size p)))
-        (when (< size (guest-sizeof libstub)) (return-from elf-bind-imports ldr-e-format))
+      (let* ((raw (guest-ref libstub size p))
+             (size (if (= raw 0) (guest-sizeof libstub) raw)))
+        (when (< size libstub-min-size) (return-from elf-bind-imports ldr-e-format))
         (let ((r (elf-bind-library p)))
           (when (< r 0) (return-from elf-bind-imports r)))
         (setq *elf-libs* (+ *elf-libs* 1)

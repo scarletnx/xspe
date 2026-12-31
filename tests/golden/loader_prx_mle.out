@@ -164,6 +164,7 @@ ok unload: a started module is not removable
 ok stop: command 1 gives module_stop and no epilogue
 ok stop: command 1 again, stopping
 ok stop: liblv2's result 1
+ok stop: result 1 reverts to started so command 1 succeeds again
 prx: module 23000002 stops, 1 import slots given back
 ok stop: command 2 unlinks its export
 ok stop: once stopped
@@ -189,4 +190,7 @@ hle: unknown NID ? 0x1234ABCD
 run: 84 instructions, stop 3 at pc 00010248 call of unknown NID 1234ABCD lr 00010248
 ok missing: sys_prx_load_module answers ENOENT
 ok missing: no PRX object
+ok prx-patch-refs: R_PPC64_ADDR64 negative addend
+process exit 0
+ok reentrant start/stop and NULL modres
 [exit 0]
