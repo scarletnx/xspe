@@ -28,8 +28,6 @@
 (defparameter *osd-video* 1)
 (defparameter *console-region* 0)
 (defparameter *console-language* 0)
-(declaim (type (unsigned-byte 8) *language-said*))
-(defparameter *language-said* 0)
 
 (defun osd-language ()
   (cond ((/= *console-language* 0) (- *console-language* 1))
@@ -481,9 +479,6 @@
       -1))
 
 (defps2-sc ("GetOsdConfigParam")
-  (when (and (>= *kern-log* 1) (= *language-said* 0) (= *console-language* 0) (/= (boot-region) 74))
-    (setq *language-said* 1)
-    (say 0 "kern: the console's language: english (--console-language auto, a region that is not Japan's)"))
   (unless (= p 0) (poke32 p (osd-config-word)))
   0)
 

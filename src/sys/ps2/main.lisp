@@ -58,8 +58,8 @@
                        sys.ps2::*gs-hash-pics* sys.ps2::*gs-hash-sizes* sys.ps2::*gs-hash-head* sys.ps2::*gs-hash-n*))
 (defconstant ps2-state-version 2)
 
-;; the run's language option, and whether it was said: not the machine's state
-(define-run-variables sys.ps2::*console-language* sys.ps2::*language-said*)
+;; the run's language option: not the machine's state
+(define-run-variables sys.ps2::*console-language*)
 
 ;; VU1's recompiler (src/rec/ps2x86.lisp), in a build that has it: on unless --interp or --vu1-interp
 (defmacro ps2-vu1-rec-options ()
@@ -250,6 +250,26 @@
   (let ((f (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))))
     (and f (fboundp f) `(,f))))
 
+(defun say-language ()
+  "the language the console tells the game, and why"
+  (host-write-string "run: console language ")
+  (case (sys.ps2::osd-language)
+    (0 (host-write-string "japanese")) (1 (host-write-string "english")) (2 (host-write-string "french"))
+    (3 (host-write-string "spanish")) (4 (host-write-string "german")) (5 (host-write-string "italian"))
+    (6 (host-write-string "dutch")) (t (host-write-string "portuguese")))
+  (cond ((/= sys.ps2::*console-language* 0) (host-write-string " (--console-language)"))
+        ((/= sys.ps2::*console-region* 0)
+         (if (= (sys.ps2::boot-region) 74)
+             (host-write-string " (auto: --console-region is Japan's)")
+             (host-write-string " (auto: --console-region is not Japan's)")))
+        (t (case (sys.ps2::boot-region)
+             (74 (host-write-string " (auto: the disc is Japanese)"))
+             (69 (host-write-string " (auto: the disc is European)"))
+             (72 (host-write-string " (auto: the disc is Asian)"))
+             (t (host-write-string " (auto: the disc is American, or its name has no region)")))))
+  (host-newline)
+  nil)
+
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
   (units-rest)
@@ -307,6 +327,7 @@
     (unless (= sys.ps2::*iop-bind-none* 0)
       (say 0 "run: iop binds answered none " (udec sys.ps2::*iop-bind-none*) ", the first of server "
            (hex sys.ps2::*iop-bind-none-sid* 8)))
+    (unless (= sys.ps2::*boot-path-len* 0) (say-language))
     (host-write-string "run: virtual ")
     (say-hundredths (floor (* (clock-usec) 100) 1000000))
     (host-write-string " s, real ")
