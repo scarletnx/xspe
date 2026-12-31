@@ -1444,6 +1444,8 @@ set(isel_a32x86_lisp ${XSPE_CORE} ${isel_a32_a9} ${XSPE_X86} ${XSPE_ISEL_CORE} $
     ${CMAKE_CURRENT_LIST_DIR}/a32h.lisp ${CMAKE_CURRENT_LIST_DIR}/a32names.lisp)
 xspe_eval_test(isel_a32 ${isel_a32x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/a32.lisp)
 xspe_eval_test(isel_prove_a32 ${isel_a32x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/provea32.lisp)
+# LDM and POP: refused by the loads their fields choose, before a search (core's CHOSEN-LOADS)
+xspe_eval_test(isel_chosenloads ${isel_a32x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/chosenloads.lisp)
 # ... and over the whole table, as a kit build searches it: every plan checked on samples, the ones no sample
 # reaches proved (a32all.lisp); minutes in XSPE_CTIL_WORKERS workers: labelled slow
 set(isel_a32x86_all_lisp ${isel_a32x86_lisp})

@@ -975,6 +975,48 @@
                          (setf (gethash y memo) res))))))
         (walk x))))
 
+  (defun chosen-loads (isa forms known)
+    "how many loads one run of the body FORMS of ISA makes that its fields each choose by a test of their own, one
+     after the other (A32's LDM: sixteen, a bit of the list for each). The branches of one test exclude each other, so
+     the most of them counts, and a loop's body counts once. (KNOWN x vars): is X known when the instruction is
+     translated, with the variables VARS ((name . width) ...) known too?"
+    (let* ((m (find-mem isa nil)) (bus (and m (mem-bus m nil))) (vars nil)
+           (readers (append '(mem-read wmem-read smem-read) (and bus (bus-names bus "READ" '(8 16 32 64 128))))))
+      (labels ((reads (x) (and (consp x) (not (eq (car x) 'quote))
+                               (or (member (car x) readers) (some #'reads (if (consp (car x)) x (cdr x))))))
+               (sum (xs) (reduce #'+ xs :key #'walk))
+               (most (xs) (reduce #'max xs :key #'sum :initial-value 0))
+               ;; a test's branches (lists of forms): one load chosen where a branch has some and the other none
+               (choice (test branches)
+                 (max (most branches)
+                      (if (and (some #'reads branches) (notevery #'reads branches) (funcall known test vars)) 1 0)))
+               (walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote)) 0)
+                       ((and (member (car x) '(let let*)) (listp (second x)))
+                        ;; a variable of fields alone is as known as they are
+                        (let ((outer vars) (n 0))
+                          (dolist (b (second x))
+                            (when (consp b)
+                              (incf n (walk (second b)))
+                              (when (funcall known (second b) vars) (push (cons (first b) 64) vars))))
+                          (incf n (sum (cddr x)))
+                          (setq vars outer)
+                          n))
+                       ((eq (car x) 'if) (choice (second x) (list (list (third x)) (list (fourth x)))))
+                       ((member (car x) '(when unless)) (choice (second x) (list (cddr x) nil)))
+                       ((eq (car x) 'case) (most (mapcar #'cdr (cddr x))))
+                       ((eq (car x) 'cond) (most (cdr x)))
+                       ((consp (car x)) (sum x))
+                       (t (sum (cdr x))))))
+        (sum forms))))
+
+  (defun chosen-loads-why (isa forms most known)
+    "why an instruction of the body FORMS has no plan whatever is searched, or nil: its fields choose more than MOST
+     loads, each by a test of its own (CHOSEN-LOADS). Each is a register's new value or its old one, so the cases
+     double with each, and a search of them ends at its budget with nothing"
+    (let ((n (chosen-loads isa forms known)))
+      (and (> n most) (format nil "no case: ~D loads, each chosen by a test of the fields" n))))
+
   (defun expr-lpt-weight (expr nfields)
     "Heuristic complexity weight of EXPR + NFIELDS for longest-processing-time-first scheduling."
     (labels ((w (x)

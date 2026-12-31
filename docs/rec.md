@@ -2133,7 +2133,10 @@ alone in a worker (`worker-map :failed`, src/core/worker.lisp), with an
 effort budget: a count of its search's steps (`with-effort`,
 `*auto-pair-budget*`), so what the budget cuts is the same on every machine
 and at every load. One whose search fills a ctil container, fails, or
-passes the budget is refused with that reason, and the others go on. The
+passes the budget is refused with that reason, and the others go on. An
+instruction whose fields choose more than 5 loads, each by a test of its
+own (A32's LDM), is refused before its search: its cases double with each
+load, and it spent the whole budget (`chosen-loads`). The
 clock only stops a search that would not end (`*auto-pair-limit*`): such
 an instruction is timed out, not refused, and the result is not kept in
 the search cache.

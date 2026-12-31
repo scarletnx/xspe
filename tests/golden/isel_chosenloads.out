@@ -1,0 +1,15 @@
+a32: one chosen load in some
+  ldm-a1 16
+  ldmib-a1 16
+  ldmda-a1 16
+  ldmdb-a1 16
+t32: one chosen load in some
+  ldm-t2 16
+  ldmdb-t1 16
+t16: one chosen load in none
+  ldm-t1 16
+  pop-t1 16
+ldmda-a1: no case: 16 loads, each chosen by a test of the fields
+ldm-t2: no case: 16 loads, each chosen by a test of the fields
+pop-t1: no case: 16 loads, each chosen by a test of the fields
+[exit 0]

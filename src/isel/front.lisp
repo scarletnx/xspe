@@ -128,20 +128,13 @@
     (let ((out nil)
           (ctrl (find-control isa nil))
           (exc (find-exceptions isa nil)))
-      (dolist (f (core::find-regs isa nil))
-        (when (core::rf-slot f) (pushnew (core::rf-slot f) out)))
-      (when ctrl
-        (dolist (k '(:pc :npc :nnpc :taken))
-          (let ((place (getf ctrl k)))
-            (when (and (consp place) (symbolp (car place)))
-              (pushnew (car place) out))))
-        (let ((flag (getf (getf ctrl :delay-state) :flag)))
-          (when (and (consp flag) (symbolp (car flag)))
-            (pushnew (car flag) out))))
-      (when exc
-        (let ((place (core::exct-place exc)))
-          (when (and (consp place) (symbolp (car place)))
-            (pushnew (car place) out))))
+      (flet ((head (place) (when (and (consp place) (symbolp (car place))) (pushnew (car place) out))))
+        (dolist (f (core::find-regs isa nil))
+          (when (core::rf-slot f) (pushnew (core::rf-slot f) out)))
+        (when ctrl
+          (dolist (k '(:pc :npc :nnpc :taken)) (head (getf ctrl k)))
+          (head (getf (getf ctrl :delay-state) :flag)))
+        (when exc (head (core::exct-place exc))))
       (dolist (s extra) (when s (pushnew s out)))
       (nreverse out)))
 
@@ -1587,7 +1580,10 @@
                                           (*port-cover-memo* (make-hash-table :test 'equal))
                                           (*lane-body-memo* (make-hash-table :test 'eq))
                                           (start *effort-used*)
-                                          (r (with-effort (budget)
+                                          (run (let ((*field-widths* (guest-field-widths isa insn)))
+                                                 (chosen-loads-why isa (insn-canon insn) +front-split-bits+
+                                                                   (lambda (x vars) (let ((*field-widths* (append vars *field-widths*))) (static-p x))))))
+                                          (r (if run (list* (insn-name insn) (and why (list :refused run))) (with-effort (budget)
                                    (let* ((*field-widths* (guest-field-widths isa insn)) (*guest-effects-why* nil)
                                           (*synth-cache* (make-hash-table :test 'equal))
                                           (uncovered (and why (not (eq strategy :best)) (list nil)))
@@ -1666,7 +1662,7 @@
                                                  (cond (fast (append fast exact)) (mode (append mode exact)) (t exact))))
                                               (t (fp-ordinary-plans (lambda (cases) (search-with narrow-source narrow-memos narrow-port-memo cases)) items isa
                                                                     (lambda (op) (let ((*tile-source* narrow-source)) (host-exact-op op))) #'simp)))
-                                        (car uncovered)))))))
+                                        (car uncovered))))))))
                                      (when *guest-search-effort-log*
                                        (format t "effort ~(~A~) ~D~%" (insn-name insn) (- *effort-used* start)))
                                      (let ((entry (cond ((not (eq r :past-budget)) r)
