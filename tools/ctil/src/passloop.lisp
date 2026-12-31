@@ -61,9 +61,9 @@
 (defun plain-loop (form i n body)
   "(dotimes (I N) . BODY) at FORM's place, which no rewriting takes"
   (declare (type u32 form i n body))
-  (let ((r (hp-copy-loc (hp-cons (cls "DOTIMES") (hp-cons (hp-list i n) body)) form)))
+  (let ((r (hp-copy-loc (hp-cons (cl-sym "DOTIMES") (hp-cons (hp-list i n) body)) form)))
     (declare (type u32 r))
-    (memo-put r +mt-plain+ (cls "T"))
+    (memo-put r +mt-plain+ (cl-sym "T"))
     r))
 
 ;;; ---- byte gathers and scatters ------------------------------------------------------------------
@@ -251,7 +251,7 @@
                                     (mk "IF" (place-fits p nn bb) fast loop1))
                          form)))
     (declare (type u32 nn bb loop1 fast r))
-    (memo-put loop1 +mt-switched+ (cls "T"))
+    (memo-put loop1 +mt-switched+ (cl-sym "T"))
     (memo-put form +mt-copy+ r)
     r))
 
@@ -267,11 +267,11 @@
        (cond ((op2-is f (nm "SETF"))
               (let ((val (expand-to (arg2 f) (nm "HOST-MEM-READ8") (nm "HOST-MEM-READ8"))))
                 (declare (type u32 val))
-                (setq p (byte-place (arg1 f) i) op (cls "%MEM-GET"))
+                (setq p (byte-place (arg1 f) i) op (cl-sym "%MEM-GET"))
                 (when (/= p +nil+) (setq e (guest-read val i)))))
              ((and (= (hp-length f) 3) (/= (guest-byte f (nm "HOST-MEM-WRITE8") i) +absent+)
                    (ldb-low-p (arg2 f) 8))
-              (setq e (guest-byte f (nm "HOST-MEM-WRITE8") i) op (cls "%MEM-PUT")
+              (setq e (guest-byte f (nm "HOST-MEM-WRITE8") i) op (cl-sym "%MEM-PUT")
                     p (byte-place (arg2 (arg2 f)) i))))
        (if (or (= p +nil+) (= e +absent+) (tree-has n i)) +absent+ (copy-loop form i n op p e))))
     (t +absent+)))
@@ -418,18 +418,18 @@
                                (hp-copy-loc (mk "DOTIMES" (hp-list i nn) set) form)
                                (plain-loop form i nn (hp-list set)))))
                (declare (type u32 p a b to val set loop1) (type boolean one))
-               (memo-put loop1 +mt-switched+ (cls "T"))
+               (memo-put loop1 +mt-switched+ (cl-sym "T"))
                (setq binds (hp-cons (hp-list b (place-start p)) (hp-cons (hp-list a (hp-car p)) binds))
                      loops (hp-cons loop1 loops))
                (when (or one (not (place-wraps-p p))) (setq tests (hp-cons (place-fits p nn b) tests)))
                (when one (setq from (place-at p a b i)))
                (setq l (hp-cdr l))))
-    (setq tests (if (= (hp-cdr tests) +nil+) (hp-car tests) (hp-cons (cls "AND") (hp-reverse tests))))
-    (let* ((fast (hp-copy-loc (hp-cons (cls "PROGN") (hp-reverse loops)) form))
+    (setq tests (if (= (hp-cdr tests) +nil+) (hp-car tests) (hp-cons (cl-sym "AND") (hp-reverse tests))))
+    (let* ((fast (hp-copy-loc (hp-cons (cl-sym "PROGN") (hp-reverse loops)) form))
            (slow (plain-loop form i nn (copy-tree-loc body)))
            (r (hp-copy-loc (mk "LET*" (hp-reverse binds) (mk "IF" tests fast slow)) form)))
       (declare (type u32 fast slow r))
-      (memo-put slow +mt-switched+ (cls "T"))
+      (memo-put slow +mt-switched+ (cl-sym "T"))
       (memo-put form +mt-fission+ r)
       r)))
 
@@ -525,10 +525,10 @@
              form)))
     (declare (type u32 spec i n res done nn aa bb ee ww tt kk jj rem1 o o2 words bytes tail fast slow test r)
              (type boolean with-res))
-    (memo-put words +mt-switched+ (cls "T"))
-    (memo-put bytes +mt-switched+ (cls "T"))
-    (memo-put slow +mt-plain+ (cls "T"))
-    (memo-put slow +mt-switched+ (cls "T"))
+    (memo-put words +mt-switched+ (cl-sym "T"))
+    (memo-put bytes +mt-switched+ (cl-sym "T"))
+    (memo-put slow +mt-plain+ (cl-sym "T"))
+    (memo-put slow +mt-switched+ (cl-sym "T"))
     (memo-put form +mt-widen+ r)
     r))
 
@@ -606,7 +606,7 @@
 
 (defun literal-p (f)
   (declare (type u32 f))
-  (or (= f +nil+) (= f (cls "T")) (h-intp f) (= (h-kind f) +k-flt+) (/= (sym-keyword-p f) 0)))
+  (or (= f +nil+) (= f (cl-sym "T")) (h-intp f) (= (h-kind f) +k-flt+) (/= (sym-keyword-p f) 0)))
 
 (defun constant-form-p (f fenv depth)
   "F is a constant the lowering folds: a branch on it is none"
@@ -659,7 +659,7 @@
         ((/= (cur-var v) 0) (add-var rd v) t)
         ((= (logand (sym-flags v) (logior +sf-special+ +sf-bound+)) (logior +sf-special+ +sf-bound+))
          (add-var rd v)
-         (hp-set-car (hp-cdr (hp-cdr rd)) (cls "T"))
+         (hp-set-car (hp-cdr (hp-cdr rd)) (cl-sym "T"))
          t)
         (t nil)))
 
@@ -874,7 +874,7 @@
              (declare (type u32 body))
              (if (= (hp-cdr body) +nil+)
                  (copy-tree-loc (hp-car body))
-                 (hp-copy-loc (hp-cons (cls "PROGN") (copy-tree-loc body)) br))))))
+                 (hp-copy-loc (hp-cons (cl-sym "PROGN") (copy-tree-loc body)) br))))))
 
 (defun copy-with (x old new)
   "a copy of the tree X, each cell at its place, with NEW for the cell OLD"
@@ -907,12 +907,12 @@
     (if (and (not with-res) (all-nil-p body))
         +nil+
         (let ((r (hp-copy-loc
-                  (hp-cons (cls "DOTIMES")
+                  (hp-cons (cl-sym "DOTIMES")
                            (hp-cons (if with-res (hp-list i nn (copy-tree-loc (arg2 spec))) (hp-list i nn))
                                     (hp-append (copy-tree-loc (body-decls (hp-cdr (hp-cdr form)))) body)))
                   form)))
           (declare (type u32 r))
-          (memo-put r +mt-switched+ (cls "T"))
+          (memo-put r +mt-switched+ (cl-sym "T"))
           r))))
 
 (defun unswitch-form (form forms br)
@@ -927,7 +927,7 @@
                  (mk "IF" (mk ">" nn (hp-int 0)) (mk "IF" (copy-tree-loc (arg1 br)) on off) none))
              form)))
     (declare (type u32 nn spec on off none r))
-    (when (/= none +nil+) (memo-put none +mt-plain+ (cls "T")))
+    (when (/= none +nil+) (memo-put none +mt-plain+ (cl-sym "T")))
     (memo-put form +mt-unswitch+ r)
     r))
 

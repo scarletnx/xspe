@@ -80,7 +80,7 @@
        (cond
          ((or (= n (nm "QUOTE")) (= n (nm "DECLARE")) (= n (nm "GO"))) t)
          ((= n (nm "FUNCTION")) nil)
-         ((= op (cls "BYTE")) (pure-all-p a fenv bound d))
+         ((= op (cl-sym "BYTE")) (pure-all-p a fenv bound d))
          ((/= (logand (sym-flags op) +sf-specop+) 0) (pure-special-p f fenv bound d))
          (t (let ((m (mexpand1 f fenv)))
               (declare (type u32 m))

@@ -92,7 +92,7 @@
 
 ;;; ---- names --------------------------------------------------------------------------------------
 
-;; a pass names a symbol by its string: (nm "LET") is the number of the name, (cls "LET") the symbol of COMMON-LISP.
+;; a pass names a symbol by its string: (nm "LET") is the number of the name, (cl-sym "LET") the symbol of COMMON-LISP.
 ;; Both are made at the first call of a pass
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *pass-names*
@@ -126,7 +126,7 @@
 (defstore pns *pns* (ready) (name +pn-max+) (sym +pn-max+))
 
 (defmacro nm (s) `(aref (pns-name *pns*) ,(pass-name-index s)))
-(defmacro cls (s) `(aref (pns-sym *pns*) ,(pass-name-index s)))
+(defmacro cl-sym (s) `(aref (pns-sym *pns*) ,(pass-name-index s)))
 
 (defun pass-names-ready ()
   (when (= (pns-ready *pns*) 0)
@@ -169,7 +169,7 @@
 
 (defmacro hp-list (&rest items)
   (if items `(hp-cons ,(car items) (hp-list ,@(cdr items))) '+nil+))
-(defmacro mk (op &rest args) "a form of COMMON-LISP's operator OP, a string" `(hp-list (cls ,op) ,@args))
+(defmacro mk (op &rest args) "a form of COMMON-LISP's operator OP, a string" `(hp-list (cl-sym ,op) ,@args))
 
 (defun hp-reverse (l)
   (declare (type u32 l))

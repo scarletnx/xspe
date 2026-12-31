@@ -38,7 +38,7 @@
 (defun closed-p (x ps)
   "the form X reads no variable but those of PS (keywords, NIL and T aside)"
   (declare (type u32 x ps))
-  (cond ((h-symbolp x) (or (= x +nil+) (= x (cls "T")) (/= (sym-keyword-p x) 0) (hp-memq x ps)))
+  (cond ((h-symbolp x) (or (= x +nil+) (= x (cl-sym "T")) (/= (sym-keyword-p x) 0) (hp-memq x ps)))
         ((not (h-consp x)) t)
         ((or (op-is x (nm "QUOTE")) (op-is x (nm "FUNCTION")) (op-is x (nm "LAMBDA"))) nil)
         (t (let ((ok (or (h-symbolp (hp-car x)) (closed-p (hp-car x) ps))) (l (hp-cdr x)))
@@ -54,7 +54,7 @@
         (declare (type boolean r) (type u32 l))
         (loop while (and (not r) (h-consp l)) do (setq r (reads-one-p (hp-car l) ps) l (hp-cdr l)))
         r)
-      (and (h-symbolp x) (/= x +nil+) (/= x (cls "T")) (= (sym-keyword-p x) 0) (hp-memq x ps))))
+      (and (h-symbolp x) (/= x +nil+) (/= x (cl-sym "T")) (= (sym-keyword-p x) 0) (hp-memq x ps))))
 
 (defun shareable (x ps out)
   "the calls in X, and in them, over the variables PS alone, onto OUT"
@@ -123,7 +123,7 @@
                (declare (type u32 x p q body al))
                (loop while (h-consp p)
                      do (setq al (hp-cons (hp-cons (hp-car p) (hp-car q)) al) p (hp-cdr p) q (hp-cdr q)))
-               (setq body (if (= (hp-cdr body) +nil+) (hp-car body) (hp-cons (cls "PROGN") body))
+               (setq body (if (= (hp-cdr body) +nil+) (hp-car body) (hp-cons (cl-sym "PROGN") body))
                      r (hp-cons (subst-equal body al) r) run (hp-cdr run))))
     (hp-reverse r)))
 
@@ -158,7 +158,7 @@
     (loop while (h-consp l)
           do (setq terms (hp-cons (mk "ASH" (mk "LDB" (byte-of w 0) (hp-car l)) (hp-int at)) terms)
                    at (+ at w) l (hp-cdr l)))
-    (hp-list name (hp-cons (cls "LOGIOR") (hp-reverse terms)))))
+    (hp-list name (hp-cons (cl-sym "LOGIOR") (hp-reverse terms)))))
 
 (defun lanes-form (form parts ps bodies shared)
   "FORM with the maps of PARTS, (before run after), lane by lane: BODIES on the variables PS, SHARED the list of
@@ -197,8 +197,8 @@
           do (setq out (hp-cons (map-result (hp-car (hp-car l)) w (hp-car results)) out)
                    l (hp-cdr l) results (hp-cdr results)))
     (let ((r (mk "LET*" (hp-reverse out)
-                 (mk "DECLARE" (hp-cons (cls "TYPE") (hp-cons (mk "UNSIGNED-BYTE" (hp-int w)) (hp-reverse vars))))
-                 (hp-cons (cls "LET*") (hp-cons (arg2 parts) (hp-cdr (hp-cdr form)))))))
+                 (mk "DECLARE" (hp-cons (cl-sym "TYPE") (hp-cons (mk "UNSIGNED-BYTE" (hp-int w)) (hp-reverse vars))))
+                 (hp-cons (cl-sym "LET*") (hp-cons (arg2 parts) (hp-cdr (hp-cdr form)))))))
       (declare (type u32 r))
       (if (= (hp-car parts) +nil+) r (mk "LET*" (hp-car parts) r)))))
 
