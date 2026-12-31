@@ -1673,7 +1673,8 @@ xspe_eval_test(isel_sm53fset ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_L
 # the translator's cover on grv: which uint operands each kind reads past their low 32 bits (core's LOW-BITS-ONLY-P), and
 # each row of the instructions that compare, shift or take fields proved (VSET, VSETP, VMNMX: a signed immediate)
 xspe_eval_test(isel_sm53rows ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53rows.lisp)
-xspe_eval_test(isel_sm53spv ${sm53spv_lisp} ${PROJECT_SOURCE_DIR}/src/isel/gpuxl.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53spv.lisp)
+xspe_eval_test(isel_sm53spv ${sm53spv_lisp} ${PROJECT_SOURCE_DIR}/src/isel/gpuxl.lisp ${CMAKE_CURRENT_LIST_DIR}/verifyseed.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53spv.lisp)
 xspe_ctil_opts(TESTS isel_sm53spv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_eval_test(isel_sm53spv_f64 ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/verifyseed.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53spvf64.lisp)
@@ -1727,7 +1728,7 @@ set_tests_properties(isel_ppcrdna PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # (src/isel/dxil.lisp: :dxil-gpu, :dxil-float, :dxil-float-any) through host-gpu and the generic front.
 set(sm53dxil_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_DXIL})
 set(grvdxil_xl_lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact} ${XSPE_ISEL_GRVXL})
-xspe_eval_test(isel_sm53dxil ${sm53dxil_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53dxil.lisp)
+xspe_eval_test(isel_sm53dxil ${sm53dxil_lisp} ${CMAKE_CURRENT_LIST_DIR}/verifyseed.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53dxil.lisp)
 xspe_ctil_opts(TESTS isel_sm53dxil OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53dxil PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 find_program(XSPE_DXC dxc)

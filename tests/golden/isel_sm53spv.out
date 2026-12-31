@@ -1066,7 +1066,7 @@ covered: 95 bfe-c bfe-i bfe-r bfi-cr bfi-i bfi-r bfi-rc cset csetp flo-c flo-i f
 no-write: 3 prmt-cr prmt-r prmt-rc
 front-fails: 0
 no-cover: 0
-shf-li's plan as shf-ri: unsupported
+shf-li's plan as shf-ri: refuted
 popc-r's plan as flo-r: refuted
 == :spv-float
 fadd-r: 33 plans, verified 264/264

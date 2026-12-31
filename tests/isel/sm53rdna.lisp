@@ -98,4 +98,4 @@
 (dolist (m '((isa.nvsass::shf-li . isa.nvsass::shf-ri) (isa.nvsass::shl-i . isa.nvsass::shr-i)))
   (let ((v (find-if #'third (cdr (assoc (car m) *tilings*)))))
     (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m)
-            (if v (car (prove-guest-variant *isa* *host* (cdr m) v)) :no-plan))))
+            (if v (variant-as *isa* *host* (cdr m) v) :no-plan))))

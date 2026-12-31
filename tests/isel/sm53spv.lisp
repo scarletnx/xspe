@@ -113,7 +113,7 @@
 (dolist (m '((isa.nvsass::shf-li . isa.nvsass::shf-ri) (isa.nvsass::popc-r . isa.nvsass::flo-r)))
   (let ((v (find-if #'third (cdr (assoc (car m) *tilings*)))))
     (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m)
-            (if v (car (prove-guest-variant *isa* *host* (cdr m) v)) :no-plan))))
+            (if v (variant-as *isa* *host* (cdr m) v) :no-plan))))
 
 ;; 5. The float instructions (step 9e) on the scalar float tiles, under each
 ;;    float host: mle's policy (:exact) with denormals preserved and flushed,
