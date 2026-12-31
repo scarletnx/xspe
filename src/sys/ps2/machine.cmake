@@ -49,6 +49,7 @@ set(XSPE_MACHINE_PICTURE_PIXELS 524288)
 if(XSPE_GPU_HAS_RASTER)
     # the GS on the graphics chip: its programs of the nodes that the kit's build writes, then the queue
     set(XSPE_MACHINE_PIXELS gs:gs-row gs:gs-pixel gs:gs-aux)
+    set(XSPE_MACHINE_PICTURES OFF)
     set(xspe_ps2_show ${CMAKE_CURRENT_LIST_DIR}/gsshader.lisp ${CMAKE_CURRENT_LIST_DIR}/gsqueue.lisp
         ${CMAKE_CURRENT_LIST_DIR}/show.lisp)
 else()

@@ -44,6 +44,7 @@ list(APPEND XSPE_LISP
 # (loaded in XSPE_MACHINE_MAIN before show.lisp/main.lisp whenever XSPE_RDP_GRV is ON).
 if(XSPE_RDP_GRV)
     set(XSPE_MACHINE_PIXELS rdp:rdp-row rdp:rdp-pixel)
+    set(XSPE_MACHINE_PICTURES OFF)
     list(INSERT XSPE_MACHINE_MAIN 0 ${CMAKE_CURRENT_LIST_DIR}/rdpcard.lisp)
 endif()
 # the RDP's pixels in lines, by the loops that the kit's build writes (machine.cmake, XSPE_MACHINE_LOOPS)
