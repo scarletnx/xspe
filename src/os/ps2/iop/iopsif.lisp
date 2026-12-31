@@ -81,7 +81,7 @@
 (defparameter *sif-said* 0)               ; what was said once: 1 a full buffer, 2 a system table moved, 4 a system
                                           ; command past 31, 8 a user table not set, 16 too many SetDmaIntr,
                                           ; 32 a module's 33rd request to the EE, 64 an RPC_END of no request
-;; the modules' requests to the EE's servers (sceSifBindRpc, sceSifCallRpc), each until the EE's RPC_END: its kind
+;; the modules' requests to the EE (sceSifBindRpc, sceSifCallRpc, sceSifGetOtherData), each until the EE's RPC_END: its kind
 ;; (0 free, 1 bind, 2 call), its client data (IOP), its rpc_id, the thread that waits for it (#xFFFFFFFF none)
 (defconstant +cli-max+ 32)                ; sifrpc.c's packets, 32 of them
 (defconstant +tsw-rpcc+ 10)               ; a thread's wait for its request's RPC_END (the HLE's, an event flag's there)
@@ -384,15 +384,16 @@
   nil)
 
 ;;; ---- the modules' requests to the EE's servers ---------------------------------------------------
-;;; sceSifBindRpc and sceSifCallRpc as [PS2SDK] sifrpc.c's: a packet to the EE (#x80000009 bind {cd, sid},
-;;; #x8000000A call {cd, number, send size, receive buffer, its size, rmode, sd}, a call's data first to cd's
-;;; buf), each a packet of sifrpc's 32; without SIF_RPC_M_NOWAIT the thread waits for the EE's RPC_END
+;;; sceSifBindRpc, sceSifCallRpc and sceSifGetOtherData as [PS2SDK] sifrpc.c's: a packet to the EE (#x80000009
+;;; bind {cd, sid}, #x8000000A call {cd, number, send size, receive buffer, its size, rmode, sd}, a call's data
+;;; first to cd's buf, #x8000000C read {rd, the EE's address, the IOP's, size}, whose data the EE's RPC_END
+;;; brings), each a packet of sifrpc's 32; without SIF_RPC_M_NOWAIT the thread waits for the EE's RPC_END
 ;;; (#x80000008), which sifcmd's handler takes as _request_end does: a bind's server and buffer to cd, a call's
 ;;; end_function called, the thread released, cd's packet address 0. The packet is the HLE's: cd's pkt_addr
 ;;; holds its number + 1
 
 (defun iop-rpcc-alloc (cd kind)
-  "a request of KIND (1 bind, 2 call) for client data CD: its packet number, rpc_id and packet in CD's header ->
+  "a request of KIND (1 bind, 2 call, 3 read) for client data CD (a read's receive data has the same header): its packet number, rpc_id and packet in CD's header ->
    the number, or +CLI-MAX+ when sifrpc's 32 are taken"
   (declare (type (unsigned-byte 32) cd kind))
   (let ((k +cli-max+) (i 0))
@@ -533,6 +534,15 @@
                   (setf (aref s 8) a1 (aref s 9) ssize (aref s 10) recv (aref s 11) rsize
                         (aref s 12) (if (or (= (logand a2 1) 0) (/= ef 0)) 1 0) (aref s 13) (iop-mem32 (+ a0 36)))
                   (iop-rpcc-send k #x8000000A buf ssize (logand a2 1))))))
+      (("sceSifGetOtherData") (iop-mem-write32 (+ a0 16) a1) (iop-mem-write32 (+ a0 20) a2)   ; GetOtherData(rd, the EE's
+         (iop-mem-write32 (+ a0 24) a3)                                       ; address, the IOP's, size, mode)
+         (let ((k (iop-rpcc-alloc a0 3)))
+           (if (= k +cli-max+)
+               (iop-return #xFFFFFFFF)
+               (let ((s *sifq-stage*))
+                 (dotimes (i 16) (setf (aref s i) 0))
+                 (setf (aref s 8) a1 (aref s 9) a2 (aref s 10) a3)
+                 (iop-rpcc-send k #x8000000C 0 0 (logand (iop-mem32 (+ (iop-gpr 29) 16)) 1))))))
       (("sceSifCheckStatRpc") (iop-return (iop-rpcc-check a0)))                                 ; CheckStatRpc(cd)
       (("sceSifSetRpcQueue") (if (>= (iop-queue-index a0) 0)                                   ; SetRpcQueue(qd, thread)
               (progn (setf (aref *rq-thread* (iop-queue-index a0)) a1 (aref *rq-active* (iop-queue-index a0)) 0)

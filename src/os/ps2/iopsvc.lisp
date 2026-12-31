@@ -214,7 +214,7 @@
 (defsvc-decl #x90014 sifcmd--sce-sif-get-next-request "sifcmd::sceSifGetNextRequest" :ret :i32)
 (defsvc-decl #x90015 sifcmd--sce-sif-exec-request "sifcmd::sceSifExecRequest" :ret :i32)
 (defsvc-decl #x90016 sifcmd--sce-sif-rpc-loop "sifcmd::sceSifRpcLoop" :ret :i32)
-(defsvc-decl #x90017 sifcmd--sce-sif-get-other-data "sifcmd::sceSifGetOtherData")
+(defsvc-decl #x90017 sifcmd--sce-sif-get-other-data "sifcmd::sceSifGetOtherData" :ret :i32)
 (defsvc-decl #x90018 sifcmd--sce-sif-remove-rpc "sifcmd::sceSifRemoveRpc" :ret :i32)
 (defsvc-decl #x90019 sifcmd--sce-sif-remove-rpc-queue "sifcmd::sceSifRemoveRpcQueue" :ret :i32)
 (defsvc-decl #x9001A sifcmd--sce-sif-set-sif1-cb "sifcmd::sceSifSetSif1CB")

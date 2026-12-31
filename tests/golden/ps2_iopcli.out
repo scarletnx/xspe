@@ -10,5 +10,12 @@ ok called: 0, the answer, the end function with its parameter, then the thread
 ok the call without a wait: 0 at once, rmode 0, CheckStatRpc 1
 ok it polls until the end
 ok after its RPC_END: CheckStatRpc 0
+ok the read's packet: 64 bytes without data, cid, its rd, the EE's address, the IOP's, size
+ok rd's own words: address, buffer, size
+ok the thread waits for the data
+ok read: 0, the data
+ok the read without a wait: 0 at once, its address, CheckStatRpc 1
+ok it polls until the end too
+ok after its RPC_END it goes on
 ok longjmp: setjmp returns 3, s0 as at setjmp
 [exit 0]

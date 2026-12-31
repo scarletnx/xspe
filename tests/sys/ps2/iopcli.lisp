@@ -4,7 +4,8 @@
 ;;;; An IRX made here (irx.lisp) starts a thread that binds server #x7777
 ;;;; on the EE (sceSifBindRpc), calls it twice (sceSifCallRpc: number 5,
 ;;;; waiting, with an end function; number 6, SIF_RPC_M_NOWAIT, then
-;;;; sceSifCheckStatRpc until its end), then tries setjmp and longjmp. The
+;;;; sceSifCheckStatRpc until its end), reads the EE's memory twice
+;;;; (sceSifGetOtherData: waiting, then SIF_RPC_M_NOWAIT), then tries setjmp and longjmp. The
 ;;;; test is the EE's side, its packets as [PS2SDK] sifrpc.c sends them:
 ;;;;  - the bind's packet (#x80000009: cd, sid); the thread waits until the
 ;;;;    EE's RPC_END, which gives cd its server and buffer;
@@ -14,6 +15,9 @@
 ;;;;    function runs with its parameter, then the thread goes on;
 ;;;;  - the call without a wait returns at once, rmode 0, CheckStatRpc 1
 ;;;;    until its RPC_END, then 0;
+;;;;  - the read's packet (#x8000000C: rd, the EE's address, the IOP's,
+;;;;    size); the EE's RPC_END comes with its data, sent before it; the
+;;;;    thread waits until then, or polls when it asked not to wait;
 ;;;;  - longjmp back to setjmp: setjmp returns longjmp's value, s0 as it was.
 
 (in-package :sys.ps2)
@@ -47,6 +51,14 @@
     poll (addiu 4 0 100) (:call DelayThread)
     (:la 4 cd) (:call sceSifCheckStatRpc) (bne 2 0 poll) (sll 0 0 0)
     (addiu 8 0 1) (:store 8 done2)
+    ;; GetOtherData(rd, #x160000, rbuf, 8, 0), then (rd, #x160100, rbuf, 4, NOWAIT)
+    (sw 0 16 29) (:la 4 rd) (:li 5 #x160000) (:la 6 rbuf) (addiu 7 0 8) (:call sceSifGetOtherData) (:store 2 r4)
+    (addiu 8 0 1) (:store 8 done3)
+    (addiu 8 0 1) (sw 8 16 29) (:la 4 rd) (:li 5 #x160100) (:la 6 rbuf) (addiu 7 0 4) (:call sceSifGetOtherData)
+    (:store 2 r5) (:la 4 rd) (:call sceSifCheckStatRpc) (:store 2 st3)
+    poll2 (addiu 4 0 100) (:call DelayThread)
+    (:la 4 rd) (:call sceSifCheckStatRpc) (bne 2 0 poll2) (sll 0 0 0)
+    (addiu 8 0 1) (:store 8 done4)
     ;; setjmp, then longjmp(jb, 3) with s0 changed
     (addiu 16 0 7)
     (:la 4 jb) (:call setjmp) (bne 2 0 back) (sll 0 0 0)
@@ -57,12 +69,16 @@
     endf (:store 4 endp) (jr 31) (sll 0 0 0)
     (:import "thbase" #x0101 (4 CreateThread) (6 StartThread) (33 DelayThread))
     (:import "sysclib" #x0101 (4 setjmp) (5 longjmp))
-    (:import "sifcmd" #x0101 (15 sceSifBindRpc) (16 sceSifCallRpc) (18 sceSifCheckStatRpc))
+    (:import "sifcmd" #x0101 (15 sceSifBindRpc) (16 sceSifCallRpc) (18 sceSifCheckStatRpc)
+             (23 sceSifGetOtherData))
     thC #x02000000 0 (:ptr cmain) #x800 30
     cd 0 0 0 0 0 0 0 0 0 0
     sendb #x04030201 #x08070605
     recvb #xDEAD
-    r1 #xDEAD r2 #xDEAD r3 #xDEAD st1 #xDEAD st2 #xDEAD done 0 done2 0 endp 0 sjv 0 sjs 0
+    rd 0 0 0 0 0 0 0
+    rbuf #xDEAD #xDEAD
+    r1 #xDEAD r2 #xDEAD r3 #xDEAD r4 #xDEAD r5 #xDEAD st1 #xDEAD st2 #xDEAD st3 #xDEAD done 0 done2 0 done3 0 done4 0
+    endp 0 sjv 0 sjs 0
     jb 0 0 0 0 0 0 0 0 0 0 0 0))
 
 (defun sif-packet (n)
@@ -129,6 +145,29 @@
           (rpc-end call #x8000000A 0 0)
           (iop-run 100000)
           (check "after its RPC_END: CheckStatRpc 0" (iop-ram (lab 'done2)) 1))
+        (let ((rd (sif-packet 0)))
+          (check "the read's packet: 64 bytes without data, cid, its rd, the EE's address, the IOP's, size"
+                 (list (nth 0 rd) (nth 1 rd) (nth 2 rd) (nth 7 rd) (subseq rd 8 11))
+                 (list 64 0 #x8000000C (lab 'rd) (list #x160000 (lab 'rbuf) 8)))
+          (check "rd's own words: address, buffer, size" (loop for i in '(16 20 24) collect (iop-ram (+ (lab 'rd) i)))
+                 (list #x160000 (lab 'rbuf) 8))
+          (iop-run 100000)
+          (check "the thread waits for the data" (list (iop-ram (lab 'done3)) (iop-ram (lab 'rbuf))) '(0 #xDEAD))
+          ;; the EE's _request_rdata: the data by SIF1's DMA, then the RPC_END, of one sceSifSendCmd
+          (ram-write32 #x160000 #x11223344) (ram-write32 #x160004 #x55667788)
+          (sif-dma #x160000 (lab 'rbuf) 8 0)
+          (rpc-end rd #x8000000C 0 0)
+          (iop-run 100000)
+          (check "read: 0, the data" (list (iop-ram (lab 'r4)) (iop-ram (lab 'done3)) (iop-ram (lab 'rbuf)) (iop-ram (+ (lab 'rbuf) 4)))
+                 '(0 1 #x11223344 #x55667788)))
+        (let ((rd (sif-packet 0)))
+          (check "the read without a wait: 0 at once, its address, CheckStatRpc 1"
+                 (list (iop-ram (lab 'r5)) (nth 8 rd) (iop-ram (lab 'st3))) '(0 #x160100 1))
+          (iop-run 100000)
+          (check "it polls until the end too" (iop-ram (lab 'done4)) 0)
+          (rpc-end rd #x8000000C 0 0)
+          (iop-run 100000)
+          (check "after its RPC_END it goes on" (iop-ram (lab 'done4)) 1))
         (check "longjmp: setjmp returns 3, s0 as at setjmp" (list (iop-ram (lab 'sjv)) (iop-ram (lab 'sjs))) '(3 7)))))
   nil)
 
