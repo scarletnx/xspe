@@ -140,6 +140,8 @@
 (defparameter *sp-ok* 0 "1: the stack pointer is always a multiple of 8")
 (defparameter *raw* #xFFFFFFFF "the code word of __cbcrt_raw") (defparameter *rt-op* #xFFFFFFFF "of __cbcrt_op")
 (defparameter *os-table* 0 "the address of __cbcrt_os")
+(defparameter *bare-places* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0)
+  "the addresses of __cbcrt_console, __cbcrt_console_n, __cbcrt_status")
 (defparameter *lbl* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) "the places of the subroutines")
 
 ;; places of the state after the 256 registers
@@ -803,6 +805,9 @@
         (declare (type u64 v))
         (set-flag v 5)
         (when (name-is at "__cbcrt_os") (setq *os-table* (ldb (byte 32 0) v)))
+        (when (name-is at "__cbcrt_console") (setf (aref *bare-places* 0) (ldb (byte 32 0) v)))
+        (when (name-is at "__cbcrt_console_n") (setf (aref *bare-places* 1) (ldb (byte 32 0) v)))
+        (when (name-is at "__cbcrt_status") (setf (aref *bare-places* 2) (ldb (byte 32 0) v)))
         (when (name-starts at "__cbcrt_")
           (set-flag v 8)
           (when (name-is at "__cbcrt_op") (setq *rt-op* (ldb (byte 32 0) (floor (- v *base*) 8))))
@@ -875,6 +880,41 @@
 (declaim (type u64 *state-at*))
 (defparameter *state-at* 0 "the state's place in the file")
 
+(defmacro bare-names ()
+  "the string table: a 0, __cbcrt_console at 1, __cbcrt_console_n at 17, __cbcrt_status at 35, .symtab at 50, .strtab at 58"
+  `(progn ,@(loop for c across (format nil "~A__cbcrt_console~A__cbcrt_console_n~A__cbcrt_status~A.symtab~A.strtab~A"
+                                       #\Nul #\Nul #\Nul #\Nul #\Nul #\Nul)
+                  collect `(file-put ,(char-code c) 1))))
+
+(defun section-header (n name kind offset size link info align entry)
+  "[ELF] 'Section Header', with N-byte words"
+  (declare (type u32 n name kind link info align entry) (type u64 offset size))
+  (file-put name 4) (file-put kind 4) (file-put 0 n) (file-put 0 n) (file-put offset n) (file-put size n)
+  (file-put link 4) (file-put info 4) (file-put align n) (file-put entry n))
+
+(defun bare-symbols (class at)
+  "where a machine without a system leaves its output and status, as symbols at offset AT of the file -> its size.
+   [ELF] 'Symbol Table': the null symbol, then three global objects at absolute addresses"
+  (declare (type u32 class) (type u64 at))
+  (let* ((n (floor class 8)) (entry (if (= class 64) 24 16)) (names (+ at (* 4 entry))) (heads (+ names 72)))
+    (declare (type u32 n entry) (type u64 names heads))
+    (setq *put* (+ +out+ at))
+    (dotimes (i entry) (file-put 0 1))
+    (dotimes (i 3)
+      (let ((name (cond ((= i 0) 1) ((= i 1) 17) (t 35))) (size (if (= i 0) 4096 8))) (declare (type u32 name size))
+        (file-put name 4)
+        (when (= class 32) (file-put (aref *bare-places* i) 4) (file-put size 4))
+        (file-put #x11 1) (file-put 0 1) (file-put #xFFF1 2)
+        (when (= class 64) (file-put (aref *bare-places* i) 8) (file-put size 8))))
+    (bare-names) (dotimes (i 6) (file-put 0 1))
+    (section-header n 0 0 0 0 0 0 0 0)
+    (section-header n 50 2 at (* 4 entry) 2 1 8 entry)
+    (section-header n 58 3 names 66 0 0 1 0)
+    ;; the file header's e_shoff, then e_shentsize, e_shnum and e_shstrndx, its last three
+    (setq *put* (+ +out+ 24 (* 2 n))) (file-put heads n)
+    (setq *put* (+ +out+ (if (= class 64) 58 46))) (file-put (if (= class 64) 64 40) 2) (file-put 3 2) (file-put 2 2)
+    (+ heads (* 3 (if (= class 64) 64 40)))))
+
 (defun write-file ()
   "the executable at +OUT+ -> its size: the header, the image with the table in its code's place, the state, the code"
   (let* ((class (aref *mach-class* *m*)) (page (aref *mach-page* *m*))
@@ -916,7 +956,7 @@
     (setq *put* (+ +out+ state-at 4096 (* 8 +v-back+))) (file-put (+ *text* (aref *lbl* 17)) *wb*)
     (dotimes (i *tls-init-size*) (mem-write 8 (+ +out+ state-at 8192 i) (mem-read 8 (+ +img+ 112 (- *tls-init* *base*) i))))
     (dotimes (i *at*) (mem-write 8 (+ +out+ text-at i) (mem-read 8 (+ +code+ i))))
-    size))
+    (if (= (aref *mach-os* *m*) 0) (bare-symbols class (round-to size 8)) size)))
 
 (defmacro dolist-put (bytes) `(progn ,@(loop for b in bytes collect `(progn (mem-write 8 *put* ,b) (setq *put* (+ *put* 1))))))
 

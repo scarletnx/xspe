@@ -11437,6 +11437,10 @@ code is never translated or copied. Cite the file and the commit.
 - **[LAABI]** Loongson Technology. *Application Binary Interface for the LoongArch Architecture*, version 2.50
   (<https://github.com/loongson/la-abi-specs>, branch `release`): *Procedure Call Standard* version 20251210 ("PCS"),
   *ELF* version 20251210, *DWARF* version 20230425.
+- **[QEMU-USER]** QEMU 11.1.91 sources, `linux-user/<arch>/`: `syscall.tbl`, `target_fcntl.h`, `cpu_loop.c` (the system
+  call's registers, `init_main_thread`) and `elfload.c` (the start's stack). Read, not run: FreeBSD has no
+  linux-user. Used for `tools/cbcaot/machs.lisp` and `tests/xcc/mop/`. Of Nios II and OpenRISC's flags it is
+  *(unverified: from memory)*.
 - **[LATC]** Loongson Technology. *Toolchain Conventions of the LoongArch Architecture*, version 1.2, 2025
   (<https://github.com/loongson/la-toolchain-conventions>): the predefined macros.
 - **[LLVM-MOS-ABI]** LLVM-MOS Project. *LLVM-MOS Calling Convention Documentation* (`llvm-mos.org`) *(unverified: from memory)*.

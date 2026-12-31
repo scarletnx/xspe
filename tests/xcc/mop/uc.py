@@ -26,6 +26,10 @@ M = {8: (UC_ARCH_MIPS, UC_MODE_MIPS32 | (UC_MODE_BIG_ENDIAN if be else 0), mc.UC
      2: (UC_ARCH_SPARC, UC_MODE_SPARC32 | UC_MODE_BIG_ENDIAN, sc.UC_SPARC_REG_PC, sc.UC_SPARC_REG_SP, sc.UC_SPARC_REG_G1,
          [sc.UC_SPARC_REG_O0, sc.UC_SPARC_REG_O1, sc.UC_SPARC_REG_O2, sc.UC_SPARC_REG_O3], "sparc",
          OLD_BRK17, FLAGS_SPARC),
+     43: (UC_ARCH_SPARC, UC_MODE_SPARC64 | UC_MODE_BIG_ENDIAN, sc.UC_SPARC_REG_PC, sc.UC_SPARC_REG_SP, sc.UC_SPARC_REG_G1,
+          [sc.UC_SPARC_REG_O0, sc.UC_SPARC_REG_O1, sc.UC_SPARC_REG_O2, sc.UC_SPARC_REG_O3], "sparc", OLD_BRK17, FLAGS_SPARC),
+     21: (UC_ARCH_PPC, UC_MODE_PPC64 | UC_MODE_BIG_ENDIAN, pc_.UC_PPC_REG_PC, pc_.UC_PPC_REG_1, pc_.UC_PPC_REG_0,
+          [pc_.UC_PPC_REG_0 + i for i in range(3, 7)], "cr", OLD, FLAGS),
      20: (UC_ARCH_PPC, UC_MODE_PPC32 | UC_MODE_BIG_ENDIAN, pc_.UC_PPC_REG_PC, pc_.UC_PPC_REG_1, pc_.UC_PPC_REG_0,
          [pc_.UC_PPC_REG_0 + i for i in range(3, 7)], "cr", OLD, FLAGS),
      4: (UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, kc.UC_M68K_REG_PC, kc.UC_M68K_REG_A7, kc.UC_M68K_REG_D0,
@@ -39,7 +43,7 @@ for i in range(phnum):
     if c64: t, fl, off, va, pa, fs, ms = struct.unpack_from(E + "IIQQQQQ", f, b)
     else: t, off, va, pa, fs, ms, fl = struct.unpack_from(E + "IIIIIII", f, b)
     if t != 1: continue
-    lo, hi = va & ~0xFFF, (va + ms + 0xFFF) & ~0xFFF
+    lo, hi = va & ~0x1FFF, (va + ms + 0x1FFF) & ~0x1FFF
     u.mem_map(lo, hi - lo); u.mem_write(va, f[off:off + fs]); top = max(top, hi)
 BRK0 = (top + 0xFFFFF) & ~0xFFFFF
 u.mem_map(BRK0, 64 << 20)
@@ -47,7 +51,7 @@ S = 0x7F000000; u.mem_map(S, 1 << 20)
 n = 8 if c64 else 4
 sp = S + 0xE0000
 u.mem_write(sp, start(E, n, sp, [b"prog"] + [a.encode() for a in sys.argv[2:]]))
-u.reg_write(SP, sp - (64 if mach == 2 else 0))  # SPARC: below it, the room for a register window
+u.reg_write(SP, sp - {2: 64, 43: 2175}.get(mach, 0))  # SPARC: below it, the room for a register window and the bias
 if mach == 22: u.reg_write(zc.UC_S390X_REG_PSWM, 0x180000000)  # EA and BA: 64-bit addresses, as Linux starts it
 C = Calls(E, NUMBERS, OPEN, u.mem_read, u.mem_write, BRK0, BRK0 + (64 << 20))
 status = None
@@ -71,7 +75,7 @@ def trap(uc, no, _):
         return
     if FLAG == "sparc":  # Unicorn has no access to the carry: the ADDX after the trap is done here, not run
         uc.reg_write(ARGS[0], abs(r)); uc.reg_write(ARGS[1], int(r < 0)); at = uc.reg_read(PC)
-        if bytes(uc.mem_read(at, 4)) == b"\x91\xd0\x20\x10": at += 4
+        if bytes(uc.mem_read(at, 4)) in (b"\x91\xd0\x20\x10", b"\x91\xd0\x20\x6d"): at += 4
         uc.reg_write(PC, at + 4); return
     if FLAG is None: uc.reg_write(NR, r & (2 ** (8 * n) - 1))
     else: uc.reg_write(NR, abs(r)); uc.reg_write(FLAG, int(r < 0))

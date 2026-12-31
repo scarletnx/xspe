@@ -3,7 +3,7 @@
 # mop_table_NAME: each entry of tools/cbcaot/mops/NAME.lisp run on the ISA's own step function, as solve/NAME.lisp says.
 # mop_solve_NAME: a target, not in `all`: the search again, into mops/NAME.lisp (some minutes to half an hour).
 # mop_run_NAME: all.c and prog.c linked by xcc for the machine, then run where a runner is installed: uc.py with Python's
-# `unicorn` module, qr.py with the machine's qemu-system.
+# `unicorn` module, qr.py with the machine's qemu-system; own.lisp, on the ISA's own step function, where neither has it.
 set(mop_t ${CMAKE_CURRENT_LIST_DIR})
 set(mop_d ${PROJECT_SOURCE_DIR}/tools/cbcaot)
 
@@ -38,6 +38,8 @@ foreach(f ${mop_solves})
         add_test(NAME mop_table_${n} COMMAND ctil --eval ${l})
         set_tests_properties(mop_table_${n} PROPERTIES TIMEOUT 300)
     endif()
+    set(mop_own_${n} ${in} ${PROJECT_SOURCE_DIR}/src/rec/mopcomp.lisp ${mop_d}/machs.lisp)
+    list(REMOVE_DUPLICATES mop_own_${n})
     list(APPEND in ${f})
     list(REMOVE_DUPLICATES in)
     add_custom_target(mop_solve_${n}
@@ -45,12 +47,12 @@ foreach(f ${mop_solves})
         DEPENDS ctil COMMENT "MOP-SOLVE: ${n}" VERBATIM)
 endforeach()
 
-# machine, target of xcc, runner: "uc", or the qemu-system
+# machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
     "mipsel|mipsel-o32|uc" "m68k|m68k-sysv|uc" "ppc32|ppc32-sysv|uc" "arm|arm-aapcs|uc" "rv32|riscv32-ilp32|uc"
     "rv64|riscv64-lp64|uc" "sparc32|sparc-sysv|uc" "sh4|sh-elf|sh4" "la64|loongarch64-lp64d|loongarch64"
     "or1k|or1k-elf|or1k" "alpha|alpha-sysv|alpha" "microblaze|microblaze-elf|microblaze" "hppa32|hppa32-sysv|hppa"
-    "s390x|s390x-sysv|uc")
+    "s390x|s390x-sysv|uc" "nios2|nios2-elf|own" "sparc64|sparc64-sysv|uc")
 if(TARGET cbcaot_mop)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND AND NOT DEFINED XSPE_PY_UNICORN)
@@ -68,7 +70,10 @@ if(TARGET cbcaot_mop)
         list(GET m 1 target)
         list(GET m 2 how)
         set(run)
-        if(how STREQUAL "uc")
+        set(own)
+        if(how STREQUAL "own")
+            set(own ${mop_own_${n}})
+        elseif(how STREQUAL "uc")
             if(XSPE_PY_UNICORN)
                 set(run ${Python3_EXECUTABLE} ${mop_t}/uc.py)
             endif()
@@ -80,6 +85,7 @@ if(TARGET cbcaot_mop)
         endif()
         add_test(NAME mop_run_${n}
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DMOP=$<TARGET_FILE:cbcaot_mop> -DTARGET=${target} "-DRUN=${run}"
+                -DCTIL=$<TARGET_FILE:ctil> -DNAME=${n} "-DOWN=${own}" -DSOLVE=${mop_d}/solve/${n}.lisp
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mop_run_${n} -P ${mop_t}/run.cmake)
         set_tests_properties(mop_run_${n} PROPERTIES TIMEOUT 300)
     endforeach()

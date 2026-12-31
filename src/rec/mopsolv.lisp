@@ -61,6 +61,7 @@
   tail           ; lists of bytes that may follow the first unit, one list for each following byte
   units          ; (bytes) -> the bytes as they lie, or nil
   only           ; the names of the instructions to try, or nil for all
+  without        ; the names of instructions not to take
   (code #x4000) (areg #x5100) (creg #x6200))
 
 (defvar *mopm* nil)
@@ -439,6 +440,11 @@
                      (dolist (x c) (mop-keep m (car x) (or (cdr x) 0) b steps))
                      (return t))))))))
 
+(defun mop-wanted-p (m i)
+  (let ((n (string (insn-name i))))
+    (and (or (null (mopm-only m)) (member n (mopm-only m) :test #'string-equal))
+         (not (member n (mopm-without m) :test #'string-equal)))))
+
 (defun mop-tails (m)
   (let ((out (list nil)))
     (dolist (set (reverse (mopm-tail m)) out)
@@ -502,7 +508,7 @@
     (setf (mopm-numbers m) (subseq all 0 (mopm-main m)))
     (dolist (isa (mopm-isas m))
       (dolist (i (isa-insn-list isa))
-        (when (or (null (mopm-only m)) (member (string (insn-name i)) (mopm-only m) :test #'string-equal))
+        (when (mop-wanted-p m i)
           (incf n (mop-search-insn m isa i tails)))))
     ;; the other registers are only loaded and stored: by the instructions that do it with T0
     (when (nthcdr (mopm-main m) all)
@@ -565,7 +571,7 @@
       (dolist (i (isa-insn-list isa))
         (let ((fs (remove-if-not (lambda (f) (and (<= 3 (third f) 8) (not (assoc (symbol-name (first f)) (mopm-fix m) :test #'string=))))
                                  (insn-fields i))))
-          (when (and (<= 4 (length fs) 5) (or (null (mopm-only m)) (member (string (insn-name i)) (mopm-only m) :test #'string-equal)))
+          (when (and (<= 4 (length fs) 5) (mop-wanted-p m i))
             (setq *mop-insn* (insn-name i))
             (loop for (a . more) on fs
                   do (dolist (b more)
@@ -635,11 +641,13 @@
             (let ((x (find c (rf-fields f) :key #'first :test #'string-equal)))
               (setq mask (logior mask (ash (1- (ash 1 (third x))) (second x))))))))))
 
-(defmacro mop-solve (name &key isas make step word order file data addr (via nil) (more nil) init (settle 0) nop fix tail units only exc stop start keep wide (regw 7) (align 1) (pad 0))
+(defvar *mop-declare-only* nil "MOP-SOLVE leaves its machine in *MOPM* and does no more (tests/xcc/mop/own.lisp)")
+(defmacro mop-solve (name &key isas make step word order file data addr (via nil) (more nil) init (settle 0) nop fix tail units only without exc stop start keep wide (regw 7) (align 1) (pad 0))
   "find NAME's operations and print them. DATA: the places of T0 T1 T2, ADDR: of A and C, VIA: a list
    of V, the one that a jump takes where it takes none of these (PowerPC's CTR), MORE: of others that a
    system call takes, each (place number), PLACE a form on CPU,
-   or a number in the array FILE; STOP: the place that is not 0 in a machine that halted; INIT forms put CPU in its mode"
+   or a number in the array FILE; STOP: the place that is not 0 in a machine that halted; INIT forms put CPU in its mode;
+   WITHOUT: names of instructions that hold only by what a program may not count on"
   (let* ((state (isa-state (find-isa (first isas)))) (c (find-control state))
          (regs (mapcar (lambda (r) (if (integerp r) `((aref ,file ,r) ,r) r)) (append data addr via more)))
          (names (append '(t0 t1 t2 a c) (and via '(v)) (loop for r in more for k from 0 collect (intern (format nil "X~D" k) :core))))
@@ -670,9 +678,10 @@
                                                  ,@(when (getf c :nnpc) `(,(getf c :nnpc) (+ a ,(* 2 n))))
                                                  ,@(when (getf c :taken) `(,(getf c :taken) 0)))))
                  :exc (lambda (,cpu) (if (and (eql ,(or exc (exct-place (find-exceptions state))) 0) (eql ,(or stop 0) 0)) 0 1))
-                 :regw ,regw :main ,(if via 6 5) :align ,align :pad ,pad :settle ,settle :nop ',nop :fix ',fix :tail ',tail :units ,units :only ',only)))
+                 :regw ,regw :main ,(if via 6 5) :align ,align :pad ,pad :settle ,settle :nop ',nop :fix ',fix :tail ',tail :units ,units :only ',only :without ',without)))
          (setq *mopm* m *mop-wide* ,wide *mop-found* nil *mop-tries* (make-hash-table :test 'equal))
-         (cond ((mop-table ,name) (mop-check m (mop-table ,name)))
+         (cond (*mop-declare-only*)
+               ((mop-table ,name) (mop-check m (mop-table ,name)))
                (t (format t ";;;; ~A.lisp - what MOP-SOLVE found for ~A (src/rec/mopsolv.lisp): generated, not edited.~%" ,name ,name)
                   (format t ";;;; SPDX-License-Identifier: GPL-3.0-or-later~%")
                   (let ((n (mop-search m)))
