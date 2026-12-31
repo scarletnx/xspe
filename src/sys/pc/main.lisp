@@ -98,7 +98,7 @@
 (defun machine-before-load () (dev.storage.blk:blk-state-forget) nil)
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) (dev.storage.blk:blk-state-check r))
 
-(defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
+(defun apply-options () (setq *fmt-verbose* (min *opt-log* 4)))
 
 (defun machine-size ()
   (let ((s (sys.pc::pc-picture-size))) (if (= s 0) (+ 640 (* 65536 480)) s)))

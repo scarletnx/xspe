@@ -166,7 +166,7 @@
 ;;; ---- i8042 keyboard/mouse sync ----
 
 (defun i8042-sync ()
-  (let ((l (dev.input.ps2:kbc-lines *kbc*)))
+  (let ((l (if (kbc-waits-p) 0 (dev.input.ps2:kbc-lines *kbc*))))
     (declare (type u32 l))
     (unless (= l *kbc-lines*)
       (unless (= (logand (logxor l *kbc-lines*) 1) 0) (pc-isa-irq 1 (logand l 1)))
@@ -357,7 +357,7 @@
     (unless (pc-has :xt)
       (rtc-advance *rtc* (rtc-now))
       (pc-isa-irq 8 (rtc-line *rtc*)))
-    (when (pc-has :xt) (xt-key-sync))
+    (if (pc-has :xt) (xt-key-sync) (i8042-sync))
     (return-from timers-sync nil))
   (rtc-advance *rtc* (rtc-now))
   (pc-isa-irq 8 (rtc-line *rtc*))
@@ -383,6 +383,7 @@
     (let ((r (rtc-next-event *rtc*)))
       (declare (type u64 r))
       (when (< r #xFFFFFFFF) (setq n (min n (ticks-of r +rtc-hz+)))))
+    (when (kbc-waits-p) (setq n (min n (- *kbc-due* *ticks*))))
     (min n (max 1 (lapic-next-event *lapic*)))))
 
 (defun pc-reset ()

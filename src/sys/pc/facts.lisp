@@ -22,7 +22,7 @@
   (defvar *pc-keys*
     '((:pci-hole #xE0000000) (:ram-min 0) (:ram-max 0) (:ram-step 1) (:ram-default 0) (:nvram 128)
       (:vga-devfn 0) (:ide-devfn 0) (:pm-devfn 0) (:kbc-p1 #xFF) (:gpio #xFFFFFFFF) (:gpio-acpi #xFFFFFFFF)
-      (:address-bits 32) (:ticks-per-insn 1)
+      (:address-bits 32) (:ticks-per-insn 1) (:ticks-per-port 0)
       (:kbc-maker 0) (:kbc-revision 0))
     "the numbers a row has (KiB for RAM), with their defaults")
 
@@ -82,14 +82,28 @@
   (defun row-address-bits (row)
     (case (row-prop row :type) ((:8088 :8086 :186) 20) ((:286 :386sx :m6117 :486slc) 24) (:386ex 26) (t 32)))
 
+  (defun row-clock (row)
+    "the clock a board starts with, in Hz: its slowest, 8 MHz where the row has none"
+    (or (find-if (lambda (c) (> c 0)) (row-prop row :clock)) 8000000))
+
   (defun row-ticks (row)
-    "100 MHz ticks an instruction takes, about: a mean over each class's published timings *(unverified)*"
-    (case (row-prop row :type) ((:8088 :8086 :186) 200) (:286 50) ((:386sx :386ex :m6117) 30)
-      ((:386dx :386dx-486 :486slc) 20) ((:socket1 :socket2 :socket3 :socket3-pci :stpc) 6) (t 2)))
+    "100 MHz ticks an instruction takes, about: clocks an instruction by class, a mean over its published timings and
+     the wait states of its boards *(unverified)*"
+    (let ((k (case (row-prop row :type) (:286 5) ((:386sx :386ex :m6117) 6) ((:386dx :386dx-486 :486slc) 5)
+               ((:socket1 :socket2 :socket3 :socket3-pci :stpc) 2) (t 0))))
+      (cond ((member (row-prop row :type) '(:8088 :8086 :186)) 200)
+            ((= k 0) 2)
+            (t (max 2 (round (* k 100000000) (row-clock row)))))))
+
+  (defun row-port-ticks (row)
+    "what a byte of an ISA port takes beyond its instruction: 8 clocks of the bus, which is no faster than 8 MHz
+     ([IBMAT]: 6 clocks a byte's cycle, and the recovery *(unverified)*)"
+    (if (member (row-prop row :type) '(:8088 :8086 :186)) 0 (round 800000000 (min 8000000 (row-clock row)))))
 
   (defvar *kbc-makers* '((:kbc-ven-generic)
                          (:kbc-ven-ami :kbc-ven-ami-trigem :kbc-ven-ali) (:kbc-ven-award) (:kbc-ven-phoenix)
-                         (:kbc-ven-holtek) (:kbc-ven-via)))
+                         (:kbc-ven-holtek) (:kbc-ven-via) (:kbc-ven-chips) (:kbc-ven-quadtel) (:kbc-ven-olivetti)
+                         (:kbc-ven-acer)))
   (defun row-kbc-maker (row)
     "whose firmware the keyboard controller has: a place in *KBC-MAKERS*, 0 for the others"
     (let ((k (row-prop row :kbc)))
@@ -104,6 +118,7 @@
             ((and (row-real-p row) (eq key :ram-default)) (row-ram-default row))
             ((and (row-real-p row) (eq key :address-bits)) (row-address-bits row))
             ((and (row-real-p row) (eq key :ticks-per-insn)) (row-ticks row))
+            ((and (row-real-p row) (eq key :ticks-per-port)) (row-port-ticks row))
             ((and (row-prop row :kbc) (eq key :kbc-maker)) (row-kbc-maker row))
             ((and (row-prop row :kbc) (eq key :kbc-revision))
              (or (find-if #'integerp (let ((k (row-prop row :kbc))) (if (consp k) k nil))) 0))

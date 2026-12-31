@@ -11,7 +11,7 @@
 (define-pc-device (:kbc-xt :kbc-xt86 :kbc-xtclone :kbc-pravetz) :features (:kbc :xt-switches))
 
 ;;; ---- the PC/AT's keyboard controller, clock, control port ----
-(define-pc-device :kbc-at :features (:kbc))
+(define-pc-device (:kbc-at :kbc-at-upi42) :features (:kbc))
 (define-pc-device (:nvr-at :nvr-at-sec) :features (:rtc))
 (define-pc-device (:port-92 :port-92-pci :port-92-key) :features (:port-92))
 

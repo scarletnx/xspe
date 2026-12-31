@@ -34,6 +34,20 @@
 (defparameter *pci-lines* 0)
 (defparameter *kbc-lines* 0)
 
+;; a real board's controller answers after a while: until *KBC-DUE* its output buffer is seen empty and its lines low
+;; (firmware reads port 60h once to clear it between a command and the wait for the reply)
+;; its input buffer is full a little while, which some firmware asks to see. A byte already seen stays there
+(declaim (type u64 *kbc-due* *kbc-taken*))
+(defparameter *kbc-due* 0)
+(defparameter *kbc-taken* 0)            ; until when the input buffer is full
+(defconstant +kbc-latency+ 10000)       ; 100 us in +CPU-HZ+ ticks *(unverified: a scale, not a measurement)*
+
+(defun kbc-waits-p () (and (pc-has :board) (< *ticks* *kbc-due*)))
+(defun kbc-seen-p ()
+  "is a byte in the output buffer that the program can see?"
+  (and (not (kbc-waits-p)) (logbitp 0 (dev.input.ps2::kc-status *kbc*))))
+(defun kbc-later () (when (pc-has :board) (setq *kbc-due* (+ *ticks* +kbc-latency+) *recheck* 1)) nil)
+
 (defun cmos-fill ()
   "Populate standard CMOS bytes for SeaBIOS / PC firmware ([QEMU-PC] *(unverified)*)."
   (let* ((kb (if (> *ram-top* #x100000) (- (floor *ram-top* 1024) 1024) 0))
@@ -77,5 +91,5 @@
   (uart-reset *uart*)
   (dev.input.ps2:kbc-reset *kbc*)
   (setq *smi-pending* 0 *rtc-index* 0 *rtc-index2* 0 *portb* 0 *post* 0
-        *apm-c* 0 *apm-s* 0 *reset-req* 0 *isa-lines* 0 *pci-lines* 0 *kbc-lines* 0)
+        *apm-c* 0 *apm-s* 0 *reset-req* 0 *isa-lines* 0 *pci-lines* 0 *kbc-lines* 0 *kbc-due* 0 *kbc-taken* 0)
   nil)

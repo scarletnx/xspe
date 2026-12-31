@@ -54,6 +54,7 @@
   (let ((ext (floor (- *ext-top* #x100000) 1024)) (low (floor *low-ram* 1024)) (sum 0))
     (declare (type u32 ext low sum))
     (setq ext (min ext #xFFFF))
+    (setf (rtc-uip-ticks *rtc*) +uip-ticks+)
     (rtc-set-cmos *rtc* #x10 #x40)
     (rtc-set-cmos *rtc* #x14 #x01)
     (rtc-set-cmos *rtc* #x15 (logand low #xFF)) (rtc-set-cmos *rtc* #x16 (ash low -8))
@@ -285,6 +286,7 @@
     ((and (pc-has :xt) (>= port #x60) (<= port #x63))
      (case port (#x60 (xt-porta)) (#x61 *portb*) (#x62 (xt-portc)) (t #x99)))
     ((= port #x61) (logior (logand *portb* 15) (portb-status)))
+    ((and (or (= port #x60) (= port #x64)) (not (pc-has :xt))) (board-kbc-read port))
     ((and (pc-has :xt) (or (and (>= port #x70) (<= port #x73)) (and (>= port #xA0) (<= port #xAF)) (= port #x64)
                            (and (>= port #xC0) (<= port #xDF)) (= port #x92)))
      #xFF)
@@ -319,7 +321,7 @@
      (setq *posts* (+ *posts* 1))
      ;; the program goes on: the kind of trace a POST card gives
      (unless (= v 0) (setq *board-post* v))
-     (when (>= *fmt-verbose* 3) (say 3 "pc: POST " (hex v 2)))
+     (when (>= *fmt-verbose* 3) (say 3 "pc: POST " (hex v 2) " at " (hex (i386-eip *cpu*) 4)))
      (legacy-write8 port v))
     ((and (pc-has :xt) (>= port #x60) (<= port #x63))
      (case port (#x60 (setq *board-post* v *posts* (+ *posts* 1))) (#x61 (xt-portb-write v)) (t nil)))
@@ -335,6 +337,10 @@
     ((or (= port #x402) (= port #x4D0) (= port #x4D1) (= port #xB2) (= port #xB3) (= port #xCF9)
          (= port #x72) (= port #x73))
      nil)
+    ((and (>= port #x40) (<= port #x43))
+     (legacy-write8 port v)
+     ;; counter 0 set up again: OUT may have fallen under a request not yet acknowledged
+     (when (= (i8254-out *pit* 0 (pit-now)) 0) (i8259-withdraw *pic-m* 0)))
     ((< port #x100) (legacy-write8 port v))
     (t (note-unassigned-port port 1 v)))
   nil)
@@ -348,6 +354,10 @@
 (defconstant +kbc-phoenix+ 3)
 (defconstant +kbc-holtek+ 4)
 (defconstant +kbc-via+ 5)
+(defconstant +kbc-chips+ 6)
+(defconstant +kbc-quadtel+ 7)
+(defconstant +kbc-olivetti+ 8)
+(defconstant +kbc-acer+ 9)
 
 (defun kbc-reply (v)
   "V in the output buffer: D2h, write keyboard output buffer"
@@ -364,6 +374,16 @@
     (declare (type u32 s))
     (logand (logxor (logior (logand #xB0 s) (ldb (byte 8 8) s)) (ldb (byte 8 16) s)) *kbc-p1*)))
 
+(defun kbc-p1-lines (v)
+  "B0h-B7h make the ports' lines low, B8h-BFh high: 10h-13h of the input port, two of the output port, 14h-15h; the
+   byte last read is the answer"
+  (declare (type u32 v))
+  (let ((bit (case (logand v 7) (0 1) (1 2) (2 4) (3 8) (6 16) (7 32) (t 0))))
+    (declare (type u32 bit))
+    (setq *kbc-p1* (if (logbitp 3 v) (logior *kbc-p1* bit) (logand *kbc-p1* (logxor bit #xFF))))
+    (kbc-reply (dev.input.ps2::kc-obdata *kbc*)))
+  1)
+
 (defun kbc-maker-command (v)
   "a byte to port 64h that the firmware's maker added: 1, or 0 when it is every 8042's"
   (declare (type u32 v))
@@ -371,6 +391,8 @@
     (declare (type u32 m rev))
     (cond
       ((= v #xC0) (kbc-reply (kbc-inputs)) 1)
+      ;; E0h, the test inputs: bit 0 the keyboard's clock, low while it is off, bit 1 its data
+      ((= v #xE0) (kbc-reply (if (logbitp 4 (dev.input.ps2::kc-mode *kbc*)) 0 3)) 1)
       ((or (and (> v #x20) (<= v #x3F)) (and (< v #x20) (/= m 0)))
        (kbc-reply (if (= v 0) (dev.input.ps2::kc-mode *kbc*) (aref *kbc-ram* (logior #x20 (logand v #x1F))))) 1)
       ((or (and (> v #x60) (<= v #x7F)) (and (> v #x40) (<= v #x5F) (/= m 0))) (setq *kbc-cmd* v) 1)
@@ -381,9 +403,7 @@
          (#xA1 (kbc-reply (if (= m +kbc-ami+) (ash rev -8) #x48)) 1)
          (#xAF (setq *kbc-cmd* v) 1)
          (#xC1 (setq *kbc-cmd* v) 1)
-         ((#xB0 #xB1 #xB2 #xB3) (setq *kbc-p1* (logand *kbc-p1* (logxor #xFF (ash 1 (logand v 3))))) (kbc-reply 0) 1)
-         ((#xB8 #xB9 #xBA #xBB) (setq *kbc-p1* (logior *kbc-p1* (ash 1 (logand v 3)))) (kbc-reply 0) 1)
-         ((#xB4 #xB5 #xBC #xBD) (kbc-reply 0) 1)
+         ((#xB0 #xB1 #xB2 #xB3 #xB4 #xB5 #xB8 #xB9 #xBA #xBB #xBC #xBD) (kbc-p1-lines v))
          ((#xA2 #xA3) (kbc-reply 0) 1)
          ((#xC8 #xC9 #xEF) 1)
          ((#xCC #xCD) (setq *kbc-p1* (logior *kbc-p1* (ash #x10 (logand v 1)))) (kbc-reply 0) 1)
@@ -394,7 +414,9 @@
          (#xA4 (kbc-reply #xF1) 1)
          (#xAF (kbc-reply (ash rev -16)) 1)
          ((#xA5 #xC8 #xC9) 1)
-         (t (if (= (logand v #xF0) #x90) 1 0))))
+         (t (cond ((= (logand v #xF0) #xB0) (kbc-p1-lines v))
+                  ((or (= (logand v #xF0) #x90) (and (> v #xE0) (<= v #xEF))) 1)
+                  (t 0)))))
       ((= m +kbc-via+)
        (case v
          (#xA1 (kbc-reply (ash rev -8)) 1)
@@ -411,6 +433,15 @@
          (#xA2 (kbc-reply #xF1) 1)
          ((#xB9 #xBA #xBC) (kbc-reply 0) 1)
          (t 0)))
+      ((and (= m +kbc-chips+) (= v #xA1)) (setq *kbc-cmd* v) 1)
+      ((and (= m +kbc-chips+) (= v #xB3)) (kbc-p1-lines v))
+      ((and (= m +kbc-quadtel+) (= v #xCF)) (setq *kbc-cmd* v) 1)
+      ((and (= m +kbc-olivetti+) (= v #x80))
+       (setq *kbc-p1* (logior (logand *kbc-p1* #xFC) (logand (+ *kbc-p1* 1) 3)))
+       (kbc-reply (if (= (pc-value :address-bits) 24) #x8C #x0C)) 1)
+      ((and (= m +kbc-acer+) (= v #xAF)) (kbc-reply 0) 1)
+      ((= v #x80) (kbc-reply #xFF) 1)                                   ; Tulip's
+      ((or (= v #x8C) (= v #xA5)) (setq *kbc-cmd* v) 1)                 ; a byte follows, nothing is done with it
       (t 0))))
 
 (defun kbc-maker-data (v)
@@ -420,6 +451,9 @@
     (declare (type u32 c))
     (setq *kbc-cmd* 0)
     (cond ((and (>= c #x40) (<= c #x7F)) (setf (aref *kbc-ram* (logior #x20 (logand c #x1F))) (wrap 8 v)))
+          ((and (= c #xA1) (= v 0)) (kbc-reply (ash (pc-value :kbc-revision) -8)))
+          ((= c #xA1) (when (or (= v 2) (= v 4) (= v 5)) (setq *kbc-at* v *kbc-cmd* #x101)))
+          ((= c #x101) (when (= *kbc-at* 2) (setq *kbc-p1* v)))
           ((= c #xCB) (setq *kbc-mode* v))
           ((= c #xC1) (setq *kbc-p1* v))
           ((and (= c #xAF) (= (pc-value :kbc-maker) +kbc-ami+)) (setq *kbc-at* v *kbc-cmd* #x100))
@@ -428,15 +462,32 @@
           ((and (= c #xC8) (= (pc-value :kbc-maker) +kbc-phoenix+)) (setq *kbc-p1* (logand *kbc-p1* (logxor v #xFF))))))
   nil)
 
+(defun kbc-ibf () (if (< *ticks* *kbc-taken*) 2 0))
+
+(defun board-kbc-read (port)
+  (declare (type u32 port))
+  (cond ((not (kbc-waits-p))
+         (prog1 (logior (legacy-read8 port) (if (= port #x64) (kbc-ibf) 0))
+           ;; what is behind the byte taken comes after a while too
+           (when (and (= port #x60) (logbitp 0 (dev.input.ps2::kc-status *kbc*))) (kbc-later) (i8042-sync))))
+        ((= port #x64) (logior (logand (dev.input.ps2:kbc-read *kbc* port) #xDE) (kbc-ibf)))
+        (t (dev.input.ps2::kc-obdata *kbc*))))
+
 (defun board-kbc-write (port v)
   (declare (type u32 port) (type u8 v))
-  (when (>= *fmt-verbose* 3) (say 3 "pc: kbc " (hex port 2) " <- " (hex v 2)))
-  (cond ((= port #x64)
-         (setq *kbc-cmd* 0)
-         (when (= (kbc-maker-command v) 0) (dev.input.ps2:kbc-write *kbc* port v)))
-        ((/= *kbc-cmd* 0) (kbc-maker-data v))
-        (t (dev.input.ps2:kbc-write *kbc* port v)))
-  (i8042-sync)
+  (let ((seen 0))
+    (declare (type u32 seen))
+    (when (>= *fmt-verbose* 3) (say 3 "pc: kbc " (hex port 2) " <- " (hex v 2)))
+    (setq seen (if (kbc-seen-p) 1 0))
+    (cond ((= port #x64)
+           (setq *kbc-cmd* 0)
+           (when (= v #xAA) (setq *kbc-p1* #xFF))
+           (when (= (kbc-maker-command v) 0) (dev.input.ps2:kbc-write *kbc* port v)))
+          ((/= *kbc-cmd* 0) (kbc-maker-data v))
+          (t (dev.input.ps2:kbc-write *kbc* port v)))
+    (setq *kbc-taken* (+ *ticks* (floor +kbc-latency+ 2)))
+    (when (= seen 0) (kbc-later))
+    (i8042-sync))
   nil)
 
 ;;; ---- PCI ----
@@ -513,7 +564,10 @@
       (return-from board-port-read (ide-port-read r size))))
   (let ((v 0))
     (declare (type u32 v))
-    (dotimes (k size) (setq v (logior v (ash (board-read8 (logand (+ port k) #xFFFF)) (* 8 k)))))
+    (dotimes (k size)
+      (setq *ticks* (+ *ticks* (pc-value :ticks-per-port)))
+      (setq v (logior v (ash (board-read8 (logand (+ port k) #xFFFF)) (* 8 k)))))
+    (when (>= *fmt-verbose* 4) (say 4 "pc: in  " (hex port 4) " -> " (hex v 4) " at " (hex (i386-eip *cpu*) 4)))
     v))
 
 (defun board-port-write (port size v)
@@ -543,7 +597,10 @@
         (setq *boot-tries* (+ *boot-tries* 1)))
       (ide-port-write r size v)
       (return-from board-port-write nil)))
-  (dotimes (k size) (board-write8 (logand (+ port k) #xFFFF) (ldb (byte 8 (* 8 k)) v)))
+  (when (>= *fmt-verbose* 4) (say 4 "pc: out " (hex port 4) " <- " (hex v 4) " at " (hex (i386-eip *cpu*) 4)))
+  (dotimes (k size)
+    (setq *ticks* (+ *ticks* (pc-value :ticks-per-port)))
+    (board-write8 (logand (+ port k) #xFFFF) (ldb (byte 8 (* 8 k)) v)))
   nil)
 
 ;;; ---- reset and time ----
@@ -556,7 +613,9 @@
 
 (defun board-keys ()
   "the host's keys as the AT controller translates them, for a PC/XT's port; the key asked for at a time"
-  (when (and (/= *key-usage* 0) (/= *key-at* 0) (>= *ticks* *key-at*))
+  (when (and (/= *key-usage* 0) (/= *key-at* 0) (>= *ticks* *key-at*)
+             ;; the firmware left the keyboard alone for a second: it waits for a key
+             (> *ticks* (+ *kbc-taken* (ms-ticks 1000))))
     ;; pressed for a tenth of a second, again every two seconds until a disk is asked for a sector
     (dev.input.ps2:kbc-hid *kbc* *key-usage* 1)
     (dev.input.ps2:kbc-hid *kbc* *key-usage* 0)

@@ -63,14 +63,17 @@
   "Highest physical RAM address (for DMA bounds)."
   (max *ram-top* *ram-high*))
 
-(defun a20 (pa)
-  "Apply the A20 gate to addresses below 4 GiB."
-  (declare (type u64 pa))
-  (if (> pa #xFFFFFFFF) pa (logand pa *a20-mask*)))
-
 (defun address-mask ()
   "the address lines the processor has"
   (wrap 32 (- (ash 1 (pc-value :address-bits)) 1)))
+
+(defun a20 (pa)
+  "Apply the A20 gate to addresses below 4 GiB."
+  (declare (type u64 pa))
+  (cond ((> pa #xFFFFFFFF) pa)
+        ;; a board decodes its firmware at the top of the addresses before the gate: a reset with A20 closed starts there
+        ((and (pc-has :board) (>= (logand pa (address-mask)) (- (address-mask) #x1FFFF))) (logand pa (address-mask)))
+        (t (logand pa *a20-mask*))))
 
 (defun a20-set (open)
   (declare (type u32 open))
