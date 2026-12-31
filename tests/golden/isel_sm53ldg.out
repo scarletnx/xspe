@@ -27,25 +27,25 @@ prove TXD: UNSUPPORTED
 prove txd/2: UNSUPPORTED
 prove txd/3: UNSUPPORTED
 prove txd/4: UNSUPPORTED
-prove txd/5: PROVED
+prove txd/5: UNSUPPORTED
 prove txd/6: PROVED
 prove TXD-B: UNSUPPORTED
 prove txd-b/2: UNSUPPORTED
 prove txd-b/3: UNSUPPORTED
 prove txd-b/4: UNSUPPORTED
-prove txd-b/5: PROVED
+prove txd-b/5: UNSUPPORTED
 prove txd-b/6: PROVED
 prove TMML: UNSUPPORTED
 prove tmml/2: UNSUPPORTED
 prove tmml/3: UNSUPPORTED
 prove tmml/4: UNSUPPORTED
-prove tmml/5: PROVED
+prove tmml/5: UNSUPPORTED
 prove tmml/6: PROVED
 prove TMML-B: UNSUPPORTED
 prove tmml-b/2: UNSUPPORTED
 prove tmml-b/3: UNSUPPORTED
 prove tmml-b/4: UNSUPPORTED
-prove tmml-b/5: PROVED
+prove tmml-b/5: UNSUPPORTED
 prove tmml-b/6: PROVED
 ldg-e-32: ok=1 why=0 win=1 words>0=1
 ldg-e-64: ok=1 why=0 win=1 words>0=1

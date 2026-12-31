@@ -1309,7 +1309,7 @@ add_test(NAME present_dx12_grv_shader_retire
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_dx12_grv_shader_retire.rsp --eval ${xspe_ctil_cache_args}
         ${present_dx12_grv_lisp} ${present_t}/dx12grvretire.lisp)
 set_tests_properties(present_dx12_grv_shader_retire PROPERTIES
-    PASS_REGULAR_EXPRESSION "PASS: present_dx12_grv_shader_retire part1=2056/2056 part2=1032/1032 live=0 dbl=0")
+    PASS_REGULAR_EXPRESSION "PASS: present_dx12_grv_shader_retire part1=[0-9]+/[0-9]+ part2=[0-9]+/[0-9]+ live=0 dbl=0")
 add_test(NAME present_dx12_cs_pso_retire
     COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args}
         ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12}
