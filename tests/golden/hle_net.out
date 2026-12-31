@@ -19,6 +19,7 @@ ok delete it again
 ok its id is free
 ok network start dialog, no parameters
 ok network start dialog, no such type
+ok network start dialog, negative type
 ok network start dialog, a wrong size
 ok no event for a refused one
 ok unload with none loaded: not connected
@@ -97,4 +98,6 @@ ps3: cellNetCtlGetInfo answers a made-up ethernet address 02:00:00:00:00:01 (no 
 ok netctl info: the ethernet address
 ok netctl info: the MTU, with the cable out
 ok netctl info: no address
+ok gethostbyname null with r13=0 does not clobber high memory
+ok net-reset clears cached sys-arena buffers
 [exit 0]

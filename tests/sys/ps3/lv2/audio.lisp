@@ -200,6 +200,14 @@
     (setq *process-sdk-version* #xFFFFFFFF)
     (call cpu au (nid "cellAudioCreateNotifyEventQueueEx") qid2 keyp 2)
     (check "create: not a flag" (r3 cpu) cell_audio_error_param)
+    (let ((q-before (process-object-count #x8D)))
+      (mem-write 64 0 #x1122334455667788)
+      (call cpu au (nid "cellAudioCreateNotifyEventQueue") qid2 0)
+      (let ((r-null-key (r3 cpu)))
+        (call cpu au (nid "cellAudioCreateNotifyEventQueue") 0 keyp)
+        (check "create: null key or id refused without leaking queue or writing addr 0"
+               (list r-null-key (r3 cpu) (mem-read 64 0) (process-object-count #x8D))
+               (list cell_audio_error_param cell_audio_error_param #x1122334455667788 q-before))))
     (call cpu au (nid "cellAudioQuit"))
     (check "quit" (r3 cpu) cell_ok)))
 

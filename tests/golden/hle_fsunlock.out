@@ -31,6 +31,7 @@ ok disc readdir waited disc and stayed locked
 ok fs-wait-turn waited world-stop
 ok concurrent ReadWithOffset isolated
 ok fs-aio-io unlocked and null-buf guard
+ok fs-aio-io propagates seek and read errors
 ok get-dir-entries unlocked
 ok process-object-count skips closing
 ok out of the turn for the host's work

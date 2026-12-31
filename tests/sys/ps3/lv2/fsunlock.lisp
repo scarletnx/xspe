@@ -397,6 +397,17 @@
         (check "fs-aio-io unlocked and null-buf guard"
                (list ok-r ok-sz (peek-string buf 4) ok-cb bad-r *fs-aio-size*)
                (list cell_ok 4 "2345" '(:read 0 1 0 0) cell_efault 0))))
+    ;; 13b. fs-aio-io propagates seek and I/O errors instead of returning CELL_OK
+    (mem-write 32 (+ aio 16) buf)
+    (mem-write 64 (+ aio 24) 4)
+    (mem-write 64 (+ aio 8) #xFFFFFFFFFFFFFFFF)
+    (let ((seek-r (fs-aio-io cpu aio 1)) (seek-sz *fs-aio-size*))
+      (mem-write 64 (+ aio 8) 0)
+      (setq *test-force-read-err* host-fs-eio)
+      (let ((io-r (fs-aio-io cpu aio 1)) (io-sz *fs-aio-size*))
+        (check "fs-aio-io propagates seek and read errors"
+               (list seek-r seek-sz io-r io-sz)
+               (list cell_einval 0 cell_eio 0))))
     (call cpu fs (nid "cellFsClose") fd))
 
   ;; 14. cellFsGetDirectoryEntries unlocks host-fs-dirent cleanly

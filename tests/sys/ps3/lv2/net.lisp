@@ -65,6 +65,9 @@
     (param 12 2)
     (call cpu ctl (nid "cellNetCtlNetStartDialogLoadAsync") out)
     (check "network start dialog, no such type" (r3 cpu) cell_net_ctl_error_invalid_type)
+    (param 12 #xFFFFFFFF)
+    (call cpu ctl (nid "cellNetCtlNetStartDialogLoadAsync") out)
+    (check "network start dialog, negative type" (r3 cpu) cell_net_ctl_error_invalid_type)
     (param 8 0)
     (call cpu ctl (nid "cellNetCtlNetStartDialogLoadAsync") out)
     (check "network start dialog, a wrong size" (r3 cpu) cell_net_ctl_error_invalid_size)
@@ -339,4 +342,18 @@
   (check "netctl info: the MTU, with the cable out" (r3 cpu) cell_net_ctl_error_not_connected)
   (call cpu ctl (nid "cellNetCtlGetInfo") 3 0)
   (check "netctl info: no address" (r3 cpu) cell_net_ctl_error_invalid_addr)
-  (call cpu ctl (nid "cellNetCtlTerm")))
+  (call cpu ctl (nid "cellNetCtlTerm"))
+  ;; net-h-fail guards r13 == 0 (no TLS) instead of writing wrapped high memory
+  (let ((bad-ea (wrap 32 (+ (- 0 tls-system-area tls-r13-bias) #x28))))
+    (mem-write 32 bad-ea #x12345678)
+    (setf (aref (ppu-gpr cpu) 13) 0)
+    (call cpu net (nid "gethostbyname") 0)
+    (check "gethostbyname null with r13=0 does not clobber high memory"
+           (list (r3 cpu) (mem-read 32 bad-ea))
+           (list 0 #x12345678)))
+  ;; hle-reset / net-reset clears *net-ntoa* and *net-hostent* so reset does not leave stale *sys-arena* pointers
+  (let ((old-ntoa *net-ntoa*) (old-hostent *net-hostent*))
+    (hle-reset)
+    (check "net-reset clears cached sys-arena buffers"
+           (list (/= old-ntoa 0) (/= old-hostent 0) *net-ntoa* *net-hostent*)
+           (list t t 0 0))))

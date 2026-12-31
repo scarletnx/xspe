@@ -58,6 +58,7 @@ ok set for the new queue of the key
 ok create
 ok create for an SPU, an old SDK: the next key, 2 deep
 ok create: not a flag
+ok create: null key or id refused without leaking queue or writing addr 0
 ok quit
 ok sound availability
 ok no AC3

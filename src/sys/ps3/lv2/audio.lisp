@@ -687,6 +687,7 @@
 (defun audio-notify-create (cpu id key type)
   "an event queue of TYPE for the server's events, its id at ID and its key at KEY"
   (declare (type ppu cpu) (type (unsigned-byte 32) id key type))
+  (when (or (= id 0) (= key 0)) (return-from audio-notify-create cell_audio_error_param))
   (let ((attr (prx-scratch))
         ;; 2 events deep for a game of an SDK up to 3.5x once the audio is on, else 8
         (depth (if (and (/= *audio-init* 0) (<= *process-sdk-version* #x35FFFF)) 2 8)))

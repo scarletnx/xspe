@@ -146,6 +146,8 @@ ok read 8 at 8: the 2 there are
 ok read past the end
 ok write 2 at 4
 ok write from no address
+ok read at negative offset
+ok write at negative offset
 ok the position stayed at 2, the write is there
 ok read 1 at 0, no count wanted
 ok write to a file open read-only

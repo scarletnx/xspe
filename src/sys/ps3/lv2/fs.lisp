@@ -1195,20 +1195,25 @@
   "Perform offset read (#x8000000A) or write (#x8000000B) on pinned descriptor slot UI,
    preserving the descriptor's file position. Stores bytes moved in *FS-FD-LAST-N*[UI] -> CELL error."
   (declare (type (unsigned-byte 32) ui op buf) (type (unsigned-byte 64) offset nbytes))
+  (when (and (= buf 0) (/= nbytes 0))
+    (setf (aref *fs-fd-last-n* ui) 0)
+    (return-from fs-offset-io-locked cell_efault))
   (let ((old 0) (r cell_ok) (got 0))
     (declare (type (unsigned-byte 64) old got) (type (unsigned-byte 32) r))
     (when (= (fs-seek-locked ui 0 cell_fs_seek_cur) cell_ok)
       (setq old (aref *fs-fd-last-n* ui)))
-    (fs-seek-locked ui (sext 64 offset) cell_fs_seek_set)
-    (cond ((and (= buf 0) (/= nbytes 0))
-           (setq r cell_efault got 0))
-          ((= op #x8000000A)
-           (setq r (fs-read-locked ui buf nbytes))
-           (when (= r cell_ok) (setq got (aref *fs-fd-last-n* ui))))
-          (t
-           (setq r (fs-write-locked ui buf nbytes))
-           (when (= r cell_ok) (setq got (aref *fs-fd-last-n* ui)))))
-    (fs-seek-locked ui (sext 64 old) cell_fs_seek_set)
+    (let ((sr (fs-seek-locked ui (sext 64 offset) cell_fs_seek_set)))
+      (declare (type (unsigned-byte 32) sr))
+      (cond ((/= sr cell_ok)
+             (setq r sr got 0))
+            ((= op #x8000000A)
+             (setq r (fs-read-locked ui buf nbytes))
+             (when (= r cell_ok) (setq got (aref *fs-fd-last-n* ui))))
+            (t
+             (setq r (fs-write-locked ui buf nbytes))
+             (when (= r cell_ok) (setq got (aref *fs-fd-last-n* ui)))))
+      (when (= sr cell_ok)
+        (fs-seek-locked ui (sext 64 old) cell_fs_seek_set)))
     (setf (aref *fs-fd-last-n* ui) got)
     r))
 
@@ -1274,7 +1279,7 @@
 
 (defun fs-aio-io (cpu aio type)
   "the I/O of the request at AIO (TYPE 1 read, 2 write) at its offset, the file's position kept -> CELL_OK
-   or CELL_EBADF, *FS-AIO-SIZE* the bytes moved"
+   or an error, *FS-AIO-SIZE* the bytes moved"
   (declare (type ppu cpu) (type (unsigned-byte 32) aio type) (ignore cpu))
   (let ((fd (mem-read 32 aio)))
     (declare (type (unsigned-byte 32) fd))
@@ -1289,25 +1294,14 @@
             (if (or (and (= type 1) (= acc cell_fs_o_wronly))
                     (and (= type 2) (or (= acc cell_fs_o_rdonly) (fs-slot-read-only-p ui))))
                 (progn (fs-fd-release ui) cell_ebadf)
-                (let ((old 0) (off (mem-read 64 (+ aio 8)))
-                      (buf (mem-read 32 (+ aio 16))) (nbytes (mem-read 64 (+ aio 24)))
-                      (got 0))
-                  (declare (type (unsigned-byte 64) old off nbytes got) (type (unsigned-byte 32) buf))
-                  (when (and (= buf 0) (/= nbytes 0))
-                    (fs-fd-release ui)
-                    (return-from fs-aio-io cell_efault))
-                  (when (= (fs-seek-locked ui 0 cell_fs_seek_cur) cell_ok)
-                    (setq old (aref *fs-fd-last-n* ui)))
-                  (fs-seek-locked ui (sext 64 off) cell_fs_seek_set)
-                  (if (= type 1)
-                      (when (= (fs-read-locked ui buf nbytes) cell_ok)
-                        (setq got (aref *fs-fd-last-n* ui)))
-                      (when (= (fs-write-locked ui buf nbytes) cell_ok)
-                        (setq got (aref *fs-fd-last-n* ui))))
-                  (fs-seek-locked ui (sext 64 old) cell_fs_seek_set)
+                (let* ((off (mem-read 64 (+ aio 8)))
+                       (buf (mem-read 32 (+ aio 16)))
+                       (nbytes (mem-read 64 (+ aio 24)))
+                       (r (fs-offset-io-locked ui (if (= type 1) #x8000000A #x8000000B) off buf nbytes)))
+                  (declare (type (unsigned-byte 64) off nbytes) (type (unsigned-byte 32) buf r))
+                  (setq *fs-aio-size* (aref *fs-fd-last-n* ui))
                   (fs-fd-release ui)
-                  (setq *fs-aio-size* got)
-                  cell_ok)))))))
+                  r)))))))
 
 ;; The AIO thread's entry, and where each callback returns: the next request's I/O and callback, or the
 ;; thread's end when none is left

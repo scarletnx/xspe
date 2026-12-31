@@ -118,4 +118,6 @@ ok page attribute: freed user memory is held by nothing
 ok page attribute: no region
 ok page attribute: past the stack
 ok page attribute: nowhere to write
+ok reservation: sys_vm area refused with EPERM, tail past vsize EINVAL
+ok process-object-count counts obj-spu-image
 [exit 0]

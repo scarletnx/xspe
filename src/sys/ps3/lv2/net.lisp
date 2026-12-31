@@ -686,7 +686,9 @@
 (defun net-h-fail (cpu h)
   "NULL, with H in libnet's h_errno"
   (declare (type ppu cpu) (type (unsigned-byte 32) h))
-  (mem-write 32 (wrap 32 (+ (- (hle-gpr cpu 13) tls-system-area tls-r13-bias) #x28)) h)
+  (let ((tls (hle-gpr cpu 13)))
+    (when (/= tls 0)
+      (mem-write 32 (wrap 32 (+ (- tls tls-system-area tls-r13-bias) #x28)) h)))
   0)
 
 (defhle "sys_net" "gethostbyname" ((name u32))
@@ -757,7 +759,7 @@
   (dotimes (i net-ctl-handler-max) (setf (aref *netctl-handler* i) 0)))
 
 (defun net-reset ()
-  (setq *net-init* 0 *net-dns-busy* 0 *net-dns-waiters* 0)
+  (setq *net-init* 0 *net-ntoa* 0 *net-hostent* 0 *net-dns-busy* 0 *net-dns-waiters* 0)
   (net-sockets-reset)
   (netctl-reset))
 
@@ -833,7 +835,9 @@
 (defhle "cellNetCtl" "cellNetCtlNetStartDialogLoadAsync" ((param u32))
   (cond ((= *netctl-init* 0) cell_net_ctl_error_not_initialized)
         ((= param 0) cell_net_ctl_error_invalid_addr)
-        ((> (guest-ref net-start-param type param) cell_net_ctl_netstart_type_np) cell_net_ctl_error_invalid_type)
+        ((let ((ty (guest-ref net-start-param type param)))
+           (or (< ty 0) (> ty cell_net_ctl_netstart_type_np)))
+         cell_net_ctl_error_invalid_type)
         ((/= (guest-ref net-start-param size param) (guest-sizeof net-start-param)) cell_net_ctl_error_invalid_size)
         ((= *netctl-dialog* 1) cell_sysutil_error_status)
         (t (setq *netctl-dialog* 1

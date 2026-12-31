@@ -44,7 +44,7 @@
     ((= type sys_prx_object) (prx-count))
     ((= type sys_intr_tag_object) (intr-tag-count))
     ((= type sys_intr_service_handle_object) (intr-hdl-count))
-    ((or (= type sys_trace_object) (= type sys_spuimage_object)
+    ((or (= type sys_trace_object)
          (= type sys_spuport_object) (= type sys_overlay_object))
      0)
     (t
@@ -136,8 +136,8 @@
 ;;;; The regions with memory here are the ones the mmapper keeps for the
 ;;;; machine below 0x50000000 (main memory, the HLE's objects, the user
 ;;;; memory, the RSX context), the RSX's local memory (0xC), the raw SPUs'
-;;;; (0xE) and the mmapper's areas. The HLE has no sys_vm areas, which LV2
-;;;; refuses with CELL_EPERM.
+;;;; (0xE) and the mmapper's areas. Virtual memory (sys_vm) areas are
+;;;; refused with CELL_EPERM.
 
 (defconstant sys_memory_access_right_raw_spu 1)
 (defconstant sys_memory_access_right_spu_thr 2)
@@ -150,7 +150,10 @@
           ((= region #xD) cell_eperm)
           ((= region #xF) (if (logtest flags sys_memory_access_right_raw_spu) cell_eperm cell_ok))
           ((or (< region 5) (= region #xC) (= region #xE)) cell_ok)
-          ((< (mm-area-of addr) mm-area-max) cell_ok)
+          ((< (vm-slot-of addr) vm-max) cell_eperm)
+          ((let ((a (mm-area-of addr)))
+             (and (< a mm-area-max) (= (vm-slot-of (aref *mm-area-base* a)) vm-max)))
+           cell_ok)
           (t cell_einval))))
 
 ;;; ---- parameters ----------------------------------------------------------------
