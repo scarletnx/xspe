@@ -30,7 +30,9 @@
   (defun chip-index (name)
     "the place of chip NAME, a keyword or (NAME OPTION ..), among the descriptions, or NIL"
     (or (position-if (lambda (c) (member (chip-key name) (car c) :test #'equal)) (chip-list))
-        (position-if (lambda (c) (member (list (car (chip-key name))) (car c) :test #'equal)) (chip-list))))
+        (position-if (lambda (c) (member (list (car (chip-key name))) (car c) :test #'equal)) (chip-list))
+        ;; described with options only
+        (position-if (lambda (c) (member (car (chip-key name)) (car c) :key #'car)) (chip-list))))
   (defun chip-known-p (name) (and (chip-index name) t))
   (defun chip-parts (name) (cddr (nth (chip-index name) (chip-list)))))
 
