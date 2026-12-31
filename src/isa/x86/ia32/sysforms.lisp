@@ -556,6 +556,12 @@
 (defx86 mov.dr.r32 "0F 23 /r" ((dest :reg gpr 32 :w) (src :rm gpr 32 :r)) (:asm "MOV DR0-DR7, r32")
   (:page "MOV-Move to/from Debug Registers") (:opsize 32)
   (when (i386-priv-p cpu) (i386-set-debug-reg cpu dest-n src)) (sys-stop))
+(defx86 mov.r32.tr "0F 24 /r" ((dest :rm gpr 32 :w) (src :reg gpr 32 :r)) (:asm "MOV r32, TR3-TR7")
+  (:page "MOV-Move to/from Test Registers") (:opsize 32) (:cpuid :treg)
+  (let ((v (if (i386-priv-p cpu) (i386-test-reg cpu src-n) 0))) (sys-stop) (setq dest v)))
+(defx86 mov.tr.r32 "0F 26 /r" ((dest :reg gpr 32 :w) (src :rm gpr 32 :r)) (:asm "MOV TR3-TR7, r32")
+  (:page "MOV-Move to/from Test Registers") (:opsize 32) (:cpuid :treg)
+  (when (i386-priv-p cpu) (i386-set-test-reg cpu dest-n src)) (sys-stop))
 (defx86 invlpg.m "0F 01 /7" ((src :rm mem 8 :r :mem 8)) (:asm "INVLPG m") (:page "INVLPG") (:opsize 32)
   (when (i386-priv-p cpu) (i386-tlb-flush-page cpu src-ea) (i386-cache-flush)) (sys-stop))
 ;; INVD: the caches are not described (no cache holds data apart from memory): it has nothing to do

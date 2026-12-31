@@ -1173,6 +1173,11 @@
         ((and (p6msr-model-p :p6msr) (= idx #x8B)) 53)
         ((and (p6msr-model-p :p6msr) (= idx #x116)) 54)
         ((and (p6msr-model-p :p6msr) (>= idx #x118) (<= idx #x11A)) (+ 55 (- idx #x118)))     ; 55-57
+        ;; the Pentium's: P5_MC_ADDR, P5_MC_TYPE, TR1 to TR12 (0-Eh), CESR, CTR0, CTR1 (11h-13h). What is written reads
+        ;; back; the caches, TLBs and branch buffer they test and the events they count are not described ([86BOX]
+        ;; src/cpu/cpu.c, cpu_RDMSR)
+        ((and (p6msr-model-p :p5msr) (<= idx #xE)) (+ 32 idx))                                ; 32-46
+        ((and (p6msr-model-p :p5msr) (>= idx #x11) (<= idx #x13)) (+ 47 (- idx #x11)))        ; 47-49
         (t 64)))
 
 ;; the machine's hook: EBL_CR_POWERON (2Ah), the configuration the board's straps give the processor at reset
@@ -1278,6 +1283,52 @@
            (otherwise (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0)))
          (progn (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0))))))
   nil))
+
+;;; ---- the test registers TR3-TR7 ([I486PRM] chapter 10 *(unverified)*; the Pentium has them no more) ----
+;;; TR6 and TR7 test the TLB, TR3 to TR5 the Intel486's cache: TR5 names a set (bits 10:4), an entry or doubleword (3:2)
+;;; and what is done, 1 the line written from the fill buffer and TR4's tag, 2 read, 3 the cache flushed. The cache is
+;;; not modelled, only the lines these registers write and read back; one written valid (TR4 bit 10) is in memory too,
+;;; where the program reads it ([86BOX] src/cpu/cpu.c, cpu_tr_write).
+
+(declaim (type (simple-array u32 (8)) *i386-tr*) (type (simple-array u32 (4)) *i386-tr-fill* *i386-tr-out*)
+         (type (simple-array u32 (512)) *i386-tr-tag*) (type (simple-array u32 (2048)) *i386-tr-line*))
+(defparameter *i386-tr* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *i386-tr-fill* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *i386-tr-out* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *i386-tr-tag* (make-array 512 :element-type 'u32 :initial-element 0))
+(defparameter *i386-tr-line* (make-array 2048 :element-type 'u32 :initial-element 0))
+
+(defun i386-test-reg-p (cpu n)
+  "does the model have TRn? (else #UD)"
+  (declare (type i386 cpu) (type u32 n))
+  (if (>= n (if (i386-has-p :treg-cache) 3 6)) t (progn (i386-raise cpu +v-ud+ 0) nil)))
+
+(defun i386-test-reg (cpu n)
+  (declare (type i386 cpu) (type u32 n))
+  (cond ((not (i386-test-reg-p cpu n)) 0)
+        ((= n 3) (aref *i386-tr-out* (ldb (byte 2 2) (aref *i386-tr* 5))))
+        (t (aref *i386-tr* n))))
+
+(defun i386-set-test-reg (cpu n v)
+  (declare (type i386 cpu) (type u32 n v))
+  (when (i386-test-reg-p cpu n)
+    (setf (aref *i386-tr* n) v)
+    (when (= n 3) (setf (aref *i386-tr-fill* (ldb (byte 2 2) (aref *i386-tr* 5))) v))
+    (when (and (= n 5) (/= (logand v 3) 0))
+      (let* ((set (ldb (byte 7 4) v)) (ent (+ (* set 4) (ldb (byte 2 2) v))) (tag (aref *i386-tr* 4)) (valid 0))
+        (declare (type u32 set ent tag valid))
+        (case (logand v 3)
+          (1 (setf (aref *i386-tr-tag* ent) (logand tag #xFFFFFC00))
+             (dotimes (k 4)
+               (setf (aref *i386-tr-line* (+ (* ent 4) k)) (aref *i386-tr-fill* k))
+               (when (logbitp 10 tag)
+                 (i386-phys-write32 (+ (logand tag #xFFFFF800) (* set 16) (* 4 k)) (aref *i386-tr-fill* k)))))
+          (2 (dotimes (k 4)
+               (when (logbitp 10 (aref *i386-tr-tag* (+ (* set 4) k))) (setq valid (logior valid (ash 8 k))))
+               (setf (aref *i386-tr-out* k) (aref *i386-tr-line* (+ (* ent 4) k))))
+             (setf (aref *i386-tr* 4) (logior (aref *i386-tr-tag* ent) valid)))
+          (t (dotimes (k 512) (setf (aref *i386-tr-tag* k) (logand (aref *i386-tr-tag* k) #xFFFFFBFF))))))))
+  nil)
 
 ;; the machine's hook: IA32_APIC_BASE written (the local APIC's window moved, or the APIC turned off)
 (declaim (notinline i386-apic-moved))

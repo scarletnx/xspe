@@ -11,7 +11,7 @@
 
 (define-i386-model i486
   :doc "Intel486 DX: IA-32 with the x87 on chip and BSWAP, CMPXCHG, XADD, INVD, INVLPG, WBINVD"
-  :base (:fpu :i486)
+  :base (:fpu :i486 :treg :treg-cache)
   :signature #x404
   :optional ()
   :march (((:fpu) . "i486")))
