@@ -48,6 +48,9 @@ if((CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32) AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME gui_builder_planset
             COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-planset -P ${PROJECT_SOURCE_DIR}/tests/isel/plansetauto.cmake)
+        add_test(NAME gui_builder_tarxz
+            COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder>
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-tarxz -P ${CMAKE_CURRENT_LIST_DIR}/tarxz.cmake)
     endif()
 endif()
 # the menu with the C menu's tree of machines for its tests, which stays as it is when xspe gets another machine

@@ -714,6 +714,7 @@ Linking a target to a SHARED library directly is refused by name.
 | `draw.c`, `draw.h`, `font.h` | xmb's picture in memory: the clip (within the part drawn now, `lim`), the PPM of `--shot`, the VGA's palette, and the 5x8 stand-in of the BIOS font |
 | `mach.c`, `mach.h` | The consoles and their components, read from the tree; the board's parts; the kit's name |
 | `cmk.c`, `cmk.h` | The CMake reader and `-P`/`-E` ([CMAKE]); SHA-512 for `file(SHA512)` ([FIPS180]) |
+| `tarxz.c`, `tarxz.h` | Pure-C99 XZ/LZMA2 decoder and POSIX ustar/PAX/GNU-longname tar reader for `cmk -E tar tf`/`xf` with no external `tar` or `xz` |
 | `rx.c`, `rx.h` | CMake's regular expressions, with CMake's matching: the first alternative that matches wins, not the longest as in POSIX |
 | `sexp.c`, `sexp.h` | Lisp read as data, for a machine's options and `--isa-list`; the index of the tree's `def...` lines |
 | `isa.c`, `isa.h` | `--isa-list`'s reading of `src/isa/<isa>`: the definers, the encodings, the contents |

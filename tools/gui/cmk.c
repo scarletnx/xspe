@@ -15,6 +15,7 @@
 #include "cmk.h"
 #include "rx.h"
 #include "proc.h"
+#include "tarxz.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -5499,8 +5500,13 @@ int cmk_main(int argc, char **argv, const char *self)
 			free(t);
 			return rc ? 1 : 0;
 		}
-		if (!strcmp(op, "tar") && argc == 5 && (!strcmp(argv[3], "tf") || !strcmp(argv[3], "xf"))) {
-			/* the list of an archive's files, or the files, in the working folder: the system's tar(1) */
+		if (!strcmp(op, "tar") && argc == 5 &&
+		    (!strcmp(argv[3], "tf") || !strcmp(argv[3], "xf") || !strcmp(argv[3], "tJf") || !strcmp(argv[3], "xJf"))) {
+			/* native pure-C99 XZ/LZMA2 + tar reader (no external tar/xz needed on Android);
+			   fall back to system tar(1) only for other compression formats (gzip, bzip2, zstd, ...) */
+			int rc = tarxz_run(argv[4], argv[3][0] == 'x');
+			if (rc != 2)
+				return rc;
 			char *tv[] = {"tar", argv[3], argv[4], NULL};
 			return proc_exec(tv);
 		}

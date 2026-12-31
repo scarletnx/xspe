@@ -25,12 +25,12 @@ CFLAGS = -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -DXSPE_FILE_SPEC_CO
 STATEH = ../state/state.h ../ctil/resolute/statedir.h
 # the screen that a kit without a window of its own gets (gscreen.h)
 MENUSCR = ../ctil/resolute/window/menuscr.h
-CORE = front.o build.o cmk.o gscreen.o mach.o rx.o sexp.o mopts.o proc.o sync.o state.o
+CORE = front.o build.o cmk.o tarxz.o gscreen.o mach.o rx.o sexp.o mopts.o proc.o sync.o state.o
 # the tools of the command line (cli.c): xmb runs them before it opens its window
 CLIOBJS = cli.o isa.o
 # xmb on MS-DOS: the back end dosfe.c, the 8x8 letters of bfont.c, the flat look (XMB_FLAT); ui.c (ctil0 on this
 # machine) is compiled on its own, as ui.o is
-XMBDOSSRCS = xmb.c uihost.c xargs.c dosfe.c bfont.c ftlay.c draw.c metro.c icons.c wave.c front.c build.c cmk.c mach.c \
+XMBDOSSRCS = xmb.c uihost.c xargs.c dosfe.c bfont.c ftlay.c draw.c metro.c icons.c wave.c front.c build.c cmk.c tarxz.c mach.c \
 	rx.c sexp.c mopts.c gscreen.c proc.c sync.c cli.c isa.c spawn.c ../state/state.c
 DJGPP = i586-pc-msdosdjgpp-gcc
 FONTDIR = /usr/local/share/fonts/misc
@@ -70,8 +70,10 @@ sync.o: sync.c port.h sync.h $(STATEH)
 	$(CC) $(CFLAGS) `test "$(USE_LIBGIT2)" != 0 && $(PKG_CONFIG) --exists libgit2 && echo -DXSPE_HAVE_LIBGIT2 && $(PKG_CONFIG) --cflags libgit2` -c sync.c
 build.o: build.c port.h build.h cmk.h mach.h proc.h $(STATEH)
 	$(CC) $(CFLAGS) -DGUI_SRC=\"`cd ../.. && pwd`\" -DGUI_VERSION=\"`$(GUI_VER_SH)`\" -c build.c
-cmk.o: cmk.c port.h cmk.h rx.h proc.h
+cmk.o: cmk.c port.h cmk.h rx.h proc.h tarxz.h
 	$(CC) $(CFLAGS) -c cmk.c
+tarxz.o: tarxz.c port.h tarxz.h
+	$(CC) $(CFLAGS) -c tarxz.c
 draw.o: draw.c port.h draw.h font.h
 	$(CC) $(CFLAGS) -c draw.c
 rx.o: rx.c port.h rx.h
@@ -171,7 +173,7 @@ xmb.exe: $(XMBDOSSRCS) ui.c *.h ui/xmbhost.h $(STATEH)
 WINCC = x86_64-w64-mingw32-gcc
 WINRC = $(patsubst %-clang,%-windres,$(patsubst %-gcc,%-windres,$(WINCC)))
 WINPKG = x86_64-w64-mingw32-pkg-config
-WINCORE = front.c build.c cmk.c gscreen.c proc.c sync.c mach.c rx.c sexp.c mopts.c cli.c isa.c win/winport.c ../state/state.c
+WINCORE = front.c build.c cmk.c tarxz.c gscreen.c proc.c sync.c mach.c rx.c sexp.c mopts.c cli.c isa.c win/winport.c ../state/state.c
 WINFLAGS = $(CFLAGS) -Iwin -DGUI_SRC=\"\" -DGUI_VERSION=\"`$(GUI_VER_SH)`\"
 
 win-xmb: w64/xmb.exe
@@ -197,7 +199,7 @@ fonts: fontgen
 
 # xmbtools with no source tree of its own, as a release's: tests/state.sh, each layout this system has
 STATESRCS = front.c build.c cmk.c mach.c sync.c cli.c xargs.c xmb.c ../state/state.c
-STATEOBJS = rx.o sexp.o mopts.o proc.o isa.o ui.o uihost.o draw.o metro.o ftlay.o icons.o wave.o nofe.o bfont.o
+STATEOBJS = tarxz.o rx.o sexp.o mopts.o proc.o isa.o ui.o uihost.o draw.o metro.o ftlay.o icons.o wave.o nofe.o bfont.o
 STATECC = $(CC) $(CFLAGS) -UXSPE_FILE_SPEC_COMPLIANT -DGUI_SRC=\"\" -DGUI_VERSION=\"state\" \
 	`test "$(USE_LIBGIT2)" != 0 && $(PKG_CONFIG) --exists libgit2 && echo -DXSPE_HAVE_LIBGIT2 && $(PKG_CONFIG) --cflags libgit2`
 STATELIBS = `test "$(USE_LIBGIT2)" != 0 && $(PKG_CONFIG) --exists libgit2 && $(PKG_CONFIG) --libs libgit2` -lm
