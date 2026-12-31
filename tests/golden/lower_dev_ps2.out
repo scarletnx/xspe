@@ -3,14 +3,16 @@ ok AAh: SELFTEST, OBF: 1D
 ok the self-test's 55h: 55
 ok the keyboard port disabled: no IRQ 1 for it: 00
 ok 20h: the command byte, interrupts on, both ports disabled: 33
+ok 60h: bit 2 clear clears the system flag: 00
+ok and set sets it: 04
 ok 60h 30h written: 30
 ok D0h: the output port, reset and A20 high, the ones: CF
 ok D1h DDh: A20 off, no reset: 00
 ok DFh: A20 on: 01
 ok C0h: the input port 80h: 80
 ok A9h, ABh: the interface tests 00h; the second replaces the first: FF
-ok D2h: a byte as the keyboard's, no MOUSE_OBF: 1542
-ok D3h: as the mouse's, MOUSE_OBF: 3543
+ok D2h: a byte as the keyboard's, no MOUSE_OBF: 1142
+ok D3h: as the mouse's, MOUSE_OBF: 3143
 ok no reset asked yet: 00
 ok FEh: the reset pulse: 01
 ok ps2.c FFh: ACK, POR AAh; the keyboard port enabled again: FAAA
@@ -43,7 +45,7 @@ ok set 1 untranslated: A 1Eh 9Eh, Up E0h 48h: 1E9EE048
 ps2: the key with HID usage E8 has no code in set 1: dropped
 ok a usage past the keyboard's: dropped: 10
 ok keys sent: 1A
-ok ps2.c F2h: MOUSE_OBF, IRQ 12: 3102
+ok ps2.c F2h: MOUSE_OBF, IRQ 12: 3502
 ok ACK, ID 0: FA00
 ok the rates 200, 100, 80: six ACKs: FAFAFAFAFAFA
 ok the IntelliMouse ID 3: FA03
@@ -54,7 +56,7 @@ ok 200 right: 127, then the 73 left: 97F000009490000
 ok the button released: a packet: 8000000
 ok wrap: 12h echoed, ECh ends it: FA12FA
 ok F0h remote: status 60h: FAFA600350
-ok remote: no packet: 10
+ok remote: no packet: 14
 ok EBh: ACK and the packet: FA08010100
 ok FFh: ACK, AAh, ID 0: FAAA00
 ok D4h enables the mouse port again: FA00
