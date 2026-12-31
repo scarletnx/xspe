@@ -90,7 +90,7 @@
 #include <windows.h>
 #endif
 
-#define RUN_MAGIC "ctil run 1"
+#define RUN_MAGIC "ctil run 2"
 #define INPUTS_MAGIC "ctil runs 1\n"
 #define RUNCACHE_STREAM_MAX_MIB 256L     /* combined stdout + stderr capture ceiling */
 #define RUNCACHE_NOTES_MAX_MIB 64L       /* notes capture ceiling */
@@ -163,6 +163,7 @@ static struct {
 	int on;                 /* this run's inputs are noted, to keep it */
 	long owner;             /* the ctil that keeps it (a forked worker only notes) */
 	const char *dir, *out;  /* the cache's folder; --emit's file (NULL: --eval) */
+	int emit_text;          /* 1 when rc.out is text (--emit), 0 for binary (--cbc / --cbc-native) */
 	long max_mib;
 	uint64_t stream_cap;    /* combined stdout + stderr capture limit in bytes */
 	uint64_t notes_cap;     /* notes capture limit in bytes */
@@ -190,7 +191,8 @@ static struct {
 	char *notes_path, *stdout_path, *stderr_path;
 	char **files;           /* the files ctil was started with */
 	int nfiles;
-	char paths_hex[65];     /* the digest of their paths */
+	char paths_hex[65];     /* the digest of their canonical paths ($BIN/$SRC) */
+	char raw_paths_hex[65]; /* the digest of their raw paths (when unnormalised paths survive) */
 	uint64_t t0;            /* when the run began (ctil_now_us), for its "cmd" lines */
 	char verify_name[65];   /* --cache-verify: the kept result this run is held to */
 	char *verify_notes;     /* ... and its list of what it read besides ("kind TAB state TAB name" lines) */
@@ -520,6 +522,16 @@ typedef struct {
 	char *kind, *state, *name; /* into the text they were read from */
 } note;
 
+static int mode_is_text_emit(const char *mode)
+{
+	return mode && (!strcmp(mode, "emit") || !strncmp(mode, "emit ", 5));
+}
+
+static int is_canon_token_path(const char *p)
+{
+	return !strcmp(p, "$BIN") || !strncmp(p, "$BIN/", 5) || !strcmp(p, "$SRC") || !strncmp(p, "$SRC/", 5);
+}
+
 /* how NAME reads now, as runcache_note's callers say it */
 static void state_now(const char *kind, const char *name, char state[65])
 {
@@ -537,22 +549,39 @@ static void state_now(const char *kind, const char *name, char state[65])
 	} else if (!strcmp(kind, "file")) {
 		char pbuf[CTIL_LISP_PATH_MAX];
 		const char *real = ctil_uncanon_path(name, pbuf, sizeof pbuf);
-		size_t n;
-		unsigned char *p = ctil_read_whole(real, &n);
-		if (p)
-			hex_of(p, n, state);
-		else
-			strcpy(state, "none");
-		free(p);
+		if (real == name && is_canon_token_path(name)) {
+			strcpy(state, "?");
+		} else {
+			size_t n;
+			unsigned char *p = ctil_read_whole(real, &n);
+			if (p)
+				hex_of(p, n, state);
+			else
+				strcpy(state, "none");
+			free(p);
+		}
 	} else if (!strcmp(kind, "paths")) {
 		strcpy(state, rc.paths_hex);
+	} else if (!strcmp(kind, "rawpaths")) {
+		strcpy(state, rc.raw_paths_hex);
+	} else if (!strcmp(kind, "root")) {
+		if (!strcmp(name, "bin"))
+			strcpy(state, ctil_bin_root() ? "there" : "missing");
+		else if (!strcmp(name, "src"))
+			strcpy(state, ctil_src_root() ? "there" : "missing");
+		else
+			strcpy(state, "?");
 	} else if (!strcmp(kind, "probe")) {
 		char pbuf[CTIL_LISP_PATH_MAX];
 		const char *real = ctil_uncanon_path(name, pbuf, sizeof pbuf);
-		FILE *f = fopen(real, "rb");
-		strcpy(state, f ? "there" : "missing");
-		if (f)
-			fclose(f);
+		if (real == name && is_canon_token_path(name)) {
+			strcpy(state, "?");
+		} else {
+			FILE *f = fopen(real, "rb");
+			strcpy(state, f ? "there" : "missing");
+			if (f)
+				fclose(f);
+		}
 	} else
 		strcpy(state, "?"); /* a kind this ctil does not know reads as no kept state */
 }
@@ -1008,7 +1037,189 @@ static int emitted_packed_size(const char *out, uint64_t *out_sz)
 	return 0;
 }
 
-static unsigned char *pack_emitted(const char *out, size_t *out_len)
+static int is_path_word(unsigned char c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+}
+
+/* whether P[I..I+RLEN-1] matches ROOT byte-for-byte at a path boundary */
+static int match_root_at(const unsigned char *p, size_t n, size_t i, const char *root, size_t rlen)
+{
+	if (!root || !rlen || n - i < rlen)
+		return 0;
+	if (i > 0) {
+		unsigned char prev = p[i - 1];
+		if (is_path_word(prev) || prev == '/' || prev == '\\' || prev == '.')
+			return 0;
+	}
+	if (memcmp(p + i, root, rlen) != 0)
+		return 0;
+	if (i + rlen < n) {
+		unsigned char next = p[i + rlen];
+		if (is_path_word(next))
+			return 0;
+		if (next == '.' && i + rlen + 1 < n && is_path_word(p[i + rlen + 1]))
+			return 0;
+	}
+	return 1;
+}
+
+typedef struct {
+	unsigned char *p;
+	size_t len, cap;
+} rc_buf;
+
+static void rc_buf_put(rc_buf *b, const void *src, size_t m, const char *dir)
+{
+	if (!m)
+		return;
+	if (m > ((size_t)-1) - 1 - b->len)
+		die("--cache %s: out of memory normalizing cache output%s", dir ? dir : "", "");
+	if (b->len + m + 1 > b->cap) {
+		size_t need = b->len + m + 1;
+		size_t ncap = b->cap ? b->cap : 256;
+		unsigned char *np;
+		while (ncap < need) {
+			if (ncap > ((size_t)-1) / 2) {
+				ncap = need;
+				break;
+			}
+			ncap *= 2;
+		}
+		np = realloc(b->p, ncap);
+		if (!np)
+			die("--cache %s: out of memory normalizing cache output%s", dir ? dir : "", "");
+		b->p = np;
+		b->cap = ncap;
+	}
+	memcpy(b->p + b->len, src, m);
+	b->len += m;
+	b->p[b->len] = 0;
+}
+
+/* Normalise build and source roots to <bin> and <src> (longer root first so nested build-in-src or src-in-bin
+ * never partially mangles), escaping pre-existing literal <bin>, <src>, and <> with a <> prefix so round-tripping
+ * is lossless for every byte sequence. */
+static unsigned char *runcache_norm_bytes(const unsigned char *p, size_t n, size_t *out_len, int *used_bin,
+					  int *used_src, const char *dir)
+{
+	const char *bin = ctil_bin_root(), *src = ctil_src_root();
+	size_t blen = bin ? strlen(bin) : 0, slen = src ? strlen(src) : 0;
+	const char *r1 = NULL, *r2 = NULL, *tok1 = NULL, *tok2 = NULL;
+	size_t l1 = 0, l2 = 0;
+	int *f1 = NULL, *f2 = NULL;
+	rc_buf b = {NULL, 0, 0};
+	size_t i = 0, lit = 0;
+	if (blen && slen && slen > blen) {
+		r1 = src, l1 = slen, tok1 = "<src>", f1 = used_src;
+		r2 = bin, l2 = blen, tok2 = "<bin>", f2 = used_bin;
+	} else {
+		if (blen)
+			r1 = bin, l1 = blen, tok1 = "<bin>", f1 = used_bin;
+		if (slen) {
+			if (!r1)
+				r1 = src, l1 = slen, tok1 = "<src>", f1 = used_src;
+			else
+				r2 = src, l2 = slen, tok2 = "<src>", f2 = used_src;
+		}
+	}
+	if (n == (size_t)-1)
+		die("--cache %s: out of memory normalizing cache output%s", dir ? dir : "", "");
+	b.cap = n + 1;
+	b.p = malloc(b.cap);
+	if (!b.p)
+		die("--cache %s: out of memory normalizing cache output%s", dir ? dir : "", "");
+	b.p[0] = 0;
+	while (i < n) {
+		unsigned char c = p[i];
+		if (r1 && c == (unsigned char)r1[0] && match_root_at(p, n, i, r1, l1)) {
+			rc_buf_put(&b, p + lit, i - lit, dir);
+			rc_buf_put(&b, tok1, 5, dir);
+			if (f1)
+				*f1 = 1;
+			i += l1;
+			lit = i;
+		} else if (r2 && c == (unsigned char)r2[0] && match_root_at(p, n, i, r2, l2)) {
+			rc_buf_put(&b, p + lit, i - lit, dir);
+			rc_buf_put(&b, tok2, 5, dir);
+			if (f2)
+				*f2 = 1;
+			i += l2;
+			lit = i;
+		} else if (c == '<') {
+			if (n - i >= 2 && p[i + 1] == '>') {
+				rc_buf_put(&b, p + lit, i - lit, dir);
+				rc_buf_put(&b, "<><>", 4, dir);
+				i += 2;
+				lit = i;
+			} else if (n - i >= 5 && (!memcmp(p + i, "<bin>", 5) || !memcmp(p + i, "<src>", 5))) {
+				rc_buf_put(&b, p + lit, i - lit, dir);
+				rc_buf_put(&b, "<>", 2, dir);
+				rc_buf_put(&b, p + i, 5, dir);
+				i += 5;
+				lit = i;
+			} else {
+				i++;
+			}
+		} else {
+			i++;
+		}
+	}
+	rc_buf_put(&b, p + lit, n - lit, dir);
+	*out_len = b.len;
+	return b.p;
+}
+
+/* Restore <bin> and <src> tokens to this tree's roots and unescape <><bin>, <><src>, <><>. */
+static unsigned char *runcache_denorm_bytes(const unsigned char *p, size_t n, size_t *out_len, const char *dir)
+{
+	const char *bin = ctil_bin_root(), *src = ctil_src_root();
+	size_t blen = bin ? strlen(bin) : 0, slen = src ? strlen(src) : 0;
+	rc_buf b = {NULL, 0, 0};
+	size_t i = 0, lit = 0;
+	if (n == (size_t)-1)
+		die("--cache %s: out of memory restoring cache output%s", dir ? dir : "", "");
+	b.cap = n + 1;
+	b.p = malloc(b.cap);
+	if (!b.p)
+		die("--cache %s: out of memory restoring cache output%s", dir ? dir : "", "");
+	b.p[0] = 0;
+	while (i < n) {
+		const unsigned char *lt = memchr(p + i, '<', n - i);
+		if (!lt)
+			break;
+		i = (size_t)(lt - p);
+		if (n - i >= 4 && !memcmp(p + i, "<><>", 4)) {
+			rc_buf_put(&b, p + lit, i - lit, dir);
+			rc_buf_put(&b, "<>", 2, dir);
+			i += 4;
+			lit = i;
+		} else if (n - i >= 7 && (!memcmp(p + i, "<><bin>", 7) || !memcmp(p + i, "<><src>", 7))) {
+			rc_buf_put(&b, p + lit, i - lit, dir);
+			rc_buf_put(&b, p + i + 2, 5, dir);
+			i += 7;
+			lit = i;
+		} else if (blen && n - i >= 5 && !memcmp(p + i, "<bin>", 5)) {
+			rc_buf_put(&b, p + lit, i - lit, dir);
+			rc_buf_put(&b, bin, blen, dir);
+			i += 5;
+			lit = i;
+		} else if (slen && n - i >= 5 && !memcmp(p + i, "<src>", 5)) {
+			rc_buf_put(&b, p + lit, i - lit, dir);
+			rc_buf_put(&b, src, slen, dir);
+			i += 5;
+			lit = i;
+		} else {
+			i++;
+		}
+	}
+	rc_buf_put(&b, p + lit, n - lit, dir);
+	*out_len = b.len;
+	return b.p;
+}
+
+static unsigned char *pack_emitted(const char *out, size_t *out_len, int norm_emit, int *named_folder,
+				   int *raw_named_folder, int *used_bin, int *used_src)
 {
 	int nparts = (int)ctil_opt.emit_parts;
 	int has_host_h = ctil_opt.emit_host_h != NULL;
@@ -1016,8 +1227,29 @@ static unsigned char *pack_emitted(const char *out, size_t *out_len)
 	unsigned char **bufs, *res, *w;
 	size_t *lens, total = 8;
 	char pbuf[4096];
-	if (nparts <= 1 && !has_host_h)
-		return ctil_read_whole(out, out_len);
+	if (nparts <= 1 && !has_host_h) {
+		size_t rlen = 0;
+		unsigned char *raw = ctil_read_whole(out, &rlen);
+		if (!raw)
+			return NULL;
+		if (!norm_emit) {
+			if (names_a_folder(raw, rlen)) {
+				if (named_folder)
+					*named_folder = 1;
+				if (raw_named_folder)
+					*raw_named_folder = 1;
+			}
+			*out_len = rlen;
+			return raw;
+		}
+		if (named_folder && names_a_folder(raw, rlen))
+			*named_folder = 1;
+		res = runcache_norm_bytes(raw, rlen, out_len, used_bin, used_src, rc.dir);
+		free(raw);
+		if (raw_named_folder && names_a_folder(res, *out_len))
+			*raw_named_folder = 1;
+		return res;
+	}
 	nfiles = (nparts > 1 ? nparts + 1 : 1) + (has_host_h ? 1 : 0);
 	bufs = calloc((size_t)nfiles, sizeof *bufs);
 	lens = calloc((size_t)nfiles, sizeof *lens);
@@ -1025,24 +1257,79 @@ static unsigned char *pack_emitted(const char *out, size_t *out_len)
 		die("--cache %s: no memory to pack %s", rc.dir, out);
 	base = 0;
 	if (has_host_h) {
-		bufs[0] = ctil_read_whole(ctil_opt.emit_host_h, &lens[0]);
-		if (!bufs[0])
+		size_t rlen = 0;
+		unsigned char *raw = ctil_read_whole(ctil_opt.emit_host_h, &rlen);
+		if (!raw)
 			die("--cache %s: cannot read %s back to keep it", rc.dir, ctil_opt.emit_host_h);
+		if (!norm_emit) {
+			if (names_a_folder(raw, rlen)) {
+				if (named_folder)
+					*named_folder = 1;
+				if (raw_named_folder)
+					*raw_named_folder = 1;
+			}
+			bufs[0] = raw;
+			lens[0] = rlen;
+		} else {
+			if (named_folder && names_a_folder(raw, rlen))
+				*named_folder = 1;
+			bufs[0] = runcache_norm_bytes(raw, rlen, &lens[0], used_bin, used_src, rc.dir);
+			free(raw);
+			if (raw_named_folder && names_a_folder(bufs[0], lens[0]))
+				*raw_named_folder = 1;
+		}
 		total += 8 + lens[0];
 		base = 1;
 	}
 	if (nparts <= 1) {
-		bufs[base] = ctil_read_whole(out, &lens[base]);
-		if (!bufs[base])
+		size_t rlen = 0;
+		unsigned char *raw = ctil_read_whole(out, &rlen);
+		if (!raw)
 			die("--cache %s: cannot read %s back to keep it", rc.dir, out);
+		if (!norm_emit) {
+			if (names_a_folder(raw, rlen)) {
+				if (named_folder)
+					*named_folder = 1;
+				if (raw_named_folder)
+					*raw_named_folder = 1;
+			}
+			bufs[base] = raw;
+			lens[base] = rlen;
+		} else {
+			if (named_folder && names_a_folder(raw, rlen))
+				*named_folder = 1;
+			bufs[base] = runcache_norm_bytes(raw, rlen, &lens[base], used_bin, used_src, rc.dir);
+			free(raw);
+			if (raw_named_folder && names_a_folder(bufs[base], lens[base]))
+				*raw_named_folder = 1;
+		}
 		total += 8 + lens[base];
 	} else {
 		for (i = 0; i < nparts + 1; i++) {
 			int part = i - 1;
+			size_t rlen = 0;
+			unsigned char *raw;
 			ctil_part_path(out, part, pbuf, sizeof pbuf);
-			bufs[base + i] = ctil_read_whole(pbuf, &lens[base + i]);
-			if (!bufs[base + i])
+			raw = ctil_read_whole(pbuf, &rlen);
+			if (!raw)
 				die("--cache %s: cannot read %s back to keep it", rc.dir, pbuf);
+			if (!norm_emit) {
+				if (names_a_folder(raw, rlen)) {
+					if (named_folder)
+						*named_folder = 1;
+					if (raw_named_folder)
+						*raw_named_folder = 1;
+				}
+				bufs[base + i] = raw;
+				lens[base + i] = rlen;
+			} else {
+				if (named_folder && names_a_folder(raw, rlen))
+					*named_folder = 1;
+				bufs[base + i] = runcache_norm_bytes(raw, rlen, &lens[base + i], used_bin, used_src, rc.dir);
+				free(raw);
+				if (raw_named_folder && names_a_folder(bufs[base + i], lens[base + i]))
+					*raw_named_folder = 1;
+			}
 			total += 8 + lens[base + i];
 		}
 	}
@@ -1065,12 +1352,21 @@ static unsigned char *pack_emitted(const char *out, size_t *out_len)
 	return res;
 }
 
-static void unpack_emitted(const char *out, const unsigned char *p, size_t n, const char *run_path)
+static void unpack_emitted(const char *out, const unsigned char *p, size_t n, const char *run_path, int norm_emit)
 {
 	int nparts = (int)ctil_opt.emit_parts;
 	int has_host_h = ctil_opt.emit_host_h != NULL;
 	if (nparts <= 1 && !has_host_h) {
-		if (ctil_write_if_changed(out, p, n) != 0)
+		int wrc;
+		if (!norm_emit) {
+			wrc = ctil_write_if_changed(out, p, n);
+		} else {
+			size_t dlen = 0;
+			unsigned char *dp = runcache_denorm_bytes(p, n, &dlen, run_path);
+			wrc = ctil_write_if_changed(out, dp, dlen);
+			free(dp);
+		}
+		if (wrc != 0)
 			die("cannot write %s as the run cache's %s has it", out, run_path);
 		return;
 	}
@@ -1083,6 +1379,7 @@ static void unpack_emitted(const char *out, const unsigned char *p, size_t n, co
 		for (i = 0; i < nfiles; i++) {
 			uint64_t flen;
 			const char *dst;
+			int wrc;
 			if (off + 8 > n)
 				die("the run cache's %s is truncated: remove it%s", run_path, "");
 			flen = get_le64(p + off);
@@ -1097,7 +1394,15 @@ static void unpack_emitted(const char *out, const unsigned char *p, size_t n, co
 				ctil_part_path(out, i - (has_host_h ? 1 : 0) - 1, pbuf, sizeof pbuf);
 				dst = pbuf;
 			}
-			if (ctil_write_if_changed(dst, p + off, (size_t)flen) != 0)
+			if (!norm_emit) {
+				wrc = ctil_write_if_changed(dst, p + off, (size_t)flen);
+			} else {
+				size_t dlen = 0;
+				unsigned char *dp = runcache_denorm_bytes(p + off, (size_t)flen, &dlen, run_path);
+				wrc = ctil_write_if_changed(dst, dp, dlen);
+				free(dp);
+			}
+			if (wrc != 0)
 				die("cannot write %s as the run cache's %s has it", dst, run_path);
 			off += (size_t)flen;
 		}
@@ -1110,9 +1415,9 @@ static void unpack_emitted(const char *out, const unsigned char *p, size_t n, co
 static int take_result(const char *dir, const char *name, const char *mode, const char *out, const char *inputs)
 {
 	char *path = path_of(dir, name, ".run");
-	size_t n, at, ns, ne;
+	size_t n, at, ns, ne, dns = 0, dne = 0;
 	long long no;
-	unsigned char *p = ctil_read_whole(path, &n);
+	unsigned char *p = ctil_read_whole(path, &n), *dout, *derr;
 	if (!p) {
 		free(path);
 		return 0; /* removed since (the cache's limit, or by hand) */
@@ -1121,11 +1426,15 @@ static int take_result(const char *dir, const char *name, const char *mode, cons
 	if ((no >= 0) != (out != NULL))
 		die("the run cache's %s is not the result of a run of --%s: remove it", path, mode);
 	if (out) {
-		unpack_emitted(out, p + at, (size_t)no, path);
+		unpack_emitted(out, p + at, (size_t)no, path, mode_is_text_emit(mode));
 		at += (size_t)no;
 	}
-	write_stream(1, stdout, p + at, ns, "stdout", path);
-	write_stream(2, stderr, p + at + ns, ne, "stderr", path);
+	dout = runcache_denorm_bytes(p + at, ns, &dns, dir);
+	derr = runcache_denorm_bytes(p + at + ns, ne, &dne, dir);
+	write_stream(1, stdout, dout, dns, "stdout", path);
+	write_stream(2, stderr, derr, dne, "stderr", path);
+	free(dout);
+	free(derr);
 	touch(path);
 	touch(inputs);
 	say("ctil: the run cache had this run: %s%s\n", path, "");
@@ -1721,7 +2030,7 @@ static void start_capture(const char *dir, long max_mib, const char *shared_note
 int runcache_take(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
 		  const char *prefix, int nfiles, char **files)
 {
-	ctil_sha256 s, paths;
+	ctil_sha256 s, paths, raw_paths;
 	unsigned char self[32];
 	char *inputs, *text, *p, *end;
 	size_t n;
@@ -1763,10 +2072,13 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 	}
 	rc.loaded = s;
 	ctil_sha_init(&paths);
+	ctil_sha_init(&raw_paths);
 	rc.files = malloc((size_t)nfiles * sizeof *rc.files);
 	if (!rc.files)
 		die("--cache %s: no memory for the list of the files ctil was started with%s", dir, "");
 	for (i = 0; i < nfiles; i++) {
+		char cbuf[CTIL_LISP_PATH_MAX];
+		const char *cp;
 		unsigned char *bytes = ctil_read_whole(files[i], &n);
 		if (!bytes && ctil_cache_verify) {
 			say("ctil: --cache-verify: cannot read %s: nothing to verify\n", files[i], "");
@@ -1775,7 +2087,9 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 		if (!bytes)
 			return 0; /* the load says what it cannot read: a run that fails, not kept */
 		add_file(&s, files[i], bytes, n);
-		add_bytes(&paths, files[i], strlen(files[i]));
+		cp = ctil_canon_file_path(files[i], cbuf, sizeof cbuf);
+		add_bytes(&paths, cp, strlen(cp));
+		add_bytes(&raw_paths, files[i], strlen(files[i]));
 		rc.files[i] = files[i];
 		free(bytes);
 	}
@@ -1784,7 +2098,9 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 	ctil_sha_hex(rc.key, rc.key_hex);
 	ctil_sha_end(&paths, self);
 	ctil_sha_hex(self, rc.paths_hex);
-	rc.dir = dir, rc.out = out, rc.max_mib = max_mib;
+	ctil_sha_end(&raw_paths, self);
+	ctil_sha_hex(self, rc.raw_paths_hex);
+	rc.dir = dir, rc.out = out, rc.emit_text = mode_is_text_emit(mode), rc.max_mib = max_mib;
 
 	/* a kept run of this key whose every other input reads now as it read then */
 	inputs = path_of(dir, rc.key_hex, ".inputs");
@@ -2083,23 +2399,43 @@ void runcache_keep(void)
 			return;
 		}
 	}
-	if (rc.out && !(emitted = pack_emitted(rc.out, &no)))
-		die("--cache %s: cannot read %s back to keep it", rc.dir, rc.out);
-	sout = read_whole_fd(rc.stdout_fd, &ns);
-	serr = read_whole_fd(rc.stderr_fd, &ne);
-	if (!sout || !serr)
-		die("--cache %s: cannot read the copy of the streams (%s)", rc.dir, rc.stdout_path);
-	text = (char *)read_whole_fd(rc.notes_fd, &ntext);
-	if (!text)
-		die("--cache %s: cannot read %s", rc.dir, rc.notes_path);
-	if ((emitted && names_a_folder(emitted, no)) || names_a_folder(sout, ns) || names_a_folder(serr, ne)) {
-		/* one more input: where the files are */
-		static const char line[] = "paths\t%s\tthe paths of the files ctil was started with\n";
-		char *more = realloc(text, ntext + sizeof line + 64);
-		if (!more)
-			die("--cache %s: no memory for the notes of %s", rc.dir, rc.notes_path);
-		text = more;
-		ntext += (size_t)sprintf(text + ntext, line, rc.paths_hex);
+	{
+		int emit_named = 0, emit_raw_named = 0, used_bin = 0, used_src = 0, named, raw_named;
+		unsigned char *raw_out, *raw_err;
+		size_t rns = 0, rne = 0;
+		if (rc.out && !(emitted = pack_emitted(rc.out, &no, rc.emit_text, &emit_named, &emit_raw_named,
+						       &used_bin, &used_src)))
+			die("--cache %s: cannot read %s back to keep it", rc.dir, rc.out);
+		raw_out = read_whole_fd(rc.stdout_fd, &rns);
+		raw_err = read_whole_fd(rc.stderr_fd, &rne);
+		if (!raw_out || !raw_err)
+			die("--cache %s: cannot read the copy of the streams (%s)", rc.dir, rc.stdout_path);
+		named = emit_named || names_a_folder(raw_out, rns) || names_a_folder(raw_err, rne);
+		sout = runcache_norm_bytes(raw_out, rns, &ns, &used_bin, &used_src, rc.dir);
+		serr = runcache_norm_bytes(raw_err, rne, &ne, &used_bin, &used_src, rc.dir);
+		free(raw_out);
+		free(raw_err);
+		raw_named = emit_raw_named || names_a_folder(sout, ns) || names_a_folder(serr, ne);
+		text = (char *)read_whole_fd(rc.notes_fd, &ntext);
+		if (!text)
+			die("--cache %s: cannot read %s", rc.dir, rc.notes_path);
+		if (named || raw_named || used_bin || used_src) {
+			static const char pline[] = "paths\t%s\tthe paths of the files ctil was started with\n";
+			static const char rline[] =
+				"rawpaths\t%s\tthe unnormalised paths of the files ctil was started with\n";
+			char *more = realloc(text, ntext + sizeof pline + sizeof rline + 192);
+			if (!more)
+				die("--cache %s: no memory for the notes of %s", rc.dir, rc.notes_path);
+			text = more;
+			if (named)
+				ntext += (size_t)sprintf(text + ntext, pline, rc.paths_hex);
+			if (raw_named)
+				ntext += (size_t)sprintf(text + ntext, rline, rc.raw_paths_hex);
+			if (used_bin)
+				ntext += (size_t)sprintf(text + ntext, "root\tthere\tbin\n");
+			if (used_src)
+				ntext += (size_t)sprintf(text + ntext, "root\tthere\tsrc\n");
+		}
 	}
 	count = notes_of(text, text + ntext, &v);
 	if (count < 0)
@@ -2306,9 +2642,9 @@ int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const
 			  size_t *shared_lens, int njob, char **job_files, char **cap_out, size_t *cap_out_n,
 			  char **cap_err, size_t *cap_err_n)
 {
-	ctil_sha256 s, paths;
-	unsigned char key[32], phex_d[32];
-	char key_hex[65], saved_paths_hex[65];
+	ctil_sha256 s, paths, raw_paths;
+	unsigned char key[32], phex_d[32], rhex_d[32];
+	char key_hex[65], saved_paths_hex[65], saved_raw_paths_hex[65];
 	char *inputs, *text, *p, *end;
 	size_t n;
 	int i, hit = 0;
@@ -2318,25 +2654,37 @@ int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const
 	check_cache_dir(dir);
 	mux_init_key_header(&s, dir, mode, out, resolutes, prefix);
 	ctil_sha_init(&paths);
+	ctil_sha_init(&raw_paths);
 	for (i = 0; i < nshared; i++) {
+		char cbuf[CTIL_LISP_PATH_MAX];
+		const char *cp;
 		if (!shared_bytes[i])
 			return 0;
 		add_file(&s, shared_files[i], shared_bytes[i], shared_lens[i]);
-		add_bytes(&paths, shared_files[i], strlen(shared_files[i]));
+		cp = ctil_canon_file_path(shared_files[i], cbuf, sizeof cbuf);
+		add_bytes(&paths, cp, strlen(cp));
+		add_bytes(&raw_paths, shared_files[i], strlen(shared_files[i]));
 	}
 	for (i = 0; i < njob; i++) {
+		char cbuf[CTIL_LISP_PATH_MAX];
+		const char *cp;
 		unsigned char *bytes = ctil_read_whole(job_files[i], &n);
 		if (!bytes)
 			return 0;
 		add_file(&s, job_files[i], bytes, n);
-		add_bytes(&paths, job_files[i], strlen(job_files[i]));
+		cp = ctil_canon_file_path(job_files[i], cbuf, sizeof cbuf);
+		add_bytes(&paths, cp, strlen(cp));
+		add_bytes(&raw_paths, job_files[i], strlen(job_files[i]));
 		free(bytes);
 	}
 	ctil_sha_end(&s, key);
 	ctil_sha_hex(key, key_hex);
 	ctil_sha_end(&paths, phex_d);
+	ctil_sha_end(&raw_paths, rhex_d);
 	memcpy(saved_paths_hex, rc.paths_hex, sizeof saved_paths_hex);
+	memcpy(saved_raw_paths_hex, rc.raw_paths_hex, sizeof saved_raw_paths_hex);
 	ctil_sha_hex(phex_d, rc.paths_hex);
+	ctil_sha_hex(rhex_d, rc.raw_paths_hex);
 
 	inputs = path_of(dir, key_hex, ".inputs");
 	text = (char *)ctil_read_whole(inputs, &n);
@@ -2383,28 +2731,33 @@ int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const
 						die("the run cache's %s is not the result of a run of --%s: remove it",
 						    rpath, mode);
 					if (out) {
-						unpack_emitted(out, rp + at, (size_t)no, rpath);
+						unpack_emitted(out, rp + at, (size_t)no, rpath, mode_is_text_emit(mode));
 						at += (size_t)no;
 					}
-					if (ns) {
-						*cap_out = malloc(ns);
-						if (*cap_out) {
-							memcpy(*cap_out, rp + at, ns);
-							*cap_out_n = ns;
+					{
+						size_t dns = 0, dne = 0;
+						unsigned char *dout = runcache_denorm_bytes(rp + at, ns, &dns, dir);
+						unsigned char *derr = runcache_denorm_bytes(rp + at + ns, ne, &dne, dir);
+						if (dns) {
+							*cap_out = (char *)dout;
+							*cap_out_n = dns;
+						} else {
+							free(dout);
 						}
-					}
-					mn = snprintf(msg, sizeof msg, "ctil: the run cache had this run: %s\n", rpath);
-					if (mn < 0)
-						mn = 0;
-					if ((size_t)mn >= sizeof msg)
-						mn = (int)sizeof msg - 1;
-					*cap_err = malloc(ne + (size_t)mn + 1);
-					if (*cap_err) {
-						if (ne)
-							memcpy(*cap_err, rp + at + ns, ne);
-						memcpy(*cap_err + ne, msg, (size_t)mn);
-						(*cap_err)[ne + (size_t)mn] = 0;
-						*cap_err_n = ne + (size_t)mn;
+						mn = snprintf(msg, sizeof msg, "ctil: the run cache had this run: %s\n", rpath);
+						if (mn < 0)
+							mn = 0;
+						if ((size_t)mn >= sizeof msg)
+							mn = (int)sizeof msg - 1;
+						*cap_err = malloc(dne + (size_t)mn + 1);
+						if (*cap_err) {
+							if (dne)
+								memcpy(*cap_err, derr, dne);
+							memcpy(*cap_err + dne, msg, (size_t)mn);
+							(*cap_err)[dne + (size_t)mn] = 0;
+							*cap_err_n = dne + (size_t)mn;
+						}
+						free(derr);
 					}
 					touch(rpath);
 					touch(inputs);
@@ -2419,6 +2772,7 @@ int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const
 	}
 	free(inputs);
 	memcpy(rc.paths_hex, saved_paths_hex, sizeof rc.paths_hex);
+	memcpy(rc.raw_paths_hex, saved_raw_paths_hex, sizeof rc.raw_paths_hex);
 	return hit;
 }
 
@@ -2428,8 +2782,8 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv,
 			      const char *shared_out, size_t shared_out_n, const char *shared_err, size_t shared_err_n)
 {
-	ctil_sha256 s, paths;
-	unsigned char phex_d[32];
+	ctil_sha256 s, paths, raw_paths;
+	unsigned char phex_d[32], rhex_d[32];
 	size_t n;
 	int i;
 	check_cache_dir(dir);
@@ -2438,11 +2792,14 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 	mux_init_key_header(&s, dir, mode, out, resolutes, prefix);
 	rc.loaded = s;
 	ctil_sha_init(&paths);
+	ctil_sha_init(&raw_paths);
 	rc.nfiles = nshared + njob;
 	rc.files = malloc((size_t)(rc.nfiles ? rc.nfiles : 1) * sizeof *rc.files);
 	if (!rc.files)
 		die("--cache %s: no memory for the list of the files ctil was started with%s", dir, "");
 	for (i = 0; i < nshared; i++) {
+		char cbuf[CTIL_LISP_PATH_MAX];
+		const char *cp;
 		if (!shared_bytes[i]) {
 			if (ctil_cache_verify) {
 				say("ctil: --cache-verify: cannot read %s: nothing to verify\n", shared_files[i], "");
@@ -2453,12 +2810,16 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 		add_file(&s, shared_files[i], shared_bytes[i], shared_lens[i]);
 		if (mux_loaded_n == 0)
 			add_file(&rc.loaded, shared_files[i], shared_bytes[i], shared_lens[i]);
-		add_bytes(&paths, shared_files[i], strlen(shared_files[i]));
+		cp = ctil_canon_file_path(shared_files[i], cbuf, sizeof cbuf);
+		add_bytes(&paths, cp, strlen(cp));
+		add_bytes(&raw_paths, shared_files[i], strlen(shared_files[i]));
 		rc.files[i] = shared_files[i];
 	}
 	for (n = 0; n < mux_loaded_n; n++)
 		add_file(&rc.loaded, mux_loaded[n].path, mux_loaded[n].bytes, mux_loaded[n].n);
 	for (i = 0; i < njob; i++) {
+		char cbuf[CTIL_LISP_PATH_MAX];
+		const char *cp;
 		unsigned char *bytes = ctil_read_whole(job_files[i], &n);
 		if (!bytes) {
 			if (ctil_cache_verify) {
@@ -2468,7 +2829,9 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 			return;
 		}
 		add_file(&s, job_files[i], bytes, n);
-		add_bytes(&paths, job_files[i], strlen(job_files[i]));
+		cp = ctil_canon_file_path(job_files[i], cbuf, sizeof cbuf);
+		add_bytes(&paths, cp, strlen(cp));
+		add_bytes(&raw_paths, job_files[i], strlen(job_files[i]));
 		rc.files[nshared + i] = job_files[i];
 		free(bytes);
 	}
@@ -2476,7 +2839,9 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 	ctil_sha_hex(rc.key, rc.key_hex);
 	ctil_sha_end(&paths, phex_d);
 	ctil_sha_hex(phex_d, rc.paths_hex);
-	rc.dir = dir, rc.out = out, rc.max_mib = max_mib;
+	ctil_sha_end(&raw_paths, rhex_d);
+	ctil_sha_hex(rhex_d, rc.raw_paths_hex);
+	rc.dir = dir, rc.out = out, rc.emit_text = mode_is_text_emit(mode), rc.max_mib = max_mib;
 	rc.verify_name[0] = 0;
 	free(rc.verify_notes);
 	rc.verify_notes = NULL;

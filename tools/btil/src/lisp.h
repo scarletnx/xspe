@@ -643,6 +643,8 @@ struct ctil_opts;
 void digest_mux_record_start(void);
 void digest_mux_record_stop(void);
 int digest_mux_setting_conflict(const struct ctil_opts *job_opt);
+const char *ctil_src_root(void);
+const char *ctil_bin_root(void);
 const char *ctil_canon_path(const char *path, char *buf, size_t cap);
 const char *ctil_canon_file_path(const char *path, char *buf, size_t cap);
 const char *ctil_uncanon_path(const char *path, char *buf, size_t cap);
@@ -771,6 +773,8 @@ struct ctil_opts {
 	const char *emit_out_path; /* --emit's output path (for --emit-parts sibling files) */
 	const char *emit_host_h; /* --emit-host-h FILE: companion C header for DEFINE-HOST-VAR layouts and externs */
 	int host_word_bits;      /* --word-bits N: native host ABI word width in bits (8..64; 0 = auto) */
+	const char *cache_bin;   /* --cache-bin DIR: build folder normalised as <bin> in the run cache (runcache.c) */
+	const char *cache_src;   /* --cache-src DIR: source folder normalised as <src> in the run cache (runcache.c) */
 	int nsets;               /* --set NAME=VALUE: the settings the Lisp reads with %SETTING */
 	const char *set_name[CTIL_SETS_MAX], *set_value[CTIL_SETS_MAX];
 	size_t set_name_len[CTIL_SETS_MAX];

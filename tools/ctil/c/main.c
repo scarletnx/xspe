@@ -32,6 +32,8 @@
  * Options of every mode, before it or after it (take_options; ctil reads no environment variable):
  *   --workers N        the most worker processes of a WORKER-MAP (1, the default: none)
  *   --set NAME=VALUE   a setting the Lisp reads with (%SETTING "NAME"); part of a kept run's key
+ *   --cache-bin DIR    build folder normalised as <bin> in the run cache (unkeyed; runcache.c)
+ *   --cache-src DIR    source folder normalised as <src> in the run cache (unkeyed; runcache.c)
  *   --time             each file's and the lowering's wall time on stderr when ctil ends
  *   --gc-stats         each collection on stderr;  --gc-stress N  a collection every N allocations
  *   --independent P    the plans an independent loop may have: serial, workers, lanes, gpu or all (default)
@@ -77,9 +79,10 @@ static void usage(void)
 	      "                  ([--shared FILE...] --job [JOB-ARGS...] ... | MANIFEST)\n"
 	      "       @FILE reads whitespace-separated arguments from FILE (quotes kept)\n"
 	      "  interleaved with FILE...: --package-alias FROM=TO, --package-alias FROM=, --package-alias-clear\n"
-	      "  options of every mode: --workers N, --set NAME=VALUE, --time, --gc-stats, --gc-stress N,\n"
-	      "                         --independent serial|workers|lanes|gpu|all, --indep-debug, --plan-debug,\n"
-	      "                         --recognise, --multi-target, --gpu-plan, --gpu-cal FILE, --profile FILE [--profile-us N],\n"
+	      "  options of every mode: --workers N, --set NAME=VALUE, --cache-bin DIR, --cache-src DIR, --time,\n"
+	      "                         --gc-stats, --gc-stress N, --independent serial|workers|lanes|gpu|all,\n"
+	      "                         --indep-debug, --plan-debug, --recognise, --multi-target, --gpu-plan,\n"
+	      "                         --gpu-cal FILE, --profile FILE [--profile-us N],\n"
 	      "                         --gpu-backends all|none|LIST (vk,amdgpu,amdgpu_gfx9,d3dkmt_nv), --gpu-stats\n",
 	      stderr);
 	exit(2);
@@ -502,7 +505,8 @@ int ctil_cache_verify;
  * profile: on stderr after the run is kept, or with no cache), and --set, which is an input each time the Lisp
  * reads it (%SETTING), not before. Every other option is an input with its last value, the options in one order:
  * an option added to take_options is part of the key until it is put here */
-static const char *const unkeyed_options[] = {"--workers", "--time", "--profile", "--profile-us", "--set", NULL};
+static const char *const unkeyed_options[] = {"--workers", "--time", "--profile", "--profile-us", "--set",
+					      "--cache-bin", "--cache-src", NULL};
 
 /* option A (with its value V, or NULL) among the key's options unless it is one of unkeyed_options */
 static void key_option_into(char ***lines, int *nlines, const char *a, const char *v)
@@ -613,6 +617,10 @@ void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *
 			i++;
 		} else if (!strcmp(a, "--gpu-stats"))
 			opt->gpu_stats = 1;
+		else if (v && !strcmp(a, "--cache-bin"))
+			opt->cache_bin = v, i++;
+		else if (v && !strcmp(a, "--cache-src"))
+			opt->cache_src = v, i++;
 		else if (v && !strcmp(a, "--profile"))
 			opt->profile = v, i++;
 		else if (v && !strcmp(a, "--profile-us"))
@@ -982,9 +990,10 @@ static int is_mux_invocation(int argc, char **argv)
 		if (!strcmp(a, "--read") || !strcmp(a, "--eval") || !strcmp(a, "--check") || !strcmp(a, "--emit") ||
 		    !strcmp(a, "--cbc") || !strcmp(a, "--cbc-native") || !strcmp(a, "--gpu-calibrate"))
 			return 0;
-		if ((!strcmp(a, "--workers") || !strcmp(a, "--set") || !strcmp(a, "--gc-stress") ||
-		     !strcmp(a, "--independent") || !strcmp(a, "--gpu-cal") || !strcmp(a, "--gpu-backends") ||
-		     !strcmp(a, "--profile") || !strcmp(a, "--profile-us") || !strcmp(a, "--emit-parts")) &&
+		if ((!strcmp(a, "--workers") || !strcmp(a, "--set") || !strcmp(a, "--cache-bin") ||
+		     !strcmp(a, "--cache-src") || !strcmp(a, "--gc-stress") || !strcmp(a, "--independent") ||
+		     !strcmp(a, "--gpu-cal") || !strcmp(a, "--gpu-backends") || !strcmp(a, "--profile") ||
+		     !strcmp(a, "--profile-us") || !strcmp(a, "--emit-parts")) &&
 		    i + 1 < argc)
 			i++;
 	}

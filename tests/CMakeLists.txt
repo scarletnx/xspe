@@ -41,7 +41,8 @@ endfunction()
 # the cache on purpose (it tests a cache); ci_ctil_cache (tools/ci/check-ctil-cache.py) finds a test that gives
 # neither. xspe_lowcmp_cache is the same, the name the lowered tests (tests/lowcmp.cmake) give it.
 if(xspe_ctil_cache)
-    set(xspe_test_caches -DRUN_CACHE=${xspe_ctil_cache} -DRUN_CACHE_MAX=${XSPE_CTIL_CACHE_MAX})
+    set(xspe_test_caches -DRUN_CACHE=${xspe_ctil_cache} -DRUN_CACHE_MAX=${XSPE_CTIL_CACHE_MAX}
+        -DRUN_CACHE_BIN=${PROJECT_BINARY_DIR} -DRUN_CACHE_SRC=${PROJECT_SOURCE_DIR})
 else()
     set(xspe_test_caches -DRUN_CACHE=OFF)
 endif()
@@ -161,6 +162,9 @@ add_test(NAME eval_cached_lines COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ct
 if(CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32)
     add_test(NAME eval_runcache COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/eval_runcache.rsp -DMOVED=$<TARGET_FILE:ctil_moved>
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/runcache -P ${xspe_tests}/eval/runcache.cmake)
+    add_test(NAME eval_runcache_paths COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
+        "-DCORE=${XSPE_CORE}" -DTESTS=${xspe_tests} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/runcache_paths
+        -P ${xspe_tests}/eval/runcache_paths.cmake)
     # a bulk plan run's keys (cmake/isplans.cmake) hold no path of its tree: another tree takes the run
     add_test(NAME ctil_bulkcache COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
         -DISPLANS=${PROJECT_SOURCE_DIR}/cmake/isplans.cmake -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bulkcache

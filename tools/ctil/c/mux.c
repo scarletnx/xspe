@@ -552,7 +552,8 @@ static void parse_one_job(mux_job *j, int idx, const str_vec *global_opts, const
 		/* Forward per-job options (like --set, --recognise, --multi-target, etc.) from jargs */
 		for (k = 0; k < jargs->n; k++) {
 			const char *a = jargs->v[k];
-			if (!strcmp(a, "--workers") || !strcmp(a, "--set") || !strcmp(a, "--gc-stress") ||
+			if (!strcmp(a, "--workers") || !strcmp(a, "--set") || !strcmp(a, "--cache-bin") ||
+			    !strcmp(a, "--cache-src") || !strcmp(a, "--gc-stress") ||
 			    !strcmp(a, "--independent") || !strcmp(a, "--gpu-cal") || !strcmp(a, "--gpu-backends") ||
 			    !strcmp(a, "--profile") || !strcmp(a, "--profile-us") || !strcmp(a, "--emit-parts")) {
 				if (!strcmp(a, "--workers"))
@@ -1418,6 +1419,7 @@ int ctil_mux_run(int argc, char **argv)
 			cli_has_prelude = 1;
 			i += 2;
 		} else if (i < argc && (!strcmp(argv[i], "--workers") || !strcmp(argv[i], "--set") ||
+					!strcmp(argv[i], "--cache-bin") || !strcmp(argv[i], "--cache-src") ||
 					!strcmp(argv[i], "--gc-stress") || !strcmp(argv[i], "--independent") ||
 					!strcmp(argv[i], "--gpu-cal") || !strcmp(argv[i], "--gpu-backends") ||
 					!strcmp(argv[i], "--profile") || !strcmp(argv[i], "--profile-us") ||

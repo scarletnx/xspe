@@ -395,10 +395,47 @@ static void bytes_hex(const void *p, size_t n, char hex[65])
 /* Each input is noted twice: in the digest's notes, and for the run cache (runcache.c), which keeps
  * what the Lisp read besides the files ctil was started with, by name, to ask it again. */
 
-static const char *ctil_src_root(void)
+static const char *trim_root_into(const char *raw, char *buf, size_t cap)
 {
+	size_t n = 0;
+	if (!raw || !*raw || cap < 2)
+		return NULL;
+	while (raw[n] && n + 1 < cap) {
+		buf[n] = raw[n] == '\\' ? '/' : raw[n];
+		n++;
+	}
+	if (raw[n])
+		return NULL;
+	while (n > 1 && buf[n - 1] == '/') {
+#ifdef _WIN32
+		if (n == 3 && buf[1] == ':')
+			break;
+#endif
+		n--;
+	}
+	buf[n] = 0;
+#ifdef _WIN32
+	{
+		int is_drive = ((buf[0] >= 'A' && buf[0] <= 'Z') || (buf[0] >= 'a' && buf[0] <= 'z')) &&
+			       buf[1] == ':' && buf[2] == '/' && n > 3;
+		int is_unc = buf[0] == '/' && buf[1] == '/' && n > 2;
+		if (!is_drive && !is_unc)
+			return NULL;
+	}
+#else
+	if (buf[0] != '/' || n <= 1)
+		return NULL;
+#endif
+	return buf;
+}
+
+const char *ctil_src_root(void)
+{
+	static char opt_root[CTIL_LISP_PATH_MAX];
 	static int known;
 	static char root[CTIL_LISP_PATH_MAX];
+	if (ctil_opt.cache_src && *ctil_opt.cache_src)
+		return trim_root_into(ctil_opt.cache_src, opt_root, sizeof opt_root);
 	if (!known) {
 		static const char suffix[] = "/tools/ctil/lisp/prelude.lisp";
 		const size_t slen = sizeof suffix - 1;
@@ -421,6 +458,14 @@ static const char *ctil_src_root(void)
 	return known > 0 ? root : NULL;
 }
 
+const char *ctil_bin_root(void)
+{
+	static char opt_root[CTIL_LISP_PATH_MAX];
+	if (ctil_opt.cache_bin && *ctil_opt.cache_bin)
+		return trim_root_into(ctil_opt.cache_bin, opt_root, sizeof opt_root);
+	return NULL;
+}
+
 static int char_path_eq(char a, char b)
 {
 	if (a == '\\')
@@ -436,38 +481,60 @@ static int char_path_eq(char a, char b)
 	return a == b;
 }
 
-const char *ctil_canon_path(const char *path, char *buf, size_t cap)
+static const char *canon_with_root(const char *path, const char *root, const char *tag, char *buf, size_t cap)
 {
-	const char *root = ctil_src_root();
-	size_t rlen, i, pos;
-	if (!path || !buf || cap < 6 || !root)
-		return path;
+	size_t rlen, tlen, i, pos;
+	if (!path || !root || !buf)
+		return NULL;
 	rlen = strlen(root);
+	tlen = strlen(tag);
+	if (cap < tlen + 2)
+		return NULL;
 	for (i = 0; i < rlen; i++) {
 		if (!path[i] || !char_path_eq(path[i], root[i]))
-			return path;
+			return NULL;
 	}
 	if (path[rlen] == '\0') {
-		snprintf(buf, cap, "$SRC");
+		snprintf(buf, cap, "%s", tag);
 		return buf;
 	}
 	if (path[rlen] != '/' && path[rlen] != '\\')
-		return path;
+		return NULL;
 	i = rlen + 1;
 	while (path[i] == '/' || path[i] == '\\')
 		i++;
 	if (path[i] == '\0') {
-		snprintf(buf, cap, "$SRC");
+		snprintf(buf, cap, "%s", tag);
 		return buf;
 	}
-	if (4 + 1 + strlen(path + i) + 1 > cap)
-		return path;
-	memcpy(buf, "$SRC/", 5);
-	pos = 5;
+	if (tlen + 1 + strlen(path + i) + 1 > cap)
+		return NULL;
+	memcpy(buf, tag, tlen);
+	buf[tlen] = '/';
+	pos = tlen + 1;
 	for (; path[i]; i++)
 		buf[pos++] = path[i] == '\\' ? '/' : path[i];
 	buf[pos] = 0;
 	return buf;
+}
+
+const char *ctil_canon_path(const char *path, char *buf, size_t cap)
+{
+	const char *bin = ctil_bin_root(), *src = ctil_src_root(), *res;
+	if (!path || !buf || cap < 6)
+		return path;
+	if (bin && src && strlen(src) > strlen(bin)) {
+		if ((res = canon_with_root(path, src, "$SRC", buf, cap)))
+			return res;
+		if ((res = canon_with_root(path, bin, "$BIN", buf, cap)))
+			return res;
+	} else {
+		if (bin && (res = canon_with_root(path, bin, "$BIN", buf, cap)))
+			return res;
+		if (src && (res = canon_with_root(path, src, "$SRC", buf, cap)))
+			return res;
+	}
+	return path;
 }
 
 const char *ctil_canon_file_path(const char *path, char *buf, size_t cap)
@@ -493,14 +560,24 @@ const char *ctil_canon_file_path(const char *path, char *buf, size_t cap)
 
 const char *ctil_uncanon_path(const char *path, char *buf, size_t cap)
 {
-	const char *root = ctil_src_root();
-	if (!path || !buf || !cap || !root)
+	const char *bin = ctil_bin_root(), *src = ctil_src_root();
+	if (!path || !buf || !cap)
 		return path;
-	if (!strcmp(path, "$SRC"))
-		return root;
-	if (!strncmp(path, "$SRC/", 5)) {
-		if ((size_t)snprintf(buf, cap, "%s/%s", root, path + 5) < cap)
-			return buf;
+	if (bin) {
+		if (!strcmp(path, "$BIN"))
+			return bin;
+		if (!strncmp(path, "$BIN/", 5)) {
+			if ((size_t)snprintf(buf, cap, "%s/%s", bin, path + 5) < cap)
+				return buf;
+		}
+	}
+	if (src) {
+		if (!strcmp(path, "$SRC"))
+			return src;
+		if (!strncmp(path, "$SRC/", 5)) {
+			if ((size_t)snprintf(buf, cap, "%s/%s", src, path + 5) < cap)
+				return buf;
+		}
 	}
 	return path;
 }

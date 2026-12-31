@@ -40,8 +40,10 @@ endif()
 # ctil's arguments, and cmake/isplans.cmake's
 if(xspe_ctil_cache)
     file(MAKE_DIRECTORY ${xspe_ctil_cache})
-    set(xspe_ctil_cache_args --cache ${xspe_ctil_cache} --cache-max ${XSPE_CTIL_CACHE_MAX})
-    set(xspe_isplans_cache -DCACHE=${xspe_ctil_cache} -DCACHE_MAX=${XSPE_CTIL_CACHE_MAX})
+    set(xspe_ctil_cache_args --cache ${xspe_ctil_cache} --cache-max ${XSPE_CTIL_CACHE_MAX}
+        --cache-bin ${CMAKE_BINARY_DIR} --cache-src ${CMAKE_SOURCE_DIR})
+    set(xspe_isplans_cache -DCACHE=${xspe_ctil_cache} -DCACHE_MAX=${XSPE_CTIL_CACHE_MAX}
+        -DCACHE_BIN=${CMAKE_BINARY_DIR} -DCACHE_SRC=${CMAKE_SOURCE_DIR})
     # the bulk plan step's per-section output cache (cmake/isplans.cmake -DSEC_CACHE): one guest's changed
     # file searches that section alone; the others are copied from here. A subfolder of the run cache.
     set(xspe_bulk_sec_cache -DSEC_CACHE=${xspe_ctil_cache}/bulk-sec)

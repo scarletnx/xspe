@@ -326,7 +326,10 @@ besides: a setting (`--set`), a file that it opens, loads or probes.
   and says nothing more than its error.
 * A run that names a folder of its files in what it gives (a warning's
   `path:line`) is kept for the runs started with the same paths alone:
-  another tree runs its own and is kept beside it. `(%say text)` writes
+  another tree runs its own and is kept beside it, except where `--cache-bin`
+  and `--cache-src` normalise the build and source folders as `<bin>` and
+  `<src>` in the kept result (and `$BIN`/`$SRC` in `.inputs`), restoring this
+  tree's paths when a hit is read (`eval_runcache_paths`). `(%say text)` writes
   `ctil: text` on stderr, with no path.
 * `--cache-verify` runs a kept run again: a run whose key has a kept run that
   reads the same now evaluates all the same, takes no plan search from its
@@ -615,6 +618,8 @@ allowed inside `@FILE` and included in the run cache key and
 --set NAME=VALUE   a setting the Lisp reads with (%setting "NAME"), NIL when
                    not given; a later --set of a name wins. A kept run's key
                    holds each setting its Lisp read (The run cache)
+--cache-bin DIR    build folder normalised as <bin> in the run cache (unkeyed)
+--cache-src DIR    source folder normalised as <src> in the run cache (unkeyed)
 --time             each file's own time and the lowering's, the dearest
                    first, on stderr when ctil ends
 --gc-stats         each collection on stderr
