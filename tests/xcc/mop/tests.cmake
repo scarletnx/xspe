@@ -52,7 +52,9 @@ set(mop_machines
     "mipsel|mipsel-o32|uc" "m68k|m68k-sysv|uc" "ppc32|ppc32-sysv|uc" "arm|arm-aapcs|uc" "rv32|riscv32-ilp32|uc"
     "rv64|riscv64-lp64|uc" "sparc32|sparc-sysv|uc" "sh4|sh-elf|sh4" "la64|loongarch64-lp64d|loongarch64"
     "or1k|or1k-elf|or1k" "alpha|alpha-sysv|alpha" "microblaze|microblaze-elf|microblaze" "hppa32|hppa32-sysv|hppa"
-    "s390x|s390x-sysv|uc" "nios2|nios2-elf|own" "sparc64|sparc64-sysv|uc")
+    "s390x|s390x-sysv|uc" "nios2|nios2-elf|own" "sparc64|sparc64-sysv|uc"
+    "microblazeel|microblazeel-elf|microblaze" "ppc64|ppc64-elfv2|uc" "xtensa|xtensa-call0|xtensa" "hexagon|hexagon-sysv|hexagon"
+    "rx|rx-elf|own" "tricore|tricore-eabi|own")
 if(TARGET cbcaot_mop)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND AND NOT DEFINED XSPE_PY_UNICORN)
@@ -67,6 +69,9 @@ if(TARGET cbcaot_mop)
     foreach(m ${mop_machines})
         string(REPLACE "|" ";" m "${m}")
         list(GET m 0 n)
+        if(NOT EXISTS ${mop_d}/mops/${n}.lisp)
+            continue() # not solved yet
+        endif()
         list(GET m 1 target)
         list(GET m 2 how)
         set(run)

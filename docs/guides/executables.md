@@ -35,6 +35,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `sparc32` | 32-bit, 2 | big | passes in Unicorn; the runner itself does the `addx` after a trap, since Unicorn gives no access to the carry |
 | `sparc64` | 64-bit, 43 | big | passes in Unicorn, with the same help |
 | `nios2` | 32-bit, 113 | little | passes `all.c` on xspe's own step function (`own.lisp`): QEMU no longer has it |
+| `microblazeel` | 32-bit, 189 | little | passes in `qemu-system-microblaze -M none` |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
 passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that

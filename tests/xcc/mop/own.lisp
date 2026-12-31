@@ -60,9 +60,9 @@
           (return))
         (let ((pc (funcall (mopm-pc m) cpu)))
           (cond ((gethash pc sites)
-                 ;; the ISA takes these bytes for its system call: it stops there
+                 ;; the ISA takes these bytes for its system call: it stops there, or goes to a vector
                  (funcall (mopm-step m) cpu)
-                 (when (eql (funcall (mopm-exc m) cpu) 0) (format t "no system call at ~X~%" pc) (return))
+                 (when (and (eql (funcall (mopm-exc m) cpu) 0) (<= pc (funcall (mopm-pc m) cpu) (+ pc 16))) (format t "no system call at ~X~%" pc) (return))
                  (let ((old cpu))
                    (setq cpu (funcall (mopm-make m)))
                    (loop for g in (mopm-getters m) for s in (mopm-setters m) do (funcall s cpu (funcall g old))))
