@@ -946,7 +946,23 @@
              `((defun ,gone (a size)
                  (declare (type (unsigned-byte 64) a size))
                  (unless (= *rec-enabled* 0) (rec-code-range-gone a size))
-                 nil)))))))
+                 nil)))
+         ,@(let* ((lp (find-package :sys.ps3.lv2))
+                  (mb (and lp (find-symbol "MM-AREAS-BASE" lp)))
+                  (nm (and lp (find-symbol "MM-NOT-MEMORY-P" lp))))
+             (when (and mb nm (not (rec-hw "HW-CPU-BLOCK")))
+               `((defun rec-cfg-code-ok-p (pc)
+                   "safe cross-page CFG fetch predicate for PS3 HLE: permits the active block's own 4 KiB
+                    page and mapped main/ELF/PRX/HLE code strictly below mm-areas-base (never inside any
+                    mmapper-watched area guarded by host-mem-guard or any unbacked 256 MiB region)"
+                   (declare (type u64 pc))
+                   (and (/= pc 0)
+                        (< pc #x100000000)
+                        (or (and (/= *rec-cfg-root-pc* 0)
+                                 (= (ash pc -12) (ash *rec-cfg-root-pc* -12)))
+                            (and (>= pc #x10000)
+                                 (< pc ,mb)
+                                 (not (,nm pc 4)))))))))))))
 
 ;; The loader gives the fold its image reader. The translator prices guarded exits separately,
 ;; so a host without a guarded emitter can still use a proven target.

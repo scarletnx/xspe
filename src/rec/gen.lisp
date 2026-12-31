@@ -1509,7 +1509,7 @@
                               (= (length (plan-select-targets plan)) 2)
                               (nth-value 0 (raw-npc-info *rec-gen-cur-insn*)))
                       (setq bits (logior bits +rec-feat-cond-br+))))
-                   ((flag-slot-p (second target))
+                   ((or (flag-slot-p (second target)) (member (second target) *rec-note-slots*))
                     (setq bits (logior bits +rec-feat-flag-write+)))))
             (:gpr
              (when (and (eq (plan-kind target plan) :i64)

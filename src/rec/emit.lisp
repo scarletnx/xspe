@@ -129,7 +129,8 @@
             *rec-sl-reg* *rec-sl-max-cost*
             *rec-blk-loop-dirty* *rec-blk-loop-vdirty*
             *rec-seed-ok-n* *rec-seed-ok-off* *rec-seed-ok-mask* *rec-seed-ok-exp* *rec-seed-ok-stub*
-            *rec-blk-trace* *rec-blk-tr-span* *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*)
+            *rec-blk-trace* *rec-blk-tr-span* *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*
+            *rec-blk-cfg-dep-n* *rec-blk-cfg-dep-pg* *rec-blk-cfg-epoch0* *rec-cfg-root-pc*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
@@ -401,6 +402,20 @@
          (type (simple-array u64 (64)) *rec-tr-pc* *rec-tr-word*)
          (type (simple-array u8 (64)) *rec-tr-kind* *rec-tr-first-snap*)
          (type (simple-array u32 (64)) *rec-tr-uses-snap*))
+(defconstant +rec-cfg-max-pages+ 8
+  "maximum distinct 4 KiB guest code pages one CFG flag-liveness query or compiled block may depend on")
+(declaim (type u8 *rec-blk-cfg-dep-n*)
+         (type u32 *rec-blk-cfg-epoch0*)
+         (type u64 *rec-cfg-root-pc*)
+         (type (simple-array u64 (#.+rec-cfg-max-pages+)) *rec-blk-cfg-dep-pg*))
+(defparameter *rec-blk-cfg-dep-n* 0
+  "number of distinct 4 KiB guest code pages the compiled block's CFG exit flag-liveness depended on")
+(defparameter *rec-blk-cfg-epoch0* 0
+  "snapshot of *rec-cfg-epoch* captured before the compiled block's CFG exit flag-liveness query")
+(defparameter *rec-cfg-root-pc* 0
+  "reference guest PC for the active CFG flag-liveness query (block start PC during translation, or query root PC)")
+(defparameter *rec-blk-cfg-dep-pg* (make-array +rec-cfg-max-pages+ :element-type '(unsigned-byte 64) :initial-element 0)
+  "distinct 4 KiB guest page numbers (pc >> 12) depended on by the compiled block's CFG exit flag-liveness")
 (defparameter *rec-blk-trace* 0 "1 when Pass 1 extended the block across a same-page direct jump or leaf call")
 (defparameter *rec-sl-reg* 0 "1 while emitting a diamond region exit eligible for intra-block self-loop")
 (defparameter *rec-sl-max-cost* 0 "maximum per-iteration cost across arms of a diamond self-loop, 0 for single-path")

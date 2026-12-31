@@ -1,0 +1,4 @@
+1. ppc-call-p: ok=1
+2. ppc-cfg-memo: ok=1
+3. ppc-smc: ok=1 bad=0
+4. ppc-parity: cases=12 bad=0

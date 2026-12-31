@@ -1071,6 +1071,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
             "-DINPUT=${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubencha64.lisp"
             -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
         DEPENDS ctil USES_TERMINAL VERBATIM)
+    # A64 memoized multi-hop CFG flag-liveness, SMC invalidation, and Pass-ON/OFF parity (#2813)
+    add_test(NAME rec_a64cfgflags
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64cfgflags.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64cfgflags.lisp" -DNAME=rec_a64cfgflags
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64cfgflags.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64cfgflags PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64cfgflags "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64cfgflags.lisp")
+    xspe_ctil_opts(TESTS rec_a64cfgflags OPTS --workers ${xspe_rec_workers})
     # A64 backward flag liveness (NZCV): dead-flag elision, reader preservation, ADCS RMW, fallback fence, truncation retry (#1298)
     add_test(NAME rec_a64flags
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64flags.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
@@ -1080,7 +1089,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_a64flags PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a64flags "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64flags.lisp")
     xspe_ctil_opts(TESTS rec_a64flags OPTS --workers ${xspe_rec_workers})
-    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr rec_a64codegone rec_a64hot rec_a64flags rec_cpubench_a64_smoke INPUT ${rec_a64_x86_search_lisp})
+    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr rec_a64codegone rec_a64hot rec_a64cfgflags rec_a64flags rec_cpubench_a64_smoke INPUT ${rec_a64_x86_search_lisp})
     # what DMB, DSB and ISB order between two threads on two host threads: outcomes that may never come, counted (no
     # ECL: each thread waits for the other). rec_a64_x86's files in a build whose guest threads run at once, with the
     # plans of its own few instructions
@@ -2003,6 +2012,15 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         xspe_rec_sharded_search(rec_bytes_ppu_search 8 PAIR ppcx86 TESTS rec_bytes_ppu rec_spillsat_ppu
             INPUT ${rec_bytes_ppu_search_lisp})
     endif()
+    # PPU multi-slot (CR + XER.CA) CFG flag-liveness, SMC invalidation, and Pass-ON/OFF parity (#2813)
+    set(rec_ppc_cfgflags_lisp ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit})
+    list(FIND rec_ppc_cfgflags_lisp ${rec_core}/ppc.lisp _rec_ppc_cfg_at)
+    if(_rec_ppc_cfg_at GREATER_EQUAL 0)
+        list(INSERT rec_ppc_cfgflags_lisp ${_rec_ppc_cfg_at} ${rec_t}/ppcliveflags.lisp)
+        xspe_lower_run(rec_ppccfgflags rec_ppccfgflags NO_ECL ${rec_ppc_cfgflags_lisp} ${rec_t}/ppccfgflags.lisp)
+        set_tests_properties(rec_ppccfgflags PROPERTIES ${xspe_rec_props})
+        xspe_ctil_opts(TESTS rec_ppccfgflags OPTS --workers ${xspe_rec_workers})
+    endif()
     # PPU code-cache invalidation (os-code-gone: PRX unload/reload at a reclaimed address, chained blocks,
     # and lwarx/stwcx./mfocrf/bctrl lock-free queue parity against the interpreter)
     xspe_lower_run(rec_ppccodegone rec_ppccodegone ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/ppccodegone.lisp)
@@ -2195,7 +2213,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccodegone rec_known rec_faultmap rec_ppcprobe rec_ppctrace rec_threads rec_lcode rec_lcode_threads rec_spuclock rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
+    set(rec_search_tests rec_diff rec_ppccfgflags rec_ppccodegone rec_known rec_faultmap rec_ppcprobe rec_ppctrace rec_threads rec_lcode rec_lcode_threads rec_spuclock rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
     if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_THREADS_HOST)
         # mid-block PPU page fault context (#4974): exact faulting instruction PC and live/cold GPRs
         # in both interpreter and recompiled (host-aliased + chained) code; hostmode.lisp resets
