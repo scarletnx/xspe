@@ -53,10 +53,12 @@ cat >"$w/AndroidManifest.xml" <<EOM
     android:versionCode="1" android:versionName="1">
   <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
   <application android:label="$name" android:hasCode="false" android:debuggable="true"
-      android:extractNativeLibs="true">
+      android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+      android:extractNativeLibs="true" android:enableOnBackInvokedCallback="false">
     <activity android:name="android.app.NativeActivity" android:exported="true"
-        android:screenOrientation="sensorLandscape"
-        android:configChanges="orientation|screenSize|screenLayout|keyboardHidden">
+        android:screenOrientation="unspecified"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+        android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale">
       <meta-data android:name="android.app.lib_name" android:value="$libname"/>
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
