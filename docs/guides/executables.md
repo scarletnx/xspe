@@ -33,8 +33,15 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `hppa32` | 32-bit, PA-RISC 1.1, 15 | big | passes in QEMU (`qemu-system-hppa`, no kernel) |
 | `s390x` | 64-bit, 22 | big | passes in Unicorn |
 | `sparc32` | 32-bit, 2 | big | passes in Unicorn; the runner itself does the `addx` after a trap, since Unicorn gives no access to the carry |
+| `sparc64` | 64-bit, 43 | big | passes in Unicorn, with the same help |
+| `nios2` | 32-bit, 113 | little | passes `all.c` on xspe's own step function (`own.lisp`): QEMU no longer has it |
 
-The runners serve the system calls themselves: no Linux kernel of these machines has run the files.
+The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
+passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that
+description would not show.
+
+A machine without a system has its output in memory at the symbol `__cbcrt_console` (its length at `__cbcrt_console_n`)
+and its status at `__cbcrt_status`, all ones until the program ends. It is linked at 0x10000, all of it to be loaded.
 
 ## Use
 
