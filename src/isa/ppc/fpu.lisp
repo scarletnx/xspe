@@ -569,10 +569,11 @@
 (defmacro set-fpscr-field (n v)
   `(set-reg fpscr (dpb ,v (byte 4 (* 4 (- 7 ,n))) (reg fpscr))))
 
-;; bitmask of the 4-bit FPSCR fields selected by 8-bit FLM (MSB nibble 0 = bits 31..28)
+;; bitmask of the 4-bit FPSCR fields selected by 8-bit FLM (MSB nibble 0 = bits 31..28). Products and no IF:
+;; a plan has a branch for each choice that the encoding makes, and eight of them are 256
 (defmacro flm-mask (flm)
   `(logior ,@(loop for k below 8
-                   collect `(if (= (bit-at ,flm ,k) 1) ,(ash #xF (* 4 k)) 0))))
+                   collect `(* (bit-at ,flm ,k) ,(ash #xF (* 4 k))))))
 
 (deffp mtfsf ((63 6) ". flm:8 . frb:5" (711 10) "rc:1") (:asm "mtfsf" flm frb)
   (:doc "Move To FPSCR Fields")
