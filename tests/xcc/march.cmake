@@ -177,6 +177,18 @@ if(MOP)
     if(NOT rc EQUAL 0 OR NOT h MATCHES "^7f454c460101.*02000300$")
         string(APPEND bad "the link with -m32 gave ${rc}, a file that starts ${h}:\n${e}\n")
     endif()
+    # and it runs, where Python has Unicorn: hello.c's output, status 7
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    set(rc 1)
+    if(Python3_Interpreter_FOUND)
+        execute_process(COMMAND ${Python3_EXECUTABLE} -c "import unicorn" RESULT_VARIABLE rc OUTPUT_QUIET ERROR_QUIET)
+    endif()
+    if(rc EQUAL 0)
+        execute_process(COMMAND ${Python3_EXECUTABLE} -B ${t}/mop/uc.py ${OUT}/m32 OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 7 OR NOT o STREQUAL "hello from xcc, 0 arguments\n")
+            string(APPEND bad "the program linked with -m32 ended with ${rc} and wrote:\n${o}\n${e}\n")
+        endif()
+    endif()
 endif()
 
 # derived targets from src/core/abi.lisp + src/isa/*: verify data model, endianness, char signedness, and predefs
