@@ -735,6 +735,10 @@
               (on0 (logand *ccplex-on* bit)) (stopped0 (logand *ccplex-stopped* bit)))
           (declare (type u64 cgen0 tgen0 touch0 pc0)
                    (type u32 event0 irq0 fiq0 raised wait0 pstate0 exc0 on0 stopped0))
+          ;; one that FLOW_CTLR halts with its power on has its timers, and what they raise may end the halt
+          (when (and (= (flow-cpu-halted-p n) 1) (= (soc-cpu-powered n) 1) (not (logbitp n *ccplex-stopped*))
+                     (= (ccplex-timer-sync n c) 1))
+            (setq irq (gic-irq *gic* n) fiq (gic-fiq *gic* n)))
           (when (= (flow-cpu-sync n (logior irq (ash *lic-cpu-irq-line* 1)) (logior fiq (ash *lic-cpu-fiq-line* 1))
                                   (a64-event c) (a64-wait c))
                    1)
@@ -907,7 +911,7 @@
           (if (< d max-us) d max-us)))))
 
 (defun ccplex-next-timer-us (max-us)
-  "how many microseconds up to MAX-US may pass before any running core's generic timer output changes;
+  "how many microseconds up to MAX-US may pass before any powered core's generic timer output changes, halted ones' too;
    returns at least 1 when MAX-US >= 1 (assuming the current microsecond was already checked)"
   (declare (type u64 max-us))
   (when (or (= max-us 0) (not (logbitp 0 (dev-reg *sysctr* 0))))
@@ -916,7 +920,7 @@
         (best max-us))
     (declare (type u64 now best))
     (dotimes (n +ccplex-cores+)
-      (when (and (/= (soc-cpu-running n) 0) (not (logbitp n *ccplex-stopped*)))
+      (when (and (/= (soc-cpu-powered n) 0) (not (logbitp n *ccplex-stopped*)))
         (let* ((sr (a64-sr (aref *ccplex* n)))
                (v (wrap 64 (- now (aref sr isa.a64::+sr-cntvoff-el2+)))))
           (declare (type u64 v))

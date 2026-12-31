@@ -1431,6 +1431,17 @@
   (ram-repair #x40 :place (dev-reg *flow* #x40)
     :write ((when (logbitp 0 (dev-reg *flow* #x40)) (dev-set-bits *flow* #x40 2)))))
 
+(defun flow-cpu-gates-p (n wait-state)
+  "1 when core N in WAIT-STATE (0 none, 1 WFI, 2 WFE) is to lose its power: CPU<n>_CSR.ENABLE (0), and the core's bit of
+   the waits that its bitmaps name, WFE's (7:4) and WFI's (11:8) ([LINUXFLOW] TEGRA30_FLOW_CTRL_CSR_WFE_BITMAP, _WFI_BITMAP). That
+   either wait does with both bitmaps 0 is *unverified*"
+  (declare (type u32 n wait-state))
+  (let ((csr (dev-reg *flow* (flow-cpu-csr-off n))))
+    (declare (type u32 csr))
+    (if (and (/= wait-state 0) (logbitp 0 csr)
+             (or (= (ldb (byte 8 4) csr) 0) (logbitp (+ n (if (= wait-state 2) 4 8)) csr)))
+        1 0)))
+
 (defun flow-cpu-sync (n irq fiq event wait-state)
   "sync FLOW_CTLR halt/powergate state for core N (0-3) with pending IRQ/FIQ/EVENT/WAIT-STATE;
    returns 1 if core N just woke from powergate, else 0. IRQ and FIQ hold two lines: bit 0 the GIC's to core N,
@@ -1445,11 +1456,7 @@
          (halted (logbitp n *flow-cpu-halted*))
          (pwrgated (logbitp n *flow-cpu-pwrgated*)))
     (if (and (not halted) (not pwrgated)
-             (or (= wait-state 0)
-                 (let ((csr (dev-reg *flow* (flow-cpu-csr-off n))))
-                   (or (not (logbitp 0 csr))
-                       (let ((wfi-bmp (ldb (byte 4 8) csr)))
-                         (and (/= wfi-bmp 0) (not (logbitp n wfi-bmp))))))))
+             (= (flow-cpu-gates-p n wait-state) 0))
         0
         (let* ((halt-off (flow-cpu-halt-off n))
                (csr-off (flow-cpu-csr-off n))
@@ -1457,11 +1464,7 @@
                (csr (dev-reg *flow* csr-off))
                (woken 0))
           ;; WFI/WFE powergate entry when CPU<n>_CSR.ENABLE (bit 0) is set
-          (when (and (/= wait-state 0)
-                     (not (logbitp n *flow-cpu-pwrgated*))
-                     (logbitp 0 csr)
-                     (let ((wfi-bmp (ldb (byte 4 8) csr)))
-                       (or (= wfi-bmp 0) (logbitp n wfi-bmp))))
+          (when (and (not (logbitp n *flow-cpu-pwrgated*)) (= (flow-cpu-gates-p n wait-state) 1))
             (setq *flow-cpu-pwrgated* (logior *flow-cpu-pwrgated* bit)
                   *flow-cpu-halted* (logior *flow-cpu-halted* bit)
                   *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
@@ -1618,17 +1621,21 @@
   "the CPUs' AArch64 reset vector as SB_AA64_RESET_LOW and _HIGH hold it"
   (logior (ash (dev-reg *sb* #x234) 32) (logand (dev-reg *sb* #x230) (lognot 3))))
 
-(declaim (inline soc-cpu-running))
-(defun soc-cpu-running (n)
-  "1 when core N (0-3) of the CCPLEX is out of reset, powered, and not halted by FLOW_CTLR:
-   CPURESETn, CORERESETn and NONCPURESET clear; the partitions CRAIL, C0NC and the core's CEn on"
+(declaim (inline soc-cpu-powered soc-cpu-running))
+(defun soc-cpu-powered (n)
+  "1 when core N (0-3) of the CCPLEX is out of reset and powered, though FLOW_CTLR may hold it halted: CPURESETn, CORERESETn
+   and NONCPURESET clear; the partitions CRAIL, C0NC and the core's CEn on"
   (declare (type u32 n))
   (let ((ce (cond ((= n 0) 14) ((= n 1) 9) ((= n 2) 10) (t 11)))
         (pg (dev-reg *pmc* #x38)))
     (if (and (not (logbitp n *cpug-rst*)) (not (logbitp (+ 16 n) *cpug-rst*)) (not (logbitp 29 *cpug-rst*))
-             (not (logbitp n *flow-cpu-halted*))
              (logbitp 0 pg) (logbitp 15 pg) (logbitp ce pg))
         1 0)))
+
+(defun soc-cpu-running (n)
+  "1 when core N (0-3) of the CCPLEX is powered and not halted by FLOW_CTLR"
+  (declare (type u32 n))
+  (if (logbitp n *flow-cpu-halted*) 0 (soc-cpu-powered n)))
 
 (defun ctr-ticks (us)
   "the 19.2 MHz counts in US microseconds"

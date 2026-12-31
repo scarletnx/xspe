@@ -207,7 +207,52 @@
   (gic-spi *gic* 34 1)
   (check "the GIC's line wakes the skipped core 1 in the next step" (core1-after-step) '(0 2 #x8000 1)))
 
+;;; ---- which wait a core loses its power in -----------------------------------------------------------------
+
+(defun test-wait-bitmaps ()
+  (soc-reset)
+  (ccplex-reset)
+  ;; CPU1_CSR: ENABLE alone, with WFE's bit (5), with WFI's (9), with both, and with core 0's of each
+  (check "ENABLE and the bitmaps: a core that waits by WFI, by WFE"
+         (loop for csr in '(#x001 #x021 #x201 #x221 #x111 #x220)
+               collect (progn (w32 (+ +flow+ #x018) csr) (list (flow-cpu-gates-p 1 1) (flow-cpu-gates-p 1 2))))
+         '((1 1) (0 1) (1 0) (1 1) (0 0) (0 0))))
+
+;;; ---- a halted core's own timer ------------------------------------------------------------------------------
+
+(defun test-halted-core-timer ()
+  "core 0, halted by HALT_CPU0_EVENTS with its power on, has CNTP set to go off in 100 ticks: its PPI ends the halt"
+  (soc-reset)
+  (ccplex-reset)
+  (setq *soc-ns* 0 *soc-cpu* 0)
+  (w32 #x700F0000 1)                          ; the system counter runs
+  (w32 (+ +gicd+ #x000) 1)
+  (w32 (+ +gicc+ #x00) 1)
+  (w32 (+ +gicc+ #x04) #xF0)
+  (w32 (+ +gicd+ #x100) (ash 1 30))           ; PPI 30, the physical timer's
+  (loop for insn in '(#xD2800020              ; mov x0, #1
+                      #xD2800C82              ; mov x2, #100
+                      #xD51BE202              ; msr cntp_tval_el0, x2
+                      #xD51BE220              ; msr cntp_ctl_el0, x0
+                      #x14000000)             ; b .
+        for i from 0 do (w32 (+ +tzram+ (* 4 i)) insn))
+  (power-on-cores '(0 15 14))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
+  (dotimes (i 5) (ccplex-step))
+  (w32 (+ +flow+ #x000) (logior #x40000000 (ash 1 9))) ; HALT_CPU0_EVENTS: WAITEVENT, GIC_IRQN
+  (dotimes (i 4) (ccplex-step))
+  (check "core 0 is halted before its timer goes off" (list (flow-cpu-halted-p 0) (aref *ccplex-insns* 0)) '(1 5))
+  (check "the time that may pass at once ends before the halted core's timer goes off" (if (<= 1 (ccplex-next-timer-us 1000) 6) 1 0) 1)
+  (soc-advance 6)                             ; 115 ticks
+  (ccplex-step)
+  (check "its timer ends the halt" (list (flow-cpu-halted-p 0) (gic-irq *gic* 0) (logand (r32 (+ +flow+ #x008)) #x8000)) '(0 1 #x8000)))
+
 (test-halt-irq-and-event-wake)
 (test-wfi-powergate-and-sgi-wake)
 (test-halt-names-its-interrupts)
 (test-halt-wake-from-skipped-steps)
+(test-halted-core-timer)
+(test-wait-bitmaps)
