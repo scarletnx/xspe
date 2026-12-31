@@ -166,10 +166,10 @@ execute_process(COMMAND ${XCC} --cbcaot ${STUB} ${OUT}/v3.o ${OUT}/v2.o -o ${OUT
 if(rc EQUAL 0 OR NOT e MATCHES "is for -march=x86-64-v3 and .*v2.o for -march=x86-64-v2")
     string(APPEND bad "the link of two levels gave ${rc}:\n${e}\n")
 endif()
-# -m32: the target i386-sysv, whose link cbcaot cannot make yet (N2)
+# -m32: the target i386-sysv, whose link goes to cbcaot_mop: it has no machine for it yet, and a build may lack it
 execute_process(COMMAND ${XCC} --cbcaot ${STUB} -m32 -march=pentium3 ${t}/hello.c -o ${OUT}/m32
     ERROR_VARIABLE e RESULT_VARIABLE rc)
-if(rc EQUAL 0 OR NOT e MATCHES "the link of a program for i386-sysv: cbcaot writes executables for x86-64 and AArch64 only")
+if(rc EQUAL 0 OR NOT e MATCHES "is for i386-sysv|needs cbcaot_mop, and this xcc knows none")
     string(APPEND bad "the link with -m32 gave ${rc}:\n${e}\n")
 endif()
 
