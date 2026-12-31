@@ -14,13 +14,14 @@
 
 (in-package :sys.ps2.main)
 
-(declaim (type u64 *opt-hashes* *opt-cards* *opt-osd-video* *opt-console-region* *opt-gs* *opt-vu1-interp*
+(declaim (type u64 *opt-hashes* *opt-cards* *opt-osd-video* *opt-console-region* *opt-console-language* *opt-gs* *opt-vu1-interp*
                *opt-vu1-lockstep* *opt-iop-interp* *opt-trace-gif* *opt-no-idle-skip*)
          (type u8 *gs-refused*))
 (defparameter *opt-hashes* 0)
 (defparameter *opt-cards* 0)
 (defparameter *opt-osd-video* 0)        ; 0 component, 1 rgb
 (defparameter *opt-console-region* 0)   ; 0 the disc's, then japan usa europe asia china
+(defparameter *opt-console-language* 0) ; 0 auto, then japanese english french spanish german italian dutch portuguese
 (defparameter *opt-gs* 3)               ; --gs: 0 cpu, 1 gpu, 2 check; 3 not given (gpu where it can be)
 (defparameter *opt-vu1-interp* 0)       ; --vu1-interp: VU1's programs interpreted where the build recompiles them
 (defparameter *opt-vu1-lockstep* 0)     ; --vu1-lockstep: every recompiled VU1 block checked against the interpreter
@@ -40,6 +41,7 @@
   (:video-aspect ("4:3" "full" "16:9") "the TV's shape the OSD configuration tells the game (its screen type) and the window's: 4:3, full or 16:9, the last two shown 16:9 (default 4:3)")
   (:word "--osd-video" *opt-osd-video* "OUT" "the video output the OSD configuration tells the game: component (Y Cb/Cr) or rgb (SCART) (default component)" ("component" "rgb"))
   (:word "--console-region" *opt-console-region* "REGION" "the console's region, rom0:ROMVER's letter: disc (the boot file's), japan, usa, europe, asia or china (default disc)" ("disc" "japan" "usa" "europe" "asia" "china"))
+  (:word "--console-language" *opt-console-language* "LANGUAGE" "the language the OSD configuration tells the game: auto (japanese for a Japanese region, else english), japanese, english, french, spanish, german, italian, dutch or portuguese (default auto)" ("auto" "japanese" "english" "french" "spanish" "german" "italian" "dutch" "portuguese"))
   (:word "--gs" *opt-gs* "MODE" "where the GS's local memory lives: cpu, gpu (its transfers and picture on the presenter's device; the default where it has shaderInt64), check (gpu, and the device's memory and picture compared with the CPU's at every picture)"
    ("cpu" "gpu" "check") :default "gpu where the device has shaderInt64"))
 
@@ -55,6 +57,9 @@
                        ;; the pictures whose hashes the device layer makes later (show.lisp): the run's, not the machine's
                        sys.ps2::*gs-hash-pics* sys.ps2::*gs-hash-sizes* sys.ps2::*gs-hash-head* sys.ps2::*gs-hash-n*))
 (defconstant ps2-state-version 2)
+
+;; the run's language option, and whether it was said: not the machine's state
+(define-run-variables sys.ps2::*console-language* sys.ps2::*language-said*)
 
 ;; VU1's recompiler (src/rec/ps2x86.lisp), in a build that has it: on unless --interp or --vu1-interp
 (defmacro ps2-vu1-rec-options ()
@@ -82,6 +87,7 @@
         sys.ps2::*pic-log* (wrap 32 *opt-hashes*) sys.ps2::*gif-trace* (wrap 8 *opt-trace-gif*)
         sys.ps2::*osd-screen* (wrap 8 *opt-video-aspect*) sys.ps2::*osd-video* (if (= *opt-osd-video* 0) 1 0)
         sys.ps2::*console-region* (wrap 8 *opt-console-region*)
+        sys.ps2::*console-language* (wrap 8 *opt-console-language*)
         sys.ps2::*idle-skip* (if (= *opt-no-idle-skip* 1) 0 1))
   (ps2-vu1-rec-options)
   (ps2-iop-rec-options)

@@ -18,16 +18,27 @@
 
 ;; the OSD configuration GetOsdConfigParam answers ([PS2SDK2] osd_config.h's ConfigParam): bits 1-2 the screen type
 ;; (0 4:3, 1 full, 2 16:9: --video-aspect), bit 3 the video output (0 RGB, 1 component Y Cb/Cr: --osd-video, component
-;; for --video-out auto, a console with an HDTV's cable); the rest 0 as before (the language bit 4 Japanese, the
-;; first OSD's version). The console's region for rom0:ROMVER (--console-region): 0 the disc's, 1 to 5 Japan, USA,
-;; Europe, Asia, China (iop.lisp's BOOT-REGION)
-(declaim (type (unsigned-byte 8) *osd-screen* *osd-video* *console-region*))
+;; for --video-out auto, a console with an HDTV's cable), bit 4 a language that is not Japanese, bits 13-15 the OSD's
+;; version 1 (version 0 is the first Japanese OSD, whose language is bit 4 alone), bits 16-20 the language (0
+;; Japanese, then English, French, Spanish, German, Italian, Dutch, Portuguese), the time zone 0. --console-language:
+;; 0 auto (Japanese for a Japanese region, else English), 1 to 8 the language. The console's region for rom0:ROMVER
+;; (--console-region): 0 the disc's, 1 to 5 Japan, USA, Europe, Asia, China (iop.lisp's BOOT-REGION)
+(declaim (type (unsigned-byte 8) *osd-screen* *osd-video* *console-region* *console-language*))
 (defparameter *osd-screen* 0)
 (defparameter *osd-video* 1)
 (defparameter *console-region* 0)
+(defparameter *console-language* 0)
+(declaim (type (unsigned-byte 8) *language-said*))
+(defparameter *language-said* 0)
+
+(defun osd-language ()
+  (cond ((/= *console-language* 0) (- *console-language* 1))
+        ((= (boot-region) 74) 0)
+        (t 1)))
 
 (defun osd-config-word ()
-  (logior (ash *osd-screen* 1) (ash *osd-video* 3)))
+  (let ((lang (osd-language)))
+    (logior (ash *osd-screen* 1) (ash *osd-video* 3) (ash (min lang 1) 4) (ash 1 13) (ash lang 16))))
 
 (declaim (type (unsigned-byte 32) *vsync-flag* *vsync-csr* *boot-path* *boot-path-len*))
 (defparameter *vsync-flag* 0)          ; SetVSyncFlag's pointers: 1 and CSR at the next vertical blank, once
@@ -470,6 +481,9 @@
       -1))
 
 (defps2-sc ("GetOsdConfigParam")
+  (when (and (>= *kern-log* 1) (= *language-said* 0) (= *console-language* 0) (/= (boot-region) 74))
+    (setq *language-said* 1)
+    (say 0 "kern: the console's language: english (--console-language auto, a region that is not Japan's)"))
   (unless (= p 0) (poke32 p (osd-config-word)))
   0)
 

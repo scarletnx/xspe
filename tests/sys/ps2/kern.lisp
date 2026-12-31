@@ -139,6 +139,16 @@
   (check "GetThreadId in main" (ram-read32 #x200218) 1)
   (check "the thread exited: dormant" (aref *thr-status* 2) 16)
   (check "nothing todo or unknown" (+ *kern-todo* *kern-unknown*) 0)
+  ;; GetOsdConfigParam's word: component video (bit 3), OSD version 1 (bit 13), the language in bits 4 and 16-20
+  (setq *console-region* 1)
+  (check "OSD word, Japan, auto: Japanese" (osd-config-word) #x2008)
+  (setq *console-region* 2)
+  (check "OSD word, USA, auto: English" (osd-config-word) #x12018)
+  (setq *console-region* 3 *console-language* 3)
+  (check "OSD word, Europe, french" (osd-config-word) #x22018)
+  (setq *console-region* 1 *console-language* 8)
+  (check "OSD word, Japan, portuguese" (osd-config-word) #x72018)
+  (setq *console-region* 0 *console-language* 0)
   ;; a syscall that nothing answers is counted and said by its declared name (os/ps2/svc.lisp), an i-variant by its
   ;; negative number, one that is not declared by its number alone; one that is to do says so at --log 1
   (ps2-syscall-dispatch #x83 #x83)
