@@ -200,6 +200,46 @@ static uint32_t g_compositor, g_shm, g_wm, g_output, g_presentation, g_viewporte
 static uint32_t g_dmabuf, g_tearing, g_fifo, g_timing, g_syncobj, g_deco;
 #ifdef CTIL_WLRAW_INPUT
 static uint32_t g_seat, g_seat_ver, g_keyboard, g_pointer, g_touch, ptr_enter_serial;
+static uint32_t g_cursor_shape_mgr, g_cursor_shape_dev, ptr_shape_applied = ~0u;
+static int ptr_shape_win = -1;
+
+static uint32_t wl_cursor_shape_code(uint32_t sh)
+{
+	switch (sh) {
+	case CTIL_WIN_CURSOR_POINTER: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
+	case CTIL_WIN_CURSOR_GRAB: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
+	case CTIL_WIN_CURSOR_GRABBING: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
+	case CTIL_WIN_CURSOR_TEXT: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT;
+	default: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
+	}
+}
+
+static void wl_ensure_cursor_shape(void)
+{
+	uint32_t *q;
+	if (!g_cursor_shape_mgr || !g_pointer || g_cursor_shape_dev)
+		return;
+	g_cursor_shape_dev = wl_next_id();
+	q = wl_req(g_cursor_shape_mgr, WP_CURSOR_SHAPE_MANAGER_V1_GET_POINTER, 2);
+	q[0] = g_cursor_shape_dev;
+	q[1] = g_pointer;
+}
+
+static void wl_apply_cursor_shape(uint32_t i, int force)
+{
+	uint32_t sh, *q;
+	if (!g_cursor_shape_dev || !ptr_enter_serial || ptr_shape_win != (int)i)
+		return;
+	if (CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_CURSOR][i]) == 1)
+		return;
+	sh = CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_SHAPE][i]);
+	if (!force && sh == ptr_shape_applied)
+		return;
+	q = wl_req(g_cursor_shape_dev, WP_CURSOR_SHAPE_DEVICE_V1_SET_SHAPE, 2);
+	q[0] = ptr_enter_serial;
+	q[1] = wl_cursor_shape_code(sh);
+	ptr_shape_applied = sh;
+}
 void CTIL_N(wlraw_input_kb_enter)(uint32_t w, const uint32_t *keys, uint32_t nkeys, uint64_t ns);
 void CTIL_N(wlraw_input_kb_leave)(uint64_t ns);
 void CTIL_N(wlraw_input_key)(uint32_t evcode, int down, uint64_t ns);
@@ -542,6 +582,9 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 			slot = &g_seat;
 			want = ver >= 5 ? 5 : ver;
 			g_seat_ver = want;
+		} else if (!strcmp(name, "wp_cursor_shape_manager_v1") && !g_cursor_shape_mgr) {
+			slot = &g_cursor_shape_mgr;
+			want = 1;
 #endif
 		} else if (!strcmp(name, "wp_presentation")) {
 			slot = &g_presentation;
@@ -582,6 +625,10 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 			fbk_obj = wl_next_id();
 			wl_req(g_dmabuf, ZWP_LINUX_DMABUF_V1_GET_DEFAULT_FEEDBACK, 1)[0] = fbk_obj;
 		}
+#ifdef CTIL_WLRAW_INPUT
+		if (slot == &g_cursor_shape_mgr)
+			wl_ensure_cursor_shape();
+#endif
 		return;
 	}
 	if (id == sync_cb && op == WL_CALLBACK_DONE) {
@@ -628,11 +675,18 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 			if ((caps & WL_SEAT_CAPABILITY_POINTER) && !g_pointer) {
 				g_pointer = wl_next_id();
 				wl_req(g_seat, WL_SEAT_GET_POINTER, 1)[0] = g_pointer;
+				wl_ensure_cursor_shape();
 			} else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && g_pointer) {
+				if (g_cursor_shape_dev) {
+					wl_req(g_cursor_shape_dev, WP_CURSOR_SHAPE_DEVICE_V1_DESTROY, 0);
+					g_cursor_shape_dev = 0;
+				}
 				if (g_seat_ver >= 3)
 					wl_req(g_pointer, WL_POINTER_RELEASE, 0);
 				g_pointer = 0;
 				ptr_enter_serial = 0;
+				ptr_shape_win = -1;
+				ptr_shape_applied = ~0u;
 				CTIL_N(wlraw_input_ptr_leave)(ns);
 			}
 			if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !g_touch) {
@@ -671,6 +725,8 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 		if (op == WL_POINTER_ENTER && words >= 4) {
 			ptr_enter_serial = p[0];
 			if (win_of_surface(p[1], &i)) {
+				ptr_shape_win = (int)i;
+				ptr_shape_applied = ~0u;
 				CTIL_N(wlraw_input_ptr_enter)(i, (int32_t)p[2] / 256, (int32_t)p[3] / 256, ns);
 				if (CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_CURSOR][i]) == 1) {
 					uint32_t *q = wl_req(g_pointer, WL_POINTER_SET_CURSOR, 4);
@@ -679,10 +735,14 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 					q[2] = 0;
 					q[3] = 0;
 					CTIL_N(win_flags)(i, 0, CTIL_WIN_CURSOR_HIDDEN);
+				} else {
+					wl_apply_cursor_shape(i, 1);
 				}
 			}
 		} else if (op == WL_POINTER_LEAVE) {
 			ptr_enter_serial = 0;
+			ptr_shape_win = -1;
+			ptr_shape_applied = ~0u;
 			CTIL_N(wlraw_input_ptr_leave)(ns);
 		} else if (op == WL_POINTER_MOTION && words >= 3) {
 			CTIL_N(wlraw_input_ptr_motion)((int32_t)p[1] / 256, (int32_t)p[2] / 256, ns);
@@ -992,6 +1052,9 @@ static int connect_once(void)
 	g_dmabuf = g_tearing = g_fifo = g_timing = g_syncobj = g_deco = 0;
 #ifdef CTIL_WLRAW_INPUT
 	g_seat = g_seat_ver = g_keyboard = g_pointer = g_touch = ptr_enter_serial = 0;
+	g_cursor_shape_mgr = g_cursor_shape_dev = 0;
+	ptr_shape_win = -1;
+	ptr_shape_applied = ~0u;
 #endif
 	has_xr24 = scanout_xr24 = fbk_done = 0;
 	main_dev = 0;
@@ -1033,6 +1096,10 @@ static void disconnect(void)
 			(unsigned long long)n_ev_wakes);
 	n_dma = n_shm = n_dropped = n_gpu = n_gpu_refused = n_timed = n_big = n_ev_wakes = 0;
 #ifdef CTIL_WLRAW_INPUT
+	if (g_cursor_shape_dev)
+		wl_req(g_cursor_shape_dev, WP_CURSOR_SHAPE_DEVICE_V1_DESTROY, 0);
+	if (g_cursor_shape_mgr)
+		wl_req(g_cursor_shape_mgr, WP_CURSOR_SHAPE_MANAGER_V1_DESTROY, 0);
 	if (g_keyboard && g_seat_ver >= 3)
 		wl_req(g_keyboard, WL_KEYBOARD_RELEASE, 0);
 	if (g_pointer && g_seat_ver >= 3)
@@ -1041,9 +1108,12 @@ static void disconnect(void)
 		wl_req(g_touch, WL_TOUCH_RELEASE, 0);
 	if (g_seat && g_seat_ver >= 5)
 		wl_req(g_seat, WL_SEAT_RELEASE, 0);
-	if (g_keyboard || g_pointer || g_touch || g_seat)
+	if (g_cursor_shape_dev || g_cursor_shape_mgr || g_keyboard || g_pointer || g_touch || g_seat)
 		wl_flush();
 	g_seat = g_seat_ver = g_keyboard = g_pointer = g_touch = ptr_enter_serial = 0;
+	g_cursor_shape_mgr = g_cursor_shape_dev = 0;
+	ptr_shape_win = -1;
+	ptr_shape_applied = ~0u;
 #endif
 	wl_disconnect();
 	connected = 0;
@@ -1506,8 +1576,15 @@ static void apply_wants(uint32_t i)
 			fprintf(stderr, "window: " WLRAW_NAME " binds no wl_seat: the cursor is not hidden or captured\n");
 		}
 #endif
-	} else if (CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_CURSOR_HIDDEN) {
-		CTIL_N(win_flags)(i, CTIL_WIN_CURSOR_HIDDEN, 0);
+	} else {
+		int unhid = (CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_CURSOR_HIDDEN) != 0;
+		if (unhid)
+			CTIL_N(win_flags)(i, CTIL_WIN_CURSOR_HIDDEN, 0);
+#ifdef CTIL_WLRAW_INPUT
+		wl_apply_cursor_shape(i, unhid);
+#else
+		(void)unhid;
+#endif
 	}
 	if (pm <= CTIL_WIN_IMMEDIATE)
 		apply_present(i, pm);

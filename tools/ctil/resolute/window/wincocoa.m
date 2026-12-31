@@ -364,17 +364,22 @@ static void wants(uint32_t i)
 	}
 }
 
-/* Cursor association and hide depth are process-wide. Restore both on focus loss. */
+/* Cursor association, hide depth, and shape are process-wide. Restore on focus loss. */
 static void cursor(void)
 {
-	static uint32_t current;
+	static uint32_t current, current_shape = ~0u;
 	struct ctil_window_state *s = &CTIL_N(win);
-	uint32_t next = 0;
+	uint32_t next = 0, shape = CTIL_WIN_CURSOR_DEFAULT;
+	int have_key = 0;
 	for (uint32_t i = 0; i < CTIL_WIN_N; i++) {
 		uint32_t c = windows[i].isKeyWindow ? CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_CURSOR][i]) : 0;
 		CTIL_N(win_flags)(i, CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED,
 				  (c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0));
 		next |= c;
+		if (windows[i].isKeyWindow) {
+			shape = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_SHAPE][i]);
+			have_key = 1;
+		}
 	}
 	if ((current ^ next) & 1) {
 		if (next & 1)
@@ -384,6 +389,20 @@ static void cursor(void)
 	}
 	if ((current ^ next) & 2)
 		CGAssociateMouseAndMouseCursorPosition(!(next & 2));
+	if (have_key && !(next & 1) && (shape != current_shape || ((current ^ next) & 1))) {
+		NSCursor *nc = [NSCursor arrowCursor];
+		switch (shape) {
+		case CTIL_WIN_CURSOR_POINTER: nc = [NSCursor pointingHandCursor]; break;
+		case CTIL_WIN_CURSOR_GRAB: nc = [NSCursor openHandCursor]; break;
+		case CTIL_WIN_CURSOR_GRABBING: nc = [NSCursor closedHandCursor]; break;
+		case CTIL_WIN_CURSOR_TEXT: nc = [NSCursor IBeamCursor]; break;
+		default: break;
+		}
+		[nc set];
+		current_shape = shape;
+	} else if (!have_key) {
+		current_shape = ~0u;
+	}
 	current = next;
 }
 

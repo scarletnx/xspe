@@ -81,6 +81,13 @@
 (defconstant win-want-present 1)
 (defconstant win-want-cursor 2)
 (defconstant win-want-fit 3)
+(defconstant win-want-shape 4)
+;; OS cursor shapes (HOST-WIN-WANT WIN-WANT-SHAPE): default arrow, clickable hand, open/closed grab, text beam
+(defconstant win-cursor-default 0)
+(defconstant win-cursor-pointer 1)
+(defconstant win-cursor-grab 2)
+(defconstant win-cursor-grabbing 3)
+(defconstant win-cursor-text 4)
 (defconstant win-stamp-close 0)
 (defconstant win-stamp-resize 1)
 (defconstant win-stamp-focus 2)
@@ -126,7 +133,7 @@
 (defvar *ref-win-kind* (make-array 64 :initial-element 0) "Reference only: the ring")
 (defvar *ref-win-arg* (make-array 64 :initial-element 0))
 (defvar *ref-win-ns* (make-array 64 :initial-element 0))
-(defvar *ref-win-want* (vector (make-array 4 :initial-element 0) (make-array 4 :initial-element 0))
+(defvar *ref-win-want* (vector (make-array 5 :initial-element 0) (make-array 5 :initial-element 0))
   "Reference only: each window's wants")
 (defvar *ref-win-want-serial* 0)
 (defvar *ref-win-applied* 0)
@@ -140,7 +147,7 @@
   "Reference only (tests): closed windows at scale 1, 96 DPI, the ring empty, nothing wanted"
   (setq *ref-wins* (vector (ref-win-slot) (ref-win-slot)) *ref-win-head* 0
         *ref-win-stamps* (vector (make-array 3 :initial-element 0) (make-array 3 :initial-element 0))
-        *ref-win-want* (vector (make-array 4 :initial-element 0) (make-array 4 :initial-element 0))
+        *ref-win-want* (vector (make-array 5 :initial-element 0) (make-array 5 :initial-element 0))
         *ref-win-want-serial* 0 *ref-win-applied* 0 *ref-win-injected* nil *ref-win-windowed* (vector 0 0)
         *ref-win-titles* (vector "" "") *ref-win-title-chars* (vector nil nil))
   (dotimes (i 64) (setf (aref *ref-win-kind* i) 0 (aref *ref-win-arg* i) 0 (aref *ref-win-ns* i) 0))
@@ -319,7 +326,7 @@
 ;; window W's WHAT (WIN-WANT-*) is VALUE from the next pump on
 (defhost host-win-want ((w u32) (what u32) (value u32)) nil
   (let ((want (aref *ref-win-want* (ref-win-i w))))
-    (when (and (< what 4) (/= (aref want what) value))
+    (when (and (< what 5) (/= (aref want what) value))
       (setf (aref want what) value)
       (setq *ref-win-want-serial* (ldb (byte 32 0) (+ *ref-win-want-serial* 1)))))
   nil)

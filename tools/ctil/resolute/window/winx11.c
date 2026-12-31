@@ -133,7 +133,7 @@ static int has_randr;
 static int has_render;
 static xcb_render_pictformat_t window_format;
 #endif
-static xcb_cursor_t blank_cursor;
+static xcb_cursor_t blank_cursor, shape_cursor[5];
 #ifdef CTIL_WINDOW_X11_XLIB
 static Display *dpy;
 #endif
@@ -303,6 +303,19 @@ static int connect_once(void)
 		CTIL_N(xcb_xi_opcode) = ext->major_opcode;
 	}
 #endif
+	/* standard X11 cursorfont glyph cursors */
+	{
+		static const uint16_t glyphs[5] = { 68, 60, 58, 52, 152 }; /* left_ptr, hand2, hand1, fleur, xterm */
+		xcb_font_t cf = xcb_generate_id(conn);
+		uint32_t j;
+		xcb_open_font(conn, cf, 6, "cursor");
+		for (j = 0; j < 5; j++) {
+			shape_cursor[j] = xcb_generate_id(conn);
+			xcb_create_glyph_cursor(conn, shape_cursor[j], cf, cf, glyphs[j],
+						(uint16_t)(glyphs[j] + 1), 0, 0, 0, 0xFFFF, 0xFFFF, 0xFFFF);
+		}
+		xcb_close_font(conn, cf);
+	}
 	/* the hidden cursor: an empty 1x1 glyph */
 	{
 		xcb_pixmap_t p = xcb_generate_id(conn);
@@ -1018,7 +1031,8 @@ static void apply_wants(uint32_t i, uint64_t ns)
 		}
 	}
 	{
-		uint32_t cur = c & 1 ? blank_cursor : XCB_NONE;
+		uint32_t sh = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_SHAPE][i]);
+		uint32_t cur = c & 1 ? blank_cursor : shape_cursor[sh < 5 ? sh : CTIL_WIN_CURSOR_DEFAULT];
 		xcb_change_window_attributes(conn, window[i], XCB_CW_CURSOR, &cur);
 		if (c & 2)
 			xcb_discard_reply(conn, xcb_grab_pointer(conn, 1, window[i], XCB_EVENT_MASK_POINTER_MOTION |

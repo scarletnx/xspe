@@ -73,6 +73,7 @@ enum { K_ATOM = XK_USER, K_WMCHECK, K_STATE, K_FOCUS, K_RR, K_RR_DISP_RES, K_RR_
 static uint32_t atom[A_ATOMS];
 static int has_wm = -1, connected, opened, refresh_known;
 static uint32_t blank_cursor, cursor_hidden;
+static uint32_t shape_cursor[5], shape_applied[CTIL_WIN_N];
 static uint32_t refresh_mhz_now, refresh_measured[CTIL_WIN_N];
 static uint32_t rr_config_ts, rr_prim_out, rr_prim_crtc, rr_crtcs[16], rr_ncrtcs, rr_disp_w, rr_disp_h;
 static int32_t display_x, display_y; /* the primary RandR CRTC's origin on the root screen */
@@ -216,7 +217,24 @@ static void rq_render_scale(uint32_t src, uint32_t sw, uint32_t sh, uint32_t dst
 }
 #endif
 
-static void hide_cursor(uint32_t i, int hide)
+static void apply_cursor_shape(uint32_t i, uint32_t sh, int force)
+{
+	uint32_t cid;
+	if (sh >= 5)
+		sh = CTIL_WIN_CURSOR_DEFAULT;
+	if (!force && shape_applied[i] == sh + 1)
+		return;
+	cid = shape_cursor[sh];
+	{
+		uint8_t *p = xr_req(2, 0, 16);                  /* ChangeWindowAttributes, CWCursor */
+		put32(p + 4, window[i]);
+		put32(p + 8, 1u << 14);
+		put32(p + 12, cid);
+	}
+	shape_applied[i] = sh + 1;
+}
+
+static void hide_cursor(uint32_t i, int hide, uint32_t sh)
 {
 #if XRAW_CAN(XFIXES)
 	if (XRAW_HAS(XFIXES) && XRAW_VER(XFIXES, 4, 0)) {
@@ -225,14 +243,19 @@ static void hide_cursor(uint32_t i, int hide)
 			put32(xr_req(XRAW_MAJOR(XFIXES), hide ? 29 : 30, 8) + 4, window[i]);
 			cursor_hidden ^= 1u << i;
 		}
+		if (!hide)
+			apply_cursor_shape(i, sh, 0);
 		return;
 	}
 #endif
-	{
+	if (hide) {
 		uint8_t *p = xr_req(2, 0, 16);                  /* ChangeWindowAttributes, CWCursor */
 		put32(p + 4, window[i]);
 		put32(p + 8, 1u << 14);
-		put32(p + 12, hide ? blank_cursor : 0);
+		put32(p + 12, blank_cursor);
+		shape_applied[i] = 0;
+	} else {
+		apply_cursor_shape(i, sh, 0);
 	}
 }
 
@@ -252,6 +275,32 @@ static int connect_once(void)
 	if (xr_start_facts()) {
 		xr_disconnect();
 		return -1;
+	}
+	/* standard X11 cursorfont glyph cursors (OpenFont "cursor", CreateGlyphCursor, CloseFont) */
+	{
+		static const uint16_t glyphs[5] = { 68, 60, 58, 52, 152 }; /* left_ptr, hand2, hand1, fleur, xterm */
+		uint32_t cf = xr_id(), j;
+		uint8_t *p = xr_req(45, 0, 20);                 /* OpenFont ("cursor", 6 bytes + 2 pad) */
+		put32(p + 4, cf);
+		put16(p + 8, 6);
+		memcpy(p + 12, "cursor", 6);
+		for (j = 0; j < 5; j++) {
+			shape_cursor[j] = xr_id();
+			p = xr_req(94, 0, 32);                  /* CreateGlyphCursor */
+			put32(p + 4, shape_cursor[j]);
+			put32(p + 8, cf);
+			put32(p + 12, cf);
+			put16(p + 16, glyphs[j]);
+			put16(p + 18, (uint16_t)(glyphs[j] + 1));
+			put16(p + 20, 0);
+			put16(p + 22, 0);
+			put16(p + 24, 0);
+			put16(p + 26, 0xFFFF);
+			put16(p + 28, 0xFFFF);
+			put16(p + 30, 0xFFFF);
+		}
+		p = xr_req(46, 0, 8);                           /* CloseFont */
+		put32(p + 4, cf);
 	}
 	/* the hidden cursor where XFIXES cannot hide it: an empty 1x1 glyph */
 	if (!(XRAW_HAS(XFIXES) && XRAW_VER(XFIXES, 4, 0))) {
@@ -768,6 +817,7 @@ static void conn_close(uint32_t w)
 	put32(xr_req(4, 0, 8) + 4, window[i]);              /* DestroyWindow */
 	window[i] = 0;
 	cursor_hidden &= ~(1u << i);
+	shape_applied[i] = 0;
 	CTIL_N(win_flags)(i, CTIL_WIN_OPEN, 0);
 	if (--opened == 0) {
 		xr_disconnect();
@@ -811,7 +861,7 @@ static void apply_wants(uint32_t i, uint64_t ns)
 			rq_configure(window[i], 4 | 8, v, 2);
 		}
 	}
-	hide_cursor(i, c & 1);
+	hide_cursor(i, c & 1, CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_SHAPE][i]));
 	if (c & 2) {
 		uint8_t *p = xr_req(26, 1, 24);                 /* GrabPointer, owner events, async both */
 		put32(p + 4, window[i]);

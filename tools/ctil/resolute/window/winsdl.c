@@ -45,6 +45,8 @@
 #include "sdl3.h"
 
 static SDL_Window *window[CTIL_WIN_N];
+static SDL_Cursor *shape_cursor[5];
+static uint32_t shape_applied = ~0u;
 static SDL_Renderer *renderer[CTIL_WIN_N];
 static SDL_Texture *picture[CTIL_WIN_N];
 static uint32_t picture_w[CTIL_WIN_N], picture_h[CTIL_WIN_N];
@@ -409,8 +411,23 @@ static void apply_wants(uint32_t i)
 		fit(i, f & 0xFFFF, f >> 16);
 	if (c & 1)
 		SDL_HideCursor();
-	else
+	else {
+		uint32_t sh = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_SHAPE][i]);
+		if (sh >= 5)
+			sh = CTIL_WIN_CURSOR_DEFAULT;
 		SDL_ShowCursor();
+		if (sh != shape_applied) {
+			static const SDL_SystemCursor map[5] = {
+				SDL_SYSTEM_CURSOR_DEFAULT, SDL_SYSTEM_CURSOR_POINTER,
+				SDL_SYSTEM_CURSOR_MOVE, SDL_SYSTEM_CURSOR_MOVE, SDL_SYSTEM_CURSOR_TEXT
+			};
+			if (!shape_cursor[sh])
+				shape_cursor[sh] = SDL_CreateSystemCursor(map[sh]);
+			if (shape_cursor[sh])
+				SDL_SetCursor(shape_cursor[sh]);
+			shape_applied = sh;
+		}
+	}
 	SDL_SetWindowRelativeMouseMode(window[i], (c & 2) != 0);
 	CTIL_N(win_flags)(i, CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED,
 			  (c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0));

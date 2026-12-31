@@ -57,8 +57,14 @@ enum {
 	CTIL_WIN_EV_MODE = 5, CTIL_WIN_EV_SCALE = 6, CTIL_WIN_EV_REFRESH = 7, CTIL_WIN_EV_MAXIMISE = 8,
 
 	/* host-win-want's WHAT: the mode, the present mode, the cursor (1 hidden, 2 captured: relative motion), a
-	   logical size to fit (w | h << 16: that size, or the largest of its shape the display takes) */
+	   logical size to fit (w | h << 16: that size, or the largest of its shape the display takes), and the OS
+	   cursor shape (CTIL_WIN_CURSOR_*) */
 	CTIL_WIN_WANT_MODE = 0, CTIL_WIN_WANT_PRESENT = 1, CTIL_WIN_WANT_CURSOR = 2, CTIL_WIN_WANT_FIT = 3,
+	CTIL_WIN_WANT_SHAPE = 4,
+
+	/* OS cursor shapes (CTIL_WIN_WANT_SHAPE) */
+	CTIL_WIN_CURSOR_DEFAULT = 0, CTIL_WIN_CURSOR_POINTER = 1, CTIL_WIN_CURSOR_GRAB = 2,
+	CTIL_WIN_CURSOR_GRABBING = 3, CTIL_WIN_CURSOR_TEXT = 4,
 
 	/* host-win-stamp's WHAT: VSYNC the last shown picture's vblank (the window system's completion: X Present's
 	   CompleteNotify UST, on the host's CLOCK_MONOTONIC), MSC that vblank's count (0 for none) */
@@ -195,7 +201,7 @@ struct ctil_window_state {
 	/* what the run wants of each window: the description's and the device layer's, applied at the next pump.
 	   WANT_SERIAL counts the stores, APPLIED the serial the pump last applied: one compare a pump when nothing
 	   changed */
-	uint32_t want[4][CTIL_WIN_N];
+	uint32_t want[5][CTIL_WIN_N];
 	uint32_t want_serial, applied;
 	/* a fit is an order and not a state: FIT_SERIAL counts those given, FIT_APPLIED is the one the pump took last
 	   (win_fit_take); WANT keeps the size */
@@ -320,7 +326,7 @@ static inline void CTIL_N(host_win_want)(uint32_t w, uint32_t what, uint32_t val
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t i = CTIL_WIN_I(w);
-	if (what < 4 && (what == CTIL_WIN_WANT_FIT || CTIL_N(win_load32)(&s->want[what][i]) != value)) {
+	if (what < 5 && (what == CTIL_WIN_WANT_FIT || CTIL_N(win_load32)(&s->want[what][i]) != value)) {
 		CTIL_N(win_store32)(&s->want[what][i], value);
 		if (what == CTIL_WIN_WANT_FIT)
 			CTIL_N(win_count)(&s->fit_serial[i]);

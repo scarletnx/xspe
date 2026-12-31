@@ -137,7 +137,18 @@ static int user_moved[CTIL_WIN_N];
 static int self_move[CTIL_WIN_N];
 static LONG placed_x[CTIL_WIN_N], placed_y[CTIL_WIN_N];
 static int placed_ok[CTIL_WIN_N];
-static uint32_t cursor_want[CTIL_WIN_N];
+static uint32_t cursor_want[CTIL_WIN_N], cursor_shape[CTIL_WIN_N];
+
+static HCURSOR win_shape_cursor(uint32_t sh)
+{
+	switch (sh) {
+	case CTIL_WIN_CURSOR_POINTER: return LoadCursorW(NULL, (LPCWSTR)IDC_HAND);
+	case CTIL_WIN_CURSOR_GRAB:
+	case CTIL_WIN_CURSOR_GRABBING: return LoadCursorW(NULL, (LPCWSTR)IDC_SIZEALL);
+	case CTIL_WIN_CURSOR_TEXT: return LoadCursorW(NULL, (LPCWSTR)IDC_IBEAM);
+	default: return LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
+	}
+}
 static uint32_t title_shown[CTIL_WIN_N]; /* the serial of the title each window has: the pump thread's own */
 /* the picture: a DIB section a window, its memory DC */
 static HBITMAP dib[CTIL_WIN_N];
@@ -836,8 +847,8 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		note(i, CTIL_WIN_EV_REFRESH, refresh_mhz(hwnd));
 		break;
 	case WM_SETCURSOR:
-		if (LOWORD(lp) == HTCLIENT && (cursor_want[i] & 1)) {
-			SetCursor(NULL);
+		if (LOWORD(lp) == HTCLIENT) {
+			SetCursor((cursor_want[i] & 1) ? NULL : win_shape_cursor(cursor_shape[i]));
 			return TRUE;
 		}
 		break;
@@ -1045,7 +1056,17 @@ static void apply_wants(void)
 		    !(CTIL_N(win_load32)(&s->flags[i]) & (CTIL_WIN_MAXIMISED | CTIL_WIN_MINIMISED)) &&
 		    !IsIconic(window[i]) && !IsZoomed(window[i]))
 			fit(i, f & 0xFFFF, f >> 16);
-		cursor_want[i] = c;
+		{
+			uint32_t sh = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_SHAPE][i]);
+			int changed = (cursor_want[i] ^ c) & 1 || cursor_shape[i] != sh;
+			cursor_want[i] = c;
+			cursor_shape[i] = sh;
+			if (changed) {
+				POINT pt;
+				if (GetCursorPos(&pt) && WindowFromPoint(pt) == window[i])
+					SetCursor((c & 1) ? NULL : win_shape_cursor(sh));
+			}
+		}
 		if (c & 2) {
 			/* captured: the cursor kept in the client area (relative motion is the raw input's) */
 			RECT r;

@@ -257,6 +257,7 @@ if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw)
             /usr/share/wayland-protocols/staging/commit-timing/commit-timing-v1.xml
             /usr/share/wayland-protocols/staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml
             /usr/share/wayland-protocols/staging/drm-lease/drm-lease-v1.xml
+            /usr/share/wayland-protocols/staging/cursor-shape/cursor-shape-v1.xml
             /usr/share/wayland-protocols/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
         add_test(NAME window_wayland_proto
             COMMAND ${Python3_EXECUTABLE} ${window_t}/wlproto.py ${window_rt}/wlraw.c ${window_wlxml})
