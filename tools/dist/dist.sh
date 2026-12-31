@@ -889,7 +889,8 @@ esac
 # The app builds kits with xcc (tools/xcc/README.md, "AArch64"): xcc, cbcaot_a64 and its runtime are the APK's
 # lib/arm64-v8a, libxcc.so, libcbcaot_a64.so and libcbcaot_exe_a64.so, the one folder an app may run its programs
 # from (an app that targets SDK 29 or later may not run files of its own data; extractNativeLibs puts them there),
-# and xcc's library is assets/xcc/libc, which the app copies to its data (sdlmain.c). They are xcc_a64_dist's
+# and xcc's library and the NDK's Vulkan headers are assets/xcc, which the app copies to its data (sdlmain.c). The
+# programs are xcc_a64_dist's
 # (tools/cbcaot/CMakeLists.txt): a tree of this machine configured with XSPE_XCC_A64_CC, the target's C compiler,
 # lowers cbcaot_a64 with ctil and builds them. libxspe_cli.so (climain.c) is the GUI's own program, which the app runs
 # for its builds and options (tools/gui/front.c, self_path): the app cannot run itself again.
@@ -952,7 +953,8 @@ android)
 			[ -z "$tls" ] || [ $((tls)) -ge 64 ] || die "$f: its TLS segment is aligned to $tls, and Android on arm64" \
 				"needs 0x40; the NDK was $ANDROID_NDK"
 		done
-		sh "$tree/tools/dist/apkxcc.sh" "$xaw/xcc-a64/libc" "$stage/xcc.srcid" "$stage/xcc.commit" "$a/assets/xcc"
+		sh "$tree/tools/dist/apkxcc.sh" "$xaw/xcc-a64/libc" "$stage/xcc.srcid" "$stage/xcc.commit" "$ndkbin/../sysroot/usr/include" \
+			"$a/assets/xcc"
 	fi
 	sdlsrc=$(ls -d "$work/sdl3"/SDL3-*/ | head -n 1)
 	javac -nowarn -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d "$a/classes" \

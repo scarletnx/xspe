@@ -244,11 +244,18 @@ printf 'int libc_part;\n' > "$tmp/old-libc/part.c"
 for f in tools/xcc/CMakeLists.txt tools/xcc/src/main.lisp tools/xcc/rebuilt_xcc.c; do
 	printf '%s  %s\n' "$(sha256sum "$tmp/src/$f" | cut -d' ' -f1)" "$f"
 done > "$tmp/apk.srcid"
-if sh "$dist/apkxcc.sh" "$tmp/old-libc" "$tmp/none.srcid" "$tmp/apk.commit" "$tmp/apk" 2> "$tmp/log3g"; then
+mkdir -p "$tmp/inc/vulkan" "$tmp/inc/vk_video"
+printf '\n' > "$tmp/inc/vulkan/vulkan.h"
+printf '\n' > "$tmp/inc/vulkan/vulkan_core.h"
+printf '\n' > "$tmp/inc/vk_video/vulkan_video_codecs_common.h"
+if sh "$dist/apkxcc.sh" "$tmp/old-libc" "$tmp/none.srcid" "$tmp/apk.commit" "$tmp/inc" "$tmp/apk" 2> "$tmp/log3g"; then
 	echo "FAIL: 3g: packed without xcc.srcid"
 	exit 1
 fi
-sh "$dist/apkxcc.sh" "$tmp/old-libc" "$tmp/apk.srcid" "$tmp/apk.commit" "$tmp/apk"
+sh "$dist/apkxcc.sh" "$tmp/old-libc" "$tmp/apk.srcid" "$tmp/apk.commit" "$tmp/inc" "$tmp/apk"
+[ "$(cat "$tmp/apk/include.txt")" = "$(printf 'vk_video/vulkan_video_codecs_common.h\nvulkan/vulkan.h\nvulkan/vulkan_core.h')" ] &&
+	[ -f "$tmp/apk/include/vk_video/vulkan_video_codecs_common.h" ] ||
+	{ cat "$tmp/apk/include.txt"; echo "FAIL: 3g: the package's Vulkan headers"; exit 1; }
 [ "$(cat "$tmp/apk/libc.txt")" = "$(printf 'part.c\nxcc.commit\nxcc.srcid')" ] || { cat "$tmp/apk/libc.txt"; echo "FAIL: 3g: the package's names"; exit 1; }
 touch -t 202001010000 "$tmp/dist/xcc"
 touch "$tmp/src/tools/xcc/CMakeLists.txt" "$tmp/src/tools/xcc/src/main.lisp"

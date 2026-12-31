@@ -1918,6 +1918,25 @@ static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 	for (size_t i = 0; i < sizeof fixed / sizeof *fixed; i++)
 		cmk_cache(m, fixed[i].name, fixed[i].value);
 	cmk_cache(m, "XSPE_WITH_EXPLORE", "ON"); /* the Explore tab runs KIT --explore; a -D below can turn it off */
+#if defined(__ANDROID__) && defined(__aarch64__)
+	/* a kit that xcc makes in the app is a shared library (--aot-shared), which can link the system's Vulkan: the
+	   headers are the APK's, unpacked beside xcc's C library (tools/dist/sdlmain.c). A -D below says otherwise */
+	if (!strcmp(id, "XCC") && o->xcc_libc && *o->xcc_libc) {
+		const char *slash = strrchr(o->xcc_libc, '/');
+		int dir = slash ? (int)(slash - o->xcc_libc) : 0;
+		char inc[PATH_MAX], h[PATH_MAX + 32];
+		snprintf(inc, sizeof inc, "%.*s/include", dir, o->xcc_libc);
+		snprintf(h, sizeof h, "%s/vulkan/vulkan.h", inc);
+		const char *lib = "/system/lib64/libvulkan.so";
+		if (dir && !access(h, R_OK) && !access(lib, R_OK)) {
+			cmk_cache(m, "XSPE_VULKAN_INCLUDE", inc);
+			cmk_cache(m, "XSPE_VULKAN_LIB", lib);
+			cmk_cache(m, "XSPE_XCC_SHARED_KIT", "ON");
+		} else {
+			printf("-- no Vulkan for this kit: %s and %s do not both read\n", h, lib);
+		}
+	}
+#endif
 	for (const char **d = o->defs; d && *d; d++) {
 		char *k = xstrdup(*d), *eq = strchr(k, '=');
 		if (eq) {

@@ -100,6 +100,12 @@ beside it (`tools/xcc/srcid.cmake`, `tools/dist/dist.sh`), or in the
 `--xcc-libc` folder (an Android app: `tools/dist/apkxcc.sh`), and then only the
 content counts; with no such file the files' times do, and the builder says so.
 
+An Android app's package also has the NDK's Vulkan headers for that `xcc`
+(`tools/dist/apkxcc.sh`). With them in `include` beside the `--xcc-libc` folder, the
+build of a kit links the system's `/system/lib64/libvulkan.so` (`XSPE_VULKAN_INCLUDE`,
+`XSPE_VULKAN_LIB` and `XSPE_XCC_SHARED_KIT=ON`; a `-D` says otherwise), and when
+either does not read the builder says that the kit has no Vulkan.
+
 `-D NAME=VALUE` sets a cache entry after the GUI's own entries, as `cmake -D`
 would. For example, `-D XSPE_CTIL_WORKERS=1` runs ctil's searches in one
 process.
