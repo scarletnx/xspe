@@ -879,6 +879,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_a64_exehead
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/exec.c -DXCC_TARGET=aarch64-aapcs
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_exehead -P ${cc_t}/exec.cmake)
+        set(cc_a64_far)
+        if(XSPE_XCC_A64_RUN)
+            separate_arguments(cc_a64_far UNIX_COMMAND "${XSPE_XCC_A64_RUN}")
+        endif()
+        add_test(NAME xcc_a64_farbranch
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>
+                "-DRUN=${cc_a64_far}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_farbranch -P ${cc_t}/farbranch.cmake)
+        set_tests_properties(xcc_a64_farbranch PROPERTIES TIMEOUT 900)
         if(XSPE_XCC_A64_RUN)
             separate_arguments(cc_a64_run UNIX_COMMAND "${XSPE_XCC_A64_RUN}")
             set(cc_a64_posix)

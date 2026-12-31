@@ -482,18 +482,25 @@
            (and (fboundp 'isa-emit-fact) (isa-emit-fact :jump-reloc)))
        t))
 
+(defun aot-text-word (at)
+  "the branch word at AT of .text"
+  (declare (type u32 at))
+  (let ((w 0))
+    (declare (type u64 w))
+    (if (aot-host-be-p)
+        (dotimes (i (aot-patch-bytes))
+          (setq w (logior w (ash (mem-read 8 (+ +aot-text+ at i)) (* 8 (- (- (aot-patch-bytes) 1) i))))))
+        (dotimes (i (aot-patch-bytes))
+          (setq w (logior w (ash (mem-read 8 (+ +aot-text+ at i)) (* 8 i))))))
+    w))
+
 (defun aot-jump-write (at target)
   "patch the branch word at AT of .text to TARGET (an offset in .text), or emit ELF reloc(s) when :jump-reloc"
   (declare (type u32 at target))
   (if (aot-jump-reloc-p)
       (aot-emit-reloc at 4 *aot-text-sym* target)
-      (let ((w 0))
+      (let ((w (aot-text-word at)))
         (declare (type u64 w))
-        (if (aot-host-be-p)
-            (dotimes (i (aot-patch-bytes))
-              (setq w (logior w (ash (mem-read 8 (+ +aot-text+ at i)) (* 8 (- (- (aot-patch-bytes) 1) i))))))
-            (dotimes (i (aot-patch-bytes))
-              (setq w (logior w (ash (mem-read 8 (+ +aot-text+ at i)) (* 8 i))))))
         (let ((r (rec-aot-patch-branch w at target)))
           (declare (type u64 r))
           (if (/= (ash r -32) 0)
@@ -1301,6 +1308,7 @@
             *aot-nfix* *aot-last-fall-nfix*
             fall 1))
     (setq *aot-last-fall-ok* 0)
+    (aot-veneers *rec-pos*)
     (cond ((and (rec-aot-native-call-p) (/= *aot-ret-pc* 0)) nil) ; the call before it returns right here
           ((and (rec-aot-native-call-p) (= *rec-aot-frame* 1) (= (logand m 36) 0)) nil) ; no function's, no loop's
           ((= *rec-aot-internal* 0)
@@ -2497,6 +2505,7 @@
    a host with native calls at its start, the first the stub C enters every block by"
   (setq *rec-aot-internal* 0)
   (aot-text-align 16)
+  (aot-veneers *rec-pos*)
   (let ((at elfout:*elf-ntext*))
     (declare (type u32 at))
     (rec-aot-emit-indirect-stubs *aot-base* *aot-ncode* *aot-table-sym* *aot-text-sym* *aot-save-k*)
@@ -2605,17 +2614,78 @@
                        (aot-jump-write at (- e 1))
                        (aot-entry-write at (- e 1))))))
             (t
-             (let ((e (wrap 32 (aot-block-at pc))))
+             (let ((e (aot-outer-target pc kind)))
                (declare (type u32 e))
                (if (= e 0)
                    (progn (aot-refuse-start) (host-write-string "a jump at .text+") (host-write-hex at 8)
                           (host-write-string " to pc ") (host-write-hex pc 8)
                           (host-write-string ", where no external block starts") (host-newline))
-                   (aot-jump-write at (+ (- e 1)
-                                         (cond ((/= kind 3) 0)
-                                               ((rec-aot-native-call-p)
-                                                (if (aot-fn-start-p pc) (wrap 32 (ldb (byte 8 24) (aot-fn-word pc))) 0))
-                                               (t *aot-save-k*))))))))))
+                   (aot-jump-write at (- e 1))))))))
+  nil)
+
+(defun aot-outer-target (pc kind)
+  "where a jump of KIND (0, 3, 8) to the block at PC goes: an offset in .text + 1; 0 before the block is written"
+  (declare (type u64 pc) (type u8 kind))
+  (let ((e (wrap 32 (aot-block-at pc))))
+    (declare (type u32 e))
+    (if (or (= e 0) (/= kind 3))
+        e
+        (+ e (if (rec-aot-native-call-p)
+                 (if (aot-fn-start-p pc) (wrap 32 (ldb (byte 8 24) (aot-fn-word pc))) 0)
+                 *aot-save-k*)))))
+
+;;; ---- veneers for short branches -------------------------------------------------------------------
+;; A conditional branch reaches less far (A64: 1 MiB) than .text may be long. Before bytes go into .text, each
+;; branch that could not reach past them, and does not reach a target already written, is turned to a jump
+;; written here, which reaches all of .text; the code before it goes on past it.
+
+(defconstant +aot-veneer-slack+ 1024
+  "bytes that may come before the bytes that AOT-VENEERS is told of: an alignment, --place's padding (448) and
+   the veneers")
+(defconstant +aot-veneer-long+ (ash 1 22) "a branch that reaches this far needs no veneer")
+(declaim (type u32 *aot-veneer-k*))
+(defparameter *aot-veneer-k* 0 "the first jump between blocks (*aot-fix-at*) that may still need a veneer")
+
+(defun aot-reaches-p (at target)
+  "the branch at AT of .text can be patched to TARGET"
+  (declare (type u32 at target))
+  (= (ash (rec-aot-patch-branch (aot-text-word at) at target) -32) 0))
+
+(defun aot-text-word-put (w)
+  "the branch word W at the end of .text"
+  (declare (type u64 w))
+  (dotimes (i (aot-patch-bytes))
+    (elfout:elf-text-byte (ldb (byte 8 (* 8 (if (aot-host-be-p) (- (- (aot-patch-bytes) 1) i) i))) w))))
+
+(defun aot-veneers (size)
+  "called before SIZE more bytes go into .text"
+  (declare (type u32 size))
+  (when (and (/= (rec-aot-veneer-word) 0) (not (aot-jump-reloc-p)))
+    ;; a block's trailing jump may have been taken back, and its note with it
+    (setq *aot-veneer-k* (min *aot-veneer-k* *aot-nfix*))
+    (loop while (< *aot-veneer-k* (min *aot-nfix* +aot-max-fixes+))
+          do (let* ((k *aot-veneer-k*)
+                    (at (aref *aot-fix-at* k))
+                    (kind (aref *aot-fix-add* k)))
+               (declare (type u32 k at) (type u8 kind))
+               ;; 13 is a table's entry, 14 a relocation: neither is a branch of this .text
+               (unless (or (= kind 13) (= kind 14) (aot-reaches-p at (+ at +aot-veneer-long+)))
+                 (when (aot-reaches-p at (+ elfout:*elf-ntext* size +aot-veneer-slack+))
+                   (return))
+                 ;; the cold stubs (6, 7, 9 to 12) may be written again, at the end: their place is not final
+                 (let ((e (cond ((= kind 5) (aot-inner-at (aref *aot-fix-pc* k)))
+                                ((or (= kind 0) (= kind 3) (= kind 8)) (aot-outer-target (aref *aot-fix-pc* k) kind))
+                                (t 0))))
+                   (declare (type u32 e))
+                   (unless (and (/= e 0) (aot-reaches-p at (- e 1)))
+                     (let ((over elfout:*elf-ntext*))
+                       (declare (type u32 over))
+                       (aot-text-word-put (rec-aot-veneer-word))
+                       (aot-text-word-put (rec-aot-veneer-word))
+                       (aot-jump-write over (+ over (* 2 (aot-patch-bytes))))
+                       (aot-jump-write at (+ over (aot-patch-bytes)))
+                       (setf (aref *aot-fix-at* k) (+ over (aot-patch-bytes)))))))
+               (setq *aot-veneer-k* (+ k 1)))))
   nil)
 
 ;;; ---- the instructions the object writes itself ----------------------------------------------------

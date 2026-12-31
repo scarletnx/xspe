@@ -1146,6 +1146,8 @@
 
 (defun rec-aot-jump-len () 4)
 
+(defun rec-aot-veneer-word () (a64w b-uncond :imm26 0))
+
 (define-rec-fixed-frame-aot +a64-ip1+ :custom-stack-args t)
 
 ;; a host call's words past X0..X7: 8 bytes each from [SP] up, SP kept 16-byte aligned. AOT-EMIT-HOST-STACK-ARGS asks

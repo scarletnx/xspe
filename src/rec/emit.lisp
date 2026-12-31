@@ -220,13 +220,17 @@
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
                     rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes rec-aot-text-align
-                    rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic))
+                    rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic rec-aot-veneer-word))
 (defun rec-aot-jump-notes ()
   "number of relocation notes recorded by one unconditional rec-aot-emit-jump (1 by default; 2 for 2-insn pairs)"
   1)
 (defun rec-aot-text-align ()
   "minimum .text byte alignment required for every committed AOT block (1 by default; 4 for 2-byte ISAs with 4-byte literal pools)"
   1)
+(defun rec-aot-veneer-word ()
+  "the word of a jump that reaches all of .text, its place left for AOT-JUMP-WRITE; 0 where no branch between
+   blocks needs one (aot.lisp's AOT-VENEERS)"
+  0)
 (defun rec-aot-or-reg (dst src)
   "on 32-bit hosts: bitwise OR SRC into DST (used for 64-bit guest zero test in rec-aot-branch); unused on 64-bit"
   (declare (type u8 dst src) (ignore dst src)) nil)
