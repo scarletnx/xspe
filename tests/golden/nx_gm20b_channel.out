@@ -26,6 +26,7 @@ ok a CPU's increment is seen at once
 ok the batch's comes to it
 ok six doorbells: two had to end
 ok none is lost
+ok a runlist submitted since is the next batch's
 ok zero unmapped accesses
 ok a reset writes the targets back before the address space goes
 [exit 0]

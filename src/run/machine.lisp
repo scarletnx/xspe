@@ -1297,7 +1297,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
         nil)))
 
 (defmacro machine-units-rest ()
-  "before a state is saved or loaded: no unit of the machine's is under way on a host thread (src/core/unit.lisp)"
+  "before a state is saved or loaded, a shot, and the end: no unit of the machine's is under way on a host thread (src/core/unit.lisp)"
   (let ((rest (and (find-package :core) (find-symbol "UNITS-REST" :core))))
     (and rest (macro-function rest) `(,rest))))
 
@@ -1447,6 +1447,8 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
       (say 1 "run: the window was closed, " (udec (floor (wrap 64 (- (host-win-now) *win-close-ns*)) 1000))
            " us before the run stopped"))
     (when (= stop +run-stopped+) (say 0 "run: stopped by signal " (dec (host-stop-requested))))
+    ;; what follows reads what they work on, and closes the presenter
+    (machine-units-rest)
     (machine-summary real)
     (counter-say-summary)
     (counter-say-table)
@@ -1489,6 +1491,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
 (defun shot-or-say (prefix)
   "the shown frame to kit-shot.ppm -> T, or NIL after saying (PREFIX first) why no file was written"
   (declare (type string prefix))
+  (machine-units-rest)
   (let ((r (present:present-shot "kit-shot.ppm")))
     (cond ((= r 0) t)
           ((= *opt-no-gpu* 1)

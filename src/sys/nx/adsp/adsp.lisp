@@ -405,10 +405,10 @@
                        (if (= (logand (arm-cpsr *adsp*) #x1F) #x10) 1 0))))
       (declare (type u32 asid ptb) (type u64 of))
       (unless (and (= *adsp-pages-gen* isa.a64:*a64-pages-gen*) (= *adsp-pages-of* of)
-                   (= *adsp-pages-mc* *tmc-tlb-gen*) (= *adsp-pages-ptb* ptb))
+                   (= *adsp-pages-mc* (tmc-tlb-gen)) (= *adsp-pages-ptb* ptb))
         (if (= *adsp-pages-gen* 0) (arm-pages-clear) (arm-pages-forget))
         (setq *adsp-pages-gen* isa.a64:*a64-pages-gen* *adsp-pages-of* of
-              *adsp-pages-mc* *tmc-tlb-gen* *adsp-pages-ptb* ptb))))
+              *adsp-pages-mc* (tmc-tlb-gen) *adsp-pages-ptb* ptb))))
   nil)
 
 (defun adsp-tlb-drop-all ()

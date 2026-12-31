@@ -120,7 +120,7 @@
 (defconstant +gpuchan-batches+ 4)       ; that may be under way
 (defconstant +gpuchan-stale-bit+ 8)     ; in a batch's argument beside its slot: an invalidate came with it
 (declaim (type u64 *gpuchan-delay*) (type u32 *gpuchan-first* *gpuchan-n*) (type u8 *gpuchan-waits*)
-         (type (simple-array u64 (4)) *gpuchan-due*) (type (simple-array u8 (4)) *gpuchan-more*)
+         (type (simple-array u64 (4)) *gpuchan-due* *gpuchan-list*) (type (simple-array u32 (4)) *gpuchan-list-n*) (type (simple-array u8 (4)) *gpuchan-more*)
          (type (simple-array u32 (768)) *gpuchan-others* *gpuchan-ends*)
          (type (simple-array u32 (192)) *gpuchan-did* *gpuchan-landed*))
 (defparameter *gpuchan-delay* 0)        ; --gpu-delay; 0: a batch ends in the microsecond of its doorbell
@@ -128,6 +128,9 @@
 (defparameter *gpuchan-n* 0)            ; how many are
 (defparameter *gpuchan-waits* 0)        ; 1: a channel has work that waits
 (defparameter *gpuchan-due* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)) ; each batch's end
+(defparameter *gpuchan-list* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the runlist as each batch's doorbell found it, and its entries: the CPUs may submit another one meanwhile")
+(defparameter *gpuchan-list-n* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gpuchan-more* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)) ; work waited at it
 (defparameter *gpuchan-others* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gpuchan-ends* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -364,8 +367,10 @@
                (setf (aref *gpuchan-inst* free) inst (aref *gpuchan-id* free) n)))
     free))
 
-(defun gpuchan-schedule ()
-  "which of the puller's channels may run, as the registers have it now; those whose binding ended are closed"
+(defun gpuchan-schedule (slot)
+  "which of the puller's channels may run, by the runlist of the batch SLOT and the channels' registers as they are now;
+   those whose binding ended are closed"
+  (declare (type u32 slot))
   (dotimes (i +channels+)
     (setf (aref *gpuchan-on* i) 0)
     (when (and (/= (aref *gpuchan-inst* i) 0)
@@ -373,8 +378,8 @@
       (maxwell-channel-close i)
       (setf (aref *gpuchan-inst* i) 0)))
   (unless (logbitp 0 (tgm20b-read #x2630))
-    (dotimes (i *gm20b-runlist-n*)
-      (let* ((e (gpuchan-read32 (+ *gm20b-runlist* (* 8 (the u64 i)))))
+    (dotimes (i (aref *gpuchan-list-n* slot))
+      (let* ((e (gpuchan-read32 (+ (aref *gpuchan-list* slot) (* 8 (the u64 i)))))
              (n (ldb (byte 12 0) e)))
         (declare (type u32 e n))
         (when (and (not (logbitp 13 e)) (< n +gm20b-channels+)
@@ -431,7 +436,7 @@
     (declare (type u32 slot at))
     (when (logbitp +gpuchan-stale-bit+ arg) (setq *gpuchan-stale* 1))
     (setq *gpuchan-retry* 0)
-    (gpuchan-schedule)
+    (gpuchan-schedule slot)
     (dotimes (i +host1x-syncpts+)
       (setf (aref *sp-val* i) (wrap 32 (+ (aref *gpuchan-others* (+ at i)) (aref *gpuchan-did* i)))))
     (setq *maxwell-ticks* (floor (* us 3072) 5))    ; 614.4 MHz, as nvdrv's in hle
@@ -470,7 +475,8 @@
     (declare (type u32 slot at stale))
     (dotimes (i +host1x-syncpts+)
       (setf (aref *gpuchan-others* (+ at i)) (wrap 32 (- (aref v i) (aref *gpuchan-landed* i)))))
-    (setf (aref *gpuchan-due* slot) (+ *soc-us* *gpuchan-delay*))
+    (setf (aref *gpuchan-due* slot) (+ *soc-us* *gpuchan-delay*)
+          (aref *gpuchan-list* slot) *gm20b-runlist* (aref *gpuchan-list-n* slot) *gm20b-runlist-n*)
     (setq *gm20b-chan-event* 0 *gpuchan-n* (+ *gpuchan-n* 1) *gpuchan-waits* 0)
     (nx-gpu-push *soc-us* (logior slot stale)))
   nil)

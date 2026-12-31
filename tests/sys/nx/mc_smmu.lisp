@@ -143,10 +143,10 @@
   (check "SMMU TLB: in no save state" (and (member 'dev.soc.tegra::*tmc-tlb-tag* core:*ctil-state-run*) t) t)
   ;; the count of the flushes comes round to a number that an entry still has
   (tlb-tables)
-  (setq dev.soc.tegra::*tmc-tlb-gen* 1)
+  (setf (aref dev.soc.tegra::*tmc-tlb-gens* 0) 1)
   (dc-at)
   (dev-dma-write32 +pte1+ (smmu-entry #x80235000))
-  (setq dev.soc.tegra::*tmc-tlb-gen* #xFFFFFFFF)
+  (setf (aref dev.soc.tegra::*tmc-tlb-gens* 0) #xFFFFFFFF)
   (w32 (+ +mc+ #x30) 0)
   (check "SMMU TLB: 2^32 flushes later" (dc-at) #x80235050))
 

@@ -237,6 +237,17 @@
 (check "six doorbells: two had to end" (moved) 6)
 (soc-advance 4000)
 (check "none is lost" (moved) 10)
+;; another runlist while a batch is under way: the batch has the one of its doorbell
+(apply #'entry *c* (sp-incr 40))
+(doorbell *c*)
+(soc-advance 1)
+(let ((slot sys.nx.gpuchan::*gpuchan-first*) (n *gm20b-runlist-n*))
+  (flet ((on () (sys.nx.gpuchan::gpuchan-schedule slot) (reduce #'+ sys.nx.gpuchan::*gpuchan-on*)))
+    (let ((before (on)))
+      (setq *gm20b-runlist-n* 0)
+      (check "a runlist submitted since is the next batch's" (list (> before 0) (- (on) before)) '(t 0))
+      (setq *gm20b-runlist-n* n))))
+(soc-advance 4000)
 (setq sys.nx.gpuchan::*gpuchan-delay* 0)
 (check "zero unmapped accesses" *soc-unmapped* 0)
 ;; the machine is reset, as by its PMC: what the GPU drew goes to memory while its addresses still lead there

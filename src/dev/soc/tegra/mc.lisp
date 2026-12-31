@@ -72,22 +72,27 @@
 ;; empties it, and a load of a save state, which does not hold it (SOC-STATE-FORGET, sys/nx/soc/state.lisp)
 (declaim (type (simple-array (unsigned-byte 64) (512)) *tmc-tlb-tag* *tmc-tlb-pa*)
          (type (simple-array (unsigned-byte 32) (512)) *tmc-tlb-perm* *tmc-tlb-of*)
-         (type u32 *tmc-tlb-gen*))
+         (type (simple-array (unsigned-byte 64) (1)) *tmc-tlb-gens*))
 (defparameter *tmc-tlb-tag* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *tmc-tlb-pa* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *tmc-tlb-perm* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
   "bits 31 and 30, those that the directory's and the table's entries both have")
 (defparameter *tmc-tlb-of* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
-  "the *TMC-TLB-GEN* of the walk; an entry of another is empty")
-(defparameter *tmc-tlb-gen* 1)
-(define-run-variables *tmc-tlb-tag* *tmc-tlb-pa* *tmc-tlb-perm* *tmc-tlb-of* *tmc-tlb-gen*)
+  "the TMC-TLB-GEN of the walk; an entry of another is empty")
+(defparameter *tmc-tlb-gens* (make-array 1 :element-type '(unsigned-byte 64) :initial-element 1)
+  "the flushes so far, TMC-TLB-GEN: the CPUs' thread alone counts. An atomic place, as the channels' thread reads it before
+   it walks: a walk that began after a flush sees the tables as they were at it")
+(defmacro tmc-tlb-gen () '(wrap 32 (atomic-aref *tmc-tlb-gens* 0)))
+(define-run-variables *tmc-tlb-tag* *tmc-tlb-pa* *tmc-tlb-perm* *tmc-tlb-of* *tmc-tlb-gens*)
 
 (defun tmc-tlb-drop ()
   "no translation is kept any more"
-  (setq *tmc-tlb-gen* (wrap 32 (+ *tmc-tlb-gen* 1)))
-  (when (= *tmc-tlb-gen* 0)
-    (dotimes (i 512) (setf (aref *tmc-tlb-of* i) 0))
-    (setq *tmc-tlb-gen* 1))
+  (let ((gen (wrap 32 (+ (tmc-tlb-gen) 1))))
+    (declare (type u32 gen))
+    (when (= gen 0)
+      (dotimes (i 512) (setf (aref *tmc-tlb-of* i) 0))
+      (setq gen 1))
+    (atomic-set-aref *tmc-tlb-gens* 0 gen))
   nil)
 
 (defun tmc-reset (m)
@@ -259,7 +264,7 @@
 
 (defun tmc-tlb-keep (bank gen asid ptb va pa perm)
   "keep in BANK that ASID's VA, by its directory entry PTB, is at PA, with bits 31 and 30 of PERM, by a walk that
-   started at *TMC-TLB-GEN* GEN -> PA"
+   started at TMC-TLB-GEN GEN -> PA"
   (declare (type u32 gen asid ptb perm) (type u1 bank) (type u64 va pa))
   (let ((i (tmc-tlb-slot bank asid va)))
     (declare (type u32 i))
@@ -280,7 +285,7 @@
 (defun tmc-walk (m client asid va dir bank)
   "TMC-TRANSLATE-IN's result from ASID's tables in memory, kept when it is no fault"
   (declare (type tegra-mc m) (type u32 client asid dir) (type u64 va) (type u1 bank))
-  (let* ((gen *tmc-tlb-gen*)
+  (let* ((gen (tmc-tlb-gen))
          (ptb (aref (tmc-ptb m) asid))
          (pde (if (tmc-entry-valid ptb)
                   (dev-dma-read32 (+ (tmc-entry-base ptb) (* 4 (ldb (byte 10 22) va))))
@@ -313,7 +318,7 @@
         (let* ((asid (ldb (byte 7 (* 8 (ldb (byte 2 32) va))) reg))
                (i (tmc-tlb-slot bank asid va)))
           (declare (type u32 asid i))
-          (if (and (= (aref *tmc-tlb-of* i) *tmc-tlb-gen*)
+          (if (and (= (aref *tmc-tlb-of* i) (tmc-tlb-gen))
                    (= (aref *tmc-tlb-tag* i) (tmc-tlb-tag (aref (tmc-ptb m) asid) asid va))
                    (tmc-perm-ok (aref *tmc-tlb-perm* i) dir))
               (logior (aref *tmc-tlb-pa* i) (ldb (byte 12 0) va))
