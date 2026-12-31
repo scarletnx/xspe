@@ -59,3 +59,4 @@ ok pulled-50-landed
 ok after-pull-frame-50
 ok draw-over-transfer-70
 ok after-pull-transfer-70
+[exit 0]
