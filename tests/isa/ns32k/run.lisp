@@ -19,6 +19,10 @@
   (dotimes (_i n) (funcall (mfn m "STEP") cpu))
   cpu)
 
+(defun ns32k-ran (run forms)
+  "a CPU that has run FORMS, 8 steps of RUN"
+  (let ((cpu (setup forms))) (funcall run cpu 8) cpu))
+
 (defun want (m what got expected)
   (incf *checks*)
   (format t "~(~8A~) ~42A ~8,'0X~:[  WRONG, want ~8,'0X~;~]~%" m what got (= got expected) expected)

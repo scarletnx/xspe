@@ -8,6 +8,7 @@
 
 (defun new-cpu (words &key (pc #x400) regs mem (sp #x800))
   (let ((cpu (make-c6x-cpu)))
+    (clear-memory cpu)
     (funcall (c6x-sym *ex-model* 'start) cpu pc sp)
     (dolist (r regs) (set-reg-of cpu (first r) (second r)))
     (dolist (m mem) (c6x-load-program cpu (first m) (rest m)))

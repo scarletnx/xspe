@@ -46,14 +46,18 @@
 (defvar *ex-model* :c674x)
 (defvar *ex-base* #x7F00) ; the code of an example, outside the data of every example
 
+(defun clear-memory (cpu)
+  "the memory is the machine's: what the last example left goes"
+  (loop for a from 0 below 65536 by 4 do (c6x-mem-w32 cpu a 0)))
+
 (defun run-ex (asm words before mem after)
   "One example of the manual: WORDS run from *EX-BASE* with the registers BEFORE and the bytes of
    MEM ((address size value)...); AFTER holds (cycles registers mem) states. The memory after a
    store is given as the words the manual prints."
-  (let ((cpu (make-c6x-cpu :mem (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
-                           :mem-size 65536))
+  (let ((cpu (make-c6x-cpu))
         (step-fn (c6x-sym *ex-model* 'step))
         (now 0))
+    (clear-memory cpu)
     (funcall (c6x-sym *ex-model* 'start) cpu *ex-base* #x800)
     (c6x-load-program cpu *ex-base* words)
     (dolist (r before) (set-reg-of cpu (first r) (second r)))

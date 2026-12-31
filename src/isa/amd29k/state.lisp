@@ -58,8 +58,6 @@
    :type (simple-array (unsigned-byte 64) (4)))
   (tlb     (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (128)))
-  (mem     (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (4096)))
   (pc      0 :type (unsigned-byte 32))
   (npc     0 :type (unsigned-byte 32))
   (dpend   0 :type (unsigned-byte 8))
@@ -168,15 +166,16 @@
     (setf (aref (a29k-sr cpu) +sr-alu+) f))
   0)
 
-;;; ---- Big-endian memory (4 KiB flat RAM) ----
+;;; ---- Big-endian memory (the machine's) ----
 
 (defun a29k-r8 (cpu addr)
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 32) addr))
-  (aref (a29k-mem cpu) (logand addr #xFFF)))
+  (declare (type a29k-cpu cpu) (type (unsigned-byte 32) addr) (ignorable cpu))
+  (mem-read 8 addr))
 
 (defun a29k-w8 (cpu addr v)
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 8) v))
-  (setf (aref (a29k-mem cpu) (logand addr #xFFF)) (logand v #xFF)))
+  (declare (type a29k-cpu cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 8) v) (ignorable cpu))
+  (mem-write 8 addr (logand v #xFF))
+  0)
 
 (defun a29k-r16 (cpu addr)
   (declare (type a29k-cpu cpu) (type (unsigned-byte 32) addr))

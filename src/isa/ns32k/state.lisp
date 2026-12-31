@@ -105,8 +105,6 @@
    :type (simple-array (unsigned-byte 32) (5)))
   (mmu     (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16)))
-  (mem     (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (4096)))
   (opk     (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (2)))
   (opl     (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0)

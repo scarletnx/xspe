@@ -65,9 +65,6 @@
   (sce-bk  1 :type (unsigned-byte 32))
   (pc      0 :type (unsigned-byte 32))
   (npc     0 :type (unsigned-byte 32))
-  (mem     (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
-           :type (simple-array (unsigned-byte 8) (4096)))
-  (mem-size 4096 :type (unsigned-byte 32))
   (ex-valid 0 :type (unsigned-byte 8))
   (ex-addr  0 :type (unsigned-byte 32))
   (exc     0 :type (unsigned-byte 32))
@@ -147,15 +144,13 @@
 ;;; ---- raw little-endian byte/halfword/word memory access ----
 
 (defun csky-mem-r8 (cpu addr)
-  (declare (type csky-cpu cpu) (type (unsigned-byte 32) addr))
-  (let ((a (logand addr (1- (csky-mem-size cpu)))))
-    (aref (csky-mem cpu) a)))
+  (declare (type csky-cpu cpu) (type (unsigned-byte 32) addr) (ignorable cpu))
+  (mem-read 8 addr))
 
 (defun csky-mem-w8 (cpu addr val)
-  (declare (type csky-cpu cpu) (type (unsigned-byte 32) addr val))
-  (let ((a (logand addr (1- (csky-mem-size cpu)))))
-    (setf (aref (csky-mem cpu) a) (logand val #xff))
-    0))
+  (declare (type csky-cpu cpu) (type (unsigned-byte 32) addr val) (ignorable cpu))
+  (mem-write 8 addr (logand val #xff))
+  0)
 
 (defun csky-mem-r16 (cpu addr)
   (declare (type csky-cpu cpu) (type (unsigned-byte 32) addr))

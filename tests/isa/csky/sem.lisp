@@ -360,7 +360,7 @@
   (chk "ipush/ipop" (list (r-of cpu 0) (r-of cpu 13) (r-of cpu 14)) (list 1 6 #x7F8))
   (chk "ipush order" (list (csky-mem-r32 cpu #x7E0) (csky-mem-r32 cpu #x7F0) (csky-mem-r32 cpu #x7F4)) '(1 5 6))
   (chk "nie opens" (logand (csky-psr cpu) #x140) #x140)
-  (setf (aref (csky-mem cpu) #x7FD) 2)                  ; the stacked EPC becomes #x200
+  (csky-mem-w8 cpu #x7FD 2)                  ; the stacked EPC becomes #x200
   (ck803-run cpu 1)
   (chk "nir" (list (csky-pc cpu) (r-of cpu 14) (csky-psr cpu)) (list #x200 #x800 0)))
 

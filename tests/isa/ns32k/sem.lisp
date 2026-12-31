@@ -109,10 +109,9 @@
   (want :ns32032 "movsb-word0" (ns32k-r32 cpu #x780) #x01020304))
 
 ;; 6. Model difference: LPR/SPR PSR index is 11 (#xB) on NS32032, 13 (#xD) on NS32532
-(let ((c32 (setup '((bispsrb (:imm #x61)) (sprw 11 :r0) (wait))))
-      (c532 (setup '((bispsrb (:imm #x61)) (sprw 13 :r0) (lprd 12 (:imm #x0000000F)) (sprd 12 :r1) (wait)))))
-  (ns32032-run c32 8)
-  (ns32532-run c532 8)
+;; (both are loaded at one address of the machine's memory: each runs before the next is loaded)
+(let ((c32 (ns32k-ran #'ns32032-run '((bispsrb (:imm #x61)) (sprw 11 :r0) (wait))))
+      (c532 (ns32k-ran #'ns32532-run '((bispsrb (:imm #x61)) (sprw 13 :r0) (lprd 12 (:imm #x0000000F)) (sprd 12 :r1) (wait)))))
   (want :ns32032 "sprw-psr-11" (logand (aref (ns32k-r c32) 0) #xFFFF) #x00000061)
   (want :ns32532 "sprw-psr-13" (logand (aref (ns32k-r c532) 0) #xFFFF) #x00000061)
   (want :ns32532 "sprd-cfg-12" (aref (ns32k-r c532) 1) #x0000000F))

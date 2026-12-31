@@ -9,7 +9,7 @@
    #:am29000 #:am29050
    ;; state
    #:a29k-cpu #:make-a29k-cpu
-   #:a29k-gr #:a29k-lr #:a29k-sr #:a29k-acc #:a29k-tlb #:a29k-mem
+   #:a29k-gr #:a29k-lr #:a29k-sr #:a29k-acc #:a29k-tlb
    #:a29k-pc #:a29k-npc #:a29k-stop #:a29k-trap
    #:a29k-reset #:a29k-read-reg #:a29k-write-reg
    #:a29k-read-sr #:a29k-write-sr

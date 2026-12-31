@@ -8,7 +8,7 @@
    #:csky-cpu #:make-csky-cpu #:csky-models #:csky-model-isa #:csky-sym
    #:csky-r #:csky-cr #:csky-fr #:csky-hi #:csky-lo
    #:csky-hi-guard #:csky-lo-guard #:csky-v #:csky-sce #:csky-sce-bk
-   #:csky-pc #:csky-npc #:csky-mem #:csky-mem-size
+   #:csky-pc #:csky-npc
    #:csky-exc #:csky-stop #:csky-refused #:csky-ex-valid #:csky-ex-addr
    #:csky-irq #:csky-ivec
    #:csky-psr #:csky-vbr #:csky-epsr #:csky-fpsr #:csky-epc #:csky-fpc

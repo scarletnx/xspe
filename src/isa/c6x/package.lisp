@@ -6,7 +6,7 @@
   (:export
    ;; models & state
    #:c6x-cpu #:make-c6x-cpu #:c6x-models #:c6x-model-isa #:c6x-sym
-   #:c6x-a #:c6x-b #:c6x-cr #:c6x-pc #:c6x-npc #:c6x-mem #:c6x-mem-size
+   #:c6x-a #:c6x-b #:c6x-cr #:c6x-pc #:c6x-npc
    #:c6x-exc #:c6x-stop #:c6x-refused #:c6x-ll-valid #:c6x-ll-addr #:c6x-cycle
    #:+cr-amr+ #:+cr-csr+ #:+cr-ifr+ #:+cr-icr+ #:+cr-ier+ #:+cr-istp+
    #:+cr-irp+ #:+cr-nrp+ #:+cr-tscl+ #:+cr-tsch+ #:+cr-ilc+ #:+cr-rilc+

@@ -11,7 +11,7 @@
    #:ns32k-cpu #:make-ns32k-cpu
    #:ns32k-r #:ns32k-f #:ns32k-pc #:ns32k-npc #:ns32k-fp #:ns32k-sp0 #:ns32k-sp1
    #:ns32k-sb #:ns32k-intbase #:ns32k-mod #:ns32k-psr #:ns32k-cfg #:ns32k-fsr
-   #:ns32k-dbg #:ns32k-mmu #:ns32k-mem #:ns32k-stop #:ns32k-exc #:ns32k-refused
+   #:ns32k-dbg #:ns32k-mmu #:ns32k-stop #:ns32k-exc #:ns32k-refused
    #:ns32k-sys-mode #:ns32k-tlb-tag #:ns32k-tlb-pte #:ns32k-tlb-l2a #:ns32k-tlb-next
    #:ns32k-irq-pend #:ns32k-irq-vec #:ns32k-nmi-pend #:ns32k-eoi-count #:ns32k-cinv-cnt
    #:ns32k-sp #:ns32k-reset #:ns32k-start

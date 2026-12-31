@@ -82,9 +82,6 @@
             :type (simple-array (unsigned-byte 32) (32)))
   (pc       0 :type (unsigned-byte 32))
   (npc      0 :type (unsigned-byte 32))
-  (mem      (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
-            :type (simple-array (unsigned-byte 8) (4096)))
-  (mem-size 4096 :type (unsigned-byte 32))
   (ll-valid 0 :type (unsigned-byte 8))
   (ll-addr  0 :type (unsigned-byte 32))
   (ll-data  0 :type (unsigned-byte 32)) ; the word SL buffered
@@ -329,12 +326,12 @@
   (logior (logand base (logxor mask #xFFFFFFFF)) (logand next mask)))
 
 (defun c6x-mem-r8 (cpu addr)
-  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) addr))
-  (aref (c6x-mem cpu) (logand addr (1- (c6x-mem-size cpu)))))
+  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) addr) (ignorable cpu))
+  (mem-read 8 addr))
 
 (defun c6x-mem-w8 (cpu addr val)
-  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) addr val))
-  (setf (aref (c6x-mem cpu) (logand addr (1- (c6x-mem-size cpu)))) (logand val #xff))
+  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) addr val) (ignorable cpu))
+  (mem-write 8 addr (logand val #xff))
   0)
 
 (defun c6x-mem-r16 (cpu addr)
