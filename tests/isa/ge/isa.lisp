@@ -101,11 +101,12 @@
          (snap (g)
            (list (coerce (ge-cmds g) 'list)
                  (ge-pc g) (ge-base g) (ge-offset-addr g) (ge-vaddr g) (ge-iaddr g)
-                 (ge-call-sp g) (ge-bbox-result g) (ge-halted g)
+                 (ge-call-sp g) (ge-jump-pending g) (ge-bbox-result g) (ge-halted g)
                  (ge-signal-behavior g) (ge-signal-arg g) (ge-signal-pending g)
                  (ge-finish-arg g) (ge-finish-pending g)
                  (ge-bone-idx g) (ge-world-idx g) (ge-view-idx g) (ge-proj-idx g) (ge-tgen-idx g)
-                 (ge-commands g) (ge-draws g) (ge-transfers g) (ge-unknowns g))))
+                 (ge-commands g) (ge-draws g) (ge-transfers g) (ge-unknowns g)
+                 (ge-call-overflows g) (ge-ret-underflows g))))
     (ge-reset a)
     (ge-reset b)
     (dolist (i (isa-insn-list 'ge))
@@ -166,6 +167,11 @@
 (check "CLUT_FORMAT matches sceGuClutMode"
        (= (isa-encode 'ge 'clut-format :format +gu-psm-8888+ :shift 4 :mask #xFF :offset 12)
           (logior (ash #xC5 24) 3 (ash 4 2) (ash #xFF 8) (ash 12 16))))
+
+;; TEX_MODE ([PSPSDK] sceGuTexMode.c: (maxmips << 16) | (mc << 8) | swizzle)
+(check "TEX_MODE matches sceGuTexMode"
+       (= (isa-encode 'ge 'tex-mode :swizzle 1 :multi-clut 1 :max-level 5)
+          (logior (ash #xC2 24) (ash 5 16) (ash 1 8) 1)))
 
 ;; TEX_FUNC ([PSPSDK] sceGuTexFunc.c + sceGuEnable.c: tfx | (tcc << 8) | (frag2x << 16))
 (check "TEX_FUNC matches sceGuTexFunc"

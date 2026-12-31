@@ -17,7 +17,7 @@
 
 (in-package :isa.ge)
 
-(defconstant +ge-call-depth+ 32)
+(defconstant +ge-call-depth+ 2)
 (defconstant +ge-bone-floats+ 96)
 (defconstant +ge-world-floats+ 12)
 (defconstant +ge-view-floats+ 12)
@@ -28,15 +28,21 @@
   ;; Raw 32-bit command register file indexed by the 8-bit command opcode (0..255).
   (cmds (make-array 256 :element-type 'u32 :initial-element 0) :type (simple-array u32 (256)))
   ;; Display-list execution and addressing state.
+  ;; PC convention: GE-PC holds the 32-bit address of the CURRENT command being executed by
+  ;; GE-EXECUTE. ORIGIN latches GE-PC directly; CALL pushes (GE-PC + 4) as the return PC;
+  ;; taken control-flow commands (JUMP, taken BJUMP, non-overflow CALL, non-underflow RET)
+  ;; update GE-PC and set JUMP-PENDING to 1 so a display-list runner advances GE-PC by 4 iff
+  ;; JUMP-PENDING is 0.
   (pc 0 :type u32)
   (stall 0 :type u32)
   (base 0 :type u32)
   (offset-addr 0 :type u32)
   (vaddr 0 :type u32)
   (iaddr 0 :type u32)
-  (call-pc (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
-  (call-offset (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
+  (call-pc (make-array 2 :element-type 'u32 :initial-element 0) :type (simple-array u32 (2)))
+  (call-offset (make-array 2 :element-type 'u32 :initial-element 0) :type (simple-array u32 (2)))
   (call-sp 0 :type u8)
+  (jump-pending 0 :type u8)
   (bbox-result 1 :type u8)
   (halted 0 :type u8)
   ;; Signal and finish latches.
@@ -56,12 +62,14 @@
   (proj-idx 0 :type u8)
   (tgen-mtx (make-array 12 :element-type 'u32 :initial-element 0) :type (simple-array u32 (12)))
   (tgen-idx 0 :type u8)
-  ;; Execution counters.
+  ;; Execution and fault/edge-case counters.
   (commands 0 :type u64)
   (draws 0 :type u32)
   (transfers 0 :type u32)
   (unknowns 0 :type u32)
-  (last-unknown 0 :type u32))
+  (last-unknown 0 :type u32)
+  (call-overflows 0 :type u32)
+  (ret-underflows 0 :type u32))
 
 (defun ge-reset (g)
   "Reset all GE command registers, matrices, call stack, and latches to power-on zero state."
@@ -75,13 +83,14 @@
   (dotimes (i +ge-tgen-floats+) (setf (aref (ge-tgen-mtx g) i) 0))
   (setf (ge-pc g) 0 (ge-stall g) 0 (ge-base g) 0 (ge-offset-addr g) 0
         (ge-vaddr g) 0 (ge-iaddr g) 0 (ge-call-sp g) 0
-        (ge-bbox-result g) 1 (ge-halted g) 0
+        (ge-jump-pending g) 0 (ge-bbox-result g) 1 (ge-halted g) 0
         (ge-signal-behavior g) 0 (ge-signal-arg g) 0 (ge-signal-pending g) 0
         (ge-finish-arg g) 0 (ge-finish-pending g) 0
         (ge-bone-idx g) 0 (ge-world-idx g) 0 (ge-view-idx g) 0
         (ge-proj-idx g) 0 (ge-tgen-idx g) 0
         (ge-commands g) 0 (ge-draws g) 0 (ge-transfers g) 0
-        (ge-unknowns g) 0 (ge-last-unknown g) 0)
+        (ge-unknowns g) 0 (ge-last-unknown g) 0
+        (ge-call-overflows g) 0 (ge-ret-underflows g) 0)
   nil)
 
 ;;; ---- float24 and address helpers --------------------------------------------------------
@@ -170,44 +179,57 @@
   nil)
 
 (defun ge-on-bbox (g count)
-  "Hook invoked by DEFINSN BOUNDING_BOX (07h); default marks bounding volume visible."
-  (declare (type ge g) (type u16 count) (ignore count))
-  (setf (ge-bbox-result g) 1)
+  "Hook invoked by DEFINSN BOUNDING_BOX (07h).
+   COUNT = 0 tests outside (bbox-result = 0, so a following BJUMP is taken;
+   [PSPAUTOTESTS] tests/gpu/bounding/count.expected and displaylist/alignment.cpp).
+   Non-zero COUNT defaults to visible (1) until a vertex frustum tester overrides this hook."
+  (declare (type ge g) (type u16 count))
+  (setf (ge-bbox-result g) (if (= count 0) 0 1))
   nil)
 
 (defun ge-on-jump (g addr)
   "Hook invoked by DEFINSN JUMP (08h): jump PC to 4-byte-aligned resolved address."
   (declare (type ge g) (type u32 addr))
-  (setf (ge-pc g) (logand (ge-resolve-addr g addr) #xFFFFFFFC))
+  (setf (ge-pc g) (logand (ge-resolve-addr g addr) #xFFFFFFFC)
+        (ge-jump-pending g) 1)
   nil)
 
 (defun ge-on-bjump (g addr)
   "Hook invoked by DEFINSN BJUMP (09h): jump PC when last BOUNDING_BOX tested outside."
   (declare (type ge g) (type u32 addr))
   (when (= (ge-bbox-result g) 0)
-    (setf (ge-pc g) (logand (ge-resolve-addr g addr) #xFFFFFFFC)))
+    (setf (ge-pc g) (logand (ge-resolve-addr g addr) #xFFFFFFFC)
+          (ge-jump-pending g) 1))
   nil)
 
 (defun ge-on-call (g addr)
-  "Hook invoked by DEFINSN CALL (0Ah): push PC and OFFSET_ADDR, then jump to resolved address."
+  "Hook invoked by DEFINSN CALL (0Ah): push return PC (GE-PC + 4) and OFFSET_ADDR onto the
+   2-entry hardware call stack, then jump to the 4-byte-aligned resolved address.
+   When the 2-entry stack is already full, hardware continues past CALL without jumping
+   ([PSPAUTOTESTS] tests/gpu/callstack/depth.expected); count the overflow."
   (declare (type ge g) (type u32 addr))
   (let ((sp (ge-call-sp g)))
-    (when (< sp +ge-call-depth+)
-      (setf (aref (ge-call-pc g) sp) (ge-pc g)
-            (aref (ge-call-offset g) sp) (ge-offset-addr g)
-            (ge-call-sp g) (+ sp 1))))
-  (setf (ge-pc g) (logand (ge-resolve-addr g addr) #xFFFFFFFC))
+    (if (< sp +ge-call-depth+)
+        (setf (aref (ge-call-pc g) sp) (wrap 32 (+ (logand (ge-pc g) #xFFFFFFFC) 4))
+              (aref (ge-call-offset g) sp) (ge-offset-addr g)
+              (ge-call-sp g) (+ sp 1)
+              (ge-pc g) (logand (ge-resolve-addr g addr) #xFFFFFFFC)
+              (ge-jump-pending g) 1)
+        (setf (ge-call-overflows g) (wrap 32 (+ (ge-call-overflows g) 1)))))
   nil)
 
 (defun ge-on-ret (g)
-  "Hook invoked by DEFINSN RET (0Bh): pop PC and OFFSET_ADDR from call stack."
+  "Hook invoked by DEFINSN RET (0Bh): pop PC and OFFSET_ADDR from the 2-entry hardware
+   call stack. On empty stack, do not jump and count the underflow."
   (declare (type ge g))
   (let ((sp (ge-call-sp g)))
-    (when (> sp 0)
-      (let ((prev (- sp 1)))
-        (setf (ge-call-sp g) prev
-              (ge-pc g) (aref (ge-call-pc g) prev)
-              (ge-offset-addr g) (aref (ge-call-offset g) prev)))))
+    (if (> sp 0)
+        (let ((prev (- sp 1)))
+          (setf (ge-call-sp g) prev
+                (ge-pc g) (aref (ge-call-pc g) prev)
+                (ge-offset-addr g) (aref (ge-call-offset g) prev)
+                (ge-jump-pending g) 1))
+        (setf (ge-ret-underflows g) (wrap 32 (+ (ge-ret-underflows g) 1)))))
   nil)
 
 (defun ge-on-end (g arg)

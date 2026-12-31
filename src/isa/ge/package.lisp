@@ -8,7 +8,7 @@
     #:ge #:make-ge #:ge-p #:ge-reset
     #:ge-cmds #:ge-pc #:ge-stall #:ge-base #:ge-offset-addr #:ge-vaddr #:ge-iaddr
     #:ge-call-pc #:ge-call-offset #:ge-call-sp #:+ge-call-depth+
-    #:ge-bbox-result #:ge-halted
+    #:ge-jump-pending #:ge-bbox-result #:ge-halted
     #:ge-signal-behavior #:ge-signal-arg #:ge-signal-pending
     #:ge-finish-arg #:ge-finish-pending
     #:ge-bone-mtx #:ge-bone-idx
@@ -17,6 +17,7 @@
     #:ge-proj-mtx #:ge-proj-idx
     #:ge-tgen-mtx #:ge-tgen-idx
     #:ge-commands #:ge-draws #:ge-transfers #:ge-unknowns #:ge-last-unknown
+    #:ge-call-overflows #:ge-ret-underflows
     ;; address and float24 helpers (state.lisp)
     #:ge-resolve-addr #:ge-addr24-hi
     #:ge-fb-addr #:ge-zb-addr #:ge-tex-addr #:ge-clut-addr #:ge-xfer-src-addr #:ge-xfer-dst-addr

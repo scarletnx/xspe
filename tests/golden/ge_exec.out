@@ -1,18 +1,34 @@
 ok VADDR resolved 8012345
 ok IADDR resolved 8016789
 ok ORIGIN sets offset-addr 8800100
+ok ORIGIN jump-pending clear 0
 ok JUMP resolves and aligns 880011C
+ok JUMP jump-pending set 1
+ok BBOX count=8 visible 1
 ok BJUMP not taken when visible 880011C
+ok BJUMP not taken jump-pending clear 0
+ok BBOX count=0 outside 0
 ok BJUMP taken when culled 8800140
+ok BJUMP taken jump-pending set 1
 ok CALL level 1 pc 8002000
 ok CALL level 1 sp 1
-ok CALL level 2 pc 10002020
+ok CALL level 1 jump-pending 1
+ok CALL level 2 pc 8002020
 ok CALL level 2 sp 2
-ok RET level 2 pc 8002000
+ok CALL level 2 jump-pending 1
+ok CALL overflow pc unchanged 8002020
+ok CALL overflow sp stays 2 2
+ok CALL overflow jump-pending clear 0
+ok CALL overflow counted 1
+ok RET level 2 pc 8002008
 ok RET level 2 offset 8002000
+ok RET level 2 jump-pending 1
 ok RET level 1 pc 8801004
 ok RET level 1 offset 0
 ok RET level 1 sp 0
+ok RET underflow pc unchanged 8801004
+ok RET underflow jump-pending clear 0
+ok RET underflow counted 1
 ok SIGNAL behavior 3
 ok SIGNAL arg 64
 ok SIGNAL pending 1

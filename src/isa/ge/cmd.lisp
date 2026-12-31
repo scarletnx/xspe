@@ -51,6 +51,7 @@
     `(definsn ge ,name ,enc
        (:doc ,doc)
        (setf (aref (ge-cmds cpu) ,op) insn
+             (ge-jump-pending cpu) 0
              (ge-commands cpu) (wrap 64 (+ (ge-commands cpu) 1)))
        ,@body)))
 
@@ -467,8 +468,8 @@
   "C0h TEX_MAP_MODE: UV source mode (0 coords, 1 matrix, 2 envmap) and projection mode ([PSPSDK] sceGuTexMapMode.c)")
 (defge tex-shade-mapping +ge-cmd-tex-shade-mapping+ ((lv 0 2) (lu 8 2))
   "C1h TEX_SHADE_MAPPING: environment-map light indices LV (bits 0..1) and LU (bits 8..9) ([PSPSDK] sceGuTexMapMode.c)")
-(defge tex-mode +ge-cmd-tex-mode+ ((swizzle 0 1) (clut-share 8 1) (max-level 16 3))
-  "C2h TEX_MODE: swizzle enable, shared CLUT flag, and max mip level (0..7) ([PSPSDK] sceGuTexMode.c)")
+(defge tex-mode +ge-cmd-tex-mode+ ((swizzle 0 1) (multi-clut 8 1) (max-level 16 3))
+  "C2h TEX_MODE: swizzle enable, multi-CLUT enable (1 = CLUT per mip level), and max mip level (0..7) ([PSPSDK] sceGuTexMode.c)")
 (defge tex-format +ge-cmd-tex-format+ ((format 0 4))
   "C3h TEX_FORMAT: texture pixel storage mode (0..10: 5650..DXT5, [PSPSDK] sceGuTexMode.c)")
 (defge clut-load +ge-cmd-clut-load+ ((blocks 0 6))
@@ -575,6 +576,7 @@
   (declare (type ge cpu) (type u32 insn))
   (let ((op (ldb (byte 8 24) insn)))
     (setf (aref (ge-cmds cpu) op) insn
+          (ge-jump-pending cpu) 0
           (ge-commands cpu) (wrap 64 (+ (ge-commands cpu) 1))
           (ge-unknowns cpu) (wrap 32 (+ (ge-unknowns cpu) 1))
           (ge-last-unknown cpu) insn))
