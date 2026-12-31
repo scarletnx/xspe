@@ -60,8 +60,10 @@
 #include <sys/param.h>
 #include <sys/cpuset.h>
 #endif
-#if defined(__APPLE__)
+#if defined(__APPLE__) || (defined(__ANDROID__) && (!defined(__ANDROID_API__) || __ANDROID_API__ >= 21))
 #include <dlfcn.h>
+#endif
+#if defined(__APPLE__)
 #include <libkern/OSCacheControl.h>
 #include <mach-o/dyld.h>
 #include <pthread/qos.h>
@@ -3230,13 +3232,13 @@ static int asset_dir_from_self(char *out, size_t size)
 	const char *slash;
 	size_t dlen;
 	exe[0] = 0;
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) && (!defined(__ANDROID_API__) || __ANDROID_API__ >= 21)
 	/* In a NativeActivity app this code is a shared library loaded into app_process, so
 	   /proc/self/exe points to /system/bin/app_process64. dladdr gives the APK's nativeLibraryDir
 	   where sibling executables such as libxspe_cli.so live (matching tools/gui/front.c). */
 	{
 		Dl_info di;
-		if (dladdr((void *)asset_dir_from_self, &di) && di.dli_fname && di.dli_fname[0] == '/')
+		if (dladdr((void *)(uintptr_t)asset_dir_from_self, &di) && di.dli_fname && di.dli_fname[0] == '/')
 			snprintf(exe, sizeof exe, "%s", di.dli_fname);
 	}
 #endif
