@@ -1,0 +1,15 @@
+ok lfq-push releases line stripe before spurs-signal
+ok sq-transfer releases line stripe before spurs-signal
+ok event-flag-set releases line stripe before spurs-signal
+spurs: SPU 0 wrote 80000005 to SPU_WrOutIntrMbox, a request the HLE has not
+ok spurs-spu-events code>=128 skips port 0
+ok spurs-spu-events empty out-mbox delivers 0
+ok out-mbox read asserts SPU_EVENT_LE
+ok sputhr restart clears stale queued mb and snr
+ok event_queue_destroy normal returns EBUSY with SPU waiter
+ok event_queue_destroy force wakes SPU waiter under slot reuse
+spu: thread 00000100 wrote C8000000 to SPU_WrOutIntrMbox, a request LV2 does not have
+ok unknown wrch 30 code preserves stop 0x102 out-mbox
+ok mfc-later-p aligns list MFC_EAL to 8 bytes
+ok mfc-later-p ignores stale MFC_EAL on barrier/eieio/sync
+[exit 0]

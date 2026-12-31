@@ -157,7 +157,9 @@
 ;; bound SPU queues (sys_spu_thread_bind_queue): 8 per thread; *spt-spuq-eq* 0 = unbound
 (defparameter *spt-spuq-num* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *spt-spuq-eq* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
-;; queue slot + 1 an SPU thread waits on in stop 0x110 (receive_event), 0 when not waiting
+;; queue slot + 1 an SPU thread waits on in stop 0x110 (receive_event), 0 when not waiting,
+;; or SPT-WAIT-CANCELED when its queue was force-destroyed while the SPU was mid-turn
+(defconstant spt-wait-canceled (+ obj-max 1))
 (defparameter *spt-wait-eq* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (declaim (type (unsigned-byte 8) *spt-late-said*))
@@ -441,11 +443,12 @@
       (when (and (< slot spu-max) (= (aref *spu-owner* slot) spu-owner-thread))
         (command-case isa.spu::mfc (logand cmd #xFF)
           ((mfc-putl mfc-putrl mfc-getl)          ; 8 bytes an element, its EA's low word the second (mfc-list)
-           (let ((at (isa.spu:spu-mfc-eal cpu)))
+           (let ((at (logand (isa.spu:spu-mfc-eal cpu) #x3FFF8)))
              (declare (type (unsigned-byte 32) at))
              (dotimes (i (ash (isa.spu:spu-mfc-size cpu) -3) nil)
                (when (spt-later-p slot (isa.spu::mfc-arr-u32 (isa.spu:spu-ls cpu) (logand (+ at (* 8 i) 4) #x3FFFC)))
                  (return t)))))
+          ((mfc-barrier mfc-eieio mfc-sync) nil)
           (t (spt-later-p slot (isa.spu:spu-mfc-eal cpu))))))))
 
 (defun isa.spu::mfc-spu-space (cpu get lsa ea size)
@@ -746,6 +749,32 @@
     (spu-go slot (isa.spu:spu-pc cpu)))
   nil)
 
+(defun sputhr-eq-waiters (s)
+  "number of running SPU threads parked in stop 0x110 on event queue slot S"
+  (declare (type (unsigned-byte 32) s))
+  (let ((n 0) (want (+ s 1)))
+    (declare (type (unsigned-byte 32) n want))
+    (dotimes (t1 spt-max n)
+      (when (and (= (aref *spt-state* t1) spt-running) (= (aref *spt-wait-eq* t1) want))
+        (setq n (+ n 1))))))
+
+(defun sputhr-eq-cancel (s)
+  "force-destroy event queue slot S: wake every SPU thread parked on it with CELL_ECANCELED"
+  (declare (type (unsigned-byte 32) s))
+  (let ((want (+ s 1)))
+    (declare (type (unsigned-byte 32) want))
+    (dotimes (t1 spt-max)
+      (when (= (aref *spt-wait-eq* t1) want)
+        (let ((slot (aref *spt-slot* t1)))
+          (cond ((and (= (aref *spt-state* t1) spt-running) (< slot spu-max) (= (aref *unit-running* slot) 0))
+                 (isa.spu:spu-write-in-mbox (spu-cpu slot) cell_ecanceled)
+                 (setf (aref *spt-wait-eq* t1) 0)
+                 (spu-go slot (isa.spu:spu-pc (spu-cpu slot))))
+                ((and (= (aref *spt-state* t1) spt-running) (< slot spu-max))
+                 (setf (aref *spt-wait-eq* t1) spt-wait-canceled))
+                (t (setf (aref *spt-wait-eq* t1) 0)))))))
+  nil)
+
 (defun spt-dispatch (t1)
   "thread T1 of a running group, its SPU in no turn: ended when it stops, woken when its event queue has an event"
   (declare (type (unsigned-byte 32) t1))
@@ -753,13 +782,17 @@
     (spt-release t1))
   (let ((wq (aref *spt-wait-eq* t1)) (slot (aref *spt-slot* t1)))
     (when (and (> wq 0) (= (aref *spt-state* t1) spt-running) (< slot spu-max) (= (aref *unit-running* slot) 0))
-      (let ((q (- wq 1)))
-        (cond ((/= (aref *obj-kind* q) obj-equeue)
-               (isa.spu:spu-write-in-mbox (spu-cpu slot) cell_ecanceled)
-               (setf (aref *spt-wait-eq* t1) 0)
-               (spu-go slot (isa.spu:spu-pc (spu-cpu slot))))
-              ((> (eq-count q) 0)
-               (spt-spuq-deliver t1 slot q))))))
+      (if (= wq spt-wait-canceled)
+          (progn (isa.spu:spu-write-in-mbox (spu-cpu slot) cell_ecanceled)
+                 (setf (aref *spt-wait-eq* t1) 0)
+                 (spu-go slot (isa.spu:spu-pc (spu-cpu slot))))
+          (let ((q (- wq 1)))
+            (cond ((/= (aref *obj-kind* q) obj-equeue)
+                   (isa.spu:spu-write-in-mbox (spu-cpu slot) cell_ecanceled)
+                   (setf (aref *spt-wait-eq* t1) 0)
+                   (spu-go slot (isa.spu:spu-pc (spu-cpu slot))))
+                  ((> (eq-count q) 0)
+                   (spt-spuq-deliver t1 slot q)))))))
   nil)
 
 (defun sputhr-dispatch ()
@@ -792,12 +825,13 @@
         (sched-wake w (if (or (= cause 0) (= status 0)) cell_efault cell_ok))))))
 
 (defun spt-release (t1)
-  "thread T1 has ended and its SPU runs no turn: the SPU given back, the group's count down"
+  "thread T1 has ended and its SPU runs no turn: the SPU given back, unread queued messages dropped, the group's count down"
   (declare (type (unsigned-byte 32) t1))
   (when (= (aref *spt-begun* t1) 0) (spt-begin t1))    ; stopped before its first turn
   (let ((g (floor t1 spug-thr-max)) (slot (aref *spt-slot* t1)))
     (when (< slot spu-max) (spu-release slot))
     (setf (aref *spt-state* t1) spt-ended (aref *spt-slot* t1) spu-max (aref *spt-wait-eq* t1) 0
+          (aref *spt-mb-count* t1) 0 (aref *spt-snr-set* t1) 0
           (aref *spug-running* g) (- (aref *spug-running* g) 1))
     (when (= (aref *spug-running* g) 0) (spug-ended g))))
 
@@ -822,10 +856,10 @@
         (spt-end t1)))))
 
 (defun spt-out-word (cpu)
-  "the word in SPU_WrOutMbox, taken, or 0 when it is empty"
+  "the word in SPU_WrOutMbox, taken (raising SPU_EVENT_LE), or 0 when it is empty"
   (declare (type isa.spu:spu cpu))
   (if (= (isa.spu:spu-out-mbox-count cpu) 1)
-      (progn (setf (isa.spu:spu-out-mbox-count cpu) 0) (isa.spu:spu-out-mbox cpu))
+      (isa.spu::spu-read-out-mbox cpu)
       0))
 
 (defun spt-exception (t1 g cpu cause data3)
@@ -891,10 +925,11 @@
   (let ((cpu (spu-cpu slot)))
     (when (and (= (isa.spu:spu-out-intr-mbox-count cpu) 1) (= (aref *spt-state* (aref *spu-tag* slot)) spt-running))
       (let* ((t1 (aref *spu-tag* slot)) (v (isa.spu:spu-out-intr-mbox cpu)) (code (ash v -24))
-             (data (spt-out-word cpu)) (port (logand code 63)))
+             (port (logand code 63)))
         (setf (isa.spu:spu-out-intr-mbox-count cpu) 0)
         (cond ((< code 128)
-               (let* ((queue (aref *spt-port* (+ (* t1 spu-port-max) port))) (q (obj-find queue obj-equeue))
+               (let* ((data (spt-out-word cpu))
+                      (queue (aref *spt-port* (+ (* t1 spu-port-max) port))) (q (obj-find queue obj-equeue))
                       (r (if (= q obj-max)
                              cell_enotconn
                              (eq-send q sys_spu_thread_event_user_key (spt-id t1)
@@ -907,9 +942,10 @@
                        (lib:say 1 "spu: thread " (hex (spt-id t1) 8) ": the event of SPU port " (udec port)
                                 " was not sent (" (hex r 8) ")")))))
               ((or (= code 128) (= code 192))
-               (let ((r (if (< (logand v #xFFFFFF) 64)
-                            (call-lv2 "sys_event_flag_set" (thr-cpu 0) data (ash 1 (logand v #xFFFFFF)))
-                            cell_einval)))
+               (let* ((data (spt-out-word cpu))
+                      (r (if (< (logand v #xFFFFFF) 64)
+                             (call-lv2 "sys_event_flag_set" (thr-cpu 0) data (ash 1 (logand v #xFFFFFF)))
+                             cell_einval)))
                  (when (= code 128) (isa.spu:spu-write-in-mbox cpu r))))
               (t (lib:say 1 "spu: thread " (hex (spt-id t1) 8) " wrote " (hex v 8)
                           " to SPU_WrOutIntrMbox, a request LV2 does not have")))

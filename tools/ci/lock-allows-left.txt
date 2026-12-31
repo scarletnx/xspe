@@ -23,5 +23,4 @@ src/sys/ps3/lv2/game.lisp 5
 src/sys/ps3/lv2/gcmsys.lisp 10
 src/sys/ps3/lv2/prx.lisp 1
 src/sys/ps3/lv2/savedata.lisp 6
-src/sys/ps3/lv2/spurs.lisp 1
 src/sys/xsx/gpupresent.lisp 2

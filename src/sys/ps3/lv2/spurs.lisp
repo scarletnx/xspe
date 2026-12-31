@@ -901,10 +901,6 @@
                       (ts-set-bit ea ts-signalled id 1)))))
           (t (setf (aref *tk-signal* tk) 1)
              (ts-set-bit ea ts-signalled id 1)))))
-;; Baseline violation caught by #5210: lfq-push-locked / sq-transfer / cellSpursEventFlagSet
-;; call spurs-signal -> spurs-return -> spu-go -> spu-wake -> sched-unit-wake -> host-sched-start
-;; while holding a spu-shared-line stripe. Remove once callers wake outside spu-shared-line.
-(lock-allow line :thread spurs-signal :issue 5210 :owner dravee)
 
 (defhle "cellSpurs" "_cellSpursSendSignal" ((taskset u32) (task-id u32))
   (let ((ts (spurs-ts-find taskset)))
@@ -930,28 +926,31 @@
       (let* ((v (isa.spu:spu-out-intr-mbox cpu)) (code (ash v -24))
              (s (cond ((= (aref *spu-owner* slot) spu-owner-job) (aref *jc-sp* (aref *spu-tag* slot)))
                       ((= (aref *spu-owner* slot) spu-owner-wkl) (ash (aref *spu-tag* slot) -3))
-                      (t (aref *ts-sp* (aref *tk-ts* (aref *spu-tag* slot))))))
-             (port (logand code 63))
-             (data (isa.spu:spu-out-mbox cpu)) (queue (aref *sp-port* (+ (* 64 s) port)))
-             (q (obj-find queue obj-equeue))
-             (r (if (= q obj-max)
-                    cell_enotconn
-                    ;; data1 the SPU thread's id (the HLE's: 0x02000000 + its pool slot), data2 the
-                    ;; port and the value, data3 the mailbox word (RPCS3's SPUThread.cpp, facts only)
-                    (eq-send q sys_spu_thread_event_user_key (logior #x02000000 slot)
-                             (logior (ash port 32) (logand v #xFFFFFF)) data))))
-        (setf (isa.spu:spu-out-intr-mbox-count cpu) 0 (isa.spu:spu-out-mbox-count cpu) 0)
-        (spurs-log "spurs: SPU " (udec slot) " event " (hex v 8) " data " (hex data 8) " on port " (udec port)
-                   " (queue " (hex queue 8) "): " (hex r 8))
-        (cond ((< code 64)
-               (isa.spu:spu-write-in-mbox cpu r))
-              ((>= code 128)
-               (lib:say 1 "spurs: SPU " (udec slot) " wrote " (hex v 8)
-                        " to SPU_WrOutIntrMbox, a request the HLE has not")))
-        (when (and (/= r cell_ok) (< code 128))
-          (lib:say 1 "spurs: SPU " (udec slot) ": the event of SPU port " (udec port) " was not sent ("
-                   (hex r 8) ")"))
-        (unless (= q obj-max) (spurs-ef-poke queue))))))
+                      (t (aref *ts-sp* (aref *tk-ts* (aref *spu-tag* slot)))))))
+        (setf (isa.spu:spu-out-intr-mbox-count cpu) 0)
+        (if (< code 128)
+            (let* ((port (logand code 63))
+                   (data (if (= (isa.spu:spu-out-mbox-count cpu) 1)
+                             (isa.spu::spu-read-out-mbox cpu)
+                             0))
+                   (queue (aref *sp-port* (+ (* 64 s) port)))
+                   (q (obj-find queue obj-equeue))
+                   (r (if (= q obj-max)
+                          cell_enotconn
+                          ;; data1 the SPU thread's id (the HLE's: 0x02000000 + its pool slot), data2 the
+                          ;; port and the value, data3 the mailbox word (RPCS3's SPUThread.cpp, facts only)
+                          (eq-send q sys_spu_thread_event_user_key (logior #x02000000 slot)
+                                   (logior (ash port 32) (logand v #xFFFFFF)) data))))
+              (spurs-log "spurs: SPU " (udec slot) " event " (hex v 8) " data " (hex data 8) " on port " (udec port)
+                         " (queue " (hex queue 8) "): " (hex r 8))
+              (when (< code 64)
+                (isa.spu:spu-write-in-mbox cpu r))
+              (when (/= r cell_ok)
+                (lib:say 1 "spurs: SPU " (udec slot) ": the event of SPU port " (udec port) " was not sent ("
+                         (hex r 8) ")"))
+              (unless (= q obj-max) (spurs-ef-poke queue)))
+            (lib:say 1 "spurs: SPU " (udec slot) " wrote " (hex v 8)
+                     " to SPU_WrOutIntrMbox, a request the HLE has not"))))))
 
 ;;; ---- lock-free queues --------------------------------------------------------------------------
 ;;;; A SPURS LF queue is the libsync CellSyncLFQueue (128 bytes) whose
@@ -1055,13 +1054,16 @@
                (spurs-signal tk)))))
 
 (defun lfq-wake-popper (q)
-  "after a push to ANY2ANY queue Q: signal the next popper registered and not yet signalled"
+  "after a push to ANY2ANY queue Q: advance the signalled waiter index and return
+   its waiter id (workload << 8 | task), or #xFFFFFFFF when none is waiting"
   (declare (type (unsigned-byte 32) q))
   (let* ((w (mem-read 16 (+ q 4)))
          (cnt (logand w 31)) (ack (logand (ash w -5) 31)) (sig (logand (ash w -10) 31)))
-    (when (> (mod (- (+ cnt 60) ack) 30) (mod (- (+ sig 60) ack) 30))
-      (mem-write 16 (+ q 4) (logior (logand w #x83FF) (ash (mod (+ sig 1) 30) 10)))
-      (lfq-signal q (mem-read 16 (+ q #x32 (* 2 (mod sig 15))))))))
+    (if (> (mod (- (+ cnt 60) ack) 30) (mod (- (+ sig 60) ack) 30))
+        (progn
+          (mem-write 16 (+ q 4) (logior (logand w #x83FF) (ash (mod (+ sig 1) 30) 10)))
+          (mem-read 16 (+ q #x32 (* 2 (mod sig 15)))))
+        #xFFFFFFFF)))
 
 (defun lfq-entry (q p)
   "the address of the entry pointer P names in queue Q"
@@ -1093,8 +1095,9 @@
   "complete POINTER of a version 1 queue Q, as RPCS3's
    _cellSyncLFQueueCompletePushPointer (CNT-OFF 8, BITS-OFF 0xA, BUSY 6 and 0,
    PACK-OFF 0x30, HS-OFF 0x32) or CompletePopPointer (0, 2, 0xE and 8, 0x50,
-   0x52) do it: the count of completed pointers and the bit set of those
-   completed out of order, and the next waiter of the other side signalled"
+   0x52) do it: update the count of completed pointers and the bit set of those
+   completed out of order -> waiter id to signal after releasing the line lock,
+   or #xFFFFFFFF when none"
   (declare (type (unsigned-byte 32) q pointer cnt-off bits-off busy-a busy-b pack-off hs-off))
   (let* ((cnt (mem-read 16 (+ q cnt-off))) (bits (mem-read 16 (+ q bits-off)))
          (var1 (lfq-dist q pointer cnt))
@@ -1109,42 +1112,46 @@
          (var4 (mod (- (+ p10 30) p5) 30)))
     (mem-write 16 (+ q cnt-off) var3)
     (mem-write 16 (+ q bits-off) var5)
-    (when (and (<= (+ var2 var4) 15) (/= p10 p0))
-      (mem-write 16 (+ q pack-off) (logior (logand pack #x83FF) (if (= p10 29) 0 (ash (+ p10 1) 10))))
-      (lfq-signal q (mem-read 16 (+ q hs-off (* 2 (if (>= p10 15) (- p10 15) p10)))))))
-  cell_ok)
+    (if (and (<= (+ var2 var4) 15) (/= p10 p0))
+        (progn
+          (mem-write 16 (+ q pack-off) (logior (logand pack #x83FF) (if (= p10 29) 0 (ash (+ p10 1) 10))))
+          (mem-read 16 (+ q hs-off (* 2 (if (>= p10 15) (- p10 15) p10)))))
+        #xFFFFFFFF)))
 
 (defun lfq-push (cpu q buffer blocking)
   "the PPU's push of BUFFER to queue Q -> CELL_OK or a CELL_SYNC_ERROR; a
-   blocking push to a full queue retries the call"
+   blocking push to a full queue retries the call. Signals any woken waiter
+   after releasing Q's line stripe to avoid nested host_line_lock deadlocks."
   (declare (type ppu cpu) (type (unsigned-byte 32) q buffer blocking))
   (let ((dir (if (= q 0) 0 (mem-read 32 (+ q #x24)))))
     (cond ((or (= q 0) (= buffer 0)) cell_sync_error_null_pointer)
           ((or (/= (logand q 127) 0) (/= (logand buffer 15) 0)) cell_sync_error_align)
-          (t (spu-shared-line q (lfq-push-locked cpu q buffer blocking dir))))))
-
-(defun lfq-push-locked (cpu q buffer blocking dir)
-  "lfq-push's checked part, the queue's line held"
-  (declare (type ppu cpu) (type (unsigned-byte 32) q buffer blocking dir))
-  (cond   ((= dir lfq-any2any)
-           ;; one step: copy and complete, no other push may be open
-           (let ((p (mem-read 16 (+ q #xE))))
-             (cond ((or (>= (lfq-dist q p (mem-read 16 q)) (mem-read 32 (+ q #x14))) (/= p (mem-read 16 (+ q 8))))
-                    (if (= blocking 0) cell_sync_error_again (hle-retry cpu q)))
-                   (t (guest-copy (lfq-entry q p) buffer (mem-read 32 (+ q #x10)))
-                      (mem-write 16 (+ q #xE) (lfq-next q p))
-                      (mem-write 16 (+ q 8) (lfq-next q p))
-                      (lfq-wake-popper q)
-                      cell_ok))))
-          ((/= dir lfq-ppu2spu) cell_sync_error_perm)
-          (t
-           ;; version 1, as RPCS3's _cellSyncLFQueueGetPushPointer and CompletePushPointer
-           (let ((p (mem-read 16 (+ q #xE))))
-             (cond ((>= (lfq-dist q p (mem-read 16 q)) (mem-read 32 (+ q #x14)))
-                    (if (= blocking 0) cell_sync_error_again (hle-retry cpu q)))
-                   (t (mem-write 16 (+ q #xE) (lfq-next q p))
-                      (guest-copy (lfq-entry q p) buffer (mem-read 32 (+ q #x10)))
-                      (lfq1-complete q p 8 #xA 6 0 #x30 #x32)))))))
+          (t (let ((wake #xFFFFFFFF))
+               (declare (type (unsigned-byte 32) wake))
+               (let ((r (spu-shared-line q
+                          (cond ((= dir lfq-any2any)
+                                 ;; one step: copy and complete, no other push may be open
+                                 (let ((p (mem-read 16 (+ q #xE))))
+                                   (cond ((or (>= (lfq-dist q p (mem-read 16 q)) (mem-read 32 (+ q #x14)))
+                                              (/= p (mem-read 16 (+ q 8))))
+                                          (if (= blocking 0) cell_sync_error_again (hle-retry cpu q)))
+                                         (t (guest-copy (lfq-entry q p) buffer (mem-read 32 (+ q #x10)))
+                                            (mem-write 16 (+ q #xE) (lfq-next q p))
+                                            (mem-write 16 (+ q 8) (lfq-next q p))
+                                            (setq wake (lfq-wake-popper q))
+                                            cell_ok))))
+                                ((/= dir lfq-ppu2spu) cell_sync_error_perm)
+                                (t
+                                 ;; version 1, as RPCS3's _cellSyncLFQueueGetPushPointer and CompletePushPointer
+                                 (let ((p (mem-read 16 (+ q #xE))))
+                                   (cond ((>= (lfq-dist q p (mem-read 16 q)) (mem-read 32 (+ q #x14)))
+                                          (if (= blocking 0) cell_sync_error_again (hle-retry cpu q)))
+                                         (t (mem-write 16 (+ q #xE) (lfq-next q p))
+                                            (guest-copy (lfq-entry q p) buffer (mem-read 32 (+ q #x10)))
+                                            (setq wake (lfq1-complete q p 8 #xA 6 0 #x30 #x32))
+                                            cell_ok))))))))
+                 (unless (= wake #xFFFFFFFF) (lfq-signal q wake))
+                 r))))))
 
 (defhle "cellSpurs" "_cellSpursLFQueuePushBody" ((q u32) (buffer u32) (blocking u32))
   (lfq-push cpu q buffer blocking))
@@ -1188,24 +1195,22 @@
   (declare (type (unsigned-byte 32) q))
   (dotimes (i sq-max sq-max) (when (and (/= q 0) (= (aref *sq-ea* i) q)) (return i))))
 
-(defun sq-wake (q)
-  "signal the first task waiting on SPURS queue Q"
-  (declare (type (unsigned-byte 32) q))
-  (when (> (mem-read 8 (+ q #x30)) 0)
-    (let* ((task (mem-read 8 (+ q #x31))) (wid (mem-read 8 (+ q #x51)))
-           (i (sq-find q)) (ts spurs-ts-max))
-      (declare (type (unsigned-byte 32) ts))
-      (unless (= i sq-max)
-        (dotimes (k spurs-ts-max)
-          (when (and (= ts spurs-ts-max) (/= (aref *ts-ea* k) 0) (= (aref *ts-sp* k) (aref *sq-sp* i))
-                     (= (mem-read 32 (+ (aref *ts-ea* k) ts-wid)) wid))
-            (setq ts k))))
-      (let ((tk (if (= ts spurs-ts-max) spurs-tk-max (spurs-tk-find ts task))))
-        (if (= tk spurs-tk-max)
-            (lib:say 1 "spurs: queue " (hex q 8) ": its waiter, task " (udec task) " of workload " (udec wid)
-                     ", is no task of the HLE, so no signal is sent")
-            (progn (spurs-log "spurs: queue " (hex q 8) " signals task " (udec task))
-                   (spurs-signal tk)))))))
+(defun sq-wake-task (q task wid)
+  "signal waiting TASK of workload WID on SPURS queue Q (called outside spu-shared-line)"
+  (declare (type (unsigned-byte 32) q task wid))
+  (let ((i (sq-find q)) (ts spurs-ts-max))
+    (declare (type (unsigned-byte 32) ts))
+    (unless (= i sq-max)
+      (dotimes (k spurs-ts-max)
+        (when (and (= ts spurs-ts-max) (/= (aref *ts-ea* k) 0) (= (aref *ts-sp* k) (aref *sq-sp* i))
+                   (= (mem-read 32 (+ (aref *ts-ea* k) ts-wid)) wid))
+          (setq ts k))))
+    (let ((tk (if (= ts spurs-ts-max) spurs-tk-max (spurs-tk-find ts task))))
+      (if (= tk spurs-tk-max)
+          (lib:say 1 "spurs: queue " (hex q 8) ": its waiter, task " (udec task) " of workload " (udec wid)
+                   ", is no task of the HLE, so no signal is sent")
+          (progn (spurs-log "spurs: queue " (hex q 8) " signals task " (udec task))
+                 (spurs-signal tk))))))
 
 (defun sq-ptr (v)
   "a counter of a SPURS queue as the pointer it holds, open or not"
@@ -1241,20 +1246,25 @@
           ((or (/= (logand q 127) 0) (/= (logand buffer 15) 0)) cell_spurs_task_error_align)
           ((/= dir (if (= push 1) lfq-ppu2spu lfq-spu2ppu)) cell_spurs_task_error_perm)
           (t
-           (spu-shared-line q
-           (let* ((pop (mem-read 32 q)) (pushed (mem-read 32 (+ q 4)))
-                  (size (mem-read 32 (+ q 8))) (depth (mem-read 32 (+ q #xC))) (d2 (* 2 depth))
-                  (used (mod (- (+ (sq-ptr pushed) d2) (sq-ptr pop)) d2))
-                  (mine (if (= push 1) pushed pop))
-                  (entry (+ (wrap 32 (mem-read 64 (+ q #x10))) (* (mod mine depth) size))))
-             (cond ((logbitp 31 mine) cell_spurs_task_error_busy)          ; the PPU's own side is open
-                   ((if (= push 1) (>= used depth) (= used 0))
-                    (if (= blocking 0) cell_spurs_task_error_again (hle-retry cpu q)))
-                   ((= peek 1) (guest-copy buffer entry size) cell_ok)
-                   (t (if (= push 1) (guest-copy entry buffer size) (guest-copy buffer entry size))
-                      (mem-write 32 (+ q (if (= push 1) 4 0)) (if (>= (+ mine 1) d2) 0 (+ mine 1)))
-                      (sq-wake q)
-                      cell_ok))))))))
+           (let ((woke 0) (wtask 0) (wwid 0))
+             (declare (type (unsigned-byte 8) woke) (type (unsigned-byte 32) wtask wwid))
+             (let ((r (spu-shared-line q
+                        (let* ((pop (mem-read 32 q)) (pushed (mem-read 32 (+ q 4)))
+                               (size (mem-read 32 (+ q 8))) (depth (mem-read 32 (+ q #xC))) (d2 (* 2 depth))
+                               (used (mod (- (+ (sq-ptr pushed) d2) (sq-ptr pop)) d2))
+                               (mine (if (= push 1) pushed pop))
+                               (entry (+ (wrap 32 (mem-read 64 (+ q #x10))) (* (mod mine depth) size))))
+                          (cond ((logbitp 31 mine) cell_spurs_task_error_busy)          ; the PPU's own side is open
+                                ((if (= push 1) (>= used depth) (= used 0))
+                                 (if (= blocking 0) cell_spurs_task_error_again (hle-retry cpu q)))
+                                ((= peek 1) (guest-copy buffer entry size) cell_ok)
+                                (t (if (= push 1) (guest-copy entry buffer size) (guest-copy buffer entry size))
+                                   (mem-write 32 (+ q (if (= push 1) 4 0)) (if (>= (+ mine 1) d2) 0 (+ mine 1)))
+                                   (when (> (mem-read 8 (+ q #x30)) 0)
+                                     (setq woke 1 wtask (mem-read 8 (+ q #x31)) wwid (mem-read 8 (+ q #x51))))
+                                   cell_ok))))))
+               (when (= woke 1) (sq-wake-task q wtask wwid))
+               r))))))
 
 (defhle "cellSpurs" "cellSpursQueuePushBody" ((q u32) (buffer u32) (blocking u32))
   (sq-transfer cpu q buffer 1 0 blocking))
@@ -1454,7 +1464,8 @@
         (t (let ((dir (mem-read 8 (+ ef ef-direction))))
              (if (not (or (= dir ef-ppu2spu) (= dir ef-any2any)))
                  cell_spurs_task_error_perm
-                 (progn
+                 (let ((wake-mask 0) (wake-q obj-max))
+                   (declare (type (unsigned-byte 32) wake-mask wake-q))
                    (spu-shared-line ef
                      (let* ((events (logior (mem-read 16 (+ ef ef-events)) bits))
                             (used (mem-read 16 (+ ef ef-spu-task-used-wait-slots)))
@@ -1477,7 +1488,8 @@
                                  (when auto (setq events (logand events (lognot got))))
                                  (when (< ts spurs-ts-max)
                                    (let ((tk (spurs-tk-find ts (mem-read 8 (+ ef ef-spu-task-id i)))))
-                                     (when (< tk spurs-tk-max) (spurs-signal tk)))))))))
+                                     (when (< tk spurs-tk-max)
+                                       (setq wake-mask (logior wake-mask (ash 1 tk)))))))))))
                        (mem-write 16 (+ ef ef-spu-task-pending-recv) pending)
                        (when (and (= dir ef-any2any) (= (mem-read 8 (+ ef ef-ppu-pending-recv)) 0))
                          (let ((pwant (mem-read 16 (+ ef ef-ppu-wait-mask))))
@@ -1491,8 +1503,11 @@
                                  (mem-write 8 (+ ef ef-ppu-pending-recv) 1)
                                  (mem-write 16 (+ ef ef-pending-recv-task-events (* 2 pslot)) got)
                                  (when auto (setq events (logand events (lognot got))))
-                                 (let ((q (obj-find (mem-read 32 (+ ef ef-event-queue-id)) obj-equeue)))
-                                   (when (< q obj-max) (eq-send q 0 0 0 0))))))))
+                                 (setq wake-q (obj-find (mem-read 32 (+ ef ef-event-queue-id)) obj-equeue)))))))
                        (mem-write 16 (+ ef ef-events) events)
                        0))
+                   (when (/= wake-mask 0)
+                     (dotimes (tk spurs-tk-max)
+                       (when (logbitp tk wake-mask) (spurs-signal tk))))
+                   (when (< wake-q obj-max) (eq-send wake-q 0 0 0 0))
                    cell_ok))))))

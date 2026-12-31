@@ -41,6 +41,10 @@ xspe_eval_test(hle_codec ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode
 xspe_eval_test(hle_gcmstream ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
     ${hle_tests}/check.lisp ${hle_tests}/gcmstream.lisp)
 
+# SPURS non-nested line locks, SPU event mailboxes, restart cleanup, event queue destroy with SPU waiters, and mfc-later-p.
+xspe_eval_test(hle_spurslock ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+    ${hle_tests}/check.lisp ${hle_tests}/spurslock.lisp)
+
 # The flip log: a line per flip with the RSX's counts and the time each part spent.
 xspe_eval_test(hle_timeline ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
     ${hle_tests}/timeline.lisp)

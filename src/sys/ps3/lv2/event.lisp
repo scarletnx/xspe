@@ -84,14 +84,26 @@
                          (aref *obj-key* slot) key
                          (aref *obj-name* slot) (guest-ref sys-event-queue-attribute name attr))))))))
 
+;; SPU threads waiting on an event queue in stop 0x110 (sputhr.lisp defines both again).
+(declaim (notinline sputhr-eq-waiters sputhr-eq-cancel))
+(defun sputhr-eq-waiters (s)
+  (declare (type (unsigned-byte 32) s) (ignore s))
+  0)
+(defun sputhr-eq-cancel (s)
+  (declare (type (unsigned-byte 32) s) (ignore s))
+  nil)
+
 (deflv2 "sys_event_queue_destroy" ; equeue-id mode
   (let ((s (obj-find equeue-id obj-equeue)))
     (cond ((= s obj-max) cell_esrch)
-          ((and (/= mode sys_event_queue_destroy_force) (> (sched-waiters wait-equeue s) 0)) cell_ebusy)
+          ((and (/= mode sys_event_queue_destroy_force)
+                (or (> (sched-waiters wait-equeue s) 0) (> (sputhr-eq-waiters s) 0)))
+           cell_ebusy)
           (t (loop
                (let ((w (sched-waiter wait-equeue s sys_sync_fifo)))
                  (when (>= w ppu-thread-max) (return))
                  (sched-wake w cell_ecanceled)))
+             (sputhr-eq-cancel s)
              ;; ports and timers connected to it are disconnected
              (dotimes (i obj-max)
                (when (and (= (aref *obj-kind* i) obj-eport) (= (ep-queue i) (+ s 1)))
