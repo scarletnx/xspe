@@ -20,6 +20,9 @@ name: dist
 on:
   push:
     branches: [main]
+    # a push of only these builds nothing: no archive is made from them. Two carry them along: DOS's src/, which is the
+    # commit's whole tree, and each README's commit; both are then the last built push's. The nightly takes every commit
+    paths-ignore: ['tests/**', 'docs/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md']
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:

@@ -4,12 +4,14 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-PUBLISH = Path(__file__).resolve().parent.parent / 'dist' / 'publish.py'
+ROOT = Path(__file__).resolve().parents[2]
+PUBLISH = ROOT / 'tools' / 'dist' / 'publish.py'
 OLD, NEW = '1' * 40, '2' * 40
 GH = '''#!/bin/sh
 echo "$*" >>"$GH_LOG"
@@ -67,5 +69,19 @@ for channel in ('edge', 'nightly'):
     status, calls, notes, err = publish(channel, ['macos-arm64'], '--require', 'linux-x86_64', 'macos-arm64')
     assert status == 1 and 'no archive of linux-x86_64 under' in err, (status, err)
     assert not calls, calls
+
+# what a push may change without an archive being made (dist.yml, paths-ignore): the scripts that make one read none of it
+workflow = ROOT / '.github/workflows/dist.yml'
+line = re.search(r"^ *paths-ignore: \[(.*)\]$", workflow.read_text(), re.M)
+assert line, 'dist.yml has no paths-ignore'
+ignored = [p.removesuffix('/**') for p in re.findall(r"'([^']+)'", line[1])]
+assert 'tests' in ignored and 'docs' in ignored, ignored
+for script in (workflow, *sorted((ROOT / 'tools/dist').glob('*.sh'))):
+    for n, text in enumerate(script.read_text().splitlines(), 1):
+        if text.lstrip().startswith('#') or 'paths-ignore:' in text:
+            continue
+        for p in ignored:
+            assert not re.search(r'(?<![\w.-])(?:\$\{?\w+\}?/|\./)?' + re.escape(p) + r'(?:/|(?=[\s"\']|$))', text), \
+                f'{script.name}:{n} reads {p}, whose pushes make no archive: {text.strip()}'
 
 print('test-dist-publish: ok')
