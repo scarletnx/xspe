@@ -17,9 +17,14 @@
 ;;; (14h) has a bit set for each step-down regulator that is NOT in
 ;;; regulation; each LDO's CFG2 (LDOn at 24h + 2n) has POK (bit 3) while it
 ;;; is; CID4 (5Ch) is the OTP version, 35h on the original Switch's part
-;;; (max7762x.c checks it before it sets its defaults).
+;;; (max7762x.c checks it before it sets its defaults). ONOFFIRQ (0Bh) has
+;;; what switched the board on: the machine starts as when its power button
+;;; was pressed (EN0_R, bit 3), and a read clears it, as IRQTOP. With no
+;;; cause there the console takes its start for none of the user's and goes
+;;; to sleep once its services run. IRQTOP does not show it.
 
 (defconstant +max77620-irqtop+ #x05)
+(defconstant +max77620-onoffirq+ #x0B)
 (defconstant +max77620-statsd+ #x14)
 (defconstant +max77620-sd0+ #x16)
 (defconstant +max77620-sd3+ #x19)
@@ -38,6 +43,7 @@
   (declare (type i2c-bus bus) (type u32 i))
   (setq *max77620-sft-rst* 0 *max77620-pwr-off* 0)
   (setf (i2c-reg8 bus i +max77620-irqtop+) 0)
+  (setf (i2c-reg8 bus i +max77620-onoffirq+) #x08)  ; EN0_R: the power button
   (setf (i2c-reg8 bus i +max77620-statsd+) 0)
   (dotimes (n 9)                                  ; LDO0-LDO8: in regulation
     (setf (i2c-reg8 bus i (+ +max77620-ldo0-cfg2+ (* 2 n))) #x08))
@@ -76,9 +82,9 @@
 
 (defun max77620-read (bus i reg)
   (declare (type i2c-bus bus) (type u32 i reg))
-  ;; IRQTOP (05h): read-to-clear
-  (when (= reg +max77620-irqtop+)
-    (setf (i2c-reg8 bus i +max77620-irqtop+) 0))
+  ;; IRQTOP (05h), ONOFFIRQ (0Bh): read-to-clear
+  (when (or (= reg +max77620-irqtop+) (= reg +max77620-onoffirq+))
+    (setf (i2c-reg8 bus i reg) 0))
   nil)
 
 ;;; ---- MAX77620's real-time clock, at its own address --------------------------------------------

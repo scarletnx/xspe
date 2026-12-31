@@ -105,6 +105,10 @@
   (check "MAX77620 IRQTOP read-to-clear returns latched bits then 0"
          (list (i2c5-read-reg #x3C #x05) (i2c5-read-reg #x3C #x05))
          '(#x15 #x00))
+  ;; MAX77620 ONOFFIRQ (0Bh): after a reset the power button (EN0_R), until it is read
+  (check "MAX77620 ONOFFIRQ says the power button once, then 0"
+         (list (i2c5-read-reg #x3C #x0B) (i2c5-read-reg #x3C #x0B))
+         '(#x08 #x00))
   ;; MAX77620 ONOFFCNFG1 (41h): SFT_RST (bit 7 self-clears) and PWR_OFF (bit 1)
   (i2c5-write-reg #x3C #x41 #x80)
   (let ((sft-reg (i2c5-read-reg #x3C #x41))
