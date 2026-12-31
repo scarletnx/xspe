@@ -1,0 +1,17 @@
+ok GATE low holds the count
+ok high, it runs
+ok low again, it stands
+ok and goes on from there
+ok a control word keeps the count until one is written
+ok BCD counts in decades
+ok a one-shot waits for GATE
+ok and OUT is low for its count
+ok IR1's vector
+ok IR1 in service holds IR5 up
+ok masked, in special mask mode, it does not
+ok out of that mode it does again
+ok a request withdrawn before its acknowledge
+ok UIP is not shown unless asked for
+ok it is up before the second ends
+ok and down after
+[exit 0]

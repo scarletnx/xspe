@@ -1871,10 +1871,12 @@ foreach(area
         dev/storage/nvme
         dev/storage/pflash
         dev/storage/romflash
+        dev/misc/hwmon
         dev/storage/scsi
         dev/storage/sdhci
         dev/storage/virtblk
         dev/timer/hpet
+        dev/timer/i8254
         dev/timer/rcnt
         dev/usb/core
         dev/usb/ehci
