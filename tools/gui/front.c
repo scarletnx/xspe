@@ -662,6 +662,8 @@ static const GameExt exts[] = {
 	{"md", IC_CART, "md"},
 	{"gen", IC_CART, "md"},
 	{"smd", IC_CART, "md"},
+	{"sms", IC_CART, "sms"},
+	{"pce", IC_CART, "pce"},
 	{"a26", IC_CART, "a2600"},
 	{"elf", IC_PROGRAM, "ps3 ps2 ps1 psp"},
 	{"self", IC_PROGRAM, "ps3"},
@@ -676,6 +678,7 @@ static const GameExt exts[] = {
 	{"exe", IC_PROGRAM, "win32 ps1"},
 	{"dol", IC_PROGRAM, "gc"},
 	{"pbp", IC_PROGRAM, "psp"},
+	{"prg", IC_PROGRAM, "c64"},
 	{"jar", IC_PROGRAM, "jvm"},
 	{"swf", IC_PROGRAM, "flash"},
 };

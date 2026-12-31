@@ -2,8 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 (in-package :gui.xmb)
 
-(declaim (type u32 *touch-overlay-set*))
+(declaim (type u32 *touch-overlay-set* *touch-input*))
 (defparameter *touch-overlay-set* 0)    ; 1 when touch.overlay was explicitly set in config
+(defparameter *touch-input* 0)          ; 1 while sticky touch input mode is active (Android or last input finger)
 
 (defun touch-overlay-default-mode (force-touch once configured current-mode host)
   "Resolve initial touch overlay mode (0 off, 1 auto, 2 forced on).
@@ -88,11 +89,23 @@
   1)
 
 (defun start-folder (at)
-  "where the browser begins with no word of it: the user's own folder, else the one that the menu was started in -> its length"
+  "where the browser begins with no word of it: the user's own folder, else Android storage or '/' -> its length"
   (declare (type u32 at))
   (let ((n (host-user-dir user-home at (- slot-size 1))))
     (declare (type s32 n))
-    (if (<= n 0) (put-literal at ".") (progn (mem-write 8 (+ at n) 0) (wrap 32 n)))))
+    (when (> n 0) (mem-write 8 (+ at n) 0) (return-from start-folder (wrap 32 n)))
+    ;; Without HOME (e.g. Android), probe standard user storage before falling back to "/".
+    (let ((probe (stage-alloc slot-size)))
+      (declare (type u32 probe))
+      (macrolet ((try-dir (lit)
+                   `(let ((m (put-literal at ,lit)))
+                      (declare (type u32 m))
+                      (when (and (/= probe 0) (>= (the s32 (host-file-dirent at m 0 probe slot-size)) 0))
+                        (return-from start-folder m)))))
+        (try-dir "/storage/emulated/0")
+        (try-dir "/sdcard")
+        (try-dir "/")))
+    (put-literal at "/")))
 
 (defun start-settings (at)
   "the settings with no word of them: xspe.conf in the folder where the menu was started, when it is there; else xmb.cfg among the
@@ -221,25 +234,40 @@
            (when (/= panel 0) (setf (ui-panel ui) 0))
            (setf (ui-category ui) (+ k 1) (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))
            (lists-make ui))))
-      ;; 7. Back tap on top status bar or footer left when panel is open
-      ((and (/= panel 0) (= 0 (ui-ed-act ui))
-            (or (< py (float *head* 1d0))
-                (and (>= py (float *foot-y* 1d0)) (< px (/ (float *cv-w* 1d0) 4d0)))))
+      ;; 7. Back tap on top status bar (when panel open) or footer left (Back / HOME)
+      ((and (= 0 (ui-ed-act ui))
+            (or (and (/= panel 0) (< py (float *head* 1d0)))
+                (and (or (/= panel 0) (/= c cat-games))
+                     (>= py (float *foot-y* 1d0)) (< py (float (+ *foot-y* *foot*) 1d0))
+                     (< px (/ (float *cv-w* 1d0) 4d0)))))
        (xmb-event ui key-esc))
       ;; 8. Log panel ignores body taps
       ((= panel panel-log) nil)
-      ;; 9. 3DS HOME Square Tile Grid tap (first tap focuses, second tap opens/plays)
+      ;; 9. 3DS HOME Square Tile Grid tap (first-start cards open immediately; games focus then play)
       ((and (= panel 0) (= 0 (ui-ed-act ui)) (= 1 (home-grid-active-p ui)))
        (let ((slot (grid-tile-at ui px py))
              (n (tb-n *items*)))
          (declare (type s32 slot) (type u32 n))
-         (when (and (>= slot 0) (< slot (the s32 n)))
-           (let ((row (+ slot 1)))
-             (declare (type u32 row))
-             (if (= row (aref (ui-cursor ui) (+ c 1)))
-                 (xmb-event ui key-enter)
-                 (setf (aref (ui-cursor ui) (+ c 1)) row
-                       (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1))))))))
+         (cond
+           ((and (= 0 (ui-games ui)) (>= slot 0) (< slot 3))
+            (cond ((= slot 0)
+                   (setf (aref (ui-cursor ui) (+ c 1)) 1)
+                   (xmb-event ui key-enter))
+                  ((= slot 1)
+                   (setf (ui-category ui) (min *bar-n* 2)
+                         (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))
+                   (lists-make ui))
+                  (t
+                   (setf (ui-category ui) *bar-n*
+                         (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))
+                   (lists-make ui))))
+           ((and (>= slot 0) (< slot (the s32 n)))
+            (let ((row (+ slot 1)))
+              (declare (type u32 row))
+              (if (= row (aref (ui-cursor ui) (+ c 1)))
+                  (xmb-event ui key-enter)
+                  (setf (aref (ui-cursor ui) (+ c 1)) row
+                        (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))))))))
       ;; 10. Flat-Row List tap
       (t (let* ((pos (aref *move* (if (= panel 0) (+ move-items c 1) move-rows)))
                 (n (if (= panel 0) (tb-n *items*) (tb-n *rows*)))
@@ -324,17 +352,20 @@
   nil)
 
 (defun xmb-pointer-kind (ui down kind x y)
-  "Route pointer/touch input (DOWN 0/1, KIND 0=mouse 1=finger, logical X/Y 0..1000) through the touch overlay, then to the lists."
+  "Route pointer/touch input (DOWN 0/1, KIND 0=mouse 1=finger, logical X/Y 0..1000).
+   In the menu, auto-mode touch overlay stays hidden so direct tap/drag drives HOME and lists;
+   only explicitly forced mode (tp-mode 2) intercepts menu touches."
   (declare (type xmb ui) (type u32 down kind x y))
+  (cond ((= kind 1) (setq *touch-input* 1))
+        ((and (= down 1) (/= *system* (system-number "android"))) (setq *touch-input* 0)))
   (let ((pad (ui-pad ui)))
-    (if (/= 0 (tp-mode pad))
+    (if (= 2 (tp-mode pad))
         (let ((was (tp-active pad)))
           (declare (type u32 was))
           (touch-update-kind pad down kind x y)
           (cond ((/= 0 (tp-pressed pad))
                  (if (/= 0 (logand touch-menu-bit (tp-pressed pad)))
-                     (cond ((/= 0 (ui-panel ui)) (xmb-event ui 41))
-                           ((= 1 (tp-mode pad)) (setf (aref pad 1) 0)))
+                     (when (/= 0 (ui-panel ui)) (xmb-event ui 41))
                      (let ((k (touch-button-key (tp-active pad))))
                        (declare (type u32 k))
                        (when (/= k 0) (xmb-event ui k)))))
@@ -361,6 +392,7 @@
         (declare (type u32 key))
         (unless (logbitp 16 key) (return))
         (setq had-key 1)
+        (when (/= *system* (system-number "android")) (setq *touch-input* 0))
         (xmb-event ui (ldb (byte 16 0) key))
         (when (/= 0 (ui-quit ui)) (return))))
     (when (/= 0 (ui-quit ui)) (return-from xmb-frame 0))

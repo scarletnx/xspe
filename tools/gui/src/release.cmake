@@ -75,7 +75,8 @@ function(xspe_xmb_release_add system)
     file(MAKE_DIRECTORY ${dir})
     xspe_gui_program(program SYSTEM ${gui_system} WINDOW ${window} PRESENTER sw DIR ${dir} TARGET xspe_xmb_program_${system})
     set(lisp ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
-        ${XSPE_PRESENT_SW} ${XSPE_GUI} ${program} ${PROJECT_SOURCE_DIR}/tools/gui/src/present.lisp)
+        ${XSPE_PRESENT_SW} ${XSPE_GUI} ${program} ${PROJECT_SOURCE_DIR}/tools/gui/src/mscr.lisp
+        ${PROJECT_SOURCE_DIR}/tools/gui/src/present.lisp)
     xspe_write_rsp(${dir}/lisp.rsp ${lisp})
     add_custom_command(OUTPUT ${dir}/xmb.c
         COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${dir}/xmb.c ${xspe_ctil_cache_args} -R ${resolute},screen --prefix xmb
@@ -86,8 +87,14 @@ function(xspe_xmb_release_add system)
     list(APPEND xmb_4 ${defs})
     list(TRANSFORM xmb_3 PREPEND ${rt}/)
     list(TRANSFORM xmb_4 PREPEND -D)
+    get_filename_component(gui ${PROJECT_SOURCE_DIR}/tools/gui ABSOLUTE)
+    set(menu_win_inc)
+    if(system STREQUAL "windows")
+        set(menu_win_inc -I${gui}/win)
+    endif()
     set(menu -std=gnu99 -ffp-contract=off -DCTIL_PREFIX=xmb -DCTIL_AUDIO_NONE -DCTIL_WINDOW_NO_VULKAN "-DCTIL_WINDOW_HOST=\\\"${window}\\\"" ${xmb_4}
-        -I${rt}/common -I${rt}/unix -I${rt}/${resolute} -I${rt}/screen -I${rt}/window -I${rt}/android ${dir}/xmb.c ${xmb_3} ${xmb_5})
+        -I${gui} ${menu_win_inc} -I${rt}/common -I${rt}/unix -I${rt}/${resolute} -I${rt}/screen -I${rt}/window -I${rt}/android
+        -include ${gui}/src/mscr.h ${dir}/xmb.c ${gui}/src/mscr.c ${gui}/gscreen.c ${xmb_3} ${xmb_5})
     list(JOIN menu "\n" menu)
     file(CONFIGURE OUTPUT ${dir}/menu.rsp CONTENT "${menu}\n")
     # what makes emulators from the menu

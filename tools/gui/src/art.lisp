@@ -234,17 +234,11 @@
   "1 when at least 2 corners of RGBA image SRC (SW x SH) have alpha < 128 (transparent Clear Logo)."
   (declare (type u32 src sw sh))
   (when (or (< sw 4) (< sh 4)) (return-from art-is-transparent-logo 0))
-  (let ((tr 0)
-        (a0 (ash (mem-read 32 src :le) -24))
-        (a1 (ash (mem-read 32 (+ src (* 4 (- sw 1))) :le) -24))
-        (a2 (ash (mem-read 32 (+ src (* 4 (* (- sh 1) sw))) :le) -24))
-        (a3 (ash (mem-read 32 (+ src (* 4 (+ (* (- sh 1) sw) (- sw 1)))) :le) -24)))
-    (declare (type u32 tr a0 a1 a2 a3))
-    (when (< a0 128) (setq tr (+ tr 1)))
-    (when (< a1 128) (setq tr (+ tr 1)))
-    (when (< a2 128) (setq tr (+ tr 1)))
-    (when (< a3 128) (setq tr (+ tr 1)))
-    (if (>= tr 2) 1 0)))
+  (macrolet ((count-transparent-corners (&rest offsets)
+               `(+ ,@(loop for off in offsets
+                           collect `(if (< (ash (mem-read 32 (+ src (* 4 ,off)) :le) -24) 128) 1 0)))))
+    (if (>= (count-transparent-corners 0 (- sw 1) (* (- sh 1) sw) (+ (* (- sh 1) sw) (- sw 1))) 2)
+        1 0)))
 
 (defun art-store-rgba (slot src sw sh)
   "Store RGBA image SRC (SW x SH) into thumbnail SLOT -> 1 or 0."

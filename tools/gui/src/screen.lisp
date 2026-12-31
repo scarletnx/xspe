@@ -172,15 +172,17 @@
 (defun screen-draw (ui seconds)
   "the picture at the time SECONDS"
   (declare (type xmb ui) (type double-float seconds))
+  (setq *cur-motion* (edited ui act-motion set-motion))
   (look-step ui seconds)
   (let ((g (ground-shown ui)) (light (aref *move* move-light))
+        (t-sec (if (> (resolve-motion-scale) 0d0) seconds 0d0))
         (theme (edited ui act-theme set-theme))
         (vis (edited ui act-vision set-vision)))
-    (declare (type u32 g theme vis) (type double-float light))
+    (declare (type u32 g theme vis) (type double-float light t-sec))
     (setq *cur-vision* vis
           *cur-theme* (resolve-theme theme))
-    (cond ((= g ground-waves) (waves seconds light))
-          ((= g ground-wave) (part part-waves (wave-spans (* seconds 0.6d0)))
+    (cond ((= g ground-waves) (waves t-sec light))
+          ((= g ground-wave) (part part-waves (wave-spans (* t-sec 0.6d0)))
                              (part part-ground (ground *cur-theme* 1 light)))
           ((= g ground-gradient) (part part-ground (ground *cur-theme* 0 light)))
           (t (part part-ground (fill-box 0 0 *cv-w* *cv-h* (th th-bottom) 255))))
@@ -197,12 +199,13 @@
   nil)
 
 (defun screen-alive (ui)
-  "1 when the ground or subtle focus pulse moves by itself; it stands still while a game runs"
+  "1 when a visible ground wave or subtle focus pulse moves by itself; 0 under Reduced Motion or while a game runs."
   (declare (type xmb ui))
   (let ((g (ground-shown ui)))
     (if (and (= *running* 0)
-             (or (and (/= g ground-gradient) (/= g ground-flat))
-                 (and (= (home-grid-active-p ui) 1) (> (resolve-motion-scale) 0d0))))
+             (> (resolve-motion-scale) 0d0)
+             (or (= g ground-wave) (= g ground-waves)
+                 (= (home-grid-active-p ui) 1)))
         1 0)))
 
 (defun scale-apply (v)

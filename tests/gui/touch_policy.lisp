@@ -44,12 +44,20 @@
     (host-write-udec *touch-overlay-set*) (host-write-char 32)
     (host-write-udec (touch-overlay-default-mode 0 0 *touch-overlay-set* (tp-mode (ui-pad ui)) win-host-win))
     (host-newline)
-    ;; 4. Auto mode in xmb-pointer (mouse) vs xmb-pointer-kind (finger).
+    ;; 4. In the menu, auto mode hides the virtual gamepad on finger taps (setting sticky *touch-input*),
+    ;;    while forced mode (tp-mode 2) draws and handles the overlay.
     (touch-set-mode (ui-pad ui) 1)
+    (setq *touch-input* 0)
     (xmb-pointer ui 1 860 800)
-    (host-write-string "xmb-mouse ") (host-write-udec (tp-visible (ui-pad ui))) (host-newline)
+    (host-write-string "xmb-mouse ") (host-write-udec (tp-visible (ui-pad ui)))
+    (host-write-char 32) (host-write-udec *touch-input*) (host-newline)
     (xmb-pointer ui 0 860 800)
     (xmb-pointer-kind ui 1 1 860 800)
-    (host-write-string "xmb-finger ") (host-write-udec (tp-visible (ui-pad ui))) (host-newline)
+    (host-write-string "xmb-finger ") (host-write-udec (tp-visible (ui-pad ui)))
+    (host-write-char 32) (host-write-udec *touch-input*) (host-newline)
+    (xmb-pointer-kind ui 0 1 860 800)
+    (touch-set-mode (ui-pad ui) 2)
+    (xmb-pointer-kind ui 1 1 860 800)
+    (host-write-string "xmb-forced ") (host-write-udec (tp-visible (ui-pad ui))) (host-newline)
     (xmb-pointer-kind ui 0 1 860 800))
   0)

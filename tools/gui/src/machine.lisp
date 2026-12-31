@@ -113,7 +113,10 @@
         (setq *list-status* (table-text *rows*))
         (item (act-none) icon-info ("Not finished yet") () ((machine-text m 2)) :state row-info)
         (return-from machine-rows nil))
-      (line-parts (cond ((= now 1) (line-more "Being made")) ((= ready 1) (line-more "Ready")) (t (line-more "Not made yet"))))
+      (line-parts (cond ((= now 1) (line-more "Being made"))
+                        ((= ready 1) (line-more "Ready"))
+                        ((= 1 (able can-build)) (line-more "Not made yet"))
+                        (t (line-more "Not installed"))))
       (setq *list-status* (table-text *rows*) *list-mark* (cond ((= now 1) mark-needed) ((= ready 1) mark-good) (t mark-none)))
       ;; the modes, when there is a choice
       (when (/= 0 (logand modes (- modes 1)))

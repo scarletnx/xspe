@@ -81,10 +81,11 @@
     (xmb-event ui key-esc) (host-write-udec (ui-panel ui)) (host-newline)
     (snapshot ui)
     (xmb-event ui key-esc)
-    ;; the settings, grey where this system cannot, and a question
+    ;; the settings, grey where this system cannot, Esc returns to HOME, then Esc asks to quit
     (setq *system* (system-number "lv2"))
     (dotimes (i 9) (xmb-event ui key-right))
     (snapshot ui)
+    (xmb-event ui key-esc)
     (xmb-event ui key-esc) (snapshot ui)
     (xmb-event ui key-right) (xmb-event ui key-enter)
     (setq *system* (system-number "unix"))
