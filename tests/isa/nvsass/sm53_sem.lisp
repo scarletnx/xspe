@@ -276,6 +276,30 @@
     (want "ald rd==rc vtx 1 word 0" (r 24) #x00010020)
     (want "ald rd==rc vtx 1 word 1" (r 25) #x00010021)
     (run1 cpu 'ald :rd 24 :ra 255 :rc 1 :offset #x80 :output 1 :size 0) (want "ald.o of a vertex: refused" (sm53-exc cpu) 3)
+    ;; TES gl_TessCoord via ALD.O with non-RZ rc (SR_LANEID) at 0x2f0..0x2f4 ([NAK] from_nir.rs, [MESAGM107] readTessCoord)
+    (let ((tc (make-sm53)))
+      (setf (aref (sm53-ain tc) (ash #x2f0 -2)) #x3E800000
+            (aref (sm53-ain tc) (ash #x2f4 -2)) #x3F000000
+            (aref (sm53-r tc) 1) 0)
+      (run1 tc 'ald :rd 6 :ra 255 :rc 1 :offset #x2f0 :output 1 :size 0) (want "ald.o a[0x2f0], R1 (u)" (aref (sm53-r tc) 6) #x3E800000)
+      (run1 tc 'ald :rd 6 :ra 255 :rc 1 :offset #x2f4 :output 1 :size 0) (want "ald.o a[0x2f4], R1 (v)" (aref (sm53-r tc) 6) #x3F000000)
+      (run1 tc 'ald :rd 6 :ra 255 :rc 1 :offset #x2f0 :output 1 :size 1)
+      (want "ald.o.64 a[0x2f0], R1 (u)" (aref (sm53-r tc) 6) #x3E800000)
+      (want "ald.o.64 a[0x2f0], R1 (v)" (aref (sm53-r tc) 7) #x3F000000)
+      (run1 tc 'ald :rd 6 :ra 255 :rc 1 :offset #x2f4 :output 1 :size 1) (want "ald.o.64 a[0x2f4], R1: refused" (sm53-exc tc) 3)
+      ;; F2F_R with sat + neg-b + ftz + int-rnd (rnd=1 floor, matching #6616 real shader form)
+      (setf (aref (sm53-r tc) 7) #xBF99999A) ; -1.2f -> neg=+1.2f -> floor=1.0f -> sat=1.0f
+      (run1 tc 'f2f-r :rd 8 :rb 7 :src-fmt 2 :dst-fmt 2 :sat 1 :neg-b 1 :ftz 1 :int-rnd 1 :rnd 1)
+      (want "f2f.ftz.floor.sat -(-1.2)" (aref (sm53-r tc) 8) #x3F800000)
+      (setf (aref (sm53-r tc) 7) #xBF000000) ; -0.5f -> neg=+0.5f -> floor=0.0f -> sat=0.0f
+      (run1 tc 'f2f-r :rd 8 :rb 7 :src-fmt 2 :dst-fmt 2 :sat 1 :neg-b 1 :ftz 1 :int-rnd 1 :rnd 1)
+      (want "f2f.ftz.floor.sat -(-0.5)" (aref (sm53-r tc) 8) #x00000000)
+      (setf (aref (sm53-r tc) 7) #x3F000000) ; +0.5f -> neg=-0.5f -> floor=-1.0f -> sat=0.0f
+      (run1 tc 'f2f-r :rd 8 :rb 7 :src-fmt 2 :dst-fmt 2 :sat 1 :neg-b 1 :ftz 1 :int-rnd 1 :rnd 1)
+      (want "f2f.ftz.floor.sat -(+0.5)" (aref (sm53-r tc) 8) #x00000000)
+      (setf (aref (sm53-r tc) 7) #x80000001) ; -subnormal -> DAZ=-0.0 -> neg=+0.0 -> floor=+0.0 -> sat=+0.0
+      (run1 tc 'f2f-r :rd 8 :rb 7 :src-fmt 2 :dst-fmt 2 :sat 1 :neg-b 1 :ftz 1 :int-rnd 1 :rnd 1)
+      (want "f2f.ftz.floor.sat -(-denorm)" (aref (sm53-r tc) 8) #x00000000))
     (run1 cpu 'ald :rd 24 :ra 255 :rc 255 :offset #x3FC :size 1) (want "ald past 0x3fc: refused" (sm53-exc cpu) 3)
     ;; IPA.html: the space's word; multiply mode times Rb; .SAT; the IDX form at Ra + attr
     (run1 cpu 'ipa :rd 25 :ra 255 :rb 255 :attr #x88 :mode 2 :pred-d 7) (want "ipa.constant a[0x88]" (r 25) #x40400000)

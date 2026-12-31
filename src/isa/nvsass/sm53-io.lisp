@@ -22,8 +22,12 @@
 ;;;; tools/sailscaf/sm53.names; sm53_witness checks them):
 ;;;;
 ;;;;   ALD  SIZE+1 words from Ra + OFFSET (a byte address) to Rd..; OUTPUT
-;;;;        reads AOUT (a control program's own outputs); RC the vertex of
-;;;;        a stage between the vertex and pixel stages; PATCH a patch word
+;;;;        reads AOUT (a control program's own outputs), or in tessellation
+;;;;        evaluation with non-RZ RC (SR_LANEID) reads gl_TessCoord at
+;;;;        0x2f0-0x2f4 ([NAK] from_nir.rs nir_intrinsic_load_tess_coord_xy,
+;;;;        [MESAGM107] nv50_ir_lowering_nvc0.cpp readTessCoord, [OPENGPUDOC]
+;;;;        Shader-Program-Header.html); RC the vertex of a stage between the
+;;;;        vertex and pixel stages; PATCH a patch word
 ;;;;   AST  SIZE+1 words of Rd.. to AOUT at Ra + OFFSET; RC and PATCH as ALD
 ;;;;   IPA  the word at ATTR (IDX: Ra + ATTR), MODE 0 pass, 1 multiply, 2
 ;;;;        constant, 3 sc; SAMPLE 0 default, 1 centroid, 2 offset (Rc);
@@ -35,10 +39,12 @@
 ;;;;        PRED-D a predicate it writes
 ;;;;
 ;;;; Not described (refused, :not-described): a patch word with non-RZ vertex
-;;;; index RC, an address past 0x3FC, IPA's sc mode and its reserved sample
-;;;; mode 3, a predicate written (PRED-D other than PT, which Mesa always
-;;;; writes), PIXLD's value 0 and an address other than RZ + 0. The low two
-;;;; bits of an address are dropped, as ScarletNX's translator drops them.
+;;;; index RC, ALD.O with non-RZ RC outside 0x2f0-0x2f4 (TCS cross-lane output
+;;;; load indexed by lane ID, [NAK] nak_nir_lower_vtg_io.c), an address past
+;;;; 0x3FC, IPA's sc mode and its reserved sample mode 3, a predicate written
+;;;; (PRED-D other than PT, which Mesa always writes), PIXLD's value 0 and an
+;;;; address other than RZ + 0. The low two bits of an address are dropped, as
+;;;; ScarletNX's translator drops them.
 ;;;;
 ;;;; HYPOTHESIS: IPA's IDX form reads Ra + ATTR, as Mesa's emitter writes
 ;;;; both; envytools prints only Ra for it, and ScarletNX reads Ra alone.
@@ -90,21 +96,24 @@
        (raise :not-described)
        (progn ,@body)))
 
-;;; ---- ALD, AST ([SCARLETNX] execute_ALD, execute_AST) ---------------------------
+;;; ---- ALD, AST ([SCARLETNX] execute_ALD, execute_AST; [NAK] from_nir.rs; [MESAGM107] readTessCoord)
 (defsm53 ald (:doc "ALD: attribute words to registers")
   (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (+ size 1)))
-    (if (and (/= rc 255) (or (= patch 1) (= output 1)))
+    (if (or (and (/= rc 255) (= patch 1))
+            (and (/= rc 255) (= output 1) (or (< a #x2f0) (> size 1) (> a (- #x2f4 (* 4 size))))))
         (raise :not-described)
         (with-attr (a n)
           (let ((v (if (/= rc 255) (reg gpr rc) 0)))
             (declare (type (unsigned-byte 32) v))
             (set-reg gpr rd
-                     (cond ((= output 1) (aout-word a))
+                     (cond ((and (= output 1) (/= rc 255)) (ain-word a))
+                           ((= output 1) (aout-word a))
                            ((/= rc 255) (shade-input-v (ash a -2) v))
                            (t (ain-word a))))
             (when (>= size 1)
               (set-reg gpr (wrap 8 (+ rd 1))
-                       (cond ((= output 1) (aout-word (+ a 4)))
+                       (cond ((and (= output 1) (/= rc 255)) (ain-word (+ a 4)))
+                             ((= output 1) (aout-word (+ a 4)))
                              ((/= rc 255) (shade-input-v (ash (+ a 4) -2) v))
                              (t (ain-word (+ a 4))))))
             (when (>= size 2)

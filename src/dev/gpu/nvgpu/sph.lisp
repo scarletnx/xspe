@@ -682,7 +682,8 @@
        (when (or ps (/= (mxs :vtg words shader-type) (mxsv :vtg shader-type tessellation)))
          (mx-sph-refuse +sph-refused-type+ 0))
        (setf (sif-tess-patch-attrs f) (logand (mxs :vtg words per-patch-attribute-count) #xFF))
-       ;; TES inputs: tessellation levels (0x10..0x24), tess-coord (0x2f0..0x2f4), plus VTG per-vertex inputs
+       ;; TES inputs: tessellation levels (0x10..0x24), tess-coord (0x2f0..0x2f4, which hardware TES SPHs
+       ;; mark in OMAP as OmapTessellationEvaluationPointU/V per [NAK] from_nir.rs:4656), plus VTG inputs
        (when (/= (logior (mx-sph-input words #x10) (mx-sph-input words #x14)
                          (mx-sph-input words #x18) (mx-sph-input words #x1c))
                  0)
@@ -693,7 +694,9 @@
          (shade-iface-input f ins (gfx-code shade-slot tess-level-inner) 0 0)
          (dotimes (c 2) (mx-sph-in in-map in-scale (+ #x20 (* 4 c)) ins c 0))
          (setq ins (+ ins 1)))
-       (when (/= (logior (mx-sph-input words #x2f0) (mx-sph-input words #x2f4)) 0)
+       (when (/= (logior (mx-sph-input words #x2f0) (mx-sph-input words #x2f4)
+                         (mx-sph-output words #x2f0) (mx-sph-output words #x2f4))
+                 0)
          (shade-iface-input f ins (gfx-code shade-slot tess-coord) 0 0)
          (mx-sph-in in-map in-scale #x2f0 ins 0 0)
          (mx-sph-in in-map in-scale #x2f4 ins 1 0)
@@ -702,10 +705,11 @@
          (declare (type (unsigned-byte 32) next err-k err-a))
          (when (/= err-k 0) (mx-sph-refuse err-k err-a))
          (setq ins next))
-       ;; TES outputs: refuse unplaced ranges; accept VTG per-vertex outputs
+       ;; TES outputs: refuse unplaced ranges; accept VTG per-vertex outputs (and OmapTessellationEvaluationPointU/V at 0x2f0..0x2f4)
        (let ((gap (min (mx-sph-omap-gap words 0 #x60)
                        (mx-sph-omap-gap words #x2e0 #x2e8)
-                       (mx-sph-omap-gap words #x2ec #x300)
+                       (mx-sph-omap-gap words #x2ec #x2f0)
+                       (mx-sph-omap-gap words #x2f8 #x300)
                        (mx-sph-omap-gap words #x3a0 #x400))))
          (declare (type (unsigned-byte 32) gap))
          (when (< gap #x400) (mx-sph-refuse +sph-refused-output+ gap)))

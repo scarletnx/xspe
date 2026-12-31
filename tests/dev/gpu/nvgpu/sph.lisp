@@ -422,6 +422,21 @@
   (want "tess params: spacing frac-odd" (sif-tess-spacing f) (gfx-code tess-spacing frac-odd))
   (want "tess params: winding ccw" (sif-tess-winding f) (gfx-code tess-winding ccw))
   (want "tess params: point-mode 1" (sif-tess-point-mode f) 1))
+;; TES SPH with OmapTessellationEvaluationPointU/V (0x2f0-0x2f4 in OMAP: word 18 bits 12-13, per [NAK] from_nir.rs:4656)
+(defparameter *tes-omap-tc*
+  (sph 0 (logior #x20061 (ash 3 10))
+       5 #xF0000000
+       13 #x0000F000
+       18 #x00003000))
+(let ((f (make-shade-iface))
+      (im (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (is (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (ow (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
+      (og (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0)))
+  (want "iface tes omap-tc: taken" (mx-sph-iface *tes-omap-tc* (gfx-code shade-stage tess-eval) f im is ow og) 1)
+  (want "iface tes omap-tc: in slot 0 tess-coord" (aref (sif-in-kind f) 0) (gfx-code shade-slot tess-coord))
+  (want "iface tes omap-tc: in-map[0x2f0]" (aref im (ash #x2f0 -2)) 1)
+  (want "iface tes omap-tc: in-map[0x2f4]" (aref im (ash #x2f4 -2)) 2))
 (want "iface tcs as a tes program: the type" (iface *tcs* (gfx-code shade-stage tess-eval)) #x4000)
 
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

@@ -159,6 +159,10 @@
                  (f2f-r :rd 6 :rb 3 :src-fmt 2 :dst-fmt 2 :ftz 1)
                  (f2i-r :rd 7 :rb 3 :ftz 1)
                  (exit)))
+  (dx-run-case "cs-f2f-ftz-sat" xl
+               '((f2f-r :rd 6 :rb 1 :src-fmt 2 :dst-fmt 2 :sat 1 :neg-b 1 :ftz 1 :int-rnd 1 :rnd 1)
+                 (iadd-r :rd 0 :ra 6 :rb 0)
+                 (exit)))
   (dx-run-case "cs-floats-pres" xl
                '((fadd-r :rd 2 :ra 0 :rb 1)
                  (fmul-r :rd 3 :ra 2 :rb 0)

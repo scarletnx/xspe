@@ -2537,6 +2537,13 @@ they belong to.
   (`iadd64`) and `hw_tests.rs` (`test_op_iadd2x`, `test_iadd64`): IADD's negation with .X is the NOT of the operand,
   with no 1 of its own (src/isa/nvsass/sm53-int.lisp, INT-ADD). [MESAGM107]'s tree at that tag agrees:
   `nv50_ir_build_util.cpp`, `split64BitOpPostRA`.
+  Also read at tag `mesa-26.3.1`: `from_nir.rs` (SHA-256
+  `28b9b1e07654d32d9b8c3fdd2e26c5bde698f6960346f411e35c7e497ed0e7a0`, `nir_intrinsic_load_tess_coord_xy` and
+  `parse_shader`) and `nak_nir_lower_vtg_io.c` (SHA-256
+  `a486d58b8e2b4ea91e25ffb9fcd043da422df18b558d8ead819ac046b3a05ee5`, `tess_ctrl_output_vtx`): tessellation
+  evaluation shaders load `gl_TessCoord` (`0x2f0`/`0x2f4`) via `ALD.O` (`output = 1`) indexed by `SR_LANEID` and
+  mark `0x2f0..0x2f4` in SPH `OMAP`, while tessellation control cross-lane `ALD.O` indexes outputs by lane ID
+  (src/isa/nvsass/sm53-io.lisp, src/dev/gpu/nvgpu/sph.lisp).
 - **[MESAMME]** Mesa's macro unit of the Turing and later 3D engines,
   `src/nouveau/mme/`, MIT (copyright 2022 Collabora, Ltd.); read in the
   scarletnx/mesa fork at commit `ddccd84425715d8b60525627bcd526800b863235`.
@@ -2593,7 +2600,9 @@ they belong to.
   `78208c342ee274d33725a73b49a8e4a5bc9094ee5734f2318577e653784ae41b`:
   the lowering of a 64-bit SHR sets NV50_IR_SUBOP_SHIFT_HIGH only on the
   shift of the high half (line 276), the form of SHF .HI that int.lisp
-  describes (Maty's answer 5 to PR 9b).
+  describes (Maty's answer 5 to PR 9b); and `readTessCoord` (lines
+  2915-2954) fetches `SV_TESS_COORD` from `FILE_SHADER_OUTPUT` at `0x2f0`
+  and `0x2f4` indexed by `SV_LANEID` (`ALD.O`, src/isa/nvsass/sm53-io.lisp).
 - **[ENVYGM107]** envytools' GM107 disassembler, `envydis/gm107.c`, MIT
   (copyright 2014 Red Hat Inc.); commit
   `f102b82381f3f11cee113d16374c87091db039d9` (2023-10-26), file SHA-256

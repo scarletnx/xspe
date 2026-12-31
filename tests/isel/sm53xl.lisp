@@ -324,6 +324,11 @@
              (f2f-c :rd 8 :cbuf-bank 0 :cbuf-offset 4 :src-fmt 2 :dst-fmt 2 :ftz 1 :int-rnd 1 :rnd 3)
              (f2f-r :rd 9 :rb 2 :src-fmt 2 :dst-fmt 2 :ftz 1 :neg-b 1)
              (exit)))
+     ;; F2F_R with sat + neg-b + ftz + int-rnd together (#6616)
+     (cons "f2f-ftz-sat"
+           '((f2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :sat 1 :neg-b 1 :ftz 1 :int-rnd 1 :rnd 1)
+             (f2f-r :rd 5 :rb 2 :src-fmt 2 :dst-fmt 2 :sat 1 :neg-b 1 :ftz 1 :int-rnd 1 :rnd 0)
+             (exit)))
      ;; FSETP with FTZ + neg-b across NE/NUM/NAN/EQU/NEU and both pred-d/pred-dn, plus FMUL neg-b under FTZ
      (cons "fsetp-ftz"
            '((fsetp-r :pred-d 0 :pred-dn 1 :ra 1 :rb 2 :cmp 2 :ftz 1 :neg-b 1 :pred-s 7)

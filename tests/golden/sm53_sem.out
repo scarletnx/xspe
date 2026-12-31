@@ -129,6 +129,15 @@ ald of a vertex: ok              00000000
 ald rd==rc vtx 1 word 0          00010020
 ald rd==rc vtx 1 word 1          00010021
 ald.o of a vertex: refused       00000003
+ald.o a[0x2f0], R1 (u)           3E800000
+ald.o a[0x2f4], R1 (v)           3F000000
+ald.o.64 a[0x2f0], R1 (u)        3E800000
+ald.o.64 a[0x2f0], R1 (v)        3F000000
+ald.o.64 a[0x2f4], R1: refused   00000003
+f2f.ftz.floor.sat -(-1.2)        3F800000
+f2f.ftz.floor.sat -(-0.5)        00000000
+f2f.ftz.floor.sat -(+0.5)        00000000
+f2f.ftz.floor.sat -(-denorm)     00000000
 ald past 0x3fc: refused          00000003
 ipa.constant a[0x88]             40400000
 ipa.multiply 4 x 2               41000000

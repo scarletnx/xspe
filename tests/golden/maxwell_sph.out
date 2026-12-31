@@ -193,6 +193,10 @@ tess params: domain quad                 00000002
 tess params: spacing frac-odd            00000003
 tess params: winding ccw                 00000002
 tess params: point-mode 1                00000001
+iface tes omap-tc: taken                 00000001
+iface tes omap-tc: in slot 0 tess-coord  00000015
+iface tes omap-tc: in-map[0x2f0]         00000001
+iface tes omap-tc: in-map[0x2f4]         00000002
 iface tcs as a tes program: the type     00004000
 PASS
 [exit 0]
