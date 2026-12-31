@@ -51,6 +51,7 @@ endforeach()
 
 # machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
+    "tilepro|tilepro-sysv|own"
     "hppa64|hppa64-sysv|own"
     "s390|s390-sysv|uc"
     "mips64|mips-n64|uc"
