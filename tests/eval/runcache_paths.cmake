@@ -386,13 +386,14 @@ set(b8a "${OUT}/mux/build-a")
 set(b8b "${OUT}/mux/build-b")
 file(MAKE_DIRECTORY "${c8}" "${s8}" "${b8a}" "${b8b}")
 file(WRITE "${s8}/shared.lisp" "(defparameter *mux-tag* (%setting \"shared-tag\"))\n")
-file(WRITE "${s8}/job.lisp" "(format t \"mux ~A ~A/out.txt~%\" *mux-tag* (%setting \"plan-set\"))\n")
+file(WRITE "${s8}/job1.lisp" "(format t \"mux ~A ~A/out.txt~%\" *mux-tag* (%setting \"plan-set\"))\n")
+file(WRITE "${s8}/job2.lisp" "(format t \"mux ~A ~A/out.txt~%\" *mux-tag* (%setting \"plan-set\"))\n")
 
 # Run A via --mux with per-job --cache-bin/--cache-src and a per-job --set override of shared-tag (forces cold fallback)
 execute_process(COMMAND "${CTIL}" --workers 2 --mux --cache "${c8}" --cache-max 0
         --shared "${s8}/shared.lisp"
-        --job --set "shared-tag=v1" --set "plan-set=${b8a}/ps" --cache-bin "${b8a}" --cache-src "${s8}" --eval "${s8}/job.lisp"
-        --job --set "shared-tag=v2" --set "plan-set=${b8a}/ps" --cache-bin "${b8a}" --cache-src "${s8}" --eval "${s8}/job.lisp"
+        --job --set "shared-tag=v1" --set "plan-set=${b8a}/ps" --cache-bin "${b8a}" --cache-src "${s8}" --eval "${s8}/job1.lisp"
+        --job --set "shared-tag=v2" --set "plan-set=${b8a}/ps" --cache-bin "${b8a}" --cache-src "${s8}" --eval "${s8}/job2.lisp"
     OUTPUT_VARIABLE o8a ERROR_VARIABLE e8a RESULT_VARIABLE rc8a)
 if(NOT rc8a EQUAL 0)
     message(FATAL_ERROR "case 8 (--mux build-a): rc=${rc8a}, err=${e8a}")
@@ -403,8 +404,8 @@ expect_contains("case 8 (--mux build-a v2)" "${o8a}" "mux v2 ${b8a}/ps/out.txt")
 # Run B via --mux with build-b: both jobs must hit the cache (TAKEN) and restore build-b's paths!
 execute_process(COMMAND "${CTIL}" --workers 2 --mux --cache "${c8}" --cache-max 0
         --shared "${s8}/shared.lisp"
-        --job --set "shared-tag=v1" --set "plan-set=${b8b}/ps" --cache-bin "${b8b}" --cache-src "${s8}" --eval "${s8}/job.lisp"
-        --job --set "shared-tag=v2" --set "plan-set=${b8b}/ps" --cache-bin "${b8b}" --cache-src "${s8}" --eval "${s8}/job.lisp"
+        --job --set "shared-tag=v1" --set "plan-set=${b8b}/ps" --cache-bin "${b8b}" --cache-src "${s8}" --eval "${s8}/job1.lisp"
+        --job --set "shared-tag=v2" --set "plan-set=${b8b}/ps" --cache-bin "${b8b}" --cache-src "${s8}" --eval "${s8}/job2.lisp"
     OUTPUT_VARIABLE o8b ERROR_VARIABLE e8b RESULT_VARIABLE rc8b)
 if(NOT rc8b EQUAL 0)
     message(FATAL_ERROR "case 8 (--mux build-b): rc=${rc8b}, err=${e8b}")
