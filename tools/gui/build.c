@@ -12,7 +12,7 @@
       --jobs. Each command goes to stdout before it runs, and its output follows.
 
    What CMake would do and the GUI does not: FFmpeg (XSPE_MEDIA_HOST=ffmpeg, built from cpmfile.json's pins by
-   cmake/ffmpeg.cmake through CPM) is left out (none), so the kit has no media decoders; the tests are not configured. */
+   cmake/ffmpeg.cmake through CPM) is refused (auto, lisp, i915, d3d12video, vkvideo and none work); the tests are not configured. */
 #include "port.h"
 #include "build.h"
 #include "cmk.h"
@@ -656,7 +656,11 @@ static Node *target_node(Graph *g, Target *t)
 		}
 		for (size_t k = 0; k < t->incs.n; k++) {
 			Strs inc = {0};
-			genex(g, c, t->incs.v[k], &inc);
+			if (genex(g, c, t->incs.v[k], &inc)) {
+				c->state = S_FAILED;
+				strs_free(&inc);
+				break;
+			}
 			for (size_t j = 0; j < inc.n; j++) {
 				char *d = cat("-I", inc.v[j], NULL);
 				strs_push(&a, d);
@@ -902,15 +906,31 @@ static int up_to_date(Graph *g, Node *n)
 #ifdef __DJGPP__
 static int dos_status;
 static Proc dos_pid;
+static Proc dos_next_pid;
 
-/* the one command spawn() ran, as proc_wait_any gives a child */
-static Proc wait_any_dos(const Proc *ps, int n, int *st)
+/* the one command spawn() ran, as proc_wait_any_timeout gives a child */
+static Proc wait_any_timeout_dos(const Proc *ps, int n, int timeout_ms, int *st, int *timed_out)
 {
-	(void)ps, (void)n;
-	*st = WEXITSTATUS(dos_status);
-	return dos_pid;
+	(void)timeout_ms;
+	if (timed_out)
+		*timed_out = 0;
+	if (!dos_pid || !ps || n <= 0)
+		return 0;
+	int found = 0;
+	for (int i = 0; i < n; i++)
+		if (ps[i] == dos_pid) {
+			found = 1;
+			break;
+		}
+	if (!found)
+		return 0;
+	if (st)
+		*st = WEXITSTATUS(dos_status);
+	Proc p = dos_pid;
+	dos_pid = 0;
+	return p;
 }
-#define proc_wait_any wait_any_dos
+#define proc_wait_any_timeout wait_any_timeout_dos
 #endif
 
 static Proc spawn(Strs *argv, const char *dir)
@@ -920,10 +940,11 @@ static Proc spawn(Strs *argv, const char *dir)
 	argv->v[argv->n - 1] = NULL;
 	print_argv(argv->v, dir);
 #ifdef __DJGPP__
-	/* DOS: the command runs to its end now (spawn.h); waitpid below gives its status */
+	/* DOS: the command runs to its end now (spawn.h); wait_any_timeout_dos below gives its status */
 	dos_status = dos_run(argv->v, dir, NULL);
 	argv->n--;
-	return dos_pid = dos_pid % 30000 + 1;
+	dos_next_pid = dos_next_pid % 30000 + 1;
+	return dos_pid = dos_next_pid;
 #endif
 	char msg[512];
 	Proc pid = proc_start(argv->v, dir, PROC_SEARCH, NULL, NULL, msg, sizeof msg);
@@ -1077,7 +1098,11 @@ static int run_graph(Graph *g, Node *root, int jobs)
 			}
 			if (++n->next < n->ncmds && !failed) {
 				node_start_next(n);
-				running++;
+				if (n->pid < 0) {
+					n->state = S_FAILED;
+					failed = 1;
+				} else
+					running++;
 				break;
 			}
 			if (n->stamp && n->kind != N_CUSTOM)
@@ -1162,13 +1187,14 @@ static const char *modules_dir(const char *src, char *buf, size_t n)
 
 /* ---- the kit ---- */
 
+static const char ffmpeg_why[] =
+	"the GUI's build does not build FFmpeg (cmake/ffmpeg.cmake builds it from cpmfile.json's pins through CPM); "
+	"use auto, lisp, i915, d3d12video, vkvideo or none";
+
 /* the cache entries the GUI's build sets itself whatever is asked: what it cannot do as CMake would */
 static const struct {
 	const char *name, *value, *why;
 } fixed[] = {
-	{"XSPE_MEDIA_HOST", "none",
-	 "the GUI's build does not build FFmpeg (cmake/ffmpeg.cmake builds it from cpmfile.json's pins through CPM): "
-	 "the kit has no media decoders"},
 	{"XSPE_ENABLE_TESTING", "OFF", "the GUI's build makes the kit, not the tests (tests/*.cmake are not configured)"},
 };
 
@@ -1177,6 +1203,18 @@ const char *kit_unhonoured(const char *name)
 	for (size_t i = 0; i < sizeof fixed / sizeof *fixed; i++)
 		if (!strcmp(fixed[i].name, name))
 			return fixed[i].why;
+	return NULL;
+}
+
+static const char *kit_unhonoured_val(const char *name, const char *val)
+{
+	const char *why = kit_unhonoured(name);
+	if (why)
+		return why;
+	if (!strcmp(name, "XSPE_MEDIA_HOST") && !strcmp(val, "ffmpeg"))
+		return ffmpeg_why;
+	if (!strcmp(name, "XSPE_WITH_FFMPEG") && prop_is_true(val))
+		return ffmpeg_why;
 	return NULL;
 }
 
@@ -1757,11 +1795,14 @@ static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 			cc_search.first = 1;
 			cc = find_cc(names, n, bins);
 		}
-		if (!cc && (!cc_search.layer[0] || cc_search.refused_llvm22)) {
+		if (!cc) {
 			cc = find_xcc(o->self);
 			if (cc)
 				printf("-- no cc, gcc or clang %s: the C compiler is xcc, %s\n",
-				       cc_search.broken || cc_search.refused_llvm22 ? "that works is on the PATH" : "is on the PATH", cc);
+				       cc_search.broken || cc_search.refused_llvm22 || cc_search.layer[0]
+					       ? "that works is on the PATH"
+					       : "is on the PATH",
+				       cc);
 		}
 	}
 	if (!cc) {
@@ -1884,20 +1925,22 @@ static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 			char *colon = strchr(k, ':'); /* NAME:TYPE=VALUE */
 			if (colon)
 				*colon = 0;
-			const char *why = kit_unhonoured(k);
+			const char *why = kit_unhonoured_val(k, eq + 1);
+			const char *cur = cmk_cache_get(m, k);
 			if (!strcmp(k, "CMAKE_C_COMPILER"))
 				cmk_cache(m, k, cc);
-			else if (why && strcmp(eq + 1, cmk_cache_get(m, k)))
+			else if (why && (!cur || strcmp(eq + 1, cur)))
 				printf("-- -D %s=%s not honoured: %s\n", k, eq + 1, why);
 			else
 				cmk_cache(m, k, eq + 1);
 		}
 		free(k);
 	}
+	const char *mh = cmk_cache_get(m, "XSPE_MEDIA_HOST");
 	printf("-- %s/CMakeLists.txt, read by the GUI (%s, no cmake binary): XSPE_MACHINE=%s XSPE_MODE=%s XSPE_VK_LIMITS=%s "
-	       "XSPE_MEDIA_HOST=none XSPE_WITH_EXPLORE=ON\n",
+	       "XSPE_MEDIA_HOST=%s XSPE_WITH_EXPLORE=ON\n",
 	       o->src, GUI_VERSION, o->machine, o->mode && *o->mode ? o->mode : "(the machine's first)",
-	       o->vk_limits && *o->vk_limits ? o->vk_limits : "(its default)");
+	       o->vk_limits && *o->vk_limits ? o->vk_limits : "(its default)", mh ? mh : "(its default)");
 	fflush(stdout);
 	if (cmk_project(m, o->src, o->out)) {
 		printf("error: %s\n", cmk_error(m));

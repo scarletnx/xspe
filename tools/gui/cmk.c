@@ -3232,7 +3232,7 @@ static int cc_links(Cmk *m, const Strs *argv)
 static int cm_execute_process(Cmk *m, Strs *a)
 {
 	Strs argv = {0};
-	const char *dir = NULL, *resv = NULL, *outv = NULL, *errv = NULL, *outf = NULL;
+	const char *dir = NULL, *resv = NULL, *resvs = NULL, *outv = NULL, *errv = NULL, *outf = NULL;
 	int quiet_out = 0, quiet_err = 0, strip_out = 0, strip_err = 0, fatal = 0, ncmd = 0;
 	static const char *kws[] = {"WORKING_DIRECTORY", "TIMEOUT", "RESULT_VARIABLE", "RESULTS_VARIABLE",
 				    "OUTPUT_VARIABLE", "ERROR_VARIABLE", "INPUT_FILE", "OUTPUT_FILE", "ERROR_FILE",
@@ -3262,18 +3262,35 @@ static int cm_execute_process(Cmk *m, Strs *a)
 		const char *val = i + 1 < a->n ? a->v[i + 1] : "";
 		switch (kw) {
 		case 0: dir = val, i++; break;
-		case 1: case 6: case 8: case 13: case 17: i++; break;
+		case 1: case 13: case 17: i++; break;
 		case 2: resv = val, i++; break;
-		case 3: i++; break;
+		case 3: resvs = val, i++; break;
 		case 4: outv = val, i++; break;
 		case 5: errv = val, i++; break;
+		case 6: case 8:
+			strs_free(&argv);
+			return fail(m, "execute_process: %s is not read here", x);
 		case 7: outf = val, i++; break;
 		case 9: quiet_out = 1; break;
 		case 10: quiet_err = 1; break;
 		case 11: strip_out = 1; break;
 		case 12: strip_err = 1; break;
 		case 14: case 15: break;
-		case 16: fatal = 1, i++; break;
+		case 16:
+			if (i + 1 >= a->n) {
+				strs_free(&argv);
+				return fail(m, "execute_process: COMMAND_ERROR_IS_FATAL requires a value");
+			}
+			i++;
+			if (!strcmp(val, "NONE"))
+				fatal = 0;
+			else if (!strcmp(val, "ANY") || !strcmp(val, "LAST"))
+				fatal = 1;
+			else {
+				strs_free(&argv);
+				return fail(m, "execute_process: COMMAND_ERROR_IS_FATAL: %s is not valid (NONE, ANY or LAST)", val);
+			}
+			break;
 		default: strs_free(&argv); return fail(m, "execute_process: %s is not read here", x);
 		}
 	}
@@ -3334,22 +3351,31 @@ static int cm_execute_process(Cmk *m, Strs *a)
 	if (strip_err && err)
 		for (size_t n = strlen(err); n && isspace((unsigned char)err[n - 1]);)
 			err[--n] = 0;
-	if (outf && out)
-		write_file(outf, out, strlen(out), "wb");
+	int outf_err = 0;
+	if (outf) {
+		const char *data = out ? out : "";
+		if (write_file(outf, data, strlen(data), "wb") != 0)
+			outf_err = errno;
+	}
 	if (outv)
 		setvar(m, outv, out ? out : "");
 	if (errv && !same)
 		setvar(m, errv, err ? err : "");
-	if (resv) {
+	if (resv || resvs) {
 		char num[32];
 		if (rc < 0)
 			snprintf(num, sizeof num, "could not run");
 		else
 			snprintf(num, sizeof num, "%d", rc);
-		setvar(m, resv, num);
+		if (resv)
+			setvar(m, resv, num);
+		if (resvs)
+			setvar(m, resvs, num);
 	}
 	free(out);
 	free(err);
+	if (outf_err)
+		return fail(m, "execute_process: OUTPUT_FILE %s: %s", outf, strerror(outf_err));
 	if (fatal && rc != 0)
 		return fail(m, "the command failed (%d)", rc);
 	return ST_OK;

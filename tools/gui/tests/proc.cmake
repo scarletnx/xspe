@@ -11,3 +11,11 @@ message("[${o}]")
 execute_process(COMMAND sh -c "umask 022; t=$(mktemp -d) && cd \"$t\" && \"$0\" -E make_directory d/e && ls -ld d d/e | cut -c1-10; rm -r \"$t\""
 	${CMAKE_COMMAND} OUTPUT_VARIABLE o)
 message("[${o}]")
+# COMMAND_ERROR_IS_FATAL NONE does not fail on non-zero exit; OUTPUT_FILE creates an empty file on empty output
+execute_process(COMMAND sh -c "exit 3" RESULT_VARIABLE r RESULTS_VARIABLE rs COMMAND_ERROR_IS_FATAL NONE)
+message("none:${r}:${rs}")
+execute_process(COMMAND sh -c "mktemp -d" OUTPUT_VARIABLE td OUTPUT_STRIP_TRAILING_WHITESPACE)
+execute_process(COMMAND sh -c "true" OUTPUT_FILE "${td}/empty" RESULT_VARIABLE r)
+file(SIZE "${td}/empty" sz)
+file(REMOVE_RECURSE "${td}")
+message("empty:${r}:${sz}")
