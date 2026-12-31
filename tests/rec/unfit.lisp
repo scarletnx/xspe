@@ -42,6 +42,15 @@
     (format t "its parts, the guards of each and whether it fits:~:{ ~S ~A~}~%"
             (mapcar (lambda (v) (list (second v) (and (funcall (fits-on 'isa.spu::spu) v) t))) parts))
     (format t "and what is left out: ~A~%" (rec-left-out-line insn parts)))
+  ;; a second choice on the side that has its place: that side is good as it is and stays one part
+  (let ((v (list 0 nil
+                 (list (cons '(:gpr isa.spu::rt)
+                             (list :static '(= isa.spu::rb 0) (cdr (first (third wide)))
+                                   (list :static '(= isa.spu::ra 0) '(:leaf 5) (cdr (first (third narrow)))))))
+                 nil)))
+    (format t "a choice under a choice, the guards of its parts:~{ ~S~}~%  of each part there is:~{ ~S~}~%"
+            (mapcar #'second (variants-fitted (list v) (fits-on 'isa.spu::spu)))
+            (mapcar #'second (variants-static-split (list v)))))
   (let ((*rec-fit-tally* (list 0 0 0)))
     (dolist (vs (list (list narrow) (list wide) (list wide narrow) nil)) (rec-say-unfit insn vs (constantly nil)))
     (format t "summed up: ~A~%" (rec-fit-summary 'isa.spu::spu)))
@@ -62,3 +71,22 @@
                         collect (op-node 'isa.x86::pxor.xmm.xmm/m128 x (list :leaf (+ #x20000 j))))))
        (deep (list 0 nil (list (cons '(:gpr isa.spu::rt) r)) nil)))
   (format t "trees far past the pool, shared plans nearer: ~A~%" (rec-unfit-line insn (list deep))))
+
+;; a choice of the instruction's fields whose cases are one computation over another operand: the choice goes down to
+;; that operand, and the operations are written once. Two constants are one; where nothing but the choice's own place
+;; is left, or the difference is an immediate, the variant is as it was
+(let* ((ra '(:leaf (:reg isa.spu::ra))) (rb '(:leaf (:reg isa.spu::rb))) (test '(= isa.spu::rb 0)))
+  (flet ((both (x) (op-node 'isa.x86::pand.xmm.xmm/m128 (op-node 'isa.x86::paddd.xmm.xmm/m128 x ra)
+                            (op-node 'isa.x86::psubd.xmm.xmm/m128 ra x)))
+         (shifted (n) (op-node 'isa.x86::pslld.xmm.imm8 ra (list :leaf n)))
+         (say (what a b)
+           (let* ((v (list 0 nil (list (cons '(:gpr isa.spu::rt) (list :static test a b))) nil)) (l (variant-choices-lowered v)))
+             (labels ((show (p) (case (car p)
+                                  (:leaf (second p))
+                                  (:static (list :static (second p) (show (third p)) (show (fourth p))))
+                                  (t (cons (second p) (mapcar #'show (cddddr p)))))))
+               (format t "~A: ~:[~S~;as it was~]~%" what (eq l v) (show (cdr (first (third l)))))))))
+    (say "a constant or a register" (both '(:leaf 5)) (both rb))
+    (say "two constants" (both '(:leaf 5)) (both '(:leaf 7)))
+    (say "another operation" (both rb) (op-node 'isa.x86::paddd.xmm.xmm/m128 ra rb))
+    (say "another immediate" (shifted 3) (shifted 4))))

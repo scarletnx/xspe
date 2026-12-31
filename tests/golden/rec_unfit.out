@@ -7,9 +7,15 @@ every variant fits, or none, what is left out: NIL NIL
 a choice beside a fitting variant: rec spu a: covered by isel, 1 of 2 variants left out, not within the map's 1 scratch XMM (needs 4): interpreted there
 its parts, the guards of each and whether it fits: ((= ISA.SPU::RB 0)) T ((NOT (= ISA.SPU::RB 0))) NIL NIL T
 and what is left out: rec spu a: covered by isel, 1 of 3 variants left out, not within the map's 1 scratch XMM (needs 4): interpreted there
+a choice under a choice, the guards of its parts: ((= ISA.SPU::RB 0)) ((NOT (= ISA.SPU::RB 0)))
+  of each part there is: ((= ISA.SPU::RB 0)) ((NOT (= ISA.SPU::RB 0)) (= ISA.SPU::RA 0)) ((NOT (= ISA.SPU::RB 0)) (NOT (= ISA.SPU::RA 0)))
 summed up: rec spu: of 3 instructions with proved plans 1 have none that fits, 1 have variants left out
 no variant (isel does not cover it): NIL
 rec spu a: covered by isel, no variant fits the map's 1 scratch XMM (needs 4): interpreted
 said where the emitters are generated, and the instruction left out: NIL
 trees far past the pool, shared plans nearer: rec spu a: covered by isel, no variant fits the map's 1 scratch XMM (needs 4): interpreted
+a constant or a register: (ISA.X86::PAND.XMM.XMM/M128 (ISA.X86::PADDD.XMM.XMM/M128 (:STATIC (= ISA.SPU::RB 0) 5 (:REG ISA.SPU::RB)) (:REG ISA.SPU::RA)) (ISA.X86::PSUBD.XMM.XMM/M128 (:REG ISA.SPU::RA) (:STATIC (= ISA.SPU::RB 0) 5 (:REG ISA.SPU::RB))))
+two constants: (ISA.X86::PAND.XMM.XMM/M128 (ISA.X86::PADDD.XMM.XMM/M128 (IF (= ISA.SPU::RB 0) 5 7) (:REG ISA.SPU::RA)) (ISA.X86::PSUBD.XMM.XMM/M128 (:REG ISA.SPU::RA) (IF (= ISA.SPU::RB 0) 5 7)))
+another operation: as it was
+another immediate: as it was
 [exit 0]

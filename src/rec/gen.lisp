@@ -3646,14 +3646,15 @@
   (defparameter *variant-split-depth* 4
     "the most static tests VARIANTS-STATIC-SPLIT takes a variant apart on (2^n variants at most)")
 
-  (defun variants-static-split (variants)
+  (defun variants-static-split (variants &optional (enough-p (constantly nil)))
     "VARIANTS, each with static choices taken apart: for a test of its plans' static choices, a variant
      under the test with each choice's then branch and one under its negation with the else branches
-     (a branch with no plan: no variant), to *VARIANT-SPLIT-DEPTH* tests. The fields are known when the
+     (a branch with no plan: no variant), to *VARIANT-SPLIT-DEPTH* tests, or to where a part is good as it is
+     (ENOUGH-P): each further test doubles the emitters. The fields are known when the
      instruction is translated, so the emitter of each holds the plans its fields take alone: what one
      instruction's plans share is then shared (VARIANT-SHARE), where the choices kept it apart"
     (labels ((split (v depth)
-               (let ((test (and (< depth *variant-split-depth*) (first (plans-static-tests (third v))))))
+               (let ((test (and (< depth *variant-split-depth*) (not (funcall enough-p v)) (first (plans-static-tests (third v))))))
                  (if (null test)
                      (list v)
                      (loop for truth in '(t nil)
@@ -3665,11 +3666,70 @@
                                                 (1+ depth)))))))))
       (loop for v in variants append (split v 0))))
 
+  (defun plan-joined (test a b id memo)
+    "one plan for A under TEST and B otherwise, the choice as far down as the two differ: a form that both have, with
+     the same operation, is one form over their joined operands. Two constants of the instruction's fields are one, and
+     a form whose immediates differ is a difference, an effect too. ID: a plan's number (PLAN-NODE-ID); MEMO: the pairs
+     met"
+    (labels ((constant-p (p)
+               (and (eq (car p) :leaf) (not (and (consp (second p)) (keywordp (car (second p)))))))
+             (same-form-p (a b)
+               (and (eq (car a) :op) (eq (car b) :op) (not (eq (third a) :effect)) (= (length a) (length b))
+                    (equal (second a) (second b)) (eq (third a) (third b)) (equal (fourth a) (fourth b))
+                    (loop for x in (cddddr a) for y in (cddddr b) for k in (fourth a)
+                          always (or (atom k) (eql (funcall id x) (funcall id y))))))
+             (join (a b)
+               (let ((key (cons (funcall id a) (funcall id b))))
+                 (cond ((eql (car key) (cdr key)) a)
+                       ((gethash key memo))
+                       (t (setf (gethash key memo)
+                                (cond ((and (constant-p a) (constant-p b)) `(:leaf (if ,test ,(second a) ,(second b))))
+                                      ((same-form-p a b)
+                                       (list* :op (second a) (third a) (fourth a) (mapcar #'join (cddddr a) (cddddr b))))
+                                      (t (list :static test a b)))))))))
+      (join a b)))
+
+  (defun variant-choices-lowered (variant)
+    "VARIANT with each static choice of its plans as far down as its two cases differ (PLAN-JOINED), where that leaves
+     fewer operations to write; else VARIANT itself. The search covers each case of a choice by itself, and where the
+     cases are one computation over another operand (VF00's constant or the register), what the choice stands above is
+     written once a case and shares nothing with the instruction's other writes: the VU's MADDbc with its flags was
+     1,129 operations and is 315"
+    (let* ((ids (make-hash-table :test 'eq)) (interned (make-hash-table :test 'equal)) (next (list 0))
+           (id (lambda (p) (core:plan-node-id p ids interned next)))
+           (memo (make-hash-table :test 'eql)) (writes (third variant)) (choices nil))
+      (labels ((lower (p)
+                 (cond ((or (null p) (member (car p) '(:leaf :call))) p)
+                       ((gethash (funcall id p) memo))
+                       (t (setf (gethash (funcall id p) memo)
+                                (if (eq (car p) :static)
+                                    (let ((a (lower (third p))) (b (lower (fourth p))))
+                                      (setq choices t)
+                                      (if (and a b)
+                                          (plan-joined (second p) a b id (make-hash-table :test 'equal))
+                                          (list :static (second p) a b)))
+                                    (list* (first p) (second p) (third p) (fourth p) (mapcar #'lower (cddddr p))))))))
+               (operations (writes)
+                 (let ((seen (make-hash-table :test 'eql)) (n 0))
+                   (labels ((walk (p)
+                              (unless (or (null p) (member (car p) '(:leaf :call)) (gethash (funcall id p) seen))
+                                (setf (gethash (funcall id p) seen) t)
+                                (if (eq (car p) :static)
+                                    (progn (walk (third p)) (walk (fourth p)))
+                                    (progn (incf n) (mapc #'walk (cddddr p)))))))
+                     (dolist (w writes n) (walk (cdr w)))))))
+        (let ((lowered (mapcar (lambda (w) (cons (car w) (lower (cdr w)))) writes)))
+          (if (and choices (< (operations lowered) (operations writes)))
+              (list* (first variant) (second variant) lowered (cdddr variant))
+              variant)))))
+
   (defun variants-fitted (variants fits-p)
-    "VARIANTS with each that does not fit (FITS-P) taken apart on its static choices (VARIANTS-STATIC-SPLIT), whose
-     parts may. Each is judged alone: that another variant fits says nothing for the operands that need this one (the
-     VU's FMACs with their flags, 407 spill slots whole and 51 a part, beside a form without flags that fits)"
-    (loop for v in variants append (if (funcall fits-p v) (list v) (variants-static-split (list v)))))
+    "VARIANTS, their choices where the cases differ (VARIANT-CHOICES-LOWERED), with each that does not fit (FITS-P)
+     taken apart on its static choices (VARIANTS-STATIC-SPLIT), whose parts may. Each is judged alone: that another
+     variant fits says nothing for the operands that need this one (the VU's FMACs with their flags, 407 spill slots
+     whole and 51 a part, beside a form without flags that fits)"
+    (loop for v in (mapcar #'variant-choices-lowered variants)
+          append (variants-static-split (list v) fits-p)))
 
   (defun variant-spills-p (variant)
     "do the variant's plans fit through the spill area alone (WRITES-ORDER's :spill)?"
@@ -3681,9 +3741,10 @@
     "VARIANTS, one whose plans need the spill area (VARIANT-SPILLS-P) taken apart on its static choices
      (VARIANTS-STATIC-SPLIT) where each part then fits without it. To fit is not to be cheap: a value that several
      choices read is computed in each of them, and a part has it once (the VU's ADD: 8.7 KiB whole, 1.7 a part)"
-    (loop for v in variants
-          append (let ((parts (and (variant-spills-p v) (variants-static-split (list v)))))
-                   (if (and parts (every #'variant-fits-p parts) (notany #'variant-spills-p parts)) parts (list v)))))
+    (flet ((enough-p (v) (and (variant-fits-p v) (not (variant-spills-p v)))))
+      (loop for v in variants
+            append (let ((parts (and (variant-spills-p v) (variants-static-split (list v) #'enough-p))))
+                     (if (and parts (every #'enough-p parts)) parts (list v))))))
 
   (defun variant-fits-p (variant)
     "do the variant's plans fit in some order (WRITES-ORDER)?"
