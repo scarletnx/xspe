@@ -169,8 +169,7 @@
          (entry (if (= *ldr-lv2-start* 0) *elf-entry* *ldr-lv2-start*)))
     (when (= stack 0) (return-from ldr-setup-main-thread ldr-e-space))
     (guest-zero stack size)
-    (dotimes (i 32) (setf (aref (ppu-gpr cpu) i) 0))
-    (setf (ppu-exc cpu) 0)
+    (ppu-thread-reset-cpu cpu)
     (let* ((tid (hle-init-main-thread entry stack size *proc-prio*))
            (top (+ stack size))
            ;; argv[0], NULL, envp NULL: 8 * align(1 + 0 + 2, 2) pointer bytes

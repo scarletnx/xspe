@@ -227,6 +227,18 @@
             (isa.ppc::ppu-tb-offset cpu) 0))
   nil)
 
+(defun ppu-thread-reset-cpu (cpu)
+  "zero every guest register of CPU and set the PS3's start state (VSCR[NJ], timebase scaling)"
+  (declare (type ppu cpu))
+  (dotimes (i 32)
+    (setf (aref (ppu-gpr cpu) i) 0 (aref (ppu-fpr cpu) i) 0 (aref (ppu-vr cpu) i) 0))
+  (setf (ppu-cr cpu) 0 (ppu-lr cpu) 0 (ppu-ctr cpu) 0 (ppu-xer cpu) 0 (ppu-fpscr cpu) 0
+        (ppu-vscr cpu) (ppu-start-value :vscr 0) (ppu-vrsave cpu) 0
+        (ppu-reserve-valid cpu) 0 (isa.ppc::ppu-reserve-monitor cpu) 0
+        (ppu-exc cpu) 0 (ppu-fpx cpu) 0)
+  (ppu-thread-init-tb cpu)
+  nil)
+
 (defun ppu-thread-setup-cpu (cpu slot exit-lr)
   "The initial registers of the thread in SLOT, as LV2 starts a thread: PC
    and r2 from the entry OPD, r3/r4 the arguments, r1 0x70 below the stack
@@ -235,11 +247,8 @@
    sys_ppu_thread_exit thunk)."
   (declare (type ppu cpu) (type (unsigned-byte 32) slot exit-lr))
   (let ((opd (aref *thr-entry* slot)))
-    (dotimes (i 32)
-      (setf (aref (ppu-gpr cpu) i) 0 (aref (ppu-fpr cpu) i) 0 (aref (ppu-vr cpu) i) 0))
-    (setf (ppu-cr cpu) 0 (ppu-ctr cpu) 0 (ppu-xer cpu) 0 (ppu-fpscr cpu) 0 (ppu-vscr cpu) (ppu-start-value :vscr 0)
-          (ppu-reserve-valid cpu) 0 (isa.ppc::ppu-reserve-monitor cpu) 0 (ppu-exc cpu) 0
-          (ppu-pc cpu) (mem-read 32 opd)
+    (ppu-thread-reset-cpu cpu)
+    (setf (ppu-pc cpu) (mem-read 32 opd)
           (ppu-npc cpu) (mem-read 32 opd)
           (aref (ppu-gpr cpu) 2) (mem-read 32 (+ opd 4))
           (aref (ppu-gpr cpu) 3) (aref *thr-arg* slot)
@@ -247,7 +256,6 @@
           (aref (ppu-gpr cpu) 13) (aref *thr-tls* slot)
           (aref (ppu-gpr cpu) 1) (- (+ (aref *thr-stack* slot) (aref *thr-stack-size* slot)) #x70)
           (ppu-lr cpu) exit-lr)
-    (ppu-thread-init-tb cpu)
     nil))
 
 ;;; ---- blocking and waking ---------------------------------------------------------------------

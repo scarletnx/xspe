@@ -32,6 +32,8 @@ ok r11 r12
 ok stack
 ok r13
 ok lr
+ok vscr
+ok clean state
 hle: unknown NID sysPrxForUser 0x12345678
 run: 63 instructions, stop 3 at pc 00010214 call of unknown NID 12345678 lr 00010214
 ok unknown NID stops

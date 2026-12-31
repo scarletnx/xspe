@@ -8,6 +8,14 @@
 (let ((n (make-test-elf #x50000000)))
   (ref-host-file-put "/test/EBOOT.ELF" (peek-octets #x50000000 n)))
 
+;; dirty every non-GPR register before boot to verify ldr-setup-main-thread resets state and sets VSCR[NJ]
+(setf (aref (ppu-gpr *cpu*) 14) #x1122334455667788
+      (aref (ppu-fpr *cpu*) 3) #x3FF0000000000000
+      (aref (ppu-vr *cpu*) 5) #x0102030405060708090A0B0C0D0E0F10
+      (ppu-cr *cpu*) #x12345678 (ppu-ctr *cpu*) #x99 (ppu-xer *cpu*) #x80000000
+      (ppu-fpscr *cpu*) #x55 (ppu-vscr *cpu*) 1 (ppu-vrsave *cpu*) #xFF
+      (ppu-reserve-valid *cpu*) 1 (isa.ppc::ppu-reserve-monitor *cpu*) 1 (ppu-fpx *cpu*) 1)
+
 (check "boot" (ldr-boot-literal *cpu* "/test/EBOOT.ELF") 0)
 (check "entry" *elf-entry* #x20000)
 ;; mle: the process enters through liblv2.sprx's start (the tests' own, mkelf.lisp: its segments at
@@ -41,6 +49,12 @@
 ;; the TLS is set up before the entry (mle: by liblv2, which has not run yet)
 (check "r13" (/= (gpr 13) 0) (not (prx-mle-p)))
 (check "lr" (ppu-lr *cpu*) (hle-thunk-address (hle-index "sysPrxForUser" "sys_process_exit")))
+(check "vscr" (ppu-vscr *cpu*) #x10000)
+(check "clean state"
+       (list (aref (ppu-fpr *cpu*) 3) (aref (ppu-vr *cpu*) 5) (ppu-cr *cpu*) (ppu-ctr *cpu*)
+             (ppu-xer *cpu*) (ppu-fpscr *cpu*) (ppu-vrsave *cpu*)
+             (ppu-reserve-valid *cpu*) (isa.ppc::ppu-reserve-monitor *cpu*) (ppu-fpx *cpu*))
+       '(0 0 0 0 0 0 0 0 0 0))
 
 ;; run: strlen, an unknown NID, an unknown library, then the exit (stops)
 (ldr-run *cpu* 1000)
