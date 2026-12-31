@@ -16,7 +16,8 @@
   (defun run-words (r)
     (list (logior (first r) (ash (second r) 8) (ash (third r) 16) (ash (fourth r) 24)) (or (fifth r) 0)))
   (defun bit-word (b)
-    (destructuring-bind (reg bit &optional (fn 0) (card 0)) b (logior reg (ash bit 8) (ash fn 12) (ash card 20))))
+    (destructuring-bind (reg bit &optional (fn 0) (card 0)) b
+      (if (eq fn :index) (logior reg (ash bit 8) (ash 15 20)) (logior reg (ash bit 8) (ash fn 12) (ash card 20)))))
   (defun bank-words (kind card fn rest runs)
     "a bank: its key, what a register of no run reads, its runs"
     (list* (logior fn (ash card 8) (ash kind 16)) rest (length runs) (mapcan #'run-words runs)))
@@ -135,7 +136,7 @@
   (let ((v 0))
     (declare (type u32 v))
     (dotimes (k n)
-      (let* ((w (tab (+ p k))) (card (ldb (byte 4 20) w)) (fn (ldb (byte 8 12) w)) (b (bank-find chip 0 card fn)))
+      (let* ((w (tab (+ p k))) (card (ldb (byte 4 20) w)) (fn (ldb (byte 8 12) w)) (b (if (= card 15) 255 (bank-find chip 0 card fn))))
         (declare (type u32 w card fn b))
         (when (= b 255) (setq b (bank-find chip 255 0 fn)))
         (when (and (/= b 255) (logbitp (ldb (byte 3 8) w) (aref *reg* (+ (* 256 b) (logand w #xFF)))))

@@ -48,6 +48,12 @@
 (check "unlocked: reads of F8000h from RAM" (list (chips-ram-p #xF8000 0) (chips-ram-p #xF8000 1) (chips-ram-p #xF0000 0)) '(t nil nil))
 (put #x14 #x02)
 (check "and writes alone" (list (chips-ram-p #xF8000 0) (chips-ram-p #xF8000 1)) '(nil t))
+;; the M1489 has PCI registers too: the shadow's bits are the index registers'
+(board :ali1489)
+(put #x03 #xC5) (put #x14 #x9C)
+(check "M1489: F0000h read from RAM" (list (chips-ram-p #xF0000 0) (chips-ram-p #xF0000 1) (chips-ram-p #xE0000 0)) '(t nil nil))
+(put #x14 #xBC)
+(check "and written" (list (chips-ram-p #xF0000 0) (chips-ram-p #xF0000 1)) '(t t))
 (put #x03 #x00) (put #x14 #x00)
 (check "locked again" (chips-ram-p #xF8000 1) t)
 

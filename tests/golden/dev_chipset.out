@@ -17,6 +17,9 @@ ok :ALI1429 is described and fits
 ok locked: F8000h stays the firmware's
 ok unlocked: reads of F8000h from RAM
 ok and writes alone
+ok :ALI1489 is described and fits
+ok M1489: F0000h read from RAM
+ok and written
 ok locked again
-ok 184 descriptions power on
+ok 188 descriptions power on
 [exit 0]
