@@ -48,6 +48,8 @@
 ;; the firmware's flash chip
 (declaim (type dev.storage.romflash:romflash *flash*))
 (defparameter *flash* (dev.storage.romflash:make-romflash))
+(declaim (type dev.misc.hwmon:hwmon *hwmon*))
+(defparameter *hwmon* (dev.misc.hwmon:make-hwmon))
 (defparameter *key-usage* 0)            ; keys (HID usages, a byte each) pressed in turn, for a firmware that waits for one
 (defparameter *key-turn* 0)             ; whose turn it is
 (defparameter *cmos-filled* 0)
@@ -73,6 +75,8 @@
     (rtc-set-cmos *rtc* #x17 (logand ext #xFF)) (rtc-set-cmos *rtc* #x18 (ash ext -8))
     (rtc-set-cmos *rtc* #x30 (logand ext #xFF)) (rtc-set-cmos *rtc* #x31 (ash ext -8))
     (rtc-set-cmos *rtc* #x32 #x20)
+    ;; AMI's BIOSes sum the setup's own bytes, 37h-3Dh and 40h on, into 3Eh and 3Fh; a sum of 0 is a dead battery's
+    (rtc-set-cmos *rtc* #x3D 1) (rtc-set-cmos *rtc* #x3F 1)
     (loop for k of-type u32 from #x10 to #x2D do (setq sum (+ sum (rtc-cmos *rtc* k))))
     (rtc-set-cmos *rtc* #x2E (ldb (byte 8 8) sum)) (rtc-set-cmos *rtc* #x2F (logand sum #xFF)))
   nil)
@@ -313,6 +317,7 @@
     ((video-port-p port) (video-port-read port))
     ((chips-port-p port) (chips-port-read port))
     ((and (/= (pc-value :strap-port) 0) (= port (pc-value :strap-port))) *straps*)
+    ((and (>= port #x290) (<= port #x297) (/= (pc-value :hwmon) 0)) (dev.misc.hwmon:hwmon-port-read *hwmon* (logand port 7)))
     ((and (= port #x92) (pc-has :port-92)) *port92*)
     ((and (= port 8) (pc-has :xt)) (xt-refresh) (legacy-read8 port))
     ((and (pc-has :xt) (>= port #x60) (<= port #x63))
@@ -347,6 +352,8 @@
     ((chips-port-p port) (chips-port-write port v) (map-changed))
     ((and (/= (pc-value :strap-port) 0) (= port (pc-value :strap-port)))
      (setq *straps* (logior (logand v (pc-value :strap-and)) (pc-value :strap-or))))
+    ((and (>= port #x290) (<= port #x297) (/= (pc-value :hwmon) 0))
+     (dev.misc.hwmon:hwmon-port-write *hwmon* (logand port 7) v))
     ((and (= port #x92) (pc-has :port-92))
      (setq *port92* (logand v #xFE))
      (board-a20)
@@ -602,6 +609,8 @@
     (when (and (= port #xCF8) (= size 4)) (return-from board-port-read *cf8*))
     (when (and (= port #xCF8) (= size 1)) (return-from board-port-read *mech2*))
     (when (and (= port #xCFA) (= size 1)) (return-from board-port-read *mech2-bus*))
+    ;; the reset control register reads back: a BIOS sets its bits one after the other
+    (when (and (= port #xCF9) (= size 1)) (return-from board-port-read *rc*))
     (let ((tg (cond ((and (>= port #xCFC) (<= port #xCFF)) (cf8-target))
                     ((and (>= port #xC000) (<= port #xCFFF)) (mech2-target port))
                     (t #xFFFFFFFF))))
@@ -694,6 +703,7 @@
   (setq *bios-ea* *rom-ea* *bios-size* (if (pc-has :xt) 0 +rom-image+))
   (when (pc-has :flash) (dev.storage.romflash:romflash-reset *flash*))
   (setq *straps* (pc-value :strap-reset))
+  (when (/= (pc-value :hwmon) 0) (dev.misc.hwmon:hwmon-attach *hwmon* (- (pc-value :hwmon) 1) 2800))
   (setf (dev.video.cga:cga-mono *cga*) (if (= (video-kind) 2) 1 0))
   (dev.video.cga:cga-reset *cga*)
   (when (pc-has :xt)

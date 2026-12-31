@@ -49,6 +49,8 @@ def run(a, row, key, frames):
     img = 'boot360.img' if row[2] in ('8088', '8086', '186') else 'boot1440.img'
     cmd = [a.kit, '--headless', '--no-gpu', '--deterministic', '--frames', str(frames), '--model', row[0],
            '--roms', a.roms, '--fda', os.path.join(a.work, img), '--text']
+    if row[5]:
+        cmd += ['--without-missing']
     if key:
         cmd += ['--press', str(key)]
     if a.nice:
@@ -78,7 +80,12 @@ def run(a, row, key, frames):
 
 def board(a, row):
     if row[5]:
-        return 'missing', row[5].replace(' ', ', ')
+        lacks = row[5].replace(' ', ', ')
+        # a row of a PC that lacks a device says that; how far the rest of it gets is told beside it
+        if a.lacking:
+            got = run(a, row, KEYS[0], a.frames)
+            lacks += '; without: ' + ' '.join(got).strip()
+        return 'missing', lacks
     best = ('missing', '')
     for key in KEYS if not a.quick else KEYS[:1]:
         got = run(a, row, key, a.frames)
@@ -109,6 +116,13 @@ def ids_in_order(root):
     return re.findall(r'^\(defpc "([^"]+)" "([^"]*)"', s, re.M)
 
 
+def told(a, r):
+    res = board(a, r)
+    if not a.write and not a.check:
+        print('%-16s %-8s %s' % (r[0], *res), flush=True)
+    return res
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--kit', required=True)
@@ -121,6 +135,7 @@ def main():
     p.add_argument('--timeout', type=int, default=60)
     p.add_argument('--jobs', type=int, default=2)
     p.add_argument('--quick', action='store_true', help='one run a board')
+    p.add_argument('--lacking', action='store_true', help='run the PCs that lack devices too, without them')
     p.add_argument('--nice', action='store_true')
     p.add_argument('id', nargs='*')
     a = p.parse_args()
@@ -130,7 +145,7 @@ def main():
     if not rows:
         sys.exit('boards.py: the kit has none of these PCs')
     with ThreadPoolExecutor(a.jobs) as ex:
-        res = dict(zip((r[0] for r in rows), ex.map(lambda r: board(a, r), rows)))
+        res = dict(zip((r[0] for r in rows), ex.map(lambda r: told(a, r), rows)))
     n = {}
     for v in res.values():
         n[v[0]] = n.get(v[0], 0) + 1
@@ -153,7 +168,7 @@ def main():
             if o and o[1] == a.cpu and LEVELS.index(res[r[0]][0]) < LEVELS.index(o[2]):
                 bad += 1
                 print('%s: reaches "%s" (%s), its row says "%s"' % (r[0], *res[r[0]], o[2]))
-    else:
+    elif a.write:
         for r in rows:
             print('%-16s %-8s %s' % (r[0], *res[r[0]]))
     sys.exit(1 if bad else 0)

@@ -36,7 +36,9 @@
   (:flag "--without-missing" *opt-without* "start a PC whose devices this build lacks, without them")
   (:path "--fda" sys.pc::*opt-fda* "FILE" "floppy disk image of a real board's drive A (160 KiB to 2.88 MiB)")
   (:number "--press" sys.pc::*key-usage* "N" "press a key every two seconds until a disk is read: N is its HID usage (58 is F1), or up to 8 of them, a byte each, pressed in turn from the lowest byte")
-  (:number "--trace" sys.pc::*trace-at* "N" "print the registers before each of the 400 instructions from the Nth (default: none)")
+  (:number "--trace" sys.pc::*trace-at* "N" "print the registers before each of the --trace-count instructions from the Nth (default: none)")
+  (:number "--trace-pc" sys.pc::*trace-pc* "A" "print the registers each time the instruction at linear address A runs, --trace-count times at most (default: none)")
+  (:number "--trace-count" sys.pc::*trace-count* "N" "how many times --trace and --trace-pc print (default 400)")
   (:number "--card" sys.pc::*opt-video* "N" "a real board's display card: 1 CGA, 2 MDA, 3 VGA (default: the first on a PC/XT, else the last)" :range (0 3))
   (:flag "--text" *opt-text* "print the text screen at the end"))
 

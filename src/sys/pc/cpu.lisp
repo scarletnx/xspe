@@ -183,6 +183,16 @@
 (defparameter *undecoded* 0)            ; the opcodes given exception 6 because no form has them
 (declaim (type u64 *trace-at*))
 (defparameter *trace-at* #x7FFFFFFFFFFFFFFF)     ; --trace: from which instruction the registers are printed
+(declaim (type u64 *trace-pc* *trace-count*) (type u32 *trace-pcs*))
+(defparameter *trace-count* 400)                 ; --trace-count
+(defparameter *trace-pc* #xFFFFFFFFFFFFFFFF)     ; --trace-pc: the linear address at which they are
+(defparameter *trace-pcs* 0)
+(defmacro trace-here-p ()
+  "are the registers to be printed before this instruction?"
+  `(or (and (>= *insns* *trace-at*) (< *insns* (+ *trace-at* *trace-count*)))
+       (and (/= *trace-pc* #xFFFFFFFFFFFFFFFF)
+            (= *trace-pc* (wrap 32 (+ (aref (i386-sbase *cpu*) 1) (i386-eip *cpu*))))
+            (<= (setq *trace-pcs* (+ *trace-pcs* 1)) *trace-count*))))
 (defun undecoded-ud ()
   "the instruction at CS:EIP, which no form has, as an invalid opcode -> the step's result"
   (let ((c *cpu*))
@@ -233,7 +243,7 @@
                      (when (= (cpu-interrupt) 1)
                        (say-stop +i386-shut+) (setq *cpu-faulted* 1) (return-from cpu-run +cpu-stop+)))
                    (when (= (i386-halted *cpu*) 1) (return))
-                   (when (and (pc-has :board) (>= *insns* *trace-at*) (< *insns* (+ *trace-at* 400))) (say-cpu))
+                   (when (and (pc-has :board) (trace-here-p)) (say-cpu))
                    (when (/= (pc-value :ticks-div16) 0) (div-ticks))
                    (let ((r (cpu-step)))
                      (declare (type u32 r))

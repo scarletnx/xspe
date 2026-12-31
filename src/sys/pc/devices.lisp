@@ -58,3 +58,8 @@
 (define-pc-device :phoenix-486-jumper-pb400 :strap-port #x78 :strap-reset #xF3 :strap-and #xFB)
 (define-pc-device :phoenix-486-jumper-pb430 :strap-port #x78 :strap-reset #xDF :strap-and #xDF :strap-or #x9F)
 (define-pc-device :tulip-jumper :strap-port #xD80 :strap-reset #xBF :strap-or #xBF)
+
+;;; ---- hardware monitors at 290h (src/dev/misc/hwmon): the kind + 1 ----
+(define-pc-device :lm78 :hwmon 1)
+(define-pc-device (:w83781d :w83781d-p5a) :hwmon 2)
+(define-pc-device :w83782d :hwmon 3)

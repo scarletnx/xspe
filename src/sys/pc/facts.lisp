@@ -24,7 +24,7 @@
     '((:pci-hole #xE0000000) (:ram-min 0) (:ram-max 0) (:ram-step 1) (:ram-default 0) (:nvram 128)
       (:vga-devfn 0) (:ide-devfn 0) (:pm-devfn 0) (:kbc-p1 #xFF) (:gpio #xFFFFFFFF) (:gpio-acpi #xFFFFFFFF)
       (:address-bits 32) (:ticks-per-insn 1) (:ticks-per-port 0) (:ticks-div8 0) (:ticks-div16 0)
-      (:flash-part 0) (:flash-inv 0)
+      (:flash-part 0) (:flash-inv 0) (:hwmon 0)
       (:strap-port 0) (:strap-reset 0) (:strap-and 0) (:strap-or 0) (:kbc-maker 0) (:kbc-revision 0))
     "the numbers a row has (KiB for RAM), with their defaults")
 
