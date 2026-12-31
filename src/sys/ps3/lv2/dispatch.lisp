@@ -360,7 +360,7 @@
   (dotimes (i 16) (setf (aref *board-storage* i) 0))
   (setf (arena-count *user-arena*) (ash (build-line-size ps3 user) -16))
   (arena-reset *user-arena*)
-  (dotimes (i 4096) (setf (aref *user-page-1m* i) 0))
+  (dotimes (i 4096) (setf (aref *user-page-1m* i) 0 (aref *user-page-cont* i) 0))
   (arena-reset *sys-arena*)
   (arena-reset *stack-arena*)
   (ppu-thread-reset)

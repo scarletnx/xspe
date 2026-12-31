@@ -120,4 +120,28 @@ ok page attribute: past the stack
 ok page attribute: nowhere to write
 ok reservation: sys_vm area refused with EPERM, tail past vsize EINVAL
 ok process-object-count counts obj-spu-image
+ok unmap stash keeps user-memory-free unchanged
+ok stashed granule rejected by sys_memory_free and page-size-at
+ok remap after partial overlap keeps M1 backing bytes
+ok self-overlapping remap keeps both MiBs
+ok same-address remap after M2 keeps M1 bytes
+ok stash compacts high for contiguous sys_memory_allocate and keeps M2 bytes
+ok free unmapped object releases stash
+ok shm from container keeps user-memory-free invariant
+ok free shm from container keeps user-memory-free invariant
+ok vm from container keeps user-memory-free invariant
+ok vm append from container keeps user-memory-free invariant
+ok vm return from container keeps user-memory-free invariant
+ok vm unmap from container keeps user-memory-free invariant
+ok hle-reset clears *mc-total*, *mc-alloc* and *user-page-cont*
+ok vm_memory_map rejects psize > vsize
+ok vm_memory_map default container rejects psize > free
+ok vm_memory_map default container accounts *mm-used* and zeroes
+ok vm_append_memory rejects 4 GiB wrap
+ok vm_append_memory rejects psize + size > vsize
+ok vm_append_memory default container deducts user-memory-free
+ok vm_return_memory default container restores user-memory-free
+ok mmapper_free_address rejects sys_vm area
+ok mmapper map/search_and_map reject sys_vm area
+ok vm_unmap clears watch and restores user-memory-free
 [exit 0]

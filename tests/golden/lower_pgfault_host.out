@@ -25,4 +25,11 @@ unmap 00000000
 receive again 00000000
 address in the area 00123458
 the loader's value 00000077
+overlap remap 00000000
+overlap m1 first 00001122
+overlap m1 second 00005566
+overlap m2 00007788
+self-overlap remap 00000000
+self-overlap m1 first 00001122
+self-overlap m1 second 00005566
 stop 6

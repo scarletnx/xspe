@@ -361,9 +361,13 @@
 ;; sys_memory_allocate_from_container gave out of them (mmapper.lisp): those
 ;; bytes are in the arena's used bytes and in the containers' sizes, so the
 ;; free user memory counts them once
-(declaim (type (unsigned-byte 32) *mc-total* *mc-alloc*))
+(declaim (type (unsigned-byte 32) *mc-total* *mc-alloc* *mm-stash-bytes*))
 (defparameter *mc-total* 0)
 (defparameter *mc-alloc* 0)
+;; unmapped mmapper memory objects stash their 64 KiB pages in *USER-ARENA* granules tagged with MM-STASH-TAG
+;; in *USER-PAGE-CONT* (mmapper.lisp); those granules do not count in (arena-used-bytes *user-arena*)
+(defconstant mm-stash-tag #xFFFF)
+(defparameter *mm-stash-bytes* 0)
 
 (defun user-memory-free ()
   "the bytes of user memory neither sys_memory_allocate nor the mmapper nor a container holds"
@@ -372,8 +376,9 @@
 (defun user-arena-set-size (size)
   "set the user arena's capacity in bytes (64 KiB granules, up to 256 MiB) and reset it"
   (declare (type (unsigned-byte 32) size))
-  (setf (arena-count *user-arena*) (min arena-max-granules (ash size -16)))
-  (arena-reset *user-arena*))
+  (setf (arena-count *user-arena*) (min 4096 (ash size -16)))
+  (arena-reset *user-arena*)
+  (dotimes (i 4096) (setf (aref *user-page-1m* i) 0 (aref *user-page-cont* i) 0)))
 
 ;; each granule of user memory: 1 when the allocation holding it asked for 1 MiB pages (sys_memory_get_page_attribute)
 (declaim (type (simple-array (unsigned-byte 8) (4096)) *user-page-1m*))
@@ -389,6 +394,9 @@
    the address to ALLOC-ADDR: CELL_OK, or CELL_ENOMEM when the arena has no such block"
   (declare (type (unsigned-byte 64) size) (type (unsigned-byte 32) align cont alloc-addr))
   (let ((a (arena-alloc *user-arena* size align)))
+    (when (and (= a 0) (> *mm-stash-bytes* 0))
+      (mm-stash-compact-high)
+      (setq a (arena-alloc *user-arena* size align)))
     (if (= a 0)
         cell_enomem
         (let ((g (ash (- a (arena-base *user-arena*)) -16)))
