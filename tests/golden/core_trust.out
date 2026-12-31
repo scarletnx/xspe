@@ -9,6 +9,7 @@ two parts: (:PROVED :EXACT ("sum's error") :LEMMA "no NaN")
 (:PROVED) trusts NIL
 (:REFUTED ((X . 1))) trusts NIL
 (:UNKNOWN) trusts NIL
+the other way round: ((FMADDS "warning: proved given round, to odd; sum's error"))
 (FMADDS "warning: proved given round, to odd; sum's error") names ("round, to odd" "sum's error")
 (FADDS "warning: proved given sum's error") names ("sum's error")
 (DIVW "no covering of one") names NIL

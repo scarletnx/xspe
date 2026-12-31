@@ -2,7 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; core's refusal.lisp: a proof in parts keeps what each part trusts, in either order; the note is a warning, not a
-;;;; refusal, and reads back to the same names; a :lemma is proved, so it is no trust.
+;;;; refusal, and reads back to the same names, in one order whatever the proof's was; a :lemma is proved, so it is
+;;;; no trust.
 (in-package :core)
 
 (let* ((*print-pretty* nil)
@@ -12,6 +13,7 @@
           (static-sides-proved sum odd) (static-sides-proved relaxed odd) (static-sides-proved odd no))
   (dolist (s (list sum odd relaxed bare no '(:unknown)))
     (format t "~S trusts ~S~%" s (proof-trusts s)))
+  (format t "the other way round: ~S~%" (trust-note 'fmadds (reverse (proof-trusts odd))))
   (let* ((notes (append (trust-note 'fmadds (proof-trusts odd)) (trust-note 'fadds (proof-trusts sum))
                         (trust-note 'add (proof-trusts bare))
                         '((divw "no covering of one") (fadds "partial: no covering of a case") (nop "warning: proved, 0 samples applied"))))

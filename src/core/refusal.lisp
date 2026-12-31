@@ -62,8 +62,9 @@
 (defparameter *trust-note* "warning: proved given " "what the text of a trust note starts with")
 
 (defun trust-note (name trusts)
-  "((NAME text)), the note that NAME's plans are proved given TRUSTS (PROOF-TRUSTS); nil when they trust nothing"
-  (and trusts (list (list name (format nil "~A~{~A~^; ~}" *trust-note* trusts)))))
+  "((NAME text)), the note that NAME's plans are proved given TRUSTS (PROOF-TRUSTS), by name: the order in which a
+   proof met them is no news; nil when they trust nothing"
+  (and trusts (list (list name (format nil "~A~{~A~^; ~}" *trust-note* (sort (copy-list trusts) #'string<))))))
 
 (defun checked-plans (checked partial)
   "(plans . refusals) of one instruction from CHECKED, (name plans-kept reasons-dropped unsampled-p trusts), and
