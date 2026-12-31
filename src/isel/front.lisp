@@ -1590,13 +1590,16 @@
                                           (*synth-cache* (make-hash-table :test 'equal))
                                           (uncovered (and why (not (eq strategy :best)) (list nil)))
                                           (items (let ((*search-uncovered* uncovered)) (with-simp-memo (funcall front insn))))
+                                          (front-lost (car uncovered))
+                                          (divides (and trap-source
+                                                        (some (lambda (it) (some (lambda (e) (division-by-state-p (cdr e))) (second it))) items)))
                                           (port-memo *port-cover-memo*))
-                                     (flet ((search-with (source memo-table port &optional (cases items))
+                                     (flet ((search-with (source memo-table port &optional (cases items) (lost (and (eq cases items) uncovered)))
                                               ;; a cover's memos hold what one tile set found; CASES the front's
-                                              ;; (ITEMS), or those with their divisors guarded
+                                              ;; (ITEMS), or others in their place; LOST takes the writes without a plan
                                               (let ((*tile-source* source) (*port-cover-memo* port)
                                                     (*synth-cache* (make-hash-table :test 'equal))
-                                                    (*search-uncovered* (and (eq cases items) uncovered)))
+                                                    (*search-uncovered* lost))
                                                 (if (eq strategy :best)
                                                     (best-search-variants
                                                      insn cases (cover-strategy (guest-memo isa insn memo-table) cover-slots hw) sl isa
@@ -1614,33 +1617,19 @@
                                         (insn-name insn) why items
                                         ;; each set with memos of its own: one holds what that set's cover found
                                         (cond ((and trap-source
-                                                    (some (lambda (it) (assoc *guest-trap-place* (second it) :test #'equal))
-                                                          items))
-                                               (let ((items (if (some (lambda (it) (some (lambda (e) (division-by-state-p (cdr e)))
-                                                                                         (second it)))
-                                                                      items)
-                                                                (mapcar (lambda (it)
-                                                                          (list* (first it)
-                                                                                 (mapcar (lambda (e) (cons (car e) (guard-divisors (cdr e))))
-                                                                                         (second it))
-                                                                                 (cddr it)))
-                                                                        items)
-                                                                items)))
-                                                 (search-with trap-source trap-memos trap-port-memo items)))
-                                              ;; a division total where the host's traps (A64's UDIV, SDIV): the
-                                              ;; host's divisions, each divisor as its choices leave it
-                                              ;; (GUARD-DIVISORS); the prover holds their traps to 0
-                                              ((and trap-source
-                                                    (some (lambda (it) (some (lambda (e) (division-by-state-p (cdr e)))
-                                                                             (second it)))
-                                                          items))
-                                               (let ((items (mapcar (lambda (it)
-                                                                      (list* (first it)
-                                                                             (mapcar (lambda (e) (cons (car e) (guard-divisors (cdr e))))
-                                                                                     (second it))
-                                                                             (cddr it)))
-                                                                    items)))
-                                                 (search-with trap-source trap-memos trap-port-memo items)))
+                                                    (or divides (some (lambda (it) (assoc *guest-trap-place* (second it) :test #'equal)) items)))
+                                               ;; a division total where the host's traps (A64's UDIV, SDIV): the
+                                               ;; host's divisions, each divisor as its choices leave it
+                                               ;; (GUARD-DIVISORS); the prover holds their traps to 0
+                                               (search-with trap-source trap-memos trap-port-memo
+                                                            (if divides
+                                                                (loop for (assume writes . more) in items
+                                                                      collect (list* assume
+                                                                                     (loop for (place . value) in writes
+                                                                                           collect (cons place (guard-divisors value)))
+                                                                                     more))
+                                                                items)
+                                                            uncovered))
                                               ((or (null narrow-source) (guest-wide-state-p isa items sl fl))
                                                (let* ((exact (search-with pair-source memos port-memo))
                                                       (fast-items
@@ -1652,7 +1641,9 @@
                                                           (loop for it in items
                                                                 for fw = (fp-nan-fast-guard-writes (second it) isa #'host-exact-lane-inst #'simp sfn)
                                                                 when fw collect (list* (first it) fw (cddr it)))))
-                                                      (fast (and fast-items (fp-cheaper-variants (search-with pair-source memos port-memo fast-items) exact)))
+                                                      (fast-lost (list nil))
+                                                      (fast (and fast-items
+                                                                 (fp-cheaper-variants (search-with pair-source memos port-memo fast-items fast-lost) exact)))
                                                       ;; ordinary singles in the guest's own mode on the host's operations
                                                       ;; (hostmode.lisp), before the plan of every case, its cold end
                                                       (mode (and exact (null fast) mode-host
@@ -1660,7 +1651,10 @@
                                                                                    (lambda (cases)
                                                                                      (search-with mode-source (make-hash-table :test 'equal)
                                                                                                   (make-hash-table :test 'equal) cases))))))
-                                                 (when (and fast (null exact) uncovered) (setf (car uncovered) nil))
+                                                 ;; a fast form of each case stands for its exact one: lost is what
+                                                 ;; that search and the front have no plan for
+                                                 (when (and fast (null exact) uncovered (= (length fast-items) (length items)))
+                                                   (setf (car uncovered) (append (car fast-lost) front-lost)))
                                                  (cond (fast (append fast exact)) (mode (append mode exact)) (t exact))))
                                               (t (fp-ordinary-plans (lambda (cases) (search-with narrow-source narrow-memos narrow-port-memo cases)) items isa
                                                                     (lambda (op) (let ((*tile-source* narrow-source)) (host-exact-op op))) #'simp)))

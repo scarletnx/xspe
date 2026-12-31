@@ -1,0 +1,11 @@
+smaddl: planned where ((/= rm 31) (/= ra 31) (/= rn 31) (/= rd 31)) ((= rm 31) (/= ra 31) (/= rn 31) (/= rd 31)) ((= ra 31) (/= rm 31) (/= rn 31) (/= rd 31)) ((= rn 31) (/= rm 31) (/= ra 31) (/= rd 31)) ((= rd 31)) ((= rm 31) (= ra 31) (/= rn 31) (/= rd 31)) ((= rm 31) (= rn 31) (/= ra 31) (/= rd 31)) ((= ra 31) (= rn 31) (/= rm 31) (/= rd 31))
+  refusal: none
+sdiv-32: planned where ((= rm 31) (/= rd 31)) ((= rd 31))
+  refusal: partial: no covering of one of its cases: a write to (:GPR ISA.A64::RD)
+sdiv-64: planned where ((= rm 31) (/= rd 31)) ((= rd 31))
+  refusal: partial: no covering of one of its cases: a write to (:GPR ISA.A64::RD)
+udiv-32: planned where ((= rm 31) (/= rd 31)) ((= rd 31))
+  refusal: partial: no covering of one of its cases: a write to (:GPR ISA.A64::RD)
+udiv-64: planned where ((= rm 31) (/= rd 31)) ((= rd 31))
+  refusal: partial: no covering of one of its cases: a write to (:GPR ISA.A64::RD)
+[exit 0]
