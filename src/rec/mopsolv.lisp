@@ -242,6 +242,11 @@
         ;; A and C elsewhere each time: a constant that is an address by chance is none
         (setf (nth 3 before) (+ (mopm-areg m) (* 16 (mop-random 4))) (nth 4 before) (+ (mopm-creg m) (* 16 (mop-random 4))))
         (when (equal (subseq key 0 (min 2 (length key))) '(shl a)) (setf (nth 3 before) (mop-random (mopm-word m))))
+        ;; past the largest number and past the least, whatever the registers: MIPS's ADD, SUB and ADDI trap there
+        (when (and (member (first key) '(add sub addi)) (<= 6 n 7))
+          (let ((top (ash 1 (1- (mopm-word m)))) (up (if (eq (first key) 'sub) (= n 7) (= n 6))))
+            (setf (nth (position (second key) (mopm-names m)) before) (if (= n 6) (1- top) top))
+            (when (third key) (setf (nth (position (third key) (mopm-names m)) before) (if up 1 (1- (* 2 top)))))))
         (when (eq (first key) 'jr)
           (setf (nth (position (second key) (mopm-names m)) before) (+ #x7000 (* 16 (mop-random 7)))))
         (mop-fill m)
@@ -251,7 +256,10 @@
             (when (or (> ea #xFFFFF) (< (- (mopm-code m) 64) ea (+ (mopm-code m) 128))) (return nil))
             (dotimes (i wb) (mop-poke (+ ea i) (mop-random 8)))))
         (multiple-value-bind (after pc store) (mop-expect m key const before)
-          (let* ((places (append (mop-data-places m before) (mop-data-places m after))) (there (mapcar #'mop-byte places)))
+          (let* ((places (append (mop-data-places m before) (mop-data-places m after))) (there nil))
+          ;; not 0, or a semaphore that clears them is not seen (the machine's own places are below 10000h)
+          (dolist (a places) (when (and (>= a #x10000) (= (mop-byte a) 0)) (mop-put8 a (logior 1 (mop-random 8)))))
+          (setq there (mapcar #'mop-byte places))
           (multiple-value-bind (got gpc) (mop-run m bytes before steps t (= n 0))
             (let ((ok (and got (equal got after)
                            (or store (equal there (mapcar #'mop-byte places)))
@@ -445,7 +453,7 @@
 (defun mop-search-insn (m isa i tails &optional known)
   "every setting of I's fields; -> how many. KNOWN: I does something, no need to see first"
   (setq *mop-insn* (insn-name i))
-  (let* ((n 0) (fs (insn-fields i)) (vals (mapcar (lambda (f) (mop-field-values m i f)) fs)))
+  (let* ((n 0) (fs (insn-fields i)) (vals (mapcar (lambda (f) (mop-field-values m i f)) fs)) (all (copy-list vals)))
     ;; too many settings: the widest field that has several keeps 0 (a part of a displacement), or its first
     (loop while (> (* (length tails) (reduce #'* (mapcar #'length vals) :initial-value 1)) 10000)
           do (let ((p nil))
@@ -460,7 +468,13 @@
                      (let ((b (mop-word-bytes m isa word)))
                        (dolist (tl tails) (incf n) (mop-try m (append b tl (make-list (mopm-pad m) :initial-element 0)))))))))
       (when (or known (mop-active-p m isa i vals tails))
-        (walk fs vals (insn-match i))))
+        (walk fs vals (insn-match i))
+        ;; the field that kept 0 may have been a register: those again with every register, the others at 0
+        (unless (equal vals all)
+          (let ((regs (loop for f in fs for v in all
+                            collect (if (and (> (length v) 1) (not (<= 4 (third f) (mopm-regw m)))) (list (if (member 0 v) 0 (first v))) v))))
+            (when (<= (* (length tails) (reduce #'* (mapcar #'length regs) :initial-value 1)) 10000)
+              (walk fs regs (insn-match i)))))))
     n))
 
 (defun mop-search (m)
