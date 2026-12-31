@@ -100,10 +100,51 @@
          '((4 #x0E 4 1 #x18 #xFC 0) 3000000))
   (check "FD98h as Horizon 23.0.0's bt sends it: Command Complete, Status 0" (hci 1 #x98 #xFD 7 1 #xFD #xFF 0 0 0 2)
          '(4 #x0E 4 1 #x98 #xFD 0))
+  (check "FD90h as it sends it after the stored link keys: Command Complete, Status 0" (hci 1 #x90 #xFD 1 1)
+         '(4 #x0E 4 1 #x90 #xFD 0))
   (check "Write_Simple_Pairing_Debug_Mode 0 (1804h): Status 0" (hci 1 4 #x18 1 0) '(4 #x0E 4 1 4 #x18 0))
   (check "an undescribed vendor command (FCC2h): Unknown HCI Command (01h)" (hci 1 #xC2 #xFC 0) '(4 #x0E 4 1 #xC2 #xFC 1))
   (check "an undescribed command (Create_Connection, 0405h): Unknown HCI Command"
          (hci 1 5 4 13 1 2 3 4 5 6 #x18 #xCC 1 0 0 0 1) '(4 #x0E 4 1 5 4 1)))
+
+(defun key (n)
+  "a stored link key's 22 bytes: the BD_ADDR N 2 3 4 5 6, the key 16 times N"
+  (append (list n 2 3 4 5 6) (make-list 16 :initial-element n)))
+
+(defun returned (n)
+  "the HCI_Return_Link_Keys event of KEY N: the key itself is zeros"
+  (append (list 4 #x15 23 1 n 2 3 4 5 6) (make-list 16 :initial-element 0)))
+
+(defun test-link-keys ()
+  (setup)
+  (check "Supported_Commands octet 6: the three commands of the stored link keys (5, 6, 7), Set_Event_Filter (0)"
+         (nth 13 (hci 1 2 #x10 0)) #xE1)
+  (check "Delete_Stored_Link_Key, all, with none stored: 0 deleted" (hci 1 #x12 #x0C 7 0 0 0 0 0 0 1)
+         '(4 #x0E 6 1 #x12 #x0C 0 0 0))
+  (check "Write_Stored_Link_Key, two keys in 45 bytes: 2 written"
+         (apply #'hci 1 #x11 #x0C 45 2 (append (key #xA1) (key #xB2)))
+         '(4 #x0E 5 1 #x11 #x0C 0 2))
+  (check "Read_Stored_Link_Key, all: an event for each, then room for 16, 2 read" (hci 1 #x0D #x0C 7 0 0 0 0 0 0 1)
+         (append (returned #xA1) (returned #xB2) '(4 #x0E 8 1 #x0D #x0C 0 16 0 2 0)))
+  (check "a key for an address already there replaces it: 1 written, still 2"
+         (list (apply #'hci 1 #x11 #x0C 23 1 (key #xA1)) (dev.net.bt:bt-nkeys *bt*)) '((4 #x0E 5 1 #x11 #x0C 0 1) 2))
+  (check "HCI_Reset keeps them" (progn (hci 1 3 #x0C 0) (dev.net.bt:bt-nkeys *bt*)) 2)
+  (check "Delete_Stored_Link_Key of the first: 1 deleted, the second still found"
+         (list (hci 1 #x12 #x0C 7 #xA1 2 3 4 5 6 0) (hci 1 #x0D #x0C 7 #xB2 2 3 4 5 6 0))
+         (list '(4 #x0E 6 1 #x12 #x0C 0 1 0) (append (returned #xB2) '(4 #x0E 8 1 #x0D #x0C 0 16 0 1 0))))
+  (check "an address that is not there: 0 read, 0 deleted"
+         (list (hci 1 #x0D #x0C 7 #xA1 2 3 4 5 6 0) (hci 1 #x12 #x0C 7 #xA1 2 3 4 5 6 0))
+         '((4 #x0E 8 1 #x0D #x0C 0 16 0 0 0) (4 #x0E 6 1 #x12 #x0C 0 0 0)))
+  (check "two keys said, one sent: Invalid HCI Command Parameters (12h), none written"
+         (list (apply #'hci 1 #x11 #x0C 23 2 (key #xC3)) (dev.net.bt:bt-nkeys *bt*)) '((4 #x0E 5 1 #x11 #x0C #x12 0) 1))
+  (check "eleven keys, then eight: room for four of these after the twelve there, 16 in all"
+         (list (last (apply #'hci 1 #x11 #x0C 243 11 (loop for k from 1 to 11 append (key k))))
+               (last (apply #'hci 1 #x11 #x0C 177 8 (loop for k from 21 to 28 append (key k))))
+               (dev.net.bt:bt-nkeys *bt*))
+         '((11) (4) 16))
+  (dev.net.bt:bt-hold *bt* (tuart-link *u*) 1)
+  (dev.net.bt:bt-hold *bt* (tuart-link *u*) 0)
+  (check "the reset line drops them" (dev.net.bt:bt-nkeys *bt*) 0))
 
 (defun test-inquiry ()
   (setup)
@@ -134,7 +175,7 @@
          (hci 3 #x0C 0) '(4 #x0E 4 1 3 #x0C 0)))
 
 (defun bt-main ()
-  (test-init) (test-name) (test-patch-and-vendor) (test-inquiry) (test-sync-and-reset-line)
+  (test-init) (test-name) (test-patch-and-vendor) (test-link-keys) (test-inquiry) (test-sync-and-reset-line)
   nil)
 
 (bt-main)

@@ -3,7 +3,8 @@
 # behind Tegra's UART (src/dev/soc/tegra/uart.lisp) on a serial line
 # (src/dev/io/serial), in a build with them (the nx machine's lle mode): the
 # HCI exchange Horizon's bluetooth sysmodule starts with, the patch, the
-# vendor commands, the inquiry, the loss of step and the reset line.
+# vendor commands, the stored link keys, the inquiry, the loss of step and the
+# reset line.
 if(XSPE_TEGRA AND XSPE_BT)
     xspe_eval_test(dev_bt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_DEV} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT}
         ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA} ${CMAKE_CURRENT_LIST_DIR}/bt.lisp)
