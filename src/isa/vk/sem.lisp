@@ -270,6 +270,11 @@
   `(vk-read vk-mem VkDescriptorImageInfo
             (vk-elt VkDescriptorImageInfo (vk-read vk-mem VkWriteDescriptorSet ,write :p-image-info) ,k) ,field))
 
+(defmacro vk-graphics-stages ()
+  "the stage bits of the graphics bind point: ALL_GRAPHICS and the task and mesh stages"
+  `(logior (vk-value VK_SHADER_STAGE_ALL_GRAPHICS) (vk-value VK_SHADER_STAGE_TASK_BIT_EXT)
+           (vk-value VK_SHADER_STAGE_MESH_BIT_EXT)))
+
 (defvk vkCmdPushDescriptorSet (bind-point layout set count writes)
   "the descriptors of WRITES into set SET as the next draws read them"
   (when (and (= bind-point (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS)) (= set 0))
@@ -278,6 +283,12 @@
         (gfx-descriptor gfx b (vk->gfx descriptor-type (vk-read vk-mem VkWriteDescriptorSet w :descriptor-type))
                         (vk-write-image w k :image-view) (vk-write-image w k :sampler)
                         (vk-write-image w k :image-layout))))))
+
+(defvk vkCmdPushDescriptorSet2 (info)
+  "vkCmdPushDescriptorSet for the bind points of the stages given; only the graphics one is modelled"
+  (when (/= (logand (vk-in info :stage-flags) (vk-graphics-stages)) 0)
+    (vk/cmd-push-descriptor-set vk (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS) (vk-in info :layout) (vk-in info :set)
+                                (vk-in info :descriptor-write-count) (vk-in info :p-descriptor-writes))))
 
 (defvk vkAllocateDescriptorSets (device info sets)
   "in the model a set is its index, tagged (VK-SET-HANDLE), empty"
@@ -320,10 +331,34 @@
                     (gfx-descriptor gfx b (- (aref (vkm-set-type vk) e) 1) (aref (vkm-set-view vk) e)
                                     (aref (vkm-set-sampler vk) e) (aref (vkm-set-layout vk) e)))))))))))
 
+(defvk vkCmdBindDescriptorSets2 (info)
+  "vkCmdBindDescriptorSets for the bind points of the stages given; only the graphics one is modelled"
+  (:inputs "vkAllocateDescriptorSets" "vkUpdateDescriptorSets")
+  (when (/= (logand (vk-in info :stage-flags) (vk-graphics-stages)) 0)
+    (vk/cmd-bind-descriptor-sets vk (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS) (vk-in info :layout)
+                                 (vk-in info :first-set) (vk-in info :descriptor-set-count)
+                                 (vk-in info :p-descriptor-sets) (vk-in info :dynamic-offset-count)
+                                 (vk-in info :p-dynamic-offsets))))
+
 ;;; ---- render passes ---------------------------------------------------------------------------------
+
+(defmacro vk-no-input-index ()
+  "no InputAttachmentIndex decoration: a null pointer for depth or stencil; VK_ATTACHMENT_UNUSED says another thing"
+  #xFFFFFFFE)
+
+(defun vk-reset-rendering-mappings (vk)
+  "each color attachment at its own location and input index, depth and stencil with no index"
+  (declare (type vk-model vk))
+  (dotimes (i 8)
+    (setf (aref (vkm-cmd-color-location vk) i) i
+          (aref (vkm-cmd-color-input vk) i) i))
+  (setf (vkm-cmd-depth-input vk) (vk-no-input-index)
+        (vkm-cmd-stencil-input vk) (vk-no-input-index))
+  nil)
 
 (defvk vkCmdBeginRendering (info)
   "the pass, its views, and the clears its load operations do"
+  (vk-reset-rendering-mappings vk)
   (let ((x (vk-in info :render-area.offset.x)) (y (vk-in info :render-area.offset.y))
         (w (vk-in info :render-area.extent.width)) (h (vk-in info :render-area.extent.height))
         (colors (vk-in info :p-color-attachments))
@@ -366,6 +401,28 @@
                    (if (= stencil 0) 0
                        (vk-read vk-mem VkRenderingAttachmentInfo stencil :clear-value.depth-stencil.stencil))
                    x y w h)))))
+
+(defvk vkCmdSetRenderingAttachmentLocations (info)
+  "the fragment output location of each color attachment, until the next vkCmdBeginRendering"
+  (let ((n (vk-in info :color-attachment-count))
+        (p (vk-in info :p-color-attachment-locations)))
+    (dotimes (i 8)
+      (setf (aref (vkm-cmd-color-location vk) i)
+            (if (and (/= p 0) (< i n)) (vka-get32 vk-mem (+ (ldb (byte 32 0) (vka-off vk-mem p)) (* 4 i))) i)))))
+
+(defvk vkCmdSetRenderingInputAttachmentIndices (info)
+  "the InputAttachmentIndex of each attachment, until the next vkCmdBeginRendering"
+  (let ((n (vk-in info :color-attachment-count))
+        (p (vk-in info :p-color-attachment-input-indices))
+        (depth (vk-in info :p-depth-input-attachment-index))
+        (stencil (vk-in info :p-stencil-input-attachment-index)))
+    (dotimes (i 8)
+      (setf (aref (vkm-cmd-color-input vk) i)
+            (if (and (/= p 0) (< i n)) (vka-get32 vk-mem (+ (ldb (byte 32 0) (vka-off vk-mem p)) (* 4 i))) i)))
+    (setf (vkm-cmd-depth-input vk)
+          (if (/= depth 0) (vka-get32 vk-mem (ldb (byte 32 0) (vka-off vk-mem depth))) (vk-no-input-index))
+          (vkm-cmd-stencil-input vk)
+          (if (/= stencil 0) (vka-get32 vk-mem (ldb (byte 32 0) (vka-off vk-mem stencil))) (vk-no-input-index)))))
 
 (defvk vkCmdEndRendering ()
   (setf (gs pass active) 0))
