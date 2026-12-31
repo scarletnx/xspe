@@ -174,7 +174,7 @@
         (let ((*isa-context* isa))
           (guard-pred-compile (sx (canon (list guard 'insn)) nil nil) '(insn))))))
 
-(core:defmacro-cached define-handle-tracker "htrack:v3" (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
+(core:defmacro-cached define-handle-tracker "htrack:v4" (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
   "(NAME code i-block b-start b-end i-term i-a exitb pc reg) -> bindless handle tag of REG at PC (0 if unresolved)."
   (let* ((insns (isa-insn-list isa))
          (bytes (floor (core::isa-width (find-isa isa)) 8))

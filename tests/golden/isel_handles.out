@@ -54,6 +54,9 @@ pred P0 def + !P0 write + P0 use: complement skipped: 9000000000000942
 pred P0 def + P1 write + P0 use: unrelated pred: 0000000000000000
 pred P0 def + PT use: unconditional use refused: 0000000000000000
 pred !P2 def + P2 write + !P2 use: negated polarity: 9000000000000082
+pred P2 def + P0 use: distinct pred refused: 0000000000000000
+pred P2 def + isetp P2,PT + P2 use: clobbered: 0000000000000000
+pred P2 def + isetp P0,PT + P2 use: resolved: 9000000000000942
 pred P0 def + !P0 shfl P0,R10 + P0 use: clobber before skip: 0000000000000000
 pred loop with isetp P0 in body: refused: 0000000000000000
 pred loop without P0 clobber: resolved: 9000000000000942

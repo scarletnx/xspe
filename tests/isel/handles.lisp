@@ -224,6 +224,13 @@
           (list (enc 'mov-c :pred 2 :pred-not 1 :rd 10 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
                 (enc 'mov32i :pred 2 :rd 10 :imm32 #x99))
           use-np2 10)
+  (let ((def-p2 (enc 'mov-c :pred 2 :rd 10 :mask 15 :cbuf-bank 2 :cbuf-offset #x4A))
+        (use-p2 (enc 'sust :pred 2 :bound 0 :raw 0 :offset (ash 10 3) :dim 3 :mask 15 :ra 8 :rd 4)))
+    (hnd-at "pred P2 def + P0 use: distinct pred refused" (list def-p2) use-p0 10)
+    (hnd-at "pred P2 def + isetp P2,PT + P2 use: clobbered"
+            (list def-p2 (pt 'isetp-r :pred-d 2 :pred-dn 7 :pred-s 7 :ra 1 :rb 2)) use-p2 10)
+    (hnd-at "pred P2 def + isetp P0,PT + P2 use: resolved"
+            (list def-p2 (pt 'isetp-r :pred-d 0 :pred-dn 7 :pred-s 7 :ra 1 :rb 2)) use-p2 10))
   (hnd-at "pred P0 def + !P0 shfl P0,R10 + P0 use: clobber before skip"
           (list def-p0 (logior (logand #xEF17007CF0370307 (lognot (logior (ash 7 48) (ash #xF 16) #xFF)))
                                (ash 1 19) 10))

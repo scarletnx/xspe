@@ -1396,7 +1396,7 @@
                (pred-form (spec idx)
                  (let ((base (* (slot-of spec) 8)))
                    `(let ((bi ,idx))
-                      (if (< bi 8) (logand (logior 4 (ash (+ ,base bi) 1)) #xFF) 0))))
+                      (if (< bi 8) (logand (+ 4 (ash (+ ,base bi) 1)) #xFF) 0))))
                (rec (x)
                  (cond
                    ((integerp x) (if (= (logand x 1) 0) 2 1))
