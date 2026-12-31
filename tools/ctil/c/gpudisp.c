@@ -3366,6 +3366,12 @@ static void *vk_dlopen(void)
 #ifdef RTLD_NODELETE
 	flags |= RTLD_NODELETE;
 #endif
+#ifdef __FreeBSD__
+	/* The loader unloads the drivers it does not use; in this process, which has threads and a forked helper,
+	 * their destructors never get libthr's lock (__pthread_cxa_finalize), with the GPU lock below held.
+	 * The Vulkan-Loader's own switch (LoaderInterfaceArchitecture.md) leaves them loaded. */
+	setenv("VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING", "1", 0);
+#endif
 #ifdef __APPLE__
 	h = dlopen("libvulkan.1.dylib", flags);
 	if (!h)
