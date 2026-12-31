@@ -22,6 +22,14 @@ if(NOT WIN32)
             -P ${CMAKE_CURRENT_LIST_DIR}/state.cmake)
     set_tests_properties(android_state PROPERTIES LABELS android)
 endif()
+# an app's activity and its window (android/app.c, window/winand.c) against a small NDK of the test's own: the window
+# opened a second time, and the process's end
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME android_app
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            -DT=${CMAKE_CURRENT_LIST_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/android_app -P ${CMAKE_CURRENT_LIST_DIR}/app.cmake)
+    set_tests_properties(android_app PROPERTIES LABELS android)
+endif()
 # tools/android/apk.sh's refusals and its manifest (no SDK needed: it refuses before it looks for one, and the
 # manifest's case gives it one that stops at its first tool)
 add_test(NAME android_apk_refuse

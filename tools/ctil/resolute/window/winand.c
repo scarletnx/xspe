@@ -323,6 +323,10 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	atomic_store(&ctil_android_app.window_user, 1);
 	CTIL_N(win_reset)(0);
 	wa.opened = 1;
+	/* opened again (a menu around its game): the activity's window and its focus are news to this one too, though no
+	   callback came since the last close */
+	wa.serial = atomic_load_explicit(&ctil_android_app.serial, memory_order_acquire) - 1;
+	wa.focused = 0;
 	/* the size and the refresh come with the activity's window (the pump), the window is the activity's */
 	CTIL_N(win_note)(0, CTIL_WIN_EV_MINIMISE, 1, ns);
 	CTIL_N(win_flags)(0, 0, CTIL_WIN_OPEN);

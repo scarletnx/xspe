@@ -9,8 +9,9 @@
  * struct, and the kit's pump loads it.
  *
  * What blocks, and on what (docs/android.md, "Blocking points"): onNativeWindowDestroyed waits for the window back
- * end to let the window go (a futex, a second at most); onDestroy waits for nothing, the kit's thread is told and
- * the process ends with it (the activity's exit is the kit's exit: ANativeActivity_finish from the kit's thread).
+ * end to let the window go (a futex, a second at most); onDestroy waits for nothing, the kit's thread is told. The
+ * process ends once both the activity and the kit's main have ended, whichever is second (app_over): the system keeps
+ * an app's process for its next start, and a kit's main runs once in a process (its globals, and DESTROYED here).
  *
  * Built only in an app build (cmake/kit.cmake); links libandroid and liblog.
  */
@@ -105,11 +106,22 @@ static void on_pause(ANativeActivity *a)
 	app_bump();
 }
 
+/* the activity's end and the main's end each call it after their own store; the second one ends the process */
+static atomic_int app_ended;   /* 1 + the main's status, once it returned */
+
+static void app_over(void)
+{
+	int e = atomic_load(&app_ended);
+	if (e && atomic_load(&ctil_android_app.destroyed))
+		_exit(e - 1);
+}
+
 static void on_destroy(ANativeActivity *a)
 {
 	(void)a;
 	atomic_store(&ctil_android_app.destroyed, 1);
 	app_bump();
+	app_over();
 }
 
 /* the intent's string extra "args", through JNI on the UI thread: getIntent().getStringExtra("args") */
@@ -161,6 +173,9 @@ static void *app_main(void *u)
 	__android_log_print(ANDROID_LOG_INFO, "xspe", "the kit starts with %d arguments", argc - 1);
 	argc = main(argc, app_argv);
 	__android_log_print(ANDROID_LOG_INFO, "xspe", "the kit ended: %d", argc);
+	fflush(NULL);   /* app_over's _exit writes nothing out */
+	atomic_store(&app_ended, 1 + (argc & 0xFF));
+	app_over();
 	ANativeActivity_finish(ctil_android_app.activity);
 	return NULL;
 }
