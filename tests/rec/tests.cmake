@@ -2351,6 +2351,14 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
             ${PROJECT_SOURCE_DIR}/tests/sys/ps3/lv2/schedprg.lisp ${rec_t}/pgfault.lisp)
         set_tests_properties(rec_pgfault PROPERTIES TIMEOUT 900)
         list(APPEND rec_search_tests rec_pgfault)
+        # SPU wait-turn proofs (#6617): differential parity (rec vs interpreter), refusal reasons, and host wakes
+        xspe_lower_run(rec_spuwaits rec_spuwaits NO_ECL WORD_WAIT
+            STDERR_DROP "the time-stamp counter runs at [0-9]+ MHz here|a wait priced (MWAITX|timed wait), which this core lacks"
+            ${rec_isel} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp
+            ${XSPE_LIB} ${XSPE_RSX} ${rec_pgfault_lv2} ${rec_kit}
+            ${PROJECT_SOURCE_DIR}/tests/sys/ps3/lv2/schedprg.lisp ${rec_t}/spuwaits.lisp)
+        set_tests_properties(rec_spuwaits PROPERTIES TIMEOUT 900)
+        list(APPEND rec_search_tests rec_spuwaits)
     endif()
     if(XSPE_ISEL_RECPLANS)
         xspe_search_fixture(rec_search TESTS rec_recplans ${rec_search_tests} INPUT ${rec_isel})

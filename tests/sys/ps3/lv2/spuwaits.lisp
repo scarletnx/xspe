@@ -1,0 +1,284 @@
+;; SPU wait-turn proof tests (src/sys/ps3/lv2/spuwaits.lisp):
+;; 1. Deterministic differential parity (*spu-idle-skip* = 1 vs 0) on a multi-block,
+;;    multi-call loop reading two 128-byte lines into the same LS buffer + decrementer,
+;;    woken by Line A, Line B, external LS write, decrementer wrap, and mailbox/signal interrupt.
+;; 2. Refusal tests verifying exact refusal reasons (+spu-wait-why-*+) for:
+;;    LS store, DMA PUT, DMA list, mailbox/event/wrdec channels, and non-trivial decrementer uses.
+
+(in-package :sys.ps3.lv2)
+
+(defmacro define-words (name words)
+  `(progn
+     (declaim (type (simple-array (unsigned-byte 32) (,(length words))) ,name))
+     (defparameter ,name (make-array ,(length words) :element-type '(unsigned-byte 32)
+                                                     :initial-contents ',words))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun swt-sym (x)
+    (if (and (symbolp x) x (not (keywordp x))) (intern (symbol-name x) :isa.spu) x))
+
+  (defun swt-asm (forms &key (origin 0))
+    (isa.spu:spu-assemble
+      (mapcar (lambda (x) (if (consp x) (mapcar #'swt-sym x) (swt-sym x))) forms)
+      :origin origin))
+
+  ;; Interrupt handler at LS 0: stop #x105 (used for mailbox/signal wake test)
+  (defparameter *swt-handler-asm*
+    '((stop #x105)))
+
+  ;; Main polling loop at LS #x100:
+  ;; r3 = LS buffer (#x1000), r4 = Line A EA, r5 = Line B EA, r6 = LS flag (#x2000)
+  (defparameter *swt-poll-asm*
+    '((rdch 80 8)
+      poll
+      (ori 10 4 0)
+      (brsl 0 get-line)
+      (lqd 11 0 3)
+      (brnz 11 woke-a)
+      (ori 10 5 0)
+      (brsl 0 get-line)
+      (lqd 12 0 3)
+      (brnz 12 woke-b)
+      (lqd 13 0 6)
+      (brnz 13 woke-ls)
+      (rdch 14 8)
+      (clgt 15 14 80)
+      (ori 80 14 0)
+      (brnz 15 woke-dec)
+      (br poll)
+      woke-a (stop #x101)
+      woke-b (stop #x102)
+      woke-ls (stop #x103)
+      woke-dec (stop #x104)
+      get-line
+      (wrch 16 3)
+      (il 20 0) (wrch 17 20)
+      (wrch 18 10)
+      (il 20 128) (wrch 19 20)
+      (il 20 0) (wrch 20 20)
+      (il 20 #x40) (wrch 21 20)
+      (il 20 1) (wrch 22 20)
+      (il 20 2) (wrch 23 20)
+      (rdch 21 24)
+      (bi 0)))
+
+  ;; Refusal 1: LS store (stqd)
+  (defparameter *swt-refuse-ls-store*
+    '(r-ls
+      (stqd 7 0 3)
+      (br r-ls)))
+
+  ;; Refusal 2: DMA PUT (mfc-put #x20)
+  (defparameter *swt-refuse-put*
+    '(r-put
+      (wrch 16 3) (il 20 0) (wrch 17 20) (wrch 18 4)
+      (il 20 16) (wrch 19 20) (il 20 0) (wrch 20 20)
+      (il 20 #x20) (wrch 21 20)
+      (il 20 1) (wrch 22 20) (il 20 2) (wrch 23 20) (rdch 21 24)
+      (br r-put)))
+
+  ;; Refusal 3: DMA list command (mfc-getl #x44)
+  (defparameter *swt-refuse-list*
+    '(r-list
+      (wrch 16 3) (il 20 0) (wrch 17 20) (ila 20 #x1800) (wrch 18 20)
+      (il 20 8) (wrch 19 20) (il 20 0) (wrch 20 20)
+      (il 20 #x44) (wrch 21 20)
+      (il 20 1) (wrch 22 20) (il 20 2) (wrch 23 20) (rdch 21 24)
+      (br r-list)))
+
+  ;; Refusal 4a: mailbox channel write (SPU_WrOutMbox = 28)
+  (defparameter *swt-refuse-mbox*
+    '(r-mb
+      (il 20 1) (wrch 28 20)
+      (br r-mb)))
+
+  ;; Refusal 4b: event mask channel write (SPU_WrEventMask = 1)
+  (defparameter *swt-refuse-evmask*
+    '(r-ev
+      (il 20 0) (wrch 1 20)
+      (br r-ev)))
+
+  ;; Refusal 4c: decrementer write (SPU_WrDec = 7)
+  (defparameter *swt-refuse-wrdec*
+    '(r-wd
+      (il 20 1000) (wrch 7 20)
+      (br r-wd)))
+
+  ;; Refusal 5a: arithmetic on decrementer (ai)
+  (defparameter *swt-refuse-dec-arith*
+    '(r-da
+      (rdch 14 8)
+      (ai 15 14 1)
+      (br r-da)))
+
+  ;; Refusal 5b: clgt against constant register not updated from dec
+  (defparameter *swt-refuse-dec-const*
+    '(r-dc
+      (rdch 14 8)
+      (clgt 15 14 80)
+      (brnz 15 r-dc-end)
+      (br r-dc)
+      r-dc-end (stop #x110)))
+
+  ;; Refusal 5c: wrong operand order clgt prev > cur
+  (defparameter *swt-refuse-dec-order*
+    '((il 80 0)
+      r-do
+      (rdch 14 8)
+      (clgt 15 80 14)
+      (ori 80 14 0)
+      (brnz 15 r-do-end)
+      (br r-do)
+      r-do-end (stop #x111)))
+
+  ;; Refusal 5d: branch directly on decrementer
+  (defparameter *swt-refuse-dec-br*
+    '(r-db
+      (rdch 14 8)
+      (brnz 14 r-db)
+      (stop #x112)))
+
+  ;; Refusal 5e: two decrementer reads in one turn
+  (defparameter *swt-refuse-dec-two*
+    '(r-d2
+      (rdch 14 8)
+      (rdch 15 8)
+      (br r-d2)))
+
+  ;; Refusal 5f: live-in arithmetic use of dec register from previous turn
+  (defparameter *swt-refuse-dec-livein*
+    '(r-dl
+      (ai 15 14 0)
+      (a 16 15 14)
+      (rdch 14 8)
+      (br r-dl))))
+
+(defconstant +swt-ea-a+ #x40100)
+(defconstant +swt-ea-b+ #x40180)
+
+(defmacro define-swt-prog (name asm &key (origin 0))
+  `(define-words ,name ,(swt-asm (symbol-value asm) :origin origin)))
+
+(define-swt-prog *swt-handler* *swt-handler-asm* :origin 0)
+(define-swt-prog *swt-poll* *swt-poll-asm* :origin #x100)
+(define-swt-prog *swt-r-ls* *swt-refuse-ls-store* :origin #x100)
+(define-swt-prog *swt-r-put* *swt-refuse-put* :origin #x100)
+(define-swt-prog *swt-r-list* *swt-refuse-list* :origin #x100)
+(define-swt-prog *swt-r-mbox* *swt-refuse-mbox* :origin #x100)
+(define-swt-prog *swt-r-evmask* *swt-refuse-evmask* :origin #x100)
+(define-swt-prog *swt-r-wrdec* *swt-refuse-wrdec* :origin #x100)
+(define-swt-prog *swt-r-da* *swt-refuse-dec-arith* :origin #x100)
+(define-swt-prog *swt-r-dc* *swt-refuse-dec-const* :origin #x100)
+(define-swt-prog *swt-r-do* *swt-refuse-dec-order* :origin #x100)
+(define-swt-prog *swt-r-db* *swt-refuse-dec-br* :origin #x100)
+(define-swt-prog *swt-r-d2* *swt-refuse-dec-two* :origin #x100)
+(define-swt-prog *swt-r-dl* *swt-refuse-dec-livein* :origin #x100)
+
+(defun swt-load-poll (slot dec-init)
+  (dotimes (i 256) (mem-write 8 (+ +swt-ea-a+ i) 0))
+  (dotimes (i (length *swt-handler*)) (spu-ls-put32 slot (* 4 i) (aref *swt-handler* i)))
+  (dotimes (i (length *swt-poll*)) (spu-ls-put32 slot (+ #x100 (* 4 i)) (aref *swt-poll* i)))
+  (spu-set-reg-word slot 3 #x1000)
+  (spu-set-reg-word slot 4 +swt-ea-a+)
+  (spu-set-reg-word slot 5 +swt-ea-b+)
+  (spu-set-reg-word slot 6 #x2000)
+  (let ((cpu (spu-cpu slot)))
+    (setf (isa.spu:spu-insn-count cpu) 0
+          (isa.spu:spu-dec cpu) dec-init
+          (isa.spu:spu-dec-tb cpu) (ppu-timebase)
+          (isa.spu:spu-dec-frozen cpu) 0))
+  (spu-go slot #x100)
+  slot)
+
+(defun swt-state-snapshot (slot)
+  (let* ((cpu (spu-cpu slot))
+         (gprs (loop for i below 128 collect (aref (isa.spu:spu-gpr cpu) i)))
+         (lsbuf (loop for i below 128 collect (aref (isa.spu:spu-ls cpu) (+ #x1000 i)))))
+    (list (isa.spu:spu-pc cpu)
+          (isa.spu:spu-status cpu)
+          (isa.spu:spu-stop-code cpu)
+          (isa.spu:spu-insn-count cpu)
+          gprs
+          lsbuf)))
+
+(defun swt-run-scenario (mode skip)
+  "Run scenario MODE (:line-a :line-b :ls :dec :mbox) with *spu-idle-skip* = SKIP -> (snapshot skips turns insns)."
+  (hle-reset)
+  (setq *spu-idle-skip* skip)
+  (let ((slot (spu-alloc spu-owner-none 0)))
+    (swt-load-poll slot (if (eq mode :dec) 5000 100000000))
+    (when (eq mode :mbox)
+      (setf (isa.spu:spu-event-mask (spu-cpu slot)) isa.spu::+spu-event-mb+
+            (isa.spu:spu-ie (spu-cpu slot)) 1))
+    ;; Run 5 idle slices (each 4000 instructions) so wait-place triggers and skips turns
+    (dotimes (s 5)
+      (spu-run-slot slot 4000))
+    ;; Trigger the event for this scenario
+    (ecase mode
+      (:line-a (mem-write 32 +swt-ea-a+ #xCAFEBABE))
+      (:line-b (mem-write 32 +swt-ea-b+ #xDEADBEEF))
+      (:ls (spu-ls-put32 slot #x2000 1))
+      (:dec (clock-advance-to (+ (clock-now) 100))) ; 100 us * 79.8 ticks/us = 7980 ticks > 5000 -> dec wraps past 0!
+      (:mbox (isa.spu:spu-write-in-mbox (spu-cpu slot) #x1234)))
+    ;; Run slices until stopped
+    (dotimes (s 4)
+      (when (= (aref *spu-state* slot) spu-running)
+        (spu-run-slot slot 4000)))
+    (list (swt-state-snapshot slot) *spu-wait-skips* *spu-wait-turns-skipped* *spu-wait-insns*)))
+
+;; 1. Differential parity tests: every wake source matches *spu-idle-skip* = 0 bit-for-bit!
+(dolist (case '((:line-a #x101 "det-line-a")
+                (:line-b #x102 "det-line-b")
+                (:ls     #x103 "det-ls-write")
+                (:dec    #x104 "det-dec-wrap")
+                (:mbox   #x105 "det-mbox-irq")))
+  (destructuring-bind (mode want-stop label) case
+    (let* ((ref (swt-run-scenario mode 0))
+           (opt (swt-run-scenario mode 1)))
+      (check (format nil "~A stop-code" label) (third (first opt)) want-stop)
+      (check (format nil "~A bit-exact" label) (first opt) (first ref))
+      (check (format nil "~A proved-skips" label) (> (second opt) 0) t)
+      (check (format nil "~A turns-skipped" label) (> (third opt) 0) t)
+      (check (format nil "~A insns-counted" label) (> (fourth opt) 0) t))))
+
+;; 2. Refusal tests: verify 0 turns skipped and exact refusal reason
+(defun swt-check-refusal (label prog want-why)
+  (hle-reset)
+  (setq *spu-idle-skip* 1)
+  (let ((slot (spu-alloc spu-owner-none 0)))
+    (dotimes (i 256) (mem-write 8 (+ +swt-ea-a+ i) 0))
+    (dotimes (i (length prog)) (spu-ls-put32 slot (+ #x100 (* 4 i)) (aref prog i)))
+    ;; List element at LS #x1800 for mfc-getl test
+    (spu-ls-put32 slot #x1800 16)
+    (spu-ls-put32 slot #x1804 +swt-ea-a+)
+    (spu-set-reg-word slot 3 #x1000)
+    (spu-set-reg-word slot 4 +swt-ea-a+)
+    (spu-set-reg-word slot 80 #xFFFFFFFF)
+    (setf (isa.spu:spu-dec (spu-cpu slot)) 100000
+          (isa.spu:spu-dec-tb (spu-cpu slot)) (ppu-timebase)
+          (isa.spu:spu-dec-frozen (spu-cpu slot)) 0)
+    (spu-go slot #x100)
+    ;; Run enough slices so spu-wait-place-worth-p triggers proof attempt at the loop PC
+    (dotimes (s 8)
+      (when (> (isa.spu:spu-out-mbox-count (spu-cpu slot)) 0)
+        (isa.spu::spu-read-out-mbox (spu-cpu slot)))
+      (when (= (aref *spu-state* slot) spu-running)
+        (spu-run-slot slot 200)))
+    (check (format nil "refuse-~A zero-skips" label) *spu-wait-turns-skipped* 0)
+    (check (format nil "refuse-~A why" label) (> (aref *spu-wait-refused* want-why) 0) t)
+    (check (format nil "refuse-~A last-why" label) (spu-wait-last-why slot) want-why)))
+
+(swt-check-refusal "ls-store"   *swt-r-ls*     +spu-wait-why-ls-store+)
+(swt-check-refusal "dma-put"    *swt-r-put*    +spu-wait-why-put+)
+(swt-check-refusal "dma-list"   *swt-r-list*   +spu-wait-why-dma-list+)
+(swt-check-refusal "out-mbox"   *swt-r-mbox*   +spu-wait-why-channel+)
+(swt-check-refusal "ev-mask"    *swt-r-evmask* +spu-wait-why-channel+)
+(swt-check-refusal "wr-dec"     *swt-r-wrdec*  +spu-wait-why-channel+)
+(swt-check-refusal "dec-arith"  *swt-r-da*     +spu-wait-why-dec-use+)
+(swt-check-refusal "dec-const"  *swt-r-dc*     +spu-wait-why-dec-use+)
+(swt-check-refusal "dec-order"  *swt-r-do*     +spu-wait-why-dec-use+)
+(swt-check-refusal "dec-branch" *swt-r-db*     +spu-wait-why-dec-use+)
+(swt-check-refusal "dec-two"    *swt-r-d2*     +spu-wait-why-dec-use+)
+(swt-check-refusal "dec-livein" *swt-r-dl*     +spu-wait-why-dec-use+)
+
+(format t "ok spu-wait-summary~%")

@@ -189,7 +189,8 @@
 (defun ks-ls-put8 (slot addr v)
   (declare (type (unsigned-byte 32) slot addr v))
   (isa.spu:spu-ls-store (spu-cpu slot) addr 1 (ldb (byte 8 0) v))
-  (spu-ls-changed slot addr 1))
+  (spu-ls-changed slot addr 1)
+  (spu-ls-note-write slot))
 
 ;; (cs-line-locked spurs offset body...): BODY, a read-modify-write of the
 ;; CellSpurs' 128-byte line at OFFSET, which the SPUs' policy modules and

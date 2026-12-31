@@ -1,0 +1,16 @@
+ok rec-det-line-a
+ok rec-det-line-b
+ok rec-det-ls
+ok rec-det-dec
+ok rec-det-mbox
+ok rec-refuse-ls-store
+ok rec-refuse-dma-put
+ok rec-refuse-dma-list
+ok rec-refuse-channel
+ok rec-refuse-dec-use
+ok rec-host-stwcx
+ok rec-host-spu-put
+ok rec-host-plain
+ok rec-host-ppu-ls
+ok rec-host-dec
+ok rec-host-mbox

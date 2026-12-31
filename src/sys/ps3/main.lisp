@@ -34,10 +34,11 @@
 
 ;;; ---- options ---------------------------------------------------------------------------------
 
-(declaim (type u64 *opt-spu-interp* *opt-spu-lockstep* *opt-ppu-mode-check* *opt-quantum* *opt-profile*) (type u32 *opt-watch*))
+(declaim (type u64 *opt-spu-interp* *opt-spu-lockstep* *opt-ppu-mode-check* *opt-quantum* *opt-profile* *opt-no-idle-skip*) (type u32 *opt-watch*))
 (defparameter *opt-spu-interp* 0)
 (defparameter *opt-spu-lockstep* 0)
 (defparameter *opt-ppu-mode-check* 0)
+(defparameter *opt-no-idle-skip* 0)
 (defparameter *opt-watch* arg-none)    ; the argument ADDR[,LEN] of --watch
 (declaim (type u64 *opt-flip-log* *opt-line-log*))
 (defparameter *opt-flip-log* 0)
@@ -58,6 +59,8 @@
   (:flag "--spu-interp" *opt-spu-interp* "interpret the SPUs' instructions, the PPU's recompiled (default: both recompiled)")
   (:flag "--spu-lockstep" *opt-spu-lockstep*
          "check every recompiled SPU block against the interpreter, every slot of its state (default: off)")
+  (:flag "--no-idle-skip" *opt-no-idle-skip*
+         "run SPU waiting loops turn by turn without wait-turn proofs (default: proved turns counted or slept)")
   (:flag "--ppu-mode-check" *opt-ppu-mode-check*
          "stop at a recompiled PPU block entered in another float or vector mode than it was made for (default: off)")
   (:number "--quantum" *opt-quantum* "N" "instructions a thread runs before the next one (default 10000)" :range (1 nil))
@@ -198,6 +201,7 @@
                      (if (or (= *opt-interp* 1) (= *opt-spu-interp* 1)) 0 1)
                      (if (= *opt-spu-lockstep* 1) 1 0)
                      (if (= *opt-ppu-mode-check* 1) 1 0))
+    (setq sys.ps3.lv2::*spu-idle-skip* (if (or (= *opt-no-idle-skip* 1) (= *opt-spu-lockstep* 1)) 0 1))
     (setq *ldr-rtti-enabled* ppu-rec))
   (unless (= *opt-quantum* 0)                    ; 0: not given
     (setq *sched-quantum* *opt-quantum*)))
@@ -518,6 +522,7 @@
              "2026-01-01 00:00:00 UTC (the deterministic scheduler)"))
     (say-run-times virtual real-us n *run-total*)
     (ps3-rec-summary)
+    (sys.ps3.lv2::spu-wait-summary)
     (unless (= sys.ps3.lv2::*spu-line-wakes* 0)
       (say 1 "run: spu sleeps for a lost reservation that a store ended " (udec sys.ps3.lv2::*spu-line-wakes*)))
     (unless (= sys.ps3.lv2::*spu-line-late* 0)

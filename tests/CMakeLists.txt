@@ -3354,6 +3354,15 @@ add_test(NAME lower_put_wake
         -DNAME=put_wake -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_put_wake.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_put_wake PROPERTIES LABELS golden TIMEOUT 120)
+# SPU wait-turn multi-line sleep & wake by every event source on host threads (#6617)
+add_test(NAME lower_spu_waits
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_spu_waits.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/spuwaits.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
+        -DNAME=spu_waits -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_spu_waits.out ${xspe_golden_args}
+        "-DSTDERR_DROP=the time-stamp counter runs at [0-9]+ MHz here|a wait priced (MWAITX|timed wait), which this core lacks"
+        ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+set_tests_properties(lower_spu_waits PROPERTIES LABELS golden TIMEOUT 180)
 # cellAudio on host threads: late, the server runs at once the periods whose block is written, the others half a period apart
 add_test(NAME lower_audio_host
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_audio_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

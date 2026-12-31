@@ -1225,6 +1225,7 @@
               (hle-retry cpu id)
               (progn (isa.spu:spu-ls-store (spu-cpu slot) lsa type value)
                      (spu-ls-changed slot lsa type)
+                     (spu-ls-external-wrote slot)
                      cell_ok)))
         e)))
 

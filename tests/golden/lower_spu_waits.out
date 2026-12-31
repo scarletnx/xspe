@@ -1,0 +1,10 @@
+ok wake-stwcx
+ok wake-spu-put
+ok wake-hle-csync
+ok wake-plain-stw
+ok wake-ppu-ls
+ok wake-far-ls
+ok wake-mbox-irq
+ok wake-dec-wrap
+ok wake-terminate
+ok baseline-vs-skip

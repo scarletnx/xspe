@@ -246,7 +246,8 @@
                                   +ps3-sigmatch-leaf-pat+ +ps3-sigmatch-pat-first+ +ps3-sigmatch-pat-len+
                                   +ps3-sigmatch-word-value+ +ps3-sigmatch-word-mask+ +ps3-sigmatch-word-insn+
                                   +ps3-sigmatch-shift-key+ +ps3-sigmatch-shift-by+
-                                  *spu-line-watch* *spu-line-watching* *spu-line-wakes*
+                                  *spu-line-watch* *spu-line-watch-n* *spu-line-watch-kind*
+                                  *spu-wait-sleeping* *spu-ls-gen* *spu-line-watching* *spu-line-wakes* *spu-wait-wakes*
                                   *spu-line-looked* *spu-line-late* *spu-line-late-most*
                                   *codec-handle* *codec-said* *codec-next*
                                   *line-log* *ll-line* *ll-next* *ll-gets* *ll-get-usec* *ll-get-pc*
