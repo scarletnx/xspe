@@ -259,6 +259,360 @@
     (check "sceGeBreak empty queue returns ALREADY" (phle-scegebreak 1 0) #x80000020)
     (phle-scegedrawsync 0)))
 
+;;; ---- MIPS test-code helpers for multi-threaded / callback HLE tests ---------------------
+
+(defun m-lui (rt imm) (logior #x3C000000 (ash rt 16) (logand imm #xFFFF)))
+(defun m-ori (rt rs imm) (logior #x34000000 (ash rs 21) (ash rt 16) (logand imm #xFFFF)))
+(defun m-addiu (rt rs imm) (logior #x24000000 (ash rs 21) (ash rt 16) (logand imm #xFFFF)))
+(defun m-lw (rt rs off) (logior #x8C000000 (ash rs 21) (ash rt 16) (logand off #xFFFF)))
+(defun m-sw (rt rs off) (logior #xAC000000 (ash rs 21) (ash rt 16) (logand off #xFFFF)))
+(defun m-sll (rd rt sa) (logior (ash rt 16) (ash rd 11) (ash sa 6)))
+(defun m-addu (rd rs rt) (logior (ash rs 21) (ash rt 16) (ash rd 11) #x21))
+(defun m-jal (target) (logior #x0C000000 (ldb (byte 26 2) target)))
+(defun m-jr (rs) (logior (ash rs 21) #x08))
+(defun m-beq (rs rt off) (logior #x10000000 (ash rs 21) (ash rt 16) (logand off #xFFFF)))
+(defun m-bne (rs rt off) (logior #x14000000 (ash rs 21) (ash rt 16) (logand off #xFFFF)))
+(defun m-bltz (rs off) (logior #x04000000 (ash rs 21) (logand off #xFFFF)))
+
+(defun bind-test-stub (addr nid)
+  (let ((idx *imp-count*))
+    (setf (aref *imp-nid* idx) nid
+          (aref *imp-lib* idx) #x08800000)
+    (w32 addr #x03E00008)
+    (w32 (+ addr 4) (logior (ash idx 6) #xC))
+    (setq *imp-count* (+ idx 1))
+    addr))
+
+(defun write-cstr (addr s)
+  (dotimes (i (length s))
+    (hle-write 8 (logand (+ addr i) #x1FFFFFFF) (char-code (char s i))))
+  (hle-write 8 (logand (+ addr (length s)) #x1FFFFFFF) 0)
+  addr)
+
+(defun reset-test-env ()
+  (dotimes (i +max-threads+)
+    (setf (aref *th-state* i) +th-free+ (aref *th-wait* i) +wt-none+
+          (aref *th-wake* i) 0 (aref *th-susp* i) 0))
+  (dotimes (i +ko-max+)
+    (setf (aref *ko-type* i) 0))
+  (setq *imp-count* 0 *cpu-stopped* 0 *cpu-faulted* 0
+        *hle-resched* 0 *hle-switched* 0 *ge-cb-ret* 0
+        *time-skipped* 0 *cpu-insns* 0 *cpu-eaten* 0 *th-cur* 0)
+  (write-special-stubs)
+  (mb-init #x08F00000 +ram-end+)
+  (ge-hle-reset)
+  nil)
+
+;;; ---- 6. Nested GE callback thread-switch guard & deferred reschedule --------------------
+
+(let* ((base       #x08820000)
+       (data       #x08821000)
+       (cb-fn      #x08820100)
+       (worker-fn  #x08820200)
+       (main-fn    #x08820300)
+       (cb-data    (+ data 128))
+       (dl         (+ data 256)))
+  (reset-test-env)
+  (let* ((stub-sig  (bind-test-stub (+ base 0)  #x3F53E640)) ; sceKernelSignalSema
+         (stub-wait (bind-test-stub (+ base 8)  #x4E3A1105)) ; sceKernelWaitSema
+         (stub-enq  (bind-test-stub (+ base 16) #xAB49E76A)) ; sceGeListEnQueue
+         (stub-exit (bind-test-stub (+ base 24) #x05572A5F)) ; sceKernelExitGame
+         (sem-name  (write-cstr (+ data 64) "gecbsem"))
+         (wrk-name  (write-cstr (+ data 80) "gecbwrk"))
+         (mai-name  (write-cstr (+ data 96) "gecbmai"))
+         (sem-uid   (phle-scekernelcreatesema sem-name 0 0 1 0)))
+    (flet ((append-ev (val)
+             (list (m-lui 8 #x0882)
+                   (m-ori 8 8 #x1000)
+                   (m-lw 9 8 0)
+                   (m-sll 10 9 2)
+                   (m-addu 10 8 10)
+                   (m-addiu 11 0 val)
+                   (m-sw 11 10 4)
+                   (m-addiu 9 9 1)
+                   (m-sw 9 8 0))))
+      ;; FINISH callback: signals semaphore waking high-prio worker, then logs event 1, returns.
+      (emit-words cb-fn
+                  (append
+                   (list (m-addiu 29 29 -16) (m-sw 31 29 0)
+                         (m-lui 8 #x0882) (m-ori 8 8 #x1000)
+                         (m-lw 4 8 24) (m-addiu 5 0 1)
+                         (m-jal stub-sig) 0)
+                   (append-ev 1)
+                   (list (m-lw 31 29 0) (m-addiu 29 29 16)
+                         (m-addiu 2 0 0) (m-jr 31) 0)))
+      ;; Worker (prio 16): waits on sema, clobbers $s0, logs event 2, returns.
+      (emit-words worker-fn
+                  (append
+                   (list (m-addiu 29 29 -16) (m-sw 31 29 0)
+                         (m-lui 8 #x0882) (m-ori 8 8 #x1000)
+                         (m-lw 4 8 24) (m-addiu 5 0 1) (m-addiu 6 0 0)
+                         (m-jal stub-wait) 0
+                         (m-lui 16 #xDEAD) (m-ori 16 16 #x9999))
+                   (append-ev 2)
+                   (list (m-lw 31 29 0) (m-addiu 29 29 16)
+                         (m-addiu 2 0 0) (m-jr 31) 0)))
+      ;; Main (prio 32): sets $s0=#xCAFE1234, calls sceGeListEnQueue, saves $s0 & $v0, logs event 3, exits.
+      (emit-words main-fn
+                  (append
+                   (list (m-lui 16 #xCAFE) (m-ori 16 16 #x1234)
+                         (m-lui 8 #x0882) (m-ori 8 8 #x1000)
+                         (m-lw 4 8 28) (m-addiu 5 0 0) (m-lw 6 8 32) (m-addiu 7 0 0)
+                         (m-jal stub-enq) 0
+                         (m-lui 8 #x0882) (m-ori 8 8 #x1000)
+                         (m-sw 16 8 16) (m-sw 2 8 20))
+                   (append-ev 3)
+                   (list (m-jal stub-exit) 0))))
+    (emit-words dl (list (gword 'ambient-color :r #x12 :g #x34 :b #x56)
+                         (gword 'finish :arg #x0001)
+                         (gword 'end :arg 0)))
+    (emit-words cb-data (list 0 0 cb-fn 0))
+    (let ((cbid (phle-scegesetcallback cb-data)))
+      (w32 (+ data 0) 0)
+      (w32 (+ data 4) 0) (w32 (+ data 8) 0) (w32 (+ data 12) 0)
+      (w32 (+ data 16) 0) (w32 (+ data 20) 0)
+      (w32 (+ data 24) sem-uid)
+      (w32 (+ data 28) dl)
+      (w32 (+ data 32) cbid)
+      (let* ((w-uid (th-create wrk-name worker-fn 16 #x4000 (logior +th-attr-user+ #xFF)))
+             (m-uid (th-create mai-name main-fn 32 #x4000 (logior +th-attr-user+ #xFF)))
+             (w-slot (th-slot w-uid))
+             (m-slot (th-slot m-uid)))
+        (th-start w-slot 0 0 +stub-base+)
+        (th-start m-slot 0 0 +stub-base+)
+        (setq *th-cur* w-slot)
+        (ctx-load w-slot)
+        (setf (mips-ic *cpu*) 1)
+        (cpu-run 200000)
+        (check "cb deferred resched: 3 events recorded" (r32 (+ data 0)) 3)
+        (check "cb deferred resched: cb finishes before woken thread runs" (r32 (+ data 4)) 1)
+        (check "cb deferred resched: woken thread runs after outer HLE returns" (r32 (+ data 8)) 2)
+        (check "cb deferred resched: main resumes after woken thread" (r32 (+ data 12)) 3)
+        (check "cb deferred resched: main $s0 uncorrupted" (r32 (+ data 16)) #xCAFE1234)
+        (check "cb deferred resched: outer EnQueue $v0 = qid" (r32 (+ data 20)) #x00010000)))))
+
+;; 6B: Runaway callback hitting instruction cap fails loud (logs + stops/faults CPU)
+(let ((cb-loop #x08820400)
+      (cb-data #x08821200)
+      (dl      #x08821240))
+  (reset-test-env)
+  (setf (aref *th-stack* 0) #x09FF0000
+        (aref *th-stack-size* 0) #x10000
+        (aref *th-gp* 0) #x08900000
+        (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000
+        *th-cur* 0)
+  (emit-words cb-loop (list (m-beq 0 0 -1) 0))
+  (emit-words cb-data (list 0 0 cb-loop 0))
+  (emit-words dl (list (gword 'finish :arg 0) (gword 'end :arg 0)))
+  (let ((cbid (phle-scegesetcallback cb-data))
+        (saved-lim *ge-cb-insn-limit*))
+    (setq *ge-cb-insn-limit* 1000)
+    (phle-scegelistenqueue dl 0 cbid 0)
+    (setq *ge-cb-insn-limit* saved-lim)
+    (check "runaway cb stops CPU" *cpu-stopped* 1)
+    (check "runaway cb faults CPU" *cpu-faulted* 1)
+    (check "runaway cb restored cb-depth to 0" *ge-cb-depth* 0)))
+
+;; 6C: SIGNAL CALL stack overflow logs and skips jump instead of corrupting return stack
+(let ((args-buf #x08821300)
+      (dl-main  #x08821340)
+      (dl-sub1  #x08821380)
+      (dl-sub2  #x088213C0))
+  (reset-test-env)
+  (setf (aref *th-stack* 0) #x09FF0000
+        (aref *th-stack-size* 0) #x10000
+        (aref *th-gp* 0) #x08900000
+        (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000
+        *th-cur* 0)
+  ;; numStacks = 1, stacks = 0
+  (emit-words args-buf (list 16 0 1 0))
+  (emit-words dl-main (list (gword 'signal :behavior #x11 :arg (ash dl-sub1 -16))
+                            (gword 'end :arg (logand dl-sub1 #xFFFF))
+                            (gword 'finish :arg 0)
+                            (gword 'end :arg 0)))
+  (emit-words dl-sub1 (list (gword 'ambient-color :r #x11)
+                            ;; 2nd nested SIGNAL CALL overflows cap=1 -> must be skipped
+                            (gword 'signal :behavior #x11 :arg (ash dl-sub2 -16))
+                            (gword 'end :arg (logand dl-sub2 #xFFFF))
+                            (gword 'signal :behavior #x12 :arg 0)
+                            (gword 'end :arg 0)))
+  (emit-words dl-sub2 (list (gword 'ambient-alpha :alpha #xEE)
+                            (gword 'signal :behavior #x12 :arg 0)
+                            (gword 'end :arg 0)))
+  (let ((q (phle-scegelistenqueue dl-main 0 #xFFFFFFFF args-buf)))
+    (check "SIGNAL CALL overflow list completes" (phle-scegelistsync q 1) 0)
+    (check "SIGNAL CALL depth 1 ran" (phle-scegegetcmd +ge-cmd-ambient-color+) (gword 'ambient-color :r #x11))
+    (check "SIGNAL CALL overflow skipped depth 2"
+           (phle-scegegetcmd +ge-cmd-ambient-alpha+) (ash +ge-cmd-ambient-alpha+ 24))
+    (phle-scegedrawsync 0)))
+
+;;; ---- 7. 1,000,000 command step cap saves PC, logs once, and resumes on Sync -------------
+
+(let ((dl #x08A00000))
+  (reset-test-env)
+  (setf (aref *th-stack* 0) #x09FF0000
+        (aref *th-stack-size* 0) #x10000
+        (aref *th-gp* 0) #x08900000
+        (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000
+        *th-cur* 0)
+  ;; 1,000,010 NOPs followed by ambient-color + FINISH + END
+  (guest-zero (logand dl #x1FFFFFFF) (* 1000016 4))
+  (let ((tail (+ dl (* 1000010 4))))
+    (emit-words tail (list (gword 'ambient-color :r #x77 :g #x88 :b #x99)
+                           (gword 'finish :arg 0)
+                           (gword 'end :arg 0)))
+    (let ((q (phle-scegelistenqueue dl 0 #xFFFFFFFF 0)))
+      (check "cap list paused at kick cap (DRAWING=2)" (phle-scegelistsync q 1) 2)
+      (check "cap list saved PC at 1,000,000th cmd"
+             (aref *dl-pc* (ge-qid->slot q)) (+ dl (* 1000000 4)))
+      (check "cap list tail cmd not run before sync"
+             (phle-scegegetcmd +ge-cmd-ambient-color+) (ash +ge-cmd-ambient-color+ 24))
+      (check "ListSync(q, 0) resumes from saved PC and completes" (phle-scegelistsync q 0) 0)
+      (check "cap list tail cmd ran after ListSync"
+             (phle-scegegetcmd +ge-cmd-ambient-color+) (gword 'ambient-color :r #x77 :g #x88 :b #x99))
+      (check "cap list did not deadlock CPU" *cpu-stopped* 0)
+      (phle-scegedrawsync 0))
+    ;; Second capped list completed via DrawSync(0)
+    (setq *cpu-stopped* 0)
+    (emit-words tail (list (gword 'ambient-alpha :alpha #x5A)
+                           (gword 'finish :arg 0)
+                           (gword 'end :arg 0)))
+    (let ((q2 (phle-scegelistenqueue dl 0 #xFFFFFFFF 0)))
+      (check "cap list 2 saved PC at 1,000,000th cmd"
+             (aref *dl-pc* (ge-qid->slot q2)) (+ dl (* 1000000 4)))
+      (check "DrawSync(0) resumes from saved PC and completes" (phle-scegedrawsync 0) 0)
+      (check "cap list 2 tail cmd ran after DrawSync"
+             (phle-scegegetcmd +ge-cmd-ambient-alpha+) (gword 'ambient-alpha :alpha #x5A))
+      (check "cap list 2 did not deadlock CPU" *cpu-stopped* 0))))
+
+;;; ---- 8. VRAM mirror resolution (psp-map) & bounds checks (guest-range-p) ----------------
+
+(let ((dl-phys  #x04001000)
+      (dl-mir1  #x04201000)
+      (ctx-phys #x04002000)
+      (ctx-mir1 #x04202000)
+      (ctx-mir2 #x44402000)
+      (mtx-phys #x04003000)
+      (mtx-mir1 #x04203000))
+  (reset-test-env)
+  (setf (aref *th-stack* 0) #x09FF0000
+        (aref *th-stack-size* 0) #x10000
+        (aref *th-gp* 0) #x08900000
+        (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000
+        *th-cur* 0)
+  (emit-words dl-phys
+              (list (gword 'lighting-enable :enable 1)
+                    (gword 'world-matrix-number :index 0)
+                    (gword 'world-matrix-data :data #x3F8000)
+                    (gword 'finish :arg 0)
+                    (gword 'end :arg 0)))
+  (let ((q (phle-scegelistenqueue dl-mir1 (+ dl-mir1 4) #xFFFFFFFF 0)))
+    (check "VRAM mirror list stalled after 1st cmd" (phle-scegelistsync q 1) 3)
+    (check "VRAM mirror 1st cmd ran" (phle-scegegetcmd +ge-cmd-lighting-enable+) #x17000001)
+    (check "VRAM mirror unstall succeeds" (phle-scegelistupdatestalladdr q 0) 0)
+    (check "VRAM mirror list completed" (phle-scegelistsync q 1) 0)
+    (phle-scegedrawsync 0))
+  ;; SaveContext to VRAM mirror 1, verify physical VRAM, restore from uncached VRAM mirror 2
+  (check "SaveContext to VRAM mirror 1 succeeds" (phle-scegesavecontext ctx-mir1) 0)
+  (check "SaveContext wrote physical VRAM word 26" (r32 (+ ctx-phys (* 26 4))) #x17000001)
+  (setf (aref (ge-cmds *ge*) +ge-cmd-lighting-enable+) #x17000000)
+  (check "RestoreContext from uncached VRAM mirror 2 succeeds" (phle-scegerestorecontext ctx-mir2) 0)
+  (check "RestoreContext restored LIGHTINGENABLE" (phle-scegegetcmd +ge-cmd-lighting-enable+) #x17000001)
+  ;; GetMtx to VRAM mirror 1 writes physical VRAM
+  (w32 mtx-phys 0)
+  (check "GetMtx to VRAM mirror 1 succeeds" (phle-scegegetmtx +ge-matrix-world+ mtx-mir1) 0)
+  (check "GetMtx wrote physical VRAM" (r32 mtx-phys) #x3F8000)
+  ;; Out-of-range and boundary-crossing pointers return INVALID_POINTER (#x80000103)
+  (check "EnQueue unmapped list rejected" (phle-scegelistenqueue #x10000000 0 #xFFFFFFFF 0) #x80000103)
+  (check "SaveContext unmapped rejected" (phle-scegesavecontext #x10000000) #x80000103)
+  (check "RestoreContext unmapped rejected" (phle-scegerestorecontext #x10000000) #x80000103)
+  (check "SaveContext past RAM end rejected" (phle-scegesavecontext #x09FFFE00) #x80000103)
+  (check "GetMtx unmapped rejected" (phle-scegegetmtx +ge-matrix-world+ #x10000000) #x80000103)
+  (check "GetMtx crossing VRAM mirror boundary rejected"
+         (phle-scegegetmtx +ge-matrix-projection+ #x041FFFE0) #x80000103))
+
+;;; ---- 9. 64-slot pool reclamation: 100 ListSync-only + 100 blocking DrawSync(0) ----------
+
+;; 9A: 100 lists using ONLY sceGeListSync(id, 0) (no DrawSync(0))
+(let ((dl #x08831100) (ok 0))
+  (reset-test-env)
+  (setf (aref *th-stack* 0) #x09FF0000
+        (aref *th-stack-size* 0) #x10000
+        (aref *th-gp* 0) #x08900000
+        (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000
+        *th-cur* 0)
+  (emit-words dl (list (gword 'ambient-color :r #x42)
+                       (gword 'finish :arg 0)
+                       (gword 'end :arg 0)))
+  (dotimes (i 100)
+    (let ((q (phle-scegelistenqueue dl 0 #xFFFFFFFF 0)))
+      (when (and (>= q #x00010000) (< q #x00010040) (= (phle-scegelistsync q 0) 0))
+        (setq ok (+ ok 1)))))
+  (check "100 lists using only ListSync(id, 0) succeed" ok 100))
+
+;; 9B: 100 lists with DrawSync(0) blocking while another thread unblocks the stall
+(let* ((base       #x08830000)
+       (data       #x08831000)
+       (draw-fn    #x08830100)
+       (unblock-fn #x08830200)
+       (dl         #x08831100))
+  (reset-test-env)
+  (let* ((stub-sig      (bind-test-stub (+ base 0)  #x3F53E640)) ; sceKernelSignalSema
+         (stub-wait     (bind-test-stub (+ base 8)  #x4E3A1105)) ; sceKernelWaitSema
+         (stub-enq      (bind-test-stub (+ base 16) #xAB49E76A)) ; sceGeListEnQueue
+         (stub-drawsync (bind-test-stub (+ base 24) #xB287BD61)) ; sceGeDrawSync
+         (stub-unstall  (bind-test-stub (+ base 32) #xE0D68148)) ; sceGeListUpdateStallAddr
+         (stub-exit     (bind-test-stub (+ base 40) #x05572A5F)) ; sceKernelExitGame
+         (sem-name      (write-cstr (+ data 64) "ds4sem"))
+         (ubl-name      (write-cstr (+ data 80) "ds4ubl"))
+         (drw-name      (write-cstr (+ data 96) "ds4drw"))
+         (sem-uid       (phle-scekernelcreatesema sem-name 0 0 1 0)))
+    (emit-words dl (list (gword 'ambient-color :r #x42)
+                         (gword 'finish :arg 0)
+                         (gword 'end :arg 0)))
+    ;; Main (prio 32): loops 100x: EnQueue(stalled) -> SignalSema -> DrawSync(0) [blocks!]
+    (emit-words draw-fn
+                (list (m-lui 18 #x0883) (m-ori 18 18 #x1000)
+                      (m-addiu 16 0 0) (m-addiu 17 0 100)
+                      ;; loop (idx 4):
+                      (m-lw 4 18 16) (m-lw 5 18 20) (m-addiu 6 0 -1) (m-addiu 7 0 0)
+                      (m-jal stub-enq) 0
+                      (m-bltz 2 15) 0               ; idx 10 -> fail at idx 26
+                      (m-sw 2 18 8)                 ; cur-qid = q
+                      (m-lw 4 18 12) (m-addiu 5 0 1)
+                      (m-jal stub-sig) 0
+                      (m-addiu 4 0 0)
+                      (m-jal stub-drawsync) 0       ; blocks until unblocker unstalls
+                      (m-addiu 16 16 1) (m-sw 16 18 0)
+                      (m-bne 16 17 -19) 0           ; idx 22 -> loop at idx 4
+                      (m-jal stub-exit) 0           ; idx 24: done
+                      (m-sw 2 18 4)                 ; idx 26: fail: last-err = $v0
+                      (m-jal stub-exit) 0))
+    ;; Unblocker (prio 40): loops: WaitSema -> UpdateStallAddr(cur-qid, 0)
+    (emit-words unblock-fn
+                (list (m-lui 16 #x0883) (m-ori 16 16 #x1000)
+                      ;; loop (idx 2):
+                      (m-lw 4 16 12) (m-addiu 5 0 1) (m-addiu 6 0 0)
+                      (m-jal stub-wait) 0
+                      (m-lw 4 16 8) (m-addiu 5 0 0)
+                      (m-jal stub-unstall) 0
+                      (m-beq 0 0 -10) 0))           ; idx 11 -> loop at idx 2
+    (w32 (+ data 0) 0) (w32 (+ data 4) 0) (w32 (+ data 8) 0)
+    (w32 (+ data 12) sem-uid) (w32 (+ data 16) dl) (w32 (+ data 20) (+ dl 4))
+    (let* ((d-uid (th-create drw-name draw-fn 32 #x4000 (logior +th-attr-user+ #xFF)))
+           (u-uid (th-create ubl-name unblock-fn 40 #x4000 (logior +th-attr-user+ #xFF)))
+           (d-slot (th-slot d-uid))
+           (u-slot (th-slot u-uid)))
+      (th-start d-slot 0 0 +stub-base+)
+      (th-start u-slot 0 0 +stub-base+)
+      (setq *th-cur* d-slot)
+      (ctx-load d-slot)
+      (setf (mips-ic *cpu*) 1)
+      (cpu-run 2000000)
+      (check "100 blocking DrawSync(0) lists completed" (r32 (+ data 0)) 100)
+      (check "100 blocking DrawSync(0) had zero enqueue error" (r32 (+ data 4)) 0)
+      (check "blocking DrawSync(0) reclaimed all 64 slots" *dl-free-count* 64))))
+
 (if (= *fails* 0)
     (format t "all psp_ge_hle checks passed~%")
     (error "~D psp_ge_hle checks FAILED" *fails*))

@@ -53,7 +53,8 @@
                       (aref (mips-gpr *cpu*) (psp-res-reg 1)) (wrap 32 *hle-hi*))
                 ;; the waits whose time passed during the call end now (a better thread among them runs)
                 (th-wake-due))
-              (when (= *hle-resched* 1) (kcore-resched)))))
+              ;; GE callbacks run in interrupt context: defer thread reschedules until the callback returns
+              (when (and (= *hle-resched* 1) (= *ge-cb-depth* 0)) (kcore-resched)))))
          nil))))
 
 ;; a timed wait's end (cpu.lisp's hook): a delay or a vblank wait returns 0; an object's wait writes 0 to

@@ -66,5 +66,51 @@ ok sceGeGetStack idle returns 0
 ok sceGeBreak invalid mode
 ok sceGeBreak invalid ptr
 ok sceGeBreak empty queue returns ALREADY
+ok cb deferred resched: 3 events recorded
+ok cb deferred resched: cb finishes before woken thread runs
+ok cb deferred resched: woken thread runs after outer HLE returns
+ok cb deferred resched: main resumes after woken thread
+ok cb deferred resched: main $s0 uncorrupted
+ok cb deferred resched: outer EnQueue $v0 = qid
+ge: callback 08820400 (list 00010000) exceeded 1000 instructions without returning; aborting
+ok runaway cb stops CPU
+ok runaway cb faults CPU
+ok runaway cb restored cb-depth to 0
+ge: SIGNAL CALL stack overflow on list 00010000 (depth 1, cap 1); skipping call
+ok SIGNAL CALL overflow list completes
+ok SIGNAL CALL depth 1 ran
+ok SIGNAL CALL overflow skipped depth 2
+ge: list 00010000 hit 1000000 command cap at pc 08DD0900
+ok cap list paused at kick cap (DRAWING=2)
+ok cap list saved PC at 1,000,000th cmd
+ok cap list tail cmd not run before sync
+ok ListSync(q, 0) resumes from saved PC and completes
+ok cap list tail cmd ran after ListSync
+ok cap list did not deadlock CPU
+ge: list 00010001 hit 1000000 command cap at pc 08DD0900
+ok cap list 2 saved PC at 1,000,000th cmd
+ok DrawSync(0) resumes from saved PC and completes
+ok cap list 2 tail cmd ran after DrawSync
+ok cap list 2 did not deadlock CPU
+ok VRAM mirror list stalled after 1st cmd
+ok VRAM mirror 1st cmd ran
+ok VRAM mirror unstall succeeds
+ok VRAM mirror list completed
+ok SaveContext to VRAM mirror 1 succeeds
+ok SaveContext wrote physical VRAM word 26
+ok RestoreContext from uncached VRAM mirror 2 succeeds
+ok RestoreContext restored LIGHTINGENABLE
+ok GetMtx to VRAM mirror 1 succeeds
+ok GetMtx wrote physical VRAM
+ok EnQueue unmapped list rejected
+ok SaveContext unmapped rejected
+ok RestoreContext unmapped rejected
+ok SaveContext past RAM end rejected
+ok GetMtx unmapped rejected
+ok GetMtx crossing VRAM mirror boundary rejected
+ok 100 lists using only ListSync(id, 0) succeed
+ok 100 blocking DrawSync(0) lists completed
+ok 100 blocking DrawSync(0) had zero enqueue error
+ok blocking DrawSync(0) reclaimed all 64 slots
 all psp_ge_hle checks passed
 [exit 0]
