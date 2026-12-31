@@ -48,3 +48,14 @@ gs: pages 40 to 40 were not read back from the device: the reference reads older
 ok failed-read-kept-40-draw
 ok failed-read-no-rearm-41
 ok failed-read-owners-2
+ok draw-frame-50
+ok draw-zbuf-60
+ok held-page-not-registered-again
+ok after-reset-frame-50
+ok after-reset-zbuf-60
+ok written-60-dropped
+ok after-write-zbuf-60
+ok pulled-50-landed
+ok after-pull-frame-50
+ok draw-over-transfer-70
+ok after-pull-transfer-70
