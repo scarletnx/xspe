@@ -7338,7 +7338,8 @@ static DWORD WINAPI sched_main(LPVOID arg)
 		rec_counts_fls_set(rec_counts_fls, NULL);
 	win32_hires_timer_close_tls();
 #endif
-	InterlockedDecrement(&sched_live);
+	if (slot < SCHED_SLOTS)
+		InterlockedDecrement(&sched_live);
 	return 0;
 }
 
@@ -7435,10 +7436,13 @@ int32_t CTIL_N(host_sched_start)(uint32_t slot)
 	if (slot == SCHED_SLOTS || slot >= SCHED_WHO)
 		return -1;
 	sched_ensure();
-	InterlockedIncrement(&sched_live);
+	/* a unit's host thread (after SCHED_SLOTS) rests while a state is made, and has no place in the guest's code */
+	if (slot < SCHED_SLOTS)
+		InterlockedIncrement(&sched_live);
 	th = CreateThread(NULL, (SIZE_T)8 << 20, sched_main, (LPVOID)(uintptr_t)slot, 0, NULL);
 	if (!th) {
-		InterlockedDecrement(&sched_live);
+		if (slot < SCHED_SLOTS)
+			InterlockedDecrement(&sched_live);
 		/* the scheduler tries again at its next turn: said once, so that a host that never starts one is named */
 		static volatile LONG said;
 		if (InterlockedExchange(&said, 1) == 0)

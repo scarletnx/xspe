@@ -9522,7 +9522,8 @@ static void *sched_main(void *arg)
 	/* the x87's precision control is per thread (ctilrt.h) */
 	CTIL_N(fpu_init)();
 	CTIL_N(sched_thread)((uint32_t)(uintptr_t)arg);
-	__atomic_sub_fetch(&sched_live, 1, __ATOMIC_RELEASE);
+	if ((uint32_t)(uintptr_t)arg < SCHED_SLOTS)
+		__atomic_sub_fetch(&sched_live, 1, __ATOMIC_RELEASE);
 	return NULL;
 }
 
@@ -9542,9 +9543,11 @@ int32_t CTIL_N(host_sched_start)(uint32_t slot)
 	pthread_attr_init(&a);
 	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
 	pthread_attr_setstacksize(&a, (size_t)8 << 20);   /* the interpreter recurses little, the HLE some */
-	__atomic_add_fetch(&sched_live, 1, __ATOMIC_ACQ_REL);
+	/* a unit's host thread (after SCHED_SLOTS) rests while a state is made, and has no place in the guest's code */
+	if (slot < SCHED_SLOTS)
+		__atomic_add_fetch(&sched_live, 1, __ATOMIC_ACQ_REL);
 	r = pthread_create(&t, &a, sched_main, (void *)(uintptr_t)slot);
-	if (r != 0)
+	if (r != 0 && slot < SCHED_SLOTS)
 		__atomic_sub_fetch(&sched_live, 1, __ATOMIC_RELEASE);
 	pthread_attr_destroy(&a);
 	return r == 0 ? 0 : -1;

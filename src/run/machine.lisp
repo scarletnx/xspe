@@ -1152,6 +1152,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
 (defun load-state ()
   "load the state file (host-state-load) -> 0 loaded, 1 none, negative an error (+STATE-REFUSED+: the machine's
    own check, after the file replaced its globals)"
+  (machine-units-rest)
   (machine-before-load)
   (let ((r (machine-state-check (host-state-load))))
     (when (= r 0)
@@ -1203,7 +1204,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
                  (say 0 "ok shot kit-shot.ppm frame " (udec (machine-frames)))))
             (4 (machine-status))
             (6 (unless (state-refused-p "error: save" 1)
-                 (let ((r (progn (machine-before-save) (host-state-save))))
+                 (let ((r (progn (machine-units-rest) (machine-before-save) (host-state-save))))
                    (if (= r 0)
                        (say 0 "ok saved frame " (udec (machine-frames)))
                        (say 0 "error: the state was not saved (" (dec r) ")")))))
@@ -1294,6 +1295,11 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
     (if (and fn (fboundp fn))
         `(,fn (wrap 32 ,v))
         nil)))
+
+(defmacro machine-units-rest ()
+  "before a state is saved or loaded: no unit of the machine's is under way on a host thread (src/core/unit.lisp)"
+  (let ((rest (and (find-package :core) (find-symbol "UNITS-REST" :core))))
+    (and rest (macro-function rest) `(,rest))))
 
 (defmacro maybe-say-units-plan ()
   (let ((fn (and (find-package :sched) (find-symbol "SCHED-UNITS-SAY-PLAN" :sched))))
