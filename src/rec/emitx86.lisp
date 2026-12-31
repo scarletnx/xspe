@@ -801,10 +801,18 @@
 (defun rec-emit-host-store (ptr width r bswap)
   "store WIDTH bits (8/16/32/64) of R at host pointer [PTR], optional BSWAP (may clobber R)"
   (declare (type u8 ptr r bswap) (type u32 width))
-  (when (and (= bswap 1) (> width 8)) (rec-x86-bswap-write width r))
   (cond
-    ((<= width 32) (rec-x86-at (rec-x86-mem-form 0 width) r ptr 0 0))
-    (t (x86-64-only (rec-x86-at (rec-glue :store 64) r ptr 0 0))))
+    ((<= width 32)
+     (when (and (= bswap 1) (> width 8)) (rec-x86-bswap-write width r))
+     (rec-x86-at (rec-x86-mem-form 0 width) r ptr 0 0))
+    (t (rec-host-case
+         :x86-64 ((when (= bswap 1) (rec-x86-bswap-write width r))
+                  (rec-x86-at (rec-glue :store 64) r ptr 0 0))
+         :i386 ((host-console-error 1)
+                (host-write-string "rec-emit-host-store: 64-bit host store is not supported on IA-32")
+                (host-newline)
+                (host-console-error 0)
+                (host-exit-status 3)))))
   nil)
 
 (defmacro x86-skip () '(rec-x86 (rec-glue :jump) 0 0 0 0))

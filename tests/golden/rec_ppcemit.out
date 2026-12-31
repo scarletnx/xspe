@@ -32,4 +32,5 @@ order 13: 7C0004AC
 order 14: 7C0004AC
 order 15: 7C0004AC
 vtrap-or v3 v4: 10632484
+ppc rec-emit-host-store: 16/16 cases (8/16/32/64 x LE/BE x aligned/unaligned) bit-exact
 [exit 0]

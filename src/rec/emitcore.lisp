@@ -756,6 +756,12 @@
                ,restore-cell-chain
                ,guard-call-bnz)))
       `(progn
+         (defun rec-emit-host-addr (r addr)
+           "load runtime host pointer ADDR into R, counting it in *REC-BLK-HOST-ADDR* (and rec_bytes masking on x86)"
+           (declare (type u8 r) (type u64 addr))
+           ,(emit-addr 'r 'addr)
+           nil)
+
          (defun rec-emit-branch-taken (r off indirect)
            "R = whether the branch is taken: slot at OFF, or 1 for a register jump (INDIRECT 1)"
            (declare (type u8 r indirect) (type u32 off))

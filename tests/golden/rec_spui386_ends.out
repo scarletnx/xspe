@@ -49,4 +49,7 @@ order 12: F0 83 0C 24 00
 order 13: F0 83 0C 24 00
 order 14: F0 83 0C 24 00
 order 15: F0 83 0C 24 00
+rec-emit-host-store: 64-bit host store is not supported on IA-32
+rec-emit-host-store: 64-bit host store is not supported on IA-32
+i386 rec-emit-host-store: 8/16/32 ok, 64 errors cleanly
 [exit 0]
