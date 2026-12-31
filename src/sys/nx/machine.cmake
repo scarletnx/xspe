@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Nintendo Switch (README.md): its CPU runs A64 and AArch32 (src/isa/arm as a guest,
-# recompiled to x86-64 in hle and mle: the pair a64x86 below), its GPU's channels, engines and
+# recompiled to x86-64 in every mode: the pair a64x86 below), its GPU's channels, engines and
 # SM53 shaders live in src/isa/sm53, and the 3D engine's macro unit runs
 # macros (src/isa/nvmme, before sm53, which uses it). Horizon's shared
 # area (src/os/horizon: the loader, later the kernel and the services) comes
@@ -28,8 +28,7 @@ set(XSPE_MACHINE_GPUS vk dx12 mtl i915 amdgpu d3dkmt_nv nvrm sw adreno)
 set(XSPE_MACHINE_SW_RASTER ON)
 set(XSPE_MACHINE_AUTO_GPUS vk dx12 sw)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's (src/rec/a64.lisp, derived regmap); an
-# instruction with no plan through its interpreter. -DXSPE_MACHINE_INTERP=ON or --interp interprets. In lle
-# (below) the a57 recompiler is opt-in (-DXSPE_MACHINE_INTERP=OFF) until the menus are measured
+# instruction with no plan through its interpreter. -DXSPE_MACHINE_INTERP=ON or --interp interprets
 set(XSPE_MACHINE_REC a64)
 if(NOT XSPE_PLATFORM STREQUAL "android")
     set(XSPE_MACHINE_REC_SLOT_BITS 21)
@@ -77,9 +76,8 @@ set(XSPE_THREADS_HOST ON)
 # sys/nx/soc/boot.lisp)
 set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/irq/gic dev/bus/i2c dev/bus/spi dev/io/serial dev/net/bt dev/input/joycon dev/io/gpio dev/video/fb dev/storage/blk dev/storage/sdcard dev/storage/sdhci dev/audio/hda dev/soc/tegra sys/nx/soc sys/nx/gpuchan)
 if(XSPE_MODE STREQUAL "lle")
-    # the a57 recompiler is declared (src/rec/a64.lisp), but interpreted stays the default until the menus are measured (#6087)
-    set(XSPE_MACHINE_REC_ON_REQUEST_x86 "the menus of a Switch in lle have not been measured with it yet (#6087)")
-    set(XSPE_MACHINE_REC_ON_REQUEST_a64 "the menus of a Switch in lle have not been measured with it yet (#6087)")
+    # the A57s are recompiled (src/rec/a64.lisp) on x86-64; an AArch64 host interprets until somebody measures it there
+    set(XSPE_MACHINE_REC_ON_REQUEST_a64 "the menus of a Switch in lle have not been measured on an AArch64 host yet (#6087)")
     # the panel's picture, the display controller's windows put together: by the graphics chip where the host has a
     # compute rasterizer (sys/nx/bpmp/show.lisp)
     list(APPEND XSPE_GUESTS tegradc)

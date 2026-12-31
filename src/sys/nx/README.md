@@ -6,7 +6,7 @@ binary's entry), on Horizon's shared area (`OS.HORIZON`,
 src/os/horizon/README.md), which the build loads first
 (`XSPE_MACHINE_BASE`).
 
-Guests: `a64` (the CPU, src/isa/a64; in mle and hle recompiled onto x86-64,
+Guests: `a64` (the CPU, src/isa/a64; recompiled onto x86-64 in every mode,
 docs/rec.md "A64", and interpreted with `-DXSPE_MACHINE_INTERP=ON` or `--interp`),
 `nvmme` model `mme` (the 3D macro unit, src/isa/nvmme), and `sm53` (the GPU's channels,
 engines, address space and SM53 shaders; src/isa/sm53).

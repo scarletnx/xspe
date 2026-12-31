@@ -45,7 +45,7 @@ set(want_nds_x86 a32x86)
 set(want_nds_i386 "")
 set(want_nds_a64 "")
 set(want_nds_ppc a32ppc)
-# the Switch's (hle, mle, and opt-in lle via -DXSPE_MACHINE_INTERP=OFF) and the Switch 2's
+# the Switch's (hle, mle and lle; lle on an AArch64 host only with -DXSPE_MACHINE_INTERP=OFF) and the Switch 2's
 set(want_nx_x86 a64x86)
 set(want_nx_i386 "")
 set(want_nx_a64 a64a64)

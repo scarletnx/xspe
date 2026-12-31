@@ -2096,9 +2096,9 @@ Status: not complete. The Switch's and the Switch 2's builds in hle and mle
 have this recompiler by default (`XSPE_MACHINE_REC a64` in their
 `machine.cmake`); `--interp`, or a build with `-DXSPE_MACHINE_INTERP=ON`,
 interprets. The Switch's lle runs the a57 model (EL0 to EL3, the MMU,
-interrupts between two instructions), which it does not translate: that
-mode names no recompiler, and a build of that model with the pair is
-refused.
+interrupts between two instructions). It is recompiled by default on
+x86-64 too; on an AArch64 host, where nobody has measured it, only with
+`-DXSPE_MACHINE_INTERP=OFF`.
 
 The fifth guest: A64 at EL0 (`src/isa/arm/a64`, the models el0 and a78c), the
 zero-file pair `XSPE_AUTO_PAIR_a64x86` (`cmake/pairplans.cmake`; the generic front, as the SPU's) with
