@@ -1,3 +1,4 @@
+gs: CSR is read: HSINT, EDWINT and NFIELD stay 0
 ok off-default-zero-probes
 ok on-exclusive-sum-exact
 ok on-probe-overhead

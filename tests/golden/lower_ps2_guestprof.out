@@ -7,6 +7,7 @@ guestprof cpu=ee total=20008 others_quiet=20008 (100.0%)
 ee-t0-count:  tot=6408 ee_insns=6408 skip=0 tmr=6392 td=0 dev=0 ram=0 wrk=16 smax=6392
 ee-t0-mode:  tot=16010 ee_insns=16010 skip=11996 tmr=15992 td=0 dev=0 ram=0 wrk=18 smax=15992
 ee-istat:  tot=20009 ee_insns=20009 skip=15996 tmr=0 td=0 dev=19990 ram=0 wrk=19 smax=19990
+gs: CSR is read: HSINT, EDWINT and NFIELD stay 0
 ee-gs-csr:  tot=20007 ee_insns=20007 skip=15996 tmr=0 td=0 dev=19988 ram=0 wrk=19 smax=19988
 ee-timer-dev:  tot=20009 ee_insns=20009 skip=0 tmr=0 td=19985 dev=0 ram=0 wrk=24 smax=19985
 ee-work:  tot=2148 ee_insns=2148 skip=0 tmr=0 td=0 dev=0 ram=0 wrk=2148 smax=0

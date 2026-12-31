@@ -1,2 +1,4 @@
+gs: IMR unmasks HSINT or EDWINT, which are never raised
+gs: CSR is read: HSINT, EDWINT and NFIELD stay 0
 ps2_units: m1=0,0 m1b=0,0 prims=15 pixels=102616 periods=9 fh=5EDF50103E9C72EA,3A01995EC2AE56A8,7E3F66742CD85E8F PASS
 [exit 0]
