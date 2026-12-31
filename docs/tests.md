@@ -131,7 +131,8 @@ priced plan record (`name [price]`, `...: cost N`, `name=price`, `bytes addr N h
 and guard), a proof's status, a list of what has no plan (`with a plan:`, `not covered:`, `not native:`) or a count
 of plans, proofs or a recompiler's native instructions. The test fails on a lost plan, variant or proof, a dearer plan or variant, a refuted proof
 (a claim marked `(false` or `(not proved` is expected to be refuted), a changed exit status, a new `timed out`
-line (machine-local: run it again on an unloaded machine) or a moved line goldplan cannot read. When every moved
+line (machine-local: run it again on an unloaded machine), a new line that says `FAIL`, `DIFFER` or `MISMATCH`
+(whatever number stands in it) or a moved line goldplan cannot read. When every moved
 line is the same price, cheaper or gained, it passes, prints the improvements and keeps the `.got` to accept:
 a golden file holds the best plans known, so a loss stays red until it is fixed. With no `python3` such a file is
 compared exactly, and the failure says so. Every other golden file is compared exactly. `ci_goldplan` checks both

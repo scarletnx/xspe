@@ -64,10 +64,14 @@ INFO = (re.compile(r'^\S+ tiles: \d+'), re.compile(r'^lane tiles of \d+ bits: \d
 FAILS = ('lost', 'dearer', 'refuted', 'crash', 'timeout', 'other')
 PASSES = ('cheaper', 'gained', 'equal')
 EXPECTED_FALSE = ('(false', '(not proved')
+# a test's own word that it failed ("FAIL cache warm n=3"): no record, whatever number stands in it
+FAILED = re.compile(r'(?:^|\s)(?:FAIL|DIFFER|MISMATCH)\b')
 
 
 def priced(line):
     """the match of LINE as a priced record (group 1 its name, group 2 its price), or None"""
+    if FAILED.search(line):
+        return None
     return RECORD.match(line) or COST.match(line) or PRICE.match(line) or EGRAPH.match(line)
 
 
@@ -418,6 +422,12 @@ def classify(want, got):
     for l in gone + new:
         if any(rx.match(l) for rx in INFO):
             read.add(l)
+
+    # such a line, when new, fails the test, though the forms above read it; one that is gone is a gain
+    failed = {l for l in gone + new if FAILED.search(l)}
+    r['gained'].extend('no longer: ' + l for l in gone if l in failed)
+    r['other'].extend('+ ' + l for l in new if l in failed)
+    read |= failed
 
     for l in gone:
         if l not in read:

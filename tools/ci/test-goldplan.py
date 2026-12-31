@@ -239,6 +239,27 @@ for label, got, want_rc, words in (
     if (rc == 0) != (want_rc == 0):
         bad.append('goldcmp, %s: exit %d (want %s), output:\n%s' % (label, rc, want_rc, out))
 
+# a test's own FAIL line is no record, whatever number stands in it: a new one fails, one that is gone is a gain
+SAID_BASE = 'path 0 same\nFAIL cache warm n=3\n[exit 0]\n'
+for label, got, want_rc, words in (
+    ('a new FAIL line, name=number', SAID_BASE.replace('[exit', 'FAIL cells=5 cold=10\n[exit'), 1,
+     ['other', '+ FAIL cells=5 cold=10']),
+    ('a new FAIL line, name [number]', SAID_BASE.replace('[exit', 'the sum: FAIL [7]\n[exit'), 1, ['other', '+ the sum']),
+    ('a new DIFFER line', SAID_BASE.replace('[exit', 'add DIFFER na=5\n[exit'), 1, ['other', '+ add DIFFER na=5']),
+    ('a new MISMATCH line', SAID_BASE.replace('[exit', 'MISMATCH c=3\n[exit'), 1, ['other', '+ MISMATCH c=3']),
+    ('a FAIL line with a lower number', SAID_BASE.replace('n=3', 'n=2'), 1, ['other', '+ FAIL cache warm n=2']),
+    ('a FAIL line that is gone', SAID_BASE.replace('FAIL cache warm n=3\n', ''), 0,
+     ['gained', 'no longer: FAIL cache warm n=3']),
+):
+    d = tempfile.mkdtemp(prefix='goldplan-')
+    rc, out = plan(d, got, base=SAID_BASE)
+    if rc != want_rc or any(w not in out for w in words):
+        bad.append('goldplan.py, %s: exit %d (want %d), output:\n%s' % (label, rc, want_rc, out))
+    golden = write(d, 'rec_fake.out', SAID_BASE)
+    rc, out, _ = golden_check(d, golden, got)
+    if (rc == 0) != (want_rc == 0):
+        bad.append('goldcmp, %s: exit %d (want %s), output:\n%s' % (label, rc, want_rc, out))
+
 # the same counts within one line, as the R5900's and the Allegrex's tests print them: a gain passes when nothing else
 # of the line moved; a count that got worse is lost, another number that moved is no gain
 LINE_BASE = ('blocks 300; instructions native 2000, interpreted 90 (through the step that decodes 0), interpreter calls '
