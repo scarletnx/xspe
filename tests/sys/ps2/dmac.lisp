@@ -1,5 +1,6 @@
 ;;;; dmac.lisp - tests of the DMAC in the machine: CPCOND0, which BC0T and BC0F test, D_STAT's two halves, and the
-;;;; scratchpad's channels: fromSPR's destination chain, both channels' interleave mode.
+;;;; scratchpad's channels: fromSPR's destination chain, both channels' interleave mode, their address registers;
+;;;; a chain taken up again in the middle of a tag; the VUs' memories as addresses; what is not modelled, said.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Through the registers the EE writes: the DMAC is enabled at boot, as the
@@ -8,7 +9,7 @@
 ;;;; program that starts a channel and loops on BC0F until it is done goes on
 ;;;; once the transfer ends. The interleave mode's cases and results are those of
 ;;;; [PS2AUTOTESTS] dma/spr/interleave: which quadwords go where, MADR and SADR
-;;;; after them.
+;;;; after them; what SADR and MADR keep of a write is from its dma/spr/normal.
 
 (in-package :sys.ps2)
 
@@ -108,6 +109,59 @@
   (io-write32 #x10008010 #x80000) (io-write32 #x10008020 1) (io-write32 #x10008000 #x109)
   (check "VIF0 with MOD 2: said" (list *dma-mode-said* (io-read32 #x10008020)) '(1 0)))
 
+(defun dmac-address-tests ()
+  "what the scratchpad channels' address registers keep of a write, and the memories an address names"
+  (check "SADR keeps a quadword's address of 14 bits"
+         (loop for v in '(#x14 #x81234028 #x6703802C) for ch in '(8 9 8)
+               collect (let ((r (+ (dma-ch-base ch) #x80))) (io-write32 r v) (io-read32 r)))
+         '(#x10 #x20 #x20))
+  ;; MADR with the SPR bit: RAM's quadwords all the same
+  (fill-numbered #'spr-at #x500) (fill-numbered #'ram-at #x900)
+  (spr-start 9 0 (logior (ram-at 5) #x80000000) 2 0)
+  (check "toSPR from MADR with the SPR bit: RAM's, the bit gone" (list (numbers-at #'spr-at #x900 3) (spr-regs 9)) '((5 6 nil) (0 0 #x70 0 #x20)))
+  (fill-numbered #'spr-at #x500) (fill-numbered #'ram-at #x900)
+  (spr-start 8 0 (logior (ram-at 5) #x80000000) 2 #x30)
+  (check "fromSPR to MADR with the SPR bit: RAM's too" (list (numbers-at #'ram-at #x500 8) (spr-regs 8))
+         '((nil nil nil nil nil 3 4 nil) (0 0 #x70 0 #x50)))
+  ;; the VUs' memories: VU1's data memory from the scratchpad and back, VU1's programs
+  (fill-numbered #'spr-at #x500) (setq isa.vu::*vu-micro-written* 0)
+  (spr-start 8 0 #x11004010 2 0)
+  (check "fromSPR to VU0's data memory" (list (get-q (+ +vu0-data+ 16)) (io-read32 #x1000D010) isa.vu::*vu-micro-written*)
+         (list (get-q (spr-at 0)) #x11004030 0))
+  (spr-start 8 0 +vu1-micro+ 1 #x10)
+  (check "fromSPR to VU1's programs: there, and told to be new" (list (get-q +vu1-micro+) isa.vu::*vu-micro-written*) (list (get-q (spr-at 1)) 1))
+  (spr-start 9 0 #x11004010 2 #x100)
+  (check "toSPR from VU0's data memory" (list (get-q (spr-at 16)) (get-q (spr-at 17))) (list (get-q (spr-at 0)) (get-q (spr-at 1))))
+  (check "no address said so far" (logand *gif-said* 32) 0)
+  (spr-start 9 0 #x12000000 1 0)
+  (check "the GS's registers as an address: said" (logand *gif-said* 32) 32))
+
+(defun dmac-resume-tests ()
+  "a source chain started with QWC over 0: CHCR's TAG is the tag of those quadwords ([PS2TEK] \"DMA Resuming\")"
+  (fill-numbered #'ram-at #x900)
+  (ram-write64 (ram-at 8) (logior 1 (ash 7 28))) (ram-write64 (+ (ram-at 8) 8) 0)     ; at TADR: an end tag, quadword 9
+  (loop for (what tag chcr more) in '(("end" #x7000 #x04 nil) ("refe" #x0000 #x04 nil) ("IRQ with TIE" #x9000 #x84 nil)
+                                      ("IRQ without TIE" #x9000 #x04 t) ("cnt" #x1000 #x04 t))
+        do (fill-numbered #'spr-at #x500)
+           (io-write32 #x1000D430 (ram-at 8))
+           (spr-start 9 (logior (ash tag 16) chcr) (ram-at 2) 2 0)
+           (check (format nil "a chain taken up with 2 quadwords of a tag, ~A: ~A" what (if more "goes on at TADR" "ends"))
+                  (list (numbers-at #'spr-at #x900 4) (first (spr-regs 9)) (d-madr 9))
+                  (if more (list '(2 3 9 nil) 0 (ram-at 10)) (list '(2 3 nil nil) 0 (ram-at 4)))))
+  ;; fromSPR's destination chain: IRQ with TIE there too
+  (fill-numbered #'spr-at #x500) (fill-numbered #'ram-at #x900)
+  (put-tag 2 7 1 (ram-at 7))
+  (spr-start 8 (logior (ash #x9000 16) #x84) (ram-at 0) 2 0)
+  (check "fromSPR's chain taken up, IRQ with TIE: ends" (list (numbers-at #'ram-at #x500 8) (spr-regs 8))
+         '((0 1 nil nil nil nil nil nil) (0 #x9000 #x20 0 #x20))))
+
+(defun dmac-said-tests ()
+  (check "stall control and PSE: not said so far" (logand *gif-said* (+ 16 128)) 0)
+  (io-write32 #x1000E000 #x61)                        ; STS fromSPR, STD VIF1
+  (io-write32 #x1000E000 1)
+  (gif-reg-write #x10003000 8)
+  (check "D_CTRL's STS and STD, GIF_CTRL's PSE: said" (logand *gif-said* (+ 16 128)) (+ 16 128)))
+
 (defun dmac-main ()
   (stage-reset)
   (kern-boot #x100000 0)
@@ -145,6 +199,9 @@
   (check "a word 100h past VIF0's CHCR: the channel stands, its QWC kept" (list (io-read32 #x1000E010) (io-read32 #x10008020)) '(0 1))
   (dmac-chain-tests)
   (dmac-interleave-tests)
+  (dmac-address-tests)
+  (dmac-resume-tests)
+  (dmac-said-tests)
   nil)
 
 (dmac-main)

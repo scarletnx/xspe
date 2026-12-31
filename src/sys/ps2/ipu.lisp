@@ -263,6 +263,9 @@
     (let ((tags 0))
       (declare (type (unsigned-byte 32) tags))
       (loop while (= (d-qwc 4) 0) do
+        (when (> tags 1000000)
+          (gif-say-once 64 "dmac: channel 4's source chain has more than 1000000 tags without data, TADR " (hex (d-tadr 4) 8)
+                        ": it ends here (said once)"))
         (when (or (= *ipu-dma-end* 1) (> tags 1000000))
           (ipu-dma-finish)
           (return-from ipu-dma-qword 0))

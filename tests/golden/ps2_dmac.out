@@ -41,4 +41,23 @@ ok fromSPR interleaved, skip 14, transfer 1, count 2
 ok toSPR interleaved, skip 0, transfer 0, count 1024: all moved, ended
 dmac: channel 0 started with CHCR 00000109: MOD 2 is not modelled there, it runs in normal mode (said once a channel)
 ok VIF0 with MOD 2: said
+ok SADR keeps a quadword's address of 14 bits
+ok toSPR from MADR with the SPR bit: RAM's, the bit gone
+ok fromSPR to MADR with the SPR bit: RAM's too
+ok fromSPR to VU0's data memory
+ok fromSPR to VU1's programs: there, and told to be new
+ok toSPR from VU0's data memory
+ok no address said so far
+dmac: address 12000000 is neither RAM, the scratchpad nor a VU's memory: RAM's 00000000 is taken (said once)
+ok the GS's registers as an address: said
+ok a chain taken up with 2 quadwords of a tag, end: ends
+ok a chain taken up with 2 quadwords of a tag, refe: ends
+ok a chain taken up with 2 quadwords of a tag, IRQ with TIE: ends
+ok a chain taken up with 2 quadwords of a tag, IRQ without TIE: goes on at TADR
+ok a chain taken up with 2 quadwords of a tag, cnt: goes on at TADR
+ok fromSPR's chain taken up, IRQ with TIE: ends
+ok stall control and PSE: not said so far
+dmac: D_CTRL's STS 2 and STD 1: stall control is not modelled, the drain channel does not wait for D_STADR (said once)
+gif: GIF_CTRL's PSE: the GIF's stop is not modelled, transfers go on (said once)
+ok D_CTRL's STS and STD, GIF_CTRL's PSE: said
 [exit 0]

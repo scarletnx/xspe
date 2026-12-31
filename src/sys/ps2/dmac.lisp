@@ -39,9 +39,16 @@
 ;;;; A VIF channel stops where its VIF stalls (a code with the interrupt
 ;;;; bit, vu.lisp), STR still set, MADR and QWC at the data left, and goes on
 ;;;; at FBRST's STC. The GIF channel stops in the same way between two
-;;;; packets of PATH3 (below). An address with bit 31 (SPR) is the
-;;;; scratchpad. Stall control and the MFIFO (D_CTRL STS, STD, MFD) are not
-;;;; modelled yet, MFD said when set. The toIPU channel alone does not run to
+;;;; packets of PATH3 (below). A chain started with QWC over 0 sends those
+;;;; quadwords first, as the data of the tag in CHCR's TAG, and ends there when
+;;;; that tag ends a chain ([PS2TEK] "DMA Resuming").
+;;;;
+;;;; An address with bit 31 (SPR) is the scratchpad; in MADR of the channels 8
+;;;; and 9, which have the scratchpad at SADR, that bit reads 0 and the address
+;;;; is RAM's ([PS2AUTOTESTS] dma/spr/normal). 11000000h-1100FFFFh are the VUs'
+;;;; memories, as on the EE's bus ([PCSX2] SPR.cpp: programs move data there from
+;;;; the scratchpad); any other address past RAM is said, once. Stall control and
+;;;; the MFIFO (D_CTRL STS, STD, MFD) are not modelled yet, and said when set. The toIPU channel alone does not run to
 ;;;; its end at once: the IPU's input FIFO takes its quadwords as it has room
 ;;;; (ipu.lisp).
 
@@ -77,11 +84,23 @@
 (defparameter *dma-chain-last* 0)      ; channels (bits) stopped (DMA-STOPPED-P) in the data of their chain's last tag
 
 (defun dma-flat (addr)
-  "the flat address of DMA address ADDR: the scratchpad (bit 31) or RAM"
+  "the flat address of DMA address ADDR: the scratchpad (bit 31), the VUs' memories, or RAM"
   (declare (type (unsigned-byte 32) addr))
-  (if (logbitp 31 addr)
-      (+ +spr-flat+ (logand addr #x3FF0))
-      (logand addr (- +ram-size+ 16))))
+  (cond ((logbitp 31 addr) (+ +spr-flat+ (logand addr #x3FF0)))
+        ((not (logbitp 28 addr)) (logand addr (- +ram-size+ 16)))
+        ((= (ldb (byte 15 16) addr) #x1100) (+ +vu0-micro+ (logand addr #xFFF0)))
+        (t (gif-say-once 32 "dmac: address " (hex addr 8) " is neither RAM, the scratchpad nor a VU's memory: RAM's "
+                         (hex (logand addr (- +ram-size+ 16)) 8) " is taken (said once)")
+           (logand addr (- +ram-size+ 16)))))
+
+(defun dma-room (addr)
+  "the quadwords from DMA address ADDR to the end of the memory it is in, where the next address is its start again"
+  (declare (type (unsigned-byte 32) addr))
+  (let ((size (cond ((logbitp 31 addr) #x4000)
+                    ((= (ldb (byte 15 16) addr) #x1100) #x10000)
+                    (t +ram-size+))))
+    (declare (type (unsigned-byte 32) size))
+    (ash (- size (logand addr (- size 16))) -4)))
 
 (defmacro qword-lo (a) `(bswap 64 (mem-read 64 ,a)))
 (defmacro qword-hi (a) `(bswap 64 (mem-read 64 (+ ,a 8))))
@@ -120,12 +139,9 @@
         (when (= qwc 0) (return 1))
         (when (dma-stopped-p ch) (return 0))
         (let* ((madr (io-reg madr-reg)) (f (dma-flat madr))
-               (rem (if (logbitp 31 madr)
-                        (ash (- #x4000 (logand madr #x3FF0)) -4)
-                        (ash (- +ram-size+ (logand madr (- +ram-size+ 16))) -4)))
-               (chunk (min qwc rem))
+               (chunk (min qwc (dma-room madr)))
                (done 0))
-          (declare (type (unsigned-byte 32) madr rem chunk done) (type (unsigned-byte 64) f))
+          (declare (type (unsigned-byte 32) madr chunk done) (type (unsigned-byte 64) f))
           (cond
             ;; GIF (ch 2): bulk PACKED / REGLIST / IMAGE transfer when not tracing
             ((and (= ch 2) (> chunk 0) (not (gs-any-tracing-p)))
@@ -197,13 +213,10 @@
   (let ((a (d-madr 8)) (sadr (d-sadr 8)) (qwc (d-qwc 8)))
     (declare (type (unsigned-byte 32) a sadr qwc))
     (loop while (> qwc 0) do
-      (let* ((rem (if (logbitp 31 a)
-                      (ash (- #x4000 (logand a #x3FF0)) -4)
-                      (ash (- +ram-size+ (logand a (- +ram-size+ 16))) -4)))
-             (srem (ash (- #x4000 (logand sadr #x3FF0)) -4))
-             (k (min qwc (min rem srem))))
-        (declare (type (unsigned-byte 32) rem srem k))
-        (guest-move (dma-flat a) (+ +spr-flat+ (logand sadr #x3FF0)) (ash k 4))
+      (let ((f (dma-flat a)) (k (min qwc (min (dma-room a) (ash (- #x4000 (logand sadr #x3FF0)) -4)))))
+        (declare (type (unsigned-byte 32) f k))
+        (guest-move f (+ +spr-flat+ (logand sadr #x3FF0)) (ash k 4))
+        (when (> (+ f (ash k 4)) +vu1-micro+) (setq isa.vu::*vu-micro-written* 1))   ; VU1's programs may be new ones
         (setq sadr (logand (+ sadr (ash k 4)) #x3FF0)
               a (wrap 32 (+ a (ash k 4)))
               qwc (- qwc k))))
@@ -225,7 +238,7 @@
       (let* ((sadr (d-sadr 8)) (lo (qword-lo (+ +spr-flat+ (logand sadr #x3FF0)))))
         (declare (type (unsigned-byte 32) sadr))
         (setf (d-chcr 8) (dpb (ldb (byte 16 16) lo) (byte 16 16) (d-chcr 8))
-              (d-madr 8) (ldb (byte 32 32) lo)
+              (d-madr 8) (ldb (byte 31 32) lo)
               (d-qwc 8) (ldb (byte 16 0) lo)
               (d-sadr 8) (logand (+ sadr 16) #x3FF0))
         (dma-from-spr)
@@ -246,6 +259,15 @@
         (setf (d-madr ch) (wrap 32 (+ (d-madr ch) (ash skip 4)))
               (d-qwc ch) (- left k))))))
 
+(defun dma-resumed-end-p (ch)
+  "are the quadwords channel CH starts with the last of its chain: QWC over 0, and CHCR's TAG, taken as the tag they
+   are of, ends it: an end tag, a source chain's refe, or IRQ with TIE ([PS2TEK] \"DMA Resuming\")"
+  (declare (type (unsigned-byte 8) ch))
+  (let* ((chcr (d-chcr ch)) (id (ldb (byte 3 28) chcr)))
+    (declare (type (unsigned-byte 32) chcr id))
+    (and (> (d-qwc ch) 0)
+         (or (= id 7) (and (= id 0) (/= ch 8)) (and (logbitp 31 chcr) (logbitp 7 chcr))))))
+
 (defun dma-source-chain (ch)
   "run channel CH's source chain from TADR: each tag sets MADR and QWC to its data and TADR to the next tag (or
    leaves it at an end), then the data go -> 0 at the chain's end, 1 at an IRQ tag with TIE, 2 when what the
@@ -257,7 +279,10 @@
          (tte (logbitp 6 chcr0)) (tie (logbitp 7 chcr0)) (n 0))
     (declare (type (unsigned-byte 32) base chcr-reg madr-reg qwc-reg tadr-reg chcr0 n))
     (loop
-      (when (> n 1000000) (return 0))
+      (when (> n 1000000)
+        (gif-say-once 64 "dmac: channel " (udec ch) "'s source chain has more than 1000000 tags, TADR "
+                      (hex (io-reg tadr-reg) 8) ": it ends here (said once)")
+        (return 0))
       (setq n (+ n 1))
       (let* ((tadr (io-reg tadr-reg)) (f (dma-flat tadr)) (lo (qword-lo f)) (hi (qword-hi f))
              (qwc (ldb (byte 16 0) lo)) (id (ldb (byte 3 28) lo)) (irq (logbitp 31 lo))
@@ -284,7 +309,7 @@
                      (setq chcr (dpb asp1 (byte 2 4) chcr)
                            next (io-reg (+ base #x40 (ash asp1 4))))))))
           (t (setq end t)))                                                       ; end
-        (setf (io-reg chcr-reg) chcr (io-reg madr-reg) data (io-reg qwc-reg) qwc (io-reg tadr-reg) next)
+        (setf (io-reg chcr-reg) chcr (io-reg madr-reg) (if (= ch 9) (ldb (byte 31 0) data) data) (io-reg qwc-reg) qwc (io-reg tadr-reg) next)
         (when (and tte (<= ch 1))
           (vif-fifo-word ch (ldb (byte 32 0) hi))
           (vif-fifo-word ch (ldb (byte 32 32) hi)))
@@ -303,7 +328,8 @@
    PATH3 may)"
   (declare (type (unsigned-byte 8) ch))
   (with-time-bucket-id ((case ch ((0 1 2) +tb-draw+) (t +tb-none+)))
-    (let* ((chcr (d-chcr ch)) (mode (ldb (byte 2 2) chcr)) (from-memory (logbitp 0 chcr)) (done 1))
+    (let* ((chcr (d-chcr ch)) (mode (ldb (byte 2 2) chcr)) (from-memory (logbitp 0 chcr)) (done 1)
+           (last (dma-resumed-end-p ch)))
       (declare (type (unsigned-byte 32) done))
       (case ch
         ((0 1 2 9)
@@ -325,16 +351,13 @@
                      ((/= mode 1))
                      ((logbitp ch *dma-chain-last*)
                       (setq *dma-chain-last* (logand *dma-chain-last* (lognot (ash 1 ch)))))
+                     (last)
                      ((= (dma-source-chain ch) 2) (setq done 0)))
                (when (or (= ch 1) (= ch 2))
                  (ps2-gs-flush)))))
         (8 (case mode
-             ;; quadwords left at the start are the current tag's, CHCR's TAG: an end tag's are the chain's last
-             (1 (let ((left (d-qwc 8)))
-                  (declare (type (unsigned-byte 32) left))
-                  (dma-from-spr)
-                  (unless (and (> left 0) (= (ldb (byte 3 28) chcr) 7))
-                    (setq done (dma-destination-chain)))))
+             (1 (dma-from-spr)
+                (unless last (setq done (dma-destination-chain))))
              (2 (setq done (dma-interleave 8)))
              (t (dma-from-spr))))
         (t (setf (d-qwc ch) 0)))
@@ -398,10 +421,18 @@
 (defdevreg dmac chcr-sif2    #xC800 :place (io-reg #x1000C800) :write ((when (logbitp 8 v) (dma-start 7))))
 (defdevreg dmac chcr-fromspr #xD000 :place (io-reg #x1000D000) :write ((when (logbitp 8 v) (dma-start 8))))
 (defdevreg dmac chcr-tospr   #xD400 :place (io-reg #x1000D400) :write ((when (logbitp 8 v) (dma-start 9))))
+;; the scratchpad's channels keep 14 bits of SADR, a quadword's address, and no SPR bit in MADR (the header)
+(defdevreg dmac madr-fromspr #xD010 :place (io-reg #x1000D010) :keep #x7FFFFFFF)
+(defdevreg dmac sadr-fromspr #xD080 :place (io-reg #x1000D080) :keep #x00003FF0)
+(defdevreg dmac madr-tospr   #xD410 :place (io-reg #x1000D410) :keep #x7FFFFFFF)
+(defdevreg dmac sadr-tospr   #xD480 :place (io-reg #x1000D480) :keep #x00003FF0)
 (defdevreg dmac d-ctrl #xE000 :place (d-ctrl)
   :write ((when (>= (ldb (byte 2 2) v) 2)
             (gif-say-once 1 "dmac: D_CTRL's MFD " (udec (ldb (byte 2 2) v))
                           " (2 VIF1, 3 GIF): the MFIFO is not modelled, the channel runs as a plain chain (said once)"))
+          (unless (or (= (ldb (byte 2 4) v) 0) (= (ldb (byte 2 6) v) 0))
+            (gif-say-once 16 "dmac: D_CTRL's STS " (udec (ldb (byte 2 4) v)) " and STD " (udec (ldb (byte 2 6) v))
+                          ": stall control is not modelled, the drain channel does not wait for D_STADR (said once)"))
           (dmac-kick-all)))
 ;; CIS: a 1 written clears; CIM: a 1 written turns the bit over
 (defdevreg dmac d-stat #xE010 :place (d-stat) :fields ((cis 0 16 :w1c) (cim 16 16 :w1t)))
@@ -787,7 +818,9 @@
 (defdevreg gif ctrl #x00 :place (io-reg #x10003000)
   :write ((when (logbitp 0 v)
             (ps2-gs-sync-all)
-            (gif-reset *gif1*) (gif-reset *gif2*) (gif-reset *gif3*))))
+            (gif-reset *gif1*) (gif-reset *gif2*) (gif-reset *gif3*))
+          (when (logbitp 3 v)
+            (gif-say-once 128 "gif: GIF_CTRL's PSE: the GIF's stop is not modelled, transfers go on (said once)"))))
 (defdevreg gif mode #x10 :place (io-reg #x10003010) :write ((gif-mode-written old v)))
 (define-device-access gif :read gif-word-read :write gif-word-write)
 
