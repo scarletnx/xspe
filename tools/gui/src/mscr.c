@@ -316,7 +316,7 @@ int32_t CTIL_N(host_mscr_take)(uint32_t dst_ea, uint32_t dst_w, uint32_t dst_h, 
 	char msg[384] = "";
 	uint32_t row_buf[4096];
 	uint64_t need;
-	uint32_t rw, rh, ox, oy;
+	uint32_t rw, rh, ox, oy, aw, ah;
 	if (!mscr_g || dst_w == 0 || dst_h == 0 || dst_w > 4096)
 		return 0;
 	r = gs_take(mscr_g, &px, &fw, &fh, msg, sizeof msg);
@@ -329,13 +329,14 @@ int32_t CTIL_N(host_mscr_take)(uint32_t dst_ea, uint32_t dst_w, uint32_t dst_h, 
 	need = (uint64_t)dst_w * (uint64_t)dst_h * 4u;
 	if (need > CTIL_N(mem_room)(dst_ea))
 		return -1;
+	gs_shape(mscr_g, fw, fh, &aw, &ah);
 	/* Aspect-preserving fit inside dst_w x dst_h with opaque black letterbox bars. */
-	if ((uint64_t)dst_w * (uint64_t)fh <= (uint64_t)dst_h * (uint64_t)fw) {
+	if ((uint64_t)dst_w * (uint64_t)ah <= (uint64_t)dst_h * (uint64_t)aw) {
 		rw = dst_w;
-		rh = (uint32_t)(((uint64_t)dst_w * (uint64_t)fh) / (uint64_t)fw);
+		rh = (uint32_t)(((uint64_t)dst_w * (uint64_t)ah) / (uint64_t)aw);
 	} else {
 		rh = dst_h;
-		rw = (uint32_t)(((uint64_t)dst_h * (uint64_t)fw) / (uint64_t)fh);
+		rw = (uint32_t)(((uint64_t)dst_h * (uint64_t)aw) / (uint64_t)ah);
 	}
 	if (rw == 0)
 		rw = 1;

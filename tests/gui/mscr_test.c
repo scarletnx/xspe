@@ -49,7 +49,7 @@ extern void mtest_host_mscr_release(void);
 extern void mtest_host_mscr_close(void);
 
 #ifdef __linux__
-static int child_main(const char *arg)
+static int child_main(const char *arg, uint32_t shape)
 {
 	int fd = -1, sock = -1;
 	struct stat st;
@@ -67,10 +67,14 @@ static int child_main(const char *arg)
 		return 5;
 	m->kit_version = MENUSCR_VERSION;
 	m->kit_head_bytes = (uint32_t)sizeof *m;
-	/* Draw a 4x4 bright cyan RGBX8 picture into kit slot 0 and publish into MID. */
+	if (shape)
+		menuscr_store(&m->shape, shape);
+	/* Draw a 4x4 RGBX8 picture (rows 0..2 cyan, row 3 blue) into kit slot 0 and publish into MID. */
 	slot0 = (uint32_t *)(void *)((uint8_t *)m + m->area);
-	for (int i = 0; i < 16; i++)
+	for (int i = 0; i < 12; i++)
 		slot0[i] = 0x00F0C020u;
+	for (int i = 12; i < 16; i++)
+		slot0[i] = 0x001080E0u;
 	m->picture[0].width = 4;
 	m->picture[0].height = 4;
 	m->picture[0].format = MENUSCR_RGBX8;
@@ -78,26 +82,36 @@ static int child_main(const char *arg)
 	menuscr_store(&m->shown, 1);
 	(void)menuscr_swap(m, 0, MENUSCR_FRESH);
 	(void)send(sock, &msg, sizeof msg, 0);
-	/* Open a sound ring to exercise gs_sound stop-before-reconfig + sound_device handshake. */
-	m->sound.rate = 48000;
-	m->sound.format = 0;
-	m->sound.frame_bytes = 4;
-	m->sound.ring_bytes = 4096;
-	menuscr_store(&m->sound.serial, 1);
-	/* Wait until menu asks EXIT, then simulate a 60 ms save flush before exiting cleanly. */
+	if (!shape) {
+		/* Open a sound ring to exercise gs_sound stop-before-reconfig + sound_device handshake. */
+		m->sound.rate = 48000;
+		m->sound.format = 0;
+		m->sound.frame_bytes = 4;
+		m->sound.ring_bytes = 4096;
+		menuscr_store(&m->sound.serial, 1);
+	}
+	/* Wait until menu asks EXIT, then simulate a save flush before exiting cleanly. */
 	for (int i = 0; i < 200; i++) {
 		uint32_t f = menuscr_load(&m->flags);
 		if (f & MENUSCR_EXIT)
 			break;
 		usleep(5000);
 	}
-	usleep(60000);
+	if (!shape)
+		usleep(60000);
 	printf("child_ok\n");
 	fflush(stdout);
 	munmap(m, (size_t)st.st_size);
 	close(fd);
 	close(sock);
 	return 0;
+}
+
+static uint32_t canvas_px(uint32_t canvas_ea, uint32_t w, uint32_t x, uint32_t y)
+{
+	uint32_t px = 0;
+	memcpy(&px, mock_mem + canvas_ea + (y * w + x) * 4u, 4);
+	return px;
 }
 #endif
 
@@ -109,7 +123,9 @@ int main(int argc, char **argv)
 	return 0;
 #else
 	if (argc >= 4 && !strcmp(argv[1], "--child") && !strcmp(argv[2], "--menu-screen"))
-		return child_main(argv[3]);
+		return child_main(argv[3], 0);
+	if (argc >= 4 && !strcmp(argv[1], "--child-4x3") && !strcmp(argv[2], "--menu-screen"))
+		return child_main(argv[3], 4u | (3u << 16));
 
 	uint32_t msg_ea = 0x1000, argv_ea = 0x2000, canvas_ea = 0x10000, out_ea = 0x4000;
 	if (!mtest_host_mscr_open(320, 240, 60000, 96, 512, msg_ea, 256)) {
@@ -145,8 +161,7 @@ int main(int argc, char **argv)
 		mtest_host_mscr_close();
 		return 1;
 	}
-	uint32_t px0 = 0;
-	memcpy(&px0, mock_mem + canvas_ea, 4);
+	uint32_t px0 = canvas_px(canvas_ea, 16, 0, 0);
 	if (px0 != 0xFFF0C020u) {
 		fprintf(stderr, "pixel mismatch: got 0x%08x want 0xFFF0C020\n", px0);
 		mtest_host_mscr_stop();
@@ -174,6 +189,52 @@ int main(int argc, char **argv)
 	mtest_host_mscr_close();
 	if (st != 0) {
 		fprintf(stderr, "child exit status %d\n", st);
+		return 1;
+	}
+
+	/* Verify gs_shape (4:3) letterboxes a 4x4 picture inside a 16x16 canvas (oy=2, rh=12)
+	 * while still sampling source rows with fh=4 (bottom active row y=13 reads row 3). */
+	if (!mtest_host_mscr_open(320, 240, 60000, 96, 512, msg_ea, 256)) {
+		fprintf(stderr, "mscr_open (4:3) failed: %s\n", (char *)(mock_mem + msg_ea));
+		return 1;
+	}
+	memcpy(mock_mem + argv_ea, argv[0], n0);
+	memcpy(mock_mem + argv_ea + n0, "--child-4x3", 12);
+	if (mtest_host_mscr_start(argv_ea, (uint32_t)(n0 + 12)) != 0) {
+		fprintf(stderr, "mscr_start (4:3) failed\n");
+		mtest_host_mscr_close();
+		return 1;
+	}
+	got_frame = 0;
+	for (int i = 0; i < 200 && !got_frame; i++) {
+		if (mtest_host_mscr_shown()) {
+			int r = mtest_host_mscr_take(canvas_ea, 16, 16, msg_ea, 256);
+			if (r == 1)
+				got_frame = 1;
+			else if (r < 0) {
+				fprintf(stderr, "mscr_take (4:3) error: %s\n", (char *)(mock_mem + msg_ea));
+				break;
+			}
+		}
+		usleep(5000);
+	}
+	mtest_host_mscr_stop();
+	st = mtest_host_mscr_end();
+	mtest_host_mscr_close();
+	if (!got_frame || st != 0) {
+		fprintf(stderr, "4:3 frame failed: got_frame=%d st=%d\n", got_frame, st);
+		return 1;
+	}
+	if (canvas_px(canvas_ea, 16, 0, 0) != 0xFF000000u ||
+	    canvas_px(canvas_ea, 16, 0, 1) != 0xFF000000u ||
+	    canvas_px(canvas_ea, 16, 0, 2) != 0xFFF0C020u ||
+	    canvas_px(canvas_ea, 16, 0, 13) != 0xFF1080E0u ||
+	    canvas_px(canvas_ea, 16, 0, 14) != 0xFF000000u ||
+	    canvas_px(canvas_ea, 16, 0, 15) != 0xFF000000u) {
+		fprintf(stderr, "4:3 shape fit mismatch: y0=0x%08x y1=0x%08x y2=0x%08x y13=0x%08x y14=0x%08x y15=0x%08x\n",
+			canvas_px(canvas_ea, 16, 0, 0), canvas_px(canvas_ea, 16, 0, 1),
+			canvas_px(canvas_ea, 16, 0, 2), canvas_px(canvas_ea, 16, 0, 13),
+			canvas_px(canvas_ea, 16, 0, 14), canvas_px(canvas_ea, 16, 0, 15));
 		return 1;
 	}
 	printf("mscr_test: PASS\n");
