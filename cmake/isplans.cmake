@@ -145,6 +145,9 @@ if(DEFINED BULK)
     # run together in one ctil process, so a cold build loads BASE once. A run that does start keeps ctil's own
     # --cache, whose notes verify what that run really read. The unsafe float-model sections need no group: each
     # RELOADs its model and lists its own files, and a section's dump reads only what its own files define.
+    # Cutting assumes each section's own list is its complete input closure. A section that uses a file an
+    # earlier section LOADed but does not list (cmake/hosthw.cmake's dynamic AES-CTR section does) must keep
+    # SEC_CACHE off for that manifest until keys come from what ctil really read (#6396).
     set(_sec_cache_dir "")
     if(SEC_CACHE)
         get_filename_component(_bulk_name "${BULK}" NAME)
