@@ -193,12 +193,13 @@
      tests while it runs. A lock's is the build's, by its switch"
     (remove-if-not (lambda (n) (eq (first (getf (core::find-weakening n) :what)) :field)) (core::weakenings-taken)))
   (defun exact-options ()
-    "--exact NAME, where the build has one"
+    "--exact NAME, refused by a build that has no such name"
     (let ((names (exact-names)))
-      (when names
-        (list (list :word "--exact" '*opt-exact* "NAME"
-                    "keep exact what this build weakens under NAME (docs/relaxations.md; default none)"
-                    (cons "none" (mapcar (lambda (n) (string-downcase (symbol-name n))) names)))))))
+      (list (if names
+                `(:word "--exact" *opt-exact* "NAME"
+                  "keep exact what this build weakens under NAME (docs/relaxations.md; default none)"
+                  ("none" ,@(mapcar (lambda (n) (string-downcase (symbol-name n))) names)))
+                '(:refuse "--exact" "this kit weakens nothing that a run could keep exact (docs/relaxations.md)")))))
   (defun shorthand-names (first last) (if last (range-names first last) (list first)))
   (defun shorthand-of (o)
     "a machine's (:shorthand ...) as cli.lisp's form, or O"
