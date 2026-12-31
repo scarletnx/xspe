@@ -179,6 +179,13 @@
   (check-predicate-fields)
   (check-barriers)
   (check-structures)
+  ;; the word a float flag tile's status goes through (genx86.lisp) is the last slot of the state's spill area
+  (host-write-string "spill slots ") (host-write-udec (macrolet ((n () (rec-spill-slots 'isa.a32::arm))) (n)))
+  (host-write-string ", the scratch word past them at ")
+  (host-write-udec (macrolet ((off () `(- ,(rec-scratch-off-form 'isa.a32::arm)
+                                          (slot-offset isa.a32::arm isa.a32::rec-spill))))
+                     (off)))
+  (host-newline)
   0)
 
 #-ctil (main)

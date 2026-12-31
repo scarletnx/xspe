@@ -96,7 +96,8 @@
 
 ;; the state; a model with :privileged has the banked registers, the SPSRs,
 ;; the IRQ and FIQ lines, the vector base and CP15's registers too
-;; (mode.lisp, cp15.lisp), the others (a9, a57) not
+;; (mode.lisp, cp15.lisp), the others (a9, a57) not. One with :vfp has the
+;; recompiler's spill area, as the other guests with floats (rec/vec.lisp)
 (defmacro define-arm-state (&rest slots)
   `(defstruct (arm (:conc-name arm-))
      ,@slots
@@ -115,7 +116,12 @@
          '((idle 0 :type (unsigned-byte 32))))  ; cycles its multiplies took beyond their least (cycles.lisp)
      ,@(when (a32-any-has :cp15)
          '((cp15 (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
-            :type (simple-array (unsigned-byte 32) (32)))))))  ; CP15's registers (cp15.lisp)
+            :type (simple-array (unsigned-byte 32) (32)))))  ; CP15's registers (cp15.lisp)
+     ;; what an instruction's plans hold past the scratch registers, its last slot the scratch word of a float
+     ;; flag tile's status: dead at the instruction's end, never read by the interpreter
+     ,@(when (a32-any-has :vfp)
+         '((rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
+            :type (simple-array (unsigned-byte 128) (128)))))))
 
 (define-arm-state
   (r (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
