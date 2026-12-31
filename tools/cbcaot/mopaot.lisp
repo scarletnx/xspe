@@ -596,11 +596,23 @@
 
 ;;; ---- memory -----------------------------------------------------------------------------------
 
+(defun step-a (v)
+  "A = A + V, in as many equal steps, and one for the rest, as the machine's constants need (FR has 4 bits and a sign)"
+  (declare (type u64 v))
+  (let* ((neg (ldb (byte 1 63) v)) (left (if (= neg 1) (wrap 64 (- 0 v)) v)) (size left))
+    (declare (type u64 neg left size))
+    (loop (when (or (<= size 1) (= (op-const-p (op addi a) (if (= neg 1) (wrap 64 (- 0 size)) size)) 1)) (return))
+          (setq size (ash size -1)))
+    (loop (when (= left 0) (return))
+          (when (< left size) (setq size left))
+          (op-put (op addi a) (if (= neg 1) (wrap 64 (- 0 size)) size))
+          (setq left (- left size)))))
+
 (defun at-offset (o i)
   "O, an access at [A], at [A + I]"
   (declare (type u32 o i))
   (cond ((= (op-const-p o i) 1) (op-put o i))
-        (t (op-put (op addi a) i) (op-put o 0) (op-put (op addi a) (wrap 64 (- 0 i))))))
+        (t (step-a i) (op-put o 0) (step-a (wrap 64 (- 0 i))))))
 
 (defun x-address (ra v)
   "A = RA + V"
