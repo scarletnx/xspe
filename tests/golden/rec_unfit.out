@@ -2,6 +2,12 @@ the map's scratch XMM: 1
 a plan too wide: rec spu a: covered by isel, no variant fits the map's 1 scratch XMM (needs 4): interpreted
 a plan that fits: NIL
 a wide and a fitting variant: NIL
+a wide and a fitting variant, what is left out: rec spu a: covered by isel, 1 of 2 variants left out, not within the map's 1 scratch XMM (needs 4): interpreted there
+every variant fits, or none, what is left out: NIL NIL
+a choice beside a fitting variant: rec spu a: covered by isel, 1 of 2 variants left out, not within the map's 1 scratch XMM (needs 4): interpreted there
+its parts, the guards of each and whether it fits: ((= ISA.SPU::RB 0)) T ((NOT (= ISA.SPU::RB 0))) NIL NIL T
+and what is left out: rec spu a: covered by isel, 1 of 3 variants left out, not within the map's 1 scratch XMM (needs 4): interpreted there
+summed up: rec spu: of 3 instructions with proved plans 1 have none that fits, 1 have variants left out
 no variant (isel does not cover it): NIL
 rec spu a: covered by isel, no variant fits the map's 1 scratch XMM (needs 4): interpreted
 said where the emitters are generated, and the instruction left out: NIL

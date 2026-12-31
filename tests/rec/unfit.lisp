@@ -28,6 +28,23 @@
   (format t "a plan too wide: ~A~%" (rec-unfit-line insn (list wide)))
   (format t "a plan that fits: ~A~%" (rec-unfit-line insn (list narrow)))
   (format t "a wide and a fitting variant: ~A~%" (rec-unfit-line insn (list wide narrow)))
+  (format t "a wide and a fitting variant, what is left out: ~A~%" (rec-left-out-line insn (list wide narrow)))
+  (format t "every variant fits, or none, what is left out: ~A ~A~%"
+          (rec-left-out-line insn (list narrow narrow)) (rec-left-out-line insn (list wide wide)))
+  ;; a choice of the instruction's fields that is as wide as its wider side, beside a variant that fits: taken apart,
+  ;; its narrow side has its place and the wide one alone is left out
+  (let* ((choice (list 0 nil
+                       (list (cons '(:gpr isa.spu::rt)
+                                   (list :static '(= isa.spu::rb 0) (cdr (first (third narrow))) (cdr (first (third wide))))))
+                       nil))
+         (parts (variants-fitted (list choice narrow) (fits-on 'isa.spu::spu))))
+    (format t "a choice beside a fitting variant: ~A~%" (rec-left-out-line insn (list choice narrow)))
+    (format t "its parts, the guards of each and whether it fits:~:{ ~S ~A~}~%"
+            (mapcar (lambda (v) (list (second v) (and (funcall (fits-on 'isa.spu::spu) v) t))) parts))
+    (format t "and what is left out: ~A~%" (rec-left-out-line insn parts)))
+  (let ((*rec-fit-tally* (list 0 0 0)))
+    (dolist (vs (list (list narrow) (list wide) (list wide narrow) nil)) (rec-say-unfit insn vs (constantly nil)))
+    (format t "summed up: ~A~%" (rec-fit-summary 'isa.spu::spu)))
   (format t "no variant (isel does not cover it): ~A~%" (rec-unfit-line insn nil))
   (format t "said where the emitters are generated, and the instruction left out: ~A~%"
           (rec-say-unfit insn (list wide))))
