@@ -3,8 +3,8 @@
 # A cbcaot for tests/xcc/cclink.cmake: it takes the arguments of L1,
 # "cbcaot --march=NAME --features=LIST --mtune=CORE --exec OUT IMAGE"
 # (tools/xcc/README.md, "The link"), copies the image to OUT and writes the
-# CPU's three arguments to OUT.cpu, a line each, so that the test reads what
-# xcc's link gave cbcaot.
+# CPU's arguments, and each "--import-lib NAME" of a PE link, to OUT.cpu, a
+# line each, so that the test reads what xcc's link gave cbcaot.
 # CBCSTUB_FAIL=N: it ends with N and writes nothing.
 cpu=""
 while [ "$#" -gt 0 ]; do
@@ -13,6 +13,11 @@ while [ "$#" -gt 0 ]; do
 		cpu="$cpu$1
 "
 		shift
+		;;
+	--import-lib)
+		cpu="$cpu$1 $2
+"
+		shift 2
 		;;
 	*)
 		break

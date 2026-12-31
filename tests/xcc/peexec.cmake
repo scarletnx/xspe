@@ -264,8 +264,13 @@ if(STUB AND EXISTS "${STUB}")
     if(NOT rc EQUAL 0)
         string(APPEND bad "6c make-short-lib ucrt failed:\n${o}${e}\n")
     endif()
+    # it calls one function of each: a link leaves out a library that nothing takes a symbol from
+    file(WRITE "${OUT}/implibs_win/uses.c"
+        "extern unsigned GetCurrentProcessId(void);\n"
+        "extern int _open_osfhandle(long long, int);\n"
+        "int main(void) { return _open_osfhandle((long long)GetCurrentProcessId(), 0) == 12345; }\n")
     execute_process(COMMAND "${XCC}" -t x86_64-win64 -static --cbcaot "${STUB}"
-        -L "${OUT}/implibs_win" "${SRC}/tests/xcc/hello.c" -lkernel32 -lucrt
+        -L "${OUT}/implibs_win" "${OUT}/implibs_win/uses.c" -lkernel32 -lucrt
         -o "${OUT}/drv_win64_implibs.exe" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
     if(NOT rc EQUAL 0)
         string(APPEND bad "6c xcc -t x86_64-win64 -static -lkernel32 -lucrt failed (${rc}):\n${o}${e}\n")
