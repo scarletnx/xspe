@@ -35,6 +35,8 @@ ok ISE_EOC written 1: cleared, the line low
 ok the first 4 bytes in memory, the block again (not ONCE): ENB kept; STA BSY, ISE_EOC, PING_PONG_STA
 ok CSRE's CHANNEL_PAUSE: STA CHANNEL_PAUSE, no burst in progress (DMA_ACTIVITY 0)
 ok 3 bytes below the trigger: left in the FIFO for PIO
+ok APBDMA ch16 and ch31 AHB_SEQ at reset
+ok APBDMA ch16 and ch31 AHB_PTR reach *apbdma* with no unmapped accesses
 ok smmu off: the SE's address physical
 ok the SE's linked list address translated (spl's device space)
 ok the SE's address below DRAM (TZRAM) as it is

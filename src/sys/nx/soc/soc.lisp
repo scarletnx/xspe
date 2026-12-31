@@ -2422,7 +2422,7 @@
   (ipatch #x6001DC00 #x400
      :read ipatch-read
      :write ipatch-write)
-  (apbdma #x60020000 #x1400
+  (apbdma #x60020000 #x1800
      :read (tapb-read *apbdma* off)
      :write (tapb-write *apbdma* off v mask)
      :after-write (soc-apbdma-run))

@@ -340,11 +340,25 @@
   (w32 #x7000E434 #x15)
   (check "PMC_REMOVE_CLAMPING_CMD self-clears" (soc-read32 #x7000E434) 0))
 
+(defun test-apbdma-upper-channels ()
+  "APB DMA channels 16..31 (6002_1400h..6002_17FFh) lie inside the soc-bus APBDMA window"
+  (soc-reset)
+  (setq *soc-unmapped* 0)
+  (check "APBDMA ch16 and ch31 AHB_SEQ at reset"
+         (list (soc-read32 #x60021414) (soc-read32 #x600217D4))
+         '(#x26000000 #x26000000))
+  (w32 #x60021410 #x80160000)
+  (w32 #x600217D0 #x80310000)
+  (check "APBDMA ch16 and ch31 AHB_PTR reach *apbdma* with no unmapped accesses"
+         (list (soc-read32 #x60021410) (soc-read32 #x600217D0) *soc-unmapped*)
+         '(#x80160000 #x80310000 0)))
+
 (test-cpu-start)
 (test-irq-lines)
 (test-spi4)
 (test-uartd-bt)
 (test-apbdma-uartd)
+(test-apbdma-upper-channels)
 (test-smmu-clients)
 (test-sbk)
 (test-tzram)
