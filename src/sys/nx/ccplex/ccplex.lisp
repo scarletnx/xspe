@@ -85,6 +85,16 @@
 ;; order between them but what barriers and events make, so any number is one of their orders; 1 is the finest
 (defparameter *ccplex-quantum* 128)
 (define-run-variables *ccplex-rate* *ccplex-quantum*)
+;; the microseconds that cores at work may run in one go, up to the next event that is known (BPMP-SPAN-US)
+(declaim (type u32 *ccplex-span*))
+(defparameter *ccplex-span* 64)
+(define-run-variables *ccplex-span*)
+;; is a core's read of the counter looked for? 2: it sets this to 0; 1: it also ends the turns of all, as it may be the
+;; read of a loop that waits for a time, and the counter stands still until they end
+(declaim (type u8 *ccplex-count-look*))
+(defparameter *ccplex-count-look* 0)
+;; the most instructions a block and those after it run before a core looks at that
+(defconstant +ccplex-slice+ 1024)
 ;; the last all-quiet step's inputs and the cores whose count it raised
 (defparameter *ccplex-cache-valid* 0)
 (defparameter *ccplex-cache-irq* 0)
@@ -198,6 +208,9 @@
 (defun a64-counter (cpu)
   "the cores' system counter: SysCtr0's"
   (declare (type a64 cpu) (ignore cpu))
+  (unless (= *ccplex-count-look* 0)
+    (when (= *ccplex-count-look* 1) (isa.a64::a64-timer-changed))
+    (setq *ccplex-count-look* 0))
   (soc-counter))
 
 (defun a64-send-event (cpu)
@@ -314,7 +327,13 @@
         (progn
           (setf (aref *ccplex-timer-soc-gen* n) sg
                 (aref *ccplex-timer-a64-gen* n) ag)
-          (ccplex-timer-ppis n (a64-timer-lines c))))))
+          ;; the machine's own look at the counter is no core's read
+          (let ((look *ccplex-count-look*))
+            (declare (type u8 look))
+            (setq *ccplex-count-look* 0)
+            (let ((lines (a64-timer-lines c)))
+              (setq *ccplex-count-look* look)
+              (ccplex-timer-ppis n lines)))))))
 
 (defun ccplex-say-core (n)
   (declare (type u32 n))
@@ -654,7 +673,7 @@
     (loop while (= on 1) do
       (setq el (a64-el c))
       ;; no block is one instruction but by chance: a single step has no look for one
-      (let ((b (if (> (+ (- most ran) over) 1) (a64-rec-burst c (+ (- most ran) over)) 0)))
+      (let ((b (if (> (+ (- most ran) over) 1) (a64-rec-burst c (+ (min (- most ran) +ccplex-slice+) over)) 0)))
         (declare (type u32 b))
         (if (> b 0)
             (setq ran (+ ran b))
@@ -944,6 +963,21 @@
       (ccplex-step)
       (setq ran (+ ran 1))
       (when (and (< ran most) (= *soc-touch-gen* touch))
+        (setq ran (+ ran (ccplex-stretch (- most ran))))))
+    ran))
+
+(defun ccplex-run-span (most)
+  "CCPLEX-RUN-TO-TOUCH that ends also where A64-TIMER-GEN changes: a core set a timer, whose deadline may come before
+   MOST, or read the counter (*CCPLEX-COUNT-LOOK*)"
+  (declare (type u32 most))
+  (let ((touch *soc-touch-gen*) (tgen (a64-timer-gen)) (ran 0))
+    (declare (type u64 touch tgen) (type u32 ran))
+    (loop while (and (< ran most) (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)) do
+      (when (= (ccplex-skip-quiet (- most ran)) 1)
+        (return-from ccplex-run-span most))
+      (ccplex-step)
+      (setq ran (+ ran 1))
+      (when (and (< ran most) (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen))
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
     ran))
 

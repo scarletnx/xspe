@@ -56,11 +56,12 @@
 (defparameter *opt-mod* arg-none)
 (defparameter *opt-mods-dir* arg-none)
 (defparameter *opt-firmware* arg-none)
-(declaim (type u64 *opt-watch* *opt-watch-pa* *opt-a57-rate* *opt-a57-turn*))
+(declaim (type u64 *opt-watch* *opt-watch-pa* *opt-a57-rate* *opt-a57-turn* *opt-a57-span*))
 (defparameter *opt-watch* 0)
 (defparameter *opt-watch-pa* 0)
 (defparameter *opt-a57-rate* 1)
 (defparameter *opt-a57-turn* 128)
+(defparameter *opt-a57-span* 64)
 (declaim (type u64 *opt-rails*))
 (defparameter *opt-rails* 0)                  ; 0 joycons, 1 none
 (declaim (type u64 *opt-ldn-addr*))
@@ -84,7 +85,8 @@
      (:number "--watch" *opt-watch* "VA" "say each CPU write to the 64 bytes from virtual VA (#x hex), any process's, with its pc (--log 1; default 0: none)")
      (:number "--watch-pa" *opt-watch-pa* "PA" "say each CPU write to the 64 bytes from physical PA, at any EL (default 0: none)")
      (:number "--a57-rate" *opt-a57-rate* "K" "Cortex-A57 instructions per BPMP tick (32*K per us; a model of speed, not a cycle count; default 1)" :range (1 65536))
-     (:number "--a57-turn" *opt-a57-turn* "N" "instructions a Cortex-A57 core runs before the next one at work has its turn (default 128; 1: the finest order)" :range (1 65536))))
+     (:number "--a57-turn" *opt-a57-turn* "N" "instructions a Cortex-A57 core runs before the next one at work has its turn (default 128; 1: the finest order)" :range (1 65536))
+     (:number "--a57-span" *opt-a57-span* "US" "microseconds that Cortex-A57 cores at work run in one go while nothing is due (default 64; 1: each by itself)" :range (1 4096))))
   (t (define-machine-options "IMAGE: a Switch program: an NRO, an NSP or XCI (read in place, with the keys), or an ExeFS folder (main.npdm, main, subsdk*)"
        (:path "--keys" *opt-keys* "FILE" "prod.keys, read in place (default: ScarletNX's, in its data folder, else ~/.switch's)")
        (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
@@ -107,7 +109,8 @@
 (defmacro nx-apply-a57-rate ()
   (when (build-has :boot-direct)
     `(setq ,(find-symbol "*CCPLEX-RATE*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-rate*)
-           ,(find-symbol "*CCPLEX-QUANTUM*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-turn*))))
+           ,(find-symbol "*CCPLEX-QUANTUM*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-turn*)
+           ,(find-symbol "*CCPLEX-SPAN*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-span*))))
 
 ;; the save state: with the kernel, the thread machinery's too (sched's define-machine-state); sched is loaded
 ;; with the kernel only, so its macro is found when this expands, not named where a build without it reads it
