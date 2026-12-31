@@ -11,6 +11,11 @@ xspe_eval_test(m68k_sem ${XSPE_CORE} ${m68k_all_l} ${m68k_t}/run.lisp ${m68k_t}/
 xspe_eval_test(m68k_fpu ${XSPE_CORE} ${m68k_all_l} ${m68k_t}/run.lisp ${m68k_t}/fpu.lisp)
 # the 68040's and 68060's MMU: transparent translation, the table search, faults
 xspe_eval_test(m68k_mmu ${XSPE_CORE} ${m68k_all_l} ${m68k_t}/run.lisp ${m68k_t}/mmu.lisp)
+# exhaustive 8-bit and 16-bit (plus 32-bit boundary) ASL result and CCR check against M68000PM
+if("m68000" IN_LIST XSPE_M68K_MODELS)
+    xspe_m68k_files(m68k_asl_files "m68000")
+    xspe_lower_test(m68k_asl ${XSPE_CORE} ${m68k_asl_files} ${m68k_t}/asl.lisp)
+endif()
 # a program assembled by m68k-assemble, run by every model: evaluated and lowered to C
 xspe_eval_test(m68k_prog ${XSPE_CORE} ${m68k_all_l} ${m68k_t}/prog.lisp ${m68k_t}/main.lisp)
 # lowered in four tests, each over a group of the build's models with one 68020-or-later FPU model in it

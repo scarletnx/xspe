@@ -33,7 +33,7 @@
                       ;; the top n+1 bits of x (all of them when n >= sz) agree
                       (v (if (>= ,n ,sz)
                              (b2i (/= ,x 0))
-                             (let ((top (ash (sext ,sz ,x) (- (- ,sz 1) ,n))))
+                             (let ((top (ash (sext ,sz ,x) (- ,n (- ,sz 1)))))
                                (b2i (not (or (= top 0) (= top -1))))))))
                  (if (= ,n 0)
                      (set-reg-fields sr n (msb ,sz r) z (b2i (= r 0)) v 0 c 0)

@@ -27,6 +27,10 @@ m68000   divu.w /0: stacked PC                00001002
 m68000   divu.w /0: C clear                   00000000
 m68000   asl.w #3,d0                          000091A0
 m68000   asl.w ccr N V                        0000000A
+m68000   asl.w #1,1                           00000002
+m68000   asl.w #1,1 ccr                       00000000
+m68000   asl.w #1,-2                          0000FFFC
+m68000   asl.w #1,-2 ccr X N C                00000019
 m68000   roxr.l d1,d0                         80000000
 m68000   roxr.l ccr X N C                     00000019
 m68000   asr.b #1,d0                          000000C0
@@ -112,6 +116,10 @@ m68008   divu.w /0: stacked PC                00001002
 m68008   divu.w /0: C clear                   00000000
 m68008   asl.w #3,d0                          000091A0
 m68008   asl.w ccr N V                        0000000A
+m68008   asl.w #1,1                           00000002
+m68008   asl.w #1,1 ccr                       00000000
+m68008   asl.w #1,-2                          0000FFFC
+m68008   asl.w #1,-2 ccr X N C                00000019
 m68008   roxr.l d1,d0                         80000000
 m68008   roxr.l ccr X N C                     00000019
 m68008   asr.b #1,d0                          000000C0
@@ -197,6 +205,10 @@ m68010   divu.w /0: stacked PC                00001002
 m68010   divu.w /0: C clear                   00000000
 m68010   asl.w #3,d0                          000091A0
 m68010   asl.w ccr N V                        0000000A
+m68010   asl.w #1,1                           00000002
+m68010   asl.w #1,1 ccr                       00000000
+m68010   asl.w #1,-2                          0000FFFC
+m68010   asl.w #1,-2 ccr X N C                00000019
 m68010   roxr.l d1,d0                         80000000
 m68010   roxr.l ccr X N C                     00000019
 m68010   asr.b #1,d0                          000000C0
@@ -282,6 +294,10 @@ m68ec020 divu.w /0: stacked PC                00001002
 m68ec020 divu.w /0: C clear                   00000000
 m68ec020 asl.w #3,d0                          000091A0
 m68ec020 asl.w ccr N V                        0000000A
+m68ec020 asl.w #1,1                           00000002
+m68ec020 asl.w #1,1 ccr                       00000000
+m68ec020 asl.w #1,-2                          0000FFFC
+m68ec020 asl.w #1,-2 ccr X N C                00000019
 m68ec020 roxr.l d1,d0                         80000000
 m68ec020 roxr.l ccr X N C                     00000019
 m68ec020 asr.b #1,d0                          000000C0
@@ -369,6 +385,10 @@ m68020   divu.w /0: stacked PC                00001002
 m68020   divu.w /0: C clear                   00000000
 m68020   asl.w #3,d0                          000091A0
 m68020   asl.w ccr N V                        0000000A
+m68020   asl.w #1,1                           00000002
+m68020   asl.w #1,1 ccr                       00000000
+m68020   asl.w #1,-2                          0000FFFC
+m68020   asl.w #1,-2 ccr X N C                00000019
 m68020   roxr.l d1,d0                         80000000
 m68020   roxr.l ccr X N C                     00000019
 m68020   asr.b #1,d0                          000000C0
@@ -456,6 +476,10 @@ m68ec030 divu.w /0: stacked PC                00001002
 m68ec030 divu.w /0: C clear                   00000000
 m68ec030 asl.w #3,d0                          000091A0
 m68ec030 asl.w ccr N V                        0000000A
+m68ec030 asl.w #1,1                           00000002
+m68ec030 asl.w #1,1 ccr                       00000000
+m68ec030 asl.w #1,-2                          0000FFFC
+m68ec030 asl.w #1,-2 ccr X N C                00000019
 m68ec030 roxr.l d1,d0                         80000000
 m68ec030 roxr.l ccr X N C                     00000019
 m68ec030 asr.b #1,d0                          000000C0
@@ -543,6 +567,10 @@ m68030   divu.w /0: stacked PC                00001002
 m68030   divu.w /0: C clear                   00000000
 m68030   asl.w #3,d0                          000091A0
 m68030   asl.w ccr N V                        0000000A
+m68030   asl.w #1,1                           00000002
+m68030   asl.w #1,1 ccr                       00000000
+m68030   asl.w #1,-2                          0000FFFC
+m68030   asl.w #1,-2 ccr X N C                00000019
 m68030   roxr.l d1,d0                         80000000
 m68030   roxr.l ccr X N C                     00000019
 m68030   asr.b #1,d0                          000000C0
@@ -630,6 +658,10 @@ m68ec040 divu.w /0: stacked PC                00001002
 m68ec040 divu.w /0: C clear                   00000000
 m68ec040 asl.w #3,d0                          000091A0
 m68ec040 asl.w ccr N V                        0000000A
+m68ec040 asl.w #1,1                           00000002
+m68ec040 asl.w #1,1 ccr                       00000000
+m68ec040 asl.w #1,-2                          0000FFFC
+m68ec040 asl.w #1,-2 ccr X N C                00000019
 m68ec040 roxr.l d1,d0                         80000000
 m68ec040 roxr.l ccr X N C                     00000019
 m68ec040 asr.b #1,d0                          000000C0
@@ -717,6 +749,10 @@ m68lc040 divu.w /0: stacked PC                00001002
 m68lc040 divu.w /0: C clear                   00000000
 m68lc040 asl.w #3,d0                          000091A0
 m68lc040 asl.w ccr N V                        0000000A
+m68lc040 asl.w #1,1                           00000002
+m68lc040 asl.w #1,1 ccr                       00000000
+m68lc040 asl.w #1,-2                          0000FFFC
+m68lc040 asl.w #1,-2 ccr X N C                00000019
 m68lc040 roxr.l d1,d0                         80000000
 m68lc040 roxr.l ccr X N C                     00000019
 m68lc040 asr.b #1,d0                          000000C0
@@ -804,6 +840,10 @@ m68040   divu.w /0: stacked PC                00001002
 m68040   divu.w /0: C clear                   00000000
 m68040   asl.w #3,d0                          000091A0
 m68040   asl.w ccr N V                        0000000A
+m68040   asl.w #1,1                           00000002
+m68040   asl.w #1,1 ccr                       00000000
+m68040   asl.w #1,-2                          0000FFFC
+m68040   asl.w #1,-2 ccr X N C                00000019
 m68040   roxr.l d1,d0                         80000000
 m68040   roxr.l ccr X N C                     00000019
 m68040   asr.b #1,d0                          000000C0
@@ -891,6 +931,10 @@ m68ec060 divu.w /0: stacked PC                00001002
 m68ec060 divu.w /0: C clear                   00000000
 m68ec060 asl.w #3,d0                          000091A0
 m68ec060 asl.w ccr N V                        0000000A
+m68ec060 asl.w #1,1                           00000002
+m68ec060 asl.w #1,1 ccr                       00000000
+m68ec060 asl.w #1,-2                          0000FFFC
+m68ec060 asl.w #1,-2 ccr X N C                00000019
 m68ec060 roxr.l d1,d0                         80000000
 m68ec060 roxr.l ccr X N C                     00000019
 m68ec060 asr.b #1,d0                          000000C0
@@ -978,6 +1022,10 @@ m68lc060 divu.w /0: stacked PC                00001002
 m68lc060 divu.w /0: C clear                   00000000
 m68lc060 asl.w #3,d0                          000091A0
 m68lc060 asl.w ccr N V                        0000000A
+m68lc060 asl.w #1,1                           00000002
+m68lc060 asl.w #1,1 ccr                       00000000
+m68lc060 asl.w #1,-2                          0000FFFC
+m68lc060 asl.w #1,-2 ccr X N C                00000019
 m68lc060 roxr.l d1,d0                         80000000
 m68lc060 roxr.l ccr X N C                     00000019
 m68lc060 asr.b #1,d0                          000000C0
@@ -1065,6 +1113,10 @@ m68060   divu.w /0: stacked PC                00001002
 m68060   divu.w /0: C clear                   00000000
 m68060   asl.w #3,d0                          000091A0
 m68060   asl.w ccr N V                        0000000A
+m68060   asl.w #1,1                           00000002
+m68060   asl.w #1,1 ccr                       00000000
+m68060   asl.w #1,-2                          0000FFFC
+m68060   asl.w #1,-2 ccr X N C                00000019
 m68060   roxr.l d1,d0                         80000000
 m68060   roxr.l ccr X N C                     00000019
 m68060   asr.b #1,d0                          000000C0
@@ -1152,6 +1204,10 @@ cpu32    divu.w /0: stacked PC                00001002
 cpu32    divu.w /0: C clear                   00000000
 cpu32    asl.w #3,d0                          000091A0
 cpu32    asl.w ccr N V                        0000000A
+cpu32    asl.w #1,1                           00000002
+cpu32    asl.w #1,1 ccr                       00000000
+cpu32    asl.w #1,-2                          0000FFFC
+cpu32    asl.w #1,-2 ccr X N C                00000019
 cpu32    roxr.l d1,d0                         80000000
 cpu32    roxr.l ccr X N C                     00000019
 cpu32    asr.b #1,d0                          000000C0
@@ -1237,6 +1293,10 @@ scc68070 divu.w /0: stacked PC                00001002
 scc68070 divu.w /0: C clear                   00000000
 scc68070 asl.w #3,d0                          000091A0
 scc68070 asl.w ccr N V                        0000000A
+scc68070 asl.w #1,1                           00000002
+scc68070 asl.w #1,1 ccr                       00000000
+scc68070 asl.w #1,-2                          0000FFFC
+scc68070 asl.w #1,-2 ccr X N C                00000019
 scc68070 roxr.l d1,d0                         80000000
 scc68070 roxr.l ccr X N C                     00000019
 scc68070 asr.b #1,d0                          000000C0
@@ -1704,5 +1764,5 @@ m68020   rtm t1: cal restored                 00000060
 m68020   rtm t1: caller sp+4                  00008004
 m68020   rtm t1: a5 restored                  AABBCCDD
 m68000   undescribed encodings (all 15 models) 00000000
-1706 checks, 0 wrong
+1766 checks, 0 wrong
 [exit 0]

@@ -81,6 +81,11 @@
   ;; ASL.W #3,D0: #x1234 -> #x91A0; the sign changed: V; last bit out (13) 0
   (t1 m '(#xE740) "asl.w" :d '((0 . #x1234))
       :check (lambda (c) (want m "asl.w #3,d0" (dreg c 0) #x91A0) (want m "asl.w ccr N V" (ccr c) #x0A)))
+  ;; ASL.W #1,D0 without sign change: positive #x0001 -> #x0002 (V=0), negative #xFFFE -> #xFFFC (X N C, V=0)
+  (t1 m '(#xE340) "asl.w +no-v" :d '((0 . #x0001))
+      :check (lambda (c) (want m "asl.w #1,1" (dreg c 0) #x0002) (want m "asl.w #1,1 ccr" (ccr c) #x00)))
+  (t1 m '(#xE340) "asl.w -no-v" :d '((0 . #xFFFE))
+      :check (lambda (c) (want m "asl.w #1,-2" (dreg c 0) #xFFFC) (want m "asl.w #1,-2 ccr X N C" (ccr c) #x19)))
   ;; ROXR.L D1,D0: 1 rotated right through X=1: #x80000000, X C from bit 0
   (t1 m '(#xE2B0) "roxr.l" :d '((0 . 1) (1 . 1)) :ccr #x10
       :check (lambda (c) (want m "roxr.l d1,d0" (dreg c 0) #x80000000) (want m "roxr.l ccr X N C" (ccr c) #x19)))
