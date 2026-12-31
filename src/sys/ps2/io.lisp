@@ -23,13 +23,16 @@
 ;;;;
 ;;;; Timers [EEUM] "Timer": COUNT counts BUSCLK (the EE's clock / 2), /16,
 ;;;; /256 or H-blanks (MODE.CLKS) while MODE.CUE; COMP with MODE.CMPE
-;;;; interrupts (EQUF) and with ZRET clears the count; the overflow past
-;;;; #xFFFF with OVFE interrupts (OVFF); writing 1 to EQUF/OVFF clears
-;;;; them. The count is computed from the cycle it was last set at, so a
+;;;; sets EQUF and with ZRET clears the count; the overflow past #xFFFF
+;;;; with OVFE sets OVFF; each raises its INTC line only on the 0 -> 1
+;;;; edge of its flag, and writing 1 to EQUF/OVFF clears them. An SBUS
+;;;; interrupt (INTC line 1) latches T0 and T1's counts into HOLD. The
+;;;; count is computed from the cycle it was last observed or set at, so a
 ;;;; timer costs nothing between its events; its ticks fall on the EE clock's
 ;;;; multiples of its rate, whatever the cycle a write came at (PCSX2's
 ;;;; Counters.cpp keeps that phase, rcntWmode's startCycle), so a write
-;;;; drops no part of a tick. Gates (GATE/GATS/GATM) are not modelled.
+;;;; drops no part of a tick. Gates (GATE/GATS/GATM) are not modelled
+;;;; (enabling GATE is logged once).
 ;;;;
 ;;;; The EE's clock in the middle of a run of instructions is EE-NOW: the
 ;;;; run's start (*EE-CYCLES*) and +EE-CPI+ cycles for each instruction
@@ -74,10 +77,11 @@
 ;; timer n's set of 800h bytes from 10000000h; an access ignores the low four bits of the address
 (defdevice eetimer :size #x2000)
 (defdevreg eetimer count (#x000 :count 4 :stride #x800) :access :ro :moves t
-  :read (logand (tm-count (wrap 8 i)) #xFFFF) :write ((tm-rebase (wrap 8 i) v)))
+  :read (tm-read-count (wrap 8 i)) :write ((tm-count-written (wrap 8 i) v)))
 (defdevreg eetimer mode (#x010 :count 4 :stride #x800) :var *tm-mode* :access :ro   ; stored by the write below
   :write ((tm-mode-written (wrap 8 i) v)))
-(defdevreg eetimer comp (#x020 :count 4 :stride #x800) :var *tm-comp* :keep #xFFFF)
+(defdevreg eetimer comp (#x020 :count 4 :stride #x800) :var *tm-comp* :access :ro   ; stored by the write below
+  :write ((tm-comp-written (wrap 8 i) v)))
 (defdevreg eetimer hold (#x030 :count 4 :stride #x800) :var *tm-hold* :keep #xFFFF)
 (define-device-access eetimer :read tm-reg-read :write tm-reg-write)
 
@@ -128,8 +132,11 @@
   (and (/= (logand *intc-stat* *intc-mask*) 0) (> *intc-due* *ee-cycles*)))
 
 (defun intc-raise (line)
-  "INTC line LINE is asserted: its I_STAT bit; when it rises, INT0 waits (+INTC-LATENCY+)"
+  "INTC line LINE is asserted: its I_STAT bit; when it rises, INT0 waits (+INTC-LATENCY+);
+   line 1 (SBUS) latches T0 and T1's counts into their HOLD registers"
   (declare (type (unsigned-byte 8) line))
+  (when (= line 1)
+    (tm-hold-sbus))
   (unless (logbitp line *intc-stat*)
     (setq *intc-due* (+ *ee-cycles* +intc-latency+)))
   (setq *intc-stat* (logior *intc-stat* (ash 1 line)))
@@ -162,9 +169,16 @@
 ;;; ---- timers -------------------------------------------------------------------------------
 
 (declaim (type (simple-array (unsigned-byte 64) (4)) *tm-base-cycle*)
-         (type (simple-array (unsigned-byte 32) (4)) *tm-base-count*))
+         (type (simple-array (unsigned-byte 32) (4)) *tm-base-count*)
+         (type (unsigned-byte 8) *tm-said*))
 (defparameter *tm-base-cycle* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *tm-base-count* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *tm-said* 0)              ; what was said already (bits)
+
+(defmacro tm-say-once (bit &rest items)
+  `(when (= (logand *tm-said* ,bit) 0)
+     (setq *tm-said* (logior *tm-said* ,bit))
+     (say 1 ,@items)))
 
 (defun tm-div (n)
   "EE cycles per count of timer N"
@@ -172,13 +186,37 @@
   (case (logand (aref *tm-mode* n) 3) (0 2) (1 32) (2 512) (t *hsync-cycles*)))
 
 (defun tm-count (n)
-  "timer N's count now (unwrapped: past #xFFFF until its event is handled): its ticks since it was set, each at a
-   multiple of its rate on the EE's clock"
+  "timer N's count now (unwrapped: past #xFFFF until its event is handled): its ticks since it was last
+   observed or set, each at a multiple of its rate on the EE's clock"
   (declare (type (unsigned-byte 8) n))
   (if (logbitp 7 (aref *tm-mode* n))
-      (let ((div (tm-div n)))
-        (+ (aref *tm-base-count* n) (- (floor (ee-now) div) (floor (aref *tm-base-cycle* n) div))))
+      (let ((now (ee-now)) (bc (aref *tm-base-cycle* n)) (div (tm-div n)))
+        (declare (type (unsigned-byte 64) now bc))
+        (if (> now bc)
+            (+ (aref *tm-base-count* n) (- (floor now div) (floor bc div)))
+            (aref *tm-base-count* n)))
       (aref *tm-base-count* n)))
+
+(defun tm-read-count (n)
+  "timer N's 16-bit COUNT register now (wrapping at COMP when ZRET is set)"
+  (declare (type (unsigned-byte 8) n))
+  (let ((c (tm-count n)) (mode (aref *tm-mode* n)))
+    (declare (type (unsigned-byte 64) c) (type (unsigned-byte 32) mode))
+    (if (and (logbitp 7 mode) (logbitp 6 mode))
+        (let* ((base (aref *tm-base-count* n))
+               (comp (aref *tm-comp* n))
+               (kcomp (if (< base comp) comp (+ #x10000 comp))))
+          (declare (type (unsigned-byte 32) base comp) (type (unsigned-byte 64) kcomp))
+          (if (and (>= c kcomp) (> comp 0))
+              (wrap 32 (mod (- c kcomp) comp))
+              (wrap 32 (logand c #xFFFF))))
+        (wrap 32 (logand c #xFFFF)))))
+
+(defun tm-hold-sbus ()
+  "latch T0 and T1's counts into their HOLD registers on an SBUS interrupt"
+  (setf (aref *tm-hold* 0) (tm-read-count 0)
+        (aref *tm-hold* 1) (tm-read-count 1))
+  nil)
 
 (defun tm-rebase (n count)
   (declare (type (unsigned-byte 8) n) (type (unsigned-byte 32) count))
@@ -192,43 +230,83 @@
     (declare (type (unsigned-byte 64) best))
     (when (logbitp 7 mode)
       ;; the tick that brings the count to K is the (K - base)th multiple of the rate past the one before BC
-      (let* ((c (tm-count n)) (div (tm-div n)) (base (aref *tm-base-count* n))
+      (let* ((div (tm-div n)) (base (aref *tm-base-count* n))
              (tick0 (floor (aref *tm-base-cycle* n) div)))
-        (when (and (logbitp 8 mode) (< c (aref *tm-comp* n)))
-          (setq best (min best (* div (+ tick0 (- (aref *tm-comp* n) base))))))
+        (declare (type (unsigned-byte 32) base) (type (unsigned-byte 64) tick0))
+        (when (logbitp 8 mode)
+          (let* ((comp (aref *tm-comp* n))
+                 (kcomp (if (< base comp) comp (+ #x10000 comp))))
+            (declare (type (unsigned-byte 32) comp) (type (unsigned-byte 64) kcomp))
+            (setq best (min best (* div (+ tick0 (- kcomp base)))))))
         (when (logbitp 9 mode)
           (setq best (min best (* div (+ tick0 (- #x10000 base))))))))
     best))
 
+(defun tm-update (n)
+  "timer N's events due by now: compare and overflow flags (each raises the line only on 0 -> 1), ZRET and wrap"
+  (declare (type (unsigned-byte 8) n))
+  (let ((mode (aref *tm-mode* n)))
+    (declare (type (unsigned-byte 32) mode))
+    (when (logbitp 7 mode)
+      (let* ((base (aref *tm-base-count* n))
+             (c (tm-count n))
+             (comp (aref *tm-comp* n)))
+        (declare (type (unsigned-byte 32) base comp)
+                 (type (unsigned-byte 64) c))
+        (when (> c base)
+          (let* ((kcomp (if (< base comp) comp (+ #x10000 comp)))
+                 (zret (logbitp 6 mode))
+                 ;; with ZRET and base < comp, the count restarts at COMP before reaching #x10000
+                 (hit-ovf (and (>= c #x10000) (not (and zret (< base comp)))))
+                 (hit-comp (>= c kcomp)))
+            (declare (type (unsigned-byte 64) kcomp))
+            (when (and hit-ovf (logbitp 9 mode) (not (logbitp 11 mode)))
+              (setq mode (logior mode #x800))
+              (setf (aref *tm-mode* n) mode)
+              (intc-raise (+ 9 n)))
+            (when (and hit-comp (logbitp 8 mode) (not (logbitp 10 mode)))
+              (setq mode (logior mode #x400))
+              (setf (aref *tm-mode* n) mode)
+              (intc-raise (+ 9 n)))
+            (tm-rebase n (if (and zret hit-comp (> comp 0))
+                             (wrap 32 (mod (- c kcomp) comp))
+                             (wrap 32 (logand c #xFFFF)))))))))
+  nil)
+
 (defun timers-update ()
   "the timer events due by now: flags, interrupts, ZRET and wrap"
-  (dotimes (n 4)
-    (let ((mode (aref *tm-mode* n)))
-      (when (logbitp 7 mode)
-        (let ((c (tm-count n)) (comp (aref *tm-comp* n)))
-          (when (and (logbitp 8 mode) (>= c comp)
-                     (< (aref *tm-base-count* n) comp))
-            (setf (aref *tm-mode* n) (logior (aref *tm-mode* n) #x400))
-            (intc-raise (+ 9 n))
-            (when (logbitp 6 mode)              ; ZRET: the count restarts at each COMP (PCSX2's counter -= target)
-              (tm-rebase n (mod (- c comp) (max 1 comp)))
-              (setq c (tm-count n))))
-          (when (> c #xFFFF)
-            (when (logbitp 9 mode)
-              (setf (aref *tm-mode* n) (logior (aref *tm-mode* n) #x800))
-              (intc-raise (+ 9 n)))
-            (tm-rebase n (logand c #xFFFF)))))))
+  (dotimes (n 4) (tm-update n))
   nil)
 
 (defun timers-next-event ()
   (min (tm-next-event 0) (tm-next-event 1) (tm-next-event 2) (tm-next-event 3)))
 
-(defun tm-mode-written (n v)
-  "timer N's MODE written: the count goes on from here; EQUF and OVFF (bits 10 and 11) are cleared by a 1"
+(defun tm-count-written (n v)
+  "timer N's COUNT written: process any event due before the write, then rebase from V"
   (declare (type (unsigned-byte 8) n) (type (unsigned-byte 32) v))
-  (tm-rebase n (logand (tm-count n) #xFFFF))
+  (tm-update n)
+  (tm-rebase n v)
+  nil)
+
+(defun tm-comp-written (n v)
+  "timer N's COMP written: bring the timer up to now first so a COMP at or below COUNT fires only after wrapping"
+  (declare (type (unsigned-byte 8) n) (type (unsigned-byte 32) v))
+  (tm-update n)
+  (setf (aref *tm-comp* n) (logand v #xFFFF))
+  nil)
+
+(defun tm-mode-written (n v)
+  "timer N's MODE written: events up to now are taken under the old mode, the count goes on from here,
+   and EQUF and OVFF (bits 10 and 11) are cleared by a 1"
+  (declare (type (unsigned-byte 8) n) (type (unsigned-byte 32) v))
+  (tm-update n)
+  (tm-rebase n (wrap 32 (logand (tm-count n) #xFFFF)))
   (setf (aref *tm-mode* n) (logand (logior (logand v #x3FF) (logand (aref *tm-mode* n) #xC00))
                                    (lognot (logand v #xC00))))
+  (when (logbitp 2 v)
+    (tm-say-once 1 "timer: T" (udec n) "_MODE's GATE (GATS " (udec (ldb (byte 1 3) v))
+                 ", GATM " (udec (ldb (byte 2 4) v))
+                 "): timer gates are not modelled, the counter runs ungated (said once)"))
   nil)
 
 ;;; ---- the debug console ----------------------------------------------------------------------

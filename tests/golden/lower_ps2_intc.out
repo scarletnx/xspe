@@ -3,3 +3,25 @@ ok the loop saw three VBLANK starts
 ok the handler ran for each
 ok three VBLANKs
 ok nothing todo or unknown
+ok T1 compare raises INTC line 9
+ok T1 EQUF set after compare
+ok T1 no re-raise on next slice with EQUF still 1
+ok T1 no re-raise after wraparound with EQUF still 1
+ok T2 next event low after clearing EQUF
+ok T2 next event high after clearing EQUF
+ok T2 wraparound compare raises INTC line 9
+ok T2 next event low after wraparound compare
+ok T1 overflow raises INTC line 10
+ok T1 OVFF set after overflow
+ok T1 no re-raise on next overflow with OVFF still 1
+ok T1 overflow raises INTC line 10 again after clearing OVFF
+ok T3 COMP written below COUNT does not fire immediately
+ok T3 next event scheduled after wraparound
+ok T3 still silent one tick before wraparound COMP
+ok T3 fires after wrapping around to COMP
+timer: T0_MODE's GATE (GATS 0, GATM 0): timer gates are not modelled, the counter runs ungated (said once)
+ok T4 GATE warning recorded once
+ok T5 SBUS interrupt sets I_STAT bit 1
+ok T5 T0_HOLD latched live T0_COUNT
+ok T5 T1_HOLD latched T1_COUNT
+ok T5 T2_HOLD left untouched
