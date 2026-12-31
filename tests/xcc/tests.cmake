@@ -1228,6 +1228,7 @@ endif()
 include(${CMAKE_CURRENT_LIST_DIR}/torture-tests.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/kitc.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/kitcc.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/waitgen.cmake)
 # the EBNF parser generator of xcc's front ends (tools/xcc/ebnf), which needs only ctil: small grammars run in
 # the evaluator with what it refuses (xcc_ebnf), and lowered to C and run (lower_ebnf)
 set(xcc_ebnf_lisp ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_DIR}/src/core/types.lisp

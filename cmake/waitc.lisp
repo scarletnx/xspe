@@ -19,6 +19,12 @@
          (specs (append x86-specs a64-specs))
          (wfet-sym (let ((p (find-package "ISA.A64"))) (and p (find-symbol "WFET" p)))))
     (format t "/* waitgen.h - host CPU wait/hint helpers from DEFINSN via STEP-INSN-C (cmake/waitc.lisp). GENERATED. */~%")
+    ;; the instructions are those of the machine that made this file: a compiler for another one (a runtime
+    ;; cross-built in this tree) reads nothing here and takes waitspin.h's own for its target
+    (format t "#if ~{~A~^ || ~}~%"
+            (or (append (when x86-specs '("defined(__x86_64__) || defined(__i386__)"))
+                        (when a64-specs '("defined(__aarch64__)")))
+                '("0")))
     (format t "#ifndef CTIL_WAITGEN_H~%#define CTIL_WAITGEN_H 1~%")
     (format t "#define CTIL_WAITGEN_HAS_WFET ~D~%"
             (if (and wfet-sym (find wfet-sym a64-specs :key #'second)) 1 0))
@@ -33,6 +39,6 @@
     (dolist (s specs) (format t "~A" (step-insn-c (first s) (second s))))
     (format t "#else~%")
     (dolist (s specs) (format t "~A" (step-insn-c-none (first s) (second s))))
-    (format t "#endif~%#endif~%")))
+    (format t "#endif~%#endif~%#endif~%")))
 
 (waitc-write-h)
