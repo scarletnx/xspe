@@ -60,6 +60,17 @@
 (put #x03 #x00) (put #x14 #x00)
 (check "locked again" (chips-ram-p #xF8000 1) t)
 
+;; the ends of the RAM rows: 32 MiB of the 512 MiB a 430HX board takes, 16 MiB of a 430NX's 1 GiB
+(defun rows (first n) (loop for k below n collect (ldb (byte 8 (* 8 (logand (+ first k) 3))) (chips-pci-read 0 0 0 (logand (+ first k) #xFC)))))
+(board :i430hx) (chips-wire-rows 32 512)
+(check "32 MiB in four pairs, 4 MiB a row" (rows #x60 8) '(1 2 3 4 5 6 7 8))
+(chips-pci-write 0 0 0 #x60 #xFFFFFFFF #xFFFFFFFF)
+(check "they take no writes" (rows #x60 2) '(1 2))
+(board :i430nx) (chips-wire-rows 1024 1024)
+(check "1 GiB: bits 8 and 9 beside them" (list (rows #x60 8) (rows #x68 4)) '((#x80 0 #x80 0 #x80 0 #x80 0) (#x10 #x21 #x32 #x03)))
+(board :ali1531) (chips-wire-rows 24 1024)
+(check "24 MiB: the last MiB of each row" (rows #x60 8) '(3 0 7 0 11 0 15 0))
+
 ;; every description fits the engine alone, and its rules run
 (dolist (c (chip-list))
   (chips-clear)

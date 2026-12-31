@@ -112,7 +112,8 @@
         (:smram-host #x0 ((#x5A 1) (#x5A 4)) (#x0 #x60000 #x0 #xE0000))
         (:smram-ram #x0 ((#x5A 1) (#x5A 3)) (#x0 #xA0000 #x0 #xB0000))
         (:smram-size #x0 ((#x5A 1)) (#x0 #x10000))
-        (:smram-open #x0 ((#x5A 2) (#x5A 1)) (#x0 #x0 #x0 #x1))))
+        (:smram-open #x0 ((#x5A 2) (#x5A 1)) (#x0 #x0 #x0 #x1)))
+  :rows (:byte 1 #x48 #x49 #x4A #x4B #x4C #x4D #x4E #x4F))
 
 (defchip (:sis-85c50x)
   :pci (:northbridge 0
@@ -250,7 +251,8 @@
         (:smram-host #xE0000 :complex)
         (:smram-ram #xE0000 () ())
         (:smram-size #x8000 () ())
-        (:smram-open #x0 ((#x65 4) (#x65 5) (#x65 6)) (#x0 #x1 #x0 #x0 #x0 #x0 #x0 #x0))))
+        (:smram-open #x0 ((#x65 4) (#x65 5) (#x65 6)) (#x0 #x1 #x0 #x0 #x0 #x0 #x0 #x0)))
+  :rows (:byte 2 #x70 #x71 #x72 #x73 #x74 #x75 #x76 #x77))
 
 (defchip (:sis-5511)
   :pci (:northbridge 0

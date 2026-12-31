@@ -220,6 +220,7 @@
     (when (/= *reset-req* 0)
       (setq *reset-was* *reset-req* *reset-req* 0 *resets* (+ *resets* 1))
       (say (if (pc-has :board) 2 1) "pc: reset")
+      (when (>= *fmt-verbose* 3) (say-cpu))
       (if (and (pc-has :board) (= *reset-was* 1)) (cpu-only-reset) (pc-reset)))
     (progn
       (when (pc-has :acpi)

@@ -23,5 +23,12 @@ ok :ALI1489 is described and fits
 ok M1489: F0000h read from RAM
 ok and written
 ok locked again
+ok :I430HX is described and fits
+ok 32 MiB in four pairs, 4 MiB a row
+ok they take no writes
+ok :I430NX is described and fits
+ok 1 GiB: bits 8 and 9 beside them
+ok :ALI1531 is described and fits
+ok 24 MiB: the last MiB of each row
 ok 188 descriptions power on
 [exit 0]

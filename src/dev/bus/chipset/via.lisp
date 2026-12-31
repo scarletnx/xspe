@@ -115,7 +115,8 @@
         (:smram-host #xA0000 () ())
         (:smram-ram #xA0000 () ())
         (:smram-size #x20000 () ())
-        (:smram-open #x0 ((#x63 0) (#x6D 4)) (#x0 #x0 #x0 #x1))))
+        (:smram-open #x0 ((#x63 0) (#x6D 4)) (#x0 #x0 #x0 #x1)))
+  :rows (:byte 4 #x5A #x5B #x5C #x5D #x5E #x5F))
 
 (defchip (:via-vt82c586b)
   :pci (:southbridge 0
@@ -184,7 +185,8 @@
   :out ((:smram #x0 ((#x63 0) (#x63 1)) (#x0 #x1 #x1 #x1))
         (:smram-host #xA0000 ((#x63 1) (#x63 0)) (#xA0000 #x30000 #xA0000 #xA0000))
         (:smram-ram #xA0000 () ())
-        (:smram-size #x20000 () ())))
+        (:smram-size #x20000 () ()))
+  :rows (:byte 8 #x5A #x5B #x5C #x5D #x5E #x5F))
 
 (defchip (:via-mvp3)
   :pci (:northbridge 0
@@ -222,7 +224,8 @@
   :out ((:smram #x0 ((#x63 0)) (#x0 #x1))
         (:smram-host #xA0000 () ())
         (:smram-ram #xA0000 () ())
-        (:smram-size #x20000 () ())))
+        (:smram-size #x20000 () ()))
+  :rows (:byte 8 #x5A #x5B #x5C #x5D #x5E #x5F))
 
 (defchip (:via-vt82c686a)
   :pci (:southbridge 0
@@ -351,7 +354,8 @@
   :out ((:smram #x1 () ())
         (:smram-host #xA0000 () ())
         (:smram-ram #xA0000 () ())
-        (:smram-size #x20000 () ())))
+        (:smram-size #x20000 () ()))
+  :rows (:byte 8 #x5A #x5B #x5C #x5D #x5E #x5F #x56 #x57))
 
 (defchip (:via-apro133)
   :pci (:northbridge 0
@@ -390,7 +394,8 @@
   :out ((:smram #x1 () ())
         (:smram-host #xA0000 () ())
         (:smram-ram #xA0000 () ())
-        (:smram-size #x20000 () ())))
+        (:smram-size #x20000 () ()))
+  :rows (:byte 8 #x5A #x5B #x5C #x5D #x5E #x5F #x56 #x57))
 
 (defchip ((:via-vt82c596b :via-pipc-no-kbc))
   :pci (:southbridge 0
@@ -455,7 +460,8 @@
   :out ((:smram #x1 () ())
         (:smram-host #xA0000 () ())
         (:smram-ram #xA0000 () ())
-        (:smram-size #x20000 () ())))
+        (:smram-size #x20000 () ()))
+  :rows (:byte 16 #x5A #x5B #x5C #x5D #x5E #x5F #x56 #x57))
 
 (defchip (:via-vt82c596b)
   :pci (:southbridge 0

@@ -745,6 +745,7 @@ BIOSes for the 430LX leave three bits of a table's address there while they prog
   (dotimes (k (pc-row-field :chips))
     (when (= (chips-add (aref *pc-chip* (+ (pc-row-field :chip) k))) 0) (say 0 "pc: too many chips on this board")))
   (chips-power-on)
+  (chips-wire-rows (floor *ram-size* #x100000) (floor (pc-value :ram-max) 1024))
   (map-changed)
   nil)
 

@@ -55,7 +55,8 @@
   :out ((:smram #x0 ((#x57 3)) (#x0 #x1))
         (:smram-host #x0 ((#x57 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x57 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x57 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x57 3)) (#x0 #x20000)))
+  :rows (:byte 1 #x60 #x61 #x62 #x63))
 
 (defchip (:i420ex-ide)
   :pci (:northbridge 0
@@ -138,7 +139,8 @@
   :out ((:smram #x0 ((#x70 0) (#x70 1) (#x70 2) (#x70 4) (#x70 5)) (#x1 #x1 #x1 #x1 #x1 #x1 #x1 #x1 #x1 #x1 #x1 #x1 #x1 #x1 #x1 #x1 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0))
         (:smram-host #x0 ((#x70 1) (#x70 2) (#x70 0)) (#x0 #xA0000 #xC0000 #xE0000 #x0 #xB0000 #xD0000 #xF0000))
         (:smram-ram #x0 ((#x70 1) (#x70 2) (#x70 0)) (#x0 #xA0000 #xA0000 #xA0000 #x0 #xB0000 #xA0000 #xA0000))
-        (:smram-size #x0 ((#x70 1) (#x70 2)) (#x0 #x10000 #x10000 #x10000))))
+        (:smram-size #x0 ((#x70 1) (#x70 2)) (#x0 #x10000 #x10000 #x10000)))
+  :rows (:byte 1 #x60 #x61 #x62 #x63 #x64))
 
 (defchip (:sio-zb)
   :pci (:southbridge 0
@@ -190,7 +192,8 @@
   :out ((:smram #x0 ((#x57 3)) (#x0 #x1))
         (:smram-host #x0 ((#x57 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x57 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x57 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x57 3)) (#x0 #x20000)))
+  :rows (:byte 1 #x60 #x61 #x62 #x63 #x64))
 
 (defchip (:i430lx)
   :pci (:northbridge 0
@@ -232,7 +235,8 @@
         (:smram-host #x1FF0000 ((#x72 1) (#x72 0)) (#x1FF0000 #xA0000 #x1FF0000 #xB0000))
         (:smram-ram #x1FF0000 ((#x72 1) (#x72 0)) (#x1FF0000 #xA0000 #x1FF0000 #xB0000))
         (:smram-size #x10000 () ())
-        (:smram-open #x1 ((#x72 1)) (#x1 #x0))))
+        (:smram-open #x1 ((#x72 1)) (#x1 #x0)))
+  :rows (:byte 1 #x60 #x61 #x62 #x63 #x64 #x65))
 
 (defchip (:pceb)
   :pci (:southbridge 0
@@ -287,7 +291,8 @@
         (:smram-host #x1FF0000 ((#x72 1) (#x72 0)) (#x1FF0000 #xA0000 #x1FF0000 #xB0000))
         (:smram-ram #x1FF0000 ((#x72 1) (#x72 0)) (#x1FF0000 #xA0000 #x1FF0000 #xB0000))
         (:smram-size #x10000 () ())
-        (:smram-open #x1 ((#x72 1)) (#x1 #x0))))
+        (:smram-open #x1 ((#x72 1)) (#x1 #x0)))
+  :rows (:ext 1 #x60 #x61 #x62 #x63 #x64 #x65 #x66 #x67))
 
 (defchip (:sio-a)
   :pci (:southbridge 0
@@ -337,7 +342,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 4 #x60 #x61 #x62 #x63 #x64))
 
 (defchip (:piix
           :piix-no-mirq)
@@ -408,7 +414,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 4 #x60 #x61 #x62 #x63 #x64))
 
 (defchip (:i430hx)
   :pci (:northbridge 0
@@ -448,7 +455,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 4 #x60 #x61 #x62 #x63 #x64 #x65 #x66 #x67))
 
 (defchip (:piix3
           :piix3-ioapic)
@@ -508,7 +516,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 4 #x60 #x61 #x62 #x63 #x64))
 
 (defchip (:i430tx)
   :pci (:northbridge 0
@@ -549,7 +558,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 4 #x60 #x61 #x62 #x63 #x64 #x65))
 
 (defchip (:piix4)
   :pci (:southbridge 0
@@ -753,7 +763,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 8 #x60 #x61 #x62 #x63 #x64 #x65 #x66 #x67))
 
 (defchip (:i440lx)
   :pci (:northbridge 0
@@ -795,7 +806,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3) (#x72 0)) (#x0 #xA0000 #x0 #xA0000))
         (:smram-ram #x0 ((#x72 3) (#x72 0)) (#x0 #xA0000 #x0 #xA0000))
-        (:smram-size #x0 ((#x72 3) (#x72 0)) (#x0 #x20000 #x0 #x20000))))
+        (:smram-size #x0 ((#x72 3) (#x72 0)) (#x0 #x20000 #x0 #x20000)))
+  :rows (:byte 8 #x60 #x61 #x62 #x63 #x64 #x65 #x66 #x67))
 
 (defchip (:piix4e)
   :pci (:southbridge 0
@@ -868,7 +880,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3) (#x72 0)) (#x0 #xA0000 #x0 #xA0000))
         (:smram-ram #x0 ((#x72 3) (#x72 0)) (#x0 #xA0000 #x0 #xA0000))
-        (:smram-size #x0 ((#x72 3) (#x72 0)) (#x0 #x20000 #x0 #x20000))))
+        (:smram-size #x0 ((#x72 3) (#x72 0)) (#x0 #x20000 #x0 #x20000)))
+  :rows (:byte 8 #x60 #x61 #x62 #x63 #x64 #x65 #x66 #x67))
 
 (defchip (:i440bx)
   :pci (:northbridge 0
@@ -912,7 +925,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 8 #x60 #x61 #x62 #x63 #x64 #x65 #x66 #x67))
 
 (defchip (:i440zx)
   :pci (:northbridge 0
@@ -957,7 +971,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 8 #x60 #x61 #x62 #x63 #x64 #x65 #x66 #x67))
 
 (defchip (:slc90e66)
   :pci (:southbridge 0
@@ -1039,7 +1054,8 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 8 #x60 #x61 #x62 #x63 #x64 #x65 #x66 #x67))
 
 (defchip (:i440bx-no-agp)
   :pci (:northbridge 0
@@ -1083,4 +1099,5 @@
   :out ((:smram #x0 ((#x72 3)) (#x0 #x1))
         (:smram-host #x0 ((#x72 3)) (#x0 #xA0000))
         (:smram-ram #x0 ((#x72 3)) (#x0 #xA0000))
-        (:smram-size #x0 ((#x72 3)) (#x0 #x20000))))
+        (:smram-size #x0 ((#x72 3)) (#x0 #x20000)))
+  :rows (:byte 8 #x60 #x61 #x62 #x63 #x64 #x65 #x66 #x67))

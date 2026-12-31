@@ -5,7 +5,7 @@
   (:use :cl :core :lib)
   (:export
     #:defchip #:chip-names #:chip-index #:chip-known-p #:chip-parts #:chip-rules
-    #:*chips-n* #:chips-clear #:chips-add #:chips-power-on #:chips-changed
+    #:*chips-n* #:chips-clear #:chips-add #:chips-power-on #:chips-wire-rows #:chips-changed
     #:chips-ram-p #:chips-out #:chips-smram-at #:chips-smram-to
     #:chips-pci-present-p #:chips-pci-read #:chips-pci-write #:chips-card-kind #:chips-set-reg #:chips-pci-reg
     #:chips-port-p #:chips-port-read #:chips-port-write

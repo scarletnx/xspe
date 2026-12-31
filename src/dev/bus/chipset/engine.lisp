@@ -45,6 +45,7 @@
                  (let* ((rest (if (eq (second b) :rest) (third b) #xFF)) (runs (if (eq (second b) :rest) (cdddr b) (cdr b))))
                    (setq banks (append banks (bank-words 255 0 (first b) rest runs)))
                    (incf nb)))))
+            (:rows)                      ; *CHIP-ROWS*
             (:ram
              (dolist (r v)
                (unless (eq (fourth r) :complex)
@@ -62,6 +63,13 @@
                                     (mapcar #'bit-word bits) (if bits vals nil)))
                  (incf no)))))))
       (append index (list nb) banks (list nr) rules (list no) outs)))
+  (defun chip-rows (c)
+    "the registers of the RAM rows' ends: their unit, style and number, then up to 8"
+    (let ((v (second (assoc :rows (cddr c)))))
+      (append (list (if v (logior (second v) (ash (or (position (first v) '(:byte :ext :wide :wide-last)) (error "DEFCHIP: ~S" v)) 8)
+                                  (ash (length (cddr v)) 16))
+                        0))
+              (cddr v) (make-list (- 8 (length (cddr v))) :initial-element 0))))
   (defun chip-image ()
     "(directory . words)"
     (let ((dir nil) (words nil) (n 0))
@@ -75,6 +83,9 @@
     `(progn
        (declaim (type (simple-array u32 (,(length (car i)))) *chip-dir*) (type (simple-array u32 (,(length (cdr i)))) *chip-tab*))
        (defparameter *chip-dir* (make-array ,(length (car i)) :element-type 'u32 :initial-contents ',(car i)))
+       (declaim (type (simple-array u32 (,(* 9 (length (car i))))) *chip-rows*))
+       (defparameter *chip-rows* (make-array ,(* 9 (length (car i))) :element-type 'u32
+                                                                     :initial-contents ',(mapcan #'chip-rows (chip-list))))
        (defparameter *chip-tab* (make-array ,(length (cdr i)) :element-type 'u32 :initial-contents ',(cdr i))))))
 (define-chip-tables)
 
@@ -191,6 +202,67 @@
                                         (= (tab (+ (aref *chip-dir* (aref *chip-of* c)) 5)) 0))
                                    1 0)))
   (chips-changed)
+  nil)
+
+;;; ---- the RAM rows ----
+
+(def-u32s *sockets* 8)                  ; MiB in each pair of rows
+
+(defun power-of-2 (n) (declare (type u32 n)) (ash 1 (- (integer-length n) 1)))
+
+(defun fill-sockets (n mib unit most)
+  "MIB of RAM in N sockets as somebody would fill them: the greatest modules first, then halves in what stays empty ([86BOX]
+src/mem/spd.c)"
+  (declare (type u32 n mib unit most))
+  (dotimes (k 8) (setf (aref *sockets* k) 0))
+  (dotimes (k n)
+    (when (> mib 0)
+      (let ((m (power-of-2 (min mib most))))
+        (declare (type u32 m))
+        (setf (aref *sockets* k) m mib (- mib m)))))
+  (when (> mib 0) (return-from fill-sockets nil))
+  (loop
+    (let ((free n) (big n))
+      (declare (type u32 free big))
+      (dotimes (k n)
+        (when (and (= free n) (= (aref *sockets* k) 0)) (setq free k))
+        (when (and (= big n) (> (aref *sockets* k) (* 2 unit))) (setq big k)))
+      (when (or (= free n) (= big n)) (return nil))
+      (let ((half (ash (aref *sockets* big) -1)) (k free))
+        (declare (type u32 half k))
+        (setf (aref *sockets* big) half (aref *sockets* free) half)
+        ;; the greatest first again
+        (loop while (and (> k 0) (< (aref *sockets* (- k 1)) (aref *sockets* k))) do
+          (rotatef (aref *sockets* (- k 1)) (aref *sockets* k))
+          (setq k (- k 1)))
+        (loop while (and (< (+ big 1) n) (< (aref *sockets* big) (aref *sockets* (+ big 1)))) do
+          (rotatef (aref *sockets* big) (aref *sockets* (+ big 1)))
+          (setq big (+ big 1)))))))
+
+(defun wire (b r v) (declare (type u32 b r) (type u8 v)) (setf (aref *reg* (+ (* 256 b) r)) v (aref *mask* (+ (* 256 b) r)) 0) nil)
+
+(defun chips-wire-rows (mib most)
+  "the row registers of the board's chips tell of MIB of RAM, on a board that takes MOST"
+  (declare (type u32 mib most))
+  (dotimes (c *chips-n*)
+    (let* ((p (* 9 (aref *chip-of* c))) (w (aref *chip-rows* p)) (unit (logand w #xFF)) (style (ldb (byte 8 8) w)) (n (ash w -16))
+           (b 0) (end 0) (v 0) (r 0))
+      (declare (type u32 p w unit style n b end v r))
+      (when (> n 0)
+        (loop while (/= (aref *bank-chip* b) c) do (setq b (+ b 1)))
+        (fill-sockets (max 1 (ash n -1)) mib unit (power-of-2 (max unit (floor most (max 1 (ash n -1))))))
+        (dotimes (k n)
+          (setq end (+ end (if (< (ash k -1) (ash n -1)) (floor (ash (aref *sockets* (ash k -1)) -1) unit) 0))
+                v (if (= style 3) (logand (- end 1) #xFFF) end)
+                r (aref *chip-rows* (+ p 1 k)))
+          (wire b r (logand v #xFF))
+          (cond ((= style 1)
+                 (let ((x (+ (aref *chip-rows* (+ p 1)) 8 (ash k -1))))
+                   (declare (type u32 x))
+                   (wire b x (wrap 8 (if (= (logand k 1) 0)
+                                         (logand (ash v -8) 3)
+                                         (logior (aref *reg* (+ (* 256 b) x)) (ash (logand (ash v -8) 3) 4)))))))
+                ((>= style 2) (wire b (+ r 1) (logand (ash v -8) 15))))))))
   nil)
 
 (defun reg-write (b r v)

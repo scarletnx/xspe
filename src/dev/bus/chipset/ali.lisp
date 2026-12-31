@@ -226,7 +226,8 @@
         (:smram-host #x0 ((#x48 0) (#x48 2) (#x48 3)) (#x0 #xD0000 #x0 #xA0000 #x0 #x30000 #x0 #x0))
         (:smram-ram #x0 ((#x48 0) (#x48 2) (#x48 3)) (#x0 #xB0000 #x0 #xA0000 #x0 #xB0000 #x0 #x0))
         (:smram-size #x0 ((#x48 0) (#x48 2) (#x48 3)) (#x0 #x10000 #x0 #x20000 #x0 #x10000 #x0 #x0))
-        (:smram-open #x0 ((#x48 2) (#x48 3) (#x48 0) (#x48 1)) (#x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x1 #x1 #x1 #x0))))
+        (:smram-open #x0 ((#x48 2) (#x48 3) (#x48 0) (#x48 1)) (#x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x1 #x1 #x1 #x0)))
+  :rows (:wide-last 1 #x60 #x62 #x64 #x66 #x68 #x6A #x6C #x6E))
 
 (defchip (:ali1543)
   :pci (:southbridge 0
@@ -342,7 +343,8 @@
         (:smram-host #x0 ((#x55 0) (#x55 2) (#x55 3)) (#x0 #xD0000 #x0 #xA0000 #x0 #x30000 #x0 #x0))
         (:smram-ram #x0 ((#x55 0) (#x55 2) (#x55 3)) (#x0 #xB0000 #x0 #xA0000 #x0 #xB0000 #x0 #x0))
         (:smram-size #x0 ((#x55 0) (#x55 2) (#x55 3)) (#x0 #x10000 #x0 #x20000 #x0 #x10000 #x0 #x0))
-        (:smram-open #x0 ((#x55 2) (#x55 3) (#x55 0) (#x55 1)) (#x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x1 #x1 #x1 #x0))))
+        (:smram-open #x0 ((#x55 2) (#x55 3) (#x55 0) (#x55 1)) (#x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x1 #x1 #x1 #x0)))
+  :rows (:wide-last 1 #x60 #x62 #x64 #x66 #x68 #x6A #x6C #x6E))
 
 (defchip (:ali1543c)
   :pci (:southbridge 0
