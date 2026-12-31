@@ -144,7 +144,16 @@ want("off, and this kit has a set" "OFF in this build folder, every plan is sear
     -DXSPE_PLAN_SET=OFF)
 want("a kit with no plans asks for none" "" ${v3} -Dxspe_plan_set_judges=)
 want("no set of this processor" "none of m-hle-x86-64-v4 is published" -DXSPE_CPU_LEVEL=x86-64-v4)
-want("a processor without a level" "this build's processor is armv8.2-a" -DXSPE_CPU_LEVEL=armv8.2-a)
+want("a processor without a level" "this build's processor is armv8.0-a" -DXSPE_CPU_LEVEL=armv8.0-a)
+want("no a64 set published yet" "none of m-hle-armv8.2-a is published" -DXSPE_CPU_LEVEL=armv8.2-a)
+publish(${other} m-hle-armv8.2-a a.lisp)
+want("armv8.2-a takes its published set" "m-hle-armv8.2-a-012345678" -DXSPE_CPU_LEVEL=armv8.2-a)
+want("armv9.0-a falls back to armv8.2-a" "m-hle-armv8.2-a-012345678" -DXSPE_CPU_LEVEL=armv9.0-a)
+want("apple-m1 falls back to armv8.2-a" "m-hle-armv8.2-a-012345678" -DXSPE_CPU_LEVEL=apple-m1)
+want("native a64 with armv8.2-a features takes armv8.2-a" "m-hle-armv8.2-a-012345678"
+    -DXSPE_CPU_LEVEL=native -Dxspe_hc_isa=a64 "-DFEATURES=crc32 lse rdm fp16 dotprod")
+want("native a64 lacking armv8.2-a features takes none" "this build's processor is native"
+    -DXSPE_CPU_LEVEL=native -Dxspe_hc_isa=a64 "-DFEATURES=crc32 fp16")
 want("the build's own processor: the highest level it has" "m-hle-x86-64-v3-${short}" -DXSPE_CPU_LEVEL=native -DFEATURES=avx2)
 publish(${other} m-hle-x86-64-v4 a.lisp)
 want("no set of a commit that HEAD holds: the last one"
