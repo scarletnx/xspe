@@ -26,8 +26,31 @@
 
 (in-package :sys.n64)
 
-;; the RSP in windows of time (rspunit.lisp): what runs them, now that all is there that it leaves the CPU
-(sched:define-unit-window-runs)
+;; the RSP (windowed) and N64-RDP / N64-AI (:STREAM) units planned by CORE:CONCPLAN (rspunit.lisp, units.lisp)
+(sched:define-unit-runs)
+
+(defun n64-units-start ()
+  "Select execution mode via CORE:CONCPLAN and start RSP, N64-RDP, and N64-AI workers when threaded wins."
+  (rsp-thread-start)
+  (n64-rdp-thread-start)
+  (n64-ai-thread-start)
+  nil)
+
+(defun n64-units-sync ()
+  "Drain all in-flight RSP windows and N64-RDP / N64-AI stream items."
+  (units-rest)
+  (setq *n64-rdp-async-dirty* 0
+        *n64-ai-async-dirty* 0)
+  (n64-rdp-lle-finish)
+  nil)
+
+(defun n64-units-reset ()
+  "Drain and reset N64-RDP and N64-AI :STREAM rings and shadow framing."
+  (n64-units-sync)
+  (n64-rdp-stream-reset)
+  (n64-ai-stream-reset)
+  (setq *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0 *rdp-lle-pending* 0 *n64-ai-slot* 0)
+  nil)
 
 (defun run-event (slot)
   (declare (type u8 slot))
@@ -360,12 +383,14 @@
                 (setq *now* (+ *now* (* n cpi)) *insns* (+ *insns* n)))))
         (when (and (rsp-windowed-p) (>= *now* *rsp-edge*)
                    (or (= *rsp-in-flight* 1) (= (logand *sp-status* sp-halt) 0)))
+          (when (not (rsp-idle-p)) (n64-rdp-sync-all))
           (rsp-at-edge))
         (when (>= *now* *next-event*)
           (with-time-bucket-void (:other)
             (run-events)
             (n64-limits)))
         (when (and (/= *insn-limit* 0) (>= *insns* *insn-limit*)) (n64-limits)))))
-  ;; the RSP caught up with the CPU, what it left taken: the run's caller sees the machine at one time
+  ;; the RSP, N64-RDP and N64-AI caught up with the CPU: the run's caller sees the machine at one time
   (rsp-caught-up)
+  (n64-units-sync)
   nil)

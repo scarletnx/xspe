@@ -22,12 +22,14 @@
     ;; the picture (present.lisp)
     #:n64-frame-hash #:n64-vi-shot #:n64-show #:n64-show-close #:*hash-every* #:*present-every*
     ;; audio (interfaces.lisp)
-    #:*audio-on*
+    #:*audio-on* #:*ai-samples* #:*ai-last-l* #:*ai-last-r*
     ;; for the HLE of RSP tasks (src/sys/n64/gfx): the SP and DP registers, the task's event
     #:*rsp-hle* #:rsp-hle-start #:rsp-hle-booted #:rsp-hle-finish #:rsp-break
     #:*sp-status* #:*sp-mem-addr* #:*sp-dram-addr* #:*sp-rd-len* #:*sp-wr-len*
     #:*dpc-start* #:*dpc-end* #:*dpc-current* #:*dpc-status* #:*dp-capture* #:dp-capture
     #:sched-in #:ev-sp-task #:mi-update #:sp-dma-written #:rsp-hle-event
-    ;; the RSP on its own thread (rspunit.lisp)
+    ;; the RSP, RDP and AI units planned by CORE:CONCPLAN (rspunit.lisp, units.lisp, loop.lisp)
     #:*rsp-thread* #:*rsp-windows* #:+rsp-window+ #:rsp-thread-start #:rsp-threaded-p #:rsp-windowed-p #:rsp-from-now
-    #:*rsp-turns* #:*rsp-given* #:*rsp-edge*))
+    #:*rsp-turns* #:*rsp-given* #:*rsp-edge*
+    #:*n64-rdp-thread* #:*n64-ai-thread* #:n64-units-start #:n64-units-sync #:n64-units-reset
+    #:n64-rdp-sync-all #:n64-ai-sync-all))

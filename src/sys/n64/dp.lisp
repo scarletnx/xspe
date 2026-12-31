@@ -81,17 +81,22 @@
    (defdevreg dpc status #x0C :reset dpc-cbuf-ready
      :fields ((xbus 0 1 :clear-set 0) (freeze 1 1 :clear-set 2) (flush 2 1 :clear-set 4) (start-gclk 3 1 :ro) (tmem-busy 4 1 :ro)
               (pipe-busy 5 1 :ro) (command-busy 6 1 :ro) (cbuf-ready 7 1 :ro) (dma-busy 8 1 :ro) (end-valid 9 1 :ro) (start-valid 10 1 :ro)
-              (clear-tmem 6 1 :act ((setf (devreg dpc tmem) 0))) (clear-pipebusy 7 1 :act ((setf (devreg dpc pipebusy) 0)))
-              (clear-bufbusy 8 1 :act ((setf (devreg dpc bufbusy) 0))) (clear-clock 9 1 :act ((setq *dpc-clock-zero* (rcp-cycles)))))
+              (clear-tmem 6 1 :act ((n64-rdp-sync-all) (setf (devreg dpc tmem) 0)))
+              (clear-pipebusy 7 1 :act ((n64-rdp-sync-all) (setf (devreg dpc pipebusy) 0)))
+              (clear-bufbusy 8 1 :act ((n64-rdp-sync-all) (setf (devreg dpc bufbusy) 0)))
+              (clear-clock 9 1 :act ((setq *dpc-clock-zero* (rcp-cycles)))))
      :write ((when (logbitp 2 v) (dp-process)))))                    ; unfreezing resumes a list
   (t
    (defdevreg dpc status #x0C :reset dpc-cbuf-ready
      :fields ((xbus 0 1 :clear-set 0 :keep) (freeze 1 1 :clear-set 2 :keep) (flush 2 1 :clear-set 4 :keep)
               (start-gclk 3 1 :ro) (tmem-busy 4 1 :ro) (pipe-busy 5 1 :ro) (command-busy 6 1 :ro) (cbuf-ready 7 1 :ro)
               (dma-busy 8 1 :ro) (end-valid 9 1 :ro) (start-valid 10 1 :ro)
-              (clear-tmem 6 1 :act ((setf (devreg dpc tmem) 0))) (clear-pipebusy 7 1 :act ((setf (devreg dpc pipebusy) 0)))
-              (clear-bufbusy 8 1 :act ((setf (devreg dpc bufbusy) 0))) (clear-clock 9 1 :act ((setq *dpc-clock-zero* (rcp-cycles)))))
+              (clear-tmem 6 1 :act ((n64-rdp-sync-all) (setf (devreg dpc tmem) 0)))
+              (clear-pipebusy 7 1 :act ((n64-rdp-sync-all) (setf (devreg dpc pipebusy) 0)))
+              (clear-bufbusy 8 1 :act ((n64-rdp-sync-all) (setf (devreg dpc bufbusy) 0)))
+              (clear-clock 9 1 :act ((setq *dpc-clock-zero* (rcp-cycles)))))
      :write ((when (and (logbitp 5 v) (not (logbitp 4 v)))
+               (n64-rdp-sync-all)
                (rdp-flush *rdp*)
                (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-end-valid dpc-dma-busy dpc-cmd-busy)))))
              (when (or (and (logbitp 2 v) (not (logbitp 3 v)))
@@ -107,21 +112,113 @@
 (defparameter *dpc-clock-zero* 0)
 
 (defun dp-reset ()
+  (n64-rdp-sync-all)
   (dpc-registers-reset)
-  (setq *dpc-clock-zero* 0)
+  (setq *dpc-clock-zero* 0 *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0 *rdp-lle-pending* 0)
+  nil)
+
+(defun n64-rdp-lle-finish ()
+  "Apply deferred LLE DPC_PIPEBUSY / DPC_TMEM counter deltas after N64-RDP drains."
+  (build-case
+    (:hle nil)
+    (t (when (/= *rdp-lle-pending* 0)
+         (let ((dcmds (wrap 32 (- (rdp-commands *rdp*) *rdp-lle-cmds0*)))
+               (dpix (wrap 32 (- (rdp-pixels *rdp*) *rdp-lle-pix0*)))
+               (dtmem (wrap 32 (- (rdp-tmem-loads *rdp*) *rdp-lle-tmem0*))))
+           (declare (type u32 dcmds dpix dtmem))
+           (setf (devreg dpc pipebusy) (logand (+ (devreg dpc pipebusy) dpix dcmds) #xFFFFFF)
+                 (devreg dpc tmem) (logand (+ (devreg dpc tmem) dtmem) #xFFFFFF))
+           (setq *rdp-lle-pending* 0)))))
   nil)
 
 ;; the RDP's SYNC_FULL (src/isa/rdp declares it notinline; this is the machine's)
 (defun rdp-sync-full ()
   "everything drawn: the pipeline idle, the DP interrupt"
-  ;; LLE: clear TMEM/CMD/DMA busy and END_VALID along with PIPE_BUSY/START_GCLK, keeping CBUF_READY set
-  (build-case
-    (:hle (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-pipe-busy dpc-start-gclk)))))
-    (t (setq *dpc-status* (logior (logand *dpc-status*
-                                          (lognot (logior dpc-pipe-busy dpc-start-gclk dpc-tmem-busy
-                                                          dpc-cmd-busy dpc-dma-busy dpc-end-valid)))
-                                  dpc-cbuf-ready))))
-  (mi-raise +mi-dp+))
+  (when (= *n64-rdp-in-worker* 0)
+    ;; LLE: clear TMEM/CMD/DMA busy and END_VALID along with PIPE_BUSY/START_GCLK, keeping CBUF_READY set
+    (build-case
+      (:hle (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-pipe-busy dpc-start-gclk)))))
+      (t (setq *dpc-status* (logior (logand *dpc-status*
+                                            (lognot (logior dpc-pipe-busy dpc-start-gclk dpc-tmem-busy
+                                                            dpc-cmd-busy dpc-dma-busy dpc-end-valid)))
+                                    dpc-cbuf-ready))))
+    (mi-raise +mi-dp+))
+  nil)
+
+(defun n64-rdp-exec-word (w)
+  "Feed one 64-bit RDP command word W into *RDP*."
+  (declare (type u64 w))
+  (let* ((rdp *rdp*)
+         (n (isa.rdp::rdp-cmd-len rdp)))
+    (declare (type u32 n))
+    (setf (aref (isa.rdp::rdp-cmd rdp) n) w
+          (isa.rdp::rdp-cmd-len rdp) (+ n 1))
+    (when (>= (isa.rdp::rdp-cmd-len rdp) (isa.rdp::rdp-words (aref (isa.rdp::rdp-cmd rdp) 0)))
+      (isa.rdp::rdp-run rdp)
+      (setf (isa.rdp::rdp-cmd-len rdp) 0)))
+  nil)
+
+(defun n64-rdp-step (w)
+  "N64-RDP :STREAM unit single-item body: execute one 64-bit RDP command word."
+  (declare (type u64 w))
+  (setq *n64-rdp-in-worker* 1)
+  (n64-rdp-exec-word w)
+  (setq *n64-rdp-in-worker* 0)
+  nil)
+
+(defun n64-rdp-step-batch (n a0)
+  "N64-RDP :STREAM unit batch body: execute N contiguous 64-bit RDP command words."
+  (declare (type u32 n) (type (simple-array u64 (256)) a0))
+  (setq *n64-rdp-in-worker* 1)
+  (dotimes (i n)
+    (n64-rdp-exec-word (aref a0 i)))
+  (setq *n64-rdp-in-worker* 0)
+  nil)
+
+(defun dp-sync-shadow ()
+  "Sync main-thread shadow command framing from *RDP*'s partial command buffer after an inline run."
+  (let ((n (isa.rdp::rdp-cmd-len *rdp*)))
+    (declare (type u32 n))
+    (if (= n 0)
+        (setq *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0)
+        (let ((w0 (aref (isa.rdp::rdp-cmd *rdp*) 0)))
+          (declare (type u64 w0))
+          (setq *rdp-sh-len* n
+                *rdp-sh-need* (isa.rdp::rdp-words w0)
+                *rdp-sh-op* (wrap 32 (ldb (byte 6 56) w0))))))
+  nil)
+
+(defun dp-stage-list (start end xbus)
+  "Stage 64-bit RDP command words from START below END onto N64-RDP, applying SYNC_FULL deterministically."
+  (declare (type u32 start end xbus))
+  (let ((cur start))
+    (declare (type u32 cur))
+    (loop while (< cur end) do
+      (let ((w (if (/= xbus 0)
+                   (mem-read 64 (+ #x04000000 (logand cur #xFF8)))
+                   (mem-read 64 (logand cur #xFFFFF8)))))
+        (declare (type u64 w))
+        (if (= *rdp-sh-need* 0)
+            (setq *rdp-sh-need* (isa.rdp::rdp-words w)
+                  *rdp-sh-len* 1
+                  *rdp-sh-op* (wrap 32 (ldb (byte 6 56) w)))
+            (setq *rdp-sh-len* (+ *rdp-sh-len* 1)))
+        (n64-rdp-stage w)
+        (setq cur (wrap 32 (+ cur 8)))
+        (when (>= *rdp-sh-len* *rdp-sh-need*)
+          (let ((op *rdp-sh-op*))
+            (declare (type u32 op))
+            (setq *rdp-sh-len* 0 *rdp-sh-need* 0)
+            (when (= op #x29) (rdp-sync-full))))))
+    (setq *dpc-current* cur)
+    (build-case
+      (:hle nil)
+      (t (let ((words (if (> cur start) (ash (- cur start) -3) 0)))
+           (declare (type u32 words))
+           (setf (devreg dpc bufbusy) (logand (+ (devreg dpc bufbusy) words) #xFFFFFF))
+           (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-end-valid dpc-dma-busy dpc-cmd-busy)))))))
+    (n64-rdp-flush))
+  nil)
 
 ;; The lists recorded for a replay (--rdp-record FILE, --rdp-frames A-B, the unix
 ;; resolute; tests/sys/n64/rdpreplay.lisp): (host-n64-rdp-recorded FRAME) is 1 for a frame
@@ -168,47 +265,77 @@
              (< *dpc-current* *dpc-end*))
     (with-time-bucket-id-void ((if (rsp-side-p) +tb-none+ +tb-draw+))
       (if (build-case (:n64-gfx-check (/= *dp-capture* 0)) (t nil))
-          (dp-capture)
-          (let ((xbus (logand *dpc-status* dpc-xbus)) (rec (host-n64-rdp-recorded *frames*))
-                (cur0 *dpc-current*)
-                (cmds0 (rdp-commands *rdp*)) (pix0 (rdp-pixels *rdp*)) (tmem0 (rdp-tmem-loads *rdp*)))
-            (declare (type u32 xbus rec cur0) (type u64 cmds0 pix0 tmem0) (ignorable cur0 cmds0 pix0 tmem0))
-            (when (= rec 1)
-              (unless (= *dp-record-frame* *frames*)
-                (unless (= *dp-record-frame* #xFFFFFFFF) (host-n64-rdp-record 5 *dp-record-frame* 0))
-                (setq *dp-record-frame* *frames*))
-              (dp-record-changes 1)
-              (when (= xbus 1)
-                (loop for a of-type u32 from (logand *dpc-current* #xFF8) below #x1000 by 4 do
-                  (host-n64-rdp-record 4 a (mem-read 32 (+ #x04000000 a)))))
-              (host-n64-rdp-record 3 *dpc-current* (logior *dpc-end* (ash xbus 31))))
-            (setq *dpc-current* (rdp-process *rdp* *dpc-current* *dpc-end* xbus))
-            ;; LLE: accumulate 24-bit DPC_BUFBUSY, DPC_PIPEBUSY and DPC_TMEM counters (cycle weights *(unverified)*)
-            ;; and clear END_VALID/DMA_BUSY/CMD_BUSY once the list is consumed
-            (build-case
-              (:hle nil)
-              (t (let ((words (if (> *dpc-current* cur0) (ash (- *dpc-current* cur0) -3) 0))
-                       (dcmds (wrap 32 (- (rdp-commands *rdp*) cmds0)))
-                       (dpix (wrap 32 (- (rdp-pixels *rdp*) pix0)))
-                       (dtmem (wrap 32 (- (rdp-tmem-loads *rdp*) tmem0))))
-                   (declare (type u32 words dcmds dpix dtmem))
-                   (setf (devreg dpc bufbusy) (logand (+ (devreg dpc bufbusy) words) #xFFFFFF)
-                         (devreg dpc pipebusy) (logand (+ (devreg dpc pipebusy) dpix dcmds) #xFFFFFF)
-                         (devreg dpc tmem) (logand (+ (devreg dpc tmem) dtmem) #xFFFFFF))
-                   (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-end-valid dpc-dma-busy dpc-cmd-busy)))))))
-            ;; what the RDP wrote is the replay's own
-            (when (= rec 1) (dp-record-changes 0))))))
+          (progn
+            (unless (rsp-side-p) (n64-rdp-sync-all))
+            (dp-capture))
+          (let ((xbus (logand *dpc-status* dpc-xbus)) (rec (host-n64-rdp-recorded *frames*)))
+            (declare (type u32 xbus rec))
+            (if (and (n64-rdp-threaded-p)
+                     (not (rsp-side-p))
+                     (= rec 0)
+                     (= (isa.rdp::rdp-pair *rdp*) 0)
+                     (or (/= xbus 0) (<= *dpc-end* (rdp-rdram-size *rdp*))))
+                (progn
+                  (when (= *n64-rdp-async-dirty* 0)
+                    (dp-sync-shadow)
+                    (setq *n64-rdp-async-dirty* 1)
+                    (build-case
+                      (:hle nil)
+                      (t (when (= *rdp-lle-pending* 0)
+                           (setq *rdp-lle-pending* 1
+                                 *rdp-lle-cmds0* (rdp-commands *rdp*)
+                                 *rdp-lle-pix0* (rdp-pixels *rdp*)
+                                 *rdp-lle-tmem0* (rdp-tmem-loads *rdp*))))))
+                  (dp-stage-list *dpc-current* *dpc-end* xbus))
+                (progn
+                  (unless (rsp-side-p) (n64-rdp-sync-all))
+                  (let ((cur0 *dpc-current*)
+                        (cmds0 (rdp-commands *rdp*)) (pix0 (rdp-pixels *rdp*)) (tmem0 (rdp-tmem-loads *rdp*)))
+                    (declare (type u32 cur0) (type u64 cmds0 pix0 tmem0) (ignorable cur0 cmds0 pix0 tmem0))
+                    (when (= rec 1)
+                      (unless (= *dp-record-frame* *frames*)
+                        (unless (= *dp-record-frame* #xFFFFFFFF) (host-n64-rdp-record 5 *dp-record-frame* 0))
+                        (setq *dp-record-frame* *frames*))
+                      (dp-record-changes 1)
+                      (when (= xbus 1)
+                        (loop for a of-type u32 from (logand *dpc-current* #xFF8) below #x1000 by 4 do
+                          (host-n64-rdp-record 4 a (mem-read 32 (+ #x04000000 a)))))
+                      (host-n64-rdp-record 3 *dpc-current* (logior *dpc-end* (ash xbus 31))))
+                    (setq *dpc-current* (rdp-process *rdp* *dpc-current* *dpc-end* xbus))
+                    ;; LLE: accumulate 24-bit DPC_BUFBUSY, DPC_PIPEBUSY and DPC_TMEM counters (cycle weights *(unverified)*)
+                    ;; and clear END_VALID/DMA_BUSY/CMD_BUSY once the list is consumed
+                    (build-case
+                      (:hle nil)
+                      (t (let ((words (if (> *dpc-current* cur0) (ash (- *dpc-current* cur0) -3) 0))
+                               (dcmds (wrap 32 (- (rdp-commands *rdp*) cmds0)))
+                               (dpix (wrap 32 (- (rdp-pixels *rdp*) pix0)))
+                               (dtmem (wrap 32 (- (rdp-tmem-loads *rdp*) tmem0))))
+                           (declare (type u32 words dcmds dpix dtmem))
+                           (setf (devreg dpc bufbusy) (logand (+ (devreg dpc bufbusy) words) #xFFFFFF)
+                                 (devreg dpc pipebusy) (logand (+ (devreg dpc pipebusy) dpix dcmds) #xFFFFFF)
+                                 (devreg dpc tmem) (logand (+ (devreg dpc tmem) dtmem) #xFFFFFF))
+                           (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-end-valid dpc-dma-busy dpc-cmd-busy)))))))
+                    ;; what the RDP wrote is the replay's own
+                    (when (= rec 1) (dp-record-changes 0)))))))))
   nil)
 
 ;; on the RSP's thread (rspunit.lisp) the time is its window's start, not the CPU's
 (defun rcp-cycles () (floor (* (rsp-now) 2) 3))
 
+(defun dpc-cpu-read (p)
+  "CPU read of DPC register P: drain any in-flight N64-RDP work first."
+  (declare (type u32 p))
+  (n64-rdp-sync-all)
+  (dpc-read p))
+
 (defun dp-span-read (p)
   "a span register: the RDP's (refused there, a named gap)"
   (declare (type u32 p))
+  (n64-rdp-sync-all)
   (rdp-span-read *rdp* (logand (ash p -2) 3)))
 
 (defun dp-span-write (p v)
   (declare (type u32 p v))
+  (n64-rdp-sync-all)
   (rdp-span-write *rdp* (logand (ash p -2) 3) v)
   nil)

@@ -121,8 +121,9 @@
 (defun n64-vblank ()
   "a field ended: the pads, the saves, the picture shown and hashed"
   (with-time-bucket-void (:present)
-    ;; the RSP's thread and the RDP on it at rest while the picture is read (rspunit.lisp)
+    ;; the RSP's thread and the N64-RDP stream at rest while the picture is read (rspunit.lisp, units.lisp)
     (rsp-sync)
+    (n64-rdp-sync-all)
     (pad-update)
     (n64-saves-flush)
     (rdp-flush *rdp*)                     ; what the RDP still holds, drawn before the VI reads it
@@ -142,6 +143,7 @@
 
 (defun n64-vi-shot ()
   "--vi-shot: the VI's picture as FS-ROOT/n64/vi-shot.ppm (a binary PPM), with no presenter"
+  (n64-rdp-sync-all)
   (n64-rdpgrv-flush)
   (let* ((top *stage-top*) (s (vi-picture-size)) (w (logand s #xFFFF)) (h (ash s -16))
          (path (stage-alloc 32)) (buf (stage-alloc (+ 32 (* w h 3)))))

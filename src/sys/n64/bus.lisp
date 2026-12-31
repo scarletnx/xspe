@@ -76,6 +76,7 @@
   "the hidden bits as a SIZE-byte read at P sees them in the ebus test mode"
   (declare (type u32 p size))
   (rsp-sync)
+  (n64-rdp-sync-all)
   (let ((bits (rdp-hidden-read32 *rdp* p)))
     (cond ((= size 4) bits)
           ((= size 8) (logior (ash bits 32) (rdp-hidden-read32 *rdp* (+ p 4))))
@@ -86,6 +87,7 @@
    four hidden ninth bits of the aligned word at P ([N64BREW] \"MIPS Interface\")"
   (declare (type u32 p size lines) (ignore size))
   (rsp-sync)
+  (n64-rdp-sync-all)
   (let ((a (logand p #xFFFFFC)))
     (declare (type u32 a))
     (rdp-hidden-set *rdp* a (ldb (byte 2 2) lines))
@@ -112,6 +114,7 @@
 (defun rdram-repeat (pa pattern wide)
   "the repeat write of PATTERN (32 bits, or 64 when WIDE is 1) from PA"
   (declare (type u32 pa) (type u64 pattern) (type u8 wide))
+  (n64-rdp-sync-all)
   (let ((end (+ (logand pa #xFFFFFFF8) (devfield mi mode init-length) 1)) (row (logand pa #xFFFFF800)))
     (declare (type u32 end row))
     (loop for a of-type u32 from pa below end do
@@ -174,7 +177,7 @@
   (sp-pc      #x04080000 #x00080000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)
               :read (dev-read (sp-pc-read a)) :write (dev-write (sp-pc-write a v)))
   (dpc        #x04100000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)
-              :read (dev-read (dpc-read a)) :write (dev-write (dpc-write a v)))
+              :read (dev-read (dpc-cpu-read a)) :write (dev-write (dpc-write a v)))
   (dp-span    #x04200000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)
               :read (dev-read (dp-span-read a)) :write (dev-write (dp-span-write a v)))
   (mi         #x04300000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)

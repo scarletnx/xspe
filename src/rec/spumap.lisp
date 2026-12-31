@@ -8,7 +8,8 @@
 (in-package :rec)
 
 (defmacro define-unit-regmap (host)
-  "the register map of the unit declared onto HOST"
-  (unless *units* (error "no unit is declared (DEFUNIT), and the ~(~A~)'s registers are for one" host))
-  `(define-auto-regmap ,(unit-get (first (first *units*)) :isa) ,host))
+  "the register map of the :ISA unit declared onto HOST"
+  (let ((isa-unit (find-if (lambda (u) (eq (unit-kind (car u)) :isa)) *units*)))
+    (unless isa-unit (error "no :ISA unit is declared (DEFUNIT), and the ~(~A~)'s registers are for one" host))
+    `(define-auto-regmap ,(unit-get (first isa-unit) :isa) ,host)))
 (define-unit-regmap :spu)
