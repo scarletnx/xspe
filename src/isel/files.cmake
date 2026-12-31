@@ -172,7 +172,7 @@ if(XSPE_GPU MATCHES "^(sw|nvrm|d3dkmt_nv)$")
         set(XSPE_GRVX64 ON)
     endif()
 endif()
-if(XSPE_GPU STREQUAL "sw") # SX compute shaders: swgrvraster.lisp + sxspr.lisp
+if(XSPE_GPU STREQUAL "sw" AND XSPE_GPU_HAS_RASTER) # SX compute shaders: swgrvraster.lisp + sxspr.lisp
     list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp)
 endif()

@@ -353,10 +353,10 @@ elseif(XSPE_GPU STREQUAL "rsx")
         ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp
         ${XSPE_RSX_HOST} ${XSPE_PRESENT_RSX} ${XSPE_PRESENT_GX_BRIDGE})
 elseif(XSPE_GPU STREQUAL "adreno")
-    list(APPEND XSPE_LISP ${XSPE_PRESENT_A8} ${XSPE_PRESENT_GX_GRV}
-        ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/swgrvraster.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/sxspr.lisp)
+    list(APPEND XSPE_LISP ${XSPE_PRESENT_A8} ${XSPE_PRESENT_GX_GRV} ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp)
+    if(XSPE_GPU_HAS_RASTER)
+        list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/swgrvraster.lisp ${CMAKE_CURRENT_LIST_DIR}/sxspr.lisp)
+    endif()
 elseif(XSPE_GPU STREQUAL "pica")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_PC})
 elseif(XSPE_GPU STREQUAL "dx12")
