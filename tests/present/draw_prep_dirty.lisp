@@ -103,6 +103,41 @@
       (core:gfx-sync-draw-inputs g #x100000000 t rec nil nil nil)
       (dpd-check "index size=0 still scans IB" (= scans 1))))
 
+  ;; 4b. Indexed draw uses tight [addr + first*ibpp, count*ibpp) span instead of pool-wide index limit
+  (let ((g (core:make-gfx))
+        (last-addr 0)
+        (last-sz 0)
+        (ib-scans 0))
+    (flet ((rec (addr sz)
+             (setq last-addr addr last-sz sz ib-scans (+ ib-scans 1))
+             nil))
+      (setf (core:gfx-ref g draw kind) (core:gfx-code draw-kind indexed)
+            (core:gfx-ref g draw first) 10
+            (core:gfx-ref g draw count) 6
+            (core:gfx-ref g index type) (core:gfx-code index-type uint16)
+            (core:gfx-ref g index address) #x200000
+            ;; Pool-wide limit (512 MiB): must NOT sync a distant RT sitting at +64 MiB
+            (core:gfx-ref g index size) #x20000000)
+      (core:gfx-sync-draw-inputs g #x100000000 t rec t nil nil)
+      (dpd-check "indexed draw tight span count" (= ib-scans 1))
+      (dpd-check "indexed draw tight span addr" (= last-addr (+ #x200000 20)))
+      (dpd-check "indexed draw tight span bytes" (= last-sz 12))
+      ;; ib-dirty=t syncs shifted slice even when vb-dirty=nil and rt-dirty=nil
+      (setq ib-scans 0 last-addr 0 last-sz 0)
+      (setf (core:gfx-ref g draw first) 100
+            (core:gfx-ref g draw count) 4
+            (core:gfx-ref g index type) (core:gfx-code index-type uint32))
+      (core:gfx-sync-draw-inputs g #x100000000 t rec nil nil nil t)
+      (dpd-check "ib-dirty syncs shifted uint32 slice" (= ib-scans 1))
+      (dpd-check "shifted uint32 addr" (= last-addr (+ #x200000 400)))
+      (dpd-check "shifted uint32 bytes" (= last-sz 16))
+      ;; indexed-indirect still syncs full index size because first/count live in GPU memory
+      (setq ib-scans 0 last-addr 0 last-sz 0)
+      (setf (core:gfx-ref g draw kind) (core:gfx-code draw-kind indexed-indirect)
+            (core:gfx-ref g index size) #x4000)
+      (core:gfx-sync-draw-inputs g #x100000000 t rec t nil nil)
+      (dpd-check "indexed-indirect keeps full index size" (and (= ib-scans 1) (= last-addr #x200000) (= last-sz #x4000)))))
+
   ;; 5. gfx-copy-draw-state-dirty: parity on #xFFFF, selective copy, and 512 SO-slot skip when SO disabled
   (let ((src (core:make-gfx))
         (dst (core:make-gfx)))

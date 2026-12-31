@@ -556,11 +556,14 @@
   (when (= remapped 1) (setq present::*texcache-all-due* 1))
   nil)
 
-(declaim (type (unsigned-byte 64) *mx-vk-sync-vb-gen* *mx-vk-sync-cb-gen* *mx-vk-sync-rt-gen*)
+(declaim (type (unsigned-byte 64) *mx-vk-sync-vb-gen* *mx-vk-sync-cb-gen* *mx-vk-sync-rt-gen*
+               *mx-vk-sync-ib-start* *mx-vk-sync-ib-end*)
          (type (unsigned-byte 32) *mx-vk-sync-ch*))
 (defparameter *mx-vk-sync-vb-gen* 0)
 (defparameter *mx-vk-sync-cb-gen* 0)
 (defparameter *mx-vk-sync-rt-gen* 0)
+(defparameter *mx-vk-sync-ib-start* 0)
+(defparameter *mx-vk-sync-ib-end* 0)
 (defparameter *mx-vk-sync-ch* #xFFFFFFFF)
 
 (defun mx-vk-sync-rt-before-read-no-i2m (gva bytes)
@@ -2180,15 +2183,29 @@
            (ch-dirty (/= ch *mx-vk-sync-ch*))
            (vb-dirty (or ch-dirty (/= vb-gen *mx-vk-sync-vb-gen*)))
            (cb-dirty (or ch-dirty (/= cb-gen *mx-vk-sync-cb-gen*)))
-           (rt-dirty (/= rt-gen *mx-vk-sync-rt-gen*)))
-      (declare (type (unsigned-byte 64) vb-gen cb-gen rt-gen))
+           (rt-dirty (/= rt-gen *mx-vk-sync-rt-gen*))
+           (ib-start 0)
+           (ib-end 0)
+           (ib-dirty nil))
+      (declare (type (unsigned-byte 64) vb-gen cb-gen rt-gen ib-start ib-end))
+      (when (and rt-dirty-p (= (gfx-ref gfx draw kind) (gfx-code draw-kind indexed)))
+        (multiple-value-bind (s n) (core::gfx-indexed-draw-span gfx +gmmu-va-limit+)
+          (declare (type (unsigned-byte 64) s n))
+          (when (> n 0)
+            (setq ib-start s
+                  ib-end (+ s n)
+                  ib-dirty (or (< ib-start *mx-vk-sync-ib-start*)
+                               (> ib-end *mx-vk-sync-ib-end*))))))
       (mx-i2m-flush-all)
       (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+ rt-dirty-p mx-vk-sync-rt-before-read-no-i2m
-                            vb-dirty cb-dirty rt-dirty)
+                            vb-dirty cb-dirty rt-dirty ib-dirty)
       (setq *mx-vk-sync-vb-gen* vb-gen
             *mx-vk-sync-cb-gen* cb-gen
             *mx-vk-sync-rt-gen* rt-gen
-            *mx-vk-sync-ch* ch))
+            *mx-vk-sync-ch* ch)
+      (when (or (not rt-dirty-p) vb-dirty rt-dirty ib-dirty)
+        (setq *mx-vk-sync-ib-start* ib-start
+              *mx-vk-sync-ib-end* ib-end)))
     (present:present-frame p)
     (mx-stage-look)
     (let ((zpass (mx-zpass-state ch)))
