@@ -726,6 +726,8 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
 endif()
 xspe_eval_test(horizon_svc_debug ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel}
     ${hz_t}/svcdebug.lisp)
+xspe_eval_test(horizon_clock_wait ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel}
+    ${hz_t}/clockwait.lisp)
 xspe_eval_test(horizon_cv_requeue ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel}
     ${hz_t}/cv_requeue.lisp)
 xspe_eval_test(horizon_kernopt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}

@@ -12,6 +12,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sync.lisp
     ${CMAKE_CURRENT_LIST_DIR}/event.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vmem.lisp
+    ${XSPE_CORE_WAITTURN}
+    ${CMAKE_CURRENT_LIST_DIR}/waits.lisp
     ${CMAKE_CURRENT_LIST_DIR}/shmem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/codemem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/info.lisp

@@ -51,4 +51,6 @@
     #:thread-object #:addr-wake #:addr-signal #:cv-signal #:ns-usec #:wait-sleep #:wait-lock #:wait-cv #:wait-addr #:+cores+
     ;; a request that waits in the kernel (thread.lisp): the services park it, IPC writes no reply then
     #:wait-request #:request-park #:request-late-p #:request-resume #:do-parked-requests #:*k-parked*
-    #:*k-late*))
+    #:*k-late*
+    ;; deterministic wait-turn skipping (waits.lisp)
+    #:*idle-skip* #:*idle-skips* #:*idle-insns*))

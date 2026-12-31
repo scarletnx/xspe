@@ -1,0 +1,10 @@
+ok el1 cntpct spin: identical state
+ok el1 cntpct spin: exited loop with x2=77, SP kept, WFI
+ok el1 cntpct spin: wait-turn counted turns
+ok el0 cntvct spin: identical state
+ok el0 cntvct spin: exited loop with x2=88 after cntvoff
+ok el0 cntvct spin: wait-turn counted turns
+ok el0 cntpct trap: identical state
+ok el0 cntpct trap: trapped to EL1 with EC #x18 and 0 skips
+PASS
+[exit 0]

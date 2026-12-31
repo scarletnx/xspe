@@ -1,0 +1,8 @@
+ok cntpct spin: identical state and step count
+ok cntpct spin: exited cleanly with *data=42 and SP kept
+ok cntpct spin: wait-turn counted turns
+ok cntvct+ram poll: identical state and step count
+ok cntvct+ram poll: woken by sleeping thread
+ok cntvct+ram poll: wait-turn counted turns
+PASS
+[exit 0]

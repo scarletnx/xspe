@@ -5,6 +5,7 @@
   (:use :cl :core :lib :isa.a64 :dev :dev.irq.gic :sys.nx :sys.nx.soc)
   (:export #:+ccplex-cores+ #:*ccplex* #:*ccplex-insns* #:*ccplex-on* #:*ccplex-rate*
            #:*ccplex-quantum* #:*ccplex-span* #:*ccplex-count-look*
+           #:*ccplex-idle-skip* #:*ccplex-wait-skips* #:*ccplex-wait-insns*
            #:ccplex-reset #:ccplex-step #:ccplex-skip-quiet #:ccplex-next-timer-us
            #:ccplex-run #:ccplex-run-to-touch #:ccplex-run-span #:ccplex-run-tick
            #:ccplex-say-core #:ccplex-say-summary))

@@ -212,10 +212,19 @@
     (setq *ccplex-count-look* 0))
   nil)
 
+;; wait-turn hooks (redefined in waits.lisp)
+(declaim (notinline ccplex-wait-try ccplex-wait-note-counter ccplex-wait-reset))
+(defun ccplex-wait-try (n c budget)
+  (declare (type u32 n budget) (type a64 c) (ignore n c budget))
+  0)
+(defun ccplex-wait-note-counter () nil)
+(defun ccplex-wait-reset () nil)
+
 (defun a64-counter (cpu)
   "the cores' system counter: SysCtr0's"
   (declare (type a64 cpu) (ignore cpu))
   (soc-clock-read)
+  (ccplex-wait-note-counter)
   (soc-counter))
 
 (defun a64-send-event (cpu)
@@ -297,6 +306,7 @@
     (setf (aref *ccplex-insns* n) 0 (aref *ccplex-ahead* n) 0 (aref *ccplex-lines* n) 0
           (aref *ccplex-timer-soc-gen* n) #xFFFFFFFFFFFFFFFF (aref *ccplex-timer-a64-gen* n) #xFFFFFFFFFFFFFFFF))
   (dotimes (i 256) (setf (aref *ccplex-svcs* i) 0))
+  (ccplex-wait-reset)
   nil)
 
 (defun ccplex-start (n)
@@ -677,16 +687,22 @@
     (setf (a64-irq c) irq (a64-fiq c) fiq)
     (loop while (= on 1) do
       (setq el (a64-el c))
-      ;; no block is one instruction but by chance: a single step has no look for one
-      (let ((b (if (> (+ (- most ran) over) 1) (a64-rec-burst c (+ (min (- most ran) +ccplex-slice+) over)) 0)))
-        (declare (type u32 b))
-        (if (> b 0)
-            (setq ran (+ ran b))
-            (progn
-              ;; what no other can see runs with nothing compared in between; the last step of a turn is always one below
-              (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
-              (a64-step c)
-              (setq ran (+ ran 1)))))
+      (let ((w (if (and (= irq 0) (= fiq 0) (= *ccplex-count-look* 0) (>= (- most ran) 8))
+                   (ccplex-wait-try n c (- most ran))
+                   0)))
+        (declare (type u32 w))
+        (if (> w 0)
+            (setq ran (+ ran w))
+            ;; no block is one instruction but by chance: a single step has no look for one
+            (let ((b (if (> (+ (- most ran) over) 1) (a64-rec-burst c (+ (min (- most ran) +ccplex-slice+) over)) 0)))
+              (declare (type u32 b))
+              (if (> b 0)
+                  (setq ran (+ ran b))
+                  (progn
+                    ;; what no other can see runs with nothing compared in between; the last step of a turn is always one below
+                    (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
+                    (a64-step c)
+                    (setq ran (+ ran 1)))))))
       (unless (= *ccplex-watch-said* *a64-watch-n*)
         (ccplex-say-watch n c))
       (unless (= (a64-el c) el)

@@ -660,6 +660,7 @@
   (codemem-reset)
   (info-reset)
   (ksess-reset)
+  (os-wait-reset)
   (setq *h-next* 1 *k-exit* 0 *k-turn* 0 *k-parked* 0 *k-todo* 0 *k-hbl* 0 *k-return* 0 *k-loader-handles* 0
         *k-next-id* #x50 *k-svc-switched* 0))
 
@@ -1285,21 +1286,35 @@
           w)
         0)))
 
+;; deterministic wait-turn hooks (redefined in waits.lisp after vmem.lisp)
+(declaim (notinline os-wait-try os-wait-note-counter os-wait-reset))
+(defun os-wait-try (slot cpu budget)
+  (declare (type (unsigned-byte 32) slot budget) (type a64 cpu) (ignore slot cpu budget))
+  0)
+(defun os-wait-note-counter () nil)
+(defun os-wait-reset () nil)
+
 (defun os-step (slot max)
   "run A64 or A32 code of SLOT up to an exception or MAX instructions -> how many (deterministic path)"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
   (if (proc32-p)
       (k-arm-step slot max)
-      (let ((cpu (aref *k-cpu* slot)))
+      (let* ((cpu (aref *k-cpu* slot))
+             (budget (min max #xFFFFFFFF)))
+        (declare (type (unsigned-byte 32) budget))
         (k-sync-thread-stack slot cpu 1)
-        (let ((n (os-run cpu (min max #xFFFFFFFF))))
-        ;; a jump to 0 (a thread that returned from its entry) stops a64-run at once
-        (when (and (= n 0) (= (a64-exc cpu) 0))
-          (setf (a64-exc cpu) +exc-illegal+))
-        (let ((e (a64-exc cpu)))
-          (when (horizon-guest-fault-p e)
-            (horizon-deliver-exception slot cpu)))
-        n))))
+        (let* ((wran (os-wait-try slot cpu budget))
+               (n (if (or (>= wran budget) (/= (a64-exc cpu) 0) (= (a64-pc cpu) 0))
+                      wran
+                      (+ wran (os-run cpu (- budget wran))))))
+          (declare (type (unsigned-byte 32) wran n))
+          ;; a jump to 0 (a thread that returned from its entry) stops a64-run at once
+          (when (and (= n 0) (= (a64-exc cpu) 0))
+            (setf (a64-exc cpu) +exc-illegal+))
+          (let ((e (a64-exc cpu)))
+            (when (horizon-guest-fault-p e)
+              (horizon-deliver-exception slot cpu)))
+          n))))
 
 (defun os-step-host (slot max)
   "run A64 or A32 code of SLOT in host mode up to an exception or MAX instructions -> how many.
@@ -1782,7 +1797,11 @@
 (defun a64-counter (cpu)
   "the system counter: the host's on host threads, else the virtual clock's"
   (declare (type a64 cpu) (ignore cpu))
-  (if (sched-host-mode-p) (host-a64-counter +a64-cntfrq+) (clock-ticks +a64-cntfrq+)))
+  (if (sched-host-mode-p)
+      (host-a64-counter +a64-cntfrq+)
+      (progn
+        (os-wait-note-counter)
+        (clock-ticks +a64-cntfrq+))))
 
 (defconstant +time-deterministic-epoch+ 1767225600) ; 2026-01-01 00:00:00 UTC
 
