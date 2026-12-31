@@ -200,7 +200,8 @@
   "a machine that a program is written for: :TARGETS xcc's targets whose bitcode it runs, :MOPS its DEFMOPS, :MACHINE and :FLAGS the ELF header's e_machine and
    e_flags, :PAGE the largest page of its systems, :TRAP the system call instruction's bytes (with no-ops where it has a
    delay slot), :ARGS the registers of the number and the arguments, :RESULTS those of the result, the error flag and
-   the stack pointer at entry (T0, T1, T2, A, C or X0...: the solver's names), :ERR how an error shows, :OS the
-   numbers' table, :CITE where that is from"
+   the start's data (T0, T1, T2, A, C or X0...: the solver's names), :ARGC where argc is from there, argv, the
+   environment and the auxiliary vector after it (default 0: the stack pointer points at it), :ERR how an error shows,
+   :NUMBERS its system calls', :OPEN-FLAGS its O_CREAT, O_EXCL, O_TRUNC and O_APPEND where not Linux's generic ones"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *machs* (cons '(:name ,name ,@plist) (remove ,name *machs* :key (lambda (x) (getf x :name)) :test #'equal)))))

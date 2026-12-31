@@ -1423,6 +1423,9 @@ if(TARGET cxxcheck)
             -P ${CMAKE_CURRENT_LIST_DIR}/cxx/mangle.cmake)
     set_tests_properties(xcc_cxx_mangle PROPERTIES LABELS golden)
 endif()
+if(TARGET xcc)
+    include(${CMAKE_CURRENT_LIST_DIR}/mop/tests.cmake)
+endif()
 # .rs programs built by xcc -o and run (rust/toir.lisp): their output and status, and what is refused
 if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME xcc_rust_run

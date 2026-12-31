@@ -99,6 +99,9 @@
          ,@(u32s '*mach-osabi* "EI_OSABI" (mapcar (lambda (m) (getf m :osabi 0)) *mach-list*))
          ,@(u32s '*mach-far* "1: C does not reach the state" (mapcar (lambda (m) (if (core::mop-c-bias m) 0 1)) *mach-list*))
          ,@(u32s '*mach-bias* "where in the state C points" (mapcar (lambda (m) (or (core::mop-c-bias m) 0)) *mach-list*))
+         ,@(u32s '*mach-start* "where argc is from the entry's register; O_CREAT, O_EXCL, O_TRUNC and O_APPEND: 5 a machine"
+                 (loop for m in *mach-list*
+                       append (cons (ldb (byte 32 0) (getf m :argc 0)) (getf m :open-flags '(#o100 #o200 #o1000 #o2000)))))
          ,@(u32s '*mach-numbers* "the system calls' numbers, 24 a machine"
                  (loop for m in *mach-list*
                        append (let ((n (getf m :numbers))) (append n (make-list (- 24 (length n)) :initial-element #xFFFFFFFF)))))))))
@@ -906,6 +909,7 @@
     (when (/= *os-table* 0)
       (setq *put* (+ +out+ image-at (- *os-table* *base*)))
       (file-put (aref *mach-os* *m*) 8) (file-put (aref *mach-err* *m*) 8) (file-put *w* 8) (file-put (round-to *stack* 65536) 8)
+      (dotimes (i 5) (let ((n (aref *mach-start* (+ (* 5 *m*) i)))) (declare (type u32 n)) (file-put (wrap 64 (sext 32 n)) 8)))
       (dotimes (i 24) (let ((n (aref *mach-numbers* (+ (* 24 *m*) i)))) (declare (type u32 n)) (file-put (wrap 64 (sext 32 n)) 8))))
     ;; the state at the start, the thread's data
     (put-state-word *tls* 252 0) (put-state-word *stack* 255 0)

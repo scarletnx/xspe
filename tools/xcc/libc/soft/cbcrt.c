@@ -14,10 +14,11 @@ typedef unsigned char u8;
 typedef unsigned long uptr;
 
 /* written by the tool (write-file): the system (0 none, 1 Linux), how an error shows (0 -errno, 1 a flag),
- * the machine's word in bits, the first free address, the numbers in the order of N_... */
-u64 __cbcrt_os[28] = {1};
-enum { OS, ERR, WORD, FREE, NUM };
-enum { N_EXIT, N_READ, N_WRITE, N_OPEN, N_OPENAT, N_CLOSE, N_LSEEK, N_UNLINK, N_UNLINKAT, N_BRK, N_GETPID, N_CLOCK };
+ * the machine's word in bits, the first free address, where argc is from the entry's register, Linux's open flags on the
+ * machine, the numbers in the order of N_... */
+u64 __cbcrt_os[33] = {1};
+enum { OS, ERR, WORD, FREE, ARGC, CREAT, EXCL, TRUNC, APPEND, NUM };
+enum { N_EXIT, N_READ, N_WRITE, N_OPEN, N_OPENAT, N_CLOSE, N_LSEEK, N_UNLINK, N_UNLINKAT, N_BRK, N_GETPID, N_CLOCK, N_LLSEEK, N_CLOCK64 };
 
 /* a machine with no system: the output and the status stay in memory, under these names */
 char __cbcrt_console[4096] = {0};
@@ -29,13 +30,13 @@ static u64 brk_now;
 /* its body is the translator's (raw-call): args[0] the number, args[1..6]; the result to args[0], the flag to args[1] */
 __attribute__((noinline)) void __cbcrt_raw(u64 *args) { args[0] = args[1]; }
 
-static s64 __cbcrt_call(int n, u64 a, u64 b, u64 c, u64 d)
+static s64 __cbcrt_call5(int n, u64 a, u64 b, u64 c, u64 d, u64 e)
 {
 	u64 v[7];
 	s64 r;
 	if (__cbcrt_os[NUM + n] == ~0ull)
 		return -38;
-	v[0] = __cbcrt_os[NUM + n]; v[1] = a; v[2] = b; v[3] = c; v[4] = d; v[5] = 0; v[6] = 0;
+	v[0] = __cbcrt_os[NUM + n]; v[1] = a; v[2] = b; v[3] = c; v[4] = d; v[5] = e; v[6] = 0;
 	__cbcrt_raw(v);
 	r = (s64)v[0];
 	if (__cbcrt_os[WORD] == 32) {
@@ -46,6 +47,8 @@ static s64 __cbcrt_call(int n, u64 a, u64 b, u64 c, u64 d)
 		r = -r;
 	return r;
 }
+
+static s64 __cbcrt_call(int n, u64 a, u64 b, u64 c, u64 d) { return __cbcrt_call5(n, a, b, c, d, 0); }
 
 static void __cbcrt_exit(int status)
 {
@@ -321,12 +324,23 @@ static s64 __cbcrt_map(u64 n)
 	return (s64)at; /* new pages are zeros, and none is given twice */
 }
 
-/* the bitcode's open flags as Linux's asm-generic ones; the machines whose own differ say so (OPEN_...) */
+/* the bitcode's open flags (src/isa/cbc/sys.lisp: the access mode and Linux's asm-generic ones) as the machine's */
+static u64 __cbcrt_open_flags(u64 f)
+{
+	u64 o = f & 3;
+	int i;
+	static const unsigned generic[4] = { 0100, 0200, 01000, 02000 };
+	for (i = 0; i < 4; i++)
+		if (f & generic[i]) o |= __cbcrt_os[CREAT + i];
+	return o;
+}
+
 static s64 __cbcrt_sys(u64 k, u64 *r, u64 sp)
 {
 	int bare = __cbcrt_os[OS] == 0, wb = (int)__cbcrt_os[WORD] / 8;
 	u64 i, j, argc, p;
 	s64 v;
+	sp += __cbcrt_os[ARGC];
 	switch (k) {
 	case 0:
 		__cbcrt_exit((int)r[0]);
@@ -339,15 +353,18 @@ static s64 __cbcrt_sys(u64 k, u64 *r, u64 sp)
 		return (s64)r[2];
 	case 3:
 		if (bare) return -38;
-		/* the numbers of the flags differ between machines: only what every Linux numbers alike */
-		if (r[1] & ~3ull) return -38;
-		if (__cbcrt_os[NUM + N_OPEN] == ~0ull) return __cbcrt_call(N_OPENAT, (u64)-100ll, r[0], r[1], r[2]);
-		return __cbcrt_call(N_OPEN, r[0], r[1], r[2], 0);
+		if (r[1] & ~03303ull) return -22;
+		if (__cbcrt_os[NUM + N_OPEN] == ~0ull) return __cbcrt_call(N_OPENAT, (u64)-100ll, r[0], __cbcrt_open_flags(r[1]), r[2]);
+		return __cbcrt_call(N_OPEN, r[0], __cbcrt_open_flags(r[1]), r[2], 0);
 	case 4:
 		return bare ? -9 : __cbcrt_call(N_CLOSE, r[0], 0, 0, 0);
 	case 5:
 		if (bare) return -9;
 		if (r[2] > 2) return -22;
+		if (__cbcrt_os[NUM + N_LLSEEK] != ~0ull) { /* the offset in halves, the result in memory */
+			v = __cbcrt_call5(N_LLSEEK, r[0], r[1] >> 32, (unsigned)r[1], (u64)(uptr)&p, r[2]);
+			return v < 0 ? v : (s64)p;
+		}
 		/* a 32-bit system's lseek takes a 32-bit offset */
 		if (wb == 4 && (s64)r[1] != (s64)(int)r[1]) return -22;
 		return __cbcrt_call(N_LSEEK, r[0], r[1], r[2], 0);
@@ -358,6 +375,11 @@ static s64 __cbcrt_sys(u64 k, u64 *r, u64 sp)
 	case 8: {
 		union { u64 d[2]; unsigned s[2]; } t;
 		if (bare || r[0] > 2) return -22;
+		if (__cbcrt_os[NUM + N_CLOCK64] != ~0ull) { /* a 64-bit time on a 32-bit machine */
+			v = __cbcrt_call(N_CLOCK64, r[0], (u64)(uptr)&t, 0, 0);
+			if (v == 0) { __cbcrt_put(r[1], 64, t.d[0]); __cbcrt_put(r[1] + 8, 64, t.d[1]); }
+			return v;
+		}
 		v = __cbcrt_call(N_CLOCK, r[0], (u64)(uptr)&t, 0, 0);
 		if (v == 0) {
 			u64 a = wb == 8 ? t.d[0] : t.s[0], b = wb == 8 ? t.d[1] : t.s[1];

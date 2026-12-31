@@ -47,7 +47,16 @@ status of the same program built by the host's compiler.
 
 Limits:
 
-* Files open for reading and writing of what is there: `open` with `O_CREAT` and the like gives `ENOSYS`, as each
-  Linux has its own numbers for them.
 * No threads, sockets or signals: those system calls give `ENOSYS`.
 * The program is linked for addresses below 2 GiB.
+
+## Tests
+
+The runners in `tests/xcc/mop` stand in for a kernel: they lay out the start's stack as Linux does and serve the system
+calls, with files in memory.
+
+    ctest -R mop_run_      # two programs for each machine, linked, and run where Unicorn's Python module or QEMU is
+    ctest -R mop_table_    # each entry of each table, on the ISA's own step function
+    ninja mop_solve_m68k   # the search again, into tools/cbcaot/mops/m68k.lisp
+
+`tools/cbcaot/solve/NAME.lisp` is all that is written by hand for a table: the ISA's step function and the registers.
