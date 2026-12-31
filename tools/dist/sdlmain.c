@@ -22,10 +22,11 @@
 int xspe_gui_main(int argc, char **argv);
 
 #if defined(SDL_PLATFORM_ANDROID)
-/* xcc's C library: the APK's assets/xcc/libc (dist.sh, the names in assets/xcc/libc.txt), copied at each start (some
-   200 KB, so an update's library replaces the last) to DATA/xcc/libc, which the app's builds give xcc as
-   --xcc-libc: xcc reads the library from a folder, and an app's assets are no files. xcc itself, cbcaot_a64 and its
-   runtime are the APK's lib/arm64-v8a, where an app may run its programs. An APK without xcc has no libc.txt */
+/* xcc's C library, and what xcc was made from (xcc.srcid, xcc.commit): the APK's assets/xcc/libc (apkxcc.sh, the names
+   in assets/xcc/libc.txt), copied at each start (some 200 KB, so an update's files replace the last) to DATA/xcc/libc,
+   which the app's builds give xcc as --xcc-libc: xcc reads the library from a folder, and an app's assets are no
+   files. xcc itself, cbcaot_a64 and its runtime are the APK's lib/arm64-v8a, where an app may run its programs. An APK
+   without xcc has no libc.txt */
 static const char *unpack_xcc_libc(const char *data)
 {
 	static char dir[PATH_MAX];

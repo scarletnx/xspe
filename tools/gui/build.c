@@ -1517,9 +1517,18 @@ static void xcc_sibling_path(const char *cc, const char *name, char *buf, size_t
 		snprintf(buf, size, "%s", name);
 }
 
-static void xcc_id_path(const char *cc, char *buf, size_t size)
+/* NAME (xcc.srcid, xcc.commit) as the package of CC holds it: beside CC, else in O's folder of xcc's library. An
+   Android app's xcc lies where the system puts libraries alone, so its package has the two files there (apkxcc.sh). */
+static void xcc_packed_path(const BuildOpts *o, const char *cc, const char *name, char *buf, size_t size)
 {
-	xcc_sibling_path(cc, "xcc.srcid", buf, size);
+	struct timespec t;
+	xcc_sibling_path(cc, name, buf, size);
+	if (mtime(buf, &t) == 0 || !o->xcc_libc || !*o->xcc_libc)
+		return;
+	char at[PATH_MAX];
+	int k = snprintf(at, sizeof at, "%s/%s", o->xcc_libc, name);
+	if (k > 0 && (size_t)k < sizeof at && mtime(at, &t) == 0)
+		snprintf(buf, size, "%s", at);
 }
 
 /* Read the first non-empty line of PATH, trim trailing CR, LF, space and tab, and store it in BUF. */
@@ -1610,7 +1619,7 @@ unknown:
 }
 
 /* When O->src holds other sources of xcc than BUNDLED_CC was made from, reuse or rebuild xcc in a shared sibling tool
-   folder. That is read by content where xcc.srcid lies beside BUNDLED_CC, else by the files' times.
+   folder. That is read by content where BUNDLED_CC's package holds xcc.srcid, else by the files' times.
    Returns 1 with OUT_CC set to the rebuilt xcc, 0 to keep BUNDLED_CC, or -1 on rebuild failure. */
 static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int allow_build, char *out_cc, size_t out_sz)
 {
@@ -1624,8 +1633,8 @@ static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int all
 		return 0;
 	int reb_ok = mtime(reb, &reb_ts) == 0 && (cc_is_shared_elf(reb) || prog_runs(reb));
 	char id[PATH_MAX], reb_id[PATH_MAX], why[PATH_MAX] = "";
-	xcc_id_path(bundled_cc, id, sizeof id);
-	xcc_id_path(reb, reb_id, sizeof reb_id);
+	xcc_packed_path(o, bundled_cc, "xcc.srcid", id, sizeof id);
+	xcc_sibling_path(reb, "xcc.srcid", reb_id, sizeof reb_id);
 	int differs = xcc_id_check(id, o->src, NULL, why, sizeof why);
 	if (differs == 0)
 		return 0;
@@ -1695,7 +1704,7 @@ static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int all
 		xcc_id_check(id, o->src, reb_id, NULL, 0);
 	if (rc != 0) {
 		char commit_path[PATH_MAX], packaged[PATH_MAX], tree_commit[PATH_MAX];
-		xcc_sibling_path(bundled_cc, "xcc.commit", commit_path, sizeof commit_path);
+		xcc_packed_path(o, bundled_cc, "xcc.commit", commit_path, sizeof commit_path);
 		if (!read_trim_line(commit_path, packaged, sizeof packaged))
 			snprintf(packaged, sizeof packaged, "unknown");
 		tree_git_commit(o->src, tree_commit, sizeof tree_commit);

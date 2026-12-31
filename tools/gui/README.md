@@ -96,7 +96,8 @@ ARM64 or desktop), the builder rebuilds `xcc` into a shared `.xcc-host` folder
 beside the kit build folder (`--aot-shared` on Android ARM64, invoked through
 `--run-kit`) and compiles the kit with the updated compiler and synced
 `tools/xcc/libc`. A package says what its `xcc` was made from in `xcc.srcid`
-beside it (`tools/xcc/srcid.cmake`, `tools/dist/dist.sh`), and then only the
+beside it (`tools/xcc/srcid.cmake`, `tools/dist/dist.sh`), or in the
+`--xcc-libc` folder (an Android app: `tools/dist/apkxcc.sh`), and then only the
 content counts; with no such file the files' times do, and the builder says so.
 
 `-D NAME=VALUE` sets a cache entry after the GUI's own entries, as `cmake -D`

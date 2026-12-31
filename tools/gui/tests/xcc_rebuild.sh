@@ -236,6 +236,43 @@ grep -q "bbbb111122223333444455556666777788889999" "$tmp/log3f" || { cat "$tmp/l
 grep -q "builds with the packaged xcc" "$tmp/log3f" || { cat "$tmp/log3f"; echo "FAIL: 3f: missing hint"; exit 1; }
 rm -f "$tmp/dist/xcc.srcid" "$tmp/dist/xcc.commit"
 
+# 3g. An Android package has nothing beside xcc: tools/dist/apkxcc.sh puts the two files into the library's folder, which
+# the app gives as --xcc-libc. The same sources with newer times make no rebuild, and a failed one names the commit.
+dist=$(cd "$(dirname "$0")/../../dist" && pwd)
+printf 'cccc111122223333444455556666777788889999\n' > "$tmp/apk.commit"
+printf 'int libc_part;\n' > "$tmp/old-libc/part.c"
+for f in tools/xcc/CMakeLists.txt tools/xcc/src/main.lisp tools/xcc/rebuilt_xcc.c; do
+	printf '%s  %s\n' "$(sha256sum "$tmp/src/$f" | cut -d' ' -f1)" "$f"
+done > "$tmp/apk.srcid"
+if sh "$dist/apkxcc.sh" "$tmp/old-libc" "$tmp/none.srcid" "$tmp/apk.commit" "$tmp/apk" 2> "$tmp/log3g"; then
+	echo "FAIL: 3g: packed without xcc.srcid"
+	exit 1
+fi
+sh "$dist/apkxcc.sh" "$tmp/old-libc" "$tmp/apk.srcid" "$tmp/apk.commit" "$tmp/apk"
+[ "$(cat "$tmp/apk/libc.txt")" = "$(printf 'part.c\nxcc.commit\nxcc.srcid')" ] || { cat "$tmp/apk/libc.txt"; echo "FAIL: 3g: the package's names"; exit 1; }
+touch -t 202001010000 "$tmp/dist/xcc"
+touch "$tmp/src/tools/xcc/CMakeLists.txt" "$tmp/src/tools/xcc/src/main.lisp"
+rm -rf "$tmp/build/.xcc-host"
+if "$builder" --src "$tmp/src" --build t1 hle --out "$tmp/build/t3g.hle" --xcc-libc "$tmp/apk/libc" \
+		-D "CMAKE_C_COMPILER=$tmp/dist/xcc" > "$tmp/log3g" 2>&1; then
+	cat "$tmp/log3g"
+	echo "FAIL: 3g: not built by the packaged xcc"
+	exit 1
+fi
+if grep -q "rebuilding xcc\|using rebuilt xcc" "$tmp/log3g"; then
+	cat "$tmp/log3g"
+	echo "FAIL: 3g: rebuilt xcc from the sources it was made from"
+	exit 1
+fi
+printf '%064d  %s\n' 0 "tools/xcc/CMakeLists.txt" > "$tmp/apk/libc/xcc.srcid"
+if "$builder" --src "$tmp/src_fail" --build t1 hle --out "$tmp/build/t3g.hle" --xcc-libc "$tmp/apk/libc" \
+		-D "CMAKE_C_COMPILER=$tmp/dist/xcc" > "$tmp/log3g" 2>&1; then
+	cat "$tmp/log3g"
+	echo "FAIL: 3g: rebuild failure exited zero"
+	exit 1
+fi
+grep -q "packaged xcc commit: cccc111122223333444455556666777788889999" "$tmp/log3g" || { cat "$tmp/log3g"; echo "FAIL: 3g: the packaged commit is not named"; exit 1; }
+
 # 4. cmk.c execute_process wrapping with __gui_cc_runkit=1 + __gui_xcc_libc + __gui_xcc_cbcaot
 cat > "$tmp/echo_self" <<'EOF'
 #!/bin/sh

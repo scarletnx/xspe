@@ -952,9 +952,7 @@ android)
 			[ -z "$tls" ] || [ $((tls)) -ge 64 ] || die "$f: its TLS segment is aligned to $tls, and Android on arm64" \
 				"needs 0x40; the NDK was $ANDROID_NDK"
 		done
-		mkdir -p "$a/assets/xcc/libc"
-		cp "$xaw"/xcc-a64/libc/*.c "$a/assets/xcc/libc/"
-		(cd "$a/assets/xcc/libc" && ls -- *.c) >"$a/assets/xcc/libc.txt"
+		sh "$tree/tools/dist/apkxcc.sh" "$xaw/xcc-a64/libc" "$stage/xcc.srcid" "$stage/xcc.commit" "$a/assets/xcc"
 	fi
 	sdlsrc=$(ls -d "$work/sdl3"/SDL3-*/ | head -n 1)
 	javac -nowarn -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d "$a/classes" \
