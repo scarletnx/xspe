@@ -68,8 +68,9 @@
 #ifndef CTIL_MAX_FRAME_SLOTS
 #define CTIL_MAX_FRAME_SLOTS (1u << 21)
 #endif
+/* nx lle with two recompilers (a64 of the a57, a32) keeps over 2 million, most of them GENSYMs */
 #ifndef CTIL_MAX_SYMBOLS
-#define CTIL_MAX_SYMBOLS (1u << 21)
+#define CTIL_MAX_SYMBOLS (1u << 22)
 #endif
 #ifndef CTIL_MAX_BIGNUMS
 #define CTIL_MAX_BIGNUMS (1u << 20)
