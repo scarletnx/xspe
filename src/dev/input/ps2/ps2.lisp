@@ -530,7 +530,11 @@
   :doc "the bytes to port 64h ([QEMU-PC] kbd_write_command); the byte that follows some of them goes to port 60h")
 
 (definsn i8042-command read-mode "00100000" (ctrl-reply c (kc-mode c) 0))
-(definsn i8042-command write-mode "01100000" (:then ((setf (kc-mode c) v))) (setf (kc-wcmd c) insn))
+(definsn i8042-command write-mode "01100000"
+  (:doc "the command byte's bit 2 is the status's system flag ([IBMAT] keyboard controller): cleared by a BIOS before a reset it
+decides on, and set after")
+  (:then ((setf (kc-mode c) v (kc-status c) (logior (logand (kc-status c) (wrap 32 (lognot +st-selftest+))) (logand v +st-selftest+)))))
+  (setf (kc-wcmd c) insn))
 (definsn i8042-command mouse-off "10100111" (setf (kc-mode c) (logior (kc-mode c) +mode-mouse-off+)))
 (definsn i8042-command mouse-on "10101000"
   (setf (kc-mode c) (logand (kc-mode c) (wrap 32 (lognot +mode-mouse-off+)))) (ob-fill c))
