@@ -947,6 +947,24 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>
                     -DPYTHON=${Python3_EXECUTABLE} -DSRC=${PROJECT_SOURCE_DIR}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_native -P ${cc_t}/a64native.cmake)
+            # AArch64 constant folding, b.cond-over-b inversion, and redundant ubfx 0,32 elimination
+            set(cc_a64_opt_args)
+            if(TARGET cbcaot AND TARGET cbcaot_rt)
+                list(APPEND cc_a64_opt_args "-DCBCAOT=$<TARGET_FILE:cbcaot>" "-DRT=$<TARGET_FILE:cbcaot_rt>" ${XSPE_CC_ARG})
+            elseif(CMAKE_C_COMPILER)
+                list(APPEND cc_a64_opt_args ${XSPE_CC_ARG})
+            endif()
+            if(TARGET ctil AND XSPE_A64_EL0)
+                list(APPEND cc_a64_opt_args "-DCTIL=$<TARGET_FILE:ctil>")
+                set(cc_a64_opt_eval "${XSPE_CORE};${XSPE_A64_EL0}")
+            else()
+                set(cc_a64_opt_eval "")
+            endif()
+            add_test(NAME xcc_a64_opt
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>
+                    ${cc_a64_opt_args} "-DA64_EVAL=${cc_a64_opt_eval}"
+                    -DPYTHON=${Python3_EXECUTABLE} -DSRC=${PROJECT_SOURCE_DIR}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_opt -P ${cc_t}/a64opt.cmake)
         endif()
         if(XSPE_PLATFORM STREQUAL "unix" AND NOT WIN32)
             add_test(NAME cbcaot_a64_veneer

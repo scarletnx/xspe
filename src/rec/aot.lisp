@@ -123,7 +123,7 @@
                     rec-aot-fp-own-p rec-aot-fp-own rec-aot-fp-live-mask rec-aot-fp-int-in rec-aot-fp-int-out
                     rec-aot-extra-suspend-p
                     rec-aot-recolour rec-aot-switches rec-aot-switch
-                    rec-aot-windows rec-aot-window-weight))
+                    rec-aot-windows rec-aot-window-weight rec-aot-peephole))
 (defun syslin-reset () nil)
 (defun rec-aot-sys-native (k) (declare (type u32 k) (ignore k)) nil)
 (defun idiom-reset () nil)
@@ -145,6 +145,7 @@
 ;; tools/cbcaot/winpass.lisp: the function's known constants and windows, and a window's weight in the frame's plan
 (defun rec-aot-windows (lo hi) (declare (type u64 lo hi) (ignore lo hi)) nil)
 (defun rec-aot-window-weight (w wt) (declare (type u64 w) (type u32 wt) (ignore w wt)) nil)
+(defun rec-aot-peephole (n) (declare (type u32 n) (ignore n)) nil)
 
 (defun aot-word (a)
   "the 64-bit little-endian word at A of this program's flat memory"
@@ -1309,6 +1310,7 @@
             *aot-nfix* *aot-last-fall-nfix*
             fall 1))
     (setq *aot-last-fall-ok* 0)
+    (rec-aot-peephole n)
     (aot-veneers *rec-pos*)
     (cond ((and (rec-aot-native-call-p) (/= *aot-ret-pc* 0)) nil) ; the call before it returns right here
           ((and (rec-aot-native-call-p) (= *rec-aot-frame* 1) (= (logand m 36) 0)) nil) ; no function's, no loop's
