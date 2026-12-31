@@ -95,6 +95,7 @@
 (defconstant +v-db+ 1)
 (defconstant +v-bp+ 3)
 (defconstant +v-of+ 4)
+(defconstant +v-br+ 5)
 (defconstant +v-ud+ 6)
 (defconstant +v-nm+ 7)
 (defconstant +v-df+ 8)
