@@ -27,9 +27,16 @@
                 collect (insn-index i))))
     `(defun ,fn-name (idx)
        (declare (type (signed-byte 32) idx))
-       (case idx
-         ,@(when limm-indices `((,limm-indices 1)))
-         (t 0)))))
+       ;; a bit for each index, 64 to a word: a CASE of some hundred keys is a long search in an interpreter
+       (if (< idx 0)
+           0
+           (ldb (byte 1 (logand idx 63))
+                (the (unsigned-byte 64)
+                     (case (ash idx -6)
+                       ,@(loop for w from 0 to (floor (reduce #'max limm-indices :initial-value 0) 64)
+                               for bits = (loop for i in limm-indices when (= (floor i 64) w) sum (ash 1 (mod i 64)))
+                               unless (= bits 0) collect `(,w ,bits))
+                       (t 0))))))))
 
 (define-arc-limm-table arc32-limm-p arc32)
 (define-arc-limm-table arc16-limm-p arc16)
