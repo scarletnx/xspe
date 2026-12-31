@@ -23,13 +23,16 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-gc-pipe ()
     "the GameCube's bus map's line with :append: (EA SIZE ORDER BUF COUNT OPEN), EA its address in the last, uncached,
-     view of MEM1's DBATs; nil where the map has none"
-    (destructuring-bind (name options lines) (core:find-busmap (rec-gc "GC"))
-      (declare (ignore name))
-      (let ((line (find-if (lambda (l) (getf (cdddr l) :append)) lines)))
-        (when line
-          (list* (+ (car (last (getf (rec-code-watch-of :sys.gc "rec-gc-pipe") :views))) (second line))
-                 (third line) (getf options :order) (getf (cdddr line) :append)))))))
+     view of MEM1's DBATs; nil where the map has none or the build is of another machine (a build with no bus map has
+     no FIND-BUSMAP to name, so it is looked for here)"
+    (let ((find (find-symbol "FIND-BUSMAP" :core)) (gc (rec-gc "GC")))
+      (when (and find (fboundp find) gc)
+        (destructuring-bind (name options lines) (funcall find gc)
+          (declare (ignore name))
+          (let ((line (find-if (lambda (l) (getf (cdddr l) :append)) lines)))
+            (when line
+              (list* (+ (car (last (getf (rec-code-watch-of :sys.gc "rec-gc-pipe") :views))) (second line))
+                     (third line) (getf options :order) (getf (cdddr line) :append)))))))))
 
 ;; the PS3 LLE's hooks in an interpreted instruction of a block: its block's instructions before it passed, and after
 ;; it whether the block must be left; elsewhere nothing
