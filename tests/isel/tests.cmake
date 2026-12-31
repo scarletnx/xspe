@@ -1543,6 +1543,11 @@ xspe_eval_test(isel_a64tiles ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
     ${XSPE_ISEL_A64} ${CMAKE_CURRENT_LIST_DIR}/a64tiles.lisp)
 set_tests_properties(isel_a64tiles PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_a64tiles OPTS --workers ${XSPE_CTIL_WORKERS})
+# A64 host memory forms (*a64-memory-forms* and a64-derive-v128-memory-forms) under both el0 and a57 (:mmu)
+xspe_eval_test(isel_a64_el0_memforms ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_A64} ${CMAKE_CURRENT_LIST_DIR}/a64memforms.lisp)
+xspe_eval_test(isel_a64_a57_memforms ${XSPE_CORE} ${XSPE_A64_A57} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_A64} ${CMAKE_CURRENT_LIST_DIR}/a64memforms.lisp)
 # the PS3's pairs onto A64, the auto pairs "ppca64" and "spua64": their plans searched in parts ahead of isel_ppca64,
 # isel_spua64 and rec_spua64 by the fixtures rec_spua64_*_search (tests/rec/tests.cmake, tests/rec/spua64plans.lisp),
 # whose files these are, so that a test reading them first finds the parts' plans in the search cache

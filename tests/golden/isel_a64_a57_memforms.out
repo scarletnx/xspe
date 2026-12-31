@@ -1,0 +1,6 @@
+gpr 8: ldrb-reg / strb-reg
+gpr 16: ldrh-reg / strh-reg
+gpr 32: ldr-32-reg / str-32-reg
+gpr 64: ldr-64-reg / str-64-reg
+v128 128: ldr-v-q-reg / str-v-q-reg
+[exit 0]
