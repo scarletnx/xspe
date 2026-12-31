@@ -4,3 +4,7 @@ scrub 5 2
 leave 0 0
 wheel 1 1 2 1
 spring 1
+pad 0
+nx-sym 1 1
+dlg-fit 1 1
+deep 1

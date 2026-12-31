@@ -1,4 +1,4 @@
-;;;; scan.lisp - the games in the user's folders: every file with a game's ending, two folders deep, as in the C menu.
+;;;; scan.lisp - the games in the user's folders: every file with a game's ending, up to eight folders deep.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A game is a record in one store of bytes: its format, the number of its folder (from 1), its path's length in 16 bits, the
@@ -6,6 +6,7 @@
 (in-package :gui.xmb)
 
 (defconstant max-games 4000 "the C menu's number too")
+(defconstant scan-max-depth 8 "folders deep beneath each configured games folder (packed in low 4 bits)")
 (defconstant games-room #x100000 "the bytes for their records")
 (declaim (type (simple-array u32 (4001)) *game-at* *game-more*) (type u32 *games-at* *games-used*))
 (defparameter *game-at* (make-array 4001 :element-type 'u32 :initial-element 0))
@@ -45,7 +46,7 @@
 (defparameter *scan-gen* 0)
 
 (defun looked-into (ui path n f)
-  "1 when the N-byte folder PATH was looked into for a folder of games before the F-th one: it is that one, or one or two below it"
+  "1 when the N-byte folder PATH was looked into for a folder of games before the F-th one: it is that one, or within SCAN-MAX-DEPTH below it"
   (declare (type xmb ui) (type u32 path n f))
   (loop for i from 1 below f do
     (let* ((other (folder-at ui i)) (k (if (= other 0) 0 (cstr-len other slot-size))) (deep 0))
@@ -54,7 +55,7 @@
       (when (and (> k 0) (<= k n) (dotimes (c k t) (when (/= (mem-read 8 (+ path c)) (mem-read 8 (+ other c))) (return nil)))
                  (or (= k n) (separator (mem-read 8 (+ path k))) (separator (mem-read 8 (+ other (- k 1))))))
         (loop for c from k below n do (when (and (separator (mem-read 8 (+ path c))) (< (+ c 1) n)) (setq deep (+ deep 1))))
-        (when (<= deep 2) (return-from looked-into 1)))))
+        (when (<= deep scan-max-depth) (return-from looked-into 1)))))
   0)
 
 (defun look-later (ui path n depth f)
@@ -66,7 +67,7 @@
     (setq *short-of* short-of-folders)
     (return-from look-later nil))
   (copy-text (+ *names-at* *to-look-used*) path n)
-  (setf (aref *entry-at* *to-look*) (+ (* 4 *to-look-used*) depth))
+  (setf (aref *entry-at* *to-look*) (+ (ash *to-look-used* 4) depth))
   (setq *to-look* (+ *to-look* 1) *to-look-used* (+ *to-look-used* n 1))
   nil)
 
@@ -121,7 +122,7 @@
 (defun look-into (ui i f)
   "the I-th folder that was to be looked into, for the folder of games F -> 1, or 0: the search is over"
   (declare (type xmb ui) (type u32 i f))
-  (let* ((path (+ *names-at* (ash (aref *entry-at* i) -2))) (depth (logand 3 (aref *entry-at* i))) (n (cstr-len path slot-size))
+  (let* ((path (+ *names-at* (ash (aref *entry-at* i) -4))) (depth (logand 15 (aref *entry-at* i))) (n (cstr-len path slot-size))
          (at (if (separator (mem-read 8 (+ path (- n 1)))) n (+ n 1))) (whole (slot-address ui 24))) ; (FOLDER-AT has slot 3)
     (declare (type u32 path depth n at whole))
     (when (>= (+ at 2) slot-size) (return-from look-into 1))
@@ -141,7 +142,7 @@
         (when (and (< (+ at len 1) slot-size) (= 1 (child-name p len)) (/= 46 (mem-read 8 p)))
           (mem-write 8 (+ p len) 0)
           (if (logbitp 16 r)
-              (when (< depth 2) (look-later ui whole (+ at len) (+ depth 1) f))
+              (when (< depth scan-max-depth) (look-later ui whole (+ at len) (+ depth 1) f))
               (let ((format (format-of ui p len)))
                 (declare (type u32 format))
                 (when (and (< format format-count) (= 0 (game-add ui whole (+ at len) at format f))) (return 0)))))))))

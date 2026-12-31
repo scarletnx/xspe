@@ -1660,6 +1660,7 @@ bar: [Games] Home consoles Handhelds Arcade Computers Other machines Making Mess
 > item A long name = .CUE
     about: Disc image (.cue)
   item Alone = .BIN
+  item Four = .CUE
   item Three = .CUE
   item Two = .CUE
   item Games folders = 1 folder

@@ -972,7 +972,7 @@ static void fe_games_in(Fe *a, const char *dir, int depth, int di)
 		if (stat(p, &st))
 			continue;
 		if (S_ISDIR(st.st_mode)) {
-			if (depth < 2)
+			if (depth < 8)
 				fe_games_in(a, p, depth + 1, di);
 			continue;
 		}
