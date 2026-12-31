@@ -1235,11 +1235,11 @@
         ((= local 1) 3)
         (t 0)))
 
-(defmacro rec-region-wait (fn key)
-  "in the recompiler of two that does not own the region, in the function FN, whose block of KEY did not fit: when it is the region that is full, FN
-   leaves the wish to the region's owner and returns no block"
+(defmacro rec-region-wait (fn key cause)
+  "in the recompiler of two that does not own the region, in the function FN, whose block of KEY did not fit for CAUSE
+   (rec-full-cause): when it is the region that is full, FN leaves the wish to the region's owner and returns no block"
   (when (rec-two-p)
-    `(when (and (not (rec-main-p)) (= (rec-full-cause *rec-pos* 0) 1))
+    `(when (and (not (rec-main-p)) (= ,cause 1))
        (setq rec-kit:*region-full* 1)
        (return-from ,fn (rec-no-block ,key)))))
 
@@ -1941,7 +1941,7 @@
       ;; the drop giving the one its code names to the next block
       (let ((slot (rec-commit-block key n entry mask cell)))
         (when (and (= slot +rec-no-room+) (= drop 1))
-          (rec-region-wait rec-translate-key key)
+          (rec-region-wait rec-translate-key key (rec-full-cause *rec-pos* 0))
           (rec-reset-for (rec-full-cause *rec-pos* 0))
           (when (= *rec-chain* 1)
             (setq cell (if (or (= *rec-blk-known* 1) (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
@@ -1996,9 +1996,9 @@
                  (gen *rec-gen*) (cause *rec-room-cause*))
             (declare (type u32 s r gen) (type u8 cause))
             (host-rec-unlock)
-            (if (= r +rec-no-room+)
-                (rec-room gen cause)
-                (return r)))))))
+            (unless (= r +rec-no-room+) (return r))
+            (rec-region-wait rec-lookup-key key cause)
+            (rec-room gen cause))))))
 
 (declaim (notinline rec-lookup)) ; a define-rec-guest guest makes its own (ppcx86.lisp)
 (defun rec-lookup (pc)
