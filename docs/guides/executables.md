@@ -43,6 +43,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `csky` | 32-bit, 252 | little | passes `all.c` on xspe's own step function |
 | `arc` | 32-bit, 93 | little | passes `all.c` on xspe's own step function |
 | `rx` | 32-bit, 173 | little | passes `all.c` on xspe's own step function |
+| `fr` | 32-bit, 84 | big | passes `all.c` on xspe's own step function |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
 passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that
