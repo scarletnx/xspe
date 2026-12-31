@@ -139,7 +139,10 @@
           (sub (or (e 'sub d s)
                    ;; d - s = ~(~d + s)
                    (let ((x (mope-set (e 'xori d) (1- (ash 1 w)) w))) (mope-seq w x (e 'add d s) x))))
-          ((and or xor add) (e op d s))
+          (and (or (e 'and d s)
+                   ;; VAX has d and not s alone: s is inverted for it, and put back
+                   (let ((x (mope-set (e 'xori s) (1- (ash 1 w)) w))) (mope-seq w x (e 'bic d s) x))))
+          ((or xor add) (e op d s))
           ((ldc stc)
            (let ((direct (if (eq op 'ldc) (e 'ld d 'c) (e 'st d 'c))))
              (if (and direct (mop-c-bias mach))

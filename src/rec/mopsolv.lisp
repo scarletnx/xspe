@@ -8,6 +8,7 @@
 ;;;;
 ;;;;   (add d s) (sub d s) (and d s) (or d s) (xor d s)   d = d op s, W bits
 ;;;;   (mov d s)                                           d = s
+;;;;   (bic d s)                                           d = d and not s (where no (and d s) is)
 ;;;;   (shl d k) (shr d k)                                 a constant shift, one encoding for each k found
 ;;;;   (ld d b) (st s b)         slot                      the word at b + slot, in the memory's order
 ;;;;   (ldb d a) (stb s a)       slot                      a byte, zero-extended
@@ -182,7 +183,8 @@
                         (is 'mov s) (is 'add (+ x s)) (is 'sub (- x s))
                         (when (and (= (logand y 255) (gethash (mopm-areg m) *mop-back*)) (= (ash y -8) (ash x -8)))
                           (return-from mop-classify (mop-one (list 'ldbm dn (mop-name m 3)))))
-                        (is 'and (logand x s)) (is 'or (logior x s)) (is 'xor (logxor x s))))))
+                        (is 'and (logand x s)) (is 'or (logior x s)) (is 'xor (logxor x s))
+                        (is 'bic (logandc2 x s))))))
          (loop for (base . bn) in (list (cons (mopm-areg m) 3) (cons (mopm-creg m) 4))
                do (let ((b0 (gethash base *mop-back*)))
                     (cond ((= y (mop-mem m base wb)) (return-from mop-classify (mop-one (list 'ld dn (mop-name m bn)))))
@@ -214,7 +216,7 @@
         (st (return-from mop-expect (values after nil (list (logand mask (+ sv const)) wb x))))
         (stb (return-from mop-expect (values after nil (list (logand mask (+ sv const)) 1 (logand x 255)))))
         (mov (d sv)) (add (d (+ x sv))) (sub (d (- x sv))) (and (d (logand x sv))) (or (d (logior x sv)))
-        (xor (d (logxor x sv))) (shl (d (ash x sv))) (shr (d (ash x (- sv))))
+        (xor (d (logxor x sv))) (bic (d (logandc2 x sv))) (shl (d (ash x sv))) (shr (d (ash x (- sv))))
         (ld (d (mop-mem m (logand mask (+ sv const)) wb)))
         (ldb (d (mop-byte (logand mask (+ sv const)))))
         (ldbm (d (logior (logandc2 x 255) (mop-byte (logand mask (+ sv const))))))
@@ -226,6 +228,7 @@
 
 (defun mop-holds (m key const bytes steps)
   "do BYTES do KEY, from fresh states?"
+  (mop-forget-pages)
   (prog1 (mop-holds-1 m key const bytes steps)
     (setf (mopm-code m) #x4000)))
 
@@ -320,7 +323,7 @@
                 (cs (loop for k from -1 to 19
                           append (remove-if-not (lambda (c) (and (or (member op '(ldb ldbs ldbm stb)) (zerop (mod c wb))) (> (+ b c) 0)))
                                                 (if (< k 0) (list 0) (list (ash 1 k) (- (ash 1 k))))))))
-           (dolist (c cs) (dotimes (i wb) (mop-poke (+ b c i) (mop-random 8))))
+           (dolist (c cs) (dotimes (i wb) (mop-poke (+ b c i) (if (eq op 'stb) (logxor 255 (logand x 255)) (mop-random 8)))))
            (mop-put-code m bytes)
            (let* ((got (mop-run m bytes before steps)) (y (and got (nth di got)))
                   (hits (and got
@@ -394,7 +397,7 @@
 (defun mop-field-values (m insn f)
   (let* ((name (first f)) (w (third f)) (fix (assoc (symbol-name name) (mopm-fix m) :test #'string=)))
     (declare (ignore insn))
-    (cond (fix (if (listp (cdr fix)) (cdr fix) (list (cdr fix))))
+    (cond (fix (if (listp (cdr fix)) (remove-if (lambda (v) (>= v (ash 1 w))) (cdr fix)) (list (cdr fix))))
           ((<= w 3) (loop for i below (ash 1 w) collect i))
           ((<= w (mopm-regw m)) (remove-if (lambda (v) (>= v (ash 1 w))) (remove-duplicates (append (mopm-numbers m) (list 0 (1- (ash 1 w)))))))
           (t (list 0 1 6)))))
@@ -444,6 +447,12 @@
   (let ((before (mop-state m)) (nl (length (mopm-nop m))))
     ;; the low bits 0, so that a small constant shows and an address is one
     (dotimes (k 3) (setf (nth k before) (logandc2 (nth k before) 7)))
+    ;; a store of the byte that is there already does not show
+    (dotimes (k (length before))
+      (unless (<= 3 k 4)
+        (dotimes (n 2)
+          (when (member (logand (nth k before) 255) (list (mop-byte (mopm-areg m)) (mop-byte (mopm-creg m))))
+            (setf (nth k before) (logxor (nth k before) (ash 8 n)))))))
     (loop for steps from 1 to (1+ (mopm-settle m))
           do (multiple-value-bind (after pc) (mop-run m bytes before steps)
                (unless after (return nil))
@@ -562,8 +571,12 @@
 
 (defun mop-coupled-try (m isa i regs free d k)
   "I with register D in the fields REGS, and every one of FREE over what a shift by K can want of it; -> did one shift by K?"
-  (let* ((w (mopm-word m)) (vals (remove-duplicates (list 0 (1- w) k (- w k) (- w 1 k)))) (hit nil)
+  (let* ((w (mopm-word m)) (vals (list 0 (1- w) k (- w k) (- w 1 k))) (hit nil)
          (keys (list (list 'shl (nth d (mopm-names m)) k) (list 'shr (nth d (mopm-names m)) k))) (base (insn-match i)))
+    ;; an amount of 6 bits may lie in two fields, the low 5 and a 1, or with its top bit last (PowerPC's MD form)
+    (setq vals (remove-duplicates
+                (append vals (when (= w 64)
+                               (cons 1 (loop for v in vals append (list (logand v 31) (logior (ash (logand v 31) 1) (ash v -5)))))))))
     (dolist (f (mop-fields m i))
       (let ((fix (assoc (symbol-name (first f)) (mopm-fix m) :test #'string=)))
         (when (and fix (integerp (cdr fix))) (setq base (logior base (ash (cdr fix) (second f)))))))
@@ -590,12 +603,16 @@
     (dolist (isa (mopm-isas m))
       (dolist (i (isa-insn-list isa))
         (let ((fs (remove-if-not (lambda (f) (and (<= 3 (third f) 8) (not (assoc (symbol-name (first f)) (mopm-fix m) :test #'string=))))
-                                 (mop-fields m i))))
+                                 (mop-fields m i)))
+              (bits (remove-if-not (lambda (f)
+                                     (and (= w 64) (= (third f) 1)
+                                          (not (assoc (symbol-name (first f)) (mopm-fix m) :test #'string=))))
+                                   (mop-fields m i))))
           (when (and (<= 4 (length fs) 5) (mop-wanted-p m i))
             (setq *mop-insn* (insn-name i))
             (loop for (a . more) on fs
                   do (dolist (b more)
-                       (let* ((regs (list a b)) (free (remove a (remove b fs))))
+                       (let* ((regs (list a b)) (free (append (remove a (remove b fs)) bits)))
                          (when (mop-coupled-try m isa i regs free 0 5)
                            (dotimes (d 3)
                              (loop for k from 1 below w do (mop-coupled-try m isa i regs free d k)))))))))))))
