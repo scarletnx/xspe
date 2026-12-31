@@ -69,3 +69,8 @@
 (defmach-linux "alpha" (1 3 4 45 450 6 19 10 456 17 20 420)
   :mops "alpha" :machine #x9026 :page 65536
   :trap (#x83 0 0 0) :args (x0 x1 x2 x3 x4) :results (x0 x4 x7) :err :flag)
+
+;; EM_MICROBLAZE 189. brki r14,8: r12 the number, r5 to r10; r3 the result, -errno
+(defmach-linux "microblaze" (1 3 4 5 295 6 19 10 301 45 20 265)
+  :mops "microblaze" :machine 189 :page 65536
+  :trap (#xB9 #xCC 0 8) :args (x0 x1 x2 x3 x4) :results (x7 x7 x8) :err :negative)

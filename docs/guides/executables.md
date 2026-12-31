@@ -25,7 +25,12 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `ppc32` | 32-bit, 20 | big | passes in Unicorn |
 | `la64` | 64-bit, 258 | little | passes in `qemu-system-loongarch64 -M none` |
 | `rv32` | 32-bit, 243 | little | passes in Unicorn |
-| `rv64`, `arm` | 243, 40 | little | declared, table not solved yet |
+| `rv64` | 64-bit, 243 | little | passes in Unicorn |
+| `or1k` | 32-bit, 92 | big | passes in `qemu-system-or1k -M none` |
+| `alpha` | 64-bit, 0x9026 | little | passes in `qemu-system-alpha -M none` (EV67), on page tables the runner writes |
+| `microblaze` | 32-bit, 189 | big | passes in `qemu-system-microblaze -M none` |
+| `arm` | 32-bit, 40 | little | declared, table not solved yet |
+| `s390x` | 64-bit, 22 | big | declared, table not solved yet |
 | `sparc32` | 32-bit, 2 | big | passes in Unicorn; the runner itself does the `addx` after a trap, since Unicorn gives no access to the carry |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files.

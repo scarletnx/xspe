@@ -172,11 +172,11 @@
                     (let ((x (mop-entry name (list op r 'a)))) (and x (mope-set x 0 (first (gethash name *mops*)))))))))
 
   (defun mop-c-bias (mach)
-    "how far into the state C points for its loads and stores to reach 4096 bytes: 0 or 2048; nil: they do not"
+    "how far into the state C points for its loads and stores to reach 4096 bytes: 0, 2048 or the last word; nil: they do not"
     (let* ((name (getf mach :mops)) (w (first (gethash name *mops*))) (wb (/ w 8)) (es nil))
       (dolist (r '(t0 t1 t2)) (push (mop-entry name (list 'ld r 'c)) es) (push (mop-entry name (list 'st r 'c)) es))
       (and (notany #'null es)
-           (dolist (b '(0 2048) nil)
+           (dolist (b (list 0 2048 (- 4096 wb)) nil)
              (when (every (lambda (e) (mope-covers-p e (- b) (- 4096 b) wb w)) es) (return b))))))
 
   (defun mach-ops (mach)

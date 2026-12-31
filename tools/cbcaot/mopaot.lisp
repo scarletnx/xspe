@@ -196,6 +196,20 @@
               (setq r (logand mask (- r (ash 1 k))))
               (setq r (logand mask (+ r (ash 1 k))))))))))
 
+(defmacro say-op-name (o)
+  "the name of operation O"
+  `(cond ,@(loop for k in core::*mop-ops* for i from 0
+                 collect `((= ,o ,i) (say ,(format nil "~{~(~A~)~^ ~}" (if (consp k) k (list k))))))
+         (t (say "a shift"))))
+
+(defun unfit (o v)
+  "operation O has no bits for the constant V: the machine's table is at fault, or the place this one was asked for"
+  (declare (type u32 o) (type u64 v))
+  (when (= *bad* 0)
+    (say "cbcaot_mop: the constant ") (host-write-hex v 16) (say "h does not fit the operation ") (say-op-name o) (host-newline))
+  (setq *bad* 1)
+  nil)
+
 (defun op-put (o v)
   "operation O with the constant V: the encoding's bytes, the bits flipped that add up to V"
   (declare (type u32 o) (type u64 v))
@@ -214,14 +228,14 @@
             (dotimes (i n)
               (let ((s (+ p 11 (* 4 i)))) (declare (type u32 s))
                 (when (and (= (aref *pool* (+ s 2)) k) (or (= best n) (= (aref *pool* (+ s 3)) 0))) (setq best i))))
-            (when (= best n) (fail "a constant does not fit its operation") (return))
+            (when (= best n) (unfit o v) (return))
             (let* ((s (+ p 11 (* 4 best))) (bit (pool-u16 s)) (a (+ +code+ start (ash bit -3))))
               (declare (type u32 s bit) (type u64 a))
               (mem-write 8 a (logxor (mem-read 8 a) (ash 1 (logand bit 7))))
               (if (= (aref *pool* (+ s 3)) 0)
                   (setq r (logand mask (- r (ash 1 k))))
                   (setq r (logand mask (+ r (ash 1 k)))))))))
-      (when (/= r 0) (fail "a constant does not fit its operation"))))
+      (when (/= r 0) (unfit o v))))
   nil)
 
 (defmacro alu (o d s) "operation O (a name) on T registers D and S (constants)"
