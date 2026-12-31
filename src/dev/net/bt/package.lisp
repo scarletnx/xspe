@@ -6,4 +6,5 @@
   (:export
     #:bt-hci #:make-bt-hci #:bt-attach #:bt-service #:bt-tick #:bt-hold #:bt-held #:bt-inq-left
     #:bt-kind #:bt-bdaddr #:bt-baud #:bt-patch-bytes #:bt-patched #:bt-commands #:bt-unknown #:bt-scan
+    #:bt-nkeys
     #:+bt-generic+ #:+bcm4356a3+))

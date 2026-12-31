@@ -22,11 +22,23 @@ ok the patch's 8 bytes counted, launched
 ok Read_Local_Version_Information: the patch's build, 92 (005Ch)
 ok Update UART Baud Rate (FC18h) to 3 000 000
 ok FD98h as Horizon 23.0.0's bt sends it: Command Complete, Status 0
+ok FD90h as it sends it after the stored link keys: Command Complete, Status 0
 ok Write_Simple_Pairing_Debug_Mode 0 (1804h): Status 0
 bt: command FCC2h (0 bytes) is not described: Unknown HCI Command
 ok an undescribed vendor command (FCC2h): Unknown HCI Command (01h)
 bt: command 0405h (13 bytes) is not described: Unknown HCI Command
 ok an undescribed command (Create_Connection, 0405h): Unknown HCI Command
+ok Supported_Commands octet 6: the three commands of the stored link keys (5, 6, 7), Set_Event_Filter (0)
+ok Delete_Stored_Link_Key, all, with none stored: 0 deleted
+ok Write_Stored_Link_Key, two keys in 45 bytes: 2 written
+ok Read_Stored_Link_Key, all: an event for each, then room for 16, 2 read
+ok a key for an address already there replaces it: 1 written, still 2
+ok HCI_Reset keeps them
+ok Delete_Stored_Link_Key of the first: 1 deleted, the second still found
+ok an address that is not there: 0 read, 0 deleted
+ok two keys said, one sent: Invalid HCI Command Parameters (12h), none written
+ok eleven keys, then eight: room for four of these after the twelve there, 16 in all
+ok the reset line drops them
 ok HCI_Inquiry (GIAC, 1.28 s, no limit): Command Status 0
 ok before 1.28 s: nothing
 ok at 1.28 s: Inquiry_Complete, Status 0, no device found

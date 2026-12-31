@@ -55,6 +55,11 @@
 ;;;;         what the chip returns)*: answered Unknown HCI Command, bt stops
 ;;;;         at once with the message "getbuf: out of buffers" and asks for
 ;;;;         fatal:u, so the real chip takes it.
+;;;;   FD90h (1 byte, 01; Horizon 23.0.0's bt sends it after the stored link
+;;;;         keys of the paired controllers): the same, named by no public
+;;;;         document, acknowledged *(unverified: what the chip returns)*:
+;;;;         answered Unknown HCI Command, bt's request to its driver fails
+;;;;         and btm turns the chip off and on once and asks for fatal:u.
 ;;;; Any other vendor command is not described: Unknown HCI Command (the
 ;;;; bt sysmodule goes on past FC16h, FC6Eh, FC79h, FCC3h, FCE9h, FD53h
 ;;;; answered so).
@@ -98,6 +103,7 @@
   (setf (bt-patch-bytes bt) (+ (bt-patch-bytes bt) (max 4 (bt-plen bt)) -4))
   (bt-ok bt l insn) 1)
 (definsn bcm-hci fd98 "1111110110011000" (:doc "FD98h: named by no public document") (bt-ok bt l insn) 1)
+(definsn bcm-hci fd90 "1111110110010000" (:doc "FD90h: named by no public document") (bt-ok bt l insn) 1)
 (definsn bcm-hci launch-ram "1111110001001110" (:doc "FC4Eh: the patch marked launched")
   (setf (bt-patched bt) 1 (bt-hci-rev bt) #x005C)
   (say 2 "bt: patch of " (udec (bt-patch-bytes bt)) " bytes launched (acknowledged, not run)")

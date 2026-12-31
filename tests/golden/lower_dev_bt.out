@@ -5,4 +5,8 @@ ok HCI_Reset: 7 bytes: 07
 ok 04 0E 04 01 03 0C 00: C0301040E04
 ok Read_Local_Version_Information: 15 bytes: 0F
 ok 04 0E 0C 01 01 10 00 08: 8001001010C0E04
+ok Write_Stored_Link_Key, one key: 8 bytes: 08
+ok 04 0E 05 01 11 0C 00 01: 1 written: 1000C1101050E04
+ok Delete_Stored_Link_Key of it: 9 bytes: 09
+ok 04 0E 06 01 12 0C 00 01: 1 deleted: 1000C1201060E04
 failures: 0

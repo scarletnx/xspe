@@ -44,6 +44,15 @@
 ;;;; features and their pages, the buffer sizes, BD_ADDR), and the LE
 ;;;; controller's setup (its event mask, buffers, features, states, random
 ;;;; address, advertising and scanning, the filter accept list, LE_Rand).
+;;;;
+;;;; The stored link keys (HCI_Read, Write and Delete_Stored_Link_Key,
+;;;; 0C0Dh, 0C11h, 0C12h; their fields as [LINUXHCIH] has them): a host
+;;;; hands the controller the keys of the devices paired before. +BT-KEYS+
+;;;; are kept *(how many a chip has room for is the chip's: unverified)*, a
+;;;; key for an address already there replaces it, and a write answers how
+;;;; many it took. A read gives an HCI_Return_Link_Keys event (15h) for each
+;;;; key, the key itself as zeros: the event never tells it. HCI_Reset keeps
+;;;; them *(unverified)*, the reset line drops them.
 ;;;; A parameter written is kept and read back; a parameter not yet written
 ;;;; reads its default from [BTCORE54] Vol 4 Part E 6 (the page timeout
 ;;;; 2000h, the connection accept timeout 1F40h, the page scan interval
@@ -77,6 +86,10 @@
 
 (defconstant +bt-generic+ 0)             ; the values of BT-RESET-IDENTITY, no vendor command
 (defconstant +bcm4356a3+ 1)              ; Broadcom (Cypress) BCM4356A3, the Switch's (bcm.lisp)
+
+;; KEYS holds +BT-KEYS+ of them, each 6 bytes of BD_ADDR and 16 of the key, as the commands carry them
+(defconstant +bt-keys+ 16)
+(defconstant +bt-key-len+ 22)
 
 (defconstant +bt-buf+ 260)               ; a command packet: its header (3) and 255 bytes of parameters
 
@@ -147,6 +160,9 @@
    :type (simple-array (unsigned-byte 8) (248)))
   (eir (make-array 241 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (241)))         ; FEC_Required and the 240 bytes
+  (keys (make-array 352 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (352)))         ; the stored link keys, +BT-KEYS+ of +BT-KEY-LEN+ bytes
+  (nkeys 0 :type (unsigned-byte 32))
   (inq-left 0 :type (unsigned-byte 64))  ; µs until the inquiry ends (0: none)
   (rand #x2545F4914F6CDD1D :type (unsigned-byte 64))     ; LE_Rand's generator
   ;; the vendor's state (bcm.lisp)
@@ -251,6 +267,92 @@
    zeros past the parameters"
   `(dotimes (k ,n) (setf (aref ,dst k) (if (< (+ ,i k) (bt-plen ,bt)) (bt-p8 ,bt (+ ,i k)) 0))))
 
+;;; ---- the stored link keys ---------------------------------------------------------------------
+
+(defun bt-key-find (bt at)
+  "the place of the stored key whose BD_ADDR is the parameters' at AT, BT-NKEYS when there is none"
+  (declare (type bt-hci bt) (type u32 at))
+  (let ((found (bt-nkeys bt)))
+    (declare (type u32 found))
+    (dotimes (k (bt-nkeys bt))
+      (let ((same 1))
+        (declare (type u32 same))
+        (dotimes (j 6)
+          (unless (= (aref (bt-keys bt) (+ (* k +bt-key-len+) j)) (bt-p8 bt (+ at j))) (setq same 0)))
+        (when (= same 1) (setq found k))))
+    found))
+
+(defun bt-key-store (bt at)
+  "the BD_ADDR and the key of the parameters at AT stored -> 1, 0 when there is no room"
+  (declare (type bt-hci bt) (type u32 at))
+  (let ((k (bt-key-find bt at)))
+    (declare (type u32 k))
+    (cond ((>= k +bt-keys+) 0)
+          (t (dotimes (j +bt-key-len+)
+               (setf (aref (bt-keys bt) (+ (* k +bt-key-len+) j)) (bt-p8 bt (+ at j))))
+             (when (= k (bt-nkeys bt)) (setf (bt-nkeys bt) (+ k 1)))
+             1))))
+
+(defun bt-key-drop (bt k)
+  "the stored key K dropped, those after it moved down"
+  (declare (type bt-hci bt) (type u32 k))
+  (setf (bt-nkeys bt) (- (bt-nkeys bt) 1))
+  (loop for j of-type u32 from (* k +bt-key-len+) below (* (bt-nkeys bt) +bt-key-len+)
+        do (setf (aref (bt-keys bt) j) (aref (bt-keys bt) (+ j +bt-key-len+))))
+  nil)
+
+(defun bt-key-return (bt l k)
+  "an HCI_Return_Link_Keys event with the BD_ADDR of the stored key K, the key as zeros"
+  (declare (type bt-hci bt) (type serial-link l) (type u32 k))
+  (bt-ev-begin bt #x15)
+  (bt-r8 bt 1)
+  (dotimes (j 6) (bt-r8 bt (aref (bt-keys bt) (+ (* k +bt-key-len+) j))))
+  (dotimes (j 16) (bt-r8 bt 0))
+  (bt-ev-send bt l))
+
+(defun bt-keys-read (bt l op)
+  "HCI_Read_Stored_Link_Key: BD_ADDR (6), Read_All (1) -> the events, then Status, Max_Num_Keys (2), Num_Keys_Read (2)"
+  (declare (type bt-hci bt) (type serial-link l) (type u32 op))
+  (let ((n 0) (k (bt-key-find bt 0)))
+    (declare (type u32 n k))
+    (cond ((= (bt-p8 bt 6) 1)
+           (setq n (bt-nkeys bt))
+           (dotimes (i n) (bt-key-return bt l i)))
+          ((< k (bt-nkeys bt))
+           (setq n 1)
+           (bt-key-return bt l k)))
+    (bt-cc bt op 0)
+    (bt-rn bt +bt-keys+ 2)
+    (bt-rn bt n 2)
+    (bt-ev-send bt l)))
+
+(defun bt-keys-write (bt l op)
+  "HCI_Write_Stored_Link_Key: Num_Keys_To_Write (1), then BD_ADDR (6) and Link_Key (16) of each -> Status,
+   Num_Keys_Written (1). More keys than the parameters hold: Invalid HCI Command Parameters (12h), nothing stored"
+  (declare (type bt-hci bt) (type serial-link l) (type u32 op))
+  (let ((n (bt-p8 bt 0)) (done 0))
+    (declare (type u32 n done))
+    (cond ((> (+ 1 (* n +bt-key-len+)) (bt-plen bt)) (bt-cc bt op #x12))
+          (t (dotimes (i n) (setq done (+ done (bt-key-store bt (+ 1 (* i +bt-key-len+))))))
+             (bt-cc bt op 0)))
+    (bt-r8 bt done)
+    (bt-ev-send bt l)))
+
+(defun bt-keys-delete (bt l op)
+  "HCI_Delete_Stored_Link_Key: BD_ADDR (6), Delete_All (1) -> Status, Num_Keys_Deleted (2)"
+  (declare (type bt-hci bt) (type serial-link l) (type u32 op))
+  (let ((n 0) (k (bt-key-find bt 0)))
+    (declare (type u32 n k))
+    (cond ((= (bt-p8 bt 6) 1)
+           (setq n (bt-nkeys bt))
+           (setf (bt-nkeys bt) 0))
+          ((< k (bt-nkeys bt))
+           (setq n 1)
+           (bt-key-drop bt k)))
+    (bt-cc bt op 0)
+    (bt-rn bt n 2)
+    (bt-ev-send bt l)))
+
 (defun bt-next-rand (bt)
   "LE_Rand's next 64 bits: a xorshift64* generator, the same sequence on every run"
   (declare (type bt-hci bt))
@@ -297,6 +399,9 @@
    (bt-ok bt l op))
   (#x0C03 5 7 (bt-reset-state bt) (bt-ok bt l op))
   (#x0C05 6 0 (bt-ok bt l op))            ; HCI_Set_Event_Filter: no device is ever found to filter
+  (#x0C0D 6 5 (bt-keys-read bt l op))
+  (#x0C11 6 6 (bt-keys-write bt l op))
+  (#x0C12 6 7 (bt-keys-delete bt l op))
   (#x0C13 7 0 (bt-copy-param bt (bt-name bt) 0 248) (bt-ok bt l op))
   (#x0C14 7 1
    (bt-cc bt op 0)
@@ -417,8 +522,8 @@
   nil)
 
 (defun bt-reset-state (bt)
-  "HCI_Reset: the parameters at their defaults, no inquiry ([BTCORE54] Vol 4 Part E 7.3.2); BD_ADDR and a patch
-   stay (the chip's own memory, not the HCI's parameters)"
+  "HCI_Reset: the parameters at their defaults, no inquiry ([BTCORE54] Vol 4 Part E 7.3.2); BD_ADDR, the stored
+   link keys and a patch stay (the chip's own memory, not the HCI's parameters)"
   (declare (type bt-hci bt))
   (setf (bt-event-mask bt) #x00001FFFFFFFFFFF (bt-event-mask2 bt) 0 (bt-le-mask bt) #x1F
         (bt-scan bt) 0 (bt-page-timeout bt) #x2000 (bt-ca-timeout bt) #x1F40
@@ -434,7 +539,7 @@
   "the chip as it starts: its kind's identity, every parameter at its default, no patch"
   (declare (type bt-hci bt))
   (setf (bt-baud bt) 0 (bt-patch-bytes bt) 0 (bt-patched bt) 0 (bt-sleep-mode bt) 0 (bt-pcm bt) 0
-        (bt-state bt) 0 (bt-n bt) 0 (bt-need bt) 0)
+        (bt-state bt) 0 (bt-n bt) 0 (bt-need bt) 0 (bt-nkeys bt) 0)
   (bt-reset-identity bt)
   (when (= (bt-kind bt) +bcm4356a3+) (bcm4356a3-identity bt))
   (bt-supported bt)
