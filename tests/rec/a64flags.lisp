@@ -9,7 +9,8 @@
 ;;;;      ADCS's own dead outgoing NZCV when overwritten afterwards;
 ;;;;   3. Keeps NZCV live (0) before an interpreted fallback instruction (NOP);
 ;;;;   4. Re-emits exact architectural NZCV if early buffer truncation (*rec-code-limit*)
-;;;;      cuts a block before the overwriting flag setter.
+;;;;      cuts a block before the overwriting flag setter;
+;;;;   5. Hands NZCV to a reader right after its writer in the register, not through the state.
 
 (in-package :rec)
 
@@ -206,6 +207,22 @@
       (setq *rec-counting* 1)
       (host-write-string "8. mem-probe: ldr=") (host-write-udec mem-ldr)
       (host-write-string " add=") (host-write-udec mem-add) (host-newline)))
+
+  ;; 9. A reader right after the compare takes NZCV from the register it was stored from: CMP; CSEL is smaller than
+  ;; CSEL; CMP, which loads NZCV
+  (rec-reset)
+  (wmem-write 32 (+ +org+ 0) +cmp-w0-5+)
+  (wmem-write 32 (+ +org+ 4) +csel-w4-eq+)
+  (wmem-write 32 (+ +org+ 8) +brk-0+)
+  (check-run 9 0 0 0 111 222)
+  (let ((after *rec-pos*))
+    (declare (type u32 after))
+    (rec-reset)
+    (wmem-write 32 (+ +org+ 0) +csel-w4-eq+)
+    (wmem-write 32 (+ +org+ 4) +cmp-w0-5+)
+    (wmem-write 32 (+ +org+ 8) +brk-0+)
+    (check-run 9 0 0 0 111 222)
+    (host-write-string "9. forwarded: smaller=") (host-write-udec (if (< after *rec-pos*) 1 0)) (host-newline))
   0)
 
 #-ctil (main)

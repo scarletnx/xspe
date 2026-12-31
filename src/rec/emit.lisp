@@ -1022,6 +1022,12 @@
   (setq *rec-last-const-gpr* #xFFFF *rec-store-end* 0 *rec-store-dead* 0)
   nil)
 
+(defun rec-clear-const-gpr-only ()
+  "REC-CLEAR-CONST-GPR after an instruction whose code ends with a store that the next one may take from its register
+   (REC-STATE-OUT-FITS, no jump to its end): the store's fact stays, but not where the instruction may be skipped"
+  (if (rec-const-sure-p) (setq *rec-last-const-gpr* #xFFFF) (rec-clear-const-gpr))
+  nil)
+
 (defun rec-note-const-gpr (g val zero-gpr)
   "record that guest GPR G now holds static constant VAL (unless G is ZERO-GPR, AOT, or predicated)"
   (declare (type u16 g zero-gpr) (type u64 val))
@@ -1641,6 +1647,10 @@
                (rec-mov r *rec-store-src*)
                (return-from rec-ctx-access nil))
               ((and (= size 4) (= *rec-aot-frame* 0) (rec-emit-mov-zext r *rec-store-src* 32))
+               (return-from rec-ctx-access nil))
+              ;; a narrower store is noted only when its register holds the slot's value and nothing above it
+              ((and (< size 4) (= *rec-aot-frame* 0))
+               (rec-mov r *rec-store-src*)
                (return-from rec-ctx-access nil))))
       (when (and (= load 0) (= *rec-aot-frame* 1) (= size (rec-word-bytes)))
         (setq *rec-store-start* *rec-pos*))
@@ -1666,30 +1676,40 @@
         (rec-ctx-access (rec-slot-bytes width) 1 r off)
         r))
 
-    (defun rec-state-out (off width r)
-      "store the low WIDTH bits with zeros above them in the slot, unless all its tracked bits are dead"
-      (declare (type u32 off) (type u8 width r))
+    (defun rec-state-out-1 (off width r fits)
+      "REC-STATE-OUT and REC-STATE-OUT-FITS (FITS 1)"
+      (declare (type u32 off) (type u8 width r fits))
       (if (and (> width 0) (<= width 32)
                (rec-field-dead-p off (if (= width 32) #xFFFFFFFF (wrap 32 (- (ash (the u64 1) width) 1)))))
           (setq *rec-field-dead* (+ *rec-field-dead* 1))
-          (progn
+          (let ((store (rec-slot-bytes width)) (v r))
+            (declare (type u8 store v))
             (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
-            ,(if narrow-mem
-                 `(let ((store (rec-slot-bytes width)))
-                    (declare (type u8 store))
-                    (rec-ctx-access store 0 r off)
-                    (when (< width (* 8 store))
-                      (,narrow-mem store off (- (ash 1 width) 1)))
-                    (when (and (= off *rec-br-capture*) (= width (* 8 store))) (rec-emit-br-keep r)))
-                 `(let ((store (rec-slot-bytes width)) (v r))
-                    (declare (type u8 store v))
-                    (when (< width (* 8 store))
+            ,@(if narrow-mem
+                  `((rec-ctx-access store 0 v off)
+                    (when (and (= fits 0) (< width (* 8 store)))
+                      (,narrow-mem store off (- (ash 1 width) 1))))
+                  `((when (and (= fits 0) (< width (* 8 store)))
                       (,narrow ,scratch r width)
                       (setq v ,scratch))
-                    (rec-ctx-access store 0 v off)
-                    (when (= off *rec-br-capture*) (rec-emit-br-keep v))))
+                    (rec-ctx-access store 0 v off)))
+            ;; the register is the slot's value whole: a read right after it takes the register
+            (when (and (= fits 1) (< store 4))
+              (setq *rec-store-end* *rec-pos* *rec-store-off* off *rec-store-size* store
+                    *rec-store-src* v *rec-store-index* *rec-insn-index*))
+            (when (and (= off *rec-br-capture*) ,(if narrow-mem `(= width (* 8 store)) t)) (rec-emit-br-keep v))
             (when (= off (rec-npc-off)) (setq *rec-npc-set* 1))))
       nil)
+
+    (defun rec-state-out (off width r)
+      "store the low WIDTH bits with zeros above them in the slot, unless all its tracked bits are dead"
+      (declare (type u32 off) (type u8 width r))
+      (rec-state-out-1 off width r 0))
+
+    (defun rec-state-out-fits (off width r)
+      "REC-STATE-OUT of a register that holds WIDTH bits and nothing above them (gen.lisp's PLAN-UWIDTH shows it)"
+      (declare (type u32 off) (type u8 width r))
+      (rec-state-out-1 off width r 1))
 
     ,@(unless custom-field
         `((defun rec-state-field-out (off pos width r bit)

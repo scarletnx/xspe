@@ -243,6 +243,37 @@
                                             (if (every #'eq new x) x new))))))))))
         (walk form))))
 
+  (defun dpb-drop-dead-base (x w)
+    "when X is a chain of constant-byte DPBs covering every bit in [0, W),
+     replace its base with 0 (under (wrap W ...), the old base is dead); in a
+     general register (W up to 64) fields that do not overlap are or'ed at
+     their places, with no bit to clear under them, unless all are whole
+     bytes: those may be a lane map (isel's ROLL-LANES reads the DPBs); in
+     each arm of a choice too"
+    (when (and (consp x) (eq (car x) 'if) (= (length x) 4))
+      (let ((a (dpb-drop-dead-base (third x) w)) (b (dpb-drop-dead-base (fourth x) w)))
+        (return-from dpb-drop-dead-base
+          (if (and (eq a (third x)) (eq b (fourth x))) x `(if ,(second x) ,a ,b)))))
+    (let ((covered 0) (full (1- (ash 1 w))) (parts nil) (apart (<= w 64)) (bits nil))
+      (labels ((walk (e)
+                 (if (and (consp e) (eq (car e) 'dpb) (= (length e) 4)
+                          (consp (third e)) (eq (car (third e)) 'byte)
+                          (integerp (second (third e))) (integerp (third (third e))))
+                     (let* ((sz (second (third e))) (pos (third (third e)))
+                            (mask (ash (1- (ash 1 sz)) pos)))
+                       (when (/= 0 (logand mask (logior covered (lognot full)))) (setq apart nil))
+                       (when (/= 0 (mod sz 8)) (setq bits t))
+                       (unless (eql (second e) 0) (push `(ash (wrap ,sz ,(second e)) ,pos) parts))
+                       (setq covered (logior covered (logand mask full)))
+                       (if (= covered full)
+                           `(dpb ,(second e) ,(third e) 0)
+                           `(dpb ,(second e) ,(third e) ,(walk (fourth e)))))
+                     e)))
+        (let ((r (walk x)))
+          (cond ((/= covered full) x)
+                ((and apart bits) (if parts (reduce (lambda (a b) `(logior ,a ,b)) parts) 0))
+                (t r))))))
+
   (defun pack-dpb-lanes (w lanes)
     "Build (wrap 128 (dpb l0 (byte w 0) ... 0)) from LANES of width W."
     (let ((acc 0))

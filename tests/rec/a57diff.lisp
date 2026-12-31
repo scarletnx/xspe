@@ -1793,6 +1793,57 @@
                 +short-block+ turns turn rn ent ts st links (if ok "same" "DIFFER")))))
   nil)
 
+;;; ---- 12. Flags read right after they are written -----------------------------------------------------------
+(defun flag-block (first-cmp cond)
+  "SUBS X1, X2, X3 and CSEL X4, X5, X6, COND at +ORG+, the compare first (FIRST-CMP) or second, and a branch to the first"
+  (declare (type boolean first-cmp) (type (unsigned-byte 4) cond))
+  (rec-reset)
+  (put-word (+ +org+ (if first-cmp 0 4)) (a64w isa.a64::subs-addsub-shift-64 :rd 1 :rn 2 :rm 3 :shift 0 :imm6 0))
+  (put-word (+ +org+ (if first-cmp 4 0)) (logior (a64w isa.a64::csel-64 :rd 4 :rn 5 :rm 6 :cond 0) (ash cond 12)))
+  (put-word (+ +org+ 8) (a64w isa.a64::b-uncond :imm26 (wrap 26 -2)))
+  nil)
+
+(defun flag-run (a b rec-p)
+  "one turn of the block at +ORG+ on A and B -> the core's hash"
+  (declare (type u64 a b) (type boolean rec-p))
+  (clear-data)
+  (init-el1-mmu *b* +org+ 1)
+  (dotimes (r 31) (setf (aref (a64-x *b*) r) r))
+  (setf (aref (a64-x *b*) 2) a (aref (a64-x *b*) 3) b)
+  (one-turn *b* 3 rec-p)
+  (cpu-hash *b*))
+
+(declaim (type (simple-array u64 (6)) *flag-edges*))
+(defparameter *flag-edges*
+  (make-array 6 :element-type 'u64 :initial-contents
+              '(0 1 #x7FFFFFFFFFFFFFFF #x8000000000000000 #xFFFFFFFFFFFFFFFF #x100000000))
+  "the values at the flags' edges")
+
+(defun test-flag-forward ()
+  "each condition right after the compare that it reads, on pairs of the values at the flags' edges; and the block is
+   smaller than the other order's, whose CSEL loads the flags, where the condition's first read is of the flags: it takes
+   them from the register"
+  (setup-pt +org+)
+  (let ((bad 0) (n 0) (small 0))
+    (declare (type u32 bad n small))
+    (dotimes (cond 16)
+      (flag-block nil cond)
+      (flag-run 0 0 t)
+      (let ((apart *rec-pos*))
+        (declare (type u32 apart))
+        (flag-block t cond)
+        (flag-run 0 0 t)
+        (when (< *rec-pos* apart) (setq small (+ small 1))))
+      (dotimes (i 36)
+        (let ((a (aref *flag-edges* (floor i 6))) (b (aref *flag-edges* (mod i 6))))
+          (declare (type u64 a b))
+          (setq n (+ n 1))
+          (unless (= (flag-run a b nil) (flag-run a b t)) (setq bad (+ bad 1))))))
+    (unless (and (= bad 0) (= small 10)) (setq *fail-count* (+ *fail-count* 1)))
+    (format t "flags read right after the compare, ~D cases: ~D differ, ~D of 14 conditions take them from the register~%"
+            n bad small))
+  nil)
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   (test-el3-el1-el0)
@@ -1825,6 +1876,7 @@
   (test-short-turns 40 19)
   (test-short-turns 9 100)
   (test-short-turns 3 240)
+  (test-flag-forward)
   (if (= *fail-count* 0) 0 1))
 
 #-ctil (main)

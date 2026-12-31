@@ -3130,6 +3130,45 @@
                              (rec-patch-rel32 skip))
                            (setq *rec-call-result* res)))))))))))
 
+  (defun plan-uwidth (p)
+    "n when scalar plan P leaves a value in [0, 2^n) in its register, read from its tiles' bodies (isel's UWIDTH),
+     else nil"
+    (case (car p)
+      (:leaf (isel::uwidth (second p)))
+      (:static (let ((a (plan-uwidth (third p))) (b (plan-uwidth (fourth p)))) (and a b (max a b))))
+      (:op
+       (let ((tile (and (not (eq (second p) :when)) (eq (third p) :i64) (tile-of (second p)))) (values nil) (widths nil))
+         (when tile
+           (loop for x in (getf tile :params) for k in (fourth p) for c in (cddddr p)
+                 for n = (and (eq (car c) :leaf) (integerp (second c)) (second c))
+                 ;; an immediate no encoding changes: non-negative, its top bit clear
+                 do (if (and n (consp k) (eq (car k) :imm) (< -1 n (ash 1 (1- (second k)))))
+                        (push (cons x n) values)
+                        (push (cons x (and (eq k :i64) (plan-uwidth c))) widths)))
+           (let ((isel::*uwidth-leaf* (lambda (x) (and (symbolp x) (cdr (assoc x widths))))))
+             (isel::uwidth (isel::simp (sublis values (getf tile :body))))))))
+      (t nil)))
+
+  (defun plan-fits-p (plan width)
+    "does scalar PLAN leave a value of a slot of WIDTH bits, less than a whole number of bytes, with nothing above it?"
+    (and (integerp width) (< 0 width 16) (/= width 8)
+         (let ((w (plan-uwidth plan))) (and w (<= w width)))))
+
+  (defun fits-store-write (writes)
+    "the slot write of WRITES that REC-STATE-OUT-FITS commits, when the next instruction may take it from its register:
+     no other write jumps over code (a trap, a call, a write under a condition, a store), else nil"
+    (and (every (lambda (w) (and (member (caar w) '(:gpr :slot)) (not (then-write-p w)))) writes)
+         (find-if (lambda (w) (and (eq (caar w) :slot) (eq (plan-kind (car w) (cdr w)) :i64) (plan-fits-p (cdr w) (third (car w)))))
+                  writes)))
+
+  (defun fits-store-last (commit writes)
+    "COMMIT, the forms of WRITES' commits, with that of FITS-STORE-WRITE last, so that no other comes between it and the
+     next instruction"
+    (if (fits-store-write writes)
+        (flet ((it-p (x) (find 'rec-state-out-fits (flatten-symbols x))))
+          (append (remove-if #'it-p commit) (remove-if-not #'it-p commit)))
+        commit))
+
   (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p conservative-p early-trap)
     "GEN-VARIANT in the operand order bound"
     (let* ((writes (writes-pool-operands writes))
@@ -3256,7 +3295,8 @@
                                                                   (plan-npc-note-form plan))))
                                                    (if note
                                                        `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root) ,note)
-                                                       `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)))))
+                                                       `((,(if (plan-fits-p plan (third target)) 'rec-state-out-fits 'rec-state-out)
+                                                          (rec-state-off ,(second target)) ,(third target) ,root)))))
                                           (:field `((rec-state-field-out (rec-state-off ,(second target)) ,(third target)
                                                                          ,(fourth target) ,root ,(if (cc-root-p plan) 1 0))))
                                           (:fpr `((rec-state-out (rec-fpr-off ,(second target)) 64 ,root)))
@@ -3483,7 +3523,8 @@
                                (when (= ,use-cold 0) (rec-trap-begin))
                                (setq ,pre-dirty *rec-dirty* ,pre-vdirty *rec-vdirty* ,pre-fp *rec-fp-cur-word*)))
                         (if share (share-settle share (nreverse emit)) (nreverse emit))
-                        (if share (share-settle share (nreverse commit)) (nreverse commit))
+                        (let ((commit (fits-store-last (nreverse commit) writes)))
+                          (if share (share-settle share commit) commit))
                         (and calls '((rec-call-result-free)))
                         ;; the space's write hook, once the instruction's writes are in the state
                         (and (> stores 0) '((rec-space-store-check)))
@@ -5656,7 +5697,7 @@
                                                              fallback)))
                                       (post-const (append (if prod-rd
                                                               `((rec-note-const-gpr ,prod-rd (wrap 64 ,prod-expr) ,zero-gpr))
-                                                              '((rec-clear-const-gpr)))
+                                                              (if (fits-store-write (third v)) '((rec-clear-const-gpr-only)) '((rec-clear-const-gpr))))
                                                           (when writes-slot '((rec-seed-clear))))))
                                  `((and ,@(variant-cond-guards v))
                                    (if emit

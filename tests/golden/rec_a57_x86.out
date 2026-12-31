@@ -84,3 +84,4 @@ short turns: 61 words, 1 turns of 240, 240 ran in 8 runs, 0 turn steps, 0 interp
 short turns: 61 words, 40 turns of 19, 760 ran in 168 runs, 0 turn steps, 0 interpreted, 0 links to a short block, same
 short turns: 61 words, 9 turns of 100, 900 ran in 56 runs, 0 turn steps, 0 interpreted, 0 links to a short block, same
 short turns: 61 words, 3 turns of 240, 720 ran in 21 runs, 0 turn steps, 0 interpreted, 0 links to a short block, same
+flags read right after the compare, 576 cases: 0 differ, 10 of 14 conditions take them from the register

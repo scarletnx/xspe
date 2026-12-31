@@ -938,7 +938,9 @@ in a plan of its own. `guest-insn-flag-info` says which of them an
 instruction reads, writes and overwrites whole; `block-live-flags` walks a
 block backwards; `variant-for-live-flags` drops the writes of the dead
 ones: no host form, no cost. One form's carry or overflow as a value is the
-tile `(:cfout1 form)`, `(:ofout1 form)` (the form, SETB or SETO, MOVZX).
+tile `(:cfout1 form)`, `(:ofout1 form)` (the form, SETB or SETO, MOVZX). An
+instruction that writes every flag gives the fields or'ed at their places
+(core's `dpb-drop-dead-base`): there is no bit to clear under them.
 
 **Flags as registers** (flagview.lisp). A host with no flags (the CDC 6600, MIPS, RISC-V,
 the Alpha) holds each guest flag in a register of its own. For a guest

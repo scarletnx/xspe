@@ -767,24 +767,6 @@
                      `(bswap ,n ,leaf))
                     (t nil))))))))
 
-  (defun dpb-drop-dead-base (x w)
-    "when X is a chain of constant-byte DPBs covering every bit in [0, W),
-     replace its base with 0 (under (wrap W ...), the old base is dead)"
-    (let ((covered 0) (full (1- (ash 1 w))))
-      (labels ((walk (e)
-                 (if (and (consp e) (eq (car e) 'dpb) (= (length e) 4)
-                          (consp (third e)) (eq (car (third e)) 'byte)
-                          (integerp (second (third e))) (integerp (third (third e))))
-                     (let* ((sz (second (third e))) (pos (third (third e)))
-                            (mask (ash (1- (ash 1 sz)) pos)))
-                       (setq covered (logior covered (logand mask full)))
-                       (if (= covered full)
-                           `(dpb ,(second e) ,(third e) 0)
-                           `(dpb ,(second e) ,(third e) ,(walk (fourth e)))))
-                     e)))
-        (let ((r (walk x)))
-          (if (= covered full) r x)))))
-
   (defun roll-lanes (x)
     "X, (wrap N (dpb v (byte w pos) ... 0)) that writes every W-bit lane of N bits once, each V the
      same function of the same operands' lanes at its own place, as (vmap w (lambda params body)

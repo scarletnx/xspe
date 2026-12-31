@@ -6,3 +6,4 @@
 6. dead-adds64: dead=(15,0) contract=1 same-size=1
 7. trunc-retry: n=1 dead0=0
 8. mem-probe: ldr=1 add=0
+9. forwarded: smaller=1
