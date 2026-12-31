@@ -1,4 +1,4 @@
-machine gfx: state gfx, 490 registers
+machine gfx: state gfx, 503 registers
   primitive-topology count NIL width 8 (primitive topology)
   viewport-x count 16 width 32 (viewport x)
   viewport-count count NIL width 8 (viewport count)
@@ -23,7 +23,7 @@ dispatch (x y z): writes ((dispatch kind) (dispatch x) (dispatch y) (dispatch z)
   made by NIL
 dispatch-indirect (buffer offset): writes ((dispatch kind) (dispatch buffer) (dispatch offset) (dispatch serial))
   made by NIL
-copy-image (src-image dst-image dst-x dst-y dst-w dst-h src-x src-y src-w src-h dst-layer src-layer filter): writes ((copy-image src-image) (copy-image dst-image) (copy-image dst-x) (copy-image dst-y) (copy-image dst-w) (copy-image dst-h) (copy-image src-x) (copy-image src-y) (copy-image src-w) (copy-image src-h) (copy-image dst-layer) (copy-image src-layer) (copy-image filter) (copy-image serial))
+copy-image (src-image dst-image dst-x dst-y dst-w dst-h src-x src-y src-w src-h dst-layer src-layer filter flip-h flip-v): writes ((copy-image src-image) (copy-image dst-image) (copy-image dst-x) (copy-image dst-y) (copy-image dst-w) (copy-image dst-h) (copy-image src-x) (copy-image src-y) (copy-image src-w) (copy-image src-h) (copy-image dst-layer) (copy-image src-layer) (copy-image filter) (copy-image flip-h) (copy-image flip-v) (copy-image serial))
   made by NIL
 condition (mode invert address buffer offset): writes ((condition mode) (condition invert) (condition address) (condition buffer) (condition offset))
   made by NIL
