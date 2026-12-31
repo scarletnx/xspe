@@ -442,6 +442,14 @@
       (when (cdr out) (error "~A puts more than one GPR in flight (~S)" (insn-name i) out))
       (and out (mips-field-code (car out) i))))
 
+  (defun mips-parts-fit-p (i &rest parts)
+    "does each of PARTS, (proved variants . glue-reserved scratch registers) of the instruction I, have a variant that
+     fits? What the emitters leave out is said (REC-SAY-UNFIT)"
+    (let ((fit t))
+      (loop for (variants . held) in parts
+            do (let ((*rec-gen-held-temps* held)) (unless (rec-say-unfit i variants) (setq fit nil))))
+      fit))
+
   (defun load-defs (isa prefix)
     "the loads a block runs natively (the pair's :loads plans), PREFIX's:
      P-LOAD-BITS (the access's bits, 0 none), P-LOAD-ADDR (the address
@@ -453,9 +461,9 @@
     (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (decode (mips-decoder isa)))
       (dolist (row (isel:mips-rec-load-variants (rec-mips-isel-host) isa))
         (destructuring-bind (name n avs vvs) row
-          (let ((held (if (and (= (mips-limb-bits) 32) (= n 64)) 2 1)))
-            (when (and (some (fits-on isa) avs) (some (fits-on isa held) vvs))
-              (let* ((i (find-insn isa name)) (k (insn-index i))
+          (let ((i (find-insn isa name)) (held (if (and (= (mips-limb-bits) 32) (= n 64)) 2 1)))
+            (when (mips-parts-fit-p i (list* avs 0) (list* vvs held))
+              (let* ((k (insn-index i))
                      (info (isel:mips-load-info i))
                      (high (getf info :high))
                      (dest (getf info :dest))
@@ -504,7 +512,7 @@
           (let* ((i (find-insn isa name))
                  (info (isel:mips-store-info i))
                  (held (if (getf info :rmw) 2 1)))
-            (when (and (some (fits-on isa) avs) (some (fits-on isa held) vvs))
+            (when (mips-parts-fit-p i (list* avs 0) (list* vvs held))
               (let* ((k (insn-index i))
                      (high (getf info :high))
                      (fa (mips-rec-name prefix "STORE-ADDR/" (symbol-name name)))
@@ -549,10 +557,10 @@
                    (c (if (cdr traps) `(or ,@traps) (first traps)))
                    (variants (isel::with-mips-rec-leaves (key i)
                                (let ((plan (funcall (isel::mips-rec-host key isa :cond) i c)))
-                                 (and plan (isel::mips-rec-search key i (list (cons '(:keep 0) plan))))))))
-              (when (some (fits-on isa) variants)
-                (push (gen-emitter fn i variants) defs))
-              (push `(,(insn-index i) ,(if (some (fits-on isa) variants) `(progn (,fn insn emit) t) :none))
+                                 (and plan (isel::mips-rec-search key i (list (cons '(:keep 0) plan)))))))
+                   (fits (rec-say-unfit i variants)))
+              (when fits (push (gen-emitter fn i variants) defs))
+              (push `(,(insn-index i) ,(if fits `(progn (,fn insn emit) t) :none))
                     guards)))))
       (setq guards (nreverse guards))
       `(,@(nreverse defs)
@@ -731,7 +739,7 @@
                    ;; the derived pair's condition first (MIPS-AUTO-BRANCH-VARIANTS), else the block's glue's
                    (vs (or (and a (some (fits-on isa) a) a)
                            (second (assoc (insn-name i) variants))))
-                   (fits (and vs (some (fits-on isa) vs))))
+                   (fits (rec-say-unfit i vs)))
               (when (or always fits)
                 (unless always
                   (let ((fn (mips-rec-name prefix "BRANCH-COND/" (symbol-name (insn-name i)))))
@@ -779,7 +787,7 @@
     (let ((defs nil) (bits nil) (stores nil) (addrs nil) (values nil) (names nil) (decode (mips-decoder isa)))
       (dolist (row (isel:mips-rec-window-variants key isa))
         (destructuring-bind (name kind n avs vvs) row
-          (when (and (some (fits-on isa) avs) (some (fits-on isa) vvs))
+          (when (mips-parts-fit-p (find-insn isa name) (list* avs 0) (list* vvs 0))
             (let* ((i (find-insn isa name)) (k (insn-index i))
                    (fa (mips-rec-name prefix "WINDOW-ADDR/" (symbol-name name)))
                    (fv (mips-rec-name prefix "WINDOW-VALUE/" (symbol-name name))))
