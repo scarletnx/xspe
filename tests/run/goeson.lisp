@@ -7,12 +7,16 @@
 (defpackage :goesontest
   (:use :cl :core :lib :run))
 
+(in-package :core)
+(defhost host-test-pause ((on (unsigned-byte 32))) nil nil)
+
 (in-package :goesontest)
 
-(declaim (type u64 *opt-goes-on* *opt-rest-in-run* *opt-close-at* *frames* *insns* *rests* *asked* *limited* *wrong*) (type u8 *rest*))
+(declaim (type u64 *opt-goes-on* *opt-rest-in-run* *opt-close-at* *opt-pause-at* *frames* *insns* *rests* *asked* *limited* *wrong*) (type u8 *rest*))
 (defparameter *opt-goes-on* 0)
 (defparameter *opt-rest-in-run* 0)
 (defparameter *opt-close-at* 0)
+(defparameter *opt-pause-at* 0)
 (defparameter *frames* 0)
 (defparameter *insns* 0)
 (defparameter *rests* 0)       ; the rests that stopped the guest
@@ -24,7 +28,8 @@
 (define-machine-options "IMAGE: anything (the test machine boots nothing)"
   (:flag "--goes-on" *opt-goes-on* "the guest goes on after each run")
   (:flag "--rest-in-run" *opt-rest-in-run* "each run needs the machine at rest before its guest runs")
-  (:number "--close-at" *opt-close-at* "N" "the window is asked to close during frame N"))
+  (:number "--close-at" *opt-close-at* "N" "the window is asked to close during frame N")
+  (:number "--pause-at" *opt-pause-at* "N" "a pause that begins during frame N and is over before the guest is at rest"))
 
 (defun machine-boot () 0)
 (defun machine-frames () *frames*)
@@ -39,12 +44,14 @@
   (setq *frames* (+ *frames* 1) *insns* (+ *insns* (run-insns-left 100)))
   (when (= *opt-goes-on* 1) (setq *rest* 0))
   (when (= *frames* *opt-close-at*) (host-win-inject win-ev-close 0 0))
+  (when (= *frames* *opt-pause-at*) (core::host-test-pause 1))
   +run-go+)
 
 (defun machine-rest ()
   (when (= *rest* 0)
     ;; what the guest ran beside the loop since the last run
-    (setq *rest* 1 *rests* (+ *rests* 1) *insns* (+ *insns* 7)))
+    (setq *rest* 1 *rests* (+ *rests* 1) *insns* (+ *insns* 7))
+    (when (= *frames* *opt-pause-at*) (core::host-test-pause 0)))
   nil)
 
 (defun machine-window-ask ()

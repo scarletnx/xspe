@@ -1104,11 +1104,12 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
 
 (defun run-loop ()
   "run until a limit or the end, and bring the machine to rest -> the last stop code. A pause is a rest between two
-   such runs, so the pacer and the frame's table start anew after it"
+   such runs, so the pacer and the frame's table start anew after it. RUN-TURNS says +RUN-GO+ for a limit or a pause
+   alone, so with no limit reached it was a pause, also when that is over before the machine has come to rest"
   (loop
     (let ((stop (run-turns)))
       (machine-rest)
-      (unless (and (= stop +run-go+) (window-paused-p) (not (limit-reached-p)))
+      (unless (and (= stop +run-go+) (not (limit-reached-p)))
         (return stop))
       (run-paused))))
 
