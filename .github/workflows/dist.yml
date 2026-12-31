@@ -8,8 +8,8 @@
 #   prerelease (keeping the latest 14) and the rolling `nightly` prerelease.
 # - workflow_dispatch: manual run with selectable channel (`auto`, `edge`, `nightly`, `none`).
 #
-# Each archive holds: xcc (xcc.exe / XCC.EXE), xspe (the native Lisp menu + xmbtools with zero SDL on Linux and Windows,
-# xmb GUI with libgit2 auto-clone/update on macOS, xspe.apk on Android, xspe.app on iOS, XSPE.EXE + XSPE.COM + src/ on MS-DOS),
+# Each archive holds: xcc (xcc.exe / XCC.EXE), xspe (the native Lisp menu + xmbtools with zero SDL on Linux, macOS and
+# Windows, xspe.apk on Android, xspe.app on iOS, XSPE.EXE + XSPE.COM + src/ on MS-DOS),
 # LICENSE and README.
 #
 # All actions are pinned by commit SHA; external toolchains and dependencies (SDL 3, FreeType, libgit2, mbedTLS,

@@ -12,8 +12,8 @@
 #             linux-x86_64 and linux-arm64: Windows is issue #4410, macOS not tried
 #   sdk/      MinGW-w64 C headers, target libraries and licenses on windows-x86_64 and windows-arm64
 #   xspe      the GUI: the Lisp menu (xspe + xspe-x11 + xspe-wayland + xmbtools, zero SDL) on Linux, the Lisp menu
-#             (xspe.exe + xmbtools.exe, zero SDL) on Windows, xmb on macOS, xspe.apk on Android, xspe.app on iOS,
-#             XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
+#             (xspe.exe + xmbtools.exe, zero SDL) on Windows, the Lisp menu (xspe + xmbtools, zero SDL) on macOS,
+#             xspe.apk on Android, xspe.app on iOS, XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
 #             or when -S / --bundle-src is passed; libgit2-enabled GUIs clone and update src/ on demand
 #   LICENSE   COPYING, GPL-3.0-or-later
@@ -697,13 +697,13 @@ elif [ "$target" = windows-x86_64 ] || [ "$target" = windows-arm64 ]; then
 	sh "$tree/tools/dist/win-sdk.sh" "$LLVM_MINGW" "$triple" "$stage/sdk"
 fi
 
-# ---- SDL 3, FreeType and libgit2 (all GUI targets except MS-DOS; Linux and Windows build libgit2 only) ----
+# ---- SDL 3, FreeType and libgit2 (all GUI targets except MS-DOS; Linux, macOS and Windows build libgit2 only) ----
 
 deps=$work/deps
 pkgc='pkg-config'
 if [ "$os" != dos ]; then
 	if [ $sysdeps = 1 ]; then
-		if [ "$os" != windows ] && [ "$os" != linux ]; then
+		if [ "$os" != windows ] && [ "$os" != linux ] && [ "$os" != macos ]; then
 			pkg-config --exists sdl3 freetype2 || die "--system-deps: pkg-config has no sdl3 or no freetype2"
 		fi
 	else
@@ -735,7 +735,7 @@ if [ "$os" != dos ]; then
 				{ tail -n 40 "$work/$key.log" >&2; die "$key: the build failed"; }
 			cmake --install "$work/$key/build" >>"$work/$key.log" 2>&1 || die "$key: the install failed"
 		}
-		if [ "$os" != windows ] && [ "$os" != linux ]; then
+		if [ "$os" != windows ] && [ "$os" != linux ] && [ "$os" != macos ]; then
 			# shellcheck disable=SC2086
 			build_dep sdl3 -DSDL_SHARED=$sdl_shared -DSDL_STATIC=$sdl_static -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF \
 				-DSDL_EXAMPLES=OFF -DSDL_INSTALL_DOCS=OFF $sdl_extra
@@ -832,9 +832,31 @@ EOL
 	chmod +x "$stage/xspe"
 	;;
 macos)
-	echo "dist.sh: tools/gui: make xmb"
-	make -C "$gui" -j"$jobs" CC="$cc" HOSTCC="$hostcc" PKG_CONFIG="$pkgc" xmb
-	cp "$gui/xmb" "$stage/xspe"
+	xmbm=$work/xmb-macos
+	[ -n "$hostcc" ] || die "$target: Lisp menu needs a host C compiler for ctil (set CC_FOR_BUILD)"
+	echo "dist.sh: tools/gui/src: xspe_xmb_release (macos)"
+	# shellcheck disable=SC2086
+	cmake -S "$tree" -B "$xmbm" $gen -DXSPE_PLAN_SET=OFF -DCMAKE_C_COMPILER="$hostcc" \
+		-DCMAKE_BUILD_TYPE=Release -DXSPE_MACHINE=cbc -DXSPE_ENABLE_TESTING=OFF \
+		-DXSPE_XMB_RELEASE=macos >"$work/xmb-macos.log" 2>&1 || {
+		tail -n 20 "$work/xmb-macos.log" >&2
+		die "xspe_xmb_release (macos): the configure failed"
+	}
+	cmake --build "$xmbm" --target xspe_xmb_release -j "$jobs" >>"$work/xmb-macos.log" 2>&1 || {
+		tail -n 20 "$work/xmb-macos.log" >&2
+		die "xspe_xmb_release (macos): the build failed"
+	}
+	echo "dist.sh: $cc -O2 @xmb-macos/menu.rsp -> xspe"
+	# shellcheck disable=SC2086
+	$cc -O2 "@$xmbm/xmb-macos/menu.rsp" -o "$stage/xspe"
+	git2_cflags='' git2_libs=''
+	if [ "$have_libgit2" = 1 ]; then
+		git2_cflags="-DXSPE_HAVE_LIBGIT2 $($pkgc --cflags libgit2)"
+		git2_libs=$($pkgc --libs libgit2)
+	fi
+	echo "dist.sh: $cc -O2 @xmb-macos/builder.rsp -> xmbtools"
+	# shellcheck disable=SC2086
+	$cc -O2 "@$xmbm/xmb-macos/builder.rsp" $git2_cflags $git2_libs -o "$stage/xmbtools"
 	;;
 windows)
 	xmbw=$work/xmb-windows
@@ -1170,19 +1192,19 @@ macos)
 	if [ "$bundle_src" = 1 ]; then
 		start="Start it from this folder:
 
-    ./xspe --src src
+    ./xspe . xspe.conf
 
---src names the source tree, from which xspe makes a kit (an emulator for one
-console). $kitcc"
+xspe is the native Cocoa Lisp menu (zero SDL 3 or FreeType dependencies);
+xmbtools builds kits from src/ (or run ./xmbtools --build <console> --src src --out kit). $kitcc"
 	else
 		start="Start it from this folder:
 
     ./xspe
 
-On first launch, xspe downloads its source tree from GitHub into src/ using
-libgit2. Use Settings -> Update xspe sources (or ./xspe --sync ensure --src src)
-to pull updates from origin/main, or pass --src DIR for an existing checkout.
-$kitcc"
+xspe is the native Cocoa Lisp menu (zero SDL 3 or FreeType dependencies).
+On first launch, xspe downloads its source tree from GitHub into src/ via
+xmbtools (libgit2 + SecureTransport). Use Settings -> Update xspe sources
+(or ./xmbtools --sync ensure --src src) to pull updates from origin/main. $kitcc"
 	fi
 	start="$start
 
@@ -1264,6 +1286,9 @@ elif [ "$os" = linux ]; then
 	win_tools="
   xspe-x11      native X11 Lisp menu (x11_raw + x11_raw_hidraw, zero SDL)
   xspe-wayland  native Wayland Lisp menu (wayland_raw + wayland_raw_hidraw, zero SDL)
+  xmbtools      the kit builder and source updater (libgit2)"
+elif [ "$os" = macos ]; then
+	win_tools="
   xmbtools      the kit builder and source updater (libgit2)"
 fi
 if [ "$os" = dos ]; then

@@ -12,8 +12,8 @@ It has these programs:
   [tools/gui/src/README.md](src/README.md)): lowered to C99 by `ctil` with
   zero SDL 3 and zero FreeType dependencies, rendering directly onto each
   system's native window and input host (`XSPE_XMB_RELEASE`,
-  `XSPE_BUILD_XMB_LISP`). Linux and Windows release archives ship it as
-  `xspe` (`xspe-x11`, `xspe-wayland`) and `xspe.exe` beside `xmbtools`.
+  `XSPE_BUILD_XMB_LISP`). Linux, macOS, and Windows release archives ship it as
+  `xspe` (`xspe-x11`, `xspe-wayland`), `xspe`, and `xspe.exe` beside `xmbtools`.
   The target names (`xspe_xmb_lisp`, `XSPE_XMB_RELEASE`) stay from when it
   started as a Lisp rewrite of `xmb`.
 - **`xmbtools`** (`make xmbtools`, `builder.rsp`): the headless C kit builder
@@ -22,7 +22,7 @@ It has these programs:
   (see [Without a window](#without-a-window)).
 - **`xmb`** (`make xmb`, `make dos`): the legacy C cross-bar GUI on SDL 3 and
   FreeType (see [The cross-bar GUI](#the-cross-bar-gui)), still shipped for
-  macOS, Android, iOS, and MS-DOS VGA (`dosfe.c`, see [On MS-DOS](#on-ms-dos))
+  Android, iOS, and MS-DOS VGA (`dosfe.c`, see [On MS-DOS](#on-ms-dos))
   while those targets move to `tools/gui/src/`.
 
 The window in Motif's style on X11 and Windows, the dumb GUI, and the old

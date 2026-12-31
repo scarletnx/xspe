@@ -190,3 +190,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE
             -P ${CMAKE_CURRENT_LIST_DIR}/linux_release.cmake)
     set_tests_properties(gui_linux_release PROPERTIES RUN_SERIAL TRUE)
 endif()
+if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+   AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    include(${PROJECT_SOURCE_DIR}/tools/gui/src/release.cmake)
+    xspe_xmb_release_add(macos)
+    set(_gui_macos_darwin 0)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set(_gui_macos_darwin 1)
+    endif()
+    add_test(NAME gui_macos_release
+        COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_BINARY_DIR}
+            -DCC=${CMAKE_C_COMPILER} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-macos-release
+            -DDARWIN=${_gui_macos_darwin}
+            -P ${CMAKE_CURRENT_LIST_DIR}/macos_release.cmake)
+    set_tests_properties(gui_macos_release PROPERTIES RUN_SERIAL TRUE)
+endif()

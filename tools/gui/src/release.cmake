@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# XSPE_XMB_RELEASE=windows or linux_x11;linux_wayland: the Lisp menu as C for another system than this build's, for the
-# compilers of the releases (tools/dist/dist.sh): the C is one for every CPU of the system, so a release needs its
-# compiler and no CMake of its own.
+# XSPE_XMB_RELEASE=windows, macos, or linux_x11;linux_wayland: the Lisp menu as C for another system than this build's,
+# for the compilers of the releases (tools/dist/dist.sh): the C is one for every CPU of the system, so a release needs
+# its compiler and no CMake of its own.
 #   cmake -S . -B BUILD -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE="linux_x11;linux_wayland" && cmake --build BUILD --target xspe_xmb_release
 #   cc -O2 @BUILD/xmb-linux_x11/menu.rsp -o xspe-x11
 #   cc -O2 @BUILD/xmb-linux_wayland/menu.rsp -o xspe-wayland
 #   cc -O2 @BUILD/xmb-linux_x11/builder.rsp -o xmbtools
+#   cmake -S . -B BUILD -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE=macos && cmake --build BUILD --target xspe_xmb_release
+#   cc -O2 @BUILD/xmb-macos/menu.rsp -o xspe
+#   cc -O2 @BUILD/xmb-macos/builder.rsp -o xmbtools
 #   cmake -S . -B BUILD -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE=windows && cmake --build BUILD --target xspe_xmb_release
 #   x86_64-w64-mingw32-clang -O2 @BUILD/xmb-windows/menu.rsp -o xspe.exe
 #   x86_64-w64-mingw32-clang -O2 @BUILD/xmb-windows/builder.rsp -o xmbtools.exe
@@ -23,6 +26,12 @@ set(xmb_windows win32 win_raw rawinput_xinput_dll
     "CTIL_WINDOW_WIN|CTIL_WINDOW_WIN_RAW|CTIL_XINPUT|CTIL_XINPUT_DLL"
     "-static|-mwindows|-luser32|-lgdi32|-lwinmm|-lws2_32")
 set(xmb_windows_builder "win/winport.c" "-static|-lws2_32")
+
+set(xmb_macos unix cocoa cocoa_iokit
+    "unix/unix.c|unix/media.c|screen/screen.c|window/wincocoa.m|hid/hidcoc.c|unix/iokit.c"
+    "CTIL_WINDOW_COCOA|CTIL_COCOA_INPUT|CTIL_IOKIT_PADS_ONLY"
+    "-fno-objc-arc|-fblocks|-lm|-pthread|-framework|AppKit|-framework|QuartzCore|-framework|IOSurface|-framework|CoreGraphics|-framework|CoreFoundation|-framework|IOKit")
+set(xmb_macos_builder "" "-lm|-pthread")
 
 set(xmb_linux_x11 unix x11_raw x11_raw_hidraw
     "unix/unix.c|unix/media.c|screen/screen.c|window/winxraw.c|hid/hidxraw.c|unix/hidraw.c|unix/evdev.c"
@@ -57,7 +66,7 @@ function(xspe_xmb_release_add system)
         return()
     endif()
     if(NOT DEFINED xmb_${system})
-        message(FATAL_ERROR "XSPE_XMB_RELEASE=${XSPE_XMB_RELEASE}: ${system} is not described in tools/gui/src/release.cmake (windows, linux_x11, linux_x11_evdev, linux_wayland, linux_wayland_evdev are)")
+        message(FATAL_ERROR "XSPE_XMB_RELEASE=${XSPE_XMB_RELEASE}: ${system} is not described in tools/gui/src/release.cmake (windows, macos, linux_x11, linux_x11_evdev, linux_wayland, linux_wayland_evdev are)")
     endif()
     list(GET xmb_${system} 0 resolute)
     list(GET xmb_${system} 1 window)
