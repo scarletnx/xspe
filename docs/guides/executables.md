@@ -50,6 +50,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `mep` | 32-bit, 0xF00D | big | passes `all.c` on xspe's own step function |
 | `frv` | 32-bit, 0x5441 | big | passes `all.c` on xspe's own step function |
 | `nds32` | 32-bit, 167 | little | passes `all.c` on xspe's own step function |
+| `crx` | 32-bit, 114 | little | passes `all.c` on xspe's own step function |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
 passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that
