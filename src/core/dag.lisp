@@ -139,7 +139,7 @@
     "the sum of FN over the forms of PLAN, read at KIND, that its straight-line code has: a subplan (one number of IDS,
      a PLAN-ID-TABLE) read again at the same kind counts once where the kind is one of SHARED; of a static choice only
      the dearer branch by PRICE (a plan and its kind) counts, and what only one branch or a :when's effect has worked
-     out is not there for the forms after it"
+     out is not there for the forms after it. A form without a number is an error: two of them would count as one"
     (let ((seen (make-hash-table :test 'equal)) (added nil))
       (labels ((alone (p k)
                  (let ((mark added))
@@ -150,7 +150,8 @@
                      (if (eq (car p) :static)
                          (let ((a (third p)) (b (fourth p)))
                            (alone (cond ((null a) b) ((null b) a) ((>= (funcall price a k) (funcall price b k)) a) (t b)) k))
-                         (let ((key (and (member k shared) (cons k (gethash p ids)))))
+                         (let ((key (and (member k shared)
+                                         (cons k (or (gethash p ids) (error "PLAN-FORM-SUM: a form of ~S, read at ~S, has no number in IDS" (second p) k))))))
                            (cond ((and key (gethash key seen)) 0)
                                  (t (when key (push key added) (setf (gethash key seen) t))
                                     (+ (funcall fn p)

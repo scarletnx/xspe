@@ -1,0 +1,3 @@
+all numbered: 3 forms
+ctil: <src>/src/core/dag.lisp:<line>: PLAN-FORM-SUM: a form of NEG, read at :V128, has no number in IDS: (ERROR "PLAN-FORM-SUM: a form of ~S, read at ~S, has no number in IDS" (SECOND P) K)
+[exit 1]
