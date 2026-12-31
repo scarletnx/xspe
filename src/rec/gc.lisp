@@ -18,26 +18,25 @@
 ;; physical address; neither HID2[WPE] nor WPAR is read here, as the bus reads neither.
 (defmacro gc-data-change (cpu grain)
   (let ((pipe (rec-gc-pipe)))
-    `(let ((mapped 1) (wgp 0))
-       (declare (type u8 mapped wgp) (ignorable mapped))
+    `(let ((mapped 0) (wgp 0))
+       (declare (type u32 mapped) (type u8 wgp) (ignorable mapped))
        ,@(when (= sys.gc::+gc-wii+ 1)
            `((loop for p of-type u32 from sys.gc::+mem2-base+
                    below (+ sys.gc::+mem2-base+ sys.gc::+mem2-size+) by ,grain
-                   do (unless (and ,@(loop for v in (getf (rec-code-watch-of :sys.gc "gc-data-change") :views)
-                                           collect `(= (isa.ppc:ppc-translate ,cpu (logior ,v p) 0) p)))
-                        (setq mapped 0)
-                        (return)))))
+                   while (and ,@(loop for v in (getf (rec-code-watch-of :sys.gc "gc-data-change") :views)
+                                      collect `(= (isa.ppc:ppc-translate ,cpu (logior ,v p) 0) p)))
+                   do (setq mapped (+ mapped ,grain)))))
        ,@(when pipe
            (let ((ea (first pipe)))
              `((setq wgp (if (= (isa.ppc:ppc-translate ,cpu ,ea 0)
                                 ,(- ea (car (last (getf (rec-code-watch-of :sys.gc "gc-data-change") :views)))))
                              1 0)))))
        ;; A remap must retire direct accesses, but leaves MEM1 eligible.
-       (when (or ,@(when (= sys.gc::+gc-wii+ 1) '((/= mapped *rec-gc-mem2*)))
+       (when (or ,@(when (= sys.gc::+gc-wii+ 1) '((/= mapped *rec-gc-mem2-size*)))
                  ,@(when pipe '((/= wgp *rec-gc-wgp*))))
          (rec-reset)
          (rec-link-forget)
-         ,@(when (= sys.gc::+gc-wii+ 1) '((setq *rec-gc-mem2* mapped)))
+         ,@(when (= sys.gc::+gc-wii+ 1) '((setq *rec-gc-mem2-size* mapped)))
          ,@(when pipe '((setq *rec-gc-wgp* wgp)))))))
 
 (if-guest-profile

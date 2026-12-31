@@ -33,8 +33,19 @@
        ,@(loop for w in words for a from #x10000 by 4 collect `(mem-write 32 ,a ,w))
        (setq sys.gc::*insn-limit* ,(length words)))))
 
+(defmacro partial-mem2-program ()
+  (let ((words (isa.ppc:ppu-assemble
+                '((stw 6 0 3) (lwz 7 0 4) (stw 8 0 5) (lwz 9 0 5) (b 0))
+                #x80010200)))
+    `(progn
+       ,@(loop for w in words for a from #x10200 by 4 collect `(mem-write 32 ,a ,w))
+       (setq sys.gc::*insn-limit* (+ sys.gc::*insns* ,(length words))))))
+
 (defmacro stw-index ()
   (core::insn-index (find 'isa.ppc::stw (core::isa-insn-list 'isa.ppc::ppu) :key #'core::insn-name)))
+
+(defmacro lwz-index ()
+  (core::insn-index (find 'isa.ppc::lwz (core::isa-insn-list 'isa.ppc::ppu) :key #'core::insn-name)))
 
 (define-entry main "main" ()
   (sys.gc::gc-reset)
@@ -56,7 +67,7 @@
     (sys.gc::gc-gx-touch-range #x20000000 #x100)
     (ram-program)
     (setq *rec-enabled* 1 sys.gc::*cpi* 1)
-    (unless (and (rec-translated-p cpu) (= *rec-gc-mem2* 1)
+    (unless (and (rec-translated-p cpu) (= *rec-gc-mem2-size* sys.gc::+mem2-size+)
                  (= (logand (aref *rec-mask* (rec-lookup #x80010000)) #x1FFF) #x1FFF))
       (host-write-string "missing native access") (host-newline) (return-from main 1))
     (sys.gc::gc-run)
@@ -77,9 +88,33 @@
                  (= (mem-read 32 #x50000) #x89ABCDEF) (= (aref sys.gc::*code-lines* #x500) 0)
                  (= (rec-phys #x90040000) #xFFFFFFFF))
       (host-write-string "guard mismatch") (host-newline) (return-from main 1))
+    ;; Partial cached MEM2 (52 MiB via DBAT4 32 MiB + DBAT6 16 MiB + DBAT7 4 MiB, DBAT5 64 MiB uncached,
+    ;; matching SDK OSInit leaving top 12 MiB IOS area unmapped in cached view): the 52 MiB prefix stays
+    ;; native while accesses above it (D3400000h) fall back cleanly to the bus.
+    (setf (aref (ppu-spr cpu) 568) #x900003FF (aref (ppu-spr cpu) 569) #x10000002
+          (aref (ppu-spr cpu) 570) #xD00007FF (aref (ppu-spr cpu) 571) #x1000002A
+          (aref (ppu-spr cpu) 572) #x920001FF (aref (ppu-spr cpu) 573) #x12000002
+          (aref (ppu-spr cpu) 574) #x9300007F (aref (ppu-spr cpu) 575) #x13000002
+          (ppu-pc cpu) #x80010200 (ppu-npc cpu) #x80010200
+          (aref r 3) #x933FFFFC (aref r 4) #xD33FFFFC (aref r 5) #xD3400000
+          (aref r 6) #x13579BDF (aref r 8) #x2468ACE0)
+    (unless (and (rec-translated-p cpu) (= *rec-gc-mem2-size* #x03400000) (= *rec-held* 0))
+      (host-write-string "partial MEM2 prefix") (host-newline) (return-from main 1))
+    (let ((stw0 (aref *rec-interp-counts* (stw-index)))
+          (lwz0 (aref *rec-interp-counts* (lwz-index))))
+      (declare (type u64 stw0 lwz0))
+      (partial-mem2-program)
+      (setq sys.gc::*gc-stop* 0)
+      (sys.gc::gc-run)
+      ;; 933FFFFCh/D33FFFFCh hit native MEM2 prefix (0 fallbacks); D3400000h falls back (1 stw + 1 lwz).
+      (unless (and (= (aref r 7) #x13579BDF) (= (aref r 9) #x2468ACE0)
+                   (= (mem-read 32 #x133FFFFC) #x13579BDF) (= (mem-read 32 #x13400000) #x2468ACE0)
+                   (= (- (aref *rec-interp-counts* (stw-index)) stw0) 1)
+                   (= (- (aref *rec-interp-counts* (lwz-index)) lwz0) 1))
+        (host-write-string "partial MEM2 access mismatch") (host-newline) (return-from main 1)))
     ;; Remap DBAT4. MEM1 stays native, but the old MEM2 block must go.
     (setf (aref (ppu-spr cpu) 569) 2 (ppu-pc cpu) #x80010000)
-    (unless (and (rec-translated-p cpu) (= *rec-gc-mem2* 0) (= *rec-held* 0))
+    (unless (and (rec-translated-p cpu) (= *rec-gc-mem2-size* 0) (= *rec-held* 0))
       (host-write-string "stale DBAT") (host-newline) (return-from main 1)))
   (host-write-string "Broadway RAM guards and integer accesses passed") (host-newline)
   0)

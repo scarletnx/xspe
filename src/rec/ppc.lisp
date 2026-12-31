@@ -188,7 +188,6 @@
            (mem1 (and gc-p (rec-gc "+MEM1-SIZE+")))
            (wii (and gc-p (= (symbol-value (rec-gc "+GC-WII+")) 1)))
            (mem2 (and gc-p (rec-gc "+MEM2-BASE+")))
-           (size2 (and gc-p (rec-gc "+MEM2-SIZE+")))
            (npages (and gc-p (symbol-value (find-symbol "+HOST-PAGES+" :isa.gx))))
            (pipe (and gc-p (rec-gc-pipe)))
            (burst (and pipe (symbol-value (rec-gc "+WGP-BURST+"))))
@@ -282,7 +281,7 @@
              '((defhost host-rec-also-lines-at ((lines (simple-array u8 (1)))) u64
                  (declare (ignore lines))
                  0)))
-         ,@(when wii '((declaim (type u8 *rec-gc-mem2*)) (defparameter *rec-gc-mem2* 0)))
+         ,@(when wii '((declaim (type u32 *rec-gc-mem2-size*)) (defparameter *rec-gc-mem2-size* 0)))
          ,@(when pipe
              `((declaim (type u8 *rec-gc-wgp*)) (defparameter *rec-gc-wgp* 0)
                (defhost host-wgp-buf-at ((b (simple-array u8 (,burst)))) u64
@@ -319,8 +318,8 @@
                                (:table (host-rec-lines-at ,lines) :base 0 :shift 8 :stores-only t :single-grain-max 8)))
                  ,@(when wii
                      `((:row :mem2
-                             :when (= *rec-gc-mem2* 1)
-                             :mask #xBFFFFFFF :base (+ #x80000000 ,mem2) :size ,size2 :pa :keep
+                             :when (> *rec-gc-mem2-size* 0)
+                             :mask #xBFFFFFFF :base (+ #x80000000 ,mem2) :size *rec-gc-mem2-size* :pa :keep
                              :cross (:load #x1000 :store #x100)
                              :marks ((:table (host-lcode-bytes-at (,gx-pages ,gx))
                                       :base (- ,mem2 ,mem1) :shift ,gx-shift :pre-marked 8)))))
