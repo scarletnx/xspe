@@ -72,7 +72,9 @@
 (defvar *gs-want* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))  ; pages a read needs
 (defvar *gs-mark* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))  ; transient mask for gs-own-begin-mask
 (defvar *gs-owned* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: the card holds the
-                                          ;; page in core:*gpuown* and a draw has nothing to register for it
+                                          ;; page in core:*gpuown* and a draw has nothing to register for it.
+                                          ;; Premise: core/gfx/gpuown.lisp never ages out or evicts an owner
+                                          ;; (only watches); ageing added there must clear these marks
 (declaim (type u8 *gs-any-newer*))
 (defparameter *gs-any-newer* 1)           ; 0: no page is newer here (GS-SYNC has nothing to look for)
 (defparameter *gs-check-far* 0)           ; of the words that differed, those beyond the float bounds
