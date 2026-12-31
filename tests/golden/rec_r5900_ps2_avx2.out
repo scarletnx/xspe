@@ -80,3 +80,11 @@ r5900 load addresses: each instruction's words tried, over their count 0, taken 
 r5900 load values: each instruction's words tried, over their count 0, taken back in a full block 0
 r5900 store addresses: each instruction's words tried, over their count 0, taken back in a full block 0
 r5900 store values: each instruction's words tried, over their count 0, taken back in a full block 0
+vu0: the program at 0050 did not end in 16777216 pairs and is stopped at 0050
+vu0: the program at 0050 did not end in 16777216 pairs and is stopped at 0050
+vu0: the program at 0050 did not end in 16777216 pairs and is stopped at 0050
+vu0: the program at 0050 did not end in 16777216 pairs and is stopped at 0050
+vu0: the program at 0050 did not end in 16777216 pairs and is stopped at 0050
+vu0: the program at 0050 did not end in 16777216 pairs and is stopped at 0050
+vu0: the program at 0050 did not end in 16777216 pairs and is stopped at 0050
+vu0: the program at 0050 did not end in 16777216 pairs and is stopped at 0050
