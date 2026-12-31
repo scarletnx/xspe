@@ -43,7 +43,7 @@ marked **not run**.
 | `x86_64-win64`, `aarch64-win64` | yes | not tried | yes with the Windows runtime, which needs llvm-mingw or MinGW (not run). Without it: `the runtime is not a Windows PE executable` |
 | `riscv64-lp64d` | yes | yes: `cbcaot_rv64` writes an ELF object (run) | yes, a static one for Linux ([executables.md](executables.md)) |
 | MIPS | yes | not with the C library: `cbcaot_mips` says `unsupported atomic opcode` (run) | `mipsel-o32`: yes, a static one for Linux ([executables.md](executables.md)) |
-| the other little-endian ones (`i386-sysv`, `arm-aapcs`, ...) | yes, C (run for these two) | no `cbcaot` | those in the matrix of [executables.md](executables.md): `arm-aapcs`, `loongarch64-lp64d`, ... |
+| the other little-endian ones (`i386-sysv`, `arm-aapcs`, ...) | yes, C (run for these two) | no `cbcaot` | those in the matrix of [executables.md](executables.md): `i386-sysv` (`xcc -m32`), `arm-aapcs`, `loongarch64-lp64d`, ... |
 | the big-endian ones (`m68k-sysv`, `ppc64-elfv2`, ...) | C alone | no | those in the matrix: `m68k-sysv`, `ppc32-sysv`, `sparc-sysv`, ... |
 | `cdc60-cabi` and others whose `char` is not 8 bits | refused | no | no |
 

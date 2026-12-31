@@ -53,6 +53,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `crx` | 32-bit, 114 | little | passes `all.c` on xspe's own step function |
 | `score` | 32-bit, 135 | big | passes `all.c` on xspe's own step function |
 | `mn10300` | 32-bit, 89 | little | passes `all.c` on xspe's own step function |
+| `i386` | 32-bit, 3 | little | passes in Unicorn |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
 passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that

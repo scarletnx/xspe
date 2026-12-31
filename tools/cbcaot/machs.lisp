@@ -21,6 +21,11 @@
   :mops "mipsel" :machine 8 :flags #x1000 :page 65536 :open-flags (#x100 #x400 #x200 8)
   :trap (#x0C 0 0 0) :args (x0 x1 x2 x3 x4) :results (x0 x4 x7) :err :flag)
 
+;; [SYSVI386]: EM_386 3. int 80h: eax the number, ebx ecx edx esi; eax the result, -errno
+(defmach-linux "i386" (1 3 4 5 295 6 19 10 301 45 20 265)
+  :targets ("i386-sysv")
+  :mops "i386" :machine 3 :trap (#xCD #x80) :args (t0 x0 t1 t2 x1) :results (t0 t0 x2) :err :negative)
+
 ;; EM_68K 4. trap #0: d0 the number, d1 to d5; d0 the result, -errno
 (defmach-linux "m68k" (1 3 4 5 288 6 19 10 294 45 20 260)
   :targets ("m68k-sysv" "m68k-elf")

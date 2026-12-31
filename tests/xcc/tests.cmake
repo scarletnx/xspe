@@ -1148,7 +1148,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # queries of cmake/hostcpu.cmake, and the CPU that the link gives cbcaot
     if(NOT WIN32)
         add_test(NAME xcc_march
-            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSTUB=${cc_t}/cbcstub.sh -DSRC=${PROJECT_SOURCE_DIR}
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DMOP=$<$<TARGET_EXISTS:cbcaot_mop>:$<TARGET_FILE:cbcaot_mop>> -DSTUB=${cc_t}/cbcstub.sh -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_march -P ${cc_t}/march.cmake)
     endif()
     # C7: cbcaot --march, --features and --mtune lowering, runtime feature gating and baseline cbcaot_exe

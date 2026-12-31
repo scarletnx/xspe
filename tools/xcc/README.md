@@ -691,7 +691,9 @@ GCC's is.
   Another target takes no `-mtune`.
 - `-m32` is the target `i386-sysv` (ILP32, each type aligned to 4 at most,
   `long double` in 12 bytes, as GCC's `-m32` gives them), and `-m64`
-  `x86_64-sysv`.
+  `x86_64-sysv`. The link of `-m32` is `cbcaot_mop`'s: a static program for
+  Linux, of the Intel386's instructions whatever `-march` says
+  ([executables.md](../../docs/guides/executables.md)).
 - The configure's queries (`cmake/hostcpu.cmake`): `-Q --help=target`
   writes `-march=` and `-mtune=` in GCC's form, with the core that native
   resolves to; `-###` writes xcc's step as a command, quoted, and runs

@@ -12,6 +12,8 @@ function(mop_isa_files out dir model)
     get_filename_component(b ${dir} NAME)
     if(b STREQUAL "ppc" OR b STREQUAL "mips")
         cmake_language(CALL xspe_${b}_files l ${model} OFF)
+    elseif(b STREQUAL "ia32") # the build's one model, i386 or a later one that has i386's instructions
+        set(l ${XSPE_I386} ${PROJECT_SOURCE_DIR}/src/isa/${dir}/guest.lisp)
     elseif(model AND COMMAND xspe_${b}_files)
         cmake_language(CALL xspe_${b}_files l ${model})
     else()
@@ -49,6 +51,7 @@ endforeach()
 
 # machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
+    "i386|i386-sysv|uc"
     "mn10300|mn10300-elf|own"
     "score|score-elf|own"
     "crx|crx-elf|own"

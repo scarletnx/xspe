@@ -12,7 +12,7 @@
 # - -Q --help=target gives -march= and -mtune= as cmake/hostcpu.cmake reads them; -### writes the step and runs none;
 # - the object's head keeps -march and -mtune, and the link gives cbcaot the objects' CPU (cbcstub.sh writes it);
 #   two objects of two levels are refused at the link.
-# cmake -DXCC=... -DSTUB=<tests/xcc/cbcstub.sh> -DSRC=<the source tree> -DOUT=<a directory> -P march.cmake
+# cmake -DXCC=... [-DMOP=<cbcaot_mop>] -DSTUB=<tests/xcc/cbcstub.sh> -DSRC=<the source tree> -DOUT=<a directory> -P march.cmake
 cmake_minimum_required(VERSION 3.28)
 set(t ${SRC}/tests/xcc)
 file(REMOVE_RECURSE ${OUT})
@@ -166,11 +166,17 @@ execute_process(COMMAND ${XCC} --cbcaot ${STUB} ${OUT}/v3.o ${OUT}/v2.o -o ${OUT
 if(rc EQUAL 0 OR NOT e MATCHES "is for -march=x86-64-v3 and .*v2.o for -march=x86-64-v2")
     string(APPEND bad "the link of two levels gave ${rc}:\n${e}\n")
 endif()
-# -m32: the target i386-sysv, whose link goes to cbcaot_mop: it has no machine for it yet, and a build may lack it
-execute_process(COMMAND ${XCC} --cbcaot ${STUB} -m32 -march=pentium3 ${t}/hello.c -o ${OUT}/m32
-    ERROR_VARIABLE e RESULT_VARIABLE rc)
-if(rc EQUAL 0 OR NOT e MATCHES "is for i386-sysv|needs cbcaot_mop, and this xcc knows none")
-    string(APPEND bad "the link with -m32 gave ${rc}:\n${e}\n")
+# -m32: the target i386-sysv, whose link is cbcaot_mop's: an ELF file of 32 bits, little-endian, for EM_386
+if(MOP)
+    execute_process(COMMAND ${XCC} --cbcaot-mop ${MOP} -m32 -march=pentium3 ${t}/hello.c -o ${OUT}/m32
+        ERROR_VARIABLE e RESULT_VARIABLE rc)
+    set(h)
+    if(EXISTS ${OUT}/m32)
+        file(READ ${OUT}/m32 h LIMIT 20 HEX)
+    endif()
+    if(NOT rc EQUAL 0 OR NOT h MATCHES "^7f454c460101.*02000300$")
+        string(APPEND bad "the link with -m32 gave ${rc}, a file that starts ${h}:\n${e}\n")
+    endif()
 endif()
 
 # derived targets from src/core/abi.lisp + src/isa/*: verify data model, endianness, char signedness, and predefs

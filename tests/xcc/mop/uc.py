@@ -5,7 +5,7 @@
 import sys, struct, time
 from calls import *
 from unicorn import *
-from unicorn import s390x_const as zc, sparc_const as sc, riscv_const as rv, arm_const as ac, mips_const as mc, m68k_const as kc, ppc_const as pc_
+from unicorn import s390x_const as zc, x86_const as xc, sparc_const as sc, riscv_const as rv, arm_const as ac, mips_const as mc, m68k_const as kc, ppc_const as pc_
 LIMIT = 200
 f = open(sys.argv[1], "rb").read()
 c64, be = f[4] == 2, f[5] == 2
@@ -19,6 +19,8 @@ M = {8: (UC_ARCH_MIPS, UC_MODE_MIPS32 | (UC_MODE_BIG_ENDIAN if be else 0), mc.UC
          MIPS, FLAGS_MIPS),
      243: (UC_ARCH_RISCV, UC_MODE_RISCV64 if c64 else UC_MODE_RISCV32, rv.UC_RISCV_REG_PC, rv.UC_RISCV_REG_X2, rv.UC_RISCV_REG_X17,
           [rv.UC_RISCV_REG_X10 + i for i in range(5)], "a0", NEW if c64 else NEW32, FLAGS),
+     3: (UC_ARCH_X86, UC_MODE_32, xc.UC_X86_REG_EIP, xc.UC_X86_REG_ESP, xc.UC_X86_REG_EAX,
+         [xc.UC_X86_REG_EBX, xc.UC_X86_REG_ECX, xc.UC_X86_REG_EDX, xc.UC_X86_REG_ESI], None, OLD, FLAGS),
      40: (UC_ARCH_ARM, UC_MODE_ARM, ac.UC_ARM_REG_PC, ac.UC_ARM_REG_R13, ac.UC_ARM_REG_R7,
           [ac.UC_ARM_REG_R0 + i for i in range(4)], "a0", OLD, FLAGS),
      22: (UC_ARCH_S390X, UC_MODE_BIG_ENDIAN, zc.UC_S390X_REG_PC, zc.UC_S390X_REG_R15, zc.UC_S390X_REG_R1,
@@ -28,8 +30,6 @@ M = {8: (UC_ARCH_MIPS, UC_MODE_MIPS32 | (UC_MODE_BIG_ENDIAN if be else 0), mc.UC
          OLD_BRK17, FLAGS_SPARC),
      43: (UC_ARCH_SPARC, UC_MODE_SPARC64 | UC_MODE_BIG_ENDIAN, sc.UC_SPARC_REG_PC, sc.UC_SPARC_REG_SP, sc.UC_SPARC_REG_G1,
           [sc.UC_SPARC_REG_O0, sc.UC_SPARC_REG_O1, sc.UC_SPARC_REG_O2, sc.UC_SPARC_REG_O3], "sparc", OLD_BRK17, FLAGS_SPARC),
-     21: (UC_ARCH_PPC, UC_MODE_PPC64 | UC_MODE_BIG_ENDIAN, pc_.UC_PPC_REG_PC, pc_.UC_PPC_REG_1, pc_.UC_PPC_REG_0,
-          [pc_.UC_PPC_REG_0 + i for i in range(3, 7)], "cr", OLD, FLAGS),
      20: (UC_ARCH_PPC, UC_MODE_PPC32 | UC_MODE_BIG_ENDIAN, pc_.UC_PPC_REG_PC, pc_.UC_PPC_REG_1, pc_.UC_PPC_REG_0,
          [pc_.UC_PPC_REG_0 + i for i in range(3, 7)], "cr", OLD, FLAGS),
      4: (UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, kc.UC_M68K_REG_PC, kc.UC_M68K_REG_A7, kc.UC_M68K_REG_D0,
@@ -37,13 +37,13 @@ M = {8: (UC_ARCH_MIPS, UC_MODE_MIPS32 | (UC_MODE_BIG_ENDIAN if be else 0), mc.UC
 arch, mode, PC, SP, NR, ARGS, FLAG, NUMBERS, OPEN = M[mach]
 u = Uc(arch, mode)
 if mach == 4: u.ctl_set_cpu_model(kc.UC_CPU_M68K_M68040)
-top = 0
+top = 0; PG = 0x1FFF if mach == 43 else 0xFFF  # SPARC64's pages are of 8 KiB
 for i in range(phnum):
     b = phoff + i * (56 if c64 else 32)
     if c64: t, fl, off, va, pa, fs, ms = struct.unpack_from(E + "IIQQQQQ", f, b)
     else: t, off, va, pa, fs, ms, fl = struct.unpack_from(E + "IIIIIII", f, b)
     if t != 1: continue
-    lo, hi = va & ~0x1FFF, (va + ms + 0x1FFF) & ~0x1FFF
+    lo, hi = va & ~PG, (va + ms + PG) & ~PG
     u.mem_map(lo, hi - lo); u.mem_write(va, f[off:off + fs]); top = max(top, hi)
 BRK0 = (top + 0xFFFFF) & ~0xFFFFF
 u.mem_map(BRK0, 64 << 20)
