@@ -4708,7 +4708,7 @@
                                     (values (+ total lc)
                                             (let ((*constant-lanes* const-lanes))
                                               (lane-plan-v128 lplan (lane-kind w) w arg-plans))))
-                                   ((and widened-fn (= w 32) (notany #'integerp args) (null whole-plans))
+                                   ((and widened-fn (= w 32) (null whole-plans))
                                     (multiple-value-bind (c plan) (funcall widened-fn params body arg-plans)
                                       (if c (values (+ total c) plan) (values nil nil))))
                                    ((and narrow-widened-fn (member w '(8 16)) (notany #'integerp args) (null whole-plans))

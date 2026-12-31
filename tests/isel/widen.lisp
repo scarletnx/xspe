@@ -30,7 +30,11 @@
            `(if (> ,e 1151) (logior ,s 2139095039)
                 (if (< ,e 897) ,s (logior ,s (ash (- ,e 896) 23) (bit-field ,r 29 23)))))))
   (wd-cover "a product of singles through doubles"
-            `(vmap 32 (lambda (a b) ,(pack `(fmul :f64 :rne ,(unpack 'a) ,(unpack 'b)))) (:reg a) (:reg b))))
+            `(vmap 32 (lambda (a b) ,(pack `(fmul :f64 :rne ,(unpack 'a) ,(unpack 'b)))) (:reg a) (:reg b)))
+  ;; an operand that is a constant (a register that always reads 0 0 0 1.0) goes the same way: it is one more value
+  ;; of the pool, and no lane of its own
+  (wd-cover "a product with four lanes of a constant, through doubles"
+            `(vmap 32 (lambda (a b) ,(pack `(fmul :f64 :rne ,(unpack 'a) ,(unpack 'b)))) (:reg a) ,(ash #x3F800000 96))))
 ;; the plans the cover takes the even and odd lanes apart with, and packs them with
 (let ((x '(:reg %wide-x)) (y '(:reg %wide-y)) (*print-pretty* nil))
   (with-isel-host ((isel-host :x86))
