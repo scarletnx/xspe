@@ -220,6 +220,7 @@ check: xmbtools wavetest pathtest proctest check-state
 	./xmbtools -DOUT=$${TMPDIR:-/tmp}/gui-check-find -P tests/find.cmake 2>&1 | grep -v '^\$$ ' | diff - tests/find.txt && \
 		echo 'find_library, find_path, find_file, find_program: the same order as cmake'
 	sh tests/shlib.sh ./xmbtools && echo 'platform: the variables of the system, and a shared library built and loaded'
+	sh tests/errors.sh ./xmbtools && echo 'errors: execute_process and build error paths fail loudly and honour non-FFmpeg media hosts'
 	sh tests/xcc_rebuild.sh ./xmbtools && echo 'xcc: rebuilds from newer tools/xcc, reuses .xcc-host, and wraps --run-kit'
 	./xmbtools -P tests/srccheck.cmake 2>&1 | grep -v '^\$$ ' | diff - tests/srccheck.txt && \
 		echo 'check_c_source_compiles, cmake_push_check_state: the same answers as cmake'

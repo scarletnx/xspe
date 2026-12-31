@@ -16,6 +16,18 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xspe_xmb_release linux targets failed (${rc}):\n${out}${err}")
 endif()
 
+find_program(GIT_BIN git)
+if(GIT_BIN)
+    execute_process(COMMAND ${GIT_BIN} -C ${SRC} log -1 --format=%h -- tools/gui
+        OUTPUT_VARIABLE gui_sha OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE gui_sha_rc)
+    if(gui_sha_rc EQUAL 0 AND gui_sha MATCHES "^[0-9a-f]+$")
+        file(READ ${BIN}/xmb-linux_x11/builder.rsp builder_rsp)
+        if(NOT builder_rsp MATCHES "-DGUI_VERSION=\\\\\"(r[0-9]+-)?${gui_sha}\\\\\"")
+            message(FATAL_ERROR "xmb-linux_x11/builder.rsp did not embed tools/gui git SHA ${gui_sha}:\n${builder_rsp}")
+        endif()
+    endif()
+endif()
+
 foreach(pair "x11|linux_x11|menu.rsp" "wayland|linux_wayland|menu.rsp" "tools|linux_x11|builder.rsp")
     string(REPLACE "|" ";" p "${pair}")
     list(GET p 0 tag)

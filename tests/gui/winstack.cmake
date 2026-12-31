@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # cmake -DSRC=... -P winstack.cmake: the stack a ctil for Windows is linked with, for each kind of compiler.
+cmake_minimum_required(VERSION 3.28)
 function(target_link_options name scope)
     set_property(GLOBAL APPEND PROPERTY got ${ARGN})
 endfunction()

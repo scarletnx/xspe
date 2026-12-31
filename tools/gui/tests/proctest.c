@@ -12,6 +12,8 @@
 #ifdef _WIN32
 #include <io.h>
 #include <windows.h>
+#elif !defined(__DJGPP__)
+#include <unistd.h>
 #endif
 
 static int check_creation_flags(void)
@@ -168,6 +170,64 @@ static int check_win32_live(const char *self)
 }
 #endif
 
+#if !defined(_WIN32) && !defined(__DJGPP__)
+static int check_posix_wait_any_timeout(void)
+{
+	char msg[256] = "";
+	int st = -1, timed_out = 1;
+
+	/* Empty process list returns 0 with timed_out = 0. */
+	if (proc_wait_any_timeout(NULL, 0, 10, &st, &timed_out) != 0 || timed_out != 0) {
+		fprintf(stderr, "FAIL empty proc_wait_any_timeout: timed_out=%d\n", timed_out);
+		return 1;
+	}
+
+	/* Child that exits immediately with non-zero status is reaped with timed_out = 0. */
+	char *argv_exit[] = {"sh", "-c", "exit 7", NULL};
+	Proc p = proc_start(argv_exit, NULL, PROC_SEARCH | PROC_QUIET, NULL, NULL, msg, sizeof msg);
+	if (!p) {
+		fprintf(stderr, "FAIL proc_start(exit 7): %s\n", msg);
+		return 1;
+	}
+	st = -1;
+	timed_out = 1;
+	Proc got = proc_wait_any_timeout(&p, 1, 5000, &st, &timed_out);
+	if (got != p || st != 7 || timed_out != 0) {
+		fprintf(stderr, "FAIL proc_wait_any_timeout(exit 7): got=%ld want=%ld st=%d timed_out=%d\n",
+			(long)got, (long)p, st, timed_out);
+		return 1;
+	}
+
+	/* Running child triggers timed_out = 1 on short timeout, then reaps cleanly after proc_kill. */
+	char *argv_sleep[] = {"sh", "-c", "sleep 10", NULL};
+	p = proc_start(argv_sleep, NULL, PROC_SEARCH | PROC_GROUP | PROC_QUIET, NULL, NULL, msg, sizeof msg);
+	if (!p) {
+		fprintf(stderr, "FAIL proc_start(sleep): %s\n", msg);
+		return 1;
+	}
+	st = -1;
+	timed_out = 0;
+	got = proc_wait_any_timeout(&p, 1, 50, &st, &timed_out);
+	if (got != 0 || timed_out != 1) {
+		proc_kill(p);
+		proc_wait(p);
+		fprintf(stderr, "FAIL proc_wait_any_timeout(sleep timeout): got=%ld timed_out=%d\n", (long)got, timed_out);
+		return 1;
+	}
+	proc_kill(p);
+	st = -1;
+	timed_out = 1;
+	got = proc_wait_any_timeout(&p, 1, 5000, &st, &timed_out);
+	if (got != p || st != PROC_STOPPED || timed_out != 0) {
+		fprintf(stderr, "FAIL proc_wait_any_timeout(killed): got=%ld want=%ld st=%d want_st=%d timed_out=%d\n",
+			(long)got, (long)p, st, PROC_STOPPED, timed_out);
+		return 1;
+	}
+	printf("proc posix: wait_any_timeout empty, reap, timeout and kill passed\n");
+	return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #ifdef _WIN32
@@ -196,6 +256,9 @@ int main(int argc, char **argv)
 #ifdef _WIN32
 	if (!bad)
 		bad += check_win32_live(argv[0]);
+#elif !defined(__DJGPP__)
+	if (!bad)
+		bad += check_posix_wait_any_timeout();
 #endif
 	return bad ? 1 : 0;
 }

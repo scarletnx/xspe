@@ -615,7 +615,6 @@ files and does not copy any of them.
    - `XSPE_MACHINE`
    - `XSPE_MODE`
    - `XSPE_VK_LIMITS` (`spec` by default)
-   - `XSPE_MEDIA_HOST=none`
    - `XSPE_WITH_EXPLORE=ON` (the Explore tab runs `KIT --explore`)
    - `XSPE_ENABLE_TESTING=OFF`
 
@@ -669,9 +668,9 @@ plan searches and the icon.
 
 - **FFmpeg.** `cmake/ffmpeg.cmake` builds FFmpeg's decoders from
   `cpmfile.json`'s pins through CPM. That is a separate configure and build
-  of another project, and the GUI leaves it out: it sets
-  `XSPE_MEDIA_HOST=none`. A kit from the GUI has no MP3, ATRAC, AAC, H.264
-  or JPEG decoders. A game that needs one refuses that codec by name.
+  of another project, and the GUI refuses `XSPE_MEDIA_HOST=ffmpeg` (the
+  non-FFmpeg media hosts — `auto`, `lisp`, `i915`, `d3d12video`, `vkvideo`,
+  and `none` — work as in CMake).
 - **The tests.** ctest and `XSPE_ENABLE_TESTING` are CMake's.
 - **The generators** (`-DXSPE_REGEN=ON`, the `*_gen` targets). The window
   sets only the options listed in step 2, and the other options of
