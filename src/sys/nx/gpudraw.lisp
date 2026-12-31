@@ -1468,9 +1468,15 @@
   (mx-pack-stage-tex-key (stage u word (present::progs-unit entry u) 32 mx-vk-stage-unit-range)
     (mx-vk-unit-numeric-kind p ch stage entry u word)))
 
-(declaim (type (unsigned-byte 32) *mx-vk-null-unbound* *mx-vk-null-mismatch*))
+;; GM20B/Maxwell hardware behavior on sampling an unmapped page is undocumented as returning zero
+;; (public Nouveau/envytools notes that unmapped GMMU fetches fault, while Mesa NVK implements
+;; Vulkan nullDescriptor by substituting a zero-returning descriptor). When a sampled texture cannot
+;; be resolved, uploaded, or viewed, we bind a 1x1 zero dummy view of the shader's exact view type
+;; (present-vk-null-unit) so VK_NULL_HANDLE is never pushed to Vulkan, count the fallback, and log once.
+(declaim (type (unsigned-byte 32) *mx-vk-null-unbound* *mx-vk-null-mismatch* *mx-vk-null-view-fail*))
 (defparameter *mx-vk-null-unbound* 0)
 (defparameter *mx-vk-null-mismatch* 0)
+(defparameter *mx-vk-null-view-fail* 0)
 
 (defun mx-vk-unit (p ch stage entry u word)
   "unit U for the module's WORD (PROGS-UNIT's) of program ENTRY (STAGE): its view, sampler and layout in
@@ -1502,6 +1508,11 @@
            (image (mx-vk-texture-at p ch u handle corner raw-p)))
       (declare (type (unsigned-byte 8) raw-p) (type (unsigned-byte 32) image))
       (when (= image 0)
+        (when (= *mx-vk-null-unbound* 0)
+          (say 1 "maxwell: texture unit " (udec u) " unavailable (gva=0x" (hex (gs texture u address) 10)
+               " fmt=0x" (hex (gs texture u format) 4) " " (udec (gs texture u width)) "x"
+               (udec (gs texture u height)) "x" (udec (gs texture u depth)) " lv=" (udec (gs texture u levels))
+               " dim=" (udec dim) "); binding 1x1 zero dummy (counted)"))
         (setq *mx-vk-null-unbound* (+ *mx-vk-null-unbound* 1))
         (return-from mx-vk-unit
           (present:present-vk-null-unit p u dim (if arrayed 1 0) (if shadow 1 0)
@@ -1528,11 +1539,10 @@
                                 (or (not arrayed) (/= (present:host-vkp-image-cube-array) 0))
                                 (isel:mxgfx-unit-dim-ok-p d3 is-cube is-array dim arrayed))))
                    (when (= *mx-vk-null-mismatch* 0)
-                     (host-write-string "mx-vk: substituting 1x1 null texture on mismatched sampled unit")
-                     (host-newline)
-                     (when (>= lib:*fmt-verbose* 2)
-                       (say 2 "mx-vk:   mismatch u=" (udec u) " kind=" (udec kind) " dim=" (udec dim)
-                            " arrayed=" (udec (if arrayed 1 0)) " shadow=" (udec (if shadow 1 0)) " vkf=" (udec vkf))))
+                     (say 1 "maxwell: mismatched texture unit " (udec u) " (gva=0x" (hex (gs texture u address) 10)
+                          " fmt=0x" (hex code 4) " vkf=" (udec vkf) " kind=" (udec kind)
+                          " dim=" (udec dim) " arrayed=" (udec (if arrayed 1 0))
+                          " shadow=" (udec (if shadow 1 0)) "); binding 1x1 zero dummy (counted)"))
                    (setq *mx-vk-null-mismatch* (+ *mx-vk-null-mismatch* 1))
                    (setf (gs texture u address) 0)
                    (present:present-vk-null-unit p u dim (if arrayed 1 0) (if shadow 1 0)
@@ -1583,7 +1593,18 @@
                                    (when (/= chk-img image)
                                      (present:present-tmemo-bloom-mark chk-img))))))
                          0)
-                       7)))))))))
+                       (progn
+                         (when (= *mx-vk-null-view-fail* 0)
+                           (say 1 "maxwell: texture view/sampler failed on unit " (udec u)
+                                " (gva=0x" (hex (gs texture u address) 10) " fmt=0x" (hex code 4)
+                                " vkf=" (udec vkf) " " (udec (gs texture u width)) "x" (udec (gs texture u height))
+                                " dim=" (udec dim) "); binding 1x1 zero dummy (counted)"))
+                         (setq *mx-vk-null-view-fail* (+ *mx-vk-null-view-fail* 1))
+                         (present:present-vk-null-unit p u dim (if arrayed 1 0) (if shadow 1 0)
+                                                       (if (or (= stage (gfx-code shade-stage compute))
+                                                               (and (= stage (gfx-code shade-stage fragment)) (>= u 16)))
+                                                           0
+                                                           (if (/= raw-p 0) 1 (mx-vk-unit-numeric-kind p ch stage entry u word))))))))))))))
 
 (declaim (type (unsigned-byte 64) *mx-vk-tex-part-hits* *mx-vk-tex-part-misses*
                *mx-vk-cont-vtex-kept* *mx-vk-cont-vtex-miss*)
@@ -1679,19 +1700,17 @@
          (k1 (mx-vk-stage-unit-key p ch (gfx-code shade-stage fragment) e1))
          (sgen (present:texcache-sync-gen (present:pr-uploads p) *mx-jobs* *mx-now*)))
     (declare (type (unsigned-byte 32) e0 e1) (type (unsigned-byte 64) k0 k1 sgen))
-    (let ((fs-su (ldb (byte 8 26) (aref *mx-vk-mask* 1)))
-          (fs-tu (ldb (byte 8 18) (aref *mx-vk-mask* 1))))
-      (declare (type (unsigned-byte 32) fs-su fs-tu))
+    (let* ((fs-su (ldb (byte 8 26) (aref *mx-vk-mask* 1)))
+           (fs-tu (ldb (byte 8 18) (aref *mx-vk-mask* 1)))
+           (fs-skip (logand fs-su (lognot fs-tu))))
+      (declare (type (unsigned-byte 32) fs-su fs-tu fs-skip))
       (flet ((one-unit (stage entry u word)
                (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) entry u word))
-               (if (and (= stage (gfx-code shade-stage fragment)) (< u 8)
-                        (logbitp u fs-su) (not (logbitp u fs-tu)))
-                   0
-                   (mx-vk-unit p ch stage entry u word))))
+               (mx-vk-unit p ch stage entry u word)))
         (let ((why (present:present-texpart-resolve
                      (p *mx-gfx* e0 e1 k0 k1 sgen *mx-vk-tex-part-hits* *mx-vk-tex-part-misses*
                         *mx-vk-tex-part-why* *mx-vk-cont-vtex-kept* *mx-vk-cont-vtex-miss*)
-                     :unit-fn one-unit)))
+                     :unit-fn one-unit :fs-skip-mask fs-skip)))
           (declare (type (unsigned-byte 32) why))
           (when (/= why 0) (return-from mx-vk-units why))
           ;; Stage any TCS/TES/GS texture units (units 28..31); refuse on binding collision with VS/FS/other pre-raster stage.
@@ -2156,6 +2175,7 @@
         (return-from mx-vk-draw nil))
       (setf (aref *mx-vk-mask* 0) 0 (aref *mx-vk-mask* 1) 0
             (aref *mx-vk-mask* 2) 0 (aref *mx-vk-mask* 3) 0 (aref *mx-vk-mask* 4) 0
+            (aref *mx-vk-entry* 1) (present::+progs-entries+)
             (aref *mx-vk-entry* 2) (present::+progs-entries+)
             (aref *mx-vk-entry* 3) (present::+progs-entries+)
             (aref *mx-vk-entry* 4) (present::+progs-entries+))
@@ -2457,7 +2477,10 @@
   (present:present-query-marks-reset)
   (present:present-query-pred-open)
   (setq *mx-vk-cond-up-stamp* 0
-        *mx-vk-bloom-pass-serial* 0)
+        *mx-vk-bloom-pass-serial* 0
+        *mx-vk-null-unbound* 0
+        *mx-vk-null-mismatch* 0
+        *mx-vk-null-view-fail* 0)
   (setq *mx-zpass-used* 0 *mx-zpass-missed* 0)
   (setq present:*progs-verbose* (if (>= lib:*fmt-verbose* 2) 1 0)
         *mx-vk-corner-in-place* 0 *mx-vk-corner-copy* 0 *mx-vk-fs-corner* 0 *mx-vk-fixed-data* 0 *mx-vk-data-at* 0)
@@ -2503,6 +2526,13 @@
   (when (>= lib:*fmt-verbose* 2)
     (say 0 "present: uma-import windows=" (udec (core:gu-imports-made core:*gpuuma*))
          " bytes-saved=" (udec (core:gu-bytes-saved core:*gpuuma*))))
+  (when (> (+ *mx-vk-null-unbound* *mx-vk-null-mismatch* *mx-vk-null-view-fail*
+              present:*vkcache-null-bind-fallbacks*)
+           0)
+    (say 1 "maxwell: null-texture dummy fallbacks: unbound=" (udec *mx-vk-null-unbound*)
+         " mismatch=" (udec *mx-vk-null-mismatch*)
+         " view-fail=" (udec *mx-vk-null-view-fail*)
+         " bind-guard=" (udec present:*vkcache-null-bind-fallbacks*)))
   (present:present-tex-caches-close p)
   (present:present-texpart-invalidate)
   (mx-cont-invalidate-all)
@@ -2511,7 +2541,10 @@
   (present:texdec-close p)
   (present:present-query-pred-close p)
   (setq *mx-vk-cond-up-stamp* 0
-        *mx-vk-bloom-pass-serial* 0)
+        *mx-vk-bloom-pass-serial* 0
+        *mx-vk-null-unbound* 0
+        *mx-vk-null-mismatch* 0
+        *mx-vk-null-view-fail* 0)
   (present:idxrepack-close p)
   (mx-wpg-close)
   (mx-gpuown-log-stats)

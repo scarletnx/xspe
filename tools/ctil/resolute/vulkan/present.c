@@ -2072,7 +2072,7 @@ static const char *const known_extensions[] = {
 	"VK_EXT_custom_border_color", "VK_EXT_depth_clip_control", "VK_EXT_depth_range_unrestricted",
 	"VK_KHR_dynamic_rendering_local_read", "VK_KHR_shader_fma",
 	"VK_EXT_primitive_topology_list_restart", "VK_EXT_vertex_attribute_divisor",
-	"VK_EXT_vertex_attribute_divisor:zero",
+	"VK_EXT_vertex_attribute_divisor:zero", "depthBiasClamp",
 };
 
 #ifdef KIT_VK_DYNAMIC
@@ -2833,6 +2833,9 @@ static int make_device(void)
 	f2.features.fillModeNonSolid = has.fillModeNonSolid;
 	f2.features.wideLines = has.wideLines;
 	f2.features.depthClamp = has.depthClamp;
+	f2.features.depthBiasClamp = !key_off("depthBiasClamp") && has.depthBiasClamp ? VK_TRUE : VK_FALSE;
+	if (f2.features.depthBiasClamp == VK_TRUE && P.next_on < 32)
+		P.ext_on[P.next_on++] = key_hash("depthBiasClamp");
 	f2.features.depthBounds = KIT_VK_FEATURE_DEPTH_BOUNDS && has.depthBounds ? VK_TRUE : VK_FALSE;
 	f2.features.logicOp = has.logicOp;
 	f2.features.samplerAnisotropy = KIT_VK_FEATURE_SAMPLER_ANISOTROPY && has.samplerAnisotropy ? VK_TRUE : VK_FALSE;

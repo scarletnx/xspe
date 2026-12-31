@@ -108,7 +108,7 @@
     #:present-tex-image-bytes #:present-tex-image-transform #:present-tex-decode-format #:present-tex-decode-bytes
     #:present-vk-astc-bc7-p #:present-tex-dec-slice-bytes
     #:present-tex-set-unit #:present-draw-unit-quad #:present-vkcache-sampler-store
-    #:present-vk-null-unit #:present-vk-null-reset
+    #:present-vk-null-unit #:present-vk-null-reset #:*vkcache-null-bind-fallbacks*
     #:present-target-crop #:present-vkcache-invalidate-rt #:present-vkcache-set-unit
     #:present-vkcache-stage-alive-p #:present-vkcache-pin-stage #:present-vkcache-bind #:present-vkcache-invalidate-binds #:present-tex-caches-close
     #:present-vkcache-crop-invalidate #:present-vkcache-crop-pins-reset #:present-vkcache-uav-srv-resolve

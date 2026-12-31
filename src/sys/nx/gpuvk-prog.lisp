@@ -685,6 +685,9 @@
                      (present:texcache-pin-reset)
                      (mx-comp-install-cbufs ch)
                      (when (logbitp 62 mask)
+                       ;; Compute sampled-unit binding mutates *present-vkcache* unit slots: invalidate 3D TexPart/bind state.
+                       (present:present-texpart-invalidate)
+                       (present:present-vkcache-invalidate-binds)
                        (let ((um (logand (present:progs-unit-mask idx)
                                          (lognot (logand surf-used (lognot tex-lo))))))
                          (declare (type (unsigned-byte 32) um))

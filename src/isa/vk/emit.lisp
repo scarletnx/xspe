@@ -398,7 +398,8 @@
             :cull-mode (gfx->vk cull-mode (gs raster cull-mode))
             :front-face (gfx->vk front-face (gs raster front-face))
             :depth-bias-enable (gs depth-bias enable) :depth-bias-constant-factor (gs depth-bias constant)
-            :depth-bias-clamp (gs depth-bias clamp) :depth-bias-slope-factor (gs depth-bias slope)
+            :depth-bias-clamp (if (= (vk-on "depthBiasClamp") 1) (gs depth-bias clamp) 0.0)
+            :depth-bias-slope-factor (gs depth-bias slope)
             :line-width (gs raster line-width))
     ;; multisampling
     (vk-set a VkSampleMask mask (gs multisample sample-mask))
