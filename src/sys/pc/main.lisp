@@ -33,6 +33,7 @@
   (:flag "--list-models" *opt-list* "print the build's PCs, id|name|type|chipset|CPUs|missing devices, and exit")
   (:path "--roms" sys.pc::*opt-roms* "DIR" "86Box's ROM set: a real board's firmware is read from it")
   (:path "--bios-version" sys.pc::*opt-version* "ID" "which of the board's firmware versions (default: its first)")
+  (:flag "--cmos-blank" sys.pc::*opt-cmos-blank* "a board starts with an empty CMOS RAM, as after its battery was changed")
   (:flag "--without-missing" *opt-without* "start a PC whose devices this build lacks, without them")
   (:path "--fda" sys.pc::*opt-fda* "FILE" "floppy disk image of a real board's drive A (160 KiB to 2.88 MiB)")
   (:number "--press" sys.pc::*key-usage* "N" "press a key every two seconds until a disk is read: N is its HID usage (58 is F1), or up to 8 of them, a byte each, pressed in turn from the lowest byte")

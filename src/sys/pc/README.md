@@ -69,6 +69,7 @@ Modes: `lle` (`-DXSPE_MODE`).
 | `--board N` | 0 | the same by its number in the build |
 | `--list-models` | off | the build's PCs: id, name, type, chipset, processors, missing devices |
 | `--without-missing` | off | start a board without the devices xspe lacks |
+| `--cmos-blank` | off | a board's CMOS RAM starts empty, as after a new battery; else its standard part is set up |
 | `--card N` | by class | a board's display card: 1 CGA, 2 MDA, 3 VGA |
 | `--fda FILE` | none | a board's floppy drive A, 160 KiB to 2.88 MiB (read, not written back) |
 | `--press N` | none | press the key of HID usage N every two seconds until a disk is read |

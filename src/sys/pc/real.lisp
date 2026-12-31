@@ -8,7 +8,7 @@
 (in-package :sys.pc)
 
 (declaim (type u32 *opt-video* *opt-monitor-rom* *xt-latch* *xt-full* *xt-low-since* *xt-queue* *xt-queued* *boot-tries* *lpt-data* *lpt-ctl*
-               *kbc-cmd* *kbc-mode* *kbc-p1* *kbc-at* *opt-fda* *fda-open* *fdc-irq* *recheck* *port92* *mech2* *mech2-bus* *board-post* *posts* *key-turn* *cmos-filled*)
+               *kbc-cmd* *kbc-mode* *kbc-p1* *kbc-at* *opt-fda* *fda-open* *fdc-irq* *recheck* *port92* *mech2* *mech2-bus* *board-post* *posts* *key-turn* *cmos-filled* *opt-cmos-blank*)
          (type u64 *key-usage*)
          (type u64 *xt-aa-at* *key-at* *refreshed*)
          (type uart *uart2*)
@@ -53,6 +53,7 @@
 (defparameter *key-usage* 0)            ; keys (HID usages, a byte each) pressed in turn, for a firmware that waits for one
 (defparameter *key-turn* 0)             ; whose turn it is
 (defparameter *cmos-filled* 0)
+(defparameter *opt-cmos-blank* 0)       ; the CMOS starts as after its battery was changed
 (defparameter *key-at* 0)
 (defparameter *refreshed* 0)            ; terminal counts of the refresh channel seen
 (defparameter *uart2* (make-uart))
@@ -61,7 +62,7 @@
 
 (defun board-cmos-fill ()
   "the PC/AT's configuration as its setup program leaves it ([IBMAT] section 5: 10h-2Fh): a 1.44 MB drive A, no fixed
-   disk, the RAM there is, the checksum of 10h-2Dh in 2Eh, 2Fh"
+   disk, the RAM there is, the checksum of 10h-2Dh in 2Eh, 2Fh; nothing with --cmos-blank"
   (let ((ext (floor (- *ext-top* #x100000) 1024)) (low (floor *low-ram* 1024)) (sum 0))
     (declare (type u32 ext low sum))
     ;; the battery keeps what a program wrote through a reset
@@ -69,6 +70,7 @@
     (setq *cmos-filled* 1)
     (setq ext (min ext #xFFFF))
     (setf (rtc-uip-ticks *rtc*) +uip-ticks+)
+    (when (/= *opt-cmos-blank* 0) (return-from board-cmos-fill nil))
     (rtc-set-cmos *rtc* #x10 #x40)
     (rtc-set-cmos *rtc* #x14 #x01)
     (rtc-set-cmos *rtc* #x15 (logand low #xFF)) (rtc-set-cmos *rtc* #x16 (ash low -8))

@@ -45,12 +45,14 @@ def kit_list(kit):
     return [l.split('|') for l in r[1].split('\n') if l.count('|') == 5]
 
 
-def run(a, row, key, frames):
+def run(a, row, key, frames, blank=False):
     img = 'boot360.img' if row[2] in ('8088', '8086', '186') else 'boot1440.img'
     cmd = [a.kit, '--headless', '--no-gpu', '--deterministic', '--frames', str(frames), '--model', row[0],
            '--roms', a.roms, '--fda', os.path.join(a.work, img), '--text']
     if row[5]:
         cmd += ['--without-missing']
+    if blank:
+        cmd += ['--cmos-blank']
     if key:
         cmd += ['--press', str(key)]
     if a.nice:
@@ -93,6 +95,12 @@ def board(a, row):
             best = got
         if got[0] in ('boots', 'no file', 'stops', 'post'):
             break
+    # a CMOS RAM that is set up but without the BIOS's own bytes is a state a real board never has: one that stops then
+    # is started as after a new battery
+    if best[0] not in ('boots', 'no file') and not best[1].startswith('no end'):
+        got = run(a, row, KEYS[0], a.frames, True)
+        if LEVELS.index(got[0]) > LEVELS.index(best[0]):
+            best = got[0], (got[1] + '; with a blank CMOS').lstrip('; ')
     return best
 
 
