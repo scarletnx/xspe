@@ -277,6 +277,8 @@
         (i386-pat cpu) #x0007040600070406 (i386-apicbase cpu) #xFEE00900 (i386-tscoff cpu) 0
         (i386-fsbase cpu) 0 (i386-gsbase cpu) 0
         (i386-fault cpu) 0 (i386-errcode cpu) 0 (i386-halted cpu) 0 (i386-shadow cpu) 0
+        ;; RESET puts the SMRAM back at 30000h; INIT keeps it ([SDM] vol. 3, "SMBASE Relocation")
+        (i386-smbase cpu) #x30000 (i386-smm cpu) 0
         (i386-mxcsr cpu) #x1F80 (i386-fcw cpu) #x40 (i386-fsw cpu) 0 (i386-ftw cpu) #xFFFF)
   (when (i386-has-p :no-386)
     ;; the 80286 starts at FFFFF0h, F000:FFF0 with CS's base FF0000h; the 8086 at FFFF:0000 with FLAGS 15:12 set
