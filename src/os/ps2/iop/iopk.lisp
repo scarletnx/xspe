@@ -48,7 +48,8 @@
 ;;;; 4 thsemap, 5 thevent (iopthr.lisp), 6 intrman, 7 sysmem, 8 stdio, 9 sifcmd,
 ;;;; 10 sifman (iopsif.lisp), 11 dmacman, 12 vblank, 13 thfpool, 14 modload,
 ;;;; 15 secrman, 16 timrman, 17 cdvdman, 18 ioman (iopk2.lisp), 19 thmsgbx
-;;;; (iopthr.lisp). A function without HLE returns -1, counted and said.
+;;;; (iopthr.lisp), 20 thvpool, 21 heaplib (iopk2.lisp). A function without HLE
+;;;; returns -1, counted and said.
 
 (in-package :sys.ps2)
 
@@ -137,6 +138,7 @@
 (define-iop-refusal say-missing-ioman "ioman" 18)
 (define-iop-refusal say-missing-thmsgbx "thmsgbx" 19)
 (define-iop-refusal say-missing-thvpool "thvpool" 20)
+(define-iop-refusal say-missing-heaplib "heaplib" 21)
 
 (defmacro iop-not-there (lib fn say-missing)
   (declare (ignore lib))
@@ -168,7 +170,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun iop-lib-trap-base (lib)
-    "IOP trap base address for HLE library LIB (1..20)"
+    "IOP trap base address for HLE library LIB (1..21)"
     (+ +iop-trap-base+ (* 4 (+ +iop-trap-first-lib+ (* 128 (- lib 1))))))
 
   (defun iop-arg-form (place)
@@ -269,6 +271,7 @@
   (iop-lib-add #x616D6F69 #x0000006E #x0101 0 0 18)         ; ioman
   (iop-lib-add #x736D6874 #x00786267 #x0101 0 0 19)         ; thmsgbx (iopthr.lisp)
   (iop-lib-add #x70766874 #x006C6F6F #x0101 0 0 20)         ; thvpool (iopk2.lisp)
+  (iop-lib-add #x70616568 #x0062696C #x0101 0 0 21)         ; heaplib (iopk2.lisp)
   (iop-timrman-reset)
   (iop-vblank-reset)
   (iop-bootmode-reset)
@@ -350,6 +353,14 @@
             (setf (aref *iop-blk-start* j) (aref *iop-blk-start* (+ j 1)) (aref *iop-blk-size* j) (aref *iop-blk-size* (+ j 1))))
           (setq *iop-blks* (- *iop-blks* 1))
           0))))
+
+(defun iop-block-size (addr)
+  "QueryBlockSize(ADDR): the size of the sysmem block starting at ADDR, or -1 when none starts there"
+  (declare (type (unsigned-byte 32) addr))
+  (let ((k 0))
+    (declare (type (unsigned-byte 32) k))
+    (loop while (and (< k *iop-blks*) (/= (aref *iop-blk-start* k) addr)) do (setq k (+ k 1)))
+    (if (or (= k 0) (>= k *iop-blks*)) (wrap 32 -1) (aref *iop-blk-size* k))))
 
 (defun iop-free-sizes (largest)
   "the largest free room (LARGEST 1), or all of it added up"
@@ -1201,6 +1212,7 @@
     (18 (iop-ioman fn))
     (19 (iop-thmsgbx fn))
     (20 (iop-thvpool fn))
+    (21 (iop-heaplib fn))
     (t (say 0 "iop: a trap of library " (udec lib) ", which the kernel has not: it returns -1")
        (iop-return #xFFFFFFFF)))
   nil)
