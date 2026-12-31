@@ -80,6 +80,7 @@
           ((= kind wait-lwmutex) (lwmutex-timeout w))
           ((= kind wait-lwcond) (lwcond-timeout w))
           ((= kind wait-cond) (cond-timeout w))
+          ((= kind wait-wlock) (rwlock-wlock-timeout w))
           ((= kind wait-eflag) (eflag-timeout w))
           (t (sched-wake w cell_etimedout)))))
 

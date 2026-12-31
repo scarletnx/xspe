@@ -99,6 +99,15 @@ ok reader kept out
 ok writer gets it
 ok readers after the writer
 ok wunlock not owner
+ok rwlock reader waits behind writer
+ok rwlock writer timeout wakes reader
+ok rwlock free after readers unlock
+ok rwlock reader still waits behind second writer
+ok rwlock second writer gets lock
+ok rwlock reader wakes after second writer
+ok rwlock reader stays blocked while writer holds lock
+ok rwlock reader wakes on holder wunlock
+ok rwlock destroy after timeout cases
 ok eflag bad mode
 ok eflag trywait
 ok AND satisfied, cleared
@@ -108,6 +117,9 @@ ok clear and get
 ok send unconnected
 ok connect twice
 ok queue full
+ok tryreceive negative size
+ok tryreceive null array
+ok tryreceive zero size null array
 ok tryreceive
 ok receive waits
 ok destroy busy
@@ -117,6 +129,12 @@ ok timer start unconnected
 ok next deadline
 ok timer event
 ok destroy connected
+ok destroy queue with connected timer
+ok reused queue gets no stale timer event
+ok timer stopped on queue destroy
+ok timer already disconnected
+ok timer reconnects to new queue
+ok timer destroy after queue destroy
 ok join detached
 ok joinable interrupt
 ok bad priority

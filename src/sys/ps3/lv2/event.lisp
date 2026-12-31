@@ -92,10 +92,11 @@
                (let ((w (sched-waiter wait-equeue s sys_sync_fifo)))
                  (when (>= w ppu-thread-max) (return))
                  (sched-wake w cell_ecanceled)))
-             ;; ports connected to it are disconnected
+             ;; ports and timers connected to it are disconnected
              (dotimes (i obj-max)
                (when (and (= (aref *obj-kind* i) obj-eport) (= (ep-queue i) (+ s 1)))
                  (setf (ep-queue i) 0)))
+             (timer-disconnect-queue s)
              (arena-free *sys-arena* (ldb (byte 32 0) (eq-ring s)))
              (obj-delete s)
              cell_ok))))
@@ -116,8 +117,8 @@
   (let ((s (obj-find equeue-id obj-equeue)) (n 0))
     (declare (type (unsigned-byte 32) n))
     (cond ((= s obj-max) cell_esrch)
-          ((/= (aref *obj-attr* s) sys_ppu_queue) cell_einval)
-          ((= number 0) cell_efault)
+          ((or (/= (aref *obj-attr* s) sys_ppu_queue) (< size 0)) cell_einval)
+          ((or (= number 0) (and (> size 0) (= event-array 0))) cell_efault)
           (t (loop while (and (< n size) (> (eq-count s) 0)) do
                (guest-copy (+ event-array (* n (guest-sizeof sys-event))) (eq-entry s 0) (guest-sizeof sys-event))
                (eq-pop s)

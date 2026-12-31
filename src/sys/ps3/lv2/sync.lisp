@@ -692,12 +692,29 @@
       (sched-wake w cell_ok)
       t)))
 
+(defun rwlock-grant-readers (s)
+  "every waiting reader gets rwlock S"
+  (declare (type (unsigned-byte 32) s))
+  (loop
+    (let ((w (sched-waiter wait-rlock s (aref *obj-proto* s))))
+      (when (>= w ppu-thread-max) (return))
+      (setf (rw-readers s) (+ (rw-readers s) 1))
+      (sched-wake w cell_ok))))
+
+(defun rwlock-wlock-timeout (w)
+  "a waiting writer timed out: if no writer remains, waiting readers may enter"
+  (declare (type (unsigned-byte 32) w))
+  (let ((s (ldb (byte 32 0) (aref *thr-wobj* w))))
+    (sched-wake w cell_etimedout)
+    (when (rwlock-read-ok s) (rwlock-grant-readers s))))
+
 (deflv2 124 "sys_rwlock_runlock" ((rwlock-id u32))
   (let ((s (obj-find rwlock-id obj-rwlock)))
     (cond ((= s obj-max) cell_esrch)
           ((= (rw-readers s) 0) cell_eperm)
           (t (setf (rw-readers s) (- (rw-readers s) 1))
-             (when (= (rw-readers s) 0) (rwlock-grant-writer s))
+             (when (= (rw-readers s) 0)
+               (unless (rwlock-grant-writer s) (rwlock-grant-readers s)))
              cell_ok))))
 
 (deflv2 125 "sys_rwlock_wlock" ((rwlock-id u32) (timeout u64))
@@ -719,12 +736,7 @@
     (cond ((= s obj-max) cell_esrch)
           ((/= (rw-writer s) (ppu-thread-current-id)) cell_eperm)
           (t (setf (rw-writer s) 0)
-             (unless (rwlock-grant-writer s)
-               (loop
-                 (let ((w (sched-waiter wait-rlock s (aref *obj-proto* s))))
-                   (when (>= w ppu-thread-max) (return))
-                   (setf (rw-readers s) (+ (rw-readers s) 1))
-                   (sched-wake w cell_ok))))
+             (unless (rwlock-grant-writer s) (rwlock-grant-readers s))
              cell_ok))))
 
 (deflv2 148 "_sys_rwlock_trywlock" ((rwlock-id u32))

@@ -148,6 +148,18 @@
     (setq *timer-due* next)
     nil))
 
+(defun timer-disconnect-queue (q)
+  "disconnect and stop every timer connected to event queue slot Q"
+  (declare (type (unsigned-byte 32) q))
+  (let ((stopped 0))
+    (declare (type (unsigned-byte 8) stopped))
+    (dotimes (i obj-max)
+      (when (and (= (aref *obj-kind* i) obj-timer) (= (tm-queue i) (+ q 1)))
+        (setf (tm-queue i) 0 (tm-state i) sys_timer_state_stop)
+        (setq stopped 1)))
+    (when (/= stopped 0) (timer-recompute))
+    nil))
+
 (defun timer-expire (now)
   "every running timer due at NOW sends its event and is rearmed or stopped"
   (declare (type (unsigned-byte 64) now))
