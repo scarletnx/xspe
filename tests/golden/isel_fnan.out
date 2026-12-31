@@ -1,5 +1,6 @@
 a64 :fpcr: nan rule :snan-first, invalid gives 7FF8000000000000, tininess :before
 x86 :mxcsr: nan rule :first-operand, invalid gives FFF8000000000000, tininess :after
+fsqrt-float single and double (fast-trap): 64 of 64 samples hold, proved
 fsqrt-float single and double: 64 of 64 samples hold, proved
 fadd-float single and double (fast-trap): 64 of 64 samples hold, proved
 fadd-float single and double: 64 of 64 samples hold, proved
@@ -9,6 +10,7 @@ fmul-float single and double (fast-trap): 64 of 64 samples hold, proved
 fmul-float single and double: 64 of 64 samples hold, proved
 fnmul-float single and double (fast-trap): 64 of 64 samples hold, proved
 fnmul-float single and double: 64 of 64 samples hold, proved
+fdiv-float single and double (fast-trap): 64 of 64 samples hold, proved
 fdiv-float single and double: 64 of 64 samples hold, proved
 fmadd-float single and double (fast-trap): 64 of 64 samples hold, proved
 fmadd-float single and double: 64 of 64 samples hold, proved

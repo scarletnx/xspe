@@ -6,6 +6,7 @@ b2i-of-and-choice: :proved
 b2i-of-or-choice: :proved
 b2i-of-and: :proved
 b2i-of-or: :proved
+b2i-of-logbitp: :proved
 not-not: :proved
 not-of-and-choice: :proved
 not-of-or-choice: :proved
