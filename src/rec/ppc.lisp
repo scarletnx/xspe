@@ -23,10 +23,12 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-gc-pipe ()
     "the GameCube's bus map's line with :append: (EA SIZE ORDER BUF COUNT OPEN), EA its address in the last, uncached,
-     view of MEM1's DBATs; nil where the map has none or the build is of another machine (a build with no bus map has
-     no FIND-BUSMAP to name, so it is looked for here)"
+     view of MEM1's DBATs; nil where the map has none or the build is of another machine. A build of another machine
+     need not have FIND-BUSMAP to name, so it is looked for here; the GameCube's and the Wii's must"
     (let ((find (find-symbol "FIND-BUSMAP" :core)) (gc (rec-gc "GC")))
-      (when (and find (fboundp find) gc)
+      (when gc
+        (unless (and find (fboundp find))
+          (error "REC-GC-PIPE: this build has the GameCube's bus map but no CORE::FIND-BUSMAP (src/core/busmap.lisp)"))
         (destructuring-bind (name options lines) (funcall find gc)
           (declare (ignore name))
           (let ((line (find-if (lambda (l) (getf (cdddr l) :append)) lines)))
