@@ -33,9 +33,13 @@
 (in-package :rec)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun spu-isa-units ()
+    "the declared :ISA units in *UNITS* (ignoring :STREAM units)"
+    (remove-if-not (lambda (u) (eq (unit-kind (car u)) :isa)) *units*))
   (defun spu-unit-name ()
-    "the unit that is written here: the one declared"
-    (if *units* (first (first *units*)) (error "an SPU runs a unit of the machine's, and none is declared (DEFUNIT)")))
+    "the :ISA unit that is written here: the one declared"
+    (let ((isa-units (spu-isa-units)))
+      (if isa-units (first (first isa-units)) (error "an SPU runs a unit of the machine's, and none is declared (DEFUNIT)"))))
   (defun spu-unit-has (key) (unit-get (spu-unit-name) key))
   (setq *spu-guest* (spu-unit-has :isa))
 
@@ -48,8 +52,9 @@
   (defun spu-unit-model-p (form) "a form over the models of the unit's ISA, T or none" (or (null form) (let ((core::*isa-context* *spu-guest*)) (core::static-value form nil))))
   (defun spu-unit-misfit ()
     "why the unit declared cannot be written here, nil when it can: what the code below takes for granted of it"
-    (let ((c (find-control (spu-unit-has :isa))) (memory (spu-unit-has :memory)) (window (+ +spu-window-mask+ 1)))
-      (cond ((rest *units*) (format nil "an SPU runs one unit of a kit's, and declared are ~{~A~^, ~}" (mapcar #'first *units*)))
+    (let ((c (find-control (spu-unit-has :isa))) (memory (spu-unit-has :memory)) (window (+ +spu-window-mask+ 1))
+          (isa-units (spu-isa-units)))
+      (cond ((rest isa-units) (format nil "an SPU runs one unit of a kit's, and declared are ~{~A~^, ~}" (mapcar #'first isa-units)))
             ((not (and (eql (getf c :delay) 1) (eql (getf c :insn-bytes) 4))) "its branches have not one delay slot, or its instructions not 4 bytes")
             ((and (getf c :load-delay) (spu-unit-model-p (getf (getf c :load-delay) :when))) "its loads have a delay slot")
             ((or (rest memory) (/= (second (first memory)) window))

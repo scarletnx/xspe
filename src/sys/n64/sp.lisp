@@ -428,6 +428,9 @@
 
 (defun sp-started ()
   "the CPU, or the RSP itself, cleared the halt"
+  ;; drain any in-flight N64-RDP stream before an active RSP window may touch DPC/DMEM
+  (when (and (not (rsp-side-p)) (not (rsp-idle-p)))
+    (n64-rdp-sync-all))
   ;; one that runs in windows begins its window from *NOW* rather than halted idle time
   (when (and (rsp-windowed-p) (not (rsp-side-p))) (rsp-from-now))
   ;; a task the HLE does takes its place

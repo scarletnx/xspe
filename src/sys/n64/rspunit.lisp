@@ -32,6 +32,8 @@
   :pages (#x04010000 #x04800000)                       ; guest memory that is nobody's, for the way there
   :lost (setq *n64-stop* 4)                            ; nobody can say what the memory is: the run ends
   :role :compute :pass-op :compute                     ; what the work is (compute/dispatch), not where it runs
+  :reads (dmem imem rdram) :writes (dmem rdram)
+  :syncs ((rsp-mmio :wait-ns 15000 :late-weight 3))
   :clock *now* :window 16384                           ; PClocks from one edge to the next (175 us of the console's time)
   :span rsp-run-cycles :idle (rsp-idle-p)              ; sp.lisp
   ;; when the RDP draws through a presenter on the GPU, all that goes to the GPU stays on one thread

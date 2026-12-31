@@ -88,15 +88,20 @@
   ;; the RSP on a host thread of its own unless --deterministic, in turns with the CPU where there is none (rspunit.lisp)
   (setq *rsp-turns* (if (= *opt-deterministic* 1) 0 1))
   (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
-  (build-case (:threads-host (sched:sched-host-set (if (machine-deterministic-p) 0 1)))
+  (build-case (:threads-host
+               (sched:sched-conc-ensure-init)
+               (sched:sched-host-set (if (or (= *opt-deterministic* 1)
+                                             (= (sched:sched-conc-units-default-p) 0))
+                                         0 1)))
               (t nil))
   ;; a state saved in step says nothing of windows: the RSP has had its time up to now
   (rsp-from-now))
 
 (defun machine-deterministic-p ()
-  "the RSP on the CPU's thread, in step or in turns (rspunit.lisp): --deterministic, a build without host threads,
-   a 1-thread host, or a host that started no thread for it"
-  (or (= *opt-deterministic* 1) (not (build-has :threads-host)) (= (sched:sched-conc-units-default-p) 0) (= *rsp-thread* 2)))
+  "the machine on the CPU's thread alone: --deterministic, a build without host threads,
+   a 1-thread host, or no worker thread started"
+  (or (= *opt-deterministic* 1) (not (build-has :threads-host)) (= (sched:sched-conc-units-default-p) 0)
+      (and (= *rsp-thread* 2) (= *n64-rdp-thread* 0) (= *n64-ai-thread* 0))))
 
 (defun virtual-usec ()
   "the machine's time in microseconds (93.75 PClocks each)"
@@ -108,7 +113,7 @@
 (defun machine-open () (present:present-video-mode 640 480 4 3) 0)
 (defun machine-title-id () (and (>= *rom-size* #x40) (title-bytes (+ +rom-base+ #x3B) 4)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
-                         :loaded ((apply-options) (sys.n64::saves-loaded) (picture-loaded)))
+                         :loaded ((n64-units-sync) (apply-options) (sys.n64::saves-loaded) (picture-loaded) (n64-units-start)))
 (defun machine-peek (address) (declare (type u32 address)) (mips-bus-read32 (logand address #x1FFFFFFC)))
 
 ;; the Voodoo2 adapter (src/sys/n64/rdppair.lisp) or DEFINSN-derived core:grv card adapter (src/sys/n64/rdpcard.lisp):
@@ -146,11 +151,12 @@
 
 (defun machine-before-save ()
   "a state is about to be saved: what the RDP drew on the presenter's device goes back to RDRAM"
+  (n64-units-sync)
   (unit-home rsp)
   (when (= *opt-rdp-software* 0) (n64-rdpcard "RC-FLUSH-ALL" *rdp*))
   (setq *state-version* n64-state-version)
   nil)
-(defun machine-before-load () (unit-home rsp) (sys.n64::saves-before-load) (setq *state-version* 0) nil)
+(defun machine-before-load () (n64-units-sync) (unit-home rsp) (sys.n64::saves-before-load) (setq *state-version* 0) nil)
 (defun machine-state-check (r)
   (declare (type (signed-byte 32) r))
   (state-version-check r n64-state-version))
@@ -186,7 +192,7 @@
                      (say 1 "boot: the PIF ROM from the reset vector")
                      (progn (say 0 "run: cannot read the PIF ROM image (" (dec p) ")") (setq r p)))))))
       (when (and (= r 0) (= *opt-saves* 1)) (setq r (n64-saves-open)))
-      (when (= r 0) (rsp-thread-start))
+      (when (= r 0) (n64-units-start))
       (when (= r 0) (setq r (unit-begin rsp))))
     r))
 
@@ -227,6 +233,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (n64-units-sync)
   (save-files-last (n64-saves-flush))
   (when (= *opt-vi-shot* 1) (n64-vi-shot))
   (n64-show-close)

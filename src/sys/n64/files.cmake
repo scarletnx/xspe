@@ -16,6 +16,7 @@ list(APPEND XSPE_LISP
     ${XSPE_CORE_WAITTURN}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rspunit.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/units.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rdram.lisp
     ${XSPE_CORE_COMMANDS}

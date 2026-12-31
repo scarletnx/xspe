@@ -13,6 +13,18 @@
 if(XSPE_MACHINE STREQUAL "n64")
     set(n64_t ${CMAKE_CURRENT_LIST_DIR})
     set(n64_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_RDP} ${XSPE_N64})
+    set(n64_concplan_in ${n64_lisp})
+    foreach(f ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+              ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+              ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+              ${PROJECT_SOURCE_DIR}/src/hostisa/platform/dos.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2.lisp
+              ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp)
+        if(NOT "${f}" IN_LIST n64_concplan_in)
+            list(APPEND n64_concplan_in ${f})
+        endif()
+    endforeach()
+    xspe_eval_test(n64_concplan ${n64_concplan_in} ${n64_t}/concplan.lisp)
+    xspe_lower_test(n64_concplan WORD_WAIT ${n64_lisp} ${n64_t}/concrun.lisp)
     if(XSPE_MODE STREQUAL "lle")
         xspe_eval_test(n64_dev_lle ${n64_lisp} ${n64_t}/dev.lisp)
     else()

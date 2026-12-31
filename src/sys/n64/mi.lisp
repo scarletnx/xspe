@@ -42,12 +42,12 @@
   (:hle
    (defdevreg mi mode #x00                     ; written: bits that clear, bits that set
      :fields ((init-length 0 7) (init-mode 7 1 :clear-set 7) (ebus-test 8 1 :clear-set 9) (rdram-registers 9 1 :clear-set 12)
-              (acknowledge-dp 11 1 :act ((mi-clear +mi-dp+))))))
+              (acknowledge-dp 11 1 :act ((n64-rdp-sync-all) (mi-clear +mi-dp+))))))
   (t
    (defdevreg mi mode #x00
      :fields ((init-length 0 7) (init-mode 7 1 :clear-set 7 :keep) (ebus-test 8 1 :clear-set 9 :keep)
               (rdram-registers 9 1 :clear-set 12 :keep)
-              (acknowledge-dp 11 1 :act ((mi-clear +mi-dp+)))))))
+              (acknowledge-dp 11 1 :act ((n64-rdp-sync-all) (mi-clear +mi-dp+)))))))
 (defdevreg mi version #x04 :access :ro :read +mi-version+)
 (defdevreg mi intr #x08 :access :ro)        ; the pending lines
 ;; LLE: simultaneous clear+set bits on MI_MASK preserve the previous state (see MI_MODE above)
