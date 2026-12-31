@@ -263,6 +263,46 @@ void pf_call(const spec *s)
 		pf_merge(s->facts, 0);
 }
 
+static void cg_add_edge(spec *caller, spec *callee, uint8_t flags)
+{
+	uint32_t i, id;
+	if (!caller || !callee)
+		return;
+	if (caller == callee)
+		callee->is_recursive = 1;
+	id = callee->id;
+	for (i = 0; i < caller->cg_n; i++) {
+		if (caller->cg_callees[i] == id) {
+			caller->cg_flags[i] |= flags;
+			return;
+		}
+	}
+	if (caller->cg_n == caller->cg_cap) {
+		uint32_t ncap = caller->cg_cap ? caller->cg_cap * 2u : 8u;
+		uint32_t *nc = realloc(caller->cg_callees, (size_t)ncap * sizeof *nc);
+		uint8_t *nf = realloc(caller->cg_flags, (size_t)ncap * sizeof *nf);
+		if (!nc || !nf) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		caller->cg_callees = nc;
+		caller->cg_flags = nf;
+		caller->cg_cap = ncap;
+	}
+	caller->cg_callees[caller->cg_n] = id;
+	caller->cg_flags[caller->cg_n] = flags;
+	caller->cg_n++;
+}
+
+void pass_cg_call(spec *caller, spec *callee, int has_const_arg)
+{
+	int in_loop = (pf_depth > 0 || pf_mult > 1 || indep_depth > 0);
+	cg_add_edge(caller, callee,
+		    (uint8_t)((in_loop ? CG_IN_LOOP : 0u) |
+			      (has_const_arg ? CG_CONST_ARG : 0u) |
+			      ((in_loop && has_const_arg) ? CG_LOOP_CONST : 0u)));
+}
+
 /* a loop of COUNT passes (0: not known) starts; pf_leave ends it */
 pf_at pf_loop(uint64_t count)
 {
@@ -355,6 +395,7 @@ void pass_fn_pass(spec *s)
 	indep_depth = 0;
 	memset(s->facts, 0, sizeof *s->facts);
 	s->has_text_host = 0;
+	s->cg_n = 0;
 	pf_cur = s->facts;
 	pf_depth = 0;
 	pf_mult = 1;

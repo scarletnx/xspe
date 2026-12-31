@@ -57,6 +57,7 @@ void pf_mod(L form, int n);		     /* FORM, computed modulo 2^N */
 void pf_form(L form, int handled, lt *t);    /* FORM, a primitive when HANDLED, of type T */
 void pf_host(void);
 void pf_call(const spec *s);
+void pass_cg_call(spec *caller, spec *callee, int has_const_arg);
 pf_at pf_loop(uint64_t count);		     /* a loop of COUNT passes (0: not known), until PF_LEAVE */
 pf_at pf_tagbody(int ntags);
 void pf_next_loop(uint64_t count);	     /* the next TAGBODY's count */

@@ -3100,8 +3100,20 @@ static cv lw_symbol(fctx *c, L sym, L form)
 		return CV(fmt("((uint32_t)%d)", id), lt_kw_const(id));
 	}
 	v = find_var(c, sym);
-	if (v)
+	if (v) {
+		if (v->has_const && v->cval && v->t) {
+			if (v->t->k == LT_INT && v->t->bits <= 64) {
+				if (v->t->sgn && iv_fits_i64(*v->cval))
+					return CV(s_lit(iv_to_i64(*v->cval)), v->t);
+				if (!v->t->sgn && !iv_negp(*v->cval) && iv_fits_u64(*v->cval))
+					return CV(u_lit(iv_lo(*v->cval)), v->t);
+			} else if (v->t->k == LT_KW) {
+				int id = (int)iv_to_i64(*v->cval);
+				return CV(fmt("((uint32_t)%d)", id), v->t);
+			}
+		}
 		return CV(v->c, v->t);
+	}
 	if ((SYM_FLAGS(sym) & SF_CONST) && (SYM_FLAGS(sym) & SF_BOUND)) {
 		L val = SYM_VALUE(sym);
 		if (INTP(val)) {
@@ -3593,6 +3605,23 @@ static int key_fits(cv k, iv v)
 
 static cv lw_case(fctx *c, L form, int want)
 {
+	{
+		iv ck;
+		if (const_int(c, car(CDR(form)), &ck)) {
+			L cl_k;
+			for (cl_k = CDR(CDR(form)); CONSP(cl_k); cl_k = CDR(cl_k)) {
+				L keys = car(CAR(cl_k)), kp;
+				if (sym_is(keys, NV(OTHERWISE)) || keys == T)
+					return lw_progn(c, CDR(CAR(cl_k)), want);
+				if (INTP(keys))
+					keys = list1(keys);
+				for (kp = keys; CONSP(kp); kp = CDR(kp))
+					if (INTP(CAR(kp)) && iv_eq(INT_IV(CAR(kp)), ck))
+						return lw_progn(c, CDR(CAR(cl_k)), want);
+			}
+			return want ? CV("0", lt_k(LT_NIL)) : CV(NULL, lt_k(LT_NONE));
+		}
+	}
 	cv key = need_int(lw(c, car(CDR(form)), 1), form);
 	L cl, seen = NIL;
 	if (is_wide(key))
@@ -4229,6 +4258,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 		 * callee assigns is not: the constant holds only until the assignment */
 		sym_specs *mine = specs_of(fsym, 0);
 		int nconst = mine ? mine->nconst : 0;
+		int has_const_arg = 0;
 		L a2 = argforms;
 		for (i = 0, p = params; i < n; i++, p = CDR(p), a2 = CDR(a2)) {
 			L dt = decl_type_of(types, CAR(p));
@@ -4243,17 +4273,21 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 					ctil_error(form, "argument %d of %s has no runtime value", i + 1, SYM_NAME(fsym));
 				plt[i] = lt_storage(lt_clamp(v[i].t->k == LT_NIL ? lt_k(LT_BOOL) : v[i].t));
 			}
-			if (plt[i] && plt[i]->k == LT_INT && nconst < 8 && const_int(c, CAR(a2), &k) && iv_fits_i64(k) &&
-			    !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn))) {
-				plt[i] = lt_int_const(plt[i]->sgn, plt[i]->bits, k);
-			} else if (plt[i] && plt[i]->k == LT_KW && nconst < 8 && const_kw(c, CAR(a2), &k) &&
-				   !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn))) {
-				/* a constant keyword specialises as an integer does: its tests fold */
-				plt[i] = lt_kw_const((int)iv_to_i64(k));
+			if (plt[i] && plt[i]->k == LT_INT && const_int(c, CAR(a2), &k) && iv_fits_i64(k)) {
+				has_const_arg = 1;
+				if (nconst < 8 && !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn)))
+					plt[i] = lt_int_const(plt[i]->sgn, plt[i]->bits, k);
+			} else if (plt[i] && plt[i]->k == LT_KW && const_kw(c, CAR(a2), &k)) {
+				has_const_arg = 1;
+				if (nconst < 8 && !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn)))
+					/* a constant keyword specialises as an integer does: its tests fold */
+					plt[i] = lt_kw_const((int)iv_to_i64(k));
 			}
 		}
+		s = get_spec(fsym, fn, plt, n, form);
+		if (c->sp)
+			pass_cg_call(c->sp, s, has_const_arg);
 	}
-	s = get_spec(fsym, fn, plt, n, form);
 	if (s->state == 0)
 		lower_spec(s);
 	if (c->sp && s->state != 2 && s->low < c->sp->low)
@@ -5380,14 +5414,19 @@ static void lower_spec(spec *s)
 				break;
 		}
 	}
-	do {
-		m = top;
-		top = m->below;
-		m->state = 2;
-		if (m->ret->k == LT_BOT)
-			m->ret = lt_k(LT_NONE); /* no pass found a value: it never returns */
-		pass_spec_done(m);
-	} while (m != s);
+	{
+		int multi_scc = (top != s);
+		do {
+			m = top;
+			top = m->below;
+			m->state = 2;
+			if (multi_scc)
+				m->is_recursive = 1;
+			if (m->ret->k == LT_BOT)
+				m->ret = lt_k(LT_NONE); /* no pass found a value: it never returns */
+			pass_spec_done(m);
+		} while (m != s);
+	}
 }
 
 typedef struct {
@@ -6478,8 +6517,13 @@ static void emit_program(FILE *final, lowered *p)
 	fputs(structs_out.p ? structs_out.p : "", out);
 	/* the entries first: lowered code may take their addresses */
 	fputs(p->protos.p ? p->protos.p : "", out);
-	for (s = specs; s; s = s->next)
-		fprintf(out, "%s%s;\n", pass_spec_attr(s), s->proto);
+	for (s = specs; s; s = s->next) {
+		if (s->local_inline)
+			fprintf(out, "static inline %s%s;\n", s->force_inline ? "CTIL_FORCE_INLINE " : "",
+				spec_proto_nostatic(s));
+		else
+			fprintf(out, "%s%s;\n", pass_spec_attr(s), s->proto);
+	}
 	fprintf(out, "\n");
 	if (p->engine) {
 		(void)emit_engine_gvars_block(out, &p->ginit);
@@ -6494,7 +6538,12 @@ static void emit_program(FILE *final, lowered *p)
 	for (s = specs; s; s = s->next) {
 		if (s->par)
 			fputs(s->par, out);
-		fprintf(out, "%s%s\n{\n%s%s}\n\n", pass_spec_attr(s), s->proto, arena ? "\tCTIL_EA_BIND\n" : "", s->code);
+		if (s->local_inline)
+			fprintf(out, "static inline %s%s\n{\n%s%s}\n\n", s->force_inline ? "CTIL_FORCE_INLINE " : "",
+				spec_proto_nostatic(s), arena ? "\tCTIL_EA_BIND\n" : "", s->code);
+		else
+			fprintf(out, "%s%s\n{\n%s%s}\n\n", pass_spec_attr(s), s->proto,
+				arena ? "\tCTIL_EA_BIND\n" : "", s->code);
 	}
 	fputs(p->wrappers.p ? p->wrappers.p : "", out);
 	if (p->engine)

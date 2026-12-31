@@ -111,6 +111,10 @@ void pf_mod(L form, int n) { (void)form, (void)n; }
 void pf_form(L form, int handled, lt *t) { (void)form, (void)handled, (void)t; }
 void pf_host(void) {}
 void pf_call(const spec *s) { (void)s; }
+void pass_cg_call(spec *caller, spec *callee, int has_const_arg)
+{
+	(void)caller, (void)callee, (void)has_const_arg;
+}
 pf_at pf_loop(uint64_t count) { (void)count; return nowhere; }
 pf_at pf_tagbody(int ntags) { (void)ntags; return nowhere; }
 void pf_next_loop(uint64_t count) { (void)count; }

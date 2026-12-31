@@ -309,8 +309,10 @@ struct ctil_state_var {
 
 #if defined(__GNUC__)
 #define CTIL_INLINE static inline __attribute__((always_inline, unused))
+#define CTIL_FORCE_INLINE __attribute__((always_inline))
 #else
 #define CTIL_INLINE static inline
+#define CTIL_FORCE_INLINE
 #endif
 
 #ifdef CTIL_HOST_H
@@ -1384,6 +1386,19 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(mk128)(uint64_t hi, uint64_t lo)
 	return r;
 }
 
+#ifdef __SIZEOF_INT128__
+__extension__ typedef unsigned __int128 CTIL_N(nat_u128);
+__extension__ typedef __int128 CTIL_N(nat_s128);
+CTIL_INLINE CTIL_N(nat_u128) CTIL_N(to_nat128)(CTIL_N(u128) a)
+{
+	return ((CTIL_N(nat_u128))a.hi << 64) | a.lo;
+}
+CTIL_INLINE CTIL_N(u128) CTIL_N(from_nat128)(CTIL_N(nat_u128) x)
+{
+	return CTIL_N(mk128)((uint64_t)(x >> 64), (uint64_t)x);
+}
+#endif
+
 CTIL_INLINE CTIL_N(u128) CTIL_N(from64)(uint64_t v) { return CTIL_N(mk128)(0, v); }
 
 /* a signed value modulo 2^128 (modular contexts only) */
@@ -1483,6 +1498,9 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(not128)(CTIL_N(u128) a) { return CTIL_N(mk128)(~
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(shl128)(CTIL_N(u128) a, uint64_t n)
 {
+#ifdef __SIZEOF_INT128__
+	return n >= 128 ? CTIL_N(mk128)(0, 0) : CTIL_N(from_nat128)(CTIL_N(to_nat128)(a) << n);
+#else
 	if (n >= 128)
 		return CTIL_N(mk128)(0, 0);
 	if (n >= 64)
@@ -1490,6 +1508,7 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(shl128)(CTIL_N(u128) a, uint64_t n)
 	if (n == 0)
 		return a;
 	return CTIL_N(mk128)(a.hi << n | a.lo >> (64 - n), a.lo << n);
+#endif
 }
 
 /* an exact left shift of an n-bit value that must stay within 128 bits */
@@ -1497,6 +1516,9 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(shl128_chk)(CTIL_N(u128) a, uint64_t s, unsigned
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(shr128)(CTIL_N(u128) a, uint64_t n)
 {
+#ifdef __SIZEOF_INT128__
+	return n >= 128 ? CTIL_N(mk128)(0, 0) : CTIL_N(from_nat128)(CTIL_N(to_nat128)(a) >> n);
+#else
 	if (n >= 128)
 		return CTIL_N(mk128)(0, 0);
 	if (n >= 64)
@@ -1504,6 +1526,7 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(shr128)(CTIL_N(u128) a, uint64_t n)
 	if (n == 0)
 		return a;
 	return CTIL_N(mk128)(a.hi >> n, a.lo >> n | a.hi << (64 - n));
+#endif
 }
 
 /* A rotated left by S within 128 bits (S from 0 to 128): lower.c's lw_rot */
@@ -1524,22 +1547,37 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(rotl128)(CTIL_N(u128) a, uint64_t s)
 CTIL_INLINE CTIL_N(u128) CTIL_N(shl128_chk)(CTIL_N(u128) a, uint64_t s, unsigned n, const char *w)
 {
 	(void)n;
-	CTIL_CHECK(s == 0 || (a.hi == 0 && a.lo == 0) ||
-			   (s < 128 && CTIL_N(shr128)(CTIL_N(shl128)(a, s), s).hi == a.hi &&
-			    CTIL_N(shr128)(CTIL_N(shl128)(a, s), s).lo == a.lo),
+#ifdef __SIZEOF_INT128__
+	CTIL_N(nat_u128) x = CTIL_N(to_nat128)(a);
+	if (s != 0 && x != 0)
+		CTIL_CHECK(s < 128 && (x >> (128 - s)) == 0, "integer overflow", w);
+	return s >= 128 ? CTIL_N(mk128)(0, 0) : CTIL_N(from_nat128)(x << s);
+#else
+	CTIL_CHECK(s == 0 || (a.hi | a.lo) == 0 ||
+			   (s < 128 &&
+			    (s >= 64 ? (a.hi | (s > 64 ? a.lo >> (128 - s) : 0u)) : (a.hi >> (64 - s))) == 0),
 		   "integer overflow", w);
 	return CTIL_N(shl128)(a, s);
+#endif
 }
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(add128)(CTIL_N(u128) a, CTIL_N(u128) b)
 {
+#ifdef __SIZEOF_INT128__
+	return CTIL_N(from_nat128)(CTIL_N(to_nat128)(a) + CTIL_N(to_nat128)(b));
+#else
 	uint64_t lo = a.lo + b.lo;
 	return CTIL_N(mk128)(a.hi + b.hi + (lo < a.lo), lo);
+#endif
 }
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(sub128)(CTIL_N(u128) a, CTIL_N(u128) b)
 {
+#ifdef __SIZEOF_INT128__
+	return CTIL_N(from_nat128)(CTIL_N(to_nat128)(a) - CTIL_N(to_nat128)(b));
+#else
 	return CTIL_N(mk128)(a.hi - b.hi - (a.lo < b.lo), a.lo - b.lo);
+#endif
 }
 
 /* the exact 128-bit product of two 64-bit values */
@@ -1580,17 +1618,37 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(mul128)(CTIL_N(u128) a, CTIL_N(u128) b)
 	return r;
 }
 
-CTIL_INLINE int CTIL_N(eq128)(CTIL_N(u128) a, CTIL_N(u128) b) { return a.hi == b.hi && a.lo == b.lo; }
-CTIL_INLINE int CTIL_N(lt128)(CTIL_N(u128) a, CTIL_N(u128) b) { return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo); }
+CTIL_INLINE int CTIL_N(eq128)(CTIL_N(u128) a, CTIL_N(u128) b)
+{
+#ifdef __SIZEOF_INT128__
+	return CTIL_N(to_nat128)(a) == CTIL_N(to_nat128)(b);
+#else
+	return a.hi == b.hi && a.lo == b.lo;
+#endif
+}
+CTIL_INLINE int CTIL_N(lt128)(CTIL_N(u128) a, CTIL_N(u128) b)
+{
+#ifdef __SIZEOF_INT128__
+	return CTIL_N(to_nat128)(a) < CTIL_N(to_nat128)(b);
+#else
+	return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo);
+#endif
+}
 
 /* low n bits (n <= 128) */
 CTIL_INLINE CTIL_N(u128) CTIL_N(low128)(CTIL_N(u128) a, unsigned n)
 {
+#ifdef __SIZEOF_INT128__
+	if (n >= 128)
+		return a;
+	return n ? CTIL_N(from_nat128)(CTIL_N(to_nat128)(a) & (((CTIL_N(nat_u128))1 << n) - 1)) : CTIL_N(mk128)(0, 0);
+#else
 	if (n >= 128)
 		return a;
 	if (n >= 64)
 		return CTIL_N(mk128)(n == 64 ? 0 : a.hi & (((uint64_t)1 << (n - 64)) - 1), a.lo);
 	return CTIL_N(mk128)(0, n ? a.lo & (UINT64_MAX >> (64 - n)) : 0);
+#endif
 }
 
 /* (dpb v (byte s p) x) on 128-bit values */
@@ -1616,6 +1674,10 @@ CTIL_INLINE int CTIL_N(neg128p)(CTIL_N(u128) a) { return (int)(a.hi >> 63); }
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(sar128)(CTIL_N(u128) a, uint64_t n)
 {
+#ifdef __SIZEOF_INT128__
+	CTIL_N(nat_s128) x = (CTIL_N(nat_s128))CTIL_N(to_nat128)(a);
+	return CTIL_N(from_nat128)((CTIL_N(nat_u128))(n >= 128 ? (x < 0 ? -(CTIL_N(nat_s128))1 : 0) : (x >> n)));
+#else
 	uint64_t ext = CTIL_N(neg128p)(a) ? UINT64_MAX : 0;
 	if (n >= 128)
 		return CTIL_N(mk128)(ext, ext);
@@ -1624,6 +1686,7 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(sar128)(CTIL_N(u128) a, uint64_t n)
 	if (n == 0)
 		return a;
 	return CTIL_N(mk128)((uint64_t)((int64_t)a.hi >> n), a.lo >> n | a.hi << (64 - n));
+#endif
 }
 
 /* an exact left shift of a signed (two's complement) 128-bit value that
@@ -1631,16 +1694,27 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(sar128)(CTIL_N(u128) a, uint64_t n)
    value keeps its sign bits */
 CTIL_INLINE CTIL_N(u128) CTIL_N(shl128s_chk)(CTIL_N(u128) a, uint64_t s, const char *w)
 {
+#ifdef __SIZEOF_INT128__
+	CTIL_N(nat_s128) x = (CTIL_N(nat_s128))CTIL_N(to_nat128)(a);
+	CTIL_N(nat_u128) r = s >= 128 ? 0 : ((CTIL_N(nat_u128))x << s);
+	CTIL_CHECK(s == 0 || x == 0 || (s < 128 && ((CTIL_N(nat_s128))r >> s) == x), "integer overflow", w);
+	return CTIL_N(from_nat128)(r);
+#else
 	CTIL_CHECK(s == 0 || (a.hi == 0 && a.lo == 0) ||
 			   (s < 128 && CTIL_N(sar128)(CTIL_N(shl128)(a, s), s).hi == a.hi &&
 			    CTIL_N(sar128)(CTIL_N(shl128)(a, s), s).lo == a.lo),
 		   "integer overflow", w);
 	return CTIL_N(shl128)(a, s);
+#endif
 }
 
 CTIL_INLINE int CTIL_N(lts128)(CTIL_N(u128) a, CTIL_N(u128) b)
 {
+#ifdef __SIZEOF_INT128__
+	return (CTIL_N(nat_s128))CTIL_N(to_nat128)(a) < (CTIL_N(nat_s128))CTIL_N(to_nat128)(b);
+#else
 	return (int64_t)a.hi < (int64_t)b.hi || (a.hi == b.hi && a.lo < b.lo);
+#endif
 }
 
 /* checked narrowing of a signed 128-bit value to n <= 64 signed bits */
@@ -1688,23 +1762,61 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(u2s128)(CTIL_N(u128) v, const char *w)
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(adds128)(CTIL_N(u128) a, CTIL_N(u128) b, const char *w)
 {
+#if defined(__SIZEOF_INT128__) && (defined(__GNUC__) || defined(__clang__))
+#ifdef CTIL_UNCHECKED
+	(void)w;
+	return CTIL_N(add128)(a, b);
+#else
+	CTIL_N(nat_s128) r;
+	int ovf = __builtin_add_overflow((CTIL_N(nat_s128))CTIL_N(to_nat128)(a),
+					 (CTIL_N(nat_s128))CTIL_N(to_nat128)(b), &r);
+	CTIL_CHECK(!ovf, "integer overflow", w);
+	return CTIL_N(from_nat128)((CTIL_N(nat_u128))r);
+#endif
+#else
 	CTIL_N(u128) r = CTIL_N(add128)(a, b);
 	CTIL_CHECK(!(CTIL_N(neg128p)(a) == CTIL_N(neg128p)(b) && CTIL_N(neg128p)(r) != CTIL_N(neg128p)(a)), "integer overflow", w);
 	return r;
+#endif
 }
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(subs128)(CTIL_N(u128) a, CTIL_N(u128) b, const char *w)
 {
+#if defined(__SIZEOF_INT128__) && (defined(__GNUC__) || defined(__clang__))
+#ifdef CTIL_UNCHECKED
+	(void)w;
+	return CTIL_N(sub128)(a, b);
+#else
+	CTIL_N(nat_s128) r;
+	int ovf = __builtin_sub_overflow((CTIL_N(nat_s128))CTIL_N(to_nat128)(a),
+					 (CTIL_N(nat_s128))CTIL_N(to_nat128)(b), &r);
+	CTIL_CHECK(!ovf, "integer overflow", w);
+	return CTIL_N(from_nat128)((CTIL_N(nat_u128))r);
+#endif
+#else
 	CTIL_N(u128) r = CTIL_N(sub128)(a, b);
 	CTIL_CHECK(!(CTIL_N(neg128p)(a) != CTIL_N(neg128p)(b) && CTIL_N(neg128p)(r) != CTIL_N(neg128p)(a)), "integer overflow", w);
 	return r;
+#endif
 }
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(addu128)(CTIL_N(u128) a, CTIL_N(u128) b, const char *w)
 {
+#if defined(__SIZEOF_INT128__) && (defined(__GNUC__) || defined(__clang__))
+#ifdef CTIL_UNCHECKED
+	(void)w;
+	return CTIL_N(add128)(a, b);
+#else
+	CTIL_N(nat_u128) r;
+	int ovf = __builtin_add_overflow(CTIL_N(to_nat128)(a), CTIL_N(to_nat128)(b), &r);
+	CTIL_CHECK(!ovf, "integer overflow", w);
+	return CTIL_N(from_nat128)(r);
+#endif
+#else
 	CTIL_N(u128) r = CTIL_N(add128)(a, b);
 	CTIL_CHECK(!CTIL_N(lt128)(r, a), "integer overflow", w);
 	return r;
+#endif
 }
 
 /* the magnitude product must fit: a 128x128 -> 256 product with the top

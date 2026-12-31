@@ -358,18 +358,371 @@ const char *pass_gvar_align(const gvar *g, char *buf, size_t n)
 	return buf;
 }
 
-static const char *spec_proto_nostatic(const spec *s)
-{
-	return !strncmp(s->proto, "static ", 7) ? s->proto + 7 : s->proto;
-}
+/* Cross-partition and single-TU inline-promotion budgets (C source bytes).
+ * ThinLTO's default cross-module import limit (~100 LLVM IR instructions) leaves hot
+ * leaf numeric helpers (e.g., core:ieee-to-int) out-of-line across --emit-parts TUs.
+ * Promoting non-recursive, loop-free helpers into <stem>_shared.h under bounded size
+ * and expansion caps makes inner-loop inlining independent of partition placement:
+ *   - TINY: trivial leaf/accessor helpers unconditionally shared across all parts.
+ *   - CROSS: small cross-part helpers above ThinLTO's import limit without TU bloat.
+ *   - CONST: helpers called with constant arguments (and CTIL_FORCE_INLINE per-callee
+ *     cap) where constant folding / dead-branch elimination collapses most of the body.
+ *   - LOOP: loop-free helpers called inside loops so hot loops inline reliably.
+ *   - FORCE_INLINE_EXPANSION: total in_degree * body_bytes cap for CTIL_FORCE_INLINE
+ *     to prevent code-size and compile-time blowup on high-fan-in helpers. */
+#define CTIL_INLINE_TINY_MAX_BYTES            256u
+#define CTIL_INLINE_CROSS_MAX_BYTES           2048u
+#define CTIL_INLINE_CONST_MAX_BYTES           8192u
+#define CTIL_INLINE_LOOP_MAX_BYTES            12288u
+#define CTIL_FORCE_INLINE_EXPANSION_MAX_BYTES 262144u
+#define CTIL_INLINE_PROMOTE_ROUNDS            16
+#define CTIL_INLINE_SINGLE_TU_ROUNDS          8
 
-static int spec_is_inline_part(const spec *s)
+static int spec_can_inline_part(const spec *s)
 {
 	if (ctil_opt.no_inline_shared)
 		return 0;
-	return !s->par && s->code && pass_spec_attr(s)[0] == '\0' &&
-	       strlen(s->code) <= 256 && strstr(s->code, "static ") == NULL &&
+	return !s->par && s->code && !s->is_recursive && !s->has_text_host &&
+	       s->sec_cls >= 0 && pass_spec_attr(s)[0] == '\0' &&
+	       strstr(s->code, "static ") == NULL &&
 	       strstr(s->code, "__attribute__") == NULL;
+}
+
+static int spec_is_tiny_inline(const spec *s)
+{
+	return spec_can_inline_part(s) && strlen(s->code) <= CTIL_INLINE_TINY_MAX_BYTES;
+}
+
+static uint64_t spec_loop_count(const spec *s)
+{
+	uint64_t loops = 0;
+	if (s->facts) {
+		int d;
+		for (d = 0; d < PF_DEPTHS; d++)
+			loops += s->facts->n[PF_LOOP][d];
+	}
+	return loops;
+}
+
+static uint64_t spec_host_count(const spec *s)
+{
+	uint64_t hosts = 0;
+	if (s->facts) {
+		int d;
+		for (d = 0; d < PF_DEPTHS; d++)
+			hosts += s->facts->n[PF_HOST][d];
+	}
+	return hosts;
+}
+
+static const char *spec_inline_attr(const spec *s)
+{
+	return s->force_inline ? "CTIL_FORCE_INLINE " : "";
+}
+
+/* Promote non-recursive, loop-free cross-partition helpers into <stem>_shared.h as static inline
+ * via a Data-Oriented call-graph fixed point so inlining in loops and at constant-argument sites
+ * does not depend on partition placement or ThinLTO's cross-module import limit. In non-stable
+ * mode, also mark partition-local specs (never referenced outside their owning partition or from
+ * <stem>_shared.h) as static / static inline inside their owning part, matching single-TU linkage. */
+static void promote_cross_part_inlines(spec **sarr, const size_t *pstart, const size_t *pend, int nparts,
+				       spec **esps, int nent)
+{
+	uint32_t max_id = 0, id;
+	spec *s;
+	spec **by_id;
+	uint8_t *part_of, *loop_hot, *const_hot, *lc_hot, *cross_any, *cross_loop, *cross_const;
+	uint8_t *needs_extern, *local_loop;
+	uint32_t *in_deg;
+	uint64_t *reach_parts;
+	size_t *clen;
+	uint64_t *loops, *hosts;
+	int p, k, round;
+	size_t i;
+	if (ctil_opt.no_inline_shared || nparts <= 1)
+		return;
+	for (s = specs; s; s = s->next)
+		if (s->id > max_id)
+			max_id = s->id;
+	if (!max_id)
+		return;
+	by_id = calloc((size_t)max_id + 1u, sizeof *by_id);
+	part_of = calloc((size_t)max_id + 1u, sizeof *part_of);
+	reach_parts = calloc((size_t)max_id + 1u, sizeof *reach_parts);
+	loop_hot = calloc((size_t)max_id + 1u, sizeof *loop_hot);
+	const_hot = calloc((size_t)max_id + 1u, sizeof *const_hot);
+	lc_hot = calloc((size_t)max_id + 1u, sizeof *lc_hot);
+	cross_any = calloc((size_t)max_id + 1u, sizeof *cross_any);
+	cross_loop = calloc((size_t)max_id + 1u, sizeof *cross_loop);
+	cross_const = calloc((size_t)max_id + 1u, sizeof *cross_const);
+	needs_extern = calloc((size_t)max_id + 1u, sizeof *needs_extern);
+	local_loop = calloc((size_t)max_id + 1u, sizeof *local_loop);
+	in_deg = calloc((size_t)max_id + 1u, sizeof *in_deg);
+	clen = calloc((size_t)max_id + 1u, sizeof *clen);
+	loops = calloc((size_t)max_id + 1u, sizeof *loops);
+	hosts = calloc((size_t)max_id + 1u, sizeof *hosts);
+	if (!by_id || !part_of || !reach_parts || !loop_hot || !const_hot || !lc_hot ||
+	    !cross_any || !cross_loop || !cross_const || !needs_extern || !local_loop ||
+	    !in_deg || !clen || !loops || !hosts) {
+		fputs("ctil: out of memory\n", stderr);
+		exit(2);
+	}
+	for (s = specs; s; s = s->next) {
+		by_id[s->id] = s;
+		s->local_part = 0;
+		s->local_inline = 0;
+		s->force_inline = 0;
+		clen[s->id] = s->code ? strlen(s->code) : 0;
+		loops[s->id] = spec_loop_count(s);
+		hosts[s->id] = spec_host_count(s);
+	}
+	for (p = 0; p < nparts; p++) {
+		for (i = pstart[p]; i < pend[p]; i++) {
+			spec *sp = sarr[i];
+			part_of[sp->id] = (uint8_t)p;
+			reach_parts[sp->id] = UINT64_C(1) << p;
+		}
+	}
+	for (k = 0; k < nent; k++) {
+		if (esps[k] && esps[k]->id <= max_id) {
+			reach_parts[esps[k]->id] |= UINT64_C(1) << 0;
+			if (!esps[k]->inline_part && part_of[esps[k]->id] != 0)
+				needs_extern[esps[k]->id] = 1;
+		}
+	}
+	for (round = 0; round < CTIL_INLINE_PROMOTE_ROUNDS; round++) {
+		int changed = 0;
+		memset(cross_any, 0, (size_t)max_id + 1u);
+		memset(cross_loop, 0, (size_t)max_id + 1u);
+		memset(cross_const, 0, (size_t)max_id + 1u);
+		for (s = specs; s; s = s->next) {
+			uint64_t u_rp = reach_parts[s->id];
+			uint8_t u_inl = s->inline_part;
+			uint8_t u_lh = u_inl ? loop_hot[s->id] : 0u;
+			uint8_t u_ch = u_inl ? const_hot[s->id] : 0u;
+			uint8_t u_lch = u_inl ? lc_hot[s->id] : 0u;
+			uint32_t e;
+			if (!u_rp)
+				continue;
+			for (e = 0; e < s->cg_n; e++) {
+				uint32_t vid = s->cg_callees[e];
+				uint8_t fl = s->cg_flags[e];
+				spec *v;
+				if (!vid || vid > max_id || !(v = by_id[vid]))
+					continue;
+				if (v->inline_part) {
+					uint64_t nrp = reach_parts[vid] | u_rp;
+					if (nrp != reach_parts[vid]) {
+						reach_parts[vid] = nrp;
+						changed = 1;
+					}
+					if (!loop_hot[vid] && ((fl & CG_IN_LOOP) || u_lh)) {
+						loop_hot[vid] = 1;
+						changed = 1;
+					}
+					if (!const_hot[vid] && ((fl & CG_CONST_ARG) || u_ch)) {
+						const_hot[vid] = 1;
+						changed = 1;
+					}
+					if (!lc_hot[vid] && ((fl & CG_LOOP_CONST) || u_lch || (u_lh && (fl & CG_CONST_ARG)))) {
+						lc_hot[vid] = 1;
+						changed = 1;
+					}
+				} else {
+					uint64_t own = UINT64_C(1) << part_of[vid];
+					if (u_rp & ~own) {
+						cross_any[vid] = 1;
+						if ((fl & CG_IN_LOOP) || u_lh)
+							cross_loop[vid] = 1;
+						if ((fl & CG_CONST_ARG) || u_ch)
+							cross_const[vid] = 1;
+					}
+					if ((fl & CG_LOOP_CONST) || u_lch || (u_lh && (fl & CG_CONST_ARG)))
+						lc_hot[vid] = 1;
+				}
+			}
+		}
+		for (id = 1; id <= max_id; id++) {
+			spec *v = by_id[id];
+			if (!v || v->inline_part || !cross_any[id] || !spec_can_inline_part(v))
+				continue;
+			if (loops[id] != 0)
+				continue;
+			if ((cross_loop[id] && clen[id] <= CTIL_INLINE_LOOP_MAX_BYTES) ||
+			    (cross_const[id] && clen[id] <= CTIL_INLINE_CONST_MAX_BYTES) ||
+			    clen[id] <= CTIL_INLINE_CROSS_MAX_BYTES) {
+				v->inline_part = 1;
+				loop_hot[id] |= cross_loop[id];
+				const_hot[id] |= cross_const[id];
+				changed = 1;
+			}
+		}
+		if (!changed)
+			break;
+	}
+	for (s = specs; s; s = s->next) {
+		uint32_t e;
+		for (e = 0; e < s->cg_n; e++) {
+			uint32_t vid = s->cg_callees[e];
+			uint8_t fl = s->cg_flags[e];
+			if (!vid || vid > max_id || !by_id[vid])
+				continue;
+			in_deg[vid]++;
+			if (fl & CG_LOOP_CONST)
+				lc_hot[vid] = 1;
+		}
+	}
+	if (!ctil_opt.emit_parts_stable) {
+		for (s = specs; s; s = s->next) {
+			uint64_t u_rp = reach_parts[s->id];
+			uint8_t u_inl = s->inline_part;
+			uint32_t e;
+			for (e = 0; e < s->cg_n; e++) {
+				uint32_t vid = s->cg_callees[e];
+				uint8_t fl = s->cg_flags[e];
+				spec *v;
+				if (!vid || vid > max_id || !(v = by_id[vid]) || v->inline_part)
+					continue;
+				if (u_inl || (u_rp & ~(UINT64_C(1) << part_of[vid])))
+					needs_extern[vid] = 1;
+				if (fl & CG_IN_LOOP)
+					local_loop[vid] = 1;
+			}
+		}
+		for (id = 1; id <= max_id; id++) {
+			spec *v = by_id[id];
+			if (!v || v->inline_part || needs_extern[id])
+				continue;
+			v->local_part = 1;
+			if (local_loop[id] && loops[id] == 0 && clen[id] <= CTIL_INLINE_LOOP_MAX_BYTES &&
+			    spec_can_inline_part(v))
+				v->local_inline = 1;
+		}
+	}
+	for (id = 1; id <= max_id; id++) {
+		spec *v = by_id[id];
+		if (!v || (!v->inline_part && !v->local_inline))
+			continue;
+		if (lc_hot[id] && loops[id] == 0 && hosts[id] == 0 &&
+		    clen[id] <= CTIL_INLINE_CONST_MAX_BYTES &&
+		    (uint64_t)in_deg[id] * (uint64_t)clen[id] <= CTIL_FORCE_INLINE_EXPANSION_MAX_BYTES)
+			v->force_inline = 1;
+	}
+	free(by_id);
+	free(part_of);
+	free(reach_parts);
+	free(loop_hot);
+	free(const_hot);
+	free(lc_hot);
+	free(cross_any);
+	free(cross_loop);
+	free(cross_const);
+	free(needs_extern);
+	free(local_loop);
+	free(in_deg);
+	free(clen);
+	free(loops);
+	free(hosts);
+}
+
+/* Single-TU counterpart to promote_cross_part_inlines: mark pure, loop-free, non-recursive
+ * helpers called inside loops with constant arguments as static inline CTIL_FORCE_INLINE so
+ * single-TU (-DXSPE_KIT_PARTS=1) builds match multi-part inlining at -O2. */
+static void mark_single_tu_inlines(void)
+{
+	uint32_t max_id = 0, id;
+	spec *s;
+	spec **by_id;
+	uint8_t *lc_hot, *loop_hot;
+	uint32_t *in_deg;
+	size_t *clen;
+	uint64_t *loops, *hosts;
+	int round;
+	if (ctil_opt.no_inline_shared)
+		return;
+	for (s = specs; s; s = s->next)
+		if (s->id > max_id)
+			max_id = s->id;
+	if (!max_id)
+		return;
+	by_id = calloc((size_t)max_id + 1u, sizeof *by_id);
+	lc_hot = calloc((size_t)max_id + 1u, sizeof *lc_hot);
+	loop_hot = calloc((size_t)max_id + 1u, sizeof *loop_hot);
+	in_deg = calloc((size_t)max_id + 1u, sizeof *in_deg);
+	clen = calloc((size_t)max_id + 1u, sizeof *clen);
+	loops = calloc((size_t)max_id + 1u, sizeof *loops);
+	hosts = calloc((size_t)max_id + 1u, sizeof *hosts);
+	if (!by_id || !lc_hot || !loop_hot || !in_deg || !clen || !loops || !hosts) {
+		fputs("ctil: out of memory\n", stderr);
+		exit(2);
+	}
+	for (s = specs; s; s = s->next) {
+		by_id[s->id] = s;
+		s->local_inline = 0;
+		s->force_inline = 0;
+		clen[s->id] = s->code ? strlen(s->code) : 0;
+		loops[s->id] = spec_loop_count(s);
+		hosts[s->id] = spec_host_count(s);
+	}
+	for (s = specs; s; s = s->next) {
+		uint32_t e;
+		for (e = 0; e < s->cg_n; e++) {
+			uint32_t vid = s->cg_callees[e];
+			uint8_t fl = s->cg_flags[e];
+			if (!vid || vid > max_id || !by_id[vid])
+				continue;
+			in_deg[vid]++;
+			if (fl & CG_IN_LOOP)
+				loop_hot[vid] = 1;
+			if (fl & CG_LOOP_CONST)
+				lc_hot[vid] = 1;
+		}
+	}
+	for (round = 0; round < CTIL_INLINE_SINGLE_TU_ROUNDS; round++) {
+		int changed = 0;
+		for (s = specs; s; s = s->next) {
+			uint8_t u_lh = loop_hot[s->id];
+			uint8_t u_lch = lc_hot[s->id];
+			uint32_t e;
+			if ((!u_lh && !u_lch) || loops[s->id] != 0 || !spec_can_inline_part(s) ||
+			    clen[s->id] > CTIL_INLINE_LOOP_MAX_BYTES)
+				continue;
+			for (e = 0; e < s->cg_n; e++) {
+				uint32_t vid = s->cg_callees[e];
+				uint8_t fl = s->cg_flags[e];
+				if (!vid || vid > max_id || !by_id[vid])
+					continue;
+				if (!loop_hot[vid] && u_lh) {
+					loop_hot[vid] = 1;
+					changed = 1;
+				}
+				if (!lc_hot[vid] && (u_lch || (u_lh && (fl & CG_CONST_ARG)))) {
+					lc_hot[vid] = 1;
+					changed = 1;
+				}
+			}
+		}
+		if (!changed)
+			break;
+	}
+	for (id = 1; id <= max_id; id++) {
+		spec *v = by_id[id];
+		if (!v || loops[id] != 0 || !spec_can_inline_part(v))
+			continue;
+		if (loop_hot[id] && clen[id] <= CTIL_INLINE_LOOP_MAX_BYTES)
+			v->local_inline = 1;
+		if (v->local_inline && lc_hot[id] && hosts[id] == 0 &&
+		    clen[id] <= CTIL_INLINE_CONST_MAX_BYTES &&
+		    (uint64_t)in_deg[id] * (uint64_t)clen[id] <= CTIL_FORCE_INLINE_EXPANSION_MAX_BYTES)
+			v->force_inline = 1;
+	}
+	free(by_id);
+	free(lc_hot);
+	free(loop_hot);
+	free(in_deg);
+	free(clen);
+	free(loops);
+	free(hosts);
 }
 
 static uint64_t fnv1a_str(const char *s)
@@ -872,7 +1225,77 @@ void emit_parts(FILE *out, lowered *p)
 		if (nall > 1)
 			qsort(all_sarr, nall, sizeof(spec *), spec_cname_cmp);
 	}
-	/* 1. Shared header: preamble, CTIL_PART_VIS, structs, wprotos, extern spec protos, extern gvars */
+	/* 1. Classify tiny inline specs and partition remaining specs across parts 0..N-1,
+	 *    then promote loop-free cross-partition helpers into <stem>_shared.h via call-graph analysis. */
+	for (s = specs; s; s = s->next) {
+		s->inline_part = (uint8_t)spec_is_tiny_inline(s);
+		if (!s->inline_part)
+			nspecs++;
+	}
+	sarr = malloc((nspecs ? nspecs : 1) * sizeof(spec *));
+	sbytes = malloc((nspecs ? nspecs : 1) * sizeof(size_t));
+	if (ctil_opt.emit_parts_stable) {
+		size_t pcnt[64], ppos[64];
+		int fn_parts = nparts - 1;
+		memset(pcnt, 0, sizeof pcnt);
+		for (i = 0; i < nall; i++) {
+			s = all_sarr[i];
+			if (s->inline_part)
+				continue;
+			part = 1 + (int)(fnv1a_str(s->cname) % (uint64_t)fn_parts);
+			pcnt[part]++;
+		}
+		pstart[0] = 0;
+		pend[0] = 0;
+		ppos[0] = 0;
+		for (part = 1; part < nparts; part++) {
+			pstart[part] = pend[part - 1];
+			pend[part] = pstart[part] + pcnt[part];
+			ppos[part] = pstart[part];
+		}
+		for (i = 0; i < nall; i++) {
+			s = all_sarr[i];
+			if (s->inline_part)
+				continue;
+			part = 1 + (int)(fnv1a_str(s->cname) % (uint64_t)fn_parts);
+			sarr[ppos[part]++] = s;
+		}
+	} else {
+		for (i = 0, s = specs; s; s = s->next) {
+			if (s->inline_part)
+				continue;
+			sarr[i] = s;
+			sbytes[i] = strlen(s->code) + (s->par ? strlen(s->par) : 0) + 128;
+			total_bytes += sbytes[i];
+			i++;
+		}
+		{
+			size_t cur = 0, rem_bytes = total_bytes;
+			for (part = 0; part < nparts; part++) {
+				pstart[part] = cur;
+				if (part == nparts - 1) {
+					cur = nspecs;
+				} else if (cur < nspecs) {
+					size_t target = rem_bytes / (size_t)(nparts - part);
+					size_t acc = 0;
+					while (cur < nspecs) {
+						size_t sz = sbytes[cur];
+						if (acc > 0 && acc + sz > target &&
+						    (acc + sz - target) > (target - acc))
+							break;
+						acc += sz;
+						cur++;
+						if (acc >= target)
+							break;
+					}
+					rem_bytes = acc < rem_bytes ? rem_bytes - acc : 0;
+				}
+				pend[part] = cur;
+			}
+		}
+	}
+	promote_cross_part_inlines(sarr, pstart, pend, nparts, p->sps, p->n);
+	/* 2. Shared header: preamble, CTIL_PART_VIS, structs, wprotos, spec protos, extern gvars, inline defs */
 	tmp = ctil_tmpfile();
 	if (!tmp)
 		ctil_error(ABSENT, "cannot make a temporary file");
@@ -885,16 +1308,16 @@ void emit_parts(FILE *out, lowered *p)
 	if (all_sarr) {
 		for (i = 0; i < nall; i++) {
 			s = all_sarr[i];
-			if (spec_is_inline_part(s))
-				fprintf(tmp, "static inline %s;\n", spec_proto_nostatic(s));
+			if (s->inline_part)
+				fprintf(tmp, "static inline %s%s;\n", spec_inline_attr(s), spec_proto_nostatic(s));
 			else
 				fprintf(tmp, "extern CTIL_PART_VIS %s%s;\n", pass_spec_attr(s), spec_proto_nostatic(s));
 		}
 	} else {
 		for (s = specs; s; s = s->next) {
-			if (spec_is_inline_part(s))
-				fprintf(tmp, "static inline %s;\n", spec_proto_nostatic(s));
-			else
+			if (s->inline_part)
+				fprintf(tmp, "static inline %s%s;\n", spec_inline_attr(s), spec_proto_nostatic(s));
+			else if (!s->local_part)
 				fprintf(tmp, "extern CTIL_PART_VIS %s%s;\n", pass_spec_attr(s), spec_proto_nostatic(s));
 		}
 	}
@@ -940,84 +1363,16 @@ void emit_parts(FILE *out, lowered *p)
 	if (all_sarr) {
 		for (i = 0; i < nall; i++) {
 			s = all_sarr[i];
-			if (spec_is_inline_part(s))
-				fprintf(tmp, "static inline %s\n{\n%s}\n\n", spec_proto_nostatic(s), s->code);
+			if (s->inline_part)
+				fprintf(tmp, "static inline %s%s\n{\n%s}\n\n", spec_inline_attr(s), spec_proto_nostatic(s), s->code);
 		}
 	} else {
 		for (s = specs; s; s = s->next) {
-			if (spec_is_inline_part(s))
-				fprintf(tmp, "static inline %s\n{\n%s}\n\n", spec_proto_nostatic(s), s->code);
+			if (s->inline_part)
+				fprintf(tmp, "static inline %s%s\n{\n%s}\n\n", spec_inline_attr(s), spec_proto_nostatic(s), s->code);
 		}
 	}
 	emit_pfx_write_if_changed(tmp, sh_path);
-	/* 2. Partition non-inline specs: stable cname hash into parts 1..N-1 (--emit-parts-stable),
-	 *    or N contiguous byte-balanced slices preserving DFS call locality (default) */
-	for (s = specs; s; s = s->next) {
-		if (!spec_is_inline_part(s))
-			nspecs++;
-	}
-	sarr = malloc((nspecs ? nspecs : 1) * sizeof(spec *));
-	sbytes = malloc((nspecs ? nspecs : 1) * sizeof(size_t));
-	if (ctil_opt.emit_parts_stable) {
-		size_t pcnt[64], ppos[64];
-		int fn_parts = nparts - 1;
-		memset(pcnt, 0, sizeof pcnt);
-		for (i = 0; i < nall; i++) {
-			s = all_sarr[i];
-			if (spec_is_inline_part(s))
-				continue;
-			part = 1 + (int)(fnv1a_str(s->cname) % (uint64_t)fn_parts);
-			pcnt[part]++;
-		}
-		pstart[0] = 0;
-		pend[0] = 0;
-		ppos[0] = 0;
-		for (part = 1; part < nparts; part++) {
-			pstart[part] = pend[part - 1];
-			pend[part] = pstart[part] + pcnt[part];
-			ppos[part] = pstart[part];
-		}
-		for (i = 0; i < nall; i++) {
-			s = all_sarr[i];
-			if (spec_is_inline_part(s))
-				continue;
-			part = 1 + (int)(fnv1a_str(s->cname) % (uint64_t)fn_parts);
-			sarr[ppos[part]++] = s;
-		}
-	} else {
-		for (i = 0, s = specs; s; s = s->next) {
-			if (spec_is_inline_part(s))
-				continue;
-			sarr[i] = s;
-			sbytes[i] = strlen(s->code) + (s->par ? strlen(s->par) : 0) + 128;
-			total_bytes += sbytes[i];
-			i++;
-		}
-		{
-			size_t cur = 0, rem_bytes = total_bytes;
-			for (part = 0; part < nparts; part++) {
-				pstart[part] = cur;
-				if (part == nparts - 1) {
-					cur = nspecs;
-				} else if (cur < nspecs) {
-					size_t target = rem_bytes / (size_t)(nparts - part);
-					size_t acc = 0;
-					while (cur < nspecs) {
-						size_t sz = sbytes[cur];
-						if (acc > 0 && acc + sz > target &&
-						    (acc + sz - target) > (target - acc))
-							break;
-						acc += sz;
-						cur++;
-						if (acc >= target)
-							break;
-					}
-					rem_bytes = acc < rem_bytes ? rem_bytes - acc : 0;
-				}
-				pend[part] = cur;
-			}
-		}
-	}
 	free(all_sarr);
 	/* 3. Part 0 (out): gvars, part0_defs, ctil_globals_init, emit_state, slice 0 of specs, wrappers */
 	tmp = ctil_tmpfile();
@@ -1034,9 +1389,26 @@ void emit_parts(FILE *out, lowered *p)
 	emit_state(tmp);
 	for (i = pstart[0]; i < pend[0]; i++) {
 		spec *sp = sarr[i];
+		if (sp->inline_part || !sp->local_part)
+			continue;
+		if (sp->local_inline)
+			fprintf(tmp, "static inline %s%s;\n", spec_inline_attr(sp), spec_proto_nostatic(sp));
+		else
+			fprintf(tmp, "%s%s;\n", pass_spec_attr(sp), sp->proto);
+	}
+	fprintf(tmp, "\n");
+	for (i = pstart[0]; i < pend[0]; i++) {
+		spec *sp = sarr[i];
+		if (sp->inline_part)
+			continue;
 		if (sp->par)
 			fputs(sp->par, tmp);
-		fprintf(tmp, "CTIL_PART_VIS %s%s\n{\n%s}\n\n", pass_spec_attr(sp), spec_proto_nostatic(sp), sp->code);
+		if (sp->local_inline)
+			fprintf(tmp, "static inline %s%s\n{\n%s}\n\n", spec_inline_attr(sp), spec_proto_nostatic(sp), sp->code);
+		else if (sp->local_part)
+			fprintf(tmp, "%s%s\n{\n%s}\n\n", pass_spec_attr(sp), sp->proto, sp->code);
+		else
+			fprintf(tmp, "CTIL_PART_VIS %s%s\n{\n%s}\n\n", pass_spec_attr(sp), spec_proto_nostatic(sp), sp->code);
 	}
 	fputs(p->wrappers.p ? p->wrappers.p : "", tmp);
 	emit_pfx_copy(tmp, out);
@@ -1045,27 +1417,53 @@ void emit_parts(FILE *out, lowered *p)
 	{
 		sbuf part_buf = {0, 0, 0}, pfx_buf = {0, 0, 0};
 		for (part = 1; part < nparts; part++) {
+			int emitted = 0;
 			ctil_part_path(ctil_opt.emit_out_path, part, part_path, sizeof part_path);
 			part_buf.n = 0;
 			sb_printf(&part_buf,
 				  "/* Generated by ctil from the description (part %d of %d). Do not edit. */\n",
 				  part, nparts);
 			sb_printf(&part_buf, "#include \"%s\"\n\n", sh_base);
-			if (pstart[part] == pend[part]) {
-				sb_printf(&part_buf, "typedef int ctil_empty_part_%d_;\n", part);
-			} else {
-				for (i = pstart[part]; i < pend[part]; i++) {
-					spec *sp = sarr[i];
-					if (sp->par)
-						sb_add(&part_buf, sp->par);
+			for (i = pstart[part]; i < pend[part]; i++) {
+				spec *sp = sarr[i];
+				if (sp->inline_part || !sp->local_part)
+					continue;
+				if (sp->local_inline) {
+					sb_add(&part_buf, "static inline ");
+					sb_add(&part_buf, spec_inline_attr(sp));
+					sb_add(&part_buf, spec_proto_nostatic(sp));
+				} else {
+					sb_add(&part_buf, pass_spec_attr(sp));
+					sb_add(&part_buf, sp->proto);
+				}
+				sb_add(&part_buf, ";\n");
+			}
+			sb_add(&part_buf, "\n");
+			for (i = pstart[part]; i < pend[part]; i++) {
+				spec *sp = sarr[i];
+				if (sp->inline_part)
+					continue;
+				emitted = 1;
+				if (sp->par)
+					sb_add(&part_buf, sp->par);
+				if (sp->local_inline) {
+					sb_add(&part_buf, "static inline ");
+					sb_add(&part_buf, spec_inline_attr(sp));
+					sb_add(&part_buf, spec_proto_nostatic(sp));
+				} else if (sp->local_part) {
+					sb_add(&part_buf, pass_spec_attr(sp));
+					sb_add(&part_buf, sp->proto);
+				} else {
 					sb_add(&part_buf, "CTIL_PART_VIS ");
 					sb_add(&part_buf, pass_spec_attr(sp));
 					sb_add(&part_buf, spec_proto_nostatic(sp));
-					sb_add(&part_buf, "\n{\n");
-					sb_add(&part_buf, sp->code);
-					sb_add(&part_buf, "}\n\n");
 				}
+				sb_add(&part_buf, "\n{\n");
+				sb_add(&part_buf, sp->code);
+				sb_add(&part_buf, "}\n\n");
 			}
+			if (!emitted)
+				sb_printf(&part_buf, "typedef int ctil_empty_part_%d_;\n", part);
 			emit_pfx_buf_write_if_changed(part_buf.p, part_buf.n, &pfx_buf, part_path);
 		}
 		free(part_buf.p);
@@ -1095,8 +1493,11 @@ int pass_program(FILE *out, lowered *p)
 	if (ctil_opt.emit_host_h && !p->engine)
 		emit_host_header(ctil_opt.emit_host_h);
 	assign_spec_sections(p->sps, p->cnames, p->n);
-	if (ctil_opt.emit_parts <= 1 || p->engine || !ctil_opt.emit_out_path)
+	if (ctil_opt.emit_parts <= 1 || p->engine || !ctil_opt.emit_out_path) {
+		if (!p->engine)
+			mark_single_tu_inlines();
 		return 0;
+	}
 	p->n_valloc_arenas = classify_valloc_globals(&p->valloc_ginit);
 	entry_functions(p, 0);
 	emit_parts(out, p);

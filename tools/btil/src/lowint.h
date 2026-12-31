@@ -46,8 +46,23 @@ typedef struct spec {
 	struct pfacts *facts; /* what its body does, counted as it was lowered (pf_..., lw_independent) */
 	int has_text_host;    /* directly calls text/diagnostic output hosts (*CTIL-TEXT-HOSTS* / format) */
 	int sec_cls;          /* solver section placement: 0 default (.text), 1 hot (.stext), -1 cold */
+	uint32_t *cg_callees; /* dense 1-based spec->id targets called in this spec's final body */
+	uint8_t *cg_flags;    /* bitmask of CG_IN_LOOP, CG_CONST_ARG, CG_LOOP_CONST */
+	uint32_t cg_n, cg_cap;
+	uint8_t is_recursive; /* 1 if self-recursive or in a Tarjan SCC of size > 1 */
+	uint8_t inline_part;  /* 1 if emitted as static inline in <stem>_shared.h (--emit-parts > 1) */
+	uint8_t local_part;   /* 1 if partition-local static in its own part (--emit-parts > 1, non-stable) */
+	uint8_t local_inline; /* 1 if partition-local static inline in its own part or single-TU kit */
+	uint8_t force_inline; /* 1 if loop-called pure const-arg helper gets CTIL_FORCE_INLINE */
 	struct spec *next;
 } spec;
+
+enum { CG_IN_LOOP = 1u, CG_CONST_ARG = 2u, CG_LOOP_CONST = 4u };
+
+static inline const char *spec_proto_nostatic(const spec *s)
+{
+	return !strncmp(s->proto, "static ", 7) ? s->proto + 7 : s->proto;
+}
 typedef struct gvar {
 	L sym;
 	char *cname;
