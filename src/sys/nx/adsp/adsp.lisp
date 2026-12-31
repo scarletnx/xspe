@@ -591,10 +591,10 @@
   (or (/= *adsp-turn-touch* *soc-touch-gen*) (/= *adsp-turn-halt* *soc-halt-gen*)))
 
 (defun lle-blocks-run-p ()
-  "may the ADSP run a block? Not in a look for a wait, which asks of each instruction, nor where SCTLR.A asks that each
-   address is aligned, which a block's own accesses do not see, nor once something ended the turn (ADSP-TURN)"
+  "may the ADSP run a block? Not in a look for a wait, which asks of each instruction, nor once something ended the
+   turn (ADSP-TURN)"
   (and (not (adsp-turn-over-p)) (= *adsp-run* 1) (= *adsp-stop* 0) (/= *adsp-look* 1) (= (arm-halted *adsp*) 0)
-       (= (isa.a32::arm-alignment-asked *adsp*) 0) (let ((cpu *adsp*)) (with-isa (isa.a32::a32) (not (interrupt-p))))))
+       (let ((cpu *adsp*)) (with-isa (isa.a32::a32) (not (interrupt-p))))))
 
 (defun lle-quiet-insns (most)
   "how many instructions, up to MOST, the ADSP may run at once before a timer of its own has its event"

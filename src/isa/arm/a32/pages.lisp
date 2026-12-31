@@ -5,8 +5,9 @@
 ;;;; of 64 entries by the page, each of two words: the page's virtual address (all ones: no page) and what makes a
 ;;;; virtual address of that page its physical one when added. DEFINE-GUEST-PAGE-MAP (core's mem.lisp) says what a
 ;;;; selector then takes a call of the bus for (bus.lisp, after which this file is loaded): an access of the wide space
-;;;; where the table has the page, at any address inside it; every other one is the interpreter's. The machine runs
-;;;; blocks only while SCTLR.A is 0, so no recompiled access asks whether its address is aligned (ARM-ALIGNMENT-ASKED).
+;;;; where the table has the page and the address is a multiple of the access's size, both by the look-up's one comparison;
+;;;; every other one is the interpreter's. So no recompiled access asks whether SCTLR.A wants its address aligned
+;;;; (ARM-ALIGNMENT-ASKED): it is, and one that is not is read in pieces or raises where the interpreter runs it.
 ;;;;
 ;;;; The machine answers for what is there: it keeps a page (ARM-PAGE-KEEP) that is plain memory, a store's only while
 ;;;; nobody has to hear of a store to it, and lets the pages go (ARM-PAGES-FORGET) before a block runs for which one of
@@ -76,8 +77,8 @@
                append (loop for bits in '(8 16 32 64)
                             for size = (list :bytes (floor bits 8))
                             collect `(define-guest-page-map ,isa ,(name "READ" bits) :address 0 :size ,size
-                                       :at ,+arm-pages-at+ :unaligned t)
+                                       :at ,+arm-pages-at+)
                             collect `(define-guest-page-map ,isa ,(name "WRITE" bits) :address 0 :size ,size :value 1
-                                       :at ,(+ +arm-pages-at+ 1024) :unaligned t))
+                                       :at ,(+ +arm-pages-at+ 1024)))
                collect `(define-guest-call-value ,isa (arm-alignment-asked cpu) 0)))))
 (define-arm-bus-pages)

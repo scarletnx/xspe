@@ -11,6 +11,7 @@
 ;;;; in stretches of random length, once a step at a time (ADSP-STEP-LOOKING) and once in turns with blocks
 ;;;; (ADSP-TURN), a wait that is proven counted in both: after each stretch the two must have the same registers,
 ;;;; banks, CP15, timers, count of instructions, memory, look for a wait, and pages kept by which a store was told of.
+;;;; Every second program has SCTLR.A set, as the console's audio firmware does: an access that is not aligned raises.
 ;;;; The instructions that the interpreter ran for the recompiler are counted: most must be native.
 ;;;; Small programs after them have each one rule of the blocks that chance does not reach (DEFINE-CASE).
 
@@ -342,7 +343,8 @@
     (dotimes (i 8) (setf (aref r i) (rnd #xFFFFFFFF)))
     (setf (aref r 8) #x20700 (aref r 9) #x00C00000 (aref r 10) (+ *slot-a* #x30000) (aref r 11) 20
           (aref r 12) #xE2800001 (aref r 13) #x21E00 (arm-cpsr c) #x13)
-    (arm-set-mode-r13 c +mode-irq+ #x21F00))
+    (arm-set-mode-r13 c +mode-irq+ #x21F00)
+    (when (logbitp 0 seed) (setf (aref (arm-cp15 c) +cp15-control+) 3)))
   ;; the A9's interrupt controller, the private timer and the global one with its comparator
   (adsp-periph-write #x1000 1 #xFFFFFFFF)
   (adsp-periph-write #x1100 #x28000000 #xFFFFFFFF)
