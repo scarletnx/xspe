@@ -32,4 +32,14 @@ ok folded pass increments folded count
 ok present-pass fast-path succeeds
 ok present-pass fast-path increments hits
 ok present-pass fast-path syncs *present-gfx* ct count
+ok a draw without a depth test opens
+ok and makes no depth image
+ok the whole state opens
+ok with the depth image
+ok a draw that writes no colour opens
+ok and makes no colour image
+ok the whole state opens over it
+ok with the colour image
+ok another corner, another key
+ok another row, another key
 [exit 0]
