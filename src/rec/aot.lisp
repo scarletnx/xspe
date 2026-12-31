@@ -662,9 +662,10 @@
   (+ at 32 (* 8 (ceiling (aot-word (+ at 16)) 8)) (* 8 (ceiling (aot-word (+ at 24)) 8))))
 
 (defun aot-hw-sys-p (k)
-  "true when CBC sys K is a pure hardware instruction (pause=81, rdtsc=82, cpuid=85, xgetbv=86) needing no OS runtime"
+  "true when CBC sys K is a pure hardware instruction (pause=81, rdtsc=82, cpuid=85, xgetbv=86, clear-cache=87) needing
+   no OS runtime"
   (declare (type u32 k))
-  (or (= k 81) (= k 82) (= k 85) (= k 86)))
+  (or (= k 81) (= k 82) (= k 85) (= k 86) (= k 87)))
 
 (defun aot-mark-all ()
   "every code word a block starts at, plus external-entry (bit 4) and loop-header (bit 5) classification"

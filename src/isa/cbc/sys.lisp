@@ -160,6 +160,8 @@
 ;;;;                                   FSIZE 1, DATA 2, STACK 3, CORE 4; others on a Linux host only);
 ;;;;                                   new/old are two 64-bit words, the soft and hard limit, all ones for
 ;;;;                                   no limit; 0 for new reads only, 0 for old writes only
+;;;;  87 clear-cache (begin end)   -> 0; the words stored in [begin, end) run as stored (__builtin___clear_cache);
+;;;;                                   ahead of time only, the interpreter runs no stored host code
 ;;;;
 ;;;; A path is a string ending in a zero byte.
 
@@ -250,6 +252,7 @@
 (defconstant +sys-rdtsc+ 82)
 (defconstant +sys-setitimer+ 83)
 (defconstant +sys-rlimit+ 84)
+(defconstant +sys-clear-cache+ 87)
 (defconstant +sys-enoent+ 2)
 (defconstant +sys-ebadf+ 9)
 (defconstant +sys-enosys+ 38)

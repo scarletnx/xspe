@@ -24,6 +24,7 @@
 ;;;;   - :futex        -> futex(a0, op, a1, a2_or_0, 0, 0)
 ;;;;   - :itimer       -> (a1 == 0 && a2 != 0) ? getitimer(a0, a2) : setitimer(a0, a1, a2)
 ;;;;   - :const        -> immediate constant into r0 (no syscall)
+;;;;   - :clear-cache  -> A64: the data cache cleaned and the instruction cache invalidated over [a0, a1); x86: nothing
 ;;;;   - :pause        -> native PAUSE / YIELD, r0 = 0
 ;;;;   - :rdtsc        -> native RDTSC / MRS CNTVCT_EL0 into r0
 ;;;;   - :helper       -> call pure-Lisp standalone stub in RX segment (__cbc_sys_*)
@@ -117,7 +118,8 @@
       (82 :rdtsc         0  nil       nil)           ; rdtsc -> rdtsc / mrs cntvct_el0
       (83 :itimer        3 (38 . 36) (103 . 102))    ; setitimer / getitimer
       (85 :cpuid         3  nil       nil)           ; cpuid(leaf, subleaf, u32 out[4]) -> 1 on x86, 0 elsewhere
-      (86 :xgetbv        1  nil       nil)))         ; xgetbv(xcr_index) -> 64-bit XCR on x86, 0 elsewhere
+      (86 :xgetbv        1  nil       nil)           ; xgetbv(xcr_index) -> 64-bit XCR on x86, 0 elsewhere
+      (87 :clear-cache   2  nil       nil)))         ; clear-cache(begin, end) -> written words run as written
 
   ;; Linux x86-64 syscall argument register numbers: rdi(7) rsi(6) rdx(2) r10(10) r8(8) r9(9)
   ;; Note: :context is r10 and :membase is r9, so we load r3->r10 LAST after saving r9/r10!
@@ -241,6 +243,9 @@
            (rec-store-gpr 0 0)))
         (:const
          `((rec-mov-imm 0 ,x86)
+           (rec-store-gpr 0 0)))
+        (:clear-cache                                ; x86's instruction cache sees what was stored
+         `((rec-mov-imm 0 0)
            (rec-store-gpr 0 0)))
         (:pause
          `((syslin-x86-raw2 #xF3 #x90)
@@ -407,6 +412,19 @@
            (rec-store-gpr 0 0)))
         (:const
          `((rec-mov-imm 0 ,a64)
+           (rec-store-gpr 0 0)))
+        (:clear-cache
+         `((rec-load-gpr 0 0)
+           (rec-load-gpr 1 1)
+           ;; the Arm ARM's sequence for code that a program wrote (B2.4.4), the lines' sizes from CTR_EL0:
+           ;; dc cvau by the data line, dsb ish, ic ivau by the instruction line, dsb ish, isb
+           (rec-a64 #xD53B0022) (rec-a64 #x52800083) (rec-a64 #xD3504C44) (rec-a64 #x9AC42064)
+           (rec-a64 #x92400C45) (rec-a64 #x9AC52065) (rec-a64 #xD1000486) (rec-a64 #x8A260006)
+           (rec-a64 #xEB0100DF) (rec-a64 #x54000082) (rec-a64 #xD50B7B26) (rec-a64 #x8B0400C6)
+           (rec-a64 #x17FFFFFC) (rec-a64 #xD5033B9F) (rec-a64 #xD10004A6) (rec-a64 #x8A260006)
+           (rec-a64 #xEB0100DF) (rec-a64 #x54000082) (rec-a64 #xD50B7526) (rec-a64 #x8B0500C6)
+           (rec-a64 #x17FFFFFC) (rec-a64 #xD5033B9F) (rec-a64 #xD5033FDF)
+           (rec-mov-imm 0 0)
            (rec-store-gpr 0 0)))
         (:pause
          `((rec-a64 #xD503203F)

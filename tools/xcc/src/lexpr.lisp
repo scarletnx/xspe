@@ -686,10 +686,19 @@
          1)
         ((name-is nm "__builtin___clear_cache")
          (need-args 2 "two")
-         (dotimes (i 2)
-           (gen (ca lst (+ (ca b n) i)) d)
-           (unless (lw-ok) (return-from misc-builtin-call 1)))
-         (ir-fence 0)
+         ;; on AArch64 a native-memory image's stored instructions need the caches' own words: the system call
+         ;; that cbcaot_a64 writes them for
+         (cond ((and (= (lw code-page) 1) (= (lw tg) +tg-aarch64+))
+                (deep (+ d 3))
+                (dotimes (i 2)
+                  (argument n ft i (+ d i))
+                  (unless (lw-ok) (return-from misc-builtin-call 1)))
+                (ir-sys-values n d 87 2))
+               (t
+                (dotimes (i 2)
+                  (gen (ca lst (+ (ca b n) i)) d)
+                  (unless (lw-ok) (return-from misc-builtin-call 1)))
+                (ir-fence 0)))
          1)
         ((nm-in "__builtin_trap" "__builtin_unreachable")
          (need-args 0 "none")
