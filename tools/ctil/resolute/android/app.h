@@ -13,6 +13,7 @@
 #ifndef XSPE_ANDROID_APP_H
 #define XSPE_ANDROID_APP_H
 
+#include <jni.h>
 #include <stdatomic.h>
 #include <stdint.h>
 
@@ -36,5 +37,8 @@ extern struct ctil_android_app ctil_android_app;
 
 /* the window back end's pump has stopped using the window it had: the UI thread's wait ends */
 void ctil_android_app_window_released(void);
+
+/* the activity's window's outermost view, by the ENV of the calling thread, or NULL (an exception may wait) */
+jobject ctil_android_decor_view(JNIEnv *env);
 
 #endif

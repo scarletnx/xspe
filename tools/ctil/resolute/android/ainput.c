@@ -116,22 +116,15 @@ static void ain_unbuffered(void)
 {
 	ANativeActivity *a = ctil_android_app.activity;
 	JNIEnv *env;
-	jclass ac, wc, vc;
-	jmethodID gw, gd, ru;
-	jobject w, v;
+	jmethodID ru;
+	jobject v;
 	if (ain.unbuffered)
 		return;
 	ain.unbuffered = -1;
 	if (!a || ctil_android_app.api < 30 || (*a->vm)->AttachCurrentThread(a->vm, &env, NULL) != JNI_OK)
 		return;
-	ac = (*env)->GetObjectClass(env, a->clazz);
-	gw = (*env)->GetMethodID(env, ac, "getWindow", "()Landroid/view/Window;");
-	w = gw ? (*env)->CallObjectMethod(env, a->clazz, gw) : NULL;
-	wc = w ? (*env)->GetObjectClass(env, w) : NULL;
-	gd = wc ? (*env)->GetMethodID(env, wc, "getDecorView", "()Landroid/view/View;") : NULL;
-	v = gd ? (*env)->CallObjectMethod(env, w, gd) : NULL;
-	vc = v ? (*env)->GetObjectClass(env, v) : NULL;
-	ru = vc ? (*env)->GetMethodID(env, vc, "requestUnbufferedDispatch", "(I)V") : NULL;
+	v = ctil_android_decor_view(env);
+	ru = v ? (*env)->GetMethodID(env, (*env)->GetObjectClass(env, v), "requestUnbufferedDispatch", "(I)V") : NULL;
 	if (ru) {
 		(*env)->CallVoidMethod(env, v, ru, (jint)(AINPUT_SOURCE_GAMEPAD | AINPUT_SOURCE_JOYSTICK |
 							  AINPUT_SOURCE_KEYBOARD | AINPUT_SOURCE_TOUCHSCREEN));

@@ -71,6 +71,14 @@ static void on_window_destroyed(ANativeActivity *a, ANativeWindow *w)
 		syscall(__NR_futex, &ctil_android_app.window_done, FUTEX_WAIT_PRIVATE, 0, &limit, NULL, 0);
 }
 
+/* the phone was turned (the manifest's configChanges keep the activity), or another app took a part of the display: the
+   pump reads the window's new size */
+static void on_window_resized(ANativeActivity *a, ANativeWindow *w)
+{
+	(void)a, (void)w;
+	app_bump();
+}
+
 static void on_queue_created(ANativeActivity *a, AInputQueue *q)
 {
 	(void)a;
@@ -85,9 +93,37 @@ static void on_queue_destroyed(ANativeActivity *a, AInputQueue *q)
 	app_bump();
 }
 
+jobject ctil_android_decor_view(JNIEnv *env)
+{
+	jobject o = ctil_android_app.activity->clazz;
+	jmethodID m = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, o), "getWindow", "()Landroid/view/Window;");
+	o = m ? (*env)->CallObjectMethod(env, o, m) : NULL;
+	m = o ? (*env)->GetMethodID(env, (*env)->GetObjectClass(env, o), "getDecorView", "()Landroid/view/View;") : NULL;
+	return m ? (*env)->CallObjectMethod(env, o, m) : NULL;
+}
+
+/* the window has the whole display, so the system's bars would lie on the picture: they are hidden, and a swipe from the
+   edge shows them for a moment. View.setSystemUiVisibility is the one call from API 19 to today's; the system forgets it
+   when the window loses its focus. On the UI thread */
+static void app_hide_bars(JNIEnv *env)
+{
+	enum { HIDE_NAVIGATION = 2, FULLSCREEN = 4, LAYOUT_STABLE = 0x100, LAYOUT_HIDE_NAVIGATION = 0x200,
+	       LAYOUT_FULLSCREEN = 0x400, IMMERSIVE_STICKY = 0x1000 };
+	jobject v = ctil_android_decor_view(env);
+	jmethodID m = v ? (*env)->GetMethodID(env, (*env)->GetObjectClass(env, v), "setSystemUiVisibility", "(I)V") : NULL;
+	if (m)
+		(*env)->CallVoidMethod(env, v, m, (jint)(HIDE_NAVIGATION | FULLSCREEN | LAYOUT_STABLE | LAYOUT_HIDE_NAVIGATION |
+							 LAYOUT_FULLSCREEN | IMMERSIVE_STICKY));
+	if (!m || (*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		__android_log_print(ANDROID_LOG_ERROR, "xspe", "the system's bars stay on the picture: no setSystemUiVisibility");
+	}
+}
+
 static void on_focus(ANativeActivity *a, int focused)
 {
-	(void)a;
+	if (focused)
+		app_hide_bars(a->env);
 	atomic_store(&ctil_android_app.focused, focused != 0);
 	app_bump();
 }
@@ -192,6 +228,7 @@ __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActi
 	AConfiguration_delete(c);
 	a->callbacks->onNativeWindowCreated = on_window_created;
 	a->callbacks->onNativeWindowDestroyed = on_window_destroyed;
+	a->callbacks->onNativeWindowResized = on_window_resized;
 	a->callbacks->onInputQueueCreated = on_queue_created;
 	a->callbacks->onInputQueueDestroyed = on_queue_destroyed;
 	a->callbacks->onWindowFocusChanged = on_focus;

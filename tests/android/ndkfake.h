@@ -7,13 +7,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* jni.h: an intent with no arguments (every lookup answers nothing) */
-typedef void *jobject, *jclass, *jstring, *jmethodID;
+/* jni.h */
+typedef void *jobject, *jclass, *jstring;
+typedef const char *jmethodID;
+typedef int32_t jint;
 typedef const struct JNINativeInterface *JNIEnv;
 struct JNINativeInterface {
 	jclass (*GetObjectClass)(JNIEnv *, jobject);
 	jmethodID (*GetMethodID)(JNIEnv *, jclass, const char *, const char *);
 	jobject (*CallObjectMethod)(JNIEnv *, jobject, jmethodID, ...);
+	void (*CallVoidMethod)(JNIEnv *, jobject, jmethodID, ...);
 	jstring (*NewStringUTF)(JNIEnv *, const char *);
 	unsigned char (*ExceptionCheck)(JNIEnv *);
 	void (*ExceptionClear)(JNIEnv *);
@@ -64,6 +67,7 @@ typedef struct ANativeActivityCallbacks {
 	void (*onWindowFocusChanged)(ANativeActivity *, int focused);
 	void (*onNativeWindowCreated)(ANativeActivity *, ANativeWindow *);
 	void (*onNativeWindowDestroyed)(ANativeActivity *, ANativeWindow *);
+	void (*onNativeWindowResized)(ANativeActivity *, ANativeWindow *);
 	void (*onInputQueueCreated)(ANativeActivity *, AInputQueue *);
 	void (*onInputQueueDestroyed)(ANativeActivity *, AInputQueue *);
 } ANativeActivityCallbacks;

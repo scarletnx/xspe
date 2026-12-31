@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # app.cmake: an Android app's activity and window (tools/ctil/resolute/android/app.c, window/winand.c) built for the
-# building system against ndkfake.h, then app.c's three scenes run: again (0), back and quit (the main's status, 7).
+# building system against ndkfake.h, then app.c's four scenes run: again and turn (0), back and quit (the main's status, 7).
 # cmake -DCC=... -DRT=<resolute dir> -DT=<tests/android> -DOUT=<scratch> -P app.cmake
 cmake_minimum_required(VERSION 3.28)
 foreach(h configuration log looper native_activity native_window)
@@ -15,7 +15,7 @@ execute_process(COMMAND ${CC} ${flags} -c ${T}/app.c -o ${OUT}/test.o COMMAND_ER
 execute_process(COMMAND ${CC} ${flags} -Dmain=kit_main ${RT}/android/app.c ${RT}/window/winand.c
         ${RT}/window/window.c ${OUT}/test.o -o ${OUT}/app
     COMMAND_ERROR_IS_FATAL ANY)
-foreach(scene "again|0" "back|7" "quit|7")
+foreach(scene "again|0" "turn|0" "back|7" "quit|7")
     string(REPLACE "|" ";" scene "${scene}")
     list(GET scene 0 name)
     list(GET scene 1 want)
