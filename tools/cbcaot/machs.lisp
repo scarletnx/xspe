@@ -49,3 +49,9 @@
 (defmach-linux "la64" (93 63 64 :none 56 57 62 :none 35 214 172 113)
   :mops "la64" :machine 258 :flags #x43 :page 65536
   :trap (0 0 #x2B 0) :args (x0 x1 x2 x3 x4) :results (x1 x1 x7) :err :negative)
+
+;; [SYSVSPARC]: EM_SPARC 2. ta 0x10: g1 the number, o0 to o5; o0 the result, the carry set and errno where it failed,
+;; which addx %g0,%g0,%o1 puts in a register
+(defmach-linux "sparc32" (1 3 4 5 284 6 19 10 290 17 20 257)
+  :mops "sparc32" :machine 2 :page 65536
+  :trap (#x91 #xD0 #x20 #x10 #x92 #x40 0 0) :args (x0 x1 x2 x3 x4) :results (x1 x2 x7) :err :flag)
