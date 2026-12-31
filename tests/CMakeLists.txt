@@ -1872,6 +1872,7 @@ foreach(area
         dev/storage/pflash
         dev/storage/romflash
         dev/misc/hwmon
+        dev/timer/biostmr
         dev/storage/scsi
         dev/storage/sdhci
         dev/storage/virtblk

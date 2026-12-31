@@ -47,6 +47,8 @@
 (defparameter *straps* 0)
 ;; the firmware's flash chip
 (declaim (type dev.storage.romflash:romflash *flash*))
+(declaim (type dev.timer.biostmr:biostmr *bios-timer*))
+(defparameter *bios-timer* (dev.timer.biostmr:make-biostmr))
 (defparameter *flash* (dev.storage.romflash:make-romflash))
 (declaim (type dev.misc.hwmon:hwmon *hwmon*))
 (defparameter *hwmon* (dev.misc.hwmon:make-hwmon))
@@ -612,6 +614,14 @@ BIOSes for the 430LX leave three bits of a table's address there while they prog
   (and (= (dev.storage.ata:ata-kind c 0) dev.storage.ata:+ata-none+)
        (= (dev.storage.ata:ata-kind c 1) dev.storage.ata:+ata-none+)))
 
+(defun bios-timer-p (port)
+  "is PORT one of the two of the southbridge's (kind 3) BIOS timer (its registers 80h, 81h)?"
+  (declare (type u32 port))
+  (and (/= (chips-out +out-bios-timer+) 0)
+       (= (logand port #xFFFE)
+          (logior (logand (chips-pci-reg 3 0 #x80) #xFC) (ash (chips-pci-reg 3 0 #x81) 8)))))
+(defun time-us () (floor *ticks* (floor +cpu-hz+ 1000000)))
+
 (defun board-port-read (port size)
   (declare (type u32 port size))
   (when (pc-has :pci)
@@ -627,6 +637,11 @@ BIOSes for the 430LX leave three bits of a table's address there while they prog
       (unless (= tg #xFFFFFFFF)
         (return-from board-port-read
           (ldb (byte (* 8 size) (* 8 (logand port 3))) (board-pci-read (ash tg -8) (logand tg #xFC)))))))
+  (when (and (bios-timer-p port) (<= size 2))
+    (setq *ticks* (+ *ticks* (pc-value :ticks-per-port)))
+    (return-from board-port-read
+      (logior (dev.timer.biostmr:biostmr-read *bios-timer* (logand port 1) (time-us))
+              (if (= size 2) (ash (dev.timer.biostmr:biostmr-read *bios-timer* 1 (time-us)) 8) 0))))
   (let ((r (board-ide-reg port)))
     (declare (type u32 r))
     (when (and (/= r 255) (or (= size 1) (= (logand r 15) 0)))
@@ -671,6 +686,10 @@ BIOSes for the 430LX leave three bits of a table's address there while they prog
       (ide-port-write r size v)
       (return-from board-port-write nil)))
   (when (>= *fmt-verbose* 4) (say 4 "pc: out " (hex port 4) " <- " (hex v 4) " at " (hex (i386-eip *cpu*) 4)))
+  (when (and (bios-timer-p port) (<= size 2))
+    (dotimes (k size)
+      (dev.timer.biostmr:biostmr-write *bios-timer* (logand (+ port k) 1) (ldb (byte 8 (* 8 k)) v) (time-us)))
+    (return-from board-port-write nil))
   (dotimes (k size)
     (setq *ticks* (+ *ticks* (pc-value :ticks-per-port)))
     (board-write8 (logand (+ port k) #xFFFF) (ldb (byte 8 (* 8 k)) v)))

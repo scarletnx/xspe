@@ -13,7 +13,8 @@
       (#x07 #x07 #x00 #x02) (#x40 #x40 #x3F #x20) (#x42 #x42 #x00 #x04) (#x45 #x45 #x00 #x10) (#x46 #x46 #x00 #x0F)
       (#x48 #x48 #x00 #x01) (#x4A #x4A #x00 #x10) (#x4B #x4B #x00 #x0F) (#x4C #x4C #x7F #x56) (#x4D #x4D #x7F #x40)
       (#x4E #x4E #xFF #x07) (#x4F #x4F #xFF #x4F) (#x54 #x56 #xFF #x00) (#x57 #x57 #xFF #x04) (#x80 #x80 #xFD #x78)
-      (#x81 #x81 #xFF #x00) (#xA8 #xA8 #xFF #x00))))
+      (#x81 #x81 #xFF #x00) (#xA8 #xA8 #xFF #x00)))
+  :out ((:bios-timer #x0 ((#x80 0)) (#x0 #x1))))
 
 (defchip (:i420tx)
   :pci (:northbridge 0
@@ -147,7 +148,8 @@
       (#x4D #x4D #x7F #x40) (#x4E #x4E #xFF #x07) (#x4F #x4F #xFF #x4F) (#x54 #x56 #xFF #x00) (#x57 #x57 #xFF #x04)
       (#x60 #x63 #x8F #x80) (#x80 #x80 #xFD #x78) (#x81 #x81 #xFF #x00) (#xA0 #xA0 #x1F #x08) (#xA2 #xA2 #xFF #x00)
       (#xA4 #xA4 #xFB #x00) (#xA5 #xA5 #xFF #x00) (#xA7 #xA7 #xA0 #x00) (#xA8 #xA8 #xFF #x0F) (#xAC #xAC #xFF #x00)
-      (#xAE #xAE #xFF #x00))))
+      (#xAE #xAE #xFF #x00)))
+  :out ((:bios-timer #x0 ((#x80 0)) (#x0 #x1))))
 
 (defchip (:i420zx)
   :pci (:northbridge 0
@@ -295,7 +297,8 @@
       (#x4D #x4D #x7F #x40) (#x4E #x4E #xFF #x07) (#x4F #x4F #xFF #x4F) (#x54 #x56 #xFF #x00) (#x60 #x63 #x8F #x80)
       (#x70 #x70 #x03 #x00) (#x71 #x71 #x3F #x00) (#x80 #x80 #xFD #x78) (#x81 #x81 #xFF #x00) (#xA0 #xA0 #x1F #x08)
       (#xA2 #xA2 #xFF #x00) (#xA4 #xA4 #xFB #x00) (#xA5 #xA5 #xFF #x00) (#xA7 #xA7 #xA0 #x00) (#xA8 #xA8 #xFF #x0F)
-      (#xAC #xAC #xFF #x00) (#xAE #xAE #xFF #x00))))
+      (#xAC #xAC #xFF #x00) (#xAE #xAE #xFF #x00)))
+  :out ((:bios-timer #x0 ((#x80 0)) (#x0 #x1))))
 
 (defchip (:i430fx)
   :pci (:northbridge 0
