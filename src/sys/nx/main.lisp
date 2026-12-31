@@ -131,7 +131,7 @@
 
 ;; an lle build's hooks: the board's (src/sys/nx/soc/state.lisp). Raise the version when a state gains or loses a part
 ;; of the machine
-(defconstant +nx-state-version+ 7)  ; 7: the Bluetooth controller holds the stored link keys
+(defconstant +nx-state-version+ 8)  ; 8: each A57 holds its MPIDR among its system registers
 (defmacro nx-define-state-hooks ()
   (when (build-has :devices)
     (let* ((of (lambda (n) (or (find-symbol n "SYS.NX.SOC") (error "no ~A in SYS.NX.SOC" n))))

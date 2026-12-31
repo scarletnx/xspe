@@ -483,6 +483,7 @@
     (define-sr-resets)
     (setf (aref (a64-sr cpu) +sr-vpidr-el2+) (model-value :midr))
     (setf (aref (a64-sr cpu) +sr-vmpidr-el2+) (a64-mpidr cpu))
+    (setf (aref (a64-sr cpu) +sr-mpidr-phys+) (a64-mpidr cpu))
     (setf (a64-pstate cpu) #x3CD (a64-nzcv cpu) 0)
     (setf (a64-pc cpu) (a64-rvbar cpu) (a64-npc cpu) (a64-rvbar cpu))
     (setf (a64-exc cpu) 0 (a64-wait cpu) 0 (a64-event cpu) 0 (a64-unpriv cpu) 0

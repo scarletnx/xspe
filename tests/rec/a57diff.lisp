@@ -1546,6 +1546,127 @@
     (format t "MRS and MSR of a register, ~D forms at EL1h, EL1t and EL0: ~D differ, ~D stepped at EL1h~%" +sysregs+ bad n))
   nil)
 
+;;; ---- 9c. Read-only identity/cache MRS: generic MRS has no a57 plan, the register's own form does ----
+(defparameter *inv-mrs-regs*
+  '(isa.a64::midr-el1 isa.a64::mpidr-el1 isa.a64::clidr-el1 isa.a64::ctr-el0
+    isa.a64::dczid-el0 isa.a64::currentel)
+  "read-only core identity and cache geometry registers: no instruction in a block changes them")
+
+(defmacro define-inv-mrs-words ()
+  (let ((words (loop for nm in *inv-mrs-regs*
+                     for e = (assoc nm isa.a64::*a57-sysregs*)
+                     for enc = (second e)
+                     collect (isa-encode 'isa.a64::a64 'isa.a64::mrs
+                                         :o0 (- (first enc) 2) :op1 (second enc)
+                                         :crn (third enc) :crm (fourth enc) :op2 (fifth enc) :rt 0))))
+    `(progn
+       (declaim (type (simple-array u32 (,(length words))) *inv-mrs-words*))
+       (defparameter *inv-mrs-words*
+         (make-array ,(length words) :element-type 'u32 :initial-contents ',words))
+       (defconstant +inv-mrs+ ,(length words)))))
+(define-inv-mrs-words)
+
+(defun inv-mrs-run (k rec-p)
+  "the K-th invariant MRS word between two ADDs and a branch at EL1h -> the state hash"
+  (declare (type u32 k) (type boolean rec-p))
+  (rec-reset)
+  (setup-pt +org+)
+  (put-word +org+ (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+  (put-word (+ +org+ 4) (aref *inv-mrs-words* k))
+  (put-word (+ +org+ 8) (a64w isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 3 :sh 0))
+  (put-word (+ +org+ 12) (a64w isa.a64::b-uncond :imm26 0))
+  (init-el1-mmu *b* +org+ 1)
+  (dotimes (r 31) (setf (aref (a64-x *b*) r) (wrap 64 (* (+ k r 1) #x9E3779B97F4A7C15))))
+  (isa.a64::a64-set-pstate *b* #x3C5)
+  (one-turn *b* 4 rec-p)
+  (cpu-hash *b*))
+
+(defun inv-mrs-name (k)
+  (declare (type u32 k))
+  (case k
+    (0 "midr_el1") (1 "mpidr_el1") (2 "clidr_el1") (3 "ctr_el0") (4 "dczid_el0")
+    (t "currentel")))
+
+(defun test-invariant-mrs ()
+  "the same raw MRS words: stepped through generic MRS on main, native through their own forms"
+  (let ((bad 0) (steps 0))
+    (declare (type u32 bad steps))
+    (dotimes (k +inv-mrs+)
+      (let ((ha (inv-mrs-run k nil)) (n0 (all-stepped)))
+        (declare (type u32 n0))
+        (let ((hb (inv-mrs-run k t)) (dn 0))
+          (declare (type u32 dn))
+          (unless (= ha hb)
+            (setq bad (+ bad 1) *fail-count* (+ *fail-count* 1))
+            (format t "invariant mrs ~A DIFFERS~%" (inv-mrs-name k)))
+          (setq dn (wrap 32 (- (all-stepped) n0)))
+          (when (> dn 0)
+            (format t "invariant mrs ~A (decode ~D) stepped ~D~%"
+                    (inv-mrs-name k) (a64-decode (aref *inv-mrs-words* k)) dn))
+          (setq steps (wrap 32 (+ steps dn))))))
+    (when (> steps 0) (setq *fail-count* (+ *fail-count* 1)))
+    (format t "invariant MRS, ~D words: ~D differ, ~D stepped~%" +inv-mrs+ bad steps))
+  nil)
+
+;;; ---- 9d. MPIDR_EL1 at EL3, EL2, NS EL1 and Secure EL1 against the architecture ------------------------------
+(defconstant +mpidr-phys-test+ #x80000007)
+(defconstant +mpidr-virt-test+ #x00000000DEADBEEF)
+
+(defun mpidr-level-name (i)
+  (declare (type u32 i))
+  (case i (0 "el3") (1 "el2") (2 "ns-el1") (t "s-el1")))
+
+(defun mpidr-level-mode (i)
+  (declare (type u32 i))
+  (case i (0 #x3CD) (1 #x3C9) (t #x3C5)))
+
+(defun mpidr-level-want (i)
+  (declare (type u32 i))
+  (if (= i 2) +mpidr-virt-test+ +mpidr-phys-test+))
+
+(defun mpidr-level-run (i rec-p)
+  "MPIDR_EL1 between two ADDs and a branch at scenario I's EL and SCR.NS -> X0"
+  (declare (type u32 i) (type boolean rec-p))
+  (rec-reset)
+  (setup-pt +org+)
+  (put-word +org+ (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+  (put-word (+ +org+ 4) (aref *inv-mrs-words* 1))
+  (put-word (+ +org+ 8) (a64w isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 3 :sh 0))
+  (put-word (+ +org+ 12) (a64w isa.a64::b-uncond :imm26 0))
+  (init-el1-mmu *b* +org+ 1)
+  (setf (a64-mpidr *b*) +mpidr-phys-test+)
+  (setf (aref (a64-sr *b*) isa.a64::+sr-mpidr-phys+) +mpidr-phys-test+)
+  (setf (aref (a64-sr *b*) isa.a64::+sr-vmpidr-el2+) +mpidr-virt-test+)
+  (setf (aref (a64-sr *b*) isa.a64::+sr-scr-el3+)
+        (if (= i 3) #x400 #x401))
+  (isa.a64::a64-set-pstate *b* (mpidr-level-mode i))
+  (one-turn *b* 4 rec-p)
+  (aref (a64-x *b*) 0))
+
+(defun test-mpidr-levels ()
+  "a hypervisor value in VMPIDR_EL2 shows at NS EL1 only; EL3, EL2 and Secure EL1 read the physical id"
+  (let ((bad 0) (steps 0))
+    (declare (type u32 bad steps))
+    (dotimes (i 4)
+      (let ((want (mpidr-level-want i)) (ha 0) (hb 0) (n0 0) (dn 0))
+        (declare (type u64 want ha hb) (type u32 n0 dn))
+        (setq ha (mpidr-level-run i nil))
+        (setq n0 (all-stepped))
+        (setq hb (mpidr-level-run i t))
+        (setq dn (wrap 32 (- (all-stepped) n0)))
+        (unless (= ha want)
+          (setq bad (+ bad 1) *fail-count* (+ *fail-count* 1))
+          (format t "mpidr ~A stepped read differs from the architecture~%" (mpidr-level-name i)))
+        (unless (= hb want)
+          (setq bad (+ bad 1) *fail-count* (+ *fail-count* 1))
+          (format t "mpidr ~A recompiled read differs from the architecture~%" (mpidr-level-name i)))
+        (when (> dn 0)
+          (setq steps (wrap 32 (+ steps dn)))
+          (format t "mpidr ~A stepped ~D~%" (mpidr-level-name i) dn))))
+    (when (> steps 0) (setq *fail-count* (+ *fail-count* 1)))
+    (format t "mpidr el3/el2/ns-el1/s-el1: ~D differ, ~D stepped~%" bad steps))
+  nil)
+
 ;;; ---- 10. The same among each other and among arithmetic, in one block --------------------------------------
 (defconstant +mix-words+ 24)
 (defconstant +mixes+ 400)
@@ -1695,6 +1816,8 @@
   (test-clear)
   (test-each-access)
   (test-each-sysreg)
+  (test-invariant-mrs)
+  (test-mpidr-levels)
   (test-mixes)
   ;; many short turns, one that ends inside a block, and turns that end elsewhere in the loop each time
   (test-short-turns 35 7)

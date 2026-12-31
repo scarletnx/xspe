@@ -48,8 +48,8 @@
 
   (defparameter *a57-sysregs*
     '(;; identification
-      (midr-el1 (3 0 0 0 0) :el1 :midr :ro t)
-      (mpidr-el1 (3 0 0 0 5) :el1 :mpidr :ro t)
+      (midr-el1 (3 0 0 0 0) :el1 :midr :ro t :form :r)
+      (mpidr-el1 (3 0 0 0 5) :el1 :mpidr :ro t :form :r)
       (revidr-el1 (3 0 0 0 6) :el1 :const :ro t)
       (id-pfr0-el1 (3 0 0 1 0) :el1 :const :ro t)
       (id-pfr1-el1 (3 0 0 1 1) :el1 :const :ro t)
@@ -79,11 +79,11 @@
       (id-aa64mmfr0-el1 (3 0 0 7 0) :el1 :const :ro t)
       (id-aa64mmfr1-el1 (3 0 0 7 1) :el1 :const :ro t)
       (ccsidr-el1 (3 1 0 0 0) :el1 :ccsidr :ro t)
-      (clidr-el1 (3 1 0 0 1) :el1 :const :ro t)
+      (clidr-el1 (3 1 0 0 1) :el1 :const :ro t :form :r)
       (aidr-el1 (3 1 0 0 7) :el1 :const :ro t)
       (csselr-el1 (3 2 0 0 0) :el1)
-      (ctr-el0 (3 3 0 0 1) :el0-uct :const :ro t)
-      (dczid-el0 (3 3 0 0 7) :el0 :dczid :ro t)
+      (ctr-el0 (3 3 0 0 1) :el0-uct :const :ro t :form :r)
+      (dczid-el0 (3 3 0 0 7) :el0 :dczid :ro t :form :r)
       (vpidr-el2 (3 4 0 0 0) :el2)
       (vmpidr-el2 (3 4 0 0 5) :el2)
       ;; control
@@ -119,7 +119,7 @@
       (elr-el1 (3 0 4 0 1) :el1 :form :rw)
       (sp-el0 (3 0 4 1 0) :el1-spsel :sp-el0 :form :rw)
       (spsel (3 0 4 2 0) :el1 :spsel)
-      (currentel (3 0 4 2 2) :el1 :currentel :ro t)
+      (currentel (3 0 4 2 2) :el1 :currentel :ro t :form :r)
       (nzcv (3 3 4 2 0) :el0 :nzcv)
       (daif (3 3 4 2 1) :el0-uma :daif :form :r)
       (fpcr (3 3 4 4 0) :el0-fp :fpcr)
@@ -280,6 +280,10 @@
          ,@(mapcar (lambda (e) `(defconstant ,(sr-const-name e) ,(incf i))) (a57-stored-sysregs))
          (defconstant +a57-nsr+ ,(+ i 1))))))
 (define-sr-indices)
+
+(when-a64-has (:el3)
+  (defconstant +sr-mpidr-phys+ +a57-nsr+
+    "physical MPIDR_EL1 mirror: the SR slot after the sysreg table; reset fills it and no MSR writes it"))
 
 ;; in A64-RESET: each stored register with a :reset, and SCTLR_EL1, EL2, EL3 at the model's :sctlr
 (defmacro define-sr-resets ()

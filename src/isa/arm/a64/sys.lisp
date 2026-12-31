@@ -161,9 +161,11 @@
     (case (sr-kind entry)
       ((:store :rmr) `(sreg ,name))
       (:const (sr-const-value name))
-      ;; NS EL1 with EL2 enabled reads VPIDR_EL2 and VMPIDR_EL2
+      ;; NS EL1 with EL2 enabled reads VPIDR_EL2 for MIDR_EL1
       (:midr `(if (and (= el 1) (= (scr-ns) 1)) (sreg vpidr-el2) ,(model-prop (isa-model 'a64) :midr)))
-      (:mpidr '(if (and (= el 1) (= (scr-ns) 1)) (sreg vmpidr-el2) (a64-mpidr cpu)))
+      ;; NS EL1 reads the hypervisor's VMPIDR_EL2; EL2, EL3 and Secure EL1 read the physical id, kept in the
+      ;; read-only MPIDR-PHYS SR slot (the raw a64-mpidr field is the machine's input, not a plan state slot)
+      (:mpidr '(if (and (= el 1) (= (scr-ns) 1)) (sreg vmpidr-el2) (sreg mpidr-phys)))
       ;; DZP (bit 4): DC ZVA prohibited, at EL0 by SCTLR_EL1.DZE, at EL0 and EL1 by HCR_EL2.TDZ
       (:dczid `(logior ,(model-prop (isa-model 'a64) :dczid)
                        (if (or (and (= el 0) (= (bit-at (sreg sctlr-el1) 14) 0))
