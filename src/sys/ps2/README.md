@@ -36,7 +36,7 @@ needed or read.
 | `ds2.lisp` | the DualShock 2 on the SIO2's pad ports: its modes (digital, analog, with pressures), config mode and its commands, the host's buttons and sticks |
 | `mcard.lisp` | the 8 MB memory cards on the SIO2's card ports: sectors of 512 + 16 bytes, flash writes and block erases, the terminator, the card's size, SECRMAN's xor step; with --cards, one image file a slot under the fs root, made blank when absent |
 | `os/ps2/iop/mcfs.lisp` | the cards' file system as MCMAN keeps it (HLE, on mcard.lisp's bytes): the superblock, the indirect FAT and FAT, directories of 512-byte entries, each page's ECC; MCMAN's calls with its results and three handles, and its format for a blank card; FILEIO's `mc0:` and `mc1:` paths |
-| `os/ps2/iop/iopk2.lisp` | the IOP kernel's other libraries the games' modules import, as HLE: dmacman (over the DMA registers), vblank, thfpool, modload, secrman, timrman (over the counters), cdvdman (its callback in the CDVD line's interrupt), ioman |
+| `os/ps2/iop/iopk2.lisp` | the IOP kernel's other libraries the games' modules import, as HLE: dmacman (over the DMA registers), vblank, thfpool, thvpool, heaplib, modload, secrman, timrman (over the counters), cdvdman (its callback in the CDVD line's interrupt), ioman |
 | `os/ps2/iop/iopthr.lisp` | the IOP kernel's threads (thbase: priorities, ready queues, preemption, sleep/wakeup, delays and alarms on the IOP's clock), semaphores (thsemap), event flags (thevent) and message boxes (thmsgbx), as ps2sdk's threadman describes them and a console's ps2autotests outputs show them |
 | `present.lisp` | the picture at each vertical blank: read, hashed, shown through the presenter's device layer; the control mode's trace of the GS's primitives |
 | `video.lisp` | the binary's only: the PS2's output video mode (`ps2-video-mode`) shared across GPU hosts |
@@ -93,7 +93,7 @@ their alarms, semaphores, event flags, message boxes, intrman, sysmem,
 stdio, sifcmd's RPC servers and its clients of the EE's servers (bind,
 call, CheckStatRpc, the EE's RPC_END in sifcmd's handler), sifman,
 dmacman, vblank (its handler lists in priority order, the waits for
-either edge), thfpool, modload, secrman, timrman, cdvdman, ioman. The hardware under
+either edge), thfpool, thvpool, heaplib, modload, secrman, timrman, cdvdman, ioman. The hardware under
 them is described: the interrupt controller, the DMA controller's
 registers (no device takes a transfer yet: said once per channel), the
 the SIO2 and its DMA channels (`sio2.lisp`), the six root counters

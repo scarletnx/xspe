@@ -1,0 +1,13 @@
+ok the module importing heaplib 1.1 loads
+ok fixed heap: created, 4056 free, three #x400 blocks leave 960, #x800 refused (0)
+ok fixed heap: free middle 0, double-free and bad ptr -1, free rest coalesces to 4056
+ok DeleteHeap invalidates heap (-4, 0, -4) and restores sysmem free room
+ok flag 2 allocates from the top of sysmem above flag 0, both freed cleanly
+ok growing heap (flag 1): 984 free -> g1 leaves 208 -> g2 grows to 424 -> g3 grows to 640
+ok growing heap: distinct non-overlapping blocks keep their words
+ok freeing g2 and g3 releases their extra chunks back to sysmem (1024 and 2304 bytes)
+ok DeleteHeap frees extra grown chunks along with the initial heap
+ok null heap: Alloc 0, Free -4, HeapTotalFreeSize -4
+ok low-level chunk exports (11-15): prepare 232, alloc 64 -> 160 (in use), free -> 232 (empty)
+ok the start returned 0
+[exit 0]
