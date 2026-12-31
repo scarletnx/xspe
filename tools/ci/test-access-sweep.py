@@ -6,6 +6,7 @@ vary is no pass. Prints each case that differs."""
 import argparse
 import concurrent.futures
 import importlib.util
+import re
 import subprocess
 import sys
 import tempfile
@@ -630,13 +631,23 @@ def on_the_tree(ctil):
     return out
 
 
+def parse_part(spec):
+    m = re.fullmatch(r'(\d+)/(\d+)', spec)
+    if not m or not 1 <= int(m[1]) <= int(m[2]):
+        raise argparse.ArgumentTypeError(f'{spec} is not K/N with K from 1 to N')
+    return int(m[1]), int(m[2])
+
+
 def main():
     ap = argparse.ArgumentParser(description='every case, or those that have one of WORDS in their name; each one to stderr as it ends')
     ap.add_argument('ctil')
     ap.add_argument('--jobs', type=int, default=4, help='cases at a time')
+    ap.add_argument('--part', type=parse_part, default=(1, 1), metavar='K/N', help='the Kth of N parts of the cases')
     ap.add_argument('words', nargs='*')
     args = ap.parse_args()
+    part, parts = args.part
     cases = [c for c in CASES if not args.words or any(w in c[0] for w in args.words)]
+    cases = cases[part - 1 :: parts]
     if not cases:
         print(f'no case has one of {args.words} in its name')
         return 2
@@ -645,7 +656,7 @@ def main():
         for nth, (case, w) in enumerate(zip(cases, pool.map(lambda case: sweep(args.ctil, case), cases)), 1):
             print(f'{nth} of {len(cases)}, {case[0]}: {"WRONG" if w else "right"}', file=sys.stderr, flush=True)
             wrong += [w] * bool(w)
-    if not args.words:
+    if not args.words and part == 1:
         wrong += on_the_tree(args.ctil)
     print('\n'.join([*wrong, f'{len(cases)} cases, {len(wrong)} wrong']))
     return 1 if wrong else 0

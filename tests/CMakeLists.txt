@@ -3497,21 +3497,26 @@ if(Python3_Interpreter_FOUND)
         ${PROJECT_SOURCE_DIR}/tools/ci/test-check-x86-gen.py)
     # light multi-machine ctil syntax/macro/type/lowering check (tools/ci/check-machines.py):
     # reuses this build's ctil binary (no extra build trees, no C compilation) to catch invalid runtime types
-    # (e.g. i64) and missing packages across machines. Five tests: the cards and platforms, with every Lisp file
-    # through ctil's reader first (check-reads.py); a case a recompiler pair with a few of its plans; and every
-    # machine in every mode, in three parts. Then each check on what it must refuse
+    # (e.g. i64) and missing packages across machines. Eight tests: the cards and platforms, with every Lisp file
+    # through ctil's reader first (check-reads.py); a case a recompiler pair in two balanced parts; and every
+    # machine in every mode, in five balanced parts. Then each check on what it must refuse
     if(TARGET ctil AND (CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32))
-        set(_cm_cache_args)
+        set(_cm_cache_args --ctil-opts @${xspe_ctil_rsp})
         if(xspe_ctil_cache)
-            set(_cm_cache_args --cache ${xspe_ctil_cache} --cache-max ${XSPE_CTIL_CACHE_MAX})
+            list(APPEND _cm_cache_args --cache ${xspe_ctil_cache} --cache-max ${XSPE_CTIL_CACHE_MAX})
         endif()
-        foreach(_cm_part plain rec modes_1 modes_2 modes_3)
+        foreach(_cm_part plain rec_1 rec_2 modes_1 modes_2 modes_3 modes_4 modes_5)
             set(_cm_name ci_check_machines_${_cm_part})
             set(_cm_which ${_cm_part})
             if(_cm_part STREQUAL "plain")
                 set(_cm_name ci_check_machines)
+            elseif(_cm_part MATCHES "^rec_([0-9])$")
+                if(CMAKE_MATCH_1 EQUAL 1)
+                    set(_cm_name ci_check_machines_rec)
+                endif()
+                set(_cm_which rec --part ${CMAKE_MATCH_1}/2)
             elseif(_cm_part MATCHES "^modes_([0-9])$")
-                set(_cm_which modes --part ${CMAKE_MATCH_1}/3)
+                set(_cm_which modes --part ${CMAKE_MATCH_1}/5)
             endif()
             add_test(NAME ${_cm_name} COMMAND ${Python3_EXECUTABLE}
                 ${PROJECT_SOURCE_DIR}/tools/ci/check-machines.py --which ${_cm_which}
@@ -3529,9 +3534,18 @@ if(Python3_Interpreter_FOUND)
             ${PROJECT_SOURCE_DIR}/tools/ci/test-sweep-hash.py $<TARGET_FILE:ctil>)
         add_test(NAME ci_sweep_side COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-sweep-side.py $<TARGET_FILE:ctil>)
-        # the sweep that compares a machine's decode with the one it replaces, on a toy machine with planted faults
-        add_test(NAME ci_access_sweep COMMAND ${Python3_EXECUTABLE}
-            ${PROJECT_SOURCE_DIR}/tools/ci/test-access-sweep.py $<TARGET_FILE:ctil>)
+        # the sweep that compares a machine's decode with the one it replaces, on a toy machine with planted faults,
+        # split into eight parts so each part stays well under the clock and reserves its worker slots
+        foreach(_as_part 1 2 3 4 5 6 7 8)
+            set(_as_name ci_access_sweep_${_as_part})
+            if(_as_part EQUAL 1)
+                set(_as_name ci_access_sweep)
+            endif()
+            add_test(NAME ${_as_name} COMMAND ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/tools/ci/test-access-sweep.py $<TARGET_FILE:ctil>
+                --jobs ${XSPE_CTIL_WORKERS} --part ${_as_part}/8)
+            set_tests_properties(${_as_name} PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+        endforeach()
         # the same for a unit's commands
         add_test(NAME ci_command_sweep COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-command-sweep.py $<TARGET_FILE:ctil>)

@@ -21,12 +21,14 @@
   (unless (boundp 'isel::*spu-glue-tilings*)
     (set 'isel::*spu-glue-tilings* nil))
   (defparameter *spu-glue-ready*
-    (or (and (symbol-value 'isel::*spu-glue-tilings*) t)
-        (isel:run-sharded-plans
-         (list (list :key "spux86" :what "SPU -> x86-64" :isa 'isa.spu::spu :parts 4
-                     :var 'isel::*spu-glue-tilings*
-                     :search (lambda (part parts)
-                               (isel:auto-pair-search 'isa.spu::spu :x86 :part part :parts parts))))))))
+    (if (boundp 'isel::*spu-glue-sharded-ready*)
+        (symbol-value 'isel::*spu-glue-sharded-ready*)
+        (or (and (symbol-value 'isel::*spu-glue-tilings*) t)
+            (isel:run-sharded-plans
+             (list (list :key "spux86" :what "SPU -> x86-64" :isa 'isa.spu::spu :parts 4
+                         :var 'isel::*spu-glue-tilings*
+                         :search (lambda (part parts)
+                                   (isel:auto-pair-search 'isa.spu::spu :x86 :part part :parts parts)))))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (when *spu-glue-ready*

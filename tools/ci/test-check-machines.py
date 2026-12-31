@@ -128,7 +128,7 @@ set(XSPE_MACHINE_REC_PAIRS aabb)
     'tools/ci/undefined-names-ok.txt': '',
 }
 # with the files whose functions CORE_FILES (and refusal.lisp -> isa.lisp -> rtti.lisp) call: such a case walks every function
-MODES_CORE = (*CORE_FILES, 'src/core/refusal.lisp', 'src/core/worker.lisp', 'src/core/isa.lisp', 'src/core/rtti.lisp')
+MODES_CORE = (*CORE_FILES, 'src/core/dag.lisp', 'src/core/refusal.lisp', 'src/core/worker.lisp', 'src/core/isa.lisp', 'src/core/rtti.lisp')
 MODES_SHARED = ('cmake/gpudefault.cmake', 'cmake/costauto.cmake', 'tools/ci/undefined-names.lisp', *MODES_CORE)
 
 
@@ -288,6 +288,39 @@ def main() -> int:
         if (iso_cwd / 'gen').exists():
             print(f'FAIL: check-machines polluted CWD with {iso_cwd / "gen"}', file=sys.stderr)
             return 1
+        if not (cache / 'search-cache').is_dir():
+            print('FAIL: check-machines --cache did not derive search-cache directory', file=sys.stderr)
+            return 1
+        if not (cache / 'timings.json').is_file():
+            print('FAIL: check-machines --cache did not persist timings.json', file=sys.stderr)
+            return 1
+
+        # 6. Snake partitioning covers every item once across shards and SlotPool caps workers while scaling tail rec cases.
+        spec = importlib.util.spec_from_file_location('check_machines', ROOT / 'tools/ci/check-machines.py')
+        cm = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cm)
+        sample_items = list(range(23))
+        for nparts in (3, 5):
+            parts_out = [cm.partition_snake(sample_items, k, nparts) for k in range(1, nparts + 1)]
+            flat = [x for p in parts_out for x in p]
+            if sorted(flat) != sample_items or len(flat) != len(sample_items):
+                print(f'FAIL: partition_snake({nparts}) did not form a disjoint union: {parts_out}', file=sys.stderr)
+                return 1
+        sp = cm.SlotPool(4, 5)
+        w1 = sp.acquire(True)
+        w2 = sp.acquire(True)
+        if (w1, w2, sp.free) != (2, 2, 0):
+            print(f'FAIL: SlotPool(4, 5) expected (2, 2, 0), got {(w1, w2, sp.free)}', file=sys.stderr)
+            return 1
+        sp.release(w1)
+        sp.release(w2)
+        sp.skip()
+        sp.skip()
+        wtail = sp.acquire(True)
+        if (wtail, sp.free) != (4, 0):
+            print(f'FAIL: SlotPool tail rec case expected (4, 0), got {(wtail, sp.free)}', file=sys.stderr)
+            return 1
+        sp.release(wtail)
 
     print('OK: ctil --check and check-machines.py pass (cold+cached, i64/pkg/syntax checks, isolated per-job bindir)')
     return 0

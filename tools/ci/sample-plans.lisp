@@ -14,11 +14,13 @@
     (if (<= len n) all (loop for i below n collect (nth (floor (* i len) n) all)))))
 
 (defun sample-pair-plans (isa host n)
-  "((name variant ...) ...) of N instructions of ISA on HOST, those with a plan"
-  (let ((*trap-guests* (adjoin isa *trap-guests*)))
-    (remove-if-not #'cdr (guest-search isa (isel-host host) :names (sample-names isa n) :seeds (guest-seeds isa)
-                                                            :strategy :cover :limit 60 :budget 20000
-                                                            :failed (lambda (name message) (declare (ignore message)) (list name))))))
+  "((name variant ...) ...) of N instructions of ISA on HOST, those with a plan, kept in the search cache"
+  (pair-search (format nil "sample ~(~A~) -> ~(~A~) (~D)" isa host n)
+               (lambda ()
+                 (let ((*trap-guests* (adjoin isa *trap-guests*)))
+                   (remove-if-not #'cdr (guest-search isa (isel-host host) :names (sample-names isa n) :seeds (guest-seeds isa)
+                                                                           :strategy :cover :limit 60 :budget 20000
+                                                                           :failed (lambda (name message) (declare (ignore message)) (list name))))))))
 
 (defun sample-auto-pair (name var several n)
   "the auto pair NAME's variable VAR filled: N instructions of each of its guests that the build loads, the others

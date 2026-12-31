@@ -61,11 +61,14 @@ default case fails on a line that no case needed. What --names does not see:
 
 import argparse
 import concurrent.futures
+import json
+import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -113,24 +116,23 @@ DEFAULT_CASES = (
     ('gba', 'sw+lv2+lisp', ()),
     ('n64', 'sw+lv2', ()),
     ('ps2', 'vk+none', ()),
-    # with the recompiler, a case a pair: a32, mips (and VU1), ppc and spu, a64, m68k and z80 on x86-64, the machines
-    # whose run loop is a file of src/rec, then the A64 and the PowerPC host
+    # with the recompiler, a case a pair: heaviest first so snake partitioning separates psp and ps2 and starts them at idx 0
+    ('psp', 'sw+rec', ()),
+    ('ps2', 'sw+rec', ()),
+    ('nx', 'sw+rec', ()),
+    ('n64', 'sw+rec', ()),
+    ('nx', 'sw+rec-a64', ()),
+    ('ps3', 'sw+rec-a64', ()),
+    ('ps3', 'sw+rec', ()),
     ('gba', 'sw+rec', ()),
     ('ps1', 'sw+rec', ()),
-    ('ps2', 'sw+rec', ()),
-    ('n64', 'sw+rec', ()),
-    ('psp', 'sw+rec', ()),
-    ('ps3', 'sw+rec', ()),
+    ('gc', 'sw+rec-a64', ()),
     ('gc', 'vk+rec', ()),
-    ('nx', 'sw+rec', ()),
     ('md', 'sw+rec', ()),
     ('sms', 'sw+rec', ()),
-    ('ps3', 'sw+rec-a64', ()),
-    ('gc', 'sw+rec-a64', ()),
-    ('nx', 'sw+rec-a64', ()),
     ('gba', 'sw+lv2+rec', ()),
 )
-REC_TIMES = 2  # a case with its recompiler may take so many times --timeout
+REC_TIMES = 3  # a case with its recompiler may take so many times --timeout
 
 
 def may_recompile(gpu: str) -> bool:
@@ -398,6 +400,190 @@ string(JOIN "\n" out ${all})
 _cm_write_if_changed("${OUT}" "${out}\n")
 """
 
+EVERY_MODE_CMAKE = r"""cmake_minimum_required(VERSION 3.28)
+set(CMAKE_SYSTEM_PROCESSOR "x86_64")
+set(CMAKE_SYSTEM_NAME "Linux")
+set(XSPE_HOST "x86")
+set(XSPE_GPU "vk")
+set(XSPE_GPU_HAS_RASTER ON)
+include("${SRC}/cmake/gpudefault.cmake")
+function(xspe_machine_revisions)
+endfunction()
+function(xspe_machine_models)
+endfunction()
+function(xspe_isa_old_model)
+endfunction()
+get_cmake_property(_cm_init_cache CACHE_VARIABLES)
+function(_cm_clear_cache)
+    get_cmake_property(_cur CACHE_VARIABLES)
+    foreach(v IN LISTS _cur)
+        if(NOT v IN_LIST _cm_init_cache)
+            unset(${v} CACHE)
+        endif()
+    endforeach()
+endfunction()
+function(_cm_card out mc mode)
+    foreach(var XSPE_MACHINE_AUTO_GPUS XSPE_MACHINE_GPUS)
+        xspe_machine_list(gpus ${var} "${mc}" "${mode}")
+        if(gpus)
+            break()
+        endif()
+    endforeach()
+    if(NOT gpus)
+        set(gpus vk)
+    endif()
+    xspe_default_gpu(card why unix Linux dynamic "" "" ON OFF OFF "${gpus}" "" "${SRC}")
+    set(${out} ${card} PARENT_SCOPE)
+endfunction()
+function(_cm_probe_mode out m mc mode)
+    set(XSPE_MACHINE "${m}")
+    set(XSPE_MODE "${mode}")
+    set(XSPE_GUESTS)
+    set(XSPE_MACHINE_REC)
+    set(XSPE_MACHINE_REC_PAIRS)
+    set(XSPE_MACHINE_REC_SECOND)
+    set(XSPE_MACHINE_REC_ON_REQUEST_x86)
+    set(XSPE_MACHINE_PIXELS)
+    set(XSPE_MACHINE_LOOPS)
+    include("${mc}")
+    _cm_clear_cache()
+    _cm_card(card "${mc}" "${mode}")
+    set(has_rec 0)
+    if((XSPE_MACHINE_REC OR XSPE_MACHINE_REC_PAIRS OR XSPE_MACHINE_REC_SECOND) AND NOT XSPE_MACHINE_REC_ON_REQUEST_x86)
+        set(has_rec 1)
+    endif()
+    set(has_px 0)
+    if(XSPE_MACHINE_PIXELS OR XSPE_MACHINE_LOOPS)
+        set(has_px 1)
+    endif()
+    string(JOIN "," rec_list ${XSPE_MACHINE_REC} ${XSPE_MACHINE_REC_PAIRS} ${XSPE_MACHINE_REC_SECOND})
+    string(JOIN "," gs ${XSPE_GUESTS})
+    set(${out} "${mode}:${card}:${has_rec}:${has_px}:${rec_list}:${gs}" PARENT_SCOPE)
+endfunction()
+function(_cm_probe m)
+    set(mc "${SRC}/src/sys/${m}/machine.cmake")
+    set(XSPE_MACHINE "${m}")
+    set(XSPE_MODE "")
+    set(XSPE_MACHINE_MODES)
+    file(APPEND "${OUT}" "BEGIN\t${m}\n")
+    include("${mc}")
+    _cm_clear_cache()
+    set(entries)
+    foreach(mode ${XSPE_MACHINE_MODES})
+        _cm_probe_mode(e "${m}" "${mc}" "${mode}")
+        list(APPEND entries "${e}")
+    endforeach()
+    string(JOIN " " es ${entries})
+    file(APPEND "${OUT}" "DONE\t${m}\t${es}\n")
+endfunction()
+file(WRITE "${OUT}" "")
+string(REPLACE "|" ";" mlist "${MACHINES}")
+foreach(m ${mlist})
+    _cm_probe("${m}")
+endforeach()
+"""
+
+
+class SlotPool:
+    """Thread-budget pool capping active ctil workers at TOTAL while giving tail rec cases idle cores."""
+
+    def __init__(self, total: int, total_cases: int):
+        self.total = max(1, total)
+        self.free = self.total
+        self.remaining = max(0, total_cases)
+        self.cond = threading.Condition()
+
+    def acquire(self, rec: bool) -> int:
+        with self.cond:
+            while True:
+                if not rec:
+                    want = 1
+                else:
+                    rem = max(1, self.remaining)
+                    want = self.total if rem <= 1 else min(self.total, max(2, self.total // rem))
+                if self.free >= want:
+                    self.free -= want
+                    return want
+                self.cond.wait()
+
+    def release(self, taken: int) -> None:
+        with self.cond:
+            self.free += taken
+            self.remaining = max(0, self.remaining - 1)
+            self.cond.notify_all()
+
+    def skip(self) -> None:
+        with self.cond:
+            self.remaining = max(0, self.remaining - 1)
+            self.cond.notify_all()
+
+
+def _isa_dir_bytes(root: Path, guest: str, memo: dict[str, int]) -> int:
+    if guest not in memo:
+        if guest == 'a32':
+            p = root / 'src/isa/arm/a32'
+        elif guest == 'a64':
+            p = root / 'src/isa/arm/a64'
+        elif guest == 'arm':
+            p = root / 'src/isa/arm/a32'
+        else:
+            p = root / 'src/isa' / guest
+        memo[guest] = sum(f.stat().st_size for f in p.rglob('*.lisp')) if p.is_dir() else 0
+    return memo[guest]
+
+
+def _structural_weight(root: Path, machine: str, has_rec: int, has_px: int, rec_isas: list[str], guests: list[str], isa_memo: dict[str, int]) -> int:
+    sys_dir = root / 'src/sys' / machine
+    sys_bytes = sum(f.stat().st_size for f in sys_dir.rglob('*.lisp')) if sys_dir.is_dir() else 0
+    rec_w = sum(math.isqrt(_isa_dir_bytes(root, g, isa_memo)) for g in set(rec_isas) if g)
+    isa_w = sum(math.isqrt(_isa_dir_bytes(root, g, isa_memo)) for g in set(guests) if g)
+    return (has_rec * (2000 + rec_w * 2)) + isa_w + math.isqrt(sys_bytes) + (has_px * 500)
+
+
+def partition_snake(items, part: int, parts: int):
+    """deterministic snake partition of sorted-descending ITEMS into PARTS balanced bins; returns PART (1-indexed)"""
+    if parts <= 1:
+        return tuple(items)
+    target = part - 1
+    out = []
+    for i, item in enumerate(items):
+        q, r = divmod(i, parts)
+        b = r if q % 2 == 0 else (parts - 1 - r)
+        if b == target:
+            out.append(item)
+    return tuple(out)
+
+
+def load_timings(cache: str | None) -> dict[str, float]:
+    if not cache or cache.upper() == 'OFF':
+        return {}
+    path = Path(cache) / 'timings.json'
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if isinstance(data, dict):
+            return {k: float(v) for k, v in data.items() if isinstance(k, str) and isinstance(v, (int, float))}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def save_timings(cache: str | None, measured: dict[str, float]) -> None:
+    if not cache or cache.upper() == 'OFF' or not measured:
+        return
+    path = Path(cache) / 'timings.json'
+    try:
+        cur = load_timings(cache)
+        for k, v in measured.items():
+            # Keep the slower (cold/miss) duration when a subsequent hit runs in <1s so LPT stays cold-aware
+            prev = cur.get(k)
+            cur[k] = round(v if prev is None or v >= 1.0 or prev < 1.0 else prev, 2)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f'timings.{os.getpid()}.tmp')
+        tmp.write_text(json.dumps(cur, sort_keys=True) + '\n', encoding='utf-8')
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
 
 def resolve(root: Path, cmake: str, work_dir: Path, script: Path, machine: str, gpu: str, timeout: int, modes: bool = False):
     """the case's folder, its Lisp files in order, and '' or why they are not known; with MODES, in place of the files the
@@ -430,25 +616,63 @@ def resolve(root: Path, cmake: str, work_dir: Path, script: Path, machine: str, 
 
 def every_mode(root: Path, cmake: str, work_dir: Path, script: Path, timeout: int, jobs: int):
     """a case for each mode of each machine that DEFAULT_CASES has not as a build is (the mode's card, +rec or +default, and
-    nothing else that changes it), the machine with the most files first; ValueError when a machine does not say its modes"""
+    nothing else that changes it), sorted heaviest-first by derived structural weight; ValueError when a machine does not say its modes"""
+    del script, jobs
     sys_dir = root / 'src/sys'
     machines = sorted(p.parent.relative_to(sys_dir).as_posix() for p in sys_dir.rglob('machine.cmake'))
     if not machines:
         raise ValueError(f'no machine.cmake under {sys_dir}')
-    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        said = list(pool.map(lambda m: resolve(root, cmake, work_dir, script, m, 'auto', timeout, modes=True), machines))
+    modes_script = work_dir / 'every-mode.cmake'
+    write_if_changed(modes_script, EVERY_MODE_CMAKE)
+    out_file = work_dir / 'every-mode.txt'
+    r = subprocess.run(
+        [
+            cmake,
+            f'-DSRC={root.as_posix()}',
+            f'-DOUT={out_file.as_posix()}',
+            f'-DMACHINES={"|".join(machines)}',
+            '-P',
+            str(modes_script),
+        ],
+        cwd=str(work_dir),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    if r.returncode != 0:
+        bad_m = machines[0]
+        if out_file.is_file():
+            for line in out_file.read_text(encoding='utf-8', errors='replace').splitlines():
+                if line.startswith('BEGIN\t'):
+                    bad_m = line.split('\t', 1)[1]
+        raise ValueError(f'{bad_m}: cmake -P resolve failed:\n{(r.stderr or r.stdout or "").strip()}')
+    by_machine = {}
+    for line in out_file.read_text(encoding='utf-8').splitlines():
+        if line.startswith('DONE\t'):
+            _, m, rest = line.split('\t', 2)
+            by_machine[m] = rest.split()
+    isa_memo: dict[str, int] = {}
     cases = []
-    for m, (_, lines, why) in zip(machines, said):
-        count, *modes = lines[0].split() if lines else ['0']
-        if why or not modes:
-            raise ValueError(f'{m}: {why or "src/sys/" + m + "/machine.cmake sets no XSPE_MACHINE_MODES"}')
-        modes = [x.split(':') for x in modes]
+    for m in machines:
+        raw_modes = by_machine.get(m, [])
+        if not raw_modes:
+            raise ValueError(f'{m}: src/sys/{m}/machine.cmake sets no XSPE_MACHINE_MODES')
+        parsed = [x.split(':') for x in raw_modes]
         have = set()
         for machine, gpu, _ in DEFAULT_CASES:
             card, *options = gpu.split('+')
             if machine == m and may_recompile(gpu) and not set(options) - {'rec', 'default', 'hle', 'mle', 'lle'}:
-                have.add((next((o for o in options if o in ('hle', 'mle', 'lle')), modes[0][0]), card))
-        cases += [(int(count), m, f'{card}+{mode}+default', left_out_of(m, card)) for mode, card in modes if (mode, card) not in have]
+                have.add((next((o for o in options if o in ('hle', 'mle', 'lle')), parsed[0][0]), card))
+        for ent in parsed:
+            mode, card = ent[0], ent[1]
+            if (mode, card) in have:
+                continue
+            has_rec = int(ent[2]) if len(ent) > 2 else 0
+            has_px = int(ent[3]) if len(ent) > 3 else 0
+            rec_isas = [g for g in (ent[4].split(',') if len(ent) > 4 else []) if g]
+            guests = [g for g in (ent[5].split(',') if len(ent) > 5 else []) if g]
+            w = _structural_weight(root, m, has_rec, has_px, rec_isas, guests, isa_memo)
+            cases.append((w, m, f'{card}+{mode}+default', left_out_of(m, card)))
     return tuple(c[1:] for c in sorted(cases, key=lambda c: (-c[0], *c[1:3])))
 
 
@@ -600,6 +824,10 @@ def run_case(
     exclude: tuple[str, ...],
     cache: str | None,
     cache_max: str | None,
+    search_cache: str | None,
+    search_cache_max: str | None,
+    ctil_opts: tuple[str, ...],
+    slots: SlotPool | None,
     timeout: int,
     names=None,
 ):
@@ -607,6 +835,8 @@ def run_case(
     mdir, files, why = resolve(root, cmake, work_dir, resolve_script, machine, gpu, timeout)
     t1 = time.monotonic()
     if why:
+        if slots is not None:
+            slots.skip()
         return (machine, gpu, False, 0, t1 - t0, 0.0, why)
     left_out = [f for f in files if os.path.basename(f) in exclude]
     files = [f for f in files if f not in left_out]
@@ -627,12 +857,16 @@ def run_case(
 
     if names is not None:
         ok, needed = names
+        taken = slots.acquire(True) if slots is not None else 0
         try:
             missed, refused = names_of(ctil, root, mdir, files, left_out, timeout)
         except subprocess.TimeoutExpired:
             return (machine, gpu, False, len(files), t1 - t0, float(timeout), f'ctil --eval timed out after {timeout}s')
         except ValueError as e:
             return (machine, gpu, False, len(files), t1 - t0, time.monotonic() - t1, str(e))
+        finally:
+            if slots is not None:
+                slots.release(taken)
         needed.update(m for m in [*missed, *(('-', f) for f, _ in refused)] if m in ok)
         bad = [f'{n} is called in {f}, and nobody defines it' for n, f in missed if (n, f) not in ok]
         bad += [f'a macro refuses its form in {f}: {why}' for f, why in refused if ('-', f) not in ok]
@@ -650,10 +884,19 @@ def run_case(
     write_if_changed(rsp, '\n'.join([*files, *walk]) + '\n')
 
     kit_c = mdir / 'kit.c' if gpu.endswith('+none') else None
-    cmd = [str(ctil), '--emit', str(kit_c), '-R', 'unix'] if kit_c else [str(ctil), '--check']
+    taken = slots.acquire(rec) if slots is not None else (2 if rec else 1)
+    t_run = time.monotonic()
+    cmd = [str(ctil)]
+    if ctil_opts:
+        cmd.extend(ctil_opts)
+    if search_cache and search_cache.upper() != 'OFF':
+        cmd.extend(['--set', f'search-cache={search_cache}'])
+        if search_cache_max:
+            cmd.extend(['--set', f'search-cache-max={search_cache_max}'])
+    cmd.extend(['--emit', str(kit_c), '-R', 'unix'] if kit_c else ['--check'])
     if rec:
-        # the sample's searches: with one worker each would make the pair's tiles again, within its own budget
-        cmd.extend(['--workers', '2'])
+        # dynamic worker count bounded by --jobs, at least 2 so guest-search warms tiles before the 20k sample budget
+        cmd.extend(['--workers', str(max(2, taken))])
     if cache and cache.upper() != 'OFF':
         cmd.extend(['--cache', cache])
         if cache_max:
@@ -661,34 +904,38 @@ def run_case(
     cmd.append(f'@{rsp}')
 
     try:
-        c = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired as e:
-        # ctil says first when its engines are of another tree's Lisp: then they run as Lisp, many times slower
-        said = (e.stderr or b'').decode('utf-8', 'replace').strip().splitlines()[:3]
-        return (machine, gpu, False, len(files), t1 - t0, float(timeout), '\n'.join([f'ctil --check timed out after {timeout}s', *said]))
-    t2 = time.monotonic()
+        try:
+            c = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            # ctil says first when its engines are of another tree's Lisp: then they run as Lisp, many times slower
+            said = (e.stderr or b'').decode('utf-8', 'replace').strip().splitlines()[:3]
+            return (machine, gpu, False, len(files), t1 - t0, float(timeout), '\n'.join([f'ctil --check timed out after {timeout}s', *said]))
+        t2 = time.monotonic()
+    finally:
+        if slots is not None:
+            slots.release(taken)
     walked, missed, ended = names_said(c.stdout) if rec else (None, [], True)
     if c.returncode != 0:
         msg = (c.stderr or c.stdout or '').strip()
         if walked is not None and not ended:
             msg = f'a macro refuses its form in {walked}: {msg}'
-        return (machine, gpu, False, len(files), t1 - t0, t2 - t1, msg)
+        return (machine, gpu, False, len(files), t1 - t0, t2 - t_run, msg)
     if rec:
         bad = [f'{n} is called in {f}, and nobody defines it' for n, f in missed if (n, f) not in ok]
         if not ended:
             bad.append('the walk of the functions did not end')
         if bad:
-            return (machine, gpu, False, len(files), t1 - t0, t2 - t1, '\n'.join(bad))
+            return (machine, gpu, False, len(files), t1 - t0, t2 - t_run, '\n'.join(bad))
         sample = ', '.join(' '.join(x.split()[1:]) for x in c.stdout.splitlines() if x.startswith('sample '))
-        return (machine, gpu, True, len(files), t1 - t0, t2 - t1, f'plans sampled: {sample or "none"}')
+        return (machine, gpu, True, len(files), t1 - t0, t2 - t_run, f'plans sampled: {sample or "none"}')
     if kit_c:
         missing = hosts_undeclared(root, kit_c)
         kit_c.unlink()
         if missing:
             msg = 'host functions with neither a body in a layer nor a C function: ' + ' '.join(missing)
-            return (machine, gpu, False, len(files), t1 - t0, t2 - t1, msg)
+            return (machine, gpu, False, len(files), t1 - t0, t2 - t_run, msg)
     said = 'left out: ' + ' '.join(os.path.basename(f) for f in left_out) if left_out else ''
-    return (machine, gpu, True, len(files), t1 - t0, t2 - t1, said)
+    return (machine, gpu, True, len(files), t1 - t0, t2 - t_run, said)
 
 
 def parse_case_arg(spec: str):
@@ -712,6 +959,9 @@ def main() -> int:
     ap.add_argument('--cmake', default='cmake', help='Path to cmake executable')
     ap.add_argument('--cache', default=None, help='ctil run cache directory (or OFF)')
     ap.add_argument('--cache-max', default=None, help='ctil run cache limit in MiB')
+    ap.add_argument('--search-cache', default=None, help='ctil search-cache directory (default: <cache>/search-cache when --cache is set and --ctil-opts is not; OFF to disable)')
+    ap.add_argument('--search-cache-max', default=None, help='ctil search-cache limit in MiB')
+    ap.add_argument('--ctil-opts', action='append', default=[], help='Extra ctil global option(s) (e.g. @build/ctil.rsp)')
     ap.add_argument('--work-dir', type=Path, default=None, help='Persistent scratch dir for stable stub paths')
     ap.add_argument('--jobs', type=int, default=min(6, os.cpu_count() or 1), help='Parallel machine workers')
     ap.add_argument(
@@ -771,11 +1021,31 @@ def main() -> int:
             if args.which in ('all', 'modes'):
                 cases += every_mode(root, args.cmake, work_dir, resolve_script, args.timeout, max(1, args.jobs))
         part, parts = args.part
-        cases = cases[part - 1 :: parts]
+        cases = partition_snake(cases, part, parts)
         if not cases:
             raise ValueError(f'--which {args.which} --part {part}/{parts} has no case')
+        # Within this shard, order by previously measured check durations (heaviest first) when available
+        prev_timings = load_timings(args.cache)
+        if prev_timings:
+            cases = tuple(
+                c for _, c in sorted(
+                    enumerate(cases),
+                    key=lambda ic: (-(prev_timings.get(f'{ic[1][0]}:{ic[1][1]}', -1.0)), ic[0]),
+                )
+            )
+        search_cache = args.search_cache
+        search_cache_max = args.search_cache_max
+        ctil_opts = tuple(args.ctil_opts)
+        if search_cache is None and not ctil_opts and args.cache and args.cache.upper() != 'OFF':
+            search_cache = str(Path(args.cache) / 'search-cache')
+            if search_cache_max is None and args.cache_max:
+                search_cache_max = args.cache_max
+        if search_cache and search_cache.upper() != 'OFF':
+            Path(search_cache).mkdir(parents=True, exist_ok=True)
         jobs = max(1, min(args.jobs, len(cases)))
+        slots = SlotPool(jobs, len(cases))
         failures = []
+        measured: dict[str, float] = {}
         floor = not args.cases and names is None and args.which in ('all', 'plain') and part == 1
         if floor:
             r = subprocess.run(
@@ -803,6 +1073,10 @@ def main() -> int:
                     exclude=ex,
                     cache=args.cache,
                     cache_max=args.cache_max,
+                    search_cache=search_cache,
+                    search_cache_max=search_cache_max,
+                    ctil_opts=ctil_opts,
+                    slots=slots,
                     timeout=args.timeout * (REC_TIMES if may_recompile(g) else 1),
                     names=names,
                 )
@@ -810,6 +1084,8 @@ def main() -> int:
             ]
             for fut in futs:
                 machine, gpu, ok, nfiles, t_res, t_chk, err = fut.result()
+                if ok:
+                    measured[f'{machine}:{gpu}'] = t_chk
                 tag = 'PASS' if ok else 'FAIL'
                 print(
                     f'{tag} {machine:14s} gpu={gpu:3s} ({nfiles:3d} files, resolve {t_res:.2f}s, check {t_chk:.2f}s)',
@@ -822,6 +1098,7 @@ def main() -> int:
                     for line in err.splitlines()[:20]:
                         print(f'  {line}', flush=True)
 
+        save_timings(args.cache, measured)
         total = time.monotonic() - t_start
         asked = len(cases) + floor
         print(f'check-machines: {asked - len(failures)}/{asked} passed in {total:.2f}s (jobs={jobs})', flush=True)

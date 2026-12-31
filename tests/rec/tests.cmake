@@ -200,13 +200,16 @@ block(PROPAGATE rec_n64_a64_rec)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
     set(rec_n64_a64_rec ${XSPE_LISP})
 endblock()
-set(rec_n64_a64_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_a64_mips}
+set(rec_n64_a64_search_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_a64_mips}
     ${rec_n64_stand}
-    ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_MIPSA64} ${rec_n64_a64_rec})
+    ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_MIPSA64} ${CMAKE_CURRENT_LIST_DIR}/mipsplans.lisp)
+set(rec_n64_a64_lisp ${rec_n64_a64_search_lisp} ${rec_n64_a64_rec})
 xspe_lower_run(rec_n64_a64 rec_n64_a64 NO_ECL
     ${rec_n64_a64_lisp} ${CMAKE_CURRENT_LIST_DIR}/n64a64.lisp)
 set_tests_properties(rec_n64_a64 PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_n64_a64 OPTS --workers ${XSPE_CTIL_WORKERS})
+xspe_rec_sharded_search(rec_n64_a64_vr_search 8 PAIR vr4300-a64 TESTS rec_n64_a64 INPUT ${rec_n64_a64_search_lisp})
+xspe_rec_sharded_search(rec_n64_a64_rsp_search 4 PAIR rsp-a64 TESTS rec_n64_a64 INPUT ${rec_n64_a64_search_lisp})
 # PS1 R3000A on PPC64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=ppc, XSPE_MACHINE=ps1,
 # zero-file mipsppc auto-pair + auto-regmap), verifying PPC64 decode and bit-exact execution through isa.ppc
 xspe_mips_files(rec_r3k_ppc_mips "r3000a" ON)
@@ -257,9 +260,10 @@ block(PROPAGATE rec_n64_ppc_rec)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
     set(rec_n64_ppc_rec ${XSPE_LISP})
 endblock()
-set(rec_n64_ppc_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_ppc_mips}
+set(rec_n64_ppc_search_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_ppc_mips}
     ${rec_n64_stand}
-    ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC} ${XSPE_ISEL_MIPSPPC} ${rec_n64_ppc_rec})
+    ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC} ${XSPE_ISEL_MIPSPPC} ${CMAKE_CURRENT_LIST_DIR}/mipsplans.lisp)
+set(rec_n64_ppc_lisp ${rec_n64_ppc_search_lisp} ${rec_n64_ppc_rec})
 xspe_lower_run(rec_n64_ppc rec_n64_ppc NO_ECL
     ${rec_n64_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/n64ppc.lisp)
 set_tests_properties(rec_n64_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
@@ -310,6 +314,10 @@ xspe_lower_run(rec_vr4300_fpu_ppc rec_vr4300_fpu_ppc NO_ECL
     ${rec_n64_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/vrfpuppc.lisp)
 set_tests_properties(rec_vr4300_fpu_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_vr4300_fpu_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
+xspe_rec_sharded_search(rec_n64_ppc_vr_search 8 PAIR vr4300-ppc
+    TESTS rec_n64_ppc rec_vr4300_fpu_ppc rec_cpubench_vr4300_ppc_smoke INPUT ${rec_n64_ppc_search_lisp})
+xspe_rec_sharded_search(rec_n64_ppc_rsp_search 4 PAIR rsp-ppc
+    TESTS rec_n64_ppc rec_vr4300_fpu_ppc rec_cpubench_vr4300_ppc_smoke INPUT ${rec_n64_ppc_search_lisp})
 # PS2 R5900 on PPC64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=ppc, XSPE_MACHINE=ps2,
 # zero-file mipsppc auto-pair + auto-regmap), verifying PPC64 decode and bit-exact execution through isa.ppc
 xspe_mips_files(rec_r59_ppc_mips "r5900" ON)
@@ -323,14 +331,16 @@ block(PROPAGATE rec_r59_ppc_rec)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
     set(rec_r59_ppc_rec ${XSPE_LISP})
 endblock()
-set(rec_r59_ppc_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+set(rec_r59_ppc_search_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${XSPE_CORE_GUESTPROF} ${rec_r59_ppc_mips}
     ${CMAKE_CURRENT_LIST_DIR}/r5900ps2stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
-    ${XSPE_ISEL_MIPSPPC} ${rec_r59_ppc_rec})
+    ${XSPE_ISEL_MIPSPPC} ${CMAKE_CURRENT_LIST_DIR}/mipsplans.lisp)
+set(rec_r59_ppc_lisp ${rec_r59_ppc_search_lisp} ${rec_r59_ppc_rec})
 xspe_lower_run(rec_r5900_ppc rec_r5900_ppc NO_ECL
     ${rec_r59_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/needs.lisp ${CMAKE_CURRENT_LIST_DIR}/r5900ppc.lisp)
 set_tests_properties(rec_r5900_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_r5900_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
+xspe_rec_sharded_search(rec_r5900_ppc_search 8 PAIR r5900-ppc TESTS rec_r5900_ppc INPUT ${rec_r59_ppc_search_lisp})
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # A block that waits in the middle of an access while others run on its host thread (waitcode.lisp): the record of its
 # chain after it, and the run's end when the code region was emptied meanwhile
@@ -1408,7 +1418,9 @@ endforeach()
 foreach(f spumap hosts emit spurun vec space gen merge spurungen)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-list(APPEND rec_spukit ${CMAKE_CURRENT_LIST_DIR}/spukitplans.lisp ${PROJECT_SOURCE_DIR}/src/rec/spuunit.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitword.lisp)
+list(APPEND rec_spukit ${CMAKE_CURRENT_LIST_DIR}/spukitplans.lisp ${PROJECT_SOURCE_DIR}/src/rec/spuunit.lisp)
+set(rec_spukit_search_in ${rec_spukit})
+list(APPEND rec_spukit ${CMAKE_CURRENT_LIST_DIR}/spukitword.lisp)
 set(rec_spukit_judge ${CMAKE_CURRENT_LIST_DIR}/rspstate.lisp ${CMAKE_CURRENT_LIST_DIR}/rspspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitjudge.lisp)
 xspe_eval_test(rec_spukit ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/spukitrun.lisp)
 xspe_lower_run(rec_spukitc rec_spukitc NO_ECL ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp)
@@ -1427,6 +1439,10 @@ xspe_lower_run(rec_spuprogc rec_spuprogc NO_ECL ${rec_spukit} ${CMAKE_CURRENT_LI
 xspe_eval_test(rec_spujobs ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp ${CMAKE_CURRENT_LIST_DIR}/spujobs.lisp)
 xspe_eval_test(rec_spujobsrsp ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/spujobsrsp.lisp)
+# shared RSP -> SPU plan search (spu-unit-pair via pair-search) for all seven SPU-unit tests
+xspe_search_fixture(rec_spukit_search
+    TESTS rec_spukit rec_spukitc rec_spuplaces rec_spugen rec_spuprog rec_spuprogc rec_spujobsrsp
+    INPUT ${rec_spukit_search_in})
 # derived Cell SPU back end of core:grv (src/core/grvderive.lisp + src/rec/grvspu.lisp): SAT round-trip proof of
 # emitted DEFINSN words, all 61 32-bit grv kinds (int + exact IEEE-754 f32), structured gamma/theta/pixel/compute
 # graphs, and MFC DMA strip jobs run in the PC SPU interpreter bit-for-bit against grv-fold / grvrun
@@ -1736,16 +1752,19 @@ endforeach()
 if(TEST rec_search_pinned_mode)
     set_property(TEST rec_search_pinned_mode APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 endif()
-set(rec_spu ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+set(rec_spu_plans_prefix ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_t}/spuglueplans.lisp)
+set(rec_spu ${rec_spu_plans_prefix} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/guest.lisp ${rec_t}/spuglue.lisp)
 xspe_eval_test(rec_spuenc ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu} ${rec_t}/spuenc.lisp)
-# its SPU plan search (spuglue.lisp's, in the pinned selection)
-xspe_search_fixture(rec_spuenc_search TESTS rec_spuenc INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu})
+# its SPU plan search (spuglueplans.lisp, 4 parallel shards ahead of src/rec/)
+xspe_rec_sharded_search(rec_spuenc_search 4 PAIR spux86 TESTS rec_spuenc
+    INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu_plans_prefix})
 # SPU channel call lowering (rdch, wrch, rchcnt) through spu.lisp: decode, block formation,
 # stall/resume, outbound mbox, MFC DMA, halt, and lockstep checks against the interpreter
-set(rec_spu_full ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}
-    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
+set(rec_spuchan_search_lisp ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_t}/spux86plans.lisp)
+set(rec_spu_full ${rec_spuchan_search_lisp}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp)
 xspe_rec_auto_regmap(rec_spu_full "${rec_auto_gen}" spu x86)
 list(APPEND rec_spu_full
@@ -1753,8 +1772,8 @@ list(APPEND rec_spu_full
     ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/block.lisp ${rec_core}/lcode.lisp
     ${rec_core}/guest.lisp ${rec_core}/place.lisp ${rec_core}/spu.lisp)
 xspe_eval_test(rec_spuchan ${rec_spu_full} ${rec_t}/spuchan.lisp)
-# its SPU plan search (src/rec/spu.lisp's define-rec-guest)
-xspe_search_fixture(rec_spuchan_search TESTS rec_spuchan INPUT ${rec_spu_full})
+# its SPU plan search (spux86plans.lisp, 4 parallel shards ahead of src/rec/)
+xspe_rec_sharded_search(rec_spuchan_search 4 PAIR spux86 TESTS rec_spuchan INPUT ${rec_spuchan_search_lisp})
 # each host's 128-bit moves name forms the x86 description has (vec.lisp)
 xspe_eval_test(rec_vmoves ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
@@ -1979,8 +1998,9 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # tests/CMakeLists.txt), so that its golden lines do not follow the building CPU
     if(XSPE_REC_V4)
         xspe_lower_run(rec_spuvec rec_spuvec ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_V4} ${rec_spu} ${rec_t}/spuvec.lisp)
-        # its SPU plan search (spuglue.lisp's, in that selection) in 4 parallel search-cache shards
-        xspe_rec_sharded_search(rec_spuvec_search 4 TESTS rec_spuvec INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_V4} ${rec_spu})
+        # its SPU plan search (spuglueplans.lisp, in that selection) in 4 parallel search-cache shards
+        xspe_rec_sharded_search(rec_spuvec_search 4 PAIR spux86 TESTS rec_spuvec
+            INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_V4} ${rec_spu_plans_prefix})
     endif()
     # the same on the single-precision instructions alone, in an hle build (no FPSCR flags): fm, fa and fs
     # and fma on random states and on every pair of edge lanes, with squares and a result over an operand

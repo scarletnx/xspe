@@ -151,15 +151,14 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *spu-unit-pair* nil "SPU-UNIT-PAIR's answer")
   (defun spu-unit-pair (isa)
-    "the plans of ISA on the SPU, ((name variant ...) ...), searched once; those refused are said"
+    "the plans of ISA on the SPU, ((name variant ...) ...), searched once in the search cache; those refused are said"
     (or *spu-unit-pair*
-        (setq *spu-unit-pair*
-              (if *spu-unit-prove*
-                  (multiple-value-bind (plans refused) (isel::guest-plans isa (isel::isel-host :spu) :names *spu-unit-names*)
-                    (format t "~(~A~) on the SPU: ~D instructions with proved plans; refused, whole or in part: ~{~(~A~)~^ ~}~%" (core::isa-key isa) (length plans) (mapcar #'first refused))
-                    plans)
-                  (isel::guest-search isa (isel::isel-host :spu) :names *spu-unit-names* :why t :seeds (isel::guest-seeds isa)
-                                      :failed (lambda (name why) (list name :refused why)))))))
+        (setq *spu-unit-pair* (isel::pair-search (format nil "~(~A~) -> spu~:[ (unproved)~;~]~@[:~{ ~(~A~)~}~]" isa *spu-unit-prove* *spu-unit-names*)
+          (lambda ()
+            (if *spu-unit-prove*
+                (multiple-value-bind (plans refused) (isel::guest-plans isa (isel::isel-host :spu) :names *spu-unit-names*)
+                  (format t "~(~A~) on the SPU: ~D instructions with proved plans; refused, whole or in part: ~{~(~A~)~^ ~}~%" (core::isa-key isa) (length plans) (mapcar #'first refused)) plans)
+                (isel::guest-search isa (isel::isel-host :spu) :names *spu-unit-names* :why t :seeds (isel::guest-seeds isa) :failed (lambda (name why) (list name :refused why)))))))))
   (defvar *spu-unit-plain* nil "the instructions of plans alone that have an emitter"))
 
 (defmacro define-spu-unit-plans (&aux (isa *spu-guest*) (*rec-gen-step* '(rec-caller-step insn)))
