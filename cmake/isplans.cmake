@@ -136,12 +136,15 @@ if(DEFINED BULK)
         message(FATAL_ERROR "isplans.cmake: bulk manifest '${BULK}' has no sections")
     endif()
 
-    # A per-section output cache (SEC_CACHE): a section's key is what ctil's run key holds for its own files
-    # alone - ctil, its options, BASE, and the section's ordered LOAD/RELOAD files, its SCRIPT or FORM. A
-    # section with an entry is copied to its OUT and left out of the ctil invocation, so a changed file of one
-    # guest searches that guest alone. The sections without an entry still run together in one ctil process,
-    # so a cold build loads BASE once. The unsafe float-model sections need no group: each RELOADs its model
-    # and lists its own files, and a section's dump reads only what its own files define.
+    # A per-section output cache (SEC_CACHE), issue #6396. A section's key is the shared BASE and that
+    # section's own declared list, which the manifest already holds (its ordered LOAD/RELOAD files and its
+    # SCRIPT or FORM), with ctil's identity and the options every section shares. Nothing here is kept by hand
+    # per machine, guest or instruction: the lists are the build's declarations (XSPE_<ISA>, ...) that
+    # xspe_bulk_append_section wrote into the manifest. A section with an entry is copied to its OUT and left
+    # out of the ctil invocation, so a changed file of one guest searches that guest alone; the misses still
+    # run together in one ctil process, so a cold build loads BASE once. A run that does start keeps ctil's own
+    # --cache, whose notes verify what that run really read. The unsafe float-model sections need no group: each
+    # RELOADs its model and lists its own files, and a section's dump reads only what its own files define.
     set(_sec_cache_dir "")
     if(SEC_CACHE)
         get_filename_component(_bulk_name "${BULK}" NAME)
@@ -153,18 +156,14 @@ if(DEFINED BULK)
     if(_sec_cache_dir)
         # the key part every section shares: ctil, the options and BASE
         list(GET CTIL 0 _ctil_exe)
-        set(_key_common "xspe-bulk-section 1\n")
+        set(_key_common "xspe-bulk-section 2\n")
+        # ctil's whole binary: ctilid.h's CTIL_SOURCES_ID holds prelude.lisp and clsyms.lisp, so a change to
+        # ctil's own Lisp regenerates ctilid.h, rebuilds paths.c and relinks ctil, moving this digest.
         _xspe_bulk_file_rec("${_ctil_exe}" _ctil_rec)
         string(APPEND _key_common "ctil\n${_ctil_rec}")
-        # the Lisp ctil loads first (ctil_lisp_paths, tools/btil/src/main.c): its bytes are in a run key too
-        foreach(_idf "${CMAKE_CURRENT_LIST_DIR}/../tools/ctil/lisp/prelude.lisp"
-                     "${CMAKE_CURRENT_LIST_DIR}/../tools/ctil/lisp/clsyms.lisp")
-            get_filename_component(_idf "${_idf}" ABSOLUTE)
-            if(EXISTS "${_idf}")
-                file(SHA256 "${_idf}" _h)
-                string(APPEND _key_common "first ${_h}\n")
-            endif()
-        endforeach()
+        # this driver writes the section wrappers and splits the framed output: its bytes are an input too
+        _xspe_bulk_file_rec("${CMAKE_CURRENT_LIST_FILE}" _self_rec)
+        string(APPEND _key_common "driver\n${_self_rec}")
         string(APPEND _key_common "options\n")
         set(_opt_rsp)
         foreach(_o IN LISTS CTIL_OPTS)
@@ -177,7 +176,8 @@ if(DEFINED BULK)
             if(EXISTS "${_rf}")
                 file(SHA256 "${_rf}" _h)
                 string(APPEND _key_common "rsp ${_h}\n")
-                # a plan set (--set plan-set=DIR) holds plan files the searches prove before use: hash them
+                # the declared plan-set option names a folder of plan files the searches prove before use;
+                # walk that declared folder (no list kept here) and hash what is in it
                 file(READ "${_rf}" _rf_text)
                 string(REPLACE "\r\n" "\n" _rf_text "${_rf_text}")
                 if(_rf_text MATCHES "plan-set=([^\"\n]+)")
