@@ -212,14 +212,16 @@
              (n (if (> b a) (- b a) 0))
              (c0 (if (> n 0) (aref *texts* a) 0))
              (c1 (if (> n 1) (aref *texts* (+ a 1)) 0))
-             (c2 (if (> n 2) (aref *texts* (+ a 2)) 0)))
-        (declare (type u32 k a b n c0 c1 c2))
+             (c2 (if (> n 2) (aref *texts* (+ a 2)) 0))
+             (c3 (if (> n 3) (aref *texts* (+ a 3)) 0)))
+        (declare (type u32 k a b n c0 c1 c2 c3))
         (cond ((and (= n 2) (= c0 110) (= c1 120)) (aref *console-pal* 0))                 ; nx
               ((and (= n 5) (= c0 111) (= c1 117)) (aref *console-pal* 10))                ; ounce
               ((and (= n 3) (= c0 112) (= c1 115) (= c2 51)) (aref *console-pal* 1))       ; ps3
               ((and (= n 3) (= c0 112) (= c1 115) (= c2 50)) (aref *console-pal* 2))       ; ps2
               ((and (= n 3) (= c0 112) (= c1 115) (= c2 49)) (aref *console-pal* 3))       ; ps1
               ((and (= n 3) (= c0 119) (= c1 105) (= c2 105)) (aref *console-pal* 4))      ; wii
+              ((and (= n 4) (= c0 119) (= c1 105) (= c2 105) (= c3 117)) (aref *console-pal* 4)) ; wiiu
               ((and (= n 3) (= c0 110) (= c1 54) (= c2 52)) (aref *console-pal* 5))        ; n64
               ((and (= n 2) (= c0 103) (= c1 99)) (aref *console-pal* 6))                  ; gc
               ((and (= n 3) (= c0 103) (= c1 98) (= c2 97)) (aref *console-pal* 7))        ; gba

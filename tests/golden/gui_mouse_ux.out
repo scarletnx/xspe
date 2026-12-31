@@ -7,5 +7,5 @@ spring 1
 pad 0
 nx-sym 1 1
 dlg-fit 1 1
-deep 1
+deep 3 2 deep demo Demo Two
 [exit 0]

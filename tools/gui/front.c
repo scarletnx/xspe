@@ -669,6 +669,8 @@ static const GameExt exts[] = {
 	{"self", IC_PROGRAM, "ps3"},
 	{"nro", IC_PROGRAM, "nx"},
 	{"nso", IC_PROGRAM, "nx"},
+	{"exefs", IC_PROGRAM, "nx ounce"},
+	{"rpx", IC_PROGRAM, "wiiu"},
 	{"cxi", IC_PROGRAM, "ctr"},
 	{"bcxi", IC_PROGRAM, "ctr"},
 	{"zcxi", IC_PROGRAM, "ctr"},
@@ -959,6 +961,12 @@ static int fe_cmp_game(const void *x, const void *y)
 	return strcasecmp(g->name, h->name);
 }
 
+static int fe_skip_dir(const char *name)
+{
+	return !strcasecmp(name, "romfs") || !strcasecmp(name, "content") || !strcasecmp(name, "meta") ||
+	       !strcasecmp(name, "control");
+}
+
 static void fe_games_in(Fe *a, const char *dir, int depth, int di)
 {
 	DIR *d = opendir(dir);
@@ -972,7 +980,32 @@ static void fe_games_in(Fe *a, const char *dir, int depth, int di)
 		if (stat(p, &st))
 			continue;
 		if (S_ISDIR(st.st_mode)) {
-			if (depth < 8)
+			char npdm[PATH_MAX];
+			if ((size_t)snprintf(npdm, sizeof npdm, "%s/main.npdm", p) < sizeof npdm &&
+			    !access(npdm, F_OK)) {
+				int seen = 0;
+				for (int i = 0; i < a->ng && !seen; i++)
+					seen = !strcmp(a->gv[i].path, p);
+				const GameExt *x = game_ext("a.exefs");
+				if (!seen && x) {
+					const char *nm = e->d_name;
+					if (!strcasecmp(nm, "exefs")) {
+						const char *sl = strrchr(dir, '/');
+						nm = sl && sl[1] ? sl + 1 : dir;
+					}
+					a->gv = xrealloc(a->gv, (size_t)(a->ng + 1) * sizeof *a->gv);
+					Game *g = &a->gv[a->ng++];
+					g->path = xstrdup(p);
+					g->name = xstrdup(nm);
+					for (char *c = g->name; *c; c++)
+						if (*c == '_')
+							*c = ' ';
+					g->ext = x;
+					g->dir = di;
+				}
+				continue;
+			}
+			if (!fe_skip_dir(e->d_name) && depth < 8)
 				fe_games_in(a, p, depth + 1, di);
 			continue;
 		}
