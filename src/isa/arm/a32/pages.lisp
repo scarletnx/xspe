@@ -70,17 +70,18 @@
   nil)
 
 (defmacro define-arm-bus-pages (&environment env)
-  "the bus's functions are accesses through the tables, in each instruction set of the first model, an ARMv7: an ARMv6
-   with SCTLR.U 0 clears an address's low bits before the bus's call, so the look-up would find it aligned"
-  (unless (a32-has-in env :armv7) (error "a32-pages: the first model is no ARMv7"))
-  (flet ((name (way bits) (intern (format nil "ARM-BUS-~A~D" way bits) :isa.a32)))
-    `(progn
-       ,@(loop for isa in '(a32 t32 t16)
-               append (loop for bits in '(8 16 32 64)
-                            for size = (list :bytes (floor bits 8))
-                            collect `(define-guest-page-map ,isa ,(name "READ" bits) :address 0 :size ,size
-                                       :at ,+arm-pages-at+)
-                            collect `(define-guest-page-map ,isa ,(name "WRITE" bits) :address 0 :size ,size :value 1
-                                       :at ,(+ +arm-pages-at+ 1024)))
-               collect `(define-guest-call-value ,isa (arm-alignment-asked cpu) 0)))))
+  "the bus's functions are accesses through the tables, in each instruction set of the first model, when that is an
+   ARMv7. An older one has none, its accesses are the interpreter's: an ARMv6 with SCTLR.U 0 clears an address's low bits
+   before the bus's call, so the look-up would find it aligned"
+  (when (a32-has-in env :armv7)
+    (flet ((name (way bits) (intern (format nil "ARM-BUS-~A~D" way bits) :isa.a32)))
+      `(progn
+         ,@(loop for isa in '(a32 t32 t16)
+                 append (loop for bits in '(8 16 32 64)
+                              for size = (list :bytes (floor bits 8))
+                              collect `(define-guest-page-map ,isa ,(name "READ" bits) :address 0 :size ,size
+                                         :at ,+arm-pages-at+)
+                              collect `(define-guest-page-map ,isa ,(name "WRITE" bits) :address 0 :size ,size :value 1
+                                         :at ,(+ +arm-pages-at+ 1024)))
+                 collect `(define-guest-call-value ,isa (arm-alignment-asked cpu) 0))))))
 (define-arm-bus-pages)
