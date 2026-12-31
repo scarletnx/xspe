@@ -23,23 +23,32 @@ ok   and in the next: 4294967295
 stores before and behind a target:
 vkp image-use 3 0
 vkp pass-barrier-domains 1
-vkp read-image-rect 3 0 0 16 16 0 4 0
+vkp copy-image-to-upload 3 16 16 64 4 0
+vkp compute-dispatch 0 0 4 1 1
+vkp read-upload 1088 1024
 vkp flush
-vkp wait-last
+vkp wait
+vkp wb-to-wmem 0 137440002048 1024
 vkp image-free 3
 a store into a target:
 vkp image-use 4 0
 vkp pass-barrier-domains 1
-vkp read-image-rect 4 0 0 16 16 0 4 0
+vkp copy-image-to-upload 4 16 16 64 4 0
+vkp compute-dispatch 0 0 4 1 1
+vkp read-upload 1088 1024
 vkp flush
-vkp wait-last
+vkp wait
+vkp wb-to-wmem 0 137440002048 1024
 vkp image-free 4
 a read of a target by another mapping:
 vkp image-use 5 0
 vkp pass-barrier-domains 1
-vkp read-image-rect 5 0 0 16 16 0 4 0
+vkp copy-image-to-upload 5 16 16 64 4 0
+vkp compute-dispatch 0 0 4 1 1
+vkp read-upload 1088 1024
 vkp flush
-vkp wait-last
+vkp wait
+vkp wb-to-wmem 0 137440002048 1024
 a read beside it:
 ok   an array of two slices, one of them a target: 0
 ok   both of them targets: 1

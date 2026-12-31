@@ -84,6 +84,7 @@
 (defvar *mx-launch-grid* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 1))
 (defvar *mx-launch-block* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 1))
 (defvar *mx-launch-code* 0)
+(defvar *mx-launch-indirect-addr* 0)
 (defvar *mx-launch-shared* 0)
 (defvar *mx-launch-cb-on* 0)
 (defvar *mx-launch-cb-addr* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))

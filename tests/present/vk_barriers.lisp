@@ -190,9 +190,9 @@
            (let ((img2 (present-vk-tex-cwb-copy p #x400000 1 37 4 32 32 0 0 128 0 4096 2)))
              (unless (and (/= img2 0) (= copy-calls 2))
                (error "present_vk_barriers: (5b) repeat hit did not re-copy (img=~D calls=~D)" img2 copy-calls)))
-           ;; 5c. Depth format rejected
-           (unless (= (present-vk-tex-cwb-copy p #x400000 1 126 4 32 32 0 0 128 0 4096 3) 0)
-             (error "present_vk_barriers: (5c) depth format accepted"))
+           ;; 5c. A format with depth and stencil rejected (D24S8: the copy takes one plane, so D16 and D32F are taken)
+           (unless (= (present-vk-tex-cwb-copy p #x400000 1 129 4 32 32 0 0 128 0 4096 3) 0)
+             (error "present_vk_barriers: (5c) depth and stencil format accepted"))
            ;; 5d. Unaligned SSBO offset rejected (VUID-VkBufferImageCopy-bufferOffset-00193)
            (gfx-win-wb-reset)
            (gfx-win-wb-record #x500000 16384 (logior #x80000000 1026))
