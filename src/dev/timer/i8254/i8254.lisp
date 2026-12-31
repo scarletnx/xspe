@@ -184,6 +184,10 @@
        (let ((m (logand (ash v -1) 7)))
          (declare (type u32 m))
          (when (> m 5) (setq m (- m 4)))           ; 6 and 7 are 2 and 3
+         ;; the counting element keeps what it had until a count is written
+         (let ((left (value p c now)))
+           (declare (type u32 left))
+           (setf (aref (i8254-count p) c) (if (= left 0) 65536 left)))
          (setf (aref (i8254-bcd p) c) (logand v 1) (aref (i8254-held p) c) 0
                (aref (i8254-mode p) c) m (aref (i8254-rw p) c) (logand (ash v -4) 3)
                (aref (i8254-armed p) c) 0 (aref (i8254-wnext p) c) 0 (aref (i8254-rnext p) c) 0
