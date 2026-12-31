@@ -72,7 +72,7 @@
   "V, a candidate for a register, lives from the position POS"
   (declare (type (unsigned-byte 32) v pos))
   (if (>= (ra n) +syms-cap+)
-      (lw-full)
+      (lw-full-k 4)
       (setf (ra sym (ra n)) v (ra n) (+ (ra n) 1)
             (ra decl v) pos (ra hi v) pos (ra weight v) 0
             (ra reg v) 1))              ; a candidate, until the choice
@@ -147,7 +147,7 @@
 (defun ir-ra-label (name pos)
   (declare (type (unsigned-byte 32) name pos))
   (if (>= (ra nlab) +gotos-cap+)
-      (lw-full)
+      (lw-full-k 7)
       (setf (ra lname (ra nlab)) name (ra lpos (ra nlab)) pos (ra nlab) (+ (ra nlab) 1)))
   0)
 
@@ -168,7 +168,7 @@
   "a call at POS, DEPTH loops deep, whose callee has the same registers"
   (declare (type (unsigned-byte 32) pos depth))
   (if (>= (ra ncall) +calls-cap+)
-      (lw-full)
+      (lw-full-k 8)
       (setf (ra cpos (ra ncall)) pos (ra cw (ra ncall)) (weight depth) (ra ncall) (+ (ra ncall) 1)))
   0)
 

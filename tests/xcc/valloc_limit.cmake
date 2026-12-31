@@ -47,6 +47,16 @@ if(NOT rc EQUAL 1 OR NOT err MATCHES "xcc: a capacity is full \\(15, xcc-funcs \
     string(APPEND bad "funcs_limit: expected rc=1 and 'xcc: a capacity is full (15, xcc-funcs (...))', got rc=${rc}: ${err}\n")
 endif()
 
+# 3. A limit that is no pool's says its own name, not the lowering's (they had one number): 65 pushes, 64 kept.
+string(REPEAT "#pragma pack(push)\n" 65 pushes)
+file(WRITE ${OUT}/pack_limit.c "${pushes}int x;\n")
+execute_process(COMMAND ${XCC} -w --bitcode ${OUT}/pack_limit.c
+    WORKING_DIRECTORY ${OUT} TIMEOUT 120
+    OUTPUT_QUIET ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 1 OR NOT err MATCHES "xcc: a capacity is full \\(19, #pragma pack\\(push\\) stack \\(64\\)\\)")
+    string(APPEND bad "pack_limit: expected rc=1 and 'xcc: a capacity is full (19, #pragma pack(push) stack (64))', got rc=${rc}: ${err}\n")
+endif()
+
 if(bad)
     message(FATAL_ERROR "${bad}")
 endif()

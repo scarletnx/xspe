@@ -60,7 +60,7 @@
 (defconstant +stubw-cap+ (cap "stubw" 262144) "their words")
 (defconstant +undef-cap+ (cap "undef" 65536) "the names no unit defines (-k)")
 (defconstant +gotos-cap+ (cap "gotos" 32768) "the labels of a function and its bodies in place")
-(defconstant +calls-cap+ (cap "calls" 65536) "the calls of a function")
+(defconstant +calls-cap+ (cap "calls" 1048576) "the calls of a function: a kit's start is one function, and the largest kit's has more than 65536")
 (defconstant +lerr-cap+ (cap "lerr" 1048576) "bytes of the lowering's refusals and notes")
 (defconstant +defh-cap+ (pow2-above +syms-cap+) "the definitions' hash")
 (defconstant +loops-cap+ 64 "loops and switches within one another")

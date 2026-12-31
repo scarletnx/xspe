@@ -101,10 +101,10 @@
 (defconstant +full-types+ 12 "the types of ctype.lisp, or ct-str's text")
 (defconstant +full-ast+ 13 "the nodes or the lists of ast.lisp")
 (defconstant +full-syms+ 14 "the symbols, the scopes or the units of ast.lisp")
-(defconstant +full-pack-stk+ 15 "#pragma pack(push) nesting stack")
 (defconstant +full-packh+ 16 "#pragma pack transition table")
 (defconstant +full-msav+ 17 "#pragma push_macro stack")
 (defconstant +full-once+ 18 "#pragma once file table")
+(defconstant +full-pack-stk+ 19 "#pragma pack(push) nesting stack")
 
 (defun xcc-full (which)
   "a capacity is full: the first one is kept, and the run stops where it next looks (TX FULL)"
