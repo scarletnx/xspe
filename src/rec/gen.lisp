@@ -3691,8 +3691,8 @@
       (declare (ignore order writes))
       fits))
 
-  (defun fits-on (isa &optional (held 0))
-    "VARIANT-FITS-P for a variant of guest ISA's with HELD glue-reserved scratch registers:
+  (defun fits-on (isa &optional (held *rec-gen-held-temps*))
+    "VARIANT-FITS-P for a variant of guest ISA's with HELD glue-reserved scratch registers (those bound now, when absent):
      the widths of its places are the guest's (PLAN-KIND)"
     (lambda (variant)
       (let ((isel::*prove-isa* isa) (*rec-gen-held-temps* held))
