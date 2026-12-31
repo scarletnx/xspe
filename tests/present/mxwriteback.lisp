@@ -8,6 +8,8 @@
 ;;   3. Pitch-linear A8R8G8B8 (#xE6, B8G8R8A8 on host) clear to opaque red -> flushed via
 ;;      mx-flush-targets, verifying guest byte order matches A8R8G8B8 (FFFF0000).
 ;;   4. Guest write invalidation via mx-wrote clears dirty state and drops the cached target.
+;;   5. Block-linear 16x24 with blocks of 32 lines (bh=2): the graphics chip makes the bytes, and the GOB past line 23,
+;;      which is no part of the picture, stays as the guest had it.
 
 (defpackage :present-mxwriteback-test
   (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
@@ -119,4 +121,17 @@
         (show-u64 "rtwb pipe ready" (if (/= present::*rtwbgrv-pipe* 0) 1 0))
         (show-u64 "texrepack pipe ready" (if (/= (present::texrepackgrv-pipeline-of p) 0) 1 0))
         (show-u64 "rtwb gpu dispatches > 0" (if (> present::*present-rtwb-gpu-dispatches* 0) 1 0))
+        ;; 5. a picture that ends inside its last row of blocks
+        (gfill #x128000 512 #xA5A5A5A5)
+        (clear-target #x128000 16 24 #xD5 (ash 2 4) 16 0.0 1.0 1.0 0.0)
+        (let ((before present::*present-rtwb-gpu-dispatches*) (wrong 0) (kept 0))
+          (declare (type (unsigned-byte 64) before) (type (unsigned-byte 32) wrong kept))
+          (mx-flush-targets)
+          (dotimes (y 24)
+            (dotimes (x 16)
+              (unless (= (gget (+ #x128000 (mx-bl-offset (* x 4) y 0 64 24 2 0))) #x00FFFF00) (setq wrong (+ wrong 1)))))
+          (dotimes (i 128) (when (= (gget (+ #x128600 (* 4 i))) #xA5A5A5A5) (setq kept (+ kept 1))))
+          (show-u64 "part of a block: by the graphics chip" (- present::*present-rtwb-gpu-dispatches* before))
+          (show-u64 "part of a block: wrong pixels" wrong)
+          (show-u64 "part of a block: words kept past the picture" kept))
         (present:present-close))))

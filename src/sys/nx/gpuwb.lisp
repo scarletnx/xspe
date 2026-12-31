@@ -2077,8 +2077,9 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
         (logand sz64 #xFFFFFFFF)
         0)))
 
-(defun mx-rtwb-unpadded-p (w h bpp wb bh linear-p)
-  "Non-nil when every byte in 0..dst-bytes-1 of an RT writeback is an active pixel (no pitch or block-linear padding)."
+(defun mx-rtwb-whole-gobs-p (w h bpp wb bh linear-p)
+  "Non-nil when what an RT writeback made by the graphics chip has besides pixels is whole GOBs (no pitch padding, no GOB
+   that the picture has a part of): those MX-WB-COPY-PIXELS-TO-WMEM leaves out."
   (declare (type (unsigned-byte 32) w h bpp wb bh linear-p))
   (let ((row-bytes (* (the (unsigned-byte 64) w) (the (unsigned-byte 64) bpp))))
     (declare (type (unsigned-byte 64) row-bytes))
@@ -2087,13 +2088,13 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
         (and (<= bh 5)
              (= (logand row-bytes 63) 0)
              (= (the (unsigned-byte 64) wb) row-bytes)
-             (= (logand h (- (ash 8 (logand bh 7)) 1)) 0)))))
+             (= (logand h 7) 0)))))
 
-(defmacro mx-wb-copy-contiguous-to-wmem (gva dst-bytes wb-to-wmem-fn)
-  "Copy DST-BYTES from readback buffer offset 0 into guest virtual address GVA via contiguous GMMU page runs."
+(defmacro mx-wb-copy-contiguous-to-wmem (gva from dst-bytes wb-to-wmem-fn)
+  "Copy DST-BYTES from readback buffer offset FROM into guest virtual address GVA via contiguous GMMU page runs."
   `(let ((va ,gva)
          (rem (the (unsigned-byte 64) ,dst-bytes))
-         (off 0))
+         (off ,from))
      (declare (type (unsigned-byte 64) va rem) (type (unsigned-byte 32) off))
      (loop while (> rem 0) do
        (let* ((span (dev.gpu.nvgpu:gmmu-translate-run va rem))
@@ -2112,6 +2113,23 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                (setq va (wrap 64 (+ va rlen))
                      off (wrap 32 (+ off n))
                      rem (- rem rlen))))))))
+
+(defmacro mx-wb-copy-pixels-to-wmem (gva wb h bh linear-p dst-bytes wb-to-wmem-fn)
+  "Copy a surface of DST-BYTES, H lines of WB bytes, from readback buffer offset 0 to GVA, all of it but the GOBs past its
+   last line: guest memory there is not the picture's. A block has its GOBs from top to bottom, so of each block of the last
+   row the first ones are copied."
+  `(let* ((lines (if (= ,linear-p 1) 0 (logand ,h (- (ash 8 (logand ,bh 7)) 1))))
+          (blk (ash 512 (logand ,bh 7)))
+          (across (ash ,wb -6))
+          (whole (if (= lines 0) ,dst-bytes (- ,dst-bytes (* blk across)))))
+     (declare (type (unsigned-byte 32) lines blk across whole))
+     (mx-wb-copy-contiguous-to-wmem ,gva 0 whole ,wb-to-wmem-fn)
+     (when (> lines 0)
+       (dotimes (b across)
+         (let ((at (wrap 32 (+ whole (* b blk)))))
+           (declare (type (unsigned-byte 32) at))
+           (mx-wb-copy-contiguous-to-wmem (wrap 64 (+ ,gva at)) at (ash lines 6) ,wb-to-wmem-fn))))
+     nil))
 
 (defmacro mx-do-copy-u32-tile ((tx ty tw th h gva wb bh bd linear-p wb-base) get-fn &optional wb-to-wmem-fn)
   "Copy a TW x TH 4-bpp identity-transform rectangle at (TX, TY) from writeback offset WB-BASE into guest RAM."

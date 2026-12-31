@@ -546,7 +546,7 @@
                                                (the (unsigned-byte 64) (mx-bl-size wb h 1 bh 0))))
                              (rtwb-flags (logior (if d32f 1 0) (dev.gpu.nvgpu::mx-model-case (:ga10f 2) (t 0))))
                              (gpu-ok (if (and (= bd 0) (/= rtwb-mode #xFFFFFFFF) (> d-hbpp 0)
-                                              (dev.gpu.nvgpu::mx-rtwb-unpadded-p w h bpp wb bh linear-p)
+                                              (dev.gpu.nvgpu::mx-rtwb-whole-gobs-p w h bpp wb bh linear-p)
                                               (> rtwb-bytes64 0) (<= rtwb-bytes64 #x7FFFFFFF)
                                               (= (logand rtwb-bytes64 3) 0))
                                          (present:present-gpu-rtwb p img w h d-hbpp s-hbpp wb rtwb-bh (* w bpp)
@@ -556,8 +556,8 @@
                                  (type (unsigned-byte 64) rtwb-bytes64))
                         (cond
                           ((/= gpu-ok 0)
-                           (dev.gpu.nvgpu::mx-wb-copy-contiguous-to-wmem
-                            gva (wrap 32 rtwb-bytes64) present:present-wb-to-wmem))
+                           (dev.gpu.nvgpu::mx-wb-copy-pixels-to-wmem
+                            gva wb h bh linear-p (wrap 32 rtwb-bytes64) present:present-wb-to-wmem))
                           ((and (= zcode #x13) (= d-hbpp 2) (= s-hbpp 0))
                          (let ((tile-w (gfx-readback-tile-w w h 2))
                                (tile-h (gfx-readback-tile-h w h 2))
@@ -620,7 +620,7 @@
                                                (the (unsigned-byte 64) (mx-bl-size wb h 1 bh 0))))
                              (rtwb-flags (dev.gpu.nvgpu::mx-model-case (:ga10f 2) (t 0)))
                              (gpu-ok (if (and (= bd 0) (/= rtwb-mode #xFFFFFFFF)
-                                              (dev.gpu.nvgpu::mx-rtwb-unpadded-p w h bpp wb bh linear-p)
+                                              (dev.gpu.nvgpu::mx-rtwb-whole-gobs-p w h bpp wb bh linear-p)
                                               (> rtwb-bytes64 0) (<= rtwb-bytes64 #x7FFFFFFF)
                                               (= (logand rtwb-bytes64 3) 0))
                                          (present:present-gpu-rtwb p img w h bpp 0 wb rtwb-bh (* w bpp)
@@ -630,8 +630,8 @@
                                  (type (unsigned-byte 64) rtwb-bytes64))
                         (cond
                           ((/= gpu-ok 0)
-                           (dev.gpu.nvgpu::mx-wb-copy-contiguous-to-wmem
-                            gva (wrap 32 rtwb-bytes64) present:present-wb-to-wmem))
+                           (dev.gpu.nvgpu::mx-wb-copy-pixels-to-wmem
+                            gva wb h bh linear-p (wrap 32 rtwb-bytes64) present:present-wb-to-wmem))
                           ((and (= bpp 4) (= xfm 0))
                          (let ((tile-w (gfx-readback-tile-w w h 4))
                                (tile-h (gfx-readback-tile-h w h 4))
