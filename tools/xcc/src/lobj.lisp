@@ -235,9 +235,9 @@
       (return-from data-addr 0))
     (when (and (= dk 0) (/= (sy stclass s) +st-static+))
       (when (name-is (sy name s) "__xcc_ctors")
-        (let ((off (ir-ctors-off)))
-          (declare (type (unsigned-byte 32) off))
-          (return-from data-addr (ir-data-address off))))
+        (setf (lw ctors-used) 1)
+        (return-from data-addr
+          (if (= (lw ctoroff) 0) (lw base) (ir-data-address (- (lw ctoroff) 1)))))
       (when (/= (logand (sy attr s) +cs-attr-weak+) 0)
         (return-from data-addr 0))
       (when (= (lw keep-going) 0)
@@ -456,14 +456,48 @@
     (unless (lw-ok) (return-from host-index 0))
     (ir-host-function name at variadic)))
 
-(defun host-sig-index (ft)
-  "1-based host table index of a signature-only entry for indirect callr of type FT, or 0 if not representable"
-  (declare (type (unsigned-byte 32) ft))
+(defun host-sig-index (ft &optional (call-node 0))
+  "1-based host table index of a signature-only entry for indirect callr of type FT, or 0 if not representable.
+   For a variadic call site CALL-NODE, appends the promoted variable-argument classes after '.' so AOT
+   host-call marshaling reads them from the CBC r9 area. For an unprototyped K&R call site, encodes the
+   promoted call-site arguments."
+  (declare (type (unsigned-byte 32) ft call-node))
   (unless (lw-ok) (return-from host-sig-index 0))
-  (let ((why (fn-sig ft)) (at (lw nsigs)))
-    (declare (type (unsigned-byte 32) why at))
-    (when (or (/= why 0) (not (lw-ok))) (return-from host-sig-index 0))
-    (ir-host-sig at)))
+  (let ((variadic (ct variadic ft)) (nf (ct nf ft)))
+    (declare (type (unsigned-byte 32) variadic nf))
+    (when (and (/= call-node 0)
+               (or (= variadic 1) (and (= variadic 2) (= nf 0) (> (ca c call-node) 0))))
+      (let* ((na (ca c call-node)) (at (lw nsigs))
+             (win64-agg (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 0)) 1 0))
+             (rc (host-class (ct base ft) 1 win64-agg))
+             (dot (if (= variadic 1) 1 0))
+             (c 0))
+        (declare (type (unsigned-byte 32) na at win64-agg rc dot c))
+        (when (or (< na nf) (> na 24) (= rc 0)
+                  (and (= variadic 1) (> na nf) (= (lw tg) +tg-aarch64-darwin+)))
+          (return-from host-sig-index 0))
+        (when (> (+ at 5 +host-va-maxarg+) +sigs-cap+) (lw-full) (return-from host-sig-index 0))
+        (setf (lw sigs at) rc
+              (lw sigs (+ at 1)) (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 1)) 59 58))
+        (dotimes (i nf)
+          (setq c (host-class (ct fty (+ (ct fst ft) i)) 0 win64-agg))
+          (when (= c 0) (return-from host-sig-index 0))
+          (setf (lw sigs (+ at 2 i)) c))
+        (when (= dot 1)
+          (setf (lw sigs (+ at 2 nf)) 46)) ; '.' separates named args from CBC r9 varargs
+        (loop for i from nf below na
+              do (let ((u (ca ty (ca lst (+ (ca b call-node) i)))))
+                   (declare (type (unsigned-byte 32) u))
+                   (when (isagg u) (return-from host-sig-index 0))
+                   (setq c (host-class (argpromote u) 0 win64-agg))
+                   (when (= c 0) (return-from host-sig-index 0))
+                   (setf (lw sigs (+ at 2 dot i)) c)))
+        (setf (lw sigs (+ at 2 dot na)) 0)
+        (return-from host-sig-index (ir-host-sig at))))
+    (let ((why (fn-sig ft)) (at (lw nsigs)))
+      (declare (type (unsigned-byte 32) why at))
+      (when (or (/= why 0) (not (lw-ok))) (return-from host-sig-index 0))
+      (ir-host-sig at))))
 
 (defun host-object-p (s)
   "an object no unit defines, with --native: the host's"

@@ -103,7 +103,7 @@
   (ndata) (ndata-fixed) (dataalign) (nbss) (bssalign) (data +data-cap+ (unsigned-byte 8))
   (ntinit) (ntls) (tlsalign) (in-tls) (tls +tls-cap+ (unsigned-byte 8))
   (host-const) (tls-const)
-  (nctor) (ctoroff) (ctor-prio +ctors-cap+) (ctor-fn +ctors-cap+)
+  (nctor) (ctoroff) (ctors-used nil (unsigned-byte 8)) (ctor-prio +ctors-cap+) (ctor-fn +ctors-cap+)
   ;; unwinding (irunwind.lisp): whether the image does, its slot in the thread block, the trampoline, the
   ;; termination and the table; the function's exit, its regions' pads and its calls' landings
   ;; EH-NATIVE: the front end asks for the host ABI's own unwinding, and UNWINDS is then 2

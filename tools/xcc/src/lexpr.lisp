@@ -1251,7 +1251,7 @@
                           (let* ((win64-agg (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 0)) 1 0))
                                  (rc (host-class rt 1 win64-agg)))
                             (and (/= rc 0) (/= rc 115) (<= na 8)))))
-             (setq callr-sig (host-sig-index ft)))
+             (setq callr-sig (host-sig-index ft n)))
            (gen callee (+ d nreg))))
     (unless (lw-ok) (return-from call 0))
     ;; the values below d are in use: the callee has the same registers. Nobody reads them after a call that never

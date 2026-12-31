@@ -345,8 +345,10 @@ refused, and so is each such call on Apple's AArch64, and a struct parameter
 or result. An object that no file defines is the host's too: its entry's
 signature is `*` and its third word its address, which an ahead-of-time
 object's link fills; the code reads the address there. A thread-local one is
-refused by name (each host thread has its own), and so is a static object's
-initialiser that takes one's address. A variable that a kit's Lisp shares
+refused by name (each host thread has its own), and so is a thread-local
+object's initialiser that takes a host object's address; a static object's
+initialiser taking a host function's or object's address is filled at startup
+from the host table. A variable that a kit's Lisp shares
 with the runtime (`define-host-var`) and that is thread-local is the
 runtime's in such a build (`resolute/common/hosttls.c`): the kit's C asks for
 its address once a thread (`__xspe_cc_native__`). The unix resolute's header

@@ -1,12 +1,11 @@
 # gcc.c-torture, builtins: 59 tests
-#   PASS 31
+#   PASS 33
 #   UNCHECKED 0
-#   FAIL 28
+#   FAIL 26
 #   SKIP 0
 #   UNSUPPORTED 0
 # causes of FAIL, most frequent first
 #   7  compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
-#   3  run: Subprocess aborted
 #   2  compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: `__builtin___strcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: xcc: -std=c2y is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
@@ -22,6 +21,7 @@
 #   1  compile: not lowered: a call of the host function vsprintf, which takes a va_list: xcc'X's (-static takes xcc's library)
 #   1  compile: xcc: -fno-builtin-abs is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   1  compile: xcc: -fno-builtin-uabs is not taken: an option of the code: xcc takes only those that change nothing it makes
+#   1  run: Subprocess aborted
 # each test that does not pass
 abs-1.c FAIL compile: xcc: -fno-builtin-abs is not taken: an option of the code: xcc takes only those that change nothing it makes
 complex-1.c FAIL compile: bad number 'X'
@@ -29,7 +29,6 @@ fprintf.c FAIL compile: `__builtin_fprintf_unlocked` is not declared (C99 has no
 fputs.c FAIL compile: `__builtin_fputs_unlocked` is not declared (C99 has no implicit declarations, #include its header)
 memcpy-chk.c FAIL compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 memmove-chk.c FAIL compile: `__builtin___memmove_chk` is not declared (C99 has no implicit declarations, #include its header)
-memops-asm.c FAIL run: Subprocess aborted
 mempcpy-chk.c FAIL compile: `__builtin___mempcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 memset-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
 pr23484-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
@@ -45,7 +44,6 @@ strcpy-chk.c FAIL compile: `__builtin___strcpy_chk` is not declared (C99 has no 
 strncat-chk.c FAIL compile: `__builtin___strcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 strncmp.c FAIL run: Subprocess aborted
 strncpy-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
-strstr-asm.c FAIL run: Subprocess aborted
 uabs-1.c FAIL compile: xcc: -fno-builtin-uabs is not taken: an option of the code: xcc takes only those that change nothing it makes
 uabs-2.c FAIL compile: xcc: -std=c2y is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
 uabs-3.c FAIL compile: xcc: -std=c2y is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90

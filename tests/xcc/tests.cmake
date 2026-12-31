@@ -880,11 +880,16 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/hostcode.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_hostcode -P ${cc_t}/hostcode.cmake)
         endif()
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+            add_test(NAME xcc_hostind
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/hostind.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_hostind -P ${cc_t}/hostind.cmake)
+        endif()
 
         # These drivers link with xcc's sibling cbcaot without passing its path to CTest.
         foreach(name IN ITEMS
                 c2host cas128_wait ccline constant_saves divwidths dwarf dynelf_custom dynelf_own dynelf_system exec
-                exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostos_waitprobe ir_inline_sqrt
+                exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostind hostos_waitprobe ir_inline_sqrt
                 itimer_stat_dir ldsink local_color mainret noreturn opt qsort_malloc randprog range realpath rlimit_cpuid
                 runtime_above_image stream_lex switch switchgen sys_ext sysctl tail thread tls_align weak)
             if(TEST xcc_${name})

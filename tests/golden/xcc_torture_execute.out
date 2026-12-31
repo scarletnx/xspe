@@ -1,7 +1,7 @@
 # gcc.c-torture, execute: 1692 tests
-#   PASS 1418
+#   PASS 1419
 #   UNCHECKED 2
-#   FAIL 267
+#   FAIL 266
 #   SKIP 5
 #   UNSUPPORTED 0
 # causes of FAIL, most frequent first
@@ -31,12 +31,12 @@
 #   3  compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   3  compile: xcc: -fmodulo-sched is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   3  compile: xcc: no shared definition of alloca
-#   3  run: Subprocess aborted
 #   2  compile: `__complex__` is not declared
 #   2  compile: a declaration without a name
 #   2  compile: not lowered: a parameter of type double _Complex
 #   2  compile: not lowered: a parameter of type long double
 #   2  compile: xcc: -mno-mmx is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
+#   2  run: Subprocess aborted
 #   1  compile: __alignof__ of a function
 #   1  compile: `__FUNCTION__` is not declared
 #   1  compile: `__builtin_apply` is not declared (C99 has no implicit declarations, #include its header)
@@ -147,7 +147,6 @@
 921017-1.c FAIL compile: expected 'X' before 'X'
 921215-1.c FAIL compile: expected 'X' before 'X'
 930406-1.c FAIL compile: `__label__` is not declared
-930513-1.c FAIL run: Subprocess aborted
 930622-2.c FAIL compile: not lowered: a function's result of type long double
 931002-1.c FAIL compile: expected 'X' before 'X'
 941202-1.c FAIL compile: xcc: no shared definition of alloca

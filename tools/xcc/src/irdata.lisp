@@ -188,7 +188,7 @@
   "__xcc_ctors' entries, once the code's labels are known: ADDRESS is the code address of the constructor whose
    handle is FN"
   `(progn
-     (when (/= (lw nctor) 0) (ir-ctors-off))
+     (when (and (or (/= (lw nctor) 0) (/= (lw ctors-used) 0)) (= (lw big-new) 0)) (ir-ctors-off))
      (when (/= (lw ctoroff) 0)
        (dotimes (i (lw nctor))
          (let ((,fn (lw ctor-fn i)))
@@ -349,7 +349,7 @@
   (setf (lw hostoff) +nooff+ (lw nhost) 0 (lw nsigs) 0 (lw codewords) 0 (lw ndata) 0 (lw ndata-fixed) 0
         (lw dataalign) 1 (lw nbss) 0 (lw bssalign) 64
         (lw ntinit) 0 (lw ntls) 0 (lw tlsalign) 1 (lw in-tls) 0 (lw nctor) 0
-        (lw ctoroff) 0))
+        (lw ctoroff) 0 (lw ctors-used) 0))
 
 (defun ir-pass-begin ()
   "a pass over the program starts: no word, label or function yet"
