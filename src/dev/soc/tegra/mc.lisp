@@ -80,8 +80,8 @@
 (defparameter *tmc-tlb-of* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
   "the TMC-TLB-GEN of the walk; an entry of another is empty")
 (defparameter *tmc-tlb-gens* (make-array 1 :element-type '(unsigned-byte 64) :initial-element 1)
-  "the flushes so far, TMC-TLB-GEN: the CPUs' thread alone counts. An atomic place, as the channels' thread reads it before
-   it walks: a walk that began after a flush sees the tables as they were at it")
+  "the flushes so far, TMC-TLB-GEN: the CPUs' thread alone writes it, the channels' reads it. The place orders nothing
+   else: what a flush before a doorbell left in the tables, the doorbell's batch sees by the unit's queue")
 (defmacro tmc-tlb-gen () '(wrap 32 (atomic-aref *tmc-tlb-gens* 0)))
 (define-run-variables *tmc-tlb-tag* *tmc-tlb-pa* *tmc-tlb-perm* *tmc-tlb-of* *tmc-tlb-gens*)
 
@@ -93,6 +93,12 @@
       (dotimes (i 512) (setf (aref *tmc-tlb-of* i) 0))
       (setq gen 1))
     (atomic-set-aref *tmc-tlb-gens* 0 gen))
+  nil)
+
+(defun tmc-tlb-drop-bank (bank)
+  "no translation of BANK is kept any more: for the thread that looks up in it, which must not count a flush"
+  (declare (type u1 bank))
+  (dotimes (i 256) (setf (aref *tmc-tlb-of* (logior (ash bank 8) i)) 0))
   nil)
 
 (defun tmc-reset (m)

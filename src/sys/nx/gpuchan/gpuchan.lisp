@@ -282,8 +282,8 @@
           (setf (aref *gpuchan-smmu* r) d
                 (aref *gpuchan-moved* w) (logior (aref *gpuchan-moved* w) (wrap 64 (ash 1 (ldb (byte 6 0) r))))
                 any 1))))
-    ;; a translation that the SMMU's TLB still has may be older than the tables just read
-    (when (= any 1) (tmc-tlb-drop)))
+    ;; a translation that the channels' bank of the SMMU's TLB still has may be older than the tables just read
+    (when (= any 1) (tmc-tlb-drop-bank 1)))
   nil)
 
 (defun gpuchan-moved-p (i)

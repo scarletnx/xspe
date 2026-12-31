@@ -248,6 +248,15 @@
       (check "a runlist submitted since is the next batch's" (list (> before 0) (- (on) before)) '(t 0))
       (setq *gm20b-runlist-n* n))))
 (soc-advance 4000)
+;; the tables of the SMMU have moved: the channels' work empties its own bank of the TLB, and counts no flush, as the
+;; CPUs' thread may count one at the same time
+(soc-gpu-iova +iova+)
+(flet ((bank (b) (count-if #'plusp dev.soc.tegra::*tmc-tlb-of* :start (* b 256) :end (* (+ b 1) 256))))
+  (let ((gen (dev.soc.tegra:tmc-tlb-gen)) (cpus (bank 0)) (kept (bank 1)))
+    (setf (aref sys.nx.gpuchan::*gpuchan-smmu* (ldb (byte 12 22) +iova+)) 0)
+    (sys.nx.gpuchan::gpuchan-smmu-scan)
+    (check "SMMU tables that moved empty the channels' bank, and count no flush"
+           (list (> kept 0) (bank 1) (- (bank 0) cpus) (- (dev.soc.tegra:tmc-tlb-gen) gen)) '(t 0 0 0))))
 (setq sys.nx.gpuchan::*gpuchan-delay* 0)
 (check "zero unmapped accesses" *soc-unmapped* 0)
 ;; the machine is reset, as by its PMC: what the GPU drew goes to memory while its addresses still lead there
