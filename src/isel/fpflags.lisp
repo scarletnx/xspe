@@ -27,8 +27,10 @@
 ;;;; the host's directed results (fexact.lisp's FP-FLAG-ALTERNATIVES) or, on a host with no directed
 ;;;; rounding, from the result, its flag tile's inexact flag and a residual from a fused multiply-add
 ;;;; (FP-FLAG-RESIDUAL-ALTERNATIVES, fexact.lisp's FEXACT-RESIDUAL-UNDERFLOW). The cost picks where a host
-;;;; has both. The prover spells the guest's flag from its directed results; where the plan has none, it
-;;;; also takes the residual spelling as a fact of the flag (FFLAGS-RESIDUAL-FACTS), sampled in the run.
+;;;; has both. A guest that asks for one flag, a choice on it, has it from that bit of the host's word, with none of
+;;;; the others moved or worked out (FP-FLAG-TEST-ALTERNATIVES). The prover spells the guest's flag from its
+;;;; directed results; where the plan has none, it also takes the residual spelling as a fact of the flag
+;;;; (FFLAGS-RESIDUAL-FACTS), sampled in the run.
 ;;;; A guest's test of its invalid, overflow or inexact flag is read through the flag's exact spelling
 ;;;; (fexact.lisp); where the plan reads the same flag from a flags word of the same operation (a host's flag
 ;;;; tile), the two are tied (FFLAGS-NOTE-SPELLING), and the flags of a sum, a product and a fused
@@ -353,6 +355,26 @@
                        (all (append rest (when moved (list moved)) uf-terms)))
                   (when moved (list (reduce (lambda (a b) `(logior ,a ,b)) all)))))))))))
 
+  (defun host-flag-tile (key args)
+    "the host's flag tile of the operation KEY (FFLAGS-PARTS) whose operands bind to ARGS, or nil"
+    (find-if (lambda (tl) (and (equal (getf tl :flags-of) key) (= (length (getf tl :flag-args)) (length args))
+                               (host-flag-word tl args)))
+             (host-flag-tiles)))
+
+  (defun fp-flag-test-alternatives (expr)
+    "EXPR, a choice on one flag of an operation, (if (/= (logand FLAGS K) 0) YES NO) or its negation -> the same
+     choice on that flag's bit of the host's status word: no other flag is moved to core's place or worked out, as
+     the whole word (FP-FLAG-WORD-ALTERNATIVES) needs. The underflow flag only where the guest and the host detect
+     tininess alike; the other four do not depend on it (the header). Nil without a flag tile of the operation"
+    (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+      (let* ((test (second expr)) (k (first (fexact-flag-parts test))) (flags (and k (fflags-parts (second (second test))))))
+        (when flags
+          (destructuring-bind (op key args w tiny) flags
+            (declare (ignore op w))
+            (let* ((tl (host-flag-tile key args)) (at (and tl (cdr (assoc (1- (integer-length k)) (getf tl :flag-layout))))))
+              (when (and at (or (/= k 8) (eq tiny (getf tl :tininess))))
+                (list `(if (,(car test) (logand ,(host-flag-word tl args) ,(ash 1 at)) 0) ,@(cddr expr))))))))))
+
   (defun fp-flag-word-alternatives (expr)
     "a guest's flags word EXPR, (fflags OP FMT :RM . ARGS) (FFLAGS-PARTS), or a full-width packed
      128-bit (logior ...) of lane flags, as the host's flag tile"
@@ -362,13 +384,9 @@
       (when parts
         (destructuring-bind (op key args w tiny) parts
           (declare (ignore op w))
-          (let* ((find-tl (lambda (k)
-                            (find-if (lambda (tl) (and (equal (getf tl :flags-of) k) (= (length (getf tl :flag-args)) (length args))
-                                                       (host-flag-word tl args)))
-                                     (host-flag-tiles))))
-                 (tl (funcall find-tl key))
+          (let* ((tl (host-flag-tile key args))
                  (rne-tl (and (null tl) (eq (car key) 'fcvt) (not (eq (fourth key) :rne))
-                              (funcall find-tl (list 'fcvt (second key) (third key) :rne)))))
+                              (host-flag-tile (list 'fcvt (second key) (third key) :rne) args))))
             (cond (tl
                    (let* ((h (host-flag-word tl args))
                           (fcvt-tiny (and (eq (car key) 'fcvt) (eq tiny :before)

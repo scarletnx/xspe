@@ -76,6 +76,21 @@
                                                   (prove-same g alt)
                                                   (prove-same `(logand ,g 23) `(logand ,alt 23)))))))))))))))
 
+;; A guest's choice on one flag, from that flag's bit of the flag tile's word alone (FP-FLAG-TEST-ALTERNATIVES), proved:
+;; each flag of each operation, the guest's tininess before rounding, where the underflow flag has no such choice as
+;; MXCSR's is after; and that choice taken all the same (the guest's test read as one after rounding), not proved
+(let* ((tiles (x86-flag-tiles)) (*tile-source* (lambda () tiles)) (*print-pretty* nil))
+  (dolist (op '((fadd :f64 :rne a b) (fsub :f64 :rne a b) (fmul :f64 :rne a b) (fdiv :f64 :rne a b) (fsqrt :f64 :rne a)
+                (ffma :f64 :rne a b c) (fmul :f32 :rne (wrap 32 a) (wrap 32 b)) (fcvt :f32 :f64 :rne a)))
+    (let ((op (subst '(:reg a) 'a (subst '(:reg b) 'b (subst '(:reg c) 'c op)))))
+      (flet ((choice (k tiny) `(if (/= (logand (fflags ,@op :tiny ,tiny) ,k) 0) (:reg yes) (:reg no))))
+        (format t "~(~A ~A~), a choice on one flag:~{ ~(~A~) ~(~A~)~^,~}; the underflow after rounding for the one before: ~(~A~)~%"
+                (first op) (second op)
+                (loop for (name . b) in *fflag-bits*
+                      for test = (choice (ash 1 b) :before) for alt = (first (fp-flag-test-alternatives test))
+                      append (list name (if alt (first (prove-same test alt)) "none")))
+                (first (prove-same (choice 8 :before) (first (fp-flag-test-alternatives (choice 8 :after))))))))))
+
 ;; A host with no directed rounding (x86's scalar float tiles and flag tiles without the forms of {rd-sae},
 ;; {ru-sae} and {rz-sae}, as x86-64-v3 has them): a choice from directed results derived from the tiles to
 ;; nearest (HOST-DIRECTED-INST, below), and the guest's

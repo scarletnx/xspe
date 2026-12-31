@@ -1613,6 +1613,8 @@
             (fp-flag-alternatives expr)
             ;; a flags word from the host's flag tiles (fpflags.lisp)
             (fp-flag-word-alternatives expr)
+            ;; a choice on one flag, from its bit of the host's status word (fpflags.lisp)
+            (fp-flag-test-alternatives expr)
             ;; a conversion's flags from its values and the inexact flag of one toward zero (fpflags.lisp)
             (fp-cvt-flag-alternatives expr)
             (fp-int-cvt-flag-alternatives expr)

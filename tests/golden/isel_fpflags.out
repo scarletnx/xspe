@@ -29,6 +29,14 @@ fadd f32 tiny after: the tile's five flags, proved
 fadd f32 tiny before: the tile's four flags and the guest's underflow test, proved
 fsqrt f32 tiny after: the tile's five flags, proved
 fsqrt f32 tiny before: the tile's four flags and the guest's underflow test, proved
+fadd f64, a choice on one flag: invalid proved, divzero proved, overflow proved, underflow none, inexact proved; the underflow after rounding for the one before: unknown
+fsub f64, a choice on one flag: invalid proved, divzero proved, overflow proved, underflow none, inexact proved; the underflow after rounding for the one before: unknown
+fmul f64, a choice on one flag: invalid proved, divzero proved, overflow proved, underflow none, inexact proved; the underflow after rounding for the one before: unknown
+fdiv f64, a choice on one flag: invalid proved, divzero proved, overflow proved, underflow none, inexact proved; the underflow after rounding for the one before: unknown
+fsqrt f64, a choice on one flag: invalid proved, divzero proved, overflow proved, underflow none, inexact proved; the underflow after rounding for the one before: unknown
+ffma f64, a choice on one flag: invalid proved, divzero proved, overflow proved, underflow none, inexact proved; the underflow after rounding for the one before: unknown
+fmul f32, a choice on one flag: invalid proved, divzero proved, overflow proved, underflow none, inexact proved; the underflow after rounding for the one before: unknown
+fcvt f32, a choice on one flag: invalid proved, divzero proved, overflow proved, underflow none, inexact proved; the underflow after rounding for the one before: refuted
 fadd f64 underflow, no EVEX rounding: a choice from directed results, from the result: proved, the word proved
 fsub f64 underflow, no EVEX rounding: a choice from directed results, from the result: proved, the word proved
 fmul f64 underflow, no EVEX rounding: a choice from directed results, from the result and a residual: proved, the word proved
