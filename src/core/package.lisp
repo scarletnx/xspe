@@ -215,7 +215,7 @@
     ;; page tables (pt.lisp)
     #:defptentry #:defptfmt #:defpt #:pt-build-form #:pt-translate #:pt-read #:pt-write #:pt-span #:pt-entry
     #:pt-field #:pt-map #:pt-unmap #:pt-protect #:pt-reset #:pt-invalidate #:pt-tlb-drop #:pt-layout #:pt-set-layout
-    #:pt-full-count #:pt-form #:pt-do-pages #:+pt-read+ #:+pt-write+ #:+pt-exec+ #:+pt-user+ #:+pt-not-present+
+    #:pt-full-count #:pt-form #:pt-do-pages #:pt-do-tables #:+pt-read+ #:+pt-write+ #:+pt-exec+ #:+pt-user+ #:+pt-not-present+
     #:+pt-denied+
     #:+pt-reserved+ #:+pt-size+ #:+pt-domain+ #:+pt-no-access-flag+ #:+pt-no-root+ #:pt-rights-denied
     ;; worker processes for a long search at build time (worker.lisp)

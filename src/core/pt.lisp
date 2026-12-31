@@ -87,6 +87,11 @@
 ;;;;       not mapped or not allowed (no hook)
 ;;;;   (pt-entry T va) -> the leaf entry of VA's page, 0 when none
 ;;;;   (pt-field T entry 'NAME) -> a field of an entry
+;;;;   (pt-do-tables (T i (at bytes)) body ..)
+;;;;       the memory of a guest's tables under entry I of the first level, as
+;;;;       PT-DO-PAGES reads it: BODY for each part that lies in one piece
+;;;;       (VIA's page), BYTES from AT, or from +PT-NO-ROOT+ where VIA has
+;;;;       nothing and each entry reads 0
 ;;;;   (pt-do-pages (T (va target entry) [:enter ((i on) form)]) body ..)
 ;;;;       a guest's table read as a whole: BODY for each small page in the
 ;;;;       order of the addresses, with the target and the leaf entry that
@@ -1209,6 +1214,39 @@
             (error "~A: the :next field ~S places a table at ~D bits and :via keeps ~D: a table could start inside a part"
                    who (getf g :name) (getf g :shift 0) (second (getf tb :via)))))))
     (pt-layouts tb (lambda (f k) (declare (ignore k)) (pt-pages-form tb f vars enter body)))))
+
+;;; ---- the tables' memory ----------------------------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun pt-tables-form (tb f i vars body)
+    "PT-DO-TABLES on format F"
+    (let ((eb (getf f :eb)) (via (getf tb :via)) (r (gensym "R")) (n (gensym "N")) (k (gensym "K")))
+      (destructuring-bind (at bytes) vars
+        `(let ((,r ,(pt-load tb (pt-root-ref tb f i))))
+           (declare (type ,(pt-utype f) ,r))
+           ,@(mapcar
+              (lambda (p)
+                (let* ((size (ash 1 (pt-ix-bits f 1 p)))
+                       (part (if via (min size (ash 1 (- (second via) (pt-log2 eb)))) size))
+                       (ref (pt-leaf-ref tb f p r k)))
+                  `(when (/= ,(pt-get (pt-find (pt-top f) :present p) r) 0)
+                     (let ((,n ,(pt-entries tb f p r)) (,k 0))
+                       (declare (type u32 ,n ,k))
+                       (loop while (< ,k ,n) do
+                         (let ((,at ,(if via `(,(first via) ,ref) ref)) (,bytes (* ,eb (min ,part (- ,n ,k)))))
+                           (declare (type u64 ,at) (type u32 ,bytes))
+                           ,@body)
+                         (setq ,k (+ ,k ,part)))))))
+              (getf f :walk-order))
+           nil)))))
+
+(defmacro pt-do-tables ((tbl i vars) &body body)
+  "BODY for each part of the tables under entry I of the first level, see the header"
+  (let ((tb (pt-table tbl)))
+    (when (pt-arena-p tb) (error "PT-DO-TABLES on the page table ~S: it is for a guest's table, (:bus prefix)" tbl))
+    (when (some #'pt-tree-p (pt-formats tb))
+      (error "PT-DO-TABLES on the page table ~S: a format whose levels have :entries is not read as a whole yet" tbl))
+    (pt-layouts tb (lambda (f k) (declare (ignore k)) (pt-tables-form tb f i vars body)))))
 
 ;;; ---- the changes ----------------------------------------------------------------------------------------
 
