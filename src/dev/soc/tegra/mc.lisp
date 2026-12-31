@@ -62,20 +62,22 @@
   (setf (dev-irq m) (if (/= (logand (dev-reg m #x00) (dev-reg m #x04)) 0) 1 0))
   nil)
 
-;; The SMMU's TLB: 256 pages of 4 KiB (a 4 MiB page's too), direct mapped, for all clients. A driver that changes an
+;; The SMMU's TLB: 256 pages of 4 KiB (a 4 MiB page's too), direct mapped, for all clients, and as many again, the
+;; second bank, for the GPU's channels alone: their work may run on a host thread beside the CPUs' (sys/nx/gpuchan), and
+;; an entry is written in several steps. A driver that changes an
 ;; entry flushes ([AMS] kern_k_device_page_table.cpp, *unverified: from memory*), and until then the old translation is
 ;; used: a change in memory is not looked for. The tag has the ASID's directory entry, its number and the page, so
 ;; SMMU_PTB_DATA and the clients' ASID registers need no flush. A fault is never kept. The size is the model's; the PTC
 ;; is not described apart from the TLB, and its flushes drop the TLB too. One TLB for the one MC of a machine: TMC-RESET
 ;; empties it, and a load of a save state, which does not hold it (SOC-STATE-FORGET, sys/nx/soc/state.lisp)
-(declaim (type (simple-array (unsigned-byte 64) (256)) *tmc-tlb-tag* *tmc-tlb-pa*)
-         (type (simple-array (unsigned-byte 32) (256)) *tmc-tlb-perm* *tmc-tlb-of*)
+(declaim (type (simple-array (unsigned-byte 64) (512)) *tmc-tlb-tag* *tmc-tlb-pa*)
+         (type (simple-array (unsigned-byte 32) (512)) *tmc-tlb-perm* *tmc-tlb-of*)
          (type u32 *tmc-tlb-gen*))
-(defparameter *tmc-tlb-tag* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *tmc-tlb-pa* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *tmc-tlb-perm* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+(defparameter *tmc-tlb-tag* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *tmc-tlb-pa* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *tmc-tlb-perm* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
   "bits 31 and 30, those that the directory's and the table's entries both have")
-(defparameter *tmc-tlb-of* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+(defparameter *tmc-tlb-of* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
   "the *TMC-TLB-GEN* of the walk; an entry of another is empty")
 (defparameter *tmc-tlb-gen* 1)
 (define-run-variables *tmc-tlb-tag* *tmc-tlb-pa* *tmc-tlb-perm* *tmc-tlb-of* *tmc-tlb-gen*)
@@ -84,7 +86,7 @@
   "no translation is kept any more"
   (setq *tmc-tlb-gen* (wrap 32 (+ *tmc-tlb-gen* 1)))
   (when (= *tmc-tlb-gen* 0)
-    (dotimes (i 256) (setf (aref *tmc-tlb-of* i) 0))
+    (dotimes (i 512) (setf (aref *tmc-tlb-of* i) 0))
     (setq *tmc-tlb-gen* 1))
   nil)
 
@@ -250,19 +252,21 @@
   (tmc-update-irq m)
   nil)
 
-(defmacro tmc-tlb-slot (asid va) `(logxor (ldb (byte 8 12) ,va) (ldb (byte 8 0) (ash ,asid 3))))
+(defmacro tmc-tlb-slot (bank asid va)
+  `(logior (ash ,bank 8) (logxor (ldb (byte 8 12) ,va) (ldb (byte 8 0) (ash ,asid 3)))))
 (defmacro tmc-tlb-tag (ptb asid va)
   `(logior (ash (the u64 ,ptb) 32) (ash (the u64 ,asid) 22) (ldb (byte 22 12) ,va)))
 
-(defun tmc-tlb-keep (asid ptb va pa perm)
-  "keep that ASID's VA, by its directory entry PTB, is at PA, with bits 31 and 30 of PERM -> PA"
-  (declare (type u32 asid ptb perm) (type u64 va pa))
-  (let ((i (tmc-tlb-slot asid va)))
+(defun tmc-tlb-keep (bank gen asid ptb va pa perm)
+  "keep in BANK that ASID's VA, by its directory entry PTB, is at PA, with bits 31 and 30 of PERM, by a walk that
+   started at *TMC-TLB-GEN* GEN -> PA"
+  (declare (type u32 gen asid ptb perm) (type u1 bank) (type u64 va pa))
+  (let ((i (tmc-tlb-slot bank asid va)))
     (declare (type u32 i))
     (setf (aref *tmc-tlb-tag* i) (tmc-tlb-tag ptb asid va)
           (aref *tmc-tlb-pa* i) (logand pa #xFFFFFFFFFFFFF000)
           (aref *tmc-tlb-perm* i) perm
-          (aref *tmc-tlb-of* i) *tmc-tlb-gen*))
+          (aref *tmc-tlb-of* i) gen))
   pa)
 
 (defun tmc-walk-fault (m client asid va dir entry)
@@ -273,45 +277,49 @@
               " device address " (hex va 9) " (said once)")
   +tmc-fault+)
 
-(defun tmc-walk (m client asid va dir)
-  "TMC-TRANSLATE-CHECKED's result from ASID's tables in memory, kept when it is no fault"
-  (declare (type tegra-mc m) (type u32 client asid dir) (type u64 va))
-  (let* ((ptb (aref (tmc-ptb m) asid))
+(defun tmc-walk (m client asid va dir bank)
+  "TMC-TRANSLATE-IN's result from ASID's tables in memory, kept when it is no fault"
+  (declare (type tegra-mc m) (type u32 client asid dir) (type u64 va) (type u1 bank))
+  (let* ((gen *tmc-tlb-gen*)
+         (ptb (aref (tmc-ptb m) asid))
          (pde (if (tmc-entry-valid ptb)
                   (dev-dma-read32 (+ (tmc-entry-base ptb) (* 4 (ldb (byte 10 22) va))))
                   0)))
-    (declare (type u32 ptb pde))
+    (declare (type u32 gen ptb pde))
     (cond ((or (not (tmc-entry-valid pde)) (not (tmc-perm-ok pde dir)))
            (tmc-walk-fault m client asid va dir pde))
           ((logbitp 28 pde)
            (let ((pte (dev-dma-read32 (+ (tmc-entry-base pde) (* 4 (ldb (byte 10 12) va))))))
              (declare (type u32 pte))
              (if (and (tmc-entry-valid pte) (tmc-perm-ok pte dir))
-                 (tmc-tlb-keep asid ptb va (logior (tmc-entry-base pte) (ldb (byte 12 0) va)) (logand pde pte))
+                 (tmc-tlb-keep bank gen asid ptb va (logior (tmc-entry-base pte) (ldb (byte 12 0) va)) (logand pde pte))
                  (tmc-walk-fault m client asid va dir pte))))
-          (t (tmc-tlb-keep asid ptb va (+ (tmc-entry-base pde) (ldb (byte 22 0) va)) pde)))))
+          (t (tmc-tlb-keep bank gen asid ptb va (+ (tmc-entry-base pde) (ldb (byte 22 0) va)) pde)))))
 
 (defmacro tmc-bypass-p (m client reg)
   "no translation for CLIENT, whose ASID register reads REG: the SMMU is off, or does not take the client"
   `(or (not (logbitp 0 (dev-reg ,m #x10))) (= ,client #xAA8) (and (not (logbitp 31 ,reg)) (/= ,client #xAAC))))
 
-(defun tmc-translate-checked (m client va dir)
+(defun tmc-translate-in (m client va dir bank)
   "the physical address of client CLIENT's (its ASID register's offset) device address VA; VA itself when the
    SMMU is off or does not translate the client. DIR is 0 (+tmc-dir-compat+: no R/W check),
    1 (+tmc-dir-read+: check PDE/PTE bit 31 R), or 2 (+tmc-dir-write+: check PDE/PTE bit 30 W).
-   Returns +tmc-fault+ on any SMMU fault. A page kept without DIR's permission is walked again."
-  (declare (type tegra-mc m) (type u32 client dir) (type u64 va))
+   Returns +tmc-fault+ on any SMMU fault. A page kept without DIR's permission is walked again.
+   BANK: the TLB's, 1 for the GPU's channels"
+  (declare (type tegra-mc m) (type u32 client dir) (type u64 va) (type u1 bank))
   (let ((reg (dev-reg m client)))
     (if (tmc-bypass-p m client reg)
         va
         (let* ((asid (ldb (byte 7 (* 8 (ldb (byte 2 32) va))) reg))
-               (i (tmc-tlb-slot asid va)))
+               (i (tmc-tlb-slot bank asid va)))
           (declare (type u32 asid i))
           (if (and (= (aref *tmc-tlb-of* i) *tmc-tlb-gen*)
                    (= (aref *tmc-tlb-tag* i) (tmc-tlb-tag (aref (tmc-ptb m) asid) asid va))
                    (tmc-perm-ok (aref *tmc-tlb-perm* i) dir))
               (logior (aref *tmc-tlb-pa* i) (ldb (byte 12 0) va))
-              (tmc-walk m client asid va dir))))))
+              (tmc-walk m client asid va dir bank))))))
+
+(defmacro tmc-translate-checked (m client va dir) `(tmc-translate-in ,m ,client ,va ,dir 0))
 
 (defun tmc-entry-address (m client va level)
   "the physical address of the entry that TMC-WALK reads for VA at LEVEL (1 the directory's, 2 the table's), 0 where
