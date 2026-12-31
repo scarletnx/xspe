@@ -254,11 +254,13 @@
              (gic-fiq (and cc-pkg (find-symbol "GIC-FIQ-OUT" cc-pkg)))
              (cc-ok (and touch gic gic-irq gic-fiq)))
         `(progn
-           (declaim (type u64 *rec-a57-pa-page* *rec-a57-touch0* *rec-a57-watch0*)
+           (declaim (type u64 *rec-a57-pa-page* *rec-a57-touch0* *rec-a57-watch0* *rec-a57-prefix-end*)
                     (type u32 *rec-a57-dirty-pgn* *rec-a57-irq0* *rec-a57-fiq0*)
                     (type (simple-array u32 (512)) *rec-a57-dirty-pgs*)
                     (type u8 *rec-a57-ns* *rec-a57-direct* *rec-a57-code-dirty* *rec-a57-dirty-all*))
            (defparameter *rec-a57-pa-page* 0 "4 KiB physical page of the block currently being translated")
+           (defparameter *rec-a57-prefix-end* 0
+             "the pc a short block ends at (REC-STOP-P), 0 for a whole block (its page boundary ends it)")
            (defparameter *rec-a57-ns* 0 "security attribute (NS) of the page being translated")
            (defparameter *rec-a57-direct* 0 "1 when the page being translated is direct wide-space RAM")
            (defparameter *rec-a57-code-dirty* 0 "1 when a guest store or IC invalidated cached blocks")
@@ -291,9 +293,11 @@
                    (a64-bus-read32 pa *rec-a57-ns*))))
 
            (defun rec-stop-p (addr)
-             "end blocks at a 4 KiB page boundary so every instruction in a block shares one physical page"
+             "end blocks at a 4 KiB page boundary so every instruction in a block shares one physical page, and at the
+              short block's end (*REC-A57-PREFIX-END*) when one is being translated"
              (declare (type u64 addr))
-             (= (logand addr #xFFF) 0))
+             (or (= (logand addr #xFFF) 0)
+                 (and (/= *rec-a57-prefix-end* 0) (= addr *rec-a57-prefix-end*))))
 
            (define-entry rec-step "rec_step" (cpu insn pos)
              (declare (type a64 cpu) (type u32 insn pos) (ignore insn pos))
@@ -540,13 +544,16 @@
                  (isa.a64::a64-code-written (logand pa #xFFFFFFFFFFFFFFC0) 64))
              nil)
 
-           (defun rec-a57-key (pc tag-pa)
-             "combined 64-bit block table key from virtual PC and 4 KiB physical page + NS + direct (A64-FETCH-PA): a page
-              whose access rules changed is another one here, so such a change drops no block"
-             (declare (type u64 pc tag-pa))
-             (let ((h (logxor pc (wrap 64 (ash (* (ash tag-pa -12) #xBF58476D1CE4E5B9) 2)))))
+           (defun rec-a57-key (pc tag-pa &optional (class 0))
+             "64-bit key from virtual PC, the 4 KiB physical page + NS + direct (A64-FETCH-PA), and the short block's
+              CLASS (0 whole, 1..3 of REC-SHORT-CLASS): a page whose access rules changed is another key, and a short
+              block keeps its own slot beside the whole one"
+             (declare (type u64 pc tag-pa) (type u32 class))
+             (let ((h (logxor pc
+                              (wrap 64 (ash (* (ash tag-pa -12) #xBF58476D1CE4E5B9) 2))
+                              (wrap 64 (ash class 62)))))
                (declare (type u64 h))
-               (if (or (= h 0) (= h #xFFFFFFFFFFFFFFFF)) 4 h)))
+               (if (or (= h 0) (= h #xFFFFFFFFFFFFFFFF)) (wrap 64 (+ 4 class)) h)))
 
            (defun rec-a57-alloc-ctx ()
              "allocate a fresh 19-bit link-context epoch in bits 58..40 (bit 59 = 0 so TTBR0 and TTBR1 never collide)"
@@ -703,10 +710,11 @@
              (setf (aref *rec-a57-pg-next* s) 0)
              nil)
 
-           (defun rec-a57-lookup (pc tag-pa direct)
-             "find or compile the block at virtual PC on physical page+NS TAG-PA"
-             (declare (type u64 pc tag-pa) (type u8 direct))
-             (let* ((key (rec-a57-key pc tag-pa))
+           (defun rec-a57-lookup (pc tag-pa direct &optional (class 0))
+             "find or compile the block at virtual PC on physical page+NS TAG-PA; CLASS 1..3 compiles a short block of
+              REC-SHORT-MOST instructions for the turn's rest (REC-SHORT-CLASS)"
+             (declare (type u64 pc tag-pa) (type u8 direct) (type u32 class))
+             (let* ((key (rec-a57-key pc tag-pa class))
                     (slot (rec-slot key))
                     (tag (wrap 64 (+ key 1)))
                     (pg (wrap 32 (logand (ash tag-pa -12) #xFFFF))))
@@ -745,7 +753,10 @@
                       ;; the lock is held here, which the translator would take for the stub
                       ,@(when (rec-links-host-p) '((rec-probe-stub-ensure-locked)))
                       ,@(when (rec-heat-p) '((rec-heat-begin 1) (setq *rec-heat-given* 1)))
+                      (when (> class 0)
+                        (setq *rec-a57-prefix-end* (wrap 64 (+ pc (* 4 (rec-short-most class))))))
                       (rec-translate-compile pc)
+                      (setq *rec-a57-prefix-end* 0)
                       (unless (rec-no-room-p *rec-pos* 0)
                         (let ((has-fp 0))
                           (declare (type u8 has-fp))
@@ -786,6 +797,26 @@
                (declare (type u64 fe))
                (rec-slot (rec-a57-key (a64-pc cpu) (logand fe #x3FFFFFFFFF000)))))
 
+           (defun rec-a57-ref-slot (cpu entry)
+             "the slot a reference run of ENTRY starts at: the whole block at the pc, or the short class block on its
+              page whose entry is ENTRY (chosen for the turn's rest)"
+             (declare (type a64 cpu) (type u32 entry))
+             (let ((slot (rec-a57-slot-of-cpu cpu)))
+               (declare (type u32 slot))
+               (if (= (aref *rec-entry* slot) entry)
+                   slot
+                   (let* ((fe (a64-fetch-pa cpu (a64-pc cpu)))
+                          (pg (wrap 32 (logand (ash (logand fe #x3FFFFFFFFF000) -12) #xFFFF)))
+                          (head (aref *rec-a57-pg-head* pg)) (found slot))
+                     (declare (type u64 fe) (type u32 pg head found))
+                     (loop
+                       (when (= head 0) (return))
+                       (let ((s (- head 1)))
+                         (declare (type u32 s))
+                         (when (= (aref *rec-entry* s) entry) (setq found s) (return))
+                         (setq head (aref *rec-a57-pg-next* s))))
+                     found))))
+
            (defun rec-a57-reference-block (slot cpu)
              (let ((len (aref *rec-len* slot)) (mask (aref *rec-mask* slot)) (n 0))
                (setq *ref-normal* 1)
@@ -799,7 +830,7 @@
                      (return n))))))
 
            (defun rec-a57-reference-run (entry cpu)
-             (let ((slot (rec-a57-slot-of-cpu cpu)))
+             (let ((slot (rec-a57-ref-slot cpu entry)))
                (unless (= (aref *rec-entry* slot) entry)
                  (error "no a57 block at ~X has entry ~D" (a64-pc cpu) entry))
                (setq *ref-chain-total* 0)
@@ -808,7 +839,7 @@
            (defun rec-a57-reference-chain (entry cpu left)
              (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+
                    *ref-chain-native* 0 *ref-chain-probed* 0)
-             (let ((slot (rec-a57-slot-of-cpu cpu)))
+             (let ((slot (rec-a57-ref-slot cpu entry)))
                (unless (= (aref *rec-entry* slot) entry)
                  (error "no a57 block at ~X has entry ~D" (a64-pc cpu) entry))
                (loop
@@ -879,15 +910,31 @@
                              w3 (logior (ash (the u64 (aref *rec-a57-has-fp* s)) 40) (ash (the u64 (aref *rec-len* s)) 32) s))
                        (setf (aref *rec-a57-found* at) pc (aref *rec-a57-found* (+ at 1)) fe
                              (aref *rec-a57-found* (+ at 2)) w2 (aref *rec-a57-found* (+ at 3)) w3)))
-                 (let ((slot (wrap 32 w3)) (entry (wrap 32 w2)) (len (ldb (byte 8 32) w3)) (has-fp (ldb (byte 1 40) w3)))
-                   (declare (type u32 slot entry len has-fp))
+                 (let ((slot (wrap 32 w3)) (entry (wrap 32 w2)) (len (ldb (byte 8 32) w3)) (has-fp (ldb (byte 1 40) w3))
+                       (short 0))
+                   (declare (type u32 slot entry len has-fp short))
                    ;; Block-entry CPACR/CPTR FP trap check: if FP is trapped and this block uses VREG,
                    ;; step via A64-STEP so instructions before the FP op execute and the exact FP op traps EC #x07
-                   (when (or (= len 0) (> len max)
+                   (when (or (= len 0)
                              (and (/= has-fp 0) (/= fp-trap 0))
                              (and (> stop pc) (< stop (wrap 64 (+ pc (* 4 len))))))
                      (setf (aref *rec-a57-pend-cell* k) +code-full+)
                      (return-from rec-a57-block 0))
+                   ;; longer than the turn's rest: a short block of the same code under its class key, as the ADSP
+                   ;; does (a32.lisp); it ends at an instruction boundary, the rest the next turn's start. No link leads
+                   ;; to it: the exit before would go on into it in the turns that have room for the whole one too
+                   (when (> len max)
+                     (let* ((class (rec-short-class max))
+                            (pslot (rec-a57-lookup pc tag-pa direct class))
+                            (plen (aref *rec-len* pslot)))
+                       (declare (type u32 class pslot plen))
+                       (when (= plen 0)
+                         (setf (aref *rec-a57-pend-cell* k) +code-full+)
+                         (return-from rec-a57-block 0))
+                       (setq slot pslot
+                             entry (aref *rec-entry* pslot)
+                             len plen
+                             short 1)))
                    (when (= *rec-a57-pages-ready* 0)
                      (isa.a64::a64-data-flush-all)
                      (setq *rec-a57-pages-ready* 1))
@@ -902,7 +949,7 @@
                                 (budget (if ctx-ok max len))
                                 (pcell (aref *rec-a57-pend-cell* k)))
                            (declare (type u64 lkey) (type u32 budget pcell))
-                           (when (and ctx-ok (/= pcell +code-full+)
+                           (when (and ctx-ok (= short 0) (/= pcell +code-full+)
                                       (= lkey (aref *rec-a57-pend-key* k))
                                       (= (aref *rec-a57-pend-gen* k) *rec-gen*))
                              (rec-a57-ctx-note cpu ctx (logand hi20 1) pc fe)

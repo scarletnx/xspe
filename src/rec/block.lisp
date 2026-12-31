@@ -1040,6 +1040,20 @@
               ((and (= at 1) (= free +rec-slots+)) (setq free s))))
       (setq s (logand (+ s 1) (- +rec-slots+ 1))))))
 
+;;; A block longer than the instructions a turn has left gives way to a short block of the same code under a class in
+;;; its key (the ADSP's form, src/rec/a32.lisp): class 1 has 16 instructions at the most, class 2 has 4 and class 3 has
+;;; 1, so the short block always fits what is left. The a32 keeps the class in the key's top two bits; another guest
+;;; mixes it into its own key.
+(defun rec-short-class (left)
+  "the class (1, 2 or 3) of a short block for LEFT instructions left: 1 at 16 and more, 2 at 4 to 15, 3 below 4"
+  (declare (type u32 left))
+  (cond ((>= left 16) 1) ((>= left 4) 2) (t 3)))
+
+(defun rec-short-most (class)
+  "the most instructions a block of CLASS may have: 64 for 0, 16, 4 or 1 for 1, 2 or 3"
+  (declare (type u32 class))
+  (ash +rec-max-insns+ (* -2 class)))
+
 ;;; The links' table: a guest whose table keys a block by more than its address (the A57: the physical page too) knows
 ;;; at an exit only what its links compare, the pc with a context in it (rec-link-ctx-p). The table probe of such a
 ;;; guest looks that key up here, in the first slots of a table laid out as the blocks' (the probe's stub is the same).

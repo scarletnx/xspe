@@ -53,27 +53,32 @@ ld1-mult4: 24 of 26 stepped
 rec: a64 ld1-mult4-post at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
 ld1-mult4-post: 24 of 26 stepped
 rec: a64 ld2-advsimd-mult at 0000000040000010 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld2-advsimd-mult: 26 of 26 stepped
+ld2-advsimd-mult: 24 of 26 stepped
 rec: a64 ld2-advsimd-mult-post-inc at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld2-advsimd-mult-post-inc: 18 of 26 stepped
+ld2-advsimd-mult-post-inc: 14 of 26 stepped
 st2-advsimd-mult: 11 of 26 stepped
 st2-advsimd-mult-post-inc: 12 of 26 stepped
 ld1-sngl-h: 10 of 26 stepped
-ld1-sngl-h-post: 12 of 26 stepped
-ld1-sngl-s: 12 of 26 stepped
-ld1-sngl-s-post: 12 of 26 stepped
-ld2-sngl-h: 12 of 26 stepped
-ld2-sngl-h-post: 12 of 26 stepped
-ld2-sngl-s: 12 of 26 stepped
-ld2-sngl-s-post: 12 of 26 stepped
-st1-sngl-h: 12 of 26 stepped
+ld1-sngl-h-post: 10 of 26 stepped
+ld1-sngl-s: 10 of 26 stepped
+ld1-sngl-s-post: 10 of 26 stepped
+ld2-sngl-h: 10 of 26 stepped
+ld2-sngl-h-post: 10 of 26 stepped
+ld2-sngl-s: 10 of 26 stepped
+ld2-sngl-s-post: 10 of 26 stepped
+st1-sngl-h: 10 of 26 stepped
 st1-sngl-h-post: 11 of 26 stepped
-st1-sngl-s: 12 of 26 stepped
-st1-sngl-s-post: 12 of 26 stepped
-st2-sngl-h: 12 of 26 stepped
-st2-sngl-h-post: 12 of 26 stepped
+st1-sngl-s: 10 of 26 stepped
+st1-sngl-s-post: 10 of 26 stepped
+st2-sngl-h: 10 of 26 stepped
+st2-sngl-h-post: 10 of 26 stepped
 st2-sngl-s: 11 of 26 stepped
-st2-sngl-s-post: 12 of 26 stepped
+st2-sngl-s-post: 10 of 26 stepped
 each load and store with a plan, 213 of them in 12 forms, pages found or not: 0 differ, 28 stepped in part
 MRS and MSR of a register, 31 forms at EL1h, EL1t and EL0: 0 differ, 0 stepped at EL1h
 400 blocks of 24 loads, stores and sums mixed: 0 differ, most native
+short turns: 61 words, 35 turns of 7, 245 ran in 135 runs, 0 turn steps, 0 interpreted, 0 links to a short block, same
+short turns: 61 words, 1 turns of 240, 240 ran in 8 runs, 0 turn steps, 0 interpreted, 0 links to a short block, same
+short turns: 61 words, 40 turns of 19, 760 ran in 168 runs, 0 turn steps, 0 interpreted, 0 links to a short block, same
+short turns: 61 words, 9 turns of 100, 900 ran in 56 runs, 0 turn steps, 0 interpreted, 0 links to a short block, same
+short turns: 61 words, 3 turns of 240, 720 ran in 21 runs, 0 turn steps, 0 interpreted, 0 links to a short block, same

@@ -1610,6 +1610,68 @@
             (if (> n 50) "MOST STEPPED" "most native")))
   nil)
 
+;;; ---- 11. Turns shorter than the block: the rest runs native as a short class block ----------------
+(defconstant +short-block+ 61 "words of its loop: 20 triples of ALU ops and one branch back")
+
+(defun short-turns-program ()
+  "a loop of +SHORT-BLOCK+ words at +ORG+: 20 triples of planned ALU ops, then a branch to the first"
+  (dotimes (r 20)
+    (let ((base (+ +org+ (* r 12))))
+      (put-word base       (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+      (put-word (+ base 4) (a64w isa.a64::add-addsub-shift-64 :rd 2 :rn 2 :rm 1 :shift 0 :imm6 0))
+      (put-word (+ base 8) (a64w isa.a64::subs-addsub-imm-64 :rd 3 :rn 3 :imm12 1 :sh 0))))
+  (put-word (+ +org+ 240) (a64w isa.a64::b-uncond :imm26 (wrap 26 -60)))
+  nil)
+
+(defun short-turns-start ()
+  "core B at the loop's start, nothing translated"
+  (rec-reset)
+  (setup-pt +org+)
+  (clear-data)
+  (short-turns-program)
+  (init-el1-mmu *b* +org+ 1)
+  (setf (aref (a64-x *b*) 1) 0 (aref (a64-x *b*) 2) 0 (aref (a64-x *b*) 3) 1000)
+  nil)
+
+(defun short-turns-links ()
+  "how many links lead to a short block: a whole one of the loop goes from its word to the branch"
+  (let ((n 0))
+    (declare (type u32 n))
+    (macrolet ((cells () (rec-code-links)))
+      (dotimes (cell (cells) n)
+        (let ((to (aref *rec-cell-to* cell)) (word (ldb (byte 10 2) (aref *rec-cell-key* cell))))
+          (declare (type u32 to word))
+          (when (and (/= to 0) (/= (aref *rec-len* (- to 1)) (- +short-block+ word))) (setq n (+ n 1))))))))
+
+(defun test-short-turns (turns turn)
+  "TURNS turns of TURN instructions in the loop of one 61-word block, by the interpreter and then recompiled: a turn
+   runs whole blocks where they fit and short class blocks for its rest, so none is stepped at its end. Both are core B,
+   as a hash of a core has what earlier tests left in it. No link may lead to a short block, which a later turn with room
+   for the whole one would go on into"
+  (declare (type u32 turns turn))
+  (short-turns-start)
+  (let* ((na (a64-run *b* +none+ (* turns turn))) (ha (cpu-hash *b*))
+         (x1 (aref (a64-x *b*) 1)) (x3 (aref (a64-x *b*) 3)) (pc (a64-pc *b*)))
+    (short-turns-start)
+    (let* ((ts0 *turn-steps*) (st0 (all-stepped)) (rn0 (rec-ran)) (ent0 (rec-entered)))
+      (dotimes (i turns) (one-turn *b* turn t))
+      (let* ((ts (- *turn-steps* ts0))
+             (st (- (all-stepped) st0))
+             (rn (- (rec-ran) rn0))
+             (ent (- (rec-entered) ent0))
+             (same (and (= na (* turns turn)) (= rn (* turns turn)) (= ha (cpu-hash *b*))))
+             (links (short-turns-links))
+             (ok (and same (= ts 0) (<= st 8) (= links 0))))
+        (declare (type u32 links))
+        (unless same
+          (format t "  interpreted x1 ~D, x3 ~D, pc ~X; recompiled ~D, ~D, ~X~%" x1 x3 pc
+                  (aref (a64-x *b*) 1) (aref (a64-x *b*) 3) (a64-pc *b*)))
+        (unless ok (setq *fail-count* (+ *fail-count* 1)))
+        (format t "short turns: ~D words, ~D turns of ~D, ~D ran in ~D runs, ~D turn steps, ~D interpreted, ~
+                   ~D links to a short block, ~A~%"
+                +short-block+ turns turn rn ent ts st links (if ok "same" "DIFFER")))))
+  nil)
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   (test-el3-el1-el0)
@@ -1634,6 +1696,12 @@
   (test-each-access)
   (test-each-sysreg)
   (test-mixes)
+  ;; many short turns, one that ends inside a block, and turns that end elsewhere in the loop each time
+  (test-short-turns 35 7)
+  (test-short-turns 1 240)
+  (test-short-turns 40 19)
+  (test-short-turns 9 100)
+  (test-short-turns 3 240)
   (if (= *fail-count* 0) 0 1))
 
 #-ctil (main)
