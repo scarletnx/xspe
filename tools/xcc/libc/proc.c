@@ -678,6 +678,20 @@ sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset)
 	return 0;
 }
 
+/* the calling thread's mask is what the kernel's call changes: the same call, the error returned and errno as it was */
+int pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset);
+
+int
+pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset)
+{
+	int saved = errno, e = 0;
+
+	if (sigprocmask(how, set, oldset) != 0)
+		e = errno;
+	errno = saved;
+	return e;
+}
+
 /* ---- B5: device ioctl and portable syscall (sys 54..55) ---- */
 
 int

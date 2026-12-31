@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The POSIX calls of ctil's unix path (tools/btil/src/worker.c, runcache.c, under __unix__) that xcc's built-in
- * headers declare: getppid, futimens, the st_mtime family, <dirent.h>, prctl (<sys/prctl.h>). With --native a call of one is a call of
+ * headers declare: getppid, futimens, the st_mtime family, <dirent.h>, prctl (<sys/prctl.h>),
+ * the thread's signal mask (unix.c's fastmem unblocks its two). With --native a call of one is a call of
  * the host's by name, so a structure it hands back is the host C library's: struct dirent as glibc lays it out
  * on x86-64. Lowered with -k: each call a name no file defines, nothing refused. */
 #include <dirent.h>
@@ -35,4 +36,15 @@ touch_parent(int fd)
 	if (prctl(PR_SET_PDEATHSIG, (unsigned long)SIGTERM, 0UL, 0UL, 0UL) != 0)
 		return -1;
 	return futimens(fd, NULL) == 0 ? (int)getppid() : -1;
+}
+
+int
+unblock_faults(void)
+{
+	sigset_t ss;
+
+	sigemptyset(&ss);
+	sigaddset(&ss, SIGSEGV);
+	sigaddset(&ss, SIGBUS);
+	return pthread_sigmask(SIG_UNBLOCK, &ss, NULL);
 }

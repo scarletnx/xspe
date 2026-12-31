@@ -537,10 +537,13 @@ typedef struct { int si_signo, si_errno, si_code; union { int __pad[128 / sizeof
 #define si_uid __f.__who.__uid
 #define si_status __f.__who.__u.__status
 #define si_value __f.__who.__u.__value
-typedef struct { unsigned long __val[16]; } sigset_t; struct sigaction { union { sighandler_t sa_handler; void (*sa_sigaction)(int, siginfo_t *, void *); } __sa_handler; sigset_t sa_mask; int sa_flags; void (*sa_restorer)(void); }; int sigaction(int s, const struct sigaction *__restrict a, struct sigaction *__restrict o); int sigemptyset(sigset_t *m); int sigfillset(sigset_t *m); int sigaddset(sigset_t *m, int s); int sigdelset(sigset_t *m, int s); int sigismember(const sigset_t *m, int s);
+typedef struct { unsigned long __val[16]; } sigset_t; struct sigaction { union { sighandler_t sa_handler; void (*sa_sigaction)(int, siginfo_t *, void *); } __sa_handler; sigset_t sa_mask; int sa_flags; void (*sa_restorer)(void); }; int sigaction(int s, const struct sigaction *__restrict a, struct sigaction *__restrict o); int sigemptyset(sigset_t *m); int sigfillset(sigset_t *m); int sigaddset(sigset_t *m, int s); int sigdelset(sigset_t *m, int s); int sigismember(const sigset_t *m, int s); int sigprocmask(int how, const sigset_t *__restrict set, sigset_t *__restrict old); int pthread_sigmask(int how, const sigset_t *__restrict set, sigset_t *__restrict old);
 #define SA_SIGINFO 4
 #define SA_ONSTACK 0x08000000
 #define SA_RESTART 0x10000000
+#define SIG_BLOCK 0
+#define SIG_UNBLOCK 1
+#define SIG_SETMASK 2
 #define SA_NODEFER 0x40000000
 #define SA_RESETHAND 0x80000000
 #define sa_handler __sa_handler.sa_handler

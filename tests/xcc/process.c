@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* process.c: the POSIX calls of xcc's library (tools/xcc/libc/proc.c, pthread.c, B3 to B9) in an executable of
- * xcc -o: strdup and fseeko, the pthread types of one thread, sigaction and a handler that runs, fork, pipes,
+ * xcc -o: strdup and fseeko, the pthread types of one thread, sigaction and a handler that runs, the thread's signal mask, fork, pipes,
  * dup2, poll, waitpid's status, kill, stat, a directory's names, futimens, sysconf, getcwd, sigsetjmp. Argument 1
  * is an empty directory of its own, and exec.cmake runs it there. Each line is what the test (exec.cmake) wants;
  * the status is 0. */
@@ -40,7 +40,7 @@ main(int argc, char **argv)
 	pthread_attr_t at;
 	pthread_t t;
 	sigjmp_buf jb;
-	sigset_t set;
+	sigset_t set, was;
 	volatile int jumps = 0;
 	int fd[2], s, n, found = 0;
 	pid_t pid;
@@ -89,6 +89,17 @@ main(int argc, char **argv)
 	kill(getpid(), SIGUSR1);
 	sigaction(SIGUSR1, NULL, &old);
 	printf("signal member %d got %d same %d\n", sigismember(&set, SIGUSR1), (int)got, old.sa_handler == on_usr1);
+	/* the thread's mask: a blocked signal waits and comes when it is unblocked; pthread_sigmask returns its error
+	 * and leaves errno as it was */
+	got = 0;
+	n = pthread_sigmask(SIG_BLOCK, &set, NULL);
+	kill(getpid(), SIGUSR1);
+	s = got;
+	pthread_sigmask(SIG_UNBLOCK, &set, &was);
+	printf("sigmask %d held %d then %d was %d", n, s, (int)got, sigismember(&was, SIGUSR1));
+	errno = 0;
+	n = pthread_sigmask(99, &set, NULL);
+	printf(" bad %d errno %d\n", n == EINVAL, errno);
 	signal(SIGPIPE, SIG_IGN);
 	/* B9: fork, a pipe, dup2, poll and the child's status */
 	pipe(fd);

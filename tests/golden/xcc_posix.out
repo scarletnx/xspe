@@ -5,5 +5,8 @@ undefined: closedir
 undefined: prctl
 undefined: futimens
 undefined: getppid
-2 of 2 functions lowered, 7 names undefined
+undefined: sigemptyset
+undefined: sigaddset
+undefined: pthread_sigmask
+3 of 3 functions lowered, 10 names undefined
 [exit 1]

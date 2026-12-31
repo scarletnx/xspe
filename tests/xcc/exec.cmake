@@ -95,6 +95,7 @@ if(POSIX)
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
     string(CONCAT want "strdup posix abc\n" "fseeko 4 5\n"
         "pthread lock 0 trylock EBUSY unlock 0 signal 0 create 0 join 0 rv 42\n" "signal member 1 got 10 same 1\n"
+        "sigmask 0 held 0 then 10 was 1 bad 1 errno 0\n"
         "fork poll 1 read exited 1 status 5 atfork 11\n" "kill signaled 1 signal 15\n"
         "stat size 10 reg 1 dir found 1 touch 0 cpus 1 alarm 0\n" "getcwd here 1 erange 1 einval 1\n"
         "sigsetjmp 1\n")
