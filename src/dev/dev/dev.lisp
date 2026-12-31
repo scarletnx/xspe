@@ -126,6 +126,20 @@
 (defmacro dev-dma-write8 (pa v) `(wmem-write 8 ,pa ,v :le))
 (defmacro dev-dma-write32 (pa v) `(wmem-write 32 ,pa ,v :le))
 
+(defmacro dev-digest-mix (h v)
+  "digest H with the 64-bit value V in it: a bijection of either while the other stays, so that one changed value always
+   changes the digest"
+  `(let ((x (wrap 64 (* (logxor ,h ,v) #x9E3779B97F4A7C15)))) (declare (type u64 x)) (logxor x (ash x -29))))
+
+(defun dev-dma-digest (h pa n)
+  "digest H with N bytes of physical memory at PA in it, both of them multiples of 8"
+  (declare (type u64 h pa) (type u32 n))
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop while (< i n) do
+      (setq h (dev-digest-mix h (wmem-read 64 (+ pa i) :le)) i (+ i 8))))
+  h)
+
 (defun dev-dma-to-flat (pa ea n)
   "N bytes of physical memory at PA copied to the flat space at EA; the two do not overlap"
   (declare (type u64 pa) (type u32 ea n))

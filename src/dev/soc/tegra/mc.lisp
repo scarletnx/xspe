@@ -291,6 +291,10 @@
                  (tmc-walk-fault m client asid va dir pte))))
           (t (tmc-tlb-keep asid ptb va (+ (tmc-entry-base pde) (ldb (byte 22 0) va)) pde)))))
 
+(defmacro tmc-bypass-p (m client reg)
+  "no translation for CLIENT, whose ASID register reads REG: the SMMU is off, or does not take the client"
+  `(or (not (logbitp 0 (dev-reg ,m #x10))) (= ,client #xAA8) (and (not (logbitp 31 ,reg)) (/= ,client #xAAC))))
+
 (defun tmc-translate-checked (m client va dir)
   "the physical address of client CLIENT's (its ASID register's offset) device address VA; VA itself when the
    SMMU is off or does not translate the client. DIR is 0 (+tmc-dir-compat+: no R/W check),
@@ -298,7 +302,7 @@
    Returns +tmc-fault+ on any SMMU fault. A page kept without DIR's permission is walked again."
   (declare (type tegra-mc m) (type u32 client dir) (type u64 va))
   (let ((reg (dev-reg m client)))
-    (if (or (not (logbitp 0 (dev-reg m #x10))) (= client #xAA8) (and (not (logbitp 31 reg)) (/= client #xAAC)))
+    (if (tmc-bypass-p m client reg)
         va
         (let* ((asid (ldb (byte 7 (* 8 (ldb (byte 2 32) va))) reg))
                (i (tmc-tlb-slot asid va)))
@@ -314,7 +318,7 @@
    it reads none: whose store changes the translation, once a flush drops the one kept"
   (declare (type tegra-mc m) (type u32 client level) (type u64 va))
   (let ((reg (dev-reg m client)))
-    (if (or (not (logbitp 0 (dev-reg m #x10))) (= client #xAA8) (and (not (logbitp 31 reg)) (/= client #xAAC)))
+    (if (tmc-bypass-p m client reg)
         0
         (let ((ptb (aref (tmc-ptb m) (ldb (byte 7 (* 8 (ldb (byte 2 32) va))) reg))))
           (if (not (tmc-entry-valid ptb))
@@ -327,6 +331,16 @@
                       (if (and (tmc-entry-valid pde) (logbitp 28 pde))
                           (+ (tmc-entry-base pde) (* 4 (ldb (byte 10 12) va)))
                           0)))))))))
+
+(defun tmc-region-digest (m client va)
+  "a digest of all that TMC-WALK reads for the 4 MiB of CLIENT's device addresses that hold VA: the same while each of
+   them translates as it did"
+  (declare (type tegra-mc m) (type u32 client) (type u64 va))
+  (let ((e1 (tmc-entry-address m client va 1)) (e2 (tmc-entry-address m client (logand va (lognot #x3FFFFF)) 2))
+        (h (if (tmc-bypass-p m client (dev-reg m client)) 1 2)))
+    (declare (type u64 e1 e2 h))
+    (when (/= e1 0) (setq h (dev-digest-mix h (dev-dma-read32 e1))))
+    (if (= e2 0) h (dev-dma-digest h e2 4096))))
 
 (defun tmc-translate (m client va)
   "the physical address of client CLIENT's (its ASID register's offset) device address VA; VA itself when the

@@ -2711,6 +2711,11 @@
   (declare (type u64 a))
   (tmc-translate-checked *mc* #xAAC a +tmc-dir-compat+))
 
+(defun soc-gpu-region-digest (a)
+  "a digest of what translates the 4 MiB of the GPU's device addresses that hold A (TMC-REGION-DIGEST)"
+  (declare (type u64 a))
+  (tmc-region-digest *mc* #xAAC a))
+
 (defun th1x-iova (h a)
   "host1x's own bus address through the MC's SMMU (MC_SMMU_HC_ASID, 250h, [LINUXHOST1X] tegra210.c)"
   (declare (type tegra-host1x h) (type u64 a) (ignore h))
