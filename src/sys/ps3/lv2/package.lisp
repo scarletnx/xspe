@@ -27,12 +27,14 @@
     #:*process-sdk-version* #:*process-authid* #:*process-ctrl-flags* #:user-arena-set-size
     ;; PRX modules (prx.lisp): the table the loader fills (src/sys/ps3/loader/prx.lisp)
     ;; the executable's segments that no SPU may read (sputhr.lisp)
-    #:spu-bar-segment #:*spu-barred-count* #:prog-segment-add #:*prog-segments* #:elf-spu-read
-    #:prx-load-image #:prx-arena-place #:prx-arena-end #:*prx-arena* #:*prx-seg* #:*prx-seg-size*
-    #:*prx-seg-filesz* #:*prx-seg-type* #:*prx-seg-count* #:prx-seg-max #:*prx-toc*
+    #:spu-bar-segment #:*spu-barred-count* #:prog-segment-add #:*prog-segments* #:*prog-segment-from*
+    #:*prog-segment-last* #:*prog-segment-filesz* #:*prog-segment-flags* #:elf-spu-read
+    #:prx-load-image #:prx-on-loaded #:*prx-pretrans-runtime* #:prx-arena-place #:prx-arena-end #:*prx-arena*
+    #:*prx-seg* #:*prx-seg-size* #:*prx-seg-filesz* #:*prx-seg-type* #:*prx-seg-flags* #:*prx-seg-count*
+    #:prx-seg-max #:prx-max #:*prx-state* #:prx-loaded #:prx-started #:*prx-toc*
     #:*prx-exports* #:*prx-exports-end* #:*prx-imports* #:*prx-imports-end* #:*prx-start* #:*prx-stop*
     #:*prx-prologue* #:*prx-epilogue* #:*prx-info*
-    #:*prx-main-imports* #:*prx-main-imports-end* #:prx-lib-next #:prx-link-started-into #:prx-boot-liblv2 #:prx-mle-p
+    #:*prx-main-imports* #:*prx-main-imports-end* #:prx-lib-next #:prx-libent-next #:prx-link-started-into #:prx-boot-liblv2 #:prx-mle-p
     #:prx-attr-management #:prx-nid-module-start #:prx-nid-module-stop #:prx-nid-module-exit
     #:prx-nid-module-prologue #:prx-nid-module-epilogue
     #:cell_ok #:cell_enomem #:cell_prx_error_unsupported_prx_type #:cell_prx_error_unsupported_elf_type

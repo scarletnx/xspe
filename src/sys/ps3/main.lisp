@@ -353,6 +353,7 @@
     (when (< kr 0) (return-from machine-boot kr)))
   (let ((r (ldr-boot-arg *cpu* *opt-image*)))
     (when (= r 0)
+      (ps3-pretranslate-boot)
       (watch-begin)
       (setq *line-log* (wrap 8 *opt-line-log*))
       (when (= *opt-flip-log* 1) (time-start *gcm-rsx*)))

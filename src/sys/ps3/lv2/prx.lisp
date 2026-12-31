@@ -85,8 +85,9 @@
 (declaim (type (simple-array (unsigned-byte 8) (64)) *prx-state* *prx-seg-count* *prx-is-liblv2*)
          (type (simple-array (unsigned-byte 32) (64)) *prx-toc* *prx-exports* *prx-exports-end*
                *prx-imports* *prx-imports-end* *prx-start* *prx-stop* *prx-prologue* *prx-epilogue* *prx-info*)
-         (type (simple-array (unsigned-byte 32) (256)) *prx-seg* *prx-seg-size* *prx-seg-filesz* *prx-seg-type*)
-         (type (unsigned-byte 32) *prx-main-imports* *prx-main-imports-end*))
+         (type (simple-array (unsigned-byte 32) (256)) *prx-seg* *prx-seg-size* *prx-seg-filesz* *prx-seg-type* *prx-seg-flags*)
+         (type (unsigned-byte 32) *prx-main-imports* *prx-main-imports-end*)
+         (type (unsigned-byte 8) *prx-pretrans-runtime*))
 (defparameter *prx-state* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *prx-seg-count* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *prx-is-liblv2* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -106,6 +107,8 @@
 (defparameter *prx-seg-size* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prx-seg-filesz* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prx-seg-type* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-seg-flags* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-pretrans-runtime* 0)
 ;; A process can register libent entries before their first importer exists. Keep their addresses in
 ;; registration order so a later load sees the same bindings as a module present at registration.
 (defconstant prx-registration-limit 256)
@@ -131,7 +134,7 @@
 (defun prx-reset ()
   (arena-reset *prx-arena*)
   (setq *prx-registrations* 0 *prx-reg-import-count* 0 *prx-main-imports* 0 *prx-main-imports-end* 0
-        *prx-ext-said* 0)
+        *prx-ext-said* 0 *prx-pretrans-runtime* 0)
   (dotimes (i prx-reg-import-limit)
     (setf (aref *prx-reg-imports* i) 0 (aref *prx-reg-imports-end* i) 0))
   (dotimes (i prx-max)
@@ -142,7 +145,7 @@
           (aref *prx-prologue* i) 0 (aref *prx-epilogue* i) 0 (aref *prx-info* i) 0))
   (dotimes (i (* prx-max prx-seg-max))
     (setf (aref *prx-seg* i) 0 (aref *prx-seg-size* i) 0
-          (aref *prx-seg-filesz* i) 0 (aref *prx-seg-type* i) 0)))
+          (aref *prx-seg-filesz* i) 0 (aref *prx-seg-type* i) 0 (aref *prx-seg-flags* i) 0)))
 
 (defun prx-id (slot)
   (declare (type (unsigned-byte 32) slot))
@@ -188,7 +191,7 @@
         (os-code-gone base size)
         (arena-free *prx-arena* base))
       (setf (aref *prx-seg* k) 0 (aref *prx-seg-size* k) 0
-            (aref *prx-seg-filesz* k) 0 (aref *prx-seg-type* k) 0)))
+            (aref *prx-seg-filesz* k) 0 (aref *prx-seg-type* k) 0 (aref *prx-seg-flags* k) 0)))
   (setf (aref *prx-state* slot) prx-free (aref *prx-seg-count* slot) 0 (aref *prx-is-liblv2* slot) 0
         (aref *prx-prologue* slot) 0 (aref *prx-epilogue* slot) 0 (aref *prx-info* slot) 0))
 
@@ -196,10 +199,14 @@
 ;; readers: the module image of SIZE bytes at IMAGE (staging) into SLOT -> CELL_OK
 ;; with the slot's segments, TOC, export and import tables and entries set and its
 ;; imports bound, or an error code. Calls from this file go through the symbol.
-(declaim (notinline prx-load-image))
+(declaim (notinline prx-load-image prx-on-loaded))
 (defun prx-load-image (image size slot)
   (declare (type (unsigned-byte 32) image size slot) (ignore image size slot))
   cell_prx_error_unsupported_prx_type)
+(defun prx-on-loaded (slot)
+  "optional recompiler hook called after PRX module SLOT finishes loading (recglue.lisp)"
+  (declare (type (unsigned-byte 32) slot) (ignore slot))
+  nil)
 
 ;;; ---- the linker ----------------------------------------------------------------------------
 
@@ -582,6 +589,7 @@
              r)
             (t
              (setf (aref *prx-state* slot) prx-loaded)
+             (when (/= *prx-pretrans-runtime* 0) (prx-on-loaded slot))
              (lib:say 1 "prx: " (text path len) " is module " (hex (prx-id slot) 8)
                       " at " (hex (aref *prx-seg* (* slot prx-seg-max)) 8))
              (prx-id slot))))))
@@ -647,7 +655,9 @@
                     (prx-load-image image (mem-read 32 (+ (prx-scratch) 8)) slot))))
       (setq lib::*stage-top* mark)
       (cond ((/= res cell_ok) (prx-free-slot slot) res)
-            (t (setf (aref *prx-state* slot) prx-loaded) (prx-id slot))))))
+            (t (setf (aref *prx-state* slot) prx-loaded)
+               (when (/= *prx-pretrans-runtime* 0) (prx-on-loaded slot))
+               (prx-id slot))))))
 
 (deflv2 463 "_sys_prx_load_module_by_fd" ((fd u32) (offset u64) (flags u64) (opt u32))
   (prx-load-module-by-fd cpu fd offset flags))

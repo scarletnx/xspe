@@ -41,11 +41,13 @@
   (num-tlsvar u16) (info-hash u8) (info-tlshash u8) (unk1 u8 2) (name u32) (fnids u32)
   (fstubs u32) (vnids u32) (vstubs u32) (unk4 u32) (unk5 u32))
 
-(declaim (type u32 *elf-entry* *elf-tls-addr* *elf-tls-filesz* *elf-tls-memsz*
+(declaim (type u32 *elf-entry* *elf-exports* *elf-exports-end* *elf-tls-addr* *elf-tls-filesz* *elf-tls-memsz*
                *elf-imports* *elf-unknown* *elf-libs*
                *proc-sdk-version* *proc-stack-size* *proc-malloc-pagesize*)
          (type (signed-byte 32) *proc-prio*))
 (defparameter *elf-entry* 0)          ; the entry OPD
+(defparameter *elf-exports* 0)
+(defparameter *elf-exports-end* 0)
 (defparameter *elf-tls-addr* 0)
 (defparameter *elf-tls-filesz* 0)
 (defparameter *elf-tls-memsz* 0)
@@ -58,7 +60,7 @@
 (defparameter *proc-malloc-pagesize* #x100000)
 
 (defun elf-reset ()
-  (setq *elf-entry* 0 *elf-tls-addr* 0 *elf-tls-filesz* 0 *elf-tls-memsz* 0
+  (setq *elf-entry* 0 *elf-exports* 0 *elf-exports-end* 0 *elf-tls-addr* 0 *elf-tls-filesz* 0 *elf-tls-memsz* 0
         *elf-imports* 0 *elf-unknown* 0 *elf-libs* 0 *elf-low* #xFFFFFFFF *elf-high* 0
         *proc-sdk-version* #xFFFFFFFF *proc-prio* 1001
         *proc-stack-size* #x100000 *proc-malloc-pagesize* #x100000))
@@ -194,10 +196,13 @@
   (declare (type u32 elf))
   (setq *spu-barred-count* 0 *prog-segments* 0)
   (dotimes (i (guest-ref elf64-ehdr phnum elf) nil)
-    (let* ((ph (elf-phdr elf i)) (vaddr (wrap 32 (guest-ref elf64-phdr vaddr ph))) (memsz (guest-ref elf64-phdr memsz ph)))
+    (let* ((ph (elf-phdr elf i))
+           (vaddr (wrap 32 (guest-ref elf64-phdr vaddr ph)))
+           (filesz (wrap 32 (guest-ref elf64-phdr filesz ph)))
+           (memsz (guest-ref elf64-phdr memsz ph)))
       (when (and (= (guest-ref elf64-phdr type ph) pt-load) (/= memsz 0))
         (let ((last (wrap 32 (+ vaddr memsz -1))) (flags (guest-ref elf64-phdr flags ph)))
-          (prog-segment-add vaddr last flags)
+          (prog-segment-add vaddr last flags filesz)
           (when (= (logand flags elf-spu-read) 0) (spu-bar-segment vaddr last)))))))
 
 (defun elf-segments-bytes (elf)
@@ -254,7 +259,9 @@
                                  (guest-ref prx-param libstub-end prx))))
         (when (< r 0) (return-from ldr-load-elf r)))
       ;; where a PRX module the process starts links its exports (src/sys/ps3/lv2/prx.lisp)
-      (setq *prx-main-imports* (guest-ref prx-param libstub-start prx)
+      (setq *elf-exports* (guest-ref prx-param libent-start prx)
+            *elf-exports-end* (guest-ref prx-param libent-end prx)
+            *prx-main-imports* (guest-ref prx-param libstub-start prx)
             *prx-main-imports-end* (guest-ref prx-param libstub-end prx))))
   (say 1 "elf: entry OPD " (hex *elf-entry* 8) " -> " (hex (mem-read 32 *elf-entry*) 8)
        " toc " (hex (mem-read 32 (+ *elf-entry* 4)) 8))

@@ -660,21 +660,26 @@
 (defconstant sys_memory_prot_read_only #x80000)
 (defconstant sys_memory_access_right_segment #xB "the PPU's threads, the SPUs' and a raw SPU")
 
-;; the executable's loaded segments: the first and the last byte, and the flags of the program header (elf.lisp)
+;; the executable's loaded segments: the first and the last byte, file size, and the flags of the program header (elf.lisp)
 (defconstant prog-segments-max 16)
-(declaim (type (simple-array (unsigned-byte 32) (16)) *prog-segment-from* *prog-segment-last* *prog-segment-flags*)
+(declaim (type (simple-array (unsigned-byte 32) (16)) *prog-segment-from* *prog-segment-last*
+               *prog-segment-filesz* *prog-segment-flags*)
          (type (unsigned-byte 32) *prog-segments*))
 (defparameter *prog-segment-from* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prog-segment-last* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prog-segment-filesz* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prog-segment-flags* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prog-segments* 0)
 
-(defun prog-segment-add (from last flags)
+(defun prog-segment-add (from last flags &optional (filesz #xFFFFFFFF))
   "a segment of the executable, from byte FROM to LAST; one past the table is said, and is then as the rest of the region"
-  (declare (type (unsigned-byte 32) from last flags))
-  (let ((n *prog-segments*))
+  (declare (type (unsigned-byte 32) from last flags filesz))
+  (let ((n *prog-segments*)
+        (fsz (if (= filesz #xFFFFFFFF) (+ (- last from) 1) filesz)))
+    (declare (type (unsigned-byte 32) n fsz))
     (cond ((< n prog-segments-max)
-           (setf (aref *prog-segment-from* n) from (aref *prog-segment-last* n) last (aref *prog-segment-flags* n) flags
+           (setf (aref *prog-segment-from* n) from (aref *prog-segment-last* n) last
+                 (aref *prog-segment-filesz* n) fsz (aref *prog-segment-flags* n) flags
                  *prog-segments* (+ n 1)))
           (t (lib:say 1 "lv2: the executable has more than " (udec prog-segments-max) " segments: the one at " (hex from 8) " is not kept"))))
   nil)

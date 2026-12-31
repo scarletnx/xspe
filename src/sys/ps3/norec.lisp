@@ -5,7 +5,7 @@
 (defpackage :sys.ps3.rec
   (:use :cl :core :lib)
   (:export #:ps3-rec-built #:ps3-rec-options #:ps3-spu-rec-on #:ps3-spu-lockstep-on #:ps3-rec-reset
-           #:ps3-rec-status #:ps3-rec-summary #:ps3-rec-lockstep-summary))
+           #:ps3-rec-status #:ps3-rec-summary #:ps3-rec-lockstep-summary #:ps3-pretranslate-boot))
 
 (in-package :sys.ps3.rec)
 
@@ -20,3 +20,4 @@
 (defun ps3-rec-status () nil)
 (defun ps3-rec-summary () nil)
 (defun ps3-rec-lockstep-summary () nil)
+(defun ps3-pretranslate-boot () 0)
