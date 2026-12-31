@@ -96,169 +96,164 @@
            (and ix (values `(let ((tg ,ix)) (if (htag-imm-p tg) (htag-word (htag-imm tg) ,words) 0)) :tag))))
         (t nil))))
 
-  (defun htrack-writes (insn)
-    "-> ((index-form . value) ...) INSN's writes of the general registers, latest first and each register
-     once, or :any when the description does not say which it writes"
-    (let ((w (handler-free-guest-writes insn)) (out nil) (seen nil))
-      (when (eq w :any) (return-from htrack-writes :any))
-      (dolist (p w (nreverse out))
-        (cond ((eq (car p) :unsupported) (return-from htrack-writes :any))
-              ((and (consp (car p)) (eq (caar p) :reg))
-               (let ((ix (second (car p))))
-                 (unless (htrack-static-p ix (mapcar #'first (insn-fields insn)))
-                   (return-from htrack-writes :any))
-                 (unless (member ix seen :test #'equal)
-                   (push ix seen)
-                   (push (cons ix (cdr p)) out))))))))
-
   (defun handler-free-guest-writes (insn)
-    "GUEST-WRITES of INSN with no field assumed, latest first; :any where symexec cannot follow it"
+    "GUEST-WRITES of INSN with no field assumed, latest first; :any where symexec cannot follow it."
     (let ((w (guest-writes insn nil)))
       (if (some (lambda (p) (eq (car p) :unsupported)) w) :any w)))
 
+  (defun htrack-writes (raw fields)
+    "-> ((index-form . value) ...) general register writes from RAW, latest first, or :any."
+    (when (eq raw :any) (return-from htrack-writes :any))
+    (let ((out nil) (seen nil))
+      (dolist (p raw (nreverse out))
+        (cond ((eq (car p) :unsupported) (return-from htrack-writes :any))
+              ((and (consp (car p)) (eq (caar p) :reg))
+               (let ((ix (second (car p))))
+                 (unless (htrack-static-p ix fields) (return-from htrack-writes :any))
+                 (unless (member ix seen :test #'equal)
+                   (push ix seen) (push (cons ix (cdr p)) out))))))))
+
   (defconstant +htrack-value-nodes+ 600
-    "the most conses a write's compiled value may have: a larger one (a texture fetch's, a conversion's
-     choice of every mode) holds no handle a tag can say, and is read as not resolved")
+    "Max conses in a write's compiled tag expression before treating it as unresolved.")
 
-  (defun htrack-nodes (x)
-    "the conses of X as a tree, counted up to +HTRACK-VALUE-NODES+ + 1"
-    (let ((n 0))
-      (labels ((walk (y)
-                 (when (and (consp y) (<= n +htrack-value-nodes+))
-                   (incf n)
-                   (walk (car y))
-                   (walk (cdr y)))))
-        (walk x))
-      n))
-
-  (defun htrack-clause (insn walk arrays guard-fn)
-    "the code of INSN's case in the walk: its fields bound from the word W; where REG is one of the
-     registers it writes, the guard (GUARD-FN w): 0 the instruction never runs (the walk goes on), not
-     1 the walk stops with 0, 1 the walk's result is the write's value as a tag (0 where no tag holds it)"
+  (defun htrack-clause (insn walk arrays guard-fn pred-specs)
+    "Case arm for INSN: clear G-USE when INSN may clobber its predicate bit, then resolve REG writes under G-USE."
     (let* ((fields (insn-fields insn))
            (names (mapcar #'first fields))
-           (writes (htrack-writes insn))
+           (sfields (cons 'insn names))
+           (raw (handler-free-guest-writes insn))
+           (writes (htrack-writes raw names))
+           (clobber (guard-clobber-form raw pred-specs 'pbit sfields))
            (binds `((insn w) ,@(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) w))) fields))))
       (cond
-        ((eq writes :any) '(return-from htrack-walk 0))
-        ((null writes) nil)
+        ((eq raw :any) '(return-from htrack-walk 0))
+        ((and (null writes) (null clobber)) nil)
         (t
-         (let ((sfields (cons 'insn names)) (tests nil) (clauses nil) (any-val nil))
-           (dolist (wr writes)
-             (let ((m (reg-write-match 'reg (car wr) (cdr wr) sfields)))
-               (when m
-                 (push m tests)
-                 (let* ((f (multiple-value-bind (v k) (htrack-compile (cdr wr) names arrays walk)
-                             (and v (htrack-tag v k))))
-                        (ok (and f (not (eql f 0)) (<= (htrack-nodes f) +htrack-value-nodes+))))
-                   (when ok (setq any-val t))
-                   (push (list m (if ok f 0)) clauses)))))
-           (when tests
+         (let ((tests nil) (clauses nil) (any-val nil) (stmts nil))
+           (when clobber
+             (push (if (eq clobber t)
+                       `(when (and (>= g-use 4) (/= (,guard-fn w) 2)) (setq g-use 0))
+                       `(when (and (>= g-use 4) (/= (,guard-fn w) 2))
+                          (let ((pbit (ash (- g-use 4) -1)))
+                            (declare (type (unsigned-byte 8) pbit) (ignorable pbit))
+                            (when ,clobber (setq g-use 0)))))
+                   stmts))
+           (cond
+             ((eq writes :any) (push '(return-from htrack-walk 0) stmts))
+             (writes
+              (dolist (wr writes)
+                (let ((m (reg-write-match 'reg (car wr) (cdr wr) sfields)))
+                  (when m
+                    (push m tests)
+                    (let* ((f (multiple-value-bind (v k) (htrack-compile (cdr wr) names arrays walk)
+                                (and v (htrack-tag v k))))
+                           (ok (and f (not (eql f 0)) (<= (tree-cons-count f +htrack-value-nodes+) +htrack-value-nodes+))))
+                      (when ok (setq any-val t))
+                      (push (list m (if ok f 0)) clauses)))))
+              (when tests
+                (push `(when (or ,@(nreverse tests))
+                         (let ((g (,guard-fn w)))
+                           (declare (type (unsigned-byte 8) g))
+                           (unless (or (= g 2) (and (>= g-use 4) (= g (logxor g-use 1))))
+                             (return-from htrack-walk
+                               ,(if any-val
+                                    `(if (or (= g 1) (and (>= g-use 4) (= g g-use)))
+                                         (cond ,@(nreverse clauses) (t 0))
+                                         0)
+                                    0)))))
+                      stmts))))
+           (when stmts
              `(let ,binds
                 (declare (ignorable insn ,@names))
-                (when (or ,@(nreverse tests))
-                  (let ((g (,guard-fn w)))
-                    (declare (type (unsigned-byte 64) g))
-                    (unless (and (htag-imm-p g) (= (htag-imm g) 0))
-                      (return-from htrack-walk
-                        ,(if any-val
-                             `(if (and (htag-imm-p g) (= (htag-imm g) 1))
-                                  (cond ,@(nreverse clauses) (t 0))
-                                  0)
-                             0))))))))))))
+                ,@(nreverse stmts))))))))
 
-  (defun htrack-guard-tag (isa guard)
-    "the form of the tag of the guard (GUARD insn) of ISA's instructions: an immediate 1 where the
-     instruction runs, 0 where it never does, else not resolved"
+  (defun htrack-guard-code (isa guard)
+    "Compile GUARD of ISA -> (values u8-form pred-specs)."
     (if (null guard)
-        '(htag-of 1)
-        (let* ((*isa-context* isa)
-               (v (sx (canon (list guard 'insn)) nil nil)))
-          (multiple-value-bind (f k) (htrack-compile v nil nil (lambda (r) (declare (ignore r)) 0))
-            (if f (htrack-tag f k) 0))))))
+        (values 1 nil)
+        (let ((*isa-context* isa))
+          (guard-pred-compile (sx (canon (list guard 'insn)) nil nil) '(insn))))))
 
-(core:defmacro-cached define-handle-tracker "htrack:v2" (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
-  "(NAME code i-block b-start b-end i-term i-a exitb pc reg) -> the tag of the value of general register
-   REG at the instruction at word PC of the program CODE, 0 when not resolved (the header). ISA: the
-   GPU ISA; DECODE: its decoder (word -> instruction index); GUARD: the macro of an instruction's guard
-   (1 where it runs); SKIP: the macro (SKIP pc code) of a word that is not an instruction (SM53's
-   scheduling words); ARRAYS: ((array words) ...), its constant banks; ZERO: the register that reads 0"
+(core:defmacro-cached define-handle-tracker "htrack:v3" (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
+  "(NAME code i-block b-start b-end i-term i-a exitb pc reg) -> bindless handle tag of REG at PC (0 if unresolved)."
   (let* ((insns (isa-insn-list isa))
          (bytes (floor (core::isa-width (find-isa isa)) 8))
-         (guard-tag (htrack-guard-tag isa guard))
          (guard-fn (intern (format nil "~A-GUARD" (symbol-name name)) (symbol-package name)))
          (walk-name (intern (format nil "~A-WALK" (symbol-name name)) (symbol-package name)))
-         (walk (lambda (r) `(,walk-name code i-block b-start b-end i-term i-a exitb b prev ,r (+ depth 1) visited)))
+         (walk (lambda (r) `(,walk-name code i-block b-start b-end i-term i-a exitb b prev ,r g-use (+ depth 1) visited)))
          (clauses nil))
-    (dolist (i insns)
-      (let ((cl (htrack-clause i walk arrays guard-fn)))
-        (when cl
-          (let ((same (find cl clauses :key #'cdr :test #'equal)))
-            (if same
-                (push (insn-index i) (car same))
-                (push (cons (list (insn-index i)) cl) clauses))))))
-    (let ((body (subst walk-name 'htrack-walk
-                       `(case idx ,@(mapcar (lambda (c) (list (sort (copy-list (car c)) #'<) (cdr c)))
-                                            (reverse clauses))))))
-      `(progn
-         (defun ,guard-fn (w)
-           "the tag of the guard of the instruction word W: an immediate 1 where it runs, 0 where it never does"
-           (declare (type (unsigned-byte 64) w))
-           (let ((insn w))
-             (declare (type (unsigned-byte 64) insn) (ignorable insn))
-             ,guard-tag))
-         (defun ,walk-name (code i-block b-start b-end i-term i-a exitb b end-pc reg depth visited)
-           "the tag of register REG walked back from the word END-PC (#xFFFFFFFF: from the predecessors
-            only) in block B, 0 when not resolved"
-           (declare (type (simple-array (unsigned-byte 64) (,code-words)) code)
-                    (type (simple-array (unsigned-byte 32) (,code-words)) i-block i-a)
-                    (type (simple-array (unsigned-byte 8) (,code-words)) i-term)
-                    (type (simple-array (unsigned-byte 32) (,+scfg-blocks+)) b-start b-end)
-                    (type (unsigned-byte 32) exitb b end-pc reg depth)
-                    (type (unsigned-byte 64) visited))
-           ;; Keep ctil from cloning walk across constant b/end-pc/reg/depth/visited values.
-           (setq b b end-pc end-pc reg reg depth depth visited visited)
-           (when (= reg ,zero) (return-from ,walk-name (htag-of 0)))
-           (when (> depth 12) (return-from ,walk-name 0))
-           (let ((start (aref b-start b)) (i end-pc))
-             (declare (type (unsigned-byte 32) start i))
-             (unless (= end-pc #xFFFFFFFF)
-               (loop
-                 (when (and (<= i end-pc) ,(if skip `(= (,skip (* i ,bytes) 0) 0) t))
-                   (let* ((w (aref code i)) (idx (,decode w))
-                          (prev (if (> i start) (- i 1) #xFFFFFFFF)))
-                     (declare (type (unsigned-byte 64) w) (type (signed-byte 32) idx)
-                              (type (unsigned-byte 32) prev) (ignorable prev))
-                     (when (< idx 0) (return-from ,walk-name 0))
-                     ,body))
-                 (when (<= i start) (return))
-                 (setq i (- i 1))))
-             ;; the start of the block: each predecessor's walk, which must agree (1: back-edge cycle)
-             (when (= b 0) (return-from ,walk-name 0))
-             (when (and (< b 64) (logbitp b visited)) (return-from ,walk-name 1))
-             (let ((next-vis (if (< b 64) (logior visited (ash 1 b)) visited)) (agreed 0))
-               (declare (type (unsigned-byte 64) next-vis agreed))
-               (dotimes (pb exitb)
-                 (let* ((pe (aref b-end pb)) (ptm (aref i-term pe))
-                        (edge (or (and (or (= ptm 0) (= ptm 2) (= ptm 5)) (= (+ pe 1) start))
-                                  (and (or (= ptm 1) (= ptm 2)) (= (aref i-block (aref i-a pe)) b)))))
-                   (declare (type (unsigned-byte 32) pe) (type (unsigned-byte 8) ptm))
-                   (when edge
-                     (let ((tp (,walk-name code i-block b-start b-end i-term i-a exitb pb pe reg (+ depth 1) next-vis)))
-                       (declare (type (unsigned-byte 64) tp))
-                       (when (= tp 0) (return-from ,walk-name 0))
-                       (unless (= tp 1)
-                         (if (= agreed 0) (setq agreed tp) (unless (= agreed tp) (return-from ,walk-name 0))))))))
-               agreed)))
-         (defun ,name (code i-block b-start b-end i-term i-a exitb pc reg)
-           "the tag of the bindless handle in register REG at the word PC, 0 when not resolved"
-           (declare (type (simple-array (unsigned-byte 64) (,code-words)) code)
-                    (type (simple-array (unsigned-byte 32) (,code-words)) i-block i-a)
-                    (type (simple-array (unsigned-byte 8) (,code-words)) i-term)
-                    (type (simple-array (unsigned-byte 32) (,+scfg-blocks+)) b-start b-end)
-                    (type (unsigned-byte 32) exitb pc reg))
-           (when (or (= pc 0) (= reg ,zero)) (return-from ,name 0))
-           (let* ((b (aref i-block pc)) (start (aref b-start b)))
-             (declare (type (unsigned-byte 32) b start))
-             (,walk-name code i-block b-start b-end i-term i-a exitb
-                         b (if (> pc start) (- pc 1) #xFFFFFFFF) reg 0 0)))))))
+    (multiple-value-bind (guard-form pred-specs) (htrack-guard-code isa guard)
+      (dolist (i insns)
+        (let ((cl (htrack-clause i walk arrays guard-fn pred-specs)))
+          (when cl
+            (let ((same (find cl clauses :key #'cdr :test #'equal)))
+              (if same (push (insn-index i) (car same)) (push (cons (list (insn-index i)) cl) clauses))))))
+      (let ((body (subst walk-name 'htrack-walk
+                         `(case idx ,@(mapcar (lambda (c) (list (sort (copy-list (car c)) #'<) (cdr c)))
+                                              (reverse clauses))))))
+        `(progn
+           (defun ,guard-fn (w)
+             "Guard code of instruction word W: 0 unknown, 1 true, 2 false, >=4 predicate bit + polarity."
+             (declare (type (unsigned-byte 64) w))
+             (let ((insn w))
+               (declare (type (unsigned-byte 64) insn) (ignorable insn))
+               ,guard-form))
+           (defun ,walk-name (code i-block b-start b-end i-term i-a exitb b end-pc reg g-use depth visited)
+             "Walk REG back from END-PC in block B assuming guard G-USE holds at the use, 0 when unresolved."
+             (declare (type (simple-array (unsigned-byte 64) (,code-words)) code)
+                      (type (simple-array (unsigned-byte 32) (,code-words)) i-block i-a)
+                      (type (simple-array (unsigned-byte 8) (,code-words)) i-term)
+                      (type (simple-array (unsigned-byte 32) (,+scfg-blocks+)) b-start b-end)
+                      (type (unsigned-byte 32) exitb b end-pc reg depth)
+                      (type (unsigned-byte 8) g-use)
+                      (type (unsigned-byte 64) visited))
+             ;; Keep ctil from cloning walk across constant values.
+             (setq b b end-pc end-pc reg reg g-use g-use depth depth visited visited)
+             (when (= reg ,zero) (return-from ,walk-name (htag-of 0)))
+             (when (> depth 12) (return-from ,walk-name 0))
+             (let ((start (aref b-start b)) (i end-pc))
+               (declare (type (unsigned-byte 32) start i))
+               (unless (= end-pc #xFFFFFFFF)
+                 (loop
+                   (when (and (<= i end-pc) ,(if skip `(= (,skip (* i ,bytes) 0) 0) t))
+                     (let* ((w (aref code i)) (idx (,decode w))
+                            (prev (if (> i start) (- i 1) #xFFFFFFFF)))
+                       (declare (type (unsigned-byte 64) w) (type (signed-byte 32) idx)
+                                (type (unsigned-byte 32) prev) (ignorable prev))
+                       (when (< idx 0) (return-from ,walk-name 0))
+                       ,body))
+                   (when (<= i start) (return))
+                   (setq i (- i 1))))
+               ;; Block start: each predecessor's walk must agree (1: back-edge cycle, 0 if guard was clobbered)
+               (when (= b 0) (return-from ,walk-name 0))
+               (when (and (< b 64) (logbitp b visited)) (return-from ,walk-name (if (= g-use 0) 0 1)))
+               (let ((next-vis (if (< b 64) (logior visited (ash 1 b)) visited)) (agreed 0))
+                 (declare (type (unsigned-byte 64) next-vis agreed))
+                 (dotimes (pb exitb)
+                   (let* ((pe (aref b-end pb)) (ptm (aref i-term pe))
+                          (edge (or (and (or (= ptm 0) (= ptm 2) (= ptm 5)) (= (+ pe 1) start))
+                                    (and (or (= ptm 1) (= ptm 2)) (= (aref i-block (aref i-a pe)) b)))))
+                     (declare (type (unsigned-byte 32) pe) (type (unsigned-byte 8) ptm))
+                     (when edge
+                       (let ((tp (,walk-name code i-block b-start b-end i-term i-a exitb pb pe reg g-use (+ depth 1) next-vis)))
+                         (declare (type (unsigned-byte 64) tp))
+                         (when (= tp 0) (return-from ,walk-name 0))
+                         (unless (= tp 1)
+                           (if (= agreed 0) (setq agreed tp) (unless (= agreed tp) (return-from ,walk-name 0))))))))
+                 agreed)))
+           (defun ,name (code i-block b-start b-end i-term i-a exitb pc reg)
+             "Tag of bindless handle in REG at word PC, 0 when unresolved."
+             (declare (type (simple-array (unsigned-byte 64) (,code-words)) code)
+                      (type (simple-array (unsigned-byte 32) (,code-words)) i-block i-a)
+                      (type (simple-array (unsigned-byte 8) (,code-words)) i-term)
+                      (type (simple-array (unsigned-byte 32) (,+scfg-blocks+)) b-start b-end)
+                      (type (unsigned-byte 32) exitb pc reg))
+             (when (or (= pc 0) (= reg ,zero)) (return-from ,name 0))
+             (let* ((b (aref i-block pc)) (start (aref b-start b))
+                    (w0 (aref code pc))
+                    (g0 (if (< (,decode w0) 0) 1 (,guard-fn w0)))
+                    (g-use (if (>= g0 4) g0 1)))
+               (declare (type (unsigned-byte 32) b start) (type (unsigned-byte 64) w0)
+                        (type (unsigned-byte 8) g0 g-use))
+               (,walk-name code i-block b-start b-end i-term i-a exitb
+                           b (if (> pc start) (- pc 1) #xFFFFFFFF) reg g-use 0 0))))))))

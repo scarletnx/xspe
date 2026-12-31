@@ -47,6 +47,11 @@
   (let ((pc (hnd-put insns)))
     (hnd-line label (hnd-track *code* *ib* *bs* *be* *it* *ia* 1 pc reg))))
 
+(defun hnd-at (label insns use reg)
+  (let ((pc (hnd-put insns)))
+    (setf (aref *code* pc) use)
+    (hnd-line label (hnd-track *code* *ib* *bs* *be* *it* *ia* 1 pc reg))))
+
 ;; straight-line programs
 (hnd "mov32i: an immediate" (list (pt 'mov32i :rd 1 :imm32 #x1234)) 1)
 (hnd "mov-c: c[2][4]" (list (pt 'mov-c :rd 1 :mask 15 :cbuf-bank 2 :cbuf-offset 4)) 1)
@@ -194,6 +199,54 @@
 (hnd "sel-r runtime cond writes rd: clobbered"
      (list (pt 'mov-c :rd 7 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
            (pt 'sel-r :rd 7 :ra 7 :rb 2 :pred-s 0)) 7)
+
+;; Predicated handle definition matching predicated use (and predicate-clobber / polarity soundness)
+(let ((use-p0 (enc 'sust :pred 0 :bound 0 :raw 0 :offset (ash 10 3) :dim 3 :mask 15 :ra 8 :rd 4))
+      (use-pt (pt 'sust :bound 0 :raw 0 :offset (ash 10 3) :dim 3 :mask 15 :ra 8 :rd 4))
+      (use-np2 (enc 'tex-b :pred 2 :pred-not 1 :rd 4 :ra 0 :rb 10 :mask 15 :ttype 1 :lod 1))
+      (def-p0 (enc 'mov-c :pred 0 :rd 10 :mask 15 :cbuf-bank 2 :cbuf-offset #x4A)))
+  (hnd-at "pred P0 def + P0 use: resolved" (list def-p0) use-p0 10)
+  (hnd-at "pred P0 def + shfl PT + P0 use: resolved"
+          (list def-p0 #xEF17007CF0370307) use-p0 10)
+  (hnd-at "pred P0 def + isetp P1,PT + P0 use: resolved"
+          (list def-p0 (pt 'isetp-r :pred-d 1 :pred-dn 7 :pred-s 7 :ra 1 :rb 2)) use-p0 10)
+  (hnd-at "pred P0 def + isetp P0,PT + P0 use: clobbered"
+          (list def-p0 (pt 'isetp-r :pred-d 0 :pred-dn 7 :pred-s 7 :ra 1 :rb 2)) use-p0 10)
+  (hnd-at "pred P0 def + shfl P0 + P0 use: clobbered"
+          (list def-p0 (logand #xEF17007CF0370307 (lognot (ash 7 48)))) use-p0 10)
+  (hnd-at "pred P0 def + !P0 write + P0 use: complement skipped"
+          (list def-p0 (enc 'mov32i :pred 0 :pred-not 1 :rd 10 :imm32 #x1234)) use-p0 10)
+  (hnd-at "pred P0 def + P1 write + P0 use: unrelated pred"
+          (list def-p0 (enc 'mov32i :pred 1 :rd 10 :imm32 #x1234)) use-p0 10)
+  (hnd-at "pred P0 def + PT use: unconditional use refused"
+          (list def-p0) use-pt 10)
+  (hnd-at "pred !P2 def + P2 write + !P2 use: negated polarity"
+          (list (enc 'mov-c :pred 2 :pred-not 1 :rd 10 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+                (enc 'mov32i :pred 2 :rd 10 :imm32 #x99))
+          use-np2 10)
+  (hnd-at "pred P0 def + !P0 shfl P0,R10 + P0 use: clobber before skip"
+          (list def-p0 (logior (logand #xEF17007CF0370307 (lognot (logior (ash 7 48) (ash #xF 16) #xFF)))
+                               (ash 1 19) 10))
+          use-p0 10)
+  ;; Loop soundness: B0 does @P0 MOV_C R10; B1 does @P0 SUST R10, then loop body, then BRA B1.
+  ;; If loop body writes P0, a second iteration can enter with P0=1 after B0 skipped with P0=0.
+  (flet ((hnd-pred-loop (label body-insn)
+           (hnd-clear)
+           (setf (aref *code* 1) def-p0
+                 (aref *code* 2) use-p0
+                 (aref *code* 3) body-insn
+                 (aref *code* 5) (pt 'nop)
+                 (aref *ib* 1) 0 (aref *ib* 2) 1 (aref *ib* 3) 1 (aref *ib* 5) 1
+                 (aref *bs* 0) 1 (aref *be* 0) 1 (aref *bs* 1) 2 (aref *be* 1) 5
+                 (aref *it* 1) 0 (aref *it* 5) 1 (aref *ia* 5) 2)
+           (hnd-line label (hnd-track *code* *ib* *bs* *be* *it* *ia* 2 2 10))))
+    (hnd-pred-loop "pred loop with isetp P0 in body: refused"
+                   (pt 'isetp-r :pred-d 0 :pred-dn 7 :pred-s 7 :ra 1 :rb 2))
+    (hnd-pred-loop "pred loop without P0 clobber: resolved"
+                   (pt 'nop)))
+  ;; Unknown predicate-file place shape must conservatively clobber
+  (assert (eq (core:guard-clobber-form '(((:place (:slot pr)) . 1)) '((pr . p)) 'pbit '(insn)) t))
+  (assert (eq (core:guard-clobber-form '(((:place (:rf pr 0)) . 1)) '((pr . p)) 'pbit '(insn)) t)))
 
 ;; Direct unit checks of core:static-field-form-p and core:reg-write-cond
 (let ((fields '(rd mask lc)))

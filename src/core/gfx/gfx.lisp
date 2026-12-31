@@ -2517,6 +2517,11 @@ Returns the number of packed items."
   (declare (type (unsigned-byte 64) ix) (type (unsigned-byte 32) words))
   (let ((bank (floor ix words)) (off (mod ix words)))
     (if (and (< bank 32) (< off 16384)) (htag-make 1 0 bank off 0 0 0) 0)))
+(defun htag-guard-xor (g neg)
+  "Invert guard code G (0 unknown, 1 true, 2 false, >=4 pred bit+pol) when NEG is odd -> u8."
+  (declare (type (unsigned-byte 8) g) (type (unsigned-byte 64) neg))
+  (if (= (logand neg 1) 0) g
+      (cond ((= g 1) 2) ((= g 2) 1) ((>= g 4) (logxor g 1)) (t 0))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(+gfx-so-entries+ *gfx-so-va* *gfx-so-size* *gfx-so-write-ptr* *gfx-so-hi* *gfx-so-stride*
@@ -2525,7 +2530,7 @@ Returns the number of packed items."
             gfx-so-overlaps-p gfx-so-invalidate-range gfx-so-decode-hw-attr gfx-so-put-layout-word gfx-so-layout-hash
             htag-make htag-make3 htag-mode htag-op htag-bank1 htag-off1 htag-bank2 htag-off2 htag-imm
             htag-of htag-imm-p htag-mask-bit htag-combine htag-imm-op htag-or-and htag-lut3
-            htag-shift htag-wrap htag-not htag-word)
+            htag-shift htag-wrap htag-not htag-word htag-guard-xor)
           :core))
 
 ;;; ---- a set of addresses, held as ranges ------------------------------------------------------------------------

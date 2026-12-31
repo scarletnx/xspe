@@ -1333,11 +1333,10 @@
                                            (every #'walk (cdr e))))))))))
         (walk x))))
 
-  (defun reg-write-cond (ix val fields &optional (max-nodes 64))
-    "Necessary static condition under which symbolic write VAL to (:reg IX) may differ from (:reg IX).
+  (defun place-write-cond (same val fields &optional (max-nodes 64))
+    "Necessary static condition under which symbolic write VAL to place SAME may differ from SAME.
      Returns NIL (never writes), T (may always write), or a static Lisp predicate over FIELDS."
-    (let ((same (list :reg ix))
-          (memo (make-hash-table :test 'eq))
+    (let ((memo (make-hash-table :test 'eq))
           (smemo (make-hash-table :test 'eq)))
       (labels ((nodes (y n)
                  (if (or (not (consp y)) (> n max-nodes)) n
@@ -1367,6 +1366,10 @@
                 ((null (cdr cs)) (car cs))
                 (t `(and ,@cs)))))))
 
+  (defun reg-write-cond (ix val fields &optional (max-nodes 64))
+    "Necessary static condition under which symbolic write VAL to (:reg IX) may differ from (:reg IX)."
+    (place-write-cond (list :reg ix) val fields max-nodes))
+
   (defun reg-write-match (reg-var ix val fields)
     "Predicate form testing whether REG-VAR equals IX and a write VAL to (:reg IX) may modify it; NIL if never."
     (let ((c (reg-write-cond ix val fields)))
@@ -1374,7 +1377,98 @@
             ((eq c t) `(= ,reg-var ,ix))
             (t `(and (= ,reg-var ,ix) ,c)))))
 
-  (export '(static-field-form-p reg-write-cond reg-write-match) :core)
+  (defun tree-cons-count (x limit)
+    "Number of cons cells in X, counted up to LIMIT + 1."
+    (let ((n 0))
+      (labels ((walk (y)
+                 (when (and (consp y) (<= n limit))
+                   (incf n) (walk (car y)) (walk (cdr y)))))
+        (walk x))
+      n))
+
+  (defun guard-pred-compile (expr fields)
+    "Compile symbolic guard EXPR over FIELDS -> (values u8-form pred-specs).
+     Guard code: 0 unknown, 1 always true, 2 always false, >=4 predicate bit (slot*8+bit) + polarity bit 0."
+    (let ((specs nil))
+      (labels ((slot-of (spec)
+                 (or (position spec specs :test #'equal)
+                     (prog1 (length specs) (setq specs (append specs (list spec))))))
+               (pred-form (spec idx)
+                 (let ((base (* (slot-of spec) 8)))
+                   `(let ((bi ,idx))
+                      (if (< bi 8) (logand (logior 4 (ash (+ ,base bi) 1)) #xFF) 0))))
+               (rec (x)
+                 (cond
+                   ((integerp x) (if (= (logand x 1) 0) 2 1))
+                   ((static-field-form-p x fields) `(if (= (logand ,x 1) 0) 2 1))
+                   ((atom x) 0)
+                   ((and (eq (car x) :flag) (<= 3 (length x) 4)
+                         (or (null (cdddr x)) (static-field-form-p (fourth x) fields)))
+                    (pred-form (cons (second x) (third x)) (if (cdddr x) (fourth x) 0)))
+                   ((and (eq (car x) 'bit-field) (= (length x) 4) (eql (fourth x) 1)
+                         (consp (second x)) (eq (car (second x)) :rf) (= (length (second x)) 2)
+                         (static-field-form-p (third x) fields))
+                    (pred-form (cons (second (second x)) nil) (third x)))
+                   ((and (eq (car x) 'wrap) (= (length x) 3) (integerp (second x)) (>= (second x) 1))
+                    (rec (third x)))
+                   ((and (eq (car x) 'logand) (= (length x) 3) (or (eql (second x) 1) (eql (third x) 1)))
+                    (rec (if (eql (second x) 1) (third x) (second x))))
+                   ((and (eq (car x) 'logxor) (= (length x) 3))
+                    (cond ((static-field-form-p (second x) fields)
+                           (let ((g (rec (third x)))) (if (eql g 0) 0 `(htag-guard-xor ,g ,(second x)))))
+                          ((static-field-form-p (third x) fields)
+                           (let ((g (rec (second x)))) (if (eql g 0) 0 `(htag-guard-xor ,g ,(third x)))))
+                          (t 0)))
+                   ((and (eq (car x) 'if) (<= 3 (length x) 4) (static-field-form-p (second x) fields))
+                    (let ((ga (rec (third x))) (gb (rec (fourth x))))
+                      (if (equal ga gb) ga `(if ,(second x) ,ga ,gb))))
+                   (t 0))))
+        (let ((form (rec expr)))
+          (values form specs)))))
+
+  (defun guard-clobber-form (writes pred-specs pbit-var fields)
+    "Conservative static predicate over PBIT-VAR and FIELDS true when WRITES may modify predicate bit PBIT-VAR."
+    (cond ((null pred-specs) nil)
+          ((eq writes :any) t)
+          (t
+           (let ((terms nil))
+             (dolist (wr writes)
+               (let* ((raw-p (car wr))
+                      (place (if (and (consp raw-p) (eq (car raw-p) :place)) (second raw-p) raw-p))
+                      (val (cdr wr)))
+                 (cond
+                   ((and (consp place) (eq (car place) :flag))
+                    (let ((slot (or (position (cons (second place) (third place)) pred-specs :test #'equal)
+                                    (position (cons (second place) nil) pred-specs :test #'equal))))
+                      (cond (slot
+                             (let ((c (place-write-cond place val fields)))
+                               (when c
+                                 (let* ((idx (fourth place))
+                                        (m (cond ((null (cdddr place)) `(= ,pbit-var ,(* slot 8)))
+                                                 ((static-field-form-p idx fields)
+                                                  `(= ,pbit-var ,(if (= slot 0) idx `(+ ,(* slot 8) ,idx))))
+                                                 (t `(= (ash ,pbit-var -3) ,slot)))))
+                                   (push (if (eq c t) m `(and ,m ,c)) terms)))))
+                            ((find (second place) pred-specs :key #'car :test #'equal)
+                             (push t terms)))))
+                   ((and (consp place) (eq (car place) :rf) (= (length place) 2))
+                    (loop for spec in pred-specs for slot from 0
+                          when (equal (car spec) (second place))
+                          do (let ((c (place-write-cond place val fields)))
+                               (when c
+                                 (let ((m `(= (ash ,pbit-var -3) ,slot)))
+                                   (push (if (eq c t) m `(and ,m ,c)) terms))))))
+                   (t
+                    (when (and (consp place) (cdr place)
+                               (find (second place) pred-specs :key #'car :test #'equal))
+                      (push t terms))))))
+             (cond ((null terms) nil)
+                   ((member t terms) t)
+                   ((null (cdr terms)) (car terms))
+                   (t `(or ,@(nreverse terms))))))))
+
+  (export '(static-field-form-p place-write-cond reg-write-cond reg-write-match
+            tree-cons-count guard-pred-compile guard-clobber-form) :core)
 
   (defmacro defmacro-cached (name tag lambda-list &body body)
     "Like DEFMACRO, caching the returned expansion form in search-cache under
