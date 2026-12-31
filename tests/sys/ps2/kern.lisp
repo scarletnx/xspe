@@ -155,6 +155,7 @@
   (stage-reset)
   (isa.gs:gs-reset *gsm*)
   (dotimes (i 8) (ram-write32 (+ #x200400 (* 4 i)) 0))
+  (setq *run-stop* 0 *kern-exit* 0)
   (kern-boot +waiter+ 0)
   (ps2-run 20000000 0 #xFFFFFFFFFFFFFFFF)
   (check "the wait ended with the flag at 1" (ram-read32 #x200410) 1)
