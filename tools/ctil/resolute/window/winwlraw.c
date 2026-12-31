@@ -232,7 +232,7 @@ static void wl_apply_cursor_shape(uint32_t i, int force)
 	uint32_t sh, *q;
 	if (!g_cursor_shape_dev || !ptr_enter_serial || ptr_shape_win != (int)i)
 		return;
-	if (CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_CURSOR][i]) == 1)
+	if (CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_CURSOR][i]) & 1u)
 		return;
 	sh = CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_SHAPE][i]);
 	if (!force && sh == ptr_shape_applied)
@@ -731,7 +731,7 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 				ptr_shape_win = (int)i;
 				ptr_shape_applied = ~0u;
 				CTIL_N(wlraw_input_ptr_enter)(i, (int32_t)p[2] / 256, (int32_t)p[3] / 256, ns);
-				if (CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_CURSOR][i]) == 1) {
+				if (CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_CURSOR][i]) & 1u) {
 					uint32_t *q = wl_req(g_pointer, WL_POINTER_SET_CURSOR, 4);
 					q[0] = ptr_enter_serial;
 					q[1] = 0;
@@ -1604,18 +1604,15 @@ static void apply_wants(uint32_t i)
 					 CTIL_N(win_pixels_of)(cur_w[i] | cur_h[i] << 16, s->scale_q16[i]), ns);
 		}
 	}
-	if (c) {
+	if (c & 1u) {
 #ifdef CTIL_WLRAW_INPUT
-		if (c == 1 && g_pointer && ptr_enter_serial && !(CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_CURSOR_HIDDEN)) {
+		if (g_pointer && ptr_enter_serial && !(CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_CURSOR_HIDDEN)) {
 			uint32_t *q = wl_req(g_pointer, WL_POINTER_SET_CURSOR, 4);
 			q[0] = ptr_enter_serial;
 			q[1] = 0;
 			q[2] = 0;
 			q[3] = 0;
 			CTIL_N(win_flags)(i, 0, CTIL_WIN_CURSOR_HIDDEN);
-		} else if (c > 1 && !(said & SAID_CURSOR)) {
-			said |= SAID_CURSOR;
-			fprintf(stderr, "window: " WLRAW_NAME " has no pointer-constraints: the cursor is not captured\n");
 		}
 #else
 		if (!(said & SAID_CURSOR)) {
@@ -1631,6 +1628,14 @@ static void apply_wants(uint32_t i)
 		wl_apply_cursor_shape(i, unhid);
 #else
 		(void)unhid;
+#endif
+	}
+	if ((c & 2u) && !(said & SAID_CURSOR)) {
+		said |= SAID_CURSOR;
+#ifdef CTIL_WLRAW_INPUT
+		fprintf(stderr, "window: " WLRAW_NAME " has no pointer-constraints: the cursor is not captured\n");
+#else
+		fprintf(stderr, "window: " WLRAW_NAME " binds no wl_seat: the cursor is not hidden or captured\n");
 #endif
 	}
 	if (pm <= CTIL_WIN_IMMEDIATE)

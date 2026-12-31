@@ -365,6 +365,16 @@ void CTIL_N(win_close)(uint32_t w)
 	self_move[i] = 0;
 	placed_ok[i] = 0;
 	CTIL_N(win_flags)(i, CTIL_WIN_OPEN, 0);
+	if (!watching) {
+		uint32_t j;
+		for (j = 0; j < 5; j++) {
+			if (shape_cursor[j]) {
+				SDL_DestroyCursor(shape_cursor[j]);
+				shape_cursor[j] = NULL;
+			}
+		}
+		shape_applied = ~0u;
+	}
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 

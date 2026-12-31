@@ -308,6 +308,11 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		layers[w].opaque = YES;
 		window.contentView.layer = layers[w];
 		window.contentView.wantsLayer = YES;
+		NSTrackingArea *area = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+			options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect)
+			owner:window userInfo:nil];
+		[window.contentView addTrackingArea:area];
+		[area release];
 		@synchronized([XSPECocoaWindow class]) {
 			metal[w] = flags & (CTIL_WIN_OPEN_METAL | CTIL_WIN_OPEN_VULKAN) ? (CAMetalLayer *)layers[w] : nil;
 			owners[w] = owner;
@@ -443,6 +448,10 @@ static BOOL cocoa_dispatch_input(NSEvent *event)
 		return YES;
 	case NSEventTypeFlagsChanged:
 		CTIL_N(cocoa_input_flags)((uint64_t)event.modifierFlags, event.keyCode, ns);
+		return NO;
+	case NSEventTypeMouseExited:
+		if (cocoa_event_slot(event.window) >= 0)
+			CTIL_N(win_ptr_leave)();
 		return NO;
 	case NSEventTypeMouseMoved:
 	case NSEventTypeLeftMouseDragged:
