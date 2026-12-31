@@ -676,6 +676,18 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                     -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/coldblocks.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_coldblocks -P ${cc_t}/coldblocks.cmake)
         endif()
+        # an object's address out: the bytes below it are memory as well (src/rec/aot.lisp, aot-mem2reg-all)
+        set(cc_escape_extra)
+        if(XSPE_LLVM_OBJDUMP)
+            list(APPEND cc_escape_extra "-DOBJDUMP=${XSPE_LLVM_OBJDUMP}")
+        endif()
+        if(TARGET cbcaot_a64)
+            list(APPEND cc_escape_extra "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>" "-DRUN=${XSPE_XCC_A64_RUN}")
+        endif()
+        add_test(NAME xcc_frame_escape
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DCBCAOT=$<TARGET_FILE:cbcaot>
+                ${cc_escape_extra} -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/frame_escape.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_frame_escape -P ${cc_t}/frame_escape.cmake)
         add_test(NAME xcc_frame_values
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/frame_values.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_frame_values -P ${cc_t}/frame_values.cmake)

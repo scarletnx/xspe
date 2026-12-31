@@ -4470,6 +4470,15 @@
 ;;; ---- CBC-level dead-frame-store elimination and frame-to-register promotion (aot-mem2reg-all) ---
 ;;; Runs in cbcaot AFTER aot-hook-inline-all and aot-opt-all pass 1 so every frontend (C, C++, Rust,
 ;;; ctil --cbc-native) gets dead frame-store elimination and loop-wide SROA/mem2reg on all host ISAs.
+;;;
+;;; A slot of the frame is the function's alone, to drop or to keep in a register, only where
+;;;   - no address of the frame escapes. The words do not say where an object begins or ends, and who holds an address
+;;;     may go from it to all of its object, the bytes below it (a member's container, an array's earlier element) as
+;;;     well as those above: one address out, and every slot is memory;
+;;;   - r255 itself goes nowhere: neither stored nor loaded (setjmp, longjmp);
+;;;   - it lies in the frame that the function made itself: what is above that is its caller's;
+;;;   - for a register: no call, and no word that is entered from outside (a landing pad, a label whose address is
+;;;     taken), finds its value alive.
 
 (defconstant +aot-m2r-bytes+ 8192)
 (defconstant +aot-m2r-cands+ 512)
@@ -4749,6 +4758,15 @@
     (dotimes (s max-st) (setf (aref *aot-sp-slot* s) 0))
     changed))
 
+(defun aot-m2r-entered-p (i)
+  "True if code word I is entered from outside the function's flow: a landing pad, or a label whose address is taken."
+  (declare (type u64 i))
+  (let ((m (mem-read 8 (+ +aot-mark+ i))) (op (if (> i 0) (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 (- i 1))))) 0)))
+    (declare (type u8 m) (type u32 op))
+    ;; the word after a call is such too, by that call, whose own successor it is
+    (and (/= (logand m 16) 0)
+         (or (/= (logand m 2) 0) (not (or (= op #x33) (= op #x34) (= op #x36) (= op #x37)))))))
+
 (defun aot-m2r-addr-escapes-p (lo n q f1 max-off lim-esc)
   "True if addi F1, r255, off at LO+Q can reach any non-dead-store read, call (F1<10, or F1<12 for hcall, or callr target), or return (if F1=0)."
   (declare (type u64 lo) (type u32 n q f1 max-off lim-esc))
@@ -4829,19 +4847,36 @@
                    ((aot-cbc-reads-reg-p wp f1) (setq inv 1))
                    ((aot-cbc-writes-reg-p wp f1) (setq inv 0))
                    (t (setq inv out)))
+                 (when (and (= inv 1) (> p 0) (aot-m2r-entered-p ip)) (return-from aot-m2r-addr-escapes-p t))
                  (when (/= inv (wrap 32 (aref *aot-m2r-in* p)))
                    (setf (aref *aot-m2r-in* p) inv)
                    (setq lch 1)))))
     (/= q-out 0)))
 
+(defun aot-m2r-sp-moved-p (w)
+  "True if CBC word W loads r255 from the frame or stores r255 there: its value goes where no word names it as r255."
+  (declare (type u64 w))
+  (let ((op (ldb (byte 8 56) w)))
+    (declare (type u32 op))
+    (and (= (ldb (byte 16 16) w) 255)
+         (or (and (= op #x20) (= (ldb (byte 16 32) w) 255)) (and (= op #x21) (= (ldb (byte 16 0) w) 255))))))
+
+(defun aot-m2r-frame-addr-p (i)
+  "True if code word I, not emptied, puts an address of the frame in a register: addi r, r255, off."
+  (declare (type u64 i))
+  (let ((w (aot-word (+ +aot-load+ (* 8 i)))))
+    (declare (type u64 w))
+    (and (= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0) (= (ldb (byte 8 56) w) #x1C)
+         (= (ldb (byte 16 16) w) 255) (< (ldb (byte 16 32) w) 255))))
+
 (defun aot-mem2reg-fn (lo hi)
   "Eliminate dead frame stores and promote non-address-taken frame slots to free CBC regs in [LO, HI) -> 1 if changed."
   (declare (type u64 lo hi))
-  (let ((n (wrap 32 (- hi lo))) (max-off 0) (min-addr +aot-m2r-bytes+) (changed 0))
-    (declare (type u32 n max-off min-addr changed))
+  (let ((n (wrap 32 (- hi lo))) (max-off 0) (frame 0) (addrs 0) (changed 0))
+    (declare (type u32 n max-off frame addrs changed))
     (when (or (< n 2) (> n 16384)) (return-from aot-mem2reg-fn 0))
     (dotimes (r 256) (setf (aref *aot-m2r-regused* r) 0))
-    ;; First pass: verify safe SP discipline, collect frame accesses, find lowest address-taken offset
+    ;; First pass: verify safe SP discipline, collect frame accesses, the frame's size and whether an address is taken
     (dotimes (q n)
       (let ((i (+ lo q)))
         (declare (type u64 i))
@@ -4853,6 +4888,7 @@
             (aot-m2r-mark-regs w)
             ;; Computed jump (jr non-LR): bail conservatively
             (when (and (= op #x35) (/= f2 254)) (return-from aot-mem2reg-fn 0))
+            (when (aot-m2r-sp-moved-p w) (return-from aot-mem2reg-fn 0))
             (cond
               ((and (= op #x20) (= f2 255))
                (let ((off (sext 16 f3)))
@@ -4872,17 +4908,15 @@
                    (when (> (+ uoff (ash 1 wc)) max-off) (setq max-off (+ uoff (ash 1 wc)))))))
               ((and (= op #x1C) (= f2 255))
                (if (= f1 255)
-                   ;; SP adjust: allow only frame entry (q <= 3) or frame exit right before jr/tail
-                   (when (and (> q 3)
-                              (or (>= (+ q 1) n)
-                                  (let ((nx (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 (+ i 1)))))))
-                                    (declare (type u32 nx))
-                                    (and (/= nx #x35) (/= nx #x38)))))
-                     (return-from aot-mem2reg-fn 0))
-                   (let ((to (sext 16 f3)))
-                     (declare (type s64 to))
-                     (when (< to 0) (return-from aot-mem2reg-fn 0))
-                     (when (< to min-addr) (setq min-addr (wrap 32 to))))))
+                   ;; SP adjust: allow only frame entry (q <= 3, before any access) or frame exit right before jr/tail
+                   (cond ((and (<= q 3) (= max-off 0) (= addrs 0) (< (sext 16 f3) 0))
+                          (setq frame (wrap 32 (- frame (sext 16 f3)))))
+                         ((or (>= (+ q 1) n)
+                              (let ((nx (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 (+ i 1)))))))
+                                (declare (type u32 nx))
+                                (and (/= nx #x35) (/= nx #x38))))
+                          (return-from aot-mem2reg-fn 0)))
+                   (setq addrs 1)))
               ((or (aot-cbc-reads-reg-p w 255) (aot-cbc-writes-reg-p w 255))
                (return-from aot-mem2reg-fn 0)))))))
     (when (<= max-off 8) (return-from aot-mem2reg-fn 0))
@@ -4911,42 +4945,23 @@
                         (setf (aref *aot-m2r-st* uoff) 255))
                        ((= (aref *aot-m2r-st* uoff) 0) (setf (aref *aot-m2r-st* uoff) (+ wc 1)))
                        ((/= (aref *aot-m2r-st* uoff) (+ wc 1)) (setf (aref *aot-m2r-st* uoff) 255))))))))))
-    ;; Pass A0: fixed-point escape check for SP-relative addresses (addi r, r255, off).
-    ;; Any addi whose register never escapes (only stored to never-loaded slots < min-esc) is dead.
-    (when (< min-addr max-off)
-      (let ((lim-esc +aot-m2r-bytes+) (shrunk 1))
-        (declare (type u32 lim-esc shrunk))
-        (loop while (= shrunk 1)
-              do (setq shrunk 0)
-                 (dotimes (q n)
-                   (let ((i (+ lo q)))
-                     (declare (type u64 i))
-                     (when (= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0)
-                       (let* ((w (aot-word (+ +aot-load+ (* 8 i))))
-                              (op (ldb (byte 8 56) w)) (f1 (ldb (byte 16 32) w))
-                              (f2 (ldb (byte 16 16) w)) (f3 (ldb (byte 16 0) w)))
-                         (declare (type u64 w) (type u32 op f1 f2 f3))
-                         (when (and (= op #x1C) (= f2 255) (/= f1 255) (< f1 256))
-                           (let ((to (wrap 32 (sext 16 f3))))
-                             (declare (type u32 to))
-                             (when (and (< to lim-esc)
-                                        (aot-m2r-addr-escapes-p lo n q f1 max-off lim-esc))
-                               (setq lim-esc to shrunk 1)))))))))
-        ;; Drop every non-escaping addi (Pass A right below drops all dead stores < lim-esc)
+    ;; LIM: the slots below it are the function's alone; 0 as soon as an address of the frame escapes.
+    (let ((lim (min max-off frame)))
+      (declare (type u32 lim))
+      ;; Pass A0: an address that is only stored to slots that no load reads does not escape while those are private.
+      (when (= addrs 1)
+        (dotimes (q n)
+          (when (and (/= lim 0) (aot-m2r-frame-addr-p (+ lo q))
+                     (aot-m2r-addr-escapes-p lo n q (ldb (byte 16 32) (aot-word (+ +aot-load+ (* 8 (+ lo q))))) max-off lim))
+            (setq lim 0)))
+        ;; Drop every addi that does not escape (Pass A right below drops the stores of it)
         (dotimes (q n)
           (let ((i (+ lo q)))
             (declare (type u64 i))
-            (when (= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0)
-              (let* ((w (aot-word (+ +aot-load+ (* 8 i))))
-                     (op (ldb (byte 8 56) w)) (f1 (ldb (byte 16 32) w)) (f2 (ldb (byte 16 16) w)))
-                (declare (type u64 w) (type u32 op f1 f2))
-                (when (and (= op #x1C) (= f2 255) (/= f1 255) (< f1 256)
-                           (not (aot-m2r-addr-escapes-p lo n q f1 max-off lim-esc)))
-                  (mem-write 8 (+ +aot-mark+ i) (logior (mem-read 8 (+ +aot-mark+ i)) 8))
-                  (setq changed 1))))))
-        (setq min-addr lim-esc)))
-    (let ((lim (min max-off min-addr)))
-      (declare (type u32 lim))
+            (when (and (aot-m2r-frame-addr-p i)
+                       (not (aot-m2r-addr-escapes-p lo n q (ldb (byte 16 32) (aot-word (+ +aot-load+ (* 8 i)))) max-off lim)))
+              (mem-write 8 (+ +aot-mark+ i) (logior (mem-read 8 (+ +aot-mark+ i)) 8))
+              (setq changed 1)))))
       (when (<= lim 8) (return-from aot-mem2reg-fn changed))
       ;; Pass A: drop dead stores to non-address-taken slots with zero loads
       (dotimes (q n)
@@ -4973,6 +4988,7 @@
               do (let ((st (aref *aot-m2r-st* off)) (ld (aref *aot-m2r-ld* off)))
                    (declare (type u32 st ld))
                    (when (and (> st 0) (< st 255) (> ld 0) (<= ld st) (< ncand +aot-m2r-cands+)
+                              (<= (+ off (ash 1 (- st 1))) lim)
                               (aot-m2r-alone-p off (ash 1 (- st 1)) max-off))
                      (setf (aref *aot-m2r-off* ncand) off
                            (aref *aot-m2r-sw* ncand) (- st 1)
@@ -5029,6 +5045,7 @@
                                          (declare (type u32 cid))
                                          (when (and (> cid base) (<= cid (+ base bcount)))
                                            (setq nv (logandc2 nv (ash 1 (- cid base 1)))))))))
+                                  (when (and (> q 0) (aot-m2r-entered-p i)) (setq call-live (logior call-live nv)))
                                   (when (/= nv (aref *aot-m2r-in* q))
                                     (setf (aref *aot-m2r-in* q) nv)
                                     (setq lch 1)))))
@@ -5141,6 +5158,7 @@
                  (op (ldb (byte 8 56) w)) (wc (ldb (byte 4 52) w))
                  (f1 (ldb (byte 16 32) w)) (f2 (ldb (byte 16 16) w)) (f3 (ldb (byte 16 0) w)))
             (declare (type u64 w) (type u32 op wc f1 f2 f3))
+            (when (aot-m2r-sp-moved-p w) (return-from aot-shrink-frame-fn 0))
             (cond
               ((and (= op #x20) (= f2 255))
                (let ((off (sext 16 f3)))

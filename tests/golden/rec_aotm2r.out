@@ -13,4 +13,15 @@ fold a slot's pointer loaded again after stl64: ok
 fold a slot's pointer loaded again after cas64: ok
 fold a slot's pointer loaded again after amoxchg64: ok
 kill a store that an acquiring load reads kept, one overwritten gone: ok
+m2r a store below an address given to a call kept: ok
+m2r a store kept, the address past every slot that is named: ok
+m2r a slot below an address that a store goes through not promoted: ok
+m2r an address in a slot that is read again: all kept: ok
+m2r no address: a dead store gone, a slot in a register: ok
+m2r an address only stored where nobody reads: gone: ok
+m2r r255 stored in the frame: all kept: ok
+m2r r255 loaded from the frame: all kept: ok
+m2r a store to the caller's frame kept: ok
+m2r a store by r255 without a frame kept: ok
+m2r a slot read where the code is entered from outside not promoted: ok
 [exit 0]

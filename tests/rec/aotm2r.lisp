@@ -137,3 +137,60 @@
   (aot-kill-dead-frame-stores)
   (aotm2r-check "kill a store that an acquiring load reads kept, one overwritten gone"
                 (and (not (aotm2r-emptied-p 2)) (aotm2r-emptied-p 4) (not (aotm2r-emptied-p 5)))))
+
+;; 7. One address of the frame out, and every slot is memory: the words do not say where its object begins. The frame
+;; below is 48 bytes, the link at 0; each program's words of interest are given by their index.
+(defun aotm2r-frame-check (label program stay gone &key entered)
+  "The pass over PROGRAM: the words STAY are as they were, the words GONE emptied or in a register. ENTERED: a word that
+   is entered from outside, as a landing pad is."
+  (let* ((n (aotm2r-setup program)) (was (loop for i in stay collect (aot-word (+ +aot-load+ (* 8 i))))))
+    (when entered
+      (mem-write 8 (+ +aot-mark+ entered) (logior (mem-read 8 (+ +aot-mark+ entered)) 17)))
+    (aot-mem2reg-fn 0 n)
+    (aotm2r-check label
+                  (and (loop for i in stay for w in was
+                             always (and (not (aotm2r-emptied-p i)) (= w (aot-word (+ +aot-load+ (* 8 i))))))
+                       (loop for i in gone always (or (aotm2r-emptied-p i) (= (aotm2r-op i) #x18)))))))
+
+(aotm2r-frame-check "m2r a store below an address given to a call kept"
+  '((addi 255 255 -48) (st64 254 0 255) (st64 1 16 255) (st64 2 24 255) (addi 0 255 24) (call f) f
+    (ld64 254 0 255) (addi 255 255 48) (jr 254))
+  '(2 3 4) '())
+(aotm2r-frame-check "m2r a store kept, the address past every slot that is named"
+  '((addi 255 255 -48) (st64 254 0 255) (st64 1 16 255) (addi 0 255 24) (call f) f
+    (ld64 254 0 255) (addi 255 255 48) (jr 254))
+  '(2 3) '())
+(aotm2r-frame-check "m2r a slot below an address that a store goes through not promoted"
+  '((addi 255 255 -48) (st64 1 16 255) (addi 9 255 24) (st64 2 -8 9) (ld64 0 16 255) (addi 255 255 48) (jr 254))
+  '(1 2 3 4) '())
+(aotm2r-frame-check "m2r an address in a slot that is read again: all kept"
+  '((addi 255 255 -48) (st64 1 16 255) (addi 9 255 24) (st64 9 32 255) (ld64 8 32 255) (ld64 0 -8 8)
+    (addi 255 255 48) (jr 254))
+  '(1 2 3 4 5) '())
+;; what does not go out does not stay: no address, or one that ends in a slot nobody reads
+(aotm2r-frame-check "m2r no address: a dead store gone, a slot in a register"
+  '((addi 255 255 -48) (st64 1 16 255) (st64 2 24 255) (ld64 0 24 255) (addi 255 255 48) (jr 254))
+  '() '(1 2 3))
+(aotm2r-frame-check "m2r an address only stored where nobody reads: gone"
+  '((addi 255 255 -48) (addi 9 255 24) (st64 9 32 255) (st64 1 16 255) (st64 2 24 255) (ld64 0 24 255)
+    (addi 255 255 48) (jr 254))
+  '() '(1 2 3 4 5))
+;; r255 as a value (setjmp's store, longjmp's load, folded to an offset of the frame)
+(aotm2r-frame-check "m2r r255 stored in the frame: all kept"
+  '((addi 255 255 -48) (st64 1 16 255) (st64 255 24 255) (ld64 9 24 255) (ld64 0 16 9) (addi 255 255 48) (jr 254))
+  '(1 2 3 4) '())
+(aotm2r-frame-check "m2r r255 loaded from the frame: all kept"
+  '((addi 255 255 -48) (st64 1 16 255) (ld64 255 24 255) (addi 255 255 48) (jr 254))
+  '(1 2) '())
+;; above the frame that the function made is its caller's
+(aotm2r-frame-check "m2r a store to the caller's frame kept"
+  '((addi 255 255 -48) (st64 1 64 255) (st64 2 24 255) (addi 255 255 48) (jr 254))
+  '(1) '(2))
+(aotm2r-frame-check "m2r a store by r255 without a frame kept"
+  '((st64 1 16 255) (li 0 1) (jr 254))
+  '(0) '())
+;; a landing pad reads what was stored before the call that it belongs to: no register is the frame's there
+(aotm2r-frame-check "m2r a slot read where the code is entered from outside not promoted"
+  '((addi 255 255 -48) (st64 254 0 255) (st64 1 16 255) (call f) f (ld64 254 0 255) (addi 255 255 48) (jr 254)
+    (ld64 0 16 255) (ld64 254 0 255) (addi 255 255 48) (jr 254))
+  '(2 7) '() :entered 7)
