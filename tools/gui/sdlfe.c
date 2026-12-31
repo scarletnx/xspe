@@ -427,7 +427,10 @@ GScreen *xp_lend(XpView *v, char *msg, size_t msgsize)
 			SDL_GetRendererName(v->ren), side);
 	}
 	float scale = SDL_GetWindowDisplayScale(v->win);
-	return gs_open(w, h, xp_refresh_mhz(v), scale > 0 ? (int)(scale * 160 + 0.5f) : 0, side, msg, msgsize);
+	GScreen *g = gs_open(w, h, xp_refresh_mhz(v), scale > 0 ? (int)(scale * 160 + 0.5f) : 0, side, msg, msgsize);
+	if (g && msg[0])
+		fprintf(stderr, "xmb: %s\n", msg);
+	return g;
 }
 
 #ifdef __linux__
@@ -453,7 +456,7 @@ static int SDLCALL play_read(void *arg)
 }
 
 /* the app goes behind another or comes back: SDL stops this thread there until then (Android), so the kit is told from
-   the event's own place */
+   the event's own place. The focus is the game's only when its picture has the window (gs_front) */
 static bool SDLCALL play_watch(void *arg, SDL_Event *e)
 {
 	XpView *v = arg;
@@ -484,18 +487,22 @@ static void SDLCALL play_more(void *arg, SDL_AudioStream *snd, int amount, int t
 		gs_sound_taken(g, 0, 1);
 }
 
+/* SDL's audio thread is out of play_more once this returns, and calls it no more */
+static void play_silence(void *arg)
+{
+	XpView *v = arg;
+	if (v->play.snd)
+		SDL_DestroyAudioStream(v->play.snd); /* its device with it */
+	v->play.snd = NULL;
+}
+
 /* the kit's sound, when it opened its ring or ended it */
 static void play_sound(XpView *v)
 {
 	static const SDL_AudioFormat formats[4] = {SDL_AUDIO_S16LE, SDL_AUDIO_S16BE, SDL_AUDIO_S8, SDL_AUDIO_U8};
 	int rate, format, frames = 0;
 	SDL_AudioSpec spec, dev;
-	if (!gs_sound(v->play.g, &rate, &format))
-		return;
-	if (v->play.snd)
-		SDL_DestroyAudioStream(v->play.snd); /* its device with it */
-	v->play.snd = NULL;
-	if (!rate)
+	if (!gs_sound(v->play.g, &rate, &format, play_silence, v) || !rate)
 		return;
 	spec.freq = rate, spec.format = formats[format], spec.channels = 2;
 	if (!SDL_InitSubSystem(SDL_INIT_AUDIO) ||
@@ -551,7 +558,7 @@ static void play_front(XpView *v)
 	for (int i = 0; i < CTIL_HID_SLOTS; i++)
 		if (v->play.pads[i])
 			play_pad(v, i);
-	gs_flags(v->play.g, 0, MENUSCR_FOCUS);
+	gs_front(v->play.g, 1);
 }
 
 /* the menu has the window again; the game keeps its screen, and nothing is pressed in it */
@@ -560,7 +567,7 @@ static void play_behind(XpView *v)
 	if (!v->play.front)
 		return;
 	v->play.front = 0;
-	gs_flags(v->play.g, MENUSCR_FOCUS, 0);
+	gs_front(v->play.g, 0);
 	gs_release(v->play.g);
 	memset(v->play.down, 0, sizeof v->play.down);
 	v->play.mouse = 0;

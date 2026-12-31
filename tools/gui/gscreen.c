@@ -42,6 +42,7 @@ struct GScreen {
 	uint32_t own;		   /* the slot that this side reads */
 	uint32_t event_head;
 	int bad;
+	int front;		   /* the game has the window, not the menu: read on the system's thread too */
 	struct {
 		uint32_t serial, ring, frame, at, taken; /* the kit's opening as checked, where in its ring this side is */
 	} snd;
@@ -54,47 +55,63 @@ static uint64_t now_ns(void)
 	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
 
+/* the memory for three pictures of SIDE x SIDE dots -> 0, or -1 with the reason in WHY. A program of 32 bits has 4 GiB of
+   addresses, and the kit maps the same memory beside its guest's: the pictures take an eighth of them at most */
+static int gs_map(GScreen *g, int side, char *why, size_t whysize)
+{
+	uint32_t slot = ((uint32_t)side * (uint32_t)side * 4u + 0xFFFFu) & ~0xFFFFu;
+	uint64_t total = menuscr_total(g->area, slot);
+	void *p;
+	if (total > SIZE_MAX / 8) {
+		snprintf(why, whysize, "%llu bytes are more than an eighth of this program's addresses", (unsigned long long)total);
+		return -1;
+	}
+	if (ftruncate(g->fd, (off_t)total)) {
+		snprintf(why, whysize, "a shared memory of %llu bytes: %s", (unsigned long long)total, strerror(errno));
+		return -1;
+	}
+	p = mmap(NULL, (size_t)total, PROT_READ | PROT_WRITE, MAP_SHARED, g->fd, 0);
+	if (p == MAP_FAILED) {
+		snprintf(why, whysize, "%llu bytes do not map: %s", (unsigned long long)total, strerror(errno));
+		return -1;
+	}
+	g->m = p, g->bytes = (size_t)total, g->slot_bytes = slot;
+	return 0;
+}
+
 GScreen *gs_open(int w, int h, int refresh_mhz, int dpi, int side, char *msg, size_t msgsize)
 {
 	GScreen *g = calloc(1, sizeof *g);
-	int sv[2] = {-1, -1};
+	int sv[2] = {-1, -1}, got;
+	char why[160] = "", again[160];
+	if (msgsize)
+		msg[0] = 0;
 	if (!g) {
 		snprintf(msg, msgsize, "no memory");
 		return NULL;
 	}
 	g->fd = g->sock = g->kit_sock = -1;
+	g->front = 1;
 	/* a slot holds the largest picture that can be shown; its words are 32 bits, so 32767 x 32767 at most */
 	if (side < 1 || side > 32767)
 		side = side < 1 ? 1 : 32767;
 	g->area = menuscr_area();
-	g->slot_bytes = ((uint32_t)side * (uint32_t)side * 4u + 0xFFFFu) & ~0xFFFFu;
-	uint64_t total = menuscr_total(g->area, g->slot_bytes);
-	g->bytes = (size_t)total;
-	if (g->bytes != total) {
-		snprintf(msg, msgsize, "pictures of %dx%d dots take %llu bytes: too many for this program", side, side,
-			 (unsigned long long)total);
-		goto fail;
-	}
 	g->fd = (int)syscall(SYS_memfd_create, "xspe-screen", MFD_CLOEXEC | MFD_ALLOW_SEALING);
 	if (g->fd < 0) {
 		snprintf(msg, msgsize, "memfd_create: %s", strerror(errno));
 		goto fail;
 	}
-	if (ftruncate(g->fd, (off_t)total)) {
-		snprintf(msg, msgsize, "a shared memory of %llu bytes: %s", (unsigned long long)total, strerror(errno));
-		goto fail;
-	}
+	for (got = side; gs_map(g, got, got == side ? why : again, sizeof why); got /= 2)
+		if (got == 1) {
+			snprintf(msg, msgsize, "no room for pictures of %dx%d dots (%s), nor for any smaller", side, side, why);
+			goto fail;
+		}
+	if (got != side)
+		snprintf(msg, msgsize, "the game's pictures have at most %dx%d dots, not %dx%d: %s", got, got, side, side, why);
 	if (fcntl(g->fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL)) {
 		snprintf(msg, msgsize, "the shared memory cannot be sealed: %s", strerror(errno));
 		goto fail;
 	}
-	void *p = mmap(NULL, g->bytes, PROT_READ | PROT_WRITE, MAP_SHARED, g->fd, 0);
-	if (p == MAP_FAILED) {
-		snprintf(msg, msgsize, "the shared memory of %llu bytes does not map: %s", (unsigned long long)total,
-			 strerror(errno));
-		goto fail;
-	}
-	g->m = p;
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv)) {
 		snprintf(msg, msgsize, "socketpair: %s", strerror(errno));
 		goto fail;
@@ -182,12 +199,13 @@ int gs_take(GScreen *g, const uint32_t **px, int *w, int *h, char *msg, size_t m
 	return 1;
 }
 
-int gs_sound(GScreen *g, int *rate, int *format)
+int gs_sound(GScreen *g, int *rate, int *format, void (*stop)(void *arg), void *arg)
 {
 	struct menuscr_sound *s = &g->m->sound;
 	uint32_t serial = menuscr_load(&s->serial), r, f, b, ring;
 	if (serial == g->snd.serial)
 		return 0;
+	stop(arg);
 	g->snd.serial = serial;
 	g->snd.ring = 0;
 	*rate = 0;
@@ -246,9 +264,20 @@ void gs_display(GScreen *g, int w, int h, int refresh_mhz)
 
 void gs_flags(GScreen *g, uint32_t clear, uint32_t set)
 {
-	/* the back end's thread and its system's (the app goes to the background) write it */
-	__atomic_fetch_and(&g->m->flags, ~clear, __ATOMIC_ACQ_REL);
-	__atomic_fetch_or(&g->m->flags, set, __ATOMIC_ACQ_REL);
+	/* the back end's thread and its system's (the app goes to the background) write it, each change whole */
+	uint32_t old = __atomic_load_n(&g->m->flags, __ATOMIC_SEQ_CST), f;
+	do
+		f = (old & ~clear) | (set & ~(__atomic_load_n(&g->front, __ATOMIC_SEQ_CST) ? 0 : (uint32_t)MENUSCR_FOCUS));
+	while (!__atomic_compare_exchange_n(&g->m->flags, &old, f, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+	/* the menu came in front meanwhile, and took the focus away before this gave it */
+	if ((f & MENUSCR_FOCUS) && !__atomic_load_n(&g->front, __ATOMIC_SEQ_CST))
+		__atomic_fetch_and(&g->m->flags, ~(uint32_t)MENUSCR_FOCUS, __ATOMIC_SEQ_CST);
+}
+
+void gs_front(GScreen *g, int front)
+{
+	__atomic_store_n(&g->front, front, __ATOMIC_SEQ_CST);
+	gs_flags(g, front ? 0 : MENUSCR_FOCUS, front ? MENUSCR_FOCUS : 0);
 }
 
 void gs_pad(GScreen *g, int slot, int connected, uint32_t buttons, const int16_t axis[MENUSCR_AXES])
@@ -307,12 +336,16 @@ int gs_take(GScreen *g, const uint32_t **px, int *w, int *h, char *msg, size_t m
 	snprintf(msg, msgsize, "no screen");
 	return -1;
 }
-int gs_sound(GScreen *g, int *rate, int *format) { return (void)g, (void)rate, (void)format, 0; }
+int gs_sound(GScreen *g, int *rate, int *format, void (*stop)(void *arg), void *arg)
+{
+	return (void)g, (void)rate, (void)format, (void)stop, (void)arg, 0;
+}
 void gs_sound_device(GScreen *g, int burst_us, const char *why) { (void)g, (void)burst_us, (void)why; }
 unsigned gs_sound_get(GScreen *g, const uint8_t **p, unsigned want) { return (void)g, (void)p, (void)want, 0; }
 void gs_sound_taken(GScreen *g, unsigned n, int last) { (void)g, (void)n, (void)last; }
 void gs_display(GScreen *g, int w, int h, int refresh_mhz) { (void)g, (void)w, (void)h, (void)refresh_mhz; }
 void gs_flags(GScreen *g, uint32_t clear, uint32_t set) { (void)g, (void)clear, (void)set; }
+void gs_front(GScreen *g, int front) { (void)g, (void)front; }
 void gs_pad(GScreen *g, int slot, int connected, uint32_t buttons, const int16_t axis[MENUSCR_AXES])
 {
 	(void)g, (void)slot, (void)connected, (void)buttons, (void)axis;

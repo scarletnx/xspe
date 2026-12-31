@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -178,6 +179,8 @@ static int kit(const char *what)
 		printf("shows %d\n", kit_show(64, 48, 0));
 		kit_wait(CTIL_WIN_EV_MINIMISE);
 		printf("flags %x\n", CTIL_N(host_win_get)(0, CTIL_WIN_GET_FLAGS) & (CTIL_WIN_FOCUS | CTIL_WIN_MINIMISED));
+		kit_wait(CTIL_WIN_EV_FOCUS);
+		printf("in front %x\n", CTIL_N(host_win_get)(0, CTIL_WIN_GET_FLAGS) & (CTIL_WIN_FOCUS | CTIL_WIN_MINIMISED));
 	}
 	return 0;
 }
@@ -232,6 +235,26 @@ static GScreen *screen(int side)
 		printf("FAIL gs_open: %s\n", msg);
 		exit(1);
 	}
+	CHECK(!msg[0], "said of a screen with room: %s", msg);
+	return g;
+}
+
+/* a program with ROOM bytes of addresses left asks for pictures of SIDE dots -> the screen, or NULL, with the words */
+static GScreen *cramped(size_t room, int side, char *msg, size_t msgsize)
+{
+	struct rlimit was, l;
+	unsigned long pages = 0;
+	FILE *f = fopen("/proc/self/statm", "r");
+	GScreen *g;
+	if (!f || fscanf(f, "%lu", &pages) != 1 || getrlimit(RLIMIT_AS, &was)) {
+		printf("FAIL no size of this program\n");
+		exit(1);
+	}
+	fclose(f);
+	l = was, l.rlim_cur = (rlim_t)pages * (rlim_t)sysconf(_SC_PAGESIZE) + room;
+	CHECK(!setrlimit(RLIMIT_AS, &l), "setrlimit: %s", strerror(errno));
+	g = gs_open(1280, 720, 60000, 160, side, msg, msgsize);
+	setrlimit(RLIMIT_AS, &was);
 	return g;
 }
 
@@ -259,12 +282,29 @@ static int listen_to(GScreen *g, unsigned bytes, unsigned bite, uint16_t *at)
 	return 0;
 }
 
-/* the kit's next ring -> its rate */
-static int ring(GScreen *g, int *format)
+/* a device whose thread is between gs_sound_get and gs_sound_taken, with HELD bytes, when it is told to stop */
+struct device {
+	GScreen *g;
+	unsigned held;
+	int stops;
+};
+static void device_stop(void *arg)
 {
-	int rate = -1;
-	for (int i = 0; i < 5000 && !gs_sound(g, &rate, format); i++)
+	struct device *d = arg;
+	d->stops++;
+	gs_sound_taken(d->g, d->held, 0);
+	d->held = 0;
+}
+
+/* the kit's next ring -> its rate */
+static int ring(struct device *d, int *format)
+{
+	int rate = -1, stops = d->stops;
+	for (int i = 0; i < 5000 && !gs_sound(d->g, &rate, format, device_stop, d); i++) {
+		CHECK(d->stops == stops, "a device stopped with no new ring");
 		usleep(1000);
+	}
+	CHECK(d->stops == stops + 1, "the device was stopped %d times", d->stops - stops);
 	return rate;
 }
 
@@ -387,29 +427,36 @@ int main(int argc, char **argv)
 	CHECK((st = proc_wait(p)) == 0, "exit %d", st);
 	close(fd);
 
-	/* the app in the background: the machine runs on, which it says, and comes back */
+	/* the app in the background: the machine runs on, which it says, and comes back; to the menu first, which had been
+	   in front of the game when the app went, so the keys are not the game's until its picture has the window */
 	g = screen(1024);
 	p = start(g, "away", &fd);
 	packet(g);
+	gs_front(g, 0);
 	gs_flags(g, MENUSCR_FOCUS, MENUSCR_BACKGROUND);
 	hear(fd, "shows 0\n");
 	snprintf(want, sizeof want, "flags %x\n", (unsigned)CTIL_WIN_MINIMISED);
 	SAYS(want);
 	SAYS("the app is in the background: the machine runs on");
 	gs_flags(g, MENUSCR_BACKGROUND, MENUSCR_FOCUS);
+	hear(fd, "in front again\nflags 0\n");
+	gs_front(g, 1);
 	hear(fd, NULL);
-	snprintf(want, sizeof want, "flags %x\n", (unsigned)CTIL_WIN_FOCUS);
+	snprintf(want, sizeof want, "in front %x\n", (unsigned)CTIL_WIN_FOCUS);
 	SAYS(want);
 	CHECK((st = proc_wait(p)) == 0, "exit %d", st);
 	close(fd);
 	gs_close(g);
 
-	/* the flags PAUSE and EXIT: the window's state has the first, the second is its close */
+	/* the flags PAUSE and EXIT: the window's state has the first, the second is its close. A phone's app that goes to the
+	   background asks for the pause with it, and the words are of a machine that stands still */
 	g = screen(1024);
 	p = start(g, "paused", &fd);
-	gs_flags(g, 0, MENUSCR_PAUSE);
+	gs_flags(g, MENUSCR_FOCUS, MENUSCR_BACKGROUND | MENUSCR_PAUSE);
 	hear(fd, "paused\n");
-	gs_flags(g, MENUSCR_PAUSE, 0);
+	SAYS("window: menu: the app is in the background: the machine stands still until it is back\n");
+	CHECK(!strstr(said, "runs on"), "a machine that stands still runs on: %s", said);
+	gs_flags(g, MENUSCR_BACKGROUND | MENUSCR_PAUSE, MENUSCR_FOCUS);
 	hear(fd, "goes on\n");
 	gs_flags(g, 0, MENUSCR_EXIT);
 	hear(fd, NULL);
@@ -423,19 +470,25 @@ int main(int argc, char **argv)
 	{
 		uint16_t at = 0;
 		int f = -1;
-		CHECK((n = ring(g, &f)) == 48000 && f == 0, "the ring's rate %d, format %d", n, f);
+		struct device d = {g, 0, 0};
+		const uint8_t *b;
+		CHECK((n = ring(&d, &f)) == 48000 && f == 0, "the ring's rate %d, format %d", n, f);
 		gs_sound_device(g, 10000, NULL);
 		CHECK(!listen_to(g, 100 * 480 * 4, 1000, &at), "the sound stopped at frame %u", at);
 		hear(fd, "underruns 0\n");
 		gs_flags(g, MENUSCR_FOCUS, MENUSCR_BACKGROUND);
+		/* its thread took a piece, and has not said so yet when the kit opens the next ring */
+		for (n = 0; n < 5000 && !(d.held = gs_sound_get(g, &b, 1024)); n++)
+			usleep(1000);
+		CHECK(d.held, "no sound after the first second");
 		hear(fd, "rate 0\n");
-		CHECK((n = ring(g, &f)) == 44100 && f == 0, "the second ring's rate %d, format %d", n, f);
+		CHECK((n = ring(&d, &f)) == 44100 && f == 0, "the second ring's rate %d, format %d", n, f);
 		gs_sound_device(g, 10000, NULL);
 		gs_flags(g, MENUSCR_BACKGROUND, MENUSCR_FOCUS);
 		at = 0;
 		CHECK(!listen_to(g, 50 * 480 * 4, 4096, &at), "the second ring stopped at frame %u", at);
 		hear(fd, "closed\n");
-		CHECK((n = ring(g, &f)) == 0, "the ended sound's rate %d", n);
+		CHECK((n = ring(&d, &f)) == 0, "the ended sound's rate %d", n);
 	}
 	gs_ask_close(g);
 	hear(fd, NULL);
@@ -472,6 +525,17 @@ int main(int argc, char **argv)
 	snprintf(want, sizeof want, "the kit has version 78 of the shared screen (4321 bytes), this menu version %d (%u bytes)",
 		 MENUSCR_VERSION, (unsigned)sizeof(struct menuscr));
 	CHECK(n == -1 && strstr(msg, want), "the menu's words: %d %s", n, msg);
+	gs_close(g);
+
+	/* the pictures of a card's largest texture find no room: the largest that do, and both numbers are said */
+	g = cramped((size_t)900 << 20, 16384, msg, sizeof msg);
+	n = sizeof(void *) == 4 ? 4096 : 8192; /* three of 768 MiB fit in 900, and are more than an eighth of 4 GiB */
+	snprintf(want, sizeof want, "the game's pictures have at most %dx%d dots, not 16384x16384: 32", n, n);
+	CHECK(g && !strncmp(msg, want, strlen(want)), "a screen in 900 MiB: %s", msg);
+	gs_close(g);
+	g = cramped(65536, 16384, msg, sizeof msg);
+	CHECK(!g && strstr(msg, "no room for pictures of 16384x16384 dots (32") && strstr(msg, "nor for any smaller"),
+	      "a screen in 64 KiB: %s", msg);
 	gs_close(g);
 
 	/* no screen at all */

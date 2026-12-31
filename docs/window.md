@@ -601,19 +601,25 @@ window and for the input. It builds on Linux, so a test needs no phone.
 - **Pictures.** Three slots: the kit draws in one, the menu shows another, and one atomic exchange of the third (`mid`)
   passes a finished picture on. Neither side waits for the other. The menu shows the newest whole picture and skips
   older ones. A kit that dies in the middle of a picture leaves the last whole one. The slots are sparse: only the pages
-  that a picture touches are memory. A picture larger than a slot is refused with both sizes.
+  that a picture touches are memory. A picture larger than a slot is refused with both sizes. A slot holds the largest
+  texture of the menu's renderer, or half its side as often as it takes until three slots find room among the addresses
+  of the program: 4 GiB for a 32-bit app, of which the kit needs most for its guest. The menu says both sizes then.
 - **The socket** carries one small packet for each picture, which wakes the menu, and it tells each side when the other
   is gone. The kit that loses its menu gets a close, as from a window. It also leaves room for descriptors of a picture
   in the GPU's memory (`SCM_RIGHTS`), which nothing uses yet.
 - **Input.** The menu writes its gamepads, the keyboard, the fingers and the mouse into the same memory, and
   `XSPE_INPUT_HOST=menu` reads them in place ([hid.md](hid.md)).
 - **Sound.** `XSPE_AUDIO_HOST=menu` (`auto`'s choice with this window) stores the mixed periods into a ring in the same
-  memory, and the thread of the menu's own sound device takes them from there ([audio.md](audio.md)).
+  memory, and the thread of the menu's own sound device takes them from there ([audio.md](audio.md)). The menu stops that
+  thread before it reads a new opening of the ring, whose size and place the thread uses (`gs_sound`).
 - **Pause and exit** are two flags of the menu's (`MENUSCR_PAUSE`, `MENUSCR_EXIT`). While the first is set the machine
   stands still at its next turn and its window is still tended (`run-paused`, src/run/machine.lisp). The second is the
-  window's close: the run ends, its files are written, the process exits.
-- **In the background** the app cannot draw. The kit's window is minimised, as on the other window hosts, and the kit
-  says once that the machine runs on.
+  window's close: the run ends, its files are written, the process exits. A pause that is over before the machine has come
+  to rest does not end the run.
+- **In the background** the app cannot draw. The kit's window is minimised, as on the other window hosts. A phone's menu
+  asks for the pause with it, a desktop's does not, and the kit says once whether the machine stands still or runs on.
+- **The focus** (`MENUSCR_FOCUS`) is the game's only while its picture has the window (`gs_front`): an app that comes back
+  from behind another may show its menu.
 - **Another menu**, in another language, needs no C of this one's. The places of all words stand at the head of menuscr.h
   (tests/window/menuscr_layout.c holds them), and the only step that is no plain load or store is the exchange of `mid`.
 - **Its limit.** The menu shows pictures in memory, so the GPU hosts are those that give one: `sw` and the raw ones
@@ -726,7 +732,10 @@ Without the menu (no `--menu-screen`) such a kit runs only without a picture
 - `window_sdl3_{1,2}`: the same on SDL's offscreen driver (no readback).
 - `window_menuscr_layout`: the place of every word of the menu's screen, and its three slots.
 - `window_menuscr`: both sides of the menu's screen in two processes (tools/gui/gscreen.c, winmenu.c, hidmenu.c): the
-  newest picture, the devices, a kit that dies in a picture, a menu that dies, the background, pause and exit, other versions.
+  newest picture, the devices, a kit that dies in a picture, a menu that dies, the background, pause and exit, a sound
+  device that is in the middle of the ring before, pictures that find no room, other versions. `window_menuscr_32`: the
+  same as 32-bit programs, where the compiler makes them.
+- `run_goeson`, its case `pause`: a pause that is over before the machine has come to rest (tests/run/goeson.lisp).
 - `window_win_raw_{1,2}`: the same for win_raw, built by winegcc and run by wine on an Xvfb of its own
   (`XSPE_TEST_WIN_WINEPREFIX`; without it, compiled only). The GDI's pixels are read back (GetPixel), the close is a
   WM_CLOSE from another thread, and 1000 pumps after an SC_MOVE must each return within 1 ms. No Vulkan check.

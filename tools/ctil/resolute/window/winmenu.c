@@ -9,8 +9,9 @@
  *
  * The command ISA (docs/hostisa.md, src/hostisa/window/menu.lisp): the show swaps the slot drawn with the shared word
  * MID and sends one packet, neither waits; the pump reads the menu's words in place and the socket without a wait. The
- * menu behind another app: the machine runs on, as with every other window host, its pictures are not shown, and that
- * is said. The menu gone: the socket's end closes, and that is the window's close.
+ * menu behind another app: its pictures are not shown, and the machine runs on, as with every other window host, or
+ * stands still when the menu asks for that too (a phone's does); which of the two is said. The menu gone: the socket's
+ * end closes, and that is the window's close.
  *
  * Built only with XSPE_WINDOW_HOST=menu (CTIL_WINDOW_MENU).
  */
@@ -172,9 +173,10 @@ static void menu_words(uint64_t ns)
 	if ((f ^ wm.flags) & MENUSCR_BACKGROUND) {
 		int away = (f & MENUSCR_BACKGROUND) != 0;
 		CTIL_N(win_note)(0, CTIL_WIN_EV_MINIMISE, (uint32_t)away, ns);
-		fprintf(stderr, away ? "window: menu: the app is in the background: the machine runs on, its pictures are not "
-				       "shown\n"
-				     : "window: menu: the app is in front again\n");
+		fprintf(stderr, "window: menu: the app is %s\n",
+			!away		    ? "in front again"
+			: f & MENUSCR_PAUSE ? "in the background: the machine stands still until it is back"
+					    : "in the background: the machine runs on, its pictures are not shown");
 	}
 	if ((f ^ wm.flags) & MENUSCR_PAUSE)     /* the run loop's to obey (src/run/machine.lisp) */
 		CTIL_N(win_flags)(0, f & MENUSCR_PAUSE ? 0 : CTIL_WIN_PAUSED, f & MENUSCR_PAUSE ? CTIL_WIN_PAUSED : 0);

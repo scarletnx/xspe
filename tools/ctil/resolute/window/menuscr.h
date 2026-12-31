@@ -79,23 +79,27 @@ enum {
 	MENUSCR_SOUND_WAITS = 0, MENUSCR_SOUND_PLAYS = 1, MENUSCR_SOUND_NONE = 2
 };
 
+/* a time: at a multiple of 8 on every machine, as it is here (i386 would put 4 into a struct's own alignment, and then
+   its atomic load is a call) */
+typedef uint64_t menuscr_ns __attribute__((aligned(8)));
+
 struct menuscr_pad {
 	uint32_t connected, buttons;    /* hid.h CTIL_HID_* */
 	int32_t axis[MENUSCR_AXES];     /* -32768..32767, y down; lt and rt 0..32767 */
-	uint64_t ns;                    /* its newest event, CLOCK_MONOTONIC */
+	menuscr_ns ns;                  /* its newest event, CLOCK_MONOTONIC */
 };
 
 struct menuscr_event {
 	uint32_t kind, a;
 	int32_t x, y;
-	uint64_t ns;                    /* CLOCK_MONOTONIC */
+	menuscr_ns ns;                  /* CLOCK_MONOTONIC */
 };
 
 struct menuscr_picture {
 	uint32_t width, height;
 	uint32_t format;                /* MENUSCR_RGBX8 */
 	uint32_t seq;                   /* the picture's number: SHOWN once it was given, from 1 on */
-	uint64_t ns;                    /* when the kit gave it, CLOCK_MONOTONIC */
+	menuscr_ns ns;                  /* when the kit gave it, CLOCK_MONOTONIC */
 };
 
 struct menuscr_sound {

@@ -13,7 +13,8 @@
 
 typedef struct GScreen GScreen;
 
-/* a screen of W x H dots, REFRESH_MHZ and DPI (0: unknown), whose pictures have at most SIDE dots in each direction
+/* a screen of W x H dots, REFRESH_MHZ and DPI (0: unknown), whose pictures have at most SIDE dots in each direction,
+   or half as many as often as it takes until they find room: then MSG says both numbers and why, else it is empty
    -> NULL with the reason in MSG */
 GScreen *gs_open(int w, int h, int refresh_mhz, int dpi, int side, char *msg, size_t msgsize);
 /* the two descriptors that the kit inherits (proc_start_fds), for its --menu-screen FD,FD */
@@ -31,8 +32,10 @@ int gs_shown(const GScreen *g);
 int gs_take(GScreen *g, const uint32_t **px, int *w, int *h, char *msg, size_t msgsize);
 
 /* the kit's sound: 1 when it opened its ring anew, or ended it (RATE 0), since the last call: s16le, s16be, s8 or u8
-   (FORMAT 0 to 3), two channels. The device's answer: how much time it takes at once, or why there is none (WHY) */
-int gs_sound(GScreen *g, int *rate, int *format);
+   (FORMAT 0 to 3), two channels. STOP(ARG) ends the device of the ring before, and returns once its thread takes no
+   more: it is called first, since that thread reads what this changes. The device's answer: how much time it takes at
+   once, or why there is none (WHY) */
+int gs_sound(GScreen *g, int *rate, int *format, void (*stop)(void *arg), void *arg);
 void gs_sound_device(GScreen *g, int burst_us, const char *why);
 /* the device's thread: the next of the bytes in the ring, at most WANT, in one piece at *P -> their number, 0 none; and
    then that they are taken. LAST: the device wanted more than there was */
@@ -40,9 +43,11 @@ unsigned gs_sound_get(GScreen *g, const uint8_t **p, unsigned want);
 void gs_sound_taken(GScreen *g, unsigned n, int last);
 
 /* what the kit reads: the display's size and rate, the state (MENUSCR_FOCUS ...), a pad, an event (KIND, A, X, Y by
-   menuscr.h; a key is marked in the keys down too), the wish that it ends */
+   menuscr.h; a key is marked in the keys down too), the wish that it ends. MENUSCR_FOCUS stays off while the menu is in
+   front of the game (gs_front), whoever sets it: an app that comes back from behind another may show its menu */
 void gs_display(GScreen *g, int w, int h, int refresh_mhz);
 void gs_flags(GScreen *g, uint32_t clear, uint32_t set);
+void gs_front(GScreen *g, int front);
 void gs_pad(GScreen *g, int slot, int connected, uint32_t buttons, const int16_t axis[MENUSCR_AXES]);
 void gs_event(GScreen *g, uint32_t kind, uint32_t a, int x, int y);
 /* no key, no finger, no button is down any more (the menu is in front of the game) */
