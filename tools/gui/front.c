@@ -2547,7 +2547,7 @@ int fe_read_children(Fe *a)
 		fe_find_games(a);
 		got = 1;
 	}
-	if (a->r.pid && a->rstop && a->screen && proc_monotonic_ms() - a->rstop > GAME_STOP_MS) {
+	if (a->r.pid && a->screen && gs_late(a->rstop, proc_monotonic_ms(), GAME_STOP_MS)) {
 		char s[160];
 		snprintf(s, sizeof s, "== the game has not ended %d ms after it was asked to: it is stopped", (int)GAME_STOP_MS);
 		fe_log_add(a, s);

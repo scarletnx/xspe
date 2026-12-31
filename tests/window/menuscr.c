@@ -341,6 +341,9 @@ int main(int argc, char **argv)
 	hear(fd, "shown\n");
 	SAYS("open 0 available 1");
 	SAYS("display 1280 x 720");
+	/* the time a kit has for its end: a stop asked for on an even millisecond is kept as the next one */
+	CHECK(!gs_late(0, 9000, 5000) && !gs_late(1001, 1000, 5000) && !gs_late(1001, 6001, 5000) && gs_late(1001, 6002, 5000),
+	      "the time for the end: %d %d", gs_late(1001, 1000, 5000), gs_late(1001, 6002, 5000));
 	CHECK(gs_shown(g), "no picture counted");
 	n = gs_take(g, &px, &w, &h, msg, sizeof msg);
 	CHECK(n == 1 && w == 64 && h == 48 && px[0] == 999u << 16 && px[64 * 48 - 1] == (999u << 16) + 64 * 48 - 1,

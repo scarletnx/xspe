@@ -53,5 +53,8 @@ void gs_event(GScreen *g, uint32_t kind, uint32_t a, int x, int y);
 /* no key, no finger, no button is down any more (the menu is in front of the game) */
 void gs_release(GScreen *g);
 void gs_ask_close(GScreen *g);
+/* 1 once a kit that was asked to close at ASKED (ms, 0 never) has had MS for its end by NOW. ASKED is made odd so
+   that it is never 0, and can so be a moment after NOW */
+static inline int gs_late(uint64_t asked, uint64_t now, uint32_t ms) { return asked && now > asked + ms; }
 
 #endif
