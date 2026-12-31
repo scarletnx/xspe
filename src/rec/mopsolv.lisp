@@ -64,6 +64,7 @@
   units          ; (bytes) -> the bytes as they lie, or nil
   only           ; the names of the instructions to try, or nil for all
   without        ; the names of instructions not to take
+  abits          ; the bits of the addresses that A and C hold, where that is less than a word, or nil
   fields         ; (insn) -> its fields ((name position width) ...), where the ISA keeps them elsewhere, or nil
   (code #x4000) (areg #x5100) (creg #x6200))
 
@@ -240,9 +241,13 @@
 
 (defvar *mop-quick* nil "two samples are enough: a slot is being measured, and what comes of it is checked in full")
 
+(defun mop-narrow (m regs)
+  "the values REGS as addresses that A can hold"
+  (dotimes (k (length regs)) (setf (nth k regs) (logand (nth k regs) (1- (ash 1 (mopm-abits m)))))))
+
 (defun mop-holds-1 (m key const bytes steps)
   (let ((wb (/ (mopm-word m) 8)))
-    (dotimes (n (cond (*mop-quick* 2) ((member (first key) '(shl shr)) 24) (t 9)) t)
+    (dotimes (n (cond (*mop-quick* 2) ((member (first key) '(shl shr)) 24) (t 12)) t)
       (let* ((before (mop-state m))
              (edge (case n (1 (1- (ash 1 (1- (mopm-word m))))) (2 (1- (ash 1 (mopm-word m)))) (3 (ash 1 (1- (mopm-word m))))
                      ;; the top bit clear in all three: a shift by W - 1 is not the constant 1
@@ -251,6 +256,10 @@
         ;; 0 in the data registers that KEY does not name: a move on a condition (TriCore's CMOV asks D15) is none
         (when (= n 8)
           (dotimes (k 3) (unless (member (nth k (mopm-names m)) (rest key)) (setf (nth k before) 0))))
+        ;; 0 in those that it does name, both and each: no other sample has it, and X < 1 (TriCore's LT) is X >> 31 but for 0
+        (when (<= 9 n 11)
+          (dolist (r (case n (9 (rest key)) (10 (list (second key))) (t (cddr key))))
+            (let ((k (position r (mopm-names m)))) (when (and k (< k 3)) (setf (nth k before) 0)))))
         ;; the code too, by some bytes and by pages: a constant that is relative to it, or to its page, is none
         (setf (mopm-code m) (+ #x4000 (* 16 (mop-random 4)) (if (and (oddp n) (>= (mopm-word m) 32)) #x40000 0)))
         (mop-put-code m bytes)
@@ -264,6 +273,7 @@
             (when (third key) (setf (nth (position (third key) (mopm-names m)) before) (if up 1 (1- (* 2 top)))))))
         (when (eq (first key) 'jr)
           (setf (nth (position (second key) (mopm-names m)) before) (+ #x7000 (* 16 (mop-random 7)))))
+        (when (and (mopm-abits m) (or (eq (first key) 'jr) (member (second key) '(a c)))) (mop-narrow m before))
         (mop-fill m)
         (when (member (first key) '(ld ldb ldbs ldbm st stb))
           (let ((ea (logand (1- (ash 1 (mopm-word m)))
@@ -441,6 +451,10 @@
               (setq *mop-found* (cons (cons key new) (remove key *mop-found* :key #'car :test #'equal))))))))))
 
 (defun mop-try (m bytes)
+  "one candidate, from one state, and where A holds less than a word, from one of addresses"
+  (or (mop-try-1 m bytes nil) (and (mopm-abits m) (mop-try-1 m bytes t))))
+
+(defun mop-try-1 (m bytes narrow)
   "one candidate, from one state. The bytes it took: the pc's advance"
   (mop-forget-pages)
   (mop-put-code m bytes)
@@ -453,6 +467,7 @@
         (dotimes (n 2)
           (when (member (logand (nth k before) 255) (list (mop-byte (mopm-areg m)) (mop-byte (mopm-creg m))))
             (setf (nth k before) (logxor (nth k before) (ash 8 n)))))))
+    (when narrow (mop-narrow m before))
     (loop for steps from 1 to (1+ (mopm-settle m))
           do (multiple-value-bind (after pc) (mop-run m bytes before steps)
                (unless after (return nil))
@@ -539,10 +554,11 @@
       (dolist (i (isa-insn-list isa))
         (when (mop-wanted-p m i)
           (incf n (mop-search-insn m isa i tails)))))
-    ;; the other registers are only loaded and stored: by the instructions that do it with T0
+    ;; the other registers are only loaded and stored: by the instructions that do it with T0; and moved to an A that no
+    ;; word is loaded in
     (when (nthcdr (mopm-main m) all)
       (setf (mopm-numbers m) (list* (nth 3 all) (nth 4 all) (nthcdr (mopm-main m) all)))
-      (dolist (key '((ld t0 c) (st t0 c)))
+      (dolist (key (append '((ld t0 c) (st t0 c)) (and (mopm-abits m) '((mov a t0)))))
         (let ((x (cdr (assoc key *mop-found* :test #'equal))))
           (when x
             (dolist (isa (mopm-isas m))
@@ -679,13 +695,15 @@
               (setq mask (logior mask (ash (1- (ash 1 (third x))) (second x))))))))))
 
 (defvar *mop-declare-only* nil "MOP-SOLVE leaves its machine in *MOPM* and does no more (tests/xcc/mop/own.lisp)")
-(defmacro mop-solve (name &key isas make step word order file data addr (via nil) (more nil) init (settle 0) nop fix tail units only without fields exc stop start keep wide (regw 7) (align 1) (pad 0))
+(defmacro mop-solve (name &key isas make step word order file data addr pc (via nil) (more nil) init (settle 0) nop fix tail units only without fields abits exc stop start keep wide (regw 7) (align 1) (pad 0))
   "find NAME's operations and print them. DATA: the places of T0 T1 T2, ADDR: of A and C, VIA: a list
    of V, the one that a jump takes where it takes none of these (PowerPC's CTR), MORE: of others that a
    system call takes, each (place number), PLACE a form on CPU,
    or a number in the array FILE; STOP: the place that is not 0 in a machine that halted; INIT forms put CPU in its mode;
+   PC: where the next step runs, if the state's program counter does not say so;
    WITHOUT: names of instructions that hold only by what a program may not count on;
-   FIELDS: a function, an instruction -> ((name position width) ...), for an ISA whose operands are not in its patterns"
+   FIELDS: a function, an instruction -> ((name position width) ...), for an ISA whose operands are not in its patterns;
+   ABITS: A and C are registers for addresses, of these bits: what is put there is no larger"
   (let* ((state (isa-state (find-isa (first isas)))) (c (find-control state))
          (regs (mapcar (lambda (r) (if (integerp r) `((aref ,file ,r) ,r) r)) (append data addr via more)))
          (names (append '(t0 t1 t2 a c) (and via '(v)) (loop for r in more for k from 0 collect (intern (format nil "X~D" k) :core))))
@@ -710,13 +728,13 @@
                                                       (logior (logandc2 (,(rf-slot f) ,cpu) ,mask) (logand (mop-random ,(rf-width f)) ,mask))))))
                  :make (lambda () (let ((,cpu (,make))) ,@init ,cpu))
                  :step (lambda (,cpu) (,step ,cpu))
-                 :pc (lambda (,cpu) ,(getf c :pc))
+                 :pc (lambda (,cpu) ,(or pc (getf c :pc)))
                  :start ,(or start
                              `(lambda (,cpu a) (setf ,(getf c :pc) a ,(getf c :npc) ,(if (integerp n) `(+ a ,n) 'a)
                                                  ,@(when (getf c :nnpc) `(,(getf c :nnpc) (+ a ,(* 2 n))))
                                                  ,@(when (getf c :taken) `(,(getf c :taken) 0)))))
                  :exc (lambda (,cpu) (if (and (eql ,(or exc (exct-place (find-exceptions state))) 0) (eql ,(or stop 0) 0)) 0 1))
-                 :regw ,regw :main ,(if via 6 5) :align ,align :pad ,pad :settle ,settle :nop ',nop :fix ',fix :tail ',tail :units ,units :only ',only :without ',without :fields ,fields)))
+                 :regw ,regw :main ,(if via 6 5) :align ,align :pad ,pad :settle ,settle :nop ',nop :fix ',fix :tail ',tail :units ,units :only ',only :without ',without :fields ,fields :abits ,abits)))
          (setq *mopm* m *mop-wide* ,wide *mop-found* nil *mop-tries* (make-hash-table :test 'equal))
          (cond (*mop-declare-only*)
                ((mop-table ,name) (mop-check m (mop-table ,name)))

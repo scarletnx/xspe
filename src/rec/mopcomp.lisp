@@ -144,7 +144,10 @@
                    (let ((x (mope-set (e 'xori s) (1- (ash 1 w)) w))) (mope-seq w x (e 'bic d s) x))))
           ((or xor add) (e op d s))
           ((ldc stc)
-           (let ((direct (if (eq op 'ldc) (e 'ld d 'c) (e 'st d 'c))))
+           (let ((direct (cond ((eq op 'stc) (e 'st d 'c))
+                               ((e 'ld d 'c))
+                               ;; an address register that no word is loaded in (Cyber 180): through X0
+                               ((eq d 'a) (let ((x (e 'ld 'x0 'c)) (y (e 'mov 'a 'x0))) (and x y (mope-seq w (cons x 1) y)))))))
              (if (and direct (mop-c-bias mach))
                  direct
                  ;; no reach: the address in A. A load of A itself too
