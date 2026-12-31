@@ -40,11 +40,6 @@
     #:rsx-surface-x-alpha #:rsx-surface-abgr-p
     #:rsx-format-bytes #:rsx-derive-texture #:rsx-derive-vertex-texture #:rsx-format-block-side #:rsx-surface-reg
     #:rsx-sample-ops
-    #:+rsx-tex-snorm-scale+ #:+rsx-tex-snorm-half+ #:+rsx-tex-snorm-bias+ #:+rsx-tex-snorm-max+
-    #:+rsx-tex-snorm-floor+
-    #:+rsx-tex-srgb-scale+ #:+rsx-tex-srgb-offset+ #:+rsx-tex-srgb-gain+ #:+rsx-tex-srgb-power+
-    #:+rsx-tex-srgb-threshold+ #:+rsx-tex-expand-scale+ #:+rsx-tex-expand-bias+
-    #:+rsx-tex-kill-component+ #:+rsx-tex-kill-value+
     #:rsx-texel-read #:rsx-texel-word
     #:rsx-level-extent #:rsx-level-blocks #:rsx-texture-row-bytes #:rsx-texture-level-bytes
     #:rsx-texture-face-bytes #:rsx-texture-level-offset #:rsx-texel-offset
