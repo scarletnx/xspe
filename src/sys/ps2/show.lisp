@@ -65,12 +65,14 @@
 (declaim (type u8 *gs-mode* *gs-hash-stale*) (type u32 *gs-image*)
          (type u64 *gs-checks* *gs-check-words* *gs-check-pictures* *gs-check-far* *gs-pulls*)
          (type u64 *gs-pulls-sent*)
-         (type (simple-array (unsigned-byte 8) (512)) *gs-newer* *gs-older* *gs-want* *gs-mark*))
+         (type (simple-array (unsigned-byte 8) (512)) *gs-newer* *gs-older* *gs-want* *gs-mark* *gs-owned*))
 (defparameter *gs-mode* 0)                ; 0 cpu, 1 gpu, 2 check: the --gs in effect (main.lisp)
 (defvar *gs-newer* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *gs-older* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)) ; transient mask for gsvk-read-older-pages
 (defvar *gs-want* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))  ; pages a read needs
 (defvar *gs-mark* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))  ; transient mask for gs-own-begin-mask
+(defvar *gs-owned* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: the card holds the
+                                          ;; page in core:*gpuown* and a draw has nothing to register for it
 (declaim (type u8 *gs-any-newer*))
 (defparameter *gs-any-newer* 1)           ; 0: no page is newer here (GS-SYNC has nothing to look for)
 (defparameter *gs-check-far* 0)           ; of the words that differed, those beyond the float bounds
@@ -90,7 +92,7 @@
 (defparameter *gs-hash-n* 0)
 ;; the run's, not the machine's: a loaded state leaves the --gs in effect, who makes the picture (present.lisp) and
 ;; this run's own image as they are
-(define-run-variables *gs-mode* *pic-cpu* *gs-image* *gs-mark*)
+(define-run-variables *gs-mode* *pic-cpu* *gs-image* *gs-mark* *gs-owned*)
 
 (defun ps2-gs-hw-p ()
   "1 when the GS runs on the GPU host presenter (--gs gpu or --gs check), keeping PS2-GS inline"
@@ -102,6 +104,7 @@
   "configure and reset core:*gpuown* for the GS's 512 8 KiB local-memory pages"
   (core:gpuown-configure core:*gpuown* +gs-page-shift+ 1200 120 0)
   (core:gpuown-reset core:*gpuown*)
+  (dotimes (p 512) (setf (aref *gs-owned* p) 0))
   nil)
 
 (defun gs-page-xfer-p (o p)
@@ -116,7 +119,8 @@
 (defun gs-own-begin-mask (mask tag)
   "register contiguous runs of 8 KiB GS pages marked in MASK as card-owned in core:*gpuown*;
    draw tags (+GS-OWN-DRAW+) preserve existing transfer tags (+GS-OWN-XFER+) and coalesce
-   fragmented draw runs while skipping spans already wholly contained in one +GS-OWN-DRAW+ entry"
+   fragmented draw runs while skipping spans already wholly contained in one +GS-OWN-DRAW+ entry; for a draw
+   tag, *GS-OWNED* notes each page that ends up held"
   (declare (type (simple-array (unsigned-byte 8) (512)) mask) (type u32 tag))
   (let ((o core:*gpuown*) (p 0))
     (declare (type u32 p))
@@ -125,7 +129,10 @@
     (loop while (< p 512) do
       (if (or (= (aref mask p) 0)
               (and (= tag +gs-own-draw+) (= (gs-page-xfer-p o p) 1)))
-          (setq p (+ p 1))
+          (progn
+            (when (and (= tag +gs-own-draw+) (/= (aref mask p) 0))
+              (setf (aref *gs-owned* p) 1))
+            (setq p (+ p 1)))
           (let ((q (+ p 1)))
             (declare (type u32 q))
             (loop while (and (< q 512) (= (aref mask q) 1)
@@ -141,14 +148,16 @@
                                 1
                                 0)))
               (declare (type u64 a0 size) (type u32 s) (type u8 covered))
-              (when (= covered 0)
-                (core:gpuown-begin o a0 size +gs-own-res+ tag 0)))
+              (when (and (or (= covered 1) (= (core:gpuown-begin o a0 size +gs-own-res+ tag 0) 1))
+                         (= tag +gs-own-draw+))
+                (loop for k of-type u32 from p below q do (setf (aref *gs-owned* k) 1))))
             (setq p q)))))
   nil)
 
 (defun gs-own-land-run (p0 p1)
   "mark pulled GS pages [P0, P1) as CPU-owned via core:gpuown-touch while preserving any un-pulled tail pages"
   (declare (type u32 p0 p1))
+  (loop for p of-type u32 from p0 below p1 do (setf (aref *gs-owned* p) 0))
   (let* ((o core:*gpuown*)
          (a0 (ash (wrap 64 p0) +gs-page-shift+))
          (a1 (ash (wrap 64 p1) +gs-page-shift+))
@@ -169,6 +178,7 @@
 (defun gs-own-drop-page (p)
   "drop card ownership of a single 8 KiB GS page P from core:*gpuown*, preserving adjacent pages of any split run"
   (declare (type u32 p))
+  (setf (aref *gs-owned* p) 0)
   (let ((o core:*gpuown*))
     (when (> (core:go-owners-active o) 0)
       (let* ((a0 (ash (wrap 64 p) +gs-page-shift+))
@@ -314,6 +324,31 @@
     (gs-pull))
   nil)
 
+(defun gs-own-draw-new-p (fbp fbw fpsm z zbp zpsm x0 y0 x1 y1)
+  "1 when the primitive that draws pixels X0..X1, Y0..Y1 into FRAME (FBP, FBW, FPSM) and, with Z 1, into ZBUF
+   (ZBP, ZPSM) touches a page *GS-OWNED* does not hold, else 0"
+  (declare (type u32 fbp fbw z zbp x0 y0 x1 y1) (type u8 fpsm zpsm))
+  (let ((new 0))
+    (declare (type u8 new))
+    (do-gs-pages (p fbp fbw fpsm x0 y0 x1 y1)
+      (when (= (aref *gs-owned* p) 0) (setq new 1)))
+    (when (= z 1)
+      (do-gs-pages (p zbp fbw zpsm x0 y0 x1 y1)
+        (when (= (aref *gs-owned* p) 0) (setq new 1))))
+    new))
+
+(defun gs-own-draw (fbp fbw fpsm z zbp zpsm x0 y0 x1 y1)
+  "the card drew these pixels: their pages are its own in core:*gpuown* (registered only when one is new:
+   a page stays held until a reset, GS-OWN-LAND-RUN or GS-OWN-DROP-PAGE takes it)"
+  (declare (type u32 fbp fbw z zbp x0 y0 x1 y1) (type u8 fpsm zpsm))
+  (when (= (gs-own-draw-new-p fbp fbw fpsm z zbp zpsm x0 y0 x1 y1) 1)
+    (dotimes (p 512) (setf (aref *gs-mark* p) 0))
+    (gsvk:gsvk-pages-of *gs-mark* fbp fbw fpsm x0 y0 x1 y1 1)
+    (when (= z 1)
+      (gsvk:gsvk-pages-of *gs-mark* zbp fbw zpsm x0 y0 x1 y1 1))
+    (gs-own-begin-mask *gs-mark* +gs-own-draw+))
+  nil)
+
 (defun gs-drawn-elsewhere (g)
   "the primitive drawn on the device (gpu: and not by the reference; check: by both), or by the reference
    alone when the device declines it"
@@ -327,13 +362,8 @@
               (when (and (= *gs-mode* 1) (<= (gsvk:gsvk-drawn-x0) (gsvk:gsvk-drawn-x1)))
                 (let ((x0 (gsvk:gsvk-drawn-x0)) (y0 (gsvk:gsvk-drawn-y0)) (x1 (gsvk:gsvk-drawn-x1))
                       (y1 (gsvk:gsvk-drawn-y1)))
-                  (dotimes (p 512) (setf (aref *gs-mark* p) 0))
-                  (gsvk:gsvk-pages-of *gs-mark* (gsvk:gsvk-drawn-fbp) (gsvk:gsvk-drawn-fbw) (gsvk:gsvk-drawn-fpsm)
-                                      x0 y0 x1 y1 1)
-                  (when (= (gsvk:gsvk-drawn-z) 1)
-                    (gsvk:gsvk-pages-of *gs-mark* (gsvk:gsvk-drawn-zbp) (gsvk:gsvk-drawn-fbw) (gsvk:gsvk-drawn-zpsm)
-                                        x0 y0 x1 y1 1))
-                  (gs-own-begin-mask *gs-mark* +gs-own-draw+)))
+                  (gs-own-draw (gsvk:gsvk-drawn-fbp) (gsvk:gsvk-drawn-fbw) (gsvk:gsvk-drawn-fpsm) (gsvk:gsvk-drawn-z)
+                               (gsvk:gsvk-drawn-zbp) (gsvk:gsvk-drawn-zpsm) x0 y0 x1 y1)))
               (if (= *gs-mode* 1) 1 2))
             ;; declined: the reference draws it, over the device's newest pages of what it reads and writes
             (progn

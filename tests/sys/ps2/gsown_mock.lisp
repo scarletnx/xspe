@@ -18,6 +18,7 @@
 (defpackage :gsvk
   (:use :cl :core :isa.gs)
   (:export #:*mock-reads* #:*mock-uploads* #:*mock-read-rc* #:*mock-xfer-mask*
+           #:*mock-fbp* #:*mock-z* #:*mock-zbp*
            #:gsvk-open #:gsvk-clut-put #:gsvk-clut-load #:gsvk-clut-read
            #:gsvk-upload-pages #:gsvk-read-older-pages #:gsvk-xfer-pages
            #:gsvk-pages-of #:gsvk-pages-needed #:gsvk-draw
@@ -38,6 +39,11 @@
 (declaim (type u32 *mock-reads* *mock-uploads*)
          (type s32 *mock-read-rc*)
          (type (simple-array (unsigned-byte 8) (512)) *mock-xfer-mask*))
+;; what the last primitive drew, 64 x 32 pixels of FRAME at block *MOCK-FBP* and, with *MOCK-Z* 1, of ZBUF
+(declaim (type u32 *mock-fbp* *mock-z* *mock-zbp*))
+(defparameter *mock-fbp* 0)
+(defparameter *mock-z* 0)
+(defparameter *mock-zbp* 0)
 (defparameter *mock-reads* 0)
 (defparameter *mock-uploads* 0)
 (defparameter *mock-read-rc* 0)
@@ -75,13 +81,13 @@
 (defun gsvk-draw (g) (declare (type gsm g) (ignore g)) 1)
 (defun gsvk-drawn-x0 () 0)
 (defun gsvk-drawn-y0 () 0)
-(defun gsvk-drawn-x1 () 0)
-(defun gsvk-drawn-y1 () 0)
-(defun gsvk-drawn-fbp () 0)
+(defun gsvk-drawn-x1 () 63)
+(defun gsvk-drawn-y1 () 31)
+(defun gsvk-drawn-fbp () *mock-fbp*)
 (defun gsvk-drawn-fbw () 1)
 (defun gsvk-drawn-fpsm () 0)
-(defun gsvk-drawn-z () 0)
-(defun gsvk-drawn-zbp () 0)
+(defun gsvk-drawn-z () *mock-z*)
+(defun gsvk-drawn-zbp () *mock-zbp*)
 (defun gsvk-drawn-zpsm () 0)
 (defun gsvk-xfer-begin (bb pos reg) (declare (type u64 bb pos reg) (ignore bb pos reg)) 0)
 (defun gsvk-xfer-active-p () nil)

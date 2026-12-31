@@ -47,6 +47,56 @@
         (aref (core:go-tag o) s)
         0)))
 
+(defun gsown-draw (frame-page z-page)
+  "one primitive through GS-DRAWN-ELSEWHERE: FRAME on FRAME-PAGE, ZBUF on Z-PAGE (0: none)"
+  (declare (type u32 frame-page z-page))
+  (setq gsvk:*mock-fbp* (* frame-page 32)
+        gsvk:*mock-z* (if (= z-page 0) 0 1)
+        gsvk:*mock-zbp* (* z-page 32))
+  (gs-drawn-elsewhere *gsm*)
+  nil)
+
+;; a page a draw owns is not registered again, so every place that takes a page away has to say so: one step each
+(defun test-ps2-gsown-redraw ()
+  (gs-own-reset)
+  (setf (gsm-xfer-there *gsm*) 0 (gsm-xfer-dir *gsm*) 3)
+  (gsown-draw 50 60)
+  (gsown-check "draw-frame-50" (gsown-page-tag 50) +gs-own-draw+)
+  (gsown-check "draw-zbuf-60" (gsown-page-tag 60) +gs-own-draw+)
+  ;; the same pages again: nothing to register (the entry taken away behind show.lisp's back stays away)
+  (core:gpuown-invalidate core:*gpuown* (ash 50 +gs-page-shift+) +gs-page-bytes+)
+  (gsown-draw 50 60)
+  (gsown-check "held-page-not-registered-again" (gsown-page-tag 50) 0)
+  ;; a reset (a load, --gs check, the card opened)
+  (gs-own-reset)
+  (gsown-draw 50 60)
+  (gsown-check "after-reset-frame-50" (gsown-page-tag 50) +gs-own-draw+)
+  (gsown-check "after-reset-zbuf-60" (gsown-page-tag 60) +gs-own-draw+)
+  ;; the reference wrote a page
+  (gs-written *gsm* (* 60 32) 1 0 0 0 63 31)
+  (gsown-check "written-60-dropped" (gsown-page-tag 60) 0)
+  (gsown-draw 50 60)
+  (gsown-check "after-write-zbuf-60" (gsown-page-tag 60) +gs-own-draw+)
+  ;; a page read back for the reference
+  (gsown-clear-mask *gs-want*)
+  (setf (aref *gs-want* 50) 1)
+  (gs-pull)
+  (gsown-check "pulled-50-landed" (gsown-page-tag 50) 0)
+  (gsown-draw 50 60)
+  (gsown-check "after-pull-frame-50" (gsown-page-tag 50) +gs-own-draw+)
+  ;; a transfer's page stays a transfer's under a draw, and is a draw's after it was read back
+  (gsown-clear-mask *gs-mark*)
+  (setf (aref *gs-mark* 70) 1)
+  (gs-own-begin-mask *gs-mark* +gs-own-xfer+)
+  (gsown-draw 70 0)
+  (gsown-check "draw-over-transfer-70" (gsown-page-tag 70) +gs-own-xfer+)
+  (gsown-clear-mask *gs-want*)
+  (setf (aref *gs-want* 70) 1)
+  (gs-pull)
+  (gsown-draw 70 0)
+  (gsown-check "after-pull-transfer-70" (gsown-page-tag 70) +gs-own-draw+)
+  nil)
+
 (defun test-ps2-gsown ()
   (setq *gs-mode* 1 *gs-pulls* 0 *gs-pulls-sent* 0
         gsvk:*mock-reads* 0 gsvk:*mock-read-rc* 0)
@@ -181,6 +231,8 @@
   (setq gsvk:*mock-read-rc* 0)
   (setf (gsm-xfer-there *gsm*) 0 (gsm-xfer-dir *gsm*) 3)
   (gsown-clear-mask gsvk:*mock-xfer-mask*)
+
+  (test-ps2-gsown-redraw)
 
   (when (/= *gsown-bad* 0)
     (host-write-string "FAIL ps2_gsown")
