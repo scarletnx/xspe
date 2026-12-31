@@ -4680,10 +4680,14 @@
              (dotimes (r 256) (setf (aref *aot-sp-off* r) 0 (aref *aot-base-reg* r) 256 (aref *aot-base-off* r) 0))
              (dotimes (s max-slot) (setf (aref *aot-sp-slot* s) 0))
              (setq max-slot 0))
-            ((= op #x21)
-             ;; Unknown indirect store: conservatively clear tracked frame slots
+            ((and (>= op #x21) (<= op #x2A))
+             ;; Unknown indirect store, an atomic (stl, cas and amo store too) or a fence, past which another thread's
+             ;; stores are seen: conservatively clear tracked frame slots
              (dotimes (s max-slot) (setf (aref *aot-sp-slot* s) 0))
-             (setq max-slot 0))
+             (setq max-slot 0)
+             (when (and (< f1 256) (aot-cbc-writes-reg-p w f1))
+               (setf (aref *aot-sp-off* f1) 0)
+               (aot-base-kill f1)))
             ((and (< f1 256) (aot-cbc-writes-reg-p w f1))
              (setf (aref *aot-sp-off* f1) 0)
              (aot-base-kill f1))))))
@@ -4737,8 +4741,7 @@
                         (hi-s (min max-st (+ uo sz))))
                    (declare (type u32 uo lo-s hi-s))
                    (loop for s from lo-s below hi-s do (setf (aref *aot-sp-slot* s) 0))))))
-            ((or (= op #x20) (= op #x21) (= op #x23) (= op #x24)
-                 (and (>= op #x25) (<= op #x2A))
+            ((or (and (>= op #x20) (<= op #x2A))
                  (and (>= op #x30) (<= op #x3F))
                  (and (= op #x1C) (= f1 255)))
              (dotimes (s max-st) (setf (aref *aot-sp-slot* s) 0))

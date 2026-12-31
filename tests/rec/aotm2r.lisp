@@ -122,3 +122,18 @@
   (aotm2r-check "m2r hcall r10/r11 live"
                 (and (not (aotm2r-emptied-p 1)) (not (aotm2r-emptied-p 2))
                      (not (aotm2r-emptied-p 3)) (not (aotm2r-emptied-p 4)))))
+
+;; 6. an atomic is an access to memory: a slot's pointer is not what it was, a store before one is read
+(defun aotm2r-op (i) (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 i)))))
+
+(dolist (atomic '((stl64 1 4) (cas64 7 4 1) (amoxchg64 7 4 1)))
+  (aotm2r-setup (append '((addi 255 255 -48) (addi 3 255 24) (st64 3 8 255) (addi 4 255 8)) (list atomic)
+                        '((ld64 6 8 255) (ld64 0 0 6) (addi 255 255 48) (jr 254))))
+  (aot-fold-sp-addr)
+  (aotm2r-check (format nil "fold a slot's pointer loaded again after ~(~A~)" (first atomic)) (= (aotm2r-op 5) #x20)))
+(progn
+  (aotm2r-setup '((addi 255 255 -48) (addi 4 255 8) (st64 1 8 255) (lda64 0 4) (st64 2 8 255) (st64 3 8 255)
+                  (addi 255 255 48) (jr 254)))
+  (aot-kill-dead-frame-stores)
+  (aotm2r-check "kill a store that an acquiring load reads kept, one overwritten gone"
+                (and (not (aotm2r-emptied-p 2)) (aotm2r-emptied-p 4) (not (aotm2r-emptied-p 5)))))

@@ -9,4 +9,8 @@ hook-inline control inlines without rel/vol: ok
 volatile SP ptr not folded or promoted: ok
 volatile dead local store kept: ok
 m2r hcall r10/r11 live: ok
+fold a slot's pointer loaded again after stl64: ok
+fold a slot's pointer loaded again after cas64: ok
+fold a slot's pointer loaded again after amoxchg64: ok
+kill a store that an acquiring load reads kept, one overwritten gone: ok
 [exit 0]
