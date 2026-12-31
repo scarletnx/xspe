@@ -249,9 +249,14 @@ if(NOT DEFINED XSPE_X86)
     include(${PROJECT_SOURCE_DIR}/src/files.cmake)
 endif()
 set(XSPE_X86_BUILD ${XSPE_X86})
-set(XSPE_COST_CPU x86v4)
+set(xspe_test_x86_cost x86v4)
+if(XSPE_HOST STREQUAL "x86")
+    set(XSPE_COST_CPU ${xspe_test_x86_cost})
+    set(XSPE_HOST_CPU_LISP ${PROJECT_SOURCE_DIR}/src/isa/x86/hostall.lisp)
+else()
+    set(XSPE_COST_CPU generic)
+endif()
 set(XSPE_COST_GPU generic)
-set(XSPE_HOST_CPU_LISP ${PROJECT_SOURCE_DIR}/src/isa/x86/hostall.lisp)
 include(${PROJECT_SOURCE_DIR}/src/files.cmake)
 # The x86-64 and flat IA-32 tests are the flat guests': a machine's bus and system level (x86-bus, x86-sys,
 # i386-bus, i386-sys: the Q35 PC, Xbox) change the forms and the step, so a build with them lists the flat files
@@ -1179,7 +1184,7 @@ add_test(NAME cmake_wait_c COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> $
     "-DXSPE_CORE=${XSPE_CORE}" "-DXSPE_X86=${XSPE_X86}" "-DXSPE_A64=${XSPE_A64}"
     -P ${xspe_tests}/core/waitc.cmake)
 # x86-64's cost model in a build for another host: the one this file pins for the goldens (src/isa/x86/files.cmake)
-add_test(NAME cmake_x86_cost_off_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DPIN=${XSPE_COST_CPU}
+add_test(NAME cmake_x86_cost_off_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DPIN=${xspe_test_x86_cost}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/x86offhost -P ${xspe_tests}/core/x86offhost.cmake)
 # unknown XSPE_HOSTISA_DEVICE values are refused; known overrides (e.g. android + tensor-g4) are loaded (cmake/hostisa.cmake)
 add_test(NAME cmake_hostisa_device COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
