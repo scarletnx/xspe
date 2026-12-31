@@ -57,8 +57,9 @@
 ;;;; Thread and object ids are small numbers here, not the real kernel's
 ;;;; handles (an address and a tag), which programs only pass back.
 ;;;;
-;;;; Context: a thread's registers, hi, lo, pc and SR (*IOP-CTX*, 40 words a
-;;;; thread) are saved when it stops running and loaded when it runs again.
+;;;; Context: a thread's registers, hi, lo, pc, SR and I_CTRL (*IOP-CTX*,
+;;;; 40 words a thread) are saved when it stops running and loaded when it
+;;;; runs again.
 ;;;; A kernel call that waits saves the caller with pc at its return address
 ;;;; and the result in v0 set when it is released.
 
@@ -171,33 +172,38 @@
 ;;; ---- contexts and the ready queues -----------------------------------------------------------
 
 (defun iop-thr-save (id)
-  "the CPU's state into thread ID's context"
+  "the CPU's state and I_CTRL into thread ID's context"
   (declare (type (unsigned-byte 32) id))
   (let ((b (* id 40)))
     (dotimes (r 32) (setf (aref *iop-ctx* (+ b r)) (iop-gpr r)))
     (setf (aref *iop-ctx* (+ b 32)) (ldb (byte 32 0) (mips-hi *iop*))
           (aref *iop-ctx* (+ b 33)) (ldb (byte 32 0) (mips-lo *iop*))
           (aref *iop-ctx* (+ b 34)) (mips-pc *iop*)
-          (aref *iop-ctx* (+ b 35)) (aref (mips-cop0 *iop*) 12)))
+          (aref *iop-ctx* (+ b 35)) (aref (mips-cop0 *iop*) 12)
+          (aref *iop-ctx* (+ b 36)) *iop-ictrl*))
   nil)
 
 (defun iop-thr-save-exc (id)
-  "what an exception interrupted (*IOP-EXC-CTX*) into thread ID's context, to go on at EPC with SR as rfe leaves it"
+  "what an exception interrupted (*IOP-EXC-CTX*) into thread ID's context, to go on at EPC with SR as rfe leaves it
+   and its I_CTRL"
   (declare (type (unsigned-byte 32) id))
   (let ((b (* id 40)) (sr (aref *iop-exc-ctx* 35)))
     (dotimes (r 34) (setf (aref *iop-ctx* (+ b r)) (aref *iop-exc-ctx* r)))
     (setf (aref *iop-ctx* (+ b 34)) (aref *iop-exc-ctx* 34)
-          (aref *iop-ctx* (+ b 35)) (logior (logand sr #xFFFFFFF0) (logand (ash sr -2) #xF))))
+          (aref *iop-ctx* (+ b 35)) (logior (logand sr #xFFFFFFF0) (logand (ash sr -2) #xF))
+          (aref *iop-ctx* (+ b 36)) (aref *iop-exc-ctx* 36)))
   nil)
 
 (defun iop-thr-load (id)
-  "thread ID runs: its context into the CPU"
+  "thread ID runs: its context and I_CTRL into the CPU"
   (declare (type (unsigned-byte 32) id))
   (let ((b (* id 40)))
     (dotimes (r 32) (iop-set-gpr r (aref *iop-ctx* (+ b r))))
     (setf (mips-hi *iop*) (aref *iop-ctx* (+ b 32)) (mips-lo *iop*) (aref *iop-ctx* (+ b 33))
           (aref (mips-cop0 *iop*) 12) (aref *iop-ctx* (+ b 35)))
-    (mips-reset *iop* (aref *iop-ctx* (+ b 34))))
+    (mips-reset *iop* (aref *iop-ctx* (+ b 34)))
+    (setq *iop-ictrl* (aref *iop-ctx* (+ b 36))))
+  (iop-intc-update)
   (setf (aref *ithr-status* id) +ths-run+)
   (setq *iop-cur* id *iop-idle* 0)
   nil)
@@ -222,11 +228,24 @@
         (setq best i)))
     best))
 
+(defun iop-first-ready-at (prio)
+  "the thread first in priority PRIO's ready queue -> its id, or 0"
+  (declare (type (unsigned-byte 32) prio))
+  (let ((best 0))
+    (declare (type (unsigned-byte 32) best))
+    (loop for i from 1 below +iop-thr-max+ do
+      (when (and (= (aref *ithr-status* i) +ths-ready+) (= (aref *ithr-prio* i) prio)
+                 (or (= best 0) (< (aref *ithr-seq* i) (aref *ithr-seq* best))))
+        (setq best i)))
+    best))
+
 (defun iop-schedule ()
-  "the current thread stopped running: the best ready one runs, or the IOP idles"
+  "the current thread stopped running: the best ready one runs, or the IOP idles (as the kernel's idle thread,
+   with I_CTRL on)"
   (let ((b (iop-best-ready)))
     (if (= b 0)
-        (setq *iop-cur* 0 *iop-idle* 1)
+        (progn (setq *iop-cur* 0 *iop-idle* 1 *iop-ictrl* 1)
+               (iop-intc-update))
         (iop-thr-load b)))
   nil)
 
@@ -484,8 +503,9 @@
     (setf (aref *iop-ctx* (+ b 4)) arg (aref *iop-ctx* (+ b 28)) (aref *ithr-gp* id)
           (aref *iop-ctx* (+ b 29)) top (aref *iop-ctx* (+ b 30)) top (aref *iop-ctx* (+ b 31)) ra
           (aref *iop-ctx* (+ b 34)) (aref *ithr-entry* id)
-          ;; interrupts on at the CPU (IEc, Im2), as after the real kernel's rfe from its saved #x404
+          ;; interrupts on at the CPU (IEc, Im2) and controller (I_CTRL), as after the real kernel's rfe from its saved #x404
           (aref *iop-ctx* (+ b 35)) (logior #x401 (logand (aref *ithr-attr* id) 8))
+          (aref *iop-ctx* (+ b 36)) 1
           (aref *ithr-prio* id) (aref *ithr-iprio* id) (aref *ithr-wakeups* id) 0 (aref *ithr-wtype* id) 0)
     (iop-ready id 0))
   nil)
@@ -541,28 +561,69 @@
           (dotimes (k 5) (iop-mem-write32 (+ info 48 (* 4 k)) 0))
           0))))
 
-(defun iop-change-priority (id prio)
-  "ChangeThreadPriority(id, prio) -> the result; the caller set to return, a switch made where the rules say"
-  (declare (type (unsigned-byte 32) id prio))
-  (let ((t0 (iop-thr-id id)) (p prio))
-    (declare (type (unsigned-byte 32) t0 p))
-    (cond ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
+(defun iop-change-priority (fn id prio)
+  "ChangeThreadPriority (FN 14) or iChangeThreadPriority (15) (id, prio): the caller set to return; outside an
+   interrupt, a switch is made where the rules say; inside one, only the ready queue changes and IOP-INTR-END
+   switches"
+  (declare (type (unsigned-byte 16) fn) (type (unsigned-byte 32) id prio))
+  (let* ((intr (if (= fn 15) 1 0))
+         (t0 (if (and (= intr 1) (= id 0)) 0 (iop-thr-id id)))
+         (p (if (= prio 0) (if (= *iop-cur* 0) 0 (aref *ithr-prio* *iop-cur*)) prio)))
+    (declare (type (unsigned-byte 32) intr t0 p))
+    (cond ((/= *iop-in-intr* intr) (iop-return (wrap 32 +ke-illegal-context+)))
+          ((and (= intr 1) (= id 0)) (iop-return (wrap 32 +ke-illegal-thid+)))
+          ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
           ((and (/= id 0) (= (aref *ithr-status* t0) +ths-dormant+)) (iop-return (wrap 32 +ke-dormant+)))
-          ((and (/= p 0) (> (- p 1) 125)) (iop-return (wrap 32 +ke-illegal-priority+)))
+          ((or (= p 0) (> p 126)) (iop-return (wrap 32 +ke-illegal-priority+)))
           (t
-           (when (= p 0) (setq p (aref *ithr-prio* *iop-cur*)))
            (iop-return 0)
            (setf (aref *ithr-prio* t0) p)
-           (if (= t0 *iop-cur*)
-               ;; the caller: it yields to a ready thread of its new priority or higher
-               (let ((b (iop-best-ready)))
-                 (when (and (/= b 0) (>= p (aref *ithr-prio* b)))
-                   (iop-thr-save t0)
-                   (iop-ready t0 0)
-                   (iop-schedule)))
-               (when (= (aref *ithr-status* t0) +ths-ready+)
-                 (iop-ready t0 0)
-                 (iop-preempt))))))
+           (if (= intr 1)
+               (when (or (= t0 *iop-cur*) (= (aref *ithr-status* t0) +ths-ready+))
+                 (iop-ready t0 0))
+               (if (= t0 *iop-cur*)
+                   ;; the caller: it yields to a ready thread of its new priority or higher
+                   (let ((b (iop-best-ready)))
+                     (when (and (/= b 0) (>= p (aref *ithr-prio* b)))
+                       (iop-thr-save t0)
+                       (iop-ready t0 0)
+                       (iop-schedule)))
+                   (when (= (aref *ithr-status* t0) +ths-ready+)
+                     (iop-ready t0 0)
+                     (iop-preempt)))))))
+  nil)
+
+(defun iop-rotate-ready-queue (fn prio)
+  "RotateThreadReadyQueue (FN 16) or iRotateThreadReadyQueue (17) (prio): rotate PRIO's ready queue (0: the
+   caller's priority, or inside an interrupt the highest runnable priority). Outside an interrupt, rotating the
+   caller's priority yields to the next ready thread; inside one, only the ready queue changes and IOP-INTR-END
+   switches"
+  (declare (type (unsigned-byte 16) fn) (type (unsigned-byte 32) prio))
+  (let ((intr (if (= fn 17) 1 0)) (c *iop-cur*))
+    (declare (type (unsigned-byte 32) intr c))
+    (cond ((/= *iop-in-intr* intr) (iop-return (wrap 32 +ke-illegal-context+)))
+          ((> prio 126) (iop-return (wrap 32 +ke-illegal-priority+)))
+          (t
+           (let ((p (if (/= prio 0)
+                        prio
+                        (if (= intr 0)
+                            (if (= c 0) 0 (aref *ithr-prio* c))
+                            (let ((b (iop-best-ready)))
+                              (cond ((and (/= c 0) (= (aref *ithr-status* c) +ths-run+)
+                                          (or (= b 0) (< (aref *ithr-prio* c) (aref *ithr-prio* b))))
+                                     (aref *ithr-prio* c))
+                                    ((/= b 0) (aref *ithr-prio* b))
+                                    (t 0)))))))
+             (declare (type (unsigned-byte 32) p))
+             (iop-return 0)
+             (let ((head (if (= p 0) 0 (iop-first-ready-at p))))
+               (declare (type (unsigned-byte 32) head))
+               (when (/= head 0)
+                 (if (and (/= c 0) (= (aref *ithr-status* c) +ths-run+) (= p (aref *ithr-prio* c)))
+                     (if (= intr 0)
+                         (progn (iop-thr-save c) (iop-ready c 0) (iop-schedule))
+                         (iop-ready c 0))
+                     (iop-ready head 0))))))))
   nil)
 
 (defun iop-thbase (fn)
@@ -591,13 +652,8 @@
                   ((= (aref *ithr-status* t0) +ths-dormant+) (iop-return (wrap 32 +ke-dormant+)))
                   (t (setf (aref *ithr-status* t0) +ths-dormant+ (aref *ithr-wtype* t0) 0) (iop-next-wake-update)
                      (iop-return 0)))))
-      (("ChangeThreadPriority" "iChangeThreadPriority") (iop-change-priority a0 a1))
-      (("RotateThreadReadyQueue" "iRotateThreadReadyQueue") (let ((p (if (= a0 0) (aref *ithr-prio* c) a0)))          ; RotateThreadReadyQueue
-                 (iop-return 0)
-                 (when (and (/= c 0) (= p (aref *ithr-prio* c)))
-                   (let ((b (iop-best-ready)))
-                     (when (and (/= b 0) (<= (aref *ithr-prio* b) p))
-                       (iop-thr-save c) (iop-ready c 0) (iop-schedule))))))
+      (("ChangeThreadPriority" "iChangeThreadPriority") (iop-change-priority fn a0 a1))
+      (("RotateThreadReadyQueue" "iRotateThreadReadyQueue") (iop-rotate-ready-queue fn a0))
       (("ReleaseWaitThread" "iReleaseWaitThread") (let ((t0 (iop-thr-id a0)))                              ; ReleaseWaitThread, iReleaseWaitThread
                  (cond ((/= *iop-in-intr* (- fn 18)) (iop-return (wrap 32 +ke-illegal-context+)))
                        ((or (= a0 0) (and (= fn 18) (= t0 c))) (iop-return (wrap 32 +ke-illegal-thid+)))
@@ -626,7 +682,7 @@
                      (let ((n (aref *ithr-wakeups* t0))) (setf (aref *ithr-wakeups* t0) 0) (iop-return n)))))
       (("DelayThread") (if (= *iop-in-intr* 1)                                        ; DelayThread
               (iop-return (wrap 32 +ke-illegal-context+))
-              (progn (setf (aref *ithr-wake* c) (+ *iop-cycles* (usec-to-sysclock a0)))
+              (progn (setf (aref *ithr-wake* c) (wrap 64 (+ *iop-cycles* (max (usec-to-sysclock a0) +iop-min-wait+))))
                      (iop-wait +tsw-delay+ 0 0)
                      (iop-next-wake-update))))
       (("GetSystemTime") (iop-mem-write32 a0 (ldb (byte 32 0) *iop-cycles*))             ; GetSystemTime

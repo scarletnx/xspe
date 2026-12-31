@@ -1,0 +1,13 @@
+ok P1a before irq: T1 runs, T2 has not run
+ok P1a after 1st irq: handler completes, *iop-in-intr* 0, T2 runs
+ok P1a after 2nd irq: handler runs again, T1 resumes
+ok P1b after 1st irq: iChange(T2,30) completes handler and switches to T2
+ok P1b after 2nd irq: iChange(T2,50) lowers running T2 and switches to T1
+ok P2: RotateThreadReadyQueue(40) from prio 30 rotates queue 40 so T3 runs before T2 (S32)
+ok P3a: CpuSuspendIntr + DelayThread(200) wakes on timer, keeps I_CTRL=0 for thread, idle has I_CTRL=1
+ok P3b while A waits: B runs with I_CTRL=1
+ok P3b after irq signals sema: A wakes with its saved I_CTRL=0 and finishes
+ok P4: DelayThread(10) and DelayThread(0) each wait at least 100 us (3686 cycles)
+ok P5 from thread: iChange/iRotate KE_ILLEGAL_CONTEXT; Rotate(127/-1) KE_ILLEGAL_PRIORITY
+ok P5 from interrupt: Change/Rotate KE_ILLEGAL_CONTEXT; iChange(0) KE_ILLEGAL_THID; iRotate(127) KE_ILLEGAL_PRIORITY
+[exit 0]

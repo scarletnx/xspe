@@ -97,11 +97,11 @@
 
 ;;; ---- exceptions --------------------------------------------------------------------------------
 
-;; what an exception interrupted: the registers, hi and lo, EPC and SR as the exception left them
-(declaim (type (simple-array (unsigned-byte 32) (36)) *iop-exc-ctx*)
+;; what an exception interrupted: the registers, hi and lo, EPC, SR and I_CTRL as the exception left them
+(declaim (type (simple-array (unsigned-byte 32) (37)) *iop-exc-ctx*)
          (type (simple-array (unsigned-byte 32) (48)) *iop-intr-func* *iop-intr-arg*)
          (type (unsigned-byte 32) *iop-intr-lines*))
-(defparameter *iop-exc-ctx* (make-array 36 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *iop-exc-ctx* (make-array 37 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; by intrman's interrupt code: the lines 0-31, then the DMA channels' #x20-#x2D (IOP-DMA-IRQ)
 (defparameter *iop-intr-func* (make-array 48 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-intr-arg* (make-array 48 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -117,30 +117,46 @@
   (setf (aref *iop-exc-ctx* 32) (ldb (byte 32 0) (mips-hi *iop*))
         (aref *iop-exc-ctx* 33) (ldb (byte 32 0) (mips-lo *iop*))
         (aref *iop-exc-ctx* 34) (aref (mips-cop0 *iop*) 14)
-        (aref *iop-exc-ctx* 35) (aref (mips-cop0 *iop*) 12))
+        (aref *iop-exc-ctx* 35) (aref (mips-cop0 *iop*) 12)
+        (aref *iop-exc-ctx* 36) *iop-ictrl*)
   nil)
 
 (defun iop-exc-return (pc)
-  "back from an exception to PC: the saved registers, and SR's mode stack popped (rfe)"
+  "back from an exception to PC: the saved registers, I_CTRL, and SR's mode stack popped (rfe)"
   (declare (type (unsigned-byte 32) pc))
   (dotimes (r 32) (iop-set-gpr r (aref *iop-exc-ctx* r)))
   (setf (mips-hi *iop*) (aref *iop-exc-ctx* 32) (mips-lo *iop*) (aref *iop-exc-ctx* 33))
   (let ((sr (aref (mips-cop0 *iop*) 12)))
     (setf (aref (mips-cop0 *iop*) 12) (logior (logand sr #xFFFFFFF0) (logand (ash sr -2) #xF))))
+  (setq *iop-ictrl* (aref *iop-exc-ctx* 36))
+  (iop-intc-update)
   (mips-reset *iop* pc)
   nil)
 
 (defun iop-intr-end ()
   "the interrupt's handlers are done: a thread readied by them of a higher priority than the interrupted one runs
-   (it goes on later from where it was), else the interrupted code goes on; from idle, the IOP idles again and
-   the run loop takes the best ready thread"
+   (it goes on later from where it was), or when the interrupted one was moved off THS_RUN (by
+   iRotateThreadReadyQueue or iChangeThreadPriority) the best ready thread runs (including one of the same
+   priority); else the interrupted code goes on; from idle, the IOP idles again with I_CTRL on and the run loop
+   takes the best ready thread"
   (setq *iop-in-intr* 0)
   (if (= *iop-intr-idle* 1)
-      (setq *iop-intr-idle* 0 *iop-idle* 1 *iop-cur* 0)
+      (progn (setq *iop-intr-idle* 0 *iop-idle* 1 *iop-cur* 0 *iop-ictrl* 1)
+             (iop-intc-update))
       (let ((b (iop-best-ready)) (c *iop-cur*))
-        (if (and (/= b 0) (/= c 0) (< (aref *ithr-prio* b) (aref *ithr-prio* c)))
-            (progn (iop-thr-save-exc c) (iop-ready c 1) (iop-thr-load b))
-            (iop-exc-return (aref *iop-exc-ctx* 34)))))
+        (cond ((= c 0) (iop-exc-return (aref *iop-exc-ctx* 34)))
+              ((= (aref *ithr-status* c) +ths-run+)
+               (if (and (/= b 0) (< (aref *ithr-prio* b) (aref *ithr-prio* c)))
+                   (progn (iop-thr-save-exc c) (iop-ready c 1) (iop-thr-load b))
+                   (iop-exc-return (aref *iop-exc-ctx* 34))))
+              ((= b c)
+               (setf (aref *ithr-status* c) +ths-run+)
+               (iop-exc-return (aref *iop-exc-ctx* 34)))
+              ((/= b 0)
+               (iop-thr-save-exc c)
+               (iop-thr-load b))
+              (t (iop-thr-save-exc c)
+                 (iop-schedule)))))
   nil)
 
 (defun iop-intr-next ()
