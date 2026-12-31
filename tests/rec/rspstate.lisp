@@ -9,8 +9,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rsp-state-fields*
     '((gpr 8 32) (gprhi 8 32) (hi 8) (lo 8) (hi1 8) (lo1 8) (sa 4) (pc 4) (npc 4) (nnpc 4) (bd 1) (jmp 1) (ldr 1) (ldv 8)
-      (cop0 4 32) (fpr 4 32) (fcr31 4) (facc 4) (cop2d 4 32) (cop2c 4 32) (vf 4 128) (exc 1) (lfr 1) (lfv 8) (bt 1)
-      (cpcond0 1) (cop0x 4 16) (tlb 4 192) (vacc 4 4) (rspvr 16 32) (rspacch 16) (rspaccm 16) (rspaccl 16) (rspvco 2)
+      (cop0 4 32) (fpr 4 32) (fcr31 4) (facc 4) (cop2d 4 32) (cop2c 4 32) (vflo 8 32) (vfhi 8 32) (exc 1) (lfr 1) (lfv 8)
+      (bt 1) (cpcond0 1) (cop0x 4 16) (tlb 4 192) (vacc 16) (rspvr 16 32) (rspacch 16) (rspaccm 16) (rspaccl 16) (rspvco 2)
       (rspvcc 2) (rspvce 1) (rspdivin 2) (rspdivout 2) (rspdph 1))
     "(field bytes [elements]), in the struct's order")
   (defparameter *rsp-state-offsets*
