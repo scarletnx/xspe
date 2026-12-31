@@ -16,7 +16,8 @@ so a new machine is held from the commit that adds it.
   define-host-setting (src/core/host.lisp), each with the option that sets it (a define-host-setting's :option, else
   --name in lower case, each _ a -). Each is one the resolutes read (CTIL_N(setting)("<NAME>"), or CTIL_ENV("<NAME>")
   where one still reads the environment, in tools/ctil/resolute) or the Lisp of src/ does (host-setting-given,
-  host-setting-byte and host-setting-fresh-dir, src/core/setting.lisp), and each one they read is declared. The page of the file that declares them has a table under
+  host-setting-byte and host-setting-fresh-dir, src/core/setting.lisp; host-console-file, src/rec/hosts.lisp), and each
+  one they read is declared. The page of the file that declares them has a table under
   <!-- settings -->, whose header starts | Variable | Option |, with a row for each and no other, and the option
   that sets it; --help's option of a setting has its row there
 - modes: a machine's page has the marker line <!-- modes --> and under it a line with the machine's modes in
@@ -123,6 +124,7 @@ OTHER_OPTIONS = {
     '--dry-run': 'tools/ci/run-tests.py',
     '--no-build': 'tools/ci/run-tests.py',
     '--wrap': 'tools/ci/run-tests.py',
+    '--svg': 'tools/prof/heatmap.py',
     '--timeout': 'tools/ci/run-tests.py and ctest',
     '--tests-from-file': 'ctest',
     '--rerun-failed': 'ctest',
@@ -169,7 +171,7 @@ ENV_READ = re.compile(r'\bCTIL_ENV\s*\(([^)]+)\)', re.S)
 # a resolute's read of a setting from the platform's store (tools/ctil/resolute/common/setting.h)
 SETTING_READ = re.compile(r'\bCTIL_N\s*\(\s*setting\s*\)\s*\(\s*"([A-Z0-9_]+)"')
 # the Lisp's own read of one (src/core/setting.lisp; copy-setting-bytes is a machine's loop over host-setting-byte)
-LISP_SETTING_READ = re.compile(r'\((?:host-setting-(?:given|byte|fresh-dir)|copy-setting-bytes)\s+"([A-Z0-9_]+)"')
+LISP_SETTING_READ = re.compile(r'\((?:host-setting-(?:given|byte|fresh-dir)|copy-setting-bytes|host-console-file)\s+"([A-Z0-9_]+)"')
 ENV_STR = re.compile(r'"([A-Z0-9_]+)"')
 OPTION_WORD = re.compile(r'(?<![\w-])--[a-z][a-z0-9-]*')
 MARKER = re.compile(r'^<!--\s*(options|settings|modes)\s*-->\s*$')

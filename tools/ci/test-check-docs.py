@@ -324,6 +324,14 @@ CASES = [
         '',
     ),
     (
+        'a setting that names the console\'s file',
+        {
+            'tools/ctil/resolute/unix/unix.c': ('const char *c = CTIL_N(setting)("AA_RECORD");\n', ''),
+            'src/lib/rec.lisp': '(defun rec-out () (host-console-file "AA_RECORD" 1))\n',
+        },
+        '',
+    ),
+    (
         'a setting that a comment of the Lisp names',
         {
             'tools/ctil/resolute/unix/unix.c': ('const char *c = CTIL_N(setting)("AA_RECORD");\n', ''),

@@ -758,6 +758,7 @@ own are in its page ("Each machine's page").
 | `KIT_STATS` | `--stats` | the frame statistics (submits, dispatches, uploads, waits) printed every N presents (default `0`: none) |
 | `KIT_STATS_TIME` | `--stats-time` | `1` prints one exclusive subsystem time-bucket summary line (`cpu`, `translate`, `step`, `dev-exit`, `draw`, `media`, `audio`, `present`, `wait`, `other`) with self-measured probe overhead at exit (default `0`: off, zero clock reads) |
 | `KIT_COUNTERS` | `--counters` | the declared counters to count: `all`, groups (`rec-exit`, `wait`, `idle-job`, `gpu-bytes`) or counters' names, separated by commas (default: none, and all of them with `--stats` N above 0). `--help` lists them with what each costs |
+| `KIT_HEATMAP` | `--heatmap` | a build with `-DXSPE_GUEST_PROFILE=ON`: the file that receives, as JSON lines, which guest instructions and chains of them the recompiled blocks ran (default: none written; the summary's lines come without it) |
 | `KIT_PAR_WORKERS` | `--par-workers` | the worker threads that run the description's independent loops ([docs/ctil.md](ctil.md#independent-loops): the software rasterizer's vertices and tiles, `XSPE_GPU=sw`); 1 runs them on the calling thread alone (default: the online CPUs, at most 32) |
 | `KIT_FRAME_TABLE` | `--frame-table` | on Unix and Win32: `0` disables the build's frame deadline wait table and keeps the 2 ms pace (default `1`: enabled) |
 | `KIT_FRAME_CRTC` | `--frame-crtc` | on Unix and Win32: frame deadline phase source, `real` (display vblank) or `fake` (synthetic) (default: automatic) |
