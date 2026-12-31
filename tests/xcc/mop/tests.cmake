@@ -51,6 +51,7 @@ endforeach()
 
 # machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
+    "s390|s390-sysv|uc"
     "mips64|mips-n64|uc"
     "ia64|ia64-sysv|own"
     "cy180|cy180-nosve|own|alone"
