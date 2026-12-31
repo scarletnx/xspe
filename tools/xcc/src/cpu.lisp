@@ -29,7 +29,8 @@
       ("avx512vbmi2" 7 0 2 6 2 "__AVX512VBMI2__") ("gfni" 7 0 2 8 0 "__GFNI__") ("vaes" 7 0 2 9 1 "__VAES__")
       ("vpclmulqdq" 7 0 2 10 1 "__VPCLMULQDQ__") ("avx512vnni" 7 0 2 11 2 "__AVX512VNNI__")
       ;; the rest of cmake/hostcpu.c's, so that --host-cpu says what it says; GCC 16 has no macro for hle
-      ("hle" 7 0 1 4 0 "") ("rtm" 7 0 1 11 0 "__RTM__") ("rdpid" 7 0 2 22 0 "__RDPID__")
+      ("hle" 7 0 1 4 0 "") ("rtm" 7 0 1 11 0 "__RTM__") ("waitpkg" 7 0 2 5 0 "__WAITPKG__")
+      ("rdpid" 7 0 2 22 0 "__RDPID__")
       ("cldemote" 7 0 2 25 0 "__CLDEMOTE__") ("movdiri" 7 0 2 27 0 "__MOVDIRI__")
       ("serialize" 7 0 3 14 0 "__SERIALIZE__") ("avx-vnni" 7 1 0 4 1 "__AVXVNNI__")
       ("avx-ifma" 7 1 0 23 1 "__AVXIFMA__") ("avx-vnni-int8" 7 1 3 4 1 "__AVXVNNIINT8__")
@@ -37,6 +38,7 @@
       ("avx512vpopcntdq" 7 0 2 14 2 "__AVX512VPOPCNTDQ__") ("sahf" #x80000001 0 2 0 0 "__LAHF_SAHF__")
       ("lzcnt" #x80000001 0 2 5 0 "__LZCNT__") ("sse4a" #x80000001 0 2 6 0 "__SSE4A__")
       ("prefetchw" #x80000001 0 2 8 0 "__PRFCHW__")
+      ("mwaitx" #x80000001 0 2 29 0 "__MWAITX__")
       ("3dnow-a" #x80000001 0 3 30 0 "__3dNOW_A__") ("3dnow" #x80000001 0 3 31 0 "__3dNOW__")))
 
   (defun words (s)
