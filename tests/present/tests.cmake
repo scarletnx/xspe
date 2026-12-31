@@ -644,15 +644,16 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     set_tests_properties(present_gsfeed PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a transfer's words into the upload buffer in one copy (gsspan.lisp): HOST-VKP-PUT-SPAN64's words low half
     # first, nothing past its span; 24-bit transfers across frame ends (a pixel's bits held) and across the upload
-    # buffer's chunks of 32 MB; the memory equal to the reference's. Opened with mode 16: the buffer in device
-    # memory the host writes where the device has resizable BAR (said either way)
+    # buffer's chunks of 32 MB (two or more: how many is the card's upload budget); the memory equal to the
+    # reference's. Opened with mode 16: the buffer in device memory the host writes where the device has resizable
+    # BAR (said either way)
     add_test(NAME present_gsspan
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_gsspan.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsspan.lisp"
             -DEXPECTED=${present_t}/gsspan.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsspan -DVALIDATE=ON
             "-DARGS=--vk-upload-chunk;32"
-            "-DEXPECT_ERR=the upload buffer is 8 allocations of 32 MB.*the upload buffer is in (device memory the host writes|host memory)"
+            "-DEXPECT_ERR=the upload buffer is ([2-9]|[1-9][0-9]+) allocations of 32 MB.*the upload buffer is in (device memory the host writes|host memory)"
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_gsspan PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the same with the upload buffer kept in host memory (--vk-upload-host): the same words, the same memory
