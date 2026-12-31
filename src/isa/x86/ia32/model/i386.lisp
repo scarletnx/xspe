@@ -9,7 +9,7 @@
 
 (define-i386-model i386
   :doc "Intel386 DX, SX"
-  :base ()
+  :base (:msw-ones)
   :optional ()
   :signature #x308
   :march ((() . "i486")))

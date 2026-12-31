@@ -525,10 +525,15 @@
   (setq dest (i386-trs cpu)))
 (defx86 str.r32/m16 "0F 00 /1" ((dest :rm gpr 32 :w :mem 16)) (:asm "STR r32/m16") (:page "STR") (:opsize 32)
   (setq dest (i386-trs cpu)))
+(defun i386-msw (cpu)
+  "CR0 as SMSW stores it: the Intel386 leaves the bits it has no use for ones in the upper byte ([86BOX] src/cpu;
+   BIOSes tell it from the Intel486 by them)"
+  (declare (type i386 cpu))
+  (if (i386-has-p :msw-ones) (logior (i386-cr0 cpu) #xFF00) (i386-cr0 cpu)))
 (defx86 smsw.r/m16 "0F 01 /4" ((dest :rm gpr 16 :w :mem 16)) (:asm "SMSW r/m16") (:page "SMSW") (:opsize 16)
-  (setq dest (wrap 16 (i386-cr0 cpu))))
+  (setq dest (wrap 16 (i386-msw cpu))))
 (defx86 smsw.r32/m16 "0F 01 /4" ((dest :rm gpr 32 :w :mem 16)) (:asm "SMSW r32/m16") (:page "SMSW") (:opsize 32)
-  (setq dest (i386-cr0 cpu)))
+  (setq dest (i386-msw cpu)))
 ;; LMSW: CR0's PE, MP, EM, TS from the operand; it does not clear PE ([SDM] LMSW)
 (defx86 lmsw.r/m16 "0F 01 /6" ((src :rm gpr 16 :r :mem 16)) (:asm "LMSW r/m16") (:page "LMSW") (:opsize 32)
   (when (i386-priv-p cpu)
