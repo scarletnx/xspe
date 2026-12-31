@@ -700,6 +700,73 @@
     (mx-cont-invalidate-all))
   nil)
 
+(defun no-fs-and-fs-skip-units ()
+  "no-fs draw (e1 = +progs-entries+) does not OOB in mx-vk-stage-unit-key or mx-vk-units, and TCS/TES/GS re-resolution honors fs-skip."
+  (let ((p present:*present*)
+        (none (present::+progs-entries+))
+        (orig-unit (symbol-function 'mx-vk-unit))
+        (orig-bind (symbol-function 'present:present-vkcache-bind))
+        (orig-alive (symbol-function 'present:present-vkcache-stage-alive-p)))
+    (present:present-frame p)
+    (present:progs-reset)
+    (present:present-texpart-invalidate)
+    (mx-cont-invalidate-all)
+    (mxm (mxi set-tex-header-pool-b) 0)
+    ;; 1. mx-vk-stage-unit-key on out-of-range entry (+progs-entries+) returns 1 without OOB.
+    (check "no-fs mx-vk-stage-unit-key returns 1"
+           (mx-vk-stage-unit-key p 0 (gfx-code shade-stage fragment) none) 1)
+    ;; 2. mx-vk-units on a no-fs draw (e1 = +progs-entries+) succeeds without OOB.
+    (let ((e0 (present:progs-store #x81000 0 (gfx-code shade-stage vertex) 0 1 #x81000 16 #xA101 0 4)))
+      (setf (aref *mx-vk-entry* 0) e0
+            (aref *mx-vk-entry* 1) none
+            (aref *mx-vk-entry* 2) none
+            (aref *mx-vk-entry* 3) none
+            (aref *mx-vk-entry* 4) none
+            (aref *mx-vk-mask* 0) 0
+            (aref *mx-vk-mask* 1) 0
+            (gfx-ref *mx-gfx* program (gfx-code shade-stage fragment) identity) 0)
+      (check "no-fs mx-vk-units succeeds" (mx-vk-units p 0) 0))
+    ;; 3. TCS/TES/GS base-mask re-resolution must skip fs-skip (storage-only) slots.
+    (let* ((e0 (present:progs-store #x82000 0 (gfx-code shade-stage vertex) 0 2 #x82000 16 #xA201 0 4))
+           (e1 (present:progs-store #x83000 0 (gfx-code shade-stage fragment) 0 3 #x83000 16 #xA202 0 4))
+           (e2 (present:progs-store #x84000 0 (gfx-code shade-stage tess-control) 0 4 #x84000 16 #xA203 0 4))
+           (fs-u2-seen 0))
+      (present::progs-set-unit e0 2 #x20)
+      (present::progs-set-unit e1 0 #x21)
+      (present::progs-set-unit e1 2 #x22)
+      (present::progs-set-unit e2 28 #x23)
+      (setf (aref *mx-vk-entry* 0) e0
+            (aref *mx-vk-entry* 1) e1
+            (aref *mx-vk-entry* 2) e2
+            (aref *mx-vk-entry* 3) none
+            (aref *mx-vk-entry* 4) none
+            (aref *mx-vk-mask* 0) 0
+            ;; fs-su bit 2 set (shift 26), fs-tu bit 0 set (shift 18) -> fs-skip = #b100 (unit 2).
+            (aref *mx-vk-mask* 1) (logior (ash #b001 18) (ash #b100 26))
+            (gfx-ref *mx-gfx* program (gfx-code shade-stage fragment) identity) #x83000)
+      (unwind-protect
+          (progn
+            (setf (symbol-function 'mx-vk-unit)
+                  (lambda (pp ch st ent u w)
+                    (declare (ignore pp ch ent w))
+                    (when (and (= st (gfx-code shade-stage fragment)) (= u 2))
+                      (setq fs-u2-seen (+ fs-u2-seen 1)))
+                    (when (= st (gfx-code shade-stage tess-control))
+                      (setf (present:pr-uploads p) (wrap 32 (+ (present:pr-uploads p) 1))))
+                    (present:present-tex-set-unit u (+ #x9000 u) (+ #x9100 u) 0)
+                    0)
+                  (symbol-function 'present:present-vkcache-bind) (lambda (pp m) (declare (ignore pp m)) 1)
+                  (symbol-function 'present:present-vkcache-stage-alive-p) (lambda (m) (declare (ignore m)) t))
+            (present:present-texpart-invalidate)
+            (check "tcs+fs-skip re-resolve succeeds" (mx-vk-units p 0) 0)
+            (check "tcs+fs-skip never resolves fs storage-only slot 2" fs-u2-seen 0))
+        (setf (symbol-function 'mx-vk-unit) orig-unit
+              (symbol-function 'present:present-vkcache-bind) orig-bind
+              (symbol-function 'present:present-vkcache-stage-alive-p) orig-alive)
+        (present:present-texpart-invalidate)
+        (mx-cont-invalidate-all))))
+  nil)
+
 (stale-texture)
 (stale-units)
 (stale-tmemo-coherency)
@@ -711,5 +778,6 @@
 (cb-table-and-wpg)
 (data-and-units)
 (draw-state-dirty-skip-coherency)
+(no-fs-and-fs-skip-units)
 (format t "~D failed~%" *failed*)
 (unless (= *failed* 0) (error "something old stays"))

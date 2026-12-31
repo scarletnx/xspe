@@ -127,5 +127,9 @@ ok   mx-invalidate-shader-cache marks #x100 vformat dirty: T
 ok   gmmu-map bumps *mx-cb-mem-gen* and *mx-rt-gen*: (T T)
 ok   gmmu-unmap bumps *mx-cb-mem-gen* and *mx-rt-gen*: (T T)
 ok   mx-park bumps *mx-cb-mem-gen*, stamp, and invalidates cb-bind-cont: (T T 0)
+ok   no-fs mx-vk-stage-unit-key returns 1: 1
+ok   no-fs mx-vk-units succeeds: 0
+ok   tcs+fs-skip re-resolve succeeds: 0
+ok   tcs+fs-skip never resolves fs storage-only slot 2: 0
 0 failed
 [exit 0]

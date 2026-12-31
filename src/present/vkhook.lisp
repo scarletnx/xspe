@@ -35,13 +35,16 @@
 (defmacro rh-image-copy (src dst level layer w h) `(host-vkp-image-blit ,src ,dst ,level ,layer ,w ,h))
 (defmacro rh-view-cap () 2048)
 (defmacro rh-view-make (p image format view-type swizzle aspect levels layers &optional (storage 0))
-  `(prog1 (if (/= ,storage 0)
-              (vk-emit-image-view *present-arena* (pr-device ,p) (host-vkp-image-handle ,image)
-                                  ,format ,view-type ,swizzle ,aspect ,levels ,layers
-                                  (vk-value VK_IMAGE_USAGE_STORAGE_BIT))
-              (vk-emit-image-view *present-arena* (pr-device ,p) (host-vkp-image-handle ,image)
-                                  ,format ,view-type ,swizzle ,aspect ,levels ,layers))
-     (vka-reset *present-arena*)))
+  `(if (and (= ,view-type (vk-value VK_IMAGE_VIEW_TYPE_CUBE_ARRAY))
+            (= (host-vkp-image-cube-array) 0))
+       0
+       (prog1 (if (/= ,storage 0)
+                  (vk-emit-image-view *present-arena* (pr-device ,p) (host-vkp-image-handle ,image)
+                                      ,format ,view-type ,swizzle ,aspect ,levels ,layers
+                                      (vk-value VK_IMAGE_USAGE_STORAGE_BIT))
+                  (vk-emit-image-view *present-arena* (pr-device ,p) (host-vkp-image-handle ,image)
+                                      ,format ,view-type ,swizzle ,aspect ,levels ,layers))
+         (vka-reset *present-arena*))))
 (defmacro rh-view-free (p view) `(vk-destroy-image-view (pr-device ,p) ,view))
 (defmacro rh-sampler-make (p g u)
   `(prog1 (vk-emit-sampler *present-arena* (pr-device ,p) ,g ,u) (vka-reset *present-arena*)))

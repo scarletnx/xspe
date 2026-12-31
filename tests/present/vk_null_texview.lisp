@@ -18,6 +18,7 @@
 (defparameter *vnt-last-mask* 0)
 (defparameter *vnt-saw-null* 0)
 (defparameter *vnt-emit-calls* 0)
+(defparameter *vnt-last-cb* 0)
 (defparameter *vnt-fail-img* 0)
 (defparameter *vnt-last-vtype* 0)
 (defparameter *vnt-last-layers* 0)
@@ -68,8 +69,9 @@
 
 (setf (symbol-function 'vk-emit-descriptors)
       (lambda (a cb layout dev pool set-layout count writes)
-        (declare (ignore a cb layout dev pool set-layout count writes))
-        (setq *vnt-emit-calls* (+ *vnt-emit-calls* 1))
+        (declare (ignore a layout dev pool set-layout count writes))
+        (setq *vnt-emit-calls* (+ *vnt-emit-calls* 1)
+              *vnt-last-cb* cb)
         1))
 
 (let ((orig-write-str (symbol-function 'host-write-string)))
@@ -146,7 +148,27 @@
         (present-vkcache-set-unit 3 0 0 0)
         (vnt-check "bind-null-fallback-ok-2" (= (present-vkcache-bind p #b1001) 1))
         (vnt-check "bind-null-counted-2" (= *vkcache-null-bind-fallbacks* (+ fb0 2)))
-        (vnt-check "bind-null-logged-once-2" (= *vnt-say-hits* 1)))
+        (vnt-check "bind-null-logged-once-2" (= *vnt-say-hits* 1))
+        ;; If present-vk-null-unit replaces (pr-cb p) (e.g. upload flush), bind must emit on the new cb.
+        (let ((orig-null (symbol-function 'present-vk-null-unit))
+              (saved-cb (pr-cb p)))
+          (unwind-protect
+              (progn
+                (present-vkcache-invalidate-binds)
+                (present-vkcache-set-unit 4 0 0 0)
+                (setf (pr-cb p) #xAAAA)
+                (setf (symbol-function 'present-vk-null-unit)
+                      (lambda (pp uu dim arr sh nk)
+                        (setf (pr-cb pp) #xBBBB)
+                        (funcall orig-null pp uu dim arr sh nk)))
+                (setq *vnt-last-cb* 0)
+                (vnt-check "bind-null-fresh-cb-ok" (= (present-vkcache-bind p #b10001) 1))
+                (vnt-check "bind-null-fresh-cb-used" (= *vnt-last-cb* #xBBBB))
+                (present-vkcache-invalidate-binds)
+                (setf (pr-cb p) 0)
+                (vnt-check "bind-zero-cb-refused" (= (present-vkcache-bind p #b1) 0)))
+            (setf (symbol-function 'present-vk-null-unit) orig-null
+                  (pr-cb p) saved-cb))))
 
       ;; 3. present-vk-compute-writes must reject zero sampled view, zero sampler, or zero storage view.
       (let ((smps (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -185,6 +207,18 @@
                (want-lay (fourth spec))
                (v (present-replay-dummy p kind)))
           (vnt-check name (and (/= v 0) (= *vnt-last-vtype* want-vt) (= *vnt-last-layers* want-lay)))))
+      ;; Without imageCubeArray, cube-array dummy falls back to 6-layer CUBE without calling CUBE_ARRAY.
+      (let ((orig-ca (symbol-function 'host-vkp-image-cube-array)))
+        (unwind-protect
+            (progn
+              (present-vkgfx-reset *vkgfx* 0)
+              (setf (symbol-function 'host-vkp-image-cube-array) (lambda () 0))
+              (let ((v (present-replay-dummy p (gfx-code texture-kind cube-array))))
+                (vnt-check "dummy-cube-arr-no-cap-fallback"
+                           (and (/= v 0)
+                                (= *vnt-last-vtype* (vk-value VK_IMAGE_VIEW_TYPE_CUBE))
+                                (= *vnt-last-layers* 6)))))
+          (setf (symbol-function 'host-vkp-image-cube-array) orig-ca)))
       ;; Failed pair-view-of in present-replay-prepare-gfx-unit must fall back to present-replay-dummy.
       (let* ((pc (vgx-pc *vkgfx*))
              (bad-img (host-vkp-texture 4 4 1 1 1 (vk-value VK_FORMAT_R8G8B8A8_UNORM) 0)))

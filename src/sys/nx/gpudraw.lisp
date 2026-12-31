@@ -1565,8 +1565,11 @@
                             (setq *mx-vk-corner-in-place* (+ *mx-vk-corner-in-place* 1))))
                          ((and (<= w rw) (<= h rh) (or (/= w rw) (/= h rh)))
                           (setq *mx-vk-corner-copy* (+ *mx-vk-corner-copy* 1))
-                          (let ((capable (present::progs-corner (aref *mx-vk-entry* 1))))
-                            (when (and (= stage (gfx-code shade-stage fragment)) (< u 16) (logbitp u capable)
+                          (let ((fs-e (aref *mx-vk-entry* 1)))
+                            (declare (type (unsigned-byte 32) fs-e))
+                            (when (and (= stage (gfx-code shade-stage fragment)) (< u 16)
+                                       (< fs-e (present::+progs-entries+))
+                                       (logbitp u (present::progs-corner fs-e))
                                        (not (mx-vk-target-attached-p p rt-image)))
                               (let ((why (mx-vk-corner-refusal p u target)))
                                 (setf (aref *mx-vk-corner-why* why) (+ (aref *mx-vk-corner-why* why) 1)))))))))
@@ -1619,6 +1622,8 @@
   "key of STAGE's active texture units for program cache ENTRY ([SCARLETNX] PR #3173 TexPart / cont_vtex):
    0 when uncacheable, 1 when STAGE reads no unit, else >= 2"
   (declare (type present:present p) (type (unsigned-byte 32) ch entry) (type (unsigned-byte 8) stage))
+  (when (>= entry (present::+progs-entries+))
+    (return-from mx-vk-stage-unit-key 1))
   (let* ((slot (if (= stage (gfx-code shade-stage vertex)) 0 (if (= stage (gfx-code shade-stage fragment)) 1 2)))
          (cb (present:pr-cb p))
          (ups (present:pr-uploads p))
@@ -1777,7 +1782,7 @@
                         (when has-fs
                           (let ((w1 (present::progs-unit e1 u)))
                             (declare (type (unsigned-byte 32) w1))
-                            (when (/= w1 #xFFFFFFFF)
+                            (when (and (/= w1 #xFFFFFFFF) (not (logbitp u fs-skip)))
                               (let ((rw (one-unit (gfx-code shade-stage fragment) e1 u w1)))
                                 (declare (type (unsigned-byte 32) rw))
                                 (when (/= rw 0) (return-from mx-vk-units rw)))))))))
