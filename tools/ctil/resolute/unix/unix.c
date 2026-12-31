@@ -3230,6 +3230,16 @@ static int asset_dir_from_self(char *out, size_t size)
 	const char *slash;
 	size_t dlen;
 	exe[0] = 0;
+#if defined(__ANDROID__)
+	/* In a NativeActivity app this code is a shared library loaded into app_process, so
+	   /proc/self/exe points to /system/bin/app_process64. dladdr gives the APK's nativeLibraryDir
+	   where sibling executables such as libxspe_cli.so live (matching tools/gui/front.c). */
+	{
+		Dl_info di;
+		if (dladdr((void *)asset_dir_from_self, &di) && di.dli_fname && di.dli_fname[0] == '/')
+			snprintf(exe, sizeof exe, "%s", di.dli_fname);
+	}
+#endif
 #if defined(__FreeBSD__) || defined(__DragonFly__)
 	{
 		int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1};
@@ -3238,7 +3248,7 @@ static int asset_dir_from_self(char *out, size_t size)
 			exe[0] = 0;
 	}
 #elif defined(__linux__)
-	{
+	if (!exe[0]) {
 		ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
 		if (n > 0)
 			exe[n] = 0;
