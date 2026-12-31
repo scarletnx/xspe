@@ -66,12 +66,11 @@
     ;; Regression 1a: eviction writeback flushes pr-cb to 0 -> present-target-layers re-opens frame
     (setq *evwb-log* nil *evwb-flush-on-wb* t)
     (setf (pr-cb p) 555)
-    ;; it was read as a texture, and drawn into last: the next image of its number was neither
-    (setf (aref (pr-sampled p) img2) 1 (aref (pr-pass-color p) 3) img2 (pr-pass-depth p) img2)
+    ;; it was read as a texture: the next image of its number was not (one that a pass holds is not put out)
+    (setf (aref (pr-sampled p) img2) 1)
     (present-target-layers p #x20020000 64 64 1 1)
     (format t "flush-reopen: ~S cb=~D~%" (reverse *evwb-log*) (pr-cb p))
-    (format t "its number: sampled ~D, a colour of the pass ~D, its depth ~D~%"
-            (aref (pr-sampled p) img2) (aref (pr-pass-color p) 3) (pr-pass-depth p))
+    (format t "its number: sampled ~D~%" (aref (pr-sampled p) img2))
     ;; Regression 1b: present-try-defer-clear preserves deferred clear with non-zero pr-cb after eviction flush
     (let ((g (make-gfx)))
       (setf (gfx-ref g pass width) 64

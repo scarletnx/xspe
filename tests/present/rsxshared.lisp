@@ -193,7 +193,7 @@
       ,@*notice*
       step-22
       ;; 19: over a picture that was in memory before a surface was
-      ,@(over :main #x300000) ,@(over :main #x2C5000) ,@*notice*
+      ,@(over :main #x3D0000) ,@(over :main #x2C5000) ,@*notice*
       step-23
       ;; 20: more surfaces than memory has room for
       ,@(loop for k below 10

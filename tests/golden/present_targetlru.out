@@ -1,6 +1,6 @@
 1/32 of the table in others a frame: gone in 0 of 192 frames, 5 times the table put out
 1/7 of the table in others a frame: gone in 0 of 42 frames, 4 times the table put out
 five targets, the second forgotten: 100 102 103 104, and a new one 0
-present: a render target that was drawn and never written back gave way, 64x64 at #x02000000: what reads it from memory now gets what was there before. More are counted at the end
+present: the table of render targets is full (128), and one that was drawn and never written back gave way, 64x64 at #x02000000: what reads it from memory now gets what was there before. More are counted at the end
 six more: 6 put out, 2 of them drawn and not written back; the cursor stood still 0 times
 [exit 0]

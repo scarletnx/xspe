@@ -576,11 +576,12 @@
   0)
 
 (defun present-target-oldest (p)
-  "the slot whose target was used longest ago: empty first, then least-recently-used non-active slot"
+  "the slot whose target was used longest ago: among those in the table (the caller may make room before it is full): one without an
+   image first, then the least recently used one that no pass holds"
   (declare (type present p))
   (let ((slot 0) (age 0) (found 0) (fb-slot 0) (fb-age 0) (stamp (pr-target-stamp p)))
     (declare (type u32 slot age fb-slot fb-age stamp) (type u1 found))
-    (dotimes (i (present-targets))
+    (dotimes (i (pr-target-count p))
       (let ((img (aref (pr-target-image p) i)))
         (declare (type u32 img))
         (when (= img 0) (return-from present-target-oldest i))
@@ -651,7 +652,9 @@
     (present-target-record-lost-addr p (aref (pr-target-address p) slot))
     (setf (pr-target-lost p) (wrap 32 (+ (pr-target-lost p) 1)))
     (when (= (pr-target-lost p) 1)
-      (host-write-string "present: a render target that was drawn and never written back gave way, ")
+      (host-write-string "present: the table of render targets is full (")
+      (host-write-udec (present-targets))
+      (host-write-string "), and one that was drawn and never written back gave way, ")
       (host-write-udec (aref (pr-target-width p) slot))
       (host-write-string "x")
       (host-write-udec (aref (pr-target-height p) slot))
