@@ -245,6 +245,15 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             set_tests_properties(xcc_${name}_aot PROPERTIES LABELS golden TIMEOUT 300)
         endif()
     endmacro()
+    # a machine's guest side is in no translator for x86-64 or IA-32: its bus, system level, model and features
+    # (XSPE_MACHINE=pc had them in cbcaot_i386, whose PUSH then was no push of the stack goals)
+    if(TARGET cbcaot AND TARGET cbcaot_i386)
+        get_property(cc_host_files_x86 GLOBAL PROPERTY xspe_lisp_of_cbcaot)
+        get_property(cc_host_files_i386 GLOBAL PROPERTY xspe_lisp_of_cbcaot_i386)
+        add_test(NAME cbcaot_host_files
+            COMMAND ${CMAKE_COMMAND} "-DX86=${cc_host_files_x86}" "-DI386=${cc_host_files_i386}" -DHOST=${XSPE_HOST}
+                -P ${cc_t}/hostfiles.cmake)
+    endif()
     # an image the host enters through its thunks (tools/cbcaot): aotlib.c with aothost.c, a resolute whose
     # main calls the image's kit_main, as a kit's C would be
     if(TARGET cbcaot)

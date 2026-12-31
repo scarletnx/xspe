@@ -41,8 +41,11 @@ if(cbcaot_exec_at EQUAL -1)
 endif()
 list(INSERT cbcaot_tool_base ${cbcaot_exec_at} ${CMAKE_CURRENT_SOURCE_DIR}/window.lisp)
 # x86-64 as a host ISA alone: a machine's guest bus or system level (q35, xbox, towns, win32) must not leak
-# into the AOT translator, and a non-x86 host build still needs the x86-64 host files
-function(xspe_cbcaot_x86_files out)
+# into the AOT translator, and a non-x86 host build still needs the x86-64 host files. IA-32 the same way: with the
+# system level a PUSH goes through segments and page tables, and is no form of the host's stack goals
+# (src/isel/glue.lisp). Its model is the build's only where IA-32 is the build's host; a machine's model is its
+# guest's CPU (pc, q35: qemu64; XSPE_I386_FEATURES its features), and the program is for i686 (-DXSPE_HOST=i386 -DXSPE_I386_MODELS says otherwise)
+function(xspe_cbcaot_x86_files out out32)
     set(XSPE_X86_BUS OFF)
     set(XSPE_X86_SYSTEM OFF)
     set(XSPE_I386_BUS OFF)
@@ -51,8 +54,13 @@ function(xspe_cbcaot_x86_files out)
     set(XSPE_LISP)
     include(${PROJECT_SOURCE_DIR}/src/isa/x86/files.cmake)
     set(${out} ${XSPE_LISP} PARENT_SCOPE)
+    if(NOT XSPE_HOST STREQUAL "i386")
+        list(REMOVE_ITEM XSPE_I386 ${XSPE_I386_FEAT_LISP})
+        list(TRANSFORM XSPE_I386 REPLACE "/ia32/model/[^/]+\\.lisp$" "/ia32/model/i686.lisp")
+    endif()
+    set(${out32} ${XSPE_I386} PARENT_SCOPE)
 endfunction()
-xspe_cbcaot_x86_files(cbcaot_x86_isa)
+xspe_cbcaot_x86_files(cbcaot_x86_isa cbcaot_i386_isa)
 # Generic cbcaot backend builder: assembles the Lisp file list and executable target for any host ISA
 # (specialized emit<host>/gen<host> when present, else generic emitisa/genisa derived from DEFINSN + DEFABI).
 set(cbcaot_backends)
@@ -171,17 +179,19 @@ macro(xspe_cabi_target name)
             set(_cb_isa_files)
             if(_cb_host STREQUAL "x86" AND NOT _cb_model)
                 set(_cb_isa_files ${cbcaot_x86_isa})
+            elseif(_cb_host STREQUAL "i386" AND NOT _cb_model)
+                set(_cb_isa_files ${cbcaot_i386_isa})
+                if(NOT XSPE_HOST STREQUAL "i386")
+                    list(APPEND _cb_isa_files
+                        ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
+                        ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp)
+                endif()
             elseif(DEFINED XSPE_${_cb_host_u} AND NOT _cb_model)
                 set(_cb_isa_files ${XSPE_${_cb_host_u}})
                 # A64 as a host ISA alone: a machine's model (nx lle: a57, whose loads go through the MMU and the bus)
                 # must not leak into the translator, whose emitter derives its load and store forms from the bodies
                 if(_cb_host STREQUAL "a64")
                     list(TRANSFORM _cb_isa_files REPLACE "/a64/model/[^/]+\\.lisp$" "/a64/model/el0.lisp")
-                endif()
-                if(_cb_host STREQUAL "i386" AND NOT XSPE_HOST STREQUAL "i386")
-                    list(APPEND _cb_isa_files
-                        ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
-                        ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp)
                 endif()
             elseif(COMMAND xspe_${_cb_isa_dir}_files)
                 if(_cb_isa_dir STREQUAL "ppc" OR _cb_isa_dir STREQUAL "mips")
@@ -261,6 +271,7 @@ else()
     set(cbcaot_ctil ctil)
 endif()
 foreach(t ${cbcaot_backends} cbcaot_rt cbcaot_lib)
+    set_property(GLOBAL PROPERTY xspe_lisp_of_${t} "${${t}_lisp}") # tests/xcc/tests.cmake: cbcaot_host_files
     add_custom_command(OUTPUT ${cbcaot_gen}/${t}.c
         COMMAND $<TARGET_FILE:${cbcaot_ctil}> @${xspe_ctilw_rsp} --emit ${cbcaot_gen}/${t}.c ${xspe_ctil_cache_args}
             --prefix ${cbcaot_prefix_${t}} ${${t}_lisp}

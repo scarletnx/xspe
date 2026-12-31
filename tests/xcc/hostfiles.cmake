@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# cbcaot_host_files: X86 and I386, the Lisp files of cbcaot and cbcaot_i386, have none of a machine's guest side;
+# the IA-32 model is i686 and has no machine's features, unless HOST, the build's host, is i386
+set(guest "/x86/(bus|guest|sysforms)[.]lisp$|/x86/ia32/(bus|sys|paging|sysforms|guest|long)[.]lisp$")
+if(NOT HOST STREQUAL "i386")
+    string(APPEND guest "|/i386feat[.]lisp$")
+endif()
+foreach(tool X86 I386)
+    if("${${tool}}" STREQUAL "")
+        message(FATAL_ERROR "no files of ${tool}")
+    endif()
+    set(bad ${${tool}})
+    list(FILTER bad INCLUDE REGEX "${guest}")
+    if(bad)
+        message(FATAL_ERROR "${tool}'s translator has a machine's guest files: ${bad}")
+    endif()
+endforeach()
+set(models ${I386})
+list(FILTER models INCLUDE REGEX "/ia32/model/[^/]+[.]lisp$")
+if(NOT HOST STREQUAL "i386" AND NOT models MATCHES "/i686[.]lisp$")
+    message(FATAL_ERROR "cbcaot_i386 is not for i686: ${models}")
+endif()
