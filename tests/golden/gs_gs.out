@@ -131,4 +131,45 @@ ok texels of a sprite, 23 wide, from right to left
 ok texels of a sprite, 3 texels on 4 pixels, 44 wide
 ok texels of a triangle, half of 22 x 22
 ok texels of a triangle, half of 37 x 29
+ok first decoding after a reset
+ok nothing changed
+ok the same value written again
+ok register 06 changed
+ok register 06 kept
+ok register 08 changed
+ok register 08 kept
+ok register 14 changed
+ok register 14 kept
+ok register 18 changed
+ok register 18 kept
+ok register 22 changed
+ok register 22 kept
+ok register 3B changed
+ok register 3B kept
+ok register 3D changed
+ok register 3D kept
+ok register 40 changed
+ok register 40 kept
+ok register 42 changed
+ok register 42 kept
+ok register 44 changed
+ok register 44 kept
+ok register 45 changed
+ok register 45 kept
+ok register 46 changed
+ok register 46 kept
+ok register 47 changed
+ok register 47 kept
+ok register 49 changed
+ok register 49 kept
+ok register 4A changed
+ok register 4A kept
+ok register 4C changed
+ok register 4C kept
+ok register 4E changed
+ok register 4E kept
+ok other attributes
+ok the other context's registers
+ok another GS, reset
+ok after a load
 [exit 0]
