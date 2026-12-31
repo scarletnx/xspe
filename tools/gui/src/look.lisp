@@ -864,12 +864,12 @@
           (declare (type s32 px tw ph pw))
           (round-box (+ x pad) (+ y pad) pw ph 4 (rgb #x000000) (truncate (* a (if (= has-art 1) 58 38)) 100))
           (words (+ x pad 5) (+ y pad 2) (- pw 8) *line* *line-n* face-bold px white a))
-        ;; Centered crisp geometric game emblem when no local cover/icon art is cached
+        ;; Centered per-console hardware silhouette when no local cover/icon art is cached
         (when (= has-art 0)
-          (draw-emblem-art row-idx
-                           (+ (float x 1d0) (/ (float side 1d0) 2d0))
-                           (+ (float y 1d0) (* (float side 1d0) 0.52d0))
-                           art-sz a))
+          (draw-icon-on white bg (machine-icon-of m)
+                        (+ (float x 1d0) (/ (float side 1d0) 2d0))
+                        (+ (float y 1d0) (* (float side 1d0) 0.50d0))
+                        art-sz (truncate (* a 90) 100)))
         ;; Bottom mode footer on hero emblem
         (when (and (= hero-p 1) (>= side 86))
           (let* ((fy (- (+ y side) pad (line-height face-bold *px3*)))
@@ -1706,12 +1706,12 @@
                          (disc (+ (float bx 1d0) (/ (float bsz 1d0) 2d0))
                                (+ (float by 1d0) (/ (float bsz 1d0) 2d0))
                                (max 3d0 (* (float bsz 1d0) 0.17d0)) (th th-bld-ink) a))))
-                 ;; Center geometric emblem art when no local cover/icon art is cached
+                 ;; Centered per-console hardware silhouette when no local cover/icon art is cached
                  (when (= has-art 0)
-                   (draw-emblem-art slot
-                                    (+ (float bx0 1d0) (/ (float bs 1d0) 2d0))
-                                    (+ (float by0 1d0) (* (float bs 1d0) 0.50d0))
-                                    art-sz a))
+                   (draw-icon-on white bg (machine-icon-of m)
+                                 (+ (float bx0 1d0) (/ (float bs 1d0) 2d0))
+                                 (+ (float by0 1d0) (* (float bs 1d0) 0.48d0))
+                                 art-sz (truncate (* a 90) 100)))
                  ;; Bottom game title (.sq-foot) with readable scrim over cover art
                  (let* ((fpx (max 9 (- *px3* (if (= *grid-rows-cur* 3) 1 0))))
                         (cface (if (= focused 1) face-bold face-regular))

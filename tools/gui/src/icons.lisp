@@ -611,60 +611,6 @@
         (disc (+ cx (* r 0.48d0)) (+ cy (* r 0.36d0)) (max 0.9d0 (* r 0.08d0)) *cutout* a)))))
   nil)
 
-;;; Declarative geometric game emblems (8 shapes matching xspe-ux-mockup GAME_EMBLEM_SHAPES)
-(defun draw-emblem-art (idx cx cy size a)
-  "Draw crisp white geometric game emblem IDX (0..7) centred at (CX, CY) of width SIZE."
-  (declare (type u32 idx) (type double-float cx cy size) (type s32 a))
-  (when (or (<= a 0) (< size 6d0)) (return-from draw-emblem-art nil))
-  (let* ((k (mod idx 8))
-         (r (/ size 2d0))
-         (hi (truncate (* a 92) 100))
-         (mid (truncate (* a 58) 100))
-         (sh (truncate (* a 24) 100)))
-    (declare (type u32 k) (type double-float r) (type s32 hi mid sh))
-    (cond
-      ((= k 0) ;; Mountain peak + inner shadow + moon disc
-       (triangle cx (- cy (* r 0.80d0)) (+ cx (* r 0.76d0)) (+ cy (* r 0.64d0)) (- cx (* r 0.76d0)) (+ cy (* r 0.64d0)) white hi)
-       (triangle cx (- cy (* r 0.36d0)) (+ cx (* r 0.38d0)) (+ cy (* r 0.40d0)) (- cx (* r 0.38d0)) (+ cy (* r 0.40d0)) (rgb #x000000) sh)
-       (disc (+ cx (* r 0.50d0)) (- cy (* r 0.50d0)) (* r 0.20d0) white (truncate (* a 84) 100)))
-      ((= k 1) ;; Crystal diamond + inner facet
-       (triangle cx (- cy (* r 0.82d0)) (+ cx (* r 0.70d0)) (- cy (* r 0.12d0)) (- cx (* r 0.70d0)) (- cy (* r 0.12d0)) white hi)
-       (triangle cx (+ cy (* r 0.82d0)) (+ cx (* r 0.70d0)) (- cy (* r 0.12d0)) (- cx (* r 0.70d0)) (- cy (* r 0.12d0)) white hi)
-       (triangle cx (- cy (* r 0.48d0)) (+ cx (* r 0.36d0)) (- cy (* r 0.12d0)) (- cx (* r 0.36d0)) (- cy (* r 0.12d0)) (rgb #x000000) sh)
-       (triangle cx (+ cy (* r 0.44d0)) (+ cx (* r 0.36d0)) (- cy (* r 0.12d0)) (- cx (* r 0.36d0)) (- cy (* r 0.12d0)) (rgb #x000000) sh))
-      ((= k 2) ;; 2x2 geometric blocks (alternating bright/dim)
-       (let ((b (max 3 (truncate (* r 0.64d0)))) (g (max 2 (truncate (* r 0.14d0)))))
-         (declare (type s32 b g))
-         (let ((x0 (truncate (- cx (float b 1d0) (/ (float g 1d0) 2d0))))
-               (y0 (truncate (- cy (float b 1d0) (/ (float g 1d0) 2d0)))))
-           (declare (type s32 x0 y0))
-           (round-box x0 y0 b b 2 white hi)
-           (round-box (+ x0 b g) y0 b b 2 white mid)
-           (round-box x0 (+ y0 b g) b b 2 white mid)
-           (round-box (+ x0 b g) (+ y0 b g) b b 2 white hi))))
-      ((= k 3) ;; Concentric target ring + core disc
-       (ring cx cy (* r 0.72d0) (max 2d0 (* r 0.20d0)) white hi 0)
-       (disc cx cy (* r 0.30d0) white hi))
-      ((= k 4) ;; Four-point star crest + core
-       (triangle cx (- cy (* r 0.86d0)) (+ cx (* r 0.26d0)) cy (- cx (* r 0.26d0)) cy white hi)
-       (triangle cx (+ cy (* r 0.86d0)) (+ cx (* r 0.26d0)) cy (- cx (* r 0.26d0)) cy white hi)
-       (triangle (- cx (* r 0.86d0)) cy cx (- cy (* r 0.26d0)) cx (+ cy (* r 0.26d0)) white hi)
-       (triangle (+ cx (* r 0.86d0)) cy cx (- cy (* r 0.26d0)) cx (+ cy (* r 0.26d0)) white hi)
-       (disc cx cy (* r 0.22d0) white hi))
-      ((= k 5) ;; Twin mountain skyline + horizon bar
-       (triangle (- cx (* r 0.24d0)) (- cy (* r 0.44d0)) (+ cx (* r 0.26d0)) (+ cy (* r 0.42d0)) (- cx (* r 0.72d0)) (+ cy (* r 0.42d0)) white hi)
-       (triangle (+ cx (* r 0.36d0)) (- cy (* r 0.30d0)) (+ cx (* r 0.72d0)) (+ cy (* r 0.42d0)) (- cx (* r 0.08d0)) (+ cy (* r 0.42d0)) white hi)
-       (round-box (truncate (- cx (* r 0.72d0))) (truncate (+ cy (* r 0.56d0))) (max 4 (truncate (* r 1.44d0))) (max 2 (truncate (* r 0.18d0))) 2 white mid))
-      ((= k 6) ;; Hexagonal shield + inner facet
-       (round-box (truncate (- cx (* r 0.70d0))) (truncate (- cy (* r 0.44d0))) (max 4 (truncate (* r 1.40d0))) (max 4 (truncate (* r 0.88d0))) 3 white hi)
-       (triangle cx (- cy (* r 0.82d0)) (+ cx (* r 0.70d0)) (- cy (* r 0.40d0)) (- cx (* r 0.70d0)) (- cy (* r 0.40d0)) white hi)
-       (triangle cx (+ cy (* r 0.82d0)) (+ cx (* r 0.70d0)) (+ cy (* r 0.40d0)) (- cx (* r 0.70d0)) (+ cy (* r 0.40d0)) white hi)
-       (round-box (truncate (- cx (* r 0.38d0))) (truncate (- cy (* r 0.32d0))) (max 3 (truncate (* r 0.76d0))) (max 3 (truncate (* r 0.64d0))) 2 (rgb #x000000) sh))
-      (t ;; Portal arch + inner peak
-       (ring cx cy (* r 0.68d0) (max 2d0 (* r 0.18d0)) white mid 0)
-       (triangle cx (- cy (* r 0.44d0)) (+ cx (* r 0.46d0)) (+ cy (* r 0.52d0)) (- cx (* r 0.46d0)) (+ cy (* r 0.52d0)) white hi))))
-  nil)
-
 ;;; Subtle flat geometric watermark behind the 3DS Top Screen (matches gameBannerSvg)
 (defun draw-banner-art (idx x y w h col a)
   "Draw subtle geometric banner art IDX (0..3) in colour COL clipped to (X, Y, W, H)."
