@@ -4312,11 +4312,8 @@ void CTIL_N(host_vkp_set_flip_v)(uint32_t flip)
 
 /* the checkout's commit, from the header cmake/commit.cmake makes at each build of the binary; a binary built
  * without it (a test's) has none to say */
-#if defined(__has_include)
-#if __has_include("xspe_commit.h")
+#ifdef XSPE_HAVE_COMMIT_C
 #include "xspe_commit.h"
-#define XSPE_PRESENT_HAS_COMMIT 1
-#endif
 #endif
 
 /* a fact to the title being written: WHICH 1 the Vulkan device's name (before a device: "no device"), 2 the
@@ -4333,7 +4330,7 @@ void CTIL_N(host_vkp_title_fact)(uint32_t which)
 			s = pp.deviceName;
 		}
 	} else if (which == 2) {
-#ifdef XSPE_PRESENT_HAS_COMMIT
+#ifdef XSPE_HAVE_COMMIT_C
 		s = xspe_commit_string();
 #else
 		s = "no commit";

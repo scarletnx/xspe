@@ -927,6 +927,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     add_dependencies(${XSPE_PREFIX} ${XSPE_PREFIX}_commit)
     set_source_files_properties(${xspe_commit_c} PROPERTIES GENERATED TRUE)
     target_sources(${XSPE_PREFIX} PRIVATE ${xspe_commit_c})
+    # said to the program that links the file, and to no other that compiles a presenter with this folder in reach
+    target_compile_definitions(${XSPE_PREFIX} PRIVATE XSPE_HAVE_COMMIT_C=1)
     if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915" OR XSPE_GPU STREQUAL "amdgpu" OR XSPE_GPU STREQUAL "d3dkmt_nv" OR XSPE_GPU STREQUAL "nvrm" OR XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "dx8" OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "rsx" OR XSPE_GPU STREQUAL "mtl" OR XSPE_GPU STREQUAL "dx12"
             OR xspe_gpu_none)
         # the window without a Vulkan surface (also with no presenter at all: XSPE_WITH_VULKAN=OFF) (tools/ctil/resolute/sdl3/sdl3.c, tools/ctil/resolute/window)

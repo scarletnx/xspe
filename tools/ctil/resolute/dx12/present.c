@@ -70,11 +70,8 @@
 #define DX12P_WINDOW 0
 #endif
 
-#if defined(__has_include)
-#if __has_include("xspe_commit.h")
+#ifdef XSPE_HAVE_COMMIT_C
 #include "xspe_commit.h"
-#define XSPE_PRESENT_HAS_COMMIT 1
-#endif
 #endif
 
 #ifdef CTIL_HAVE_HOST_VAR_DX12_STATE
@@ -3044,7 +3041,7 @@ void CTIL_N(host_dx12p_title_fact)(uint32_t which)
 	if (which == 1)
 		s = P.adapter_name[0] ? P.adapter_name : "no device";
 	else if (which == 2)
-#ifdef XSPE_PRESENT_HAS_COMMIT
+#ifdef XSPE_HAVE_COMMIT_C
 		s = xspe_commit_string();
 #else
 		s = "no commit";

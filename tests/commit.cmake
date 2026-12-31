@@ -110,6 +110,15 @@ if(NOT h3 STREQUAL h1)
     message(FATAL_ERROR "the header changed for a dirty marker")
 endif()
 
+# a presenter asks for the accessor where the build says that it links it, not where the header is found: a test
+# that compiles one with the kit's gen folder in reach has no xspe_commit.c
+foreach(_p vulkan/present.c dx12/present.c metal/present.m)
+    file(READ "${SRC}/tools/ctil/resolute/${_p}" _t)
+    if(_t MATCHES "__has_include[^\n]*xspe_commit" OR NOT _t MATCHES "#ifdef XSPE_HAVE_COMMIT_C\n#include \"xspe_commit.h\"\n#endif")
+        message(FATAL_ERROR "${_p} includes xspe_commit.h without XSPE_HAVE_COMMIT_C")
+    endif()
+endforeach()
+
 # the accessor C compiles and links with a tiny caller (GCC/Clang only; the kit build covers the rest)
 if(CC AND CC_ID MATCHES "GNU|Clang")
     file(WRITE "${BIN}/main.c"
