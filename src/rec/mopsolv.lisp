@@ -222,6 +222,11 @@
   (prog1 (mop-holds-1 m key const bytes steps)
     (setf (mopm-code m) #x4000)))
 
+(defun mop-data-places (m regs)
+  "the addresses that T0 T1 T2 of REGS name, where a store with a writeback (an ADD to all appearances) goes"
+  (loop for v in regs for k below 3
+        append (loop for i below (/ (mopm-word m) 8) collect (if *mop-wide* (+ v i) (logand #xFFFFFFFF (+ v i))))))
+
 (defun mop-holds-1 (m key const bytes steps)
   (let ((wb (/ (mopm-word m) 8)))
     (dotimes (n (if (member (first key) '(shl shr)) 24 8) t)
@@ -245,8 +250,10 @@
             (when (or (> ea #xFFFFF) (< (- (mopm-code m) 64) ea (+ (mopm-code m) 128))) (return nil))
             (dotimes (i wb) (mop-poke (+ ea i) (mop-random 8)))))
         (multiple-value-bind (after pc store) (mop-expect m key const before)
+          (let* ((places (append (mop-data-places m before) (mop-data-places m after))) (there (mapcar #'mop-byte places)))
           (multiple-value-bind (got gpc) (mop-run m bytes before steps t (= n 0))
             (let ((ok (and got (equal got after)
+                           (or store (equal there (mapcar #'mop-byte places)))
                            (= gpc (or pc (+ (mopm-code m) (length bytes) (* (1- steps) (length (mopm-nop m))))))
                            (if store
                                (= (if (= (second store) 1) (mop-byte (first store)) (mop-mem m (first store) wb)) (third store))
@@ -256,7 +263,7 @@
                 (unless (and store (<= (first store) a (+ (first store) (second store) -1))) (setq stray t))
                 (mop-restore (list a)))
               (when store (loop for i below wb do (mop-restore (list (+ (first store) i)))))
-              (unless (and ok (not stray)) (return nil)))))))))
+              (unless (and ok (not stray)) (return nil))))))))))
 
 ;;; ---- slots -----------------------------------------------------------------------------------
 
@@ -481,6 +488,7 @@
     (loop while todo
           do (let ((x (pop todo)))
                (push (first x) seen)
+               (setq *mop-insn* (sixth x))
                (dotimes (bit (* 8 (length (second x))))
                  (let ((b (mop-flip (second x) bit)))
                    (mop-put-code m b)
