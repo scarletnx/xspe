@@ -48,7 +48,7 @@ Found while the [cross-compiler guide](../guides/cross-compiler.md) was written:
   program has no interpreter. The link should refuse it, or make the block.
 - **`pthread_create` in a standalone program** gives an error; with the runtime it works.
 - **`cbcaot_mips`** refuses the C library's atomics (`unsupported atomic opcode`), so no program with the library
-  becomes a MIPS object.
+  becomes a MIPS object. An executable for `mipsel-o32` has them ([executables.md](../guides/executables.md)).
 
 Open decisions for the maintainer:
 

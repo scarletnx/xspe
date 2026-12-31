@@ -619,9 +619,12 @@ or other output):
    When cbcaot ends with 0 the image is removed and OUT is made executable;
    else the image stays and xcc says with what cbcaot ended. For
    `aarch64-aapcs` it runs `cbcaot_a64 --exec OUT OUT.img` the same way
-   (`--cbcaot-a64 PATH`, else `XCC_CBCAOT_A64`, "AArch64"), with no x86 CPU. The link is refused for
-   another target: cbcaot writes executables for x86-64 and AArch64 only
-   (N2).
+   (`--cbcaot-a64 PATH`, else `XCC_CBCAOT_A64`, "AArch64"), with no x86 CPU. For
+   another target it adds the runtime `libc/soft/cbcrt.c` to the program
+   and runs `cbcaot_mop --target=TARGET OUT OUT.img` (`--cbcaot-mop PATH`,
+   else `XCC_CBCAOT_MOP`), which writes a static ELF file or says why it
+   has none for the target; the image is removed either way
+   ([executables.md](../../docs/guides/executables.md)).
 4. When `-g` is on the link's line or in an object's head, `xcc` appends
    a `CBCLINE1` source-line trailer to the `CBCEXE04` image (flags bit 2)
    and `cbcaot` (`tools/cbcaot/dwarf.lisp`) emits DWARF v4 `.debug_line`,

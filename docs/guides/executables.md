@@ -8,7 +8,7 @@ translator and one ELF writer, which read a table of machine operations for each
   keeps the encodings that do one of the operations; `src/rec/mopcomp.lisp` puts missing ones together from others.
   The tables are in `tools/cbcaot/mops/`.
 * What is not in an instruction (ELF numbers, the system call) is in `tools/cbcaot/machs.lisp`.
-* Floating point, atomics and system calls are C (`tools/cbcaot/cbcrt.c`), compiled into the image.
+* Floating point, atomics and system calls are C (`tools/xcc/libc/soft/cbcrt.c`), compiled into the image.
 
 The program is slow: its registers are in memory, and a floating-point operation is a call.
 
@@ -29,10 +29,24 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `or1k` | 32-bit, 92 | big | passes in `qemu-system-or1k -M none` |
 | `alpha` | 64-bit, 0x9026 | little | passes in `qemu-system-alpha -M none` (EV67), on page tables the runner writes |
 | `microblaze` | 32-bit, 189 | big | passes in `qemu-system-microblaze -M none` |
-| `arm` | 32-bit, 40 | little | declared, table not solved yet |
+| `arm` | 32-bit, 40 | little | passes in Unicorn |
 | `s390x` | 64-bit, 22 | big | declared, table not solved yet |
 | `sparc32` | 32-bit, 2 | big | passes in Unicorn; the runner itself does the `addx` after a trap, since Unicorn gives no access to the carry |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files.
 
-The `xcc` driver does not use `cbcaot_mop` yet: `xcc -t TARGET -o OUT` still refuses these targets.
+## Use
+
+    xcc -t sparc-sysv -o hello hello.c
+
+`xcc` adds its C library and `tools/xcc/libc/soft/cbcrt.c` and runs `cbcaot_mop --target=sparc-sysv`. The names of
+`xcc`'s targets for each machine are in `tools/cbcaot/machs.lisp` (`:targets`). For every machine above that passes, a
+program with `printf` of doubles, `qsort`, `malloc`, `strtod` and `sin` was linked this way and gave the output and the
+status of the same program built by the host's compiler.
+
+Limits:
+
+* Files open for reading and writing of what is there: `open` with `O_CREAT` and the like gives `ENOSYS`, as each
+  Linux has its own numbers for them.
+* No threads, sockets or signals: those system calls give `ENOSYS`.
+* The program is linked for addresses below 2 GiB.

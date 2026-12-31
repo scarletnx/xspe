@@ -197,7 +197,7 @@
      (setf (gethash ,name *mops*) '(,word ,order ,nop ,@entries))))
 
 (defmacro defmach (name &rest plist)
-  "a machine that a program is written for: :MOPS its DEFMOPS, :MACHINE and :FLAGS the ELF header's e_machine and
+  "a machine that a program is written for: :TARGETS xcc's targets whose bitcode it runs, :MOPS its DEFMOPS, :MACHINE and :FLAGS the ELF header's e_machine and
    e_flags, :PAGE the largest page of its systems, :TRAP the system call instruction's bytes (with no-ops where it has a
    delay slot), :ARGS the registers of the number and the arguments, :RESULTS those of the result, the error flag and
    the stack pointer at entry (T0, T1, T2, A, C or X0...: the solver's names), :ERR how an error shows, :OS the

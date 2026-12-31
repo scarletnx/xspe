@@ -41,13 +41,13 @@ marked **not run**.
 | `aarch64-aapcs` (Linux) | yes | yes | yes, with the AArch64 runtime or with `--standalone` (run) |
 | `x86_64-darwin`, `aarch64-darwin` | yes | yes | a Mach-O file is written (run); no Mac ran it here |
 | `x86_64-win64`, `aarch64-win64` | yes | not tried | yes with the Windows runtime, which needs llvm-mingw or MinGW (not run). Without it: `the runtime is not a Windows PE executable` |
-| `riscv64-lp64d` | yes | yes: `cbcaot_rv64` writes an ELF object (run) | no |
-| MIPS | yes | not with the C library: `cbcaot_mips` says `unsupported atomic opcode` (run) | no |
-| the other little-endian ones (`i386-sysv`, `arm-aapcs`, ...) | yes, C (run for these two) | no `cbcaot` | no |
-| the big-endian ones (`m68k-sysv`, `ppc64-elfv2`, ...) | C alone | no | no |
+| `riscv64-lp64d` | yes | yes: `cbcaot_rv64` writes an ELF object (run) | yes, a static one for Linux ([executables.md](executables.md)) |
+| MIPS | yes | not with the C library: `cbcaot_mips` says `unsupported atomic opcode` (run) | `mipsel-o32`: yes, a static one for Linux ([executables.md](executables.md)) |
+| the other little-endian ones (`i386-sysv`, `arm-aapcs`, ...) | yes, C (run for these two) | no `cbcaot` | those in the matrix of [executables.md](executables.md): `arm-aapcs`, `loongarch64-lp64d`, ... |
+| the big-endian ones (`m68k-sysv`, `ppc64-elfv2`, ...) | C alone | no | those in the matrix: `m68k-sysv`, `ppc32-sysv`, `sparc-sysv`, ... |
 | `cdc60-cabi` and others whose `char` is not 8 bits | refused | no | no |
 
-A program link for a target with no executable stops with `cbcaot writes executables for x86-64 and AArch64 only (N2)`.
+`xcc -t TARGET -o OUT FILE.c` is the link for all of them. Where a target has no executable, `cbcaot_mop` says why.
 
 The bitcode is a program too: the `cbc` machine runs it (`-DXSPE_MACHINE=cbc`; [run.md](../run.md#the-c-bitcode)).
 
@@ -167,7 +167,7 @@ status 3 (seen on FreeBSD). No archive was made for this page.
 | Message | Cause |
 |---|---|
 | `the runtime ... does not open` | [Add the AArch64 runtime](#add-the-aarch64-runtime) |
-| `cbcaot writes executables for x86-64 and AArch64 only (N2)` | the target has no executable: `--bitcode` or an object |
+| `cbcaot_mop: no executables for ...`, `no machine of tools/cbcaot/machs.lisp is for ...` | the target has no executable yet ([executables.md](executables.md)): `--bitcode` or an object |
 | `an object that xcc -c did not write` | xcc links its own C objects alone: give it the source |
 | `not lowered: a big-endian target for a C++ or Rust file` | C alone goes there, to bitcode |
 | `not lowered: a function of C linkage that no file of the link defines` | give the C file that has it |

@@ -135,7 +135,8 @@ target_compile_definitions(xcc PRIVATE CTIL_PREFIX=xcc "CTIL_ENV_PREFIX=\"XCC_\"
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64)$" AND (XSPE_PLATFORM STREQUAL "unix" OR WIN32 OR XSPE_PLATFORM STREQUAL "win32"))
     target_compile_definitions(xcc PRIVATE
         "XCC_CBCAOT=\"${CMAKE_BINARY_DIR}/tools/cbcaot/cbcaot${CMAKE_EXECUTABLE_SUFFIX}\""
-        "XCC_CBCAOT_A64=\"${CMAKE_BINARY_DIR}/tools/cbcaot/cbcaot_a64${CMAKE_EXECUTABLE_SUFFIX}\"")
+        "XCC_CBCAOT_A64=\"${CMAKE_BINARY_DIR}/tools/cbcaot/cbcaot_a64${CMAKE_EXECUTABLE_SUFFIX}\""
+        "XCC_CBCAOT_MOP=\"${CMAKE_BINARY_DIR}/tools/cbcaot/cbcaot_mop${CMAKE_EXECUTABLE_SUFFIX}\"")
 endif()
 if(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
     target_link_libraries(xcc PRIVATE ws2_32 winmm)

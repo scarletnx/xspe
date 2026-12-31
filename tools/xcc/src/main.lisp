@@ -33,7 +33,7 @@
 (defstore mn *mn*
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64)) (min-base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
-  (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given) (target-given)
+  (cbcaot) (cbcaot-a64) (cbcaot-mop) (libc-given) (nuser) (self-dir) (host-os) (os-given) (target-given)
   (want-c) (tu-obj) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link) (aot-shared) (stack-flag)
   (own-libc))
@@ -121,23 +121,24 @@
            [-imacros FILE] [-include FILE] [-std=VERSION] [--native]
            -c|-E|-M|-MM [-o OUT] [-MD|-MMD] [-MF FILE] [-MT|-MQ TARGET] [-MP] FILE.c...
        xcc [-t TARGET] [-D NAME[=VALUE]] [-U NAME] [-I DIR] [-nostdlib] [-o OUT] FILE.c|FILE.o...
-           [--cbcaot PATH] [--cbcaot-a64 PATH] [--libc-dir DIR] [--aot-shared] [--own-libc]
+           [--cbcaot PATH] [--cbcaot-a64 PATH] [--cbcaot-mop PATH] [--libc-dir DIR]
+           [--aot-shared] [--own-libc]
            (the link: the program and xcc's library, then cbcaot --exec)
        xcc --targets | --version
 ")
   (write-msg)
   2)
 
-;; build-tree default paths provided by tools/xcc/xcc_paths.c (0: libc-dir, 1: cbcaot, 2: cbcaot-a64)
+;; build-tree default paths provided by tools/xcc/xcc_paths.c (0: libc-dir, 1: cbcaot, 2: cbcaot-a64, 3: cbcaot-mop)
 ;; so xcc.c holds no worktree/build paths and is shared across worktrees and with xcc_nodirs.
 (defhost host-xcc-cpu () s32 0)
 
 (defhost host-xcc-path-byte ((which u32) (k u32)) s32
-  (let ((s (build-setting (case which (0 "xcc-libc-dir") (1 "xcc-cbcaot") (2 "xcc-cbcaot-a64") (t "")))))
+  (let ((s (build-setting (case which (0 "xcc-libc-dir") (1 "xcc-cbcaot") (2 "xcc-cbcaot-a64") (3 "xcc-cbcaot-mop") (t "")))))
     (if (and s (< k (length s))) (char-code (char s k)) -1)))
 
 (defun st-build-path (which)
-  "build-tree default path WHICH (0: libc-dir, 1: cbcaot, 2: cbcaot-a64) as a string handle, or 0 when empty"
+  "build-tree default path WHICH (0: libc-dir, 1: cbcaot, 2: cbcaot-a64, 3: cbcaot-mop) as a string handle, or 0 when empty"
   (declare (type (unsigned-byte 32) which))
   (let ((c (host-xcc-path-byte which 0)))
     (declare (type (signed-byte 32) c))
@@ -1678,6 +1679,41 @@
       (return-from cc-link-exec 0))
     1))
 
+(defun cc-link-mop (image out)
+  "IMAGE to executable OUT for a target that neither cbcaot nor cbcaot_a64 writes: cbcaot_mop, which knows its
+   machines and says why it has none for the target -> 1 or 0"
+  (declare (type (unsigned-byte 32) image out))
+  (let ((cb (mn cbcaot-mop)) (pos 0))
+    (declare (type (unsigned-byte 32) cb pos))
+    (when (= (st-length cb) 0)
+      (let ((d (st-build-path 3)))
+        (declare (type (unsigned-byte 32) d))
+        (when (and (/= d 0) (st-exec-ok-p d)) (setq cb d))))
+    (when (= (st-length cb) 0)
+      (let ((d (if (/= (cc-beside "cbcaot_mop") 0) (cc-beside "cbcaot_mop") (cc-beside "cbcaot_mop.exe"))))
+        (declare (type (unsigned-byte 32) d))
+        (when (/= d 0) (setq cb d))))
+    (when (= (st-length cb) 0)
+      (say "xcc: the link of " (:st out) " needs cbcaot_mop, and this xcc knows none: none is beside it, give --cbcaot-mop PATH " :doc)
+      (return-from cc-link-mop 0))
+    (setq pos (exec-arg-push pos cb))
+    (let ((b (st-begin)))
+      (declare (type (unsigned-byte 32) b))
+      (bytes-lit st-byte "--target=")
+      (tg-name-to (mn tg) st-byte)
+      (setq pos (exec-arg-push pos (st-end b))))
+    (setq pos (exec-arg-push pos out))
+    (setq pos (exec-arg-push pos image))
+    (st-file-remove out)
+    (let ((st (lib::host-exec-run +io+ pos)))
+      (declare (type (signed-byte 32) st))
+      (st-file-remove image)
+      (when (= st 0) (return-from cc-link-mop 1))
+      (if (< st 0)
+          (say "xcc: cannot start " (:st cb))
+          (say "xcc: " (:st cb) " wrote no " (:st out) " (it ended with " (:udec st) ")"))
+      0)))
+
 (defun unit-copy (dst src)
   "copy unit SRC's header into slot DST (for archive selection compaction)"
   (declare (type (unsigned-byte 32) dst src))
@@ -1824,8 +1860,9 @@
   (write-msg))
 
 (defun link-target-p (tg)
-  "is TG a target whose executables the link writes (main.c's cc_link_target): x86-64 (SysV/Win64/Darwin) or AArch64 (AAPCS64/Darwin)"
+  "is TG a target whose executables cbcaot or cbcaot_a64 writes (main.c's cc_link_target): x86-64 (SysV/Win64/Darwin) or AArch64 (AAPCS64/Darwin)"
   (declare (type (unsigned-byte 32) tg))
+  ;; every other target's link goes to cbcaot_mop (CC-LINK-MOP)
   (or (= tg +tg-x86-64+) (= tg +tg-x86-64-win64+) (= tg +tg-x86-64-darwin+)
       (= tg +tg-aarch64+) (= tg +tg-aarch64-darwin+)))
 
@@ -1950,6 +1987,7 @@
                      (:flag "--own-libc" own-libc 1)
                      (:next "--cbcaot" cbcaot)
                      (:next "--cbcaot-a64" cbcaot-a64)
+                     (:next "--cbcaot-mop" cbcaot-mop)
                      (:next "--libc-dir" libc-given)
                      (:val  "-o" v (setf (mn to) v))
                      ((and (st-is h "--base") more) (setf (mn base) (strtoull0 (next))))
@@ -2303,11 +2341,18 @@
              (when (= (mn native-memory) 1)
                (say "xcc: the link takes xcc's own C library, not the host's: --native is for --exe and --bitcode " :doc)
                (return-from run 2))
-             ;; cbcaot writes an executable for x86-64, cbcaot_a64 one for AArch64 (N2)
+             ;; cbcaot writes an executable for x86-64, cbcaot_a64 one for AArch64 (N2), cbcaot_mop for the others
+             ;; (docs/guides/executables.md): a static ELF file with its own runtime, C in the image
              (unless (link-target-p (mn tg))
-               (say "xcc: the link of a program for " (:tg (mn tg))
-                    ": cbcaot writes executables for x86-64 and AArch64 only (N2) " :doc)
-               (return-from run 2))
+               (when (or (tg-win-p (mn tg)) (tg-darwin-p (mn tg)) (= (mn aot-shared) 1) (> (ag nso) 0))
+                 (say "xcc: the link of a program for " (:tg (mn tg))
+                      " makes a static ELF file: no Windows or Darwin program, no shared library " :doc)
+                 (return-from run 2))
+               (when (= dir 0)
+                 (say "xcc: the link for " (:tg (mn tg)) " adds the runtime soft/cbcrt.c of xcc's C library, and this "
+                      "xcc does not know its directory: give --libc-dir DIR " :doc)
+                 (return-from run 2))
+               (list-add 0 (st-join-slash dir "soft/cbcrt.c")))
              (when (and (or (= (mn no-libc) 0) (= (mn no-start) 0)) (= dir 0))
                (say "xcc: the link adds xcc's C library, and this xcc does not know its directory: "
                     "give --libc-dir DIR, or -nostdlib and the library's files " :doc)
@@ -2685,7 +2730,10 @@
         (setf (lw tg) (mn tg) (lw base) (if (and (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run
           (if (and (= (code) 0) (= (shared-check) 1)
-                   (= (cc-link-exec (mn exe-file) (mn link-out) (if (= (tg-x86 (mn tg)) 0) 1 0)) 1))
+                   (= (if (link-target-p (mn tg))
+                          (cc-link-exec (mn exe-file) (mn link-out) (if (= (tg-x86 (mn tg)) 0) 1 0))
+                          (cc-link-mop (mn exe-file) (mn link-out)))
+                      1))
               0
               1)))
       (when (/= (mn want-code) 0)

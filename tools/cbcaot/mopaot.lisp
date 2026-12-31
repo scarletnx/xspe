@@ -2,6 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;;   cbcaot_mop --machine=NAME OUT IMAGE     the executable OUT of IMAGE (xcc --native --exe)
+;;;;   cbcaot_mop --target=TARGET OUT IMAGE   the same, by the name of xcc's target
 ;;;;   cbcaot_mop --list                       the machines
 ;;;;
 ;;;; One translator and one writer for every machine. What differs is data: the operations (src/rec/mopcomp.lisp:
@@ -19,7 +20,7 @@
 ;;;; jump is a load and a jump.
 ;;;;
 ;;;; What is long is a subroutine of the translation (shifts by a variable, multiplication, division: XS-HELPERS) or
-;;;; the C runtime's __cbcrt_op (floating point, atomics, system calls: tools/cbcaot/cbcrt.c), which is bitcode of the
+;;;; the C runtime's __cbcrt_op (floating point, atomics, system calls: tools/xcc/libc/soft/cbcrt.c), which is bitcode of the
 ;;;; same image. It runs on a second set of registers and its own stack, and may use none of these itself but the
 ;;;; subroutines. An access is made of bytes, which no machine traps on, but where the stack pointer is the base.
 ;;;;
@@ -40,7 +41,7 @@
                           (if (consp (first x)) (first x) (list (first x))) (rest x) (length (rest x)))))
         "it is declared (tools/cbcaot/machs.lisp), and has no table of operations in tools/cbcaot/mops yet"))
   (defparameter *mach-list* (remove-if #'mach-lack (reverse core::*machs*)))
-  (defparameter *mach-lacks* (loop for m in (reverse core::*machs*) for l = (mach-lack m) when l collect (list (getf m :name) l)))
+  (defparameter *mach-lacks* (loop for m in (reverse core::*machs*) for l = (mach-lack m) when l collect (list (getf m :name) l (getf m :targets))))
   (defparameter *err-kinds* '(:negative :flag) "how a system call says that it failed: -errno, or errno and a register that is not 0")
   (defparameter *os-kinds* '(:bare :linux))
 
@@ -559,7 +560,7 @@
   (declare (type u64 w pc))
   (declare (ignorable pc))
   (when (= *bank* 1) (fail "the runtime uses an operation that it is there for"))
-  (when (= *rt-op* #xFFFFFFFF) (fail "the image has no __cbcrt_op (tools/cbcaot/cbcrt.c)"))
+  (when (= *rt-op* #xFFFFFFFF) (fail "the image has no __cbcrt_op (tools/xcc/libc/soft/cbcrt.c)"))
   (x-const +v-insn+ w)
   (let ((slot (next-slot))) (declare (type u64 slot))
     (con-address 0 (+ *text* (mem-read 32 slot))) (str 0 +v-rtret+ 0)
@@ -962,11 +963,21 @@
   `(cond ,@(loop for m in *mach-list* for i from 0 collect `(,(arg-is-form n from (getf m :name)) ,i))
          (t #xFFFFFFFF)))
 
+(defmacro arg-names-target (n from)
+  "the machine of xcc's target that the N bytes at +NAME+ name after the first FROM, or #xFFFFFFFF"
+  `(cond ,@(loop for m in *mach-list* for i from 0
+                 append (loop for s in (getf m :targets) collect `(,(arg-is-form n from s) ,i)))
+         (t #xFFFFFFFF)))
+
 (defmacro say-lack (n from)
   "a machine that is declared and has not every operation: say why -> 1, or 0"
-  `(cond ,@(loop for (name why) in *mach-lacks*
+  `(cond ,@(loop for (name why targets) in *mach-lacks*
                  collect `(,(arg-is-form n from name)
-                           (host-write-string ,(format nil "cbcaot_mop: no executables for ~A: ~A" name why)) (host-newline) 1))
+                           (host-write-string ,(format nil "cbcaot_mop: no executables for ~A: ~A" name why)) (host-newline) 1)
+                 append (loop for s in targets
+                              collect `(,(arg-is-form n from s)
+                                        (host-write-string ,(format nil "cbcaot_mop: no executables for ~A (~A): ~A" s name why))
+                                        (host-newline) 1)))
          (t 0)))
 
 (defmacro list-machines () `(progn ,@(loop for m in *mach-list* collect `(progn (host-write-string ,(getf m :name)) (host-newline)))))
@@ -975,9 +986,18 @@
   (let ((n (lib::host-arg 0 +name+ 4000))) (declare (type s32 n))
     (when (and (= n 6) (= (mem-read 8 (+ +name+ 2)) 108)) (list-machines) (run:host-exit-status 0) (return-from main nil))
     (run:host-console-error 1)
-    (setq *m* (if (and (> n 10) (= (mem-read 8 (+ +name+ 2)) 109)) (arg-names-machine n 10) #xFFFFFFFF))
-    (cond ((and (= *m* #xFFFFFFFF) (> n 10) (= (say-lack n 10) 1)) (run:host-exit-status 2))
+    ;; --machine= or --target=
+    (setq *m* (cond ((<= n 10) #xFFFFFFFF)
+                    ((= (mem-read 8 (+ +name+ 2)) 109) (arg-names-machine n 10))
+                    ((= (mem-read 8 (+ +name+ 2)) 116) (arg-names-target n 9))
+                    (t #xFFFFFFFF)))
+    (cond ((and (= *m* #xFFFFFFFF) (> n 10) (= (if (= (mem-read 8 (+ +name+ 2)) 116) (say-lack n 9) (say-lack n 10)) 1)) (run:host-exit-status 2))
           ((= *m* #xFFFFFFFF)
-           (say "usage: cbcaot_mop --machine=NAME OUT IMAGE, NAME one of cbcaot_mop --list") (host-newline)
+           (when (> n 9)
+             (say "cbcaot_mop: no machine of tools/cbcaot/machs.lisp is for ")
+             (loop for k of-type u32 from (if (= (mem-read 8 (+ +name+ 2)) 116) 9 10) below n
+                   do (host-write-char (mem-read 8 (+ +name+ k))))
+             (host-newline))
+           (say "usage: cbcaot_mop --machine=NAME|--target=TARGET OUT IMAGE, NAME one of cbcaot_mop --list") (host-newline)
            (run:host-exit-status 2))
           (t (run:host-exit-status (make-executable 2 1))))))
