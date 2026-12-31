@@ -141,8 +141,8 @@
       :hle :rtm :rdpid :cldemote :movdiri :serialize
       :avx-vnni :avx-ifma :avx-vnni-int8 :avx-vnni-int16
       :avx512bitalg :avx512vpopcntdq :sahf :lzcnt :prefetchw
-      :avx512vnni :avx512bf16 :avx512fp16 :avx512ifma)
-    "optional x86-64 CPUID feature keywords beyond baseline (:sse, :sse2), bit-indexed 0..48 for *rec-host-features*")
+      :avx512vnni :avx512bf16 :avx512fp16 :avx512ifma :waitpkg :mwaitx)
+    "optional x86-64 CPUID feature keywords beyond baseline (:sse, :sse2), bit-indexed 0..50 for *rec-host-features*")
 
   (defun rec-x86-feature-bit (kw)
     "bit index in *REC-HOST-FEATURES* for x86 CPUID feature KW, nil for x86-64 baseline, 63 for unknown optional"
