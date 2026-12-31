@@ -2,9 +2,10 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 (in-package :gui.xmb)
 
-(declaim (type u32 *touch-overlay-set* *touch-input*))
+(declaim (type u32 *touch-overlay-set* *touch-input* *pad-input*))
 (defparameter *touch-overlay-set* 0)    ; 1 when touch.overlay was explicitly set in config
 (defparameter *touch-input* 0)          ; 1 while sticky touch input mode is active (Android or last input finger)
+(defparameter *pad-input* 0)            ; 1 while last navigation input came from a gamepad
 
 (defun touch-overlay-default-mode (force-touch once configured current-mode host)
   "Resolve initial touch overlay mode (0 off, 1 auto, 2 forced on).
@@ -555,8 +556,8 @@
    In the menu, auto-mode touch overlay stays hidden so direct tap/drag drives HOME and lists;
    only explicitly forced mode (tp-mode 2) intercepts menu touches."
   (declare (type xmb ui) (type u32 down kind x y))
-  (cond ((= kind 1) (setq *touch-input* 1))
-        ((and (= down 1) (/= *system* (system-number "android"))) (setq *touch-input* 0)))
+  (cond ((= kind 1) (setq *touch-input* 1 *pad-input* 0))
+        ((and (= down 1) (/= *system* (system-number "android"))) (setq *touch-input* 0 *pad-input* 0)))
   (let ((pad (ui-pad ui)))
     (if (= 2 (tp-mode pad))
         (let ((was (tp-active pad)))
@@ -590,7 +591,7 @@
       (let ((key (host-key-event)))
         (declare (type u32 key))
         (unless (logbitp 16 key) (return))
-        (setq had-key 1)
+        (setq had-key 1 *pad-input* 0)
         (when (/= *system* (system-number "android")) (setq *touch-input* 0))
         (xmb-event ui (ldb (byte 16 0) key))
         (when (/= 0 (ui-quit ui)) (return))))
@@ -610,11 +611,15 @@
            (wdy (the s32 (sext 32 (ldb (byte 32 32) wh)))))
       (declare (type u64 ptr hov wh) (type u32 pad edge down kind tx ty hin hx hy) (type s32 wdx wdy))
       (when (= had-key 0)
-        (cond ((logbitp 4 edge) (xmb-event ui 82)) ((logbitp 5 edge) (xmb-event ui 79))
-              ((logbitp 6 edge) (xmb-event ui 81)) ((logbitp 7 edge) (xmb-event ui 80))
-              ((logbitp 13 edge) (xmb-event ui 41)) ((logbitp 14 edge) (xmb-event ui 40))
+        (cond ((logbitp 4 edge) (setq *pad-input* 1) (xmb-event ui 82))
+              ((logbitp 5 edge) (setq *pad-input* 1) (xmb-event ui 79))
+              ((logbitp 6 edge) (setq *pad-input* 1) (xmb-event ui 81))
+              ((logbitp 7 edge) (setq *pad-input* 1) (xmb-event ui 80))
+              ((logbitp 13 edge) (setq *pad-input* 1) (xmb-event ui 41))
+              ((logbitp 14 edge) (setq *pad-input* 1) (xmb-event ui 40))
               (t (xmb-pointer-kind ui down kind tx ty))))
       (when (or (/= wdx 0) (/= wdy 0))
+        (setq *pad-input* 0)
         (when (/= *system* (system-number "android")) (setq *touch-input* 0))
         (xmb-wheel ui wdx wdy))
       (xmb-hover ui hin hx hy)
