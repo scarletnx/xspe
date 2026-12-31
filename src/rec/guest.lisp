@@ -1541,6 +1541,9 @@
                                       (dotimes (s *rec-track-n*)
                                         (when (/= (aref *rec-fields-exit-live* s) (aref *rec-track-masks* s))
                                           (setq any-less 1)))
+                                      ;; Mid-block SMC (e.g. cmp; str [S]; dc; ic ivau [S]; isb; b.cond S) stays sound: any
+                                      ;; icache-invalidation (native defcall or fallback) fences backward flag liveness before
+                                      ;; it and exits the running block when rec-code-line-gone hits *rec-blk-tr-span* over S.
                                       (when (= any-less 1)
                                         (let ((lo (if (= *rec-blk-tr-span* 0)
                                                       (the u32 (logand *rec-blk-start-pc* #xFFF))

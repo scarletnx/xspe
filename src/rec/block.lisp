@@ -3047,8 +3047,9 @@
                         (mem-op (= *rec-noted-mem* 1))
                         (fm-on (and (= fm-active 1) mem-op)))
                    (declare (type u32 dead0))
-                   ;; When fm-on narrows dead bits on a slot with partial :stale-at-fault, re-probe under the
-                   ;; narrowed dead mask so any full-variant reads (if Pass 2 drops a contract) are captured.
+                   ;; When fm-on narrows dead bits on any tracked slot (including st=0 slots whose dropped
+                   ;; dead-field contract's full variant may read another slot's :stale-at-fault bits),
+                   ;; re-probe under the narrowed dead mask so full-variant reads are captured.
                    (when (and native fm-on)
                      (let ((need-reprobe 0))
                        (declare (type u8 need-reprobe))
@@ -3057,7 +3058,7 @@
                                 (st (aref *rec-track-stales* s))
                                 (keep (logand ds st)))
                            (declare (type u32 ds st keep))
-                           (when (and (/= st 0) (/= keep ds))
+                           (when (/= keep ds)
                              (setq need-reprobe 1))))
                        (when (= need-reprobe 1)
                          (dotimes (s *rec-track-n*)
