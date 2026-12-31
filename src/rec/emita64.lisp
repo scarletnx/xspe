@@ -1138,7 +1138,8 @@
 (define-rec-fixed-frame-aot +a64-ip1+ :custom-stack-args t)
 
 ;; a host call's words past X0..X7: 8 bytes each from [SP] up, SP kept 16-byte aligned. AOT-EMIT-HOST-STACK-ARGS asks
-;; for COUNT, then pushes the last argument first
+;; for COUNT, then pushes the last argument first. The guest passes eight in registers on this host, so argument G of
+;; them is at [state.r[9] + 8*(G-8)]
 (declaim (type u32 *a64-stack-slot*))
 (defparameter *a64-stack-slot* 0 "the slot above the next word to push")
 
@@ -1156,7 +1157,8 @@
 (defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
   (declare (type u16 g deref-bytes) (type u8 indirect wide) (ignore indirect deref-bytes wide))
   (setq *a64-stack-slot* (- *a64-stack-slot* 1))
-  (rec-load-gpr +a64-ip0+ g)
+  (rec-load-gpr +a64-ip1+ 9)
+  (rec-a64-base-mem 8 1 +a64-ip0+ +a64-ip1+ (* 8 (- g 8)))
   (rec-a64-base-mem 8 0 +a64-ip0+ +a64-zr+ (* 8 *a64-stack-slot*))
   nil)
 

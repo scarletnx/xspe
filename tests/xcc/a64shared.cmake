@@ -72,8 +72,9 @@ int main(void) { return fixture_ten(1, 2, 3, 4, 5, 6, 7, 8, 9, 10); }
 set(wide_link "${XCC}" -t aarch64-aapcs -static --aot-shared --cbcaot-a64 "${CBCAOT_A64}" --own-libc "${OUT}/libwide.so")
 execute_process(COMMAND ${wide_link} "${OUT}/ten.c" -o "${OUT}/ten.so" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 120)
 file(READ "${OUT}/ten.so" code HEX)
-# little-endian words: ff4300d1, f00700f9, f00300f9, ff430091
-foreach(word ff4300d1 f00700f9 f00300f9 ff430091)
+# little-endian words; the guest passed eight in registers, so both are loaded from the area r9 points to:
+# ldr x16, [x17] and ldr x16, [x17, #8]
+foreach(word ff4300d1 300640f9 f00700f9 300240f9 f00300f9 ff430091)
     if(NOT code MATCHES "${word}")
         message(FATAL_ERROR "no ${word} in ${OUT}/ten.so: the ten-argument host call did not use the stack")
     endif()
