@@ -625,15 +625,16 @@
           (return-from art-copy-lb-src (- u1 u0))))))
   0)
 
-(defun art-parse-footer-ar (html hlen pos)
-  "Parse LaunchBox data-footer=\"W x H ...\" after POS -> width*100/height aspect ratio, or 100."
+(defun art-parse-footer-dim (html hlen pos)
+  "Parse LaunchBox data-footer=\"W x H ...\" after POS -> sets *ART-DEC-W*, *ART-DEC-H* -> W*100/H or 100."
   (declare (type u32 html hlen pos))
+  (setq *art-dec-w* 0 *art-dec-h* 0)
   (let* ((pat (+ *af-scratch* 1768))
          (pat-n (put-literal pat "data-footer=\""))
          (lim (min hlen (+ pos 384)))
          (f0 (art-find-lit-from html lim pos pat pat-n)))
     (declare (type u32 pat pat-n lim f0))
-    (when (>= f0 lim) (return-from art-parse-footer-ar 100))
+    (when (>= f0 lim) (return-from art-parse-footer-dim 100))
     (let ((p (+ f0 pat-n)) (w 0) (h 0))
       (declare (type u32 p w h))
       (loop while (and (< p lim) (>= (mem-read 8 (+ html p)) 48) (<= (mem-read 8 (+ html p)) 57)) do
@@ -642,11 +643,12 @@
         (setq p (+ p 1)))
       (loop while (and (< p lim) (>= (mem-read 8 (+ html p)) 48) (<= (mem-read 8 (+ html p)) 57)) do
         (setq h (+ (* h 10) (- (mem-read 8 (+ html p)) 48)) p (+ p 1)))
+      (setq *art-dec-w* w *art-dec-h* h)
       (if (and (> w 0) (> h 0)) (truncate (* w 100) h) 100))))
 
 (defun art-parse-lb-images (html hlen out-full out-thumb out-cap &optional (out-square 0) (out-logo 0))
-  "Extract widest LaunchBox Banner Image (with Fanart - Background fallback), Square Image, and Clear Logo
-   from /games/images/<ID>. Sets *AF-MATCH-LEN*, *AF-MATCH2-LEN*, *AF-SQUARE-LEN*, *AF-LOGO-LEN*."
+  "Extract widest LaunchBox Banner Image (with best decodable <= 1920x1088 Fanart fallback),
+   Square Image, and Clear Logo from /games/images/<ID>."
   (declare (type u32 html hlen out-full out-thumb out-cap out-square out-logo))
   (setq *af-match-len* 0 *af-match2-len* 0 *af-square-len* 0 *af-logo-len* 0)
   (let* ((pat-ban (+ *af-scratch* 1500))
@@ -662,20 +664,35 @@
          (pat-src (+ *af-scratch* 1700))
          (pat-src-n (put-literal pat-src "src=\"https://images.launchbox-app.com/"))
          (best-bpos hlen) (best-ar 0) (scan 0)
+         (best-fpos hlen) (best-fw 0) (fscan 0)
          (spos (art-find-lit-from html hlen 0 pat-sq pat-sq-n))
          (lpos (art-find-lit-from html hlen 0 pat-logo pat-logo-n)))
     (declare (type u32 pat-ban pat-ban-n pat-fan pat-fan-n pat-sq pat-sq-n pat-logo pat-logo-n
-                   pat-href pat-href-n pat-src pat-src-n best-bpos best-ar scan spos lpos))
+                   pat-href pat-href-n pat-src pat-src-n best-bpos best-ar scan best-fpos best-fw fscan spos lpos))
     ;; Pick the widest genuine Banner Image (e.g. 760x140 = 542 over 460x215 = 213 over 1920x1080 = 177)
     (loop while (< scan hlen) do
       (let ((hit (art-find-lit-from html hlen scan pat-ban pat-ban-n)))
         (declare (type u32 hit))
         (when (>= hit hlen) (return))
-        (let ((ar (art-parse-footer-ar html hlen hit)))
+        (let ((ar (art-parse-footer-dim html hlen hit)))
           (declare (type u32 ar))
           (when (> ar best-ar) (setq best-ar ar best-bpos hit)))
         (setq scan (+ hit pat-ban-n))))
-    (let ((pos (if (< best-bpos hlen) best-bpos (art-find-lit-from html hlen 0 pat-fan pat-fan-n))))
+    ;; If no Banner Image exists, pick the largest decodable (<= 1920x1088) Fanart - Background Image
+    (when (>= best-bpos hlen)
+      (loop while (< fscan hlen) do
+        (let ((hit (art-find-lit-from html hlen fscan pat-fan pat-fan-n)))
+          (declare (type u32 hit))
+          (when (>= hit hlen) (return))
+          (art-parse-footer-dim html hlen hit)
+          (let ((fit (if (and (> *art-dec-w* 0) (<= *art-dec-w* 1920) (<= *art-dec-h* 1088)) 1 0)))
+            (declare (type u32 fit))
+            (cond ((and (= fit 1) (> *art-dec-w* best-fw))
+                   (setq best-fw *art-dec-w* best-fpos hit))
+                  ((>= best-fpos hlen)
+                   (setq best-fpos hit))))
+          (setq fscan (+ hit pat-fan-n)))))
+    (let ((pos (if (< best-bpos hlen) best-bpos best-fpos)))
       (declare (type u32 pos))
       (when (< pos hlen)
         (let* ((back0 (if (> pos 512) (- pos 512) 0))
@@ -916,13 +933,16 @@
            (did-ea (art-disc-id-at g))
            (skip 0))
       (declare (type u32 g path plen at dot stem slen sys-ea sys-len did-ea skip))
-      ;; Skip cover if local/embedded/cached cover already exists
+      ;; Skip cover if local/cached high-res cover already exists; upgrade low-res embedded icons (< 128px, e.g. 96x32 GC BNR)
       (when (and (= *af-kind* 0) (= *af-step* 0))
         (setq *art-budget* 2)
-        (when (>= (art-lookup g) 0)
-          (setq *af-kind* 1 *af-step* 0)
-          ;; Re-read sys/disc-id after art-lookup may have sniffed ISO
-          (setq sys-len (art-game-sys-copy ui g sys-ea))))
+        (let ((sl (art-lookup g)))
+          (declare (type s32 sl))
+          (when (and (>= sl 0)
+                     (>= (max (aref *art-slot-w* sl) (aref *art-slot-h* sl)) 128))
+            (setq *af-kind* 1 *af-step* 0)
+            ;; Re-read sys/disc-id after art-lookup may have sniffed ISO
+            (setq sys-len (art-game-sys-copy ui g sys-ea)))))
       ;; Skip banner if local/embedded/cached banner already exists
       (when (and (= *af-kind* 1) (= *af-step* 0))
         (when (= 1 (art-lookup-banner g))

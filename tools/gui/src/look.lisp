@@ -641,6 +641,13 @@
 
 ;;; ---- Zone 1: Slim 3DS Status Bar (.ds-status) ---------------------------------------------
 
+(defun ui-icon-sz (base)
+  "DPI-scaled vector icon diameter (scales cleanly from 320x200 CRT to 4K/8K)."
+  (declare (type double-float base))
+  (if (= *tiny-mode* 1)
+      (max 10d0 (* base 0.68d0))
+      (max 12d0 (min 36d0 (* base (max 0.85d0 *sf*))))))
+
 (defun draw-title (ui a)
   "Zone 1: Slim 3DS Status Bar with live non-blocking Sync/Build chips, xspe mascot, and host info."
   (declare (type xmb ui) (type s32 a))
@@ -825,7 +832,7 @@
             (draw-icon-on white (if (= has-art 1) (rgb #x16161C) bg) g-sign
                           (float (+ x pad 8) 1d0)
                           (+ (float fy 1d0) (/ (float (line-height face-bold *px3*) 1d0) 2d0))
-                          14d0 (truncate (* a 88) 100))
+                          (ui-icon-sz 16d0) (truncate (* a 88) 100))
             (let ((md (if (< m machine-total) (usual-mode m) 0)))
               (declare (type u32 md))
               (cond ((= md 0) (line-of "HLE")) ((= md 1) (line-of "MLE")) (t (line-of "LLE")))
@@ -847,7 +854,7 @@
          (lh2 (line-height face-regular *px2*)))
     (declare (type s32 px py cw lh3 lh2))
     ;; Card header (.side-h)
-    (draw-icon-on (th th-plum) (th th-top-band) icon-id (float (+ px 6) 1d0) (float (+ py (floor lh3 2)) 1d0) 13d0 a)
+    (draw-icon-on (th th-plum) (th th-top-band) icon-id (float (+ px 6) 1d0) (float (+ py (floor lh3 2)) 1d0) (ui-icon-sz 16d0) a)
     (if (= body-kind 1) (line-of "SIMM MEMORY BANKS") (line-of "KIT"))
     (words (+ px 18) py (- cw 18) *line* *line-n* face-bold *px3* (th th-plum) a)
     (setq py (+ py lh3 8))
@@ -955,13 +962,12 @@
               (v-len (cstr-len v-at slot-size))
               (ready (game-ready-p ui idx))
               (ban-a (if (= 1 (theme-dark-p)) 58 34))
-              (has-ban (progn
-                         (draw-banner-art idx 0 y0 *cv-w* h art-col (truncate (* a ban-a) 255))
-                         (art-draw-banner fg 0 y0 *cv-w* h a))))
+              (has-ban (art-draw-banner fg 0 y0 *cv-w* h a)))
          (declare (type u32 n idx fg m art-col t-at t-len v-at v-len ready has-ban) (type s32 ban-a))
-         ;; Gentle legibility scrim over hero banner backdrop
-         (when (= has-ban 1)
-           (fill-box 0 y0 *cv-w* h (th th-top) (truncate (* a (if (= 1 (theme-dark-p)) 108 152)) 255)))
+         ;; Gentle legibility scrim over real banner, else geometric console watermark
+         (if (= has-ban 1)
+             (fill-box 0 y0 *cv-w* h (th th-top) (truncate (* a (if (= 1 (theme-dark-p)) 108 152)) 255))
+             (draw-banner-art idx 0 y0 *cv-w* h art-col (truncate (* a ban-a) 255)))
 
          (if (= *upright* 1)
              ;; Upright Phone compact top plaque: 82x82 emblem on left + title + status on right
@@ -994,17 +1000,22 @@
                     (ey (+ y0 (floor (- h es) 2)))
                     (ry (+ y0 (floor (- h rs) 2) 12))
                     (ex (- rad-cx (floor es 2)))
-                    (sx-lim (if (> side-w 0) (- *cv-w* *margin* side-w 6) (- *cv-w* *margin*)))
-                    (ban-clear (and (= has-ban 1) (> side-w 0) (> *art-ban-x0* 0) (< *art-ban-x1* *cv-w*)
-                                    (>= (- *art-ban-x0* 6 rs) (+ *margin* 220))
-                                    (<= (+ *art-ban-x1* 6 rs) sx-lim)))
-                    (lx (if ban-clear (- *art-ban-x0* 6 rs) (- ex rad-gap rs)))
-                    (rx (if ban-clear (+ *art-ban-x1* 6) (+ ex es rad-gap)))
+                    ;; Fixed roulette midpoint at nominal 16:9 banner edges (stable across all games)
+                    (sx-lim (if (> side-w 0) (- *cv-w* *margin* side-w 12) (- *cv-w* *margin*)))
+                    (nom-half (truncate (* h 8) 9))
+                    (want-lx (- rad-cx nom-half (floor rs 2)))
+                    (want-rx (- (+ rad-cx nom-half) (floor rs 2)))
+                    (fit-nom (and (> side-w 0)
+                                  (>= want-lx (+ *margin* 220))
+                                  (<= (+ want-rx rs) sx-lim)
+                                  (> (- ex (+ want-lx rs)) rad-gap)))
+                    (lx (if fit-nom want-lx (- ex rad-gap rs)))
+                    (rx (if fit-nom want-rx (+ ex es rad-gap)))
                     (info-x *margin*)
                     (info-right (- (if (= show-neigh 1) lx ex) 20))
                     (info-w (max 140 (- info-right info-x)))
                     (step-n (if (= *grid-mode* 1) *grid-rows-cur* 1)))
-               (declare (type s32 side-w es rs rad-gap rad-cx ey ry ex sx-lim lx rx info-x info-right info-w step-n)
+               (declare (type s32 side-w es rs rad-gap rad-cx ey ry ex sx-lim nom-half want-lx want-rx lx rx info-x info-right info-w step-n)
                         (type u32 show-neigh))
                ;; Left: Title + Status Pill + Folder/System Metadata
                (let* ((ty (+ y0 (max 20 (floor (- h 144) 2))))
@@ -1327,12 +1338,12 @@
                           (when (= *tiny-mode* 0)
                             (draw-icon-on (if (= act 1) (th th-cta-ink) (th th-ink-soft))
                                           (if (= act 1) (th th-cta-bg) (th th-surface))
-                                          ico (float (+ x 16) 1d0) (float cy 1d0) 14d0 a))
+                                          ico (float (+ x 16) 1d0) (float cy 1d0) (ui-icon-sz 17d0) a))
                           (words-raw (+ x (if (= *tiny-mode* 1) 7 28)) (- cy (floor lh 2))
                                      *line* *line-n* face-bold px-tab
                                      (if (= act 1) (th th-cta-ink) (th th-ink-soft)) a))
                         (draw-icon-on (th th-ink-soft) (th th-surface) ico
-                                      (float (+ x (floor pw 2)) 1d0) (float cy 1d0) 15d0 a))
+                                      (float (+ x (floor pw 2)) 1d0) (float cy 1d0) (ui-icon-sz 17d0) a))
                     (setq x (+ x pw gap)))))))
 
           ;; Right side of Applet Strip: Zoom [-] [+] buttons on HOME Grid

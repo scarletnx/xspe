@@ -34,7 +34,6 @@
                *art-tick* *art-budget* *art-frame-budget* *art-loaded-now* *art-scan-gen* *art-gen*
                *art-dec-w* *art-dec-h* *art-out-w* *art-out-h*
                *art-ban-game* *art-ban-state* *art-ban-w* *art-ban-h* *art-ban-gen*)
-         (type s32 *art-ban-x0* *art-ban-x1*)
          (type (simple-array u8 (4001)) *art-state*)
          (type (simple-array u16 (4001)) *art-sys*)
          (type (simple-array u32 (16)) *art-slot-game* *art-slot-w* *art-slot-h* *art-slot-age*)
@@ -68,8 +67,6 @@
 (defparameter *art-ban-w* 0)
 (defparameter *art-ban-h* 0)
 (defparameter *art-ban-gen* 0)
-(defparameter *art-ban-x0* 0)
-(defparameter *art-ban-x1* 0)
 
 ;; Per-game state (1-based game index): 0 = unchecked, 1 = no local art, 2 = cached in a slot.
 ;; *ART-SYS* stores 1+machine-index when container sniffing identified the exact system (0 = use extension).
@@ -434,8 +431,8 @@
 (defun art-try-iso-icon (g slot path n)
   "Sniff disc system and extract PS3/PSP ICON0.PNG or GameCube opening.bnr -> 1 or 0."
   (declare (type u32 g slot path n))
-  (let ((h (host-file-open path n)) (ok 0))
-    (declare (type s32 h) (type u32 ok))
+  (let ((h (host-file-open path n)) (ok 0) (gc-wii 0))
+    (declare (type s32 h) (type u32 ok gc-wii))
     (when (>= h 0)
       (let ((fsize (host-file-size (wrap 32 h))))
         (declare (type s64 fsize))
@@ -445,14 +442,16 @@
                 (wii-mag (art-be32 (+ *art-file* #x18))))
             (declare (type u32 gc-mag wii-mag))
             (cond ((= gc-mag #xC2339F3D)
+                   (setq gc-wii 1)
                    (art-set-sys g "gc")
                    (art-save-gc-disc-id g)
                    (setq ok (art-try-gc-fst slot h)))
                   ((= wii-mag #x5D1C9EA3)
+                   (setq gc-wii 1)
                    (art-set-sys g "wii")
                    (art-save-gc-disc-id g)))))
         ;; Otherwise check ISO 9660 volume (PS3_GAME, PSP_GAME, PS2 SYSTEM.CNF)
-        (when (and (= ok 0) (= (aref *art-sys* g) 0) (>= fsize (* 17 iso-sector)))
+        (when (and (= ok 0) (= gc-wii 0) (>= fsize (* 17 iso-sector)))
           (setq *iso-handle* h
                 *iso-chd* 0
                 *iso-raw-size* iso-sector
@@ -659,6 +658,42 @@
          (progn (mem-write 8 (+ *art-path* k) 0) (art-try-image-file ,slot ,banner-p *art-path* k))
          0)))
 
+(defun art-sniff-iso (g path n)
+  "Sniff .iso/.gcm container magic (GameCube, Wii, PS3, PSP, PS2) and GC/Wii disc ID -> nil."
+  (declare (type u32 g path n))
+  (let ((h (host-file-open path n)))
+    (declare (type s32 h))
+    (when (>= h 0)
+      (let ((fsize (host-file-size (wrap 32 h))))
+        (declare (type s64 fsize))
+        (when (and (>= fsize #x40) (= #x40 (host-file-read (wrap 32 h) 0 *art-file* #x40)))
+          (let ((gc-mag (art-be32 (+ *art-file* #x1C)))
+                (wii-mag (art-be32 (+ *art-file* #x18))))
+            (declare (type u32 gc-mag wii-mag))
+            (cond ((= gc-mag #xC2339F3D)
+                   (art-set-sys g "gc")
+                   (art-save-gc-disc-id g))
+                  ((= wii-mag #x5D1C9EA3)
+                   (art-set-sys g "wii")
+                   (art-save-gc-disc-id g)))))
+        (when (and (= (aref *art-sys* g) 0) (>= fsize (* 17 iso-sector)))
+          (setq *iso-handle* h
+                *iso-chd* 0
+                *iso-raw-size* iso-sector
+                *iso-raw-skip* 0
+                *iso-sectors* (wrap 32 (min #xFFFFFFFF (floor fsize iso-sector)))
+                *iso-buf* *art-iso-buf*)
+          (when (= 0 (iso-read-volume))
+            (cond ((= 0 (iso-lookup *art-path* (put-literal *art-path* "PS3_GAME")))
+                   (art-set-sys g "ps3"))
+                  ((= 0 (iso-lookup *art-path* (put-literal *art-path* "PSP_GAME")))
+                   (art-set-sys g "psp"))
+                  ((= 0 (iso-lookup *art-path* (put-literal *art-path* "SYSTEM.CNF")))
+                   (art-set-sys g "ps2"))))
+          (setq *iso-handle* -1)))
+      (host-file-close (wrap 32 h))))
+  nil)
+
 (defun art-sniff-game (g)
   "Ensure container-level console sniffing has run for 1-based game G."
   (declare (type u32 g))
@@ -667,7 +702,8 @@
          (n (game-path-length g))
          (dot (ending path n)))
     (declare (type u32 path n dot))
-    (cond ((ends-in path n dot "chd") (art-sniff-chd g path n))
+    (cond ((or (ends-in path n dot "iso") (ends-in path n dot "gcm")) (art-sniff-iso g path n))
+          ((ends-in path n dot "chd") (art-sniff-chd g path n))
           ((ends-in path n dot "cue") (art-sniff-cue g path n))))
   nil)
 
@@ -924,7 +960,6 @@
    edge-to-edge, narrower art renders at full height with soft feathered side edges, and ultra-wide
    banners contain-fit vertically."
   (declare (type u32 g) (type s32 x y w h a))
-  (setq *art-ban-x0* 0 *art-ban-x1* 0)
   (when (or (<= a 0) (<= w 0) (<= h 0)) (return-from art-draw-banner 0))
   (when (= 0 (art-lookup-banner g)) (return-from art-draw-banner 0))
   (let* ((iw (the s32 *art-ban-w*))
@@ -939,7 +974,6 @@
               (off-x (floor (- iw crop-w) 2))
               (off-y (floor (- ih crop-h) 2)))
          (declare (type s32 crop-w crop-h off-x off-y))
-         (setq *art-ban-x0* x *art-ban-x1* (+ x w))
          (art-blit-bilinear *art-ban-pool* iw ih off-x off-y crop-w crop-h x y w h 0 a 0)))
       ;; Narrower art (e.g. 3.1:1 hero on 1080p, 460x215 banner, or 16:9 PIC1.PNG): exact aspect, soft feathered edges
       ((< (* nat-w 10) (* w 7))
@@ -947,13 +981,11 @@
               (dx (+ x (floor (- w dw) 2)))
               (feather (max 16 (floor dw 7))))
          (declare (type s32 dw dx feather))
-         (setq *art-ban-x0* dx *art-ban-x1* (+ dx dw))
          (art-blit-bilinear *art-ban-pool* iw ih 0 0 iw ih dx y dw h 0 a feather)))
       ;; Ultra-wide banner on a narrow viewport (e.g. 5.4:1 on upright phone): full width, exact natural height
       (t
        (let* ((dh (min h (max 1 (the s32 (truncate (* (the s64 w) (the s64 ih)) (the s64 iw))))))
               (dy (+ y (floor (- h dh) 2))))
          (declare (type s32 dh dy))
-         (setq *art-ban-x0* x *art-ban-x1* (+ x w))
          (art-blit-bilinear *art-ban-pool* iw ih 0 0 iw ih x dy w dh 0 a 0)))))
   1)

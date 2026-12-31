@@ -345,6 +345,10 @@ FILE \"zeta (Track 1).bin\" BINARY
       (declare (type u32 clen))
       (write-host-buf p (put-literal p "art-fix/g/zeta.cue") png clen))
     (write-host-buf p (put-literal p "art-fix/g/zeta (Track 1).bin") png 4)
+    ;; 10. zzzgc.iso (GameCube magic) + zzzgc.png sidecar (100,50,200) -> sniff must still tag gc
+    (write-test-gc-iso p (put-literal p "art-fix/g/zzzgc.iso") #xFC00)
+    (setq n (build-solid-png png 100 50 200))
+    (write-host-buf p (put-literal p "art-fix/g/zzzgc.png") png n)
 
     (put-literal conf "art-fix/art.conf")
     (host-file-remove conf 16)
@@ -358,7 +362,7 @@ FILE \"zeta (Track 1).bin\" BINARY
     (screen-open ui 0)
     (screen-size 640 360)
 
-    ;; Sorted alphabetically: 1=alpha, 2=beta, 3=delta, 4=epsilon, 5=gamma, 6=gcgame, 7=scale, 8=sky, 9=zeta
+    ;; Sorted alphabetically: 1=alpha, 2=beta, 3=delta, 4=epsilon, 5=gamma, 6=gcgame, 7=scale, 8=sky, 9=zeta, 10=zzzgc
     (host-write-string "games:") (host-write-char 32) (host-write-udec (ui-games ui)) (host-newline)
     (show-slot "sidecar:" 1)
     (show-banner "sidecar-ban:" 1)
@@ -388,6 +392,9 @@ FILE \"zeta (Track 1).bin\" BINARY
     (show-sys "chd-sys:" 8)
     (show-slot "cue:" 9)
     (show-sys "cue-sys:" 9)
+    ;; Verify GameCube .iso with a sidecar/cached cover still sniffs as gc
+    (show-slot "gc-sidecar:" 10)
+    (show-sys "gc-sidecar-sys:" 10)
 
     ;; Verify pure-Lisp offline URL builders, Libretro index fuzzy matcher, and LaunchBox HTML parsers
     (art-fetch-init)
@@ -428,7 +435,7 @@ FILE \"zeta (Track 1).bin\" BINARY
         (show-buf "lb-ban-t:" (+ out 128) *af-match2-len*)
         (show-buf "lb-sq:" (+ out 256) *af-square-len*)
         (show-buf "lb-logo:" (+ out 384) *af-logo-len*))
-      (let* ((hl (put-literal s1 "<a href=\"https://images.launchbox-app.com/fan.jpg\" data-title=\"Sample - Fanart - Background Image\"><img src=\"https://images.launchbox-app.com/fan-t.jpg\" /></a>"))
+      (let* ((hl (put-literal s1 "<a href=\"https://images.launchbox-app.com/fan-4k.jpg\" data-title=\"Sample - Fanart - Background Image\" data-footer=\"3840 x 2160 JPEG, 2.0 MB\"><img src=\"https://images.launchbox-app.com/fan-4kt.jpg\" /></a><a href=\"https://images.launchbox-app.com/fan-hd.jpg\" data-title=\"Sample - Fanart - Background Image\" data-footer=\"1920 x 1080 JPEG, 0.5 MB\"><img src=\"https://images.launchbox-app.com/fan-hdt.jpg\" /></a>"))
              (ok (art-parse-lb-images s1 hl out (+ out 128) 120 0 0)))
         (declare (type u32 hl ok))
         (declare (ignore ok))
