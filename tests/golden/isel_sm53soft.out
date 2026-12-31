@@ -25,13 +25,13 @@ ffma.rz: no mode host 0, approximated 0, 0 float of 488; every mode host 2, appr
 ffma.ftz.rz: no mode host 0, approximated 0, 0 float of 507; every mode host 2, approximated 0, 0 float of 507
 ipa.mul: no mode host 0, approximated 0, 0 float of 209; every mode host 1, approximated 0, 1 float of 47
 ipa.mul.sat: no mode host 0, approximated 0, 0 float of 214; every mode host 1, approximated 0, 1 float of 55
-rcp: no mode host 0, approximated 0, 0 float of 218; every mode host 0, approximated 0, 0 float of 220
-rcp.sat: no mode host 0, approximated 0, 0 float of 223; every mode host 0, approximated 0, 0 float of 225
+rcp: no mode host 0, approximated 0, 0 float of 219; every mode host 0, approximated 0, 0 float of 221
+rcp.sat: no mode host 0, approximated 0, 0 float of 224; every mode host 0, approximated 0, 0 float of 226
 cos: no mode host 0, approximated 0, 25 float of 250; every mode host 0, approximated 0, 25 float of 252
 sin: no mode host 0, approximated 0, 25 float of 249; every mode host 0, approximated 0, 25 float of 251
 ex2: no mode host 0, approximated 0, 15 float of 234; every mode host 0, approximated 0, 15 float of 236
 lg2: no mode host 0, approximated 0, 21 float of 259; every mode host 0, approximated 0, 21 float of 261
-rsq: no mode host 0, approximated 0, 0 float of 304; every mode host 0, approximated 0, 0 float of 306
+rsq: no mode host 0, approximated 0, 0 float of 305; every mode host 0, approximated 0, 0 float of 307
 sqrt: no mode host 0, approximated 0, 0 float of 186; every mode host 0, approximated 0, 0 float of 188
 fsetp lt: no mode host 0, approximated 0, 0 float of 124; every mode host 1, approximated 0, 0 float of 116
 fsetp.ftz lt: no mode host 0, approximated 0, 0 float of 125; every mode host 0, approximated 0, 0 float of 116
