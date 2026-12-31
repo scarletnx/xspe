@@ -53,6 +53,53 @@
     (dev.storage.sdcard::sd-block-read (sdhci-card *sdmmc1*) sector ea)
     (ov-get ea)))
 
+(defun ov-sd-write (sector v)
+  "write the SD card's image block SECTOR (512 bytes all V) straight through the medium -> 512"
+  (let ((ea (stage-alloc 512)))
+    (ov-put ea v)
+    (dev.storage.sdcard::sd-block-write (sdhci-card *sdmmc1*) sector ea))
+  512)
+
+;; ---- the overlay's file between runs (--sd-keep, --emmc-keep; src/dev/storage/blk) ----
+
+(defun ov-med (card) (dev.storage.sdcard::sd-med card))
+
+(defun ov-file-p (path)
+  "1 when the host file PATH is in the reference store"
+  (if (gethash path lib::*ref-host-files*) 1 0))
+
+(defun ov-same-image (path want)
+  "1 when the host file PATH is byte for byte the list WANT"
+  (let ((v (gethash path lib::*ref-host-files*)))
+    (if (and v (= (length v) (length want))
+             (loop for b in want for i from 0 always (= b (aref v i))))
+        1 0)))
+
+(defun ov-remove (path)
+  (host-file-remove (ov-name path) (length path)))
+
+(defun ov-clear-map (base bytes)
+  "a new process has an empty wide space: zero the first BYTES map bytes at BASE"
+  (dotimes (i bytes)
+    (wmem-write 8 (+ base dev.storage.blk::+blk-overlay-map+ i) 0))
+  nil)
+
+(defun ov-close-all ()
+  "the simulated run ends: close each distinct medium's image and overlay file once (a shared medium is one),
+   and the next process's wide space is empty: a block an earlier run wrote is not marked in it"
+  (let* ((m1 (ov-med (sdhci-card *sdmmc1*))) (m4 (ov-med (ov-card)))
+         (n1 (dev.storage.blk::blk-no m1)) (n4 (dev.storage.blk::blk-no m4)))
+    (when (>= n1 0) (dev.storage.blk::blk-close m1))
+    (when (and (>= n4 0) (not (= n4 n1))) (dev.storage.blk::blk-close m4)))
+  (ov-clear-map +sd-overlay-base+ 8192)
+  (ov-clear-map +emmc-overlay-base+ 8192)
+  nil)
+
+(defun ov-open (sd sdkeep em emkeep)
+  "NX-DISKS-OPEN with CL path strings (NIL for none)"
+  (nx-disks-open (if sd (ov-name sd) 0) (if sd (length sd) 0) sdkeep
+                 (if em (ov-name em) 0) (if em (length em) 0) emkeep))
+
 (defun test-places ()
   "each overlay's blocks and its map behind them, in the wide space"
   (flet ((end (base) (+ base dev.storage.blk::+blk-overlay-map+ (ash dev.storage.blk:+blk-overlay-max+ -12))))
@@ -119,8 +166,175 @@
   (check "its user area is below 128 GiB, and it takes no write" (list (< (sd-blocks (ov-card)) #x10000000) (ov-write 0 #x5F))
          '(t 0)))
 
+(defun test-keep-emmc ()
+  "a file eMMC with --emmc-keep: its writes go to EM.img.xov, load at the next run, the image stays as it was, and a
+   state made with the overlay's file refuses a run whose writes last the run (the mode is part of the disk record)"
+  (soc-reset)
+  (ov-close-all)
+  (let* ((img (ov-sparse 2064 5 (ov-raw #x11) (ov-hole 2047) (ov-raw #x22) (ov-hole 14) (ov-raw #x33)))
+         (path "/test/k-emmc.img") (xov "/test/k-emmc.img.xov"))
+    (ref-host-file-put path img)
+    (ov-open nil 0 path 1)
+    (check "keep eMMC is present" (if (sd-present-p (ov-card)) 1 0) 1)
+    (check "keep eMMC makes its xov" (ov-file-p xov) 1)
+    (ov-up)
+    (check "keep eMMC takes a user sector" (ov-write 1 #x6A) 512)
+    (check "keep eMMC reads it back" (ov-read 1) '(#x6A #x6A))
+    (check "keep eMMC image is untouched" (ov-same-image path img) 1)
+    (blk-state-note)
+    (check "keep eMMC state agrees" (blk-state-check 0) 0)
+    ;; the next run: a new process's empty wide space, the xov still in the host store
+    (ov-close-all)
+    (ov-open nil 0 path 1)
+    (ov-up)
+    (check "keep eMMC sector persists" (ov-read 1) '(#x6A #x6A))
+    (check "keep eMMC other sector is the image's" (ov-read 0) '(#x22 #x22))
+    ;; a run without --emmc-keep: the state's disk mode (an overlay file) differs from this run's (the wide space)
+    (ov-close-all)
+    (ov-open nil 0 path 0)
+    (check "keep eMMC state vs a run-only run is refused" (blk-state-check 0) -4)
+    (ov-close-all)
+    (ov-remove xov)
+    (ov-remove path))
+  nil)
+
+(defun test-keep-sd ()
+  "the SD card with --sd-keep: its writes go to SD.img.xov and load at the next run"
+  (soc-reset)
+  (ov-close-all)
+  (let* ((img (ov-sparse 64 1 (ov-hole 64))) (path "/test/k-sd.img") (xov "/test/k-sd.img.xov"))
+    (ref-host-file-put path img)
+    (ov-open path 1 nil 0)
+    (check "keep SD is present" (if (sd-present-p (sdhci-card *sdmmc1*)) 1 0) 1)
+    (check "keep SD makes its xov" (ov-file-p xov) 1)
+    (let ((ea (stage-alloc 512)))
+      (ov-put ea #x71)
+      (dev.storage.sdcard::sd-block-write (sdhci-card *sdmmc1*) 3 ea))
+    (check "keep SD reads the write" (ov-sd-read 3) '(#x71 #x71))
+    (ov-close-all)
+    (ov-open path 1 nil 0)
+    (check "keep SD sector persists" (ov-sd-read 3) '(#x71 #x71))
+    (ov-close-all)
+    (ov-remove xov)
+    (ov-remove path))
+  nil)
+
+(defun test-keep-sector ()
+  "--emmc @SECTOR shares the SD image's medium: --emmc-keep alone makes the SD image's FILE.xov (never an @ file), and
+   the eMMC's user write is the SD medium's block, kept across a new run"
+  (soc-reset)
+  (ov-close-all)
+  (let* ((img (ov-sparse 4096 1 (ov-hole 4096))) (sector #x2000)
+         (path "/test/k-sec.img") (xov "/test/k-sec.img.xov") (at "@0x2000"))
+    (ref-host-file-put path img)
+    (ov-open path 0 at 1)
+    (check "sector eMMC is present" (if (sd-present-p (ov-card)) 1 0) 1)
+    (check "sector eMMC shares the SD medium"
+           (if (= (dev.storage.blk::blk-no (ov-med (ov-card)))
+                  (dev.storage.blk::blk-no (ov-med (sdhci-card *sdmmc1*))))
+               1 0)
+           1)
+    (let ((m1 (ov-med (sdhci-card *sdmmc1*))) (m4 (ov-med (ov-card))))
+      (check "sector eMMC has the file overlay's data place and scratch"
+             (if (and (= (dev.storage.blk::blk-ovdata m4) (dev.storage.blk::blk-ovdata m1))
+                      (= (dev.storage.blk::blk-scratch m4) (dev.storage.blk::blk-scratch m1))
+                      (> (dev.storage.blk::blk-scratch m4) 0))
+                 1 0)
+             1))
+    (check "sector keep makes the SD image's xov" (ov-file-p xov) 1)
+    (check "sector keep makes no file of the @ name" (ov-file-p "@0x2000.xov") 0)
+    (ov-up)
+    (check "sector eMMC user write" (ov-write 1 #x6B) 512)
+    (check "sector write is the SD medium's block"
+           (ov-sd-read (+ sector (* 2 dev.storage.sdcard::+mmc-boot-blocks+) 1)) '(#x6B #x6B))
+    (ov-close-all)
+    (ov-open path 0 at 1)
+    (ov-up)
+    (check "sector eMMC write persists" (ov-read 1) '(#x6B #x6B))
+    (ov-close-all)
+    (ov-remove xov)
+    (ov-remove path))
+  nil)
+
+(defun test-32g ()
+  "a 32 GiB image (the console's eMMC size): block numbers and the bit map are 64-bit, and the medium is below the
+   128 GiB overlay cap, so it takes the map"
+  (soc-reset)
+  (ov-close-all)
+  (let* ((g32 (* 32 1024 1024 1024)) (sb (floor g32 4096)) (path "/test/g32.img"))
+    (ref-host-file-put path (ov-sparse sb 1 (ov-hole sb)))
+    (check "32 GiB eMMC opens" (soc-insert-emmc (ov-name path) (length path)) 1)
+    (let* ((m (ov-med (ov-card))) (blocks (dev.storage.blk::blk-blocks m))
+           (mapb (floor (+ blocks 7) 8)) (last (- blocks 1)))
+      (check "32 GiB blocks" blocks #x4000000)
+      (check "32 GiB map bytes" mapb #x800000)
+      (check "32 GiB last map byte" (ash last -3) #x7FFFFF)
+      (check "32 GiB last map bit" (logand last 7) 7)
+      (check "32 GiB last block end" (* (+ last 1) 512) #x800000000)
+      (check "32 GiB takes the eMMC overlay base" (dev.storage.blk::blk-overlay m) +emmc-overlay-base+))
+    (ov-close-all)
+    (ov-remove path))
+  nil)
+
+(defun test-sd-tail ()
+  "an SD image of 32256 sectors rounds to 32768 card blocks: the overlay covers the card's blocks, so a write in the
+   rounded tail (sector 32256, past the image's end) keeps its map byte and data across a restart, and the map does not
+   overwrite sector 0's data in the overlay file"
+  (soc-reset)
+  (ov-close-all)
+  (let* ((sectors 32256) (sparse-blocks (floor sectors 8)) (path "/test/tail.img") (xov "/test/tail.img.xov")
+         (img (ov-sparse sparse-blocks 1 (ov-hole sparse-blocks))))
+    (ref-host-file-put path img)
+    (ov-open path 1 nil 0)
+    (check "tail SD card rounds to 32768 blocks" (sd-blocks (sdhci-card *sdmmc1*)) 32768)
+    (check "tail overlay covers the card's blocks"
+           (dev.storage.blk::blk-ov-blocks (ov-med (sdhci-card *sdmmc1*))) 32768)
+    (check "tail SD xov made" (ov-file-p xov) 1)
+    (check "tail sectors 0 and 32256 written" (list (ov-sd-write 0 #xA0) (ov-sd-write sectors #xA1)) '(512 512))
+    (ov-close-all)
+    (ov-open path 1 nil 0)
+    (check "tail sector 0 persists" (ov-sd-read 0) '(#xA0 #xA0))
+    (check "tail sector 32256 persists" (ov-sd-read sectors) '(#xA1 #xA1))
+    (ov-close-all)
+    ;; the file of a medium that covers the image's blocks alone (its header's block count, at byte 24): its data lies
+    ;; elsewhere, so it is refused, stays as it is, and the run's writes do not go to it
+    (let ((file (gethash xov lib::*ref-host-files*)))
+      (setf (aref file 24) (ldb (byte 8 0) sectors) (aref file 25) (ldb (byte 8 8) sectors))
+      (let ((was (loop for b across file collect b)))
+        (ov-open path 1 nil 0)
+        (check "tail xov of another block count is refused"
+               (dev.storage.blk::blk-ovf (ov-med (sdhci-card *sdmmc1*))) -1)
+        (check "tail image's own sector 0 is read" (ov-sd-read 0) '(0 0))
+        (ov-sd-write 0 #xA2)
+        (ov-close-all)
+        (check "tail refused xov is untouched" (ov-same-image xov was) 1)))
+    (ov-remove xov)
+    (ov-remove path))
+  nil)
+
+(defun test-bad-sector ()
+  "an invalid --emmc @SECTOR with --emmc-keep alone opens no SD overlay file: the window is checked before the store"
+  (soc-reset)
+  (ov-close-all)
+  (let* ((path "/test/bad-sec.img") (img (ov-sparse 64 1 (ov-hole 64))) (at "@0x100000"))
+    (ref-host-file-put path img)
+    (ov-open path 0 at 1)
+    (check "bad sector SD card is present" (if (sd-present-p (sdhci-card *sdmmc1*)) 1 0) 1)
+    (check "a sector near 2^64 is no window" (soc-emmc-window #xFFFFFFFFFFFFFFFF) 0)
+    (check "bad sector makes no SD xov" (ov-file-p "/test/bad-sec.img.xov") 0)
+    (check "bad sector makes no file of the @ name" (ov-file-p "@0x100000.xov") 0)
+    (ov-close-all)
+    (ov-remove path))
+  nil)
+
 (test-places)
 (test-writes)
 (test-state)
 (test-size)
+(test-keep-emmc)
+(test-keep-sd)
+(test-keep-sector)
+(test-32g)
+(test-sd-tail)
+(test-bad-sector)
 (format t "nx_emmc_overlay: all passed~%")

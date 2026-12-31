@@ -44,6 +44,9 @@
 (defparameter *opt-keys* arg-none)
 (declaim (type u32 *opt-emmc*))
 (defparameter *opt-emmc* arg-none)
+(declaim (type u32 *opt-sd-keep* *opt-emmc-keep*))
+(defparameter *opt-sd-keep* 0)
+(defparameter *opt-emmc-keep* 0)
 (declaim (type u32 *opt-bootrom* *opt-fuse*))
 (defparameter *opt-bootrom* arg-none)
 (defparameter *opt-fuse* arg-none)
@@ -70,8 +73,10 @@
 (build-case
   (:boot-direct
    (define-machine-options "IMAGE: a payload for the BPMP (as RCM loads one: Hekate's, say)"
-     (:path "--sd" *opt-sd* "FILE" "the SD card's backing image, raw or Android sparse (img2simg), in SDMMC1's slot; writes last the run")
-     (:path "--emmc" *opt-emmc* "FILE|@SECTOR" "the eMMC in SDMMC4: an image laid out as an emuMMC (BOOT0, BOOT1, the user area; writes last the run), or @SECTOR: the SD card's image from that sector (an emuMMC there; writes as the card's)")
+     (:path "--sd" *opt-sd* "FILE" "the SD card's backing image, raw or Android sparse (img2simg), in SDMMC1's slot; writes last the run unless --sd-keep")
+     (:flag "--sd-keep" *opt-sd-keep* "keep the SD card's writes in FILE.xov beside its image and load them at the next run (default: writes last the run)")
+     (:path "--emmc" *opt-emmc* "FILE|@SECTOR" "the eMMC in SDMMC4: an image laid out as an emuMMC (BOOT0, BOOT1, the user area; writes last the run unless --emmc-keep), or @SECTOR: the SD card's image from that sector (an emuMMC there; its overlay is the SD image's)")
+     (:flag "--emmc-keep" *opt-emmc-keep* "keep the eMMC's writes in FILE.xov beside its image and load them at the next run; with @SECTOR the file is the SD image's FILE.xov (default: writes last the run)")
      (:path "--keys" *opt-keys* "FILE" "a keys file (name = hex): with tsec_key and tsec_root_key_0N the TSEC answers its keygen firmware (HLE, an open issue)")
      (:path "--bootrom" *opt-bootrom* "FILE" "T210 internal boot ROM (iROM, up to 96 KiB) mapped at 0010_0000h with vector alias at 0; starts BPMP at 0010_0000h")
      (:path "--fuse" *opt-fuse* "FILE" "T210 fuse dump (raw 1024-byte image or name = hex text) loaded at coldboot")
@@ -126,7 +131,7 @@
 
 ;; an lle build's hooks: the board's (src/sys/nx/soc/state.lisp). Raise the version when a state gains or loses a part
 ;; of the machine
-(defconstant +nx-state-version+ 5)
+(defconstant +nx-state-version+ 6)  ; 6: the blk medium records its overlay's block count
 (defmacro nx-define-state-hooks ()
   (when (build-has :devices)
     (let* ((of (lambda (n) (or (find-symbol n "SYS.NX.SOC") (error "no ~A in SYS.NX.SOC" n))))
@@ -363,10 +368,12 @@
     (declare (type (signed-byte 32) n sdn ksn emn romn fsn))
     (cond ((/= *opt-bootrom* arg-none)
            (cond ((<= romn 0) fmt-e-io)
-                 ((/= (nx-boot-irom rom romn sd (max sdn 0) ks (max ksn 0) em (max emn 0) fs (max fsn 0)) 0) fmt-e-io)
+                 ((/= (nx-boot-irom rom romn sd (max sdn 0) ks (max ksn 0) em (max emn 0) fs (max fsn 0)
+                                    *opt-sd-keep* *opt-emmc-keep*) 0) fmt-e-io)
                  (t (nx-cpu-direct-reset) fmt-ok)))
           ((<= n 0) fmt-e-io)
-          ((/= (nx-boot-direct p n sd (max sdn 0) ks (max ksn 0) em (max emn 0) fs (max fsn 0)) 0) fmt-e-io)
+          ((/= (nx-boot-direct p n sd (max sdn 0) ks (max ksn 0) em (max emn 0) fs (max fsn 0)
+                                 *opt-sd-keep* *opt-emmc-keep*) 0) fmt-e-io)
           (t (nx-cpu-direct-reset) fmt-ok))))
 
 (defun machine-boot ()

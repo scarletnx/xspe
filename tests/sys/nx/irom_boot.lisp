@@ -176,7 +176,7 @@
     (host-file-close hp)
     (host-file-write hf 0 f-buf (length f-text))
     (host-file-close hf)
-    (let ((rc (nx-boot-direct p-path (length p-name) 0 0 0 0 0 0 f-path (length f-name))))
+    (let ((rc (nx-boot-direct p-path (length p-name) 0 0 0 0 0 0 f-path (length f-name) 0 0)))
       (check "nx-boot-direct loads payload and --fuse"
              (list rc
                    (r32 #x40010000)

@@ -22,5 +22,63 @@ sdcard: a card over 128 GiB takes no overlay: writes refused
 ok an image of a block more opens
 sdcard: writes refused: the card has no write overlay
 ok its user area is below 128 GiB, and it takes no write
+blk: /test/k-emmc.img: its writes go to /test/k-emmc.img.xov
+nx: the eMMC's image opened
+ok keep eMMC is present
+ok keep eMMC makes its xov
+ok keep eMMC takes a user sector
+ok keep eMMC reads it back
+ok keep eMMC image is untouched
+state: disk k-emmc.img is as its file is now, with what was written since the state was made: the machine's memory may be older than its disk
+ok keep eMMC state agrees
+blk: /test/k-emmc.img: its overlay /test/k-emmc.img.xov of earlier runs, 1 blocks
+nx: the eMMC's image opened
+ok keep eMMC sector persists
+ok keep eMMC other sector is the image's
+nx: the eMMC's image opened
+state: disk 1 (k-emmc.img) is not the state's: the state has 8454144 bytes, an overlay's file, this run 8454144 bytes, writes that last the run. Refused, nothing written to it
+ok keep eMMC state vs a run-only run is refused
+blk: /test/k-sd.img: its writes go to /test/k-sd.img.xov
+ok keep SD is present
+ok keep SD makes its xov
+ok keep SD reads the write
+blk: /test/k-sd.img: its overlay /test/k-sd.img.xov of earlier runs, 1 blocks
+ok keep SD sector persists
+blk: /test/k-sec.img: its writes go to /test/k-sec.img.xov
+nx: the eMMC is the SD card's image from sector 00002000
+ok sector eMMC is present
+ok sector eMMC shares the SD medium
+ok sector eMMC has the file overlay's data place and scratch
+ok sector keep makes the SD image's xov
+ok sector keep makes no file of the @ name
+ok sector eMMC user write
+ok sector write is the SD medium's block
+blk: /test/k-sec.img: its overlay /test/k-sec.img.xov of earlier runs, 1 blocks
+nx: the eMMC is the SD card's image from sector 00002000
+ok sector eMMC write persists
+ok 32 GiB eMMC opens
+ok 32 GiB blocks
+ok 32 GiB map bytes
+ok 32 GiB last map byte
+ok 32 GiB last map bit
+ok 32 GiB last block end
+ok 32 GiB takes the eMMC overlay base
+blk: /test/tail.img: its writes go to /test/tail.img.xov
+ok tail SD card rounds to 32768 blocks
+ok tail overlay covers the card's blocks
+ok tail SD xov made
+ok tail sectors 0 and 32256 written
+blk: /test/tail.img: its overlay /test/tail.img.xov of earlier runs, 2 blocks
+ok tail sector 0 persists
+ok tail sector 32256 persists
+blk: /test/tail.img.xov is not an overlay of this image (its block size or the image's size differ): left as it is, the writes last the run
+ok tail xov of another block count is refused
+ok tail image's own sector 0 is read
+ok tail refused xov is untouched
+nx: --emmc @SECTOR: not a sector of the SD card's image: no eMMC
+ok bad sector SD card is present
+ok a sector near 2^64 is no window
+ok bad sector makes no SD xov
+ok bad sector makes no file of the @ name
 nx_emmc_overlay: all passed
 [exit 0]

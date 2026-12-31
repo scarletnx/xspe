@@ -587,15 +587,21 @@
   nil)
 
 (defun soc-insert-sd (path len)
-  "the SD card's backing image (raw or Android sparse): the host file named by the LEN bytes at flat PATH,
-   its writes held in an overlay for the run -> 1, 0 when it cannot be opened"
+  "the SD card's backing image (raw or Android sparse): the host file named by the LEN bytes at flat PATH, with its
+   wide-space overlay base set (the writes last the run until SD-STORE puts them in IMAGE.xov) -> 1, 0 when it cannot
+   be opened"
   (declare (type u32 path len))
   (let ((r (sd-insert (sdhci-card *sdmmc1*) path len)))
     (when (= r 1)
       (tgpio-drive *gpio* +port-z+ 2 0)
-      ;; the card's writes: an overlay in the wide space, sparse, for the run (src/dev/storage/sdcard)
+      ;; the card's map in the wide space, sparse: SD-STORE chooses the wide space or the overlay's file
       (sd-set-overlay (sdhci-card *sdmmc1*) +sd-overlay-base+))
     r))
+
+(defun soc-emmc-window (sector)
+  "1 when an eMMC window at SECTOR fits the inserted SD card's image, before any overlay file is opened"
+  (declare (type u64 sector))
+  (sd-mmc-window (sdhci-card *sdmmc1*) sector))
 
 (defun soc-share-emmc (sector)
   "the eMMC on SDMMC4: the SD card's image from SECTOR, laid out as an emuMMC (src/dev/storage/sdcard), its blocks and
@@ -604,8 +610,9 @@
   (sd-mmc-share (sdhci-card *sdmmc4*) (sdhci-card *sdmmc1*) sector))
 
 (defun soc-insert-emmc (path len)
-  "the eMMC on SDMMC4: the host file named by the LEN bytes at flat PATH (BOOT0, BOOT1, the user area), its writes held
-   in an overlay of its own for the run -> 1, 0 when it cannot be opened"
+  "the eMMC on SDMMC4: the host file named by the LEN bytes at flat PATH (BOOT0, BOOT1, the user area), with its
+   wide-space overlay base set; the run's SD-STORE then leaves writes there or puts them in IMAGE.xov -> 1, 0 when it
+   cannot be opened"
   (declare (type u32 path len))
   (let ((r (sd-mmc-insert (sdhci-card *sdmmc4*) path len)))
     (when (= r 1) (sd-set-overlay (sdhci-card *sdmmc4*) +emmc-overlay-base+))

@@ -483,6 +483,21 @@ $ build-xpsh/kit.xpsh266.pentium2.lle --bios upd.bin win98.img --commit hda
 blk: win98.img: its overlay committed, N blocks
 ```
 
+The Switch's cards (`--sd` and `--emmc` in an `lle` `nx` build,
+src/sys/nx/README.md) use the same overlay, with one difference: by default
+their writes last the run in the wide space, as they did before, and
+`--sd-keep` and `--emmc-keep` put them in `IMAGE.xov` beside the image and load
+that file at the next run. The console's image is never written in place, so
+these options have no `--hdX-rw` and take no `--commit`. An `--emmc @SECTOR` is a
+window of the SD image and shares its medium (`BLK-SHARE`): its overlay is the
+SD image's `SD.xov`, never a second file by the `@SECTOR` name, because the
+eMMC's blocks are SD image blocks and two overlays for one image would hide
+each other's. Either `--sd-keep` or `--emmc-keep` makes that one shared
+overlay; a file `--emmc FILE` has its own `FILE.xov`. The save-state check is
+the same: a state saved with an overlay file is refused in a run whose writes
+last the run (the mode is part of the disk record), and with the same file the
+load says the machine's memory may be older than its disk.
+
 xmb (`tools/gui`) lists the disks of a machine in its console's panel.
 Each disk shows its image and its overlay: the blocks changed and not
 committed, no changes, or a file that is not its overlay. A disk can be
@@ -2123,6 +2138,14 @@ MiB boundary, and `emummc/emummc.ini` on its FAT32 naming that sector
 firmware's size on disk, 30 GiB as a card. Without `--sd`, the output is
 the emuMMC alone (BOOT0, BOOT1, the user area), for a card's sector of
 your own.
+
+The kit's `--emmc @SECTOR` names that emuMMC in the SD image (the sector
+`emummc.ini` records). Its writes and the SD card's are one medium, so
+`--emmc-keep` (or `--sd-keep`) keeps them in `sd.simg.xov` beside the SD image,
+not in a file by the `@SECTOR` name; the next run with the same `--sd` and the
+same `--emmc-keep` (or `--sd-keep`) loads it. A file `--emmc emmc.img` keeps
+its own `emmc.img.xov` with `--emmc-keep`. The image itself is never written
+(docs/run.md, "Disks").
 
 The emuMMC holds what a console's eMMC does where the firmware gives it:
 the BCTs and package1 in BOOT0 and BOOT1, a GPT with the 32 GB eMMC's

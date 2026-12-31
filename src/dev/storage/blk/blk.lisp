@@ -93,7 +93,8 @@
   (rw 0 :type (unsigned-byte 32))         ; 1: the image is open read-write and takes the writes
   (wfail 0 :type (unsigned-byte 32))      ; 1: a host write failed (said once)
   (rfail 0 :type (unsigned-byte 32))      ; 1: the overlay's file did not have a block of its map (said once)
-  (scratch 0 :type (unsigned-byte 32)))   ; 8 flat bytes for the overlay's file's map byte and count
+  (scratch 0 :type (unsigned-byte 32))    ; 8 flat bytes for the overlay's file's map byte and count
+  (ovblocks 0 :type (unsigned-byte 64)))  ; map/data blocks it covers; 0: the image's BLK-BLOCKS
 
 ;;; ---- the run's part of each medium --------------------------------------------------------------
 
@@ -103,7 +104,7 @@
                                           ; overlay's base, which is its drive's
 
 (declaim (type (simple-array (signed-byte 32) (40)) *blk-files* *blk-ovfs*)
-         (type (simple-array (unsigned-byte 64) (40)) *blk-counts* *blk-sizes* *blk-bases* *blk-hashes*)
+         (type (simple-array (unsigned-byte 64) (40)) *blk-counts* *blk-sizes* *blk-bases* *blk-hashes* *blk-ovblks*)
          (type (simple-array (unsigned-byte 32) (40)) *blk-bss* *blk-rws* *blk-name-n*)
          (type (simple-array (unsigned-byte 8) (2560)) *blk-names*)
          (type (simple-array (unsigned-byte 8) (4096)) *blk-lent*)
@@ -111,12 +112,14 @@
          (type (unsigned-byte 32) *blk-n*))
 (defparameter *blk-n* 0)                  ; the media opened
 ;; the image's host handle, the overlay's file's (-1: the wide space), the blocks written to the overlay, the image's
-;; bytes, the overlay's base (0 none), the block size, 1 when written in place
+;; bytes, the overlay's base (0 none), the blocks the overlay covers (0: the image's), the block size, 1 when written
+;; in place
 (defparameter *blk-files* (make-array 40 :element-type '(signed-byte 32) :initial-element -1))
 (defparameter *blk-ovfs* (make-array 40 :element-type '(signed-byte 32) :initial-element -1))
 (defparameter *blk-counts* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *blk-sizes* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *blk-bases* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *blk-ovblks* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *blk-bss* (make-array 40 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *blk-rws* (make-array 40 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; the last part of the image's name: a hash of all of it, its first bytes and how many; what a borrowed buffer had
@@ -222,7 +225,7 @@
     (if (< h 0)
         0
         (let ((magic (stage-alloc 64)) (n (host-file-size h)))
-          (setf (blk-sparse m) 0 (blk-chunks m) 0 (blk-cckd m) 0 (blk-origin m) 0)
+          (setf (blk-sparse m) 0 (blk-chunks m) 0 (blk-cckd m) 0 (blk-origin m) 0 (blk-ovblocks m) 0)
           (host-file-read h 0 magic 4)
           (when (and (>= n 28) (= (mem-read 32 magic :le) +simg-magic+))
             (setq n (blk-sparse-index m h)))
@@ -234,7 +237,7 @@
               (progn
                 (let ((k (wrap 32 (blk-no m))))
                   (setf (aref *blk-files* k) h (aref *blk-sizes* k) n (aref *blk-bss* k) bs
-                        (aref *blk-bases* k) (blk-overlay m))
+                        (aref *blk-bases* k) (blk-overlay m) (aref *blk-ovblks* k) 0)
                   (blk-name-keep k path len))
                 (setf (blk-bytes m) n (blk-bs m) bs)
                 1))))))
@@ -258,11 +261,11 @@
               (let* ((ki (wrap 32 k)) (bs (cckd-trksize ki)) (n (* (cckd-tracks ki) bs)) (b (wrap 32 (blk-no m))))
                 (declare (type u32 ki bs b) (type u64 n))
                 (setf (aref *blk-files* b) h (aref *blk-sizes* b) n (aref *blk-bss* b) bs
-                      (aref *blk-bases* b) (blk-overlay m))
+                      (aref *blk-bases* b) (blk-overlay m) (aref *blk-ovblks* b) 0)
                 (blk-name-keep b path len)
                 (setf (blk-bytes m) n (blk-bs m) bs (blk-sparse m) 0 (blk-chunks m) 0
                       (blk-cckd m) (if (= (cckd-kind ki) +cckd-comp+) (+ ki 1) 0)
-                      (blk-origin m) (if (= (cckd-kind ki) +cckd-raw+) +cckd-first+ 0))
+                      (blk-origin m) (if (= (cckd-kind ki) +cckd-raw+) +cckd-first+ 0) (blk-ovblocks m) 0)
                 (+ ki 1)))))))
 
 (defun blk-close (m)
@@ -270,11 +273,13 @@
   (declare (type blk m))
   (when (>= (blk-file m) 0) (host-file-close (blk-file m)))
   (when (>= (blk-ovf m) 0) (host-file-close (blk-ovf m)))
-  (setf (blk-bytes m) 0 (blk-sparse m) 0 (blk-chunks m) 0 (blk-rw m) 0 (blk-cckd m) 0 (blk-origin m) 0)
+  (setf (blk-bytes m) 0 (blk-sparse m) 0 (blk-chunks m) 0 (blk-rw m) 0 (blk-cckd m) 0 (blk-origin m) 0
+        (blk-ovblocks m) 0)
   (when (>= (blk-no m) 0)
     (let ((k (wrap 32 (blk-no m))))
       (setf (aref *blk-files* k) -1 (aref *blk-ovfs* k) -1 (aref *blk-sizes* k) 0 (aref *blk-rws* k) 0
-            (aref *blk-counts* k) 0)))            ; its overlay's base stays, as in the struct (a commit opens it again)
+            (aref *blk-counts* k) 0 (aref *blk-ovblks* k) 0)))
+  ;; its overlay's base stays, as in the struct (a commit opens it again)
   nil)
 
 (defun blk-writable-p (m)
@@ -293,13 +298,29 @@
   (when (>= (blk-no m) 0) (setf (aref *blk-bases* (blk-no m)) base))
   nil)
 
+(defun blk-ov-blocks (m)
+  "the blocks the overlay's map and its file's data cover: OVBLOCKS when the device set it (an SD card rounds its
+   capacity up to 512 KiB units, so its guest blocks can pass the image's), else the image's own BLK-BLOCKS"
+  (declare (type blk m))
+  (let ((n (blk-ovblocks m)))
+    (if (> n 0) n (blk-blocks m))))
+
+(defun blk-set-ovblocks (m n)
+  "the overlay covers N blocks (the card's capacity, which can pass the image's); 0: the image's own. The drive's array
+   gets it too, for BLK-MAP-AGAIN, which works from the arrays by drive number"
+  (declare (type blk m) (type u64 n))
+  (setf (blk-ovblocks m) n)
+  (when (>= (blk-no m) 0) (setf (aref *blk-ovblks* (blk-no m)) n))
+  nil)
+
 (defun blk-share (m src)
   "medium M the same as SRC: its image, index and overlay (an eMMC in the SD card's image)"
   (declare (type blk m src))
   (setf (blk-no m) (blk-no src) (blk-bytes m) (blk-bytes src) (blk-bs m) (blk-bs src) (blk-sparse m) (blk-sparse src)
         (blk-cckd m) (blk-cckd src) (blk-origin m) (blk-origin src)
         (blk-index m) (blk-index src) (blk-chunks m) (blk-chunks src) (blk-overlay m) (blk-overlay src)
-        (blk-ovdata m) (blk-ovdata src) (blk-rw m) (blk-rw src) (blk-scratch m) (blk-scratch src))
+        (blk-ovdata m) (blk-ovdata src) (blk-rw m) (blk-rw src) (blk-scratch m) (blk-scratch src)
+        (blk-ovblocks m) (blk-ovblocks src))
   nil)
 
 ;;; ---- the blocks: the image under the overlay ------------------------------------------------------
@@ -419,13 +440,15 @@
     p))
 
 (defun xov-fits-p (m h)
-  "the overlay's file open as H is one for this medium: the magic, the block size and the image's bytes"
+  "the overlay's file open as H is one for this medium: the magic, the block size, the image's bytes and the blocks its
+   map covers, which say where its data begins"
   (declare (type blk m) (type (signed-byte 32) h))
   (let ((b (stage-alloc +xov-head+)))
     (dotimes (i +xov-head+) (mem-write 8 (+ b i) 0))
     (host-file-read (wrap 32 h) 0 b +xov-head+)
     (and (= (mem-read 32 b :le) +xov-magic-lo+) (= (mem-read 32 (+ b 4) :le) +xov-magic-hi+)
-         (= (mem-read 32 (+ b 8) :le) (blk-bs m)) (= (mem-read 64 (+ b 16) :le) (blk-bytes m)))))
+         (= (mem-read 32 (+ b 8) :le) (blk-bs m)) (= (mem-read 64 (+ b 16) :le) (blk-bytes m))
+         (= (mem-read 64 (+ b 24) :le) (blk-ov-blocks m)))))
 
 (defun xov-make (m name len)
   "a new overlay's file named by the LEN bytes at flat NAME for the medium: its header, its map all zeros (a host
@@ -433,7 +456,7 @@
   (declare (type blk m) (type u32 name len))
   (let ((h (host-file-create name len)))
     (when (>= h 0)
-      (let* ((b (stage-alloc +xov-chunk+)) (blocks (blk-blocks m)) (data (xov-data blocks)))
+      (let* ((b (stage-alloc +xov-chunk+)) (blocks (blk-ov-blocks m)) (data (xov-data blocks)))
         (dotimes (i +xov-chunk+) (mem-write 8 (+ b i) 0))
         (let ((at +xov-head+))
           (declare (type u64 at))
@@ -469,7 +492,7 @@
 (defun xov-load (m h)
   "the map of the overlay's file open as H is the medium's -> 1; 0 when it cannot be read, the map then empty"
   (declare (type blk m) (type (signed-byte 32) h))
-  (let* ((bytes (floor (+ (blk-blocks m) 7) 8)) (n (xov-map (blk-overlay m) bytes h (stage-alloc +xov-chunk+))))
+  (let* ((bytes (floor (+ (blk-ov-blocks m) 7) 8)) (n (xov-map (blk-overlay m) bytes h (stage-alloc +xov-chunk+))))
     (declare (type u64 bytes) (type (signed-byte 64) n))
     (if (< n 0)
         (let ((mp (+ (blk-overlay m) +blk-overlay-map+)) (i 0))
@@ -510,8 +533,8 @@
                  (progn (host-file-close (wrap 32 h))
                         (say 0 "blk: " (text path len) " cannot be opened for writing: its overlay is not committed")
                         -1)
-                 (let* ((bs (blk-bs m)) (blocks (blk-blocks m)) (data (xov-data blocks)) (b (stage-alloc +xov-chunk+))
-                        (blkb (stage-alloc bs)) (done 0) (at 0) (bad 0))
+                 (let* ((bs (blk-bs m)) (blocks (blk-ov-blocks m)) (data (xov-data blocks))
+                        (b (stage-alloc +xov-chunk+)) (blkb (stage-alloc bs)) (done 0) (at 0) (bad 0))
                    (declare (type u64 blocks data at) (type (signed-byte 64) done) (type u32 bad))
                    (loop while (< (* at 8) blocks)
                          do (let ((n (min +xov-chunk+ (- (floor (+ blocks 7) 8) at))))
@@ -609,7 +632,7 @@
                     (say 0 "blk: the map of " (text name nlen)
                          " cannot be read: left as it is, the writes last the run")
                     +blk-store-run+)
-                   (t (setf (blk-ovf m) h (blk-ovdata m) (xov-data (blk-blocks m)) (blk-scratch m) (stage-alloc 8))
+                   (t (setf (blk-ovf m) h (blk-ovdata m) (xov-data (blk-ov-blocks m)) (blk-scratch m) (stage-alloc 8))
                       (say 1 "blk: " (text path len) ": its overlay " (text name nlen) " of earlier runs, "
                            (udec (blk-written m)) " blocks")
                       +blk-store-loaded+))))
@@ -619,7 +642,7 @@
              (if (< h 0)
                  (progn (say 0 "blk: " (text name nlen) " cannot be made: the writes last the run")
                         +blk-store-run+)
-                 (progn (setf (blk-ovf m) h (blk-ovdata m) (xov-data (blk-blocks m)) (blk-written m) 0
+                 (progn (setf (blk-ovf m) h (blk-ovdata m) (xov-data (blk-ov-blocks m)) (blk-written m) 0
                               (blk-scratch m) (stage-alloc 8))
                         (say 1 "blk: " (text path len) ": its writes go to " (text name nlen))
                         +blk-store-new+)))))))
@@ -674,9 +697,10 @@
    written since from the file at the next write; with none the state's, whose blocks are in the wide space with it
    -> 1; 0 when the file's cannot be read"
   (declare (type u32 k))
-  (let* ((bs (aref *blk-bss* k)) (blocks (floor (+ (aref *blk-sizes* k) (- bs 1)) bs)) (bytes (floor (+ blocks 7) 8))
-         (base (aref *blk-bases* k)) (n 0))
-    (declare (type u32 bs) (type u64 blocks bytes base) (type (signed-byte 64) n))
+  (let* ((bs (aref *blk-bss* k)) (ob (aref *blk-ovblks* k))
+         (blocks (if (> ob 0) ob (floor (+ (aref *blk-sizes* k) (- bs 1)) bs)))
+         (bytes (floor (+ blocks 7) 8)) (base (aref *blk-bases* k)) (n 0))
+    (declare (type u32 bs) (type u64 ob blocks bytes base) (type (signed-byte 64) n))
     (case (blk-mode k)
       (2 (dotimes (i +xov-chunk+) (setf (aref *blk-lent* i) (mem-read 8 (+ stage-base i))))
          (setq n (xov-map base bytes (aref *blk-ovfs* k) stage-base))

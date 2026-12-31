@@ -169,13 +169,24 @@
 
 (defun sd-set-overlay (c base)
   "the write overlay at BASE in the wide space (sparse: nothing taken until written); 0: writes refused. It holds the
-   image's blocks, an eMMC's boot partitions too, which SD-BLOCKS leaves out"
+   image's blocks, an eMMC's boot partitions too, which SD-BLOCKS leaves out. An SD card's capacity rounds up to whole
+   512 KiB units, so the overlay covers SD-BLOCKS (which can pass the image's blocks); an eMMC keeps the image's count,
+   which already holds BOOT0 and BOOT1"
   (declare (type sdcard c) (type u64 base))
   (if (> (max (* 512 (sd-blocks c)) (sd-bytes c)) +blk-overlay-max+)
-      (progn (blk-set-overlay (sd-med c) 0)
+      (progn (blk-set-ovblocks (sd-med c) 0)
+             (blk-set-overlay (sd-med c) 0)
              (say 0 "sdcard: a card over 128 GiB takes no overlay: writes refused"))
-      (blk-set-overlay (sd-med c) base))
+      (progn (when (= (sd-mmc c) 0) (blk-set-ovblocks (sd-med c) (sd-blocks c)))
+             (blk-set-overlay (sd-med c) base)))
   nil)
+
+(defun sd-store (c path len)
+  "where the card's writes go after SD-SET-OVERLAY, when the run keeps them between runs: the overlay's file
+   IMAGE.xov made or loaded (BLK-STORE). A console's image is never written in place, so RW and COMMIT are 0: the
+   PC disks' --hdX-rw and --commit do not apply (docs/run.md, the Disks section) -> BLK-STORE's answer"
+  (declare (type sdcard c) (type u32 path len))
+  (blk-store (sd-med c) path len 0 0))
 
 ;;; ---- the image: the medium's blocks ----------------------------------------------------------
 
@@ -634,11 +645,18 @@
   (sd-power-up c)
   nil)
 
+(defun sd-mmc-window (c sector)
+  "1 when an eMMC window at SECTOR (BOOT0, BOOT1 and the user area to the image's end) fits card C's image"
+  (declare (type sdcard c) (type u64 sector))
+  (let ((blocks (floor (sd-bytes c) 512)) (boot (* 2 +mmc-boot-blocks+)))
+    (declare (type u64 blocks boot))
+    (if (and (sd-present-p c) (> blocks boot) (< sector (- blocks boot))) 1 0)))
+
 (defun sd-mmc-share (m c sector)
   "eMMC M: the window at SECTOR of card C's image (its backing image and overlay shared), the user area to
    the image's end -> 1, 0 when C has no image or the window does not fit"
   (declare (type sdcard m c) (type u64 sector))
-  (if (or (not (sd-present-p c)) (> (+ sector (* 2 +mmc-boot-blocks+) 1) (floor (sd-bytes c) 512)))
+  (if (= (sd-mmc-window c sector) 0)
       0
       (progn
         (blk-share (sd-med m) (sd-med c))

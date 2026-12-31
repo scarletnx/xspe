@@ -6,7 +6,8 @@
   (:export
     #:blk #:make-blk #:blk-open #:blk-open-ckd #:blk-cckd #:blk-origin #:blk-close #:blk-present-p #:blk-bytes #:blk-bs
     #:blk-sparse #:blk-chunks #:blk-written
-    #:blk-overlay #:blk-set-overlay #:blk-share #:blk-read #:blk-write #:+blk-overlay-max+
+    #:blk-overlay #:blk-set-overlay #:blk-set-ovblocks #:blk-ov-blocks #:blk-share #:blk-read #:blk-write
+    #:+blk-overlay-max+
     #:blk-writable-p #:blk-store #:blk-commit #:blk-rw #:blk-ovf
     #:*blk-disks* #:blk-state-note #:blk-state-forget #:blk-state-check
     #:*opt-commit* #:*opt-commit-given* #:blk-commit-wanted #:blk-commit-check #:blk-disk-store
