@@ -332,20 +332,20 @@ clgtb: proved
 clgti: proved
 clgthi: proved
 clgtbi: proved
-fa: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
-fa/2: proved [sampled], host float results no NaN, by the exact cases: TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
-fs: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
-fs/2: proved [sampled], host float results no NaN, by the exact cases: TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
-fm: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
-fm/2: proved [sampled], host float results no NaN, by the exact cases: exact product (0 of 600 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
-fma: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fma/2: proved [sampled], host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fms: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fms/2: proved [sampled], host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fnms: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fnms/2: proved [sampled], host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fa: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
+fa/2: proved [sampled], host float results no NaN, by the exact cases: TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ)
+fs: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
+fs/2: proved [sampled], host float results no NaN, by the exact cases: TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ)
+fm: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
+fm/2: proved [sampled], host float results no NaN, by the exact cases: exact product (0 of 600 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ)
+fma: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fma/2: proved [sampled], host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fms: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fms/2: proved [sampled], host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnms: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnms/2: proved [sampled], host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 frest: proved [sampled], host float results no NaN, by the exact cases: quotient to nearest even under a reader of single precision (0 of 3600 sampled differ), results no NaN by the operands' facts (0 of 400 sampled differ)
-frsqest: proved [sampled], host float results no NaN, by the exact cases: RTZ quotient by the FMA residual (0 of 1200 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), results no NaN by the operands' facts (0 of 400 sampled differ)
+frsqest: proved [sampled], host float results no NaN, by the exact cases: RTZ quotient by the FMA residual (0 of 1200 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ), results no NaN by the operands' facts (0 of 400 sampled differ)
 fi: proved
 fceq: proved
 fcgt: proved
@@ -353,8 +353,8 @@ fcmeq: proved
 fcmgt: proved
 cflts: proved
 cfltu: proved
-csflt: proved [sampled], host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
-cuflt: proved [sampled], host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
+csflt: proved [sampled], host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ)
+cuflt: proved [sampled], host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ)
 dfa: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 dfs: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
 dfm: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)

@@ -63,10 +63,10 @@ maddbc: proved, host float results no NaN
 msubbc: proved, host float results no NaN
 maxbc: proved
 minibc: proved
-mulbc: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
-mulq: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
+mulbc: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
+mulq: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
 maxi: proved
-muli: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
+muli: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
 minii: proved
 addq: proved, host float results no NaN
 maddq: proved, host float results no NaN
@@ -78,7 +78,7 @@ subi: proved, host float results no NaN
 msubi: proved, host float results no NaN
 add: proved, host float results no NaN
 madd: proved, host float results no NaN
-mul: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
+mul: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
 max: proved
 sub: proved, host float results no NaN
 msub: proved, host float results no NaN
@@ -88,12 +88,12 @@ addabc: proved, host float results no NaN
 subabc: proved, host float results no NaN
 maddabc: proved, host float results no NaN
 msubabc: proved, host float results no NaN
-itof: proved [sampled], host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
+itof: proved [sampled], host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), finite results by the operands' facts (0 of 1200 sampled differ)
 ftoi: proved
-mulabc: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
-mulaq: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
+mulabc: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
+mulaq: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
 abs: proved
-mulai: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
+mulai: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
 clip: proved
 addaq: proved, host float results no NaN
 maddaq: proved, host float results no NaN
@@ -105,10 +105,10 @@ subai: proved, host float results no NaN
 msubai: proved, host float results no NaN
 adda: proved, host float results no NaN
 madda: proved, host float results no NaN
-mula: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
+mula: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
 suba: proved, host float results no NaN
 msuba: proved, host float results no NaN
-opmula: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
+opmula: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
 nop: proved
 vu-upper -> x86-64: 53 coverings, 53 proved (43 SAT, 10 sampled), 0 refuted, 0 unknown, 0 unsupported
 vu-upper -> x86-64: 0 proved only under the variant's register numbers
@@ -466,8 +466,8 @@ sqd/30: proved
 sqd/31: proved
 sqd/32: proved
 div: proved [sampled], by the exact cases: quotient to nearest even under a reader of single precision (0 of 3600 sampled differ)
-sqrt: proved [sampled], by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
-rsqrt: proved [sampled], by the exact cases: finite results by the operands' facts (0 of 800 sampled differ), exact product (0 of 600 sampled differ)
+sqrt: proved [sampled], by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
+rsqrt: proved [sampled], by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ), exact product (0 of 600 sampled differ)
 waitq: proved
 mtir: proved
 mtir/2: proved
@@ -501,8 +501,8 @@ xtop/2: proved
 xitop: proved
 xitop/2: proved
 xgkick: proved
-esqrt: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 800 sampled differ)
-ersqrt: proved [sampled], by the exact cases: finite results by the operands' facts (0 of 800 sampled differ), quotient to nearest even under a reader of single precision (0 of 3600 sampled differ)
+esqrt: proved [sampled], host float results no NaN, by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ)
+ersqrt: proved [sampled], by the exact cases: finite results by the operands' facts (0 of 1200 sampled differ), quotient to nearest even under a reader of single precision (0 of 3600 sampled differ)
 ercpr: proved [sampled], by the exact cases: quotient to nearest even under a reader of single precision (0 of 3600 sampled differ)
 waitp: proved
 vu-lower -> x86-64: 191 coverings, 191 proved (185 SAT, 6 sampled), 0 refuted, 0 unknown, 0 unsupported
