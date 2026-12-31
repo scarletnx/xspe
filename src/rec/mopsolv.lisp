@@ -438,12 +438,12 @@
   "every setting of I's fields; -> how many. KNOWN: I does something, no need to see first"
   (setq *mop-insn* (insn-name i))
   (let* ((n 0) (fs (insn-fields i)) (vals (mapcar (lambda (f) (mop-field-values m i f)) fs)))
-    ;; too many settings: the widest field that has several keeps its first
+    ;; too many settings: the widest field that has several keeps 0 (a part of a displacement), or its first
     (loop while (> (* (length tails) (reduce #'* (mapcar #'length vals) :initial-value 1)) 10000)
           do (let ((p nil))
                (loop for f in fs for v in vals for k from 0
                      when (and (> (length v) 1) (or (null p) (> (third f) (third (nth p fs))))) do (setq p k))
-               (setf (nth p vals) (list (first (nth p vals))))))
+               (setf (nth p vals) (list (if (member 0 (nth p vals)) 0 (first (nth p vals)))))))
     (labels ((walk (fs vals word)
                (if fs
                    (dolist (v (first vals))
