@@ -64,15 +64,15 @@
    :ok-bg #x123820 :ok-ink #x5AF07D :bld-bg #x3D2B10 :bld-ink #xF5C84C
    :err-bg #x4A1525 :err-ink #xFF8FA3)
   (os-dark
-   :outer #x0A0C10 :status #x11151D :top #x191F2B :top-band #x212938
-   :bottom #x131821 :surface #x222A3A :surface-alt #x2C364A
-   :slot-empty #x1B212E :slot-border #x313C52
-   :ink #xF2F5FA :ink-soft #xB2BDD1 :ink-dim #x95A3BC
-   :plum #x5CA2FF :cyan #x5CA2FF :emerald #x2EC971 :cerulean #x5CA2FF
-   :amber #xE6AD35 :violet #x8E74E8
-   :border #x344056 :border-strong #x4D5E7D :cursor #x5CA2FF
-   :cta-bg #x2667C9 :cta-ink #xFFFFFF :footer #x1B212E
-   :ok-bg #x143326 :ok-ink #x4EE08E :bld-bg #x3A2C12 :bld-ink #xF2C057
+   :outer #x141416 :status #x1A1A1E :top #x222226 :top-band #x2A2A2F
+   :bottom #x1C1C20 :surface #x2A2A2F :surface-alt #x36363C
+   :slot-empty #x222227 :slot-border #x2E2E34
+   :ink #xF5F5F7 :ink-soft #xB8B8C0 :ink-dim #x9E9EA8
+   :plum #x38D6CE :cyan #x38D6CE :emerald #x34D17B :cerulean #x4DB8FF
+   :amber #xE6B03A :violet #x9A82E8
+   :border #x383840 :border-strong #x54545E :cursor #x2EE6D6
+   :cta-bg #x0A7285 :cta-ink #xFFFFFF :footer #x18181C
+   :ok-bg #x163424 :ok-ink #x52E392 :bld-bg #x3B2D14 :bld-ink #xF2C25B
    :err-bg #x3E1B24 :err-ink #xFF8A9A)
   (os-light
    :outer #xD4DED8 :status #xE5EFE9 :top #xF5FAF7 :top-band #xE8F3EC
