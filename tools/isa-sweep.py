@@ -1286,27 +1286,28 @@ def run_one_pair(
     ctil_cache: str | None = None,
     gpu_cal: str | None = None,
 ) -> dict[str, Any]:
-    cmd = resolver.build_pair_command(
-        ctil_path,
-        guest,
-        host,
-        ctil_workers=ctil_workers,
-        budget=budget,
-        insn_limit=insn_limit,
-        samples=samples,
-        strategy=strategy,
-        max_insns=max_insns,
-        memo_check=memo_check,
-        search_cache=search_cache,
-        ctil_cache=ctil_cache,
-        gpu_cal=gpu_cal,
-    )
     t0 = time.monotonic()
     try:
+        cmd = resolver.build_pair_command(
+            ctil_path,
+            guest,
+            host,
+            ctil_workers=ctil_workers,
+            budget=budget,
+            insn_limit=insn_limit,
+            samples=samples,
+            strategy=strategy,
+            max_insns=max_insns,
+            memo_check=memo_check,
+            search_cache=search_cache,
+            ctil_cache=ctil_cache,
+            gpu_cal=gpu_cal,
+        )
         proc = subprocess.run(
             cmd,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
             check=False,
         )
@@ -1332,6 +1333,17 @@ def run_one_pair(
             -1,
             elapsed,
             timed_out=True,
+        )
+    except Exception as exc:
+        elapsed = time.monotonic() - t0
+        return parse_pair_output(
+            guest.name,
+            host.name,
+            "",
+            f"{type(exc).__name__}: {exc}",
+            1,
+            elapsed,
+            timed_out=False,
         )
 
 
@@ -1960,7 +1972,7 @@ def main(argv: list[str] | None = None) -> int:
                     _handle_result(rec)
             else:
                 with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-                    futs = [
+                    fut_map = {
                         pool.submit(
                             run_one_pair,
                             resolver, ctil_path, g, h,
@@ -1975,11 +1987,18 @@ def main(argv: list[str] | None = None) -> int:
                             search_cache=args.search_cache,
                             ctil_cache=args.ctil_cache,
                             gpu_cal=args.gpu_cal,
-                        )
+                        ): (g, h)
                         for g, h in pending
-                    ]
-                    for fut in concurrent.futures.as_completed(futs):
-                        _handle_result(fut.result())
+                    }
+                    for fut in concurrent.futures.as_completed(fut_map):
+                        g, h = fut_map[fut]
+                        try:
+                            rec = fut.result()
+                        except Exception as exc:
+                            rec = parse_pair_output(
+                                g.name, h.name, "", f"{type(exc).__name__}: {exc}", 1, 0.0, timed_out=False
+                            )
+                        _handle_result(rec)
         finally:
             if out_fh is not None:
                 out_fh.close()

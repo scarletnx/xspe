@@ -352,5 +352,77 @@ class TestCLISubprocessAndResolver(unittest.TestCase):
             self.assertEqual(len(lisp_args), len(set(lisp_args)))
 
 
+class TestPerPairErrorResilience(unittest.TestCase):
+    def _dummy_isa(self, name: str):
+        return SW.ISAInfo(
+            name=name, dir_name=name, cmake_var=f"XSPE_{name.upper()}",
+            pair_name=name, kind="cpu", category="cpu",
+            has_defisa=True, has_definsn=True, has_isel_host=True,
+            has_cpuhost=False, models=(), summary="", unsourced=0,
+        )
+
+    def test_non_utf8_output_does_not_abort(self):
+        guest, host = self._dummy_isa("m6502"), self._dummy_isa("x86")
+        with tempfile.TemporaryDirectory() as td:
+            script = Path(td) / "bad_utf8.py"
+            script.write_text(
+                "import sys\n"
+                "sys.stdout.buffer.write(b'SWEEP_STATUS ok\\n\\xff\\xfeinvalid\\n')\n"
+                "sys.stderr.buffer.write(b'\\x80\\x81err\\n')\n",
+                encoding="utf-8",
+            )
+            fake_resolver = unittest.mock.MagicMock()
+            fake_resolver.build_pair_command.return_value = [sys.executable, str(script)]
+            rec = SW.run_one_pair(fake_resolver, Path(sys.executable), guest, host, timeout=10.0)
+            self.assertEqual(rec["status"], "ok")
+            self.assertEqual(rec["guest"], "m6502")
+            self.assertEqual(rec["host"], "x86")
+
+    def test_oserror_and_parse_error_return_error_record(self):
+        guest, host = self._dummy_isa("m6502"), self._dummy_isa("x86")
+        fake_resolver = unittest.mock.MagicMock()
+        fake_resolver.build_pair_command.side_effect = OSError("disk full")
+        rec1 = SW.run_one_pair(fake_resolver, Path("/nonexistent/ctil"), guest, host, timeout=10.0)
+        self.assertEqual(rec1["status"], "error")
+        self.assertIn("OSError: disk full", rec1["error"])
+
+        fake_resolver2 = unittest.mock.MagicMock()
+        fake_resolver2.build_pair_command.return_value = [
+            sys.executable, "-c", "print('SWEEP_COUNTS total=notanint')"
+        ]
+        rec2 = SW.run_one_pair(fake_resolver2, Path(sys.executable), guest, host, timeout=10.0)
+        self.assertEqual(rec2["status"], "error")
+        self.assertIn("ValueError", rec2["error"])
+
+    def test_parallel_sweep_survives_single_pair_exception(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            state = td_p / "sweep.jsonl"
+            fake_ctil = td_p / "fake-ctil"
+            fake_ctil.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_ctil.chmod(0o755)
+
+            def flaky_run(resolver, ctil_path, g, h, **kwargs):
+                if g.name == "m6502":
+                    raise RuntimeError("synthetic worker crash")
+                return SW.parse_pair_output(g.name, h.name, SAMPLE_RAW_AUTOPAIR_STDOUT, "", 0, 0.5)
+
+            with unittest.mock.patch.object(SW, "run_one_pair", side_effect=flaky_run), \
+                 unittest.mock.patch.object(SW.FileListResolver, "ensure_ready", return_value=None):
+                rc = SW.main([
+                    "--guests", "m6502,rv64",
+                    "--hosts", "x86",
+                    "--jobs", "2",
+                    "--ctil", str(fake_ctil),
+                    "--resume", str(state),
+                ])
+            self.assertEqual(rc, 0)
+            loaded = SW.load_jsonl_state(state)
+            self.assertEqual(len(loaded), 2)
+            self.assertEqual(loaded[("m6502", "x86")]["status"], "error")
+            self.assertIn("RuntimeError: synthetic worker crash", loaded[("m6502", "x86")]["error"])
+            self.assertEqual(loaded[("rv64", "x86")]["status"], "ok")
+
+
 if __name__ == "__main__":
     unittest.main()
