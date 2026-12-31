@@ -12,6 +12,11 @@ typedef void *jobject, *jclass, *jstring;
 typedef const char *jmethodID;
 typedef int32_t jint;
 typedef const struct JNINativeInterface *JNIEnv;
+typedef const struct JNIInvokeInterface *JavaVM;
+enum { JNI_OK = 0 };
+struct JNIInvokeInterface {
+	jint (*AttachCurrentThread)(JavaVM *, JNIEnv **, void *);
+};
 struct JNINativeInterface {
 	jclass (*GetObjectClass)(JNIEnv *, jobject);
 	jmethodID (*GetMethodID)(JNIEnv *, jclass, const char *, const char *);
@@ -73,6 +78,7 @@ typedef struct ANativeActivityCallbacks {
 } ANativeActivityCallbacks;
 struct ANativeActivity {
 	ANativeActivityCallbacks *callbacks;
+	JavaVM *vm;
 	JNIEnv *env;
 	jobject clazz;
 	const char *internalDataPath, *externalDataPath;

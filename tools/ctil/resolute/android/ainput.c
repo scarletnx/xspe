@@ -13,7 +13,11 @@
  * In place: the keys down are the array down[] by HID usage, written by each key event (its Android key code by
  * the table below, by name [NDK-KEYCODES] [HID-UT]). A gamepad's buttons and axes are kept by slot as the events
  * leave them (AMotionEvent_getAxisValue: API 13 and later, so always here); the slot is the device's, in the order
- * its first event came. The touch screen is panel 0: its first pointer, scaled by the window's size.
+ * its first event came. The touch screen is panel 0: its first pointer, scaled by the window's size. A tap whose
+ * press and release are taken by one pump stays down until it was read once.
+ *
+ * Back is Esc, one step back, in a program with menus of its own. A kit has none yet: there the key stays the system's,
+ * which ends the activity (CTIL_AINPUT_BACK_LEAVES, cmake/kit.cmake).
  *
  * Built only with XSPE_INPUT_HOST=ainput (CTIL_INPUT_AINPUT); links libandroid.
  */
@@ -30,6 +34,12 @@
 #include "app.h"
 #include "../hid/hid.h"
 
+#ifdef CTIL_AINPUT_BACK_LEAVES
+enum { AIN_BACK = 0 };                 /* the system's */
+#else
+enum { AIN_BACK = 0x29 };              /* Esc */
+#endif
+
 /* the Android key codes 0 to 255 (by name, android/keycodes.h) as USB HID usages, page 07h (0: none) */
 static const uint8_t ain_usage[256] = {
 	[AKEYCODE_0] = 0x27, [AKEYCODE_1] = 0x1E, [AKEYCODE_2] = 0x1F, [AKEYCODE_3] = 0x20, [AKEYCODE_4] = 0x21,
@@ -45,7 +55,7 @@ static const uint8_t ain_usage[256] = {
 	[AKEYCODE_MINUS] = 0x2D, [AKEYCODE_EQUALS] = 0x2E, [AKEYCODE_LEFT_BRACKET] = 0x2F,
 	[AKEYCODE_RIGHT_BRACKET] = 0x30, [AKEYCODE_BACKSLASH] = 0x31, [AKEYCODE_SEMICOLON] = 0x33,
 	[AKEYCODE_APOSTROPHE] = 0x34, [AKEYCODE_SLASH] = 0x38, [AKEYCODE_PAGE_UP] = 0x4B, [AKEYCODE_PAGE_DOWN] = 0x4E,
-	[AKEYCODE_ESCAPE] = 0x29, [AKEYCODE_FORWARD_DEL] = 0x4C, [AKEYCODE_CTRL_LEFT] = 0xE0,
+	[AKEYCODE_ESCAPE] = 0x29, [AKEYCODE_BACK] = AIN_BACK, [AKEYCODE_FORWARD_DEL] = 0x4C, [AKEYCODE_CTRL_LEFT] = 0xE0,
 	[AKEYCODE_CTRL_RIGHT] = 0xE4, [AKEYCODE_CAPS_LOCK] = 0x39, [AKEYCODE_SCROLL_LOCK] = 0x47,
 	[AKEYCODE_META_LEFT] = 0xE3, [AKEYCODE_META_RIGHT] = 0xE7, [AKEYCODE_SYSRQ] = 0x46, [AKEYCODE_BREAK] = 0x48,
 	[AKEYCODE_MOVE_HOME] = 0x4A, [AKEYCODE_MOVE_END] = 0x4D, [AKEYCODE_INSERT] = 0x49, [AKEYCODE_F1] = 0x3A,
@@ -92,6 +102,7 @@ static struct {
 	uint32_t key_q[256];
 	unsigned key_at, key_n;
 	int touch_n;
+	int touch_new, touch_up;                /* a press that nobody read yet; its release came already */
 	float tx[AIN_TOUCH_MAX], ty[AIN_TOUCH_MAX];
 	int unbuffered;                         /* requestUnbufferedDispatch asked (1), or not there (-1) */
 } ain;
@@ -216,6 +227,16 @@ static void ain_motion(const AInputEvent *e)
 		float pw = (float)atomic_load_explicit(&ctil_android_app.pic_rect[2], memory_order_relaxed), ph = (float)atomic_load_explicit(&ctil_android_app.pic_rect[3], memory_order_relaxed);
 		if (pw <= 0 || ph <= 0)
 			px = 0, py = 0, pw = ww, ph = wh;
+		if (act == AMOTION_EVENT_ACTION_UP && ain.touch_new) {
+			ain.touch_up = 1;
+			ain.stamp[0] = ns;
+			return;
+		}
+		if (act == AMOTION_EVENT_ACTION_DOWN)
+			ain.touch_new = 1;
+		else if (act == AMOTION_EVENT_ACTION_UP || act == AMOTION_EVENT_ACTION_CANCEL)
+			ain.touch_new = 0;
+		ain.touch_up = 0;
 		ain.touch_n = 0;
 		if (act != AMOTION_EVENT_ACTION_UP && act != AMOTION_EVENT_ACTION_CANCEL && pw > 0 && ph > 0) {
 			size_t count = AMotionEvent_getPointerCount(e), pi;
@@ -238,6 +259,8 @@ void CTIL_N(hidb_pump)(void)
 	AInputEvent *e;
 	if (!ain.unbuffered)
 		ain_unbuffered();
+	if (ain.touch_up && !ain.touch_new)
+		ain.touch_n = ain.touch_up = 0;
 	if (!q)
 		return;
 	while (AInputQueue_hasEvents(q) > 0 && AInputQueue_getEvent(q, &e) >= 0) {
@@ -246,9 +269,9 @@ void CTIL_N(hidb_pump)(void)
 			continue;   /* the IME has it; it comes back, or not, through getEvent */
 		if (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_KEY) {
 			int32_t code = AKeyEvent_getKeyCode(e);
-			/* the system's keys stay the system's: back, home, volume */
-			handled = code != AKEYCODE_BACK && code != AKEYCODE_HOME && code != AKEYCODE_VOLUME_UP &&
-				  code != AKEYCODE_VOLUME_DOWN && code != AKEYCODE_VOLUME_MUTE;
+			/* the system's keys stay the system's: home, volume, and back in a kit */
+			handled = (AIN_BACK != 0 || code != AKEYCODE_BACK) && code != AKEYCODE_HOME &&
+				  code != AKEYCODE_VOLUME_UP && code != AKEYCODE_VOLUME_DOWN && code != AKEYCODE_VOLUME_MUTE;
 			if (handled)
 				ain_key(e);
 		} else if (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_MOTION)
@@ -300,6 +323,7 @@ int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 	int slot = panel == 0 ? 0 : (panel >= 2 && panel <= AIN_TOUCH_MAX ? (int)(panel - 1) : -1);
 	if (slot < 0 || slot >= ain.touch_n)
 		return -1;
+	ain.touch_new = 0;
 	*x = (uint32_t)(ain.tx[slot] <= 0 ? 0 : ain.tx[slot] >= 1 ? 65535 : ain.tx[slot] * 65535.0f + 0.5f);
 	*y = (uint32_t)(ain.ty[slot] <= 0 ? 0 : ain.ty[slot] >= 1 ? 65535 : ain.ty[slot] * 65535.0f + 0.5f);
 	return 1;

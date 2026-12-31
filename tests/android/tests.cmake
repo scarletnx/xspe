@@ -30,6 +30,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             -DT=${CMAKE_CURRENT_LIST_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/android_app -P ${CMAKE_CURRENT_LIST_DIR}/app.cmake)
     set_tests_properties(android_app PROPERTIES LABELS android)
 endif()
+# an app's keys and touches (android/ainput.c) against a queue of the test's own: Back, and a tap within one pump
+add_test(NAME android_ainput
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+        -DT=${CMAKE_CURRENT_LIST_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/android_ainput -P ${CMAKE_CURRENT_LIST_DIR}/ainput.cmake)
+set_tests_properties(android_ainput PROPERTIES LABELS android)
 # tools/android/apk.sh's refusals and its manifest (no SDK needed: it refuses before it looks for one, and the
 # manifest's case gives it one that stops at its first tool)
 add_test(NAME android_apk_refuse

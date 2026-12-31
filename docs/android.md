@@ -245,7 +245,7 @@ The mixer's store directly into the callback's period (the store mode, docs/audi
 
 | Back end | Copies | Latency | Notes |
 |---|---|---|---|
-| `ainput` | the event's fields read in place by the AInputEvent getters | one frame below API 30 (the input is batched per frame); none from 30 (unbuffered dispatch asked through JNI) | the back, home and volume keys stay the system's |
+| `ainput` | the event's fields read in place by the AInputEvent getters | one frame below API 30 (the input is batched per frame); none from 30 (unbuffered dispatch asked through JNI) | the home and volume keys stay the system's; Back is Esc in the menu and the system's in a kit, which it ends |
 | `evdev` | `read` of 64 events at a time | the kernel's | stamps on CLOCK_MONOTONIC (EVIOCSCLOCKID); `--input-grab 1` takes the devices alone |
 
 Keys are HID usages (page 07h). Gamepad buttons are mapped by place (south = cross, east = circle) [LINUX-GAMEPAD].
@@ -389,6 +389,7 @@ and the zygote can preload the graphics driver) *(unverified)*. So only the root
 | `android_hostrow` | nothing | the row tokens, the bands, the link kinds, `XSPE_ANDROID_CPU` flags, the aliases by API and ROOTED, the refusals and their words (script mode) |
 | `android_state` | nothing | an app's folders: each kind's, no external one, the folders entered, a missing one named (on the building system) |
 | `android_app` | Linux | the activity and its window (app.c, winand.c) against a small NDK of its own: the window closed and opened again while the activity goes on, its new size after a turn, the system's bars hidden, the process ended with the kit |
+| `android_ainput` | nothing | an app's keys and touches (ainput.c) against a queue of its own: Back in the menu and in a kit, a tap whose press and release come in one pump |
 | `android_apk_refuse` | nothing | tools/android/apk.sh's refusals, and a manifest that asks for no permission |
 | `android_levels` | `XSPE_TEST_ANDROID_NDKS` | every back end compiled at API 3, 9, 16, 19, 21, 26 and 30 by its band's NDK where its row allows it; a probe linked from the rooted back ends at each rooted level; the static x86 probes run under FreeBSD's linuxulator |
 | `android_refuse_*` | `XSPE_TEST_ANDROID_NDKS` | configure refusals: aaudio at API 25, aaudio rooted, tinyalsa in an app, an app at API 16, arm64-v8a at API 19, an unknown or malformed `XSPE_ANDROID_CPU` |

@@ -1114,6 +1114,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/hid/hidmenu.c)
     elseif(XSPE_INPUT_HOST_IS STREQUAL "ainput")
         target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/android/ainput.c)
+        # a kit has no menu that Back could take a step back in: the system ends the activity (ainput.c)
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_AINPUT_BACK_LEAVES)
     elseif(XSPE_INPUT_HOST_IS MATCHES "^x11_raw")
         # the x11_raw window's connection (cmake/switch.cmake refuses another window host): the core events, XI2's
         # raw events, or both; composed rows add kernel evdev or hidraw gamepads at build time
