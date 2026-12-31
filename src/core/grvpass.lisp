@@ -500,13 +500,14 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-p-again-in-place (outers z)
     "the clauses, for COND, that give node Z a rule's result at its place where one of the kinds OUTERS is an operand: the rules
-     whose result is a node of Z's leaves -> (values clauses ((kind operand) ...))"
+     whose result is a node of Z's kind and leaves -> (values clauses ((kind operand) ...))"
     (let ((clauses nil) (takes nil))
       (dolist (r (grv-active-rule-list) (values (nreverse clauses) (nreverse takes)))
         (destructuring-bind (kind pattern result &rest model) r
           (declare (ignore model))
           (let ((at (position-if (lambda (p) (and (consp p) (member (first p) outers :test #'string=))) pattern)))
             (when (and at (consp result) (eq (first result) :node) (every #'symbolp (cddr result))
+                       (equal (second result) kind) ; its own kind, so its own price: another one may be dearer, and nobody asks here
                        (<= (length (cddr result)) (length pattern))
                        (loop for p in pattern for i from 0 always (or (= i at) (symbolp p))))
               (multiple-value-bind (tests leaves) (grv-rule-match pattern (loop for i below (length pattern) collect `(grv-arg-of ,z ,i)))

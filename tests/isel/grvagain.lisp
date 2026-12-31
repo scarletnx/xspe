@@ -73,6 +73,10 @@
     (ga-fuse 'less)
     (ga-say "where a compare costs more, it is a bnot" (and (equal (ga-kind n) "bnot") (ga-reads n c)))))
 
+;; a rule takes it for nothing only where it makes the reader's own kind: another kind has another price
+(let ((core::*grv-rules* '(("select" (("bnot" c) a b) (:node "select" c b a) nil) ("band" (("bnot" a) b) (:node "ult" a b) nil))))
+  (ga-say "a rule that makes another kind is not for nothing" (equal (nth-value 1 (core::grv-p-again-in-place '("bnot") 'z)) '(("select" 0)))))
+
 ;; the compare is in one arm and its negation in the other: neither reads the other's
 (flet ((arms (outside)
          (grv-reset)

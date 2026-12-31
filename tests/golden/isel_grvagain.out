@@ -3,6 +3,7 @@ a select takes the negation at its place: ok
 a band takes it by a fusion: ok
 a bor does not, and the compare stays: ok
 where a compare costs more, it is a bnot: ok
+a rule that makes another kind is not for nothing: ok
 not from the other arm: ok
 from outside the arm: ok
 even: 100 random graphs, 0 too large, 89 of them cheaper, all together 11576 before and 11296 after
