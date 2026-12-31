@@ -138,5 +138,11 @@ ok it counted, over the 600 us
 ok the cores' scheduler has fewer than a tenth of the calls
 ok it waited for the time
 ok a loop that waits for a time sees it at most 2 us later
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok it waited by TIMERUS
+ok and with goes of 64 us sees the time at most 2 us later
 nx_bpmp_halt: all passed
 [exit 0]

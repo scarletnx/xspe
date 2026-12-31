@@ -442,8 +442,9 @@
   nil)
 
 ;; Cores at work run on over the microseconds in which nothing is due, as the skip of an idle stretch goes over them.
-;; The counter stands still meanwhile, for every core, as it does within one microsecond. So a core that reads it ends the
-;; go, and the next one has one microsecond; from there each in which no core reads it doubles the next
+;; The counter stands still meanwhile, for every core, as it does within one microsecond. So a core that reads it, or a
+;; device's clock (SOC-CLOCK-READ), ends the go, and the next one has one microsecond; from there each in which no core
+;; reads one doubles the next
 (declaim (type u32 *bpmp-span-next*))
 (defparameter *bpmp-span-next* 1)          ; the microseconds of the next go, at most
 (defun bpmp-span-note (us)

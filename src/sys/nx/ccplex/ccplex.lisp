@@ -89,7 +89,7 @@
 (declaim (type u32 *ccplex-span*))
 (defparameter *ccplex-span* 64)
 (define-run-variables *ccplex-span*)
-;; is a core's read of the counter looked for? 2: it sets this to 0; 1: it also ends the turns of all, as it may be the
+;; is a core's read of the time (the counter, TIMERUS, the RTC's milliseconds) looked for? 2: it sets this to 0; 1: it also ends the turns of all, as it may be the
 ;; read of a loop that waits for a time, and the counter stands still until they end
 (declaim (type u8 *ccplex-count-look*))
 (defparameter *ccplex-count-look* 0)
@@ -205,12 +205,17 @@
   (with-access (ns) (soc-write64 pa v))
   nil)
 
-(defun a64-counter (cpu)
-  "the cores' system counter: SysCtr0's"
-  (declare (type a64 cpu) (ignore cpu))
+(defun soc-clock-read ()
+  "a core read the time, by its counter or a device's (SOC-READ32-AT): what *CCPLEX-COUNT-LOOK* asks"
   (unless (= *ccplex-count-look* 0)
     (when (= *ccplex-count-look* 1) (isa.a64::a64-timer-changed))
     (setq *ccplex-count-look* 0))
+  nil)
+
+(defun a64-counter (cpu)
+  "the cores' system counter: SysCtr0's"
+  (declare (type a64 cpu) (ignore cpu))
+  (soc-clock-read)
   (soc-counter))
 
 (defun a64-send-event (cpu)

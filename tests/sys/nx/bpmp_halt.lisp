@@ -402,11 +402,23 @@
 
 ;;; ---- 14. a core at work over the microseconds in which nothing is due ------------------------------
 
-(defun run-counting (span)
-  "core 0 counts down in registers, waits for a time by the counter, and reads the microseconds -> what is left of it"
+(defun run-counting (span &optional timerus)
+  "core 0 counts down in registers, waits for a time by the counter, or with TIMERUS by the microseconds, and reads the
+   microseconds -> what is left of it"
   (setup-halted-base)
   (w32 +sysctr+ 1)
-  (emit-a64-prog '(#xD284E200                 ; movz x0, #10000
+  (emit-a64-prog (if timerus
+                 '(#xD284E200                 ; movz x0, #10000
+                   #xD1000400                 ; loop: sub x0, x0, #1
+                   #xB5FFFFE0                 ; cbnz x0, loop
+                   #xD2814502                 ; movz x2, #2600
+                   #xD28A0203                 ; movz x3, #0x5010
+                   #xF2AC0003                 ; movk x3, #0x6000, lsl #16
+                   #xB9400064                 ; wait: ldr w4, [x3]
+                   #xEB02009F                 ; cmp x4, x2
+                   #x54FFFFC3                 ; b.lo wait
+                   #x14000000)                ; b .
+                 '(#xD284E200                 ; movz x0, #10000
                    #xD1000400                 ; loop: sub x0, x0, #1
                    #xB5FFFFE0                 ; cbnz x0, loop
                    #xD2981A82                 ; movz x2, #0xC0D4
@@ -416,7 +428,7 @@
                    #xD28A0203                 ; movz x3, #0x5010
                    #xF2AC0003                 ; movk x3, #0x6000, lsl #16
                    #xB9400064                 ; ldr w4, [x3]
-                   #x14000000))               ; b .
+                   #x14000000)))              ; b .
   (start-ccplex-core0)
   (let ((saved *ccplex-span*) (x (a64-x (aref *ccplex* 0))) (at-600 0))
     (setq *ccplex-span* span)
@@ -452,6 +464,9 @@
 (test-halt-frame-boundary)
 (test-halt-wake-dc-vblank)
 (test-span)
+(let ((end1 (fifth (run-counting 1 t))) (end64 (fifth (run-counting 64 t))))
+  (check "it waited by TIMERUS" (<= 2600 end1 2602) t)
+  (check "and with goes of 64 us sees the time at most 2 us later" (<= end1 end64 (+ end1 2)) t))
 (setf (fdefinition 'bpmp-sync-lines) (fdefinition 'orig-bpmp-sync-lines)
       (fdefinition 'ccplex-step) (fdefinition 'orig-ccplex-step)
       (fdefinition 'adsp-step) (fdefinition 'orig-adsp-step))

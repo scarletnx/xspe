@@ -567,6 +567,8 @@
   nil)
 
 ;; the GPU's channels: sys/nx/gpuchan, which has the puller, defines these again
+(declaim (notinline soc-clock-read))
+(defun soc-clock-read () "a CPU read a device that tells the time. The CCPLEX's hook; here nothing" nil)
 (declaim (notinline soc-gpu-reset soc-gpu-advance soc-gpu-next-us soc-gpu-loaded))
 (defun soc-gpu-loaded () "a save state was loaded. Here nothing" nil)
 (defun soc-gpu-reset () "the channels as at power on. Here nothing" nil)
@@ -2661,8 +2663,9 @@
   (when (soc-device-p pa)
     (if (= *wait-proving* 1)
         (soc-wait-quiet (wrap 32 pa))
-        (when (or (= pa #x60005010) (= pa #x7000E010) (= pa #x700B0030) (= pa #x50040048))
-          (setq *soc-wait-hint* 1))))
+        (let ((clock (or (= pa #x60005010) (= pa #x7000E010)))) ; TIMERUS, the RTC's milliseconds
+          (when clock (soc-clock-read))
+          (when (or clock (= pa #x700B0030) (= pa #x50040048)) (setq *soc-wait-hint* 1)))))
   (soc-bus-read32 pa))
 
 (defun soc-write32 (pa v mask)
