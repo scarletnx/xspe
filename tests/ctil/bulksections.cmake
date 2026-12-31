@@ -247,4 +247,18 @@ if(NOT _c MATCHES "sections=0,1")
     message(FATAL_ERROR "base: expected both sections to run, got '${_c}'")
 endif()
 
+# a ctil that fails says why on its output: the message has how it ended and that text
+file(WRITE "${OUT}/failctil.cmake" "execute_process(COMMAND \"\${CMAKE_COMMAND}\" -E echo \"no plan for insn FOO\")\nmessage(FATAL_ERROR \"a warning\")\n")
+file(WRITE "${_gen}/fails.bulk" "OUT|${_gen}/fails.lisp\nLOAD|${_src}/a.lisp\nFORM|(foo)\nEND\n")
+execute_process(COMMAND ${CMAKE_COMMAND} "-DCTIL=${CMAKE_COMMAND};-P;${OUT}/failctil.cmake" "-DBASE=${_src}/base.lisp"
+        "-DBULK=${_gen}/fails.bulk" -P ${ISPLANS}
+    RESULT_VARIABLE _rc OUTPUT_VARIABLE _o ERROR_VARIABLE _e)
+if(_rc EQUAL 0 OR NOT _e MATCHES "ctil failed \\(1\\)" OR NOT _e MATCHES "a warning" OR NOT _e MATCHES "no plan for insn FOO")
+    message(FATAL_ERROR "fails: the message does not say why: '${_e}'")
+endif()
+file(GLOB _left "${_gen}/fails.bulk.*.tmp")
+if(_left)
+    message(FATAL_ERROR "fails: the output's file is left: ${_left}")
+endif()
+
 message(STATUS "ctil_bulksections: PASS")
