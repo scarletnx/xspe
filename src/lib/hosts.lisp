@@ -637,6 +637,16 @@
 (defhost host-pointer ((panel u32)) u64
   0)
 
+;; desktop pointer hover without a held button: bit 32 set when the pointer is over the window's picture,
+;; x in bits 16..31 and y in bits 0..15 (0..65535 across the picture). Reference: outside.
+(defhost host-pointer-hover () u64
+  0)
+
+;; accumulated mouse scroll wheel deltas since the previous read, in 120ths of a notch: low 32 bits signed dx
+;; (positive right), high 32 bits signed dy (positive down). Reference: 0.
+(defhost host-pointer-wheel () u64
+  0)
+
 ;; the host's keyboard, at the level of its keys, for a machine with a keyboard (a PC's PS/2, a Sun's, an ADB
 ;; one: each turns the keys into its own codes): the next key event, oldest first -> 0 when none waits, else the
 ;; key's USB HID usage ([HID-UT] page 7, Keyboard/Keypad: 4 A .. 27h 0, 28h Enter .. E0h-E7h the modifiers, which

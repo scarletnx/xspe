@@ -714,7 +714,8 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	v[0] = screen->black_pixel;
 	v[1] = XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_FOCUS_CHANGE | XCB_EVENT_MASK_PROPERTY_CHANGE |
 	       XCB_EVENT_MASK_EXPOSURE | XCB_EVENT_MASK_KEY_PRESS | XCB_EVENT_MASK_KEY_RELEASE |
-	       XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_POINTER_MOTION;
+	       XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_ENTER_WINDOW |
+	       XCB_EVENT_MASK_LEAVE_WINDOW | XCB_EVENT_MASK_POINTER_MOTION;
 	xcb_create_window(conn, XCB_COPY_FROM_PARENT, window[i], screen->root, (int16_t)wx, (int16_t)wy,
 			  (uint16_t)width, (uint16_t)height,
 			  0, XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual, mask, v);
@@ -916,7 +917,7 @@ static void event(xcb_generic_event_t *e, uint64_t ns)
 #endif
 #ifdef CTIL_XCB_INPUT
 		if (t == XCB_KEY_PRESS || t == XCB_KEY_RELEASE || t == XCB_BUTTON_PRESS || t == XCB_BUTTON_RELEASE ||
-		    t == XCB_MOTION_NOTIFY || t == XCB_GE_GENERIC)
+		    t == XCB_ENTER_NOTIFY || t == XCB_LEAVE_NOTIFY || t == XCB_MOTION_NOTIFY || t == XCB_GE_GENERIC)
 			CTIL_N(xcb_input_event)(e, ns);
 #endif
 		/* the device events: the input back end's, when it is built (x11_xinput, x11_core) */

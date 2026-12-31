@@ -22,6 +22,7 @@ void CTIL_N(cocoa_input_flags)(uint64_t flags, uint16_t keycode, uint64_t ns);
 void CTIL_N(cocoa_input_focus_lost)(uint64_t ns);
 void CTIL_N(cocoa_input_ptr_motion)(uint32_t w, int32_t x, int32_t y, uint64_t ns);
 void CTIL_N(cocoa_input_ptr_button)(uint32_t button, int down, uint64_t ns);
+void CTIL_N(cocoa_input_ptr_wheel)(int32_t dx, int32_t dy, uint64_t ns);
 #endif
 
 /* Borderless fullscreen windows must still take keyboard focus. */
@@ -470,6 +471,17 @@ static BOOL cocoa_dispatch_input(NSEvent *event)
 		if (slot >= 0) {
 			cocoa_event_pointer(event.window, (uint32_t)slot, event, ns);
 			CTIL_N(cocoa_input_ptr_button)(btn, down, ns);
+		}
+		return NO;
+	}
+	case NSEventTypeScrollWheel: {
+		int slot = cocoa_event_slot(event.window);
+		if (slot >= 0) {
+			double scale = event.hasPreciseScrollingDeltas ? 8.0 : 120.0;
+			int32_t dx = (int32_t)(-event.scrollingDeltaX * scale);
+			int32_t dy = (int32_t)(-event.scrollingDeltaY * scale);
+			if (dx || dy)
+				CTIL_N(cocoa_input_ptr_wheel)(dx, dy, ns);
 		}
 		return NO;
 	}

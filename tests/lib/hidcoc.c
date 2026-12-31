@@ -75,6 +75,7 @@ void CTIL_N(cocoa_input_flags)(uint64_t flags, uint16_t keycode, uint64_t ns);
 void CTIL_N(cocoa_input_focus_lost)(uint64_t ns);
 void CTIL_N(cocoa_input_ptr_motion)(uint32_t w, int32_t x, int32_t y, uint64_t ns);
 void CTIL_N(cocoa_input_ptr_button)(uint32_t button, int down, uint64_t ns);
+void CTIL_N(cocoa_input_ptr_wheel)(int32_t dx, int32_t dy, uint64_t ns);
 
 static int fails;
 
@@ -240,9 +241,16 @@ static void test_hidcoc_pointer(void)
 	memset(&CTIL_N(win), 0, sizeof CTIL_N(win));
 	CTIL_N(win).pixels[0] = 640u | (480u << 16);
 
-	/* Motion + left click -> panel 0 */
+	/* Motion + left click -> panel 0 (and hover updates without a held button) */
 	CTIL_N(cocoa_input_ptr_motion)(0u, 320, 240, 400ull);
 	CHECK(CTIL_N(hidb_pointer)(0u, &nx, &ny) == -1, "pointer inactive before press");
+	CHECK(((CTIL_N(win).ptr_hover >> 32) & 1u) == 1u, "hover active on motion before press");
+	CTIL_N(cocoa_input_ptr_wheel)(30, -120, 405ull);
+	{
+		int32_t dx = 0, dy = 0;
+		CTIL_N(win_ptr_wheel_take)(&dx, &dy);
+		CHECK(dx == 30 && dy == -120, "cocoa scroll wheel deltas captured");
+	}
 	CTIL_N(cocoa_input_ptr_button)(0u, 1, 410ull);
 	CHECK(CTIL_N(hidb_pointer)(0u, &nx, &ny) == 0, "panel 0 active on left button");
 	CHECK(nx > 32000u && nx < 33500u && ny > 32000u && ny < 33500u, "panel 0 center coordinates");

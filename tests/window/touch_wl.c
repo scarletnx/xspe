@@ -13,7 +13,9 @@ uint64_t t_host_real_usec(void) { return 1000; }
 
 void t_wlraw_input_ptr_enter(uint32_t w, int32_t x, int32_t y, uint64_t ns);
 void t_wlraw_input_ptr_leave(uint64_t ns);
+void t_wlraw_input_ptr_motion(int32_t x, int32_t y, uint64_t ns);
 void t_wlraw_input_ptr_button(uint32_t button, int down, uint64_t ns);
+void t_wlraw_input_ptr_wheel(int32_t dx, int32_t dy, uint64_t ns);
 void t_wlraw_input_touch_down(uint32_t w, int32_t id, int32_t x, int32_t y, uint64_t ns);
 void t_wlraw_input_touch_motion(int32_t id, int32_t x, int32_t y, uint64_t ns);
 void t_wlraw_input_touch_up(int32_t id, uint64_t ns);
@@ -61,6 +63,31 @@ int main(void)
 	t_wlraw_input_ptr_button(0x110u, 1, 10000);
 	t_wlraw_input_ptr_leave(11000);
 	chk("no click left behind", t_hidb_pointer(0, &x, &y) < 0);
+	chk("hover cleared on pointer leave", t_win.ptr_hover == 0);
+
+	/* 5. Hover coordinates without holding a button, letterbox clip, scroll wheel accumulate/take, and cursor shape want */
+	t_wlraw_input_ptr_enter(0, 640, 400, 12000);
+	chk("hover set on enter without button",
+	    ((t_win.ptr_hover >> 32) & 1u) == 1u &&
+	    ((t_win.ptr_hover >> 16) & 0xFFFFu) >= 32500u && ((t_win.ptr_hover >> 16) & 0xFFFFu) <= 33000u &&
+	    (t_win.ptr_hover & 0xFFFFu) >= 32500u && (t_win.ptr_hover & 0xFFFFu) <= 33000u);
+	t_wlraw_input_ptr_motion(640, 20, 12500);
+	chk("hover cleared on letterbox bar", t_win.ptr_hover == 0);
+	t_wlraw_input_ptr_wheel(60, 120, 13000);
+	t_wlraw_input_ptr_wheel(-20, 120, 13500);
+	{
+		int32_t dx = 0, dy = 0;
+		t_win_ptr_wheel_take(&dx, &dy);
+		chk("wheel deltas accumulated", dx == 40 && dy == 240);
+		t_win_ptr_wheel_take(&dx, &dy);
+		chk("wheel deltas cleared after take", dx == 0 && dy == 0);
+	}
+	{
+		uint32_t s0 = t_win.want_serial;
+		t_host_win_want(0, CTIL_WIN_WANT_SHAPE, CTIL_WIN_CURSOR_POINTER);
+		chk("cursor shape stored and counted",
+		    t_win.want[CTIL_WIN_WANT_SHAPE][0] == CTIL_WIN_CURSOR_POINTER && t_win.want_serial == s0 + 1);
+	}
 
 	printf("window_touch_wl: all passed\n");
 	return 0;

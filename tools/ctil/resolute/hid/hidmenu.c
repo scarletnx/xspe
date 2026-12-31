@@ -44,6 +44,7 @@ static void take_event(const struct menuscr_event *e)
 	case MENUSCR_EV_MOUSE:
 		mouse_x = e->x;
 		mouse_y = e->y;
+		CTIL_N(win_ptr_hover)(0, mouse_x, mouse_y);
 		for (bit = 1; bit <= 4; bit <<= 1)
 			if ((e->a ^ mouse_buttons) & bit)
 				ctil_mouse_btn(&fingers, &mouse_buttons, bit, (e->a & bit) != 0);

@@ -64,7 +64,11 @@ void CTIL_N(xcb_input_event)(const xcb_generic_event_t *e, uint64_t ns)
 			x11_button(detail, ev == 15, ns);
 		return;
 	}
-	if (t == XCB_MOTION_NOTIFY || t == XCB_BUTTON_PRESS || t == XCB_BUTTON_RELEASE) {
+	if (t == XCB_LEAVE_NOTIFY) {
+		CTIL_N(win_ptr_leave)();
+		return;
+	}
+	if (t == XCB_MOTION_NOTIFY || t == XCB_ENTER_NOTIFY || t == XCB_BUTTON_PRESS || t == XCB_BUTTON_RELEASE) {
 		const xcb_motion_notify_event_t *m = (const xcb_motion_notify_event_t *)e;
 		uint32_t k;
 		x11_px = m->event_x;
@@ -74,6 +78,7 @@ void CTIL_N(xcb_input_event)(const xcb_generic_event_t *e, uint64_t ns)
 				x11_pw = k;
 				break;
 			}
+		CTIL_N(win_ptr_hover)(x11_pw, x11_px, x11_py);
 	}
 	if (CTIL_N(xcb_xi_opcode))
 		return;   /* XI2's raw events have the keys and the buttons */

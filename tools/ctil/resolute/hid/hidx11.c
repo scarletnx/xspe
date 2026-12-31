@@ -76,9 +76,23 @@ static void x11_key(uint32_t kc, int down, uint64_t ns)
 		x11_usage(u, down, ns);
 }
 
-/* pointer button B (1 left, 3 right) down or up at NS */
+/* pointer button B (1 left, 3 right; 4/5 vertical scroll up/down, 6/7 horizontal scroll left/right) down or up at NS */
 static void x11_button(uint32_t b, int down, uint64_t ns)
 {
+	if (b >= 4 && b <= 7) {
+		if (down) {
+			x11_stamp = ns;
+			if (b == 4)
+				CTIL_N(win_ptr_wheel)(0, -120);
+			else if (b == 5)
+				CTIL_N(win_ptr_wheel)(0, 120);
+			else if (b == 6)
+				CTIL_N(win_ptr_wheel)(-120, 0);
+			else
+				CTIL_N(win_ptr_wheel)(120, 0);
+		}
+		return;
+	}
 	if (b < 1 || b > 3)
 		return;
 	/* Avoid double input when a touch sequence is active on button 1 */

@@ -90,6 +90,7 @@ void CTIL_N(cocoa_input_focus_lost)(uint64_t ns)
 {
 	uint32_t u;
 	coc_buttons = 0;
+	CTIL_N(win_ptr_leave)();
 	if (!coc_held)
 		return;
 	for (u = 0; u < CTIL_HID_KEYS; u++)
@@ -105,6 +106,13 @@ void CTIL_N(cocoa_input_ptr_motion)(uint32_t w, int32_t x, int32_t y, uint64_t n
 	coc_px = x;
 	coc_py = y;
 	coc_stamp = ns;
+	CTIL_N(win_ptr_hover)(coc_pw, coc_px, coc_py);
+}
+
+void CTIL_N(cocoa_input_ptr_wheel)(int32_t dx, int32_t dy, uint64_t ns)
+{
+	coc_stamp = ns;
+	CTIL_N(win_ptr_wheel)(dx, dy);
 }
 
 /* button 0: left (panel 0), 1: right (panel 1), 2: middle */

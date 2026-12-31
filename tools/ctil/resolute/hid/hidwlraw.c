@@ -90,11 +90,13 @@ void CTIL_N(wlraw_input_ptr_enter)(uint32_t w, int32_t x, int32_t y, uint64_t ns
 	wl_px = x;
 	wl_py = y;
 	wl_stamp = ns;
+	CTIL_N(win_ptr_hover)(wl_pw, wl_px, wl_py);
 }
 
 void CTIL_N(wlraw_input_ptr_leave)(uint64_t ns)
 {
 	ctil_mouse_clear(&wl_touch, &wl_buttons);
+	CTIL_N(win_ptr_leave)();
 	wl_stamp = ns;
 }
 
@@ -103,6 +105,13 @@ void CTIL_N(wlraw_input_ptr_motion)(int32_t x, int32_t y, uint64_t ns)
 	wl_px = x;
 	wl_py = y;
 	wl_stamp = ns;
+	CTIL_N(win_ptr_hover)(wl_pw, wl_px, wl_py);
+}
+
+void CTIL_N(wlraw_input_ptr_wheel)(int32_t dx, int32_t dy, uint64_t ns)
+{
+	wl_stamp = ns;
+	CTIL_N(win_ptr_wheel)(dx, dy);
 }
 
 /* Linux evdev mouse buttons [EVDEV-CODES]: BTN_LEFT 0x110 -> bit 0 (panel 0), BTN_MIDDLE 0x112 -> bit 1,

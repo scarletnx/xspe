@@ -597,7 +597,7 @@ static void xr_on_event(const uint8_t *p, uint32_t len)
 		if ((k = index_of(get32(p + 8))) >= 0 && has_wm == 0)
 			CTIL_N(win_note)((uint32_t)k, CTIL_WIN_EV_MINIMISE, t == 18, ns);
 		return;
-	case 2: case 3: case 4: case 5: case 6:             /* Key, Button, Motion */
+	case 2: case 3: case 4: case 5: case 6: case 7: case 8: /* Key, Button, Motion, Enter, Leave */
 #ifdef CTIL_XRAW_INPUT
 		CTIL_N(xraw_input)(p, len, index_of(get32(p + 12)), ns);
 #endif
@@ -713,8 +713,8 @@ static int conn_open(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	put32(p + 24, X.root_visual);
 	put32(p + 28, (1u << 1) | (1u << 11));
 	put32(p + 32, X.black);
-	/* StructureNotify, FocusChange, PropertyChange, Exposure; the keys, the buttons, the motion */
-	put32(p + 36, (1u << 17) | (1u << 21) | (1u << 22) | (1u << 15) | 1u | 2u | 4u | 8u | (1u << 6));
+	/* StructureNotify, FocusChange, PropertyChange, Exposure; the keys, buttons, enter/leave, motion */
+	put32(p + 36, (1u << 17) | (1u << 21) | (1u << 22) | (1u << 15) | 1u | 2u | 4u | 8u | (1u << 4) | (1u << 5) | (1u << 6));
 	windowed_geom[i][0] = width;
 	windowed_geom[i][1] = height;
 	if (atom[A_PROTOCOLS] && atom[A_DELETE])

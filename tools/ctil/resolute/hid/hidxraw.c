@@ -84,11 +84,16 @@ void CTIL_N(xraw_input)(const uint8_t *p, uint32_t len, int w, uint64_t ns)
 		}
 	}
 	/* a core event: the window's (it has the focus, or the pointer) */
-	if (t == 6 || t == 4 || t == 5) {
+	if (t == 8) {
+		CTIL_N(win_ptr_leave)();
+		return;
+	}
+	if (t == 6 || t == 7 || t == 4 || t == 5) {
 		x11_px = (int16_t)rd16(p + 24);
 		x11_py = (int16_t)rd16(p + 26);
 		if (w >= 0 && w < CTIL_WIN_N)
 			x11_pw = (uint32_t)w;
+		CTIL_N(win_ptr_hover)(x11_pw, x11_px, x11_py);
 	}
 #ifndef CTIL_XRAW_XI2_ONLY
 	if (CTIL_N(xraw_xi2))

@@ -211,6 +211,11 @@ struct ctil_window_state {
 	   TITLE_APPLIED that one's serial (win_title_take) */
 	char title_in[CTIL_WIN_N][CTIL_WIN_TITLE], title_out[CTIL_WIN_N][CTIL_WIN_TITLE], title[CTIL_WIN_N][CTIL_WIN_TITLE];
 	uint32_t title_n[CTIL_WIN_N], title_serial[CTIL_WIN_N], title_applied[CTIL_WIN_N];
+	/* desktop pointer hover and scroll wheel (host_pointer_hover, host_pointer_wheel):
+	   ptr_hover: bit 32 inside window, bits 16..31 x (0..65535), bits 0..15 y (0..65535);
+	   ptr_wheel_x, ptr_wheel_y: accumulated scroll deltas in 120ths of a notch (positive right / down) */
+	ctil_win_u64 ptr_hover;
+	int32_t ptr_wheel_x, ptr_wheel_y;
 };
 extern struct ctil_window_state CTIL_N(win);
 
@@ -507,6 +512,56 @@ void CTIL_N(win_shape_of)(uint32_t pw, uint32_t ph, uint32_t *w, uint32_t *h);
  * description's host-pointer: the DS's touch screen is its lower half) -> 0, or -1 off every screen; the input back
  * ends' mouse as a touch panel */
 int CTIL_N(win_point)(uint32_t w, uint32_t x, uint32_t y, uint32_t ww, uint32_t wh, uint32_t *nx, uint32_t *ny);
+
+/* Record desktop pointer hover position (PX, PY) in window W's pixels (mapped via win_point into 0..65535). */
+static inline void CTIL_N(win_ptr_hover)(uint32_t w, int32_t px, int32_t py)
+{
+	uint32_t i = CTIL_WIN_I(w);
+	uint32_t p = CTIL_N(win_load32)(&CTIL_N(win).pixels[i]), ww = p & 0xFFFFu, wh = p >> 16;
+	uint32_t nx = 0, ny = 0;
+	if (!ww || !wh) {
+		CTIL_N(win_store64)(&CTIL_N(win).ptr_hover, 0);
+		return;
+	}
+	px = px < 0 ? 0 : px >= (int32_t)ww ? (int32_t)ww - 1 : px;
+	py = py < 0 ? 0 : py >= (int32_t)wh ? (int32_t)wh - 1 : py;
+	if (CTIL_N(win_point)(i, (uint32_t)px, (uint32_t)py, ww, wh, &nx, &ny) == 0)
+		CTIL_N(win_store64)(&CTIL_N(win).ptr_hover,
+				    ((uint64_t)1u << 32) | ((uint64_t)(nx & 0xFFFFu) << 16) | (ny & 0xFFFFu));
+	else
+		CTIL_N(win_store64)(&CTIL_N(win).ptr_hover, 0);
+}
+
+static inline void CTIL_N(win_ptr_leave)(void)
+{
+	CTIL_N(win_store64)(&CTIL_N(win).ptr_hover, 0);
+}
+
+static inline void CTIL_N(win_ptr_wheel)(int32_t dx, int32_t dy)
+{
+#ifdef CTIL_WIN_SHARED
+	if (dx)
+		__atomic_fetch_add(&CTIL_N(win).ptr_wheel_x, dx, __ATOMIC_RELEASE);
+	if (dy)
+		__atomic_fetch_add(&CTIL_N(win).ptr_wheel_y, dy, __ATOMIC_RELEASE);
+#else
+	CTIL_N(win).ptr_wheel_x += dx;
+	CTIL_N(win).ptr_wheel_y += dy;
+#endif
+}
+
+static inline void CTIL_N(win_ptr_wheel_take)(int32_t *dx, int32_t *dy)
+{
+#ifdef CTIL_WIN_SHARED
+	*dx = __atomic_exchange_n(&CTIL_N(win).ptr_wheel_x, 0, __ATOMIC_ACQ_REL);
+	*dy = __atomic_exchange_n(&CTIL_N(win).ptr_wheel_y, 0, __ATOMIC_ACQ_REL);
+#else
+	*dx = CTIL_N(win).ptr_wheel_x;
+	*dy = CTIL_N(win).ptr_wheel_y;
+	CTIL_N(win).ptr_wheel_x = 0;
+	CTIL_N(win).ptr_wheel_y = 0;
+#endif
+}
 /* the layout picked, said once on stderr (a window host's build): the screens' places, for the run's log and the
  * window tests (tests/window/screens.py) */
 void CTIL_N(win_layout_say)(void);

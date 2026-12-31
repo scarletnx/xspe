@@ -137,7 +137,7 @@ static int user_moved[CTIL_WIN_N];
 static int self_move[CTIL_WIN_N];
 static LONG placed_x[CTIL_WIN_N], placed_y[CTIL_WIN_N];
 static int placed_ok[CTIL_WIN_N];
-static uint32_t cursor_want[CTIL_WIN_N], cursor_shape[CTIL_WIN_N];
+static uint32_t cursor_want[CTIL_WIN_N], cursor_shape[CTIL_WIN_N], hover_tracked[CTIL_WIN_N];
 
 static HCURSOR win_shape_cursor(uint32_t sh)
 {
@@ -852,6 +852,30 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 			return TRUE;
 		}
 		break;
+	case WM_MOUSEMOVE:
+		CTIL_N(win_ptr_hover)(i, (int32_t)(int16_t)LOWORD(lp), (int32_t)(int16_t)HIWORD(lp));
+		if (!hover_tracked[i]) {
+			TRACKMOUSEEVENT tme;
+			tme.cbSize = sizeof tme;
+			tme.dwFlags = TME_LEAVE;
+			tme.hwndTrack = hwnd;
+			tme.dwHoverTime = 0;
+			if (TrackMouseEvent(&tme))
+				hover_tracked[i] = 1;
+		}
+		break;
+	case WM_MOUSELEAVE:
+		hover_tracked[i] = 0;
+		CTIL_N(win_ptr_leave)();
+		break;
+	case WM_MOUSEWHEEL:
+		CTIL_N(win_ptr_wheel)(0, -(int32_t)(int16_t)HIWORD(wp));
+		break;
+#ifdef WM_MOUSEHWHEEL
+	case WM_MOUSEHWHEEL:
+		CTIL_N(win_ptr_wheel)((int32_t)(int16_t)HIWORD(wp), 0);
+		break;
+#endif
 	case WM_ERASEBKGND:
 		/* the picture or the swapchain covers the whole client area */
 		return 1;

@@ -756,3 +756,24 @@ uint64_t CTIL_N(host_pointer)(uint32_t panel)
 		return pointer_word(r, x, y);
 	return 0;
 }
+
+/* desktop pointer hover coordinates without requiring a held button: bit 32 inside window, bits 16..31 x, bits 0..15 y */
+uint64_t CTIL_N(host_pointer_hover)(void)
+{
+	if (CTIL_N(hid).devices_off)
+		return 0;
+	CTIL_N(hidb_pump)();
+	return CTIL_N(win_load64)(&CTIL_N(win).ptr_hover);
+}
+
+/* accumulated mouse scroll wheel deltas since last read, in 120ths of a notch: low 32 bits signed dx (positive right),
+   high 32 bits signed dy (positive down) */
+uint64_t CTIL_N(host_pointer_wheel)(void)
+{
+	int32_t dx = 0, dy = 0;
+	if (CTIL_N(hid).devices_off)
+		return 0;
+	CTIL_N(hidb_pump)();
+	CTIL_N(win_ptr_wheel_take)(&dx, &dy);
+	return (uint64_t)(uint32_t)dx | ((uint64_t)(uint32_t)dy << 32);
+}

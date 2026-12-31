@@ -56,6 +56,8 @@ static inline uint64_t CTIL_N(host_hid_stamp)(uint32_t slot)
 uint64_t CTIL_N(host_pad_state)(uint32_t port);
 uint32_t CTIL_N(host_pad_axes)(uint32_t port);
 uint64_t CTIL_N(host_pointer)(uint32_t panel);
+uint64_t CTIL_N(host_pointer_hover)(void);
+uint64_t CTIL_N(host_pointer_wheel)(void);
 uint32_t CTIL_N(host_key_event)(void);
 void CTIL_N(host_pad_script_step)(uint64_t frame);
 

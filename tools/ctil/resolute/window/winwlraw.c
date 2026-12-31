@@ -202,6 +202,8 @@ static uint32_t g_dmabuf, g_tearing, g_fifo, g_timing, g_syncobj, g_deco;
 static uint32_t g_seat, g_seat_ver, g_keyboard, g_pointer, g_touch, ptr_enter_serial;
 static uint32_t g_cursor_shape_mgr, g_cursor_shape_dev, ptr_shape_applied = ~0u;
 static int ptr_shape_win = -1;
+static int32_t ptr_ax_val[2], ptr_ax_120[2];
+static uint8_t ptr_ax_seen[2], ptr_ax_has120[2];
 
 static uint32_t wl_cursor_shape_code(uint32_t sh)
 {
@@ -247,6 +249,7 @@ void CTIL_N(wlraw_input_ptr_enter)(uint32_t w, int32_t x, int32_t y, uint64_t ns
 void CTIL_N(wlraw_input_ptr_leave)(uint64_t ns);
 void CTIL_N(wlraw_input_ptr_motion)(int32_t x, int32_t y, uint64_t ns);
 void CTIL_N(wlraw_input_ptr_button)(uint32_t button, int down, uint64_t ns);
+void CTIL_N(wlraw_input_ptr_wheel)(int32_t dx, int32_t dy, uint64_t ns);
 void CTIL_N(wlraw_input_touch_down)(uint32_t w, int32_t id, int32_t x, int32_t y, uint64_t ns);
 void CTIL_N(wlraw_input_touch_motion)(int32_t id, int32_t x, int32_t y, uint64_t ns);
 void CTIL_N(wlraw_input_touch_up)(int32_t id, uint64_t ns);
@@ -580,7 +583,7 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 #ifdef CTIL_WLRAW_INPUT
 		} else if (!strcmp(name, "wl_seat") && !g_seat) {
 			slot = &g_seat;
-			want = ver >= 5 ? 5 : ver;
+			want = ver >= 8 ? 8 : ver;
 			g_seat_ver = want;
 		} else if (!strcmp(name, "wp_cursor_shape_manager_v1") && !g_cursor_shape_mgr) {
 			slot = &g_cursor_shape_mgr;
@@ -748,6 +751,50 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 			CTIL_N(wlraw_input_ptr_motion)((int32_t)p[1] / 256, (int32_t)p[2] / 256, ns);
 		} else if (op == WL_POINTER_BUTTON && words >= 4) {
 			CTIL_N(wlraw_input_ptr_button)(p[2], p[3] == WL_POINTER_BUTTON_STATE_PRESSED, ns);
+		} else if (op == WL_POINTER_AXIS && words >= 3) {
+			uint32_t ax = p[1];
+			int32_t val = (int32_t)p[2];
+			if (ax <= 1u) {
+				if (g_seat_ver < 5) {
+					int32_t d = val / 32;
+					if (!d && val)
+						d = val > 0 ? 1 : -1;
+					CTIL_N(wlraw_input_ptr_wheel)(ax == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? d : 0,
+								      ax == WL_POINTER_AXIS_VERTICAL_SCROLL ? d : 0, ns);
+				} else {
+					ptr_ax_seen[ax] = 1;
+					ptr_ax_val[ax] += val;
+				}
+			}
+		} else if (op == WL_POINTER_AXIS_DISCRETE && words >= 2) {
+			uint32_t ax = p[0];
+			if (ax <= 1u) {
+				ptr_ax_has120[ax] = 1;
+				ptr_ax_120[ax] += (int32_t)p[1] * 120;
+			}
+		} else if (op == WL_POINTER_AXIS_VALUE120 && words >= 2) {
+			uint32_t ax = p[0];
+			if (ax <= 1u) {
+				ptr_ax_has120[ax] = 1;
+				ptr_ax_120[ax] += (int32_t)p[1];
+			}
+		} else if (op == WL_POINTER_FRAME) {
+			int32_t d[2] = { 0, 0 };
+			uint32_t a;
+			for (a = 0; a < 2u; a++) {
+				if (ptr_ax_has120[a]) {
+					d[a] = ptr_ax_120[a];
+				} else if (ptr_ax_seen[a] && ptr_ax_val[a]) {
+					d[a] = ptr_ax_val[a] / 32;
+					if (!d[a])
+						d[a] = ptr_ax_val[a] > 0 ? 1 : -1;
+				}
+				ptr_ax_seen[a] = ptr_ax_has120[a] = 0;
+				ptr_ax_val[a] = ptr_ax_120[a] = 0;
+			}
+			if (d[WL_POINTER_AXIS_HORIZONTAL_SCROLL] || d[WL_POINTER_AXIS_VERTICAL_SCROLL])
+				CTIL_N(wlraw_input_ptr_wheel)(d[WL_POINTER_AXIS_HORIZONTAL_SCROLL],
+							      d[WL_POINTER_AXIS_VERTICAL_SCROLL], ns);
 		}
 		return;
 	}

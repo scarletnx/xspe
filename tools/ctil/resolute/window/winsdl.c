@@ -127,6 +127,21 @@ static bool SDLCALL watch(void *userdata, SDL_Event *e)
 		CTIL_N(win_note)(0, CTIL_WIN_EV_CLOSE, 0, ns);
 		return true;
 	}
+	if (e->type == SDL_EVENT_MOUSE_MOTION && (k = window_of(e->motion.windowID)) >= 0) {
+		float scale = SDL_GetWindowPixelDensity(window[k]);
+		if (scale <= 0.0f)
+			scale = 1.0f;
+		CTIL_N(win_ptr_hover)((uint32_t)k, (int32_t)(e->motion.x * scale + 0.5f),
+				      (int32_t)(e->motion.y * scale + 0.5f));
+		return true;
+	}
+	if (e->type == SDL_EVENT_MOUSE_WHEEL && window_of(e->wheel.windowID) >= 0) {
+		int32_t dx = (int32_t)(e->wheel.x * 120.0f);
+		int32_t dy = (int32_t)(-e->wheel.y * 120.0f);
+		if (dx || dy)
+			CTIL_N(win_ptr_wheel)(dx, dy);
+		return true;
+	}
 	if (e->type < SDL_EVENT_WINDOW_FIRST || e->type > SDL_EVENT_WINDOW_LAST || (k = window_of(e->window.windowID)) < 0)
 		return true;
 	i = (uint32_t)k;
@@ -153,6 +168,9 @@ static bool SDLCALL watch(void *userdata, SDL_Event *e)
 	case SDL_EVENT_WINDOW_FOCUS_GAINED:
 	case SDL_EVENT_WINDOW_FOCUS_LOST:
 		CTIL_N(win_note)(i, CTIL_WIN_EV_FOCUS, e->type == SDL_EVENT_WINDOW_FOCUS_GAINED, ns);
+		break;
+	case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+		CTIL_N(win_ptr_leave)();
 		break;
 	case SDL_EVENT_WINDOW_MINIMIZED:
 		CTIL_N(win_note)(i, CTIL_WIN_EV_MINIMISE, 1, ns);

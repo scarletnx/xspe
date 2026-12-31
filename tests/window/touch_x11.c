@@ -143,6 +143,31 @@ int main(void)
 	t_hidb_pump();
 	chk("a held mouse button goes too", t_hidb_pointer(0, &x, &y) < 0);
 
+	/* 8. Hover motion + leave, and mouse wheel buttons 4/5/6/7 */
+	t_win.flags[0] = CTIL_WIN_OPEN | CTIL_WIN_FOCUS;
+	send_core_motion(0, 640, 400);
+	chk("x11 hover active on core motion",
+	    ((t_win.ptr_hover >> 32) & 1u) == 1u &&
+	    ((t_win.ptr_hover >> 16) & 0xFFFFu) >= 32500u && ((t_win.ptr_hover >> 16) & 0xFFFFu) <= 33000u);
+	{
+		uint8_t leave[32];
+		memset(leave, 0, sizeof leave);
+		leave[0] = 8; /* LeaveNotify */
+		t_xraw_input(leave, sizeof leave, 0, 2000000);
+		chk("x11 hover cleared on LeaveNotify", t_win.ptr_hover == 0);
+	}
+	send_xi_raw_btn(15, 5, 0); /* wheel down -> +120 */
+	send_xi_raw_btn(15, 5, 0); /* wheel down -> +120 */
+	send_xi_raw_btn(15, 4, 0); /* wheel up -> -120 */
+	send_xi_raw_btn(15, 7, 0); /* wheel right -> +120 */
+	{
+		int32_t dx = 0, dy = 0;
+		t_win_ptr_wheel_take(&dx, &dy);
+		chk("x11 wheel buttons accumulate into 120ths", dx == 120 && dy == 120);
+		t_win_ptr_wheel_take(&dx, &dy);
+		chk("x11 wheel cleared after take", dx == 0 && dy == 0);
+	}
+
 	printf("window_touch_x11: all passed\n");
 	return 0;
 }
