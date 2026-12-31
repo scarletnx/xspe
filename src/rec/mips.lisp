@@ -322,12 +322,14 @@
 
   (defun mips-auto-native-variants (row &optional inflight)
     "ROW's (MIPS-AUTO-ROWS) variants whose writes a native emitter commits, a GPR's word, a state slot's
-     (REC-STATE-OFF), a declared call and the trap conditions (:trap), and whose plans read the block's state; nil when one
-     of its variants writes anything else (a store, a branch's goal: the block's glue)"
+     (REC-STATE-OFF), a flat memory store (:store: dedicated data memory outside code-watched RAM, such as
+     VU0 DMEM and RSP DMEM; bus and window stores are taken by MIPS-AUTO-TAKEN first), a declared call and
+     the trap conditions (:trap), and whose plans read the block's state; nil when one of its variants
+     writes anything else (a branch's goal: the block's glue)"
     (let ((ok (lambda (v)
                 (every (lambda (w)
                          (and (case (caar w)
-                                ((:gpr :gpr-then :trap) t)
+                                ((:gpr :gpr-then :trap :store) t)
                                 ;; a register of a file of the state, or of a :join view (gprq: GEN-JOIN)
                                 (:rf (mips-plan-leaves-ok-p (list :leaf (car w))))
                                 ;; a value in flight's place too, for an instruction that MIPS-INFLIGHT-NATIVE-P

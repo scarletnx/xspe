@@ -1,0 +1,3 @@
+vu0-stores-dmem: hash 28D702C56E4BD56F, fallbacks 0, interpreter calls 0 PASS
+vu0-stores-window: hash 4FB179BB605D05F9, fallbacks 0, interpreter calls 8 PASS
+fails 0

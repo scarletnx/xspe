@@ -652,7 +652,7 @@ endif()
 # the PSP machine itself (src/sys/psp), in a PSP build on an x86-64 machine: random programs run by the machine's
 # CPU-STEPS with the recompiler off and on end in the same state (alxdiff.lisp; the build alxpsp.lisp describes)
 if(XSPE_MACHINE STREQUAL "psp" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-    set(rec_alx_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/alxpsp.lisp ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_PSP}
+    set(rec_alx_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/alxpsp.lisp ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GE} ${XSPE_PSP}
         ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86})
     foreach(f package regmap)
         list(APPEND rec_alx_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
@@ -706,7 +706,10 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     xspe_lower_run(rec_r5900_4350 rec_r5900_4350 NO_ECL ${rec_ee_lisp} ${CMAKE_CURRENT_LIST_DIR}/needs.lisp ${CMAKE_CURRENT_LIST_DIR}/ee4350.lisp)
     set_tests_properties(rec_r5900_4350 PROPERTIES ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_r5900_4350 OPTS --workers ${xspe_rec_workers})
-    xspe_rec_sharded_search(rec_r5900_ps2_search 8 PAIR mipsx86 TESTS rec_r5900_ps2 rec_r5900_io rec_r5900_4350 INPUT ${rec_ee_search_lisp})
+    xspe_lower_run(rec_r5900_vu0_stores rec_r5900_vu0_stores NO_ECL ${rec_ee_lisp} ${CMAKE_CURRENT_LIST_DIR}/needs.lisp ${CMAKE_CURRENT_LIST_DIR}/eevu0st.lisp)
+    set_tests_properties(rec_r5900_vu0_stores PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_r5900_vu0_stores OPTS --workers ${xspe_rec_workers})
+    xspe_rec_sharded_search(rec_r5900_ps2_search 8 PAIR mipsx86 TESTS rec_r5900_ps2 rec_r5900_io rec_r5900_4350 rec_r5900_vu0_stores INPUT ${rec_ee_search_lisp})
     # in the rec_bytes tests' pinned x86 selection (XSPE_X86_BYTES, tests/CMakeLists.txt)
     if(XSPE_REC_BYTES)
         xspe_x86_bytes(rec_bytes_lisp ${rec_ee_lisp})
