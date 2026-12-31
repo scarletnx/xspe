@@ -8,6 +8,9 @@ interrupts taken: 1075, instructions: 1166245
 a turn that ends where the SMMU has no page yet leaves no fault, and the cores then give it one: 1
 a store beside code drops no block, one to a line of code does: 1
 of ten plain loads and stores at most one is interpreted: 1
+with SCTLR.A set, aligned loads and stores are native: 1
+and one that is not aligned, on a page kept, raises before its base or the memory changes: 1
+SCTLR.A set and cleared by turns: the same block's load that is not aligned raises and does not: 1
 User mode has its own rights to the pages kept: 1
 and has them from the instruction after the MSR that enters it: 1
 code that a device wrote runs once the instruction cache lets go of the old, all of it or its line: 1

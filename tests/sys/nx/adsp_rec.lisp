@@ -266,7 +266,7 @@
   (put #x10004 #xE1B0F00E)                      ; undefined: movs pc,lr
   (put #x10008 #xEA00003C)                      ; svc: b 100h
   (put #x1000C #xE1B0F00E)
-  (put #x10010 #xE25EF004)                      ; data abort: subs pc,lr,#4
+  (put #x10010 #xEA00005A)                      ; data abort: b 180h
   (put #x10018 #xEA000048)                      ; irq: b 140h
   (put #x10100 #xE2855001)                      ; add r5,r5,#1; movs pc,lr
   (put #x10104 #xE1B0F00E)
@@ -280,6 +280,13 @@
              #xE5912604 #xE50D2044              ; the timer's counter kept in the stack's page
              #xE51D2040 #xE2822001 #xE50D2040   ; and the interrupts counted
              #xE5810110 #xE8FD800F)))           ; ended; pop {r0-r3,pc}^
+  ;; the abort goes on after the instruction, whose length in Thumb is by its first halfword. The flags are the SPSR's
+  (let ((at #x10180))
+    (declare (type u32 at))
+    (macrolet ((words (&rest l) `(progn ,@(loop for w in l collect `(progn (put at ,w) (setq at (+ at 4)))))))
+      (words #xE14FD000 #xE31D0020 #x025EF004   ; mrs sp,spsr; tst sp,#20h; subseq pc,lr,#4
+             #xE15ED0B8 #xE1A0D5AD #xE35D001C   ; ldrh sp,[lr,#-8]; mov sp,sp,lsr #11; cmp sp,#1Ch
+             #x825EF004 #xE25EF006)))           ; subshi pc,lr,#4; subs pc,lr,#6
   ;; RARE-A32's constants: the function's entry, what its two pages differ in
   (put #x10F00 (+ +f+ #x402C)) (put #x10F04 #x2000)
   (dotimes (k 3)
@@ -514,6 +521,45 @@
     (run-for 6000 way)
     (< (* 10 (- (interpreted) n)) 4000)))
 
+(defun ask-alignment ()
+  "SCTLR.A set, beside the MMU's bit"
+  (setf (aref (arm-cp15 *adsp*) +cp15-control+) 3)
+  nil)
+
+(define-case case-loads-asked (way)
+    "with SCTLR.A set, aligned loads and stores are native"
+  (let ((n (interpreted)))
+    (declare (type u32 n))
+    (ask-alignment)
+    (program #xE5981000 #xE2811001 #xE5881004       ; CASE-LOADS's
+             #xE1D820B2 #xE5C82008 #xEAFFFFF9)
+    (run-for 6000 way)
+    (< (* 4 (+ *adsp-stepped* (- (interpreted) n))) 6000)))
+
+(define-case case-unaligned-asked (way)
+    "and one that is not aligned, on a page kept, raises before its base or the memory changes"
+  (ask-alignment)
+  (program #xE5981000 #xE1E01001 #xE5881004         ; ldr r1,[r8]; mvn r1,r1; str r1,[r8,#4]
+           #xE2886002 #xE4962004 #xE0463008         ; add r6,r8,#2; ldr r2,[r6],#4; sub r3,r6,r8
+           #xE5A61004 #xE0464008 #xEAFFFFF6)        ; str r1,[r6,#4]!; sub r4,r6,r8; b
+  (run-for 3000 way)
+  (let ((r (arm-r *adsp*)))
+    (and (= (aref r 2) 0) (= (aref r 3) 2) (= (aref r 4) 2)
+         (= (soc-read32 (+ *ram* #x20704)) #xFEFEFEFE) (= (soc-read32 (+ *ram* #x20708)) #x01010101))))
+
+(define-case case-asked-by-turns (way)
+    "SCTLR.A set and cleared by turns: the same block's load that is not aligned raises and does not"
+  (program #xE2886002                               ; add r6,r8,#2
+           #xE5961000 #xE0822001 #xE3A01000         ; ldr r1,[r6]; add r2,r2,r1; mov r1,#0
+           #xE2833001 #xEE110F10 #xE2200002         ; add r3,r3,#1; mrc p15,0,r0,c1,c0,0; eor r0,r0,#2
+           #xEE010F10 #xEAFFFFF7)                   ; mcr p15,0,r0,c1,c0,0; b
+  (run-for 3000 way)
+  (let* ((r (arm-r *adsp*)) (sum (aref r 2)) (loops (aref r 3)))
+    (declare (type u32 sum loops))
+    ;; every second one of the loops adds the word, the first does; the run may end before a loop is counted
+    (flet ((after (n) (declare (type u32 n)) (wrap 32 (* (ash (+ n 1) -1) #x01010101))))
+      (and (> loops 100) (or (= sum (after loops)) (= sum (after (+ loops 1))))))))
+
 (defun put-mode-handler ()
   "SVC goes on in User mode from Supervisor mode, and back; the page 21h is not User mode's"
   (put (+ #x4000 (* 4 #x21)) (logior +f+ #x2A000 #x12))
@@ -599,6 +645,9 @@
   (case-turn-end)
   (case-data-by-code)
   (case-loads)
+  (case-loads-asked)
+  (case-unaligned-asked)
+  (case-asked-by-turns)
   (case-user-svc)
   (case-user-msr)
   (case-device-code)

@@ -222,8 +222,8 @@
 
 (when-a32-has (:cp15)
 
-;; SCTLR-A with the pages kept: a call, whose value recompiled code has from the machine, as it runs blocks only
-;; while the bit is 0. Here as ARM-CP15 is a model's with CP15 alone
+;; SCTLR-A with the pages kept: a call, which recompiled code takes as 0 whatever the bit is, as an access that is not
+;; aligned leaves it for the interpreter (pages.lisp). Here as ARM-CP15 is a model's with CP15 alone
 (defun arm-alignment-asked (cpu)
   "SCTLR.A"
   (declare (type arm cpu))
