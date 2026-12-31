@@ -54,12 +54,13 @@
     (if (/= at 0) at (progn (label-at ui sync-branch-slot "main") (slot-address ui sync-branch-slot)))))
 
 (defun sources-folder (ui)
-  "where the sources are, or where they would go: the settings' src, else the folder that the builder says"
+  "where the sources are, or where they would go: the settings' src, --src, else the folder that the builder says"
   (declare (type xmb ui))
-  (let ((said (setting-of ui "src")))
-    (declare (type u32 said))
+  (let ((said (setting-of ui "src")) (cli (slot-address ui cli-src-slot)))
+    (declare (type u32 said cli))
     (cond ((/= 0 (mem-read 8 (slot-address ui 5))) (slot-address ui 5))
           ((/= said 0) said)
+          ((/= 0 (mem-read 8 cli)) cli)
           (t (slot-address ui sync-folder-slot)))))
 
 (defun branch-before (a b)

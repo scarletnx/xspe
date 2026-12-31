@@ -29,7 +29,9 @@
 (defconstant sync-folder-slot 2188 "where the builder would put them")
 (defconstant sync-branch-slot 2189)
 (defconstant log-path-slot 2190 "the last build's log, \"\" before one started")
-(defconstant total-slots 2191)
+(defconstant cli-src-slot 2191 "optional --src folder from the command line")
+(defconstant xcc-libc-slot 2192 "optional --xcc-libc folder from the command line")
+(defconstant total-slots 2193)
 (defconstant max-folders 64)
 (defconstant config-limit 524288)
 

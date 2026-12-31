@@ -22,6 +22,11 @@
 #include <android/configuration.h>
 #include <android/log.h>
 #include <android/native_activity.h>
+#ifdef CTIL_ANDROID_MENU_APP
+#include <android/asset_manager.h>
+#include <limits.h>
+#include <sys/stat.h>
+#endif
 #include <errno.h>
 #include <jni.h>
 #include <linux/futex.h>
@@ -181,12 +186,196 @@ static void app_read_args(ANativeActivity *a)
 	}
 }
 
+#ifdef CTIL_ANDROID_MENU_APP
+/* xcc's C library, and what xcc was made from (xcc.srcid, xcc.commit): the APK's assets/xcc/libc (apkxcc.sh, the names
+   in assets/xcc/libc.txt), copied at each start (some 200 KB, so an update's files replace the last) to DATA/xcc/libc,
+   which the app's builds give xcc as --xcc-libc: xcc reads the library from a folder, and an app's assets are no
+   files. An APK without xcc has no libc.txt */
+static const char *app_unpack_xcc_libc(AAssetManager *mgr, const char *data)
+{
+	static char dir[PATH_MAX];
+	char path[PATH_MAX], asset[PATH_MAX], *list, *save = NULL, *name;
+	AAsset *la;
+	off_t ln;
+	if (!mgr || !data || !data[0])
+		return NULL;
+	la = AAssetManager_open(mgr, "xcc/libc.txt", AASSET_MODE_BUFFER);
+	if (!la)
+		return NULL;
+	ln = AAsset_getLength(la);
+	if (ln <= 0 || ln > 1024 * 1024) {
+		AAsset_close(la);
+		return NULL;
+	}
+	list = malloc((size_t)ln + 1);
+	if (!list) {
+		AAsset_close(la);
+		return NULL;
+	}
+	if (AAsset_read(la, list, (size_t)ln) != ln) {
+		free(list);
+		AAsset_close(la);
+		return NULL;
+	}
+	list[ln] = 0;
+	AAsset_close(la);
+	if (snprintf(dir, sizeof dir, "%s/xcc", data) >= (int)sizeof dir) {
+		free(list);
+		return NULL;
+	}
+	mkdir(dir, 0700);
+	if (snprintf(dir, sizeof dir, "%s/xcc/libc", data) >= (int)sizeof dir) {
+		free(list);
+		return NULL;
+	}
+	mkdir(dir, 0700);
+	for (name = strtok_r(list, "\r\n", &save); name; name = strtok_r(NULL, "\r\n", &save)) {
+		AAsset *fa;
+		off_t fn;
+		void *buf;
+		FILE *f;
+		if (!name[0] || strchr(name, '/') || strstr(name, ".."))
+			continue;
+		if (snprintf(asset, sizeof asset, "xcc/libc/%s", name) >= (int)sizeof asset)
+			continue;
+		fa = AAssetManager_open(mgr, asset, AASSET_MODE_BUFFER);
+		if (!fa) {
+			__android_log_print(ANDROID_LOG_ERROR, "xspe", "the APK's %s does not open", asset);
+			continue;
+		}
+		fn = AAsset_getLength(fa);
+		if (fn < 0 || fn > 16 * 1024 * 1024) {
+			AAsset_close(fa);
+			continue;
+		}
+		buf = fn > 0 ? malloc((size_t)fn) : NULL;
+		if ((fn > 0 && !buf) || (fn > 0 && AAsset_read(fa, buf, (size_t)fn) != fn)) {
+			__android_log_print(ANDROID_LOG_ERROR, "xspe", "the APK's %s does not read", asset);
+			free(buf);
+			AAsset_close(fa);
+			continue;
+		}
+		AAsset_close(fa);
+		if (snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path) {
+			free(buf);
+			continue;
+		}
+		f = fopen(path, "wb");
+		if (!f || (fn > 0 && fwrite(buf, 1, (size_t)fn, f) != (size_t)fn))
+			__android_log_print(ANDROID_LOG_ERROR, "xspe", "xcc's library file %s does not write", path);
+		if (f)
+			fclose(f);
+		free(buf);
+	}
+	free(list);
+	return dir;
+}
+
+/* app-scoped external storage (/sdcard/Android/data/<pkg>/files/games): needs no permission and is visible over
+   USB/ADB/file managers. Create it on start and, the first time it is created, seed games.0 in xmb.cfg unless
+   --games was passed or the user already configured a games folder. */
+static void app_seed_games_dir(const char *ext, const char *cfg, int have_games)
+{
+	char gdir[PATH_MAX], xdir[PATH_MAX], cpath[PATH_MAX];
+	struct stat st;
+	int existed;
+	FILE *rf, *wf;
+	if (!ext || !ext[0] || !cfg || !cfg[0])
+		return;
+	if (snprintf(gdir, sizeof gdir, "%s/games", ext) >= (int)sizeof gdir)
+		return;
+	existed = stat(gdir, &st) == 0 && S_ISDIR(st.st_mode);
+	mkdir(ext, 0755);
+	mkdir(gdir, 0755);
+	if (existed || have_games)
+		return;
+	if (snprintf(xdir, sizeof xdir, "%s/xspe", cfg) >= (int)sizeof xdir)
+		return;
+	mkdir(xdir, 0700);
+	if (snprintf(cpath, sizeof cpath, "%s/xmb.cfg", xdir) >= (int)sizeof cpath)
+		return;
+	rf = fopen(cpath, "r");
+	if (rf) {
+		char line[1024];
+		int has_games = 0;
+		while (fgets(line, sizeof line, rf))
+			if (!strncmp(line, "games=", 6) || !strncmp(line, "games.0=", 8)) {
+				has_games = 1;
+				break;
+			}
+		fclose(rf);
+		if (has_games)
+			return;
+	}
+	wf = fopen(cpath, "a");
+	if (wf) {
+		fprintf(wf, "games.0=%s\n", gdir);
+		fclose(wf);
+	}
+}
+
+static void app_menu_setup(ANativeActivity *a, int *argc, char **argv, int cap)
+{
+	static char src_dir[PATH_MAX];
+	char cfg[PATH_MAX];
+	const char *data = a ? a->internalDataPath : NULL;
+	const char *h, *libc;
+	int i, have_src = 0, have_libc = 0, have_games = 0, add = 0;
+	if (!data || !data[0])
+		return;
+	for (i = 1; i < *argc; i++) {
+		if (!strcmp(argv[i], "--src"))
+			have_src = 1;
+		else if (!strcmp(argv[i], "--xcc-libc"))
+			have_libc = 1;
+		else if (!strcmp(argv[i], "--games"))
+			have_games = 1;
+	}
+	h = getenv("HOME");
+	if (!h || !h[0] || !strcmp(h, "/"))
+		setenv("HOME", data, 1);
+	if (snprintf(cfg, sizeof cfg, "%s/config", data) >= (int)sizeof cfg)
+		return;
+	mkdir(cfg, 0700);
+	if (!getenv("XDG_CONFIG_HOME"))
+		setenv("XDG_CONFIG_HOME", cfg, 1);
+	libc = app_unpack_xcc_libc(a->assetManager, data);
+	app_seed_games_dir(a->externalDataPath, cfg, have_games);
+	if (!have_src) {
+		if (snprintf(src_dir, sizeof src_dir, "%s/src", data) < (int)sizeof src_dir)
+			add += 2;
+		else
+			have_src = 1;
+	}
+	if (libc && !have_libc)
+		add += 2;
+	if (add > 0 && *argc + add < cap) {
+		for (i = *argc; i >= 1; i--)
+			argv[i + add] = argv[i];
+		i = 1;
+		if (!have_src) {
+			argv[i++] = "--src";
+			argv[i++] = src_dir;
+		}
+		if (libc && !have_libc) {
+			argv[i++] = "--xcc-libc";
+			argv[i++] = (char *)libc;
+		}
+		*argc += add;
+	}
+}
+#endif
+
 static void *app_main(void *u)
 {
 	int argc = 0;
 	char *p, *save = NULL, dir[480], log[512];
 	(void)u;
+#ifdef CTIL_ANDROID_MENU_APP
+	app_argv[argc++] = "xspe";
+#else
 	app_argv[argc++] = "kit";
+#endif
 	for (p = app_args ? strtok_r(app_args, " ", &save) : NULL; p && argc < 63; p = strtok_r(NULL, " ", &save))
 		app_argv[argc++] = p;
 	app_argv[argc] = NULL;
@@ -206,6 +395,9 @@ static void *app_main(void *u)
 		__android_log_print(ANDROID_LOG_ERROR, "xspe", "no folder for the kit's log: %s", strerror(errno));
 	if (state_enter_android() != 0)
 		__android_log_print(ANDROID_LOG_ERROR, "xspe", "the app's folders are not all in use: the kit's log says which");
+#ifdef CTIL_ANDROID_MENU_APP
+	app_menu_setup(ctil_android_app.activity, &argc, app_argv, 64);
+#endif
 	__android_log_print(ANDROID_LOG_INFO, "xspe", "the kit starts with %d arguments", argc - 1);
 	argc = main(argc, app_argv);
 	__android_log_print(ANDROID_LOG_INFO, "xspe", "the kit ended: %d", argc);

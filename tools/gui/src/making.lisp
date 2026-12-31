@@ -88,14 +88,20 @@
       (if (>= r 0) 1 0))))
 
 (defun tree-find (ui)
-  "xspe's sources into slot 5 -> 1, or 0: they are not here. The setting src names them; else the working folder or one above
-   it, src in it, and the menu's own folder, src in it, or one above it"
+  "xspe's sources into slot 5 -> 1, or 0: they are not here. The setting src or --src names them; else the working folder or
+   one above it, src in it, and the menu's own folder, src in it, or one above it"
   (declare (type xmb ui))
-  (let ((dst (slot-address ui 5)) (said (setting-of ui "src")) (own (slot-address ui 13)) (n 0))
-    (declare (type u32 dst said own n))
+  (let ((dst (slot-address ui 5)) (said (setting-of ui "src")) (cli (slot-address ui cli-src-slot))
+        (own (slot-address ui 13)) (n 0))
+    (declare (type u32 dst said cli own n))
     (macrolet ((try () `(when (= 1 (tree-here ui dst (cstr-len dst slot-size))) (return-from tree-find 1))))
       (when (/= said 0)
         (copy-text dst said (cstr-len said slot-size))
+        (try)
+        (mem-write 8 dst 0)
+        (return-from tree-find 0))
+      (when (/= 0 (mem-read 8 cli))
+        (copy-text dst cli (cstr-len cli slot-size))
         (try)
         (mem-write 8 dst 0)
         (return-from tree-find 0))
@@ -123,7 +129,7 @@
    beside the menu or in the sources' tools/gui"
   (declare (type xmb ui))
   (setq *builder-here* 0 *builder-file* 0)
-  (when (= 0 (able can-build)) (return-from builder-find 0))
+  (when (and (/= *system* (system-number "android")) (= 0 (able can-build))) (return-from builder-find 0))
   (tree-find ui)
   (let ((dst (slot-address ui 4)) (tree (slot-address ui 5)) (own (slot-address ui 13)) (said (setting-of ui "builder"))
         (n 0))
@@ -213,6 +219,8 @@
       (word (:text (slot-address ui 4)))
       (word "--build") (word (machine-text m 0)) (word (add-mode-name mode))
       (word "--src") (word (:text tree)) (word "--out") (word (:text out))
+      (when (/= 0 (mem-read 8 (slot-address ui xcc-libc-slot)))
+        (word "--xcc-libc") (word (:text (slot-address ui xcc-libc-slot))))
       (when (> jobs 0) (word "--jobs") (word (:number (wrap 32 jobs))))
       (word "--vk-limits") (word (if (= 1 (aref *set* set-limits)) (line-more "device") (line-more "spec")))
       ;; the build's own choice of graphics drivers and compiler stands but where the settings have another

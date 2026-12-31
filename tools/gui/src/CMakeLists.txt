@@ -47,6 +47,7 @@ add_custom_command(OUTPUT ${out}
 set(app xspe_xmb_lisp)
 if(XSPE_PLATFORM STREQUAL "android" AND NOT XSPE_ANDROID_ROOTED)
     add_library(${app} SHARED ${out} ${sources} ${rt}/android/app.c ${rt}/android/state.c)
+    target_compile_definitions(${app} PRIVATE CTIL_ANDROID_MENU_APP)
     target_link_libraries(${app} PRIVATE android log)
 else()
     add_executable(${app} ${out} ${sources})

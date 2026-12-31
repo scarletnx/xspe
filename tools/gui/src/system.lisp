@@ -87,12 +87,13 @@
        nil)))
 
 (define-abilities
-  (can-build ("unix" "windows")
-    "Needs a compiler, which this system has not: its emulators come ready made.")
-  (can-make ("unix" "windows")
+  (can-build ("unix" "windows" "android")
+    "Needs a compiler, which this system has not: its emulators come ready made."
+    (or (/= *system* (system-number "android")) (= 1 *builder-file*)))
+  (can-make ("unix" "windows" "android")
     "Needs xspe's sources and its builder, xmbtools: src=FOLDER and builder=FILE in xspe.conf say where they are."
     (= 1 *builder-here*))
-  (can-fetch ("unix" "windows")
+  (can-fetch ("unix" "windows" "android")
     "Needs xspe's builder, xmbtools, beside the menu: builder=FILE in xspe.conf says where it is."
     (= 1 *builder-file*))
   (can-net ("unix" "windows")
