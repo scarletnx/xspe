@@ -381,7 +381,8 @@
            :rtt-channel-form (rsx-rtt-channel (gfx-ref g texture u format) ch (rsx-rtt-surface-format p g u))
            :ensure-tex-form (present-texture-image p rsx g u (if (present-replay-texture-shadow-p g u) 1 0))
            :face-bytes-form (rsx-unit-face-bytes g u) :level-offset-fn rsx-texture-level-offset
-           :levels-upload ((image code) (if (present-replay-texture-shadow-p g u)
+           :levels-upload ((image code) (if (or (present-replay-texture-shadow-p g u)
+                                                (rsx-depth-texture-format-p (gfx-ref g texture u format)))
                                             (rsx-texture-upload p rsx g u 1 image 0)
                                             (rsx-texture-upload p rsx g u 2 image code))))))))
   nil)
