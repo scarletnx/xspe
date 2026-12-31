@@ -38,6 +38,7 @@ globals, structures by value, 64-bit arithmetic and division, floating point, at
 | `microblazeel` | 32-bit, 189 | little | passes in `qemu-system-microblaze -M none` |
 | `lm32` | 32-bit, 138 | big | passes `all.c` on xspe's own step function |
 | `hexagon` | 32-bit, 164 | little | passes in `qemu-system-hexagon -M virt` |
+| `iq2000` | 32-bit, 0xFEBA | big | passes `all.c` on xspe's own step function |
 
 The runners serve the system calls themselves: no Linux kernel of these machines has run the files. A machine that
 passes on xspe's own step function alone was found and run by the same description of its ISA: an error in that
