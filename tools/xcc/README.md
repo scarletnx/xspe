@@ -884,10 +884,18 @@ first (the unix resolute `unix.c`, `alsa.c`, `evdev.c` and cbcaot's
 What a kit linked with `-static` alone cannot have: a library that needs
 the system's dynamic loader and C library. That is the Vulkan loader, SDL 3,
 FFmpeg, PipeWire, PulseAudio and Xlib (`--own-libc` links one beside xcc's
-C library, "The link"; `cmake/kitcc.cmake` does not use it yet). Such a kit takes the raw hosts that
+C library, "The link"). Such a kit takes the raw hosts that
 xspe has: the window `x11_raw`, a raw GPU (`i915`, `amdgpu`) or `sw`, the
 audio by ALSA's ioctls, the input `evdev`. Configure must refuse the others
 with `XSPE_KIT_CC=xcc`, by name (K1).
+
+The one exception is `vk` with `-DXSPE_XCC_SHARED_KIT=ON`: the kit is then a
+shared library that a loader runs (`--run-kit`, the Android app's form on
+AArch64), linked `-static --own-libc --aot-shared`, and the loader brings the
+Vulkan library. The configure takes `XSPE_VULKAN_INCLUDE` (a folder with
+`vulkan/` and `vk_video/`, and nothing of a system's C library) and
+`XSPE_VULKAN_LIB` (the target's `libvulkan.so`; the NDK's serves), with
+`CMAKE_C_COMPILER` = xcc and `-t aarch64-aapcs` in `CMAKE_C_FLAGS`.
 
 ### CMake
 
