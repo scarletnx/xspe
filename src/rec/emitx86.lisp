@@ -838,7 +838,7 @@
     (if (rec-field-dead-p off (wrap 32 mask))
         (setq *rec-field-dead* (+ *rec-field-dead* 1))
         (progn
-          (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
+          (when (rec-track-p off) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
           (unless (and (rec-temp-p r) (not (rec-pinned-p r)))
             (setq v (rec-temp) copy 1)
             (rec-mov v r))

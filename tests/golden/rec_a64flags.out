@@ -1,9 +1,16 @@
 1. dead-adds32: n=3 dead=(15,0) contract=1
 2. dead-cmp: dead=(15,0) contract=1 same-size=1
-3. csel-reader: dead=(0,15,0)
-4. adcs-rmw: dead=(0,15,0)
+3. csel-reader: dead=(11,15,0)
+4. adcs-rmw: dead=(13,15,0)
 5. fallback-fence: dead=(0,15,0)
 6. dead-adds64: dead=(15,0) contract=1 same-size=1
 7. trunc-retry: n=1 dead0=0
 8. mem-probe: ldr=1 add=0
 9. forwarded: smaller=1
+10. all-cond-csel: bad=0 mask-bad=0 smaller=1
+11. ands-zero-live: dead0=13 bad=0
+12. bcond-succ-reads: dead0=0 bad=0
+13. bcond-succ-dead: bad=0 mask-bad=0 eq-smaller=1 cs-smaller=1
+14. multi-slot-track: ok=1
+15. succ-isolation: dead0=11 wide=0 tw=0 bad=0
+16. stale-fm-narrow: ok=1

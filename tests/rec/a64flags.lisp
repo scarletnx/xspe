@@ -26,6 +26,12 @@
 (defconstant +cmp-w0-5+     #x7100141F)  ; subs wzr, w0, #5
 (defconstant +csel-w4-eq+   #x1A8600A4)  ; csel w4, w5, w6, eq
 (defconstant +adcs-w2-3-4+  #x3A040062)  ; adcs w2, w3, w4
+(defconstant +subs-x0-x1-x2+ #xEB020020) ; subs x0, x1, x2
+(defconstant +cmp-x1-x2+    #xEB02003F)  ; subs xzr, x1, x2
+(defconstant +ands-x0-x1-x2+ #xEA020020) ; ands x0, x1, x2
+(defconstant +csel-x4-base+ #x9A8600A4)  ; csel x4, x5, x6, <cond>
+(defconstant +bcond-12-base+ #x54000060) ; b.<cond> #12
+(defconstant +bcond-8-base+ #x54000040)  ; b.<cond> #8
 (defconstant +ldr-w7-x1+    #xB9400027)  ; ldr w7, [x1]
 (defconstant +nop+          #xD503201F)  ; nop (unplanned -> interpreter fallback)
 (defconstant +brk-0+        #xD4200000)  ; brk #0 (ends block)
@@ -47,6 +53,18 @@
         (a64-npc cpu) 0
         (a64-exc cpu) 0)
   nil)
+
+(defun check-run-to-brk (x1 x2 nzcv0)
+  "run both interpreter and recompiler to BRK #0 and return 1 on exact state match, 0 on mismatch"
+  (declare (type u64 x1 x2) (type u32 nzcv0))
+  (init-cpu *a* x1 10 0 111 222)
+  (init-cpu *b* x1 10 0 111 222)
+  (setf (aref (a64-x *a*) 2) x2 (aref (a64-x *b*) 2) x2
+        (a64-nzcv *a*) nzcv0 (a64-nzcv *b*) nzcv0)
+  (let ((n (rec-run *b* #xFFFFFFFFFFFFFFFF 100)))
+    (declare (type u32 n))
+    (dotimes (k n) (a64-step *a*))
+    (if (same-p) 1 0)))
 
 (defun same-p ()
   (let ((ok (and (= (a64-pc *a*) (a64-pc *b*))
@@ -223,6 +241,167 @@
     (wmem-write 32 (+ +org+ 8) +brk-0+)
     (check-run 9 0 0 0 111 222)
     (host-write-string "9. forwarded: smaller=") (host-write-udec (if (< after *rec-pos*) 1 0)) (host-newline))
+
+  ;; 10. Per-bit liveness for SUBS X0, X1, X2; CSEL X4, X5, X6, <cond>; ADDS X2, X3, #2 across all 16 conditions:
+  ;; exact dead mask per condition, strictly smaller code when partial bits are dead, 0 mismatches vs a64-step
+  (let ((bad 0) (mask-bad 0) (al-bytes 0) (eq-bytes 0) (gt-bytes 0))
+    (declare (type u32 bad mask-bad al-bytes eq-bytes gt-bytes))
+    (dotimes (c 16)
+      (rec-reset)
+      (wmem-write 32 (+ +org+ 0) +subs-x0-x1-x2+)
+      (wmem-write 32 (+ +org+ 4) (logior +csel-x4-base+ (ash c 12)))
+      (wmem-write 32 (+ +org+ 8) +adds-x2-x3-2+)
+      (wmem-write 32 (+ +org+ 12) +brk-0+)
+      (let ((want (case (ash c -1) (0 11) (1 13) (2 7) (3 14) (4 9) (5 6) (6 2) (t 15))))
+        (declare (type u32 want))
+        (dotimes (p 7)
+          (let ((a (case p (0 0) (1 0) (2 1) (3 5) (4 #x8000000000000000) (5 #x7FFFFFFFFFFFFFFF) (t #xFFFFFFFFFFFFFFFF)))
+                (b (case p (0 0) (1 1) (2 0) (3 5) (4 1) (5 #xFFFFFFFFFFFFFFFF) (t #xFFFFFFFFFFFFFFFF))))
+            (declare (type u64 a b))
+            (when (= (check-run-to-brk a b #xF) 0) (setq bad (+ bad 1)))))
+        (unless (= (aref *rec-dead-fields-at* 0) want) (setq mask-bad (+ mask-bad 1)))
+        (when (= c 0) (setq eq-bytes *rec-pos*))
+        (when (= c 12) (setq gt-bytes *rec-pos*))
+        (when (= c 14) (setq al-bytes *rec-pos*))))
+    (host-write-string "10. all-cond-csel: bad=") (host-write-udec bad)
+    (host-write-string " mask-bad=") (host-write-udec mask-bad)
+    (host-write-string " smaller=") (host-write-udec (if (and (< al-bytes eq-bytes) (< eq-bytes gt-bytes)) 1 0)) (host-newline))
+
+  ;; 11. ANDS clears C/V to 0: when only C is live (CSEL CS, dead=13), both N and Z terms are dead,
+  ;; yet NZCV must still be stored as 0 so C=0 (not stale incoming C=1)
+  (let ((bad 0))
+    (declare (type u32 bad))
+    (rec-reset)
+    (wmem-write 32 (+ +org+ 0) +ands-x0-x1-x2+)
+    (wmem-write 32 (+ +org+ 4) (logior +csel-x4-base+ (ash 2 12)))  ; CSEL CS (reads C only)
+    (wmem-write 32 (+ +org+ 8) +adds-x2-x3-2+)
+    (wmem-write 32 (+ +org+ 12) +brk-0+)
+    (when (= (check-run-to-brk #xFF #x0F #xF) 0) (setq bad (+ bad 1)))
+    (when (= (check-run-to-brk #xFF #x00 #xF) 0) (setq bad (+ bad 1)))
+    (host-write-string "11. ands-zero-live: dead0=") (host-write-udec (aref *rec-dead-fields-at* 0))
+    (host-write-string " bad=") (host-write-udec bad) (host-newline))
+
+  ;; 12. Same-page direct-exit liveness for CMP X1, X2; B.<cond> +12 across all 16 conditions when both
+  ;; successors overwrite NZCV before reading: exact dead mask, strictly smaller block, 0 mismatches vs a64-step
+  (let ((bad 0) (mask-bad 0) (eq-dead 0) (cs-dead 0) (eq-live 0))
+    (declare (type u32 bad mask-bad eq-dead cs-dead eq-live))
+    ;; Baseline: fallthrough has B.LT (reads NZCV) -> exit live
+    (rec-reset)
+    (wmem-write 32 (+ +org+ 0) +cmp-x1-x2+)
+    (wmem-write 32 (+ +org+ 4) (logior +bcond-12-base+ 0))  ; b.eq +16
+    (wmem-write 32 (+ +org+ 8) (logior +bcond-8-base+ 11))  ; b.lt +16 (reads N, V)
+    (wmem-write 32 (+ +org+ 12) +brk-0+)
+    (wmem-write 32 (+ +org+ 16) +adds-x2-x3-2+)
+    (wmem-write 32 (+ +org+ 20) +brk-0+)
+    (rec-lookup +org+)
+    (setq eq-live *rec-pos*)
+    (let ((live-d0 (aref *rec-dead-fields-at* 0))
+          (rbad 0))
+      (declare (type u32 live-d0 rbad))
+      (dotimes (p 6)
+        (let ((a (case p (0 0) (1 5) (2 4) (3 6) (4 #x8000000000000000) (t #x7FFFFFFFFFFFFFFF)))
+              (b (case p (0 0) (1 5) (2 5) (3 5) (4 1) (t #xFFFFFFFFFFFFFFFF))))
+          (declare (type u64 a b))
+          (when (= (check-run-to-brk a b #xA) 0) (setq rbad (+ rbad 1)))))
+      (host-write-string "12. bcond-succ-reads: dead0=") (host-write-udec live-d0)
+      (host-write-string " bad=") (host-write-udec rbad) (host-newline))
+    ;; Both successors kill NZCV immediately (+8: ADDS; BRK, +16: ADDS; BRK)
+    (dotimes (c 16)
+      (rec-reset)
+      (wmem-write 32 (+ +org+ 0) +cmp-x1-x2+)
+      (wmem-write 32 (+ +org+ 4) (logior +bcond-12-base+ c))  ; b.<c> -> +16
+      (wmem-write 32 (+ +org+ 8) +adds-x2-x3-2+)
+      (wmem-write 32 (+ +org+ 12) +brk-0+)
+      (wmem-write 32 (+ +org+ 16) +adds-w5-w6-3+)
+      (wmem-write 32 (+ +org+ 20) +brk-0+)
+      (rec-lookup +org+)
+      (let ((want (case (ash c -1) (0 11) (1 13) (2 7) (3 14) (4 9) (5 6) (6 2) (t 15))))
+        (declare (type u32 want))
+        (unless (= (aref *rec-dead-fields-at* 0) want) (setq mask-bad (+ mask-bad 1)))
+        (when (= c 0) (setq eq-dead *rec-pos*))
+        (when (= c 2) (setq cs-dead *rec-pos*))
+        (dotimes (p 6)
+          (let ((a (case p (0 0) (1 5) (2 4) (3 6) (4 #x8000000000000000) (t #x7FFFFFFFFFFFFFFF)))
+                (b (case p (0 0) (1 5) (2 5) (3 5) (4 1) (t #xFFFFFFFFFFFFFFFF))))
+            (declare (type u64 a b))
+            (when (= (check-run-to-brk a b #xA) 0) (setq bad (+ bad 1)))))))
+    (host-write-string "13. bcond-succ-dead: bad=") (host-write-udec bad)
+    (host-write-string " mask-bad=") (host-write-udec mask-bad)
+    (host-write-string " eq-smaller=") (host-write-udec (if (< eq-dead eq-live) 1 0))
+    (host-write-string " cs-smaller=") (host-write-udec (if (< cs-dead eq-dead) 1 0))
+    (host-newline))
+
+  ;; 14. Multi-slot tracking + :stale-at-fault metadata (general pass ready for CR+FPSCR+XER guests)
+  (let ((ok 1))
+    (declare (type u32 ok))
+    (rec-track-clear)
+    (rec-track-add #x100 #xF 0)
+    (rec-track-add #x104 #x9A07F000 #x7F000)
+    (unless (and (= *rec-track-n* 2) (rec-track-p #x100) (rec-track-p #x104) (not (rec-track-p #x108)))
+      (setq ok 0))
+    (rec-noted-clear)
+    (rec-note-field-write #x100 #xC)
+    (rec-note-slot-read-mask #x100 #x3)
+    (rec-note-field-write #x104 #x7F000)
+    (rec-note-slot-read-mask #x104 #x80000000)
+    (unless (and (= (aref *rec-noted-writes-v* 0) #xC) (= (aref *rec-noted-read-v* 0) #x3)
+                 (= (aref *rec-noted-writes-v* 1) #x7F000) (= (aref *rec-noted-read-v* 1) #x80000000)
+                 (= (aref *rec-track-stales* 0) 0) (= (aref *rec-track-stales* 1) #x7F000))
+      (setq ok 0))
+    (setf (aref *rec-dead-fields-v* 0) #xB (aref *rec-dead-fields-v* 1) #x7F000)
+    (unless (and (rec-field-dead-p #x100 #x9) (not (rec-field-dead-p #x100 #x4))
+                 (rec-field-dead-p #x104 #x7F000) (not (rec-field-dead-p #x104 #x80000000)))
+      (setq ok 0))
+    (rec-track-clear)
+    (host-write-string "14. multi-slot-track: ok=") (host-write-udec ok) (host-newline))
+
+  ;; 15. Successor scan isolation: killed[s] uses *rec-fields-killed-v* (never *rec-dead-fields-v*),
+  ;; and a wide NEON successor (ADD V0.4S, V1.4S, V2.4S = #x4EA28420) never leaks *rec-wide* or *rec-two-ways*.
+  (let ((bad 0) (wide-leak 0) (tw-leak 0) (dead0 0))
+    (declare (type u32 bad wide-leak tw-leak dead0))
+    (rec-reset)
+    (wmem-write 32 (+ +org+ 0) +cmp-x1-x2+)
+    (wmem-write 32 (+ +org+ 4) (logior +bcond-12-base+ 0))  ; b.eq +16
+    (wmem-write 32 (+ +org+ 8) +adds-x2-x3-2+)
+    (wmem-write 32 (+ +org+ 12) +brk-0+)
+    (wmem-write 32 (+ +org+ 16) #x4EA28420)                ; add v0.4s, v1.4s, v2.4s (sets *rec-wide*=1)
+    (wmem-write 32 (+ +org+ 20) +adds-w5-w6-3+)
+    (wmem-write 32 (+ +org+ 24) +brk-0+)
+    (rec-lookup +org+)
+    (setq dead0 (aref *rec-dead-fields-at* 0)
+          wide-leak *rec-wide*
+          tw-leak *rec-two-ways*)
+    (dotimes (p 4)
+      (let ((a (case p (0 0) (1 5) (2 4) (t 6)))
+            (b (case p (0 0) (1 5) (2 5) (t 5))))
+        (declare (type u64 a b))
+        (when (= (check-run-to-brk a b #xA) 0) (setq bad (+ bad 1)))))
+    (host-write-string "15. succ-isolation: dead0=") (host-write-udec dead0)
+    (host-write-string " wide=") (host-write-udec wide-leak)
+    (host-write-string " tw=") (host-write-udec tw-leak)
+    (host-write-string " bad=") (host-write-udec bad) (host-newline))
+
+  ;; 16. FastMem partial :stale-at-fault narrowing + re-probe in rec-fields-backward:
+  ;; [LDR X1, [X2]; ADDS X2, X3, #2] with mask=#xF, stale=#x3 and fm-active=1 narrows dead[0] to #x3
+  ;; and keeps non-stale bits (#xC) live-in while stale bits (#x3) remain dead before the faulting load.
+  (let ((ok 1))
+    (declare (type u32 ok))
+    (rec-track-clear)
+    (rec-track-add (slot-offset isa.a64::a64 isa.a64::nzcv) #xF #x3)
+    (setf (aref *rec-fl-pcs* 0) +org+
+          (aref *rec-fl-words* 0) +ldr-w7-x1+
+          (aref *rec-fl-skip* 0) 0
+          (aref *rec-fl-pcs* 1) (+ +org+ 4)
+          (aref *rec-fl-words* 1) +adds-x2-x3-2+
+          (aref *rec-fl-skip* 1) 0
+          (aref *rec-fields-exit-live* 0) #xF)
+    (rec-fields-backward 2 #xF 1)
+    (unless (and (= (aref *rec-dead-fields-at* 0) #x3)
+                 (= (aref *rec-dead-fields-at* 1) 0)
+                 (= *rec-fields-live-in* #xC))
+      (setq ok 0))
+    (rec-track-clear)
+    (host-write-string "16. stale-fm-narrow: ok=") (host-write-udec ok) (host-newline))
   0)
 
 #-ctil (main)

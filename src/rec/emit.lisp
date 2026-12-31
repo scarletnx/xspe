@@ -112,6 +112,8 @@
             *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact* *rec-pc-preloaded* *rec-acc-insn-i*
             *rec-br-capture* *rec-br-kept*
             *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-noted-read* *rec-noted-mem* *rec-dead-fields*
+            *rec-track-n* *rec-track-offs* *rec-track-masks* *rec-track-stales*
+            *rec-noted-writes-v* *rec-noted-read-v* *rec-dead-fields-v*
             *rec-tfree* *rec-reserved* *rec-kept* *rec-loaded* *rec-pinned* *rec-vpinned*
             *rec-alias-scratch* *rec-call-hook* *rec-call-hook-on* *rec-insn-word*
             *rec-call-result* *rec-insn-bytes* *rec-counting* *rec-wide* *rec-held-host*
@@ -792,33 +794,124 @@
 ;; (gen.lisp, for the slots of *REC-NOTE-SLOTS*), and the glue gives the instruction it counts and emits the
 ;; fields no later instruction of the block reads before one writes them (*REC-DEAD-FIELDS*): their commits are
 ;; left out, and a variant made under the contract that they are dead (gen.lisp's GEN-GUARD) may be chosen.
-(declaim (type u32 *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-dead-fields*)
-         (type u8 *rec-noted-read* *rec-noted-mem*)
+(defconstant +rec-track-max+ 4 "maximum simultaneously tracked flag/status slots per DEFINE-REC-GUEST block")
+(declaim (type u32 *rec-track-n* *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-noted-read* *rec-dead-fields*)
+         (type (simple-array u32 (4)) *rec-track-offs* *rec-track-masks* *rec-track-stales*
+               *rec-noted-writes-v* *rec-noted-read-v* *rec-dead-fields-v*)
+         (type u8 *rec-noted-mem*)
          (type u64 *rec-field-commits* *rec-field-dead* *rec-contract-natives*))
+(defparameter *rec-track-n* 0 "number of simultaneously tracked flag/status slots (0: legacy single-slot mode)")
+(defparameter *rec-track-offs* (make-array 4 :element-type 'u32 :initial-element #xFFFFFFFF)
+  "state offsets of tracked flag/status slots")
+(defparameter *rec-track-masks* (make-array 4 :element-type 'u32 :initial-element 0)
+  "tracked bitmasks of tracked flag/status slots")
+(defparameter *rec-track-stales* (make-array 4 :element-type 'u32 :initial-element 0)
+  "bits of each tracked slot that a mid-block fault may observe stale (:stale-at-fault)")
+(defparameter *rec-noted-writes-v* (make-array 4 :element-type 'u32 :initial-element 0)
+  "bits of each tracked slot written by the instruction probed last")
+(defparameter *rec-noted-read-v* (make-array 4 :element-type 'u32 :initial-element 0)
+  "bits of each tracked slot read by the instruction probed last")
+(defparameter *rec-dead-fields-v* (make-array 4 :element-type 'u32 :initial-element 0)
+  "bits of each tracked slot dead after the instruction probed or emitted")
 (defparameter *rec-track-off* #xFFFFFFFF "the offset of the slot a guest's glue follows, #xFFFFFFFF: none")
 (defparameter *rec-track-mask* 0 "the bits of that slot it follows")
 (defparameter *rec-noted-writes* 0 "the followed bits of that slot the instruction counted last writes as fields")
-(defparameter *rec-noted-read* 0 "1: the instruction counted last reads that slot")
+(defparameter *rec-noted-read* 0 "the followed bits of that slot the instruction counted last reads")
 (defparameter *rec-noted-mem* 0 "1: the instruction probed last performs a guest memory load or store")
 (defparameter *rec-dead-fields* 0 "the followed bits of that slot dead after the instruction counted or emitted")
 (defparameter *rec-field-commits* 0 "fields of that slot committed, in the blocks translated")
 (defparameter *rec-field-dead* 0 "fields of that slot whose commit was left out")
 (defparameter *rec-contract-natives* 0 "instructions emitted by a variant made under a contract (dead fields)")
 
+(defun rec-track-clear ()
+  "reset all tracked flag/status slots and dead masks"
+  (setq *rec-track-n* 0 *rec-track-off* #xFFFFFFFF *rec-track-mask* 0
+        *rec-noted-writes* 0 *rec-noted-read* 0 *rec-noted-mem* 0 *rec-dead-fields* 0)
+  (dotimes (k +rec-track-max+)
+    (setf (aref *rec-track-offs* k) #xFFFFFFFF
+          (aref *rec-track-masks* k) 0
+          (aref *rec-track-stales* k) 0
+          (aref *rec-noted-writes-v* k) 0
+          (aref *rec-noted-read-v* k) 0
+          (aref *rec-dead-fields-v* k) 0))
+  nil)
+
+(defun rec-track-add (off mask stale)
+  "register tracked flag/status slot at state offset OFF with bitmask MASK and :stale-at-fault mask STALE"
+  (declare (type u32 off mask stale))
+  (let ((k *rec-track-n*))
+    (declare (type u32 k))
+    (when (< k +rec-track-max+)
+      (setf (aref *rec-track-offs* k) off
+            (aref *rec-track-masks* k) mask
+            (aref *rec-track-stales* k) (logand stale mask)
+            (aref *rec-noted-writes-v* k) 0
+            (aref *rec-noted-read-v* k) 0
+            (aref *rec-dead-fields-v* k) 0)
+      (when (= k 0) (setq *rec-track-off* off *rec-track-mask* mask))
+      (setq *rec-track-n* (+ k 1))))
+  nil)
+
+(defun rec-noted-clear ()
+  "clear per-instruction noted writes, reads, and mem-op flag across all tracked slots"
+  (setq *rec-noted-writes* 0 *rec-noted-read* 0 *rec-noted-mem* 0)
+  (dotimes (k *rec-track-n*)
+    (setf (aref *rec-noted-writes-v* k) 0 (aref *rec-noted-read-v* k) 0))
+  nil)
+
+(defun rec-dead-clear ()
+  "clear current instruction's dead-field bitmasks across all tracked slots"
+  (setq *rec-dead-fields* 0)
+  (dotimes (k *rec-track-n*)
+    (setf (aref *rec-dead-fields-v* k) 0))
+  nil)
+
+(defun rec-track-p (off)
+  "is state offset OFF one of the currently tracked flag/status slots?"
+  (declare (type u32 off))
+  (if (= *rec-track-n* 0)
+      (= off *rec-track-off*)
+      (dotimes (k *rec-track-n* nil)
+        (when (= off (aref *rec-track-offs* k)) (return t)))))
+
 (defun rec-note-field-write (off mask)
   (declare (type u32 off mask))
-  (when (= off *rec-track-off*) (setq *rec-noted-writes* (logior *rec-noted-writes* (logand mask *rec-track-mask*))))
+  (if (= *rec-track-n* 0)
+      (when (= off *rec-track-off*) (setq *rec-noted-writes* (logior *rec-noted-writes* (logand mask *rec-track-mask*))))
+      (dotimes (k *rec-track-n*)
+        (when (= off (aref *rec-track-offs* k))
+          (let ((v (logior (aref *rec-noted-writes-v* k) (logand mask (aref *rec-track-masks* k)))))
+            (declare (type u32 v))
+            (setf (aref *rec-noted-writes-v* k) v)
+            (when (= k 0) (setq *rec-noted-writes* v)))
+          (return))))
   nil)
 
 (defun rec-field-dead-p (off mask)
   "is the field MASK of the slot at OFF one whose commit the instruction being emitted leaves out?"
   (declare (type u32 off mask))
-  (and (= off *rec-track-off*) (= (logand mask (lognot *rec-dead-fields*)) 0)))
+  (if (= *rec-track-n* 0)
+      (and (= off *rec-track-off*) (= (logand mask (lognot *rec-dead-fields*)) 0))
+      (dotimes (k *rec-track-n* nil)
+        (when (= off (aref *rec-track-offs* k))
+          (return (= (logand mask (lognot (aref *rec-dead-fields-v* k))) 0))))))
+
+(defun rec-note-slot-read-mask (off mask)
+  (declare (type u32 off mask))
+  (if (= *rec-track-n* 0)
+      (when (= off *rec-track-off*) (setq *rec-noted-read* (logior *rec-noted-read* (logand mask *rec-track-mask*))))
+      (dotimes (k *rec-track-n*)
+        (when (= off (aref *rec-track-offs* k))
+          (let ((v (logior (aref *rec-noted-read-v* k) (logand mask (aref *rec-track-masks* k)))))
+            (declare (type u32 v))
+            (setf (aref *rec-noted-read-v* k) v)
+            (when (= k 0) (setq *rec-noted-read* v)))
+          (return))))
+  nil)
 
 (defun rec-note-slot-read (off)
   (declare (type u32 off))
-  (when (= off *rec-track-off*) (setq *rec-noted-read* 1))
-  nil)
+  (rec-note-slot-read-mask off #xFFFFFFFF))
 
 ;;; ---- guest registers in host registers ----------------------------------------------------------
 
@@ -1728,7 +1821,7 @@
           (setq *rec-field-dead* (+ *rec-field-dead* 1))
           (let ((store (rec-slot-bytes width)) (v r))
             (declare (type u8 store v))
-            (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
+            (when (rec-track-p off) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
             ,@(if narrow-mem
                   `((rec-ctx-access store 0 v off)
                     (when (and (= fits 0) (< width (* 8 store)))
@@ -1764,7 +1857,7 @@
               (if (rec-field-dead-p off (wrap 32 mask))
                   (setq *rec-field-dead* (+ *rec-field-dead* 1))
                   (progn
-                    (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
+                    (when (rec-track-p off) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
                     (rec-ctx-access 4 1 ,other off)
                     (,insert ,other r pos width)
                     (rec-ctx-access 4 0 ,other off))))
