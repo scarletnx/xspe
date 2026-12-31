@@ -122,6 +122,8 @@
   ;; the key the last picture was made for came with the state: a still screen would be shown nothing
   (setq sys.ps2::*pic-key* #xFFFFFFFFFFFFFFFF)
   (sys.ps2::gs-loaded)
+  ;; the loaded state has its own abstract graphics state: the next primitive says it anew
+  (isa.gs:gs-state-forget)
   (dotimes (slot 2)
     (when (= (sys.ps2::mc-loaded slot) 1) (sys.ps2::mcfs-changed slot)))
   (sys.ps2::ps2-units-start)

@@ -351,4 +351,5 @@
   (setf (gsm-csr g) #x551B4000 (gsm-imr g) #xFF00)
   (setf (gsm-vn g) 0 (gsm-vstrip g) 0 (gsm-xfer-dir g) 3 (gsm-xfer-bits g) 0
         (gsm-cur-c g) #x80000000 (gsm-cur-q g) 1.0 (gsm-packed-q g) 1.0)
+  (gs-state-forget)
   nil)

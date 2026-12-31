@@ -438,3 +438,23 @@
                (let ((got (gs-read-pixel *g* +psmct32+ 0 8 x y)))
                  (unless (= got #xFFFFFFFF) (incf n) (unless (= got (funcall want x y)) (incf other))))))
            (check (format nil "texels of a ~A" label) (list n other) (list drawn 0))))
+
+;;; ---- the registers' part of a primitive is worked out when a register changed -------------------
+
+(let* ((g (make-gsm)) (other (make-gsm)) (attr 6))
+  (gs-reset other)
+  (gs-reset g)
+  (check "first decoding after a reset" (gs-setup g attr) 1)
+  (check "nothing changed" (gs-setup g attr) 0)
+  (gs-write g #x47 (greg test))
+  (check "the same value written again" (gs-setup g attr) 0)
+  (dolist (a '(#x06 #x08 #x14 #x18 #x22 #x3B #x3D #x40 #x42 #x44 #x45 #x46 #x47 #x49 #x4A #x4C #x4E))
+    (gs-write g a (logxor (aref (gsm-reg g) a) (if (= a #x06) (ash 1 14) 1)))
+    (check (format nil "register ~2,'0X changed" a) (gs-setup g attr) 1)
+    (check (format nil "register ~2,'0X kept" a) (gs-setup g attr) 0))
+  (check "other attributes" (gs-setup g (logior attr #x10)) 1)
+  (check "the other context's registers" (gs-setup g (logior attr #x200)) 1)
+  (gs-reset other)
+  (check "another GS, reset" (list (gs-setup other attr) (gs-setup other attr)) '(1 0))
+  (gs-state-forget)
+  (check "after a load" (gs-setup other attr) 1))
