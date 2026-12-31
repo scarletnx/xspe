@@ -1267,9 +1267,9 @@
 
   (defun host-exact-fp-entry (tl)
     "when TL is an :exact :i64 tile for binary64 fadd/fsub/fmul/fdiv/fsqrt/ffma (first NaN quieted,
-     constant indefinite NaN IND on invalid) or fcvt between :f32 and :f64, return (key . info);
-     else nil"
-    (when (and (eq (getf tl :rkind) :i64) (getf tl :exact))
+     constant indefinite NaN IND on invalid) or fcvt between :f32 and :f64, return (key . info), and
+     FP-CONVERSION-ENTRY of any; else nil"
+    (when (eq (getf tl :rkind) :i64)
       (let ((b (getf tl :body)) (params (getf tl :params)))
         (labels ((nan-arm-p (x)
                    (and (consp x) (eq (car x) 'if) (= (length x) 4)
@@ -1277,6 +1277,7 @@
                         (member (third (second x)) params)
                         (equal (third x) `(fquiet :f64 ,(third (second x)))))))
           (cond
+            ((not (getf tl :exact)) (fp-conversion-entry b params))
             ;; fcvt :f32 :f64 or :f64 :f32 (1 parameter)
             ((and (= (length params) 1) (consp b) (eq (car b) 'if) (= (length b) 4)
                   (consp (second b)) (eq (car (second b)) 'fnan-p) (= (length (second b)) 3)
@@ -1327,28 +1328,7 @@
                         (when order
                           (cons (list 'ffma :f64 (third prim))
                                 (list :ind ind :params args :nan-order order :body b))))))))))
-            (t (host-own-nan-entry b params)))))))
-
-  (defun host-own-nan-entry (b params)
-    "HOST-EXACT-FP-ENTRY's or HOST-EXACT-LANE-ENTRY's (key . info) of a tile body B whose choice among NaN
-     operands is the host's own (A64's FPProcessNaNs: the first signalling one), read no further: two choices,
-     the NaN operands' and the constant of an invalid operation, then a binary32 or binary64 operation on PARAMS
-     (a third choice is another operation: FMULX's 2.0); a minimum or a maximum has the first alone, its mode and
-     its IND nil. NAN-ORDER is :own: a NaN operand but the guest's last is told by the reader's own test
-     (FP-NAN-RULE-VALUE), and the last's is the host's result: so a host whose NaN arm does not read each has none"
-    (let ((cur b) (ind nil) (n 0))
-      (loop while (and (consp cur) (eq (car cur) 'if) (= (length cur) 4))
-            do (setq ind (third cur) cur (fourth cur) n (1+ n)))
-      (when (and (consp cur) (member (second cur) '(:f32 :f64)) (every (lambda (p) (mentions-p (third b) (list p))) params))
-        (let* ((minmax (member (car cur) '(fmax fmin))) (args (if minmax (cddr cur) (cdddr cur))))
-          (when (and (if minmax
-                         (= n 1)
-                         (and (= n 2) (integerp ind) (keywordp (third cur))
-                              (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))))
-                     (= (length args) (length params) (case (car cur) (ffma 3) (fsqrt 1) (t 2)))
-                     (subsetp params args))
-            (cons (list (car cur) (second cur) (if minmax nil (third cur)))
-                  (list :ind (if minmax nil ind) :params args :nan-order :own :body b)))))))
+            (t (fp-own-nan-entry b params)))))))
 
   (defun host-exact-fp-table ()
     "hash table mapping (op fmt mode) or (fcvt to from mode) -> tile entry for *TILE-SOURCE*"
@@ -1365,7 +1345,7 @@
   (defun host-exact-fp-inst (form mode)
     "instantiate the host's exact :f64 tile body in MODE for FORM's operation and operands;
      returns (values body ind nan-order), or nil when the host has no matching exact tile"
-    (let ((entry (gethash (list (car form) :f64 mode) (host-exact-fp-table))))
+    (let ((entry (gethash (list (car form) (second form) mode) (host-exact-fp-table))))
       (if entry
           (values (sublis (mapcar #'cons (getf entry :params) (cdddr form)) (getf entry :body))
                   (getf entry :ind)
@@ -1640,7 +1620,7 @@
                   while (and arm (or (null fmt) (eq fmt (first arm))))
                   do (setq fmt (first arm)) (push (second arm) nans) (setq cur (third arm)))
             (setq nans (nreverse nans))
-            (unless fmt (return-from host-exact-lane-entry (host-own-nan-entry b params)))
+            (unless fmt (return-from host-exact-lane-entry (fp-own-nan-entry b params)))
             (when (and (consp cur) (eq (car cur) 'if) (= (length cur) 4) (integerp (third cur)))
               (let ((prim (fourth cur)))
                 (when (and (consp prim) (member (car prim) '(fadd fsub fmul fdiv fsqrt ffma)) (eq (second prim) fmt)
@@ -1947,5 +1927,6 @@
                  ;; what a product by a power of two is, on patterns of every class at powers of every exponent
                  (cons core::*fscale-case* (fexact-differences (core::fscale-fact-pairs 'x wx 'y)))
                  (cons core::*fdirected-overflow-case*
-                       (fexact-differences (core::fdirected-overflow-pairs (fexact-flag-pairs 8 '(:rtz :rup :rdn))))))))))
+                       (fexact-differences (core::fdirected-overflow-pairs (fexact-flag-pairs 8 '(:rtz :rup :rdn)))))
+                 (cons *fflags-result-case* (fexact-differences (fflags-result-pairs (fexact-flag-pairs 8 '(:rne :rtz :rup :rdn))))))))))
 )

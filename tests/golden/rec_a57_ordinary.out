@@ -1,0 +1,37 @@
+fadd s: cases 5120, another flag 920, interpreted 0 and 0, differ 0
+fadd d: cases 5120, another flag 920, interpreted 0 and 0, differ 0
+fsub s: cases 5120, another flag 888, interpreted 0 and 0, differ 0
+fmul s: cases 5120, another flag 1676, interpreted 0 and 0, differ 0
+fmul d: cases 5120, another flag 1676, interpreted 0 and 0, differ 0
+fnmul s: cases 5120, another flag 1676, interpreted 0 and 0, differ 0
+fdiv s: cases 5120, another flag 2056, interpreted 0 and 0, differ 0
+fdiv d: cases 5120, another flag 2040, interpreted 0 and 0, differ 0
+fsqrt s: cases 320, another flag 88, interpreted 0 and 0, differ 0
+fsqrt d: cases 320, another flag 88, interpreted 0 and 0, differ 0
+fmadd s: cases 81920, another flag 25452, interpreted 0 and 0, differ 0
+fcvt s to d: cases 320, another flag 28, interpreted 0 and 0, differ 0
+fcvt d to s: cases 320, another flag 140, interpreted 0 and 0, differ 0
+fcmp s: cases 5120, another flag 844, interpreted 0 and 0, differ 0
+fcmp d: cases 5120, another flag 844, interpreted 0 and 0, differ 0
+fcmpe s zero: cases 320, another flag 48, interpreted 0 and 0, differ 0
+fccmp d: cases 5120, another flag 436, interpreted 0 and 0, differ 0
+fcmp s twice: cases 5120, another flag 844, interpreted 0 and 0, differ 0
+frintm s: cases 320, another flag 28, interpreted 0 and 0, differ 0
+frintx d: cases 320, another flag 28, interpreted 0 and 0, differ 0
+scvtf w to s: cases 320, another flag 0, interpreted 0 and 0, differ 0
+scvtf x to d: cases 320, another flag 0, interpreted 0 and 0, differ 0
+ucvtf x to s: cases 320, another flag 0, interpreted 0 and 0, differ 0
+fcvtzs s to w: cases 320, another flag 128, interpreted 0 and 0, differ 0
+fcvtzs d to w: cases 320, another flag 128, interpreted 0 and 0, differ 0
+fcvtzs d to x: cases 320, another flag 128, interpreted 0 and 0, differ 0
+fcvtzu s to w: cases 320, another flag 108, interpreted 0 and 0, differ 0
+fadd 4s: cases 5120, another flag 1912, interpreted 0 and 0, differ 0
+fmul 4s: cases 5120, another flag 2924, interpreted 0 and 0, differ 0
+fadd 2s: cases 5120, another flag 1324, interpreted 0 and 0, differ 0
+fmul 2s: cases 5120, another flag 2272, interpreted 0 and 0, differ 0
+fmul 2d: cases 5120, another flag 2192, interpreted 0 and 0, differ 0
+fmla 4s: cases 81920, another flag 44936, interpreted 0 and 0, differ 0
+fmul, fadd, fcvtzs s: cases 81920, another flag 61360, interpreted 0 and 0, differ 0
+fmul, fsub, fcmp d: cases 81920, another flag 32000, interpreted 0 and 0, differ 0
+a changed flag: seen
+all the same

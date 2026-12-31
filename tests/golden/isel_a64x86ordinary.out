@@ -1,0 +1,83 @@
+a64 ordinary results -> x86-64 without AVX-512: 15 of 849 instructions with a proved plan (59 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused; 9 proved given a case that is sampled, not proved: underflow before rounding as an inexact directed result under the least normal (9), what an operation's result says of its flags (9), a directed result from the result to nearest and its residual's sign (7), underflow before rounding from the inexact result and its residual's sign (7), an overflow in a directed mode only past the largest finite value (2), tininess after rounding toward zero as tininess before rounding (2)
+  7 warning: proved given a directed result from the result to nearest and its residual's sign; underflow before rounding as an inexact directed result under the least normal; underflow before rounding from the inexact result and its residual's sign; what an operation's result says of its flags: fsqrt-float fadd-float fsub-float fmul-float fdiv-float fadd-advsimd fmul-advsimd-vec
+  2 warning: proved given an overflow in a directed mode only past the largest finite value; tininess after rounding toward zero as tininess before rounding; underflow before rounding as an inexact directed result under the least normal; what an operation's result says of its flags: fmadd-float fmla-advsimd-vec
+fadd-float:
+  6305 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  30345 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+fsub-float:
+  6305 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  30345 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+fmul-float:
+  7309 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  9819 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  35644 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+fdiv-float:
+  16329 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  16334 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  44385 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+fsqrt-float:
+  22335 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  50352 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+fmadd-float:
+  8813 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  11323 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  65148 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+fcvt-float:
+  6642 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpcr 26 1 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  7897 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpcr 26 1 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  22650 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpcr 26 1 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+fcmp-float-reg:
+  4025 when (seed isel::fpcr 24 1 0) writes (:slot isel::fpsr 32) (:trap)
+  8811 when (seed isel::fpcr 24 1 0) writes (:slot isel::nzcv 4) (:slot isel::fpsr 32) (:trap)
+  6035 when (seed isel::fpcr 24 1 0) writes (:slot isel::fpsr 32)
+  14337 when (seed isel::fpcr 24 1 0) writes (:slot isel::nzcv 4) (:slot isel::fpsr 32)
+fcmpe-float-zero:
+  2519 when (seed isel::fpcr 24 1 0) writes (:slot isel::fpsr 32) (:trap)
+  7556 when (seed isel::fpcr 24 1 0) writes (:slot isel::nzcv 4) (:slot isel::fpsr 32) (:trap)
+  3272 when (seed isel::fpcr 24 1 0) writes (:slot isel::fpsr 32)
+  11072 when (seed isel::fpcr 24 1 0) writes (:slot isel::nzcv 4) (:slot isel::fpsr 32)
+frintm-float:
+  4042 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32) (:trap)
+  5549 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+scvtf-float-int-32:
+  1934 when (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+  1936 when (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+  20955 when (seed isel::fpcr 22 2 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+  20958 when (seed isel::fpcr 22 2 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
+fcvtzs-float-int-32:
+  4462 when (seed isel::fpcr 24 1 0) (seed isel::fpsr 4 1 1) writes (:gpr rd) (:slot isel::fpsr 32) (:trap)
+  27102 when (seed isel::fpcr 24 1 0) writes (:gpr rd) (:slot isel::fpsr 32)
+  0 when writes
+fadd-advsimd:
+  2933 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  2761 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  2763 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  54902 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:slot isel::fpsr 32) (:rf isel::vreg rd)
+  95077 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:slot isel::fpsr 32) (:rf isel::vreg rd)
+  52571 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:slot isel::fpsr 32) (:rf isel::vreg rd)
+fmul-advsimd-vec:
+  3267 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  2430 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  2432 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  6939 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  6434 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  6436 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  62970 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:slot isel::fpsr 32) (:rf isel::vreg rd)
+  111201 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:slot isel::fpsr 32) (:rf isel::vreg rd)
+  54603 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:slot isel::fpsr 32) (:rf isel::vreg rd)
+fmla-advsimd-vec:
+  3267 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  2430 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  2432 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  6940 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  6437 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  6439 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)
+  114722 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:slot isel::fpsr 32) (:rf isel::vreg rd)
+  68833 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:slot isel::fpsr 32) (:rf isel::vreg rd)
+  65817 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) writes (:slot isel::fpsr 32) (:rf isel::vreg rd)
+what an operation's result says of its flags: 0 of 35200 samples differ
+fadd-float never left for the plan of every case: not proved
+fmul-float never left for the plan of every case: not proved
+fcvtzs-float-int-32 never left for the plan of every case: not proved
+fadd-advsimd never left for the plan of every case: not proved
+[exit 0]

@@ -540,6 +540,13 @@
         (loop for key in '(:status-reset :status-after)
               when (and tl (getf tl key)) collect (list :fpflags-reset (getf tl key))))))
 
+  (defun status-read-forms (tile r)
+    "the emitter's forms that read the float flag tile TILE's status word into register R and, where the tile ran in a mode
+     of its own (:status-after), put the control word back at once"
+    `((rec-fp-status-read ,r (rec-state-off rec-scratch))
+      ,@(and (getf tile :status-after)
+             `((rec-fp-status-clear ,r (rec-state-off rec-scratch) ,(getf tile :status-after))))))
+
 
 
 
@@ -6919,34 +6926,76 @@
                             (if (= ,tcold 1)
                                 (rec-trap-queue ,slow insn ,(gen-step) ,pd ,pvd ,pfp 0)
                                 (rec-seed-join ,slow insn ,(gen-step)))))))))))
-          (let ((slows (loop repeat (length groups) collect (gensym "SLOW")))
-                (done (gensym "DONE")))
-            `((progn
-                (setq *rec-blk-inline-flush* 1)
-                (rec-flush-dirty)
-                (rec-fp-restore-chain)
-                (let ,(loop for s in slows
-                            for ((slot . dword) mask expect) in groups
-                            collect `(,s (rec-seed-check (+ (rec-state-off ,slot) ,(* 4 dword)) ,mask ,expect)))
-                  (declare (type u32 ,@slows))
-                  ,@mode-pre
-                  ,@emit
-                  (setq *rec-aot-in-frame-store* 1)
-                  (rec-flush-dirty)
-                  (setq *rec-aot-in-frame-store* 0)
-                  (rec-fp-restore-chain)
-                  (let ((,done (rec-emit-skip)))
-                    (declare (type u32 ,done))
-                    ,@(loop for s in slows collect `(rec-patch-rel32 ,s))
-                    (setq *rec-fp-cur-word* *rec-fp-chain-word*)
-                    (when (= *rec-slot-exit* 1) (setq *rec-no-sync* 1))
-                    (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn ,(gen-step))
-                    (when (= *rec-slot-exit* 1)
-                      (when (= *rec-chain* 1)
-                        (rec-emit-chain-add-native *rec-native-before*))
-                      (rec-exit-with (+ *rec-insn-index* 1)))
-                    (rec-fp-restore-chain)
-                    (rec-patch-rel32 ,done)))))))))
+          (let ((slows (loop repeat (length groups) collect (gensym "SLOW"))) (offs (loop repeat (length groups) collect (gensym "SOFF")))
+                (needs (loop repeat (length groups) collect (gensym "NCHK")))
+                (done (gensym "DONE")) (tcold (gensym "TCOLD")) (any (gensym "ANY")) (pd (gensym "PD")) (pvd (gensym "PVD")) (pfp (gensym "PFP")))
+            (when (> (length groups) (- +rec-insn-tcolds+ 2))
+              (error "~D slots of seeds in one variant: +REC-INSN-TCOLDS+ has room for ~D" (length groups) (- +rec-insn-tcolds+ 2)))
+            `((let* (,@(loop for off in offs for ((slot . dword)) in groups collect `(,off (+ (rec-state-off ,slot) ,(* 4 dword))))
+                     ,@(loop for s in slows collect `(,s 0))
+                     (,tcold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)) 1 0))
+                     ,@(loop for need in needs for off in offs for (nil mask expect) in groups
+                             collect `(,need (if (and (= ,tcold 1) (rec-seed-ok-p ,off ,mask ,expect)) 0 1)))
+                     (,any (logior ,@needs)) (,pd 0) (,pvd 0) (,pfp 0))
+                (declare (type u32 ,@offs ,@slows ,pvd ,pfp) (type u8 ,tcold ,any ,@needs) (type u64 ,pd))
+                (when (> (+ *rec-tcold-n* +rec-insn-tcolds+) +rec-tcold-max+) (setq ,tcold 0))
+                (when (/= ,any 0)
+                  (if (= ,tcold 0)
+                      (progn
+                        (setq *rec-blk-inline-flush* 1 ,@(loop for need in needs append (list need 1)))
+                        (rec-seed-clear)
+                        (rec-flush-dirty)
+                        (rec-fp-restore-chain))
+                      (progn ,@(loop for need in needs for off in offs collect `(when (/= ,need 0) (rec-vslot-flush-range ,off 4)))))
+                  (setq ,pd *rec-dirty* ,pvd *rec-vdirty* ,pfp *rec-fp-cur-word*)
+                  ,@(loop for s in slows for need in needs for off in offs for (nil mask expect) in groups
+                          collect `(when (/= ,need 0) (setq ,s (rec-seed-check ,off ,mask ,expect)))))
+                ,@mode-pre
+                ,@emit
+                (when (/= ,any 0)
+                  (if (= ,tcold 1)
+                      (progn
+                        ,@(loop for s in slows for need in needs for off in offs for (nil mask expect) in groups
+                                collect `(when (/= ,need 0)
+                                           (rec-trap-queue ,s insn ,(gen-step) ,pd ,pvd ,pfp 0)
+                                           (when (and (= *rec-pred-uncond* 1) (= *rec-blk-region* 0))
+                                             (rec-note-seed-ok ,off ,mask ,expect (- *rec-tcold-n* 1))))))
+                      (progn
+                        (setq *rec-aot-in-frame-store* 1)
+                        (rec-flush-dirty)
+                        (setq *rec-aot-in-frame-store* 0)
+                        (rec-fp-restore-chain)
+                        (let ((,done (rec-emit-skip)))
+                          (declare (type u32 ,done))
+                          ,@(loop for s in slows collect `(rec-patch-rel32 ,s))
+                          (setq *rec-fp-cur-word* *rec-fp-chain-word*)
+                          (when (= *rec-slot-exit* 1) (setq *rec-no-sync* 1))
+                          (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn ,(gen-step))
+                          (when (= *rec-slot-exit* 1)
+                            (when (= *rec-chain* 1)
+                              (rec-emit-chain-add-native *rec-native-before*))
+                            (rec-exit-with (+ *rec-insn-index* 1)))
+                          (rec-fp-restore-chain)
+                          (rec-patch-rel32 ,done)))))))))))
+
+  (defun plan-sets-only-p (plan target)
+    "does PLAN's value have every bit set that the slot TARGET has set already (core's SETS-BITS-ONLY-P)?"
+    (let ((x (catch 'isel::unprovable (isel::host-plan-expr plan (rec-isel-host)))))
+      (and (consp x) (not (eq (car x) :unsupported)) (core::sets-bits-only-p (isel::simp x) (target-leaf target)))))
+
+  (defun variants-seed-forgets (vs)
+    "the forms that forget the seeds in what the variants VS, one or its next cases, write of the state's slots
+     (REC-SEED-FORGET): nothing where a slot keeps its value (PLAN-SAME)"
+    (let ((forms nil) (seeds (loop for g in (second (first vs)) when (isel::seed-guard-p g) collect (second g))))
+      (dolist (v vs (nreverse forms))
+        (loop for (target . plan) in (third v)
+              when (and (member (car target) '(:slot :field)) (not (eq (plan-same plan target) t)))
+                do (destructuring-bind (slot a &optional b) (cdr target)
+                     (let ((bits (if (eq (car target) :field) (ash (1- (ash 1 b)) a) (1- (ash 1 (if (integerp a) (max a 32) 64)))))
+                           (only (if (and (eq (car target) :slot) (member slot seeds :test #'core::same-name-p) (plan-sets-only-p plan target)) 1 0)))
+                       (loop for dword from 0 while (/= (ash bits (* -32 dword)) 0)
+                             for m = (ldb (byte 32 (* 32 dword)) bits)
+                             when (/= m 0) do (pushnew `(rec-seed-forget (+ (rec-state-off ,slot) ,(* 4 dword)) ,m ,only) forms :test #'equal))))))))
 
   (defun host-mode-guard-p (g)
     "is G a (host-mode SPEC) guard?"
@@ -7200,9 +7249,6 @@
                                                              :writes (third v)
                                                              :mode-pre mode-pre)
                                                 (append mode-pre emit)))
-                                      (writes-slot (or (some (lambda (w) (member (caar w) '(:slot :field))) (third v))
-                                                       (some (lambda (u) (some (lambda (w) (member (caar w) '(:slot :field))) (third u)))
-                                                             fallback)))
                                       (has-call (some (lambda (w) (eq (caar w) :call)) (third v)))
                                       (keep-const (and pure-v (not has-call)))
                                       (post-const (append (cond (prod-rd
@@ -7215,7 +7261,7 @@
                                                                  '((rec-clear-const-gpr-only)))
                                                                 (t
                                                                  '((rec-clear-const-gpr))))
-                                                          (when writes-slot '((rec-seed-clear))))))
+                                                          (variants-seed-forgets (cons v fallback)))))
                                  `((and ,@(variant-cond-guards v))
                                    (if emit
                                        (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)

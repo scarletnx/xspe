@@ -301,8 +301,9 @@
 
 (defconstant +no-reg+ 255)
 (defconstant +rec-max-insns+ 64)
-(defconstant +rec-insn-tcolds+ 3
-  "the most stubs that an instruction leaves in the cold end: its seeds' test, its trap conditions', a store's code watch")
+(defconstant +rec-insn-tcolds+ 5
+  "the most stubs that an instruction leaves in the cold end: its seeds' tests, one a slot of three at most, its trap
+   conditions', a store's code watch")
 (defconstant +rec-tcold-max+ (* +rec-insn-tcolds+ +rec-max-insns+)
   "the cold end's table: a block of floats that all leave must find a place for each, or the interpreter stands in line")
 (defconstant +rec-tcold-bytes+ 512 "the room kept for one of them that calls the interpreter")
@@ -448,6 +449,26 @@
 (defun rec-seed-clear ()
   "invalidate cached verified seed guards in the current block"
   (setq *rec-seed-ok-n* 0)
+  (when (= *rec-fp-cur-word* +rec-fp-dyn-ftz+)
+    (rec-fp-restore-chain))
+  nil)
+
+(defun rec-seed-forget (off mask sets-only)
+  "the bits MASK of the dword [context + OFF] are written: a seed verified there is known no more, but where the write
+   only sets bits (SETS-ONLY 1) and the seed wants them set"
+  (declare (type u32 off mask) (type u8 sets-only))
+  (let ((n 0))
+    (declare (type u8 n))
+    (dotimes (k *rec-seed-ok-n*)
+      (unless (and (= (aref *rec-seed-ok-off* k) off) (/= (logand (aref *rec-seed-ok-mask* k) mask) 0)
+                   (or (= sets-only 0)
+                       (/= (logand (aref *rec-seed-ok-mask* k) mask (lognot (aref *rec-seed-ok-exp* k))) 0)))
+        (setf (aref *rec-seed-ok-off* n) (aref *rec-seed-ok-off* k)
+              (aref *rec-seed-ok-mask* n) (aref *rec-seed-ok-mask* k)
+              (aref *rec-seed-ok-exp* n) (aref *rec-seed-ok-exp* k)
+              (aref *rec-seed-ok-stub* n) (aref *rec-seed-ok-stub* k)
+              n (+ n 1))))
+    (setq *rec-seed-ok-n* n))
   (when (= *rec-fp-cur-word* +rec-fp-dyn-ftz+)
     (rec-fp-restore-chain))
   nil)

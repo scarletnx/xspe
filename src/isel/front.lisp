@@ -1668,7 +1668,10 @@
                                                  ;; that search and the front have no plan for
                                                  (when (and fast (null exact) uncovered (= (length fast-items) (length items)))
                                                    (setf (car uncovered) (append (car fast-lost) front-lost)))
-                                                 (cond (fast (append fast exact)) (mode (append mode exact)) (t exact))))
+                                                 (cond (fast (append fast exact)) (mode (append mode exact))
+                                                       (t (fp-ordinary-plans (lambda (cases) (search-with pair-source memos port-memo cases)) items isa
+                                                                             (lambda (op) (let ((*tile-source* pair-source)) (host-exact-fmt-inst op)))
+                                                                             #'simp (list exact))))))
                                               (t (fp-ordinary-plans (lambda (cases) (search-with narrow-source narrow-memos narrow-port-memo cases)) items isa
                                                                     (lambda (op) (let ((*tile-source* narrow-source)) (host-exact-op op))) #'simp)))
                                         (car uncovered))))))))
@@ -1856,7 +1859,7 @@
       (when (and (consp host-trap) (eq (car host-trap) :unsupported))
         (return-from prove-trap-writes host-trap))
       (when *prove-write-memo* (setf (gethash trap-key *prove-write-memo*) host-trap))
-      (let* ((*prove-host-ieee-nan* (or *prove-host-ieee-nan* (fp-host-ieee-nan-p host)))
+      (let* ((*prove-host-ieee-nan* (or *prove-host-ieee-nan* (fp-host-ieee-nan-p host))) (*prove-leaving* t)
              (trap-val (if (= trap-w 128) host-trap (funcall operand :i64 host-trap)))
              (quiet `(and ,assume (= ,(if guest-trap (if isa (join-view-unfold guest-trap isa) guest-trap) `(wrap ,trap-w ,(if isa (join-view-unfold trap-val isa) trap-val))) 0)
                           ,@(tested-lanes-known isa effects writes)))

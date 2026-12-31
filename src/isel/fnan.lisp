@@ -71,8 +71,8 @@
   (defun host-exact-fmt-inst (form)
     "the host's exact value of FORM, (OP FMT MODE . ARGS), on its operands, and its indefinite NaN:
      (values body ind); nil without such a tile"
-    (if (eq (second form) :f64)
-        (multiple-value-bind (x ind) (host-exact-fp-inst form (third form)) (values x ind))
+    (if (or (eq (second form) :f64) (member (car form) '(fcvt fcvt-to-int)))
+        (if (eq (car form) 'fcvt) (host-exact-op form) (host-exact-fp-inst form (third form)))
         (let ((e (gethash (list (car form) :f32 (third form)) (host-exact-single-table))))
           (if e
               ;; the tile's operands are its parameters' low 32 bits: the guest's operands there

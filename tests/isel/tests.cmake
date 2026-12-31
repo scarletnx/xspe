@@ -1646,6 +1646,11 @@ xspe_eval_test(isel_a64x86fused ${XSPE_CORE} ${XSPE_A64_EL0} ${xspe_x86_zen3}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64x86fused.lisp)
 set_tests_properties(isel_a64x86fused PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_a64x86fused OPTS --workers ${XSPE_CTIL_WORKERS})
+# and its floats there where FPSR's inexact bit is set: an ordinary result is the host's operation and one test
+xspe_eval_test(isel_a64x86ordinary ${XSPE_CORE} ${XSPE_A64_EL0} ${xspe_x86_zen3}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64x86ordinary.lisp)
+set_tests_properties(isel_a64x86ordinary PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_a64x86ordinary OPTS --workers ${XSPE_CTIL_WORKERS})
 # the C bitcode on x86-64 (src/isel/cbcx86.lisp, the auto pair): its coverage, then what tools/xcc's programs
 # run as, each proved
 xspe_eval_test(isel_cbcx86 ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86}

@@ -416,10 +416,10 @@
     (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
     (host-newline)))
 
-;; A block that would not fit: 64 of the largest plan (addic.), translated
-;; under a code limit 4 KiB past an instruction's bound (20480 bytes), ends
-;; before the instruction that might not fit with the block's end, and runs
-;; the same; then under the full buffer.
+;; A block that would not fit: 64 addic., translated under a code limit
+;; 1.75 KiB past an instruction's bound with its stubs, ends before the
+;; instruction that might not fit with the block's end, and runs the same;
+;; then under the full buffer.
 (defmacro define-big ()
   (let ((w (ppu-assemble (loop repeat 64 collect '(addic. 3 3 1)) +org+)))
     `(progn
@@ -725,7 +725,7 @@
   (run-one 0 (+ +org+ 36) 100000)
   (dotimes (k 8) (run-one (+ k 2) 0 (+ 3 (* 4 k))))
   (run-stride)
-  (run-big 20480)
+  (run-big (+ +rec-insn-max-bytes+ (* +rec-insn-tcolds+ +rec-tcold-bytes+) 1792))
   (run-big 65536)
   (run-budget 0 7)
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)

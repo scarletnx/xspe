@@ -883,8 +883,9 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun ieee-float-bits (fmt)
-    "for :f32 or :f64 -> (values width mag-mask inf-bits frac-mask quiet-bit sign-mask default-nan)"
+    "for :f16, :f32 or :f64 -> (values width mag-mask inf-bits frac-mask quiet-bit sign-mask default-nan)"
     (case fmt
+      (:f16 (values 16 #x7FFF #x7C00 #x03FF #x0200 #x8000 #x7E00))
       (:f32 (values 32 #x7FFFFFFF #x7F800000 #x007FFFFF #x00400000 #x80000000 #x7FC00000))
       (:f64 (values 64 #x7FFFFFFFFFFFFFFF #x7FF0000000000000 #x000FFFFFFFFFFFFF #x0008000000000000
                     #x8000000000000000 #x7FF8000000000000))))

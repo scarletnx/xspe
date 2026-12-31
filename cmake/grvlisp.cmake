@@ -4,9 +4,10 @@
 # (cmake/grvfound.cmake) and the kernel planner's (tools/ctil/CMakeLists.txt). A proof reaches what it calls only when no cache has
 # its answer, so a list that lacks a file fails in the first tree that starts empty, not in the author's.
 set(grvlisp
-    core/package core/types core/bits core/rules core/float core/fmode core/decflt core/fwide core/vec core/dag core/flagbits
-    core/flagform core/modekey core/lanebits core/bytecontrol core/fpsingle core/fflagform core/crypto/aes core/crypto/crc core/undef core/refusal
-    core/host core/native core/console core/worker core/par core/mem core/isa core/model core/abi core/regs core/regplace core/lock
+    core/package core/types core/bits core/rules core/float core/fmode core/decflt core/fwide core/vec core/dag core/fflagform
+    core/fsticky core/flagbits core/flagform core/modekey core/lanebits core/bytecontrol core/fpsingle core/crypto/aes
+    core/crypto/crc core/undef core/refusal core/host core/native core/console core/worker core/par core/mem core/isa core/model
+    core/abi core/regs core/regplace core/lock
     core/exc core/flow core/call core/analysis core/rtti core/hook core/sigmatch core/gfx/gfx core/callplan core/audio/audio
     core/audio/adpcm core/audio/audmix core/texfmt core/shade core/cost core/cost/generic core/cost/gpuderive core/passplan
     core/gfx/gpustate core/bus core/wait core/pt core/kmd isa/spirv/package isa/spirv/grammar isa/spirv/gen/kinds

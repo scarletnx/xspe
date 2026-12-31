@@ -777,11 +777,7 @@
                                             ((eq (third o) 'isa.x86::vec) d)
                                             (t 0))))
                                   ops)))
-           (when flags
-             (funcall emit `(rec-fp-status-read ,r (rec-state-off rec-scratch)))
-             ;; a flag tile in a mode of its own (x86flags.lisp): the control word back at once
-             (when (getf tile :status-after)
-               (funcall emit `(rec-fp-status-clear ,r (rec-state-off rec-scratch) ,(getf tile :status-after)))))
+           (when flags (mapc emit (status-read-forms tile r)))
            (unless (or to-gpr flags)
              (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
              (funcall emit (gen-x86-gpr-xmm-move nil (if (eql (getf tile :rwidth) 32) 32 64) r d)))

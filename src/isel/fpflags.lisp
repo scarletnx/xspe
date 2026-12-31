@@ -48,6 +48,7 @@
     "((KEY FORM ENV RESULT W) ...): the guest's results in a directed mode this question read (prove.lisp's
      BLAST-FLOAT), not yet tied to their spelling from the result to nearest (FFLAGS-RESIDUAL-FACTS)")
 
+  (defvar *prove-leaving* nil "true while a plan with a (:trap) write is proved where that is 0")
   (defvar *prove-uf-before* nil
     "((KEY FORM UF ENV HOST) ...): the underflow flags with tininess before rounding this question read
      (BLAST-FFLAGS), not yet tied to their residual spelling (FFLAGS-RESIDUAL-FACTS)")
@@ -122,6 +123,16 @@
           (when past
             (pushnew core::*fdirected-overflow-case* *prove-exact* :test #'string=)
             (push (aig-or (logxor 1 of-bit) (blast-bool past env)) *prove-float-facts*)))
+        ;; a plan that leaves by its result (:trap) is right by what that says of the flags (core/fsticky.lisp)
+        (when *prove-leaving*
+          (loop for (test . mask) in (fflags-result-facts (append key args))
+                do (pushnew *fflags-result-case* *prove-exact* :test #'string=)
+                   (push (aig-or (if test (blast-bool test env) 0)
+                                 (logxor 1 (let ((any (if (logtest mask +fflag-underflow+) uf 0)))
+                                             (when (logtest mask +fflag-overflow+) (setq any (aig-or any of-bit)))
+                                             (loop for i below 2 when (logbitp i mask) do (setq any (aig-or any (bv-bit four i))))
+                                             any)))
+                         *prove-float-facts*)))
         ;; its other spelling, from the result and a residual: tied to it once the plan is blasted
         ;; (FFLAGS-RESIDUAL-FACTS)
         (when (and (eq tiny :before) (not truncated) (not (eq op 'fcvt)) (fexact-residual-underflow (append key args)))

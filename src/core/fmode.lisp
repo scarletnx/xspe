@@ -2081,11 +2081,46 @@
                               (if (and (eq (car x) '/=) (equal (second form) (third form))) nil form)))))))
         (walk x))))
 
+  (defun fp-own-nan-entry (b params)
+    "(key . info) of a host's body B of PARAMS whose choice among NaN operands is the host's own (the first
+     signalling one, say), read no further: two choices,
+     the NaN operands' and the constant of an invalid operation, then a binary32 or binary64 operation on PARAMS
+     (a third choice is another operation: FMULX's 2.0); a minimum or a maximum has the first alone, its mode and
+     its IND nil. NAN-ORDER is :own: a NaN operand but the guest's last is told by the reader's own test
+     (FP-NAN-RULE-VALUE), and the last's is the host's result: so a host whose NaN arm does not read each has none"
+    (let ((cur b) (ind nil) (n 0))
+      (loop while (and (consp cur) (eq (car cur) 'if) (= (length cur) 4))
+            do (setq ind (third cur) cur (fourth cur) n (1+ n)))
+      (when (and (consp cur) (member (second cur) '(:f32 :f64)) (every (lambda (p) (free-mention-p (third b) (list p))) params))
+        (let* ((minmax (member (car cur) '(fmax fmin))) (args (if minmax (cddr cur) (cdddr cur))))
+          (when (and (if minmax
+                         (= n 1)
+                         (and (= n 2) (integerp ind) (keywordp (third cur))
+                              (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))))
+                     (= (length args) (length params) (case (car cur) (ffma 3) (fsqrt 1) (t 2)))
+                     (subsetp params args))
+            (cons (list (car cur) (second cur) (if minmax nil (third cur)))
+                  (list :ind (if minmax nil ind) :params args :nan-order :own :body b)))))))
+
+  (defun fp-conversion-entry (body params)
+    "((fcvt-to-int format mode) :params PARAMS :body BODY') of a host's BODY, a conversion of its one parameter to 64 bits
+     with a sign, whatever it gives for a NaN and past the range; nil for another"
+    (let ((x body))
+      (loop while (and (consp x) (eq (car x) 'if) (integerp (third x))) do (setq x (fourth x)))
+      (let ((c (and (consp x) (eq (car x) 'wrap) (eql (second x) 64) (third x))) (p (first params)))
+        (when (and (consp c) (eq (car c) 'fcvt-to-int) (keywordp (third c)) (null (rest params))
+                   (member (fourth c) `(,p (wrap ,(if (eq (second c) :f32) 32 64) ,p)) :test #'equal)
+                   (<= (fifth c) (- (ash 1 63))) (>= (sixth c) (1- (ash 1 63))))
+          ;; its parameter in the format's width already, as FP-ORDINARY-SPELL's operands are
+          (list (subseq c 0 3) :params params :body (subst p (fourth c) body :test #'equal))))))
+
   (defun fp-ordinary-writes (writes isa value-fn simp-fn &optional zero)
     "WRITES, an instruction's ((place . value) ...), as they are where its result is ordinary (above; ZERO: where
      it is an exact zero), with the (:trap) write that is 0 there, on the host's operations (FP-ORDINARY-SPELL's VALUE-FN) -> (values writes seed),
      SEED (SLOT POS WIDTH 0) the enables', off; nil for writes that keep no sticky inexact flag of a rounded result
      and for a mode whose :traps are names, not the enables' first and last bit"
+    (unless (getf (float-mode-key isa :exceptions) :traps) ; no enables: core/fsticky.lisp's
+      (return-from fp-ordinary-writes (fp-sticky-writes writes isa value-fn simp-fn zero)))
     (let* ((exc (float-mode-key isa :exceptions)) (slot (getf exc :slot)) (traps (getf exc :traps))
            (bit (second (assoc :inexact (getf exc :sticky))))
            (w (and bit (integerp (first traps)) (find-if (lambda (w) (and (eq (caar w) :slot) (same-name-p (second (car w)) slot))) writes)))
@@ -2120,17 +2155,21 @@
      zeros): the writes of each (FP-ORDINARY-WRITES), the enables' seed among its guards; a case without them is left out"
     (loop for (assume writes stores guards) in items
           for (ordinary seed) = (multiple-value-list (fp-ordinary-writes writes isa value-fn simp-fn zero))
-          when ordinary collect (list assume ordinary stores (append guards (list (cons 'seed seed))))))
+          when ordinary collect (list assume ordinary stores (append guards (and seed (list (cons 'seed seed)))))))
 
-  (defun fp-ordinary-plans (search-fn items isa value-fn simp-fn)
+  (defun fp-ordinary-plans (search-fn items isa value-fn simp-fn &optional (exact (list (funcall search-fn items))))
     "the plans ((cost ...) ...) of ITEMS, an instruction's cases, SEARCH-FN's (cases) of each set: those of ordinary
      results (FP-ORDINARY-ITEMS) stand first where they are the cheaper, and behind them what takes the results
-     that they leave: the plans of every case, or where there are none those of an exact zero"
+     that they leave: the plans of every case, or where there are none those of an exact zero. EXACT: (the plans of
+     every case) where the caller has them"
     (flet ((ordinary (zero)
              (let ((cases (fp-ordinary-items items isa value-fn simp-fn zero))) (and cases (funcall search-fn cases)))))
-      (let ((exact (funcall search-fn items)) (fast (ordinary nil)))
+      (let* ((exact (first exact)) (fast (ordinary nil)) (cheap (and fast exact (< (caar fast) (caar exact)))))
         (cond ((and fast (null exact)) (append fast (ordinary t)))
-              ((and fast (< (caar fast) (caar exact))) (append fast exact))
+              ;; with no enables (core/fsticky.lisp) an exact zero has its own before the plans of every case
+              (cheap (append fast (and (null (getf (float-mode-key isa :exceptions) :traps))
+                                       (let ((zero (ordinary t))) (and zero (< (caar zero) (caar exact)) zero)))
+                             exact))
               (t exact)))))
 
   (defun fp-prune-unused-seeds (isa insn seeds guards writes &optional body-override)
@@ -2494,6 +2533,6 @@
             fp-cmp-clean fp-strip-nan-guard fp-clean-wraps fp-invalid-guard fp-inject-invalid
             fp-rm-keyword fp-canon-rm fp-unfold-first-nan fp-project-single-odd
             fp-fused-single-steps fp-fused-odd fp-odd-operation fp-fused-single fp-fused-odd-differences
-            guest-split-trap-core fp-nan-fast-core fp-nan-fast-guard-writes fp-ordinary-writes fp-ordinary-plans fp-flag-composed
+            guest-split-trap-core fp-nan-fast-core fp-nan-fast-guard-writes fp-own-nan-entry fp-conversion-entry fp-ordinary-writes fp-ordinary-plans fp-flag-composed
             fp-vmap-lane-tiles fp-cheaper-variants fp-scalar-nan-fast-expr fp-prune-unused-seeds)
           :core))
