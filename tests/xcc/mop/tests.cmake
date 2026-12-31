@@ -51,6 +51,7 @@ endforeach()
 
 # machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
+    "c6x|tic6x-eabi|own"
     "clipper|clipper-elf|own"
     "videocore|vc4-elf|own"
     "tilegx|tilegx-sysv|own"
