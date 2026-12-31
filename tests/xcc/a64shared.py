@@ -65,6 +65,7 @@ def decode_adrp_target(insn, pc):
 
 
 def verify(path, expected_needed, imports):
+    imports = ["aot_cbc_sys", *imports]
     data = open(path, "rb").read()
     assert len(data) >= 64, "ELF truncated"
     assert data[:4] == b"\x7fELF", "bad ELF magic"
@@ -236,4 +237,4 @@ def verify(path, expected_needed, imports):
 
 
 if __name__ == "__main__":
-    verify(sys.argv[1], sys.argv[2], sys.argv[3:] or ["aot_cbc_sys"])
+    verify(sys.argv[1], sys.argv[2], sys.argv[3:])

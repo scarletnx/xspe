@@ -482,7 +482,8 @@
               ((= image #xFFFFFFFF) (setq image i))
               (t (host-write-string "cbcaot: one image only") (host-newline) (setq bad 1)))
         (setq i (+ i 1))))
-    (when (and (= *aot-format* 0) (> elfout::*dyn-nlib* 0))
+    ;; imports make an executable the zero-runtime one; a shared library keeps its sys calls for the runtime it names
+    (when (and (= *aot-format* 0) (> elfout::*dyn-nlib* 0) (= *aot-shared* 0))
       (setq *aot-standalone* 1))
     (when (and (/= *aot-stack* 0)
                (or (/= *aot-format* 1) (= *aot-obj* 1) (= *aot-shared* 1) (= *aot-dos* 1) (= *aot-macho* 1)))
