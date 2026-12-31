@@ -40,6 +40,10 @@ if(WIN32)
     set(aot_link_libs -lws2_32 -lwinmm)
 else()
     set(aot_link_libs -lm -pthread)
+    # FreeBSD's linkers put a program at 200000h, inside an image of more than 2 MiB at its base 10000h
+    if(CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
+        list(APPEND aot_link_libs -Wl,--image-base=0x70000000)
+    endif()
 endif()
 execute_process(COMMAND ${CC} ${SRC}/aothost.c ${OUT}.o ${LIB} ${RESOLUTE} ${aot_link_libs} -o ${OUT}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)

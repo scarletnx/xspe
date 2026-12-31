@@ -25,6 +25,10 @@ if(WIN32)
     set(res_link_libs -lws2_32 -lwinmm)
 else()
     set(res_link_libs -lm -pthread)
+    # FreeBSD's linkers put a program at 200000h, inside an image of more than 2 MiB at its base 10000h
+    if(CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
+        list(APPEND res_link_libs -Wl,--image-base=0x70000000)
+    endif()
 endif()
 execute_process(COMMAND ${CC} ${OUT}.o ${LIB} ${RESOLUTE} ${res_link_libs} -o ${OUT}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)

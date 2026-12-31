@@ -17,6 +17,10 @@ if(WIN32)
     set(cbcaot_fmt --format=coff)
 else()
     set(link_libs -lm -pthread)
+    # FreeBSD's linkers put a program at 200000h, inside an image of more than 2 MiB at its base 10000h
+    if(CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
+        list(APPEND link_libs -Wl,--image-base=0x70000000)
+    endif()
     set(cbcaot_fmt)
 endif()
 
