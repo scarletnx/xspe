@@ -226,7 +226,7 @@
     (when (= (gsm-owned *b*) 1)
       (setq *owned* (+ *owned* 1))
       (gs-own-pages *b* *gd* (gs-prim-vertices kind)))
-    (both-set-ups *b*)
+    (both-set-ups *a*)  ; not *B*: what the set-up leaves there would hide an instruction that BY-RULES leaves out
     (by-rules *b* (if (and (>= kind 3) (>= (logand (aref (gsm-reg *b*) (+ #x40 ctx)) 2047) *wx*) (chance 6)) 1 0))
     (setq *wide* (+ *wide* (ash (gsm-whole *b*) -31))))
   nil)

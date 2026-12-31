@@ -347,7 +347,7 @@
         (if (= (gsvk:gsvk-draw g) 1)
             (progn
               (when (and (= *gs-mode* 1) (<= (gsvk:gsvk-drawn-x0) (gsvk:gsvk-drawn-x1)))
-                (gs-own-draw)))
+                (gs-own-draw))
               (if (= *gs-mode* 1) 1 2))
             ;; declined: the reference draws it, over the device's newest pages of what it reads and writes
             (progn
