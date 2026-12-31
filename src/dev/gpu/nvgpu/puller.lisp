@@ -446,6 +446,11 @@
   (mx-flush-targets)
   nil)
 
+(declaim (notinline mx-gpuown-rest))
+(defun mx-gpuown-rest ()
+  "before a page's fault takes a target back: whoever works at the presenter on another thread has ended. Here nobody does"
+  nil)
+
 (defun mx-gpuown-mbox-drain ()
   "drain any pending guest-CPU wide-memory page fault posted to the GPU-thread mailbox: overridden by gpuwb.lisp"
   nil)

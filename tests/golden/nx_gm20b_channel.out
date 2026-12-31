@@ -17,5 +17,14 @@ ok an invalidate after a table's change is seen
 ok a table an eighth of the whole ends at its last page
 ok channel 300 writes its own page
 ok and channel 1 its own
+ok the next event is the batch's end
+ok 4 ms: not after 3
+ok one microsecond early: not yet
+ok then the first doorbell's
+ok and the second's by itself, after its own 4 ms
+ok a CPU's increment is seen at once
+ok the batch's comes to it
+ok six doorbells: two had to end
+ok none is lost
 ok zero unmapped accesses
 [exit 0]

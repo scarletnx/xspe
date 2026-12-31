@@ -2069,7 +2069,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
   (the (unsigned-byte 32)
        (if (and (= *mx-gpuown-trap-enabled* 0) (= *mx-gpuown-cwb-enabled* 0))
            0
-           (let ((st (core:host-gpuown-mbox-submit ea 0)))
+           (let ((st (progn (mx-gpuown-rest) (core:host-gpuown-mbox-submit ea 0))))
              (declare (type (unsigned-byte 32) st))
              (cond
                ((= st 2) (mx-gpuown-land-or-raced ea 0))

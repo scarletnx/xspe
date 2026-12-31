@@ -104,6 +104,45 @@
               *mx-root-comp* *mx-root-tbl-3d* *mx-root-off-3d* *mx-root-tbl-comp* *mx-root-off-comp* *mx-qmd-wait-n*
               *mx-qmd-wait-ch* *mx-qmd-wait-at* *mx-xfb-reload* *mx-instance* *mx-draw-instances*))))
 
+;;; ---- the GPU beside the CPU ----------------------------------------------------------------------
+;; The channels' work is a unit (DEFUNIT, src/core/unit.lisp), so a host thread may do it while the CPUs go on. Each
+;; doorbell is a batch, whose end is *GPUCHAN-DELAY* microseconds of the machine's time after it. There the machine waits
+;; for the work, if it is not done, and only there it increments host1x's sync points by what the batch did: a guest that
+;; waits for them sees the same on every host. What the work writes to memory, its semaphores too, is there when the thread
+;; gets to it, at the batch's end at the latest: a guest that looks at them before that sees it sooner or later by the
+;; host's speed, as on a console by the GPU's. So --deterministic has no such thread.
+;; How long a batch takes the console's GPU nobody can say from its commands: that hangs on the pixels it draws. A
+;; --gpu-delay of 1000 is a model's choice, of the size of a frame of the console's menus: 1280 x 720 pixels at 16 a clock
+;; take 0.19 ms at 307.2 MHz, a handheld's clock, so it is five layers over the whole picture. A run in which the delay is
+;; shorter than the host's work is not wrong, but the machine waits for the rest.
+;; A sync point is what others than the GPU added to it (the batch has that number from its doorbell) and what the GPU did.
+
+(defconstant +gpuchan-batches+ 4)       ; that may be under way
+(defconstant +gpuchan-stale-bit+ 8)     ; in a batch's argument beside its slot: an invalidate came with it
+(declaim (type u64 *gpuchan-delay*) (type u32 *gpuchan-first* *gpuchan-n*) (type u8 *gpuchan-waits*)
+         (type (simple-array u64 (4)) *gpuchan-due*) (type (simple-array u8 (4)) *gpuchan-more*)
+         (type (simple-array u32 (768)) *gpuchan-others* *gpuchan-ends*)
+         (type (simple-array u32 (192)) *gpuchan-did* *gpuchan-landed*))
+(defparameter *gpuchan-delay* 0)        ; --gpu-delay; 0: a batch ends in the microsecond of its doorbell
+(defparameter *gpuchan-first* 0)        ; the oldest batch under way
+(defparameter *gpuchan-n* 0)            ; how many are
+(defparameter *gpuchan-waits* 0)        ; 1: a channel has work that waits
+(defparameter *gpuchan-due* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)) ; each batch's end
+(defparameter *gpuchan-more* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)) ; work waited at it
+(defparameter *gpuchan-others* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gpuchan-ends* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gpuchan-did* (make-array 192 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gpuchan-landed* (make-array 192 :element-type '(unsigned-byte 32) :initial-element 0))
+(define-run-variables *gpuchan-delay*)
+
+(declaim (notinline gpuchan-batch))
+(defunit nx-gpu
+  :body gpuchan-batch :items 4 :batch 1 :arity 2
+  :role :compute :switches 1
+  :reads (guest-memory) :writes (guest-memory fb)
+  :syncs ((due :wait-ns 20000 :late-weight 3)))
+(sched:define-unit-stream nx-gpu)
+
 (defun soc-gpu-loaded ()
   "a state was loaded: the puller's GMMU is not in it, nor what the puller derived from registers and memory"
   (setq *gpuchan-loaded* 0)
@@ -120,6 +159,10 @@
   nil)
 
 (defun soc-gpu-reset ()
+  (nx-gpu-sync)
+  (nx-gpu-stream-reset)
+  (dotimes (i 192) (setf (aref *gpuchan-did* i) 0 (aref *gpuchan-landed* i) 0))
+  (setq *gpuchan-first* 0 *gpuchan-n* 0 *gpuchan-waits* 0)
   ;; a machine that has not run a channel yet has nothing in the puller: its registers get their defaults with each
   ;; channel's binding
   (when (/= *gpuchan-as* +gpuchan-no-as+) (maxwell-reset))
@@ -136,10 +179,10 @@
 ;;; ---- the puller's hooks --------------------------------------------------------------------------
 
 (defun mx-syncpt-moved (id)
-  "the puller incremented sync point ID: so does host1x"
+  "the puller incremented sync point ID: so does host1x at the batch's end"
   (declare (type (unsigned-byte 32) id))
   (if (< id +host1x-syncpts+)
-      (th1x-incr *host1x* id)
+      (setf (aref *gpuchan-did* id) (wrap 32 (+ (aref *gpuchan-did* id) 1)))
       (when (gpuchan-say-once-p 0)
         (say 0 "nx gpu: a channel increments sync point " (udec id) ", past host1x's " (udec +host1x-syncpts+))))
   nil)
@@ -148,17 +191,11 @@
   (declare (type (unsigned-byte 32) ch))
   (if (= (aref *gpuchan-on* ch) 0) 1 0))
 
-(defun gpuchan-syncpts ()
-  "the puller's copy of host1x's sync points"
-  (let ((v (th1x-syncpt *host1x*)))
-    (dotimes (i +host1x-syncpts+) (setf (aref *sp-val* i) (aref v i))))
-  nil)
-
 ;;; ---- memory by the GPU's device address ----------------------------------------------------------
 
 (defun gpuchan-read32 (iova)
   (declare (type u64 iova))
-  (let ((pa (tgm20b-iova iova)))
+  (let ((pa (soc-gpu-iova iova)))
     (declare (type u64 pa))
     (if (= pa +tmc-fault+) 0 (dev-dma-read32 pa))))
 
@@ -171,7 +208,7 @@
 
 ;; the layouts by index: 0 big pages of 64 KiB, 1 of 128 KiB
 (defpt gpuchan-gmmu :format (dev.gpu.nvgpu:gm20b-gmmu-64k dev.gpu.nvgpu:gm20b-gmmu-128k) :storage (:bus tgm20b-pt)
-  :via (tgm20b-iova 12) :root (logand *gpuchan-as* #xFFFFFFF000) :form :fine :fault tgm20b-no-page)
+  :via (soc-gpu-iova 12) :root (logand *gpuchan-as* #xFFFFFFF000) :form :fine :fault tgm20b-no-page)
 
 (declaim (type u64 *gpuchan-run-va* *gpuchan-run-pa* *gpuchan-run-n*) (type u32 *gpuchan-run-kind*))
 (defparameter *gpuchan-run-va* 0)
@@ -210,7 +247,7 @@
     (let ((w (+ (* *gpuchan-entry* +gpuchan-region-words+) (ldb (byte 4 28) iova))))
       (declare (type u32 w))
       (setf (aref *gpuchan-regions* w) (logior (aref *gpuchan-regions* w) (wrap 64 (ash 1 (ldb (byte 6 22) iova)))))))
-  (let ((pa (if (= iova +pt-no-root+) +tmc-fault+ (tgm20b-iova iova))) (was (if (= empty 1) 0 (gmmu-translate va))))
+  (let ((pa (if (= iova +pt-no-root+) +tmc-fault+ (soc-gpu-iova iova))) (was (if (= empty 1) 0 (gmmu-translate va))))
     (declare (type u64 pa was))
     (if (= pa +tmc-fault+)
         (when (/= was 0) (gpuchan-page va pa 0))
@@ -348,7 +385,7 @@
   "channel CH's new GPFIFO entries to the puller, its address space loaded; what cannot go now is tried again"
   (declare (type u32 ch))
   (let* ((inst (ash (the u64 (ldb (byte 28 0) (aref *gpuchan-inst* ch))) 12))
-         (userd (tgm20b-iova (logior (logand (gpuchan-read32 (+ inst 8)) #xFFFFFE00)
+         (userd (soc-gpu-iova (logior (logand (gpuchan-read32 (+ inst 8)) #xFFFFFE00)
                                      (ash (the u64 (ldb (byte 8 0) (gpuchan-read32 (+ inst 12)))) 32)))))
     (declare (type u64 inst userd))
     (when (= userd +tmc-fault+) (return-from gpuchan-fetch nil))
@@ -383,42 +420,83 @@
       (dev-dma-write32 (+ userd (* 4 34)) (logand (+ get n) mask))))
   nil)
 
-(defun gpuchan-run ()
-  "every channel that may run runs until its work ends or waits"
-  (when (logbitp 1 *gm20b-chan-event*) (setq *gpuchan-stale* 1))
-  (setq *gm20b-chan-event* 0 *gpuchan-retry* 0)
-  (gpuchan-schedule)
-  (gpuchan-syncpts)
-  (setq *maxwell-ticks* (floor (* *soc-us* 3072) 5))    ; 614.4 MHz, as nvdrv's in hle
-  (dotimes (ch +channels+)
-    (when (/= (aref *gpuchan-on* ch) 0)
-      (gpuchan-fetch ch)
-      (when (/= *mx-njobs* 0)
-        ;; what waits of this address space sees its tables as they are now
-        (when (/= *gpuchan-stale* 0) (gpuchan-load-as *gpuchan-as*))
-        (maxwell-run *soc-us*))))
+(defun gpuchan-batch (us arg)
+  "every channel that may run runs until its work ends or waits, for the doorbell at US; ARG: the batch's slot, and
+   +GPUCHAN-STALE-BIT+"
+  (declare (type u64 us arg))
+  (let* ((slot (ldb (byte 2 0) arg)) (at (* slot +host1x-syncpts+)))
+    (declare (type u32 slot at))
+    (when (logbitp +gpuchan-stale-bit+ arg) (setq *gpuchan-stale* 1))
+    (setq *gpuchan-retry* 0)
+    (gpuchan-schedule)
+    (dotimes (i +host1x-syncpts+)
+      (setf (aref *sp-val* i) (wrap 32 (+ (aref *gpuchan-others* (+ at i)) (aref *gpuchan-did* i)))))
+    (setq *maxwell-ticks* (floor (* us 3072) 5))    ; 614.4 MHz, as nvdrv's in hle
+    (dotimes (ch +channels+)
+      (when (/= (aref *gpuchan-on* ch) 0)
+        (gpuchan-fetch ch)
+        (when (/= *mx-njobs* 0)
+          ;; what waits of this address space sees its tables as they are now
+          (when (/= *gpuchan-stale* 0) (gpuchan-load-as *gpuchan-as*))
+          (maxwell-run us))))
+    (dotimes (i +host1x-syncpts+) (setf (aref *gpuchan-ends* (+ at i)) (aref *gpuchan-did* i)))
+    (setf (aref *gpuchan-more* slot) (if (or (/= *mx-njobs* 0) (/= *gpuchan-retry* 0)) 1 0)))
+  nil)
+
+(defun gpuchan-land ()
+  "the end of the oldest batch: its work is done, and host1x's sync points move by what it did"
+  (nx-gpu-sync)
+  (let* ((slot *gpuchan-first*) (at (* slot +host1x-syncpts+)))
+    (declare (type u32 slot at))
+    (dotimes (i +host1x-syncpts+)
+      (let ((end (aref *gpuchan-ends* (+ at i))))
+        (dotimes (k (wrap 32 (- end (aref *gpuchan-landed* i)))) (th1x-incr *host1x* i))
+        (setf (aref *gpuchan-landed* i) end)))
+    (setq *gpuchan-waits* (aref *gpuchan-more* slot)
+          *gpuchan-first* (logand (+ slot 1) (- +gpuchan-batches+ 1)) *gpuchan-n* (- *gpuchan-n* 1)))
   (setq *gpuchan-next* (+ *soc-us* +gpuchan-poll-us+)
         ;; it may have written memory and raised host1x's line
         *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
   nil)
 
-(declaim (inline gpuchan-waits-p))
-(defun gpuchan-waits-p () (or (/= *mx-njobs* 0) (/= *gpuchan-retry* 0)))
+(defun gpuchan-ring ()
+  "a doorbell, or a look at work that waits: a batch"
+  (when (= *gpuchan-n* +gpuchan-batches+) (gpuchan-land))
+  (let* ((slot (logand (+ *gpuchan-first* *gpuchan-n*) (- +gpuchan-batches+ 1))) (at (* slot +host1x-syncpts+))
+         (v (th1x-syncpt *host1x*)) (stale (if (logbitp 1 *gm20b-chan-event*) (ash 1 +gpuchan-stale-bit+) 0)))
+    (declare (type u32 slot at stale))
+    (dotimes (i +host1x-syncpts+)
+      (setf (aref *gpuchan-others* (+ at i)) (wrap 32 (- (aref v i) (aref *gpuchan-landed* i)))))
+    (setf (aref *gpuchan-due* slot) (+ *soc-us* *gpuchan-delay*))
+    (setq *gm20b-chan-event* 0 *gpuchan-n* (+ *gpuchan-n* 1) *gpuchan-waits* 0)
+    (nx-gpu-push *soc-us* (logior slot stale)))
+  nil)
 
 (defun soc-gpu-advance ()
   "the GPU's part of SOC-ADVANCE"
-  (when (or (logbitp 0 *gm20b-chan-event*) (and (gpuchan-waits-p) (>= *soc-us* *gpuchan-next*)))
-    (gpuchan-run))
+  (when (or (logbitp 0 *gm20b-chan-event*) (and (/= *gpuchan-waits* 0) (= *gpuchan-n* 0) (>= *soc-us* *gpuchan-next*)))
+    (gpuchan-ring))
+  (loop while (and (/= *gpuchan-n* 0) (>= *soc-us* (aref *gpuchan-due* *gpuchan-first*))) do (gpuchan-land))
   nil)
 
 (defun soc-gpu-next-us (us)
   "of the next US microseconds, how many can pass at once before the GPU has work: 0 after a doorbell"
   (declare (type u64 us))
-  (cond ((logbitp 0 *gm20b-chan-event*) 0)
-        ((gpuchan-waits-p) (if (>= *soc-us* *gpuchan-next*) 0 (min us (- *gpuchan-next* *soc-us*))))
-        (t us)))
+  (let ((at (cond ((logbitp 0 *gm20b-chan-event*) 0)
+                  ((/= *gpuchan-n* 0) (aref *gpuchan-due* *gpuchan-first*))
+                  ((/= *gpuchan-waits* 0) *gpuchan-next*)
+                  (t (+ *soc-us* us)))))
+    (declare (type u64 at))
+    (if (>= *soc-us* at) 0 (min us (- at *soc-us*)))))
+
+(defun soc-gpu-rest () "nothing of the GPU's work is under way on a host thread" (nx-gpu-sync) nil)
 
 (defun soc-gpu-settle ()
   "a state is about to be saved or loaded: what the GPU drew is in memory, and no page is guarded"
+  (nx-gpu-sync)
   (mx-flush-all-targets)
   nil)
+
+(defun dev.gpu.nvgpu::mx-gpuown-rest () (unless (nx-gpu-side-p) (nx-gpu-sync)) nil)
+
+(sched:define-unit-runs)

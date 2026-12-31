@@ -813,7 +813,7 @@
          (when (and (= *bpmp-stop* 0) (= (bpmp-ccplex-off-p) 1))
            (setq *bpmp-off-valid* 1 *bpmp-off-gen* *soc-halt-gen*))))))
   (if (>= *soc-us* *bpmp-next-frame*)
-      (progn (setq *bpmp-next-frame* (+ *bpmp-next-frame* +frame-us+)) (bpmp-show) 1)
+      (progn (setq *bpmp-next-frame* (+ *bpmp-next-frame* +frame-us+)) (soc-gpu-rest) (bpmp-show) 1)
       0))
 
 ;;; ---- the display -----------------------------------------------------------------------------------

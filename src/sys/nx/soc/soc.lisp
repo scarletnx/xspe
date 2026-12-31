@@ -569,9 +569,10 @@
 ;; the GPU's channels: sys/nx/gpuchan, which has the puller, defines these again
 (declaim (notinline soc-clock-read))
 (defun soc-clock-read () "a CPU read a device that tells the time. The CCPLEX's hook; here nothing" nil)
-(declaim (notinline soc-gpu-settle soc-gpu-reset soc-gpu-advance soc-gpu-next-us soc-gpu-loaded))
+(declaim (notinline soc-gpu-settle soc-gpu-rest soc-gpu-reset soc-gpu-advance soc-gpu-next-us soc-gpu-loaded))
 (defun soc-gpu-loaded () "a save state was loaded. Here nothing" nil)
 (defun soc-gpu-reset () "the channels as at power on. Here nothing" nil)
+(defun soc-gpu-rest () "no work of the GPU's is under way on a host thread. Here nothing" nil)
 (defun soc-gpu-settle () "what the GPU drew is in memory, before a state is saved or loaded. Here nothing" nil)
 (defun soc-gpu-advance () "the channels run up to *SOC-US*. Here nothing" nil)
 (defun soc-gpu-next-us (us)
@@ -2721,6 +2722,11 @@
   "the GPU's device address through the MC's SMMU (MC_SMMU_GPU_ASID, AACh, [T210TRM] 18), +TMC-FAULT+ on a fault"
   (declare (type u64 a))
   (tmc-translate-checked *mc* #xAAC a +tmc-dir-compat+))
+
+(defun soc-gpu-iova (a)
+  "TGM20B-IOVA for the channels' work (sys/nx/gpuchan), which may be on a host thread of its own"
+  (declare (type u64 a))
+  (tmc-translate-in *mc* #xAAC a +tmc-dir-compat+ 1))
 
 (defun soc-gpu-region-digest (a)
   "a digest of what translates the 4 MiB of the GPU's device addresses that hold A (TMC-REGION-DIGEST)"

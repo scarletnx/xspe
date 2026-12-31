@@ -56,12 +56,13 @@
 (defparameter *opt-mod* arg-none)
 (defparameter *opt-mods-dir* arg-none)
 (defparameter *opt-firmware* arg-none)
-(declaim (type u64 *opt-watch* *opt-watch-pa* *opt-a57-rate* *opt-a57-turn* *opt-a57-span*))
+(declaim (type u64 *opt-watch* *opt-watch-pa* *opt-a57-rate* *opt-a57-turn* *opt-a57-span* *opt-gpu-delay*))
 (defparameter *opt-watch* 0)
 (defparameter *opt-watch-pa* 0)
 (defparameter *opt-a57-rate* 1)
 (defparameter *opt-a57-turn* 128)
 (defparameter *opt-a57-span* 64)
+(defparameter *opt-gpu-delay* 1000)          ; src/sys/nx/gpuchan says why so many
 (declaim (type u64 *opt-rails*))
 (defparameter *opt-rails* 0)                  ; 0 joycons, 1 none
 (declaim (type u64 *opt-ldn-addr*))
@@ -89,6 +90,7 @@
      (:number "--a57-turn" *opt-a57-turn* "N" "instructions a Cortex-A57 core runs before the next one at work has its turn (default 128; 1: the finest order)" :range (1 65536))
      (:number "--a57-span" *opt-a57-span* "US" "microseconds that Cortex-A57 cores at work run in one go while nothing is due (default 64; 1: each by itself)" :range (1 4096))
      (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the next event counted)")
+     (:number "--gpu-delay" *opt-gpu-delay* "US" "microseconds from a doorbell to the end of its work, as the guest sees it: so long the GPU's work may take beside the CPUs, on a host thread (default 1000; 0: at once, the CPUs wait)" :range (0 16000))
      (:flag "--no-gpuwb" *opt-no-gpuwb* "what the GPU draws goes to memory at each of its semaphores, not when somebody touches it or never")))
   (t (define-machine-options "IMAGE: a Switch program: an NRO, an NSP or XCI (read in place, with the keys), or an ExeFS folder (main.npdm, main, subsdk*)"
        (:path "--keys" *opt-keys* "FILE" "prod.keys, read in place (default: ScarletNX's, in its data folder, else ~/.switch's)")
@@ -110,11 +112,22 @@
   (when (build-has :services)
     `(setq ,(find-symbol "*LDN-ADDR-LOOP*" "OS.HORIZON.SERVICE") (if (= *opt-ldn-addr* 1) 1 0))))
 
+;; the GPU's work on a host thread, unless the run is --deterministic or the work is done at once (--gpu-delay 0). The guest's
+;; CPUs take turns on this one, so their barriers stay as they are
+(defmacro nx-start-gpu ()
+  (when (and (build-has :boot-direct) (build-has :threads-host))
+    (flet ((of (name package) (or (find-symbol name package) (error "no ~A in ~A" name package))))
+      `(progn (,(of "SCHED-CONC-SET-DETERMINISTIC" "SCHED") (if (or (= *opt-deterministic* 1) (= *opt-gpu-delay* 0)) 1 0))
+              (,(of "SCHED-HOST-SET" "SCHED") (if (or (= *opt-deterministic* 1) (= *opt-gpu-delay* 0)) 0 1))
+              (setq core::*guests-at-once* 0)
+              (,(of "NX-GPU-THREAD-START" "SYS.NX.GPUCHAN"))))))
+
 (defmacro nx-apply-a57-rate ()
   (when (build-has :boot-direct)
     `(setq ,(find-symbol "*CCPLEX-RATE*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-rate*)
            ,(find-symbol "*CCPLEX-QUANTUM*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-turn*)
-           ,(find-symbol "*CCPLEX-SPAN*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-span*))))
+           ,(find-symbol "*CCPLEX-SPAN*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-span*)
+           ,(find-symbol "*GPUCHAN-DELAY*" "SYS.NX.GPUCHAN") *opt-gpu-delay*)))
 
 (defmacro nx-apply-idle-skip ()
   (cond
@@ -280,6 +293,7 @@
   (nx-apply-ldn)
   (nx-apply-a57-rate)
   (nx-apply-idle-skip)
+  (nx-start-gpu)
   (nx-apply-bpmp-show)
   (nx-apply-rails)
   (setq *a64-watch-va* *opt-watch* *a64-watch-pa* *opt-watch-pa*)

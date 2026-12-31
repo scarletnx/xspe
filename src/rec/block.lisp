@@ -279,9 +279,11 @@
   "rec-stop-world and rec-resume-world: while the region is reset, every
    other host thread that runs blocks stops, through the thread machinery's
    stop-the-world (src/core/sched, loaded before the recompiler); a build without
-   it runs blocks on one thread, and they do nothing"
-  (let ((stop (and (find-package :sched) (find-symbol "SCHED-STOP-WORLD" :sched)))
-        (resume (and (find-package :sched) (find-symbol "SCHED-RESUME-WORLD" :sched))))
+   it, or whose guest's threads are not the machinery's (:boot-direct: the console's
+   own kernel runs, and units alone have host threads), runs blocks on one thread,
+   and they do nothing"
+  (let ((stop (and (not (build-has :boot-direct)) (find-package :sched) (find-symbol "SCHED-STOP-WORLD" :sched)))
+        (resume (and (not (build-has :boot-direct)) (find-package :sched) (find-symbol "SCHED-RESUME-WORLD" :sched))))
     `(progn
        (defun rec-stop-world () ,(if stop `(,stop) nil) nil)
        (defun rec-resume-world () ,(if resume `(,resume) nil) nil))))
