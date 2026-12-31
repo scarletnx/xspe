@@ -1432,6 +1432,10 @@
        (host-console-error 0)
        (host-exit-status 3))))
 
+(declaim (type u8 *rec-world-stopped*))
+(defparameter *rec-world-stopped* 0
+  "1 when the caller already quiesced all other guest/host threads under its own lock (e.g. runtime PRX load)")
+
 (defun rec-room (gen cause)
   "after a translation dropped its block for CAUSE (rec-full-cause), the
    table at generation GEN: every other host thread that runs blocks stops
@@ -1441,11 +1445,17 @@
    next translation's. The lookup then translates it again"
   (declare (type u32 gen) (type u8 cause))
   (rec-room-owned cause)
-  (rec-stop-world)
-  (rec-lock)
-  (when (= *rec-gen* gen) (rec-reset-for cause))
-  (host-rec-unlock)
-  (rec-resume-world)
+  (if (= *rec-world-stopped* 0)
+      (progn
+        (rec-stop-world)
+        (rec-lock)
+        (when (= *rec-gen* gen) (rec-reset-for cause))
+        (host-rec-unlock)
+        (rec-resume-world))
+      (progn
+        (rec-lock)
+        (when (= *rec-gen* gen) (rec-reset-for cause))
+        (host-rec-unlock)))
   nil)
 
 (defmacro define-rec-region-grant ()
@@ -1731,19 +1741,27 @@
 (declaim (notinline rec-drop-lines))
 (defun rec-drop-lines () "a guest that names no lines (DEFINE-REC-LINES-GONE) has none to drop" nil)
 
+(defun rec-drop-stale-quiesced ()
+  "Drop stale blocks when all other guest/host threads are already quiesced by the caller (takes rec-lock only)."
+  (rec-lock)
+  (unless (= *rec-stale* 0)              ; another thread that saw it too may have dropped them by now
+    (if (= *rec-gone-all* 1) (rec-reset) (progn (rec-drop-lines) (setq *rec-prelink-qn* 0)))
+    (setq *rec-stale* 0 *rec-gone-all* 0 *rec-gone-n* 0))
+  (host-rec-unlock)
+  nil)
+
 (defun rec-drop-stale ()
   "every block dropped, as rec-room drops them (the other host threads stopped, the translation lock held), when
    guest code went since the last drop, or the blocks of the lines that wait (REC-CODE-LINE-GONE). The table is
    keyed by address alone and the exits' cells link blocks by address: a block of code that went, or a cell into
    it, would run in place of the code that comes to the same addresses later (a PRX unloaded, ldr:ro's next NRO
    there)"
-  (rec-stop-world)
-  (rec-lock)
-  (unless (= *rec-stale* 0)              ; another thread that saw it too may have dropped them by now
-    (if (= *rec-gone-all* 1) (rec-reset) (progn (rec-drop-lines) (setq *rec-prelink-qn* 0)))
-    (setq *rec-stale* 0 *rec-gone-all* 0 *rec-gone-n* 0))
-  (host-rec-unlock)
-  (rec-resume-world)
+  (if (= *rec-world-stopped* 0)
+      (progn
+        (rec-stop-world)
+        (rec-drop-stale-quiesced)
+        (rec-resume-world))
+      (rec-drop-stale-quiesced))
   nil)
 
 (defun rec-commit-block (key n entry mask &optional (cell 0) (hook 0))

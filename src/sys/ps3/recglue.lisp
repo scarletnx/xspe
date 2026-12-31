@@ -28,7 +28,12 @@
 (defun ps3-rec-built () 1)
 (defun ps3-spu-rec-on () (with-spu-rec (if (= rec::*spu-rec-enabled* 0) 0 1) 0))
 (defun ps3-spu-lockstep-on () (with-spu-rec (if (= rec::*spu-rec-lockstep* 0) 0 1) 0))
-(defun ps3-rec-reset () (rec:rec-reset) nil)
+(defun ps3-rec-reset ()
+  (rec:rec-reset)
+  (with-ppu-disc
+    (setq *ps3-pretrans-rem* (rec::rec-pretrans-budget)
+          sys.ps3.lv2:*prx-pretrans-runtime* (if (= rec:*rec-enabled* 0) 0 1)))
+  nil)
 
 (defun ps3-rec-status ()
   "the code cache's part of the control mode's status line: KiB in use (the PPU's blocks are found by address,
@@ -117,14 +122,17 @@
     (when (and (/= start 0) (< start end))
       (let ((p start))
         (declare (type u32 p))
-        (loop while (< p end) do
+        (loop while (<= (+ (the u64 p) 28) (the u64 end)) do
           (let ((nfunc (guest-ref sys.ps3.lv2::prx-lib sys.ps3.lv2::num-func p))
                 (addrs (guest-ref sys.ps3.lv2::prx-lib sys.ps3.lv2::addrs p))
                 (next (sys.ps3.lv2:prx-libent-next p)))
             (declare (type u32 nfunc addrs next))
-            (when (and (/= addrs 0) (> nfunc 0))
+            (when (and (/= addrs 0) (= (logand addrs 3) 0) (> nfunc 0))
               (dotimes (i nfunc)
-                (ps3-seed-opd (mem-read 32 (+ addrs (* 4 i))) tlo thi)))
+                (let ((a (+ (the u64 addrs) (* 4 (the u64 i)))))
+                  (declare (type u64 a))
+                  (when (>= a #xFFFFFFFC) (return))
+                  (ps3-seed-opd (mem-read 32 (wrap 32 a)) tlo thi))))
             (when (<= next p) (return))
             (setq p next))))))
   nil)
@@ -278,15 +286,20 @@
     0))
 
 (defun sys.ps3.lv2:prx-on-loaded (slot)
-  "Quiesce other host threads under sched_lock and pre-translate newly loaded PRX SLOT from disk cache or CFG."
+  "Quiesce other host threads under sched_lock, drain any pending stale-code drops without rec-stop-world
+   re-entrancy, and pre-translate newly loaded PRX SLOT from disk cache or CFG."
   (declare (type u32 slot))
   (with-ppu-disc
     (when (and (/= rec:*rec-enabled* 0) (> *ps3-pretrans-rem* 0))
       (let ((held (sched:sched-quiesce-unlocked))
             (done 0))
         (declare (type u32 held done))
+        (setq rec::*rec-world-stopped* 1)
+        (unless (= rec::*rec-stale* 0)
+          (rec::rec-drop-stale-quiesced))
         (setq done (ps3-pretranslate-prx-slot slot *ps3-pretrans-rem*)
-              *ps3-pretrans-rem* (if (>= done *ps3-pretrans-rem*) 0 (- *ps3-pretrans-rem* done)))
+              *ps3-pretrans-rem* (if (>= done *ps3-pretrans-rem*) 0 (- *ps3-pretrans-rem* done))
+              rec::*rec-world-stopped* 0)
         (sched:sched-unquiesce-unlocked held)
         (when (> done 0)
           (say 2 "ps3: pre-translated PRX slot " (udec slot) ": " (udec done) " blocks ("

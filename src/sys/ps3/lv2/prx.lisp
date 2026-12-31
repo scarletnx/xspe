@@ -109,6 +109,7 @@
 (defparameter *prx-seg-type* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prx-seg-flags* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prx-pretrans-runtime* 0)
+(define-run-variables *prx-pretrans-runtime*)
 ;; A process can register libent entries before their first importer exists. Keep their addresses in
 ;; registration order so a later load sees the same bindings as a module present at registration.
 (defconstant prx-registration-limit 256)
