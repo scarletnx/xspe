@@ -39,11 +39,13 @@
 #include <pthread.h>
 #include <stdint.h>
 
-#if defined(__GNUC__)
+/* CTIL_POOL_OWN: each thread has its own. A compiler that has neither word stops here: with one variable for all threads
+ * every worker would have the same number, and write into the same worker's place. xcc says no __GNUC__ */
+#if defined(__GNUC__) || defined(__xspe_cc__)
 #define CTIL_POOL_OWN __thread
 #define CTIL_POOL_FN static __attribute__((unused)) /* a user may take only some */
 #else
-#define CTIL_POOL_OWN
+#define CTIL_POOL_OWN _Thread_local
 #define CTIL_POOL_FN static
 #endif
 
@@ -103,7 +105,7 @@ CTIL_POOL_FN void ctil_pool_forget(void)
 typedef void (*ctil_pool_fn)(void *ctx, uint32_t i);
 
 /* 32-bit x86 has a structure's 8-byte fields on 4 bytes, and its atomic access to them wants 8 */
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__xspe_cc__)
 #define CTIL_POOL_WHOLE8 __attribute__((aligned(8)))
 #else
 #define CTIL_POOL_WHOLE8

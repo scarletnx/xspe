@@ -23,18 +23,18 @@
 
 GPU_TL_FN uint64_t gpu_tl_atomic_load_u64(const uint64_t *p)
 {
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
 	return __atomic_load_n(p, __ATOMIC_ACQUIRE);
 #elif defined(_MSC_VER)
 	return (uint64_t)_InterlockedCompareExchange64((volatile __int64 *)p, 0, 0);
 #else
-	return *p;
+#error "gpu_timeline.h: no atomic load is named for this compiler"
 #endif
 }
 
 GPU_TL_FN int gpu_tl_atomic_cas_u64(uint64_t *p, uint64_t *expected, uint64_t desired)
 {
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
 	return __atomic_compare_exchange_n(p, expected, desired, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
 #elif defined(_MSC_VER)
 	__int64 exp = (__int64)(*expected);
@@ -44,12 +44,7 @@ GPU_TL_FN int gpu_tl_atomic_cas_u64(uint64_t *p, uint64_t *expected, uint64_t de
 	*expected = (uint64_t)prev;
 	return 0;
 #else
-	if (*p == *expected) {
-		*p = desired;
-		return 1;
-	}
-	*expected = *p;
-	return 0;
+#error "gpu_timeline.h: no atomic compare-and-swap is named for this compiler"
 #endif
 }
 

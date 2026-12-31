@@ -1186,7 +1186,7 @@ void pass_preamble(FILE *out)
 		     "#endif\n"
 		     "#ifndef CTIL_PAR_WORKER\n#define CTIL_PAR_WORKER() 0u\n#endif\n"
 		     "#ifndef CTIL_MEMO_LOAD\n"
-		     "#if defined(__GNUC__) || defined(__clang__)\n"
+		     "#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)\n"
 		     "#define CTIL_MEMO_LOAD(p) __atomic_load_n((p), __ATOMIC_RELAXED)\n"
 		     "#define CTIL_MEMO_STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELAXED)\n"
 		     "#else\n"
