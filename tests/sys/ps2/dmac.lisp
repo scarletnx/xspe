@@ -97,10 +97,12 @@
              (check (format nil "fromSPR interleaved, skip ~D, transfer ~D, count ~D" sqwc tqwc qwc)
                     (list (numbers-at #'ram-at #x500 32) (spr-regs 8))
                     (list (loop for q below 32 collect (position q mem)) end))))
-  (io-write32 #x1000E030 1)
+  ;; D_SQWC 0: the console's channel moves the 1024 quadwords and ends (the program's own clearing of the scratchpad)
+  (io-write32 #x1000E030 0)
   (fill-numbered #'spr-at #x500) (fill-numbered #'ram-at #x900)
-  (spr-start 8 #x8 (ram-at 0) 3 0)
-  (check "transfer 0: nothing moved, STR stays set" (list (count nil (numbers-at #'ram-at #x500 32)) (spr-regs 8)) '(32 (1 0 0 3 0)))
+  (spr-start 9 #x8 (ram-at 0) 1024 0)
+  (check "toSPR interleaved, skip 0, transfer 0, count 1024: all moved, ended"
+         (list (numbers-at #'spr-at #x900 32) (spr-regs 9)) (list (loop for q below 32 collect q) '(0 0 #x4000 0 0)))
   (io-write32 #x1000D000 0)
   ;; the other channels have no interleave mode: said, with the channel and its CHCR
   (io-write32 #x10008010 #x80000) (io-write32 #x10008020 1) (io-write32 #x10008000 #x109)

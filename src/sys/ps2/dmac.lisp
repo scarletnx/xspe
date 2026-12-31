@@ -31,9 +31,10 @@
 ;;;; is where the data go: 0 cnts (stall control), 1 cnt, 7 end. In
 ;;;; interleave mode fromSPR and toSPR move TQWC quadwords (D_SQWC bits
 ;;;; 16-23) and go over SQWC (0-7) in memory, in turn; MADR has gone over the
-;;;; last ones too at the end, and a TQWC of 0 never ends ([PS2AUTOTESTS]
-;;;; dma/spr/interleave). A mode that a channel has not here is said
-;;;; (DMA-MODES).
+;;;; last ones too at the end. A TQWC of 0 is taken as 256: a console ends 1024
+;;;; quadwords with it and hangs on 1, as it does on 2 with a TQWC of 4
+;;;; ([PS2AUTOTESTS] dma/spr/interleave; that it is 256 is an inference). A mode
+;;;; that a channel has not here is said (DMA-MODES).
 ;;;;
 ;;;; A VIF channel stops where its VIF stalls (a code with the interrupt
 ;;;; bit, vu.lisp), STR still set, MADR and QWC at the data left, and goes on
@@ -232,19 +233,14 @@
 
 (defun dma-interleave (ch)
   "run channel CH, 8 or 9, in interleave mode: TQWC quadwords, then MADR goes over SQWC more, after the last ones
-   too, until QWC are moved; SADR has no gaps -> 1, or 0 with a TQWC of 0, where the console's channel never ends:
-   it stands with STR set"
+   too, until QWC are moved; SADR has no gaps; a TQWC of 0 is 256 (the header) -> 1"
   (declare (type (unsigned-byte 8) ch))
-  (let* ((sqwc (io-reg #x1000E030)) (skip (ldb (byte 8 0) sqwc)) (tqwc (ldb (byte 8 16) sqwc)))
-    (declare (type (unsigned-byte 32) sqwc skip tqwc))
+  (let* ((sqwc (io-reg #x1000E030)) (skip (ldb (byte 8 0) sqwc)) (n (ldb (byte 8 16) sqwc)) (tqwc (if (= n 0) 256 n)))
+    (declare (type (unsigned-byte 32) sqwc skip n tqwc))
     (loop
       (let* ((left (d-qwc ch)) (k (min left tqwc)))
         (declare (type (unsigned-byte 32) left k))
         (when (= left 0) (return 1))
-        (when (= k 0)
-          (gif-say-once 16 "dmac: channel " (udec ch) " in interleave mode with D_SQWC " (hex sqwc 8)
-                        ", TQWC 0: the channel stands, STR set (said once)")
-          (return 0))
         (setf (d-qwc ch) k)
         (if (= ch 8) (dma-from-spr) (dma-send 9))
         (setf (d-madr ch) (wrap 32 (+ (d-madr ch) (ash skip 4)))

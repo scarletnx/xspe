@@ -38,8 +38,7 @@ ok toSPR interleaved, skip 3, transfer 3, count 9
 ok fromSPR interleaved, skip 3, transfer 3, count 9
 ok toSPR interleaved, skip 14, transfer 1, count 2
 ok fromSPR interleaved, skip 14, transfer 1, count 2
-dmac: channel 8 in interleave mode with D_SQWC 00000001, TQWC 0: the channel stands, STR set (said once)
-ok transfer 0: nothing moved, STR stays set
+ok toSPR interleaved, skip 0, transfer 0, count 1024: all moved, ended
 dmac: channel 0 started with CHCR 00000109: MOD 2 is not modelled there, it runs in normal mode (said once a channel)
 ok VIF0 with MOD 2: said
 [exit 0]
