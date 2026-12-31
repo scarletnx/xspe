@@ -221,6 +221,8 @@ xspe_eval_test(isel_prove_multi ${isel_ppcx86_lisp} ${isel_ppu_plans} ${CMAKE_CU
 set_property(TEST isel_egraph isel_prove_multi APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 # bv-mul (src/isel/prove.lisp): a product asked modulo 2^n and asked exactly is one free value, whichever comes first
 xspe_eval_test(isel_oneprod ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/oneprod.lisp)
+# bv-eq (src/isel/prove.lisp): two sums of one base are compared up to the first bit that cannot agree, no further
+xspe_eval_test(isel_eqearly ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/eqearly.lisp)
 # architectural (undefined w) refinement soundness and PPU divw/mffs SAT proofs (#2439)
 add_test(NAME isel_undef_refine
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_undef_refine.rsp --eval ${xspe_ctil_cache_args}

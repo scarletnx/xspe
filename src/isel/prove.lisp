@@ -644,10 +644,10 @@
                 res))))))
 
   (defun bv-eq (a b)
-    "the literal a = b"
-    (let ((r 1))
-      (dotimes (i (max (length a) (length b)) r)
-        (setq r (aig-and r (logxor 1 (aig-xor (bv-bit a i) (bv-bit b i))))))))
+    "the literal a = b: 0, and no node for the bits above, from the first bit in which they cannot agree"
+    (loop with r = 1 for i below (max (length a) (length b)) until (eql r 0)
+          do (setq r (aig-and r (logxor 1 (aig-xor (bv-bit a i) (bv-bit b i)))))
+          finally (return r)))
 
   (defun bv-lt (a b)
     "the literal a < b (signed, exact vectors)"
@@ -2125,23 +2125,23 @@
     (let ((r 1))
       (flet ((file (kind)
                (loop for (k . v) in *prove-inputs*
-                     when (and (consp k) (eq (car k) kind) (register-number (second k)))
-                       collect (cons (register-number (second k)) v)))
+                     for n = (and (consp k) (eq (car k) kind) (register-number (second k)))
+                     when n collect (cons n v)))
              (rf-files ()
                ;; (:rf F n) inputs, one group per file F
                (let ((groups nil))
                  (loop for (k . v) in *prove-inputs*
-                       when (and (consp k) (eq (car k) :rf) (cddr k) (register-number (third k)))
-                         do (let ((g (assoc (second k) groups)))
-                              (if g
-                                  (push (cons (register-number (third k)) v) (cdr g))
-                                  (push (list (second k) (cons (register-number (third k)) v)) groups))))
+                       for n = (and (consp k) (eq (car k) :rf) (cddr k) (register-number (third k)))
+                       when n do (let ((g (assoc (second k) groups)))
+                                   (unless g (push (setq g (list (second k))) groups))
+                                   (push (cons n v) (cdr g))))
                  (mapcar #'cdr groups))))
         (dolist (bytes (append (list *prove-bytes* (file :reg)) (mapcar #'cdr *prove-space-bytes*) (rf-files)) r)
           (loop for (b1 . rest) on bytes
                 do (dolist (b2 rest)
-                     (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))
-                                                (bv-eq (cdr b1) (cdr b2)))))))))))
+                     (let ((same (bv-eq (car b1) (car b2))))
+                       (unless (eql same 0)
+                         (setq r (aig-and r (aig-or (logxor 1 same) (bv-eq (cdr b1) (cdr b2)))))))))))))
 
   (defun bv-value (v)
     "V's value in the last model"
