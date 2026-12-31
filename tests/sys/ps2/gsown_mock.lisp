@@ -50,7 +50,7 @@
 (defun gsvk-clut-read (g) (declare (type gsm g) (ignore g)) 0)
 (defun gsvk-upload-pages (g p n)
   (declare (type gsm g) (type u32 p n) (ignore g p))
-  (setq *mock-uploads* (+ *mock-uploads* n)) nil)
+  (setq *mock-uploads* (+ *mock-uploads* n)) n)
 (defun gsvk-read-older-pages (g want older)
   (declare (type gsm g) (type (simple-array (unsigned-byte 8) (512)) want older) (ignore g))
   (setq *mock-reads* (+ *mock-reads* 1))

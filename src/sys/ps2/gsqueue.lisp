@@ -130,16 +130,41 @@
 
 ;;; ---- page uploads, readbacks, and host-to-local transfer queue --------------------------------------
 
-(defun gsvk-upload-pages (g first n)
-  (declare (type gsm g) (type u32 first n))
-  (when (and (= (gv-open *gv*) 1) (> n 0))
-    (gsvk-xfer-flush)
-    (batch-flush *gv* +why-upload+)
-    (let* ((m (gsm-mem g)) (at (present-raster-upload-begin 1024 (* 2 n))))
-      (present-raster-put-pages at m (* first 2048) (* n 2048))
-      (present-raster-upload 0 (* 2 first) 1024 (* 2 n) at)
-      (setf (gv-uploaded *gv*) (+ (gv-uploaded *gv*) n))))
+(declaim (type u8 *gsq-no-room-said*))
+(defvar *gsq-no-room-said* 0)
+
+(defun gsq-no-room (bytes)
+  "the presenter's upload room refused BYTES that no part of goes: said once"
+  (declare (type u32 bytes))
+  (when (= *gsq-no-room-said* 0)
+    (setq *gsq-no-room-said* 1)
+    (host-write-string "gs: the presenter has no upload room for ") (host-write-udec bytes)
+    (host-write-string " bytes; the device's memory is left without them") (host-newline))
   nil)
+
+(defun gsvk-upload-pages (g first n)
+  "the GS's pages [FIRST, FIRST + N) to the device -> how many went, N unless the presenter's upload room refused
+   one. A run that the room does not hold at once goes in halves of halves."
+  (declare (type gsm g) (type u32 first n))
+  (when (or (/= (gv-open *gv*) 1) (= n 0))
+    (return-from gsvk-upload-pages n))
+  (gsvk-xfer-flush)
+  (batch-flush *gv* +why-upload+)
+  (let ((m (gsm-mem g)) (done 0) (part n))
+    (declare (type u32 done part))
+    (loop while (< done n) do
+      (setq part (min part (- n done)))
+      (let ((p (+ first done)) (at (present-raster-upload-begin 1024 (* 2 part))))
+        (declare (type u32 p at))
+        (cond ((/= at #xFFFFFFFF)
+               (present-raster-put-pages at m (* p 2048) (* part 2048))
+               (present-raster-upload 0 (* 2 p) 1024 (* 2 part) at)
+               (setq done (+ done part)))
+              ((> part 1) (setq part (ash part -1)))
+              (t (gsq-no-room 8192)
+                 (setq n done)))))
+    (setf (gv-uploaded *gv*) (+ (gv-uploaded *gv*) done))
+    done))
 
 (defun gsvk-xfer-pages (pages value)
   (declare (type (simple-array (unsigned-byte 8) (512)) pages) (type u8 value))
@@ -1029,6 +1054,8 @@
   (when (= (gv-open *gv*) 1)
     (gsvk-xfer-flush) (batch-flush *gv* +why-put+)
     (let ((at (present-raster-upload-begin 256 1)) (c (gsm-clut g)))
-      (present-raster-put-words at c 0 256)
-      (present-raster-upload 0 (gv-crow *gv*) 256 1 at)))
+      (if (= at #xFFFFFFFF)
+          (gsq-no-room 1024)
+          (progn (present-raster-put-words at c 0 256)
+                 (present-raster-upload 0 (gv-crow *gv*) 256 1 at)))))
   nil)

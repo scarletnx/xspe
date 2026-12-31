@@ -233,7 +233,11 @@
   "VRAM's rectangle (in VRAM) to the presenter's copy"
   (declare (type u32 x y w h))
   (let ((at (present:present-raster-upload-begin w h)) (o 0))
-    (declare (type u32 o))
+    (declare (type u32 at o))
+    (when (= at #xFFFFFFFF)
+      (host-write-string "ps1: the presenter has no upload room for VRAM's ") (host-write-udec w)
+      (host-write-string " x ") (host-write-udec h) (host-write-string " texels; its copy keeps the old ones") (host-newline)
+      (return-from raster-upload nil))
     (dotimes (j h)
       (dotimes (i w)
         (present:present-raster-put16 (+ at o) (vram-ref *gpu* (+ x i) (+ y j)))

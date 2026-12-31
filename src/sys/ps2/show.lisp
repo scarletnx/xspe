@@ -247,7 +247,9 @@
             (loop while (and (< q 512) (= (aref *gs-newer* q) 1)) do
               (setf (aref *gs-newer* q) 0)
               (setq q (+ q 1)))
-            (gsvk:gsvk-upload-pages *gsm* p (- q p))
+            (let ((went (gsvk:gsvk-upload-pages *gsm* p (- q p))))
+              ;; what the presenter had no room for stays newer here
+              (loop for r from (+ p went) below q do (setf (aref *gs-newer* r) 1) (setq *gs-any-newer* 1)))
             (setq p q)))))
   nil)
 

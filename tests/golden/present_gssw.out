@@ -1,5 +1,6 @@
 present: the graph interpreter (swgrvraster.lisp) draws here, the slow reference: no SPU runs the graphs
 gsvk-open: 0, pipelines 6
+upload of all 512 pages at once: 512 pages went, 0 words apart
 upload pages 0..1: 0 words apart
 transfers (32+16-bit): 0 words apart
 clut load+read: rc 0, 0 entries apart

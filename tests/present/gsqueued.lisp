@@ -22,7 +22,7 @@
   (let ((p 0))
     (loop while (< p 512) do
       (if (= (aref *newer* p) 0) (incf p)
-          (let ((q p)) (loop while (and (< q 512) (< (- q p) 128) (= (aref *newer* q) 1)) do (setf (aref *newer* q) 0) (incf q)) (gsvk-upload-pages *g* p (- q p)) (setq p q))))))
+          (let ((q p)) (loop while (and (< q 512) (= (aref *newer* q) 1)) do (setf (aref *newer* q) 0) (incf q)) (gsvk-upload-pages *g* p (- q p)) (setq p q))))))
 
 (defvar *had* nil "((rule or way) . primitives that had it)")
 (defun had (what) (let ((e (assoc what *had* :test #'equal))) (if e (incf (cdr e)) (push (cons what 1) *had*))))

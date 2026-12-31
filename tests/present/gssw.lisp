@@ -75,6 +75,15 @@
 (present-open 64 64 2)
 (format t "gsvk-open: ~D, pipelines ~D~%" (gsvk-open) present::*swg-npipes*)
 
+;; 0. All 512 pages at once, more than the upload room holds; then all of them zero again, as the rest finds them
+(let ((m (gsm-mem *g*)))
+  (dotimes (i 1048576)
+    (setf (aref m i) (wrap 32 (* i #x9E3779B1))))
+  (format t "upload of all 512 pages at once: ~D pages went" (gsvk-upload-pages *g* 0 512))
+  (format t ", ~D words apart~%" (compare-pages 0 512))
+  (fill m 0)
+  (gsvk-upload-pages *g* 0 512))
+
 ;; 1. Page upload + readback (pages 0..1)
 (let ((m (gsm-mem *g*)))
   (dotimes (i (* 2 2048))
