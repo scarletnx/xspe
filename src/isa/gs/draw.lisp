@@ -144,7 +144,7 @@
                     ,@(loop for v in vars for i from 0 collect `(= ,v (aref ,seen ,i))))
                0
                (progn
-                 (setf (gd-kept ,d) 1 (gd-serial ,d) (wrap 32 (+ (gd-serial ,d) 1))
+                 (setf (gd-kept ,d) 1 (gd-serial ,d) (if (= (gd-serial ,d) #xFFFFFFFF) 1 (+ (gd-serial ,d) 1))
                        ,@(loop for v in vars for i from 0 append `((aref ,seen ,i) ,v)))
                  ,@(sublis (mapcar #'cons forms vars) body :test #'equal)
                  1)))))))

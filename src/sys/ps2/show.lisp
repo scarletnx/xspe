@@ -207,6 +207,7 @@
     (setq *gs-any-newer* 1)
     ;; a transfer the state was saved in the middle of: the reference stores the rest of its pixels
     (setf (gsm-xfer-there *gsm*) 0)
+    (gsvk:gsvk-forget)
     (gsvk:gsvk-clut-put *gsm*))
   nil)
 

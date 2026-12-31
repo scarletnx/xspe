@@ -21,7 +21,7 @@
            #:*mock-fbp* #:*mock-z* #:*mock-zbp*
            #:gsvk-open #:gsvk-clut-put #:gsvk-clut-load #:gsvk-clut-read
            #:gsvk-upload-pages #:gsvk-read-older-pages #:gsvk-xfer-pages
-           #:gsvk-pages-of #:gsvk-pages-needed #:gsvk-draw
+           #:gsvk-pages-of #:gsvk-pages-needed #:gsvk-draw #:gsvk-forget
            #:gsvk-drawn-x0 #:gsvk-drawn-y0 #:gsvk-drawn-x1 #:gsvk-drawn-y1
            #:gsvk-drawn-fbp #:gsvk-drawn-fbw #:gsvk-drawn-fpsm
            #:gsvk-drawn-z #:gsvk-drawn-zbp #:gsvk-drawn-zpsm
@@ -51,6 +51,7 @@
 
 (defun gsvk-open () 0)
 (defun gsvk-clut-put (g) (declare (type gsm g) (ignore g)) nil)
+(defun gsvk-forget () nil)
 (defun gsvk-clut-load (csm bp bw psm x y four base)
   (declare (type u8 csm psm four) (type u32 bp bw x y base) (ignore csm bp bw psm x y four base)) 1)
 (defun gsvk-clut-read (g) (declare (type gsm g) (ignore g)) 0)

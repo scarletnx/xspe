@@ -8,7 +8,7 @@
 
 (defpackage :gsvk
   (:use :cl :core :isa.gs :present)
-  (:export #:gsvk-open #:gsvk-open-p #:gsvk-upload-pages #:gsvk-draw #:gsvk-pages-of #:gsvk-drawn #:gsvk-declined
+  (:export #:gsvk-open #:gsvk-open-p #:gsvk-upload-pages #:gsvk-draw #:gsvk-forget #:gsvk-pages-of #:gsvk-drawn #:gsvk-declined
            #:gsvk-page-mark #:gsvk-pages-clear
            #:gsvk-declined-sampling #:gsvk-declined-targets #:gsvk-pages-needed #:gsvk-bands #:gsvk-paged #:gsvk-copied
            #:gsvk-near-p #:gsvk-near-kind-p #:gsvk-page-kind

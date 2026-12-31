@@ -19,6 +19,7 @@
 ;; batch for A to C, a batch for D, a batch for E (one dispatch each before the batches: 801). Lowered with
 ;; the unix and vulkan resolutes and run on the real device (gpu.cmake); prints SKIP without one or without
 ;; shaderInt64 and shaderFloat64.
+;; Last, three sprites around a save state's load (LOADED), the memory compared again.
 
 (defpackage :present-gsbatch-test
   (:use :cl :core :isa.gs :present :gsvk))
@@ -136,6 +137,32 @@
     (gs-write *g* #x03 (logior (+ (* 16 (+ u w)) 8) (ash (+ (* 16 (+ v h)) 8) 16)))
     (gs-write *g* #x05 (logior (* 16 (+ 2048 x w)) (ash (* 16 (+ 2048 y h)) 16) (ash #x8000 32)))))
 
+;;; ---- a state loaded ------------------------------------------------------------------------------------
+
+(defun flat (fbmsk right)
+  "one flat sprite of a random colour at (16, 16) into the 32-bit frame, FRAME's FBMSK and the scissor's RIGHT
+   as given, no blending, depth test ALWAYS"
+  (declare (type u32 fbmsk right))
+  (context 0)
+  (gs-write *g* #x4C (logior 0 (ash 10 16) (ash fbmsk 32)))
+  (gs-write *g* #x40 (logior 0 (ash right 16) (ash 0 32) (ash 447 48)))
+  (gs-write *g* #x47 (logior (ash 1 16) (ash 1 17)))
+  (gs-write *g* #x00 6)
+  (gs-write *g* #x01 (logior (rnd #x1000000) (ash (rnd 129) 24) (ash #x3F800000 32)))
+  (xyz 16 16 1) (xyz 216 116 1))
+
+(defun loaded ()
+  "a sprite, a state saved, a sprite of another FBMSK, the state loaded, a sprite of another scissor: the
+   decoding's count comes back as it was saved, the worst a load can do to what was worked out for it"
+  (flat 0 639)
+  (let ((saved (gd-serial *gd*)))
+    (flat #x00FF00FF 639)
+    (setf (gd-serial *gd*) saved)
+    (gs-state-forget)
+    (gsvk-forget)
+    (flat 0 120))
+  (check))
+
 ;;; ---- the check -----------------------------------------------------------------------------------------
 
 (defun check ()
@@ -188,4 +215,5 @@
        (host-write-string ", dispatches ") (host-write-udec (- (gsvk-dispatches) d0))
        (host-write-string " (batches ") (host-write-udec (- (gsvk-batches) b0)) (host-write-string ")")
        (host-newline))
+     (loaded)
      (present-close))))

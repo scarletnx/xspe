@@ -747,6 +747,13 @@
   (setf (gv-drawn v) (+ (gv-drawn v) 1))
   1)
 
+(defun gsvk-forget ()
+  "a save state was loaded: what was worked out for a serial of the registers' decoding (GD-SERIAL, never 0) is
+   worked out again, whatever that count is after the load"
+  (let ((v *gv*))
+    (setf (gv-dserial v) 0 (gv-mserial v) 0 (gv-fresh v) 1))
+  nil)
+
 (defun gsq-derive (v g)
   "what GSVK-DRAW takes from the registers' part of the abstract state G, into V: the same until they are decoded anew"
   (declare (type gsvk v))
