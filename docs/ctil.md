@@ -353,7 +353,10 @@ besides: a setting (`--set`), a file that it opens, loads or probes.
   under a digest of ctil, the options, the BASE files and that section's own
   LOAD/RELOAD, SCRIPT and FORM bytes. Before ctil starts, a held section is
   copied to its OUT and cut from the manifest; ctil runs once for the sections
-  left, and does not start when all are held. The kit passes a sub-folder of
+  left, and does not start when all are held. No folder's name is in the
+  digest, so trees that share the run cache share the sections, and a run that
+  writes a plan set (`XSPE_PLAN_SET_OUT`) takes none. `XSPE_CTIL_CACHE_MAX`
+  does not count or remove them. The kit passes a sub-folder of
   the run cache (`cmake/ctilcache.cmake`); `ctil_bulksections` tests it.
 * The folder of the search cache is in the list of a run that searches
   (the setting `search-cache`, which the Lisp reads): trees that

@@ -416,4 +416,32 @@ if(_lfiles)
     message(FATAL_ERROR "late: a section of a run that failed after its last one was kept: ${_lfiles}")
 endif()
 
+# ctil's options: a folder's name is no part of a key, a set's files are, and a run that writes a set starts
+function(run_opts tag want text)
+    file(WRITE "${_gen}/${tag}.opts.rsp" "${text}")
+    call_count(_c0)
+    execute_process(COMMAND ${CMAKE_COMMAND}
+            "-DCTIL=${CMAKE_COMMAND};-P;${_fake}" "-DCTIL_OPTS=@${_gen}/${tag}.opts.rsp" "-DBASE=${_src}/base.lisp"
+            "-DBULK=${_manifest}" "-DSEC_CACHE=${_sec}" -P ${ISPLANS}
+        RESULT_VARIABLE _orc OUTPUT_VARIABLE _oo ERROR_VARIABLE _oe)
+    if(NOT _orc EQUAL 0)
+        message(FATAL_ERROR "options: ${tag}: isplans failed (${_orc}):\n${_oo}\n${_oe}")
+    endif()
+    call_count(_c1)
+    math(EXPR _d "${_c1} - ${_c0}")
+    if(NOT _d EQUAL want)
+        message(FATAL_ERROR "options: ${tag}: ctil was started ${_d} times, not ${want}")
+    endif()
+endfunction()
+file(MAKE_DIRECTORY "${_gen}/set1" "${_gen}/set2" "${_gen}/setout")
+file(WRITE "${_gen}/set1/p.lisp" "plans\n")
+file(WRITE "${_gen}/set2/p.lisp" "plans\n")
+run_opts(one 1 "--lisp-dir \"/a/lisp\"\n--set \"search-cache=/a/search\"\n--set \"plan-set=${_gen}/set1\"\n")
+run_opts(moved 0 "--lisp-dir \"/b/lisp\"\n--set \"search-cache=/b/search\"\n--set \"plan-set=${_gen}/set2\"\n")
+file(WRITE "${_gen}/set2/p.lisp" "other plans\n")
+run_opts(otherset 1 "--lisp-dir \"/b/lisp\"\n--set \"search-cache=/b/search\"\n--set \"plan-set=${_gen}/set2\"\n")
+run_opts(othervalue 1 "--lisp-dir \"/a/lisp\"\n--set \"search-cache=/a/search\"\n--set isel-stoke-chains=2\n")
+run_opts(writes1 1 "--set \"plan-set-out=${_gen}/setout\"\n")
+run_opts(writes2 1 "--set \"plan-set-out=${_gen}/setout\"\n")
+
 message(STATUS "ctil_bulksections: PASS")
