@@ -32,6 +32,8 @@
  *     28 display      32 refresh_mhz  36 dpi          the menu's
  *     40 flags        the menu's: 1 focus, 2 background, 4 pause, 8 exit
  *     44 event_head   the menu's: the events ever written; number N is at 888 + 24 x (N mod 256)
+ *     48 shape        the kit's: the shape to show its pictures in, w | h << 16 (4 and 3 for a television's); 0, and
+ *                     every kit of before it, the pictures' own pixels
  *     56 pad[8]       of 40 bytes: connected, buttons, axis[6], ns (64 bits)
  *    376 keys[512]    bytes
  *    888 event[256]   of 24 bytes: kind, a, x, y, ns (64 bits)
@@ -127,7 +129,8 @@ struct menuscr {
 	uint32_t refresh_mhz, dpi;      /* 0: unknown */
 	uint32_t flags;                 /* MENUSCR_FOCUS ... */
 	uint32_t event_head;
-	uint32_t pad0[2];
+	uint32_t shape;                 /* the kit's: its pictures' shape, w | h << 16; 0: their own pixels */
+	uint32_t pad0;
 	struct menuscr_pad pad[MENUSCR_PADS];
 	uint8_t keys[MENUSCR_KEYS];     /* 1 while the key of that usage is down */
 	struct menuscr_event event[MENUSCR_EVENTS];

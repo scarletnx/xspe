@@ -248,6 +248,30 @@ void CTIL_N(win_picture)(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 #endif
 }
 
+static uint32_t picture_shape;  /* w | h << 16; 0: the picture's own pixels */
+
+void CTIL_N(win_shape)(uint32_t w, uint32_t h)
+{
+	if (!w || !h)
+		w = h = 0;
+	/* a shape is a ratio: a machine's exact one (two clocks) is kept in 16 bits a side */
+	while (w > 0xFFFF || h > 0xFFFF)
+		w = (w + 1) / 2, h = (h + 1) / 2;
+	CTIL_N(win_store32)(&picture_shape, w | h << 16);
+}
+
+void CTIL_N(win_shape_of)(uint32_t pw, uint32_t ph, uint32_t *w, uint32_t *h)
+{
+	uint32_t s = CTIL_N(win_load32)(&picture_shape);
+#if CTIL_SCREENS > 1
+	/* the shape is the native layout's: another one is the picture's pixels */
+	if (CTIL_WIN_N > 1 || CTIL_N(win_layout_now)()->kind != CTIL_LAYOUT_NATIVE)
+		s = 0;
+#endif
+	*w = s ? s & 0xFFFF : pw;
+	*h = s ? s >> 16 : ph;
+}
+
 /* window W's pixel (X, Y), its size WW x WH, as a place in the machine's picture: 0..65535 across it each way (the
    description's host-pointer) -> 0, or -1 off every screen. The screens as the presenters show them: the window's
    arrangement (screen W alone with the multiplexer, the layout without it) at the largest whole scale the window

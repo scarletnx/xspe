@@ -100,9 +100,11 @@ static int kit(const char *what)
 		printf("shown\n");
 		kit_wait(CTIL_WIN_EV_CLOSE);
 		printf("large %d\n", kit_show(4096, 4096, 0));
-		printf("other %d\n", kit_show(320, 200, 7u << 16));
+		CTIL_N(win_shape)(4, 3); /* a mode of another shape than its dots */
+		printf("other %d\n", kit_show(512, 240, 7u << 16));
 	} else if (!strcmp(what, "input")) {
-		kit_show(320, 240, 0); /* the panel is the picture's place in the display */
+		CTIL_N(win_shape)(4, 3);
+		kit_show(512, 240, 0); /* the panel is the picture's place in the display: 4:3, whatever its dots */
 		CTIL_N(hidb_pump)();   /* what came before this is not the machine's */
 		printf("ready\n");
 		kit_wait(CTIL_WIN_EV_CLOSE);
@@ -321,6 +323,7 @@ static void words_poke(GScreen *g, uint32_t version, uint32_t head)
 int main(int argc, char **argv)
 {
 	const uint32_t *px = NULL;
+	uint32_t aw, ah;
 	int fd, w, h, n, st;
 	char msg[512], want[160];
 	GScreen *g;
@@ -349,6 +352,8 @@ int main(int argc, char **argv)
 	CHECK(n == 1 && w == 64 && h == 48 && px[0] == 999u << 16 && px[64 * 48 - 1] == (999u << 16) + 64 * 48 - 1,
 	      "the newest picture: %d %dx%d %x", n, w, h, n == 1 ? (unsigned)px[0] : 0);
 	CHECK(gs_take(g, &px, &w, &h, msg, sizeof msg) == 0, "the same picture twice");
+	gs_shape(g, w, h, &aw, &ah);
+	CHECK(aw == 64 && ah == 48, "the shape of a kit that says none: %u to %u", (unsigned)aw, (unsigned)ah);
 	gs_ask_close(g);
 	hear(fd, NULL);
 	SAYS("large -1");
@@ -356,7 +361,9 @@ int main(int argc, char **argv)
 	SAYS(want);
 	SAYS("other 0");
 	n = gs_take(g, &px, &w, &h, msg, sizeof msg);
-	CHECK(n == 1 && w == 320 && h == 200 && px[1] == (7u << 16) + 1, "a picture of another size: %d %dx%d", n, w, h);
+	CHECK(n == 1 && w == 512 && h == 240 && px[1] == (7u << 16) + 1, "a picture of another size: %d %dx%d", n, w, h);
+	gs_shape(g, w, h, &aw, &ah);
+	CHECK(aw == 4 && ah == 3, "its shape: %u to %u", (unsigned)aw, (unsigned)ah);
 	st = proc_wait(p);
 	CHECK(st == 0, "exit %d", st);
 	while (packet(g))
@@ -377,8 +384,8 @@ int main(int argc, char **argv)
 		gs_event(g, MENUSCR_EV_KEY, 4 | 1u << 16 | 2u << 24, 0, 0);
 		gs_event(g, MENUSCR_EV_KEY, 5 | 1u << 16, 0, 0);
 		gs_event(g, MENUSCR_EV_KEY, 5, 0, 0);
-		/* the picture of 320x240 is at 160,0 and 960x720 of the display: its middle */
-		gs_event(g, MENUSCR_EV_TOUCH_DOWN, 0, 640, 360);
+		/* the picture of 512x240 is at 160,0 and 960x720 of the display: a quarter of it each way */
+		gs_event(g, MENUSCR_EV_TOUCH_DOWN, 0, 400, 180);
 		gs_ask_close(g);
 	}
 	hear(fd, "second");
@@ -386,7 +393,7 @@ int main(int argc, char **argv)
 	SAYS("pad2 -1\n");
 	SAYS("key4 1 key5 0\n");
 	SAYS("event 2010004\nevent 10005\nevent 5\n");
-	SAYS("finger 1 32"); /* 1: a finger, no mouse */
+	SAYS("finger 1 16"); /* 1: a finger, no mouse */
 	SAYS("second -1");
 	CHECK(!strstr(said, "event 10009"), "a key of before the machine ran: %s", said);
 	{

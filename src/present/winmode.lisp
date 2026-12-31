@@ -2,7 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each presenter that keeps display aspect or traces the mode defines
-;;;; PRESENT-MODE-APPLY (default: nothing). PRESENT-VIDEO-MODE runs it and,
+;;;; PRESENT-MODE-APPLY (default: nothing). PRESENT-VIDEO-MODE runs it, tells
+;;;; a presenter that shows pictures on the platform's screen (vdhosts.lisp)
+;;;; the screen the picture's shape and,
 ;;;; when the window layer (:lib) is loaded and the presenter is open, lets
 ;;;; the shared window rule (lib:window-video-mode, src/lib/window.lisp) size
 ;;;; a window that follows the mode.
@@ -23,11 +25,15 @@
         `(,fn ,width ,height ,aspect-w ,aspect-h)
         nil)))
 
+(defmacro maybe-screen-shape (aspect-w aspect-h)
+  (if (fboundp 'host-scr-shape) `(host-scr-shape ,aspect-w ,aspect-h) nil))
+
 (defun present-video-mode (width height aspect-w aspect-h)
   "the console's output mode, as the machine sets it: update the active presenter's display aspect and,
    for a window that follows the mode, size the window once through src/lib/window.lisp"
   (declare (type u32 width height aspect-w aspect-h))
   (present-mode-apply width height aspect-w aspect-h)
+  (maybe-screen-shape aspect-w aspect-h)
   (when (= (pr-open *present*) 1)
     (maybe-window-video-mode width height aspect-w aspect-h))
   nil)

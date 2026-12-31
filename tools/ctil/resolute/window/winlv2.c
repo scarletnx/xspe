@@ -319,24 +319,36 @@ static void lw_store(uint32_t *to, const uint32_t *from, uint32_t n)
 		d[i] = (uint64_t)from[2 * i] << 32 | from[2 * i + 1];
 }
 
+/* the picture's place: a whole scale where its dots are square, else its shape (window.h win_shape_of) */
 static void lw_fit(uint32_t width, uint32_t height, uint32_t r[4])
 {
-	uint32_t scale = lw.width / width < lw.height / height ? lw.width / width : lw.height / height;
-	if (scale) {
+	uint32_t scale = lw.width / width < lw.height / height ? lw.width / width : lw.height / height, aw, ah;
+	CTIL_N(win_shape_of)(width, height, &aw, &ah);
+	if (scale && (uint64_t)aw * height == (uint64_t)ah * width) {
 		r[2] = width * scale;
 		r[3] = height * scale;
 		r[0] = (lw.width - r[2]) / 2;
 		r[1] = (lw.height - r[3]) / 2;
 	} else
-		win_fit_rect(lw.width, lw.height, width, height, r);
+		win_fit_rect(lw.width, lw.height, aw, ah, r);
 }
 
-/* the picture into buffer K, by the RSX with the flip or by the processor now */
-static void lw_draw(uint32_t k, uint32_t width, uint32_t height)
+/* a picture that lands elsewhere than the last one: each buffer's bars are cleared once */
+static void lw_place(uint32_t width, uint32_t height, uint32_t r[4])
 {
-	uint32_t r[4], x, y, from = ~0u;
-	uint32_t *line = lw.line;
 	lw_fit(width, height, r);
+	if (r[2] != lw.shown_width || r[3] != lw.shown_height) {
+		lw.shown_width = r[2];
+		lw.shown_height = r[3];
+		lw.clear = (1u << LW_BUFFERS) - 1;
+	}
+}
+
+/* the picture into its place R of buffer K, by the RSX with the flip or by the processor now */
+static void lw_draw(uint32_t k, uint32_t width, uint32_t height, const uint32_t r[4])
+{
+	uint32_t x, y, from = ~0u;
+	uint32_t *line = lw.line;
 	/* the processor stores whole rows of the display, so only those above and below the picture need black */
 	if (!lw.rsx || (lw.clear & 1u << k))
 		for (x = 0; x < lw.width; x++)
@@ -373,14 +385,9 @@ int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, 
 	uint32_t k = lw.next, r[4], x, y;
 	if (!lw.opened || width == 0 || height == 0)
 		return -1;
-	lw_fit(width, height, r);
+	lw_place(width, height, r);
 	if (lv2win_scale_local(vram_off, pitch, src_x, src_y, width, height, r) != 0)
 		return -1;
-	if (width != lw.shown_width || height != lw.shown_height) {
-		lw.shown_width = width;
-		lw.shown_height = height;
-		lw.clear = (1u << LW_BUFFERS) - 1;
-	}
 	lw_wait();
 	if (lw.clear & 1u << k) {
 		for (x = 0; x < lw.width; x++)
@@ -400,17 +407,13 @@ int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, 
 
 int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 {
-	uint32_t k = lw.next;
+	uint32_t k = lw.next, r[4];
 	(void)w;
 	if (!lw.opened || !lw.picture || width == 0 || height == 0 || (uint64_t)width * height > lw.picture_cap)
 		return -1;
-	if (width != lw.shown_width || height != lw.shown_height) {
-		lw.shown_width = width;
-		lw.shown_height = height;
-		lw.clear = (1u << LW_BUFFERS) - 1;
-	}
+	lw_place(width, height, r);
 	lw_wait();
-	lw_draw(k, width, height);
+	lw_draw(k, width, height, r);
 	__asm__ __volatile__("sync" : : : "memory");
 	if (lv2win_flip(k) != 0)
 		return -1;

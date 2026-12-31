@@ -600,6 +600,11 @@ int32_t CTIL_N(host_scr_poll)(void)
 	return closed != 0;
 }
 
+void CTIL_N(host_scr_shape)(uint32_t w, uint32_t h)
+{
+	CTIL_N(win_shape)(w, h);
+}
+
 void CTIL_N(host_scr_title)(uint32_t c)
 {
 	uint32_t w;

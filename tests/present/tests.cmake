@@ -90,6 +90,8 @@ xspe_eval_test(present_gpu_cmd_offload_dx12 ${XSPE_CORE} ${present_t}/mtlvfmt.li
 xspe_eval_test(present_indirect_gfx ${XSPE_CORE} ${present_t}/indirect_gfx.lisp)
 # one PRESENT-VIDEO-MODE above the presenters driving the shared window-sizing rule (src/present/winmode.lisp)
 xspe_eval_test(present_winmode ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/winmode.lisp)
+# and telling the platform's screen the picture's shape, where a window scales the pictures itself (vdhosts.lisp)
+xspe_eval_test(present_screen_shape ${XSPE_CORE} ${XSPE_PRESENT_SW} ${present_t}/screenshape.lisp)
 # a shader with 64-bit integers on a device without shaderInt64: refused, counted and said once (vkgfx.lisp)
 xspe_eval_test(present_int64_refusal ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/int64_refusal.lisp)
 # symmetric presenter mesh-shader API guards & graceful fallback (vkgfx.lisp, dx12frame.lisp)

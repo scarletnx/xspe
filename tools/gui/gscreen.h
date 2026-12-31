@@ -30,6 +30,8 @@ int gs_shown(const GScreen *g);
 /* the newest picture, when there is one that gs_take has not given yet: its rows of W x H dots (R G B X bytes, packed),
    which stay as they are until the next call -> 1, 0 none, or -1 with what the kit did wrong in MSG */
 int gs_take(GScreen *g, const uint32_t **px, int *w, int *h, char *msg, size_t msgsize);
+/* the shape to show a picture of W x H dots in, AW to AH: the kit's word (a television's 4:3), else W to H */
+void gs_shape(const GScreen *g, int w, int h, uint32_t *aw, uint32_t *ah);
 
 /* the kit's sound: 1 when it opened its ring anew, or ended it (RATE 0), since the last call: s16le, s16be, s8 or u8
    (FORMAT 0 to 3), two channels. STOP(ARG) ends the device of the ring before, and returns once its thread takes no

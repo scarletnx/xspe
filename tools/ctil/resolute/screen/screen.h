@@ -132,6 +132,9 @@ int32_t CTIL_N(host_scr_dmabuf_show)(uint32_t i, int32_t acquire_fence_fd);
 int32_t CTIL_N(host_scr_dmabuf_idle)(uint32_t i);
 /* the window's events -> 1 once it was asked to close */
 int32_t CTIL_N(host_scr_poll)(void);
+/* the shape on the television, W to H, of the pictures from now on (0 0: their own pixels): the window's, where it
+   scales them (window.h win_shape) */
+void CTIL_N(host_scr_shape)(uint32_t w, uint32_t h);
 /* the window's title, a character a call, 0 ending it (the window state's) */
 void CTIL_N(host_scr_title)(uint32_t c);
 /* the last picture shown as a PPM at PATH -> 0, or -1 */

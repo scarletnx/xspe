@@ -581,11 +581,12 @@ static void play_behind(XpView *v)
 static void play_draw(XpView *v)
 {
 	int w = 0, h = 0;
-	uint32_t r[4];
+	uint32_t r[4], aw, ah;
 	SDL_SetRenderDrawColor(v->ren, 0, 0, 0, 255);
 	SDL_RenderClear(v->ren);
 	if (v->play.tex && SDL_GetCurrentRenderOutputSize(v->ren, &w, &h)) {
-		win_fit_rect((uint32_t)w, (uint32_t)h, (uint32_t)v->play.w, (uint32_t)v->play.h, r);
+		gs_shape(v->play.g, v->play.w, v->play.h, &aw, &ah);
+		win_fit_rect((uint32_t)w, (uint32_t)h, aw, ah, r);
 		SDL_FRect to = {(float)r[0], (float)r[1], (float)r[2], (float)r[3]};
 		SDL_RenderTexture(v->ren, v->play.tex, NULL, &to);
 	}

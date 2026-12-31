@@ -44,7 +44,7 @@ static struct {
 	uint32_t back;              /* the kit's own slot */
 	uint32_t display, refresh_mhz, flags; /* the menu's words as the last pump saw them */
 	uint32_t width, height;     /* the picture begun in BACK */
-	uint32_t shown_w, shown_h;  /* the picture shown last: the touch panel's place (win_picture) */
+	uint32_t shape;             /* the shape that the menu was told last, w | h << 16: the touch panel's place too */
 	int too_large, gone;        /* said */
 } wm = { .sock = -1 };
 
@@ -163,7 +163,7 @@ static void menu_words(uint64_t ns)
 		wm.display = d;
 		CTIL_N(win_store32)(&CTIL_N(win).display, d);
 		CTIL_N(win_note)(0, CTIL_WIN_EV_RESIZE, d, ns);
-		wm.shown_w = wm.shown_h = 0;    /* the picture's place in it is another */
+		wm.shape = 0;   /* the picture's place in it is another */
 	}
 	if (r != wm.refresh_mhz) {
 		wm.refresh_mhz = r;
@@ -279,10 +279,18 @@ uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 {
 	struct menuscr_msg msg = { MENUSCR_MSG_SHOWN, 0 };
-	uint32_t old;
+	uint32_t old, aw, ah;
 	(void)w;
 	if (!wm.opened || !width || width != wm.width || height != wm.height)
 		return -1;
+	CTIL_N(win_shape_of)(width, height, &aw, &ah);
+	if (wm.shape != (aw | ah << 16)) {
+		uint32_t r[4];
+		wm.shape = aw | ah << 16;
+		menuscr_store(&wm.m->shape, wm.shape);
+		win_fit_rect(wm.display & 0xFFFF, wm.display >> 16, aw, ah, r);
+		CTIL_N(win_picture)(r[0], r[1], r[2], r[3]);
+	}
 	wm.m->picture[wm.back].width = width;
 	wm.m->picture[wm.back].height = height;
 	wm.m->picture[wm.back].format = MENUSCR_RGBX8;
@@ -298,13 +306,6 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 	}
 	wm.back = old;
 	__atomic_add_fetch(&wm.m->shown, 1, __ATOMIC_RELEASE);
-	if (width != wm.shown_w || height != wm.shown_h) {
-		uint32_t r[4];
-		win_fit_rect(wm.display & 0xFFFF, wm.display >> 16, width, height, r);
-		CTIL_N(win_picture)(r[0], r[1], r[2], r[3]);
-		wm.shown_w = width;
-		wm.shown_h = height;
-	}
 	/* a full queue has the menu's wake-up in it already; its end closed is the pump's to find */
 	if (send(wm.sock, &msg, sizeof msg, MSG_DONTWAIT | MSG_NOSIGNAL) < 0 && (errno == EPIPE || errno == ECONNRESET))
 		menu_gone();

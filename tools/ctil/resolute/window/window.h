@@ -492,6 +492,11 @@ void CTIL_N(win_layout_set)(uint32_t kind, struct ctil_win_layout *out);
 const struct ctil_win_layout *CTIL_N(win_layout_now)(void);
 /* the machine's one picture lies at X, Y, W x H of the window's pixels (a presenter's show_rect), W 0: all over it */
 void CTIL_N(win_picture)(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
+/* the shape on the television, W to H, of the one picture that a back end scales into its window itself (Android's, the
+ * menu's screen); 0 0: its own pixels. A console's dots are seldom square: 512 x 240 of them are 4:3 */
+void CTIL_N(win_shape)(uint32_t w, uint32_t h);
+/* the shape of a picture of PW x PH: win_shape's, else PW to PH (also for a layout of screens of our own) */
+void CTIL_N(win_shape_of)(uint32_t pw, uint32_t ph, uint32_t *w, uint32_t *h);
 /* window W's pixel (X, Y) of its WW x WH as a place in the machine's picture, 0..65535 across it each way (the
  * description's host-pointer: the DS's touch screen is its lower half) -> 0, or -1 off every screen; the input back
  * ends' mouse as a touch panel */

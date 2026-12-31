@@ -401,14 +401,15 @@ uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 	(void)w;
 	if (!wa.window || !width || !height)
 		return NULL;
-	uint32_t fb[4], fr[4], bw, bh;
+	uint32_t fb[4], fr[4], bw, bh, aw, ah;
 	if (wa.is_locked)
 		ANativeWindow_unlockAndPost(wa.window);
 	wa.is_locked = 0;
-	/* the compositor scales the buffer to the whole window: a buffer of the window's aspect with the picture
-	   centred in it keeps the picture's aspect, the rest black bars (winfit.h) */
-	win_fit_buffer(wa.width, wa.height, width, height, fb);
-	win_fit_rect(wa.width, wa.height, width, height, fr);
+	/* the compositor stretches the buffer over the whole window: bars in the buffer beside the picture keep the
+	   picture's shape (winfit.h) */
+	CTIL_N(win_shape_of)(width, height, &aw, &ah);
+	win_fit_buffer(wa.width, wa.height, width, height, aw, ah, fb);
+	win_fit_rect(wa.width, wa.height, aw, ah, fr);
 	bw = fb[0], bh = fb[1], wa.ox = fb[2], wa.oy = fb[3];
 	for (int k = 0; k < 4; k++)
 		atomic_store_explicit(&ctil_android_app.pic_rect[k], fr[k], memory_order_relaxed);
@@ -701,12 +702,13 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 		close(rel);
 	t = ASurfaceTransaction_create();
 	ASurfaceTransaction_setBuffer(t, s->sc, wa.buf[i], acquire_fence_fd);
-	/* the buffer is the picture's size: the composer scales it into the window in its aspect (an overlay's
+	/* the buffer is the picture's size: the composer scales it into the window in its shape (an overlay's
 	   scaling, no pass of ours), the rest of the window the activity's own black */
 	if (wa.width && wa.height && wa.bw && wa.bh) {
-		uint32_t fr[4];
+		uint32_t fr[4], aw, ah;
 		ARect src = { 0, 0, (int32_t)wa.bw, (int32_t)wa.bh }, dst;
-		win_fit_rect(wa.width, wa.height, wa.bw, wa.bh, fr);
+		CTIL_N(win_shape_of)(wa.bw, wa.bh, &aw, &ah);
+		win_fit_rect(wa.width, wa.height, aw, ah, fr);
 		dst.left = (int32_t)fr[0];
 		dst.top = (int32_t)fr[1];
 		dst.right = (int32_t)(fr[0] + fr[2]);

@@ -77,6 +77,11 @@
 (defhost host-scr-dump ((path string)) s32 -1)
 (defhost host-scr-close () nil nil)
 
+;; the shape on the television, W to H, of every picture shown from now on (PRESENT-VIDEO-MODE's aspect), for a window
+;; that scales the picture itself: a console's dots are seldom square. 0 0: the picture's own pixels
+(defhost host-scr-shape ((aspect-w u32) (aspect-h u32)) nil nil)
+(storeless-hosts host-scr-shape)
+
 ;; the window's title, a character a call: 0 ends it, and the window takes it (the window state's title,
 ;; tools/ctil/resolute/window); offscreen it is dropped
 (defhost host-scr-title ((c u32)) nil nil)

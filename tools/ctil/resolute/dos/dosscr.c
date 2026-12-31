@@ -254,6 +254,12 @@ int32_t CTIL_N(host_scr_poll)(void)
 	return (CTIL_N(host_win_get)(0, CTIL_WIN_GET_FLAGS) & CTIL_WIN_CLOSE) != 0;
 }
 
+/* the display's mode is the picture's: the monitor gives it its shape */
+void CTIL_N(host_scr_shape)(uint32_t w, uint32_t h)
+{
+	(void)w, (void)h;
+}
+
 void CTIL_N(host_scr_title)(uint32_t c)
 {
 	(void)c;

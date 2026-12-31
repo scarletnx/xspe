@@ -156,6 +156,14 @@ CTIL_N(host_scr_begin)(uint32_t width, uint32_t height)
 	(void)height;
 }
 
+/* the card's mode is the picture's: the monitor gives it its shape */
+void
+CTIL_N(host_scr_shape)(uint32_t w, uint32_t h)
+{
+	(void)w;
+	(void)h;
+}
+
 void
 CTIL_N(host_scr_title)(uint32_t c)
 {

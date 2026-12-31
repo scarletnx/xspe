@@ -37,6 +37,7 @@ int main(void)
 	IS(offsetof(struct menuscr, dpi), 36);
 	IS(offsetof(struct menuscr, flags), 40);
 	IS(offsetof(struct menuscr, event_head), 44);
+	IS(offsetof(struct menuscr, shape), 48);
 	IS(offsetof(struct menuscr, pad), 56);
 	IS(offsetof(struct menuscr, keys), 376);
 	IS(offsetof(struct menuscr, event), 888);

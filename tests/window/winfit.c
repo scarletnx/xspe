@@ -41,35 +41,49 @@ int main(void)
 	uint32_t r[4], b[4];
 	win_fit_rect(2400, 1080, 1280, 720, r);
 	want("rect, landscape phone", r, 240, 0, 1920, 1080);
-	win_fit_buffer(2400, 1080, 1280, 720, b);
+	win_fit_buffer(2400, 1080, 1280, 720, 1280, 720, b);
 	want("buffer, landscape phone", b, 1600, 720, 160, 0);
 	win_fit_rect(1080, 2400, 1280, 720, r);
 	want("rect, portrait phone", r, 0, 896, 1080, 607);
-	win_fit_buffer(1080, 2400, 1280, 720, b);
+	win_fit_buffer(1080, 2400, 1280, 720, 1280, 720, b);
 	want("buffer, portrait phone", b, 1280, 2845, 0, 1062);
 	win_fit_rect(1920, 1080, 1280, 720, r);
 	want("rect, a 16:9 window", r, 0, 0, 1920, 1080);
-	win_fit_buffer(1920, 1080, 1280, 720, b);
+	win_fit_buffer(1920, 1080, 1280, 720, 1280, 720, b);
 	want("buffer, a 16:9 window", b, 1280, 720, 0, 0);
 	win_fit_rect(0, 0, 1280, 720, r);
 	want("rect, no window yet", r, 0, 0, 0, 0);
-	win_fit_buffer(0, 0, 1280, 720, b);
+	win_fit_buffer(0, 0, 1280, 720, 1280, 720, b);
 	want("buffer, no window yet", b, 1280, 720, 0, 0);
+	/* a television's picture: 512 x 240 dots are 4:3, on a phone and in a window that is taller */
+	win_fit_rect(2400, 1080, 4, 3, r);
+	want("rect, 4:3 on a phone", r, 480, 0, 1440, 1080);
+	win_fit_buffer(2400, 1080, 512, 240, 4, 3, b);
+	want("buffer, 512 x 240 at 4:3 on a phone", b, 854, 240, 171, 0);
+	win_fit_buffer(1080, 2400, 512, 240, 4, 3, b);
+	want("buffer, 512 x 240 at 4:3 upright", b, 512, 712, 0, 236);
 	for (uint32_t ww = 100; ww <= 3000; ww += 97)
 		for (uint32_t wh = 100; wh <= 3000; wh += 89)
 			for (uint32_t pw = 160; pw <= 1920; pw += 160)
-				for (uint32_t ph = 120; ph <= 1080; ph += 120) {
-					win_fit_rect(ww, wh, pw, ph, r);
-					win_fit_buffer(ww, wh, pw, ph, b);
-					int bad = r[0] + r[2] > ww || r[1] + r[3] > wh || (r[2] != ww && r[3] != wh) ||
-						  absd((int64_t)r[2] * ph - (int64_t)r[3] * pw) > (int64_t)(pw > ph ? pw : ph) ||
-						  b[0] < pw || b[1] < ph || b[2] + pw > b[0] || b[3] + ph > b[1] ||
-						  absd((int64_t)b[0] * wh - (int64_t)b[1] * ww) > (int64_t)(ww > wh ? ww : wh);
-					if (bad && fails < 8)
-						printf("window %ux%u, picture %ux%u: rect %u %u %u %u, buffer %u %u %u %u (wrong)\n", ww,
-						       wh, pw, ph, r[0], r[1], r[2], r[3], b[0], b[1], b[2], b[3]);
-					fails += bad;
-				}
+				for (uint32_t ph = 120; ph <= 1080; ph += 120)
+					for (uint32_t k = 0; k < 3; k++) {
+						/* the picture's dots, a television's shape, a machine's exact one (two clocks) */
+						uint32_t aw = k == 0 ? pw : k == 1 ? 4 : 47200, ah = k == 0 ? ph : k == 1 ? 3 : 31922;
+						win_fit_rect(ww, wh, aw, ah, r);
+						win_fit_buffer(ww, wh, pw, ph, aw, ah, b);
+						/* the buffer stretched over the window: the picture in it is within a dot of its shape */
+						int64_t sw = (int64_t)pw * ww * b[1] * ah, sh = (int64_t)ph * wh * b[0] * aw;
+						int bad = r[0] + r[2] > ww || r[1] + r[3] > wh || (r[2] != ww && r[3] != wh) ||
+							  absd((int64_t)r[2] * ah - (int64_t)r[3] * aw) > (int64_t)(aw > ah ? aw : ah) ||
+							  b[0] < pw || b[1] < ph || b[2] + pw > b[0] || b[3] + ph > b[1] ||
+							  (b[0] != pw && b[1] != ph) ||
+							  absd(sw - sh) > (b[0] != pw ? (int64_t)ph * wh * aw : (int64_t)pw * ww * ah);
+						if (bad && fails < 8)
+							printf("window %ux%u, picture %ux%u at %u:%u: rect %u %u %u %u, buffer %u %u %u %u "
+							       "(wrong)\n", ww, wh, pw, ph, aw, ah, r[0], r[1], r[2], r[3], b[0], b[1], b[2],
+							       b[3]);
+						fails += bad;
+					}
 	{
 		uint32_t cw = 0, ch = 0;
 		int32_t px = 0, py = 0;

@@ -199,6 +199,14 @@ int gs_take(GScreen *g, const uint32_t **px, int *w, int *h, char *msg, size_t m
 	return 1;
 }
 
+void gs_shape(const GScreen *g, int w, int h, uint32_t *aw, uint32_t *ah)
+{
+	uint32_t s = menuscr_load(&g->m->shape);
+	int own = (s & 0xFFFF) == 0 || s >> 16 == 0;
+	*aw = own ? (uint32_t)w : s & 0xFFFF;
+	*ah = own ? (uint32_t)h : s >> 16;
+}
+
 int gs_sound(GScreen *g, int *rate, int *format, void (*stop)(void *arg), void *arg)
 {
 	struct menuscr_sound *s = &g->m->sound;
@@ -335,6 +343,10 @@ int gs_take(GScreen *g, const uint32_t **px, int *w, int *h, char *msg, size_t m
 	(void)g, (void)px, (void)w, (void)h;
 	snprintf(msg, msgsize, "no screen");
 	return -1;
+}
+void gs_shape(const GScreen *g, int w, int h, uint32_t *aw, uint32_t *ah)
+{
+	(void)g, *aw = (uint32_t)w, *ah = (uint32_t)h;
 }
 int gs_sound(GScreen *g, int *rate, int *format, void (*stop)(void *arg), void *arg)
 {

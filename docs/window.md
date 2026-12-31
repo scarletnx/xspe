@@ -604,6 +604,10 @@ window and for the input. It builds on Linux, so a test needs no phone.
   that a picture touches are memory. A picture larger than a slot is refused with both sizes. A slot holds the largest
   texture of the menu's renderer, or half its side as often as it takes until three slots find room among the addresses
   of the program: 4 GiB for a 32-bit app, of which the kit needs most for its guest. The menu says both sizes then.
+- **The picture's shape.** A console's dots are seldom square: 512 x 240 of them are a 4:3 picture on its television. The
+  machine's video mode (`present-video-mode`) names the shape, `win_shape` keeps it, and the kit writes it into the
+  word `shape` before the first picture that has it. The menu fits the picture into the display in that shape, with
+  black bars beside it (`gs_shape`, winfit.h). 0 is the picture's own dots.
 - **The socket** carries one small packet for each picture, which wakes the menu, and it tells each side when the other
   is gone. The kit that loses its menu gets a close, as from a window. It also leaves room for descriptors of a picture
   in the GPU's memory (`SCM_RIGHTS`), which nothing uses yet.
