@@ -30,7 +30,7 @@
 | `io/` | Parallel I/O, GPIO, VIAs/PIAs, UARTs, serial lines (`gpio`, `i8255`, `m6522`, `m6821`, `serial`, `uart`) |
 | `irq/` | Interrupt controllers (`eiointc`, `gic`, `i8259`, `ioapic`, `laipi`, `lapic`, `pchpic`) |
 | `mem/` | Memory controllers, mappers, and SRAM/DRAM subsystems |
-| `misc/` | Firmware configuration and miscellaneous board glue (`fwcfg`, `ged`) |
+| `misc/` | Firmware configuration and miscellaneous board glue (`fwcfg`, `ged`, `hwmon`) |
 | `net/` | Network, wireless, and Bluetooth controllers, communications controllers (`bt`, `c3705`) |
 | `soc/` | Multi-block SoC device collections (`tegra`) |
 | `storage/` | Block media, ATA/AHCI, NVMe, SD/SDHCI, CKD DASDs, and parallel flash (`ahci`, `ata`, `blk`, `ckd`, `nvme`, `pflash`, `romflash`, `sdcard`, `sdhci`) |

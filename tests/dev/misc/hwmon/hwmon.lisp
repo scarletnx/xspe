@@ -1,0 +1,37 @@
+;;;; hwmon.lisp - tests of the LM78 and the W83781D: values, read-only registers, banks, the index that goes on.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(defpackage :test.hwmon (:use :cl :core :lib :dev.misc.hwmon))
+(in-package :test.hwmon)
+
+(defun check (label got want)
+  (if (equal got want)
+      (format t "ok ~A~%" label)
+      (error "FAIL ~A: got ~S, want ~S" label got want)))
+(defvar *h* (make-hwmon))
+(defun rd (r) (hwmon-port-write *h* 5 r) (hwmon-port-read *h* 6))
+(defun wr (r v) (hwmon-port-write *h* 5 r) (hwmon-port-write *h* 6 v))
+
+(hwmon-attach *h* +lm78+ 2800)
+(check "the processor's 2.8 V in 16 mV" (rd #x20) 175)
+(check "3000 turns a minute, divided by 2" (rd #x28) 225)
+(wr #x47 #x60)
+(check "and by 4" (rd #x28) 112)
+(wr #x20 0)
+(check "a value reads only" (rd #x20) 175)
+(check "the LM78's number" (rd #x49) #x40)
+(wr #x2B #x55)
+(hwmon-port-write *h* 5 #x6A)
+(check "60h-7Fh go on by themselves" (list (hwmon-port-read *h* 6) (hwmon-port-read *h* 6) (hwmon-port-read *h* 5))
+       (list 225 #x55 #x6C))
+(wr #x40 #x80)
+(check "bit 7 of 40h resets" (list (rd #x40) (rd #x2B)) '(#x08 0))
+
+(hwmon-attach *h* +w83781d+ 2000)
+(check "Winbond's number in halves" (list (rd #x4F) (progn (wr #x4E 0) (rd #x4F))) '(#x5C #xA3))
+(wr #x4E 1)
+(check "bank 1 is a sensor" (list (rd #x50) (rd #x53) (rd #x55)) '(30 #x4B #x50))
+(wr #x53 #x40)
+(check "whose limit writes" (rd #x53) #x40)
+(wr #x4E 0)
+(check "bank 0 is the chip's" (rd #x58) #x10)

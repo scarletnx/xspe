@@ -1,0 +1,12 @@
+ok the processor's 2.8 V in 16 mV
+ok 3000 turns a minute, divided by 2
+ok and by 4
+ok a value reads only
+ok the LM78's number
+ok 60h-7Fh go on by themselves
+ok bit 7 of 40h resets
+ok Winbond's number in halves
+ok bank 1 is a sensor
+ok whose limit writes
+ok bank 0 is the chip's
+[exit 0]
