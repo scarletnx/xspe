@@ -22,13 +22,27 @@ from concurrent.futures import ThreadPoolExecutor
 
 LEVELS = ['missing', 'no file', 'stops', 'post', 'screen', 'disk', 'boots']
 HEAD = '| Board | Name | Processor | Reaches | |\n|---|---|---|---|---|\n'
-# what is pressed while the firmware waits (HID usages): F1, nothing, Enter, Escape
-KEYS = (58, 0, 40, 41)
+# what is pressed while the firmware waits (HID usages, in turn): F1, Escape, F10, Y and Enter, which also gets
+# through a setup program and saves; nothing; Enter; Escape
+KEYS = (int.from_bytes(bytes((58, 41, 67, 28, 40)), 'little'), 0, 40, 41)
+
+
+def output(cmd, seconds):
+    """(exit status, output), or None when the program did not end in time; then it is asked to (TERM, never KILL: a program
+    killed while it has the GPU open can take the machine down)"""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        out, err = p.communicate(timeout=seconds)
+        return p.returncode, (out + err).decode('latin-1')
+    except subprocess.TimeoutExpired:
+        p.terminate()
+        p.communicate()
+        return None
 
 
 def kit_list(kit):
-    r = subprocess.run([kit, '--headless', '--no-gpu', '--list-models'], capture_output=True, text=True, timeout=60)
-    return [l.split('|') for l in r.stdout.split('\n') if l.count('|') == 5]
+    r = output([kit, '--headless', '--no-gpu', '--list-models'], 60) or (1, '')
+    return [l.split('|') for l in r[1].split('\n') if l.count('|') == 5]
 
 
 def run(a, row, key, frames):
@@ -39,16 +53,15 @@ def run(a, row, key, frames):
         cmd += ['--press', str(key)]
     if a.nice:
         cmd = ['nice'] + cmd
-    try:
-        r = subprocess.run(cmd, capture_output=True, timeout=a.timeout)
-    except subprocess.TimeoutExpired:
+    r = output(cmd, a.timeout)
+    if r is None:
         return 'stops', 'no end after %d s' % a.timeout
-    t = (r.stdout + r.stderr).decode('latin-1')
+    status, t = r
     if 'cannot be opened' in t and 'firmware file' in t:
         return 'no file', ''
     m = re.search(r'board: POST (\w+) \((\d+) codes\), text lines (\d+), disk reads asked (\d+)', t)
     if not m:
-        return 'stops', 'the kit ended with %d' % r.returncode
+        return 'stops', 'the kit ended with %d' % status
     code = 'POST ' + m.group(1) if m.group(2) != '0' else 'no POST code'
     stop = re.search(r'CPU stop (\d+) at (\w+)', t)
     if 'XSPE BOOT SECTOR RAN' in t:
@@ -113,7 +126,7 @@ def main():
     a = p.parse_args()
     a.kit = os.path.abspath(a.kit)
     rows = [r for r in kit_list(a.kit) if not a.id or r[0] in a.id]
-    rows = [r for r in rows if r[2] != 'emulated']
+    rows = [r for r in rows if r[2] != 'emulated' and (a.cpu in r[4].split() or not r[4])]
     if not rows:
         sys.exit('boards.py: the kit has none of these PCs')
     with ThreadPoolExecutor(a.jobs) as ex:

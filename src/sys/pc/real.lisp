@@ -8,7 +8,8 @@
 (in-package :sys.pc)
 
 (declaim (type u32 *opt-video* *opt-monitor-rom* *xt-latch* *xt-full* *xt-low-since* *xt-queue* *xt-queued* *boot-tries* *lpt-data* *lpt-ctl*
-               *kbc-cmd* *kbc-mode* *kbc-p1* *kbc-at* *opt-fda* *fda-open* *fdc-irq* *recheck* *port92* *mech2* *mech2-bus* *board-post* *posts* *key-usage*)
+               *kbc-cmd* *kbc-mode* *kbc-p1* *kbc-at* *opt-fda* *fda-open* *fdc-irq* *recheck* *port92* *mech2* *mech2-bus* *board-post* *posts* *key-turn* *cmos-filled*)
+         (type u64 *key-usage*)
          (type u64 *xt-aa-at* *key-at* *refreshed*)
          (type uart *uart2*)
          (type blk *fda*)
@@ -41,7 +42,9 @@
 (defparameter *recheck* 0)              ; 1: when the next event comes may have changed
 (defparameter *board-post* 0)           ; the last POST code that was not 0
 (defparameter *posts* 0)                ; how many were written
-(defparameter *key-usage* 0)            ; a key (its HID usage) pressed at a time, for a firmware that waits for one
+(defparameter *key-usage* 0)            ; keys (HID usages, a byte each) pressed in turn, for a firmware that waits for one
+(defparameter *key-turn* 0)             ; whose turn it is
+(defparameter *cmos-filled* 0)
 (defparameter *key-at* 0)
 (defparameter *refreshed* 0)            ; terminal counts of the refresh channel seen
 (defparameter *uart2* (make-uart))
@@ -53,6 +56,9 @@
    disk, the RAM there is, the checksum of 10h-2Dh in 2Eh, 2Fh"
   (let ((ext (floor (- *ext-top* #x100000) 1024)) (low (floor *low-ram* 1024)) (sum 0))
     (declare (type u32 ext low sum))
+    ;; the battery keeps what a program wrote through a reset
+    (when (= *cmos-filled* 1) (return-from board-cmos-fill nil))
+    (setq *cmos-filled* 1)
     (setq ext (min ext #xFFFF))
     (setf (rtc-uip-ticks *rtc*) +uip-ticks+)
     (rtc-set-cmos *rtc* #x10 #x40)
@@ -283,7 +289,7 @@
   (cond
     ((video-port-p port) (video-port-read port))
     ((chips-port-p port) (chips-port-read port))
-    ((and (= port #x92) (not (pc-has :xt))) *port92*)
+    ((and (= port #x92) (pc-has :port-92)) *port92*)
     ((and (= port 8) (pc-has :xt)) (xt-refresh) (legacy-read8 port))
     ((and (pc-has :xt) (>= port #x60) (<= port #x63))
      (case port (#x60 (xt-porta)) (#x61 *portb*) (#x62 (xt-portc)) (t #x99)))
@@ -304,7 +310,7 @@
     ((and (>= port #x378) (<= port #x37A))
      (case port (#x378 *lpt-data*) (#x379 #xDF) (t (logior #xE0 *lpt-ctl*))))
     ((or (= port #x402) (= port #x4D0) (= port #x4D1) (= port #xB2) (= port #xB3) (= port #xCF9)
-         (= port #x72) (= port #x73))
+         (= port #x72) (= port #x73) (= port #x92))
      #xFF)
     ((< port #x100) (legacy-read8 port))
     (t (note-unassigned-port port 0 0) #xFF)))
@@ -315,7 +321,7 @@
   (cond
     ((video-port-p port) (video-port-write port v))
     ((chips-port-p port) (chips-port-write port v) (map-changed))
-    ((and (= port #x92) (not (pc-has :xt)))
+    ((and (= port #x92) (pc-has :port-92))
      (setq *port92* (logand v #xFE))
      (board-a20)
      (when (logbitp 0 v) (setq *reset-req* 1)))
@@ -337,7 +343,7 @@
     ((and (>= port #x378) (<= port #x37A))
      (case port (#x378 (setq *lpt-data* v)) (#x37A (setq *lpt-ctl* (logand v #x1F))) (t nil)))
     ((or (= port #x402) (= port #x4D0) (= port #x4D1) (= port #xB2) (= port #xB3) (= port #xCF9)
-         (= port #x72) (= port #x73))
+         (= port #x72) (= port #x73) (= port #x92))
      nil)
     ((and (>= port #x40) (<= port #x43))
      (let ((was (i8254-out *pit* 0 (pit-now))) (now 0))
@@ -482,8 +488,8 @@
 
 (defun board-kbc-write (port v)
   (declare (type u32 port) (type u8 v))
-  (let ((seen 0))
-    (declare (type u32 seen))
+  (let ((seen 0) (outs (dev.input.ps2::kc-outport *kbc*)))
+    (declare (type u32 seen outs))
     (when (>= *fmt-verbose* 3) (say 3 "pc: kbc " (hex port 2) " <- " (hex v 2)))
     (setq seen (if (kbc-seen-p) 1 0))
     (cond ((= port #x64)
@@ -494,6 +500,10 @@
           (t (dev.input.ps2:kbc-write *kbc* port v)))
     (setq *kbc-taken* (+ *ticks* (floor +kbc-latency+ 2)))
     (when (= seen 0) (kbc-later))
+    ;; the output port's bit 0 resets the processor when it falls; written low again it does nothing
+    (when (and (= (dev.input.ps2:kbc-reset-request *kbc*) 1) (= port #x60)
+               (not (logbitp 0 outs)))
+      (dev.input.ps2:kbc-reset-taken *kbc*))
     (i8042-sync))
   nil)
 
@@ -632,8 +642,12 @@
              ;; the firmware left the keyboard alone for a second: it waits for a key
              (> *ticks* (+ *kbc-taken* (ms-ticks 1000))))
     ;; pressed for a tenth of a second, again every two seconds until a disk is asked for a sector
-    (dev.input.ps2:kbc-hid *kbc* *key-usage* 1)
-    (dev.input.ps2:kbc-hid *kbc* *key-usage* 0)
+    (let ((key (logand (wrap 32 (ash *key-usage* (- (* 8 *key-turn*)))) #xFF)))
+      (declare (type u32 key))
+      (when (= key 0) (setq *key-turn* 0 key (logand *key-usage* #xFF)))
+      (setq *key-turn* (logand (+ *key-turn* 1) 7))
+      (dev.input.ps2:kbc-hid *kbc* key 1)
+      (dev.input.ps2:kbc-hid *kbc* key 0))
     (setq *key-at* (if (= *boot-tries* 0) (+ *ticks* (ms-ticks 2000)) 0)))
   (when (pc-has :xt)
     (when (logbitp 0 (dev.input.ps2:kbc-lines *kbc*)) (xt-key-put (dev.input.ps2:kbc-read *kbc* #x60)))

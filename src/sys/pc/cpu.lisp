@@ -166,7 +166,7 @@
     (say 0 "pc: cs:eip " (hex (aref (i386-sel c) 1) 4) ":" (hex (i386-eip c) 8)
          " eax " (hex (aref (i386-gprs c) 0) 8) " ecx " (hex (aref (i386-gprs c) 1) 8)
          " edx " (hex (aref (i386-gprs c) 2) 8) " ebx " (hex (aref (i386-gprs c) 3) 8)
-         " esp " (hex (aref (i386-gprs c) 4) 8) " ds " (hex (aref (i386-sel c) 3) 4) " es " (hex (aref (i386-sel c) 0) 4)
+         " esp " (hex (aref (i386-gprs c) 4) 8) " ss " (hex (aref (i386-sel c) 2) 4) " ds " (hex (aref (i386-sel c) 3) 4) " es " (hex (aref (i386-sel c) 0) 4)
          " eflags " (hex (i386-eflags c) 8) " cr0 " (hex (i386-cr0 c) 8)))
   nil)
 
@@ -181,6 +181,8 @@
 
 (declaim (type u32 *undecoded*))
 (defparameter *undecoded* 0)            ; the opcodes given exception 6 because no form has them
+(declaim (type u64 *trace-at*))
+(defparameter *trace-at* #x7FFFFFFFFFFFFFFF)     ; --trace: from which instruction the registers are printed
 (defun undecoded-ud ()
   "the instruction at CS:EIP, which no form has, as an invalid opcode -> the step's result"
   (let ((c *cpu*))
@@ -191,6 +193,15 @@
         (say 1 "pc: no form for the instruction at " (hex pc 8) " (" (hex (isa.i386::i386-lread c 32 pc) 8) "): exception 6")))
     (setf (isa.i386::i386-fault c) 7 (isa.i386::i386-errcode c) 0 (isa.i386::i386-neip c) (i386-eip c))
     (isa.i386::i386-fault-sys c)))
+
+(defun div-ticks ()
+  "the time of a DIV beyond the mean instruction's, when the next one is a DIV and pages are off"
+  (unless (logbitp 31 (i386-cr0 *cpu*))
+    (let* ((pc (wrap 32 (+ (aref (i386-sbase *cpu*) 1) (i386-eip *cpu*)))) (op (logand (pc-phys-read pc 1) #xFF)))
+      (declare (type u32 pc op))
+      (when (and (= (logand op #xFE) #xF6) (= (logand (pc-phys-read (wrap 32 (+ pc 1)) 1) #x38) #x30))
+        (setq *ticks* (+ *ticks* (if (= op #xF6) (pc-value :ticks-div8) (pc-value :ticks-div16)))))))
+  nil)
 
 (defun cpu-run (until)
   (declare (type u64 until))
@@ -222,6 +233,8 @@
                      (when (= (cpu-interrupt) 1)
                        (say-stop +i386-shut+) (setq *cpu-faulted* 1) (return-from cpu-run +cpu-stop+)))
                    (when (= (i386-halted *cpu*) 1) (return))
+                   (when (and (pc-has :board) (>= *insns* *trace-at*) (< *insns* (+ *trace-at* 400))) (say-cpu))
+                   (when (/= (pc-value :ticks-div16) 0) (div-ticks))
                    (let ((r (cpu-step)))
                      (declare (type u32 r))
                      (setq *ticks* (+ *ticks* (pc-value :ticks-per-insn)) *insns* (+ *insns* 1))

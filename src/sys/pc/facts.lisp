@@ -22,7 +22,7 @@
   (defvar *pc-keys*
     '((:pci-hole #xE0000000) (:ram-min 0) (:ram-max 0) (:ram-step 1) (:ram-default 0) (:nvram 128)
       (:vga-devfn 0) (:ide-devfn 0) (:pm-devfn 0) (:kbc-p1 #xFF) (:gpio #xFFFFFFFF) (:gpio-acpi #xFFFFFFFF)
-      (:address-bits 32) (:ticks-per-insn 1) (:ticks-per-port 0)
+      (:address-bits 32) (:ticks-per-insn 1) (:ticks-per-port 0) (:ticks-div8 0) (:ticks-div16 0)
       (:kbc-maker 0) (:kbc-revision 0))
     "the numbers a row has (KiB for RAM), with their defaults")
 
@@ -57,11 +57,22 @@
 
   (defun row-flag-p (row &rest flags) (some (lambda (f) (member f (row-prop row :flags))) flags))
 
+  (defvar *port-92-chips*
+    '(:acc2036 :acc2168 :ali1429 :ali1429g :cs4031 :ct-82c100 :headland-gc10x :headland-gc113 :headland-ht18b
+      :headland-ht18c :opti283 :opti291 :opti493 :opti495slc :opti495sx :opti498 :opti499 :opti802g :opti895
+      :scat :scat-4 :scat-sx :sis-85c401 :sis-85c460 :sis-85c461 :sis-85c471 :via-vt82c49x :vl82c480 :vl82c486
+      :vlsi-scamp :wd76c10)
+    "the ISA and VLB chipsets that have port 92h themselves; a PCI board's bridge to ISA always does ([86BOX] src/chipset)")
+  (defun row-port-92-p (row)
+    (or (row-prop row :pci-slots)
+        (some (lambda (d) (member (if (consp d) (car d) d) *port-92-chips*)) (row-prop row :devices))))
+
   (defun row-class-features (row)
     (when (row-real-p row)
       (append '(:board)
               (if (member (row-prop row :type) '(:8088 :8086 :186)) '(:xt) '(:at :rtc))
               (when (row-prop row :pci-slots) '(:pci))
+              (when (row-port-92-p row) '(:port-92))
               (when (row-flag-p row :ide-pri :ide-internal) '(:ide-pri))
               (when (row-flag-p row :ide-sec) '(:ide-sec)))))
 
@@ -95,6 +106,13 @@
             ((= k 0) 2)
             (t (max 2 (round (* k 100000000) (row-clock row)))))))
 
+  (defun row-div-ticks (row word)
+    "what DIV by a byte or a WORD takes beyond a mean instruction: 14 and 22 clocks on the 80286 and Intel386, 16 and 24
+     on the i486 ([I486PRM], [I386PRM] *(unverified)*). Firmware times a loop of each to learn the CPU's clock"
+    (let ((k (case (row-prop row :type) ((:286 :386sx :386ex :m6117 :386dx :386dx-486 :486slc) (if word 22 14))
+               ((:socket1 :socket2 :socket3 :socket3-pci :stpc) (if word 24 16)) (t 0))))
+      (if (= k 0) 0 (max 0 (- (round (* k 100000000) (row-clock row)) (row-ticks row))))))
+
   (defun row-port-ticks (row)
     "what a byte of an ISA port takes beyond its instruction: 8 clocks of the bus, which is no faster than 8 MHz
      ([IBMAT]: 6 clocks a byte's cycle, and the recovery *(unverified)*)"
@@ -119,6 +137,8 @@
             ((and (row-real-p row) (eq key :address-bits)) (row-address-bits row))
             ((and (row-real-p row) (eq key :ticks-per-insn)) (row-ticks row))
             ((and (row-real-p row) (eq key :ticks-per-port)) (row-port-ticks row))
+            ((and (row-real-p row) (eq key :ticks-div8)) (row-div-ticks row nil))
+            ((and (row-real-p row) (eq key :ticks-div16)) (row-div-ticks row t))
             ((and (row-prop row :kbc) (eq key :kbc-maker)) (row-kbc-maker row))
             ((and (row-prop row :kbc) (eq key :kbc-revision))
              (or (find-if #'integerp (let ((k (row-prop row :kbc))) (if (consp k) k nil))) 0))

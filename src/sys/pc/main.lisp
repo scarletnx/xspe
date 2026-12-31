@@ -35,7 +35,8 @@
   (:path "--bios-version" sys.pc::*opt-version* "ID" "which of the board's firmware versions (default: its first)")
   (:flag "--without-missing" *opt-without* "start a PC whose devices this build lacks, without them")
   (:path "--fda" sys.pc::*opt-fda* "FILE" "floppy disk image of a real board's drive A (160 KiB to 2.88 MiB)")
-  (:number "--press" sys.pc::*key-usage* "N" "press the key of HID usage N (58 is F1) every two seconds until a disk is read" :range (0 231))
+  (:number "--press" sys.pc::*key-usage* "N" "press a key every two seconds until a disk is read: N is its HID usage (58 is F1), or up to 8 of them, a byte each, pressed in turn from the lowest byte")
+  (:number "--trace" sys.pc::*trace-at* "N" "print the registers before each of the 400 instructions from the Nth (default: none)")
   (:number "--card" sys.pc::*opt-video* "N" "a real board's display card: 1 CGA, 2 MDA, 3 VGA (default: the first on a PC/XT, else the last)" :range (0 3))
   (:flag "--text" *opt-text* "print the text screen at the end"))
 
