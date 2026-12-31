@@ -51,6 +51,7 @@ endforeach()
 
 # machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
+    "h8300|h8300h-elf|own"
     "vax|vax-bsd|own"
     "bfin|bfin-elf|own"
     "la32|loongarch32-ilp32s|own"
