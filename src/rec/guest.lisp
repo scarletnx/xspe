@@ -2100,8 +2100,10 @@
                               do (unless (or (eq (car x) 'setq) (place-ok-p p)) (setq ok nil)) (walk v)))
                        ((eq (car x) 'case) (walk (second x)) (dolist (c (cddr x)) (mapc #'walk (cdr c))))
                        ((eq (car x) 'cond) (dolist (c (cdr x)) (mapc #'walk c)))
-                       ;; a run's loop (REC-ACCESS-OF); another loop stays what it was
-                       ((and (eq (car x) 'dotimes) (getf (rec-access-of insn state) :count))
+                       ;; a run's loop (REC-ACCESS-OF, :count or a register-list :list); another loop stays what it was
+                       ((and (eq (car x) 'dotimes)
+                             (or (getf (rec-access-of insn state) :count)
+                                 (getf (rec-access-of insn state) :list)))
                         (mapc #'walk (cddr x)))
                        ((symbolp (car x))
                         (cond ((member (car x) accesses) (setq any t))
@@ -2121,15 +2123,31 @@
     "is one of the symbols NAMES anywhere in X?"
     (if (consp x) (or (rec-names-p names (car x)) (rec-names-p names (cdr x))) (and (member x names) t)))
 
+  (defun rec-run-find (x binds)
+    "the first run-shaped DOTIMES in X as (SPEC BODY BINDS), BINDS the LET/LET* bindings on its path, or nil. The
+     loop may sit behind the guards around a list transfer (condition, empty list, alignment, write-back)"
+    (cond ((atom x) nil)
+          ((and (eq (car x) 'dotimes) (consp (second x)) (null (cddr (second x))))
+           (list (second x) (cddr x) binds))
+          (t
+           (let* ((let-p (member (car x) '(let let*)))
+                  (here (if let-p (append binds (second x)) binds))
+                  (children (if let-p (cddr x) (cdr x)))
+                  (found nil))
+             (dolist (c children)
+               (unless found (setq found (rec-run-find c here))))
+             found))))
+
   (defun rec-run-of (forms)
-    "the body FORMS with its DOTIMES, where it is their one form (in LETs or not), replaced by one pass of it, and the
-     loop's (VAR COUNT); FORMS and nil without one"
-    (let ((f (and (null (cdr forms)) (consp (car forms)) (car forms))))
-      (cond ((and f (eq (car f) 'dotimes) (null (cddr (second f)))) (values (cddr f) (second f)))
-            ((and f (member (car f) '(let let*)))
-             (multiple-value-bind (body run) (rec-run-of (cddr f))
-               (values (list (list* (car f) (second f) body)) run)))
-            (t (values forms nil)))))
+    "one pass of the run DOTIMES of FORMS as the forms GUEST-WRITES reads (the LET bindings on the loop's path around
+     its body, so the guards and the sibling write-back/pc forms stay out), the loop's (VAR COUNT), and those BINDS;
+     FORMS and nil without one"
+    (let ((found nil))
+      (dolist (f forms) (unless found (setq found (rec-run-find f nil))))
+      (if found
+          (destructuring-bind (spec body binds) found
+            (values (if binds (list (list* 'let* binds body)) body) spec binds))
+          (values forms nil nil))))
 
   (defun rec-loop-of (forms)
     "the DOTIMES that REC-RUN-OF takes a pass from"
@@ -2143,12 +2161,94 @@
         (+ (if (eq (car x) head) 1 0) (loop for y on x while (consp y) sum (rec-count-of head (car y))))
         0))
 
+  (defun rec-mask-of (x k)
+    "the mask form when X is the k-th set bit call (NTH-SET-BIT width MASK K) of pass K, else nil"
+    (and (consp x) (eq (car x) 'nth-set-bit) (= (length x) 4) (eq (fourth x) k) (third x)))
+
+  (defun rec-mask-deep (x k)
+    "the mask of the first register place in X indexed by the k-th set bit of a mask, else nil"
+    (cond ((atom x) nil)
+          ((and (eq (car x) :reg) (consp (second x)) (rec-mask-of (second x) k)))
+          (t (or (rec-mask-deep (car x) k) (rec-mask-deep (cdr x) k)))))
+
+  ;; a displacement form's constant folding: the list modes' start and write-back offsets are field forms
+  (defun rec-arith-simp (x)
+    "the binary + - * form X with integer and +0 terms folded; any other form kept with all its arguments"
+    (cond ((atom x) x)
+          ((not (member (car x) '(+ - *)))
+           (cons (car x) (mapcar #'rec-arith-simp (cdr x))))
+          (t
+           (let ((op (car x)) (a (rec-arith-simp (second x))) (b (rec-arith-simp (third x))))
+             (cond ((and (integerp a) (integerp b))
+                    (if (eq op '+) (+ a b) (if (eq op '-) (- a b) (* a b))))
+                   ((and (eq op '+) (eql a 0)) b)
+                   ((and (eq op '+) (eql b 0)) a)
+                   ((and (eq op '-) (eql b 0)) a)
+                   ;; (+ (- 0 x) b) and (+ a (- 0 b)) as the difference they are (DA's 4 - 4n)
+                   ((and (eq op '+) (consp a) (eq (car a) '-) (eql (second a) 0))
+                    (list '- b (third a)))
+                   ((and (eq op '+) (consp b) (eq (car b) '-) (eql (second b) 0))
+                    (list '- a (third b)))
+                   (t (list op a b)))))))
+
+  (defun rec-reg-index-of (x)
+    "the index of the first register place in X, or nil"
+    (cond ((atom x) nil)
+          ((and (eq (car x) :reg) (= (length x) 2)) (second x))
+          (t (or (rec-reg-index-of (car x)) (rec-reg-index-of (cdr x))))))
+
+  (defun rec-zero-reg (x)
+    "X with every register place replaced by 0"
+    (cond ((atom x) x)
+          ((and (eq (car x) :reg) (= (length x) 2)) 0)
+          (t (mapcar #'rec-zero-reg x))))
+
+  (defun rec-strip-base (x)
+    "X with its one register place replaced by 0: (values the register's index, the field-only offset form)"
+    (values (rec-reg-index-of x) (rec-arith-simp (rec-zero-reg x))))
+
+  (defun rec-wback-setf-of (x base)
+    "the SETF writing the register place BASE in X (the write-back, not the run's own indexed write), or nil"
+    (cond ((atom x) nil)
+          ((and (eq (car x) 'setf) (consp (second x)) (eq (car (second x)) :reg)
+                (equal (second (second x)) base))
+           x)
+          (t (or (rec-wback-setf-of (car x) base) (rec-wback-setf-of (cdr x) base)))))
+
+  (defun rec-has-reg-p (x)
+    "does X name a register place?"
+    (cond ((atom x) nil)
+          ((eq (car x) :reg) t)
+          (t (or (rec-has-reg-p (car x)) (rec-has-reg-p (cdr x))))))
+
+  (defun rec-add-with-reg (x)
+    "the innermost + or - form in X that names a register place, else nil"
+    (cond ((atom x) nil)
+          ((and (member (car x) '(+ -)) (rec-has-reg-p x))
+           (or (some #'rec-add-with-reg (cdr x)) x))
+          (t (or (rec-add-with-reg (car x)) (rec-add-with-reg (cdr x))))))
+
+  (defun rec-wback-offset (insn state canon binds base)
+    "the field-only offset from BASE of the write-back value CANON's SETF to BASE computes, or nil"
+    (let ((sf (rec-wback-setf-of canon base)))
+      (when sf
+        (let* ((wb-canon (list (list* 'let* binds (list sf))))
+               (w (let ((isel::*pure-fns* (isel::guest-readers state)))
+                    (isel::guest-writes insn nil :canon wb-canon)))
+               (rw (find-if (lambda (p) (and (eq (caar p) :reg) (equal (cadar p) base))) w)))
+          (when rw
+            (let ((a (rec-add-with-reg (cdr rw))))
+              (and a (nth-value 1 (rec-strip-base a)))))))))
+
   (defun rec-access-of (insn state)
     "the one access of memory that INSN is, by what it writes (GUEST-WRITES), or the run of them, nil for any other
      instruction: (:width BITS :store S :signed S :swap S :value F :base F :base-zero Z :index F :disp FORM :update U
-     :count FORM). A body that is a DOTIMES over k (REC-RUN-OF) whose count the fields alone give, its pass one access
-     of the register :value's field + k at the address + k * the access's bytes, is a run of :count accesses (PowerPC's
-     lmw and stmw), with no update; any other loop is no access, and an instruction without a loop has no :count.
+     :count FORM), or for a register-list run :list MASK in place of :value and :count, with :wback the base's offset
+     after the transfer. A body that is a DOTIMES over k (REC-RUN-OF) whose count the fields alone give, its pass one
+     access of the register :value's field + k at the address + k * the access's bytes, is a run of :count accesses
+     (PowerPC's lmw and stmw); the pass register can instead be the k-th set bit of :list's mask (A32 LDM and STM),
+     and :wback is the field-only offset the base register is written with (base +- 4n), not :update (base = start).
+     Any other loop is no access, and an instruction without a loop has no :count or :list.
      The register of :value's field is loaded or stored, its low bits, their bytes the other way about with :swap; a
      loaded one is 0 above them, with :signed only above the bits of an address, up to which their sign goes. The address
      is :base's register, with :base-zero 0 where that field is 0, plus :index's register or :disp, a form of the fields;
@@ -2167,6 +2267,7 @@
            (run (second parts))
            (pass (first run))
            (times (second run))
+           (binds (third parts))
            (acts (let ((w (when canon
                             (let ((isel::*pure-fns* (isel::guest-readers state)))
                               (isel::guest-writes insn nil :canon (first parts))))))
@@ -2219,6 +2320,23 @@
                     loaded (and value (at-pass (cadar value) 1)))
               (setq stored (and store (reg-of x))
                     loaded (and value (cadar value))))
+          ;; a register-list run (A32 LDM/STM): pass k names the k-th set bit of a mask, not field + k; its start
+          ;; and write-back are the base register plus field-only offsets, which the emitter later guards per word
+          (let ((mask (and run (if store (rec-mask-deep x pass)
+                                  (and value (rec-mask-of (cadar value) pass))))))
+            (when mask
+              (multiple-value-bind (mbase mdisp) (rec-strip-base sum)
+                (let ((wboff (rec-wback-offset insn state canon binds mbase)))
+                  (when (and width (symbolp mbase) (assoc mbase (insn-fields insn))
+                             (= (length acts) (+ 1 (length regs)))
+                             (= (length regs) (if store 0 1))
+                             (not update) (static-p mask) (static-p mdisp)
+                             (if store mask (and value (equal x access))))
+                    (return-from rec-access-of
+                      (append (list :width width :store store :signed signed :swap swap
+                                    :list mask :base mbase :base-zero nil :index nil
+                                    :disp mdisp :update nil)
+                              (and wboff (list :wback wboff)))))))))
           (and field (= (length acts) (+ 1 (length regs))) (= (length regs) (+ (if update 1 0) (if store 0 1)))
                (or index (static-p (third sum)))
                (if store stored (and loaded (equal x access)))

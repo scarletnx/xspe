@@ -778,6 +778,8 @@ if(XSPE_HOST STREQUAL "x86")
         list(APPEND rec_onlymem_a32_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_eval_test(rec_onlymem_a32 ${rec_onlymem_a32_lisp} ${CMAKE_CURRENT_LIST_DIR}/onlymema32.lisp)
+    # the register-list run facts of the eight LDM/STM variants (memfactsa32.lisp), as REC-ACCESS-OF reads them
+    xspe_eval_test(rec_memfacts_a32 ${rec_onlymem_a32_lisp} ${CMAKE_CURRENT_LIST_DIR}/memfactsa32.lisp)
 endif()
 # AArch32 blocks that end in a conditional branch, taken and not, against the interpreter (a32cond.lisp): the
 # condition is outside the branch's plan, so what the plan says of its target holds only where it is taken
