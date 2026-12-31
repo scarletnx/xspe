@@ -4,9 +4,10 @@
 static Common Lisp, lowered to C99 by `ctil`, with zero SDL 3 and zero FreeType
 dependencies. The CMake target names (`xspe_xmb_lisp`, `XSPE_XMB_RELEASE`) and
 internal package name (`:gui.xmb`) remain from when it started as a Lisp rewrite
-of the C cross-bar GUI (`tools/gui/xmb.c`). Linux, macOS, and Windows release
-archives (`tools/dist/dist.sh`) ship it as `xspe` (`xspe-x11`, `xspe-wayland`),
-`xspe`, and `xspe.exe` beside `xmbtools`.
+of the C cross-bar GUI (`tools/gui/xmb.c`). Linux, macOS, Windows, and Android
+release archives (`tools/dist/dist.sh`) ship it as `xspe` (`xspe-x11`,
+`xspe-wayland`), `xspe`, `xspe.exe`, and `xspe.apk` (`libxspe_xmb_lisp.so`)
+beside `xmbtools` / `libxspe_cli.so`.
 
 Enable `XSPE_BUILD_XMB_LISP` in a kit build with a native window and input
 host. For example, from the repository root on Linux with Vulkan and X11:

@@ -13,7 +13,8 @@
 #   sdk/      MinGW-w64 C headers, target libraries and licenses on windows-x86_64 and windows-arm64
 #   xspe      the GUI: the Lisp menu (xspe + xspe-x11 + xspe-wayland + xmbtools, zero SDL) on Linux, the Lisp menu
 #             (xspe.exe + xmbtools.exe, zero SDL) on Windows, the Lisp menu (xspe + xmbtools, zero SDL) on macOS,
-#             xspe.apk on Android, xspe.app on iOS, XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
+#             the Lisp menu APK (xspe.apk, or xspe-new-key.apk without DIST_KEYSTORE, zero SDL) on Android,
+#             xspe.app on iOS, XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
 #             or when -S / --bundle-src is passed; libgit2-enabled GUIs clone and update src/ on demand
 #   LICENSE   COPYING, GPL-3.0-or-later
@@ -697,21 +698,17 @@ elif [ "$target" = windows-x86_64 ] || [ "$target" = windows-arm64 ]; then
 	sh "$tree/tools/dist/win-sdk.sh" "$LLVM_MINGW" "$triple" "$stage/sdk"
 fi
 
-# ---- SDL 3, FreeType and libgit2 (all GUI targets except MS-DOS; Linux, macOS and Windows build libgit2 only) ----
+# ---- SDL 3, FreeType and libgit2 (iOS uses SDL 3 + FreeType; Linux, macOS, Windows and Android ARM64 build libgit2 only) ----
 
 deps=$work/deps
 pkgc='pkg-config'
-if [ "$os" != dos ]; then
+if [ "$os" != dos ] && { [ "$os" != android ] || [ "$target" = android-arm64 ]; }; then
 	if [ $sysdeps = 1 ]; then
-		if [ "$os" != windows ] && [ "$os" != linux ] && [ "$os" != macos ]; then
+		if [ "$os" != windows ] && [ "$os" != linux ] && [ "$os" != macos ] && [ "$os" != android ]; then
 			pkg-config --exists sdl3 freetype2 || die "--system-deps: pkg-config has no sdl3 or no freetype2"
 		fi
 	else
 		sdl_shared=OFF sdl_static=ON
-		if [ "$os" = android ]; then
-			# Android: SDLActivity loads libSDL3.so [SDL3-ANDROID].
-			sdl_shared=ON sdl_static=OFF
-		fi
 		build_dep() { # build_dep KEY ARGS...
 			key=$1
 			shift
@@ -735,7 +732,7 @@ if [ "$os" != dos ]; then
 				{ tail -n 40 "$work/$key.log" >&2; die "$key: the build failed"; }
 			cmake --install "$work/$key/build" >>"$work/$key.log" 2>&1 || die "$key: the install failed"
 		}
-		if [ "$os" != windows ] && [ "$os" != linux ] && [ "$os" != macos ]; then
+		if [ "$os" != windows ] && [ "$os" != linux ] && [ "$os" != macos ] && [ "$os" != android ]; then
 			# shellcheck disable=SC2086
 			build_dep sdl3 -DSDL_SHARED=$sdl_shared -DSDL_STATIC=$sdl_static -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF \
 				-DSDL_EXAMPLES=OFF -DSDL_INSTALL_DOCS=OFF $sdl_extra
@@ -895,7 +892,26 @@ dos)
 	"$dosload_cc" --target=i386-unknown-none-elf -I "$work" -c "$tree/tools/dosload/dosload.S" -o "$work/dosload.o"
 	"$dosload_lld" -m elf_i386 -T "$tree/tools/dosload/dosload.ld" "$work/dosload.o" -o "$stage/XSPE.COM"
 	;;
-android | ios)
+android)
+	xmba=$work/xmb-android
+	[ -n "$hostcc" ] || die "$target: Lisp menu needs a host C compiler for ctil (set CC_FOR_BUILD)"
+	echo "dist.sh: tools/gui/src: xspe_xmb_release (android)"
+	# shellcheck disable=SC2086
+	cmake -S "$tree" -B "$xmba" $gen -DXSPE_PLAN_SET=OFF -DCMAKE_C_COMPILER="$hostcc" \
+		-DCMAKE_BUILD_TYPE=Release -DXSPE_MACHINE=cbc -DXSPE_ENABLE_TESTING=OFF \
+		-DXSPE_XMB_RELEASE=android >"$work/xmb-android.log" 2>&1 || {
+		tail -n 20 "$work/xmb-android.log" >&2
+		die "xspe_xmb_release (android): the configure failed"
+	}
+	cmake --build "$xmba" --target xspe_xmb_release -j "$jobs" >>"$work/xmb-android.log" 2>&1 || {
+		tail -n 20 "$work/xmb-android.log" >&2
+		die "xspe_xmb_release (android): the build failed"
+	}
+	echo "dist.sh: $cc -O2 @xmb-android/menu.rsp -> libxspe_xmb_lisp.so"
+	# shellcheck disable=SC2086
+	$cc -O2 "@$xmba/xmb-android/menu.rsp" -o "$work/libxspe_xmb_lisp.so"
+	;;
+ios)
 	# SDL owns the entry (sdlmain.c): xmb.c's main is renamed, the objects are the Makefile's own
 	objs=$(make -s -C "$gui" -f Makefile -f "$here/objs.mk" dist-objs)
 	cflags="$(make -s -C "$gui" -f Makefile -f "$here/objs.mk" dist-cflags) -Dmain=xspe_gui_main"
@@ -905,13 +921,8 @@ android | ios)
 	# shellcheck disable=SC2086
 	$cc -std=c99 -O2 $($pkgc --cflags sdl3) -c "$here/sdlmain.c" -o "$gui/sdlmain.o"
 	libs="$($pkgc --libs sdl3 freetype2) $($pkgc --exists libgit2 && $pkgc --libs libgit2) -lm"
-	if [ "$os" = android ]; then
-		# shellcheck disable=SC2086
-		(cd "$gui" && $cc -shared -Wl,-soname,libmain.so -o libmain.so $objs sdlmain.o $libs)
-	else
-		# shellcheck disable=SC2086
-		(cd "$gui" && $cc -o xspe $objs sdlmain.o $libs)
-	fi
+	# shellcheck disable=SC2086
+	(cd "$gui" && $cc -o xspe $objs sdlmain.o $libs)
 	;;
 esac
 
@@ -919,10 +930,10 @@ esac
 # The app builds kits with xcc (tools/xcc/README.md, "AArch64"): xcc, cbcaot_a64 and its runtime are the APK's
 # lib/arm64-v8a, libxcc.so, libcbcaot_a64.so and libcbcaot_exe_a64.so, the one folder an app may run its programs
 # from (an app that targets SDK 29 or later may not run files of its own data; extractNativeLibs puts them there),
-# and xcc's library is assets/xcc/libc, which the app copies to its data (sdlmain.c). They are xcc_a64_dist's
+# and xcc's library is assets/xcc/libc, which the app copies to its data (app.c). They are xcc_a64_dist's
 # (tools/cbcaot/CMakeLists.txt): a tree of this machine configured with XSPE_XCC_A64_CC, the target's C compiler,
-# lowers cbcaot_a64 with ctil and builds them. libxspe_cli.so (climain.c) is the GUI's own program, which the app runs
-# for its builds and options (tools/gui/front.c, self_path): the app cannot run itself again.
+# lowers cbcaot_a64 with ctil and builds them. libxspe_cli.so (climain.c + builder.rsp, zero SDL/FreeType) is the
+# headless builder and --run-kit loader that the Lisp menu runs from its native library folder.
 if [ "$target" = android-arm64 ]; then
 	[ -n "$hostcc" ] || die "android-arm64: cbcaot_a64 is lowered by ctil on this machine, which has no C compiler (set CC_FOR_BUILD)"
 	xaw=$work/xcc-a64
@@ -943,10 +954,17 @@ if [ "$target" = android-arm64 ]; then
 		tail -n 20 "$work/xcc-a64.log"
 		die "xcc for the app: the build failed"
 	}
-	echo "dist.sh: tools/gui: libxspe_cli.so"
-	$cc -std=c99 -O2 -c "$here/climain.c" -o "$gui/climain.o"
+	git2_cflags='' git2_libs=''
+	if [ "$have_libgit2" = 1 ]; then
+		git2_cflags="-DXSPE_HAVE_LIBGIT2 $($pkgc --cflags libgit2)"
+		git2_libs=$($pkgc --libs libgit2)
+	fi
+	echo "dist.sh: $cc -O2 @xmb-android/builder.rsp + climain.o -> libxspe_cli.so"
 	# shellcheck disable=SC2086
-	(cd "$gui" && $cc -o libxspe_cli.so $objs climain.o $libs '-Wl,-rpath,$ORIGIN')
+	$cc -std=c99 -O2 -c "$here/climain.c" -o "$work/climain.o"
+	# shellcheck disable=SC2086
+	$cc -O2 -Dmain=xspe_gui_main "@$xmba/xmb-android/builder.rsp" "$work/climain.o" \
+		$git2_cflags $git2_libs '-Wl,-rpath,$ORIGIN' -o "$work/libxspe_cli.so"
 fi
 
 # ---- the package of the platform ----
@@ -954,12 +972,12 @@ fi
 ver=$short
 case $os in
 android)
-	# an APK: SDL's Java (org.libsdl.app, its activity the launcher's), libSDL3.so and libmain.so [SDL3-ANDROID]
+	# an APK: NativeActivity (hasCode=false, zero Java/DEX/SDL/FreeType) loading libxspe_xmb_lisp.so
 	a=$work/apk
 	rm -rf "$a"
-	mkdir -p "$a/lib/$abi" "$a/classes"
-	cp "$deps/lib/libSDL3.so" "$gui/libmain.so" "$a/lib/$abi/"
-	"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libSDL3.so" "$a/lib/$abi/libmain.so"
+	mkdir -p "$a/lib/$abi"
+	cp "$work/libxspe_xmb_lisp.so" "$a/lib/$abi/"
+	"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libxspe_xmb_lisp.so"
 	if [ "$target" = android-arm64 ]; then
 		# cbcaot's runtime keeps its symbols: cbcaot_a64 --exec reads aot_rec_step and cbc_aot_link there
 		ct="$xaw/tools/ctil"
@@ -972,7 +990,7 @@ android)
 		cp "$xaw/xcc-a64/cbcaot_a64" "$a/lib/$abi/libcbcaot_a64.so"
 		cp "$xaw/xcc-a64/cbcaot_exe_a64" "$a/lib/$abi/libcbcaot_exe_a64.so"
 		cp "$xaw/xcc-a64/libcbcaot_lib_a64.so" "$a/lib/$abi/libcbcaot_lib_a64.so"
-		cp "$gui/libxspe_cli.so" "$a/lib/$abi/"
+		cp "$work/libxspe_cli.so" "$a/lib/$abi/"
 		"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libctil.so" "$a/lib/$abi/libxcc.so" "$a/lib/$abi/libcbcaot_a64.so" \
 			"$a/lib/$abi/libcbcaot_lib_a64.so" "$a/lib/$abi/libxspe_cli.so"
 		# bionic aborts a static executable whose TLS segment is aligned to less than 64 bytes on arm64, and NDK r27
@@ -984,12 +1002,6 @@ android)
 		done
 		sh "$tree/tools/dist/apkxcc.sh" "$xaw/xcc-a64/libc" "$stage/xcc.srcid" "$stage/xcc.commit" "$a/assets/xcc"
 	fi
-	sdlsrc=$(ls -d "$work/sdl3"/SDL3-*/ | head -n 1)
-	javac -nowarn -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d "$a/classes" \
-		"$sdlsrc"android-project/app/src/main/java/org/libsdl/app/*.java
-	# shellcheck disable=SC2046
-	"$ANDROID_BUILD_TOOLS/d8" --release --min-api $api --lib "$ANDROID_JAR" --output "$a" \
-		$(find "$a/classes" -name '*.class')
 	icon_attr=''
 	res_zip=''
 	# a test package is debuggable: adb's run-as runs its programs as the app does (its user and sandbox)
@@ -1038,15 +1050,16 @@ EOI
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
-  <uses-feature android:glEsVersion="0x00020000"/>
   <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-  <application android:label="xspe"$icon_attr android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
-      android:extractNativeLibs="true" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="false"$debuggable>
-    <activity android:name="org.libsdl.app.SDLActivity" android:exported="true" android:launchMode="singleInstance"
+  <application android:label="xspe"$icon_attr android:hasCode="false"
+      android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+      android:extractNativeLibs="true" android:enableOnBackInvokedCallback="false"$debuggable>
+    <activity android:name="android.app.NativeActivity" android:exported="true" android:launchMode="singleInstance"
         android:alwaysRetainTaskState="true"
-        android:screenOrientation="sensorLandscape"
+        android:screenOrientation="unspecified"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
         android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale">
+      <meta-data android:name="android.app.lib_name" android:value="xspe_xmb_lisp"/>
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
@@ -1063,21 +1076,23 @@ EOM
 	assets=''
 	[ -d "$a/assets" ] && assets=assets
 	# shellcheck disable=SC2086
-	(cd "$a" && zip -q -r base.apk classes.dex lib $assets)
+	(cd "$a" && zip -q -r base.apk lib $assets)
 	"$ANDROID_BUILD_TOOLS/zipalign" -P 16 -f 4 "$a/base.apk" "$a/aligned.apk"
 	if [ -n "${DIST_KEYSTORE:-}" ]; then
 		ks=$DIST_KEYSTORE pass=${DIST_KEYPASS:?DIST_KEYSTORE needs DIST_KEYPASS}
+		apk_name=xspe.apk
 	else
 		echo "dist.sh: warning: no DIST_KEYSTORE: the APK is signed with a new key; it cannot update an install" \
 			"of another build" >&2
 		ks=$work/xspe.keystore pass=xspe-dist
+		apk_name=xspe-new-key.apk
 		rm -f "$ks"
 		keytool -genkeypair -keystore "$ks" -storepass "$pass" -keypass "$pass" -alias xspe -keyalg RSA \
 			-keysize 2048 -validity 10000 -dname CN=xspe >/dev/null 2>&1
 	fi
-	"$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$ks" --ks-pass "pass:$pass" --out "$stage/xspe.apk" "$a/aligned.apk"
-	rm -f "$stage/xspe.apk.idsig"
-	item=xspe.apk
+	"$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$ks" --ks-pass "pass:$pass" --out "$stage/$apk_name" "$a/aligned.apk"
+	rm -f "$stage/$apk_name.idsig"
+	item=$apk_name
 	;;
 ios)
 	app=$stage/xspe.app
@@ -1247,9 +1262,10 @@ ELF kit built with -DXSPE_PLATFORM=dos:
 XCC.EXE is xcc built for MS-DOS under DPMI."
 	;;
 android)
-	start="xspe.apk is the app. Install it with adb (or open the file on the phone):
+	start="$item is the native Lisp menu app (zero SDL 3 or FreeType dependencies).
+Install it with adb (or open the file on the phone):
 
-    adb install xspe.apk
+    adb install $item
 
 The app shows the consoles, the games and the messages. On ARM64, sync the
 source tree in the app before building a kit. Other ABIs need a separate build.

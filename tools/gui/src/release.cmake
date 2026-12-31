@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# XSPE_XMB_RELEASE=windows, macos, or linux_x11;linux_wayland: the Lisp menu as C for another system than this build's,
-# for the compilers of the releases (tools/dist/dist.sh): the C is one for every CPU of the system, so a release needs
-# its compiler and no CMake of its own.
+# XSPE_XMB_RELEASE=windows, macos, android, or linux_x11;linux_wayland: the Lisp menu as C for another system than this
+# build's, for the compilers of the releases (tools/dist/dist.sh): the C is one for every CPU of the system, so a release
+# needs its compiler and no CMake of its own.
 #   cmake -S . -B BUILD -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE="linux_x11;linux_wayland" && cmake --build BUILD --target xspe_xmb_release
 #   cc -O2 @BUILD/xmb-linux_x11/menu.rsp -o xspe-x11
 #   cc -O2 @BUILD/xmb-linux_wayland/menu.rsp -o xspe-wayland
@@ -9,6 +9,8 @@
 #   cmake -S . -B BUILD -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE=macos && cmake --build BUILD --target xspe_xmb_release
 #   cc -O2 @BUILD/xmb-macos/menu.rsp -o xspe
 #   cc -O2 @BUILD/xmb-macos/builder.rsp -o xmbtools
+#   cmake -S . -B BUILD -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE=android && cmake --build BUILD --target xspe_xmb_release
+#   clang --target=aarch64-linux-android28 -fPIC -O2 @BUILD/xmb-android/menu.rsp -o libxspe_xmb_lisp.so
 #   cmake -S . -B BUILD -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE=windows && cmake --build BUILD --target xspe_xmb_release
 #   x86_64-w64-mingw32-clang -O2 @BUILD/xmb-windows/menu.rsp -o xspe.exe
 #   x86_64-w64-mingw32-clang -O2 @BUILD/xmb-windows/builder.rsp -o xmbtools.exe
@@ -57,6 +59,12 @@ set(xmb_linux_wayland_evdev unix wayland_raw wayland_raw_evdev
     "-lm|-pthread")
 set(xmb_linux_wayland_evdev_builder "" "-lm|-pthread")
 
+set(xmb_android unix android_ndk ainput
+    "unix/unix.c|unix/media.c|screen/screen.c|window/winand.c|android/app.c|android/state.c|android/ainput.c"
+    "CTIL_ANDROID|CTIL_ANDROID_MENU_APP|CTIL_WINDOW_ANDROID|CTIL_WINDOW_ANDROID_NDK"
+    "-shared|-Wl,-soname,libxspe_xmb_lisp.so|-Wl,--no-undefined|-Wl,-z,defs|-landroid|-llog|-ldl|-lm|-pthread")
+set(xmb_android_builder "" "-ldl|-lm|-pthread")
+
 if(NOT TARGET xspe_xmb_release)
     add_custom_target(xspe_xmb_release)
 endif()
@@ -66,7 +74,7 @@ function(xspe_xmb_release_add system)
         return()
     endif()
     if(NOT DEFINED xmb_${system})
-        message(FATAL_ERROR "XSPE_XMB_RELEASE=${XSPE_XMB_RELEASE}: ${system} is not described in tools/gui/src/release.cmake (windows, macos, linux_x11, linux_x11_evdev, linux_wayland, linux_wayland_evdev are)")
+        message(FATAL_ERROR "XSPE_XMB_RELEASE=${XSPE_XMB_RELEASE}: ${system} is not described in tools/gui/src/release.cmake (windows, macos, android, linux_x11, linux_x11_evdev, linux_wayland, linux_wayland_evdev are)")
     endif()
     list(GET xmb_${system} 0 resolute)
     list(GET xmb_${system} 1 window)
@@ -77,6 +85,8 @@ function(xspe_xmb_release_add system)
     endforeach()
     if(resolute STREQUAL "win32")
         set(gui_system windows)
+    elseif(system STREQUAL "android")
+        set(gui_system android)
     else()
         set(gui_system unix)
     endif()
