@@ -4,7 +4,7 @@ of ten instructions more than six native: 1
 fewer than one in seven stepped by the loop: 1
 random programs as the interpreter, to the instruction: 24 of 24
 blocks that found no room, until the cores' recompiler made some: 1
-interrupts taken: 1075, instructions: 1166245
+interrupts taken: 1079, instructions: 1166245
 a turn that ends where the SMMU has no page yet leaves no fault, and the cores then give it one: 1
 a store beside code drops no block, one to a line of code does: 1
 of ten plain loads and stores at most one is interpreted: 1
