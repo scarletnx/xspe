@@ -58,5 +58,10 @@ endforeach()
 if(failed)
     message(FATAL_ERROR "android_vulkan:${failed}")
 endif()
+# Vulkan presenter recognises CTIL_WINDOW_ANDROID so XSPE_GPU=vk opens winand.c's Android surface (#6436).
+file(READ ${SRC}/tools/ctil/resolute/vulkan/present.c vk_pres)
+if(NOT vk_pres MATCHES "defined\\(CTIL_WINDOW_ANDROID\\)")
+    message(FATAL_ERROR "android_vulkan: tools/ctil/resolute/vulkan/present.c does not enable PRESENT_WINDOW for CTIL_WINDOW_ANDROID")
+endif()
 message(STATUS "android_vulkan: the NDK's header folder and libvulkan.so for each API and ABI, none below 24; "
     "a Vulkan GPU host without them refused, adreno and sw configured")

@@ -128,7 +128,8 @@
     defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_KMS)
 #define PRESENT_WINDOW 1
 #define PRESENT_DMABUF 1
-#elif defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN)
+#elif defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || \
+      defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_ANDROID)
 #define PRESENT_WINDOW 1
 #define PRESENT_DMABUF 0
 #else
