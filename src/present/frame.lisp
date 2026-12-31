@@ -1396,13 +1396,17 @@
 ;; would be as large as the pass, another for each size, and put out a target that somebody still reads. One that is
 ;; there stays attached, so that draws with and without a depth test share a pass. A draw that touches none of its
 ;; surfaces gets them all, as its samples may be counted.
+;; CLEAR says what a pass is opened for: 0 a draw, 1 the state's clear, and this a caller that clears or fills a surface
+;; of the state by its own hand, whatever the state's draw touches
+(defconstant +present-pass-whole+ 2)
+
 (defun present-depth-address (p g n w h clear)
   "the address of G's depth surface when its pass is to have it, else 0"
-  (declare (type present p) (type gfx g) (type u32 n w h) (type u1 clear))
+  (declare (type present p) (type gfx g) (type u32 n w h) (type u8 clear))
   (let ((address (gfx-ref g depth-attachment address)) (format (gfx-ref g depth-target format)))
     (declare (type u64 address) (type u32 format))
     (cond ((= (present-depth-aliased-p g n address) 1) 0)
-          ((or (= address 0) (= format 0) (= (present-depth-used-p g clear) 1)) address)
+          ((or (= address 0) (= format 0) (= clear +present-pass-whole+) (= (present-depth-used-p g clear) 1)) address)
           ((and (= (pr-pass-open p) 1) (= (pr-pass-cached p) 1) (= (pr-pass-daddr p) address)
                 (= (pr-pass-dfmt p) format) (= (pr-pass-width p) w) (= (pr-pass-height p) h))
            address)
@@ -1412,13 +1416,13 @@
 
 (defun present-color-wanted-p (p g i w h clear idle)
   "1 when the pass is to have G's colour slot I. IDLE: G touches none of its surfaces"
-  (declare (type present p) (type gfx g) (type u32 i w h) (type u1 clear idle))
-  (if (or (= (present-color-used-p g i clear) 1) (= idle 1)
+  (declare (type present p) (type gfx g) (type u32 i w h) (type u8 clear) (type u1 idle))
+  (if (or (= clear +present-pass-whole+) (= (present-color-used-p g i clear) 1) (= idle 1)
           (>= (present-target-find-slot p (gfx-ref g attachment i address) w h (gfx-ref g color-target i format)) 0))
       1 0))
 
 (defun present-idle-p (g n clear)
-  (declare (type gfx g) (type u32 n) (type u1 clear))
+  (declare (type gfx g) (type u32 n) (type u8 clear))
   (if (and (= clear 0) (= (present-writes-mask g n) 0) (= (present-depth-used-p g 0) 0)) 1 0))
 
 (defun present-prepare-targets (p g)
@@ -1475,9 +1479,9 @@
   nil)
 
 (defun present-pass (p g &optional (clear 0))
-  "the rendering to the colour and depth targets of the state G, for a draw or its CLEAR, open -> 1, or 0 when there is
-   nothing to render to"
-  (declare (type present p) (type gfx g) (type u1 clear))
+  "the rendering to the colour and depth targets of the state G, open -> 1, or 0 when there is nothing to render to.
+   CLEAR: 0 for G's draw, 1 for its clear, +PRESENT-PASS-WHOLE+ for every surface that G names"
+  (declare (type present p) (type gfx g) (type u8 clear))
   (let* ((pg *present-gfx*) (want (pr-want-color p))
          (n (min (present-max-color-targets) (gfx-ref g color-target count)))
          (w (gfx-pass-right g)) (h (gfx-pass-bottom g))
@@ -1502,7 +1506,9 @@
         (declare (type u1 ok))
         (dotimes (i n)
           (unless (and (= (aref (pr-pass-caddr p) i) (gfx-ref g attachment i address))
-                       (= (aref (pr-pass-cfmt p) i) (gfx-ref g color-target i format)))
+                       (= (aref (pr-pass-cfmt p) i) (gfx-ref g color-target i format))
+                       (not (and (= clear +present-pass-whole+) (= (aref (pr-pass-color p) i) 0)
+                                 (/= (gfx-ref g attachment i address) 0) (/= (gfx-ref g color-target i format) 0))))
             (setq ok 0)))
         (when (= ok 1)
           (setf (gfx-ref pg color-target count) n

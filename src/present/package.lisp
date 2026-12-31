@@ -6,7 +6,7 @@
   (:export
     ;; the presenter (frame.lisp): open it, render the state's targets, clears, pipelines, show
     #:present #:*present* #:*present-arena* #:*present-gfx* #:present-open #:present-close #:present-poll
-    #:present-frame #:present-frame-end #:present-end-pass #:present-pass #:present-clear #:present-pipeline #:present-use-pipeline #:present-pipeline-key
+    #:present-frame #:present-frame-end #:present-end-pass #:present-pass #:+present-pass-whole+ #:present-clear #:present-pipeline #:present-use-pipeline #:present-pipeline-key
     #:present-copy-gfx #:present-align #:present-skip #:present-mix #:present-texture-hash #:present-texture-sums-kib
     #:present-note-depth-clip-control #:*present-depth-clip-control-dropped* #:*present-depth-clip-control-said*
     #:texrefusal-count #:texrefusal-said
@@ -187,7 +187,7 @@
     #:progs-cbfold-commit-variant #:progs-cbfold-fail-compile
     #:progs-cbfold-stats #:progs-cbfold-summary
     ;; a pair's caches (core/gfx/pairtab.lisp, paircache.lisp)
-    #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
+    #:pair-textures #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
     #:pair-module-at #:define-pair-module #:pair-sampler #:pair-sampler-key #:pair-cs-pipeline
     #:pair-view #:pair-view-of #:pair-forget-views #:pair-dummy #:pair-dummy-kind
     #:pair-gfx-attaches-addr-p #:pair-target-snapshot #:pair-rtt-view-format #:pair-texture-find

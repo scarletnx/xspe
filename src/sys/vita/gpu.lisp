@@ -304,7 +304,7 @@
     (present:present-frame p)
     (gpu-load-color p g)
     (let ((gfx (sgx-gfx g)))
-      (when (and (= (present:present-pass p gfx) 1) (/= (present:pr-pass-depth p) 0) (= (sgx-depth-load g) 0))
+      (when (and (= (present:present-pass p gfx present:+present-pass-whole+) 1) (/= (present:pr-pass-depth p) 0) (= (sgx-depth-load g) 0))
         (present:present-clear-pass-rect p (logior 2 (if (= (gfx-ref gfx depth-target stencil-format) 0) 0 4))
                                          0 0.0 0.0 0.0 0.0 (min 1.0 (max 0.0 (bits-f32 (sgx-depth-background g))))
                                          (sgx-stencil-background g) 0 0 (present:pr-pass-width p) (present:pr-pass-height p)))))

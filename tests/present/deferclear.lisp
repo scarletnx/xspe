@@ -120,6 +120,26 @@
         (check "present-pass fast-path syncs *present-gfx* ct count"
                (gfx-ref *present-gfx* color-target count) 1)))
 
+    ;; 7. A caller that clears or fills a surface by its own hand gets every surface of the state, whatever the
+    ;; state's draw touches: the depth of a draw that tests none (a scene's background depth)
+    (present-end-pass p)
+    (set-targets g #x400000 +test-color-fmt+ #x500000 +test-depth-fmt+ 64 32)
+    (setf (gfx-ref g blend 0 write-enable) 1 (gfx-ref g blend 0 write-mask) #xF
+          (gfx-ref g depth test) 0 (gfx-ref g stencil test) 0 (gfx-ref g depth bounds-test) 0)
+    (check "a draw without a depth test opens" (present-pass p g) 1)
+    (check "and makes no depth image" (pr-pass-depth p) 0)
+    (check "the whole state opens" (present-pass p g +present-pass-whole+) 1)
+    (check "with the depth image" (> (pr-pass-depth p) 0) t)
+    ;; and the colour of a draw that only tests depth, in the pass that is open for it
+    (present-end-pass p)
+    (set-targets g #x600000 +test-color-fmt+ #x700000 +test-depth-fmt+ 64 32)
+    (setf (gfx-ref g blend 0 write-mask) 0 (gfx-ref g depth test) 1)
+    (check "a draw that writes no colour opens" (present-pass p g) 1)
+    (check "and makes no colour image" (aref (pr-pass-color p) 0) 0)
+    (check "the whole state opens over it" (present-pass p g +present-pass-whole+) 1)
+    (check "with the colour image" (> (aref (pr-pass-color p) 0) 0) t)
+
+
     (present-close)))
 
 (deferclear-main)
