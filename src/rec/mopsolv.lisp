@@ -223,9 +223,10 @@
     (setf (mopm-code m) #x4000)))
 
 (defun mop-data-places (m regs)
-  "the addresses that T0 T1 T2 of REGS name, where a store with a writeback (an ADD to all appearances) goes"
-  (loop for v in regs for k below 3
-        append (loop for i below (/ (mopm-word m) 8) collect (if *mop-wide* (+ v i) (logand #xFFFFFFFF (+ v i))))))
+  "the addresses that T0 T1 T2 of REGS name, where a store with a writeback (an ADD to all appearances) goes; from
+   the 16 bytes' first: a semaphore's store aligns its address down (PA-RISC's LDCW)"
+  (loop for v0 in regs for k below 3 for v = (logandc2 v0 15)
+        append (loop for i below 24 collect (if *mop-wide* (+ v i) (logand #xFFFFFFFF (+ v i))))))
 
 (defun mop-holds-1 (m key const bytes steps)
   (let ((wb (/ (mopm-word m) 8)))
