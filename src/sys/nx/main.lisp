@@ -651,7 +651,8 @@
   (let* ((pkg (find-package :dev.gpu.nvgpu))
          (drawn (and pkg (find-symbol "*MX-VK-DRAWN*" pkg)))
          (unsh (and pkg (find-symbol "*MX-VK-UNSHADED*" pkg)))
-         (why (and pkg (find-symbol "*MX-VK-WHY*" pkg))))
+         (why (and pkg (find-symbol "*MX-VK-WHY*" pkg)))
+         (ref-say (and pkg (find-symbol "MX-VK-REF-SAY-SUMMARY" pkg))))
     (if (and drawn unsh why)
         `(defun nx-gpu-summary ()
            (when (>= *fmt-verbose* 2)
@@ -665,6 +666,7 @@
                    (host-write-string " ") (host-write-udec i)
                    (host-write-string "=") (host-write-udec c))))
              (host-write-string ")") (host-newline))
+           ,@(when ref-say `((,ref-say)))
            nil)
         '(defun nx-gpu-summary () nil))))
 

@@ -521,6 +521,11 @@ xspe_eval_test(nx_gpuvk_int64_refusal ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${X
     ${CMAKE_CURRENT_LIST_DIR}/gpuvk_int64_refusal_stub.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-prog.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpuvk_int64_refusal.lisp)
+# Switch gpuvk-prog.lisp refused-program summary count by instruction and fields (#6616)
+xspe_eval_test(nx_gpuvk_refused_summary ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
+    ${CMAKE_CURRENT_LIST_DIR}/gpuvk_refused_summary_stub.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-prog.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpuvk_refused_summary.lisp)
 # Switch gpuwb.lisp + core:gpuown ownership wiring (Row 1 Slice 4)
 xspe_eval_test(nx_gpuown_wb ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/rt1024build.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B}
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp

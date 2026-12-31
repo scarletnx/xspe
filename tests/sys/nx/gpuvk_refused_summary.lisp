@@ -1,0 +1,40 @@
+;;;; gpuvk_refused_summary.lisp - refused shader translations are counted by stage, reason, instruction, and fields (#6616).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :dev.gpu.nvgpu)
+
+(setf (symbol-function 'present:host-vkp-shader-int64) (lambda () 1))
+(setf (symbol-function 'present:host-vkp-image-cube-array) (lambda () 1))
+(setf (symbol-function 'present:present-vk-module)
+      (lambda (dev words n) (declare (ignore dev words n)) #x1001))
+
+(let ((p (present::make-present))
+      (vs (gfx-code shade-stage vertex))
+      (fs (gfx-code shade-stage fragment)))
+  (setq lib:*fmt-verbose* 0)
+  (mx-vk-ref-reset)
+  ;; Two distinct ALD ra!=255 words (R8 and R3) collapse into one refusal bucket (count 2)
+  (setq isel::*test-ref-sph-ok* 1 isel::*test-ref-why* 2 isel::*test-ref-word* #xefd87f8000000800)
+  (mx-vk-translate p vs 0 #x10000 0)
+  (setq isel::*test-ref-word* #xefd87f8000080303)
+  (mx-vk-translate p vs 0 #x11000 0)
+  ;; Three identical-form IPA idx=1 pred-d!=7 ra!=255 refusals collapse into count 3
+  (setq isel::*test-ref-word* #xe0407fc800170305)
+  (mx-vk-translate p fs 0 #x12000 0)
+  (mx-vk-translate p fs 0 #x13000 0)
+  (mx-vk-translate p fs 0 #x14000 0)
+  ;; One SPH header refusal (why 255, non-zero SPH reason)
+  (setq isel::*test-ref-sph-ok* 0 *mx-sph-refused* #x22c0)
+  (mx-vk-translate p fs 0 #x15000 0)
+  ;; One unrecognized instruction encoding (op < 0, why 1)
+  (setq isel::*test-ref-sph-ok* 1 isel::*test-ref-why* 1 isel::*test-ref-word* #x0000000000000000)
+  (mx-vk-translate p vs 0 #x15500 0)
+  ;; One compute load=0 refusal (why 255, wl = 0)
+  (setq *test-ref-comp-load* 0)
+  (mx-vk-comp-translate p #x20000 1 1 1 0)
+  (setq *test-ref-comp-load* 4)
+  ;; A successful translation must not bump refused counts
+  (setq isel::*test-ref-sph-ok* 1 isel::*test-ref-why* 0)
+  (mx-vk-translate p vs 0 #x16000 0)
+  (format t "total=~D distinct=~D overflow=~D~%" *mx-vk-ref-total* *mx-vk-ref-n* *mx-vk-ref-overflow*)
+  (mx-vk-ref-say-summary))

@@ -1,0 +1,8 @@
+total=8 distinct=5 overflow=0
+maxwell: refused programs: 8 (5 distinct)
+maxwell:   3x stage 1 why 2 ipa mode=1 pred-d!=7 idx=1 ra!=255 (0xE0407FC800170305)
+maxwell:   2x stage 0 why 2 ald ra!=255 (0xEFD87F8000000800)
+maxwell:   1x stage 1 why 255 sph=0x22C0
+maxwell:   1x stage 0 why 1 unknown (0x0000000000000000)
+maxwell:   1x stage 5 why 255 load=0
+[exit 0]

@@ -331,12 +331,18 @@
 
 (ounce-define-stall)
 
+(defmacro ounce-say-gpu-refused ()
+  (let* ((pkg (find-package :dev.gpu.nvgpu))
+         (ref-say (and pkg (find-symbol "MX-VK-REF-SAY-SUMMARY" pkg))))
+    (when ref-say `(,ref-say))))
+
 (defun machine-summary (real-us)
   (declare (type u64 real-us) (ignorable real-us))
   (ounce-stall-pending)
   (nvn-lookups-say)                                     ; at --log 4, when no frame was shown
   (build-case (:services (horizon-summary)))
   (ounce-say-hook-verify)
+  (ounce-say-gpu-refused)
   (say 0 "run: instructions " (udec *ounce-insns*) ", frames " (udec (ounce-frames)))
   (rec-say-summary))
 
