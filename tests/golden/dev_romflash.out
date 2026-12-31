@@ -1,0 +1,19 @@
+ok contents
+ok Intel's identification
+ok ready after the erase
+ok a 4 KiB block is ones, its neighbours not
+ok a byte programmed
+ok A16 inverted
+ok SST's identification
+ok and out of it
+ok a page
+ok a write without the way in
+ok a short page ends at a poll
+ok a sector
+ok a byte
+ok AMD's identification
+ok AMD's 8 KiB block
+ok Catalyst's identification
+ok all of it is ones
+ok one byte
+[exit 0]

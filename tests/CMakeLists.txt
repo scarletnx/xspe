@@ -1870,6 +1870,7 @@ foreach(area
         dev/storage/fdc
         dev/storage/nvme
         dev/storage/pflash
+        dev/storage/romflash
         dev/storage/scsi
         dev/storage/sdhci
         dev/storage/virtblk
