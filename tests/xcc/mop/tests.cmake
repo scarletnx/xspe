@@ -51,6 +51,7 @@ endforeach()
 
 # machine, target of xcc, runner: "uc", "own", or the qemu-system
 set(mop_machines
+    "epiphany|epiphany-elf|own"
     "h8300|h8300h-elf|own"
     "vax|vax-bsd|own"
     "bfin|bfin-elf|own"
