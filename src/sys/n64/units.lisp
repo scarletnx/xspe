@@ -25,7 +25,8 @@
 
 ;; Main-thread-only dirty flags, shadow RDP framing, LLE counter baseline, worker guard, and AI snapshot pool.
 ;; All runtime-only (excluded from save states via DEFINE-RUN-VARIABLES so state version 3 layout stays intact).
-(declaim (type u8 *n64-rdp-async-dirty* *n64-ai-async-dirty* *n64-rdp-in-worker* *rdp-lle-pending* *ai-out*)
+(declaim (type u8 *n64-rdp-async-dirty* *n64-ai-async-dirty* *n64-rdp-in-worker* *rdp-lle-pending* *ai-out*
+               *ai-count-silent*)
          (type u32 *rdp-sh-len* *rdp-sh-need* *rdp-sh-op* *n64-ai-slot*)
          (type u64 *rdp-lle-cmds0* *rdp-lle-pix0* *rdp-lle-tmem0* *ai-samples*)
          (type s32 *ai-last-l* *ai-last-r*)
@@ -33,8 +34,10 @@
 (defparameter *n64-rdp-async-dirty* 0)
 (defparameter *n64-ai-async-dirty* 0)
 (defparameter *n64-rdp-in-worker* 0)
+(define-tls *n64-rdp-in-worker*)
 (defparameter *rdp-lle-pending* 0)
 (defparameter *ai-out* 0)
+(defparameter *ai-count-silent* 0)
 (defparameter *rdp-sh-len* 0)
 (defparameter *rdp-sh-need* 0)
 (defparameter *rdp-sh-op* 0)
@@ -47,8 +50,8 @@
 (defparameter *ai-last-r* 0)
 (defparameter *n64-ai-buf* (make-array 131072 :element-type '(unsigned-byte 32) :initial-element 0))
 (define-run-variables *n64-rdp-async-dirty* *n64-ai-async-dirty* *n64-rdp-in-worker* *rdp-lle-pending* *ai-out*
-                      *rdp-sh-len* *rdp-sh-need* *rdp-sh-op* *rdp-lle-cmds0* *rdp-lle-pix0* *rdp-lle-tmem0*
-                      *n64-ai-slot* *ai-samples* *ai-last-l* *ai-last-r* *n64-ai-buf*)
+                      *ai-count-silent* *rdp-sh-len* *rdp-sh-need* *rdp-sh-op* *rdp-lle-cmds0* *rdp-lle-pix0*
+                      *rdp-lle-tmem0* *n64-ai-slot* *ai-samples* *ai-last-l* *ai-last-r* *n64-ai-buf*)
 
 (declaim (notinline n64-rdp-step n64-rdp-step-batch n64-ai-step n64-rdp-lle-finish
                     n64-units-start n64-units-sync n64-units-reset))
