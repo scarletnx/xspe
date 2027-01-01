@@ -8,7 +8,7 @@
 16 instructions: 3600 bytes, digest E740CBCBEECEC4D4
 48 instructions: 7952 bytes, digest 1F3039A977604125
 48 instructions: 10560 bytes, digest 11B680ABC716713E
-48 instructions: 8288 bytes, digest 82AEFD00ABFBB97D
+48 instructions: 8272 bytes, digest 2D21D5D1F938665B
 48 instructions: 9984 bytes, digest 9A538B980996C214
 10 instructions: 416 bytes, digest 44C4CF679324D599
-657 instructions in 388 blocks: 195648 bytes, digest B290F5F77C32A32C; other words behind the block change 0 of them
+657 instructions in 388 blocks: 195616 bytes, digest 87FBD570B72B5AF1; other words behind the block change 0 of them
