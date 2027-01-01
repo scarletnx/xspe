@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 void cli_usage(FILE *f, const char *prog)
 {
@@ -28,9 +29,11 @@ void cli_usage(FILE *f, const char *prog)
 		"       %s --accuracy MACHINE [MODE] [--src DIR]   the accuracy preset and its CMake options\n"
 		"       %s --isa-list ISA|all                 the reading of src/isa: each ISA's entries\n"
 		"       %s --sync [ensure|clone|update|status|branches] [--src DIR] [--url URL] [--branch NAME]\n"
-		"           [--depth N]                       clone or update the source tree with libgit2: the branch\n"
+		"           [--depth N] [--bundle FILE]       clone or update the source tree with libgit2: the branch\n"
 		"                                              NAME (main) only, its last N commits (1; 0: all, as a\n"
-		"                                              local URL needs); branches lists the remote's\n"
+		"                                              local URL needs); branches lists the remote's. ensure fills an\n"
+		"                                              empty folder from FILE, a git bundle of main (xspe.bundle beside\n"
+		"                                              the program), and then takes what the remote has since\n"
 		"       %s -P SCRIPT | -E COMMAND...          the build's own `cmake -P` and `cmake -E`\n"
 		"       %s --unknown FILE...                 the commands of CMake files that this program cannot do\n"
 #if XSPE_FILE_SPEC_COMPLIANT
@@ -53,6 +56,20 @@ static int is_tool(const char *s)
 		if (!strcmp(s, tools[i]))
 			return 1;
 	return 0;
+}
+
+/* the sources that came with the package (tools/dist/sources.sh): xspe.bundle beside the program SELF, or in an Android
+   app's folder of programs, where a file has a library's name, libxspe_bundle.so -> OUT, or NULL for none */
+static const char *package_bundle(const char *self, char *out, size_t size)
+{
+	static const char *const names[] = {"xspe.bundle", "libxspe_bundle.so"};
+	size_t n = self ? strlen(self) : 0;
+	while (n && self[n - 1] != '/' && self[n - 1] != '\\')
+		n--;
+	for (unsigned i = 0; n && i < sizeof names / sizeof names[0]; i++)
+		if (snprintf(out, size, "%.*s%s", (int)n, self, names[i]) < (int)size && !access(out, R_OK))
+			return out;
+	return NULL;
 }
 
 static int need_tree(const char *prog, const char *src)
@@ -114,7 +131,8 @@ int cli_run(int argc, char **argv, const char *prog, const char *self)
 		return -1;
 	const char *src = NULL, *out = NULL, *machine = NULL, *mode = NULL, *vk = "spec", *optfmt = NULL, *xcc_libc = NULL;
 	const char *mopt_m = NULL, *mopt_f = NULL, *isalist = NULL, *acc_m = NULL, *acc_mode = NULL;
-	const char *sync_act = NULL, *sync_url = NULL, *sync_branch = NULL;
+	const char *sync_act = NULL, *sync_url = NULL, *sync_branch = NULL, *sync_bundle = NULL;
+	char own_bundle[PATH_MAX];
 	int sync_depth = XSPE_SYNC_DEPTH;
 	int jobs = 0, vkset = 0, cfg = 0, list = 0, desc = 0, build = 0, ndefs = 0, rc = 2;
 	const char **defs = calloc((size_t)argc + 1, sizeof *defs);
@@ -171,6 +189,8 @@ int cli_run(int argc, char **argv, const char *prog, const char *self)
 			sync_url = argv[++i];
 		} else if (!strcmp(s, "--branch") && more) {
 			sync_branch = argv[++i];
+		} else if (!strcmp(s, "--bundle") && more) {
+			sync_bundle = argv[++i];
 		} else if (!strcmp(s, "--depth") && more) {
 			char *end;
 			long d = strtol(argv[++i], &end, 10);
@@ -197,7 +217,8 @@ int cli_run(int argc, char **argv, const char *prog, const char *self)
 		default_src_for(self, srcbuf, sizeof srcbuf);
 	}
 	if (sync_act)
-		rc = front_sync(sync_act, sync_url, srcbuf, sync_branch, sync_depth);
+		rc = front_sync(sync_act, sync_url, srcbuf, sync_branch, sync_depth,
+				sync_bundle ? sync_bundle : package_bundle(self, own_bundle, sizeof own_bundle));
 	else if (mopt_m)
 		rc = front_machine_options(srcbuf, mopt_m, mopt_f);
 	else if (isalist)

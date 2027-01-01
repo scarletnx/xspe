@@ -20,6 +20,8 @@ void *xmalloc(size_t n);
 /* an absolute path: from /, or on Windows from a drive (C:/) */
 int path_is_abs(const char *p);
 void *xrealloc(void *p, size_t n);
+/* PATH with all that is under it; a link is taken away, and not what it names */
+void remove_tree(const char *path);
 
 /* a custom command: OUTPUT, its COMMANDs (each an argument list), DEPENDS */
 typedef struct {

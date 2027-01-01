@@ -18,10 +18,12 @@
 #   xspe.pkg  the PS3's package, alone with LICENSE and README: the Lisp menu and some kits (tools/dist/ps3.sh)
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
 #             or when -S / --bundle-src is passed; libgit2-enabled GUIs clone and update src/ on demand
+#   xspe.bundle  with -b: main as one git bundle (tools/dist/sources.sh), which the menu unpacks into src/ where there is no
+#             network; XSPE.BUN on MS-DOS, and inside the APK on android-arm64, whose app reads nothing beside it
 #   LICENSE   COPYING, GPL-3.0-or-later
 #   README    how to start xspe, what xcc is for, where the source is
 #
-# usage: dist.sh [-t TARGET] [-o OUT] [-w WORK] [-j JOBS] [-r REV] [-x XCCDIR] [-S|--bundle-src] [--system-deps]
+# usage: dist.sh [-t TARGET] [-o OUT] [-w WORK] [-j JOBS] [-r REV] [-x XCCDIR] [-b BUNDLE] [-S|--bundle-src] [--system-deps]
 #                [--android-package ID]
 #
 #   -t TARGET      linux-x86_64 linux-arm64 linux-i686 linux-armhf linux-armel linux-riscv64 linux-ppc64le
@@ -39,6 +41,7 @@
 #   -r REV         the commit (HEAD)
 #   -x XCCDIR      keep the built xcc in XCCDIR, and use it again while its sources, compiler and flags are the
 #                  same (XCCDIR/xcc.stamp holds them)
+#   -b BUNDLE      the sources for the package, as tools/dist/sources.sh makes them: whole or slim (none)
 #   -S, --bundle-src  include src/ (git archive) in the archive even when the GUI has libgit2 auto-clone
 #   --android-package ID  the APK's package (dev.xspe.gui): another one installs beside the app, for a test, and is
 #                  debuggable (adb's run-as runs its programs as the app)
@@ -66,7 +69,7 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-target='' out=$PWD/dist work='' jobs=2 rev=HEAD xccdir='' sysdeps=0 keepwork=0 bundle_src='' apkid=dev.xspe.gui
+target='' out=$PWD/dist work='' jobs=2 rev=HEAD xccdir='' sysdeps=0 keepwork=0 bundle_src='' sources='' apkid=dev.xspe.gui
 
 die() {
 	echo "dist.sh: $*" >&2
@@ -85,6 +88,7 @@ while [ $# -gt 0 ]; do
 	-j) jobs=${2:?}; shift 2 ;;
 	-r) rev=${2:?}; shift 2 ;;
 	-x) xccdir=${2:?}; shift 2 ;;
+	-b) sources=${2:?}; shift 2 ;;
 	-S | --bundle-src) bundle_src=1; shift ;;
 	--system-deps) sysdeps=1; shift ;;
 	--android-package) apkid=${2:?}; shift 2 ;;
@@ -149,6 +153,14 @@ macos | ios)
 esac
 if [ $sysdeps = 1 ] && [ "$target" != "$host" ]; then
 	die "--system-deps: only for this machine's own target ($host), not $target"
+fi
+
+if [ -n "$sources" ]; then
+	sources=$(cd "$(dirname "$sources")" && pwd)/$(basename "$sources")
+	case $(head -n 1 "$sources" 2>/dev/null) in
+	"# v2 git bundle" | "# v3 git bundle") ;;
+	*) die "-b $sources: no git bundle (tools/dist/sources.sh makes it)" ;;
+	esac
 fi
 
 # ---- the work folder ----
@@ -236,15 +248,26 @@ if [ "$bundle_src" = 1 ]; then
 fi
 rm -f "$work/src.tar"
 
+# the package's sources and the lines of the README about them
+sources_note=''
+put_sources() { # put_sources NAME
+	[ -n "$sources" ] || return 0
+	cp "$sources" "$stage/$1"
+	sources_note="
+$1 is the source code of xspe as one git bundle, of the branch main up to
+this build. With git on a computer: git clone $1 xspe"
+}
+
 # ---- the toolchain of the target ----
 
 gen=''
 if command -v ninja >/dev/null 2>&1; then gen='-G Ninja'; fi
 if [ "$os" = ps3 ]; then
 	# a console makes no kit and has no shell: the package alone, with no xcc beside it
+	put_sources xspe.bundle
 	. "$here/ps3.sh"
 	rm -f "$out/xspe-$short-$target.zip"
-	(cd "$stage" && zip -q -r "$out/xspe-$short-$target.zip" xspe.pkg LICENSE README)
+	(cd "$stage" && zip -q -r "$out/xspe-$short-$target.zip" $(cd "$stage" && ls))
 	echo "dist.sh: $out/xspe-$short-$target.zip"
 	exit 0
 fi
@@ -1018,6 +1041,8 @@ android)
 				"needs 0x40; the NDK was $ANDROID_NDK"
 		done
 		sh "$tree/tools/dist/apkxcc.sh" "$xaw/xcc-a64/libc" "$stage/xcc.srcid" "$stage/xcc.commit" "$a/assets/xcc"
+		# the app's builder finds it beside itself, under the name that Android unpacks (tools/gui/cli.c, package_bundle)
+		[ -z "$sources" ] || cp "$sources" "$a/lib/$abi/libxspe_bundle.so"
 	fi
 	icon_attr=''
 	res_zip=''
@@ -1341,6 +1366,17 @@ else
   LICENSE  the licence: GPL-3.0-or-later"
 fi
 
+case $target in
+android-arm64)
+	# in the APK, and not a second time beside it
+	[ -z "$sources" ] || sources_note="
+The app carries the source code of xspe, the branch main up to this build, and
+unpacks it where there is no network."
+	;;
+dos-*) put_sources XSPE.BUN ;;
+*) put_sources xspe.bundle ;;
+esac
+
 if [ "$bundle_src" = 1 ]; then
 	src_note="src/ is the source of commit $full,
 from https://github.com/scarletnx/xspe. LICENSE (GPL-3.0-or-later) gives the
@@ -1350,7 +1386,16 @@ else
 https://github.com/scarletnx/xspe. The source tree is not bundled in this
 archive; the GUI clones it into src/ via libgit2 and pulls origin/main on
 request. LICENSE (GPL-3.0-or-later) gives the terms."
+	case $target in
+	linux-* | windows-* | macos-* | android-arm64)
+		[ -z "$sources" ] || src_note="This build was made from commit $full of
+https://github.com/scarletnx/xspe. The GUI unpacks the sources that came with
+it into src/, then fetches what origin/main has since. With no network it builds
+from them as they are. LICENSE (GPL-3.0-or-later) gives the terms."
+		;;
+	esac
 fi
+src_note="$src_note$sources_note"
 
 # where a failed build's messages are (tools/gui/front.c, fe_build_start); the apps make no kit
 log_note=

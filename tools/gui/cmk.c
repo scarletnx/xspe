@@ -2504,7 +2504,7 @@ static void glob_recurse(const char *dir, const char *rel, const char *pat, int 
 }
 
 /* PATH with all that is under it; a link is taken away, and not what it names */
-static void remove_tree(const char *path)
+void remove_tree(const char *path)
 {
 	struct stat st;
 	if (lstat(path, &st))

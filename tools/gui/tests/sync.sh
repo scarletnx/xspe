@@ -145,6 +145,66 @@ printf '%s\n' "$out" | grep -q "^@branch	main$"
 printf '%s\n' "$out" | grep -q "^@branch	dev$"
 printf '%s\n' "$out" | grep -q "^@sync-done	0		2 branches in "
 
+# 11a. The sources that come with the package (xspe.bundle, tools/dist/sources.sh): an empty folder is filled from the
+# bundle, with its whole history, and then brought to what the remote has since.
+pkg=$tmp/whole.bundle
+git -C "$seed" bundle create -q "$pkg" main
+printf 'since\n' >"$seed/since.txt"
+git -C "$seed" add since.txt
+git -C "$seed" commit -q -m "since the package"
+git -C "$seed" push -q origin main
+new=$(git -C "$seed" rev-parse --short=12 main)
+out=$("$bin" --sync ensure --src "$tmp/pkg1" --url "file://$bare" --bundle "$pkg")
+printf '%s\n' "$out" | grep -q "^@sync-done	0	$new	Updated "
+test -f "$tmp/pkg1/since.txt"
+test "$(git -C "$tmp/pkg1" rev-list --count HEAD)" = "$(git -C "$seed" rev-list --count main)"
+test -z "$(git -C "$tmp/pkg1" status --porcelain)"
+git -C "$tmp/pkg1" fsck --strict >/dev/null 2>&1
+# another branch, which a user's own full clone is refused (10), and back
+out=$("$bin" --sync update --src "$tmp/pkg1" --branch dev)
+printf '%s\n' "$out" | grep -q "^@sync-done	0	.*Switched from main "
+test -f "$tmp/pkg1/dev.txt"
+out=$("$bin" --sync update --src "$tmp/pkg1" --branch main)
+printf '%s\n' "$out" | grep -q "^@sync-done	0	$new	Switched from dev "
+
+# 11b. No network: the folder has the package's sources, and the line says that they are not the newest.
+old=$(git bundle list-heads "$pkg" refs/heads/main | cut -c1-12)
+out=$("$bin" --sync ensure --src "$tmp/pkg2" --url "file://$tmp/does-not-exist.git" --bundle "$pkg")
+printf '%s\n' "$out" | grep -q "^@sync-done	0	$old	Unpacked main ($old) from the package; not brought up to date: "
+test -f "$tmp/pkg2/CMakeLists.txt"
+test ! -e "$tmp/pkg2/since.txt"
+# a commit of the user's own is kept there too
+git -C "$tmp/pkg2" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m own
+git -C "$tmp/pkg2" remote set-url origin "file://$bare"
+if "$bin" --sync update --src "$tmp/pkg2" >/dev/null 2>&1; then
+	echo "sync.sh: expected the package's sources with a commit of the user's own to refuse the update" >&2
+	exit 1
+fi
+
+# 11c. The bundle beside the program is found by itself.
+mkdir -p "$tmp/app"
+cp "$bin" "$tmp/app/tools"
+cp "$pkg" "$tmp/app/xspe.bundle"
+out=$("$tmp/app/tools" --sync ensure --src "$tmp/pkg3" --url "file://$tmp/does-not-exist.git")
+printf '%s\n' "$out" | grep -q "^@sync-done	0	$old	Unpacked main "
+
+# 11d. What is no whole bundle of main is said by name, nothing of it stays, and the network is asked.
+head -c $(($(wc -c <"$pkg") / 2)) "$pkg" >"$tmp/cut.bundle"
+printf 'no bundle\n' >"$tmp/text.bundle"
+git -C "$seed" bundle create -q "$tmp/thin.bundle" main~1..main
+git -C "$seed" bundle create -q "$tmp/other.bundle" dev
+for bad in "cut:Unpacking the package's sources" "text:it is no git bundle" "thin:it leaves out the commit" "other:it has no branch main"; do
+	if out=$("$bin" --sync ensure --src "$tmp/bad" --url "file://$tmp/does-not-exist.git" --depth 0 \
+		--bundle "$tmp/${bad%%:*}.bundle" 2>&1); then
+		echo "sync.sh: expected ${bad%%:*}.bundle to fail with no network" >&2
+		exit 1
+	fi
+	printf '%s\n' "$out" | grep -q "^@sync-done	-1	.*and the package's own: .*${bad#*:}"
+	test ! -e "$tmp/bad"
+done
+out=$("$bin" --sync ensure --src "$tmp/bad" --url "file://$bare" --depth 0 --bundle "$tmp/cut.bundle" 2>/dev/null)
+printf '%s\n' "$out" | grep -q "^@sync-done	0	$new	Cloned main "
+
 # The shallow cases need a smart transport: git daemon on 127.0.0.1, on a free port.
 if ! git daemon --help >/dev/null 2>&1; then
 	echo "sync.sh: git daemon is not installed: the shallow cases (12 to 16) are skipped"

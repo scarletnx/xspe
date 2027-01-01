@@ -61,10 +61,11 @@ SyncResult xspe_sync_clone(const char *url, const char *dir, const char *branch,
    branch (BRANCH may be another than DIR's). A full clone fast-forwards its own branch, which must be BRANCH */
 SyncResult xspe_sync_update(const char *dir, const char *branch, SyncProgressFn cb, void *ctx, SyncStatus *st);
 
-/* if DIR is missing/empty, clone URL into it (DEPTH as xspe_sync_clone's); if DIR is a git repo, update it; if DIR
-   already holds a non-git xspe source tree, leave it intact and report SYNC_UP_TO_DATE */
-SyncResult xspe_sync_ensure(const char *url, const char *dir, const char *branch, int depth, SyncProgressFn cb,
-			    void *ctx, SyncStatus *st);
+/* if DIR is missing/empty, fill it: from BUNDLE, the git bundle of main that came with the package (NULL: none), and
+   then what URL has since, if there is a network; with no bundle, a clone of URL (DEPTH as xspe_sync_clone's). If DIR is
+   a git repo, update it; if DIR already holds a non-git xspe source tree, leave it intact and report SYNC_UP_TO_DATE */
+SyncResult xspe_sync_ensure(const char *url, const char *dir, const char *branch, int depth, const char *bundle,
+			    SyncProgressFn cb, void *ctx, SyncStatus *st);
 
 /* each branch of URL (NULL: DIR's origin when DIR is a repository, else XSPE_SYNC_DEFAULT_URL), in the remote's
    order, as EACH(CTX, NAME); SYNC_OK, or SYNC_ERR with the reason in ST */

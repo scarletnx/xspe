@@ -84,4 +84,5 @@ The source
 
 This build was made from commit $full of
 https://github.com/scarletnx/xspe. LICENSE (GPL-3.0-or-later) gives the terms.
+$sources_note
 EOR

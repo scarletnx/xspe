@@ -596,7 +596,7 @@ static void front_branch_cb(void *ctx, const char *name)
 	printf("@branch\t%s\n", name);
 }
 
-int front_sync(const char *action, const char *url, const char *dir, const char *branch, int depth)
+int front_sync(const char *action, const char *url, const char *dir, const char *branch, int depth, const char *bundle)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	if (!action || !action[0])
@@ -618,7 +618,7 @@ int front_sync(const char *action, const char *url, const char *dir, const char 
 	else if (!strcmp(action, "update"))
 		r = xspe_sync_update(dir, branch, front_sync_cb, &ps, &st);
 	else if (!strcmp(action, "ensure"))
-		r = xspe_sync_ensure(url, dir, branch, depth, front_sync_cb, &ps, &st);
+		r = xspe_sync_ensure(url, dir, branch, depth, bundle, front_sync_cb, &ps, &st);
 	else if (!strcmp(action, "branches"))
 		r = xspe_sync_branches(url, dir, front_branch_cb, NULL, &st);
 	else {
@@ -2499,7 +2499,7 @@ static void *sync_thread_fn(void *vp)
 	else if (!strcmp(arg->action, "branches"))
 		r = xspe_sync_branches(NULL, arg->src, sync_pipe_branch, &sc, &st);
 	else
-		r = xspe_sync_ensure(NULL, arg->src, arg->branch, XSPE_SYNC_DEPTH, sync_pipe_cb, &sc, &st);
+		r = xspe_sync_ensure(NULL, arg->src, arg->branch, XSPE_SYNC_DEPTH, NULL, sync_pipe_cb, &sc, &st);
 	char line[768];
 	int len = snprintf(line, sizeof line, "@sync-done\t%d\t%s\t%s\n", (int)r, st.head, st.msg);
 	if (len > 0)

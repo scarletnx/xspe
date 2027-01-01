@@ -2,6 +2,7 @@
    sync.c: source-tree clone of one branch and its update via libgit2 (sync.h). */
 #include "port.h"
 #include "sync.h"
+#include "cmk.h"
 #include "../state/state.h"
 
 #include <dirent.h>
@@ -295,8 +296,16 @@ int xspe_sync_head(const char *dir, char *out, size_t size)
 	int ok = 0;
 	if (git_repository_open_ext(&repo, dir, GIT_REPOSITORY_OPEN_NO_SEARCH, NULL) == 0) {
 		git_oid oid;
-		if (repo_head_oid(repo, &oid))
+		if (repo_head_oid(repo, &oid)) {
+			git_config *cfg = NULL;
+			git_buf v = GIT_BUF_INIT;
+			if (git_repository_config(&cfg, repo) == 0 &&
+			    git_config_get_string_buf(&v, cfg, "xspe.slim-of") == 0)
+				git_oid_fromstr(&oid, v.ptr);
+			git_buf_dispose(&v);
+			git_config_free(cfg);
 			ok = format_short_oid(&oid, out, size);
+		}
 		git_repository_free(repo);
 	}
 	sync_lib_done();
@@ -453,11 +462,12 @@ static SyncResult refuse(SyncStatus *st, SyncResult code, const char *msg)
 	return code;
 }
 
-/* a shallow clone's update: HEAD, on a branch at its origin's commit, goes to origin's BRANCH's last commit (the
-   same branch or another). The history is too short for a merge analysis: the clone's commits of its own are
-   found by HEAD against the origin's commit that it was cloned or last updated at */
-static SyncResult update_shallow(git_repository *repo, const char *branch, ProgressBridge *bridge, SyncProgressFn cb,
-				 void *ctx, SyncStatus *st)
+/* the update of a shallow clone (DEPTH 1), or of the sources that came with the package: HEAD, on a branch at its
+   origin's commit, goes to origin's BRANCH's last commit (the same branch or another). A shallow history is too short
+   for a merge analysis: the clone's commits of its own are found by HEAD against the origin's commit that it was
+   cloned, unpacked or last updated at */
+static SyncResult update_moved(git_repository *repo, const char *branch, int depth, ProgressBridge *bridge,
+			       SyncProgressFn cb, void *ctx, SyncStatus *st)
 {
 	SyncResult rc = SYNC_ERR;
 	git_reference *head = NULL, *moved = NULL;
@@ -477,7 +487,7 @@ static SyncResult update_shallow(git_repository *repo, const char *branch, Progr
 		rc = refuse(st, SYNC_DIVERGED, msg);
 		goto done;
 	}
-	if (fetch_branch(repo, branch, 1, bridge, cb, ctx, st) != 0)
+	if (fetch_branch(repo, branch, depth, bridge, cb, ctx, st) != 0)
 		goto done;
 	snprintf(name, sizeof name, "refs/remotes/origin/%s", branch);
 	int err = git_reference_name_to_id(&target, repo, name);
@@ -647,6 +657,225 @@ done:
 	return rc;
 }
 
+/* ---- the sources that came with the package (tools/dist/sources.sh) ---- */
+
+/* what the repository's sources were unpacked from: "full", main with its history, "slim", one commit that holds a part
+   of main's files, or "" for a clone. A slim one is forgotten with its first update, which brings a commit of origin's */
+static void package_kind(git_repository *repo, char *out, size_t size)
+{
+	git_config *cfg = NULL;
+	git_buf v = GIT_BUF_INIT;
+	out[0] = 0;
+	if (git_repository_config(&cfg, repo) == 0 && git_config_get_string_buf(&v, cfg, "xspe.package") == 0)
+		snprintf(out, size, "%s", v.ptr);
+	git_buf_dispose(&v);
+	git_config_free(cfg);
+}
+
+static void package_forget(git_repository *repo)
+{
+	git_config *cfg = NULL;
+	if (git_repository_config(&cfg, repo) == 0) {
+		git_config_delete_entry(cfg, "xspe.package");
+		git_config_delete_entry(cfg, "xspe.slim-of");
+	}
+	git_config_free(cfg);
+}
+
+/* the bundle's head: its version, no commit that it leaves out, and the commit of refs/heads/BRANCH -> 0, the pack next */
+static int bundle_head(FILE *f, const char *branch, git_oid *tip, char *why, size_t size)
+{
+	char line[1024], want[512];
+	int found = 0;
+	snprintf(want, sizeof want, "refs/heads/%s", branch);
+	if (!fgets(line, sizeof line, f) || (strcmp(line, "# v2 git bundle\n") && strcmp(line, "# v3 git bundle\n"))) {
+		snprintf(why, size, "it is no git bundle of version 2 or 3");
+		return -1;
+	}
+	while (fgets(line, sizeof line, f)) {
+		size_t n = strlen(line);
+		if (!n || line[n - 1] != '\n') {
+			snprintf(why, size, "a line of its head is longer than %d letters", (int)sizeof line - 2);
+			return -1;
+		}
+		line[--n] = 0;
+		if (!n) {
+			if (!found)
+				snprintf(why, size, "it has no branch %.200s", branch);
+			return found ? 0 : -1;
+		}
+		if (line[0] == '@') {
+			if (!strcmp(line, "@object-format=sha1"))
+				continue;
+			snprintf(why, size, "it asks for %.200s", line + 1);
+			return -1;
+		}
+		if (line[0] == '-') {
+			snprintf(why, size, "it leaves out the commit %.40s", line + 1);
+			return -1;
+		}
+		if (n > 41 && line[40] == ' ' && !strcmp(line + 41, want)) {
+			line[40] = 0;
+			found = git_oid_fromstr(tip, line) == 0;
+		}
+	}
+	snprintf(why, size, "it ends in its head");
+	return -1;
+}
+
+/* the pack, from where F stands, into REPO's objects */
+static int bundle_pack(git_repository *repo, FILE *f, ProgressBridge *bridge)
+{
+	git_odb *odb = NULL;
+	git_odb_writepack *wp = NULL;
+	git_indexer_progress stats;
+	static char buf[1 << 16];
+	size_t n;
+	memset(&stats, 0, sizeof stats);
+	int err = git_repository_odb(&odb, repo);
+	if (err == 0)
+		err = git_odb_write_pack(&wp, odb, fetch_progress_cb, bridge);
+	while (err == 0 && (n = fread(buf, 1, sizeof buf, f)) > 0)
+		err = wp->append(wp, buf, n, &stats);
+	if (err == 0 && ferror(f))
+		err = -1;
+	if (err == 0)
+		err = wp->commit(wp, &stats);
+	if (wp)
+		wp->free(wp);
+	git_odb_free(odb);
+	return err;
+}
+
+/* DIR, which is missing or empty, with BRANCH of the git bundle BUNDLE checked out, and URL as its origin. What is made is
+   taken away again when it fails */
+static SyncResult package_unpack(const char *bundle, const char *url, const char *dir, const char *branch,
+				 SyncProgressFn cb, void *ctx, SyncStatus *st)
+{
+	SyncResult rc = SYNC_ERR;
+	ProgressBridge bridge = {cb, ctx, 0};
+	git_repository *repo = NULL;
+	git_reference *local = NULL, *track = NULL;
+	git_remote *remote = NULL;
+	git_commit *commit = NULL;
+	git_config *cfg = NULL;
+	git_oid tip, of;
+	char why[300], name[512];
+	status_clear(st);
+	if (sync_lib_init() < 0) {
+		set_git_err(st, "libgit2 init failed", -1);
+		return SYNC_ERR;
+	}
+	FILE *f = fopen(bundle, "rb");
+	if (!f || bundle_head(f, branch, &tip, why, sizeof why) != 0) {
+		if (st) {
+			st->code = SYNC_ERR;
+			snprintf(st->msg, sizeof st->msg, "%.180s: %s", bundle, f ? why : strerror(errno));
+		}
+		if (f)
+			fclose(f);
+		sync_lib_done();
+		return SYNC_ERR;
+	}
+	git_repository_init_options init;
+	git_repository_init_options_init(&init, GIT_REPOSITORY_INIT_OPTIONS_VERSION);
+	init.flags = GIT_REPOSITORY_INIT_MKDIR | GIT_REPOSITORY_INIT_MKPATH | GIT_REPOSITORY_INIT_NO_REINIT;
+	init.initial_head = branch;
+	const char *step = "Making the repository";
+	int err = git_repository_init_ext(&repo, dir, &init);
+	if (err == 0) {
+		step = "Unpacking the package's sources";
+		err = bundle_pack(repo, f, &bridge);
+	}
+	if (err == 0)
+		err = git_commit_lookup(&commit, repo, &tip);
+	if (err == 0) {
+		step = "Writing the branch";
+		snprintf(name, sizeof name, "refs/heads/%s", branch);
+		err = git_reference_create(&local, repo, name, &tip, 0, "xspe package");
+	}
+	if (err == 0)
+		err = one_branch_remote(&remote, repo, "origin", url, (void *)branch);
+	if (err == 0) {
+		snprintf(name, sizeof name, "refs/remotes/origin/%s", branch);
+		err = git_reference_create(&track, repo, name, &tip, 0, "xspe package");
+	}
+	if (err == 0) {
+		snprintf(name, sizeof name, "origin/%s", branch);
+		err = git_branch_set_upstream(local, name);
+	}
+	/* a slim copy is one commit of its own, which names main's in its last line */
+	const char *slim = err == 0 ? strstr(git_commit_message(commit), "\nSlim-Of: ") : NULL;
+	if (err == 0)
+		err = git_repository_config(&cfg, repo);
+	if (err == 0)
+		err = git_config_set_string(cfg, "xspe.package", slim ? "slim" : "full");
+	git_oid_cpy(&of, &tip);
+	if (err == 0 && slim && git_oid_fromstrn(&of, slim + 10, strcspn(slim + 10, "\n")) == 0) {
+		git_oid_tostr(name, sizeof name, &of);
+		err = git_config_set_string(cfg, "xspe.slim-of", name);
+	}
+	if (err == 0) {
+		git_checkout_options copts;
+		git_checkout_options_init(&copts, GIT_CHECKOUT_OPTIONS_VERSION);
+		copts.checkout_strategy = GIT_CHECKOUT_FORCE;
+		copts.progress_cb = checkout_progress_cb;
+		copts.progress_payload = &bridge;
+		step = "Checkout failed";
+		err = git_checkout_head(repo, &copts);
+	}
+	if (err == 0) {
+		rc = SYNC_OK;
+		if (st) {
+			st->code = SYNC_OK;
+			st->updated = 1;
+			format_short_oid(&of, st->head, sizeof st->head);
+			snprintf(st->msg, sizeof st->msg, "Unpacked %.200s (%s) from the package%s", branch, st->head,
+				 slim ? ", without tests and documents" : "");
+		}
+	} else if (bridge.cancelled) {
+		if (st) {
+			st->code = SYNC_ERR;
+			snprintf(st->msg, sizeof st->msg, "Unpacking cancelled");
+		}
+	} else {
+		set_git_err(st, step, err);
+	}
+	fclose(f);
+	git_config_free(cfg);
+	git_commit_free(commit);
+	git_remote_free(remote);
+	git_reference_free(track);
+	git_reference_free(local);
+	git_repository_free(repo);
+	sync_lib_done();
+	if (rc != SYNC_OK)
+		remove_tree(dir);
+	return rc;
+}
+
+/* the package's sources, then what origin has since: with no network they stay as they came */
+static SyncResult package_ensure(const char *bundle, const char *url, const char *dir, const char *branch,
+				 SyncProgressFn cb, void *ctx, SyncStatus *st)
+{
+	SyncStatus own, net;
+	SyncResult rc = package_unpack(bundle, url, dir, XSPE_SYNC_DEFAULT_BRANCH, cb, ctx, &own);
+	if (rc == SYNC_OK) {
+		SyncResult up = xspe_sync_update(dir, branch, cb, ctx, &net);
+		if (up == SYNC_OK || up == SYNC_UP_TO_DATE) {
+			own = net;
+			own.code = SYNC_OK;
+			own.updated = 1;
+		} else {
+			size_t n = strlen(own.msg);
+			snprintf(own.msg + n, sizeof own.msg - n, "; not brought up to date: %.200s", net.msg);
+		}
+	}
+	if (st)
+		*st = own;
+	return rc;
+}
+
 SyncResult xspe_sync_update(const char *dir, const char *branch, SyncProgressFn cb, void *ctx, SyncStatus *st)
 {
 	status_clear(st);
@@ -693,8 +922,14 @@ SyncResult xspe_sync_update(const char *dir, const char *branch, SyncProgressFn 
 	}
 
 	ProgressBridge bridge = {cb, ctx, 0};
-	if (git_repository_is_shallow(repo) == 1)
-		rc = update_shallow(repo, branch, &bridge, cb, ctx, st);
+	char kind[8];
+	package_kind(repo, kind, sizeof kind);
+	if (git_repository_is_shallow(repo) == 1 || !strcmp(kind, "slim")) {
+		rc = update_moved(repo, branch, 1, &bridge, cb, ctx, st);
+		if (rc == SYNC_OK && kind[0])
+			package_forget(repo);
+	} else if (!strcmp(kind, "full"))
+		rc = update_moved(repo, branch, 0, &bridge, cb, ctx, st);
 	else
 		rc = update_full(repo, branch, &bridge, cb, ctx, st);
 
@@ -704,11 +939,34 @@ done:
 	return rc;
 }
 
-SyncResult xspe_sync_ensure(const char *url, const char *dir, const char *branch, int depth, SyncProgressFn cb,
-			    void *ctx, SyncStatus *st)
+SyncResult xspe_sync_ensure(const char *url, const char *dir, const char *branch, int depth, const char *bundle,
+			    SyncProgressFn cb, void *ctx, SyncStatus *st)
 {
-	if (dir_missing_or_empty(dir))
-		return xspe_sync_clone(url, dir, branch, depth, cb, ctx, st);
+	if (dir_missing_or_empty(dir)) {
+		if (!bundle || !bundle[0])
+			return xspe_sync_clone(url, dir, branch, depth, cb, ctx, st);
+		status_clear(st);
+		if (!branch || !branch[0])
+			branch = XSPE_SYNC_DEFAULT_BRANCH;
+		if (branch_refused(branch, st) || !dir || !dir[0] || bundle_refused("unpack", dir, st))
+			return SYNC_ERR;
+		SyncStatus own;
+		SyncResult rc = package_ensure(bundle, url && url[0] ? url : XSPE_SYNC_DEFAULT_URL, dir, branch, cb, ctx,
+					       &own);
+		if (rc == SYNC_OK) {
+			if (st)
+				*st = own;
+			return rc;
+		}
+		/* a package whose sources cannot be unpacked is said, and the network asked */
+		fprintf(stderr, "sync: %s\n", own.msg);
+		rc = xspe_sync_clone(url, dir, branch, depth, cb, ctx, st);
+		if (rc != SYNC_OK && st) {
+			size_t n = strlen(st->msg);
+			snprintf(st->msg + n, sizeof st->msg - n, "; and the package's own: %.200s", own.msg);
+		}
+		return rc;
+	}
 	if (xspe_sync_is_repo(dir))
 		return xspe_sync_update(dir, branch, cb, ctx, st);
 	status_clear(st);
@@ -847,9 +1105,10 @@ SyncResult xspe_sync_update(const char *dir, const char *branch, SyncProgressFn 
 	return SYNC_UNAVAILABLE;
 }
 
-SyncResult xspe_sync_ensure(const char *url, const char *dir, const char *branch, int depth, SyncProgressFn cb,
-			    void *ctx, SyncStatus *st)
+SyncResult xspe_sync_ensure(const char *url, const char *dir, const char *branch, int depth, const char *bundle,
+			    SyncProgressFn cb, void *ctx, SyncStatus *st)
 {
+	(void)bundle;
 	(void)url, (void)branch, (void)depth, (void)cb, (void)ctx;
 	status_clear(st);
 	if (dir_is_xspe_tree(dir)) {

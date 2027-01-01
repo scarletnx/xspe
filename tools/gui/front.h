@@ -88,7 +88,7 @@ int front_build(const char *self, const char *src, const char *machine, const ch
 /* --sync [ensure|clone|update|status|branches]: sync SRC via libgit2 (BRANCH: NULL main; DEPTH: the commits that
    a clone takes, sync.h's XSPE_SYNC_DEPTH), printing progress and status lines ("@branch NAME" for each branch of
    branches) -> 0 or 1 */
-int front_sync(const char *action, const char *url, const char *dir, const char *branch, int depth);
+int front_sync(const char *action, const char *url, const char *dir, const char *branch, int depth, const char *bundle);
 
 /* ---- the shell: what xmb does, apart from how it looks ----
 

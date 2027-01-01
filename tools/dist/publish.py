@@ -45,6 +45,7 @@ OS_GROUPS = [
     ("macOS", "macos-"),
     ("Android", "android-"),
     ("iOS", "ios-"),
+    ("PS3", "ps3-"),
 ]
 
 
