@@ -230,9 +230,7 @@
 
   (defun gpu-raw-items-units (items)
     "Fallback item count sum when no cost model is loaded for a runtime-calibrated slot."
-    (let ((sum 0))
-      (dolist (it items sum)
-        (setq sum (+ sum (cdr it))))))
+    (loop for (nil . count) in items sum count))
 
   (defun gpu-staging-multiplier (elem-bits writable)
     "Staging widening multiplier for grvspv u32 buffers: 4x for writable u8/i8, 2x for writable
@@ -519,11 +517,12 @@
           (mapcar (lambda (s)
                     (let ((k (getf (cdr s) :cluster)))
                       (if (and (gpu-slot-cpu-p (cdr s)) k)
-                          (let ((n 0))
-                            (dolist (p placement)
-                              (when (and (eq (first p) work) (eql (second p) k))
-                                (setq n (+ n (length (third p))))))
-                            (cons (car s) (list* :cores n (cdr s))))
+                          (cons (car s)
+                                (list* :cores
+                                       (loop for (th cl cpus) in placement
+                                             when (and (eq th work) (eql cl k))
+                                               sum (length cpus))
+                                       (cdr s)))
                           s)))
                   *gpu-slots*)))
 
@@ -656,12 +655,11 @@
 
   (defun gpu-probe-rt-alist (probes &optional slot-map)
     "Convert runtime PROBES into ((slot-index . launch-fs) ...) for GPU-COVER-PICK-SLOT."
-    (let ((res nil))
-      (dolist (p probes (nreverse res))
-        (when (and (getf p :ok) (integerp (getf p :launch-fs)) (> (getf p :launch-fs) 0))
-          (let* ((didx (getf p :index))
-                 (sidx (if slot-map (or (cdr (assoc didx slot-map)) didx) didx)))
-            (push (cons sidx (getf p :launch-fs)) res))))))
+    (loop for p in probes
+          for lfs = (getf p :launch-fs)
+          when (and (getf p :ok) (integerp lfs) (> lfs 0))
+            collect (let ((didx (getf p :index)))
+                      (cons (if slot-map (or (cdr (assoc didx slot-map)) didx) didx) lfs))))
 
   (defun gpu-discovered-slot->spec (disc)
     "Convert a discovered GPU slot plist (e.g. from %GPU-SLOTS) into a DEFGPUSLOT-style spec plist."
@@ -1081,15 +1079,12 @@
     (push '(rt-gpu-slots-reset) forms)
     (push '(topo-slot-affinity-reset) forms)
     ;; Bake contention resources (unknown :mbps -> 0 = pessimistic exclusive in contend-together-p)
-    (let ((ri 0))
-      (dolist (r res-list)
-        (when (< ri +gpu-slots-max+)
-          (let* ((props (cdr r))
-                 (mbps (or (getf props :mbps) 0))
-                 (eff (or (getf props :efficiency-permille) 1000))
-                 (excl (if (or algo-excl (null (getf props :mbps))) 1 0)))
-            (push `(rt-gpu-res-set ,ri ,mbps ,eff ,excl) forms)))
-        (incf ri)))
+    (loop for (nil . props) in res-list
+          for ri below +gpu-slots-max+
+          for mbps = (or (getf props :mbps) 0)
+          for eff = (or (getf props :efficiency-permille) 1000)
+          for excl = (if (or algo-excl (null (getf props :mbps))) 1 0)
+          do (push `(rt-gpu-res-set ,ri ,mbps ,eff ,excl) forms))
     ;; Bake configured build slots and CPU worker affinity masks
     (dolist (entry *gpu-slots*)
       (let* ((idx (car entry))

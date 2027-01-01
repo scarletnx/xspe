@@ -58,18 +58,20 @@
      the longest job's, or a shared resource's when the jobs' bytes on it take longer; nil when two of them share
      an exclusive resource"
     (let ((tt 0) (res nil))
-      (dolist (j jobs)
-        (setq tt (max tt (getf (cdr j) :time-fs)))
-        (dolist (u (remove-if-not (lambda (u) (> (cdr u) 0)) (getf (cdr j) :uses)))
-          (let ((cell (assoc (car u) res)))
-            (if cell
-                (setf (cdr cell) (list (+ (first (cdr cell)) (cdr u)) (+ (second (cdr cell)) 1)))
-                (push (list (car u) (cdr u) 1) res)))))
-      (dolist (r res tt)
-        (destructuring-bind (name bytes n) r
-          (when (and (> n 1) (contend-exclusive-p model name))
-            (return nil))
-          (setq tt (max tt (contend-bytes-fs model name bytes n)))))))
+      (loop for (nil . props) in jobs
+            do (setq tt (max tt (getf props :time-fs)))
+               (loop for (rname . bytes) in (getf props :uses)
+                     when (> bytes 0)
+                       do (let ((entry (assoc rname res)))
+                            (if entry
+                                (setf (first (cdr entry)) (+ (first (cdr entry)) bytes)
+                                      (second (cdr entry)) (1+ (second (cdr entry))))
+                                (push (list rname bytes 1) res)))))
+      (loop for (name bytes n) in res
+            when (and (> n 1) (contend-exclusive-p model name))
+              return nil
+            do (setq tt (max tt (contend-bytes-fs model name bytes n)))
+            finally (return tt))))
 
   (defun contend-schedule (model jobs)
     "the phases of JOBS under MODEL: ((time-fs name ...) ...), in order. Longest job first, each job goes to the
@@ -77,17 +79,17 @@
      of its own. -> the phases, and the total time"
     (let ((phases nil))
       (dolist (j (sort (copy-list jobs) #'> :key (lambda (j) (getf (cdr j) :time-fs))))
-        (let ((placed nil))
-          (dolist (p phases)
-            (unless placed
-              (let* ((now (contend-phase-time model (cdr p)))
-                     (with (contend-phase-time model (cons j (cdr p)))))
-                (when (and with (<= with (+ now (or (contend-phase-time model (list j)) 0))))
-                  (setf (cdr p) (append (cdr p) (list j)))
-                  (setq placed t)))))
-          (unless placed
-            (setq phases (append phases (list (list :phase j)))))))
-      (let ((out (mapcar (lambda (p) (cons (contend-phase-time model (cdr p)) (mapcar #'car (cdr p)))) phases)))
+        (let* ((jtime (or (contend-phase-time model (list j)) 0))
+               (target (loop for p in phases
+                             for now = (contend-phase-time model (cdr p))
+                             for with = (contend-phase-time model (cons j (cdr p)))
+                             when (and with (<= with (+ now jtime)))
+                               return p)))
+          (if target
+              (nconc target (list j))
+              (setq phases (nconc phases (list (list :phase j)))))))
+      (let ((out (loop for (nil . pjobs) in phases
+                       collect (cons (contend-phase-time model pjobs) (mapcar #'car pjobs)))))
         (values out (reduce #'+ out :key #'car))))))
 
 (defmacro defcontend (name &key algorithm resources doc)

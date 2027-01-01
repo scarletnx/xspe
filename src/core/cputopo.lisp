@@ -102,14 +102,12 @@
 
   (defun topo-heterogeneous-p (&optional (clusters *cpu-clusters*))
     "true when CLUSTERS has 2+ clusters with distinct per-core speeds or last-level cache sizes"
-    (when (> (length clusters) 1)
-      (let* ((first-c (cdr (first clusters)))
-             (s0 (cluster-speed first-c))
-             (l0 (or (getf first-c :l3-kib) 0)))
-        (some (lambda (c)
-                (or (/= (cluster-speed (cdr c)) s0)
-                    (/= (or (getf (cdr c) :l3-kib) 0) l0)))
-              (rest clusters)))))
+    (loop with s0 = nil and l0 = 0
+          for (nil . props) in clusters
+          for s = (cluster-speed props)
+          for l = (getf props :l3-kib 0)
+          if (null s0) do (setf s0 s l0 l)
+          else when (or (/= s s0) (/= l l0)) return t))
 
   (defun topo-cluster-tiers (&optional (clusters *cpu-clusters*))
     "classify CLUSTERS into ((index . tier) ...) purely from measured capacity * clock-mhz:
@@ -131,10 +129,7 @@
 
   (defun topo-max-clock-hz (&optional (clusters *cpu-clusters*))
     "highest cluster top clock in Hz across CLUSTERS, or 0 when no cluster reports :clock-mhz"
-    (let ((best 0))
-      (dolist (c clusters (* best 1000000))
-        (let ((mhz (or (getf (cdr c) :clock-mhz) 0)))
-          (when (> mhz best) (setq best mhz))))))
+    (* 1000000 (or (loop for (nil . props) in clusters maximize (getf props :clock-mhz 0)) 0)))
 
   (defun topo-cpus-mask (cpus)
     "pack logical CPU list CPUS into (values mask-lo mask-hi) for host-sched-affinity (bits 0..63, 64..127)"
