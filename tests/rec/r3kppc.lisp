@@ -18,6 +18,7 @@
 
 (defconstant +ppc-code-base+ #x400000)
 (defconstant +ppc-sp-base+   #x500000)
+(defconstant +ppc-ent-base+  #x580000)
 (defconstant +ppc-ctx-base+  #x600000)
 (defconstant +ppc-mem-base+  #x700000)
 (defconstant +ppc-ret-pc+    #x800000)
@@ -341,9 +342,23 @@
         (fail-hex label "undecodable PPC64 word" w off))))
   nil)
 
+(defun ppc-bind-entries (ctx-base)
+  "Mirror *REC-ENTRY-TAB* into simulated big-endian PPC64 RAM and bind [CTX-BASE + *REC-ENTRIES-OFF*]."
+  (declare (type u64 ctx-base))
+  (rec-entries-init-all)
+  (when (>= *rec-entries-off* 0)
+    (dotimes (i 4096)
+      (let ((v (aref *rec-entry-tab* i)))
+        (declare (type u64 v))
+        (when (/= v 0)
+          (mem-write 64 (+ +ppc-ent-base+ (* 8 i)) v))))
+    (mem-write 64 (+ ctx-base (the u32 *rec-entries-off*)) +ppc-ent-base+))
+  nil)
+
 (defun ppc-exec-block (label entry code-len ctx-base mem-base)
   (declare (type string label) (type u32 entry code-len) (type u64 ctx-base mem-base))
   (ppc-verify-decode label entry code-len)
+  (ppc-bind-entries ctx-base)
   (dotimes (i code-len)
     (mem-write 8 (+ +ppc-code-base+ i) (aref *rec-code* (+ entry i))))
   (let ((ppu *ppu-cpu*))
@@ -427,6 +442,7 @@
    ELFv2 mtctr r12) and executing the trapping R3000A instruction through isa.mips::r3000a-step."
   (declare (type string label) (type u32 entry code-end trap-word) (type u64 ctx-base mem-base step-addr))
   (ppc-verify-decode label 0 code-end)
+  (ppc-bind-entries ctx-base)
   ;; Copy full [0 .. code-end) so *rec-exit* (at offset 0) is reachable from cold trap stubs!
   (dotimes (i code-end)
     (mem-write 8 (+ +ppc-code-base+ i) (aref *rec-code* i)))

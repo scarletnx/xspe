@@ -19,6 +19,7 @@
 
 (defconstant +cbppc-code-base+ #x00900000)
 (defconstant +cbppc-sp-base+   #x00B00000)
+(defconstant +cbppc-ent-base+  #x00B80000)
 (defconstant +cbppc-ctx-base+  #x00C00000)
 (defconstant +cbppc-ret-pc+    #x00D00000)
 (defconstant +cbppc-c-entry+   #x00D10100)
@@ -72,9 +73,23 @@
         (isa.mips::mips-exc cpu)   (mem-read 8  (+ ctx (slot-offset isa.mips::mips exc))))
   nil)
 
+(defun vrppc-bind-entries (ctx-base)
+  "Mirror *REC-ENTRY-TAB* into simulated big-endian PPC64 RAM and bind [CTX-BASE + *REC-ENTRIES-OFF*]."
+  (declare (type u64 ctx-base))
+  (rec-entries-init-all)
+  (when (>= *rec-entries-off* 0)
+    (dotimes (i 4096)
+      (let ((v (aref *rec-entry-tab* i)))
+        (declare (type u64 v))
+        (when (/= v 0)
+          (mem-write 64 (+ +cbppc-ent-base+ (* 8 i)) v))))
+    (mem-write 64 (+ ctx-base (the u32 *rec-entries-off*)) +cbppc-ent-base+))
+  nil)
+
 (defun vrppc-exec-block (cpu entry)
   "Execute committed PPC64 block at (+ +cbppc-code-base+ ENTRY), returning guest insns run."
   (declare (type isa.mips::mips cpu) (type u32 entry))
+  (vrppc-bind-entries +cbppc-ctx-base+)
   (let ((ppu *cbppc-ppu*) (steps 0))
     (declare (type u32 steps))
     (dotimes (r 32) (setf (aref (isa.ppc::ppu-gpr ppu) r) 0))

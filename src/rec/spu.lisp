@@ -718,15 +718,15 @@
            (if (<= len (- limit ran))
                (progn
                  (when (= *spu-rec-lockstep* 1) (spu-mirror-copy *spu-rec-ref* cpu))
-                 (rec-entries-bind isa.spu:spu cpu)
                  ,@(if (host-layer (rec-host-key) :lcode-chain)
                        '((spu-rec-link-pending inst ls pc slot)
                          (host-code-chain-ctx inst *lcode-stamp*)
                          ;; the block and those its exits link to (hosts.lisp), counted as one entry:
                          ;; spu-rec-chain-budget gives full turn budget when spu-ie = 0, and caps at
                          ;; pending events / decrementer underflow when spu-ie = 1
-                         (let ((k (host-code-run-chain-spu (aref *lcode-entry* slot) cpu
-                                                           (spu-rec-chain-budget cpu len (- limit ran)))))
+                         (let ((k (with-rec-entries (isa.spu:spu cpu)
+                                    (host-code-run-chain-spu (aref *lcode-entry* slot) cpu
+                                                             (spu-rec-chain-budget cpu len (- limit ran))))))
                            (declare (type u32 k))
                            (setq ent (+ ent 1)
                                  blk-ran (+ blk-ran k)
@@ -743,7 +743,8 @@
                            (host-lcode-leave-set 0)
                            (when (= *spu-rec-lockstep* 1) (spu-rec-check cpu k))
                            (setq ran (+ ran k))))
-                       '((let ((k (host-code-run-spu (aref *lcode-entry* slot) cpu)))
+                       '((let ((k (with-rec-entries (isa.spu:spu cpu)
+                                    (host-code-run-spu (aref *lcode-entry* slot) cpu))))
                            (declare (type u32 k))
                            (setq ent (+ ent 1)
                                  blk-ran (+ blk-ran k)

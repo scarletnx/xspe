@@ -233,12 +233,22 @@
         (unless (= (ldb (byte 32 96) (aref (isa.spu:spu-gpr irec) 8)) 1)
           (et-fail "unexpected r8 rchcnt"))
         (unless (= (ldb (byte 32 96) (aref (isa.spu:spu-gpr irec) 9)) #x1234ABCD)
-          (et-fail "unexpected r9 rdch")))))
+          (et-fail "unexpected r9 rdch"))
+        ;; Save-state determinism: scratch slot must be restored to 0 on exit (no lingering host ASLR ptr)
+        (unless (= (aref (isa.spu::spu-rec-spill irec) 127) 0)
+          (et-fail "rec-spill[127] still held non-zero pointer after spu-rec-run exit")))))
   (host-write-string "4. post-zero-cpu parity (lockstep 0 & 1): ok") (host-newline)
   nil)
 
 (define-entry main "main" ()
   (host-code-reset)
+  ;; Deterministic multi-group ordering: calling the last group alone must transitively populate
+  ;; all earlier groups (rec-space-entries, spu-rec-call-entries) in compile-time slot order.
+  (spu-rec-step-entries)
+  (unless (= (rec-entry-index (entry-address rec-space-wrote)) +rec-ent-space-wrote+)
+    (et-fail "transitive group init did not populate rec-space-wrote"))
+  (when (= (rec-entry-index (entry-address isa.spu::spu-chan-count)) +rec-no-entry+)
+    (et-fail "transitive group init did not populate spu-chan-count"))
   (test-fallback-scan)
   (test-defcall-scan)
   (test-space-scan)

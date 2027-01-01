@@ -26,6 +26,7 @@
 
 (defconstant +ppc-code-base+ #x00400000)
 (defconstant +ppc-sp-base+   #x00500000)
+(defconstant +ppc-ent-base+  #x00580000)
 (defconstant +ppc-ctx-base+  #x00600000)
 (defconstant +ppc-ret-pc+    #x00700000)
 (defconstant +ppc-mem-base+  #x00800000)
@@ -372,9 +373,23 @@
                     (t (isa.ppc::ppu-step ppu)))))
         (setq n (+ n 1))))))
 
+(defun ppc-bind-entries (ctx-base)
+  "Mirror *REC-ENTRY-TAB* into simulated big-endian PPC64 RAM and bind [CTX-BASE + *REC-ENTRIES-OFF*]."
+  (declare (type u64 ctx-base))
+  (rec-entries-init-all)
+  (when (>= *rec-entries-off* 0)
+    (dotimes (i 4096)
+      (let ((v (aref *rec-entry-tab* i)))
+        (declare (type u64 v))
+        (when (/= v 0)
+          (mem-write 64 (+ +ppc-ent-base+ (* 8 i)) v))))
+    (mem-write 64 (+ ctx-base (the u32 *rec-entries-off*)) +ppc-ent-base+))
+  nil)
+
 (defun ppc-exec-block (label entry code-len ctx-base mem-base &optional (decode-len code-len))
   (declare (type string label) (type u32 entry code-len decode-len) (type u64 ctx-base mem-base))
   (ppc-verify-decode label entry decode-len)
+  (ppc-bind-entries ctx-base)
   ;; mirror host-code-commit (*rec-code*[0 .. entry+code-len] at 16-byte-aligned base, entering at +entry)
   ;; so both *rec-exit* at offset 0 and 16-byte-aligned literal pools land at their exact committed alignment
   (dotimes (i (+ entry code-len))

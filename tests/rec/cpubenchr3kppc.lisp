@@ -18,6 +18,7 @@
 
 (defconstant +r3kppc-code-base+ #x00400000)
 (defconstant +r3kppc-sp-base+   #x00600000)
+(defconstant +r3kppc-ent-base+  #x00680000)
 (defconstant +r3kppc-ctx-base+  #x00700000)
 (defconstant +r3kppc-ret-pc+    #x00800000)
 (defconstant +r3kppc-c-entry+   #x00810100)
@@ -75,8 +76,22 @@
         (isa.mips::mips-exc cpu)  (mem-read 8  (+ ctx (slot-offset isa.mips::mips exc))))
   nil)
 
+(defun r3kppc-bind-entries (ctx-base)
+  "Mirror *REC-ENTRY-TAB* into simulated big-endian PPC64 RAM and bind [CTX-BASE + *REC-ENTRIES-OFF*]."
+  (declare (type u64 ctx-base))
+  (rec-entries-init-all)
+  (when (>= *rec-entries-off* 0)
+    (dotimes (i 4096)
+      (let ((v (aref *rec-entry-tab* i)))
+        (declare (type u64 v))
+        (when (/= v 0)
+          (mem-write 64 (+ +r3kppc-ent-base+ (* 8 i)) v))))
+    (mem-write 64 (+ ctx-base (the u32 *rec-entries-off*)) +r3kppc-ent-base+))
+  nil)
+
 (defun r3kppc-exec-block (cpu entry)
   (declare (type isa.mips::mips cpu) (type u32 entry))
+  (r3kppc-bind-entries +r3kppc-ctx-base+)
   (let ((ppu *r3kppc-ppu*) (steps 0))
     (declare (type u32 steps))
     (dotimes (r 32) (setf (aref (isa.ppc::ppu-gpr ppu) r) 0))

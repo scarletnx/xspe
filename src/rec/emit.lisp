@@ -514,9 +514,12 @@
 
 (defmacro define-rec-entry-group (name &body syms)
   "define thread-safe double-checked NAME to populate compile-time deterministic slots of *REC-ENTRY-TAB*
-   (safe both inside and outside rec-lock: uses leaf *rec-entry-lock* with acquire/release flag)"
+   (safe both inside and outside rec-lock: uses leaf *rec-entry-lock* with acquire/release flag).
+   On its one-time slow path, calls the previously registered group first (before taking *rec-entry-lock*),
+   guaranteeing strictly increasing slot-index population order across threads even under linker ICF."
   (let* ((pkg (symbol-package name))
          (flag (intern (format nil "*~A-DONE*" (symbol-name name)) pkg))
+         (prev (car *rec-ct-entry-inits*))
          (puts (rec-ct-entry-puts syms)))
     (when puts (pushnew name *rec-ct-entry-inits*))
     `(progn
@@ -525,6 +528,7 @@
                (defparameter ,flag (make-array 1 :element-type '(unsigned-byte 32) :initial-element 0))
                (defun ,name ()
                  (when (= (host-rec-entry-flag-load ,flag) 0)
+                   ,@(when (and prev (not (eq prev name))) `((,prev)))
                    (host-rec-entry-lock *rec-entry-lock*)
                    (when (= (host-rec-entry-flag-load ,flag) 0)
                      ,@puts
@@ -533,23 +537,49 @@
                  nil))
              `((defun ,name () nil))))))
 
+(defmacro rec-entries-init-all ()
+  "ensure every runtime entry group registered so far is populated in deterministic slot order
+   (called when restoring blocks from the on-disk AOT cache before any live translation)"
+  (let ((last (car *rec-ct-entry-inits*)))
+    (if last `(,last) 'nil)))
+
 (defmacro rec-entries-bind (state cpu)
-  "ensure registered runtime entry groups are populated and store *rec-entry-tab*'s host pointer at byte
-   offset (+ (rec-scratch-off-form STATE) 8) of CPU (immune to zero-cpu / save-state load / multi-thread)"
-  (let* ((inits (reverse *rec-ct-entry-inits*))
-         (spill-p (and (fboundp 'rec-spill-slots) (> (rec-spill-slots state) 0)))
+  "store *rec-entry-tab*'s host pointer at byte offset (+ (rec-scratch-off-form STATE) 8) of CPU
+   (entries are populated during translation or disk-cache load; no group-init calls on the hot path)"
+  (let* ((spill-p (and (fboundp 'rec-spill-slots) (> (rec-spill-slots state) 0)))
          (accessor (and spill-p (intern (format nil "~A-REC-SPILL" (symbol-name state)) (symbol-package state))))
          (slot (and spill-p (rec-spill-slots state))))
-    `(progn
-       ,@(loop for fn in inits collect `(,fn))
-       ,@(when spill-p
-           `((let ((p (rec-entry-tab-ptr)))
-               (declare (type u64 p))
-               (setf (aref (,accessor ,cpu) ,slot)
-                     ,(if (rec-host-be-p)
-                          '(the (unsigned-byte 128) p)
-                          '(ash (the (unsigned-byte 128) p) 64))))))
-       nil)))
+    (if spill-p
+        `(let ((p (rec-entry-tab-ptr)))
+           (declare (type u64 p))
+           (setf (aref (,accessor ,cpu) ,slot)
+                 ,(if (rec-host-be-p)
+                      '(the (unsigned-byte 128) p)
+                      '(ash (the (unsigned-byte 128) p) 64)))
+           nil)
+        'nil)))
+
+(defmacro with-rec-entries ((state cpu) &body body)
+  "bind *rec-entry-tab*'s host pointer into CPU's scratch slot for BODY and restore the prior value on exit,
+   so no host ASLR address lingers in guest state across run-loop exits or save-state serialization"
+  (let* ((spill-p (and (fboundp 'rec-spill-slots) (> (rec-spill-slots state) 0)))
+         (accessor (and spill-p (intern (format nil "~A-REC-SPILL" (symbol-name state)) (symbol-package state))))
+         (slot (and spill-p (rec-spill-slots state)))
+         (cvar (gensym "CPU"))
+         (prev (gensym "PREV"))
+         (ptr (gensym "PTR")))
+    (if spill-p
+        `(let* ((,cvar ,cpu)
+                (,prev (aref (,accessor ,cvar) ,slot))
+                (,ptr (rec-entry-tab-ptr)))
+           (declare (type (unsigned-byte 128) ,prev) (type u64 ,ptr))
+           (setf (aref (,accessor ,cvar) ,slot)
+                 ,(if (rec-host-be-p)
+                      `(the (unsigned-byte 128) ,ptr)
+                      `(ash (the (unsigned-byte 128) ,ptr) 64)))
+           (prog1 (progn ,@body)
+             (setf (aref (,accessor ,cvar) ,slot) ,prev)))
+        `(progn ,@body))))
 
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback* *rec-loop-body*

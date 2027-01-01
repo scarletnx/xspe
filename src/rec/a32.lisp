@@ -515,8 +515,9 @@
                                  len (aref *rec-len* slot) *rec-block-most* +rec-max-insns+)))
                        (when (= len 0) (return total))
                        (,(g "LLE-BLOCK-BEGIN"))
-                       (rec-entries-bind arm cpu)
-                       (let ((ran (rec-count-run slot (,(rec-guest-run-fn 'arm) (aref *rec-entry* slot) cpu))))
+                       (let ((ran (rec-count-run slot
+                                    (with-rec-entries (arm cpu)
+                                      (,(rec-guest-run-fn 'arm) (aref *rec-entry* slot) cpu)))))
                          (declare (type u32 ran))
                          (,(g "LLE-BLOCK-END") ran)
                          (setq total (+ total ran) left (- left ran))
@@ -674,8 +675,8 @@
                            ;; the exit the last run returned from goes on to this block next time
                            (rec-link-after key slot n)
                            (setq *rec-chain-insns* 0)
-                           (rec-entries-bind arm c)
-                           (let ((ran (host-code-run-chain (aref *rec-entry* slot) c (rec-board-left))))
+                           (let ((ran (with-rec-entries (arm c)
+                                        (host-code-run-chain (aref *rec-entry* slot) c (rec-board-left)))))
                              (declare (type u32 ran))
                              ;; a run that left in a block (an interpreted instruction left it): that block's share
                              (when (= *rec-board-done* 0)

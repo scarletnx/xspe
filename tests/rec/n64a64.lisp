@@ -16,6 +16,7 @@
 
 (defconstant +a64-code-base+ #x10000)
 (defconstant +a64-sp-base+   #x80000)
+(defconstant +a64-ent-base+  #x90000)
 (defconstant +a64-ctx-base+  #x100000)
 (defconstant +a64-mem-base+  #x200000)
 (defconstant +a64-ret-pc+    #x800000)
@@ -177,9 +178,23 @@
         (fail-hex label "undecodable A64 word" w off))))
   nil)
 
+(defun a64-bind-entries (ctx-base)
+  "Mirror *REC-ENTRY-TAB* into simulated A64 RAM and bind [CTX-BASE + *REC-ENTRIES-OFF*]."
+  (declare (type u64 ctx-base))
+  (rec-entries-init-all)
+  (when (>= *rec-entries-off* 0)
+    (dotimes (i 4096)
+      (let ((v (aref *rec-entry-tab* i)))
+        (declare (type u64 v))
+        (when (/= v 0)
+          (a64-put-u64 (+ +a64-ent-base+ (* 8 i)) v))))
+    (a64-put-u64 (+ ctx-base (the u32 *rec-entries-off*)) +a64-ent-base+))
+  nil)
+
 (defun a64-exec-block (label entry code-len ctx-base mem-base)
   (declare (type string label) (type u32 entry code-len) (type u64 ctx-base mem-base))
   (a64-verify-decode label entry code-len)
+  (a64-bind-entries ctx-base)
   (dotimes (i code-len)
     (a64-put-u8 (+ +a64-code-base+ i) (aref *rec-code* (+ entry i))))
   (let ((a64 *a64-cpu*))
@@ -407,6 +422,7 @@
   "execute a guard-passing bulk-mem A64 block, intercepting its rec-step code-line check call"
   (declare (type string label) (type u32 entry code-len want-insn) (type u64 ctx-base mem-base))
   (a64-verify-decode label entry code-len)
+  (a64-bind-entries ctx-base)
   (dotimes (i code-len)
     (a64-put-u8 (+ +a64-code-base+ i) (aref *rec-code* (+ entry i))))
   (let ((a64 *a64-cpu*) (step-addr (entry-address rec-plan-wrote)))

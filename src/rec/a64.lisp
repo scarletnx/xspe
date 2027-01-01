@@ -1011,10 +1011,10 @@
                            (setf (aref *rec-a57-pend-cell* k) +code-full+
                                  (a64-link-ctx cpu) ctx
                                  (a64-fp-trapped cpu) fp-trap)
-                           (rec-entries-bind a64 cpu)
                            (let* ((el0 (a64-el cpu))
                                   (mg0 (a64-mmu-gen cpu))
-                                  (ran (host-code-run-chain-wide entry cpu budget)))
+                                  (ran (with-rec-entries (a64 cpu)
+                                         (host-code-run-chain-wide entry cpu budget))))
                              (declare (type u32 el0 ran) (type u64 mg0))
                              (isa.a64::a64-excl-note cpu k)
                              (host-rec-count-add +rec-count-entered+ 1)
@@ -1041,8 +1041,8 @@
                                        (aref *rec-a57-pend-gen* k) *rec-gen*)))
                              ran))
                         '(progn
-                           (rec-entries-bind a64 cpu)
-                           (let ((ran (host-code-run-wide entry cpu)))
+                           (let ((ran (with-rec-entries (a64 cpu)
+                                        (host-code-run-wide entry cpu))))
                              (declare (type u32 ran))
                              (isa.a64::a64-excl-note cpu k)
                              (host-rec-count-add +rec-count-entered+ 1)

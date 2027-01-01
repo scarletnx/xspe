@@ -1608,6 +1608,7 @@
                        (setq loaded (rec-aot-cache-load kit klo khi ,ib eff-budget 0)))
                      (if (> loaded 0)
                          (progn
+                           (rec-entries-init-all)
                            (setq *rec-prelink-defer* 0)
                            (rec-prelink-resolve-all)
                            (setq done loaded))
