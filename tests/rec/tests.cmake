@@ -605,7 +605,8 @@ endif()
 # itself (src/sys/dreamcast), in a Dreamcast build on an x86-64 machine: programs drawn from the description, with
 # interrupts, traps, SLEEP and stores into their own code, end in the same state at the same time (shdiff.lisp)
 if(XSPE_MACHINE STREQUAL "dreamcast" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-    set(rec_sh4_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_DREAMCAST}
+    set(rec_sh4_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32}
+        ${XSPE_PVR2} ${XSPE_SCANOUT} ${XSPE_FBPICTURE} ${XSPE_DREAMCAST}
         ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SHX86})
     foreach(f package regmap)
         list(APPEND rec_sh4_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
