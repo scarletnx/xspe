@@ -102,6 +102,8 @@
     (and (or (rf-alias f) (rf-join f)) t))
 
   (defun same-name-p (a b)
+    (when (or (stringp a) (stringp b))
+      (error "same-name-p expects symbols, not string (~S vs ~S)" a b))
     (and (symbolp a) (symbolp b) (string= (symbol-name a) (symbol-name b))))
 
   (defun find-regs (key &optional (errorp t))

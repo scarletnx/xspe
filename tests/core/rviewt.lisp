@@ -58,3 +58,11 @@
         do (setf (aref (rvw-gpr cpu) n) v))
   (dolist (word *rvw-prog*) (rvw-execute cpu word))
   (rvw-dump cpu))
+
+;; same-name-p: compares symbols across packages; non-symbol non-strings return NIL
+(unless (and (same-name-p 'foo :foo)
+             (not (same-name-p 'foo 'bar))
+             (not (same-name-p 'foo 42))
+             (not (same-name-p 'foo '(a)))
+             (not (same-name-p nil 'foo)))
+  (error "same-name-p check failed"))

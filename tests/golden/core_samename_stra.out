@@ -1,0 +1,2 @@
+ctil: <src>/src/core/regs.lisp:<line>: same-name-p expects symbols, not string ("FOO" vs FOO): (ERROR "same-name-p expects symbols, not string (~S vs ~S)" A B)
+[exit 1]
