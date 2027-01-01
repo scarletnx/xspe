@@ -1449,6 +1449,14 @@ static char *mask64_lit(int n)
 char *flt_lit(double v, int dbl)
 {
 	char b[64];
+	if (ctil_opt.emit_cbc) { /* by its bits: what reads the text (cbcread.lisp) makes no number of digits */
+		const float f = (float)v;
+		uint64_t u = 0;
+		uint32_t w;
+		memcpy(&u, &v, 8);
+		memcpy(&w, &f, 4);
+		return dbl ? fmt(PFX "bits_f64(UINT64_C(%llu))", (unsigned long long)u) : fmt(PFX "bits_f32(UINT32_C(%u))", (unsigned)w);
+	}
 	snprintf(b, sizeof b, dbl ? "%.17g" : "%.9g", v);
 	if (!strchr(b, '.') && !strchr(b, 'e') && !strchr(b, 'n') && !strchr(b, 'i'))
 		strcat(b, ".0");
@@ -7170,7 +7178,7 @@ void emit_valloc_arena_defs(FILE *out, int narenas, int is_part0, sbuf *valloc_g
 		     "\tif (ctil_valloc_done)\n\t\treturn;\n"
 		     "\tctil_valloc_done = 1;\n");
 	for (a = 0; a < narenas; a++)
-		fprintf(out, "\tctil_va_%d = (struct ctil_valloc_arena_%d *)CTIL_N(valloc)(sizeof *ctil_va_%d);\n",
+		fprintf(out, "\tctil_va_%d = (struct ctil_valloc_arena_%d *)" PFX "valloc(sizeof *ctil_va_%d);\n",
 			a, a, a);
 	if (valloc_ginit->p && valloc_ginit->n > 0)
 		fputs(valloc_ginit->p, out);

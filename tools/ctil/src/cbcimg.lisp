@@ -161,8 +161,7 @@
   (cond ((= ty +ty-void+) 118)          ; v
         ((= ty +ty-f32+) 102)           ; f
         ((= ty +ty-f64+) 100)           ; d
-        ((= ty +ty-u128+) (if (= result 0) 105 118)) ; its address, and a result's as the last argument (HOST-WIDE-P)
-        ((not (type-reg-p ty)) 0)
+        ((not (type-reg-p ty)) (if (= result 0) 105 118)) ; its address, and a result's as the last argument (HOST-WIDE-P)
         ;; an argument is a whole register, its type's value; a result says its width: b h w, B H W unsigned
         ((or (= result 0) (= (cb tsize ty) 8)) 105)
         ((= ty +ty-i8+) 98) ((= ty +ty-u8+) 66) ((= ty +ty-i16+) 104) ((= ty +ty-u16+) 72)
@@ -181,16 +180,16 @@
         (declare (type u32 c))
         (when (= c 0) (setq ok 0))
         (data-byte c)))
-    (when (= (cb fret f) +ty-u128+) (data-byte 105))
+    (unless (or (type-reg-p (cb fret f)) (= (cb fret f) +ty-void+)) (data-byte 105))
     ok))
 
 (defun host-wide-p (f)
-  "1 when the host's function F takes or returns 128 bits. A call of C bitcode passes no struct by value: the one that is
-called is F_at, with each of them by its address and the result's last"
+  "1 when the function F takes or returns what no register holds, 128 bits or more. A call of the host passes no struct by
+value: the one that is called is F_at, with each of them by its address and the result's last"
   (declare (type u32 f))
-  (let ((wide (if (= (cb fret f) +ty-u128+) 1 0)))
+  (let ((wide (if (or (type-reg-p (cb fret f)) (= (cb fret f) +ty-void+)) 0 1)))
     (declare (type u32 wide))
-    (dotimes (i (cb fnpar f)) (when (= (cb par (+ (cb fpar f) i)) +ty-u128+) (setq wide 1)))
+    (dotimes (i (cb fnpar f)) (unless (type-reg-p (cb par (+ (cb fpar f) i))) (setq wide 1)))
     wide))
 
 (defun host-name (f)
@@ -282,9 +281,10 @@ called is F_at, with each of them by its address and the result's last"
           (logior (logand w #xFFF0FFFF00000000) (wrap 32 imm))))))
 
 (defun image-symbol (at flags name sig-fn)
-  "one entry of the symbol table; SIG-FN the function whose signature it has, 0 for an object"
+  "one entry of the symbol table; SIG-FN the function whose signature it has, 0 for an object. One with 128 bits has none:
+they are two registers here, and no function of the host's is like it"
   (declare (type u64 at) (type u32 flags name sig-fn))
-  (let* ((start (ci ndata)) (ok (if (= sig-fn 0) 0 (sig-bytes sig-fn)))
+  (let* ((start (ci ndata)) (ok (if (or (= sig-fn 0) (= (host-wide-p sig-fn) 1)) 0 (sig-bytes sig-fn)))
          (siglen (if (= ok 0) 0 (- (ci ndata) start))))
     (declare (type u32 start ok siglen))
     (out-word at)

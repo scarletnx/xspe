@@ -62,6 +62,24 @@ endif()
 if(XSPE_WAIT_HOST_IS STREQUAL "nt_raw")
     list(APPEND xspe_lowcmp_cache -DWAIT_HOST=nt_raw)
 endif()
+# A lowered test by its image of C bitcode, with no C of its own (lowcmp.cmake's CBCAOT): all of them in a build whose kit is
+# made so, and elsewhere those of xspe_image_tests once more, as NAME_image: each says what the others don't
+set(xspe_lowcmp_image)
+if(xspe_kit_cc_aot_here AND XSPE_HOST STREQUAL "x86" AND NOT WIN32)
+    set(xspe_lowcmp_image -DCBCAOT=$<TARGET_FILE:${xspe_cbcaot_host_target}> -DCBCAOT_LIB=$<TARGET_FILE:cbcaot_lib>
+        -DCBCAOT_FORMAT=${xspe_cbcaot_obj_format})
+endif()
+if(XSPE_KIT_CC STREQUAL "ctil")
+    if(NOT xspe_lowcmp_image)
+        message(FATAL_ERROR "XSPE_KIT_CC=ctil has no image-test wiring (xspe_kit_cc_aot_here=${xspe_kit_cc_aot_here}, XSPE_HOST=${XSPE_HOST}, WIN32=${WIN32}): lowered tests would silently fall back to C")
+    endif()
+    list(APPEND xspe_lowcmp_cache ${xspe_lowcmp_image})
+    set(xspe_lowcmp_image)
+endif()
+set(xspe_image_tests lower_atomic_aref lower_basic lower_cell_dispatch lower_divovf lower_flatdecode lower_fltwide
+    lower_gpustate lower_guestbyte lower_gvec lower_indep lower_localarr lower_memcopy lower_muls64 lower_mvshort lower_paged
+    lower_pt lower_rotate lower_setfmenv lower_sched_conc lower_statefs lower_statethr lower_text lower_vmapfuse
+    lower_wide512 lower_wideldb lower_wmem)
 
 # The ECL oracle (off by default): every xspe_eval_test and xspe_lower_test
 # also runs as <name>_ecl, the same files loaded in ECL, which must print the
@@ -1518,6 +1536,13 @@ function(xspe_lower_run test name)
             -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(${test} PROPERTIES LABELS golden)
     set_property(GLOBAL PROPERTY xspe_input_${test} "${run_UNPARSED_ARGUMENTS}")
+    if(xspe_lowcmp_image AND test IN_LIST xspe_image_tests)
+        add_test(NAME ${test}_image
+            COMMAND ${CMAKE_COMMAND} ${args} -DCTIL_OPTS=@${xspe_ctil_optdir}/${test}_image.rsp "-DINPUT=${run_UNPARSED_ARGUMENTS};${layer}"
+                -DNAME=${name}_image "-DARGS=${run_ARGS}" -DEXPECTED=${run_GOLDEN} ${keep} ${layer_h} ${xspe_golden_args}
+                ${xspe_lowcmp_cache} ${xspe_lowcmp_image} -P ${xspe_tests}/lowcmp.cmake)
+        set_tests_properties(${test}_image PROPERTIES LABELS golden)
+    endif()
     if(XSPE_ECL_ORACLE AND NOT run_NO_ECL)
         add_test(NAME ${test}_ecl
             COMMAND ${CMAKE_COMMAND} ${args} -DCTIL_OPTS=@${xspe_ctil_optdir}/${test}_ecl.rsp "-DINPUT=${run_UNPARSED_ARGUMENTS}" -DNAME=${name}_ecl -DECL=${XSPE_ECL}
@@ -1530,7 +1555,7 @@ function(xspe_lower_run test name)
         add_test(NAME ${test}_be
             COMMAND ${CMAKE_COMMAND} ${args} ${be_cc} ${be_run} -DCTIL_OPTS=@${xspe_ctil_optdir}/${test}_be.rsp "-DINPUT=${run_UNPARSED_ARGUMENTS}" -DNAME=${name}_be
                 "-DARGS=${run_ARGS}" -DEXPECTED=${run_GOLDEN} -DGOT=${test}_be -DSRC=${PROJECT_SOURCE_DIR}
-                -DBIN=${PROJECT_BINARY_DIR} ${keep} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+                -DBIN=${PROJECT_BINARY_DIR} ${keep} ${xspe_lowcmp_cache} -DNO_IMAGE=ON -P ${xspe_tests}/lowcmp.cmake)
         set_tests_properties(${test}_be PROPERTIES LABELS bigendian)
         set_property(GLOBAL APPEND PROPERTY xspe_be_tests ${test})
     endif()
@@ -2405,6 +2430,7 @@ if(xspe_word_wait_layer)
         set(in ${xspe_wordwait} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp
             ${CMAKE_CURRENT_BINARY_DIR}/wordwait_hostos_i486.lisp ${XSPE_WORD_WAIT_LISP})
         string(REPLACE ";" "\\;" cc_i486 "-DCC=${CMAKE_C_COMPILER};-m32;-march=i486")
+        list(APPEND cc_i486 -DNO_IMAGE=ON)
         add_test(NAME lower_wordwait_word_i486
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_wordwait_word_i486.rsp -DPREFIX=${XSPE_PREFIX} ${cc_i486}
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DHOST_H=ON
@@ -2984,6 +3010,7 @@ if(NOT DEFINED XSPE_HAVE_I486)
 endif()
 if(XSPE_HAVE_I486)
     string(REPLACE ";" "\\;" xspe_cc_i486 "-DCC=${CMAKE_C_COMPILER};-m32;-march=i486;${XSPE_I386_STACK_FLAGS}")
+    list(APPEND xspe_cc_i486 -DNO_IMAGE=ON)
     foreach(t x87 fltdir fltdiff)
         if(t STREQUAL "x87")
             set(in "${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/x87.lisp")
@@ -3028,6 +3055,7 @@ if(XSPE_HAVE_M32)
             list(APPEND cc -DCTIL_MEM_REGIONS=0x18)
         endif()
         string(REPLACE ";" "\\;" cc "-DCC=${cc}")
+        list(APPEND cc -DNO_IMAGE=ON)
         add_test(NAME lower_hostmem_${c}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_hostmem_${c}.rsp -DPREFIX=${XSPE_PREFIX} ${cc}
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
@@ -3050,6 +3078,7 @@ if(XSPE_HAVE_M32)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(cc ${CMAKE_C_COMPILER} -m32 -msse2 -mfpmath=sse -DCTIL_MEM_LINED -I${hostmem_map} -fno-pie -no-pie @${hostmem_map}/hostmap.rsp)
         string(REPLACE ";" "\\;" cc "-DCC=${cc}")
+        list(APPEND cc -DNO_IMAGE=ON)
         foreach(c lines stray taken)
             set(program ${xspe_tests}/core/hostmem-lines.lisp ${xspe_tests}/core/hostmem.lisp)
             if(c STREQUAL "stray")
@@ -3204,7 +3233,7 @@ endif()
 if(xspe_ebcdic_cc)
     add_test(NAME lower_text_ebcdic
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_text_ebcdic.rsp
-            -DPREFIX=${XSPE_PREFIX} ${xspe_ebcdic_cc} -DCHARSET=ebcdic
+            -DPREFIX=${XSPE_PREFIX} ${xspe_ebcdic_cc} -DCHARSET=ebcdic -DNO_IMAGE=ON
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/text.lisp"
             -DNAME=text_ebcdic -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_text.out
@@ -3212,7 +3241,7 @@ if(xspe_ebcdic_cc)
     set_tests_properties(lower_text_ebcdic PROPERTIES LABELS golden)
     add_test(NAME lower_ebcdic
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_ebcdic.rsp
-            -DPREFIX=${XSPE_PREFIX} ${xspe_ebcdic_cc} -DCHARSET=ebcdic
+            -DPREFIX=${XSPE_PREFIX} ${xspe_ebcdic_cc} -DCHARSET=ebcdic -DNO_IMAGE=ON
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${PROJECT_SOURCE_DIR}/src/run/package.lisp;${PROJECT_SOURCE_DIR}/src/run/hosts.lisp;${PROJECT_SOURCE_DIR}/src/run/cli.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/ebcdic_probe.h;${CMAKE_CURRENT_SOURCE_DIR}/lower/ebcdic_probe.c;${CMAKE_CURRENT_SOURCE_DIR}/lower/ebcdic.lisp"
             -DNAME=ebcdic "-DARGS=--probe;hello-ascii" -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_ebcdic.out
@@ -3225,6 +3254,8 @@ set_tests_properties(lower_ashovf PROPERTIES PASS_REGULAR_EXPRESSION "integer ov
 xspe_lower_test(divovf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/divovf.lisp)
 # rotates by run-time counts lowered as one rotate (lw_rot), against the evaluator and an unmatched form
 xspe_lower_test(rotate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/rotate.lisp)
+# a byte of the guest's text as the host's and back
+xspe_lower_test(guestbyte ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/guestbyte.lisp)
 # host directory entry cache (tools/ctil/resolute/dirent_cache.h, win32.c, unix.c): sorting, nested walks, file sizes, and mutation invalidation
 add_test(NAME lower_dirent_cache
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_dirent_cache.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

@@ -703,7 +703,7 @@
       (loop while (/= p 0)
             do (when (/= (calls-of (cb na p)) 0) (setq last j))
                (setq words (+ words (if (= (cb ty (cb na p)) +ty-u128+) pair 1)) j (+ j 1) p (cb nx p))))
-    (when (and host (= (cb ty n) +ty-u128+)) (setq words (+ words 1)))
+    (when (and host (not (type-reg-p (cb ty n))) (/= (cb ty n) +ty-void+)) (setq words (+ words 1)))
     (when (> words 8) (setq area (frame-take (* 8 (- words 8)))))
     (when (not direct)
       (let ((calls 0)) (declare (type u32 calls)) (when (> last 0) (setq calls 1)) (setq target (hold (gen f) calls))))

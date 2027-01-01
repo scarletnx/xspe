@@ -96,6 +96,7 @@ add_test(NAME hostisa_defhost_widths_16_c
 xspe_ctil_opts(TESTS hostisa_defhost_widths_16_c OPTS --word-bits 16)
 if(XSPE_HAVE_I486)
     string(REPLACE ";" "\\;" hostisa_cc_i486 "-DCC=${CMAKE_C_COMPILER};-m32;-march=i486")
+    list(APPEND hostisa_cc_i486 -DNO_IMAGE=ON)
     add_test(NAME hostisa_defhost_widths_i486
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
             -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_i486.rsp

@@ -78,9 +78,9 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
         message(FATAL_ERROR "${option}=${cc} needs tools/cbcaot, which builds on x86-64, AArch64, or RISC-V 64 with the unix resolute or x86-64/AArch64 on Windows; "
             "this build is ${processor}, XSPE_PLATFORM=${platform}${on}. -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
-    if(ARGV8 AND option STREQUAL "XSPE_TOOLS_CC")
+    if(ARGV8 AND (option STREQUAL "XSPE_TOOLS_CC" OR cc STREQUAL "ctil"))
         # Mach-O's __PAGEZERO. xcc puts an object's address in one li, which has 31 bits of it, so no image goes higher
-        message(FATAL_ERROR "${option}=xcc: macOS gives a program none of its first 4 GiB, and that is where the programs of xcc --exe "
+        message(FATAL_ERROR "${option}=${cc}: macOS gives a program none of its first 4 GiB, and that is where cbcaot's image programs "
             "have their image (tools/xcc/README.md, \"Not done\"). -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
     set(host "${ARGV7}")
@@ -200,7 +200,7 @@ endif()
 
 xspe_kit_cc_default(xspe_kit_cc_usual "${CMAKE_C_COMPILER_ID}")
 set(XSPE_KIT_CC ${xspe_kit_cc_usual} CACHE STRING
-    "the compiler of the kit's C: xcc (tools/xcc and tools/cbcaot, the default) or cc (the build's C compiler), or ctil, no C of the kit at all")
+    "the compiler of the kit: xcc (tools/xcc and tools/cbcaot, the default), cc (the build's C compiler) or ctil (no C of the kit: tools/ctil and tools/cbcaot)")
 if(XSPE_KIT_CC STREQUAL xspe_kit_cc_usual)
     message(STATUS "The kit's compiler: ${XSPE_KIT_CC}")
 else()

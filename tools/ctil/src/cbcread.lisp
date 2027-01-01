@@ -32,7 +32,7 @@
   (nscope) (sname +rd-scope+) (skind +rd-scope+) (stype +rd-scope+) (sval +rd-scope+ (unsigned-byte 64))
   ;; what the last type and declarator were
   (static) (extern) (typedef) (align) (first-run) (dname) (dfn) (tls)
-  (unknown))
+  (unknown) (vlen))
 
 (defmacro rd (slot &optional (index nil index-p))
   (let ((reader (intern (format nil "RDS-~A" slot) :ctil)))
@@ -43,7 +43,8 @@
   (defparameter *rd-words*
     '("if" "else" "for" "switch" "case" "default" "goto" "break" "continue" "return" "do" "while"
       "sizeof" "offsetof" "static" "extern" "typedef" "const" "struct" "void" "char" "short" "int" "long" "unsigned"
-      "signed" "float" "double" "UINT64_C" "INT64_C" "INT64_MIN" "CTIL_ALIGN" "CTIL_TLS" "CTIL_EXEC_BYTE" "errno"
+      "signed" "float" "double" "UINT64_C" "INT64_C" "INT64_MIN" "CTIL_ALIGN" "CTIL_TLS" "CTIL_EXEC_BYTE"
+      "CTIL_MEMO_STORE" "errno" "UINT32_C" "INT32_C" "UINT64_MAX" "INT64_MAX" "__thread"
       "__asm__" "__attribute__"))
   (defparameter *rd-ignored*
     '("inline" "volatile" "__volatile__" "CTIL_FORCE_INLINE" "CTIL_HOT_SECTION" "CTIL_COLD_FN" "CTIL_SYSV_ABI"
@@ -293,6 +294,7 @@
 
 (defmacro accept (s)
   "the token is S: the next one, and true"
+  (when (and (alpha-char-p (char s 0)) (not (member s *rd-words* :test #'equal))) (error "~S is none of *RD-WORDS*" s))
   `(when ,(if (member s *rd-words* :test #'equal) `(word-p ,s) `(punct-p ,s)) (next) t))
 (defmacro expect (s) `(unless (accept ,s) (rd-fail ,(+ 10000 (logand (punct-code s) 65535)))))
 
@@ -336,12 +338,12 @@
   (expect ")"))
 
 (defun read-attribute ()
-  "the one attribute that is written: a function that runs before all others"
+  "the attributes that are written: a function that runs before all others, and an object that may have no use"
   (expect "(") (expect "(")
-  (unless (= (tok-name) (name-of "constructor")) (rd-fail 27))
+  (cond ((= (tok-name) (name-of "constructor")) (setf (rd first-run) 1))
+        ((/= (tok-name) (name-of "unused")) (rd-fail 27)))
   (next)
   (expect ")") (expect ")")
-  (setf (rd first-run) 1)
   0)
 
 (defun read-struct ()
@@ -379,7 +381,7 @@
         ((accept "extern") (setq extern 1))
         ((accept "typedef") (setq typedef 1))
         ((accept "const"))
-        ((accept "CTIL_TLS") (setq tls 1))
+        ((or (accept "CTIL_TLS") (accept "__thread")) (setq tls 1))
         ((accept "__attribute__") (read-attribute))
         ((accept "CTIL_ALIGN") (read-align))
         ((accept "struct") (setq ty (read-struct)))
@@ -446,8 +448,12 @@
            (unless (punct-p "]")
              (let ((e (read-cond)))
                (declare (type u32 e))
-               (unless (const-p e) (rd-fail 24))
-               (setq n (wrap 32 (cb nv e)))))
+               (cond ((const-p e) (setq n (wrap 32 (cb nv e))))
+                     ;; as many as a variable says, which was tested: 64 KiB of them at most
+                     ((and (= (cb op e) +n-local+) (/= (cb tsize ty) 0))
+                      (setf (rd vlen) (cb na e))
+                      (setq n (floor 65536 (cb tsize ty))))
+                     (t (rd-fail 24)))))
            (expect "]")
            (let ((elem (read-arrays ty)))
              (declare (type u32 elem))
@@ -568,6 +574,8 @@
                 (if (const-p b)
                     (n-offset a (wrap 64 (* (cb nv b) size)) ta)
                     (n-bin +n-add+ ta (n-conv a +ty-u64+) (n-conv (scaled b size) +ty-u64+)))))
+             ((and (= op +n-sub+) (type-ptr-p ta) (const-p b))
+              (n-offset a (wrap 64 (- 0 (* (cb nv b) (cb tsize (cb telem ta))))) ta))
              (t (rd-fail 32))))
       ((or (= op +n-shl+) (= op +n-shr+)) (n-bin op ta a b))
       (t (let ((ty (common-type ta tb)))
@@ -649,7 +657,11 @@
      (let ((n (read-expr))) (declare (type u32 n)) (expect ")") n))
     ((accept "UINT64_C") (read-const64 +ty-u64+))
     ((accept "INT64_C") (read-const64 +ty-i64+))
+    ((accept "UINT32_C") (read-const64 +ty-u32+))
+    ((accept "INT32_C") (read-const64 +ty-i32+))
     ((accept "INT64_MIN") (n-const #x8000000000000000 +ty-i64+))
+    ((accept "INT64_MAX") (n-const #x7FFFFFFFFFFFFFFF +ty-i64+))
+    ((accept "UINT64_MAX") (n-const +m64+ +ty-u64+))
     ((accept "CTIL_EXEC_BYTE")          ; a letter in the host's character set: ASCII
      (expect "(")
      (let ((n (rvalue (read-assign)))) (declare (type u32 n)) (expect ")") (n-conv n +ty-u8+)))
@@ -671,6 +683,15 @@
                (unless (accept ".") (return))))
        (expect ")")
        (n-const off +ty-u64+)))
+    ((accept "CTIL_MEMO_STORE")         ; an object that other threads read: one store
+     (expect "(")
+     (let ((p (rvalue (read-assign))))
+       (declare (type u32 p))
+       (expect ",")
+       (let ((a (n-at p 0 (cb telem (cb ty p)))) (b (read-assign)))
+         (declare (type u32 a b))
+         (expect ")")
+         (assign-to a b))))
     ((accept "errno")
      (n-at (n-call (wrap 32 (cb fn-errno)) 0) 0 +ty-i32+))
     ((and (= (rd tok) +tk-name+) (= (tok-word) 0))
@@ -748,24 +769,87 @@
            (next)))
         ((accept ".") (setq a (member-of a (tok-name))) (next))
         ((accept "(") (setq a (read-pointer-call a)))
-        ((punct-p "++") (next) (setq a (assign-to a (arith +n-add+ a (n-const 1 +ty-i32+)))))
-        ((punct-p "--") (next) (setq a (assign-to a (arith +n-sub+ a (n-const 1 +ty-i32+)))))
+        ((punct-p "++") (next) (setq a (step-after +n-add+ +n-sub+ a)))
+        ((punct-p "--") (next) (setq a (step-after +n-sub+ +n-add+ a)))
         (t (return))))
     a))
 
+(defun step-after (op back a)
+  "A++ and A--: the variable A steps by OP, and the value is what it was, which BACK gives again"
+  (declare (type u32 op back a))
+  (unless (or (= (cb op a) +n-local+) (and (= (cb op a) +n-load+) (not (effect-p (cb na a))))) (rd-fail 34))
+  (let ((one (n-const 1 +ty-i32+)))
+    (declare (type u32 one))
+    (n-comma (assign-to a (arith op a one)) (n-conv (arith back a one) (cb ty a)))))
+
 (defun read-literal (ty)
-  "a value of the struct TY by its members in order, after the {"
+  "a value of the type TY by its initialiser"
   (declare (type u32 ty))
-  (let* ((v (var-new ty +vf-temp+)) (at (node +n-laddr+ (type-ptr ty) v 0 0)) (m (cb tmem ty)) (sets (n-none)))
-    (declare (type u32 v at m sets))
-    (loop
-      (when (= m 0) (rd-fail 40) (return))
-      (let ((e (read-assign)))
-        (declare (type u32 e))
-        (setq sets (n-comma sets (assign-to (n-at at (cb moff m) (cb mty m)) e)) m (cb mnext m)))
-      (unless (accept ",") (return)))
-    (expect "}")
-    (n-let v (n-none) (n-comma sets (n-local v)))))
+  (let* ((v (var-new ty +vf-temp+)) (at (n-address (n-local v))))
+    (declare (type u32 v at))
+    (n-let v (n-none) (n-comma (read-values at 0 ty (zero-object at (cb tsize ty) (n-none))) (n-local v)))))
+
+(defun half-named ()
+  "after the dot of an initialiser of 128 bits: where the half is that it names"
+  (let ((n (tok-name)) (at 0))
+    (declare (type u32 n at))
+    (cond ((= n (name-of "hi")) (setq at 8)) ((/= n (name-of "lo")) (rd-fail 66)))
+    (next)
+    (expect "=")
+    at))
+
+(defun zero-object (at size sets)
+  "SETS, then the SIZE bytes at AT are zeros"
+  (declare (type u32 at size sets))
+  (if (> size 256)
+      (n-comma sets (n-call (wrap 32 (cb fn-memset))
+                            (n-arg at (n-arg (n-const 0 +ty-i32+) (n-arg (n-const size +ty-u64+) 0)))))
+      (let ((off 0))
+        (declare (type u32 off))
+        (loop while (< off size)
+              do (let* ((left (- size off))
+                        (ty (cond ((>= left 8) +ty-u64+) ((>= left 4) +ty-u32+) ((>= left 2) +ty-u16+) (t +ty-u8+))))
+                   (declare (type u32 left ty))
+                   (setq sets (n-comma sets (n-set (n-at at off ty) (n-const 0 ty))) off (+ off (cb tsize ty)))))
+        sets)))
+
+(defun read-values (at off ty sets)
+  "SETS, then the values of the initialiser here go to the object of type TY at OFF from AT, which is zeros"
+  (declare (type u32 at off ty sets))
+  (let ((k (cb tkind ty)) (i 0) (m (cb tmem ty)))
+    (declare (type u32 k i m))
+    (cond
+      ((and (= ty +ty-u128+) (accept "{"))
+       (loop while (and (accept ".") (not (cb-failed-p)))
+             do (let ((half (half-named)))
+                  (declare (type u32 half))
+                  (setq sets (n-comma sets (assign-to (n-at at (+ off half) +ty-u64+) (read-assign))))
+                  (accept ",")))
+       (expect "}")
+       sets)
+      ((and (or (= k +tk-arr+) (= k +tk-struct+)) (accept "{"))
+       (loop
+         (when (or (accept "}") (cb-failed-p)) (return))
+         (cond ((= k +tk-arr+)
+                (when (>= i (cb tcount ty)) (rd-fail 64))
+                (setq sets (read-values at (+ off (* i (cb tsize (cb telem ty)))) (cb telem ty) sets) i (+ i 1)))
+               (t (when (accept ".") (setq m (member-find ty (tok-name))) (next) (expect "="))
+                  (when (= m 0) (rd-fail 65) (return))
+                  (setq sets (read-values at (+ off (cb moff m)) (cb mty m) sets) m (cb mnext m))))
+         (unless (accept ",") (expect "}") (return)))
+       sets)
+      (t (let ((e (read-assign)))
+           (declare (type u32 e))
+           (if (and (const-p e) (= (cb nv e) 0)) sets (n-comma sets (assign-to (n-at at off ty) e))))))))
+
+(defun n-size (a)
+  "sizeof A"
+  (declare (type u32 a))
+  (let* ((ty (cb ty a)) (len (if (= (cb op a) +n-local+) (cb vlen (cb na a)) 0)))
+    (declare (type u32 ty len))
+    (if (= len 0)
+        (n-const (cb tsize ty) +ty-u64+)
+        (n-bin +n-mul+ +ty-u64+ (n-conv (n-local len) +ty-u64+) (n-const (cb tsize (cb telem ty)) +ty-u64+)))))
 
 (defun read-unary ()
   (cond
@@ -793,14 +877,14 @@
      (cond ((accept "(")
             (if (type-start-p)
                 (n-const (cb tsize (read-type-name)) +ty-u64+)
-                (let ((a (read-expr))) (declare (type u32 a)) (expect ")") (n-const (cb tsize (cb ty a)) +ty-u64+))))
-           (t (n-const (cb tsize (cb ty (read-unary))) +ty-u64+))))
+                (let ((a (read-expr))) (declare (type u32 a)) (expect ")") (n-size a))))
+           (t (n-size (read-unary)))))
     ((punct-p "(")
      (next)
      (cond ((type-start-p)
             (let ((ty (read-type-name)))
               (declare (type u32 ty))
-              (if (accept "{")
+              (if (punct-p "{")
                   (read-literal ty)
                   (let ((a (rvalue (read-unary))))
                     (declare (type u32 a))
@@ -884,6 +968,7 @@
 
 (defun stmt-expr (e)
   (declare (type u32 e))
+  (loop while (and (= (cb op e) +n-comma+) (not (effect-p (cb nb e)))) do (setq e (cb na e)))
   (node1 +n-do+ +ty-void+ e 0))
 
 (defun label-named (n)
@@ -904,14 +989,21 @@
     (declare (type u32 base first last))
     (when (/= (logior (rd static) (rd extern) (rd typedef)) 0) (rd-fail 50))
     (loop
+      (setf (rd vlen) 0)
       (let* ((ty (read-declarator base)) (n (rd dname)) (v (var-new ty 0)) (d (node +n-decl+ +ty-void+ v 0 0)))
         (declare (type u32 ty n v d))
+        (setf (cb vlen v) (rd vlen))
         (when (= n 0) (rd-fail 51))
         (setq first (append-stmt first last d) last d)
         (cond
           ((accept "=")
            (cond
-             ((punct-p "{") (rd-fail 52))
+             ((punct-p "{")
+              (let* ((at (n-address (n-local v)))
+                     (s (stmt-expr (read-values at 0 ty (zero-object at (cb tsize ty) (n-none))))))
+                (declare (type u32 at s))
+                (setf (cb nx last) s)
+                (setq last s)))
              (t (let ((s (stmt-expr (assign-to (n-local v) (read-assign)))))
                   (declare (type u32 s))
                   (setf (cb nx last) s)
@@ -1047,8 +1139,19 @@
       ((and (= k +tk-arr+) (= (rd tok) +tk-str+))
        (let ((from (wrap 32 (rd tv))))
          (declare (type u32 from))
-         (dotimes (i (cb tcount ty)) (let ((b (ci data (+ from i)))) (declare (type u32 b)) (when (= b 0) (return)) (data-put sec (+ at i) b 1)))
+         (dotimes (i (cb tcount ty))
+           (let ((b (ci data (+ from i))))
+             (declare (type u32 b))
+             (when (= b 0) (return))
+             (data-put sec (+ at i) b 1)))
          (next)))
+      ((and (= ty +ty-u128+) (accept "{"))
+       (loop while (and (accept ".") (not (cb-failed-p)))
+             do (let ((half (half-named)))
+                  (declare (type u32 half))
+                  (put-value (read-assign) sec (+ at half) +ty-u64+)
+                  (accept ",")))
+       (expect "}"))
       ((accept "{")
        (let ((i 0) (m (cb tmem ty)))
          (declare (type u32 i m))
@@ -1101,6 +1204,7 @@
   (declare (type u32 n ty))
   (let ((sec +sec-bss+) (at 0) (al (max (rd align) (cb talign ty))) (static (rd static)) (tls (rd tls)) (init 0))
     (declare (type u32 sec at al static tls init))
+    (when (accept "__attribute__") (read-attribute))
     (when (accept "=") (unless (zero-init-p) (setq init 1)))
     (when (= (rd unknown) 1)
       (when (= init 0) (rd-fail 65))

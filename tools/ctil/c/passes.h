@@ -145,11 +145,21 @@ void indep_record_memos(L memos);
 int indep_is_memo_arr(fctx *c, L af, L fenv);
 cv lw_atomic_aref(fctx *c, L form, int set);
 int host_word_bits_now(void);
+lt *host_type_parse(L spec, int wb, L form); /* a type of a host function, whose word has WB bits */
+typedef struct host_sig {
+	const char *name; /* in C */
+	int word_bits;
+	int types_alone; /* PARAMS has the types alone, not (NAME TYPE) */
+	L params, result;
+} host_sig;
+void host_signature(L h, host_sig *s);
+lt *host_param_type(const host_sig *s, L param, L form); /* of PARAM, one of S's params */
 extern L host_vars_sym;
 extern int host_vars_known;
 L host_vars_list(void);
 extern sbuf host_structs_out;
 extern sbuf os_externs_out;
+L os_plist_get(L plist, const char *kw); /* the value after the keyword KW, or NIL */
 extern int used_os_errno;
 void os_externs_reset(void);
 extern L host_abi_sym, host_abi_head;
