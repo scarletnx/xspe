@@ -25,12 +25,12 @@
 /* the halves of the driver's buffers the period being filled goes to (win32.c) */
 extern struct asio_ring CTIL_N(asio_ring);
 /* a period begun: its halves are those asio.c moved to at the last commit (or the open), nothing to take */
-static inline void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames)
+CTIL_INLINE void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames)
 {
 	(void)at;
 	(void)frames;
 }
-static inline void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
+CTIL_INLINE void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
 {
 	asio_ring_store(&CTIL_N(asio_ring), i, l, r);
 }
@@ -40,7 +40,7 @@ static inline void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
 /* active period buffer handed out directly by host_audio_begin (win32.c) */
 extern struct winaud_ring CTIL_N(winaud_ring);
 void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames);
-static inline void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
+CTIL_INLINE void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
 {
 	winaud_ring_store(&CTIL_N(winaud_ring), i, l, r);
 }

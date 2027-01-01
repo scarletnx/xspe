@@ -19,9 +19,9 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     set(XSPE_AESCTR_PLANS_DYN ${XSPE_GEN_DIR}/aesctrpl_dyn.lisp)
     set(XSPE_AESGCM_PLANS ${XSPE_GEN_DIR}/aesgcmpl.lisp)
     set(XSPE_STEP_PLANS ${XSPE_GEN_DIR}/stepspl.lisp)
-    if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
+    if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR NOT XSPE_KIT_CC STREQUAL "cc")
         message(STATUS "The kernels in steps (src/core/step.lisp: SHA, CRC, GHASH, Adler-32, decompression) are software in this kit, also on "
-            "a CPU that has instructions for them: xcc cannot take one (CTIL_STEP_ASM)")
+            "a CPU that has instructions for them: C bitcode has none of those (CTIL_STEP_ASM)")
     endif()
 
     set(_hosthw_bmodel "")

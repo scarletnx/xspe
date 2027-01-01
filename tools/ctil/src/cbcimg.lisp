@@ -161,6 +161,7 @@
   (cond ((= ty +ty-void+) 118)          ; v
         ((= ty +ty-f32+) 102)           ; f
         ((= ty +ty-f64+) 100)           ; d
+        ((= ty +ty-u128+) (if (= result 0) 105 118)) ; its address, and a result's as the last argument (HOST-WIDE-P)
         ((not (type-reg-p ty)) 0)
         ;; an argument is a whole register, its type's value; a result says its width: b h w, B H W unsigned
         ((or (= result 0) (= (cb tsize ty) 8)) 105)
@@ -180,7 +181,26 @@
         (declare (type u32 c))
         (when (= c 0) (setq ok 0))
         (data-byte c)))
+    (when (= (cb fret f) +ty-u128+) (data-byte 105))
     ok))
+
+(defun host-wide-p (f)
+  "1 when the host's function F takes or returns 128 bits. A call of C bitcode passes no struct by value: the one that is
+called is F_at, with each of them by its address and the result's last"
+  (declare (type u32 f))
+  (let ((wide (if (= (cb fret f) +ty-u128+) 1 0)))
+    (declare (type u32 wide))
+    (dotimes (i (cb fnpar f)) (when (= (cb par (+ (cb fpar f) i)) +ty-u128+) (setq wide 1)))
+    wide))
+
+(defun host-name (f)
+  "the name of the host's function F at the data's end: its place"
+  (declare (type u32 f))
+  (let ((start (ci ndata)) (n (cb fname f)))
+    (declare (type u32 start n))
+    (dotimes (i (cb nlen n)) (data-byte (cb nbyte (+ (cb npos n) i))))
+    (when (= (host-wide-p f) 1) (data-byte 95) (data-byte 97) (data-byte 116)) ; _at
+    (str-end start)))
 
 (defun host-entry (name sig)
   "a new entry of the host table"
@@ -194,7 +214,7 @@
   "the number of the host's function F"
   (declare (type u32 f))
   (when (= (cb fhost f) 0)
-    (let* ((name (str-name (cb fname f))) (start (ci ndata)) (ok (sig-bytes f)))
+    (let* ((name (host-name f)) (start (ci ndata)) (ok (sig-bytes f)))
       (declare (type u32 name start ok))
       (when (= ok 0) (cb-fail +cbf-signature+ (cb fname f)))
       (setf (cb fhost f) (+ 1 (host-entry name (str-end start))))))

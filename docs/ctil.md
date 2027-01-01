@@ -28,6 +28,7 @@
   * [Text](#text)
   * [The C prefix](#the-c-prefix)
   * [Resolutes](#resolutes)
+  * [A program as C bitcode](#a-program-as-c-bitcode)
 
 ctil (Clisp TranspILer) is the build-time tool that turns the description
 into C99. It is built in two parts:
@@ -464,7 +465,8 @@ candidate with it), the cover's match batch (`src/core/matchcore.lisp` and `src/
 (`tools/ctil/src/kernplan.lisp`, sharing `tools/ctil/src/kernbase.lisp` and driving the shared RVSDG core in `src/core/grv*.lisp` across all proved compute ISAs in `*KERN-TARGETS*`: `grvspv` for `"vk"` SPIR-V, `grvrdna` for raw Linux `"amdgpu"` GFX10.3 wave32 RDNA2, `grvsm89` for raw Windows `"d3dkmt_nv"` SM86 and SM89 SASS, `grvadreno` for `"adreno"` Qualcomm ir3, and `grvi915` for `"i915"` Intel Gen9 EU), the sibling GCN 5.1 / Vega GFX9 wave64 kernel engine (`tools/ctil/src/kerngfx9.lisp`, prefix `krng9`, compiling `grvrdna` under `src/isa/rdna/model/gfx90c.lisp` `[VEGAISA]` for raw Linux `"amdgpu_gfx9"`),
 and ctil in Lisp (`tools/btil/README.md`): its heap
 (`tools/ctil/src/heap.lisp`), its reader into the heap (`read.lisp`) and its
-printer (`print.lisp`) and its evaluator (`eval.lisp`, `evprim.lisp`), the engine `ctilcore`. An engine keeps its state in one store
+printer (`print.lisp`) and its evaluator (`eval.lisp`, `evprim.lisp`), the engine `ctilcore`, and a program as C
+bitcode with no C between (`tools/ctil/src/cbccore.lisp`, [A program as C bitcode](#a-program-as-c-bitcode)). An engine keeps its state in one store
 (`defstore`, `src/core/host.lisp`): a struct of counters and fixed-size
 typed arrays, whose capacities the engine's file gives.
 
@@ -1371,3 +1373,26 @@ The resolutes, each described in the comment at the top of its header:
 | `d3dkmt_nv` | NVIDIA Windows D3DKMT escapes and RM channels on top of `d3dkmt` (`src/hostisa/d3dkmt/nv.lisp`) |
 | `nvrm` | Linux `/dev/nvidia*` RM ioctls, QMD v2.01/v2.03/v3.00, the SASS compute channel and its 3D class (`src/hostisa/nvrm/linux.lisp`) |
 | `pica` | a PICA200 through the 3DS's GSP (`src/isa/pica/host.lisp`); on unix every call answers that there is none |
+
+### A program as C bitcode
+
+`ctil --emit FILE --emit-cbc ...` writes the program as an image of the C bitcode (`src/isa/cbc/README.md`), the one
+`xcc --native --exe` makes of the C that `--emit` alone writes, and no C compiler takes part: `tools/cbcaot` makes the object
+of it. A build takes it with `-DXSPE_KIT_CC=ctil` ([run.md](run.md#the-kits-compiler)). The engine `cbccore` does it in Lisp:
+
+| File | What it has |
+|---|---|
+| `cbctree.lisp` | the nodes: a function as a tree, with its types, its variables and its data. Who makes a program makes these |
+| `cbcgen.lisp` | the trees to words: the registers, the frame, the calls |
+| `cbcprim.lisp` | the operations of the lowering that are no function (`defprim`: checked arithmetic, bits, bytes, atomics) |
+| `cbcimg.lisp` | the image: code, data, zeros, the host's table |
+| `cbcread.lisp` | the lowering's text to trees, until the lowering makes them itself (#6851) |
+| `cbccore.lisp` | the entries |
+
+`tools/ctil/c/cbchost.c` hands it the program one function after the other, each released once it is made, so the memory is the
+lowering's and the image's. What the engine does not know yet stops the run with its name, its function and its line;
+nothing takes the way through C instead.
+
+The program calls its host by address. The functions of the runtimes' headers, `static inline` for a kit in C, are made by
+`resolute/common/hostcall.c`, a C file of the runtime. A function with a value of 128 bits is called as `<name>_at`, each such
+value by its address and the result's address last.
