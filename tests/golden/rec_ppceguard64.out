@@ -1,0 +1,3 @@
+oea64-fp-link: with=65 off=2 kept=1 then=65 ok
+oea64-vec-link: with=65 off=2 kept=1 trap-exc=14 then=65 ok
+oea64-dual: nofp=0 novec=0 both=4 ok

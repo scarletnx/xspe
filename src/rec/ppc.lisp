@@ -86,6 +86,19 @@
                      (t (or (walk (car x)) (walk (cdr x)))))))
       (walk (isel::insn-canon insn))))
 
+  (defun ppu-raises-kind-p (insn kind)
+    "does INSN's canonical body contain (RAISE KIND)? Walks DAGs with an EQ visited table."
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote)) nil)
+                       ((gethash x seen) nil)
+                       (t (setf (gethash x seen) t)
+                          (if (and (symbolp (car x)) (string= (symbol-name (car x)) "RAISE")
+                                   (eq (second x) kind))
+                              t
+                              (or (walk (car x)) (walk (cdr x))))))))
+        (walk (isel::insn-canon insn)))))
+
   (defun ppu-writes-place-p (insn accessor)
     "does INSN's canonical body contain a SETF to a place headed by ACCESSOR?"
     (labels ((walk (x)
@@ -556,9 +569,14 @@
                             (declare (type u8 ea pa t1 t2)
                                      (type u32 bytes fpr-off ,@(when ps1-p '(ps1-off))))
                             ,@(when oea-p
-                                `((rec-ctx-access 4 1 t1 (slot-offset isa.ppc::ppu isa.ppc::msr))
-                                  (rec-guard-miss (rec-emit-test-u32-z t1 ,fp-mask))
-                                  ,@(when wiiu-p `((rec-guard-miss (rec-emit-test-u32-nz t1 ,dr-mask))))))
+                                (if wiiu-p
+                                    `((rec-ctx-access 4 1 t1 (slot-offset isa.ppc::ppu isa.ppc::msr))
+                                      (unless (rec-entry-guard-ok-p (slot-offset isa.ppc::ppu isa.ppc::msr) ,fp-mask ,fp-mask)
+                                        (rec-guard-miss (rec-emit-test-u32-z t1 ,fp-mask)))
+                                      (rec-guard-miss (rec-emit-test-u32-nz t1 ,dr-mask)))
+                                    `((unless (rec-entry-guard-ok-p (slot-offset isa.ppc::ppu isa.ppc::msr) ,fp-mask ,fp-mask)
+                                        (rec-ctx-access 4 1 t1 (slot-offset isa.ppc::ppu isa.ppc::msr))
+                                        (rec-guard-miss (rec-emit-test-u32-z t1 ,fp-mask))))))
                             (rec-gc-ea ea t1 base-zero base indexed index disp update)
                             (if (= store 0)
                                 (progn
@@ -582,7 +600,14 @@
                             ,@(when heat-p
                                 `((rec-gc-heat-set
                                     (wrap 32
-                                      (+ ,(if oea-p (+ c-load c-alu c-branch (if wiiu-p (+ c-alu c-branch) 0)) 0)
+                                      (+ ,(if oea-p
+                                              (if wiiu-p
+                                                  `(+ ,(+ c-load c-alu c-branch)
+                                                      (if (rec-entry-guard-ok-p (slot-offset isa.ppc::ppu isa.ppc::msr) ,fp-mask ,fp-mask)
+                                                          0 ,(+ c-alu c-branch)))
+                                                  `(if (rec-entry-guard-ok-p (slot-offset isa.ppc::ppu isa.ppc::msr) ,fp-mask ,fp-mask)
+                                                       0 ,(+ c-load c-alu c-branch)))
+                                              0)
                                          (rec-gc-heat-ea base-zero base indexed index disp update)
                                          (rec-gc-heat-guard store bytes ,(if oea-p 0 1))
                                          (if (= store 0)
@@ -645,9 +670,14 @@
                             (rec-guard-miss (rec-emit-test-u32-z t1 #x20000000))
                             (when (= indexed 0)
                               (rec-guard-miss (rec-emit-test-u32-z t1 #x80000000)))
-                            (rec-ctx-access 4 1 t1 (slot-offset isa.ppc::ppu isa.ppc::msr))
-                            (rec-guard-miss (rec-emit-test-u32-z t1 ,fp-mask))
-                            ,@(when wiiu-p `((rec-guard-miss (rec-emit-test-u32-nz t1 ,dr-mask))))
+                            ,@(if wiiu-p
+                                  `((rec-ctx-access 4 1 t1 (slot-offset isa.ppc::ppu isa.ppc::msr))
+                                    (unless (rec-entry-guard-ok-p (slot-offset isa.ppc::ppu isa.ppc::msr) ,fp-mask ,fp-mask)
+                                      (rec-guard-miss (rec-emit-test-u32-z t1 ,fp-mask)))
+                                    (rec-guard-miss (rec-emit-test-u32-nz t1 ,dr-mask)))
+                                  `((unless (rec-entry-guard-ok-p (slot-offset isa.ppc::ppu isa.ppc::msr) ,fp-mask ,fp-mask)
+                                      (rec-ctx-access 4 1 t1 (slot-offset isa.ppc::ppu isa.ppc::msr))
+                                      (rec-guard-miss (rec-emit-test-u32-z t1 ,fp-mask)))))
                             (rec-ctx-access 4 1 t1 gqr-off)
                             (rec-guard-miss (rec-emit-test-u32-nz t1 (if (= store 1) #x7 #x70000)))
                             (rec-gc-ea ea t1 base-zero base indexed index disp update)
@@ -677,7 +707,10 @@
                             ,@(when heat-p
                                 `((rec-gc-heat-set
                                     (wrap 32
-                                      (+ ,(+ (* 3 c-load) (* 3 c-alu) (* 3 c-branch) (if wiiu-p (+ c-alu c-branch) 0))
+                                      (+ (if (rec-entry-guard-ok-p (slot-offset isa.ppc::ppu isa.ppc::msr) ,fp-mask ,fp-mask)
+                                             ,(if wiiu-p (+ (* 3 c-load) (* 3 c-alu) (* 3 c-branch))
+                                                  (+ (* 2 c-load) (* 2 c-alu) (* 2 c-branch)))
+                                             ,(+ (* 3 c-load) (* 3 c-alu) (* 3 c-branch) (if wiiu-p (+ c-alu c-branch) 0)))
                                          (if (= indexed 0) ,(+ c-alu c-branch) 0)
                                          (rec-gc-heat-ea base-zero base indexed index disp update)
                                          (rec-gc-heat-guard store bytes 0)
@@ -882,15 +915,41 @@
   "the PPU as a guest of the recompiler (guest.lisp), its plans PLANS: the PS3 HLE/MLE blocks linked (CHAIN nil:
    a host whose links are not written yet, A64's), the GameCube's linked within its event budget with inline RAM
    accesses, and PS3 LLE keyed on (pc, pa) with a per-address-space context tag and exact step position (:step-pos t)"
-  (let ((decl (rec-ppc-declared-p))
+  (let* ((decl (rec-ppc-declared-p))
         (hw (rec-hw "HW-CPU-BLOCK"))
         (gc-mem (and (or (rec-gc "GC-STEPS") (rec-wiiu "WIIU-STEPS"))
                      (fboundp 'rec-emit-window-access) (not (rec-i386-p))))
         (fpscr-mask (or (cdr (assoc 'isa.ppc::fpscr (core:float-mode-stale-at-fault 'isa.ppc::ppu :mle)
                                     :test #'core::same-name-p))
-                        0)))
+                        0))
+        (oea-p (or (isa.ppc::ppu-model-has :oea) (isa.ppc::ppu-model-has :oea64)))
+        (oea64-p (isa.ppc::ppu-model-has :oea64))
+        (fp-insns (when oea-p
+                    (loop for i in (isa-insn-list 'ppu)
+                          when (ppu-raises-kind-p i :cop-unusable) collect (insn-index i))))
+        (vec-insns (when oea64-p
+                     (loop for i in (isa-insn-list 'ppu)
+                           when (ppu-raises-kind-p i :vmx-unusable) collect (insn-index i))))
+        (fp-mask (and fp-insns (ash 1 (symbol-value (find-symbol "+MSR-FP+" :isa.ppc)))))
+        (vec-mask (and vec-insns (ash 1 (symbol-value (find-symbol "+MSR-VEC+" :isa.ppc)))))
+        (guards (append (when fp-insns `((rec-ppu-fp-insn-p isa.ppc::msr ,fp-mask ,fp-mask)))
+                        (when vec-insns `((rec-ppu-vec-insn-p isa.ppc::msr ,vec-mask ,vec-mask))))))
     `(progn
        ,@(when hw '((defun rec-link-pc-only-p () nil) (defun rec-link-ctx-p () t)))
+       ,@(when fp-insns
+           `((defun rec-ppu-fp-insn-p (insn)
+               "1 when decoded INSN raises :cop-unusable on MSR[FP]=0 (derived from DEFINSN canonical semantics)"
+               (declare (type u32 insn))
+               (case (ppu-decode insn)
+                 (,fp-insns 1)
+                 (t 0)))))
+       ,@(when vec-insns
+           `((defun rec-ppu-vec-insn-p (insn)
+               "1 when decoded INSN raises :vmx-unusable on MSR[VEC]=0 (derived from DEFINSN canonical semantics)"
+               (declare (type u32 insn))
+               (case (ppu-decode insn)
+                 (,vec-insns 1)
+                 (t 0)))))
        (define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
          :plans ,plans :ends-block-p ppu-ends-block-p :hook-p ppu-hook-p
          :step ppu-step-body :step-default rec-step
@@ -903,6 +962,7 @@
          :keyed ,(and hw t)
          :step-pos ,(and (or decl hw) t)
          :link-ctx ,(and hw 'isa.ppc::link-ctx)
+         :entry-guard ,guards
          :emit-mem ,(cond (hw 'rec-hw-mem) (gc-mem 'rec-gc-mem) (t nil))
          :prelink-attach ,(and decl t)
          ;; the LLE keys a block by its physical address too, and a declared machine has a run loop of its own: theirs

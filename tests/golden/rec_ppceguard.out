@@ -1,0 +1,3 @@
+fp-link: with=65 off=2 kept=1 trap-exc=5 then=65 ok
+fp-trace: traced=1 off=0 on=5 ok
+fp-seed-elide: tcolds=0 mask=7 ran=3 ok
