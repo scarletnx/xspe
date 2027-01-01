@@ -3494,29 +3494,10 @@
                              (rec-patch-rel32 skip))
                            (setq *rec-call-result* res)))))))))))
 
-  (defun plan-uwidth (p)
-    "n when scalar plan P leaves a value in [0, 2^n) in its register, read from its tiles' bodies (isel's UWIDTH),
-     else nil"
-    (case (car p)
-      (:leaf (isel::uwidth (second p)))
-      (:static (let ((a (plan-uwidth (third p))) (b (plan-uwidth (fourth p)))) (and a b (max a b))))
-      (:op
-       (let ((tile (and (not (eq (second p) :when)) (eq (third p) :i64) (tile-of (second p)))) (values nil) (widths nil))
-         (when tile
-           (loop for x in (getf tile :params) for k in (fourth p) for c in (cddddr p)
-                 for n = (and (eq (car c) :leaf) (integerp (second c)) (second c))
-                 ;; an immediate no encoding changes: non-negative, its top bit clear
-                 do (if (and n (consp k) (eq (car k) :imm) (< -1 n (ash 1 (1- (second k)))))
-                        (push (cons x n) values)
-                        (push (cons x (and (eq k :i64) (plan-uwidth c))) widths)))
-           (let ((isel::*uwidth-leaf* (lambda (x) (and (symbolp x) (cdr (assoc x widths))))))
-             (isel::uwidth (isel::simp (sublis values (getf tile :body))))))))
-      (t nil)))
-
   (defun plan-fits-p (plan width)
     "does scalar PLAN leave a value of a slot of WIDTH bits, less than a whole number of bytes, with nothing above it?"
     (and (integerp width) (< 0 width 16) (/= width 8)
-         (let ((w (plan-uwidth plan))) (and w (<= w width)))))
+         (= (ash (plan-nonzero-mask plan) (- width)) 0)))
 
   (defun fits-store-write (writes)
     "the slot write of WRITES that REC-STATE-OUT-FITS commits, when the next instruction may take it from its register:
