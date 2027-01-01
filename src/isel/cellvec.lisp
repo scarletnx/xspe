@@ -37,6 +37,8 @@
        (list* (car x)
               (mapcar (lambda (b) (if (consp b) (list (first b) (cell-vec-fold (second b))) b)) (second x))
               (mapcar #'cell-vec-fold (cddr x))))
+      ((member (car x) '(when unless cond case ecase zerop plusp minusp null))
+       (cell-vec-fold (cl-idiom-desugar-1 x)))
       ((eq (car x) 'if)
        (let ((c (cell-vec-fold (second x))))
          (cond ((or (eq c t) (integerp c)) (cell-vec-fold (third x)))
@@ -99,8 +101,8 @@
                                                     (second x))
                                             bound)))
                     (every (lambda (f) (cell-vec-closed-p f body-bound)) (cddr x))))))
-          ((eq (car x) 'cond)
-           (every (lambda (cl) (every (lambda (f) (cell-vec-closed-p f bound)) cl)) (cdr x)))
+          ((member (car x) '(when unless cond case ecase))
+           (cell-vec-closed-p (cl-control-desugar-1 x) bound))
           ((member (car x) '(:reg :rf :flag :slot :effect raise
                              mem-read mem-write wmem-read wmem-write smem-read smem-write
                              spu-ls-load spu-ls-store))

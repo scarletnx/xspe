@@ -654,6 +654,9 @@
                                              `(if (> ,n ,k) (let ((,var ,k)) ,@body) nil)))
                          ,result)
                  env w1)))))
+      ((member (car form) '(when unless cond case ecase zerop plusp minusp null))
+       (multiple-value-bind (d ok) (cl-idiom-desugar-1 form)
+         (if ok (sx d env w) (throw 'unsupported :unsupported))))
       ((and (symbolp (car form)) (macro-function (car form))
             (eq (symbol-package (car form)) (find-package :cl)))
        (sx (macroexpand-1 form) env w))
@@ -1232,6 +1235,8 @@
                             (list 'progn (list 'trap-cond nt) (walk (third x))))))
                      ((and (member (car x) '(if when)) (= (length x) 3) (trap-raise-p (third x)))
                       (if (never (second x)) nil (list 'trap-cond (walk (second x)))))
+                     ((member (car x) '(when unless cond case ecase))
+                      (walk (cl-control-desugar-1 x)))
                      (t (mapcar #'walk x)))))
       ;; a body that is one block is the instruction's own (the CDC 6600's C60-SEM): a RETURN-FROM to it ends
       ;; the instruction, so it is no block of the body's

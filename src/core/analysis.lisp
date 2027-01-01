@@ -1004,7 +1004,7 @@
                           n))
                        ((eq (car x) 'if) (choice (second x) (list (list (third x)) (list (fourth x)))))
                        ((member (car x) '(when unless)) (choice (second x) (list (cddr x) nil)))
-                       ((eq (car x) 'case) (most (mapcar #'cdr (cddr x))))
+                       ((member (car x) '(case ecase)) (most (mapcar #'cdr (cddr x))))
                        ((eq (car x) 'cond) (most (cdr x)))
                        ((consp (car x)) (sum x))
                        (t (sum (cdr x))))))

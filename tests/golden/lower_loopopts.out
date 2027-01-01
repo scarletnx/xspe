@@ -1,9 +1,11 @@
-unswitch eq ok=60
+unswitch eq ok=210
 unswitch eq bad=0
+unswitch dag=60
 unswitch slot flag=0: 100
 unswitch slot flag=1: 155
 unswitch slot n=0: 100
 unswitch copy roundtrip: 1
+unswitch case-copy roundtrip: 1
 variant var (10,1): 25
 variant var (10,0): 30
 variant slot (10,0): 25
@@ -12,7 +14,7 @@ fission slots bad=0
 fission globals eq=1
 no-fiss same-array sum=2462978820
 no-fiss params sum=2462978820
-widen ok=78
+widen ok=80
 widen bad=0
 no-widen index=5
 no-widen index-match=999

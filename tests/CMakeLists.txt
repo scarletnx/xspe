@@ -3613,6 +3613,7 @@ if(Python3_Interpreter_FOUND)
     # gained passing, dearer and lost failing, through goldplan.py and through goldcmp.cmake in cmake -P
     add_test(NAME ci_goldplan COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-goldplan.py
         ${CMAKE_COMMAND})
+    add_test(NAME ci_idiomize_lisp COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-idiomize-lisp.py)
     # each host tile builder reads its instruction through TILE-WRITES, the always-trap guard (src/isel/host.lisp;
     # tools/ci/check-tile-writes.py): no call of guest-writes :traps in src/ outside it but the guest readers it
     # lists; then the check itself on small trees

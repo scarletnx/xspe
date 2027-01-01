@@ -4057,38 +4057,19 @@
       (nreverse out)))
 
   (defun if-forms (x)
-    "X with Common Lisp's choices (COND, CASE, AND, OR, WHEN, UNLESS) written as IF, so that STATIC-SPLIT
+    "X with Common Lisp's choices (COND, CASE, ECASE, AND, OR, WHEN, UNLESS) written as IF, so that STATIC-SPLIT
      and the cover see each test (a CASE key compared with = for each key, as often as it has keys; AND
      and OR as symexec writes them: (if p q nil), (if p t q))"
-    (labels ((case-test (k keys)
-               (let ((keys (if (listp keys) keys (list keys))))
-                 (if (cdr keys) `(or ,@(mapcar (lambda (c) `(= ,k ,c)) keys)) `(= ,k ,(car keys)))))
-             (body (forms) (if (cdr forms) `(progn ,@forms) (car forms))))
-      (cond ((atom x) x)
-            ((eq (car x) 'quote) x)
-            ((eq (car x) 'cond)
-             (if (null (cdr x))
-                 nil
-                 (destructuring-bind (test &rest forms) (second x)
-                   (if-forms (if (eq test t)
-                                 (body forms)
-                                 `(if ,test ,(if forms (body forms) test) (cond ,@(cddr x))))))))
-            ((member (car x) '(case ecase))
-             (let ((k (second x)))
-               (labels ((clauses (cs)
-                          (cond ((null cs) nil)
-                                ((member (caar cs) '(t otherwise)) (body (cdar cs)))
-                                (t `(if ,(case-test k (caar cs)) ,(body (cdar cs)) ,(clauses (cdr cs)))))))
-                 (if-forms (clauses (cddr x))))))
-            ((eq (car x) 'and)
-             (cond ((null (cdr x)) t) ((null (cddr x)) (if-forms (second x)))
-                   (t `(if ,(if-forms (second x)) ,(if-forms `(and ,@(cddr x))) nil))))
-            ((eq (car x) 'or)
-             (cond ((null (cdr x)) nil) ((null (cddr x)) (if-forms (second x)))
-                   (t `(if ,(if-forms (second x)) t ,(if-forms `(or ,@(cddr x)))))))
-            ((eq (car x) 'when) `(if ,(if-forms (second x)) ,(if-forms (body (cddr x))) nil))
-            ((eq (car x) 'unless) `(if ,(if-forms (second x)) nil ,(if-forms (body (cddr x)))))
-            (t (cons (car x) (mapcar #'if-forms (cdr x)))))))
+    (cond ((atom x) x)
+          ((eq (car x) 'quote) x)
+          ((member (car x) '(cond case ecase when unless)) (if-forms (let-inline (cl-control-desugar-1 x nil))))
+          ((eq (car x) 'and)
+           (cond ((null (cdr x)) t) ((null (cddr x)) (if-forms (second x)))
+                 (t `(if ,(if-forms (second x)) ,(if-forms `(and ,@(cddr x))) nil))))
+          ((eq (car x) 'or)
+           (cond ((null (cdr x)) nil) ((null (cddr x)) (if-forms (second x)))
+                 (t `(if ,(if-forms (second x)) t ,(if-forms `(or ,@(cddr x)))))))
+          (t (cons (car x) (mapcar #'if-forms (cdr x))))))
 
   (defvar *static-split-depth* 8
     "how many static tests STATIC-SPLIT lifts on one path (a lane pair that translates one word binds more:

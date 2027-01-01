@@ -2,6 +2,8 @@
 # SPU -> x86-64 lane by lane (src/isel/x86vec.lisp, spux86l.lisp): the lane tiles off the SDM,
 # every lane covering proved by SAT (lane and register), the identities, mutants refuted
 xspe_eval_test(isel_spux86l ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/spux86l.lisp)
+# idiomatic CL control & predicate forms (cond, when, unless, case, ecase, zerop, plusp, minusp, null) across core & isel passes
+xspe_eval_test(isel_clidioms ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/core/bodysteps.lisp ${CMAKE_CURRENT_LIST_DIR}/clidioms.lisp)
 # the low w bits of a mask: an operand already wrapped to them is not wrapped again (#781)
 xspe_eval_test(isel_masknarrow ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/masknarrow.lisp)
 # a walk of plans that starts inside another's takes that one's ID table only for the plans that are in it

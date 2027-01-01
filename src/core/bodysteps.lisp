@@ -183,16 +183,12 @@
            (walk-1 (y)
              (case (car y)
                (cond (walk (cond-as-if y)))
-               (case (let ((key (second y)))
-                       (walk (reduce (lambda (clause rest)
-                                       (let ((ks (first clause)) (v (car (last clause))))
-                                         (if (member ks '(t otherwise)) v
-                                             `(if ,(if (consp ks) `(or ,@(mapcar (lambda (k) `(= ,key ,k)) ks)) `(= ,key ,ks)) ,v ,rest))))
-                                     (cddr y) :from-end t :initial-value 0))))
+               ((case ecase) (walk (cl-control-desugar-1 y 0)))
                ;; a macro's own bindings: X's are in place already
                ((let let*) (walk (let-inline y)))
                (the (walk (third y)))
                (eql (walk (cons '= (cdr y))))
+               ((zerop plusp minusp null) (walk (cl-pred-desugar-1 y)))
                (ldb (destructuring-bind (byte n p) (second y)
                       (declare (ignore byte))
                       (unless (integerp n) (body-refuse y))

@@ -75,7 +75,8 @@
                = /= < <= > >= zerop plusp minusp evenp oddp not and or eq eql equal equalp null
                list cons car cdr first second third fourth fifth nth length nthcdr last reverse
                values identity float rational coerce))
-    (register-pure-op s)))
+    (register-pure-op s))
+  (register-effect-op 'error))
 
 (defmacro declare-pure (&rest syms)
   "Declare SYMS as pure value operators (safe to constant-fold on static arguments)."

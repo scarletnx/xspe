@@ -3415,13 +3415,21 @@ static cv lw_setq(fctx *c, L form)
 				if (!lt_same(j, lv->t))
 					store_join(c, lv->key, sym, j);
 			}
-			emit(c, "%s = %s;", lv->c, conv(c, v, lv->t, form));
+			{
+				const char *rhs = conv(c, v, lv->t, form);
+				if (strcmp(lv->c, rhs) != 0)
+					emit(c, "%s = %s;", lv->c, rhs);
+			}
 			r = CV(lv->c, lv->t);
 		} else if (SYMBOLP(sym) && (SYM_FLAGS(sym) & SF_SPECIAL) && !(SYM_FLAGS(sym) & SF_CONST)) {
 			gvar *g = get_gvar(sym, form);
 			if (g->t->k == LT_STRUCT || g->t->k == LT_ARRAY)
 				ctil_error(form, "a struct or array global cannot be replaced at run time");
-			emit(c, "%s = %s;", g->expr, conv(c, v, g->t, form));
+			{
+				const char *rhs = conv(c, v, g->t, form);
+				if (strcmp(g->expr, rhs) != 0)
+					emit(c, "%s = %s;", g->expr, rhs);
+			}
 			r = CV(g->expr, g->t);
 		} else
 			ctil_error(form, "SETQ of %s at run time", SYMBOLP(sym) ? SYM_NAME(sym) : "?");

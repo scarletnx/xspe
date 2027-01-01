@@ -1,0 +1,145 @@
+;;;; lw16_idioms.lisp - symbol/keyword CASE/ECASE fallback, EQ/EQL, and NULL in ctil's Lisp lowerer
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :core)
+
+(defun test-kw-case (k)
+  (declare (type keyword k))
+  (case k
+    (:alpha 10)
+    ((:beta :gamma) 20)
+    (otherwise 99)))
+
+(defun test-kw-ecase (k)
+  (declare (type keyword k))
+  (ecase k
+    (:one 100)
+    ((:two :three) 200)))
+
+(defun test-sym-case (n)
+  (declare (type s64 n))
+  (let ((s (cond ((= n 0) 'zero)
+                 ((= n 1) 'one)
+                 ((= n 2) 'two)
+                 (t 'other))))
+    (case s
+      (zero 1)
+      ((one two) 2)
+      (t 3))))
+
+(defun test-null-eq (x)
+  (declare (type s64 x))
+  (let ((a (if (null (= x 0)) 1 0))
+        (b (if (null nil) 1 0))
+        (c (if (null t) 1 0))
+        (d (if (null (not (= x 0))) 1 0))
+        (e (if (eql x 5) 1 0))
+        (f (if (eq :k :k) 1 0))
+        (g (if (eq :k :m) 1 0)))
+    (declare (type s64 a b c d e f g))
+    (+ (* a 1000000) (* b 100000) (* c 10000) (* d 1000) (* e 100) (* f 10) g)))
+
+(defun test-case-bare-nil (k)
+  (declare (type s64 k))
+  (case k
+    (nil 777)
+    (0 888)
+    (t 999)))
+
+(defun test-case-nil-list (n)
+  (declare (type s64 n))
+  (let ((s (if (= n 0) nil :alpha)))
+    (case s
+      ((nil) 11)
+      (:alpha 22)
+      (t 33))))
+
+(defun test-eq-kw-nil (n)
+  (declare (type s64 n))
+  (let ((s (if (= n 0) nil :alpha)))
+    (+ (if (eq s nil) 10 0)
+       (if (eq nil s) 1 0))))
+
+(defun test-cond-kw-ret (n)
+  (declare (type s64 n))
+  (block out
+    (let ((s (cond ((= n 0) :alpha)
+                   ((= n 1) (return-from out 42))
+                   (t :beta))))
+      (case s
+        (:alpha 7)
+        (:beta 8)
+        (t 9)))))
+
+(defun test-int-case-sym (n)
+  (declare (type s64 n))
+  (let ((s (case n
+             (0 'zero)
+             (1 'one)
+             (2 'two)
+             (t 'other))))
+    (+ (if (eq s 'one) 100 0)
+       (case s
+         (zero 1)
+         ((one two) 2)
+         (other 3)
+         (t 9)))))
+
+(defun test-int-ecase-sym (n)
+  (declare (type s64 n))
+  (let ((s (ecase n
+             (0 'zero)
+             (1 'one)
+             (2 'two))))
+    (+ (if (eq s 'one) 100 0)
+       (case s
+         (zero 10)
+         (one 20)
+         (two 30)
+         (t 99)))))
+
+(defun test-int-case-sym-nodef (n)
+  (declare (type s64 n))
+  (let ((s (case n
+             (0 'zero)
+             (1 'one))))
+    (+ (if (eq s nil) 100 0)
+       (case s
+         (zero 1)
+         (one 2)
+         ((nil) 3)
+         (t 9)))))
+
+(define-entry main "main" ()
+  (host-write-dec (test-kw-case :alpha)) (host-newline)
+  (host-write-dec (test-kw-case :beta)) (host-newline)
+  (host-write-dec (test-kw-case :gamma)) (host-newline)
+  (host-write-dec (test-kw-case :delta)) (host-newline)
+  (host-write-dec (test-kw-ecase :one)) (host-newline)
+  (host-write-dec (test-kw-ecase :three)) (host-newline)
+  (host-write-dec (test-sym-case 0)) (host-newline)
+  (host-write-dec (test-sym-case 1)) (host-newline)
+  (host-write-dec (test-sym-case 2)) (host-newline)
+  (host-write-dec (test-sym-case 9)) (host-newline)
+  (host-write-dec (test-null-eq 0)) (host-newline)
+  (host-write-dec (test-null-eq 5)) (host-newline)
+  (host-write-dec (test-case-bare-nil 0)) (host-newline)
+  (host-write-dec (test-case-bare-nil 1)) (host-newline)
+  (host-write-dec (test-case-nil-list 0)) (host-newline)
+  (host-write-dec (test-case-nil-list 1)) (host-newline)
+  (host-write-dec (test-eq-kw-nil 0)) (host-newline)
+  (host-write-dec (test-eq-kw-nil 1)) (host-newline)
+  (host-write-dec (test-cond-kw-ret 0)) (host-newline)
+  (host-write-dec (test-cond-kw-ret 1)) (host-newline)
+  (host-write-dec (test-cond-kw-ret 2)) (host-newline)
+  (host-write-dec (test-int-case-sym 0)) (host-newline)
+  (host-write-dec (test-int-case-sym 1)) (host-newline)
+  (host-write-dec (test-int-case-sym 2)) (host-newline)
+  (host-write-dec (test-int-case-sym 9)) (host-newline)
+  (host-write-dec (test-int-ecase-sym 0)) (host-newline)
+  (host-write-dec (test-int-ecase-sym 1)) (host-newline)
+  (host-write-dec (test-int-ecase-sym 2)) (host-newline)
+  (host-write-dec (test-int-case-sym-nodef 0)) (host-newline)
+  (host-write-dec (test-int-case-sym-nodef 1)) (host-newline)
+  (host-write-dec (test-int-case-sym-nodef 5)) (host-newline)
+  0)
