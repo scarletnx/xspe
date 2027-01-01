@@ -291,9 +291,12 @@ machine built with the `:cbc-be` build feature (`tests/xcc/cbcbe.lisp`): the tes
 interpreter and in C lowered from it. In that build, a system call that reads or writes a memory record
 (`clock`, `stat`, `wait`, `poll` and others, `src/isa/cbc/sys.lisp`) gets `-ENOSYS`.
 
-No native code comes from a big-endian image yet. `cbcaot` refuses it (flags bit 6), `src/sys/cbc` refuses
-its flags, and no executable links for these targets. For `m68k`, `cbcaot_m68k` also has plans for only a few
-of the bitcode's instructions, and the other instructions call a runtime that needs a C cross compiler.
+Big-endian `cbcaot` back ends (`cbcaot_ppc64`, `cbcaot_ppc32`, `cbcaot_m68k`) accept big-endian
+images (flags bit 6), emit native big-endian loads, stores, atomics and host-object relocations into
+`ELFDATA2MSB` objects, and keep little-endian `cbcaot` back ends refusing bit 6. `src/sys/cbc` still
+refuses bit 6, and no standalone executable links for big-endian targets yet. For `m68k`,
+`cbcaot_m68k` also has plans for only a few of the bitcode's instructions, and the other instructions
+call a runtime that needs a C cross compiler.
 
 A bit-field (`src/lbitf.lisp`) is read and written through the bytes that
 hold it, 8 at most, with the shared IR's loads, stores, shifts and masks. Its

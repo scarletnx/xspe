@@ -264,9 +264,9 @@
         (setf (lw data (+ a nl)) 0)
         (dotimes (j sl) (setf (lw data (+ b j)) (lw sigs (+ sg j))))
         (setf (lw data (+ b sl)) 0)
-        ;; the strings' offsets, kept in the entries until ir-host-fill
-        (ir-data-put a 4 (+ off (* 24 i)) 0)
-        (ir-data-put b 4 (+ off (* 24 i) 8) 0))))
+        ;; the strings' offsets, kept in the entries until ir-host-fill (8-byte words matching ir-data-get32)
+        (ir-data-put a 8 (+ off (* 24 i)) 0)
+        (ir-data-put b 8 (+ off (* 24 i) 8) 0))))
   0)
 
 (defun ir-host-end-pass ()

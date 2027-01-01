@@ -818,6 +818,13 @@
   (declare (type u8 op wc) (ignore wc))
   (= op #x2A))
 
+(define-rec-aot-mem-be
+  :pred (rec-host-be-p)
+  :base-mem rec-isa-base-mem
+  :ip0 +isa-ip0+ :ip1 +isa-ip1+
+  :add-reg rec-isa-add
+  :membase-p (rec-membase-active-p))
+
 (defun rec-aot-emit-atomic (op wc rd ra rb)
   (declare (type u8 op wc rd ra rb) (ignore op wc rd ra rb))
   nil)

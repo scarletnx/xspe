@@ -222,7 +222,7 @@
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
                     rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes rec-aot-text-align
-                    rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic rec-aot-veneer-word
+                    rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic rec-aot-mem-be-p rec-aot-emit-mem-be rec-aot-veneer-word
                     rec-aot-callr-outside))
 (defun rec-aot-jump-notes ()
   "number of relocation notes recorded by one unconditional rec-aot-emit-jump (1 by default; 2 for 2-insn pairs)"
@@ -247,6 +247,12 @@
 (defun rec-aot-emit-atomic (op wc rd ra rb)
   "default stub for hosts without atomic emission (overridden by emitx86/emita64/emitrv64/emitppc/emitisa)"
   (declare (type u8 op wc rd ra rb) (ignore op wc rd ra rb)) nil)
+(defun rec-aot-mem-be-p ()
+  "true when the host emitter provides native big-endian CBC load/store lowering (flags bit 6)"
+  nil)
+(defun rec-aot-emit-mem-be (op wc rd ra rb imm)
+  "default stub for big-endian CBC load/store emission (overridden by BE host emitters)"
+  (declare (type u8 op wc rd ra rb) (type (signed-byte 32) imm) (ignore op wc rd ra rb imm)) nil)
 ;; a jump by a table (tools/cbcaot/switch.lisp), on a host that writes one
 (defun rec-aot-switch-p () nil)
 (defun rec-aot-emit-switch (x wide low n out)
@@ -1984,9 +1990,11 @@
   "0 the interpreter's step for an instruction, 1 a call effect's entry (rec-emit-call)")
 ;; 1 while an object ahead of time is written whose guest memory's base is 0 (an image of the native memory mode, on a
 ;; host with native calls): its addresses go without the base, whose register is one more alias (guest.lisp's begin)
-(declaim (type u8 *rec-mem-flat*))
+(declaim (type u8 *rec-mem-flat* *rec-aot-data-be*))
 (define-tls *rec-mem-flat*)
+(define-tls *rec-aot-data-be*)
 (defparameter *rec-mem-flat* 0)
+(defparameter *rec-aot-data-be* 0 "1 when AOT is translating a big-endian CBC image (flags bit 6) on a big-endian host")
 ;; an ahead-of-time object's cbc_aot_table on a host with native calls: a block's word is its offset in .text + 1
 ;; and what a jump to it from outside its function's frame must know (emitx86.lisp, the enter stub)
 (defconstant +aot-in-fn+ #x80000000 "cbc_aot_table: the block is inside a function, not its first")

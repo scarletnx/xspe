@@ -1130,6 +1130,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -P ${cc_t}/rv64obj.cmake)
     endif()
     if(TARGET cbcaot_ppc64)
+        add_test(NAME xcc_ppc64_be
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_PPC64=$<TARGET_FILE:cbcaot_ppc64>
+                $<$<TARGET_EXISTS:cbcaot>:-DCBCAOT_LE=$<TARGET_FILE:cbcaot>>
+                -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+                "-DCORE=${XSPE_CORE}" "-DPPC=${XSPE_PPC}"
+                -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ppc64_be
+                -P ${cc_t}/ppc64be.cmake)
         add_test(NAME xcc_ppc64_obj
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_PPC64=$<TARGET_FILE:cbcaot_ppc64>
                 -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ppc64_obj
@@ -1140,8 +1147,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             "cbcaot_a32|a32|arm-aapcs|7f454c460101|0100|2800"
             "cbcaot_mips|mips|mipsel-o32|7f454c460101|0100|0800"
             "cbcaot_sh|sh|sh-elf|7f454c460101|0100|2a00"
-            "cbcaot_ppc32|ppc32||7f454c460102|0001|0014"
-            "cbcaot_m68k|m68k||7f454c460102|0001|0004")
+            "cbcaot_ppc32|ppc32|ppc32-sysv|7f454c460102|0001|0014"
+            "cbcaot_m68k|m68k|m68k-sysv|7f454c460102|0001|0004")
         string(REPLACE "|" ";" _p "${_arch_spec}")
         list(GET _p 0 _t)
         list(GET _p 1 _h)
