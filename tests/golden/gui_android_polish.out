@@ -5,6 +5,10 @@ first-start-settings ok
 parent-escapes-dot ok
 sticky-touch-no-overlay ok
 android-safe-bot ok
+android-upright-chrome ok
+portrait-home-tiles ok
+touch-viewpager-swipe ok
+touch-vertical-drag-1to1 ok
 android-no-build-copy ok
 waves-and-reduced-motion ok
 exts-sms-pce-prg ok
@@ -13,4 +17,5 @@ flat-home-rests ok
 unique-console-icons ok
 android-cli-src-xcc-libc ok
 android-shared-kit-wrap ok
+android-make-it-auto-fetch ok
 [exit 0]

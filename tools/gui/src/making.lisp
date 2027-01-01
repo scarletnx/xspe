@@ -12,7 +12,7 @@
 (defconstant make-heartbeat-usec 30000000 "silence before a heartbeat status line (30s)")
 
 (declaim (type u32 *making* *made* *made-mode* *made-step* *made-total* *child-open* *log-n* *log-at*
-                *log-file-n*)
+                *log-file-n* *pending-make* *pending-make-m* *pending-make-mode*)
          (type s32 *log-file*)
          (type u64 *make-step-start* *make-last-word* *make-hb-interval*))
 (defparameter *making* making-none)
@@ -21,6 +21,9 @@
 (defparameter *made-mode* 0)
 (defparameter *made-step* 0)
 (defparameter *made-total* 0)
+(defparameter *pending-make* 0)         ; 1: start make-start automatically once source download succeeds
+(defparameter *pending-make-m* 0)
+(defparameter *pending-make-mode* 0)
 (defparameter *make-step-start* 0)      ; usec when the current step (or setup) started; 0 = anchor on next tick
 (defparameter *make-last-word* 0)       ; usec of the last builder output or heartbeat; 0 = anchor on next tick
 (defparameter *make-hb-interval* make-heartbeat-usec)
