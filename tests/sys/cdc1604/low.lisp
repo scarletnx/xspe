@@ -22,6 +22,7 @@
       #o0000000000000012)))             ; 00014: '\n'
 
 (define-entry main "main" ()
+  (set-active-model cdc48hw m1604)
   (power-on 1 0 1)
   (setq *tty-host-echo* 0)
   (dotimes (i 13)

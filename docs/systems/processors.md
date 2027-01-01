@@ -88,7 +88,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `subleq` | SUBLEQ | CPU | yes: `subleq` | |
 | `varvara` | Uxn | CPU | yes: `uxn` | |
 | `adsp`, `cdsp` | Hexagon (QCS6490 V68 with HVX) | DSP | yes: `hexagon`, model `v68` | |
-| `cdc6600`, `cy175` | CDC 60-bit CP, 12-bit PPs | CPUs | yes: `cdc60`, `cdc12` | |
+| `cyber` | CDC 60-bit CP (`cyber175`, `cdc6600`, `cyber865`), 12-bit PPs (`pp170`, `pp6000`) | CPUs | yes: `cdc60`, `cdc12` | |
 | `cy18` | CDC Cyber 18 (16-bit) | CPU | yes: `cdc16` | |
 | `win32` | x86-64 | CPU | yes: `x86` | |
 
@@ -199,9 +199,7 @@ All of these are described. What a board has besides them (timers, serial ports,
 | `avr/arduino` | Arduino (AVR) | `avrxmegau` | `avr` |
 | `bbcmicro` | BBC Micro | `mos6502` | `m6502`, `bbcvula` |
 | `cave` | CAVE 1st Gen | `m68000` | `m68k`, `cavevid` |
-| `cdc1604` | CDC 1604 | `cdc1604` | `cdc48` |
-| `cdc3300` | CDC 3300 | `cdc3300` | `cdc48` |
-| `cdc3600` | CDC 3600 | `cdc3600` | `cdc48` |
+| `cdc48` | CDC 1604 / 3300 / 3600 | `cdc1604`, `cdc3300`, `cdc3600` | `cdc48` |
 | `cdi` | Philips CD-i | `scc68070` | `m68k` |
 | `coco` | TRS-80 Color Computer | `m6809` | `m6809`, `mc6847` |
 | `coleco` | ColecoVision | `z80` | `z80`, `tms9918a` |
@@ -210,7 +208,6 @@ All of these are described. What a board has besides them (timers, serial ports,
 | `cris/axis` | Axis CRIS DevBoard | `crisv32` | `cris` |
 | `cy180` | CDC Cyber 180 | `cy180` | `cy180` |
 | `cy205` | CDC Cyber 205 | `cy205` | `cy200` |
-| `cy865` | CDC Cyber 170-865 | `cyber865` | `cdc12`, `cdc60` |
 | `dkong` | TKG4 Arcade | `z80` | `z80`, `mcs48`, `dkvid` |
 | `galaxian` | Galaxian Hardware | `z80` | `z80`, `galvid` |
 | `gamecom` | Game.com | `sm8521` | `sm8500` |

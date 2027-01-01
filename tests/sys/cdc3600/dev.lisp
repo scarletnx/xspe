@@ -5,6 +5,7 @@
 (in-package :sys.cdc48)
 
 (defun test-cdc3600-dev ()
+  (set-active-model cdc48hw m3600)
   (power-on 1 0 1 0)
   (setq *tty-host-echo* 0)
 

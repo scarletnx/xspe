@@ -21,14 +21,14 @@
           (cdc48-reloc cpu) 0
           (cdc48-protect cpu) 0
           (cdc48-bounds-lo cpu) 0
-          (cdc48-bounds-hi cpu) +mwords+)
-    (macrolet ((start-cpu () `(,(cdc48-sym (model-name) "START") cpu start))) (start-cpu)))
+          (cdc48-bounds-hi cpu) (cdc48-mwords))
+    (cdc48-start-cpu cpu start))
   nil)
 
 (defun cpu-step (cpu)
   "an instruction, and a word of each active channel"
   (declare (type cdc48 cpu))
-  (macrolet ((step-cpu () `(,(cdc48-sym (model-name) "STEP") cpu))) (step-cpu))
+  (cdc48-step-cpu cpu)
   (setq *insns* (wrap 64 (+ *insns* 1)))
   (tick-channels)
   (cdc48-simh-tick 1)

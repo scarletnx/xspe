@@ -481,6 +481,36 @@ if(_multi_rc EQUAL 0 OR NOT _multi_err MATCHES "names a family with multiple boa
     message(SEND_ERROR "xspe_resolve_machine(ppc) expected multi-board error, got rc=${_multi_rc}: ${_multi_err}")
     math(EXPR fails "${fails} + 1")
 endif()
+# xspe_resolve_machine detects shared base areas (src/sys/gbads, src/sys/x64) and lists machines using them
+file(WRITE "${proj}/resolve_gbads.cmake"
+    "include(\"${ROOT}/cmake/machine.cmake\")\nxspe_resolve_machine(\"${ROOT}/src/sys\" gbads)\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" -P "${proj}/resolve_gbads.cmake"
+    RESULT_VARIABLE _gbads_rc ERROR_VARIABLE _gbads_err OUTPUT_QUIET)
+string(REGEX REPLACE "[ \r\n]+" " " _gbads_err "${_gbads_err}")
+if(_gbads_rc EQUAL 0 OR NOT _gbads_err MATCHES "XSPE_MACHINE=gbads names a shared base area, not a standalone machine; machines using src/sys/gbads: gba, nds \\(specify -DXSPE_MACHINE=<machine>\\)")
+    message(SEND_ERROR "xspe_resolve_machine(gbads) expected shared-base error, got rc=${_gbads_rc}: ${_gbads_err}")
+    math(EXPR fails "${fails} + 1")
+endif()
+file(WRITE "${proj}/resolve_x64.cmake"
+    "include(\"${ROOT}/cmake/machine.cmake\")\nxspe_resolve_machine(\"${ROOT}/src/sys\" x64)\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" -P "${proj}/resolve_x64.cmake"
+    RESULT_VARIABLE _x64_rc ERROR_VARIABLE _x64_err OUTPUT_QUIET)
+string(REGEX REPLACE "[ \r\n]+" " " _x64_err "${_x64_err}")
+if(_x64_rc EQUAL 0 OR NOT _x64_err MATCHES "XSPE_MACHINE=x64 names a shared base area, not a standalone machine; machines using src/sys/x64: ps4, ps5, win32, xone, xsx \\(specify -DXSPE_MACHINE=<machine>\\)")
+    message(SEND_ERROR "xspe_resolve_machine(x64) expected shared-base error, got rc=${_x64_rc}: ${_x64_err}")
+    math(EXPR fails "${fails} + 1")
+endif()
+# multi-model standalone machines cdc48 and cyber resolve directly
+xspe_resolve_machine("${ROOT}/src/sys" cdc48 PREFIX FAM_CDC48 QUIET)
+if(NOT "${FAM_CDC48_PATH}" STREQUAL "cdc48" OR NOT "${FAM_CDC48_ID}" STREQUAL "cdc48" OR FAM_CDC48_ALIAS)
+    message(SEND_ERROR "xspe_resolve_machine(cdc48): path='${FAM_CDC48_PATH}' id='${FAM_CDC48_ID}' alias='${FAM_CDC48_ALIAS}'")
+    math(EXPR fails "${fails} + 1")
+endif()
+xspe_resolve_machine("${ROOT}/src/sys" cyber PREFIX FAM_CYBER QUIET)
+if(NOT "${FAM_CYBER_PATH}" STREQUAL "cyber" OR NOT "${FAM_CYBER_ID}" STREQUAL "cyber" OR FAM_CYBER_ALIAS)
+    message(SEND_ERROR "xspe_resolve_machine(cyber): path='${FAM_CYBER_PATH}' id='${FAM_CYBER_ID}' alias='${FAM_CYBER_ALIAS}'")
+    math(EXPR fails "${fails} + 1")
+endif()
 if(NOT fails EQUAL 0)
     message(FATAL_ERROR "${fails} builds are not recompiled or interpreted as this script says")
 endif()

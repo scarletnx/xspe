@@ -1,16 +1,19 @@
 # src/sys/cyber — the CDC 6000 and Cyber 170 mainframe
 
-The machine the 6600 (`src/sys/cdc6600`) and the Cyber 175 (`src/sys/cy175`)
-share. A machine gives its model file (`XSPE_CYBER_MODEL`): its PP and CP
-models, the count of PPs, the central memory's size, the channels of its
-equipment.
+Multi-model mainframe (`-DXSPE_MACHINE=cyber`) covering the Cyber 175
+(`--model cy175`, default), the CDC 6600 (`--model cdc6600`), and the
+Cyber 170-865 (`--model cy865`). Hardware revisions live in
+`src/sys/cyber/model/*.lisp` (family `cyberhw`, subscribed via
+`XSPE_CYBERHW_MODELS`, default `cy175;m6600;cy865`) and resolve via
+`model.lisp` (`with-machine-model`).
 
 <!-- modes -->
-Modes: `hle` (the shared area: each machine on it, `cdc6600` and `cy175`, sets its own).
+Modes: `hle`, `mle`, `lle`.
 
 <!-- options -->
 | Option | Default | |
 |---|---|---|
+| `--model MODEL` | `cy175` | hardware model: `cy175`, `cdc6600` or `cy865` |
 | `--hda FILE` .. `--hdz FILE` | none | a disk unit on the disk channel: `--hda` the first (not described yet: opened and kept) |
 | `--tape-ctl N` | the model's (669 on the 6600, 679 on the 175) | the tape controller on the tape channel, 669 or 679, and the panel's program for it |
 | `--cm WORDS` | the model's | the central memory's size in 60-bit words, at most the model's maximum |
@@ -41,7 +44,7 @@ Modes: `hle` (the shared area: each machine on it, `cdc6600` and `cy175`, sets i
 The Cyber 175 deadstarts DtCyber's NOS 2.8.7 deadstart tape (`ds.tap`,
 from the DtCyber repository's `NOS2.8.7/tapes`, kept outside git):
 
-    build-cy175/kit.cy175.pp170.hle --no-gpu --frames 1000 --text-every 250 \
+    build-cyber/kit.cyber.cyber175.hle --model cy175 --no-gpu --frames 1000 --text-every 250 \
         --cmr-deck 2 --type ";" --type-at 150 ds.tap
 
 The panel's program reads the tape's first record, the loader reads 18
@@ -65,7 +68,7 @@ The 6600 deadstarts DtCyber's KRONOS 2.1 deadstart tape (`ds.tap`, from the
 DtCyber repository's `KRONOS2.1/tapes`, kept outside git) from the 669
 tapes on channel 13, with DtCyber's KRONOS panel:
 
-    build-6600/kit.cdc6600.pp6000.hle --no-gpu --frames 2000 --text-every 400 \
+    build-cyber/kit.cyber.cyber175.hle --model cdc6600 --no-gpu --frames 2000 --text-every 400 \
         --type ";~~~~GO.;~~~~~~75/05/10.;~~~~12.00.00.;" --type-at 100 ds.tap
 
 DEAD START OPTIONS take the carriage return; the memory check runs; CMRINST

@@ -1,11 +1,12 @@
 ;;;; main.lisp - a CDC 6000 / Cyber 170 mainframe as a program: deadstart from a tape, the console's screens in a window.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The entry of the binary of XSPE_MACHINE=cdc6600 or cy175 (docs/run.md):
-;;;; kit [options] TAPE. TAPE is a deadstart tape image (TAP form,
-;;;; mt679.lisp), mounted on unit 0 of the tapes on the tape channel: a 679
-;;;; on the Cyber 175, a 669 on the 6600 (mt669.lisp; --tape-ctl chooses),
-;;;; with the panel's program for that controller (dstart.lisp).
+;;;; The entry of the binary of XSPE_MACHINE=cyber (docs/run.md):
+;;;; kit [options] TAPE. --model chooses the hardware model (cy175, cdc6600, or
+;;;; cy865). TAPE is a deadstart tape image (TAP form, mt679.lisp), mounted on
+;;;; unit 0 of the tapes on the tape channel: a 679 on the Cyber 175 and 865,
+;;;; a 669 on the 6600 (mt669.lisp; --tape-ctl chooses), with the panel's
+;;;; program for that controller (dstart.lisp).
 ;;;; The machine powers on and deadstarts (dstart.lisp): the panel's program
 ;;;; reads the tape's first record into PP 0, and the tape's loader goes on
 ;;;; from there. A frame is 20000 rounds of the barrel, 20 ms of the
@@ -29,9 +30,10 @@
 (in-package :sys.cyber.main)
 
 (declaim (type u64 *opt-cm* *opt-text* *opt-level* *opt-deck* *frames* *opt-type-at* *opt-mt* *mt-ctl* *type-next*)
-         (type u32 *opt-type* *type-n* *type-at*)
+         (type u32 *opt-model* *opt-type* *type-n* *type-at*)
          (type (simple-array u8 (256)) *type-buf*)
          (type (simple-array u32 (26)) *opt-hd*))
+(defparameter *opt-model* 0)
 (defparameter *opt-cm* 0)
 (defparameter *opt-text* 0)
 (defparameter *opt-level* 0)
@@ -40,7 +42,7 @@
 (defparameter *opt-type* arg-none)
 (defparameter *opt-type-at* 0)
 (defparameter *opt-mt* 0)
-(defparameter *mt-ctl* +mt-ctl+ "the tape controller on the tape channel: 669 or 679")
+(defparameter *mt-ctl* 679 "the tape controller on the tape channel: 669 or 679")
 (defvar *type-buf* (make-array 256 :element-type 'u8 :initial-element 0) "--type's text")
 (defparameter *type-n* 0 "its length")
 (defparameter *type-at* 0 "the next character to type")
@@ -50,6 +52,7 @@
 (defconstant +frame-rounds+ 20000)
 
 (define-machine-options "TAPE: a deadstart tape image (TAP form: 32-bit little-endian record lengths around each record)"
+  (:word "--model" *opt-model* "MODEL" "hardware model: cy175, cdc6600 or cy865 (default cy175)" ("cy175" "cdc6600" "cy865"))
   (:shorthand "--hda" *opt-hd* "FILE" "a disk unit on the disk channel: --hda the first, --hdb the second (not described yet: kept)" :through "--hdz")
   (:number "--tape-ctl" *opt-mt* "N" "the tape controller: 669 or 679 (default: the model's), and the panel's program for it" :range (669 679))
   (:number "--cm" *opt-cm* "WORDS" "the central memory's size in 60-bit words (default: the model's; at most its maximum)")
@@ -94,10 +97,15 @@
 (define-state :packages (:sys.cyber :sys.cyber.main :dev.bus.cdcchan :dev.storage.cdc6681 :dev.io.cdccon :dev.io.ttysimh))
 
 (defun apply-options ()
+  (set-active-model-index cyberhw (wrap 8 *opt-model*))
   (setq *fmt-verbose* (min *opt-log* 3))
-  (setq *cm-words* (if (or (= *opt-cm* 0) (> *opt-cm* +cm-words-max+)) +cm-words-default+ (wrap 32 *opt-cm*)))
-  (setq *mt-ctl* (if (= *opt-mt* 669) 669 (if (= *opt-mt* 679) 679 +mt-ctl+)))
-  (when (= *mt-ctl* 669) (panel-669))
+  (let ((cm-max (cyber-cm-words-max))
+        (cm-def (cyber-cm-words-default))
+        (mt-def (cyber-mt-ctl)))
+    (declare (type u32 cm-max cm-def mt-def))
+    (setq *cm-words* (if (or (= *opt-cm* 0) (> *opt-cm* cm-max)) cm-def (wrap 32 *opt-cm*)))
+    (setq *mt-ctl* (if (= *opt-mt* 669) 669 (if (= *opt-mt* 679) 679 mt-def))))
+  (if (= *mt-ctl* 669) (panel-669) (panel-679))
   (setq *mt-pad* (if (= *mt-ctl* 669) 1 0))
   (panel-set 10 (logior (ash *opt-level* 9) (wrap 32 *opt-deck*)))
   nil)
@@ -138,7 +146,7 @@
                     (say 0 "cyber: disk " (udec u) " does not open")
                     (dd-attach u d)))))
           (deadstart)
-          (say 1 "cyber: deadstart, " (udec +pp-count+) " PPs, " (udec *cm-words*) " words of central memory")
+          (say 1 "cyber: deadstart, " (udec (cyber-pp-count)) " PPs, " (udec *cm-words*) " words of central memory")
           fmt-ok))))
 
 (defun machine-run (until)
@@ -168,7 +176,7 @@
          " exit " (udec (isa.cdc60:cdc60-exitc cp)) " exc " (udec (isa.cdc60:cdc60-exc cp))
          " refused " (udec (isa.cdc60:cdc60-refused cp))
          " ra " (hex (isa.cdc60:cdc60-ra cp) 6) " fl " (hex (isa.cdc60:cdc60-fl cp) 6) " em " (hex (isa.cdc60:cdc60-em cp) 3)))
-  (dotimes (k +pp-count+)
+  (dotimes (k (cyber-pp-count))
     (let ((p (pp-pc k)))
       (say 1 "  pp " (udec k) " p " (hex p 4) " a " (hex (pp-a k) 5) " state " (hex (pp-state k) 4)
            " p-1.. " (hex (pp-word k (+ p #o7777)) 4) " " (hex (pp-word k p) 4) " " (hex (pp-word k (+ p 1)) 4)))))

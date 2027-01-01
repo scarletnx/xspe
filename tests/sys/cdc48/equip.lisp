@@ -16,11 +16,11 @@
 (defun fresh () (power-on 1 0 1) (setq *tty-host-echo* 0))
 (defun control-word (m first last)
   "the control word of a channel at M: one word of 48 bits, or two of 24"
-  (if (= +word-bits+ 48)
+  (if (= (cdc48-word-bits) 48)
       (core-set-word m (logior (ash first 24) last))
       (progn (core-set-word m first) (core-set-word (+ m 1) last))))
 (defun bounds (lo hi)
-  (if (= +word-bits+ 48)
+  (if (= (cdc48-word-bits) 48)
       (setf (aref (isa.cdc48::cdc48-r *cpu*) 0) (logior (ash lo 18) hi))
       (setf (aref (isa.cdc48::cdc48-r *cpu*) 0) lo (aref (isa.cdc48::cdc48-r *cpu*) 1) hi)))
 (defun typed () (coerce (loop for i below *tty-out-len* collect (code-char (aref *tty-out* i))) 'string))
@@ -28,7 +28,7 @@
 (defun typewriter ()
   (fresh)
   ;; every BCD code once, in words of the machine's width; then ASCII, a character a word, seven bits of it
-  (let ((n (floor +word-bits+ 6)) (words 0))
+  (let ((n (floor (cdc48-word-bits) 6)) (words 0))
     (loop for code from 0 below 64 by n do
       (core-set-word (+ #o100 words) (loop with w = 0 for k below n do (setq w (logior (ash w 6) (+ code k))) finally (return w)))
       (incf words))
@@ -93,9 +93,9 @@
   (format t "empty: ~D done ~D~%" (active 5) (sense #o205))
   ;; an output channel uses the selected output, and with a reader selected the typewriter in BCD; the last word of core
   ;; is followed by the first
-  (core-set-word (- +mwords+ 1) #o3131)
+  (core-set-word (- (cdc48-mwords) 1) #o3131)
   (core-set-word 0 #o3132)
-  (control-word #o300 (- +mwords+ 1) 1)
+  (control-word #o300 (- (cdc48-mwords) 1) 1)
   (loop for (code c) in '((#o30 2) (#o20 4) (#o11 6)) do
     (sel code)
     (move c #o300 0)
@@ -142,7 +142,7 @@
     (sel #o30)
     (let ((out (move 9 #o7777 2)))
       (format t "in ~D: ~D ~D, out ~D punch ~D fault ~X~%" in (core-word #o3777) (core-word #o24000) out *pt-out-len* (cdc48-fault *cpu*))))
-  (when (= +word-bits+ 24)
+  (when (= (cdc48-word-bits) 24)
     (core-set-word #o34010 #o500)
     (core-set-word #o34011 #o501)
     (sel #o11)

@@ -43,11 +43,21 @@
     (setq *panel-count* (max *panel-count* (+ i 1))))
   nil)
 
-(declaim (type (simple-array u32 (16)) *panel-669*))
+(declaim (type (simple-array u32 (16)) *panel-679* *panel-669*))
+(defparameter *panel-679*
+  (make-array 16 :element-type 'u32 :initial-contents
+              '(#o0000 #o0000 #o0000 #o7553 #o7713 #o0120 #o7413 #o7113
+                #o7301 #o0000 #o0001 #o0000 #o0000 #o0000 #o0000 #o0000)))
 (defparameter *panel-669*
   (make-array 16 :element-type 'u32 :initial-contents
               '(#o7513 #o3615 #o1014 #o2400 #o2400 #o7713 #o0260 #o7413 #o7113
                 #o6400 #o0001 #o0000 #o0000 #o0000 #o0000 #o0000)))
+
+(defun panel-679 ()
+  "the panel's words for a deadstart tape on the 679"
+  (dotimes (i 16) (setf (aref *panel* i) (aref *panel-679* i)))
+  (setq *panel-count* 12)
+  nil)
 
 (defun panel-669 ()
   "the panel's words for a deadstart tape on the 669"
@@ -71,9 +81,11 @@
 
 (defun deadstart ()
   "the deadstart: the PPs to input, the panel on channel 0"
-  (dotimes (ch +chan-count+)
-    (setf (aref *ch-active* ch) (if (or (<= ch #o13) (and (> +pp-count+ 10) (>= ch #o20) (<= ch #o33))) 1 0)
-          (aref *ch-full* ch) 0 (aref *ch-sel* ch) 0 (aref *ch-disc* ch) 0 (aref *ch-fcode* ch) 0))
+  (let ((npp (cyber-pp-count)))
+    (declare (type u32 npp))
+    (dotimes (ch +chan-count+)
+      (setf (aref *ch-active* ch) (if (or (<= ch #o13) (and (> npp 10) (>= ch #o20) (<= ch #o33))) 1 0)
+            (aref *ch-full* ch) 0 (aref *ch-sel* ch) 0 (aref *ch-disc* ch) 0 (aref *ch-fcode* ch) 0)))
   (do-pps (p k)
     (let ((ch (pp-channel k)))
       (setf (aref *ch-active* ch) 1

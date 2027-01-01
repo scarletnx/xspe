@@ -4365,7 +4365,7 @@ were read as images.
 - **[C3600RM]** Control Data Corporation. *3600 Computer System Reference
   Manual*, publication 60021300, revision K, 1966-10 (bitsavers scan,
   no text layer). Architectural model (`src/isa/cdc48/model/cdc3600.lisp`,
-  `src/sys/cdc3600`): 48-bit one's-complement 1604-compatible central processor
+  `src/sys/cdc48`): 48-bit one's-complement 1604-compatible central processor
   expanded to up to 262,144 words in eight 32,768-word core modules (18-bit
   physical addressing), Operand Bank (`OB`) and Instruction Bank (`IB`)
   registers, hardware storage-protection bounds checking, and 18-bit buffered
@@ -4374,7 +4374,7 @@ were read as images.
 - **[C3300RM]** Control Data Corporation. *3300 Computer System Reference
   Manual*, publication 60157000, revision K, 1970-03. Architectural model
   (`src/isa/cdc48/model/cdc3300.lisp`, `src/isa/cdc48/sem24.lisp`,
-  `src/sys/cdc3300`): 24-bit one's-complement lower-3000-series central
+  `src/sys/cdc48`): 24-bit one's-complement lower-3000-series central
   processor (one 24-bit `f/b/m` instruction per word, `A`/`Q`, `B1`–`B3`,
   6-bit character `LCH`/`SCH`), up to 262,144 words (128 x 2,048-word physical
   frames, 18-bit addressing), 16-entry Page Index File (`PIF`) relocation and

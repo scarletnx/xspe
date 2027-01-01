@@ -9,14 +9,16 @@
 
 (in-package :sys.cyber)
 
+(defconstant +pp-count-max+ 20)
+
 (defvar *pps*
-  (let ((v (make-array +pp-count+)))
-    (dotimes (k +pp-count+ v) (setf (svref v k) (isa.cdc12:make-cdc12))))
+  (let ((v (make-array +pp-count-max+)))
+    (dotimes (k +pp-count-max+ v) (setf (svref v k) (isa.cdc12:make-cdc12))))
   "the PPs, PP K at K")
 
 ;; BODY with P each PP and K its number
 (defmacro do-pps ((p k) &body body)
-  `(dotimes (,k +pp-count+ nil)
+  `(dotimes (,k (cyber-pp-count) nil)
      (let ((,p (svref *pps* ,k)))
        ,@body)))
 
@@ -59,7 +61,7 @@
         (setq *cyber-stop* (+ k 1)))))
   (let ((cp *cp*))
     (when (= (isa.cdc60:cdc60-stop cp) isa.cdc60:+stop-run+)
-      (dotimes (i +cp-per-round+)
+      (dotimes (i (cyber-cp-per-round))
         (when (= (isa.cdc60:cdc60-stop cp) isa.cdc60:+stop-run+)
           (cp-step cp)
           (setq *cp-insns* (+ *cp-insns* 1))))))
@@ -77,6 +79,8 @@
 
 (defun cyber-power-on ()
   (chan-reset)
+  (when (or (= *cm-words* 0) (> *cm-words* (cyber-cm-words-max)))
+    (setq *cm-words* (cyber-cm-words-default)))
   (setf (isa.cdc60:cdc60-stop *cp*) isa.cdc60:+stop-ps+
         (isa.cdc60:cdc60-cmwords *cp*) *cm-words*)
   (setq *rounds* 0 *pp-insns* 0 *cp-insns* 0 *usec* 0 *cyber-stop* 0)

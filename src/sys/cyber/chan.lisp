@@ -199,7 +199,7 @@
 ;;; them, only when the CP is not in monitor mode, and wait otherwise.
 
 (declaim (type u32 *cm-words*))
-(defparameter *cm-words* +cm-words-default+)
+(defparameter *cm-words* 0)
 
 (defun isa.cdc12::cdc12-cm-read (cpu a)
   (declare (type isa.cdc12:cdc12 cpu) (type (unsigned-byte 32) a) (ignore cpu))

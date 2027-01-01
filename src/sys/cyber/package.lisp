@@ -1,25 +1,24 @@
-;;;; package.lisp - the SYS.CYBER package: the mainframe of the CDC 6000 and Cyber 170 series around its PPs and CP.
+;;;; package.lisp - the SYS.CYBER package: multi-model CDC 6000 and Cyber 170 series mainframe.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; What the 6600, the Cyber 175 and the 170-865 share (src/sys/cyber/README.md):
-;;;; central memory, the barrel of PPs (src/isa/cdc12), the central processor
-;;;; (src/isa/cdc60), the channels with their equipment, the deadstart. A
-;;;; machine (src/sys/cdc6600, src/sys/cy865) gives its model file
-;;;; (XSPE_CYBER_MODEL): the PP and CP models, the counts, the sizes.
+;;;; Central memory, the barrel of PPs (src/isa/cdc12), the central processor
+;;;; (src/isa/cdc60), the channels with their equipment, and deadstart. Hardware
+;;;; revisions live in src/sys/cyber/model/*.lisp (family CYBERHW) and resolve
+;;;; via src/sys/cyber/model.lisp.
 
 (defpackage :sys.cyber
   (:use :cl :core :lib)
   (:export
-    ;; machine hardware revisions (model/*.lisp)
-    #:cyberhw
-    ;; the model (the machine's model.lisp)
-    #:+pp-count+ #:+cm-words-max+ #:+cm-words-default+ #:+cp-per-round+ #:+chan-console+ #:+chan-tape+
-    #:+chan-clock+ #:+chan-disk+ #:+scr+ #:+mt-ctl+
+    ;; machine hardware revisions (model/*.lisp, model.lisp)
+    #:cyberhw #:cy175 #:m6600 #:cy865
+    #:+chan-console+ #:+chan-tape+ #:+chan-clock+ #:+chan-disk+
+    #:cyber-pp-count #:cyber-cm-words-max #:cyber-cm-words-default
+    #:cyber-cp-per-round #:cyber-scr-kind #:cyber-mt-ctl #:pp-step #:cp-step
     ;; the processors and the run (loop.lisp)
     #:*cp* #:*rounds* #:*pp-insns* #:*cp-insns* #:*usec* #:*cyber-stop* #:cyber-run #:cyber-power-on
     #:pp-pc #:pp-a #:pp-word #:pp-state #:cm-word #:*cm-words*
     ;; the deadstart (dstart.lisp)
-    #:*panel* #:*panel-count* #:deadstart #:panel-set #:panel-669
+    #:*panel* #:*panel-count* #:deadstart #:panel-set #:panel-669 #:panel-679
     ;; the equipment (chan.lisp, console.lisp, mt679.lisp, mt669.lisp, dd844.lisp, simhdev.lisp)
     #:*ch-eq* #:*ch-active* #:*ch-full* #:*ch-data* #:*ch-sel* #:*ch-fcode*
     #:mt-attach #:mt-say #:dd-attach #:*mt-pad* #:+eq-mt679+ #:+eq-mt669+

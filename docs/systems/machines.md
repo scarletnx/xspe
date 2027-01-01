@@ -102,14 +102,10 @@ kit. How much of the hardware or of the system it has is in the machine's README
 | Varvara (Uxn ROMs: System, Console, Screen, Controller, Mouse, File and Datetime; no Audio yet) | `varvara` | `src/sys/varvara` |
 | Snapdragon aDSP, the QCS6490's (six Hexagon threads in system mode, an ELF32 image, semihosting; no L2VIC or QTimer yet) | `adsp` | `src/sys/adsp` |
 | Snapdragon cDSP, the QCS6490's as QEMU's qcs6490-cdsp (the aDSP's machine with its facts: a V68 of six threads, HVX of 128 bytes, its integer instructions as QEMU's) | `cdsp` | `src/sys/cdsp` |
-| CDC 6600 (ten PPs, the CP, the 6612 console, 669 tapes; deadstarts KRONOS 2.1 to ENTER DATE and ENTER TIME; no disks yet) | `cdc6600` | `src/sys/cdc6600`, `src/sys/cyber` |
-| CDC Cyber 175 (twenty PPs, the CP; deadstarts NOS 2.8.7's tape to CTI's menu on the console; no disks yet) | `cy175` | `src/sys/cy175`, `src/sys/cyber` |
-| CDC Cyber 170-865 and 875 (170 state: twenty PPs, `cyber865` CP with 21-bit RA/FL, 865 SCR model/memory bits and maintenance channel 17) | `cy865` | `src/sys/cy865`, `src/sys/cyber` |
+| CDC 6000 / Cyber 170 (`cy175`, `cdc6600`, `cy865` via `--model`: 10 or 20 PPs, 60-bit CP, 6612 console, 669/679 tapes, SCR and 865 maintenance channel 17; deadstarts KRONOS 2.1 and NOS 2.8.7 tapes; no disks yet) | `cyber` | `src/sys/cyber` |
 | CDC Cyber 180 (64-bit Virtual State CPU, 48-bit segmented PVA MMU with ring brackets and 4 KiB page tables, Segment 15 console/maintenance channel MMIO, monitor traps and hex image loader) | `cy180` | `src/sys/cy180` |
 | CDC Cyber 18 (the 1700 line; a core image, the 1711/1713 teletypewriter; no MSOS: no disks yet) | `cy18` | `src/sys/cy18` |
-| CDC 1604 (48-bit central processor, 32K core, six buffered I/O channels, console typewriter and paper tape) | `cdc1604` | `src/sys/cdc1604`, `src/sys/cdc48` |
-| CDC 3600 (48-bit central processor, 262K 8-bank core, OB/IB bank registers, storage-protect bounds, six 18-bit data channels, typewriter, paper tape and card reader) | `cdc3600` | `src/sys/cdc3600`, `src/sys/cdc48` |
-| CDC 3300 (24-bit central processor, 262K 24-bit core, 16x2K Page Index File relocation and write-protect, six 18-bit data channels, typewriter, paper tape and card reader) | `cdc3300` | `src/sys/cdc3300`, `src/sys/cdc48` |
+| CDC 1604 / 3000 (`cdc1604`, `cdc3300`, `cdc3600` via `--model`: 48-bit 32K 1604, 24-bit 262K paged 3300 with PIF, and 48-bit 262K 8-bank 3600 with OB/IB and storage protect; six buffered channels, typewriter, paper tape and card reader) | `cdc48` | `src/sys/cdc48` |
 | CDC Cyber 200 model 205 (64-bit STAR-100 lineage scalar and memory-to-memory vector processor, 256 registers, bit-addressed 64-bit word memory with 4 KiB page tables, control-vector masking, gather/scatter/compress, station processor channel MMIO and monitor `EXJ`) | `cy205` | `src/sys/cy205` |
 | IBM System/370 (one S/370 CPU in the BC and EC modes with DAT, keys and prefixing; the channels, a 3215 console, printers, a card reader and punch, CKD DASDs; configured from a Hercules configuration; IPLs MVS 3.8j TK4-) | `s390` | `src/sys/s390` |
 | Generic Q35 machine (x86-64, SeaBIOS and OVMF boot to the UEFI shell) | `q35` | `src/sys/q35` |

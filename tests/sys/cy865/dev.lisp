@@ -4,6 +4,7 @@
 (in-package :sys.cyber)
 
 (defun test-cy865-dev ()
+  (set-active-model cyberhw cy865)
   (cyber-power-on)
   (setq *panel-count* 0)
   (deadstart)

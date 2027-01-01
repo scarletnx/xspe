@@ -32,6 +32,7 @@
       #o0300)))                         ; UJN 0
 
 (define-entry main "main" ()
+  (set-active-model cyberhw cy865)
   (cyber-power-on)
   (setf (aref *ch-eq* +chan-console+) +eq-console+
         (aref *ch-eq* +chan-clock+) +eq-clock+)

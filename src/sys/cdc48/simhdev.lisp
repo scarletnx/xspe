@@ -20,7 +20,7 @@
 (defun cdc48-simh-reset ()
   "Reset OpenSIMH CDC channel, 6681 disk/tape, console/unit-record, and TTY controllers."
   (dev.bus.cdcchan:cdcchan-reset *cdc48-chan*)
-  (let ((w (if (= +word-bits+ 24) dev.bus.cdcchan:+cdcchan-w24+ dev.bus.cdcchan:+cdcchan-w48+)))
+  (let ((w (if (= (cdc48-word-bits) 24) dev.bus.cdcchan:+cdcchan-w24+ dev.bus.cdcchan:+cdcchan-w48+)))
     (declare (type u32 w))
     (loop for c from 1 to 6 do
       (dev.bus.cdcchan:cdcchan-set-width *cdc48-chan* c w)))

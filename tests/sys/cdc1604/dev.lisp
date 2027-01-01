@@ -4,6 +4,7 @@
 (in-package :sys.cdc48)
 
 (defun test-cdc1604-dev ()
+  (set-active-model cdc48hw m1604)
   (power-on 1 0 1)
   (setq *tty-host-echo* 0)
 

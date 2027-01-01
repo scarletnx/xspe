@@ -27,12 +27,8 @@
 
 (in-package :sys.cdc48)
 
-;;; ---- the row's and the model's facts as constants ----------------------------------------------
+;;; ---- constants ---------------------------------------------------------------------------------
 
-(defconstant +mwords+ (isa-fact :mwords 0))     ; the words of core, a power of two
-(defconstant +word-bits+ (isa-fact :word-bits 48))
-(defconstant +octal-digits+ (floor +word-bits+ 3))
-(defconstant +cell-bytes+ (if (= +word-bits+ 24) 4 8)) ; a word's place in the flat memory, big-endian (src/isa/cdc48)
 (defconstant +no-word+ #xFFFFFFFFFFFFFFFF)      ; read-word: the input has ended
 
 ;;; ---- the state ---------------------------------------------------------------------------------
@@ -88,19 +84,26 @@
 
 ;;; ---- core --------------------------------------------------------------------------------------
 
-(defmacro cell-address (a) `(* +cell-bytes+ (logand ,a (- +mwords+ 1))))
-
 (defun core-word (a)
   "the word at core address A"
   (declare (type u32 a))
-  (the u64 (wrap +word-bits+ (macrolet ((cell () `(mem-read ,(* 8 +cell-bytes+) (cell-address a) :be))) (cell)))))
+  (let ((idx (logand a (- (cdc48-mwords) 1))))
+    (declare (type u32 idx))
+    (the u64
+         (if (= (cdc48-word-bits) 24)
+             (wrap 24 (mem-read 32 (* 4 idx) :be))
+             (wrap 48 (mem-read 64 (* 8 idx) :be))))))
 
 (defun core-set-word (a v)
   (declare (type u32 a) (type u64 v))
-  (macrolet ((set-cell () `(mem-write ,(* 8 +cell-bytes+) (cell-address a) (wrap +word-bits+ v) :be))) (set-cell))
+  (let ((idx (logand a (- (cdc48-mwords) 1))))
+    (declare (type u32 idx))
+    (if (= (cdc48-word-bits) 24)
+        (mem-write 32 (* 4 idx) (wrap 24 v) :be)
+        (mem-write 64 (* 8 idx) (wrap 48 v) :be)))
   nil)
 
-(defun clear-core () (dotimes (i +mwords+) (core-set-word i 0)) nil)
+(defun clear-core () (dotimes (i (cdc48-mwords)) (core-set-word i 0)) nil)
 
 ;;; ---- the console typewriter --------------------------------------------------------------------
 
@@ -134,8 +137,12 @@
 (defun type-bcd (w)
   "a word's 6-bit characters, the one in its top bits first"
   (declare (type u64 w))
-  (loop for shift from (- +word-bits+ 6) downto 0 by 6 do
-    (tty-emit (bcd-to-ascii (logand (ash w (- shift)) 63))))
+  (let ((chars (if (= (cdc48-word-bits) 24) 4 8)))
+    (declare (type u32 chars))
+    (dotimes (i chars)
+      (let ((shift (* 6 (- (- chars 1) i))))
+        (declare (type u32 shift))
+        (tty-emit (bcd-to-ascii (logand (ash w (- shift)) 63))))))
   nil)
 
 (defun punch (byte)
@@ -157,43 +164,63 @@
       (4 :select #o30 :out (punch (logand w #xFF)))      ; the paper tape punch
       (5 :select #o34 :in (*card-in-buf* *card-in-pos* *card-in-len*) :ready #o234 :if :cards))) ; the card reader
   (defun equipment (&optional (key :select))
-    "the machine's rows that have KEY"
-    (remove-if-not (lambda (row) (and (getf (rest row) key)
-                                      (or (null (getf (rest row) :if)) (machine-fact (getf (rest row) :if)))))
-                   *equipment*))
+    "the rows of *EQUIPMENT* that have KEY"
+    (remove-if-not (lambda (row) (getf (rest row) key)) *equipment*))
+  (defun row-guard (row)
+    (case (getf row :if)
+      (:cards '(/= (cdc48-cards-p) 0))
+      (otherwise nil)))
+  (defun features-guard (features)
+    (cond ((member :banked features) '(/= (cdc48-banked-p) 0))
+          ((member :paged features) '(/= (cdc48-paged-p) 0))
+          (t nil)))
   (defun code-clauses (code clauses)
-    "COND's clauses: ((LO [HI]) [:WITH (FEATURE...)] FORM...), those of a feature that the processor's model lacks left out"
+    "COND's clauses: ((LO [HI]) [:WITH (FEATURE...)] FORM...), guarded at run time by the active model's features"
     (loop for ((lo hi) . body) in clauses
           for with = (when (eq (first body) :with) (second body))
-          when (or (null with) (apply #'feature-p with))
-            collect `(,(if hi `(and (>= ,code ,lo) (<= ,code ,hi)) `(= ,code ,lo)) ,@(if with (cddr body) body)))))
+          for match = (if hi `(and (>= ,code ,lo) (<= ,code ,hi)) `(= ,code ,lo))
+          for guard = (and with (features-guard with))
+          collect `(,(if guard `(and ,guard ,match) match) ,@(if with (cddr body) body)))))
 
 (defmacro bytes-left-p (reader) `(< ,(second reader) ,(third reader)))
 
 (defmacro select-equipment (code &rest clauses)
-  `(cond ,@(loop for (n . row) in (equipment) collect `((= ,code ,(getf row :select)) (setq *selected-equip* ,n)))
+  `(cond ,@(loop for (n . row) in (equipment)
+                 for g = (row-guard row)
+                 for m = `(= ,code ,(getf row :select))
+                 collect `(,(if g `(and ,g ,m) m) (setq *selected-equip* ,n)))
          ,@(code-clauses code clauses)))
 
 (defmacro sense-equipment (code &rest clauses)
   `(cond ,@(loop for (nil . row) in (equipment :ready)
-                 collect `((= ,code ,(getf row :ready)) (the u32 (if (bytes-left-p ,(getf row :in)) 1 0))))
+                 for g = (row-guard row)
+                 for m = `(= ,code ,(getf row :ready))
+                 collect `(,(if g `(and ,g ,m) m) (the u32 (if (bytes-left-p ,(getf row :in)) 1 0))))
          ,@(code-clauses code clauses)
          (t (the u32 0))))
 
 (defmacro emit-by-equipment (equip)
-  `(cond ,@(loop for (n . row) in (equipment :out) collect `((= ,equip ,n) ,(getf row :out)))))
+  `(cond ,@(loop for (n . row) in (equipment :out)
+                 for g = (row-guard row)
+                 for m = `(= ,equip ,n)
+                 collect `(,(if g `(and ,g ,m) m) ,(getf row :out)))))
 
 (defmacro read-by-equipment (equip)
   `(cond ,@(loop for (n . row) in (equipment :in)
                  for (bytes pos nil) = (getf row :in)
-                 collect `((and (= ,equip ,n) (bytes-left-p ,(getf row :in)))
+                 for g = (row-guard row)
+                 collect `((and ,@(when g (list g)) (= ,equip ,n) (bytes-left-p ,(getf row :in)))
                            (setq ,pos (+ ,pos 1))
                            (the u64 (aref ,bytes (- ,pos 1)))))
          (t +no-word+)))
 
 (defmacro selected-or-first (way)
-  (let ((rows (mapcar #'first (equipment way))))
-    `(if (or ,@(loop for n in rows collect `(= *selected-equip* ,n))) *selected-equip* ,(first rows))))
+  (let ((rows (equipment way)))
+    `(if (or ,@(loop for (n . row) in rows
+                     for g = (row-guard row)
+                     collect (if g `(and ,g (= *selected-equip* ,n)) `(= *selected-equip* ,n))))
+         *selected-equip*
+         ,(first (first rows)))))
 
 (defun emit-word (equip w)
   "the word W to equipment EQUIP"
@@ -234,15 +261,17 @@
 
 (defun tick-channels ()
   "a word of each active channel, and its end"
-  (loop for c from 1 to 6 do
-    (when (= (aref *chan-active* c) 1)
-      (let ((moved (channel-word c)))
-        (declare (type u32 moved))
-        (when (= moved 1)
-          (setf (aref *chan-cur* c) (logand (+ (aref *chan-cur* c) 1) (- +mwords+ 1))))
-        (when (or (= moved 0) (= (aref *chan-cur* c) (aref *chan-lwa* c)))
-          (setf (aref *chan-active* c) 0
-                (aref *chan-done* c) 1)))))
+  (let ((mask (- (cdc48-mwords) 1)))
+    (declare (type u32 mask))
+    (loop for c from 1 to 6 do
+      (when (= (aref *chan-active* c) 1)
+        (let ((moved (channel-word c)))
+          (declare (type u32 moved))
+          (when (= moved 1)
+            (setf (aref *chan-cur* c) (logand (+ (aref *chan-cur* c) 1) mask)))
+          (when (or (= moved 0) (= (aref *chan-cur* c) (aref *chan-lwa* c)))
+            (setf (aref *chan-active* c) 0
+                  (aref *chan-done* c) 1))))))
   nil)
 
 ;;; ---- the processor's equipment hooks -----------------------------------------------------------
@@ -250,10 +279,11 @@
 ;; BODY with the core addresses A and B: a word of 48 bits, FIRST, has both, A from bit SHIFT up; a word of 24 has one,
 ;; so B is in SECOND
 (defmacro with-two-addresses ((a b shift) (first second) &body body)
-  `(let* ((w ,first)
-          (,a (logand ,(if (= +word-bits+ 48) `(ash w (- ,shift)) 'w) (- +mwords+ 1)))
-          (,b (logand ,(if (= +word-bits+ 48) 'w second) (- +mwords+ 1))))
-     (declare (type u64 w) (type u32 ,a ,b))
+  `(let* ((mask (- (cdc48-mwords) 1))
+          (w ,first)
+          (,a (logand (if (= (cdc48-word-bits) 48) (ash w (- ,shift)) w) mask))
+          (,b (logand (if (= (cdc48-word-bits) 48) w ,second) mask)))
+     (declare (type u64 w) (type u32 mask ,a ,b))
      ,@body))
 
 (defun cdc48-exf-select (cpu code)
@@ -301,7 +331,7 @@
   nil)
 
 (defmacro page-refuses-p (m write)
-  (when (feature-p :paged) `(= (cdc48-pif-check cpu ,m ,write) 0)))
+  `(and (/= (cdc48-paged-p) 0) (= (cdc48-pif-check cpu ,m ,write) 0)))
 
 (defun move-word (cpu kind m)
   "a word between core at M and the selected equipment, KIND 8 in, 9 out -> 1, or 0: the page refuses it, or the input
