@@ -85,7 +85,8 @@
   (nscr) (scr +scr-cap+ (unsigned-byte 8))
   ;; the messages of the run, and the text of the unit (-E)
   (nmsg) (msg +msg-cap+ (unsigned-byte 8))
-  (nout) (out +out-cap+ (unsigned-byte 8)))
+  (nout) (out +out-cap+ (unsigned-byte 8))
+  (said))   ; 1 once a message was written
 
 (defconstant +full-text+ 1)
 (defconstant +full-files+ 2)
@@ -560,6 +561,7 @@
 (defun write-msg ()
   "the messages to stderr, then none: a byte at a time, as the resolute's host-write-bytes writes to stdout
    only (host-write-char follows host-console-error)"
+  (when (> (tx nmsg) 0) (setf (tx said) 1))
   (run:host-console-error 1)
   (dotimes (i (tx nmsg)) (run:host-write-char (tx msg i)))
   (setf (tx nmsg) 0)

@@ -126,6 +126,8 @@
 (defconstant +lex-chunk-cap+ 65536 "tokens per streamed file-frame chunk in region A")
 (defconstant +lex-chunk-soft+ 49152 "soft token limit per chunk before stopping at the next logical newline")
 
+(defconstant +fmap-cap+ 64 "the maps of -fmacro-prefix-map")
+
 (defstore pp *pp*
   ;; the unit: its first file in the text pool's files, its first token in region T
   (fbase) (tbase) (synfile) (pragfile)
@@ -171,6 +173,8 @@
   ;; files marked #pragma once in this unit: their names, in the names of files
   (nonce) (once-nstart +deps-cap+) (once-nlen +deps-cap+)
   ;; the object's mode (cf_pp_object), and the -D/-imacros/-include text: bytes in the text pool
+  ;; -fmacro-prefix-map: the strings OLD=NEW (str.lisp), and the one that FILE-MAP found + 1
+  (nfmap) (fmap +fmap-cap+) (fmap-hit)
   (object) (defs-start) (defs-len) (imac-start) (imac-len) (incl-start) (incl-len) (c23)
   ;; the target's function-like macros as text (pp.c's target_text)
   (ntt) (tt +tt-cap+ (unsigned-byte 8))
@@ -754,6 +758,30 @@
 
 ;;; ---- dynamic macros ----------------------------------------------------------------------------------
 
+(defun file-map (fi n)
+  "the bytes that -fmacro-prefix-map takes off the N bytes of the name of the file FI: the last map whose OLD starts
+   it, its place + 1 in (PP FMAP-HIT); 0 for none"
+  (declare (type (unsigned-byte 32) fi n))
+  (setf (pp fmap-hit) 0)
+  (let ((r 0))
+    (declare (type (unsigned-byte 32) r))
+    (dotimes (m (pp nfmap))
+      (let ((h (pp fmap m)) (k 0))
+        (declare (type (unsigned-byte 32) h k))
+        (loop while (and (< k n) (/= (st-at h k) 61)
+                         (= (st-at h k) (if (= (pp lm-has fi) 1) (tx fnb (+ (pp lm-nstart fi) k)) (file-nbyte fi k))))
+              do (setq k (+ k 1)))
+        (when (and (= (st-at h k) 61) (> k 0)) (setf (pp fmap-hit) (+ m 1)) (setq r k))))
+    r))
+
+(defun file-map-new (m)
+  "the NEW of map M after the scratch's"
+  (declare (type (unsigned-byte 32) m))
+  (let ((h (pp fmap m)) (k 0))
+    (declare (type (unsigned-byte 32) h k))
+    (loop while (/= (st-at h k) 61) do (setq k (+ k 1)))
+    (loop for j from (+ k 1) below (st-length h) do (scr-byte (st-at h j)))))
+
 (defun dyn-macro (i reg)
   "__LINE__, __FILE__, or __COUNTER__ at token I: their token at the top of region REG -> 1, or 0 for another token
    (pp.c's dyn_macro). Out of a macro expansion, the line and file of the invocation."
@@ -774,10 +802,12 @@
            (scr-udec (ldb (byte 32 0) (+ (if invoked (tk o0 i) (tk line i)) delta))))
           (t
            ;; "\"%s\"" in pp.c's buffer of 512 bytes: 511 at most, the closing quote cut too
-           (let ((n (if (= (pp lm-has fi) 1) (pp lm-nlen fi) (file-nlen fi))))
-             (declare (type (unsigned-byte 32) n))
+           (let* ((n (if (= (pp lm-has fi) 1) (pp lm-nlen fi) (file-nlen fi)))
+                  (skip (file-map fi n)))
+             (declare (type (unsigned-byte 32) n skip))
              (scr-byte 34)
-             (dotimes (k (min n 510))
+             (when (/= skip 0) (file-map-new (- (pp fmap-hit) 1)))
+             (loop for k from skip below (min n 510) do
                (scr-byte (if (= (pp lm-has fi) 1) (tx fnb (+ (pp lm-nstart fi) k)) (file-nbyte fi k))))
              (when (<= n 509) (scr-byte 34)))))
         (let ((d (tk-new reg)))
@@ -1041,7 +1071,8 @@
           do (when (< i +t0+) (setf (tk grp i) grp (tk o0 i) o0))
              (setf (tk fl i) (logior (tk fl i) +ctf-macro+)))
     (when (< body (tk atop))
-      (setf (tk fl body) (logior (logand (tk fl body) (logxor #xFF +ctf-space+)) (logand (tk fl nt) +ctf-space+))))
+      (setf (tk fl body) (logior (logand (tk fl body) (logxor #xFF +ctf-space+))
+                                      (logand (tk fl nt) (logior +ctf-space+ +ctf-bol+)))))
     (rd-push rb body (- (tk atop) body) (+ m 1) 0)))
 
 (defun expand-into (start n)
