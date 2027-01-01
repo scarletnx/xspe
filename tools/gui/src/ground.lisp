@@ -46,9 +46,9 @@
 
 (defconstant strip 64 "the wave's points, along it and across it")
 (defconstant widest 4096 "the columns of the widest picture")
-(defconstant room-dots (if (eq (build-value :input-host :none) :lv2_pad) 2073600 8294400)
-  "the largest picture: 3840 by 2160, or on the PS3, whose menu has 16 MiB for all, 1920 by 1080")
-(defconstant room-cols (if (eq (build-value :input-host :none) :lv2_pad) 2048 4096)
+(defconstant room-dots (min 8294400 (floor stage-size 8))
+  "largest picture derived from staging memory (half of stage-size at 4 bytes per dot, capped at 4K 3840x2160)")
+(defconstant room-cols widest
   "the widest picture in columns")
 
 ;;; a theme: red, green and blue at the lower left, the lower right, the upper left and the upper right

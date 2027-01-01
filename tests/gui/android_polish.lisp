@@ -374,6 +374,23 @@
       (when (= (ui-category ui) 2) (setq ok-r1 1))
       (xmb-event ui key-tab-prev)
       (when (= (ui-category ui) 1) (setq ok-l1 1))
+      ;; D-pad Up from top row hops onto the tab bar where Left/Right switch tabs, Down returns to games;
+      ;; D-pad Up from bottom row moves to top row first without leaving the grid.
+      (let ((ok-up 0) (ok-tr 0) (ok-tl 0) (ok-dn 0) (ok-bot 0))
+        (declare (type u32 ok-up ok-tr ok-tl ok-dn ok-bot))
+        (xmb-event ui key-up)
+        (when (and (= *bar-focus* 1) (= (ui-category ui) 1)) (setq ok-up 1))
+        (xmb-event ui key-right)
+        (when (and (= *bar-focus* 1) (= (ui-category ui) 2)) (setq ok-tr 1))
+        (xmb-event ui key-left)
+        (when (and (= *bar-focus* 1) (= (ui-category ui) 1)) (setq ok-tl 1))
+        (xmb-event ui key-down)
+        (when (and (= *bar-focus* 0) (= (ui-category ui) 1)) (setq ok-dn 1))
+        (xmb-event ui key-down)
+        (xmb-event ui key-up)
+        (when (and (= *bar-focus* 0) (= (aref (ui-cursor ui) (+ cat-games 1)) 1)) (setq ok-bot 1))
+        (ap-say-check "pad-up-tab-bar"
+                      (if (and (= ok-up 1) (= ok-tr 1) (= ok-tl 1) (= ok-dn 1) (= ok-bot 1)) 1 0)))
       (setq *pad-input* 0)
       (xmb-event ui key-right)
       (when (= (ui-category ui) 2) (setq ok-kb 1))

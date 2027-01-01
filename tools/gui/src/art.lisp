@@ -6,11 +6,8 @@
 ;;;; zero external libraries). Falls back cleanly to geometric console emblems and watermarks.
 (in-package :gui.xmb)
 
-(defconstant art-small-host
-  (if (or (eq (build-value :input-host :none) :lv2_pad)
-          (eq (build-value :platform :unix) :dos))
-      1 0)
-  "1 on memory-constrained console/DOS hosts")
+(defconstant art-small-host (if (< stage-size #x2000000) 1 0)
+  "1 when staging memory is below 32 MiB")
 (defconstant art-slots (if (= art-small-host 1) 4 16)
   "number of decoded RGBA thumbnails kept in the static LRU slab")
 (defconstant art-side (if (= art-small-host 1) 128 256)

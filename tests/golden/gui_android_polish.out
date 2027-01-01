@@ -20,5 +20,6 @@ android-shared-kit-wrap ok
 android-make-it-auto-fetch ok
 flat-default-and-mascot-mark ok
 res-4k-full-scale ok
+pad-up-tab-bar ok
 pad-home-grid-and-tabs ok
 [exit 0]
