@@ -277,8 +277,8 @@
 
 (defhost host-wmem-plain-p ((ea (unsigned-byte 64)) (len (unsigned-byte 64)) (write (unsigned-byte 8)))
          (unsigned-byte 8)
-  (declare (ignore ea len write))
-  1)
+  (declare (ignore write))
+  (if (or (= len 0) (<= (+ ea len) (ash 1 64))) 1 0))
 
 ;;; ---- byte order (docs/norm.md, topic 8) ----------------------------------------
 ;;;

@@ -2562,13 +2562,39 @@ uint8_t CTIL_N(host_mem_plain_p)(uint32_t ea, uint32_t len, uint8_t write)
 	(void)write;
 	if (len == 0u)
 		return 1u;
-	return (CTIL_N(mem) && (uint64_t)ea + (uint64_t)len - 1u <= (uint64_t)CTIL_MEM_TOP) ? 1u : 0u;
+	if ((uint64_t)ea + (uint64_t)len - 1u > (uint64_t)CTIL_MEM_TOP)
+		return 0u;
+#if defined(CTIL_MEM_LINED)
+	{
+		uint64_t at = ea, end = at + len;
+		uint32_t i;
+		for (i = 0; i < MEM_NLINES && at < end; i++)
+			if (at >= mem_lines[i].at && at - mem_lines[i].at < mem_lines[i].size)
+				at = (uint64_t)mem_lines[i].at + mem_lines[i].size;
+		if (at < end)
+			return 0u;
+	}
+#elif defined(CTIL_MEM_REGIONS)
+	{
+		uint32_t r0 = ea >> 28;
+		uint32_t r1 = (uint32_t)(((uint64_t)ea + (uint64_t)len - 1u) >> 28);
+		uint32_t r;
+		for (r = r0; r <= r1; r++) {
+			if (r > 15u || !(CTIL_MEM_REGIONS & (1u << r)))
+				return 0u;
+		}
+	}
+#else
+	if (!CTIL_N(mem))
+		return 0u;
+#endif
+	return 1u;
 }
 
 uint8_t CTIL_N(host_wmem_plain_p)(uint64_t ea, uint64_t len, uint8_t write)
 {
-	(void)ea, (void)len, (void)write;
-	return 0u;
+	(void)ea, (void)write;
+	return len == 0u ? 1u : 0u;
 }
 
 /* the generation of guest memory (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN): it cannot be told here */

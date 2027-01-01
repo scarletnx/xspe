@@ -62,12 +62,12 @@
         (vec (logand (ash flags -8) #xFF)))
     (declare (type u8 is-copy wide) (type u32 vec))
     (unless (rec-idiom-range-plain-p dst k wide 1)
-      (return-from rec-idiom-check 0))
+      (return-from rec-idiom-check (the u32 0)))
     (when (= is-copy 1)
       (unless (rec-idiom-range-plain-p src k wide 0)
-        (return-from rec-idiom-check 0)))
+        (return-from rec-idiom-check (the u32 0))))
     (host-rec-count-add +rec-count-idiom-groups+ (rec-idiom-count-groups k vec))
-    1))
+    (the u32 1)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *jid-host-specs*

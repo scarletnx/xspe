@@ -7205,7 +7205,7 @@ uint8_t CTIL_N(host_mem_plain_p)(uint32_t ea, uint32_t len, uint8_t write)
 		if (wmem_noaccess_any(p0, p1))
 			return 0u;
 		if (write != 0u && __atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u &&
-		    ((__atomic_load_n(&wmem_arming_seq, __ATOMIC_ACQUIRE) & 1u) != 0u || wmem_armed_any(p0, p1)))
+		    wmem_any_armed_or_arming(p0, p1))
 			return 0u;
 	}
 	return 1u;
@@ -7244,12 +7244,9 @@ uint8_t CTIL_N(host_wmem_plain_p)(uint64_t ea, uint64_t len, uint8_t write)
 		return 0u;
 	if (wmem_noaccess_any(p0, p1))
 		return 0u;
-	if (write != 0u && __atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u) {
-		if (p1 >= WMEM_WATCH_BITSET_PAGES ||
-		    (__atomic_load_n(&wmem_arming_seq, __ATOMIC_ACQUIRE) & 1u) != 0u ||
-		    wmem_armed_any(p0, p1))
-			return 0u;
-	}
+	if (write != 0u && __atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u &&
+	    wmem_any_armed_or_arming(p0, p1))
+		return 0u;
 	return 1u;
 #endif
 }

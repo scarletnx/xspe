@@ -247,8 +247,8 @@ uint8_t CTIL_N(host_mem_plain_p)(uint32_t ea, uint32_t len, uint8_t write)
 
 uint8_t CTIL_N(host_wmem_plain_p)(uint64_t ea, uint64_t len, uint8_t write)
 {
-	(void)ea, (void)len, (void)write;
-	return 0u;
+	(void)ea, (void)write;
+	return len == 0u ? 1u : 0u;
 }
 
 /* ---- the command line: the options' file's, then the system's ---- */

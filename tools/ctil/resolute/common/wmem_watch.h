@@ -177,6 +177,20 @@ static inline int wmem_fast_armed_check(uint64_t sp0, uint64_t sp1)
 	return __atomic_load_n(&wmem_arming_seq, __ATOMIC_ACQUIRE) == s0;
 }
 
+/* Lock-free seqlock check matching wmem_fast_armed_check: returns 1 when any 4 KiB page
+ * in [sp0, sp1] is armed, past WMEM_WATCH_BITSET_PAGES, or an arming/rollback sequence
+ * is in flight or completed mid-check. */
+static inline int wmem_any_armed_or_arming(uint64_t sp0, uint64_t sp1)
+{
+	wmem_watch_word s0 = __atomic_load_n(&wmem_arming_seq, __ATOMIC_ACQUIRE);
+	if ((s0 & (wmem_watch_word)1u) != 0u)
+		return 1;
+	if (sp1 >= WMEM_WATCH_BITSET_PAGES || wmem_armed_any(sp0, sp1))
+		return 1;
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	return __atomic_load_n(&wmem_arming_seq, __ATOMIC_ACQUIRE) != s0;
+}
+
 static inline void wmem_armed_clear_range(uint64_t pa, uint64_t bytes)
 {
 	uint64_t p0, p1, k;

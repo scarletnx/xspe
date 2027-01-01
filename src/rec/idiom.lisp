@@ -1453,7 +1453,7 @@
 (defparameter *rec-idiom-probes* 0
   "count of blocks that passed the O(1) Pass-1 feature-bitmask gate and entered idiom matching")
 
-(defmacro define-rec-idiom (prefix &key isa decode)
+(defmacro define-rec-idiom (prefix &key isa decode &environment env)
   "Generate a zero-allocation compile-time DEFINSN-derived JIT loop-idiom matcher
    (PREFIX-MATCH-WORDS pc n words) and translator hook (PREFIX-TRY-EMIT pc n) for ISA."
   (let* ((ctrl (find-control isa nil))
@@ -1461,8 +1461,17 @@
                  (isel::guest-insn-bytes isa) 4))
          (delay (or (and (integerp (getf ctrl :delay)) (getf ctrl :delay)) 0))
          (mem (core::find-mem (core::isa-state (core::find-isa isa)) nil))
-         (wide-p (if (and mem (getf mem :space) (null (getf mem :slot))) 1 0))
-         (bus-p (and mem (getf mem :bus) t))
+         (wide-p (if (or (and mem (getf mem :space) (null (getf mem :slot)))
+                         (core::mem-wide-p))
+                     1 0))
+         (bus-p (and mem
+                     (or (core::mem-bus mem env)
+                         (getf mem :busmap)
+                         (getf mem :slot)
+                         (getf mem :host-map)
+                         (getf mem :write-hook-explicit)
+                         (getf mem :write-filter))
+                     t))
          (wt (rec-word-type isa ib))
          (step-fn (rjid-sym prefix "STEP"))
          (match-fn (rjid-sym prefix "MATCH-WORDS"))
