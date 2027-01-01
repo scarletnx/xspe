@@ -174,6 +174,12 @@
          (declare (type (unsigned-byte 32) mark-a mark-b))
          (when (and (/= mark-a #xFFFFFFFF) (/= mark-b #xFFFFFFFF)
                     (or (> mark-a 0) (> mark-b 0)))
+           ;; Only the operand without a query mark comes from guest memory.
+           (when (= mark-a 0) (mx-before-read a 8))
+           (when (= mark-b 0) (mx-before-read (wrap 64 (+ a 16)) 8))
+           ;; A readback may have retired the other operand's query.
+           (when (or (> mark-a *mx-zpass-n*) (> mark-b *mx-zpass-n*))
+             (return-from mx-try-gpu-condition nil))
            (let ((prev-a (if (> mark-a 0)
                              0
                              (logior (the (unsigned-byte 64) (mx-read32 a))
