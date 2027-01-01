@@ -29,6 +29,7 @@
     (host-declare fn-trap (name-of "trap" t) +ty-void+ p p)
     (host-declare fn-errno (name-of "errno_at" t) (type-ptr +ty-i32+))
     (host-declare fn-memcpy (name-of "memcpy") p p p +ty-u64+)
+    (host-declare fn-memset (name-of "memset") p p +ty-i32+ +ty-u64+)
     (host-declare fn-div128 (name-of "div128_at" t) +ty-void+ p +ty-u64+ +ty-u64+ +ty-u64+ +ty-u64+ +ty-i32+ +ty-i32+))
   (cb failed))
 

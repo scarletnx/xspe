@@ -70,6 +70,7 @@ if(XSPE_HAVE_I486)
         list(APPEND rec_vr_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     string(REPLACE ";" "\\;" rec_vr_cc "-DCC=${CMAKE_C_COMPILER};-m32;-march=i486")
+    list(APPEND rec_vr_cc -DNO_IMAGE=ON)
     add_test(NAME rec_vr4300_i486
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_vr4300_i486.rsp -DPREFIX=${XSPE_PREFIX} ${rec_vr_cc}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower

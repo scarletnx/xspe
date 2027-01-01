@@ -66,13 +66,18 @@ static char *said(const char *name)
 static void made(uint64_t why)
 {
 	char *fn, *name, *text;
+	const char *line = piece.p;
+	uint32_t n;
 	if (!why)
 		return;
+	for (n = (uint32_t)run("CBC-SAYS", 1); n > 1 && strchr(line, '\n'); n--)
+		line = strchr(line, '\n') + 1;
 	fn = said("CBC-FAIL-FN");
 	name = said("CBC-FAIL-NAME");
 	text = said("CBC-FAIL-TEXT");
-	ctil_error(ABSENT, "--emit-cbc: %s%s%s (%u) in %s, line %u of its text", text, *name ? " " : "", name,
-		   (unsigned)run("CBC-SAYS", 0), *fn ? fn : "the declarations", (unsigned)run("CBC-SAYS", 1));
+	ctil_error(ABSENT, "--emit-cbc: %s%s%s (%u) in %s, line %u of its text: %.*s", text, *name ? " " : "", name,
+		   (unsigned)run("CBC-SAYS", 0), *fn ? fn : "the declarations", (unsigned)run("CBC-SAYS", 1),
+		   (int)(strcspn(line, "\n") > 200 ? 200 : strcspn(line, "\n")), line);
 }
 
 static void feed(const char *s)
@@ -96,21 +101,61 @@ static void feed_free(sbuf *s)
  * writes (lower_form), and the workers of independent loops */
 static void declare_known(sbuf *b)
 {
-	static const char *const one[] = {"exp", "sin", "cos", "tan", "asin", "acos", "atan", "log", "log2", "log10", "sqrt"};
+	static const char *const one[] = {"exp", "sin", "cos", "tan", "asin", "acos", "atan", "log", "log2", "log10", "sqrt",
+					 "floor", "ceil", "trunc", "fabs"};
 	static const char *const two[] = {"atan2", "pow"};
+	static const char *const runtime[] = {
+#define T_V(T) #T
+#define T_W(T) PFX #T
+#define RV(R, N, P) "extern " #R " " PFX #N #P ";\n",
+#define RW1(K, R, N, KA, TA) "extern " T_##K(R) " " PFX #N "(" T_##KA(TA) ");\n",
+#define RW2(K, R, N, KA, TA, KB, TB) "extern " T_##K(R) " " PFX #N "(" T_##KA(TA) ", " T_##KB(TB) ");\n",
+#define RW3(K, R, N, KA, TA, KB, TB, KC, TC)                                                                            \
+	"extern " T_##K(R) " " PFX #N "(" T_##KA(TA) ", " T_##KB(TB) ", " T_##KC(TC) ");\n",
+#define RW4(K, R, N, KA, TA, KB, TB, KC, TC, KD, TD)                                                                    \
+	"extern " T_##K(R) " " PFX #N "(" T_##KA(TA) ", " T_##KB(TB) ", " T_##KC(TC) ", " T_##KD(TD) ");\n",
+#define RW5(K, R, N, KA, TA, KB, TB, KC, TC, KD, TD, KE, TE)                                                            \
+	"extern " T_##K(R) " " PFX #N "(" T_##KA(TA) ", " T_##KB(TB) ", " T_##KC(TC) ", " T_##KD(TD) ", "               \
+		  T_##KE(TE) ");\n",
+#define RW6(K, R, N, KA, TA, KB, TB, KC, TC, KD, TD, KE, TE, KF, TF)                                                    \
+	"extern " T_##K(R) " " PFX #N "(" T_##KA(TA) ", " T_##KB(TB) ", " T_##KC(TC) ", " T_##KD(TD) ", "               \
+		  T_##KE(TE) ", " T_##KF(TF) ");\n",
+#define RW7(K, R, N, KA, TA, KB, TB, KC, TC, KD, TD, KE, TE, KF, TF, KG, TG)                                            \
+	"extern " T_##K(R) " " PFX #N "(" T_##KA(TA) ", " T_##KB(TB) ", " T_##KC(TC) ", " T_##KD(TD) ", "               \
+		  T_##KE(TE) ", " T_##KF(TF) ", " T_##KG(TG) ");\n",
+#define RW8(K, R, N, KA, TA, KB, TB, KC, TC, KD, TD, KE, TE, KF, TF, KG, TG, KH, TH)                                    \
+	"extern " T_##K(R) " " PFX #N "(" T_##KA(TA) ", " T_##KB(TB) ", " T_##KC(TC) ", " T_##KD(TD) ", "               \
+		  T_##KE(TE) ", " T_##KF(TF) ", " T_##KG(TG) ", " T_##KH(TH) ");\n",
+#include "../resolute/common/rtcalls.def"
+	};
 	size_t i;
 	sb_add(b, "struct ctil_state_var { const char *name; void *addr; size_t size; };\n"
 		  "typedef struct { " PFX "u128 lo, hi; } " PFX "u256;\n"
 		  "typedef struct { " PFX "u256 lo, hi; } " PFX "u512;\n"
-		  "extern void abort(void);\n");
+		  "extern void abort(void);\nextern size_t strlen(const char *s);\n"
+		  "extern void *" PFX "valloc(size_t bytes);\n"
+		  "extern void " PFX "host_mem_get(uint8_t *dst, uint32_t ea, uint32_t n);\n"
+		  "extern void " PFX "host_mem_put(const uint8_t *src, uint32_t ea, uint32_t n);\n");
+	for (i = 0; i < sizeof runtime / sizeof *runtime; i++)
+		sb_add(b, runtime[i]);
 	for (i = 0; i < sizeof one / sizeof *one; i++)
 		sb_printf(b, "extern double %s(double);\nextern float %sf(float);\n", one[i], one[i]);
 	for (i = 0; i < sizeof two / sizeof *two; i++)
 		sb_printf(b, "extern double %s(double, double);\nextern float %sf(float, float);\n", two[i], two[i]);
 	sb_add(b, "extern void " PFX "host_par_for(void *fn, void *ctx, uint32_t n);\n"
 		  "extern uint32_t " PFX "host_par_worker(void);\n"
-		  "#define CTIL_PAR_FOR(fn, ctx, n) " PFX "host_par_for((fn), (ctx), (n))\n"
-		  "#define CTIL_PAR_WORKER() " PFX "host_par_worker()\n");
+		  "#define CTIL_PAR_FOR " PFX "host_par_for\n"
+		  "#define CTIL_PAR_WORKER " PFX "host_par_worker\n"
+		  "#define CTIL_MEMO_LOAD *\n"
+		  "extern const char *" PFX "about(int what);\n"
+		  "extern uint64_t " PFX "host_universal_time(void);\n"
+		  "extern const char *" PFX "host_homedir(void);\n"
+		  "#define CTIL_LISP_IMPL_TYPE " PFX "about(0)\n"
+		  "#define CTIL_LISP_IMPL_VERSION " PFX "about(1)\n"
+		  "#define CTIL_SOFTWARE_TYPE " PFX "about(2)\n"
+		  "#define CTIL_SOFTWARE_VERSION " PFX "about(3)\n"
+		  "#define CTIL_MACHINE_TYPE " PFX "about(4)\n"
+		  "#define CTIL_MACHINE_VERSION " PFX "about(5)\n");
 }
 
 /* the host's functions, each with its type (DEFHOST) */
@@ -120,15 +165,17 @@ static void declare_hosts(sbuf *b)
 	if (sym == ABSENT || !(SYM_FLAGS(sym) & SF_BOUND))
 		return;
 	for (h = SYM_VALUE(sym); CONSP(h); h = CDR(h)) {
-		L e = CAR(h), params = car(CDR(e)), rt = car(CDR(CDR(e)));
-		const char *name = SYM_NAME(CAR(e));
+		L e = CAR(h);
+		host_sig s;
 		if (host_entry(CAR(e)) != e)
 			continue; /* declared again after this */
-		sb_printf(b, "extern %s %s(", rt == NIL ? "void" : lt_ctype(lt_parse(rt, e)),
-			  mangle(PFX "host_", !strncmp(name, "HOST-", 5) ? make_symbol(name + 5) : CAR(e)));
-		for (p = params; CONSP(p); p = CDR(p))
-			sb_printf(b, "%s%s", p == params ? "" : ", ", lt_ctype(lt_parse(car(CDR(CAR(p))), e)));
-		sb_add(b, params == NIL ? "void);\n" : ");\n");
+		if (CONSP(CDR(CDR(CDR(e)))) && os_plist_get(car(CDR(CDR(CDR(e)))), ":EXTERN") != NIL)
+			continue; /* a function of the system by its own name (os_externs_out) */
+		host_signature(e, &s);
+		sb_printf(b, "extern %s %s(", s.result == NIL ? "void" : lt_ctype(host_type_parse(s.result, s.word_bits, e)), s.name);
+		for (p = s.params; CONSP(p); p = CDR(p))
+			sb_printf(b, "%s%s", p == s.params ? "" : ", ", lt_ctype(host_param_type(&s, CAR(p), e)));
+		sb_add(b, s.params == NIL ? "void);\n" : ");\n");
 	}
 }
 
@@ -146,8 +193,9 @@ void cbc_program(FILE *out, lowered *p)
 	nwords = 0;
 	made(run("CBC-START", 0));
 	declare_known(&b);
+	if (os_externs_out.p)
+		sb_add(&b, os_externs_out.p);
 	/* the structs first: a host's function can take one */
-	pass_preamble(tmp);
 	emit_declarations(tmp, p);
 	if (fflush(tmp) != 0 || ferror(tmp))
 		ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");

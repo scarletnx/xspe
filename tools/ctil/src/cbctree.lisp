@@ -117,7 +117,7 @@
   (fat +cb-fns+ (unsigned-byte 64)) (fhost +cb-fns+)
   (npar) (par +cb-params+)
   ;; what of the host's the generator calls itself
-  (fn-trap) (fn-memcpy) (fn-div128) (fn-errno)
+  (fn-trap) (fn-memcpy) (fn-memset) (fn-div128) (fn-errno)
   ;; the function that runs before all others, 0 for none
   (fn-first)
   ;; the function that is made: its number, its nodes, its variables, its labels
@@ -125,6 +125,7 @@
   (nnode) (op +cb-nodes+ (unsigned-byte 8)) (fl +cb-nodes+ (unsigned-byte 8)) (ty +cb-nodes+ (unsigned-byte 16))
   (na +cb-nodes+) (nb +cb-nodes+) (nx +cb-nodes+) (nv +cb-nodes+ (unsigned-byte 64))
   (nvar) (vty +cb-vars+) (vflag +cb-vars+) (vat +cb-vars+)
+  (vlen +cb-vars+)                      ; the variable that says how many elements of this array there are, 0 for all
   (nlabel)
   ;; the most nodes a function had
   (most-nodes))
@@ -361,7 +362,7 @@
   (declare (type u32 ty flags))
   (let ((v (cb-take nvar +cb-vars+ 7)))
     (declare (type u32 v))
-    (setf (cb vty v) ty (cb vat v) 0
+    (setf (cb vty v) ty (cb vat v) 0 (cb vlen v) 0
           (cb vflag v) (if (or (type-reg-p ty) (= ty +ty-u128+)) flags (logior flags +vf-mem+)))
     v))
 
@@ -548,6 +549,12 @@
         ;; C holds or the trap B
         ((and (= (cb op a) +n-none+) (= (cb op b) +n-check+) (const-p (cb na b)))
          (n-check c (cb nb b) (wrap 32 (cb nv b))))
+        ;; a value that no register holds is made in its place
+        ((not (or (type-reg-p ty) (= ty +ty-void+) (= ty +ty-u128+)))
+         (let ((v (var-new ty +vf-temp+)))
+           (declare (type u32 v))
+           (n-let v (n-none)
+                  (n-comma (node3 +n-cond+ +ty-void+ c (n-set (n-local v) a) (n-set (n-local v) b)) (n-local v)))))
         (t (node3 +n-cond+ ty c a b))))
 
 (defun n-comma (a b)
@@ -581,7 +588,9 @@
 
 (defun n-bits (a ty)
   (declare (type u32 a ty))
-  (node1 +n-bits+ ty a 0))
+  (if (or (const-p a) (= (cb op a) +n-flit+))
+      (if (type-flt-p ty) (node +n-flit+ ty 0 0 (cb nv a)) (n-const (cb nv a) ty))
+      (node1 +n-bits+ ty a 0)))
 
 (defun n-none () (node +n-none+ +ty-void+ 0 0 0))
 

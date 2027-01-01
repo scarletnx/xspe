@@ -1694,7 +1694,7 @@ CTIL_INLINE uint8_t CTIL_N(host_wmem_cas64)(uint64_t ea, uint64_t old, uint64_t 
 #define CTIL_RMW_NATIVE 1
 #endif
 #define CTIL_RMW_FN(N, T, S, LE)                                                                                \
-	static inline T CTIL_N(host_wmem_rmw##N)(uint64_t ea, uint8_t op, T v, T c)                             \
+	CTIL_INLINE T CTIL_N(host_wmem_rmw##N)(uint64_t ea, uint8_t op, T v, T c)                               \
 	{                                                                                                       \
 		uint8_t *raw = NULL;                                                                            \
 		int ok = 0;                                                                                     \
