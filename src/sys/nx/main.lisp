@@ -696,6 +696,9 @@
 
 (nx-define-gpu-summary)
 
+(defmacro nx-kept-save ()
+  (let ((f (and (find-package :rec) (find-symbol "REC-A57-KEEP-SAVE" :rec)))) (when (and f (fboundp f)) (list f))))
+
 (defun machine-summary (real-us)
   (declare (type u64 real-us) (ignorable real-us))
   (nx-stall-pending)
@@ -706,6 +709,7 @@
   (nx-gpu-summary)
   (say 0 "run: instructions " (udec *nx-insns*) ", frames " (udec (nx-frames)))
   (nx-say-idle-skip)
+  (nx-kept-save)
   (rec-say-summary))
 
 (define-machine-entry)
