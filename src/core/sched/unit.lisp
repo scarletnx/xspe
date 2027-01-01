@@ -405,6 +405,13 @@
            ,@(when threaded `((sched-lock-leave)))
            nil)
          (defmacro ,(s "~A-THREADED-P") () ',threaded)
+         (defmacro ,(s "~A-CAN-ENQUEUE-P") ()
+           "With the lock held, can the caller queue one item without starting a worker, waiting or running it inline?"
+           ',(and threaded
+                  `(and ,(unit-worker-active-form thread)
+                        (= (aref *unit-host* (aref *unit-worker* ,(unit-number name))) 1)
+                        (< ,(s "*~A-Q-COUNT*") ,cap)
+                        (not ,defer))))
          (defmacro ,(s "~A-SIDE-P") () ',defer)
          (defmacro ,(s "~A-THREAD-REST") () ',(and threaded `(when (or ,threaded (/= ,flying 0) (/= ,busy 0)) (,(s "~A-WAIT")))))
          (defmacro ,(s "~A-SYNC") () ',(and threaded `(when (or ,threaded (/= ,flying 0) (/= ,busy 0)) (,(s "~A-WAIT")))))

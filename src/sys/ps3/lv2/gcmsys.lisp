@@ -802,6 +802,17 @@
              (gcm-service-inline)))
         (t (gcm-service-inline)))))
 
+(defun gcm-kick-before-sleep ()
+  "The caller holds the machine lock. Hand a pending PUT to the worker
+   directly. Leave inline work and a full stream to the platform loop so
+   the sleeping thread never has to draw or wait for queue space."
+  (when (and (sched-host-mode-p) (/= *gcm-control* 0)
+             (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4))))
+    (if (rsx-work-can-enqueue-p)
+        (gcm-service-kick)
+        (sched-lock-signal thread-max)))
+  nil)
+
 (defun gcm-service ()
   "Synchronous RSX FIFO drain -> its status (+RSX-IDLE+ when caught up). In host-threaded mode
    offloads RSX drawing to the RSX worker thread and releases sched_lock while waiting via

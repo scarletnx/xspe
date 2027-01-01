@@ -15,6 +15,10 @@ ok 3b the unit's place before
 ok 3b calls owed inline are made once the unit has its thread
 ok 3c the thread's looks are no samples
 ok 3c inline looks are no samples
+ok pending PUT queued once before the sleeper yields
+ok worker publishes reference without a platform tick
+ok sleep leaves lazy worker startup to the platform
+ok platform publishes reference after worker start fails
 ok failed-start test armed rsx-work-thread = 1
 ok failed lazy start falls back inline and delivers queue/flip/user handlers
 ok failed lazy start falls back inline and delivers LV2 events

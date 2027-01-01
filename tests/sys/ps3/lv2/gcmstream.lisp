@@ -323,8 +323,49 @@
         (setq *rsx-work-work-ns* 0 *rsx-work-work-samples* 0)
         (sched-lock-leave)))
 
+    ;; A flush is a PUT store. The first sleep hands it to the worker
+    ;; before another platform tick. Further polls coalesce at the tail.
+    (setup-4core-host 0)
+    (gcm-unit-prepare)
+    (let ((cpu (make-cpu)) (*thr-current* 0))
+      (sched-lock-enter +sched-lc-unit-sync+)
+      (setq *sched-stop* sched-stop-running)
+      (call cpu (hle-module "cellGcmSys") (compute-nid "_cellGcmInitBody") #x200700 #x10000 #x100000 #x30100000)
+      (pump-rsx-unit-16)
+      (let* ((start #x4000)
+             (end (rsx-emit-method1 *gcm-rsx* start #x50 17)))
+        (mem-write 32 (+ *gcm-control* 4) start)
+        (mem-write 32 *gcm-control* end)
+        (sc cpu 141 0)
+        (sc cpu 141 30)
+        (check "pending PUT queued once before the sleeper yields"
+               (list *rsx-work-q-count* (mem-read 32 (+ *gcm-control* 4)))
+               (list 1 start))
+        (pump-rsx-unit-16)
+        (check "worker publishes reference without a platform tick"
+               (list *rsx-work-q-count* (mem-read 32 (+ *gcm-control* 8)))
+               (list 0 17)))
+      (sched-lock-leave))
+
     ;; 4. Failed lazy host-sched-start fallback (-1) delivers RSX flip/queue/user handlers and LV2 events
     (setf (symbol-function 'sched::host-sched-start) (lambda (who) (declare (ignore who)) -1))
+    ;; With no worker yet, a sleeper must leave the first kick to the
+    ;; platform. If that start fails, only the platform drains inline.
+    (let ((cpu (make-cpu)) (*thr-current* 0))
+      (sched-lock-enter +sched-lc-unit-sync+)
+      (setf (aref *unit-host* (aref *unit-worker* 16)) 0)
+      (let* ((start (mem-read 32 *gcm-control*))
+             (end (rsx-emit-method1 *gcm-rsx* start #x50 23)))
+        (mem-write 32 *gcm-control* end)
+        (sc cpu 141 0)
+        (check "sleep leaves lazy worker startup to the platform"
+               (list *rsx-work-thread* *rsx-work-q-count* (mem-read 32 (+ *gcm-control* 8)))
+               '(1 0 17))
+        (gcm-service-kick)
+        (check "platform publishes reference after worker start fails"
+               (list *rsx-work-thread* *rsx-work-q-count* (mem-read 32 (+ *gcm-control* 8)))
+               '(0 0 23)))
+      (sched-lock-leave))
     ;; 4a. Without LV2 event queue: queue, flip, and user handlers all delivered via *gcm-rsx*
     (setup-4core-host 0)
     (gcm-unit-prepare)
