@@ -350,36 +350,42 @@
   ;;; ---- Guest flag producer discovery & SAT proof (from plans + DEFINSN + host adapter) -------
 
   (defun fb-plan-to-expr (plan okind op-width)
-    "Convert a scalar subplan PLAN (operand kind OKIND) into its symbolic expression over guest leaves, or nil."
-    (cond
-      ((null plan) nil)
-      ((eq (car plan) :leaf)
-       (let ((x (second plan)))
-         (cond ((integerp x)
-                (if (and (consp okind) (eq (car okind) :imm) (eq (third okind) :sext))
-                    (isel::simp `(wrap ,op-width (sext ,(second okind) (wrap ,(second okind) ,x))))
-                    (isel::simp `(wrap ,op-width ,x))))
-               ((and (consp x) (eq (car x) :reg)) `(wrap ,op-width ,x))
-               ((and (consp x) (member (car x) '(:slot :rf :mem :pool))) nil)
-               (t (if (and (consp okind) (eq (car okind) :imm) (eq (third okind) :sext))
-                      (isel::simp `(wrap ,op-width (sext ,(second okind) (wrap ,(second okind) ,x))))
-                      (isel::simp `(wrap ,op-width ,x)))))))
-      ((eq (car plan) :op)
-       (let* ((op (second plan))
-              (tile (and (or (symbolp op) (stringp op)) (safe-tile-of op)))
-              (params (and tile (getf tile :params)))
-              (cokinds (fourth plan))
-              (children (cddddr plan)))
-         (when (and tile (not (getf tile :mem)) (not (getf tile :traps)) (= (length params) (length children)))
-           (let ((cvals (loop for c in children for ck in cokinds
-                              for v = (fb-plan-to-expr c ck op-width)
-                              unless v do (return nil)
-                              collect (if (and (consp ck) (eq (car ck) :imm))
-                                          (fb-host-imm-operand-value ck v)
-                                          v))))
-             (when cvals
-               (isel::simp (sublis (mapcar #'cons params cvals) (getf tile :body))))))))
-      (t nil)))
+    "Convert a scalar subplan PLAN (operand kind OKIND) into its symbolic expression over guest leaves, or nil.
+     Child subplans are evaluated at full 64-bit scalar width so each tile's :body applies its own width;
+     OP-WIDTH wrapping is applied only to the top-level operand."
+    (labels ((eval-node (p ok)
+               (cond
+                 ((null p) nil)
+                 ((eq (car p) :leaf)
+                  (let ((x (second p)))
+                    (cond ((integerp x)
+                           (if (and (consp ok) (eq (car ok) :imm) (eq (third ok) :sext))
+                               (isel::simp `(wrap 64 (sext ,(second ok) (wrap ,(second ok) ,x))))
+                               (isel::simp `(wrap 64 ,x))))
+                          ((and (consp x) (eq (car x) :reg)) `(wrap 64 ,x))
+                          ((and (consp x) (member (car x) '(:slot :rf :mem :pool))) nil)
+                          (t (if (and (consp ok) (eq (car ok) :imm) (eq (third ok) :sext))
+                                 (isel::simp `(wrap 64 (sext ,(second ok) (wrap ,(second ok) ,x))))
+                                 (isel::simp `(wrap 64 ,x)))))))
+                 ((eq (car p) :op)
+                  (let* ((op (second p))
+                         (tile (and (or (symbolp op) (stringp op)) (safe-tile-of op)))
+                         (params (and tile (getf tile :params)))
+                         (cokinds (fourth p))
+                         (children (cddddr p)))
+                    (when (and tile (not (getf tile :mem)) (not (getf tile :traps)) (= (length params) (length children)))
+                      (let ((cvals (loop for c in children for ck in cokinds
+                                         for v = (eval-node c ck)
+                                         unless v do (return nil)
+                                         collect (if (and (consp ck) (eq (car ck) :imm))
+                                                     (fb-host-imm-operand-value ck v)
+                                                     v))))
+                        (when cvals
+                          (isel::simp (sublis (mapcar #'cons params cvals) (getf tile :body))))))))
+                 (t nil))))
+      (let ((raw (eval-node plan okind)))
+        (when raw
+          (isel::simp `(wrap ,op-width ,raw))))))
 
   (defun fb-expand-plan-statics (plan &optional (depth 0))
     "Expand nested (:static TEST THEN ELSE) nodes in PLAN into ((extra-guards . plain-plan) ...)."
@@ -561,15 +567,12 @@
                                          guards assume)
                          0)))))))))
 
-  (defun fb-strip-wrap (e)
-    (if (and (consp e) (eq (car e) 'wrap) (= (length e) 3)) (third e) e))
-
-  (defun fb-strip-sext-wrap (e)
-    "Unwrap outer (wrap W ...) and (sext K (wrap K ...)) to expose raw immediate leaf expression."
-    (let ((x (fb-strip-wrap e)))
-      (if (and (consp x) (eq (car x) 'sext) (= (length x) 3))
-          (fb-strip-wrap (third x))
-          x)))
+  (defun fb-strip-wrap (e op-width)
+    "Strip an outer (wrap W X) only when W >= OP-WIDTH (never stripping a narrower truncation)."
+    (if (and (consp e) (eq (car e) 'wrap) (= (length e) 3)
+             (integerp (second e)) (>= (second e) op-width))
+        (third e)
+        e))
 
   (defun fb-norm-regs (expr)
     "Normalize 3-element (:reg file idx) -> 2-element (:reg idx) to match plan leaves."
@@ -578,11 +581,41 @@
            (list :reg (fb-norm-regs (third expr))))
           (t (cons (car expr) (mapcar #'fb-norm-regs (cdr expr))))))
 
+  (defun fb-expr-uwidth (e fwidths)
+    "Exact upper bound on unsigned bit-width of provably non-negative E given FWIDTHS, or nil."
+    (cond
+      ((integerp e) (and (>= e 0) (integer-length e)))
+      ((symbolp e) (cdr (assoc e fwidths :test #'eq)))
+      ((consp e)
+       (case (car e)
+         (wrap (let ((w (second e)) (uw (fb-expr-uwidth (third e) fwidths)))
+                 (when (integerp w) (if uw (min w uw) w))))
+         (ash (let ((uw (fb-expr-uwidth (second e) fwidths))
+                    (sh (third e)))
+                (when uw
+                  (cond
+                    ((and (integerp sh) (>= sh 0)) (+ uw sh))
+                    ((and (consp sh) (eq (car sh) '*) (= (length sh) 3)
+                          (integerp (second sh)) (>= (second sh) 0))
+                     (let ((sw (fb-expr-uwidth (third sh) fwidths)))
+                       (when (and sw (<= sw 4))
+                         (+ uw (* (second sh) (1- (ash 1 sw)))))))
+                    ((and (consp sh) (eq (car sh) '*) (= (length sh) 3)
+                          (integerp (third sh)) (>= (third sh) 0))
+                     (let ((sw (fb-expr-uwidth (second sh) fwidths)))
+                       (when (and sw (<= sw 4))
+                         (+ uw (* (third sh) (1- (ash 1 sw)))))))))))
+         (logand (let ((a (fb-expr-uwidth (second e) fwidths))
+                       (b (fb-expr-uwidth (third e) fwidths)))
+                   (cond ((and a b) (min a b)) (a a) (b b) (t nil))))
+         (logior (let ((a (fb-expr-uwidth (second e) fwidths))
+                       (b (fb-expr-uwidth (third e) fwidths)))
+                   (when (and a b) (max a b))))))))
+
   (defun fb-clean-field-masks (expr fwidths)
-    "Simplify redundant (sext k F), (wrap k F), and (logand F mask) on bounded guest fields F using FWIDTHS."
-    (labels ((fwidth (x)
-               (and (symbolp x) (cdr (assoc x fwidths :test #'eq))))
-             (walk (e)
+    "Simplify redundant (sext k X), (wrap k X), and (logand X mask) on provably bounded unsigned guest
+     expressions X using FWIDTHS (strictly preserving sign-extension when X's width can reach bit k-1)."
+    (labels ((walk (e)
                (cond
                  ((or (atom e) (eq (car e) 'quote)) e)
                  (t
@@ -590,23 +623,25 @@
                          (args (mapcar #'walk (cdr e))))
                     (cond
                       ((and (eq op 'sext) (= (length args) 2) (integerp (first args)))
-                       (let ((fw (fwidth (second args))))
+                       (let ((fw (fb-expr-uwidth (second args) fwidths)))
                          (if (and fw (< fw (first args)))
                              (second args)
                              (cons op args))))
                       ((and (eq op 'wrap) (= (length args) 2) (integerp (first args)))
-                       (let ((fw (fwidth (second args))))
+                       (let ((fw (fb-expr-uwidth (second args) fwidths)))
                          (if (and fw (<= fw (first args)))
                              (second args)
                              (cons op args))))
                       ((and (eq op 'logand) (= (length args) 2))
                        (let ((a (first args)) (b (second args)))
                          (cond
-                           ((and (integerp b) (fwidth a)
-                                 (= (logand b (1- (ash 1 (fwidth a)))) (1- (ash 1 (fwidth a)))))
+                           ((and (integerp b) (fb-expr-uwidth a fwidths)
+                                 (= (logand b (1- (ash 1 (fb-expr-uwidth a fwidths))))
+                                    (1- (ash 1 (fb-expr-uwidth a fwidths)))))
                             a)
-                           ((and (integerp a) (fwidth b)
-                                 (= (logand a (1- (ash 1 (fwidth b)))) (1- (ash 1 (fwidth b)))))
+                           ((and (integerp a) (fb-expr-uwidth b fwidths)
+                                 (= (logand a (1- (ash 1 (fb-expr-uwidth b fwidths))))
+                                    (1- (ash 1 (fb-expr-uwidth b fwidths)))))
                             b)
                            (t (cons op args)))))
                       (t (cons op args))))))))
@@ -630,10 +665,8 @@
            (gexpr (fb-clean-field-masks (fb-norm-regs gexpr) isel::*field-widths*))
            (sa (fb-clean-field-masks (isel::simp (fb-norm-regs expr-a)) isel::*field-widths*))
            (sb (fb-clean-field-masks (isel::simp (fb-norm-regs expr-b)) isel::*field-widths*))
-           (ua (fb-strip-wrap sa))
-           (ub (fb-strip-wrap sb))
-           (ra (fb-strip-sext-wrap sa))
-           (rb (fb-strip-sext-wrap sb))
+           (ua (fb-strip-wrap sa op-width))
+           (ub (fb-strip-wrap sb op-width))
            (subs nil))
       (flet ((add-sub (pat rep)
                (unless (or (integerp pat) (assoc pat subs :test #'equal))
@@ -665,11 +698,7 @@
         (when (and (not (integerp ua)) (or full-reg-p (not (fb-expr-has-reg-p ua))))
           (add-sub ua `(wrap ,op-width %pa)))
         (when (and (not (integerp ub)) (or full-reg-p (not (fb-expr-has-reg-p ub))))
-          (add-sub ub `(wrap ,op-width %pb)))
-        (when (and (not (integerp ra)) (not (equal ra ua)) (or full-reg-p (not (fb-expr-has-reg-p ra))))
-          (add-sub ra `(wrap ,op-width %pa)))
-        (when (and (not (integerp rb)) (not (equal rb ub)) (or full-reg-p (not (fb-expr-has-reg-p rb))))
-          (add-sub rb `(wrap ,op-width %pb))))
+          (add-sub ub `(wrap ,op-width %pb))))
       ;; Custom top-down replacement so exact matches take priority before descending
       (labels ((walk (e)
                  (let ((hit (assoc e subs :test #'equal)))
@@ -912,8 +941,10 @@
            (rd-form (and gw (second (car gw))))
            (imm-b-p (and (consp (second okinds)) (eq (car (second okinds)) :imm)))
            (vars nil))
+      ;; Never target rd's host alias while evaluating plan-a, because plan-b has not been
+      ;; evaluated yet and may read rd (e.g. rd == rm with constant/zero plan-a).
       (multiple-value-bind (fa ra va)
-          (gen-plan plan-a :i64 (if (and rd-form pack4-p) `(rec-gpr-want ,rd-form) 255))
+          (gen-plan plan-a :i64 255)
         (multiple-value-bind (fb rb vb)
             (if imm-b-p
                 (values nil (second plan-b) nil)
@@ -1209,20 +1240,21 @@
                            (declare (type u32 live-mask) (type u64 tk fl))
                            (case *rec-fb-p-vid*
                              ,@prod-emit-clauses)
-                           (rec-clear-const-gpr)
-                           (rec-seed-clear)
-                           (when (and (= tk fl) (or (= *rec-fused-mode* 1) (= *rec-fused-mode* 4)))
-                             (when (= *rec-fused-mode* 4)
-                               (rec-temp-free *rec-fused-cond-reg* 255)
-                               (setq *rec-fused-cond-reg* +no-reg+))
-                             (setq *rec-fused-mode* 2))
-                           (setq *rec-fused-jcc* *rec-fb-jcc*
-                                 *rec-fused-inv* *rec-fb-inv*
-                                 *rec-fused-taken* tk
-                                 *rec-fused-fall* fl
-                                 *rec-npc-set* 1
-                                 *rec-fused-branches* (wrap 64 (+ *rec-fused-branches* 1)))
-                           (if (or (= *rec-fused-mode* 1) (= *rec-fused-mode* 4))
-                               (rec-note-exit-2 fl tk)
-                               (rec-note-exit-1 (if (= *rec-fused-mode* 2) tk fl))))
+                           (when (= *rec-overrun* 0)
+                             (rec-clear-const-gpr)
+                             (rec-seed-clear)
+                             (when (and (= tk fl) (or (= *rec-fused-mode* 1) (= *rec-fused-mode* 4)))
+                               (when (= *rec-fused-mode* 4)
+                                 (rec-temp-free *rec-fused-cond-reg* 255)
+                                 (setq *rec-fused-cond-reg* +no-reg+))
+                               (setq *rec-fused-mode* 2))
+                             (setq *rec-fused-jcc* *rec-fb-jcc*
+                                   *rec-fused-inv* *rec-fb-inv*
+                                   *rec-fused-taken* tk
+                                   *rec-fused-fall* fl
+                                   *rec-npc-set* 1
+                                   *rec-fused-branches* (wrap 64 (+ *rec-fused-branches* 1)))
+                             (if (or (= *rec-fused-mode* 1) (= *rec-fused-mode* 4))
+                                 (rec-note-exit-2 fl tk)
+                                 (rec-note-exit-1 (if (= *rec-fused-mode* 2) tk fl)))))
                          t)))))))))))))

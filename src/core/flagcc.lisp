@@ -51,7 +51,7 @@
                       ((:flag :slot :reg :rf :mem :place)
                        (unless (member e allowed :test #'equal)
                          (pushnew e bad :test #'equal)))
-                      ((let let*)
+                      (let
                        (let ((bound allowed))
                          (dolist (b (second e))
                            (when (consp b)
@@ -61,6 +61,14 @@
                            (setq allowed bound)
                            (dolist (f (cddr e)) (walk f))
                            (setq allowed saved))))
+                      (let*
+                       (let ((saved allowed))
+                         (dolist (b (second e))
+                           (when (consp b)
+                             (walk (second b))
+                             (push (first b) allowed)))
+                         (dolist (f (cddr e)) (walk f))
+                         (setq allowed saved)))
                       (t (dolist (a (cdr e)) (walk a))))))))
         (walk expr)
         (nreverse bad))))

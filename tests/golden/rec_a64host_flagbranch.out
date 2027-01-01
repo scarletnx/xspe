@@ -2,4 +2,5 @@ discovery: supported=1 jccs=14 setcc=14 inv=14 cset=csinc-64
 producers: ok=7 peers=1 twins=4
 sat-maps: signed=6 unsigned=6
 exec-a64: direct=154 pack4=330 setcc=308 PASS
+soundness: lsr64-in-32=1 narrow-wrap=1 no-sext-strip=1 PASS
 [exit 0]

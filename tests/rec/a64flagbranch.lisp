@@ -26,6 +26,8 @@
 (defconstant +bcond-12-base+   #x54000060) ; b.<cond> +12
 (defconstant +bcond-m4-ne+     #x54FFFFE1) ; b.ne -4
 (defconstant +subs-x1-x1-1+    #xF1000421) ; subs x1, x1, #1
+(defconstant +add-x2-x2-1+     #x91000442) ; add  x2, x2, #1 (warms up hot alias for x2)
+(defconstant +subs-x2-x10-x2+  #xEB020142) ; subs x2, x10, x2 (cold plan-a=x10, aliased plan-b=x2, rd==rm)
 
 ;; Producer encodings
 (defconstant +p-cmp64-reg+     #xEB02003F) ; subs xzr, x1, x2
@@ -54,6 +56,7 @@
         (aref (a64-x *a*) 2) x2 (aref (a64-x *b*) 2) x2
         (aref (a64-x *a*) 3) 10 (aref (a64-x *b*) 3) 10
         (aref (a64-x *a*) 6) 20 (aref (a64-x *b*) 6) 20
+        (aref (a64-x *a*) 10) x1 (aref (a64-x *b*) 10) x1
         (a64-nzcv *a*) nzcv0 (a64-nzcv *b*) nzcv0
         (a64-pc *a*) +org+ (a64-pc *b*) +org+
         (a64-npc *a*) 0 (a64-npc *b*) 0
@@ -289,6 +292,45 @@
     (setq fused (+ fused *rec-fused-branches*)
           elided (+ elided *rec-fused-flag-elided*))
     (host-write-string "6. diamond: bad=") (host-write-udec bad)
+    (host-write-string " fused=") (host-write-udec fused)
+    (host-write-string " elided=") (host-write-udec elided)
+    (host-newline))
+
+  ;; 7. Alias-clobber regression: ADD X2, X2, #1; ADD X2, X2, #1; SUBS X2, X10, X2; B.NE +12
+  ;;    X2 is hot-aliased while X10 is cold (single ref); evaluating plan-a (X10 load) must NOT
+  ;;    target X2's host alias before plan-b reads X2 (both dead-out and live-out pack4).
+  (let ((bad 0) (fused 0) (elided 0))
+    (declare (type u32 bad) (type u64 fused elided))
+    ;; 7a. Dead-out SUBS with cold plan-a and hot-aliased rd==rm
+    (rec-reset)
+    (setq *rec-fused-branches* 0 *rec-fused-flag-elided* 0)
+    (wmem-write 32 (+ +org+ 0) +add-x2-x2-1+)
+    (wmem-write 32 (+ +org+ 4) +add-x2-x2-1+)
+    (wmem-write 32 (+ +org+ 8) +subs-x2-x10-x2+)
+    (wmem-write 32 (+ +org+ 12) (logior +bcond-12-base+ 1)) ; b.ne +24
+    (wmem-write 32 (+ +org+ 16) +adds-kill+)
+    (wmem-write 32 (+ +org+ 20) +brk-0+)
+    (wmem-write 32 (+ +org+ 24) +adds-kill-w+)
+    (wmem-write 32 (+ +org+ 28) +brk-0+)
+    (dotimes (k 12)
+      (when (= (run-check (edge-a k) (edge-b k) #xA) 0) (setq bad (+ bad 1))))
+    (setq fused (+ fused *rec-fused-branches*)
+          elided (+ elided *rec-fused-flag-elided*))
+    ;; 7b. Live-out pack4 SUBS with cold plan-a and hot-aliased rd==rm
+    (rec-reset)
+    (setq *rec-fused-branches* 0 *rec-fused-flag-elided* 0)
+    (wmem-write 32 (+ +org+ 0) +add-x2-x2-1+)
+    (wmem-write 32 (+ +org+ 4) +add-x2-x2-1+)
+    (wmem-write 32 (+ +org+ 8) +subs-x2-x10-x2+)
+    (wmem-write 32 (+ +org+ 12) (logior +bcond-12-base+ 1)) ; b.ne +24
+    (wmem-write 32 (+ +org+ 16) +brk-0+)
+    (wmem-write 32 (+ +org+ 20) +brk-0+)
+    (wmem-write 32 (+ +org+ 24) +brk-0+)
+    (dotimes (k 12)
+      (when (= (run-check (edge-a k) (edge-b k) #x5) 0) (setq bad (+ bad 1))))
+    (setq fused (+ fused *rec-fused-branches*)
+          elided (+ elided *rec-fused-flag-elided*))
+    (host-write-string "7. negs-alias: bad=") (host-write-udec bad)
     (host-write-string " fused=") (host-write-udec fused)
     (host-write-string " elided=") (host-write-udec elided)
     (host-newline))

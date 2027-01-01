@@ -7368,6 +7368,7 @@
   (*rec-vknown-at* u32)
   ;; what the block's end reads of a branch
   (*rec-npc-set* u8) (*rec-writes-npc* u8) (*rec-no-sync* u8) (*rec-two-ways* u8)
+  (*rec-exit-ntargets* u8) (*rec-exit-target0* u64) (*rec-exit-target1* u64)
   (*rec-fused-mode* u8) (*rec-fused-cond-reg* u8)
   ;; the counts of what was written and Pass-2 constant-GPR fold TLS state
   (*rec-field-commits* u64) (*rec-field-dead* u64) (*rec-contract-natives* u64)

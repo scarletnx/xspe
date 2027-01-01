@@ -257,4 +257,30 @@
                 (incf setcc-cases)))))))
 
     (format t "exec-a64: direct=~D pack4=~D setcc=~D PASS~%"
-            direct-cases pack4-cases setcc-cases)))
+            direct-cases pack4-cases setcc-cases))
+
+  ;; 5. Soundness regressions for fb-plan-to-expr (64-bit child under 32-bit outer op) and
+  ;;    fb-strip-wrap / fb-abstract-operands (no narrow wrap stripping, no sext stripping)
+  (let* ((lsr-plan '(:op "lsrv-64" :i64 (:i64 :i64) (:leaf (:reg 1)) (:leaf 32)))
+         (lsr-expr (fb-plan-to-expr lsr-plan :i64 32))
+         (lsr-fn (and lsr-expr
+                      (eval `(function (lambda (r1) ,(subst 'r1 '(:reg 1) lsr-expr :test #'equal))))))
+         (lsr-ok (and lsr-fn
+                      (= (funcall lsr-fn #x0000000500000000) 5)
+                      (= (funcall lsr-fn #xFFFFFFFF00000001) #xFFFFFFFF)))
+         (narrow-kept (equal (fb-strip-wrap '(wrap 16 (:reg 1)) 32) '(wrap 16 (:reg 1))))
+         (wide-stripped (equal (fb-strip-wrap '(wrap 64 (:reg 1)) 32) '(:reg 1)))
+         (isel::*field-widths* '((simm . 16) (imm12 . 12) (sh . 1)))
+         (reject-wide-reg (null (fb-abstract-operands '(= (wrap 64 (:reg 1)) 0)
+                                                      '(wrap 32 (:reg 1)) 0 32 'isa.a64::a64)))
+         (reject-sext-strip (null (fb-abstract-operands '(= simm 0)
+                                                        '(wrap 32 (sext 16 simm)) 0 32 'isa.a64::a64)))
+         (accept-sext (not (null (fb-abstract-operands '(< (sext 16 simm) 0)
+                                                       '(wrap 32 (sext 16 simm)) 0 32 'isa.a64::a64))))
+         (accept-uimm-sext (not (null (fb-abstract-operands '(= (ash imm12 (* 12 sh)) 0)
+                                                            '(wrap 64 (sext 32 (wrap 32 (ash imm12 (* 12 sh)))))
+                                                            0 64 'isa.a64::a64)))))
+    (unless (and lsr-ok narrow-kept wide-stripped reject-wide-reg reject-sext-strip accept-sext accept-uimm-sext)
+      (error "a64hostfb soundness failed: lsr=~A narrow=~A wide=~A rej-reg=~A rej-sext=~A acc-sext=~A uimm=~A expr=~S"
+             lsr-ok narrow-kept wide-stripped reject-wide-reg reject-sext-strip accept-sext accept-uimm-sext lsr-expr))
+    (format t "soundness: lsr64-in-32=1 narrow-wrap=1 no-sext-strip=1 PASS~%")))
