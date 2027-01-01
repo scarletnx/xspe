@@ -44,6 +44,8 @@
  *   --gpu-cal FILE     the same, from FILE's measures (ctil --gpu-calibrate FILE writes them), not this run's
  *   --gpu-backends L   the back ends that may open a GPU: all, none, or a list of vk,amdgpu,amdgpu_gfx9,d3dkmt_nv
  *                      (default: the build's XSPE_CTIL_GPU_BACKENDS)
+ *   --gpu-devices L    optional comma-separated PCI vendor:device hex allowlist (e.g. 8086:9bc8,1002:73df;
+ *                      empty = all GPUs, default: the build's XSPE_CTIL_GPU_DEVICES)
  *   --gpu-stats        what a GPU did for ctil and for each worker, said at each one's end
  *   --profile FILE     the Lisp functions' CPU time, sampled in ctil and its workers, to FILE (prof.c)
  *   --profile-us N     the interval of its samples that ctil asks, microseconds (1000)
@@ -83,7 +85,8 @@ static void usage(void)
 	      "                         --gc-stats, --gc-stress N, --independent serial|workers|lanes|gpu|all,\n"
 	      "                         --indep-debug, --plan-debug, --recognise, --multi-target, --gpu-plan,\n"
 	      "                         --gpu-cal FILE, --profile FILE [--profile-us N],\n"
-	      "                         --gpu-backends all|none|LIST (vk,amdgpu,amdgpu_gfx9,d3dkmt_nv), --gpu-stats\n",
+	      "                         --gpu-backends all|none|LIST (vk,amdgpu,amdgpu_gfx9,d3dkmt_nv),\n"
+	      "                         --gpu-devices LIST (vendor:device hex, empty=all), --gpu-stats\n",
 	      stderr);
 	exit(2);
 }
@@ -615,6 +618,14 @@ void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *
 			}
 			opt->gpu_backends = v;
 			i++;
+		} else if (v && !strcmp(a, "--gpu-devices")) {
+			char bad[64];
+			if (!ctil_gpu_devices_valid(v, bad, sizeof bad)) {
+				fprintf(stderr, "ctil: --gpu-devices %s: '%s' is not %s\n", v, bad, CTIL_GPU_DEVICES_FORMAT);
+				exit(2);
+			}
+			opt->gpu_devices = v;
+			i++;
 		} else if (!strcmp(a, "--gpu-stats"))
 			opt->gpu_stats = 1;
 		else if (v && !strcmp(a, "--cache-bin"))
@@ -683,6 +694,14 @@ void ctil_apply_gpu_opts(const struct ctil_opts *opt)
 		if (!ctil_gpu_backends(opt->gpu_backends, bad, sizeof bad)) {
 			fprintf(stderr, "ctil: --gpu-backends %s: '%s' is none of %s\n", opt->gpu_backends, bad,
 				CTIL_GPU_BACKENDS_KNOWN);
+			exit(2);
+		}
+	}
+	if (opt->gpu_devices) {
+		char bad[64];
+		if (!ctil_gpu_devices(opt->gpu_devices, bad, sizeof bad)) {
+			fprintf(stderr, "ctil: --gpu-devices %s: '%s' is not %s\n", opt->gpu_devices, bad,
+				CTIL_GPU_DEVICES_FORMAT);
 			exit(2);
 		}
 	}
@@ -992,7 +1011,8 @@ static int is_mux_invocation(int argc, char **argv)
 			return 0;
 		if ((!strcmp(a, "--workers") || !strcmp(a, "--set") || !strcmp(a, "--cache-bin") ||
 		     !strcmp(a, "--cache-src") || !strcmp(a, "--gc-stress") || !strcmp(a, "--independent") ||
-		     !strcmp(a, "--gpu-cal") || !strcmp(a, "--gpu-backends") || !strcmp(a, "--profile") ||
+		     !strcmp(a, "--gpu-cal") || !strcmp(a, "--gpu-backends") || !strcmp(a, "--gpu-devices") ||
+		     !strcmp(a, "--profile") ||
 		     !strcmp(a, "--profile-us") || !strcmp(a, "--emit-parts")) &&
 		    i + 1 < argc)
 			i++;

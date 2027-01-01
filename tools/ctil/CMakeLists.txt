@@ -12,6 +12,15 @@ if(NOT XSPE_CTIL_GPU_BACKENDS MATCHES "^(all|none|(vk|amdgpu|amdgpu_gfx9|d3dkmt_
     message(FATAL_ERROR "XSPE_CTIL_GPU_BACKENDS=${XSPE_CTIL_GPU_BACKENDS} is none of all, none, or a list with commas of "
         "vk,amdgpu,amdgpu_gfx9,d3dkmt_nv")
 endif()
+# XSPE_CTIL_GPU_DEVICES: optional PCI vendor:device hex allowlist (comma-separated, e.g. 8086:9bc8,1002:73df);
+# empty (default) allows all GPUs. Unlisted cards are never opened or enumerated.
+set(XSPE_CTIL_GPU_DEVICES "" CACHE STRING
+    "optional comma-separated PCI vendor:device hex allowlist for ctil GPUs (empty = all)")
+if(NOT XSPE_CTIL_GPU_DEVICES STREQUAL "" AND
+   NOT XSPE_CTIL_GPU_DEVICES MATCHES "^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}(,[0-9a-fA-F]{4}:[0-9a-fA-F]{4})*$")
+    message(FATAL_ERROR "XSPE_CTIL_GPU_DEVICES=${XSPE_CTIL_GPU_DEVICES} is not empty or a comma-separated list of "
+        "4-hex-digit vendor:device PCI IDs (e.g. 8086:9bc8,1002:73df)")
+endif()
 if(CMAKE_CROSSCOMPILING)
     # a cross build runs a ctil of the building machine (host.cmake) and makes none for the target
     include(${CMAKE_CURRENT_SOURCE_DIR}/host.cmake)
@@ -57,6 +66,7 @@ add_library(ctil_objs OBJECT ${ctil_c_src})
 target_include_directories(ctil_objs PRIVATE ${ctil_c} ${btil_src})
 target_compile_options(ctil_objs PRIVATE -Wall -Wextra -Wno-unused-parameter)
 set_property(SOURCE ${ctil_c}/gpudisp.c APPEND PROPERTY COMPILE_DEFINITIONS "CTIL_GPU_BACKENDS=\"${XSPE_CTIL_GPU_BACKENDS}\"")
+set_property(SOURCE ${ctil_c}/gpudisp.c APPEND PROPERTY COMPILE_DEFINITIONS "CTIL_GPU_DEVICES=\"${XSPE_CTIL_GPU_DEVICES}\"")
 # pool.c: the pool of the resolutes' common ctilpool.h, on POSIX threads, and on Windows' own threads
 target_include_directories(ctil_objs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common
     ${CMAKE_CURRENT_SOURCE_DIR}/resolute/vulkan)
@@ -756,6 +766,23 @@ if(XSPE_ENABLE_TESTING)
     add_test(NAME ctil_gpubackends_unknown COMMAND $<TARGET_FILE:ctil> --gpu-backends vk,glide)
     set_tests_properties(ctil_gpubackends_unknown PROPERTIES PASS_REGULAR_EXPRESSION
         "--gpu-backends vk,glide: 'glide' is none of all, none, or a list of vk,amdgpu,amdgpu_gfx9,d3dkmt_nv")
+
+    # optional PCI vendor:device allowlist (ctil --gpu-devices): zero-DRM PCI pre-check, render-node filtering,
+    # Vulkan ICD vendor restriction, 0 opens on excluded GPUs, and malformed-list rejection
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT XSPE_TOOLS_CC STREQUAL "xcc" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+        add_executable(ctil_gpudevices_test tests/gpudevices_test.c)
+        target_include_directories(ctil_gpudevices_test PRIVATE ${btil_src} $<TARGET_PROPERTY:ctil_objs,INCLUDE_DIRECTORIES>)
+        target_compile_definitions(ctil_gpudevices_test PRIVATE $<TARGET_PROPERTY:ctil_objs,COMPILE_DEFINITIONS>)
+        target_link_libraries(ctil_gpudevices_test PRIVATE m Threads::Threads ${CMAKE_DL_LIBS})
+        add_test(NAME ctil_gpudevices COMMAND ctil_gpudevices_test)
+    endif()
+    add_test(NAME ctil_gpudevices_exclude COMMAND $<TARGET_FILE:ctil> --gpu-devices 0000:0000 --eval
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpudevices_exclude.lisp)
+    set_tests_properties(ctil_gpudevices_exclude PROPERTIES PASS_REGULAR_EXPRESSION
+        "matched 0 host GPUs \\(seen PCI GPUs: .+\\); skipping GPU open")
+    add_test(NAME ctil_gpudevices_malformed COMMAND $<TARGET_FILE:ctil> --gpu-devices 8086:xyz)
+    set_tests_properties(ctil_gpudevices_malformed PROPERTIES PASS_REGULAR_EXPRESSION
+        "--gpu-devices 8086:xyz: '8086:xyz' is not empty or a comma-separated list of 4-hex-digit vendor:device IDs")
 
     # a frame's hand-over to the display's thread (resolute/vulkan/handover.h): a put never waits for the display,
     # and the frames put while one is shown are one show

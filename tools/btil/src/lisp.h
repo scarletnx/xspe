@@ -764,6 +764,7 @@ struct ctil_opts {
 	int multi_target;        /* --multi-target: emit machine-independent CPU+GPU blobs with runtime passplan */
 	const char *gpu_cal;     /* --gpu-cal FILE: plancore's GPU slots and kernels from ctil --gpu-calibrate's FILE */
 	const char *gpu_backends; /* --gpu-backends LIST: GPU back ends allowed to open devices (gpudisp.c) */
+	const char *gpu_devices;  /* --gpu-devices LIST: optional PCI vendor:device allowlist (gpudisp.c) */
 	int gpu_stats;           /* --gpu-stats: print GPU dispatch summary on stderr at exit (gpudisp.c) */
 	const char *profile;     /* --profile FILE: the evaluator's functions sampled, to FILE (prof.c) */
 	long profile_us;         /* --profile-us N: the samples' interval that ctil asks, microseconds (0: 1000) */

@@ -15,10 +15,15 @@
 #include "gpuback.h"
 #include "lisp.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#if (defined(__linux__) || defined(__FreeBSD__)) && !defined(__xspe_cc__)
+#include <dirent.h>
+#endif
 
 #if defined(__FreeBSD__)
 #include <errno.h>
@@ -645,7 +650,133 @@ static inline int gpu_be_on(int k)
 	return g_gpu_be_on >> k & 1;
 }
 
-/* ---- Raw Linux AMDGPU DRM compute backend (GFX10.3 wave32 & GFX9 wave64, zero Mesa/libdrm/Vulkan/ROCm) ---- */
+/* ---- Optional PCI vendor:device allowlist (ctil --gpu-devices / XSPE_CTIL_GPU_DEVICES) ---- */
+#ifndef CTIL_GPU_DEVICES
+#define CTIL_GPU_DEVICES ""
+#endif
+#define CTIL_GPU_DEV_MAX 32u
+
+struct gpu_pci_id {
+	uint32_t vendor;
+	uint32_t device;
+};
+
+static int g_gpu_dev_set = 0;
+static uint32_t g_gpu_dev_n = 0;
+static struct gpu_pci_id g_gpu_dev_allow[CTIL_GPU_DEV_MAX];
+static int g_gpu_dev_logged_miss = 0;
+static uint64_t g_gpu_open_attempts = 0;
+#if defined(__linux__) && !defined(__xspe_cc__)
+static const char *g_gpu_sysfs_root = "/sys";
+#endif
+#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H) && \
+    !defined(CTIL_NO_GPU)
+static const char *g_gpu_icd_dirs[2] = {"/usr/local/share/vulkan/icd.d", "/usr/share/vulkan/icd.d"};
+#endif
+
+static int gpu_hex4(const char *s, uint32_t *out)
+{
+	uint32_t v = 0, i;
+	for (i = 0; i < 4; i++) {
+		unsigned char c = (unsigned char)s[i];
+		uint32_t d;
+		if (c >= '0' && c <= '9')
+			d = (uint32_t)(c - '0');
+		else if (c >= 'a' && c <= 'f')
+			d = (uint32_t)(c - 'a' + 10);
+		else if (c >= 'A' && c <= 'F')
+			d = (uint32_t)(c - 'A' + 10);
+		else
+			return 0;
+		v = (v << 4) | d;
+	}
+	*out = v;
+	return 1;
+}
+
+static int gpu_devices_parse(const char *list, struct gpu_pci_id *out, uint32_t *n_out, char *bad, size_t nbad)
+{
+	const char *p = list;
+	uint32_t n = 0;
+	if (!p || !*p) {
+		*n_out = 0;
+		return 1;
+	}
+	for (;;) {
+		size_t len = strcspn(p, ",");
+		uint32_t ven = 0, dev = 0, i;
+		int dup = 0;
+		if (len != 9 || p[4] != ':' || !gpu_hex4(p, &ven) || !gpu_hex4(p + 5, &dev)) {
+			if (bad && nbad)
+				snprintf(bad, nbad, "%.*s", (int)len, p);
+			return 0;
+		}
+		for (i = 0; i < n; i++) {
+			if (out && out[i].vendor == ven && out[i].device == dev) {
+				dup = 1;
+				break;
+			}
+		}
+		if (!dup) {
+			if (n >= CTIL_GPU_DEV_MAX) {
+				if (bad && nbad)
+					snprintf(bad, nbad, "%.*s", (int)len, p);
+				return 0;
+			}
+			if (out) {
+				out[n].vendor = ven;
+				out[n].device = dev;
+			}
+			n++;
+		}
+		if (!p[len])
+			break;
+		p += len + 1;
+	}
+	*n_out = n;
+	return 1;
+}
+
+int ctil_gpu_devices_valid(const char *list, char *bad, size_t nbad)
+{
+	struct gpu_pci_id tmp[CTIL_GPU_DEV_MAX];
+	uint32_t n = 0;
+	return gpu_devices_parse(list, tmp, &n, bad, nbad);
+}
+
+int ctil_gpu_devices(const char *list, char *bad, size_t nbad)
+{
+	struct gpu_pci_id tmp[CTIL_GPU_DEV_MAX];
+	uint32_t n = 0;
+	if (!gpu_devices_parse(list, tmp, &n, bad, nbad))
+		return 0;
+	if (n > 0)
+		memcpy(g_gpu_dev_allow, tmp, n * sizeof tmp[0]);
+	g_gpu_dev_n = n;
+	g_gpu_dev_set = 1;
+	g_gpu_dev_logged_miss = 0;
+	return 1;
+}
+
+uint64_t ctil_gpu_open_attempts(void) { return g_gpu_open_attempts; }
+
+void ctil_gpu_open_attempts_reset(void) { g_gpu_open_attempts = 0; }
+
+static void gpu_dev_ensure(void)
+{
+	if (!g_gpu_dev_set) {
+		char bad[64];
+		if (!ctil_gpu_devices(CTIL_GPU_DEVICES, bad, sizeof bad)) {
+			fprintf(stderr, "ctil: CTIL_GPU_DEVICES \"%s\" of the build: '%s' is not %s: no GPU is opened\n",
+			        CTIL_GPU_DEVICES, bad, CTIL_GPU_DEVICES_FORMAT);
+			g_gpu_dev_set = 1;
+			g_gpu_dev_n = 1;
+			g_gpu_dev_allow[0].vendor = 0xFFFFu;
+			g_gpu_dev_allow[0].device = 0xFFFFu;
+		}
+	}
+}
+
 #if defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)
 #if defined(__has_include)
 #if __has_include(<drm/drm.h>) && __has_include(<drm/amdgpu_drm.h>)
@@ -653,6 +784,241 @@ static inline int gpu_be_on(int k)
 #endif
 #endif
 #endif
+
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H) || defined(_WIN32))
+static int gpu_dev_allowed(uint32_t vendor, uint32_t device)
+{
+	uint32_t i;
+	gpu_dev_ensure();
+	if (g_gpu_dev_n == 0)
+		return 1;
+	for (i = 0; i < g_gpu_dev_n; i++)
+		if (g_gpu_dev_allow[i].vendor == vendor && g_gpu_dev_allow[i].device == device)
+			return 1;
+	return 0;
+}
+#endif
+
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && (defined(_WIN32) || defined(CTIL_HAVE_AMDGPU_DRM))
+static int gpu_dev_vendor_allowed(uint32_t vendor)
+{
+	uint32_t i;
+	gpu_dev_ensure();
+	if (g_gpu_dev_n == 0)
+		return 1;
+	for (i = 0; i < g_gpu_dev_n; i++)
+		if (g_gpu_dev_allow[i].vendor == vendor)
+			return 1;
+	return 0;
+}
+#endif
+
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
+static void gpu_dev_log_no_match(const struct gpu_pci_id *seen, uint32_t n_seen)
+{
+	uint32_t i;
+	if (g_gpu_dev_logged_miss || g_gpu_dev_n == 0)
+		return;
+	g_gpu_dev_logged_miss = 1;
+	fprintf(stderr, "ctil: --gpu-devices ");
+	for (i = 0; i < g_gpu_dev_n; i++)
+		fprintf(stderr, "%s%04x:%04x", i ? "," : "", g_gpu_dev_allow[i].vendor, g_gpu_dev_allow[i].device);
+	fprintf(stderr, " matched 0 host GPUs (seen PCI GPUs: ");
+	if (n_seen == 0) {
+		fprintf(stderr, "none");
+	} else {
+		for (i = 0; i < n_seen; i++)
+			fprintf(stderr, "%s%04x:%04x", i ? "," : "", seen[i].vendor, seen[i].device);
+	}
+	fprintf(stderr, "); skipping GPU open\n");
+}
+
+#if defined(__linux__) && !defined(__xspe_cc__)
+static int gpu_sysfs_read_hex(const char *path, uint32_t *out)
+{
+	FILE *f = fopen(path, "r");
+	char buf[64];
+	char *end = NULL;
+	unsigned long v;
+	if (!f)
+		return 0;
+	if (!fgets(buf, sizeof buf, f)) {
+		fclose(f);
+		return 0;
+	}
+	fclose(f);
+	v = strtoul(buf, &end, 16);
+	if (end == buf)
+		return 0;
+	*out = (uint32_t)v;
+	return 1;
+}
+
+static int gpu_pci_scan_gpus(struct gpu_pci_id *out, uint32_t max_out, uint32_t *n_out)
+{
+	char dirpath[256];
+	DIR *d;
+	struct dirent *de;
+	uint32_t n = 0;
+	snprintf(dirpath, sizeof dirpath, "%s/bus/pci/devices", g_gpu_sysfs_root);
+	d = opendir(dirpath);
+	if (!d)
+		return 0;
+	while ((de = readdir(d)) != NULL) {
+		char fpath[512];
+		uint32_t cls = 0, ven = 0, dev = 0, i;
+		int dup = 0;
+		if (de->d_name[0] == '.')
+			continue;
+		snprintf(fpath, sizeof fpath, "%s/%s/class", dirpath, de->d_name);
+		if (!gpu_sysfs_read_hex(fpath, &cls) || ((cls >> 16) & 0xFFu) != 0x03u)
+			continue;
+		snprintf(fpath, sizeof fpath, "%s/%s/vendor", dirpath, de->d_name);
+		if (!gpu_sysfs_read_hex(fpath, &ven))
+			continue;
+		snprintf(fpath, sizeof fpath, "%s/%s/device", dirpath, de->d_name);
+		if (!gpu_sysfs_read_hex(fpath, &dev))
+			continue;
+		ven &= 0xFFFFu;
+		dev &= 0xFFFFu;
+		for (i = 0; i < n; i++) {
+			if (out[i].vendor == ven && out[i].device == dev) {
+				dup = 1;
+				break;
+			}
+		}
+		if (!dup && n < max_out) {
+			out[n].vendor = ven;
+			out[n].device = dev;
+			n++;
+		}
+	}
+	closedir(d);
+	*n_out = n;
+	return 1;
+}
+#elif defined(__FreeBSD__) && !defined(__xspe_cc__)
+static int gpu_parse_kv_hex(const char *line, const char *key, uint32_t *out)
+{
+	const char *p = strstr(line, key);
+	char *end = NULL;
+	unsigned long v;
+	if (!p)
+		return 0;
+	p += strlen(key);
+	v = strtoul(p, &end, 16);
+	if (end == p)
+		return 0;
+	*out = (uint32_t)v;
+	return 1;
+}
+
+static int gpu_pci_scan_gpus(struct gpu_pci_id *out, uint32_t max_out, uint32_t *n_out)
+{
+	FILE *f = popen("pciconf -l 2>/dev/null", "r");
+	char line[512];
+	uint32_t n = 0;
+	if (!f)
+		return 0;
+	while (fgets(line, sizeof line, f)) {
+		uint32_t cls = 0, ven = 0, dev = 0, chip = 0, i;
+		int dup = 0;
+		if (!gpu_parse_kv_hex(line, "class=", &cls) || ((cls >> 16) & 0xFFu) != 0x03u)
+			continue;
+		if (gpu_parse_kv_hex(line, "vendor=", &ven) && gpu_parse_kv_hex(line, "device=", &dev)) {
+			ven &= 0xFFFFu;
+			dev &= 0xFFFFu;
+		} else if (gpu_parse_kv_hex(line, "chip=", &chip)) {
+			ven = chip & 0xFFFFu;
+			dev = (chip >> 16) & 0xFFFFu;
+		} else {
+			continue;
+		}
+		for (i = 0; i < n; i++) {
+			if (out[i].vendor == ven && out[i].device == dev) {
+				dup = 1;
+				break;
+			}
+		}
+		if (!dup && n < max_out) {
+			out[n].vendor = ven;
+			out[n].device = dev;
+			n++;
+		}
+	}
+	pclose(f);
+	*n_out = n;
+	return 1;
+}
+#else
+static int gpu_pci_scan_gpus(struct gpu_pci_id *out, uint32_t max_out, uint32_t *n_out)
+{
+	(void)out;
+	(void)max_out;
+	*n_out = 0;
+	return 0;
+}
+#endif
+
+/* Returns 1 when no allowlist is set, or at least one host PCI GPU matches (or PCI scan is unavailable).
+ * Populates MATCHED_VENDORS (up to CTIL_GPU_DEV_MAX) with the distinct vendor IDs to permit.
+ * Returns 0 and logs requested vs seen PCI IDs when the allowlist matches 0 host GPUs. */
+static int gpu_dev_match_host_vendors(uint32_t *matched_vendors, uint32_t *n_vendors_out)
+{
+	struct gpu_pci_id seen[CTIL_GPU_DEV_MAX];
+	uint32_t n_seen = 0, nv = 0, i, j;
+	gpu_dev_ensure();
+	if (n_vendors_out)
+		*n_vendors_out = 0;
+	if (g_gpu_dev_n == 0)
+		return 1;
+	if (gpu_pci_scan_gpus(seen, CTIL_GPU_DEV_MAX, &n_seen)) {
+		uint32_t matched = 0;
+		for (i = 0; i < n_seen; i++) {
+			if (!gpu_dev_allowed(seen[i].vendor, seen[i].device))
+				continue;
+			matched++;
+			if (matched_vendors) {
+				int dup = 0;
+				for (j = 0; j < nv; j++)
+					if (matched_vendors[j] == seen[i].vendor) {
+						dup = 1;
+						break;
+					}
+				if (!dup && nv < CTIL_GPU_DEV_MAX)
+					matched_vendors[nv++] = seen[i].vendor;
+			}
+		}
+		if (matched == 0) {
+			gpu_dev_log_no_match(seen, n_seen);
+			return 0;
+		}
+		if (n_vendors_out)
+			*n_vendors_out = nv;
+		return 1;
+	}
+	/* PCI scan unavailable on this platform: derive allowed vendors from the allowlist itself. */
+	if (matched_vendors) {
+		for (i = 0; i < g_gpu_dev_n; i++) {
+			int dup = 0;
+			for (j = 0; j < nv; j++)
+				if (matched_vendors[j] == g_gpu_dev_allow[i].vendor) {
+					dup = 1;
+					break;
+				}
+			if (!dup && nv < CTIL_GPU_DEV_MAX)
+				matched_vendors[nv++] = g_gpu_dev_allow[i].vendor;
+		}
+	}
+	if (n_vendors_out)
+		*n_vendors_out = nv;
+	return 1;
+}
+#endif
+
+/* ---- Raw Linux AMDGPU DRM compute backend (GFX10.3 wave32 & GFX9 wave64, zero Mesa/libdrm/Vulkan/ROCm) ---- */
 
 #ifdef CTIL_HAVE_AMDGPU_DRM
 #include <drm/amdgpu_drm.h>
@@ -1083,6 +1449,21 @@ static int amd_ib_submit_wait(struct amd_slot_dev *ad, uint32_t pos)
 	return wcs.out.status == 0u ? 1 : 0;
 }
 
+static int gpu_render_node_pci_id(int node, uint32_t *vendor_out, uint32_t *device_out)
+{
+	char path[256];
+	uint32_t ven = 0, dev = 0;
+	snprintf(path, sizeof path, "%s/class/drm/renderD%d/device/vendor", g_gpu_sysfs_root, node);
+	if (!gpu_sysfs_read_hex(path, &ven))
+		return 0;
+	snprintf(path, sizeof path, "%s/class/drm/renderD%d/device/device", g_gpu_sysfs_root, node);
+	if (!gpu_sysfs_read_hex(path, &dev))
+		return 0;
+	*vendor_out = ven & 0xFFFFu;
+	*device_out = dev & 0xFFFFu;
+	return 1;
+}
+
 static int amd_open_render_node(int node, struct drm_amdgpu_info_device *di_out,
                                 struct drm_amdgpu_info_hw_ip *hip_out, struct drm_amdgpu_memory_info *mi_out,
                                 uint32_t *gfx_gen_out)
@@ -1095,6 +1476,13 @@ static int amd_open_render_node(int node, struct drm_amdgpu_info_device *di_out,
 
 	if (!gpu_be_on(GPU_BE_AMDGPU) && !gpu_be_on(GPU_BE_AMDGPU_GFX9))
 		return -1;
+	gpu_dev_ensure();
+	if (g_gpu_dev_n > 0) {
+		uint32_t ven = 0, dev = 0;
+		if (!gpu_render_node_pci_id(node, &ven, &dev) || ven != UINT32_C(0x1002) || !gpu_dev_allowed(ven, dev))
+			return -1;
+	}
+	g_gpu_open_attempts++;
 	snprintf(path, sizeof path, "/dev/dri/renderD%d", node);
 	fd = open(path, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
@@ -1316,6 +1704,12 @@ static uint32_t ctil_discover_amdgpu(struct ctil_gpu_slot *out, uint32_t base_in
 {
 	uint32_t count = 0;
 	int node;
+	if (!gpu_be_on(GPU_BE_AMDGPU) && !gpu_be_on(GPU_BE_AMDGPU_GFX9))
+		return 0;
+	if (!gpu_dev_match_host_vendors(NULL, NULL))
+		return 0;
+	if (!gpu_dev_vendor_allowed(UINT32_C(0x1002)))
+		return 0;
 	for (node = 128; node < 136 && count < max_slots && base_index + count < CTIL_GPU_SLOTS_MAX; node++) {
 		struct drm_amdgpu_info_device di;
 		struct drm_amdgpu_info_hw_ip hip;
@@ -2127,6 +2521,8 @@ static int nv_kmt_load(void)
 {
 	void *gdi;
 	if (!gpu_be_on(GPU_BE_NV))
+		return 0;
+	if (!gpu_dev_vendor_allowed(UINT32_C(0x10DE)))
 		return 0;
 	if (g_nvk.loaded)
 		return 1;
@@ -2966,6 +3362,7 @@ static uint32_t ctil_discover_nv(struct ctil_gpu_slot *out, uint32_t base_index,
 			q.p_private_driver_data = (uint64_t)(uintptr_t)&ids;
 			q.private_driver_data_size = (uint32_t)sizeof ids;
 			if (g_nvk.query_adapter_info(&q) == 0 && ids.vendor_id == UINT32_C(0x10DE) &&
+			    gpu_dev_allowed(ids.vendor_id, ids.device_id) &&
 			    nv_query_umdriver(h, &arch_id, &drv_ver) && arch_id == UINT32_C(0x0190)) {
 				struct ctil_gpu_slot *sl = &out[count];
 				vram_kb = nv_query_vram_kb(h);
@@ -3553,15 +3950,144 @@ static void vk_session_close(struct vk_session *s)
 #endif
 }
 
+#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
+static int gpu_str_icontains(const char *hay, const char *needle)
+{
+	size_t nlen = strlen(needle), i;
+	if (nlen == 0)
+		return 1;
+	for (; *hay; hay++) {
+		for (i = 0; i < nlen && hay[i]; i++) {
+			if (tolower((unsigned char)hay[i]) != tolower((unsigned char)needle[i]))
+				break;
+		}
+		if (i == nlen)
+			return 1;
+	}
+	return 0;
+}
+
+static uint32_t vk_icd_vendor_guess(const char *name, const char *fullpath)
+{
+	char body[1024];
+	const char *src[2];
+	int pass;
+	body[0] = '\0';
+	{
+		FILE *f = fopen(fullpath, "r");
+		if (f) {
+			size_t n = fread(body, 1, sizeof(body) - 1, f);
+			body[n] = '\0';
+			fclose(f);
+		}
+	}
+	src[0] = name;
+	src[1] = body;
+	for (pass = 0; pass < 2; pass++) {
+		const char *s = src[pass];
+		if (!s[0])
+			continue;
+		if (gpu_str_icontains(s, "lavapipe") || gpu_str_icontains(s, "lvp_icd") ||
+		    gpu_str_icontains(s, "libvulkan_lvp") || gpu_str_icontains(s, "swiftshader"))
+			return 0x10005u;
+		if (gpu_str_icontains(s, "virtio"))
+			return 0x1AF4u;
+		if (gpu_str_icontains(s, "intel") || gpu_str_icontains(s, "anv"))
+			return 0x8086u;
+		if (gpu_str_icontains(s, "radeon") || gpu_str_icontains(s, "radv") || gpu_str_icontains(s, "amd"))
+			return 0x1002u;
+		if (gpu_str_icontains(s, "nvidia") || gpu_str_icontains(s, "nouveau") || gpu_str_icontains(s, "nvk"))
+			return 0x10DEu;
+	}
+	return 0u;
+}
+
+/* Restrict VK_DRIVER_FILES (only when neither VK_DRIVER_FILES nor VK_ICD_FILENAMES is already set)
+ * to ICD manifests matching ALLOWED_VENDORS so the Vulkan loader never loads/opens unlisted vendor drivers. */
+static void vk_restrict_icd_files(const uint32_t *allowed_vendors, uint32_t n_vendors, int *set_env_out)
+{
+	const char *cur_drv = getenv("VK_DRIVER_FILES");
+	const char *cur_icd = getenv("VK_ICD_FILENAMES");
+	char joined[4096];
+	char seen_names[32][128];
+	uint32_t n_seen_names = 0, d_idx;
+	size_t pos = 0;
+	*set_env_out = 0;
+	if ((cur_drv && cur_drv[0]) || (cur_icd && cur_icd[0]) || n_vendors == 0)
+		return;
+	joined[0] = '\0';
+	for (d_idx = 0; d_idx < 2; d_idx++) {
+		DIR *d;
+		struct dirent *de;
+		if (!g_gpu_icd_dirs[d_idx] || !g_gpu_icd_dirs[d_idx][0])
+			continue;
+		d = opendir(g_gpu_icd_dirs[d_idx]);
+		if (!d)
+			continue;
+		while ((de = readdir(d)) != NULL) {
+			size_t nlen = strlen(de->d_name);
+			char full[512];
+			uint32_t ven, k;
+			int dup = 0, match = 0;
+			if (nlen < 6 || strcmp(de->d_name + nlen - 5, ".json") != 0)
+				continue;
+			for (k = 0; k < n_seen_names; k++) {
+				if (!strcmp(seen_names[k], de->d_name)) {
+					dup = 1;
+					break;
+				}
+			}
+			if (dup)
+				continue;
+			snprintf(full, sizeof full, "%s/%s", g_gpu_icd_dirs[d_idx], de->d_name);
+			ven = vk_icd_vendor_guess(de->d_name, full);
+			if (ven == 0u)
+				continue;
+			for (k = 0; k < n_vendors; k++) {
+				if (allowed_vendors[k] == ven) {
+					match = 1;
+					break;
+				}
+			}
+			if (!match)
+				continue;
+			if (n_seen_names < 32)
+				snprintf(seen_names[n_seen_names++], sizeof seen_names[0], "%s", de->d_name);
+			if (pos + (pos ? 1 : 0) + strlen(full) + 1 < sizeof joined) {
+				if (pos)
+					joined[pos++] = ':';
+				memcpy(joined + pos, full, strlen(full) + 1);
+				pos += strlen(full);
+			}
+		}
+		closedir(d);
+	}
+	if (joined[0] && setenv("VK_DRIVER_FILES", joined, 0) == 0)
+		*set_env_out = 1;
+}
+#endif
+
 static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t max_slots)
 {
 	PFN_vkCreateInstance p_create = NULL;
 	VkApplicationInfo app;
 	VkInstanceCreateInfo ici;
+	uint32_t allowed_vendors[CTIL_GPU_DEV_MAX];
+	uint32_t n_allowed_vendors = 0;
+	int vk_env_set = 0;
 
 	memset(s, 0, sizeof *s);
 	if (!gpu_be_on(GPU_BE_VK) || g_vk_stuck)
 		return 0;
+	if (!gpu_dev_match_host_vendors(allowed_vendors, &n_allowed_vendors))
+		return 0;
+#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
+	if (g_gpu_dev_n > 0)
+		vk_restrict_icd_files(allowed_vendors, n_allowed_vendors, &vk_env_set);
+#else
+	(void)allowed_vendors;
+	(void)n_allowed_vendors;
+#endif
 #ifdef __FreeBSD__
 	s->fbsd_locked = fbsd_gpu_lock_acquire();
 #endif
@@ -3582,6 +4108,7 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 	if (!p_create)
 		goto fail;
 
+	g_gpu_open_attempts++;
 	memset(&app, 0, sizeof app);
 	app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 	app.pApplicationName = app_name;
@@ -3605,16 +4132,53 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 	if (!s->destroy || !s->enum_pds || !s->props || !s->feats || !s->queues || !s->mem)
 		goto fail;
 
-	if (s->enum_pds(s->inst, &s->ndevs, NULL) != VK_SUCCESS || s->ndevs == 0)
-		goto fail;
-	if (s->ndevs > CTIL_GPU_SLOTS_MAX)
-		s->ndevs = CTIL_GPU_SLOTS_MAX;
-	if (s->ndevs > max_slots)
-		s->ndevs = max_slots;
-	if (s->enum_pds(s->inst, &s->ndevs, s->pds) != VK_SUCCESS)
-		goto fail;
+	if (g_gpu_dev_n > 0) {
+		VkPhysicalDevice all_pds[CTIL_GPU_SLOTS_MAX];
+		struct gpu_pci_id vk_seen[CTIL_GPU_SLOTS_MAX];
+		uint32_t raw_n = 0, kept = 0, n_vk_seen = 0, i;
+		if (s->enum_pds(s->inst, &raw_n, NULL) != VK_SUCCESS || raw_n == 0)
+			goto fail;
+		if (raw_n > CTIL_GPU_SLOTS_MAX)
+			raw_n = CTIL_GPU_SLOTS_MAX;
+		if (s->enum_pds(s->inst, &raw_n, all_pds) != VK_SUCCESS)
+			goto fail;
+		for (i = 0; i < raw_n; i++) {
+			VkPhysicalDeviceProperties pp;
+			memset(&pp, 0, sizeof pp);
+			s->props(all_pds[i], &pp);
+			if (n_vk_seen < CTIL_GPU_SLOTS_MAX) {
+				vk_seen[n_vk_seen].vendor = pp.vendorID;
+				vk_seen[n_vk_seen].device = pp.deviceID;
+				n_vk_seen++;
+			}
+			if (gpu_dev_allowed(pp.vendorID, pp.deviceID) && kept < max_slots)
+				s->pds[kept++] = all_pds[i];
+		}
+		if (kept == 0) {
+			gpu_dev_log_no_match(vk_seen, n_vk_seen);
+			goto fail;
+		}
+		s->ndevs = kept;
+	} else {
+		if (s->enum_pds(s->inst, &s->ndevs, NULL) != VK_SUCCESS || s->ndevs == 0)
+			goto fail;
+		if (s->ndevs > CTIL_GPU_SLOTS_MAX)
+			s->ndevs = CTIL_GPU_SLOTS_MAX;
+		if (s->ndevs > max_slots)
+			s->ndevs = max_slots;
+		if (s->enum_pds(s->inst, &s->ndevs, s->pds) != VK_SUCCESS)
+			goto fail;
+	}
+#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
+	if (vk_env_set)
+		unsetenv("VK_DRIVER_FILES");
+#endif
 	return 1;
 fail:
+#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
+	if (vk_env_set)
+		unsetenv("VK_DRIVER_FILES");
+#endif
 	vk_session_close(s);
 	return 0;
 }

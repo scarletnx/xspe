@@ -555,6 +555,7 @@ static void parse_one_job(mux_job *j, int idx, const str_vec *global_opts, const
 			if (!strcmp(a, "--workers") || !strcmp(a, "--set") || !strcmp(a, "--cache-bin") ||
 			    !strcmp(a, "--cache-src") || !strcmp(a, "--gc-stress") ||
 			    !strcmp(a, "--independent") || !strcmp(a, "--gpu-cal") || !strcmp(a, "--gpu-backends") ||
+			    !strcmp(a, "--gpu-devices") ||
 			    !strcmp(a, "--profile") || !strcmp(a, "--profile-us") || !strcmp(a, "--emit-parts")) {
 				if (!strcmp(a, "--workers"))
 					j->workers_explicit = 1;
@@ -1422,6 +1423,7 @@ int ctil_mux_run(int argc, char **argv)
 					!strcmp(argv[i], "--cache-bin") || !strcmp(argv[i], "--cache-src") ||
 					!strcmp(argv[i], "--gc-stress") || !strcmp(argv[i], "--independent") ||
 					!strcmp(argv[i], "--gpu-cal") || !strcmp(argv[i], "--gpu-backends") ||
+					!strcmp(argv[i], "--gpu-devices") ||
 					!strcmp(argv[i], "--profile") || !strcmp(argv[i], "--profile-us") ||
 					!strcmp(argv[i], "--emit-parts")) &&
 			   i + 1 < argc) {

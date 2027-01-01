@@ -1117,7 +1117,11 @@ with the known ones. A back end that is left out opens no device and loads no li
 places that open one), so it has no slot and shadows none: with `vk` alone, a device that a raw back end would shadow
 runs through its Vulkan driver. A ctil probes at run time with no option given (a loop priced past the probe's floor,
 STOKE's chains with no pin), so on a machine whose GPU also draws a desktop and must take no command buffer of
-ctil's own, configure with `-DXSPE_CTIL_GPU_BACKENDS=vk` or `none`. The list is in no name of a kept search: a plan
+ctil's own, configure with `-DXSPE_CTIL_GPU_BACKENDS=vk` or `none`. Which PCI devices may be opened is
+`XSPE_CTIL_GPU_DEVICES` (empty by default for all GPUs, or a comma-separated list of 4-hex-digit `vendor:device`
+pairs such as `8086:9bc8,1002:73df`), with `ctil --gpu-devices LIST` for one run: unlisted GPUs are skipped before
+opening `/dev/dri/renderD*` or calling `vkCreateInstance` (using zero-DRM PCI pre-discovery and vendor-matched
+`VK_DRIVER_FILES`), and 0 matches logs both the requested and seen PCI IDs. The list is in no name of a kept search: a plan
 that is proved is the same whoever proposed it. A
 calibration names slots by their number: make it and plan from it with one list.
 
