@@ -198,6 +198,7 @@ typedef struct Fe {
 	int ng, gsel, saveconf;
 	int conf_bad; /* the settings could not be written the last time */
 	int conf_unread; /* the settings could not be read at the start (errno): nothing is written over the file */
+	int conf_read_err; /* last conf_merge failed to read the file (errno): refuse overwrite while conf_hold is active */
 	char *conf_was; /* what of a cut file is in the one beside it, .was */
 	size_t conf_was_n;
 	int conf_cut; /* the file is emptied or cut by another program, which is said, and not written here since */

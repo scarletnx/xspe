@@ -1289,8 +1289,11 @@ static int conf_merge(Fe *a, const char *p)
 	size_t n = 0;
 	int err = 0;
 	char *now = conf_text(p, &n, &err), was_file[PATH_MAX + 32], s[2 * PATH_MAX + 300];
-	if (!now && err && err != ENOENT && err != ENOTDIR)
+	if (!now && err && err != ENOENT && err != ENOTDIR) {
+		a->conf_read_err = err;
 		return err;
+	}
+	a->conf_read_err = 0;
 	/* (no file at the start: all that is in one now is new) */
 	const char *base = a->conf_base ? a->conf_base : "";
 	int save = a->saveconf;
@@ -1388,8 +1391,8 @@ static int fe_conf_save(Fe *a)
 	}
 	if (!have)
 		snprintf(p, sizeof p, "%s.cfg", a->prog);
-	else if (!a->conf_hold) {
-		int re = conf_merge(a, p);
+	else {
+		int re = a->conf_hold ? a->conf_read_err : conf_merge(a, p);
 		if (re) {
 			snprintf(s, sizeof s,
 				 "The settings are not saved: could not read the settings file (%s). They hold until the menu closes.",

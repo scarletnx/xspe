@@ -329,6 +329,19 @@ opt.ps1.hle.--bios=/a/bios.bin
   (host-write-string " jobs=") (write-text (setting-of ui "jobs")) (host-newline)
   (show-status ui "step4_restart_full")
   (vfs-show "step4_new" #x1000 (put-literal #x1000 "WORK/case.cfg.new"))
+  ;; 4b. Read error on .new at startup while case.cfg is cut ("games."):
+  ;;     must NOT fall through to case.cfg with ui-writable=1 and overwrite .new!
+  (setq *fault-read-fail* 1)
+  (boot-menu ui)
+  (when (/= (ui-writable ui) 0)
+    (error "read error on .new must leave ui-writable=0 instead of falling through to cut case.cfg"))
+  (let ((kept (keep-as ui "jobs" "8")))
+    (declare (type u32 kept))
+    (when (/= kept 0) (error "save after .new read error must fail"))
+    (when (= 0 (vfs-size-of #x1000 (put-literal #x1000 "WORK/case.cfg.new")))
+      (error ".new was lost after .new read error at startup!"))
+    (show-status ui "step4b_new_eio")
+    (vfs-show "step4b_new" #x1000 (put-literal #x1000 "WORK/case.cfg.new")))
   ;; 5. Disk finally has room again: next start writes case.cfg whole and clears .new!
   (setq *fault-write-fail* 0)
   (boot-menu ui)

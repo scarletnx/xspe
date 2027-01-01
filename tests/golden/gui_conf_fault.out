@@ -20,6 +20,8 @@ step3_new: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bi
 step4_keys: 4 jobs=5
 step4_restart_full: status=30 "The settings are not saved: the settings file could not be written, as the disk has no room for it" log="== WORK/case.cfg: the settings file could not be written, as the disk has no room for it. It is as it was"
 step4_new: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bios.bin | #whole | 
+step4b_new_eio: status=30 "Not kept: the settings file could not be written, as it could not be read at the start" log="== WORK/case.cfg: the settings file could not be written, as it could not be read at the start. It is as it was"
+step4b_new: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bios.bin | #whole | 
 step5_keys: 4 jobs=5
 step5_cfg: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bios.bin | 
 step5_new: <empty>

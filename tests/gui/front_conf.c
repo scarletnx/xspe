@@ -241,6 +241,33 @@ int main(void)
 	free(disk);
 	fe_quit(&a);
 
+	/* 6. fe_conf_again EIO followed by conf_hold=1 save (fe_game_start -> fe_commit_next -> fe_conf_save):
+	      must refuse overwrite while conf_hold is active, and recover once read succeeds */
+	write_text(conf, initial);
+	init_fe(&a, dir, conf);
+	write_text(conf, external);
+	fault_mode = 1;
+	fault_limit = 10;
+	fault_errno = EIO;
+	fe_conf_again(&a);
+	fault_mode = 0;
+	a.conf_hold = 1;
+	ok = fe_conf_put(&a, "jobs", "7");
+	a.conf_hold = 0;
+	check(ok == 0, "case6: conf_hold save after fe_conf_again EIO must return 0");
+	disk = slurp_raw(conf);
+	check(disk && strcmp(disk, external) == 0,
+	      "case6: on-disk file stays intact after fe_conf_again EIO + conf_hold save");
+	free(disk);
+	/* Retry once read succeeds: merges external ui.theme=Sunset and writes jobs=7 */
+	ok = fe_conf_put(&a, "jobs", "7");
+	check(ok == 1, "case6: retry after conf_hold EIO succeeds");
+	disk = slurp_raw(conf);
+	check(disk && strstr(disk, "ui.theme=Sunset\n") && strstr(disk, "jobs=7\n"),
+	      "case6: merged settings saved after transient EIO clears");
+	free(disk);
+	fe_quit(&a);
+
 	remove(conf);
 	remove(was);
 	rmdir(dir);
@@ -249,6 +276,6 @@ int main(void)
 		fprintf(stderr, "front_conf: %d failure(s)\n", fails);
 		return 1;
 	}
-	printf("front_conf: all 5 cases passed\n");
+	printf("front_conf: all 6 cases passed\n");
 	return 0;
 }

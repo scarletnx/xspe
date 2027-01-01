@@ -396,6 +396,8 @@
   (let* ((beside (beside-name ui 0)) (size (if (= beside 0) -1 (config-read ui (slot-address ui 31) beside)))
          (buf (slot-address ui file-slots)) (p (slot-address ui 1)))
     (declare (type u32 beside buf p) (type s32 size))
+    (when (and (/= beside 0) (< size 0) (/= size host-file-enoent))
+      (return-from config-load 0))
     (when (and (>= size whole-n) (bytes= (+ buf (- size whole-n)) "#whole") (= 10 (mem-read 8 (+ buf size -1))))
       (when (= 1 (parse-config ui (wrap 32 size)))
         (setf (ui-writable ui) 1)
