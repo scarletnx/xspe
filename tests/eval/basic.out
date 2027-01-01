@@ -18,6 +18,7 @@ boa (1 2 3)
 include 1 2 T
 ldb 171 dpb 4863
 setf ldb A0
+setf ldb 5B00 8
 ash 1267650600228229401496703205376 -4 15
 logops 48 7 6 -1
 floor (-4 1)

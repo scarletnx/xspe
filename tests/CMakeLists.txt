@@ -2642,6 +2642,8 @@ xspe_lower_test(ifbot ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ifbot.lisp)
 xspe_lower_test(mutrec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mutrec.lisp)
 # an IF with one branch an endless LOOP left only by RETURN-FROM: the other branch's value kept (lower_loopbot)
 xspe_lower_test(loopbot ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loopbot.lisp)
+# (SETF (LDB (BYTE N AT) X) V) whose AT is known when it runs only, asked once (lower_ldbplace)
+xspe_lower_test(ldbplace ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ldbplace.lisp)
 # a comparison whose answer its own types already settle is folded, which keeps the
 # generated C free of the comparisons a compiler sees as always true or false, the constant
 # on either side; one at its range's end is emitted as an equality

@@ -72,6 +72,7 @@
 (let ((p (make-point3 :x 1 :w 2))) (format t "include ~A ~A ~A~%" (point-x p) (point3-w p) (point-p p)))
 (format t "ldb ~A dpb ~A~%" (ldb (byte 8 8) #xABCD) (dpb #xFF (byte 8 0) #x1200))
 (let ((w #x00)) (setf (ldb (byte 4 4) w) #xA) (format t "setf ldb ~X~%" w))
+(let ((w 0) (at 0) (b (byte 4 12))) (setf (ldb (byte 4 (incf at 8)) w) #xB (ldb b w) 5) (format t "setf ldb ~X ~A~%" w at))
 (format t "ash ~A ~A ~A~%" (ash 1 100) (ash -8 -1) (ash #xFFFFFFFFFFFFFFFF -60))
 (format t "logops ~A ~A ~A ~A~%" (logand #xF0 #x3C) (logior 1 2 4) (logxor 5 3) (lognot 0))
 (format t "floor ~A~%" (multiple-value-list (floor -7 2)))

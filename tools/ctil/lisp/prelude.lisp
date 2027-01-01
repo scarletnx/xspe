@@ -291,11 +291,14 @@
            (nreverse r))
        ,g)))
 
-;; ldb and getf are places of places
+;; ldb and getf are places of places. Of a byte written as (byte size position) the two are kept, a number as it stands:
+;; code lowered to C has no object for a byte
 (define-setf-expander ldb (bytespec place)
   (multiple-value-bind (temps vals stores setter getter) (get-setf-expansion place)
-    (let ((b (gensym "BYTE")) (g (gensym "NEW")))
-      (values (cons b temps) (cons bytespec vals) (list g)
+    (let* ((parts (if (and (consp bytespec) (eq (car bytespec) 'byte)) (cdr bytespec) (list bytespec)))
+           (names (mapcar (lambda (p) (if (integerp p) p (gensym "BYTE"))) parts))
+           (b (if (cdr parts) (cons 'byte names) (car names))) (g (gensym "NEW")))
+      (values (append (remove-if #'integerp names) temps) (append (remove-if #'integerp parts) vals) (list g)
               `(let ((,(car stores) (dpb ,g ,b ,getter))) ,setter ,g)
               `(ldb ,b ,getter)))))
 
