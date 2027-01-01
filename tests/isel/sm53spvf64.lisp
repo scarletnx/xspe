@@ -56,7 +56,15 @@
                                     (cons 'isa.nvsass::dst-fmt (second pair))
                                     (cons 'isa.nvsass::rnd 0))))))
         (multiple-value-bind (ok n) (verify-guest-sampled *isa* host 'isa.nvsass::f2f-r vv 8)
-          (format t "f2f-r (~D->~D) verified ~D/~D~%" (first pair) (second pair) ok n))))))
+          (format t "f2f-r (~D->~D) verified ~D/~D~%" (first pair) (second pair) ok n))))
+    (dolist (r '(1 2 3))
+      (let ((vv (list (first base) (second base) (third base)
+                      (append (fourth base)
+                              (list (cons 'isa.nvsass::src-fmt 3)
+                                    (cons 'isa.nvsass::dst-fmt 2)
+                                    (cons 'isa.nvsass::rnd r))))))
+        (multiple-value-bind (ok n) (verify-guest-sampled *isa* host 'isa.nvsass::f2f-r vv 8)
+          (format t "f2f-r (3->2 rnd=~D) verified ~D/~D~%" r ok n))))))
 
 (define-spv-translator sm53spv-w2 :isa isa.nvsass::sm53
   :hosts (:spv-float-flush-any)

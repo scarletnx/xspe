@@ -388,7 +388,7 @@
     #:+fflag-inexact+ #:*float-formats* #:*rounding-modes* #:float-format
     #:float-sign-bit #:float-desc #:fround-parts #:fsig #:funit-exp #:fcanon #:finfinity
     #:ieee-float-body #:ieee-float-bits-alt #:ieee-ordered-select-p #:ieee-minmax-alternatives
-    #:ieee-cvt-alternatives
+    #:ieee-cvt-alternatives #:ieee-dir-cvt-alternatives
     ;; algebraic polynomial, Diophantine interpolation, and IEEE 754 float bit-hack solver (dioph.lisp)
     #:dioph-poly-zero #:dioph-poly-zero-p #:dioph-poly-const #:dioph-poly-const-p #:dioph-poly-var #:dioph-poly-vars #:dioph-poly-var-degrees
     #:dioph-poly-add #:dioph-poly-sub #:dioph-poly-neg #:dioph-poly-scale #:dioph-poly-mul #:dioph-poly-pow #:dioph-poly-eval

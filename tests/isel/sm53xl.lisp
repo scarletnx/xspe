@@ -52,7 +52,7 @@
           isa.nvsass::pcnt isa.nvsass::cont isa.nvsass::cal isa.nvsass::ret isa.nvsass::pret isa.nvsass::pexit isa.nvsass::kil
           isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fmul-r isa.nvsass::ffma-r isa.nvsass::fmnmx-r
           isa.nvsass::fsetp-r isa.nvsass::fset-r isa.nvsass::fcmp-r isa.nvsass::rro-r isa.nvsass::fchk-r isa.nvsass::mufu
-          isa.nvsass::f2f-r isa.nvsass::f2f-c isa.nvsass::f2i-r isa.nvsass::f2i-c
+          isa.nvsass::f2f-r isa.nvsass::f2f-c isa.nvsass::f2i-r isa.nvsass::f2i-c isa.nvsass::i2f-r
           isa.nvsass::nop isa.nvsass::depbar isa.nvsass::sam isa.nvsass::ram))
 
 (define-spv-translator sm53xla :isa isa.nvsass::sm53 :hosts (:spv-float-any)
@@ -328,6 +328,74 @@
      (cons "f2f-ftz-sat"
            '((f2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :sat 1 :neg-b 1 :ftz 1 :int-rnd 1 :rnd 1)
              (f2f-r :rd 5 :rb 2 :src-fmt 2 :dst-fmt 2 :sat 1 :neg-b 1 :ftz 1 :int-rnd 1 :rnd 0)
+             (exit)))
+     ;; I2F exact directed rounding (RN/RM/RP/RZ) for U32/S32 boundary values (including 0x01000001,
+     ;; 0xFFFFFF00, 0xFFFFFF01, 0xFFFFFFFF, 0x7FFFFFFF, 0x80000000, 0x80000001), neg-b, and U8/S16
+     (cons "i2f-dir"
+           '((mov32i :rd 10 :imm32 #x01000001)
+             (i2f-r :rd 14 :rb 10 :src-fmt 2 :dst-fmt 2 :rnd 3)
+             (i2f-r :rd 15 :rb 10 :src-fmt 2 :dst-fmt 2 :rnd 2)
+             (i2f-r :rd 16 :rb 10 :src-fmt 2 :dst-fmt 2 :rnd 1 :neg-b 1)
+             (mov32i :rd 11 :imm32 #xFFFFFF00)
+             (i2f-r :rd 17 :rb 11 :src-fmt 2 :dst-fmt 2 :rnd 3)
+             (i2f-r :rd 18 :rb 11 :src-fmt 2 :dst-fmt 2 :rnd 2)
+             (mov32i :rd 12 :imm32 #xFFFFFFFF)
+             (i2f-r :rd 19 :rb 12 :src-fmt 2 :dst-fmt 2 :rnd 0)
+             (i2f-r :rd 20 :rb 12 :src-fmt 2 :dst-fmt 2 :rnd 3)
+             (i2f-r :rd 21 :rb 12 :src-fmt 2 :dst-fmt 2 :rnd 1)
+             (i2f-r :rd 22 :rb 12 :src-fmt 2 :dst-fmt 2 :rnd 2)
+             (mov32i :rd 13 :imm32 #xFFFFFF01)
+             (i2f-r :rd 23 :rb 13 :src-fmt 2 :dst-fmt 2 :rnd 3)
+             (i2f-r :rd 24 :rb 13 :src-fmt 2 :dst-fmt 2 :rnd 2)
+             (mov32i :rd 25 :imm32 #x7FFFFFFF)
+             (i2f-r :rd 26 :rb 25 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
+             (i2f-r :rd 27 :rb 25 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 2)
+             (mov32i :rd 28 :imm32 #x80000000)
+             (i2f-r :rd 29 :rb 28 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
+             (mov32i :rd 30 :imm32 #x80000001)
+             (i2f-r :rd 31 :rb 30 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
+             (i2f-r :rd 32 :rb 30 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 1)
+             (i2f-r :rd 33 :rb 30 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 2)
+             (i2f-r :rd 34 :rb 1 :src-fmt 2 :dst-fmt 2 :rnd 3)
+             (i2f-r :rd 35 :rb 1 :src-fmt 2 :dst-fmt 2 :rnd 2)
+             (i2f-r :rd 36 :rb 2 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
+             (i2f-r :rd 37 :rb 2 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 1)
+             (i2f-r :rd 38 :rb 1 :src-fmt 0 :dst-fmt 2 :rnd 3)
+             (i2f-r :rd 39 :rb 2 :src-fmt 1 :dst-fmt 2 :signed 1 :rnd 2)
+             (mov32i :rd 40 :imm32 #x01000003)
+             (i2f-r :rd 41 :rb 40 :src-fmt 2 :dst-fmt 2 :rnd 0)
+             (i2f-r :rd 42 :rb 40 :src-fmt 2 :dst-fmt 2 :rnd 3)
+             (exit)))
+     ;; F2F F32 -> F16 exact directed rounding (RN/RM/RP/RZ) on overflow, subnormal underflow, and random inputs
+     (cons "f2f-f16-dir"
+           '((mov32i :rd 10 :imm32 #x477FF000)
+             (f2f-r :rd 14 :rb 10 :src-fmt 2 :dst-fmt 1 :rnd 0)
+             (f2f-r :rd 15 :rb 10 :src-fmt 2 :dst-fmt 1 :rnd 3)
+             (f2f-r :rd 16 :rb 10 :src-fmt 2 :dst-fmt 1 :rnd 1)
+             (f2f-r :rd 17 :rb 10 :src-fmt 2 :dst-fmt 1 :rnd 2)
+             (mov32i :rd 11 :imm32 #xC77FF000)
+             (f2f-r :rd 18 :rb 11 :src-fmt 2 :dst-fmt 1 :rnd 3)
+             (f2f-r :rd 19 :rb 11 :src-fmt 2 :dst-fmt 1 :rnd 1)
+             (f2f-r :rd 20 :rb 11 :src-fmt 2 :dst-fmt 1 :rnd 2)
+             (mov32i :rd 12 :imm32 #x33000000)
+             (f2f-r :rd 21 :rb 12 :src-fmt 2 :dst-fmt 1 :rnd 3)
+             (f2f-r :rd 22 :rb 12 :src-fmt 2 :dst-fmt 1 :rnd 2)
+             (mov32i :rd 13 :imm32 #xB3000000)
+             (f2f-r :rd 23 :rb 13 :src-fmt 2 :dst-fmt 1 :rnd 3)
+             (f2f-r :rd 24 :rb 13 :src-fmt 2 :dst-fmt 1 :rnd 1)
+             (f2f-r :rd 25 :rb 1 :src-fmt 2 :dst-fmt 1 :rnd 3)
+             (f2f-r :rd 26 :rb 1 :src-fmt 2 :dst-fmt 1 :rnd 1)
+             (f2f-r :rd 27 :rb 1 :src-fmt 2 :dst-fmt 1 :rnd 2)
+             (exit)))
+     ;; F2F F32 -> F16 exact directed rounding with FTZ (flush host)
+     (cons "f2f-f16-ftz"
+           '((mov32i :rd 10 :imm32 #x477FF000)
+             (f2f-r :rd 14 :rb 10 :src-fmt 2 :dst-fmt 1 :ftz 1 :rnd 3)
+             (f2f-r :rd 15 :rb 10 :src-fmt 2 :dst-fmt 1 :ftz 1 :rnd 1)
+             (f2f-r :rd 16 :rb 10 :src-fmt 2 :dst-fmt 1 :ftz 1 :rnd 2)
+             (f2f-r :rd 17 :rb 1 :src-fmt 2 :dst-fmt 1 :ftz 1 :rnd 3)
+             (f2f-r :rd 18 :rb 1 :src-fmt 2 :dst-fmt 1 :ftz 1 :rnd 1)
+             (f2f-r :rd 19 :rb 1 :src-fmt 2 :dst-fmt 1 :ftz 1 :rnd 2)
              (exit)))
      ;; FSETP with FTZ + neg-b across NE/NUM/NAN/EQU/NEU and both pred-d/pred-dn, plus FMUL neg-b under FTZ
      (cons "fsetp-ftz"
