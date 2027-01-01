@@ -1,0 +1,9 @@
+ok closed returns -1
+ok closed does not drain
+ok closed does not dump
+ok open offscreen
+ok shot drains pending ring and succeeds
+ok ring-shows called once
+ok dump received path
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+[exit 0]

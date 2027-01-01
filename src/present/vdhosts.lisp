@@ -349,6 +349,7 @@
          (cond ((= ,open-var 0) -1)
                ((= ,screen-var 0) -2)
                (t
+                ,@ring-first
                 ,@before-shot
                 (if (= (host-scr-dump path) 0) 0 -2))))
 
