@@ -1209,15 +1209,45 @@ static void conf_beside(char *out, size_t size, const char *p, const char *end)
 	snprintf(out, size, "%.*s%s", n, p, end);
 }
 
-/* the settings as the file has them */
+/* the settings as the file has them, keeping lines without '=' (comments, blank lines) in place */
 static char *conf_compose(const Fe *a)
 {
 	size_t n = 1, at = 0;
+	if (a->conf_base)
+		n += strlen(a->conf_base) + 1;
 	for (int i = 0; i < a->nconf; i++)
 		n += strlen(a->ckey[i]) + strlen(a->cval[i]) + 2;
 	char *s = xmalloc(n);
+	unsigned char *done = a->nconf ? xmalloc((size_t)a->nconf) : NULL;
+	if (done)
+		memset(done, 0, (size_t)a->nconf);
+	for (const char *l = a->conf_base, *e; l && *l; l = e) {
+		e = l + strcspn(l, "\n");
+		size_t len = (size_t)(e - l);
+		const char *eq = memchr(l, '=', len);
+		if (!eq) {
+			memcpy(s + at, l, len);
+			at += len;
+			s[at++] = '\n';
+		} else {
+			size_t klen = (size_t)(eq - l);
+			int idx = -1;
+			for (int i = 0; i < a->nconf; i++)
+				if (strlen(a->ckey[i]) == klen && !memcmp(a->ckey[i], l, klen)) {
+					idx = i;
+					break;
+				}
+			if (idx >= 0 && !done[idx]) {
+				at += (size_t)snprintf(s + at, n - at, "%s=%s\n", a->ckey[idx], a->cval[idx]);
+				done[idx] = 1;
+			}
+		}
+		e += (*e != 0);
+	}
 	for (int i = 0; i < a->nconf; i++)
-		at += (size_t)snprintf(s + at, n - at, "%s=%s\n", a->ckey[i], a->cval[i]);
+		if (!done[i])
+			at += (size_t)snprintf(s + at, n - at, "%s=%s\n", a->ckey[i], a->cval[i]);
+	free(done);
 	s[at] = 0;
 	return s;
 }

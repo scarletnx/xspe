@@ -14,7 +14,7 @@
          (type (simple-array u32 (8)) *vfs-fd-used* *vfs-fd-slot* *vfs-fd-wr*)
          (type u32 *fault-replace-lv2* *fault-read-fail* *fault-read-short*
                *fault-size-neg* *fault-write-fail* *fault-write-countdown*
-               *fault-write-partial* *fault-write-calls*))
+               *fault-write-partial* *fault-write-calls* *fault-user-dir-long*))
 
 (defparameter *vfs-names* (make-array 1024 :element-type 'u8 :initial-element 0))
 (defparameter *vfs-nlen* (make-array 8 :element-type 'u32 :initial-element 0))
@@ -33,6 +33,7 @@
 (defparameter *fault-write-countdown* 0)
 (defparameter *fault-write-partial* 0)
 (defparameter *fault-write-calls* 0)
+(defparameter *fault-user-dir-long* 0)
 
 (defun vfs-reset ()
   (dotimes (i vfs-max)
@@ -40,7 +41,7 @@
           (aref *vfs-fd-used* i) 0 (aref *vfs-fd-slot* i) 0 (aref *vfs-fd-wr* i) 0))
   (setq *fault-replace-lv2* 0 *fault-read-fail* 0 *fault-read-short* 0
         *fault-size-neg* 0 *fault-write-fail* 0 *fault-write-countdown* 0
-        *fault-write-partial* 0 *fault-write-calls* 0)
+        *fault-write-partial* 0 *fault-write-calls* 0 *fault-user-dir-long* 0)
   nil)
 
 (defun vfs-find (path len)
@@ -154,6 +155,10 @@
                    (dotimes (i (aref *vfs-dlen* s)) (setf (aref *vfs-data* (+ (* s vfs-data-max) i)) (wrap 8 (mem-read 8 (+ ea i)))))
                    0)))))
 
+(core:defhost-body lib:host-user-dir (which ea max)
+  (progn ea max
+         (if (and (= which user-settings) (= *fault-user-dir-long* 1)) -2 -1)))
+
 ;;; ---- Test helpers ----
 (defparameter *menu* (make-xmb))
 
@@ -191,7 +196,8 @@
 (defun boot-menu (ui)
   (declare (type xmb ui))
   (stage-reset)
-  (setq *save-end* save-fine *save-said* 0 *cut* 0 *cut-say* 0 *unsaved-say* 0 *beside-only* 0)
+  (setq *save-end* save-fine *save-said* 0 *cut* 0 *cut-say* 0 *unsaved-say* 0 *beside-only* 0
+        *start-err* start-ok *start-line* 0 *start-over* 0 *start-fallback* 0 *cnotes-n* 0 *cnotes-used* 0)
   (setq *log-at* 0 *names-at* 0 *games-at* 0)
   (setf (tb-at *items*) 0 (tb-at *rows*) 0 (ui-panel ui) 0 (ui-dialog ui) 0 (ui-ed-act ui) 0
         (ui-keys ui) 0 (ui-folders ui) 0 (ui-quit ui) 0 (ui-row ui) 1 (ui-status ui) 0)
@@ -354,10 +360,113 @@ opt.ps1.hle.--bios=/a/bios.bin
   (vfs-show "step5_new" #x1000 (put-literal #x1000 "WORK/case.cfg.new"))
   nil)
 
+(defun test-4267 (ui)
+  "Case C (#4267): named startup refusal reasons (line + limit), preserving lines without '=' across
+   saves/merges, and reporting fallback to xspe.conf when the user settings folder exceeds 1008 bytes."
+  (declare (type xmb ui))
+  (host-write-string "== #4267 refusal reasons, notes, fallback") (host-newline)
+  ;; 1. Refusal on line 2 starting with '='
+  (vfs-reset)
+  (vfs-put "WORK/case.cfg" "jobs=4
+=bad
+")
+  (boot-menu ui)
+  (when (/= (ui-writable ui) 0) (error "line starting with '=' must be refused"))
+  (show-status ui "refuse_odd_start")
+  (keep-as ui "jobs" "5")
+  (show-status ui "refuse_odd_save")
+  ;; 2. Refusal on line 2 with a 1050-byte value (limit 1023)
+  (vfs-reset)
+  (let ((s (vfs-alloc #x1000 (put-literal #x1000 "WORK/case.cfg"))) (pos 0))
+    (declare (type u32 s pos))
+    (let ((hdr (put-literal #x1400 "jobs=4
+long=")))
+      (declare (type u32 hdr))
+      (dotimes (i hdr) (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) (wrap 8 (mem-read 8 (+ #x1400 i)))) (setq pos (+ pos 1))))
+    (dotimes (i 1050) (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) 97) (setq pos (+ pos 1)))
+    (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) 10)
+    (setf (aref *vfs-dlen* s) (+ pos 1)))
+  (boot-menu ui)
+  (when (/= (ui-writable ui) 0) (error "1050-byte value must be refused"))
+  (show-status ui "refuse_long_start")
+  ;; 3. Refusal on line 257 (past 256 settings)
+  (vfs-reset)
+  (let ((s (vfs-alloc #x1000 (put-literal #x1000 "WORK/case.cfg"))) (pos 0))
+    (declare (type u32 s pos))
+    (dotimes (i 257)
+      (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) 107) (setq pos (+ pos 1))
+      (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) (+ 48 (mod (floor i 100) 10))) (setq pos (+ pos 1))
+      (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) (+ 48 (mod (floor i 10) 10))) (setq pos (+ pos 1))
+      (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) (+ 48 (mod i 10))) (setq pos (+ pos 1))
+      (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) 61) (setq pos (+ pos 1))
+      (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) 49) (setq pos (+ pos 1))
+      (setf (aref *vfs-data* (+ (* s vfs-data-max) pos)) 10) (setq pos (+ pos 1)))
+    (setf (aref *vfs-dlen* s) pos))
+  (boot-menu ui)
+  (when (/= (ui-writable ui) 0) (error "257 settings must be refused"))
+  (show-status ui "refuse_many_start")
+  ;; 4. Lines without '=' preserved across save (including comment above migrated games=, blank line, trailing note)
+  (vfs-reset)
+  (vfs-put "WORK/case.cfg" "# my folders
+games=WORK/g1
+
+# jobs comment
+jobs=4
+# trailing note
+")
+  (boot-menu ui)
+  (when (/= (ui-keys ui) 2) (error "notes must not count as settings, got ~D" (ui-keys ui)))
+  (let ((kept (keep-as ui "jobs" "7")))
+    (declare (type u32 kept))
+    (when (/= kept 1) (error "save with notes must succeed"))
+    (vfs-show "notes_after_save" #x1000 (put-literal #x1000 "WORK/case.cfg")))
+  ;; 4b. External edit adds a new comment and another setting; local key deletion keeps its note
+  (vfs-put "WORK/case.cfg" "# my folders
+games.0=WORK/g1
+
+# jobs comment
+jobs=7
+# external note
+ui.theme=Sunset
+# trailing note
+")
+  (label-at ui 3 "jobs")
+  (when (/= 1 (setting-keep ui 0)) (error "delete key with notes must succeed"))
+  (vfs-show "notes_after_merge_drop" #x1000 (put-literal #x1000 "WORK/case.cfg"))
+  ;; 4c. LV2 .new recovery keeps user notes and strips the internal #whole trailer
+  (vfs-reset)
+  (setq *fault-replace-lv2* 1)
+  (vfs-put "WORK/case.cfg" "cut")
+  (vfs-put "WORK/case.cfg.new" "# keep me
+jobs=4
+#whole
+")
+  (boot-menu ui)
+  (when (/= (ui-keys ui) 1) (error "LV2 .new recovery with note must load 1 setting"))
+  (vfs-show "notes_lv2_recovered" #x1000 (put-literal #x1000 "WORK/case.cfg"))
+  ;; 5. Fallback to xspe.conf when user settings folder path > 1008 bytes is reported
+  (vfs-reset)
+  (setq *fault-user-dir-long* 1)
+  (stage-reset)
+  (setq *save-end* save-fine *save-said* 0 *cut* 0 *cut-say* 0 *unsaved-say* 0 *beside-only* 0
+        *start-err* start-ok *start-line* 0 *start-over* 0 *start-fallback* 0 *cnotes-n* 0 *cnotes-used* 0)
+  (setq *log-at* 0 *names-at* 0 *games-at* 0)
+  (setf (tb-at *items*) 0 (tb-at *rows*) 0 (ui-panel ui) 0 (ui-dialog ui) 0 (ui-ed-act ui) 0
+        (ui-keys ui) 0 (ui-folders ui) 0 (ui-quit ui) 0 (ui-row ui) 1 (ui-status ui) 0)
+  (dotimes (i 17) (setf (aref (ui-cursor ui) i) 1))
+  (setq *line* (stage-alloc slot-size))
+  (put-literal #x2000 "WORK")
+  (log-clear)
+  (xmb-start ui #x2000 4 #x3000 -1)
+  (host-write-string "fallback_conf: ") (write-text (slot-address ui 1)) (host-newline)
+  (show-status ui "fallback_long_dir")
+  nil)
+
 (define-entry main "main" ()
   (setq *system* (system-number "unix"))
   (test-read-errors *menu*)
   (test-lv2-full-disk *menu*)
+  (test-4267 *menu*)
   0)
 
 #-ctil (main)

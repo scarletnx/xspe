@@ -2,10 +2,11 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 (in-package :gui.xmb)
 
-(declaim (type u32 *touch-overlay-set* *touch-input* *pad-input*))
+(declaim (type u32 *touch-overlay-set* *touch-input* *pad-input* *start-fallback*))
 (defparameter *touch-overlay-set* 0)    ; 1 when touch.overlay was explicitly set in config
 (defparameter *touch-input* 0)          ; 1 while sticky touch input mode is active (Android or last input finger)
 (defparameter *pad-input* 0)            ; 1 while last navigation input came from a gamepad
+(defparameter *start-fallback* 0)       ; 1 when user settings folder exceeded slot limit and xspe.conf was taken instead
 
 (defun touch-overlay-default-mode (force-touch once configured current-mode host)
   "Resolve initial touch overlay mode (0 off, 1 auto, 2 forced on).
@@ -51,7 +52,10 @@
   (label-at ui 29 "The game did not start")
   (init-catalog ui)
   (setf (ui-writable ui) (config-load ui))
-  (when (= 0 (ui-writable ui)) (setf (ui-status ui) 18))
+  (when (= 0 (ui-writable ui))
+    (if (/= *start-err* start-ok)
+        (setq *save-end* save-unread *unsaved-say* 1)
+        (setf (ui-status ui) 18)))
   ;; Optional config keys: touch.overlay=on|1|auto|off|0, launch.out=<path>.
   (setq *touch-overlay-set* 0)
   (label-at ui 3 "touch.overlay")
@@ -89,6 +93,13 @@
       (dotimes (k *bar-n*) (when (= c (aref *bar* k)) (setf (ui-category ui) (+ k 1))))))
   (scan-games ui)
   (lists-make ui)
+  (when (= *start-fallback* 1)
+    (setq *start-fallback* 0)
+    (line-parts "== the settings folder path is over " (:number (- slot-size 16)) " bytes: using xspe.conf")
+    (log-add *line* *line-n*)
+    (when (= 0 (ui-status ui))
+      (line-parts "Settings folder path is over " (:number (- slot-size 16)) " bytes: using xspe.conf.")
+      (say-status ui)))
   1)
 
 (defun xmb-set-src (ui path n)
@@ -136,13 +147,16 @@
 
 (defun start-settings (at)
   "the settings with no word of them: xspe.conf in the folder where the menu was started, when it is there; else xmb.cfg among the
-   user's settings, which the C menu has too; else xspe.conf, where a system has no such folder -> the name's length"
+   user's settings, which the C menu has too; else xspe.conf, where a system has no such folder (or its path is too long, noted in
+   *START-FALLBACK*) -> the name's length"
   (declare (type u32 at))
+  (setq *start-fallback* 0)
   (let* ((own (put-literal at "xspe.conf")) (h (host-file-open at own)))
     (declare (type u32 own) (type s32 h))
     (when (>= h 0) (host-file-close (wrap 32 h)) (return-from start-settings own))
     (let ((n (host-user-dir user-settings at (- slot-size 16))))
       (declare (type s32 n))
+      (when (= n -2) (setq *start-fallback* 1))
       (if (<= n 0)
           (put-literal at "xspe.conf")
           (let ((end (+ at (wrap 32 n)))) (declare (type u32 end)) (+ (wrap 32 n) (put-literal end "/xmb.cfg")))))))
@@ -150,6 +164,7 @@
 (defun xmb-start (ui root n config m)
   "XMB-INIT with the words of the command line: ROOT and CONFIG, N and M bytes long, below 0 where there is no such word"
   (declare (type xmb ui) (type u32 root config) (type s32 n m))
+  (when (>= m 0) (setq *start-fallback* 0))
   (when (= 0 (xmb-init ui root (if (< n 0) (start-folder root) (wrap 32 n)) config (if (< m 0) (start-settings config) (wrap 32 m))))
     (return-from xmb-start 0))
   ;; a folder that was asked for is all that the browser shows; else it goes up to the root of the whole path, / or C:/

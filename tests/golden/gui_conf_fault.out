@@ -25,4 +25,14 @@ step4b_new: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/b
 step5_keys: 4 jobs=5
 step5_cfg: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bios.bin | 
 step5_new: <empty>
+== #4267 refusal reasons, notes, fallback
+refuse_odd_start: status=30 "The settings are not saved: the settings file could not be written, as line 2 is no setting" log="== WORK/case.cfg: the settings file could not be written, as line 2 is no setting. It is as it was"
+refuse_odd_save: status=30 "Not kept: the settings file could not be written, as line 2 is no setting" log="== WORK/case.cfg: the settings file could not be written, as line 2 is no setting. It is as it was"
+refuse_long_start: status=30 "The settings are not saved: the settings file could not be written, as line 2 has a setting of 1050 bytes, and the limit is 1023" log="== WORK/case.cfg: the settings file could not be written, as line 2 has a setting of 1050 bytes, and the limit is 1023. It is as it was"
+refuse_many_start: status=30 "The settings are not saved: the settings file could not be written, as line 257 is past the limit of 256 settings" log="== WORK/case.cfg: the settings file could not be written, as line 257 is past the limit of 256 settings. It is as it was"
+notes_after_save: # my folders | games.0=WORK/g1 |  | # jobs comment | jobs=7 | # trailing note | 
+notes_after_merge_drop: # my folders | games.0=WORK/g1 | # external note | ui.theme=Sunset |  | # jobs comment | # trailing note | 
+notes_lv2_recovered: # keep me | jobs=4 | 
+fallback_conf: xspe.conf
+fallback_long_dir: status=30 "Settings folder path is over 1008 bytes: using xspe.conf." log="== the settings folder path is over 1008 bytes: using xspe.conf"
 [exit 0]

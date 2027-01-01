@@ -268,6 +268,32 @@ int main(void)
 	free(disk);
 	fe_quit(&a);
 
+	/* 7. Lines without '=' (user comments and blank lines) stay intact across saves (#4267) */
+	const char *with_notes =
+		"# my settings\n"
+		"games.0=/games/a\n"
+		"\n"
+		"# build jobs\n"
+		"jobs=4\n"
+		"# trailing note\n";
+	write_text(conf, with_notes);
+	init_fe(&a, dir, conf);
+	check(a.nconf == 2, "case7: notes do not count as settings");
+	ok = fe_conf_put(&a, "jobs", "8");
+	check(ok == 1, "case7: save with notes succeeds");
+	disk = slurp_raw(conf);
+	check(disk &&
+	      strcmp(disk,
+		     "# my settings\n"
+		     "games.0=/games/a\n"
+		     "\n"
+		     "# build jobs\n"
+		     "jobs=8\n"
+		     "# trailing note\n") == 0,
+	      "case7: comments and blank lines preserved in place after edit");
+	free(disk);
+	fe_quit(&a);
+
 	remove(conf);
 	remove(was);
 	rmdir(dir);
@@ -276,6 +302,6 @@ int main(void)
 		fprintf(stderr, "front_conf: %d failure(s)\n", fails);
 		return 1;
 	}
-	printf("front_conf: all 6 cases passed\n");
+	printf("front_conf: all 7 cases passed\n");
 	return 0;
 }
