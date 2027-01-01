@@ -11,7 +11,8 @@
 
 (defmacro word32 (name &rest fields)
   "The word of encoding NAME with FIELDS (:name form)...; its p-bit is 0."
-  (let* ((info (find-insn (c6x-model-isa :c64xp) name))
+  (let* ((m (or (find :c64xp (c6x-models)) (first (c6x-models))))
+         (info (find-insn (c6x-model-isa m) name))
          (parts (loop for (key form) on fields by #'cddr
                       for (nil pos width) = (or (find (symbol-name key) (insn-fields info)
                                                       :key (lambda (f) (symbol-name (first f))) :test #'string=)

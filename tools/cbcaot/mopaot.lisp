@@ -39,7 +39,7 @@
         (let ((x (core::mach-missing m)))
           (when x (format nil "its instructions gave no ~{~(~A~)~^ ~}~:[~;, and ~D more~]"
                           (if (consp (first x)) (first x) (list (first x))) (rest x) (length (rest x)))))
-        "it is declared (tools/cbcaot/machs.lisp), and has no table of operations in tools/cbcaot/mops yet"))
+        "it is declared (tools/cbcaot/machs.lisp), and has no build-time MOP-SOLVE table yet"))
   (defparameter *mach-list* (remove-if #'mach-lack (reverse core::*machs*)))
   (defparameter *mach-lacks* (loop for m in (reverse core::*machs*) for l = (mach-lack m) when l collect (list (getf m :name) l (getf m :targets))))
   (defparameter *err-kinds* '(:negative :flag) "how a system call says that it failed: -errno, or errno and a register that is not 0")

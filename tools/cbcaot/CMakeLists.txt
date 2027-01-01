@@ -299,9 +299,87 @@ foreach(_cb_f IN LISTS cbcaot_cabi_files)
     include(${_cb_f})
 endforeach()
 set(XSPE_CBCAOT_TARGETS "${cbcaot_discovered_targets}" CACHE INTERNAL "Auto-discovered cbcaot backends from cabi.cmake")
-# cbcaot_mop: executables for the machines of machs.lisp, by the tables of machine operations in mops/ (mopaot.lisp;
-# docs/guides/executables.md). A machine is a table and its DEFMACH: no host ISA's files are in it
-file(GLOB cbcaot_mops CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/mops/*.lisp)
+# with XSPE_TOOLS_CC=xcc, ctil is made by xcc through cbcaot: ctil2, the same program by the build's C compiler,
+# lowers cbcaot, its runtimes, and the build-time MOP-SOLVE executables (tools/ctil/CMakeLists.txt)
+if(XSPE_TOOLS_CC STREQUAL "xcc")
+    set(cbcaot_ctil ctil2)
+else()
+    set(cbcaot_ctil ctil)
+endif()
+# cbcaot_mop: executables for the machines of machs.lisp, by the tables of machine operations derived at build time
+# from tools/cbcaot/solve/*.lisp via the ctil-lowered Lisp solver core (src/rec/mopsolv.lisp -> mopsolv_core_objs)
+# plus the minimal sparse-page resolute (mopsolv_rt.c) and each ISA's lowered step adapter (docs/guides/executables.md).
+# A machine is a derived table and its DEFMACH: no host ISA's files are in cbcaot_mop
+include(${CMAKE_CURRENT_SOURCE_DIR}/mops.cmake)
+file(MAKE_DIRECTORY ${cbcaot_gen}/mops/src)
+set(mop_rt_inc ${xspe_rt}/common ${CMAKE_CURRENT_SOURCE_DIR} ${XSPE_GEN_DIR})
+if(xspe_ccache AND CMAKE_HOST_UNIX)
+    file(CREATE_LINK ${xspe_rt} ${cbcaot_gen}/resolute SYMBOLIC)
+    file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/mopsolv.h ${cbcaot_gen}/mopsolv.h SYMBOLIC)
+    set(mop_rt_inc ${cbcaot_gen}/resolute/common ${cbcaot_gen} ${XSPE_GEN_DIR})
+endif()
+add_library(mopsolv_rt_objs OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_SOURCE_DIR}/mopsolv_rt.c)
+target_include_directories(mopsolv_rt_objs PRIVATE ${mop_rt_inc})
+target_compile_options(mopsolv_rt_objs PRIVATE ${XSPE_HOST_C_FLAGS})
+set(mop_core_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/rec/mopsolv.lisp ${CMAKE_CURRENT_SOURCE_DIR}/mopcore.lisp)
+list(REMOVE_DUPLICATES mop_core_in)
+set(mop_core_c ${cbcaot_gen}/mopsolv_core.c)
+add_custom_command(OUTPUT ${mop_core_c}
+    COMMAND $<TARGET_FILE:${cbcaot_ctil}> @${xspe_ctilw_rsp} --emit ${mop_core_c} ${xspe_ctil_cache_args}
+        -R mopsolv --prefix mops ${mop_core_in}
+    DEPENDS ${cbcaot_ctil} ${xspe_ctilw_rsp} ${mop_core_in} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+    COMMENT "ctil: mopsolv_core to C"
+    VERBATIM)
+add_library(mopsolv_core_objs OBJECT EXCLUDE_FROM_ALL ${mop_core_c})
+target_compile_definitions(mopsolv_core_objs PRIVATE MOPSOLV_CORE)
+target_include_directories(mopsolv_core_objs PRIVATE ${mop_rt_inc})
+target_compile_options(mopsolv_core_objs PRIVATE ${XSPE_HOST_C_FLAGS})
+set(mop_solver_opt)
+if(NOT MSVC)
+    set(mop_solver_opt -O1)
+endif()
+set(mop_solver_libs)
+if(NOT WIN32)
+    set(mop_solver_libs m)
+endif()
+file(GLOB cbcaot_mop_solves CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/solve/*.lisp)
+list(SORT cbcaot_mop_solves)
+set(cbcaot_mops)
+foreach(f ${cbcaot_mop_solves})
+    get_filename_component(n ${f} NAME_WE)
+    file(READ ${f} _mop_text LIMIT 500)
+    if(NOT _mop_text MATCHES "; isa: ([^ \n]+) ?([^\n]*)\n")
+        message(FATAL_ERROR "${f}: no line with isa: DIR MODEL")
+    endif()
+    set(_mop_dir ${CMAKE_MATCH_1})
+    set(_mop_model ${CMAKE_MATCH_2})
+    mop_isa_files(_mop_files ${_mop_dir} "${_mop_model}")
+    set(_mop_in ${XSPE_CORE} ${_mop_files} ${PROJECT_SOURCE_DIR}/src/rec/mopsolv.lisp
+        ${CMAKE_CURRENT_SOURCE_DIR}/mopemit.lisp ${f})
+    list(REMOVE_DUPLICATES _mop_in)
+    set(_mop_c ${cbcaot_gen}/mops/src/${n}.c)
+    set(_mop_out ${cbcaot_gen}/mops/${n}.lisp)
+    add_custom_command(OUTPUT ${_mop_c}
+        COMMAND $<TARGET_FILE:${cbcaot_ctil}> @${xspe_ctilw_rsp} --emit ${_mop_c} ${xspe_ctil_cache_args}
+            -R mopsolv --prefix mop ${_mop_in}
+        DEPENDS ${cbcaot_ctil} ${xspe_ctilw_rsp} ${_mop_in} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+        COMMENT "ctil: mop_solver_${n} to C"
+        VERBATIM)
+    add_executable(mop_solver_${n} EXCLUDE_FROM_ALL ${_mop_c}
+        $<TARGET_OBJECTS:mopsolv_rt_objs> $<TARGET_OBJECTS:mopsolv_core_objs>)
+    target_include_directories(mop_solver_${n} PRIVATE ${mop_rt_inc})
+    target_compile_options(mop_solver_${n} PRIVATE ${XSPE_HOST_C_FLAGS} ${mop_solver_opt})
+    target_link_libraries(mop_solver_${n} PRIVATE ${mop_solver_libs})
+    add_custom_command(OUTPUT ${_mop_out}
+        COMMAND $<TARGET_FILE:mop_solver_${n}> ${_mop_out}
+        DEPENDS mop_solver_${n}
+        COMMENT "MOP-SOLVE: ${n}"
+        VERBATIM)
+    add_custom_target(mop_solve_${n} DEPENDS ${_mop_out})
+    list(APPEND cbcaot_mops ${_mop_out})
+endforeach()
+add_custom_target(cbcaot_mop_tables DEPENDS ${cbcaot_mops})
+set_property(GLOBAL PROPERTY xspe_cbcaot_mops_dir "${cbcaot_gen}/mops")
 set(cbcaot_mop_lisp ${cbcaot_host_base} ${PROJECT_SOURCE_DIR}/src/rec/mopcomp.lisp ${cbcaot_mops}
     ${CMAKE_CURRENT_SOURCE_DIR}/machs.lisp ${CMAKE_CURRENT_SOURCE_DIR}/mopaot.lisp)
 set(cbcaot_prefix_cbcaot_mop ${XSPE_PREFIX})
@@ -311,13 +389,6 @@ set(cbcaot_rt_lisp ${cbcaot_lib_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/runtime-main.l
 # the runtime's prefix (aot.lisp names its step aot_rec_step)
 set(cbcaot_prefix_cbcaot_rt aot)
 set(cbcaot_prefix_cbcaot_lib aot)
-# with XSPE_TOOLS_CC=xcc, ctil is made by xcc through cbcaot: ctil2, the same program by the build's C compiler,
-# lowers cbcaot and its runtimes (tools/ctil/CMakeLists.txt)
-if(XSPE_TOOLS_CC STREQUAL "xcc")
-    set(cbcaot_ctil ctil2)
-else()
-    set(cbcaot_ctil ctil)
-endif()
 foreach(t ${cbcaot_backends} cbcaot_rt cbcaot_lib)
     set_property(GLOBAL PROPERTY xspe_lisp_of_${t} "${${t}_lisp}") # tests/xcc/tests.cmake: cbcaot_host_files
     add_custom_command(OUTPUT ${cbcaot_gen}/${t}.c

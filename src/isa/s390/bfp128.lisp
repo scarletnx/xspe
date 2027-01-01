@@ -51,7 +51,7 @@
 
 (def-bfp bfp-sign (a) (unsigned-byte 1) "the sign" (b2i (/= 0 (logand a (ash 1 (bfp-sign-pos fmt))))))
 (def-bfp bfp-mag (a) (unsigned-byte 128) "A without its sign"
-  (logand a (- (ash 1 (bfp-sign-pos fmt)) 1)))
+  (logand a (bfp-by fmt #x7FFFFFFF #x7FFFFFFFFFFFFFFF #x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)))
 (def-bfp bfp-nan (a) (unsigned-byte 1) "1 for a NaN" (b2i (> (bfp-mag fmt a) (bfp-inf fmt))))
 (def-bfp bfp-snan (a) (unsigned-byte 1) "1 for a signalling NaN"
   (b2i (and (= (bfp-nan fmt a) 1) (= (logand a (bfp-qbit fmt)) 0))))

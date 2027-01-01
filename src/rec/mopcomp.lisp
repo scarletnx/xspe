@@ -1,7 +1,7 @@
 ;;;; mopcomp.lisp - a machine's operations put together from those that MOP-SOLVE found, as the tables a translator reads.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; mopsolv.lisp finds what single instructions do (src/isa/<isa>/mops/<name>.lisp keeps it, DEFMOPS). A translator
+;;;; mopsolv.lisp finds what single instructions do (derived at build time into <build>/tools/cbcaot/mops/<name>.lisp, DEFMOPS). A translator
 ;;;; wants every operation of *MOP-OPS* on every machine: here a missing one is a sequence of others (a 32-bit
 ;;;; constant of a high part and a sum, a byte's zero extension of two shifts), and a sequence is an encoding like
 ;;;; any other: its bytes one after another, its slot the parts' together.

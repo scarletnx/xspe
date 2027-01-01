@@ -490,6 +490,6 @@
   (:asm "rim" p q m rs rd)
   (let* ((sv (crx-rot (reg gpr rs) p 32 0))
          (w (1+ (logand (- q p) 31)))
-         (mask (ash (if (= w 32) #xFFFFFFFF (1- (ash 1 w))) p)))
+         (mask (wrap 32 (ash (if (= w 32) #xFFFFFFFF (1- (ash 1 w))) p))))
     (declare (type u32 sv mask) (type u8 w))
     (set-reg gpr rd (logior (logand (reg gpr rd) (wrap 32 (lognot mask))) (logand sv mask)))))

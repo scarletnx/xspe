@@ -11,9 +11,10 @@ Which ISAs `cbcaot` writes an executable for, and how each was checked. x86-64 a
 own (`cbcaot`, `cbcaot_a64`). Every other machine goes through `cbcaot_mop` (`tools/cbcaot/mopaot.lisp`): one
 translator and one ELF writer, which read a table of machine operations for each ISA.
 
-* The table is not written by hand. `src/rec/mopsolv.lisp` runs the ISA's own instructions on its step function and
-  keeps the encodings that do one of the operations; `src/rec/mopcomp.lisp` puts missing ones together from others.
-  The tables are in `tools/cbcaot/mops/`.
+* The table is not written by hand or committed to git. At build time, `src/rec/mopsolv.lisp` (lowered to a small
+  native solver per ISA via `ctil --emit`) runs the ISA's own instructions on its step function and keeps the encodings
+  that do one of the operations into `<build>/tools/cbcaot/mops/<name>.lisp`; `src/rec/mopcomp.lisp` puts missing ones
+  together from others.
 * What is not in an instruction (ELF numbers, the system call) is in `tools/cbcaot/machs.lisp`.
 * Floating point, atomics and system calls are C (`tools/xcc/libc/soft/cbcrt.c`), compiled into the image.
 
@@ -138,6 +139,6 @@ calls, with files in memory.
 
     ctest -R mop_run_      # two programs for each machine, linked, and run where Unicorn's Python module or QEMU is
     ctest -R mop_table_    # each entry of each table, on the ISA's own step function
-    ninja mop_solve_m68k   # the search again, into tools/cbcaot/mops/m68k.lisp
+    ninja mop_solve_m68k   # derive <build>/tools/cbcaot/mops/m68k.lisp from tools/cbcaot/solve/m68k.lisp
 
 A file of `tools/cbcaot/solve` is all that is written by hand for a table: the ISA's step function and the registers.

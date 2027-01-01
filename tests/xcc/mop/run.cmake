@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # all.c (its own start, no C library: 42 and "ok") and prog.c (the C library: prog.out and 7) linked by xcc for TARGET,
 # and run with the command RUN, if there is one, or all.c alone by own.lisp: CTIL --eval, the files OWN, the ISA's step
+include(${CMAKE_CURRENT_LIST_DIR}/../../caches.cmake)
 file(MAKE_DIRECTORY ${OUT})
 function(one name status text)
     file(REMOVE ${OUT}/${name})
@@ -14,7 +15,7 @@ function(one name status text)
     elseif(OWN)
         file(WRITE ${OUT}/${name}.lisp "(in-package :core)\n(defparameter *own-elf* \"${OUT}/${name}\")\n"
             "(defparameter *own-name* \"${NAME}\")\n(defparameter *own-steps* 20000000)\n(setq *mop-declare-only* t)\n")
-        execute_process(COMMAND ${CTIL} --eval ${OWN} ${OUT}/${name}.lisp ${SOLVE} ${CMAKE_CURRENT_LIST_DIR}/own.lisp
+        execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${OWN} ${OUT}/${name}.lisp ${SOLVE} ${CMAKE_CURRENT_LIST_DIR}/own.lisp
             OUTPUT_VARIABLE o ERROR_VARIABLE e)
         if(NOT o MATCHES "^${text}status ${status}\n")
             message(FATAL_ERROR "${name}.c for ${TARGET}: not status ${status} and\n${text}but\n${o}\n${e}")
