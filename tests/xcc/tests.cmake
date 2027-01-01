@@ -245,14 +245,18 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             set_tests_properties(xcc_${name}_aot PROPERTIES LABELS golden TIMEOUT 300)
         endif()
     endmacro()
-    # a machine's guest side is in no translator for x86-64 or IA-32: its bus, system level, model and features
-    # (XSPE_MACHINE=pc had them in cbcaot_i386, whose PUSH then was no push of the stack goals)
+    # a machine's guest side is in no translator for x86-64, IA-32, A32, A64 or SH: its bus, system level,
+    # model and features (XSPE_MACHINE=pc broke cbcaot_i386; XSPE_MACHINE=nx lle / gba broke cbcaot_a32)
     if(TARGET cbcaot AND TARGET cbcaot_i386)
         get_property(cc_host_files_x86 GLOBAL PROPERTY xspe_lisp_of_cbcaot)
         get_property(cc_host_files_i386 GLOBAL PROPERTY xspe_lisp_of_cbcaot_i386)
+        get_property(cc_host_files_a32 GLOBAL PROPERTY xspe_lisp_of_cbcaot_a32)
+        get_property(cc_host_files_a64 GLOBAL PROPERTY xspe_lisp_of_cbcaot_a64)
+        get_property(cc_host_files_sh GLOBAL PROPERTY xspe_lisp_of_cbcaot_sh)
         add_test(NAME cbcaot_host_files
-            COMMAND ${CMAKE_COMMAND} "-DX86=${cc_host_files_x86}" "-DI386=${cc_host_files_i386}" -DHOST=${XSPE_HOST}
-                -P ${cc_t}/hostfiles.cmake)
+            COMMAND ${CMAKE_COMMAND} "-DX86=${cc_host_files_x86}" "-DI386=${cc_host_files_i386}"
+                "-DA32=${cc_host_files_a32}" "-DA64=${cc_host_files_a64}" "-DSH=${cc_host_files_sh}"
+                -DHOST=${XSPE_HOST} -P ${cc_t}/hostfiles.cmake)
     endif()
     # the translators are those of the recompiler's hosts (tools/cbcaot/CMakeLists.txt, xspe_rec_hosts): a plain
     # build makes each, and none for an ISA that only has a C ABI

@@ -226,15 +226,25 @@ macro(xspe_cabi_target name)
                         ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
                         ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp)
                 endif()
+            elseif(DEFINED XSPE_${_cb_host_u}_FLAT AND NOT _cb_model)
+                set(_cb_isa_files ${XSPE_${_cb_host_u}_FLAT})
+                # A32 as a host ISA alone: a machine's bus/pages/wide overlays and guest models
+                # (nx lle: a9sys;arm7tdmi, gba: arm7tdmi, dreamcast: arm7di) must not leak into
+                # cbcaot_a32, whose emitter derives :load-mem/:store-mem/:imm from flat v7a DEFINSNs
+                if(_cb_host STREQUAL "a32")
+                    list(TRANSFORM _cb_isa_files REPLACE "/a32/model/[^/]+\\.lisp$" "/a32/model/v7a.lisp")
+                    list(REMOVE_DUPLICATES _cb_isa_files)
+                endif()
             elseif(DEFINED XSPE_${_cb_host_u} AND NOT _cb_model)
                 set(_cb_isa_files ${XSPE_${_cb_host_u}})
                 # A64 as a host ISA alone: a machine's model (nx lle: a57, whose loads go through the MMU and the bus)
                 # must not leak into the translator, whose emitter derives its load and store forms from the bodies
                 if(_cb_host STREQUAL "a64")
                     list(TRANSFORM _cb_isa_files REPLACE "/a64/model/[^/]+\\.lisp$" "/a64/model/el0.lisp")
+                    list(REMOVE_DUPLICATES _cb_isa_files)
                 endif()
             elseif(COMMAND xspe_${_cb_isa_dir}_files)
-                if(_cb_isa_dir STREQUAL "ppc" OR _cb_isa_dir STREQUAL "mips")
+                if(_cb_isa_dir STREQUAL "ppc" OR _cb_isa_dir STREQUAL "mips" OR _cb_isa_dir STREQUAL "sh")
                     cmake_language(CALL xspe_${_cb_isa_dir}_files _cb_isa_files ${_cb_model} OFF)
                 elseif(_cb_model)
                     cmake_language(CALL xspe_${_cb_isa_dir}_files _cb_isa_files ${_cb_model})
