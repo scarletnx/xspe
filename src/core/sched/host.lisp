@@ -1415,12 +1415,16 @@
 
 (defun sched-periodic-handler-done ()
   "under sched_lock: a periodic handler ended; what it wrote is a notice too"
-  (setq *sched-unit-notices* (wrap 64 (+ *sched-unit-notices* 1)))
+  (setq *sched-unit-notices* (wrap 64 (+ *sched-unit-notices* 1))
+        *sched-notice-handlers* (wrap 64 (+ *sched-notice-handlers* 1)))
   nil)
 
 (defun sched-handler-wait-end (now)
   (declare (type (unsigned-byte 64) now))
-  (setq *sched-notice-waited-us* (wrap 64 (+ *sched-notice-waited-us* (- now *sched-handler-since*))))
+  (let ((us (wrap 64 (- now *sched-handler-since*))))
+    (declare (type (unsigned-byte 64) us))
+    (setq *sched-notice-waited-us* (wrap 64 (+ *sched-notice-waited-us* us))
+          *sched-notice-max-us* (max *sched-notice-max-us* us)))
   (sched-notice-reset))
 
 (defun sched-periodic-handler-defer-p (now limit slack insns nslots exclude-slot)

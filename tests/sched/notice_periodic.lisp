@@ -114,7 +114,8 @@
     (unless (and (np-due (+ t0 500) (+ t0 9000)) (= (sched-periodic-defer-deadline) (+ t0 2000)))
       (np-fail "FAIL case3-limit-moved"))
     (when (or (np-due (+ t0 2000) (+ t0 9000)) (sched-notice-active-p)) (np-fail "FAIL case3-limit"))
-    (unless (and (= *sched-notice-waited* 1) (= *sched-notice-capped* 1) (= *sched-notice-waited-us* 2000))
+    (unless (and (= *sched-notice-waited* 1) (= *sched-notice-capped* 1) (= *sched-notice-waited-us* 2000)
+                 (= *sched-notice-max-us* 2000))
       (np-fail "FAIL case3-counters"))
     (sched-lock-leave))
 

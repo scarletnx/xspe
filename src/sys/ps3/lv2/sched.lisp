@@ -170,7 +170,10 @@
 
 (defun os-notices ()
   "the RSX's own: a label, semaphore or report written in the middle of a unit's turn"
-  (rsx-notices *gcm-rsx*))
+  (let ((n (rsx-notices *gcm-rsx*)))
+    (declare (type (unsigned-byte 32) n))
+    (order-accesses :ll)                ; pairs with the :ss of RSX-SIGNAL: the word is read after its number
+    n))
 
 (defun os-setup (slot)
   "the registers of a thread that starts (ppu-thread-setup-cpu); it has made no call yet"

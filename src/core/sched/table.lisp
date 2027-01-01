@@ -144,7 +144,8 @@
 ;; handler's end, and what the machine has of its own (OS-NOTICES). A thread's turn saves the number it began with;
 ;; the slots are walked only when a handler falls due.
 (declaim (type (unsigned-byte 64) *sched-unit-notices* *sched-handler-limit* *sched-handler-since* *sched-handler-notice*
-               *sched-notice-waited* *sched-notice-capped* *sched-notice-waited-us*)
+               *sched-notice-waited* *sched-notice-capped* *sched-notice-waited-us* *sched-notice-max-us*
+               *sched-notice-handlers*)
          (type (unsigned-byte 32) *sched-notice-count* *sched-notice-insns*)
          (type (simple-array (unsigned-byte 64) (256)) *sched-seen* *sched-pending*)
          (type (simple-array (unsigned-byte 32) (256)) *sched-turn-ran*)
@@ -161,6 +162,8 @@
 (defparameter *sched-notice-waited* 0 "periodic handlers that had to wait")
 (defparameter *sched-notice-capped* 0 "of those, the ones that ran at their limit with a thread still waited for")
 (defparameter *sched-notice-waited-us* 0 "microseconds that periodic handlers waited, all together")
+(defparameter *sched-notice-max-us* 0 "the longest that a periodic handler waited (us)")
+(defparameter *sched-notice-handlers* 0 "handler calls that ended, waited or not")
 (defparameter *sched-seen* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
   "per thread slot: the notice number its last full turn (or block) began with")
 (defparameter *sched-pending* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -294,7 +297,8 @@
                           *sched-lock-wake-us* *sched-lock-sig-us*
                           *sched-unit-notices* *sched-handler-limit* *sched-handler-since* *sched-handler-notice*
                           *sched-notice-count* *sched-notice-insns* *sched-notice-waited* *sched-notice-capped*
-                          *sched-notice-waited-us* *sched-seen* *sched-pending* *sched-turn-ran* *sched-waits*
+                          *sched-notice-waited-us* *sched-notice-max-us* *sched-notice-handlers*
+                          *sched-seen* *sched-pending* *sched-turn-ran* *sched-waits*
                           *ref-sched-held* *ref-sched-usec* *ref-sched-wait-buckets* *ref-sched-epoch*)))
 
 ;;; ---- the reset ------------------------------------------------------------------------
@@ -318,7 +322,8 @@
           (aref *thr-turn* i) 0 (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1
           (aref *sched-seen* i) 0 (aref *sched-pending* i) 0 (aref *sched-turn-ran* i) 0 (aref *sched-waits* i) 0))
   (setq *sched-world-stop* 0 *sched-unit-notices* 0 *sched-handler-limit* 0 *sched-notice-count* 0
-        *sched-notice-insns* 0 *sched-notice-waited* 0 *sched-notice-capped* 0 *sched-notice-waited-us* 0)
+        *sched-notice-insns* 0 *sched-notice-waited* 0 *sched-notice-capped* 0 *sched-notice-waited-us* 0
+        *sched-notice-max-us* 0 *sched-notice-handlers* 0)
   (when host-p
     ;; wake any threads or unit workers parked in either mask before zeroing them, plus any
     ;; started unit workers and live guest host threads, then wait for guest host threads to exit

@@ -100,6 +100,7 @@
     ;; a periodic handler waits for the turns that notices owe (table.lisp, conc.lisp, host.lisp)
     #:*sched-notice-count* #:*sched-unit-notices*
     #:*sched-notice-waited* #:*sched-notice-capped* #:*sched-notice-waited-us*
+    #:*sched-notice-max-us* #:*sched-notice-handlers*
     #:sched-notice-reset #:sched-notice-active-p #:sched-notice-clear #:sched-notice-consume
     #:sched-notice-begin-turn #:sched-notice-on-block
     #:sched-notice-quantum #:sched-periodic-defer-deadline
