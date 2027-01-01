@@ -10,3 +10,4 @@
 10. live-xer-ca: mask-bad=0 bad=0
 11. multi-slot: ok=1 bad=0
 12. fences: twi-dead=00000000 trunc-dead=00000000 bad=0
+13. tk2-exit-clear: hook=(00000000,00000000) bad-hook=0 page=(00000000,00000000) bad-page=0 tk1=(00000000,00000000) bad-tk1=0

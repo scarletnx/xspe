@@ -16,3 +16,4 @@
 16. stale-fm-narrow: ok=1
 17. two-slot-fm-reprobe: ok=1
 18. smc-midblock: dead-a=0 bad-a=0 gone-a=1 dead-b=11 bad-b=0 gone-b=1
+19. tk2-exit-clear: dead-svc=0 bad-svc=0 dead-page=0 bad-page=0 dead-max=0 bad-max=0

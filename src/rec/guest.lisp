@@ -1156,13 +1156,13 @@
           ,@(when p-cwidth
               `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
                       ,p-slot ,p-now)))
-          (let ((n 0) (first-hook 0) (end nil)
+          (let ((n 0) (first-hook 0) (end nil) (end-branch 0)
                 (reg-on 0) (reg-br 0) (reg-join 0) (reg-skip 0) (reg-else 0) (reg-taken 0)
                 ,@(when flag-track '((fl-exn 0) (fl-ext0 0) (fl-ext1 0)))
                 ,@(when tr-fn `((tr-on 0) (tr-hops 0) (tr-cur ,(if local 'pc base-pc)) (tr-end-pc 0)))
                 ,@(when dv '((dvk 0) (dvt 0) (dvw 0))))
-            (declare (type u32 n reg-br reg-join reg-skip reg-else) (type u8 first-hook reg-on) (type u64 reg-taken)
-                     (ignorable reg-on reg-br reg-join reg-skip reg-else reg-taken)
+            (declare (type u32 n reg-br reg-join reg-skip reg-else) (type u8 first-hook end-branch reg-on) (type u64 reg-taken)
+                     (ignorable end-branch reg-on reg-br reg-join reg-skip reg-else reg-taken)
                      ,@(when flag-track '((type u8 fl-exn) (type u64 fl-ext0 fl-ext1) (ignorable fl-exn fl-ext0 fl-ext1)))
                      ,@(when tr-fn '((type u8 tr-on tr-hops) (type u64 tr-cur tr-end-pc)))
                      ,@(when dv '((type u8 dvk dvw) (type u64 dvt))))
@@ -1181,9 +1181,11 @@
                 (when (and (= n 0) (,hook insn))
                   (setq first-hook 1))
                 (if (and (> n 0) (,hook insn))
-                    (setq end t)                ; a hook starts its own block
+                    ;; a hook starts its own block; clear any exit targets left by an earlier folded hop
+                    (setq end t end-branch 0
+                          *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
                     (progn
-                      (setq *rec-insn-pc* cpc
+                      (setq *rec-insn-pc* cpc end-branch 0
                             *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
                       ,@(when tr-fn
                           '((setf (aref *rec-tr-pc* n) cpc
@@ -1196,13 +1198,13 @@
                                 (rec-note-feat +rec-feat-fallback+))
                               ,@(when dv
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
-                              (setq end (,ends insn)))
+                              (setq end (,ends insn) end-branch (if end 1 0)))
                            `(let ((nat-ok ,(funcall try-nat '*rec-insn-pc* 'n 'insn 0 nil)))
                               (unless nat-ok
                                 (rec-note-feat +rec-feat-fallback+))
                               ,@(when dv
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
-                              (setq end (,ends insn))
+                              (setq end (,ends insn) end-branch (if end 1 0))
                               ,@(when tr-fn
                                   `((let ((nxt (wrap 64 (+ cpc ,ib))))
                                       (declare (type u64 nxt))
@@ -1221,7 +1223,8 @@
                                                     (/= tgt *rec-blk-start-pc*) (/= tgt cpc)
                                                     ,@(when stop-p `((not (,stop-p tgt)))))
                                                (setf (aref *rec-tr-kind* (- n 1)) 1)
-                                               (setq tr-cur tgt end nil tr-on 1 tr-hops (+ tr-hops 1)))
+                                               (setq tr-cur tgt end nil end-branch 0 tr-on 1 tr-hops (+ tr-hops 1)
+                                                     *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))
                                               ;; Same-page leaf direct call (BL .. RET) inlining
                                               ,@(when (< tr-link 64)
                                                   `(((and (= tk 2) (= (ash tgt -12) pg0)
@@ -1271,7 +1274,8 @@
                                                                  (setf (aref *rec-tr-pc* (+ n clen)) ret-pc
                                                                        (aref *rec-tr-word* (+ n clen)) ret-w
                                                                        (aref *rec-tr-kind* (+ n clen)) 1)
-                                                                 (setq n (+ n clen 1) tr-cur nxt end nil tr-on 1 tr-hops (+ tr-hops 1)))
+                                                                 (setq n (+ n clen 1) tr-cur nxt end nil end-branch 0 tr-on 1 tr-hops (+ tr-hops 1)
+                                                                       *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))
                                                                (progn
                                                                  (dotimes (g gh)
                                                                    (setf (aref *rec-uses* g) (aref *rec-tr-uses-snap* g)
@@ -1284,13 +1288,27 @@
                       ,@(when p-done `((,p-done insn 0)))
                       ,@(unless tr-fn '((setq n (+ n 1))))
                       ;; STOP-P (a guest's, of an address): no block holds the code there
-                      ,@(when stop-p `((when (,stop-p ,(if tr-fn 'tr-cur (funcall at 'n))) (setq end t))))
+                      ,@(when stop-p
+                          `((when (and (not end) (,stop-p ,(if tr-fn 'tr-cur (funcall at 'n))))
+                              (setq end t end-branch 0
+                                    *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
                       ;; a trace is known by its span, bytes of the page it starts in (*REC-TR-SPAN*): it ends where the
                       ;; code goes on into the next one
                       ,@(when tr-fn
-                          `((when (and (= tr-on 1) (/= (ash tr-cur -12) (ash *rec-blk-start-pc* -12))) (setq end t))))
+                          `((when (and (not end) (= tr-on 1) (/= (ash tr-cur -12) (ash *rec-blk-start-pc* -12)))
+                              (setq end t end-branch 0
+                                    *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
                       ;; Clean AOT zero-temp split boundary (bit 6 of +aot-mark+) for >64-word straight-line blocks
-                      (when (and (= *rec-aot* 1) (rec-aot-split-p ,(if tr-fn 'tr-cur (funcall at 'n)))) (setq end t))))))
+                      (when (and (not end) (= *rec-aot* 1) (rec-aot-split-p ,(if tr-fn 'tr-cur (funcall at 'n))))
+                        (setq end t end-branch 0
+                              *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))))
+            ;; Invariant: *rec-exit-ntargets* may be nonzero after Pass 1 only when the final instruction ended the block.
+            (when (and (= end-branch 0) (/= *rec-exit-ntargets* 0))
+              (host-console-error 1)
+              (host-write-string "rec: stale exit targets after non-branch end at ")
+              (host-write-hex *rec-blk-start-pc* 8) (host-newline)
+              (host-console-error 0)
+              (host-exit-status 3))
             ,@(when tr-fn
                 `((setq tr-end-pc tr-cur *rec-blk-trace* tr-on *rec-blk-tr-span* 0)
                   (when (and (= tr-on 1) (> n 0))
@@ -1303,13 +1321,13 @@
                           (when (> (+ off ,ib) hi) (setq hi (+ off ,ib)))))
                       (setq *rec-blk-tr-span* (logior lo (ash hi 12)))))))
             ,@(when flag-track
-                `((setq fl-exn (if end *rec-exit-ntargets* 1)
-                        fl-ext0 (if end *rec-exit-target0*
+                `((setq fl-exn (if end (if (= end-branch 1) *rec-exit-ntargets* 0) 1)
+                        fl-ext0 (if end (if (= end-branch 1) *rec-exit-target0* 0)
                                     ,(if tr-fn `(if (= tr-on 1) tr-end-pc ,(funcall at 'n)) (funcall at 'n)))
-                        fl-ext1 (if end *rec-exit-target1* 0))))
+                        fl-ext1 (if end (if (= end-branch 1) *rec-exit-target1* 0) 0))))
             ;; Host-neutral forward-skip & two-way if/else/join diamond region probe (same 4 KiB page, span <= 64)
             ,@(when (and chain (not local) (not explore) (not heat) (not (rec-i386-p)) (not p-guarded) (not p-cwidth))
-                `((when (and end (= *rec-aot* 0) (= first-hook 0) (= *rec-blk-trace* 0) (rec-diamond-host-p) (rec-link-pc-only-p)
+                `((when (and end (= end-branch 1) (= *rec-aot* 0) (= first-hook 0) (= *rec-blk-trace* 0) (rec-diamond-host-p) (rec-link-pc-only-p)
                              (not (rec-prefix-exit-p)) (= *rec-exit-ntargets* 2) (< n ,(- +rec-max-insns+ 2)))
                     (let* ((ft ,(funcall at 'n))
                            (t0 *rec-exit-target0*)

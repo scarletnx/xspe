@@ -41,6 +41,11 @@
 (defconstant +csel-x4-lt+   #x9A86B0A4)  ; csel x4, x5, x6, lt (reads N and V)
 (defconstant +nop+          #xD503201F)  ; nop (unplanned -> interpreter fallback)
 (defconstant +brk-0+        #xD4200000)  ; brk #0 (ends block)
+(defconstant +svc-0+        #xD4000001)  ; svc #0 (raises SVC, ends block)
+(defconstant +bl-plus40+    #x94000010)  ; bl +0x40
+(defconstant +bl-minus78+   #x97FFFFE2)  ; bl -0x78 (from +0xFF8 to +0xF80)
+(defconstant +ret-x30+      #xD65F03C0)  ; ret
+(defconstant +bne-plus12+   #x54000061)  ; b.ne +12
 
 (declaim (type a64 *a* *b*))
 (defvar *a* (make-a64))
@@ -513,6 +518,78 @@
     (host-write-string " bad-b=") (host-write-udec bad-b)
     (host-write-string " gone-b=") (host-write-udec (if (> gone-b 0) 1 0))
     (host-newline))
+
+  ;; 19. Inlined same-page leaf call (tk=2: BL leaf .. RET) writing live NZCV via CMP X1, X2, followed by:
+  ;;     (a) SVC #0 (leaves block with live NZCV), and
+  ;;     (b) 4 KiB page boundary (+0xFF8 BL leaf; +0xFFC ADD) -> next page (+0x1000) B.NE + CSEL LT.
+  (let ((bad-svc 0) (bad-page 0) (dead-svc 0) (dead-page 0))
+    (declare (type u32 bad-svc bad-page dead-svc dead-page))
+    ;; (a) BL +0x40; SVC #0; leaf at +0x40: CMP X1, X2; RET
+    (rec-reset)
+    (wmem-write 32 (+ +org+ #x00) +bl-plus40+)
+    (wmem-write 32 (+ +org+ #x04) +svc-0+)
+    (wmem-write 32 (+ +org+ #x40) +cmp-x1-x2+)
+    (wmem-write 32 (+ +org+ #x44) +ret-x30+)
+    (rec-lookup +org+)
+    (setq dead-svc (aref *rec-dead-fields-at* 1))
+    (dotimes (p 4)
+      (let ((a (case p (0 0) (1 1) (2 #x8000000000000000) (t 5)))
+            (b (case p (0 0) (1 0) (2 1) (t 5))))
+        (declare (type u64 a b))
+        (when (= (check-run-to-brk a b #xA) 0) (setq bad-svc (+ bad-svc 1)))))
+    ;; (b) BL leaf at +0xFF8 (leaf at +0xF80: CMP X1, X2; RET), ADD at +0xFFC, page cross to +0x1000: B.NE +8; ADD; BRK; CSEL LT; BRK
+    (rec-reset)
+    (let ((start (+ +org+ #xFF8)))
+      (declare (type u64 start))
+      (wmem-write 32 (+ +org+ #xF80) +cmp-x1-x2+)
+      (wmem-write 32 (+ +org+ #xF84) +ret-x30+)
+      (wmem-write 32 (+ +org+ #xFF8) +bl-minus78+)
+      (wmem-write 32 (+ +org+ #xFFC) +add-x0-x1-1+)
+      (wmem-write 32 (+ +org+ #x1000) +bne-plus12+)
+      (wmem-write 32 (+ +org+ #x1004) +add-x0-x1-1+)
+      (wmem-write 32 (+ +org+ #x1008) +brk-0+)
+      (wmem-write 32 (+ +org+ #x100C) +csel-x4-lt+)
+      (wmem-write 32 (+ +org+ #x1010) +brk-0+)
+      (rec-lookup start)
+      (setq dead-page (aref *rec-dead-fields-at* 1))
+      (dotimes (p 4)
+        (let ((a (case p (0 0) (1 1) (2 #x8000000000000000) (t 5)))
+              (b (case p (0 0) (1 0) (2 1) (t 5))))
+          (declare (type u64 a b))
+          (init-cpu *a* a 10 0 111 222)
+          (init-cpu *b* a 10 0 111 222)
+          (setf (aref (a64-x *a*) 2) b (aref (a64-x *b*) 2) b
+                (a64-pc *a*) start (a64-pc *b*) start)
+          (let ((n (rec-run *b* #xFFFFFFFFFFFFFFFF 100)))
+            (declare (type u32 n))
+            (dotimes (k n) (a64-step *a*))
+            (unless (same-p) (setq bad-page (+ bad-page 1)))))))
+    (let ((bad-max 0) (dead-max 0))
+      (declare (type u32 bad-max dead-max))
+      ;; (c) 61x ADD + BL leaf .. RET hitting +rec-max-insns+ (64): directly exercises Pass-1 tk=2
+      ;;     stale *rec-exit-ntargets* (= leaf) clearing & invariant, with next block reading NZCV via CSEL LT!
+      (rec-reset)
+      (dotimes (k 61) (wmem-write 32 (+ +org+ (* 4 k)) +add-x0-x1-1+))
+      ;; +0xF4 (insn 61): BL +0x40 -> +0x134 (leaf: CMP X1, X2; RET); +0xF8 (nxt): CSEL X4, X5, X6, LT; BRK #0
+      (wmem-write 32 (+ +org+ #xF4) +bl-plus40+)
+      (wmem-write 32 (+ +org+ #xF8) +csel-x4-lt+)
+      (wmem-write 32 (+ +org+ #xFC) +brk-0+)
+      (wmem-write 32 (+ +org+ #x134) +cmp-x1-x2+)
+      (wmem-write 32 (+ +org+ #x138) +ret-x30+)
+      (rec-lookup +org+)
+      ;; CSEL LT reads N (bit 3) and V (bit 0); Z (bit 2) and C (bit 1) may be dead (mask 6), never 15!
+      (setq dead-max (aref *rec-dead-fields-at* 62))
+      (dotimes (p 4)
+        (let ((a (case p (0 0) (1 1) (2 #x8000000000000000) (t 5)))
+              (b (case p (0 0) (1 0) (2 1) (t 5))))
+          (declare (type u64 a b))
+          (when (= (check-run-to-brk a b #xA) 0) (setq bad-max (+ bad-max 1)))))
+      (host-write-string "19. tk2-exit-clear: dead-svc=") (host-write-udec dead-svc)
+      (host-write-string " bad-svc=") (host-write-udec bad-svc)
+      (host-write-string " dead-page=") (host-write-udec dead-page)
+      (host-write-string " bad-page=") (host-write-udec bad-page)
+      (host-write-string " dead-max=") (host-write-udec dead-max)
+      (host-write-string " bad-max=") (host-write-udec bad-max) (host-newline)))
   0)
 
 #-ctil (main)

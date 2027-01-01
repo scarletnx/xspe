@@ -106,12 +106,16 @@
   (declare (type u32 slot i))
   (aref *rec-dead-fields-at-v* (+ (* slot +rec-max-insns+) i)))
 
-(defmacro load-prog (&rest program)
-  (let ((words (ppu-assemble program +org+)))
+(defmacro load-prog-at (base &rest program)
+  (let ((words (ppu-assemble program (eval base))))
     `(progn
-       (rec-reset)
        ,@(loop for w in words for k from 0
-               collect `(mem-write 32 ,(+ +org+ (* 4 k)) ,w)))))
+               collect `(mem-write 32 (+ ,base ,(* 4 k)) ,w)))))
+
+(defmacro load-prog (&rest program)
+  `(progn
+     (rec-reset)
+     (load-prog-at +org+ ,@program)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *has-fp-plans*
@@ -449,6 +453,103 @@
     (host-write-string "12. fences: twi-dead=") (host-write-hex d-twi 8)
     (host-write-string " trunc-dead=") (host-write-hex d-trunc 8)
     (host-write-string " bad=") (host-write-udec bad) (host-newline))
+
+  ;; 13. Inlined same-page leaf call (tk=2: bl leaf .. blr) writing live CR0 and XER.CA, followed by
+  ;;     (a) a hook (sc 0) before bne + adde, and (b) a 4 KiB page boundary before bne + adde:
+  ;;     stale *rec-exit-target0* (= leaf) must NOT fool flag liveness into eliding CR0 or XER.CA!
+  (let ((bad-hook 0) (bad-page 0) (d-cr-hook 0) (d-xer-hook 0) (d-cr-page 0) (d-xer-page 0))
+    (declare (type u32 bad-hook bad-page d-cr-hook d-xer-hook d-cr-page d-xer-page))
+    ;; (a) bl leaf followed immediately by hook (sc 0)
+    (load-prog
+      (bl leaf)
+      (sc 0)
+      (bne 0 taken)
+      (adde 7 8 9)
+      (blr)
+      taken
+      (addi 7 8 100)
+      (adde 7 7 9)
+      (blr)
+      leaf
+      (cmpwi 0 3 0)
+      (addic 5 4 1)
+      (blr))
+    (rec-lookup +org+)
+    (setq d-cr-hook (dead-at +cr-slot+ 1)
+          d-xer-hook (dead-at +xer-slot+ 2))
+    (when (= (ppc-check 0 #xFFFFFFFFFFFFFFFF 0 0 0 10 20 #xFFFFFFFF #x00000000 0 0 0 0) 0) (setq bad-hook (+ bad-hook 1)))
+    (when (= (ppc-check 5 10 0 0 0 10 20 #x20000000 #x20000000 0 0 0 0) 0) (setq bad-hook (+ bad-hook 1)))
+    (when (= (ppc-check 0 10 0 0 0 10 20 #x00000000 #x20000000 0 0 0 0) 0) (setq bad-hook (+ bad-hook 1)))
+    (when (= (ppc-check 7 #xFFFFFFFFFFFFFFFF 0 0 0 10 20 #xFFFFFFFF #x00000000 0 0 0 0) 0) (setq bad-hook (+ bad-hook 1)))
+    ;; (b) bl leaf near 4 KiB page end (+org+ + #xFF8) -> addi at #xFFC -> page boundary at +org+ + #x1000 -> bne + adde
+    (rec-reset)
+    (let ((start (+ +org+ #xFF8)))
+      (declare (type u64 start))
+      (load-prog-at (+ +org+ #xF80)
+        leaf
+        (cmpwi 0 3 0)
+        (addic 5 4 1)
+        (blr))
+      (load-prog-at (+ +org+ #xFF8)
+        (bl #x10F80)
+        (addi 6 6 1)
+        (bne 0 taken)
+        (adde 7 8 9)
+        (blr)
+        taken
+        (addi 7 8 100)
+        (adde 7 7 9)
+        (blr))
+      (rec-lookup start)
+      (setq d-cr-page (dead-at +cr-slot+ 1)
+            d-xer-page (dead-at +xer-slot+ 2))
+      (dotimes (c 4)
+        (let ((r3 (if (= (logand c 1) 0) 0 5))
+              (r4 (if (= (logand c 2) 0) #xFFFFFFFFFFFFFFFF 10))
+              (cr0 (if (= (logand c 1) 0) #xFFFFFFFF #x20000000))
+              (xer0 (if (= (logand c 2) 0) #x00000000 #x20000000)))
+          (declare (type u64 r3 r4 xer0) (type u32 cr0))
+          (ppc-init *pa* r3 r4 0 0 0 10 20 cr0 xer0 0 0 0 0)
+          (ppc-init *pb* r3 r4 0 0 0 10 20 cr0 xer0 0 0 0 0)
+          (setf (ppu-pc *pa*) start (ppu-npc *pa*) (+ start 4)
+                (ppu-pc *pb*) start (ppu-npc *pb*) (+ start 4))
+          (let ((nb (rec-run *pb* +stop+ 200))
+                (na (ppu-run *pa* +stop+ 200)))
+            (declare (type u32 na nb))
+            (unless (and (= na nb) (ppc-same-p))
+              (setq bad-page (+ bad-page 1)))))))
+    ;; (c) folded same-page jump (tk=1: b mid) directly into a hook (sc 0) before bne + adde:
+    ;;     directly exercises Pass-1 tk=1 + hook stale *rec-exit-ntargets* clearing & invariant!
+    (let ((bad-tk1 0) (d-cr-tk1 0) (d-xer-tk1 0))
+      (declare (type u32 bad-tk1 d-cr-tk1 d-xer-tk1))
+      (load-prog
+        (cmpwi 0 3 0)
+        (addic 5 4 1)
+        (b mid)
+        (addi 6 6 99)
+        mid
+        (sc 0)
+        (bne 0 taken)
+        (adde 7 8 9)
+        (blr)
+        taken
+        (addi 7 8 100)
+        (adde 7 7 9)
+        (blr))
+      (rec-lookup +org+)
+      (setq d-cr-tk1 (dead-at +cr-slot+ 0)
+            d-xer-tk1 (dead-at +xer-slot+ 1))
+      (when (= (ppc-check 0 #xFFFFFFFFFFFFFFFF 0 0 0 10 20 #xFFFFFFFF #x00000000 0 0 0 0) 0) (setq bad-tk1 (+ bad-tk1 1)))
+      (when (= (ppc-check 5 10 0 0 0 10 20 #x20000000 #x20000000 0 0 0 0) 0) (setq bad-tk1 (+ bad-tk1 1)))
+      (host-write-string "13. tk2-exit-clear: hook=(")
+      (host-write-hex d-cr-hook 8) (host-write-string ",") (host-write-hex d-xer-hook 8)
+      (host-write-string ") bad-hook=") (host-write-udec bad-hook)
+      (host-write-string " page=(")
+      (host-write-hex d-cr-page 8) (host-write-string ",") (host-write-hex d-xer-page 8)
+      (host-write-string ") bad-page=") (host-write-udec bad-page)
+      (host-write-string " tk1=(")
+      (host-write-hex d-cr-tk1 8) (host-write-string ",") (host-write-hex d-xer-tk1 8)
+      (host-write-string ") bad-tk1=") (host-write-udec bad-tk1) (host-newline)))
   0)
 
 #-ctil (main)
