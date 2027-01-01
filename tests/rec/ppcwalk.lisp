@@ -43,7 +43,9 @@
                                      ws)
                                t))
                  (old-end (and (or old-hook
-                                   (and (or (rec-gc "CPU-BLOCK") (rec-hw "HW-CPU-BLOCK")) old-msr)
+                                   (and (or (rec-gc "CPU-BLOCK") (rec-hw "HW-CPU-BLOCK")
+                                            (isa.ppc::ppu-model-has :oea) (isa.ppc::ppu-model-has :oea64))
+                                        old-msr)
                                    old-npc)
                                t))
                  (new-hook (not (null (ppu-hook-p insn))))

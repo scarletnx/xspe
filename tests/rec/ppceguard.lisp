@@ -19,6 +19,7 @@
   (defconstant +tr0+   #x12000)
   (defconstant +tr1+   #x12100)
   (defconstant +elide+ #x13000)
+  (defconstant +mtmsr+ #x14000)
   (defconstant +stop+  #x20000)
 
   (defconstant +msr-fp-on+ #x2032)
@@ -171,8 +172,31 @@
       (unless ok (host-exit-status 1))))
   nil)
 
+(defun test-fp-mtmsr ()
+  (rec-reset)
+  ;; mtmsr clears MSR[FP] before fmr on standalone :oea. ppu-ends-block-p must end the block at
+  ;; mtmsr so fmr is compiled in a separate guarded block and traps :cop-unusable via rec-run.
+  (put-asm +mtmsr+
+           (mtmsr 5)
+           (fmr 0 1)
+           (addi 1 1 1)
+           (b #xBFF4))
+  (reset-cpu *pb* +mtmsr+ +msr-fp-on+)
+  (setf (aref (ppu-gpr *pb*) 5) +msr-fp-off+)
+  (let* ((ran (rec-run *pb* +stop+ 16))
+         (exc (ppu-exc *pb*))
+         (f0 (aref (ppu-fpr *pb*) 0))
+         (r1 (aref (ppu-gpr *pb*) 1))
+         (ok (and (= ran 2) (= exc 5) (= f0 0) (= r1 0) (= (ppu-msr *pb*) +msr-fp-off+))))
+    (host-write-string "fp-mtmsr: ran=") (host-write-udec ran)
+    (host-write-string " exc=") (host-write-udec exc)
+    (host-write-string (if ok " ok" " WRONG")) (host-newline)
+    (unless ok (host-exit-status 1)))
+  nil)
+
 (define-entry main "main" ()
   (test-fp-link)
   (test-fp-trace)
   (test-fp-seed-elide)
+  (test-fp-mtmsr)
   0)

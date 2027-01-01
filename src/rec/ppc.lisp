@@ -143,7 +143,8 @@
      its fast path (PR=0, only EE/RI changed, no IRQ pending when EE=1) and
      exits via its fallback entry on any mode/translation change or pending IRQ."
     (and (or (ppu-hook-p insn)
-             (and (or (rec-ppc-declared-p) (rec-hw "HW-CPU-BLOCK"))
+             (and (or (rec-ppc-declared-p) (rec-hw "HW-CPU-BLOCK")
+                      (isa.ppc::ppu-model-has :oea) (isa.ppc::ppu-model-has :oea64))
                   (ppu-writes-msr-p insn)
                   (not (and (rec-gc-msr-native-p) (eq (insn-name insn) 'isa.ppc::mtmsr))))
              (ppu-writes-place-p insn 'ppu-npc))
