@@ -1885,7 +1885,7 @@
                             (host-code-link-probe-set reg-cell *rec-exit-probes*)))))
                   ,@(when (and chain (not local) (not emit-mem) (not heat) (null *rec-gen-store-watch*))
                       '((when (and (= *rec-aot-cache-rec* 1) (= *rec-aot* 0) (= *rec-blk-region* 0)
-                                   (= *rec-blk-trace* 0) (= *rec-blk-tr-span* 0) (= *rec-blk-cfg-dep-n* 0)
+                                   (= *rec-blk-trace* 0) (= *rec-blk-tr-span* 0) (rec-aot-cfg-deps-ok-p)
                                    (= *rec-blk-host-addr* 0)
                                    (= *rec-comp-fallback* 0) (= *rec-tcold-n* 0)
                                    (= *rec-exit-probes* 0) (= *rec-space-cold-on* 0)

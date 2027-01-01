@@ -2824,7 +2824,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defconstant +rec-aot-blob-magic+ #x43415358 "XSAC little-endian magic")
-  (defconstant +rec-aot-blob-ver+ 3 "persistent guest AOT code cache format version")
+  (defconstant +rec-aot-blob-ver+ 4 "persistent guest AOT code cache format version")
   (defconstant +rec-aot-hdr-bytes+ 16 "header bytes: magic(4) ver(4) nblocks(4) flags(4)")
   (defconstant +rec-aot-rec-bytes+ 64 "per-block header bytes")
   (defconstant +rec-aot-code-max+ 131072 "max bytes per serialized block (matches *rec-code*)")
@@ -2844,7 +2844,8 @@
 (declaim (type (simple-array u8 (#.+rec-aot-cache-cap+)) *rec-aot-buf*)
          (type u32 *rec-aot-pos* *rec-aot-nrec* *rec-aot-part*)
          (type u8 *rec-aot-cache-rec* *rec-aot-cache-enabled*)
-         (type u64 *rec-aot-kit* *rec-aot-klo* *rec-aot-khi* *rec-aot-cache-kit-override*
+         (type u64 *rec-aot-kit* *rec-aot-klo* *rec-aot-khi* *rec-aot-text-lo* *rec-aot-text-hi*
+                   *rec-aot-cache-kit-override*
                    *rec-aot-cache-loaded* *rec-aot-cache-saved* *rec-aot-cache-omitted*))
 (defparameter *rec-aot-buf* (make-array +rec-aot-cache-cap+ :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *rec-aot-pos* 0 "current write offset in *rec-aot-buf*")
@@ -2853,10 +2854,12 @@
 (defparameter *rec-aot-kit* 0 "kit digest for the current recording session")
 (defparameter *rec-aot-klo* 0 "key-lo for the current recording session")
 (defparameter *rec-aot-khi* 0 "base key-hi for the current recording session")
+(defparameter *rec-aot-text-lo* 0 "start of module .text for the current recording session")
+(defparameter *rec-aot-text-hi* 0 "exclusive end of module .text for the current recording session")
 (defparameter *rec-aot-cache-kit-override* 0 "nonzero overrides rec-aot-disk-kit for tests")
 (defparameter *rec-aot-cache-rec* 0 "1 only during single-threaded pre-translation cache-miss recording")
 (defun rec-aot-cache-recording-p ()
-  "true while recording pure-native blocks into the XSAC v3 on-disk AOT cache"
+  "true while recording pure-native blocks into the XSAC v4 on-disk AOT cache"
   (= *rec-aot-cache-rec* 1))
 (defparameter *rec-aot-cache-enabled* 1 "1 to enable persistent on-disk guest AOT code cache")
 (defparameter *rec-aot-cache-loaded* 0 "total blocks restored from persistent on-disk AOT cache")
@@ -2888,7 +2891,7 @@
           (ash (the u64 (rec-aot-get-u32 (+ pos 4))) 32)))
 
 (defun rec-aot-cache-flags ()
-  "XSAC v3 header flags: bit 0 = fastmem active, bit 1 = *rec-mem-flat* (identity/zero-base addressing)."
+  "XSAC v4 header flags: bit 0 = fastmem active, bit 1 = *rec-mem-flat* (identity/zero-base addressing)."
   (logior (the u32 (rec-fm-active-p)) (ash (the u32 *rec-mem-flat*) 1)))
 
 (defun rec-aot-cache-flush-part ()
@@ -2918,8 +2921,34 @@
   "Start recording eligible pure-native blocks into *rec-aot-buf* during pre-translation."
   (declare (type u64 kit key-lo key-hi))
   (setq *rec-aot-kit* kit *rec-aot-klo* key-lo *rec-aot-khi* key-hi
+        *rec-aot-text-lo* 0 *rec-aot-text-hi* 0
         *rec-aot-part* 0 *rec-aot-pos* +rec-aot-hdr-bytes+ *rec-aot-nrec* 0 *rec-aot-cache-rec* 1)
   nil)
+
+(defun rec-aot-cache-set-text (text-lo text-hi)
+  "Record the module .text bounds [TEXT-LO, TEXT-HI) covered by the current AOT cache key."
+  (declare (type u64 text-lo text-hi))
+  (setq *rec-aot-text-lo* text-lo *rec-aot-text-hi* text-hi)
+  nil)
+
+(defun rec-aot-cfg-deps-ok-p ()
+  "true when the current block has no CFG flag-liveness page dependencies, or every dependency
+   4 KiB page lies inside the module .text range [*rec-aot-text-lo*, *rec-aot-text-hi*) covered
+   by the current AOT cache key."
+  (let ((dn *rec-blk-cfg-dep-n*))
+    (declare (type u8 dn))
+    (when (= dn 0) (return-from rec-aot-cfg-deps-ok-p t))
+    (when (or (> dn +rec-cfg-max-pages+) (>= *rec-aot-text-lo* *rec-aot-text-hi*))
+      (return-from rec-aot-cfg-deps-ok-p nil))
+    (let ((pg-lo (ash *rec-aot-text-lo* -12))
+          (pg-hi (ash (wrap 64 (- *rec-aot-text-hi* 1)) -12)))
+      (declare (type u64 pg-lo pg-hi))
+      (dotimes (k dn)
+        (let ((pg (aref *rec-blk-cfg-dep-pg* k)))
+          (declare (type u64 pg))
+          (when (or (< pg pg-lo) (> pg pg-hi))
+            (return-from rec-aot-cfg-deps-ok-p nil)))))
+    t))
 
 (defun rec-aot-cache-record (key n entry mask hook need-cell known exit-n exit-t0 exit-t1
                              cell-imm djmp dmiss dcmp)
@@ -2930,10 +2959,12 @@
   (let* ((clen *rec-pos*)
          (has-fm (rec-fm-active-p))
          (fm-bytes (if (= has-fm 1) (+ 32 1 160 (* 12 n)) 0))
-         (need (+ +rec-aot-rec-bytes+ fm-bytes clen)))
-    (declare (type u32 clen fm-bytes need) (type u8 has-fm))
+         (dep-n *rec-blk-cfg-dep-n*)
+         (dep-bytes (* 8 (the u32 dep-n)))
+         (need (+ +rec-aot-rec-bytes+ fm-bytes dep-bytes clen)))
+    (declare (type u32 clen fm-bytes dep-bytes need) (type u8 has-fm dep-n))
     (when (and (= *rec-aot-cache-rec* 1) (> clen 0) (<= clen +rec-aot-code-max+)
-               (> n 0) (<= n +rec-max-insns+) (< entry clen)
+               (> n 0) (<= n +rec-max-insns+) (< entry clen) (<= dep-n +rec-cfg-max-pages+)
                (if (= need-cell 1)
                    (and (>= cell-imm (rec-cell-imm-bytes)) (<= cell-imm clen))
                    (= cell-imm 0))
@@ -2949,7 +2980,8 @@
                             (if (= hook 1) 4 0)
                             (ash (logand exit-n 3) 3)
                             (if (= has-fm 1) 32 0)
-                            (if (and (= need-cell 1) (= known 0) (= *rec-link-ways* 2)) 64 0))))
+                            (if (and (= need-cell 1) (= known 0) (= *rec-link-ways* 2)) 64 0)
+                            (ash (logand (the u32 dep-n) 15) 7))))
             (declare (type u32 p fl))
             (setq p (rec-aot-put-u64 p key)
                   p (rec-aot-put-u32 p n)
@@ -2965,6 +2997,8 @@
                   p (rec-aot-put-u32 p fl))
             (when (= has-fm 1)
               (setq p (rec-fm-cur-pack *rec-aot-buf* p n)))
+            (dotimes (di dep-n)
+              (setq p (rec-aot-put-u64 p (aref *rec-blk-cfg-dep-pg* di))))
             (dotimes (i clen)
               (setf (aref *rec-aot-buf* (+ p i)) (aref *rec-code* i)))
             (setq *rec-aot-pos* (+ p clen)
@@ -2974,7 +3008,7 @@
 
 (defun rec-aot-cache-save ()
   "Finalize and atomically persist any remaining recorded blocks in *rec-aot-buf* -> blocks saved in final part."
-  (setq *rec-aot-cache-rec* 0)
+  (setq *rec-aot-cache-rec* 0 *rec-aot-text-lo* 0 *rec-aot-text-hi* 0)
   (rec-aot-cache-flush-part))
 
 (defun rec-aot-cache-load-buf (total-bytes ib max-budget attach)
@@ -3022,25 +3056,29 @@
                (exit-n (the u8 (logand (ash fl -3) 3)))
                (has-fm (if (/= (logand fl 32) 0) 1 0))
                (ways (if (/= (logand fl 64) 0) 2 1))
-               (fm-bytes (if (= has-fm 1) (+ 32 1 160 (* 12 n)) 0)))
+               (dep-n (the u8 (logand (ash fl -7) 15)))
+               (fm-bytes (if (= has-fm 1) (+ 32 1 160 (* 12 n)) 0))
+               (dep-bytes (* 8 (the u32 dep-n))))
           (declare (type u64 key mask exit-t0 exit-t1)
-                   (type u32 n entry clen cell-imm djmp dmiss dcmp fl fm-bytes)
-                   (type u8 need-cell known hook exit-n has-fm ways))
+                   (type u32 n entry clen cell-imm djmp dmiss dcmp fl fm-bytes dep-bytes)
+                   (type u8 need-cell known hook exit-n has-fm ways dep-n))
           (setq p (+ p +rec-aot-rec-bytes+))
           (when (or (= key 0) (= n 0) (> n +rec-max-insns+) (= clen 0) (> clen +rec-aot-code-max+)
-                    (>= entry clen) (/= has-fm (rec-fm-active-p))
+                    (>= entry clen) (/= has-fm (rec-fm-active-p)) (> dep-n +rec-cfg-max-pages+)
                     (if (= need-cell 1)
                         (or (= cell-imm 0) (< cell-imm (rec-cell-imm-bytes)) (> cell-imm clen))
                         (/= cell-imm 0))
                     (and (/= djmp +code-full+)
                          (or (>= djmp clen) (> (+ djmp 5) clen) (>= dmiss clen) (and (/= dcmp +code-full+) (>= dcmp clen))))
-                    (< (- total-bytes p) (+ fm-bytes clen)))
+                    (< (- total-bytes p) (+ fm-bytes dep-bytes clen)))
             (return))
-          (let ((fm-p p)
-                (code-p (+ p fm-bytes)))
-            (declare (type u32 fm-p code-p))
+          (let* ((fm-p p)
+                 (dep-p (+ p fm-bytes))
+                 (code-p (+ dep-p dep-bytes)))
+            (declare (type u32 fm-p dep-p code-p))
             (setq p (+ code-p clen))
-            (when (= (rec-prelink-slot key) +code-full+)
+            (when (and (= (rec-prelink-slot key) +code-full+)
+                       (or (= dep-n 0) (= *rec-cfg-liveness* 1)))
               (let ((cell (if (= need-cell 1)
                               (if (= ways 2)
                                   (rec-new-cell-pair)
@@ -3055,6 +3093,7 @@
                   (setf (aref *rec-code* i) (aref *rec-aot-buf* (+ code-p i))))
                 (setq *rec-pos* clen
                       *rec-blk-tr-span* 0
+                      *rec-blk-cfg-dep-n* dep-n
                       *rec-blk-direct-jmp* djmp
                       *rec-blk-direct-miss* dmiss
                       *rec-blk-direct-cmp* dcmp
@@ -3063,6 +3102,9 @@
                       *rec-blk-direct-jmp2* +code-full+
                       *rec-blk-direct-miss2* 0
                       *rec-blk-direct-cmp2* +code-full+)
+                (dotimes (di dep-n)
+                  (setf (aref *rec-blk-cfg-dep-pg* di)
+                        (rec-aot-get-u64 (+ dep-p (* 8 (the u32 di))))))
                 (when (= need-cell 1)
                   (when (= known 1) (setq *rec-cells-once* 1))
                   (setq *rec-cell-imm* cell-imm)
@@ -3071,7 +3113,8 @@
                 (let ((slot (rec-commit-region key n entry mask cell hook)))
                   (declare (type u32 slot))
                   (when (= slot +rec-no-room+)
-                    (setq *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
+                    (setq *rec-blk-cfg-dep-n* 0
+                          *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
                           *rec-blk-dual-direct* 0 *rec-cell-imm2* 0
                           *rec-blk-direct-jmp2* +code-full+ *rec-blk-direct-miss2* 0 *rec-blk-direct-cmp2* +code-full+))
                   (when (and (/= slot +rec-no-room+) (= need-cell 1) (> exit-n 0))

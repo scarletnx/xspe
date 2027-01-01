@@ -6,3 +6,4 @@
 6. smc-inval: ok=1 bad=0
 7. parity-savestate: cases=80 bad=0
 8. gap-2798: 0hop=0 1hop-sl=4 multihop-cfg=14/14
+9. aot-cache-deps: ok=1 bad=0

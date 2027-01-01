@@ -15,7 +15,9 @@
 ;;;;      and invalidates memo entries, re-translates A with exact NZCV;
 ;;;;   7. Pass-ON vs Pass-OFF parity across structured + 40 pseudo-random multi-block CFG programs
 ;;;;      plus simulated save-state checkpoint (rec-run -> snapshot -> rec-reset -> interpreter resume);
-;;;;   8. #2798 Stop:Branch gap closure measurement (0-hop vs 1-hop straight-line vs multi-hop CFG).
+;;;;   8. #2798 Stop:Branch gap closure measurement (0-hop vs 1-hop straight-line vs multi-hop CFG);
+;;;;   9. Persistent AOT cache (XSAC v4) round-trip for CFG-dependent blocks inside module .text,
+;;;;      out-of-.text skip, *rec-cfg-liveness*=0 load skip, and post-reload SMC invalidation.
 
 (in-package :rec)
 
@@ -680,6 +682,83 @@
     (host-write-string " multihop-cfg=") (host-write-udec n-cfg)
     (host-write-string "/") (host-write-udec total-kill) (host-newline)))
 
+(defun test-9-aot-cache-deps ()
+  "Verify XSAC v4 persistent AOT cache save/load for CFG-dependent blocks:
+   (a) out-of-.text dep page is skipped during recording;
+   (b) all dep pages inside module .text are recorded and restored with *rec-cfg-liveness*=1;
+   (c) restoring with *rec-cfg-liveness*=0 skips dep-n>0 records;
+   (d) restored blocks carry their dep edges and drop cleanly on SMC."
+  (let ((ok 1) (bad 0))
+    (declare (type u32 ok bad))
+    (setq *rec-cfg-liveness* 1 *test-allow-xpg* 1 *test-unmapped-pg* 0)
+    ;; Page 0 (+0x0000): CMP X1, X2; B.NE Page 1 (+0x1000); ADDS X5, X5, #1; BRK #0
+    ;; Page 1 (+0x1000): ADDS X6, X6, #1; BRK #0
+    (put-i (+ +org+ #x0000) (enc-subs-reg 31 1 2))
+    (put-i (+ +org+ #x0004) (enc-bcond 1 #x0FFC))
+    (put-i (+ +org+ #x0008) (enc-adds-imm 5 5 1))
+    (put-i (+ +org+ #x000C) +brk-0+)
+    (put-i (+ +org+ #x1000) (enc-adds-imm 6 6 1))
+    (put-i (+ +org+ #x1004) +brk-0+)
+
+    ;; 9a: Page 1 outside module .text [+org+, +org+#x1000) -> NOT recorded
+    (rec-reset)
+    (rec-aot-cache-begin-record 1 2 3)
+    (rec-aot-cache-set-text +org+ (+ +org+ #x1000))
+    (rec-lookup +org+)
+    (let ((nrec-out *rec-aot-nrec*))
+      (declare (type u32 nrec-out))
+      (setq *rec-aot-cache-rec* 0 *rec-aot-text-lo* 0 *rec-aot-text-hi* 0)
+      (unless (and (= (aref *rec-dead-fields-at* 0) 11) (= nrec-out 0))
+        (setq ok 0)))
+
+    ;; 9b: Both Page 0 and Page 1 inside module .text [+org+, +org+#x2000) -> recorded!
+    (rec-reset)
+    (rec-aot-cache-begin-record 1 2 3)
+    (rec-aot-cache-set-text +org+ (+ +org+ #x2000))
+    (rec-lookup +org+)
+    (let ((nbytes *rec-aot-pos*) (nrec-in *rec-aot-nrec*))
+      (declare (type u32 nbytes nrec-in))
+      (setq *rec-aot-cache-rec* 0 *rec-aot-text-lo* 0 *rec-aot-text-hi* 0)
+      (unless (= nrec-in 1) (setq ok 0))
+      (rec-aot-put-u32 0 +rec-aot-blob-magic+)
+      (rec-aot-put-u32 4 +rec-aot-blob-ver+)
+      (rec-aot-put-u32 8 nrec-in)
+      (rec-aot-put-u32 12 (rec-aot-cache-flags))
+
+      ;; 9c: Load with *rec-cfg-liveness*=0 must skip dep-n>0 records
+      (rec-reset)
+      (setq *rec-cfg-liveness* 0)
+      (unless (= (rec-aot-cache-load-buf nbytes 4 16 0) 0) (setq ok 0))
+
+      ;; 9d: Load with *rec-cfg-liveness*=1 restores block + 2 dep edges + exact parity
+      (rec-reset)
+      (setq *rec-cfg-liveness* 1 *rec-stale* 0 *rec-gone-all* 0 *rec-gone-n* 0)
+      (let ((loaded (rec-aot-cache-load-buf nbytes 4 16 0))
+            (pg1 (ash (+ +org+ #x1000) -12)))
+        (declare (type u32 loaded) (type u64 pg1))
+        (unless (and (= loaded 1)
+                     (= (host-rec-tag *rec-tag* (rec-slot +org+)) (+ +org+ 1))
+                     (= *rec-dep-live* 2)
+                     (rec-dep-hits-p pg1 pg1))
+          (setq ok 0)))
+      (when (= (check-to-brk 5 5 0 0 100 200 #xA) 0) (setq bad (+ bad 1)))
+      (when (= (check-to-brk 1 5 0 0 100 200 #xA) 0) (setq bad (+ bad 1)))
+
+      ;; 9e: SMC on Page 1 invalidates the AOT-restored block cleanly and recompiles with live N,V
+      (put-i (+ +org+ #x1000) (enc-csel 6 5 6 11))
+      (put-i (+ +org+ #x1004) (enc-adds-imm 7 7 1))
+      (put-i (+ +org+ #x1008) +brk-0+)
+      (rec-code-range-gone (+ +org+ #x1000) #x1000)
+      (unless (= *rec-stale* 1) (setq ok 0))
+      (rec-drop-stale)
+      (when (= (host-rec-tag *rec-tag* (rec-slot +org+)) (+ +org+ 1)) (setq ok 0))
+      (rec-lookup +org+)
+      (unless (= (aref *rec-dead-fields-at* 0) 2) (setq ok 0))
+      (when (= (check-to-brk 1 5 0 0 111 222 #x0) 0) (setq bad (+ bad 1)))
+      (when (= (check-to-brk 5 1 0 0 111 222 #xF) 0) (setq bad (+ bad 1))))
+    (host-write-string "9. aot-cache-deps: ok=") (host-write-udec ok)
+    (host-write-string " bad=") (host-write-udec bad) (host-newline)))
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   (test-1-diamond)
@@ -690,6 +769,7 @@
   (test-6-smc-invalidation)
   (test-7-parity-and-savestate)
   (test-8-gap-measure)
+  (test-9-aot-cache-deps)
   0)
 
 #-ctil (main)
