@@ -521,6 +521,25 @@
     (run-for 6000 way)
     (< (* 10 (- (interpreted) n)) 4000)))
 
+(define-case case-page-kept (way)
+    "an interpreted access of a block has the page kept, loads and stores each theirs; one outside a block the MMU's"
+  (let ((other (+ *ram* #x28000)) (good t))
+    (put #x20704 #x11111111)
+    (put #x28704 #x22222222)
+    (arm-page-keep #x20704 other 0)
+    (setq *lle-in-block* 1)
+    (unless (and (= (adsp-read-any #x20704 4) #x22222222) (= (adsp-read-any #x20706 2) #x2222))
+      (setq good nil))
+    (arm-page-keep #x20704 other 1)
+    (adsp-write-any #x20708 4 #x33333333)
+    (adsp-write-any #x2070C 1 #x44)
+    (setq *lle-in-block* 0)
+    (unless (and (= (soc-read32 (+ other #x708)) #x33333333) (= (soc-read32 (+ other #x70C)) #x01010144)
+                 (= (adsp-read-any #x20704 4) #x11111111))
+      (setq good nil))
+    (arm-pages-forget)
+    good))
+
 (defun ask-alignment ()
   "SCTLR.A set, beside the MMU's bit"
   (setf (aref (arm-cp15 *adsp*) +cp15-control+) 3)
@@ -645,6 +664,7 @@
   (case-turn-end)
   (case-data-by-code)
   (case-loads)
+  (case-page-kept)
   (case-loads-asked)
   (case-unaligned-asked)
   (case-asked-by-turns)

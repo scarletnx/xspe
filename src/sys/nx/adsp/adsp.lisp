@@ -463,8 +463,16 @@
 
 (defun adsp-read-any (a size)
   "SIZE bytes at A, aligned or not (the A9 reads a word or a halfword that is not aligned: SCTLR.A 0), a byte
-   at a time when not"
+   at a time when not. In a block by the page kept for its own loads, where there is one: a PUSH or an LDM is the
+   interpreter's there, a call for each register"
   (declare (type u32 a size))
+  (adsp-with-pages
+    (when (= *lle-in-block* 1)
+      (let ((at (arm-page-place a size 0)))
+        (declare (type u64 at))
+        (unless (= at #xFFFFFFFFFFFFFFFF)
+          (return-from adsp-read-any
+            (case size (4 (wmem-read 32 at :le)) (2 (wmem-read 16 at :le)) (t (wmem-read 8 at))))))))
   (if (= (logand a (- size 1)) 0)
       (let ((v (adsp-read a size)))
         (declare (type u32 v))
@@ -482,6 +490,16 @@
 (defun adsp-write-any (a size v)
   (declare (type u32 a size v))
   (setq *adsp-look-broken* 1)
+  (adsp-with-pages
+    (when (= *lle-in-block* 1)
+      (let ((at (arm-page-place a size 1)))
+        (declare (type u64 at))
+        (unless (= at #xFFFFFFFFFFFFFFFF)
+          (case size
+            (4 (wmem-write 32 at v :le))
+            (2 (wmem-write 16 at (ldb (byte 16 0) v) :le))
+            (t (wmem-write 8 at (ldb (byte 8 0) v))))
+          (return-from adsp-write-any nil)))))
   (if (= (logand a (- size 1)) 0)
       (adsp-write a size v)
       (dotimes (k size) (adsp-write (wrap 32 (+ a k)) 1 (ldb (byte 8 (* 8 k)) v))))

@@ -69,6 +69,17 @@
     (setf (aref *arm-pages-kept* store) (logior (aref *arm-pages-kept* store) (ash (the u64 1) i))))
   nil)
 
+(defun arm-page-place (va size store)
+  "where SIZE bytes at VA are in the wide space by the page kept for loads (STORE 0) or stores (1), all ones without one
+   or where VA is no multiple of SIZE: what recompiled code asks (DEFINE-GUEST-PAGE-MAP), for the instructions of a block
+   that the interpreter runs"
+  (declare (type u32 va size store))
+  (let ((e (+ +arm-pages-at+ (* 1024 store) (* 16 (ldb (byte 6 12) va)))))
+    (declare (type u64 e))
+    (if (= (wmem-read 64 e :le) (logand va (logior #xFFFFF000 (- size 1))))
+        (wrap 64 (+ va (wmem-read 64 (+ e 8) :le)))
+        #xFFFFFFFFFFFFFFFF)))
+
 (defmacro define-arm-bus-pages (&environment env)
   "the bus's functions are accesses through the tables, in each instruction set of the first model, when that is an
    ARMv7. An older one has none, its accesses are the interpreter's: an ARMv6 with SCTLR.U 0 clears an address's low bits

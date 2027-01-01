@@ -36,7 +36,7 @@
     #:arm-bus-read8 #:arm-bus-read16 #:arm-bus-read32 #:arm-bus-read64
     #:arm-bus-write8 #:arm-bus-write16 #:arm-bus-write32 #:arm-bus-write64
     ;; the pages its MMU found (pages.lisp, XSPE_A32_PAGES)
-    #:arm-pages-clear #:arm-pages-forget #:arm-store-page-forget #:arm-page-keep #:a32-pages-p
+    #:arm-pages-clear #:arm-pages-forget #:arm-store-page-forget #:arm-page-keep #:arm-page-place #:a32-pages-p
     ;; cost model + GCC ARM AArch32 -mcpu= fallback models (cost.lisp)
     #:a32-gcc #:a32-insn-cost #:a32-insn-cost-units
     #:a32-fetch-units #:a32-form-units #:a32-const-units
