@@ -71,21 +71,17 @@
   (defun space-guest-va-bounds (space)
     "return (values lo hi): min guest at and max (+ at size) over all non-:kept guest lines.
      When given a PLAN, reads (plan-places plan) so :ours guest lines are included."
-    (let ((lo nil) (hi nil))
-      (if (plan-p space)
-          (dolist (p (plan-places space) (values lo hi))
-            (destructuring-bind (l at size h) p
-              (declare (ignore l h))
-              (when at
-                (let ((e (+ at size)))
-                  (setq lo (if lo (min lo at) at)
-                        hi (if hi (max hi e) e))))))
-          (let ((s (if (space-p space) space (find-space space))))
-            (dolist (l (space-lines s) (values lo hi))
-              (when (and (not (eq (sl-who l) :kept)) (sl-at l))
-                (let ((a (sl-at l)) (e (+ (sl-at l) (sl-size l))))
-                  (setq lo (if lo (min lo a) a)
-                        hi (if hi (max hi e) e)))))))))
+    (if (plan-p space)
+        (loop for (nil at size nil) in (plan-places space)
+              when at
+                minimize at into lo and maximize (+ at size) into hi
+              finally (return (values lo hi)))
+        (let ((s (if (space-p space) space (find-space space))))
+          (loop for l in (space-lines s)
+                for a = (sl-at l)
+                when (and a (not (eq (sl-who l) :kept)))
+                  minimize a into lo and maximize (+ a (sl-size l)) into hi
+                finally (return (values lo hi))))))
 
   (defun sl-end (l) (+ (sl-at l) (sl-size l)))
   (defun spans-meet-p (a a-end b b-end) (and (< a b-end) (< b a-end)))
@@ -312,11 +308,8 @@
             (values nil (list :no-room (mapcar (lambda (o) (sl-name (first o))) ours)))
             (let ((all (append (nreverse places) put)))
               (when (and (eq (car map) :same) (> (space-bits host) 32) (space-identity host))
-                (let ((g-hi nil) (gpage (space-page host)))
-                  (dolist (p all)
-                    (when (second p)
-                      (let ((e (+ (fourth p) (third p))))
-                        (setq g-hi (if g-hi (max g-hi e) e)))))
+                (let ((g-hi (loop for p in all when (second p) maximize (+ (fourth p) (third p))))
+                      (gpage (space-page host)))
                   (when g-hi
                     (let ((g-end (+ g-hi gpage)))
                       (when (> g-end top)
