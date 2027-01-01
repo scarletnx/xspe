@@ -120,6 +120,20 @@
     (unless (= a +tmc-fault+) (dev-dma-write8 a (ldb (byte 8 2) c))))
   nil)
 
+(defun tvic-word (v p x y)
+  "pixel (X, Y) of plane P, of 32 bits: it lies in one page, at a multiple of 4"
+  (declare (type tegra-vic v) (type u32 p x y))
+  (let ((a (tvic-address v p (* 4 x) y +tmc-dir-read+)))
+    (declare (type u64 a))
+    (if (= a +tmc-fault+) 0 (dev-dma-read32 a))))
+
+(defun tvic-put-word (v p x y w)
+  (declare (type tegra-vic v) (type u32 p x y w))
+  (let ((a (tvic-address v p (* 4 x) y +tmc-dir-write+)))
+    (declare (type u64 a))
+    (unless (= a +tmc-fault+) (dev-dma-write32 a w)))
+  nil)
+
 (defun tvic-coefficient (v at row col)
   "the MatrixStruct at AT's coefficient of ROW and COL: 20 bits from bit 20 ROW of its 64-bit word COL"
   (declare (type tegra-vic v) (type u32 at row col))
@@ -156,12 +170,11 @@
                 (aref rgb 1) (ash (tvic-byte v (+ p 1) (+ cx u) (ash y -1)) 2)
                 (aref rgb 2) (ash (tvic-byte v (+ p 1) (+ cx (- 1 u)) (ash y -1)) 2)
                 (aref rgb 3) planar))
-        (progn
-          (dotimes (k 3) (setf (aref rgb k) (ash (tvic-byte v p (+ (* 4 x) (vic-lane format k)) y) 2)))
+        (let ((w (tvic-word v p x y)))
+          (declare (type u32 w))
+          (dotimes (k 4) (setf (aref rgb k) (ash (logand (ash w (- (* 8 (vic-lane format k)))) #xFF) 2)))
           ;; ConstantAlpha: the slot's one value in place of the pixel's
-          (setf (aref rgb 3) (if (or (= (vic-field v (+ at #x10) 42 1) 1) (>= format 35))
-                                 planar
-                                 (ash (tvic-byte v p (+ (* 4 x) (vic-lane format 3)) y) 2)))))
+          (when (or (= (vic-field v (+ at #x10) 42 1) 1) (>= format 35)) (setf (aref rgb 3) planar))))
     (tvic-matrix v (+ at #x60) (vic-field v (+ at #x10) 0 10) (vic-field v (+ at #x10) 10 10)))
   nil)
 
@@ -181,7 +194,10 @@
                 (declare (type u32 u))
                 (tvic-put v 17 (+ ox u) (ash oy -1) (aref rgb 1))
                 (tvic-put v 17 (+ ox (- 1 u)) (ash oy -1) (aref rgb 2)))))
-          (dotimes (k 4) (tvic-put v 16 (+ (* 4 ox) (vic-lane format k)) oy (aref rgb k))))))
+          (let ((w 0))
+            (declare (type u32 w))
+            (dotimes (k 4) (setq w (logior w (ash (the u32 (ldb (byte 8 2) (aref rgb k))) (* 8 (vic-lane format k))))))
+            (tvic-put-word v 16 ox oy w)))))
   nil)
 
 (defun tvic-slot (v s format width height fill)
