@@ -10,6 +10,13 @@
 #define UNTOUCHED 0xFF804000u
 enum { RSXHOST_VTX_IO = 0x10000u, RSXHOST_RB_IO = 0x20000u };
 
+/* the N words as a list, and its end */
+static int32_t list_done(const uint32_t *words, uint32_t n)
+{
+	const int32_t r = lv2rsx_host_submit(words, n);
+	return r ? r : lv2rsx_host_wait(lv2rsx_host_fence());
+}
+
 static uint32_t cmd_buf[4096];
 
 /* Submit a list normally, or method-by-method when built with -DDRAW_EACH=1 (same pattern as tests/lv2/draw.c). */
@@ -37,7 +44,7 @@ static int64_t submit_step(const uint32_t *words, uint32_t n, const struct rsx_i
 			CTIL_N(host_write_host_string)(CTIL_HEX(words[items[i].at + k], 8));
 		}
 		lv2_putc('\n');
-		r = lv2rsx_host_submit(words + items[i].at, length);
+		r = list_done(words + items[i].at, length);
 		LV2_SC(sys_timer_usleep, PAUSE_US);
 		if (r == 0 && !info_changed(1))
 			continue;
@@ -52,7 +59,7 @@ static int64_t submit_step(const uint32_t *words, uint32_t n, const struct rsx_i
 #else
 	(void)items;
 	(void)items_n;
-	return lv2rsx_host_submit(words, n);
+	return list_done(words, n);
 #endif
 }
 
@@ -132,15 +139,13 @@ void CTIL_N(main)(void)
 
 	/* Step 1: hostdraw init list */
 	step("STEP 1: HOST INIT");
-	r = lv2rsx_host_submit(rsxhost_init, RSXHOST_INIT_N);
+	r = list_done(rsxhost_init, RSXHOST_INIT_N);
 	done(r);
 	CHECK(r == 0, r);
 	/* Verify the fence tail bound LABELS_RW (0x66606660) to NV4097_SET_CONTEXT_DMA_SEMAPHORE (0x01A4). */
 	if (r == 0) {
-		CHECK(word(io + HOST_FIFO_BASE + RSXHOST_INIT_N * 4u) == COMMAND(0x01A4),
-		      word(io + HOST_FIFO_BASE + RSXHOST_INIT_N * 4u));
-		CHECK(word(io + HOST_FIFO_BASE + (RSXHOST_INIT_N + 1u) * 4u) == LABELS_RW,
-		      word(io + HOST_FIFO_BASE + (RSXHOST_INIT_N + 1u) * 4u));
+		CHECK(word(io + head - 8u * 4u) == COMMAND(0x01A4), word(io + head - 8u * 4u));
+		CHECK(word(io + head - 7u * 4u) == LABELS_RW, word(io + head - 7u * 4u));
 	}
 
 	/* Step 2: hostdraw clear + copy to off-screen IO readback buffer */

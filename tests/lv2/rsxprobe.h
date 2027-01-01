@@ -1,5 +1,5 @@
 /* rsxprobe.h - what the programs that give a console's RSX lists of their own have in common (draw.c, whole.c, texture.c): the
- * window's context, mapped memory and command slots (tools/ctil/resolute/window/lv2rsx.c, taken in here), a list run
+ * window's context, mapped memory and command ring (tools/ctil/resolute/window/lv2rsx.c, taken in here), a list run
  * between two flips, and a time after which the program ends. The includer says how many bytes of picture come back to
  * main memory (PICTURE_BYTES), and its generated header the reference counter's method (DRAW_REFERENCE).
  * SPDX-License-Identifier: GPL-3.0-or-later */
@@ -46,14 +46,13 @@ static void pointers(void)
 	note(" REF ", word(control + 8), "");
 }
 
-/* the N words, then the reference counter to COUNT, by a list of its own that the window's next slot jumps to -> 0 when
+/* the N words, then the reference counter to COUNT, by a list of its own that the window's ring jumps to -> 0 when
  * the RSX has written COUNT, else WRONG */
 static uint32_t list, offset; /* the list, and the picture behind it, for the processor and for the RSX */
 static int64_t run(const uint32_t *words, uint32_t n, uint32_t count)
 {
-	const uint32_t next = COMMANDS + (slot ^ 1) * SLOT_BYTES, tail[] = { COMMAND(DRAW_REFERENCE), count, JUMP(next) };
+	uint32_t tail[] = { COMMAND(DRAW_REFERENCE), count, 0 }, at, ms;
 	volatile uint32_t *to;
-	uint32_t ms;
 	if (idle()) {
 		pointers();
 		return WRONG;
@@ -62,15 +61,14 @@ static int64_t run(const uint32_t *words, uint32_t n, uint32_t count)
 		list = lv2win_picture(LIST_BYTES + PICTURE_BYTES);
 		offset = area[areas - 1].offset + (list - area[areas - 1].address);
 	}
-	if (!list || n * 4 + sizeof tail > LIST_BYTES)
+	if (!list || n * 4 + sizeof tail > LIST_BYTES || !(at = ring_room(1)))
 		return WRONG;
+	tail[2] = JUMP(at + 4u);
 	to = (volatile uint32_t *)(uintptr_t)list;
 	to = put(to, words, n);
 	PUT(to, tail);
-	*(volatile uint32_t *)(uintptr_t)(io + COMMANDS + slot * SLOT_BYTES) = JUMP(offset);
-	__asm__ __volatile__("sync" : : : "memory");
-	*(volatile uint32_t *)(uintptr_t)control = next;
-	slot ^= 1;
+	set_word(io + at, JUMP(offset));
+	ring_go(at + 4u);
 	for (ms = 0; ms < WAIT_MS; ms++) {
 		if (word(control + 8) == count)
 			return 0;
