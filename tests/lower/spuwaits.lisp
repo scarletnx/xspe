@@ -12,7 +12,8 @@
 ;;   8. Decrementer passing 0 (bounded sleep deadline wakes before 0)
 ;;   9. Kernel stop/terminate (sys_spu_thread_group_terminate while sleeping)
 ;;  10. Untimed sys_spu_thread_group_join while SPU sleeps on decrementer wrap (no false deadlock)
-;;  11. Latency comparison (*spu-idle-skip* = 1 vs 0)
+;;  11. The same while the SPU waits for the decrementer's event (SPU_RdEventStat, SPU_EVENT_TM), with no proved turn
+;;  12. Latency comparison (*spu-idle-skip* = 1 vs 0)
 
 (in-package :sys.ps3.lv2)
 
@@ -100,6 +101,19 @@
       (il 23 1) (wrch 22 23) (il 23 2) (wrch 23 23) (rdch 24 24)
       (stop #x102)))
 
+  ;; SPU E at LS #x100: waits for the decrementer's event alone, then writes ack 6 to EA r7
+  (defparameter *swl-spue-asm*
+    '((il 13 #x20) (wrch 1 13)
+      (rdch 14 0)
+      (wrch 2 14)
+      (il 25 6)
+      (ila 22 #x2100) (stqd 25 0 22)
+      (wrch 16 22) (il 23 0) (wrch 17 23) (wrch 18 7)
+      (il 23 16) (wrch 19 23) (il 23 0) (wrch 20 23)
+      (il 23 #x20) (wrch 21 23)
+      (il 23 1) (wrch 22 23) (il 23 2) (wrch 23 23) (rdch 24 24)
+      (stop #x102)))
+
   ;; PPU driver at #x2A000:
   ;; Control block at prog-data (#x40000):
   ;;   +0x00: mode (1=stwcx, 2=spu-put, 3=csync, 4=plain-stw, 5=write-ls, 6=far-wrote, 7=mbox, 8=dec, 9=terminate)
@@ -113,9 +127,9 @@
     `(swl-main
       (lis 30 4)
       (lwz 28 0 30)
-      ;; Wait 30 ms so SPU A proves its wait-turn and enters sleep (except mode 8 dec and mode 10 untimed join)
+      ;; Wait 30 ms so SPU A proves its wait-turn and enters sleep (except mode 8 dec and modes 10, 11 untimed join)
       (cmpwi 28 8) (beq do-wait)
-      (cmpwi 28 10) (beq do-join)
+      (cmpwi 28 10) (bge do-join)
       (li 3 30000) ,@(syscall 141)
       (cmpwi 28 1) (beq do-stwcx)
       (cmpwi 28 2) (beq do-spub)
@@ -189,6 +203,7 @@
      (define-words *swl-irq* ,(swl-spu-asm *swl-irq-asm* :origin 0))
      (define-words *swl-spua* ,(swl-spu-asm *swl-spua-asm* :origin #x100))
      (define-words *swl-spub* ,(swl-spu-asm *swl-spub-asm* :origin #x100))
+     (define-words *swl-spue* ,(swl-spu-asm *swl-spue-asm* :origin #x100))
      (define-words *swl-ppu* ,(ppu-assemble *swl-ppu-asm* swl-org))))
 (define-swl-progs)
 (defmacro swl-label (label) (asm-label *swl-ppu-asm* label swl-org))
@@ -226,14 +241,16 @@
     (mem-write 32 (+ prog-data 4) (spt-id 0))
     (mem-write 32 (+ prog-data 8) (spug-id 0))
     (dotimes (i (length *swl-irq*)) (spu-ls-put32 a (* 4 i) (aref *swl-irq* i)))
-    (dotimes (i (length *swl-spua*)) (spu-ls-put32 a (+ #x100 (* 4 i)) (aref *swl-spua* i)))
+    (if (= mode 11)
+        (dotimes (i (length *swl-spue*)) (spu-ls-put32 a (+ #x100 (* 4 i)) (aref *swl-spue* i)))
+        (dotimes (i (length *swl-spua*)) (spu-ls-put32 a (+ #x100 (* 4 i)) (aref *swl-spua* i))))
     (spu-set-reg-word a 3 #x1000)
     (spu-set-reg-word a 4 (+ prog-data #x100))
     (spu-set-reg-word a 5 (+ prog-data #x180))
     (spu-set-reg-word a 6 #x2000)
     (spu-set-reg-word a 7 (+ prog-data #x200))
     (let ((ca (spu-cpu a)))
-      (setf (isa.spu:spu-dec ca) (if (or (= mode 8) (= mode 10)) 2500000 #x40000000)
+      (setf (isa.spu:spu-dec ca) (if (or (= mode 8) (>= mode 10)) 2500000 #x40000000)
             (isa.spu:spu-dec-tb ca) (ppu-timebase)
             (isa.spu:spu-dec-frozen ca) 0)
       (when (= mode 7)
@@ -265,6 +282,24 @@
     (host-newline))
   nil)
 
+(defun swl-report-joined (name ack want-ack need-sleep)
+  "a case whose PPU thread waits for the group alone: it must end by the process's exit, the join done"
+  (declare (type string name) (type (unsigned-byte 32) ack want-ack) (type (unsigned-byte 8) need-sleep))
+  (let* ((cause (mem-read 32 (+ prog-data #x220)))
+         (ok (and (= ack want-ack)
+                  (= *sched-stop* sched-stop-exit)
+                  (= cause sys_spu_thread_group_join_all_threads_exit)
+                  (or (= need-sleep 0) (> *spu-wait-sleeps* 0)))))
+    (host-write-string (if ok "ok " "FAIL "))
+    (host-write-string name)
+    (unless ok
+      (host-write-string " ack=") (host-write-udec ack)
+      (host-write-string " stop=") (host-write-udec *sched-stop*)
+      (host-write-string " cause=") (host-write-udec cause)
+      (host-write-string " sleeps=") (host-write-udec *spu-wait-sleeps*))
+    (host-newline))
+  nil)
+
 (define-entry main "main" ()
   (swl-report "wake-stwcx"      (swl-run-case 1 1) 1 1 1)
   (swl-report "wake-spu-put"    (swl-run-case 2 1) 2 1 1)
@@ -275,20 +310,9 @@
   (swl-report "wake-mbox-irq"   (swl-run-case 7 1) 5 1 1)
   (swl-report "wake-dec-wrap"   (swl-run-case 8 1) 4 1 0)
   (swl-report "wake-terminate"  (swl-run-case 9 1) 0 1 0)
-  ;; Untimed sys_spu_thread_group_join while SPU sleeps on decrementer wrap must not false-deadlock
-  (let* ((ack (swl-run-case 10 1))
-         (cause (mem-read 32 (+ prog-data #x220)))
-         (ok (and (= ack 4)
-                  (= *sched-stop* sched-stop-exit)
-                  (= cause sys_spu_thread_group_join_all_threads_exit)
-                  (> *spu-wait-sleeps* 0))))
-    (host-write-string (if ok "ok wake-dec-join" "FAIL wake-dec-join"))
-    (unless ok
-      (host-write-string " ack=") (host-write-udec ack)
-      (host-write-string " stop=") (host-write-udec *sched-stop*)
-      (host-write-string " cause=") (host-write-udec cause)
-      (host-write-string " sleeps=") (host-write-udec *spu-wait-sleeps*))
-    (host-newline))
+  ;; Untimed sys_spu_thread_group_join while a decrementer alone ends the SPU's wait must not false-deadlock
+  (swl-report-joined "wake-dec-join"       (swl-run-case 10 1) 4 1)
+  (swl-report-joined "wake-dec-event-join" (swl-run-case 11 1) 6 0)
   ;; Baseline comparison without wait-turn skip (*spu-idle-skip* = 0)
   (let ((t0 (host-sched-usec))
         (a0 (swl-run-case 1 0))

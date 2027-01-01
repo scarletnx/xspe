@@ -8,4 +8,5 @@ ok wake-mbox-irq
 ok wake-dec-wrap
 ok wake-terminate
 ok wake-dec-join
+ok wake-dec-event-join
 ok baseline-vs-skip

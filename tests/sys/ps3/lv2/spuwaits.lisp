@@ -153,6 +153,11 @@
       (rdch 14 8)
       (br r-dl))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; waits for an event of the mask in r13
+  (defparameter *swt-event-asm*
+    '((wrch 1 13) (rdch 14 0) (stop #x106))))
+
 (defconstant +swt-ea-a+ #x40100)
 (defconstant +swt-ea-b+ #x40180)
 
@@ -161,6 +166,7 @@
 
 (define-swt-prog *swt-handler* *swt-handler-asm* :origin 0)
 (define-swt-prog *swt-poll* *swt-poll-asm* :origin #x100)
+(define-swt-prog *swt-event* *swt-event-asm* :origin #x100)
 (define-swt-prog *swt-r-ls* *swt-refuse-ls-store* :origin #x100)
 (define-swt-prog *swt-r-put* *swt-refuse-put* :origin #x100)
 (define-swt-prog *swt-r-list* *swt-refuse-list* :origin #x100)
@@ -393,16 +399,105 @@
     (check "reg-stop-clears-active" (aref *spu-wait-active* slot) 0)))
 
 (progn
-  ;; Illegal SPU instruction word (spu-decode returns -1): refused cleanly without OOB crash
+  ;; A word that is no SPU instruction (opcode 004, spu-decode gives -1): refused cleanly without OOB crash
   (hle-reset)
   (setq *spu-idle-skip* 1)
-  (check "refuse-illegal decode" (isa.spu:spu-decode #x00600000) -1)
+  (check "refuse-illegal decode" (isa.spu:spu-decode #x00800000) -1)
   (let* ((slot (spu-alloc spu-owner-none 0))
          (cpu (spu-cpu slot)))
-    (spu-ls-put32 slot #x100 #x00600000)
+    (spu-ls-put32 slot #x100 #x00800000)
     (spu-go slot #x100)
     (spu-wait-prove slot cpu 200)
     (check "refuse-illegal zero-turn" (aref *spu-wait-prove-turn* slot) 0)
     (check "refuse-illegal last-why" (spu-wait-last-why slot) +spu-wait-why-stop+)))
+
+;; 4. Defects found by reading #6682
+
+(defun swt-proved-slot (dec-init)
+  "a slot whose poll loop is proved, its decrementer at DEC-INIT when it began"
+  (hle-reset)
+  (setq *spu-idle-skip* 1)
+  (let ((slot (spu-alloc spu-owner-none 0)))
+    (swt-load-poll slot dec-init)
+    (spu-run-slot slot 4000)
+    (spu-run-slot slot 4000)
+    slot))
+
+(progn
+  ;; A decrementer that ends an SPU's sleep is a deadline of the machine; a sleep that none ends has no deadline
+  (let ((slot (swt-proved-slot 79800)))
+    (check "dl-none-awake" (os-next-deadline) no-deadline)
+    (setf (aref *spu-wait-sleeping* slot) 1)
+    (let ((dt (- (os-next-deadline) (clock-now))))
+      (check "dl-proved-sleep" (and (> dt 0) (<= dt 1000)) t))
+    (clock-advance-to (+ (clock-now) 1100))
+    (check "dl-proved-passed-busy" (spu-busy-p) t))
+  (dolist (case '((#x20 "tm") (#x400 "lr")))
+    (destructuring-bind (mask label) case
+      (hle-reset)
+      (let* ((slot (spu-alloc spu-owner-none 0)) (cpu (spu-cpu slot)))
+        (dotimes (i (length *swt-event*)) (spu-ls-put32 slot (+ #x100 (* 4 i)) (aref *swt-event* i)))
+        (spu-set-reg-word slot 13 mask)
+        (setf (isa.spu:spu-dec cpu) 79800 (isa.spu:spu-dec-tb cpu) (ppu-timebase) (isa.spu:spu-dec-frozen cpu) 0)
+        (spu-go slot #x100)
+        (spu-run-slot slot 100)
+        (check (format nil "dl-event-~A-asleep" label) (spu-busy-p) nil)
+        (let ((dt (- (os-next-deadline) (clock-now))))
+          (check (format nil "dl-event-~A" label) (and (> dt 0) (<= dt 1001)) (= mask #x20)))
+        (clock-advance-to (+ (clock-now) 1100))
+        (check (format nil "dl-event-~A-passed-busy" label) (spu-busy-p) (= mask #x20))))))
+
+(progn
+  ;; Parked while its host thread was in the turn, which then asked for the sleep: nothing of the proof stays
+  (let ((slot (swt-proved-slot 100000)))
+    (spu-park slot)
+    (setf (aref *spu-wait-want-sleep* slot) 1 (aref *spu-wait-dec-pending* slot) 1 (aref *spu-wait-active* slot) 1)
+    (spu-slot-after slot 0)
+    (check "stale-after-park" (aref *spu-wait-dec-pending* slot) 0)
+    (check "stale-after-park-asleep" (aref *spu-wait-sleeping* slot) 0)))
+
+(progn
+  ;; A store that ends a proved sleep is no lost reservation's
+  (let ((slot (swt-proved-slot 100000000)))
+    (setf (aref *spu-wait-sleeping* slot) 1)
+    (spu-line-watch slot)
+    (mem-write 32 +swt-ea-a+ 1)
+    (line-stored +swt-ea-a+)
+    (check "count-wait-wakes" *spu-wait-wakes* 1)
+    (check "count-line-wakes" *spu-line-wakes* 0))
+  ;; Another SPU's write into the local store ends it, and leaves the count that only the machine lock guards
+  (let* ((slot (swt-proved-slot 100000000)) (gen (aref *spu-ls-gen* slot)))
+    (spu-far-wrote slot #x2000 16)
+    (check "far-gen" (aref *spu-ls-gen* slot) gen)
+    (check "far-wakes" (spu-wait-wake-needed-p slot (spu-cpu slot)) t)))
+
+(defvar *swt-clock* nil "the time base's next values, the last one again and again, or nil for the machine's own")
+(let ((own #'ppu-timebase))
+  (defun ppu-timebase ()
+    (cond ((null *swt-clock*) (funcall own))
+          ((cdr *swt-clock*) (pop *swt-clock*))
+          (t (car *swt-clock*)))))
+
+(progn
+  ;; The decrementer passes 0 while the refresh runs: wherever that falls between its looks at the clock, the program's
+  ;; next read still is above the value it kept
+  (dotimes (before 4)
+    (let* ((slot (swt-proved-slot 100000)) (cpu (spu-cpu slot))
+           (zero (+ (aref *spu-wait-dec-tb* slot) (aref *spu-wait-dec-val* slot))))
+      ;; BEFORE looks find it at 0 or above, the next ones below
+      (setf (aref *spu-wait-dec-pending* slot) 1
+            *swt-clock* (append (loop for i below before collect (- zero 10)) (list (+ zero 10))))
+      (spu-wait-refresh-dec slot cpu)
+      (setq *swt-clock* (list (+ zero 20)))
+      (check (format nil "dec-wrap-between-~D" before) (> (isa.spu::spu-dec-value cpu) (spu-reg-word slot 80)) t)
+      (setq *swt-clock* nil)))
+  ;; and no wrap is seen that did not happen: the proof looks at the clock (*spu-wait-dec-tb*) before the program's
+  ;; read does, 50 ticks here, and the value kept is the decrementer's, not one below it
+  (let* ((slot (swt-proved-slot 100000)) (cpu (spu-cpu slot)))
+    (decf (aref *spu-wait-dec-val* slot) 50)
+    (clock-advance-to (+ (clock-now) 10))
+    (setf (aref *spu-wait-dec-pending* slot) 1)
+    (spu-wait-refresh-dec slot cpu)
+    (check "dec-no-false-wrap" (> (isa.spu::spu-dec-value cpu) (spu-reg-word slot 80)) nil)))
 
 (format t "ok spu-wait-summary~%")

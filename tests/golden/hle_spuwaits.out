@@ -94,5 +94,25 @@ ok reg-stop-clears-active
 ok refuse-illegal decode
 ok refuse-illegal zero-turn
 ok refuse-illegal last-why
+ok dl-none-awake
+ok dl-proved-sleep
+ok dl-proved-passed-busy
+ok dl-event-tm-asleep
+ok dl-event-tm
+ok dl-event-tm-passed-busy
+ok dl-event-lr-asleep
+ok dl-event-lr
+ok dl-event-lr-passed-busy
+ok stale-after-park
+ok stale-after-park-asleep
+ok count-wait-wakes
+ok count-line-wakes
+ok far-gen
+ok far-wakes
+ok dec-wrap-between-0
+ok dec-wrap-between-1
+ok dec-wrap-between-2
+ok dec-wrap-between-3
+ok dec-no-false-wrap
 ok spu-wait-summary
 [exit 0]

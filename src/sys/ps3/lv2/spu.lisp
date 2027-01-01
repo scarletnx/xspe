@@ -122,9 +122,10 @@
 (defparameter *spu-wait-want-sleep* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
   "by SPU slot: worker-private request set unlocked by spu-wait-try-host and committed in spu-slot-after")
 (defparameter *spu-ls-gen* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
-  "by SPU slot: monotonic counter bumped on external writes into SLOT's local store")
+  "by SPU slot: the PPU's and the HLE's writes into SLOT's local store, counted with the machine lock held; another
+   SPU's are *spu-far-hi*'s")
 (defparameter *spu-line-watching* 0 "how many slots watch at least one line")
-(defparameter *spu-line-wakes* 0 "the sleeps on watched lines that a store ended")
+(defparameter *spu-line-wakes* 0 "the sleeps for a lost reservation that a store ended")
 (defparameter *spu-wait-wakes* 0 "SPU host-thread proved wait sleeps woken by store/LS/wake")
 (defparameter *spu-lr-spin-budget* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
   "by SPU slot: CONCPLAN-priced lock-free spin budget (ns) snapshot for the current turn")
@@ -894,6 +895,16 @@
           (declare (type (unsigned-byte 64) ticks num us))
           us))))
 
+(defun spu-tm-wait-p (slot cpu)
+  "T when SLOT's SPU waits on a channel and the running decrementer's event (SPU_EVENT_TM) would end that: it reads
+   SPU_RdEventStat, or has its interrupts enabled"
+  (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu))
+  (and (= (aref *spu-state* slot) spu-running)
+       (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+)
+       (or (= (isa.spu:spu-wait-ch cpu) 0) (= (isa.spu:spu-ie cpu) 1))
+       (logtest (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-tm+)
+       (= (isa.spu:spu-dec-frozen cpu) 0)))
+
 (defun spu-recheck-usec (slot)
   "SLOT's SPU waits on a proved wait-turn: look again after SPU-LR-RECHECK-USEC (for plain
    PPU/RSX stores) and before the decrementer passes 0. Or it waits on a channel: when it is
@@ -910,11 +921,9 @@
              (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+)
              (or (= (isa.spu:spu-wait-ch cpu) 0) (= (isa.spu:spu-ie cpu) 1)))
         (let* ((mask (isa.spu:spu-event-mask cpu))
-               (tm-on (and (logtest mask isa.spu:+spu-event-tm+)
-                           (= (isa.spu:spu-dec-frozen cpu) 0)))
                (lr-on (and (logtest mask isa.spu:+spu-event-lr+)
                            (= (isa.spu:spu-llr-valid cpu) 1)))
-               (tm-us (if tm-on (spu-dec-recheck-usec cpu) 0)))
+               (tm-us (if (spu-tm-wait-p slot cpu) (spu-dec-recheck-usec cpu) 0)))
           (declare (type (unsigned-byte 32) mask) (type (unsigned-byte 64) tm-us))
           (cond ((= tm-us unit-recheck-ready) unit-recheck-ready)
                 ((and (> tm-us 0) lr-on) (min tm-us spu-lr-recheck-usec))
@@ -924,16 +933,18 @@
         0)))
 
 (defun spu-next-deadline ()
-  "Earliest clock-now deadline for a sleeping SPU with a tracked decrementer, or NO-DEADLINE."
+  "Earliest clock-now deadline for an SPU whose wait a decrementer ends, or NO-DEADLINE: it sleeps in a proved
+   wait-turn with a tracked decrementer, or waits for the decrementer's event. The look of SPU-LR-RECHECK-USEC by itself
+   is none: it finds what somebody else did, and a deadlock must still be said (the machine lock held)."
   (let ((best no-deadline)
         (now (clock-now)))
     (declare (type (unsigned-byte 64) best now))
     (dotimes (slot spu-max best)
-      (when (and (= (aref *spu-state* slot) spu-running)
-                 (= (aref *spu-wait-sleeping* slot) 1))
-        (let ((cpu (spu-cpu slot)))
-          (when (spu-wait-dec-tracked-p slot cpu)
-            (let* ((us (spu-wait-dec-usec slot cpu))
+      (when (and (= (aref *spu-state* slot) spu-running) (= (aref *unit-running* slot) 0))
+        (let* ((cpu (spu-cpu slot)) (asleep (aref *spu-wait-sleeping* slot)))
+          (declare (type (unsigned-byte 8) asleep))
+          (when (if (= asleep 1) (spu-wait-dec-tracked-p slot cpu) (spu-tm-wait-p slot cpu))
+            (let* ((us (if (= asleep 1) (spu-wait-dec-usec slot cpu) (spu-dec-recheck-usec cpu)))
                    (dl (if (= us unit-recheck-ready) now (wrap 64 (+ now us)))))
               (declare (type (unsigned-byte 64) us dl))
               (when (< dl best) (setq best dl)))))))))

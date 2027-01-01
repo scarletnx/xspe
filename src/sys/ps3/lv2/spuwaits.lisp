@@ -730,7 +730,9 @@
   "On host-mode wake from a proved wait turn that read SPU_RdDec, refresh GPRs holding cur_dec
    so an exit branch preceding SPU_RdDec does not see a stale pre-sleep value. If the decrementer
    already wrapped past 0 during sleep, keep wrap-check prev_dec registers at 0 so clgt/bg still
-   detects the wrap on the next turn."
+   detects the wrap on the next turn. One look at the clock gives both, and it is the decrementer's own: the
+   proof's (*spu-wait-dec-tb*) was taken before SPU_RdDec ran, so a value counted from there can lie below the
+   decrementer, and the next read above it would be a wrap that never happened."
   (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu))
   (when (= (aref *spu-wait-dec-pending* slot) 1)
     (setf (aref *spu-wait-dec-pending* slot) 0)
@@ -740,16 +742,15 @@
              (hi (aref *spu-wait-dec-hi* slot))
              (wlo (aref *spu-wait-wrap-lo* slot))
              (whi (aref *spu-wait-wrap-hi* slot))
-             (val (aref *spu-wait-dec-val* slot))
-             (elapsed (wrap 64 (- (ppu-timebase) (aref *spu-wait-dec-tb* slot))))
-             (rem (if (>= elapsed val) 0 (wrap 32 (- val elapsed))))
-             (cur (wrap 32 (- val elapsed)))
+             (cur (isa.spu::spu-dec-value cpu))
+             (passed (if (> cur (aref *spu-wait-dec-val* slot)) 1 0))
              (gpr (isa.spu:spu-gpr cpu)))
-        (declare (type (unsigned-byte 64) lo hi wlo whi elapsed) (type (unsigned-byte 32) val rem cur))
+        (declare (type (unsigned-byte 64) lo hi wlo whi) (type (unsigned-byte 32) cur)
+                 (type (unsigned-byte 8) passed))
         (when (/= (logior lo hi) 0)
           (dotimes (i 128)
             (when (sw-bit-p lo hi i)
-              (let ((v (if (and (= rem 0) (sw-bit-p wlo whi i)) 0 cur)))
+              (let ((v (if (and (= passed 1) (sw-bit-p wlo whi i)) 0 cur)))
                 (declare (type (unsigned-byte 32) v))
                 (setf (aref gpr i) (ash v 96)))))))))
   nil)
@@ -1062,9 +1063,10 @@
                         (aref *spu-wait-dec-hi* slot) cur-dec-hi
                         (aref *spu-wait-wrap-lo* slot) wrap-lo
                         (aref *spu-wait-wrap-hi* slot) wrap-hi
-                        (aref *spu-wait-snap-ev* slot) (isa.spu:spu-event-stat cpu)
-                        (aref *spu-wait-snap-cnt* slot) (spu-wait-pack-counts cpu)
-                        (aref *spu-wait-snap-lsgen* slot) (aref *spu-ls-gen* slot))
+                        ;; what was compared, not what stands there now: a write since then must still wake it
+                        (aref *spu-wait-snap-ev* slot) (aref *spu-wait-saved-u32* (+ (* slot 16) 4))
+                        (aref *spu-wait-snap-cnt* slot) (aref *spu-wait-saved-u32* (+ (* slot 16) 15))
+                        (aref *spu-wait-snap-lsgen* slot) (aref *spu-wait-ls-gen0* slot))
                   (return)))))
         ;; Brent's power-of-two snapshot advance
         (when (= times keep)
