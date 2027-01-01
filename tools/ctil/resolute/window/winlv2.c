@@ -16,7 +16,9 @@
  *
  * The XMB talks through cellSysutil's callback, which cellSysutilCheckCallback calls in the pump, on this thread:
  * the end of the program is a CLOSE event, the XMB's menu a FOCUS one. The menu is drawn over the flips, so the run
- * goes on under it.
+ * goes on under it. A program that shows a picture only when something of it is another, or is paused, flips no more:
+ * the menu would stand still. While it is open the pump shows the last picture again, one each vertical blank, once the
+ * program has shown none for LW_QUIET of them.
  */
 #include "../common/digits.h"
 #include "../lv2/lv2.h"
@@ -58,7 +60,8 @@ enum {
 	LW_LOCAL_ALIGN = 0x10000,
 	LW_WAIT_US = 200, LW_WAITS = 5000,             /* a flip or a mode is waited for a second at most */
 	/* the XMB's events */
-	LW_XMB_EXIT = 0x0101, LW_XMB_MENU_OPEN = 0x0131, LW_XMB_MENU_CLOSE = 0x0132
+	LW_XMB_EXIT = 0x0101, LW_XMB_MENU_OPEN = 0x0131, LW_XMB_MENU_CLOSE = 0x0132,
+	LW_QUIET = 4                    /* the periods of the display after which a program shows nothing of its own */
 };
 
 static struct {
@@ -73,6 +76,11 @@ static struct {
 	uint32_t shown_width, shown_height;     /* the picture's size in each buffer's black: 0 before the first */
 	uint32_t clear;                 /* the buffers still to blacken, a bit each */
 	uint32_t *line, line_bytes;     /* a row of the display, scaled */
+	uint32_t slot;                  /* of the pictures' memory: where the next one is made, the other has the last */
+	uint32_t menu;                  /* 1: the XMB's menu is open */
+	uint64_t shown_ns;              /* when the program showed its last picture */
+	/* that picture, for the menu: LAST_KIND 1, in main memory's LAST_SLOT, 2, in the RSX's, 0, there is none */
+	uint32_t last_kind, last_slot, last_offset, last_pitch, last_x, last_y, last_width, last_height;
 } lw;
 
 /* a line of the log: A, the number X, B, the number Y, C */
@@ -182,8 +190,10 @@ __attribute__((used)) static void lw_xmb(uint64_t status, uint64_t param, uint64
 		lv2_stop = LV2_STOP_SYSTEM;
 		CTIL_N(win_note)(0, CTIL_WIN_EV_CLOSE, 0, ns);
 	}
-	else if (status == LW_XMB_MENU_OPEN || status == LW_XMB_MENU_CLOSE)
+	else if (status == LW_XMB_MENU_OPEN || status == LW_XMB_MENU_CLOSE) {
+		lv2win_menu(status == LW_XMB_MENU_OPEN);
 		CTIL_N(win_note)(0, CTIL_WIN_EV_FOCUS, status == LW_XMB_MENU_CLOSE, ns);
+	}
 }
 LV2_OPD(lw_xmb_opd, lw_xmb);
 
@@ -268,8 +278,10 @@ void CTIL_N(win_close)(uint32_t w)
 	lw_wait();
 	lv2win_idle();
 	LV2_PRX_CALL("the XMB", cellSysutilUnregisterCallback, 0);
-	lw.opened = 0;
+	lw.opened = lw.menu = lw.last_kind = 0;
 }
+
+static void lw_again(void);
 
 uint32_t CTIL_N(win_pump)(void)
 {
@@ -277,15 +289,17 @@ uint32_t CTIL_N(win_pump)(void)
 	uint32_t head = s->head;
 	lv2_heartbeat();
 	CTIL_N(win_note_injected)();
-	if (lw.opened)
+	if (lw.opened) {
 		LV2_PRX_CALL("the XMB's events", cellSysutilCheckCallback);
+		lw_again();
+	}
 	return s->head - head;
 }
 
-/* the picture for the next flip. The RSX may still read the one of the last flip, which is the other buffer's */
-static uint32_t *lw_picture(void)
+/* picture K in main memory. The RSX may still read the one of the last flip, so the next is made in the other place */
+static uint32_t *lw_picture(uint32_t k)
 {
-	return lw.picture + (lw.rsx ? lw.next * lw.picture_cap : 0);
+	return lw.picture + (lw.rsx ? k * lw.picture_cap : 0);
 }
 
 uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
@@ -305,8 +319,12 @@ uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 			return 0;
 		lw.picture = p;
 		lw.picture_cap = cap;
+		lw.last_kind = 0;
 	}
-	return lw_picture();
+	/* with one place alone the last picture is written over from here on: none is shown again until the next is whole */
+	if (!lw.rsx)
+		lw.last_kind = 0;
+	return lw_picture(lw.slot);
 }
 
 /* N pixels (an even number) at TO in the RSX's memory, two a store: volatile, so that no memcpy or memset is made
@@ -344,8 +362,8 @@ static void lw_place(uint32_t width, uint32_t height, uint32_t r[4])
 	}
 }
 
-/* the picture into its place R of buffer K, by the RSX with the flip or by the processor now */
-static void lw_draw(uint32_t k, uint32_t width, uint32_t height, const uint32_t r[4])
+/* the picture in place SLOT into its place R of buffer K, by the RSX with the flip or by the processor now */
+static void lw_draw(uint32_t k, uint32_t slot, uint32_t width, uint32_t height, const uint32_t r[4])
 {
 	uint32_t x, y, from = ~0u;
 	uint32_t *line = lw.line;
@@ -360,7 +378,7 @@ static void lw_draw(uint32_t k, uint32_t width, uint32_t height, const uint32_t 
 		lw.clear &= ~(1u << k);
 	}
 	if (lw.rsx) {
-		lv2win_scale((uint32_t)(uintptr_t)lw_picture(), width, height, r);
+		lv2win_scale((uint32_t)(uintptr_t)lw_picture(slot), width, height, r);
 		return;
 	}
 	for (y = 0; y < r[3]; y++) {
@@ -379,7 +397,7 @@ static void lw_draw(uint32_t k, uint32_t width, uint32_t height, const uint32_t 
 	}
 }
 
-int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
+static int32_t lw_show_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
 			     uint32_t width, uint32_t height)
 {
 	uint32_t k = lw.next, r[4], x, y;
@@ -405,15 +423,28 @@ int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, 
 	return 0;
 }
 
-int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
+int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
+			     uint32_t width, uint32_t height)
+{
+	if (lw_show_local(vram_off, pitch, src_x, src_y, width, height) != 0)
+		return -1;
+	lw.last_kind = 2;
+	lw.last_offset = vram_off;
+	lw.last_pitch = pitch;
+	lw.last_x = src_x;
+	lw.last_y = src_y;
+	lw.last_width = width;
+	lw.last_height = height;
+	lw.shown_ns = CTIL_N(win_now_ns)();
+	return 0;
+}
+
+static int lw_show_main(uint32_t slot, uint32_t width, uint32_t height)
 {
 	uint32_t k = lw.next, r[4];
-	(void)w;
-	if (!lw.opened || !lw.picture || width == 0 || height == 0 || (uint64_t)width * height > lw.picture_cap)
-		return -1;
 	lw_place(width, height, r);
 	lw_wait();
-	lw_draw(k, width, height, r);
+	lw_draw(k, slot, width, height, r);
 	__asm__ __volatile__("sync" : : : "memory");
 	if (lv2win_flip(k) != 0)
 		return -1;
@@ -421,6 +452,43 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 	lw.next = (k + 1) % LW_BUFFERS;
 	lv2_heartbeat();
 	return 0;
+}
+
+int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
+{
+	(void)w;
+	if (!lw.opened || !lw.picture || width == 0 || height == 0 || (uint64_t)width * height > lw.picture_cap)
+		return -1;
+	if (lw_show_main(lw.slot, width, height) != 0)
+		return -1;
+	lw.last_kind = 1;
+	lw.last_slot = lw.slot;
+	lw.last_width = width;
+	lw.last_height = height;
+	lw.slot = (lw.slot + 1) % LW_BUFFERS;
+	lw.shown_ns = CTIL_N(win_now_ns)();
+	return 0;
+}
+
+void lv2win_menu(uint32_t open)
+{
+	lw.menu = open;
+}
+
+/* the last picture again, under the XMB's open menu, where the program shows none: with a flip each vertical blank, as the
+ * menu is drawn with them. No wait is made here: the flip before it has to be done */
+static void lw_again(void)
+{
+	uint64_t period;
+	if (!lw.menu || !lw.last_kind || (lw.flipping && !lv2win_flipped()))
+		return;
+	period = 1000000000000ull / (lw.refresh_mhz ? lw.refresh_mhz : 60000);
+	if (CTIL_N(win_now_ns)() - lw.shown_ns < LW_QUIET * period)
+		return;
+	if (lw.last_kind == 1)
+		lw_show_main(lw.last_slot, lw.last_width, lw.last_height);
+	else
+		lw_show_local(lw.last_offset, lw.last_pitch, lw.last_x, lw.last_y, lw.last_width, lw.last_height);
 }
 
 /* ---- what this display has not ---- */

@@ -31,6 +31,8 @@ int lv2win_scale_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32
  * (zero PPU readback) -> 0, or -1 if closed, unaligned, or out of range */
 int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
 			     uint32_t width, uint32_t height);
+/* the XMB's menu is OPEN, 1, or closed: what its callback tells (and a test) */
+void lv2win_menu(uint32_t open);
 /* 1 once the flip asked last is done */
 int lv2win_flipped(void);
 /* bounded wait (~1 s) for RSX FIFO PUT == GET and any queued flip -> 0 idle, -1 timed out */

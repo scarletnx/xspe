@@ -3,7 +3,9 @@
 # this build with the pad of show.pad: each picture it shows is a frame of the kit, all different, and the last is the
 # one kept here, the box where the pad took it.
 # cmake -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DLLD=<ld.lld> -DSRC=<source> -DOUT=<dir> -DKIT=<PS3 kit>
-#       [-DFLASH=<a PS3's dev_flash>] -P show.cmake
+#       [-DFLASH=<a PS3's dev_flash>] [-DMENU=<periods>] -P show.cmake
+# MENU: the XMB's menu is then open for so many periods of the display over a program that shows nothing: the last picture
+# comes again in nearly each of them, and in none before or after
 cmake_minimum_required(VERSION 3.28)
 include(${SRC}/tools/lv2/lv2prog.cmake)
 set(pictures 24)
@@ -12,10 +14,14 @@ file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT}/fs ${OUT}/frames)
 set(rt ${SRC}/tools/ctil/resolute)
 file(WRITE ${OUT}/lv2parts.h "#define CTIL_LV2_PARTS {0u,1u}\n")
+set(menu)
+if(MENU)
+    set(menu -DSHOW_MENU=${MENU})
+endif()
 xspe_lv2_program(${OUT}/show.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
     -DCTIL_PREFIX=kit -DCTIL_ONE_THREAD -DCTIL_WINDOW_LV2 -DCTIL_WINDOW_NO_VULKAN
     -DCTIL_AUDIO_LV2_AUDIO
-    -DCTIL_MEM_WINDOW=0x100000u -DSHOW_PICTURES=${pictures} -fno-builtin -I${rt}/console -I${rt}/common -I${rt}/unix
+    -DCTIL_MEM_WINDOW=0x100000u -DSHOW_PICTURES=${pictures} ${menu} -fno-builtin -I${rt}/console -I${rt}/common -I${rt}/unix
     -- ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${rt}/lv2/scrlv2.c ${rt}/lv2/padlv2.c ${rt}/lv2/audlv2.c
     ${rt}/window/winlv2.c ${rt}/window/lv2rsx.c
     ${CMAKE_CURRENT_LIST_DIR}/show.c)
@@ -51,7 +57,13 @@ set(shown ${pictures})
 if(tty MATCHES "a flip was not done")
     message(FATAL_ERROR "a flip was not done:\n${tty}")
 endif()
-if(NOT n EQUAL shown OR NOT d EQUAL shown)
+if(MENU)
+    math(EXPR again "${n} - ${shown}")
+    math(EXPR least "${MENU} * 9 / 10")
+    if(again LESS least OR again GREATER MENU OR NOT d EQUAL shown)
+        message(FATAL_ERROR "under the XMB's menu, open for ${MENU} periods, the last picture came ${again} times, ${least} at least awaited; ${d} different pictures (${OUT}/frames)")
+    endif()
+elseif(NOT n EQUAL shown OR NOT d EQUAL shown)
     message(FATAL_ERROR "${pictures} pictures, ${shown} of them to be shown, gave ${n} frames, ${d} of them different (${OUT}/frames)")
 endif()
 list(GET sums -1 s)

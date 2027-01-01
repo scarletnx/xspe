@@ -7,10 +7,14 @@
  * follows the left stick and the arrows of any pad, in the colour of the last of its four buttons pressed. In a build
  * with the sound a soft tone of 440 Hz, 880 Hz while one of the four is held. It ends when the XMB ends it, or after
  * SHOW_PICTURES pictures (0: never).
+ *
+ * With SHOW_MENU the program then shows nothing more, and the XMB's menu is opened over it: the window has to flip on with
+ * the last picture, which the menu is drawn with (winlv2.c), and to stop when it is closed.
  */
 #include "check.h"
 #include "../../tools/ctil/resolute/hid/hid.h"
 #include "../../tools/ctil/resolute/screen/screen.h"
+#include "../../tools/ctil/resolute/window/winlv2.h"
 
 #ifndef SHOW_PICTURES
 #define SHOW_PICTURES 0
@@ -133,6 +137,17 @@ static void draw(uint32_t picture)
 	}
 }
 
+#ifdef SHOW_MENU
+/* N periods of a display of 60 Hz in which the program polls and shows nothing */
+static void rest(uint32_t n)
+{
+	while (n--) {
+		CTIL_N(host_scr_poll)();
+		LV2_SC(sys_timer_usleep, 16683);
+	}
+}
+#endif
+
 void CTIL_N(main)(void)
 {
 	uint32_t picture = 0;
@@ -159,6 +174,13 @@ void CTIL_N(main)(void)
 		r = CTIL_N(host_scr_show)(W, H);
 		CHECK(r == 0, picture);
 	}
+#ifdef SHOW_MENU
+	rest(20);
+	lv2win_menu(1);
+	rest(SHOW_MENU);
+	lv2win_menu(0);
+	rest(20);
+#endif
 	CTIL_N(host_scr_close)();
 	lv2_puts("show: pictures ");
 	CTIL_N(host_write_host_string)(CTIL_UDEC(picture));
