@@ -1,0 +1,6 @@
+ok successful putllc calls mfc-moved with aligned line
+ok failed putllc after lost reservation skips mfc-moved
+ok putllc without reservation skips mfc-moved
+ok putllc with mismatched EA skips mfc-moved
+ok putlluc matches mfc-moved notification shape
+[exit 0]

@@ -191,6 +191,8 @@ xspe_eval_test(present_vk_d24s8_alias ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XS
 xspe_eval_test(present_growable_caches ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/growable_caches.lisp)
 # O(1) presenter pipeline HT, target MRU, and paircache view/texture HT lookup, eviction, and retirement parity
 xspe_eval_test(present_o1_caches ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/o1_caches.lisp)
+# pair-texture-recheck and present-replay-texture-again invalidate pc-tex-looked without allowing same-frame eviction
+xspe_eval_test(present_pair_recheck ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/pair_recheck.lisp)
 # deterministic perf-regression benchmarks (fast standalone CTest targets under label 'perf', zero GPU required)
 xspe_eval_test(present_perf_rt_lookup ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/perf_rt_lookup.lisp)
 xspe_eval_test(present_perf_texcache_sync ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/perf_texcache_sync.lisp)

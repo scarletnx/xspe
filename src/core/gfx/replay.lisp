@@ -639,9 +639,12 @@
 
 (defun present-replay-texture-again (pc slot)
   "the texture in SLOT has not got all its texels: the next draw that reads it uploads it. PRESENT-FRAME gives each draw
-   a frame with room, so only one that uploads more than that finds none"
+   a frame with room, so only one that uploads more than that finds none. TEX-CHECKED stays the frame: an image that
+   this frame used is not given away"
   (declare (type pair-cache pc) (type u32 slot))
-  (setf (aref (pc-tex-hash pc) slot) 0 (aref (pc-tex-checked pc) slot) 0 (pc-tex-full pc) (+ (pc-tex-full pc) 1))
+  (setf (aref (pc-tex-hash pc) slot) 0
+        (aref (pc-tex-looked pc) slot) (wrap 32 (- (pc-tex-look pc) 1))
+        (pc-tex-full pc) (+ (pc-tex-full pc) 1))
   nil)
 
 (defmacro present-replay-ensure-gfx-texture

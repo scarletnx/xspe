@@ -1,0 +1,15 @@
+ok cache full in frame 1
+ok full frame-1 cache refuses same-frame eviction
+ok pair-texture-recheck preserves pc-tex-checked at look=0
+ok pair-texture-new still refuses eviction after pair-texture-recheck
+ok untouched slot outside range stays clean
+ok rechecked slot hits same image and re-uploads in frame 1
+ok second use in same frame skips redundant re-check
+ok slot 0 checked under look=1
+ok recheck + stale stays stale and protected in frame 1
+ok present-replay-texture-again clears hash, bumps full, preserves checked
+ok pair-texture-new still refuses eviction after present-replay-texture-again
+ok again slot hits same image and re-uploads in frame 1
+ok present-replay-texture-again at look=0 forces check and keeps checked=1
+ok frame 2 can evict a frame-1 slot and clear its image
+[exit 0]

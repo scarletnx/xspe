@@ -434,13 +434,16 @@
               (aref (pc-tex-key c) slot) 0)))
     slot))
 
-;; a texture whose bytes may have changed under it this frame: checked against them at its next use
+;; a texture whose bytes may have changed under it this frame: checked against them at its next use.
+;; TEX-CHECKED stays the frame: an image that this frame used is not given away
 (defun pair-texture-recheck (c start end)
   "every texture at an address from START up to END to be checked against its bytes at its next use"
   (declare (type pair-cache c) (type u64 start end))
-  (dotimes (i (pc-tex-count c))
-    (when (and (>= (aref (pc-tex-address c) i) start) (< (aref (pc-tex-address c) i) end))
-      (setf (aref (pc-tex-checked c) i) 0)))
+  (let ((stale (wrap 32 (- (pc-tex-look c) 1))))
+    (declare (type u32 stale))
+    (dotimes (i (pc-tex-count c))
+      (when (and (>= (aref (pc-tex-address c) i) start) (< (aref (pc-tex-address c) i) end))
+        (setf (aref (pc-tex-looked c) i) stale))))
   nil)
 
 (defmacro pair-texture-ensure

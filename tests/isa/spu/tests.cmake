@@ -33,5 +33,9 @@ xspe_eval_test(spu_lswrite ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/
 xspe_eval_test(spu_intr ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/intr.lisp)
 # MFC channel semantics: SPU_EVENT_TG, immediate atomics, eieio/sync barriers, SPU_EVENT_LR, putlluc
 xspe_eval_test(spu_mfcchan ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/mfcchan.lisp)
+# MFC PUTLLC notifies mfc-moved on success and skips it on failure (default and spu-cas stripe modes)
+xspe_eval_test(spu_putllc_moved ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/putllc_moved.lisp)
+ctil_golden(spu_putllc_moved_cas --eval ${XSPE_GOLDEN_DIR}/spu_putllc_moved.out
+    ${XSPE_CORE} ${xspe_tests}/core/casmode.lisp ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/putllc_moved.lisp)
 # declarative Cell SPU (SPE) & MFC DMA cost model: even/odd pipes, 256 KiB LS residency, 16 KiB DMA lists
 xspe_eval_test(spu_cost ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/cost.lisp)
