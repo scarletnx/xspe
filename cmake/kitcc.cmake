@@ -206,8 +206,10 @@ else()
 endif()
 set_property(CACHE XSPE_KIT_CC PROPERTY STRINGS cc xcc)
 option(XSPE_XCC_SHARED_KIT "xcc links the kit as a shared library that a loader runs (--run-kit, the Android app's form)" OFF)
-xspe_cc_check(XSPE_KIT_CC "${XSPE_KIT_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"
-    "${WIN32}" "${CMAKE_C_COMPILER}" "${XSPE_HOST}" "${APPLE}")
+if(NOT XSPE_HOST_MISSING)  # else there is no kit to compile (src/files.cmake)
+    xspe_cc_check(XSPE_KIT_CC "${XSPE_KIT_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"
+        "${WIN32}" "${CMAKE_C_COMPILER}" "${XSPE_HOST}" "${APPLE}")
+endif()
 xspe_kit_cc_hosts_check("${XSPE_KIT_CC}" "${CMAKE_C_COMPILER_ID}" "${XSPE_GPU}" "${XSPE_AUDIO_HOST_IS}"
     "${XSPE_WINDOW_HOST_IS}" "${XSPE_INPUT_HOST_IS}" "${XSPE_MEDIA_HOST_IS}" "${XSPE_ON_WINDOWS}"
     "${XSPE_XCC_SHARED_KIT}")
