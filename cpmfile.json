@@ -537,6 +537,12 @@
         "url": "https://dl.google.com/android/repository/platform-36_r02.zip",
         "version": "36_r02"
     },
+    "ps3dev": {
+        "hash": "4d10cc99889d2e5f4b7bfc5b9b663c5bba1e0cea010d78e31d76b2f29d7fd93c53fa6048efd138a29e4b2a49075610771088736d52e5a583c8eb6c82a538ae3c",
+        "package": "PS3Dev",
+        "url": "https://github.com/ps3dev/ps3dev/releases/download/nightly-2026-11-16/ps3dev-linux-X64.tar.gz",
+        "version": "2026-11-16"
+    },
     "llvm-mingw": {
         "hash": "8862f8c51eadc3ab01746e3c9c3a7ee3e19ddfda962d94e127b9f6cbc4483b4c1303a6aa20d31e986427579924d33459854ca2c1937af73f5f9ef4c64b342efc",
         "package": "LLVMMingw",

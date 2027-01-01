@@ -10,10 +10,10 @@
 #
 # Each archive holds: xcc (xcc.exe / XCC.EXE), xspe (the native Lisp menu + xmbtools/libxspe_cli.so with zero SDL on
 # Linux, macOS, Windows and Android, xspe.app on iOS, XSPE.EXE + XSPE.COM + src/ on MS-DOS),
-# LICENSE and README.
+# LICENSE and README. The PS3's holds xspe.pkg, LICENSE and README.
 #
 # All actions are pinned by commit SHA; external toolchains and dependencies (SDL 3, FreeType, libgit2, mbedTLS,
-# Android NDK/SDK, llvm-mingw, DJGPP, and the IA-64 toolchain/sysroot) are pinned by SHA-512 in cpmfile.json.
+# Android NDK/SDK, llvm-mingw, DJGPP, ps3dev, and the IA-64 toolchain/sysroot) are pinned by SHA-512 in cpmfile.json.
 # Nothing here reads a game or a firmware; Android release signing uses secrets.DIST_KEYSTORE in android-* only.
 name: dist
 
@@ -50,7 +50,7 @@ jobs:
   dist:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ matrix.minutes || 25 }}
     continue-on-error: ${{ matrix.optional || false }}
     strategy:
       fail-fast: false
@@ -84,6 +84,8 @@ jobs:
           - {target: windows-arm, runner: ubuntu-24.04, cache_group: windows}
           # MS-DOS (XSPE.EXE xmb on the VGA + XSPE.COM 32-bit DOS kit loader + XCC.EXE)
           - {target: dos-i486, runner: ubuntu-24.04, cache_group: dos}
+          # PS3 (one package for the home menu: the Lisp menu and three kits, signed by the pinned ps3dev's tools)
+          - {target: ps3-ppc64, runner: ubuntu-24.04, cache_group: ps3, minutes: 45, optional: true}
           # macOS
           - {target: macos-x86_64, runner: macos-15-intel, cache_group: apple}
           - {target: macos-arm64, runner: macos-15, cache_group: apple}
@@ -122,6 +124,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang binutils zip bzip2
 
+      - name: Build tools (PS3)
+        if: startsWith(matrix.target, 'ps3-')
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang lld zip librsvg2-bin
+
       - name: Build tools (Android)
         if: startsWith(matrix.target, 'android-')
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build bzip2 librsvg2-bin
@@ -146,6 +152,7 @@ jobs:
             .cache/cpm/androidplatform
             .cache/cpm/llvmmingw
             .cache/cpm/djgpp
+            .cache/cpm/ps3dev
             .cache/cpm/ia64gcc
             .cache/cpm/ia64libc
             .cache/cpm/ia64libcdev

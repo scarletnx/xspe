@@ -4,24 +4,29 @@
 
   lv2pack.py check PROGRAM.elf
   lv2pack.py self PROGRAM.elf OUT.self
-  lv2pack.py pkg --id XSPE00001 --title TITLE [--icon ICON0.PNG] [--file NAME=PATH]... PROGRAM.elf OUT.pkg
+  lv2pack.py pkg --id XSPE00001 --title TITLE [--icon ICON0.PNG] [--sign DIR] [--file NAME=PATH]... PROGRAM.elf OUT.pkg
 
 check: says the loaded segments' memory of a program that a console takes, and why not of another; self and pkg refuse
 the same ones. self: a debug SELF, the ELF in the clear behind a header that says so (revision bit 0x8000). It is not signed and
 needs no key; there is none here. pkg: the package that installs the program on the home menu as TITLE, its folder
 /dev_hdd0/game/ID, with PARAM.SFO, the icon and each --file as USRDIR/NAME. Its EBOOT.BIN is a debug SELF of the kind
-packages hold (NPDRM, free). The same input gives the same bytes: no date and nothing random is in them.
+packages hold (NPDRM, free). The same input gives the same bytes: no date and nothing random is in them. A --file whose
+NAME ends in .self and whose PATH is an ELF is a second program, which a running one starts: it becomes a SELF too.
 
-PS3HEN 4.92 refuses a debug SELF; Evilnat 4.93 CFW (PEX) and our own PS3 kit start it.
+PS3HEN 4.92 refuses a debug SELF; Evilnat 4.93 CFW (PEX) and our own PS3 kit start it. With --sign DIR the SELFs are made by
+ps3dev's make_self_npdrm (EBOOT.BIN) and make_self (the others) in DIR, which PS3HEN starts; what signs is theirs.
 
 The layouts are those that src/sys/ps3/loader/{self,pkg,psf}.lisp read, and [PSL1GHT] tools/fself, tools/sfo_pkg and
 tools/ps3py (MIT) for the fields no reader of ours looks at (docs/refs.md).
 """
 import argparse
 import hashlib
+import os
 import re
 import struct
+import subprocess
 import sys
+import tempfile
 
 PT_NULL, PT_LOAD, PT_PROC_PARAM, PT_PRX_PARAM = 0, 1, 0x60000001, 0x60000002
 AUTH_ID = 0x1010000001000003        # a program of the user's
@@ -151,6 +156,26 @@ def debug_self(elf, content_id=None):
     return out + control + bytes(at_data - head_end) + elf
 
 
+def signed_self(elf, tools, content_id=None):
+    """the SELF of ELF as ps3dev's programs in TOOLS sign it; with CONTENT_ID the kind a package installs"""
+    elf, _ = program(elf)
+    tool = os.path.join(tools, 'make_self_npdrm' if content_id else 'make_self')
+    with tempfile.TemporaryDirectory() as d:
+        src, dst = os.path.join(d, 'program.elf'), os.path.join(d, 'program.self')
+        with open(src, 'wb') as f:
+            f.write(elf)
+        r = subprocess.run([tool, src, dst] + ([content_id] if content_id else []), capture_output=True, text=True, errors='replace')
+        out = read(dst) if os.path.exists(dst) else b''
+    if r.returncode or out[:4] != b'SCE\0':
+        raise Refused(f'{tool}: status {r.returncode} and no SELF: {(r.stderr + r.stdout).strip()[-200:]}')
+    if struct.unpack_from('>H', out, 8)[0] & 0x8000:
+        raise Refused(f'{tool}: it made a debug SELF, which is not signed')
+    at, = struct.unpack_from('>Q', out, 0x48)
+    if at < SEGMENTS_AT_LEAST and at != SEGMENTS_AT_ALSO:
+        raise Refused(f'{tool}: the segment table at {at:#x} of the SELF, and {SEGMENTS_AT_LEAST:#x} is the least')
+    return out
+
+
 def sfo(title, title_id):
     """PARAM.SFO of a program on the home menu: little-endian, its keys sorted"""
     values = {
@@ -234,6 +259,7 @@ def main(argv):
     p.add_argument('--id', required=True, help="the title's id, four letters and five digits")
     p.add_argument('--title', required=True)
     p.add_argument('--icon', help='ICON0.PNG, 320 x 176')
+    p.add_argument('--sign', metavar='DIR', help="ps3dev's bin folder: the SELFs are signed, not debug ones")
     p.add_argument('--file', action='append', default=[], metavar='NAME=PATH', help='a file for USRDIR')
     p.add_argument('elf')
     p.add_argument('out')
@@ -255,12 +281,21 @@ def main(argv):
             items = [('PARAM.SFO', sfo(a.title, a.id))]
             if a.icon:
                 items.append(('ICON0.PNG', read(a.icon)))
-            items += [('USRDIR', None), ('USRDIR/EBOOT.BIN', debug_self(read(a.elf), content_id))]
+            def made(elf, *cid):
+                return signed_self(elf, a.sign, *cid) if a.sign else debug_self(elf, *cid)
+
+            items += [('USRDIR', None), ('USRDIR/EBOOT.BIN', made(read(a.elf), content_id))]
             for f in a.file:
                 name, eq, path = f.partition('=')
                 if not eq or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', name) or name == 'EBOOT.BIN':
                     raise Refused(f'--file {f}: NAME=PATH, NAME a plain file name that is not EBOOT.BIN')
-                items.append((f'USRDIR/{name}', read(path)))
+                data = read(path)
+                if name.endswith('.self') and data[:4] == b'\x7fELF':
+                    try:
+                        data = made(data)
+                    except Refused as e:
+                        raise Refused(f'--file {f}: {e}') from None
+                items.append((f'USRDIR/{name}', data))
             out = package(content_id, items)
     except Refused as e:
         print(f'lv2pack.py: {a.elf}: {e}', file=sys.stderr)

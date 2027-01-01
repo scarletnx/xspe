@@ -22,3 +22,15 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lv2parts.h CONTENT "#define CT
 lv2_program_target(xspe_xmb_lisp xmb xspe_xmb_lisp ${out} ON ${CMAKE_CURRENT_BINARY_DIR})
 # the files that the kit's rules make (lv2nums.h, lv2imp.S)
 add_dependencies(xspe_xmb_lisp ${XSPE_PREFIX})
+# what the system starts of the folder: EBOOT.BIN, which starts the menu (tools/lv2/launch.c)
+set(launch ${CMAKE_CURRENT_BINARY_DIR}/launch/launch.elf)
+xspe_lv2_nums(launch_in ${PROJECT_SOURCE_DIR})
+xspe_lv2_imports(launch_imp ${PROJECT_SOURCE_DIR})
+add_custom_command(OUTPUT ${launch}
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
+        -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${launch} -P ${PROJECT_SOURCE_DIR}/tools/lv2/launch.cmake
+    DEPENDS ctil ${xspe_ctil_rsp} ${launch_in} ${launch_imp} ${PROJECT_SOURCE_DIR}/tools/lv2/launch.c ${PROJECT_SOURCE_DIR}/tools/lv2/launch.cmake
+        ${PROJECT_SOURCE_DIR}/tools/lv2/lv2prog.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/lv2/start.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/lv2/lv2.ld
+    COMMENT "tools/lv2: the program that starts the menu"
+    VERBATIM)
+add_custom_target(xspe_ps3_launch DEPENDS ${launch})

@@ -15,6 +15,7 @@
 #             (xspe.exe + xmbtools.exe, zero SDL) on Windows, the Lisp menu (xspe + xmbtools, zero SDL) on macOS,
 #             the Lisp menu APK (xspe.apk, or xspe-new-key.apk without DIST_KEYSTORE, zero SDL) on Android,
 #             xspe.app on iOS, XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
+#   xspe.pkg  the PS3's package, alone with LICENSE and README: the Lisp menu and some kits (tools/dist/ps3.sh)
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
 #             or when -S / --bundle-src is passed; libgit2-enabled GUIs clone and update src/ on demand
 #   LICENSE   COPYING, GPL-3.0-or-later
@@ -30,6 +31,7 @@
 #                  dos-i486
 #                  macos-x86_64 macos-arm64
 #                  android-x86_64 android-arm64 android-arm android-x86
+#                  ps3-ppc64
 #                  ios-x86_64 (the simulator) ios-arm64; default: this machine's
 #   -o OUT         the folder for the archive (./dist)
 #   -w WORK        the work folder (a new one under TMPDIR, removed at the end)
@@ -44,7 +46,7 @@
 #                  macOS, the target this machine's own)
 #
 # The pins are cpmfile.json's: sdl3, freetype, libgit2, mbedtls, android-ndk, android-build-tools, android-platform,
-# llvm-mingw, djgpp, and ia64-{gcc,libc,libc-dev,linux-headers}. They go to the package cache (CPM_SOURCE_CACHE, else
+# llvm-mingw, djgpp, ps3dev, and ia64-{gcc,libc,libc-dev,linux-headers}. They go to the package cache (CPM_SOURCE_CACHE, else
 # <source>/.cache/cpm), checked by SHA-512 (tools/dist/fetch.cmake). It needs cmake, git, make, pkg-config, tar
 # and a C compiler; zip for the zip archives; for Android also java, keytool and unzip; for macOS and iOS
 # Xcode; for linux-ia64 also ar and python3.
@@ -56,7 +58,7 @@
 # for dos-i486, else pinned), DOSLOAD_CC and DOSLOAD_LLD (clang and ld.lld for XSPE.COM, else PATH or llvm-mingw),
 # ANDROID_NDK, ANDROID_BUILD_TOOLS, ANDROID_JAR (else the pins, on a Linux x86-64 machine), DIST_KEYSTORE and
 # DIST_KEYPASS (the APK's key; else a new key in WORK, with a warning), DIST_IOS_IDENTITY (codesign's identity
-# for an iOS device; else an ad-hoc signature, with a warning).
+# for an iOS device; else an ad-hoc signature, with a warning). The PS3's are in tools/dist/ps3.sh.
 #
 # Refused, by name, with status 3: macOS and iOS targets off macOS, Linux targets off Linux, Windows/DOS cross
 # targets off Linux x86-64 without an explicit toolchain override.
@@ -111,7 +113,7 @@ linux-x86_64 | linux-arm64 | linux-i686 | linux-armhf | linux-armel | linux-risc
 	linux-ppc64 | linux-ppc | linux-s390x | linux-loongarch64 | linux-mips64el | linux-mipsel | \
 	linux-sparc64 | linux-alpha | linux-hppa | linux-m68k | linux-sh4 | linux-ia64 | \
 	windows-x86_64 | windows-x86 | windows-arm64 | windows-arm | \
-	dos-i486 | \
+	dos-i486 | ps3-ppc64 | \
 	macos-x86_64 | macos-arm64 | \
 	android-x86_64 | android-arm64 | android-arm | android-x86 | \
 	ios-x86_64 | ios-arm64) ;;
@@ -134,6 +136,11 @@ windows)
 dos)
 	if [ -z "${DJGPP:-}" ] && [ "$host" != linux-x86_64 ]; then
 		refuse "the pinned DJGPP toolchain is Linux x86-64's; set DJGPP on this machine ($host)"
+	fi
+	;;
+ps3)
+	if [ -z "${PS3DEV:-}" ] && [ "$host" != linux-x86_64 ]; then
+		refuse "the pinned ps3dev tools are Linux x86-64's; set PS3DEV on this machine ($host)"
 	fi
 	;;
 macos | ios)
@@ -188,7 +195,9 @@ echo "dist.sh: $target, commit $full"
 # default src/ bundling: off when the GUI ships with libgit2 auto-clone, on for MS-DOS (or when --system-deps
 # lacks libgit2)
 have_libgit2=0
-if [ "$os" != dos ]; then
+if [ "$os" = ps3 ]; then
+	bundle_src=0
+elif [ "$os" != dos ]; then
 	if [ $sysdeps = 1 ]; then
 		if pkg-config --exists libgit2; then
 			have_libgit2=1
@@ -231,6 +240,14 @@ rm -f "$work/src.tar"
 
 gen=''
 if command -v ninja >/dev/null 2>&1; then gen='-G Ninja'; fi
+if [ "$os" = ps3 ]; then
+	# a console makes no kit and has no shell: the package alone, with no xcc beside it
+	. "$here/ps3.sh"
+	rm -f "$out/xspe-$short-$target.zip"
+	(cd "$stage" && zip -q -r "$out/xspe-$short-$target.zip" xspe.pkg LICENSE README)
+	echo "dist.sh: $out/xspe-$short-$target.zip"
+	exit 0
+fi
 cmake_args=''
 sdl_extra=''
 linux_cross=0

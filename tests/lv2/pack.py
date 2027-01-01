@@ -96,7 +96,34 @@ def main(pack, out):
         check(p[:4] == b'\x7fPKG' and size == len(p), f'pkg: its header says {size} bytes, it has {len(p)}')
         got = hashlib.sha256(p).hexdigest()
         check(got == PKG, f'pkg: other bytes, sha256 {got}')
+    # a second program is a SELF of the kind that a running one starts; signed ones come from the programs of --sign's folder
+    second = os.path.join(out, 'second.elf')
+    with open(second, 'wb') as f:
+        f.write(elf())
+    tools = os.path.join(out, 'tools')
+    os.makedirs(tools, exist_ok=True)
+    for tool, mark in (('make_self', b'plain'), ('make_self_npdrm', b'store')):
+        with open(os.path.join(tools, tool), 'w') as f:
+            f.write(f"#!{sys.executable}\nimport struct, sys\nhead = b'SCE\\0' + struct.pack('>IHH', 2, 1, 1) + bytes(0x3c)\n"
+                    f"open(sys.argv[2], 'wb').write(head + struct.pack('>Q', 0x290) + {mark!r} + ' '.join(sys.argv[3:]).encode())\n")
+        os.chmod(os.path.join(tools, tool), 0o755)
+    with open(os.path.join(tools, 'bad'), 'w') as f:
+        f.write('no tool')
+
+    def holds(pkg_bytes, what):
+        """is WHAT in the package's items, as they are once its stream is taken off?"""
+        sys.path.insert(0, os.path.dirname(pack))
+        import lv2pack
+        at, size = struct.unpack_from('>QQ', pkg_bytes, 0x20)
+        return what in lv2pack.stream(pkg_bytes[0x60:0x70], pkg_bytes[at:at + size])
+
+    rc, err, p = run('two', elf(), *pkg, '--file', f'bar.self={second}')
+    check(rc == 0 and holds(p, run('plain', elf(), 'self')[2]), f'a second program: no debug SELF of it in the package: {err}')
+    rc, err, p = run('signed', elf(), *pkg, '--sign', tools, '--file', f'bar.self={second}', '--file', f'raw.elf={second}')
+    check(rc == 0 and holds(p, b'storeUP0001-XSPE00001_00-0000000000000000') and holds(p, b'plain') and holds(p, elf()),
+          f'signed: {err}')
     for name, data, args, why in (
+            ('notool', elf(), (*pkg, '--sign', os.path.join(out, 'none')), 'none/make_self_npdrm'),
             ('noelf', b'MZ' + bytes(100), ('self',), 'no 64-bit big-endian ELF'),
             ('x86', elf(machine=62), ('self',), 'machine 62'),
             ('noparam', elf(kinds=KINDS[:6] + KINDS[7:]), ('self',), 'no process parameters'),
@@ -109,6 +136,7 @@ def main(pack, out):
             ('noentry', elf(entry=0x20000000), ('self',), 'the entry 0x20000000'),
             ('badid', elf(), ('pkg', '--id', 'xspe1', '--title', 'A test'), '--id xspe1'),
             ('longtitle', elf(), ('pkg', '--id', 'XSPE00001', '--title', 'x' * 128), 'room for 128'),
+            ('badsecond', elf(), (*pkg, '--file', f'bar.self={os.path.join(out, "noprx.elf")}'), 'no module parameters'),
             ('badfile', elf(), (*pkg, '--file', '../up=/dev/null'), '--file ../up')):
         rc, err, made = run(name, data, *args)
         check(rc == 1 and why in err and made is None, f'{name}: status {rc}, "{err.strip()}", where "{why}" was due')
