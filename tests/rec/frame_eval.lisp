@@ -146,11 +146,30 @@
       (rom-put #x100C (enc-bclr 20 0 0))      ; blr
       (assert (= (ppc-lv-callee-summary #x1000) 1))
       (assert (not (logbitp 5 (aref *ppc-lv-callee-mk* 0))))
-      ;; 7. Unknown exit (nested bl) -> conservative MR=all-1s, MK=0
+      ;; 7. Link-register writes invalidate return-to-caller assumptions (conservative MR=all-1s, MK=0):
+      ;; 7a. Nested bl (bl +0x100; blr)
       (rom-clear)
       (rom-put #x1000 (enc-b #x100 0 1))      ; bl +0x100
       (rom-put #x1004 (enc-bclr 20 0 0))      ; blr
-      (assert (= (ppc-lv-callee-summary #x1000) 1))
+      (assert (= (ppc-lv-callee-summary #x1000) 0))
+      (assert (and (= (aref *ppc-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
+                   (= (aref *ppc-lv-callee-mk* 0) 0)))
+      ;; 7b. PIC idiom: bl .+4; mflr r30; li r5, 1; mtlr r0; blr
+      (rom-clear)
+      (rom-put #x1000 (enc-b 4 0 1))          ; bl .+4
+      (rom-put #x1004 #x7FC802A6)             ; mflr r30
+      (rom-put #x1008 (enc-d 14 5 0 1))       ; li r5, 1
+      (rom-put #x100C #x7C0803A6)             ; mtlr r0
+      (rom-put #x1010 (enc-bclr 20 0 0))      ; blr
+      (assert (= (ppc-lv-callee-summary #x1000) 0))
+      (assert (and (= (aref *ppc-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
+                   (= (aref *ppc-lv-callee-mk* 0) 0)))
+      ;; 7c. mtlr r12; blr indirect jump (even after writing r5 first, or on a branch arm)
+      (rom-clear)
+      (rom-put #x1000 (enc-d 14 5 0 1))       ; li r5, 1
+      (rom-put #x1004 #x7D8803A6)             ; mtlr r12
+      (rom-put #x1008 (enc-bclr 20 0 0))      ; blr
+      (assert (= (ppc-lv-callee-summary #x1000) 0))
       (assert (and (= (aref *ppc-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
                    (= (aref *ppc-lv-callee-mk* 0) 0)))
       ;; 8. Unreadable target -> conservative MR=all-1s, MK=0
@@ -219,7 +238,32 @@
     (assert (= (a64-lv-callee-summary #x1000) 1))
     (assert (not (logbitp 9 (aref *a64-lv-callee-mk* 0))))
     (a64-lv-call-live-in after out)
-    (assert (logbitp 9 (aref out 0))))
+    (assert (logbitp 9 (aref out 0)))
+    ;; Link write (mov x30, x12; movz x9, #1; ret) -> ret jumps elsewhere, MUST be conservative all-live!
+    (rom-clear)
+    (rom-put #x1000 #xAA0C03FE)   ; mov x30, x12 (orr x30, xzr, x12)
+    (rom-put #x1004 #xD2800029)   ; movz x9, #1
+    (rom-put #x1008 #xD65F03C0)   ; ret
+    (assert (= (a64-lv-callee-summary #x1000) 0))
+    (assert (and (= (aref *a64-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
+                 (= (aref *a64-lv-callee-mk* 0) 0)))
+    ;; Link write on a branch arm (cmp x0, #0; b.eq +8; mov x30, x12; movz x9, #1; ret) -> conservative all-live!
+    (rom-clear)
+    (rom-put #x1000 #xF100001F)   ; cmp x0, #0
+    (rom-put #x1004 #x54000040)   ; b.eq +8 (#x100C)
+    (rom-put #x1008 #xAA0C03FE)   ; mov x30, x12
+    (rom-put #x100C #xD2800029)   ; movz x9, #1
+    (rom-put #x1010 #xD65F03C0)   ; ret
+    (assert (= (a64-lv-callee-summary #x1000) 0))
+    (assert (and (= (aref *a64-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
+                 (= (aref *a64-lv-callee-mk* 0) 0)))
+    ;; Non-trap runtime-conditioned write wrapping a zero-reg check must NOT be unwrapped
+    (multiple-value-bind (inner z)
+        (rec-lv-unwrap-zero-write 'rd '(if (= (:reg rs) 0) (:reg rd) (if (= rd 31) (:reg rd) (:reg rn))))
+      (assert (and (null z) (equal inner '(if (= (:reg rs) 0) (:reg rd) (if (= rd 31) (:reg rd) (:reg rn)))))))
+    (multiple-value-bind (inner z)
+        (rec-lv-unwrap-zero-write 'rd '(if (= rd 31) (:reg rd) (:reg rn)))
+      (assert (and (= z 31) (equal inner '(:reg rn))))))
   (format t "a64-liveness: OK~%"))
 
 (defun test-frame-planner ()

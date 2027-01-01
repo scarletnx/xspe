@@ -69,7 +69,9 @@
               (t nil)))))
 
   (defun rec-lv-unwrap-zero-write (f v)
-    "unwrap hard-zero GPR write guard (IF (= F Z) (:REG F) BODY) -> (values BODY Z), else (values V NIL)"
+    "unwrap a direct hard-zero GPR write guard (IF (= F Z) (:REG F) BODY) -> (values BODY Z), else (values V NIL).
+     Never peels an outer runtime condition (IF COND (:REG F) ...) so predicated writes and conditional moves
+     preserve GPR reads in COND and the untouched-branch read of (:REG F)."
     (labels ((zero-test-p (c)
                (and (consp c) (eq (car c) '=) (= (length c) 3)
                     (cond ((and (eq (second c) f) (integerp (third c))) (third c))
@@ -77,14 +79,10 @@
                           (t nil))))
              (self-reg-p (x)
                (and (consp x) (eq (car x) :reg) (= (length x) 2) (eq (second x) f))))
-      (cond ((and (consp v) (eq (car v) 'if) (= (length v) 4) (self-reg-p (third v)))
-             (let ((z (zero-test-p (second v))))
-               (if z
-                   (values (fourth v) z)
-                   ;; outer trap guard (IF TRAP (:REG F) (IF (= F Z) (:REG F) BODY))
-                   (multiple-value-bind (inner iz) (rec-lv-unwrap-zero-write f (fourth v))
-                     (if iz (values inner iz) (values v nil))))))
-            (t (values v nil)))))
+      (if (and (consp v) (eq (car v) 'if) (= (length v) 4) (self-reg-p (third v)))
+          (let ((z (zero-test-p (second v))))
+            (if z (values (fourth v) z) (values v nil)))
+          (values v nil))))
 
   (defun rec-lv-unwrap-reg-target (x fields)
     "unwrap WRAP / LOGAND-mask / zero-reg IF around (:REG FIELD) -> FIELD in FIELDS, or nil"
@@ -198,7 +196,7 @@
 
   (defun rec-lv-reading (insn abi &key exits)
     "INSN as liveness reads it from DEFINSN + DEFCONTROL + DEFABI:
-     (FLOW TARGET READS NREADS WRITES NWRITES WHY EXIT WRITE-GUARDS COND-LINK RAISE-COND RET-COND)"
+     (FLOW TARGET READS NREADS WRITES NWRITES WHY EXIT WRITE-GUARDS COND-LINK RAISE-COND RET-COND WRITES-LINK)"
     (let* ((isa (insn-isa insn)) (fields (mapcar #'first (insn-fields insn)))
            (ctrl (find-control isa nil)) (pc (getf ctrl :pc)) (npc-place (list :place (getf ctrl :npc)))
            (readers (isel::guest-readers isa))
@@ -208,7 +206,7 @@
                 (ignore-errors (isel::guest-writes insn nil))))
            (npc (find npc-place w :key #'car :test #'equal))
            (reads nil) (nreads nil) (writes nil) (nwrites nil) (write-guards nil)
-           (uncond-link nil) (cond-link nil) (raise-cond nil)
+           (uncond-link nil) (cond-link nil) (raise-cond nil) (writes-link nil)
            (why nil) (ends nil) (raises nil))
       (flet ((exit (text) (unless why (setq why text)))
              (reads-of (x) (multiple-value-bind (fs ns odd) (rec-lv-regs x fields)
@@ -249,8 +247,8 @@
                    (when (rec-lv-link-rf-key-p key link-rf)
                      (let ((cl (rec-lv-cond-link-p v link-rf fields)))
                        (if cl
-                           (setq cond-link cl)
-                           (setq uncond-link t))))
+                           (setq cond-link cl writes-link (or writes-link cl))
+                           (setq uncond-link t writes-link t))))
                    (when (reads-of v) (exit "it reads a value not known")))
                   ((and (consp key) (eq (car key) :effect) (rec-lv-mem-write-p (second key)))
                    (when (reads-of v) (exit "it reads a value not known")))
@@ -296,7 +294,7 @@
           (list base-flow target
                 (remove-if-not (lambda (f) (member f reads)) fields) (sort (copy-list nreads) #'<)
                 (remove-if-not (lambda (f) (member f writes)) fields) (sort (copy-list nwrites) #'<) why
-                exit-kind write-guards cond-link raise-cond ret-cond)))))
+                exit-kind write-guards cond-link raise-cond ret-cond writes-link)))))
 
   (defvar *rec-lv-tables* nil "memoized (KEY . TABLE) entries built by REC-LV-TABLE")
 
@@ -320,8 +318,8 @@
       (flet ((nm (x) (string-downcase (symbol-name x))))
         (dolist (e (rec-lv-table isa abi :exits exits :max-regs max-regs))
           (destructuring-bind (flow target reads nreads writes nwrites why exit
-                               &optional write-guards cond-link raise-cond ret-cond) (cdr e)
-            (declare (ignore target write-guards cond-link raise-cond ret-cond))
+                               &optional write-guards cond-link raise-cond ret-cond writes-link) (cdr e)
+            (declare (ignore target write-guards cond-link raise-cond ret-cond writes-link))
             (format t "~A: ~(~A~)~@[ (~A)~]; reads~:[ nothing~;~:*~{ ~A~}~]; writes~:[ nothing~;~:*~{ ~A~}~]~A~%"
                     (nm (insn-name (car e))) flow why
                     (append (mapcar #'nm reads) (mapcar (lambda (n) (format nil "r~D" n)) nreads))
@@ -359,8 +357,12 @@
          (pc-place (getf ctrl :pc))
          (addr-w (or (getf ctrl :addr-width) 64))
          (ib (or (getf ctrl :insn-bytes) 4))
+         (delay (or (getf ctrl :delay) 0))
          (link (rec-lv-link abi-val))
          (pstr (symbol-name prefix)))
+    (when (and fetch (> delay 0))
+      (error "define-rec-liveness: ~A has :delay ~D; callee-summary does not yet support delay-slot ISAs"
+             isa-val delay))
     (labels ((sym (suffix) (intern (format nil "~A-~A" pstr suffix) :rec))
              (var (suffix) (intern (format nil "*~A-~A*" pstr suffix) :rec))
              (field (i name) (find name (insn-fields i) :key #'first))
@@ -437,8 +439,17 @@
                             (cl (nth 10 e))
                             (rc (nth 11 e)))
                         (cond (cl `(if (= ,(get i (car cl)) ,(cdr cl)) 3 ,fl))
-                              ((and (= fl 3) rc) `(if ,(subst-fields i rc) 3 0))
+                              ((and (= fl 3) (eq (ninth e) :raise) rc) `(if ,(subst-fields i rc) 3 0))
                               (t fl))))))
+
+           (defun ,(sym "WRITES-LINK-P") (k w)
+             "1 when instruction K with word W may write the ABI's non-GPR link register (e.g. PPC LR)"
+             (declare (type u32 k) (type ,word-type w) (ignorable w))
+             ,(by-k (lambda (e)
+                      (let ((i (car e)) (wl (nth 13 e)))
+                        (cond ((eq wl t) 1)
+                              ((consp wl) `(if (= ,(get i (car wl)) ,(cdr wl)) 1 0))
+                              (t 0))))))
 
            (defun ,(sym "TARGET") (k pc w)
              "where a jump, branch or direct call of word W at PC goes"
@@ -616,6 +627,17 @@
                                  (declare (type ,word-type w) (type u32 k fl ex) (type u64 next-pc))
                                  (setf (aref ,c-wpc ni) pc (aref ,c-wk ni) k (aref ,c-ww ni) w)
                                  (setq ni (+ ni 1) tot-insns (+ tot-insns 1))
+                                 ;; Any write to the ABI link register (SPR or GPR) invalidates return-to-caller
+                                 ;; assumptions (e.g. bl .+4; mflr; ...; mtlr; blr or mtlr r12; blr).
+                                 (when (/= k 0)
+                                   ,(if link
+                                        `(progn
+                                           (,(sym "DEFS") k w)
+                                           (when (or (/= (,(sym "WRITES-LINK-P") k w) 0)
+                                                     (logbitp ,(logand link 63) (aref ,bits-v ,(ash link -6))))
+                                             (setq capped 1) (return)))
+                                        `(when (/= (,(sym "WRITES-LINK-P") k w) 0)
+                                           (setq capped 1) (return))))
                                  (cond
                                    ((= k 0) (setq tk 0) (return))
                                    ((= fl 0) (setq pc next-pc))
