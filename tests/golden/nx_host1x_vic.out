@@ -18,6 +18,9 @@ tegra vic: the scaler's filter is not described: a scaled slot takes the nearest
 ok scaled
 ok YUV through the slot's matrix
 ok a block-linear target
+ok a pitch row goes on in a page that is somewhere else
+ok a block linear row begins and ends inside a sector
+ok no page is kept after a job
 tegra vic: a slot of interlaced fields is not described: it is taken as a whole picture
 ok a slot of fields is said, and taken as a picture
 tegra vic: a slot of block kind 2 is not described: it is left out

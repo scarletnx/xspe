@@ -50,12 +50,13 @@
   (config (make-array 388 :element-type '(unsigned-byte 32) :initial-element 0)    ; a job's ConfigStruct
    :type (simple-array (unsigned-byte 32) (388)))
   ;; a job's planes: the device address, the bytes of a row, the block's height (log2 GOBs; 255: pitch), and the page that
-  ;; was translated last (its number + 1) with its physical address
+  ;; was translated last (its number + 1) with the host's address of it, 0 where there is no memory: none of them outside
+  ;; a job (TVIC-PAGES-GONE)
   (base (make-array 18 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (18)))
   (pitch (make-array 18 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (18)))
   (block (make-array 18 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (18)))
   (page (make-array 18 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (18)))
-  (phys (make-array 18 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (18)))
+  (span (make-array 18 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (18)))
   (rgb (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)         ; the pixel in work: a b c alpha, 10 bits
    :type (simple-array (unsigned-byte 32) (4))))
 
@@ -91,8 +92,15 @@
         (aref (tvic-page v) p) 0)
   nil)
 
-(defun tvic-address (v p x y dir)
-  "the physical address of byte X of row Y in plane P, +TMC-FAULT+ where there is no memory"
+(defun tvic-pages-gone (v)
+  "a job ended: a host's address is not kept in a saved state, and the next job's tables are its own"
+  (declare (type tegra-vic v))
+  (dotimes (p 18) (setf (aref (tvic-page v) p) 0 (aref (tvic-span v) p) 0))
+  nil)
+
+(defun tvic-at (v p x y dir)
+  "the host's address of byte X of row Y in plane P, 0 where there is no memory: a page is translated once while the
+   pixels stay in it"
   (declare (type tegra-vic v) (type u32 p x y dir))
   (let* ((pitch (aref (tvic-pitch v) p)) (blk (aref (tvic-block v) p))
          (a (+ (aref (tvic-base v) p)
@@ -100,38 +108,39 @@
          (page (+ (ash a -12) 1)))
     (declare (type u32 pitch blk) (type u64 a page))
     (when (/= page (aref (tvic-page v) p))
-      (setf (aref (tvic-page v) p) page
-            (aref (tvic-phys v) p) (tfalcon-iova v (logand a #xFFFFFFFFFFFFF000) dir)))
-    (if (= (aref (tvic-phys v) p) +tmc-fault+)
-        +tmc-fault+
-        (+ (aref (tvic-phys v) p) (ldb (byte 12 0) a)))))
+      (let ((pa (tfalcon-iova v (logand a #xFFFFFFFFFFFFF000) dir)))
+        (declare (type u64 pa))
+        (setf (aref (tvic-page v) p) page
+              (aref (tvic-span v) p) (if (= pa +tmc-fault+) 0 (host-wmem-span pa 4096)))))
+    (let ((span (aref (tvic-span v) p)))
+      (if (= span 0) 0 (+ span (ldb (byte 12 0) a))))))
 
 (defun tvic-byte (v p x y)
   (declare (type tegra-vic v) (type u32 p x y))
-  (let ((a (tvic-address v p x y +tmc-dir-read+)))
-    (declare (type u64 a))
-    (if (= a +tmc-fault+) 0 (dev-dma-read8 a))))
+  (let ((at (tvic-at v p x y +tmc-dir-read+)))
+    (declare (type u64 at))
+    (if (= at 0) 0 (span-read 8 at))))
 
 (defun tvic-put (v p x y c)
   "the 10-bit component C into plane P"
   (declare (type tegra-vic v) (type u32 p x y c))
-  (let ((a (tvic-address v p x y +tmc-dir-write+)))
-    (declare (type u64 a))
-    (unless (= a +tmc-fault+) (dev-dma-write8 a (ldb (byte 8 2) c))))
+  (let ((at (tvic-at v p x y +tmc-dir-write+)))
+    (declare (type u64 at))
+    (unless (= at 0) (span-write 8 at (ldb (byte 8 2) c))))
   nil)
 
 (defun tvic-word (v p x y)
   "pixel (X, Y) of plane P, of 32 bits: it lies in one page, at a multiple of 4"
   (declare (type tegra-vic v) (type u32 p x y))
-  (let ((a (tvic-address v p (* 4 x) y +tmc-dir-read+)))
-    (declare (type u64 a))
-    (if (= a +tmc-fault+) 0 (dev-dma-read32 a))))
+  (let ((at (tvic-at v p (* 4 x) y +tmc-dir-read+)))
+    (declare (type u64 at))
+    (if (= at 0) 0 (span-read 32 at))))
 
 (defun tvic-put-word (v p x y w)
   (declare (type tegra-vic v) (type u32 p x y w))
-  (let ((a (tvic-address v p (* 4 x) y +tmc-dir-write+)))
-    (declare (type u64 a))
-    (unless (= a +tmc-fault+) (dev-dma-write32 a w)))
+  (let ((at (tvic-at v p (* 4 x) y +tmc-dir-write+)))
+    (declare (type u64 at))
+    (unless (= at 0) (span-write 32 at w)))
   nil)
 
 (defun tvic-coefficient (v at row col)
@@ -291,6 +300,7 @@
       (dotimes (s 8)
         (when (= (vic-field v (+ +vic-slots+ (* #xB0 s)) 0 1) 1)
           (tvic-slot v s format width height fill)))))
+  (tvic-pages-gone v)
   nil)
 
 (defun tvic-method-write (v offset value)
