@@ -21,6 +21,17 @@ else()
     endif()
 endif()
 
+# 1b. a table of 26 MB, as the largest kit has one
+string(REPEAT "1,2,3,4,5,6,7,8,9,10,\n" 660000 table)
+file(WRITE ${OUT}/large.c "static unsigned t[6600000] = {\n${table}};\nunsigned at(unsigned i) { return t[i]; }\n")
+unset(table)
+execute_process(COMMAND ${XCC} -t x86_64-sysv -c ${OUT}/large.c -o ${OUT}/large.o
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0)
+    string(APPEND bad "xcc -c of a table of 6600000 words failed (${rc}):\n${o}${e}\n")
+endif()
+file(REMOVE ${OUT}/large.c ${OUT}/large.o)
+
 # 2. xcc -c on x86_64-sysv and aarch64-aapcs
 foreach(tgt x86_64-sysv aarch64-aapcs)
     execute_process(COMMAND ${XCC} -t ${tgt} -c ${t}/rawinit.c -o ${OUT}/rawinit_${tgt}.o

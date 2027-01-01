@@ -9,7 +9,7 @@
 (in-package :xcc)
 
 (defconstant +scopes-cap+ (cap "scopes" 1048576) "bindings of the scope stack")
-(defconstant +lbuf-cap+ (cap "lbuf" 1048576) "entries of the lists being made")
+(defconstant +lbuf-cap+ (cap-grow "lbuf" 1048576) "entries of the lists being made")
 (defconstant +sc-head-cap+ (* 2 +names-cap+))
 (defconstant +perr-max+ 400 "parse.c's PS.err: the message with its place")
 (defconstant +pmsg-max+ 300 "parse.c's perr's m: the message")

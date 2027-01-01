@@ -47,8 +47,8 @@
 
 ;;; ---- the state ------------------------------------------------------------------------------------------
 
-(defconstant +words-cap+ (cap "words" 12582912) "the image's code words")
-(defconstant +labels-cap+ (cap "labels" 4194304) "the code's labels")
+(defconstant +words-cap+ (cap-grow "words" 12582912) "the image's code words")
+(defconstant +labels-cap+ (cap-grow "labels" 4194304) "the code's labels")
 (defconstant +data-cap+ (cap "data" 67108864) "bytes of the image's data")
 (defconstant +tls-cap+ (cap "tls" 4194304) "bytes of the thread-local objects' initial values")
 (defconstant +funcs-cap+ (cap "funcs" 65536) "the functions of a program")
@@ -62,7 +62,7 @@
 (defconstant +gotos-cap+ (cap "gotos" 32768) "the labels of a function and its bodies in place")
 (defconstant +calls-cap+ (cap "calls" 1048576) "the calls of a function: a kit's start is one function, and the largest kit's has more than 65536")
 (defconstant +lerr-cap+ (cap "lerr" 1048576) "bytes of the lowering's refusals and notes")
-(defconstant +defh-cap+ (pow2-above +syms-cap+) "the definitions' hash")
+(defconstant +defh-cap+ (pow2-above +names-cap+) "the definitions' hash: one definition a name")
 (defconstant +loops-cap+ 64 "loops and switches within one another")
 (defconstant +cleanups-cap+ 256 "objects with a cleanup whose scopes are open at once")
 (defconstant +ls-cap+ (cap "inits" 262144) "init_list's frames: 3 * 64 entries for each list in a list")

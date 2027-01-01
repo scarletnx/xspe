@@ -208,11 +208,12 @@
          (2 (cap-msg "xcc-fields" +fields-cap+))
          (t (cap-msg "xcc-types" +types-cap+))))
       (#.+full-ast+
-       (case (tx full-sub)
+       (case (if (and (= *rawinit-full* 1) (<= (tx full-sub) 3)) 5 (tx full-sub))
          (1 (cap-msg "xcc-nodes" +nodes-cap+))
          (2 (cap-msg "xcc-lists" +lst-cap+))
          (3 (cap-msg "xcc-lbuf" +lbuf-cap+))
          (4 (cap-msg "xcc-pstack" +stk-cap+))
+         (5 (cap-msg "xcc-rawinit" +rawinit-cap+))
          (t (cap-msg "xcc-nodes" +nodes-cap+))))
       (#.+full-syms+
        (case (tx full-sub)

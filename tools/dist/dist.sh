@@ -535,9 +535,7 @@ xcc_ctil_set="--set xcc-host-target-name=$xcc_tgt --set xcc-text=134217728"
 case $arch in
 x86_64 | arm64 | ppc64le | ppc64 | riscv64 | s390x | loongarch64 | mips64el | sparc64 | alpha | ia64)
 	xcc_ctil_set="$xcc_ctil_set --set xcc-sbuf=2097152 --set xcc-syn=16777216 --set xcc-tok-m=524288"
-	xcc_ctil_set="$xcc_ctil_set --set xcc-tok-t=33554432 --set xcc-nodes=16777216 --set xcc-lists=8388608"
-	xcc_ctil_set="$xcc_ctil_set --set xcc-syms=2097152 --set xcc-rawinit=20971520 --set xcc-words=25165824"
-	xcc_ctil_set="$xcc_ctil_set --set xcc-data=67108864"
+	xcc_ctil_set="$xcc_ctil_set --set xcc-wide=1 --set xcc-data=67108864"
 	;;
 esac
 case $os in
