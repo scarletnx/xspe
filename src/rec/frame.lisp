@@ -338,6 +338,40 @@
 (defconstant +rec-lv-callee-max-blks+ 32 "maximum basic blocks explored by a bounded interprocedural callee summary")
 (defconstant +rec-lv-callee-max-insns+ 128 "maximum total guest instructions inspected by a callee summary")
 (defconstant +rec-lv-callee-max-blk-insns+ 32 "maximum straight-line instructions per block in a callee summary")
+(defconstant +rec-lv-callee-max-pages+ 8
+  "maximum distinct 4 KiB guest code pages tracked per callee summary (matches block.lisp REC-DEP-REGISTER)")
+
+(defun rec-dep-pages-merge (dst-n dst-pg src-n src-pg)
+  "Merge SRC-N distinct 4 KiB pages from SRC-PG into DST-PG (which holds DST-N pages, cap 8,
+   matching block.lisp REC-DEP-REGISTER). Returns the merged count (0..8), or 255 if the union
+   exceeds 8 pages (leaving DST-PG untouched so the caller stays conservative)."
+  (declare (type u8 dst-n src-n) (type (simple-array u64 (8)) dst-pg src-pg))
+  (when (or (> dst-n +rec-lv-callee-max-pages+) (> src-n +rec-lv-callee-max-pages+))
+    (return-from rec-dep-pages-merge 255))
+  (let ((add 0))
+    (declare (type u8 add))
+    (dotimes (i src-n)
+      (let ((pg (aref src-pg i)) (found 0))
+        (declare (type u64 pg) (type u8 found))
+        (dotimes (j dst-n)
+          (when (= (aref dst-pg j) pg) (setq found 1) (return)))
+        (when (= found 0)
+          (dotimes (k i)
+            (when (= (aref src-pg k) pg) (setq found 1) (return))))
+        (when (= found 0)
+          (setq add (+ add 1)))))
+    (when (> (+ dst-n add) +rec-lv-callee-max-pages+)
+      (return-from rec-dep-pages-merge 255))
+    (let ((n dst-n))
+      (declare (type u8 n))
+      (dotimes (i src-n n)
+        (let ((pg (aref src-pg i)) (found 0))
+          (declare (type u64 pg) (type u8 found))
+          (dotimes (j n)
+            (when (= (aref dst-pg j) pg) (setq found 1) (return)))
+          (when (= found 0)
+            (setf (aref dst-pg n) pg)
+            (setq n (+ n 1))))))))
 
 (defmacro define-rec-liveness (prefix isa abi
                                &key (word-type 'u64) (reg-words 4) exits
@@ -562,18 +596,24 @@
                       (c-wpc (var "CALLEE-WPC"))
                       (c-wk (var "CALLEE-WK"))
                       (c-ww (var "CALLEE-WW"))
+                      (c-pgn (var "CALLEE-DEP-N"))
+                      (c-pg (var "CALLEE-DEP-PG"))
                       (fn-find (sym "CALLEE-FIND"))
+                      (fn-pg (sym "CALLEE-DEP-ADD-PAGE"))
                       (fn-sum (sym "CALLEE-SUMMARY"))
-                      (fn-live (sym "CALL-LIVE-IN")))
+                      (fn-live (sym "CALL-LIVE-IN"))
+                      (fn-dmerge (sym "CALLEE-DEP-MERGE")))
                  `((declaim (type (simple-array u64 (,reg-words)) ,c-mr ,c-mk)
                             (type (simple-array u64 (,max-b)) ,c-pc)
                             (type (simple-array u8 (,max-b)) ,c-s0 ,c-s1 ,c-tk)
                             (type (simple-array u64 (,bw)) ,c-bu ,c-bk ,c-bd ,c-imr ,c-imk)
                             (type (simple-array u64 (,+rec-lv-callee-max-blk-insns+)) ,c-wpc)
                             (type (simple-array u32 (,+rec-lv-callee-max-blk-insns+)) ,c-wk)
-                            (type (simple-array ,word-type (,+rec-lv-callee-max-blk-insns+)) ,c-ww))
+                            (type (simple-array ,word-type (,+rec-lv-callee-max-blk-insns+)) ,c-ww)
+                            (type u8 ,c-pgn)
+                            (type (simple-array u64 (,+rec-lv-callee-max-pages+)) ,c-pg))
                    (define-tls ,c-mr ,c-mk ,c-pc ,c-s0 ,c-s1 ,c-tk ,c-bu ,c-bk ,c-bd ,c-imr ,c-imk
-                               ,c-wpc ,c-wk ,c-ww)
+                               ,c-wpc ,c-wk ,c-ww ,c-pgn ,c-pg)
                    (defparameter ,c-mr (make-array ,reg-words :element-type '(unsigned-byte 64) :initial-element #xFFFFFFFFFFFFFFFF))
                    (defparameter ,c-mk (make-array ,reg-words :element-type '(unsigned-byte 64) :initial-element 0))
                    (defparameter ,c-pc (make-array ,max-b :element-type '(unsigned-byte 64) :initial-element 0))
@@ -588,17 +628,33 @@
                    (defparameter ,c-wpc (make-array ,+rec-lv-callee-max-blk-insns+ :element-type '(unsigned-byte 64) :initial-element 0))
                    (defparameter ,c-wk (make-array ,+rec-lv-callee-max-blk-insns+ :element-type '(unsigned-byte 32) :initial-element 0))
                    (defparameter ,c-ww (make-array ,+rec-lv-callee-max-blk-insns+ :element-type '(unsigned-byte ,(if (eq word-type 'u32) 32 64)) :initial-element 0))
+                   (defparameter ,c-pgn 0)
+                   (defparameter ,c-pg (make-array ,+rec-lv-callee-max-pages+ :element-type '(unsigned-byte 64) :initial-element 0))
 
                    (defun ,fn-find (pc nblks)
                      (declare (type u64 pc) (type u32 nblks))
                      (dotimes (i nblks 255)
                        (when (= (aref ,c-pc i) pc) (return i))))
 
+                   (defun ,fn-pg (pg)
+                     "Record 4 KiB guest page PG into *-CALLEE-DEP-PG* (deduplicated, cap 8) -> 1 ok, 0 overflow."
+                     (declare (type u64 pg))
+                     (dotimes (j ,c-pgn)
+                       (when (= (aref ,c-pg j) pg) (return-from ,fn-pg 1)))
+                     (when (>= ,c-pgn +rec-lv-callee-max-pages+)
+                       (return-from ,fn-pg 0))
+                     (setf (aref ,c-pg ,c-pgn) pg
+                           ,c-pgn (+ ,c-pgn 1))
+                     1)
+
                    (defun ,fn-sum (entry-pc)
                      "Compute sound word-level callee summary (MAY-READ in *-CALLEE-MR*, MUST-KILL in *-CALLEE-MK*)
-                      by bounded CFG walk over ENTRY-PC's own words. Conservative (MR=all-1s, MK=0) on any unknown
-                      exit, unreadable page, indirect jump, nested call or capacity cap. Returns 1 if bounded, 0 if capped."
+                      and record every 4 KiB guest code page read in (*-CALLEE-DEP-N*, *-CALLEE-DEP-PG*, matching
+                      block.lisp REC-DEP-REGISTER). Conservative (MR=all-1s, MK=0, DEP-N=0) on any unknown exit,
+                      unreadable page, indirect jump, nested call, link write, or block/insn/page cap. Returns 1 if
+                      bounded, 0 if capped."
                      (declare (type u64 entry-pc))
+                     (setq ,c-pgn 0)
                      (dotimes (j ,reg-words)
                        (setf (aref ,c-mr j) #xFFFFFFFFFFFFFFFF (aref ,c-mk j) 0))
                      (unless ,(if code-ok `(,code-ok entry-pc) t)
@@ -619,6 +675,12 @@
                                  (setq capped 1) (return))
                                (unless ,(if code-ok `(,code-ok pc) t)
                                  (setq tk 0) (return))
+                               (let ((pg0 (ash pc -12))
+                                     (pg1 (ash (wrap ,addr-w (+ pc ,(- ib 1))) -12)))
+                                 (declare (type u64 pg0 pg1))
+                                 (when (or (= (,fn-pg pg0) 0)
+                                           (and (/= pg1 pg0) (= (,fn-pg pg1) 0)))
+                                   (setq capped 1) (return)))
                                (let* ((w (the ,word-type (,fetch pc)))
                                       (k (,(sym "INSN") w))
                                       (fl (if (= k 0) 3 (,(sym "FLOW-W") k w)))
@@ -712,7 +774,9 @@
                                                  (aref ,c-bk ob) (logior (logandc2 d u) (logandc2 bk u))
                                                  (aref ,c-bd ob) (logior d bd)))))))))
                              (setq b (+ b 1)))))
-                       (when (= capped 1) (return-from ,fn-sum 0))
+                       (when (= capped 1)
+                         (setq ,c-pgn 0)
+                         (return-from ,fn-sum 0))
                        ;; Phase 2: monotone backward fixed-point iteration over [0 .. nblks-1]
                        (let ((changed 1))
                          (declare (type u8 changed))
@@ -758,7 +822,13 @@
                      (declare (type (simple-array u64 (,reg-words)) after-live out-live))
                      (dotimes (j ,reg-words)
                        (setf (aref out-live j) (logior (aref ,c-mr j) (logandc2 (aref after-live j) (aref ,c-mk j)))))
-                     nil)))))))))
+                     nil)
+
+                   (defun ,fn-dmerge (dst-n dst-pg)
+                     "Merge the last CALLEE-SUMMARY's 4 KiB page dependencies into (DST-N, DST-PG) -> merged count
+                      (0..8) or 255 on overflow (leaving DST-PG untouched)."
+                     (declare (type u8 dst-n) (type (simple-array u64 (,+rec-lv-callee-max-pages+)) dst-pg))
+                     (rec-dep-pages-merge dst-n dst-pg ,c-pgn ,c-pg))))))))))
 
 ;;; ---- shared host-neutral per-function frame planning, alias assignment & flush helpers ---------------
 

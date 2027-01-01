@@ -14,9 +14,9 @@
 (defparameter *rec-aot-extra-reg* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 255))
 (defparameter *rec-aot-extra-idx* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 255))
 
-;; Tiny flat guest code ROM (256 words at #x1000..#x13FC) for interprocedural callee-summary tests
+;; Flat guest code ROM (10 full 4 KiB pages, #x1000..#xAFFC) for interprocedural callee-summary tests
 (defconstant +rom-base+ #x1000)
-(defconstant +rom-words+ 256)
+(defconstant +rom-words+ 10240)
 (defparameter *rom* (make-array +rom-words+ :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun rom-clear ()
@@ -154,28 +154,101 @@
       (assert (= (ppc-lv-callee-summary #x1000) 0))
       (assert (and (= (aref *ppc-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
                    (= (aref *ppc-lv-callee-mk* 0) 0)))
-      ;; 7b. PIC idiom: bl .+4; mflr r30; li r5, 1; mtlr r0; blr
+      ;; 7b. PIC idiom after bl .+4: mflr r30; li r5, 1; mtlr r0; blr (starts at #x1004; mflr is conservative :exit)
       (rom-clear)
       (rom-put #x1000 (enc-b 4 0 1))          ; bl .+4
       (rom-put #x1004 #x7FC802A6)             ; mflr r30
       (rom-put #x1008 (enc-d 14 5 0 1))       ; li r5, 1
       (rom-put #x100C #x7C0803A6)             ; mtlr r0
       (rom-put #x1010 (enc-bclr 20 0 0))      ; blr
-      (assert (= (ppc-lv-callee-summary #x1000) 0))
+      (ppc-lv-callee-summary #x1004)
       (assert (and (= (aref *ppc-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
                    (= (aref *ppc-lv-callee-mk* 0) 0)))
-      ;; 7c. mtlr r12; blr indirect jump (even after writing r5 first, or on a branch arm)
+      ;; 7c. mtlr r12; blr indirect jump (even after writing r5 first) -> writes-link-p aborts with dep-n=0
       (rom-clear)
       (rom-put #x1000 (enc-d 14 5 0 1))       ; li r5, 1
       (rom-put #x1004 #x7D8803A6)             ; mtlr r12
       (rom-put #x1008 (enc-bclr 20 0 0))      ; blr
       (assert (= (ppc-lv-callee-summary #x1000) 0))
       (assert (and (= (aref *ppc-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
-                   (= (aref *ppc-lv-callee-mk* 0) 0)))
-      ;; 8. Unreadable target -> conservative MR=all-1s, MK=0
-      (assert (= (ppc-lv-callee-summary #x9000) 0))
+                   (= (aref *ppc-lv-callee-mk* 0) 0)
+                   (= *ppc-lv-callee-dep-n* 0)))
+      ;; 7d. mtlr r0 on a branch arm (cmpwi r3, 0; beq +8; mtlr r0; li r5, 1; blr) -> aborts with dep-n=0
+      (rom-clear)
+      (rom-put #x1000 (enc-d 11 0 3 0))       ; cmpwi r3, 0
+      (rom-put #x1004 (enc-bc 12 2 8 0 0))    ; beq #x100C
+      (rom-put #x1008 #x7C0803A6)             ; mtlr r0
+      (rom-put #x100C (enc-d 14 5 0 1))       ; li r5, 1
+      (rom-put #x1010 (enc-bclr 20 0 0))      ; blr
+      (assert (= (ppc-lv-callee-summary #x1000) 0))
       (assert (and (= (aref *ppc-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
-                   (= (aref *ppc-lv-callee-mk* 0) 0)))))
+                   (= (aref *ppc-lv-callee-mk* 0) 0)
+                   (= *ppc-lv-callee-dep-n* 0)))
+      ;; 8. Unreadable target -> conservative MR=all-1s, MK=0, DEP-N=0
+      (assert (= (ppc-lv-callee-summary #xF000) 0))
+      (assert (and (= (aref *ppc-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
+                   (= (aref *ppc-lv-callee-mk* 0) 0)
+                   (= *ppc-lv-callee-dep-n* 0)))
+      ;; 9. Callee-summary 4 KiB page dependencies:
+      ;; 9a. Single-page callee (#x1000): dep-n=1, dep-pg[0]=1
+      (rom-clear)
+      (rom-put #x1000 (enc-d 14 5 0 1))       ; li r5, 1
+      (rom-put #x1004 (enc-bclr 20 0 0))      ; blr
+      (assert (= (ppc-lv-callee-summary #x1000) 1))
+      (assert (and (= *ppc-lv-callee-dep-n* 1) (= (aref *ppc-lv-callee-dep-pg* 0) 1)))
+      ;; 9b. Multi-page callee (#x1000 -> #x2000 -> #x5000, with fallthrough #x1FFC -> #x2000): exact {1, 2, 5}
+      (rom-clear)
+      (rom-put #x1000 (enc-d 14 5 0 1))       ; li r5, 1 (page 1)
+      (rom-put #x1004 (enc-b #xFF8 0 0))      ; b #x1FFC (page 1)
+      (rom-put #x1FFC (enc-d 14 6 0 2))       ; li r6, 2 (page 1 -> fallthrough into page 2)
+      (rom-put #x2000 (enc-d 14 7 0 3))       ; li r7, 3 (page 2)
+      (rom-put #x2004 (enc-b #x2FFC 0 0))     ; b #x5000 (page 5)
+      (rom-put #x5000 (enc-bclr 20 0 0))      ; blr (page 5)
+      (assert (= (ppc-lv-callee-summary #x1000) 1))
+      (assert (and (= *ppc-lv-callee-dep-n* 3)
+                   (= (aref *ppc-lv-callee-dep-pg* 0) 1)
+                   (= (aref *ppc-lv-callee-dep-pg* 1) 2)
+                   (= (aref *ppc-lv-callee-dep-pg* 2) 5)))
+      ;; 9c. Exact 8-page callee (#x1000 -> #x2000 -> ... -> #x8000) succeeds with dep-n=8
+      (rom-clear)
+      (loop for pg from 1 to 7 do
+        (rom-put (ash pg 12) (enc-b #x1000 0 0)))
+      (rom-put #x8000 (enc-d 14 5 0 1))       ; li r5, 1
+      (rom-put #x8004 (enc-bclr 20 0 0))      ; blr
+      (assert (= (ppc-lv-callee-summary #x1000) 1))
+      (assert (= *ppc-lv-callee-dep-n* 8))
+      (dotimes (k 8) (assert (= (aref *ppc-lv-callee-dep-pg* k) (+ k 1))))
+      ;; 9d. 9-page callee (#x1000 -> ... -> #x9000) exceeds block.lisp's 8-page cap -> conservative abort + dep-n=0
+      (rom-clear)
+      (loop for pg from 1 to 8 do
+        (rom-put (ash pg 12) (enc-b #x1000 0 0)))
+      (rom-put #x9000 (enc-d 14 5 0 1))       ; li r5, 1
+      (rom-put #x9004 (enc-bclr 20 0 0))      ; blr
+      (assert (= (ppc-lv-callee-summary #x1000) 0))
+      (assert (and (= (aref *ppc-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
+                   (= (aref *ppc-lv-callee-mk* 0) 0)
+                   (= *ppc-lv-callee-dep-n* 0)))
+      ;; 9e. rec-dep-pages-merge & ppc-lv-callee-dep-merge: dedup, cap-8 pass, and non-destructive overflow (255)
+      (rom-clear)
+      (rom-put #x1000 (enc-b #x2000 0 0))     ; page 1 -> page 3
+      (rom-put #x3000 (enc-b #x2000 0 0))     ; page 3 -> page 5
+      (rom-put #x5000 (enc-bclr 20 0 0))      ; blr (page 5)
+      (assert (= (ppc-lv-callee-summary #x1000) 1))
+      (let ((dst (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)))
+        (setf (aref dst 0) 3 (aref dst 1) 9)
+        (let ((n (ppc-lv-callee-dep-merge 2 dst)))
+          (assert (and (= n 4)
+                       (= (aref dst 0) 3) (= (aref dst 1) 9)
+                       (= (aref dst 2) 1) (= (aref dst 3) 5))))
+        ;; Fill dst to 6 pages {3,9,1,5,10,11} and merge {1,3,5} -> still 6 (deduped)
+        (setf (aref dst 4) 10 (aref dst 5) 11)
+        (assert (= (ppc-lv-callee-dep-merge 6 dst) 6))
+        ;; Fill dst to 7 pages {10..16} (disjoint from {1,3,5}) -> 7 + 3 = 10 > 8 -> returns 255, dst untouched!
+        (dotimes (k 7) (setf (aref dst k) (+ 10 k)))
+        (setf (aref dst 7) 99)
+        (assert (= (ppc-lv-callee-dep-merge 7 dst) 255))
+        (dotimes (k 7) (assert (= (aref dst k) (+ 10 k))))
+        (assert (= (aref dst 7) 99)))))
   (format t "ppc-liveness: OK~%"))
 
 (defun test-a64-liveness ()
@@ -256,7 +329,32 @@
     (rom-put #x1010 #xD65F03C0)   ; ret
     (assert (= (a64-lv-callee-summary #x1000) 0))
     (assert (and (= (aref *a64-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
-                 (= (aref *a64-lv-callee-mk* 0) 0)))
+                 (= (aref *a64-lv-callee-mk* 0) 0)
+                 (= *a64-lv-callee-dep-n* 0)))
+    ;; A64 multi-page callee (#x1000 -> #x3000 -> #x6000) records {1, 3, 6} and merges cleanly
+    (rom-clear)
+    (rom-put #x1000 #x14000800)   ; b +#x2000 (#x3000)
+    (rom-put #x3000 #xD2800029)   ; movz x9, #1
+    (rom-put #x3004 #x14000BFF)   ; b +#x2FFC (#x6000)
+    (rom-put #x6000 #xD65F03C0)   ; ret
+    (assert (= (a64-lv-callee-summary #x1000) 1))
+    (assert (and (= *a64-lv-callee-dep-n* 3)
+                 (= (aref *a64-lv-callee-dep-pg* 0) 1)
+                 (= (aref *a64-lv-callee-dep-pg* 1) 3)
+                 (= (aref *a64-lv-callee-dep-pg* 2) 6)
+                 (logbitp 9 (aref *a64-lv-callee-mk* 0))))
+    (let ((dst (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)))
+      (setf (aref dst 0) 6)
+      (assert (= (a64-lv-callee-dep-merge 1 dst) 3)))
+    ;; A64 9-page callee aborts conservatively with dep-n=0
+    (rom-clear)
+    (loop for pg from 1 to 8 do
+      (rom-put (ash pg 12) #x14000400)) ; b +#x1000
+    (rom-put #x9000 #xD65F03C0)   ; ret
+    (assert (= (a64-lv-callee-summary #x1000) 0))
+    (assert (and (= (aref *a64-lv-callee-mr* 0) #xFFFFFFFFFFFFFFFF)
+                 (= (aref *a64-lv-callee-mk* 0) 0)
+                 (= *a64-lv-callee-dep-n* 0)))
     ;; Non-trap runtime-conditioned write wrapping a zero-reg check must NOT be unwrapped
     (multiple-value-bind (inner z)
         (rec-lv-unwrap-zero-write 'rd '(if (= (:reg rs) 0) (:reg rd) (if (= rd 31) (:reg rd) (:reg rn))))
