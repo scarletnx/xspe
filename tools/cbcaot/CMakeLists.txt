@@ -694,7 +694,7 @@ if(XSPE_XCC_A64_CC)
     # library beside them (README.md, "With no system C compiler")
     set(xa ${CMAKE_BINARY_DIR}/xcc-a64)
     set(xa_xcc ${PROJECT_SOURCE_DIR}/tools/xcc)
-    file(GLOB xa_libc ${xa_xcc}/libc/*.c)
+    file(GLOB xa_libc ${xa_xcc}/libc/*.c ${PROJECT_SOURCE_DIR}/src/os/*/libc/*.c)
     string(TOUPPER ${XSPE_PREFIX} xa_env)
     add_custom_command(OUTPUT ${cbcaot_gen}/xcc_a64.c
         COMMAND $<TARGET_FILE:${cbcaot_ctil}> --set xcc-host-target-name=aarch64-aapcs --set xcc-host-linux=1
@@ -741,7 +741,7 @@ function(xspe_cbcaot_win_dist slug cc_str tgt_name cbcaot_src cbcaot_bin exe_bin
     separate_arguments(wcc UNIX_COMMAND "${cc_str}")
     set(wdir ${CMAKE_BINARY_DIR}/xcc-${slug})
     set(wxcc ${PROJECT_SOURCE_DIR}/tools/xcc)
-    file(GLOB wlibc ${wxcc}/libc/*.c)
+    file(GLOB wlibc ${wxcc}/libc/*.c ${PROJECT_SOURCE_DIR}/src/os/*/libc/*.c)
     string(TOUPPER ${XSPE_PREFIX} wenv)
     set(wrt_srcs ${CMAKE_CURRENT_SOURCE_DIR}/runtime.c ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c)
     set(wflags -DCBCAOT_EXEC -DCTIL_PREFIX=aot "-DCTIL_ENV_PREFIX=\"AOT_\"" -DCTIL_WMEM_NATIVE=1

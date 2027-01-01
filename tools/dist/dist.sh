@@ -200,6 +200,13 @@ unpack_tar() { # unpack_tar KEY DIR -> DIR/<the archive's top folder>
 	for d in "$2"/*/; do printf '%s\n' "${d%/}"; break; done
 }
 
+# xcc links a program with each C file of its library, and of the systems' halves of it: a package that lacks one makes no kit
+libc_whole() { # libc_whole DIR
+	for f in "$tree"/tools/xcc/libc/*.c "$tree"/src/os/*/libc/*.c; do
+		[ -f "$1/${f##*/}" ] || die "$target: the package's libc has no ${f##*/} (${f#"$tree"/})"
+	done
+}
+
 full=$(git -c safe.directory="$root" -C "$root" rev-parse --verify "$rev^{commit}") || die "$rev: not a commit"
 short=$(printf %.12s "$full")
 echo "dist.sh: $target, commit $full"
@@ -1040,6 +1047,7 @@ android)
 			[ -z "$tls" ] || [ $((tls)) -ge 64 ] || die "$f: its TLS segment is aligned to $tls, and Android on arm64" \
 				"needs 0x40; the NDK was $ANDROID_NDK"
 		done
+		libc_whole "$xaw/xcc-a64/libc"
 		sh "$tree/tools/dist/apkxcc.sh" "$xaw/xcc-a64/libc" "$stage/xcc.srcid" "$stage/xcc.commit" "$a/assets/xcc"
 		# the app's builder finds it beside itself, under the name that Android unpacks (tools/gui/cli.c, package_bundle)
 		[ -z "$sources" ] || cp "$sources" "$a/lib/$abi/libxspe_bundle.so"
@@ -1183,6 +1191,8 @@ dos)
 	item=xspe
 	;;
 esac
+
+[ ! -d "$stage/libc" ] || libc_whole "$stage/libc"
 
 # ---- LICENSE, README, the archive ----
 
