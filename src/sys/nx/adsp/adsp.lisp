@@ -464,7 +464,8 @@
 (defun adsp-read-any (a size)
   "SIZE bytes at A, aligned or not (the A9 reads a word or a halfword that is not aligned: SCTLR.A 0), a byte
    at a time when not. In a block by the page kept for its own loads, where there is one: a PUSH or an LDM is the
-   interpreter's there, a call for each register"
+   interpreter's there, a call for each register. The page is of the mode that the block began in, which an instruction that
+   changes it ends (LLE-BLOCK-LEFT-P)"
   (declare (type u32 a size))
   (adsp-with-pages
     (when (= *lle-in-block* 1)

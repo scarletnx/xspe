@@ -14,6 +14,7 @@ and one that is not aligned, on a page kept, raises before its base or the memor
 SCTLR.A set and cleared by turns: the same block's load that is not aligned raises and does not: 1
 User mode has its own rights to the pages kept: 1
 and has them from the instruction after the MSR that enters it: 1
+and so has an LDM or an STM behind that MSR, which the interpreter runs in the block: 1
 code that a device wrote runs once the instruction cache lets go of the old, all of it or its line: 1
 accesses without the ADSP as the bus's master: 0
 and after: 500500

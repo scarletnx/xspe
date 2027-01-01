@@ -604,6 +604,15 @@
   (run-for 6000 way)
   (> (aref (arm-r *adsp*) 2) 0))
 
+(define-case case-user-push (way)
+    "and so has an LDM or an STM behind that MSR, which the interpreter runs in the block"
+  (put-mode-handler)
+  (program #xE3A01000 #xE8970002 #xE0822001 #xE321F0D0      ; CASE-USER-MSR's, by ldmia r7,{r1} and stmia r6,{r2}
+           #xE3A01000 #xE8970002 #xE0822081 #xE2876008
+           #xE8860004 #xEF000000 #xE5872004 #xEAFFFFF3)
+  (run-for 6000 way)
+  (> (aref (arm-r *adsp*) 2) 0))
+
 (define-case case-device-code (way)
     "code that a device wrote runs once the instruction cache lets go of the old, all of it or its line"
   (dotimes (k 2 t)
@@ -670,6 +679,7 @@
   (case-asked-by-turns)
   (case-user-svc)
   (case-user-msr)
+  (case-user-push)
   (case-device-code)
   (say 0 "accesses without the ADSP as the bus's master: " (udec *masterless*))
   nil)
