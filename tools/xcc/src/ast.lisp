@@ -32,6 +32,7 @@
 (defconstant +cs-ctor-last+ 65537)
 (defconstant +cs-inl-keyword+ 1) (defconstant +cs-inl-always+ 2) (defconstant +cs-inl-never+ 4)
 (defconstant +cs-inl-gnu+ 8)
+(defconstant +cs-inl-extern+ 16)   ; a declaration without inline or with extern, or gnu89's: the definition is external
 (defconstant +cs-attr-unused+ 1) (defconstant +cs-attr-noreturn+ 2) (defconstant +cs-attr-weak+ 4)
 (defconstant +cs-attr-used+ 8)
 (defconstant +cs-attr-cgoto+ 16)   ; a function with a label's address or a computed goto

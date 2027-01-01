@@ -799,6 +799,17 @@
     (setf (lw defh j) d))
   0)
 
+(defun inline-def-p (s)
+  "is the definition of the symbol S an inline definition (C23 6.7.5), which is no external one"
+  (declare (type (unsigned-byte 32) s))
+  (and (= (sy kind s) +cs-func+) (= (logand (sy inl s) (logior +cs-inl-keyword+ +cs-inl-extern+)) +cs-inl-keyword+)))
+
+(defun yields-p (s)
+  "does a definition of the symbol S give way to another unit's: a weak one, and an inline definition, whose calls may
+   take either; xcc takes the external one, or the first of the inline ones where there is none"
+  (declare (type (unsigned-byte 32) s))
+  (or (/= (logand (sy attr s) +cs-attr-weak+) 0) (inline-def-p s)))
+
 (defun find-defs (n)
   "the definitions with external linkage of the current unit's top-level item N"
   (declare (type (unsigned-byte 32) n))
@@ -820,8 +831,7 @@
     (setq j (def-find (sy name s)))
     (when (/= j 0)
       (unless (and (= (lw def-unit j) (lw cur)) (= (lw def-sym j) s))     ; int x; ... int x = 1;
-        (let ((old-weak (/= (logand (sy attr (lw def-sym j)) +cs-attr-weak+) 0))
-              (new-weak (/= (logand (sy attr s) +cs-attr-weak+) 0)))
+        (let ((old-weak (yields-p (lw def-sym j))) (new-weak (yields-p s)))
           (cond ((and old-weak (not new-weak))
                  ;; a strong definition overrides an earlier weak one
                  (setf (lw def-unit j) (lw cur) (lw def-sym j) s))
@@ -1343,7 +1353,7 @@
               (when (= (lw live s) 0)
                 (setq ndead (+ ndead 1))
                 (when (and (= (lw keep-going) 0) (= (lw host) 0)
-                           (/= (sy stclass s) +st-static+)
+                           (/= (sy stclass s) +st-static+) (not (inline-def-p s))
                            (or (= (lw def s) 0) (= (lw def-sym (lw def s)) s)))
                   (dead-check-undef (ca a n) s)
                   (unless (lw-ok) (return-from reach-whole 0)))))))))
