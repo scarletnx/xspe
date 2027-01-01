@@ -63,6 +63,11 @@
 #if defined(__APPLE__) || (defined(__ANDROID__) && (!defined(__ANDROID_API__) || __ANDROID_API__ >= 21))
 #include <dlfcn.h>
 #endif
+#if defined(__ANDROID__) && (!defined(__ANDROID_API__) || __ANDROID_API__ >= 21)
+/* Weak-reference dladdr so static Android CLI binaries (xcc, cbcaot_a64 linked with -static,
+   where Bionic omits dladdr) link cleanly and fall through to /proc/self/exe. */
+#pragma weak dladdr
+#endif
 #if defined(__APPLE__)
 #include <libkern/OSCacheControl.h>
 #include <mach-o/dyld.h>
@@ -3243,7 +3248,7 @@ static int asset_dir_from_self(char *out, size_t size)
 	   where sibling executables such as libxspe_cli.so live (matching tools/gui/front.c). */
 	{
 		Dl_info di;
-		if (dladdr((void *)(uintptr_t)asset_dir_from_self, &di) && di.dli_fname && di.dli_fname[0] == '/')
+		if (dladdr && dladdr((void *)(uintptr_t)asset_dir_from_self, &di) && di.dli_fname && di.dli_fname[0] == '/')
 			snprintf(exe, sizeof exe, "%s", di.dli_fname);
 	}
 #endif
