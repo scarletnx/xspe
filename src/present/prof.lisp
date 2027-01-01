@@ -171,5 +171,5 @@
     (if en
         `(when (and (/= ,en 0) (> (pr-frames ,p) 0) (= (mod (pr-frames ,p) ,en) 0))
            (present-pipe-say ,p)
-           ,@(when with-progs `((progs-say))))
+           ,@(when with-progs `((progs-say-prof))))
         nil)))

@@ -231,7 +231,7 @@
     #:progs-find-by-hash #:progs-prestore #:progs-adopt-hash #:progs-handle-first-p
     #:progs-gen #:progs-handle #:progs-mask
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-in-mask #:progs-set-in-mask #:progs-iface-attr-mask #:progs-prune-attrs #:progs-start #:progs-bytes #:progs-unit #:progs-unit-mask #:progs-set-unit
-    #:progs-note-refusal #:progs-say
+    #:progs-note-refusal #:progs-say #:progs-say-prof
     #:progs-note-create-ns #:progs-create-ns #:progs-frame-create-ns #:progs-last-create-ns #:progs-frame-roll
     #:pgc-count #:pgc-hits #:pgc-made #:pgc-failed #:pgc-written #:pgc-evicted #:pgc-hash-hits #:pgc-prestored #:pgc-why-counts
     #:pgc-total-hits #:pgc-total-misses #:pgc-total-created #:pgc-total-evicted
