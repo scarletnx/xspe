@@ -132,6 +132,9 @@ function(xspe_cbcaot_backend target host)
         ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
         ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp)
     if(CB_HAS_OPT)
+        # the systems' call numbers, which syslin.lisp looks up by name
+        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/os/unix/package.lisp ${PROJECT_SOURCE_DIR}/src/os/unix/model.lisp
+            ${PROJECT_SOURCE_DIR}/src/os/linux/gen/x64.lisp ${PROJECT_SOURCE_DIR}/src/os/linux/gen/a64.lisp)
         list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp
             ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
             ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp)

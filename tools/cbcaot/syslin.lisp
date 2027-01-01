@@ -1,33 +1,24 @@
-;;;; syslin.lisp - declarative Linux syscall ABI lowering for C bitcode SYS K (P1).
+;;;; syslin.lisp - C bitcode's SYS K as the kernel's own call, declared once for every system (P1).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Maps portable cbc sys numbers (src/isa/cbc/sys.lisp) directly onto Linux x86-64
-;;;; (SYSCALL) and AArch64 (SVC #0) machine code inside AOT blocks when cbcaot runs
-;;;; with --standalone (R3, tools/cbcaot/elfstandalone.lisp), eliminating aot_cbc_sys
-;;;; and the C runtime for standalone Linux executables.
+;;;; Where cbcaot writes an executable without the C runtime (--standalone, R3, tools/cbcaot/elfstandalone.lisp), a
+;;;; cbc sys number (src/isa/cbc/sys.lisp) is the kernel's call itself: SYSCALL on x86-64, SVC #0 on AArch64.
 ;;;;
-;;;; Everything is generated at build time by DEFINE-SYSLIN-LOWER from the single
-;;;; declarative *SYSLIN-SPEC* table below:
-;;;;   - :exit         -> direct SYS_exit_group(r0 & 0xFF)
-;;;;   - :direct       -> 1:1 Linux syscall (r0..r(n-1) -> Linux syscall ABI regs, ret -> r0)
-;;;;   - :direct-x86   -> 1:1 on x86-64 (A64 uses :helper or -ENOSYS)
-;;;;   - :direct-extra0-> x86-64 direct(a0), A64 nr(a0, 0) (pipe -> pipe2)
-;;;;   - :dup2         -> x86-64 dup2(a0, a1), A64 dup3(a0, a1, 0)
-;;;;   - :at-flag      -> x86-64 direct, A64 *at(AT_FDCWD=-100, args..., flag)
-;;;;   - :at-noflag    -> x86-64 direct, A64 *at(AT_FDCWD=-100, args...)
-;;;;   - :rename       -> x86-64 rename(a0, a1), A64 renameat(-100, a0, -100, a1)
-;;;;   - :seek         -> validate whence <= 2 (else -EINVAL), then lseek
-;;;;   - :touch        -> utimensat(fd, 0, 0, 0)
-;;;;   - :prctl-pdeath -> prctl(PR_SET_PDEATHSIG=1, sig, 0, 0, 0)
-;;;;   - :fsync        -> a1 == 0 ? fsync(a0) : fdatasync(a0)
-;;;;   - :sigprocmask  -> rt_sigprocmask(a0, a1, a2, 8)
-;;;;   - :futex        -> futex(a0, op, a1, a2_or_0, 0, 0)
-;;;;   - :itimer       -> (a1 == 0 && a2 != 0) ? getitimer(a0, a2) : setitimer(a0, a1, a2)
-;;;;   - :const        -> immediate constant into r0 (no syscall)
-;;;;   - :clear-cache  -> A64: the data cache cleaned and the instruction cache invalidated over [a0, a1); x86: nothing
-;;;;   - :pause        -> native PAUSE / YIELD, r0 = 0
-;;;;   - :rdtsc        -> native RDTSC / MRS CNTVCT_EL0 into r0
-;;;;   - :helper       -> call pure-Lisp standalone stub in RX segment (__cbc_sys_*)
+;;;; DEFINE-SYSLIN-LOWER makes the code from *SYSLIN-SPEC*. A row is (K FORM ...): the forms that the system may have,
+;;;; and the first that it has is the one. It has a call when its numbering (src/os/<system>/gen, *SYSLIN-NUMBERING*)
+;;;; names it, so no call's number stands here:
+;;;;
+;;;;   ("name" ARG ...)       the call: an ARG is Rn, the bitcode's word, a number, or "NAME", a constant of the
+;;;;                          numbering's :at group. The result goes to r0, an error as it comes, minus its number
+;;;;   (:on NUMBERING FORM)   FORM, which is right on that numbering alone
+;;;;   (:exit "name")         the program's end, with r0's low byte
+;;;;   (:seek "name")         whence above 2 is -EINVAL, else the call with r0, r1, r2
+;;;;   (:either "a" "b")      a(r0) where r1 is 0, else b(r0)
+;;;;   (:itimer "set" "get")  get(r0, r2) where r1 is 0 and r2 is not, else set(r0, r1, r2)
+;;;;   (:const V)             V, and no call
+;;;;   (:clear-cache)         AArch64: the data cache cleaned and the instruction cache invalidated over [r0, r1)
+;;;;   (:pause) (:rdtsc) (:cpuid) (:xgetbv)    the instruction of that name, or what stands for it
+;;;;   (:helper I)            a call of *SYSLIN-HELPERS* I, with r1's place for a word: (:helper I WORD)
 
 (in-package :rec)
 
@@ -42,119 +33,135 @@
       (6 . "__cbc_sys_stat"))
     "standalone pure-Lisp helper routines resolved by elfstandalone.lisp")
 
-  ;; Declarative Linux syscall ABI specification:
-  ;; (cbc-k kind nargs x86-64-info a64-info &optional extra)
-  ;; Syscall numbers verified against Linux <asm/unistd_64.h> and <asm-generic/unistd.h>.
-  (defparameter *syslin-spec*
-    '((0  :exit          1  231        94)           ; exit -> exit_group
-      (1  :direct        3    0        63)           ; read
-      (2  :direct        3    1        64)           ; write
-      (3  :helper        3    4         4)           ; open -> __cbc_sys_open (flag check + O_CLOEXEC)
-      (4  :direct        1    3        57)           ; close
-      (5  :seek          3    8        62)           ; seek -> lseek (whence check)
-      (6  :at-flag       1   87        35  0)        ; unlink / unlinkat(-100, p, 0)
-      (7  :rename        2   82        38)           ; rename / renameat(-100, old, -100, new)
-      (8  :direct        2  228       113)           ; clock -> clock_gettime (IDs 0/1/2 match Linux)
-      (9  :direct        0   39       172)           ; getpid
-      (10 :helper        1    2         2)           ; map -> __cbc_sys_map (64 KiB aligned mmap)
-      (11 :helper        2    3         3)           ; unmap -> __cbc_sys_unmap
-      (12 :helper        3    0         0)           ; arg -> __cbc_sys_arg (from _start stack)
-      (13 :helper        3    1         1)           ; env -> __cbc_sys_env (from _start stack)
-      (16 :direct-extra0 1   22        59)           ; pipe / pipe2(fds, 0)
-      (17 :direct        1   32        23)           ; dup
-      (18 :dup2          2   33        24)           ; dup2 / dup3(a0, a1, 0)
-      (19 :direct        2   62       129)           ; kill
-      (20 :direct        0  110       173)           ; getppid
-      (21 :direct-x86    3    7       nil)           ; poll (x86-64 direct)
-      (23 :direct-x86    1   37       nil)           ; alarm (x86-64 direct)
-      (24 :prctl-pdeath  1  157       167)           ; parent-death -> prctl(PR_SET_PDEATHSIG, sig)
-      (25 :const         0    1         1)           ; cpus -> 1
-      (26 :stat-x86      2    4         0)           ; stat (x86-64 direct 144B struct stat; A64 helper)
-      (28 :touch         1  280        88)           ; touch -> utimensat(fd, 0, 0, 0)
-      (30 :direct        1   95       166)           ; umask
-      (31 :at-flag       2   90        53  0)        ; chmod / fchmodat(-100, p, m, 0)
-      (32 :direct        2   79        17)           ; getcwd
-      (33 :direct        4   17        67)           ; pread -> pread64
-      (34 :direct        4   18        68)           ; pwrite -> pwrite64
-      (35 :stat-x86      2    5         1)           ; fstat (x86-64 direct; A64 helper)
-      (36 :stat-x86      2    6         2)           ; lstat (x86-64 direct; A64 helper)
-      (37 :direct        2   77        46)           ; ftruncate
-      (38 :direct        3   72        25)           ; fcntl
-      (39 :at-noflag     2   83        34)           ; mkdir / mkdirat(-100, p, m)
-      (40 :at-flag       1   84        35  #x200)    ; rmdir / unlinkat(-100, p, AT_REMOVEDIR)
-      (41 :at-noflag     3   89        78)           ; readlink / readlinkat(-100, p, b, n)
-      (42 :at-flag       2   21        48  0)        ; access / faccessat(-100, p, m, 0)
-      (44 :direct        4  280        88)           ; utimensat
-      (45 :fsync         2 (74 . 75) (82 . 83))      ; fsync / fdatasync
-      (46 :direct        6    9       222)           ; mmap-ex -> mmap
-      (47 :direct        2   11       215)           ; munmap-ex -> munmap
-      (48 :direct        3   10       226)           ; mprotect
-      (49 :direct        3   27       232)           ; mincore
-      (50 :direct        2  319       279)           ; memfd-create
-      (51 :direct        2   35       101)           ; nanosleep
-      (52 :sigprocmask   3   14       135)           ; sigprocmask -> rt_sigprocmask(..., 8)
-      (54 :direct        3   16        29)           ; ioctl
-      (56 :const         0 4096      4096)           ; pagesize -> 4096
-      (60 :const         0    1         1)           ; thread-self -> 1
-      (61 :futex         4  202        98  128)      ; futex-wait -> FUTEX_WAIT_PRIVATE
-      (62 :futex         2  202        98  129)      ; futex-wake -> FUTEX_WAKE_PRIVATE
-      (63 :helper        1    5         5)           ; getauxval -> __cbc_sys_getauxval
-      (64 :direct        3   41       198)           ; socket
-      (65 :direct        3   49       200)           ; bind
-      (66 :direct        2   50       201)           ; listen
-      (67 :direct        3   43       202)           ; accept
-      (68 :direct        3   42       203)           ; connect
-      (69 :direct        6   44       206)           ; sendto
-      (70 :direct        6   45       207)           ; recvfrom
-      (71 :direct        3   46       211)           ; sendmsg
-      (72 :direct        3   47       212)           ; recvmsg
-      (73 :direct        5   54       208)           ; setsockopt
-      (74 :direct        5   55       209)           ; getsockopt
-      (75 :direct        2   48       210)           ; shutdown
-      (76 :direct        3   51       204)           ; getsockname
-      (77 :direct        3   52       205)           ; getpeername
-      (78 :direct        4   53       199)           ; socketpair
-      (81 :pause         0  nil       nil)           ; wait-line -> pause / yield
-      (82 :rdtsc         0  nil       nil)           ; rdtsc -> rdtsc / mrs cntvct_el0
-      (83 :itimer        3 (38 . 36) (103 . 102))    ; setitimer / getitimer
-      (85 :cpuid         3  nil       nil)           ; cpuid(leaf, subleaf, u32 out[4]) -> 1 on x86, 0 elsewhere
-      (86 :xgetbv        1  nil       nil)           ; xgetbv(xcr_index) -> 64-bit XCR on x86, 0 elsewhere
-      (87 :clear-cache   2  nil       nil)))         ; clear-cache(begin, end) -> written words run as written
+  (defparameter *syslin-numbering* '((:x86-64 . os.unix::linux-x86-64) (:a64 . os.unix::linux-a64))
+    "the host's key -> the numbering of the system whose executables it writes")
 
-  ;; Linux x86-64 syscall argument register numbers: rdi(7) rsi(6) rdx(2) r10(10) r8(8) r9(9)
-  ;; Note: :context is r10 and :membase is r9, so we load r3->r10 LAST after saving r9/r10!
-  (defun syslin-x86-load-args (n)
-    "emit x86-64 loads of cbc r0..r(N-1) into Linux syscall arg regs (r10 loaded last)"
-    (let ((regs '(7 6 2 10 8 9)) (out nil))
-      (dotimes (j n)
-        (unless (= j 3) (push `(rec-load-gpr ,(nth j regs) ,j) out)))
-      (when (> n 3) (push `(rec-load-gpr 10 3) out))
-      (nreverse out)))
+  (defparameter *syslin-spec*
+    '((0  (:exit "exit_group"))
+      (1  ("read" r0 r1 r2))
+      (2  ("write" r0 r1 r2))
+      (3  (:helper 4))                             ; open: the flags looked at, and O_CLOEXEC
+      (4  ("close" r0))
+      (5  (:seek "lseek"))
+      (6  ("unlink" r0) ("unlinkat" "AT_FDCWD" r0 0))
+      (7  ("rename" r0 r1) ("renameat" "AT_FDCWD" r0 "AT_FDCWD" r1))
+      (8  ("clock_gettime" r0 r1))                 ; the ids 0, 1 and 2 are Linux's
+      (9  ("getpid"))
+      (10 (:helper 2))                             ; map: aligned to 64 KiB
+      (11 (:helper 3))                             ; unmap
+      (12 (:helper 0))                             ; arg, from _start's stack
+      (13 (:helper 1))                             ; env, from _start's stack
+      (16 ("pipe" r0) ("pipe2" r0 0))
+      (17 ("dup" r0))
+      (18 ("dup2" r0 r1) ("dup3" r0 r1 0))
+      (19 ("kill" r0 r1))
+      (20 ("getppid"))
+      (21 ("poll" r0 r1 r2))
+      (23 ("alarm" r0))
+      (24 ("prctl" 1 r0 0 0 0))                    ; parent-death: PR_SET_PDEATHSIG
+      (25 (:const 1))                              ; cpus: a program without threads
+      (26 (:on os.unix::linux-x86-64 ("stat" r0 r1)) (:helper 6 0)) ; its struct stat is xcc's; another is converted
+      (28 ("utimensat" r0 0 0 0))                  ; touch
+      (30 ("umask" r0))
+      (31 ("chmod" r0 r1) ("fchmodat" "AT_FDCWD" r0 r1 0))
+      (32 ("getcwd" r0 r1))
+      (33 ("pread64" r0 r1 r2 r3))
+      (34 ("pwrite64" r0 r1 r2 r3))
+      (35 (:on os.unix::linux-x86-64 ("fstat" r0 r1)) (:helper 6 1))
+      (36 (:on os.unix::linux-x86-64 ("lstat" r0 r1)) (:helper 6 2))
+      (37 ("ftruncate" r0 r1))
+      (38 ("fcntl" r0 r1 r2))
+      (39 ("mkdir" r0 r1) ("mkdirat" "AT_FDCWD" r0 r1))
+      (40 ("rmdir" r0) ("unlinkat" "AT_FDCWD" r0 #x200)) ; AT_REMOVEDIR
+      (41 ("readlink" r0 r1 r2) ("readlinkat" "AT_FDCWD" r0 r1 r2))
+      (42 ("access" r0 r1) ("faccessat" "AT_FDCWD" r0 r1 0))
+      (44 ("utimensat" r0 r1 r2 r3))
+      (45 (:either "fsync" "fdatasync"))
+      (46 ("mmap" r0 r1 r2 r3 r4 r5))
+      (47 ("munmap" r0 r1))
+      (48 ("mprotect" r0 r1 r2))
+      (49 ("mincore" r0 r1 r2))
+      (50 ("memfd_create" r0 r1))
+      (51 ("nanosleep" r0 r1))
+      (52 ("rt_sigprocmask" r0 r1 r2 8))           ; the kernel's mask has 8 bytes
+      (54 ("ioctl" r0 r1 r2))
+      (56 (:const 4096))                           ; pagesize
+      (60 (:const 1))                              ; thread-self
+      (61 ("futex" r0 128 r1 r2 0 0))              ; FUTEX_WAIT_PRIVATE
+      (62 ("futex" r0 129 r1 0 0 0))               ; FUTEX_WAKE_PRIVATE
+      (63 (:helper 5))                             ; getauxval
+      (64 ("socket" r0 r1 r2))
+      (65 ("bind" r0 r1 r2))
+      (66 ("listen" r0 r1))
+      (67 ("accept" r0 r1 r2))
+      (68 ("connect" r0 r1 r2))
+      (69 ("sendto" r0 r1 r2 r3 r4 r5))
+      (70 ("recvfrom" r0 r1 r2 r3 r4 r5))
+      (71 ("sendmsg" r0 r1 r2))
+      (72 ("recvmsg" r0 r1 r2))
+      (73 ("setsockopt" r0 r1 r2 r3 r4))
+      (74 ("getsockopt" r0 r1 r2 r3 r4))
+      (75 ("shutdown" r0 r1))
+      (76 ("getsockname" r0 r1 r2))
+      (77 ("getpeername" r0 r1 r2))
+      (78 ("socketpair" r0 r1 r2 r3))
+      (81 (:pause))                                ; wait-line
+      (82 (:rdtsc))
+      (83 (:itimer "setitimer" "getitimer"))
+      (85 (:cpuid))                                ; cpuid(leaf, subleaf, u32 out[4]) -> 1 on x86, 0 elsewhere
+      (86 (:xgetbv))                               ; xgetbv(index) -> the 64-bit register on x86, 0 elsewhere
+      (87 (:clear-cache)))
+    "(K FORM ...): what cbc's sys K is on a kernel (the file's head)")
+
+  (defun syslin-number (numbering name)
+    "the number of the call NAME in NUMBERING, or nil"
+    (first (find name (os.unix:unix-numbering numbering) :key #'second :test #'string=)))
+
+  (defun syslin-form (numbering forms)
+    "the first of FORMS that NUMBERING has, each call's name its number, or nil: the system has none of them"
+    (dolist (f forms nil)
+      (when (eq (first f) :on)
+        (setq f (and (eq (second f) numbering) (third f))))
+      (let* ((callp (stringp (first f)))
+             (names (remove-if-not #'stringp (if callp (list (first f)) (rest f))))
+             (numbers (mapcar (lambda (n) (syslin-number numbering n)) names)))
+        (when (and f (notany #'null numbers))
+          (return (cond (callp (list* :call (first numbers)
+                                      (mapcar (lambda (a) (if (stringp a) (os.unix:unix-constant numbering :at a) a))
+                                              (rest f))))
+                        (numbers (cons (first f) numbers))
+                        (t f)))))))
+
+  (defun syslin-arg (reg arg)
+    "the host's register REG loaded with ARG: the bitcode's word Rn, or a number"
+    (if (symbolp arg)
+        `(rec-load-gpr ,reg ,(or (position arg '(r0 r1 r2 r3 r4 r5)) (error "syslin: ~A is no argument" arg)))
+        `(rec-mov-imm ,reg ,(ldb (byte 64 0) arg))))
+
+  ;; x86-64's argument registers: rdi(7) rsi(6) rdx(2) r10(10) r8(8) r9(9)
+  (defun syslin-x86-args (args)
+    "ARGS in their registers, r10 (:context, which the loads read) last; the caller has saved r9 and r10"
+    (let ((loads (loop for a in args for r in '(7 6 2 10 8 9) collect (syslin-arg r a))))
+      (append (remove (nth 3 loads) loads :test #'eq) (and (nth 3 loads) (list (nth 3 loads))))))
 
   (defun syslin-x86-syscall-forms (nr)
     `((rec-mov-imm 0 ,nr)
       (syslin-x86-raw2 #x0F #x05)))
 
-  (defun syslin-x86-entry-forms (row)
-    (destructuring-bind (k kind nargs x86 a64 &optional extra) row
-      (declare (ignore k a64))
+  (defun syslin-x86-entry-forms (form)
+    (destructuring-bind (kind &optional a b &rest args) form
+      (declare (ignore args))
       (case kind
+        (:call
+         `((aot-with-saved-ctx
+             ,@(syslin-x86-args (cddr form))
+             ,@(syslin-x86-syscall-forms a))
+           (rec-store-gpr 0 0)))
         (:exit
          `((aot-with-saved-ctx
              (rec-load-gpr 7 0)
              (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 #xFF)
-             ,@(syslin-x86-syscall-forms x86))))
-        (:direct
-         `((aot-with-saved-ctx
-             ,@(syslin-x86-load-args nargs)
-             ,@(syslin-x86-syscall-forms x86))
-           (rec-store-gpr 0 0)))
-        ((:direct-x86 :direct-extra0 :dup2 :at-flag :at-noflag :rename :stat-x86)
-         (when x86
-           `((aot-with-saved-ctx
-               ,@(syslin-x86-load-args nargs)
-               ,@(syslin-x86-syscall-forms x86))
-             (rec-store-gpr 0 0))))
+             ,@(syslin-x86-syscall-forms a))))
         (:seek
          `((aot-with-saved-ctx
              (rec-load-gpr 2 2)
@@ -164,60 +171,25 @@
                (declare (type u32 bad done))
                (rec-load-gpr 7 0)
                (rec-load-gpr 6 1)
-               ,@(syslin-x86-syscall-forms x86)
+               ,@(syslin-x86-syscall-forms a)
                (rec-x86 (rec-glue :jump) 0 0 0 0)
                (setq done *rec-pos*)
                (rec-patch-rel32 bad)
                (rec-mov-imm 0 #xFFFFFFFFFFFFFFEA)
                (rec-patch-rel32 done)))
            (rec-store-gpr 0 0)))
-        (:touch
-         `((aot-with-saved-ctx
-             (rec-load-gpr 7 0)
-             (rec-mov-imm 6 0)
-             (rec-mov-imm 2 0)
-             (rec-mov-imm 10 0)
-             ,@(syslin-x86-syscall-forms x86))
-           (rec-store-gpr 0 0)))
-        (:prctl-pdeath
-         `((aot-with-saved-ctx
-             (rec-load-gpr 6 0)
-             (rec-mov-imm 7 1)
-             (rec-mov-imm 2 0)
-             (rec-mov-imm 8 0)
-             (rec-mov-imm 10 0)
-             ,@(syslin-x86-syscall-forms x86))
-           (rec-store-gpr 0 0)))
-        (:fsync
+        (:either
          `((aot-with-saved-ctx
              (rec-load-gpr 7 0)
              (rec-load-gpr 6 1)
-             (rec-mov-imm 0 ,(car x86))
+             (rec-mov-imm 0 ,a)
              (rec-x86 (rec-form test.r/m64.r64) 6 6 0 0)
              (rec-x86 (rec-form je.rel32) 0 0 0 0)
              (let ((skip *rec-pos*))
                (declare (type u32 skip))
-               (rec-mov-imm 0 ,(cdr x86))
+               (rec-mov-imm 0 ,b)
                (rec-patch-rel32 skip))
              (syslin-x86-raw2 #x0F #x05))
-           (rec-store-gpr 0 0)))
-        (:sigprocmask
-         `((aot-with-saved-ctx
-             (rec-load-gpr 7 0)
-             (rec-load-gpr 6 1)
-             (rec-load-gpr 2 2)
-             (rec-mov-imm 10 8)
-             ,@(syslin-x86-syscall-forms x86))
-           (rec-store-gpr 0 0)))
-        (:futex
-         `((aot-with-saved-ctx
-             (rec-load-gpr 7 0)
-             (rec-load-gpr 2 1)
-             ,(if (>= nargs 3) '(rec-load-gpr 10 2) '(rec-mov-imm 10 0))
-             (rec-mov-imm 6 ,extra)
-             (rec-mov-imm 8 0)
-             (rec-mov-imm 9 0)
-             ,@(syslin-x86-syscall-forms x86))
            (rec-store-gpr 0 0)))
         (:itimer
          `((aot-with-saved-ctx
@@ -233,18 +205,18 @@
                (let ((also-set *rec-pos*))
                  (declare (type u32 also-set))
                  (rec-mov 6 2)
-                 ,@(syslin-x86-syscall-forms (cdr x86))
+                 ,@(syslin-x86-syscall-forms b)
                  (rec-x86 (rec-glue :jump) 0 0 0 0)
                  (setq done *rec-pos*)
                  (rec-patch-rel32 do-set)
                  (rec-patch-rel32 also-set)
-                 ,@(syslin-x86-syscall-forms (car x86))
+                 ,@(syslin-x86-syscall-forms a)
                  (rec-patch-rel32 done))))
            (rec-store-gpr 0 0)))
         (:const
-         `((rec-mov-imm 0 ,x86)
+         `((rec-mov-imm 0 ,a)
            (rec-store-gpr 0 0)))
-        (:clear-cache                                ; x86's instruction cache sees what was stored
+        (:clear-cache
          `((rec-mov-imm 0 0)
            (rec-store-gpr 0 0)))
         (:pause
@@ -278,59 +250,28 @@
         (:helper
          `((aot-with-saved-ctx
              (rec-mov 7 (rec-reg :context))
-             (rec-emit-entry-call (syslin-helper-sym ,x86) 2))
-           (rec-store-gpr 0 0))))))
+             ,@(and b `((rec-mov-imm 6 ,b)))
+             (rec-emit-entry-call (syslin-helper-sym ,a) 2))
+           (rec-store-gpr 0 0)))
+        (t (error "syslin: ~A is no form" form)))))
 
-  ;; Linux AArch64 syscall ABI: args in x0..x5, nr in x8, svc #0, return in x0
-  ;; (:context = x19, :membase = x20, both callee-saved and untouched by svc #0)
-  (defun syslin-a64-load-args (n)
-    (loop for j below n collect `(rec-load-gpr ,j ,j)))
-
+  ;; AArch64's: x0 to x5, the number in x8, svc #0, the result in x0 (:context = x19 and :membase = x20 stay)
   (defun syslin-a64-svc-forms (nr)
     `((rec-mov-imm 8 ,nr)
       (rec-a64 #xD4000001)))
 
-  (defun syslin-a64-entry-forms (row)
-    (destructuring-bind (k kind nargs x86 a64 &optional extra) row
-      (declare (ignore k x86))
+  (defun syslin-a64-entry-forms (form)
+    (destructuring-bind (kind &optional a b &rest args) form
+      (declare (ignore args))
       (case kind
+        (:call
+         `(,@(loop for x in (cddr form) for r from 0 collect (syslin-arg r x))
+           ,@(syslin-a64-svc-forms a)
+           (rec-store-gpr 0 0)))
         (:exit
          `((rec-load-gpr 0 0)
            (rec-a64 (a64w ubfm-32 :rd 0 :rn 0 :n 0 :immr 0 :imms 7))
-           ,@(syslin-a64-svc-forms a64)))
-        (:direct
-         `(,@(syslin-a64-load-args nargs)
-           ,@(syslin-a64-svc-forms a64)
-           (rec-store-gpr 0 0)))
-        (:direct-extra0
-         `(,@(syslin-a64-load-args nargs)
-           (rec-mov-imm ,nargs 0)
-           ,@(syslin-a64-svc-forms a64)
-           (rec-store-gpr 0 0)))
-        (:dup2
-         `((rec-load-gpr 0 0)
-           (rec-load-gpr 1 1)
-           (rec-mov-imm 2 0)
-           ,@(syslin-a64-svc-forms a64)
-           (rec-store-gpr 0 0)))
-        (:at-flag
-         `((rec-mov-imm 0 #xFFFFFFFFFFFFFF9C)
-           ,@(loop for j below nargs collect `(rec-load-gpr ,(+ j 1) ,j))
-           (rec-mov-imm ,(+ nargs 1) ,extra)
-           ,@(syslin-a64-svc-forms a64)
-           (rec-store-gpr 0 0)))
-        (:at-noflag
-         `((rec-mov-imm 0 #xFFFFFFFFFFFFFF9C)
-           ,@(loop for j below nargs collect `(rec-load-gpr ,(+ j 1) ,j))
-           ,@(syslin-a64-svc-forms a64)
-           (rec-store-gpr 0 0)))
-        (:rename
-         `((rec-mov-imm 0 #xFFFFFFFFFFFFFF9C)
-           (rec-load-gpr 1 0)
-           (rec-mov-imm 2 #xFFFFFFFFFFFFFF9C)
-           (rec-load-gpr 3 1)
-           ,@(syslin-a64-svc-forms a64)
-           (rec-store-gpr 0 0)))
+           ,@(syslin-a64-svc-forms a)))
         (:seek
          `((rec-load-gpr 2 2)
            (rec-mov-imm 9 2)
@@ -339,53 +280,22 @@
              (declare (type u32 bad done))
              (rec-load-gpr 0 0)
              (rec-load-gpr 1 1)
-             ,@(syslin-a64-svc-forms a64)
+             ,@(syslin-a64-svc-forms a)
              (rec-a64 (a64w b-uncond :imm26 0))
              (setq done *rec-pos*)
              (rec-patch-rel32 bad)
              (rec-mov-imm 0 #xFFFFFFFFFFFFFFEA)
              (rec-patch-rel32 done))
            (rec-store-gpr 0 0)))
-        (:touch
-         `((rec-load-gpr 0 0)
-           (rec-mov-imm 1 0)
-           (rec-mov-imm 2 0)
-           (rec-mov-imm 3 0)
-           ,@(syslin-a64-svc-forms a64)
-           (rec-store-gpr 0 0)))
-        (:prctl-pdeath
-         `((rec-mov-imm 0 1)
-           (rec-load-gpr 1 0)
-           (rec-mov-imm 2 0)
-           (rec-mov-imm 3 0)
-           (rec-mov-imm 4 0)
-           ,@(syslin-a64-svc-forms a64)
-           (rec-store-gpr 0 0)))
-        (:fsync
+        (:either
          `((rec-load-gpr 0 0)
            (rec-load-gpr 9 1)
-           (rec-mov-imm 8 ,(car a64))
+           (rec-mov-imm 8 ,a)
            (let ((skip (rec-aot-emit-branch-z-skip 9 0)))
              (declare (type u32 skip))
-             (rec-mov-imm 8 ,(cdr a64))
+             (rec-mov-imm 8 ,b)
              (rec-patch-rel32 skip))
            (rec-a64 #xD4000001)
-           (rec-store-gpr 0 0)))
-        (:sigprocmask
-         `((rec-load-gpr 0 0)
-           (rec-load-gpr 1 1)
-           (rec-load-gpr 2 2)
-           (rec-mov-imm 3 8)
-           ,@(syslin-a64-svc-forms a64)
-           (rec-store-gpr 0 0)))
-        (:futex
-         `((rec-load-gpr 0 0)
-           (rec-mov-imm 1 ,extra)
-           (rec-load-gpr 2 1)
-           ,(if (>= nargs 3) '(rec-load-gpr 3 2) '(rec-mov-imm 3 0))
-           (rec-mov-imm 4 0)
-           (rec-mov-imm 5 0)
-           ,@(syslin-a64-svc-forms a64)
            (rec-store-gpr 0 0)))
         (:itimer
          `((rec-load-gpr 0 0)
@@ -396,22 +306,16 @@
              (let ((also-set (rec-aot-emit-branch-z-skip 2 0)))
                (declare (type u32 also-set))
                (rec-mov 1 2)
-               ,@(syslin-a64-svc-forms (cdr a64))
+               ,@(syslin-a64-svc-forms b)
                (rec-a64 (a64w b-uncond :imm26 0))
                (setq done *rec-pos*)
                (rec-patch-rel32 do-set)
                (rec-patch-rel32 also-set)
-               ,@(syslin-a64-svc-forms (car a64))
+               ,@(syslin-a64-svc-forms a)
                (rec-patch-rel32 done)))
            (rec-store-gpr 0 0)))
-        (:stat-x86
-         ;; AArch64 kernel struct stat (128B) differs from xcc's 144B layout: helper converts in place
-         `((rec-mov 0 (rec-reg :context))
-           (rec-mov-imm 1 ,a64)
-           (rec-emit-entry-call (syslin-helper-sym 6) 2)
-           (rec-store-gpr 0 0)))
         (:const
-         `((rec-mov-imm 0 ,a64)
+         `((rec-mov-imm 0 ,a)
            (rec-store-gpr 0 0)))
         (:clear-cache
          `((rec-load-gpr 0 0)
@@ -443,9 +347,10 @@
            (rec-store-gpr 0 0)))
         (:helper
          `((rec-mov 0 (rec-reg :context))
-           (rec-emit-entry-call (syslin-helper-sym ,a64) 2)
+           ,@(and b `((rec-mov-imm 1 ,b)))
+           (rec-emit-entry-call (syslin-helper-sym ,a) 2)
            (rec-store-gpr 0 0)))
-        (t nil)))))
+        (t (error "syslin: ~A is no form" form))))))
 
 (declaim (type (simple-array u32 (8)) *syslin-helper-syms*))
 (defparameter *syslin-helper-syms* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -496,9 +401,9 @@
           (declare (type u32 k))
           (rec-flush-dirty)
           (case k
-            ,@(loop for row in *syslin-spec*
-                    for forms = (syslin-x86-entry-forms row)
-                    when forms collect `(,(first row) ,@forms))
+            ,@(loop for (k . forms) in *syslin-spec*
+                    for form = (syslin-form (cdr (assoc :x86-64 *syslin-numbering*)) forms)
+                    when form collect `(,k ,@(syslin-x86-entry-forms form)))
             (t
              (rec-mov-imm 0 #xFFFFFFFFFFFFFFDA) ; -ENOSYS (-38)
              (rec-store-gpr 0 0)))
@@ -510,9 +415,9 @@
           (declare (type u32 k))
           (rec-flush-dirty)
           (case k
-            ,@(loop for row in *syslin-spec*
-                    for forms = (syslin-a64-entry-forms row)
-                    when forms collect `(,(first row) ,@forms))
+            ,@(loop for (k . forms) in *syslin-spec*
+                    for form = (syslin-form (cdr (assoc :a64 *syslin-numbering*)) forms)
+                    when form collect `(,k ,@(syslin-a64-entry-forms form)))
             (t
              (rec-mov-imm 0 #xFFFFFFFFFFFFFFDA) ; -ENOSYS (-38)
              (rec-store-gpr 0 0)))

@@ -38,16 +38,23 @@
   (defun unix-conv-fact (conv key)
     (getf (cdr (unix-entry conv *unix-convs* "convention")) key))
 
+  (defun unix-numbering (numbering)
+    "NUMBERING's calls: ((number \"name\" argc) ...)"
+    (cdr (unix-entry numbering *unix-numbers* "numbering")))
+
   (defun unix-numbers (system)
-    (cdr (unix-entry (unix-system-fact system :numbers) *unix-numbers* "numbering")))
+    (unix-numbering (unix-system-fact system :numbers)))
+
+  (defun unix-constant (numbering group name)
+    "the value of the constant NAME of GROUP in NUMBERING; an error when its tables give none"
+    (let ((set (find-if (lambda (e) (and (string= (string (first e)) (string numbering)) (eq (second e) group)))
+                        *unix-constants*)))
+      (second (or (assoc name (cddr set) :test #'string=)
+                  (error "os.unix: ~A has no ~(~A~) constant ~A" numbering group name)))))
 
   (defun unix-const (system group name)
     "the value of the constant NAME of GROUP on SYSTEM; an error when its tables give none"
-    (let* ((numbering (unix-system-fact system :numbers))
-           (set (find-if (lambda (e) (and (string= (string (first e)) (string numbering)) (eq (second e) group)))
-                         *unix-constants*)))
-      (second (or (assoc name (cddr set) :test #'string=)
-                  (error "os.unix: ~A has no ~(~A~) constant ~A" system group name)))))
+    (unix-constant (unix-system-fact system :numbers) group name))
 
   (defun unix-const-p (system group name)
     "true when SYSTEM's tables give the constant NAME of GROUP"
