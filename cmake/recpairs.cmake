@@ -30,6 +30,7 @@ set(XSPE_REC_AUTO_REGMAP_a32x86 ":key :a32 :keys ((:gpr-bits 32) (:pc-bits 32) (
 # SuperH's guest stack takes the generic way on PowerPC
 set(XSPE_REC_AUTO_REGMAP_shppc ":stack-host nil")
 set(XSPE_REC_AUTO_REGMAP_a32ppc ":key :a32 :keys ((:gpr-bits 32) (:pc-bits 32) (:slot-shift 1))")
+set(XSPE_REC_AUTO_REGMAP_a32rv64 ":key :a32 :keys ((:gpr-bits 32) (:pc-bits 32) (:slot-shift 1))")
 set(XSPE_REC_MACHINE_REGMAP_n64x86 "rsp :key :rsp")
 set(XSPE_REC_MACHINE_REGMAP_n64a64 "rsp :key :rsp")
 set(XSPE_REC_MACHINE_REGMAP_n64ppc "rsp :key :rsp")
