@@ -20,13 +20,17 @@ in C. It is written as a **machine behaviour
 description** in Common Lisp: for the PS3, the Cell PPU and SPUs, the MFC,
 the RSX, LV2, the HLE firmware libraries and their hooks, the instruction
 match logic, and all observable behaviour. **ctil**, a transpiler written in
-C99 that runs only at build time, lowers that description statically to
-efficient C99. The emulator binary contains no Lisp runtime.
+C99 and static-subset Lisp that runs only at build time, lowers that description statically to
+efficient C99 (`<build>/kit.c`), which **`tools/xcc`** and **`tools/cbcaot`** compile ahead of
+time by default (`XSPE_KIT_CC=xcc`; `-DXSPE_KIT_CC=cc` uses the build's C compiler
+`CMAKE_C_COMPILER`, and `-DCMAKE_C_COMPILER=<path>/xcc` compiles and links the whole kit with
+`xcc`'s self-contained C library and zero host system C libraries). The emulator binary contains
+no Lisp runtime.
 
 ```
-src/**/*.lisp --ctil (C99, build time)--> build/gen/*.c --cc--> emulator
-                      |                       ^
-                      +-- resolutes ----------+   tools/ctil/resolute/<name>
+src/**/*.lisp --ctil (build time)--> build/kit.c --xcc + cbcaot--> emulator
+                      |                                              ^
+                      +-- resolutes (tools/ctil/resolute/<name>) ----+
 ```
 
 For a CPU guest, that static analysis goes further than lowering: from the
@@ -132,7 +136,9 @@ kit is organised by what things are, not by the PS3:
   `vk-extension` in `src/isa/vk/limits.lisp`, and `<build>/gen/vklimits.h`
   for C), its CPU's instruction set (`-march=native -mtune=native`,
   `XSPE_NATIVE_CFLAGS`, for ctil, the resolutes and every C compiled from
-  generated code; `XSPE_CC` is the compiler as scripts get it), and the cost
+  generated code; `XSPE_KIT_CC`, default `xcc`, chooses `tools/xcc` +
+  `tools/cbcaot` or `cc` for `kit.c`, and `XSPE_CC` is the build's C compiler
+  as test scripts get it), and the cost
   models (`XSPE_COST_CPU`, `XSPE_COST_GPU`). None of them is queried at run
   time. A build therefore runs best, or only, on the system that made it;
   CI builds are of limited use.
@@ -893,12 +899,13 @@ src/run           around a machine in the emulator binary: the command line, set
                   others refused by name (docs/run.md, "Shorthands")
 tools/btil        the bootstrap (C99): src/, the plain compiler that lowers ctil's own Lisp
 tools/ctil        the transpiler: lisp/prelude.lisp, resolute/, the engines; in Lisp, part by part
-tools/xcc         the C, C++ and Rust compiler to the C bitcode, in Lisp, and its C library; built with
-                  -DXSPE_BUILD_XCC=ON (docs/guides/cross-compiler.md)
-tools/cbcaot      the ahead-of-time compiler: the C bitcode to objects and executables of a host
-tools/gui         the kit builder: an X11 window (or MS-DOS's VGA screen), or a command line, that
-                  builds a kit with cc and no CMake, running the build's own CMake files in its own
-                  reader (tools/gui/README.md)
+tools/xcc         the C, C++ and Rust compiler to the C bitcode, in Lisp, and its self-contained C library;
+                  built by default on native hosts (XSPE_BUILD_XCC=ON; docs/guides/cross-compiler.md)
+tools/cbcaot      the ahead-of-time compiler: the C bitcode to objects and executables of a host;
+                  with tools/xcc, the default compiler of kit.c (XSPE_KIT_CC=xcc)
+tools/gui         the Console OS GUI and kit builder: tools/gui/src/ (the native Lisp GUI, zero SDL 3 and
+                  zero FreeType), xmbtools (the headless CMake-free kit builder and libgit2 updater), and
+                  the legacy C xmb GUI for Android, iOS and MS-DOS (tools/gui/README.md)
 tools/isagen      the generators of committed Lisp, one Lisp file each, run by ctil --eval (tools/isagen/README.md)
 tools/*gen        the generators not yet in isagen (sdmgen, gcngen, mtlgen, sailscaf, costgen, ...)
 tests             ctest, mirroring src/ (tests/isa/ppc, tests/sys/ps3/lv2, tests/sys/ps1, ...)

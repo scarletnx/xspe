@@ -28,4 +28,4 @@ Guest and host ISA model for the Ubicom IP2022 / IP2022EXT 8-bit data / 16-bit i
 
 ## Tests & Auto Recompiler
 
-- `tests/isa/ip2k/sem.lisp`, `prog.lisp`, and `m68k_recomp.lisp` (verifying `ctil --eval`, `ctil --emit` + Clang C99, and `m68k -> IP2K` auto recompiler SAT proofs + execution parity).
+- `tests/isa/ip2k/sem.lisp`, `prog.lisp`, and `m68k_recomp.lisp` (verifying `ctil --eval`, `ctil --emit` C99 lowering, and `m68k -> IP2K` auto recompiler SAT proofs + execution parity).

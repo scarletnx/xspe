@@ -592,23 +592,24 @@ A guest ISA needs, beyond the shared description:
 ## As a host
 
 A CPU host needs five things before a build can select it with
-`-DXSPE_HOST=<isa>`. One is its declaration, `src/isa/<isa>/cpuhost.cmake`.
+`-DXSPE_HOST=<isa>` (plus `-DXSPE_KIT_CC=cc` when `<isa>` is not the building
+machine's CPU, because the default `XSPE_KIT_CC=xcc` emits ahead-of-time objects
+for the building CPU). One is its declaration, `src/isa/<isa>/cpuhost.cmake`.
 `src/files.cmake` checks for them and lists the ones
 missing in a configure warning (`XSPE_HOST_MISSING`); the emulator binary is
 then not built, while the descriptions and all their tests still are:
 
 ```
-$ cmake -S . -B build-rv64 -G Ninja -DXSPE_HOST=rv64
-CMake Warning at src/files.cmake:105 (message):
-  XSPE_HOST=rv64 is not a complete CPU host yet; it lacks
+$ cmake -S . -B build-mips -G Ninja -DXSPE_KIT_CC=cc -DXSPE_HOST=mips
+CMake Warning at src/files.cmake:78 (message):
+  XSPE_HOST=mips is not a complete CPU host yet; it lacks
 
-    - an isel pair for a guest of ps3 (src/isel/<guest>rv64.lisp, guests: ppc spu rsx, docs/isel.md)
-    - a recompiler (its host layer, and src/rec/<guest>rv64m.lisp and <guest>rv64.lisp, docs/rec.md)
+    - a CPU host declaration (src/isa/mips/cpuhost.cmake, docs/isa.md)
 
   The emulator binary is not built; the descriptions and their tests are.
   See docs/isa.md.
 ...
--- XSPE_HOST=rv64 is incomplete: the emulator binary is not built
+-- XSPE_HOST=mips is incomplete: the emulator binary is not built
 ```
 
 A machine whose guests run only in their interpreters (a new machine

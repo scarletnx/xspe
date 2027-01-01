@@ -39,7 +39,11 @@ Harness in `~/.cache/ctildod` on fbsd-srv: `runkit.sh` (the kit step with any ct
 
 [tools/xcc/README.md](../../tools/xcc/README.md), "The cc command line".
 
-See [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https://github.com/scarletnx/xspe/issues/967) for self-hosting `ctil` with `xcc`.
+`XSPE_KIT_CC=xcc` (`xcc --native --exe` + `cbcaot`) is now the default kit compiler on supported native hosts
+(`x86-64`, `AArch64` and `RISC-V 64` Unix, `x86-64` and `AArch64` Windows); `-DCMAKE_C_COMPILER=<path>/xcc` compiles
+and links the whole kit with `xcc`'s self-contained C library and zero host system C libraries. See
+[#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https://github.com/scarletnx/xspe/issues/967) for
+self-hosting `ctil` and the build's tools with `xcc` (`XSPE_TOOLS_CC=xcc`).
 
 Found while the [cross-compiler guide](../guides/cross-compiler.md) was written:
 

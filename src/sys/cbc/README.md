@@ -4,7 +4,9 @@ Package `SYS.CBC.MAIN` (uses `CL`, `CORE`, `LIB`, `ISA.CBC` and `RUN`). The C bi
 `tools/xcc` lowers C to; this machine runs one such program, as a process runs one: its words recompiled onto the
 CPU host (`src/isel/cbcx86.lisp`, `src/rec/cbcx86.lisp`), its system calls (`sys`, `src/isa/cbc/sys.lisp`)
 answered by the platform's resolute, its exit status the binary's. `-DXSPE_MACHINE=cbc` makes a binary of it
-(docs/run.md, "The C bitcode"). It is how xspe runs C it compiled itself: `ctil` built by `xcc` (#214).
+(docs/run.md, "The C bitcode"); `xcc --native --exe` and `tools/cbcaot` (`src/rec/aot.lisp`) compile the same bitcode
+ahead of time, which is how every kit's `kit.c` is compiled by default (`XSPE_KIT_CC=xcc`) and how xspe builds its own
+tools (`XSPE_TOOLS_CC=xcc`, #214).
 
 | File | Contents |
 |---|---|

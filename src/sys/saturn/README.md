@@ -76,8 +76,8 @@ cmake -B build-saturn -G Ninja -DXSPE_MACHINE=saturn -DXSPE_ENABLE_TESTING=ON
 cmake --build build-saturn --target kit.saturn.sh2.hle
 ctest --test-dir build-saturn -R '^(saturn_.*|lower_saturn_.*)$' --output-on-failure
 
-# PS3 GameOS (LV2, Cell PPU big-endian, lv2_rsx scanout, lv2_audio, lv2_pad)
-cmake -B build-saturn-lv2 -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=lv2 -DXSPE_MACHINE=saturn -DXSPE_GPU=sw
+# PS3 GameOS (LV2, Cell PPU big-endian, lv2_rsx scanout, lv2_audio, lv2_pad; uses clang + ld.lld via -DXSPE_KIT_CC=cc)
+cmake -B build-saturn-lv2 -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_KIT_CC=cc -DXSPE_PLATFORM=lv2 -DXSPE_MACHINE=saturn -DXSPE_GPU=sw
 cmake --build build-saturn-lv2 --target kit
 ```
 
