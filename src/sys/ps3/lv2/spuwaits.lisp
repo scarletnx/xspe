@@ -1,6 +1,9 @@
 ;;;; spuwaits.lisp - SPU wait-turn proof and multi-line wait: one turn proved, the others counted or slept.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
+;;;; Written by hand, for the SPU alone: the cycle finder, the places' backoff, the lines read and the clock's rule. Wanted
+;;;; is DEFINE-WAIT-TURN with its state by unit, memory that is read as an input, and a declared clock (#6839).
+;;;;
 ;;;; An SPU with no work often polls main memory via MFC GET into a local-store buffer and reads its
 ;;;; decrementer once per turn across calls and several blocks. Following core/waitturn.lisp (Brent's
 ;;;; cycle finder and per-PC exponential backoff, kept per SPU slot so host threads never collide):
@@ -673,18 +676,18 @@
       (or (<= rem 80) (<= rem-us late-us)))))
 
 (defun spu-wait-dec-usec (slot cpu)
-  "Max sleep duration in microseconds for SLOT's proved wait-turn sleep: bounded by 1000 us (recheck for plain
-   PPU/RSX stores) and strictly before the decrementer passes 0."
+  "Max sleep duration in microseconds for SLOT's proved wait-turn sleep: bounded by SPU-LR-RECHECK-USEC (the look for
+   plain PPU/RSX stores, which wake nobody) and strictly before the decrementer passes 0."
   (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu))
   (if (not (spu-wait-dec-tracked-p slot cpu))
-      1000
+      spu-lr-recheck-usec
       (let* ((rem (spu-wait-dec-rem-ticks slot cpu))
              (late-us (floor (+ (host-wait-late) 999) 1000))
              (rem-us (floor (* (wrap 64 rem) 1000000) +ppu-timebase-hz+)))
         (declare (type (unsigned-byte 64) rem late-us rem-us))
         (if (or (<= rem 80) (<= rem-us late-us))
             1
-            (min 1000 (max 1 (- rem-us late-us)))))))
+            (min spu-lr-recheck-usec (max 1 (- rem-us late-us)))))))
 
 (defun spu-wait-wake-needed-p (slot cpu)
   "True when any wake source (watched line changed, external LS write, mailbox/signal/event/interrupt,

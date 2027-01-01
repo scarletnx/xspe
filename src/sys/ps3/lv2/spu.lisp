@@ -871,7 +871,7 @@
         (rsx-signal-due-check)))
   (= *rsx-spu-owed* 0))
 
-(defconstant spu-lr-recheck-usec 1000) ; fallback look for a PPU plain store breaking a watched reservation
+(defconstant spu-lr-recheck-usec 1000) ; fallback look for a PPU plain store to a watched line (a reservation's or a proved wait's)
 
 (defun spu-dec-recheck-usec (cpu)
   "Microseconds until CPU's running decrementer underflows (at least 1), or
