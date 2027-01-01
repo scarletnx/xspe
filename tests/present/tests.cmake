@@ -384,6 +384,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DINPUT=${present_lisp_pinned};${present_t}/rttreuse.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_rttreusegpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rttreusegpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_rttreusegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    # target format switch at the same address with concurrent SPU writes: GPU-to-GPU recast + SPU overlay (rsxrecast.lisp)
+    add_test(NAME present_rsxrecast
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_rsxrecast.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_lisp_pinned};${present_t}/rsxrecast.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_rsxrecast.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsxrecast -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_rsxrecast PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # surfaces that the RSX and the SPUs work on in turn, in rows and in tile regions: the words in memory (rsxshared.lisp)
     add_test(NAME present_rsxshared
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_rsxshared.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
@@ -526,7 +533,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vkgfx_disk_cache -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_vkgfx_disk_cache PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     foreach(_t present_gpu present_interleavegpu present_reusegpu present_rsxzpass_vk present_rsxpoint
-            present_rttreusegpu present_rsxshared present_cpuflipgpu present_targetevictgpu
+            present_rttreusegpu present_rsxrecast present_rsxshared present_cpuflipgpu present_targetevictgpu
             present_cubetargetgpu present_texatlasgpu present_constsgpu present_indicesgpu present_texgpu
             present_texbc present_texbc_native present_cleargpu present_viewgpu present_vkgfx_disk_cache)
         set_property(GLOBAL PROPERTY xspe_input_${_t} "${present_lisp_pinned}")

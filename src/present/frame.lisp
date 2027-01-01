@@ -1064,9 +1064,12 @@
   (when (< image (present-max-images)) (setf (aref (pr-sampled p) image) 0))
   nil)
 
-(defun present-target-layers (p address width height format layers)
-  "the image of the surface at ADDRESS with at least LAYERS array layers -> its number, 0 when it cannot be made"
-  (declare (type present p) (type u64 address) (type u32 width height format layers))
+(defun present-target-layers-swap (p address width height format layers keep-img)
+  "the image of the surface at ADDRESS with at least LAYERS array layers -> (values image deferred-old).
+   Allocates the new image before releasing any replaced image; when KEEP-IMG is non-zero, never reuses
+   or evicts KEEP-IMG's slot (returning (values 0 0) if the table is full and KEEP-IMG is the oldest victim)
+   so KEEP-IMG stays live and intact in its slot until the caller decides whether to drop it."
+  (declare (type present p) (type u64 address) (type u32 width height format layers keep-img))
   (let* ((need (max 1 layers))
          (slot (present-target-find-slot p address width height format))
          (same-desc (if (>= slot 0) 1 0))
@@ -1074,19 +1077,24 @@
     (declare (type u32 need vkfmt) (type s32 slot) (type u1 same-desc))
     (when (and (>= slot 0) (>= (aref (pr-target-layers p) slot) need))
       (present-target-used p slot)
-      (return-from present-target-layers (aref (pr-target-image p) slot)))
+      (return-from present-target-layers-swap (values (aref (pr-target-image p) slot) 0)))
     (when (= vkfmt 0)
       (present-no-format p width height format)
-      (return-from present-target-layers 0))
+      (return-from present-target-layers-swap (values 0 0)))
+    ;; a new image's layout moves in the frame's commands: not inside a rendering; materialize deferred clears first
+    (present-end-pass p)
     ;; Reuse an existing non-attached slot at the same guest ADDRESS when dims/format changed
-    ;; (matching DX12 rtcache-pick-slot so transient RT pool reuse never leaks duplicate slots).
+    ;; (matching DX12 rtcache-pick-slot so transient RT pool reuse never leaks duplicate slots),
+    ;; unless KEEP-IMG protects that slot from being overwritten.
     (when (< slot 0)
       (let ((at (present-target-at p address)))
         (declare (type u32 at))
         (when (/= at 0)
           (let* ((cand (- at 1))
                  (cimg (aref (pr-target-image p) cand))
-                 (busy 0))
+                 (busy (if (and (/= keep-img 0)
+                                (or (= cimg keep-img) (= (aref (pr-target-new p) cand) 1)))
+                           1 0)))
             (declare (type u32 cand cimg) (type u1 busy))
             (dotimes (k 8)
               (when (or (= (aref (pr-want-color p) k) cimg)
@@ -1097,44 +1105,45 @@
               (setq busy 1))
             (when (= busy 0)
               (setq slot cand))))))
-    ;; a new image's layout moves in the frame's commands: not inside a rendering
-    (present-end-pass p)
-    (when (>= slot 0)
-      (let ((old (aref (pr-target-image p) slot)))
-        (declare (type u32 old))
-        (present-target-image-gone p old)
-        (setf (pr-pass-cached p) 0)
-        (unless (= old 0)
-          (present-target-img-ht-remove p slot old)
-          (setf (aref (pr-target-image p) slot) 0)
-          (present-vkcache-invalidate-rt p old)
-          (let ((rs (rtcache-slot-of old)))
-            (declare (type u32 rs))
-            (when (< rs (+rtcache-entries+))
-              (present-rtcache-evicted rs)
-              (rtcache-clear-slot *rtcache* rs)))
-          (when (= same-desc 1)
-            (setf (pr-target-relayered p) (wrap 32 (+ (pr-target-relayered p) 1))))
-          (host-vkp-image-free old))))
+    ;; Refuse allocation if the table is full and storing would evict KEEP-IMG.
+    (when (and (< slot 0) (/= keep-img 0)
+               (>= (pr-target-count p) (present-targets))
+               (= (aref (pr-target-image p) (present-target-oldest p)) keep-img))
+      (return-from present-target-layers-swap (values 0 0)))
     (let ((image (if (<= need 1)
                      (host-vkp-image width height vkfmt)
-                     (host-vkp-image-layers width height vkfmt need))))
-      (declare (type u32 image))
+                     (host-vkp-image-layers width height vkfmt need)))
+          (deferred 0))
+      (declare (type u32 image deferred))
       (when (= image 0)
-        (when (>= slot 0)
-          (let ((old-addr (aref (pr-target-address p) slot)))
-            (declare (type u64 old-addr))
-            (unless (= old-addr 0) (present-target-ht-remove p slot old-addr)))
-          (when (= (pr-target-last p) slot) (setf (pr-target-last p) (present-targets)))
-          (setf (aref (pr-target-image p) slot) 0 (aref (pr-target-address p) slot) 0 (aref (pr-target-layers p) slot) 1))
-        (return-from present-target-layers 0))
+        (return-from present-target-layers-swap (values 0 0)))
       (if (>= slot 0)
-          (progn
+          (let ((old (aref (pr-target-image p) slot)))
+            (declare (type u32 old))
+            (present-target-image-gone p old)
+            (setf (pr-pass-cached p) 0)
+            (unless (= old 0)
+              (present-target-img-ht-remove p slot old)
+              (setf (aref (pr-target-image p) slot) 0)
+              (present-vkcache-invalidate-rt p old)
+              (let ((rs (rtcache-slot-of old)))
+                (declare (type u32 rs))
+                (when (< rs (+rtcache-entries+))
+                  (present-rtcache-evicted rs)
+                  (rtcache-clear-slot *rtcache* rs)))
+              (when (= same-desc 1)
+                (setf (pr-target-relayered p) (wrap 32 (+ (pr-target-relayered p) 1))))
+              (if (and (/= keep-img 0) (= old keep-img))
+                  (setq deferred old)
+                  (host-vkp-image-free old)))
             (setf (aref (pr-target-image p) slot) image
                   (aref (pr-target-width p) slot) width
                   (aref (pr-target-height p) slot) height
                   (aref (pr-target-format p) slot) format
                   (aref (pr-target-layers p) slot) need)
+            (when (= same-desc 0)
+              (setf (aref (pr-target-new p) slot) 0
+                    (aref (pr-target-pitch p) slot) 0))
             (present-target-used p slot)
             (present-target-img-ht-insert p slot image))
           (let ((evicted (present-target-store p address width height format image need)))
@@ -1149,13 +1158,22 @@
                   (rtcache-clear-slot *rtcache* rs))
                 (setf (pr-pass-cached p) 0)
                 (present-target-image-gone p evicted)
-                (host-vkp-image-free evicted)
+                (if (and (/= keep-img 0) (= evicted keep-img))
+                    (setq deferred evicted)
+                    (host-vkp-image-free evicted))
                 ;; If present-target-evicted flushed the active frame (setting pr-cb = 0),
                 ;; re-open a fresh frame so callers (present-pass, present-try-defer-clear,
                 ;; present-clear, present-prepare-targets) never see a null command buffer.
                 (when (and (= had-cb 1) (= (pr-cb p) 0))
                   (present-frame p))))))
-      image)))
+      (values image deferred))))
+
+(defun present-target-layers (p address width height format layers)
+  "the image of the surface at ADDRESS with at least LAYERS array layers -> its number, 0 when it cannot be made"
+  (declare (type present p) (type u64 address) (type u32 width height format layers))
+  (multiple-value-bind (image old) (present-target-layers-swap p address width height format layers 0)
+    (declare (type u32 image old) (ignore old))
+    image))
 
 (defun present-target (p address width height format)
   "the image of the surface at ADDRESS, of surface format FORMAT (a guest format code) -> its
@@ -1259,6 +1277,17 @@
           (rtcache-clear-slot *rtcache* rs)))
       (host-vkp-image-free image))
     (present-target-table-drop-slot p i))
+  nil)
+
+(defun present-target-drop-image (p image)
+  "Drop the render target slot holding IMAGE (if still resident in P's target table) and defer-free IMAGE."
+  (declare (type present p) (type u32 image))
+  (unless (= image 0)
+    (do-present-ht-probe (i (pr-target-img-ht p) (present-target-hash-bucket image)
+                          (present-target-ht-cap) (present-target-ht-mask) (present-targets))
+      (when (= (aref (pr-target-image p) i) image)
+        (present-target-drop p i)
+        (return))))
   nil)
 
 (defun present-target-forget (p address)

@@ -15,4 +15,4 @@ a wide target's copy: row 1 FF3A3B3C, row 9 00000000, beside row 1 00000000
 a wide target's copy: row 1 FF5A5B5C, row 9 FF6A6B6C, beside row 1 00000000
 a wide target's copy: row 1 FFAABBCC, row 9 FFAABBCC, beside row 1 00000000
 a wide target's copy: row 1 FF9A9B9C, row 9 FFAAABAC, beside row 1 00000000
-overwritten targets 4, skipped 0
+overwritten targets 5, skipped 0

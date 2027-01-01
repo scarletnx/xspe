@@ -110,7 +110,7 @@
     #:present-replay-pc #:present-replay-stage-cache
     #:present-replay-stage-inputs #:present-replay-stage-samplers #:present-replay-stage-aux
     #:present-replay-made #:present-replay-failed #:present-replay-untranslated
-    #:present-replay-no-format #:present-replay-tex-decoded
+    #:present-replay-no-format #:present-replay-tex-decoded #:present-replay-tex-recasts
     #:present-replay-add-untranslated #:present-replay-inc-failed
     #:present-replay-vp-up #:present-replay-vp-off #:present-replay-fp-up #:present-replay-fp-off
     #:present-replay-set-vp-cache #:present-replay-set-fp-cache
@@ -125,7 +125,9 @@
     #:present-replay-vertex-format-ok-p #:present-replay-upload-imm4 #:present-replay-bind-vertex-attr
     #:present-replay-topology #:present-replay-upload-indices #:present-replay-commit-draw
     #:present-replay-patch-begin #:present-replay-patch-texels #:present-replay-patch-row
-    #:present-replay-patch-flush #:present-replay-target-containing #:present-replay-target-at-for
+    #:present-replay-patch-flush #:present-replay-recast-geom #:present-replay-dirty-color-target
+    #:present-replay-target-recast #:present-replay-texture-recast
+    #:present-replay-target-containing #:present-replay-target-at-for
     #:present-replay-record-readback #:present-replay-mark-target
     #:present-replay-forget-mark #:present-replay-target-current-p
     #:present-replay-invalidate-rect #:present-rows-overlap #:present-targets #:present-replay-overwritten

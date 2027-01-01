@@ -392,6 +392,280 @@
           (setf (ppt-x c) x (ppt-y c) y (ppt-w c) w (ppt-h c) 1 (ppt-from c) (- (ppt-at c) (* w (ppt-host c)))))))
   nil)
 
+(defun present-replay-gcd-u32 (a b)
+  (declare (type u32 a b))
+  (let ((x a) (y b))
+    (declare (type u32 x y))
+    (loop while (/= y 0)
+          do (let ((r (mod x y)))
+               (declare (type u32 r))
+               (setq x y y r)))
+    x))
+
+(defun present-replay-recast-geom (old-w old-h old-hbpp old-pitch new-w new-h new-hbpp new-pitch need-align4 allow-packed)
+  "Byte-reinterpretation rectangle from (OLD-W, OLD-H, OLD-HBPP, OLD-PITCH) into (NEW-W, NEW-H, NEW-HBPP, NEW-PITCH)
+   -> (values copy-old-w copy-old-h copy-new-w copy-new-h), all 0 when layouts do not share a direct linear copy.
+   NEED-ALIGN4 1 requires copied byte extents to be 4-byte multiples; ALLOW-PACKED 1 enables Case 2 (both packed)."
+  (declare (type u32 old-w old-h old-hbpp old-pitch new-w new-h new-hbpp new-pitch)
+           (type u1 need-align4 allow-packed))
+  (when (or (= old-w 0) (= old-h 0) (= old-hbpp 0) (= new-w 0) (= new-h 0) (= new-hbpp 0))
+    (return-from present-replay-recast-geom (values 0 0 0 0)))
+  (let* ((old-row64 (* (the u64 old-w) (the u64 old-hbpp)))
+         (old-stride64 (max (the u64 old-pitch) old-row64))
+         (new-row64 (* (the u64 new-w) (the u64 new-hbpp)))
+         (new-stride64 (max (the u64 new-pitch) new-row64)))
+    (declare (type u64 old-row64 old-stride64 new-row64 new-stride64))
+    ;; Case 1: identical row stride (handles both linear and tiled same-stride format changes)
+    (when (= old-stride64 new-stride64)
+      (let* ((g (present-replay-gcd-u32 old-hbpp new-hbpp))
+             (lcm0 (* (floor old-hbpp (max 1 g)) new-hbpp))
+             (step (if (= need-align4 1)
+                       (* (floor lcm0 (max 1 (present-replay-gcd-u32 lcm0 4))) 4)
+                       lcm0))
+             (min-row (min old-row64 new-row64))
+             (row-bytes (- min-row (mod min-row (max 1 step)))))
+        (declare (type u32 g lcm0 step) (type u64 min-row row-bytes))
+        (when (> row-bytes 0)
+          (let ((cow (wrap 32 (floor row-bytes old-hbpp)))
+                (cnw (wrap 32 (floor row-bytes new-hbpp)))
+                (ch (min old-h new-h)))
+            (declare (type u32 cow cnw ch))
+            (when (and (> cow 0) (> cnw 0) (> ch 0))
+              (return-from present-replay-recast-geom (values cow ch cnw ch))))))
+      (return-from present-replay-recast-geom (values 0 0 0 0)))
+    ;; Case 2: both surfaces tightly packed in linear memory
+    (when (and (= allow-packed 1) (= old-stride64 old-row64) (= new-stride64 new-row64))
+      (let ((old-total (* old-row64 (the u64 old-h)))
+            (new-total (* new-row64 (the u64 new-h))))
+        (declare (type u64 old-total new-total))
+        (if (>= old-total new-total)
+            (when (and (= (mod new-total old-row64) 0)
+                       (or (= need-align4 0) (= (mod new-total 4) 0)))
+              (let ((coh (wrap 32 (floor new-total old-row64))))
+                (declare (type u32 coh))
+                (when (and (> coh 0) (<= coh old-h))
+                  (return-from present-replay-recast-geom (values old-w coh new-w new-h)))))
+            (let* ((cnh64 (floor old-total new-row64))
+                   (copy-bytes (* cnh64 new-row64)))
+              (declare (type u64 cnh64 copy-bytes))
+              (when (and (> cnh64 0) (<= cnh64 new-h)
+                         (= (mod copy-bytes old-row64) 0)
+                         (or (= need-align4 0) (= (mod copy-bytes 4) 0)))
+                (let ((coh (wrap 32 (floor copy-bytes old-row64)))
+                      (cnh (wrap 32 cnh64)))
+                  (declare (type u32 coh cnh))
+                  (when (and (> coh 0) (<= coh old-h))
+                    (return-from present-replay-recast-geom (values old-w coh new-w cnh)))))))))
+    (values 0 0 0 0)))
+
+(defun present-replay-dirty-color-target (p address)
+  "Find the most recently used live dirty colour render target at ADDRESS (wrap-safe stamp age)
+   -> (values slot+1 best-age), or (values 0 #xFFFFFFFF) for none."
+  (declare (type present p) (type u64 address))
+  (let ((old-slot 0) (best-age #xFFFFFFFF) (stamp (pr-target-stamp p)))
+    (declare (type u32 old-slot best-age stamp))
+    (unless (= address 0)
+      (do-present-ht-probe (i (pr-target-ht p) (present-target-hash-bucket address)
+                            (present-target-ht-cap) (present-target-ht-mask) (present-targets)
+                            :on-step (setf (pr-target-probe-steps p) (+ (pr-target-probe-steps p) 1)))
+        (when (and (= (aref (pr-target-address p) i) address)
+                   (/= (aref (pr-target-image p) i) 0)
+                   (= (aref (pr-target-new p) i) 1)
+                   (not (rh-depth-format-p (rh-surface-format (aref (pr-target-format p) i)))))
+          (let ((age (wrap 32 (- stamp (aref (pr-target-use p) i)))))
+            (declare (type u32 age))
+            (when (or (= old-slot 0) (< age best-age))
+              (setq old-slot (+ i 1) best-age age))))))
+    (values old-slot best-age)))
+
+(defun present-replay-newer-overlap-p (p oi best-age address old-stride old-row coh new-stride new-row cnh)
+  "1 when any live dirty target K /= OI newer than BEST-AGE (wrap-safe) overlaps the source or destination region
+   at ADDRESS, else 0."
+  (declare (type present p) (type u32 oi best-age old-stride old-row coh new-stride new-row cnh) (type u64 address))
+  (let ((stamp (pr-target-stamp p)))
+    (declare (type u32 stamp))
+    (dotimes (k (pr-target-count p) 0)
+      (when (and (/= k oi)
+                 (/= (aref (pr-target-address p) k) 0)
+                 (/= (aref (pr-target-image p) k) 0)
+                 (= (aref (pr-target-new p) k) 1)
+                 (< (wrap 32 (- stamp (aref (pr-target-use p) k))) best-age))
+        (let* ((ka (aref (pr-target-address p) k))
+               (kf (aref (pr-target-format p) k))
+               (kb (rh-format-host-bytes kf :color))
+               (krow (* (aref (pr-target-width p) k) (if (> kb 0) kb 4)))
+               (kpitch (aref (pr-target-pitch p) k))
+               (kh (aref (pr-target-height p) k)))
+          (declare (type u64 ka) (type u32 kf kb krow kpitch kh))
+          (when (or (/= (present-rows-overlap address new-stride new-row cnh ka kpitch krow kh) 0)
+                    (/= (present-rows-overlap address old-stride old-row coh ka kpitch krow kh) 0))
+            (return-from present-replay-newer-overlap-p 1)))))))
+
+(defun present-replay-target-recast (p address width height format pitch allow-packed)
+  "When a dirty colour target of another shape/format is already resident at ADDRESS and the host supports
+   GPU-to-GPU reinterpretation, create the replacement target (ADDRESS, WIDTH, HEIGHT, FORMAT) and initialize
+   its overlapping bytes directly on the GPU without writing the old image back to guest memory
+   -> (values image recast-w recast-h), or (values 0 0 0) when no GPU recast was performed (leaving any
+   existing target untouched for the caller)."
+  (declare (type present p) (type u64 address) (type u32 width height format pitch) (type u1 allow-packed))
+  (when (or (= (rh-recast-capable-p) 0) (= address 0)
+            (rh-depth-format-p (rh-surface-format format))
+            (/= (present-target-find p address width height format) 0))
+    (return-from present-replay-target-recast (values 0 0 0)))
+  (multiple-value-bind (old-slot best-age) (present-replay-dirty-color-target p address)
+    (declare (type u32 old-slot best-age))
+    (when (= old-slot 0)
+      (return-from present-replay-target-recast (values 0 0 0)))
+    (let* ((oi (- old-slot 1))
+           (old-img (aref (pr-target-image p) oi))
+           (old-w (aref (pr-target-width p) oi))
+           (old-h (aref (pr-target-height p) oi))
+           (old-fmt (aref (pr-target-format p) oi))
+           (old-pitch (aref (pr-target-pitch p) oi))
+           (old-off (aref (pr-target-offset p) oi))
+           (old-hbpp (rh-format-host-bytes old-fmt :color))
+           (old-xfm (rh-format-transform old-fmt :color))
+           (new-hbpp (rh-format-host-bytes format :color))
+           (new-xfm (rh-format-transform format :color)))
+      (declare (type u32 oi old-img old-w old-h old-fmt old-pitch old-off old-hbpp old-xfm new-hbpp new-xfm))
+      (when (or (= old-img 0) (= old-hbpp 0) (= new-hbpp 0) (= old-xfm 1) (= new-xfm 1))
+        (return-from present-replay-target-recast (values 0 0 0)))
+      (multiple-value-bind (cow coh cnw cnh)
+          (present-replay-recast-geom old-w old-h old-hbpp old-pitch
+                                      width height new-hbpp pitch
+                                      (if (= old-xfm new-xfm) 0 1) allow-packed)
+        (declare (type u32 cow coh cnw cnh))
+        ;; Require 100% of old-img to be covered by the recast (cow == old-w and coh == old-h):
+        ;; once the caller draws into the replacement target, PRESENT-TARGET-DRAWN clears pr-target-new
+        ;; on every other shape at ADDRESS, so any uncopied tail of old-img must fall back to rsx-give-rect.
+        (when (or (= cow 0) (= coh 0) (= cnw 0) (= cnh 0)
+                  (< cow old-w) (< coh old-h)
+                  (= (rh-recast-fits-p cow coh old-hbpp old-xfm new-xfm) 0))
+          (return-from present-replay-target-recast (values 0 0 0)))
+        ;; Decline recast if any newer dirty target k /= oi overlaps the recasted source or destination region
+        ;; (e.g. a sub-surface drawn at address + offset after old-slot); rsx-give-rect will order both cleanly.
+        (let ((new-row (* cnw new-hbpp))
+              (new-stride (max pitch (* width new-hbpp)))
+              (old-row (* cow old-hbpp))
+              (old-stride (max old-pitch (* old-w old-hbpp))))
+          (declare (type u32 new-row new-stride old-row old-stride))
+          (when (/= (present-replay-newer-overlap-p p oi best-age address old-stride old-row coh
+                                                    new-stride new-row cnh)
+                    0)
+            (return-from present-replay-target-recast (values 0 0 0))))
+        ;; Allocate the new target in its own slot while keeping old-img untouched in old-slot.
+        (multiple-value-bind (image deferred-old) (rh-target-swap p address width height format old-img)
+          (declare (type u32 image deferred-old))
+          (when (= image 0)
+            (unless (= deferred-old 0) (rh-image-free deferred-old))
+            (return-from present-replay-target-recast (values 0 0 0)))
+          (if (and (/= old-img image)
+                   (= (rh-recast-image p old-img cow coh old-hbpp old-xfm
+                                       image cnw cnh new-hbpp new-xfm) 1))
+              (progn
+                ;; 100% of old-img was copied into image; release any deferred replacement, drop old-img,
+                ;; and propagate dirty state + pitch onto the replacement slot so every reader (rsx-sync-rect,
+                ;; rsx-give-owed, cross-bpp texture recast) sees it even if the upcoming draw is skipped.
+                (unless (= deferred-old 0)
+                  (rh-image-free deferred-old))
+                (when (and (/= old-img image) (/= deferred-old old-img))
+                  (rh-target-drop-image p old-img))
+                (let ((nslot (present-target-find-slot p address width height format)))
+                  (declare (type s32 nslot))
+                  (when (>= nslot 0)
+                    (setf (aref (pr-target-new p) nslot) 1
+                          (aref (pr-target-pitch p) nslot) pitch
+                          (aref (pr-target-offset p) nslot) old-off)))
+                (values image cnw cnh))
+              (progn
+                ;; Recast failed: drop the newly allocated image and keep old-img intact for fallback.
+                (unless (= deferred-old 0) (rh-image-free deferred-old))
+                (when (/= image old-img)
+                  (rh-target-drop-image p image))
+                (values 0 0 0))))))))
+
+(defun present-replay-texture-recast (p g u allow-gpu)
+  "When 2D linear texture unit U samples ADDRESS at a different texel size than a live dirty colour target
+   resident there, reinterpret the target directly on GPU into a pair-cache texture image keyed by the
+   target's draw stamp -> pair-cache slot + 1, or 0 to fall back (caller writes back before guest read)."
+  (declare (type present p) (type gfx g) (type u8 u) (type u1 allow-gpu))
+  (let* ((address (gfx-ref g texture u address))
+         (tcode (gfx-ref g texture u format))
+         (tw (gfx-ref g texture u width))
+         (th (gfx-ref g texture u height))
+         (tpitch (gfx-ref g texture u pitch)))
+    (declare (type u64 address) (type u32 tcode tw th tpitch))
+    (when (or (= (rh-recast-capable-p) 0) (= allow-gpu 0) (= address 0)
+              (/= (gfx-ref g texture u enable) 1)
+              (/= (gfx-ref g texture u levels) 1)
+              (/= (gfx-ref g texture u border) 0)
+              (/= (gfx-ref g texture u layout) (gfx-code texture-layout linear))
+              (= (present-replay-texel-bytes tcode) 0))
+      (return-from present-replay-texture-recast 0))
+    (multiple-value-bind (old-slot best-age) (present-replay-dirty-color-target p address)
+      (declare (type u32 old-slot best-age))
+      (when (= old-slot 0)
+        (return-from present-replay-texture-recast 0))
+      (let* ((oi (- old-slot 1))
+             (old-img (aref (pr-target-image p) oi))
+             (old-w (aref (pr-target-width p) oi))
+             (old-h (aref (pr-target-height p) oi))
+             (old-fmt (aref (pr-target-format p) oi))
+             (old-pitch (aref (pr-target-pitch p) oi))
+             (old-hbpp (rh-format-host-bytes old-fmt :color))
+             (old-xfm (rh-format-transform old-fmt :color))
+             (hf (rh-format-of tcode :texture))
+             (new-hbpp (rh-format-host-bytes tcode :texture))
+             (new-xfm (rh-format-transform tcode :texture)))
+        (declare (type u32 oi old-img old-w old-h old-fmt old-pitch old-hbpp old-xfm hf new-hbpp new-xfm))
+        (when (or (= old-img 0) (= hf 0) (rh-depth-format-p hf)
+                  (= old-hbpp 0) (= new-hbpp 0) (= old-xfm 1) (= new-xfm 1))
+          (return-from present-replay-texture-recast 0))
+        (multiple-value-bind (cow coh cnw cnh)
+            (present-replay-recast-geom old-w old-h old-hbpp old-pitch
+                                        tw th new-hbpp tpitch
+                                        (if (= old-xfm new-xfm) 0 1) 1)
+          (declare (type u32 cow coh cnw cnh))
+          (when (or (= cow 0) (= coh 0) (/= cnw tw) (/= cnh th)
+                    (= (rh-recast-fits-p cow coh old-hbpp old-xfm new-xfm) 0))
+            (return-from present-replay-texture-recast 0))
+          (let ((new-row (* cnw new-hbpp))
+                (new-stride (max tpitch (* tw new-hbpp)))
+                (old-row (* cow old-hbpp))
+                (old-stride (max old-pitch (* old-w old-hbpp))))
+            (declare (type u32 new-row new-stride old-row old-stride))
+            (when (/= (present-replay-newer-overlap-p p oi best-age address old-stride old-row coh
+                                                      new-stride new-row cnh)
+                      0)
+              (return-from present-replay-texture-recast 0)))
+          (when (= (present-replay-target-current-p address) 0)
+            (return-from present-replay-texture-recast 0))
+          (let ((pc (rp-pc (rh-ctx)))
+                (ok 1))
+            (declare (type u1 ok))
+            (let ((entry
+                    (pair-texture-ensure
+                        (pc p address
+                         (present-mix (present-replay-texture-key g u) (logior (ash hf 32) #x524543))
+                         (+ (pr-frames p) 1) image slot
+                         :check-once nil :return-slot t :format hf :w tw :h th :layers 1 :levels 1
+                         :flags (if (= (rh-srgb-format hf) 0) 0 4)
+                         :hash-form (present-mix (present-mix (logior (aref (pr-target-use p) oi) (ash old-img 32))
+                                                              (rh-image-gen old-img))
+                                                 (logior old-fmt (ash old-pitch 32)))
+                         :on-upload-hit
+                         (if (= (rh-recast-image p old-img cow coh old-hbpp old-xfm
+                                                 image tw th new-hbpp new-xfm) 1)
+                             (setf (rp-tex-recasts (rh-ctx)) (wrap 32 (+ (rp-tex-recasts (rh-ctx)) 1)))
+                             (progn (present-replay-texture-again pc slot) (setq ok 0)))
+                         :on-upload-new
+                         (if (= (rh-recast-image p old-img cow coh old-hbpp old-xfm
+                                                 image tw th new-hbpp new-xfm) 1)
+                             (setf (rp-tex-recasts (rh-ctx)) (wrap 32 (+ (rp-tex-recasts (rh-ctx)) 1)))
+                             (progn (present-replay-texture-again pc slot) (setq ok 0)))))))
+              (declare (type u32 entry))
+              (if (= ok 1) entry 0))))))))
+
 (defmacro present-replay-target-containing ((p address code-var) format-bytes-form)
   "slot + 1 of the colour target that a write-back would store over ADDRESS, or 0: one the GPU wrote since its last
    write-back, its rows as far apart as in guest memory. What lies between its rows is not its own: another target
@@ -862,14 +1136,14 @@
 
 (defmacro present-replay-prepare-gfx-unit
     ((p g u ch-var &key depth-fmt-form rtt-channel-form ensure-tex-form face-bytes-form level-offset-fn
-                      levels-upload))
+                      levels-upload (allow-tex-recast 1) sync-dirty-rt))
   "Prepare unit U's view, sampler (normalised), and layout into the pair-cache (dummy, RTT with self-read, an image of
-   what was drawn of its faces and levels, or cached texture)."
+   what was drawn of its faces and levels, a cross-bpp GPU recast of a live dirty target, or cached texture)."
   (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (pc (gensym "PC"))
         (kind (gensym "KIND")) (shadow (gensym "SHD")) (tcode (gensym "TC")) (wd (gensym "WD")) (tgt (gensym "TGT"))
         (img (gensym "IMG")) (hf (gensym "HF")) (depth (gensym "DEP")) (byv (gensym "BYV"))
         (vv0 (gensym "VV0")) (vv (gensym "VV")) (self (gensym "SELF")) (entry (gensym "ENT")) (cube (gensym "CUBE"))
-        (flat (gensym "FLAT")) (cent (gensym "CENT")))
+        (flat (gensym "FLAT")) (cent (gensym "CENT")) (rent (gensym "RENT")) (ds (gensym "DS")) (da (gensym "DA")))
     `(let* ((,pv ,p) (,gv ,g) (,uv ,u) (,pc (rp-pc (rh-ctx)))
             (,kind (gfx-ref ,gv texture ,uv kind)) (,shadow (present-replay-texture-shadow-p ,gv ,uv))
             (,tcode (gfx-ref ,gv texture ,uv format))
@@ -882,7 +1156,10 @@
             (,tgt (if (and ,flat (= ,cube 0)) (present-replay-texture-target ,pv ,gv ,uv ,wd) 0))
             (,cent (if (= ,cube 0)
                        0
-                       (present-replay-levels-image (,pv ,gv ,uv ,cube) ,ensure-tex-form ,levels-upload))))
+                       (present-replay-levels-image (,pv ,gv ,uv ,cube) ,ensure-tex-form ,levels-upload)))
+            (,rent (if (and (= (gfx-ref ,gv texture ,uv enable) 1) ,flat (= ,tgt 0) (= ,cent 0) (= ,wd 0))
+                       (present-replay-texture-recast ,pv ,gv ,uv ,allow-tex-recast)
+                       0)))
        (cond ((or (= (gfx-ref ,gv texture ,uv enable) 0) (= ,kind (gfx-code texture-kind none)))
               (setf (aref (pc-views ,pc) ,uv) (present-replay-dummy ,pv ,kind)
                     (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled)))
@@ -924,7 +1201,33 @@
                       (setf (pc-tex-rtt ,pc) (+ (pc-tex-rtt ,pc) 1)
                             (aref (pc-views ,pc) ,uv) ,vv0
                             (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled))))))
+             ((/= ,rent 0)
+              (let* ((,hf (aref (pc-tex-format ,pc) (- ,rent 1)))
+                     (,byv (present-replay-srgb-by-view ,gv ,uv))
+                     (,vv (pair-view-of ,pc ,pv (aref (pc-tex-image ,pc) (- ,rent 1))
+                                        (if (and (/= ,byv 0) (/= (rh-srgb-format ,hf) 0)) (rh-srgb-format ,hf) ,hf)
+                                        (rh-view-2d)
+                                        (present-replay-swizzle-word (,tcode ,gv ,uv 0 ,ch-var) ,rtt-channel-form)
+                                        (rh-aspect 0 0) 1 1)))
+                (declare (type u64 ,vv))
+                (if (= ,vv 0)
+                    (setf (aref (pc-views ,pc) ,uv) (present-replay-dummy ,pv ,kind)
+                          (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled))
+                    (setf (pc-tex-rtt ,pc) (+ (pc-tex-rtt ,pc) 1)
+                          (aref (pc-views ,pc) ,uv) ,vv
+                          (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled)))))
              (t
+              ,@(when sync-dirty-rt
+                  (let ((svar (first (first sync-dirty-rt)))
+                        (sbody (second sync-dirty-rt)))
+                    `((multiple-value-bind (,ds ,da)
+                          (present-replay-dirty-color-target ,pv (gfx-ref ,gv texture ,uv address))
+                        (declare (type u32 ,ds ,da) (ignore ,da))
+                        (unless (= ,ds 0)
+                          (let ((,svar ,ds))
+                            (declare (type u32 ,svar))
+                            (unless (= ,sbody 0)
+                              (pair-textures-stale ,pc))))))))
               (let ((,entry ,ensure-tex-form))
                 (if (= ,entry 0)
                     (setf (aref (pc-views ,pc) ,uv) (present-replay-dummy ,pv ,kind)
@@ -971,6 +1274,7 @@
 (defun present-replay-untranslated () (rp-untranslated (rh-ctx)))
 (defun present-replay-no-format () (texrefusal-count (rp-refusal (rh-ctx))))
 (defun present-replay-tex-decoded () (rp-tex-decoded (rh-ctx)))
+(defun present-replay-tex-recasts () (rp-tex-recasts (rh-ctx)))
 
 (defun present-replay-add-untranslated (n)
   (declare (type u32 n))

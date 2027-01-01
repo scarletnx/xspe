@@ -11,7 +11,7 @@
     #:present-note-depth-clip-control #:*present-depth-clip-control-dropped* #:*present-depth-clip-control-said*
     #:texrefusal-count #:texrefusal-said
     #:present-sampler-key #:present-surface-vk-format
-    #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-pair-reset #:present-target-forget #:present-prepare-targets
+    #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-pair-reset #:present-target-forget #:present-target-layers-swap #:present-target-drop-image #:present-prepare-targets
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
     #:present-read-rect #:present-read-rect-enqueue #:present-read-rect-enqueue-active #:present-read-flush-wait
     #:present-read-depth-stencil-rect #:present-read-image-wait
@@ -346,10 +346,10 @@
     #:+texrepack-stencil4+ #:+texrepack-stencil8+
     #:+texrepack-ds-s8z24+ #:+texrepack-ds-z24+
     #:+texrepack-bswap32+ #:+texrepack-bswap16+
-    #:+texrepack-rgb8-rgba8+ #:+texrepack-rgba-bgra+
+    #:+texrepack-rgb8-rgba8+ #:+texrepack-rgba-bgra+ #:+texrepack-hswap32+
     #:texrepackgrv-ds-mode-of-comps #:texrepackgrv-body
     #:texrepackgrv-close #:texrepackgrv-reset #:texrepackgrv-pipeline-of
-    #:present-gpu-texrepack #:present-gpu-texrepack-buf #:*present-texrepack-gpu-dispatches*
+    #:present-gpu-texrepack #:present-gpu-texrepack-buf #:present-gpu-recast-fits-p #:present-gpu-recast-image #:*present-texrepack-gpu-dispatches*
     #:host-vkp-copy-image-to-upload #:host-vkp-copy-ssbo-to-upload
     ;; shared core:grv GPU-first DMA compute shader (dmagrv.lisp, detile.lisp)
     #:+dma-mode-pitch2d+ #:+dma-mode-bl2bl+ #:+dma-mode-fill-lin+ #:+dma-mode-fill-bl+
@@ -398,7 +398,7 @@
     #:present-replay-pc #:present-replay-stage-cache
     #:present-replay-stage-inputs #:present-replay-stage-samplers #:present-replay-stage-aux
     #:present-replay-made #:present-replay-failed #:present-replay-untranslated
-    #:present-replay-no-format #:present-replay-tex-decoded
+    #:present-replay-no-format #:present-replay-tex-decoded #:present-replay-tex-recasts
     #:present-replay-add-untranslated #:present-replay-inc-failed
     #:present-replay-vp-up #:present-replay-vp-off #:present-replay-fp-up #:present-replay-fp-off
     #:present-replay-set-vp-cache #:present-replay-set-fp-cache
@@ -413,7 +413,9 @@
     #:present-replay-vertex-format-ok-p #:present-replay-upload-imm4 #:present-replay-bind-vertex-attr
     #:present-replay-topology #:present-replay-upload-indices #:present-replay-commit-draw
     #:present-replay-patch-begin #:present-replay-patch-texels #:present-replay-patch-row
-    #:present-replay-patch-flush #:present-replay-target-containing #:present-replay-target-at-for
+    #:present-replay-patch-flush #:present-replay-recast-geom #:present-replay-dirty-color-target
+    #:present-replay-target-recast #:present-replay-texture-recast
+    #:present-replay-target-containing #:present-replay-target-at-for
     #:present-replay-record-readback #:present-replay-mark-target
     #:present-replay-forget-mark #:present-replay-target-current-p
     #:present-replay-invalidate-rect #:present-rows-overlap #:present-targets #:present-replay-overwritten

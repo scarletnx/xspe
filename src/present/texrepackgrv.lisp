@@ -38,7 +38,7 @@
   (export '(+texrepack-stencil4+ +texrepack-stencil8+
             +texrepack-ds-s8z24+ +texrepack-ds-z24+
             +texrepack-bswap32+ +texrepack-bswap16+
-            +texrepack-rgb8-rgba8+ +texrepack-rgba-bgra+
+            +texrepack-rgb8-rgba8+ +texrepack-rgba-bgra+ +texrepack-hswap32+
             texrepackgrv-ds-mode-of-comps texrepackgrv-body)))
 
 (defconstant +texrepack-stencil4+   0 "Extract u8 stencil from 4 B/px D24S8/S8D24 (4 px/word)")
@@ -49,6 +49,7 @@
 (defconstant +texrepack-bswap16+    5 "2 B/px 16-bit byte-swap (2 px/word)")
 (defconstant +texrepack-rgb8-rgba8+ 6 "3 B/px R8G8B8 -> 4 B/px R8G8B8A8 (A=#xFF)")
 (defconstant +texrepack-rgba-bgra+  7 "4 B/px R<->B channel swap")
+(defconstant +texrepack-hswap32+    8 "4 B/word 16-bit halfword swap ((w << 16) | (w >> 16))")
 
 (defun texrepackgrv-ds-mode-of-comps (comps)
   "Map TIC COMPONENTS code COMPS to a +TEXREPACK-DS-* mode, or #xFFFFFFFF if none."
@@ -173,7 +174,7 @@
               (setq acc (sxg-node "or" acc (sxg-node "shl" b (sxg-const (* k 8)))))))
           (texrepackgrv-store dst-word widx acc))
         (sxg-when-end m-st))
-      ;; Modes 2..4 & 7: 4 B/px -> 4 B/px (DS S8_Z24, DS Z24, BSWAP32, RGBA<->BGRA)
+      ;; Modes 2..4, 7 & 8: 4 B/px -> 4 B/px (DS S8_Z24, DS Z24, BSWAP32, RGBA<->BGRA, HSWAP32)
       (let ((m-4b (sxg-when-begin (sxg-node "ne"
                                             (sxg-node "select"
                                                       (sxg-node "eq" mode (sxg-const +texrepack-ds-s8z24+)) (sxg-const 1)
@@ -183,7 +184,10 @@
                                                                           (sxg-node "eq" mode (sxg-const +texrepack-bswap32+)) (sxg-const 1)
                                                                           (sxg-node "select"
                                                                                     (sxg-node "eq" mode (sxg-const +texrepack-rgba-bgra+))
-                                                                                    (sxg-const 1) (sxg-const 0)))))
+                                                                                    (sxg-const 1)
+                                                                                    (sxg-node "select"
+                                                                                              (sxg-node "eq" mode (sxg-const +texrepack-hswap32+))
+                                                                                              (sxg-const 1) (sxg-const 0))))))
                                             (sxg-const 0)))))
         (declare (type u32 m-4b))
         (let ((m-in (sxg-when-begin (sxg-node "ult" xw w))))
@@ -204,10 +208,13 @@
                                   (sxg-node "or"
                                             (sxg-node "shl" (sxg-node "and" raw (sxg-const #xFF)) (sxg-const 16))
                                             (sxg-node "and" (sxg-node "shr" raw (sxg-const 16)) (sxg-const #xFF)))))
+                 (v-hs  (sxg-node "or" (sxg-node "shl" raw (sxg-const 16)) (sxg-node "shr" raw (sxg-const 16))))
                  (out-v (sxg-node "select" (sxg-node "eq" mode (sxg-const +texrepack-ds-s8z24+)) v-s8z
                                   (sxg-node "select" (sxg-node "eq" mode (sxg-const +texrepack-ds-z24+)) v-z24
-                                            (sxg-node "select" (sxg-node "eq" mode (sxg-const +texrepack-bswap32+)) v-bs v-rb)))))
-            (declare (type u32 off raw v-s8z v-z24 v-bs v-rb out-v))
+                                            (sxg-node "select" (sxg-node "eq" mode (sxg-const +texrepack-bswap32+)) v-bs
+                                                      (sxg-node "select" (sxg-node "eq" mode (sxg-const +texrepack-rgba-bgra+))
+                                                                v-rb v-hs))))))
+            (declare (type u32 off raw v-s8z v-z24 v-bs v-rb v-hs out-v))
             (texrepackgrv-store dst-word widx out-v))
           (sxg-when-end m-in))
         (sxg-when-end m-4b))

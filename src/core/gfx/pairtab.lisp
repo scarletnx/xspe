@@ -643,6 +643,7 @@
   ;; slot + 1 of the target that is face F, level L of the cube a unit reads (PRESENT-REPLAY-CUBE-LEVELS), at 6 L + F
   (cube-slot (make-array 84 :element-type 'u32 :initial-element 0) :type (simple-array u32 (84)))
   (cube-copies 0 :type u32)             ; the times one was filled from its targets
+  (tex-recasts 0 :type u32)             ; the times a cross-bpp texture was recasted from a dirty target on GPU
   (level-code 0 :type u32)              ; the format of the targets in CUBE-SLOT, which all have the same
   (level-at (make-array 14 :element-type 'u32 :initial-element 0) :type (simple-array u32 (14)))
   ;; the textures with levels that were asked for targets under them, and the state of the targets' table that said no
@@ -661,5 +662,5 @@
   (texrefusal-reset (rp-refusal c))
   (dotimes (i 10) (setf (aref (rp-dummy c) i) 0))
   (target-marks-reset (rp-mark c))
-  (setf (rp-marks c) 0 (rp-overwritten c) 0 (rp-cube-copies c) 0)
+  (setf (rp-marks c) 0 (rp-overwritten c) 0 (rp-cube-copies c) 0 (rp-tex-recasts c) 0)
   nil)

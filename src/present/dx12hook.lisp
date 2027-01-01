@@ -29,6 +29,11 @@
       (host-dx12p-copy-image-mip dst (logior level (ash layer 8)) src w h)
       0))
 
+(defun present-dx12-target-swap (p address width height format keep-img)
+  "Allocate/find a DX12 colour target at ADDRESS -> (values image 0)."
+  (declare (type present p) (type u64 address) (type u32 width height format keep-img) (ignore keep-img))
+  (values (present-target-of p address width height format 0 0 0 0 0) 0))
+
 (defun present-dx12-put-guest (at ea bytes swap)
   "Copy BYTES from guest EA into DX12 upload offset AT, reversing every full SWAP-byte chunk;
    any trailing (< SWAP) bytes are copied unswapped without reading past EA + BYTES."
@@ -242,6 +247,15 @@
   `(present-dx12-image-gen ,image))
 (defmacro rh-image-copy (src dst level layer w h)
   `(present-dx12-image-copy ,src ,dst ,level ,layer ,w ,h))
+(defmacro rh-recast-capable-p () 0)
+(defmacro rh-recast-fits-p (src-w src-h src-hbpp src-xfm dst-xfm)
+  `(progn ,src-w ,src-h ,src-hbpp ,src-xfm ,dst-xfm 0))
+(defmacro rh-target-swap (p address width height format keep-img)
+  `(present-dx12-target-swap ,p ,address ,width ,height ,format ,keep-img))
+(defmacro rh-target-drop-image (p image)
+  `(progn ,p ,image nil))
+(defmacro rh-recast-image (p src-img src-w src-h src-hbpp src-xfm dst-img dst-w dst-h dst-hbpp dst-xfm)
+  `(progn ,p ,src-img ,src-w ,src-h ,src-hbpp ,src-xfm ,dst-img ,dst-w ,dst-h ,dst-hbpp ,dst-xfm 0))
 (defmacro rh-view-cap ()
   "Max live SRVs held by pair-cache so pair-cache + *present-units* stay within DX12P_MAX_SRV_VIEWS (2048)."
   (max 64 (- 2048 (build-value :present-views 64))))

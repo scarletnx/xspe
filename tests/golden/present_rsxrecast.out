@@ -1,0 +1,51 @@
+case_a write-backs during switch: 0
+case_a guest all rows intact before notice: 4096 of 4096
+case_a final non-corner rows equal SPU: 3584 of 3584
+case_b write-backs during switch: 0
+case_b guest SPU top half intact before notice: 2048 of 2048
+case_b guest bottom half untouched before notice: 2048 of 2048
+case_b top half SPU preserved: 1536 of 1536
+case_b bottom-left recasted from 4 bpp: 1024 of 1024
+case_b bottom-right guest background: 1024 of 1024
+case_c1 main-RAM read after notice: 2048 of 2048
+case_c2 VRAM read after notice: 2048 of 2048
+case_c3 non-SPU lines delivered by give-rect: 2016 of 2016
+case_c3 guest SPU line intact after give-rect: 32 of 32
+case_d write-backs during switch: 0
+case_d guest SPU line intact before notice: 32 of 32
+case_d recasted top half from packed 4 bpp: 1504 of 1504
+case_d row5 SPU line preserved: 32 of 32
+case_d bottom half guest background: 2048 of 2048
+case_e write-backs during switch: 0
+case_e guest SPU line intact before notice: 32 of 32
+case_e bottom half round-trip to 4 bpp: 1024 of 1024
+case_e row12 SPU line preserved: 32 of 32
+case_f other lines hold RSX drawing: 2016 of 2016
+case_f SPU line holds SPU bytes: 32 of 32
+case_f2 other lines hold RSX drawing: 2016 of 2016
+case_f2 skipped SPU line keeps newer SPU bytes: 32 of 32
+case_g frame1 given: 1
+case_g frame1 surface lines delivered: 1472 of 1472
+case_g frame1 shared var intact: 1
+case_g frame2 given: 1
+case_g frame2 surface lines delivered: 1472 of 1472
+case_g frame2 shared var intact: 1
+case_h recast declined for partial coverage: 0
+case_h top half recasted to 8 bpp: 768 of 768
+case_h uncopied bottom tail preserved: 1024 of 1024
+case_i recast declined for newer offset overlap: 0
+case_i top half from older target A: 768 of 768
+case_i bottom half preserved from newer offset target B: 1024 of 1024
+case_j write-backs during source switch: 0
+case_j main-RAM copy intact after notice: 2048 of 2048
+case_k write-backs during switch: 0
+case_k batch1 SPU rows preserved: 512 of 512
+case_k batch2 SPU rows preserved: 1024 of 1024
+case_k bottom-left recasted from 4 bpp: 1024 of 1024
+case_l frame1 sampled B8 from 4 bpp RT: 2048 of 2048
+case_l frame1 guest VRAM untouched (GPU-only): 512 of 512
+case_l frame2 fresh B8 (not stale frame1): 2048 of 2048
+case_l cross-bpp texture recasts on GPU: 4
+case_l external reader after notice: 512 of 512
+recasts on GPU: 9
+tex recasts on GPU: 4

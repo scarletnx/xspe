@@ -41,9 +41,10 @@
 (defvar *shared-taken* (make-array 4194304 :element-type 'u8 :initial-element 0)
   "1: the last RSX-SHARED-TAKE took it, 2: and somebody asked for it")
 (defvar *shared-drawn* (make-array 4194304 :element-type 'u8 :initial-element 0)
-  "1: the RSX's drawing is what the line holds, or is owed there; nobody has written it since")
+  "bit 0: the RSX's drawing is what the line holds, or is owed there; nobody has overwritten the whole line since.
+   bit 1: an SPU has written into the line since the last RSX-SHARED-NOTE (survives RSX-SHARED-TAKE)")
 (defvar *shared-whole* (make-array 65536 :element-type 'u8 :initial-element 0)
-  "1: that is so for every line of the piece, and the next draw has nothing to note")
+  "1: every line of the piece has *SHARED-DRAWN* equal to 1 (RSX drawing, no SPU write since)")
 (defparameter *shared-used* 0 "how many are 2")
 (defparameter *shared-count* 0)
 (defparameter *shared-full* 0 "pieces that found no place: what an SPU does there is not seen")
@@ -112,20 +113,21 @@
             (if get
                 (when (= (aref *shared-read* i) 0)
                   (loop for line of-type u32 from (ash at -7) to (ash end -7)
-                        do (unless (= (aref *shared-drawn* (shared-line-of slot (ash line 7))) 0)
+                        do (when (logbitp 0 (aref *shared-drawn* (shared-line-of slot (ash line 7))))
                              (setf (aref *shared-read* i) 1)
                              (order-accesses :ss)
                              (setq *shared-news* 1)
                              (return))))
                 (progn
                   (loop for line of-type u32 from (ash at -7) to (ash end -7)
-                        do (let ((k (shared-line-of slot (ash line 7))))
+                        do (let* ((k (shared-line-of slot (ash line 7)))
+                                  (whole (and (>= (ash line 7) at) (<= (+ (ash line 7) 127) end))))
                              (declare (type u32 k))
-                             (setf (aref *shared-line* k) 1)
-                             (when (and (>= (ash line 7) at) (<= (+ (ash line 7) 127) end))
-                               (setf (aref *shared-drawn* k) 0 (aref *shared-whole* i) 0))))
+                             (setf (aref *shared-line* k) 1
+                                   (aref *shared-drawn* k) (if whole 2 (logior (aref *shared-drawn* k) 2)))))
                   (order-accesses :ss)
-                  (setf (aref *shared-wrote* i) 1)
+                  (setf (aref *shared-whole* i) 0
+                        (aref *shared-wrote* i) 1)
                   (order-accesses :ss)
                   (setq *shared-noted* 1))))))))
   nil)
@@ -169,6 +171,31 @@
                 do (unless (= (aref *shared-line* (shared-line-of slot (ash line 7))) 0)
                      (return-from rsx-shared-wrote-p 1)))))))
   0)
+
+(defun rsx-shared-spu-written-p (ea bytes)
+  "1 when an SPU has written any line in the BYTES at EA since the last RSX-SHARED-NOTE there (survives RSX-SHARED-TAKE)"
+  (declare (type u32 ea bytes))
+  (unless (= bytes 0)
+    (order-accesses :ll)
+    (do-shared-pieces (i ea bytes)
+      (let ((slot (aref *shared-slot* i)))
+        (declare (type u32 slot))
+        (when (and (/= slot 0) (= (aref *shared-whole* i) 0))
+          (let ((at (max ea (ash i 16))) (end (min (+ (ash i 16) 65535) (+ ea (- bytes 1)))))
+            (declare (type u32 at end))
+            (loop for line of-type u32 from (ash at -7) to (ash end -7)
+                  do (when (logbitp 1 (aref *shared-drawn* (shared-line-of slot (ash line 7))))
+                       (return-from rsx-shared-spu-written-p 1))))))))
+  0)
+
+(defun rsx-shared-line-spu-written-p (ea)
+  "1 when an SPU has written into the 128-byte line containing EA since the last RSX-SHARED-NOTE there"
+  (declare (type u32 ea))
+  (let* ((i (ash ea -16)) (slot (aref *shared-slot* i)))
+    (declare (type u32 i slot))
+    (if (and (/= slot 0) (= (aref *shared-whole* i) 0)
+             (logbitp 1 (aref *shared-drawn* (shared-line-of slot ea))))
+        1 0)))
 
 (defun rsx-shared-take (ea bytes)
   "the lines of the BYTES at EA that the SPUs have written since they were last taken: how many. RSX-SHARED-TAKEN-P
