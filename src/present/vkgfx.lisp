@@ -1629,6 +1629,22 @@
                           (> (+ (the u64 local) (the u64 sz)) (the u64 chunk)))
                   (return-from present-vk-wb-windows-fit-p 0)))))))))
 
+;; Time only the host wait, excluding command submission and copies into guest memory.
+(declaim (type u8 *vk-count-wb-waits*) (type u64 *vk-wb-waits* *vk-wb-wait-ns*))
+(defparameter *vk-count-wb-waits* 0)
+(defparameter *vk-wb-waits* 0)
+(defparameter *vk-wb-wait-ns* 0)
+
+(defmacro vk-storage-wait (caller form)
+  `(let ((start (if (= *vk-count-wb-waits* 0) 0 (host-vkp-now-ns))))
+     (declare (type u64 start))
+     (maybe-prof-wait ,caller ,form)
+     (when (/= *vk-count-wb-waits* 0)
+       (let ((end (host-vkp-now-ns)))
+         (declare (type u64 end))
+         (setq *vk-wb-waits* (+ *vk-wb-waits* 1)
+               *vk-wb-wait-ns* (+ *vk-wb-wait-ns* (if (> end start) (- end start) 0)))))))
+
 (defun present-vk-flush-win-wb (p &optional (caller +pconc-wait-site-comp-wb+))
   "Read back all pending GPU-resident Vulkan compute writeback windows into P.wb_buf (dense span or tightly packed
    per-window copies) -> base offset (0 or lo) or #xFFFFFFFF."
@@ -1676,7 +1692,7 @@
                 (setq ok 1 ret 0))))
           (when (= ok 1)
             (present-flush p)
-            (maybe-prof-wait caller (host-vkp-wait-last))
+            (vk-storage-wait caller (host-vkp-wait-last))
             (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
             (setq *present-vk-ssbo-ptr* 0))
           (setq *present-vk-flushing-wb* 0)
@@ -1763,7 +1779,7 @@
 (defun present-vk-wait-timeline (ticket &optional (caller +pconc-wait-site-comp-wb-sel+))
   "Targeted wait until the monotonic Vulkan GPU timeline reaches TICKET."
   (declare (type u64 ticket) (type u32 caller))
-  (maybe-prof-wait caller (host-vkp-wait-timeline ticket))
+  (vk-storage-wait caller (host-vkp-wait-timeline ticket))
   (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
   nil)
 
@@ -1775,7 +1791,7 @@
     (declare (type u32 ret tail) (ignore tail))
     (unless (= ret #xFFFFFFFF)
       (present-flush p)
-      (maybe-prof-wait caller (host-vkp-wait-last))
+      (vk-storage-wait caller (host-vkp-wait-last))
       (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
       (setq *present-vk-flushing-wb* 0))
     ret))

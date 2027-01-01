@@ -607,6 +607,25 @@
   (mx-vk-sync-rt-before-read-no-i2m gva bytes)
   nil)
 
+(declaim (type (unsigned-byte 64) *mx-pb-reads* *mx-pb-storage-hits*))
+(defparameter *mx-pb-reads* 0)
+(defparameter *mx-pb-storage-hits* 0)
+
+(defun mx-before-pb-read (gva bytes)
+  (declare (type (unsigned-byte 64) gva bytes))
+  (setq *mx-pb-reads* (+ *mx-pb-reads* 1)
+        present::*vk-count-wb-waits* 1)
+  (mx-before-read gva bytes)
+  (setq present::*vk-count-wb-waits* 0)
+  nil)
+
+(defun mx-pb-summary ()
+  (host-write-string "nx: live command reads ") (host-write-udec *mx-pb-reads*)
+  (host-write-string ", storage hits ") (host-write-udec *mx-pb-storage-hits*)
+  (host-write-string ", storage waits ") (host-write-udec present::*vk-wb-waits*)
+  (host-write-string ", wait ms ") (lib:prof-write-ms present::*vk-wb-wait-ns*)
+  (host-newline))
+
 (defun mx-before-read (gva bytes)
   "flush any overlapping GPU-resident compute writebacks, pending upload invalidations, and dirty render targets"
   (declare (type (unsigned-byte 64) gva bytes))
@@ -618,6 +637,8 @@
       ((and (/= *mx-gpuown-cwb-batch-drain* 0) (> (present:gfx-win-wb-count) 0))
        (mx-vk-flush-comp-wb present:*present* present:+pconc-wait-site-comp-wb-sel+))
       ((and (> bytes 0) (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1))
+       (when (/= present::*vk-count-wb-waits* 0)
+         (setq *mx-pb-storage-hits* (+ *mx-pb-storage-hits* 1)))
        (mx-vk-flush-comp-wb-range present:*present* gva bytes present:+pconc-wait-site-comp-wb-sel+))))
   (mx-vk-sync-rt-before-read gva bytes)
   nil)
@@ -2542,6 +2563,8 @@
 (defun present::present-gpu-open (p)
   "the program cache starts empty"
   (declare (type present:present p) (ignorable p))
+  (setq *mx-pb-reads* 0 *mx-pb-storage-hits* 0
+        present::*vk-count-wb-waits* 0 present::*vk-wb-waits* 0 present::*vk-wb-wait-ns* 0)
   (mx-uma-open)
   (present::progs-reset)
   (mx-vk-pt-tcs-reset)
