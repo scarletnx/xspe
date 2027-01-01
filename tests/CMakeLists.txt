@@ -656,6 +656,8 @@ xspe_eval_test(core_joinshare ${XSPE_CORE} ${xspe_tests}/core/joinshare.lisp)
 xspe_eval_test(core_covercore ${XSPE_CORE} ${xspe_tests}/core/covercore.lisp)
 xspe_eval_test(core_flagbits ${XSPE_CORE} ${xspe_tests}/core/flagbits.lisp)
 xspe_eval_test(core_flagcc ${XSPE_CORE} ${XSPE_CORE_FLAGCC} ${xspe_tests}/core/flagcc.lisp)
+# the flags that an operation's own result rules out, at the ends of each format and range (src/core/fsticky.lisp)
+xspe_eval_test(core_fsticky ${XSPE_CORE} ${xspe_tests}/core/fsticky.lisp)
 xspe_eval_test(core_modekey ${XSPE_CORE} ${xspe_tests}/core/modekey.lisp)
 # a bit that a block's key is made of is not declared stale at a fault (FLOAT-MODE-STALE-AT-FAULT)
 add_test(NAME core_modekey_err

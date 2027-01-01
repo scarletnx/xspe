@@ -1,0 +1,41 @@
+one that leaves nothing and keeps the slot:
+  forget 0000009f, but for what is set; forget ffffff60
+  known behind it: the flag set yes, the other bit clear no
+one without a seed, the same:
+  nothing is forgotten
+  known behind it: the flag set yes, the other bit clear yes
+it sets bits, and leaves nothing:
+  forget ffffffff
+  known behind it: the flag set no, the other bit clear no
+it keeps the slot, the next case and the last set bits:
+  forget 0000009f, but for what is set; forget ffffff60
+  known behind it: the flag set yes, the other bit clear no
+the next case clears bits:
+  forget 0000009f, but for what is set; forget ffffff60; forget ffffffff
+  known behind it: the flag set no, the other bit clear no
+the last clears bits, behind a next case that keeps them:
+  forget 0000009f, but for what is set; forget ffffff60; forget ffffffff
+  known behind it: the flag set no, the other bit clear no
+the same with no seed:
+  forget ffffffff
+  known behind it: the flag set no, the other bit clear no
+the last of some fields clears bits, that of all keeps them:
+  forget ffffffff
+  known behind it: the flag set no, the other bit clear no
+no case behind it: the interpreter:
+  forget 0000009f, but for what is set; forget ffffff60
+  known behind it: the flag set yes, the other bit clear no
+no case behind the next one:
+  forget 0000009f, but for what is set; forget ffffff60
+  known behind it: the flag set yes, the other bit clear no
+a case behind it for some fields alone:
+  forget 0000009f, but for what is set; forget ffffff60
+  known behind it: the flag set yes, the other bit clear no
+bits are set in 32 of a slot of 64:
+  forget ffffffff; forget ffffffff
+  known behind it: the flag set no, the other bit clear no
+a64's sticky flags in fpsr: 0000009F
+a64's sticky flags in fpcr: 00000000
+ppu's sticky flags in fpscr: 3E000000
+ppu's sticky flags in msr: 00000000
+[exit 0]

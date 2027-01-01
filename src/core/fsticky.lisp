@@ -24,7 +24,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(fp-sticky-writes sets-bits-only-p fflags-result-facts *fflags-result-case* fflags-result-pairs))
+  (export '(fp-sticky-writes sets-bits-only-p sticky-flags-mask fflags-result-facts *fflags-result-case* fflags-result-pairs))
 
   (defparameter *fflags-result-case* "what an operation's result says of its flags"
     "FFLAGS-RESULT-FACTS' name where a proof cites it")
@@ -47,14 +47,16 @@
      ZERO: with that no factor is zero beside the least normal number (FP-ZERO-TESTS). WHOLE: FP-MAGNITUDE's. nil for
      another operation"
     (multiple-value-bind (name fmt rm args) (fp-operation op)
+      (when (and (eq name 'int-to-f) (not (eq fmt :f16))) ; only the numbers of 16 bits end before the integers do
+        (return-from fp-result-tests (list (cons nil 15))))
       (case name
         ((nil) nil)
-        (int-to-f (list (cons nil 15)))
         (fcvt-to-int
-         ;; a range that R has too, its least number left out: what a host gives for one past R's range
-         (let ((lo (max (second args) (- 1 (ash 1 63)))) (hi (min (third args) (1- (ash 1 63)))))
+         ;; a range that R has too, its least and its greatest number left out: what a host gives for one past R's range,
+         ;; the one or the other. No number of a format here is that greatest one
+         (let ((lo (max (second args) (- 1 (ash 1 63)))) (hi (min (third args) (- (ash 1 63) 2))))
            (list (cons `(< ,(- hi lo) (wrap 64 (- ,r ,lo))) 15))))
-        ((fadd fsub fmul fdiv fsqrt ffma fcvt)
+        ((fadd fsub fmul fdiv fsqrt ffma fcvt int-to-f)
          (multiple-value-bind (m below) (fp-magnitude r fmt whole)
            (multiple-value-bind (w mag inf frac) (ieee-float-bits fmt)
              (declare (ignore w mag))
@@ -84,8 +86,8 @@
 
   (defun fp-sticky-value (op value-fn)
     "the host's value of OP that FP-RESULT-TESTS reads: VALUE-FN's, a conversion's in FP-WIDE-CONVERSION's range; nil
-     where it has none. Of an integer's conversion nothing is read"
-    (case (car op) (int-to-f op) (fcvt-to-int (funcall value-fn (fp-wide-conversion op))) (t (funcall value-fn op))))
+     where it has none. Of an integer's conversion nothing is read where it cannot overflow (FP-RESULT-TESTS)"
+    (if (equal (fp-result-tests op 'r) '((nil . 15))) op (funcall value-fn (if (eq (car op) 'fcvt-to-int) (fp-wide-conversion op) op))))
 
   (defun fp-sticky-tests (op r zero)
     "the tests that OP, whose value on the host is R, may have raised another flag than inexact (ZERO: FP-RESULT-TESTS');
@@ -242,15 +244,29 @@
                                 (and (not (eql word 0)) (list (cons '(:trap) (funcall simp-fn word)))))
                         (and inexact (list (second place) bit 1 1))))))))))
 
-  (defun sets-bits-only-p (x place)
-    "does the value X have every bit of PLACE that is set: PLACE's own, or an OR with it?"
-    (or (equal x place)
-        (and (consp x)
-             (case (car x)
-               (wrap (and (>= (second x) 32) (sets-bits-only-p (third x) place)))
-               (logior (some (lambda (y) (sets-bits-only-p y place)) (cdr x)))
-               (if (and (sets-bits-only-p (third x) place) (sets-bits-only-p (fourth x) place)))
-               (t nil)))))
+  (defun sets-bits-only-p (x place width &optional env)
+    "does the value X have every bit of PLACE, WIDTH bits, that is set: PLACE's own, or an OR with it? ENV: what the names
+     that X may read are bound to, ((name value . env) ...)"
+    (flet ((sets (y) (sets-bits-only-p y place width env)))
+      (cond ((equal x place) t)
+            ((atom x) (let ((b (and x (symbolp x) (assoc x env)))) (and b (sets-bits-only-p (second b) place width (cddr b)))))
+            (t (case (car x)
+                 (wrap (and (>= (second x) width) (sets (third x))))
+                 (logior (some #'sets (cdr x)))
+                 (if (and (sets (third x)) (sets (fourth x))))
+                 ((let let*)
+                  (let ((inner env))
+                    (loop for (name value) in (second x) do (push (list* name value (if (eq (car x) 'let*) inner env)) inner))
+                    (sets-bits-only-p (first (last x)) place width inner)))
+                 (t nil))))))
+
+  (defun sticky-flags-mask (isa slot)
+    "the bits of ISA's state slot SLOT that its float mode declares sticky flags: an operation that writes them ORs them
+     in, an instruction of FP-STICKY-WRITES too in the cases that it leaves. 0 for another slot, and for flags of slices"
+    (let ((exc (float-mode-key isa :exceptions)))
+      (if (and exc (same-name-p slot (getf exc :slot)) (null (getf exc :slices)))
+          (reduce #'logior (getf exc :sticky) :key (lambda (f) (ash 1 (second f))) :initial-value 0)
+          0)))
 
   ;; ---- what the prover may take ------------------------------------------------------------
 

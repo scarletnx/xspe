@@ -1353,7 +1353,7 @@ On A64 the same rules give fadds, fsubs, fmuls, fdivs and the fused singles
 (fsqrts has no plan there). Its operations choose among NaN operands
 in an order of their own, a signalling one first, which is not the
 PowerPC's, so `host-exact-fp-table` keeps such a tile as `:nan-order :own`
-(`host-own-nan-entry`: a body of two choices, the NaN operands' and an
+(`fp-own-nan-entry`: a body of two choices, the NaN operands' and an
 invalid operation's constant, then the operation), and `fp-nan-rule-value`
 tests each operand but the last for a NaN itself and leaves the host's value
 where the last alone may be one. The doubles take this path too: the host

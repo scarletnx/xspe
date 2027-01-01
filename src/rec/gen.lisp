@@ -6980,22 +6980,44 @@
 
   (defun plan-sets-only-p (plan target)
     "does PLAN's value have every bit set that the slot TARGET has set already (core's SETS-BITS-ONLY-P)?"
-    (let ((x (catch 'isel::unprovable (isel::host-plan-expr plan (rec-isel-host)))))
-      (and (consp x) (not (eq (car x) :unsupported)) (core::sets-bits-only-p (isel::simp x) (target-leaf target)))))
+    (let ((x (catch 'isel::unprovable (isel::host-plan-expr plan (rec-isel-host)))) (w (third target)))
+      (and (consp x) (not (eq (car x) :unsupported)) (core::sets-bits-only-p x (target-leaf target) (if (integerp w) w 64)))))
 
-  (defun variants-seed-forgets (vs)
-    "the forms that forget the seeds in what the variants VS, one or its next cases, write of the state's slots
-     (REC-SEED-FORGET): nothing where a slot keeps its value (PLAN-SAME)"
-    (let ((forms nil) (seeds (loop for g in (second (first vs)) when (isel::seed-guard-p g) collect (second g))))
-      (dolist (v vs (nreverse forms))
-        (loop for (target . plan) in (third v)
-              when (and (member (car target) '(:slot :field)) (not (eq (plan-same plan target) t)))
-                do (destructuring-bind (slot a &optional b) (cdr target)
-                     (let ((bits (if (eq (car target) :field) (ash (1- (ash 1 b)) a) (1- (ash 1 (if (integerp a) (max a 32) 64)))))
-                           (only (if (and (eq (car target) :slot) (member slot seeds :test #'core::same-name-p) (plan-sets-only-p plan target)) 1 0)))
-                       (loop for dword from 0 while (/= (ash bits (* -32 dword)) 0)
-                             for m = (ldb (byte 32 (* 32 dword)) bits)
-                             when (/= m 0) do (pushnew `(rec-seed-forget (+ (rec-state-off ,slot) ,(* 4 dword)) ,m ,only) forms :test #'equal))))))))
+  (defun variant-cases-left (v fit)
+    "-> (values CASES OPEN): the variants of FIT that the block's cold end may write for what V leaves (VARIANT-COLD-CASES)
+     and for what each of those leaves in turn. OPEN: some of it is for the interpreter's step alone, what a seed's test
+     leaves, and a trap with no case behind it that takes it all"
+    (let* ((next (variant-cold-cases v fit)) (cases nil)
+           (open (or (some #'isel::seed-guard-p (second v))
+                     (and (variant-traps-p v)
+                          (notany (lambda (u) (subsetp (variant-cond-guards u) (variant-cond-guards v) :test #'equal)) next)))))
+      (dolist (u next (values (remove-duplicates cases) open))
+        (multiple-value-bind (more left) (variant-cases-left u fit)
+          (setq cases (append cases (list u) more) open (or open left))))))
+
+  (defun variants-seed-forgets (v fit)
+    "the forms that forget the seeds (REC-SEED-FORGET) in what V, a variant of FIT, and the cases that it leaves
+     (VARIANT-CASES-LEFT) write of the state's slots: nothing where a slot keeps its value (PLAN-SAME) in all that run. Of
+     a slot that the interpreter's step may write, the sticky flags are only set where a case keeps them or sets more
+     (core's STICKY-FLAGS-MASK), and the rest is unknown"
+    (multiple-value-bind (cases open) (variant-cases-left v fit)
+      (let ((forms nil) (seeds (loop for g in (second v) when (isel::seed-guard-p g) collect (second g))))
+        (flet ((forget (slot bits only)
+                 (loop for dword from 0 while (/= (ash bits (* -32 dword)) 0)
+                       for m = (ldb (byte 32 (* 32 dword)) bits)
+                       when (/= m 0) do (pushnew `(rec-seed-forget (+ (rec-state-off ,slot) ,(* 4 dword)) ,m ,only) forms :test #'equal))))
+          (loop for (target . plan) in (loop for u in (cons v cases) append (third u))
+                for (kind slot a b) = target
+                when (member kind '(:slot :field))
+                  do (let* ((bits (if (eq kind :field) (ash (1- (ash 1 b)) a) (1- (ash 1 (if (integerp a) (max a 32) 64)))))
+                            (kept (eq (plan-same plan target) t))
+                            (sets (cond ((not (or kept (and (eq kind :slot) (member slot seeds :test #'core::same-name-p) (plan-sets-only-p plan target)))) 0)
+                                        (open (core::sticky-flags-mask isel::*prove-isa* slot))
+                                        (t bits))))
+                       (when (or open (not kept))
+                         (forget slot (logand bits sets) 1)
+                         (forget slot (logandc2 bits sets) 0))))
+          (nreverse forms)))))
 
   (defun host-mode-guard-p (g)
     "is G a (host-mode SPEC) guard?"
@@ -7261,7 +7283,7 @@
                                                                  '((rec-clear-const-gpr-only)))
                                                                 (t
                                                                  '((rec-clear-const-gpr))))
-                                                          (variants-seed-forgets (cons v fallback)))))
+                                                          (variants-seed-forgets v fit))))
                                  `((and ,@(variant-cond-guards v))
                                    (if emit
                                        (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
@@ -7399,6 +7421,8 @@
          (setq *rec-undo* 0 ,@(loop for v in vs append (list (first v) (third v))))
          ;; an aborted emitter may have overwritten *rec-const-val* entries before overrun
          (rec-clear-const-gpr)
+         ;; and noted a seed whose test went with its code; the instruction is interpreted, which forgets them all
+         (setq *rec-seed-ok-n* 0)
          ;; its temporaries are free, as before the instruction
          (rec-begin-insn)
          nil))))
