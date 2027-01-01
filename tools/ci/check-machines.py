@@ -14,10 +14,13 @@ across machines and GPU configurations (both Vulkan `vk` and no-Vulkan `sw`)
 from any build tree. A GPU `sw+lv2` is the software rasterizer in a kit for
 another platform (XSPE_PLATFORM=lv2, the PS3's GameOS: a PowerPC host, a window
 of guest memory), and sw+lv2+lisp the same with its host functions in Lisp over
-LV2's calls (XSPE_LV2_LISP_HOST=ON). vk+none is a kit with Vulkan's presenter and no Vulkan
-(XSPE_WITH_VULKAN=OFF): the layer src/hostisa/gpu/none.lisp answers the
-presenter's host functions, and the case also writes the C and refuses a call of
-a host function that the unix resolute's headers do not declare.
+LV2's calls (XSPE_LV2_LISP_HOST=ON); sw+horizon is a kit for the Switch. vk+none
+is a kit with Vulkan's presenter and no Vulkan (XSPE_WITH_VULKAN=OFF): the layer
+src/hostisa/gpu/none.lisp answers the presenter's host functions. These cases,
+without a recompiler, also write the C and refuse a call of a host function that
+nobody answers: for vk+none one that the unix resolute's headers do not declare,
+for a console one that no C file of its kit defines (the kit would not link).
+Windows and DOS have no such case: their layers need hosts that no case names.
 
 A GPU with +rec (sw+rec, sw+rec-a64, sw+lv2+rec) is the machine with its recompiler
 onto the CPU host, x86-64 where none is named: src/rec and the pair's glue, which the other
@@ -61,6 +64,7 @@ default case fails on a line that no case needed. What --names does not see:
 
 import argparse
 import concurrent.futures
+import importlib.util
 import json
 import math
 import os
@@ -73,6 +77,15 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# check-hosts.py's list of the host functions that C defines
+_spec = importlib.util.spec_from_file_location('check_hosts', Path(__file__).with_name('check-hosts.py'))
+check_hosts = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check_hosts)
+
+# the C files of a console's kit beside those that they include: the platform's, the window's and the card's (cmake/lv2plat.cmake,
+# cmake/horizonplat.cmake, cmake/window.cmake)
+CONSOLES = {'lv2': ('lv2/*.c', 'window/*lv2*.c', 'rsx/*.c'), 'horizon': ('horizon/*.c',)}
 
 # (machine, gpu, exclude_basenames) combinations covering the hosts: both Vulkan (vk) and
 # no-Vulkan (sw), other cards, platforms, and each recompiler pair. Every machine's every mode
@@ -115,6 +128,8 @@ DEFAULT_CASES = (
     ('gba', 'sw+lv2', ()),
     ('gba', 'sw+lv2+lisp', ()),
     ('n64', 'sw+lv2', ()),
+    ('gba', 'rsx+lv2', ()),
+    ('gba', 'sw+horizon', ()),
     ('ps2', 'vk+none', ()),
     # with the recompiler, a case a pair: heaviest first so snake partitioning separates psp and ps2 and starts them at idx 0
     ('psp', 'sw+rec', ()),
@@ -258,6 +273,10 @@ if(XSPE_PLATFORM STREQUAL "lv2")
     set(XSPE_HOST "ppc")
     set(XSPE_WINDOW_HOST "lv2_rsx")
     set(XSPE_FILE_HOST "lv2_fs")
+    set(XSPE_WAIT_HOST "native")
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    set(XSPE_HOST "a64")
+    set(XSPE_FILE_HOST "horizon_fs")
     set(XSPE_WAIT_HOST "native")
 elseif(DEFINED XSPE_PLATFORM)
     message(FATAL_ERROR "check-machines: no hosts are named here for XSPE_PLATFORM=${XSPE_PLATFORM}")
@@ -786,24 +805,51 @@ def names_of(ctil: Path, root: Path, mdir: Path, files, left_out, timeout: int):
             raise ValueError(f'a macro refuses its form in more than {NAMES_REFUSED} functions, the last {walked}: {why}')
 
 
-def hosts_undeclared(root: Path, kit_c: Path):
-    """the host functions that the C of KIT_C calls and no header the unix resolute includes declares"""
+def resolute_of(gpu: str):
+    """the resolute whose host functions a case asks for, or None: a console's platform is one, +none the unix one's"""
+    options = gpu.split('+')[1:]
+    return next((o for o in options if o in CONSOLES), 'unix' if 'none' in options else None)
+
+
+def called_in_use(text: str, names):
+    """those of NAMES that the C of TEXT calls from a function that something reaches: a static one that nothing does is
+    dropped by the C compiler, and what it calls is not linked"""
+    form = re.compile(r'^static [^\n;]*?\b(f_\w+)\([^\n]*\)(?:;$|\n\{.*?^\}$)', re.M | re.S)
+    bodies = {m[1]: m[0] for m in form.finditer(text) if not m[0].endswith(';')}
+    reached = [form.sub('', text)]
+    todo = set(bodies)
+    for part in reached:
+        now = todo.intersection(re.findall(r'\bf_\w+', part))
+        todo -= now
+        reached += [bodies[f] for f in now]
+    return sorted(n for n in names if any(re.search(rf'\bkit_{n}\(', part) for part in reached))
+
+
+def hosts_missing(root: Path, kit_c: Path, resolute: str):
+    """the host functions that the C of KIT_C calls and its resolute does not have: unix, those that no header it
+    includes declares; a console, those that none of its files defines (check-hosts.py's list), as it shares unix.h's
+    declarations and has its own part of the functions behind them"""
     resolutes = root / 'tools/ctil/resolute'
-    todo, seen, declared = [resolutes / 'unix/unix.h', resolutes / 'common/ctilrt.h'], set(), set()
+    todo = [resolutes / 'unix/unix.h', resolutes / 'common/ctilrt.h']
+    if resolute != 'unix':
+        todo = [p for pattern in CONSOLES[resolute] for p in resolutes.glob(pattern)]
+    seen, has = set(), set()
     while todo:
-        path = todo.pop()
+        path = todo.pop().resolve()
         if path in seen:
             continue
         seen.add(path)
         text = path.read_text(encoding='utf-8', errors='replace')
-        declared.update(re.findall(r'CTIL_N\((host_\w+)\)', text))
+        if resolute == 'unix':
+            has.update(re.findall(r'CTIL_N\((host_\w+)\)', text))
         for name in re.findall(r'^\s*#\s*include\s+"([^"]+)"', text, re.M):
             todo += [p for p in (path.parent / name, *sorted(resolutes.glob(f'*/{name}'))) if p.is_file()][:1]
-    called = set()
-    with kit_c.open(encoding='utf-8', errors='replace') as f:
-        for line in f:
-            called.update(re.findall(r'\bkit_(host_\w+)\(', line))
-    return sorted(called - declared)
+    if resolute != 'unix':
+        files = {p.relative_to(resolutes.resolve()).as_posix() for p in seen}
+        has = {n for _, where, n in check_hosts.definitions(root, all=True) if where.split('resolute/')[1].split(':')[0] in files}
+    text = kit_c.read_text(encoding='utf-8', errors='replace')
+    missing = set(re.findall(r'\bkit_(host_\w+)\(', text)) - has
+    return called_in_use(text, missing) if missing else []
 
 
 def run_case(
@@ -877,7 +923,8 @@ def run_case(
     rsp = mdir / 'check.rsp'
     write_if_changed(rsp, '\n'.join([*files, *walk]) + '\n')
 
-    kit_c = mdir / 'kit.c' if gpu.endswith('+none') else None
+    resolute = None if rec else resolute_of(gpu)
+    kit_c = mdir / 'kit.c' if resolute else None
     taken = slots.acquire(rec) if slots is not None else (2 if rec else 1)
     t_run = time.monotonic()
     cmd = [str(ctil)]
@@ -887,7 +934,7 @@ def run_case(
         cmd.extend(['--set', f'search-cache={search_cache}'])
         if search_cache_max:
             cmd.extend(['--set', f'search-cache-max={search_cache_max}'])
-    cmd.extend(['--emit', str(kit_c), '-R', 'unix'] if kit_c else ['--check'])
+    cmd.extend(['--emit', str(kit_c), '-R', resolute] if kit_c else ['--check'])
     if rec:
         # dynamic worker count bounded by --jobs, at least 2 so guest-search warms tiles before the 20k sample budget
         cmd.extend(['--workers', str(max(2, taken))])
@@ -923,7 +970,7 @@ def run_case(
         sample = ', '.join(' '.join(x.split()[1:]) for x in c.stdout.splitlines() if x.startswith('sample '))
         return (machine, gpu, True, len(files), t1 - t0, t2 - t_run, f'plans sampled: {sample or "none"}')
     if kit_c:
-        missing = hosts_undeclared(root, kit_c)
+        missing = hosts_missing(root, kit_c, resolute)
         kit_c.unlink()
         if missing:
             msg = 'host functions with neither a body in a layer nor a C function: ' + ' '.join(missing)

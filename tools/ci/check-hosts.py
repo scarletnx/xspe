@@ -116,9 +116,9 @@ def without(code, macro):
     return '\n'.join(out)
 
 
-def definitions(root, macro=None):
+def definitions(root, macro=None, all=False):
     """[(resolute, file:line, name)] of the unguarded host functions defined in C, in a kit that defines MACRO (or
-    each of several)"""
+    each of several); with ALL, those that a layer's body would leave out too"""
     out = []
     base = root / RESOLUTES
     for path in sorted(p for p in base.rglob('*') if p.suffix in C_FILES):
@@ -134,7 +134,7 @@ def definitions(root, macro=None):
             if code[i:].lstrip().startswith('{'):
                 line = code.count('\n', 0, m.start()) + 1
                 name = m.group(1)
-                if name in guarded.get(line, ()):
+                if not all and name in guarded.get(line, ()):
                     continue
                 rel = path.relative_to(base)
                 out.append((rel.parts[0], f'{RESOLUTES}/{rel.as_posix()}:{line}', name))
