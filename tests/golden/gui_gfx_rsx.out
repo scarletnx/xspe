@@ -1,0 +1,4 @@
+rsx-gui: 1 1 1 1 1
+pixels: 1 1 1 1 1 1 1 1 1 1 1
+present: sw: draws 4, skipped 0, clears 1, triangles 12, fragments 0, flips 0, written back 0
+[exit 0]

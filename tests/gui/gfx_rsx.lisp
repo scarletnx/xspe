@@ -1,0 +1,106 @@
+;;;; gui_rsx.lisp - end-to-end test of tools/gui/src/{guilist,guigfx}.lisp through XSPE_GPU=rsx (grvrsx + rsxraster).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Renders a 64x64 2D UI scene (hardware clear, solid box, analytic SDF bordered round-card,
+;;;; open ring with top gap, RGBA8 glyph-atlas text, and rounded/feathered RGBA8 textured image)
+;;;; through guilist.lisp -> guigfx.lisp -> present-sw-clear / present-sw-draw -> rsxraster.lisp
+;;;; (grvrsx VP+FP compilation, planned RSX FIFO, reference NV47 execution) and asserts zero
+;;;; refused RSX fragment programs and exact pixel colours across every primitive.
+
+(in-package :gui.xmb)
+
+(defun px-chan (px sh)
+  (declare (type u32 px) (type (integer 0 24) sh))
+  (logand (ash px (- sh)) 255))
+
+(defun px-near (got want tol)
+  (declare (type u32 got want tol))
+  (let ((ok 1))
+    (declare (type u32 ok))
+    (dotimes (c 3)
+      (let* ((sh (* 8 c))
+             (g (px-chan got sh))
+             (w (px-chan want sh))
+             (d (if (>= g w) (- g w) (- w g))))
+        (declare (type u32 sh g w d))
+        (when (> d tol) (setq ok 0))))
+    ok))
+
+(defun main ()
+  (let* ((txt (stage-alloc 16))
+         (img (stage-alloc (* 4 16 16)))
+         (gl (stage-alloc glyph-room)))
+    (declare (type u32 txt img gl))
+    ;; Initialize glyph cache (5x8 bitmap font) and 16x16 solid green RGBA8 test image
+    (letters-room gl)
+    (setq *faces* 0)
+    (put-literal txt "H")
+    (dotimes (i (* 16 16))
+      (mem-write 32 (+ img (* 4 i)) (rgb #x20C040) :le))
+    (canvas-open (stage-alloc (* 4 64 64)) 64 64)
+    (present:present-open 64 64 2)
+
+    ;; Record and flush the full 2D UI scene onto RSX (rsxraster.lisp)
+    (gui-gpu-frame-begin 64 64)
+    ;; 1. Fullscreen clear (#x102030)
+    (fill-box 0 0 64 64 (rgb #x102030) 255)
+    ;; 2. Solid box at [2, 12) x [2, 12) (#xE04020)
+    (fill-box 2 2 10 10 (rgb #xE04020) 255)
+    ;; 3. Analytic SDF bordered round-card at [16, 40) x [2, 26), r=6, border=2, bg=#x2040A0, border=#xF0F0F0
+    (round-card 16 2 24 24 6 (rgb #x2040A0) (rgb #xF0F0F0) 2 255)
+    ;; 4. Analytic SDF open ring centred at (52, 14), r=8, thick=3, open=1 (#xE0D020)
+    (ring 52d0 14d0 8d0 3d0 (rgb #xE0D020) 255 1)
+    ;; 5. Rounded RGBA8 textured image at [2, 26) x [32, 56), r=6 (green #x20C040)
+    (art-blit-bilinear img 16 16 0 0 16 16 2 32 24 24 6 255 0)
+    ;; 6. Feathered RGBA8 textured banner at [30, 62) x [32, 48), feather=8 (green #x20C040)
+    (art-blit-bilinear img 16 16 0 0 16 16 30 32 32 16 0 255 8)
+    ;; 7. Glyph-atlas text "H" at (32, 50), size 9, colour #xFFFFFF
+    (text 32 50 txt 1 face-regular 9 (rgb #xFFFFFF) 255)
+    (let ((ok (gui-gpu-frame-end 64 64 0)))
+      (declare (type u32 ok))
+      ;; Sync RSX VRAM colour surface back to CPU swraster buffer for pixel inspection
+      (present::present-sw-gpu-sync)
+      (let* ((p-bg     (present::present-sw-surface-pixel +gui-fb-addr+ 0 63))
+             (p-solid  (present::present-sw-surface-pixel +gui-fb-addr+ 6 6))
+             (p-card-i (present::present-sw-surface-pixel +gui-fb-addr+ 28 14))
+             (p-card-b (present::present-sw-surface-pixel +gui-fb-addr+ 28 2))
+             (p-card-o (present::present-sw-surface-pixel +gui-fb-addr+ 16 2))
+             (p-ring-b (present::present-sw-surface-pixel +gui-fb-addr+ 52 20))
+             (p-ring-g (present::present-sw-surface-pixel +gui-fb-addr+ 52 7))
+             (p-tex-i  (present::present-sw-surface-pixel +gui-fb-addr+ 14 44))
+             (p-tex-o  (present::present-sw-surface-pixel +gui-fb-addr+ 2 32))
+             (p-fth-m  (present::present-sw-surface-pixel +gui-fb-addr+ 46 40))
+             (p-fth-e  (present::present-sw-surface-pixel +gui-fb-addr+ 30 40))
+             (glyph-hit 0))
+        (declare (type u32 p-bg p-solid p-card-i p-card-b p-card-o p-ring-b p-ring-g
+                       p-tex-i p-tex-o p-fth-m p-fth-e glyph-hit))
+        ;; Verify at least one lit white glyph pixel inside "H" bounding box [32..37) x [50..58)
+        (loop for y from 50 below 58 do
+          (loop for x from 32 below 37 do
+            (let ((p (present::present-sw-surface-pixel +gui-fb-addr+ x y)))
+              (declare (type u32 p))
+              (when (> (px-chan p 0) 200) (setq glyph-hit 1)))))
+        (host-write-string "rsx-gui:")
+        (host-write-char 32) (host-write-udec ok)
+        (host-write-char 32) (host-write-udec (if (= present::*rsxr-fp-compiled* 3) 1 0))
+        (host-write-char 32) (host-write-udec (if (= present::*rsxr-fp-refused* 0) 1 0))
+        (host-write-char 32) (host-write-udec (if (>= present::*rsxr-draws* 4) 1 0))
+        (host-write-char 32) (host-write-udec (if (= present::*rsxr-clears* 1) 1 0))
+        (host-newline)
+        (host-write-string "pixels:")
+        (host-write-char 32) (host-write-udec (px-near p-bg (rgb #x102030) 2))
+        (host-write-char 32) (host-write-udec (px-near p-solid (rgb #xE04020) 2))
+        (host-write-char 32) (host-write-udec (px-near p-card-i (rgb #x2040A0) 2))
+        (host-write-char 32) (host-write-udec (px-near p-card-b (rgb #xF0F0F0) 2))
+        (host-write-char 32) (host-write-udec (px-near p-card-o (rgb #x102030) 2))
+        (host-write-char 32) (host-write-udec (px-near p-ring-b (rgb #xE0D020) 2))
+        (host-write-char 32) (host-write-udec (px-near p-ring-g (rgb #x102030) 2))
+        (host-write-char 32) (host-write-udec (px-near p-tex-i (rgb #x20C040) 2))
+        (host-write-char 32) (host-write-udec (px-near p-tex-o (rgb #x102030) 2))
+        (host-write-char 32) (host-write-udec (if (> (px-chan p-fth-m 8) (+ (px-chan p-fth-e 8) 40)) 1 0))
+        (host-write-char 32) (host-write-udec glyph-hit)
+        (host-newline)))
+    (present:present-close))
+  0)
+
+(main)

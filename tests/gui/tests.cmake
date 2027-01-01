@@ -206,6 +206,18 @@ endif()
 set(gui_ap_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/android_polish.lisp)
 xspe_eval_test(gui_android_polish ${gui_ap_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_test(gui_android_polish ${gui_ap_in})
+set(gui_gfx_dl_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/gfx_dl.lisp)
+xspe_eval_test(gui_gfx_dl ${gui_gfx_dl_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_test(gui_gfx_dl ${gui_gfx_dl_in})
+set(gui_gfx_rsx_in ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/tools/gui/src/guifmt.lisp
+    ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp ${PROJECT_BINARY_DIR}/tests/grvrsxpl.lisp
+    ${XSPE_PRESENT_RSX} ${gui_test_tree}
+    ${PROJECT_SOURCE_DIR}/tools/gui/src/guigfx.lisp ${CMAKE_CURRENT_LIST_DIR}/gfx_rsx.lisp)
+list(REMOVE_DUPLICATES gui_gfx_rsx_in)
+xspe_eval_test(gui_gfx_rsx ${gui_gfx_rsx_in})
+set_tests_properties(gui_gfx_rsx PROPERTIES LABELS "golden;build:grvrsx_plans")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(gui_mscr_bin ${CMAKE_CURRENT_LIST_DIR}/mscr_test.c
         ${PROJECT_SOURCE_DIR}/tools/gui/src/mscr.c ${PROJECT_SOURCE_DIR}/tools/gui/gscreen.c)
