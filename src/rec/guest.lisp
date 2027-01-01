@@ -2244,7 +2244,9 @@
            (tr-kind (rec-guest-name prefix "TRACE-KIND"))
            (tr-link 255)
            (tr-cases nil)
-           (heat (and (rec-heat-p) (list (funcall n "HEAT-ENTER") (funcall n "HEAT-NOTE") (funcall n "SAY-HEAT")))))
+           (heat (and (rec-heat-p) (list (funcall n "HEAT-ENTER") (funcall n "HEAT-NOTE") (funcall n "SAY-HEAT"))))
+           ;; a block that counts itself has this run's number in its code
+           (kept (and (not heat) kept)))
       (when (and chain (eq table :address) (not (rec-i386-p)) (null pred)
                  (= (regmap-value :npc-step 0) 0))
         (multiple-value-setq (tr-link tr-cases)

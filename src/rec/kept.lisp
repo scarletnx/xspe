@@ -11,14 +11,16 @@
 ;;;; the host's part (REC-KEPT-HOST) pick the files, so a record of another kit or another CPU is never read.
 ;;;;
 ;;;; Not kept, and counted: a block with an address of this process in its code (*REC-BLK-HOST-ADDR*), one whose flags were
-;;;; decided by pages that another block's walk read (*REC-BLK-CFG-DEP-N*), one that a page fault looks into (fastmem's
-;;;; table), and one that read more words than +REC-KEPT-READS+. While a switch of the whole run is on that changes what is
+;;;; decided by pages that another block's walk read (*REC-BLK-CFG-DEP-N*) or whose call's target was found in the program's
+;;;; image (*REC-BLK-IMAGE*), one that a page fault looks into (fastmem's table), and one that read more words than
+;;;; +REC-KEPT-READS+. A guest whose blocks count themselves (:guest-profile) has no :kept: this run's numbers are in them. While a switch of the whole run is on that changes what is
 ;;;; emitted (*REC-MODE-CHECK*, *REC-STACK-CHECK*, *REC-CALL-HOOK-ON*), nothing is taken and nothing kept.
 ;;;;
 ;;;; The records lie in one array, in parts of 2 MB, none across two parts. A full part goes to disk on a host thread of
 ;;;; its own, the last one when the run ends (REC-KEPT-SAVE): a run that is killed loses that one. A file has 64 parts at
 ;;;; most; the next run to find them all begins it anew with the later half (REC-KEPT-HALVE). The array only grows, so
-;;;; a block is looked up with no lock; records are added under the translation lock.
+;;;; a block is looked up with no lock once the disk was read (REC-KEPT-FIRST); records are added under the translation
+;;;; lock.
 ;;;;
 ;;;; *REC-KEPT-ON* 2, the check: nothing is taken. Each block is translated, and held against the record that would have been
 ;;;; taken: a word, a context or an address that the record's key forgot shows there as a difference.
@@ -46,9 +48,9 @@
 (defmacro rec-kept-version () (rec-results-digest))
 
 (declaim (type (simple-array u8 (#.+rec-kept-bytes+)) *rec-kept-at*) (type (simple-array u64 (#.+rec-kept-places+)) *rec-kept-index*)
-         (type u32 *rec-kept-used* *rec-kept-n* *rec-kept-from* *rec-kept-written* *rec-kept-dirty*
+         (type u32 *rec-kept-used* *rec-kept-n* *rec-kept-from* *rec-kept-dirty*
                    *rec-kept-gen* *rec-kept-most*)
-         (type u8 *rec-kept-on* *rec-kept-ready*)
+         (type u8 *rec-kept-on*) (type (simple-array u32 (1)) *rec-kept-ready* *rec-kept-lock*)
          (type u64 *rec-kept-hits* *rec-kept-none* *rec-kept-other* *rec-kept-hosts* *rec-kept-callee* *rec-kept-faults* *rec-kept-long*
                    *rec-kept-full* *rec-kept-differ*))
 (define-valloc :variables (*rec-kept-at* *rec-kept-index*))
@@ -58,17 +60,18 @@
 (defparameter *rec-kept-used* 0 "the bytes used, the last part's end")
 (defparameter *rec-kept-n* 0 "records in the index")
 (defparameter *rec-kept-from* 0 "of these, from the disk")
-(defparameter *rec-kept-written* 0 "parts that are on the disk or on their way")
 (defparameter *rec-kept-dirty* 0 "records added since the last part was written")
 (defparameter *rec-kept-gen* 0 "the file's generation: a part of another one is what an older file left behind")
 (defparameter *rec-kept-most* +rec-kept-parts+ "the parts that a file may have (a test sets less)")
 (defparameter *rec-kept-on* 0 "0: none is looked for, none kept (a machine says 1); 2: every block is translated, and held against its record")
-(defparameter *rec-kept-ready* 0 "1 once the disk was read")
+(defparameter *rec-kept-ready* (make-array 1 :element-type 'u32 :initial-element 0) "1 once the disk was read")
+(defparameter *rec-kept-lock* (make-array 1 :element-type 'u32 :initial-element 0)
+  "held while the disk is read; no other lock is taken under it")
 (defparameter *rec-kept-hits* 0 "blocks taken")
 (defparameter *rec-kept-none* 0 "blocks with no record at their address and context")
 (defparameter *rec-kept-other* 0 "blocks whose records were made from other words")
 (defparameter *rec-kept-hosts* 0 "not kept: an address of this process in the code")
-(defparameter *rec-kept-callee* 0 "not kept: decided by pages that another block's walk read")
+(defparameter *rec-kept-callee* 0 "not kept: decided by what is not among its words, as pages that another block's walk read")
 (defparameter *rec-kept-faults* 0 "not kept: a page fault looks into the block")
 (defparameter *rec-kept-long* 0 "not kept: too many words read")
 (defparameter *rec-kept-full* 0 "not kept: no room")
@@ -162,7 +165,7 @@
       (when (< (- end p) (+ +rec-kept-rec+ (rec-results-bytes))) (return))
       (let ((n (rec-kept-get32 p)) (reads (rec-kept-get32 (+ p 20))) (code (rec-kept-get32 (+ p 24))))
         (declare (type u32 n reads code))
-        (when (or (> n (- end p)) (> reads +rec-kept-reads+) (> code +rec-aot-code-max+)
+        (when (or (> n (- end p)) (not (<= 1 reads +rec-kept-reads+)) (not (<= 1 code +rec-aot-code-max+))
                   (/= n (+ +rec-kept-rec+ (rec-results-bytes) (* 8 reads) code)))
           (return))
         (rec-kept-enter p)
@@ -224,9 +227,13 @@
         (rec-kept-part-head k *rec-kept-used*))))
   nil)
 
+(defun rec-kept-part-now ()
+  "the part that the next record goes to, which may be full to its last byte"
+  (floor (- *rec-kept-used* 1) +rec-kept-part+))
+
 (defun rec-kept-load ()
   "every part that the disk has, until one is missing or is not whole: its records' lengths are followed, never trusted"
-  (setq *rec-kept-ready* 1 *rec-kept-used* +rec-kept-head+)
+  (setq *rec-kept-used* +rec-kept-head+)
   (let ((part 0))
     (declare (type u32 part))
     (loop
@@ -240,17 +247,30 @@
         (when (or (<= got 0) (not (rec-kept-part-in part (the u32 got)))) (return))
         (setq part (+ part 1))))
     ;; the last part goes on where it ended
-    (setq *rec-kept-written* (if (= part 0) 0 (- part 1)) *rec-kept-from* *rec-kept-n* *rec-kept-dirty* 0))
+    (setq *rec-kept-from* *rec-kept-n* *rec-kept-dirty* 0))
+  nil)
+
+(defun rec-kept-first ()
+  "the disk is read once, by the first thread that translates; the others wait for it. Some guests translate outside the
+   translation lock, so this has a lock of its own"
+  (when (= (host-rec-entry-flag-load *rec-kept-ready*) 0)
+    (host-rec-entry-lock *rec-kept-lock*)
+    (when (= (host-rec-entry-flag-load *rec-kept-ready*) 0)
+      (rec-kept-load)
+      (host-rec-entry-flag-store *rec-kept-ready* 1))
+    (host-rec-entry-unlock *rec-kept-lock*))
   nil)
 
 (defun rec-kept-save ()
   "the last part to the disk, as the run ends"
-  (when (and (= *rec-kept-ready* 1) (> *rec-kept-dirty* 0))
-    (let ((part (floor *rec-kept-used* +rec-kept-part+)))
+  (rec-lock)
+  (when (> *rec-kept-dirty* 0)
+    (let ((part (rec-kept-part-now)))
       (declare (type u32 part))
       (rec-kept-part-head part *rec-kept-used*)
       (rec-kept-part-out part))
     (setq *rec-kept-dirty* 0))
+  (host-rec-unlock)
   nil)
 
 (defmacro rec-kept-saw (addr word)
@@ -267,6 +287,9 @@
     (declare (type u32 h))
     (unless (= (aref *rec-kept-seen* h) (wrap 64 (+ a 1)))
       (setf (aref *rec-kept-seen* h) (wrap 64 (+ a 1)))
+      ;; a word too far away for a distance of 32 bits: none such is kept
+      (unless (= (sext 32 (wrap 32 (- a *rec-kept-pc*))) (sext 64 (wrap 64 (- a *rec-kept-pc*))))
+        (setq *rec-kept-reads-n* +rec-kept-reads+))
       (when (< *rec-kept-reads-n* +rec-kept-reads+)
         (setf (aref *rec-kept-reads* (* 2 *rec-kept-reads-n*)) (wrap 32 (- a *rec-kept-pc*))
               (aref *rec-kept-reads* (+ (* 2 *rec-kept-reads-n*) 1)) w))
@@ -290,7 +313,7 @@
      (when (or (= *rec-kept-on* 0) (= *rec-aot* 1)
                (/= (logior *rec-mode-check* *rec-stack-check* *rec-call-hook-on*) 0))
        (return-from rec-kept-take nil))
-     (when (= *rec-kept-ready* 0) (rec-kept-load))
+     (rec-kept-first)
      (let ((h (rec-kept-home pc ctx)) (other 0))
        (declare (type u32 h) (type u8 other))
        (loop
@@ -333,24 +356,21 @@
   (when (= *rec-kept-state* 0) (return-from rec-kept-note nil))
   (setq *rec-kept-state* 0)
   (let* ((n (+ +rec-kept-rec+ (rec-results-bytes) (* 8 *rec-kept-reads-n*) *rec-pos*)) (at *rec-kept-used*)
-         (room (- +rec-kept-part+ (logand at (- +rec-kept-part+ 1)))))
-    (declare (type u32 n at room))
+         (part (rec-kept-part-now)) (room (- (* (+ part 1) +rec-kept-part+) at)))
+    (declare (type u32 n at part room))
     (cond ((rec-no-room-p *rec-pos* 0) (return-from rec-kept-note nil))
           ((/= *rec-blk-host-addr* 0) (setq *rec-kept-hosts* (+ *rec-kept-hosts* 1)) (return-from rec-kept-note nil))
-          ((/= *rec-blk-cfg-dep-n* 0) (setq *rec-kept-callee* (+ *rec-kept-callee* 1)) (return-from rec-kept-note nil))
+          ((or (/= *rec-blk-cfg-dep-n* 0) (/= *rec-blk-image* 0)) (setq *rec-kept-callee* (+ *rec-kept-callee* 1)) (return-from rec-kept-note nil))
           ((/= (rec-fm-active-p) 0) (setq *rec-kept-faults* (+ *rec-kept-faults* 1)) (return-from rec-kept-note nil))
           ((or (> *rec-kept-reads-n* +rec-kept-reads+) (> *rec-pos* +rec-aot-code-max+))
            (setq *rec-kept-long* (+ *rec-kept-long* 1))
+           (return-from rec-kept-note nil))
+          ((or (>= *rec-kept-n* (ash +rec-kept-index+ -1)) (and (> n room) (>= (+ part 1) *rec-kept-most*)))
+           (setq *rec-kept-full* (+ *rec-kept-full* 1))
            (return-from rec-kept-note nil)))
     (when (> n room)
-      (let ((part (floor at +rec-kept-part+)))
-        (declare (type u32 part))
-        (when (or (>= (+ part 1) *rec-kept-most*) (>= *rec-kept-n* (ash +rec-kept-index+ -1)))
-          (setq *rec-kept-full* (+ *rec-kept-full* 1))
-          (return-from rec-kept-note nil))
-        (when (> *rec-kept-dirty* 0) (rec-kept-part-head part at) (rec-kept-part-out part))
-        (setq *rec-kept-written* (+ part 1) *rec-kept-dirty* 0
-              at (+ (* (+ part 1) +rec-kept-part+) +rec-kept-head+) *rec-kept-used* at)))
+      (when (> *rec-kept-dirty* 0) (rec-kept-part-head part at) (rec-kept-part-out part))
+      (setq *rec-kept-dirty* 0 at (+ (* (+ part 1) +rec-kept-part+) +rec-kept-head+) *rec-kept-used* at))
     (let* ((r (+ at +rec-kept-rec+ (rec-results-bytes))) (c (+ r (* 8 *rec-kept-reads-n*))))
       (declare (type u32 r c))
       (rec-kept-put32 at n)

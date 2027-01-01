@@ -1122,7 +1122,8 @@
 ;;; ---- translations kept (kept.lisp) ------------------------------------------------------------
 (defun kept-empty ()
   (dotimes (i +rec-kept-index+) (setf (aref *rec-kept-index* i) 0))
-  (setq *rec-kept-ready* 1 *rec-kept-used* +rec-kept-head+ *rec-kept-n* 0 *rec-kept-dirty* 0 *rec-kept-written* 0)
+  (setf (aref *rec-kept-ready* 0) 1)
+  (setq *rec-kept-used* +rec-kept-head+ *rec-kept-n* 0 *rec-kept-dirty* 0)
   nil)
 
 (defun kept-run ()
@@ -1166,6 +1167,16 @@
   (let ((ok (and (= *rec-kept-n* 0) (= *rec-kept-dirty* 0))))
     (unless ok (setq *fail-count* (+ *fail-count* 1)))
     (format t "a run with a check in its blocks keeps none ~A~%" (if ok "ok" "WRONG")))
+  ;; a part full to its last byte: the next record begins in the next part, behind its head
+  (kept-empty)
+  (put-two-blocks)
+  (setq *rec-kept-used* +rec-kept-part+)
+  (rec-kept-put32 +rec-kept-part+ 0)
+  (kept-run)
+  (let ((ok (and (= (rec-kept-get32 +rec-kept-part+) 0) (= (rec-kept-get64 (+ +rec-kept-part+ +rec-kept-head+ 4)) +org+)
+                 (= (rec-kept-part-now) 1) (= *rec-kept-n* 2))))
+    (unless ok (setq *fail-count* (+ *fail-count* 1)))
+    (format t "after a part that is full to its last byte the next one begins ~A~%" (if ok "ok" "WRONG")))
   ;; a file of two parts that is full: the second one's records are there after, from the first part on
   (kept-empty)
   (put-two-blocks)

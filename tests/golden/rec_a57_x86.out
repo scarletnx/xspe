@@ -47,6 +47,7 @@ fp-trap cptr_el3: 9 steps, state 400D6713E079E0D9 same
 a link to a block with a SIMD instruction: a burst of 65, 2 while it traps, 65 after; one context 1 ok
 kept translations: 2 made, 2 taken, 2 after a part came in, a cut part refused, 0 differ, another word seen ok
 a run with a check in its blocks keeps none ok
+after a part that is full to its last byte the next one begins ok
 a full file goes on with its later half: 2 records, generation 8, 2 taken ok
 code inv store: 14 steps, state A3C6F064F3DE1760 same
 code inv ic-ivau: 14 steps, state A3C6F064F3DE1760 same
