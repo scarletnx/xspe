@@ -363,6 +363,57 @@ static int rt_strcmp(const char *a, const char *b)
 }
 
 __extension__ typedef unsigned __int128 rt_u128;
+__extension__ typedef __int128 rt_i128;
+
+__attribute__((used)) rt_u128 __ashlti3(rt_u128 a, int b)
+{
+	uint64_t lo = (uint64_t)a, hi = (uint64_t)(a >> 64);
+	unsigned s = (unsigned)b & 127u;
+	if (s == 0u)
+		return a;
+	if (s >= 64u) {
+		hi = lo << (s - 64u);
+		lo = 0u;
+	} else {
+		hi = (hi << s) | (lo >> (64u - s));
+		lo <<= s;
+	}
+	return ((rt_u128)hi << 64) | (rt_u128)lo;
+}
+
+__attribute__((used)) rt_u128 __lshrti3(rt_u128 a, int b)
+{
+	uint64_t lo = (uint64_t)a, hi = (uint64_t)(a >> 64);
+	unsigned s = (unsigned)b & 127u;
+	if (s == 0u)
+		return a;
+	if (s >= 64u) {
+		lo = hi >> (s - 64u);
+		hi = 0u;
+	} else {
+		lo = (lo >> s) | (hi << (64u - s));
+		hi >>= s;
+	}
+	return ((rt_u128)hi << 64) | (rt_u128)lo;
+}
+
+__attribute__((used)) rt_i128 __ashrti3(rt_i128 a, int b)
+{
+	uint64_t lo = (uint64_t)(rt_u128)a, hi = (uint64_t)((rt_u128)a >> 64);
+	unsigned s = (unsigned)b & 127u;
+	uint64_t neg = (hi >> 63) ? ~UINT64_C(0) : UINT64_C(0);
+	if (s == 0u)
+		return a;
+	if (s >= 64u) {
+		unsigned k = s - 64u;
+		lo = (hi >> k) | (k ? (neg << (64u - k)) : UINT64_C(0));
+		hi = neg;
+	} else {
+		lo = (lo >> s) | (hi << (64u - s));
+		hi = (hi >> s) | (neg << (64u - s));
+	}
+	return (rt_i128)(((rt_u128)hi << 64) | (rt_u128)lo);
+}
 
 __attribute__((used)) rt_u128 __udivmodti4(rt_u128 n, rt_u128 d, rt_u128 *rem)
 {
