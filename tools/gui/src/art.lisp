@@ -31,11 +31,12 @@
                *art-tick* *art-frame-id* *art-budget* *art-frame-budget* *art-defer* *art-pending*
                *art-loaded-now* *art-scan-gen* *art-gen*
                *art-dec-w* *art-dec-h* *art-out-w* *art-out-h*
-               *art-ban-game* *art-ban-state* *art-ban-w* *art-ban-h* *art-ban-gen* *art-probe-count*)
+               *art-ban-game* *art-ban-state* *art-ban-w* *art-ban-h* *art-ban-gen*
+               *art-ver* *art-ban-ver* *art-probe-count*)
          (type (simple-array u8 (1024)) *art-cache-buf*)
          (type (simple-array u8 (4001)) *art-state* *art-sniffed* *art-ban-known*)
          (type (simple-array u16 (4001)) *art-sys*)
-         (type (simple-array u32 (24)) *art-slot-game* *art-slot-w* *art-slot-h* *art-slot-age* *art-slot-frame*)
+         (type (simple-array u32 (24)) *art-slot-game* *art-slot-w* *art-slot-h* *art-slot-age* *art-slot-frame* *art-slot-ver*)
          (type (simple-array u8 (24)) *art-slot-logo*))
 
 (defparameter *art-tried-init* 0)
@@ -71,6 +72,8 @@
 (defparameter *art-ban-w* 0)
 (defparameter *art-ban-h* 0)
 (defparameter *art-ban-gen* 0)
+(defparameter *art-ver* 1)              ; monotonic upload version for GPU texture caches
+(defparameter *art-ban-ver* 0)          ; upload version of the current hero banner in *ART-BAN-POOL*
 (defparameter *art-probe-count* 0)      ; total disk/container art probes performed (telemetry & tests)
 
 ;; Per-game state (1-based game index): 0 = unchecked, 1 = no local art, 2 = cached in a slot.
@@ -86,6 +89,7 @@
 (defparameter *art-slot-h* (make-array 24 :element-type 'u32 :initial-element 0))
 (defparameter *art-slot-age* (make-array 24 :element-type 'u32 :initial-element 0))
 (defparameter *art-slot-frame* (make-array 24 :element-type 'u32 :initial-element 0))
+(defparameter *art-slot-ver* (make-array 24 :element-type 'u32 :initial-element 0))
 (defparameter *art-slot-logo* (make-array 24 :element-type 'u8 :initial-element 0))
 
 (defun art-sync-cache-dir ()
@@ -897,10 +901,12 @@
       (if (= 1 (art-probe-game g (wrap 32 s)))
           (progn
             (setq *art-tick* (wrap 32 (+ *art-tick* 1))
+                  *art-ver* (wrap 32 (+ *art-ver* 1))
                   *art-loaded-now* 1)
             (setf (aref *art-slot-game* s) g
                   (aref *art-slot-age* s) *art-tick*
                   (aref *art-slot-frame* s) *art-frame-id*
+                  (aref *art-slot-ver* s) *art-ver*
                   (aref *art-state* g) 2)
             s)
           (progn
@@ -928,7 +934,9 @@
   (if (= 1 (art-probe-banner g))
       (progn
         (setf (aref *art-ban-known* g) 2)
-        (setq *art-ban-state* 2 *art-loaded-now* 1)
+        (setq *art-ver* (wrap 32 (+ *art-ver* 1))
+              *art-ban-ver* *art-ver*
+              *art-ban-state* 2 *art-loaded-now* 1)
         1)
       (progn
         (setf (aref *art-ban-known* g) 1)
@@ -947,9 +955,11 @@
            (v0 (/ (float off-y 1.0) (float ih 1.0)))
            (u1 (/ (float (+ off-x crop-w) 1.0) (float iw 1.0)))
            (v1 (/ (float (+ off-y crop-h) 1.0) (float ih 1.0)))
-           (gen (if (= at *art-ban-pool*)
-                    (logior #x80000000 *art-ban-gen*)
-                    (logior #x40000000 *art-gen*))))
+           (gen (cond ((= at *art-ban-pool*) (logior #x80000000 *art-ban-ver*))
+                      ((and (/= *art-pool* 0) (>= at *art-pool*)
+                            (< at (+ *art-pool* (* art-slots art-slot-bytes))))
+                       (logior #x40000000 (aref *art-slot-ver* (floor (- at *art-pool*) art-slot-bytes))))
+                      (t (logior #x40000000 *art-ver*)))))
       (declare (type single-float u0 v0 u1 v1) (type u32 gen))
       (dl-emit-tex-quad at (wrap 32 iw) (wrap 32 ih) gen 1
                         (float x 1.0) (float y 1.0) (float (+ x w) 1.0) (float (+ y h) 1.0)
