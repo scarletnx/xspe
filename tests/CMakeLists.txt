@@ -2305,6 +2305,18 @@ if(xspe_word_wait_layer)
         set_tests_properties(lower_wordwait_unlocked_broadcast PROPERTIES TIMEOUT 60)
     endif()
 endif()
+# Bounded periodic-handler deferral after async unit notices (#6745)
+xspe_lower_test(sched_notice_periodic WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/notice_periodic.lisp)
 # Targeted stop/resume/world-stop wakeups (zero thundering-herd broadcast in sched-loop-host / sched-resume-world)
 xspe_lower_test(sched_targeted_wake WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}

@@ -329,7 +329,15 @@
    into the slot first, and the platform would wait for that one's end
    before the next handler call"
   (declare (type (unsigned-byte 32) slot))
-  (when (= slot *plat-handler*) (setq *plat-handler* ppu-thread-max))
+  (sched-notice-clear slot)
+  (when (= slot *plat-handler*)
+    (setq *plat-handler* ppu-thread-max)
+    (when (or (> *gcm-vblank-handlers* 0)
+              (> *gcm-second-v-handlers* 0)
+              (and (gcm-vblank-needed-p)
+                   (>= (clock-now) (vblank-time (+ *plat-vblanks* 1)))))
+      (sched-periodic-handler-done (clock-now) +plat-vb-defer-max-us+ +thr-woke-insns+
+                                   ppu-thread-max ppu-thread-max)))
   (arena-free *stack-arena* (aref *thr-stack* slot))
   (setf (aref *thr-state* slot) thread-free
         (aref *thr-wait* slot) wait-none

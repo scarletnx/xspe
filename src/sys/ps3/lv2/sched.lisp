@@ -162,15 +162,16 @@
 
 (defun os-weak-allow-p (slot)
   "Under sched_lock before each unlocked turn: reset SLOT's per-turn weak sleep budget and
-   snapshot whether weak sys_timer_usleep is permitted (suppressed while a vblank is deferred)."
+   snapshot whether weak sys_timer_usleep is permitted (suppressed while a vblank or handler is deferred)."
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *thr-weak-sleep-us* slot) 0
-        (aref *thr-weak-usleep-ok* slot) (if (= *plat-vb-deferred-until* 0) 1 0))
+        (aref *thr-weak-usleep-ok* slot) (if (and (= *plat-vb-deferred-until* 0) (not (sched-notice-active-p))) 1 0))
   t)
 
 (defun os-setup (slot)
   "the registers of a thread that starts (ppu-thread-setup-cpu); it has made no call yet"
   (declare (type (unsigned-byte 32) slot))
+  (sched-notice-clear slot)
   (setf (aref *thr-last-call* slot) no-call
         (aref *thr-woke-deadline* slot) no-deadline
         (aref *thr-weak-sleep-us* slot) 0

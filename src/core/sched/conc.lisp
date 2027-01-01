@@ -1047,3 +1047,69 @@
         (setf (aref *sched-conc-slot-lock-mode* s) mode)
         (setq *sched-conc-lock-mode* mode)))
     mode))
+
+(defun sched-notice-clear (slot)
+  "clear SLOT's pending one-turn grant (under sched_lock: when blocking, exiting, initializing, or done)"
+  (declare (type (unsigned-byte 32) slot))
+  (when (/= (aref *sched-notice-grant* slot) 0)
+    (setf (aref *sched-notice-grant* slot) 0)
+    (when (> *sched-notice-count* 0)
+      (setq *sched-notice-count* (- *sched-notice-count* 1)))
+    (when (= *sched-notice-count* 0)
+      (setq *sched-notice-defer-until* 0)
+      (when (sched-host-mode-p)
+        (sched-lock-signal thread-max))))
+  nil)
+
+(defun sched-notice-begin-turn (slot)
+  "under sched_lock before SLOT leaves the lock for an unlocked turn: mark any active
+   notice grant as started and return its pre-turn value (0 if no grant was active)."
+  (declare (type (unsigned-byte 32) slot))
+  (let ((g (aref *sched-notice-grant* slot)))
+    (declare (type (unsigned-byte 64) g))
+    (when (/= g 0)
+      (setf (aref *sched-notice-grant* slot) (logior g +sched-notice-started+)))
+    g))
+
+(defun sched-notice-on-block (slot deadline)
+  "under sched_lock when SLOT blocks until DEADLINE: clear its notice grant if it already
+   started a post-notice turn or if DEADLINE is absent / beyond the active deferral cap.
+   Otherwise preserve the unstarted grant so a short sleep at the tail of a pre-notice turn
+   keeps its one-turn grant when it wakes."
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) deadline))
+  (let ((g (aref *sched-notice-grant* slot)))
+    (declare (type (unsigned-byte 64) g))
+    (when (/= g 0)
+      (if (or (/= (logand g +sched-notice-started+) 0)
+              (= *sched-notice-defer-until* 0)
+              (= deadline no-deadline)
+              (> deadline *sched-notice-defer-until*))
+          (sched-notice-clear slot)
+          (setf (aref *sched-notice-grant* slot)
+                (logior (logand g #xFF00000000000000)
+                        (logand deadline +sched-notice-deadline-mask+))))))
+  nil)
+
+(defun sched-notice-consume (slot ran)
+  "under sched_lock: charge RAN guest instructions against SLOT's pending one-turn grant;
+   clears the slot and wakes the run loop once all granted threads finish"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) ran))
+  (let ((g (aref *sched-notice-grant* slot)))
+    (declare (type (unsigned-byte 64) g))
+    (when (/= g 0)
+      (let ((left (ash g -56)))
+        (declare (type (unsigned-byte 64) left))
+        (if (>= ran left)
+            (sched-notice-clear slot)
+            (setf (aref *sched-notice-grant* slot)
+                  (logior (ash (- left ran) 56) (logand g #x00FFFFFFFFFFFFFF)))))))
+  nil)
+
+(defun sched-notice-quantum (slot default)
+  "cap SLOT's unlocked turn to its remaining notice-grant instruction budget while a periodic handler is deferred"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) default))
+  (let ((g (aref *sched-notice-grant* slot)))
+    (declare (type (unsigned-byte 64) g))
+    (if (or (= g 0) (= *sched-notice-defer-until* 0))
+        default
+        (min default (max 1 (ash g -56))))))

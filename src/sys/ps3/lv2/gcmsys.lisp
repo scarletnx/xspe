@@ -628,21 +628,26 @@
   (let* ((r *gcm-rsx*)
          (flips (rsx-flips r))
          (before (rsx-status r))
-         (cmds0 (rsx-commands r)))
-    (declare (type (unsigned-byte 64) flips cmds0) (type (unsigned-byte 8) before))
+         (cmds0 (rsx-commands r))
+         (notices0 (rsx-notices r)))
+    (declare (type (unsigned-byte 64) flips cmds0) (type (unsigned-byte 32) notices0)
+             (type (unsigned-byte 8) before))
     (rsx-run r budget)
     (let* ((new-err (and (= (rsx-status r) +rsx-error+) (/= before +rsx-error+)))
            (lost (and (/= *rsx-lost-object* 0) (/= *rsx-lost-object* #xFFFFFFFF)))
            (flipped (/= flips (rsx-flips r)))
            (flip-done (and flipped (/= (rsx-flip-wait r) 1)))
            (flip-buf (rsx-flip-buffer r))
-           (ran (/= cmds0 (rsx-commands r))))
+           (ran (/= cmds0 (rsx-commands r)))
+           (noticed (/= notices0 (rsx-notices r))))
       (declare (type (unsigned-byte 32) flip-buf))
       (when ran (setq *rsx-work-looked* 0))
       (sched-unit-locked
         (gcm-sync-shadows)
         (when (rsx-work-threaded-p)
           (gcm-transfer-rsx-events))
+        (when noticed
+          (sched-unit-notice-published (clock-now) +plat-vb-defer-max-us+ +thr-woke-insns+ ppu-thread-max *plat-handler*))
         (when new-err
           (lib:say 0 "rsx: the command at GET cannot run, and nothing after it does: no such command, a GET that is not "
                    "mapped, or a label whose memory was never named (method 0060h or 01A4h names it). A console may hang here")
@@ -924,6 +929,24 @@
            *gcm-user-handler*)
           (t 0))))
 
+(defun gcm-next-handler-defer-p (defer-periodic-p)
+  "Like GCM-NEXT-HANDLER, except when DEFER-PERIODIC-P is true only non-periodic
+   RSX event handlers (queue, flip, user) are taken and periodic vblank / second-V
+   handlers wait for granted CPU threads to take their bounded turn."
+  (let ((opd (gcm-owed-taken)))
+    (declare (type (unsigned-byte 32) opd))
+    (when (and (= opd 0) (not (rsx-work-threaded-p)))
+      (setq opd (gcm-rsx-owed-taken)))
+    (cond ((/= opd 0) opd)
+          (defer-periodic-p 0)
+          ((> *gcm-vblank-handlers* 0)
+           (setq *gcm-vblank-handlers* (- *gcm-vblank-handlers* 1) *gcm-handler-arg* 1)
+           *gcm-vblank-handler*)
+          ((> *gcm-second-v-handlers* 0)
+           (setq *gcm-second-v-handlers* (- *gcm-second-v-handlers* 1) *gcm-handler-arg* 1)
+           *gcm-second-v-handler*)
+          (t 0))))
+
 (defun gcm-next-handler ()
   "The next handler call the RSX owes the PPU -> the OPD of the handler (0
    for none); its argument is then *GCM-HANDLER-ARG*. Queue handlers first
@@ -933,18 +956,7 @@
    handler(arg), on a stack of its own.
    The RSX's thread hands its calls to LV2 (GCM-TRANSFER-RSX-EVENTS). They come first in both modes: the unit may
    have gone inline since, and the RSX's own calls are newer."
-  (let ((opd (gcm-owed-taken)))
-    (declare (type (unsigned-byte 32) opd))
-    (when (and (= opd 0) (not (rsx-work-threaded-p)))
-      (setq opd (gcm-rsx-owed-taken)))
-    (cond ((/= opd 0) opd)
-          ((> *gcm-vblank-handlers* 0)
-           (setq *gcm-vblank-handlers* (- *gcm-vblank-handlers* 1) *gcm-handler-arg* 1)
-           *gcm-vblank-handler*)
-          ((> *gcm-second-v-handlers* 0)
-           (setq *gcm-second-v-handlers* (- *gcm-second-v-handlers* 1) *gcm-handler-arg* 1)
-           *gcm-second-v-handler*)
-          (t 0))))
+  (gcm-next-handler-defer-p nil))
 
 ;;; ---- the command buffer --------------------------------------------------------------------------
 

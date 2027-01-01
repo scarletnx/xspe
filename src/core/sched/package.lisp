@@ -97,5 +97,11 @@
     #:sched-park-stop-wait #:sched-park-world-wait
     #:*sched-stop-parked-mask* #:*sched-world-parked-mask*
     #:sched-wmask-add #:sched-wmask-del #:sched-wmask-clear #:sched-wmask-wake-all
+    ;; periodic handler deferral after asynchronous unit notices (table.lisp, conc.lisp, host.lisp)
+    #:*sched-notice-defer-until* #:*sched-notice-grant*
+    #:sched-notice-reset #:sched-notice-active-p #:sched-notice-clear #:sched-notice-consume
+    #:sched-notice-begin-turn #:sched-notice-on-block
+    #:sched-notice-quantum #:sched-periodic-defer-deadline
+    #:sched-unit-notice-published #:sched-periodic-handler-done #:sched-periodic-handler-defer-p
     ;; a machine's units in windows of time or item streams (unit.lisp)
     #:define-unit-slot-base #:define-unit-windows #:define-unit-stream #:define-unit-window-runs #:define-unit-runs))

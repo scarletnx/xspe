@@ -41,6 +41,7 @@
 (defun plat-reset ()
   (setq *plat-vblanks* 0 *plat-rate-vblank* 0 *plat-rate-time* 0 *plat-vb-deferred-until* 0
         *plat-handler* ppu-thread-max)
+  (sched-notice-reset)
   (dotimes (i ppu-thread-max)
     (setf (aref *thr-woke-deadline* i) no-deadline)))
 
@@ -74,13 +75,16 @@
 (defun plat-next-deadline ()
   "the next moment the platform has something for the game, or NO-DEADLINE;
    combines the next vblank (or its deferral cap while waiting on due sleepers, #4201)
-   with the next active cellAudio period deadline"
+   with any active notice-handler deferral cap and the next active cellAudio period deadline"
   (let ((vb (cond ((not (gcm-vblank-needed-p)) no-deadline)
                   ((/= *plat-vb-deferred-until* 0) *plat-vb-deferred-until*)
                   (t (vblank-time (+ *plat-vblanks* 1)))))
+        (nd (if (or (> *gcm-vblank-handlers* 0) (> *gcm-second-v-handlers* 0))
+                (sched-periodic-defer-deadline)
+                no-deadline))
         (au (audio-next-deadline)))
-    (declare (type (unsigned-byte 64) vb au))
-    (min vb au)))
+    (declare (type (unsigned-byte 64) vb nd au))
+    (min vb (min nd au))))
 
 (defun handler-start (opd arg)
   "start handler(ARG), the function of the OPD, as an interrupt thread would
@@ -113,9 +117,12 @@
 
 (defun plat-handlers ()
   "start the next owed handler call when none is running (the running one's
-   end is its thread's: thread-release)"
+   end is its thread's: thread-release). Yields one bounded turn to ready or
+   short-sleeping CPU threads right after an async unit publishes a notice
+   or between consecutive overdue periodic handlers."
   (when (= *plat-handler* ppu-thread-max)
-    (let ((opd (gcm-next-handler)))
+    (let* ((defer (sched-periodic-handler-defer-p (clock-now) ppu-thread-max *plat-handler*))
+           (opd (gcm-next-handler-defer-p defer)))
       (unless (= opd 0)
         (setq *plat-handler* (handler-start opd *gcm-handler-arg*))))))
 

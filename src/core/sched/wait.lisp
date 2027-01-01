@@ -134,6 +134,7 @@
         (aref *thr-wait-start* slot) (if (sched-host-mode-p) (clock-now) 0)
         (aref *thr-seq* slot) *sched-seq*
         (aref *thr-warg0* slot) 0 (aref *thr-warg1* slot) 0 (aref *thr-warg2* slot) 0)
+  (sched-notice-on-block slot (aref *thr-deadline* slot))
   (sched-ready-bit-clear slot)
   (sched-wait-bit-set slot)
   (sched-wait-bucket-set slot kind obj)

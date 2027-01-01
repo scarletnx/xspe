@@ -139,6 +139,24 @@
 ;; (SCHED-HOST-YIELD-WAIT, SCHED-HOST-TURN-HOLD). Written with the lock held; SCHED-REST waits until all are 0
 (declaim (type (simple-array (unsigned-byte 8) (256)) *thr-turn*))
 (defparameter *thr-turn* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+;; Bounded periodic-handler deferral after an asynchronous unit publishes a guest-visible notice
+;; (label, semaphore, reference, or report) or between consecutive overdue periodic handlers.
+;; Per-slot *SCHED-NOTICE-GRANT* holds 0 when inactive, else:
+;;   bits 56..63: remaining guest instruction budget (1..255)
+;;   bit  55:     +SCHED-NOTICE-STARTED+ (set once the thread begins a post-notice turn)
+;;   bits  0..54: short wait deadline low 55 bits (or 0 when granted while ready).
+;; All reads and writes occur under sched_lock (or during reset).
+(defconstant +sched-notice-started+ #x0080000000000000)
+(defconstant +sched-notice-deadline-mask+ #x007FFFFFFFFFFFFF)
+(declaim (type (unsigned-byte 64) *sched-notice-defer-until*)
+         (type (unsigned-byte 32) *sched-notice-count*)
+         (type (simple-array (unsigned-byte 64) (256)) *sched-notice-grant*))
+(defparameter *sched-notice-defer-until* 0
+  "host-thread deadline cap (us) while periodic handler invocation yields one turn after an async notice (0: none)")
+(defparameter *sched-notice-count* 0
+  "number of thread slots with a non-zero *SCHED-NOTICE-GRANT*")
+(defparameter *sched-notice-grant* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+  "per-slot pending one-turn grant (high 8 bits: budget, bit 55: started, low 55 bits: short wait deadline or 0)")
 (weak-globals :own *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok* *thr-held-core*)
 ;; the mode of a run and its host clock epoch are set before its boot/reset
 (weak-globals :frozen *sched-host* *guests-at-once* *clock-host0*)
@@ -262,6 +280,7 @@
                           *sched-lock-prof* *sched-lock-check* *sched-lock-held-active* *sched-lock-held-since* *sched-lock-held-caller*
                           *sched-lock-calls* *sched-lock-hold-us* *sched-lock-max-us* *sched-lock-wait-us*
                           *sched-lock-wake-us* *sched-lock-sig-us*
+                          *sched-notice-defer-until* *sched-notice-count* *sched-notice-grant*
                           *ref-sched-held* *ref-sched-usec* *ref-sched-wait-buckets* *ref-sched-epoch*)))
 
 ;;; ---- the reset ------------------------------------------------------------------------
@@ -282,8 +301,9 @@
           (aref *thr-seq* i) 0 (aref *thr-stamp* i) 0 (aref *thr-warg0* i) 0
           (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
           (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1 (aref *thr-core-grant* i) 255
-          (aref *thr-turn* i) 0 (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
-  (setq *sched-world-stop* 0)
+          (aref *thr-turn* i) 0 (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1
+          (aref *sched-notice-grant* i) 0))
+  (setq *sched-world-stop* 0 *sched-notice-defer-until* 0 *sched-notice-count* 0)
   (when host-p
     ;; wake any threads or unit workers parked in either mask before zeroing them, plus any
     ;; started unit workers and live guest host threads, then wait for guest host threads to exit
@@ -322,3 +342,18 @@
         (host-sched-unlock))
       (sched-threads-reset-body (and (build-has :threads-host) (/= *sched-host* 0))))
   nil)
+
+(defun sched-notice-reset ()
+  "clear any pending notice-driven periodic-handler deferral across all thread slots"
+  (setq *sched-notice-defer-until* 0 *sched-notice-count* 0)
+  (dotimes (i thread-max)
+    (setf (aref *sched-notice-grant* i) 0))
+  nil)
+
+(defun sched-notice-active-p ()
+  "T while a periodic handler invocation is deferred awaiting a granted CPU thread turn"
+  (/= *sched-notice-defer-until* 0))
+
+(defun sched-periodic-defer-deadline ()
+  "deadline cap (us) of an active periodic-handler deferral, or NO-DEADLINE when none"
+  (if (= *sched-notice-defer-until* 0) no-deadline *sched-notice-defer-until*))

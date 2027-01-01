@@ -97,6 +97,7 @@
   (ahead (make-rsx-ahead) :type rsx-ahead)
   (commands 0 :type u32)                ; commands processed
   (runs 0 :type u32)                    ; calls of RSX-RUN: no guest code runs inside one between two commands
+  (notices 0 :type u32)                 ; guest-visible notices published (labels, semaphores, references, reports)
   ;; the draw being collected between SET_BEGIN_END(primitive) and SET_BEGIN_END(0)
   (draw-open 0 :type u1)
   (draw-kind 0 :type u8)
@@ -329,7 +330,7 @@
      (rsx-fill (rsx-inline-bytes rsx) 260 0)
      (setf (rsx-io-base rsx) 0 (rsx-io-size rsx) 0 (rsx-local-base rsx) #xC0000000
            (rsx-control rsx) 0 (rsx-label-base rsx) 0 (rsx-driver-info rsx) 0 (rsx-device-base rsx) 0 (rsx-display-waits rsx) 2 (rsx-status rsx) 0 (rsx-call-return rsx) 3
-           (rsx-commands rsx) 0 (rsx-runs rsx) 0 (rsx-draw-open rsx) 0 (rsx-draw-kind rsx) 0 (rsx-draw-first rsx) 0
+           (rsx-commands rsx) 0 (rsx-runs rsx) 0 (rsx-notices rsx) 0 (rsx-draw-open rsx) 0 (rsx-draw-kind rsx) 0 (rsx-draw-first rsx) 0
            (rsx-draw-count rsx) 0 (rsx-immediate-count rsx) 0 (rsx-immediate-lost rsx) 0
            (rsx-immediate-gaps rsx) 0 (rsx-element-base rsx) 0 (rsx-element-count rsx) 0 (rsx-element-lost rsx) 0
            (rsx-inline-fill rsx) 0 (rsx-program-uploads rsx) 0 (rsx-io-mapped rsx) 0 (rsx-fifo-local rsx) 0
@@ -386,7 +387,9 @@
 (defmacro rsx-signal (rsx address value)
   "RSX-TELL of a word that a command writes: who sees it may write over the commands behind it as well, so what the front
    end has read of them by then is read before (RSX-READ-AHEAD)"
-  `(progn (rsx-read-ahead ,rsx) (rsx-tell ,address ,value)))
+  `(progn (rsx-read-ahead ,rsx)
+          (rsx-tell ,address ,value)
+          (setf (rsx-notices ,rsx) (wrap 32 (+ (rsx-notices ,rsx) 1)))))
 
 ;; The RSX's own signals (a report, a semaphore it releases) end work that a console's RSX needs time for, while the
 ;; processors run on. Here that work may need none, and a processor's host thread may stand still meanwhile: a system

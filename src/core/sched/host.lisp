@@ -634,15 +634,15 @@
         (when (= w 2) (return))))
     n))
 
-(defun sched-host-run (slot)
-  "run guest code of SLOT, the lock not held, until a call, a fault or a
-   quantum -> the instructions run. Where the build weakens the lock, the
+(defun sched-host-run (slot q)
+  "run guest code of SLOT, the lock not held, for at most Q instructions until a call,
+   a fault or the quantum -> the instructions run. Where the build weakens the lock, the
    calls that need none run here too, each counted as an instruction; the
    run then also ends after a call that took the lock (sched-weak-held-p),
    whether the call ran here or inside OS-STEP via SCHED-HOST-WEAK-ONE"
-  (declare (type (unsigned-byte 32) slot))
-  (let ((n 0) (q (os-host-quantum slot (sched-host-quantum))))
-    (declare (type (unsigned-byte 64) n q))
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) q))
+  (let ((n 0))
+    (declare (type (unsigned-byte 64) n))
     (loop
       (when (or (>= n q) (os-fault-p slot)) (return))
       (if (os-call-p slot)
@@ -1163,67 +1163,74 @@
                      (os-setup slot))
                    (setf (aref *thr-weak-ok* slot) 0
                          (aref *thr-conc-weak* slot) (if (os-weak-allow-p slot) (sched-conc-try-weak-p slot) 0))
-                   (setq *sched-unlocked* (+ *sched-unlocked* 1))
-                   (sched-lock-leave)
-                   (let ((n (sched-host-run slot)))
-                     (declare (type (unsigned-byte 64) n))
-                     ;; a call that began without the lock and took it holds it already
-                     ;; (and may have set *sched-switch* via sched-wake or sleep-thread)
-                     (unless (sched-weak-held-p slot)
-                       (sched-lock-enter +sched-lc-thread+)
-                       (sched-host-relocked)
-                       (setq *sched-switch* 0 *sched-yield-any* 0))
-                     (setq *thr-current* slot
-                           *sched-steps* (wrap 64 (+ *sched-steps* n)) *sched-ran* (wrap 64 (+ *sched-ran* n)))
-                     (os-host-post-turn slot)
-                     (let ((wok (aref *thr-weak-ok* slot))
-                           (wup (if (sched-weak-held-p slot) 1 0)))
-                       (declare (type (unsigned-byte 32) wok wup))
-                       (when (or (> wok 0) (/= wup 0))
-                         (setf (aref *thr-weak-ok* slot) 0)
-                         (sched-conc-observe-lock-turn slot wok wup (max 1 (+ *sched-unlocked* 1)))))
-                     (let ((pure-turn nil))
-                       (cond ((sched-weak-held-p slot)
-                              ;; that call is done (sched-host-weak or os-step counted it): what follows any call
-                              (setf (aref *thr-weak* slot) 0)
-                              (unless (= (aref *thr-weak-stop* slot) 0) (sched-thread-stop slot (aref *thr-weak-stop* slot)))
-                              (sched-host-spawn-unlocked +sched-lc-thread+)
-                              (when (os-exit-p) (sched-lock-signal thread-max)))
-                             ;; in a stopped run a fault waits as a call does: the thread meets it again in the next
-                             ((os-fault-p slot)
-                              (when (= *sched-stop* sched-stop-running) (sched-thread-stop slot sched-stop-exception)))
-                             ;; a stopped run: the call waits for the next run, the thread at the loop's start
-                             ((/= *sched-stop* sched-stop-running) nil)
-                             ((os-call-p slot)
-                              (setq *sched-steps* (wrap 64 (+ *sched-steps* 1)) *sched-ran* (wrap 64 (+ *sched-ran* 1)))
-                              (let ((r (os-call slot)))
-                                (unless (= r 0) (sched-thread-stop slot r)))
-                              (sched-host-spawn-unlocked +sched-lc-thread+)
-                              (when (os-exit-p) (sched-lock-signal thread-max)))
-                             (t
-                              ;; pure quantum: keep the held virtual core if nobody else is parked for one
-                              (setq pure-turn t)))
-                       (let ((add (if pure-turn n (wrap 64 (+ n call-charge)))))
-                         (declare (type (unsigned-byte 64) add))
-                         (setq core-insns (if (>= add (- q core-insns)) q (+ core-insns add))))
-                       (let ((yield-any *sched-yield-any*))
-                         (declare (type (unsigned-byte 8) yield-any))
-                         (setq *sched-yield-any* 0)
-                         (unless (and (= yield-any 0)
-                                      (sched-host-core-keep-turn-p slot (aref *thr-held-core* slot) core-insns q))
-                           (let ((held (aref *thr-held-core* slot)))
-                             (declare (type (signed-byte 32) held))
-                             (setf (aref *thr-held-core* slot) -1)
-                             (when (>= held 0)
-                               (if (and (/= yield-any 0)
-                                        (= (aref *thr-state* slot) thread-ready)
-                                        (= *sched-stop* sched-stop-running)
-                                        (= *sched-world-stop* 0)
-                                        (sched-host-core-handoff held slot))
-                                   nil
-                                   (sched-host-core-release held slot))))
-                           (sched-host-turn-end slot)
-                           (return)))))))))))))
+                   (let ((notice-g0 (sched-notice-begin-turn slot))
+                         (turn-q (sched-notice-quantum slot (os-host-quantum slot (sched-host-quantum)))))
+                     (declare (type (unsigned-byte 64) notice-g0 turn-q))
+                     (setq *sched-unlocked* (+ *sched-unlocked* 1))
+                     (sched-lock-leave)
+                     (let ((n (sched-host-run slot turn-q)))
+                       (declare (type (unsigned-byte 64) n))
+                       ;; a call that began without the lock and took it holds it already
+                       ;; (and may have set *sched-switch* via sched-wake or sleep-thread)
+                       (unless (sched-weak-held-p slot)
+                         (sched-lock-enter +sched-lc-thread+)
+                         (sched-host-relocked)
+                         (setq *sched-switch* 0 *sched-yield-any* 0))
+                       (setq *thr-current* slot
+                             *sched-steps* (wrap 64 (+ *sched-steps* n)) *sched-ran* (wrap 64 (+ *sched-ran* n)))
+                       (when (/= notice-g0 0)
+                         (sched-notice-consume slot n))
+                       (os-host-post-turn slot)
+                       (let ((wok (aref *thr-weak-ok* slot))
+                             (wup (if (sched-weak-held-p slot) 1 0)))
+                         (declare (type (unsigned-byte 32) wok wup))
+                         (when (or (> wok 0) (/= wup 0))
+                           (setf (aref *thr-weak-ok* slot) 0)
+                           (sched-conc-observe-lock-turn slot wok wup (max 1 (+ *sched-unlocked* 1)))))
+                       (let ((pure-turn nil))
+                         (cond ((sched-weak-held-p slot)
+                                ;; that call is done (sched-host-weak or os-step counted it): what follows any call
+                                (setf (aref *thr-weak* slot) 0)
+                                (unless (= (aref *thr-weak-stop* slot) 0) (sched-thread-stop slot (aref *thr-weak-stop* slot)))
+                                (sched-host-spawn-unlocked +sched-lc-thread+)
+                                (when (os-exit-p) (sched-lock-signal thread-max)))
+                               ;; in a stopped run a fault waits as a call does: the thread meets it again in the next
+                               ((os-fault-p slot)
+                                (when (= *sched-stop* sched-stop-running) (sched-thread-stop slot sched-stop-exception)))
+                               ;; a stopped run: the call waits for the next run, the thread at the loop's start
+                               ((/= *sched-stop* sched-stop-running) nil)
+                               ((os-call-p slot)
+                                (setq *sched-steps* (wrap 64 (+ *sched-steps* 1)) *sched-ran* (wrap 64 (+ *sched-ran* 1)))
+                                (when (/= notice-g0 0)
+                                  (sched-notice-consume slot 1))
+                                (let ((r (os-call slot)))
+                                  (unless (= r 0) (sched-thread-stop slot r)))
+                                (sched-host-spawn-unlocked +sched-lc-thread+)
+                                (when (os-exit-p) (sched-lock-signal thread-max)))
+                               (t
+                                ;; pure quantum: keep the held virtual core if nobody else is parked for one
+                                (setq pure-turn t)))
+                         (let ((add (if pure-turn n (wrap 64 (+ n call-charge)))))
+                           (declare (type (unsigned-byte 64) add))
+                           (setq core-insns (if (>= add (- q core-insns)) q (+ core-insns add))))
+                         (let ((yield-any *sched-yield-any*))
+                           (declare (type (unsigned-byte 8) yield-any))
+                           (setq *sched-yield-any* 0)
+                           (unless (and (= yield-any 0)
+                                        (sched-host-core-keep-turn-p slot (aref *thr-held-core* slot) core-insns q))
+                             (let ((held (aref *thr-held-core* slot)))
+                               (declare (type (signed-byte 32) held))
+                               (setf (aref *thr-held-core* slot) -1)
+                               (when (>= held 0)
+                                 (if (and (/= yield-any 0)
+                                          (= (aref *thr-state* slot) thread-ready)
+                                          (= *sched-stop* sched-stop-running)
+                                          (= *sched-world-stop* 0)
+                                          (sched-host-core-handoff held slot))
+                                     nil
+                                     (sched-host-core-release held slot))))
+                             (sched-host-turn-end slot)
+                             (return))))))))))))))
   (sched-host-core-grant-cancel slot)
   (setf (aref *thr-host* slot) 0 (aref *thr-turn* slot) 0)
   (when (/= (aref *thr-state* slot) thread-ready)
@@ -1403,3 +1410,90 @@
     (setq n *sched-ran* *sched-told* n *sched-end* (if on sched-stop-max-steps *sched-stop*))
     (sched-lock-leave)
     n))
+
+;;; ---- bounded periodic-handler deferral after asynchronous unit notices --------------------
+
+(defun sched-unit-notice-published (now cap-us insns nslots exclude-slot)
+  "Under sched_lock in host-thread mode: an asynchronous unit turn just published a guest-visible
+   notice (label, semaphore, reference, or report). Grant ready CPU threads and short-deadline
+   timed sleepers (deadline <= NOW + CAP-US) one turn of INSNS guest instructions before the next
+   periodic handler invocation. Never shifts the clock or periodic timestamps, and never extends an
+   already-active deferral cap."
+  (declare (type (unsigned-byte 64) now cap-us insns) (type (unsigned-byte 32) nslots exclude-slot))
+  (when (and (sched-host-mode-p) (> cap-us 0) (> insns 0))
+    (let ((cap (if (= *sched-notice-defer-until* 0) (+ now cap-us) *sched-notice-defer-until*))
+          (ins (min insns 255))
+          (armed nil))
+      (declare (type (unsigned-byte 64) cap ins))
+      (dotimes (i (min nslots thread-max))
+        (unless (= i exclude-slot)
+          (let ((st (aref *thr-state* i)))
+            (declare (type (unsigned-byte 8) st))
+            (cond
+              ((= st thread-ready)
+               (when (= (aref *sched-notice-grant* i) 0)
+                 (setf (aref *sched-notice-grant* i) (ash ins 56))
+                 (setq *sched-notice-count* (+ *sched-notice-count* 1)))
+               (setq armed t))
+              ((= st thread-waiting)
+               (let ((dl (aref *thr-deadline* i)))
+                 (declare (type (unsigned-byte 64) dl))
+                 (when (and (/= dl no-deadline) (<= dl cap))
+                   (when (= (aref *sched-notice-grant* i) 0)
+                     (setf (aref *sched-notice-grant* i)
+                           (logior (ash ins 56) (logand dl +sched-notice-deadline-mask+)))
+                     (setq *sched-notice-count* (+ *sched-notice-count* 1)))
+                   (when (<= dl now)
+                     (os-timeout i)
+                     (sched-spawn-arm))
+                   (setq armed t))))))))
+      (when (and armed (= *sched-notice-defer-until* 0))
+        (setq *sched-notice-defer-until* cap))))
+  nil)
+
+(defun sched-periodic-handler-done (now cap-us insns nslots exclude-slot)
+  "Under sched_lock in host-thread mode: a periodic handler just finished while another overdue
+   periodic event is pending. Grant ready and short-sleeping CPU threads one turn (bounded by
+   CAP-US) so consecutive overdue periodic handlers never run back-to-back without yielding."
+  (declare (type (unsigned-byte 64) now cap-us insns) (type (unsigned-byte 32) nslots exclude-slot))
+  (sched-unit-notice-published now cap-us insns nslots exclude-slot))
+
+(defun sched-periodic-handler-defer-p (now nslots exclude-slot)
+  "Under sched_lock in host-thread mode: T while starting a periodic handler should yield one turn
+   to CPU threads granted a turn by SCHED-UNIT-NOTICE-PUBLISHED or SCHED-PERIODIC-HANDLER-DONE.
+   Bounded strictly by *SCHED-NOTICE-DEFER-UNTIL*; clears expired/satisfied grants and returns NIL
+   once every granted thread has taken its turn or the cap is reached."
+  (declare (type (unsigned-byte 64) now) (type (unsigned-byte 32) nslots exclude-slot))
+  (when (or (not (sched-host-mode-p)) (= *sched-notice-defer-until* 0))
+    (return-from sched-periodic-handler-defer-p nil))
+  (when (>= now *sched-notice-defer-until*)
+    (sched-notice-reset)
+    (return-from sched-periodic-handler-defer-p nil))
+  (let ((waiting nil))
+    (dotimes (i (min nslots thread-max))
+      (unless (= i exclude-slot)
+        (let ((g (aref *sched-notice-grant* i)))
+          (declare (type (unsigned-byte 64) g))
+          (when (/= g 0)
+            (let ((st (aref *thr-state* i)))
+              (declare (type (unsigned-byte 8) st))
+              (cond
+                ((= st thread-ready)
+                 (setq waiting t))
+                ((= st thread-waiting)
+                 (let ((dl (aref *thr-deadline* i)))
+                   (declare (type (unsigned-byte 64) dl))
+                   (cond
+                     ((and (/= dl no-deadline) (<= dl now))
+                      (os-timeout i)
+                      (sched-spawn-arm)
+                      (setq waiting t))
+                     ((and (/= dl no-deadline) (<= dl *sched-notice-defer-until*))
+                      (setq waiting t))
+                     (t
+                      (sched-notice-clear i)))))
+                (t
+                 (sched-notice-clear i))))))))
+    (unless waiting
+      (sched-notice-reset))
+    waiting))

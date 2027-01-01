@@ -1084,7 +1084,8 @@
               (mem-write 64 a (rsx-commands rsx))
               (mem-write 32 (wrap 32 (+ a 8))
                          (if (/= (mreg NV4097_SET_ZCULL_STATS_ENABLE) 0) (rsx-report-zcull rsx) 0))
-              (mem-write 32 (wrap 32 (+ a 12)) 0)))))))
+              (mem-write 32 (wrap 32 (+ a 12)) 0)))
+        (setf (rsx-notices rsx) (wrap 32 (+ (rsx-notices rsx) 1)))))))
 
 (defmethod-rsx NV4097_SET_RENDER_ENABLE #x1E98 (value)
   "conditional rendering: mode (bits 24..31) 1 unconditional (CELL_GCM_TRUE), 2 conditional (CELL_GCM_CONDITIONAL) iff report at offset (0..23) is non-zero"
