@@ -1532,7 +1532,12 @@ void *lv2_alloc(uint32_t bytes, int64_t *error)
 	return memset((void *)(uintptr_t)at, 0, bytes);
 }
 
-static const struct mem_part {
+/* CTIL_LV2_PARTS_GROW, a program that takes what there is: the last part's MiB are the least that it can do with (mem_grow) */
+static
+#ifndef CTIL_LV2_PARTS_GROW
+const
+#endif
+struct mem_part {
 	uint32_t at, mib;
 } mem_parts[] = { CTIL_LV2_PARTS };
 #define MEM_PARTS (sizeof mem_parts / sizeof mem_parts[0])
@@ -1596,6 +1601,36 @@ static uint32_t mem_map(uint32_t page)
 
 static void mem_watch_start(uint32_t area);
 
+#define MEM_SPARE (8u * MIB) /* left for the threads' stacks and what the system asks of a program */
+
+#ifdef CTIL_LV2_PARTS_GROW
+/* the last part takes what is free, to the window's end at most */
+static void mem_grow(void)
+{
+	struct {
+		uint32_t total, free;
+	} info = { 0, 0 };
+	struct mem_part *last = &mem_parts[MEM_PARTS - 1];
+	uint64_t used = MEM_SPARE, to;
+	uint32_t i;
+	for (i = 0; i + 1 < MEM_PARTS; i++)
+		used += (uint64_t)mem_parts[i].mib * MIB;
+	if (LV2_CALL(0, "how much memory is free", sys_memory_get_user_memory_size, lv2_ptr(&info)) || info.free < used)
+		return;
+	to = (info.free - used) / MIB;
+	if (to > (CTIL_MEM_SIZE - last->at) / MIB)
+		to = (CTIL_MEM_SIZE - last->at) / MIB;
+	if (to > last->mib)
+		last->mib = (uint32_t)to;
+}
+
+/* where guest memory ends: src/os/lv2/tool.lisp */
+uint64_t CTIL_N(host_lv2_mem_end)(void)
+{
+	return (uint64_t)mem_parts[MEM_PARTS - 1].at + (uint64_t)mem_parts[MEM_PARTS - 1].mib * MIB;
+}
+#endif
+
 static void mem_wait_room(void)
 {
 	uint64_t need = 0, want;
@@ -1605,9 +1640,9 @@ static void mem_wait_room(void)
 	} info = { 0, 0 };
 	for (i = 0; i < MEM_PARTS; i++)
 		need += (uint64_t)mem_parts[i].mib * MIB;
-	want = need + 8u * MIB;
+	want = need + MEM_SPARE;
 	/* On back-to-back title transitions, VSH/webMAN may still be reclaiming pages from the previous process.
-	 * Wait briefly (up to 2 s in 100 ms steps) if free user RAM is transiently below guest parts + 8 MiB headroom. */
+	 * Wait briefly (up to 2 s in 100 ms steps) if free user RAM is transiently below guest parts + MEM_SPARE. */
 	while (waited < 20u) {
 		if (LV2_SC(sys_memory_get_user_memory_size, lv2_ptr(&info)) != 0 || (uint64_t)info.free >= want)
 			break;
@@ -1632,6 +1667,9 @@ static void mem_init(void)
 	uint32_t area, i;
 	start_step("wait for guest memory\n");
 	mem_wait_room();
+#ifdef CTIL_LV2_PARTS_GROW
+	mem_grow();
+#endif
 	guest_page_bytes = 1u << 20;
 	start_step("map 1 MiB pages\n");
 	area = mem_map(PAGE_1M);

@@ -40,7 +40,7 @@
 /* the barrier between this thread's memory accesses and an SPU's (src/os/lv2/host.lisp) */
 static inline void CTIL_N(host_lv2_sync)(void)
 {
-	__asm__ __volatile__("sync" : : : "memory");
+	__atomic_thread_fence(__ATOMIC_SEQ_CST); /* sync */
 }
 /* the host functions in Lisp (src/os/lv2/host.lisp) make LV2's calls by this one */
 static inline int64_t CTIL_N(host_lv2_sc)(uint32_t nr, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e,

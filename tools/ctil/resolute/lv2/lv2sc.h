@@ -30,7 +30,12 @@ struct lv2_regs {
 	uint64_t r3, r4, r5, r6, r7, r8, r9, r10;
 };
 
-/* syscall NR with R's registers, the results in R: sys_event_queue_receive gives an event's words in r4 to r7 */
+/* syscall NR with R's registers, the results in R: sys_event_queue_receive gives an event's words in r4 to r7. xcc takes no
+ * assembly: a program of its makes the call in lv2rt.c, which is there in a compiler's code */
+#ifdef __xspe_cc__
+void lv2_sc_outside(uint64_t nr, struct lv2_regs *r);
+#define lv2_sc_regs lv2_sc_outside
+#else
 static inline __attribute__((always_inline)) void lv2_sc_regs(uint64_t nr, struct lv2_regs *r)
 {
 	register uint64_t n __asm__("r11") = nr;
@@ -55,6 +60,7 @@ static inline __attribute__((always_inline)) void lv2_sc_regs(uint64_t nr, struc
 	r->r9 = g;
 	r->r10 = h;
 }
+#endif
 
 static inline __attribute__((always_inline)) int64_t lv2_sc(uint64_t nr, uint64_t a, uint64_t b, uint64_t c, uint64_t d,
 							     uint64_t e, uint64_t f, uint64_t g, uint64_t h)

@@ -13,7 +13,11 @@ static inline double lv2_trunc(double x)
 	double r;
 	if (!(__builtin_fabs(x) < 4503599627370496.0))
 		return x; /* whole already, an infinity or a NaN */
+#ifdef __xspe_cc__
+	r = (double)(long long)x;
+#else
 	__asm__("fctidz %0, %1\n\tfcfid %0, %0" : "=f"(r) : "f"(x));
+#endif
 	return r != 0 ? r : x * 0; /* a zero has X's sign */
 }
 static inline float lv2_truncf(float x) { return (float)lv2_trunc(x); }

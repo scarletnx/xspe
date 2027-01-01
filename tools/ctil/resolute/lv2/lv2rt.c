@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "lv2core.h"
+#include "lv2sc.h"
 #define PLAINC_NO_LOG /* log2, exp2, scalbn, ldexp and powf are mathlv2.c's */
 #define CTIL_UDIVTI3
 #include "plainc.h"
@@ -74,6 +75,10 @@ float fmaf(float x, float y, float z)
 	__asm__("fmadds %0, %1, %2, %3" : "=f"(r) : "f"(x), "f"(y), "f"(z));
 	return r;
 }
+
+/* LV2's calls of a program by xcc (lv2sc.h) */
+void lv2_sc_outside(uint64_t nr, struct lv2_regs *r);
+void lv2_sc_outside(uint64_t nr, struct lv2_regs *r) { lv2_sc_regs(nr, r); }
 
 void abort(void);
 void abort(void) { lv2_fatal("abort", "a resolute"); }
