@@ -193,6 +193,28 @@ static void log_end(int32_t status)
 
 /* ---- the guest memory calls of src/core/mem.lisp ---- */
 
+/* eight bytes a step, the first one lowest, then the rest one by one (FNV-1a), as the description's reference */
+uint64_t CTIL_N(host_mem_hash)(uint32_t ea, uint32_t bytes)
+{
+	const uint8_t *p = bytes && bytes - 1u <= CTIL_MEM_TOP && CTIL_MEM_FITS(ea, bytes) ? CTIL_MEM_PTR(ea) : NULL;
+	uint64_t h = 0xCBF29CE484222325ull, w;
+	uint32_t i, k;
+	for (i = 0; bytes - i >= 8; i += 8) {
+		uint8_t eight[8];
+		for (k = 0; !p && k < 8; k++)
+			eight[k] = *CTIL_N(mem_at)((uint32_t)(ea + i + k));
+		memcpy(&w, p ? p + i : eight, 8);
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+		w = __builtin_bswap64(w);
+#endif
+		h = (h ^ w) * 0x9E3779B97F4A7C15ull;
+		h ^= h >> 32;
+	}
+	for (; i < bytes; i++)
+		h = (h ^ *CTIL_N(mem_at)((uint32_t)(ea + i))) * 0x100000001B3ull;
+	return h;
+}
+
 void CTIL_N(host_mem_zero)(uint32_t ea, uint32_t bytes)
 {
 	if (bytes == 0)
