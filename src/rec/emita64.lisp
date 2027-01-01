@@ -941,7 +941,8 @@
   (if (= *rec-aot* 1)
       (progn (rec-a64 (a64w bl :imm26 0))
              (rec-aot-note addr kind))
-      (progn (rec-mov-imm +a64-ip0+ addr)
+      (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+             (rec-mov-imm +a64-ip0+ addr)
              (rec-a64 (a64w blr :rn +a64-ip0+))))
   nil)
 

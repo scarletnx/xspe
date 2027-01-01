@@ -387,7 +387,8 @@
   (declare (type u64 addr) (type u8 kind))
   (if (= *rec-aot* 1)
       (rec-rv64-call-aot addr kind)
-      (progn (rec-mov-imm +rv64-ip0+ addr)
+      (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+             (rec-mov-imm +rv64-ip0+ addr)
              (rec-rv64-call-reg +rv64-ip0+)))
   nil)
 
