@@ -13,13 +13,13 @@
  * (define-paged FN ARG BITS) declares that FN keeps the low BITS bits of its argument ARG in its result,
  * that the other bits depend only on that argument's page (its other bits), on FN's other arguments and on
  * memory, and that a call may be skipped when the same call of the page was made and no memory changed
- * since. Inside a DOTIMES that stores nothing (pg_walk), FN's calls are then computed once for each page:
+ * since. Inside a DOTIMES that stores nothing (passpaged.lisp), FN's calls are then computed once for each page:
  * the loop opens FN's scope (%PAGED-SCOPE), and each call looks in a table of its spec first (lw_call). The
  * scope and the tables are each thread's own (__thread): a thread that stores is not in another's scope. */
 
 static L pg_seen = ABSENT; /* paged functions whose scope variables are declared */
 
-static int pg_info(L fsym, int *arg, int *bits)
+int pg_info(L fsym, int *arg, int *bits)
 {
 	L pl, v;
 	if (!SYMBOLP(fsym))
@@ -101,200 +101,16 @@ static void pg_declare(L fsym)
 	}
 }
 
-static int pg_walk_list(L forms, L fenv, L *calls, int depth)
-{
-	for (; CONSP(forms); forms = CDR(forms))
-		if (pg_walk(CAR(forms), fenv, calls, depth))
-			return 1;
-	return 0;
-}
-
-static L pg_fns = ABSENT; /* function -> 1 stores (or not known), 0 stores nothing; T while walked */
-
-int pg_member(L x, L list)
-{
-	for (; CONSP(list); list = CDR(list))
-		if (CAR(list) == x)
-			return 1;
-	return 0;
-}
-
-/* 1 when FORM may store into memory: a global's SETQ, a slot's or an element's store, a byte copy, a host
- * function that STORELESS-HOSTS does not list, a function that does so; the paged functions it calls (their
- * own effects are declared skippable) are added to *CALLS */
-int pg_walk(L form, L fenv, L *calls, int depth)
-{
-	L op, a, m, f;
-	nview nv = NV_NONE;
-	int pa, pb, found;
-	if (!CONSP(form))
-		return 0;
-	if (depth > 4000)
-		return 1;
-	op = CAR(form);
-	a = CDR(form);
-	if (!SYMBOLP(op))
-		return pg_walk_list(form, fenv, calls, depth + 1);
-	nv = SYM_NV(op);
-	if (op == S_QUOTE || op == S_FUNCTION || op == S_DECLARE || NV_EQ(nv, NV(GO)) || NV_EQ(nv, NV(pct_SLOT_OFFSET)) ||
-	    NV_EQ(nv, NV(pct_ENTRY_ADDRESS)) || NV_EQ(nv, NV(LOAD_TIME_VALUE)))
-		return 0;
-	if (SYM_FLAGS(op) & SF_SPECOP) {
-		if (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) {
-			L b;
-			for (b = car(a); CONSP(b); b = CDR(b))
-				if (CONSP(CAR(b)) && pg_walk(car(CDR(CAR(b))), fenv, calls, depth + 1))
-					return 1;
-			return pg_walk_list(cdr(a), fenv, calls, depth + 1);
-		}
-		if (NV_EQ(nv, NV(SETQ))) {
-			for (; CONSP(a); a = cdr(CDR(a))) {
-				if (!SYMBOLP(CAR(a)) || (SYM_FLAGS(CAR(a)) & SF_SPECIAL))
-					return 1;
-				if (pg_walk(car(CDR(a)), fenv, calls, depth + 1))
-					return 1;
-			}
-			return 0;
-		}
-		if (NV_EQ(nv, NV(MACROLET)))
-			return pg_walk_list(cdr(a), fenv_add_macrolet(car(a), fenv), calls, depth + 1);
-		if (NV_EQ(nv, NV(BLOCK)) || NV_EQ(nv, NV(RETURN_FROM)) || NV_EQ(nv, NV(THE)) || NV_EQ(nv, NV(EVAL_WHEN)) ||
-		    NV_EQ(nv, NV(MULTIPLE_VALUE_BIND)))
-			return pg_walk_list(cdr(a), fenv, calls, depth + 1);
-		if (NV_EQ(nv, NV(TAGBODY))) {
-			for (; CONSP(a); a = CDR(a))
-				if (CONSP(CAR(a)) && pg_walk(CAR(a), fenv, calls, depth + 1))
-					return 1;
-			return 0;
-		}
-		return pg_walk_list(a, fenv, calls, depth + 1);
-	}
-	m = mexpand(form, fenv);
-	if (m != form)
-		return pg_walk(m, fenv, calls, depth + 1);
-	if (NV_EQ(nv, NV(pct_STRUCT_SET)) || NV_EQ(nv, NV(pct_SET_SVREF)) || NV_EQ(nv, NV(pct_BE_SCATTER)) ||
-	    NV_EQ(nv, NV(pct_MEM_GET)) || NV_EQ(nv, NV(pct_MEM_PUT)))
-		return 1;
-	if (NV_EQ(nv, NV(FUNCALL))) {
-		L fn = car(a);
-		if (!CONSP(fn) || (CAR(fn) != S_FUNCTION && CAR(fn) != S_QUOTE) || !SYMBOLP(car(CDR(fn))))
-			return 1;
-		op = car(CDR(fn));
-		if (!strncmp(SYM_NAME(op), "(SETF ", 6))
-			return 1;
-		a = CDR(a);
-	}
-	if (pg_info(op, &pa, &pb)) {
-		if (!pg_member(op, *calls))
-			*calls = cons(op, *calls);
-		return pg_walk_list(a, fenv, calls, depth + 1);
-	}
-	if (host_entry(op) != ABSENT) {
-		if (!pg_member(op, core_value("*CTIL-STORELESS-HOSTS*")))
-			return 1;
-	} else if ((SYM_FLAGS(op) & SF_FBOUND) && KIND(SYM_FN(op)) == K_FN) {
-		L r, fn = SYM_FN(op), mine = NIL;
-		if (pg_fns == ABSENT) {
-			pg_fns = mk_hash(0);
-			gc_root(&pg_fns);
-		}
-		r = hash_get(pg_fns, op, &found);
-		if (found && r == T)
-			return 1; /* recursion: not known */
-		if (!found) {
-			int w;
-			hash_put(pg_fns, op, T);
-			w = pg_walk_list(parse_body(FN_BODY(fn), NULL, NULL), FN_FENV(fn), &mine, depth + 1);
-			r = cons(w ? T : NIL, mine);
-			hash_put(pg_fns, op, r);
-		}
-		if (CAR(r) != NIL)
-			return 1;
-		for (f = CDR(r); CONSP(f); f = CDR(f))
-			if (!pg_member(CAR(f), *calls))
-				*calls = cons(CAR(f), *calls);
-	}
-	return pg_walk_list(a, fenv, calls, depth + 1);
-}
-
-/* 1 when FORM leaves itself by a RETURN-FROM or GO to a block or tag that it does not make */
-int pg_exits(L form, L fenv, L blocks, L tags, int depth)
-{
-	L op, a, m, p;
-	nview nv = NV_NONE;
-	if (!CONSP(form))
-		return 0;
-	if (depth > 4000)
-		return 1;
-	op = CAR(form);
-	a = CDR(form);
-	if (!SYMBOLP(op)) {
-		for (p = form; CONSP(p); p = CDR(p))
-			if (pg_exits(CAR(p), fenv, blocks, tags, depth + 1))
-				return 1;
-		return 0;
-	}
-	nv = SYM_NV(op);
-	if (op == S_QUOTE || op == S_FUNCTION || op == S_DECLARE)
-		return 0;
-	if (SYM_FLAGS(op) & SF_SPECOP) {
-		if (NV_EQ(nv, NV(GO)))
-			return !pg_member(car(a), tags);
-		if (NV_EQ(nv, NV(RETURN_FROM))) {
-			if (!pg_member(car(a), blocks))
-				return 1;
-			a = cdr(a);
-		} else if (NV_EQ(nv, NV(BLOCK))) {
-			blocks = cons(car(a), blocks);
-			a = cdr(a);
-		} else if (NV_EQ(nv, NV(TAGBODY))) {
-			for (p = a; CONSP(p); p = CDR(p))
-				if (!CONSP(CAR(p)))
-					tags = cons(CAR(p), tags);
-		} else if (NV_EQ(nv, NV(MACROLET))) {
-			fenv = fenv_add_macrolet(car(a), fenv);
-			a = cdr(a);
-		} else if (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) {
-			for (p = car(a); CONSP(p); p = CDR(p))
-				if (CONSP(CAR(p)) && pg_exits(car(CDR(CAR(p))), fenv, blocks, tags, depth + 1))
-					return 1;
-			a = cdr(a);
-		}
-		for (p = a; CONSP(p); p = CDR(p))
-			if (pg_exits(CAR(p), fenv, blocks, tags, depth + 1))
-				return 1;
-		return 0;
-	}
-	m = mexpand(form, fenv);
-	if (m != form)
-		return pg_exits(m, fenv, blocks, tags, depth + 1);
-	for (p = a; CONSP(p); p = CDR(p))
-		if (pg_exits(CAR(p), fenv, blocks, tags, depth + 1))
-			return 1;
-	return 0;
-}
-
 static L pg_inner = ABSENT; /* the DOTIMES a %PAGED-SCOPE is lowering: not wrapped again */
 
-/* (dotimes ...) -> (%paged-scope (FN...) (dotimes ...)) when it stores nothing, leaves only by its end and
- * calls paged functions FN...; ABSENT otherwise */
+/* (dotimes ...) -> (%paged-scope (FN...) (dotimes ...)) via passpaged.lisp; ABSENT otherwise */
 L paged_scope_rewrite(fctx *c, L form)
 {
-	L calls = NIL, r;
 	if (form == pg_inner) {
 		pg_inner = ABSENT;
 		return ABSENT;
 	}
-	if ((r = memo_get(form, 10)) != ABSENT)
-		return r == NIL ? ABSENT : r;
-	if (list_length(car(CDR(form))) > 2 || pg_exits(form, c->fenv, NIL, NIL, 0) ||
-	    pg_walk(form, c->fenv, &calls, 0) || calls == NIL) {
-		memo_put(form, 10, NIL);
-		return ABSENT;
-	}
-	r = list3(cl_sym("%PAGED-SCOPE"), calls, form);
-	memo_put(form, 10, r);
-	return r;
+	return pass_paged(c, form);
 }
 
 /* %paged-scope: paged_scope_rewrite's */

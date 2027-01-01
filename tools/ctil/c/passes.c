@@ -288,7 +288,7 @@ int pass_form(fctx *c, L form, int want, cv *out)
 }
 
 /* A body's forms, lowered as the ones returned: the start of its first weak wait at its head
- * (weak_wait_hoist), and each run of output forms as one form (docs/ctil.md, "Text"), the same object on
+ * (pass_wait_hoist, passwait.lisp), and each run of output forms as one form (docs/ctil.md, "Text"), the same object on
  * each pass. The memo's value is (OUTPUT-P . BODY) */
 L pass_body(fctx *c, L body)
 {
@@ -297,7 +297,7 @@ L pass_body(fctx *c, L body)
 	if (!CONSP(body))
 		return body;
 	if ((m = memo_get(body, 20)) == ABSENT) {
-		L b = weak_wait_hoist(c, body);
+		L b = pass_wait_hoist(c, body);
 		for (p = b; CONSP(p) && !text; p = CDR(p))
 			text = text_form_p(CAR(p));
 		if (text) {

@@ -589,7 +589,7 @@ static void indep_syms(L form, L fenv, L *syms, int depth)
 	if (depth > 4000)
 		return;
 	if (SYMBOLP(form) && form != NIL && form != T) {
-		if (!pg_member(form, *syms))
+		if (!vf_memq(form, *syms))
 			*syms = cons(form, *syms);
 		return;
 	}
@@ -620,13 +620,13 @@ static L indep_assigns(L form, L capt, int depth)
 	if (SYMBOLP(op) &&
 	    (sym_is(op, NV(SETQ)) || sym_is(op, NV(SETF)) || sym_is(op, NV(PSETQ)) || sym_is(op, NV(PSETF)))) {
 		for (p = CDR(form); CONSP(p); p = cdr(CDR(p)))
-			if (SYMBOLP(CAR(p)) && pg_member(CAR(p), capt))
+			if (SYMBOLP(CAR(p)) && vf_memq(CAR(p), capt))
 				return CAR(p);
 	} else if (SYMBOLP(op) && (sym_is(op, NV(INCF)) || sym_is(op, NV(DECF)) || sym_is(op, NV(POP)))) {
-		if (SYMBOLP(car(CDR(form))) && pg_member(car(CDR(form)), capt))
+		if (SYMBOLP(car(CDR(form))) && vf_memq(car(CDR(form)), capt))
 			return car(CDR(form));
 	} else if (SYMBOLP(op) && sym_is(op, NV(PUSH))) {
-		if (SYMBOLP(car(CDR(CDR(form)))) && pg_member(car(CDR(CDR(form))), capt))
+		if (SYMBOLP(car(CDR(CDR(form)))) && vf_memq(car(CDR(CDR(form))), capt))
 			return car(CDR(CDR(form)));
 	}
 	for (p = form; CONSP(p); p = CDR(p))
@@ -694,7 +694,7 @@ void indep_outline(fctx *c, L form, L lvar, L body, L capt, lt *it,
 		for (w = c->vars; w != v; w = w->next)
 			if (w->sym == v->sym)
 				shadowed = 1;
-		if (shadowed || !pg_member(v->sym, capt) || !strcmp(lt_ctype(v->t), "void"))
+		if (shadowed || !vf_memq(v->sym, capt) || !strcmp(lt_ctype(v->t), "void"))
 			continue;
 		if (indep_red_op(v->sym)) {
 			/* a reduction: a part for each worker, from the op's identity; the iteration accumulates
@@ -752,7 +752,7 @@ void indep_outline(fctx *c, L form, L lvar, L body, L capt, lt *it,
 		for (w = c->vars; w != v; w = w->next)
 			if (w->sym == v->sym)
 				shadowed = 1;
-		if (!shadowed && pg_member(v->sym, capt) && indep_red_op(v->sym))
+		if (!shadowed && vf_memq(v->sym, capt) && indep_red_op(v->sym))
 			emit(&c2, "x_->%s_red[CTIL_PAR_WORKER()] = %s;", v->c, v->c);
 	}
 	for (L gp = indep_greds; CONSP(gp); gp = CDR(gp)) {
@@ -797,7 +797,7 @@ static void indep_workers(fctx *c, L form, L lvar, L body, L capt, lt *it, const
 		for (w = c->vars; w != v; w = w->next)
 			if (w->sym == v->sym)
 				shadowed = 1;
-		if (shadowed || !pg_member(v->sym, capt) || !(op = indep_red_op(v->sym)))
+		if (shadowed || !vf_memq(v->sym, capt) || !(op = indep_red_op(v->sym)))
 			continue;
 		emit(c, "for (uint32_t w_ = 0; w_ < 32u; w_++) {");
 		c->ind++;
@@ -867,7 +867,7 @@ cv lw_independent(fctx *c, L form, int want)
 	L save_memos = indep_memos;
 	if (!SYMBOLP(lvar) || lvar == NIL)
 		ctil_error(form, "an independent DOTIMES needs a variable");
-	if (pg_exits(cons(intern("PROGN"), body), c->fenv, NIL, NIL, 0))
+	if (pass_exits(c, cons(intern("PROGN"), body)))
 		ctil_error(form, "an independent loop's body leaves it (RETURN-FROM or GO out of it): its iterations are "
 				 "not independent (docs/ctil.md, \"Independent loops\")");
 	{
@@ -882,7 +882,7 @@ cv lw_independent(fctx *c, L form, int want)
 			for (w = c->vars; w != v; w = w->next)
 				if (w->sym == v->sym)
 					shadowed = 1;
-			if (!shadowed && pg_member(v->sym, syms) && v->sym != lvar) {
+			if (!shadowed && vf_memq(v->sym, syms) && v->sym != lvar) {
 				capt = cons(v->sym, capt);
 				if (strcmp(lt_ctype(v->t), "void"))
 					ctxb += lt_bytes(v->t);

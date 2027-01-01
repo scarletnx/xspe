@@ -56,6 +56,7 @@
 (defhost nm-len ((n u32)) u32)
 (defhost nm-at ((n u32) (i u32)) u32)
 (defhost nm-cl-symbol ((n u32)) u32)
+(defhost nm-keyword ((n u32)) u32)
 
 ;;; ---- the lowering -------------------------------------------------------------------------------
 
@@ -80,6 +81,11 @@
 (defhost const-kw-p ((form u32)) u32)
 (defhost pure-memo ((op u32)) u32)
 (defhost pure-memo-put ((op u32) (state u32)) nil)
+(defhost paged-fn-p ((sym u32)) u32)
+(defhost paged-memo ((op u32)) u32)
+(defhost paged-memo-put ((op u32) (val u32)) nil)
+(defhost ieee-dir-sym () u32)
+(defhost hp-eval ((form u32)) u32)
 (defhost effect-prim-p ((fn u32)) u32)
 (defhost byte-array-size ((form u32) (static u32)) u64)
 (defhost struct-parent ((name u32)) u32)
@@ -106,8 +112,12 @@
       "HOST-MEM-WRITE" "HOST-WMEM-READ" "HOST-WMEM-WRITE" "%BE-GATHER" "%BE-SCATTER" "%BE-WORD64" "%MEM-GET"
       "%MEM-PUT" "&" "SVREF" "ELT" "ROW-MAJOR-AREF" "%SET-SVREF" "STRONGLY" "WEAK-SECTION" "/" "1+" "1-" "MOD"
       "TRUNCATE" "FLOOR" "CEILING" "ABS" "MIN" "MAX" "FLOAT" "DPB" "EXPT" "SQRT" "LENGTH" "ARRAY-TOTAL-SIZE"
+      "%SLOT-OFFSET" "%ENTRY-ADDRESS" "LOAD-TIME-VALUE" "(SETF " "%PAGED-SCOPE"
+      "FADD" "FSUB" "FMUL" "FFMA" "FDIV" "FSQRT" "FCVT"
+      ":F32" ":F64" ":RNE" ":RNA" ":RTZ" ":RUP" ":RDN" ":TINY" ":BEFORE" ":AFTER" ":CLOCK"
+      "WAIT-FOR" "WAIT-UNTIL" "WAIT-WEAK-P" "FIND-WAIT" "*CTIL-LOCK-FREE-HOSTS*"
       ;; the names of gensyms
-      "A" "B" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "SHARED" "W" "LSP-BLK" "LSP-K" "LSP-N" "LSP-S")
+      "A" "B" "C" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "RM" "SHARED" "START" "W" "LSP-BLK" "LSP-K" "LSP-N" "LSP-S")
     "every string that NM and CLS take")
   (defun pass-name-index (s)
     (or (position s *pass-names* :test #'string=) (error "~S is not in *PASS-NAMES*" s))))
@@ -155,6 +165,7 @@
 (defun h-consp (h) (declare (type u32 h)) (= (h-kind h) +k-cons+))
 (defun h-symbolp (h) (declare (type u32 h)) (= (h-kind h) +k-sym+))
 (defun h-intp (h) (declare (type u32 h)) (= (h-kind h) +k-int+))
+(defun kw-is (x name) (declare (type u32 x name)) (and (h-symbolp x) (= (sym-name x) name)))
 
 (defun hp-empty ()
   "NIL as a value: a constant argument makes the lowering write a function once more for it"

@@ -1626,7 +1626,7 @@ static L seq_rewrite_map(fctx *c, L form, int is_into)
 			body = list3(cl_sym("SETF"), list3(cl_sym("AREF"), dst_sym, ivar), body);
 		for (i = nseq - 1; i >= 0; i--)
 			body = seq_wrap_stages(&vs[i], &ps[i], ivar, &elem_syms[i], body, form);
-		if (emit_lanes && pg_exits(body, c->fenv, NIL, NIL, 0))
+		if (emit_lanes && pass_exits(c, body))
 			emit_lanes = 0;
 		if (emit_lanes) {
 			L indep_decl = list2(cl_sym("DECLARE"), list2(sym_in("CORE", "INDEPENDENT"), intern(":LANES")));

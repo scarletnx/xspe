@@ -37,4 +37,28 @@
   (pass-names-ready)
   (if (pure-p form fenv bound depth) 1 0))
 
+(define-engine-entry passcore pas-exits "exits" (form)
+  "1 when FORM may leave itself by a RETURN-FROM or GO to a block or tag it does not make"
+  (declare (type u32 form))
+  (pass-names-ready)
+  (if (pg-exits form (cur-fenv) (hp-empty) (hp-empty) (hp-length (hp-empty))) 1 0))
+
+(define-engine-entry passcore pas-paged "paged" (form)
+  "the form that FORM, a DOTIMES, is lowered as when it calls DEFINE-PAGED functions without storing, or ABSENT"
+  (declare (type u32 form))
+  (pass-names-ready)
+  (paged-scope-rewrite form))
+
+(define-engine-entry passcore pas-ieee-dir "ieee_dir" (form flags)
+  "the %IEEE-DIR form for an IEEE directed-rounding or FFLAGS form, or ABSENT"
+  (declare (type u32 form flags))
+  (pass-names-ready)
+  (ieee-dir-form form (/= flags 0)))
+
+(define-engine-entry passcore pas-wait-hoist "wait_hoist" (body)
+  "BODY with the start of its first weak WAIT-FOR hoisted to its head, or BODY"
+  (declare (type u32 body))
+  (pass-names-ready)
+  (weak-wait-hoist body))
+
 #+ctil (%engine 'passcore)

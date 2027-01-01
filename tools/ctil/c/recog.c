@@ -839,7 +839,7 @@ static L rg_reductions(fctx *c, L form)
 		for (var *w = c->vars; w != v; w = w->next)
 			if (w->sym == v->sym)
 				shadowed = 1;
-		if (shadowed || pg_member(v->sym, seen) || !v->t || v->t->k != LT_INT || v->t->bits > 64)
+		if (shadowed || vf_memq(v->sym, seen) || !v->t || v->t->k != LT_INT || v->t->bits > 64)
 			continue;
 		seen = cons(v->sym, seen);
 		if (rg_red_count(cons(intern("PROGN"), body), v->sym, c->fenv, &op, 0) == 0 && op > 0)
@@ -868,7 +868,7 @@ static int rg_callee_mentions(L form, L s, L fenv, L *vis, int in_callee, int de
 	if (SYMBOLP(h) && (SYM_FLAGS(h) & SF_MACRO) && (m = mexpand1(form, fenv)) != form)
 		return rg_callee_mentions(m, s, fenv, vis, in_callee, depth + 1);
 	if (SYMBOLP(h) && (SYM_FLAGS(h) & SF_FBOUND) && KIND(SYM_FN(h)) == K_FN && SYM_HOME(h) != pkg_cl) {
-		if (!pg_member(h, *vis)) {
+		if (!vf_memq(h, *vis)) {
 			L fn = SYM_FN(h);
 			*vis = cons(h, *vis);
 			if (rg_callee_mentions(cons(intern("PROGN"), parse_body(FN_BODY(fn), NULL, NULL)), s,
@@ -896,7 +896,7 @@ static void rg_collect_set_globals(L form, L fenv, L *out, int depth)
 		for (p = a; CONSP(p) && CONSP(CDR(p)); p = CDR(CDR(p))) {
 			L s = CAR(p);
 			if (SYMBOLP(s) && (SYM_FLAGS(s) & SF_SPECIAL) && !(SYM_FLAGS(s) & SF_CONST) &&
-			    (SYM_FLAGS(s) & SF_BOUND) && !pg_member(s, *out)) {
+			    (SYM_FLAGS(s) & SF_BOUND) && !vf_memq(s, *out)) {
 				L ty = getprop(s, "%TYPE");
 				lt *t = ty != NIL ? lt_parse(ty, form) : type_of_value(SYM_VALUE(s), form);
 				if (t && t->k == LT_INT && t->bits <= 64)
@@ -1890,7 +1890,7 @@ static int rg_pure_of_key(const rgctx *x, L form, L key_expr, L fenv, L locals, 
 	if (!CONSP(form)) {
 		if (!SYMBOLP(form) || form == NIL || form == T)
 			return 1;
-		if (pg_member(form, locals))
+		if (vf_memq(form, locals))
 			return 1;
 		if (form == x->lvar)
 			return 0; /* direct dependence on loop variable i instead of key */
@@ -1937,7 +1937,7 @@ static int rg_pure_of_key(const rgctx *x, L form, L key_expr, L fenv, L locals, 
 		}
 		if (NV_EQ(nv, NV(SETQ))) {
 			for (p = a; CONSP(p) && CONSP(CDR(p)); p = CDR(CDR(p))) {
-				if (!pg_member(CAR(p), locals))
+				if (!vf_memq(CAR(p), locals))
 					return 0;
 				if (!rg_pure_of_key(x, car(CDR(p)), key_expr, fenv, locals, vis, depth + 1))
 					return 0;
@@ -2005,7 +2005,7 @@ static int rg_pure_of_key(const rgctx *x, L form, L key_expr, L fenv, L locals, 
 		return 0;
 	if (KIND(SYM_FN(op)) == K_FN && SYM_HOME(op) != pkg_cl) {
 		L fn = SYM_FN(op), floc = NIL, ll;
-		if (pg_member(op, *vis))
+		if (vf_memq(op, *vis))
 			return 0; /* recursive function: conservative */
 		*vis = cons(op, *vis);
 		for (ll = FN_PARAMS(fn); CONSP(ll); ll = CDR(ll)) {
@@ -2233,7 +2233,7 @@ static void rg_scan_memo(const rgctx *x, L form, L base, int slot, L fenv, L loc
 		rg_scan_memo(x, CAR(p), base, slot, fenv, locals, hit_syms, vis, nw, ok, depth + 1);
 	/* walk called user Lisp functions */
 	if (*ok && (SYM_FLAGS(op) & SF_FBOUND) && KIND(SYM_FN(op)) == K_FN && SYM_HOME(op) != pkg_cl &&
-	    !pg_member(op, *vis)) {
+	    !vf_memq(op, *vis)) {
 		L fn = SYM_FN(op), floc = NIL, ll;
 		*vis = cons(op, *vis);
 		for (ll = FN_PARAMS(fn); CONSP(ll); ll = CDR(ll)) {
@@ -2580,7 +2580,7 @@ L rg_rewrite(fctx *c, L form, int apply)
 	if (r != ABSENT)
 		return r == NIL ? ABSENT : r;
 	memo_put(form, RG_MEMO, NIL);
-	if (pg_exits(cons(intern("PROGN"), parse_body(CDR(CDR(form)), NULL, NULL)), c->fenv, NIL, NIL, 0)) {
+	if (pass_exits(c, cons(intern("PROGN"), parse_body(CDR(CDR(form)), NULL, NULL)))) {
 		memset(&res, 0, sizeof res);
 		res.why = "leaves the loop (RETURN-FROM or GO out of it)";
 		res.why_form = form;

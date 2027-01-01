@@ -62,6 +62,7 @@ uint32_t pasc_host_nm_made(void)
 uint32_t pasc_host_nm_len(uint32_t n) { return np_size(n); }
 uint32_t pasc_host_nm_at(uint32_t n, uint32_t i) { return (unsigned char)np_str(name_view(n))[i]; }
 uint32_t pasc_host_nm_cl_symbol(uint32_t n) { return cl_sym(np_str(name_view(n))); }
+uint32_t pasc_host_nm_keyword(uint32_t n) { return intern(np_str(name_view(n))); }
 uint32_t pasc_host_hp_gensym(uint32_t n) { return make_symbol(np_str(name_view(n))); }
 uint32_t pasc_host_prim_name(uint32_t h)
 {
@@ -120,6 +121,37 @@ void pasc_host_pure_memo_put(uint32_t op, uint32_t state)
 	}
 	hash_put(pure_memo, op, mk_int64(state));
 }
+
+/* DEFINE-PAGED info and per-function walk memo for passpaged.lisp */
+uint32_t pasc_host_paged_fn_p(uint32_t sym)
+{
+	int pa, pb;
+	return pg_info(sym, &pa, &pb) != 0;
+}
+static L paged_memo_tab = ABSENT;
+uint32_t pasc_host_paged_memo(uint32_t op)
+{
+	int found = 0;
+	L v = paged_memo_tab == ABSENT ? ABSENT : hash_get(paged_memo_tab, op, &found);
+	return found ? v : ABSENT;
+}
+void pasc_host_paged_memo_put(uint32_t op, uint32_t val)
+{
+	if (paged_memo_tab == ABSENT) {
+		paged_memo_tab = mk_hash(0);
+		gc_root(&paged_memo_tab);
+	}
+	hash_put(paged_memo_tab, op, val);
+}
+uint32_t pasc_host_ieee_dir_sym(void)
+{
+	if (s_ieee_dir == ABSENT) {
+		s_ieee_dir = make_symbol("%IEEE-DIR");
+		gc_root(&s_ieee_dir);
+	}
+	return s_ieee_dir;
+}
+uint32_t pasc_host_hp_eval(uint32_t form) { return eval(form, NIL, NIL); }
 
 /* the builtins that change or make something, or reach outside: a call of one has an effect (a fresh
    object's identity is one: two maps that shared it would share it) */
@@ -302,4 +334,20 @@ int vf_pure(L form, L fenv, L bound, int depth)
 {
 	uint64_t a[CTIL_ENGINE_ARGS] = {form, fenv, bound, (uint64_t)depth};
 	return pass_run(cur, "PAS-PURE", a, 0) != 0;
+}
+int pass_exits(fctx *c, L form)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {form};
+	return pass_run(c, "PAS-EXITS", a, 1) != 0;
+}
+L pass_paged(fctx *c, L form) { return pass_rewrite(c, "PAS-PAGED", form); }
+L pass_ieee_dir(fctx *c, L form, int flags)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {form, (uint64_t)(flags != 0)};
+	return pass_run(c, "PAS-IEEE-DIR", a, ABSENT);
+}
+L pass_wait_hoist(fctx *c, L body)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {body};
+	return pass_run(c, "PAS-WAIT-HOIST", a, body);
 }

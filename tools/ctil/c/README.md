@@ -16,17 +16,17 @@ links these files. `passes.c` gives each form to the pass that takes it. `passes
 | `passes.c` | Which pass takes a form or a body |
 | `arrays.c` | Arrays that other threads read: memo arrays, the GPU's epochs, atomic elements |
 | `facts.c` | The facts of a body for the plan of a loop, and a function's section |
-| `floats.c` | The IEEE primitives on the host's floats |
+| `floats.c` | The IEEE primitives' C lowering (`%IEEE-DIR` rewrite is in `passfloat.lisp`) |
 | `forms.c` | `FLET` and `LABELS`, multiple values, arrays of a block |
 | `hostcalls.c` | `DEFOS-CALL`, `DEFHOST-ABI`, `DEFINE-HOST-VAR` |
 | `hostprims.c` | The primitives of the Lisp host layers |
 | `indep.c` | The plans of independent loops: workers, lanes, the GPU |
 | `kern.c` | A loop's body as a GPU kernel |
 | `kit.c` | A kit as C files: parts, thread-local and host globals, large zeroed globals |
-| `locks.c` | Weak waits, weak sections, and what a held lock forbids |
+| `locks.c` | Weak sections, and what a held lock forbids (weak wait hoisting is in `passwait.lisp`) |
 | `loops.c` | The primitives that the loop rewritings leave: a big-endian load or store, a copy |
 | `passhost.c` | The other side of `../src/passheap.lisp`: the reader's objects for the passes in Lisp |
-| `paged.c` | Calls once for each page |
+| `paged.c` | Per-page call tables and `%PAGED-SCOPE` C lowering (the rewrite and exit walk are in `passpaged.lisp`) |
 | `recog.c` | Independent loops recognised from the code |
 | `seqviews.c` | Sequence views as fused loops |
 | `text.c` | The console's text |
@@ -40,6 +40,9 @@ These passes are Lisp, in the engine `passcore` (`../src/passcore.lisp`):
 | `passloop.lisp` | Byte gathers, scatters and copies, fission, widening, unswitching |
 | `passvmap.lisp` | Lane maps that share their operands |
 | `passpromo.lisp` | Loop-invariant array elements kept in variables |
+| `passpaged.lisp` | `DEFINE-PAGED` loop scopes and non-local exit analysis |
+| `passfloat.lisp` | Directed-rounding and `FFLAGS` `%IEEE-DIR` form rewriting |
+| `passwait.lisp` | Weak `WAIT-FOR` start hoisting |
 
 A ctil without engines has none of them: its loops and lane maps are lowered as they are written, and no
 form counts as free of effects there.

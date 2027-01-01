@@ -781,20 +781,20 @@ static void kn_scan(L form, L fenv, L *setqs, L *rfs, L *gos, int depth)
 		nview nv = SYM_NV(op);
 		if (NV_EQ(nv, NV(SETQ))) {
 			for (p = a; CONSP(p); p = cdr(CDR(p))) {
-				if (SYMBOLP(CAR(p)) && !pg_member(CAR(p), *setqs))
+				if (SYMBOLP(CAR(p)) && !vf_memq(CAR(p), *setqs))
 					*setqs = cons(CAR(p), *setqs);
 				kn_scan(car(CDR(p)), fenv, setqs, rfs, gos, depth + 1);
 			}
 			return;
 		}
 		if (NV_EQ(nv, NV(RETURN_FROM))) {
-			if (!pg_member(car(a), *rfs))
+			if (!vf_memq(car(a), *rfs))
 				*rfs = cons(car(a), *rfs);
 			kn_scan(car(CDR(a)), fenv, setqs, rfs, gos, depth + 1);
 			return;
 		}
 		if (NV_EQ(nv, NV(GO))) {
-			if (!pg_member(car(a), *gos))
+			if (!vf_memq(car(a), *gos))
 				*gos = cons(car(a), *gos);
 			return;
 		}
@@ -806,9 +806,9 @@ static void kn_scan(L form, L fenv, L *setqs, L *rfs, L *gos, int depth)
 				kn_scan(CAR(p), fenv, setqs, blk ? &in : rfs, blk ? gos : &in, depth + 1);
 			for (q = in; CONSP(q); q = CDR(q)) {
 				L *to = blk ? rfs : gos;
-				if (blk ? CAR(q) == car(a) : pg_member(CAR(q), a))
+				if (blk ? CAR(q) == car(a) : vf_memq(CAR(q), a))
 					continue;
-				if (!pg_member(CAR(q), *to))
+				if (!vf_memq(CAR(q), *to))
 					*to = cons(CAR(q), *to);
 			}
 			return;
@@ -843,7 +843,7 @@ static uint32_t kn_leaves(kctx *k, L forms, int *any)
 		kn_scan(CAR(p), k->fenv, &setqs, &rfs, &gos, 0);
 	for (e = 0; e < k->nexits; e++) {
 		kexit *x = &k->exits[e];
-		if (x->frame != k->frame || !pg_member(x->name, x->go ? gos : rfs))
+		if (x->frame != k->frame || !vf_memq(x->name, x->go ? gos : rfs))
 			continue;
 		*any = 1;
 		pred = pred ? kop2(k, GRVK_OP_BOR, pred, k->vars[x->flag].v.id) : k->vars[x->flag].v.id;
@@ -860,7 +860,7 @@ static int kn_carried(kctx *k, L forms, int *carry, L form)
 	for (p = forms; CONSP(p); p = CDR(p))
 		kn_scan(CAR(p), k->fenv, &setqs, &rfs, &gos, 0);
 	for (i = k->base; i < k->nvars; i++)
-		if (!k->vars[i].pseudo && pg_member(k->vars[i].sym, setqs) &&
+		if (!k->vars[i].pseudo && vf_memq(k->vars[i].sym, setqs) &&
 		    (k->vars[i].v.k == KV_INT || k->vars[i].v.k == KV_BOOL || k->vars[i].v.k == KV_F32)) {
 			if (n >= KN_CARRY - 2)
 				return kn_fail(k, form, "more variables assigned in a branch or loop than kernplan carries", 0), 0;
@@ -868,7 +868,7 @@ static int kn_carried(kctx *k, L forms, int *carry, L form)
 		}
 	for (e = 0; e < k->nexits; e++) {
 		kexit *x = &k->exits[e];
-		if (x->frame != k->frame || !pg_member(x->name, x->go ? gos : rfs))
+		if (x->frame != k->frame || !vf_memq(x->name, x->go ? gos : rfs))
 			continue;
 		if (n >= KN_CARRY - 3)
 			return kn_fail(k, form, "more variables assigned in a branch or loop than kernplan carries", 0), 0;
@@ -1202,7 +1202,7 @@ static kval kn_block(kctx *k, L form, int want, int modw)
 	kval v, rk = kv_mk(KV_NIL), r;
 	for (p = body; CONSP(p); p = CDR(p))
 		kn_scan(CAR(p), k->fenv, &setqs, &rfs, &gos, 0);
-	if (!pg_member(name, rfs))
+	if (!vf_memq(name, rfs))
 		return kn_progn(k, body, want, modw);
 	if (want && !k->dry) {
 		/* its value's kind: of the C's block, or what a dry walk gives it */
@@ -1330,7 +1330,7 @@ static kval kn_dotimes(kctx *k, L form, int want, int modw)
 	cnt = kn_nw(k, count, w64);
 	for (p = body; CONSP(p); p = CDR(p))
 		kn_scan(CAR(p), k->fenv, &setqs, &rfs, &gos, 0);
-	if (pg_member(NIL, rfs)) {
+	if (vf_memq(NIL, rfs)) {
 		/* (return) in the body: DOTIMES's own BLOCK NIL */
 		if (want)
 			return kn_fail(k, form, "a DOTIMES whose value a RETURN may give", 0);
@@ -1437,7 +1437,7 @@ static kval kn_tagbody(kctx *k, L form)
 	}
 	for (p = body; CONSP(p); p = CDR(p))
 		kn_scan(CAR(p), k->fenv, &setqs, &rfs, &gos, 0);
-	if (pg_member(t1, gos))
+	if (vf_memq(t1, gos))
 		return kn_fail(k, form, "a GO back to a loop's start inside its body", 0);
 	(void)kn_leaves(k, pre, &any);
 	if (any)
@@ -1445,7 +1445,7 @@ static kval kn_tagbody(kctx *k, L form)
 	v = kn_progn(k, pre, 0, 0);
 	if (k->failed || v.k == KV_BOT)
 		return v;
-	if (t2 != ABSENT && pg_member(t2, gos)) {
+	if (t2 != ABSENT && vf_memq(t2, gos)) {
 		e = kn_exit_push(k, t2, 1, 0, kv_mk(KV_NIL), form);
 		if (e < 0)
 			return kv_mk(KV_NIL);
@@ -1574,14 +1574,14 @@ static kval kn_let(kctx *k, L form, int seq, int want, int modw)
 		if (seq) {
 			L dt = decl_type_of(types, syms[i]);
 			lt *t = dt != ABSENT ? kn_decl(k, dt, form) : kn_store(k, form, syms[i]);
-			(void)kn_bind(k, syms[i], vals[i], t, dt != ABSENT, !t && pg_member(syms[i], setqs), form);
+			(void)kn_bind(k, syms[i], vals[i], t, dt != ABSENT, !t && vf_memq(syms[i], setqs), form);
 		}
 	}
 	if (!seq)
 		for (i = 0; i < n && !k->failed; i++) {
 			L dt = decl_type_of(types, syms[i]);
 			lt *t = dt != ABSENT ? kn_decl(k, dt, form) : kn_store(k, form, syms[i]);
-			(void)kn_bind(k, syms[i], vals[i], t, dt != ABSENT, !t && pg_member(syms[i], setqs), form);
+			(void)kn_bind(k, syms[i], vals[i], t, dt != ABSENT, !t && vf_memq(syms[i], setqs), form);
 		}
 	r = k->failed ? kv_mk(KV_NIL) : kn_progn(k, body, want, modw);
 out:

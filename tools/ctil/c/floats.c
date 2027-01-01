@@ -26,97 +26,13 @@ static int ieee_width(L x) { return kw_is(x, NV(k_F32)) ? 32 : kw_is(x, NV(k_F64
  * so that each operand is evaluated once and the reference, the primitive's
  * own expansion, runs on the same values. */
 
-L s_ieee_dir = ABSENT; /* %IEEE-DIR, uninterned: only ieee_dir_form makes it */
+L s_ieee_dir = ABSENT; /* %IEEE-DIR, uninterned: only passfloat.lisp's ieee-dir-form makes it */
 
 static const struct {
-	int nm; /* the name in core */
 	const char *cname;
 	int nargs;
-} ieee_dir_ops[] = {{NM_FADD, "add", 2}, {NM_FSUB, "sub", 2}, {NM_FMUL, "mul", 2},
-		     {NM_FFMA, "fma", 3}, {NM_FDIV, "div", 2}, {NM_FSQRT, "sqrt", 1}, {NM_FCVT, "cvt", 1}};
-#define IEEE_DIR_NOPS ((int)(sizeof ieee_dir_ops / sizeof ieee_dir_ops[0]))
+} ieee_dir_ops[] = {{"add", 2}, {"sub", 2}, {"mul", 2}, {"fma", 3}, {"div", 2}, {"sqrt", 1}, {"cvt", 1}};
 #define IEEE_DIR_CVT 6 /* FCVT: (fcvt :f32 :f64 rm x), its operand of 64 bits, its result of 32 */
-
-/* the code of the rounding mode keyword rm, -1 for an expression, -2 for
-   another keyword (the reference's expansion names it) */
-static int ieee_rm_code(L rm)
-{
-	static const int names[] = {NM_k_RNE, NM_k_RNA, NM_k_RTZ, NM_k_RUP, NM_k_RDN};
-	int i;
-	if (!SYMBOLP(rm) || !is_keyword(rm))
-		return -1;
-	for (i = 0; i < 5; i++)
-		if (kw_is(rm, nm_tab[names[i]]))
-			return i;
-	return -2;
-}
-
-/* the rewritten form of (op fmt rm args...) or (fflags op fmt rm args...
-   [:tiny when]), FCVT's two formats in the place of fmt, or NULL when the
-   fdir helpers do not apply */
-static L ieee_dir_form(fctx *c, L form, int flags)
-{
-	static const char *gnames[] = {"A", "B", "C"};
-	L a = flags ? CDR(CDR(form)) : CDR(form), op = flags ? car(CDR(form)) : CAR(form);
-	L binds = NIL, gs = NIL, ref, rm, rmarg, dir, r, x, fmts;
-	int k, w, n, code, out = 0, len, i;
-	for (k = 0; k < IEEE_DIR_NOPS; k++)
-		if (core_sym(op, nm_tab[ieee_dir_ops[k].nm]))
-			break;
-	if (k == IEEE_DIR_NOPS || !(w = ieee_width(car(a))))
-		return ABSENT;
-	/* the formats, then the mode and the operands */
-	fmts = list1(car(a));
-	if (k == IEEE_DIR_CVT) {
-		if (w != 32 || ieee_width(car(CDR(a))) != 64)
-			return ABSENT; /* a double as a single only: the other way is exact */
-		fmts = list2(car(a), car(CDR(a)));
-		a = CDR(a);
-	}
-	len = list_length(a);
-	n = ieee_dir_ops[k].nargs;
-	for (i = 0, x = a; i < n + 2 && CONSP(x); i++)
-		x = CDR(x); /* x: the flags' options */
-	if (flags && len == n + 4 && kw_is(car(x), NV(k_TINY)))
-		out = kw_is(car(CDR(x)), NV(k_BEFORE)) ? 2 : kw_is(car(CDR(x)), NV(k_AFTER)) ? 1 : 0;
-	else if (len == n + 2)
-		out = flags ? 1 : 0;
-	else
-		return ABSENT;
-	if (flags && !out)
-		return ABSENT; /* the reference's expansion reports the option */
-	rm = car(CDR(a));
-	code = ieee_rm_code(rm);
-	if (code == -2 || code == 1 || (code == 0 && !flags))
-		return ABSENT;
-	if (s_ieee_dir == ABSENT) {
-		s_ieee_dir = make_symbol("%IEEE-DIR");
-		gc_root(&s_ieee_dir);
-	}
-	rmarg = rm;
-	if (code == -1) {
-		rmarg = make_symbol("RM");
-		binds = cons(list2(rmarg, rm), binds);
-	}
-	for (i = 0, x = CDR(CDR(a)); i < n; i++, x = CDR(x)) {
-		L g = make_symbol(gnames[i]);
-		binds = cons(list2(g, CAR(x)), binds);
-		gs = cons(g, gs);
-	}
-	binds = nreverse(binds);
-	gs = nreverse(gs);
-	/* the reference on the bound values: the primitive's expansion */
-	ref = cons(op, append2(fmts, cons(rmarg, gs)));
-	if (flags)
-		ref = cons(CAR(form), out == 2 ? append2(ref, list2(intern(":TINY"), intern(":BEFORE"))) : ref);
-	ref = mexpand(ref, c->fenv);
-	dir = cons(s_ieee_dir, cons(mk_int64(k), cons(mk_int64(w), cons(mk_int64(out),
-		    cons(code == -1 ? rmarg : mk_int64(code), append2(gs, list1(ref)))))));
-	r = list3(intern("LET"), binds, dir);
-	OBJ_FILE(r) = OBJ_FILE(form);
-	OBJ_LINE(r) = OBJ_LINE(form);
-	return r;
-}
 
 /* (%IEEE-DIR op w out rm args... reference): when out == 0 and rm == 0 (:RNE),
    dispatch straight to the host's RNE primitive (zero ErrFma/Fast2Sum overhead
@@ -197,7 +113,7 @@ cv lw_ieee(fctx *c, L form, int *handled)
 		if (r == ABSENT && (flags || core_sym(op, NV(FADD)) || core_sym(op, NV(FSUB)) || core_sym(op, NV(FMUL)) ||
 			   core_sym(op, NV(FFMA)) || core_sym(op, NV(FDIV)) || core_sym(op, NV(FSQRT)) ||
 			   core_sym(op, NV(FCVT)))) {
-			r = ieee_dir_form(c, form, flags);
+			r = pass_ieee_dir(c, form, flags);
 			if (r != ABSENT)
 				memo_put(form, 3, r);
 		}

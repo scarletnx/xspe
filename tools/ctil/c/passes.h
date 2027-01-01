@@ -281,8 +281,7 @@ typedef struct {
 	L memos; /* ((base . slot) ...): pure-function memo arrays, race-free atomic in workers */
 } rgres;
 
-int hoist_walk(L clock, L form, L fenv, L seen, int depth);
-L weak_wait_hoist(fctx *c, L body);
+L pass_wait_hoist(fctx *c, L body);
 L core_value(const char *name);
 void weak_walk(L lock, L form, L fenv, wchain *ch, int depth);
 cv lw_weak_section(fctx *c, L form, int want);
@@ -319,13 +318,14 @@ extern int used_os_errno;
 void os_externs_reset(void);
 extern L host_abi_sym, host_abi_head;
 lt *type_of_value(L v, L form);
-int pg_member(L x, L list);
-int pg_walk(L form, L fenv, L *calls, int depth);
-int pg_exits(L form, L fenv, L blocks, L tags, int depth);
+int pg_info(L fsym, int *arg, int *bits);
+int pass_exits(fctx *c, L form);
+L pass_paged(fctx *c, L form);
 L paged_scope_rewrite(fctx *c, L form);
 cv lw_paged_prim(fctx *c, L form, int *handled);
 int kw_is(L x, nview name);
 extern L s_ieee_dir;
+L pass_ieee_dir(fctx *c, L form, int flags);
 cv lw_ieee_dir(fctx *c, L form);
 cv lw_ieee(fctx *c, L form, int *handled);
 int tree_has(L x, L s);
