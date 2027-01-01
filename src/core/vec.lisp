@@ -44,7 +44,7 @@
      of (tests/isel/lanesatonce.lisp proves each step for every operand): LANE's holds each lane's value; TEST's holds
      a test of each lane in the lane's top bit, 0 beside it. A sum keeps the lanes' top bits apart, so that no carry
      and no borrow leaves its lane"
-    (let* ((ones (1- (ash 1 128))) (top (1- w)))
+    (let* ((body (desugar-1-step body)) (ones (1- (ash 1 128))) (top (1- w)))
       (labels ((splat (k) (loop for at from 0 below 128 by w sum (ash (ldb (byte w 0) k) at)))
                (high () (splat (ash 1 top)))
                (low () (splat (1- (ash 1 top))))

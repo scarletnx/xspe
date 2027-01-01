@@ -12,7 +12,7 @@
 ;;;;   - Lexical parameters and bindings: LET (parallel), LET* (sequential), SETQ, DECLARE
 ;;;;   - Arithmetic & bitwise: +, -, *, LOGAND, LOGIOR, LOGXOR, LOGNOT, ASH, MOD, REM,
 ;;;;     FLOOR, TRUNCATE, 1+, 1-
-;;;;   - Comparisons & logic: =, /=, <, <=, >, >=, NOT, AND, OR, ZEROP, PLUSP, MINUSP
+;;;;   - Comparisons & logic: =, /=, <, <=, >, >=, NOT, AND, OR, ZEROP, PLUSP, MINUSP, EVENP, ODDP
 ;;;;   - Control flow: PROGN, IF, WHEN, UNLESS, COND, DOTIMES (with zero/neg guard & result)
 ;;;;   - Type assertion: THE
 ;;;;   - Output primitives: HOST-WRITE-UDEC, HOST-WRITE-DEC, HOST-NEWLINE
@@ -2645,6 +2645,16 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
            (t
             (eb-lit "((int64_t)(") (eb-copy-expr ve) (eb-lit ") < 0)")
             (eb-finish st +lt-id-bool+)))))
+      ((= nm (nm-literal "EVENP"))
+       (let ((ve (lw-expr (hp-car args) 1)) (st (lws enext)))
+         (declare (type u32 ve st))
+         (eb-lit "(((uint64_t)(") (eb-copy-expr ve) (eb-lit ") & 1ULL) == 0ULL)")
+         (eb-finish st +lt-id-bool+)))
+      ((= nm (nm-literal "ODDP"))
+       (let ((ve (lw-expr (hp-car args) 1)) (st (lws enext)))
+         (declare (type u32 ve st))
+         (eb-lit "(((uint64_t)(") (eb-copy-expr ve) (eb-lit ") & 1ULL) != 0ULL)")
+         (eb-finish st +lt-id-bool+)))
       ((= nm (nm-literal "1+"))
        (let ((ve (lw-expr (hp-car args) 1)) (st (lws enext)))
          (declare (type u32 ve st))

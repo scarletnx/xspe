@@ -1,0 +1,9 @@
+desugar-1-step: ok
+simp: ok
+canon: ok
+symexec: ok
+prove-and-poly: ok
+egraph: ok
+core-algebra-and-lanes: ok
+vmap-cellvec: ok
+[exit 0]

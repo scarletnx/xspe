@@ -273,7 +273,7 @@
                              ((>= ew w) (lift (third e) w))
                              (t nil)))))
                   (t nil))))))
-    (lift expr width)))
+    (lift (desugar-1-step expr) width)))
 
 (defun aff1-to-expr (f var &key (strength-reduce t))
   "lower 1D affine form F back to canonical strength-reduced xspe IR in VAR"

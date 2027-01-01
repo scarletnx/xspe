@@ -37,7 +37,7 @@
        (list* (car x)
               (mapcar (lambda (b) (if (consp b) (list (first b) (cell-vec-fold (second b))) b)) (second x))
               (mapcar #'cell-vec-fold (cddr x))))
-      ((member (car x) '(when unless cond case ecase zerop plusp minusp null))
+      ((member (car x) '(when unless cond case ecase zerop plusp minusp evenp oddp null))
        (cell-vec-fold (cl-idiom-desugar-1 x)))
       ((eq (car x) 'if)
        (let ((c (cell-vec-fold (second x))))

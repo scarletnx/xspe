@@ -132,7 +132,7 @@
                s)))
           ((member (car x) '(let let*))
            (rsxgrv-scalar (car (last x)) (rsxgrv-bind x env)))
-          ((member (car x) '(when unless cond case ecase zerop plusp minusp null))
+          ((member (car x) '(when unless cond case ecase zerop plusp minusp evenp oddp null))
            (rsxgrv-scalar (cl-idiom-desugar-1 x 0) env))
           ((rsxgrv-vocab (car x))
            (destructuring-bind (name kind params body) (rsxgrv-vocab (car x))

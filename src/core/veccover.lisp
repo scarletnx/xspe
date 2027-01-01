@@ -67,7 +67,7 @@
     (let ((allowed '(if and or not progn
                      + - * floor mod rem 1+ 1- ash
                      logand logior logxor lognot logbitp logtest logcount integer-length
-                     ldb dpb byte = /= < <= > >= zerop plusp minusp
+                     ldb dpb byte = /= < <= > >= zerop plusp minusp evenp oddp
                      wrap sext zext bit-at bit-field lane-le vmap vsplat
                      saturate min max popcnt clz cls bitrev b2i)))
       (labels ((walk (x bound)

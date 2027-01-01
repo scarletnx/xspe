@@ -430,7 +430,7 @@
                                (progn
                                  (incf ops)
                                  (+ alu-lat (walk a) (walk b))))))
-                        ((+ - logior logxor lognot)
+                        ((+ - 1+ 1- logior logxor lognot)
                          (incf ops)
                          (let ((acc alu-lat))
                            (dolist (a args acc) (incf acc (walk a)))))

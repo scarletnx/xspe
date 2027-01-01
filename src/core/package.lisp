@@ -133,7 +133,7 @@
     #:gfx-same #:gfx-place-get #:gfx-changes-at #:gfx-deps #:gfx-bit-fields #:gfx-solve-monotone #:gfx-solve-word
     #:u1 #:u2 #:u3 #:u4 #:u5 #:u6 #:u7 #:u8 #:u16 #:u24 #:u32 #:u64 #:u128 #:s8 #:s16 #:s32 #:s64 #:uword #:sword #:f32 #:f64 #:v128 #:v256 #:v512
     #:*ctil-entries* #:*ctil-engines* #:*ctil-hosts* #:*ctil-host-abi* #:*ctil-host-word-bits* #:*ctil-state* #:*ctil-state-except* #:*ctil-state-run* #:define-run-variables #:*guest-memory* #:*isas* #:add-overflow #:b2i #:bit-at
-    #:*identities* #:defidentity #:identity-rewrite #:identity-cover-rewrites
+    #:*identities* #:defidentity #:identity-rewrite #:identity-cover-rewrites #:*desugar-memo* #:desugar-1-head #:desugar-1-step
     #:rewrite-widths-hold-p #:*own-rewrites* #:rewrites-with-sets
     #:*identity-rewrite-hooks* #:register-identity-rewrite-hook
     #:alg-context #:make-alg-context #:alg-context-p #:alg-ctx-coerce #:derive-alg-context

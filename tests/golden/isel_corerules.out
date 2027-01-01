@@ -53,6 +53,10 @@ add-overflow-no-cin-wide: :proved
 sub-overflow-no-borrow-signs: :proved
 sub-overflow-no-borrow-wide: :proved
 add-overflow-complement-is-sub: :proved
+one-plus-to-add: :proved
+one-minus-to-sub: :proved
+evenp-to-logand: :proved
+oddp-to-logand: :proved
 lognot-lognot: :proved
 logand-self: :proved
 logior-self: :proved

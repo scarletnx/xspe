@@ -41,14 +41,14 @@
     "BODY with tables of its own: one search (SEARCH-VARIANTS an instruction's, OP-MATCH-ON an operation's, COVER where none runs)"
     `(let ((*static-memo* (make-hash-table :test 'eq)) (*uwidth-memo* (make-hash-table :test 'eq)) (*mentions-memo* (make-hash-table :test 'eq))
            (*const-range-memo* (make-hash-table :test 'equal)) (*perm-memo* (make-hash-table :test 'equal)) (*port-cover-memo* (make-hash-table :test 'equal))
-           (*simp-memo* (list nil)) (*simp-lane-leaves* (list nil)))
+           (*simp-memo* (list nil)) (*simp-lane-leaves* (list nil)) (core:*desugar-memo* (make-hash-table :test 'eq)))
        ,@body))
 
   (defun cover (expr kind leaves memo)
     "COVER-FROM-TOP with a search's tables: where no search runs, this cover is one (a PORT-IMPROVE-COVER's that is bound stays)"
-    (if *simp-memo* (cover-from-top expr kind leaves memo)
+    (if *simp-memo* (cover-from-top (core:desugar-1-step expr) kind leaves memo)
         (let ((port *port-cover-memo*))
-          (with-search-memos (when port (setq *port-cover-memo* port)) (cover-from-top expr kind leaves memo)))))
+          (with-search-memos (when port (setq *port-cover-memo* port)) (cover-from-top (core:desugar-1-step expr) kind leaves memo)))))
 
   (defun mentions-p (form syms)
     "does FORM name one of SYMS (outside a quote)? -> its tail of SYMS"

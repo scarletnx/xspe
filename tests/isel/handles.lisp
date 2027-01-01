@@ -274,9 +274,9 @@
   ;; reg-write-cond: never, negated, nested, conjunct intersection, unconditional branch, runtime cond, max-nodes
   (assert (null (core:reg-write-cond 'rd '(:reg rd) fields)))
   (assert (equal (core:reg-write-cond 'rd '(if (= mask 0) (:reg rd) 42) fields)
-                 '(/= mask 0)))
+                 '(not (= mask 0))))
   (assert (equal (core:reg-write-cond 'rd '(if (= lc 1) (:reg rd) (if (= mask 15) 42 (:reg rd))) fields)
-                 '(and (/= lc 1) (= mask 15))))
+                 '(and (not (= lc 1)) (= mask 15))))
   (assert (equal (core:reg-write-cond 'rd
                                       '(if (= rd 1)
                                            (if (= mask 15) 1 (:reg rd))

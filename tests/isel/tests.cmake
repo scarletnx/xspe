@@ -190,6 +190,10 @@ xspe_eval_test(isel_exactrange ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LI
 xspe_eval_test(isel_plguards ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/plguards.lisp)
 # core's identities (src/core/rules.lisp) proved, and SIMP's normal form of a NOT of tests (an address map's guard)
 xspe_eval_test(isel_corerules ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/corerules.lisp)
+# 1+ / 1- / evenp / oddp / /= syntactic sugar canonicalizes identically across canon, simp, symexec, prove,
+# poly, egraph, affine/dioph, lanes-at-once, and vmap/cellvec covers
+xspe_eval_test(isel_sugar1step ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC}
+    ${CMAKE_CURRENT_LIST_DIR}/sugar1step.lisp)
 # the UNIVAC 1219's words (src/isa/u1219): a right shift by a constant has a range (CONST-RANGE), core's
 # (ones n) folds (SIMP), its one's complement add written with no all-ones form left
 xspe_u1219_files(isel_u1219_l "u1219")

@@ -398,7 +398,7 @@
 
   (defun %eg-add (g x)
     (let ((from (egc-program)))
-      (eg-emit-term x)
+      (eg-emit-term (core:desugar-1-step x))
       (eg-ok)
       (eg-answer g (egc-add from))
       (egc-result)))
@@ -453,7 +453,7 @@
 
   (defun eg-pattern (pat vars)
     "PAT, over the variables VARS, as the store's pattern"
-    (eg-pattern-node pat vars (eg-pattern-kids pat vars)))
+    (let ((p (core:desugar-1-step pat))) (eg-pattern-node p vars (eg-pattern-kids p vars))))
 
   (defun eg-hits (g first len c vars-of)
     "the patterns FIRST .. FIRST + LEN - 1 matched against class C (with the unify hook when there is

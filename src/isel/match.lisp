@@ -586,7 +586,7 @@
           ((eq (car form) 'lambda)
            (list* 'lambda (second form)
                   (mapcar #'canon (remove-if #'declare-form-p (cddr form)))))
-          ((symbolp (car form)) (cons (car form) (mapcar #'canon (cdr form))))
+          ((symbolp (car form)) (core:desugar-1-head (car form) (mapcar #'canon (cdr form))))
           (t (mapcar #'canon form))))
 
   ;; ---- normalisation: one spelling for equal values ----------------------
@@ -1085,7 +1085,7 @@
                             (b2i
                              (when (and (= (length x) 2) (member (second x) '(t nil)))
                                (return-from simp-hit (if (second x) 1 0))))
-                            ((zerop plusp minusp null)
+                            ((zerop plusp minusp evenp oddp null)
                              (when (= (length x) 2) (return-from simp-hit (simp (cl-pred-desugar-1 x)))))
                             (if
                              (when (= (length x) 4)

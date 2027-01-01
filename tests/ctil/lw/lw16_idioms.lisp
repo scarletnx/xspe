@@ -110,6 +110,13 @@
          ((nil) 3)
          (t 9)))))
 
+(defun test-evenp-oddp (n u)
+  (declare (type s64 n) (type u64 u))
+  (+ (if (evenp n) 1000 0)
+     (if (oddp n) 100 0)
+     (if (evenp u) 10 0)
+     (if (oddp u) 1 0)))
+
 (define-entry main "main" ()
   (host-write-dec (test-kw-case :alpha)) (host-newline)
   (host-write-dec (test-kw-case :beta)) (host-newline)
@@ -142,4 +149,8 @@
   (host-write-dec (test-int-case-sym-nodef 0)) (host-newline)
   (host-write-dec (test-int-case-sym-nodef 1)) (host-newline)
   (host-write-dec (test-int-case-sym-nodef 5)) (host-newline)
+  (host-write-dec (test-evenp-oddp 0 0)) (host-newline)
+  (host-write-dec (test-evenp-oddp -1 1)) (host-newline)
+  (host-write-dec (test-evenp-oddp -2 #xFFFFFFFFFFFFFFFF)) (host-newline)
+  (host-write-dec (test-evenp-oddp 7 #x8000000000000000)) (host-newline)
   0)

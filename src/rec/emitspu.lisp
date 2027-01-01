@@ -346,7 +346,7 @@
     (let* ((names (spu-registers-in expr))
            (to (loop for n in names for k from 0
                       collect (cons (list :reg n) (list :reg (or (nth k '(ra1 rb1 rc1 rd1 re1 rf1 rg1 rh1)) (spu-refuse "~S reads more than 8 registers" expr))))))
-           (key (spu-with-names (sublis to expr :test #'equal))))
+           (key (spu-with-names (core:desugar-1-step (sublis to expr :test #'equal)))))
       (sublis (mapcar (lambda (p) (cons (cdr p) (car p))) to)
               (let ((plan (or (gethash key *spu-plans*)
                               (setf (gethash key *spu-plans*)

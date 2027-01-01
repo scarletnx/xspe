@@ -15,10 +15,10 @@
             poly-encode-pair)))
 
   (defparameter *poly-total-ops*
-    '(+ - * logand logior logxor lognot ash wrap sext ldb dpb
+    '(+ - * 1+ 1- logand logior logxor lognot ash wrap sext ldb dpb
       bswap rotl rotr clz ctz popcnt integer-length logcount
       b2i carry-out add-overflow if min max abs
-      = /= < > <= >= zerop plusp minusp logbitp logtest
+      = /= < > <= >= zerop plusp minusp evenp oddp logbitp logtest
       not null and or mem-read le-mem word-mem bit-at byte the progn))
 
   (defun poly-subst-raw (x raw-env &optional (closed (make-hash-table :test 'eq)))
@@ -161,8 +161,8 @@
                         (intern-atom (poly-subst-raw x raw-env))))
                    (t
                     (intern-atom (poly-subst-raw x raw-env))))))
-        (let ((pa (enc a nil nil 0))
-              (pb (enc b nil nil 0)))
+        (let ((pa (enc (core:desugar-1-step a) nil nil 0))
+              (pb (enc (core:desugar-1-step b) nil nil 0)))
           (values pa pb)))))
 
   ;; ---- Common Lisp exact reference (for #-ctil ECL and C-vs-Lisp diff) ----

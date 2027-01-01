@@ -113,7 +113,7 @@
           ((eq (car x) 'declare) x)
           ((and (eq (car x) 'let) (consp (second x)) (null (cdr (second x))) (consp (car (second x))) (null (cdddr x)))
            (spu-fold (sublis (list (cons (caar (second x)) (spu-fold (cadar (second x))))) (third x))))
-          ((member (car x) '(case ecase when unless cond zerop plusp minusp null))
+          ((member (car x) '(case ecase when unless cond zerop plusp minusp evenp oddp null))
            (spu-fold (cl-idiom-desugar-1 x)))
           (t (let ((y (cons (if (consp (car x)) (spu-fold (car x)) (car x)) (mapcar #'spu-fold (cdr x)))))
                (cond ((and (eq (car y) 'if) (member (second y) '(t nil))) (if (second y) (third y) (fourth y)))

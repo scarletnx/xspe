@@ -199,6 +199,8 @@
                  ((+ - * ash min max logand logior logxor if = /= < <= > >= and or not) (layers-fold (cons (car x) (mapcar #'layers-form (cdr x)))))
                  (1+ (f `(+ ,(second x) 1)))
                  (1- (f `(- ,(second x) 1)))
+                 (evenp (f `(= (logand ,(second x) 1) 0)))
+                 (oddp (f `(/= (logand ,(second x) 1) 0)))
                  (mod (let ((a (f (second x))) (n (f (third x))))
                         (if (and (integerp n) (= (logcount n) 1))
                             (layers-fold `(logand ,a ,(1- n)))

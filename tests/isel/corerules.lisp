@@ -44,7 +44,7 @@
     (declare (ignore simp cover))
     (let* ((tests (corerules-test-vars pattern vars))
            (wvars (corerules-width-vars pattern vars))
-           (wrap-test (lambda (e) (if (and (consp e) (member (car e) '(not and or if < <= > >= = /=))) `(b2i ,e) e))))
+           (wrap-test (lambda (e) (if (and (consp e) (member (car e) '(not and or if < <= > >= = /= evenp oddp))) `(b2i ,e) e))))
       (if (null wvars)
           (let* ((al (mapcar (lambda (v)
                                (let ((g (assoc v widths)))

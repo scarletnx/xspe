@@ -654,7 +654,7 @@
                                              `(if (> ,n ,k) (let ((,var ,k)) ,@body) nil)))
                          ,result)
                  env w1)))))
-      ((member (car form) '(when unless cond case ecase zerop plusp minusp null))
+      ((member (car form) '(when unless cond case ecase zerop plusp minusp evenp oddp null))
        (multiple-value-bind (d ok) (cl-idiom-desugar-1 form)
          (if ok (sx d env w) (throw 'unsupported :unsupported))))
       ((and (symbolp (car form)) (macro-function (car form))
@@ -699,7 +699,7 @@
                  (setq w w2)
                  (push (if (member (car form) '(:rf :flag)) (sx-index (sx-primary v)) (sx-primary v)) args)))
            (setq k (1+ k)))
-         (let ((call (sx-simp-call (cons (car form) (nreverse args)))))
+         (let ((call (sx-simp-call (core:desugar-1-head (car form) (nreverse args)))))
            ;; a read of a place written before reads what was written
            (let ((written (and (consp call)
                                (or (member (car call) '(:reg :rf :flag)) (member (car call) *pure-fns*)

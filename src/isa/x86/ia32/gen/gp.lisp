@@ -1376,11 +1376,11 @@
           of (sub-overflow 8 (mem 8 esi) (mem 8 edi)))
     (if (= (reg-field eflags df) 0)
         (progn
-          (setq esi (wrap 32 (1+ esi)))
-          (setq edi (wrap 32 (1+ edi))))
+          (setq esi (wrap 32 (+ esi 1)))
+          (setq edi (wrap 32 (+ edi 1))))
         (progn
-          (setq esi (wrap 32 (1- esi)))
-          (setq edi (wrap 32 (1- edi)))))
+          (setq esi (wrap 32 (- esi 1)))
+          (setq edi (wrap 32 (- edi 1)))))
     (setq pf (even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
 
 (definsn i386 cmpsw "imm:64 vvvv:5 rm:5 reg:5 000000000000000000000000000000000000000000000000010010100111"
@@ -1535,7 +1535,7 @@
 (definsn i386 dec.r/m8 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000100000000000000000000100000000000011111110"
   (:operands (dest :rm gpr 8 :rw :mem 8))
   (:props :opcode "FE /1" :asm "DEC r/m8" :page "DEC" :opsize 8)
-  (psetq dest (wrap 8 (1- dest))
+  (psetq dest (wrap 8 (- dest 1))
         af (borrow-out 4 dest 1)
         of (sub-overflow 8 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
@@ -1543,7 +1543,7 @@
 (definsn i386 dec.r/m16 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000000100000000010011111111"
   (:operands (dest :rm gpr 16 :rw :mem 16))
   (:props :opcode "FF /1" :asm "DEC r/m16" :page "DEC" :opsize 16)
-  (psetq dest (wrap 16 (1- dest))
+  (psetq dest (wrap 16 (- dest 1))
         af (borrow-out 4 dest 1)
         of (sub-overflow 16 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
@@ -1551,7 +1551,7 @@
 (definsn i386 dec.r/m32 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000000100000000000011111111"
   (:operands (dest :rm gpr 32 :rw :mem 32))
   (:props :opcode "FF /1" :asm "DEC r/m32" :page "DEC" :opsize 32)
-  (psetq dest (wrap 32 (1- dest))
+  (psetq dest (wrap 32 (- dest 1))
         af (borrow-out 4 dest 1)
         of (sub-overflow 32 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
@@ -1559,7 +1559,7 @@
 (definsn i386 dec.r16 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000100000000000010001001000"
   (:operands (dest :opreg gpr 16 :rw))
   (:props :opcode "48+rw" :asm "DEC r16" :page "DEC" :opsize 16)
-  (psetq dest (wrap 16 (1- dest))
+  (psetq dest (wrap 16 (- dest 1))
         af (borrow-out 4 dest 1)
         of (sub-overflow 16 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
@@ -1567,7 +1567,7 @@
 (definsn i386 dec.r32 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000100000000000000001001000"
   (:operands (dest :opreg gpr 32 :rw))
   (:props :opcode "48+rd" :asm "DEC r32" :page "DEC" :opsize 32)
-  (psetq dest (wrap 32 (1- dest))
+  (psetq dest (wrap 32 (- dest 1))
         af (borrow-out 4 dest 1)
         of (sub-overflow 32 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
@@ -1659,7 +1659,7 @@
     (setq frametemp esp)
     (when (> nestinglevel 0)
       (when (> nestinglevel 1)
-        (loop for i from 1 to (1- nestinglevel) do
+        (loop for i from 1 to (- nestinglevel 1) do
           (setq ebp (wrap 32 (- ebp 4)))
           (setq esp (wrap 32 (- esp 4)))
           (set-mem 32 esp (mem 32 ebp))))
@@ -2169,7 +2169,7 @@
 (definsn i386 inc.r/m8 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000100000000000000000000010000000000011111110"
   (:operands (dest :rm gpr 8 :rw :mem 8))
   (:props :opcode "FE /0" :asm "INC r/m8" :page "INC" :opsize 8)
-  (psetq dest (wrap 8 (1+ dest))
+  (psetq dest (wrap 8 (+ dest 1))
         af (carry-out 4 dest 1)
         of (add-overflow 8 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
@@ -2177,7 +2177,7 @@
 (definsn i386 inc.r/m16 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000000010000000010011111111"
   (:operands (dest :rm gpr 16 :rw :mem 16))
   (:props :opcode "FF /0" :asm "INC r/m16" :page "INC" :opsize 16)
-  (psetq dest (wrap 16 (1+ dest))
+  (psetq dest (wrap 16 (+ dest 1))
         af (carry-out 4 dest 1)
         of (add-overflow 16 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
@@ -2185,7 +2185,7 @@
 (definsn i386 inc.r/m32 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000000010000000000011111111"
   (:operands (dest :rm gpr 32 :rw :mem 32))
   (:props :opcode "FF /0" :asm "INC r/m32" :page "INC" :opsize 32)
-  (psetq dest (wrap 32 (1+ dest))
+  (psetq dest (wrap 32 (+ dest 1))
         af (carry-out 4 dest 1)
         of (add-overflow 32 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
@@ -2193,7 +2193,7 @@
 (definsn i386 inc.r16 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000100000000000010001000000"
   (:operands (dest :opreg gpr 16 :rw))
   (:props :opcode "40+ rw" :asm "INC r16" :page "INC" :opsize 16)
-  (psetq dest (wrap 16 (1+ dest))
+  (psetq dest (wrap 16 (+ dest 1))
         af (carry-out 4 dest 1)
         of (add-overflow 16 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
@@ -2201,7 +2201,7 @@
 (definsn i386 inc.r32 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000100000000000000001000000"
   (:operands (dest :opreg gpr 32 :rw))
   (:props :opcode "40+ rd" :asm "INC r32" :page "INC" :opsize 32)
-  (psetq dest (wrap 32 (1+ dest))
+  (psetq dest (wrap 32 (+ dest 1))
         af (carry-out 4 dest 1)
         of (add-overflow 32 dest 1))
   (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
@@ -3159,8 +3159,8 @@
   (:props :opcode "AC" :asm "LODSB" :page "LODS/LODSB/LODSW/LODSD/LODSQ" :opsize 8)
   (setq eax (dpb (mem 8 esi) (byte 8 0) eax))
   (if (= (reg-field eflags df) 0)
-      (setq esi (wrap 32 (1+ esi)))
-      (setq esi (wrap 32 (1- esi)))))
+      (setq esi (wrap 32 (+ esi 1)))
+      (setq esi (wrap 32 (- esi 1)))))
 
 (definsn i386 lodsw "imm:64 vvvv:5 rm:5 reg:5 000000000000000000000000000000000000000000000000010010101101"
   (:operands)
@@ -3411,11 +3411,11 @@
   (set-mem 8 edi (mem 8 esi))
   (if (= (reg-field eflags df) 0)
       (progn
-        (setq esi (wrap 32 (1+ esi)))
-        (setq edi (wrap 32 (1+ edi))))
+        (setq esi (wrap 32 (+ esi 1)))
+        (setq edi (wrap 32 (+ edi 1))))
       (progn
-        (setq esi (wrap 32 (1- esi)))
-        (setq edi (wrap 32 (1- edi))))))
+        (setq esi (wrap 32 (- esi 1)))
+        (setq edi (wrap 32 (- edi 1))))))
 
 (definsn i386 movsw "imm:64 vvvv:5 rm:5 reg:5 000000000000000000000000000000000000000000000000010010100101"
   (:operands)
@@ -3936,7 +3936,7 @@
       (setq tempcf (bit-at tempdest 7))
       (setq tempdest (wrap 8 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq of (logxor (bit-at tempdest 7) cf))
     (setq dest tempdest)))
 
@@ -3951,7 +3951,7 @@
       (setq tempcf (bit-at tempdest 7))
       (setq tempdest (wrap 8 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (if (= (logand src 31) 1)
         (setq of (logxor (bit-at tempdest 7) cf))
         (setq of (undefined 1)))
@@ -3968,7 +3968,7 @@
       (setq tempcf (bit-at tempdest 7))
       (setq tempdest (wrap 8 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (if (= (logand src 31) 1)
         (setq of (logxor (bit-at tempdest 7) cf))
         (setq of (undefined 1)))
@@ -3984,7 +3984,7 @@
       (setq tempcf (bit-at tempdest 15))
       (setq tempdest (wrap 16 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq of (logxor (bit-at tempdest 15) cf))
     (setq dest tempdest)))
 
@@ -3999,7 +3999,7 @@
       (setq tempcf (bit-at tempdest 15))
       (setq tempdest (wrap 16 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (if (= (logand src 31) 1)
         (setq of (logxor (bit-at tempdest 15) cf))
         (setq of (undefined 1)))
@@ -4016,7 +4016,7 @@
       (setq tempcf (bit-at tempdest 15))
       (setq tempdest (wrap 16 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (if (= (logand src 31) 1)
         (setq of (logxor (bit-at tempdest 15) cf))
         (setq of (undefined 1)))
@@ -4032,7 +4032,7 @@
       (setq tempcf (bit-at tempdest 31))
       (setq tempdest (wrap 32 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq of (logxor (bit-at tempdest 31) cf))
     (setq dest tempdest)))
 
@@ -4047,7 +4047,7 @@
       (setq tempcf (bit-at tempdest 31))
       (setq tempdest (wrap 32 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
-      (setq tempcount (wrap 8 (1- tempcount))))
+      (setq tempcount (wrap 8 (- tempcount 1))))
     (if (= (logand src 31) 1)
         (setq of (logxor (bit-at tempdest 31) cf))
         (setq of (undefined 1)))
@@ -4064,7 +4064,7 @@
       (setq tempcf (bit-at tempdest 31))
       (setq tempdest (wrap 32 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
-      (setq tempcount (wrap 32 (1- tempcount))))
+      (setq tempcount (wrap 32 (- tempcount 1))))
     (if (= (logand src 31) 1)
         (setq of (logxor (bit-at tempdest 31) cf))
         (setq of (undefined 1)))
@@ -4081,7 +4081,7 @@
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 8 (+ (floor tempdest 2) (ash cf 7))))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq dest tempdest)))
 
 (definsn i386 rcr.r/m8.cl "imm:64 vvvv:5 rm:5 reg:5 000001000000000000100000000000000000001000000000000011010010"
@@ -4098,7 +4098,7 @@
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 8 (+ (floor tempdest 2) (ash cf 7))))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq dest tempdest)))
 
 (definsn i386 rcr.r/m8.imm8 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000100000000000000001001000000000000011000000"
@@ -4115,7 +4115,7 @@
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 8 (+ (floor tempdest 2) (ash cf 7))))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq dest tempdest)))
 
 (definsn i386 rcr.r/m16.1 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000001000000000010011010001"
@@ -4129,7 +4129,7 @@
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 16 (+ (floor tempdest 2) (ash cf 15))))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq dest tempdest)))
 
 (definsn i386 rcr.r/m16.cl "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000001000000000010011010011"
@@ -4146,7 +4146,7 @@
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 16 (+ (floor tempdest 2) (ash cf 15))))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq dest tempdest)))
 
 (definsn i386 rcr.r/m16.imm8 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000001001000000000010011000001"
@@ -4163,7 +4163,7 @@
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 16 (+ (floor tempdest 2) (ash cf 15))))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq dest tempdest)))
 
 (definsn i386 rcr.r/m32.1 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000001000000000000011010001"
@@ -4177,7 +4177,7 @@
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 32 (+ (floor tempdest 2) (ash cf 31))))
       (setq cf tempcf)
-      (setq tempcount (1- tempcount)))
+      (setq tempcount (- tempcount 1)))
     (setq dest tempdest)))
 
 (definsn i386 rcr.r/m32.cl "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000001000000000000011010011"
@@ -4194,7 +4194,7 @@
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 32 (+ (floor tempdest 2) (ash cf 31))))
       (setq cf tempcf)
-      (setq tempcount (wrap 8 (1- tempcount))))
+      (setq tempcount (wrap 8 (- tempcount 1))))
     (setq dest tempdest)))
 
 (definsn i386 rcr.r/m32.imm8 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000001001000000000000011000001"
@@ -4211,7 +4211,7 @@
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 32 (+ (floor tempdest 2) (ash cf 31))))
       (setq cf tempcf)
-      (setq tempcount (wrap 32 (1- tempcount))))
+      (setq tempcount (wrap 32 (- tempcount 1))))
     (setq dest tempdest)))
 
 (definsn i386 rol.r/m8.1 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000100000000000000000000010000000000011010000"
@@ -4594,7 +4594,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 8 (ash tempdest (1- tempcount))) 7)))
+      (setq cf (bit-at (wrap 8 (ash tempdest (- tempcount 1))) 7)))
     (setq tempdest (wrap 8 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4618,7 +4618,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 8 (ash tempdest (1- tempcount))) 7)))
+      (setq cf (bit-at (wrap 8 (ash tempdest (- tempcount 1))) 7)))
     (setq tempdest (wrap 8 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4659,7 +4659,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 16 (ash tempdest (1- tempcount))) 15)))
+      (setq cf (bit-at (wrap 16 (ash tempdest (- tempcount 1))) 15)))
     (setq tempdest (wrap 16 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4683,7 +4683,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 16 (ash tempdest (1- tempcount))) 15)))
+      (setq cf (bit-at (wrap 16 (ash tempdest (- tempcount 1))) 15)))
     (setq tempdest (wrap 16 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4724,7 +4724,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 32 (ash tempdest (1- tempcount))) 31)))
+      (setq cf (bit-at (wrap 32 (ash tempdest (- tempcount 1))) 31)))
     (setq tempdest (wrap 32 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4748,7 +4748,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 32 (ash tempdest (1- tempcount))) 31)))
+      (setq cf (bit-at (wrap 32 (ash tempdest (- tempcount 1))) 31)))
     (setq tempdest (wrap 32 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4789,7 +4789,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 8 (ash (sext 8 tempdest) (- (wrap 6 (1- tempcount))))) 0)))
+      (setq cf (bit-at (wrap 8 (ash (sext 8 tempdest) (- (wrap 6 (- tempcount 1))))) 0)))
     (setq tempdest (wrap 8 (ash (sext 8 tempdest) (- tempcount))))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4813,7 +4813,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 8 (ash (sext 8 tempdest) (- (wrap 6 (1- tempcount))))) 0)))
+      (setq cf (bit-at (wrap 8 (ash (sext 8 tempdest) (- (wrap 6 (- tempcount 1))))) 0)))
     (setq tempdest (wrap 8 (ash (sext 8 tempdest) (- tempcount))))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4854,7 +4854,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 16 (ash (sext 16 tempdest) (- (wrap 6 (1- tempcount))))) 0)))
+      (setq cf (bit-at (wrap 16 (ash (sext 16 tempdest) (- (wrap 6 (- tempcount 1))))) 0)))
     (setq tempdest (wrap 16 (ash (sext 16 tempdest) (- tempcount))))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4878,7 +4878,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 16 (ash (sext 16 tempdest) (- (wrap 6 (1- tempcount))))) 0)))
+      (setq cf (bit-at (wrap 16 (ash (sext 16 tempdest) (- (wrap 6 (- tempcount 1))))) 0)))
     (setq tempdest (wrap 16 (ash (sext 16 tempdest) (- tempcount))))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4919,7 +4919,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 32 (ash (sext 32 tempdest) (- (wrap 6 (1- tempcount))))) 0)))
+      (setq cf (bit-at (wrap 32 (ash (sext 32 tempdest) (- (wrap 6 (- tempcount 1))))) 0)))
     (setq tempdest (wrap 32 (ash (sext 32 tempdest) (- tempcount))))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4943,7 +4943,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 32 (ash (sext 32 tempdest) (- (wrap 6 (1- tempcount))))) 0)))
+      (setq cf (bit-at (wrap 32 (ash (sext 32 tempdest) (- (wrap 6 (- tempcount 1))))) 0)))
     (setq tempdest (wrap 32 (ash (sext 32 tempdest) (- tempcount))))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -4984,7 +4984,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 8 (ash tempdest (1- tempcount))) 7)))
+      (setq cf (bit-at (wrap 8 (ash tempdest (- tempcount 1))) 7)))
     (setq tempdest (wrap 8 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5008,7 +5008,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 8 (ash tempdest (1- tempcount))) 7)))
+      (setq cf (bit-at (wrap 8 (ash tempdest (- tempcount 1))) 7)))
     (setq tempdest (wrap 8 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5049,7 +5049,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 16 (ash tempdest (1- tempcount))) 15)))
+      (setq cf (bit-at (wrap 16 (ash tempdest (- tempcount 1))) 15)))
     (setq tempdest (wrap 16 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5073,7 +5073,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 16 (ash tempdest (1- tempcount))) 15)))
+      (setq cf (bit-at (wrap 16 (ash tempdest (- tempcount 1))) 15)))
     (setq tempdest (wrap 16 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5114,7 +5114,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 32 (ash tempdest (1- tempcount))) 31)))
+      (setq cf (bit-at (wrap 32 (ash tempdest (- tempcount 1))) 31)))
     (setq tempdest (wrap 32 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5138,7 +5138,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (wrap 32 (ash tempdest (1- tempcount))) 31)))
+      (setq cf (bit-at (wrap 32 (ash tempdest (- tempcount 1))) 31)))
     (setq tempdest (wrap 32 (ash tempdest tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5179,7 +5179,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (ash tempdest (- (wrap 6 (1- tempcount)))) 0)))
+      (setq cf (bit-at (ash tempdest (- (wrap 6 (- tempcount 1)))) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5203,7 +5203,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (ash tempdest (- (wrap 6 (1- tempcount)))) 0)))
+      (setq cf (bit-at (ash tempdest (- (wrap 6 (- tempcount 1)))) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5244,7 +5244,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (ash tempdest (- (wrap 6 (1- tempcount)))) 0)))
+      (setq cf (bit-at (ash tempdest (- (wrap 6 (- tempcount 1)))) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5268,7 +5268,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (ash tempdest (- (wrap 6 (1- tempcount)))) 0)))
+      (setq cf (bit-at (ash tempdest (- (wrap 6 (- tempcount 1)))) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5309,7 +5309,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (ash tempdest (- (wrap 6 (1- tempcount)))) 0)))
+      (setq cf (bit-at (ash tempdest (- (wrap 6 (- tempcount 1)))) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5333,7 +5333,7 @@
     (setq origdest dest)
     (setq tempdest dest)
     (unless (= tempcount 0)
-      (setq cf (bit-at (ash tempdest (- (wrap 6 (1- tempcount)))) 0)))
+      (setq cf (bit-at (ash tempdest (- (wrap 6 (- tempcount 1)))) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
     (if (= (logand src 31) 1)
@@ -5495,8 +5495,8 @@
           af (borrow-out 4 (wrap 8 eax) (mem 8 edi))
           of (sub-overflow 8 (wrap 8 eax) (mem 8 edi)))
     (if (= (reg-field eflags df) 0)
-        (setq edi (wrap 32 (1+ edi)))
-        (setq edi (wrap 32 (1- edi))))
+        (setq edi (wrap 32 (+ edi 1)))
+        (setq edi (wrap 32 (- edi 1))))
     (setq pf (even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
 
 (definsn i386 scasw "imm:64 vvvv:5 rm:5 reg:5 000000000000000000000000000000000000000000000000010010101111"
@@ -5774,7 +5774,7 @@
             (setq cf (bit-at tempdest (- 16 count)))
             (loop for i from 15 downto count do
               (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-            (loop for i from (1- count) downto 0 do
+            (loop for i from (- count 1) downto 0 do
               (setq tempdest (dpb (bit-at src1 (+ (- i count) 16)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
@@ -5801,7 +5801,7 @@
             (setq cf (bit-at tempdest (- 16 count)))
             (loop for i from 15 downto count do
               (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-            (loop for i from (1- count) downto 0 do
+            (loop for i from (- count 1) downto 0 do
               (setq tempdest (dpb (bit-at src1 (+ (- i count) 16)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
@@ -5828,7 +5828,7 @@
             (setq cf (bit-at tempdest (- 32 count)))
             (loop for i from 31 downto count do
               (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-            (loop for i from (1- count) downto 0 do
+            (loop for i from (- count 1) downto 0 do
               (setq tempdest (dpb (bit-at src1 (+ (- i count) 32)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
@@ -5855,7 +5855,7 @@
             (setq cf (bit-at tempdest (- 32 count)))
             (loop for i from 31 downto count do
               (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-            (loop for i from (1- count) downto 0 do
+            (loop for i from (- count 1) downto 0 do
               (setq tempdest (dpb (bit-at src1 (+ (- i count) 32)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
@@ -5879,7 +5879,7 @@
           (setq of (undefined 1)))
         (progn
           (when (> count 0)
-            (setq cf (bit-at tempdest (1- count)))
+            (setq cf (bit-at tempdest (- count 1)))
             (loop for i from 0 to (- 15 count) do
               (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
             (loop for i from (- 16 count) to 15 do
@@ -5906,7 +5906,7 @@
           (setq of (undefined 1)))
         (progn
           (when (> count 0)
-            (setq cf (bit-at tempdest (1- count)))
+            (setq cf (bit-at tempdest (- count 1)))
             (loop for i from 0 to (- 15 count) do
               (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
             (loop for i from (- 16 count) to 15 do
@@ -5933,7 +5933,7 @@
           (setq of (undefined 1)))
         (progn
           (when (> count 0)
-            (setq cf (bit-at tempdest (1- count)))
+            (setq cf (bit-at tempdest (- count 1)))
             (loop for i from 0 to (- 31 count) do
               (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
             (loop for i from (- 32 count) to 31 do
@@ -5960,7 +5960,7 @@
           (setq of (undefined 1)))
         (progn
           (when (> count 0)
-            (setq cf (bit-at tempdest (1- count)))
+            (setq cf (bit-at tempdest (- count 1)))
             (loop for i from 0 to (- 31 count) do
               (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
             (loop for i from (- 32 count) to 31 do
@@ -6017,8 +6017,8 @@
   (:props :opcode "AA" :asm "STOSB" :page "STOS/STOSB/STOSW/STOSD/STOSQ" :opsize 8)
   (set-mem 8 edi (wrap 8 eax))
   (if (= (reg-field eflags df) 0)
-      (setq edi (wrap 32 (1+ edi)))
-      (setq edi (wrap 32 (1- edi)))))
+      (setq edi (wrap 32 (+ edi 1)))
+      (setq edi (wrap 32 (- edi 1)))))
 
 (definsn i386 stosw "imm:64 vvvv:5 rm:5 reg:5 000000000000000000000000000000000000000000000000010010101011"
   (:operands)

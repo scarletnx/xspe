@@ -226,7 +226,7 @@
                      ((eq (car x) 'quote) x)
                      ((member (car x) '(let let*))
                       `(,(car x) ,(mapcar (lambda (b) (list (first b) (ev (second b)))) (second x)) ,@(mapcar #'ev (cddr x))))
-                     ((member (car x) '(when unless cond ecase zerop plusp minusp null))
+                     ((member (car x) '(when unless cond ecase zerop plusp minusp evenp oddp null))
                       (ev (cl-idiom-desugar-1 x 0)))
                      ((eq (car x) 'if)
                       (let ((c (ev (second x))))

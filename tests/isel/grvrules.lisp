@@ -15,7 +15,7 @@
                               (if (= c 0) (undefined-behavior) (wrap 32 (+ a b)))))
   (grtr-say "grv-strip-all-undef nested"
             (if (and (equal def '(wrap 32 (+ a b)))
-                     (equal assume '(and (not (>= b 32)) (/= c 0))))
+                     (equal assume '(and (not (>= b 32)) (not (= c 0)))))
                 1 0)))
 
 ;; 3. Verify grv-prove-rule and grv-prove-nested-rule prove valid derived identities

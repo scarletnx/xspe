@@ -103,6 +103,45 @@
                 (append (gethash hd *identity-rewrite-hooks-by-head*) (list hfn))))))
     name)
 
+  (defvar *desugar-memo* nil "optional EQ hash table caching DESUGAR-1-STEP over shared DAGs")
+
+  (defun desugar-1-head (op args)
+    "O(1) single-node desugaring of 1-arg sugar (1+/1-/evenp/oddp) when ARGS are already normalized."
+    (if (and (consp args) (null (cdr args)))
+        (case op
+          (1+ (list '+ (car args) 1))
+          (1- (list '- (car args) 1))
+          (evenp (list '= (list 'logand (car args) 1) 0))
+          (oddp (list '/= (list 'logand (car args) 1) 0))
+          (t (cons op args)))
+        (cons op args)))
+
+  (defun desugar-1-step (form)
+    "Rewrite 1-arg syntactic sugar (1+ x) -> (+ x 1), (1- x) -> (- x 1),
+     (evenp x) -> (= (logand x 1) 0), and (oddp x) -> (/= (logand x 1) 0) recursively
+     (skipping QUOTE). Structurally shares unchanged subtrees and memoizes shared DAG nodes."
+    (when (atom form) (return-from desugar-1-step form))
+    (when (and *desugar-memo* (>= (hash-table-count *desugar-memo*) 16384))
+      (clrhash *desugar-memo*))
+    (let ((memo *desugar-memo*) (n 0))
+      (labels ((walk (f)
+                 (cond ((atom f) f)
+                       ((eq (car f) 'quote) f)
+                       (t (when memo
+                            (multiple-value-bind (hit ok) (gethash f memo)
+                              (when ok (return-from walk hit))))
+                          (when (and (null memo) (> (setq n (1+ n)) 64))
+                            (setq memo (make-hash-table :test 'eq)))
+                          (let ((res
+                                  (if (and (consp (cdr f)) (null (cddr f))
+                                           (member (car f) '(1+ 1- evenp oddp)))
+                                      (desugar-1-head (car f) (list (walk (second f))))
+                                      (let ((a (walk (car f))) (d (walk (cdr f))))
+                                        (if (and (eq a (car f)) (eq d (cdr f))) f (cons a d))))))
+                            (when memo (setf (gethash f memo) res))
+                            res)))))
+        (walk form))))
+
   (defun identity-rewrite (x)
     "X in the replacement's form of the first :simp identity or registered core rewrite hook
      that takes it, else nil (only X's own node: the simplifier calls it once X's operands are simplified)"
@@ -520,6 +559,10 @@
 
 ;; Boolean / bitwise lattice, ring, shift, and modular wrap normal forms (:simp t)
 (defidentity-group (:simp t)
+  (one-plus-to-add (a) (1+ a) (+ a 1))
+  (one-minus-to-sub (a) (1- a) (- a 1))
+  (evenp-to-logand (a) (evenp a) (= (logand a 1) 0))
+  (oddp-to-logand (a) (oddp a) (/= (logand a 1) 0))
   (lognot-lognot (a) (lognot (lognot a)) a)
   (logand-self (a) (logand a a) a)
   (logior-self (a) (logior a a) a)

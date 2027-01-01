@@ -36,7 +36,7 @@
     "float.lisp's words that a body keeps, though each is a macro")
 
   (defparameter *body-words*
-    '(((1+ a) (1+ a)) ((1- a) (1- a))
+    '(((1+ a) (+ a 1)) ((1- a) (- a 1))
       ((min a b) (if (< b a) b a)) ((max a b) (if (< a b) b a))
       ((abs a) (if (< a 0) (- a) a))
       ((sext :w a) (- (logxor (logand a (mask w)) (top w)) (top w))))
@@ -188,7 +188,7 @@
                ((let let*) (walk (let-inline y)))
                (the (walk (third y)))
                (eql (walk (cons '= (cdr y))))
-               ((zerop plusp minusp null) (walk (cl-pred-desugar-1 y)))
+               ((zerop plusp minusp evenp oddp null) (walk (cl-pred-desugar-1 y)))
                (ldb (destructuring-bind (byte n p) (second y)
                       (declare (ignore byte))
                       (unless (integerp n) (body-refuse y))

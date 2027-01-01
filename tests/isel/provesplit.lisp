@@ -61,7 +61,7 @@
               fields nil #'simp
               (lambda (as2 rf)
                 (declare (ignore rf))
-                (equal as2 '(/= (bit-at immh 3) 1)))
+                (equal as2 '(not (= (bit-at immh 3) 1))))
               (lambda (a2 b2 rf as2)
                 (declare (ignore rf as2))
                 (push (cons a2 b2) arms)

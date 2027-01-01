@@ -5703,6 +5703,20 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		return VK_INT;
 	}
 
+	if (sym_is_cl(op, "EVENP") || sym_is_cl(op, "ODDP")) {
+		if (list_length(args) != 1)
+			ctil_error(form, "cbc: %s requires 1 argument",
+				   sym_is_cl(op, "EVENP") ? "EVENP" : "ODDP");
+		compile_expr(fc, CAR(args), dst, depth);
+		emit_const64(fc->m, REG_SCR0, 1);
+		emit_word(fc->m, enc_dab(OP_AND, W64, dst, dst, REG_SCR0));
+		if (sym_is_cl(op, "EVENP")) {
+			emit_const64(fc->m, REG_SCR0, 0);
+			emit_word(fc->m, enc_dab(OP_EQ, W64, dst, dst, REG_SCR0));
+		}
+		return VK_INT;
+	}
+
 	if (sym_is_cl(op, "ABS")) {
 		L ex = CAR(args);
 		int k = compile_expr(fc, ex, dst, depth);

@@ -379,14 +379,16 @@
             (t (values form nil))))))
 
   (defun cl-pred-desugar-1 (form)
-    "One-step desugaring of CL integer/boolean predicates (ZEROP, PLUSP, MINUSP, NULL)
-     into core comparison/negation forms (=, >, <, NOT).
+    "One-step desugaring of CL integer/boolean predicates (ZEROP, PLUSP, MINUSP, EVENP, ODDP, NULL)
+     into core comparison/negation forms (=, /=, >, <, LOGAND, NOT).
      Returns (values expanded-form t) when FORM matches, else (values FORM nil)."
     (if (and (consp form) (= (length form) 2))
         (case (car form)
           (zerop (values (list '= (second form) 0) t))
           (plusp (values (list '> (second form) 0) t))
           (minusp (values (list '< (second form) 0) t))
+          (evenp (values (list '= (list 'logand (second form) 1) 0) t))
+          (oddp (values (list '/= (list 'logand (second form) 1) 0) t))
           (null (values (list 'not (second form)) t))
           (t (values form nil)))
         (values form nil)))

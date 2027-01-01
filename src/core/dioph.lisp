@@ -300,7 +300,8 @@
 (defun dioph-poly-from-expr (expr &key (ring :int) width)
   "lift an xspe IR expression EXPR into canonical polynomial normal form over RING.
    Non-polynomial sub-expressions are preserved as opaque atomic indeterminates."
-  (let* ((rspec (dioph-ring-spec ring width))
+  (let* ((expr (desugar-1-step expr))
+         (rspec (dioph-ring-spec ring width))
          (w (dioph-ring-width rspec)))
     (labels ((lift (e)
                (cond
@@ -1106,6 +1107,8 @@
         ((atom expr) nil)
         ((member (car expr) '(+ - *))
          (every #'dioph-pure-poly-p (cdr expr)))
+        ((and (member (car expr) '(1+ 1-)) (= (length expr) 2))
+         (dioph-pure-poly-p (second expr)))
         ((and (eq (car expr) 'ash) (= (length expr) 3)
               (integerp (third expr)) (>= (third expr) 0))
          (dioph-pure-poly-p (second expr)))
