@@ -104,16 +104,18 @@
                                        (ast :rd 0 :ra 255 :offset #x70 :size 3 :rc 255)
                                        (exit)))))
      ;; FS (#x400): sample a 1-layer 2D texture (TIC header kind=TWO_D) via TEXS.ARRAY_2D.LZ (ttype 8),
-     ;; then modulate RGB by VS varying 0.x so output equals texel (0,0) iff both LDG.E and 2D-as-2D_ARRAY succeed.
+     ;; then keep RGB where VS varying 0.x is not 0 so output equals texel (0,0) iff both LDG.E and 2D-as-2D_ARRAY
+     ;; succeed. By a select and no FMUL: in mle and lle this build's device, the spec's least, has no exact one.
      (cons #x400 (append (ml-ps-sph)
                          (code-words '((ipa :rd 4 :ra 255 :attr #x80 :mode 0 :pred-d 7)
                                        (mov32i :rd 10 :imm32 0)
                                        (mov32i :rd 11 :imm32 #x3E800000)
                                        (mov32i :rd 12 :imm32 #x3F000000)
                                        (texs :rd 0 :rd2 2 :ra 10 :rb 12 :offset 1 :ttype 8 :swz 4 :fp32 1 :pred 7)
-                                       (fmul-r :rd 0 :ra 0 :rb 4 :pred 7)
-                                       (fmul-r :rd 1 :ra 1 :rb 4 :pred 7)
-                                       (fmul-r :rd 2 :ra 2 :rb 4 :pred 7)
+                                       (isetp-i :ra 4 :imm 0 :cmp 5 :pred-s 7 :pred-d 0 :pred-dn 7 :pred 7)
+                                       (sel-r :rd 0 :ra 0 :rb 255 :pred-s 0 :pred 7)
+                                       (sel-r :rd 1 :ra 1 :rb 255 :pred-s 0 :pred 7)
+                                       (sel-r :rd 2 :ra 2 :rb 255 :pred-s 0 :pred 7)
                                        (mov32i :rd 3 :imm32 #x3F800000)
                                        (exit))))))))
 
