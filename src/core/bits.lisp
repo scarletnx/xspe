@@ -1484,7 +1484,7 @@
     "True when commuting a binary associative-commutative form (op A B) can expose an asymmetric operand."
     (or (lognot-expr-p a static-fn)
         (lognot-expr-p b static-fn)
-        (and (consp a) (not (pure-op-p (car a))))
+        (and (consp a) (not (keywordp (car a))) (not (pure-op-p (car a))))
         (and (funcall static-fn a) (not (funcall static-fn b)))
         (and (consp b) (member (car b) asym-ops))))
 

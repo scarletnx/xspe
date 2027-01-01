@@ -6,6 +6,7 @@ declared pure static-p: ok
 declared pure plain-calls-p: ok
 eval-safe-p rejects shade-* and undeclared: ok
 gf2-walk descends WHEN/UNLESS and rejects CL macros/effects: ok
+commute-pair-needed-p skips keyword IR leaves and flags impure calls: ok
 runtime shade-* count >= 32: ok
 runtime shade-* effectful count >= 11: ok
 runtime shade-* value-op count >= 21: ok

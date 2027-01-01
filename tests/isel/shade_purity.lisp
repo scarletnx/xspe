@@ -33,6 +33,14 @@
                 (eq (gf2-walk '(shade-surf-store 0 0 0 0 0 0 0 0) nil) :none)
                 (equal (gf2-walk '(logxor (shade-warp-ballot 1) (:reg 1)) nil)
                        '((shade-warp-ballot 1) (:reg 1)))))
+    (check "commute-pair-needed-p skips keyword IR leaves and flags impure calls"
+           (and (not (core:commute-pair-needed-p '(:reg 0) '(:reg 1) #'static-p nil))
+                (not (core:commute-pair-needed-p '(:vreg 1) '(:vreg 2) #'static-p nil))
+                (not (core:commute-pair-needed-p '(:slot pc 64) '(:reg 0) #'static-p nil))
+                (not (core:commute-pair-needed-p '(+ (:reg 0) 1) '(:reg 1) #'static-p nil))
+                (core:commute-pair-needed-p '(le-mem 32 (:reg 0)) '(:reg 1) #'static-p nil)
+                (core:commute-pair-needed-p '(shade-warp-ballot 1) '(:reg 1) #'static-p nil)
+                (core:commute-pair-needed-p '(dummy-unregistered-stub 1) '(:reg 1) #'static-p nil)))
 
     ;; 2. Sweep EVERY runtime shading primitive registered via DEFSHADE-OP with all-constant arguments
     (let ((n-rt (length *shade-runtime-ops*))
