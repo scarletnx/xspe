@@ -185,8 +185,12 @@
           ((= g ground-wave) (part part-waves (wave-spans (* t-sec 0.6d0)))
                              (part part-ground (ground *cur-theme* 1 light)))
           ((= g ground-gradient) (part part-ground (ground *cur-theme* 0 light)))
-          (t (part part-ground (fill-box 0 0 *cv-w* *cv-h* (th th-bottom) 255))
-             (setq *flat-cleared* 1)))
+          (t (if (= *starting* 0)
+                 ;; Defer flat fill to DRAW-LOOK so only the uncovered bottom deck band is filled
+                 (setq *flat-cleared* 2)
+                 (progn
+                   (part part-ground (fill-box 0 0 *cv-w* *cv-h* (th th-bottom) 255))
+                   (setq *flat-cleared* 1)))))
     (when (/= *starting* 0)
       (draw-mark (* (if (= *starting* 2) 1d0 light) (- 1d0 (out-circle (aref *move* move-in)))))))
   (draw-look ui)
