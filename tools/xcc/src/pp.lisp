@@ -47,7 +47,7 @@
 (defconstant +tk-cap+ (+ +tk-a+ +tk-b+ +tk-m+ +tk-t+ 1) "the pool; its last token is written when a region is full")
 (defconstant +tk-dump+ (+ +tk-a+ +tk-b+ +tk-m+ +tk-t+))
 
-(defstore tk *tk*
+(defstore-grown tk *tk*
   (atop) (btop) (mtop) (ttop) (tmax) (full-region)
   (kind +tk-cap+ (unsigned-byte 8)) (fl +tk-cap+ (unsigned-byte 8)) (file +tk-cap+ (unsigned-byte 16))
   (off +tk-cap+) (len +tk-cap+) (line +tk-cap+) (col +tk-cap+ (unsigned-byte 16)) (sym +tk-cap+)

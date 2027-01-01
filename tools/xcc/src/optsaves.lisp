@@ -25,7 +25,7 @@
 (defconstant +csv-cons+ 256 "the constants with a number")
 (defconstant +csv-rounds+ 64)
 
-(defstore csv *csv*
+(defstore-grown csv *csv*
   (in +csv-rows+ (unsigned-byte 8)) (now +csv-row+ (unsigned-byte 8))
   ;; the constants' li words, by number; the objects' slots, by number: frame-alloc's AT + 1
   (ncon) (con +csv-cons+) (nslot) (slot +csv-slots+))

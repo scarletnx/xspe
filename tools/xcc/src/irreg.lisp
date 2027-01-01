@@ -30,7 +30,7 @@
 (defconstant +kfirst-cap+ (* (+ +funcs-cap+ 1) (+ +nobj+ 1)))
 (defconstant +cs-slot+ (- +r-cs+ +r-obj+) "the first callee-saved register's place among the object registers")
 
-(defstore ra *ra*
+(defstore-grown ra *ra*
   ;; a virtual register's register (0 none, 1 a candidate), live range and weight
   (reg +syms-cap+ (unsigned-byte 8)) (decl +syms-cap+) (hi +syms-cap+) (weight +syms-cap+ (unsigned-byte 64))
   ;; the candidates of the function, each call's position and weight, the labels seen so far

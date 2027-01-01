@@ -22,6 +22,7 @@
 (defconstant +opt-fn-cap1+ (+ +opt-fn-cap+ 1))
 (defconstant +opt-lab-cap+ (cap-grow "opt-lab" 65536) "maximum labels defined in one optimized function")
 (defconstant +opt-blk-cap+ (cap-grow "opt-blk" 8192 1024) "maximum basic blocks for exact CFG liveness (optsaves.lisp has 384 bytes for each)")
+(defconstant +opt-no-blk+ #xFFFFFFFF "no basic block: above every number of one")
 (defconstant +opt-blk4-cap+ (* 4 +opt-blk-cap+))
 (defconstant +opt-stack-words+ 4096 "eight-byte words at nonnegative signed-16 offsets")
 (defconstant +opt-slot-cap+ 32 "local load/store forwarding slots per extended basic block")
@@ -39,7 +40,7 @@
 (defconstant +opt-iv-cap+ 8 "maximum IV pointer strength reductions per inner loop")
 (defconstant +opt-pre-cap+ 64 "maximum preheader/post-loop words inserted per loop transform")
 
-(defstore opt *opt*
+(defstore-grown opt *opt*
   ;; active = 1 while lowering a function body with optimization enabled; ovf = 1 if function exceeded cap
   (active nil (unsigned-byte 8)) (ovf nil (unsigned-byte 8))
   (fn-start) (nflab) (flab +opt-lab-cap+) (flab-pin +opt-lab-cap+ (unsigned-byte 8))
@@ -3049,21 +3050,21 @@
                         (let ((c0 (if (and (> s0 0) (<= s0 nb)
                                            (= (opt dom-pred-cnt (- s0 1)) 1)
                                            (= (opt dom-vis (- s0 1)) 0))
-                                      (- s0 1) #xFFFF))
+                                      (- s0 1) +opt-no-blk+))
                               (c1 (if (and (> s1 0) (<= s1 nb)
                                            (= (opt dom-pred-cnt (- s1 1)) 1)
                                            (= (opt dom-vis (- s1 1)) 0))
-                                      (- s1 1) #xFFFF)))
+                                      (- s1 1) +opt-no-blk+)))
                           (declare (type (unsigned-byte 32) c0 c1))
                           (cond
-                            ((and (/= c0 #xFFFF) (< (+ usp 1) +opt-dom-depth+))
-                             (when (/= c1 #xFFFF) (opt-dom-save usp next-vn))
+                            ((and (/= c0 +opt-no-blk+) (< (+ usp 1) +opt-dom-depth+))
+                             (when (/= c1 +opt-no-blk+) (opt-dom-save usp next-vn))
                              (setf (opt dom-stk-st usp) 1
                                    (opt dom-vis c0) 1
                                    (opt dom-stk-b (+ usp 1)) c0
                                    (opt dom-stk-st (+ usp 1)) 0)
                              (setq sp (+ sp 1)))
-                            ((and (/= c1 #xFFFF) (< (+ usp 1) +opt-dom-depth+))
+                            ((and (/= c1 +opt-no-blk+) (< (+ usp 1) +opt-dom-depth+))
                              (setf (opt dom-stk-st usp) 2
                                    (opt dom-vis c1) 1
                                    (opt dom-stk-b (+ usp 1)) c1

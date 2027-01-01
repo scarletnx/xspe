@@ -859,7 +859,7 @@
 (defconstant +rmap-cap+ (* 2 +defh-cap+))
 (defconstant +rstack-cap+ (* 2 +syms-cap+))
 
-(defstore rch *rch*
+(defstore-grown rch *rch*
   (n) (stack +rstack-cap+) (stack-u +rstack-cap+) (map +rmap-cap+)
   (sym-node +syms-cap+) (sym-unit +syms-cap+))
 (defaccess rch *rch*)

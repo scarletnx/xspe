@@ -65,7 +65,7 @@
 
 (defconstant +cst-cap+ 524288 "direct-mapped cache for const-int (power of 2)")
 
-(defstore ca *ca*
+(defstore-grown ca *ca*
   (n) (nmax) (kind +nodes-cap+ (unsigned-byte 8)) (ty +nodes-cap+) (a +nodes-cap+) (b +nodes-cap+) (c +nodes-cap+)
   (d +nodes-cap+) (t0 +nodes-cap+) (t1 +nodes-cap+) (iv +nodes-cap+ (signed-byte 64))
   (nlst) (nlstmax) (lst +lst-cap+)
@@ -85,7 +85,7 @@
   (setf (ca iv n) (s64 (f64-bits v)))
   v)
 
-(defstore sy *sy*
+(defstore-grown sy *sy*
   (n) (name +syms-cap+) (cname +syms-cap+) (ty +syms-cap+) (scope +syms-cap+) (kind +syms-cap+ (unsigned-byte 8))
   (stclass +syms-cap+ (unsigned-byte 8)) (addr-taken +syms-cap+ (unsigned-byte 8))
   (assigned +syms-cap+ (unsigned-byte 8)) (used +syms-cap+ (unsigned-byte 8)) (attr +syms-cap+ (unsigned-byte 8))

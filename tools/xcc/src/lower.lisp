@@ -74,7 +74,7 @@
 (defconstant +dbgf-ht-cap+ (pow2-above (* 2 +files-cap+)) "open-addressing hash table for -g DWARF file interning")
 (defconstant +ctab-cap+ 64 "maximum elements of a static const array lowered to a bit-hack")
 
-(defstore lw *lw*
+(defstore-grown lw *lw*
   ;; lower.c's L
   (tg) (pass) (cur) (keep-going nil (unsigned-byte 8)) (host nil (unsigned-byte 8)) (code-page nil (unsigned-byte 8))
   (debug nil (unsigned-byte 8)) (gc-whole nil (unsigned-byte 8)) (no-opt nil (unsigned-byte 8))

@@ -26,7 +26,7 @@
 (defconstant +fval-entry+ 2 "a node's mark: reached from the function's entry without a store")
 (defconstant +fval-load+ 4 "a node's mark: a load reads it")
 
-(defstore fval *fval*
+(defstore-grown fval *fval*
   ;; by AT: the size of the largest object that frame-alloc put there; one past the last AT, and past the last byte
   (size +fval-bytes+) (nat) (top)
   ;; by AT: 1 where an address is left, then their count below AT; the objects that such an address takes, as steps

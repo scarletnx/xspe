@@ -17,7 +17,7 @@
 (defconstant +nest-run-cap+ 65536 "parentheses of a run of nested declarators whose ends are kept (a longer run looks again)")
 (defconstant +stk-cap+ (cap "pstack" 262144) "entries of the parser's stack")
 
-(defstore ps *ps*
+(defstore-grown ps *ps*
   ;; the unit's tokens: the first (TB0) and the count (N); the next (I)
   (tb0) (n) (i)
   ;; the first error (parse.c's PS.err): BAD 1 after it
