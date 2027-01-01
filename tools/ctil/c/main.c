@@ -757,6 +757,10 @@ static int run(int argc, char **argv)
 			}
 		}
 		ctil_free_load_plan(&plan);
+		if (fflush(stdout) != 0 || ferror(stdout)) {
+			fprintf(stderr, "ctil: cannot write stdout\n");
+			return 1;
+		}
 		return 0;
 	}
 #ifdef CTIL_DYNAMIC_LISP
@@ -804,7 +808,10 @@ static int run(int argc, char **argv)
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
 		ctil_exec_load_plan(&plan);
 		ctil_free_load_plan(&plan);
-		fflush(stdout);
+		if (fflush(stdout) != 0 || ferror(stdout)) {
+			fprintf(stderr, "ctil: cannot write stdout\n");
+			return 1;
+		}
 		if (do_check) {
 			uint64_t t0 = ctil_time_on ? ctil_now_us() : 0;
 			lower_program(NULL, "", NULL);
@@ -983,9 +990,12 @@ static int run(int argc, char **argv)
 			if (ctil_time_on)
 				ctil_time_note("lower-cbc", outp, ctil_now_us() - t0);
 		}
-		if (fclose(out) != 0) {
-			fprintf(stderr, "ctil: cannot write %s\n", outp);
-			return 1;
+		{
+			int bad = (fflush(out) != 0) | (ferror(out) != 0);
+			if (fclose(out) != 0 || bad) {
+				fprintf(stderr, "ctil: cannot write %s\n", outp);
+				return 1;
+			}
 		}
 		if (!worker_is_child())
 			runcache_keep();

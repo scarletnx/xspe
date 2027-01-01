@@ -2567,6 +2567,14 @@ DEF(p_open)
 		ctil_error(form, "cannot open %s", path);
 	o = mk_string_stream(A1 == NIL, NULL, 0);
 	STREAM_F(o) = f;
+	{
+		size_t plen = strlen(path);
+		char *pcopy = malloc(plen + 1);
+		if (pcopy) {
+			memcpy(pcopy, path, plen + 1);
+			STREAM_BUF(o) = pcopy;
+		}
+	}
 	return o;
 }
 
@@ -2575,8 +2583,17 @@ DEF(p_close)
 	if (A0 == NIL)
 		return NIL;
 	if (KIND(A0) == K_STREAM && STREAM_F(A0) && STREAM_F(A0) != stdout) {
-		fclose(STREAM_F(A0));
+		FILE *f = STREAM_F(A0);
+		int is_out = !STREAM_INPUT(A0);
+		int bad = 0;
+		const char *path = STREAM_BUF(A0);
 		STREAM_F(A0) = NULL;
+		if (is_out)
+			bad = (fflush(f) != 0) | (ferror(f) != 0);
+		if (fclose(f) != 0)
+			bad = 1;
+		if (is_out && bad)
+			ctil_error(form, "cannot write %s", path ? path : "file");
 	}
 	return T;
 }

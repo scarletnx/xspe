@@ -99,6 +99,8 @@ int main(int argc, char **argv)
 	if (!strcmp(mode, "--read")) {
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
 		read_files(argc - i, argv + i);
+		if (fflush(stdout) != 0 || ferror(stdout))
+			ctil_error(ABSENT, "cannot write stdout");
 		return 0;
 	}
 	eval_init();
@@ -113,12 +115,16 @@ int main(int argc, char **argv)
 	for (; i < argc; i++)
 		load_file(argv[i]);
 	if (out) {
+		int bad;
 		FILE *f = fopen(out, "wb");
 		if (!f)
 			ctil_error(ABSENT, "cannot write %s", out);
 		lower_program(f, "", engine);
-		if (fclose(f) != 0)
+		bad = (fflush(f) != 0) | (ferror(f) != 0);
+		if (fclose(f) != 0 || bad)
 			ctil_error(ABSENT, "cannot write %s", out);
+	} else if (fflush(stdout) != 0 || ferror(stdout)) {
+		ctil_error(ABSENT, "cannot write stdout");
 	}
 	return 0;
 }

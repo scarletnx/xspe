@@ -54,7 +54,7 @@
  * open, truncating and dropping the capture while forwarding every byte to the caller, and marks the run unkept.
  * Emitted files (--emit) stay outside the stream cap and are bounded only by --cache-max.
  */
-#define _POSIX_C_SOURCE 200809L /* fork, pipe, poll, dup2, opendir, futimens: ctil is C99 */
+#define _XOPEN_SOURCE 700 /* POSIX.1-2008 + XSI (fork, pipe, poll, dup2, opendir, futimens, SIGXFSZ): ctil is C99 */
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE
 #endif
@@ -95,7 +95,9 @@
 #define RUNCACHE_STREAM_MAX_MIB 256L     /* combined stdout + stderr capture ceiling */
 #define RUNCACHE_NOTES_MAX_MIB 64L       /* notes capture ceiling */
 #define RUNCACHE_STALE_TMP_SEC (60 * 60) /* 1 hour for rename-staging .tmp files */
-#define TEE_EXIT_CAPPED 5                /* POSIX tee_run exit code when stream capture cap is exceeded */
+#define TEE_EXIT_CAPPED  5               /* POSIX tee_run exit code when stream capture cap is exceeded */
+#define TEE_EXIT_OUT_ERR 6               /* POSIX tee_run exit code when writing caller's stdout failed (!= EPIPE) */
+#define TEE_EXIT_ERR_ERR 7               /* POSIX tee_run exit code when writing caller's stderr failed (!= EPIPE) */
 
 #ifndef CTIL_HAVE_RUNCACHE
 
@@ -151,7 +153,7 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 #ifdef CTIL_HAVE_WIN32
 typedef struct {
 	HANDLE in_h, orig_h;
-	int file_fd, bad;
+	int file_fd, bad, orig_bad;
 	CRITICAL_SECTION *cs;
 	uint64_t *bytes;
 	uint64_t cap;
@@ -381,11 +383,19 @@ static int write_all_fd(int fd, const void *data, size_t n)
 				continue;
 			return -1;
 		}
+		if (k == 0) {
+			errno = EIO;
+			return -1;
+		}
 #else
 		unsigned chunk = n > 0x40000000U ? 0x40000000U : (unsigned)n;
 		int k = _write(fd, p, chunk);
 		if (k < 0)
 			return -1;
+		if (k == 0) {
+			errno = EIO;
+			return -1;
+		}
 #endif
 		p += k;
 		n -= (size_t)k;
@@ -399,8 +409,12 @@ static int write_all_handle(HANDLE h, const void *data, size_t n)
 	const unsigned char *p = data;
 	while (n) {
 		DWORD chunk = n > 0x40000000U ? 0x40000000U : (DWORD)n, wrote = 0;
-		if (!WriteFile(h, p, chunk, &wrote, NULL) || wrote == 0)
+		if (!WriteFile(h, p, chunk, &wrote, NULL))
 			return -1;
+		if (wrote == 0) {
+			SetLastError(ERROR_WRITE_FAULT);
+			return -1;
+		}
 		p += wrote;
 		n -= wrote;
 	}
@@ -1627,10 +1641,13 @@ static void tee_run(int in_out, int in_err, int file_out, int file_err, uint64_t
 		    int initial_capped)
 {
 	struct pollfd fds[2];
-	int to[2], file[2], open_n = 2, bad = 0, capped = initial_capped, k;
+	int to[2], file[2], open_n = 2, bad = 0, orig_bad = 0, capped = initial_capped, k;
 	uint64_t captured = initial_bytes;
 	char buf[65536];
 	signal(SIGPIPE, SIG_IGN); /* a reader that left takes no more; the file still does */
+#ifdef SIGXFSZ
+	signal(SIGXFSZ, SIG_IGN); /* get EFBIG so caller stdout/stderr vs cache scratch stay distinct */
+#endif
 	fds[0].fd = in_out, fds[1].fd = in_err;
 	to[0] = 1, to[1] = 2;
 	file[0] = file_out, file[1] = file_err;
@@ -1661,8 +1678,11 @@ static void tee_run(int in_out, int in_err, int file_out, int file_err, uint64_t
 				open_n--;
 				continue;
 			}
-			if (to[k] >= 0 && write_all_fd(to[k], buf, (size_t)got) < 0)
+			if (to[k] >= 0 && write_all_fd(to[k], buf, (size_t)got) < 0) {
+				if (errno != EPIPE)
+					orig_bad |= (1 << k);
 				to[k] = -1;
+			}
 			if (!capped) {
 				if ((uint64_t)got > stream_cap || captured > stream_cap - (uint64_t)got) {
 					capped = 1;
@@ -1683,6 +1703,10 @@ static void tee_run(int in_out, int in_err, int file_out, int file_err, uint64_t
 		bad = 1;
 	if (file[1] >= 0 && close(file[1]) != 0)
 		bad = 1;
+	if (orig_bad & 1)
+		_exit(TEE_EXIT_OUT_ERR);
+	if (orig_bad & 2)
+		_exit(TEE_EXIT_ERR_ERR);
 	_exit(capped ? TEE_EXIT_CAPPED : (bad ? 4 : 0));
 }
 #else
@@ -1694,8 +1718,12 @@ static DWORD WINAPI tee_thread(LPVOID arg)
 		DWORD got = 0;
 		if (!ReadFile(t->in_h, buf, sizeof buf, &got, NULL) || got == 0)
 			break;
-		if (t->orig_h != INVALID_HANDLE_VALUE && write_all_handle(t->orig_h, buf, got) < 0)
+		if (t->orig_h != INVALID_HANDLE_VALUE && write_all_handle(t->orig_h, buf, got) < 0) {
+			DWORD err = GetLastError();
+			if (err != ERROR_BROKEN_PIPE && err != ERROR_NO_DATA)
+				t->orig_bad = 1;
 			t->orig_h = INVALID_HANDLE_VALUE;
+		}
 		EnterCriticalSection(t->cs);
 		if (!*t->capped) {
 			if ((uint64_t)got > t->cap || *t->bytes > t->cap - (uint64_t)got) {
@@ -1716,7 +1744,8 @@ static DWORD WINAPI tee_thread(LPVOID arg)
 #endif
 
 /* the streams back as ctil was started with them, and the copy at its end:
- * 0 when it copied all, 1 when the stream capture cap was exceeded, -1 on error */
+ * 0 when it copied all, 1 when the stream capture cap was exceeded,
+ * -2/-3 when writing the caller's stdout/stderr failed (!= EPIPE), -1 on capture error */
 static int streams_back(void)
 {
 #ifdef CTIL_HAVE_FORK
@@ -1739,6 +1768,10 @@ static int streams_back(void)
 		return 0;
 	if (WEXITSTATUS(st) == TEE_EXIT_CAPPED)
 		return 1;
+	if (WEXITSTATUS(st) == TEE_EXIT_OUT_ERR)
+		return -2;
+	if (WEXITSTATUS(st) == TEE_EXIT_ERR_ERR)
+		return -3;
 	return -1;
 #else
 	int res;
@@ -1753,7 +1786,11 @@ static int streams_back(void)
 	CloseHandle(rc.tee_th[1]);
 	DeleteCriticalSection(&rc.tee_cs);
 	rc.tee_on = 0;
-	if (rc.tee_capped)
+	if (rc.tee_out.orig_bad)
+		res = -2;
+	else if (rc.tee_err.orig_bad)
+		res = -3;
+	else if (rc.tee_capped)
 		res = 1;
 	else if (rc.tee_out.bad || rc.tee_err.bad)
 		res = -1;
@@ -1986,6 +2023,7 @@ static void start_capture(const char *dir, long max_mib, const char *shared_note
 	rc.tee_out.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.out_fd);
 	rc.tee_out.file_fd = rc.stdout_fd;
 	rc.tee_out.bad = 0;
+	rc.tee_out.orig_bad = 0;
 	rc.tee_out.cs = &rc.tee_cs;
 	rc.tee_out.bytes = &rc.tee_bytes;
 	rc.tee_out.cap = rc.stream_cap;
@@ -1994,6 +2032,7 @@ static void start_capture(const char *dir, long max_mib, const char *shared_note
 	rc.tee_err.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.err_fd);
 	rc.tee_err.file_fd = rc.stderr_fd;
 	rc.tee_err.bad = 0;
+	rc.tee_err.orig_bad = 0;
 	rc.tee_err.cs = &rc.tee_cs;
 	rc.tee_err.bytes = &rc.tee_bytes;
 	rc.tee_err.cap = rc.stream_cap;
@@ -2351,6 +2390,12 @@ void runcache_keep(void)
 	if (!rc.on || ctil_pid() != rc.owner)
 		return;
 	copied = streams_back();
+	if (copied == -2 || copied == -3) {
+		close_saved_fds();
+		drop_tmp();
+		rc.on = 0;
+		die("cannot write %s%s", copied == -2 ? "stdout" : "stderr", "");
+	}
 	if (copied > 0 || rc.stream_capped) {
 		char lim[64];
 		snprintf(lim, sizeof lim, "%llu", (unsigned long long)(rc.stream_cap >> 20));

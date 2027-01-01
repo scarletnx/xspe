@@ -599,6 +599,25 @@ if(NOT WIN32)
     add_test(NAME ctil_emit_full COMMAND sh -c
         "trap '' XFSZ; ulimit -f 4; TMPDIR='${CMAKE_CURRENT_BINARY_DIR}' exec '$<TARGET_FILE:ctil>' --emit '${CMAKE_CURRENT_BINARY_DIR}/emit_full.c' ${xspe_core_args} '${PROJECT_SOURCE_DIR}/tools/ctil/tests/emitfull.lisp'")
     set_tests_properties(ctil_emit_full PROPERTIES PASS_REGULAR_EXPRESSION "ctil: [^\n]*cannot write")
+    # ctil/btil --eval, --eval --cache, and with-open-file on a full disk must exit non-zero (never leaving a short
+    # file with exit 0), while EPIPE from a pipe reader that left early remains allowed under --cache (#4456)
+    add_test(NAME btil_eval_full COMMAND sh -c
+        "trap '' XFSZ; ulimit -f 4; if '$<TARGET_FILE:btil>' --eval '${PROJECT_SOURCE_DIR}/tools/ctil/tests/evalfull.lisp' > '${CMAKE_CURRENT_BINARY_DIR}/btil_eval_full.out'; then echo 'btil_eval_full: unexpected exit 0' >&2; exit 1; fi")
+    set_tests_properties(btil_eval_full PROPERTIES PASS_REGULAR_EXPRESSION "btil: [^\n]*cannot write" FAIL_REGULAR_EXPRESSION "unexpected exit 0")
+    add_test(NAME ctil_eval_full COMMAND sh -c
+        "trap '' XFSZ; ulimit -f 4; if '$<TARGET_FILE:ctil>' --eval '${PROJECT_SOURCE_DIR}/tools/ctil/tests/evalfull.lisp' > '${CMAKE_CURRENT_BINARY_DIR}/eval_full.out'; then echo 'ctil_eval_full: unexpected exit 0' >&2; exit 1; fi")
+    set_tests_properties(ctil_eval_full PROPERTIES PASS_REGULAR_EXPRESSION "ctil: [^\n]*cannot write" FAIL_REGULAR_EXPRESSION "unexpected exit 0")
+    add_test(NAME ctil_eval_cache_full COMMAND sh -c
+        "rm -rf '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_full_dir' && mkdir -p '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_full_dir' && ulimit -f 4 && if '$<TARGET_FILE:ctil>' --eval --cache '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_full_dir' '${PROJECT_SOURCE_DIR}/tools/ctil/tests/evalfull.lisp' > '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_full.out'; then echo 'ctil_eval_cache_full: unexpected exit 0' >&2; exit 1; fi")
+    set_tests_properties(ctil_eval_cache_full PROPERTIES PASS_REGULAR_EXPRESSION "ctil: [^\n]*cannot write" FAIL_REGULAR_EXPRESSION "unexpected exit 0")
+    add_test(NAME ctil_eval_cache_scratch_full COMMAND sh -c
+        "rm -rf '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_scratch_dir' && mkdir -p '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_scratch_dir' && ulimit -f 4 && '$<TARGET_FILE:ctil>' --eval --cache '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_scratch_dir' '${PROJECT_SOURCE_DIR}/tools/ctil/tests/evalfull.lisp' > /dev/null")
+    set_tests_properties(ctil_eval_cache_scratch_full PROPERTIES FAIL_REGULAR_EXPRESSION "cannot write")
+    add_test(NAME ctil_eval_cache_epipe COMMAND sh -c
+        "rm -rf '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_epipe_dir' '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_epipe.rc' && mkdir -p '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_epipe_dir' && { '$<TARGET_FILE:ctil>' --eval --cache '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_epipe_dir' '${PROJECT_SOURCE_DIR}/tools/ctil/tests/evalfull.lisp'; echo $? > '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_epipe.rc'; } | dd bs=1 count=16 >/dev/null 2>&1 && test \"$(cat '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_epipe.rc')\" = 0 && ls '${CMAKE_CURRENT_BINARY_DIR}/eval_cache_epipe_dir'/*.run >/dev/null 2>&1")
+    add_test(NAME ctil_file_full COMMAND sh -c
+        "trap '' XFSZ; ulimit -f 4; if '$<TARGET_FILE:ctil>' --set 'OUT=${CMAKE_CURRENT_BINARY_DIR}/file_full.out' --eval '${PROJECT_SOURCE_DIR}/tools/ctil/tests/filefull.lisp'; then echo 'ctil_file_full: unexpected exit 0' >&2; exit 1; fi")
+    set_tests_properties(ctil_file_full PROPERTIES PASS_REGULAR_EXPRESSION "ctil: [^\n]*cannot write" FAIL_REGULAR_EXPRESSION "unexpected exit 0")
 endif()
 xspe_eval_test(core_sigmatch ${XSPE_CORE} ${xspe_tests}/core/sigmatch.lisp)
 # what a guest's barriers order and the host barriers that cover it (src/core/order.lisp), the PowerPC's own barriers
