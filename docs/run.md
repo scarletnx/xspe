@@ -157,9 +157,9 @@ binary only to a system with the same CPU and GPU.
 ### The kit's compiler
 
 `XSPE_KIT_CC` chooses what compiles `kit.c` (`cmake/kitcc.cmake`). The default is `xcc`, on every system, and no build takes
-another compiler by itself: where xcc cannot write the program yet (the PS3, MS-DOS, Windows 98 and other 32-bit kits, the Switch and cross builds, #6851) the
+another compiler by itself: where xcc cannot write the program yet (macOS, the PS3, MS-DOS, Windows 98 and other 32-bit kits, the Switch and cross builds, #6851) the
 configure stops, says so, and wants `-DXSPE_KIT_CC=cc` by name. A build folder from before xcc was the default keeps the `cc` of its cache and
-says that; `-UXSPE_KIT_CC` takes the default.
+says that; `-UXSPE_KIT_CC` takes the default. On macOS the menu and the release give that option themselves, and the menu's log says so.
 
 | Value | What compiles kit.c |
 |---|---|

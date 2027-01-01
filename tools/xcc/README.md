@@ -1289,6 +1289,9 @@ Clang ([options.md](options.md)):
   register as an operand.
 - Inline assembly, which the bitcode will carry with its operands, and
   `tools/as`.
+- A program of `--native` on macOS. The address of an object is one `li`, so an
+  image ends below 2^31, and macOS gives a program none of its first 4 GiB.
+  There `XSPE_TOOLS_CC=xcc` and `XSPE_KIT_CC=xcc` stop the configure.
 - The layout of bit-fields is the System V x86-64 one for all targets.
 - The built-in headers other than the three above still have LP64 types
   (`time_t`, `off_t`).
