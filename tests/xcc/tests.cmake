@@ -543,6 +543,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                         -P ${cc_t}/dynelf.cmake)
             endforeach()
         endif()
+        add_test(NAME xcc_decls
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/decls.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_decls -P ${cc_t}/decls.cmake)
         add_test(NAME xcc_exec
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/exec.c -DSTART=${cc_t}/start.c
                 -DDATAPAGE=${cc_t}/datapage.c -DFARBSS=${cc_t}/farbss.c -DPOSIX=${cc_t}/process.c

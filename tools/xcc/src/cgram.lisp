@@ -429,8 +429,8 @@
     (when (/= (ct kind (rty x)) +ct-ptr+) (perr "goto * of what is no pointer"))
     (setf (ca a n) x)))
 (defact a-paren
-  ;; keep the parentheses in the span
-  (setf (ca t0 *v*) t0 (ca t1 *v*) (- (ps i) 1)))
+  ;; keep the parentheses in the span, but a string literal's: its span is the tokens that its bytes come from
+  (when (/= (ca kind *v*) +ca-str+) (setf (ca t0 *v*) t0 (ca t1 *v*) (- (ps i) 1))))
 (defact a-name
   (setf (ps i) (- (ps i) 1))
   (setq *v* (name-primary)))
