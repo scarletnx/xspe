@@ -362,6 +362,15 @@
                 0
                 lib:host-file-enoent))))))
 
+(defhost-body lib:host-file-remove (name len)
+  (let ((path (host-lv2-file-path name len)))
+    (declare (type u32 path))
+    (setq *dir-len* 0)
+    (if (= path 0)
+        lib:host-file-enoent
+        (multiple-value-bind (r) (lv2-call ("sys_fs_unlink" nil +lv2-enoent+) path)
+          (if (/= r 0) lib:host-file-enoent 0)))))
+
 ;; LV2 renames over no file that is there: the menu writes its settings twice then (tools/gui/src/state.lisp)
 (defhost-body lib:host-file-replace (name len ea n) (progn name len ea n -3))
 
