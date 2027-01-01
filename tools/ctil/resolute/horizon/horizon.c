@@ -526,6 +526,13 @@ uint64_t CTIL_N(host_time_usec)(uint32_t clock)
 	return clock == 0 ? hz_usec() - usec_start : hz_usec();
 }
 
+/* an A64 machine's counter at HZ ticks a second (src/isa/arm/a64/sys.lisp): this console's own where the two agree */
+uint64_t CTIL_N(host_a64_counter)(uint32_t hz)
+{
+	uint64_t t = hz_ticks();
+	return hz == tick_hz ? t : t / tick_hz * hz + t % tick_hz * hz / tick_hz;
+}
+
 uint64_t CTIL_N(host_universal_time)(void)
 {
 	CON_REFUSE("universal time (no time service is described yet)");
