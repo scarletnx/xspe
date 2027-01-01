@@ -167,6 +167,13 @@
         (setf (lw ctor-prio i) prio (lw ctor-fn i) fn (lw nctor) (+ (lw nctor) 1))))
   0)
 
+(defun ir-ctor-add-once (fn prio)
+  "add FN at priority PRIO if it is not already in the constructors' table"
+  (declare (type (unsigned-byte 32) fn prio))
+  (dotimes (i (lw nctor))
+    (when (= (lw ctor-fn i) fn) (return-from ir-ctor-add-once 0)))
+  (ir-ctor-add fn prio))
+
 (defun ir-ctors-off ()
   "the place of __xcc_ctors in the data, which the lowering defines: the address of each constructor in the
    order they run, then 0, for the start of the program to call (tools/xcc/README.md, \"Constructors\")"
@@ -199,6 +206,11 @@
 (defun ir-ctors-address ()
   "the address of __xcc_ctors, 0 where the image has none"
   (if (= (lw ctoroff) 0) 0 (ir-data-address (- (lw ctoroff) 1))))
+
+(defun ir-ctors-ref-address ()
+  "mark __xcc_ctors as referenced and return its address, or (LW BASE) before it is placed at pass end"
+  (setf (lw ctors-used) 1)
+  (if (= (lw ctoroff) 0) (lw base) (ir-data-address (- (lw ctoroff) 1))))
 
 ;;; ---- the host table (CC_LOWER_HOST, --native) -----------------------------------------------------------
 

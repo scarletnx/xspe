@@ -1461,9 +1461,8 @@
         (ir-store pw (rr 0) (rr 1) 0))
       (ir-epilogue (fe-frame-bytes))
       (fe-function-end)
-      (when (and (= (lw pass) 1) (= (lw emit-rel) 0)
-                 (or (= (lw nctor) 0) (/= (lw ctor-fn 0) +nooff+)))
-        (ir-ctor-add +nooff+ 0))))
+      (when (and (= (lw pass) 1) (= (lw emit-rel) 0))
+        (ir-ctor-add-once +nooff+ 0))))
   0)
 
 (defun cc-lower (flags)

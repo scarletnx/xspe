@@ -235,9 +235,7 @@
       (return-from data-addr 0))
     (when (and (= dk 0) (/= (sy stclass s) +st-static+))
       (when (name-is (sy name s) "__xcc_ctors")
-        (setf (lw ctors-used) 1)
-        (return-from data-addr
-          (if (= (lw ctoroff) 0) (lw base) (ir-data-address (- (lw ctoroff) 1)))))
+        (return-from data-addr (ir-ctors-ref-address)))
       (when (/= (logand (sy attr s) +cs-attr-weak+) 0)
         (return-from data-addr 0))
       (when (= (lw keep-going) 0)
