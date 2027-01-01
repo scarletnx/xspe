@@ -755,34 +755,52 @@
                    (rm '(:leaf (:rf isel::vreg isa.a64::rm)))
                    (rn-g (dn-op 'isa.x86::vmovq.r64/m64.xmm rn))
                    (rm-g (dn-op 'isa.x86::vmovq.r64/m64.xmm rm))
-                   ;; Vector NaN magnitude test via VPANDD + VPCMPGTD + VSPLAT + VPTERNLOGD + VPSRLD
-                   (abs32 (dn-op 'isa.x86::vpandd.xmm.xmm.xmm/m128 rn '(:leaf (core:vsplat 32 #x7FFFFFFF))))
+                   ;; Vector NaN magnitude test via VPAND + VPCMPGTD + VSPLAT + VPANDN + VPSRLD, and with VPANDD and
+                   ;; VPTERNLOGD where the build host has them (AVX512VL).
+                   (evex (isa.x86:x86-form-host-p 'isa.x86::vpternlogd.xmm.xmm.xmm/m128.imm8))
+                   (abs32 (dn-op 'isa.x86::vpand.xmm.xmm.xmm/m128 rn '(:leaf (core:vsplat 32 #x7FFFFFFF))))
                    (nan32-v (dn-op 'isa.x86::vpcmpgtd.xmm.xmm.xmm/m128 abs32 '(:leaf (core:vsplat 32 #x7F800000))))
                    (cmp-ge4 (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 rm rn '(:leaf 2)))
-                   (fcmge-4s-t (dn-op 'isa.x86::vpternlogd.xmm.xmm.xmm/m128.imm8 cmp-ge4 nan32-v '(:leaf (core:vsplat 32 0)) '(:leaf #x30)))
+                   (fcmge-4s-t (dn-op 'isa.x86::vpandn.xmm.xmm.xmm/m128 nan32-v cmp-ge4))
                    (fcmge-2s-t (dn-op 'isa.x86::vmovq.xmm.xmm/m64 fcmge-4s-t))
                    (fcmgt-4s-t (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 rm rn '(:leaf 1)))
                    (fcmgt-2s-t (dn-op 'isa.x86::vmovq.xmm.xmm/m64 fcmgt-4s-t))
                    (fcmeq-4s-t (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 rn rm '(:leaf 0)))
                    (fcmeq-2s-t (dn-op 'isa.x86::vmovq.xmm.xmm/m64 fcmeq-4s-t))
-                   ;; Also test VPSRLD (uses DPB in body) over :cmp and VPCMPGTQ/VPANDQ (64-bit VMAP)
+                   ;; Also test VPSRLD (uses DPB in body) over :cmp and VPCMPGTQ/VPAND (64-bit VMAP)
                    (srl-cmp (dn-op 'isa.x86::vpsrld.xmm.xmm.imm8 fcmeq-4s-t '(:leaf 31)))
-                   (abs64 (dn-op 'isa.x86::vpandq.xmm.xmm.xmm/m128 rn '(:leaf (core:vsplat 64 #x7FFFFFFFFFFFFFFF))))
+                   (abs64 (dn-op 'isa.x86::vpand.xmm.xmm.xmm/m128 rn '(:leaf (core:vsplat 64 #x7FFFFFFFFFFFFFFF))))
                    (nan64-v (dn-op 'isa.x86::vpcmpgtq.xmm.xmm.xmm/m128 abs64 '(:leaf (core:vsplat 64 #x7FF0000000000000))))
+                   (evex-cases
+                    (when evex
+                      (let* ((mag32 (dn-op 'isa.x86::vpandd.xmm.xmm.xmm/m128 rn '(:leaf (core:vsplat 32 #x7FFFFFFF))))
+                             (n32 (dn-op 'isa.x86::vpcmpgtd.xmm.xmm.xmm/m128 mag32 '(:leaf (core:vsplat 32 #x7F800000))))
+                             (ge4 (dn-op 'isa.x86::vpternlogd.xmm.xmm.xmm/m128.imm8 cmp-ge4 n32
+                                         '(:leaf (core:vsplat 32 0)) '(:leaf #x30)))
+                             (mag64 (dn-op 'isa.x86::vpandq.xmm.xmm.xmm/m128 rn
+                                         '(:leaf (core:vsplat 64 #x7FFFFFFFFFFFFFFF)))))
+                        (list (cons "fcmge.4s-evex" (list (cons '(:rf isel::vreg isa.a64::rd) ge4)))
+                              (cons "fcmge.2s-evex" (list (cons '(:rf isel::vreg isa.a64::rd)
+                                                                (dn-op 'isa.x86::vmovq.xmm.xmm/m64 ge4))))
+                              (cons "vpcmpgtq-nan-evex"
+                                    (list (cons '(:rf isel::vreg isa.a64::rd)
+                                                (dn-op 'isa.x86::vpcmpgtq.xmm.xmm.xmm/m128 mag64
+                                                       '(:leaf (core:vsplat 64 #x7FF0000000000000))))))))))
                    ;; Scalar fccmp-float (S & D) using narrow :SLOT NZCV and :FIELD NZCV
                    (fccmp-s-t (make-fccmp-eq-plan (make-fcmp-f32-plan rn rm)))
                    (fccmp-d-t (make-fccmp-eq-plan (make-fcmp-f64-plan rn-g rm-g))))
               ;; Positive: AdvSIMD fcmge/fcmgt/fcmeq (2S & 4S), VPSRLD over :cmp, VPCMPGTQ NaN test, scalar fccmp S & D
-              (dolist (case (list (cons "fcmge.4s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmge-4s-t)))
-                                  (cons "fcmge.2s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmge-2s-t)))
-                                  (cons "fcmgt.4s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmgt-4s-t)))
-                                  (cons "fcmgt.2s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmgt-2s-t)))
-                                  (cons "fcmeq.4s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmeq-4s-t)))
-                                  (cons "fcmeq.2s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmeq-2s-t)))
-                                  (cons "vpsrld-cmp" (list (cons '(:rf isel::vreg isa.a64::rd) srl-cmp)))
-                                  (cons "vpcmpgtq-nan" (list (cons '(:rf isel::vreg isa.a64::rd) nan64-v)))
-                                  (cons "fccmp.s" (list (cons '(:slot isel::nzcv 4) fccmp-s-t)))
-                                  (cons "fccmp.d" (list (cons '(:slot isel::nzcv 4) fccmp-d-t)))))
+              (dolist (case (list* (cons "fcmge.4s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmge-4s-t)))
+                                   (cons "fcmge.2s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmge-2s-t)))
+                                   (cons "fcmgt.4s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmgt-4s-t)))
+                                   (cons "fcmgt.2s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmgt-2s-t)))
+                                   (cons "fcmeq.4s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmeq-4s-t)))
+                                   (cons "fcmeq.2s" (list (cons '(:rf isel::vreg isa.a64::rd) fcmeq-2s-t)))
+                                   (cons "vpsrld-cmp" (list (cons '(:rf isel::vreg isa.a64::rd) srl-cmp)))
+                                   (cons "vpcmpgtq-nan" (list (cons '(:rf isel::vreg isa.a64::rd) nan64-v)))
+                                   (cons "fccmp.s" (list (cons '(:slot isel::nzcv 4) fccmp-s-t)))
+                                   (cons "fccmp.d" (list (cons '(:slot isel::nzcv 4) fccmp-d-t)))
+                                   evex-cases))
                 (multiple-value-bind (ok traps pure-cmp) (ftz-plan-equivariant-p (cdr case) 'isa.a64::a64)
                   (unless (and ok (not traps) pure-cmp)
                     (error "fp_ftz_dn_fcmp: ~A must be accepted as pure-cmp: ok=~S traps=~S pure-cmp=~S"
@@ -801,14 +819,19 @@
                   (when (ftz-plan-equivariant-p (list (cons '(:rf isel::vreg isa.a64::rd) (cdr case))) 'isa.a64::a64)
                     (error "fp_ftz_dn_fcmp: ~A was NOT rejected" (car case)))))
               ;; Negative 2: :leaf FP register in :comb -> REJECTED
-              (let ((bad-comb-fp1 (dn-op 'isa.x86::vpternlogd.xmm.xmm.xmm/m128.imm8 cmp-ge4 rn '(:leaf (core:vsplat 32 0)) '(:leaf #x30)))
+              (let ((bad-comb-fp1 (dn-op 'isa.x86::vpandn.xmm.xmm.xmm/m128 rn cmp-ge4))
+                    (bad-comb-evex (when evex
+                                     (list (cons "vpternlogd-leaf-fp"
+                                                 (dn-op 'isa.x86::vpternlogd.xmm.xmm.xmm/m128.imm8 cmp-ge4 rn
+                                                        '(:leaf (core:vsplat 32 0)) '(:leaf #x30))))))
                     (bad-comb-fp2 (dn-op 'isa.x86::and.r/m64.imm8 rn-g '(:leaf 1)))
                     (bad-comb-fp3 (dn-op '(:cc isa.x86::cmp.r/m64.imm8 isa.x86::cmove.r64.r/m64)
                                          (dn-op 'isa.x86::and.r/m64.imm8 '(:leaf (:slot isel::nzcv)) '(:leaf 4))
                                          '(:leaf 0) rn-g (make-fcmp-f32-plan rn rm))))
-                (dolist (case (list (cons "vpternlogd-leaf-fp" bad-comb-fp1)
-                                    (cons "and-leaf-fp" bad-comb-fp2)
-                                    (cons "cmove-leaf-fp" bad-comb-fp3)))
+                (dolist (case (list* (cons "vpandn-leaf-fp" bad-comb-fp1)
+                                     (cons "and-leaf-fp" bad-comb-fp2)
+                                     (cons "cmove-leaf-fp" bad-comb-fp3)
+                                     bad-comb-evex))
                   (when (ftz-plan-equivariant-p (list (cons '(:rf isel::vreg isa.a64::rd) (cdr case))) 'isa.a64::a64)
                     (error "fp_ftz_dn_fcmp: ~A was NOT rejected" (car case)))))
               ;; Negative 3: :int (:field or narrow :slot) in :fp / :fp2i -> REJECTED
