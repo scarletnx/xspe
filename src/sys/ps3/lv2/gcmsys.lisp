@@ -2164,8 +2164,12 @@
     (#x105 cell_ok)  ; DISPLAY_BUFFER_RESET
     (#x106 cell_ok)  ; perfmon
     (#x108           ; DISPLAY_VBLANK
-     (cond ((= a5 1) (gcm-work-quiesce) (setq *gcm-flip-mode* cell_gcm_display_vsync) (setf (rsx-flip-sync *gcm-rsx*) 1))
-           ((= a5 2) (setq *rsx-second-v-en* (if (= a4 4) 0 1))))
+     (case a5
+       (1
+         (gcm-work-quiesce)
+         (setq *gcm-flip-mode* cell_gcm_display_vsync)
+         (setf (rsx-flip-sync *gcm-rsx*) 1))
+       (2 (setq *rsx-second-v-en* (if (= a4 4) 0 1))))
      cell_ok)
     (#x10A           ; FLIP_STATUS: a3 = head, a4 = and-mask, a5 = or-mask
      (if (> a3 7)
