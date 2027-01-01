@@ -958,88 +958,17 @@
 (defun rec-ends-block-p (insn) (declare (type u32 insn) (ignore insn)) nil)
 (defun rec-hook-p (insn) (declare (type u32 insn) (ignore insn)) nil)
 
-;;; ---- the block's known values ---------------------------------------------------------------------
-;;; A forward fold over a block's instructions as the first pass reads them: which GPRs hold a value
-;;; known at translation time, and that value. It is the description's: each instruction with one GPR
-;;; result, no trap and no other state read (isel's MIPS-GUEST-RAW, its symexec) computes its result
-;;; from its fields and the GPRs it names, so where those are known its result is (the expression
-;;; evaluated, as the interpreter would); any other instruction makes the GPRs its symexec writes
-;;; unknown (a load's rt, a link's r31), every one when a write is not a named GPR. r0 is 0. No
-;;; instruction sequence is recognised: what a call site's arguments are (REC-CALL-SITE-PLAN, below)
-;;; comes from this fold alone.
-
-(declaim (type (simple-array u64 (32)) *rec-kv*) (type u32 *rec-kn*))
-(defparameter *rec-kv* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
-  "the known values of the GPRs (*REC-KN*'s bits)")
-(defparameter *rec-kn* 1 "a bit for each GPR whose value is known at this point of the block")
+;;; ---- the block's known values (shared guest-neutral fold in src/rec/known.lisp) -------------------
+;;; Delegates to DEFINE-REC-KNOWN so MIPS shares the exact DEFINSN-derived per-block constant fold
+;;; with every other guest (keeping REC-FOLD-JUMP for PS1 BIOS syscall binding and skipping in-flight
+;;; delay-slot hazards via ISEL::MIPS-INFLIGHT-P).
 
 (defmacro define-mips-fold (&key (isa '(rec-mips-isa)) (prefix 'rec))
-  (let ((isa (eval isa)) (cases nil) (jumps nil))
-    ;; the jumps taken always: their target from the known GPRs (REC-FOLD-JUMP)
-    (dolist (i (isa-insn-list isa))
-      (let ((e (isel::mips-jump-target i)))
-        (when e
-          (let ((regs nil)
-                (fields (mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) (insn-fields i))))
-            (labels ((sub (x) (cond ((and (consp x) (eq (car x) :reg)) (pushnew (second x) regs) `(aref *rec-kv* ,(second x)))
-                                    ((equal x '(isa.mips:mips-pc cpu)) 'pc)
-                                    ((equal x '(isa.mips:mips-npc cpu)) 'npc)
-                                    ((consp x) (cons (sub (car x)) (sub (cdr x))))
-                                    (t x))))
-              (let ((v (sub e)))
-                (push `(,(insn-index i)
-                        (let ,fields
-                          (declare (ignorable ,@(mapcar #'first fields)))
-                          (if (and ,@(mapcar (lambda (r) `(logbitp ,r *rec-kn*)) regs)) (wrap 32 ,v) +rec-no-jump+)))
-                      jumps)))))))
-    (dolist (i (isa-insn-list isa))
-      (let ((fields (mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) (insn-fields i))))
-        (multiple-value-bind (dest e traps ok) (isel::mips-guest-raw i)
-          (if (and ok dest (null traps) (not (isel::mips-inflight-p i)) (consp e))
-              (let ((regs nil))
-                (labels ((sub (x) (cond ((and (consp x) (eq (car x) :reg)) (pushnew (second x) regs) `(aref *rec-kv* ,(second x)))
-                                        ((consp x) (cons (sub (car x)) (sub (cdr x))))
-                                        (t x))))
-                  (let ((v (sub e)))
-                    (push `(,(insn-index i)
-                            (let ,fields
-                              (declare (ignorable ,@(mapcar #'first fields)))
-                              (if (and ,@(mapcar (lambda (r) `(logbitp ,r *rec-kn*)) regs))
-                                  (progn (setf (aref *rec-kv* ,dest) (wrap 64 ,v))
-                                         (setq *rec-kn* (logior *rec-kn* (ash 1 ,dest))))
-                                  (setq *rec-kn* (logand *rec-kn* (lognot (ash 1 ,dest)))))))
-                          cases))))
-              ;; the GPRs it writes, unknown after it
-              (let* ((w (ignore-errors (isel::mips-writes i)))
-                     (gprs (remove-duplicates
-                            (loop for (key) in w
-                                  when (and (consp key) (eq (car key) :reg)) collect (second key))))
-                     (all (or (null w) (some (lambda (x) (eq (car x) :unknown)) w))))
-                (cond (all (push `(,(insn-index i) (setq *rec-kn* 1)) cases))
-                      (gprs (push `(,(insn-index i)
-                                    (let ,fields
-                                      (declare (ignorable ,@(mapcar #'first fields)))
-                                      ,@(mapcar (lambda (g) `(setq *rec-kn* (logand *rec-kn* (lognot (ash 1 ,g))))) gprs)))
-                                  cases))))))))
-    `(progn
-     (defun ,(mips-rec-name prefix "FOLD-JUMP") (insn pc)
-       "the target of INSN at PC, a jump taken always, where the fold knows the GPRs it reads; +REC-NO-JUMP+ else"
-       (declare (type u32 insn pc) (ignorable pc))
-       (let ((npc (wrap 32 (+ pc 4))))
-         (declare (type u32 npc) (ignorable npc))
-         (the u64 (case (,(mips-decoder isa) insn) ,@(sort jumps #'< :key #'car) (t +rec-no-jump+)))))
-     (defun ,(mips-rec-name prefix "FOLD") (insn)
-       "the known GPRs after INSN (above)"
-       (declare (type u32 insn))
-       (case (,(mips-decoder isa) insn)
-         ,@(sort cases #'< :key #'car)
-         (t (setq *rec-kn* 1)))
-       ;; r0
-       (setf (aref *rec-kv* 0) 0)
-       (setq *rec-kn* (logior *rec-kn* 1))
-       nil))))
-
-(defconstant +rec-no-jump+ #xFFFFFFFFFFFFFFFF "REC-FOLD-JUMP's word for a target not known")
+  (let ((isa-val (eval isa)))
+    `(define-rec-known ,prefix :isa ',isa-val :decode ,(mips-decoder isa-val)
+       :zero-reg 0 :pc-width 32
+       :jump-target-fn #'isel::mips-jump-target
+       :skip-p #'isel::mips-inflight-p)))
 
 (define-mips-cpu-parts define-mips-fold)
 

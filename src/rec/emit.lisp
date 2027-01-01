@@ -1143,7 +1143,7 @@
 (defparameter *rec-const-val* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
   "64-bit static constant value known to be in guest GPR G when bit G of *REC-CONST-VALID* is set")
 (defparameter *rec-const-folds* 0
-  "count of constant-base ADD-imm folds performed in Pass 2")
+  "count of Pass-2 per-block constant-GPR folds performed")
 
 (declaim (notinline rec-const-sure-p))
 (defun rec-const-sure-p ()

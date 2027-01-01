@@ -1347,14 +1347,14 @@
       (host-write-string " same=") (host-write-udec (if (hot-same-p *ha* *hb*) 1 0))
       (host-newline)
       (return-from run-pc-const-fold nil)))
-  ;; 4. Narrow 32-bit ADD W9, W8, #0x123 (with nonzero upper 32 bits in X8) -> 0 folds, bit-exact
+  ;; 4. Narrow 32-bit ADD W9, W8, #0x123 (with nonzero upper 32 bits in X8) -> 1 fold (zero-extended 32-bit), bit-exact
   (rec-reset)
   (dotimes (i 3) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *cf-w32-words* i)))
   (let ((f0 *rec-const-folds*) (na 0) (nb 0))
     (declare (type u64 f0) (type u32 na nb))
     (hot-zero-cpu *ha* +hot-org+) (setq na (a64-run *ha* +hot-none+ 100))
     (hot-zero-cpu *hb* +hot-org+) (setq nb (rec-run *hb* +hot-none+ 100))
-    (when (or (/= na nb) (not (hot-same-p *ha* *hb*)) (/= (- *rec-const-folds* f0) 0))
+    (when (or (/= na nb) (not (hot-same-p *ha* *hb*)) (/= (- *rec-const-folds* f0) 1))
       (host-write-string "FAIL pc-const-fold w32: folds=") (host-write-udec (- *rec-const-folds* f0))
       (host-newline) (return-from run-pc-const-fold nil)))
   ;; 5. Chained self-updating ADD X8, X8, #0x123; ADD X8, X8, #0 -> 2 chained folds, bit-exact

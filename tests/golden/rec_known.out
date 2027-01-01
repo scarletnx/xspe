@@ -1,0 +1,7 @@
+p64: ok
+palu: ok
+pr0: ok
+pinv: ok
+pflg: ok
+p64 r3=123456789ABCDEF0 r5=3
+pr0 r0=0042 r3=0010 r4=0142 r5=0052

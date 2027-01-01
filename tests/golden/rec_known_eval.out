@@ -1,0 +1,4 @@
+ppc-known: OK
+a64-known: OK
+mips-pass1: OK
+[exit 0]

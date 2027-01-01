@@ -292,7 +292,7 @@ if(XSPE_ADSP AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     endforeach()
     xspe_rec_auto_regmap(nx_adsp_rec_lisp ${nx_adsp_rec_gen} a64 x86)
     xspe_rec_shared(nx_adsp_rec_lisp)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge genx86 block lcode ../isel/liveness
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode ../isel/liveness
             guest a64)
         list(APPEND nx_adsp_rec_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
@@ -402,7 +402,7 @@ if(XSPE_A32 AND XSPE_DEV_GPU_NVGPU_GM20B)
             ${XSPE_ISEL_A32X86} ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
             ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp)
         xspe_rec_auto_regmap(nx_a32rec_lisp "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" a32 x86)
-        foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge genx86 block lcode guest place
+        foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest place
                 a32)
             list(APPEND nx_a32rec_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
         endforeach()
