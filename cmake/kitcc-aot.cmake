@@ -4,6 +4,7 @@
 # in kit.c's place. Each step that fails stops the build with what it said.
 # cmake -DXCC=... -DCBCAOT=... -DKITC=kit.c -DIMAGE=kit.img -DOUT=kit.aot.o -DDEFS="A|B=1|..." -DINCS="dir|..."
 #       -P kitcc-aot.cmake
+# Without XCC the image is there already: ctil has written it (XSPE_KIT_CC=ctil)
 cmake_minimum_required(VERSION 3.28)
 string(REPLACE "|" ";" defs "${DEFS}")
 string(REPLACE "|" ";" incs "${INCS}")
@@ -14,12 +15,14 @@ endforeach()
 foreach(i ${incs})
     list(APPEND args -I ${i})
 endforeach()
-execute_process(COMMAND ${XCC} --native --exe ${IMAGE} ${args} ${KITC} RESULT_VARIABLE rc ERROR_VARIABLE err)
-if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "xcc --native --exe on ${KITC} ended with ${rc}:\n${err}")
-endif()
-if(err)
-    message("${err}")
+if(DEFINED XCC)
+    execute_process(COMMAND ${XCC} --native --exe ${IMAGE} ${args} ${KITC} RESULT_VARIABLE rc ERROR_VARIABLE err)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc --native --exe on ${KITC} ended with ${rc}:\n${err}")
+    endif()
+    if(err)
+        message("${err}")
+    endif()
 endif()
 # the kit is for the build's CPU, as its own recompiler's code is (gen/hostcpu.lisp): without --march cbcaot writes for any
 # CPU of the architecture

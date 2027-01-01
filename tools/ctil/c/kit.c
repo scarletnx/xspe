@@ -1501,7 +1501,7 @@ int pass_program(FILE *out, lowered *p)
 			return 0;
 		p->n_valloc_arenas = classify_valloc_globals(&p->valloc_ginit);
 		entry_functions(p, 0);
-		cbc_program(out, p, os_externs_out.p);
+		cbc_program(out, p);
 		return 1;
 	}
 	p->n_valloc_arenas = classify_valloc_globals(&p->valloc_ginit);

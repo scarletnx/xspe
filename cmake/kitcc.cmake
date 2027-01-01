@@ -4,7 +4,8 @@
 # C compiler (CMAKE_C_COMPILER). xcc is tools/xcc --native --exe, the kit's C to an image of the C bitcode, then
 # tools/cbcaot, the image to an ELF object of its blocks, which links in kit.c's place with the runtime's
 # library (cbcaot_lib) and the resolutes, which the build's C compiler still compiles (cmake/kitcc-aot.cmake).
-# The binary keeps its name, so every test of the tree runs on it.
+# The binary keeps its name, so every test of the tree runs on it. ctil is no C of the kit at all: tools/ctil writes the image
+# itself (--emit-cbc), and cbcaot and the link are as with xcc.
 # XSPE_TOOLS_CC: the compiler of the build's own tools, xcc and ctil, docs/run.md "The tools' compiler", with the
 # same two values: xcc makes them as XSPE_KIT_CC=xcc makes the kit (cmake/toolscc.cmake), and every step after
 # runs those. tools/ctil and tools/xcc read it before this file says what it takes.
@@ -50,11 +51,15 @@ endfunction()
 # HOST is the kit's CPU host (XSPE_HOST): cbcaot writes for the machine that builds, so a kit for another CPU, as the IA-32
 # one on x86-64, is not its
 function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
-    if(NOT cc STREQUAL "cc" AND NOT cc STREQUAL "xcc")
+    if(NOT cc STREQUAL "cc" AND NOT cc STREQUAL "xcc" AND NOT (option STREQUAL "XSPE_KIT_CC" AND cc STREQUAL "ctil"))
+        set(or "")
+        if(option STREQUAL "XSPE_KIT_CC")
+            set(or ", ctil (no C: tools/ctil and tools/cbcaot)")
+        endif()
         message(FATAL_ERROR "${option}=${cc} is not one of: cc (the build's C compiler, ${compiler}), "
-            "xcc (tools/xcc and tools/cbcaot)")
+            "xcc (tools/xcc and tools/cbcaot)${or}")
     endif()
-    if(NOT cc STREQUAL "xcc")
+    if(cc STREQUAL "cc")
         return()
     endif()
     if(NOT build_xcc)
@@ -63,7 +68,7 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
         else()
             set(given "given ${build_xcc}")
         endif()
-        message(FATAL_ERROR "${option}=xcc needs -DXSPE_BUILD_XCC=ON (${given}); -D${option}=cc takes the build's C compiler, ${compiler}")
+        message(FATAL_ERROR "${option}=${cc} needs -DXSPE_BUILD_XCC=ON (${given}); -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
     xspe_kit_cc_aot(aot "${processor}" "${platform}" "${win32}")
     if(NOT aot)
@@ -71,14 +76,14 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
         if(win32)
             set(on ", on Windows")
         endif()
-        message(FATAL_ERROR "${option}=xcc needs tools/cbcaot, which builds on x86-64, AArch64, or RISC-V 64 with the unix resolute or x86-64/AArch64 on Windows; "
+        message(FATAL_ERROR "${option}=${cc} needs tools/cbcaot, which builds on x86-64, AArch64, or RISC-V 64 with the unix resolute or x86-64/AArch64 on Windows; "
             "this build is ${processor}, XSPE_PLATFORM=${platform}${on}. -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
     set(host "${ARGV7}")
     include(${xspe_kitcc_dir}/hostdefault.cmake)
     xspe_default_host(writes "${processor}")
     if(host AND NOT host STREQUAL writes)
-        message(FATAL_ERROR "${option}=xcc: tools/cbcaot writes for ${writes} on this machine (${processor}), and the kit's CPU host is "
+        message(FATAL_ERROR "${option}=${cc}: tools/cbcaot writes for ${writes} on this machine (${processor}), and the kit's CPU host is "
             "XSPE_HOST=${host}. -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
 endfunction()
@@ -189,7 +194,7 @@ endif()
 
 xspe_kit_cc_default(xspe_kit_cc_usual "${CMAKE_C_COMPILER_ID}")
 set(XSPE_KIT_CC ${xspe_kit_cc_usual} CACHE STRING
-    "the compiler of the kit's C: xcc (tools/xcc and tools/cbcaot, the default) or cc (the build's C compiler)")
+    "the compiler of the kit's C: xcc (tools/xcc and tools/cbcaot, the default) or cc (the build's C compiler), or ctil, no C of the kit at all")
 if(XSPE_KIT_CC STREQUAL xspe_kit_cc_usual)
     message(STATUS "The kit's compiler: ${XSPE_KIT_CC}")
 else()
@@ -197,7 +202,7 @@ else()
     message(STATUS "The kit's compiler: ${XSPE_KIT_CC}, as given or as this build folder had it; the default is "
         "${xspe_kit_cc_usual} (-UXSPE_KIT_CC takes it)")
 endif()
-set_property(CACHE XSPE_KIT_CC PROPERTY STRINGS cc xcc)
+set_property(CACHE XSPE_KIT_CC PROPERTY STRINGS cc xcc ctil)
 option(XSPE_XCC_SHARED_KIT "xcc links the kit as a shared library that a loader runs (--run-kit, the Android app's form)" OFF)
 xspe_cc_check(XSPE_KIT_CC "${XSPE_KIT_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"
     "${WIN32}" "${CMAKE_C_COMPILER}" "${XSPE_HOST}")

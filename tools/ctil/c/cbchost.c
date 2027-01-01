@@ -92,6 +92,27 @@ static void feed_free(sbuf *s)
 	s->n = s->cap = 0;
 }
 
+/* what a program's text takes from the runtime's headers: the types, the C library's functions that the lowering itself
+ * writes (lower_form), and the workers of independent loops */
+static void declare_known(sbuf *b)
+{
+	static const char *const one[] = {"exp", "sin", "cos", "tan", "asin", "acos", "atan", "log", "log2", "log10", "sqrt"};
+	static const char *const two[] = {"atan2", "pow"};
+	size_t i;
+	sb_add(b, "struct ctil_state_var { const char *name; void *addr; size_t size; };\n"
+		  "typedef struct { " PFX "u128 lo, hi; } " PFX "u256;\n"
+		  "typedef struct { " PFX "u256 lo, hi; } " PFX "u512;\n"
+		  "extern void abort(void);\n");
+	for (i = 0; i < sizeof one / sizeof *one; i++)
+		sb_printf(b, "extern double %s(double);\nextern float %sf(float);\n", one[i], one[i]);
+	for (i = 0; i < sizeof two / sizeof *two; i++)
+		sb_printf(b, "extern double %s(double, double);\nextern float %sf(float, float);\n", two[i], two[i]);
+	sb_add(b, "extern void " PFX "host_par_for(void *fn, void *ctx, uint32_t n);\n"
+		  "extern uint32_t " PFX "host_par_worker(void);\n"
+		  "#define CTIL_PAR_FOR(fn, ctx, n) " PFX "host_par_for((fn), (ctx), (n))\n"
+		  "#define CTIL_PAR_WORKER() " PFX "host_par_worker()\n");
+}
+
 /* the host's functions, each with its type (DEFHOST) */
 static void declare_hosts(sbuf *b)
 {
@@ -111,8 +132,8 @@ static void declare_hosts(sbuf *b)
 	}
 }
 
-/* the program P, whose entries are made, as an image into OUT; EXTERNS: the system's functions that it calls */
-void cbc_program(FILE *out, lowered *p, const char *externs)
+/* the program P, whose entries are made, as an image into OUT */
+void cbc_program(FILE *out, lowered *p)
 {
 	sbuf b = {0, 0, 0};
 	FILE *tmp = ctil_tmpfile();
@@ -124,7 +145,9 @@ void cbc_program(FILE *out, lowered *p, const char *externs)
 	image = out;
 	nwords = 0;
 	made(run("CBC-START", 0));
+	declare_known(&b);
 	/* the structs first: a host's function can take one */
+	pass_preamble(tmp);
 	emit_declarations(tmp, p);
 	if (fflush(tmp) != 0 || ferror(tmp))
 		ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
@@ -135,8 +158,6 @@ void cbc_program(FILE *out, lowered *p, const char *externs)
 	}
 	fclose(tmp);
 	feed_free(&b);
-	if (externs)
-		sb_add(&b, externs);
 	declare_hosts(&b);
 	feed_free(&b);
 	for (s = specs; s; s = s->next) {
