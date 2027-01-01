@@ -107,7 +107,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
             lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_code_mt lv2_rsxio lv2_rsxexit lv2_rsxexit_fatal
             lv2_spuexit lv2_spuexit_fatal
             lv2_watchdog lv2_watchdog_fire lv2_still_spin lv2_still_wait lv2_still_spu lv2_still_beater lv2_still_last lv2_still_slow lv2_still_off
-            lv2_still_refused lv2_show lv2_draw lv2_whole lv2_texture lv2_screen lv2_path)
+            lv2_still_refused lv2_show lv2_xmb_rsx lv2_draw lv2_whole lv2_texture lv2_screen lv2_path)
         set(lv2_flash_given ${XSPE_TEST_PS3_FLASH_GIVEN})
     endif()
     if(lv2_flash_given)
@@ -325,6 +325,27 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 "-DLISP=${XSPE_CORE};${XSPE_CORE_ADDRSPACE};${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp;${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2body.lisp;${CMAKE_CURRENT_LIST_DIR}/padshost.lisp"
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_pads_lisp -P ${xspe_tests}/lv2/core.cmake)
         set_tests_properties(lv2_pads_lisp PROPERTIES TIMEOUT 200)
+        # lv2_xmb_rsx: whole native Lisp menu built for LV2 with XSPE_GPU=rsx, run on this build's PS3 kit (#6864)
+        set(lv2_xmb_rsx_gpu ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+            ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp ${grvrsx_plans}
+            ${XSPE_RSX_HOST} ${XSPE_PRESENT_RSX})
+        xspe_gui_lisp_list(lv2_xmb_rsx_lisp
+            EXTRA_CORE "@XMB_OUT@/build.lisp"
+            GPU_LISP ${lv2_xmb_rsx_gpu}
+            PROGRAM "@XMB_OUT@/commit.lisp" "@XMB_OUT@/mark.lisp"
+            SCREEN_LISP ${PROJECT_SOURCE_DIR}/tools/gui/src/mscrnone.lisp
+            HOST_LAYER ${xspe_lv2_lisp_host})
+        set(lv2_xmb_rsx_rsp ${CMAKE_CURRENT_BINARY_DIR}/lv2_xmb_rsx.rsp.in)
+        xspe_write_rsp(${lv2_xmb_rsx_rsp} ${lv2_xmb_rsx_lisp})
+        add_custom_target(lv2_xmb_rsx_opts DEPENDS ${gui_options})
+        add_test(NAME lv2_xmb_rsx
+            COMMAND ${CMAKE_COMMAND} ${lv2_ctil} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_xmb_rsx.rsp
+                -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD} -DSRC=${PROJECT_SOURCE_DIR}
+                -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH}
+                -DLISP_RSP=${lv2_xmb_rsx_rsp} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_xmb_rsx
+                -P ${xspe_tests}/lv2/xmb_rsx.cmake)
+        set_tests_properties(lv2_xmb_rsx PROPERTIES TIMEOUT 300 LABELS "build:grvrsx_plans;build:lv2_xmb_rsx_opts")
         # lv2_show: the window, its pictures the frames of the kit (show.cmake)
         if(XSPE_GPU STREQUAL "vk")
             add_test(NAME lv2_show

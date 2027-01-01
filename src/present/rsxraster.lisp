@@ -1405,6 +1405,9 @@
 (defun rsxr-upload-color (slot)
   "Upload CPU float surface SLOT (*SW-COLOR*) into RSX VRAM A8R8G8B8 mirror."
   (declare (type u32 slot))
+  (when (= (aref *sw-sf-cap* slot) 0)
+    (setf (aref *rsxr-sf-gpu* slot) 1 (aref *rsxr-sf-cpu* slot) 0)
+    (return-from rsxr-upload-color nil))
   (when (> *rsxr-sw-fifo-pos* 0)
     (when (/= (rsxr-sw-flush) 0)
       (return-from rsxr-upload-color nil)))
@@ -1439,6 +1442,7 @@
                (= (aref *sw-sf-used* j) 1)
                (= (aref *sw-sf-depth* j) 0)
                (= (aref *sw-sf-base* j) 0)
+               (/= (aref *sw-sf-cap* j) 0)
                (= (aref *rsxr-sf-gpu* j) 0))
       (when (= (rsxr-ensure-surface j 0) 1)
         (when (= (aref *rsxr-sf-gpu* j) 0)
@@ -1450,7 +1454,7 @@
   "Download RSX VRAM A8R8G8B8 mirror into CPU float surface SLOT (*SW-COLOR*), using M2MF DMA on LV2.
    Keeps *RSXR-SF-GPU*[SLOT] = 1 so a read-only download leaves the VRAM surface valid."
   (declare (type u32 slot))
-  (when (or (= (aref *rsxr-sf-gpu* slot) 0) (= (aref *rsxr-sf-cpu* slot) 1))
+  (when (or (= (aref *sw-sf-cap* slot) 0) (= (aref *rsxr-sf-gpu* slot) 0) (= (aref *rsxr-sf-cpu* slot) 1))
     (return-from rsxr-download-color nil))
   (rsxr-sw-flush)
   (when (= (rsxr-ensure-ready) 0)
@@ -2139,6 +2143,8 @@
               isa.rsx:*rsx-hd-surf-off* (if (< cslot 64) (wrap 32 (+ *rsxr-vram-base* (aref *rsxr-sf-off* cslot))) 0)
               isa.rsx:*rsx-hd-depth-pitch* (* w 4)
               isa.rsx:*rsx-hd-depth-off* (if (< zslot 64) (wrap 32 (+ *rsxr-vram-base* (aref *rsxr-df-off* zslot))) 0)
+              isa.rsx:*rsx-hd-vp-x* 0 isa.rsx:*rsx-hd-vp-y* 0 isa.rsx:*rsx-hd-vp-w* w isa.rsx:*rsx-hd-vp-h* h
+              isa.rsx:*rsx-hd-color-mask* #x01010101
               isa.rsx:*rsx-hd-sc-x* rx isa.rsx:*rsx-hd-sc-y* ry isa.rsx:*rsx-hd-sc-w* rw isa.rsx:*rsx-hd-sc-h* rh
               isa.rsx:*rsx-hd-clear-color*
               (logior (ash (sw-unorm-int (gs clear a) 8) 24)
