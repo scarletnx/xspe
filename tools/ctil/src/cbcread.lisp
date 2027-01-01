@@ -19,10 +19,13 @@
 (defconstant +tk-str+ 4)
 (defconstant +tk-punct+ 5)
 
+(defconstant +rd-macros+ 1048576)
+(defconstant +rd-in-macros+ #x10000000000 "a place from here on is one of the macros' text")
 (defstore rds *rd*
   (len nil (unsigned-byte 64)) (pos nil (unsigned-byte 64))
   ;; where the text goes on after a macro's
   (nsource) (source +rd-source+ (unsigned-byte 64)) (macro) (line)
+  (nmbyte) (mbyte +rd-macros+ (unsigned-byte 8)) ; each macro's text, with the line's end
   ;; the token: its kind, its value (a punctuation's letters, a number, a string's place, a name), its type
   (tok) (tv nil (unsigned-byte 64)) (tty)
   ;; the names that a block hides
@@ -71,11 +74,16 @@
 
 (defun peek-byte (k)
   (declare (type u32 k))
-  (let ((at (+ (rd pos) k))) (declare (type u64 at)) (if (< at (rd len)) (cb-src at) 0)))
+  (let ((at (+ (rd pos) k)))
+    (declare (type u64 at))
+    (cond ((< at (rd len)) (cb-src at))
+          ((< at +rd-in-macros+) 0)
+          (t (rd mbyte (wrap 32 (- at +rd-in-macros+)))))))
 
 (defun letter-p (c)
   (declare (type u32 c))
-  (or (and (>= c 97) (<= c 122)) (and (>= c 65) (<= c 90)) (= c 95)))
+  ;; 1: the program's prefix (tools/btil/src/lowint.h)
+  (or (and (>= c 97) (<= c 122)) (and (>= c 65) (<= c 90)) (= c 95) (= c 1)))
 (defun digit-p (c) (declare (type u32 c)) (and (>= c 48) (<= c 57)))
 
 (defun skip-line ()
@@ -88,7 +96,7 @@
   (loop (let ((c (peek-byte 0)))
           (declare (type u32 c))
           (unless (or (letter-p c) (digit-p c)) (return))
-          (name-add c)
+          (if (= c 1) (name-add-prefix) (name-add c))
           (setf (rd pos) (+ (rd pos) 1))))
   (name-end))
 
@@ -133,8 +141,14 @@
        (let ((m (read-name)))
          (declare (type u32 m))
          (when (= (peek-byte 0) 40) (rd-fail 2))
-         (name-declare m +dk-macro+ 0 (rd pos))
-         (skip-line)))
+         (name-declare m +dk-macro+ 0 (+ +rd-in-macros+ (rd nmbyte)))
+         (loop (let ((c (peek-byte 0)) (at (rd nmbyte)))
+                 (declare (type u32 c at))
+                 (when (>= at +rd-macros+) (cb-fail +cbf-full+ 61) (return))
+                 (when (= c 0) (setq c 10))
+                 (setf (rd mbyte at) c (rd nmbyte) (+ at 1))
+                 (when (= c 10) (return))
+                 (setf (rd pos) (+ (rd pos) 1))))))
       (t (rd-fail 3))))
   0)
 
@@ -258,7 +272,13 @@
            (declare (type u32 start))
            (loop while (= (peek-byte 0) 34)
                  do (setf (rd pos) (+ (rd pos) 1))
-                    (loop until (or (= (peek-byte 0) 34) (= (peek-byte 0) 0)) do (data-byte (escape)))
+                    (loop until (or (= (peek-byte 0) 34) (= (peek-byte 0) 0)) 
+                          do (if (= (peek-byte 0) 1)
+                                 (let ((p (cb prefix)))
+                                   (declare (type u32 p))
+                                   (dotimes (i (cb nlen p)) (data-byte (cb nbyte (+ (cb npos p) i))))
+                                   (setf (rd pos) (+ (rd pos) 1)))
+                                 (data-byte (escape))))
                     (setf (rd pos) (+ (rd pos) 1))
                     (skip-blanks))
            (setf (rd tv) (str-end start) (rd tok) +tk-str+))
@@ -652,7 +672,7 @@
        (expect ")")
        (n-const off +ty-u64+)))
     ((accept "errno")
-     (n-at (n-call (wrap 32 (cb dv (name-of "__errno_location"))) 0) 0 +ty-i32+))
+     (n-at (n-call (wrap 32 (cb fn-errno)) 0) 0 +ty-i32+))
     ((and (= (rd tok) +tk-name+) (= (tok-word) 0))
      (let* ((n (tok-name)) (k (cb dk n)) (ty (cb dt n)) (v (cb dv n)))
        (declare (type u32 n k ty) (type u64 v))
@@ -1182,6 +1202,7 @@
 (defun reader-reset ()
   "what a text may name without saying it"
   (declare-words)
+  (setf (rd nmbyte) 0)
   (name-declare (name-of "__xspe_cc_native__") +dk-ignored+ 0 0)
   ;; u128's halves are members; its type is the text's word for it
   (member-add +ty-u128+ (name-of "lo") +ty-u64+ 0)

@@ -5920,6 +5920,44 @@ void spec_emit_par(const spec *s, FILE *dst)
 		spec_spool_copy(s->par_off, s->par_len, dst);
 }
 
+static void spec_spool_append(uint64_t off, size_t len, sbuf *dst)
+{
+	char buf[16384];
+	if (!len)
+		return;
+	if (!spec_spool || fflush(spec_spool) != 0)
+		ctil_error(ABSENT, "cannot read back a temporary file");
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	if (_fseeki64(spec_spool, (__int64)off, SEEK_SET) != 0)
+#else
+	if (fseek(spec_spool, (long)off, SEEK_SET) != 0)
+#endif
+		ctil_error(ABSENT, "cannot read back a temporary file");
+	while (len > 0) {
+		size_t chunk = len < sizeof buf ? len : sizeof buf;
+		if (fread(buf, 1, chunk, spec_spool) != chunk)
+			ctil_error(ABSENT, "cannot read back a temporary file");
+		sb_addn(dst, buf, chunk);
+		len -= chunk;
+	}
+}
+
+void spec_append_code(const spec *s, sbuf *dst)
+{
+	if (s->code)
+		sb_add(dst, s->code);
+	else if (s->has_code && s->code_len)
+		spec_spool_append(s->code_off, s->code_len, dst);
+}
+
+void spec_append_par(const spec *s, sbuf *dst)
+{
+	if (s->par)
+		sb_add(dst, s->par);
+	else if (s->has_par && s->par_len)
+		spec_spool_append(s->par_off, s->par_len, dst);
+}
+
 /* lower S's body until its own types settle, with the returns found so far of the specs it calls:
  * 1 when its return is not the one found before */
 static int lower_body(spec *s)
@@ -7258,19 +7296,10 @@ void entry_functions(lowered *p, int arena)
 	}
 }
 
-/* the program P as one C file, into FINAL */
-static void emit_program(FILE *final, lowered *p)
+/* what stands before the functions of the program P: its structs, the functions' types and its globals */
+void emit_declarations(FILE *out, lowered *p, int arena)
 {
-	int arena = p->engine ? classify_engine_arena(&p->ginit) : 0;
-	FILE *out = ctil_tmpfile();
 	spec *s;
-	if (!out)
-		ctil_error(ABSENT, "cannot make a temporary file");
-	p->n_valloc_arenas = !p->engine ? classify_valloc_globals(&p->valloc_ginit) : 0;
-	entry_functions(p, arena);
-	setvbuf(out, NULL, _IOFBF, 262144);
-	setvbuf(final, NULL, _IOFBF, 262144);
-	emit_preamble(out, p->resolutes, p->engine);
 	fputs(structs_out.p ? structs_out.p : "", out);
 	/* the entries first: lowered code may take their addresses */
 	fputs(p->protos.p ? p->protos.p : "", out);
@@ -7292,6 +7321,22 @@ static void emit_program(FILE *final, lowered *p)
 	pass_constructor(out, &p->ginit);
 	fprintf(out, "\n");
 	emit_state(out);
+}
+
+/* the program P as one C file, into FINAL */
+static void emit_program(FILE *final, lowered *p)
+{
+	int arena = p->engine ? classify_engine_arena(&p->ginit) : 0;
+	FILE *out = ctil_tmpfile();
+	spec *s;
+	if (!out)
+		ctil_error(ABSENT, "cannot make a temporary file");
+	p->n_valloc_arenas = !p->engine ? classify_valloc_globals(&p->valloc_ginit) : 0;
+	entry_functions(p, arena);
+	setvbuf(out, NULL, _IOFBF, 262144);
+	setvbuf(final, NULL, _IOFBF, 262144);
+	emit_preamble(out, p->resolutes, p->engine);
+	emit_declarations(out, p, arena);
 	for (s = specs; s; s = s->next) {
 		if (s->has_par)
 			spec_emit_par(s, out);

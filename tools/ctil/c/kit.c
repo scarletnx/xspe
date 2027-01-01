@@ -1541,7 +1541,12 @@ int pass_program(FILE *out, lowered *p)
 	if (ctil_opt.emit_parts <= 1 || p->engine || !ctil_opt.emit_out_path) {
 		if (!p->engine)
 			mark_single_tu_inlines();
-		return 0;
+		if (!ctil_opt.emit_cbc)
+			return 0;
+		p->n_valloc_arenas = classify_valloc_globals(&p->valloc_ginit);
+		entry_functions(p, 0);
+		cbc_program(out, p, os_externs_out.p);
+		return 1;
 	}
 	p->n_valloc_arenas = classify_valloc_globals(&p->valloc_ginit);
 	entry_functions(p, 0);

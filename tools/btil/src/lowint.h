@@ -229,6 +229,8 @@ extern uint32_t ts_cap;
 extern spec *specs;
 void spec_emit_code(const spec *s, FILE *dst);
 void spec_emit_par(const spec *s, FILE *dst);
+void spec_append_code(const spec *s, sbuf *dst);
+void spec_append_par(const spec *s, sbuf *dst);
 sym_specs *specs_of(L sym, int make);
 extern gvar *gvars;
 extern sbuf structs_out;
@@ -310,5 +312,6 @@ int classify_valloc_globals(sbuf *z_out);
 void emit_valloc_arena_decls(FILE *out, int narenas, int is_shared);
 void emit_valloc_arena_defs(FILE *out, int narenas, int is_part0, sbuf *valloc_ginit);
 void entry_functions(lowered *p, int arena);
+void emit_declarations(FILE *out, lowered *p, int arena);
 
 #endif

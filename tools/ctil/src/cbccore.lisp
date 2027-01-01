@@ -27,6 +27,7 @@
   (let ((p (type-ptr +ty-void+)))
     (declare (type u32 p))
     (host-declare fn-trap (name-of "trap" t) +ty-void+ p p)
+    (host-declare fn-errno (name-of "errno_at" t) (type-ptr +ty-i32+))
     (host-declare fn-memcpy (name-of "memcpy") p p p +ty-u64+)
     (host-declare fn-div128 (name-of "div128_at" t) +ty-void+ p +ty-u64+ +ty-u64+ +ty-u64+ +ty-u64+ +ty-i32+ +ty-i32+))
   (cb failed))
@@ -53,6 +54,23 @@
              (< n (cb nname)) (< i (cb nlen n)))
         (cb nbyte (+ (cb npos n) i))
         0)))
+
+(defmacro fail-says (&rest whys)
+  `(case (cb failed) ,@(loop for (why says) in whys collect `(,why (name-of ,says))) (t (name-of "stopped"))))
+
+(define-engine-entry cbccore cbc-fail-text "fail_text" (i)
+  "byte I of the error in words, 0 past its end"
+  (declare (type u32 i))
+  (let ((n (fail-says (#.+cbf-full+ "a store is full, number") (#.+cbf-form+ "a form that is not known here")
+                      (#.+cbf-name+ "no such name") (#.+cbf-call+ "a call of no function")
+                      (#.+cbf-member+ "no such member") (#.+cbf-type+ "a type that is not taken here")
+                      (#.+cbf-args+ "the wrong number of arguments") (#.+cbf-deep+ "nested too deep")
+                      (#.+cbf-wide+ "a size or a place past what a word holds")
+                      (#.+cbf-undefined+ "called and never written")
+                      (#.+cbf-signature+ "a host's function of two types, or of one that no call passes")
+                      (#.+cbf-label+ "a label that is never placed"))))
+    (declare (type u32 n))
+    (if (< i (cb nlen n)) (cb nbyte (+ (cb npos n) i)) 0)))
 
 (define-engine-entry cbccore cbc-fail-fn "fail_fn" (i)
   "byte I of the name of the function that was made, 0 past its end"
