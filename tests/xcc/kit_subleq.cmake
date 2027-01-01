@@ -31,6 +31,7 @@ execute_process(COMMAND ${CMAKE_COMMAND} -S ${SRC} -B ${OUT}/cfg -G Ninja
     -DXSPE_ISEL_SUPEROPT=OFF
     -DXSPE_ENABLE_TESTING=OFF
     -DXSPE_CCACHE=OFF
+    -DXSPE_KIT_PARTS=1
     ${inner_ctil_cache}
     OUTPUT_VARIABLE cfg_out ERROR_VARIABLE cfg_err RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)

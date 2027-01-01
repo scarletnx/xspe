@@ -39,11 +39,15 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#ifndef __ANDROID__
+#include <sys/shm.h>
+#endif
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #ifndef __xspe_cc__
 #include <sys/un.h>
+#include <sys/utsname.h>
 #endif
 #include <sys/wait.h>
 #if defined(__linux__)
@@ -59,6 +63,7 @@
 #if defined(__FreeBSD__)
 #include <sys/param.h>
 #include <sys/cpuset.h>
+#include <sys/thr.h>
 #endif
 #if defined(__APPLE__) || (defined(__ANDROID__) && (!defined(__ANDROID_API__) || __ANDROID_API__ >= 21))
 #include <dlfcn.h>
@@ -1642,13 +1647,70 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 	}
 	case 54: /* ioctl (fd, req, arg) */
 #if CTIL_WMEM_NATIVE
-		r = ioctl((int)a0, (unsigned long)a1, (uintptr_t)a2);
+	{
+		unsigned long req = (unsigned long)a1;
+#ifdef FIONREAD
+		if (req == 0x541bUL)
+			req = (unsigned long)FIONREAD;
+#endif
+#ifdef FIONBIO
+		if (req == 0x5421UL)
+			req = (unsigned long)FIONBIO;
+#endif
+		r = ioctl((int)a0, req, (uintptr_t)a2);
 		return r < 0 ? cbc_err(errno) : r;
+	}
 #else
 		return cbc_err(ENOSYS);
 #endif
 	case 55: /* syscall (nr, a0..a4): portable Linux x86-64 __NR_* translated to host kernel numbers */
 		/* those that every unix host has, with the same constants */
+#if !defined(__ANDROID__)
+		if (a0 == 29) { /* shmget */
+			int hf = (int)(a3 & 0777);
+			if (a3 & 01000) hf |= IPC_CREAT;
+			if (a3 & 02000) hf |= IPC_EXCL;
+			r = shmget((key_t)a1, (size_t)a2, hf);
+			return r < 0 ? cbc_err(errno) : r;
+		}
+#if CTIL_WMEM_NATIVE
+		if (a0 == 30) { /* shmat */
+			int hf = (a3 & 010000) ? SHM_RDONLY : 0;
+			void *p = shmat((int)a1, (const void *)(uintptr_t)a2, hf);
+			return p == (void *)-1 ? cbc_err(errno) : (int64_t)(uintptr_t)p;
+		}
+		if (a0 == 67) /* shmdt */
+			return shmdt((const void *)(uintptr_t)a1) < 0 ? cbc_err(errno) : 0;
+#endif
+		if (a0 == 31) { /* shmctl (IPC_RMID) */
+			if (a2 != 0)
+				return cbc_err(ENOSYS);
+			return shmctl((int)a1, IPC_RMID, NULL) < 0 ? cbc_err(errno) : 0;
+		}
+#endif
+#if CTIL_WMEM_NATIVE
+		if (a0 == 63) { /* uname -> Linux 6x65-byte struct utsname */
+			char (*dst)[65] = (char (*)[65])(uintptr_t)a1;
+			memset(dst, 0, 6 * 65);
+#ifndef __xspe_cc__
+			{
+				struct utsname u;
+				if (uname(&u) < 0)
+					return cbc_err(errno);
+				snprintf(dst[0], 65, "%s", u.sysname);
+				snprintf(dst[1], 65, "%s", u.nodename);
+				snprintf(dst[2], 65, "%s", u.release);
+				snprintf(dst[3], 65, "%s", u.version);
+				snprintf(dst[4], 65, "%s", u.machine);
+			}
+#else
+			if (gethostname(dst[1], 65) < 0)
+				return cbc_err(errno);
+			dst[1][64] = 0;
+#endif
+			return 0;
+		}
+#endif
 		if (a0 == 73)
 			return flock((int)a1, (int)a2) < 0 ? cbc_err(errno) : 0;
 		if (a0 == 91)
@@ -1657,6 +1719,17 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 			return (int64_t)getuid();
 		if (a0 == 109)
 			return setpgid((pid_t)a1, (pid_t)a2) < 0 ? cbc_err(errno) : 0;
+#if defined(__FreeBSD__)
+		if (a0 == 186) { /* gettid */
+			long tid = 0;
+			return thr_self(&tid) < 0 ? cbc_err(errno) : (int64_t)tid;
+		}
+#elif defined(__APPLE__)
+		if (a0 == 186) { /* gettid */
+			uint64_t tid = 0;
+			return pthread_threadid_np(NULL, &tid) == 0 ? (int64_t)tid : (int64_t)getpid();
+		}
+#endif
 #if defined(__linux__) && CTIL_WMEM_NATIVE
 		{
 			long hnr = -1, sr;
@@ -2343,6 +2416,101 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		}
 		hm.msg_iov = (struct iovec *)(uintptr_t)iov_ea;
 		hm.msg_iovlen = (int)iovlen;
+#if !defined(__linux__)
+		{
+			union { struct cmsghdr hdr; uint8_t b[1024]; } hctrl;
+			if (ctrl_ea && ctrllen > 0) {
+				if (k == 71) {
+					const uint8_t *gbuf = (const uint8_t *)(uintptr_t)ctrl_ea;
+					size_t off = 0, hlen = 0;
+
+					while (off + 16 <= ctrllen) {
+						uint64_t glen;
+						int32_t glvl, gtype;
+						size_t dlen, sp;
+						struct cmsghdr *cm;
+
+						memcpy(&glen, gbuf + off, 8);
+						memcpy(&glvl, gbuf + off + 8, 4);
+						memcpy(&gtype, gbuf + off + 12, 4);
+						if (glen < 16 || off + glen > ctrllen)
+							return cbc_err(EINVAL);
+						dlen = (size_t)(glen - 16);
+						sp = CMSG_SPACE(dlen);
+						if (hlen + sp > sizeof hctrl.b)
+							return cbc_err(EINVAL);
+						cm = (struct cmsghdr *)(void *)(hctrl.b + hlen);
+						memset(cm, 0, sp);
+						cm->cmsg_len = (socklen_t)CMSG_LEN(dlen);
+						cm->cmsg_level = (glvl == 1) ? SOL_SOCKET : glvl;
+						cm->cmsg_type = (glvl == 1 && gtype == 1) ? SCM_RIGHTS : gtype;
+						if (dlen > 0)
+							memcpy(CMSG_DATA(cm), gbuf + off + 16, dlen);
+						hlen += sp;
+						off += (size_t)((glen + 7u) & ~(uint64_t)7u);
+					}
+					hm.msg_control = hlen ? hctrl.b : NULL;
+					hm.msg_controllen = (socklen_t)hlen;
+				} else {
+					hm.msg_control = hctrl.b;
+					hm.msg_controllen = (socklen_t)sizeof hctrl.b;
+				}
+			}
+			hm.msg_flags = mflags;
+			n = k == 71 ? sendmsg((int)a0, &hm, cbc_sock_msgflags(a2))
+				    : recvmsg((int)a0, &hm, cbc_sock_msgflags(a2));
+			if (n < 0)
+				return cbc_err(errno);
+			if (k == 72) {
+				uint64_t cl = 0;
+				int32_t mf = hm.msg_flags;
+
+				if (ctrl_ea && ctrllen > 0 && hm.msg_controllen > 0) {
+					uint8_t *gbuf = (uint8_t *)(uintptr_t)ctrl_ea;
+					struct cmsghdr *cm;
+
+					for (cm = CMSG_FIRSTHDR(&hm); cm; cm = CMSG_NXTHDR(&hm, cm)) {
+						size_t hdr = (size_t)((const uint8_t *)CMSG_DATA(cm) - (const uint8_t *)cm);
+						size_t dlen = (size_t)cm->cmsg_len > hdr ? (size_t)cm->cmsg_len - hdr : 0;
+						uint64_t glen = 16u + (uint64_t)dlen;
+						uint64_t gsp = (glen + 7u) & ~(uint64_t)7u;
+						int32_t glvl = (cm->cmsg_level == SOL_SOCKET) ? 1 : cm->cmsg_level;
+						int32_t gtype = (cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS)
+								? 1 : cm->cmsg_type;
+
+						if (cl + glen > ctrllen) {
+							mf |= 8; /* MSG_CTRUNC */
+							break;
+						}
+						memcpy(gbuf + cl, &glen, 8);
+						memcpy(gbuf + cl + 8, &glvl, 4);
+						memcpy(gbuf + cl + 12, &gtype, 4);
+						if (dlen > 0)
+							memcpy(gbuf + cl + 16, CMSG_DATA(cm), dlen);
+						if (cl + gsp <= ctrllen) {
+							if (gsp > glen)
+								memset(gbuf + cl + glen, 0, (size_t)(gsp - glen));
+							cl += gsp;
+						} else {
+							cl += glen;
+						}
+					}
+				}
+				if (name_ea && hm.msg_namelen > 0) {
+					uint8_t out[128];
+					uint32_t need = cbc_sockaddr_pack((const struct sockaddr *)&ss, hm.msg_namelen, out);
+					uint32_t putn = need < namelen ? need : namelen;
+
+					if (putn > 0)
+						(void)CTIL_N(cbc_put)(name_ea, out, putn);
+					(void)CTIL_N(cbc_put)(a1 + 8, &need, 4);
+				}
+				(void)CTIL_N(cbc_put)(a1 + 40, &cl, 8);
+				(void)CTIL_N(cbc_put)(a1 + 48, &mf, 4);
+			}
+			return (int64_t)n;
+		}
+#else
 		hm.msg_control = (void *)(uintptr_t)ctrl_ea;
 		hm.msg_controllen = (socklen_t)ctrllen;
 		hm.msg_flags = mflags;
@@ -2367,6 +2535,7 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 			(void)CTIL_N(cbc_put)(a1 + 48, &mf, 4);
 		}
 		return (int64_t)n;
+#endif
 #else
 		return cbc_err(ENOSYS);
 #endif
