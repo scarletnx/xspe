@@ -1,0 +1,10 @@
+OK ps3-213m
+OK sbc-4g
+OK tight-1g
+OK hetero-8c-clusters
+OK ws-64g
+OK console-no-lto
+OK devfast-tight
+OK xcc-resolutes
+TOTAL fails=0
+[exit 0]

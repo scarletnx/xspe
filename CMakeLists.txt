@@ -70,25 +70,14 @@ endif()
 # the C prefix of the code ctil emits (ctil --prefix; tests/prefix.cmake)
 set(XSPE_PREFIX kit CACHE STRING "the C prefix of the generated code and the resolutes")
 # the worker processes of ctil's plan searches in the build's own steps (ctil --workers, docs/ctil.md);
-# 1 searches in ctil alone. By default one for each logical thread, and at most one for each 1 GiB of
-# memory: a worker of the AArch32/AArch64 search uses ~450-800 MiB
-cmake_host_system_information(RESULT xspe_cores QUERY NUMBER_OF_LOGICAL_CORES)
-cmake_host_system_information(RESULT xspe_mem_mib QUERY TOTAL_PHYSICAL_MEMORY)
-# CMake has no memory query on FreeBSD (it answers 0, which left every search on one worker): hw.physmem there
-if(xspe_mem_mib EQUAL 0 AND CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
-    execute_process(COMMAND sysctl -n hw.physmem OUTPUT_VARIABLE xspe_physmem OUTPUT_STRIP_TRAILING_WHITESPACE
-                    RESULT_VARIABLE xspe_sysctl_rc)
-    if(xspe_sysctl_rc EQUAL 0 AND xspe_physmem MATCHES "^[0-9]+$")
-        math(EXPR xspe_mem_mib "${xspe_physmem} / 1048576")
-    endif()
-endif()
-math(EXPR xspe_mem_workers "${xspe_mem_mib} / 1024")
-if(xspe_mem_workers LESS xspe_cores)
-    set(xspe_cores ${xspe_mem_workers})
-endif()
-if(xspe_cores LESS 1)
-    set(xspe_cores 1)
-endif()
+# 1 searches in ctil alone. Derived from probed CPU cluster topology and live available RAM (cmake/buildplan.cmake).
+include(cmake/buildplan.cmake)
+xspe_probe_host_memory(xspe_mem_mib xspe_avail_mem_mib)
+xspe_probe_host_cpu_units(xspe_phys_cores xspe_logical_cpus xspe_cpu_hetero)
+xspe_solve_kit_build_plan(
+    "${xspe_phys_cores}" "${xspe_logical_cpus}" "${xspe_cpu_hetero}"
+    "${xspe_mem_mib}" "${xspe_avail_mem_mib}" 1024 0 OFF cc OFF
+    _xspe_init_parts _xspe_init_cjobs xspe_cores _xspe_init_ljobs)
 set(XSPE_CTIL_WORKERS ${xspe_cores} CACHE STRING "the workers of ctil's plan searches in the build (ctil --workers)")
 # where a pair's plan search keeps its plans for the next build or test that reads the same (XSPE_SEARCH_CACHE)
 include(cmake/searchcache.cmake)

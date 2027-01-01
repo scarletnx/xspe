@@ -92,7 +92,7 @@ function(lv2_kit_target kit_c kit_host_h)
         COMMENT "tools/lv2: the firmware functions the kit imports"
         VERBATIM)
     set_property(GLOBAL PROPERTY XSPE_LV2_HOST_SRCS ${nums} ${srcs} ${imp})
-    lv2_program_target(${XSPE_PREFIX} ${XSPE_PREFIX} ${XSPE_KIT_NAME} ${kit_c} ${XSPE_LV2_LISP_HOST})
+    lv2_program_target(${XSPE_PREFIX} ${XSPE_PREFIX} ${XSPE_KIT_NAME} "${kit_c}" ${XSPE_LV2_LISP_HOST})
     # the recompiler's code region is the kit's alone: memory that no other program of the build needs
     if(NOT XSPE_MACHINE_INTERP)
         target_sources(${XSPE_PREFIX} PRIVATE ${rt}/lv2/codelv2.c)

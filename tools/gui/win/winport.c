@@ -128,10 +128,14 @@ long sysconf(int name)
 		return (long)si.dwNumberOfProcessors;
 	if (name == _SC_PAGESIZE)
 		return (long)si.dwPageSize;
-	if (name == _SC_PHYS_PAGES) {
+	if (name == _SC_PHYS_PAGES || name == _SC_AVPHYS_PAGES) {
 		MEMORYSTATUSEX m;
 		m.dwLength = sizeof m;
-		return GlobalMemoryStatusEx(&m) && si.dwPageSize ? (long)(m.ullTotalPhys / si.dwPageSize) : -1;
+		if (!GlobalMemoryStatusEx(&m) || !si.dwPageSize)
+			return -1;
+		unsigned long long bytes = name == _SC_AVPHYS_PAGES ? m.ullAvailPhys : m.ullTotalPhys;
+		unsigned long long pages = bytes / si.dwPageSize;
+		return pages > (unsigned long long)LONG_MAX ? LONG_MAX : (long)pages;
 	}
 	return -1;
 }

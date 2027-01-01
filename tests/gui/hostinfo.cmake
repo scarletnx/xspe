@@ -13,9 +13,11 @@ file(WRITE "${probe}"
 "cmake_host_system_information(RESULT got_logical QUERY NUMBER_OF_LOGICAL_CORES)
 cmake_host_system_information(RESULT got_physical QUERY NUMBER_OF_PHYSICAL_CORES)
 cmake_host_system_information(RESULT got_mem QUERY TOTAL_PHYSICAL_MEMORY)
+cmake_host_system_information(RESULT got_avail QUERY AVAILABLE_PHYSICAL_MEMORY)
 message(STATUS \"LOGICAL=\${got_logical}\")
 message(STATUS \"PHYSICAL=\${got_physical}\")
 message(STATUS \"MEMORY=\${got_mem}\")
+message(STATUS \"AVAIL=\${got_avail}\")
 ")
 
 execute_process(COMMAND "${BUILDER}" -P "${probe}"
@@ -39,6 +41,14 @@ if(NOT text MATCHES "MEMORY=([0-9]+)")
     message(FATAL_ERROR "xmbtools -P did not print MEMORY:\n${text}")
 endif()
 set(got_mem "${CMAKE_MATCH_1}")
+
+if(NOT text MATCHES "AVAIL=([0-9]+)")
+    message(FATAL_ERROR "xmbtools -P did not print AVAIL:\n${text}")
+endif()
+set(got_avail "${CMAKE_MATCH_1}")
+if(got_avail GREATER got_mem)
+    message(FATAL_ERROR "xmbtools available memory (${got_avail} MiB) exceeds total memory (${got_mem} MiB)")
+endif()
 
 if(want_logical GREATER 1 AND NOT got_logical GREATER 1)
     message(FATAL_ERROR "xmbtools reported ${got_logical} logical core(s), expected > 1 (CMake reports ${want_logical})")

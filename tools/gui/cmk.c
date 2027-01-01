@@ -4710,6 +4710,14 @@ static int cm_host_info(Cmk *m, Strs *a)
 				mib = (long long)pages * ps / (1024 * 1024);
 #endif
 			snprintf(num, sizeof num, "%lld", mib);
+		} else if (!strcmp(k, "AVAILABLE_PHYSICAL_MEMORY")) {
+			long long mib = 0;
+#ifdef _SC_AVPHYS_PAGES
+			long pages = sysconf(_SC_AVPHYS_PAGES), ps = sysconf(_SC_PAGESIZE);
+			if (pages > 0 && ps > 0)
+				mib = (long long)pages * ps / (1024 * 1024);
+#endif
+			snprintf(num, sizeof num, "%lld", mib);
 		} else {
 			strs_free(&o);
 			return fail(m, "cmake_host_system_information(QUERY %s) is not read here", k);

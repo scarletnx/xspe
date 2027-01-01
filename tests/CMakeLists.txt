@@ -1203,6 +1203,11 @@ if(NOT MSVC)
 endif()
 add_test(NAME core_cputopo_probe COMMAND core_cputopo_probe ${CMAKE_CURRENT_BINARY_DIR}/cputopo_probe_tmp)
 set_tests_properties(core_cputopo_probe PROPERTIES TIMEOUT 60)
+# solver-driven build part granularity and concurrent job pools (cmake/buildplan.cmake, src/core/buildplan.lisp)
+add_test(NAME cmake_buildplan COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -P ${xspe_tests}/core/buildplan.cmake)
+xspe_eval_test(core_buildplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/buildplan.lisp ${xspe_tests}/core/buildplan.lisp)
 # C99 runtime unit test for Unix CPU wait/spin and monitored word waits (tools/ctil/resolute/unix/waitspin.h)
 if(UNIX)
     find_package(Threads REQUIRED)

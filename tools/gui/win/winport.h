@@ -33,9 +33,10 @@ ssize_t readlink(const char *path, char *buf, size_t size);
 #define S_ISLNK(m) 0
 #endif
 
-enum { _SC_NPROCESSORS_ONLN = 1, _SC_PHYS_PAGES, _SC_PAGESIZE };
+enum { _SC_NPROCESSORS_ONLN = 1, _SC_PHYS_PAGES, _SC_AVPHYS_PAGES, _SC_PAGESIZE };
 #define _SC_NPROCESSORS_ONLN _SC_NPROCESSORS_ONLN
 #define _SC_PHYS_PAGES _SC_PHYS_PAGES
+#define _SC_AVPHYS_PAGES _SC_AVPHYS_PAGES
 #define _SC_PAGESIZE _SC_PAGESIZE
 long sysconf(int name);
 
