@@ -4637,7 +4637,8 @@ static char control_path[4096];
 uint32_t CTIL_N(host_control_wait)(uint64_t frame, uint32_t usec)
 {
 	HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
-	(void)frame;
+	pad_scripted = pad_scripted ? pad_scripted : 1;
+	live_script_apply(frame);
 	fflush(stdout);
 	if (h == INVALID_HANDLE_VALUE || h == NULL)
 		return 0;
@@ -4647,7 +4648,7 @@ uint32_t CTIL_N(host_control_wait)(uint64_t frame, uint32_t usec)
 #ifndef CTIL_HOST_BODY_HOST_HAND_CLOSE
 uint8_t CTIL_N(host_hand_close)(void)
 {
-	return 0;
+	return (uint8_t)hand_closed;
 }
 #endif
 

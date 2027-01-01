@@ -411,11 +411,11 @@ static void pad_script_apply(uint64_t frame)
 			if (s)
 				*s = 0;
 			s = pad_line + strspn(pad_line, " \t");
-			if (!*s || *s == '\n')
+			if (!*s || *s == '\n' || *s == '\r')
 				continue;
 			pad_line_frame = strtoull(s, &s, 10);
 			memmove(pad_line, s + strspn(s, " \t"), strlen(s + strspn(s, " \t")) + 1);
-			pad_line[strcspn(pad_line, "\n")] = 0;
+			pad_line[strcspn(pad_line, "\r\n")] = 0;
 			pad_pending = 1;
 		}
 		if (pad_line_frame > frame)
@@ -475,11 +475,11 @@ static void live_script_apply(uint64_t frame)
 			if (s)
 				*s = 0;
 			s = live_line + strspn(live_line, " \t");
-			if (!*s || *s == '\n')
+			if (!*s || *s == '\n' || *s == '\r')
 				continue;
 			live_line_frame = strtoull(s, &s, 10);
 			memmove(live_line, s + strspn(s, " \t"), strlen(s + strspn(s, " \t")) + 1);
-			live_line[strcspn(live_line, "\n")] = 0;
+			live_line[strcspn(live_line, "\r\n")] = 0;
 			live_pending = 1;
 		}
 		if (live_line_frame > frame)
@@ -508,6 +508,16 @@ static void route_stick(uint64_t frame, uint32_t axes, int right)
 	uint32_t x = (axes >> (right ? 24 : 8)) & 0xFF, y = (axes >> (right ? 16 : 0)) & 0xFF;
 	fprintf(pad_route, "%" PRIu64 " stick %c %.4f %.4f\n", frame, right ? 'R' : 'L', ((double)x - 127.5) / 127.5,
 		((double)y - 127.5) / 127.5);
+}
+
+static void pad_route_open(void)
+{
+	if (!route_tried) {
+		const char *path = CTIL_N(setting)("PAD_ROUTE");
+		route_tried = 1;
+		if (path && *path)
+			pad_route = setting_file("PAD_ROUTE", path, "w", "the route is not written");
+	}
 }
 
 static void pad_merge(uint64_t frame)
@@ -553,12 +563,7 @@ static void pad_merge(uint64_t frame)
 		merged_axes = (merged_axes & 0xFFFF0000u) | (hand_axes & 0xFFFFu);
 	if (stick_moved(hand_axes, 1))
 		merged_axes = (merged_axes & 0x0000FFFFu) | (hand_axes & 0xFFFF0000u);
-	if (!route_tried) {
-		const char *path = CTIL_N(setting)("PAD_ROUTE");
-		route_tried = 1;
-		if (path && *path)
-			pad_route = setting_file("PAD_ROUTE", path, "w", "the route is not written");
-	}
+	pad_route_open();
 	if (!pad_route)
 		return;
 	now = merged_digital;
@@ -591,8 +596,13 @@ void CTIL_N(host_pad_script_step)(uint64_t frame)
 {
 	static int said;
 	pad_script_apply(frame);
-	if (!pad_scripted)
-		return;
+	if (!pad_scripted) {
+		live_script_apply(frame);
+		pad_route_open();
+		if (!live_script && !pad_route && !hand_closed)
+			return;
+		pad_scripted = 1;
+	}
 	if (!said) {
 		said = 1;
 		atexit(pad_touched_say);

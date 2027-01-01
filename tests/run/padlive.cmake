@@ -123,6 +123,35 @@ message("closed run: exit ${rc}\n${out}${err}")
 if(NOT rc EQUAL 0 OR NOT out MATCHES "\nrun: the window was asked to close: the run ends at frame [78]\n")
     message(FATAL_ERROR "a close by the hand (exit ${rc}) is not said with its frame:\n${out}")
 endif()
+# a close by the hand with --pad-live alone (no --pad-script, e.g. --headless): still ends cleanly at its frame
+execute_process(COMMAND ${OUT}/padlive --no-gpu --headless --deterministic --frames 40
+        --pad-live ${OUT}/close.pad image
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+message("closed run (live alone, headless): exit ${rc}\n${out}${err}")
+if(NOT rc EQUAL 0 OR NOT out MATCHES "\nrun: the window was asked to close: the run ends at frame [78]\n")
+    message(FATAL_ERROR "a headless close by --pad-live alone (exit ${rc}) is not said with its frame:\n${out}")
+endif()
+# --pad-live and --pad-route without --pad-script (headless): live presses reach the guest and are recorded
+file(REMOVE ${OUT}/route-live.pad)
+execute_process(COMMAND ${OUT}/padlive --no-gpu --headless --deterministic --frames 40
+        --pad-live ${OUT}/live.pad --pad-route ${OUT}/route-live.pad image
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+message("live alone run: exit ${rc}\n${out}${err}")
+if(NOT rc EQUAL 0 OR NOT out MATCHES "run: touched by hand: 5 presses" OR NOT EXISTS ${OUT}/route-live.pad)
+    message(FATAL_ERROR "--pad-live alone (exit ${rc}) did not drive the guest or write the route:\n${out}${err}")
+endif()
+string(REGEX MATCHALL "pad: frame [^\n]*" got_live "${out}")
+string(REPLACE ";" "\n" got_live "${got_live}")
+set(want_live "pad: frame 0 buttons 0000 sticks 80808080
+pad: frame 10 buttons 2000 sticks 80808080
+pad: frame 12 buttons 0000 sticks 80808080
+pad: frame 20 buttons 4000 sticks 80808080
+pad: frame 22 buttons 0000 sticks 80808080
+pad: frame 26 buttons 0000 sticks 80800080
+pad: frame 28 buttons 0000 sticks 80808080")
+if(NOT got_live STREQUAL want_live)
+    message(FATAL_ERROR "--pad-live alone gave the guest\n${got_live}\nnot\n${want_live}")
+endif()
 # the same hand in the environment (KIT_PAD_LIVE, KIT_PAD_ROUTE) sets nothing: the run goes on to its 40 frames,
 # touched by hand 0 times, and writes no route
 file(REMOVE ${OUT}/route-env.pad)
