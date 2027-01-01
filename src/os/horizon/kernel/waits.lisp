@@ -38,7 +38,7 @@
 ;; instructions are refused automatically by DEFINE-WAIT-INSNS.
 (define-wait-insns horizon-a64-waits-p isa.a64::a64 :files (gpr nzcv tpidr tpidrro)
   :decode isa.a64::a64-decode :expand horizon-a64-expanded
-  :calls (integer-length isa.a64::a64-read-counter isa.a64::a64-counter core::order-accesses))
+  :calls (integer-length isa.a64::a64-read-counter isa.a64::a64-counter isa.a64::a64-counter-after core::order-accesses))
 
 (defun horizon-wait-word (cpu)
   "aligned 32-bit A64 instruction at CPU's pc when mapped; #xFFFFFFFF (illegal) elsewhere"

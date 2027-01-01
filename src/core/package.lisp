@@ -447,7 +447,7 @@
     #:call-registers #:call-flags #:call-end-block-p #:call-doc
     #:call-reads-memory-p #:call-writes-memory-p #:call-space-hook-p
     #:call-stalls-p #:call-halts-p #:call-yields-p #:call-blocks-p #:call-blocking-slots
-    #:call-exit-mask #:call-running-test #:call-reads-slots #:call-writes-slots
+    #:call-exit-mask #:call-place #:call-running-test #:call-reads-slots #:call-writes-slots
     #:call-reads-regs #:call-writes-regs #:call-reads-flags #:call-writes-flags
     #:call-side-effects-summary
     ;; generic analyses a selection calls, its own analysis of a value given as functions (analysis.lisp)

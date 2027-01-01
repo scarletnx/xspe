@@ -59,10 +59,16 @@
 
 ;; Declared call effect for CNTPCT_EL0 / CNTVCT_EL0 so isel and the recompiler lower clock MRS
 ;; natively to a direct entry call to the machine's A64-COUNTER hook without interpreter fallback.
-(defcall a64-read-counter (cpu a64) () (unsigned-byte 64)
-  (:memory nil :channels nil :blocking nil :registers nil :flags nil :end-block nil
-   :doc "CNTPCT_EL0 / CNTVCT_EL0: read the machine's system counter (A64-COUNTER)")
+(declaim (notinline a64-counter-after))
+(defun a64-counter-after (cpu steps)
+  "A64-COUNTER for an instruction that comes after STEPS others of a run of recompiled code. A machine whose time stands
+   still in a run may redefine it"
+  (declare (type a64 cpu) (type (unsigned-byte 32) steps) (ignore steps))
   (a64-counter cpu))
+(defcall a64-read-counter (cpu a64) ((steps (unsigned-byte 32))) (unsigned-byte 64)
+  (:memory nil :channels nil :blocking nil :registers nil :flags nil :end-block nil :place steps
+   :doc "CNTPCT_EL0 / CNTVCT_EL0: read the machine's system counter (A64-COUNTER)")
+  (a64-counter-after cpu steps))
 
 ;; o0:op1:CRn:CRm:op2 as one number
 (defmacro sysreg-key (o0 op1 crn crm op2)
@@ -198,8 +204,8 @@
               (logior (ash (if (and lo (= a 1)) (bit-at v 2) (a64-serror cpu)) 8)
                       (ash (if (and lo (= h 1)) (bit-at v 1) (a64-irq cpu)) 7)
                       (ash (if (and lo (= f 1)) (bit-at v 0) (a64-fiq cpu)) 6))))
-      (:cntpct '(a64-read-counter cpu))
-      (:cntvct '(wrap 64 (- (a64-read-counter cpu) (sreg cntvoff-el2))))
+      (:cntpct '(a64-read-counter cpu 0))
+      (:cntvct '(wrap 64 (- (a64-read-counter cpu 0) (sreg cntvoff-el2))))
       (:tval-p '(wrap 32 (- (sreg cntp-cval-el0) (timer-count nil))))
       (:tval-v '(wrap 32 (- (sreg cntv-cval-el0) (timer-count t))))
       (:tval-hp '(wrap 32 (- (sreg cnthp-cval-el2) (timer-count nil))))
@@ -344,10 +350,10 @@
     (set-x rt 64 +a64-cntfrq+))
   (defa64x mrs-cntpct-el0 mrs ((o0 1) (op1 3) (crn 14) (crm 0) (op2 1))
     (:doc "mrs cntpct_el0")
-    (set-x rt 64 (a64-read-counter cpu)))
+    (set-x rt 64 (a64-read-counter cpu 0)))
   (defa64x mrs-cntvct-el0 mrs ((o0 1) (op1 3) (crn 14) (crm 0) (op2 2))
     (:doc "mrs cntvct_el0")
-    (set-x rt 64 (a64-read-counter cpu))))
+    (set-x rt 64 (a64-read-counter cpu 0))))
 
 (defa64 msr-reg (:doc "msr")
   (feature-case

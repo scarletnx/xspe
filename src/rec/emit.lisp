@@ -2668,17 +2668,25 @@
               (exact *rec-pc-exact*) (hook *rec-call-hook-on*))
           (declare (type u8 w p exact hook))
           (rec-mov-imm w insn)
-          ,(if chain-pos
-               `(if (= *rec-chain* 1) (,chain-pos p *rec-insn-index*) (rec-mov-imm p *rec-insn-index*))
-               `(rec-mov-imm p *rec-insn-index*))
+          (rec-emit-place p)
           (setq *rec-pc-exact* 1 *rec-call-hook-on* 0)
-          (rec-emit-call addr 0 0 0 2 w p 255 255 255)
+          (rec-emit-call addr 0 0 0 2 w p 255 255 255 0)
           (setq *rec-pc-exact* exact *rec-call-hook-on* hook))
         nil)
 
-      (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
-        "save arguments across the hook, call the entry and reload the aliases"
-        (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
+      (defun rec-emit-place (r)
+        "register R <- the instructions that the run has done before this one"
+        (declare (type u8 r))
+        ,(if chain-pos
+             `(if (= *rec-chain* 1) (,chain-pos r *rec-insn-index*) (rec-mov-imm r *rec-insn-index*))
+             `(rec-mov-imm r *rec-insn-index*))
+        nil)
+
+      (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4 place)
+        "save arguments across the hook, call the entry and reload the aliases. PLACE: 1 more than the number of the
+         argument that is the instruction's place in the run (DEFCALL's :PLACE), 0 for none"
+        (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4 place))
+        (when (/= place 0) (rec-emit-place (rec-call-arg-reg (- place 1) a0 a1 a2 a3 a4)))
         (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0 *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
         (rec-flush-dirty)
         (let ((saved-fp *rec-fp-cur-word*))

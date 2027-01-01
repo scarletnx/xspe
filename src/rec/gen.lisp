@@ -4698,7 +4698,7 @@
                   (push `(rec-emit-call (entry-address ,fn) ,(if rbits 1 0)
                                         ,(if em `(rec-state-off ,(first em)) 0)
                                         ,(if em (second em) 0)
-                                        ,nargs ,@padded)
+                                        ,nargs ,@padded ,(if (core:call-place cinfo) (+ (core:call-place cinfo) 1) 0))
                         emit)))))
         ;; the spill's copies of the pool's values, before any plan holds a register (vec.lisp)
         (when (and share (getf (cdr share) :spill))

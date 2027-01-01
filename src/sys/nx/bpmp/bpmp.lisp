@@ -442,9 +442,9 @@
   nil)
 
 ;; Cores at work run on over the microseconds in which nothing is due, as the skip of an idle stretch goes over them.
-;; The counter stands still meanwhile, for every core, as it does within one microsecond. So a core that reads it, or a
-;; device's clock (SOC-CLOCK-READ), ends the go, and the next one has one microsecond; from there each in which no core
-;; reads one doubles the next
+;; The machine's time stands still meanwhile, as it does within one microsecond; the counter that a core reads goes on with
+;; the core (A64-COUNTER-AFTER). A core that reads a device's clock (SOC-CLOCK-READ), or the counter over and over, ends
+;; the go, and the next one has one microsecond; from there each in which no core waits for a time doubles the next
 (declaim (type u32 *bpmp-span-next*))
 (defparameter *bpmp-span-next* 1)          ; the microseconds of the next go, at most
 (defun bpmp-span-note (us)
@@ -471,7 +471,7 @@
 
 (defun bpmp-run-span (us live limit)
   "the main cores at work for US microseconds, with a waiting ADSP (LIVE 1) or a quiet one, to the tick in which one of
-   them reached something that a core looks at, set a timer or read the counter"
+   them reached something that a core looks at, set a timer or read a clock that ends it (*CCPLEX-COUNT-LOOK*)"
   (declare (type u32 us live) (type u64 limit))
   (let* ((k (max 1 *ccplex-rate*)) (ticks (* us +insns-per-us+)) (touch *soc-touch-gen*) (tgen (isa.a64:a64-timer-gen))
          (ran (ccplex-run-span (* ticks k))))

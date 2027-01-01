@@ -195,7 +195,7 @@
                *soc-pmc-reset-req* *soc-pmc-reset-src*
                *rtc-sec-off* *rtc-shadow-sec* *rtc-sec-alarm0* *rtc-alarm1* *rtc-ms-alarm0*
                *rtc-armed* *rtc-intr-mask* *rtc-intr-status* *soc-rtc-line* *soc-unmapped*)
-         (type u64 *ctr-base* *ctr-us* *ctr-soc-us* *ctr-ticks-soc* *ctr-ticks-us*
+         (type u64 *ctr-base* *ctr-us* *ctr-soc-us* *ctr-ticks-soc* *ctr-ticks-us* *ctr-said*
                *soc-ctr-gen* *soc-touch-gen* *soc-halt-gen*
                *soc-us* *soc-next-frame* *dram-size* *soc-last-read*))
 (defparameter *kfuse-keyaddr* 0)
@@ -233,6 +233,10 @@
 (defparameter *ctr-soc-us* 0)           ; the *SOC-US* that *CTR-TICKS-SOC* was taken at
 (defparameter *ctr-ticks-soc* 0)        ; CTR-TICKS of *SOC-US*, kept as time advances
 (defparameter *ctr-ticks-us* 0)         ; CTR-TICKS of *CTR-US*
+(defparameter *ctr-said* 0)             ; the latest time that a core was told, in CTR-TICKS (SOC-COUNTER-AHEAD)
+(defun soc-us-said ()
+  "the microseconds now, or those of the latest time that a core was told when it was ahead of them"
+  (max *soc-us* (floor (* *ctr-said* 5) 96)))
 (defparameter *soc-ctr-gen* 0)          ; changes whenever soc-counter may change
 (declaim (type u8 *soc-wait-hint*))
 (defparameter *soc-touch-gen* 0)         ; changes when a device register or SoC control changes, not memory
@@ -447,7 +451,7 @@
         *soc-pmc-reset-req* 0 *soc-pmc-reset-src* 0
         *rtc-sec-off* 0 *rtc-shadow-sec* 0 *rtc-sec-alarm0* 0 *rtc-alarm1* 0 *rtc-ms-alarm0* 0
         *rtc-armed* 0 *rtc-intr-mask* 0 *rtc-intr-status* 0 *soc-rtc-line* 0
-        *ctr-base* 0 *ctr-us* 0 *ctr-soc-us* 0 *ctr-ticks-soc* 0 *ctr-ticks-us* 0 *soc-lines* 0)
+        *ctr-base* 0 *ctr-us* 0 *ctr-soc-us* 0 *ctr-ticks-soc* 0 *ctr-ticks-us* 0 *ctr-said* 0 *soc-lines* 0)
   (tsdmmc-reset *sdmmc1*) (tsdmmc-reset *sdmmc2*) (tsdmmc-reset *sdmmc3*) (tsdmmc-reset *sdmmc4*)
   (setf (sdhci-said-cmd-lo *sdmmc1*) 0 (sdhci-said-cmd-hi *sdmmc1*) 0
         (sdhci-said-cmd-lo *sdmmc2*) 0 (sdhci-said-cmd-hi *sdmmc2*) 0
@@ -1360,7 +1364,7 @@
     :write ((setf (aref *tmr-cnt* (+ 2 i)) (ldb (byte 29 0) (aref *tmr-ptv* (+ 2 i))))))
   (tmr-b-pcr (#x54 :count 8 :stride 8) :access :ro :read (tmr-pcr-read (+ 2 i))
     :write ((tmr-pcr-write (+ 2 i) v)))
-  (timerus-cntr-1us #x10 :access :ro :read (wrap 32 *soc-us*))
+  (timerus-cntr-1us #x10 :access :ro :read (wrap 32 (soc-us-said)))
   (shared-intr-status #x1A0 :access :ro :read *tmr-irq*)
   ;; WDT0 to WDT4 (100h, stride 20h): CONFIG, STATUS, COMMAND, UNLOCK_PATTERN (UNVERIFIED live boot)
   (wdt-config (#x100 :count 5 :stride #x20) :place (aref *wdt-cfg* i))
@@ -1639,10 +1643,14 @@
   (declare (type u32 n))
   (if (logbitp n *flow-cpu-halted*) 0 (soc-cpu-powered n)))
 
+(defun ctr-ticks-of (n rate)
+  "the 19.2 MHz counts in the time of N things of which a microsecond has RATE"
+  (declare (type u64 n) (type u32 rate))
+  (floor (* n 96) (* 5 rate)))
 (defun ctr-ticks (us)
   "the 19.2 MHz counts in US microseconds"
   (declare (type u64 us))
-  (floor (* us 96) 5))
+  (ctr-ticks-of us 1))
 
 (defun soc-ctr-sync ()
   "recompute the counter's ticks of *soc-us* and bump its generation when *soc-us* was set directly"
@@ -1659,6 +1667,17 @@
   (if (logbitp 0 (dev-reg *sysctr* 0))
       (wrap 64 (+ *ctr-base* (- *ctr-ticks-soc* *ctr-ticks-us*)))
       *ctr-base*))
+(defun soc-counter-ahead (ticks)
+  "SysCtr0's count TICKS after now, for a core that is ahead of the machine's time by as much; never less than an answer
+   before it"
+  (declare (type u64 ticks))
+  (soc-ctr-sync)
+  (let ((at (+ *ctr-ticks-soc* ticks)))
+    (declare (type u64 at))
+    (when (> at *ctr-said*) (setq *ctr-said* at))
+    (if (logbitp 0 (dev-reg *sysctr* 0))
+        (wrap 64 (+ *ctr-base* (- *ctr-said* *ctr-ticks-us*)))
+        *ctr-base*)))
 (defun soc-counter-gen ()
   "a value that changes whenever soc-counter may change"
   (soc-ctr-sync)
@@ -1668,8 +1687,8 @@
 
 ;; SYSCTR1 (7010_0000h): a read-only view of the system counter (UNVERIFIED live boot)
 (defdevice t210-sysctr1 :size #x1000 :width 32 :lanes t :aligned t)
-(defdevreg t210-sysctr1 cntcv0 #x00 :access :ro :read (ldb (byte 32 0) (soc-counter)))
-(defdevreg t210-sysctr1 cntcv1 #x04 :access :ro :read (ldb (byte 32 32) (soc-counter)))
+(defdevreg t210-sysctr1 cntcv0 #x00 :access :ro :read (ldb (byte 32 0) (soc-counter-ahead 0)))
+(defdevreg t210-sysctr1 cntcv1 #x04 :access :ro :read (ldb (byte 32 32) (soc-counter-ahead 0)))
 (define-device-access t210-sysctr1 :read sysctr1-read :write sysctr1-write)
 
 (defun sysctr-set-count (off v mask)
@@ -1698,9 +1717,9 @@
   :rest (dev-read *sysctr* off)
   :rest-write ((sysctr-control off v mask)))
 (defdevreg t210-sysctr reg04 #x04 :access :ro :read (dev-reg *sysctr* #x04))
-(defdevreg t210-sysctr cntcv0 #x08 :access :ro :read (ldb (byte 32 0) (soc-counter))
+(defdevreg t210-sysctr cntcv0 #x08 :access :ro :read (ldb (byte 32 0) (soc-counter-ahead 0))
   :write ((sysctr-set-count off v mask)))
-(defdevreg t210-sysctr cntcv1 #x0C :access :ro :read (ldb (byte 32 32) (soc-counter))
+(defdevreg t210-sysctr cntcv1 #x0C :access :ro :read (ldb (byte 32 32) (soc-counter-ahead 0))
   :write ((sysctr-set-count off v mask)))
 (define-device-access t210-sysctr :read sysctr-read :write sysctr-write)
 
@@ -2602,7 +2621,7 @@
 ;; Declarative quiescence for BPMP MMIO reads during wait-turn proofs (core/waitturn.lisp), and what the guest profiler
 ;; counts as a clock's read (:kind :timer) or a device's (core/guestprof.lisp).
 ;; Units are BPMP instruction ticks: (+ (* *soc-us* +bpmp-insns-per-us+) *bpmp-tick*).
-;;   - TMR TIMERUS_CNTR_1US (6000_5010h): (wrap 32 *soc-us*), stands still until the next microsecond.
+;;   - TMR TIMERUS_CNTR_1US (6000_5010h): (wrap 32 (soc-us-said)), stands still until the next microsecond.
 ;;   - SDMMC1..4 INT_STATUS (700B_0030h + i*200h) and PRESENT_STATE (700B_0024h + i*200h): pure read-only
 ;;     status, never changed by SOC-ADVANCE (only by writes, which break the turn).
 ;;   - RTC MILLI_SECONDS (7000_E010h) and SHADOW_SECONDS (7000_E00Ch): MILLI_SECONDS latches (rtc-seconds)

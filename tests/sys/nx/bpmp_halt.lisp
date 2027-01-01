@@ -448,7 +448,63 @@
       (check "it counted, over the 600 us" (< 0 left1 10000) t)
       (check "the cores' scheduler has fewer than a tenth of the calls" (< (* 10 calls64) calls1) t)
       (check "it waited for the time" (> end1 2000) t)
-      (check "a loop that waits for a time sees it at most 2 us later" (<= end1 end64 (+ end1 2)) t))))
+      ;; #xC0D4 counts are 2571.04 us: with goes of 1 us the counter that it reads gets there a microsecond later
+      (check "a loop that waits for a time sees it at most 2 us later" (list end1 (<= 2571 end64 2573)) '(2572 t)))))
+
+;;; ---- 15. the counter goes on with the core that reads it, inside a go ------------------------------
+
+(defun run-reading (span)
+  "core 0 reads the counter 200 times, once in about 300 instructions, and keeps how far each read is from the one before:
+   the least and the sum -> them, the time at the end and the calls of the cores' scheduler"
+  (setup-halted-base)
+  (w32 +sysctr+ 1)
+  (emit-a64-prog '(#xD2801900                 ; movz x0, #200
+                   #xD53BE021                 ; mrs x1, cntpct_el0
+                   #x92800003                 ; movn x3, #0
+                   #xD2801285                 ; next: movz x5, #148
+                   #xD10004A5                 ; loop: sub x5, x5, #1
+                   #xB5FFFFE5                 ; cbnz x5, loop
+                   #xD53BE022                 ; mrs x2, cntpct_el0
+                   #xCB010046                 ; sub x6, x2, x1
+                   #xAA0203E1                 ; mov x1, x2
+                   #x8B060084                 ; add x4, x4, x6
+                   #xEB0300DF                 ; cmp x6, x3
+                   #x9A8330C3                 ; csel x3, x6, x3, lo
+                   #xD1000400                 ; sub x0, x0, #1
+                   #xB5FFFEC0                 ; cbnz x0, next
+                   #xD503207F))               ; wfi
+  (start-ccplex-core0)
+  (let ((saved *ccplex-span*) (x (a64-x (aref *ccplex* 0))))
+    (setq *ccplex-span* span)
+    (reset-call-counts)
+    (bpmp-run-frame (* 32 12000))
+    (setq *ccplex-span* saved)
+    (list (aref x 0) (wrap 64 (aref x 3)) (aref x 4) (aref *ccplex-insns* 0) *ccplex-calls*)))
+
+(defun test-clock-in-a-go ()
+  (destructuring-bind (left1 least1 sum1 insns1 calls1) (run-reading 1)
+    (destructuring-bind (left64 least64 sum64 insns64 calls64) (run-reading 64)
+      (check "both read 200 times" (list left1 left64 insns64) (list 0 0 insns1))
+      (check "no read is before the one before it, and each goes on" (list (< 0 least1 400) (< 0 least64 400)) '(t t))
+      ;; the same time passes, to the microsecond in which each ended
+      (check "the same time passes" (< (- sum1 40) sum64 (+ sum1 40)) t)
+      (check "reading ends no go" (< (* 4 calls64) calls1) t)))
+  (setup-halted-base)
+  (w32 +sysctr+ 1)
+  (soc-advance 1000)
+  (let ((now (soc-counter)))
+    (check "a core ahead of the machine's time is told so" (- (soc-counter-ahead 500) now) 500)
+    (check "one less far ahead is told no less" (- (soc-counter-ahead 20) now) 500)
+    (check "nor is one at the machine's time" (- (soc-counter-ahead 0) now) 500)
+    (soc-advance 10)
+    (check "nor 192 ticks later" (- (soc-counter-ahead 0) now) 500)
+    (check "it goes on from there" (- (soc-counter-ahead 400) now) 592)
+    (soc-advance 40)
+    (check "and with the machine's time" (- (soc-counter-ahead 0) now) 960)
+    (check "nor are the counter's registers, in both blocks"
+           (let ((c (soc-counter-ahead 900)))
+             (list (- (r32 #x700F0008) (ldb (byte 32 0) c)) (- (r32 #x70100000) (ldb (byte 32 0) c)))) '(0 0))
+    (check "TIMERUS is not behind it" (progn (soc-counter-ahead 960) (<= 1099 (r32 #x60005010) 1100)) t)))
 
 (test-halt-skips-really-happen)
 (test-halt-wake-lic-irq)
@@ -464,6 +520,7 @@
 (test-halt-frame-boundary)
 (test-halt-wake-dc-vblank)
 (test-span)
+(test-clock-in-a-go)
 (let ((end1 (fifth (run-counting 1 t))) (end64 (fifth (run-counting 64 t))))
   (check "it waited by TIMERUS" (<= 2600 end1 2602) t)
   (check "and with goes of 64 us sees the time at most 2 us later" (<= end1 end64 (+ end1 2)) t))

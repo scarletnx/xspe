@@ -38,7 +38,7 @@
 ;; and FP/SIMD are refused automatically by DEFINE-WAIT-INSNS.
 (define-wait-insns ccplex-a57-waits-p isa.a64::a64 :files (gpr nzcv tpidr tpidrro)
   :decode isa.a64::a64-decode :expand ccplex-a57-expanded
-  :calls (integer-length isa.a64::a64-read-counter isa.a64::a64-counter
+  :calls (integer-length isa.a64::a64-read-counter isa.a64::a64-counter isa.a64::a64-counter-after
           isa.a64::raise-sync isa.a64::sr-trap isa.a64::sp-align-check isa.a64::aligned-check
           isa.a64::a64-el core::order-accesses))
 
@@ -138,6 +138,7 @@
       (if (> *wait-counted* 0)
           (progn
             (setf (aref *ccplex-wait-active* n) 1)
+            (setq *ccplex-count-look* 0)
             (setq *ccplex-wait-skips* (wrap 64 (+ *ccplex-wait-skips* 1))
                   *ccplex-wait-insns* (wrap 64 (+ *ccplex-wait-insns* *wait-counted*))))
           (setf (aref *ccplex-wait-active* n) 0))

@@ -7,7 +7,9 @@
 ;;;;   2. MRS XZR, CNTPCT_EL0 and MRS XZR, CNTVCT_EL0 (Rt=31) are native no-ops that leave SP (X31)
 ;;;;      untouched and do not advance the counter;
 ;;;;   3. A clock-polling loop (MRS + CMP + B.LO) executes natively with zero MRS fallbacks and
-;;;;      matches A64-RUN bit-for-bit.
+;;;;      matches A64-RUN bit-for-bit;
+;;;;   4. the call is told how many instructions its run has done before it (DEFCALL's :PLACE), over links and inside a
+;;;;      block, and the interpreter says 0.
 
 (in-package :rec)
 
@@ -24,6 +26,17 @@
   (declare (type a64 cpu) (ignore cpu))
   (setq *mock-ticks* (wrap 64 (+ *mock-ticks* 7)))
   *mock-ticks*)
+
+;; the places that reads were told, in their order
+(declaim (type (simple-array u32 (64)) *places*) (type u32 *nplaces*))
+(defparameter *places* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nplaces* 0)
+(defun isa.a64::a64-counter-after (cpu steps)
+  (declare (type a64 cpu) (type u32 steps))
+  (when (< *nplaces* 64)
+    (setf (aref *places* *nplaces*) steps)
+    (setq *nplaces* (+ *nplaces* 1)))
+  (isa.a64::a64-counter cpu))
 
 (defun load-insn (off word)
   (declare (type u32 off word))
@@ -110,11 +123,46 @@
         (host-newline)
         (if ok 1 0)))))
 
+(defun test-places ()
+  (rec-reset)
+  ;; loop: add x3, x3, #1; mrs x0, cntpct_el0; add x3, x3, #1; mrs x2, cntvct_el0; subs xzr, x0, x1; b.lo -20; brk #0
+  (load-insn 0  #x91000463)
+  (load-insn 4  #xD53BE020)
+  (load-insn 8  #x91000463)
+  (load-insn 12 #xD53BE042)
+  (load-insn 16 #xEB01001F)
+  (load-insn 20 #x54FFFF63)
+  (load-insn 24 +brk-0+)
+  (init-cpu *a*)
+  (setf (aref (a64-x *a*) 1) 400)
+  (setq *mock-ticks* 100 *nplaces* 0)
+  (a64-run *a* #xFFFFFFFFFFFFFFFF 500)
+  (let ((ok (= *nplaces* 44)) (linked 0))
+    (declare (type u32 linked))
+    (dotimes (i *nplaces*) (unless (= (aref *places* i) 0) (setq ok nil)))
+    (init-cpu *b*)
+    (setf (aref (a64-x *b*) 1) 400)
+    (setq *mock-ticks* 100 *nplaces* 0)
+    (rec-run *b* #xFFFFFFFFFFFFFFFF 500)
+    (unless (and (= *nplaces* 44) (regs-same-p)) (setq ok nil))
+    ;; the second read of a turn comes 2 after the first, and that of the next turn 6 after it, or 1 in a new run
+    (loop for i from 0 below *nplaces* by 2 do
+      (let ((at (aref *places* i)))
+        (declare (type u32 at))
+        (unless (= (aref *places* (+ i 1)) (+ at 2)) (setq ok nil))
+        (cond ((= at 1) nil)
+              ((and (> i 0) (= at (+ (aref *places* (- i 2)) 6))) (setq linked (+ linked 1)))
+              (t (setq ok nil)))))
+    (host-write-string "a read is told its place in the run: ")
+    (host-write-string (if (and ok (> linked 10)) "OK" "FAIL"))
+    (host-newline)
+    (if (and ok (> linked 10)) 1 0)))
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
-  (let ((ok (+ (test-reads) (test-loop))))
+  (let ((ok (+ (test-reads) (test-loop) (test-places))))
     (declare (type u32 ok))
-    (if (= ok 2)
+    (if (= ok 3)
         (progn (host-write-string "PASS") (host-newline) 0)
         (progn (host-write-string "FAIL") (host-newline) 1))))
 

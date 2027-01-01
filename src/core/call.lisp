@@ -39,6 +39,7 @@
     (registers nil :type list)
     (flags nil :type list)
     (end-block-p nil)
+    (place nil)                 ; the number of the argument that native code makes its place in the run (:PLACE)
     (doc nil)
     (body nil :type list))
 
@@ -330,7 +331,8 @@
                        params))
              (res-bits (call-type-bits result who t))
              (required '(:memory :channels :blocking :registers :flags :end-block))
-             (allowed '(:memory :channels :blocking :registers :flags :end-block :c-name :doc)))
+             (allowed '(:memory :channels :blocking :registers :flags :end-block :place :c-name :doc))
+             (place (position (getf spec :place) params :key (lambda (p) (if (consp p) (first p) p)))))
         (call-check-plist spec allowed who)
         (dolist (req required)
           (unless (member req spec)
@@ -339,6 +341,8 @@
         (let ((eb (getf spec :end-block)))
           (unless (member eb '(t nil))
             (error "~A :end-block: expected t or nil, got ~S" who eb)))
+        (when (and (getf spec :place) (not (and place (eql 32 (third (nth place parsed-params))))))
+          (error "~A :place: expected the name of a parameter of 32 bits, got ~S" who (getf spec :place)))
         (let ((cname (or (getf spec :c-name)
                          (substitute #\_ #\- (string-downcase (symbol-name name))))))
           (unless (stringp cname)
@@ -357,6 +361,7 @@
            :registers (call-validate-registers (getf spec :registers) state-type who)
            :flags (call-validate-flags (getf spec :flags) state-type valid-slots who)
            :end-block-p (getf spec :end-block)
+           :place place
            :doc (getf spec :doc)
            :body body))))))
 
@@ -681,7 +686,10 @@
 (defmacro defcall (name state-spec params result spec &body body)
   "Declare a callable side-effecting guest operation NAME with complete
    side-effect metadata (memory, channels, blocking, registers, flags,
-   end-block) and lower it as a C entry point."
+   end-block) and lower it as a C entry point. :PLACE names a parameter of 32
+   bits for which the semantics give 0: recompiled code puts there how many
+   instructions the run it is in has done before this one (a clock that goes
+   on inside a run asks for it)."
   (unless (and (listp state-spec) (= (length state-spec) 2))
     (error "DEFCALL ~S: expected (state-var state-type), got ~S" name state-spec))
   (let* ((state-var (first state-spec))

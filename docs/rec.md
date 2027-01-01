@@ -658,7 +658,9 @@ that calls into the machine has native code through a declared call effect
 (`defcall`, `src/core/call.lisp`: the slots the call reads and writes, its
 memory, whether it stalls or halts, all declared, a write the body makes
 and the declaration does not name failing the DEFCALL, and isel plans the
-call with its arguments and its result): rdch, wrch and rchcnt
+call with its arguments and its result; `:place` names an argument that
+native code makes the number of instructions its run has done before it,
+for a clock that goes on inside a run): rdch, wrch and rchcnt
 (`spu-chan-read`, `spu-chan-write`, `spu-chan-count`), and bisled, whose
 read of the pending events is `spu-event-pending` (it looks for the
 decrementer's underflow, so it reads the time base and may record the

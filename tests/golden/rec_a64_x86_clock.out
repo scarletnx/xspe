@@ -1,3 +1,4 @@
 clock reads + xzr: OK
 clock loop native: OK
+a read is told its place in the run: OK
 PASS

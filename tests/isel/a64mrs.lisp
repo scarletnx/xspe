@@ -35,9 +35,9 @@
              (v-reg (find '((/= isa.a64::rt 31)) variants :key #'second :test #'equal))
              (v-zr  (find '((= isa.a64::rt 31)) variants :key #'second :test #'equal))
              (call-ok (and v-reg
-                           (equal (car (first (third v-reg))) '(:call isa.a64::a64-read-counter))
-                           (equal (second (third v-reg))
-                                  '((:gpr isa.a64::rt) :leaf (:call-result isa.a64::a64-read-counter 64)))))
+                           (find '(:call isa.a64::a64-read-counter) (third v-reg) :key #'car :test #'equal)
+                           (find '((:gpr isa.a64::rt) :leaf (:call-result isa.a64::a64-read-counter 64)) (third v-reg)
+                                 :test #'equal)))
              (zr-ok (and v-zr (null (third v-zr)))))
         (format t "~(~A~) direct defcall + xzr no-op: ~:[FAIL~;OK~]~%" clk (and call-ok zr-ok))
         (unless (and call-ok zr-ok) (incf fails)))))

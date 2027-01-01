@@ -89,10 +89,21 @@
 (declaim (type u32 *ccplex-span*))
 (defparameter *ccplex-span* 64)
 (define-run-variables *ccplex-span*)
-;; is a core's read of the time (the counter, TIMERUS, the RTC's milliseconds) looked for? 2: it sets this to 0; 1: it also ends the turns of all, as it may be the
-;; read of a loop that waits for a time, and the counter stands still until they end
+;; 1: a go of several microseconds (BPMP-RUN-SPAN). The machine's time stands still in it, and the counter that a core
+;; reads goes on with the core's own instructions (A64-COUNTER-AFTER). A read of a device's time (TIMERUS, the RTC's
+;; milliseconds), which stands still, ends the go and sets this to 0, and so does one counter read too many, which may be
+;; of a loop that waits for a time. 2: one microsecond by itself. Such a loop (CCPLEX-WAIT-TRY) or read sets this to 0
 (declaim (type u8 *ccplex-count-look*))
 (defparameter *ccplex-count-look* 0)
+;; the counter reads that a go has left, and how many it begins with: a loop that waits for a time runs its turns in full
+;; until this many, then the go ends and CCPLEX-WAIT-TRY counts the rest of them
+(defconstant +ccplex-go-reads+ 64)
+(declaim (type u32 *ccplex-go-reads* *ccplex-go-ran* *ccplex-now*))
+(defparameter *ccplex-go-reads* 0)
+;; the steps that each core has had in the go before the turn it is in, and those of the core that runs now
+(defparameter *ccplex-go-ran* 0)
+(defparameter *ccplex-now* 0)
+(define-run-variables *ccplex-go-reads* *ccplex-go-ran* *ccplex-now*)
 ;; the most instructions a block and those after it run before a core looks at that
 (defconstant +ccplex-slice+ 1024)
 ;; the last all-quiet step's inputs and the cores whose count it raised
@@ -206,7 +217,7 @@
   nil)
 
 (defun soc-clock-read ()
-  "a core read the time, by its counter or a device's (SOC-READ32-AT): what *CCPLEX-COUNT-LOOK* asks"
+  "a core read a device's time (SOC-READ32-AT), or the counter too often: what *CCPLEX-COUNT-LOOK* asks"
   (unless (= *ccplex-count-look* 0)
     (when (= *ccplex-count-look* 1) (isa.a64::a64-timer-changed))
     (setq *ccplex-count-look* 0))
@@ -220,12 +231,22 @@
 (defun ccplex-wait-note-counter () nil)
 (defun ccplex-wait-reset () nil)
 
+(defun a64-counter-after (cpu steps)
+  "the cores' system counter: SysCtr0's; in a go of several microseconds as far on as the core itself is, and for no core
+   less than what one was told before. STEPS: those of its run of recompiled code"
+  (declare (type a64 cpu) (type u32 steps) (ignore cpu))
+  (let ((rate (* +bpmp-insns-per-us+ (max 1 *ccplex-rate*))) (ahead 0))
+    (declare (type u32 rate) (type u64 ahead))
+    (if (= *ccplex-count-look* 1)
+        (progn
+          (setq ahead (ctr-ticks-of (+ *ccplex-now* steps) rate)
+                *ccplex-go-reads* (- *ccplex-go-reads* 1))
+          (when (= *ccplex-go-reads* 0) (soc-clock-read)))
+        (ccplex-wait-note-counter))
+    (soc-counter-ahead ahead)))
 (defun a64-counter (cpu)
-  "the cores' system counter: SysCtr0's"
-  (declare (type a64 cpu) (ignore cpu))
-  (soc-clock-read)
-  (ccplex-wait-note-counter)
-  (soc-counter))
+  (declare (type a64 cpu))
+  (a64-counter-after cpu 0))
 
 (defun a64-send-event (cpu)
   "SEV: every core's event register set"
@@ -686,8 +707,8 @@
     (setq *soc-cpu* n)
     (setf (a64-irq c) irq (a64-fiq c) fiq)
     (loop while (= on 1) do
-      (setq el (a64-el c))
-      (let ((w (if (and (= irq 0) (= fiq 0) (= *ccplex-count-look* 0) (>= (- most ran) 8))
+      (setq el (a64-el c) *ccplex-now* (+ *ccplex-go-ran* ran))
+      (let ((w (if (and (= irq 0) (= fiq 0) (/= *ccplex-count-look* 1) (>= (- most ran) 8))
                    (ccplex-wait-try n c (- most ran))
                    0)))
         (declare (type u32 w))
@@ -701,6 +722,7 @@
                   (progn
                     ;; what no other can see runs with nothing compared in between; the last step of a turn is always one below
                     (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
+                    (setq *ccplex-now* (+ *ccplex-go-ran* ran))
                     (a64-step c)
                     (setq ran (+ ran 1)))))))
       (unless (= *ccplex-watch-said* *a64-watch-n*)
@@ -873,13 +895,14 @@
   (let ((awake (ccplex-awake))
         (touch *soc-touch-gen*) (tgen (a64-timer-gen))
         (irqout (gic-irq-out *gic*)) (fiqout (gic-fiq-out *gic*))
-        (asleep 0) (ran 0) (turn 0) (did 0) (last +ccplex-cores+))
-    (declare (type u32 awake irqout fiqout asleep ran turn did last) (type u64 touch tgen))
+        (asleep 0) (ran 0) (turn 0) (did 0) (last +ccplex-cores+) (before *ccplex-go-ran*))
+    (declare (type u32 awake irqout fiqout asleep ran turn did last before) (type u64 touch tgen))
     (when (= awake 0) (return-from ccplex-stretch 0))
     (setq asleep (logand *ccplex-core-raised* (lognot awake)))
     (loop while (and (< ran most) (= last +ccplex-cores+)) do
       ;; one core at work shares with none
-      (setq turn (if (= (logand awake (- awake 1)) 0) (- most ran) (min (- most ran) *ccplex-quantum*)))
+      (setq turn (if (= (logand awake (- awake 1)) 0) (- most ran) (min (- most ran) *ccplex-quantum*))
+            *ccplex-go-ran* (+ before ran))
       (dotimes (n +ccplex-cores+)
         (when (logbitp n awake)
           (setq did (ccplex-burst n (ldb (byte 1 n) irqout) (ldb (byte 1 n) fiqout) turn))
@@ -993,15 +1016,17 @@
 
 (defun ccplex-run-span (most)
   "CCPLEX-RUN-TO-TOUCH that ends also where A64-TIMER-GEN changes: a core set a timer, whose deadline may come before
-   MOST, or read the counter (*CCPLEX-COUNT-LOOK*)"
+   MOST, or read the time as *CCPLEX-COUNT-LOOK* says"
   (declare (type u32 most))
   (let ((touch *soc-touch-gen*) (tgen (a64-timer-gen)) (ran 0))
     (declare (type u64 touch tgen) (type u32 ran))
+    (setq *ccplex-go-reads* +ccplex-go-reads+)
     (loop while (and (< ran most) (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)) do
+      (setq *ccplex-go-ran* ran)
       (when (= (ccplex-skip-quiet (- most ran)) 1)
         (return-from ccplex-run-span most))
       (ccplex-step)
-      (setq ran (+ ran 1))
+      (setq ran (+ ran 1) *ccplex-go-ran* ran)
       (when (and (< ran most) (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen))
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
     ran))
