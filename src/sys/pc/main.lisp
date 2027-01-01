@@ -90,7 +90,7 @@
         (t 0)))
 
 (define-state :packages (:sys.pc :dev.bus.pci :dev.video.vga :dev.bus.s100 :dev.io.i8251 :dev.io.ttysimh
-                         :dev.input.ps2 :dev.storage.blk :dev.storage.simhdisk :dev.storage.fdc :dev.video.cga :dev.bus.chipset)
+                         :dev.input.ps2 :dev.storage.blk :dev.storage.simhdisk :dev.storage.fdc :dev.video.cga :dev.bus.chipset :dev.storage.romflash)
   :variables (*frames* *next-frame*)
   :except (dev.storage.blk::*blk-n* dev.storage.blk::*blk-files* dev.storage.blk::*blk-ovfs*
            dev.storage.blk::*blk-counts* dev.storage.blk::*blk-sizes* dev.storage.blk::*blk-bases*
