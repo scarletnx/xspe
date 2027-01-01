@@ -118,6 +118,18 @@ endif()
 string(REPLACE ";" "\\;" xspe_cc_escaped "${XSPE_CC}")
 set(XSPE_CC_ARG "-DCC=${xspe_cc_escaped}")
 
+# the C compiler to the C bitcode (tools/xcc), for the machine that builds, whatever the kit's platform is: it makes the
+# build's own tools (XSPE_TOOLS_CC) and the kit's C (XSPE_KIT_CC). Off in a cross build, whose C compiler makes programs of
+# another machine, and where the build's C compiler is an xcc
+if(CMAKE_CROSSCOMPILING OR CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    set(xspe_build_xcc_default OFF)
+else()
+    set(xspe_build_xcc_default ON)
+endif()
+option(XSPE_BUILD_XCC "build tools/xcc, the C compiler to the C bitcode of src/isa/cbc" ${xspe_build_xcc_default})
+# the compilers of the tools and of the kit: the tools' before tools/ctil, the first of them; the kit's in cmake/kit.cmake
+include(cmake/kitcc.cmake)
+xspe_tools_cc_option()
 # ctil (Clisp TranspILer): the build-time transpiler (Common Lisp machine description -> C99)
 add_subdirectory(tools/ctil)
 # default machine before the per-machine cmake scripts that inspect XSPE_MACHINE
@@ -146,14 +158,6 @@ include(cmake/orbis.cmake)
 include(cmake/ps3.cmake)
 # Horizon's shared font stand-ins, from ScarletNX's files: <build>/gen/xspe_plfont.c (XSPE_PL_FONT_DIR)
 include(cmake/plfont.cmake)
-# the C compiler to the C bitcode (tools/xcc): built by default on native hosts (off on cross/DOS/LV2/XCC builds).
-# Before the kit, which has a twin by it
-if(CMAKE_CROSSCOMPILING OR XSPE_PLATFORM MATCHES "^(dos|lv2|horizon)$" OR CMAKE_C_COMPILER_ID STREQUAL "XCC")
-    set(xspe_build_xcc_default OFF)
-else()
-    set(xspe_build_xcc_default ON)
-endif()
-option(XSPE_BUILD_XCC "build tools/xcc, the C compiler to the C bitcode of src/isa/cbc" ${xspe_build_xcc_default})
 include(cmake/kit.cmake)
 option(XSPE_BUILD_XMB_LISP "Build the standalone Lisp cross-bar on native kit resolutes" OFF)
 if(XSPE_BUILD_XMB_LISP)

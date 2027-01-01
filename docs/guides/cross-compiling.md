@@ -127,7 +127,7 @@ build-linux/kit.subleq.sq32.lle --input in.txt tests/sys/subleq/cat.num
 | `XSPE_COST_CPU`, `XSPE_CPU_MODEL` | the CPU that the kit runs on. `native` is the building machine's, so name the level or the features when the CPU differs |
 | `XSPE_FILE_HOST`, `XSPE_NET_HOST`, `XSPE_WAIT_HOST` | `auto` may take `io_uring` for Linux. A kernel that refuses it needs `pread`, `sockets` and `epoll`, as Linux emulation on FreeBSD did |
 
-A cross build makes no tests and no ctil for the target. It refuses FFmpeg and `XSPE_TOOLS_CC=xcc`. The rules are in
+A cross build makes no tests and no ctil for the target. It refuses FFmpeg. The rules are in
 [ctil.md, "Cross builds"](../ctil.md#cross-builds).
 
 ### A platform

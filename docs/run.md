@@ -65,8 +65,9 @@ description by ctil at build time.
 cmake -S . -B build -G Ninja && cmake --build build --target kit
 ```
 
-Without `--target kit` the build makes xcc and cbcaot too, which the kit does
-not need: on a laptop their largest files took 258 s and 114 s.
+The kit's C and the build's own tools are compiled by xcc, which the build
+makes first ([The kit's compiler](#the-kits-compiler), [The tools'
+compiler](#the-tools-compiler)).
 
 `cmake/kit.cmake` runs `ctil --emit build/kit.c -R unix,vulkan` over
 `XSPE_LISP` (every area, then `src/run`), plus the machine's entry
@@ -159,7 +160,7 @@ binary only to a system with the same CPU and GPU.
 `XSPE_KIT_CC` chooses what compiles `kit.c` (`cmake/kitcc.cmake`). The default is `xcc`, on every system, and no build takes
 another compiler by itself: where xcc cannot write the program yet (macOS, the PS3, MS-DOS, Windows 98 and other 32-bit kits, the Switch and cross builds, #6851) the
 configure stops, says so, and wants `-DXSPE_KIT_CC=cc` by name. A build folder from before xcc was the default keeps the `cc` of its cache and
-says that; `-UXSPE_KIT_CC` takes the default. On macOS the menu and the release give that option themselves, and the menu's log says so.
+says that; `-UXSPE_KIT_CC` takes the default. On macOS the menu and the release give that option and `-DXSPE_TOOLS_CC=cc` themselves, and the menu's log says so.
 
 | Value | What compiles kit.c |
 |---|---|
@@ -199,32 +200,42 @@ and `tools/ctil` (`cmake/kitcc.cmake`, `cmake/toolscc.cmake`):
 
 | Value | What compiles xcc and ctil |
 |---|---|
-| `cc` (the default) | the build's C compiler (`CMAKE_C_COMPILER`) |
-| `xcc` | xcc: the build's C compiler makes `xcc_cc`, which compiles xcc's C and `tools/xcc/libc` with `xcc --native --exe` into an image of the C bitcode, which `tools/cbcaot` makes an object linked with its runtime (`cbcaot_rt`). ctil: that xcc makes `ctil` and `ctil_moved` from ctil's third stage the same way |
+| `cc` | the build's C compiler (`CMAKE_C_COMPILER`) |
+| `xcc` (the default) | xcc: the build's C compiler makes `xcc_cc`, which compiles xcc's C and `tools/xcc/libc` with `xcc --native --exe` into an image of the C bitcode, which `tools/cbcaot` makes an object linked with its runtime (`cbcaot_rt`). ctil: that xcc makes `ctil` and `ctil_moved` from ctil's third stage the same way |
 
-`cc` stays the default until the tools xcc builds are as fast as the build's
-C compiler's, or faster. Today (2026-12-09) they are not: xcc built by xcc
-runs about 11 times the instructions of xcc built by clang -O2 on a kit's
-C, and ctil built by xcc about 9 times those of clang's, so the build's own
-lowering is that much slower: a JVM tree's kit.c takes ctil built by xcc
-371 billion instructions against 41 billion (31.0 s against 4.1 s here),
-and its tests' PPU plans 540 s against 76 s. The gap is the code
-`tools/cbcaot` makes of the bitcode.
+On a Windows host xcc itself stays the C compiler's, and the configure says
+so: its C there includes `<windows.h>`, which a build's xcc does not have. On
+macOS both options want `cc` by name: xcc's programs have their image below
+2^31, and macOS gives a program none of its first 4 GiB.
 
 With `xcc` every later step of the build and every test runs the xcc and ctil
-that xcc made (`tools_cc_built` checks it). The bootstrap's own stages stay
-the build's C compiler's: `xcc_cc`, ctil's first two stages, and
-`tools/cbcaot` with its runtimes, which ctil's second stage lowers (the same
-program as the third). The option needs what
-`XSPE_KIT_CC=xcc` needs, and the configure refuses the rest in the same
-words: `XSPE_TOOLS_CC=gcc is not one of: cc (the build's C compiler, ...),
-xcc (tools/xcc and tools/cbcaot)`, `XSPE_TOOLS_CC=xcc needs
+that xcc made (`tools_cc_built` checks it), and that xcc writes the same bytes
+as `xcc_cc` (`tools_cc_fixed`).
+
+A machine needs a C compiler that is already on it for what comes before xcc:
+`xcc_cc`, btil, ctil's first two stages, and `tools/cbcaot` with its runtimes,
+which ctil's second stage lowers (the same program as the third). A build whose
+`CMAKE_C_COMPILER` is an xcc has that one compiler for all, so `cc` is its
+default here and for the kit.
+
+The tools run on the machine that builds, so `XSPE_PLATFORM` does not matter to
+them. Where xcc cannot make them the configure stops and says so, and takes no
+other compiler by itself: `XSPE_TOOLS_CC=gcc is not one of: cc (the build's C
+compiler, ...), xcc (tools/xcc and tools/cbcaot)`, `XSPE_TOOLS_CC=xcc needs
 -DXSPE_BUILD_XCC=ON (given OFF)`, and `XSPE_TOOLS_CC=xcc needs tools/cbcaot,
-which builds on x86-64 with the unix resolute; this build is aarch64,
-XSPE_PLATFORM=unix` (`tools_cc_*` in `tests/xcc/kitcc.cmake`).
+which builds on x86-64, AArch64, or RISC-V 64 ...; this build is ppc64le`
+(`tools_cc_*` in `tests/xcc/kitcc.cmake`). A cross build makes them in a
+project of its own for the machine that builds
+([ctil.md, "Cross builds"](ctil.md#cross-builds)).
+
+A ctil that xcc made has no GPU plans, for xcc's C library opens no shared
+library: `XSPE_CTIL_GPU_CAL` needs `cc`. Both tools are slower than the ones of
+`cc`: xcc takes about 2.5 times the processor time on the same input. A clean
+build of the tools takes 431 s of processor time and 1.5 GiB, where `cc` takes
+116 s and 0.4 GiB (Ryzen 5 7500F, no cache).
 
 ```sh
-cmake -S . -B build-tools-xcc -G Ninja -DXSPE_BUILD_XCC=ON -DXSPE_TOOLS_CC=xcc && cmake --build build-tools-xcc
+cmake -S . -B build-cc -G Ninja -DXSPE_TOOLS_CC=cc && cmake --build build-cc --target kit    # the build's C compiler
 ```
 
 ### The GPU a run opens

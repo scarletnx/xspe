@@ -517,14 +517,13 @@ naming the one it lacks.
 
 xcc's own C and its library are a program it lowers whole (no name left to
 the host), so `xcc --native --exe` makes an image of xcc, and `cbcaot` and
-the runtime make that image an xcc of its own. `xcc_self` builds it and has
-it compile the same files again: the second image is the first one's bytes,
-the bootstrap's fixed point (a compiler right about its own C gives the
-same words whichever compiler built it). `xcc_selfexe` builds xcc with
-`xcc -o` and no system cc: that executable links a program of its own
-(`tests/xcc/process.c`) that runs, and makes the build's xcc's image of it.
-`-DXSPE_TOOLS_CC=xcc` builds a
-tree's own xcc and ctil this way ([docs/run.md](../../docs/run.md#the-tools-compiler)).
+the runtime make that image an xcc of its own. Every build makes its xcc
+this way: the build's C compiler makes `xcc_cc`, and `xcc_cc` makes `xcc`
+(`XSPE_TOOLS_CC=xcc`, the default,
+[docs/run.md](../../docs/run.md#the-tools-compiler)). `tools_cc_fixed` has both
+compile a part of xcc's C with the library: the second image is the first one's
+bytes, the bootstrap's fixed point (a compiler right about its own C gives the
+same words whichever compiler built it).
 
 ## Limits of nesting
 
@@ -1067,8 +1066,8 @@ The aim: a dist (`tools/dist/dist.sh`) makes a kit where no `cc`, `gcc` or
   A compiler of the `PATH` that makes no program is named and passed over.
   With xcc it links with `-static`, xcc's own C library. A kit by xcc is made
   and run on x86-64 Linux and x86-64 Windows (using the bundled `sdk/`
-  headers and import libraries); on arm64 Linux it stops at btil (#4436), and
-  macOS has not been tried. The build knows
+  headers and import libraries); on arm64 Linux it stops at btil (#4436), and on
+  macOS the configure stops ("Not done", below). The build knows
   xcc by its `--version` as `XCC` (`cmake/xccid.cmake`'s id).
 - `dist.sh` puts `cbcaot`, its runtime `cbcaot_exe` and the library (`libc/`)
   beside xcc for x86-64 and arm64 on Linux, Windows and macOS (its head names

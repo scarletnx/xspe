@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# ctil for the building machine, the project a cross build makes with the building machine's C compiler
-# (tools/ctil/host.cmake, docs/ctil.md "Cross builds"): tools/ctil as the native build makes it, its three
+# ctil for the building machine, the project a cross build with XSPE_TOOLS_CC=cc makes with the building machine's C
+# compiler (tools/ctil/host.cmake, docs/ctil.md "Cross builds"): tools/ctil as the native build makes it, its three
 # stages, with the C options of the build's own (CMakeLists.txt) and none of its tests.
 cmake_minimum_required(VERSION 3.28)
 project(xspe_host_ctil LANGUAGES C)

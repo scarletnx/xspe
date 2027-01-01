@@ -183,9 +183,8 @@ if(COMMANDS)
         "cmake/lv2plat.cmake: get_target_property"
         "cmake/win32plat.cmake: get_target_property"
         "tools/ctil/host.cmake: externalproject_add"
-        # the kit's twin by xcc is the tests' (kit_twin), and XSPE_TOOLS_CC=xcc a developer's switch
+        # the kit's twin by xcc is the tests' (kit_twin)
         "cmake/kit.cmake: get_target_property"
-        "tools/ctil/CMakeLists.txt: get_target_property"
         # XSPE_BUILD_XMB_LISP: the Lisp menu as a program, which a kit is not
         "tools/gui/src/CMakeLists.txt: get_target_property"
         "tools/gui/src/files.cmake: block"

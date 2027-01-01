@@ -37,7 +37,7 @@ endif()
 string(TOLOWER "${XSPE_PREFIX}.${XSPE_MACHINE_ID}.${xspe_kit_model}.${XSPE_MODE}" XSPE_KIT_NAME)
 set(xspe_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
 # the compiler of kit.c: the build's (cc) or tools/xcc with tools/cbcaot (xcc)
-include(${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
+xspe_kit_cc_option()
 
 # a kit for Android takes the NDK's Vulkan alone (cmake/android.cmake set both entries, NOTFOUND where the NDK has
 # none): a NOTFOUND entry makes find_path and find_library search again, and they would take the building system's;
