@@ -9,11 +9,11 @@
 # same two values: xcc makes them as XSPE_KIT_CC=xcc makes the kit (cmake/toolscc.cmake), and every step after
 # runs those. tools/ctil and tools/xcc read it before this file says what it takes.
 #
-# xspe_cc_check(OPTION CC BUILD_XCC PROCESSOR PLATFORM WIN32 COMPILER [HOST]) stops the configure, naming the value
+# xspe_cc_check(OPTION CC BUILD_XCC PROCESSOR PLATFORM WIN32 COMPILER [HOST [APPLE]]) stops the configure, naming the value
 # given and what is accepted, where CC cannot build what OPTION (XSPE_KIT_CC or XSPE_TOOLS_CC) chooses for. Run
 # as a script it checks each of the two its -D values give the same way (tests/xcc/kitcc.cmake):
 #   cmake -DXSPE_KIT_CC=... | -DXSPE_TOOLS_CC=... [-DXSPE_BUILD_XCC=ON] -DPROCESSOR=x86_64 -DXSPE_PLATFORM=unix
-#         [-DWIN32=1] -DCOMPILER=<path> -P cmake/kitcc.cmake
+#         [-DWIN32=1] [-DAPPLE=1] -DCOMPILER=<path> -P cmake/kitcc.cmake
 # xspe_kit_cc_aot(OUT PROCESSOR PLATFORM WIN32): OUT true where tools/cbcaot/CMakeLists.txt builds it,
 # x86-64, AArch64, or RISC-V 64 with the unix resolute, or x86-64/AArch64 on Windows
 cmake_minimum_required(VERSION 3.28)
@@ -73,6 +73,11 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
         endif()
         message(FATAL_ERROR "${option}=xcc needs tools/cbcaot, which builds on x86-64, AArch64, or RISC-V 64 with the unix resolute or x86-64/AArch64 on Windows; "
             "this build is ${processor}, XSPE_PLATFORM=${platform}${on}. -D${option}=cc takes the build's C compiler, ${compiler}")
+    endif()
+    if(ARGV8)
+        # Mach-O's __PAGEZERO. xcc puts an object's address in one li, which has 31 bits of it, so no image goes higher
+        message(FATAL_ERROR "${option}=xcc: macOS gives a program none of its first 4 GiB, and that is where xcc's programs "
+            "have their image (tools/xcc/README.md, \"Not done\"). -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
     set(host "${ARGV7}")
     include(${xspe_kitcc_dir}/hostdefault.cmake)
@@ -180,7 +185,7 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     foreach(option XSPE_KIT_CC XSPE_TOOLS_CC)
         if(DEFINED ${option})
             xspe_cc_check(${option} "${${option}}" "${XSPE_BUILD_XCC}" "${PROCESSOR}" "${XSPE_PLATFORM}" "${_script_win32}"
-                "${COMPILER}" "${KIT_HOST}")
+                "${COMPILER}" "${KIT_HOST}" "${APPLE}")
             message(STATUS "${option}=${${option}}: taken")
         endif()
     endforeach()
@@ -200,7 +205,7 @@ endif()
 set_property(CACHE XSPE_KIT_CC PROPERTY STRINGS cc xcc)
 option(XSPE_XCC_SHARED_KIT "xcc links the kit as a shared library that a loader runs (--run-kit, the Android app's form)" OFF)
 xspe_cc_check(XSPE_KIT_CC "${XSPE_KIT_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"
-    "${WIN32}" "${CMAKE_C_COMPILER}" "${XSPE_HOST}")
+    "${WIN32}" "${CMAKE_C_COMPILER}" "${XSPE_HOST}" "${APPLE}")
 xspe_kit_cc_hosts_check("${XSPE_KIT_CC}" "${CMAKE_C_COMPILER_ID}" "${XSPE_GPU}" "${XSPE_AUDIO_HOST_IS}"
     "${XSPE_WINDOW_HOST_IS}" "${XSPE_INPUT_HOST_IS}" "${XSPE_MEDIA_HOST_IS}" "${XSPE_ON_WINDOWS}"
     "${XSPE_XCC_SHARED_KIT}")
@@ -208,14 +213,14 @@ set(XSPE_TOOLS_CC cc CACHE STRING
     "the compiler of xcc and ctil: cc (the build's C compiler) or xcc (tools/xcc and tools/cbcaot), slower yet")
 set_property(CACHE XSPE_TOOLS_CC PROPERTY STRINGS cc xcc)
 xspe_cc_check(XSPE_TOOLS_CC "${XSPE_TOOLS_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"
-    "${WIN32}" "${CMAKE_C_COMPILER}")
+    "${WIN32}" "${CMAKE_C_COMPILER}" "" "${APPLE}")
 if(XSPE_TOOLS_CC STREQUAL "xcc")
     message(STATUS "XSPE_TOOLS_CC=xcc: xcc and ctil are built by xcc, through tools/cbcaot")
 endif()
 xspe_kit_cc_aot(xspe_kit_cc_aot_here "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}" "${WIN32}")
 xspe_default_host(xspe_kit_cc_writes "${CMAKE_SYSTEM_PROCESSOR}")
-if(NOT XSPE_HOST STREQUAL xspe_kit_cc_writes)
-    set(xspe_kit_cc_aot_here OFF)  # a kit for another CPU: no twin of it by cbcaot either
+if(APPLE OR NOT XSPE_HOST STREQUAL xspe_kit_cc_writes)
+    set(xspe_kit_cc_aot_here OFF)  # macOS, or a kit for another CPU: no twin of it by cbcaot either
 endif()
 xspe_kit_cc_cbcaot_target(xspe_cbcaot_host_target "${CMAKE_SYSTEM_PROCESSOR}")
 xspe_kit_cc_obj_format(xspe_cbcaot_obj_format "${XSPE_PLATFORM}" "${APPLE}" "${WIN32}")
