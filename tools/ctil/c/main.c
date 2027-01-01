@@ -645,6 +645,8 @@ void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *
 			opt->emit_parts = opt_count(a, v, 1, 64), i++;
 		else if (!strcmp(a, "--emit-parts-stable"))
 			opt->emit_parts_stable = 1;
+		else if (!strcmp(a, "--emit-cbc"))
+			opt->emit_cbc = 1;
 		else if (!strcmp(a, "--no-inline-shared"))
 			opt->no_inline_shared = 1;
 		else if (v && !strcmp(a, "--word-bits"))
@@ -866,6 +868,11 @@ static int run(int argc, char **argv)
 			res = engine ? "" : "unix"; /* an engine runs inside ctil: no resolute */
 		if (engine && ctil_opt.emit_parts > 1) {
 			fprintf(stderr, "ctil: --emit-parts %ld cannot be used with --engine %s\n", ctil_opt.emit_parts, engine);
+			return 2;
+		}
+		if (ctil_opt.emit_cbc && (engine || ctil_opt.emit_parts > 1)) {
+			fprintf(stderr, "ctil: --emit-cbc makes one image of a program: not with --engine nor --emit-parts %ld\n",
+				ctil_opt.emit_parts);
 			return 2;
 		}
 		plan = ctil_parse_load_plan(argc - i, argv + i, 0);

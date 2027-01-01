@@ -770,6 +770,7 @@ struct ctil_opts {
 	long profile_us;         /* --profile-us N: the samples' interval that ctil asks, microseconds (0: 1000) */
 	long emit_parts;         /* --emit-parts N: split lowered C into N parallel translation units (<=1: single file) */
 	int emit_parts_stable;   /* --emit-parts-stable: deterministic hash partitioning across parts for incremental builds */
+	int emit_cbc;            /* --emit-cbc: --emit's file is an image of C bitcode, not C (cbchost.c) */
 	int no_inline_shared;    /* --no-inline-shared: keep small function bodies out of <stem>_shared.h */
 	const char *emit_out_path; /* --emit's output path (for --emit-parts sibling files) */
 	const char *emit_host_h; /* --emit-host-h FILE: companion C header for DEFINE-HOST-VAR layouts and externs */

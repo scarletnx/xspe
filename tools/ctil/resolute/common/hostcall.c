@@ -6,7 +6,10 @@
  */
 #define CTIL_HOST_CALLS_HERE 1
 #include "ctilrt.h"
+#include <errno.h>
 #include CTIL_HOST_CALLS_H   /* the kit's runtimes' headers, one #include a line */
+
+int *CTIL_N(errno_at)(void) { return &errno; }
 
 /* the quotient and the remainder of 128 bits by halves: a C bitcode call passes no struct by value */
 void CTIL_N(div128_at)(uint64_t *to, uint64_t al, uint64_t ah, uint64_t bl, uint64_t bh, int sgn, int kind)

@@ -117,7 +117,7 @@
   (fat +cb-fns+ (unsigned-byte 64)) (fhost +cb-fns+)
   (npar) (par +cb-params+)
   ;; what of the host's the generator calls itself
-  (fn-trap) (fn-memcpy) (fn-div128)
+  (fn-trap) (fn-memcpy) (fn-div128) (fn-errno)
   ;; the function that runs before all others, 0 for none
   (fn-first)
   ;; the function that is made: its number, its nodes, its variables, its labels
@@ -136,7 +136,7 @@
 
 ;;; ---- stopping -----------------------------------------------------------------------------------
 
-;; why: what is wrong, whose name CB-FAIL-ARG has. tools/ctil/c/cbchost.c has the sentences
+;; why: what is wrong, whose name CB-FAIL-ARG has. cbccore.lisp has the sentences
 (cb-enum "CBF" 1
   full                                  ; a capacity, its number in the argument
   form                                  ; a form of the text that the reader does not know

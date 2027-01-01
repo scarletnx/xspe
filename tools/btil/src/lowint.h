@@ -297,5 +297,6 @@ int classify_valloc_globals(sbuf *z_out);
 void emit_valloc_arena_decls(FILE *out, int narenas, int is_shared);
 void emit_valloc_arena_defs(FILE *out, int narenas, int is_part0, sbuf *valloc_ginit);
 void entry_functions(lowered *p, int arena);
+void emit_declarations(FILE *out, lowered *p);
 
 #endif

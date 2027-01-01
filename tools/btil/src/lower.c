@@ -6587,19 +6587,10 @@ void entry_functions(lowered *p, int arena)
 	}
 }
 
-/* the program P as one C file, into FINAL */
-static void emit_program(FILE *final, lowered *p)
+/* what stands before the functions of the program P: its structs, the functions' types and its globals */
+void emit_declarations(FILE *out, lowered *p)
 {
-	int arena = p->engine ? classify_engine_arena(&p->ginit) : 0;
-	FILE *out = ctil_tmpfile();
 	spec *s;
-	if (!out)
-		ctil_error(ABSENT, "cannot make a temporary file");
-	p->n_valloc_arenas = !p->engine ? classify_valloc_globals(&p->valloc_ginit) : 0;
-	entry_functions(p, arena);
-	setvbuf(out, NULL, _IOFBF, 262144);
-	setvbuf(final, NULL, _IOFBF, 262144);
-	emit_preamble(out, p->resolutes, p->engine);
 	fputs(structs_out.p ? structs_out.p : "", out);
 	/* the entries first: lowered code may take their addresses */
 	fputs(p->protos.p ? p->protos.p : "", out);
@@ -6621,6 +6612,22 @@ static void emit_program(FILE *final, lowered *p)
 	pass_constructor(out, &p->ginit);
 	fprintf(out, "\n");
 	emit_state(out);
+}
+
+/* the program P as one C file, into FINAL */
+static void emit_program(FILE *final, lowered *p)
+{
+	int arena = p->engine ? classify_engine_arena(&p->ginit) : 0;
+	FILE *out = ctil_tmpfile();
+	spec *s;
+	if (!out)
+		ctil_error(ABSENT, "cannot make a temporary file");
+	p->n_valloc_arenas = !p->engine ? classify_valloc_globals(&p->valloc_ginit) : 0;
+	entry_functions(p, arena);
+	setvbuf(out, NULL, _IOFBF, 262144);
+	setvbuf(final, NULL, _IOFBF, 262144);
+	emit_preamble(out, p->resolutes, p->engine);
+	emit_declarations(out, p);
 	for (s = specs; s; s = s->next) {
 		if (s->par)
 			fputs(s->par, out);

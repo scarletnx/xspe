@@ -397,6 +397,7 @@ int leaf_same(L a, L b, lt *t);
 int core_list_has(const char *varname, L sym);
 int core_alist_u32(const char *varname, L sym, uint32_t *out);
 void emit_parts(FILE *out, lowered *p);
+void cbc_program(FILE *out, lowered *p, const char *externs); /* cbchost.c */
 void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *gi);
 void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv, gpu_loop_info *gi,
 			 const pfacts *pf, uint64_t gpu_launch, uint64_t gpu_per, uint64_t gpu_lat, uint64_t cpu_per,

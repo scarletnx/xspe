@@ -432,6 +432,11 @@ static void parse_one_job(mux_job *j, int idx, const str_vec *global_opts, const
 					idx, j->opt.emit_parts, j->engine);
 				exit(2);
 			}
+			if (j->opt.emit_cbc && (j->engine || j->opt.emit_parts > 1)) {
+				fprintf(stderr, "ctil: --mux: job %d: --emit-cbc makes one image of a program: not with --engine nor "
+						"--emit-parts %ld\n", idx, j->opt.emit_parts);
+				exit(2);
+			}
 			snprintf(j->mode_key, sizeof j->mode_key, "emit%s%.80s%s", j->engine ? " --engine " : "",
 				 j->engine ? j->engine : "", j->opt.emit_host_h ? " --emit-host-h" : "");
 		} else if ((!strcmp(tmp.v[1], "--cbc") || !strcmp(tmp.v[1], "--cbc-native")) && targc >= 3) {
@@ -566,7 +571,8 @@ static void parse_one_job(mux_job *j, int idx, const str_vec *global_opts, const
 			} else if (!strcmp(a, "--time") || !strcmp(a, "--gc-stats") || !strcmp(a, "--indep-debug") ||
 				   !strcmp(a, "--recognise") || !strcmp(a, "--multi-target") ||
 				   !strcmp(a, "--plan-debug") || !strcmp(a, "--gpu-plan") || !strcmp(a, "--gpu-stats") ||
-				   !strcmp(a, "--emit-parts-stable") || !strcmp(a, "--no-inline-shared")) {
+				   !strcmp(a, "--emit-parts-stable") || !strcmp(a, "--no-inline-shared") ||
+				   !strcmp(a, "--emit-cbc")) {
 				sv_push(&j->cmd_argv, xstrdup(a));
 			}
 		}
@@ -1436,7 +1442,8 @@ int ctil_mux_run(int argc, char **argv)
 					!strcmp(argv[i], "--indep-debug") || !strcmp(argv[i], "--recognise") ||
 					!strcmp(argv[i], "--multi-target") || !strcmp(argv[i], "--plan-debug") ||
 					!strcmp(argv[i], "--gpu-plan") || !strcmp(argv[i], "--gpu-stats") ||
-					!strcmp(argv[i], "--emit-parts-stable") || !strcmp(argv[i], "--no-inline-shared"))) {
+					!strcmp(argv[i], "--emit-parts-stable") || !strcmp(argv[i], "--no-inline-shared") ||
+					!strcmp(argv[i], "--emit-cbc"))) {
 			sv_push(&global_opts, argv[i]);
 			i++;
 		} else
