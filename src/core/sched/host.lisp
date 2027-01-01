@@ -1418,15 +1418,16 @@
    notice (label, semaphore, reference, or report). Grant ready CPU threads and short-deadline
    timed sleepers (deadline <= NOW + CAP-US) one turn of INSNS guest instructions before the next
    periodic handler invocation. Never shifts the clock or periodic timestamps, and never extends an
-   already-active deferral cap. The cap belongs to the handler that waits: once one has waited, a window
-   that expired or whose grants are all taken is not opened anew until that handler was let run."
+   already-active deferral cap. The cap belongs to the handler that waits: a later window ends by the end
+   of the first one it waited in, and past that none is opened until the handler was let run."
   (declare (type (unsigned-byte 64) now cap-us insns) (type (unsigned-byte 32) nslots exclude-slot))
   (when (and (sched-host-mode-p) (> cap-us 0) (> insns 0)
-             (or (= *sched-notice-waited-this* 0)
-                 (and (/= *sched-notice-defer-until* 0) (> *sched-notice-defer-until* now))))
+             (or (= *sched-notice-handler-until* 0) (< now *sched-notice-handler-until*)))
     (when (and (/= *sched-notice-defer-until* 0) (<= *sched-notice-defer-until* now))
       (sched-notice-reset))
-    (let ((cap (if (= *sched-notice-defer-until* 0) (+ now cap-us) *sched-notice-defer-until*))
+    (let ((cap (cond ((/= *sched-notice-defer-until* 0) *sched-notice-defer-until*)
+                     ((= *sched-notice-handler-until* 0) (+ now cap-us))
+                     (t (min (+ now cap-us) *sched-notice-handler-until*))))
           (ins (min insns 255))
           (armed nil))
       (declare (type (unsigned-byte 64) cap ins))
@@ -1470,10 +1471,10 @@
    once every granted thread has taken its turn or the cap is reached."
   (declare (type (unsigned-byte 64) now) (type (unsigned-byte 32) nslots exclude-slot))
   (when (or (not (sched-host-mode-p)) (= *sched-notice-defer-until* 0))
-    (setq *sched-notice-waited-this* 0)   ; the handler runs now
+    (setq *sched-notice-handler-until* 0)   ; the handler runs now
     (return-from sched-periodic-handler-defer-p nil))
   (when (>= now *sched-notice-defer-until*)
-    (when (/= *sched-notice-waited-this* 0)
+    (when (/= *sched-notice-handler-until* 0)
       (setq *sched-notice-capped* (+ *sched-notice-capped* 1)))
     (sched-notice-reset)
     (return-from sched-periodic-handler-defer-p nil))
@@ -1503,8 +1504,8 @@
                 (t
                  (sched-notice-clear i))))))))
     (if waiting
-        (when (= *sched-notice-waited-this* 0)
-          (setq *sched-notice-waited-this* 1
+        (when (= *sched-notice-handler-until* 0)
+          (setq *sched-notice-handler-until* *sched-notice-defer-until*
                 *sched-notice-waited* (+ *sched-notice-waited* 1)))
         (sched-notice-reset))
     waiting))
