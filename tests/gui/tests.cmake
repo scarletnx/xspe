@@ -188,6 +188,9 @@ xspe_lower_test(gui_art ${gui_art_in})
 set(gui_cue_tracks_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GUI} ${CMAKE_CURRENT_LIST_DIR}/cue_tracks.lisp)
 xspe_eval_test(gui_cue_tracks ${gui_cue_tracks_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_test(gui_cue_tracks ${gui_cue_tracks_in})
+set(gui_pad_reach_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/pad_reach.lisp)
+xspe_eval_test(gui_pad_reach ${gui_pad_reach_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_test(gui_pad_reach ${gui_pad_reach_in})
 if(NOT CMAKE_CROSSCOMPILING)
     add_executable(gui_c_messages_bin ${CMAKE_CURRENT_LIST_DIR}/c_messages.c
         ${PROJECT_SOURCE_DIR}/tools/gui/ftlay.c

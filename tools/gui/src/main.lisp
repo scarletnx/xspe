@@ -176,7 +176,7 @@
    3DS top-screen radial card, page scrubber, applet strip / M3 nav tab, HOME square tile,
    or flat-row item. A setting that changes is kept by a press on it and dropped elsewhere."
   (declare (type xmb ui) (type u32 x y))
-  (setq *bar-focus* 0)
+  (setq *bar-focus* 0 *bar-ctl* 0)
   (let ((px (/ (* (float x 1d0) (float *cv-w* 1d0)) 1000d0)) (py (/ (* (float y 1d0) (float *cv-h* 1d0)) 1000d0))
         (panel (ui-panel ui)) (c (cat-now ui)))
     (declare (type double-float px py) (type u32 panel c))
@@ -490,7 +490,7 @@
                  (or (and (>= px (float *step-lx0* 1d0)) (< px (float *step-lx1* 1d0)))
                      (and (>= px (float *step-rx0* 1d0)) (< px (float *step-rx1* 1d0)))))
             (let ((is-l (< px (float *step-lx1* 1d0))))
-              (when (if is-l (logbitp 0 *step-caps*) (logbitp 1 *step-caps*))
+              (when (if is-l (logbitp 1 *step-caps*) (logbitp 2 *step-caps*))
                 (setq kind (if is-l hover-step-l hover-step-r) idx 0 shape win-cursor-pointer))))
            ;; 3. HOME Grid zoom [-] / [+]
            ((and (= 0 (ui-ed-act ui)) (> *zoom-sz* 0)
@@ -719,7 +719,7 @@
       (let ((key (host-key-event)))
         (declare (type u32 key))
         (unless (logbitp 16 key) (return))
-        (setq had-key 1 *pad-input* 0 *bar-focus* 0)
+        (setq had-key 1 *pad-input* 0 *bar-focus* 0 *bar-ctl* 0)
         (when (/= *system* (system-number "android")) (setq *touch-input* 0))
         (xmb-event ui (ldb (byte 16 0) key))
         (when (/= 0 (ui-quit ui)) (return))))
@@ -749,7 +749,7 @@
               ((logbitp 14 edge) (setq *pad-input* 1) (xmb-event ui 40))
               (t (xmb-pointer-kind ui down kind tx ty))))
       (when (or (/= wdx 0) (/= wdy 0))
-        (setq *pad-input* 0 *bar-focus* 0)
+        (setq *pad-input* 0 *bar-focus* 0 *bar-ctl* 0)
         (when (/= *system* (system-number "android")) (setq *touch-input* 0))
         (xmb-wheel ui wdx wdy))
       (xmb-hover ui hin hx hy)
