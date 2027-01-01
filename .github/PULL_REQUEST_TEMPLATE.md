@@ -14,6 +14,15 @@ Small: REASON
 ## Verification
 
 <!--
+Keep one of these lines: what compiled the kit and the build's own tools (ctil, xcc) for the results below. xcc is the
+default of both (#6851); another compiler takes its version and why it was needed. `none` is for a change that builds nothing.
+Compiler: xcc
+Compiler: clang 23.1.6 (WHY)
+Compiler: xcc kit, clang 23.1.6 tools (WHY)
+Compiler: none (WHY)
+-->
+
+<!--
 Paste the exact commands run and their observed results/counts (build, ctest, affected-tests.py, or tools/ci checks).
 If this PR adds or changes a search, proof, or AST/IR walk, state its cold run time before and after with an empty search cache.
 Example:

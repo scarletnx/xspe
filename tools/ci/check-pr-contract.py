@@ -7,6 +7,8 @@ Checks a PR description against the repository's PR template so pull requests ca
   - Every required checklist item from .github/PULL_REQUEST_TEMPLATE.md present and signed off (- [x])
   - Zero unchecked checkboxes (- [ ]) anywhere outside fenced code blocks
   - A concrete justification for any N/A sign-off (and rejecting N/A on unconditional items)
+  - The compiler of the kit and of the build's tools (#6851): `Compiler: xcc`, or another one with its version and why,
+    `Compiler: clang 23.1.6 (WHY)`, or `Compiler: none (WHY)`. A pull request opened before COMPILER_LINE_SINCE is warned.
 
 Warns, and never fails, when the body has not exactly one line that says what the pull request is in the plan (#6078):
 `Plan: closes #N`, `Plan: part of #N`, `Feature: #N, extends FORM` or `Small: REASON`.
@@ -36,6 +38,14 @@ PLAN_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 PLAN_GROUP_RE = re.compile(r'\bplan group\b', re.IGNORECASE)  # it carries other pull requests, each with its own line
+
+# What compiled the kit and the build's tools for the results in the body (#6851). Asked of a pull request opened since
+# this moment (GitHub's created_at, UTC); an older one gets a warning, so that no open one turns red by itself.
+COMPILER_LINE_SINCE = '2027-01-02T00:00:00Z'
+COMPILER_LINE_RE = re.compile(r'^\s*(?:[-*+]\s+)?compilers?:\s*(.*?)\s*$', re.IGNORECASE)
+COMPILER_OTHER_RE = re.compile(r'(?<![\w-])(?:clang(?:\+\+|-cl)?|gcc|g\+\+|cc|c\+\+|cl|msvc|icx|tcc|none)(?![\w+])', re.IGNORECASE)
+COMPILER_WHY_RE = re.compile(r'\(\s*[^\s()]+\s+[^\s()]+[^()]*\)')
+COMPILER_FORMS = '`Compiler: xcc`, `Compiler: clang 23.1.6 (WHY)` or `Compiler: none (WHY)`'
 
 REQUIRED_SECTIONS = (
     'summary',
@@ -405,6 +415,29 @@ def check_plan_line(body_text, pr_title=None):
     return what + ': `Plan: closes #N`, `Plan: part of #N`, `Feature: #N, extends FORM` or `Small: REASON`'
 
 
+def check_compiler_line(body_text):
+    """What is wrong with the line that names the compiler, else None."""
+    plain = re.sub(r'[`*]{1,3}(?=\w|:|\s|$)|(?<=\w)[`*]{1,3}', '', filter_markdown(body_text or '', keep_fences=False))
+    values = [m.group(1) for m in map(COMPILER_LINE_RE.match, plain.split('\n')) if m]
+    if not values:
+        return f'no line names the compiler of the kit and of the tools (#6851): {COMPILER_FORMS}'
+    for value in values:
+        outside = re.sub(r'\([^()]*\)', ' ', value)
+        others = COMPILER_OTHER_RE.findall(outside)
+        if not others and re.match(r'xcc\b', value, re.IGNORECASE):
+            continue
+        if not others and not re.search(r'\w', outside):
+            what = 'names none'
+        elif not COMPILER_WHY_RE.search(value):
+            what = 'does not say in parentheses why it is not xcc'
+        elif [o.lower() for o in others] != ['none'] and not re.search(r'\d', outside):
+            what = "does not give the compiler's version"
+        else:
+            continue
+        return f'the line for the compiler (#6851) {what}: {value[:80]!r}; write {COMPILER_FORMS}'
+    return None
+
+
 def format_summary(failures, *, pr_number=None, pr_title=None):
     header = '## PR Contract Check'
     if pr_number is not None:
@@ -449,6 +482,7 @@ def main(argv=None):
 
     pr_number = None
     pr_title = None
+    opened = None  # a body from a file is one to be opened
     if args.event_path:
         event_path = Path(args.event_path)
         if not event_path.is_file():
@@ -462,6 +496,7 @@ def main(argv=None):
         body_text = pr.get('body') or ''
         pr_number = pr.get('number')
         pr_title = pr.get('title')
+        opened = pr.get('created_at')
     else:
         if args.body_file == '-':
             body_text = sys.stdin.read()
@@ -478,11 +513,18 @@ def main(argv=None):
         print(f'check-pr-contract: invalid template: {exc}', file=sys.stderr)
         return 2
 
+    warnings = [('Plan line', check_plan_line(body_text, pr_title))]
+    compiler = check_compiler_line(body_text)
+    if compiler and opened and opened < COMPILER_LINE_SINCE:
+        warnings.append(('Compiler line', f'{compiler} (asked of those opened since {COMPILER_LINE_SINCE})'))
+    elif compiler:
+        failures.append(compiler)
+
     report = format_summary(failures, pr_number=pr_number, pr_title=pr_title)
-    warning = check_plan_line(body_text, pr_title)
-    if warning:
-        report += f'\nWARNING, not a failure: {warning}.\n'
-        print(('::warning title=Plan line::' if args.event_path else 'WARNING: ') + warning)
+    for title, warning in warnings:
+        if warning:
+            report += f'\nWARNING, not a failure: {warning}.\n'
+            print((f'::warning title={title}::' if args.event_path else 'WARNING: ') + warning)
     if args.summary_file:
         with open(args.summary_file, 'a', encoding='utf-8') as fh:
             fh.write(report)

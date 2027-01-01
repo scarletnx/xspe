@@ -120,6 +120,11 @@ benchmarks live in `.claude/rules/`.
     user data or hang a machine.
   - After a rebase without a conflict, run no test again. After a conflict, run the tests of the files in conflict.
   - `docs/tests.md`, "Who can test on what", tells whom to ask for hardware. Do not build the same kit two times.
+- **Name the compiler in each pull request and issue (#6851).** xcc is the default for the kit and its tools.
+  Write one of these lines under `Verification` in a PR. Write it also in an issue about a build or a run.
+  - `Compiler: xcc`
+  - `Compiler: clang 23.1.6 (REASON)` for a different compiler. Give its version and the reason.
+  - `Compiler: none (REASON)` for a change that builds nothing.
 - **Read [docs/project/landing.md](docs/project/landing.md) for how a change lands.** The reader writes `lands at <commit>` and adds `train-next`. The train
   takes it at once.
   - Plan searches read `src/isel/`, most of `src/core/`, the descriptions in `src/isa/` and ctil.

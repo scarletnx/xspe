@@ -33,6 +33,7 @@ def make_valid_body(
     *,
     summary='Add enforceable PR sign-off template and CI contract checker for xspe.',
     verification=(
+        'Compiler: xcc\n'
         '- `cmake --build build --target ctil kit` — exit 0\n'
         '- `python3 tools/ci/affected-tests.py --build build origin/main...HEAD` — 4 affected tests\n'
         '- `ctest --test-dir build -j12 -R "^(ci_check_pr_contract|ci_check_sys)$" --output-on-failure` — 2/2 passed, 0 timeouts\n'
@@ -128,6 +129,66 @@ def test_plan_line():
             errors.append(f'FAIL plan line, {name}: it must not fail the contract')
     if check_pr_contract.check_plan_line(make_valid_body(), '[plan-group] Plan Group 42: #1, #2'):
         errors.append('FAIL plan line: a plan group carries other pull requests and gets no warning')
+    return errors
+
+
+def test_compiler_line():
+    """the line for the compiler: xcc, or another one with its version and why"""
+    errors = []
+    results = '- `ninja -C build kit` - exit 0'
+    good = (
+        'Compiler: xcc',
+        '**Compiler:** xcc',
+        '- `Compiler: xcc`',
+        'Compiler: xcc (kit and tools, x86-64 and arm64)',
+        'Compiler: clang 23.1.6 (the kit of this target has no object format in cbcaot yet)',
+        'Compiler: xcc kit, clang 23.1.6 tools (a build tree from before the change)',
+        'Compiler: MSVC 19.44 (the host library is C++)',
+        'Compiler: none (only documents change)',
+        'Compiler: xcc\nCompiler: clang 23.1.6 (the other side of the chart)',
+    )
+    bad = (
+        ('no line', '', 'no line names'),
+        ('nothing named', 'Compiler:', 'names none'),
+        ('a reason alone', 'Compiler: (as always here)', 'names none'),
+        ('no reason', 'Compiler: clang 23.1.6', 'does not say in parentheses why'),
+        ('the form as it stands', 'Compiler: clang 23.1.6 (WHY)', 'does not say in parentheses why'),
+        ('no version', 'Compiler: clang (what the machine has)', "does not give the compiler's version"),
+        ('xcc and another one', 'Compiler: xcc kit, clang 23.1.6 tools', 'does not say in parentheses why'),
+        ('none without a reason', 'Compiler: none', 'does not say in parentheses why'),
+        ('one of two', 'Compiler: xcc\nCompiler: gcc 16', 'does not say in parentheses why'),
+        ('in a comment only', '<!--\nCompiler: xcc\n-->', 'no line names'),
+        ('in a fence only', '```\nCompiler: xcc\n```', 'no line names'),
+    )
+    for line in good:
+        got = check_pr_contract.check_compiler_line(make_valid_body(verification=f'{line}\n\n{results}'))
+        if got:
+            errors.append(f'FAIL compiler line {line!r}: {got!r}')
+    for name, line, want in bad:
+        got = check_pr_contract.check_compiler_line(make_valid_body(verification=f'{line}\n\n{results}'))
+        if not got or want not in got:
+            errors.append(f'FAIL compiler line, {name}: expected {want!r}, got {got!r}')
+
+    # by the day the pull request was opened: an older one passes with a warning, a newer one and a body file fail
+    body = make_valid_body(verification=results)
+    with tempfile.TemporaryDirectory() as tmp:
+        for opened, rc, want in (
+            ('2026-12-31T23:59:59Z', 0, '::warning title=Compiler line::no line names'),
+            (check_pr_contract.COMPILER_LINE_SINCE, 1, 'FAIL: no line names'),
+            (None, 1, 'FAIL: no line names'),
+        ):
+            event = Path(tmp) / 'event.json'
+            event.write_text(json.dumps({'pull_request': {'number': 1, 'body': body, 'created_at': opened}}), encoding='utf-8')
+            source = ['--event-path', str(event)] if opened else ['--body-file', '-']
+            done = subprocess.run(
+                [sys.executable, '-B', str(CHECK_PATH), *source, '--template', str(TEMPLATE_PATH)],
+                input=body,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if done.returncode != rc or want not in done.stdout:
+                errors.append(f'FAIL compiler line, opened {opened}: rc={done.returncode} out={done.stdout!r} err={done.stderr!r}')
     return errors
 
 
@@ -374,6 +435,7 @@ def main():
 
     failures = [msg for msg in cases if msg]
     failures.extend(test_plan_line())
+    failures.extend(test_compiler_line())
     failures.extend(test_cli())
 
     if failures:
@@ -381,7 +443,7 @@ def main():
             print(msg)
         return 1
 
-    print(f'OK: {len(cases)} contract cases + the plan line + 4 CLI checks')
+    print(f'OK: {len(cases)} contract cases + the plan line + the compiler line + 4 CLI checks')
     return 0
 
 

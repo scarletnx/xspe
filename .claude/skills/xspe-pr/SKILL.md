@@ -95,6 +95,8 @@ gh pr ready -R scarletnx/xspe
 
 - [ ] The branch has no merge commit: `git log --merges origin/main..HEAD` prints nothing.
 - [ ] The tests of the area ran, and the body lists them with their results.
+- [ ] The body names the compiler of the kit and of the tools (`Compiler: xcc`, or the version and the reason of a
+      different compiler). `tools/ci/check-pr-contract.py --body-file $SCRATCH/pr.md` passes.
 - [ ] The `-L golden` tests from `tools/ci/affected-tests.py` and the tests of the changed files ran in one `ctest -j12` job, with no new failure or timeout.
 - [ ] Each golden file that the change moved is in the pull request. A pull request must not merge while one is out
       of date.
