@@ -666,8 +666,13 @@
 (defact a-sa-value (setq v (need-value 0 *v*)) (ast-rewind mn0 ml0 ms0))
 (defact a-sa-msg
   (when (/= (tkk (ps i)) +ck-str+) (perr "static_assert's message is a string"))
-  (setq mtok (+ (ps tb0) (ps i)) mlen (min (tk len mtok) 120))
-  (setf (ps i) (+ (ps i) 1)))
+  ;; a message of several literals, which are one (C23 5.1.1.2, phase 6): the longest is said
+  (loop while (= (tkk (ps i)) +ck-str+)
+        do (let ((piece (+ (ps tb0) (ps i))))
+             (declare (type (unsigned-byte 32) piece))
+             (when (or (= mtok 0) (> (min (tk len piece) 120) mlen))
+               (setq mtok piece mlen (min (tk len piece) 120))))
+           (setf (ps i) (+ (ps i) 1))))
 (defact a-sa-check
   (when (= v 0)
     (setf (ps i) t0)

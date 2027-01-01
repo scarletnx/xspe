@@ -408,3 +408,17 @@ execute_process(
 if(NOT rc EQUAL 0 OR NOT out_bo_r MATCHES "bigout=aj")
     message(FATAL_ERROR "bigout binary failed (${rc}): '${out_bo_r}' '${err_bo_r}'")
 endif()
+
+# a literal of several lines, each but the last ending in a backslash, with either line end, is the one that
+# translation phase 2 makes of it (C23 5.1.1.2); the lines after it keep their numbers; by a file and by its object
+file(WRITE ${OUT}/splice.c "extern int printf(const char *, ...);\n#define S(x) #x\n#define M \"m\\\n\\tm\"\n\
+_Static_assert(1, \"a (\" \"b\" \")\");\nint main(void) {\n  static const char *s = \"a\\n\\\n\\tb\\\"\\\r\nc\";\n  int n = 'x\\\n', l = __LINE__;\n\
+  printf(\"%s|%s|%s|%d %d %d\\n\", s, S(\"q\\\nr\"), M, n, l, (int)sizeof \"d\\\ne\");\n  return 0;\n}\n")
+execute_process(COMMAND "${XCC}" -c -o "${OUT}/splice.o" "${OUT}/splice.c" RESULT_VARIABLE rc ERROR_VARIABLE e)
+foreach(in c o)
+    execute_process(COMMAND "${XCC}" -o "${OUT}/splice_${in}" "${OUT}/splice.${in}" RESULT_VARIABLE rc ERROR_VARIABLE e)
+    execute_process(COMMAND "${OUT}/splice_${in}" RESULT_VARIABLE run OUTPUT_VARIABLE o)
+    if(NOT rc EQUAL 0 OR NOT run EQUAL 0 OR NOT o STREQUAL "a\n\tb\"c|\"qr\"|m\tm|120 11 3\n")
+        message(FATAL_ERROR "splice.${in}: ${rc} ${e}, ${run}: '${o}'")
+    endif()
+endforeach()

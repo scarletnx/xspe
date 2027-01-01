@@ -529,8 +529,8 @@
                     (when (< p end) (setq p (+ p 2)))
                     (setq space 1))
                    (t
-                    (let ((st p) (kind +ck-punct+) (i (+ dst0 cnt)))
-                      (declare (type (unsigned-byte 32) st kind i))
+                    (let ((st p) (kind +ck-punct+) (i (+ dst0 cnt)) (spliced 0))
+                      (declare (type (unsigned-byte 32) st kind i spliced))
                       (setq cnt (+ cnt 1))
                       (setf (tk kind i) 0 (tk fl i) 0 (tk file i) 0 (tk off i) 0 (tk len i) 0
                             (tk line i) 0 (tk col i) 0 (tk sym i) 0)
@@ -565,7 +565,11 @@
                              (declare (type (unsigned-byte 32) q))
                              (setq p (+ p 1))
                              (loop while (and (< p end) (/= (ch 0) q) (/= (ch 0) 10))
-                                   do (when (and (= (ch 0) 92) (/= (ch 1) 0)) (setq p (+ p 1)))
+                                   do (when (and (= (ch 0) 92) (/= (ch 1) 0))
+                                        (setq p (+ p 1))
+                                        ;; a spliced line: unsplice takes it out of the token
+                                        (when (and (= (ch 0) 13) (= (ch 1) 10)) (setq p (+ p 1)))
+                                        (when (= (ch 0) 10) (setq line (+ line 1) lstart (+ p 1) spliced 1)))
                                       (setq p (+ p 1)))
                              (when (and (< p end) (= (ch 0) q)) (setq p (+ p 1)))
                              (setq kind (if (= q 34) +ck-str+ +ck-char+))))
@@ -582,6 +586,7 @@
                             (setf (tk sym i) (sym-intern-scr s (- p st))
                                   (tx nscr) s)))
                       (when (< i +t0+) (setf (tk o0 i) (tk line i)))
+                      (when (= spliced 1) (unsplice i))
                       (setq bol 0 space 0)))))))
     (when (= stream 1)
       (setf (pp f-end fr) end))
@@ -619,8 +624,8 @@
                     (when (< p end) (setq p (+ p 2)))
                     (setq space 1))
                    (t
-                    (let ((st p) (kind +ck-punct+) (i (tk-new reg)))
-                      (declare (type (unsigned-byte 32) st kind i))
+                    (let ((st p) (kind +ck-punct+) (i (tk-new reg)) (spliced 0))
+                      (declare (type (unsigned-byte 32) st kind i spliced))
                       (setf (tk file i) f (tk off i) (- p base) (tk line i) line (tk col i) (min 65535 (+ (- p lstart) 1))
                             (tk fl i) (logior (if (= bol 1) +ctf-bol+ 0) (if (= space 1) +ctf-space+ 0)))
                       (let ((quoted (or (and (or (= c 76) (= c 117) (= c 85)) (or (= (ch 1) 39) (= (ch 1) 34)))
@@ -651,7 +656,11 @@
                              (declare (type (unsigned-byte 32) q))
                              (setq p (+ p 1))
                              (loop while (and (< p end) (/= (ch 0) q) (/= (ch 0) 10))
-                                   do (when (and (= (ch 0) 92) (/= (ch 1) 0)) (setq p (+ p 1)))
+                                   do (when (and (= (ch 0) 92) (/= (ch 1) 0))
+                                        (setq p (+ p 1))
+                                        ;; a spliced line: unsplice takes it out of the token
+                                        (when (and (= (ch 0) 13) (= (ch 1) 10)) (setq p (+ p 1)))
+                                        (when (= (ch 0) 10) (setq line (+ line 1) lstart (+ p 1) spliced 1)))
                                       (setq p (+ p 1)))
                              (when (and (< p end) (= (ch 0) q)) (setq p (+ p 1)))
                              (setq kind (if (= q 34) +ck-str+ +ck-char+))))
@@ -669,6 +678,7 @@
                             (setf (tk sym i) (sym-intern-scr s (- p st))
                                   (tx nscr) s)))
                       (when (< i +t0+) (setf (tk o0 i) (tk line i)))
+                      (when (= spliced 1) (unsplice i))
                       (setq bol 0 space 0)))))))
     first))
 
@@ -747,6 +757,22 @@
                   ((and (> n 0) (= c 34)) +ck-str+)
                   ((and (> n 0) (= c 39)) +ck-char+)
                   (t +ck-punct+))))))
+
+(defun unsplice (i)
+  "token I, a literal of several lines, each but the last ending in a backslash, as the one line that translation phase 2
+   makes of it (C23 5.1.1.2)"
+  (declare (type (unsigned-byte 32) i))
+  (let ((s (tx nscr)) (k 0))
+    (declare (type (unsigned-byte 32) s k))
+    (loop while (< k (tk len i))
+          do (let ((c (tb i k)))
+               (declare (type (unsigned-byte 32) c))
+               (cond ((and (= c 92) (= (tb i (+ k 1)) 10)) (setq k (+ k 2)))
+                     ((and (= c 92) (= (tb i (+ k 1)) 13) (= (tb i (+ k 2)) 10)) (setq k (+ k 3)))
+                     ((and (= c 92) (< (+ k 1) (tk len i))) (scr-byte c) (scr-byte (tb i (+ k 1))) (setq k (+ k 2)))
+                     (t (scr-byte c) (setq k (+ k 1))))))
+    (synth i i s (- (tx nscr) s))
+    (setf (tx nscr) s)))
 
 (defmacro synth-lit (dst like text)
   "token DST: LIKE's with the literal TEXT"
