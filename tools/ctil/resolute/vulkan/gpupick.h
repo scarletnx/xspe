@@ -28,6 +28,8 @@ typedef struct VkGpuId {
 	int cpu;                         /* VK_PHYSICAL_DEVICE_TYPE_CPU */
 	int has_uuid;
 	uint8_t uuid[16];
+	int has_pci;
+	uint32_t pci_domain, pci_bus, pci_dev, pci_fn;
 } VkGpuId;
 
 /* driver/provider tier for exposing all candidates as data; measured cost beats tier once probed */
@@ -89,6 +91,17 @@ typedef struct VkGpuWant {
 	uint8_t uuid[16];
 } VkGpuWant;
 
+static inline int vkgpu_hex_digit(char c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	return -1;
+}
+
 /* "6d657361..." (32 hex digits) into U; 0 when S is not that */
 static inline int vkgpu_parse_uuid(const char *s, uint8_t u[16])
 {
@@ -96,8 +109,7 @@ static inline int vkgpu_parse_uuid(const char *s, uint8_t u[16])
 	if (!s || strlen(s) != 32)
 		return 0;
 	for (i = 0; i < 32; i++) {
-		char c = s[i];
-		int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+		int v = vkgpu_hex_digit(s[i]);
 		if (v < 0)
 			return 0;
 		if (i & 1)
@@ -106,6 +118,60 @@ static inline int vkgpu_parse_uuid(const char *s, uint8_t u[16])
 			u[i / 2] = (uint8_t)(v << 4);
 	}
 	return 1;
+}
+
+/* "DDDD:BB:DD.F" (12 chars, PCI domain:bus:device.function) -> 1, else 0 */
+static inline int vkgpu_parse_bdf(const char *s, uint32_t *domain, uint32_t *bus, uint32_t *dev, uint32_t *fn)
+{
+	int h[9], i;
+	uint32_t d, b, dv, f;
+	static const int pos[9] = { 0, 1, 2, 3, 5, 6, 8, 9, 11 };
+	if (!s || strlen(s) != 12 || s[4] != ':' || s[7] != ':' || s[10] != '.')
+		return 0;
+	for (i = 0; i < 9; i++) {
+		h[i] = vkgpu_hex_digit(s[pos[i]]);
+		if (h[i] < 0)
+			return 0;
+	}
+	d = (uint32_t)((h[0] << 12) | (h[1] << 8) | (h[2] << 4) | h[3]);
+	b = (uint32_t)((h[4] << 4) | h[5]);
+	dv = (uint32_t)((h[6] << 4) | h[7]);
+	f = (uint32_t)h[8];
+	if (dv >= 32u || f >= 8u)
+		return 0;
+	if (domain)
+		*domain = d;
+	if (bus)
+		*bus = b;
+	if (dev)
+		*dev = dv;
+	if (fn)
+		*fn = f;
+	return 1;
+}
+
+/* Strict PCI BDF selection for a multi-GPU slot (docs/multigpu.md, "Safety"): returns the highest-tier
+ * physical device index in HAVE[0..N) matching BDF ("DDDD:BB:DD.F"), or -1 when absent or invalid. */
+static inline int vkgpu_choose_bdf(const VkGpuId *have, uint32_t n, const char *bdf)
+{
+	uint32_t dom, bus, dev, fn, i;
+	int pick = -1, best_tier = -1;
+	if (n == 0 || !vkgpu_parse_bdf(bdf, &dom, &bus, &dev, &fn))
+		return -1;
+	for (i = 0; i < n; i++) {
+		int t;
+		if (!have[i].has_pci)
+			continue;
+		if (have[i].pci_domain != dom || have[i].pci_bus != bus ||
+		    have[i].pci_dev != dev || have[i].pci_fn != fn)
+			continue;
+		t = vkgpu_driver_tier(have[i].driver, have[i].cpu);
+		if (t > best_tier) {
+			best_tier = t;
+			pick = (int)i;
+		}
+	}
+	return pick;
 }
 
 enum { VKGPU_ENV = 1, VKGPU_BUILD, VKGPU_DISCRETE, VKGPU_FIRST, VKGPU_ABSENT };
@@ -193,32 +259,94 @@ static inline int vkgpu_build_want(VkGpuWant *w)
 }
 
 #if defined(VK_VERSION_1_2) && !defined(VK_NO_PROTOTYPES)
-/* PD's identity (with <vulkan/vulkan.h> included first): its driverID and deviceUUID where it has Vulkan 1.2 */
+/* Local layout matching VkPhysicalDevicePCIBusInfoPropertiesEXT (VK_EXT_pci_bus_info, sType 1000212000)
+ * so gpupick.h builds cleanly regardless of Vulkan header version. */
+typedef struct VkGpuPciBusInfoExt {
+	VkStructureType sType;
+	void *pNext;
+	uint32_t pciDomain;
+	uint32_t pciBus;
+	uint32_t pciDevice;
+	uint32_t pciFunction;
+} VkGpuPciBusInfoExt;
+
+static inline int vkgpu_has_pci_ext(VkPhysicalDevice pd)
+{
+	uint32_t n = 0, i;
+	VkExtensionProperties *exts;
+	int found = 0;
+	if (vkEnumerateDeviceExtensionProperties(pd, NULL, &n, NULL) != VK_SUCCESS || n == 0)
+		return 0;
+	exts = (VkExtensionProperties *)malloc((size_t)n * sizeof *exts);
+	if (!exts)
+		return 0;
+	if (vkEnumerateDeviceExtensionProperties(pd, NULL, &n, exts) == VK_SUCCESS) {
+		for (i = 0; i < n; i++) {
+			if (strcmp(exts[i].extensionName, "VK_EXT_pci_bus_info") == 0) {
+				found = 1;
+				break;
+			}
+		}
+	}
+	free(exts);
+	return found;
+}
+
+/* PD's identity (with <vulkan/vulkan.h> included first): driverID, deviceUUID, and PCI BDF (VK_EXT_pci_bus_info) */
 static inline void vkgpu_id_of(VkPhysicalDevice pd, VkGpuId *id)
 {
 	VkPhysicalDeviceProperties pp;
+	int has_pci;
 	memset(id, 0, sizeof *id);
 	vkGetPhysicalDeviceProperties(pd, &pp);
 	id->vendor = pp.vendorID;
 	id->device = pp.deviceID;
 	id->discrete = pp.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
 	id->cpu = pp.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+	has_pci = vkgpu_has_pci_ext(pd);
 	if (VK_API_VERSION_MAJOR(pp.apiVersion) > 1 || VK_API_VERSION_MINOR(pp.apiVersion) >= 2) {
 		VkPhysicalDeviceProperties2 p2;
 		VkPhysicalDeviceDriverProperties dp;
 		VkPhysicalDeviceIDProperties ip;
+		VkGpuPciBusInfoExt pci;
 		memset(&p2, 0, sizeof p2);
 		memset(&dp, 0, sizeof dp);
 		memset(&ip, 0, sizeof ip);
+		memset(&pci, 0, sizeof pci);
 		p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 		dp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
 		ip.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
 		p2.pNext = &dp;
 		dp.pNext = &ip;
+		if (has_pci) {
+			pci.sType = (VkStructureType)1000212000;
+			ip.pNext = &pci;
+		}
 		vkGetPhysicalDeviceProperties2(pd, &p2);
 		id->driver = (uint32_t)dp.driverID;
 		id->has_uuid = 1;
 		memcpy(id->uuid, ip.deviceUUID, 16);
+		if (has_pci) {
+			id->has_pci = 1;
+			id->pci_domain = pci.pciDomain;
+			id->pci_bus = pci.pciBus;
+			id->pci_dev = pci.pciDevice;
+			id->pci_fn = pci.pciFunction;
+		}
+	} else if (has_pci && (VK_API_VERSION_MAJOR(pp.apiVersion) > 1 || VK_API_VERSION_MINOR(pp.apiVersion) >= 1)) {
+		VkPhysicalDeviceProperties2 p2;
+		VkGpuPciBusInfoExt pci;
+		memset(&p2, 0, sizeof p2);
+		memset(&pci, 0, sizeof pci);
+		p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+		pci.sType = (VkStructureType)1000212000;
+		p2.pNext = &pci;
+		vkGetPhysicalDeviceProperties2(pd, &p2);
+		id->has_pci = 1;
+		id->pci_domain = pci.pciDomain;
+		id->pci_bus = pci.pciBus;
+		id->pci_dev = pci.pciDevice;
+		id->pci_fn = pci.pciFunction;
 	}
 }
 #endif

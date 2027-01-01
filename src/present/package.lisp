@@ -426,4 +426,16 @@
     #:present-replay-async-poll #:present-replay-async-pump
     #:present-replay-async-pending #:present-replay-async-stats
     #:present-replay-async-reset
+    ;; secondary Vulkan compute offload slots & multi-slot runtime driver (hosts.lisp, multislot.lisp)
+    #:+vkp-slot-spv-max+ #:+vkp-slot-params-max+ #:+vkp-slot-data-max+
+    #:*ref-vkp-slot-open* #:*ref-vkp-slot-wait-fail* #:*ref-vkp-slot-probe-ns* #:*ref-vkp-slot-last-ns* #:*ref-vkp-slot-hook*
+    #:host-vkp-slot-open #:host-vkp-slot-device #:host-vkp-slot-dispatch
+    #:host-vkp-slot-wait #:host-vkp-slot-probe-ns #:host-vkp-slot-last-ns #:host-vkp-slot-close
+    #:present-multislot-reset #:present-multislot-register-pci #:present-multislot-clear-pci #:define-present-multislot-bdfs
+    #:present-multislot-open
+    #:present-multislot-close #:present-multislot-calibrate-gpu #:present-multislot-calibrate-cpu
+    #:present-multislot-plan #:present-multislot-launch-gpu #:present-multislot-wait-gpu
+    #:present-multislot-slice-off #:present-multislot-slice-count #:present-multislot-cpu-slot
+    #:present-multislot-cpu-off #:present-multislot-cpu-count #:present-multislot-slot-failed-p
+    #:present-multislot-stats #:with-present-multislot-dispatch
     #:*present-trace* #:*present-format-verbose*))

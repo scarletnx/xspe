@@ -127,5 +127,53 @@ int main(void)
 		check("no build device, no discrete: native integrated beats earlier sw",
 		      vkgpu_choose(two, 2, NULL, NULL, &why, &bad), 1);
 	}
+
+	/* Step 2: PCI BDF parsing and strict per-slot PCI selection (VK_EXT_pci_bus_info) */
+	{
+		uint32_t dom = 0, bus = 0, dev = 0, fn = 0;
+		VkGpuId igpu = gpu(0x1002, 0x13c0, VKGPU_DRV_AMD_PROPRIETARY, 0, "11111111111111111111111111111111");
+		VkGpuId dgpu_wrap = gpu(0x10de, 0x2684, VKGPU_DRV_MESA_DOZEN, 1, "22222222222222222222222222222222");
+		VkGpuId dgpu_nat = gpu(0x10de, 0x2684, VKGPU_DRV_NVIDIA_PROPRIETARY, 1, "33333333333333333333333333333333");
+		VkGpuId nopci = gpu(0x10005, 0, VKGPU_DRV_MESA_LLVMPIPE, 0, "44444444444444444444444444444444");
+		VkGpuId four[4];
+
+		check("bdf parse valid lowercase", vkgpu_parse_bdf("0000:01:00.0", &dom, &bus, &dev, &fn), 1);
+		check("bdf domain 0", (int)dom, 0);
+		check("bdf bus 1", (int)bus, 1);
+		check("bdf dev 0", (int)dev, 0);
+		check("bdf fn 0", (int)fn, 0);
+
+		check("bdf parse valid uppercase + domain", vkgpu_parse_bdf("00A1:c3:1F.7", &dom, &bus, &dev, &fn), 1);
+		check("bdf domain 0x00A1", (int)dom, 0x00a1);
+		check("bdf bus 0xc3", (int)bus, 0xc3);
+		check("bdf dev 0x1f", (int)dev, 0x1f);
+		check("bdf fn 7", (int)fn, 7);
+
+		check("bdf parse rejects NULL", vkgpu_parse_bdf(NULL, &dom, &bus, &dev, &fn), 0);
+		check("bdf parse rejects short", vkgpu_parse_bdf("01:00.0", &dom, &bus, &dev, &fn), 0);
+		check("bdf parse rejects bad sep", vkgpu_parse_bdf("0000-01:00.0", &dom, &bus, &dev, &fn), 0);
+		check("bdf parse rejects non-hex", vkgpu_parse_bdf("0000:0g:00.0", &dom, &bus, &dev, &fn), 0);
+		check("bdf parse rejects dev >= 32", vkgpu_parse_bdf("0000:01:20.0", &dom, &bus, &dev, &fn), 0);
+		check("bdf parse rejects fn >= 8", vkgpu_parse_bdf("0000:01:00.8", &dom, &bus, &dev, &fn), 0);
+
+		igpu.has_pci = 1;
+		igpu.pci_domain = 0; igpu.pci_bus = 0x74; igpu.pci_dev = 0; igpu.pci_fn = 0;
+		dgpu_wrap.has_pci = 1;
+		dgpu_wrap.pci_domain = 0; dgpu_wrap.pci_bus = 0x01; dgpu_wrap.pci_dev = 0; dgpu_wrap.pci_fn = 0;
+		dgpu_nat.has_pci = 1;
+		dgpu_nat.pci_domain = 0; dgpu_nat.pci_bus = 0x01; dgpu_nat.pci_dev = 0; dgpu_nat.pci_fn = 0;
+		four[0] = nopci;
+		four[1] = igpu;
+		four[2] = dgpu_wrap;
+		four[3] = dgpu_nat;
+
+		check("choose bdf matches iGPU", vkgpu_choose_bdf(four, 4, "0000:74:00.0"), 1);
+		check("choose bdf prefers native over wrapper on same PCI BDF",
+		      vkgpu_choose_bdf(four, 4, "0000:01:00.0"), 3);
+		check("choose bdf refuses absent BDF", vkgpu_choose_bdf(four, 4, "0000:02:00.0"), -1);
+		check("choose bdf refuses device without has_pci (even 0000:00:00.0)",
+		      vkgpu_choose_bdf(four, 4, "0000:00:00.0"), -1);
+		check("choose bdf refuses malformed BDF", vkgpu_choose_bdf(four, 4, "bad"), -1);
+	}
 	return failed;
 }

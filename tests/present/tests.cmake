@@ -119,6 +119,26 @@ xspe_eval_test(present_int64_refusal ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSP
 # symmetric presenter mesh-shader API guards & graceful fallback (vkgfx.lisp, dx12frame.lisp)
 xspe_eval_test(present_mesh_api_vk ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/mesh_api.lisp)
 xspe_eval_test(present_mesh_api_dx12 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/mesh_api.lisp)
+# runtime multi-slot compute driving: PCI BDF open, :dynamic calibration, contention-aware split,
+# concurrent sw + secondary Vulkan offload dispatch, and transparent CPU fallback (multislot.lisp)
+xspe_eval_test(present_multislot ${XSPE_CORE}
+    ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp
+    ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
+    ${PROJECT_SOURCE_DIR}/src/present/multislot.lisp
+    ${present_t}/multislot.lisp)
+xspe_lower_test(multislot ${XSPE_CORE}
+    ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/vk/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/multislot.lisp
+    ${PROJECT_SOURCE_DIR}/tests/lower/multislot.lisp
+    ${PROJECT_SOURCE_DIR}/tests/lower/multislot_stub.h
+    ${PROJECT_SOURCE_DIR}/tests/lower/multislot_stub.c)
 # presenter profiling hooks (lib:prof-present, prof-record-finish, prof-record-upload) with zero-overhead disabled path
 xspe_eval_test(present_prof ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/prof.lisp)
 # shared Metal/VK upload helpers: present-upload-chunk-at, present-upload-room, present-align (#6271)

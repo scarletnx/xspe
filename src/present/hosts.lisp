@@ -846,6 +846,77 @@
   (declare (ignore handle dst-off upload-off bytes))
   0)
 
+;;; ---- secondary Vulkan compute offload slots (XSPE_GPU_MULTI=ON, docs/multigpu.md Step 2) ----------
+
+(defconstant +vkp-slot-spv-max+ 4096)
+(defconstant +vkp-slot-params-max+ 64)
+(defconstant +vkp-slot-data-max+ 65536)
+
+(defvar *ref-vkp-slot-open* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+  "Reference only: 1 while secondary compute slot i is open")
+(defvar *ref-vkp-slot-wait-fail* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+  "Reference only: 1 forces host-vkp-slot-wait on slot i to fail with -1")
+(defvar *ref-vkp-slot-probe-ns* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 50000)
+  "Reference only: synthetic empty-submit probe nanoseconds per secondary compute slot")
+(defvar *ref-vkp-slot-last-ns* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 100000)
+  "Reference only: synthetic last completed dispatch+wait nanoseconds per secondary compute slot")
+(defvar *ref-vkp-slot-hook* nil
+  "Reference only: optional dispatch callback (slot spv spv-n params params-n data data-off data-n gx gy gz)")
+
+(defhost host-vkp-slot-open ((slot u32) (has-bdf u32)
+                             (pci-domain u32) (pci-bus u32) (pci-dev u32) (pci-fn u32)) s32
+  (present-ref-trace "slot-open" slot has-bdf pci-domain pci-bus pci-dev pci-fn)
+  (cond ((>= slot 8) -1)
+        ((and (/= has-bdf 0)
+              (or (> pci-domain #xFFFF) (> pci-bus #xFF) (>= pci-dev 32) (>= pci-fn 8)))
+         -1)
+        (t (setf (aref *ref-vkp-slot-open* slot) 1) 0)))
+
+(defhost host-vkp-slot-device ((slot u32)) u64
+  (if (and (< slot 8) (= (aref *ref-vkp-slot-open* slot) 1))
+      (+ #x51070000 slot)
+      0))
+
+(defhost host-vkp-slot-dispatch ((slot u32)
+                                 (spv (simple-array (unsigned-byte 32) (4096))) (spv-n u32)
+                                 (params (simple-array (unsigned-byte 32) (64))) (params-n u32)
+                                 (data (simple-array (unsigned-byte 32) (65536))) (data-off u32) (data-n u32)
+                                 (gx u32) (gy u32) (gz u32)) s32
+  (present-ref-trace "slot-dispatch" slot gx gy gz)
+  (if (or (>= slot 8) (= (aref *ref-vkp-slot-open* slot) 0)
+          (= spv-n 0) (> spv-n +vkp-slot-spv-max+)
+          (> params-n +vkp-slot-params-max+)
+          (> data-off +vkp-slot-data-max+)
+          (> data-n (- +vkp-slot-data-max+ data-off))
+          (= gx 0) (= gy 0) (= gz 0))
+      -1
+      (progn
+        (when *ref-vkp-slot-hook*
+          (funcall *ref-vkp-slot-hook* slot spv spv-n params params-n data data-off data-n gx gy gz))
+        0)))
+
+(defhost host-vkp-slot-wait ((slot u32)) s32
+  (present-ref-trace "slot-wait" slot)
+  (if (and (< slot 8) (= (aref *ref-vkp-slot-open* slot) 1) (= (aref *ref-vkp-slot-wait-fail* slot) 0))
+      0
+      -1))
+
+(defhost host-vkp-slot-probe-ns ((slot u32)) u64
+  (if (and (< slot 8) (= (aref *ref-vkp-slot-open* slot) 1))
+      (aref *ref-vkp-slot-probe-ns* slot)
+      0))
+
+(defhost host-vkp-slot-last-ns ((slot u32)) u64
+  (if (and (< slot 8) (= (aref *ref-vkp-slot-open* slot) 1))
+      (aref *ref-vkp-slot-last-ns* slot)
+      0))
+
+(defhost host-vkp-slot-close ((slot u32)) nil
+  (present-ref-trace "slot-close" slot)
+  (when (< slot 8)
+    (setf (aref *ref-vkp-slot-open* slot) 0))
+  nil)
+
 ;;; ---- host settings of the Vulkan presenter (tools/ctil/resolute/vulkan/present.c) ------------------
 
 (define-host-setting "VK_DEVICE" "N"
@@ -874,5 +945,6 @@
 (host-does :gpu-wait host-vkp-wait host-vkp-wait-last host-vkp-wait-timeline host-vkp-flush host-vkp-frame-begin
            host-vkp-frame-end host-vkp-read-image host-vkp-read-image-aspect
            host-vkp-read-image-rect host-vkp-read-upload host-vkp-read-upload-at
-           host-vkp-query-read host-vkp-raster-read host-vkp-raster-read-runs)
+           host-vkp-query-read host-vkp-raster-read host-vkp-raster-read-runs
+           host-vkp-slot-wait)
 (host-does :compile host-vkp-compute-pipeline host-vkp-raster-pipeline host-vkp-mesh-pipeline)

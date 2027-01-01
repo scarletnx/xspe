@@ -1,0 +1,6 @@
+opened=2 dev1=1 dev2=1 dev3=0
+cal: 1 1 1 s1=20000000,1000000 s2=10000000,500000
+split3: end=128000 s0=60 s1=108 s2=88 mismatch=0
+wait-fb: mismatch=0 disp=2 fb=1 gpu=304 cpu=208 total=512
+oversize: cpu-ran=256 disp=3 fb=2 total=768
+closed: dev1=0 dev2=0

@@ -134,7 +134,25 @@
     (let ((best 0))
       (dolist (c clusters (* best 1000000))
         (let ((mhz (or (getf (cdr c) :clock-mhz) 0)))
-          (when (> mhz best) (setq best mhz)))))))
+          (when (> mhz best) (setq best mhz))))))
+
+  (defun topo-cpus-mask (cpus)
+    "pack logical CPU list CPUS into (values mask-lo mask-hi) for host-sched-affinity (bits 0..63, 64..127)"
+    (let ((lo 0) (hi 0))
+      (dolist (cpu cpus (values lo hi))
+        (when (and (integerp cpu) (>= cpu 0))
+          (cond ((< cpu 64) (setq lo (logior lo (ash 1 cpu))))
+                ((< cpu 128) (setq hi (logior hi (ash 1 (- cpu 64))))))))))
+
+  (defun topo-placement-slot-masks (placement name)
+    "from TOPO-PLACE output PLACEMENT, union CPU affinity bits for thread/slot NAME -> (values mask-lo mask-hi ncores)"
+    (let ((lo 0) (hi 0) (ncores 0))
+      (dolist (entry placement (values lo hi ncores))
+        (when (and (consp entry) (eq (first entry) name) (integerp (second entry)) (listp (third entry)))
+          (multiple-value-bind (elo ehi) (topo-cpus-mask (third entry))
+            (setq lo (logior lo elo)
+                  hi (logior hi ehi)
+                  ncores (+ ncores (length (third entry))))))))))
 
 (defmacro defcpucluster (index &rest props)
   "CPU cluster INDEX of the build: :kind (core, atom, an Arm part), :cpus (its logical CPUs), :cores (its physical
@@ -269,3 +287,64 @@
           (when (or (/= (cpu-rt-topo-speed i) s0) (/= (aref *cpu-rt-l3* i) l0))
             (setq diff 1)))
         diff)))
+
+;;; ---- per-slot CPU worker affinity masks (static subset, 0 = unpinned) ----------------------------------
+
+(defconstant +topo-slot-max+ 8)
+(declaim (type (simple-array u64 (8)) *topo-slot-mask-lo* *topo-slot-mask-hi*)
+         (type (simple-array u32 (8)) *topo-slot-cores*))
+(defparameter *topo-slot-mask-lo* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *topo-slot-mask-hi* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *topo-slot-cores* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun topo-slot-affinity-reset ()
+  "clear all per-slot CPU worker affinity masks"
+  (dotimes (i +topo-slot-max+)
+    (setf (aref *topo-slot-mask-lo* i) 0
+          (aref *topo-slot-mask-hi* i) 0
+          (aref *topo-slot-cores* i) 0))
+  nil)
+
+(defun topo-slot-set-affinity (slot mask-lo mask-hi cores)
+  "record CPU affinity bitmask (MASK-LO, MASK-HI) and CORES for work slot SLOT (< 8)"
+  (declare (type u32 slot cores) (type u64 mask-lo mask-hi))
+  (when (< slot +topo-slot-max+)
+    (setf (aref *topo-slot-mask-lo* slot) mask-lo
+          (aref *topo-slot-mask-hi* slot) mask-hi
+          (aref *topo-slot-cores* slot) cores))
+  nil)
+
+(defun topo-slot-affinity-lo (slot)
+  (declare (type u32 slot))
+  (if (< slot +topo-slot-max+) (aref *topo-slot-mask-lo* slot) 0))
+
+(defun topo-slot-affinity-hi (slot)
+  (declare (type u32 slot))
+  (if (< slot +topo-slot-max+) (aref *topo-slot-mask-hi* slot) 0))
+
+(defun topo-slot-affinity-cores (slot)
+  (declare (type u32 slot))
+  (if (< slot +topo-slot-max+) (aref *topo-slot-cores* slot) 0))
+
+(defun topo-slot-init-from-rt (slot tier)
+  "populate work slot SLOT's affinity mask from runtime-probed cluster TIER (0 prime, 1 perf, 2 eff) -> 1 if set"
+  (declare (type u32 slot tier))
+  (if (or (>= slot +topo-slot-max+) (= *cpu-rt-nclusters* 0))
+      0
+      (let* ((cl (cpu-rt-topo-pick tier))
+             (lo (cpu-rt-topo-mask-lo cl))
+             (hi (cpu-rt-topo-mask-hi cl))
+             (cores (if (< cl *cpu-rt-nclusters*) (aref *cpu-rt-cores* cl) 0)))
+        (declare (type u32 cl cores) (type u64 lo hi))
+        (if (or (/= lo 0) (/= hi 0))
+            (progn
+              (topo-slot-set-affinity slot lo hi cores)
+              1)
+            0))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(topo-cpus-mask topo-placement-slot-masks
+            topo-slot-affinity-reset topo-slot-set-affinity
+            topo-slot-affinity-lo topo-slot-affinity-hi topo-slot-affinity-cores
+            topo-slot-init-from-rt)
+          :core))

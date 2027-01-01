@@ -4031,6 +4031,12 @@ open_fail_1:
 	return -1;
 }
 
+#ifdef XSPE_GPU_MULTI
+static void vkp_slots_close_all(void);
+#else
+#define vkp_slots_close_all() ((void)0)
+#endif
+
 void CTIL_N(host_vkp_close)(void)
 {
 	uint32_t i;
@@ -4269,6 +4275,7 @@ void CTIL_N(host_vkp_close)(void)
 		}
 	}
 #endif
+	vkp_slots_close_all();
 	vkDestroyInstance(P.inst, NULL);
 	memset(&P, 0, sizeof P);
 	VKP_STATE_SYNC();
@@ -10622,3 +10629,608 @@ uint32_t CTIL_N(host_vkp_pbuf_patch)(uint64_t handle, uint32_t dst_off, uint32_t
 	pbuf_pool_touch(&P.pbuf_pool, id);
 	return 1u;
 }
+
+/* ---- secondary Vulkan compute offload slots (XSPE_GPU_MULTI=ON, docs/multigpu.md Step 2) ---- */
+
+#ifdef XSPE_GPU_MULTI
+
+#define VKP_SLOTS_MAX 8u
+#define VKP_SLOT_PIPES 16u
+#define VKP_SLOT_SPV_MAX 4096u
+#define VKP_SLOT_PARAMS_MAX 64u
+#define VKP_SLOT_DATA_MAX 65536u
+
+struct vkp_slot_pipe {
+	uint64_t hash;
+	uint32_t words;
+	VkPipeline pipe;
+};
+
+struct vkp_slot {
+	int open;
+	int in_flight;
+	int uses_own_inst;
+	VkPhysicalDevice pd;
+	VkDevice dev;
+	VkQueue queue;
+	uint32_t family;
+	VkCommandPool pool;
+	VkCommandBuffer cb;
+	VkFence fence;
+	VkDescriptorSetLayout dsl;
+	VkPipelineLayout pl;
+	VkDescriptorPool dp;
+	VkDescriptorSet ds;
+	VkBuffer pbuf, dbuf;
+	VkDeviceMemory pmem, dmem;
+	void *pmap, *dmap;
+	VkDeviceSize pcap, dcap;
+	struct vkp_slot_pipe pipes[VKP_SLOT_PIPES];
+	uint32_t pipe_next;
+	uint32_t *pending_data;
+	uint32_t pending_off;
+	uint32_t pending_n;
+	uint64_t submit_ns;
+	uint64_t last_ns;
+};
+
+static struct vkp_slot vkp_slots[VKP_SLOTS_MAX];
+static VkInstance vkp_slot_inst = VK_NULL_HANDLE;
+
+static uint32_t vkp_slot_find_mem(VkPhysicalDevice pd, uint32_t bits, VkMemoryPropertyFlags want)
+{
+	VkPhysicalDeviceMemoryProperties mp;
+	uint32_t i;
+	vkGetPhysicalDeviceMemoryProperties(pd, &mp);
+	for (i = 0; i < mp.memoryTypeCount; i++)
+		if ((bits & (1u << i)) && (mp.memoryTypes[i].propertyFlags & want) == want)
+			return i;
+	return UINT32_MAX;
+}
+
+static uint64_t vkp_slot_fnv1a(const uint32_t *w, uint32_t n)
+{
+	uint64_t h = 14695981039346656037ull;
+	uint32_t i;
+	for (i = 0; i < n; i++) {
+		h ^= (uint64_t)w[i];
+		h *= 1099511628211ull;
+	}
+	return h ? h : 1ull;
+}
+
+static int vkp_slot_ensure_buf(struct vkp_slot *s, VkBuffer *buf, VkDeviceMemory *mem, void **map,
+	VkDeviceSize *cap, VkDeviceSize need)
+{
+	VkBufferCreateInfo bi;
+	VkMemoryRequirements mr;
+	VkMemoryAllocateInfo ai;
+	VkBuffer nb = VK_NULL_HANDLE;
+	VkDeviceMemory nm = VK_NULL_HANDLE;
+	void *np = NULL;
+	uint32_t mt;
+	if (need < 16u)
+		need = 16u;
+	if (*buf != VK_NULL_HANDLE && *cap >= need)
+		return 0;
+	memset(&bi, 0, sizeof bi);
+	bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	bi.size = need;
+	bi.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+	bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if (vkCreateBuffer(s->dev, &bi, NULL, &nb) != VK_SUCCESS)
+		return -1;
+	vkGetBufferMemoryRequirements(s->dev, nb, &mr);
+	mt = vkp_slot_find_mem(s->pd, mr.memoryTypeBits,
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	if (mt == UINT32_MAX) {
+		vkDestroyBuffer(s->dev, nb, NULL);
+		return -1;
+	}
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	ai.allocationSize = mr.size;
+	ai.memoryTypeIndex = mt;
+	if (vkAllocateMemory(s->dev, &ai, NULL, &nm) != VK_SUCCESS ||
+	    vkBindBufferMemory(s->dev, nb, nm, 0) != VK_SUCCESS ||
+	    vkMapMemory(s->dev, nm, 0, need, 0, &np) != VK_SUCCESS) {
+		if (nm != VK_NULL_HANDLE)
+			vkFreeMemory(s->dev, nm, NULL);
+		vkDestroyBuffer(s->dev, nb, NULL);
+		return -1;
+	}
+	if (*buf != VK_NULL_HANDLE) {
+		if (*map)
+			vkUnmapMemory(s->dev, *mem);
+		vkDestroyBuffer(s->dev, *buf, NULL);
+		vkFreeMemory(s->dev, *mem, NULL);
+	}
+	*buf = nb;
+	*mem = nm;
+	*map = np;
+	*cap = need;
+	return 0;
+}
+
+static VkPipeline vkp_slot_get_pipe(struct vkp_slot *s, const uint32_t *spv, uint32_t spv_n)
+{
+	uint64_t h = vkp_slot_fnv1a(spv, spv_n);
+	uint32_t i, idx;
+	VkShaderModuleCreateInfo smi;
+	VkShaderModule mod = VK_NULL_HANDLE;
+	VkComputePipelineCreateInfo cpi;
+	VkPipeline pipe = VK_NULL_HANDLE;
+	for (i = 0; i < VKP_SLOT_PIPES; i++)
+		if (s->pipes[i].pipe != VK_NULL_HANDLE && s->pipes[i].hash == h && s->pipes[i].words == spv_n)
+			return s->pipes[i].pipe;
+	memset(&smi, 0, sizeof smi);
+	smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+	smi.codeSize = (size_t)spv_n * 4u;
+	smi.pCode = spv;
+	if (vkCreateShaderModule(s->dev, &smi, NULL, &mod) != VK_SUCCESS)
+		return VK_NULL_HANDLE;
+	memset(&cpi, 0, sizeof cpi);
+	cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+	cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+	cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+	cpi.stage.module = mod;
+	cpi.stage.pName = "main";
+	cpi.layout = s->pl;
+	if (vkCreateComputePipelines(s->dev, VK_NULL_HANDLE, 1, &cpi, NULL, &pipe) != VK_SUCCESS)
+		pipe = VK_NULL_HANDLE;
+	vkDestroyShaderModule(s->dev, mod, NULL);
+	if (pipe == VK_NULL_HANDLE)
+		return VK_NULL_HANDLE;
+	idx = s->pipe_next % VKP_SLOT_PIPES;
+	s->pipe_next++;
+	if (s->pipes[idx].pipe != VK_NULL_HANDLE)
+		vkDestroyPipeline(s->dev, s->pipes[idx].pipe, NULL);
+	s->pipes[idx].hash = h;
+	s->pipes[idx].words = spv_n;
+	s->pipes[idx].pipe = pipe;
+	return pipe;
+}
+
+static void vkp_slot_maybe_drop_inst(void)
+{
+	uint32_t i;
+	if (vkp_slot_inst == VK_NULL_HANDLE)
+		return;
+	for (i = 0; i < VKP_SLOTS_MAX; i++)
+		if (vkp_slots[i].open && vkp_slots[i].uses_own_inst)
+			return;
+	vkDestroyInstance(vkp_slot_inst, NULL);
+	vkp_slot_inst = VK_NULL_HANDLE;
+}
+
+void CTIL_N(host_vkp_slot_close)(uint32_t slot)
+{
+	struct vkp_slot *s;
+	uint32_t i;
+	if (slot >= VKP_SLOTS_MAX)
+		return;
+	s = &vkp_slots[slot];
+	if (!s->open && s->dev == VK_NULL_HANDLE && !s->uses_own_inst && s->pd == VK_NULL_HANDLE)
+		return;
+	if (s->in_flight)
+		(void)CTIL_N(host_vkp_slot_wait)(slot);
+	if (s->dev != VK_NULL_HANDLE) {
+		vkDeviceWaitIdle(s->dev);
+		for (i = 0; i < VKP_SLOT_PIPES; i++)
+			if (s->pipes[i].pipe != VK_NULL_HANDLE)
+				vkDestroyPipeline(s->dev, s->pipes[i].pipe, NULL);
+		if (s->pbuf != VK_NULL_HANDLE) {
+			if (s->pmap)
+				vkUnmapMemory(s->dev, s->pmem);
+			vkDestroyBuffer(s->dev, s->pbuf, NULL);
+			vkFreeMemory(s->dev, s->pmem, NULL);
+		}
+		if (s->dbuf != VK_NULL_HANDLE) {
+			if (s->dmap)
+				vkUnmapMemory(s->dev, s->dmem);
+			vkDestroyBuffer(s->dev, s->dbuf, NULL);
+			vkFreeMemory(s->dev, s->dmem, NULL);
+		}
+		if (s->dp != VK_NULL_HANDLE)
+			vkDestroyDescriptorPool(s->dev, s->dp, NULL);
+		if (s->pl != VK_NULL_HANDLE)
+			vkDestroyPipelineLayout(s->dev, s->pl, NULL);
+		if (s->dsl != VK_NULL_HANDLE)
+			vkDestroyDescriptorSetLayout(s->dev, s->dsl, NULL);
+		if (s->fence != VK_NULL_HANDLE)
+			vkDestroyFence(s->dev, s->fence, NULL);
+		if (s->pool != VK_NULL_HANDLE)
+			vkDestroyCommandPool(s->dev, s->pool, NULL);
+		vkDestroyDevice(s->dev, NULL);
+	}
+	memset(s, 0, sizeof *s);
+	vkp_slot_maybe_drop_inst();
+}
+
+static void vkp_slots_close_all(void)
+{
+	uint32_t i;
+	for (i = 0; i < VKP_SLOTS_MAX; i++)
+		if (vkp_slots[i].open)
+			CTIL_N(host_vkp_slot_close)(i);
+}
+
+int32_t CTIL_N(host_vkp_slot_open)(uint32_t slot, uint32_t has_bdf,
+	uint32_t pci_domain, uint32_t pci_bus, uint32_t pci_dev, uint32_t pci_fn)
+{
+	struct vkp_slot *s;
+	VkInstance inst;
+	int own_inst = 0;
+	uint32_t npd = 0, i, nqf = 0, fam = UINT32_MAX;
+	VkPhysicalDevice *pds = NULL;
+	VkGpuId *ids = NULL;
+	VkQueueFamilyProperties *qfs = NULL;
+	int pick;
+	char bdf[16];
+	float prio = 1.0f;
+	VkDeviceQueueCreateInfo qci;
+	VkDeviceCreateInfo dci;
+	VkCommandPoolCreateInfo pci;
+	VkCommandBufferAllocateInfo cbai;
+	VkFenceCreateInfo fci;
+	VkDescriptorSetLayoutBinding binds[2];
+	VkDescriptorSetLayoutCreateInfo dslci;
+	VkPipelineLayoutCreateInfo plci;
+	VkDescriptorPoolSize dps;
+	VkDescriptorPoolCreateInfo dpci;
+	VkDescriptorSetAllocateInfo dsai;
+
+	if (slot >= VKP_SLOTS_MAX)
+		return -1;
+	if (has_bdf) {
+		if (pci_domain > 0xFFFFu || pci_bus > 0xFFu || pci_dev >= 32u || pci_fn >= 8u)
+			return -1;
+		snprintf(bdf, sizeof bdf, "%04x:%02x:%02x.%x",
+			(unsigned)pci_domain, (unsigned)pci_bus, (unsigned)pci_dev, (unsigned)pci_fn);
+	} else {
+		bdf[0] = '\0';
+	}
+	s = &vkp_slots[slot];
+	if (s->open)
+		CTIL_N(host_vkp_slot_close)(slot);
+
+	if (P.inst != VK_NULL_HANDLE) {
+		inst = P.inst;
+	} else {
+		if (vkp_slot_inst == VK_NULL_HANDLE) {
+			VkApplicationInfo app;
+			VkInstanceCreateInfo ici;
+			memset(&app, 0, sizeof app);
+			app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+			app.pApplicationName = CTIL_NAME;
+			app.apiVersion = VK_API_VERSION_1_2;
+			memset(&ici, 0, sizeof ici);
+			ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+			ici.pApplicationInfo = &app;
+			if (vkCreateInstance(&ici, NULL, &vkp_slot_inst) != VK_SUCCESS)
+				return -1;
+		}
+		inst = vkp_slot_inst;
+		own_inst = 1;
+	}
+
+	if (vkEnumeratePhysicalDevices(inst, &npd, NULL) != VK_SUCCESS || npd == 0) {
+		if (own_inst)
+			vkp_slot_maybe_drop_inst();
+		return -1;
+	}
+	pds = (VkPhysicalDevice *)malloc((size_t)npd * sizeof *pds);
+	ids = (VkGpuId *)malloc((size_t)npd * sizeof *ids);
+	if (!pds || !ids) {
+		free(pds);
+		free(ids);
+		if (own_inst)
+			vkp_slot_maybe_drop_inst();
+		return -1;
+	}
+	if (vkEnumeratePhysicalDevices(inst, &npd, pds) != VK_SUCCESS || npd == 0) {
+		free(pds);
+		free(ids);
+		if (own_inst)
+			vkp_slot_maybe_drop_inst();
+		return -1;
+	}
+	for (i = 0; i < npd; i++)
+		vkgpu_id_of(pds[i], &ids[i]);
+	if (has_bdf) {
+		pick = vkgpu_choose_bdf(ids, npd, bdf);
+	} else {
+		int why = 0, bad = 0;
+		pick = vkgpu_choose(ids, npd, NULL, NULL, &why, &bad);
+	}
+	if (pick < 0 || (uint32_t)pick >= npd) {
+		free(pds);
+		free(ids);
+		if (own_inst)
+			vkp_slot_maybe_drop_inst();
+		return -1;
+	}
+	s->pd = pds[pick];
+	s->uses_own_inst = own_inst;
+	free(pds);
+	free(ids);
+
+	vkGetPhysicalDeviceQueueFamilyProperties(s->pd, &nqf, NULL);
+	if (nqf == 0)
+		goto fail;
+	qfs = (VkQueueFamilyProperties *)malloc((size_t)nqf * sizeof *qfs);
+	if (!qfs)
+		goto fail;
+	vkGetPhysicalDeviceQueueFamilyProperties(s->pd, &nqf, qfs);
+	for (i = 0; i < nqf; i++) {
+		if ((qfs[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(qfs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
+			fam = i;
+			break;
+		}
+	}
+	if (fam == UINT32_MAX) {
+		for (i = 0; i < nqf; i++) {
+			if (qfs[i].queueFlags & VK_QUEUE_COMPUTE_BIT) {
+				fam = i;
+				break;
+			}
+		}
+	}
+	free(qfs);
+	if (fam == UINT32_MAX)
+		goto fail;
+	s->family = fam;
+
+	memset(&qci, 0, sizeof qci);
+	qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+	qci.queueFamilyIndex = fam;
+	qci.queueCount = 1;
+	qci.pQueuePriorities = &prio;
+	memset(&dci, 0, sizeof dci);
+	dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+	dci.queueCreateInfoCount = 1;
+	dci.pQueueCreateInfos = &qci;
+	if (vkCreateDevice(s->pd, &dci, NULL, &s->dev) != VK_SUCCESS)
+		goto fail;
+	vkGetDeviceQueue(s->dev, fam, 0, &s->queue);
+
+	memset(&pci, 0, sizeof pci);
+	pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+	pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+	pci.queueFamilyIndex = fam;
+	if (vkCreateCommandPool(s->dev, &pci, NULL, &s->pool) != VK_SUCCESS)
+		goto fail;
+	memset(&cbai, 0, sizeof cbai);
+	cbai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+	cbai.commandPool = s->pool;
+	cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+	cbai.commandBufferCount = 1;
+	if (vkAllocateCommandBuffers(s->dev, &cbai, &s->cb) != VK_SUCCESS)
+		goto fail;
+	memset(&fci, 0, sizeof fci);
+	fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+	if (vkCreateFence(s->dev, &fci, NULL, &s->fence) != VK_SUCCESS)
+		goto fail;
+
+	memset(binds, 0, sizeof binds);
+	binds[0].binding = 0;
+	binds[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	binds[0].descriptorCount = 1;
+	binds[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+	binds[1].binding = 1;
+	binds[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	binds[1].descriptorCount = 1;
+	binds[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+	memset(&dslci, 0, sizeof dslci);
+	dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+	dslci.bindingCount = 2;
+	dslci.pBindings = binds;
+	if (vkCreateDescriptorSetLayout(s->dev, &dslci, NULL, &s->dsl) != VK_SUCCESS)
+		goto fail;
+	memset(&plci, 0, sizeof plci);
+	plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+	plci.setLayoutCount = 1;
+	plci.pSetLayouts = &s->dsl;
+	if (vkCreatePipelineLayout(s->dev, &plci, NULL, &s->pl) != VK_SUCCESS)
+		goto fail;
+	memset(&dps, 0, sizeof dps);
+	dps.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	dps.descriptorCount = 2;
+	memset(&dpci, 0, sizeof dpci);
+	dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	dpci.maxSets = 1;
+	dpci.poolSizeCount = 1;
+	dpci.pPoolSizes = &dps;
+	if (vkCreateDescriptorPool(s->dev, &dpci, NULL, &s->dp) != VK_SUCCESS)
+		goto fail;
+	memset(&dsai, 0, sizeof dsai);
+	dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+	dsai.descriptorPool = s->dp;
+	dsai.descriptorSetCount = 1;
+	dsai.pSetLayouts = &s->dsl;
+	if (vkAllocateDescriptorSets(s->dev, &dsai, &s->ds) != VK_SUCCESS)
+		goto fail;
+
+	s->open = 1;
+	return 0;
+
+fail:
+	CTIL_N(host_vkp_slot_close)(slot);
+	return -2;
+}
+
+uint64_t CTIL_N(host_vkp_slot_device)(uint32_t slot)
+{
+	if (slot >= VKP_SLOTS_MAX || !vkp_slots[slot].open)
+		return 0u;
+	return (uint64_t)(uintptr_t)vkp_slots[slot].dev;
+}
+
+int32_t CTIL_N(host_vkp_slot_dispatch)(uint32_t slot, const uint32_t *spv, uint32_t spv_n,
+	const uint32_t *params, uint32_t params_n, uint32_t *data, uint32_t data_off, uint32_t data_n,
+	uint32_t gx, uint32_t gy, uint32_t gz)
+{
+	struct vkp_slot *s;
+	VkPipeline pipe;
+	VkDeviceSize pbytes, dbytes;
+	VkDescriptorBufferInfo dbis[2];
+	VkWriteDescriptorSet writes[2];
+	VkCommandBufferBeginInfo cbi;
+	VkSubmitInfo si;
+
+	if (slot >= VKP_SLOTS_MAX || !vkp_slots[slot].open || !spv || spv_n == 0u || spv_n > VKP_SLOT_SPV_MAX ||
+	    params_n > VKP_SLOT_PARAMS_MAX || (params_n > 0u && !params) ||
+	    (data_n > 0u && !data) || data_off > VKP_SLOT_DATA_MAX || data_n > VKP_SLOT_DATA_MAX - data_off ||
+	    gx == 0u || gy == 0u || gz == 0u)
+		return -1;
+	s = &vkp_slots[slot];
+	if (s->in_flight && CTIL_N(host_vkp_slot_wait)(slot) != 0)
+		return -1;
+	pipe = vkp_slot_get_pipe(s, spv, spv_n);
+	if (pipe == VK_NULL_HANDLE)
+		return -1;
+	pbytes = (VkDeviceSize)params_n * 4u;
+	dbytes = (VkDeviceSize)data_n * 4u;
+	if (vkp_slot_ensure_buf(s, &s->pbuf, &s->pmem, &s->pmap, &s->pcap, pbytes) != 0 ||
+	    vkp_slot_ensure_buf(s, &s->dbuf, &s->dmem, &s->dmap, &s->dcap, dbytes) != 0)
+		return -1;
+	if (params && params_n > 0u)
+		memcpy(s->pmap, params, (size_t)pbytes);
+	if (data && data_n > 0u)
+		memcpy(s->dmap, data + data_off, (size_t)dbytes);
+
+	memset(dbis, 0, sizeof dbis);
+	dbis[0].buffer = s->pbuf;
+	dbis[0].range = s->pcap;
+	dbis[1].buffer = s->dbuf;
+	dbis[1].range = s->dcap;
+	memset(writes, 0, sizeof writes);
+	writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+	writes[0].dstSet = s->ds;
+	writes[0].dstBinding = 0;
+	writes[0].descriptorCount = 1;
+	writes[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	writes[0].pBufferInfo = &dbis[0];
+	writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+	writes[1].dstSet = s->ds;
+	writes[1].dstBinding = 1;
+	writes[1].descriptorCount = 1;
+	writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	writes[1].pBufferInfo = &dbis[1];
+	vkUpdateDescriptorSets(s->dev, 2, writes, 0, NULL);
+
+	if (vkResetFences(s->dev, 1, &s->fence) != VK_SUCCESS ||
+	    vkResetCommandBuffer(s->cb, 0) != VK_SUCCESS)
+		return -1;
+	memset(&cbi, 0, sizeof cbi);
+	cbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+	cbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+	if (vkBeginCommandBuffer(s->cb, &cbi) != VK_SUCCESS)
+		return -1;
+	vkCmdBindPipeline(s->cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+	vkCmdBindDescriptorSets(s->cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl, 0, 1, &s->ds, 0, NULL);
+	vkCmdDispatch(s->cb, gx, gy, gz);
+	if (vkEndCommandBuffer(s->cb) != VK_SUCCESS)
+		return -1;
+
+	memset(&si, 0, sizeof si);
+	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+	si.commandBufferCount = 1;
+	si.pCommandBuffers = &s->cb;
+	s->submit_ns = CTIL_N(host_vkp_now_ns)();
+	if (vkQueueSubmit(s->queue, 1, &si, s->fence) != VK_SUCCESS)
+		return -1;
+	s->pending_data = data;
+	s->pending_off = data_off;
+	s->pending_n = data_n;
+	s->in_flight = 1;
+	return 0;
+}
+
+int32_t CTIL_N(host_vkp_slot_wait)(uint32_t slot)
+{
+	struct vkp_slot *s;
+	uint64_t end_ns;
+	if (slot >= VKP_SLOTS_MAX || !vkp_slots[slot].open)
+		return -1;
+	s = &vkp_slots[slot];
+	if (!s->in_flight)
+		return 0;
+	if (vkWaitForFences(s->dev, 1, &s->fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
+		s->in_flight = 0;
+		s->pending_data = NULL;
+		s->pending_n = 0u;
+		return -1;
+	}
+	end_ns = CTIL_N(host_vkp_now_ns)();
+	s->last_ns = end_ns > s->submit_ns ? end_ns - s->submit_ns : 1ull;
+	if (s->pending_data && s->pending_n > 0u && s->dmap)
+		memcpy(s->pending_data + s->pending_off, s->dmap, (size_t)s->pending_n * 4u);
+	s->in_flight = 0;
+	s->pending_data = NULL;
+	s->pending_n = 0u;
+	return 0;
+}
+
+uint64_t CTIL_N(host_vkp_slot_probe_ns)(uint32_t slot)
+{
+	struct vkp_slot *s;
+	VkCommandBufferBeginInfo cbi;
+	VkSubmitInfo si;
+	uint64_t t0, t1;
+	if (slot >= VKP_SLOTS_MAX || !vkp_slots[slot].open)
+		return 0u;
+	s = &vkp_slots[slot];
+	if (s->in_flight && CTIL_N(host_vkp_slot_wait)(slot) != 0)
+		return 0u;
+	if (vkResetFences(s->dev, 1, &s->fence) != VK_SUCCESS ||
+	    vkResetCommandBuffer(s->cb, 0) != VK_SUCCESS)
+		return 0u;
+	memset(&cbi, 0, sizeof cbi);
+	cbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+	cbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+	if (vkBeginCommandBuffer(s->cb, &cbi) != VK_SUCCESS ||
+	    vkEndCommandBuffer(s->cb) != VK_SUCCESS)
+		return 0u;
+	memset(&si, 0, sizeof si);
+	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+	si.commandBufferCount = 1;
+	si.pCommandBuffers = &s->cb;
+	t0 = CTIL_N(host_vkp_now_ns)();
+	if (vkQueueSubmit(s->queue, 1, &si, s->fence) != VK_SUCCESS ||
+	    vkWaitForFences(s->dev, 1, &s->fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+		return 0u;
+	t1 = CTIL_N(host_vkp_now_ns)();
+	return t1 > t0 ? t1 - t0 : 1ull;
+}
+
+uint64_t CTIL_N(host_vkp_slot_last_ns)(uint32_t slot)
+{
+	if (slot >= VKP_SLOTS_MAX || !vkp_slots[slot].open)
+		return 0u;
+	return vkp_slots[slot].last_ns;
+}
+
+#else
+
+int32_t CTIL_N(host_vkp_slot_open)(uint32_t slot, uint32_t has_bdf,
+	uint32_t pci_domain, uint32_t pci_bus, uint32_t pci_dev, uint32_t pci_fn)
+{
+	(void)slot; (void)has_bdf; (void)pci_domain; (void)pci_bus; (void)pci_dev; (void)pci_fn;
+	return -1;
+}
+uint64_t CTIL_N(host_vkp_slot_device)(uint32_t slot) { (void)slot; return 0u; }
+int32_t CTIL_N(host_vkp_slot_dispatch)(uint32_t slot, const uint32_t *spv, uint32_t spv_n,
+	const uint32_t *params, uint32_t params_n, uint32_t *data, uint32_t data_off, uint32_t data_n,
+	uint32_t gx, uint32_t gy, uint32_t gz)
+{
+	(void)slot; (void)spv; (void)spv_n; (void)params; (void)params_n;
+	(void)data; (void)data_off; (void)data_n; (void)gx; (void)gy; (void)gz;
+	return -1;
+}
+int32_t CTIL_N(host_vkp_slot_wait)(uint32_t slot) { (void)slot; return -1; }
+uint64_t CTIL_N(host_vkp_slot_probe_ns)(uint32_t slot) { (void)slot; return 0u; }
+uint64_t CTIL_N(host_vkp_slot_last_ns)(uint32_t slot) { (void)slot; return 0u; }
+void CTIL_N(host_vkp_slot_close)(uint32_t slot) { (void)slot; }
+
+#endif

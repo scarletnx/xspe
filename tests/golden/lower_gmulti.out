@@ -1,0 +1,10 @@
+ready before cal: 1 0 1
+pre-cal: end=1080000000 shares=52,0,68
+cal ok: 1 ready=1 launch=100000000 per=5000000
+3way-nocontend: end=820000000 shares=36,144,20
+dram-unknown: end=940000000 shares=0,168,32
+dram-ample: end=820000000 shares=36,144,20
+dram-saturated: end=940000000 shares=0,168,32
+slot1-closed: end=2040000000 shares=100,0,100
+aff set: 1 1
+aff0 lo=255 cores=8 aff1 lo=65280 cores=8

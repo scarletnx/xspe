@@ -197,9 +197,11 @@ device as a whole is the placement's unit.
 
 The gaps: the DRAM's bandwidth and efficiency are not measured (a vkcost-like run of the CPU's streams, one cluster
 and two, gives both); no guest machine declares its buses yet (a 2600's bus shared by the 6507 and the TIA, a PS3's
-EIB and XDR); the run's scheduler does not call `contend-together-p` yet (step 2). It calls `host-sched-affinity` for
-its own host threads, on the running CPU's tiers ([hostisa.md](hostisa.md#the-running-cpus-tiers)), not on
-`topo-place`'s placement.
+EIB and XDR). For multi-slot compute driving (step 2), `rt-gpu-plan-split` ([src/core/gpuslot.lisp](../src/core/gpuslot.lisp))
+calls `contend-together-p` at run time and collapses shared unknown-capacity or contended resources onto the single
+fastest slot, while `topo-placement-slot-masks` and `topo-slot-init-from-rt` ([src/core/cputopo.lisp](../src/core/cputopo.lisp))
+expose per-slot CPU affinity masks for `host-sched-affinity`. The main guest scheduler threads still pin on the
+running CPU's tiers ([hostisa.md](hostisa.md#the-running-cpus-tiers)).
 
 ## What a build of one slot keeps
 
@@ -248,7 +250,16 @@ tests run their raw slots on the iGPU only (two slots on one device are two cont
    multi-slot driving remains Step 2.
 2. The run-time split, the `sw` slot's work on the CPU's workers, Vulkan slots (one `VkDevice` a slot), and two
    amdgpu slots: per-slot devices and kernels for two RDNA models. The prices of a `:dynamic` slot measured at run
-   time.
+   time. Done for the Vulkan + `sw` runtime multi-slot path: PCI BDF matching via `VK_EXT_pci_bus_info`
+   (`vkgpu_parse_bdf`, `vkgpu_choose_bdf` in [tools/ctil/resolute/vulkan/gpupick.h](../tools/ctil/resolute/vulkan/gpupick.h)),
+   per-slot secondary Vulkan compute offload devices (`host_vkp_slot_open`/`dispatch`/`wait`/`probe_ns`/`last_ns`/`close` in
+   [tools/ctil/resolute/vulkan/present.c](../tools/ctil/resolute/vulkan/present.c), compiled out with zero overhead
+   when `XSPE_GPU_MULTI=OFF`), runtime `:dynamic` calibration and contention-aware splitting
+   (`rt-gpu-slot-calibrate-measured`, `rt-gpu-plan-split` calling `gpu-split` + `contend-together-p` in
+   [src/core/gpuslot.lisp](../src/core/gpuslot.lisp)), per-slot CPU affinity masks (`topo-placement-slot-masks`,
+   `topo-slot-init-from-rt` in [src/core/cputopo.lisp](../src/core/cputopo.lisp)), and the `XSPE_GPU_MULTI`-only
+   driver ([src/present/multislot.lisp](../src/present/multislot.lisp)), verified by `present_gpupick`,
+   `lower_gmulti`, `lower_multislot`, and `present_multislot`. Two-RDNA raw `amdgpu` per-slot devices/kernels remain open.
 3. i915 with amdgpu; the Voodoo's SLI pairs; Metal and Direct3D 12 slots.
 4. Contention on the guest side: each machine's buses and memories as `defcontend` data, from its documents, and
    the scheduler of its units under that model.

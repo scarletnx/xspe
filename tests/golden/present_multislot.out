@@ -1,0 +1,10 @@
+place sw mask=FC hi=0 cores=6
+opened=2 dev1=T dev2=T dev3=0
+calibrated: 1 1 1 s1=(20000000,1000000) s2=(10000000,500000)
+bounds: spv=-1 params=-1 window=-1
+split3: end=86000 s0=40 s1=64 s2=152 gpu-calls=2 mismatch=0
+contend-collapse: s0=0 s1=76 s2=180 mismatch=0
+wait-fallback: mismatch=0 dispatches=3 fallbacks=1 gpu-items=548 cpu-items=220 total=768
+oversize-window: cpu-ran=180 gpu-calls=1 dispatches=4 fallbacks=2 total=1024
+closed: dev1=0 dev2=0
+[exit 0]

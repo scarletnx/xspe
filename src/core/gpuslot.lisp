@@ -853,3 +853,291 @@
    :device (its PCI address, or nil), :uses (the resources of the host's contention model its bytes take). <build>/gen/gpuslots.lisp has one a slot (docs/multigpu.md)"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-gpu-slot ,index ',props)))
+
+;;; ---- runtime multi-slot table, dynamic calibration & contention-aware split (static subset) ----------
+
+(defconstant +rt-gslot-none+ 0)
+(defconstant +rt-gslot-cpu+ 1)
+(defconstant +rt-gslot-gpu+ 2)
+
+(defconstant +rt-gslot-flag-dynamic+ 1)
+(defconstant +rt-gslot-flag-calibrated+ 2)
+(defconstant +rt-gslot-flag-open+ 4)
+
+(declaim (type u32 *rt-gslot-count* *rt-gslot-res-n*)
+         (type (simple-array u8 (8)) *rt-gslot-kind* *rt-gslot-flags* *rt-gslot-res-mask* *rt-gslot-res-excl*)
+         (type (simple-array u32 (8)) *rt-gslot-res-eff*)
+         (type (simple-array u64 (8)) *rt-gslot-launch-fs* *rt-gslot-per-fs* *rt-gslot-xfer-fs*
+               *rt-gslot-res-cap* *rt-gslot-eff-launch* *rt-gslot-eff-per* *rt-gslot-da* *rt-gslot-db*))
+
+(defparameter *rt-gslot-count* 0)
+(defparameter *rt-gslot-kind* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *rt-gslot-flags* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *rt-gslot-launch-fs* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rt-gslot-per-fs* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rt-gslot-xfer-fs* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rt-gslot-res-mask* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defparameter *rt-gslot-res-n* 0)
+(defparameter *rt-gslot-res-cap* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rt-gslot-res-eff* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 1000))
+(defparameter *rt-gslot-res-excl* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defparameter *rt-gslot-eff-launch* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rt-gslot-eff-per* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rt-gslot-da* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rt-gslot-db* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defun rt-gpu-slots-reset ()
+  "zero all runtime multi-slot entries and contention resource descriptors"
+  (setq *rt-gslot-count* 0 *rt-gslot-res-n* 0)
+  (dotimes (i +gpu-slots-max+)
+    (setf (aref *rt-gslot-kind* i) +rt-gslot-none+
+          (aref *rt-gslot-flags* i) 0
+          (aref *rt-gslot-launch-fs* i) 0
+          (aref *rt-gslot-per-fs* i) 0
+          (aref *rt-gslot-xfer-fs* i) 0
+          (aref *rt-gslot-res-mask* i) 0
+          (aref *rt-gslot-res-cap* i) 0
+          (aref *rt-gslot-res-eff* i) 1000
+          (aref *rt-gslot-res-excl* i) 0))
+  nil)
+
+(defun rt-gpu-slot-set (slot kind flags launch-fs per-fs xfer-per-byte-fs res-mask)
+  "configure runtime slot SLOT (< 8): KIND (+rt-gslot-cpu+/+rt-gslot-gpu+), FLAGS, timing in fs, and RES-MASK"
+  (declare (type u32 slot) (type u8 kind flags res-mask)
+           (type u64 launch-fs per-fs xfer-per-byte-fs))
+  (when (< slot +gpu-slots-max+)
+    (setf (aref *rt-gslot-kind* slot) kind
+          (aref *rt-gslot-flags* slot) flags
+          (aref *rt-gslot-launch-fs* slot) launch-fs
+          (aref *rt-gslot-per-fs* slot) per-fs
+          (aref *rt-gslot-xfer-fs* slot) xfer-per-byte-fs
+          (aref *rt-gslot-res-mask* slot) res-mask)
+    (when (and (/= kind +rt-gslot-none+) (>= slot *rt-gslot-count*))
+      (setq *rt-gslot-count* (+ slot 1))))
+  nil)
+
+(defun rt-gpu-slot-set-open (slot on)
+  "mark runtime slot SLOT open (ON /= 0) or closed (ON = 0)"
+  (declare (type u32 slot on))
+  (when (< slot +gpu-slots-max+)
+    (let ((f (aref *rt-gslot-flags* slot)))
+      (declare (type u8 f))
+      (setf (aref *rt-gslot-flags* slot)
+            (if (/= on 0)
+                (logior f +rt-gslot-flag-open+)
+                (logand f (logxor #xFF +rt-gslot-flag-open+))))))
+  nil)
+
+(defun rt-gpu-slot-count () *rt-gslot-count*)
+
+(defun rt-gpu-slot-kind (slot)
+  (declare (type u32 slot))
+  (if (< slot +gpu-slots-max+) (aref *rt-gslot-kind* slot) +rt-gslot-none+))
+
+(defun rt-gpu-slot-flags (slot)
+  (declare (type u32 slot))
+  (if (< slot +gpu-slots-max+) (aref *rt-gslot-flags* slot) 0))
+
+(defun rt-gpu-slot-launch-fs (slot)
+  (declare (type u32 slot))
+  (if (< slot +gpu-slots-max+) (aref *rt-gslot-launch-fs* slot) 0))
+
+(defun rt-gpu-slot-per-fs (slot)
+  (declare (type u32 slot))
+  (if (< slot +gpu-slots-max+) (aref *rt-gslot-per-fs* slot) 0))
+
+(defun rt-gpu-slot-ready-p (slot)
+  "1 when runtime slot SLOT can accept work (non-empty, calibrated if dynamic, open if offload GPU)"
+  (declare (type u32 slot))
+  (if (>= slot *rt-gslot-count*)
+      0
+      (let ((k (aref *rt-gslot-kind* slot))
+            (f (aref *rt-gslot-flags* slot))
+            (p (aref *rt-gslot-per-fs* slot)))
+        (declare (type u8 k f) (type u64 p))
+        (cond ((or (= k +rt-gslot-none+) (= p 0)) 0)
+              ((and (/= (logand f +rt-gslot-flag-dynamic+) 0)
+                    (= (logand f +rt-gslot-flag-calibrated+) 0))
+               0)
+              ((and (= k +rt-gslot-gpu+)
+                    (= (logand f +rt-gslot-flag-open+) 0))
+               0)
+              (t 1)))))
+
+(defun rt-gpu-slot-calibrate (slot launch-fs per-fs)
+  "record runtime-calibrated LAUNCH-FS and PER-FS on SLOT and mark it calibrated -> 1 if accepted"
+  (declare (type u32 slot) (type u64 launch-fs per-fs))
+  (if (or (>= slot +gpu-slots-max+) (= (aref *rt-gslot-kind* slot) +rt-gslot-none+) (= per-fs 0))
+      0
+      (progn
+        (setf (aref *rt-gslot-launch-fs* slot) launch-fs
+              (aref *rt-gslot-per-fs* slot) per-fs
+              (aref *rt-gslot-flags* slot)
+              (logior (aref *rt-gslot-flags* slot) +rt-gslot-flag-calibrated+))
+        1)))
+
+(defun rt-gpu-slot-calibrate-measured (slot probe-ns batch-ns batch-items)
+  "derive LAUNCH-FS and PER-FS on SLOT from measured empty probe PROBE-NS and BATCH-ITEMS run BATCH-NS -> 1 if valid"
+  (declare (type u32 slot) (type u64 probe-ns batch-ns batch-items))
+  (if (or (>= slot +gpu-slots-max+) (= batch-items 0) (= batch-ns 0))
+      0
+      (let* ((launch-fs (* probe-ns 1000000))
+             (work-ns (if (> batch-ns probe-ns) (- batch-ns probe-ns) batch-ns))
+             (raw-per (floor (* work-ns 1000000) batch-items))
+             (per-fs (if (> raw-per 0) raw-per 1)))
+        (declare (type u64 launch-fs work-ns raw-per per-fs))
+        (rt-gpu-slot-calibrate slot launch-fs per-fs))))
+
+(defun rt-gpu-res-set (idx cap-mbps eff-permille excl)
+  "register contention resource IDX (< 8): CAP-MBPS (0 = unknown/pessimistic), EFF-PERMILLE, EXCL (1 = exclusive)"
+  (declare (type u32 idx eff-permille) (type u64 cap-mbps) (type u8 excl))
+  (when (< idx +gpu-slots-max+)
+    (setf (aref *rt-gslot-res-cap* idx) cap-mbps
+          (aref *rt-gslot-res-eff* idx) (if (> eff-permille 0) eff-permille 1000)
+          (aref *rt-gslot-res-excl* idx) excl)
+    (when (>= idx *rt-gslot-res-n*)
+      (setq *rt-gslot-res-n* (+ idx 1))))
+  nil)
+
+(defun rt-gpu-pair-contends-p (a b items-a items-b bytes-per-item)
+  "1 when slots A and B may NOT overlap according to CONTEND-TOGETHER-P, 0 when they may run together"
+  (declare (type u32 a b) (type u64 items-a items-b bytes-per-item))
+  (let ((ma (aref *rt-gslot-res-mask* a))
+        (mb (aref *rt-gslot-res-mask* b)))
+    (declare (type u8 ma mb))
+    (when (or (= *rt-gslot-res-n* 0) (= (logand ma mb) 0))
+      (return-from rt-gpu-pair-contends-p 0))
+    (let ((bpi (if (> bytes-per-item 0) bytes-per-item 1))
+          (ta (+ (aref *rt-gslot-eff-launch* a) (* items-a (aref *rt-gslot-eff-per* a))))
+          (tb (+ (aref *rt-gslot-eff-launch* b) (* items-b (aref *rt-gslot-eff-per* b)))))
+      (declare (type u64 bpi ta tb))
+      (dotimes (r *rt-gslot-res-n*)
+        (let ((bit (ash 1 r)))
+          (declare (type u32 bit))
+          (setf (aref *rt-gslot-da* r) (if (/= (logand ma bit) 0) (* items-a bpi) 0)
+                (aref *rt-gslot-db* r) (if (/= (logand mb bit) 0) (* items-b bpi) 0))))
+      (if (= (contend-together-p ta tb *rt-gslot-res-n*
+                                 *rt-gslot-res-cap* *rt-gslot-res-eff* *rt-gslot-res-excl*
+                                 *rt-gslot-da* *rt-gslot-db*)
+             1)
+          0
+          1))))
+
+(defun rt-gpu-plan-split (n gran bytes-per-item out)
+  "split N items in GRAN units across ready runtime slots into OUT[0..7], honoring link transfer costs
+   (BYTES-PER-ITEM is total transfer traffic per item, round-trip when upload + readback occur) and
+   CONTEND-TOGETHER-P (pessimistic on unknown/exclusive shared resources). Returns estimated completion time in fs."
+  (declare (type u64 n gran bytes-per-item) (type (simple-array u64 (8)) out))
+  (dotimes (i +gpu-slots-max+)
+    (setf (aref out i) 0
+          (aref *rt-gslot-eff-launch* i) 0
+          (aref *rt-gslot-eff-per* i) 0))
+  (when (or (= n 0) (= *rt-gslot-count* 0))
+    (return-from rt-gpu-plan-split 0))
+  (dotimes (i *rt-gslot-count*)
+    (when (= (rt-gpu-slot-ready-p i) 1)
+      (setf (aref *rt-gslot-eff-launch* i) (aref *rt-gslot-launch-fs* i)
+            (aref *rt-gslot-eff-per* i) (+ (aref *rt-gslot-per-fs* i)
+                                           (* bytes-per-item (aref *rt-gslot-xfer-fs* i))))))
+  (let ((g (if (> gran 0) (if (< gran n) gran n) 1))
+        (end-fs 0)
+        (passes 0))
+    (declare (type u64 g end-fs) (type u32 passes))
+    (loop
+      (setq end-fs (gpu-split n g *rt-gslot-count* *rt-gslot-eff-launch* *rt-gslot-eff-per* out))
+      (when (or (= *rt-gslot-res-n* 0) (>= passes +gpu-slots-max+))
+        (return end-fs))
+      (let ((dropped +gpu-slots-max+))
+        (declare (type u32 dropped))
+        (dotimes (a *rt-gslot-count*)
+          (when (and (= dropped +gpu-slots-max+) (> (aref out a) 0))
+            (let ((b (+ a 1)))
+              (declare (type u32 b))
+              (loop
+                (when (or (>= b *rt-gslot-count*) (/= dropped +gpu-slots-max+)) (return))
+                (when (and (> (aref out b) 0)
+                           (= (rt-gpu-pair-contends-p a b (aref out a) (aref out b) bytes-per-item) 1))
+                  (let ((full-a (+ (aref *rt-gslot-eff-launch* a) (* n (aref *rt-gslot-eff-per* a))))
+                        (full-b (+ (aref *rt-gslot-eff-launch* b) (* n (aref *rt-gslot-eff-per* b)))))
+                    (declare (type u64 full-a full-b))
+                    (setq dropped (if (<= full-a full-b) b a))))
+                (setq b (+ b 1))))))
+        (when (= dropped +gpu-slots-max+)
+          (return end-fs))
+        (setf (aref *rt-gslot-eff-per* dropped) 0)
+        (setq passes (+ passes 1))))))
+
+(defmacro define-rt-gpu-slots-init (fn-name &key threads)
+  "emit static-subset function FN-NAME baking build-time *GPU-SLOTS*, *CONTEND-MODELS* (host), and TOPO-PLACE
+   affinity masks into the runtime slot and affinity tables."
+  (let* ((host-mod (cdr (assoc 'host *contend-models*)))
+         (res-list (and host-mod (getf host-mod :resources)))
+         (algo-excl (and host-mod (eq (getf host-mod :algorithm) :exclusive)))
+         (res-names (mapcar #'car res-list))
+         (place (and *cpu-clusters* (topo-place (or threads '((:work :need 1 :want :work))))))
+         (forms nil))
+    (push '(rt-gpu-slots-reset) forms)
+    (push '(topo-slot-affinity-reset) forms)
+    ;; Bake contention resources (unknown :mbps -> 0 = pessimistic exclusive in contend-together-p)
+    (let ((ri 0))
+      (dolist (r res-list)
+        (when (< ri +gpu-slots-max+)
+          (let* ((props (cdr r))
+                 (mbps (or (getf props :mbps) 0))
+                 (eff (or (getf props :efficiency-permille) 1000))
+                 (excl (if (or algo-excl (null (getf props :mbps))) 1 0)))
+            (push `(rt-gpu-res-set ,ri ,mbps ,eff ,excl) forms)))
+        (incf ri)))
+    ;; Bake configured build slots and CPU worker affinity masks
+    (dolist (entry *gpu-slots*)
+      (let* ((idx (car entry))
+             (spec (cdr entry)))
+        (when (< idx +gpu-slots-max+)
+          (let* ((is-cpu (gpu-slot-cpu-p spec))
+                 (kind (if is-cpu +rt-gslot-cpu+ +rt-gslot-gpu+))
+                 (dyn (or (getf spec :dynamic) (eq (getf spec :cost) :dynamic)))
+                 (cal-fs (gpu-slot-cal-fs spec))
+                 (launch-fs (or (and (integerp (getf spec :launch-fs)) (getf spec :launch-fs)) 0))
+                 (per-fs (or cal-fs (if is-cpu (multiple-value-bind (u _) (ignore-errors (gpu-unit-fs (gpu-slot-model spec) spec))
+                                                 (declare (ignore _))
+                                                 (or u 0))
+                                        0)))
+                 (flags (logior (if dyn +rt-gslot-flag-dynamic+ 0)
+                                (if (and (> per-fs 0) (not dyn)) +rt-gslot-flag-calibrated+ 0)))
+                 (link-mbps (getf spec :link-mbps))
+                 (xfer-fs (if (and (not (gpu-slot-shared-p spec)) (integerp link-mbps) (> link-mbps 0))
+                              (floor 1000000000 link-mbps)
+                              0))
+                 (rmask 0))
+            (dolist (u (getf spec :uses))
+              (let ((pos (position u res-names)))
+                (when (and pos (< pos +gpu-slots-max+))
+                  (setq rmask (logior rmask (ash 1 pos))))))
+            (push `(rt-gpu-slot-set ,idx ,kind ,flags ,launch-fs ,per-fs ,xfer-fs ,rmask) forms)
+            (when (and is-cpu place)
+              (let* ((cl (getf spec :cluster))
+                     (entry-cpus (and cl (getf (cdr (assoc cl *cpu-clusters*)) :cpus))))
+                (multiple-value-bind (lo hi nc)
+                    (if entry-cpus
+                        (multiple-value-bind (elo ehi) (topo-cpus-mask entry-cpus)
+                          (values elo ehi (length entry-cpus)))
+                        (topo-placement-slot-masks place :work))
+                  (when (or (/= lo 0) (/= hi 0))
+                    (push `(topo-slot-set-affinity ,idx ,lo ,hi ,nc) forms)))))))))
+    `(defun ,fn-name ()
+       ,@(nreverse forms)
+       *rt-gslot-count*)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(+gpu-slots-max+ gpu-split contend-together-p
+            +rt-gslot-none+ +rt-gslot-cpu+ +rt-gslot-gpu+
+            +rt-gslot-flag-dynamic+ +rt-gslot-flag-calibrated+ +rt-gslot-flag-open+
+            rt-gpu-slots-reset rt-gpu-slot-set rt-gpu-slot-set-open
+            rt-gpu-slot-count rt-gpu-slot-kind rt-gpu-slot-flags
+            rt-gpu-slot-launch-fs rt-gpu-slot-per-fs rt-gpu-slot-ready-p
+            rt-gpu-slot-calibrate rt-gpu-slot-calibrate-measured
+            rt-gpu-res-set rt-gpu-pair-contends-p rt-gpu-plan-split
+            define-rt-gpu-slots-init)
+          :core))
