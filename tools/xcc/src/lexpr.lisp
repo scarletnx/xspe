@@ -88,7 +88,9 @@
             (cond ((= (sy tls s) 1)
                    (if (and (= (lw emit-rel) 1) (= (lw host) 1))
                        (progn (ir-keep-across d (keep n +ir-save+))
-                              (ir-call-host (ir-host-tls (sy name s)))
+                              (ir-call-host
+                               (ir-host-tls (sy name s) (if (and (= (lw def s) 0) (= (lw symoff s) +nooff+)) 0
+                                                            (+ (tls-off s) 1))))
                               (ir-bring-back d (keep n +ir-restore+)))
                        (let ((toff (tls-off s)))
                          (declare (type (unsigned-byte 32) toff))
@@ -282,19 +284,20 @@
                   (unless (isptr tb) (setq b (cv b (rr (+ d 1)) tb tu s))))
            (setq tu (ct-usual ta tb) a (cv a o ta tu s) b (cv b (rr (+ d 1)) tb tu s)))
        (setq w (need tu "a comparison") sg *sgn*)
-       (if (isflt tu)
+       (cond
+         ((isflt tu)
            (cond ((= op 60) (ir-flt w o a b))
                  ((= op 62) (ir-flt w o b a))
                  ((= op +co-le+) (ir-fle w o a b))
                  ((= op +co-ge+) (ir-fle w o b a))
                  ((= op +co-eq+) (ir-feq w o a b))
-                 (t (ir-fne w o a b)))
-           (cond ((= op 60) (ir-lt (= sg 1) w o a b))
-                 ((= op 62) (ir-lt (= sg 1) w o b a))
-                 ((= op +co-le+) (ir-le (= sg 1) w o a b))
-                 ((= op +co-ge+) (ir-le (= sg 1) w o b a))
-                 ((= op +co-eq+) (ir-eq w o a b))
-                 (t (ir-ne w o a b))))
+                 (t (ir-fne w o a b))))
+         ((= op 60) (ir-lt (= sg 1) w o a b))
+         ((= op 62) (ir-lt (= sg 1) w o b a))
+         ((= op +co-le+) (ir-le (= sg 1) w o a b))
+         ((= op +co-ge+) (ir-le (= sg 1) w o b a))
+         ((= op +co-eq+) (ir-eq w o a b))
+         (t (ir-ne w o a b)))
        (ct-basic +ct-int+))
       (t
        (setq tu (ct-usual ta tb) a (cv a o ta tu s) b (cv b (rr (+ d 1)) tb tu s) w (need tu "arithmetic") sg *sgn*)
@@ -424,6 +427,12 @@
     (ir-sys-values n d k (- na 1))
     1))
 
+(defun jmp-name-p (nm)
+  "true for the names that JMP-CALL lowers"
+  (declare (type (unsigned-byte 32) nm))
+  (or (name-is nm "setjmp") (name-is nm "_setjmp") (name-is nm "sigsetjmp")
+      (name-is nm "longjmp") (name-is nm "_longjmp") (name-is nm "siglongjmp")))
+
 (defun jmp-call (n d)
   "setjmp and longjmp ([C23] 7.13), which no file defines: lowered in place. setjmp(b) keeps in b the stack
    pointer and the address of the code after it, with the values below its depth kept in frame places of its
@@ -437,6 +446,10 @@
     (declare (type (unsigned-byte 32) nm na arg) (type (signed-byte 32) pw))
     (when (= nm 0) (return-from jmp-call 0))
     (setq nm (- nm 1))
+    (when (and (= (lw emit-rel) 1) (jmp-name-p nm))
+      ;; the host's frames between the two are to go as well, and the place to come back to is none of the bitcode's
+      (lrefuse (:name nm) " in an object of --tu-obj is not written yet")
+      (return-from jmp-call 1))
     (cond
       ((or (name-is nm "setjmp") (name-is nm "_setjmp") (name-is nm "sigsetjmp"))
        (let ((want (if (name-is nm "sigsetjmp") 2 1)) (kept 0) (back 0))
@@ -850,13 +863,13 @@
                 (progn
                   (argument n ft 1 (+ d 1))
                   (unless (lw-ok) (return-from mem-call 1))
-                  (cond
-                    ((= sz 0) 0)
-                    ((or (= sz 1) (= sz 2) (= sz 4) (= sz 8))
-                     (let ((w (wcode sz)))
-                       (declare (type (signed-byte 32) w))
-                       (ir-load w (rr (+ d 2)) (rr (+ d 1)) 0)
-                       (ir-store w (rr (+ d 2)) (rr d) 0)))
+                  (case sz
+                    (0 0)
+                    ((1 2 4 8)
+                      (let ((w (wcode sz)))
+                        (declare (type (signed-byte 32) w))
+                        (ir-load w (rr (+ d 2)) (rr (+ d 1)) 0)
+                        (ir-store w (rr (+ d 2)) (rr d) 0)))
                     (t (ir-copy (rr d) (rr (+ d 1)) sz 8 (+ d 2))))))
             1))))))
 
@@ -964,7 +977,9 @@
         (when (= (const-int (ca lst arg)) 0)
           (lrefuse (:name nm) "'s size is not a constant")
           (return-from atomic-call 1))
-        (ir-const32 (rr d) (if (or (= *cv* 1) (= *cv* 2) (= *cv* 4) (= *cv* 8)) 1 0))
+        (ir-const32 (rr d) (case *cv*
+                             ((1 2 4 8) 1)
+                             (t 0)))
         (return-from atomic-call 1))
       (when (or (op-is "test_and_set") (op-is "clear"))
         (let ((clear (if (op-is "clear") 1 0)))
@@ -1141,14 +1156,14 @@
 ;;; ---- calls ----------------------------------------------------------------------------------------------
 
 ;; An integer or a pointer goes to a variable argument as to a named one in every ABI here but Apple's AArch64, which has
-;; the variable ones on its stack
+;; the variable ones on its stack [APPLE-ARM64-ABI]: there the signature says where they start (variadic 3, COUNT named)
 (defun host-vararg-type (n ft)
   "the type FT of the host function that the call N calls, which takes variable arguments, with this call's as named ones.
-   FT itself, which the host table refuses, when one of them is neither an integer nor a pointer"
+   FT itself, which the host table refuses, when one of them is a struct"
   (declare (type (unsigned-byte 32) n ft))
   (let ((na (ca c n)) (nf (ct nf ft)) (ty 0))
     (declare (type (unsigned-byte 32) na nf ty))
-    (when (or (< na nf) (= (lw tg) +tg-aarch64-darwin+)) (return-from host-vararg-type ft))
+    (when (< na nf) (return-from host-vararg-type ft))
     (loop for i from nf below na
           do (let ((u (ca ty (ca lst (+ (ca b n) i)))))
                (declare (type (unsigned-byte 32) u))
@@ -1158,6 +1173,7 @@
     (dotimes (i na)
       (ct-field 0 (if (< i nf) (ct fty (+ (ct fst ft) i)) (argpromote (ca ty (ca lst (+ (ca b n) i))))) 0))
     (setf (ct nf ty) na)
+    (when (and (= (lw tg) +tg-aarch64-darwin+) (> na nf)) (setf (ct variadic ty) 3 (ct count ty) nf))
     ty))
 
 (defun call (n d)
@@ -1316,12 +1332,12 @@
 
 (defun ctab-element (u esize esigned)
   (declare (type (unsigned-byte 64) u) (type (unsigned-byte 32) esize) (type (unsigned-byte 8) esigned))
-  (if (= esigned 0)
-      (the (signed-byte 64) u)
-      (cond ((= esize 1) (if (>= u 128) (- (the (signed-byte 64) u) 256) (the (signed-byte 64) u)))
-            ((= esize 2) (if (>= u 32768) (- (the (signed-byte 64) u) 65536) (the (signed-byte 64) u)))
-            ((= esize 4) (if (>= u #x80000000) (- (the (signed-byte 64) u) #x100000000) (the (signed-byte 64) u)))
-            (t (the (signed-byte 64) u)))))
+  (cond
+    ((= esigned 0) (the (signed-byte 64) u))
+    ((= esize 1) (if (>= u 128) (- (the (signed-byte 64) u) 256) (the (signed-byte 64) u)))
+    ((= esize 2) (if (>= u 32768) (- (the (signed-byte 64) u) 65536) (the (signed-byte 64) u)))
+    ((= esize 4) (if (>= u #x80000000) (- (the (signed-byte 64) u) #x100000000) (the (signed-byte 64) u)))
+    (t (the (signed-byte 64) u))))
 
 (defun ctab-read-init (init cnt esize esigned)
   "populate (LW CTAB-V 0..CNT-1) from an ordinary or packed initializer (identical in pass 1 and pass 2)
@@ -1371,12 +1387,11 @@
              (ext (logand (ash packed (- sh)) smask))
              (val 0))
         (declare (type (unsigned-byte 32) sh) (type (unsigned-byte 64) ext val))
-        (cond ((= sgn-w 8)
-               (setq val (u64 (if (>= ext 128) (- (the (signed-byte 64) ext) 256) (the (signed-byte 64) ext)))))
-              ((= sgn-w 16)
-               (setq val (u64 (if (>= ext 32768) (- (the (signed-byte 64) ext) 65536) (the (signed-byte 64) ext)))))
-              (t
-               (setq val (u64 (+ m-off (the (signed-byte 64) (u64 (* ext g-step))))))))
+        (case sgn-w
+          (8 (setq val (u64 (if (>= ext 128) (- (the (signed-byte 64) ext) 256) (the (signed-byte 64) ext)))))
+          (16
+            (setq val (u64 (if (>= ext 32768) (- (the (signed-byte 64) ext) 65536) (the (signed-byte 64) ext)))))
+          (t (setq val (u64 (+ m-off (the (signed-byte 64) (u64 (* ext g-step))))))))
         (when (/= (logand val emask) (logand (u64 (lw ctab-v i)) emask))
           (return-from ctab-verify-packed 0))))))
 
@@ -1403,18 +1418,19 @@
     (ir-const (rr (+ d 1)) (- (ash 1 stride) 1))
     (ir-and 3 (rr d) (rr d) (rr (+ d 1))))
   ;; Optional sign-extension or affine reconstruction (+ m-off (* g-step ext))
-  (cond ((= sgn-w 8)  (ir-sext 0 (rr d) (rr d)))
-        ((= sgn-w 16) (ir-sext 1 (rr d) (rr d)))
-        (t
-         (when (> g-step 1)
-           (if (ctab-is-pow2 g-step)
-               (progn (ir-const (rr (+ d 1)) (ctab-log2 g-step))
-                      (ir-shl 3 (rr d) (rr d) (rr (+ d 1))))
-               (progn (ir-const (rr (+ d 1)) g-step)
-                      (ir-mul 3 (rr d) (rr d) (rr (+ d 1))))))
-         (when (/= m-off 0)
-           (ir-const (rr (+ d 1)) (u64 m-off))
-           (ir-add 3 (rr d) (rr d) (rr (+ d 1))))))
+  (case sgn-w
+    (8 (ir-sext 0 (rr d) (rr d)))
+    (16 (ir-sext 1 (rr d) (rr d)))
+    (t
+      (when (> g-step 1)
+        (if (ctab-is-pow2 g-step)
+            (progn (ir-const (rr (+ d 1)) (ctab-log2 g-step))
+                   (ir-shl 3 (rr d) (rr d) (rr (+ d 1))))
+            (progn (ir-const (rr (+ d 1)) g-step)
+                   (ir-mul 3 (rr d) (rr d) (rr (+ d 1))))))
+      (when (/= m-off 0)
+        (ir-const (rr (+ d 1)) (u64 m-off))
+        (ir-add 3 (rr d) (rr d) (rr (+ d 1))))))
   (when (< ew 3)
     (ir-zext ew (rr d) (rr d)))
   1)
@@ -1731,7 +1747,10 @@
              (cond ((= (const-int b) 1) (setq m *cv*) (setq mask t))
                    ((= (const-int a) 1) (setq m *cv* x b) (setq mask t)))
              (when (and mask (or (= m #xFF) (= m #xFFFF) (= m #xFFFFFFFF)))
-               (setq code (cond ((= m #xFF) 0) ((= m #xFFFF) 1) (t 2)))
+               (setq code (case m
+                            (#xFF 0)
+                            (#xFFFF 1)
+                            (t 2)))
                (setq mask (< code (need tu "a mask")))
                (bail))
              (unless (or (= m #xFF) (= m #xFFFF) (= m #xFFFFFFFF)) (setq mask nil)))
@@ -1838,10 +1857,12 @@
       (when (and (= (ca kind a) +ca-id+) (/= (ir-vreg-reg (ca iv a)) 0))
         (let ((r (ir-vreg-reg (ca iv a))))
           (declare (type (unsigned-byte 32) r))
-          (if (or (= op 61) (= op 0))
-              (progn (gen b d)
-                     (bail)
-                     (conv (rr d) (ca ty b) (ca ty a) (rr (+ d 1))))
+          (case op
+            ((61 0)
+              (gen b d)
+              (bail)
+              (conv (rr d) (ca ty b) (ca ty a) (rr (+ d 1))))
+            (t
               (let ((ra r) (rb 0))
                 (declare (type (unsigned-byte 32) ra rb))
                 (unless (simple b)
@@ -1851,7 +1872,7 @@
                 (bail)
                 (setq tr (lbinary op (ca ty a) (ca ty b) d ra rb))
                 (bail)
-                (conv (rr d) tr (ca ty a) (rr (+ d 1)))))
+                (conv (rr d) tr (ca ty a) (rr (+ d 1))))))
           (ir-move r (rr d))
           (return-from gen-assign 0)))
       (setq off (addr-off a d))
