@@ -42,10 +42,7 @@
 
 (defun macho-log2 (n)
   (declare (type u32 n))
-  (let ((a (max n 1)) (k 0))
-    (declare (type u32 a k))
-    (loop while (> a 1) do (setq a (ash a -1) k (+ k 1)))
-    k))
+  (if (<= n 1) 0 (- (integer-length n) 1)))
 
 (defun macho-sym-len (k)
   (declare (type u32 k))

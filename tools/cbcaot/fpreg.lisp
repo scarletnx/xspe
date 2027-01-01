@@ -1727,28 +1727,12 @@
 (defun fp-a64-ctz64 (x)
   "trailing zero count of nonzero u64 X (0..63)"
   (declare (type u64 x))
-  (let ((n 0) (v x))
-    (declare (type u8 n) (type u64 v))
-    (when (= (logand v #xFFFFFFFF) 0) (setq n (+ n 32) v (ash v -32)))
-    (when (= (logand v #xFFFF) 0)     (setq n (+ n 16) v (ash v -16)))
-    (when (= (logand v #xFF) 0)       (setq n (+ n 8)  v (ash v -8)))
-    (when (= (logand v #xF) 0)        (setq n (+ n 4)  v (ash v -4)))
-    (when (= (logand v #x3) 0)        (setq n (+ n 2)  v (ash v -2)))
-    (when (= (logand v #x1) 0)        (setq n (+ n 1)))
-    n))
+  (if (= x 0) 63 (wrap 8 (ctz 64 x))))
 
 (defun fp-a64-clz64 (x)
   "leading zero count of nonzero u64 X (0..63)"
   (declare (type u64 x))
-  (let ((n 0) (v x))
-    (declare (type u8 n) (type u64 v))
-    (when (= (logand v #xFFFFFFFF00000000) 0) (setq n (+ n 32) v (ash v 32)))
-    (when (= (logand v #xFFFF000000000000) 0) (setq n (+ n 16) v (ash v 16)))
-    (when (= (logand v #xFF00000000000000) 0) (setq n (+ n 8)  v (ash v 8)))
-    (when (= (logand v #xF000000000000000) 0) (setq n (+ n 4)  v (ash v 4)))
-    (when (= (logand v #xC000000000000000) 0) (setq n (+ n 2)  v (ash v 2)))
-    (when (= (logand v #x8000000000000000) 0) (setq n (+ n 1)))
-    n))
+  (if (= x 0) 63 (wrap 8 (clz 64 x))))
 
 (defun fp-a64-logimm-encode (val w)
   "encode AArch64 logical immediate VAL at width W (32 or 64) as (N<<12)|(immr<<6)|imms, or #xFFFF if invalid"

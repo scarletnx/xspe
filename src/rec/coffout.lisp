@@ -55,10 +55,7 @@
 (defun coff-align-flag (align)
   "IMAGE_SCN_ALIGN_*BYTES flag for power-of-two alignment ALIGN (clamped to 8192)"
   (declare (type u32 align))
-  (let ((a (min (max align 1) 8192)) (k 1))
-    (declare (type u32 a k))
-    (loop while (> a 1) do (setq a (ash a -1) k (+ k 1)))
-    (ash k 20)))
+  (ash (integer-length (min (max align 1) 8192)) 20))
 
 (defun coff-machine ()
   "PE/COFF machine code matching *elf-machine*, or 0 if unsupported"
