@@ -7,6 +7,7 @@ cmake_minimum_required(VERSION 3.28)
 # XSPE_VK_ICD that was asked for, which has no fallback: each case below says itself whether it has one
 unset(ENV{VK_DRIVER_FILES})
 unset(ENV{VK_ICD_FILENAMES})
+unset(ENV{VULKAN_SDK})
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 
@@ -61,7 +62,9 @@ macro(check_vk name args ok want)
     message(STATUS "${name}: rc=${rc}")
 endmacro()
 
-check_vk(auto-missing-vi "-DTEST_HIDE_VI=ON" 1
+check_vk(auto-no-vulkan "-DTEST_HIDE_VI=ON" 1
+    "RESOLVED=spec CACHE=auto")
+check_vk(auto-missing-vi "-DTEST_HIDE_VI=ON;-DXSPE_VULKAN_LIB=/fake/libvulkan.so" 1
     "XSPE_VK_LIMITS=auto falls back to spec.*RESOLVED=spec CACHE=auto")
 check_vk(device-missing-vi "-DXSPE_VK_LIMITS=device;-DTEST_HIDE_VI=ON" 0
     "XSPE_VK_LIMITS=device needs vulkaninfo")

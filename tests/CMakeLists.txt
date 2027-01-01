@@ -1383,6 +1383,9 @@ add_test(NAME cmake_cpu_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR
 # XSPE_VK_LIMITS=auto fallback to spec without vulkaninfo; explicit device stays strict (cmake/vklimits.cmake)
 add_test(NAME cmake_vklimits_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vklimits_auto -P ${xspe_tests}/core/vklimits_auto.cmake)
+# Metal/Vulkan limits are neither queried nor logged when the API is absent on the target/host
+add_test(NAME cmake_gpu_limits_absent COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gpu_limits_absent -P ${xspe_tests}/cmake/gpu_limits_absent.cmake)
 # the flags of the C programs that write float reference cases from the host's
 # floats (tests/core/fltcases.cmake): strict IEEE semantics
 if(CMAKE_C_COMPILER_ID MATCHES "Clang")

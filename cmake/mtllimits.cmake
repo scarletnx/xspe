@@ -25,9 +25,28 @@ set(XSPE_MTL_GPU 0 CACHE STRING "the Metal GPU index a device build probes")
 set(XSPE_GEN_DIR ${PROJECT_BINARY_DIR}/gen)
 file(MAKE_DIRECTORY "${XSPE_GEN_DIR}")
 
+set(xspe_mtl_plat unix)
+if(DEFINED CACHE{XSPE_PLATFORM})
+    set(xspe_mtl_plat "$CACHE{XSPE_PLATFORM}")
+elseif(DEFINED XSPE_PLATFORM AND NOT XSPE_PLATFORM STREQUAL "")
+    set(xspe_mtl_plat "${XSPE_PLATFORM}")
+endif()
+set(XSPE_METAL_PRESENT OFF)
+if(APPLE AND NOT xspe_mtl_plat MATCHES "^(dos|lv2|horizon|win32|android)$"
+        AND (NOT DEFINED CACHE{XSPE_WITH_METAL} OR "$CACHE{XSPE_WITH_METAL}"))
+    set(XSPE_METAL_PRESENT ON)
+endif()
+
+set(XSPE_MTL_LIMITS auto CACHE STRING
+    "where Metal limits come from: auto (device when mtldevice probe succeeds, else spec), device or spec")
+set_property(CACHE XSPE_MTL_LIMITS PROPERTY STRINGS auto device spec)
+if(NOT XSPE_MTL_LIMITS MATCHES "^(auto|device|spec)$")
+    message(FATAL_ERROR "XSPE_MTL_LIMITS=${XSPE_MTL_LIMITS}: auto, device or spec")
+endif()
+
 set(xspe_mtldevice_bin "")
 set(xspe_mtl_probe_ok FALSE)
-if(APPLE)
+if(XSPE_METAL_PRESENT AND XSPE_MTL_LIMITS MATCHES "^(auto|device)$")
     set(xspe_mtldevice_bin "${XSPE_GEN_DIR}/mtldevice")
     execute_process(
         COMMAND ${CMAKE_C_COMPILER} -x objective-c -fno-objc-arc -Wall -Wextra -Werror
@@ -46,12 +65,6 @@ if(APPLE)
     endif()
 endif()
 
-set(XSPE_MTL_LIMITS auto CACHE STRING
-    "where Metal limits come from: auto (device when mtldevice probe succeeds, else spec), device or spec")
-set_property(CACHE XSPE_MTL_LIMITS PROPERTY STRINGS auto device spec)
-if(NOT XSPE_MTL_LIMITS MATCHES "^(auto|device|spec)$")
-    message(FATAL_ERROR "XSPE_MTL_LIMITS=${XSPE_MTL_LIMITS}: auto, device or spec")
-endif()
 if(XSPE_MTL_LIMITS STREQUAL "device" AND NOT xspe_mtl_probe_ok)
     message(FATAL_ERROR "XSPE_MTL_LIMITS=device needs a Metal 4 Apple GPU and mtldevice probe (or -DXSPE_MTL_LIMITS=spec or auto)")
 endif()
@@ -67,7 +80,7 @@ if(XSPE_MTL_LIMITS STREQUAL "auto")
             -DFAMILY=${XSPE_MTL_FAMILY} -DPREFIX=${XSPE_PREFIX} -DOUT=${XSPE_GEN_DIR}
             -DPROBE=${xspe_mtldevice_bin} -DGPU=${XSPE_MTL_GPU}
             -P ${CMAKE_CURRENT_LIST_DIR}/mtldevice.cmake)
-        execute_process(COMMAND ${CMAKE_COMMAND} ${xspe_mtl_try_args}
+        execute_process(COMMAND ${CMAKE_COMMAND} -DSAY=ON ${xspe_mtl_try_args}
             RESULT_VARIABLE xspe_mtl_try_rc ERROR_VARIABLE xspe_mtl_try_err)
         if(xspe_mtl_try_rc EQUAL 0)
             set(XSPE_MTL_LIMITS_IS device)
@@ -88,20 +101,40 @@ set(xspe_mtldevice_args -DMODE=${XSPE_MTL_LIMITS_IS}
     -DPROBE=${xspe_mtldevice_bin} -DGPU=${XSPE_MTL_GPU}
     -P ${CMAKE_CURRENT_LIST_DIR}/mtldevice.cmake)
 
-set(xspe_mtl_gpu_note "")
-if(XSPE_MTL_LIMITS_IS STREQUAL "device")
-    set(xspe_mtl_gpu_note ", GPU ${XSPE_MTL_GPU}")
-endif()
-if(NOT (XSPE_MTL_LIMITS STREQUAL "auto" AND XSPE_MTL_LIMITS_IS STREQUAL "device"))
-    execute_process(COMMAND ${CMAKE_COMMAND} ${xspe_mtldevice_args} COMMAND_ERROR_IS_FATAL ANY)
-endif()
-if(XSPE_MTL_LIMITS STREQUAL "auto")
-    message(STATUS "Metal limits: auto -> ${XSPE_MTL_LIMITS_IS} (Metal 4 ${XSPE_MTL_FAMILY}${xspe_mtl_gpu_note}), ${XSPE_MTL_LIMITS_LISP}")
+# Ensure spec-baseline Metal limit files are up to date silently (once per configure) when an offline
+# consumer (tests or src/isa/mtl/files.cmake) loads them on a system without Metal.
+# mtldevice.cmake only rewrites files whose contents changed, so reconfigures stay clean and fresh.
+function(xspe_mtl_ensure_spec)
+    get_property(_done GLOBAL PROPERTY XSPE_MTL_LIMITS_WRITTEN)
+    if(NOT _done)
+        execute_process(COMMAND ${CMAKE_COMMAND} -DSAY=OFF ${xspe_mtldevice_args} COMMAND_ERROR_IS_FATAL ANY)
+        set_property(GLOBAL PROPERTY XSPE_MTL_LIMITS_WRITTEN TRUE)
+    endif()
+endfunction()
+
+if(XSPE_METAL_PRESENT)
+    set(xspe_mtl_gpu_note "")
+    if(XSPE_MTL_LIMITS_IS STREQUAL "device")
+        set(xspe_mtl_gpu_note ", GPU ${XSPE_MTL_GPU}")
+    endif()
+    if(NOT (XSPE_MTL_LIMITS STREQUAL "auto" AND XSPE_MTL_LIMITS_IS STREQUAL "device"))
+        execute_process(COMMAND ${CMAKE_COMMAND} -DSAY=ON ${xspe_mtldevice_args} COMMAND_ERROR_IS_FATAL ANY)
+    endif()
+    set_property(GLOBAL PROPERTY XSPE_MTL_LIMITS_WRITTEN TRUE)
+    if(XSPE_MTL_LIMITS STREQUAL "auto")
+        message(STATUS "Metal limits: auto -> ${XSPE_MTL_LIMITS_IS} (Metal 4 ${XSPE_MTL_FAMILY}${xspe_mtl_gpu_note}), ${XSPE_MTL_LIMITS_LISP}")
+    else()
+        message(STATUS "Metal limits: ${XSPE_MTL_LIMITS_IS} (Metal 4 ${XSPE_MTL_FAMILY}${xspe_mtl_gpu_note}), ${XSPE_MTL_LIMITS_LISP}")
+    endif()
+    add_custom_target(mtl_limits ALL COMMAND ${CMAKE_COMMAND} -DSAY=ON ${xspe_mtldevice_args}
+        COMMENT "Metal limits (${XSPE_MTL_LIMITS_IS})" VERBATIM)
 else()
-    message(STATUS "Metal limits: ${XSPE_MTL_LIMITS_IS} (Metal 4 ${XSPE_MTL_FAMILY}${xspe_mtl_gpu_note}), ${XSPE_MTL_LIMITS_LISP}")
+    if(XSPE_ENABLE_TESTING OR (DEFINED CACHE{XSPE_GPU} AND "$CACHE{XSPE_GPU}" STREQUAL "mtl"))
+        xspe_mtl_ensure_spec()
+    endif()
+    add_custom_target(mtl_limits COMMAND ${CMAKE_COMMAND} -DSAY=OFF ${xspe_mtldevice_args}
+        COMMENT "Metal limits (${XSPE_MTL_LIMITS_IS})" VERBATIM)
 endif()
-add_custom_target(mtl_limits ALL COMMAND ${CMAKE_COMMAND} ${xspe_mtldevice_args}
-    COMMENT "Metal limits (${XSPE_MTL_LIMITS_IS})" VERBATIM)
 
 # xspe_mtl_pinned(VAR SOURCE): VAR is XSPE_MTL with the build's limits/formats
 # replaced by SOURCE's (`spec` or a probed device JSON file), in
@@ -120,7 +153,11 @@ function(xspe_mtl_pinned var source)
         set(mode device)
         set(json -DJSON=${source})
     endif()
-    execute_process(COMMAND ${CMAKE_COMMAND} -DMODE=${mode}
+    set(say_arg)
+    if(NOT XSPE_METAL_PRESENT)
+        set(say_arg -DSAY=OFF)
+    endif()
+    execute_process(COMMAND ${CMAKE_COMMAND} ${say_arg} -DMODE=${mode}
         -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/mtl/gen/limits.lisp
         -DFORMATS=${PROJECT_SOURCE_DIR}/src/isa/mtl/gen/formats.lisp
         -DFAMILY=${XSPE_MTL_FAMILY} -DPREFIX=${XSPE_PREFIX} -DOUT=${dir} ${json}

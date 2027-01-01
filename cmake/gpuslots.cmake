@@ -61,8 +61,8 @@ if(XSPE_GPUS STREQUAL "auto")
             set(xspe_gs_have_vk ON)
         else()
             # a kit for Android: the NDK's Vulkan alone, set by cmake/android.cmake (a NOTFOUND entry would make the
-            # finds take the building system's, cmake/kit.cmake)
-            if(NOT xspe_gs_plat STREQUAL "android")
+            # finds take the building system's, cmake/kit.cmake); DOS, LV2, Horizon and Win98 never have Vulkan
+            if(NOT xspe_gs_plat MATCHES "^(android|dos|lv2|horizon|win32)$")
                 find_path(XSPE_VULKAN_INCLUDE vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include")
                 if(WIN32)
                     find_library(XSPE_VULKAN_LIB NAMES vulkan-1 vulkan HINTS "$ENV{VULKAN_SDK}/Lib")

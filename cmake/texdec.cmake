@@ -5,6 +5,10 @@
 # and by all Vulkan presenter tests loading ${XSPE_PRESENT_VK}.
 include_guard(GLOBAL)
 
+if(COMMAND xspe_vk_ensure_limits
+        AND (XSPE_GPU_HAS_VK OR XSPE_ENABLE_TESTING OR XSPE_BUILD_XMB_LISP))
+    xspe_vk_ensure_limits()
+endif()
 set(XSPE_GRVSPV_PLANS ${XSPE_GEN_DIR}/grvspvpl.lisp)
 set(_texdec_vk_limits
     ${PROJECT_SOURCE_DIR}/src/isa/vk/package.lisp
@@ -42,5 +46,9 @@ add_custom_command(OUTPUT ${XSPE_TEXDEC_SPV_LISP}
     COMMENT "present: compressed texture decoders (texdecg -> grvspv)"
     JOB_POOL isel_plan
     VERBATIM)
-add_custom_target(texdec_spv ALL DEPENDS ${XSPE_TEXDEC_SPV_LISP})
+if(XSPE_GPU_HAS_VK OR XSPE_ENABLE_TESTING)
+    add_custom_target(texdec_spv ALL DEPENDS ${XSPE_TEXDEC_SPV_LISP})
+else()
+    add_custom_target(texdec_spv DEPENDS ${XSPE_TEXDEC_SPV_LISP})
+endif()
 add_dependencies(texdec_spv texdec_grvspv_plans)

@@ -40,8 +40,9 @@ set(xspe_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
 include(${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 
 # a kit for Android takes the NDK's Vulkan alone (cmake/android.cmake set both entries, NOTFOUND where the NDK has
-# none): a NOTFOUND entry makes find_path and find_library search again, and they would take the building system's
-if(NOT XSPE_PLATFORM STREQUAL "android")
+# none): a NOTFOUND entry makes find_path and find_library search again, and they would take the building system's;
+# DOS, LV2, Horizon and Win98 never have Vulkan
+if(NOT XSPE_PLATFORM MATCHES "^(android|dos|lv2|horizon|win32)$")
     find_path(XSPE_VULKAN_INCLUDE vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include")
     if(WIN32)
         find_library(XSPE_VULKAN_LIB NAMES vulkan-1 vulkan HINTS "$ENV{VULKAN_SDK}/Lib")
@@ -445,10 +446,12 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     if(XSPE_VOODOO_GPU AND NOT XSPE_PLATFORM STREQUAL "dos" AND NOT XSPE_GPU STREQUAL "voodoo")
         set(xspe_resolutes ${xspe_resolutes},voodoo)
     endif()
-    if(XSPE_GPU STREQUAL "mtl")
-        set(xspe_gpu_limits_target mtl_limits)
-    else()
-        set(xspe_gpu_limits_target vk_limits)
+    set(xspe_gpu_limits_target)
+    if(XSPE_GPU STREQUAL "mtl" OR "mtl" IN_LIST XSPE_GPU_SLOT_ISAS)
+        list(APPEND xspe_gpu_limits_target mtl_limits)
+    endif()
+    if(XSPE_GPU_HAS_VK OR "vk" IN_LIST XSPE_GPU_SLOT_ISAS)
+        list(APPEND xspe_gpu_limits_target vk_limits)
     endif()
     # Host body layers (src/hostisa/body.lisp): declare shared C/Lisp state via DEFINE-HOST-VAR, fold
     # platform/GPU constants and no-ops directly into the lowered kit, and provide the unified Lisp
@@ -943,7 +946,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     target_compile_options(${XSPE_PREFIX} PRIVATE -O2 -Wall -Wextra)
     # the GPU the build's limits come from is the one the binary opens: by its identity in <build>/gen/vkgpu.h
     # (cmake/hostgpu.cmake, tools/ctil/resolute/vulkan/gpupick.h)
-    add_dependencies(${XSPE_PREFIX} ${xspe_gpu_limits_target})
+    if(xspe_gpu_limits_target)
+        add_dependencies(${XSPE_PREFIX} ${xspe_gpu_limits_target})
+    endif()
     # the unix resolute's host threads (src/core/sched, XSPE_THREADS_HOST)
     find_package(Threads REQUIRED)
     if(XSPE_GPU STREQUAL "mtl")

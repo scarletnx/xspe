@@ -13,6 +13,9 @@ if(NOT XSPE_MTL_MODEL IN_LIST xspe_mtl_models)
     message(FATAL_ERROR "XSPE_MTL_MODEL=${XSPE_MTL_MODEL}: no such model (${xspe_mtl_models})")
 endif()
 
+if(COMMAND xspe_mtl_ensure_spec)
+    xspe_mtl_ensure_spec()
+endif()
 set(XSPE_MTL
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/model/${XSPE_MTL_MODEL}.lisp

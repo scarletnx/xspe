@@ -38,8 +38,27 @@ set(XSPE_VK_DRIVER "" CACHE STRING
 # the driver of the build's GPU (cmake/vkgpuid.cmake): every probe, build step and test sees it alone
 set(xspe_vk_icd_doc "the Vulkan ICD manifest (JSON) of the build's GPU: probes and tests see this driver alone, XSPE_VK_GPU counts its devices")
 set(XSPE_VK_ICD "" CACHE FILEPATH "${xspe_vk_icd_doc}")
+set(xspe_vk_plat unix)
+if(DEFINED CACHE{XSPE_PLATFORM})
+    set(xspe_vk_plat "$CACHE{XSPE_PLATFORM}")
+elseif(DEFINED XSPE_PLATFORM AND NOT XSPE_PLATFORM STREQUAL "")
+    set(xspe_vk_plat "${XSPE_PLATFORM}")
+endif()
+# Separate host probing (OFF on cross-targets, Win98, or XSPE_WITH_VULKAN=OFF) from whether the
+# target platform has Vulkan (Android API >= 24 uses the NDK's Vulkan, never the build host's).
+set(xspe_vk_disabled OFF)
+if(DEFINED CACHE{XSPE_WITH_VULKAN} AND NOT "$CACHE{XSPE_WITH_VULKAN}")
+    set(xspe_vk_disabled ON)
+endif()
+set(xspe_vk_probe_host ON)
+if(xspe_vk_disabled OR xspe_vk_plat MATCHES "^(dos|lv2|horizon|win32|android)$")
+    set(xspe_vk_probe_host OFF)
+elseif(WIN32 AND CMAKE_SYSTEM_VERSION MATCHES "^([0-4]\\.|5\\.0)")
+    set(xspe_vk_probe_host OFF)
+endif()
+
 include(${CMAKE_CURRENT_LIST_DIR}/vkgpuid.cmake)
-if(NOT XSPE_VK_ICD)
+if(xspe_vk_probe_host AND NOT XSPE_VK_ICD)
     # the loader told to read one manifest at the first configure: that is the build's driver
     set(xspe_vk_env_icd "$ENV{VK_DRIVER_FILES}")
     if(xspe_vk_env_icd STREQUAL "")
@@ -55,7 +74,30 @@ if(XSPE_VK_ICD AND NOT EXISTS "${XSPE_VK_ICD}")
     message(FATAL_ERROR "XSPE_VK_ICD=${XSPE_VK_ICD} does not exist (an ICD manifest, such as "
         "/usr/local/share/vulkan/icd.d/lvp_icd.x86_64.json)")
 endif()
-find_program(XSPE_VULKANINFO vulkaninfo)
+
+set(XSPE_VULKAN_PRESENT OFF)
+if(xspe_vk_probe_host)
+    find_path(XSPE_VULKAN_INCLUDE vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include")
+    if(WIN32)
+        find_library(XSPE_VULKAN_LIB NAMES vulkan-1 vulkan HINTS "$ENV{VULKAN_SDK}/Lib")
+    else()
+        find_library(XSPE_VULKAN_LIB vulkan)
+    endif()
+    find_program(XSPE_VULKANINFO vulkaninfo)
+    if(XSPE_VULKAN_LIB OR XSPE_VULKAN_INCLUDE OR XSPE_VULKANINFO OR XSPE_VK_ICD)
+        set(XSPE_VULKAN_PRESENT ON)
+    endif()
+elseif(xspe_vk_plat STREQUAL "android" AND NOT xspe_vk_disabled)
+    set(xspe_vk_android_api 30)
+    if(DEFINED CACHE{XSPE_ANDROID_API} AND NOT "$CACHE{XSPE_ANDROID_API}" STREQUAL "")
+        set(xspe_vk_android_api "$CACHE{XSPE_ANDROID_API}")
+    elseif(DEFINED XSPE_ANDROID_API AND NOT XSPE_ANDROID_API STREQUAL "")
+        set(xspe_vk_android_api "${XSPE_ANDROID_API}")
+    endif()
+    if(NOT xspe_vk_android_api MATCHES "^[0-9]+$" OR NOT xspe_vk_android_api LESS 24)
+        set(XSPE_VULKAN_PRESENT ON)
+    endif()
+endif()
 set(XSPE_VK_LIMITS auto CACHE STRING
     "where the Vulkan limits come from: auto (device when vulkaninfo succeeds, else spec), device, spec, profile or dynamic")
 set_property(CACHE XSPE_VK_LIMITS PROPERTY STRINGS auto device spec profile dynamic)
@@ -73,7 +115,7 @@ if(XSPE_VK_LIMITS STREQUAL "profile")
     endif()
     set(xspe_vk_profile_args -DPROFILE=${XSPE_VK_PROFILE} -DPROFILES=${PROJECT_SOURCE_DIR}/src/isa/vk/profiles)
 endif()
-if(XSPE_VK_LIMITS STREQUAL "device" AND NOT XSPE_VULKANINFO)
+if(XSPE_VK_LIMITS STREQUAL "device" AND (NOT xspe_vk_probe_host OR NOT XSPE_VULKANINFO))
     message(FATAL_ERROR "XSPE_VK_LIMITS=device needs vulkaninfo (or -DXSPE_VK_LIMITS=spec or auto)")
 endif()
 
@@ -85,9 +127,13 @@ set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGU
     ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/bans.h)
 
 # Resolve XSPE_VK_LIMITS -> XSPE_VK_LIMITS_IS (device, spec, profile, or dynamic).
-# Under auto, try device; any failure (missing vulkaninfo, no GPU, driver error, below spec) falls back cleanly to spec.
+# When host Vulkan probing is disabled or Vulkan is absent, settle auto on spec without running vulkaninfo.
 set(XSPE_VK_LIMITS_IS ${XSPE_VK_LIMITS})
-if(XSPE_VK_LIMITS STREQUAL "auto")
+if(NOT xspe_vk_probe_host OR NOT XSPE_VULKAN_PRESENT)
+    if(XSPE_VK_LIMITS STREQUAL "auto")
+        set(XSPE_VK_LIMITS_IS spec)
+    endif()
+elseif(XSPE_VK_LIMITS STREQUAL "auto")
     set(xspe_vk_auto_why "")
     set(xspe_vk_try_icd "${XSPE_VK_ICD}")
     set(xspe_vk_try_gpu "${XSPE_VK_GPU}")
@@ -177,22 +223,44 @@ set(xspe_vkdevice_args -DMODE=${XSPE_VK_LIMITS_IS} -DSPEC=${PROJECT_SOURCE_DIR}/
     -DVULKANINFO=${XSPE_VULKANINFO} -DGPU=${XSPE_VK_GPU} "-DICD=${XSPE_VK_ICD}" ${xspe_vk_bans_args} "-DDRIVER=${XSPE_VK_DRIVER}"
     ${xspe_vk_profile_args}
     -P ${CMAKE_CURRENT_LIST_DIR}/vkdevice.cmake)
-set(xspe_vk_gpu_note "")
-if(XSPE_VK_LIMITS_IS STREQUAL "device")
-    set(xspe_vk_gpu_note ", GPU ${XSPE_VK_GPU}")
-elseif(XSPE_VK_LIMITS_IS STREQUAL "profile")
-    set(xspe_vk_gpu_note ", profile ${XSPE_VK_PROFILE}")
-endif()
-if(NOT (XSPE_VK_LIMITS STREQUAL "auto" AND XSPE_VK_LIMITS_IS STREQUAL "device"))
-    execute_process(COMMAND ${CMAKE_COMMAND} -DSAY=ON ${xspe_vkdevice_args} COMMAND_ERROR_IS_FATAL ANY)
-endif()
-if(XSPE_VK_LIMITS STREQUAL "auto")
-    message(STATUS "Vulkan limits: auto -> ${XSPE_VK_LIMITS_IS} (Vulkan ${XSPE_VK_API}${xspe_vk_gpu_note}), ${XSPE_VK_LIMITS_LISP}")
+
+# Ensure baseline Vulkan limit files are up to date silently (once per configure) when an offline
+# consumer (tests, src/isa/vk/files.cmake, or cmake/texdec.cmake) loads them without Vulkan present.
+# vkdevice.cmake only rewrites files whose contents changed, so reconfigures stay clean and fresh.
+function(xspe_vk_ensure_limits)
+    get_property(_done GLOBAL PROPERTY XSPE_VK_LIMITS_WRITTEN)
+    if(NOT _done)
+        execute_process(COMMAND ${CMAKE_COMMAND} -DSAY=OFF ${xspe_vkdevice_args} COMMAND_ERROR_IS_FATAL ANY)
+        set_property(GLOBAL PROPERTY XSPE_VK_LIMITS_WRITTEN TRUE)
+    endif()
+endfunction()
+
+if(XSPE_VULKAN_PRESENT)
+    set(xspe_vk_gpu_note "")
+    if(XSPE_VK_LIMITS_IS STREQUAL "device")
+        set(xspe_vk_gpu_note ", GPU ${XSPE_VK_GPU}")
+    elseif(XSPE_VK_LIMITS_IS STREQUAL "profile")
+        set(xspe_vk_gpu_note ", profile ${XSPE_VK_PROFILE}")
+    endif()
+    if(NOT (XSPE_VK_LIMITS STREQUAL "auto" AND XSPE_VK_LIMITS_IS STREQUAL "device"))
+        execute_process(COMMAND ${CMAKE_COMMAND} -DSAY=ON ${xspe_vkdevice_args} COMMAND_ERROR_IS_FATAL ANY)
+    endif()
+    set_property(GLOBAL PROPERTY XSPE_VK_LIMITS_WRITTEN TRUE)
+    if(XSPE_VK_LIMITS STREQUAL "auto")
+        message(STATUS "Vulkan limits: auto -> ${XSPE_VK_LIMITS_IS} (Vulkan ${XSPE_VK_API}${xspe_vk_gpu_note}), ${XSPE_VK_LIMITS_LISP}")
+    else()
+        message(STATUS "Vulkan limits: ${XSPE_VK_LIMITS_IS} (Vulkan ${XSPE_VK_API}${xspe_vk_gpu_note}), ${XSPE_VK_LIMITS_LISP}")
+    endif()
+    add_custom_target(vk_limits ALL COMMAND ${CMAKE_COMMAND} -DKEEP=ON -DSAY=ON ${xspe_vkdevice_args}
+        COMMENT "Vulkan limits (${XSPE_VK_LIMITS_IS})" VERBATIM)
 else()
-    message(STATUS "Vulkan limits: ${XSPE_VK_LIMITS_IS} (Vulkan ${XSPE_VK_API}${xspe_vk_gpu_note}), ${XSPE_VK_LIMITS_LISP}")
+    if(XSPE_ENABLE_TESTING OR XSPE_VK_LIMITS MATCHES "^(profile|dynamic)$"
+            OR (DEFINED CACHE{XSPE_GPU} AND "$CACHE{XSPE_GPU}" MATCHES "^vk"))
+        xspe_vk_ensure_limits()
+    endif()
+    add_custom_target(vk_limits COMMAND ${CMAKE_COMMAND} -DKEEP=ON -DSAY=OFF ${xspe_vkdevice_args}
+        COMMENT "Vulkan limits (${XSPE_VK_LIMITS_IS})" VERBATIM)
 endif()
-add_custom_target(vk_limits ALL COMMAND ${CMAKE_COMMAND} -DKEEP=ON ${xspe_vkdevice_args}
-    COMMENT "Vulkan limits (${XSPE_VK_LIMITS_IS})" VERBATIM)
 
 # xspe_vk_pinned(VAR SOURCE): VAR is XSPE_VK with the build's limits replaced
 # by SOURCE's, `spec`, `dynamic` or a device's `vulkaninfo --json` file. A test whose
@@ -215,7 +283,11 @@ function(xspe_vk_pinned var source)
         set(mode device)
         set(json -DJSON=${source})
     endif()
-    execute_process(COMMAND ${CMAKE_COMMAND} -DMODE=${mode} -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
+    set(say_arg)
+    if(NOT XSPE_VULKAN_PRESENT)
+        set(say_arg -DSAY=OFF)
+    endif()
+    execute_process(COMMAND ${CMAKE_COMMAND} ${say_arg} -DMODE=${mode} -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
         -DAPI=${XSPE_VK_API} -DPREFIX=${XSPE_PREFIX} -DOUT=${dir} ${json} ${xspe_vk_bans_args}
         -P ${PROJECT_SOURCE_DIR}/cmake/vkdevice.cmake
         COMMAND_ERROR_IS_FATAL ANY)

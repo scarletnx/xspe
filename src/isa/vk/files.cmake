@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+if(COMMAND xspe_vk_ensure_limits)
+    xspe_vk_ensure_limits()
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../core/gfx/gpusync.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
