@@ -45,6 +45,17 @@ add_test(NAME kit_cc_format_macho
 # accepts self-contained / raw hosts, and allows hybrid XSPE_KIT_CC=xcc + host cc linker builds (as kit_twin does)
 # to link against system C libraries.
 set(kitcc_raw "-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=tinyalsa|-DXSPE_WINDOW_HOST=x11_raw|-DXSPE_INPUT_HOST=evdev|-DXSPE_MEDIA_HOST=none")
+# a kit for another CPU than the machine's that builds is not cbcaot's: the IA-32 one on x86-64
+foreach(kitcc_h "x86_64|i386|writes for x86 on this machine" "aarch64|x86|writes for a64 on this machine")
+    string(REPLACE "|" ";" kitcc_h "${kitcc_h}")
+    list(GET kitcc_h 0 kitcc_p)
+    list(GET kitcc_h 1 kitcc_k)
+    list(GET kitcc_h 2 kitcc_w)
+    add_test(NAME kit_cc_host_${kitcc_p}_${kitcc_k}
+        COMMAND ${CMAKE_COMMAND} -DXSPE_KIT_CC=xcc -DXSPE_BUILD_XCC=ON -DPROCESSOR=${kitcc_p} -DXSPE_PLATFORM=unix -DKIT_HOST=${kitcc_k}
+            -DCOMPILER=cc -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
+    set_tests_properties(kit_cc_host_${kitcc_p}_${kitcc_k} PROPERTIES PASS_REGULAR_EXPRESSION "${kitcc_w}")
+endforeach()
 foreach(kitcc_d "Clang|xcc" "GNU|xcc" "MSVC|xcc" "XCC|cc")
     string(REPLACE "|" ";" kitcc_d "${kitcc_d}")
     list(GET kitcc_d 0 kitcc_id)

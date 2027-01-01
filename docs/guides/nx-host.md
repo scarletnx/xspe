@@ -22,7 +22,7 @@ Nothing here ran on a console. The tests run the NRO in a PC kit of the `nx` mac
 ## Build
 
 ```sh
-cmake -S . -B build-hz -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=horizon -DXSPE_MACHINE=subleq \
+cmake -S . -B build-hz -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=horizon -DXSPE_KIT_CC=cc -DXSPE_MACHINE=subleq \
     -DXSPE_GPU=sw
 cmake --build build-hz --target kit
 ```

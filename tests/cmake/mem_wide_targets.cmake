@@ -103,6 +103,7 @@ if(NOT CMAKE_HOST_APPLE AND (NOT DEFINED PROCESSOR OR PROCESSOR STREQUAL "" OR P
     run_probe(i386_host_cbcaot [=[
 set(XSPE_MACHINE vax CACHE STRING "" FORCE)
 set(XSPE_HOST i386 CACHE STRING "" FORCE)
+set(XSPE_KIT_CC cc CACHE STRING "" FORCE)
 ]=] [=[
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     foreach(t cbcaot_exe cbcaot_rt cbcaot_lib cbcaot_res_objs cbcaot)

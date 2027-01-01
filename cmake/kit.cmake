@@ -1279,6 +1279,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         foreach(p COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_OPTIONS LINK_LIBRARIES
                 MANUALLY_ADDED_DEPENDENCIES)
             get_target_property(v ${XSPE_PREFIX} ${p})
+            if(v AND p STREQUAL "LINK_LIBRARIES" AND kit_twin_by STREQUAL "cc")
+                list(REMOVE_ITEM v cbcaot_lib)
+            endif()
             if(NOT v)
                 continue()
             elseif(p STREQUAL "MANUALLY_ADDED_DEPENDENCIES")

@@ -34,9 +34,6 @@ set(XSPE_CPU_MODEL \"\${TEST_MODEL}\")
 if(DEFINED TEST_CC_ID)
     set(CMAKE_C_COMPILER_ID \"\${TEST_CC_ID}\")
 endif()
-if(DEFINED TEST_KIT_CC)
-    set(XSPE_KIT_CC \"\${TEST_KIT_CC}\")
-endif()
 if(TEST_NO_SYS_SDL OR TEST_NO_SYS_VK)
     set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)
     set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH OFF)
@@ -253,9 +250,14 @@ check_hosts(win-native-dx12-sdl-off
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_WITH_SDL3=OFF"
     "SDL 3: disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=d3d12video net=wsapoll file=iocp wait=native")
 
-# Windows native (dx12) with xcc as kit compiler: native Win32 hosts, pure-Lisp media (d3d12video unavailable on xcc)
+# Windows native (dx12) with xcc as the kit's compiler: the resolutes are still the build's C compiler's, so the hosts are too
 check_hosts(win-native-dx12-xcc
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_KIT_CC=xcc"
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=d3d12video net=wsapoll file=iocp wait=native")
+
+# ... and with xcc as the only C compiler: pure-Lisp media (no d3d12.lib)
+check_hosts(win-native-dx12-by-xcc
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DTEST_CC_ID=XCC"
     "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
 # Windows native (dx12) without d3d12video.h (older MinGW-w64): falls back cleanly to lisp
@@ -278,10 +280,10 @@ check_hosts(win-ci-vk-vkvideo
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WITH_SDL3=ON;${yes_sdl};${yes_vkvideo}"
     "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=vkvideo net=wsapoll file=iocp wait=native")
 
-# Windows CI (vk, xcc) even with vk_video headers: xcc forces pure-Lisp media
+# Windows CI (vk) with the kit by xcc and vk_video headers: vkvideo, as by cc
 check_hosts(win-ci-vk-xcc
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_KIT_CC=xcc;${yes_sdl};${yes_vkvideo}"
-    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=vkvideo net=wsapoll file=iocp wait=native")
 
 # Vulkan with XSPE_WITH_VULKAN=OFF even with vk_video headers: must not select vkvideo
 check_hosts(linux-vk-novulkan
@@ -351,10 +353,10 @@ check_hosts(linux-xcc-raw
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DTEST_CC_ID=XCC;${yes_sdl};${yes_wl}"
     "HOSTS: win=x11_raw in=(x11_raw_evdev|x11_raw_xi2|x11_raw) aud=(tinyalsa|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|poll)")
 
-# Linux with XSPE_KIT_CC=xcc (dynamic model with SDL3 installed, no Wayland): still resolves exclusively to self-contained backends
-check_hosts(linux-kitcc-xcc-raw
-    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DTEST_KIT_CC=xcc;${yes_sdl};${no_wl}"
-    "HOSTS: win=x11_raw in=x11_raw_hidraw aud=(tinyalsa|oss|none) med=lisp net=sockets file=mmap wait=poll")
+# Linux with xcc as the only C compiler (dynamic model with SDL3 installed, no Wayland): self-contained back ends alone
+check_hosts(linux-by-xcc-raw
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DTEST_CC_ID=XCC;${yes_sdl};${no_wl}"
+    "HOSTS: win=x11_raw in=(x11_raw_evdev|x11_raw_xi2|x11_raw) aud=(tinyalsa|oss|none) med=lisp net=sockets file=mmap wait=poll")
 
 if(failed)
     message(FATAL_ERROR "hostauto:${failed}")

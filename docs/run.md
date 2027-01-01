@@ -157,7 +157,7 @@ binary only to a system with the same CPU and GPU.
 ### The kit's compiler
 
 `XSPE_KIT_CC` chooses what compiles `kit.c` (`cmake/kitcc.cmake`). The default is `xcc`, on every system, and no build takes
-another compiler by itself: where xcc cannot write the program yet (the PS3, MS-DOS, the Switch and cross builds, #6851) the
+another compiler by itself: where xcc cannot write the program yet (the PS3, MS-DOS, Windows 98 and other 32-bit kits, the Switch and cross builds, #6851) the
 configure stops, says so, and wants `-DXSPE_KIT_CC=cc` by name. A build folder from before xcc was the default keeps the `cc` of its cache and
 says that; `-UXSPE_KIT_CC` takes the default.
 
@@ -2029,7 +2029,7 @@ winmm's joysticks. The audio host is `none` until its Windows 98 host is
 there.
 
 ```sh
-cmake -S . -B build-w98 -G Ninja -DXSPE_PLATFORM=win32 -DXSPE_HOST=i386 -DXSPE_I386_MODELS=i686 \
+cmake -S . -B build-w98 -G Ninja -DXSPE_PLATFORM=win32 -DXSPE_KIT_CC=cc -DXSPE_HOST=i386 -DXSPE_I386_MODELS=i686 \
     -DXSPE_I386_FEATURES='mmx;fxsr;sse' -DXSPE_MACHINE=gba -DXSPE_GPU=sw
 cmake --build build-w98 --target kit
 ```
@@ -2065,7 +2065,7 @@ regions placed where a Windows 98 process can have them (docs/design.md,
 "The PS3 on 32-bit Windows"):
 
 ```sh
-cmake -S . -B build-w98ps3 -G Ninja -DXSPE_PLATFORM=win32 -DXSPE_HOST=i386 -DXSPE_I386_MODELS=i686 \
+cmake -S . -B build-w98ps3 -G Ninja -DXSPE_PLATFORM=win32 -DXSPE_KIT_CC=cc -DXSPE_HOST=i386 -DXSPE_I386_MODELS=i686 \
     -DXSPE_I386_FEATURES='mmx;fxsr;sse' -DXSPE_MACHINE=ps3 -DXSPE_MODE=hle -DXSPE_GPU=sw \
     -DXSPE_MACHINE_INTERP=ON
 cmake --build build-w98ps3 --target kit

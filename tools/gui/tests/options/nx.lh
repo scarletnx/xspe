@@ -204,7 +204,7 @@ XSPE_ISEL_STOKE_CHAINS:STRING
 XSPE_IXP_MODEL:STRING
 // jvm CPU models: src/isa/jvm/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_JVM_MODELS:STRING
-// the compiler of the kit's C: cc (the build's C compiler) or xcc (tools/xcc and tools/cbcaot)
+// the compiler of the kit's C: xcc (tools/xcc and tools/cbcaot, the default) or cc (the build's C compiler)
 XSPE_KIT_CC:STRING
 // execution character set of kit.c: ascii (default) or ebcdic (IBM-1047)
 XSPE_KIT_CHARSET:STRING
