@@ -3409,11 +3409,11 @@
   (defvar *rmw-cas-loop-plans* (make-hash-table :test 'equal)
     "memoized (load-plan op-plan ne-plan) triples for host-neutral RMW CAS loops")
 
-  (defun rmw-plan-subst-spill (p)
-    "replace (:leaf (:reg k)) leaves in host plan P with (:leaf (:spill-u64 k))"
+  (defun plan-subst-regs (p leaf)
+    "host plan P, each leaf (:reg k) in it LEAF's of k"
     (cond ((and (consp p) (eq (car p) :leaf) (consp (second p)) (eq (car (second p)) :reg))
-           (list :leaf (list :spill-u64 (second (second p)))))
-          ((consp p) (cons (rmw-plan-subst-spill (car p)) (rmw-plan-subst-spill (cdr p))))
+           (list :leaf (funcall leaf (second (second p)))))
+          ((consp p) (cons (plan-subst-regs (car p) leaf) (plan-subst-regs (cdr p) leaf)))
           (t p)))
 
   (defun gen-rmw-cas-loop-plans (op width)
@@ -3440,7 +3440,7 @@
             (flet ((cov (e)
                      (multiple-value-bind (c p) (isel::cover-whole (isel::simp `(wrap 64 ,e)) :i64 nil (make-hash-table :test 'equal))
                        (unless (and c p) (error "gen-rmw-cas-loop-plans: host ~S could not cover ~S" (rec-host-key) e))
-                       (rmw-plan-subst-spill p))))
+                       (plan-subst-regs p (lambda (k) (list :spill-u64 k))))))
               (let ((res (list (cov load-raw) (cov op-raw) (cov ne-raw))))
                 (setf (gethash key *rmw-cas-loop-plans*) res)
                 (values (first res) (second res) (third res)))))))))
@@ -5279,6 +5279,47 @@
                ,@forms
                ,root)
              ,(plan-temps plan :i64)))))
+
+  (defun gen-moved-number-emitter (fn isa form miss held)
+    "-> (values (FN reg) temps vtemps cost) for a path written by hand of an instruction that moves a number into
+     another format: the number X that the general register REG holds becomes FORM, a value in ISA's own words. Of the
+     plan for every number and the host's own conversion, which leaves the rare ones to the guarded instruction's miss
+     (core/fcopy.lisp) by a test and a jump that cost MISS, the cheaper that fits beside the HELD scratch registers of the
+     path. One that reads the host's float mode reads the reset one: the caller has the chain's (REC-FP-RESTORE-CHAIN)
+     before its first miss"
+    (let* ((host (rec-isel-host)) (room (- (length (regmap-numbers :scratch)) held))
+           (exact (isel::guest-form-plans isa host (list (subst '(:reg 0) 'x form))))
+           (writes (isel::with-isel-host (host)
+                     (second (first (core:fp-copy-items `((nil (((:reg 0) . ,(third (first exact))))))
+                                                        #'isel::host-exact-fmt-inst #'isel::simp)))))
+           (ways (loop for (plans . extra) in `((,(isel::guest-form-plans isa host (mapcar #'cdr writes)) . ,miss) (,exact . 0))
+                       when (and plans (every #'first plans))
+                         collect (list (reduce #'+ plans :key #'first :initial-value extra)
+                                       (reduce #'max plans :key (lambda (p) (plan-temps (second p) :i64)))
+                                       (mapcar (lambda (p) (plan-subst-regs (second p) (constantly '(:held reg)))) plans))))
+           (way (first (stable-sort (remove-if (lambda (w) (> (second w) room)) ways) #'< :key #'first))))
+      (unless way
+        (error "~S: no plan on ~S for ~S in ~D scratch registers~:[~; (the plans take~:*~{ ~D~})~]"
+               fn (rec-host-key) form room (mapcar #'second ways)))
+      (destructuring-bind (cost temps (number &optional test)) way
+        (let ((mode (variant-reads-host-mode-p (loop for p in (list number test) when p collect (cons '(:reg 0) p)))))
+          (flet ((value (plan use)
+                   (multiple-value-bind (forms root vars) (gen-plan plan :i64 255)
+                     `(let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
+                        (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars) (ignorable ,@(mapcar #'car vars)))
+                        ,@forms ,@(funcall use root)))))
+            (values `(defun ,fn (reg)
+                       (declare (type u8 reg))
+                       (rec-pin reg)
+                       ,@(when mode '((rec-fp-ensure +rec-fp-reset+)))
+                       ,@(when test
+                           (list (value test (lambda (r) `((rec-guard-miss (rec-trap-check ,r)) (rec-temp-free ,r +no-reg+))))))
+                       ,(value number (lambda (r) `((rec-unpin reg) (rec-mov reg ,r) (rec-temp-free ,r reg))))
+                       ,@(when mode '((rec-fp-restore-chain)))
+                       nil)
+                    temps
+                    (reduce #'max (third way) :key (lambda (p) (plan-temps p :i64 :v128)))
+                    cost))))))
 
   (defun ftz-body-has-sym-p (x syms)
     "T when tree X contains any symbol whose name matches one in SYMS."

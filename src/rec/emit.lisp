@@ -3248,6 +3248,7 @@
             `(rec-state-in (rec-file-off ,(second x) ,(third x)) (rec-file-width ,(second x))))
        (:call-result '(rec-call-result-in))
        (:spill-u64 `(rec-spill-gpr-in ,(second x)))
+       (:held (second x)) ; a register of the form around it, pinned there
        (t (when (and (consp x) (keywordp (car x))) (error "no scalar emitter for ~S" x))
           (unless (eq kind :i64) (return-from rec-scalar-leaf (values `(wrap 64 ,x) 'u64)))
           (if (eql want 255)

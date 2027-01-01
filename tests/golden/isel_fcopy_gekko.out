@@ -1,0 +1,20 @@
+the tests
+F16 to F32, a NaN: 320 numbers, 0 differ, 8 leave
+F32 to F64, a NaN: 2560 numbers, 0 differ, 8 leave
+F16 to F64, a NaN: 320 numbers, 0 differ, 8 leave
+F64, an exponent of 1 to 896 or a fraction under it: 20480 numbers, 0 differ, 8968 leave
+F32, an exponent of 1 to 112 or a fraction under it: 2560 numbers, 0 differ, 1128 leave
+the guests' own conversions
+single to double: 2560 numbers, 0 differ
+single to double, the rare ones: 2560 numbers, 0 differ, 8 leave
+double to single: 20480 numbers, 0 differ
+double to single, the rare ones: 20480 numbers, 0 differ, 8968 leave
+double to single, tiny ones flushed: 20480 numbers, 0 differ
+double to single, tiny ones flushed, the rare ones: 20480 numbers, 0 differ, 8968 leave
+the guests
+PPU: 16 of 220 instructions are described so: lfs lfsu lfsux lfsx psq_l psq_lu psq_lux psq_lx psq_st psq_stu psq_stux psq_stx stfs stfsu stfsux stfsx
+PPU: the search leaves the rare ones of none
+EV67: 0 of 585 instructions are described so:
+EV67: the search leaves the rare ones of none
+isel_fcopy: PASS
+[exit 0]

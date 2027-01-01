@@ -195,6 +195,7 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/dag.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/fflagform.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/fsticky.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/fcopy.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/flagbits.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/flagform.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/modekey.lisp

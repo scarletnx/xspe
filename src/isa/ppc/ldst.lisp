@@ -435,24 +435,16 @@
 ;;; floating point: lfs/stfs convert between single and double formats;
 ;;; lfd/stfd move bits
 
-;; lfs: the double with the value of the single bits s ([PPCISA] 4.6.2,
-;; p. 103), written by fields as the manual writes it: a normalized single's
-;; exponent rebased; a denormalized one normalized, its exponent counting
-;; the shift; a zero, an infinity and a NaN with the exponent's bits copied
-;; (a NaN keeps its payload and stays signalling or quiet). Every case is
-;; exact, so no float primitive is in it, and it is a macro: instruction
-;; selection reads the value an lfs writes as an expression of integers
-;; (ppu_fpu checks it against the IEEE conversion on every exponent).
+;; lfs: the double with the value of the single bits s ([PPCISA] 4.6.2, p. 103). Every single is a double, so that is the
+;; conversion between the formats, which rounds nothing and sets no flag here, but for a NaN: the manual writes the double
+;; by fields, so a NaN keeps its payload and stays signalling or quiet. A macro: instruction selection reads the value an
+;; lfs writes as an expression (tests/isa/ppc/fpu.lisp checks it against the manual's fields on every exponent).
 (defmacro single->double (s)
   (let ((v (gensym "S")))
-    `(let* ((,v ,s)
-            (sign (ash (bit-at ,v 31) 63)) (e (bit-field ,v 23 8)) (f (bit-field ,v 0 23)))
-       (cond ((and (> e 0) (< e 255)) (logior sign (ash (+ e 896) 52) (ash f 29)))
-             ;; f * 2^-149, f's leading one at bit 63 - z: 1.x * 2^(-86 - z)
-             ((and (= e 0) (/= f 0))
-              (let ((z (clz 64 f)))
-                (logior sign (ash (- 937 z) 52) (wrap 52 (ash f (- z 11))))))
-             (t (logior sign (ash (if (= e 0) 0 2047) 52) (ash f 29)))))))
+    `(let ((,v ,s))
+       (if (fnan-p :f32 ,v)
+           (logior (ash (bit-at ,v 31) 63) (ash 2047 52) (ash (bit-field ,v 0 23) 29))
+           (fcvt :f64 :f32 :rne ,v)))))
 
 ;; stfs: the single bits stored for the double d ([PPCISA] 4.6.3, p. 106):
 ;; bit selection for values in single range, zeros, infinities and NaNs;

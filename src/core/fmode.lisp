@@ -594,6 +594,14 @@
            (when (or saw-tbl (and saw-class (not saw-fop)))
              (list (fp-bit-class-rewrite expr nil nil))))))))
 
+  (defun fp-quiets-p (e bit)
+    "does E, a NaN's bits put together, set the quiet bit BIT by a constant?"
+    (and (consp e) (eq (car e) 'logior)
+         (some (lambda (k)
+                 (let ((c (if (and (consp k) (eq (car k) 'ash) (integerp (second k)) (integerp (third k))) (ash (second k) (third k)) k)))
+                   (if (integerp c) (logbitp bit c) (fp-quiets-p k bit))))
+               (cdr e))))
+
   (defun fp-fcvt-alternatives (expr fcvt-fn)
     "Rewrite a guest float-format conversion (if (fnan-p FROM X) NAN-BRANCH TAIL) containing (fcvt TO FROM RM X)
      using host exact conversion FCVT-FN (TO FROM RM X -> host form with NaN payload conversion)."
@@ -644,7 +652,7 @@
                            (new-test (fp-bit-class-rewrite (second inner) nil nil))
                            (new-nan (fp-bit-class-rewrite nan-branch nil nil))
                            (res (if (equal tail found)
-                                    (if (and (consp nan-branch) (eq (car nan-branch) 'logior))
+                                    (if (fp-quiets-p nan-branch (if (eq to :f64) 51 22))
                                         h
                                         `(if ,new-test ,new-nan ,h))
                                     `(if ,new-test ,new-nan ,new-tail))))
@@ -2170,7 +2178,8 @@
               (cheap (append fast (and (null (getf (float-mode-key isa :exceptions) :traps))
                                        (let ((zero (ordinary t))) (and zero (< (caar zero) (caar exact)) zero)))
                              exact))
-              (t exact)))))
+              ;; what computes nothing, a number moved into another format (core/fcopy.lisp)
+              (t (fp-copy-plans search-fn items value-fn simp-fn exact))))))
 
   (defun fp-prune-unused-seeds (isa insn seeds guards writes &optional body-override)
     "Prune DEFFLOAT-MODE :control seed guards from SEEDS whose bits are never read by INSN's body

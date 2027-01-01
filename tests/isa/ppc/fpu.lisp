@@ -75,19 +75,24 @@
 (format t " ~X ~X ~X~%" (single->double 1) (double->single-store (single->double 1))
         (double->single-store (single->double #x80400000)))
 
-;; lfs's conversion is written by fields (src/isa/ppc/ldst.lisp); the IEEE conversion to the
-;; wider format gives the same double for every single that is no NaN, and a NaN keeps its
-;; bits. Every exponent with 11 fractions (0, 1, the largest, single bits, patterns), both signs.
+;; lfs is the conversion between the formats (src/isa/ppc/ldst.lisp); the manual writes it by fields ([PPCISA] 4.6.2): a
+;; normalized single's exponent rebased, a denormalized one normalized, a zero, an infinity and a NaN with the exponent's
+;; bits copied, so that a NaN keeps its own. Every exponent with 11 fractions (0, 1, the largest, single bits, patterns),
+;; both signs.
+(defun lfs-by-fields (s)
+  (let ((sign (ash (bit-at s 31) 63)) (e (bit-field s 23 8)) (f (bit-field s 0 23)))
+    (cond ((< 0 e 255) (logior sign (ash (+ e 896) 52) (ash f 29)))
+          ;; f * 2^-149, f's leading one at bit 63 - z: 1.x * 2^(-86 - z)
+          ((and (= e 0) (/= f 0)) (let ((z (clz 64 f))) (logior sign (ash (- 937 z) 52) (wrap 52 (ash f (- z 11))))))
+          (t (logior sign (ash (if (= e 0) 0 2047) 52) (ash f 29))))))
 (let ((n 0) (bad 0) (nans 0))
   (dotimes (e 256)
     (dolist (f '(0 1 2 #x7FFFFF #x400000 #x200000 #x3FFFFF #x555555 #x2AAAAA #x000100 #x7FFFFE))
       (dotimes (sign 2)
         (let* ((s (logior (ash sign 31) (ash e 23) f)) (d (single->double s)))
           (incf n)
-          (if (fnan-p :f32 s)
-              (progn (incf nans)
-                     (unless (= d (logior (ash sign 63) #x7FF0000000000000 (ash f 29))) (incf bad)))
-              (unless (= d (fcvt :f64 :f32 :rne s)) (incf bad)))
+          (when (fnan-p :f32 s) (incf nans))
+          (unless (= d (lfs-by-fields s)) (incf bad))
           ;; and stfs gives the single back
           (unless (= (double->single-store d) s) (incf bad))))))
   (format t "lfs by fields against the IEEE conversion, and stfs back: ~D singles (~D NaNs), ~D differ~%" n nans bad))

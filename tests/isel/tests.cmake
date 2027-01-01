@@ -96,6 +96,11 @@ xspe_ppc_files(isel_gekko_ppc gekko ON)
 xspe_eval_test(isel_gekko_ps ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/gc/start.lisp ${isel_gekko_ppc} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/gekkops.lisp)
+# a number moved into another format (core/fcopy.lisp), over the guests whose registers hold singles as doubles: a PowerPC
+# with the search's plans for its loads and stores, and one with paired singles, whose bus has a path written by hand
+set(isel_fcopy_lisp ${XSPE_ALPHA} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/fcopy.lisp)
+xspe_eval_test(isel_fcopy_gekko ${XSPE_CORE} ${isel_gekko_ppc} ${isel_fcopy_lisp})
+xspe_eval_test(isel_fcopy_ppu ${XSPE_CORE} ${XSPE_PPC} ${isel_fcopy_lisp})
 # Wii U espresso (32-bit OEA + paired singles) with wiiu start state (MSR[FP], HID2[PSE]):
 # derived seeds, 32 float/paired-single plans + mtfsf proved on x86-64
 xspe_ppc_files(isel_espresso_ppc espresso ON)

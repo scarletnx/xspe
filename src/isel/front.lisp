@@ -947,47 +947,44 @@
           (when (every #'identity parts)
             (simp (cons 'logior (loop for (shift expr) in parts collect `(ash ,expr ,shift)))))))))
 
+  (defun guest-form-view (isa form &key (slots (guest-slots isa)))
+    "FORM, a value in ISA's own words, on ISA's state"
+    (let ((form (let ((core::*isa-context* isa)) (canon form))))
+      (simp (guest-state-view isa (cdr (assoc 'result (symexec (list `(setq result ,form))))) :slots slots))))
+
   (defun guest-predicate-uncond-codes (isa)
     "condition code values of ISA's predicate test that simplify to constant 1"
-    (let* ((pred (find-predicate isa))
-           (test (and pred (getf pred :test)))
-           (w (and pred (or (getf pred :width) 4))))
+    (let* ((pred (find-predicate isa)) (test (and pred (getf pred :test))) (*pure-fns* (guest-readers isa)))
       (when test
-        (let ((*pure-fns* (guest-readers isa)))
-          (loop for c below (ash 1 w)
-                for form = (let ((core::*isa-context* isa)) (canon `(b2i (,test ,c))))
-                for v = (cdr (assoc 'result (symexec (list `(setq result ,form)))))
-                when (eql (simp (guest-state-view isa v)) 1)
-                  collect c)))))
+        (loop for c below (ash 1 (or (getf pred :width) 4))
+              when (eql (guest-form-view isa `(b2i (,test ,c))) 1) collect c))))
+
+  (defun guest-form-plans (isa host forms)
+    "((cost plan view) ...) on HOST for FORMS, values in ISA's own words: a predicate's tests, what a path written by
+     hand computes; no plan for one that is always 1"
+    (let ((sl (guest-slots isa)) (hw (host-entry host :gpr-width 64)))
+      (with-isel-host (host)
+        (let* ((*static-p* #'static-p) (*uwidth-leaf* (guest-uwidth-leaf-for isa :slots sl))
+               (*pure-fns* (guest-readers isa)) (*prove-isa* isa)
+               (*field-widths* (list (cons 'pc (or (guest-pc-width isa) 64))))
+               (memo (make-hash-table :test 'equal))
+               (*tile-source* (let ((source *tile-source*) (narrow (host-entry host :narrow-tiles nil)) (mine nil))
+                                (lambda () (or mine (setq mine (guest-tiles isa source :slots sl :narrow narrow)))))))
+          (loop for form in forms
+                for view = (guest-form-view isa form :slots sl)
+                for e = (simp (rewrite-normal view '(bit-complement b2i-is-one one-minus-is-one b2i-is-zero not-equal)))
+                collect (multiple-value-bind (cost plan)
+                            (if (eql view 1) nil (cover (static-split (simp `(wrap ,hw ,e))) :i64 nil memo))
+                          (list cost plan view)))))))
 
   (defun guest-predicate-plans (isa host)
     "((c cost plan expr) ...) on HOST for each conditional predicate value c of ISA"
-    (let* ((pred (find-predicate isa))
-           (test (and pred (getf pred :test)))
-           (w (and pred (or (getf pred :width) 4)))
-           (sl (guest-slots isa))
-           (hw (host-entry host :gpr-width 64)))
+    (let* ((pred (find-predicate isa)) (test (and pred (getf pred :test))))
       (when test
-        (with-isel-host (host)
-          (let* ((*static-p* #'static-p)
-                 (*uwidth-leaf* (guest-uwidth-leaf-for isa :slots sl))
-                 (*pure-fns* (guest-readers isa))
-                 (*prove-isa* isa)
-                 (*field-widths* (list (cons 'pc (or (guest-pc-width isa) 64))))
-                 (memo (make-hash-table :test 'equal))
-                 (*tile-source* (let ((source *tile-source*)
-                                      (narrow (host-entry host :narrow-tiles nil))
-                                      (mine nil))
-                                  (lambda ()
-                                    (or mine (setq mine (guest-tiles isa source :slots sl :narrow narrow)))))))
-            (loop for c below (ash 1 w)
-                  for form = (let ((core::*isa-context* isa)) (canon `(b2i (,test ,c))))
-                  for v = (cdr (assoc 'result (symexec (list `(setq result ,form)))))
-                  for view = (simp (guest-state-view isa v :slots sl))
-                  unless (eql view 1)
-                    collect (let ((e (simp (rewrite-normal view '(bit-complement b2i-is-one one-minus-is-one b2i-is-zero not-equal)))))
-                              (multiple-value-bind (cost plan) (cover (static-split (simp `(wrap ,hw ,e))) :i64 nil memo)
-                                (list c cost plan view)))))))))
+        (loop for c from 0
+              for (cost plan view) in (guest-form-plans isa host (loop for c below (ash 1 (or (getf pred :width) 4))
+                                                                       collect `(b2i (,test ,c))))
+              unless (eql view 1) collect (list c cost plan view)))))
 
   ;; ---- generic front, search, verification and SAT proof -------------------------
 
