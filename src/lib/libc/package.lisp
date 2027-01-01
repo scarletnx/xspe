@@ -5,7 +5,7 @@
   (:use :cl :core)
   (:export #:deflibc #:libc-choose #:libc-choice #:*libc-table*
            ;; the words of a body and the choices, which src/lib/libcxx's declarations say too
-           #:*libc-choices* #:uc #:set-uc #:vset-uc #:to-uc #:char-of #:p+ #:p- #:p= #:null-ptr #:nullp
+           #:*libc-choices* #:uc #:set-uc #:vset-uc #:copy-bytes #:vfill-bytes #:to-uc #:char-of #:p+ #:p- #:p= #:null-ptr #:nullp
            #:inside-p #:place-get #:place-set #:allocate #:ret #:cc
            #:libc-size #:libc-int #:libc-uint #:libc-uchar #:libc-obj #:libc-str #:libc-place
            ;; the functions, where a binding makes them
@@ -13,6 +13,7 @@
            #:lc-strcmp #:lc-strcoll #:lc-strncmp #:lc-strxfrm #:lc-memchr #:lc-strchr #:lc-strcspn
            #:lc-strpbrk #:lc-strrchr #:lc-strspn #:lc-strstr #:lc-memset #:lc-memset_explicit #:lc-strlen
            #:lc-strtok #:lc-strerror #:lc-strdup #:lc-strndup #:lc-strnlen #:lc-strtok_r #:lc-memmem
-           #:lc-strcasecmp #:lc-strncasecmp #:lc-strcasestr #:lc-ffs))
+           #:lc-strcasecmp #:lc-strncasecmp #:lc-strcasestr #:lc-ffs
+           #:lc-stpcpy #:lc-strlcpy #:lc-strlcat #:lc-memset_s #:lc-explicit_bzero))
 
 (in-package :libc)

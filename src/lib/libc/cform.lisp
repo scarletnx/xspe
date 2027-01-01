@@ -33,18 +33,27 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *cio-items* '() "(kind name spec...), in the order the declarations were made")
 
+  (defun cio-item-os (item)
+    (case (first item)
+      (:fun (nth 7 item))
+      (:var (nth 5 item))
+      (t nil)))
+
   (defun cio-add (item)
-    (setq *cio-items* (append (remove (second item) *cio-items*
-                                      :key #'second :test #'equal)
-                              (list item)))))
+    (let ((os (cio-item-os item)))
+      (setq *cio-items*
+            (append (remove-if (lambda (e) (and (equal (second e) (second item))
+                                                (equal (cio-item-os e) os)))
+                               *cio-items*)
+                    (list item))))))
 
-(defmacro defcfun (name args result (&key clause static) &body body)
+(defmacro defcfun (name args result (&key clause static os) &body body)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (cio-add '(:fun ,name ,args ,result ,clause ,static ,body))))
+     (cio-add '(:fun ,name ,args ,result ,clause ,static ,body ,os))))
 
-(defmacro defcvar (name type &optional init &key extern)
+(defmacro defcvar (name type &optional init &key extern os)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (cio-add '(:var ,name ,type ,init ,extern))))
+     (cio-add '(:var ,name ,type ,init ,extern ,os))))
 
 (defmacro defcdecl (name &rest spec)
   `(eval-when (:compile-toplevel :load-toplevel :execute)

@@ -203,10 +203,7 @@
 (defhook libc-memset-s "memset_s"
   :family libc-str :ret :i32 :args ((dst :addr) (size :u64) (ch :i32) (n :u64))
   :effects ((:writes dst size))
-  (if (= dst 0)
-      +libc-einval+
-      (progn (nn-memset dst ch (if (< n size) n size))
-             (if (> n size) +libc-einval+ 0))))
+  (libc:lc-memset_s dst size ch n))
 
 ;;; ---- lengths and comparisons ------------------------------------------------------------------------------------
 
@@ -253,10 +250,7 @@
 (defhook libc-stpcpy "stpcpy"
   :family libc-str :ret :addr :args ((dst :addr) (src :addr))
   :effects ((:writes dst (:text src)) (:reads src (:text src)))
-  (let ((n (nn-strlen src)))
-    (declare (type (unsigned-byte 64) n))
-    (nn-memcpy-fwd dst src (1+ n))
-    (+ dst n)))
+  (libc:lc-stpcpy dst src))
 
 (defhook libc-strncpy "strncpy"
   :family libc-str :ret :addr :args ((dst :addr) (src :addr) (n :u64))
@@ -273,31 +267,15 @@
   :effects ((:writes dst (:text dst src)) (:reads dst (:text dst)) (:reads src (:text src)))
   (libc:lc-strncat dst src n))
 
-;; the length of the string they tried to make
-(defun str-lcpy (dst src n)
-  (declare (type (unsigned-byte 64) dst src n))
-  (let ((len (nn-strlen src)))
-    (declare (type (unsigned-byte 64) len))
-    (when (/= n 0)
-      (let ((k (if (< len (1- n)) len (1- n))))
-        (declare (type (unsigned-byte 64) k))
-        (nn-memcpy-fwd dst src k)
-        (ww8 (+ dst k) 0)))
-    len))
-
 (defhook libc-strlcpy "strlcpy"
   :family libc-str :ret :u64 :args ((dst :addr) (src :addr) (n :u64))
   :effects ((:writes dst n) (:reads src (:text src)))
-  (str-lcpy dst src n))
+  (libc:lc-strlcpy dst src n))
 
 (defhook libc-strlcat "strlcat"
   :family libc-str :ret :u64 :args ((dst :addr) (src :addr) (n :u64))
   :effects ((:writes dst n) (:reads dst n) (:reads src (:text src)))
-  (let ((had (nn-strnlen dst n)))
-    (declare (type (unsigned-byte 64) had))
-    (if (= had n)
-        (+ n (nn-strlen src))
-        (+ had (str-lcpy (+ dst had) src (- n had))))))
+  (libc:lc-strlcat dst src n))
 
 ;;; ---- searches ----------------------------------------------------------------------------------------------------
 

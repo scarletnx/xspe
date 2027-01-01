@@ -16,6 +16,7 @@
 ;;;;
 ;;;; Primitives, the whole of what a binding or a compiler says (indices and counts are in characters):
 ;;;;   (uc p i) (set-uc p i v) (vset-uc p i v)   the unsigned char at p+i; VSET-UC is not to be left out
+;;;;   (copy-bytes d s n) (vfill-bytes d v n)    forward copy of N bytes (D <= S or disjoint) and non-elidable fill
 ;;;;   (to-uc c)        C converted to unsigned char
 ;;;;   (char-of c)      C converted to char, as the unsigned char of its representation
 ;;;;   (p+ p i) (p- q p) (p= a b) (null-ptr) (nullp p)
@@ -117,13 +118,14 @@
   "the \"C\" locale's tolower of the unsigned char in the variable C"
   `(if (and (>= ,c (cc #\A)) (<= ,c (cc #\Z))) (+ ,c (- (cc #\a) (cc #\A))) ,c))
 
-(defmacro deflibc (name args result (&key clause) &body body)
+(defmacro deflibc (name args result (&key clause os) &body body)
   (let ((fn (libc-fn name)) (vars (mapcar #'first args)))
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *libc-table*
-               (append (remove ,name *libc-table* :key #'first :test #'string=)
-                       (list (list ,name ',args ',result ',clause ',body)))))
+               (append (remove-if (lambda (e) (and (string= (first e) ,name) (equal (sixth e) ',os)))
+                                  *libc-table*)
+                       (list (list ,name ',args ',result ',clause ',body ',os)))))
        ,@(when *libc-bound*
            `((defun ,fn ,vars
                (declare ,@(loop for (v type) in args collect `(type ,(libc-type-name type) ,v)))

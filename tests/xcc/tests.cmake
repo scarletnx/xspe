@@ -465,6 +465,12 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     add_test(NAME xcc_syslib
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_syslib
             -DRUN=$<AND:$<BOOL:${UNIX}>,$<TARGET_EXISTS:cbcaot>> -P ${cc_t}/syslib.cmake)
+    # derived OS libc overlays for lv2 (__PS3__) and horizon: freestanding on xcc's libc with zero host syslibs
+    add_test(NAME xcc_oslibc
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+            -DCBCAOT=$<$<TARGET_EXISTS:cbcaot>:$<TARGET_FILE:cbcaot>>
+            -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_oslibc
+            -DRUN=$<AND:$<BOOL:${UNIX}>,$<TARGET_EXISTS:cbcaot>> -P ${cc_t}/oslibc.cmake)
     # deep nesting is taken or refused by a stated limit, never a crash
     add_test(NAME xcc_deep
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_deep
@@ -926,7 +932,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         foreach(name IN ITEMS
                 c2host cas128_wait ccline constant_saves decls divwidths dwarf dynelf_custom dynelf_own dynelf_system exec
                 exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostind hostos_waitprobe ir_inline_sqrt
-                itimer_stat_dir ldsink local_color mainret noreturn opt opts qsort_malloc randprog range realpath rlimit_cpuid
+                itimer_stat_dir ldsink local_color mainret noreturn opt opts oslibc qsort_malloc randprog range realpath rlimit_cpuid
                 runtime_above_image stream_lex switch switchgen sys_ext syslib sysctl system tail thread tls_align uapi weak)
             if(TEST xcc_${name})
                 set_property(TEST xcc_${name} APPEND PROPERTY LABELS build:cbcaot)

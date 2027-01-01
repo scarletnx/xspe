@@ -9,7 +9,7 @@ file(MAKE_DIRECTORY ${OUT})
 set(bad)
 set(text "#include <stddef.h>\n")
 foreach(m __unix__ __unix __linux__ __linux __gnu_linux__ __ELF__ __APPLE__ __MACH__ _WIN32 _WIN64 __FreeBSD__
-        __FreeBSD_cc_version __SCE__ __ORBIS__ __PROSPERO__)
+        __FreeBSD_cc_version __SCE__ __ORBIS__ __PROSPERO__ __HORIZON__ __SWITCH__ __PS3__ __LV2__ __CELLOS_LV2__)
     string(APPEND text "#ifdef ${m}\n\"${m}\"=${m}\n#endif\n")
 endforeach()
 string(APPEND text "wchar=__SIZEOF_WCHAR_T__\n")
@@ -35,7 +35,11 @@ foreach(c "-t x86_64-sysv||${host}" "--os=none|elf|wchar=4" "--target=x86_64-unk
         "--os=freebsd|freebsd|${unix} __ELF__=1 __FreeBSD__=15 __FreeBSD_cc_version=1500001 wchar=4"
         "--target=x86_64-unknown-freebsd14.2|freebsd|${unix} __ELF__=1 __FreeBSD__=14 __FreeBSD_cc_version=1400001 wchar=4"
         "--os=orbis|orbis|${orbis} __ORBIS__=1 wchar=2" "--target=x86_64-scei-ps4|orbis|${orbis} __ORBIS__=1 wchar=2"
-        "--target=x86_64-sie-ps5|prospero|${orbis} __PROSPERO__=1 wchar=2")
+        "--target=x86_64-sie-ps5|prospero|${orbis} __PROSPERO__=1 wchar=2"
+        "--os=horizon|horizon|${unix} __ELF__=1 __HORIZON__=1 __SWITCH__=1 wchar=4"
+        "--target=aarch64-unknown-horizon|horizon|${unix} __ELF__=1 __HORIZON__=1 __SWITCH__=1 wchar=4"
+        "--os=lv2|lv2|${unix} __ELF__=1 __PS3__=1 __LV2__=1 __CELLOS_LV2__=1 wchar=4"
+        "--target=x86_64-unknown-lv2|lv2|${unix} __ELF__=1 __PS3__=1 __LV2__=1 __CELLOS_LV2__=1 wchar=4")
     string(REPLACE "|" ";" c "${c}")
     list(GET c 0 flags)
     list(GET c 1 machine)
@@ -71,8 +75,11 @@ file(STRINGS ${OUT}/w.o head LIMIT_COUNT 1)
 if(NOT rc EQUAL 0 OR NOT head MATCHES " os=orbis")
     string(APPEND bad "-c for Orbis gave ${rc}, '${head}'\n${e}\n")
 endif()
+file(WRITE ${OUT}/w4.c "#include <stddef.h>\n_Static_assert(sizeof(wchar_t) == 4, \"\");\nint main(void) { return 0; }\n")
 foreach(c "--os=orbis w.c|the link of a program for orbis: " "--os=none w.o|w.o is an object for orbis, and this run is not"
-        "--os=ps5 -c w.c -o p.o|" "--os=plan9 -c w.c|unknown OS plan9: expected one of none linux ")
+        "--os=ps5 -c w.c -o p.o|" "--os=horizon -c w4.c -o h.o|" "--os=horizon w4.c|the link of a program for horizon: "
+        "--os=lv2 -c w4.c -o l.o|" "--os=lv2 w4.c|the link of a program for lv2: "
+        "--os=plan9 -c w.c|unknown OS plan9: expected one of none linux ")
     string(REPLACE "|" ";" c "${c}")
     list(GET c 0 flags)
     list(GET c 1 want)

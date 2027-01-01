@@ -181,8 +181,9 @@
              (loop for x = tree then (cdr x) while (consp x)
                    do (setq acc (cio-words (car x) names acc)))))
           ((and tree (or (symbolp tree) (stringp tree)))
-           (let ((i (position (cio-name tree) names :test #'equal)))
-             (when i (pushnew i acc)))))
+           (let ((w (cio-name tree)))
+             (loop for nm in names for i from 0
+                   when (equal w nm) do (pushnew i acc)))))
     acc)
 
   (defun cio-params (args)
@@ -193,7 +194,7 @@
         "void"))
 
   (defun cio-item (item names)
-    "(kind name prototype text refs) of a declaration; kind 0 decl, 1 object, 2 function"
+    "(kind name prototype text refs layer prio) of a declaration; kind 0 decl, 1 object, 2 function"
     (ecase (first item)
       (:decl
        (destructuring-bind (name &rest spec) (rest item)
@@ -206,9 +207,9 @@
                        ((cio-is (first spec) "TYPEDEF")
                         (format nil "typedef ~A;~%" (cio-decl (second spec) n)))
                        (t (format nil "struct ~A {~%~{~A;~%~}};~%" n (mapcar #'cio-binding spec))))
-                 '()))))
+                 '() 0 0))))
       (:var
-       (destructuring-bind (name type init extern) (rest item)
+       (destructuring-bind (name type init extern &optional os) (rest item)
          (let* ((n (cio-name name))
                 (decl (cio-decl type n)))
            (list 1 n (format nil "~A ~A;~%" (if extern "extern" "static") decl)
@@ -216,16 +217,18 @@
                          (and init (if (and (consp init) (cio-is (car init) "LIST"))
                                        (format nil "{~{~A~^, ~}}" (mapcar #'cio-expr (cdr init)))
                                        (cio-expr init))))
-                 (cio-words (list type init) names '())))))
+                 (cio-words (list type init) names '())
+                 (os.cc:cc-layer-mask-of os) (os.cc:cc-os-prio-of os)))))
       (:fun
-       (destructuring-bind (name args result clause static body) (rest item)
+       (destructuring-bind (name args result clause static body &optional os) (rest item)
          (declare (ignore clause))
          (let* ((n (cio-name name))
                 (head (format nil "~:[~;static ~]~A" static
                               (cio-decl result (format nil "~A(~A)" n (cio-params args))))))
            (list 2 n (format nil "~A;~%" head)
                  (format nil "~A~%~A" head (cio-body body))
-                 (cio-words (list body result args) names '())))))))
+                 (cio-words (list body result args) names '())
+                 (os.cc:cc-layer-mask-of os) (os.cc:cc-os-prio-of os)))))))
 
   (defparameter *cio-head*
     "#include <stddef.h>
@@ -245,24 +248,26 @@
 ")
 
   (defun cio-encode ()
-    "-> the items' words and the text"
+    "-> the items' words, layers, priorities, refs, head, text and count"
     (let* ((names (mapcar (lambda (i) (cio-name (second i))) libc::*cio-items*))
            (items (mapcar (lambda (i) (cio-item i names)) libc::*cio-items*))
            (text (make-string-output-stream))
-           (n 0) (words '()) (refs '()) (nrefs 0))
+           (n 0) (words '()) (layers '()) (prios '()) (refs '()) (nrefs 0))
       (flet ((put (s) (let ((at n)) (write-string s text) (incf n (length s)) (list at (length s)))))
         (let ((head (put *cio-head*)))
           (loop for it in items for i from 0
-                do (destructuring-bind (kind name proto body deps) it
+                do (destructuring-bind (kind name proto body deps layer prio) it
                      (let ((nm (put name)) (pr (put proto)) (tx (put body))
                            (rs (remove i deps)))
                        (push (append (list kind) nm pr tx (list nrefs (length rs))) words)
+                       (push layer layers)
+                       (push prio prios)
                        (dolist (r rs) (push r refs) (incf nrefs)))))
-          (values (apply #'append (nreverse words)) (nreverse refs) head
+          (values (apply #'append (nreverse words)) (nreverse layers) (nreverse prios) (nreverse refs) head
                   (get-output-stream-string text) (length items)))))))
 
 (defmacro cio-define-tables ()
-  (multiple-value-bind (words refs head text nitems) (cio-encode)
+  (multiple-value-bind (words layers prios refs head text nitems) (cio-encode)
     (flet ((table (name type list)
              `(progn
                 (declaim (type (simple-array ,type (,(max 1 (length list)))) ,name))
@@ -273,6 +278,8 @@
          (defconstant +cio-head-len+ ,(second head))
          ;; each item: kind, name, prototype and text (offset and length each), first reference, their count
          ,(table '*cio-items-tab* '(unsigned-byte 32) words)
+         ,(table '*cio-layer* '(unsigned-byte 32) layers)
+         ,(table '*cio-prio* '(unsigned-byte 8) prios)
          ,(table '*cio-refs-tab* '(unsigned-byte 32) refs)
          ,(table '*cio-text* '(unsigned-byte 8) (map 'list #'char-code text))))))
 
@@ -280,9 +287,12 @@
 
 ;;; ---- in a run --------------------------------------------------------------------------------------------------
 
-(declaim (type (simple-array (unsigned-byte 8) (#.+cio-n+)) *cio-take*))
+(declaim (type (simple-array (unsigned-byte 8) (#.+cio-n+)) *cio-take*)
+         (type (simple-array (unsigned-byte 32) (#.+cio-n+)) *cio-id*))
 (defvar *cio-take* (make-array +cio-n+ :element-type '(unsigned-byte 8) :initial-element 0)
   "1: the unit has the item's definition; 2: its prototype only")
+(defvar *cio-id* (make-array +cio-n+ :element-type '(unsigned-byte 32) :initial-element 0)
+  "each item's interned name id in the current run")
 
 (defun cio-field (i f)
   (declare (type (unsigned-byte 32) i f))
@@ -300,7 +310,29 @@
 (defun cio-mark-of (i)
   "1 the program defines item I, 2 it names it, both 3"
   (declare (type (unsigned-byte 32) i))
-  (lk mark (cio-intern (cio-field i 1) (cio-field i 2))))
+  (lk mark (aref *cio-id* i)))
+
+(defun cio-layer-mask ()
+  "active OS layers for DEFCFUN selection: target's chain in cc mode or explicit --os=, else all"
+  (if (and (= *os-layer* #xFFFFFFFF) (= (mn os-given) 1))
+      (layers-of (cc-os))
+      *os-layer*))
+
+(defun cio-best-for-name (nm)
+  "the highest-priority active DEFCFUN/DEFCVAR item index for interned name NM, or #xFFFFFFFF"
+  (declare (type (unsigned-byte 32) nm))
+  (let ((mask (cio-layer-mask)) (pref (layers-of (cc-os))) (best #xFFFFFFFF) (best-sc 0))
+    (declare (type (unsigned-byte 32) mask pref best best-sc))
+    (dotimes (i +cio-n+)
+      (when (and (/= (cio-field i 0) 0) (= (aref *cio-id* i) nm))
+        (let ((layer (aref *cio-layer* i)) (prio (aref *cio-prio* i)) (sc 0))
+          (declare (type (unsigned-byte 32) layer prio sc))
+          (cond ((= layer 0) (setq sc 1))
+                ((/= (logand mask layer) 0)
+                 (setq sc (if (/= (logand pref layer) 0) (+ 100 prio) (+ 10 prio)))))
+          (when (> sc best-sc)
+            (setq best i best-sc sc)))))
+    best))
 
 (defun cio-wanted ()
   "the items the program uses and does not define, with what they use, into *CIO-TAKE* -> how many functions
@@ -308,14 +340,14 @@
   (let ((n 0) (more 1))
     (declare (type (unsigned-byte 32) n more))
     (dotimes (i +cio-n+)
-      (setf (aref *cio-take* i) 0)
-      (cio-intern (cio-field i 1) (cio-field i 2)))
+      (setf (aref *cio-take* i) 0
+            (aref *cio-id* i) (cio-intern (cio-field i 1) (cio-field i 2))))
     (dotimes (i (tx nnames)) (setf (lk mark i) 0))
     (dotimes (k (un n)) (unit-names-mark k))
     (rs-mark-externs)
     (cx-mark-externs)
     (dotimes (i +cio-n+)
-      (when (and (/= (cio-field i 0) 0) (= (cio-mark-of i) 2))
+      (when (and (/= (cio-field i 0) 0) (= (cio-mark-of i) 2) (= (cio-best-for-name (aref *cio-id* i)) i))
         (setf (aref *cio-take* i) 1 n (+ n 1))))
     (loop while (= more 1)
           do (setq more 0)
@@ -324,11 +356,12 @@
                  (let ((at (cio-field i 7)))
                    (declare (type (unsigned-byte 32) at))
                    (dotimes (k (cio-field i 8))
-                     (let ((r (aref *cio-refs-tab* (+ at k))))
-                       (declare (type (unsigned-byte 32) r))
-                       (when (and (= (aref *cio-take* r) 0) (/= (cio-field r 0) 0))
-                         (setf (aref *cio-take* r) (if (= (logand (cio-mark-of r) 1) 1) 2 1) more 1)
-                         (when (= (aref *cio-take* r) 1) (setq n (+ n 1))))))))))
+                     (let* ((r (aref *cio-refs-tab* (+ at k)))
+                            (b (cio-best-for-name (aref *cio-id* r))))
+                       (declare (type (unsigned-byte 32) r b))
+                       (when (and (/= b #xFFFFFFFF) (= (aref *cio-take* b) 0))
+                         (setf (aref *cio-take* b) (if (= (logand (cio-mark-of b) 1) 1) 2 1) more 1)
+                         (when (= (aref *cio-take* b) 1) (setq n (+ n 1))))))))))
     n))
 
 (defun cio-emit (off len)
@@ -378,15 +411,16 @@
     (declare (type (unsigned-byte 32) start s name inhibit saved-fb saved-ns ntok))
     (cio-write-text)
     (when (/= (tx full) 0) (return-from lcc-add-unit 0))
-    (let ((len (- (tx ntext) start)))
-      (declare (type (unsigned-byte 32) len))
+    (let ((len (- (tx ntext) start)) (saved-os *os-layer*))
+      (declare (type (unsigned-byte 32) len saved-os))
       (setf (tx text (tx ntext)) 0 (tx ntext) (+ (tx ntext) 1))
       (scr-lit "<libc>")
       (setq name (fname-from-scr s 6))
       (setf (tx nscr) s (cw inhibit) 1 (pp object) 0 (pp defs-len) 0 (pp imac-len) 0 (pp incl-len) 0
             (pp force-builtin) 1 (pp nostdinc) 0)
-      (setq *gnu89* 0 *gnu89-inline* 0 *implicit* 0)
+      (setq *gnu89* 0 *gnu89-inline* 0 *implicit* 0 *os-layer* (cio-layer-mask))
       (setq ntok (cf-preprocess name 6 start len (mn tg)))
+      (setq *os-layer* saved-os)
       (setf (pp force-builtin) saved-fb (pp nostdinc) saved-ns))
     (when (/= (tx full) 0) (setf (cw inhibit) inhibit) (return-from lcc-add-unit 0))
     (when (= ntok 0)

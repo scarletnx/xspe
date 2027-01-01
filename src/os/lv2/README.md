@@ -7,6 +7,9 @@ LV2 is the PS3's kernel (GameOS). xspe is on both sides of it: the PS3 machine a
 
 - `svc.lisp`: the calls, one `defsvc-decl` each: number, name, result and arguments. The form is that of
   [`src/os/svcdef.lisp`](../svcdef.lisp), which Horizon's table uses too.
+- `cc.lisp`, `chead.lisp`, `string.lisp`, `libc.lisp`: what LV2 (`__PS3__`) is to `xcc` (`src/os/README.md`), deriving
+  `<lv2/sys.h>` (`LV2_NR_*`, `LV2_ARGS_*`) from `svc.lisp` and providing an ephemeral LV2 libc/SDK overlay over
+  `<xcc/sys.h>` with zero host syslibs.
 - `struct.lisp`: the structs of those calls.
 - `wait.lisp`: Cell PPE wait-loop clock-share and line-stripe spin bounds (`ppe-wait-looks`, `ppe-line-spins`), derived from `src/isa/ppc/wait.lisp`.
 - `host.lisp`: host functions of a kit on LV2, in Lisp over the calls (`lv2-call`, which reads a call's declaration): a

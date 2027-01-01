@@ -26,6 +26,8 @@
 (defmacro uc (p i) `(os.horizon:wr8 (+ ,p ,i)))
 (defmacro set-uc (p i v) `(os.horizon:ww8 (+ ,p ,i) ,v))
 (defmacro vset-uc (p i v) `(os.horizon:ww8 (+ ,p ,i) ,v))
+(defmacro copy-bytes (d s n) `(os.horizon.nn::nn-memcpy-fwd ,d ,s ,n))
+(defmacro vfill-bytes (d v n) `(os.horizon.nn::nn-memset ,d ,v ,n))
 (defmacro to-uc (c) `(ldb (byte 8 0) ,c))
 (defmacro char-of (c) `(ldb (byte 8 0) ,c))
 (defmacro p+ (p i) `(+ ,p ,i))

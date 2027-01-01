@@ -28,7 +28,8 @@
 (defpackage :os.cc
   (:use :cl)
   (:export #:defcc-os #:cc-os-names #:cc-os-field #:cc-os-own-field #:cc-os-macros #:+cc-version-mark+
-           #:defcc-header #:cc-headers #:cc-header-words #:cc-layer-bit #:cc-layer-mask #:cc-os-chain #:cc-all-oses))
+           #:defcc-header #:cc-headers #:cc-header-words #:cc-layer-bit #:cc-layer-mask #:cc-os-chain #:cc-all-oses
+           #:cc-os-by-name #:cc-os-depth #:cc-layer-mask-of #:cc-os-prio-of))
 
 (in-package :os.cc)
 
@@ -87,6 +88,31 @@
 
   (defun cc-layer-mask (name)
     (reduce #'logior (mapcar #'cc-layer-bit (cc-os-chain name)) :initial-value 0))
+
+  (defun cc-os-by-name (os)
+    "the canonical defcc-os symbol for OS (symbol or keyword), or NIL"
+    (when os
+      (or (first (find (symbol-name os) *cc-oses* :key (lambda (e) (symbol-name (first e))) :test #'string-equal))
+          (error "src/os: no defcc-os ~A" os))))
+
+  (defun cc-os-depth (os)
+    "inheritance depth of OS: 0 for NIL (ISO C), 1 for a root OS, 1 + parent for derived"
+    (if (null os)
+        0
+        (1+ (cc-os-depth (second (cc-os-entry (cc-os-by-name os)))))))
+
+  (defun cc-layer-mask-of (os-spec)
+    "layer bitmask for OS-SPEC: NIL -> 0 (ISO C), symbol -> its bit, list -> bitwise OR"
+    (cond ((null os-spec) 0)
+          ((listp os-spec)
+           (reduce #'logior (mapcar (lambda (o) (cc-layer-bit (cc-os-by-name o))) os-spec) :initial-value 0))
+          (t (cc-layer-bit (cc-os-by-name os-spec)))))
+
+  (defun cc-os-prio-of (os-spec)
+    "override priority for OS-SPEC: 0 for ISO C (NIL), else inheritance depth (min for shared lists)"
+    (cond ((null os-spec) 0)
+          ((listp os-spec) (reduce #'min (mapcar #'cc-os-depth os-spec)))
+          (t (cc-os-depth os-spec))))
 
   (defun cc-word-char-p (c) (or (alphanumericp c) (char= c #\_)))
 
